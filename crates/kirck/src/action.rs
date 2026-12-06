@@ -12,7 +12,7 @@ use kchat_api::{
         user::{CurrentUser, PresenceState, User},
     },
 };
-use kchat_realtime::{EventScope, RealtimeEvent, WorkspaceSubscription};
+use kchat_realtime::{ConnectionState, EventScope, RealtimeEvent, WorkspaceSubscription};
 use rust_i18n::t;
 use serde_json::Value;
 use uuid::Uuid;
@@ -281,10 +281,7 @@ fn handle_api_error(
 
 fn handle_realtime(state: &mut AppState, event: RealtimeEvent) -> Vec<Effect> {
     match event {
-        RealtimeEvent::Connection(conn) => {
-            state.connection_state = conn;
-            Vec::new()
-        }
+        RealtimeEvent::Connection(conn) => handle_connection_state(state, conn),
         RealtimeEvent::Typing {
             channel_id,
             user_id,
@@ -297,6 +294,59 @@ fn handle_realtime(state: &mut AppState, event: RealtimeEvent) -> Vec<Effect> {
         }
         RealtimeEvent::Subscribed { .. } | RealtimeEvent::Warning(_) => Vec::new(),
     }
+}
+
+fn handle_connection_state(state: &mut AppState, conn: ConnectionState) -> Vec<Effect> {
+    let effects = match &conn {
+        ConnectionState::Reconnecting { .. } => {
+            state.resync_on_reconnect = true;
+            state.typing_users.clear();
+            Vec::new()
+        }
+        ConnectionState::Connected if state.resync_on_reconnect => {
+            state.resync_on_reconnect = false;
+            build_reconnect_resync_effects(state)
+        }
+        ConnectionState::Connected
+        | ConnectionState::Connecting
+        | ConnectionState::Disconnected => Vec::new(),
+    };
+    state.connection_state = conn;
+    effects
+}
+
+fn build_reconnect_resync_effects(state: &mut AppState) -> Vec<Effect> {
+    let Some(server) = state.active_server() else {
+        return Vec::new();
+    };
+    let subdomain = server.name.clone();
+    let team_id = server.effective_team_id();
+
+    let mut effects = vec![Effect::RefreshChannels {
+        subdomain: subdomain.clone(),
+        team_id,
+    }];
+    let user_ids: Vec<Uuid> = state.statuses.keys().copied().collect();
+    if !user_ids.is_empty() {
+        effects.push(Effect::RefreshStatuses {
+            subdomain: subdomain.clone(),
+            user_ids,
+        });
+    }
+    if let Some(channel_id) = state.active_channel_id {
+        let request_id = state.next_posts_request_id();
+        effects.push(Effect::WatchChannel {
+            subdomain: subdomain.clone(),
+            channel_id,
+        });
+        effects.push(Effect::LoadChannelPosts {
+            subdomain,
+            channel_id,
+            request_id,
+            reset_scroll: false,
+        });
+    }
+    effects
 }
 
 fn handle_realtime_scope(
@@ -465,6 +515,7 @@ fn apply_workspace(state: &mut AppState, snapshot: WorkspaceSnapshot) -> Vec<Eff
         .collect();
     state.statuses = snapshot.statuses;
     state.load_status = LoadStatus::Ready;
+    state.resync_on_reconnect = false;
     state.clear_banner();
     state.overlay = Overlay::None;
     state.rebuild_sidebar();
@@ -1568,6 +1619,65 @@ mod tests {
         assert_eq!(state.scroll_from_bottom, 20);
         assert_eq!(state.posts.len(), 4);
         assert_eq!(state.posts[0].id, Uuid::from_u128(197));
+        Ok(())
+    }
+
+    #[test]
+    fn reconnect_to_connected_triggers_resync_without_initial_connect_churn()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (mut state, gen_id, _dev_id, _dm_id) = seeded_chat_state()?;
+        let peer_id = Uuid::from_u128(20);
+        state
+            .statuses
+            .insert(peer_id, kchat_api::models::user::PresenceState::Online);
+
+        // Initial connect does not emit redundant resync effects
+        assert_eq!(
+            reduce(
+                &mut state,
+                Action::Realtime(kchat_realtime::RealtimeEvent::Connection(
+                    kchat_realtime::ConnectionState::Connected,
+                )),
+            ),
+            []
+        );
+
+        // Disconnect / Reconnecting marks resync pending and clears stale typing
+        state.record_typing(gen_id, peer_id);
+        reduce(
+            &mut state,
+            Action::Realtime(kchat_realtime::RealtimeEvent::Connection(
+                kchat_realtime::ConnectionState::Reconnecting {
+                    attempt: 1,
+                    delay_secs: 2,
+                },
+            )),
+        );
+        assert!(state.resync_on_reconnect);
+        assert!(state.typing_users.is_empty());
+
+        // Returning to Connected resyncs channels, statuses, watch, and active posts
+        let effects = reduce(
+            &mut state,
+            Action::Realtime(kchat_realtime::RealtimeEvent::Connection(
+                kchat_realtime::ConnectionState::Connected,
+            )),
+        );
+        assert!(!state.resync_on_reconnect);
+        assert!(
+            effects
+                .iter()
+                .any(|e| matches!(e, Effect::RefreshChannels { .. }))
+        );
+        assert!(
+            effects
+                .iter()
+                .any(|e| matches!(e, Effect::RefreshStatuses { .. }))
+        );
+        assert!(effects.iter().any(
+            |e| matches!(e, Effect::WatchChannel { channel_id, .. } if *channel_id == gen_id)
+        ));
+        assert!(effects.iter().any(|e| matches!(e, Effect::LoadChannelPosts { channel_id, reset_scroll: false, .. } if *channel_id == gen_id)));
         Ok(())
     }
 }
