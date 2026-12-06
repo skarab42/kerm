@@ -1,5 +1,64 @@
-_version = 2
-
 [app]
 name = "kirck"
 tagline = "Interface terminal pour Infomaniak kChat"
+loading = "Connexion à Infomaniak kChat..."
+no_workspace = "Aucun espace kChat trouvé pour ce token."
+missing_token = "Variable d'environnement IK_API_TOKEN manquante."
+
+[onboarding]
+title = "Bienvenue sur kirck"
+intro = "Connecte-toi avec un token API Infomaniak (scope : kchat) :"
+token_url = "https://manager.infomaniak.com/v3/ng/profile/user/token/list"
+input_label = "Token API"
+input_placeholder = "Colle ton token API Infomaniak ici..."
+save_checkbox = "Mémoriser ce token"
+verifying = "Vérification du token auprès d'Infomaniak kChat..."
+help_connect = "Connecter"
+help_remember = "Mémoriser (oui/non)"
+help_clear = "Effacer"
+help_quit = "Quitter"
+
+[sidebar]
+title = "Canaux"
+favorites = "FAVORIS"
+channels = "CANAUX"
+direct_messages = "MESSAGES DIRECTS"
+empty = "Aucun canal disponible"
+
+[messages]
+title = "Messages"
+loading = "Chargement des messages..."
+empty = "Aucun message dans ce canal."
+select_channel = "Sélectionne un canal pour lire les messages."
+plan_limit = "Historique limité par l'offre kSuite"
+replies_badge = "%{count} rép"
+attachment_file = "[fichier : %{name}]"
+attachment_image = "[image : %{name}]"
+unknown_author = "inconnu"
+
+[composer]
+title = "Message"
+readonly_hint = "Aperçu lecture seule (M3.1) — l'envoi arrive en M3.2"
+
+[status]
+readonly = "LECTURE SEULE"
+messages_count = "%{count} msgs"
+
+[help]
+focus = "Focus"
+nav = "Naviguer"
+open = "Ouvrir"
+scroll = "Défiler"
+switch = "Changer"
+quit = "Quitter"
+
+[error]
+unexpected = "Impossible de terminer la requête — détail dans kirck.log."
+decode = "Réponse inattendue de kChat — détail dans kirck.log."
+dismiss_hint = "[Esc] Fermer"
+invalid_token = "Format de token invalide (une seule ligne sans espaces)."
+token_invalid = "Token refusé (HTTP 401) : token invalide ou révoqué."
+token_expired = "Token expiré (HTTP 401) : génère un nouveau token dans le Manager Infomaniak."
+token_missing_scope = "Accès refusé (HTTP 403) : le scope/droit kChat manque sur ce token."
+rate_limited = "Limite de requêtes Infomaniak atteinte — réessaie dans un instant."
+network = "Erreur réseau : impossible de joindre kchat.infomaniak.com."

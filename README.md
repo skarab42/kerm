@@ -4,7 +4,7 @@
 
 `kirck` pairs modern chat ergonomics (workspace/channel sidebar, unread badges, live Markdown rendering, real-time updates) with classic IRC aesthetics and keyboard-first workflows (`[HH:MM] <nick>`, `/commands`, fast navigation).
 
-> **Status:** M2 complete (`kchat-api` & `kchat-realtime` ready; M3 `kirck` TUI v0.1 next). See [Roadmap](docs/roadmap.md) for current progress.
+> **Status:** M3.1 complete (Charm TUI read-only + onboarding + themes ready; M3.2 active composer & Pusher real-time next). See [Roadmap](docs/roadmap.md) for current progress.
 
 ## Documentation
 

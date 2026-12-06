@@ -11,6 +11,23 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+clap.workspace = true
 color-eyre.workspace = true
+crossterm.workspace = true
+directories.workspace = true
+dotenvy.workspace = true
+emojis.workspace = true
+futures-util.workspace = true
+kchat-api.workspace = true
+ratatui.workspace = true
 rust-i18n.workspace = true
+serde.workspace = true
 sys-locale.workspace = true
+time.workspace = true
+tokio.workspace = true
+toml.workspace = true
+tracing.workspace = true
+tracing-appender.workspace = true
+tracing-subscriber.workspace = true
+tui-markdown.workspace = true
+uuid.workspace = true

@@ -1,0 +1,212 @@
+//! Semantic UI theme definitions (`charm`, `tokyo`, `retro`).
+//!
+//! Widgets must consume [`Theme`] tokens rather than hardcoding terminal colors.
+
+use clap::ValueEnum;
+use ratatui::style::{Color, Modifier, Style};
+use serde::{Deserialize, Serialize};
+
+/// Built-in UI theme presets selectable via `--theme`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum ThemePreset {
+    /// Charmbracelet-inspired palette with soft lavender, cyan, mint, and coral accents.
+    #[default]
+    Charm,
+    /// Tokyo Night-inspired palette (indigo, cyan, peach, soft rose).
+    Tokyo,
+    /// Classic Nintendo-inspired retro palette (warm cream, beige, taupe, burgundy).
+    Retro,
+}
+
+/// Semantic color tokens used across all `kirck` widgets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Theme {
+    pub(crate) accent: Color,
+    pub(crate) accent_secondary: Color,
+    pub(crate) badge_fg: Color,
+    pub(crate) border_active: Color,
+    pub(crate) border_inactive: Color,
+    pub(crate) divider: Color,
+    pub(crate) text: Color,
+    pub(crate) text_muted: Color,
+    pub(crate) selection_bg: Color,
+    pub(crate) selection_fg: Color,
+    pub(crate) badge_unread: Color,
+    pub(crate) badge_mention: Color,
+    pub(crate) status_online: Color,
+    pub(crate) status_away: Color,
+    pub(crate) status_dnd: Color,
+    pub(crate) status_offline: Color,
+    pub(crate) error: Color,
+    pub(crate) nick_palette: [Color; 6],
+}
+
+impl Theme {
+    /// Builds a [`Theme`] from a built-in [`ThemePreset`].
+    #[must_use]
+    pub(crate) const fn from_preset(preset: ThemePreset) -> Self {
+        match preset {
+            ThemePreset::Charm => Self::charm(),
+            ThemePreset::Tokyo => Self::tokyo(),
+            ThemePreset::Retro => Self::retro(),
+        }
+    }
+
+    const fn charm() -> Self {
+        Self {
+            accent: Color::Rgb(177, 156, 255),           // soft lavender
+            accent_secondary: Color::Rgb(102, 217, 239), // soft cyan
+            badge_fg: Color::Rgb(24, 24, 37),
+            border_active: Color::Rgb(177, 156, 255),
+            border_inactive: Color::Rgb(78, 82, 102),
+            divider: Color::Rgb(62, 65, 84),
+            text: Color::Reset,
+            text_muted: Color::Rgb(138, 143, 168),
+            selection_bg: Color::Rgb(49, 47, 68),
+            selection_fg: Color::Rgb(245, 245, 255),
+            badge_unread: Color::Rgb(116, 224, 179),  // mint
+            badge_mention: Color::Rgb(255, 121, 168), // coral/pink
+            status_online: Color::Rgb(116, 224, 179),
+            status_away: Color::Rgb(249, 214, 122),
+            status_dnd: Color::Rgb(255, 121, 168),
+            status_offline: Color::Rgb(108, 112, 134),
+            error: Color::Rgb(255, 112, 132),
+            nick_palette: [
+                Color::Rgb(177, 156, 255),
+                Color::Rgb(102, 217, 239),
+                Color::Rgb(116, 224, 179),
+                Color::Rgb(249, 214, 122),
+                Color::Rgb(255, 158, 181),
+                Color::Rgb(137, 180, 250),
+            ],
+        }
+    }
+
+    const fn tokyo() -> Self {
+        Self {
+            accent: Color::Rgb(122, 162, 247),           // tokyo blue
+            accent_secondary: Color::Rgb(125, 207, 255), // ice cyan
+            badge_fg: Color::Rgb(26, 27, 38),
+            border_active: Color::Rgb(122, 162, 247),
+            border_inactive: Color::Rgb(65, 72, 104),
+            divider: Color::Rgb(52, 59, 88),
+            text: Color::Reset,
+            text_muted: Color::Rgb(130, 140, 176),
+            selection_bg: Color::Rgb(40, 52, 87),
+            selection_fg: Color::Rgb(192, 202, 245),
+            badge_unread: Color::Rgb(158, 206, 106), // sage green
+            badge_mention: Color::Rgb(247, 118, 142), // rose
+            status_online: Color::Rgb(158, 206, 106),
+            status_away: Color::Rgb(224, 175, 104),
+            status_dnd: Color::Rgb(247, 118, 142),
+            status_offline: Color::Rgb(86, 95, 137),
+            error: Color::Rgb(247, 118, 142),
+            nick_palette: [
+                Color::Rgb(122, 162, 247),
+                Color::Rgb(187, 154, 247),
+                Color::Rgb(125, 207, 255),
+                Color::Rgb(158, 206, 106),
+                Color::Rgb(255, 158, 100),
+                Color::Rgb(247, 118, 142),
+            ],
+        }
+    }
+
+    /// Classic Nintendo-inspired palette: three warm beige/cream/taupe tones + Famicom burgundy.
+    const fn retro() -> Self {
+        Self {
+            accent: Color::Rgb(235, 224, 198),           // warm Famicom cream
+            accent_secondary: Color::Rgb(204, 186, 152), // sand beige
+            badge_fg: Color::Rgb(42, 37, 33),
+            border_active: Color::Rgb(235, 224, 198),
+            border_inactive: Color::Rgb(124, 115, 102), // retro console plastic gray-beige
+            divider: Color::Rgb(96, 89, 79),
+            text: Color::Rgb(238, 231, 214),
+            text_muted: Color::Rgb(154, 143, 126),
+            selection_bg: Color::Rgb(74, 67, 58),
+            selection_fg: Color::Rgb(248, 242, 226),
+            badge_unread: Color::Rgb(186, 198, 134), // Game Boy olive-sage
+            badge_mention: Color::Rgb(196, 72, 82),  // Famicom burgundy-red
+            status_online: Color::Rgb(164, 184, 112), // Game Boy green
+            status_away: Color::Rgb(218, 186, 116),  // warm gold-beige
+            status_dnd: Color::Rgb(196, 72, 82),
+            status_offline: Color::Rgb(124, 115, 102),
+            error: Color::Rgb(214, 86, 94),
+            nick_palette: [
+                Color::Rgb(235, 224, 198), // cream
+                Color::Rgb(204, 186, 152), // sand beige
+                Color::Rgb(176, 162, 136), // warm taupe
+                Color::Rgb(196, 72, 82),   // Famicom burgundy
+                Color::Rgb(164, 184, 112), // Game Boy olive
+                Color::Rgb(218, 186, 116), // warm gold
+            ],
+        }
+    }
+
+    /// Returns a deterministic nickname color for `author` using FNV-1a hashing.
+    #[must_use]
+    pub(crate) fn nick_color(&self, author: &str) -> Color {
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        for byte in author.bytes() {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x0100_0000_01b3);
+        }
+        let len = self.nick_palette.len();
+        let idx = usize::try_from(hash % (len as u64)).unwrap_or(0);
+        self.nick_palette[idx]
+    }
+
+    /// Returns the border style for a card/pane based on focus state.
+    #[must_use]
+    pub(crate) fn border_style(&self, focused: bool) -> Style {
+        if focused {
+            Style::default().fg(self.border_active)
+        } else {
+            Style::default().fg(self.border_inactive)
+        }
+    }
+
+    /// Returns the title style for a card/pane based on focus state.
+    #[must_use]
+    pub(crate) fn title_style(&self, focused: bool) -> Style {
+        if focused {
+            Style::default()
+                .fg(self.accent)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(self.text_muted)
+        }
+    }
+
+    /// Returns a high-contrast pill badge style (`bg = accent, fg = badge_fg`).
+    #[must_use]
+    pub(crate) fn pill_style(&self) -> Style {
+        Style::default()
+            .bg(self.accent)
+            .fg(self.badge_fg)
+            .add_modifier(Modifier::BOLD)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Theme, ThemePreset};
+
+    #[test]
+    fn nick_color_is_deterministic_across_calls() {
+        let theme = Theme::from_preset(ThemePreset::Charm);
+        let first = theme.nick_color("alice");
+        let second = theme.nick_color("alice");
+        assert_eq!(first, second);
+    }
+
+    #[test]
+    fn all_presets_construct_distinct_accents() {
+        let charm = Theme::from_preset(ThemePreset::Charm);
+        let tokyo = Theme::from_preset(ThemePreset::Tokyo);
+        let retro = Theme::from_preset(ThemePreset::Retro);
+        assert_ne!(charm.accent, tokyo.accent);
+        assert_ne!(tokyo.accent, retro.accent);
+    }
+}

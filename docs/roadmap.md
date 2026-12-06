@@ -2,9 +2,9 @@
 
 ## Current Status
 
-- **Phase:** M2 Complete → Ready for M3
-- **Done:** Documentation, M0 workspace + i18n scaffolding, M1 `kchat-api` HTTP client, and M2 `kchat-realtime` Pusher v7 WebSocket client.
-- **Next:** **M3 — `kirck` TUI v0.1 (Chat MVP)** (CLI + `tracing-appender`, TEA loop, hybrid IRC/modern layout with `ratatui`, `tui-markdown`, `ratatui-textarea`, `emojis`, `/` commands, `view_channel` read receipts).
+- **Phase:** M3.1 Complete → Ready for M3.2
+- **Done:** Documentation, M0 workspace + i18n, M1 `kchat-api`, M2 `kchat-realtime`, and M3.1 Charm TUI shell (onboarding, `config.toml` + `.env` persistence, `charm`/`tokyo`/`retro` themes, live read-only chat).
+- **Next:** **M3.2 — Active Composer, Pusher Real-Time & Read Receipts** (live message sending, `kchat-realtime` WebSocket updates, `[● LIVE]` status indicator, deduplicated `view_channel` read receipts).
 
 ---
 
@@ -30,17 +30,22 @@
 
 ---
 
-## M3 — `kirck` TUI v0.1 (Chat MVP) *(Next)*
+## M3 — `kirck` TUI v0.1 (Chat MVP) *(Next — Vertical Slices)*
 
-- CLI (`clap`) & config loading (`IK_API_TOKEN` env var, log file via `tracing-appender`).
-- TEA runtime loop (`State`, `Action`, `Effect`) wired to `tokio::sync::mpsc` channels for keyboard/terminal events, HTTP tasks, and Pusher events.
-- Hybrid IRC + modern layout (`docs/ux-v0.1.md`):
-  - Left sidebar: workspace header/switcher, Favorites / Channels / Direct Messages with unread & `@mention` badges and DM presence dots.
-  - Main message stream: `[HH:MM] <nick>` header, Markdown rendered via `tui-markdown`, standard `:shortcode:` resolution via `emojis`, placeholders for attachments/custom emojis, subtle `[N rep]` badge for threads, pagination for older messages.
-  - Status bar: connection state, active workspace/channel, help hint.
-  - Bottom composer (`ratatui-textarea`): send messages and execute `/` commands (`/join`, `/msg`, `/me`, `/ws`, `/clear`, `/help`, `/quit`).
-- Automatic `view_channel` read receipts when viewing the bottom of an active channel.
-- **Exit gate:** Usable end-to-end against a live kChat workspace with an `IK_API_TOKEN`, plus unit tests for reducer/command parsing.
+Delivered in four live-testable vertical slices:
+
+- **M3.1 — Shell TUI, Themes & Live Read-Only View *(Done)*:**
+  - CLI (`clap`: `--workspace`, `--theme`, `--lang`, `--log-file`, `--log-level`), `tracing-appender` file logging, Charm onboarding screen with live auth diagnostics, and `<config_dir>/config.toml` + `.env` persistence (`directories`, `toml`, `dotenvy`).
+  - Semantic `Theme` system (`charm`, `tokyo`, `retro` — zero hardcoded widget colors) and frameless Charm layout (pill header, author-grouped messages with `tui-markdown` + `emojis`, dismissible error toast, keycap help bar).
+- **M3.2 — Active Composer, Pusher Real-Time & Read Receipts *(Next)*:**
+  - `ratatui-textarea` composer (`Enter` sends via `POST /api/v4/posts`, `Alt`/`Shift+Enter` inserts newline).
+  - Wire `kchat-realtime::run_session` for live incoming posts, channel/unread refreshes, presence updates, and `[WS: ●]` status indicator.
+  - Deduplicated `view_channel` read receipts when at the bottom of the active channel.
+- **M3.3 — IRC Slash Commands & Quick Switcher *(Planned)*:**
+  - `/join`, `/msg`, `/me`, `/ws`, `/clear`, `/help` (localized overlay), `/quit`.
+  - `Ctrl+K` quick channel/DM filter switcher.
+- **M3.4 — v0.1 Polish *(Planned)*:**
+  - Upward history pagination (`before` cursor), quiet `has_limitation` top notice, DM/resize/reconnect edge-case polish.
 
 ---
 
@@ -52,5 +57,5 @@ Items intentionally deferred to keep v0.1 KISS:
 - **Message Actions:** Edit/delete own posts, emoji reactions (`add_reaction` / `remove_reaction`).
 - **Discovery & Search:** Global message search (`POST /api/v4/teams/:teamId/posts/search`), saved/flagged posts.
 - **Presence & Status:** Switch own status (`online` / `away` / `dnd`).
-- **Credentials & Config:** Persistent config file (`toml` + `directories`) and OS keychain storage (`keyring`).
+- **Credentials & Config:** Migrate token storage from `<config_dir>/.env` to OS keychain (`keyring`) — note: on macOS, ensure proper binary code-signing / Keychain ACL handling so users are not repeatedly prompted for their password.
 - **Rich Media:** Open attachments/links in browser, optional terminal image protocol support (`ratatui-image`).

@@ -6,7 +6,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::quirks::{empty_array_or_map, optional_uuid};
+use crate::quirks::{empty_array_or_map, null_or_default, optional_uuid};
 
 /// Mattermost/kChat channel kind (`O`, `P`, `D`, `G`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
@@ -47,16 +47,16 @@ pub struct Channel {
     #[serde(default)]
     pub purpose: Option<String>,
     /// Timestamp (ms) of the latest post.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_or_default")]
     pub last_post_at: u64,
     /// Timestamp (ms) of the latest root post.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_or_default")]
     pub last_root_post_at: u64,
     /// Total message count in the channel.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_or_default")]
     pub total_msg_count: u64,
     /// Total root message count in the channel (used under Collapsed Reply Threads).
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_or_default")]
     pub total_msg_count_root: u64,
     /// Optional creator user UUID.
     #[serde(default, deserialize_with = "optional_uuid")]
@@ -71,22 +71,22 @@ pub struct ChannelMember {
     /// Member user UUID.
     pub user_id: Uuid,
     /// Timestamp (ms) when the user last viewed this channel.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_or_default")]
     pub last_viewed_at: u64,
     /// Read message count.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_or_default")]
     pub msg_count: u64,
     /// Unread mention count.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_or_default")]
     pub mention_count: u64,
     /// Read root message count.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_or_default")]
     pub msg_count_root: u64,
     /// Unread root mention count.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_or_default")]
     pub mention_count_root: u64,
     /// Urgent mention count.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_or_default")]
     pub urgent_mention_count: u64,
     /// Notification properties (handles PHP empty array `[]`).
     #[serde(default, deserialize_with = "empty_array_or_map")]
@@ -178,13 +178,13 @@ pub struct ChannelCategory {
     /// Display label.
     pub display_name: String,
     /// Ordered channel UUIDs in this category.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_or_default")]
     pub channel_ids: Vec<Uuid>,
     /// Whether the category is muted.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_or_default")]
     pub muted: bool,
     /// Whether the category is collapsed.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_or_default")]
     pub collapsed: bool,
 }
 
@@ -192,9 +192,10 @@ pub struct ChannelCategory {
 #[derive(Debug, Clone, Deserialize)]
 pub struct ChannelCategoriesResponse {
     /// Category definitions.
+    #[serde(default, deserialize_with = "null_or_default")]
     pub categories: Vec<ChannelCategory>,
     /// Preferred display order of category IDs.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_or_default")]
     pub order: Vec<String>,
 }
 

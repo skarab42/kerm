@@ -125,13 +125,18 @@ fn deserializes_post_list_with_php_quirks_and_has_limitation() -> Result<(), ser
                 "message": "Hello **kirck** :rocket:",
                 "type": "",
                 "create_at": 1765026000000,
+                "is_pinned": null,
                 "reply_count": 2,
+                "file_ids": null,
                 "props": [],
                 "metadata": {
-                    "embeds": [{ "type": "opengraph", "url": "https://infomaniak.com", "data": [] }]
+                    "embeds": [{ "type": "opengraph", "url": "https://infomaniak.com", "data": [] }],
+                    "files": null,
+                    "reactions": null
                 }
             }
         },
+        "has_next": null,
         "has_limitation": false
     }"#;
     let list: PostList = serde_json::from_str(posts_json)?;

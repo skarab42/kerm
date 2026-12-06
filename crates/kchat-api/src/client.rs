@@ -299,8 +299,12 @@ impl KchatClient {
         let status = response.status();
 
         if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
+            let bytes = response.bytes().await.unwrap_or_default();
+            let (code, reason) = extract_error_details(&bytes);
             return Err(ApiError::Unauthorized {
                 status: status.as_u16(),
+                code,
+                reason,
             });
         }
 
@@ -325,4 +329,36 @@ impl KchatClient {
 
         Ok(serde_json::from_slice(&bytes)?)
     }
+}
+
+/// Extracts `(code, reason)` from either Infomaniak (`{ error: { code, description } }`)
+/// or Mattermost (`{ id, message }`) JSON error bodies.
+fn extract_error_details(bytes: &[u8]) -> (Option<String>, Option<String>) {
+    let Ok(json) = serde_json::from_slice::<serde_json::Value>(bytes) else {
+        return (None, None);
+    };
+
+    if let Some(err_obj) = json.get("error") {
+        let code = err_obj
+            .get("code")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned);
+        let desc = err_obj
+            .get("description")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned);
+        if code.is_some() || desc.is_some() {
+            return (code, desc);
+        }
+    }
+
+    let code = json
+        .get("id")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned);
+    let msg = json
+        .get("message")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned);
+    (code, msg)
 }

@@ -3,7 +3,7 @@
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::quirks::php_bool;
+use crate::quirks::{null_or_default, php_bool};
 
 /// Authenticated user record returned by `GET /api/v4/users/me`.
 #[derive(Debug, Clone, Deserialize)]
@@ -30,7 +30,7 @@ pub struct CurrentUser {
     #[serde(default)]
     pub locale: Option<String>,
     /// Whether this account is a bot.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_or_default")]
     pub is_bot: bool,
     /// Optional public avatar URL (`https://avatar.storage.infomaniak.com/...`).
     #[serde(default)]
@@ -57,7 +57,7 @@ pub struct User {
     #[serde(default)]
     pub nickname: Option<String>,
     /// Whether this account is a bot.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_or_default")]
     pub is_bot: bool,
     /// Optional public avatar URL.
     #[serde(default)]

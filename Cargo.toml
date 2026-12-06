@@ -74,9 +74,22 @@ thiserror = "2.0"
 
 # Async & WebSocket
 futures-util = "0.3"
-tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
 tracing = "0.1"
+tracing-appender = "0.2"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# TUI & CLI
+clap = { version = "4", features = ["derive", "env"] }
+crossterm = { version = "0.29", features = ["event-stream"] }
+directories = "6"
+dotenvy = "0.15"
+emojis = "0.9"
+ratatui = "0.30"
+time = { version = "0.3", features = ["formatting", "local-offset", "macros"] }
+toml = "0.8"
+tui-markdown = { version = "0.3", default-features = false }
 
 # HTTP & Serialization
 reqwest = { version = "0.13", default-features = false, features = ["form", "json", "rustls"] }

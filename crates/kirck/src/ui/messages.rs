@@ -1,0 +1,269 @@
+//! Modern Charm-style author-grouped message stream with `tui-markdown` and emojis.
+
+use kchat_api::models::post::{FileInfo, Post};
+use ratatui::{
+    Frame,
+    layout::Rect,
+    style::{Color, Modifier, Style},
+    text::{Line, Span},
+    widgets::{Paragraph, Wrap},
+};
+use rust_i18n::t;
+use uuid::Uuid;
+
+use crate::{
+    format::{format_date, format_hhmm, replace_shortcodes},
+    state::{AppState, FocusPane, LoadStatus},
+};
+
+/// Maximum gap (5 minutes) to group consecutive messages from the same author under one header.
+const AUTHOR_GROUP_WINDOW_MS: u64 = 5 * 60 * 1_000;
+
+/// Renders the clean channel header + thin bottom rule into `area`.
+pub(crate) fn render_header(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
+    let focused = state.focus == FocusPane::Messages;
+    let title_style = if focused {
+        Style::default()
+            .fg(state.theme.accent)
+            .add_modifier(Modifier::BOLD)
+    } else {
+        Style::default()
+            .fg(state.theme.text)
+            .add_modifier(Modifier::BOLD)
+    };
+
+    let header_line = state.active_channel().map_or_else(
+        || {
+            Line::from(Span::styled(
+                format!("  {}", t!("messages.title")),
+                title_style,
+            ))
+        },
+        |entry| {
+            let mut spans = vec![Span::styled(format!("  # {}", entry.label), title_style)];
+            if let Some(topic) = entry
+                .channel
+                .header
+                .as_deref()
+                .or(entry.channel.purpose.as_deref())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                spans.push(Span::styled(
+                    format!("   {topic}"),
+                    Style::default().fg(state.theme.text_muted),
+                ));
+            }
+            Line::from(spans)
+        },
+    );
+
+    let rule = "─".repeat(usize::from(area.width));
+    let lines = vec![
+        header_line,
+        Line::from(Span::styled(rule, Style::default().fg(state.theme.divider))),
+    ];
+    frame.render_widget(Paragraph::new(lines), area);
+}
+
+/// Renders the frameless author-grouped message stream into `area`.
+pub(crate) fn render_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
+    if state.load_status == LoadStatus::LoadingMessages {
+        render_notice(frame, area, &t!("messages.loading"), state);
+        return;
+    }
+
+    if state.active_channel_id.is_none() {
+        render_notice(frame, area, &t!("messages.select_channel"), state);
+        return;
+    }
+
+    if state.posts.is_empty() {
+        render_notice(frame, area, &t!("messages.empty"), state);
+        return;
+    }
+
+    let lines = build_stream_lines(state, area.width);
+    let total_lines = u16::try_from(lines.len()).unwrap_or(u16::MAX);
+    let max_scroll = total_lines.saturating_sub(area.height);
+    let clamped_offset = state.scroll_from_bottom.min(max_scroll);
+    let top_line = max_scroll.saturating_sub(clamped_offset);
+
+    let paragraph = Paragraph::new(lines)
+        .wrap(Wrap { trim: false })
+        .scroll((top_line, 0));
+
+    frame.render_widget(paragraph, area);
+}
+
+fn render_notice(frame: &mut Frame<'_>, area: Rect, message: &str, state: &AppState) {
+    let lines = vec![
+        Line::raw(""),
+        Line::from(Span::styled(
+            format!("  {message}"),
+            Style::default().fg(state.theme.text_muted),
+        )),
+    ];
+    frame.render_widget(Paragraph::new(lines), area);
+}
+
+fn build_stream_lines(state: &AppState, width: u16) -> Vec<Line<'static>> {
+    let mut lines = Vec::new();
+    if state.has_limitation {
+        lines.push(centered_divider(&t!("messages.plan_limit"), width, state));
+    }
+
+    let mut current_day = String::new();
+    let mut last_author: Option<(Uuid, u64)> = None;
+
+    for post in &state.posts {
+        let day = format_date(post.create_at);
+        if day != current_day {
+            if !lines.is_empty() {
+                lines.push(Line::raw(""));
+            }
+            lines.push(centered_divider(&day, width, state));
+            current_day = day;
+            last_author = None;
+        }
+
+        let same_group = !post.is_system()
+            && last_author.is_some_and(|(prev_user, prev_ts)| {
+                prev_user == post.user_id
+                    && post.create_at.saturating_sub(prev_ts) <= AUTHOR_GROUP_WINDOW_MS
+            });
+
+        append_post_lines(&mut lines, post, same_group, state);
+        last_author = if post.is_system() {
+            None
+        } else {
+            Some((post.user_id, post.create_at))
+        };
+    }
+
+    lines.push(Line::raw(""));
+    lines
+}
+
+fn centered_divider(label: &str, width: u16, state: &AppState) -> Line<'static> {
+    let usable = usize::from(width.saturating_sub(4));
+    let text = format!(" {label} ");
+    let side = usable.saturating_sub(text.chars().count()) / 2;
+    let bar = "─".repeat(side.min(18));
+    Line::from(Span::styled(
+        format!("  {bar}{text}{bar}"),
+        Style::default().fg(state.theme.text_muted),
+    ))
+}
+
+fn append_post_lines(lines: &mut Vec<Line<'static>>, post: &Post, grouped: bool, state: &AppState) {
+    let time_str = format_hhmm(post.create_at);
+    if post.is_system() {
+        lines.push(Line::raw(""));
+        let body = replace_shortcodes(&post.message);
+        lines.push(Line::from(Span::styled(
+            format!("  · {body}  ({time_str})"),
+            Style::default().fg(state.theme.text_muted),
+        )));
+        return;
+    }
+
+    let author = resolve_author(post, state);
+    let nick_color = state.theme.nick_color(&author);
+
+    if !grouped {
+        if !lines.is_empty() {
+            lines.push(Line::raw(""));
+        }
+        lines.push(Line::from(vec![
+            Span::styled("  ▎ ", Style::default().fg(nick_color)),
+            Span::styled(
+                author,
+                Style::default().fg(nick_color).add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                format!("  {time_str}"),
+                Style::default().fg(state.theme.text_muted),
+            ),
+        ]));
+    }
+
+    let body = replace_shortcodes(&post.message);
+    let rendered = tui_markdown::from_str(&body);
+    append_markdown_body(lines, nick_color, rendered.lines);
+    append_attachments(lines, post, nick_color, state);
+
+    if post.reply_count > 0 {
+        let badge = t!("messages.replies_badge", count = post.reply_count).into_owned();
+        lines.push(Line::from(vec![
+            Span::styled("  ▎ ", Style::default().fg(nick_color)),
+            Span::styled(
+                format!("↳ {badge}"),
+                Style::default().fg(state.theme.accent_secondary),
+            ),
+        ]));
+    }
+}
+
+fn append_markdown_body(out: &mut Vec<Line<'static>>, bar_color: Color, md_lines: Vec<Line<'_>>) {
+    for line in md_lines {
+        let mut spans = vec![Span::styled("  ▎ ", Style::default().fg(bar_color))];
+        spans.extend(
+            line.spans
+                .into_iter()
+                .map(|span| Span::styled(span.content.into_owned(), span.style)),
+        );
+        out.push(Line::from(spans));
+    }
+}
+
+fn append_attachments(
+    lines: &mut Vec<Line<'static>>,
+    post: &Post,
+    bar_color: Color,
+    state: &AppState,
+) {
+    let Some(metadata) = &post.metadata else {
+        return;
+    };
+    for file in &metadata.files {
+        lines.push(Line::from(vec![
+            Span::styled("  ▎ ", Style::default().fg(bar_color)),
+            Span::styled(
+                format_file_placeholder(file),
+                Style::default().fg(state.theme.text_muted),
+            ),
+        ]));
+    }
+}
+
+fn format_file_placeholder(file: &FileInfo) -> String {
+    let is_image = file
+        .mime_type
+        .as_deref()
+        .is_some_and(|mime| mime.starts_with("image/"));
+    if is_image {
+        t!("messages.attachment_image", name = file.name.as_str()).into_owned()
+    } else {
+        t!("messages.attachment_file", name = file.name.as_str()).into_owned()
+    }
+}
+
+fn resolve_author(post: &Post, state: &AppState) -> String {
+    if let Some(me) = &state.me
+        && me.id == post.user_id
+    {
+        return me
+            .nickname
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&me.username)
+            .to_owned();
+    }
+
+    state.users.get(&post.user_id).map_or_else(
+        || t!("messages.unknown_author").into_owned(),
+        |user| user.display_label().to_owned(),
+    )
+}

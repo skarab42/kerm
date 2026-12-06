@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::quirks::{empty_array_or_map, has_limitation, optional_uuid};
+use crate::quirks::{empty_array_or_map, has_limitation, null_or_default, optional_uuid};
 
 /// Attachment metadata inside [`PostMetadata`].
 #[derive(Debug, Clone, Deserialize)]
@@ -25,7 +25,7 @@ pub struct FileInfo {
     #[serde(default)]
     pub mime_type: Option<String>,
     /// Whether a raster preview image exists.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_or_default")]
     pub has_preview_image: bool,
 }
 
@@ -61,13 +61,13 @@ pub struct Reaction {
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct PostMetadata {
     /// External link/image embeds.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_or_default")]
     pub embeds: Vec<PostEmbed>,
     /// Attached files.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_or_default")]
     pub files: Vec<FileInfo>,
     /// Reactions on this post.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_or_default")]
     pub reactions: Vec<Reaction>,
 }
 
@@ -100,16 +100,16 @@ pub struct Post {
     #[serde(default)]
     pub delete_at: Option<u64>,
     /// Whether the post is pinned.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_or_default")]
     pub is_pinned: bool,
     /// Number of thread replies on a root post.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_or_default")]
     pub reply_count: u64,
     /// Timestamp (ms) of the latest reply in this thread.
     #[serde(default)]
     pub last_reply_at: Option<u64>,
     /// Attached file IDs.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_or_default")]
     pub file_ids: Vec<String>,
     /// Arbitrary post properties (handles PHP `[]`).
     #[serde(default, deserialize_with = "empty_array_or_map")]
@@ -139,6 +139,7 @@ impl Post {
 #[derive(Debug, Clone, Deserialize)]
 pub struct PostList {
     /// Ordered post UUIDs (typically newest-first from the server).
+    #[serde(default, deserialize_with = "null_or_default")]
     pub order: Vec<Uuid>,
     /// Post map keyed by UUID (handles PHP empty array `[]`).
     #[serde(default, deserialize_with = "empty_array_or_map")]
@@ -150,7 +151,7 @@ pub struct PostList {
     #[serde(default, deserialize_with = "optional_uuid")]
     pub prev_post_id: Option<Uuid>,
     /// Whether more pages exist.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_or_default")]
     pub has_next: bool,
     /// Whether history is truncated by the workspace's kSuite plan limit.
     #[serde(default, deserialize_with = "has_limitation")]

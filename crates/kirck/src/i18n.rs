@@ -84,4 +84,15 @@ mod tests {
         assert!(!en.is_empty(), "en.toml must contain translation keys");
         assert_eq!(en, fr, "en.toml and fr.toml keys must stay in sync");
     }
+
+    #[test]
+    fn resolves_real_translations_for_en_and_fr() {
+        let en_msg = rust_i18n::t!("app.missing_token", locale = "en");
+        let fr_msg = rust_i18n::t!("app.missing_token", locale = "fr");
+
+        assert_ne!(en_msg, "app.missing_token");
+        assert_ne!(fr_msg, "app.missing_token");
+        assert!(en_msg.contains("IK_API_TOKEN"));
+        assert!(fr_msg.contains("IK_API_TOKEN"));
+    }
 }

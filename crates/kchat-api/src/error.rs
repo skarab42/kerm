@@ -34,6 +34,10 @@ pub enum ApiError {
     Unauthorized {
         /// HTTP status code (`401` or `403`).
         status: u16,
+        /// Optional machine-readable error code (`invalid_token`, `expired_token`, `not_authorized`, etc.).
+        code: Option<String>,
+        /// Optional server diagnostic description (never contains credentials).
+        reason: Option<String>,
     },
 
     /// Server returned a non-2xx HTTP status code.

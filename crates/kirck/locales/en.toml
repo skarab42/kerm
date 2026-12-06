@@ -1,5 +1,64 @@
-_version = 2
-
 [app]
 name = "kirck"
 tagline = "Terminal user interface for Infomaniak kChat"
+loading = "Connecting to Infomaniak kChat..."
+no_workspace = "No kChat workspace found for this token."
+missing_token = "Missing IK_API_TOKEN environment variable."
+
+[onboarding]
+title = "Welcome to kirck"
+intro = "Connect with an Infomaniak API token (scope: kchat):"
+token_url = "https://manager.infomaniak.com/v3/ng/profile/user/token/list"
+input_label = "API Token"
+input_placeholder = "Paste your Infomaniak API token here..."
+save_checkbox = "Remember this token"
+verifying = "Verifying token with Infomaniak kChat..."
+help_connect = "Connect"
+help_remember = "Remember (on/off)"
+help_clear = "Clear"
+help_quit = "Quit"
+
+[sidebar]
+title = "Channels"
+favorites = "FAVORITES"
+channels = "CHANNELS"
+direct_messages = "DIRECT MESSAGES"
+empty = "No channels available"
+
+[messages]
+title = "Messages"
+loading = "Loading messages..."
+empty = "No messages in this channel yet."
+select_channel = "Select a channel to view messages."
+plan_limit = "History limited by kSuite plan"
+replies_badge = "%{count} rep"
+attachment_file = "[file: %{name}]"
+attachment_image = "[image: %{name}]"
+unknown_author = "unknown"
+
+[composer]
+title = "Message"
+readonly_hint = "Read-only preview (M3.1) — live sending arrives in M3.2"
+
+[status]
+readonly = "READ-ONLY"
+messages_count = "%{count} msgs"
+
+[help]
+focus = "Focus"
+nav = "Navigate"
+open = "Open"
+scroll = "Scroll"
+switch = "Switch"
+quit = "Quit"
+
+[error]
+unexpected = "Unable to complete request — see kirck.log for details."
+decode = "Unexpected response from kChat — see kirck.log for details."
+dismiss_hint = "[Esc] Dismiss"
+invalid_token = "Invalid token format (must be a single line without spaces)."
+token_invalid = "Token rejected (HTTP 401): invalid or revoked token."
+token_expired = "Token expired (HTTP 401): generate a new token in Infomaniak Manager."
+token_missing_scope = "Access denied (HTTP 403): token is missing required kChat scope/permissions."
+rate_limited = "Rate limited by Infomaniak API — wait a moment and retry."
+network = "Network error: unable to reach kchat.infomaniak.com."

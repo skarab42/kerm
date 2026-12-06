@@ -8,6 +8,20 @@ use serde::{
 };
 use uuid::Uuid;
 
+/// Deserializes a value that may be explicitly `null` into `T::default()` (covers PHP/Laravel
+/// sending `null` for array, boolean, and numeric fields).
+///
+/// # Errors
+///
+/// Returns a deserialization error if a non-null value fails to deserialize as `T`.
+pub fn null_or_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de> + Default,
+{
+    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
+}
+
 /// Deserializes a JSON object into a [`BTreeMap`], coercing `null` or an empty JSON array `[]`
 /// (PHP/Laravel associative-array quirk) to an empty map while rejecting non-empty arrays.
 ///
