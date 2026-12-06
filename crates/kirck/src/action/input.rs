@@ -98,10 +98,6 @@ fn handle_chat_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
             state.sync_composer_focus();
             Vec::new()
         }
-        KeyCode::Char('q') if state.focus == FocusPane::Sidebar => {
-            state.should_quit = true;
-            Vec::new()
-        }
         _ => match state.focus {
             FocusPane::Composer => handle_composer_key(state, key),
             FocusPane::Sidebar => handle_sidebar_key(state, key.code),
@@ -152,7 +148,7 @@ fn try_navigate_history(state: &mut AppState, key: KeyEvent) -> bool {
         KeyCode::Up if row == 0 => {
             let current = state.composer.lines().join("\n");
             if let Some(entry) = state.input_history.older(&current) {
-                state.replace_composer_text(&entry);
+                state.replace_composer_text_at_start(&entry);
                 return true;
             }
             false
@@ -235,7 +231,7 @@ fn handle_messages_key(state: &mut AppState, code: KeyCode) -> Vec<Effect> {
             maybe_prefetch_older_posts(state)
         }
         KeyCode::Down | KeyCode::Char('j') => {
-            state.scroll_from_bottom = state.scroll_from_bottom.saturating_sub(1);
+            state.scroll_from_bottom = state.scroll_from_bottom.min(max_scroll).saturating_sub(1);
             maybe_emit_read_receipt(state)
         }
         KeyCode::PageUp => {
@@ -243,7 +239,7 @@ fn handle_messages_key(state: &mut AppState, code: KeyCode) -> Vec<Effect> {
             maybe_prefetch_older_posts(state)
         }
         KeyCode::PageDown => {
-            state.scroll_from_bottom = state.scroll_from_bottom.saturating_sub(10);
+            state.scroll_from_bottom = state.scroll_from_bottom.min(max_scroll).saturating_sub(10);
             maybe_emit_read_receipt(state)
         }
         KeyCode::End | KeyCode::Char('G') => {

@@ -10,10 +10,11 @@ use ratatui::{
 };
 use rust_i18n::t;
 
+use super::sidebar::{UnreadBadge, resolve_unread_badge, truncate_to_width};
 use crate::{
     format::sanitize_terminal_text,
     state::{AppState, ChannelEntry, Overlay, QuickSwitcherState},
-    theme::Theme,
+    theme::{Theme, ThemePreset},
     ui::build_help_bar_line,
 };
 
@@ -28,7 +29,7 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
 
 fn render_help_modal(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let theme = &state.theme;
-    let modal = centered_rect(area, 68, 22);
+    let modal = centered_rect(area, 76, 22);
     let mut regions = state.layout.get();
     regions.overlay_modal = modal;
     state.layout.set(regions);
@@ -81,12 +82,16 @@ fn help_keybinding_lines(theme: &Theme) -> Vec<Line<'static>> {
 
 fn help_command_lines(theme: &Theme) -> Vec<Line<'static>> {
     let title = t!("help_modal.commands_section");
+    let available = ThemePreset::available_names();
     let rows = [
         ("/join <channel>", t!("help_modal.cmd_join")),
         ("/msg <user> [text]", t!("help_modal.cmd_msg")),
         ("/me <action>", t!("help_modal.cmd_me")),
         ("/ws [name]", t!("help_modal.cmd_ws")),
-        ("/theme [preset]", t!("help_modal.cmd_theme")),
+        (
+            "/theme [preset]",
+            t!("help_modal.cmd_theme", available = available.as_str()),
+        ),
         ("/clear", t!("help_modal.cmd_clear")),
         ("/help | /?", t!("help_modal.cmd_help")),
         ("/quit | /q", t!("help_modal.cmd_quit")),
@@ -108,7 +113,7 @@ fn section_heading(title: &str, theme: &Theme) -> Line<'static> {
 fn help_row(lhs: &str, rhs: &str, theme: &Theme) -> Line<'static> {
     Line::from(vec![
         Span::styled(
-            format!("{lhs:<20}"),
+            format!("{lhs:<19}"),
             Style::default()
                 .fg(theme.accent_secondary)
                 .add_modifier(Modifier::BOLD),
@@ -229,57 +234,74 @@ fn render_switcher_results(
     state.layout.set(regions);
     let end = (start + visible).min(entries.len());
 
+    let width = usize::from(area.width);
     let lines: Vec<Line<'static>> = entries[start..end]
         .iter()
         .enumerate()
         .map(|(offset, entry)| {
             let is_selected = start + offset == selected;
-            switcher_row_line(entry, is_selected, &state.theme)
+            switcher_row_line(entry, is_selected, width, &state.theme)
         })
         .collect();
     frame.render_widget(Paragraph::new(lines), area);
 }
 
-fn switcher_row_line(entry: &ChannelEntry, selected: bool, theme: &Theme) -> Line<'static> {
+fn switcher_row_line(
+    entry: &ChannelEntry,
+    selected: bool,
+    width: usize,
+    theme: &Theme,
+) -> Line<'static> {
     let prefix = match entry.channel.kind {
         ChannelType::Public => "# ",
         ChannelType::Private => "🔒 ",
         ChannelType::Direct | ChannelType::Group => "@ ",
     };
-    let label = sanitize_terminal_text(&entry.label);
+    let badge_span = resolve_unread_badge(entry).map(|badge| build_switcher_badge(badge, theme));
     let base_style = if selected {
         Style::default()
             .bg(theme.selection_bg)
             .fg(theme.selection_fg)
             .add_modifier(Modifier::BOLD)
-    } else if entry.unread.unread_count > 0 || entry.unread.mention_count > 0 {
+    } else if entry.unread.has_unread || badge_span.is_some() {
         Style::default().fg(theme.text).add_modifier(Modifier::BOLD)
     } else {
         Style::default().fg(theme.text_muted)
     };
     let marker = if selected { "▸ " } else { "  " };
+    let reserved = Span::raw(marker).width()
+        + Span::raw(prefix).width()
+        + badge_span.as_ref().map_or(0, |s| 1 + s.width());
+    let label = truncate_to_width(
+        &sanitize_terminal_text(&entry.label),
+        width.saturating_sub(reserved),
+    );
 
     let mut spans = vec![Span::styled(format!("{marker}{prefix}{label}"), base_style)];
-    if entry.unread.mention_count > 0 {
+    if let Some(span) = badge_span {
         spans.push(Span::raw(" "));
-        spans.push(Span::styled(
-            format!(" @{} ", entry.unread.mention_count),
+        spans.push(span);
+    }
+    Line::from(spans)
+}
+
+fn build_switcher_badge(badge: UnreadBadge, theme: &Theme) -> Span<'static> {
+    match badge {
+        UnreadBadge::Mention(count) => Span::styled(
+            format!(" @{count} "),
             Style::default()
                 .bg(theme.badge_mention)
                 .fg(theme.badge_fg)
                 .add_modifier(Modifier::BOLD),
-        ));
-    } else if entry.unread.unread_count > 0 {
-        spans.push(Span::raw(" "));
-        spans.push(Span::styled(
-            format!(" {} ", entry.unread.unread_count),
+        ),
+        UnreadBadge::Unread(count) => Span::styled(
+            format!(" {count} "),
             Style::default()
                 .bg(theme.badge_unread)
                 .fg(theme.badge_fg)
                 .add_modifier(Modifier::BOLD),
-        ));
+        ),
     }
-    Line::from(spans)
 }
 
 fn centered_rect(area: Rect, max_width: u16, max_height: u16) -> Rect {

@@ -1,27 +1,25 @@
 //! Async Pusher v7 session manager with handshake, channel auth, heartbeat, and reconnect.
 
+mod pump;
+
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use kchat_api::{KchatClient, Subdomain};
-use tokio::{
-    net::TcpStream,
-    sync::mpsc,
-    time::{Instant, sleep, sleep_until},
-};
+use tokio::{net::TcpStream, sync::mpsc, time::sleep};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async, tungstenite::Message};
-use tracing::{debug, warn};
+use tracing::warn;
 use url::Url;
 use uuid::Uuid;
 
+use self::pump::pump_frames;
 use crate::{
     RealtimeError,
     backoff::ReconnectBackoff,
-    event::{ConnectionState, RealtimeEvent, classify_event_scope, normalize_event_name},
+    event::{ConnectionState, RealtimeEvent},
     protocol::{
-        ConnectionEstablished, DEFAULT_ACTIVITY_TIMEOUT_SECS, IncomingFrame, TypingPayload,
-        WorkspaceSubscription, build_pusher_url, encode_client_typing, encode_ping, encode_pong,
-        encode_subscribe, encode_unsubscribe, presence_channel_name,
+        ConnectionEstablished, DEFAULT_ACTIVITY_TIMEOUT_SECS, IncomingFrame, WorkspaceSubscription,
+        build_pusher_url, encode_subscribe, presence_channel_name,
     },
 };
 
@@ -31,7 +29,7 @@ pub const DEFAULT_PONG_TIMEOUT: Duration = Duration::from_secs(30);
 /// Default maximum time to wait for WebSocket connect and `pusher:connection_established`.
 pub const DEFAULT_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
 
-type WsStream = WebSocketStream<MaybeTlsStream<TcpStream>>;
+pub(super) type WsStream = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 /// Configuration for [`run_session`].
 #[derive(Debug, Clone)]
@@ -40,6 +38,8 @@ pub struct PusherConfig {
     pub subscriptions: Vec<WorkspaceSubscription>,
     /// Optional WebSocket URL override (intended for local tests).
     pub ws_url_override: Option<Url>,
+    /// Optional activity timeout override before sending `pusher:ping` (intended for local tests).
+    pub activity_timeout_override: Option<Duration>,
     /// Maximum time to wait for `pusher:pong` after sending `pusher:ping`.
     pub pong_timeout: Duration,
     /// Maximum time to wait for WebSocket connect and initial Pusher handshake.
@@ -53,6 +53,7 @@ impl PusherConfig {
         Self {
             subscriptions,
             ws_url_override: None,
+            activity_timeout_override: None,
             pong_timeout: DEFAULT_PONG_TIMEOUT,
             handshake_timeout: DEFAULT_HANDSHAKE_TIMEOUT,
         }
@@ -78,11 +79,11 @@ pub enum RealtimeCommand {
     },
 }
 
-struct SessionState<'a> {
-    api: &'a KchatClient,
-    config: &'a PusherConfig,
-    tx: &'a mpsc::Sender<RealtimeEvent>,
-    watched_channel: Option<(Subdomain, Uuid)>,
+pub(super) struct SessionState<'a> {
+    pub(super) api: &'a KchatClient,
+    pub(super) config: &'a PusherConfig,
+    pub(super) tx: &'a mpsc::Sender<RealtimeEvent>,
+    pub(super) watched_channel: Option<(Subdomain, Uuid)>,
 }
 
 /// Runs the Pusher v7 real-time loop until `tx` is closed by the consumer.
@@ -160,10 +161,14 @@ async fn run_single_connection(
     else {
         return Ok(());
     };
-    let activity_secs = established
-        .activity_timeout
-        .unwrap_or(DEFAULT_ACTIVITY_TIMEOUT_SECS)
-        .max(10);
+    let activity_timeout = session.config.activity_timeout_override.unwrap_or_else(|| {
+        Duration::from_secs(
+            established
+                .activity_timeout
+                .unwrap_or(DEFAULT_ACTIVITY_TIMEOUT_SECS)
+                .max(10),
+        )
+    });
 
     backoff.reset();
     let _ = session
@@ -172,9 +177,14 @@ async fn run_single_connection(
         .await;
     subscribe_all(&mut ws, session, &established.socket_id).await?;
 
+    if session.watched_channel.is_some() {
+        drain_queued_watch_commands(session, cmd_rx);
+    }
     if let Some((subdomain, channel_id)) = session.watched_channel.clone() {
         let ch = presence_channel_name(channel_id);
-        subscribe_one(&mut ws, session, &subdomain, &established.socket_id, &ch).await?;
+        if !subscribe_one(&mut ws, session, &subdomain, &established.socket_id, &ch).await? {
+            session.watched_channel = None;
+        }
     }
 
     pump_frames(
@@ -182,9 +192,26 @@ async fn run_single_connection(
         session,
         cmd_rx,
         &established.socket_id,
-        Duration::from_secs(activity_secs),
+        activity_timeout,
     )
     .await
+}
+
+/// Applies any `WatchChannel` commands queued while disconnected so reconnect subscribes
+/// directly to the latest target channel without churning the previous one.
+fn drain_queued_watch_commands(
+    session: &mut SessionState<'_>,
+    cmd_rx: &mut mpsc::Receiver<RealtimeCommand>,
+) {
+    while let Ok(cmd) = cmd_rx.try_recv() {
+        if let RealtimeCommand::WatchChannel {
+            subdomain,
+            channel_id,
+        } = cmd
+        {
+            session.watched_channel = Some((subdomain, channel_id));
+        }
+    }
 }
 
 async fn connect_bounded(
@@ -240,28 +267,29 @@ async fn subscribe_all(
 ) -> Result<(), RealtimeError> {
     for sub in &session.config.subscriptions {
         for channel in sub.channel_names() {
-            subscribe_one(ws, session, &sub.subdomain, socket_id, &channel).await?;
+            let _ = subscribe_one(ws, session, &sub.subdomain, socket_id, &channel).await?;
         }
     }
     Ok(())
 }
 
-async fn subscribe_one(
+pub(super) async fn subscribe_one(
     ws: &mut WsStream,
     session: &SessionState<'_>,
     subdomain: &Subdomain,
     socket_id: &str,
     channel: &str,
-) -> Result<(), RealtimeError> {
+) -> Result<bool, RealtimeError> {
     let auth_result = tokio::select! {
         biased;
-        () = session.tx.closed() => return Ok(()),
+        () = session.tx.closed() => return Ok(false),
         res = session.api.authorize_broadcasting_channel(subdomain, socket_id, channel) => res,
     };
     match auth_result {
         Ok(auth) => {
             let payload = encode_subscribe(channel, &auth)?;
             ws.send(Message::Text(payload.into())).await?;
+            Ok(true)
         }
         Err(err) => {
             warn!(%channel, error = %err, "broadcasting auth failed");
@@ -271,221 +299,7 @@ async fn subscribe_one(
                     "failed to authorize {channel}: {err}"
                 )))
                 .await;
-        }
-    }
-    Ok(())
-}
-
-struct HeartbeatState {
-    awaiting_pong: bool,
-    cmd_open: bool,
-    deadline: Instant,
-    activity_timeout: Duration,
-    pong_timeout: Duration,
-}
-
-async fn pump_frames(
-    ws: &mut WsStream,
-    session: &mut SessionState<'_>,
-    cmd_rx: &mut mpsc::Receiver<RealtimeCommand>,
-    socket_id: &str,
-    activity_timeout: Duration,
-) -> Result<(), RealtimeError> {
-    let mut hb = HeartbeatState {
-        awaiting_pong: false,
-        cmd_open: true,
-        deadline: Instant::now() + activity_timeout,
-        activity_timeout,
-        pong_timeout: session.config.pong_timeout,
-    };
-
-    while !pump_step(ws, session, cmd_rx, socket_id, &mut hb).await? {}
-    Ok(())
-}
-
-enum PumpSignal {
-    Closed,
-    Command(Option<RealtimeCommand>),
-    Heartbeat,
-    Message(Option<Result<Message, tokio_tungstenite::tungstenite::Error>>),
-}
-
-async fn next_pump_signal(
-    ws: &mut WsStream,
-    tx: &mpsc::Sender<RealtimeEvent>,
-    cmd_rx: &mut mpsc::Receiver<RealtimeCommand>,
-    cmd_open: bool,
-    deadline: Instant,
-) -> PumpSignal {
-    tokio::select! {
-        biased;
-        () = tx.closed() => PumpSignal::Closed,
-        cmd = cmd_rx.recv(), if cmd_open => PumpSignal::Command(cmd),
-        () = sleep_until(deadline) => PumpSignal::Heartbeat,
-        msg = ws.next() => PumpSignal::Message(msg),
-    }
-}
-
-async fn pump_step(
-    ws: &mut WsStream,
-    session: &mut SessionState<'_>,
-    cmd_rx: &mut mpsc::Receiver<RealtimeCommand>,
-    socket_id: &str,
-    hb: &mut HeartbeatState,
-) -> Result<bool, RealtimeError> {
-    match next_pump_signal(ws, session.tx, cmd_rx, hb.cmd_open, hb.deadline).await {
-        PumpSignal::Closed => {
-            let _ = ws.close(None).await;
-            Ok(true)
-        }
-        PumpSignal::Command(Some(cmd)) => {
-            handle_command(ws, session, socket_id, cmd).await?;
             Ok(false)
         }
-        PumpSignal::Command(None) => {
-            hb.cmd_open = false;
-            Ok(false)
-        }
-        PumpSignal::Heartbeat => {
-            hb.deadline =
-                handle_heartbeat_timeout(ws, &mut hb.awaiting_pong, hb.pong_timeout).await?;
-            Ok(false)
-        }
-        PumpSignal::Message(msg) => handle_incoming_item(ws, msg, hb, session.tx).await,
-    }
-}
-
-async fn handle_incoming_item(
-    ws: &mut WsStream,
-    maybe_msg: Option<Result<Message, tokio_tungstenite::tungstenite::Error>>,
-    hb: &mut HeartbeatState,
-    tx: &mpsc::Sender<RealtimeEvent>,
-) -> Result<bool, RealtimeError> {
-    let Some(item) = maybe_msg else {
-        return Err(RealtimeError::Protocol("WebSocket stream ended".to_owned()));
-    };
-    let closed = handle_ws_message(ws, item?, &mut hb.awaiting_pong, tx).await?;
-    if !hb.awaiting_pong {
-        hb.deadline = Instant::now() + hb.activity_timeout;
-    }
-    Ok(closed)
-}
-
-async fn handle_heartbeat_timeout(
-    ws: &mut WsStream,
-    awaiting_pong: &mut bool,
-    pong_timeout: Duration,
-) -> Result<Instant, RealtimeError> {
-    if *awaiting_pong {
-        return Err(RealtimeError::Protocol("pusher:pong timeout".to_owned()));
-    }
-    ws.send(Message::Text(encode_ping().into())).await?;
-    *awaiting_pong = true;
-    Ok(Instant::now() + pong_timeout)
-}
-
-async fn handle_command(
-    ws: &mut WsStream,
-    session: &mut SessionState<'_>,
-    socket_id: &str,
-    cmd: RealtimeCommand,
-) -> Result<(), RealtimeError> {
-    match cmd {
-        RealtimeCommand::WatchChannel {
-            subdomain,
-            channel_id,
-        } => {
-            if let Some((_, prev_id)) = session.watched_channel {
-                if prev_id == channel_id {
-                    return Ok(());
-                }
-                let unsub = encode_unsubscribe(&presence_channel_name(prev_id))?;
-                ws.send(Message::Text(unsub.into())).await?;
-            }
-            let ch = presence_channel_name(channel_id);
-            subscribe_one(ws, session, &subdomain, socket_id, &ch).await?;
-            session.watched_channel = Some((subdomain, channel_id));
-        }
-        RealtimeCommand::SendTyping {
-            channel_id,
-            user_id,
-        } => {
-            if session
-                .watched_channel
-                .as_ref()
-                .is_some_and(|(_, id)| *id == channel_id)
-            {
-                let payload = encode_client_typing(channel_id, user_id)?;
-                ws.send(Message::Text(payload.into())).await?;
-            }
-        }
-    }
-    Ok(())
-}
-
-async fn handle_ws_message(
-    ws: &mut WsStream,
-    msg: Message,
-    awaiting_pong: &mut bool,
-    tx: &mpsc::Sender<RealtimeEvent>,
-) -> Result<bool, RealtimeError> {
-    match msg {
-        Message::Text(text) => handle_text_frame(ws, text.as_str(), awaiting_pong, tx).await?,
-        Message::Ping(payload) => ws.send(Message::Pong(payload)).await?,
-        Message::Close(_) => return Ok(true),
-        Message::Binary(_) | Message::Pong(_) | Message::Frame(_) => {}
-    }
-    Ok(false)
-}
-
-async fn handle_text_frame(
-    ws: &mut WsStream,
-    text: &str,
-    awaiting_pong: &mut bool,
-    tx: &mpsc::Sender<RealtimeEvent>,
-) -> Result<(), RealtimeError> {
-    let frame: IncomingFrame = serde_json::from_str(text)?;
-    match frame.event.as_str() {
-        "pusher:pong" => *awaiting_pong = false,
-        "pusher:ping" => ws.send(Message::Text(encode_pong().into())).await?,
-        "pusher_internal:subscription_succeeded" => {
-            if let Some(channel) = frame.channel {
-                let _ = tx.send(RealtimeEvent::Subscribed { channel }).await;
-            }
-        }
-        "pusher:error" => {
-            let _ = tx
-                .send(RealtimeEvent::Warning(format!(
-                    "Pusher server error: {:?}",
-                    frame.data
-                )))
-                .await;
-        }
-        "client-user_typing" => {
-            if let Ok(typing) = TypingPayload::from_frame(&frame) {
-                let _ = tx
-                    .send(RealtimeEvent::Typing {
-                        channel_id: typing.channel_id,
-                        user_id: typing.user_id,
-                    })
-                    .await;
-            }
-        }
-        _ => dispatch_domain_event(&frame, tx).await,
-    }
-    Ok(())
-}
-
-async fn dispatch_domain_event(frame: &IncomingFrame, tx: &mpsc::Sender<RealtimeEvent>) {
-    if let Some(scope) = classify_event_scope(&frame.event) {
-        let event = RealtimeEvent::Domain {
-            scope,
-            event_name: normalize_event_name(&frame.event),
-            channel: frame.channel.clone(),
-            data: frame.parsed_data_value(),
-        };
-        let _ = tx.send(event).await;
-    } else {
-        debug!(event = %frame.event, "ignoring unclassified Pusher event");
     }
 }

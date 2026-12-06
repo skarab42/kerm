@@ -7,7 +7,14 @@ use uuid::Uuid;
 use super::Effect;
 use crate::state::AppState;
 
-pub(super) fn handle_realtime(state: &mut AppState, event: RealtimeEvent) -> Vec<Effect> {
+pub(super) fn handle_realtime(
+    state: &mut AppState,
+    generation: u64,
+    event: RealtimeEvent,
+) -> Vec<Effect> {
+    if generation != state.workspace_generation {
+        return Vec::new();
+    }
     match event {
         RealtimeEvent::Connection(conn) => handle_connection_state(state, conn),
         RealtimeEvent::Typing {
@@ -50,13 +57,16 @@ fn build_reconnect_resync_effects(state: &mut AppState) -> Vec<Effect> {
     let subdomain = server.name.clone();
     let team_id = server.effective_team_id();
 
+    let generation = state.workspace_generation;
     let mut effects = vec![Effect::RefreshChannels {
+        generation,
         subdomain: subdomain.clone(),
         team_id,
     }];
     let user_ids: Vec<Uuid> = state.statuses.keys().copied().collect();
     if !user_ids.is_empty() {
         effects.push(Effect::RefreshStatuses {
+            generation,
             subdomain: subdomain.clone(),
             user_ids,
         });
@@ -68,6 +78,7 @@ fn build_reconnect_resync_effects(state: &mut AppState) -> Vec<Effect> {
             channel_id,
         });
         effects.push(Effect::LoadChannelPosts {
+            generation,
             subdomain,
             channel_id,
             request_id,
@@ -88,9 +99,11 @@ fn handle_realtime_scope(
     let subdomain = server.name.clone();
     let team_id = server.effective_team_id();
 
+    let generation = state.workspace_generation;
     match scope {
         EventScope::Posts => {
             let mut effects = vec![Effect::RefreshChannels {
+                generation,
                 subdomain: subdomain.clone(),
                 team_id,
             }];
@@ -100,6 +113,7 @@ fn handle_realtime_scope(
             {
                 let request_id = state.next_posts_request_id();
                 effects.push(Effect::LoadChannelPosts {
+                    generation,
                     subdomain,
                     channel_id,
                     request_id,
@@ -108,13 +122,18 @@ fn handle_realtime_scope(
             }
             effects
         }
-        EventScope::Channels => vec![Effect::RefreshChannels { subdomain, team_id }],
+        EventScope::Channels => vec![Effect::RefreshChannels {
+            generation,
+            subdomain,
+            team_id,
+        }],
         EventScope::Status => {
             let user_ids: Vec<Uuid> = state.statuses.keys().copied().collect();
             if user_ids.is_empty() {
                 Vec::new()
             } else {
                 vec![Effect::RefreshStatuses {
+                    generation,
                     subdomain,
                     user_ids,
                 }]

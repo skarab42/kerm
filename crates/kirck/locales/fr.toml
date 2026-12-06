@@ -44,6 +44,9 @@ placeholder_empty = "Sélectionne un canal pour écrire..."
 
 [status]
 messages_count = "%{count} msgs"
+connecting = "Connexion..."
+reconnecting = "Reconnexion (#%{attempt}, %{delay}s)..."
+disconnected = "Hors ligne"
 
 [typing]
 single = "%{name} est en train d'écrire..."
@@ -72,9 +75,9 @@ ws_list = "Espaces : %{list}"
 ws_not_found = "Aucun espace correspondant à « %{query} »."
 ws_already_active = "Déjà sur l'espace « %{name} »."
 ws_switching = "Bascule vers l'espace « %{name} »..."
-theme_current = "Thème actif : %{current} (disponibles : charm, tokyo, retro)"
+theme_current = "Thème actif : %{current} (disponibles : %{available})"
 theme_switched = "Thème activé : « %{theme} »."
-theme_unknown = "Thème inconnu « %{theme} » (disponibles : charm, tokyo, retro)."
+theme_unknown = "Thème inconnu « %{theme} » (disponibles : %{available})."
 cleared = "Affichage local des messages vidé."
 
 [help_modal]
@@ -91,7 +94,7 @@ cmd_join = "Rejoindre un canal de l'espace actif"
 cmd_msg = "Ouvrir un DM existant et envoyer un message"
 cmd_me = "Envoyer une action en italique"
 cmd_ws = "Lister ou changer d'espace kChat"
-cmd_theme = "Afficher ou changer de thème (charm, tokyo, retro)"
+cmd_theme = "Afficher ou changer de thème (%{available})"
 cmd_clear = "Vider l'affichage local du canal"
 cmd_help = "Afficher cette fenêtre d'aide"
 cmd_quit = "Quitter kirck"

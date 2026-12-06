@@ -21,8 +21,9 @@ struct CapturedRequest {
 }
 
 fn spawn_single_response_server(
-    response: &'static str,
+    response: impl Into<String>,
 ) -> Result<(Url, mpsc::Receiver<CapturedRequest>), std::io::Error> {
+    let response = response.into();
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let addr = listener.local_addr()?;
     let (tx, rx) = mpsc::channel();
@@ -38,6 +39,13 @@ fn spawn_single_response_server(
 
     let url = Url::parse(&format!("http://{addr}")).map_err(std::io::Error::other)?;
     Ok((url, rx))
+}
+
+fn json_ok_response(body: &str) -> String {
+    format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
 }
 
 fn read_http_request(stream: &mut std::net::TcpStream) -> CapturedRequest {
@@ -255,6 +263,173 @@ async fn validates_inputs_and_short_circuits_empty_batch_queries()
             field: "per_page",
             ..
         })
+    ));
+    Ok(())
+}
+
+#[tokio::test]
+async fn workspace_get_endpoints_encode_expected_paths() -> Result<(), Box<dyn std::error::Error>> {
+    let sub = Subdomain::parse("acme")?;
+    let team_id = Uuid::from_u128(0x1111_2222_3333_4444_5555_6666_7777_8888);
+
+    let me_body =
+        format!(r#"{{"id":"{team_id}","user_id":42,"username":"alice","email":"a@b.c"}}"#);
+    let (url, rx) = spawn_single_response_server(json_ok_response(&me_body))?;
+    let me = make_client(url)?.get_me(&sub).await?;
+    assert_eq!(me.username, "alice");
+    assert_eq!(rx.recv()?.request_line, "GET /api/v4/users/me HTTP/1.1");
+
+    let (url, rx) = spawn_single_response_server(json_ok_response("[]"))?;
+    assert_eq!(make_client(url)?.list_team_unreads(&sub).await?, Vec::new());
+    assert_eq!(
+        rx.recv()?.request_line,
+        "GET /api/v4/users/me/teams/unread HTTP/1.1"
+    );
+
+    let (url, rx) = spawn_single_response_server(json_ok_response("[]"))?;
+    assert!(
+        make_client(url)?
+            .list_team_channels(&sub, team_id)
+            .await?
+            .is_empty()
+    );
+    assert_eq!(
+        rx.recv()?.request_line,
+        format!("GET /api/v4/users/me/teams/{team_id}/channels HTTP/1.1")
+    );
+
+    let (url, rx) = spawn_single_response_server(json_ok_response("[]"))?;
+    assert!(
+        make_client(url)?
+            .list_channel_members(&sub, team_id)
+            .await?
+            .is_empty()
+    );
+    assert_eq!(
+        rx.recv()?.request_line,
+        format!("GET /api/v4/users/me/teams/{team_id}/channels/members HTTP/1.1")
+    );
+
+    let (url, rx) =
+        spawn_single_response_server(json_ok_response(r#"{"order":[],"categories":[]}"#))?;
+    let cats = make_client(url)?
+        .list_channel_categories(&sub, team_id)
+        .await?;
+    assert!(cats.categories.is_empty());
+    assert_eq!(
+        rx.recv()?.request_line,
+        format!("GET /api/v4/users/me/teams/{team_id}/channels/categories HTTP/1.1")
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn list_channel_posts_and_batch_user_endpoints_encode_queries_and_bodies()
+-> Result<(), Box<dyn std::error::Error>> {
+    let sub = Subdomain::parse("acme")?;
+    let channel_id = Uuid::from_u128(1);
+    let before_id = Uuid::from_u128(2);
+    let user_id = Uuid::from_u128(3);
+
+    let (url, rx) = spawn_single_response_server(json_ok_response(
+        r#"{"order":[],"posts":{},"next_post_id":"","prev_post_id":"","has_next":false}"#,
+    ))?;
+    let query = ChannelPostsQuery {
+        before: Some(before_id),
+        per_page: Some(50),
+    };
+    let list = make_client(url)?
+        .list_channel_posts(&sub, channel_id, &query)
+        .await?;
+    assert_eq!(list.order, Vec::<Uuid>::new());
+    assert_eq!(
+        rx.recv()?.request_line,
+        format!("GET /api/v4/channels/{channel_id}/posts?before={before_id}&per_page=50 HTTP/1.1")
+    );
+
+    let (url, rx) = spawn_single_response_server(json_ok_response("[]"))?;
+    assert!(
+        make_client(url)?
+            .get_users_by_ids(&sub, &[user_id])
+            .await?
+            .is_empty()
+    );
+    let req = rx.recv()?;
+    assert_eq!(req.request_line, "POST /api/v4/users/ids HTTP/1.1");
+    assert_eq!(req.body, format!(r#"["{user_id}"]"#));
+
+    let (url, rx) = spawn_single_response_server(json_ok_response("[]"))?;
+    assert_eq!(
+        make_client(url)?
+            .get_user_statuses_by_ids(&sub, &[user_id])
+            .await?,
+        Vec::new()
+    );
+    let req = rx.recv()?;
+    assert_eq!(req.request_line, "POST /api/v4/users/status/ids HTTP/1.1");
+    assert_eq!(req.body, format!(r#"["{user_id}"]"#));
+    Ok(())
+}
+
+#[tokio::test]
+async fn create_post_and_view_channel_omit_none_optional_fields()
+-> Result<(), Box<dyn std::error::Error>> {
+    let sub = Subdomain::parse("acme")?;
+    let channel_id = Uuid::from_u128(10);
+    let post_id = Uuid::from_u128(11);
+    let user_id = Uuid::from_u128(12);
+
+    let post_resp = format!(
+        r#"{{"id":"{post_id}","channel_id":"{channel_id}","user_id":"{user_id}","message":"hello","create_at":1700000000000}}"#
+    );
+    let (url, rx) = spawn_single_response_server(json_ok_response(&post_resp))?;
+    let created = make_client(url)?
+        .create_post(
+            &sub,
+            &CreatePostRequest {
+                channel_id,
+                message: "hello".to_owned(),
+                root_id: None,
+            },
+        )
+        .await?;
+    assert_eq!(created.id, post_id);
+    let req = rx.recv()?;
+    assert_eq!(req.request_line, "POST /api/v4/posts HTTP/1.1");
+    assert!(!req.body.contains("root_id"));
+
+    let (url, rx) = spawn_single_response_server(json_ok_response(r#"{"status":"OK"}"#))?;
+    let viewed = make_client(url)?
+        .view_channel(&sub, channel_id, None)
+        .await?;
+    assert_eq!(viewed.status, "OK");
+    let req = rx.recv()?;
+    assert_eq!(
+        req.request_line,
+        "POST /api/v4/channels/members/me/view HTTP/1.1"
+    );
+    assert!(!req.body.contains("prev_channel_id"));
+    assert!(req.body.contains(&channel_id.to_string()));
+    Ok(())
+}
+
+#[tokio::test]
+async fn decodes_json_errors_and_truncates_long_http_500_bodies()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (url, _) = spawn_single_response_server(json_ok_response("not-json"))?;
+    let err = make_client(url)?.list_servers().await.err();
+    assert!(matches!(err, Some(ApiError::Decode(_))));
+
+    let long_body = "x".repeat(400);
+    let resp = format!(
+        "HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\r\n{long_body}",
+        long_body.len()
+    );
+    let (url, _) = spawn_single_response_server(resp)?;
+    let err = make_client(url)?.list_servers().await.err();
+    assert!(matches!(
+        err,
+        Some(ApiError::HttpStatus { status: 500, ref message }) if message.len() == 256
     ));
     Ok(())
 }

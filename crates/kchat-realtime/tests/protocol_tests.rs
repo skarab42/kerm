@@ -9,6 +9,7 @@ use kchat_realtime::{
     protocol::{
         ConnectionEstablished, IncomingFrame, TypingPayload, WorkspaceSubscription,
         build_pusher_url, encode_client_typing, encode_ping, encode_pong, encode_subscribe,
+        encode_unsubscribe,
     },
 };
 use uuid::Uuid;
@@ -62,6 +63,11 @@ fn decodes_double_encoded_connection_established_and_encodes_subscribe()
     assert!(encoded.contains("pusher:subscribe"));
     assert!(encoded.contains("presence-user.1"));
     assert!(encoded.contains("channel_data"));
+
+    let unsub = encode_unsubscribe("presence-channel.abc")?;
+    assert!(unsub.contains("pusher:unsubscribe"));
+    assert!(unsub.contains("presence-channel.abc"));
+
     assert!(encode_ping().contains("pusher:ping"));
     assert!(encode_pong().contains("pusher:pong"));
     Ok(())

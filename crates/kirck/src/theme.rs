@@ -20,15 +20,27 @@ pub(crate) enum ThemePreset {
 }
 
 impl ThemePreset {
+    /// Canonical list of all built-in theme presets.
+    pub(crate) const ALL: &[Self] = &[Self::Charm, Self::Tokyo, Self::Retro];
+
     /// Parses a preset name case-insensitively (`charm`, `tokyo`, `retro`).
     #[must_use]
     pub(crate) fn parse_name(raw: &str) -> Option<Self> {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "charm" => Some(Self::Charm),
-            "tokyo" => Some(Self::Tokyo),
-            "retro" => Some(Self::Retro),
-            _ => None,
-        }
+        let needle = raw.trim();
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|preset| preset.as_str().eq_ignore_ascii_case(needle))
+    }
+
+    /// Returns a comma-separated list of all built-in preset names.
+    #[must_use]
+    pub(crate) fn available_names() -> String {
+        Self::ALL
+            .iter()
+            .map(|preset| preset.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
     }
 
     /// Returns the canonical lowercase identifier for this preset.
@@ -145,7 +157,7 @@ impl Theme {
             border_active: Color::Rgb(235, 224, 198),
             border_inactive: Color::Rgb(124, 115, 102), // retro console plastic gray-beige
             divider: Color::Rgb(96, 89, 79),
-            text: Color::Rgb(238, 231, 214),
+            text: Color::Reset,
             text_muted: Color::Rgb(154, 143, 126),
             selection_bg: Color::Rgb(74, 67, 58),
             selection_fg: Color::Rgb(248, 242, 226),
@@ -225,11 +237,17 @@ mod tests {
     }
 
     #[test]
-    fn all_presets_construct_distinct_accents() {
+    fn all_presets_construct_distinct_accents_and_adaptive_text() {
         let charm = Theme::from_preset(ThemePreset::Charm);
         let tokyo = Theme::from_preset(ThemePreset::Tokyo);
         let retro = Theme::from_preset(ThemePreset::Retro);
         assert_ne!(charm.accent, tokyo.accent);
         assert_ne!(tokyo.accent, retro.accent);
+        for preset in ThemePreset::ALL {
+            assert_eq!(
+                Theme::from_preset(*preset).text,
+                ratatui::style::Color::Reset
+            );
+        }
     }
 }

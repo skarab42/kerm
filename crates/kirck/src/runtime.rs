@@ -2,11 +2,13 @@
 
 mod api_tasks;
 mod effects;
+#[cfg(test)]
+mod tests;
 
 use std::{
     io::stdout,
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
@@ -103,6 +105,53 @@ impl Drop for InFlightGuard {
     }
 }
 
+#[derive(Default)]
+struct PostsRefreshState {
+    in_flight: bool,
+    pending: Option<api_tasks::PostLoadParams>,
+}
+
+/// Coalesces rapid active-channel `LoadChannelPosts` refreshes to at most 1 in-flight + 1 trailing fetch.
+#[derive(Clone, Default)]
+struct PostsRefreshCoalescer(Arc<Mutex<PostsRefreshState>>);
+
+impl PostsRefreshCoalescer {
+    fn try_start_or_queue(
+        &self,
+        params: api_tasks::PostLoadParams,
+    ) -> Option<api_tasks::PostLoadParams> {
+        let Ok(mut guard) = self.0.lock() else {
+            return Some(params);
+        };
+        if guard.in_flight {
+            guard.pending = Some(params);
+            None
+        } else {
+            guard.in_flight = true;
+            Some(params)
+        }
+    }
+
+    fn take_pending_or_finish(&self) -> Option<api_tasks::PostLoadParams> {
+        let Ok(mut guard) = self.0.lock() else {
+            return None;
+        };
+        guard.pending.take().map_or_else(
+            || {
+                guard.in_flight = false;
+                None
+            },
+            Some,
+        )
+    }
+
+    fn clear_pending(&self) {
+        if let Ok(mut guard) = self.0.lock() {
+            guard.pending = None;
+        }
+    }
+}
+
 struct RuntimeContext {
     api: Option<KchatClient>,
     store: ConfigStore,
@@ -112,6 +161,15 @@ struct RuntimeContext {
     realtime_cmd_tx: Option<mpsc::Sender<RealtimeCommand>>,
     channels_refresh_in_flight: Arc<AtomicBool>,
     statuses_refresh_in_flight: Arc<AtomicBool>,
+    posts_refresh: PostsRefreshCoalescer,
+}
+
+impl RuntimeContext {
+    fn reset_in_flight_guards(&mut self) {
+        self.channels_refresh_in_flight = Arc::new(AtomicBool::new(false));
+        self.statuses_refresh_in_flight = Arc::new(AtomicBool::new(false));
+        self.posts_refresh = PostsRefreshCoalescer::default();
+    }
 }
 
 enum LoopEvent {
@@ -164,6 +222,7 @@ async fn run_loop(
         realtime_cmd_tx: None,
         channels_refresh_in_flight: Arc::new(AtomicBool::new(false)),
         statuses_refresh_in_flight: Arc::new(AtomicBool::new(false)),
+        posts_refresh: PostsRefreshCoalescer::default(),
     };
     let mut events = EventStream::new();
     let mut tick = interval(Duration::from_secs(1));
@@ -258,13 +317,15 @@ fn build_initial_state(
                 )
             },
             |api| {
+                let state = AppState::new(preset);
                 spawn_workspace_load(
                     api.clone(),
                     preferred_workspace,
                     env_display.to_owned(),
+                    state.workspace_generation,
                     tx.clone(),
                 );
-                (AppState::new(preset), Some(api))
+                (state, Some(api))
             },
         )
 }
@@ -273,12 +334,16 @@ fn spawn_workspace_load(
     api: KchatClient,
     preferred_workspace: Option<String>,
     env_path_display: String,
+    generation: u64,
     tx: mpsc::Sender<Action>,
 ) {
     tokio::spawn(async move {
         let action = match load_workspace(&api, preferred_workspace.as_deref()).await {
-            Ok(snapshot) => Action::WorkspaceLoaded(Box::new(snapshot)),
-            Err(err) => load_error_to_action(err, env_path_display, None, None),
+            Ok(snapshot) => Action::WorkspaceLoaded {
+                generation,
+                snapshot: Box::new(snapshot),
+            },
+            Err(err) => load_error_to_action(err, env_path_display, generation, None, None),
         };
         let _ = tx.send(action).await;
     });
@@ -287,6 +352,7 @@ fn spawn_workspace_load(
 fn load_error_to_action(
     err: LoadError,
     env_path_display: String,
+    generation: u64,
     channel_id: Option<Uuid>,
     request_id: Option<u64>,
 ) -> Action {
@@ -297,6 +363,7 @@ fn load_error_to_action(
         }
     } else {
         Action::ApiError {
+            generation,
             channel_id,
             request_id,
             message: err.message,

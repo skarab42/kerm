@@ -17,6 +17,7 @@ use crate::{
 };
 
 pub(super) struct PostLoadParams {
+    pub(super) generation: u64,
     pub(super) subdomain: Subdomain,
     pub(super) channel_id: Uuid,
     pub(super) request_id: u64,
@@ -30,6 +31,13 @@ pub(super) struct OlderPostsParams {
     pub(super) request_id: u64,
 }
 
+pub(super) struct RefreshChannelsParams {
+    pub(super) generation: u64,
+    pub(super) subdomain: Subdomain,
+    pub(super) team_id: Uuid,
+    pub(super) me_id: Option<Uuid>,
+}
+
 pub(super) fn spawn_load_posts(
     ctx: &RuntimeContext,
     params: PostLoadParams,
@@ -41,32 +49,53 @@ pub(super) fn spawn_load_posts(
     let tx = ctx.tx.clone();
     let known = known_users.clone();
     let env_display = ctx.store.env_path().display().to_string();
+
+    if params.reset_scroll {
+        ctx.posts_refresh.clear_pending();
+        tokio::spawn(async move {
+            let action = fetch_channel_posts_action(&api, params, &known, env_display).await;
+            let _ = tx.send(action).await;
+        });
+        return;
+    }
+
+    let coalescer = ctx.posts_refresh.clone();
+    let Some(first) = coalescer.try_start_or_queue(params) else {
+        return;
+    };
     tokio::spawn(async move {
-        let action = match load_channel_posts(
-            &api,
-            &params.subdomain,
-            params.channel_id,
-            None,
-            &known,
-        )
-        .await
-        {
-            Ok((posts, users)) => Action::ChannelPostsLoaded {
-                channel_id: params.channel_id,
-                request_id: params.request_id,
-                posts,
-                users,
-                reset_scroll: params.reset_scroll,
-            },
-            Err(err) => load_error_to_action(
-                err,
-                env_display,
-                Some(params.channel_id),
-                Some(params.request_id),
-            ),
-        };
-        let _ = tx.send(action).await;
+        let mut current = Some(first);
+        while let Some(next_params) = current {
+            let action =
+                fetch_channel_posts_action(&api, next_params, &known, env_display.clone()).await;
+            let _ = tx.send(action).await;
+            current = coalescer.take_pending_or_finish();
+        }
     });
+}
+
+async fn fetch_channel_posts_action(
+    api: &KchatClient,
+    params: PostLoadParams,
+    known_users: &HashSet<Uuid>,
+    env_display: String,
+) -> Action {
+    match load_channel_posts(api, &params.subdomain, params.channel_id, None, known_users).await {
+        Ok((posts, users)) => Action::ChannelPostsLoaded {
+            channel_id: params.channel_id,
+            request_id: params.request_id,
+            posts,
+            users,
+            reset_scroll: params.reset_scroll,
+        },
+        Err(err) => load_error_to_action(
+            err,
+            env_display,
+            params.generation,
+            Some(params.channel_id),
+            Some(params.request_id),
+        ),
+    }
 }
 
 pub(super) fn spawn_load_older_posts(
@@ -112,6 +141,7 @@ pub(super) fn spawn_load_older_posts(
 
 pub(super) fn spawn_send_message(
     ctx: &RuntimeContext,
+    generation: u64,
     subdomain: Subdomain,
     channel_id: Uuid,
     message: String,
@@ -124,7 +154,7 @@ pub(super) fn spawn_send_message(
     tokio::spawn(async move {
         let action = match send_post(&api, &subdomain, channel_id, message).await {
             Ok(post) => Action::PostSent(Box::new(post)),
-            Err(err) => load_error_to_action(err, env_display, Some(channel_id), None),
+            Err(err) => load_error_to_action(err, env_display, generation, Some(channel_id), None),
         };
         let _ = tx.send(action).await;
     });
@@ -132,9 +162,7 @@ pub(super) fn spawn_send_message(
 
 pub(super) fn spawn_refresh_channels(
     ctx: &RuntimeContext,
-    subdomain: Subdomain,
-    team_id: Uuid,
-    me_id: Option<Uuid>,
+    params: RefreshChannelsParams,
     known_users: &HashSet<Uuid>,
 ) {
     let Some(api) = ctx.api.clone() else {
@@ -145,16 +173,42 @@ pub(super) fn spawn_refresh_channels(
     };
     let tx = ctx.tx.clone();
     let known = known_users.clone();
+    let env_display = ctx.store.env_path().display().to_string();
     tokio::spawn(async move {
         let _active = guard;
-        if let Ok(snapshot) = refresh_channels(&api, &subdomain, team_id, me_id, &known).await {
-            let _ = tx.send(Action::ChannelsRefreshed(Box::new(snapshot))).await;
+        match refresh_channels(
+            &api,
+            &params.subdomain,
+            params.team_id,
+            params.me_id,
+            &known,
+        )
+        .await
+        {
+            Ok(snapshot) => {
+                let _ = tx
+                    .send(Action::ChannelsRefreshed {
+                        generation: params.generation,
+                        snapshot: Box::new(snapshot),
+                    })
+                    .await;
+            }
+            Err(err) if err.is_unauthorized => {
+                let _ = tx
+                    .send(Action::AuthFailed {
+                        reason: err.message,
+                        env_path_display: env_display,
+                    })
+                    .await;
+            }
+            Err(_) => {}
         }
     });
 }
 
 pub(super) fn spawn_refresh_statuses(
     ctx: &RuntimeContext,
+    generation: u64,
     subdomain: Subdomain,
     user_ids: Vec<Uuid>,
 ) {
@@ -165,10 +219,27 @@ pub(super) fn spawn_refresh_statuses(
         return;
     };
     let tx = ctx.tx.clone();
+    let env_display = ctx.store.env_path().display().to_string();
     tokio::spawn(async move {
         let _active = guard;
-        if let Ok(statuses) = refresh_statuses(&api, &subdomain, &user_ids).await {
-            let _ = tx.send(Action::StatusesRefreshed(statuses)).await;
+        match refresh_statuses(&api, &subdomain, &user_ids).await {
+            Ok(statuses) => {
+                let _ = tx
+                    .send(Action::StatusesRefreshed {
+                        generation,
+                        statuses,
+                    })
+                    .await;
+            }
+            Err(err) if err.is_unauthorized => {
+                let _ = tx
+                    .send(Action::AuthFailed {
+                        reason: err.message,
+                        env_path_display: env_display,
+                    })
+                    .await;
+            }
+            Err(_) => {}
         }
     });
 }
@@ -183,17 +254,23 @@ pub(super) fn spawn_mark_viewed(
         return;
     };
     let tx = ctx.tx.clone();
+    let env_display = ctx.store.env_path().display().to_string();
     tokio::spawn(async move {
-        if mark_channel_viewed(&api, &subdomain, channel_id)
-            .await
-            .is_err()
-        {
+        if let Err(err) = mark_channel_viewed(&api, &subdomain, channel_id).await {
             let _ = tx
                 .send(Action::MarkViewedFailed {
                     channel_id,
                     post_id,
                 })
                 .await;
+            if err.is_unauthorized {
+                let _ = tx
+                    .send(Action::AuthFailed {
+                        reason: err.message,
+                        env_path_display: env_display,
+                    })
+                    .await;
+            }
         }
     });
 }
@@ -202,6 +279,7 @@ pub(super) fn handle_connect_effect(
     ctx: &mut RuntimeContext,
     token: BearerToken,
     save_token: bool,
+    generation: u64,
 ) {
     let env_display = ctx.store.env_path().display().to_string();
     info!(
@@ -222,6 +300,7 @@ pub(super) fn handle_connect_effect(
         return;
     };
 
+    ctx.reset_in_flight_guards();
     ctx.api = Some(client.clone());
     let store = ctx.store.clone();
     let cfg = ctx.user_config.clone();
@@ -236,7 +315,12 @@ pub(super) fn handle_connect_effect(
                 if let Err(err) = store.save_config(&cfg) {
                     warn!(error = %err, "failed to save config.toml");
                 }
-                let _ = tx.send(Action::WorkspaceLoaded(Box::new(snapshot))).await;
+                let _ = tx
+                    .send(Action::WorkspaceLoaded {
+                        generation,
+                        snapshot: Box::new(snapshot),
+                    })
+                    .await;
             }
             Err(err) => {
                 let _ = tx

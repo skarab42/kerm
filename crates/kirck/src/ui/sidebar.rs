@@ -66,11 +66,12 @@ fn render_channel_list(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     }
 
     let focused = state.focus == FocusPane::Sidebar;
+    let width = usize::from(area.width);
     let items: Vec<ListItem<'_>> = state
         .sidebar_rows
         .iter()
         .enumerate()
-        .map(|(idx, row)| build_row_item(row, idx == state.selected_row, focused, state))
+        .map(|(idx, row)| build_row_item(row, idx == state.selected_row, focused, width, state))
         .collect();
 
     let list = if focused {
@@ -97,6 +98,7 @@ fn build_row_item<'a>(
     row: &'a SidebarRow,
     is_selected: bool,
     sidebar_focused: bool,
+    width: usize,
     state: &AppState,
 ) -> ListItem<'a> {
     match row {
@@ -107,7 +109,7 @@ fn build_row_item<'a>(
                 .add_modifier(Modifier::BOLD),
         ))),
         SidebarRow::Channel(entry) => {
-            build_channel_item(entry, is_selected, sidebar_focused, state)
+            build_channel_item(entry, is_selected, sidebar_focused, width, state)
         }
     }
 }
@@ -116,6 +118,7 @@ fn build_channel_item<'a>(
     entry: &'a ChannelEntry,
     is_selected: bool,
     sidebar_focused: bool,
+    width: usize,
     state: &AppState,
 ) -> ListItem<'a> {
     let is_active = state.active_channel_id == Some(entry.channel.id);
@@ -135,39 +138,95 @@ fn build_channel_item<'a>(
         name_style = name_style.fg(state.theme.accent);
     }
 
+    let badge = resolve_unread_badge(entry);
+    let badge_span = badge.map(|b| build_sidebar_badge(b, &state.theme));
+    let prefix_str = format!("{prefix} ");
+    let reserved = 2 + Span::raw(&prefix_str).width() + badge_span.as_ref().map_or(0, Span::width);
+    let label = truncate_to_width(
+        &sanitize_terminal_text(&entry.label),
+        width.saturating_sub(reserved),
+    );
+
     let mut spans = vec![
         bar,
-        Span::styled(format!("{prefix} "), Style::default().fg(prefix_color)),
-        Span::styled(sanitize_terminal_text(&entry.label), name_style),
+        Span::styled(prefix_str, Style::default().fg(prefix_color)),
+        Span::styled(label, name_style),
     ];
-
-    append_unread_badge(&mut spans, entry, &state.theme);
+    if let Some(span) = badge_span {
+        spans.push(span);
+    }
     ListItem::new(Line::from(spans))
 }
 
-fn append_unread_badge(spans: &mut Vec<Span<'_>>, entry: &ChannelEntry, theme: &Theme) {
-    if entry.unread.mention_root_count > 0 || entry.unread.mention_count > 0 {
-        let count = entry
-            .unread
-            .mention_root_count
-            .max(entry.unread.mention_count);
-        spans.push(Span::styled(
+/// Canonical unread/mention badge kind shared between the sidebar and Quick Switcher.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum UnreadBadge {
+    Mention(u64),
+    Unread(u64),
+}
+
+/// Computes the canonical unread or mention badge for a channel (supporting Collapsed Reply Threads).
+pub(super) fn resolve_unread_badge(entry: &ChannelEntry) -> Option<UnreadBadge> {
+    let mentions = entry
+        .unread
+        .mention_root_count
+        .max(entry.unread.mention_count)
+        .max(entry.unread.urgent_mention_count);
+    if mentions > 0 {
+        return Some(UnreadBadge::Mention(mentions));
+    }
+    let unreads = entry
+        .unread
+        .unread_root_count
+        .max(entry.unread.unread_count);
+    if unreads > 0 {
+        return Some(UnreadBadge::Unread(unreads));
+    }
+    None
+}
+
+/// Truncates `text` to at most `max_width` terminal display cells, appending `…` if truncated.
+pub(super) fn truncate_to_width(text: &str, max_width: usize) -> String {
+    if Span::raw(text).width() <= max_width {
+        return text.to_owned();
+    }
+    if max_width == 0 {
+        return String::new();
+    }
+    if max_width == 1 {
+        return "…".to_owned();
+    }
+    let limit = max_width - 1;
+    let mut out = String::new();
+    let mut used = 0;
+    let mut buf = [0_u8; 4];
+    for ch in text.chars() {
+        let s: &str = ch.encode_utf8(&mut buf);
+        let w = Span::raw(s).width();
+        if used + w > limit {
+            break;
+        }
+        out.push(ch);
+        used += w;
+    }
+    out.push('…');
+    out
+}
+
+fn build_sidebar_badge(badge: UnreadBadge, theme: &Theme) -> Span<'static> {
+    match badge {
+        UnreadBadge::Mention(count) => Span::styled(
             format!("  @{count}"),
             Style::default()
                 .fg(theme.badge_mention)
                 .add_modifier(Modifier::BOLD),
-        ));
-    } else if entry.unread.unread_root_count > 0 || entry.unread.unread_count > 0 {
-        let count = entry
-            .unread
-            .unread_root_count
-            .max(entry.unread.unread_count);
-        spans.push(Span::styled(
+        ),
+        UnreadBadge::Unread(count) => Span::styled(
             format!("  {count}"),
             Style::default()
                 .fg(theme.badge_unread)
                 .add_modifier(Modifier::BOLD),
-        ));
+        ),
     }
 }
 

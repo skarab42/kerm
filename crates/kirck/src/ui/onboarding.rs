@@ -194,30 +194,15 @@ mod tests {
 
     use super::render;
     use crate::{
+        i18n::TestLocaleGuard,
         state::OnboardingState,
         theme::{Theme, ThemePreset},
     };
 
-    struct LocaleGuard(String);
-
-    impl LocaleGuard {
-        fn set(locale: &str) -> Self {
-            let prev = rust_i18n::locale().to_string();
-            rust_i18n::set_locale(locale);
-            Self(prev)
-        }
-    }
-
-    impl Drop for LocaleGuard {
-        fn drop(&mut self) {
-            rust_i18n::set_locale(&self.0);
-        }
-    }
-
     #[test]
     fn renders_onboarding_card_without_clipping_long_paths_or_errors()
     -> Result<(), std::convert::Infallible> {
-        let _locale = LocaleGuard::set("fr");
+        let _locale = TestLocaleGuard::set("fr");
         let backend = TestBackend::new(80, 24);
         let mut terminal = Terminal::new(backend)?;
         let theme = Theme::from_preset(ThemePreset::Charm);

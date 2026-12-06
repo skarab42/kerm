@@ -121,7 +121,10 @@ fn handle_chat_scroll(state: &mut AppState, pos: Position, scroll_up: bool) -> V
                 .min(max_scroll);
             return maybe_prefetch_older_posts(state);
         }
-        state.scroll_from_bottom = state.scroll_from_bottom.saturating_sub(MOUSE_SCROLL_LINES);
+        state.scroll_from_bottom = state
+            .scroll_from_bottom
+            .min(max_scroll)
+            .saturating_sub(MOUSE_SCROLL_LINES);
         return maybe_emit_read_receipt(state);
     }
     if contains(regions.sidebar, pos) {

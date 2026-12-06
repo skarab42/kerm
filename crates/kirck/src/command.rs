@@ -114,8 +114,6 @@ const SLASH_COMMANDS: &[(&str, bool)] = &[
     ("/quit", false),
 ];
 
-const THEME_PRESETS: &[&str] = &["charm", "tokyo", "retro"];
-
 /// Computes inline autocomplete candidates for a single-line `/...` composer buffer.
 #[must_use]
 pub(crate) fn complete_slash(input: &str, ctx: &CompletionContext<'_>) -> Vec<SlashCompletion> {
@@ -172,9 +170,12 @@ fn complete_command_name(prefix: &str) -> Vec<SlashCompletion> {
 
 fn complete_command_arg(cmd: &str, arg: &str, ctx: &CompletionContext<'_>) -> Vec<SlashCompletion> {
     match cmd {
-        "/theme" => complete_from_list(THEME_PRESETS.iter().copied(), arg, "", |v| {
-            format!("/theme {v}")
-        }),
+        "/theme" => complete_from_list(
+            crate::theme::ThemePreset::ALL.iter().map(|p| p.as_str()),
+            arg,
+            "",
+            |v| format!("/theme {v}"),
+        ),
         "/ws" => complete_from_list(ctx.workspaces.iter().map(String::as_str), arg, "", |v| {
             format!("/ws {v}")
         }),
@@ -318,5 +319,20 @@ mod tests {
             parse_input("/"),
             ParsedInput::UnknownCommand("/".to_owned())
         );
+    }
+
+    #[test]
+    fn theme_completions_match_theme_preset_registry() {
+        let ctx = super::CompletionContext {
+            channels: &[],
+            dm_users: &[],
+            workspaces: &[],
+        };
+        let completions = super::complete_slash("/theme ", &ctx);
+        assert_eq!(completions.len(), crate::theme::ThemePreset::ALL.len());
+        for preset in crate::theme::ThemePreset::ALL {
+            assert!(completions.iter().any(|c| c.label == preset.as_str()
+                && crate::theme::ThemePreset::parse_name(&c.label) == Some(*preset)));
+        }
     }
 }

@@ -169,3 +169,124 @@ fn top_stream_divider_shows_loading_older_and_plan_limit_when_exhausted()
     assert!(limit_out.contains("kSuite"));
     Ok(())
 }
+
+#[test]
+fn composer_placeholder_and_slash_autocomplete_strip_escape_sequences()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    let ch: Channel = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"\u001b]52;c;ZGF0YQ==\u0007evil","name":"chan\u001b[2J"}"#,
+    )?;
+    state.active_channel_id = Some(ch.id);
+    state.channels = vec![ch];
+    state.load_status = LoadStatus::Ready;
+    state.rebuild_sidebar();
+    state.sync_composer_placeholder();
+
+    let out = render_to_string(&state, 80, 24)?;
+    assert!(!out.contains('\x1b'));
+    assert!(!out.contains('\x07'));
+
+    state.replace_composer_text("/join ");
+    let completions = state.slash_completions();
+    assert_eq!(completions.len(), 1);
+    assert!(completions.iter().all(|c| !c.insert.contains('\x1b')));
+    Ok(())
+}
+
+#[test]
+fn help_modal_fits_all_commands_on_80x24_in_en_and_fr() -> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.load_status = LoadStatus::Ready;
+    state.overlay = Overlay::Help;
+
+    for locale in ["en", "fr"] {
+        let _guard = crate::i18n::TestLocaleGuard::set(locale);
+        let out = render_to_string(&state, 80, 24)?;
+        assert!(
+            out.contains("/help | /?"),
+            "missing /help in locale {locale}"
+        );
+        assert!(
+            out.contains("/quit | /q"),
+            "missing /quit in locale {locale}"
+        );
+        assert!(
+            out.contains("[Esc]"),
+            "missing close footer in locale {locale}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn sidebar_and_quick_switcher_preserve_badges_on_long_names_and_root_counts()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    let ch: Channel = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"engineering-announcements-very-long","name":"eng","total_msg_count":10,"total_msg_count_root":5}"#,
+    )?;
+    let member: kchat_api::models::channel::ChannelMember = serde_json::from_str(
+        r#"{"channel_id":"550e8400-e29b-41d4-a716-446655440001","user_id":"550e8400-e29b-41d4-a716-446655440099","msg_count":10,"mention_count":0,"msg_count_root":2,"mention_count_root":3}"#,
+    )?;
+    state.members.insert(ch.id, member);
+    state.channels = vec![ch];
+    state.load_status = LoadStatus::Ready;
+    state.rebuild_sidebar();
+
+    let sidebar_out = render_to_string(&state, 80, 24)?;
+    assert!(sidebar_out.contains("@3"));
+
+    state.overlay = Overlay::QuickSwitcher(QuickSwitcherState::default());
+    let switcher_out = render_to_string(&state, 80, 24)?;
+    assert!(switcher_out.contains("@3"));
+    Ok(())
+}
+
+#[test]
+fn connection_status_uses_distinct_glyph_and_localized_label_when_offline_or_reconnecting()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.load_status = LoadStatus::Ready;
+
+    state.connection_state = kchat_realtime::ConnectionState::Disconnected;
+    let offline_out = render_to_string(&state, 80, 24)?;
+    assert!(offline_out.contains('○'));
+    assert!(offline_out.contains("Offline") || offline_out.contains("Hors ligne"));
+
+    state.connection_state = kchat_realtime::ConnectionState::Reconnecting {
+        attempt: 2,
+        delay_secs: 4,
+    };
+    let reconn_out = render_to_string(&state, 80, 24)?;
+    assert!(reconn_out.contains('◐'));
+    assert!(reconn_out.contains("#2"));
+    Ok(())
+}
+
+#[test]
+fn inserting_missing_author_invalidates_render_cache() -> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    let ch: Channel = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"General","name":"general"}"#,
+    )?;
+    let ch_id = ch.id;
+    state.channels = vec![ch];
+    state.active_channel_id = Some(ch_id);
+    state.load_status = LoadStatus::Ready;
+    state.rebuild_sidebar();
+    state.posts = vec![make_post(1, ch_id, "hello", 1_765_026_000_000)?];
+    state.posts_revision = 2;
+
+    let before = render_to_string(&state, 80, 24)?;
+    assert!(!before.contains("Alice"));
+
+    let alice: kchat_api::models::user::User = serde_json::from_str(
+        r#"{"id":"00000000-0000-0000-0000-000000000063","username":"alice","nickname":"Alice"}"#,
+    )?;
+    state.insert_users([alice]);
+
+    let after = render_to_string(&state, 80, 24)?;
+    assert!(after.contains("Alice"));
+    Ok(())
+}

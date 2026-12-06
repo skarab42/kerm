@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use kchat_api::models::user::PresenceState;
-use kchat_realtime::WorkspaceSubscription;
+use kchat_realtime::{ConnectionState, WorkspaceSubscription};
 use uuid::Uuid;
 
 use super::{Effect, WorkspaceSnapshot};
@@ -28,8 +28,12 @@ pub(super) fn handle_older_posts_failed(
 
 pub(super) fn apply_channels_refresh(
     state: &mut AppState,
+    generation: u64,
     snapshot: ChannelsRefreshSnapshot,
 ) -> Vec<Effect> {
+    if generation != state.workspace_generation {
+        return Vec::new();
+    }
     state.channels = snapshot.channels;
     state.members = snapshot
         .members
@@ -37,9 +41,7 @@ pub(super) fn apply_channels_refresh(
         .map(|m| (m.channel_id, m))
         .collect();
     state.categories = snapshot.categories;
-    for user in snapshot.users {
-        state.users.insert(user.id, user);
-    }
+    state.insert_users(snapshot.users);
     state.statuses.extend(snapshot.statuses);
     state.rebuild_sidebar();
     Vec::new()
@@ -47,8 +49,12 @@ pub(super) fn apply_channels_refresh(
 
 pub(super) fn apply_statuses_refresh(
     state: &mut AppState,
+    generation: u64,
     statuses: HashMap<Uuid, PresenceState>,
 ) -> Vec<Effect> {
+    if generation != state.workspace_generation {
+        return Vec::new();
+    }
     state.statuses.extend(statuses);
     state.rebuild_sidebar();
     Vec::new()
@@ -56,10 +62,14 @@ pub(super) fn apply_statuses_refresh(
 
 pub(super) fn handle_api_error(
     state: &mut AppState,
+    generation: u64,
     channel_id: Option<Uuid>,
     request_id: Option<u64>,
     message: String,
 ) -> Vec<Effect> {
+    if generation != state.workspace_generation {
+        return Vec::new();
+    }
     if let Some(target_channel) = channel_id
         && state.active_channel_id != Some(target_channel)
     {
@@ -81,6 +91,7 @@ pub(super) fn handle_auth_failed(
     env_path_display: String,
 ) -> Vec<Effect> {
     state.load_status = LoadStatus::Ready;
+    state.next_workspace_generation();
     match &mut state.screen {
         Screen::Onboarding(onboarding) => {
             onboarding.verifying = false;
@@ -97,7 +108,14 @@ pub(super) fn handle_auth_failed(
     }
 }
 
-pub(super) fn apply_workspace(state: &mut AppState, snapshot: WorkspaceSnapshot) -> Vec<Effect> {
+pub(super) fn apply_workspace(
+    state: &mut AppState,
+    generation: u64,
+    snapshot: WorkspaceSnapshot,
+) -> Vec<Effect> {
+    if generation != state.workspace_generation {
+        return Vec::new();
+    }
     let realtime_sub =
         snapshot
             .servers
@@ -109,6 +127,7 @@ pub(super) fn apply_workspace(state: &mut AppState, snapshot: WorkspaceSnapshot)
                 ik_user_id: snapshot.me.user_id,
             });
 
+    reset_workspace_channel_state(state);
     state.screen = Screen::Chat;
     state.focus = FocusPane::Composer;
     state.servers = snapshot.servers;
@@ -132,13 +151,34 @@ pub(super) fn apply_workspace(state: &mut AppState, snapshot: WorkspaceSnapshot)
     state.clear_banner();
     state.overlay = Overlay::None;
     state.rebuild_sidebar();
+    state.sync_composer_placeholder();
 
     let mut effects = Vec::new();
-    if let Some(sub) = realtime_sub {
-        effects.push(Effect::StartRealtime(sub));
+    if let Some(subscription) = realtime_sub {
+        effects.push(Effect::StartRealtime {
+            generation,
+            subscription,
+        });
     }
     effects.extend(open_selected_channel(state));
     effects
+}
+
+fn reset_workspace_channel_state(state: &mut AppState) {
+    state.active_channel_id = None;
+    state.selected_row = 0;
+    state.posts.clear();
+    state.posts_revision = state.posts_revision.wrapping_add(1);
+    state.oldest_post_id = None;
+    state.pagination = PaginationState::Exhausted;
+    state.next_posts_request_id();
+    state.next_older_posts_request_id();
+    state.typing_users.clear();
+    state.last_viewed_post.clear();
+    state.has_limitation = false;
+    state.scroll_from_bottom = 0;
+    state.last_max_scroll.set(0);
+    state.connection_state = ConnectionState::Disconnected;
 }
 
 pub(super) fn maybe_emit_read_receipt(state: &mut AppState) -> Vec<Effect> {
@@ -185,6 +225,7 @@ pub(super) fn open_selected_channel(state: &mut AppState) -> Vec<Effect> {
             channel_id,
         },
         Effect::LoadChannelPosts {
+            generation: state.workspace_generation,
             subdomain,
             channel_id,
             request_id,

@@ -11,9 +11,9 @@ use uuid::Uuid;
 use super::{
     REALTIME_CHANNEL_CAPACITY, RealtimeHandle, RuntimeContext,
     api_tasks::{
-        OlderPostsParams, PostLoadParams, handle_connect_effect, spawn_load_older_posts,
-        spawn_load_posts, spawn_mark_viewed, spawn_refresh_channels, spawn_refresh_statuses,
-        spawn_send_message,
+        OlderPostsParams, PostLoadParams, RefreshChannelsParams, handle_connect_effect,
+        spawn_load_older_posts, spawn_load_posts, spawn_mark_viewed, spawn_refresh_channels,
+        spawn_refresh_statuses, spawn_send_message,
     },
     spawn_workspace_load,
 };
@@ -24,7 +24,22 @@ use crate::{
 };
 
 pub(super) fn dispatch_effects(ctx: &mut RuntimeContext, state: &AppState, effects: Vec<Effect>) {
-    let known_users: HashSet<Uuid> = state.users.keys().copied().collect();
+    if effects.is_empty() {
+        return;
+    }
+    let needs_users = effects.iter().any(|e| {
+        matches!(
+            e,
+            Effect::LoadChannelPosts { .. }
+                | Effect::LoadOlderPosts { .. }
+                | Effect::RefreshChannels { .. }
+        )
+    });
+    let known_users: HashSet<Uuid> = if needs_users {
+        state.users.keys().copied().collect()
+    } else {
+        HashSet::new()
+    };
     let me_id = state.me.as_ref().map(|m| m.id);
     for effect in effects {
         dispatch_one_effect(ctx, effect, me_id, &known_users);
@@ -38,10 +53,17 @@ fn dispatch_one_effect(
     known_users: &HashSet<Uuid>,
 ) {
     match effect {
-        Effect::ConnectWithToken { token, save_token } => {
-            handle_connect_effect(ctx, token, save_token);
+        Effect::ConnectWithToken {
+            token,
+            save_token,
+            generation,
+        } => {
+            handle_connect_effect(ctx, token, save_token, generation);
         }
-        Effect::StartRealtime(sub) => start_realtime_session(ctx, sub),
+        Effect::StartRealtime {
+            generation,
+            subscription,
+        } => start_realtime_session(ctx, generation, subscription),
         Effect::StopRealtime => stop_realtime_session(ctx),
         Effect::WatchChannel {
             subdomain,
@@ -63,7 +85,10 @@ fn dispatch_one_effect(
                 user_id,
             },
         ),
-        Effect::SwitchWorkspace { subdomain } => handle_switch_workspace(ctx, &subdomain),
+        Effect::SwitchWorkspace {
+            subdomain,
+            generation,
+        } => handle_switch_workspace(ctx, &subdomain, generation),
         Effect::SaveTheme(preset) => handle_save_theme(ctx, preset),
         other => dispatch_api_effect(ctx, other, me_id, known_users),
     }
@@ -76,46 +101,34 @@ fn dispatch_api_effect(
     known_users: &HashSet<Uuid>,
 ) {
     match effect {
-        Effect::LoadChannelPosts {
-            subdomain,
-            channel_id,
-            request_id,
-            reset_scroll,
-        } => {
-            let params = PostLoadParams {
-                subdomain,
-                channel_id,
-                request_id,
-                reset_scroll,
-            };
-            spawn_load_posts(ctx, params, known_users);
-        }
-        Effect::LoadOlderPosts {
-            subdomain,
-            channel_id,
-            before,
-            request_id,
-        } => {
-            let params = OlderPostsParams {
-                subdomain,
-                channel_id,
-                before,
-                request_id,
-            };
-            spawn_load_older_posts(ctx, params, known_users);
+        Effect::LoadChannelPosts { .. } | Effect::LoadOlderPosts { .. } => {
+            dispatch_post_effect(ctx, effect, known_users);
         }
         Effect::SendMessage {
+            generation,
             subdomain,
             channel_id,
             message,
-        } => spawn_send_message(ctx, subdomain, channel_id, message),
-        Effect::RefreshChannels { subdomain, team_id } => {
-            spawn_refresh_channels(ctx, subdomain, team_id, me_id, known_users);
-        }
+        } => spawn_send_message(ctx, generation, subdomain, channel_id, message),
+        Effect::RefreshChannels {
+            generation,
+            subdomain,
+            team_id,
+        } => spawn_refresh_channels(
+            ctx,
+            RefreshChannelsParams {
+                generation,
+                subdomain,
+                team_id,
+                me_id,
+            },
+            known_users,
+        ),
         Effect::RefreshStatuses {
+            generation,
             subdomain,
             user_ids,
-        } => spawn_refresh_statuses(ctx, subdomain, user_ids),
+        } => spawn_refresh_statuses(ctx, generation, subdomain, user_ids),
         Effect::MarkChannelViewed {
             subdomain,
             channel_id,
@@ -125,8 +138,47 @@ fn dispatch_api_effect(
     }
 }
 
-fn handle_switch_workspace(ctx: &mut RuntimeContext, subdomain: &Subdomain) {
+fn dispatch_post_effect(ctx: &RuntimeContext, effect: Effect, known_users: &HashSet<Uuid>) {
+    match effect {
+        Effect::LoadChannelPosts {
+            generation,
+            subdomain,
+            channel_id,
+            request_id,
+            reset_scroll,
+        } => spawn_load_posts(
+            ctx,
+            PostLoadParams {
+                generation,
+                subdomain,
+                channel_id,
+                request_id,
+                reset_scroll,
+            },
+            known_users,
+        ),
+        Effect::LoadOlderPosts {
+            subdomain,
+            channel_id,
+            before,
+            request_id,
+        } => spawn_load_older_posts(
+            ctx,
+            OlderPostsParams {
+                subdomain,
+                channel_id,
+                before,
+                request_id,
+            },
+            known_users,
+        ),
+        _ => {}
+    }
+}
+
+fn handle_switch_workspace(ctx: &mut RuntimeContext, subdomain: &Subdomain, generation: u64) {
     stop_realtime_session(ctx);
+    ctx.reset_in_flight_guards();
     ctx.user_config.workspace = Some(subdomain.as_str().to_owned());
     if let Err(err) = ctx.store.save_config(&ctx.user_config) {
         warn!(error = %err, "failed to persist workspace switch to config.toml");
@@ -138,6 +190,7 @@ fn handle_switch_workspace(ctx: &mut RuntimeContext, subdomain: &Subdomain) {
         api,
         ctx.user_config.workspace.clone(),
         ctx.store.env_path().display().to_string(),
+        generation,
         ctx.tx.clone(),
     );
 }
@@ -149,7 +202,7 @@ fn handle_save_theme(ctx: &mut RuntimeContext, preset: ThemePreset) {
     }
 }
 
-fn start_realtime_session(ctx: &mut RuntimeContext, sub: WorkspaceSubscription) {
+fn start_realtime_session(ctx: &mut RuntimeContext, generation: u64, sub: WorkspaceSubscription) {
     stop_realtime_session(ctx);
     let Some(api) = ctx.api.clone() else {
         return;
@@ -166,7 +219,11 @@ fn start_realtime_session(ctx: &mut RuntimeContext, sub: WorkspaceSubscription) 
     });
     let forwarder = tokio::spawn(async move {
         while let Some(event) = rt_rx.recv().await {
-            if tx_actions.send(Action::Realtime(event)).await.is_err() {
+            if tx_actions
+                .send(Action::Realtime { generation, event })
+                .await
+                .is_err()
+            {
                 break;
             }
         }

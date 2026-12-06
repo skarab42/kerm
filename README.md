@@ -4,7 +4,7 @@
 
 `kirck` pairs a frameless Charm-inspired TUI (workspace/channel sidebar, unread badges, author-grouped Markdown stream, real-time Pusher updates) with keyboard-first IRC workflows (`/commands`, fast channel switching, and terminal-native themes).
 
-> **Status:** M3.2 complete (live chat sending, Pusher real-time, and read receipts working; M3.3 slash commands & quick switcher next). See [Roadmap](docs/roadmap.md) for current progress.
+> **Status:** M3 complete (v0.1 Chat MVP: live messaging, Pusher real-time, read receipts, slash commands, Quick Switcher, and upward pagination). See [Roadmap](docs/roadmap.md) for current progress.
 
 ## Documentation
 
@@ -18,7 +18,7 @@ Each document has a single responsibility:
 | [docs/ux-v0.1.md](docs/ux-v0.1.md) | v0.1 TUI layout, keybindings, slash commands, and token configuration |
 | [AGENTS.md](AGENTS.md) | Engineering standards, lint guardrails, and verification workflow |
 
-## Quick Start *(once M3 is complete)*
+## Quick Start
 
 ```powershell
 $env:IK_API_TOKEN = "<your-infomaniak-api-token>"

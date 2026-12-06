@@ -12,4 +12,5 @@ pub use auth::BearerToken;
 pub use client::{ChannelPostsQuery, KchatClient};
 pub use error::ApiError;
 pub use hosts::HostResolver;
+pub use url::Url;
 pub use validation::Subdomain;

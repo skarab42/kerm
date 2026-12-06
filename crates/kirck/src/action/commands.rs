@@ -40,6 +40,7 @@ fn send_chat_message(state: &mut AppState, message: String) -> Vec<Effect> {
     state.scroll_from_bottom = 0;
 
     vec![Effect::SendMessage {
+        generation: state.workspace_generation,
         subdomain,
         channel_id,
         message,
@@ -100,6 +101,7 @@ fn cmd_msg(state: &mut AppState, target: Option<String>, text: Option<String>) -
     let mut effects = open_selected_channel(state);
     if let (Some(message), Some(server)) = (text, state.active_server()) {
         effects.push(Effect::SendMessage {
+            generation: state.workspace_generation,
             subdomain: server.name.clone(),
             channel_id: dm_id,
             message,
@@ -150,19 +152,38 @@ fn cmd_workspace(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {
         return Vec::new();
     }
 
+    let generation = state.next_workspace_generation();
     state.load_status = LoadStatus::LoadingWorkspace;
     state.clear_local_posts();
     state.set_info(t!("cmd.ws_switching", name = display_name.as_str()).into_owned());
-    vec![Effect::SwitchWorkspace { subdomain }]
+    vec![Effect::SwitchWorkspace {
+        subdomain,
+        generation,
+    }]
 }
 
 fn cmd_theme(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {
+    let available = ThemePreset::available_names();
     let Some(name) = arg else {
-        state.set_info(t!("cmd.theme_current", current = state.theme_preset.as_str()).into_owned());
+        state.set_info(
+            t!(
+                "cmd.theme_current",
+                current = state.theme_preset.as_str(),
+                available = available.as_str()
+            )
+            .into_owned(),
+        );
         return Vec::new();
     };
     let Some(preset) = ThemePreset::parse_name(&name) else {
-        state.set_error(t!("cmd.theme_unknown", theme = name.as_str()).into_owned());
+        state.set_error(
+            t!(
+                "cmd.theme_unknown",
+                theme = name.as_str(),
+                available = available.as_str()
+            )
+            .into_owned(),
+        );
         return Vec::new();
     };
     state.apply_theme(preset);

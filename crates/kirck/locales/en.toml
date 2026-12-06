@@ -44,6 +44,9 @@ placeholder_empty = "Select a channel to send messages..."
 
 [status]
 messages_count = "%{count} msgs"
+connecting = "Connecting..."
+reconnecting = "Reconnecting (#%{attempt}, %{delay}s)..."
+disconnected = "Offline"
 
 [typing]
 single = "%{name} is typing..."
@@ -72,9 +75,9 @@ ws_list = "Workspaces: %{list}"
 ws_not_found = "No workspace matching '%{query}'."
 ws_already_active = "Already in workspace '%{name}'."
 ws_switching = "Switching to workspace '%{name}'..."
-theme_current = "Active theme: %{current} (available: charm, tokyo, retro)"
+theme_current = "Active theme: %{current} (available: %{available})"
 theme_switched = "Theme switched to '%{theme}'."
-theme_unknown = "Unknown theme '%{theme}' (available: charm, tokyo, retro)."
+theme_unknown = "Unknown theme '%{theme}' (available: %{available})."
 cleared = "Local message view cleared."
 
 [help_modal]
@@ -91,7 +94,7 @@ cmd_join = "Jump to a channel in the active workspace"
 cmd_msg = "Open an existing DM and optionally send a message"
 cmd_me = "Send an italic action message"
 cmd_ws = "List or switch kChat workspaces"
-cmd_theme = "Show or switch theme (charm, tokyo, retro)"
+cmd_theme = "Show or switch theme (%{available})"
 cmd_clear = "Clear local message view"
 cmd_help = "Show this help modal"
 cmd_quit = "Quit kirck"

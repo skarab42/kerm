@@ -107,22 +107,23 @@ impl AppState {
         let channels: Vec<String> = self
             .sidebar_entries()
             .filter(|e| e.channel.kind != ChannelType::Direct)
-            .map(|e| e.channel.name.clone())
+            .map(|e| crate::format::sanitize_terminal_text(&e.channel.name))
             .collect();
         let me_id = self.me.as_ref().map(|m| m.id);
         let dm_users: Vec<String> = self
             .sidebar_entries()
             .filter(|e| e.channel.kind == ChannelType::Direct)
             .map(|e| {
-                dm_peer_id(&e.channel.name, me_id)
+                let raw = dm_peer_id(&e.channel.name, me_id)
                     .and_then(|uid| self.users.get(&uid))
-                    .map_or_else(|| e.label.clone(), |u| u.username.clone())
+                    .map_or(e.label.as_str(), |u| u.username.as_str());
+                crate::format::sanitize_terminal_text(raw)
             })
             .collect();
         let workspaces: Vec<String> = self
             .servers
             .iter()
-            .map(|s| s.name.as_str().to_owned())
+            .map(|s| crate::format::sanitize_terminal_text(s.name.as_str()))
             .collect();
         let ctx = crate::command::CompletionContext {
             channels: &channels,

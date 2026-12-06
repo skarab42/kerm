@@ -34,9 +34,7 @@ impl AppState {
 
     /// Replaces or merges the active channel's posts with a newly fetched [`PostList`] if not stale.
     pub(crate) fn apply_post_list(&mut self, page: LoadedPostPage) {
-        for user in page.users {
-            self.users.insert(user.id, user);
-        }
+        self.insert_users(page.users);
         if self.active_channel_id != Some(page.channel_id)
             || page.request_id != self.posts_request_id
         {
@@ -49,18 +47,28 @@ impl AppState {
             .iter()
             .rev()
             .filter_map(|id| page.posts.posts.get(id).cloned())
-            .filter(|post| !post.is_thread_reply())
+            .filter(|post| !post.is_thread_reply() && !is_deleted_post(post))
             .collect();
 
         if page.reset_scroll || self.posts.is_empty() {
             let mut ordered = fetched;
+            if self.load_status == LoadStatus::LoadingMessages && !self.posts.is_empty() {
+                let fetched_ids: HashSet<Uuid> = ordered.iter().map(|p| p.id).collect();
+                for local in self.posts.drain(..) {
+                    if !fetched_ids.contains(&local.id) && !is_deleted_post(&local) {
+                        ordered.push(local);
+                    }
+                }
+            }
             ordered.sort_by_key(|post| post.create_at);
             self.posts = ordered;
             self.oldest_post_id = page.posts.order.last().copied();
             self.pagination = next_pagination_state(&page.posts, self.posts.len());
             self.scroll_from_bottom = 0;
         } else {
-            merge_posts_into_buffer(&mut self.posts, fetched);
+            let covers_entire_channel = page.posts.prev_post_id.is_none()
+                && page.posts.order.len() < usize::from(POSTS_PAGE_SIZE);
+            merge_posts_into_buffer(&mut self.posts, fetched, covers_entire_channel);
             if self.oldest_post_id.is_none() {
                 self.oldest_post_id = page.posts.order.last().copied();
                 self.pagination = next_pagination_state(&page.posts, self.posts.len());
@@ -74,9 +82,7 @@ impl AppState {
 
     /// Prepends an older paginated [`PostList`] into the active channel buffer without shifting scroll.
     pub(crate) fn prepend_older_posts(&mut self, page: LoadedPostPage) {
-        for user in page.users {
-            self.users.insert(user.id, user);
-        }
+        self.insert_users(page.users);
         if self.active_channel_id != Some(page.channel_id)
             || page.request_id != self.older_posts_request_id
         {
@@ -100,7 +106,11 @@ impl AppState {
             .iter()
             .rev()
             .filter_map(|id| page.posts.posts.get(id).cloned())
-            .filter(|post| !post.is_thread_reply() && !existing_ids.contains(&post.id))
+            .filter(|post| {
+                !post.is_thread_reply()
+                    && !is_deleted_post(post)
+                    && !existing_ids.contains(&post.id)
+            })
             .collect();
 
         if !older.is_empty() {
@@ -122,14 +132,15 @@ impl AppState {
         if self.active_channel_id != Some(post.channel_id) || post.is_thread_reply() {
             return;
         }
-        if let Some(existing) = self.posts.iter_mut().find(|p| p.id == post.id) {
+        if is_deleted_post(&post) {
+            self.posts.retain(|p| p.id != post.id);
+        } else if let Some(existing) = self.posts.iter_mut().find(|p| p.id == post.id) {
             *existing = post;
         } else {
             self.posts.push(post);
             self.posts.sort_by_key(|p| p.create_at);
         }
         self.posts_revision = self.posts_revision.wrapping_add(1);
-        self.posts_request_id = self.posts_request_id.wrapping_add(1);
     }
 
     /// Returns `Some((channel_id, latest_post_id))` if a deduplicated `view_channel` read receipt
@@ -229,7 +240,30 @@ fn next_pagination_state(page: &PostList, buffered_len: usize) -> PaginationStat
     }
 }
 
-fn merge_posts_into_buffer(buffer: &mut Vec<Post>, incoming: Vec<Post>) {
+fn is_deleted_post(post: &Post) -> bool {
+    post.delete_at.is_some_and(|ts| ts > 0)
+}
+
+fn merge_posts_into_buffer(
+    buffer: &mut Vec<Post>,
+    incoming: Vec<Post>,
+    covers_entire_channel: bool,
+) {
+    if incoming.is_empty() {
+        if covers_entire_channel {
+            buffer.clear();
+        }
+        return;
+    }
+
+    let incoming_ids: HashSet<Uuid> = incoming.iter().map(|p| p.id).collect();
+    let window_start = if covers_entire_channel {
+        0
+    } else {
+        incoming.iter().map(|p| p.create_at).min().unwrap_or(0)
+    };
+    buffer.retain(|post| post.create_at < window_start || incoming_ids.contains(&post.id));
+
     for post in incoming {
         if let Some(existing) = buffer.iter_mut().find(|p| p.id == post.id) {
             *existing = post;

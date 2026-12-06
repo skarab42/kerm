@@ -2,9 +2,9 @@
 
 ## Current Status
 
-- **Phase:** M3 Complete (v0.1 Chat MVP) → Ready for Refactoring & M4
-- **Done:** Documentation, M0 workspace + i18n, M1 `kchat-api`, M2 `kchat-realtime`, and M3 `kirck` TUI v0.1 (M3.1 shell + onboarding + themes, M3.2 composer + Pusher real-time + read receipts + typing, M3.3 slash commands + Quick Switcher + history + Tab autocomplete, M3.4 focus indicators + upward pagination buffer + reconnect resync + DM/private headers & narrow resize).
-- **Next:** Module splitting pass for large `kirck` files, then **M4 — Post-MVP & Polish**.
+- **Phase:** M3 Complete (v0.1 Chat MVP) → Ready for **M4 — Post-MVP & Polish**
+- **Done:** Documentation, M0 workspace + i18n, M1 `kchat-api`, M2 `kchat-realtime`, and M3 `kirck` TUI v0.1 (M3.1 shell + onboarding + themes, M3.2 composer + Pusher real-time + read receipts + typing, M3.3 slash commands + Quick Switcher + history + Tab autocomplete, M3.4 focus indicators + upward pagination buffer + reconnect resync + DM/private headers & narrow resize), plus repository module splitting and audit hardening.
+- **Next:** **M4 — Post-MVP & Polish**.
 
 ---
 
@@ -30,7 +30,7 @@
 
 ---
 
-## M3 — `kirck` TUI v0.1 (Chat MVP) *(Next — Vertical Slices)*
+## M3 — `kirck` TUI v0.1 (Chat MVP) *(Done)*
 
 Delivered in four live-testable vertical slices:
 

@@ -49,7 +49,10 @@ pub(crate) enum Action {
     Key(KeyEvent),
     Mouse(MouseEvent),
     Paste(String),
-    WorkspaceLoaded(Box<WorkspaceSnapshot>),
+    WorkspaceLoaded {
+        generation: u64,
+        snapshot: Box<WorkspaceSnapshot>,
+    },
     ChannelPostsLoaded {
         channel_id: Uuid,
         request_id: u64,
@@ -69,19 +72,29 @@ pub(crate) enum Action {
         message: String,
     },
     PostSent(Box<Post>),
-    ChannelsRefreshed(Box<ChannelsRefreshSnapshot>),
-    StatusesRefreshed(HashMap<Uuid, PresenceState>),
+    ChannelsRefreshed {
+        generation: u64,
+        snapshot: Box<ChannelsRefreshSnapshot>,
+    },
+    StatusesRefreshed {
+        generation: u64,
+        statuses: HashMap<Uuid, PresenceState>,
+    },
     MarkViewedFailed {
         channel_id: Uuid,
         post_id: Uuid,
     },
-    Realtime(RealtimeEvent),
+    Realtime {
+        generation: u64,
+        event: RealtimeEvent,
+    },
     Tick,
     AuthFailed {
         reason: String,
         env_path_display: String,
     },
     ApiError {
+        generation: u64,
         channel_id: Option<Uuid>,
         request_id: Option<u64>,
         message: String,
@@ -94,8 +107,12 @@ pub(crate) enum Effect {
     ConnectWithToken {
         token: BearerToken,
         save_token: bool,
+        generation: u64,
     },
-    StartRealtime(WorkspaceSubscription),
+    StartRealtime {
+        generation: u64,
+        subscription: WorkspaceSubscription,
+    },
     StopRealtime,
     WatchChannel {
         subdomain: Subdomain,
@@ -106,6 +123,7 @@ pub(crate) enum Effect {
         user_id: Uuid,
     },
     LoadChannelPosts {
+        generation: u64,
         subdomain: Subdomain,
         channel_id: Uuid,
         request_id: u64,
@@ -118,15 +136,18 @@ pub(crate) enum Effect {
         request_id: u64,
     },
     SendMessage {
+        generation: u64,
         subdomain: Subdomain,
         channel_id: Uuid,
         message: String,
     },
     RefreshChannels {
+        generation: u64,
         subdomain: Subdomain,
         team_id: Uuid,
     },
     RefreshStatuses {
+        generation: u64,
         subdomain: Subdomain,
         user_ids: Vec<Uuid>,
     },
@@ -137,6 +158,7 @@ pub(crate) enum Effect {
     },
     SwitchWorkspace {
         subdomain: Subdomain,
+        generation: u64,
     },
     SaveTheme(ThemePreset),
 }
@@ -147,13 +169,22 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
         Action::Key(key) => input::handle_key(state, key),
         Action::Mouse(mouse) => mouse::handle_mouse(state, mouse),
         Action::Paste(text) => input::handle_paste(state, &text),
-        Action::WorkspaceLoaded(snapshot) => workspace::apply_workspace(state, *snapshot),
+        Action::WorkspaceLoaded {
+            generation,
+            snapshot,
+        } => workspace::apply_workspace(state, generation, *snapshot),
         Action::PostSent(post) => {
             state.upsert_post(*post);
             workspace::maybe_emit_read_receipt(state)
         }
-        Action::ChannelsRefreshed(snapshot) => workspace::apply_channels_refresh(state, *snapshot),
-        Action::StatusesRefreshed(statuses) => workspace::apply_statuses_refresh(state, statuses),
+        Action::ChannelsRefreshed {
+            generation,
+            snapshot,
+        } => workspace::apply_channels_refresh(state, generation, *snapshot),
+        Action::StatusesRefreshed {
+            generation,
+            statuses,
+        } => workspace::apply_statuses_refresh(state, generation, statuses),
         Action::MarkViewedFailed {
             channel_id,
             post_id,
@@ -161,7 +192,9 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.rollback_read_receipt(channel_id, post_id);
             Vec::new()
         }
-        Action::Realtime(event) => realtime::handle_realtime(state, event),
+        Action::Realtime { generation, event } => {
+            realtime::handle_realtime(state, generation, event)
+        }
         Action::Tick => {
             state.prune_expired_typing();
             Vec::new()
@@ -213,10 +246,11 @@ fn reduce_async_result(state: &mut AppState, action: Action) -> Vec<Effect> {
             env_path_display,
         } => workspace::handle_auth_failed(state, reason, env_path_display),
         Action::ApiError {
+            generation,
             channel_id,
             request_id,
             message,
-        } => workspace::handle_api_error(state, channel_id, request_id, message),
+        } => workspace::handle_api_error(state, generation, channel_id, request_id, message),
         _ => Vec::new(),
     }
 }

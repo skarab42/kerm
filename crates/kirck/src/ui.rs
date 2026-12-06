@@ -234,7 +234,7 @@ fn render_status_strip(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let count = t!("status.messages_count", count = state.posts.len()).into_owned();
     let (dot, dot_color) = connection_dot(&state.connection_state, &state.theme);
 
-    let line = Line::from(vec![
+    let mut spans = vec![
         Span::styled(format!("  {dot} "), Style::default().fg(dot_color)),
         Span::styled(
             format!("{workspace} / {channel}"),
@@ -244,9 +244,15 @@ fn render_status_strip(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
             format!("  •  {count}"),
             Style::default().fg(state.theme.text_muted),
         ),
-    ]);
+    ];
+    if let Some(conn_text) = connection_label(&state.connection_state) {
+        spans.push(Span::styled(
+            format!("  •  {conn_text}"),
+            Style::default().fg(dot_color),
+        ));
+    }
 
-    frame.render_widget(Paragraph::new(line), area);
+    frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
 /// Returns the status dot glyph and theme color for a user's [`PresenceState`].
@@ -274,7 +280,19 @@ const fn connection_dot(
         ConnectionState::Connecting | ConnectionState::Reconnecting { .. } => {
             ("◐", theme.status_away)
         }
-        ConnectionState::Disconnected => ("●", theme.error),
+        ConnectionState::Disconnected => ("○", theme.error),
+    }
+}
+
+fn connection_label(state: &ConnectionState) -> Option<String> {
+    match state {
+        ConnectionState::Connected => None,
+        ConnectionState::Connecting => Some(t!("status.connecting").into_owned()),
+        ConnectionState::Reconnecting {
+            attempt,
+            delay_secs,
+        } => Some(t!("status.reconnecting", attempt = attempt, delay = delay_secs).into_owned()),
+        ConnectionState::Disconnected => Some(t!("status.disconnected").into_owned()),
     }
 }
 

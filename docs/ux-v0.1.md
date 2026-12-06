@@ -56,7 +56,7 @@ Typed directly in the bottom composer:
 | Command | Behavior |
 | --- | --- |
 | `/join <channel>` | Switch to a channel by name (fuzzy/prefix match within current workspace). |
-| `/msg <user> [text]` | Open DM with `<user>` (and optionally send `[text]` immediately). |
+| `/msg <user> [text]` | Open an existing DM with `<user>` (and optionally send `[text]` immediately). |
 | `/me <action>` | Send an IRC-style action message (`_<action>_`). |
 | `/ws [name]` | List workspaces or switch to workspace `<name>` (persisted to `config.toml`). |
 | `/theme [charm\|tokyo\|retro]` | Show active theme or hot-swap theme live (persisted to `config.toml`). |

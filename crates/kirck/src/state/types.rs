@@ -131,6 +131,7 @@ pub(crate) struct LayoutRegions {
 pub(crate) struct MessageRenderCache {
     pub(crate) revision: u64,
     pub(crate) width: u16,
+    pub(crate) total_lines: u16,
     pub(crate) lines: Vec<Line<'static>>,
 }
 

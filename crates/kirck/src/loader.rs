@@ -312,12 +312,24 @@ fn format_unauthorized_error(status: u16, code: Option<&str>, reason: Option<&st
 
 #[cfg(test)]
 mod tests {
-    use kchat_api::ApiError;
+    use std::{
+        collections::HashSet,
+        io::{Read, Write},
+        net::TcpListener,
+        sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        },
+        thread,
+    };
 
-    use super::format_api_error;
+    use kchat_api::{ApiError, BearerToken, HostResolver, KchatClient, Subdomain, Url};
+    use uuid::Uuid;
+
+    use super::{format_api_error, load_channel_posts};
 
     #[test]
-    fn formats_and_sanitizes_unauthorized_and_rate_limit_errors() {
+    fn formats_and_sanitizes_unauthorized_rate_limit_decode_and_http_errors() {
         let err = ApiError::Unauthorized {
             status: 401,
             code: Some("not_authorized".to_owned()),
@@ -334,5 +346,64 @@ mod tests {
             reason: None,
         };
         assert!(format_api_error(&forbidden).contains("403"));
+
+        let rate = ApiError::RateLimited {
+            retry_after_secs: Some(5),
+        };
+        assert_ne!(format_api_error(&rate), "");
+
+        let decode_err = serde_json::from_str::<serde_json::Value>("not-json")
+            .err()
+            .map(ApiError::Decode);
+        assert!(decode_err.is_some_and(|e| format_api_error(&e).contains("kirck.log")));
+
+        let http_err = ApiError::HttpStatus {
+            status: 500,
+            message: "boom".to_owned(),
+        };
+        assert!(format_api_error(&http_err).contains("kirck.log"));
+    }
+
+    #[tokio::test]
+    async fn load_channel_posts_skips_users_lookup_when_all_authors_are_known()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let ch_id = Uuid::from_u128(1);
+        let post_id = Uuid::from_u128(2);
+        let known_uid = Uuid::from_u128(3);
+        let body = format!(
+            r#"{{"order":["{post_id}"],"posts":{{"{post_id}":{{"id":"{post_id}","channel_id":"{ch_id}","user_id":"{known_uid}","message":"hi","create_at":1700000000000}}}},"next_post_id":"","prev_post_id":"","has_next":false}}"#
+        );
+        let resp = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let addr = listener.local_addr()?;
+        let requests = Arc::new(AtomicUsize::new(0));
+        let reqs_bg = Arc::clone(&requests);
+        thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = [0_u8; 2048];
+                let _ = stream.read(&mut buf);
+                reqs_bg.fetch_add(1, Ordering::SeqCst);
+                let _ = stream.write_all(resp.as_bytes());
+                let _ = stream.flush();
+            }
+        });
+
+        let url = Url::parse(&format!("http://{addr}"))?;
+        let token = BearerToken::parse("ik_loader_test_token")?;
+        let api =
+            KchatClient::with_resolver(&token, HostResolver::with_overrides(url.clone(), url))?;
+        let sub = Subdomain::parse("acme")?;
+        let known = HashSet::from([known_uid]);
+
+        let (list, users) = load_channel_posts(&api, &sub, ch_id, None, &known)
+            .await
+            .map_err(|e| e.message)?;
+        assert_eq!(list.order, vec![post_id]);
+        assert!(users.is_empty());
+        assert_eq!(requests.load(Ordering::SeqCst), 1);
+        Ok(())
     }
 }

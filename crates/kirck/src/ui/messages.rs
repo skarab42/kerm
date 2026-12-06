@@ -110,26 +110,48 @@ pub(crate) fn render_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState)
         return;
     }
 
-    let lines = cached_stream_lines(state, area.width);
-    let wrapped = Paragraph::new(lines).wrap(Wrap { trim: false });
-    let total_lines = u16::try_from(wrapped.line_count(area.width)).unwrap_or(u16::MAX);
-    let max_scroll = total_lines.saturating_sub(area.height);
+    refresh_stream_cache(state, area.width);
+    let cache = state.render_cache.borrow();
+    let max_scroll = cache.total_lines.saturating_sub(area.height);
     state.last_max_scroll.set(max_scroll);
 
     let clamped_offset = state.scroll_from_bottom.min(max_scroll);
     let top_line = max_scroll.saturating_sub(clamped_offset);
 
-    frame.render_widget(wrapped.scroll((top_line, 0)), area);
+    let borrowed = borrow_lines(&cache.lines);
+    let wrapped = Paragraph::new(borrowed)
+        .wrap(Wrap { trim: false })
+        .scroll((top_line, 0));
+    frame.render_widget(wrapped, area);
 }
 
-fn cached_stream_lines(state: &AppState, width: u16) -> Vec<Line<'static>> {
+fn refresh_stream_cache(state: &AppState, width: u16) {
     let mut cache = state.render_cache.borrow_mut();
     if cache.revision != state.posts_revision || cache.width != width {
         cache.lines = build_stream_lines(state, width);
+        let borrowed = borrow_lines(&cache.lines);
+        let count = Paragraph::new(borrowed)
+            .wrap(Wrap { trim: false })
+            .line_count(width);
+        cache.total_lines = u16::try_from(count).unwrap_or(u16::MAX);
         cache.revision = state.posts_revision;
         cache.width = width;
     }
-    cache.lines.clone()
+}
+
+fn borrow_lines<'a>(lines: &'a [Line<'static>]) -> Vec<Line<'a>> {
+    lines
+        .iter()
+        .map(|line| Line {
+            spans: line
+                .spans
+                .iter()
+                .map(|span| Span::styled(span.content.as_ref(), span.style))
+                .collect(),
+            style: line.style,
+            alignment: line.alignment,
+        })
+        .collect()
 }
 
 fn render_notice(frame: &mut Frame<'_>, area: Rect, message: &str, state: &AppState) {

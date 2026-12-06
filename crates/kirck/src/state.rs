@@ -48,6 +48,7 @@ pub(crate) struct AppState {
     pub(crate) connection_state: ConnectionState,
     pub(crate) resync_on_reconnect: bool,
     pub(crate) should_quit: bool,
+    pub(crate) workspace_generation: u64,
     pub(crate) servers: Vec<Server>,
     pub(crate) active_server_idx: usize,
     pub(crate) me: Option<CurrentUser>,
@@ -116,6 +117,7 @@ impl AppState {
             connection_state: ConnectionState::Disconnected,
             resync_on_reconnect: false,
             should_quit: false,
+            workspace_generation: 1,
             servers: Vec::new(),
             active_server_idx: 0,
             me: None,
@@ -192,6 +194,16 @@ impl AppState {
 
     /// Replaces the composer content with `text` while preserving active history navigation.
     pub(crate) fn replace_composer_text(&mut self, text: &str) {
+        self.replace_composer_text_with_cursor(text, false);
+    }
+
+    /// Replaces the composer content with `text` and places the cursor at the top row (used when
+    /// stepping backward into multi-line history entries so consecutive `Up` presses keep navigating).
+    pub(crate) fn replace_composer_text_at_start(&mut self, text: &str) {
+        self.replace_composer_text_with_cursor(text, true);
+    }
+
+    fn replace_composer_text_with_cursor(&mut self, text: &str, cursor_at_start: bool) {
         let target = self.active_channel().map(ChannelEntry::display_target);
         let mut fresh = TextArea::default();
         configure_composer(
@@ -201,6 +213,10 @@ impl AppState {
             self.focus == FocusPane::Composer && self.overlay == Overlay::None,
         );
         fresh.insert_str(text);
+        if cursor_at_start {
+            fresh.move_cursor(ratatui_textarea::CursorMove::Top);
+            fresh.move_cursor(ratatui_textarea::CursorMove::End);
+        }
         self.composer = fresh;
     }
 
@@ -215,6 +231,24 @@ impl AppState {
     pub(crate) fn sync_composer_focus(&mut self) {
         let focused = self.focus == FocusPane::Composer && self.overlay == Overlay::None;
         set_composer_cursor(&mut self.composer, focused);
+    }
+
+    /// Allocates a new monotonic workspace generation ID to fence stale async tasks.
+    pub(crate) const fn next_workspace_generation(&mut self) -> u64 {
+        self.workspace_generation = self.workspace_generation.wrapping_add(1);
+        self.workspace_generation
+    }
+
+    /// Inserts or updates cached user profiles and invalidates rendered message lines if non-empty.
+    pub(crate) fn insert_users(&mut self, users: impl IntoIterator<Item = User>) {
+        let mut changed = false;
+        for user in users {
+            self.users.insert(user.id, user);
+            changed = true;
+        }
+        if changed {
+            self.posts_revision = self.posts_revision.wrapping_add(1);
+        }
     }
 
     /// Allocates a new monotonic request ID for channel post loads.
@@ -262,7 +296,10 @@ fn configure_composer(
 ) {
     let placeholder = channel_label.map_or_else(
         || t!("composer.placeholder_empty").into_owned(),
-        |channel| t!("composer.placeholder", channel = channel).into_owned(),
+        |channel| {
+            let safe = crate::format::sanitize_terminal_text(channel);
+            t!("composer.placeholder", channel = safe.as_str()).into_owned()
+        },
     );
     composer.set_placeholder_text(placeholder);
     composer.set_placeholder_style(Style::default().fg(theme.text_muted));
