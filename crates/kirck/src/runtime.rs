@@ -14,7 +14,10 @@ use std::{
 
 use color_eyre::Result;
 use crossterm::{
-    event::{DisableBracketedPaste, EnableBracketedPaste, Event, EventStream, KeyEventKind},
+    event::{
+        DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
+        Event, EventStream, KeyEventKind, MouseButton, MouseEventKind,
+    },
     execute,
 };
 use futures_util::StreamExt;
@@ -51,6 +54,22 @@ impl BracketedPasteGuard {
 impl Drop for BracketedPasteGuard {
     fn drop(&mut self) {
         let _ = execute!(stdout(), DisableBracketedPaste);
+    }
+}
+
+/// RAII guard ensuring terminal mouse capture is disabled even on panic unwind.
+struct MouseCaptureGuard;
+
+impl MouseCaptureGuard {
+    fn enable() -> Self {
+        let _ = execute!(stdout(), EnableMouseCapture);
+        Self
+    }
+}
+
+impl Drop for MouseCaptureGuard {
+    fn drop(&mut self) {
+        let _ = execute!(stdout(), DisableMouseCapture);
     }
 }
 
@@ -109,9 +128,11 @@ pub(crate) async fn run(
 ) -> Result<()> {
     let mut terminal = ratatui::init();
     let paste_guard = BracketedPasteGuard::enable();
+    let mouse_guard = MouseCaptureGuard::enable();
 
     let result = run_loop(&mut terminal, store, user_config, initial_token).await;
 
+    drop(mouse_guard);
     drop(paste_guard);
     ratatui::restore();
     result
@@ -188,6 +209,16 @@ fn map_terminal_event(
     match maybe_event {
         Some(Ok(Event::Key(key))) if key.kind == KeyEventKind::Press => {
             LoopEvent::Action(Action::Key(key))
+        }
+        Some(Ok(Event::Mouse(mouse)))
+            if matches!(
+                mouse.kind,
+                MouseEventKind::Down(MouseButton::Left)
+                    | MouseEventKind::ScrollUp
+                    | MouseEventKind::ScrollDown
+            ) =>
+        {
+            LoopEvent::Action(Action::Mouse(mouse))
         }
         Some(Ok(Event::Paste(text))) => LoopEvent::Action(Action::Paste(text)),
         Some(Ok(Event::Resize(_, _))) => LoopEvent::Redraw,

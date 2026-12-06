@@ -20,12 +20,13 @@ use rust_i18n::t;
 use crate::{
     command::SlashCompletion,
     format::sanitize_terminal_text,
-    state::{AppState, Banner, BannerKind, FocusPane, Overlay, Screen},
+    state::{AppState, Banner, BannerKind, FocusPane, LayoutRegions, Overlay, Screen},
     theme::Theme,
 };
 
 /// Renders the entire `kirck` TUI frame from [`AppState`].
 pub(crate) fn draw(frame: &mut Frame<'_>, state: &AppState) {
+    state.layout.set(LayoutRegions::default());
     if let Screen::Onboarding(onboarding_state) = &state.screen {
         onboarding::render(frame, frame.area(), onboarding_state, &state.theme);
         return;
@@ -55,6 +56,10 @@ pub(crate) fn draw(frame: &mut Frame<'_>, state: &AppState) {
             Constraint::Min(24),
         ])
         .split(root[0]);
+
+    let mut regions = state.layout.get();
+    regions.sidebar = columns[0];
+    state.layout.set(regions);
 
     sidebar::render(frame, columns[0], state);
     render_vertical_divider(
@@ -104,6 +109,7 @@ fn render_chat_column(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         ])
         .split(area);
 
+    record_chat_regions(state, sections[0].union(sections[1]), sections[6]);
     messages::render_header(frame, sections[0], state);
     messages::render_stream(frame, sections[1], state);
     if let Some(toast) = banner_toast {
@@ -113,15 +119,26 @@ fn render_chat_column(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         render_completion_strip(frame, sections[3], state, &completions);
     }
     if let Some(typing) = typing_text {
-        let style = Style::default().fg(state.theme.text_muted);
-        frame.render_widget(
-            Paragraph::new(Line::from(Span::styled(format!("  {typing}"), style))),
-            sections[4],
-        );
+        render_typing_line(frame, sections[4], &typing, &state.theme);
     }
     let composer_focused = state.focus == FocusPane::Composer;
     render_horizontal_divider(frame, sections[5], &state.theme, composer_focused);
     render_composer(frame, sections[6], state);
+}
+
+fn render_typing_line(frame: &mut Frame<'_>, area: Rect, typing: &str, theme: &Theme) {
+    let line = Line::from(Span::styled(
+        format!("  {typing}"),
+        Style::default().fg(theme.text_muted),
+    ));
+    frame.render_widget(Paragraph::new(line), area);
+}
+
+fn record_chat_regions(state: &AppState, messages: Rect, composer: Rect) {
+    let mut regions = state.layout.get();
+    regions.messages = messages;
+    regions.composer = composer;
+    state.layout.set(regions);
 }
 
 fn render_completion_strip(

@@ -21,13 +21,17 @@ use crate::{
 pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     match &state.overlay {
         Overlay::None => {}
-        Overlay::Help => render_help_modal(frame, area, &state.theme),
+        Overlay::Help => render_help_modal(frame, area, state),
         Overlay::QuickSwitcher(sw) => render_quick_switcher(frame, area, state, sw),
     }
 }
 
-fn render_help_modal(frame: &mut Frame<'_>, area: Rect, theme: &Theme) {
+fn render_help_modal(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
+    let theme = &state.theme;
     let modal = centered_rect(area, 68, 22);
+    let mut regions = state.layout.get();
+    regions.overlay_modal = modal;
+    state.layout.set(regions);
     frame.render_widget(Clear, modal);
 
     let title = format!(" {} ", t!("help_modal.title"));
@@ -120,6 +124,9 @@ fn render_quick_switcher(
     sw: &QuickSwitcherState,
 ) {
     let modal = centered_rect(area, 58, 16);
+    let mut regions = state.layout.get();
+    regions.overlay_modal = modal;
+    state.layout.set(regions);
     frame.render_widget(Clear, modal);
 
     let title = format!(" {} ", t!("switcher.title"));
@@ -216,6 +223,10 @@ fn render_switcher_results(
     } else {
         0
     };
+    let mut regions = state.layout.get();
+    regions.switcher_list = area;
+    regions.switcher_offset = start;
+    state.layout.set(regions);
     let end = (start + visible).min(entries.len());
 
     let lines: Vec<Line<'static>> = entries[start..end]

@@ -86,6 +86,11 @@ fn render_channel_list(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let mut list_state = ListState::default();
     list_state.select(Some(state.selected_row));
     frame.render_stateful_widget(list, area, &mut list_state);
+
+    let mut regions = state.layout.get();
+    regions.sidebar_list = area;
+    regions.sidebar_offset = list_state.offset();
+    state.layout.set(regions);
 }
 
 fn build_row_item<'a>(

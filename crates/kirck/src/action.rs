@@ -2,6 +2,7 @@
 
 mod commands;
 mod input;
+mod mouse;
 mod overlays;
 mod realtime;
 #[cfg(test)]
@@ -10,7 +11,7 @@ mod workspace;
 
 use std::collections::HashMap;
 
-use crossterm::event::KeyEvent;
+use crossterm::event::{KeyEvent, MouseEvent};
 use kchat_api::{
     BearerToken, Subdomain,
     models::{
@@ -46,6 +47,7 @@ pub(crate) struct WorkspaceSnapshot {
 #[derive(Debug)]
 pub(crate) enum Action {
     Key(KeyEvent),
+    Mouse(MouseEvent),
     Paste(String),
     WorkspaceLoaded(Box<WorkspaceSnapshot>),
     ChannelPostsLoaded {
@@ -143,6 +145,7 @@ pub(crate) enum Effect {
 pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
     match action {
         Action::Key(key) => input::handle_key(state, key),
+        Action::Mouse(mouse) => mouse::handle_mouse(state, mouse),
         Action::Paste(text) => input::handle_paste(state, &text),
         Action::WorkspaceLoaded(snapshot) => workspace::apply_workspace(state, *snapshot),
         Action::PostSent(post) => {

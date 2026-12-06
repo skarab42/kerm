@@ -71,7 +71,7 @@ fn handle_switcher_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     }
 }
 
-fn move_switcher_selection(state: &mut AppState, delta: isize) {
+pub(super) fn move_switcher_selection(state: &mut AppState, delta: isize) {
     let Overlay::QuickSwitcher(sw) = &state.overlay else {
         return;
     };

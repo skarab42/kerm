@@ -254,7 +254,7 @@ fn handle_messages_key(state: &mut AppState, code: KeyCode) -> Vec<Effect> {
     }
 }
 
-fn maybe_prefetch_older_posts(state: &mut AppState) -> Vec<Effect> {
+pub(super) fn maybe_prefetch_older_posts(state: &mut AppState) -> Vec<Effect> {
     if state.pagination != PaginationState::HasMore || state.posts.len() >= MAX_CHANNEL_POSTS_BUFFER
     {
         return Vec::new();

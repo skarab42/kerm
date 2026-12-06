@@ -558,3 +558,68 @@ fn reconnect_to_connected_triggers_resync_without_initial_connect_churn()
     assert!(effects.iter().any(|e| matches!(e, Effect::LoadChannelPosts { channel_id, reset_scroll: false, .. } if *channel_id == gen_id)));
     Ok(())
 }
+
+#[test]
+fn mouse_click_focuses_panes_opens_sidebar_channel_and_dismisses_modal()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    use ratatui::layout::Rect;
+
+    let (mut state, _gen_id, dev_id, _dm_id) = seeded_chat_state()?;
+    state.layout.set(crate::state::LayoutRegions {
+        sidebar: Rect::new(0, 0, 28, 20),
+        sidebar_list: Rect::new(0, 2, 28, 18),
+        sidebar_offset: 0,
+        messages: Rect::new(29, 0, 50, 16),
+        composer: Rect::new(29, 17, 50, 3),
+        overlay_modal: Rect::new(10, 4, 60, 14),
+        switcher_list: Rect::new(12, 7, 56, 8),
+        switcher_offset: 0,
+    });
+
+    let click = |col, row| {
+        Action::Mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: col,
+            row,
+            modifiers: KeyModifiers::NONE,
+        })
+    };
+
+    // Click in messages pane focuses Messages
+    reduce(&mut state, click(35, 5));
+    assert_eq!(state.focus, FocusPane::Messages);
+
+    // Click in composer focuses Composer
+    reduce(&mut state, click(35, 18));
+    assert_eq!(state.focus, FocusPane::Composer);
+
+    // Mouse wheel over messages scrolls without stealing Composer focus
+    state.last_max_scroll.set(20);
+    reduce(
+        &mut state,
+        Action::Mouse(MouseEvent {
+            kind: MouseEventKind::ScrollUp,
+            column: 35,
+            row: 5,
+            modifiers: KeyModifiers::NONE,
+        }),
+    );
+    assert_eq!(state.focus, FocusPane::Composer);
+    assert_eq!(state.scroll_from_bottom, 3);
+
+    // Click on Dev Ops row in sidebar opens it and focuses Composer
+    // Row 0 = CHANNELS header, Row 1 = Dev Ops, Row 2 = General
+    let effects = reduce(&mut state, click(5, 3));
+    assert_eq!(state.active_channel_id, Some(dev_id));
+    assert_eq!(state.focus, FocusPane::Composer);
+    assert!(effects.iter().any(
+        |e| matches!(e, Effect::LoadChannelPosts { channel_id, .. } if *channel_id == dev_id)
+    ));
+
+    // Click outside Help modal closes it
+    state.overlay = Overlay::Help;
+    reduce(&mut state, click(2, 1));
+    assert_eq!(state.overlay, Overlay::None);
+    Ok(())
+}

@@ -26,7 +26,7 @@ use uuid::Uuid;
 pub(crate) use self::{
     sidebar::dm_peer_id,
     types::{
-        Banner, BannerKind, ChannelEntry, FocusPane, LoadStatus, LoadedPostPage,
+        Banner, BannerKind, ChannelEntry, FocusPane, LayoutRegions, LoadStatus, LoadedPostPage,
         MAX_CHANNEL_POSTS_BUFFER, MessageRenderCache, OnboardingState, Overlay, POSTS_PAGE_SIZE,
         PaginationState, QuickSwitcherState, Screen, SidebarRow,
     },
@@ -68,6 +68,7 @@ pub(crate) struct AppState {
     pub(crate) has_limitation: bool,
     pub(crate) scroll_from_bottom: u16,
     pub(crate) last_max_scroll: Cell<u16>,
+    pub(crate) layout: Cell<LayoutRegions>,
     pub(crate) render_cache: RefCell<MessageRenderCache>,
     pub(crate) composer: TextArea<'static>,
     pub(crate) input_history: InputHistory,
@@ -135,6 +136,7 @@ impl AppState {
             has_limitation: false,
             scroll_from_bottom: 0,
             last_max_scroll: Cell::new(0),
+            layout: Cell::new(LayoutRegions::default()),
             render_cache: RefCell::new(MessageRenderCache::default()),
             composer,
             input_history: InputHistory::default(),

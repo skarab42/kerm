@@ -7,7 +7,7 @@ use kchat_api::models::{
     post::PostList,
     user::{PresenceState, User},
 };
-use ratatui::text::Line;
+use ratatui::{layout::Rect, text::Line};
 use uuid::Uuid;
 
 /// Maximum number of root posts kept in memory for the active channel buffer.
@@ -111,6 +111,19 @@ pub(crate) struct LoadedPostPage {
     pub(crate) posts: PostList,
     pub(crate) users: Vec<User>,
     pub(crate) reset_scroll: bool,
+}
+
+/// Screen rectangles recorded during the latest render frame for mouse hit-testing.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct LayoutRegions {
+    pub(crate) sidebar: Rect,
+    pub(crate) sidebar_list: Rect,
+    pub(crate) sidebar_offset: usize,
+    pub(crate) messages: Rect,
+    pub(crate) composer: Rect,
+    pub(crate) overlay_modal: Rect,
+    pub(crate) switcher_list: Rect,
+    pub(crate) switcher_offset: usize,
 }
 
 /// Cached rendered message stream lines keyed by `(posts_revision, width)`.
