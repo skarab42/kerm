@@ -89,7 +89,7 @@ fn in_flight_guard_coalesces_and_releases_on_drop() {
 }
 
 #[test]
-fn map_terminal_event_ignores_key_release_and_repeat() {
+fn map_terminal_event_ignores_key_release_and_forwards_press_and_repeat() {
     let mut state = AppState::new(ThemePreset::Charm);
     let mut release = KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE);
     release.kind = KeyEventKind::Release;
@@ -102,7 +102,7 @@ fn map_terminal_event_ignores_key_release_and_repeat() {
     repeat.kind = KeyEventKind::Repeat;
     assert!(matches!(
         map_terminal_event(Some(Ok(Event::Key(repeat))), &mut state),
-        LoopEvent::Ignore
+        LoopEvent::Action(Action::Key(_))
     ));
 
     let press = KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE);
@@ -191,7 +191,7 @@ async fn rapid_post_refresh_burst_coalesces_to_at_most_two_requests()
     }
 
     let mut received_ids = Vec::new();
-    let _ = timeout(Duration::from_millis(400), async {
+    let _ = timeout(Duration::from_secs(2), async {
         while let Some(act) = rx.recv().await {
             if let Action::ChannelPostsLoaded { request_id, .. } = act {
                 received_ids.push(request_id);

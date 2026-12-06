@@ -111,11 +111,28 @@ impl ConfigStore {
             ));
         }
         fs::create_dir_all(&self.dir)?;
+        restrict_dir_permissions(&self.dir)?;
         let env_path = self.env_path();
         let content = format!("{TOKEN_ENV_VAR}={}\n", token.expose_secret());
         write_secret_file(&env_path, &content)?;
         Ok(())
     }
+}
+
+#[cfg(unix)]
+fn restrict_dir_permissions(dir: &Path) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+    Ok(())
+}
+
+#[cfg(not(unix))]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "matches the unix signature for cross-platform callers"
+)]
+const fn restrict_dir_permissions(_dir: &Path) -> Result<()> {
+    Ok(())
 }
 
 fn write_secret_file(path: &Path, content: &str) -> Result<()> {

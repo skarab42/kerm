@@ -638,6 +638,19 @@ fn mouse_click_focuses_panes_opens_sidebar_channel_and_dismisses_modal()
 }
 
 #[test]
+fn ctrl_j_inserts_newline_as_cross_platform_fallback() {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.composer.insert_str("line 1");
+    let effects = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('j'), KeyModifiers::CONTROL)),
+    );
+    assert_eq!(effects, []);
+    state.composer.insert_str("line 2");
+    assert_eq!(state.composer.lines(), &["line 1", "line 2"]);
+}
+
+#[test]
 fn msg_command_post_sent_before_channel_load_does_not_stick_loading_messages()
 -> Result<(), Box<dyn std::error::Error>> {
     let (mut state, ..) = seeded_chat_state()?;

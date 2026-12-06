@@ -266,7 +266,9 @@ fn map_terminal_event(
     state: &mut AppState,
 ) -> LoopEvent {
     match maybe_event {
-        Some(Ok(Event::Key(key))) if key.kind == KeyEventKind::Press => {
+        Some(Ok(Event::Key(key)))
+            if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) =>
+        {
             LoopEvent::Action(Action::Key(key))
         }
         Some(Ok(Event::Mouse(mouse)))

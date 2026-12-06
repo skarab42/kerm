@@ -107,6 +107,12 @@ fn handle_chat_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
 }
 
 fn handle_composer_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    if key.code == KeyCode::Char('j') && key.modifiers == KeyModifiers::CONTROL {
+        state.input_history.reset_navigation();
+        state.composer.insert_newline();
+        return Vec::new();
+    }
+
     if key.code == KeyCode::Enter {
         let is_newline = key.modifiers.contains(KeyModifiers::SHIFT)
             || key.modifiers.contains(KeyModifiers::ALT);
