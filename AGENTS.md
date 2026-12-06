@@ -13,7 +13,7 @@ Operational standards and architectural guardrails for developers and AI coding 
 - **Standalone Project:** All API contracts, protocol details, and fixtures must live inside this repository. Never depend on external local repositories at build, test, or runtime.
 - **Fix Lints Over Silencing:** Bare `#[allow(...)]` is denied. Any justified suppression must use `#[expect(<lint>, reason = "...")]`.
 - **Immutable Quality Guardrails:** Never relax lints, Clippy thresholds, `deny.toml` rules, or supply-chain cooldowns to make checks pass. Adapt the code to the standards.
-- **Token & Secret Hygiene:** Never log, print, serialize into error messages, or commit `IK_API_TOKEN` or Pusher channel auth signatures.
+- **Token & Secret Hygiene:** Never log, print, serialize into error messages, or commit `IK_API_TOKEN`, `IK_AGENT_API_TOKEN`, or Pusher channel auth signatures. For live development/testing with a separate agent account, read `IK_AGENT_API_TOKEN` from the gitignored `.env.agent` file (never commit `.env.agent`).
 - **Git Staging Discipline:** Never run `git add`, `git reset`, or `git restore --staged` unless explicitly instructed by the user.
 
 ---

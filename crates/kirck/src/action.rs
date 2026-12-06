@@ -50,6 +50,7 @@ pub(crate) enum Action {
     },
     StatusesRefreshed(HashMap<Uuid, PresenceState>),
     Realtime(RealtimeEvent),
+    Tick,
     AuthFailed {
         reason: String,
         env_path_display: String,
@@ -65,6 +66,14 @@ pub(crate) enum Effect {
         save_token: bool,
     },
     StartRealtime(WorkspaceSubscription),
+    WatchChannel {
+        subdomain: Subdomain,
+        channel_id: Uuid,
+    },
+    SendTyping {
+        channel_id: Uuid,
+        user_id: Uuid,
+    },
     LoadChannelPosts {
         subdomain: Subdomain,
         channel_id: Uuid,
@@ -120,6 +129,10 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             Vec::new()
         }
         Action::Realtime(event) => handle_realtime(state, event),
+        Action::Tick => {
+            state.prune_expired_typing();
+            Vec::new()
+        }
         Action::AuthFailed {
             reason,
             env_path_display,
@@ -136,6 +149,13 @@ fn handle_realtime(state: &mut AppState, event: RealtimeEvent) -> Vec<Effect> {
     match event {
         RealtimeEvent::Connection(conn) => {
             state.connection_state = conn;
+            Vec::new()
+        }
+        RealtimeEvent::Typing {
+            channel_id,
+            user_id,
+        } => {
+            state.record_typing(channel_id, user_id);
             Vec::new()
         }
         RealtimeEvent::Domain { scope, .. } => handle_realtime_scope(state, scope),
@@ -263,10 +283,11 @@ fn apply_workspace(state: &mut AppState, snapshot: WorkspaceSnapshot) -> Vec<Eff
     state.error_banner = None;
     state.rebuild_sidebar();
 
-    let mut effects = open_selected_channel(state);
+    let mut effects = Vec::new();
     if let Some(sub) = realtime_sub {
         effects.push(Effect::StartRealtime(sub));
     }
+    effects.extend(open_selected_channel(state));
     effects
 }
 
@@ -318,6 +339,18 @@ fn handle_composer_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     }
 
     state.composer.input(key);
+    if matches!(key.code, KeyCode::Char(_))
+        && !key.modifiers.contains(KeyModifiers::CONTROL)
+        && let (Some(channel_id), Some(me)) = (state.active_channel_id, state.me.as_ref())
+    {
+        let user_id = me.id;
+        if state.should_emit_local_typing() {
+            return vec![Effect::SendTyping {
+                channel_id,
+                user_id,
+            }];
+        }
+    }
     Vec::new()
 }
 
@@ -464,17 +497,24 @@ fn open_selected_channel(state: &mut AppState) -> Vec<Effect> {
 
     state.active_channel_id = Some(channel_id);
     state.posts.clear();
+    state.typing_users.clear();
     state.has_limitation = false;
     state.scroll_from_bottom = 0;
     state.load_status = LoadStatus::LoadingMessages;
     state.error_banner = None;
     state.sync_composer_placeholder();
 
-    vec![Effect::LoadChannelPosts {
-        subdomain,
-        channel_id,
-        reset_scroll: true,
-    }]
+    vec![
+        Effect::WatchChannel {
+            subdomain: subdomain.clone(),
+            channel_id,
+        },
+        Effect::LoadChannelPosts {
+            subdomain,
+            channel_id,
+            reset_scroll: true,
+        },
+    ]
 }
 
 #[cfg(test)]

@@ -45,6 +45,45 @@ impl WorkspaceSubscription {
     }
 }
 
+/// Returns the canonical Pusher presence channel name for a kChat channel (`presence-channel.<id>`).
+#[must_use]
+pub fn presence_channel_name(channel_id: Uuid) -> String {
+    format!("presence-channel.{channel_id}")
+}
+
+/// Payload of a `client-user_typing` Pusher client event.
+///
+/// kChat's web client wraps presence client events in `{ action, seq, data: { channel_id, user_id } }`.
+/// [`TypingPayload::decode`] accepts both the wrapped envelope and a flat object.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub struct TypingPayload {
+    /// Target channel UUID.
+    pub channel_id: Uuid,
+    /// Typing user's team-scoped UUID.
+    pub user_id: Uuid,
+}
+
+impl TypingPayload {
+    /// Decodes a `client-user_typing` payload from an [`IncomingFrame`], supporting both
+    /// kChat's `{ action, seq, data: { channel_id, user_id } }` wrapper and flat payloads.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RealtimeError`] if the frame `data` is missing or malformed.
+    pub fn from_frame(frame: &IncomingFrame) -> Result<Self, RealtimeError> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum WireTyping {
+            Wrapped { data: TypingPayload },
+            Flat(TypingPayload),
+        }
+
+        match frame.decode_data::<WireTyping>()? {
+            WireTyping::Wrapped { data } | WireTyping::Flat(data) => Ok(data),
+        }
+    }
+}
+
 /// Builds the canonical Pusher v7 WebSocket connection URL (or uses an override for tests).
 ///
 /// # Errors
@@ -163,6 +202,77 @@ pub fn encode_subscribe(channel: &str, auth: &BroadcastAuth) -> Result<String, R
             channel,
             auth: &auth.auth,
             channel_data: auth.channel_data.as_deref(),
+        },
+    };
+    Ok(serde_json::to_string(&frame)?)
+}
+
+/// Serializes a `pusher:unsubscribe` frame.
+///
+/// # Errors
+///
+/// Returns [`RealtimeError::Json`] if serialization fails.
+pub fn encode_unsubscribe(channel: &str) -> Result<String, RealtimeError> {
+    #[derive(Serialize)]
+    struct UnsubscribeData<'a> {
+        channel: &'a str,
+    }
+
+    #[derive(Serialize)]
+    struct UnsubscribeFrame<'a> {
+        event: &'static str,
+        data: UnsubscribeData<'a>,
+    }
+
+    let frame = UnsubscribeFrame {
+        event: "pusher:unsubscribe",
+        data: UnsubscribeData { channel },
+    };
+    Ok(serde_json::to_string(&frame)?)
+}
+
+/// Serializes a `client-user_typing` Pusher client event on `presence-channel.<channel_id>`
+/// using kChat's `{ action, seq, data: { channel_id, parent_id, user_id } }` presence envelope.
+///
+/// # Errors
+///
+/// Returns [`RealtimeError::Json`] if serialization fails.
+pub fn encode_client_typing(channel_id: Uuid, user_id: Uuid) -> Result<String, RealtimeError> {
+    #[derive(Serialize)]
+    struct TypingInner {
+        #[serde(rename = "channel_id")]
+        channel: Uuid,
+        #[serde(rename = "parent_id")]
+        parent: &'static str,
+        #[serde(rename = "user_id")]
+        user: Uuid,
+    }
+
+    #[derive(Serialize)]
+    struct TypingEnvelope {
+        action: &'static str,
+        seq: u32,
+        data: TypingInner,
+    }
+
+    #[derive(Serialize)]
+    struct TypingFrame {
+        event: &'static str,
+        channel: String,
+        data: TypingEnvelope,
+    }
+
+    let frame = TypingFrame {
+        event: "client-user_typing",
+        channel: presence_channel_name(channel_id),
+        data: TypingEnvelope {
+            action: "client-user_typing",
+            seq: 1,
+            data: TypingInner {
+                channel: channel_id,
+                parent: "",
+                user: user_id,
+            },
         },
     };
     Ok(serde_json::to_string(&frame)?)

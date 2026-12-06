@@ -56,6 +56,8 @@ pub(crate) fn draw(frame: &mut Frame<'_>, state: &AppState) {
 
 fn render_chat_column(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let toast_height = if state.error_banner.is_some() { 2 } else { 0 };
+    let typing_text = state.typing_banner();
+    let typing_height = u16::from(typing_text.is_some());
     let composer_lines = u16::try_from(state.composer.lines().len().clamp(1, 4)).unwrap_or(1);
     let composer_height = composer_lines.saturating_add(1);
 
@@ -65,6 +67,7 @@ fn render_chat_column(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
             Constraint::Length(2),               // channel header + thin rule
             Constraint::Min(6),                  // author-grouped message stream
             Constraint::Length(toast_height),    // dismissible error toast
+            Constraint::Length(typing_height),   // subtle typing indicator
             Constraint::Length(1),               // thin rule above composer
             Constraint::Length(composer_height), // open Charm composer
         ])
@@ -75,8 +78,15 @@ fn render_chat_column(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     if let Some(err) = &state.error_banner {
         render_error_toast(frame, sections[2], err, &state.theme);
     }
-    render_horizontal_divider(frame, sections[3], &state.theme);
-    render_composer(frame, sections[4], state);
+    if let Some(typing) = typing_text {
+        let line = Line::from(Span::styled(
+            format!("  {typing}"),
+            Style::default().fg(state.theme.text_muted),
+        ));
+        frame.render_widget(Paragraph::new(line), sections[3]);
+    }
+    render_horizontal_divider(frame, sections[4], &state.theme);
+    render_composer(frame, sections[5], state);
 }
 
 fn render_error_toast(frame: &mut Frame<'_>, area: Rect, message: &str, theme: &Theme) {
@@ -142,13 +152,12 @@ fn render_status_strip(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         .active_channel()
         .map_or_else(|| "—".to_owned(), |c| format!("#{}", c.label));
     let count = t!("status.messages_count", count = state.posts.len()).into_owned();
-    let (badge_label, badge_style) = connection_badge(&state.connection_state, &state.theme);
+    let (dot, dot_color) = connection_dot(&state.connection_state, &state.theme);
 
     let line = Line::from(vec![
-        Span::raw(" "),
-        Span::styled(format!(" {badge_label} "), badge_style),
+        Span::styled(format!("  {dot} "), Style::default().fg(dot_color)),
         Span::styled(
-            format!("  {workspace} / {channel}"),
+            format!("{workspace} / {channel}"),
             Style::default().fg(state.theme.text),
         ),
         Span::styled(
@@ -160,36 +169,16 @@ fn render_status_strip(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     frame.render_widget(Paragraph::new(line), area);
 }
 
-fn connection_badge(state: &ConnectionState, theme: &Theme) -> (String, Style) {
+const fn connection_dot(
+    state: &ConnectionState,
+    theme: &Theme,
+) -> (&'static str, ratatui::style::Color) {
     match state {
-        ConnectionState::Connected => (
-            format!("● {}", t!("status.live")),
-            Style::default()
-                .bg(theme.status_online)
-                .fg(theme.badge_fg)
-                .add_modifier(Modifier::BOLD),
-        ),
-        ConnectionState::Connecting => (
-            format!("◐ {}", t!("status.connecting")),
-            Style::default()
-                .bg(theme.status_away)
-                .fg(theme.badge_fg)
-                .add_modifier(Modifier::BOLD),
-        ),
-        ConnectionState::Reconnecting { .. } => (
-            format!("◐ {}", t!("status.reconnecting")),
-            Style::default()
-                .bg(theme.status_away)
-                .fg(theme.badge_fg)
-                .add_modifier(Modifier::BOLD),
-        ),
-        ConnectionState::Disconnected => (
-            format!("○ {}", t!("status.offline")),
-            Style::default()
-                .bg(theme.border_inactive)
-                .fg(theme.text)
-                .add_modifier(Modifier::BOLD),
-        ),
+        ConnectionState::Connected => ("●", theme.status_online),
+        ConnectionState::Connecting | ConnectionState::Reconnecting { .. } => {
+            ("◐", theme.status_away)
+        }
+        ConnectionState::Disconnected => ("●", theme.error),
     }
 }
 

@@ -111,6 +111,7 @@ For each active workspace:
 - `private-team.<teamId>`
 - `presence-teamUser.<teamUserId>` *(team-scoped `me.id` UUID)*
 - `presence-user.<ikUserId>` *(numeric Infomaniak `me.user_id`)*
+- `presence-channel.<channelId>` *(dynamically subscribed for the currently open channel to receive/send `client-user_typing` events wrapped in `{ action: "client-user_typing", seq, data: { channel_id, parent_id, user_id } }`)*
 
 To subscribe to a private/presence channel:
 1. Call `POST https://<subdomain>.kchat.infomaniak.com/broadcasting/auth` with `Authorization: Bearer <token>` and `Content-Type: application/x-www-form-urlencoded`:

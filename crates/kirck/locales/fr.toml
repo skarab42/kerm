@@ -42,11 +42,12 @@ placeholder = "Écrire dans #%{channel}..."
 placeholder_empty = "Sélectionne un canal pour écrire..."
 
 [status]
-live = "EN DIRECT"
-connecting = "CONNEXION"
-reconnecting = "RECONNEXION"
-offline = "HORS LIGNE"
 messages_count = "%{count} msgs"
+
+[typing]
+single = "%{name} est en train d'écrire..."
+pair = "%{first} et %{second} sont en train d'écrire..."
+many = "%{count} personnes sont en train d'écrire..."
 
 [help]
 focus = "Focus"

@@ -1,6 +1,6 @@
 //! Async TEA runtime loop connecting terminal events, `kchat-api`, `kchat-realtime`, and Ratatui.
 
-use std::{collections::HashSet, io::stdout};
+use std::{collections::HashSet, io::stdout, time::Duration};
 
 use color_eyre::Result;
 use crossterm::{
@@ -9,9 +9,9 @@ use crossterm::{
 };
 use futures_util::StreamExt;
 use kchat_api::{BearerToken, KchatClient};
-use kchat_realtime::{PusherConfig, WorkspaceSubscription, run_session};
+use kchat_realtime::{PusherConfig, RealtimeCommand, WorkspaceSubscription, run_session};
 use rust_i18n::t;
-use tokio::{sync::mpsc, task::JoinHandle};
+use tokio::{sync::mpsc, task::JoinHandle, time::interval};
 use tracing::{info, warn};
 use uuid::Uuid;
 
@@ -36,6 +36,7 @@ struct RuntimeContext {
     user_config: UserConfig,
     tx: mpsc::Sender<Action>,
     realtime_task: Option<JoinHandle<()>>,
+    realtime_cmd_tx: Option<mpsc::Sender<RealtimeCommand>>,
 }
 
 impl Drop for RuntimeContext {
@@ -86,28 +87,14 @@ async fn run_loop(
         user_config,
         tx,
         realtime_task: None,
+        realtime_cmd_tx: None,
     };
     let mut events = EventStream::new();
+    let mut tick = interval(Duration::from_secs(1));
 
     while !state.should_quit {
         terminal.draw(|frame| ui::draw(frame, &state))?;
-
-        let action = tokio::select! {
-            maybe_action = rx.recv() => maybe_action,
-            maybe_event = events.next() => match maybe_event {
-                Some(Ok(Event::Key(key))) if key.kind == KeyEventKind::Press => {
-                    Some(Action::Key(key))
-                }
-                Some(Ok(Event::Paste(text))) => Some(Action::Paste(text)),
-                Some(Err(_)) | None => {
-                    state.should_quit = true;
-                    None
-                }
-                _ => continue,
-            },
-        };
-
-        if let Some(action) = action {
+        if let Some(action) = next_ui_action(&mut rx, &mut events, &mut tick, &mut state).await {
             let effects = reduce(&mut state, action);
             dispatch_effects(&mut ctx, &state, effects);
         }
@@ -115,6 +102,34 @@ async fn run_loop(
 
     info!("kirck TUI exited cleanly");
     Ok(())
+}
+
+async fn next_ui_action(
+    rx: &mut mpsc::Receiver<Action>,
+    events: &mut EventStream,
+    tick: &mut tokio::time::Interval,
+    state: &mut AppState,
+) -> Option<Action> {
+    tokio::select! {
+        maybe_action = rx.recv() => maybe_action,
+        _ = tick.tick(), if !state.typing_users.is_empty() => Some(Action::Tick),
+        maybe_event = events.next() => map_terminal_event(maybe_event, state),
+    }
+}
+
+fn map_terminal_event(
+    maybe_event: Option<std::io::Result<Event>>,
+    state: &mut AppState,
+) -> Option<Action> {
+    match maybe_event {
+        Some(Ok(Event::Key(key))) if key.kind == KeyEventKind::Press => Some(Action::Key(key)),
+        Some(Ok(Event::Paste(text))) => Some(Action::Paste(text)),
+        Some(Err(_)) | None => {
+            state.should_quit = true;
+            None
+        }
+        _ => None,
+    }
 }
 
 fn build_initial_state(
@@ -176,36 +191,59 @@ fn spawn_workspace_load(
 
 fn dispatch_effects(ctx: &mut RuntimeContext, state: &AppState, effects: Vec<Effect>) {
     let known_users: HashSet<Uuid> = state.users.keys().copied().collect();
-
     for effect in effects {
-        match effect {
-            Effect::ConnectWithToken {
-                raw_token,
-                save_token,
-            } => handle_connect_effect(ctx, &raw_token, save_token),
-            Effect::StartRealtime(sub) => start_realtime_session(ctx, sub),
-            Effect::LoadChannelPosts {
+        dispatch_one_effect(ctx, effect, &known_users);
+    }
+}
+
+fn dispatch_one_effect(ctx: &mut RuntimeContext, effect: Effect, known_users: &HashSet<Uuid>) {
+    match effect {
+        Effect::ConnectWithToken {
+            raw_token,
+            save_token,
+        } => handle_connect_effect(ctx, &raw_token, save_token),
+        Effect::StartRealtime(sub) => start_realtime_session(ctx, sub),
+        Effect::WatchChannel {
+            subdomain,
+            channel_id,
+        } => send_realtime_cmd(
+            ctx,
+            RealtimeCommand::WatchChannel {
                 subdomain,
                 channel_id,
-                reset_scroll,
-            } => spawn_load_posts(ctx, subdomain, channel_id, reset_scroll, &known_users),
-            Effect::SendMessage {
-                subdomain,
+            },
+        ),
+        Effect::SendTyping {
+            channel_id,
+            user_id,
+        } => send_realtime_cmd(
+            ctx,
+            RealtimeCommand::SendTyping {
                 channel_id,
-                message,
-            } => spawn_send_message(ctx, subdomain, channel_id, message),
-            Effect::RefreshChannels { subdomain, team_id } => {
-                spawn_refresh_channels(ctx, subdomain, team_id);
-            }
-            Effect::RefreshStatuses {
-                subdomain,
-                user_ids,
-            } => spawn_refresh_statuses(ctx, subdomain, user_ids),
-            Effect::MarkChannelViewed {
-                subdomain,
-                channel_id,
-            } => spawn_mark_viewed(ctx, subdomain, channel_id),
+                user_id,
+            },
+        ),
+        Effect::LoadChannelPosts {
+            subdomain,
+            channel_id,
+            reset_scroll,
+        } => spawn_load_posts(ctx, subdomain, channel_id, reset_scroll, known_users),
+        Effect::SendMessage {
+            subdomain,
+            channel_id,
+            message,
+        } => spawn_send_message(ctx, subdomain, channel_id, message),
+        Effect::RefreshChannels { subdomain, team_id } => {
+            spawn_refresh_channels(ctx, subdomain, team_id);
         }
+        Effect::RefreshStatuses {
+            subdomain,
+            user_ids,
+        } => spawn_refresh_statuses(ctx, subdomain, user_ids),
+        Effect::MarkChannelViewed {
+            subdomain,
+            channel_id,
+        } => spawn_mark_viewed(ctx, subdomain, channel_id),
     }
 }
 
@@ -218,11 +256,14 @@ fn start_realtime_session(ctx: &mut RuntimeContext, sub: WorkspaceSubscription) 
     };
 
     let tx_actions = ctx.tx.clone();
+    let (cmd_tx, mut cmd_rx) = mpsc::channel(REALTIME_CHANNEL_CAPACITY);
+    ctx.realtime_cmd_tx = Some(cmd_tx);
+
     let config = PusherConfig::new(vec![sub]);
     ctx.realtime_task = Some(tokio::spawn(async move {
         let (rt_tx, mut rt_rx) = mpsc::channel(REALTIME_CHANNEL_CAPACITY);
         let session_task = tokio::spawn(async move {
-            run_session(&api, &config, &rt_tx).await;
+            run_session(&api, &config, &rt_tx, &mut cmd_rx).await;
         });
 
         while let Some(event) = rt_rx.recv().await {
@@ -232,6 +273,12 @@ fn start_realtime_session(ctx: &mut RuntimeContext, sub: WorkspaceSubscription) 
         }
         session_task.abort();
     }));
+}
+
+fn send_realtime_cmd(ctx: &RuntimeContext, cmd: RealtimeCommand) {
+    if let Some(cmd_tx) = &ctx.realtime_cmd_tx {
+        let _ = cmd_tx.try_send(cmd);
+    }
 }
 
 fn spawn_load_posts(

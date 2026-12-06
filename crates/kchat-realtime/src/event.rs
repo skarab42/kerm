@@ -1,6 +1,7 @@
 //! Domain event classification and real-time event stream types.
 
 use serde_json::Value;
+use uuid::Uuid;
 
 /// Coalesced invalidation/update scope matching the Infomaniak kChat Pusher event taxonomy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -51,6 +52,13 @@ pub enum RealtimeEvent {
         channel: Option<String>,
         /// Parsed JSON event payload, if provided.
         data: Option<Value>,
+    },
+    /// Another user is typing in `channel_id` (`client-user_typing`).
+    Typing {
+        /// Channel UUID where the user is typing.
+        channel_id: Uuid,
+        /// Typing user's team-scoped UUID.
+        user_id: Uuid,
     },
     /// Non-fatal protocol or authorization warning.
     Warning(String),

@@ -7,8 +7,8 @@ use kchat_realtime::{
     backoff::ReconnectBackoff,
     event::{EventScope, classify_event_scope, normalize_event_name},
     protocol::{
-        ConnectionEstablished, IncomingFrame, WorkspaceSubscription, build_pusher_url, encode_ping,
-        encode_pong, encode_subscribe,
+        ConnectionEstablished, IncomingFrame, TypingPayload, WorkspaceSubscription,
+        build_pusher_url, encode_client_typing, encode_ping, encode_pong, encode_subscribe,
     },
 };
 use uuid::Uuid;
@@ -102,4 +102,21 @@ fn backoff_doubles_to_cap_and_resets() {
 
     backoff.reset();
     assert_eq!(backoff.next_delay(), (1, Duration::from_secs(1)));
+}
+
+#[test]
+fn roundtrips_wrapped_kchat_client_user_typing_frame() -> Result<(), Box<dyn std::error::Error>> {
+    let channel_id = Uuid::parse_str("550e8400-e29b-41d4-a716-446655440020")?;
+    let user_id = Uuid::parse_str("550e8400-e29b-41d4-a716-446655440010")?;
+
+    let outgoing = encode_client_typing(channel_id, user_id)?;
+    assert!(outgoing.contains("client-user_typing"));
+    assert!(outgoing.contains("\"action\":\"client-user_typing\""));
+    assert!(outgoing.contains("presence-channel.550e8400-e29b-41d4-a716-446655440020"));
+
+    let incoming: IncomingFrame = serde_json::from_str(&outgoing)?;
+    let decoded = TypingPayload::from_frame(&incoming)?;
+    assert_eq!(decoded.channel_id, channel_id);
+    assert_eq!(decoded.user_id, user_id);
+    Ok(())
 }

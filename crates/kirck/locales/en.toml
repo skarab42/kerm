@@ -42,11 +42,12 @@ placeholder = "Message #%{channel}..."
 placeholder_empty = "Select a channel to send messages..."
 
 [status]
-live = "LIVE"
-connecting = "CONNECTING"
-reconnecting = "RECONNECTING"
-offline = "OFFLINE"
 messages_count = "%{count} msgs"
+
+[typing]
+single = "%{name} is typing..."
+pair = "%{first} and %{second} are typing..."
+many = "%{count} people are typing..."
 
 [help]
 focus = "Focus"

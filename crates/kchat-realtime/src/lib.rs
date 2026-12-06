@@ -9,5 +9,5 @@ pub mod session;
 pub use backoff::ReconnectBackoff;
 pub use error::RealtimeError;
 pub use event::{ConnectionState, EventScope, RealtimeEvent, classify_event_scope};
-pub use protocol::{WorkspaceSubscription, build_pusher_url};
-pub use session::{PusherConfig, run_session};
+pub use protocol::{WorkspaceSubscription, build_pusher_url, presence_channel_name};
+pub use session::{PusherConfig, RealtimeCommand, run_session};
