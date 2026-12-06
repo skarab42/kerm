@@ -159,6 +159,24 @@ pub(crate) struct Banner {
     pub(crate) text: String,
 }
 
+/// Maximum number of root posts kept in memory for the active channel buffer.
+pub(crate) const MAX_CHANNEL_POSTS_BUFFER: usize = 500;
+
+/// Page size requested when fetching initial or older channel posts.
+pub(crate) const POSTS_PAGE_SIZE: u16 = 50;
+
+/// State machine for upward history pagination (`before` cursor) in the active channel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum PaginationState {
+    /// More older pages may exist and no fetch is currently in flight.
+    HasMore,
+    /// An older-posts page fetch is currently in flight.
+    Loading,
+    /// All available older posts (or the local buffer cap) have been reached.
+    #[default]
+    Exhausted,
+}
+
 /// Complete mutable TUI state owned by the single UI event loop.
 #[derive(Debug)]
 pub(crate) struct AppState {
@@ -184,6 +202,9 @@ pub(crate) struct AppState {
     pub(crate) posts: Vec<Post>,
     pub(crate) posts_revision: u64,
     pub(crate) posts_request_id: u64,
+    pub(crate) older_posts_request_id: u64,
+    pub(crate) oldest_post_id: Option<Uuid>,
+    pub(crate) pagination: PaginationState,
     pub(crate) has_limitation: bool,
     pub(crate) scroll_from_bottom: u16,
     pub(crate) last_max_scroll: Cell<u16>,
@@ -247,6 +268,9 @@ impl AppState {
             posts: Vec::new(),
             posts_revision: 1,
             posts_request_id: 0,
+            older_posts_request_id: 0,
+            oldest_post_id: None,
+            pagination: PaginationState::Exhausted,
             has_limitation: false,
             scroll_from_bottom: 0,
             last_max_scroll: Cell::new(0),
@@ -292,6 +316,9 @@ impl AppState {
     /// Clears locally displayed posts in the active channel without affecting the server.
     pub(crate) fn clear_local_posts(&mut self) {
         self.posts.clear();
+        self.oldest_post_id = None;
+        self.pagination = PaginationState::Exhausted;
+        self.older_posts_request_id = self.older_posts_request_id.wrapping_add(1);
         self.scroll_from_bottom = 0;
         self.last_max_scroll.set(0);
         self.posts_revision = self.posts_revision.wrapping_add(1);
@@ -342,6 +369,12 @@ impl AppState {
     pub(crate) const fn next_posts_request_id(&mut self) -> u64 {
         self.posts_request_id = self.posts_request_id.wrapping_add(1);
         self.posts_request_id
+    }
+
+    /// Allocates a new monotonic request ID for upward pagination (`before`) loads.
+    pub(crate) const fn next_older_posts_request_id(&mut self) -> u64 {
+        self.older_posts_request_id = self.older_posts_request_id.wrapping_add(1);
+        self.older_posts_request_id
     }
 
     /// Returns the currently active workspace server, if loaded.
@@ -567,7 +600,7 @@ impl AppState {
             return;
         }
 
-        let mut ordered: Vec<Post> = page
+        let fetched: Vec<Post> = page
             .posts
             .order
             .iter()
@@ -575,15 +608,70 @@ impl AppState {
             .filter_map(|id| page.posts.posts.get(id).cloned())
             .filter(|post| !post.is_thread_reply())
             .collect();
-        ordered.sort_by_key(|post| post.create_at);
 
-        self.posts = ordered;
-        self.posts_revision = self.posts_revision.wrapping_add(1);
-        self.has_limitation = page.posts.has_limitation;
-        if page.reset_scroll {
+        if page.reset_scroll || self.posts.is_empty() {
+            let mut ordered = fetched;
+            ordered.sort_by_key(|post| post.create_at);
+            self.posts = ordered;
+            self.oldest_post_id = page.posts.order.last().copied();
+            self.pagination = next_pagination_state(&page.posts, self.posts.len());
             self.scroll_from_bottom = 0;
+        } else {
+            merge_posts_into_buffer(&mut self.posts, fetched);
+            if self.oldest_post_id.is_none() {
+                self.oldest_post_id = page.posts.order.last().copied();
+                self.pagination = next_pagination_state(&page.posts, self.posts.len());
+            }
         }
+
+        self.posts_revision = self.posts_revision.wrapping_add(1);
+        self.has_limitation |= page.posts.has_limitation;
         self.load_status = LoadStatus::Ready;
+    }
+
+    /// Prepends an older paginated [`PostList`] into the active channel buffer without shifting scroll.
+    pub(crate) fn prepend_older_posts(&mut self, page: LoadedPostPage) {
+        for user in page.users {
+            self.users.insert(user.id, user);
+        }
+        if self.active_channel_id != Some(page.channel_id)
+            || page.request_id != self.older_posts_request_id
+        {
+            return;
+        }
+
+        self.has_limitation |= page.posts.has_limitation;
+
+        let prev_oldest = self.oldest_post_id;
+        let new_oldest = page.posts.order.last().copied();
+        if page.posts.order.is_empty() || new_oldest == prev_oldest {
+            self.pagination = PaginationState::Exhausted;
+            self.posts_revision = self.posts_revision.wrapping_add(1);
+            return;
+        }
+
+        let existing_ids: HashSet<Uuid> = self.posts.iter().map(|p| p.id).collect();
+        let older: Vec<Post> = page
+            .posts
+            .order
+            .iter()
+            .rev()
+            .filter_map(|id| page.posts.posts.get(id).cloned())
+            .filter(|post| !post.is_thread_reply() && !existing_ids.contains(&post.id))
+            .collect();
+
+        if !older.is_empty() {
+            self.posts.extend(older);
+            self.posts.sort_by_key(|post| post.create_at);
+            if self.posts.len() > MAX_CHANNEL_POSTS_BUFFER {
+                let excess = self.posts.len() - MAX_CHANNEL_POSTS_BUFFER;
+                self.posts.drain(..excess);
+            }
+        }
+
+        self.oldest_post_id = new_oldest;
+        self.pagination = next_pagination_state(&page.posts, self.posts.len());
+        self.posts_revision = self.posts_revision.wrapping_add(1);
     }
 
     /// Inserts or updates a single post in the active channel stream (used after sending).
@@ -852,6 +940,32 @@ fn best_rank(candidates: &[&str], needle: &str) -> Option<u8> {
         .iter()
         .filter_map(|candidate| match_rank(candidate, needle))
         .min()
+}
+
+fn next_pagination_state(page: &PostList, buffered_len: usize) -> PaginationState {
+    if page.order.is_empty() || buffered_len >= MAX_CHANNEL_POSTS_BUFFER {
+        return PaginationState::Exhausted;
+    }
+    if page.prev_post_id.is_some() || page.order.len() >= usize::from(POSTS_PAGE_SIZE) {
+        PaginationState::HasMore
+    } else {
+        PaginationState::Exhausted
+    }
+}
+
+fn merge_posts_into_buffer(buffer: &mut Vec<Post>, incoming: Vec<Post>) {
+    for post in incoming {
+        if let Some(existing) = buffer.iter_mut().find(|p| p.id == post.id) {
+            *existing = post;
+        } else {
+            buffer.push(post);
+        }
+    }
+    buffer.sort_by_key(|post| post.create_at);
+    if buffer.len() > MAX_CHANNEL_POSTS_BUFFER {
+        let excess = buffer.len() - MAX_CHANNEL_POSTS_BUFFER;
+        buffer.drain(..excess);
+    }
 }
 
 fn min_option(a: Option<u8>, b: Option<u8>) -> Option<u8> {

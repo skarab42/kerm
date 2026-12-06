@@ -16,7 +16,7 @@ use crate::{
         format_date, format_hhmm, replace_shortcodes, sanitize_multiline_text,
         sanitize_terminal_text,
     },
-    state::{AppState, FocusPane, LoadStatus},
+    state::{AppState, FocusPane, LoadStatus, PaginationState},
 };
 
 /// Maximum gap (5 minutes) to group consecutive messages from the same author under one header.
@@ -128,7 +128,13 @@ fn render_notice(frame: &mut Frame<'_>, area: Rect, message: &str, state: &AppSt
 
 fn build_stream_lines(state: &AppState, width: u16) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
-    if state.has_limitation {
+    if state.pagination == PaginationState::Loading {
+        lines.push(centered_divider(
+            &t!("messages.loading_older"),
+            width,
+            state,
+        ));
+    } else if state.pagination == PaginationState::Exhausted && state.has_limitation {
         lines.push(centered_divider(&t!("messages.plan_limit"), width, state));
     }
 

@@ -355,16 +355,29 @@ fn dispatch_api_effect(
             channel_id,
             request_id,
             reset_scroll,
-        } => spawn_load_posts(
-            ctx,
-            PostLoadParams {
+        } => {
+            let params = PostLoadParams {
                 subdomain,
                 channel_id,
                 request_id,
                 reset_scroll,
-            },
-            known_users,
-        ),
+            };
+            spawn_load_posts(ctx, params, known_users);
+        }
+        Effect::LoadOlderPosts {
+            subdomain,
+            channel_id,
+            before,
+            request_id,
+        } => {
+            let params = OlderPostsParams {
+                subdomain,
+                channel_id,
+                before,
+                request_id,
+            };
+            spawn_load_older_posts(ctx, params, known_users);
+        }
         Effect::SendMessage {
             subdomain,
             channel_id,
@@ -382,13 +395,7 @@ fn dispatch_api_effect(
             channel_id,
             post_id,
         } => spawn_mark_viewed(ctx, subdomain, channel_id, post_id),
-        Effect::ConnectWithToken { .. }
-        | Effect::StartRealtime(_)
-        | Effect::StopRealtime
-        | Effect::WatchChannel { .. }
-        | Effect::SendTyping { .. }
-        | Effect::SwitchWorkspace { .. }
-        | Effect::SaveTheme(_) => {}
+        _ => {}
     }
 }
 
@@ -445,22 +452,77 @@ fn spawn_load_posts(ctx: &RuntimeContext, params: PostLoadParams, known_users: &
     let known = known_users.clone();
     let env_display = ctx.store.env_path().display().to_string();
     tokio::spawn(async move {
-        let action =
-            match load_channel_posts(&api, &params.subdomain, params.channel_id, &known).await {
-                Ok((posts, users)) => Action::ChannelPostsLoaded {
-                    channel_id: params.channel_id,
-                    request_id: params.request_id,
-                    posts,
-                    users,
-                    reset_scroll: params.reset_scroll,
-                },
-                Err(err) => load_error_to_action(
-                    err,
-                    env_display,
-                    Some(params.channel_id),
-                    Some(params.request_id),
-                ),
-            };
+        let action = match load_channel_posts(
+            &api,
+            &params.subdomain,
+            params.channel_id,
+            None,
+            &known,
+        )
+        .await
+        {
+            Ok((posts, users)) => Action::ChannelPostsLoaded {
+                channel_id: params.channel_id,
+                request_id: params.request_id,
+                posts,
+                users,
+                reset_scroll: params.reset_scroll,
+            },
+            Err(err) => load_error_to_action(
+                err,
+                env_display,
+                Some(params.channel_id),
+                Some(params.request_id),
+            ),
+        };
+        let _ = tx.send(action).await;
+    });
+}
+
+struct OlderPostsParams {
+    subdomain: kchat_api::Subdomain,
+    channel_id: Uuid,
+    before: Uuid,
+    request_id: u64,
+}
+
+fn spawn_load_older_posts(
+    ctx: &RuntimeContext,
+    params: OlderPostsParams,
+    known_users: &HashSet<Uuid>,
+) {
+    let Some(api) = ctx.api.clone() else {
+        return;
+    };
+    let tx = ctx.tx.clone();
+    let known = known_users.clone();
+    let env_display = ctx.store.env_path().display().to_string();
+    tokio::spawn(async move {
+        let action = match load_channel_posts(
+            &api,
+            &params.subdomain,
+            params.channel_id,
+            Some(params.before),
+            &known,
+        )
+        .await
+        {
+            Ok((posts, users)) => Action::OlderPostsLoaded {
+                channel_id: params.channel_id,
+                request_id: params.request_id,
+                posts,
+                users,
+            },
+            Err(err) if err.is_unauthorized => Action::AuthFailed {
+                reason: err.message,
+                env_path_display: env_display,
+            },
+            Err(err) => Action::OlderPostsFailed {
+                channel_id: params.channel_id,
+                request_id: params.request_id,
+                message: err.message,
+            },
+        };
         let _ = tx.send(action).await;
     });
 }

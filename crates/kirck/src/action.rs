@@ -21,11 +21,14 @@ use crate::{
     command::{ParsedInput, SlashCommand, next_completion, parse_input},
     loader::ChannelsRefreshSnapshot,
     state::{
-        AppState, FocusPane, LoadStatus, LoadedPostPage, OnboardingState, Overlay,
-        QuickSwitcherState, Screen,
+        AppState, FocusPane, LoadStatus, LoadedPostPage, MAX_CHANNEL_POSTS_BUFFER, OnboardingState,
+        Overlay, PaginationState, QuickSwitcherState, Screen,
     },
     theme::ThemePreset,
 };
+
+/// Distance from the top of the rendered stream (in lines) at which older posts are pre-fetched.
+const PREFETCH_THRESHOLD_LINES: u16 = 15;
 
 /// Initial workspace data loaded asynchronously on startup.
 #[derive(Debug)]
@@ -52,6 +55,17 @@ pub(crate) enum Action {
         posts: PostList,
         users: Vec<User>,
         reset_scroll: bool,
+    },
+    OlderPostsLoaded {
+        channel_id: Uuid,
+        request_id: u64,
+        posts: PostList,
+        users: Vec<User>,
+    },
+    OlderPostsFailed {
+        channel_id: Uuid,
+        request_id: u64,
+        message: String,
     },
     PostSent(Box<Post>),
     ChannelsRefreshed(Box<ChannelsRefreshSnapshot>),
@@ -96,6 +110,12 @@ pub(crate) enum Effect {
         request_id: u64,
         reset_scroll: bool,
     },
+    LoadOlderPosts {
+        subdomain: Subdomain,
+        channel_id: Uuid,
+        before: Uuid,
+        request_id: u64,
+    },
     SendMessage {
         subdomain: Subdomain,
         channel_id: Uuid,
@@ -126,22 +146,6 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
         Action::Key(key) => handle_key(state, key),
         Action::Paste(text) => handle_paste(state, &text),
         Action::WorkspaceLoaded(snapshot) => apply_workspace(state, *snapshot),
-        Action::ChannelPostsLoaded {
-            channel_id,
-            request_id,
-            posts,
-            users,
-            reset_scroll,
-        } => {
-            state.apply_post_list(LoadedPostPage {
-                channel_id,
-                request_id,
-                posts,
-                users,
-                reset_scroll,
-            });
-            maybe_emit_read_receipt(state)
-        }
         Action::PostSent(post) => {
             state.upsert_post(*post);
             maybe_emit_read_receipt(state)
@@ -160,6 +164,48 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.prune_expired_typing();
             Vec::new()
         }
+        other => reduce_async_result(state, other),
+    }
+}
+
+fn reduce_async_result(state: &mut AppState, action: Action) -> Vec<Effect> {
+    match action {
+        Action::ChannelPostsLoaded {
+            channel_id,
+            request_id,
+            posts,
+            users,
+            reset_scroll,
+        } => {
+            state.apply_post_list(LoadedPostPage {
+                channel_id,
+                request_id,
+                posts,
+                users,
+                reset_scroll,
+            });
+            maybe_emit_read_receipt(state)
+        }
+        Action::OlderPostsLoaded {
+            channel_id,
+            request_id,
+            posts,
+            users,
+        } => {
+            state.prepend_older_posts(LoadedPostPage {
+                channel_id,
+                request_id,
+                posts,
+                users,
+                reset_scroll: false,
+            });
+            Vec::new()
+        }
+        Action::OlderPostsFailed {
+            channel_id,
+            request_id,
+            message,
+        } => handle_older_posts_failed(state, channel_id, request_id, message),
         Action::AuthFailed {
             reason,
             env_path_display,
@@ -169,7 +215,22 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             request_id,
             message,
         } => handle_api_error(state, channel_id, request_id, message),
+        _ => Vec::new(),
     }
+}
+
+fn handle_older_posts_failed(
+    state: &mut AppState,
+    channel_id: Uuid,
+    request_id: u64,
+    message: String,
+) -> Vec<Effect> {
+    if state.active_channel_id == Some(channel_id) && state.older_posts_request_id == request_id {
+        state.pagination = PaginationState::HasMore;
+        state.posts_revision = state.posts_revision.wrapping_add(1);
+        state.set_error(message);
+    }
+    Vec::new()
 }
 
 fn apply_channels_refresh(state: &mut AppState, snapshot: ChannelsRefreshSnapshot) -> Vec<Effect> {
@@ -907,7 +968,7 @@ fn handle_messages_key(state: &mut AppState, code: KeyCode) -> Vec<Effect> {
     match code {
         KeyCode::Up | KeyCode::Char('k') => {
             state.scroll_from_bottom = state.scroll_from_bottom.saturating_add(1).min(max_scroll);
-            Vec::new()
+            maybe_prefetch_older_posts(state)
         }
         KeyCode::Down | KeyCode::Char('j') => {
             state.scroll_from_bottom = state.scroll_from_bottom.saturating_sub(1);
@@ -915,7 +976,7 @@ fn handle_messages_key(state: &mut AppState, code: KeyCode) -> Vec<Effect> {
         }
         KeyCode::PageUp => {
             state.scroll_from_bottom = state.scroll_from_bottom.saturating_add(10).min(max_scroll);
-            Vec::new()
+            maybe_prefetch_older_posts(state)
         }
         KeyCode::PageDown => {
             state.scroll_from_bottom = state.scroll_from_bottom.saturating_sub(10);
@@ -927,6 +988,38 @@ fn handle_messages_key(state: &mut AppState, code: KeyCode) -> Vec<Effect> {
         }
         _ => Vec::new(),
     }
+}
+
+fn maybe_prefetch_older_posts(state: &mut AppState) -> Vec<Effect> {
+    if state.pagination != PaginationState::HasMore || state.posts.len() >= MAX_CHANNEL_POSTS_BUFFER
+    {
+        return Vec::new();
+    }
+    let distance_from_top = state
+        .last_max_scroll
+        .get()
+        .saturating_sub(state.scroll_from_bottom);
+    if distance_from_top > PREFETCH_THRESHOLD_LINES {
+        return Vec::new();
+    }
+    let (Some(before), Some(channel_id), Some(server)) = (
+        state.oldest_post_id,
+        state.active_channel_id,
+        state.active_server(),
+    ) else {
+        return Vec::new();
+    };
+    let subdomain = server.name.clone();
+    state.pagination = PaginationState::Loading;
+    state.posts_revision = state.posts_revision.wrapping_add(1);
+    let request_id = state.next_older_posts_request_id();
+
+    vec![Effect::LoadOlderPosts {
+        subdomain,
+        channel_id,
+        before,
+        request_id,
+    }]
 }
 
 fn open_selected_channel(state: &mut AppState) -> Vec<Effect> {
@@ -941,6 +1034,9 @@ fn open_selected_channel(state: &mut AppState) -> Vec<Effect> {
     state.active_channel_id = Some(channel_id);
     state.posts.clear();
     state.posts_revision = state.posts_revision.wrapping_add(1);
+    state.oldest_post_id = None;
+    state.pagination = PaginationState::Exhausted;
+    state.next_older_posts_request_id();
     state.typing_users.clear();
     state.has_limitation = false;
     state.scroll_from_bottom = 0;
@@ -972,7 +1068,7 @@ mod tests {
 
     use super::{Action, Effect, reduce};
     use crate::{
-        state::{AppState, BannerKind, FocusPane, Overlay, Screen},
+        state::{AppState, BannerKind, FocusPane, Overlay, PaginationState, Screen},
         theme::ThemePreset,
     };
 
@@ -1386,6 +1482,92 @@ mod tests {
             Action::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
         );
         assert_eq!(state.composer.lines(), &["/join devops"]);
+        Ok(())
+    }
+
+    fn make_post_list(
+        channel_id: Uuid,
+        ids_and_times: &[(u128, u64)],
+        prev_post_id: Option<Uuid>,
+        has_limitation: bool,
+    ) -> Result<kchat_api::models::post::PostList, serde_json::Error> {
+        let mut order = Vec::new();
+        let mut posts = std::collections::BTreeMap::new();
+        for &(id_num, ts) in ids_and_times {
+            let id = Uuid::from_u128(id_num);
+            order.push(id);
+            let post: kchat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+                "id": id,
+                "channel_id": channel_id,
+                "user_id": Uuid::from_u128(99),
+                "message": format!("msg-{id_num}"),
+                "create_at": ts,
+            }))?;
+            posts.insert(id, post);
+        }
+        Ok(kchat_api::models::post::PostList {
+            order,
+            posts,
+            next_post_id: None,
+            prev_post_id,
+            has_next: false,
+            has_limitation,
+        })
+    }
+
+    #[test]
+    fn upward_scroll_prefetches_older_posts_preserves_scroll_and_handles_end()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (mut state, gen_id, _dev_id, _dm_id) = seeded_chat_state()?;
+        let req_id = state.next_posts_request_id();
+        let initial = make_post_list(
+            gen_id,
+            &[(200, 2000), (199, 1900)],
+            Some(Uuid::from_u128(198)),
+            false,
+        )?;
+        reduce(
+            &mut state,
+            Action::ChannelPostsLoaded {
+                channel_id: gen_id,
+                request_id: req_id,
+                posts: initial,
+                users: Vec::new(),
+                reset_scroll: true,
+            },
+        );
+        assert_eq!(state.pagination, PaginationState::HasMore);
+
+        state.focus = FocusPane::Messages;
+        state.last_max_scroll.set(20);
+        state.scroll_from_bottom = 10;
+
+        let page_up = KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE);
+        let effects = reduce(&mut state, Action::Key(page_up));
+        let older_req = state.older_posts_request_id;
+        assert_eq!(state.pagination, PaginationState::Loading);
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::LoadOlderPosts { channel_id, before, request_id, .. }]
+                if *channel_id == gen_id && *before == Uuid::from_u128(199) && *request_id == older_req
+        ));
+        assert_eq!(reduce(&mut state, Action::Key(page_up)), []);
+
+        let older_page = make_post_list(gen_id, &[(198, 1800), (197, 1700)], None, true)?;
+        reduce(
+            &mut state,
+            Action::OlderPostsLoaded {
+                channel_id: gen_id,
+                request_id: older_req,
+                posts: older_page,
+                users: Vec::new(),
+            },
+        );
+        assert_eq!(state.pagination, PaginationState::Exhausted);
+        assert!(state.has_limitation);
+        assert_eq!(state.scroll_from_bottom, 20);
+        assert_eq!(state.posts.len(), 4);
+        assert_eq!(state.posts[0].id, Uuid::from_u128(197));
         Ok(())
     }
 }

@@ -28,6 +28,7 @@ empty = "Aucun canal disponible"
 [messages]
 title = "Messages"
 loading = "Chargement des messages..."
+loading_older = "Chargement des messages précédents..."
 empty = "Aucun message dans ce canal."
 select_channel = "Sélectionne un canal pour lire les messages."
 plan_limit = "Historique limité par l'offre kSuite"

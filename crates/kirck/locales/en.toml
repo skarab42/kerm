@@ -28,6 +28,7 @@ empty = "No channels available"
 [messages]
 title = "Messages"
 loading = "Loading messages..."
+loading_older = "Loading older messages..."
 empty = "No messages in this channel yet."
 select_channel = "Select a channel to view messages."
 plan_limit = "History limited by kSuite plan"

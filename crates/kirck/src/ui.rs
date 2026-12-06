@@ -301,7 +301,7 @@ mod tests {
 
     use super::draw;
     use crate::{
-        state::{AppState, FocusPane, LoadStatus, Overlay, QuickSwitcherState},
+        state::{AppState, FocusPane, LoadStatus, Overlay, PaginationState, QuickSwitcherState},
         theme::ThemePreset,
     };
 
@@ -436,6 +436,33 @@ mod tests {
         state.focus = FocusPane::Messages;
         let out = render_to_string(&state, 80, 24)?;
         assert!(out.contains('━'));
+        Ok(())
+    }
+
+    #[test]
+    fn top_stream_divider_shows_loading_older_and_plan_limit_when_exhausted()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut state = AppState::new(ThemePreset::Charm);
+        let ch: Channel = serde_json::from_str(
+            r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"General","name":"general"}"#,
+        )?;
+        let ch_id = ch.id;
+        state.channels = vec![ch];
+        state.active_channel_id = Some(ch_id);
+        state.load_status = LoadStatus::Ready;
+        state.rebuild_sidebar();
+        state.posts = vec![make_post(1, ch_id, "hello", 1_765_026_000_000)?];
+
+        state.has_limitation = true;
+        state.pagination = PaginationState::Loading;
+        state.posts_revision = 2;
+        let loading_out = render_to_string(&state, 80, 24)?;
+        assert!(loading_out.contains("older") || loading_out.contains("précédents"));
+
+        state.pagination = PaginationState::Exhausted;
+        state.posts_revision = 3;
+        let limit_out = render_to_string(&state, 80, 24)?;
+        assert!(limit_out.contains("kSuite"));
         Ok(())
     }
 }

@@ -15,10 +15,11 @@ use rust_i18n::t;
 use tracing::{error, info};
 use uuid::Uuid;
 
-use crate::{action::WorkspaceSnapshot, format::sanitize_terminal_text, state::dm_peer_id};
-
-/// Initial page size when opening a channel.
-const INITIAL_POSTS_PER_PAGE: u16 = 50;
+use crate::{
+    action::WorkspaceSnapshot,
+    format::sanitize_terminal_text,
+    state::{POSTS_PAGE_SIZE, dm_peer_id},
+};
 
 /// Typed loader failure preserving auth vs transient classification for runtime routing.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -108,16 +109,18 @@ async fn load_workspace_details(
     })
 }
 
-/// Fetches the latest page of posts for `channel_id` and resolves any unknown authors.
+/// Fetches a page of posts for `channel_id` (optionally strictly older than `before`)
+/// and resolves any unknown authors.
 pub(crate) async fn load_channel_posts(
     api: &KchatClient,
     subdomain: &Subdomain,
     channel_id: Uuid,
+    before: Option<Uuid>,
     known_users: &HashSet<Uuid>,
 ) -> Result<(PostList, Vec<User>), LoadError> {
     let query = ChannelPostsQuery {
-        before: None,
-        per_page: Some(INITIAL_POSTS_PER_PAGE),
+        before,
+        per_page: Some(POSTS_PAGE_SIZE),
     };
     let post_list = api
         .list_channel_posts(subdomain, channel_id, &query)
