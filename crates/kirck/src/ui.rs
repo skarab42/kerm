@@ -2,6 +2,7 @@
 
 mod messages;
 mod onboarding;
+mod overlays;
 mod sidebar;
 
 use kchat_realtime::ConnectionState;
@@ -15,8 +16,9 @@ use ratatui::{
 use rust_i18n::t;
 
 use crate::{
+    command::SlashCompletion,
     format::sanitize_terminal_text,
-    state::{AppState, FocusPane, Screen},
+    state::{AppState, Banner, BannerKind, FocusPane, Overlay, Screen},
     theme::Theme,
 };
 
@@ -53,18 +55,25 @@ pub(crate) fn draw(frame: &mut Frame<'_>, state: &AppState) {
     render_horizontal_divider(frame, root[1], &state.theme);
     render_status_strip(frame, root[2], state);
     render_help_bar(frame, root[4], state);
+    overlays::render(frame, frame.area(), state);
 }
 
 fn render_chat_column(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let error_toast = state
-        .error_banner
-        .as_deref()
-        .map(|err| build_error_toast(err, &state.theme));
-    let toast_height = error_toast.as_ref().map_or(0, |toast| {
+    let banner_toast = state
+        .banner
+        .as_ref()
+        .map(|banner| build_banner_toast(banner, &state.theme));
+    let toast_height = banner_toast.as_ref().map_or(0, |toast| {
         u16::try_from(toast.line_count(area.width))
             .unwrap_or(2)
             .clamp(1, 3)
     });
+    let completions = if state.focus == FocusPane::Composer && state.overlay == Overlay::None {
+        state.slash_completions()
+    } else {
+        Vec::new()
+    };
+    let completion_height = u16::from(!completions.is_empty());
     let typing_text = state.typing_banner().map(|s| sanitize_terminal_text(&s));
     let typing_height = u16::from(typing_text.is_some());
     let composer_lines = u16::try_from(state.composer.lines().len().clamp(1, 4)).unwrap_or(1);
@@ -73,42 +82,80 @@ fn render_chat_column(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let sections = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(2),               // channel header + thin rule
-            Constraint::Min(6),                  // author-grouped message stream
-            Constraint::Length(toast_height),    // dismissible error toast
-            Constraint::Length(typing_height),   // subtle typing indicator
-            Constraint::Length(1),               // thin rule above composer
-            Constraint::Length(composer_height), // open Charm composer
+            Constraint::Length(2),                 // channel header + thin rule
+            Constraint::Min(6),                    // author-grouped message stream
+            Constraint::Length(toast_height),      // dismissible info/error toast
+            Constraint::Length(completion_height), // inline slash autocomplete strip
+            Constraint::Length(typing_height),     // subtle typing indicator
+            Constraint::Length(1),                 // thin rule above composer
+            Constraint::Length(composer_height),   // open Charm composer
         ])
         .split(area);
 
     messages::render_header(frame, sections[0], state);
     messages::render_stream(frame, sections[1], state);
-    if let Some(toast) = error_toast {
+    if let Some(toast) = banner_toast {
         frame.render_widget(toast, sections[2]);
+    }
+    if !completions.is_empty() {
+        render_completion_strip(frame, sections[3], state, &completions);
     }
     if let Some(typing) = typing_text {
         let line = Line::from(Span::styled(
             format!("  {typing}"),
             Style::default().fg(state.theme.text_muted),
         ));
-        frame.render_widget(Paragraph::new(line), sections[3]);
+        frame.render_widget(Paragraph::new(line), sections[4]);
     }
-    render_horizontal_divider(frame, sections[4], &state.theme);
-    render_composer(frame, sections[5], state);
+    render_horizontal_divider(frame, sections[5], &state.theme);
+    render_composer(frame, sections[6], state);
 }
 
-fn build_error_toast(message: &str, theme: &Theme) -> Paragraph<'static> {
-    let safe = sanitize_terminal_text(message);
+fn render_completion_strip(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &AppState,
+    completions: &[SlashCompletion],
+) {
+    let current = state.composer.lines().first().map_or("", String::as_str);
+    let mut spans = vec![Span::styled(
+        "  [Tab] ",
+        Style::default()
+            .fg(state.theme.accent_secondary)
+            .add_modifier(Modifier::BOLD),
+    )];
+
+    for (idx, item) in completions.iter().take(8).enumerate() {
+        if idx > 0 {
+            spans.push(Span::raw("  "));
+        }
+        let is_active = item.insert == current
+            || (idx == 0 && !completions.iter().any(|c| c.insert == current));
+        let style = if is_active {
+            Style::default()
+                .fg(state.theme.accent)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(state.theme.text_muted)
+        };
+        spans.push(Span::styled(sanitize_terminal_text(&item.label), style));
+    }
+    frame.render_widget(Paragraph::new(Line::from(spans)), area);
+}
+
+fn build_banner_toast(banner: &Banner, theme: &Theme) -> Paragraph<'static> {
+    let safe = sanitize_terminal_text(&banner.text);
     let dismiss = t!("error.dismiss_hint").into_owned();
+    let (color, prefix) = match banner.kind {
+        BannerKind::Error => (theme.error, "!"),
+        BannerKind::Info => (theme.accent_secondary, "•"),
+    };
     let line = Line::from(vec![
         Span::styled(
             "  ┃ ",
-            Style::default()
-                .fg(theme.error)
-                .add_modifier(Modifier::BOLD),
+            Style::default().fg(color).add_modifier(Modifier::BOLD),
         ),
-        Span::styled(format!("! {safe}  "), Style::default().fg(theme.error)),
+        Span::styled(format!("{prefix} {safe}  "), Style::default().fg(color)),
         Span::styled(dismiss, Style::default().fg(theme.text_muted)),
     ]);
     Paragraph::new(line).wrap(Wrap { trim: false })
@@ -195,53 +242,35 @@ const fn connection_dot(
 }
 
 fn render_help_bar(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let focus = t!("help.focus");
-    let switch = t!("help.switch");
-    let quit = t!("help.quit");
-
-    let line = match state.focus {
-        FocusPane::Composer => {
-            let send = t!("help.send");
-            let newline = t!("help.newline");
-            build_help_bar_line(
-                &[
-                    ("↵", &send),
-                    ("Shift+↵", &newline),
-                    ("Tab", &focus),
-                    ("Alt+↑/↓", &switch),
-                    ("Ctrl+C", &quit),
-                ],
-                &state.theme,
-            )
-        }
-        FocusPane::Sidebar => {
-            let nav = t!("help.nav");
-            let open = t!("help.open");
-            build_help_bar_line(
-                &[
-                    ("↑/↓", &nav),
-                    ("↵", &open),
-                    ("Tab", &focus),
-                    ("Alt+↑/↓", &switch),
-                    ("Ctrl+C", &quit),
-                ],
-                &state.theme,
-            )
-        }
-        FocusPane::Messages => {
-            let scroll = t!("help.scroll");
-            build_help_bar_line(
-                &[
-                    ("↑/↓", &scroll),
-                    ("Tab", &focus),
-                    ("Alt+↑/↓", &switch),
-                    ("Ctrl+C", &quit),
-                ],
-                &state.theme,
-            )
-        }
-    };
+    let entries = help_bar_entries(state.focus);
+    let refs: Vec<(&str, &str)> = entries.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let line = build_help_bar_line(&refs, &state.theme);
     frame.render_widget(Paragraph::new(line), area);
+}
+
+fn help_bar_entries(focus: FocusPane) -> Vec<(&'static str, String)> {
+    let mut items = pane_help_entries(focus);
+    items.push(("Ctrl+K", t!("help.quick_switcher").into_owned()));
+    items.push(("Tab", t!("help.focus").into_owned()));
+    items.push(("Ctrl+C", t!("help.quit").into_owned()));
+    items
+}
+
+fn pane_help_entries(focus: FocusPane) -> Vec<(&'static str, String)> {
+    match focus {
+        FocusPane::Composer => vec![
+            ("↵", t!("help.send").into_owned()),
+            ("Shift+↵", t!("help.newline").into_owned()),
+        ],
+        FocusPane::Sidebar => vec![
+            ("↑/↓", t!("help.nav").into_owned()),
+            ("↵", t!("help.open").into_owned()),
+        ],
+        FocusPane::Messages => vec![
+            ("↑/↓", t!("help.scroll").into_owned()),
+            ("Alt+↑/↓", t!("help.switch").into_owned()),
+        ],
+    }
 }
 
 /// Builds a consistent Charm-style help bar line with bracketed high-contrast keycap badges.
@@ -275,8 +304,8 @@ mod tests {
 
     use super::draw;
     use crate::{
-        state::{AppState, FocusPane, LoadStatus},
-        theme::{Theme, ThemePreset},
+        state::{AppState, FocusPane, LoadStatus, Overlay, QuickSwitcherState},
+        theme::ThemePreset,
     };
 
     fn render_to_string(
@@ -316,7 +345,7 @@ mod tests {
     #[test]
     fn wrapped_messages_keep_newest_tail_visible_and_strip_ansi_escapes()
     -> Result<(), Box<dyn std::error::Error>> {
-        let mut state = AppState::new(Theme::from_preset(ThemePreset::Charm));
+        let mut state = AppState::new(ThemePreset::Charm);
         let ch: Channel = serde_json::from_str(
             r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"general\u001b[2J","name":"general"}"#,
         )?;
@@ -351,18 +380,44 @@ mod tests {
     #[test]
     fn error_toast_wraps_and_help_bar_is_pane_aware_on_80x24()
     -> Result<(), Box<dyn std::error::Error>> {
-        let mut state = AppState::new(Theme::from_preset(ThemePreset::Charm));
+        let mut state = AppState::new(ThemePreset::Charm);
         state.load_status = LoadStatus::Ready;
-        state.error_banner =
-            Some("Network error: unable to reach kchat.infomaniak.com.".to_owned());
+        state.set_error("Network error: unable to reach kchat.infomaniak.com.".to_owned());
         state.focus = FocusPane::Sidebar;
 
         let out = render_to_string(&state, 80, 24)?;
         assert!(out.contains("kchat.infomaniak.com"));
         assert!(out.contains("[Esc]"));
+        assert!(out.contains("[Ctrl+K]"));
         assert!(out.contains("[Ctrl+C]"));
         assert!(out.contains("[↑/↓]"));
         assert!(!out.contains("[Shift+↵]"));
+        Ok(())
+    }
+
+    #[test]
+    fn help_and_quick_switcher_modals_render_cleanly_on_80x24()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut state = AppState::new(ThemePreset::Charm);
+        let ch: Channel = serde_json::from_str(
+            r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"General","name":"general"}"#,
+        )?;
+        state.channels = vec![ch];
+        state.load_status = LoadStatus::Ready;
+        state.rebuild_sidebar();
+
+        state.overlay = Overlay::Help;
+        let help_out = render_to_string(&state, 80, 24)?;
+        assert!(help_out.contains("/join"));
+        assert!(help_out.contains("Ctrl+K"));
+
+        state.overlay = Overlay::QuickSwitcher(QuickSwitcherState {
+            query: "gen".to_owned(),
+            selected: 0,
+        });
+        let sw_out = render_to_string(&state, 80, 24)?;
+        assert!(sw_out.contains("Quick Switcher"));
+        assert!(sw_out.contains("General"));
         Ok(())
     }
 }

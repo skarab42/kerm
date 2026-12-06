@@ -31,7 +31,7 @@ use crate::{
         refresh_statuses, send_post,
     },
     state::AppState,
-    theme::Theme,
+    theme::ThemePreset,
     ui,
 };
 
@@ -123,12 +123,11 @@ async fn run_loop(
     user_config: UserConfig,
     initial_token: Option<String>,
 ) -> Result<()> {
-    let theme = Theme::from_preset(user_config.theme);
     let env_display = store.env_path().display().to_string();
     let (tx, mut rx) = mpsc::channel::<Action>(ACTION_CHANNEL_CAPACITY);
 
     let (mut state, api) = build_initial_state(
-        theme,
+        user_config.theme,
         &env_display,
         initial_token.as_deref(),
         user_config.workspace.clone(),
@@ -201,7 +200,7 @@ fn map_terminal_event(
 }
 
 fn build_initial_state(
-    theme: Theme,
+    preset: ThemePreset,
     env_display: &str,
     initial_token: Option<&str>,
     preferred_workspace: Option<String>,
@@ -209,7 +208,7 @@ fn build_initial_state(
 ) -> (AppState, Option<KchatClient>) {
     let Some(raw) = initial_token else {
         return (
-            AppState::onboarding(theme, env_display.to_owned(), None),
+            AppState::onboarding(preset, env_display.to_owned(), None),
             None,
         );
     };
@@ -220,7 +219,7 @@ fn build_initial_state(
             |_| {
                 (
                     AppState::onboarding(
-                        theme,
+                        preset,
                         env_display.to_owned(),
                         Some(t!("error.invalid_token").into_owned()),
                     ),
@@ -234,7 +233,7 @@ fn build_initial_state(
                     env_display.to_owned(),
                     tx.clone(),
                 );
-                (AppState::new(theme), Some(api))
+                (AppState::new(preset), Some(api))
             },
         )
 }
@@ -314,7 +313,33 @@ fn dispatch_one_effect(
                 user_id,
             },
         ),
+        Effect::SwitchWorkspace { subdomain } => handle_switch_workspace(ctx, &subdomain),
+        Effect::SaveTheme(preset) => handle_save_theme(ctx, preset),
         other => dispatch_api_effect(ctx, other, me_id, known_users),
+    }
+}
+
+fn handle_switch_workspace(ctx: &mut RuntimeContext, subdomain: &kchat_api::Subdomain) {
+    stop_realtime_session(ctx);
+    ctx.user_config.workspace = Some(subdomain.as_str().to_owned());
+    if let Err(err) = ctx.store.save_config(&ctx.user_config) {
+        warn!(error = %err, "failed to persist workspace switch to config.toml");
+    }
+    let Some(api) = ctx.api.clone() else {
+        return;
+    };
+    spawn_workspace_load(
+        api,
+        ctx.user_config.workspace.clone(),
+        ctx.store.env_path().display().to_string(),
+        ctx.tx.clone(),
+    );
+}
+
+fn handle_save_theme(ctx: &mut RuntimeContext, preset: ThemePreset) {
+    ctx.user_config.theme = preset;
+    if let Err(err) = ctx.store.save_config(&ctx.user_config) {
+        warn!(error = %err, "failed to persist theme change to config.toml");
     }
 }
 
@@ -361,7 +386,9 @@ fn dispatch_api_effect(
         | Effect::StartRealtime(_)
         | Effect::StopRealtime
         | Effect::WatchChannel { .. }
-        | Effect::SendTyping { .. } => {}
+        | Effect::SendTyping { .. }
+        | Effect::SwitchWorkspace { .. }
+        | Effect::SaveTheme(_) => {}
     }
 }
 

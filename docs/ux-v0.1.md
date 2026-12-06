@@ -58,10 +58,13 @@ Typed directly in the bottom composer:
 | `/join <channel>` | Switch to a channel by name (fuzzy/prefix match within current workspace). |
 | `/msg <user> [text]` | Open DM with `<user>` (and optionally send `[text]` immediately). |
 | `/me <action>` | Send an IRC-style action message (`_<action>_`). |
-| `/ws [name]` | List workspaces or switch to workspace `<name>`. |
+| `/ws [name]` | List workspaces or switch to workspace `<name>` (persisted to `config.toml`). |
+| `/theme [charm\|tokyo\|retro]` | Show active theme or hot-swap theme live (persisted to `config.toml`). |
 | `/clear` | Clear local scrollback view (does not delete server messages). |
-| `/help` | Show keybindings and available commands in a lightweight overlay or status notice. |
+| `/help` / `/?` | Show keybindings and available commands in a centered modal overlay. |
 | `/quit` / `/q` | Cleanly disconnect Pusher, restore terminal, and exit. |
+
+Prefixing with `//` escapes slash-command parsing and sends a literal leading `/` message. Unknown `/command` inputs are blocked locally with an error notice.
 
 ---
 
@@ -79,6 +82,8 @@ Typed directly in the bottom composer:
 | Messages | `End` / `G` | Jump to latest message |
 | Composer | `Enter` | Send message (or execute `/command`) |
 | Composer | `Shift+Enter` / `Alt+Enter` | Insert newline |
+| Composer | `Up` / `Down` | Browse session input/command history (preserves unsent draft) |
+| Composer | `Tab` | Autocomplete `/command` and arguments (or cycle focus when not completing) |
 | Composer | `Esc` | Clear input / close overlay |
 
 ---

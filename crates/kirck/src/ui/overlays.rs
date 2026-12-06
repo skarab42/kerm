@@ -1,0 +1,280 @@
+//! Centered Charm-styled modal overlays (`/help` and `Ctrl+K` Quick Switcher).
+
+use kchat_api::models::channel::ChannelType;
+use ratatui::{
+    Frame,
+    layout::{Constraint, Direction, Layout, Rect},
+    style::{Modifier, Style},
+    text::{Line, Span},
+    widgets::{Block, BorderType, Borders, Clear, Padding, Paragraph, Wrap},
+};
+use rust_i18n::t;
+
+use crate::{
+    format::sanitize_terminal_text,
+    state::{AppState, ChannelEntry, Overlay, QuickSwitcherState},
+    theme::Theme,
+    ui::build_help_bar_line,
+};
+
+/// Renders the active modal overlay (if any) centered over `area`.
+pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
+    match &state.overlay {
+        Overlay::None => {}
+        Overlay::Help => render_help_modal(frame, area, &state.theme),
+        Overlay::QuickSwitcher(sw) => render_quick_switcher(frame, area, state, sw),
+    }
+}
+
+fn render_help_modal(frame: &mut Frame<'_>, area: Rect, theme: &Theme) {
+    let modal = centered_rect(area, 68, 22);
+    frame.render_widget(Clear, modal);
+
+    let title = format!(" {} ", t!("help_modal.title"));
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(theme.border_style(true))
+        .padding(Padding::new(2, 2, 1, 0))
+        .title(Span::styled(title, theme.title_style(true)));
+    let inner = block.inner(modal);
+    frame.render_widget(block, modal);
+
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Min(4), Constraint::Length(1)])
+        .split(inner);
+
+    let lines = build_help_lines(theme);
+    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), chunks[0]);
+
+    let close = t!("help_modal.close");
+    let footer = build_help_bar_line(&[("Esc", &close), ("↵", &close)], theme);
+    frame.render_widget(Paragraph::new(footer), chunks[1]);
+}
+
+fn build_help_lines(theme: &Theme) -> Vec<Line<'static>> {
+    let mut lines = help_keybinding_lines(theme);
+    lines.push(Line::raw(""));
+    lines.extend(help_command_lines(theme));
+    lines
+}
+
+fn help_keybinding_lines(theme: &Theme) -> Vec<Line<'static>> {
+    let title = t!("help_modal.keys_section");
+    let rows = [
+        ("Ctrl+K", t!("help_modal.key_switcher")),
+        ("Tab / Shift+Tab", t!("help_modal.key_focus")),
+        ("Alt+↑ / Alt+↓", t!("help_modal.key_channels")),
+        ("Shift+↵ / Alt+↵", t!("help_modal.key_newline")),
+        ("Esc", t!("help_modal.key_esc")),
+        ("Ctrl+C", t!("help_modal.key_quit")),
+    ];
+    let mut lines = vec![section_heading(&title, theme)];
+    lines.extend(rows.iter().map(|(lhs, rhs)| help_row(lhs, rhs, theme)));
+    lines
+}
+
+fn help_command_lines(theme: &Theme) -> Vec<Line<'static>> {
+    let title = t!("help_modal.commands_section");
+    let rows = [
+        ("/join <channel>", t!("help_modal.cmd_join")),
+        ("/msg <user> [text]", t!("help_modal.cmd_msg")),
+        ("/me <action>", t!("help_modal.cmd_me")),
+        ("/ws [name]", t!("help_modal.cmd_ws")),
+        ("/theme [preset]", t!("help_modal.cmd_theme")),
+        ("/clear", t!("help_modal.cmd_clear")),
+        ("/help | /?", t!("help_modal.cmd_help")),
+        ("/quit | /q", t!("help_modal.cmd_quit")),
+    ];
+    let mut lines = vec![section_heading(&title, theme)];
+    lines.extend(rows.iter().map(|(lhs, rhs)| help_row(lhs, rhs, theme)));
+    lines
+}
+
+fn section_heading(title: &str, theme: &Theme) -> Line<'static> {
+    Line::from(Span::styled(
+        title.to_owned(),
+        Style::default()
+            .fg(theme.accent)
+            .add_modifier(Modifier::BOLD),
+    ))
+}
+
+fn help_row(lhs: &str, rhs: &str, theme: &Theme) -> Line<'static> {
+    Line::from(vec![
+        Span::styled(
+            format!("{lhs:<20}"),
+            Style::default()
+                .fg(theme.accent_secondary)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(rhs.to_owned(), Style::default().fg(theme.text)),
+    ])
+}
+
+fn render_quick_switcher(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &AppState,
+    sw: &QuickSwitcherState,
+) {
+    let modal = centered_rect(area, 58, 16);
+    frame.render_widget(Clear, modal);
+
+    let title = format!(" {} ", t!("switcher.title"));
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(state.theme.border_style(true))
+        .padding(Padding::new(1, 1, 0, 0))
+        .title(Span::styled(title, state.theme.title_style(true)));
+    let inner = block.inner(modal);
+    frame.render_widget(block, modal);
+
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(1), // filter input
+            Constraint::Length(1), // divider
+            Constraint::Min(3),    // results list
+            Constraint::Length(1), // footer hint
+        ])
+        .split(inner);
+
+    render_switcher_input(frame, chunks[0], &sw.query, &state.theme);
+    let rule = "─".repeat(usize::from(chunks[1].width));
+    frame.render_widget(
+        Paragraph::new(Line::from(Span::styled(
+            rule,
+            Style::default().fg(state.theme.divider),
+        ))),
+        chunks[1],
+    );
+    render_switcher_results(frame, chunks[2], state, sw);
+
+    let nav = t!("help.nav");
+    let open = t!("help.open");
+    let cancel = t!("switcher.cancel");
+    let footer = build_help_bar_line(
+        &[("↑/↓", &nav), ("↵", &open), ("Esc", &cancel)],
+        &state.theme,
+    );
+    frame.render_widget(Paragraph::new(footer), chunks[3]);
+}
+
+fn render_switcher_input(frame: &mut Frame<'_>, area: Rect, query: &str, theme: &Theme) {
+    let line = if query.is_empty() {
+        Line::from(vec![
+            Span::styled(
+                "❯ ",
+                Style::default()
+                    .fg(theme.accent)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                t!("switcher.placeholder").into_owned(),
+                Style::default().fg(theme.text_muted),
+            ),
+        ])
+    } else {
+        let safe = sanitize_terminal_text(query);
+        Line::from(vec![
+            Span::styled(
+                "❯ ",
+                Style::default()
+                    .fg(theme.accent)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(safe, Style::default().fg(theme.text)),
+            Span::styled("█", Style::default().fg(theme.accent)),
+        ])
+    };
+    frame.render_widget(Paragraph::new(line), area);
+}
+
+fn render_switcher_results(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &AppState,
+    sw: &QuickSwitcherState,
+) {
+    let entries = state.filtered_switcher_entries(&sw.query);
+    if entries.is_empty() {
+        let empty = Line::from(Span::styled(
+            format!("  {}", t!("switcher.empty")),
+            Style::default().fg(state.theme.text_muted),
+        ));
+        frame.render_widget(Paragraph::new(empty), area);
+        return;
+    }
+
+    let visible = usize::from(area.height).max(1);
+    let selected = sw.selected.min(entries.len().saturating_sub(1));
+    let start = if selected >= visible {
+        selected + 1 - visible
+    } else {
+        0
+    };
+    let end = (start + visible).min(entries.len());
+
+    let lines: Vec<Line<'static>> = entries[start..end]
+        .iter()
+        .enumerate()
+        .map(|(offset, entry)| {
+            let is_selected = start + offset == selected;
+            switcher_row_line(entry, is_selected, &state.theme)
+        })
+        .collect();
+    frame.render_widget(Paragraph::new(lines), area);
+}
+
+fn switcher_row_line(entry: &ChannelEntry, selected: bool, theme: &Theme) -> Line<'static> {
+    let prefix = match entry.channel.kind {
+        ChannelType::Public => "# ",
+        ChannelType::Private => "🔒 ",
+        ChannelType::Direct | ChannelType::Group => "@ ",
+    };
+    let label = sanitize_terminal_text(&entry.label);
+    let base_style = if selected {
+        Style::default()
+            .bg(theme.selection_bg)
+            .fg(theme.selection_fg)
+            .add_modifier(Modifier::BOLD)
+    } else if entry.unread.unread_count > 0 || entry.unread.mention_count > 0 {
+        Style::default().fg(theme.text).add_modifier(Modifier::BOLD)
+    } else {
+        Style::default().fg(theme.text_muted)
+    };
+    let marker = if selected { "▸ " } else { "  " };
+
+    let mut spans = vec![Span::styled(format!("{marker}{prefix}{label}"), base_style)];
+    if entry.unread.mention_count > 0 {
+        spans.push(Span::raw(" "));
+        spans.push(Span::styled(
+            format!(" @{} ", entry.unread.mention_count),
+            Style::default()
+                .bg(theme.badge_mention)
+                .fg(theme.badge_fg)
+                .add_modifier(Modifier::BOLD),
+        ));
+    } else if entry.unread.unread_count > 0 {
+        spans.push(Span::raw(" "));
+        spans.push(Span::styled(
+            format!(" {} ", entry.unread.unread_count),
+            Style::default()
+                .bg(theme.badge_unread)
+                .fg(theme.badge_fg)
+                .add_modifier(Modifier::BOLD),
+        ));
+    }
+    Line::from(spans)
+}
+
+fn centered_rect(area: Rect, max_width: u16, max_height: u16) -> Rect {
+    let width = max_width.min(area.width.saturating_sub(4)).max(20);
+    let height = max_height.min(area.height.saturating_sub(2)).max(8);
+    let x = area.x + area.width.saturating_sub(width) / 2;
+    let y = area.y + area.height.saturating_sub(height) / 2;
+    Rect::new(x, y, width.min(area.width), height.min(area.height))
+}

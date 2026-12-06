@@ -2,9 +2,9 @@
 
 ## Current Status
 
-- **Phase:** M3.2 Complete → Ready for M3.3
-- **Done:** Documentation, M0 workspace + i18n, M1 `kchat-api`, M2 `kchat-realtime`, M3.1 Charm TUI shell + onboarding + themes, and M3.2 active composer + Pusher v7 real-time + `view_channel` read receipts.
-- **Next:** **M3.3 — IRC Slash Commands, Quick Switcher & UX Polish** (`/join`, `/msg`, `/me`, `/ws`, `/clear`, `/help`, `/quit`, `Ctrl+K` quick switcher, subtle connection dot, typing indicators).
+- **Phase:** M3.3 Complete → Ready for M3.4
+- **Done:** Documentation, M0 workspace + i18n, M1 `kchat-api`, M2 `kchat-realtime`, M3.1 Charm TUI shell + onboarding + themes, M3.2 active composer + Pusher v7 real-time + `view_channel` read receipts + typing indicators, and M3.3 IRC slash commands + `Ctrl+K` Quick Switcher.
+- **Next:** **M3.4 — v0.1 Polish** (upward history pagination with `before` cursor, quiet `has_limitation` top notice, DM/resize/reconnect edge-case polish).
 
 ---
 
@@ -40,10 +40,10 @@ Delivered in four live-testable vertical slices:
 - **M3.2 — Active Composer, Pusher Real-Time & Read Receipts *(Done)*:**
   - Wired `ratatui-textarea` multi-line composer (`Enter` sends via `POST /api/v4/posts`, `Shift`/`Alt+Enter` inserts newline, bracketed paste).
   - Wired `kchat-realtime::run_session` for live incoming posts, channel/unread refreshes, presence updates, and deduplicated `view_channel` read receipts.
-- **M3.3 — IRC Slash Commands & Quick Switcher *(Next)*:**
-  - `/join`, `/msg`, `/me`, `/ws`, `/clear`, `/help` (localized overlay), `/quit`.
-  - `Ctrl+K` quick channel/DM filter switcher.
-- **M3.4 — v0.1 Polish *(Planned)*:**
+- **M3.3 — IRC Slash Commands & Quick Switcher *(Done)*:**
+  - `/join`, `/msg`, `/me`, `/ws`, `/theme`, `/clear`, `/help` (`/?`, localized modal), `/quit` (`/q`), `//` escape, and unknown-command protection.
+  - `Ctrl+K` centered Quick Switcher modal with live channel/DM filtering and unread/mention badges.
+- **M3.4 — v0.1 Polish *(Next)*:**
   - Upward history pagination (`before` cursor), quiet `has_limitation` top notice, DM/resize/reconnect edge-case polish.
 
 ---

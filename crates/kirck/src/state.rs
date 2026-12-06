@@ -25,7 +25,10 @@ use ratatui_textarea::TextArea;
 use rust_i18n::t;
 use uuid::Uuid;
 
-use crate::theme::Theme;
+use crate::{
+    history::InputHistory,
+    theme::{Theme, ThemePreset},
+};
 
 /// Currently focused UI pane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -126,12 +129,44 @@ const TYPING_INDICATOR_TTL: Duration = Duration::from_secs(5);
 /// Minimum interval between outgoing `client-user_typing` broadcasts.
 const TYPING_SEND_THROTTLE: Duration = Duration::from_secs(4);
 
+/// Active modal overlay rendered above the main chat workspace.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) enum Overlay {
+    #[default]
+    None,
+    Help,
+    QuickSwitcher(QuickSwitcherState),
+}
+
+/// Interactive state for the `Ctrl+K` quick channel/DM switcher modal.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) struct QuickSwitcherState {
+    pub(crate) query: String,
+    pub(crate) selected: usize,
+}
+
+/// Visual severity of a dismissible chat banner toast.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BannerKind {
+    Info,
+    Error,
+}
+
+/// Dismissible notification toast rendered above the composer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Banner {
+    pub(crate) kind: BannerKind,
+    pub(crate) text: String,
+}
+
 /// Complete mutable TUI state owned by the single UI event loop.
 #[derive(Debug)]
 pub(crate) struct AppState {
+    pub(crate) theme_preset: ThemePreset,
     pub(crate) theme: Theme,
     pub(crate) screen: Screen,
     pub(crate) focus: FocusPane,
+    pub(crate) overlay: Overlay,
     pub(crate) load_status: LoadStatus,
     pub(crate) connection_state: ConnectionState,
     pub(crate) should_quit: bool,
@@ -154,28 +189,29 @@ pub(crate) struct AppState {
     pub(crate) last_max_scroll: Cell<u16>,
     pub(crate) render_cache: RefCell<MessageRenderCache>,
     pub(crate) composer: TextArea<'static>,
+    pub(crate) input_history: InputHistory,
     pub(crate) last_viewed_post: HashMap<Uuid, Uuid>,
     pub(crate) typing_users: HashMap<Uuid, Instant>,
     pub(crate) last_typing_sent: Option<Instant>,
-    pub(crate) error_banner: Option<String>,
+    pub(crate) banner: Option<Banner>,
 }
 
 impl AppState {
-    /// Creates an initial loading state for the chat screen with the chosen [`Theme`].
+    /// Creates an initial loading state for the chat screen with the chosen [`ThemePreset`].
     #[must_use]
-    pub(crate) fn new(theme: Theme) -> Self {
-        Self::with_screen(theme, Screen::Chat, LoadStatus::LoadingWorkspace)
+    pub(crate) fn new(preset: ThemePreset) -> Self {
+        Self::with_screen(preset, Screen::Chat, LoadStatus::LoadingWorkspace)
     }
 
     /// Creates an initial state opening directly on the Charm onboarding screen.
     #[must_use]
     pub(crate) fn onboarding(
-        theme: Theme,
+        preset: ThemePreset,
         env_path_display: String,
         initial_error: Option<String>,
     ) -> Self {
         Self::with_screen(
-            theme,
+            preset,
             Screen::Onboarding(Box::new(OnboardingState::new(
                 env_path_display,
                 initial_error,
@@ -184,13 +220,16 @@ impl AppState {
         )
     }
 
-    fn with_screen(theme: Theme, screen: Screen, load_status: LoadStatus) -> Self {
+    fn with_screen(preset: ThemePreset, screen: Screen, load_status: LoadStatus) -> Self {
+        let theme = Theme::from_preset(preset);
         let mut composer = TextArea::default();
         configure_composer(&mut composer, &theme, None, true);
         Self {
+            theme_preset: preset,
             theme,
             screen,
             focus: FocusPane::Composer,
+            overlay: Overlay::None,
             load_status,
             connection_state: ConnectionState::Disconnected,
             should_quit: false,
@@ -213,11 +252,49 @@ impl AppState {
             last_max_scroll: Cell::new(0),
             render_cache: RefCell::new(MessageRenderCache::default()),
             composer,
+            input_history: InputHistory::default(),
             last_viewed_post: HashMap::new(),
             typing_users: HashMap::new(),
             last_typing_sent: None,
-            error_banner: None,
+            banner: None,
         }
+    }
+
+    /// Sets an error toast banner above the composer.
+    pub(crate) fn set_error(&mut self, text: String) {
+        self.banner = Some(Banner {
+            kind: BannerKind::Error,
+            text,
+        });
+    }
+
+    /// Sets an informational toast banner above the composer.
+    pub(crate) fn set_info(&mut self, text: String) {
+        self.banner = Some(Banner {
+            kind: BannerKind::Info,
+            text,
+        });
+    }
+
+    /// Clears any active toast banner.
+    pub(crate) fn clear_banner(&mut self) {
+        self.banner = None;
+    }
+
+    /// Hot-swaps the active UI theme and invalidates cached message lines.
+    pub(crate) fn apply_theme(&mut self, preset: ThemePreset) {
+        self.theme_preset = preset;
+        self.theme = Theme::from_preset(preset);
+        self.posts_revision = self.posts_revision.wrapping_add(1);
+        self.sync_composer_placeholder();
+    }
+
+    /// Clears locally displayed posts in the active channel without affecting the server.
+    pub(crate) fn clear_local_posts(&mut self) {
+        self.posts.clear();
+        self.scroll_from_bottom = 0;
+        self.last_max_scroll.set(0);
+        self.posts_revision = self.posts_revision.wrapping_add(1);
     }
 
     /// Resets the composer buffer while preserving theme styling and channel placeholder.
@@ -228,25 +305,37 @@ impl AppState {
             &mut fresh,
             &self.theme,
             label.as_deref(),
-            self.focus == FocusPane::Composer,
+            self.focus == FocusPane::Composer && self.overlay == Overlay::None,
         );
+        self.composer = fresh;
+        self.input_history.reset_navigation();
+    }
+
+    /// Replaces the composer content with `text` while preserving active history navigation.
+    pub(crate) fn replace_composer_text(&mut self, text: &str) {
+        let label = self.active_channel().map(|entry| entry.label.clone());
+        let mut fresh = TextArea::default();
+        configure_composer(
+            &mut fresh,
+            &self.theme,
+            label.as_deref(),
+            self.focus == FocusPane::Composer && self.overlay == Overlay::None,
+        );
+        fresh.insert_str(text);
         self.composer = fresh;
     }
 
     /// Refreshes the composer placeholder and focus cursor style.
     pub(crate) fn sync_composer_placeholder(&mut self) {
         let label = self.active_channel().map(|entry| entry.label.clone());
-        configure_composer(
-            &mut self.composer,
-            &self.theme,
-            label.as_deref(),
-            self.focus == FocusPane::Composer,
-        );
+        let focused = self.focus == FocusPane::Composer && self.overlay == Overlay::None;
+        configure_composer(&mut self.composer, &self.theme, label.as_deref(), focused);
     }
 
     /// Updates the composer's cursor visibility to reflect whether the composer is focused.
     pub(crate) fn sync_composer_focus(&mut self) {
-        set_composer_cursor(&mut self.composer, self.focus == FocusPane::Composer);
+        let focused = self.focus == FocusPane::Composer && self.overlay == Overlay::None;
+        set_composer_cursor(&mut self.composer, focused);
     }
 
     /// Allocates a new monotonic request ID for channel post loads.
@@ -320,6 +409,151 @@ impl AppState {
         if let Ok(pos) = usize::try_from(next_pos) {
             self.selected_row = indices[pos];
         }
+    }
+
+    /// Moves sidebar highlight to the row matching `channel_id`, returning `true` if found.
+    pub(crate) fn select_channel_by_id(&mut self, channel_id: Uuid) -> bool {
+        if let Some(pos) = self.sidebar_rows.iter().position(
+            |row| matches!(row, SidebarRow::Channel(entry) if entry.channel.id == channel_id),
+        ) {
+            self.selected_row = pos;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Finds the best matching channel in the active workspace (`#` optional, case-insensitive).
+    #[must_use]
+    pub(crate) fn find_channel_by_query(&self, raw_query: &str) -> Option<Uuid> {
+        let needle = raw_query.trim().trim_start_matches('#').to_lowercase();
+        if needle.is_empty() {
+            return None;
+        }
+        self.sidebar_entries()
+            .filter_map(|entry| {
+                let rank = best_rank(&[&entry.label, &entry.channel.name], &needle)?;
+                Some((rank, entry.channel.id))
+            })
+            .min_by_key(|(rank, _)| *rank)
+            .map(|(_, id)| id)
+    }
+
+    /// Finds the best matching existing DM channel for a user (`@` optional, case-insensitive).
+    #[must_use]
+    pub(crate) fn find_dm_by_user(&self, raw_query: &str) -> Option<Uuid> {
+        let needle = raw_query.trim().trim_start_matches('@').to_lowercase();
+        if needle.is_empty() {
+            return None;
+        }
+        let me_id = self.me.as_ref().map(|m| m.id);
+        self.sidebar_entries()
+            .filter(|entry| entry.channel.kind == ChannelType::Direct)
+            .filter_map(|entry| {
+                let rank = self.dm_match_rank(entry, me_id, &needle)?;
+                Some((rank, entry.channel.id))
+            })
+            .min_by_key(|(rank, _)| *rank)
+            .map(|(_, id)| id)
+    }
+
+    fn dm_match_rank(&self, entry: &ChannelEntry, me_id: Option<Uuid>, needle: &str) -> Option<u8> {
+        let mut best = match_rank(&entry.label, needle);
+        if let Some(peer_id) = dm_peer_id(&entry.channel.name, me_id)
+            && let Some(user) = self.users.get(&peer_id)
+        {
+            let user_rank = best_rank(
+                &[
+                    &user.username,
+                    user.nickname.as_deref().unwrap_or(""),
+                    user.display_label(),
+                ],
+                needle,
+            );
+            best = min_option(best, user_rank);
+        }
+        best
+    }
+
+    /// Finds the best matching accessible workspace by subdomain or display name.
+    #[must_use]
+    pub(crate) fn find_server_by_query(&self, raw_query: &str) -> Option<&Server> {
+        let needle = raw_query.trim().to_lowercase();
+        if needle.is_empty() {
+            return None;
+        }
+        self.servers
+            .iter()
+            .filter_map(|srv| {
+                let rank = best_rank(&[srv.name.as_str(), &srv.display_name], &needle)?;
+                Some((rank, srv))
+            })
+            .min_by_key(|(rank, _)| *rank)
+            .map(|(_, srv)| srv)
+    }
+
+    /// Returns all sidebar channel entries matching the Quick Switcher query.
+    #[must_use]
+    pub(crate) fn filtered_switcher_entries(&self, raw_query: &str) -> Vec<&ChannelEntry> {
+        let needle = raw_query
+            .trim()
+            .trim_start_matches(['#', '@'])
+            .to_lowercase();
+        if needle.is_empty() {
+            return self.sidebar_entries().collect();
+        }
+        let mut ranked: Vec<(u8, usize, &ChannelEntry)> = self
+            .sidebar_entries()
+            .enumerate()
+            .filter_map(|(idx, entry)| {
+                let rank = best_rank(&[&entry.label, &entry.channel.name], &needle)?;
+                Some((rank, idx, entry))
+            })
+            .collect();
+        ranked.sort_by_key(|(rank, idx, _)| (*rank, *idx));
+        ranked.into_iter().map(|(_, _, entry)| entry).collect()
+    }
+
+    /// Computes inline autocomplete candidates for the current composer buffer.
+    #[must_use]
+    pub(crate) fn slash_completions(&self) -> Vec<crate::command::SlashCompletion> {
+        let lines = self.composer.lines();
+        if lines.len() != 1 {
+            return Vec::new();
+        }
+        let channels: Vec<String> = self
+            .sidebar_entries()
+            .filter(|e| e.channel.kind != ChannelType::Direct)
+            .map(|e| e.channel.name.clone())
+            .collect();
+        let me_id = self.me.as_ref().map(|m| m.id);
+        let dm_users: Vec<String> = self
+            .sidebar_entries()
+            .filter(|e| e.channel.kind == ChannelType::Direct)
+            .map(|e| {
+                dm_peer_id(&e.channel.name, me_id)
+                    .and_then(|uid| self.users.get(&uid))
+                    .map_or_else(|| e.label.clone(), |u| u.username.clone())
+            })
+            .collect();
+        let workspaces: Vec<String> = self
+            .servers
+            .iter()
+            .map(|s| s.name.as_str().to_owned())
+            .collect();
+        let ctx = crate::command::CompletionContext {
+            channels: &channels,
+            dm_users: &dm_users,
+            workspaces: &workspaces,
+        };
+        crate::command::complete_slash(&lines[0], &ctx)
+    }
+
+    fn sidebar_entries(&self) -> impl Iterator<Item = &ChannelEntry> {
+        self.sidebar_rows.iter().filter_map(|row| match row {
+            SidebarRow::Channel(entry) => Some(entry.as_ref()),
+            SidebarRow::Header(_) => None,
+        })
     }
 
     /// Replaces the active channel's posts with a newly fetched [`PostList`] if not stale.
@@ -597,5 +831,33 @@ pub(crate) fn dm_peer_id(channel_name: &str, me_id: Option<Uuid>) -> Option<Uuid
         Some(me) if a == me => Some(b),
         Some(me) if b == me => Some(a),
         _ => Some(a),
+    }
+}
+
+fn match_rank(candidate: &str, needle: &str) -> Option<u8> {
+    let lower = candidate.to_lowercase();
+    if lower == needle {
+        Some(0)
+    } else if lower.starts_with(needle) {
+        Some(1)
+    } else if lower.contains(needle) {
+        Some(2)
+    } else {
+        None
+    }
+}
+
+fn best_rank(candidates: &[&str], needle: &str) -> Option<u8> {
+    candidates
+        .iter()
+        .filter_map(|candidate| match_rank(candidate, needle))
+        .min()
+}
+
+fn min_option(a: Option<u8>, b: Option<u8>) -> Option<u8> {
+    match (a, b) {
+        (Some(x), Some(y)) => Some(x.min(y)),
+        (Some(x), None) | (None, Some(x)) => Some(x),
+        (None, None) => None,
     }
 }

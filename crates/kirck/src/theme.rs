@@ -6,7 +6,7 @@ use clap::ValueEnum;
 use ratatui::style::{Color, Modifier, Style};
 use serde::{Deserialize, Serialize};
 
-/// Built-in UI theme presets selectable via `--theme`.
+/// Built-in UI theme presets selectable via `--theme` or `/theme`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum ThemePreset {
@@ -17,6 +17,29 @@ pub(crate) enum ThemePreset {
     Tokyo,
     /// Classic Nintendo-inspired retro palette (warm cream, beige, taupe, burgundy).
     Retro,
+}
+
+impl ThemePreset {
+    /// Parses a preset name case-insensitively (`charm`, `tokyo`, `retro`).
+    #[must_use]
+    pub(crate) fn parse_name(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "charm" => Some(Self::Charm),
+            "tokyo" => Some(Self::Tokyo),
+            "retro" => Some(Self::Retro),
+            _ => None,
+        }
+    }
+
+    /// Returns the canonical lowercase identifier for this preset.
+    #[must_use]
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Charm => "charm",
+            Self::Tokyo => "tokyo",
+            Self::Retro => "retro",
+        }
+    }
 }
 
 /// Semantic color tokens used across all `kirck` widgets.

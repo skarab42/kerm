@@ -18,8 +18,13 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::{
+    command::{ParsedInput, SlashCommand, next_completion, parse_input},
     loader::ChannelsRefreshSnapshot,
-    state::{AppState, FocusPane, LoadStatus, LoadedPostPage, OnboardingState, Screen},
+    state::{
+        AppState, FocusPane, LoadStatus, LoadedPostPage, OnboardingState, Overlay,
+        QuickSwitcherState, Screen,
+    },
+    theme::ThemePreset,
 };
 
 /// Initial workspace data loaded asynchronously on startup.
@@ -109,6 +114,10 @@ pub(crate) enum Effect {
         channel_id: Uuid,
         post_id: Uuid,
     },
+    SwitchWorkspace {
+        subdomain: Subdomain,
+    },
+    SaveTheme(ThemePreset),
 }
 
 /// Pure TEA reducer: updates [`AppState`] and returns declarative [`Effect`]s.
@@ -205,7 +214,7 @@ fn handle_api_error(
         return Vec::new();
     }
     state.load_status = LoadStatus::Ready;
-    state.error_banner = Some(message);
+    state.set_error(message);
     Vec::new()
 }
 
@@ -343,12 +352,25 @@ fn handle_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
             onboarding.token_input.push_str(cleaned.trim());
             onboarding.error = None;
         }
-        Screen::Chat if state.focus == FocusPane::Composer => {
-            state.composer.insert_str(text);
-        }
-        _ => {}
+        Screen::Chat => handle_chat_paste(state, text),
+        Screen::Onboarding(_) => {}
     }
     Vec::new()
+}
+
+fn handle_chat_paste(state: &mut AppState, text: &str) {
+    match &mut state.overlay {
+        Overlay::QuickSwitcher(sw) => {
+            let cleaned: String = text.chars().filter(|c| !c.is_control()).collect();
+            sw.query.push_str(cleaned.trim());
+            sw.selected = 0;
+        }
+        Overlay::None if state.focus == FocusPane::Composer => {
+            state.input_history.reset_navigation();
+            state.composer.insert_str(text);
+        }
+        Overlay::Help | Overlay::None => {}
+    }
 }
 
 fn apply_workspace(state: &mut AppState, snapshot: WorkspaceSnapshot) -> Vec<Effect> {
@@ -382,7 +404,8 @@ fn apply_workspace(state: &mut AppState, snapshot: WorkspaceSnapshot) -> Vec<Eff
         .collect();
     state.statuses = snapshot.statuses;
     state.load_status = LoadStatus::Ready;
-    state.error_banner = None;
+    state.clear_banner();
+    state.overlay = Overlay::None;
     state.rebuild_sidebar();
 
     let mut effects = Vec::new();
@@ -403,14 +426,28 @@ fn handle_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
         return handle_onboarding_key(state, key);
     }
 
+    if state.overlay != Overlay::None {
+        return handle_overlay_key(state, key);
+    }
+
+    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('k') {
+        state.overlay = Overlay::QuickSwitcher(QuickSwitcherState::default());
+        state.sync_composer_focus();
+        return Vec::new();
+    }
+
     if key.modifiers.contains(KeyModifiers::ALT) && matches!(key.code, KeyCode::Up | KeyCode::Down)
     {
         return handle_alt_key(state, key.code);
     }
 
+    handle_chat_key(state, key)
+}
+
+fn handle_chat_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     match key.code {
-        KeyCode::Esc if state.error_banner.is_some() => {
-            state.error_banner = None;
+        KeyCode::Esc if state.banner.is_some() => {
+            state.clear_banner();
             Vec::new()
         }
         KeyCode::Esc if state.focus == FocusPane::Composer => {
@@ -418,6 +455,9 @@ fn handle_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
             Vec::new()
         }
         KeyCode::Tab => {
+            if state.focus == FocusPane::Composer && try_autocomplete_slash(state) {
+                return Vec::new();
+            }
             state.cycle_focus();
             state.sync_composer_focus();
             Vec::new()
@@ -439,19 +479,172 @@ fn handle_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     }
 }
 
+fn handle_overlay_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    match state.overlay {
+        Overlay::Help => {
+            if matches!(key.code, KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q')) {
+                state.overlay = Overlay::None;
+                state.sync_composer_focus();
+            }
+            Vec::new()
+        }
+        Overlay::QuickSwitcher(_) => handle_switcher_key(state, key),
+        Overlay::None => Vec::new(),
+    }
+}
+
+fn handle_switcher_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+    match key.code {
+        KeyCode::Esc => {
+            state.overlay = Overlay::None;
+            state.sync_composer_focus();
+            Vec::new()
+        }
+        KeyCode::Enter => confirm_switcher_selection(state),
+        KeyCode::Up => {
+            move_switcher_selection(state, -1);
+            Vec::new()
+        }
+        KeyCode::Down => {
+            move_switcher_selection(state, 1);
+            Vec::new()
+        }
+        KeyCode::Char('p') if ctrl => {
+            move_switcher_selection(state, -1);
+            Vec::new()
+        }
+        KeyCode::Char('n') if ctrl => {
+            move_switcher_selection(state, 1);
+            Vec::new()
+        }
+        KeyCode::Char('u') if ctrl => {
+            if let Overlay::QuickSwitcher(sw) = &mut state.overlay {
+                sw.query.clear();
+                sw.selected = 0;
+            }
+            Vec::new()
+        }
+        KeyCode::Backspace => {
+            if let Overlay::QuickSwitcher(sw) = &mut state.overlay {
+                sw.query.pop();
+                sw.selected = 0;
+            }
+            Vec::new()
+        }
+        KeyCode::Char(ch) if !ctrl && !key.modifiers.contains(KeyModifiers::ALT) => {
+            if let Overlay::QuickSwitcher(sw) = &mut state.overlay {
+                sw.query.push(ch);
+                sw.selected = 0;
+            }
+            Vec::new()
+        }
+        _ => Vec::new(),
+    }
+}
+
+fn move_switcher_selection(state: &mut AppState, delta: isize) {
+    let Overlay::QuickSwitcher(sw) = &state.overlay else {
+        return;
+    };
+    let count = state.filtered_switcher_entries(&sw.query).len();
+    if count == 0 {
+        return;
+    }
+    let next = (sw.selected.cast_signed() + delta).rem_euclid(count.cast_signed());
+    if let (Overlay::QuickSwitcher(sw), Ok(idx)) = (&mut state.overlay, usize::try_from(next)) {
+        sw.selected = idx;
+    }
+}
+
+fn confirm_switcher_selection(state: &mut AppState) -> Vec<Effect> {
+    let target_id = match &state.overlay {
+        Overlay::QuickSwitcher(sw) => {
+            let entries = state.filtered_switcher_entries(&sw.query);
+            entries.get(sw.selected).map(|entry| entry.channel.id)
+        }
+        Overlay::Help | Overlay::None => None,
+    };
+    state.overlay = Overlay::None;
+    let Some(channel_id) = target_id else {
+        state.sync_composer_focus();
+        return Vec::new();
+    };
+    state.select_channel_by_id(channel_id);
+    state.focus = FocusPane::Composer;
+    state.sync_composer_focus();
+    open_selected_channel(state)
+}
+
 fn handle_composer_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     if key.code == KeyCode::Enter {
         let is_newline = key.modifiers.contains(KeyModifiers::SHIFT)
             || key.modifiers.contains(KeyModifiers::ALT);
         if is_newline {
+            state.input_history.reset_navigation();
             state.composer.insert_newline();
             return Vec::new();
         }
         return submit_composer_message(state);
     }
 
+    if try_navigate_history(state, key) {
+        return Vec::new();
+    }
+
+    state.input_history.reset_navigation();
     state.composer.input(key);
-    if matches!(key.code, KeyCode::Char(_))
+    maybe_emit_typing(state, key)
+}
+
+fn try_autocomplete_slash(state: &mut AppState) -> bool {
+    let completions = state.slash_completions();
+    let current = state.composer.lines().join("\n");
+    let Some(replacement) = next_completion(&current, &completions) else {
+        return false;
+    };
+    let owned = replacement.to_owned();
+    state.input_history.reset_navigation();
+    state.replace_composer_text(&owned);
+    true
+}
+
+fn try_navigate_history(state: &mut AppState, key: KeyEvent) -> bool {
+    if key.modifiers != KeyModifiers::NONE {
+        return false;
+    }
+    let row = state.composer.cursor().0;
+    match key.code {
+        KeyCode::Up if row == 0 => {
+            let current = state.composer.lines().join("\n");
+            if let Some(entry) = state.input_history.older(&current) {
+                state.replace_composer_text(&entry);
+                return true;
+            }
+            false
+        }
+        KeyCode::Down
+            if state.input_history.is_browsing()
+                && row.saturating_add(1) >= state.composer.lines().len() =>
+        {
+            if let Some(entry) = state.input_history.newer() {
+                state.replace_composer_text(&entry);
+                return true;
+            }
+            false
+        }
+        _ => false,
+    }
+}
+
+fn maybe_emit_typing(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    let is_command = state
+        .composer
+        .lines()
+        .first()
+        .is_some_and(|line| line.trim_start().starts_with('/'));
+    if !is_command
+        && matches!(key.code, KeyCode::Char(_))
         && !key.modifiers.contains(KeyModifiers::CONTROL)
         && let (Some(channel_id), Some(me)) = (state.active_channel_id, state.me.as_ref())
     {
@@ -468,10 +661,25 @@ fn handle_composer_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
 
 fn submit_composer_message(state: &mut AppState) -> Vec<Effect> {
     let raw = state.composer.lines().join("\n");
-    let message = raw.trim().to_owned();
-    if message.is_empty() {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
         return Vec::new();
     }
+    state.input_history.push(trimmed.to_owned());
+    state.clear_composer();
+    state.clear_banner();
+
+    match parse_input(trimmed) {
+        ParsedInput::Message(message) => send_chat_message(state, message),
+        ParsedInput::Command(cmd) => execute_slash_command(state, cmd),
+        ParsedInput::UnknownCommand(cmd) => {
+            state.set_error(t!("cmd.unknown", cmd = cmd.as_str()).into_owned());
+            Vec::new()
+        }
+    }
+}
+
+fn send_chat_message(state: &mut AppState, message: String) -> Vec<Effect> {
     let Some(channel_id) = state.active_channel_id else {
         return Vec::new();
     };
@@ -479,8 +687,6 @@ fn submit_composer_message(state: &mut AppState) -> Vec<Effect> {
         return Vec::new();
     };
     let subdomain = server.name.clone();
-
-    state.clear_composer();
     state.scroll_from_bottom = 0;
 
     vec![Effect::SendMessage {
@@ -488,6 +694,130 @@ fn submit_composer_message(state: &mut AppState) -> Vec<Effect> {
         channel_id,
         message,
     }]
+}
+
+fn execute_slash_command(state: &mut AppState, cmd: SlashCommand) -> Vec<Effect> {
+    match cmd {
+        SlashCommand::Join(arg) => cmd_join(state, arg),
+        SlashCommand::Msg { target, text } => cmd_msg(state, target, text),
+        SlashCommand::Me(arg) => cmd_me(state, arg),
+        SlashCommand::Workspace(arg) => cmd_workspace(state, arg),
+        SlashCommand::Theme(arg) => cmd_theme(state, arg),
+        SlashCommand::Clear => {
+            state.clear_local_posts();
+            state.set_info(t!("cmd.cleared").into_owned());
+            Vec::new()
+        }
+        SlashCommand::Help => {
+            state.overlay = Overlay::Help;
+            state.sync_composer_focus();
+            Vec::new()
+        }
+        SlashCommand::Quit => {
+            state.should_quit = true;
+            Vec::new()
+        }
+    }
+}
+
+fn cmd_join(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {
+    let Some(query) = arg else {
+        state.set_error(t!("cmd.join_usage").into_owned());
+        return Vec::new();
+    };
+    let Some(channel_id) = state.find_channel_by_query(&query) else {
+        state.set_error(t!("cmd.join_not_found", query = query.as_str()).into_owned());
+        return Vec::new();
+    };
+    state.select_channel_by_id(channel_id);
+    state.focus = FocusPane::Composer;
+    state.sync_composer_focus();
+    open_selected_channel(state)
+}
+
+fn cmd_msg(state: &mut AppState, target: Option<String>, text: Option<String>) -> Vec<Effect> {
+    let Some(user) = target else {
+        state.set_error(t!("cmd.msg_usage").into_owned());
+        return Vec::new();
+    };
+    let Some(dm_id) = state.find_dm_by_user(&user) else {
+        state.set_error(t!("cmd.msg_not_found", user = user.as_str()).into_owned());
+        return Vec::new();
+    };
+    state.select_channel_by_id(dm_id);
+    state.focus = FocusPane::Composer;
+    state.sync_composer_focus();
+    let mut effects = open_selected_channel(state);
+    if let (Some(message), Some(server)) = (text, state.active_server()) {
+        effects.push(Effect::SendMessage {
+            subdomain: server.name.clone(),
+            channel_id: dm_id,
+            message,
+        });
+    }
+    effects
+}
+
+fn cmd_me(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {
+    let Some(action) = arg else {
+        state.set_error(t!("cmd.me_usage").into_owned());
+        return Vec::new();
+    };
+    send_chat_message(state, format!("_{action}_"))
+}
+
+fn cmd_workspace(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {
+    let Some(query) = arg else {
+        let list = state
+            .servers
+            .iter()
+            .enumerate()
+            .map(|(idx, srv)| {
+                let marker = if idx == state.active_server_idx {
+                    "*"
+                } else {
+                    ""
+                };
+                format!("{marker}{} ({})", srv.name.as_str(), srv.display_name)
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        state.set_info(t!("cmd.ws_list", list = list.as_str()).into_owned());
+        return Vec::new();
+    };
+
+    let Some(target) = state.find_server_by_query(&query) else {
+        state.set_error(t!("cmd.ws_not_found", query = query.as_str()).into_owned());
+        return Vec::new();
+    };
+    let subdomain = target.name.clone();
+    let display_name = target.display_name.clone();
+    if state
+        .active_server()
+        .is_some_and(|active| active.name == subdomain)
+    {
+        state.set_info(t!("cmd.ws_already_active", name = display_name.as_str()).into_owned());
+        return Vec::new();
+    }
+
+    state.load_status = LoadStatus::LoadingWorkspace;
+    state.clear_local_posts();
+    state.set_info(t!("cmd.ws_switching", name = display_name.as_str()).into_owned());
+    vec![Effect::SwitchWorkspace { subdomain }]
+}
+
+fn cmd_theme(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {
+    let Some(name) = arg else {
+        state.set_info(t!("cmd.theme_current", current = state.theme_preset.as_str()).into_owned());
+        return Vec::new();
+    };
+    let Some(preset) = ThemePreset::parse_name(&name) else {
+        state.set_error(t!("cmd.theme_unknown", theme = name.as_str()).into_owned());
+        return Vec::new();
+    };
+    state.apply_theme(preset);
+    state.set_info(t!("cmd.theme_switched", theme = preset.as_str()).into_owned());
+    vec![Effect::SaveTheme(preset)]
 }
 
 fn handle_onboarding_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
@@ -616,7 +946,7 @@ fn open_selected_channel(state: &mut AppState) -> Vec<Effect> {
     state.scroll_from_bottom = 0;
     state.last_max_scroll.set(0);
     state.load_status = LoadStatus::LoadingMessages;
-    state.error_banner = None;
+    state.clear_banner();
     state.sync_composer_placeholder();
     let request_id = state.next_posts_request_id();
 
@@ -637,16 +967,63 @@ fn open_selected_channel(state: &mut AppState) -> Vec<Effect> {
 #[cfg(test)]
 mod tests {
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use kchat_api::models::{channel::Channel, server::Server, user::User};
+    use uuid::Uuid;
 
     use super::{Action, Effect, reduce};
     use crate::{
-        state::{AppState, FocusPane, Screen},
-        theme::{Theme, ThemePreset},
+        state::{AppState, BannerKind, FocusPane, Overlay, Screen},
+        theme::ThemePreset,
     };
+
+    fn type_and_enter(state: &mut AppState, text: &str) -> Vec<Effect> {
+        state.composer.insert_str(text);
+        reduce(
+            state,
+            Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        )
+    }
+
+    fn seeded_chat_state() -> Result<(AppState, Uuid, Uuid, Uuid), serde_json::Error> {
+        let mut state = AppState::new(ThemePreset::Charm);
+        let srv_a: Server = serde_json::from_str(
+            r#"{"id":"550e8400-e29b-41d4-a716-446655440000","name":"acme","display_name":"Acme Corp","team_id":"550e8400-e29b-41d4-a716-446655440000"}"#,
+        )?;
+        let srv_b: Server = serde_json::from_str(
+            r#"{"id":"550e8400-e29b-41d4-a716-446655440099","name":"beta","display_name":"Beta Labs","team_id":"550e8400-e29b-41d4-a716-446655440099"}"#,
+        )?;
+        let me: kchat_api::models::user::CurrentUser = serde_json::from_str(
+            r#"{"id":"550e8400-e29b-41d4-a716-446655440010","user_id":10,"username":"me"}"#,
+        )?;
+        let alice: User = serde_json::from_str(
+            r#"{"id":"550e8400-e29b-41d4-a716-446655440020","username":"alice","nickname":"Ali"}"#,
+        )?;
+        let ch_gen: Channel = serde_json::from_str(
+            r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"General","name":"general"}"#,
+        )?;
+        let ch_dev: Channel = serde_json::from_str(
+            r#"{"id":"550e8400-e29b-41d4-a716-446655440002","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"Dev Ops","name":"devops"}"#,
+        )?;
+        let ch_dm: Channel = serde_json::from_str(
+            r#"{"id":"550e8400-e29b-41d4-a716-446655440003","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"D","display_name":"","name":"550e8400-e29b-41d4-a716-446655440010__550e8400-e29b-41d4-a716-446655440020"}"#,
+        )?;
+        let gen_id = ch_gen.id;
+        let dev_id = ch_dev.id;
+        let dm_id = ch_dm.id;
+
+        state.servers = vec![srv_a, srv_b];
+        state.active_server_idx = 0;
+        state.me = Some(me);
+        state.users.insert(alice.id, alice);
+        state.channels = vec![ch_gen, ch_dev, ch_dm];
+        state.active_channel_id = Some(gen_id);
+        state.rebuild_sidebar();
+        Ok((state, gen_id, dev_id, dm_id))
+    }
 
     #[test]
     fn ctrl_c_requests_clean_quit() {
-        let mut state = AppState::new(Theme::from_preset(ThemePreset::Charm));
+        let mut state = AppState::new(ThemePreset::Charm);
         let effects = reduce(
             &mut state,
             Action::Key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)),
@@ -657,7 +1034,7 @@ mod tests {
 
     #[test]
     fn tab_cycles_focus_across_composer_sidebar_and_messages() {
-        let mut state = AppState::new(Theme::from_preset(ThemePreset::Charm));
+        let mut state = AppState::new(ThemePreset::Charm);
         assert_eq!(state.focus, FocusPane::Composer);
         reduce(
             &mut state,
@@ -678,11 +1055,8 @@ mod tests {
 
     #[test]
     fn onboarding_paste_and_enter_emits_connect_effect() -> Result<(), kchat_api::ApiError> {
-        let mut state = AppState::onboarding(
-            Theme::from_preset(ThemePreset::Charm),
-            "/tmp/kirck/.env".to_owned(),
-            None,
-        );
+        let mut state =
+            AppState::onboarding(ThemePreset::Charm, "/tmp/kirck/.env".to_owned(), None);
         reduce(
             &mut state,
             Action::Paste("  ik_test_token_123 \n".to_owned()),
@@ -705,7 +1079,7 @@ mod tests {
 
     #[test]
     fn backtab_cycles_focus_in_reverse_and_esc_clears_composer() {
-        let mut state = AppState::new(Theme::from_preset(ThemePreset::Charm));
+        let mut state = AppState::new(ThemePreset::Charm);
         state.composer.insert_str("draft text");
         reduce(
             &mut state,
@@ -750,9 +1124,9 @@ mod tests {
 
     #[test]
     fn stale_post_list_and_stale_channel_error_are_ignored() {
-        let mut state = AppState::new(Theme::from_preset(ThemePreset::Charm));
-        let ch_a = uuid::Uuid::from_u128(1);
-        let ch_b = uuid::Uuid::from_u128(2);
+        let mut state = AppState::new(ThemePreset::Charm);
+        let ch_a = Uuid::from_u128(1);
+        let ch_b = Uuid::from_u128(2);
         state.active_channel_id = Some(ch_b);
         state.load_status = crate::state::LoadStatus::LoadingMessages;
         let current_req = state.next_posts_request_id();
@@ -766,10 +1140,10 @@ mod tests {
             },
         );
         assert_eq!(state.load_status, crate::state::LoadStatus::LoadingMessages);
-        assert!(state.error_banner.is_none());
+        assert!(state.banner.is_none());
 
         let stale_list = kchat_api::models::post::PostList {
-            order: vec![uuid::Uuid::from_u128(99)],
+            order: vec![Uuid::from_u128(99)],
             posts: std::collections::BTreeMap::new(),
             next_post_id: None,
             prev_post_id: None,
@@ -792,11 +1166,11 @@ mod tests {
     #[test]
     fn sidebar_selection_survives_dm_reordering_on_channels_refreshed()
     -> Result<(), Box<dyn std::error::Error>> {
-        let mut state = AppState::new(Theme::from_preset(ThemePreset::Charm));
-        let ch1: kchat_api::models::channel::Channel = serde_json::from_str(
+        let mut state = AppState::new(ThemePreset::Charm);
+        let ch1: Channel = serde_json::from_str(
             r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"D","display_name":"Alice","name":"dm1","last_post_at":100}"#,
         )?;
-        let ch2: kchat_api::models::channel::Channel = serde_json::from_str(
+        let ch2: Channel = serde_json::from_str(
             r#"{"id":"550e8400-e29b-41d4-a716-446655440002","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"D","display_name":"Bob","name":"dm2","last_post_at":200}"#,
         )?;
         let ch1_id = ch1.id;
@@ -823,9 +1197,9 @@ mod tests {
 
     #[test]
     fn auth_failed_from_chat_emits_stop_realtime_and_rollback_clears_receipt() {
-        let mut state = AppState::new(Theme::from_preset(ThemePreset::Charm));
-        let ch = uuid::Uuid::from_u128(10);
-        let post_id = uuid::Uuid::from_u128(20);
+        let mut state = AppState::new(ThemePreset::Charm);
+        let ch = Uuid::from_u128(10);
+        let post_id = Uuid::from_u128(20);
         state.last_viewed_post.insert(ch, post_id);
 
         reduce(
@@ -846,5 +1220,172 @@ mod tests {
         );
         assert_eq!(effects, vec![Effect::StopRealtime]);
         assert!(matches!(state.screen, Screen::Onboarding(_)));
+    }
+
+    #[test]
+    fn slash_commands_join_msg_me_theme_ws_clear_help_quit_and_escape()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (mut state, _gen_id, dev_id, dm_id) = seeded_chat_state()?;
+
+        // /join matches channel by slug and opens it
+        let effects = type_and_enter(&mut state, "/join #dev");
+        assert_eq!(state.active_channel_id, Some(dev_id));
+        assert!(effects.iter().any(
+            |e| matches!(e, Effect::LoadChannelPosts { channel_id, .. } if *channel_id == dev_id)
+        ));
+
+        // /msg opens DM and sends inline text
+        let effects = type_and_enter(&mut state, "/msg @alice hello there");
+        assert_eq!(state.active_channel_id, Some(dm_id));
+        assert!(effects.iter().any(|e| matches!(e, Effect::SendMessage { channel_id, message, .. } if *channel_id == dm_id && message == "hello there")));
+
+        // /me formats italic action
+        let effects = type_and_enter(&mut state, "/me waves");
+        assert!(
+            effects
+                .iter()
+                .any(|e| matches!(e, Effect::SendMessage { message, .. } if message == "_waves_"))
+        );
+
+        // // escape sends literal leading slash
+        let effects = type_and_enter(&mut state, "//notacommand");
+        assert!(effects.iter().any(
+            |e| matches!(e, Effect::SendMessage { message, .. } if message == "/notacommand")
+        ));
+
+        // unknown command does not send and sets error banner
+        let effects = type_and_enter(&mut state, "/unknowncmd");
+        assert_eq!(effects, []);
+        assert!(matches!(
+            state.banner.as_ref().map(|b| b.kind),
+            Some(BannerKind::Error)
+        ));
+
+        // /theme hot-swaps and emits SaveTheme
+        let prev_rev = state.posts_revision;
+        let effects = type_and_enter(&mut state, "/theme tokyo");
+        assert_eq!(state.theme_preset, ThemePreset::Tokyo);
+        assert_ne!(state.posts_revision, prev_rev);
+        assert_eq!(effects, vec![Effect::SaveTheme(ThemePreset::Tokyo)]);
+
+        // /ws switches workspace
+        let effects = type_and_enter(&mut state, "/ws beta");
+        assert!(
+            matches!(effects.as_slice(), [Effect::SwitchWorkspace { subdomain }] if subdomain.as_str() == "beta")
+        );
+
+        // /help opens modal and Esc closes it
+        type_and_enter(&mut state, "/help");
+        assert_eq!(state.overlay, Overlay::Help);
+        reduce(
+            &mut state,
+            Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+        );
+        assert_eq!(state.overlay, Overlay::None);
+
+        // /quit exits cleanly
+        type_and_enter(&mut state, "/q");
+        assert!(state.should_quit);
+        Ok(())
+    }
+
+    #[test]
+    fn quick_switcher_filters_and_jumps_to_channel() -> Result<(), Box<dyn std::error::Error>> {
+        let (mut state, _gen_id, dev_id, _dm_id) = seeded_chat_state()?;
+        state.focus = FocusPane::Messages;
+
+        reduce(
+            &mut state,
+            Action::Key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL)),
+        );
+        assert!(matches!(state.overlay, Overlay::QuickSwitcher(_)));
+
+        for ch in "dev".chars() {
+            reduce(
+                &mut state,
+                Action::Key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE)),
+            );
+        }
+        let effects = reduce(
+            &mut state,
+            Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        );
+        assert_eq!(state.overlay, Overlay::None);
+        assert_eq!(state.focus, FocusPane::Composer);
+        assert_eq!(state.active_channel_id, Some(dev_id));
+        assert!(effects.iter().any(
+            |e| matches!(e, Effect::LoadChannelPosts { channel_id, .. } if *channel_id == dev_id)
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn composer_up_down_recalls_command_history_and_restores_draft()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (mut state, _gen_id, _dev_id, _dm_id) = seeded_chat_state()?;
+
+        type_and_enter(&mut state, "/theme tokyo");
+        type_and_enter(&mut state, "/clear");
+        state.composer.insert_str("draft");
+
+        reduce(
+            &mut state,
+            Action::Key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE)),
+        );
+        assert_eq!(state.composer.lines(), &["/clear"]);
+
+        reduce(
+            &mut state,
+            Action::Key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE)),
+        );
+        assert_eq!(state.composer.lines(), &["/theme tokyo"]);
+
+        reduce(
+            &mut state,
+            Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)),
+        );
+        assert_eq!(state.composer.lines(), &["/clear"]);
+
+        reduce(
+            &mut state,
+            Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)),
+        );
+        assert_eq!(state.composer.lines(), &["draft"]);
+        Ok(())
+    }
+
+    #[test]
+    fn tab_autocompletes_slash_commands_and_cycles_arguments()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (mut state, _gen_id, _dev_id, _dm_id) = seeded_chat_state()?;
+
+        state.composer.insert_str("/th");
+        reduce(
+            &mut state,
+            Action::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
+        );
+        assert_eq!(state.composer.lines(), &["/theme "]);
+        assert_eq!(state.focus, FocusPane::Composer);
+
+        reduce(
+            &mut state,
+            Action::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
+        );
+        assert_eq!(state.composer.lines(), &["/theme charm"]);
+
+        reduce(
+            &mut state,
+            Action::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
+        );
+        assert_eq!(state.composer.lines(), &["/theme tokyo"]);
+
+        state.clear_composer();
+        state.composer.insert_str("/join d");
+        reduce(
+            &mut state,
+            Action::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
+        );
+        assert_eq!(state.composer.lines(), &["/join devops"]);
+        Ok(())
     }
 }

@@ -2,8 +2,10 @@
 
 mod action;
 mod cli;
+mod command;
 mod config;
 mod format;
+mod history;
 mod i18n;
 mod loader;
 mod logging;
