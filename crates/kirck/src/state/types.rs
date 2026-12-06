@@ -1,0 +1,164 @@
+//! Value types, enums, and UI state containers shared across `state` submodules.
+
+use std::fmt;
+
+use kchat_api::models::{
+    channel::{Channel, ChannelType, ChannelUnreadSummary},
+    post::PostList,
+    user::{PresenceState, User},
+};
+use ratatui::text::Line;
+use uuid::Uuid;
+
+/// Maximum number of root posts kept in memory for the active channel buffer.
+pub(crate) const MAX_CHANNEL_POSTS_BUFFER: usize = 500;
+
+/// Page size requested when fetching initial or older channel posts.
+pub(crate) const POSTS_PAGE_SIZE: u16 = 50;
+
+/// Currently focused UI pane.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FocusPane {
+    Composer,
+    Sidebar,
+    Messages,
+}
+
+/// Pre-resolved sidebar channel row.
+#[derive(Debug, Clone)]
+pub(crate) struct ChannelEntry {
+    pub(crate) channel: Channel,
+    pub(crate) unread: ChannelUnreadSummary,
+    pub(crate) label: String,
+    pub(crate) peer_status: Option<PresenceState>,
+}
+
+impl ChannelEntry {
+    /// Returns a formatted target string (`#channel`, `🔒 channel`, or `@user`) for UI display.
+    #[must_use]
+    pub(crate) fn display_target(&self) -> String {
+        match self.channel.kind {
+            ChannelType::Public => format!("#{}", self.label),
+            ChannelType::Private => format!("🔒 {}", self.label),
+            ChannelType::Direct | ChannelType::Group => format!("@{}", self.label),
+        }
+    }
+}
+
+/// Single visual row in the left sidebar.
+#[derive(Debug, Clone)]
+pub(crate) enum SidebarRow {
+    Header(String),
+    Channel(Box<ChannelEntry>),
+}
+
+/// Asynchronous loading phase of the TUI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LoadStatus {
+    LoadingWorkspace,
+    LoadingMessages,
+    Ready,
+}
+
+/// Active screen in the TUI.
+#[derive(Debug, Clone)]
+pub(crate) enum Screen {
+    Onboarding(Box<OnboardingState>),
+    Chat,
+}
+
+/// Interactive onboarding state when no valid token is configured yet.
+#[derive(Clone)]
+pub(crate) struct OnboardingState {
+    pub(crate) token_input: String,
+    pub(crate) save_token: bool,
+    pub(crate) verifying: bool,
+    pub(crate) error: Option<String>,
+    pub(crate) env_path_display: String,
+}
+
+impl fmt::Debug for OnboardingState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OnboardingState")
+            .field("token_input", &"[REDACTED]")
+            .field("save_token", &self.save_token)
+            .field("verifying", &self.verifying)
+            .field("error", &self.error)
+            .field("env_path_display", &self.env_path_display)
+            .finish()
+    }
+}
+
+impl OnboardingState {
+    /// Creates an initial onboarding screen displaying the target `.env` path.
+    #[must_use]
+    pub(crate) const fn new(env_path_display: String, initial_error: Option<String>) -> Self {
+        Self {
+            token_input: String::new(),
+            save_token: true,
+            verifying: false,
+            error: initial_error,
+            env_path_display,
+        }
+    }
+}
+
+/// Loaded channel post page bundled for [`super::AppState::apply_post_list`].
+#[derive(Debug)]
+pub(crate) struct LoadedPostPage {
+    pub(crate) channel_id: Uuid,
+    pub(crate) request_id: u64,
+    pub(crate) posts: PostList,
+    pub(crate) users: Vec<User>,
+    pub(crate) reset_scroll: bool,
+}
+
+/// Cached rendered message stream lines keyed by `(posts_revision, width)`.
+#[derive(Debug, Default)]
+pub(crate) struct MessageRenderCache {
+    pub(crate) revision: u64,
+    pub(crate) width: u16,
+    pub(crate) lines: Vec<Line<'static>>,
+}
+
+/// Active modal overlay rendered above the main chat workspace.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) enum Overlay {
+    #[default]
+    None,
+    Help,
+    QuickSwitcher(QuickSwitcherState),
+}
+
+/// Interactive state for the `Ctrl+K` quick channel/DM switcher modal.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) struct QuickSwitcherState {
+    pub(crate) query: String,
+    pub(crate) selected: usize,
+}
+
+/// Visual severity of a dismissible chat banner toast.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BannerKind {
+    Info,
+    Error,
+}
+
+/// Dismissible notification toast rendered above the composer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Banner {
+    pub(crate) kind: BannerKind,
+    pub(crate) text: String,
+}
+
+/// State machine for upward history pagination (`before` cursor) in the active channel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum PaginationState {
+    /// More older pages may exist and no fetch is currently in flight.
+    HasMore,
+    /// An older-posts page fetch is currently in flight.
+    Loading,
+    /// All available older posts (or the local buffer cap) have been reached.
+    #[default]
+    Exhausted,
+}

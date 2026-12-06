@@ -1,0 +1,287 @@
+//! Keyboard and bracketed-paste input handlers across onboarding, overlays, and chat panes.
+
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+use super::{
+    Effect,
+    commands::submit_composer_message,
+    overlays::{handle_onboarding_key, handle_overlay_key},
+    workspace::{maybe_emit_read_receipt, open_selected_channel},
+};
+use crate::{
+    command::next_completion,
+    state::{
+        AppState, FocusPane, MAX_CHANNEL_POSTS_BUFFER, Overlay, PaginationState,
+        QuickSwitcherState, Screen,
+    },
+};
+
+/// Distance from the top of the rendered stream (in lines) at which older posts are pre-fetched.
+const PREFETCH_THRESHOLD_LINES: u16 = 15;
+
+pub(super) fn handle_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
+    match &mut state.screen {
+        Screen::Onboarding(onboarding) if !onboarding.verifying => {
+            let cleaned: String = text.chars().filter(|c| !c.is_control()).collect();
+            onboarding.token_input.push_str(cleaned.trim());
+            onboarding.error = None;
+        }
+        Screen::Chat => handle_chat_paste(state, text),
+        Screen::Onboarding(_) => {}
+    }
+    Vec::new()
+}
+
+fn handle_chat_paste(state: &mut AppState, text: &str) {
+    match &mut state.overlay {
+        Overlay::QuickSwitcher(sw) => {
+            let cleaned: String = text.chars().filter(|c| !c.is_control()).collect();
+            sw.query.push_str(cleaned.trim());
+            sw.selected = 0;
+        }
+        Overlay::None if state.focus == FocusPane::Composer => {
+            state.input_history.reset_navigation();
+            state.composer.insert_str(text);
+        }
+        Overlay::Help | Overlay::None => {}
+    }
+}
+
+pub(super) fn handle_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
+        state.should_quit = true;
+        return Vec::new();
+    }
+
+    if matches!(state.screen, Screen::Onboarding(_)) {
+        return handle_onboarding_key(state, key);
+    }
+
+    if state.overlay != Overlay::None {
+        return handle_overlay_key(state, key);
+    }
+
+    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('k') {
+        state.overlay = Overlay::QuickSwitcher(QuickSwitcherState::default());
+        state.sync_composer_focus();
+        return Vec::new();
+    }
+
+    if key.modifiers.contains(KeyModifiers::ALT) && matches!(key.code, KeyCode::Up | KeyCode::Down)
+    {
+        return handle_alt_key(state, key.code);
+    }
+
+    handle_chat_key(state, key)
+}
+
+fn handle_chat_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    match key.code {
+        KeyCode::Esc if state.banner.is_some() => {
+            state.clear_banner();
+            Vec::new()
+        }
+        KeyCode::Esc if state.focus == FocusPane::Composer => {
+            state.clear_composer();
+            Vec::new()
+        }
+        KeyCode::Tab => {
+            if state.focus == FocusPane::Composer && try_autocomplete_slash(state) {
+                return Vec::new();
+            }
+            state.cycle_focus();
+            state.sync_composer_focus();
+            Vec::new()
+        }
+        KeyCode::BackTab => {
+            state.cycle_focus_reverse();
+            state.sync_composer_focus();
+            Vec::new()
+        }
+        KeyCode::Char('q') if state.focus == FocusPane::Sidebar => {
+            state.should_quit = true;
+            Vec::new()
+        }
+        _ => match state.focus {
+            FocusPane::Composer => handle_composer_key(state, key),
+            FocusPane::Sidebar => handle_sidebar_key(state, key.code),
+            FocusPane::Messages => handle_messages_key(state, key.code),
+        },
+    }
+}
+
+fn handle_composer_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    if key.code == KeyCode::Enter {
+        let is_newline = key.modifiers.contains(KeyModifiers::SHIFT)
+            || key.modifiers.contains(KeyModifiers::ALT);
+        if is_newline {
+            state.input_history.reset_navigation();
+            state.composer.insert_newline();
+            return Vec::new();
+        }
+        return submit_composer_message(state);
+    }
+
+    if try_navigate_history(state, key) {
+        return Vec::new();
+    }
+
+    state.input_history.reset_navigation();
+    state.composer.input(key);
+    maybe_emit_typing(state, key)
+}
+
+fn try_autocomplete_slash(state: &mut AppState) -> bool {
+    let completions = state.slash_completions();
+    let current = state.composer.lines().join("\n");
+    let Some(replacement) = next_completion(&current, &completions) else {
+        return false;
+    };
+    let owned = replacement.to_owned();
+    state.input_history.reset_navigation();
+    state.replace_composer_text(&owned);
+    true
+}
+
+fn try_navigate_history(state: &mut AppState, key: KeyEvent) -> bool {
+    if key.modifiers != KeyModifiers::NONE {
+        return false;
+    }
+    let row = state.composer.cursor().0;
+    match key.code {
+        KeyCode::Up if row == 0 => {
+            let current = state.composer.lines().join("\n");
+            if let Some(entry) = state.input_history.older(&current) {
+                state.replace_composer_text(&entry);
+                return true;
+            }
+            false
+        }
+        KeyCode::Down
+            if state.input_history.is_browsing()
+                && row.saturating_add(1) >= state.composer.lines().len() =>
+        {
+            if let Some(entry) = state.input_history.newer() {
+                state.replace_composer_text(&entry);
+                return true;
+            }
+            false
+        }
+        _ => false,
+    }
+}
+
+fn maybe_emit_typing(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    let is_command = state
+        .composer
+        .lines()
+        .first()
+        .is_some_and(|line| line.trim_start().starts_with('/'));
+    if !is_command
+        && matches!(key.code, KeyCode::Char(_))
+        && !key.modifiers.contains(KeyModifiers::CONTROL)
+        && let (Some(channel_id), Some(me)) = (state.active_channel_id, state.me.as_ref())
+    {
+        let user_id = me.id;
+        if state.should_emit_local_typing() {
+            return vec![Effect::SendTyping {
+                channel_id,
+                user_id,
+            }];
+        }
+    }
+    Vec::new()
+}
+
+fn handle_alt_key(state: &mut AppState, code: KeyCode) -> Vec<Effect> {
+    match code {
+        KeyCode::Up => {
+            state.move_sidebar(-1);
+            open_selected_channel(state)
+        }
+        KeyCode::Down => {
+            state.move_sidebar(1);
+            open_selected_channel(state)
+        }
+        _ => Vec::new(),
+    }
+}
+
+fn handle_sidebar_key(state: &mut AppState, code: KeyCode) -> Vec<Effect> {
+    match code {
+        KeyCode::Up | KeyCode::Char('k') => {
+            state.move_sidebar(-1);
+            Vec::new()
+        }
+        KeyCode::Down | KeyCode::Char('j') => {
+            state.move_sidebar(1);
+            Vec::new()
+        }
+        KeyCode::Enter => {
+            let effects = open_selected_channel(state);
+            state.focus = FocusPane::Composer;
+            state.sync_composer_focus();
+            effects
+        }
+        _ => Vec::new(),
+    }
+}
+
+fn handle_messages_key(state: &mut AppState, code: KeyCode) -> Vec<Effect> {
+    let max_scroll = state.last_max_scroll.get();
+    match code {
+        KeyCode::Up | KeyCode::Char('k') => {
+            state.scroll_from_bottom = state.scroll_from_bottom.saturating_add(1).min(max_scroll);
+            maybe_prefetch_older_posts(state)
+        }
+        KeyCode::Down | KeyCode::Char('j') => {
+            state.scroll_from_bottom = state.scroll_from_bottom.saturating_sub(1);
+            maybe_emit_read_receipt(state)
+        }
+        KeyCode::PageUp => {
+            state.scroll_from_bottom = state.scroll_from_bottom.saturating_add(10).min(max_scroll);
+            maybe_prefetch_older_posts(state)
+        }
+        KeyCode::PageDown => {
+            state.scroll_from_bottom = state.scroll_from_bottom.saturating_sub(10);
+            maybe_emit_read_receipt(state)
+        }
+        KeyCode::End | KeyCode::Char('G') => {
+            state.scroll_from_bottom = 0;
+            maybe_emit_read_receipt(state)
+        }
+        _ => Vec::new(),
+    }
+}
+
+fn maybe_prefetch_older_posts(state: &mut AppState) -> Vec<Effect> {
+    if state.pagination != PaginationState::HasMore || state.posts.len() >= MAX_CHANNEL_POSTS_BUFFER
+    {
+        return Vec::new();
+    }
+    let distance_from_top = state
+        .last_max_scroll
+        .get()
+        .saturating_sub(state.scroll_from_bottom);
+    if distance_from_top > PREFETCH_THRESHOLD_LINES {
+        return Vec::new();
+    }
+    let (Some(before), Some(channel_id), Some(server)) = (
+        state.oldest_post_id,
+        state.active_channel_id,
+        state.active_server(),
+    ) else {
+        return Vec::new();
+    };
+    let subdomain = server.name.clone();
+    state.pagination = PaginationState::Loading;
+    state.posts_revision = state.posts_revision.wrapping_add(1);
+    let request_id = state.next_older_posts_request_id();
+
+    vec![Effect::LoadOlderPosts {
+        subdomain,
+        channel_id,
+        before,
+        request_id,
+    }]
+}

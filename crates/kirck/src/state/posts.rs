@@ -1,0 +1,245 @@
+//! Post stream buffer, upward pagination, read receipts, and typing state on [`AppState`].
+
+use std::{
+    collections::HashSet,
+    time::{Duration, Instant},
+};
+
+use kchat_api::models::post::{Post, PostList};
+use rust_i18n::t;
+use uuid::Uuid;
+
+use super::{
+    AppState, LoadStatus, LoadedPostPage, MAX_CHANNEL_POSTS_BUFFER, POSTS_PAGE_SIZE,
+    PaginationState,
+};
+
+/// Duration before a received `client-user_typing` indicator expires automatically.
+const TYPING_INDICATOR_TTL: Duration = Duration::from_secs(5);
+
+/// Minimum interval between outgoing `client-user_typing` broadcasts.
+const TYPING_SEND_THROTTLE: Duration = Duration::from_secs(4);
+
+impl AppState {
+    /// Clears locally displayed posts in the active channel without affecting the server.
+    pub(crate) fn clear_local_posts(&mut self) {
+        self.posts.clear();
+        self.oldest_post_id = None;
+        self.pagination = PaginationState::Exhausted;
+        self.older_posts_request_id = self.older_posts_request_id.wrapping_add(1);
+        self.scroll_from_bottom = 0;
+        self.last_max_scroll.set(0);
+        self.posts_revision = self.posts_revision.wrapping_add(1);
+    }
+
+    /// Replaces or merges the active channel's posts with a newly fetched [`PostList`] if not stale.
+    pub(crate) fn apply_post_list(&mut self, page: LoadedPostPage) {
+        for user in page.users {
+            self.users.insert(user.id, user);
+        }
+        if self.active_channel_id != Some(page.channel_id)
+            || page.request_id != self.posts_request_id
+        {
+            return;
+        }
+
+        let fetched: Vec<Post> = page
+            .posts
+            .order
+            .iter()
+            .rev()
+            .filter_map(|id| page.posts.posts.get(id).cloned())
+            .filter(|post| !post.is_thread_reply())
+            .collect();
+
+        if page.reset_scroll || self.posts.is_empty() {
+            let mut ordered = fetched;
+            ordered.sort_by_key(|post| post.create_at);
+            self.posts = ordered;
+            self.oldest_post_id = page.posts.order.last().copied();
+            self.pagination = next_pagination_state(&page.posts, self.posts.len());
+            self.scroll_from_bottom = 0;
+        } else {
+            merge_posts_into_buffer(&mut self.posts, fetched);
+            if self.oldest_post_id.is_none() {
+                self.oldest_post_id = page.posts.order.last().copied();
+                self.pagination = next_pagination_state(&page.posts, self.posts.len());
+            }
+        }
+
+        self.posts_revision = self.posts_revision.wrapping_add(1);
+        self.has_limitation |= page.posts.has_limitation;
+        self.load_status = LoadStatus::Ready;
+    }
+
+    /// Prepends an older paginated [`PostList`] into the active channel buffer without shifting scroll.
+    pub(crate) fn prepend_older_posts(&mut self, page: LoadedPostPage) {
+        for user in page.users {
+            self.users.insert(user.id, user);
+        }
+        if self.active_channel_id != Some(page.channel_id)
+            || page.request_id != self.older_posts_request_id
+        {
+            return;
+        }
+
+        self.has_limitation |= page.posts.has_limitation;
+
+        let prev_oldest = self.oldest_post_id;
+        let new_oldest = page.posts.order.last().copied();
+        if page.posts.order.is_empty() || new_oldest == prev_oldest {
+            self.pagination = PaginationState::Exhausted;
+            self.posts_revision = self.posts_revision.wrapping_add(1);
+            return;
+        }
+
+        let existing_ids: HashSet<Uuid> = self.posts.iter().map(|p| p.id).collect();
+        let older: Vec<Post> = page
+            .posts
+            .order
+            .iter()
+            .rev()
+            .filter_map(|id| page.posts.posts.get(id).cloned())
+            .filter(|post| !post.is_thread_reply() && !existing_ids.contains(&post.id))
+            .collect();
+
+        if !older.is_empty() {
+            self.posts.extend(older);
+            self.posts.sort_by_key(|post| post.create_at);
+            if self.posts.len() > MAX_CHANNEL_POSTS_BUFFER {
+                let excess = self.posts.len() - MAX_CHANNEL_POSTS_BUFFER;
+                self.posts.drain(..excess);
+            }
+        }
+
+        self.oldest_post_id = new_oldest;
+        self.pagination = next_pagination_state(&page.posts, self.posts.len());
+        self.posts_revision = self.posts_revision.wrapping_add(1);
+    }
+
+    /// Inserts or updates a single post in the active channel stream (used after sending).
+    pub(crate) fn upsert_post(&mut self, post: Post) {
+        if self.active_channel_id != Some(post.channel_id) || post.is_thread_reply() {
+            return;
+        }
+        if let Some(existing) = self.posts.iter_mut().find(|p| p.id == post.id) {
+            *existing = post;
+        } else {
+            self.posts.push(post);
+            self.posts.sort_by_key(|p| p.create_at);
+        }
+        self.posts_revision = self.posts_revision.wrapping_add(1);
+        self.posts_request_id = self.posts_request_id.wrapping_add(1);
+    }
+
+    /// Returns `Some((channel_id, latest_post_id))` if a deduplicated `view_channel` read receipt
+    /// should be sent (active channel scrolled to bottom and latest post not yet acknowledged).
+    pub(crate) fn take_pending_read_receipt(&mut self) -> Option<(Uuid, Uuid)> {
+        if self.scroll_from_bottom != 0 {
+            return None;
+        }
+        let channel_id = self.active_channel_id?;
+        let latest_id = self.posts.last()?.id;
+        if self.last_viewed_post.get(&channel_id) == Some(&latest_id) {
+            return None;
+        }
+        self.last_viewed_post.insert(channel_id, latest_id);
+        Some((channel_id, latest_id))
+    }
+
+    /// Rolls back an optimistic read-receipt entry when `view_channel` fails.
+    pub(crate) fn rollback_read_receipt(&mut self, channel_id: Uuid, post_id: Uuid) {
+        if self.last_viewed_post.get(&channel_id) == Some(&post_id) {
+            self.last_viewed_post.remove(&channel_id);
+        }
+    }
+
+    /// Records that `user_id` is currently typing in the active channel.
+    pub(crate) fn record_typing(&mut self, channel_id: Uuid, user_id: Uuid) {
+        if self.active_channel_id != Some(channel_id) {
+            return;
+        }
+        if self.me.as_ref().is_some_and(|me| me.id == user_id) {
+            return;
+        }
+        self.typing_users.insert(user_id, Instant::now());
+    }
+
+    /// Removes expired typing indicators older than [`TYPING_INDICATOR_TTL`].
+    pub(crate) fn prune_expired_typing(&mut self) {
+        let now = Instant::now();
+        self.typing_users
+            .retain(|_, seen_at| now.saturating_duration_since(*seen_at) < TYPING_INDICATOR_TTL);
+    }
+
+    /// Returns `true` if enough time has passed to broadcast another `client-user_typing` event.
+    pub(crate) fn should_emit_local_typing(&mut self) -> bool {
+        let now = Instant::now();
+        let ready = self
+            .last_typing_sent
+            .is_none_or(|prev| now.saturating_duration_since(prev) >= TYPING_SEND_THROTTLE);
+        if ready {
+            self.last_typing_sent = Some(now);
+        }
+        ready
+    }
+
+    /// Returns a formatted localized typing status string if anyone is typing in the active channel.
+    #[must_use]
+    pub(crate) fn typing_banner(&self) -> Option<String> {
+        let now = Instant::now();
+        let mut names: Vec<String> = self
+            .typing_users
+            .iter()
+            .filter(|(_, seen_at)| now.saturating_duration_since(**seen_at) < TYPING_INDICATOR_TTL)
+            .map(|(uid, _)| {
+                self.users.get(uid).map_or_else(
+                    || t!("messages.unknown_author").into_owned(),
+                    |user| user.display_label().to_owned(),
+                )
+            })
+            .collect();
+        names.sort();
+        names.dedup();
+
+        match names.as_slice() {
+            [] => None,
+            [one] => Some(t!("typing.single", name = one.as_str()).into_owned()),
+            [first, second] => Some(
+                t!(
+                    "typing.pair",
+                    first = first.as_str(),
+                    second = second.as_str()
+                )
+                .into_owned(),
+            ),
+            many => Some(t!("typing.many", count = many.len()).into_owned()),
+        }
+    }
+}
+
+fn next_pagination_state(page: &PostList, buffered_len: usize) -> PaginationState {
+    if page.order.is_empty() || buffered_len >= MAX_CHANNEL_POSTS_BUFFER {
+        return PaginationState::Exhausted;
+    }
+    if page.prev_post_id.is_some() || page.order.len() >= usize::from(POSTS_PAGE_SIZE) {
+        PaginationState::HasMore
+    } else {
+        PaginationState::Exhausted
+    }
+}
+
+fn merge_posts_into_buffer(buffer: &mut Vec<Post>, incoming: Vec<Post>) {
+    for post in incoming {
+        if let Some(existing) = buffer.iter_mut().find(|p| p.id == post.id) {
+            *existing = post;
+        } else {
+            buffer.push(post);
+        }
+    }
+    buffer.sort_by_key(|post| post.create_at);
+    if buffer.len() > MAX_CHANNEL_POSTS_BUFFER {
+        let excess = buffer.len() - MAX_CHANNEL_POSTS_BUFFER;
+        buffer.drain(..excess);
+    }
+}

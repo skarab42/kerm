@@ -1,0 +1,171 @@
+//! Composer submission and IRC slash-command execution.
+
+use rust_i18n::t;
+
+use super::{Effect, workspace::open_selected_channel};
+use crate::{
+    command::{ParsedInput, SlashCommand, parse_input},
+    state::{AppState, FocusPane, LoadStatus, Overlay},
+    theme::ThemePreset,
+};
+
+pub(super) fn submit_composer_message(state: &mut AppState) -> Vec<Effect> {
+    let raw = state.composer.lines().join("\n");
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+    state.input_history.push(trimmed.to_owned());
+    state.clear_composer();
+    state.clear_banner();
+
+    match parse_input(trimmed) {
+        ParsedInput::Message(message) => send_chat_message(state, message),
+        ParsedInput::Command(cmd) => execute_slash_command(state, cmd),
+        ParsedInput::UnknownCommand(cmd) => {
+            state.set_error(t!("cmd.unknown", cmd = cmd.as_str()).into_owned());
+            Vec::new()
+        }
+    }
+}
+
+fn send_chat_message(state: &mut AppState, message: String) -> Vec<Effect> {
+    let Some(channel_id) = state.active_channel_id else {
+        return Vec::new();
+    };
+    let Some(server) = state.active_server() else {
+        return Vec::new();
+    };
+    let subdomain = server.name.clone();
+    state.scroll_from_bottom = 0;
+
+    vec![Effect::SendMessage {
+        subdomain,
+        channel_id,
+        message,
+    }]
+}
+
+fn execute_slash_command(state: &mut AppState, cmd: SlashCommand) -> Vec<Effect> {
+    match cmd {
+        SlashCommand::Join(arg) => cmd_join(state, arg),
+        SlashCommand::Msg { target, text } => cmd_msg(state, target, text),
+        SlashCommand::Me(arg) => cmd_me(state, arg),
+        SlashCommand::Workspace(arg) => cmd_workspace(state, arg),
+        SlashCommand::Theme(arg) => cmd_theme(state, arg),
+        SlashCommand::Clear => {
+            state.clear_local_posts();
+            state.set_info(t!("cmd.cleared").into_owned());
+            Vec::new()
+        }
+        SlashCommand::Help => {
+            state.overlay = Overlay::Help;
+            state.sync_composer_focus();
+            Vec::new()
+        }
+        SlashCommand::Quit => {
+            state.should_quit = true;
+            Vec::new()
+        }
+    }
+}
+
+fn cmd_join(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {
+    let Some(query) = arg else {
+        state.set_error(t!("cmd.join_usage").into_owned());
+        return Vec::new();
+    };
+    let Some(channel_id) = state.find_channel_by_query(&query) else {
+        state.set_error(t!("cmd.join_not_found", query = query.as_str()).into_owned());
+        return Vec::new();
+    };
+    state.select_channel_by_id(channel_id);
+    state.focus = FocusPane::Composer;
+    state.sync_composer_focus();
+    open_selected_channel(state)
+}
+
+fn cmd_msg(state: &mut AppState, target: Option<String>, text: Option<String>) -> Vec<Effect> {
+    let Some(user) = target else {
+        state.set_error(t!("cmd.msg_usage").into_owned());
+        return Vec::new();
+    };
+    let Some(dm_id) = state.find_dm_by_user(&user) else {
+        state.set_error(t!("cmd.msg_not_found", user = user.as_str()).into_owned());
+        return Vec::new();
+    };
+    state.select_channel_by_id(dm_id);
+    state.focus = FocusPane::Composer;
+    state.sync_composer_focus();
+    let mut effects = open_selected_channel(state);
+    if let (Some(message), Some(server)) = (text, state.active_server()) {
+        effects.push(Effect::SendMessage {
+            subdomain: server.name.clone(),
+            channel_id: dm_id,
+            message,
+        });
+    }
+    effects
+}
+
+fn cmd_me(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {
+    let Some(action) = arg else {
+        state.set_error(t!("cmd.me_usage").into_owned());
+        return Vec::new();
+    };
+    send_chat_message(state, format!("_{action}_"))
+}
+
+fn cmd_workspace(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {
+    let Some(query) = arg else {
+        let list = state
+            .servers
+            .iter()
+            .enumerate()
+            .map(|(idx, srv)| {
+                let marker = if idx == state.active_server_idx {
+                    "*"
+                } else {
+                    ""
+                };
+                format!("{marker}{} ({})", srv.name.as_str(), srv.display_name)
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        state.set_info(t!("cmd.ws_list", list = list.as_str()).into_owned());
+        return Vec::new();
+    };
+
+    let Some(target) = state.find_server_by_query(&query) else {
+        state.set_error(t!("cmd.ws_not_found", query = query.as_str()).into_owned());
+        return Vec::new();
+    };
+    let subdomain = target.name.clone();
+    let display_name = target.display_name.clone();
+    if state
+        .active_server()
+        .is_some_and(|active| active.name == subdomain)
+    {
+        state.set_info(t!("cmd.ws_already_active", name = display_name.as_str()).into_owned());
+        return Vec::new();
+    }
+
+    state.load_status = LoadStatus::LoadingWorkspace;
+    state.clear_local_posts();
+    state.set_info(t!("cmd.ws_switching", name = display_name.as_str()).into_owned());
+    vec![Effect::SwitchWorkspace { subdomain }]
+}
+
+fn cmd_theme(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {
+    let Some(name) = arg else {
+        state.set_info(t!("cmd.theme_current", current = state.theme_preset.as_str()).into_owned());
+        return Vec::new();
+    };
+    let Some(preset) = ThemePreset::parse_name(&name) else {
+        state.set_error(t!("cmd.theme_unknown", theme = name.as_str()).into_owned());
+        return Vec::new();
+    };
+    state.apply_theme(preset);
+    state.set_info(t!("cmd.theme_switched", theme = preset.as_str()).into_owned());
+    vec![Effect::SaveTheme(preset)]
+}
