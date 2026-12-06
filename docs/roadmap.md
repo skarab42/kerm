@@ -3,7 +3,7 @@
 ## Current Status
 
 - **Phase:** M3 Complete (v0.1 Chat MVP) → Ready for **M4 — Post-MVP & Polish**
-- **Done:** Documentation, M0 workspace + i18n, M1 `kchat-api`, M2 `kchat-realtime`, and M3 `kirck` TUI v0.1 (M3.1 shell + onboarding + themes, M3.2 composer + Pusher real-time + read receipts + typing, M3.3 slash commands + Quick Switcher + history + Tab autocomplete, M3.4 focus indicators + upward pagination buffer + reconnect resync + DM/private headers & narrow resize), plus repository module splitting and audit hardening.
+- **Done:** Documentation, M0 workspace + i18n, M1 `kchat-api`, M2 `kchat-realtime`, and M3 `kirck` TUI v0.1 (M3.1 shell + onboarding + themes, M3.2 composer + Pusher real-time + read receipts + typing, M3.3 slash commands + Quick Switcher + history + Tab autocomplete, M3.4 focus indicators + upward pagination buffer + reconnect resync + DM/private headers + narrow resize + cross-platform mouse support), plus repository module splitting and audit hardening.
 - **Next:** **M4 — Post-MVP & Polish**.
 
 ---
@@ -44,7 +44,7 @@ Delivered in four live-testable vertical slices:
   - `/join`, `/msg`, `/me`, `/ws`, `/theme`, `/clear`, `/help` (`/?`, localized modal), `/quit` (`/q`), `//` escape, and unknown-command protection.
   - `Ctrl+K` centered Quick Switcher modal with live channel/DM filtering and unread/mention badges.
 - **M3.4 — v0.1 Polish *(Done)*:**
-  - Cross-terminal focus indicators (`━` / `┃`), upward history pagination (`before` cursor + bounded 500-post buffer + quiet `has_limitation` top notice), Pusher reconnect resync, consistent public/private/DM headers, and narrow terminal resize handling.
+  - Cross-terminal focus indicators (`━` / `┃`), upward history pagination (`before` cursor + bounded 500-post buffer + quiet `has_limitation` top notice), Pusher reconnect resync, consistent public/private/DM headers, narrow terminal resize handling, and cross-platform mouse support (focus, channel selection, scrolling, modals).
 
 ---
 
@@ -55,6 +55,10 @@ Items intentionally deferred to keep v0.1 KISS:
 - **Threads:** Dedicated thread panel or view, `get_post_thread`, `list_unread_threads`, `mark_thread_read`, replying in threads.
 - **Message Actions:** Edit/delete own posts, emoji reactions (`add_reaction` / `remove_reaction`).
 - **Discovery & Search:** Global message search (`POST /api/v4/teams/:teamId/posts/search`), saved/flagged posts.
+- **New DM & User Search *(API Investigation)*:** Investigate kChat user-search and direct-channel creation endpoints so `/msg <user>` can start conversations with workspace users who do not yet have an existing DM.
+- **Composer Autocomplete & Command UX *(Spike)*:** Modern shell-style ghost-text inline completion + fuzzy `Tab` candidate selection, and design which commands should open a dedicated modal (e.g. `/theme`, possibly `/ws`) vs stay inline (`/join`, `/msg`).
 - **Presence & Status:** Switch own status (`online` / `away` / `dnd`).
 - **Credentials & Config:** Migrate token storage from `<config_dir>/.env` to OS keychain (`keyring`) — note: on macOS, ensure proper binary code-signing / Keychain ACL handling so users are not repeatedly prompted for their password.
+- **Themes UX:** Interactive `/theme` modal picker with live preview (`Tab`/`↑`/`↓` + mouse), automatic revert on cancel (`Esc`), and custom `.toml` user theme files.
+- **Cross-Platform Verification:** Dedicated verification pass on Windows, macOS, and Linux (paths, terminal rendering, mouse/paste, local timezone, CI matrix).
 - **Rich Media:** Open attachments/links in browser, optional terminal image protocol support (`ratatui-image`).
