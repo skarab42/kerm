@@ -25,6 +25,7 @@ Operational standards and architectural guardrails for developers and AI coding 
 - **Modern Module Layout:** Use `module.rs` + `module/submodule.rs`. Legacy `mod.rs` files are forbidden (`clippy::mod_module_files = "deny"`).
 - **`lib.rs` Hygiene:** Keep `lib.rs` limited to crate docs, module declarations, and intentional public re-exports—no business logic.
 - **Zero Panics in Production:** `unwrap_used`, `expect_used`, `panic`, `todo`, and `unimplemented` are denied workspace-wide. Use `thiserror` in libraries and `color-eyre` in the binary.
+- **Internationalization (i18n):** Libraries (`kchat-api`, `kchat-realtime`) are strictly locale-agnostic. In `crates/kirck`, never hardcode user-facing strings—all UI copy, command help, status text, and user-facing errors must use `rust_i18n::t!(...)` with keys kept in sync across `crates/kirck/locales/en.toml` and `fr.toml`.
 - **Logging in TUI:** Never write logs to `stdout`/`stderr` while the alternate screen is active; route `tracing` output to a log file via `tracing-appender`.
 
 ---

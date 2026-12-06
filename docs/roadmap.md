@@ -12,7 +12,7 @@
 
 - Updated local Rust toolchain (`stable` 1.100.1, `nightly` 1.102.0) and pinned `rust-toolchain.toml` (`rustfmt`, `clippy`).
 - Configured `.cargo/config.toml` (`global-min-publish-age = "7 days"`, `lint`, `lint-ci`, `format`, `format-ci` aliases), root `Cargo.toml`, `clippy.toml`, `rustfmt.toml`, `deny.toml`, `.gitignore`, `.gitattributes`, and `.editorconfig`.
-- Bootstrapped `crates/kchat-api`, `crates/kchat-realtime`, and `crates/kirck` with all verification gates green.
+- Bootstrapped `crates/kchat-api`, `crates/kchat-realtime`, and `crates/kirck` (including `rust-i18n` + `sys-locale` `en`/`fr` scaffolding with key-parity tests) with all verification gates green.
 
 ---
 

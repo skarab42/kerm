@@ -81,6 +81,7 @@ Typed directly in the bottom composer:
 - **Primary auth:** `IK_API_TOKEN` environment variable (optionally `--token` is intentionally avoided in CLI args to prevent shell-history leakage).
 - **Optional CLI flags (`clap`):**
   - `--workspace <subdomain>`: Pre-select initial workspace.
+  - `--lang <en|fr>`: Override auto-detected OS UI language (defaults to OS locale via `sys-locale`, fallback `en`).
   - `--log-file <path>`: Override debug log path (defaults to OS cache/temp dir).
   - `--log-level <level>`: `error` | `warn` | `info` | `debug` (default `info`).
 - **Read receipts:** Send `POST /api/v4/channels/members/me/view` when opening a channel or receiving a new message while scrolled to the bottom of the active channel (deduplicated per channel/latest timestamp).

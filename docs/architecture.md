@@ -67,6 +67,7 @@ The TUI follows **The Elm Architecture (TEA)** over `tokio`:
 | Serialization | `serde` + `serde_json` | Paired with small custom deserializers for Infomaniak PHP quirks. |
 | Dates & timestamps | `time` | Formatting `[HH:MM]` and date separators without `chrono` pitfalls. |
 | CLI parsing | `clap` (`derive`) | Flags, env-var binding (`IK_API_TOKEN`), help output. |
+| Internationalization | `rust-i18n` + `sys-locale` | Compile-time TOML translations (`en`, `fr`) embedded in `kirck` only; libraries stay locale-agnostic. |
 | Error handling | `thiserror` (libs) / `color-eyre` (bin) | Typed library errors, clean panic/error reports in CLI. |
 | Logging | `tracing` + `tracing-appender` | Writes structured logs to file (never stdout/stderr in TUI). |
 

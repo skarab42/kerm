@@ -61,6 +61,8 @@ semicolon_if_nothing_returned = "deny"
 unnecessary_wraps = "deny"
 # Crate version deduplication is strictly enforced by cargo-deny.
 multiple_crate_versions = { level = "allow", priority = 1 }
+# Conflicts directly with rustc::unreachable_pub in private modules of binary crates.
+redundant_pub_crate = { level = "allow", priority = 1 }
 
 [workspace.dependencies]
 # Internal workspace crates
@@ -69,6 +71,10 @@ kchat-api = { path = "crates/kchat-api", version = "0.1.0" }
 # Error handling
 color-eyre = "0.6"
 thiserror = "2.0"
+
+# Internationalization
+rust-i18n = "4"
+sys-locale = "0.3"
 
 [profile.dev]
 overflow-checks = true

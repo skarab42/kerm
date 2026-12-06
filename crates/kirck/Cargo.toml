@@ -12,3 +12,5 @@ workspace = true
 
 [dependencies]
 color-eyre.workspace = true
+rust-i18n.workspace = true
+sys-locale.workspace = true
