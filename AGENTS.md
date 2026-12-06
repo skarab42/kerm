@@ -1,0 +1,54 @@
+# kirck — Engineering & Agent Guidelines
+
+Operational standards and architectural guardrails for developers and AI coding agents.
+
+---
+
+## 1. Development Posture
+
+- **Pre-1.0 Active Development:** Zero backwards-compatibility constraints. Prefer clean refactors across all callers over compatibility shims, wrappers, or adapter glue.
+- **Reuse Over Reinvention:** Always adopt mature, well-maintained crates over hand-rolling solved problems (Markdown rendering, text areas, scroll views, emoji lookup, dates, HTTP/WS transport). Only build custom code for `kirck`'s actual domain (Infomaniak kChat quirks, Pusher v7 protocol glue, TUI state/UX).
+- **KISS, DRY & SRP:** Keep production functions `<= 50` code lines (enforced via `clippy.toml`), cognitive complexity `<= 10`, and arguments `<= 5`. Split modules around coherent responsibilities rather than mechanical line-splitting.
+- **Single Source of Truth for Docs:** Keep project knowledge in `docs/` with zero duplication across files. Never duplicate Git commit history inside documentation; keep `docs/roadmap.md` focused on current state and remaining work.
+- **Standalone Project:** All API contracts, protocol details, and fixtures must live inside this repository. Never depend on external local repositories at build, test, or runtime.
+- **Fix Lints Over Silencing:** Bare `#[allow(...)]` is denied. Any justified suppression must use `#[expect(<lint>, reason = "...")]`.
+- **Immutable Quality Guardrails:** Never relax lints, Clippy thresholds, `deny.toml` rules, or supply-chain cooldowns to make checks pass. Adapt the code to the standards.
+- **Token & Secret Hygiene:** Never log, print, serialize into error messages, or commit `IK_API_TOKEN` or Pusher channel auth signatures.
+- **Git Staging Discipline:** Never run `git add`, `git reset`, or `git restore --staged` unless explicitly instructed by the user.
+
+---
+
+## 2. Rust & Workspace Invariants
+
+- **Edition & Resolver:** Rust Edition `2024`, Cargo `resolver = "3"`.
+- **Supply-Chain Cooldown:** `.cargo/config.toml` enforces `global-min-publish-age = "7 days"` (Rust 1.100+). Only bypass with `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow` for urgent CVE fixes.
+- **Modern Module Layout:** Use `module.rs` + `module/submodule.rs`. Legacy `mod.rs` files are forbidden (`clippy::mod_module_files = "deny"`).
+- **`lib.rs` Hygiene:** Keep `lib.rs` limited to crate docs, module declarations, and intentional public re-exports—no business logic.
+- **Zero Panics in Production:** `unwrap_used`, `expect_used`, `panic`, `todo`, and `unimplemented` are denied workspace-wide. Use `thiserror` in libraries and `color-eyre` in the binary.
+- **Logging in TUI:** Never write logs to `stdout`/`stderr` while the alternate screen is active; route `tracing` output to a log file via `tracing-appender`.
+
+---
+
+## 3. Verification Gates (Definition of Done)
+
+Once M0 is bootstrapped, every change must pass:
+
+```powershell
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+cargo test --workspace --locked
+cargo deny check
+```
+
+---
+
+## 4. Documentation Map (Read On Demand)
+
+Consult only the document relevant to your current task:
+
+| Scope | Document |
+| --- | --- |
+| Current progress & next milestones | [`docs/roadmap.md`](docs/roadmap.md) |
+| Workspace crates, TEA architecture & crate choices | [`docs/architecture.md`](docs/architecture.md) |
+| Infomaniak kChat REST API & Pusher v7 protocol | [`docs/kchat-api.md`](docs/kchat-api.md) |
+| v0.1 TUI layout, commands & keybindings | [`docs/ux-v0.1.md`](docs/ux-v0.1.md) |
