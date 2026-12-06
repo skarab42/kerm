@@ -1,0 +1,20 @@
+cognitive-complexity-threshold = 10
+type-complexity-threshold = 200
+too-many-arguments-threshold = 5
+too-many-lines-threshold = 50
+warn-on-all-wildcard-imports = true
+doc-valid-idents = [
+    "kChat",
+    "kSuite",
+    "Infomaniak",
+    "WebSocket",
+    "WebSockets",
+    "Pusher",
+    "Ratatui",
+    "Markdown",
+    "UUID",
+    "UUIDs",
+    "IRC",
+    "TUI",
+    "CLI",
+]
