@@ -50,9 +50,14 @@ pub(crate) fn draw(frame: &mut Frame<'_>, state: &AppState) {
         .split(root[0]);
 
     sidebar::render(frame, columns[0], state);
-    render_vertical_divider(frame, columns[1], &state.theme);
+    render_vertical_divider(
+        frame,
+        columns[1],
+        &state.theme,
+        state.focus == FocusPane::Sidebar,
+    );
     render_chat_column(frame, columns[2], state);
-    render_horizontal_divider(frame, root[1], &state.theme);
+    render_horizontal_divider(frame, root[1], &state.theme, false);
     render_status_strip(frame, root[2], state);
     render_help_bar(frame, root[4], state);
     overlays::render(frame, frame.area(), state);
@@ -101,13 +106,14 @@ fn render_chat_column(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         render_completion_strip(frame, sections[3], state, &completions);
     }
     if let Some(typing) = typing_text {
-        let line = Line::from(Span::styled(
-            format!("  {typing}"),
-            Style::default().fg(state.theme.text_muted),
-        ));
-        frame.render_widget(Paragraph::new(line), sections[4]);
+        let style = Style::default().fg(state.theme.text_muted);
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled(format!("  {typing}"), style))),
+            sections[4],
+        );
     }
-    render_horizontal_divider(frame, sections[5], &state.theme);
+    let composer_focused = state.focus == FocusPane::Composer;
+    render_horizontal_divider(frame, sections[5], &state.theme, composer_focused);
     render_composer(frame, sections[6], state);
 }
 
@@ -162,42 +168,33 @@ fn build_banner_toast(banner: &Banner, theme: &Theme) -> Paragraph<'static> {
 }
 
 fn render_composer(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let focused = state.focus == FocusPane::Composer;
-    let gutter_color = if focused {
-        state.theme.accent
-    } else {
-        state.theme.border_inactive
-    };
-
     let cols = Layout::default()
         .direction(Direction::Horizontal)
-        .constraints([Constraint::Length(4), Constraint::Min(10)])
+        .constraints([Constraint::Length(2), Constraint::Min(10)])
         .split(area);
-
-    let gutter_lines: Vec<Line<'static>> = (0..area.height)
-        .map(|_| {
-            Line::from(Span::styled(
-                "  ┃ ",
-                Style::default()
-                    .fg(gutter_color)
-                    .add_modifier(Modifier::BOLD),
-            ))
-        })
-        .collect();
-    frame.render_widget(Paragraph::new(gutter_lines), cols[0]);
     frame.render_widget(&state.composer, cols[1]);
 }
 
-fn render_vertical_divider(frame: &mut Frame<'_>, area: Rect, theme: &Theme) {
+fn render_vertical_divider(frame: &mut Frame<'_>, area: Rect, theme: &Theme, focused: bool) {
+    let (ch, color) = if focused {
+        ("┃", theme.accent)
+    } else {
+        ("│", theme.divider)
+    };
     let lines: Vec<Line<'static>> = (0..area.height)
-        .map(|_| Line::from(Span::styled("│", Style::default().fg(theme.divider))))
+        .map(|_| Line::from(Span::styled(ch, Style::default().fg(color))))
         .collect();
     frame.render_widget(Paragraph::new(lines), area);
 }
 
-fn render_horizontal_divider(frame: &mut Frame<'_>, area: Rect, theme: &Theme) {
-    let rule = "─".repeat(usize::from(area.width));
-    let line = Line::from(Span::styled(rule, Style::default().fg(theme.divider)));
+fn render_horizontal_divider(frame: &mut Frame<'_>, area: Rect, theme: &Theme, focused: bool) {
+    let (ch, color) = if focused {
+        ("━", theme.accent)
+    } else {
+        ("─", theme.divider)
+    };
+    let rule = ch.repeat(usize::from(area.width));
+    let line = Line::from(Span::styled(rule, Style::default().fg(color)));
     frame.render_widget(Paragraph::new(line), area);
 }
 
@@ -418,6 +415,27 @@ mod tests {
         let sw_out = render_to_string(&state, 80, 24)?;
         assert!(sw_out.contains("Quick Switcher"));
         assert!(sw_out.contains("General"));
+        Ok(())
+    }
+
+    #[test]
+    fn messages_focus_highlights_header_rule_and_scrollbar()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut state = AppState::new(ThemePreset::Charm);
+        let ch: Channel = serde_json::from_str(
+            r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"General","name":"general"}"#,
+        )?;
+        let ch_id = ch.id;
+        state.channels = vec![ch];
+        state.active_channel_id = Some(ch_id);
+        state.load_status = LoadStatus::Ready;
+        state.rebuild_sidebar();
+        state.posts = vec![make_post(1, ch_id, "hello", 1_765_026_000_000)?];
+        state.posts_revision = 2;
+
+        state.focus = FocusPane::Messages;
+        let out = render_to_string(&state, 80, 24)?;
+        assert!(out.contains('━'));
         Ok(())
     }
 }

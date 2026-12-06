@@ -25,50 +25,54 @@ const AUTHOR_GROUP_WINDOW_MS: u64 = 5 * 60 * 1_000;
 /// Renders the clean channel header + thin bottom rule into `area`.
 pub(crate) fn render_header(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let focused = state.focus == FocusPane::Messages;
-    let title_style = if focused {
-        Style::default()
-            .fg(state.theme.accent)
-            .add_modifier(Modifier::BOLD)
+    let header_line = build_header_line(state, focused);
+    let (rule_ch, rule_color) = if focused {
+        ("━", state.theme.accent)
     } else {
-        Style::default()
-            .fg(state.theme.text)
-            .add_modifier(Modifier::BOLD)
+        ("─", state.theme.divider)
     };
-
-    let header_line = state.active_channel().map_or_else(
-        || {
-            Line::from(Span::styled(
-                format!("  {}", t!("messages.title")),
-                title_style,
-            ))
-        },
-        |entry| {
-            let label = sanitize_terminal_text(&entry.label);
-            let mut spans = vec![Span::styled(format!("  # {label}"), title_style)];
-            if let Some(topic) = entry
-                .channel
-                .header
-                .as_deref()
-                .or(entry.channel.purpose.as_deref())
-                .map(sanitize_terminal_text)
-                .map(|s| s.trim().to_owned())
-                .filter(|s| !s.is_empty())
-            {
-                spans.push(Span::styled(
-                    format!("   {topic}"),
-                    Style::default().fg(state.theme.text_muted),
-                ));
-            }
-            Line::from(spans)
-        },
-    );
-
-    let rule = "─".repeat(usize::from(area.width));
+    let rule = rule_ch.repeat(usize::from(area.width));
     let lines = vec![
         header_line,
-        Line::from(Span::styled(rule, Style::default().fg(state.theme.divider))),
+        Line::from(Span::styled(rule, Style::default().fg(rule_color))),
     ];
     frame.render_widget(Paragraph::new(lines), area);
+}
+
+fn build_header_line(state: &AppState, focused: bool) -> Line<'static> {
+    let title_color = if focused {
+        state.theme.accent
+    } else {
+        state.theme.text
+    };
+    let title_style = Style::default()
+        .fg(title_color)
+        .add_modifier(Modifier::BOLD);
+
+    let Some(entry) = state.active_channel() else {
+        return Line::from(Span::styled(
+            format!("  {}", t!("messages.title")),
+            title_style,
+        ));
+    };
+
+    let label = sanitize_terminal_text(&entry.label);
+    let mut spans = vec![Span::styled(format!("  # {label}"), title_style)];
+    if let Some(topic) = entry
+        .channel
+        .header
+        .as_deref()
+        .or(entry.channel.purpose.as_deref())
+        .map(sanitize_terminal_text)
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+    {
+        spans.push(Span::styled(
+            format!("   {topic}"),
+            Style::default().fg(state.theme.text_muted),
+        ));
+    }
+    Line::from(spans)
 }
 
 /// Renders the frameless author-grouped message stream into `area`.
