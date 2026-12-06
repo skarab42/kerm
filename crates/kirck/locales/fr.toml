@@ -38,16 +38,22 @@ unknown_author = "inconnu"
 
 [composer]
 title = "Message"
-readonly_hint = "Aperçu lecture seule (M3.1) — l'envoi arrive en M3.2"
+placeholder = "Écrire dans #%{channel}..."
+placeholder_empty = "Sélectionne un canal pour écrire..."
 
 [status]
-readonly = "LECTURE SEULE"
+live = "EN DIRECT"
+connecting = "CONNEXION"
+reconnecting = "RECONNEXION"
+offline = "HORS LIGNE"
 messages_count = "%{count} msgs"
 
 [help]
 focus = "Focus"
 nav = "Naviguer"
 open = "Ouvrir"
+send = "Envoyer"
+newline = "Ligne"
 scroll = "Défiler"
 switch = "Changer"
 quit = "Quitter"

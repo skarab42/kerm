@@ -38,16 +38,22 @@ unknown_author = "unknown"
 
 [composer]
 title = "Message"
-readonly_hint = "Read-only preview (M3.1) — live sending arrives in M3.2"
+placeholder = "Message #%{channel}..."
+placeholder_empty = "Select a channel to send messages..."
 
 [status]
-readonly = "READ-ONLY"
+live = "LIVE"
+connecting = "CONNECTING"
+reconnecting = "RECONNECTING"
+offline = "OFFLINE"
 messages_count = "%{count} msgs"
 
 [help]
 focus = "Focus"
 nav = "Navigate"
 open = "Open"
+send = "Send"
+newline = "New line"
 scroll = "Scroll"
 switch = "Switch"
 quit = "Quit"

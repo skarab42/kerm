@@ -2,9 +2,9 @@
 
 ## Current Status
 
-- **Phase:** M3.1 Complete → Ready for M3.2
-- **Done:** Documentation, M0 workspace + i18n, M1 `kchat-api`, M2 `kchat-realtime`, and M3.1 Charm TUI shell (onboarding, `config.toml` + `.env` persistence, `charm`/`tokyo`/`retro` themes, live read-only chat).
-- **Next:** **M3.2 — Active Composer, Pusher Real-Time & Read Receipts** (live message sending, `kchat-realtime` WebSocket updates, `[● LIVE]` status indicator, deduplicated `view_channel` read receipts).
+- **Phase:** M3.2 Complete → Ready for M3.3
+- **Done:** Documentation, M0 workspace + i18n, M1 `kchat-api`, M2 `kchat-realtime`, M3.1 Charm TUI shell + onboarding + themes, and M3.2 active composer + Pusher v7 real-time + `view_channel` read receipts.
+- **Next:** **M3.3 — IRC Slash Commands, Quick Switcher & UX Polish** (`/join`, `/msg`, `/me`, `/ws`, `/clear`, `/help`, `/quit`, `Ctrl+K` quick switcher, subtle connection dot, typing indicators).
 
 ---
 
@@ -37,11 +37,10 @@ Delivered in four live-testable vertical slices:
 - **M3.1 — Shell TUI, Themes & Live Read-Only View *(Done)*:**
   - CLI (`clap`: `--workspace`, `--theme`, `--lang`, `--log-file`, `--log-level`), `tracing-appender` file logging, Charm onboarding screen with live auth diagnostics, and `<config_dir>/config.toml` + `.env` persistence (`directories`, `toml`, `dotenvy`).
   - Semantic `Theme` system (`charm`, `tokyo`, `retro` — zero hardcoded widget colors) and frameless Charm layout (pill header, author-grouped messages with `tui-markdown` + `emojis`, dismissible error toast, keycap help bar).
-- **M3.2 — Active Composer, Pusher Real-Time & Read Receipts *(Next)*:**
-  - `ratatui-textarea` composer (`Enter` sends via `POST /api/v4/posts`, `Alt`/`Shift+Enter` inserts newline).
-  - Wire `kchat-realtime::run_session` for live incoming posts, channel/unread refreshes, presence updates, and `[WS: ●]` status indicator.
-  - Deduplicated `view_channel` read receipts when at the bottom of the active channel.
-- **M3.3 — IRC Slash Commands & Quick Switcher *(Planned)*:**
+- **M3.2 — Active Composer, Pusher Real-Time & Read Receipts *(Done)*:**
+  - Wired `ratatui-textarea` multi-line composer (`Enter` sends via `POST /api/v4/posts`, `Shift`/`Alt+Enter` inserts newline, bracketed paste).
+  - Wired `kchat-realtime::run_session` for live incoming posts, channel/unread refreshes, presence updates, and deduplicated `view_channel` read receipts.
+- **M3.3 — IRC Slash Commands & Quick Switcher *(Next)*:**
   - `/join`, `/msg`, `/me`, `/ws`, `/clear`, `/help` (localized overlay), `/quit`.
   - `Ctrl+K` quick channel/DM filter switcher.
 - **M3.4 — v0.1 Polish *(Planned)*:**

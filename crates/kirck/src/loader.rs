@@ -5,8 +5,8 @@ use std::collections::{HashMap, HashSet};
 use kchat_api::{
     ChannelPostsQuery, KchatClient, Subdomain,
     models::{
-        channel::{Channel, ChannelType},
-        post::PostList,
+        channel::{Channel, ChannelMember, ChannelType},
+        post::{CreatePostRequest, Post, PostList},
         server::Server,
         user::{PresenceState, User},
     },
@@ -118,6 +118,68 @@ pub(crate) async fn load_channel_posts(
     );
 
     Ok((post_list, users))
+}
+
+/// Sends a new chat message (`POST /api/v4/posts`).
+pub(crate) async fn send_post(
+    api: &KchatClient,
+    subdomain: &Subdomain,
+    channel_id: Uuid,
+    message: String,
+) -> Result<Post, String> {
+    let request = CreatePostRequest {
+        channel_id,
+        message,
+        root_id: None,
+    };
+    let post = api
+        .create_post(subdomain, &request)
+        .await
+        .map_err(|err| log_and_format_error("create_post", &err))?;
+    info!(%channel_id, post_id = %post.id, "post sent");
+    Ok(post)
+}
+
+/// Refreshes workspace channels and channel memberships (unread counts) after a Pusher event.
+pub(crate) async fn refresh_channels(
+    api: &KchatClient,
+    subdomain: &Subdomain,
+    team_id: Uuid,
+) -> Result<(Vec<Channel>, Vec<ChannelMember>), String> {
+    tokio::try_join!(
+        api.list_team_channels(subdomain, team_id),
+        api.list_channel_members(subdomain, team_id),
+    )
+    .map_err(|err| log_and_format_error("refresh_channels", &err))
+}
+
+/// Refreshes presence statuses for the given user IDs.
+pub(crate) async fn refresh_statuses(
+    api: &KchatClient,
+    subdomain: &Subdomain,
+    user_ids: &[Uuid],
+) -> Result<HashMap<Uuid, PresenceState>, String> {
+    let list = api
+        .get_user_statuses_by_ids(subdomain, user_ids)
+        .await
+        .map_err(|err| log_and_format_error("refresh_statuses", &err))?;
+    Ok(list
+        .into_iter()
+        .map(|entry| (entry.user_id, entry.status))
+        .collect())
+}
+
+/// Sends a read receipt (`POST /api/v4/channels/members/me/view`).
+pub(crate) async fn mark_channel_viewed(
+    api: &KchatClient,
+    subdomain: &Subdomain,
+    channel_id: Uuid,
+) -> Result<(), String> {
+    api.view_channel(subdomain, channel_id, None)
+        .await
+        .map_err(|err| log_and_format_error("view_channel", &err))?;
+    info!(%channel_id, "channel marked viewed");
+    Ok(())
 }
 
 fn pick_server_index(servers: &[Server], preferred: Option<&str>) -> usize {

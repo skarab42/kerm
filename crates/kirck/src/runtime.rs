@@ -1,4 +1,4 @@
-//! Async TEA runtime loop connecting terminal events, `kchat-api`, config store, and Ratatui.
+//! Async TEA runtime loop connecting terminal events, `kchat-api`, `kchat-realtime`, and Ratatui.
 
 use std::{collections::HashSet, io::stdout};
 
@@ -9,27 +9,41 @@ use crossterm::{
 };
 use futures_util::StreamExt;
 use kchat_api::{BearerToken, KchatClient};
+use kchat_realtime::{PusherConfig, WorkspaceSubscription, run_session};
 use rust_i18n::t;
-use tokio::sync::mpsc;
+use tokio::{sync::mpsc, task::JoinHandle};
 use tracing::{info, warn};
 use uuid::Uuid;
 
 use crate::{
     action::{Action, Effect, reduce},
     config::{ConfigStore, UserConfig},
-    loader::{load_channel_posts, load_workspace},
+    loader::{
+        load_channel_posts, load_workspace, mark_channel_viewed, refresh_channels,
+        refresh_statuses, send_post,
+    },
     state::AppState,
     theme::Theme,
     ui,
 };
 
 const ACTION_CHANNEL_CAPACITY: usize = 64;
+const REALTIME_CHANNEL_CAPACITY: usize = 64;
 
 struct RuntimeContext {
     api: Option<KchatClient>,
     store: ConfigStore,
     user_config: UserConfig,
     tx: mpsc::Sender<Action>,
+    realtime_task: Option<JoinHandle<()>>,
+}
+
+impl Drop for RuntimeContext {
+    fn drop(&mut self) {
+        if let Some(handle) = self.realtime_task.take() {
+            handle.abort();
+        }
+    }
 }
 
 /// Runs the interactive TUI event loop (starting on onboarding if no valid token is available).
@@ -71,6 +85,7 @@ async fn run_loop(
         store,
         user_config,
         tx,
+        realtime_task: None,
     };
     let mut events = EventStream::new();
 
@@ -168,30 +183,139 @@ fn dispatch_effects(ctx: &mut RuntimeContext, state: &AppState, effects: Vec<Eff
                 raw_token,
                 save_token,
             } => handle_connect_effect(ctx, &raw_token, save_token),
+            Effect::StartRealtime(sub) => start_realtime_session(ctx, sub),
             Effect::LoadChannelPosts {
                 subdomain,
                 channel_id,
-            } => {
-                let Some(api) = ctx.api.clone() else {
-                    continue;
-                };
-                let tx = ctx.tx.clone();
-                let known = known_users.clone();
-                tokio::spawn(async move {
-                    let action =
-                        match load_channel_posts(&api, &subdomain, channel_id, &known).await {
-                            Ok((posts, users)) => Action::ChannelPostsLoaded {
-                                channel_id,
-                                posts,
-                                users,
-                            },
-                            Err(err) => Action::ApiError(err),
-                        };
-                    let _ = tx.send(action).await;
-                });
+                reset_scroll,
+            } => spawn_load_posts(ctx, subdomain, channel_id, reset_scroll, &known_users),
+            Effect::SendMessage {
+                subdomain,
+                channel_id,
+                message,
+            } => spawn_send_message(ctx, subdomain, channel_id, message),
+            Effect::RefreshChannels { subdomain, team_id } => {
+                spawn_refresh_channels(ctx, subdomain, team_id);
             }
+            Effect::RefreshStatuses {
+                subdomain,
+                user_ids,
+            } => spawn_refresh_statuses(ctx, subdomain, user_ids),
+            Effect::MarkChannelViewed {
+                subdomain,
+                channel_id,
+            } => spawn_mark_viewed(ctx, subdomain, channel_id),
         }
     }
+}
+
+fn start_realtime_session(ctx: &mut RuntimeContext, sub: WorkspaceSubscription) {
+    if let Some(handle) = ctx.realtime_task.take() {
+        handle.abort();
+    }
+    let Some(api) = ctx.api.clone() else {
+        return;
+    };
+
+    let tx_actions = ctx.tx.clone();
+    let config = PusherConfig::new(vec![sub]);
+    ctx.realtime_task = Some(tokio::spawn(async move {
+        let (rt_tx, mut rt_rx) = mpsc::channel(REALTIME_CHANNEL_CAPACITY);
+        let session_task = tokio::spawn(async move {
+            run_session(&api, &config, &rt_tx).await;
+        });
+
+        while let Some(event) = rt_rx.recv().await {
+            if tx_actions.send(Action::Realtime(event)).await.is_err() {
+                break;
+            }
+        }
+        session_task.abort();
+    }));
+}
+
+fn spawn_load_posts(
+    ctx: &RuntimeContext,
+    subdomain: kchat_api::Subdomain,
+    channel_id: Uuid,
+    reset_scroll: bool,
+    known_users: &HashSet<Uuid>,
+) {
+    let Some(api) = ctx.api.clone() else {
+        return;
+    };
+    let tx = ctx.tx.clone();
+    let known = known_users.clone();
+    tokio::spawn(async move {
+        let action = match load_channel_posts(&api, &subdomain, channel_id, &known).await {
+            Ok((posts, users)) => Action::ChannelPostsLoaded {
+                channel_id,
+                posts,
+                users,
+                reset_scroll,
+            },
+            Err(err) => Action::ApiError(err),
+        };
+        let _ = tx.send(action).await;
+    });
+}
+
+fn spawn_send_message(
+    ctx: &RuntimeContext,
+    subdomain: kchat_api::Subdomain,
+    channel_id: Uuid,
+    message: String,
+) {
+    let Some(api) = ctx.api.clone() else {
+        return;
+    };
+    let tx = ctx.tx.clone();
+    tokio::spawn(async move {
+        let action = match send_post(&api, &subdomain, channel_id, message).await {
+            Ok(post) => Action::PostSent(Box::new(post)),
+            Err(err) => Action::ApiError(err),
+        };
+        let _ = tx.send(action).await;
+    });
+}
+
+fn spawn_refresh_channels(ctx: &RuntimeContext, subdomain: kchat_api::Subdomain, team_id: Uuid) {
+    let Some(api) = ctx.api.clone() else {
+        return;
+    };
+    let tx = ctx.tx.clone();
+    tokio::spawn(async move {
+        if let Ok((channels, members)) = refresh_channels(&api, &subdomain, team_id).await {
+            let _ = tx
+                .send(Action::ChannelsRefreshed { channels, members })
+                .await;
+        }
+    });
+}
+
+fn spawn_refresh_statuses(
+    ctx: &RuntimeContext,
+    subdomain: kchat_api::Subdomain,
+    user_ids: Vec<Uuid>,
+) {
+    let Some(api) = ctx.api.clone() else {
+        return;
+    };
+    let tx = ctx.tx.clone();
+    tokio::spawn(async move {
+        if let Ok(statuses) = refresh_statuses(&api, &subdomain, &user_ids).await {
+            let _ = tx.send(Action::StatusesRefreshed(statuses)).await;
+        }
+    });
+}
+
+fn spawn_mark_viewed(ctx: &RuntimeContext, subdomain: kchat_api::Subdomain, channel_id: Uuid) {
+    let Some(api) = ctx.api.clone() else {
+        return;
+    };
+    tokio::spawn(async move {
+        let _ = mark_channel_viewed(&api, &subdomain, channel_id).await;
+    });
 }
 
 fn handle_connect_effect(ctx: &mut RuntimeContext, raw_token: &str, save_token: bool) {

@@ -7,11 +7,12 @@ use kchat_api::{
     BearerToken, Subdomain,
     models::{
         channel::{Channel, ChannelCategory, ChannelMember},
-        post::PostList,
+        post::{Post, PostList},
         server::Server,
         user::{CurrentUser, PresenceState, User},
     },
 };
+use kchat_realtime::{EventScope, RealtimeEvent, WorkspaceSubscription};
 use rust_i18n::t;
 use uuid::Uuid;
 
@@ -40,7 +41,15 @@ pub(crate) enum Action {
         channel_id: Uuid,
         posts: PostList,
         users: Vec<User>,
+        reset_scroll: bool,
     },
+    PostSent(Box<Post>),
+    ChannelsRefreshed {
+        channels: Vec<Channel>,
+        members: Vec<ChannelMember>,
+    },
+    StatusesRefreshed(HashMap<Uuid, PresenceState>),
+    Realtime(RealtimeEvent),
     AuthFailed {
         reason: String,
         env_path_display: String,
@@ -55,7 +64,26 @@ pub(crate) enum Effect {
         raw_token: String,
         save_token: bool,
     },
+    StartRealtime(WorkspaceSubscription),
     LoadChannelPosts {
+        subdomain: Subdomain,
+        channel_id: Uuid,
+        reset_scroll: bool,
+    },
+    SendMessage {
+        subdomain: Subdomain,
+        channel_id: Uuid,
+        message: String,
+    },
+    RefreshChannels {
+        subdomain: Subdomain,
+        team_id: Uuid,
+    },
+    RefreshStatuses {
+        subdomain: Subdomain,
+        user_ids: Vec<Uuid>,
+    },
+    MarkChannelViewed {
         subdomain: Subdomain,
         channel_id: Uuid,
     },
@@ -71,10 +99,27 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             channel_id,
             posts,
             users,
+            reset_scroll,
         } => {
-            state.apply_post_list(channel_id, &posts, users);
+            state.apply_post_list(channel_id, &posts, users, reset_scroll);
+            maybe_emit_read_receipt(state)
+        }
+        Action::PostSent(post) => {
+            state.upsert_post(*post);
+            maybe_emit_read_receipt(state)
+        }
+        Action::ChannelsRefreshed { channels, members } => {
+            state.channels = channels;
+            state.members = members.into_iter().map(|m| (m.channel_id, m)).collect();
+            state.rebuild_sidebar();
             Vec::new()
         }
+        Action::StatusesRefreshed(statuses) => {
+            state.statuses = statuses;
+            state.rebuild_sidebar();
+            Vec::new()
+        }
+        Action::Realtime(event) => handle_realtime(state, event),
         Action::AuthFailed {
             reason,
             env_path_display,
@@ -85,6 +130,67 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             Vec::new()
         }
     }
+}
+
+fn handle_realtime(state: &mut AppState, event: RealtimeEvent) -> Vec<Effect> {
+    match event {
+        RealtimeEvent::Connection(conn) => {
+            state.connection_state = conn;
+            Vec::new()
+        }
+        RealtimeEvent::Domain { scope, .. } => handle_realtime_scope(state, scope),
+        RealtimeEvent::Subscribed { .. } | RealtimeEvent::Warning(_) => Vec::new(),
+    }
+}
+
+fn handle_realtime_scope(state: &AppState, scope: EventScope) -> Vec<Effect> {
+    let Some(server) = state.active_server() else {
+        return Vec::new();
+    };
+    let subdomain = server.name.clone();
+    let team_id = server.team_id.unwrap_or(server.id);
+
+    match scope {
+        EventScope::Posts => {
+            let mut effects = vec![Effect::RefreshChannels {
+                subdomain: subdomain.clone(),
+                team_id,
+            }];
+            if let Some(channel_id) = state.active_channel_id {
+                effects.push(Effect::LoadChannelPosts {
+                    subdomain,
+                    channel_id,
+                    reset_scroll: false,
+                });
+            }
+            effects
+        }
+        EventScope::Channels => vec![Effect::RefreshChannels { subdomain, team_id }],
+        EventScope::Status => {
+            let user_ids: Vec<Uuid> = state.statuses.keys().copied().collect();
+            if user_ids.is_empty() {
+                Vec::new()
+            } else {
+                vec![Effect::RefreshStatuses {
+                    subdomain,
+                    user_ids,
+                }]
+            }
+        }
+    }
+}
+
+fn maybe_emit_read_receipt(state: &mut AppState) -> Vec<Effect> {
+    let Some(channel_id) = state.take_pending_read_receipt() else {
+        return Vec::new();
+    };
+    let Some(server) = state.active_server() else {
+        return Vec::new();
+    };
+    vec![Effect::MarkChannelViewed {
+        subdomain: server.name.clone(),
+        channel_id,
+    }]
 }
 
 fn handle_auth_failed(
@@ -109,18 +215,34 @@ fn handle_auth_failed(
 }
 
 fn handle_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
-    if let Screen::Onboarding(onboarding) = &mut state.screen
-        && !onboarding.verifying
-    {
-        let cleaned: String = text.chars().filter(|c| !c.is_control()).collect();
-        onboarding.token_input.push_str(cleaned.trim());
-        onboarding.error = None;
+    match &mut state.screen {
+        Screen::Onboarding(onboarding) if !onboarding.verifying => {
+            let cleaned: String = text.chars().filter(|c| !c.is_control()).collect();
+            onboarding.token_input.push_str(cleaned.trim());
+            onboarding.error = None;
+        }
+        Screen::Chat if state.focus == FocusPane::Composer => {
+            state.composer.insert_str(text);
+        }
+        _ => {}
     }
     Vec::new()
 }
 
 fn apply_workspace(state: &mut AppState, snapshot: WorkspaceSnapshot) -> Vec<Effect> {
+    let realtime_sub =
+        snapshot
+            .servers
+            .get(snapshot.active_server_idx)
+            .map(|srv| WorkspaceSubscription {
+                subdomain: srv.name.clone(),
+                team_id: srv.team_id.unwrap_or(srv.id),
+                team_user_id: snapshot.me.id,
+                ik_user_id: snapshot.me.user_id,
+            });
+
     state.screen = Screen::Chat;
+    state.focus = FocusPane::Composer;
     state.servers = snapshot.servers;
     state.active_server_idx = snapshot.active_server_idx;
     state.me = Some(snapshot.me);
@@ -141,7 +263,11 @@ fn apply_workspace(state: &mut AppState, snapshot: WorkspaceSnapshot) -> Vec<Eff
     state.error_banner = None;
     state.rebuild_sidebar();
 
-    open_selected_channel(state)
+    let mut effects = open_selected_channel(state);
+    if let Some(sub) = realtime_sub {
+        effects.push(Effect::StartRealtime(sub));
+    }
+    effects
 }
 
 fn handle_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
@@ -154,7 +280,8 @@ fn handle_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
         return handle_onboarding_key(state, key);
     }
 
-    if key.modifiers.contains(KeyModifiers::ALT) {
+    if key.modifiers.contains(KeyModifiers::ALT) && matches!(key.code, KeyCode::Up | KeyCode::Down)
+    {
         return handle_alt_key(state, key.code);
     }
 
@@ -172,10 +299,50 @@ fn handle_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
             Vec::new()
         }
         _ => match state.focus {
+            FocusPane::Composer => handle_composer_key(state, key),
             FocusPane::Sidebar => handle_sidebar_key(state, key.code),
             FocusPane::Messages => handle_messages_key(state, key.code),
         },
     }
+}
+
+fn handle_composer_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    if key.code == KeyCode::Enter {
+        let is_newline = key.modifiers.contains(KeyModifiers::SHIFT)
+            || key.modifiers.contains(KeyModifiers::ALT);
+        if is_newline {
+            state.composer.insert_newline();
+            return Vec::new();
+        }
+        return submit_composer_message(state);
+    }
+
+    state.composer.input(key);
+    Vec::new()
+}
+
+fn submit_composer_message(state: &mut AppState) -> Vec<Effect> {
+    let raw = state.composer.lines().join("\n");
+    let message = raw.trim().to_owned();
+    if message.is_empty() {
+        return Vec::new();
+    }
+    let Some(channel_id) = state.active_channel_id else {
+        return Vec::new();
+    };
+    let Some(server) = state.active_server() else {
+        return Vec::new();
+    };
+    let subdomain = server.name.clone();
+
+    state.clear_composer();
+    state.scroll_from_bottom = 0;
+
+    vec![Effect::SendMessage {
+        subdomain,
+        channel_id,
+        message,
+    }]
 }
 
 fn handle_onboarding_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
@@ -253,33 +420,37 @@ fn handle_sidebar_key(state: &mut AppState, code: KeyCode) -> Vec<Effect> {
         }
         KeyCode::Enter => {
             let effects = open_selected_channel(state);
-            state.focus = FocusPane::Messages;
+            state.focus = FocusPane::Composer;
             effects
         }
         _ => Vec::new(),
     }
 }
 
-const fn handle_messages_key(state: &mut AppState, code: KeyCode) -> Vec<Effect> {
+fn handle_messages_key(state: &mut AppState, code: KeyCode) -> Vec<Effect> {
     match code {
         KeyCode::Up | KeyCode::Char('k') => {
             state.scroll_from_bottom = state.scroll_from_bottom.saturating_add(1);
+            Vec::new()
         }
         KeyCode::Down | KeyCode::Char('j') => {
             state.scroll_from_bottom = state.scroll_from_bottom.saturating_sub(1);
+            maybe_emit_read_receipt(state)
         }
         KeyCode::PageUp => {
             state.scroll_from_bottom = state.scroll_from_bottom.saturating_add(10);
+            Vec::new()
         }
         KeyCode::PageDown => {
             state.scroll_from_bottom = state.scroll_from_bottom.saturating_sub(10);
+            maybe_emit_read_receipt(state)
         }
         KeyCode::End | KeyCode::Char('G') => {
             state.scroll_from_bottom = 0;
+            maybe_emit_read_receipt(state)
         }
-        _ => {}
+        _ => Vec::new(),
     }
-    Vec::new()
 }
 
 fn open_selected_channel(state: &mut AppState) -> Vec<Effect> {
@@ -297,10 +468,12 @@ fn open_selected_channel(state: &mut AppState) -> Vec<Effect> {
     state.scroll_from_bottom = 0;
     state.load_status = LoadStatus::LoadingMessages;
     state.error_banner = None;
+    state.sync_composer_placeholder();
 
     vec![Effect::LoadChannelPosts {
         subdomain,
         channel_id,
+        reset_scroll: true,
     }]
 }
 
@@ -326,8 +499,13 @@ mod tests {
     }
 
     #[test]
-    fn tab_cycles_focus_between_sidebar_and_messages() {
+    fn tab_cycles_focus_across_composer_sidebar_and_messages() {
         let mut state = AppState::new(Theme::from_preset(ThemePreset::Charm));
+        assert_eq!(state.focus, FocusPane::Composer);
+        reduce(
+            &mut state,
+            Action::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
+        );
         assert_eq!(state.focus, FocusPane::Sidebar);
         reduce(
             &mut state,
@@ -338,7 +516,7 @@ mod tests {
             &mut state,
             Action::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
         );
-        assert_eq!(state.focus, FocusPane::Sidebar);
+        assert_eq!(state.focus, FocusPane::Composer);
     }
 
     #[test]

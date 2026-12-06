@@ -11,6 +11,9 @@ use kchat_api::models::{
     server::Server,
     user::{CurrentUser, PresenceState, User},
 };
+use kchat_realtime::ConnectionState;
+use ratatui::style::Style;
+use ratatui_textarea::TextArea;
 use rust_i18n::t;
 use uuid::Uuid;
 
@@ -19,6 +22,7 @@ use crate::theme::Theme;
 /// Currently focused UI pane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FocusPane {
+    Composer,
     Sidebar,
     Messages,
 }
@@ -85,6 +89,7 @@ pub(crate) struct AppState {
     pub(crate) screen: Screen,
     pub(crate) focus: FocusPane,
     pub(crate) load_status: LoadStatus,
+    pub(crate) connection_state: ConnectionState,
     pub(crate) should_quit: bool,
     pub(crate) servers: Vec<Server>,
     pub(crate) active_server_idx: usize,
@@ -100,6 +105,8 @@ pub(crate) struct AppState {
     pub(crate) posts: Vec<Post>,
     pub(crate) has_limitation: bool,
     pub(crate) scroll_from_bottom: u16,
+    pub(crate) composer: TextArea<'static>,
+    pub(crate) last_viewed_post: HashMap<Uuid, Uuid>,
     pub(crate) error_banner: Option<String>,
 }
 
@@ -128,11 +135,14 @@ impl AppState {
     }
 
     fn with_screen(theme: Theme, screen: Screen, load_status: LoadStatus) -> Self {
+        let mut composer = TextArea::default();
+        configure_composer(&mut composer, &theme, None);
         Self {
             theme,
             screen,
-            focus: FocusPane::Sidebar,
+            focus: FocusPane::Composer,
             load_status,
+            connection_state: ConnectionState::Disconnected,
             should_quit: false,
             servers: Vec::new(),
             active_server_idx: 0,
@@ -148,8 +158,24 @@ impl AppState {
             posts: Vec::new(),
             has_limitation: false,
             scroll_from_bottom: 0,
+            composer,
+            last_viewed_post: HashMap::new(),
             error_banner: None,
         }
+    }
+
+    /// Resets the composer buffer while preserving theme styling and channel placeholder.
+    pub(crate) fn clear_composer(&mut self) {
+        let label = self.active_channel().map(|entry| entry.label.clone());
+        let mut fresh = TextArea::default();
+        configure_composer(&mut fresh, &self.theme, label.as_deref());
+        self.composer = fresh;
+    }
+
+    /// Refreshes the composer placeholder to match the currently active channel.
+    pub(crate) fn sync_composer_placeholder(&mut self) {
+        let label = self.active_channel().map(|entry| entry.label.clone());
+        configure_composer(&mut self.composer, &self.theme, label.as_deref());
     }
 
     /// Returns the currently active workspace server, if loaded.
@@ -177,11 +203,12 @@ impl AppState {
         }
     }
 
-    /// Cycles focus between sidebar and messages pane.
+    /// Cycles focus across Composer → Sidebar → Messages.
     pub(crate) const fn cycle_focus(&mut self) {
         self.focus = match self.focus {
+            FocusPane::Composer => FocusPane::Sidebar,
             FocusPane::Sidebar => FocusPane::Messages,
-            FocusPane::Messages => FocusPane::Sidebar,
+            FocusPane::Messages => FocusPane::Composer,
         };
     }
 
@@ -210,7 +237,13 @@ impl AppState {
     }
 
     /// Replaces the active channel's posts with a newly fetched [`PostList`].
-    pub(crate) fn apply_post_list(&mut self, channel_id: Uuid, list: &PostList, users: Vec<User>) {
+    pub(crate) fn apply_post_list(
+        &mut self,
+        channel_id: Uuid,
+        list: &PostList,
+        users: Vec<User>,
+        reset_scroll: bool,
+    ) {
         for user in users {
             self.users.insert(user.id, user);
         }
@@ -229,8 +262,38 @@ impl AppState {
 
         self.posts = ordered;
         self.has_limitation = list.has_limitation;
-        self.scroll_from_bottom = 0;
+        if reset_scroll {
+            self.scroll_from_bottom = 0;
+        }
         self.load_status = LoadStatus::Ready;
+    }
+
+    /// Inserts or updates a single post in the active channel stream (used after sending).
+    pub(crate) fn upsert_post(&mut self, post: Post) {
+        if self.active_channel_id != Some(post.channel_id) || post.is_thread_reply() {
+            return;
+        }
+        if let Some(existing) = self.posts.iter_mut().find(|p| p.id == post.id) {
+            *existing = post;
+        } else {
+            self.posts.push(post);
+            self.posts.sort_by_key(|p| p.create_at);
+        }
+    }
+
+    /// Returns `Some(channel_id)` if a deduplicated `view_channel` read receipt should be sent
+    /// (active channel is scrolled to the bottom and its latest post was not yet acknowledged).
+    pub(crate) fn take_pending_read_receipt(&mut self) -> Option<Uuid> {
+        if self.scroll_from_bottom != 0 {
+            return None;
+        }
+        let channel_id = self.active_channel_id?;
+        let latest_id = self.posts.last()?.id;
+        if self.last_viewed_post.get(&channel_id) == Some(&latest_id) {
+            return None;
+        }
+        self.last_viewed_post.insert(channel_id, latest_id);
+        Some(channel_id)
     }
 
     /// Rebuilds the grouped sidebar rows (Favorites, Channels, Direct Messages).
@@ -324,6 +387,21 @@ impl AppState {
             self.selected_row = first;
         }
     }
+}
+
+fn configure_composer(
+    composer: &mut TextArea<'static>,
+    theme: &Theme,
+    channel_label: Option<&str>,
+) {
+    let placeholder = channel_label.map_or_else(
+        || t!("composer.placeholder_empty").into_owned(),
+        |channel| t!("composer.placeholder", channel = channel).into_owned(),
+    );
+    composer.set_placeholder_text(placeholder);
+    composer.set_placeholder_style(Style::default().fg(theme.text_muted));
+    composer.set_cursor_line_style(Style::default());
+    composer.set_style(Style::default().fg(theme.text));
 }
 
 fn push_section(rows: &mut Vec<SidebarRow>, title: &str, items: Vec<ChannelEntry>) {

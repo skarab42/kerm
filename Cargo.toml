@@ -67,6 +67,7 @@ redundant_pub_crate = { level = "allow", priority = 1 }
 [workspace.dependencies]
 # Internal workspace crates
 kchat-api = { path = "crates/kchat-api", version = "0.1.0" }
+kchat-realtime = { path = "crates/kchat-realtime", version = "0.1.0" }
 
 # Error handling
 color-eyre = "0.6"
@@ -87,6 +88,7 @@ directories = "6"
 dotenvy = "0.15"
 emojis = "0.9"
 ratatui = "0.30"
+ratatui-textarea = "0.9"
 time = { version = "0.3", features = ["formatting", "local-offset", "macros"] }
 toml = "0.8"
 tui-markdown = { version = "0.3", default-features = false }
