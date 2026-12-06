@@ -4,7 +4,7 @@
 
 `kirck` pairs modern chat ergonomics (workspace/channel sidebar, unread badges, live Markdown rendering, real-time updates) with classic IRC aesthetics and keyboard-first workflows (`[HH:MM] <nick>`, `/commands`, fast navigation).
 
-> **Status:** M0 complete (workspace & quality guardrails ready; M1 `kchat-api` next). See [Roadmap](docs/roadmap.md) for current progress.
+> **Status:** M1 complete (`kchat-api` HTTP client ready; M2 `kchat-realtime` next). See [Roadmap](docs/roadmap.md) for current progress.
 
 ## Documentation
 

@@ -2,9 +2,9 @@
 
 ## Current Status
 
-- **Phase:** M0 Complete → Ready for M1
-- **Done:** Standalone documentation (`README.md`, `AGENTS.md`, `docs/`) and M0 workspace foundation (Rust 1.100.1+ / nightly toolchain, 3-crate Cargo workspace, strict lints, `cargo-deny`, 7-day publish-age cooldown).
-- **Next:** **M1 — `kchat-api` HTTP Client** (two-tier host routing, Bearer auth, PHP/Laravel quirk deserializers, v0.1 read/write endpoints, `/broadcasting/auth`, unread calculation, unit tests).
+- **Phase:** M1 Complete → Ready for M2
+- **Done:** Standalone documentation, M0 workspace foundation (with `rust-i18n` + `sys-locale` `en`/`fr` scaffolding), and M1 `kchat-api` HTTP client (auth, routing, validation, PHP quirks, v0.1 endpoints, unread calculation, wire fixture tests).
+- **Next:** **M2 — `kchat-realtime` Pusher v7 Client** (`tokio-tungstenite`, `/broadcasting/auth`, channel subscriptions, ping/pong heartbeat, reconnect backoff, typed events).
 
 ---
 
@@ -16,21 +16,14 @@
 
 ---
 
-## M1 — `kchat-api` HTTP Client *(Next)*
+## M1 — `kchat-api` HTTP Client *(Done)*
 
-- Implement two-tier host routing (`kchat.infomaniak.com` for server discovery, `<subdomain>.kchat.infomaniak.com` for workspace routes) with strict subdomain and UUID validation.
-- Implement Bearer auth provider (redacted `Debug`, rejects CR/LF/NUL) and typed error enum (`thiserror`).
-- Implement `serde` helpers for Infomaniak PHP/Laravel wire quirks (`[]` -> empty map, `0 | 1` -> `bool`, `has_limitation`).
-- Implement v0.1 endpoints:
-  - Reads: `list_servers`, `get_me`, `list_team_channels`, `list_channel_members`, `list_channel_categories`, `list_channel_posts` (pagination), `get_users_by_ids`, `get_user_statuses_by_ids`.
-  - Writes: `create_post`, `view_channel`.
-  - Realtime auth: `authorize_broadcasting_channel` (`POST /broadcasting/auth`).
-- Compute per-channel unread and mention counts from channel + member snapshots.
-- **Exit gate:** Deterministic unit tests covering all wire quirks, URL/input validation, and fixture deserialization.
+- Two-tier host routing (`HostResolver`), redacted `BearerToken`, strict `Subdomain`/UUID/bounds validation, PHP/Laravel `serde` quirks (`empty_array_or_map`, `php_bool`, `has_limitation`, `optional_uuid`).
+- Domain models (`Server`, `CurrentUser`, `User`, `UserStatus`, `Channel`, `ChannelMember`, `compute_channel_unread`, `Post`, `PostList`, `BroadcastAuth`) and `KchatClient` v0.1 endpoints + deterministic wire fixture tests.
 
 ---
 
-## M2 — `kchat-realtime` Pusher v7 Client *(Planned)*
+## M2 — `kchat-realtime` Pusher v7 Client *(Next)*
 
 - Connect to `wss://websocket.kchat.infomaniak.com/app/kchat-key` via `tokio-tungstenite` (`rustls`).
 - Handle Pusher v7 lifecycle: `pusher:connection_established` (`socket_id`), channel authorization via `kchat-api`, `pusher:subscribe` for `private-team.<teamId>`, `presence-teamUser.<teamUserId>`, `presence-user.<ikUserId>`.
