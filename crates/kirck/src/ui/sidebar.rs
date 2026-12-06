@@ -1,6 +1,6 @@
 //! Frameless Charm-style left sidebar: pill brand header, grouped channels/DMs, unread badges.
 
-use kchat_api::models::{channel::ChannelType, user::PresenceState};
+use kchat_api::models::channel::ChannelType;
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -169,15 +169,8 @@ fn append_unread_badge(spans: &mut Vec<Span<'_>>, entry: &ChannelEntry, theme: &
 const fn channel_prefix(entry: &ChannelEntry, theme: &Theme) -> (&'static str, Color) {
     match entry.channel.kind {
         ChannelType::Public => ("#", theme.text_muted),
-        ChannelType::Private => ("·", theme.accent_secondary),
+        ChannelType::Private => ("🔒", theme.accent_secondary),
         ChannelType::Group => ("@", theme.accent_secondary),
-        ChannelType::Direct => match entry.peer_status {
-            Some(PresenceState::Online) => ("●", theme.status_online),
-            Some(PresenceState::Away) => ("◐", theme.status_away),
-            Some(PresenceState::Dnd) => ("●", theme.status_dnd),
-            Some(PresenceState::Offline | PresenceState::Other(_)) | None => {
-                ("○", theme.status_offline)
-            }
-        },
+        ChannelType::Direct => crate::ui::presence_dot(entry.peer_status.as_ref(), theme),
     }
 }

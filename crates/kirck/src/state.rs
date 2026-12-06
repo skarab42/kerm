@@ -47,6 +47,18 @@ pub(crate) struct ChannelEntry {
     pub(crate) peer_status: Option<PresenceState>,
 }
 
+impl ChannelEntry {
+    /// Returns a formatted target string (`#channel`, `🔒 channel`, or `@user`) for UI display.
+    #[must_use]
+    pub(crate) fn display_target(&self) -> String {
+        match self.channel.kind {
+            ChannelType::Public => format!("#{}", self.label),
+            ChannelType::Private => format!("🔒 {}", self.label),
+            ChannelType::Direct | ChannelType::Group => format!("@{}", self.label),
+        }
+    }
+}
+
 /// Single visual row in the left sidebar.
 #[derive(Debug, Clone)]
 pub(crate) enum SidebarRow {
@@ -328,12 +340,12 @@ impl AppState {
 
     /// Resets the composer buffer while preserving theme styling and channel placeholder.
     pub(crate) fn clear_composer(&mut self) {
-        let label = self.active_channel().map(|entry| entry.label.clone());
+        let target = self.active_channel().map(ChannelEntry::display_target);
         let mut fresh = TextArea::default();
         configure_composer(
             &mut fresh,
             &self.theme,
-            label.as_deref(),
+            target.as_deref(),
             self.focus == FocusPane::Composer && self.overlay == Overlay::None,
         );
         self.composer = fresh;
@@ -342,12 +354,12 @@ impl AppState {
 
     /// Replaces the composer content with `text` while preserving active history navigation.
     pub(crate) fn replace_composer_text(&mut self, text: &str) {
-        let label = self.active_channel().map(|entry| entry.label.clone());
+        let target = self.active_channel().map(ChannelEntry::display_target);
         let mut fresh = TextArea::default();
         configure_composer(
             &mut fresh,
             &self.theme,
-            label.as_deref(),
+            target.as_deref(),
             self.focus == FocusPane::Composer && self.overlay == Overlay::None,
         );
         fresh.insert_str(text);
@@ -356,9 +368,9 @@ impl AppState {
 
     /// Refreshes the composer placeholder and focus cursor style.
     pub(crate) fn sync_composer_placeholder(&mut self) {
-        let label = self.active_channel().map(|entry| entry.label.clone());
+        let target = self.active_channel().map(ChannelEntry::display_target);
         let focused = self.focus == FocusPane::Composer && self.overlay == Overlay::None;
-        configure_composer(&mut self.composer, &self.theme, label.as_deref(), focused);
+        configure_composer(&mut self.composer, &self.theme, target.as_deref(), focused);
     }
 
     /// Updates the composer's cursor visibility to reflect whether the composer is focused.

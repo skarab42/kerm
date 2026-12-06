@@ -1,6 +1,9 @@
 //! Modern Charm-style author-grouped message stream with `tui-markdown` and emojis.
 
-use kchat_api::models::post::{FileInfo, Post};
+use kchat_api::models::{
+    channel::ChannelType,
+    post::{FileInfo, Post},
+};
 use ratatui::{
     Frame,
     layout::Rect,
@@ -57,7 +60,21 @@ fn build_header_line(state: &AppState, focused: bool) -> Line<'static> {
     };
 
     let label = sanitize_terminal_text(&entry.label);
-    let mut spans = vec![Span::styled(format!("  # {label}"), title_style)];
+    let mut spans = vec![Span::raw("  ")];
+    match entry.channel.kind {
+        ChannelType::Public => spans.push(Span::styled(format!("# {label}"), title_style)),
+        ChannelType::Private => spans.push(Span::styled(format!("🔒 {label}"), title_style)),
+        ChannelType::Group => spans.push(Span::styled(format!("@ {label}"), title_style)),
+        ChannelType::Direct => {
+            let (dot, dot_color) =
+                crate::ui::presence_dot(entry.peer_status.as_ref(), &state.theme);
+            spans.push(Span::styled(
+                format!("{dot} "),
+                Style::default().fg(dot_color),
+            ));
+            spans.push(Span::styled(format!("@ {label}"), title_style));
+        }
+    }
     if let Some(topic) = entry
         .channel
         .header

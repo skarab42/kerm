@@ -39,7 +39,7 @@ unknown_author = "inconnu"
 
 [composer]
 title = "Message"
-placeholder = "Écrire dans #%{channel}..."
+placeholder = "Écrire dans %{channel}..."
 placeholder_empty = "Sélectionne un canal pour écrire..."
 
 [status]

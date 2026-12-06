@@ -40,12 +40,17 @@ pub(crate) fn draw(frame: &mut Frame<'_>, state: &AppState) {
         ])
         .split(frame.area());
 
+    let sidebar_width = if frame.area().width < 70 {
+        (frame.area().width / 3).clamp(16, 28)
+    } else {
+        28
+    };
     let columns = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([
-            Constraint::Length(28),
+            Constraint::Length(sidebar_width),
             Constraint::Length(1),
-            Constraint::Min(32),
+            Constraint::Min(24),
         ])
         .split(root[0]);
 
@@ -205,7 +210,7 @@ fn render_status_strip(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     );
     let channel = state.active_channel().map_or_else(
         || "—".to_owned(),
-        |c| format!("#{}", sanitize_terminal_text(&c.label)),
+        |c| sanitize_terminal_text(&c.display_target()),
     );
     let count = t!("status.messages_count", count = state.posts.len()).into_owned();
     let (dot, dot_color) = connection_dot(&state.connection_state, &state.theme);
@@ -223,6 +228,22 @@ fn render_status_strip(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     ]);
 
     frame.render_widget(Paragraph::new(line), area);
+}
+
+/// Returns the status dot glyph and theme color for a user's [`PresenceState`].
+pub(crate) const fn presence_dot(
+    status: Option<&kchat_api::models::user::PresenceState>,
+    theme: &Theme,
+) -> (&'static str, ratatui::style::Color) {
+    use kchat_api::models::user::PresenceState;
+    match status {
+        Some(PresenceState::Online) => ("●", theme.status_online),
+        Some(PresenceState::Away) => ("◐", theme.status_away),
+        Some(PresenceState::Dnd) => ("●", theme.status_dnd),
+        Some(PresenceState::Offline | PresenceState::Other(_)) | None => {
+            ("○", theme.status_offline)
+        }
+    }
 }
 
 const fn connection_dot(

@@ -2,9 +2,9 @@
 
 ## Current Status
 
-- **Phase:** M3.3 Complete → Ready for M3.4
-- **Done:** Documentation, M0 workspace + i18n, M1 `kchat-api`, M2 `kchat-realtime`, M3.1 Charm TUI shell + onboarding + themes, M3.2 active composer + Pusher v7 real-time + `view_channel` read receipts + typing indicators, and M3.3 IRC slash commands + `Ctrl+K` Quick Switcher.
-- **Next:** **M3.4 — v0.1 Polish** (upward history pagination with `before` cursor, quiet `has_limitation` top notice, DM/resize/reconnect edge-case polish).
+- **Phase:** M3 Complete (v0.1 Chat MVP) → Ready for Refactoring & M4
+- **Done:** Documentation, M0 workspace + i18n, M1 `kchat-api`, M2 `kchat-realtime`, and M3 `kirck` TUI v0.1 (M3.1 shell + onboarding + themes, M3.2 composer + Pusher real-time + read receipts + typing, M3.3 slash commands + Quick Switcher + history + Tab autocomplete, M3.4 focus indicators + upward pagination buffer + reconnect resync + DM/private headers & narrow resize).
+- **Next:** Module splitting pass for large `kirck` files, then **M4 — Post-MVP & Polish**.
 
 ---
 
@@ -43,8 +43,8 @@ Delivered in four live-testable vertical slices:
 - **M3.3 — IRC Slash Commands & Quick Switcher *(Done)*:**
   - `/join`, `/msg`, `/me`, `/ws`, `/theme`, `/clear`, `/help` (`/?`, localized modal), `/quit` (`/q`), `//` escape, and unknown-command protection.
   - `Ctrl+K` centered Quick Switcher modal with live channel/DM filtering and unread/mention badges.
-- **M3.4 — v0.1 Polish *(Next)*:**
-  - Upward history pagination (`before` cursor), quiet `has_limitation` top notice, DM/resize/reconnect edge-case polish.
+- **M3.4 — v0.1 Polish *(Done)*:**
+  - Cross-terminal focus indicators (`━` / `┃`), upward history pagination (`before` cursor + bounded 500-post buffer + quiet `has_limitation` top notice), Pusher reconnect resync, consistent public/private/DM headers, and narrow terminal resize handling.
 
 ---
 
