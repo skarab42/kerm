@@ -10,7 +10,8 @@ use ratatui::{
 use rust_i18n::t;
 
 use crate::{
-    config::shorten_path_display, state::OnboardingState, theme::Theme, ui::build_help_bar_line,
+    config::shorten_path_display, format::sanitize_terminal_text, state::OnboardingState,
+    theme::Theme, ui::build_help_bar_line,
 };
 
 /// Renders the centered Charm onboarding screen into `area`.
@@ -168,8 +169,9 @@ fn render_feedback(frame: &mut Frame<'_>, area: Rect, onboarding: &OnboardingSta
     }
 
     if let Some(err) = &onboarding.error {
+        let safe = sanitize_terminal_text(err);
         let line = Line::from(Span::styled(
-            format!("! {err}"),
+            format!("! {safe}"),
             Style::default()
                 .fg(theme.error)
                 .add_modifier(Modifier::BOLD),
@@ -196,11 +198,27 @@ mod tests {
         theme::{Theme, ThemePreset},
     };
 
+    struct LocaleGuard(String);
+
+    impl LocaleGuard {
+        fn set(locale: &str) -> Self {
+            let prev = rust_i18n::locale().to_string();
+            rust_i18n::set_locale(locale);
+            Self(prev)
+        }
+    }
+
+    impl Drop for LocaleGuard {
+        fn drop(&mut self) {
+            rust_i18n::set_locale(&self.0);
+        }
+    }
+
     #[test]
     fn renders_onboarding_card_without_clipping_long_paths_or_errors()
     -> Result<(), std::convert::Infallible> {
-        rust_i18n::set_locale("fr");
-        let backend = TestBackend::new(90, 24);
+        let _locale = LocaleGuard::set("fr");
+        let backend = TestBackend::new(80, 24);
         let mut terminal = Terminal::new(backend)?;
         let theme = Theme::from_preset(ThemePreset::Charm);
         let state = OnboardingState::new(
@@ -212,7 +230,7 @@ mod tests {
 
         let rendered: String = (0..24)
             .map(|y| {
-                (0..90)
+                (0..80)
                     .map(|x| terminal.backend().buffer()[(x, y)].symbol())
                     .collect::<String>()
             })
@@ -223,6 +241,7 @@ mod tests {
         assert!(rendered.contains("manager.infomaniak.com"));
         assert!(rendered.contains(".env"));
         assert!(rendered.contains("HTTP 401"));
+        assert!(rendered.contains("[Ctrl+C] Quitter"));
         Ok(())
     }
 }

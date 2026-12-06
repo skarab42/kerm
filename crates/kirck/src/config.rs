@@ -1,12 +1,14 @@
 //! Persistent user configuration (`config.toml`) and `.env` token resolution.
 
 use std::{
-    fs,
+    fs::{self, OpenOptions},
+    io::Write,
     path::{Path, PathBuf},
 };
 
-use color_eyre::Result;
+use color_eyre::{Result, eyre::eyre};
 use directories::{BaseDirs, ProjectDirs};
+use kchat_api::BearerToken;
 use serde::{Deserialize, Serialize};
 
 use crate::theme::ThemePreset;
@@ -32,18 +34,30 @@ pub(crate) struct UserConfig {
 #[derive(Debug, Clone)]
 pub(crate) struct ConfigStore {
     dir: PathBuf,
+    allow_secret_persistence: bool,
 }
 
 impl ConfigStore {
     /// Resolves the OS-appropriate user configuration directory (`%APPDATA%\kirck\config`,
-    /// `~/.config/kirck`, etc.), falling back to `.kirck` in the temp directory if unavailable.
+    /// `~/.config/kirck`, etc.), falling back to `~/.kirck` or a non-secret temp dir.
     #[must_use]
     pub(crate) fn new() -> Self {
-        let dir = ProjectDirs::from("", "", "kirck").map_or_else(
-            || std::env::temp_dir().join("kirck-config"),
-            |dirs| dirs.config_dir().to_path_buf(),
-        );
-        Self { dir }
+        if let Some(dirs) = ProjectDirs::from("", "", "kirck") {
+            return Self {
+                dir: dirs.config_dir().to_path_buf(),
+                allow_secret_persistence: true,
+            };
+        }
+        if let Some(base) = BaseDirs::new() {
+            return Self {
+                dir: base.home_dir().join(".kirck"),
+                allow_secret_persistence: true,
+            };
+        }
+        Self {
+            dir: std::env::temp_dir().join("kirck-config"),
+            allow_secret_persistence: false,
+        }
     }
 
     /// Returns the path to `<config_dir>/config.toml`.
@@ -89,23 +103,39 @@ impl ConfigStore {
             .filter(|v| !v.is_empty())
     }
 
-    /// Saves `IK_API_TOKEN=<token>` into `<config_dir>/.env` (restricting permissions on Unix).
-    pub(crate) fn save_token(&self, raw_token: &str) -> Result<()> {
+    /// Saves `IK_API_TOKEN=<token>` into `<config_dir>/.env` with `0600` permissions on Unix.
+    pub(crate) fn save_token(&self, token: &BearerToken) -> Result<()> {
+        if !self.allow_secret_persistence {
+            return Err(eyre!(
+                "refusing to persist API token into shared temporary directory"
+            ));
+        }
         fs::create_dir_all(&self.dir)?;
         let env_path = self.env_path();
-        let content = format!("{TOKEN_ENV_VAR}={}\n", raw_token.trim());
+        let content = format!("{TOKEN_ENV_VAR}={}\n", token.expose_secret());
         write_secret_file(&env_path, &content)?;
         Ok(())
     }
 }
 
 fn write_secret_file(path: &Path, content: &str) -> Result<()> {
-    fs::write(path, content)?;
+    let mut opts = OpenOptions::new();
+    opts.create(true).write(true).truncate(true);
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+
+    let mut file = opts.open(path)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+        file.set_permissions(fs::Permissions::from_mode(0o600))?;
     }
+    file.write_all(content.as_bytes())?;
+    file.flush()?;
     Ok(())
 }
 

@@ -1,6 +1,85 @@
-//! Message text formatting helpers (Unicode emoji shortcodes and local timestamps).
+//! Message text formatting helpers (terminal sanitization, Unicode emoji shortcodes, and local timestamps).
+
+use std::sync::OnceLock;
 
 use time::{OffsetDateTime, UtcOffset, macros::format_description};
+
+static LOCAL_OFFSET: OnceLock<UtcOffset> = OnceLock::new();
+
+/// Captures the process's local UTC offset before multi-threaded runtimes start.
+///
+/// On Unix, `time::UtcOffset::current_local_offset()` fails in multi-threaded processes,
+/// so calling this once in `fn main()` before constructing Tokio preserves local timestamps.
+pub(crate) fn init_local_offset() {
+    let _ =
+        LOCAL_OFFSET.get_or_init(|| UtcOffset::current_local_offset().unwrap_or(UtcOffset::UTC));
+}
+
+/// Strips ANSI/OSC escape sequences and all C0/C1 control characters for single-line UI labels.
+#[must_use]
+pub(crate) fn sanitize_terminal_text(input: &str) -> String {
+    sanitize_inner(input, false)
+}
+
+/// Strips ANSI/OSC escape sequences and C0/C1 control characters while preserving `\n` for Markdown.
+#[must_use]
+pub(crate) fn sanitize_multiline_text(input: &str) -> String {
+    sanitize_inner(input, true)
+}
+
+fn sanitize_inner(input: &str, allow_newlines: bool) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\x1b' => skip_esc_sequence(&mut chars),
+            '\u{009b}' => skip_csi_sequence(&mut chars),
+            '\n' if allow_newlines => out.push('\n'),
+            '\t' | '\n' | '\r' => out.push(' '),
+            c if c.is_control() => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn skip_esc_sequence(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
+    match chars.peek().copied() {
+        Some('[') => {
+            chars.next();
+            skip_csi_sequence(chars);
+        }
+        Some(']') => {
+            chars.next();
+            skip_osc_sequence(chars);
+        }
+        Some(_) => {
+            chars.next();
+        }
+        None => {}
+    }
+}
+
+fn skip_csi_sequence(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
+    for ch in chars.by_ref() {
+        if ('@'..='~').contains(&ch) {
+            break;
+        }
+    }
+}
+
+fn skip_osc_sequence(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
+    while let Some(ch) = chars.next() {
+        if ch == '\x07' {
+            break;
+        }
+        if ch == '\x1b' && chars.peek() == Some(&'\\') {
+            chars.next();
+            break;
+        }
+    }
+}
 
 /// Replaces standard `:shortcode:` tokens with Unicode emojis via [`emojis`].
 ///
@@ -62,13 +141,17 @@ pub(crate) fn format_date(unix_ms: u64) -> String {
 fn offset_datetime(unix_ms: u64) -> Option<OffsetDateTime> {
     let nanos = i128::from(unix_ms).checked_mul(1_000_000)?;
     let utc = OffsetDateTime::from_unix_timestamp_nanos(nanos).ok()?;
-    let offset = UtcOffset::current_local_offset().unwrap_or(UtcOffset::UTC);
+    let offset =
+        *LOCAL_OFFSET.get_or_init(|| UtcOffset::current_local_offset().unwrap_or(UtcOffset::UTC));
     Some(utc.to_offset(offset))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{format_date, format_hhmm, replace_shortcodes};
+    use super::{
+        format_date, format_hhmm, replace_shortcodes, sanitize_multiline_text,
+        sanitize_terminal_text,
+    };
 
     #[test]
     fn replaces_standard_shortcodes_and_preserves_custom_ones() {
@@ -86,5 +169,18 @@ mod tests {
         let date = format_date(1_765_026_000_000);
         assert_eq!(hhmm.len(), 5);
         assert_eq!(date.len(), 10);
+    }
+
+    #[test]
+    fn strips_ansi_osc_and_control_characters_from_remote_text() {
+        let evil = "hi\x1b]52;c;ZGF0YQ==\x07\x1b[2J\x1b[?1049l\u{009b}31m\x08world\nnext";
+        let single = sanitize_terminal_text(evil);
+        assert_eq!(single, "hiworld next");
+        assert!(!single.chars().any(char::is_control));
+
+        let multi = sanitize_multiline_text(evil);
+        assert_eq!(multi, "hiworld\nnext");
+        assert!(!multi.contains('\x1b'));
+        assert!(!multi.contains('\x07'));
     }
 }

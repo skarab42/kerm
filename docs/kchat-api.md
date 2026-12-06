@@ -47,7 +47,7 @@ Authorization: Bearer <IK_API_TOKEN>
    - Optionally `GET /api/v4/users/me/teams/unread` (team totals) and `GET /api/v4/users/me/teams/:teamId/threads?extended=true&unread=true` (unread threads under Collapsed Reply Threads, which is `default_on` on kChat).
 6. **Public avatars:** `public_picture_url` points to `https://avatar.storage.infomaniak.com/...` (no authenticated proxy needed).
 7. **Built-in Infomaniak system emojis (11):** `:kchat:`, `:kmeet:`, `:calendar:`, `:chk:`, `:contacts:`, `:kdrive:`, `:ksuite:`, `:mail:`, `:kpaste:`, `:swisstransfer:`, `:tasks:` (served at `/static/emoji/:name.png`).
-8. **Rate limiting:** Inspect `x-ratelimit-limit`, `x-ratelimit-remaining`, and `retry-after` on responses; handle HTTP `429` cleanly with bounded retries.
+8. **Rate limiting:** Parse `Retry-After` on HTTP `429` into typed `ApiError::RateLimited { retry_after_secs }` and coalesce real-time REST refreshes in the client runtime.
 
 ---
 
@@ -59,7 +59,6 @@ Authorization: Bearer <IK_API_TOKEN>
 | --- | --- | --- | --- |
 | List workspaces | Root | `GET /api/v4/users/me/servers?user=true&status=true` | Returns workspace `id` (team UUID), `name` (subdomain), `display_name`, `user_id`, `role`, `status`, `badges`. |
 | Current team user | Workspace | `GET /api/v4/users/me` | Returns team-scoped `id` (UUID) and Infomaniak `user_id` (int). |
-| Client config | Workspace | `GET /api/v4/config/client?format=old` | Reports `WebsocketURL`, `CollapsedThreads`, emoji/GIF flags. |
 | Team unreads | Workspace | `GET /api/v4/users/me/teams/unread` | Team-level unread message & mention totals. |
 | Team channels | Workspace | `GET /api/v4/users/me/teams/:teamId/channels` | Public (`O`), private (`P`), DM (`D`), group DM (`G`). |
 | Channel memberships | Workspace | `GET /api/v4/users/me/teams/:teamId/channels/members` | Used with `channels` to compute unread/mention counts. |
@@ -77,6 +76,7 @@ Authorization: Bearer <IK_API_TOKEN>
 | Custom emojis | `GET /api/v4/emoji?page=<n>&per_page=200` | Workspace custom emoji definitions. |
 | Search posts | `POST /api/v4/teams/:teamId/posts/search` | Global workspace search. |
 | Flagged posts | `GET /api/v4/users/me/posts/flagged` | Saved messages. |
+| Client config | `GET /api/v4/config/client?format=old` | Optional workspace feature flags (`WebsocketURL`, `CollapsedThreads`, emoji/GIF flags). |
 
 ### 4.3 Writes
 
@@ -103,7 +103,7 @@ kChat does **not** use `/api/v4/websocket`. It uses **Pusher Channels Protocol v
    wss://websocket.kchat.infomaniak.com/app/kchat-key?protocol=7&client=kirck&version=0.1.0&flash=false
    ```
 2. Server sends `pusher:connection_established` whose JSON `data` string contains `{ "socket_id": "<id>", "activity_timeout": <secs> }`.
-3. Keepalive: if no message arrives within `activity_timeout`, send `{ "event": "pusher:ping", "data": {} }` and expect `pusher:pong`; reconnect with exponential backoff + jitter if unresponsive.
+3. Keepalive: if no message arrives within `activity_timeout`, send `{ "event": "pusher:ping", "data": {} }` and expect `pusher:pong`; reconnect with bounded exponential backoff if unresponsive.
 
 ### 5.2 Channel Authorization & Subscription
 

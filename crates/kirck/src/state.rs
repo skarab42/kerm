@@ -1,7 +1,9 @@
 //! TEA application state for `kirck`.
 
 use std::{
+    cell::{Cell, RefCell},
     collections::{HashMap, HashSet},
+    fmt,
     time::{Duration, Instant},
 };
 
@@ -15,7 +17,10 @@ use kchat_api::models::{
     user::{CurrentUser, PresenceState, User},
 };
 use kchat_realtime::ConnectionState;
-use ratatui::style::Style;
+use ratatui::{
+    style::{Modifier, Style},
+    text::Line,
+};
 use ratatui_textarea::TextArea;
 use rust_i18n::t;
 use uuid::Uuid;
@@ -62,13 +67,43 @@ pub(crate) enum Screen {
 }
 
 /// Interactive onboarding state when no valid token is configured yet.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub(crate) struct OnboardingState {
     pub(crate) token_input: String,
     pub(crate) save_token: bool,
     pub(crate) verifying: bool,
     pub(crate) error: Option<String>,
     pub(crate) env_path_display: String,
+}
+
+impl fmt::Debug for OnboardingState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OnboardingState")
+            .field("token_input", &"[REDACTED]")
+            .field("save_token", &self.save_token)
+            .field("verifying", &self.verifying)
+            .field("error", &self.error)
+            .field("env_path_display", &self.env_path_display)
+            .finish()
+    }
+}
+
+/// Loaded channel post page bundled for [`AppState::apply_post_list`].
+#[derive(Debug)]
+pub(crate) struct LoadedPostPage {
+    pub(crate) channel_id: Uuid,
+    pub(crate) request_id: u64,
+    pub(crate) posts: PostList,
+    pub(crate) users: Vec<User>,
+    pub(crate) reset_scroll: bool,
+}
+
+/// Cached rendered message stream lines keyed by `(posts_revision, width)`.
+#[derive(Debug, Default)]
+pub(crate) struct MessageRenderCache {
+    pub(crate) revision: u64,
+    pub(crate) width: u16,
+    pub(crate) lines: Vec<Line<'static>>,
 }
 
 impl OnboardingState {
@@ -112,8 +147,12 @@ pub(crate) struct AppState {
     pub(crate) selected_row: usize,
     pub(crate) active_channel_id: Option<Uuid>,
     pub(crate) posts: Vec<Post>,
+    pub(crate) posts_revision: u64,
+    pub(crate) posts_request_id: u64,
     pub(crate) has_limitation: bool,
     pub(crate) scroll_from_bottom: u16,
+    pub(crate) last_max_scroll: Cell<u16>,
+    pub(crate) render_cache: RefCell<MessageRenderCache>,
     pub(crate) composer: TextArea<'static>,
     pub(crate) last_viewed_post: HashMap<Uuid, Uuid>,
     pub(crate) typing_users: HashMap<Uuid, Instant>,
@@ -147,7 +186,7 @@ impl AppState {
 
     fn with_screen(theme: Theme, screen: Screen, load_status: LoadStatus) -> Self {
         let mut composer = TextArea::default();
-        configure_composer(&mut composer, &theme, None);
+        configure_composer(&mut composer, &theme, None, true);
         Self {
             theme,
             screen,
@@ -167,8 +206,12 @@ impl AppState {
             selected_row: 0,
             active_channel_id: None,
             posts: Vec::new(),
+            posts_revision: 1,
+            posts_request_id: 0,
             has_limitation: false,
             scroll_from_bottom: 0,
+            last_max_scroll: Cell::new(0),
+            render_cache: RefCell::new(MessageRenderCache::default()),
             composer,
             last_viewed_post: HashMap::new(),
             typing_users: HashMap::new(),
@@ -181,14 +224,35 @@ impl AppState {
     pub(crate) fn clear_composer(&mut self) {
         let label = self.active_channel().map(|entry| entry.label.clone());
         let mut fresh = TextArea::default();
-        configure_composer(&mut fresh, &self.theme, label.as_deref());
+        configure_composer(
+            &mut fresh,
+            &self.theme,
+            label.as_deref(),
+            self.focus == FocusPane::Composer,
+        );
         self.composer = fresh;
     }
 
-    /// Refreshes the composer placeholder to match the currently active channel.
+    /// Refreshes the composer placeholder and focus cursor style.
     pub(crate) fn sync_composer_placeholder(&mut self) {
         let label = self.active_channel().map(|entry| entry.label.clone());
-        configure_composer(&mut self.composer, &self.theme, label.as_deref());
+        configure_composer(
+            &mut self.composer,
+            &self.theme,
+            label.as_deref(),
+            self.focus == FocusPane::Composer,
+        );
+    }
+
+    /// Updates the composer's cursor visibility to reflect whether the composer is focused.
+    pub(crate) fn sync_composer_focus(&mut self) {
+        set_composer_cursor(&mut self.composer, self.focus == FocusPane::Composer);
+    }
+
+    /// Allocates a new monotonic request ID for channel post loads.
+    pub(crate) const fn next_posts_request_id(&mut self) -> u64 {
+        self.posts_request_id = self.posts_request_id.wrapping_add(1);
+        self.posts_request_id
     }
 
     /// Returns the currently active workspace server, if loaded.
@@ -216,12 +280,21 @@ impl AppState {
         }
     }
 
-    /// Cycles focus across Composer → Sidebar → Messages.
+    /// Cycles focus forward across Composer → Sidebar → Messages.
     pub(crate) const fn cycle_focus(&mut self) {
         self.focus = match self.focus {
             FocusPane::Composer => FocusPane::Sidebar,
             FocusPane::Sidebar => FocusPane::Messages,
             FocusPane::Messages => FocusPane::Composer,
+        };
+    }
+
+    /// Cycles focus backward across Composer → Messages → Sidebar.
+    pub(crate) const fn cycle_focus_reverse(&mut self) {
+        self.focus = match self.focus {
+            FocusPane::Composer => FocusPane::Messages,
+            FocusPane::Messages => FocusPane::Sidebar,
+            FocusPane::Sidebar => FocusPane::Composer,
         };
     }
 
@@ -249,33 +322,31 @@ impl AppState {
         }
     }
 
-    /// Replaces the active channel's posts with a newly fetched [`PostList`].
-    pub(crate) fn apply_post_list(
-        &mut self,
-        channel_id: Uuid,
-        list: &PostList,
-        users: Vec<User>,
-        reset_scroll: bool,
-    ) {
-        for user in users {
+    /// Replaces the active channel's posts with a newly fetched [`PostList`] if not stale.
+    pub(crate) fn apply_post_list(&mut self, page: LoadedPostPage) {
+        for user in page.users {
             self.users.insert(user.id, user);
         }
-        if self.active_channel_id != Some(channel_id) {
+        if self.active_channel_id != Some(page.channel_id)
+            || page.request_id != self.posts_request_id
+        {
             return;
         }
 
-        let mut ordered: Vec<Post> = list
+        let mut ordered: Vec<Post> = page
+            .posts
             .order
             .iter()
             .rev()
-            .filter_map(|id| list.posts.get(id).cloned())
+            .filter_map(|id| page.posts.posts.get(id).cloned())
             .filter(|post| !post.is_thread_reply())
             .collect();
         ordered.sort_by_key(|post| post.create_at);
 
         self.posts = ordered;
-        self.has_limitation = list.has_limitation;
-        if reset_scroll {
+        self.posts_revision = self.posts_revision.wrapping_add(1);
+        self.has_limitation = page.posts.has_limitation;
+        if page.reset_scroll {
             self.scroll_from_bottom = 0;
         }
         self.load_status = LoadStatus::Ready;
@@ -292,11 +363,13 @@ impl AppState {
             self.posts.push(post);
             self.posts.sort_by_key(|p| p.create_at);
         }
+        self.posts_revision = self.posts_revision.wrapping_add(1);
+        self.posts_request_id = self.posts_request_id.wrapping_add(1);
     }
 
-    /// Returns `Some(channel_id)` if a deduplicated `view_channel` read receipt should be sent
-    /// (active channel is scrolled to the bottom and its latest post was not yet acknowledged).
-    pub(crate) fn take_pending_read_receipt(&mut self) -> Option<Uuid> {
+    /// Returns `Some((channel_id, latest_post_id))` if a deduplicated `view_channel` read receipt
+    /// should be sent (active channel scrolled to bottom and latest post not yet acknowledged).
+    pub(crate) fn take_pending_read_receipt(&mut self) -> Option<(Uuid, Uuid)> {
         if self.scroll_from_bottom != 0 {
             return None;
         }
@@ -306,7 +379,14 @@ impl AppState {
             return None;
         }
         self.last_viewed_post.insert(channel_id, latest_id);
-        Some(channel_id)
+        Some((channel_id, latest_id))
+    }
+
+    /// Rolls back an optimistic read-receipt entry when `view_channel` fails.
+    pub(crate) fn rollback_read_receipt(&mut self, channel_id: Uuid, post_id: Uuid) {
+        if self.last_viewed_post.get(&channel_id) == Some(&post_id) {
+            self.last_viewed_post.remove(&channel_id);
+        }
     }
 
     /// Records that `user_id` is currently typing in the active channel.
@@ -372,8 +452,10 @@ impl AppState {
         }
     }
 
-    /// Rebuilds the grouped sidebar rows (Favorites, Channels, Direct Messages).
+    /// Rebuilds the grouped sidebar rows (Favorites, Channels, Direct Messages)
+    /// while preserving the highlighted channel by UUID.
     pub(crate) fn rebuild_sidebar(&mut self) {
+        let prev_selected = self.selected_channel_id();
         let fav_ids = self.favorite_channel_ids();
         let mut favorites = Vec::new();
         let mut channels = Vec::new();
@@ -400,7 +482,7 @@ impl AppState {
         push_section(&mut rows, &t!("sidebar.direct_messages"), dms);
 
         self.sidebar_rows = rows;
-        self.ensure_valid_selection();
+        self.restore_selection(prev_selected);
     }
 
     fn favorite_channel_ids(&self) -> HashSet<Uuid> {
@@ -448,11 +530,13 @@ impl AppState {
         (label, None)
     }
 
-    fn ensure_valid_selection(&mut self) {
-        if matches!(
-            self.sidebar_rows.get(self.selected_row),
-            Some(SidebarRow::Channel(_))
-        ) {
+    fn restore_selection(&mut self, prev_selected: Option<Uuid>) {
+        if let Some(target) = prev_selected.or(self.active_channel_id)
+            && let Some(pos) = self.sidebar_rows.iter().position(
+                |row| matches!(row, SidebarRow::Channel(entry) if entry.channel.id == target),
+            )
+        {
+            self.selected_row = pos;
             return;
         }
         if let Some(first) = self
@@ -469,6 +553,7 @@ fn configure_composer(
     composer: &mut TextArea<'static>,
     theme: &Theme,
     channel_label: Option<&str>,
+    focused: bool,
 ) {
     let placeholder = channel_label.map_or_else(
         || t!("composer.placeholder_empty").into_owned(),
@@ -478,6 +563,16 @@ fn configure_composer(
     composer.set_placeholder_style(Style::default().fg(theme.text_muted));
     composer.set_cursor_line_style(Style::default());
     composer.set_style(Style::default().fg(theme.text));
+    set_composer_cursor(composer, focused);
+}
+
+fn set_composer_cursor(composer: &mut TextArea<'static>, focused: bool) {
+    let style = if focused {
+        Style::default().add_modifier(Modifier::REVERSED)
+    } else {
+        Style::default()
+    };
+    composer.set_cursor_style(style);
 }
 
 fn push_section(rows: &mut Vec<SidebarRow>, title: &str, items: Vec<ChannelEntry>) {

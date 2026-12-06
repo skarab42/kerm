@@ -12,7 +12,10 @@ use rust_i18n::t;
 use uuid::Uuid;
 
 use crate::{
-    format::{format_date, format_hhmm, replace_shortcodes},
+    format::{
+        format_date, format_hhmm, replace_shortcodes, sanitize_multiline_text,
+        sanitize_terminal_text,
+    },
     state::{AppState, FocusPane, LoadStatus},
 };
 
@@ -40,13 +43,15 @@ pub(crate) fn render_header(frame: &mut Frame<'_>, area: Rect, state: &AppState)
             ))
         },
         |entry| {
-            let mut spans = vec![Span::styled(format!("  # {}", entry.label), title_style)];
+            let label = sanitize_terminal_text(&entry.label);
+            let mut spans = vec![Span::styled(format!("  # {label}"), title_style)];
             if let Some(topic) = entry
                 .channel
                 .header
                 .as_deref()
                 .or(entry.channel.purpose.as_deref())
-                .map(str::trim)
+                .map(sanitize_terminal_text)
+                .map(|s| s.trim().to_owned())
                 .filter(|s| !s.is_empty())
             {
                 spans.push(Span::styled(
@@ -79,21 +84,31 @@ pub(crate) fn render_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState)
     }
 
     if state.posts.is_empty() {
+        state.last_max_scroll.set(0);
         render_notice(frame, area, &t!("messages.empty"), state);
         return;
     }
 
-    let lines = build_stream_lines(state, area.width);
-    let total_lines = u16::try_from(lines.len()).unwrap_or(u16::MAX);
+    let lines = cached_stream_lines(state, area.width);
+    let wrapped = Paragraph::new(lines).wrap(Wrap { trim: false });
+    let total_lines = u16::try_from(wrapped.line_count(area.width)).unwrap_or(u16::MAX);
     let max_scroll = total_lines.saturating_sub(area.height);
+    state.last_max_scroll.set(max_scroll);
+
     let clamped_offset = state.scroll_from_bottom.min(max_scroll);
     let top_line = max_scroll.saturating_sub(clamped_offset);
 
-    let paragraph = Paragraph::new(lines)
-        .wrap(Wrap { trim: false })
-        .scroll((top_line, 0));
+    frame.render_widget(wrapped.scroll((top_line, 0)), area);
+}
 
-    frame.render_widget(paragraph, area);
+fn cached_stream_lines(state: &AppState, width: u16) -> Vec<Line<'static>> {
+    let mut cache = state.render_cache.borrow_mut();
+    if cache.revision != state.posts_revision || cache.width != width {
+        cache.lines = build_stream_lines(state, width);
+        cache.revision = state.posts_revision;
+        cache.width = width;
+    }
+    cache.lines.clone()
 }
 
 fn render_notice(frame: &mut Frame<'_>, area: Rect, message: &str, state: &AppState) {
@@ -160,7 +175,7 @@ fn append_post_lines(lines: &mut Vec<Line<'static>>, post: &Post, grouped: bool,
     let time_str = format_hhmm(post.create_at);
     if post.is_system() {
         lines.push(Line::raw(""));
-        let body = replace_shortcodes(&post.message);
+        let body = sanitize_terminal_text(&replace_shortcodes(&post.message));
         lines.push(Line::from(Span::styled(
             format!("  · {body}  ({time_str})"),
             Style::default().fg(state.theme.text_muted),
@@ -168,7 +183,7 @@ fn append_post_lines(lines: &mut Vec<Line<'static>>, post: &Post, grouped: bool,
         return;
     }
 
-    let author = resolve_author(post, state);
+    let author = sanitize_terminal_text(&resolve_author(post, state));
     let nick_color = state.theme.nick_color(&author);
 
     if !grouped {
@@ -188,7 +203,7 @@ fn append_post_lines(lines: &mut Vec<Line<'static>>, post: &Post, grouped: bool,
         ]));
     }
 
-    let body = replace_shortcodes(&post.message);
+    let body = sanitize_multiline_text(&replace_shortcodes(&post.message));
     let rendered = tui_markdown::from_str(&body);
     append_markdown_body(lines, nick_color, rendered.lines);
     append_attachments(lines, post, nick_color, state);
@@ -238,14 +253,15 @@ fn append_attachments(
 }
 
 fn format_file_placeholder(file: &FileInfo) -> String {
+    let safe_name = sanitize_terminal_text(&file.name);
     let is_image = file
         .mime_type
         .as_deref()
         .is_some_and(|mime| mime.starts_with("image/"));
     if is_image {
-        t!("messages.attachment_image", name = file.name.as_str()).into_owned()
+        t!("messages.attachment_image", name = safe_name.as_str()).into_owned()
     } else {
-        t!("messages.attachment_file", name = file.name.as_str()).into_owned()
+        t!("messages.attachment_file", name = safe_name.as_str()).into_owned()
     }
 }
 
@@ -253,13 +269,7 @@ fn resolve_author(post: &Post, state: &AppState) -> String {
     if let Some(me) = &state.me
         && me.id == post.user_id
     {
-        return me
-            .nickname
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .unwrap_or(&me.username)
-            .to_owned();
+        return me.display_label().to_owned();
     }
 
     state.users.get(&post.user_id).map_or_else(

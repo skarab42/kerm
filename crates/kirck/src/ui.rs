@@ -10,11 +10,12 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::Paragraph,
+    widgets::{Paragraph, Wrap},
 };
 use rust_i18n::t;
 
 use crate::{
+    format::sanitize_terminal_text,
     state::{AppState, FocusPane, Screen},
     theme::Theme,
 };
@@ -55,8 +56,16 @@ pub(crate) fn draw(frame: &mut Frame<'_>, state: &AppState) {
 }
 
 fn render_chat_column(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let toast_height = if state.error_banner.is_some() { 2 } else { 0 };
-    let typing_text = state.typing_banner();
+    let error_toast = state
+        .error_banner
+        .as_deref()
+        .map(|err| build_error_toast(err, &state.theme));
+    let toast_height = error_toast.as_ref().map_or(0, |toast| {
+        u16::try_from(toast.line_count(area.width))
+            .unwrap_or(2)
+            .clamp(1, 3)
+    });
+    let typing_text = state.typing_banner().map(|s| sanitize_terminal_text(&s));
     let typing_height = u16::from(typing_text.is_some());
     let composer_lines = u16::try_from(state.composer.lines().len().clamp(1, 4)).unwrap_or(1);
     let composer_height = composer_lines.saturating_add(1);
@@ -75,8 +84,8 @@ fn render_chat_column(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
 
     messages::render_header(frame, sections[0], state);
     messages::render_stream(frame, sections[1], state);
-    if let Some(err) = &state.error_banner {
-        render_error_toast(frame, sections[2], err, &state.theme);
+    if let Some(toast) = error_toast {
+        frame.render_widget(toast, sections[2]);
     }
     if let Some(typing) = typing_text {
         let line = Line::from(Span::styled(
@@ -89,7 +98,8 @@ fn render_chat_column(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     render_composer(frame, sections[5], state);
 }
 
-fn render_error_toast(frame: &mut Frame<'_>, area: Rect, message: &str, theme: &Theme) {
+fn build_error_toast(message: &str, theme: &Theme) -> Paragraph<'static> {
+    let safe = sanitize_terminal_text(message);
     let dismiss = t!("error.dismiss_hint").into_owned();
     let line = Line::from(vec![
         Span::styled(
@@ -98,10 +108,10 @@ fn render_error_toast(frame: &mut Frame<'_>, area: Rect, message: &str, theme: &
                 .fg(theme.error)
                 .add_modifier(Modifier::BOLD),
         ),
-        Span::styled(format!("! {message}  "), Style::default().fg(theme.error)),
+        Span::styled(format!("! {safe}  "), Style::default().fg(theme.error)),
         Span::styled(dismiss, Style::default().fg(theme.text_muted)),
     ]);
-    frame.render_widget(Paragraph::new(line), area);
+    Paragraph::new(line).wrap(Wrap { trim: false })
 }
 
 fn render_composer(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
@@ -145,12 +155,14 @@ fn render_horizontal_divider(frame: &mut Frame<'_>, area: Rect, theme: &Theme) {
 }
 
 fn render_status_strip(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let workspace = state
-        .active_server()
-        .map_or_else(|| t!("app.name").into_owned(), |s| s.display_name.clone());
-    let channel = state
-        .active_channel()
-        .map_or_else(|| "—".to_owned(), |c| format!("#{}", c.label));
+    let workspace = state.active_server().map_or_else(
+        || t!("app.name").into_owned(),
+        |s| sanitize_terminal_text(&s.display_name),
+    );
+    let channel = state.active_channel().map_or_else(
+        || "—".to_owned(),
+        |c| format!("#{}", sanitize_terminal_text(&c.label)),
+    );
     let count = t!("status.messages_count", count = state.posts.len()).into_owned();
     let (dot, dot_color) = connection_dot(&state.connection_state, &state.theme);
 
@@ -184,21 +196,51 @@ const fn connection_dot(
 
 fn render_help_bar(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let focus = t!("help.focus");
-    let send = t!("help.send");
-    let newline = t!("help.newline");
     let switch = t!("help.switch");
     let quit = t!("help.quit");
 
-    let line = build_help_bar_line(
-        &[
-            ("↵", &send),
-            ("Shift+↵", &newline),
-            ("Tab", &focus),
-            ("Alt+↑/↓", &switch),
-            ("Ctrl+C", &quit),
-        ],
-        &state.theme,
-    );
+    let line = match state.focus {
+        FocusPane::Composer => {
+            let send = t!("help.send");
+            let newline = t!("help.newline");
+            build_help_bar_line(
+                &[
+                    ("↵", &send),
+                    ("Shift+↵", &newline),
+                    ("Tab", &focus),
+                    ("Alt+↑/↓", &switch),
+                    ("Ctrl+C", &quit),
+                ],
+                &state.theme,
+            )
+        }
+        FocusPane::Sidebar => {
+            let nav = t!("help.nav");
+            let open = t!("help.open");
+            build_help_bar_line(
+                &[
+                    ("↑/↓", &nav),
+                    ("↵", &open),
+                    ("Tab", &focus),
+                    ("Alt+↑/↓", &switch),
+                    ("Ctrl+C", &quit),
+                ],
+                &state.theme,
+            )
+        }
+        FocusPane::Messages => {
+            let scroll = t!("help.scroll");
+            build_help_bar_line(
+                &[
+                    ("↑/↓", &scroll),
+                    ("Tab", &focus),
+                    ("Alt+↑/↓", &switch),
+                    ("Ctrl+C", &quit),
+                ],
+                &state.theme,
+            )
+        }
+    };
     frame.render_widget(Paragraph::new(line), area);
 }
 
@@ -208,7 +250,7 @@ pub(crate) fn build_help_bar_line(bindings: &[(&str, &str)], theme: &Theme) -> L
 
     for (idx, (key, action)) in bindings.iter().enumerate() {
         if idx > 0 {
-            spans.push(Span::styled("  •  ", Style::default().fg(theme.text_muted)));
+            spans.push(Span::raw("  "));
         }
         spans.push(Span::styled(
             format!("[{key}]"),
@@ -223,4 +265,104 @@ pub(crate) fn build_help_bar_line(bindings: &[(&str, &str)], theme: &Theme) -> L
     }
 
     Line::from(spans)
+}
+
+#[cfg(test)]
+mod tests {
+    use kchat_api::models::{channel::Channel, post::Post};
+    use ratatui::{Terminal, backend::TestBackend};
+    use uuid::Uuid;
+
+    use super::draw;
+    use crate::{
+        state::{AppState, FocusPane, LoadStatus},
+        theme::{Theme, ThemePreset},
+    };
+
+    fn render_to_string(
+        state: &AppState,
+        width: u16,
+        height: u16,
+    ) -> Result<String, std::convert::Infallible> {
+        let backend = TestBackend::new(width, height);
+        let mut terminal = Terminal::new(backend)?;
+        terminal.draw(|frame| draw(frame, state))?;
+        Ok((0..height)
+            .map(|y| {
+                (0..width)
+                    .map(|x| terminal.backend().buffer()[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n"))
+    }
+
+    fn make_post(
+        id: u128,
+        channel_id: Uuid,
+        message: &str,
+        create_at: u64,
+    ) -> Result<Post, serde_json::Error> {
+        let json = serde_json::json!({
+            "id": Uuid::from_u128(id),
+            "channel_id": channel_id,
+            "user_id": Uuid::from_u128(99),
+            "message": message,
+            "create_at": create_at,
+        });
+        serde_json::from_value(json)
+    }
+
+    #[test]
+    fn wrapped_messages_keep_newest_tail_visible_and_strip_ansi_escapes()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut state = AppState::new(Theme::from_preset(ThemePreset::Charm));
+        let ch: Channel = serde_json::from_str(
+            r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"general\u001b[2J","name":"general"}"#,
+        )?;
+        let ch_id = ch.id;
+        state.channels = vec![ch];
+        state.active_channel_id = Some(ch_id);
+        state.load_status = LoadStatus::Ready;
+        state.rebuild_sidebar();
+
+        let long_body = "word ".repeat(45);
+        state.posts = vec![
+            make_post(1, ch_id, &long_body, 1_765_026_000_000)?,
+            make_post(2, ch_id, &long_body, 1_765_026_010_000)?,
+            make_post(3, ch_id, &long_body, 1_765_026_020_000)?,
+            make_post(
+                4,
+                ch_id,
+                &format!("\x1b]52;c;ZGF0YQ==\x07{long_body}FINAL_TAIL_MARKER"),
+                1_765_026_030_000,
+            )?,
+        ];
+        state.posts_revision = 2;
+
+        let out = render_to_string(&state, 80, 24)?;
+        assert!(out.contains("FINAL_TAIL_MARKER"));
+        assert!(!out.contains('\x1b'));
+        assert!(!out.contains('\x07'));
+        assert!(state.last_max_scroll.get() > 0);
+        Ok(())
+    }
+
+    #[test]
+    fn error_toast_wraps_and_help_bar_is_pane_aware_on_80x24()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut state = AppState::new(Theme::from_preset(ThemePreset::Charm));
+        state.load_status = LoadStatus::Ready;
+        state.error_banner =
+            Some("Network error: unable to reach kchat.infomaniak.com.".to_owned());
+        state.focus = FocusPane::Sidebar;
+
+        let out = render_to_string(&state, 80, 24)?;
+        assert!(out.contains("kchat.infomaniak.com"));
+        assert!(out.contains("[Esc]"));
+        assert!(out.contains("[Ctrl+C]"));
+        assert!(out.contains("[↑/↓]"));
+        assert!(!out.contains("[Shift+↵]"));
+        Ok(())
+    }
 }

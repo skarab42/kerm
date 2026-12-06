@@ -11,6 +11,7 @@ use ratatui::{
 use rust_i18n::t;
 
 use crate::{
+    format::sanitize_terminal_text,
     state::{AppState, ChannelEntry, FocusPane, LoadStatus, SidebarRow},
     theme::Theme,
 };
@@ -27,9 +28,10 @@ pub(crate) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
 }
 
 fn render_brand_header(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let workspace = state
-        .active_server()
-        .map_or_else(|| "…".to_owned(), |server| server.display_name.clone());
+    let workspace = state.active_server().map_or_else(
+        || "…".to_owned(),
+        |server| sanitize_terminal_text(&server.display_name),
+    );
 
     let line = Line::from(vec![
         Span::raw("  "),
@@ -131,7 +133,7 @@ fn build_channel_item<'a>(
     let mut spans = vec![
         bar,
         Span::styled(format!("{prefix} "), Style::default().fg(prefix_color)),
-        Span::styled(entry.label.as_str(), name_style),
+        Span::styled(sanitize_terminal_text(&entry.label), name_style),
     ];
 
     append_unread_badge(&mut spans, entry, &state.theme);

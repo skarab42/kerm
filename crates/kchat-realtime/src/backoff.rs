@@ -26,7 +26,7 @@ impl ReconnectBackoff {
         self.attempt = 0;
     }
 
-    /// Advances the attempt counter and returns `(attempt, delay)` with deterministic jitter.
+    /// Advances the attempt counter and returns `(attempt, delay)` with bounded exponential backoff.
     pub const fn next_delay(&mut self) -> (u32, Duration) {
         let shift = if self.attempt > 10 { 10 } else { self.attempt };
         let exp = self.base_secs.saturating_mul(1_u64 << shift);

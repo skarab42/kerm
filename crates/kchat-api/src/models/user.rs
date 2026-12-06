@@ -37,6 +37,14 @@ pub struct CurrentUser {
     pub public_picture_url: Option<String>,
 }
 
+impl CurrentUser {
+    /// Returns the best display name for chat headers (`nickname` if non-empty, else `username`).
+    #[must_use]
+    pub fn display_label(&self) -> &str {
+        resolve_display_label(self.nickname.as_deref(), &self.username)
+    }
+}
+
 /// Workspace user profile returned by `POST /api/v4/users/ids`.
 #[derive(Debug, Clone, Deserialize)]
 pub struct User {
@@ -65,16 +73,20 @@ pub struct User {
 }
 
 impl User {
-    /// Returns the best display name for IRC/chat headers (nickname -> full name -> username).
+    /// Returns the best display name for chat headers (`nickname` if non-empty, else `username`).
     #[must_use]
     pub fn display_label(&self) -> &str {
-        if let Some(nick) = self.nickname.as_deref().map(str::trim)
-            && !nick.is_empty()
-        {
-            return nick;
-        }
-        &self.username
+        resolve_display_label(self.nickname.as_deref(), &self.username)
     }
+}
+
+fn resolve_display_label<'a>(nickname: Option<&'a str>, username: &'a str) -> &'a str {
+    if let Some(nick) = nickname.map(str::trim)
+        && !nick.is_empty()
+    {
+        return nick;
+    }
+    username
 }
 
 /// Presence status of a workspace user returned by `POST /api/v4/users/status/ids`.

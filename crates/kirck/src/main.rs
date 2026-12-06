@@ -23,16 +23,16 @@ use crate::{
 
 rust_i18n::i18n!("locales", fallback = "en");
 
-#[tokio::main]
-async fn main() -> Result<()> {
+fn main() -> Result<()> {
     color_eyre::install()?;
+    format::init_local_offset();
 
     let args = Cli::parse();
+    let (_log_guard, log_path) = logging::init(args.log_file.as_deref(), &args.log_level)?;
+
     let store = ConfigStore::new();
     let user_config = merge_config(&store, &args);
-
     let locale = i18n::init(user_config.lang.as_deref());
-    let (_log_guard, log_path) = logging::init(args.log_file.as_deref(), &args.log_level)?;
 
     let initial_token = store.resolve_token();
     info!(
@@ -43,7 +43,9 @@ async fn main() -> Result<()> {
         log_path = %log_path.display(),
         "starting kirck"
     );
-    runtime::run(store, user_config, initial_token).await
+
+    let rt = tokio::runtime::Runtime::new()?;
+    rt.block_on(runtime::run(store, user_config, initial_token))
 }
 
 fn merge_config(store: &ConfigStore, args: &Cli) -> UserConfig {

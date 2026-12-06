@@ -101,35 +101,31 @@ mod tests {
     use crate::Subdomain;
 
     #[test]
-    fn builds_production_root_and_workspace_urls() {
-        let Ok(resolver) = HostResolver::production() else {
-            return;
-        };
-        let Ok(sub) = Subdomain::parse("acme") else {
-            return;
-        };
+    fn builds_production_root_and_workspace_urls() -> Result<(), crate::ApiError> {
+        let resolver = HostResolver::production()?;
+        let sub = Subdomain::parse("acme")?;
 
-        let root = resolver.root_url("/api/v4/users/me/servers");
+        let root = resolver.root_url("/api/v4/users/me/servers")?;
         assert_eq!(
-            root.ok().map(|u| u.to_string()),
-            Some("https://kchat.infomaniak.com/api/v4/users/me/servers".to_owned())
+            root.as_str(),
+            "https://kchat.infomaniak.com/api/v4/users/me/servers"
         );
 
-        let ws = resolver.workspace_url(&sub, "/api/v4/users/me");
+        let ws = resolver.workspace_url(&sub, "/api/v4/users/me")?;
         assert_eq!(
-            ws.ok().map(|u| u.to_string()),
-            Some("https://acme.kchat.infomaniak.com/api/v4/users/me".to_owned())
+            ws.as_str(),
+            "https://acme.kchat.infomaniak.com/api/v4/users/me"
         );
+        Ok(())
     }
 
     #[test]
-    fn rejects_traversal_and_malformed_paths() {
-        let Ok(resolver) = HostResolver::production() else {
-            return;
-        };
+    fn rejects_traversal_and_malformed_paths() -> Result<(), crate::ApiError> {
+        let resolver = HostResolver::production()?;
         assert!(resolver.root_url("relative/path").is_err());
         assert!(resolver.root_url("/api/../secret").is_err());
         assert!(resolver.root_url("/api/v4/users?foo=1").is_err());
         assert!(resolver.root_url("/api//v4").is_err());
+        Ok(())
     }
 }

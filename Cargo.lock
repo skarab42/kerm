@@ -1445,6 +1445,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "tokio",
  "url",
  "uuid",
 ]
@@ -1482,6 +1483,7 @@ dependencies = [
  "ratatui-textarea",
  "rust-i18n",
  "serde",
+ "serde_json",
  "sys-locale",
  "time",
  "tokio",

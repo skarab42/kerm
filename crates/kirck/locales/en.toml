@@ -14,7 +14,7 @@ input_placeholder = "Paste your Infomaniak API token here..."
 save_checkbox = "Remember this token"
 verifying = "Verifying token with Infomaniak kChat..."
 help_connect = "Connect"
-help_remember = "Remember (on/off)"
+help_remember = "Remember"
 help_clear = "Clear"
 help_quit = "Quit"
 

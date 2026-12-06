@@ -28,6 +28,9 @@ use crate::{
 /// Default maximum time to wait for a `pusher:pong` reply after sending `pusher:ping`.
 pub const DEFAULT_PONG_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// Default maximum time to wait for WebSocket connect and `pusher:connection_established`.
+pub const DEFAULT_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
+
 type WsStream = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 /// Configuration for [`run_session`].
@@ -39,6 +42,8 @@ pub struct PusherConfig {
     pub ws_url_override: Option<Url>,
     /// Maximum time to wait for `pusher:pong` after sending `pusher:ping`.
     pub pong_timeout: Duration,
+    /// Maximum time to wait for WebSocket connect and initial Pusher handshake.
+    pub handshake_timeout: Duration,
 }
 
 impl PusherConfig {
@@ -49,6 +54,7 @@ impl PusherConfig {
             subscriptions,
             ws_url_override: None,
             pong_timeout: DEFAULT_PONG_TIMEOUT,
+            handshake_timeout: DEFAULT_HANDSHAKE_TIMEOUT,
         }
     }
 }
@@ -144,9 +150,16 @@ async fn run_single_connection(
     backoff: &mut ReconnectBackoff,
 ) -> Result<(), RealtimeError> {
     let url = build_pusher_url(session.config.ws_url_override.as_ref())?;
-    let (mut ws, _) = connect_async(url.as_str()).await?;
+    let Some(mut ws) = connect_bounded(&url, session.config.handshake_timeout, session.tx).await?
+    else {
+        return Ok(());
+    };
 
-    let established = await_handshake(&mut ws).await?;
+    let Some(established) =
+        await_handshake_bounded(&mut ws, session.config.handshake_timeout, session.tx).await?
+    else {
+        return Ok(());
+    };
     let activity_secs = established
         .activity_timeout
         .unwrap_or(DEFAULT_ACTIVITY_TIMEOUT_SECS)
@@ -172,6 +185,32 @@ async fn run_single_connection(
         Duration::from_secs(activity_secs),
     )
     .await
+}
+
+async fn connect_bounded(
+    url: &Url,
+    timeout: Duration,
+    tx: &mpsc::Sender<RealtimeEvent>,
+) -> Result<Option<WsStream>, RealtimeError> {
+    tokio::select! {
+        biased;
+        () = tx.closed() => Ok(None),
+        () = sleep(timeout) => Err(RealtimeError::Protocol("WebSocket connect timeout".to_owned())),
+        res = connect_async(url.as_str()) => Ok(Some(res?.0)),
+    }
+}
+
+async fn await_handshake_bounded(
+    ws: &mut WsStream,
+    timeout: Duration,
+    tx: &mpsc::Sender<RealtimeEvent>,
+) -> Result<Option<ConnectionEstablished>, RealtimeError> {
+    tokio::select! {
+        biased;
+        () = tx.closed() => Ok(None),
+        () = sleep(timeout) => Err(RealtimeError::Protocol("Pusher handshake timeout".to_owned())),
+        res = await_handshake(ws) => Ok(Some(res?)),
+    }
 }
 
 async fn await_handshake(ws: &mut WsStream) -> Result<ConnectionEstablished, RealtimeError> {
@@ -214,11 +253,12 @@ async fn subscribe_one(
     socket_id: &str,
     channel: &str,
 ) -> Result<(), RealtimeError> {
-    match session
-        .api
-        .authorize_broadcasting_channel(subdomain, socket_id, channel)
-        .await
-    {
+    let auth_result = tokio::select! {
+        biased;
+        () = session.tx.closed() => return Ok(()),
+        res = session.api.authorize_broadcasting_channel(subdomain, socket_id, channel) => res,
+    };
+    match auth_result {
         Ok(auth) => {
             let payload = encode_subscribe(channel, &auth)?;
             ws.send(Message::Text(payload.into())).await?;
@@ -238,6 +278,7 @@ async fn subscribe_one(
 
 struct HeartbeatState {
     awaiting_pong: bool,
+    cmd_open: bool,
     deadline: Instant,
     activity_timeout: Duration,
     pong_timeout: Duration,
@@ -252,6 +293,7 @@ async fn pump_frames(
 ) -> Result<(), RealtimeError> {
     let mut hb = HeartbeatState {
         awaiting_pong: false,
+        cmd_open: true,
         deadline: Instant::now() + activity_timeout,
         activity_timeout,
         pong_timeout: session.config.pong_timeout,
@@ -272,12 +314,13 @@ async fn next_pump_signal(
     ws: &mut WsStream,
     tx: &mpsc::Sender<RealtimeEvent>,
     cmd_rx: &mut mpsc::Receiver<RealtimeCommand>,
+    cmd_open: bool,
     deadline: Instant,
 ) -> PumpSignal {
     tokio::select! {
         biased;
         () = tx.closed() => PumpSignal::Closed,
-        cmd = cmd_rx.recv() => PumpSignal::Command(cmd),
+        cmd = cmd_rx.recv(), if cmd_open => PumpSignal::Command(cmd),
         () = sleep_until(deadline) => PumpSignal::Heartbeat,
         msg = ws.next() => PumpSignal::Message(msg),
     }
@@ -290,12 +333,19 @@ async fn pump_step(
     socket_id: &str,
     hb: &mut HeartbeatState,
 ) -> Result<bool, RealtimeError> {
-    match next_pump_signal(ws, session.tx, cmd_rx, hb.deadline).await {
+    match next_pump_signal(ws, session.tx, cmd_rx, hb.cmd_open, hb.deadline).await {
         PumpSignal::Closed => {
             let _ = ws.close(None).await;
             Ok(true)
         }
-        PumpSignal::Command(cmd) => maybe_handle_command(ws, session, socket_id, cmd).await,
+        PumpSignal::Command(Some(cmd)) => {
+            handle_command(ws, session, socket_id, cmd).await?;
+            Ok(false)
+        }
+        PumpSignal::Command(None) => {
+            hb.cmd_open = false;
+            Ok(false)
+        }
         PumpSignal::Heartbeat => {
             hb.deadline =
                 handle_heartbeat_timeout(ws, &mut hb.awaiting_pong, hb.pong_timeout).await?;
@@ -303,18 +353,6 @@ async fn pump_step(
         }
         PumpSignal::Message(msg) => handle_incoming_item(ws, msg, hb, session.tx).await,
     }
-}
-
-async fn maybe_handle_command(
-    ws: &mut WsStream,
-    session: &mut SessionState<'_>,
-    socket_id: &str,
-    maybe_cmd: Option<RealtimeCommand>,
-) -> Result<bool, RealtimeError> {
-    if let Some(cmd) = maybe_cmd {
-        handle_command(ws, session, socket_id, cmd).await?;
-    }
-    Ok(false)
 }
 
 async fn handle_incoming_item(

@@ -120,3 +120,26 @@ fn roundtrips_wrapped_kchat_client_user_typing_frame() -> Result<(), Box<dyn std
     assert_eq!(decoded.user_id, user_id);
     Ok(())
 }
+
+#[test]
+fn decodes_double_encoded_and_flat_typing_payloads() -> Result<(), Box<dyn std::error::Error>> {
+    let channel_id = Uuid::parse_str("550e8400-e29b-41d4-a716-446655440020")?;
+    let user_id = Uuid::parse_str("550e8400-e29b-41d4-a716-446655440010")?;
+
+    let double_encoded = format!(
+        r#"{{"event":"client-user_typing","channel":"presence-channel.{channel_id}","data":"{{\"action\":\"client-user_typing\",\"seq\":1,\"data\":{{\"channel_id\":\"{channel_id}\",\"user_id\":\"{user_id}\"}}}}"}}"#
+    );
+    let frame: IncomingFrame = serde_json::from_str(&double_encoded)?;
+    let decoded = TypingPayload::from_frame(&frame)?;
+    assert_eq!(decoded.channel_id, channel_id);
+    assert_eq!(decoded.user_id, user_id);
+
+    let flat = format!(
+        r#"{{"event":"client-user_typing","data":{{"channel_id":"{channel_id}","user_id":"{user_id}"}}}}"#
+    );
+    let flat_frame: IncomingFrame = serde_json::from_str(&flat)?;
+    let flat_decoded = TypingPayload::from_frame(&flat_frame)?;
+    assert_eq!(flat_decoded.channel_id, channel_id);
+    assert_eq!(flat_decoded.user_id, user_id);
+    Ok(())
+}

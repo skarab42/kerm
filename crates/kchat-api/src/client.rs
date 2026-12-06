@@ -5,6 +5,7 @@ use std::time::Duration;
 use reqwest::{
     Client, RequestBuilder, StatusCode,
     header::{AUTHORIZATION, HeaderMap, RETRY_AFTER},
+    redirect::Policy,
 };
 use serde::{Serialize, de::DeserializeOwned};
 use uuid::Uuid;
@@ -53,7 +54,7 @@ impl KchatClient {
     /// Returns [`ApiError`] if the auth header, default host URL, or HTTP client fails to build.
     pub fn new(token: &BearerToken) -> Result<Self, ApiError> {
         let resolver = HostResolver::production()?;
-        Self::with_resolver(token, resolver)
+        Self::build(token, resolver, true)
     }
 
     /// Creates a client with a custom [`HostResolver`] (useful for deterministic tests).
@@ -62,12 +63,22 @@ impl KchatClient {
     ///
     /// Returns [`ApiError`] if the auth header or HTTP client fails to build.
     pub fn with_resolver(token: &BearerToken, resolver: HostResolver) -> Result<Self, ApiError> {
+        Self::build(token, resolver, false)
+    }
+
+    fn build(
+        token: &BearerToken,
+        resolver: HostResolver,
+        https_only: bool,
+    ) -> Result<Self, ApiError> {
         let mut headers = HeaderMap::new();
         headers.insert(AUTHORIZATION, token.to_header_value()?);
 
         let http = Client::builder()
             .default_headers(headers)
             .timeout(DEFAULT_TIMEOUT)
+            .redirect(Policy::none())
+            .https_only(https_only)
             .user_agent(concat!("kirck/", env!("CARGO_PKG_VERSION")))
             .build()?;
 

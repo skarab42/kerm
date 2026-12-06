@@ -54,7 +54,7 @@ pub fn presence_channel_name(channel_id: Uuid) -> String {
 /// Payload of a `client-user_typing` Pusher client event.
 ///
 /// kChat's web client wraps presence client events in `{ action, seq, data: { channel_id, user_id } }`.
-/// [`TypingPayload::decode`] accepts both the wrapped envelope and a flat object.
+/// [`TypingPayload::from_frame`] accepts both the wrapped envelope and a flat object.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 pub struct TypingPayload {
     /// Target channel UUID.

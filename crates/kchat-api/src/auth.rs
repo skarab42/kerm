@@ -48,6 +48,14 @@ impl BearerToken {
         })
     }
 
+    /// Exposes the validated raw token string for secure persistence (e.g. `.env`).
+    ///
+    /// Callers must never log, print, or include this value in error messages.
+    #[must_use]
+    pub fn expose_secret(&self) -> &str {
+        &self.raw
+    }
+
     /// Formats the token as an HTTP `Authorization` header value (`Bearer <token>`).
     ///
     /// # Errors
@@ -88,12 +96,11 @@ mod tests {
     }
 
     #[test]
-    fn debug_redacts_secret_value() {
-        let Ok(token) = BearerToken::parse("super-secret-value") else {
-            return;
-        };
+    fn debug_redacts_secret_value() -> Result<(), crate::ApiError> {
+        let token = BearerToken::parse("super-secret-value")?;
         let rendered = format!("{token:?}");
         assert!(!rendered.contains("super-secret-value"));
         assert!(rendered.contains("REDACTED"));
+        Ok(())
     }
 }

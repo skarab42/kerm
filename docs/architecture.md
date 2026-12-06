@@ -59,14 +59,14 @@ The TUI follows **The Elm Architecture (TEA)** over `tokio`:
 | TUI framework & backend | `ratatui` + `crossterm` | Cross-platform (Windows, Linux, macOS). |
 | Markdown rendering | `tui-markdown` | Maintained by Ratatui core (`joshka`); converts Markdown directly to `ratatui::text::Text`. |
 | Multi-line composer | `ratatui-textarea` | Cursor, editing shortcuts, undo/redo, multi-line input. |
-| Scrollable views | `tui-scrollview` | Official `ratatui/tui-widgets` scrollable viewport. |
+| Scrollable views | `ratatui` `Paragraph` | Wrapped visual line counting (`unstable-rendered-line-info`) and bottom-anchored scrollback. |
 | Emoji `:shortcode:` lookup | `emojis` | Complete Unicode table + shortcode resolution. |
 | Async runtime | `tokio` | `mpsc` channels, timers, async I/O. |
 | HTTP client | `reqwest` (`rustls`) | Zero OpenSSL dependency on Windows. |
 | WebSocket client | `tokio-tungstenite` (`rustls`) | Backing transport for `kchat-realtime` Pusher v7 glue. |
 | Serialization | `serde` + `serde_json` | Paired with small custom deserializers for Infomaniak PHP quirks. |
-| Dates & timestamps | `time` | Formatting `[HH:MM]` and date separators without `chrono` pitfalls. |
-| CLI parsing | `clap` (`derive`) | Flags, env-var binding (`IK_API_TOKEN`), help output. |
+| Dates & timestamps | `time` | Formatting `HH:MM` and date separators without `chrono` pitfalls. |
+| CLI parsing | `clap` (`derive`) | CLI flags and help output (`IK_API_TOKEN` is resolved via `config.rs` + `dotenvy`). |
 | Internationalization | `rust-i18n` + `sys-locale` | Compile-time TOML translations (`en`, `fr`) embedded in `kirck` only; libraries stay locale-agnostic. |
 | Error handling | `thiserror` (libs) / `color-eyre` (bin) | Typed library errors, clean panic/error reports in CLI. |
 | Logging | `tracing` + `tracing-appender` | Writes structured logs to file (never stdout/stderr in TUI). |

@@ -2,7 +2,7 @@
 
 **k**Chat + **IRC** — a terminal user interface (TUI) for [Infomaniak kChat](https://www.infomaniak.com/en/ksuite/kchat), written in Rust.
 
-`kirck` pairs modern chat ergonomics (workspace/channel sidebar, unread badges, live Markdown rendering, real-time updates) with classic IRC aesthetics and keyboard-first workflows (`[HH:MM] <nick>`, `/commands`, fast navigation).
+`kirck` pairs a frameless Charm-inspired TUI (workspace/channel sidebar, unread badges, author-grouped Markdown stream, real-time Pusher updates) with keyboard-first IRC workflows (`/commands`, fast channel switching, and terminal-native themes).
 
 > **Status:** M3.2 complete (live chat sending, Pusher real-time, and read receipts working; M3.3 slash commands & quick switcher next). See [Roadmap](docs/roadmap.md) for current progress.
 

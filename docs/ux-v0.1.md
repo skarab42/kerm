@@ -17,34 +17,35 @@
 ## 2. Screen Layout
 
 ```text
-+----------------------+--------------------------------------------------------+
-| [workspace-name]     | #general — Topic or channel header                     |
-|----------------------|--------------------------------------------------------|
-| ★ FAVORITES          | ─── 2026-12-06 ─────────────────────────────────────── |
-|   #general           | [14:10] <alice> Salut ! On déploie la **v0.1** ?       |
-|   #dev         (3)   | [14:11] <bob>   Carrément 🚀                           |
-|                      |                 `cargo test --workspace` est au vert.  |
-| # CHANNELS           |                 [2 rep]                                |
-|   #random            | [14:12] * alice déploie en prod                        |
-|   #ops        (@1)   | [14:13] <bob>   [file: report.pdf]                     |
-|                      |                                                        |
-| @ DIRECT MESSAGES    |                                                        |
-|   ● alice            |                                                        |
-|   ○ charlie    (1)   |                                                        |
-+----------------------+--------------------------------------------------------+
-| [WS: ●] workspace/#general | 24 msgs | Ctrl+K: switch | /help                 |
-+-------------------------------------------------------------------------------+
-| > _                                                                           |
-+-------------------------------------------------------------------------------+
+  kirck   workspace-name  │  # general   Topic or channel header
+                          │ ────────────────────────────────────────────────────
+  FAVORITES               │               ──── 2026-12-06 ────
+▎ # general               │
+  # dev               3   │  ▎ alice  14:10
+                          │  ▎ Salut ! On déploie la **v0.1** ?
+  CHANNELS                │
+  # random                │  ▎ bob  14:11
+  # ops              @1   │  ▎ Carrément 🚀
+                          │  ▎ `cargo test --workspace` est au vert.
+  DIRECT MESSAGES         │  ▎ ↳ 2 rep
+  ● alice                 │  ▎ [file: report.pdf]
+  ○ charlie           1   │
+                          │  · alice joined #general  (14:12)
+                          │ ────────────────────────────────────────────────────
+                          │  ┃ Message #general...
+────────────────────────────────────────────────────────────────────────────────
+  ● workspace-name / #general  •  24 msgs
+
+ [↵] Send  [Shift+↵] New line  [Tab] Focus  [Alt+↑/↓] Switch  [Ctrl+C] Quit
 ```
 
 ### Visual Conventions (v0.1)
 
-- **Message rows:** `[HH:MM] <username>` (consistent per-author terminal color) followed by Markdown-rendered body (`tui-markdown`) and resolved Unicode emojis (`emojis`).
-- **System posts (`system_*`):** Muted dim row (e.g. `[14:05] -- alice joined #general`).
-- **Threads (deferred to M4):** Filter reply posts (`root_id != ""`) from the main stream and show a subtle `[N rep]` tag on root messages with `reply_count > 0`.
+- **Message rows:** Author-grouped `▎ <username>  HH:MM` headers (consistent per-author terminal color, 5-minute grouping window) followed by `▎ `-prefixed Markdown-rendered body (`tui-markdown`) and resolved Unicode emojis (`emojis`).
+- **System posts (`system_*`):** Muted dim row (`· <message>  (HH:MM)`).
+- **Threads (deferred to M4):** Filter reply posts (`root_id != ""`) from the main stream and show a subtle `↳ N rep` badge on root messages with `reply_count > 0`.
 - **Attachments & custom emojis (KISS):** Render `[file: <name>]` / `[image: <name>]` and `:custom_emoji:` as styled placeholders.
-- **Plan history cap:** When `has_limitation == true` and no older posts remain, display a quiet separator line at the top of the stream (`--- History limited by kSuite plan ---`).
+- **Plan history cap:** When `has_limitation == true` and no older posts remain, display a quiet separator line at the top of the stream (`──── History limited by kSuite plan ────`).
 
 ---
 

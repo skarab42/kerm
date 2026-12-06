@@ -46,6 +46,14 @@ pub struct Server {
     pub team_id: Option<Uuid>,
 }
 
+impl Server {
+    /// Returns the canonical team UUID for workspace-scoped API and Pusher calls.
+    #[must_use]
+    pub fn effective_team_id(&self) -> Uuid {
+        self.team_id.unwrap_or(self.id)
+    }
+}
+
 /// User identifier in a server discovery record (UUID or numeric Infomaniak ID).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(untagged)]
