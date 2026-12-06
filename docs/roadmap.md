@@ -2,9 +2,9 @@
 
 ## Current Status
 
-- **Phase:** M1 Complete → Ready for M2
-- **Done:** Standalone documentation, M0 workspace foundation (with `rust-i18n` + `sys-locale` `en`/`fr` scaffolding), and M1 `kchat-api` HTTP client (auth, routing, validation, PHP quirks, v0.1 endpoints, unread calculation, wire fixture tests).
-- **Next:** **M2 — `kchat-realtime` Pusher v7 Client** (`tokio-tungstenite`, `/broadcasting/auth`, channel subscriptions, ping/pong heartbeat, reconnect backoff, typed events).
+- **Phase:** M2 Complete → Ready for M3
+- **Done:** Documentation, M0 workspace + i18n scaffolding, M1 `kchat-api` HTTP client, and M2 `kchat-realtime` Pusher v7 WebSocket client.
+- **Next:** **M3 — `kirck` TUI v0.1 (Chat MVP)** (CLI + `tracing-appender`, TEA loop, hybrid IRC/modern layout with `ratatui`, `tui-markdown`, `ratatui-textarea`, `emojis`, `/` commands, `view_channel` read receipts).
 
 ---
 
@@ -23,17 +23,14 @@
 
 ---
 
-## M2 — `kchat-realtime` Pusher v7 Client *(Next)*
+## M2 — `kchat-realtime` Pusher v7 Client *(Done)*
 
-- Connect to `wss://websocket.kchat.infomaniak.com/app/kchat-key` via `tokio-tungstenite` (`rustls`).
-- Handle Pusher v7 lifecycle: `pusher:connection_established` (`socket_id`), channel authorization via `kchat-api`, `pusher:subscribe` for `private-team.<teamId>`, `presence-teamUser.<teamUserId>`, `presence-user.<ikUserId>`.
-- Implement heartbeat (`pusher:ping` / `pusher:pong`) and exponential backoff reconnection with jitter.
-- Parse and emit typed domain events (`PostCreated`, `PostUpdated`, `PostDeleted`, `ChannelUpdated`, `StatusChanged`, `ConnectionState`).
-- **Exit gate:** Deterministic protocol state-machine tests (handshake, auth failure, ping timeout, reconnect, event decoding) without requiring live network access.
+- Implemented Pusher v7 framing (`protocol.rs`), channel builders (`private-team.*`, `presence-teamUser.*`, `presence-user.*`), event taxonomy (`event.rs`), exponential reconnect backoff (`backoff.rs`), and async `tokio-tungstenite` session loop (`session.rs`) with `/broadcasting/auth` and ping/pong heartbeats.
+- Verified with deterministic protocol/event/backoff tests and all workspace gates green.
 
 ---
 
-## M3 — `kirck` TUI v0.1 (Chat MVP) *(Planned)*
+## M3 — `kirck` TUI v0.1 (Chat MVP) *(Next)*
 
 - CLI (`clap`) & config loading (`IK_API_TOKEN` env var, log file via `tracing-appender`).
 - TEA runtime loop (`State`, `Action`, `Effect`) wired to `tokio::sync::mpsc` channels for keyboard/terminal events, HTTP tasks, and Pusher events.

@@ -1,0 +1,136 @@
+//! Domain event classification and real-time event stream types.
+
+use serde_json::Value;
+
+/// Coalesced invalidation/update scope matching the Infomaniak kChat Pusher event taxonomy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum EventScope {
+    /// Post lifecycle, reactions, or thread updates.
+    Posts,
+    /// Channel, membership, team, or sidebar category updates.
+    Channels,
+    /// User presence or profile status updates.
+    Status,
+}
+
+/// Connection lifecycle state emitted by the Pusher session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConnectionState {
+    /// Opening WebSocket connection and waiting for `pusher:connection_established`.
+    Connecting,
+    /// Handshake complete and subscriptions active.
+    Connected,
+    /// Waiting before attempting reconnection.
+    Reconnecting {
+        /// 1-based reconnection attempt counter.
+        attempt: u32,
+        /// Delay in seconds before the next attempt.
+        delay_secs: u64,
+    },
+    /// Session stopped cleanly.
+    Disconnected,
+}
+
+/// Event emitted by [`crate::session::run_session`] to consumers (such as the TUI).
+#[derive(Debug, Clone)]
+pub enum RealtimeEvent {
+    /// Connection state transition.
+    Connection(ConnectionState),
+    /// Pusher confirmed subscription to `channel`.
+    Subscribed {
+        /// Subscribed Pusher channel name.
+        channel: String,
+    },
+    /// Classified domain event from kChat.
+    Domain {
+        /// High-level invalidation scope.
+        scope: EventScope,
+        /// Normalized lowercase event name (without leading dot).
+        event_name: String,
+        /// Source Pusher channel name, if provided.
+        channel: Option<String>,
+        /// Parsed JSON event payload, if provided.
+        data: Option<Value>,
+    },
+    /// Non-fatal protocol or authorization warning.
+    Warning(String),
+}
+
+const POST_EVENTS: &[&str] = &[
+    "posted",
+    "post_edited",
+    "post_deleted",
+    "post_unread",
+    "ephemeral_message",
+    "reaction_added",
+    "reaction_removed",
+    "thread_updated",
+    "thread_read_changed",
+    "thread_follow_changed",
+];
+
+const CHANNEL_EVENTS: &[&str] = &[
+    "channel_created",
+    "channel_deleted",
+    "channel_updated",
+    "channel_converted",
+    "channel_viewed",
+    "multiple_channels_viewed",
+    "channel_member_updated",
+    "channel_scheme_updated",
+    "direct_added",
+    "group_added",
+    "new_user",
+    "user_added",
+    "user_removed",
+    "added_to_team",
+    "leave_team",
+    "update_team",
+    "delete_team",
+    "sidebar_category_created",
+    "sidebar_category_updated",
+    "sidebar_category_deleted",
+    "sidebar_category_order_updated",
+    "emoji_added",
+    "preference_changed",
+    "preferences_changed",
+    "preferences_deleted",
+];
+
+const STATUS_EVENTS: &[&str] = &["status_change", "user_updated", "custom_status_changed"];
+
+/// Normalizes a Pusher event name (strips optional leading `.` and lowercases).
+#[must_use]
+pub fn normalize_event_name(raw: &str) -> String {
+    let trimmed = raw.trim();
+    trimmed
+        .strip_prefix('.')
+        .unwrap_or(trimmed)
+        .to_ascii_lowercase()
+}
+
+/// Classifies an upstream kChat Pusher event name into an [`EventScope`].
+///
+/// Returns `None` for empty names, internal `pusher:*` / `pusher_internal:*` control frames,
+/// or unrecognized event names.
+#[must_use]
+pub fn classify_event_scope(raw_event_name: &str) -> Option<EventScope> {
+    let trimmed = raw_event_name.trim();
+    if trimmed.is_empty()
+        || trimmed.starts_with("pusher:")
+        || trimmed.starts_with("pusher_internal:")
+    {
+        return None;
+    }
+
+    let normalized = normalize_event_name(trimmed);
+    if POST_EVENTS.contains(&normalized.as_str()) {
+        Some(EventScope::Posts)
+    } else if CHANNEL_EVENTS.contains(&normalized.as_str()) {
+        Some(EventScope::Channels)
+    } else if STATUS_EVENTS.contains(&normalized.as_str()) {
+        Some(EventScope::Status)
+    } else {
+        None
+    }
+}

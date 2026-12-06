@@ -1,0 +1,105 @@
+//! Deterministic protocol, event-classification, and backoff tests for `kchat-realtime`.
+
+use std::time::Duration;
+
+use kchat_api::{Subdomain, models::broadcast::BroadcastAuth};
+use kchat_realtime::{
+    backoff::ReconnectBackoff,
+    event::{EventScope, classify_event_scope, normalize_event_name},
+    protocol::{
+        ConnectionEstablished, IncomingFrame, WorkspaceSubscription, build_pusher_url, encode_ping,
+        encode_pong, encode_subscribe,
+    },
+};
+use uuid::Uuid;
+
+#[test]
+fn builds_canonical_pusher_url_and_channel_names() -> Result<(), Box<dyn std::error::Error>> {
+    let url = build_pusher_url(None)?;
+    assert_eq!(url.scheme(), "wss");
+    assert_eq!(url.host_str(), Some("websocket.kchat.infomaniak.com"));
+    assert_eq!(url.path(), "/app/kchat-key");
+    assert!(url.query().is_some_and(|q| q.contains("protocol=7")));
+
+    let team_id = Uuid::parse_str("550e8400-e29b-41d4-a716-446655440000")?;
+    let team_user_id = Uuid::parse_str("550e8400-e29b-41d4-a716-446655440010")?;
+    let sub = WorkspaceSubscription {
+        subdomain: Subdomain::parse("acme")?,
+        team_id,
+        team_user_id,
+        ik_user_id: 987_654,
+    };
+
+    assert_eq!(
+        sub.channel_names(),
+        [
+            "private-team.550e8400-e29b-41d4-a716-446655440000".to_owned(),
+            "presence-teamUser.550e8400-e29b-41d4-a716-446655440010".to_owned(),
+            "presence-user.987654".to_owned(),
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn decodes_double_encoded_connection_established_and_encodes_subscribe()
+-> Result<(), Box<dyn std::error::Error>> {
+    let raw = r#"{
+        "event": "pusher:connection_established",
+        "data": "{\"socket_id\":\"1234.5678\",\"activity_timeout\":120}"
+    }"#;
+    let frame: IncomingFrame = serde_json::from_str(raw)?;
+    let established: ConnectionEstablished = frame.decode_data()?;
+    assert_eq!(established.socket_id, "1234.5678");
+    assert_eq!(established.activity_timeout, Some(120));
+
+    let auth = BroadcastAuth {
+        auth: "kchat-key:sig".to_owned(),
+        channel_data: Some(r#"{"user_id":1}"#.to_owned()),
+        shared_secret: None,
+    };
+    let encoded = encode_subscribe("presence-user.1", &auth)?;
+    assert!(encoded.contains("pusher:subscribe"));
+    assert!(encoded.contains("presence-user.1"));
+    assert!(encoded.contains("channel_data"));
+    assert!(encode_ping().contains("pusher:ping"));
+    assert!(encode_pong().contains("pusher:pong"));
+    Ok(())
+}
+
+#[test]
+fn classifies_kchat_pusher_events_and_ignores_control_frames() {
+    assert_eq!(classify_event_scope("posted"), Some(EventScope::Posts));
+    assert_eq!(
+        classify_event_scope(".Post_Edited"),
+        Some(EventScope::Posts)
+    );
+    assert_eq!(
+        classify_event_scope("channel_viewed"),
+        Some(EventScope::Channels)
+    );
+    assert_eq!(
+        classify_event_scope(".status_change"),
+        Some(EventScope::Status)
+    );
+    assert_eq!(classify_event_scope("pusher:ping"), None);
+    assert_eq!(
+        classify_event_scope("pusher_internal:subscription_succeeded"),
+        None
+    );
+    assert_eq!(classify_event_scope("unknown_event"), None);
+    assert_eq!(normalize_event_name(" .Posted "), "posted");
+}
+
+#[test]
+fn backoff_doubles_to_cap_and_resets() {
+    let mut backoff = ReconnectBackoff::new(1, 10);
+    assert_eq!(backoff.next_delay(), (1, Duration::from_secs(1)));
+    assert_eq!(backoff.next_delay(), (2, Duration::from_secs(2)));
+    assert_eq!(backoff.next_delay(), (3, Duration::from_secs(4)));
+    assert_eq!(backoff.next_delay(), (4, Duration::from_secs(8)));
+    assert_eq!(backoff.next_delay(), (5, Duration::from_secs(10)));
+
+    backoff.reset();
+    assert_eq!(backoff.next_delay(), (1, Duration::from_secs(1)));
+}
