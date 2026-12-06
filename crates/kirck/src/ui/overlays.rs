@@ -24,6 +24,7 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         Overlay::None => {}
         Overlay::Help => render_help_modal(frame, area, state),
         Overlay::QuickSwitcher(sw) => render_quick_switcher(frame, area, state, sw),
+        Overlay::ThemePicker(picker) => super::theme_picker::render(frame, area, state, *picker),
     }
 }
 
@@ -304,7 +305,7 @@ fn build_switcher_badge(badge: UnreadBadge, theme: &Theme) -> Span<'static> {
     }
 }
 
-fn centered_rect(area: Rect, max_width: u16, max_height: u16) -> Rect {
+pub(super) fn centered_rect(area: Rect, max_width: u16, max_height: u16) -> Rect {
     let width = max_width.min(area.width.saturating_sub(4)).max(20);
     let height = max_height.min(area.height.saturating_sub(2)).max(8);
     let x = area.x + area.width.saturating_sub(width) / 2;

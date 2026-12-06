@@ -6,6 +6,7 @@ mod overlays;
 mod sidebar;
 #[cfg(test)]
 mod tests;
+mod theme_picker;
 
 use kchat_realtime::ConnectionState;
 use ratatui::{

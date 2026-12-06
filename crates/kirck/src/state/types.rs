@@ -10,6 +10,8 @@ use kchat_api::models::{
 use ratatui::{layout::Rect, text::Line};
 use uuid::Uuid;
 
+use crate::theme::ThemePreset;
+
 /// Maximum number of root posts kept in memory for the active channel buffer.
 pub(crate) const MAX_CHANNEL_POSTS_BUFFER: usize = 500;
 
@@ -124,6 +126,7 @@ pub(crate) struct LayoutRegions {
     pub(crate) overlay_modal: Rect,
     pub(crate) switcher_list: Rect,
     pub(crate) switcher_offset: usize,
+    pub(crate) theme_list: Rect,
 }
 
 /// Cached rendered message stream lines keyed by `(posts_revision, width)`.
@@ -142,6 +145,29 @@ pub(crate) enum Overlay {
     None,
     Help,
     QuickSwitcher(QuickSwitcherState),
+    ThemePicker(ThemePickerState),
+}
+
+/// Interactive state for the `/theme` modal picker with live preview and revert on cancel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ThemePickerState {
+    pub(crate) original: ThemePreset,
+    pub(crate) selected: usize,
+}
+
+impl ThemePickerState {
+    /// Opens the picker highlighting `current` and remembering it for cancel/revert.
+    #[must_use]
+    pub(crate) fn open(current: ThemePreset) -> Self {
+        let selected = ThemePreset::ALL
+            .iter()
+            .position(|preset| *preset == current)
+            .unwrap_or(0);
+        Self {
+            original: current,
+            selected,
+        }
+    }
 }
 
 /// Interactive state for the `Ctrl+K` quick channel/DM switcher modal.

@@ -120,6 +120,12 @@ fn help_and_quick_switcher_modals_render_cleanly_on_80x24() -> Result<(), Box<dy
     let sw_out = render_to_string(&state, 80, 24)?;
     assert!(sw_out.contains("Quick Switcher"));
     assert!(sw_out.contains("General"));
+
+    state.overlay = Overlay::ThemePicker(crate::state::ThemePickerState::open(ThemePreset::Charm));
+    let theme_out = render_to_string(&state, 80, 24)?;
+    assert!(theme_out.contains("charm"));
+    assert!(theme_out.contains("tokyo"));
+    assert!(theme_out.contains("retro"));
     Ok(())
 }
 

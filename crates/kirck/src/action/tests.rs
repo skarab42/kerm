@@ -588,6 +588,7 @@ fn mouse_click_focuses_panes_opens_sidebar_channel_and_dismisses_modal()
         overlay_modal: Rect::new(10, 4, 60, 14),
         switcher_list: Rect::new(12, 7, 56, 8),
         switcher_offset: 0,
+        ..crate::state::LayoutRegions::default()
     });
 
     let click = |col, row| {
@@ -648,6 +649,57 @@ fn ctrl_j_inserts_newline_as_cross_platform_fallback() {
     assert_eq!(effects, []);
     state.composer.insert_str("line 2");
     assert_eq!(state.composer.lines(), &["line 1", "line 2"]);
+}
+
+#[test]
+fn theme_picker_previews_live_reverts_on_cancel_and_persists_on_apply()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    use ratatui::layout::Rect;
+
+    let (mut state, _gen_id, _dev_id, _dm_id) = seeded_chat_state()?;
+    assert_eq!(state.theme_preset, ThemePreset::Charm);
+
+    // /theme without args opens modal
+    assert_eq!(type_and_enter(&mut state, "/theme"), []);
+    assert!(matches!(state.overlay, Overlay::ThemePicker(_)));
+
+    // Tab cycles to Tokyo with immediate live preview
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.theme_preset, ThemePreset::Tokyo);
+
+    // Esc reverts back to Charm without emitting SaveTheme
+    let effects = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+    );
+    assert_eq!(effects, []);
+    assert_eq!(state.overlay, Overlay::None);
+    assert_eq!(state.theme_preset, ThemePreset::Charm);
+
+    // Reopen, click directly on Retro (row index 2), applies & persists
+    type_and_enter(&mut state, "/theme");
+    state.layout.set(crate::state::LayoutRegions {
+        overlay_modal: Rect::new(15, 6, 50, 10),
+        theme_list: Rect::new(18, 8, 44, 3),
+        ..crate::state::LayoutRegions::default()
+    });
+    let effects = reduce(
+        &mut state,
+        Action::Mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 20,
+            row: 10,
+            modifiers: KeyModifiers::NONE,
+        }),
+    );
+    assert_eq!(state.overlay, Overlay::None);
+    assert_eq!(state.theme_preset, ThemePreset::Retro);
+    assert_eq!(effects, vec![Effect::SaveTheme(ThemePreset::Retro)]);
+    Ok(())
 }
 
 #[test]

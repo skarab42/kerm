@@ -5,7 +5,7 @@ use rust_i18n::t;
 use super::{Effect, workspace::open_selected_channel};
 use crate::{
     command::{ParsedInput, SlashCommand, parse_input},
-    state::{AppState, FocusPane, LoadStatus, Overlay},
+    state::{AppState, FocusPane, LoadStatus, Overlay, ThemePickerState},
     theme::ThemePreset,
 };
 
@@ -163,18 +163,12 @@ fn cmd_workspace(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {
 }
 
 fn cmd_theme(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {
-    let available = ThemePreset::available_names();
     let Some(name) = arg else {
-        state.set_info(
-            t!(
-                "cmd.theme_current",
-                current = state.theme_preset.as_str(),
-                available = available.as_str()
-            )
-            .into_owned(),
-        );
+        state.overlay = Overlay::ThemePicker(ThemePickerState::open(state.theme_preset));
+        state.sync_composer_focus();
         return Vec::new();
     };
+    let available = ThemePreset::available_names();
     let Some(preset) = ThemePreset::parse_name(&name) else {
         state.set_error(
             t!(

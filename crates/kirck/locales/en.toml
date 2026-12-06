@@ -106,6 +106,12 @@ placeholder = "Filter channels and DMs..."
 empty = "No matching channel or DM."
 cancel = "Cancel"
 
+[theme_picker]
+title = "Theme"
+preview = "Preview"
+apply = "Apply"
+current = "current"
+
 [error]
 unexpected = "Unable to complete request — see kirck.log for details."
 decode = "Unexpected response from kChat — see kirck.log for details."

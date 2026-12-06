@@ -6,10 +6,15 @@ use ratatui::layout::{Position, Rect};
 use super::{
     Effect,
     input::maybe_prefetch_older_posts,
-    overlays::move_switcher_selection,
+    overlays::{
+        cancel_theme_picker, confirm_theme_picker, move_switcher_selection, move_theme_picker,
+    },
     workspace::{maybe_emit_read_receipt, open_selected_channel},
 };
-use crate::state::{AppState, FocusPane, Overlay, Screen, SidebarRow};
+use crate::{
+    state::{AppState, FocusPane, Overlay, Screen, SidebarRow},
+    theme::ThemePreset,
+};
 
 /// Number of rendered lines scrolled per mouse wheel notch over the message stream.
 const MOUSE_SCROLL_LINES: u16 = 3;
@@ -37,22 +42,55 @@ fn handle_overlay_mouse(state: &mut AppState, kind: MouseEventKind, pos: Positio
     match kind {
         MouseEventKind::Down(MouseButton::Left) => {
             if !contains(regions.overlay_modal, pos) {
-                state.overlay = Overlay::None;
-                state.sync_composer_focus();
+                if matches!(state.overlay, Overlay::ThemePicker(_)) {
+                    cancel_theme_picker(state);
+                } else {
+                    state.overlay = Overlay::None;
+                    state.sync_composer_focus();
+                }
                 return Vec::new();
             }
-            handle_switcher_click(state, pos)
+            match state.overlay {
+                Overlay::QuickSwitcher(_) => handle_switcher_click(state, pos),
+                Overlay::ThemePicker(_) => handle_theme_picker_click(state, pos),
+                Overlay::Help | Overlay::None => Vec::new(),
+            }
         }
-        MouseEventKind::ScrollUp if matches!(state.overlay, Overlay::QuickSwitcher(_)) => {
-            move_switcher_selection(state, -1);
+        MouseEventKind::ScrollUp => {
+            match state.overlay {
+                Overlay::QuickSwitcher(_) => move_switcher_selection(state, -1),
+                Overlay::ThemePicker(_) => move_theme_picker(state, -1),
+                Overlay::Help | Overlay::None => {}
+            }
             Vec::new()
         }
-        MouseEventKind::ScrollDown if matches!(state.overlay, Overlay::QuickSwitcher(_)) => {
-            move_switcher_selection(state, 1);
+        MouseEventKind::ScrollDown => {
+            match state.overlay {
+                Overlay::QuickSwitcher(_) => move_switcher_selection(state, 1),
+                Overlay::ThemePicker(_) => move_theme_picker(state, 1),
+                Overlay::Help | Overlay::None => {}
+            }
             Vec::new()
         }
         _ => Vec::new(),
     }
+}
+
+fn handle_theme_picker_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
+    let regions = state.layout.get();
+    if !contains(regions.theme_list, pos) {
+        return Vec::new();
+    }
+    let idx = usize::from(pos.y.saturating_sub(regions.theme_list.y));
+    if idx >= ThemePreset::ALL.len() {
+        return Vec::new();
+    }
+    if let Overlay::ThemePicker(mut picker) = state.overlay {
+        picker.selected = idx;
+        state.overlay = Overlay::ThemePicker(picker);
+        return confirm_theme_picker(state);
+    }
+    Vec::new()
 }
 
 fn handle_switcher_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
@@ -66,7 +104,7 @@ fn handle_switcher_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
             .filtered_switcher_entries(&sw.query)
             .get(idx)
             .map(|entry| entry.channel.id),
-        Overlay::Help | Overlay::None => None,
+        Overlay::Help | Overlay::ThemePicker(_) | Overlay::None => None,
     };
     let Some(channel_id) = target_id else {
         return Vec::new();

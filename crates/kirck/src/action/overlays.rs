@@ -5,7 +5,10 @@ use kchat_api::BearerToken;
 use rust_i18n::t;
 
 use super::{Effect, workspace::open_selected_channel};
-use crate::state::{AppState, FocusPane, OnboardingState, Overlay, Screen};
+use crate::{
+    state::{AppState, FocusPane, OnboardingState, Overlay, Screen},
+    theme::ThemePreset,
+};
 
 pub(super) fn handle_overlay_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     match state.overlay {
@@ -17,7 +20,77 @@ pub(super) fn handle_overlay_key(state: &mut AppState, key: KeyEvent) -> Vec<Eff
             Vec::new()
         }
         Overlay::QuickSwitcher(_) => handle_switcher_key(state, key),
+        Overlay::ThemePicker(_) => handle_theme_picker_key(state, key),
         Overlay::None => Vec::new(),
+    }
+}
+
+fn handle_theme_picker_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+    match key.code {
+        KeyCode::Esc | KeyCode::Char('q') => {
+            cancel_theme_picker(state);
+            Vec::new()
+        }
+        KeyCode::Enter => confirm_theme_picker(state),
+        KeyCode::Tab | KeyCode::Down | KeyCode::Char('j') => {
+            move_theme_picker(state, 1);
+            Vec::new()
+        }
+        KeyCode::BackTab | KeyCode::Up | KeyCode::Char('k') => {
+            move_theme_picker(state, -1);
+            Vec::new()
+        }
+        KeyCode::Char('n') if ctrl => {
+            move_theme_picker(state, 1);
+            Vec::new()
+        }
+        KeyCode::Char('p') if ctrl => {
+            move_theme_picker(state, -1);
+            Vec::new()
+        }
+        _ => Vec::new(),
+    }
+}
+
+pub(super) fn move_theme_picker(state: &mut AppState, delta: isize) {
+    let Overlay::ThemePicker(mut picker) = state.overlay else {
+        return;
+    };
+    let count = ThemePreset::ALL.len();
+    if count == 0 {
+        return;
+    }
+    let next = (picker.selected.cast_signed() + delta).rem_euclid(count.cast_signed());
+    if let Ok(idx) = usize::try_from(next)
+        && let Some(&preset) = ThemePreset::ALL.get(idx)
+    {
+        picker.selected = idx;
+        state.overlay = Overlay::ThemePicker(picker);
+        state.apply_theme(preset);
+    }
+}
+
+pub(super) fn confirm_theme_picker(state: &mut AppState) -> Vec<Effect> {
+    let Overlay::ThemePicker(picker) = state.overlay else {
+        return Vec::new();
+    };
+    let preset = ThemePreset::ALL
+        .get(picker.selected)
+        .copied()
+        .unwrap_or(picker.original);
+    state.overlay = Overlay::None;
+    state.apply_theme(preset);
+    state.sync_composer_focus();
+    state.set_info(t!("cmd.theme_switched", theme = preset.as_str()).into_owned());
+    vec![Effect::SaveTheme(preset)]
+}
+
+pub(super) fn cancel_theme_picker(state: &mut AppState) {
+    if let Overlay::ThemePicker(picker) = state.overlay {
+        state.overlay = Overlay::None;
+        state.apply_theme(picker.original);
+        state.sync_composer_focus();
     }
 }
 
@@ -91,7 +164,7 @@ fn confirm_switcher_selection(state: &mut AppState) -> Vec<Effect> {
             let entries = state.filtered_switcher_entries(&sw.query);
             entries.get(sw.selected).map(|entry| entry.channel.id)
         }
-        Overlay::Help | Overlay::None => None,
+        Overlay::Help | Overlay::ThemePicker(_) | Overlay::None => None,
     };
     state.overlay = Overlay::None;
     let Some(channel_id) = target_id else {
