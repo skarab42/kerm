@@ -1,13 +1,15 @@
 //! Cross-platform mouse hit-testing for pane focus, channel selection, scrolling, and modals.
 
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+use kchat_api::models::user::PresenceState;
 use ratatui::layout::{Position, Rect};
 
 use super::{
     Effect,
     input::maybe_prefetch_older_posts,
     overlays::{
-        cancel_theme_picker, confirm_theme_picker, move_switcher_selection, move_theme_picker,
+        cancel_theme_picker, confirm_status_picker, confirm_theme_picker, move_status_picker,
+        move_switcher_selection, move_theme_picker,
     },
     workspace::{maybe_emit_read_receipt, open_selected_channel},
 };
@@ -53,6 +55,7 @@ fn handle_overlay_mouse(state: &mut AppState, kind: MouseEventKind, pos: Positio
             match state.overlay {
                 Overlay::QuickSwitcher(_) => handle_switcher_click(state, pos),
                 Overlay::ThemePicker(_) => handle_theme_picker_click(state, pos),
+                Overlay::StatusPicker(_) => handle_status_picker_click(state, pos),
                 Overlay::Help | Overlay::None => Vec::new(),
             }
         }
@@ -60,6 +63,7 @@ fn handle_overlay_mouse(state: &mut AppState, kind: MouseEventKind, pos: Positio
             match state.overlay {
                 Overlay::QuickSwitcher(_) => move_switcher_selection(state, -1),
                 Overlay::ThemePicker(_) => move_theme_picker(state, -1),
+                Overlay::StatusPicker(_) => move_status_picker(state, -1),
                 Overlay::Help | Overlay::None => {}
             }
             Vec::new()
@@ -68,12 +72,30 @@ fn handle_overlay_mouse(state: &mut AppState, kind: MouseEventKind, pos: Positio
             match state.overlay {
                 Overlay::QuickSwitcher(_) => move_switcher_selection(state, 1),
                 Overlay::ThemePicker(_) => move_theme_picker(state, 1),
+                Overlay::StatusPicker(_) => move_status_picker(state, 1),
                 Overlay::Help | Overlay::None => {}
             }
             Vec::new()
         }
         _ => Vec::new(),
     }
+}
+
+fn handle_status_picker_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
+    let regions = state.layout.get();
+    if !contains(regions.status_list, pos) {
+        return Vec::new();
+    }
+    let idx = usize::from(pos.y.saturating_sub(regions.status_list.y));
+    if idx >= PresenceState::STANDARD.len() {
+        return Vec::new();
+    }
+    if let Overlay::StatusPicker(mut picker) = state.overlay {
+        picker.selected = idx;
+        state.overlay = Overlay::StatusPicker(picker);
+        return confirm_status_picker(state);
+    }
+    Vec::new()
 }
 
 fn handle_theme_picker_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
@@ -104,7 +126,7 @@ fn handle_switcher_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
             .filtered_switcher_entries(&sw.query)
             .get(idx)
             .map(|entry| entry.channel.id),
-        Overlay::Help | Overlay::ThemePicker(_) | Overlay::None => None,
+        Overlay::Help | Overlay::ThemePicker(_) | Overlay::StatusPicker(_) | Overlay::None => None,
     };
     let Some(channel_id) = target_id else {
         return Vec::new();

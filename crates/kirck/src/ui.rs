@@ -4,6 +4,7 @@ mod messages;
 mod onboarding;
 mod overlays;
 mod sidebar;
+mod status_picker;
 #[cfg(test)]
 mod tests;
 mod theme_picker;
@@ -246,6 +247,23 @@ fn render_status_strip(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
             Style::default().fg(state.theme.text_muted),
         ),
     ];
+    if let Some(me) = state.me.as_ref() {
+        let my_status = state.statuses.get(&me.id);
+        let (me_dot, me_color) = presence_dot(my_status, &state.theme);
+        let name = sanitize_terminal_text(me.display_label());
+        spans.push(Span::styled(
+            "  •  ",
+            Style::default().fg(state.theme.text_muted),
+        ));
+        spans.push(Span::styled(
+            format!("{me_dot} "),
+            Style::default().fg(me_color),
+        ));
+        spans.push(Span::styled(
+            name,
+            Style::default().fg(state.theme.text_muted),
+        ));
+    }
     if let Some(conn_text) = connection_label(&state.connection_state) {
         spans.push(Span::styled(
             format!("  •  {conn_text}"),

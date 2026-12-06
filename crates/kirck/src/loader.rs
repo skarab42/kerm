@@ -8,7 +8,7 @@ use kchat_api::{
         channel::{Channel, ChannelCategory, ChannelMember, ChannelType},
         post::{CreatePostRequest, Post, PostList},
         server::Server,
-        user::{PresenceState, User},
+        user::{PresenceState, UpdateUserStatusRequest, User, UserStatus},
     },
 };
 use rust_i18n::t;
@@ -79,9 +79,13 @@ async fn load_workspace_details(
     .map_err(|err| log_and_format_error("workspace_bootstrap", &err))?;
 
     let dm_peers = collect_dm_peer_ids(&channels, me.id);
+    let mut status_ids = dm_peers.clone();
+    if !status_ids.contains(&me.id) {
+        status_ids.push(me.id);
+    }
     let (users, status_list) = tokio::try_join!(
         api.get_users_by_ids(subdomain, &dm_peers),
-        api.get_user_statuses_by_ids(subdomain, &dm_peers),
+        api.get_user_statuses_by_ids(subdomain, &status_ids),
     )
     .map_err(|err| log_and_format_error("dm_peers_lookup", &err))?;
 
@@ -227,6 +231,22 @@ pub(crate) async fn refresh_statuses(
         .into_iter()
         .map(|entry| (entry.user_id, entry.status))
         .collect())
+}
+
+/// Updates the authenticated user's presence status (`PUT /api/v4/users/me/status`).
+pub(crate) async fn update_my_status(
+    api: &KchatClient,
+    subdomain: &Subdomain,
+    user_id: Uuid,
+    status: PresenceState,
+) -> Result<UserStatus, LoadError> {
+    let request = UpdateUserStatusRequest { user_id, status };
+    let updated = api
+        .update_my_status(subdomain, &request)
+        .await
+        .map_err(|err| log_and_format_error("update_my_status", &err))?;
+    info!(status = updated.status.as_str(), "user presence updated");
+    Ok(updated)
 }
 
 /// Sends a read receipt (`POST /api/v4/channels/members/me/view`).

@@ -27,6 +27,8 @@ pub(crate) enum SlashCommand {
     Workspace(Option<String>),
     /// `/theme [preset]` — show or hot-swap the active theme preset.
     Theme(Option<String>),
+    /// `/status [state]` — open the status picker or set presence (`online`, `away`, `dnd`, `offline`).
+    Status(Option<String>),
     /// `/clear` — clear the local message view for the active channel.
     Clear,
     /// `/help` or `/?` — open the interactive help modal.
@@ -58,6 +60,7 @@ pub(crate) fn parse_input(raw: &str) -> ParsedInput {
         "me" => ParsedInput::Command(SlashCommand::Me(args)),
         "ws" => ParsedInput::Command(SlashCommand::Workspace(args)),
         "theme" => ParsedInput::Command(SlashCommand::Theme(args)),
+        "status" => ParsedInput::Command(SlashCommand::Status(args)),
         "clear" => ParsedInput::Command(SlashCommand::Clear),
         "help" | "?" => ParsedInput::Command(SlashCommand::Help),
         "quit" | "q" => ParsedInput::Command(SlashCommand::Quit),
@@ -109,6 +112,7 @@ const SLASH_COMMANDS: &[(&str, bool)] = &[
     ("/me", true),
     ("/ws", true),
     ("/theme", true),
+    ("/status", true),
     ("/clear", false),
     ("/help", false),
     ("/quit", false),
@@ -175,6 +179,14 @@ fn complete_command_arg(cmd: &str, arg: &str, ctx: &CompletionContext<'_>) -> Ve
             arg,
             "",
             |v| format!("/theme {v}"),
+        ),
+        "/status" => complete_from_list(
+            kchat_api::models::user::PresenceState::STANDARD
+                .iter()
+                .map(kchat_api::models::user::PresenceState::as_str),
+            arg,
+            "",
+            |v| format!("/status {v}"),
         ),
         "/ws" => complete_from_list(ctx.workspaces.iter().map(String::as_str), arg, "", |v| {
             format!("/ws {v}")

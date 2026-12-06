@@ -2,8 +2,9 @@
 
 use std::collections::HashMap;
 
-use kchat_api::models::user::PresenceState;
+use kchat_api::models::user::{PresenceState, UserStatus};
 use kchat_realtime::{ConnectionState, WorkspaceSubscription};
+use rust_i18n::t;
 use uuid::Uuid;
 
 use super::{Effect, WorkspaceSnapshot};
@@ -57,6 +58,27 @@ pub(super) fn apply_statuses_refresh(
     }
     state.statuses.extend(statuses);
     state.rebuild_sidebar();
+    Vec::new()
+}
+
+pub(super) fn apply_status_updated(
+    state: &mut AppState,
+    generation: u64,
+    updated: UserStatus,
+) -> Vec<Effect> {
+    if generation != state.workspace_generation {
+        return Vec::new();
+    }
+    let label = match updated.status {
+        PresenceState::Online => t!("status.presence_online").into_owned(),
+        PresenceState::Away => t!("status.presence_away").into_owned(),
+        PresenceState::Dnd => t!("status.presence_dnd").into_owned(),
+        PresenceState::Offline => t!("status.presence_offline").into_owned(),
+        PresenceState::Other(ref raw) => raw.clone(),
+    };
+    state.statuses.insert(updated.user_id, updated.status);
+    state.rebuild_sidebar();
+    state.set_info(t!("cmd.status_updated", status = label.as_str()).into_owned());
     Vec::new()
 }
 

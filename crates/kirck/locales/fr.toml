@@ -47,6 +47,10 @@ messages_count = "%{count} msgs"
 connecting = "Connexion..."
 reconnecting = "Reconnexion (#%{attempt}, %{delay}s)..."
 disconnected = "Hors ligne"
+presence_online = "En ligne"
+presence_away = "Absent"
+presence_dnd = "Ne pas déranger"
+presence_offline = "Hors ligne"
 
 [typing]
 single = "%{name} est en train d'écrire..."
@@ -78,6 +82,8 @@ ws_switching = "Bascule vers l'espace « %{name} »..."
 theme_current = "Thème actif : %{current} (disponibles : %{available})"
 theme_switched = "Thème activé : « %{theme} »."
 theme_unknown = "Thème inconnu « %{theme} » (disponibles : %{available})."
+status_updated = "Statut défini sur : %{status}."
+status_unknown = "Statut inconnu « %{status} » (disponibles : online, away, dnd, offline)."
 cleared = "Affichage local des messages vidé."
 
 [help_modal]
@@ -95,6 +101,7 @@ cmd_msg = "Ouvrir un DM existant et envoyer un message"
 cmd_me = "Envoyer une action en italique"
 cmd_ws = "Lister ou changer d'espace kChat"
 cmd_theme = "Afficher ou changer de thème (%{available})"
+cmd_status = "Changer ton statut de présence (online, away, dnd, offline)"
 cmd_clear = "Vider l'affichage local du canal"
 cmd_help = "Afficher cette fenêtre d'aide"
 cmd_quit = "Quitter kirck"
@@ -111,6 +118,9 @@ title = "Thème"
 preview = "Aperçu"
 apply = "Appliquer"
 current = "actuel"
+
+[status_picker]
+title = "Statut"
 
 [error]
 unexpected = "Impossible de terminer la requête — détail dans kirck.log."

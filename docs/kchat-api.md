@@ -66,6 +66,7 @@ Authorization: Bearer <IK_API_TOKEN>
 | Channel posts | Workspace | `GET /api/v4/channels/:channelId/posts` | Query: `before=<postId>`, `per_page=<n>`. Returns `{ order, posts, next_post_id, prev_post_id, has_limitation }`. |
 | Batch users | Workspace | `POST /api/v4/users/ids` | JSON body: `string[]` (team-scoped user UUIDs). |
 | Batch statuses | Workspace | `POST /api/v4/users/status/ids` | JSON body: `string[]` (user UUIDs). Returns `online`/`away`/`dnd`/`offline`. |
+| Own status | Workspace | `GET /api/v4/users/me/status` | Returns `{ user_id, status, manual, last_activity_at, dnd_end_time }`. |
 
 ### 4.2 Reads (Post-MVP / M4)
 
@@ -76,7 +77,8 @@ Authorization: Bearer <IK_API_TOKEN>
 | Custom emojis | `GET /api/v4/emoji?page=<n>&per_page=200` | Workspace custom emoji definitions. |
 | Search posts | `POST /api/v4/teams/:teamId/posts/search` | Global workspace search. |
 | Flagged posts | `GET /api/v4/users/me/posts/flagged` | Saved messages. |
-| Client config | `GET /api/v4/config/client?format=old` | Optional workspace feature flags (`WebsocketURL`, `CollapsedThreads`, emoji/GIF flags). |
+| Client config | `GET /api/v4/config/client?format=old` | Optional workspace feature flags (`WebsocketURL`, `CollapsedThreads`, `EnableCustomUserStatuses`, emoji/GIF flags). |
+| User preferences | `GET /api/v4/users/me/preferences` | Includes recent custom statuses under `category: "custom_status"`, `name: "recent_custom_statuses"`. |
 
 ### 4.3 Writes
 
@@ -89,6 +91,9 @@ Authorization: Bearer <IK_API_TOKEN>
 | Add reaction | `POST /api/v4/reactions` | `{ user_id, post_id, emoji_name }` | M4 |
 | Remove reaction | `DELETE /api/v4/users/me/posts/:postId/reactions/:emojiName` | URL-encode `emojiName` | M4 |
 | Mark thread read | `PUT /api/v4/users/me/teams/:teamId/threads/:threadId/read/:timestampMs` | Use `max(now_ms, latest_reply_at + 1)` | M4 |
+| Update own status | `PUT /api/v4/users/me/status` | `{ user_id, status: "online"\|"away"\|"dnd"\|"offline" }` → returns `UserStatus` | M4 |
+| Set custom status | `PUT /api/v4/users/me/status/custom` | `{ emoji, text, duration?, expires_at? }` → `{ status: "OK" }` | M4 |
+| Clear custom status | `DELETE /api/v4/users/me/status/custom` | Returns `{ status: "OK" }` | M4 |
 
 ---
 

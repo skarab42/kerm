@@ -127,6 +127,7 @@ pub(crate) struct LayoutRegions {
     pub(crate) switcher_list: Rect,
     pub(crate) switcher_offset: usize,
     pub(crate) theme_list: Rect,
+    pub(crate) status_list: Rect,
 }
 
 /// Cached rendered message stream lines keyed by `(posts_revision, width)`.
@@ -146,6 +147,24 @@ pub(crate) enum Overlay {
     Help,
     QuickSwitcher(QuickSwitcherState),
     ThemePicker(ThemePickerState),
+    StatusPicker(StatusPickerState),
+}
+
+/// Interactive state for the `/status` presence modal picker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct StatusPickerState {
+    pub(crate) selected: usize,
+}
+
+impl StatusPickerState {
+    /// Opens the picker highlighting the user's current presence state.
+    #[must_use]
+    pub(crate) fn open(current: Option<&PresenceState>) -> Self {
+        let selected = current
+            .and_then(|cur| PresenceState::STANDARD.iter().position(|s| s == cur))
+            .unwrap_or(0);
+        Self { selected }
+    }
 }
 
 /// Interactive state for the `/theme` modal picker with live preview and revert on cancel.

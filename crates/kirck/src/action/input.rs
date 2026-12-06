@@ -43,7 +43,7 @@ fn handle_chat_paste(state: &mut AppState, text: &str) {
             state.input_history.reset_navigation();
             state.composer.insert_str(text);
         }
-        Overlay::Help | Overlay::ThemePicker(_) | Overlay::None => {}
+        Overlay::Help | Overlay::ThemePicker(_) | Overlay::StatusPicker(_) | Overlay::None => {}
     }
 }
 

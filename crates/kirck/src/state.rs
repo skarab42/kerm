@@ -28,7 +28,8 @@ pub(crate) use self::{
     types::{
         Banner, BannerKind, ChannelEntry, FocusPane, LayoutRegions, LoadStatus, LoadedPostPage,
         MAX_CHANNEL_POSTS_BUFFER, MessageRenderCache, OnboardingState, Overlay, POSTS_PAGE_SIZE,
-        PaginationState, QuickSwitcherState, Screen, SidebarRow, ThemePickerState,
+        PaginationState, QuickSwitcherState, Screen, SidebarRow, StatusPickerState,
+        ThemePickerState,
     },
 };
 use crate::{

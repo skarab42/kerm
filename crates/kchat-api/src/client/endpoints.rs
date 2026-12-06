@@ -13,7 +13,7 @@ use crate::{
         },
         post::{CreatePostRequest, Post, PostList},
         server::Server,
-        user::{CurrentUser, User, UserStatus},
+        user::{CurrentUser, UpdateUserStatusRequest, User, UserStatus},
     },
     validation::{validate_non_empty, validate_per_page},
 };
@@ -172,6 +172,34 @@ impl KchatClient {
             .resolver
             .workspace_url(subdomain, "/api/v4/users/status/ids")?;
         self.send_json(self.http.post(url).json(user_ids)).await
+    }
+
+    /// Fetches the authenticated user's own presence status (`GET /api/v4/users/me/status`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError`] on transport, HTTP status, or JSON decoding failure.
+    pub async fn get_my_status(&self, subdomain: &Subdomain) -> Result<UserStatus, ApiError> {
+        let url = self
+            .resolver
+            .workspace_url(subdomain, "/api/v4/users/me/status")?;
+        self.send_json(self.http.get(url)).await
+    }
+
+    /// Updates the authenticated user's presence status (`PUT /api/v4/users/me/status`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError`] on transport, HTTP status, or JSON decoding failure.
+    pub async fn update_my_status(
+        &self,
+        subdomain: &Subdomain,
+        request: &UpdateUserStatusRequest,
+    ) -> Result<UserStatus, ApiError> {
+        let url = self
+            .resolver
+            .workspace_url(subdomain, "/api/v4/users/me/status")?;
+        self.send_json(self.http.put(url).json(request)).await
     }
 
     /// Sends a new post (`POST /api/v4/posts`).

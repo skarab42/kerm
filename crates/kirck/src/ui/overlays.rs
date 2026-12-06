@@ -25,6 +25,7 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         Overlay::Help => render_help_modal(frame, area, state),
         Overlay::QuickSwitcher(sw) => render_quick_switcher(frame, area, state, sw),
         Overlay::ThemePicker(picker) => super::theme_picker::render(frame, area, state, *picker),
+        Overlay::StatusPicker(picker) => super::status_picker::render(frame, area, state, *picker),
     }
 }
 
@@ -41,7 +42,7 @@ fn render_help_modal(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
         .border_style(theme.border_style(true))
-        .padding(Padding::new(2, 2, 1, 0))
+        .padding(Padding::new(2, 2, 0, 0))
         .title(Span::styled(title, theme.title_style(true)));
     let inner = block.inner(modal);
     frame.render_widget(block, modal);
@@ -83,12 +84,22 @@ fn help_keybinding_lines(theme: &Theme) -> Vec<Line<'static>> {
 
 fn help_command_lines(theme: &Theme) -> Vec<Line<'static>> {
     let title = t!("help_modal.commands_section");
-    let available = ThemePreset::available_names();
     let rows = [
         ("/join <channel>", t!("help_modal.cmd_join")),
         ("/msg <user> [text]", t!("help_modal.cmd_msg")),
         ("/me <action>", t!("help_modal.cmd_me")),
         ("/ws [name]", t!("help_modal.cmd_ws")),
+        ("/status [state]", t!("help_modal.cmd_status")),
+    ];
+    let mut lines = vec![section_heading(&title, theme)];
+    lines.extend(rows.iter().map(|(lhs, rhs)| help_row(lhs, rhs, theme)));
+    lines.extend(help_utility_command_lines(theme));
+    lines
+}
+
+fn help_utility_command_lines(theme: &Theme) -> Vec<Line<'static>> {
+    let available = ThemePreset::available_names();
+    let rows = [
         (
             "/theme [preset]",
             t!("help_modal.cmd_theme", available = available.as_str()),
@@ -97,9 +108,9 @@ fn help_command_lines(theme: &Theme) -> Vec<Line<'static>> {
         ("/help | /?", t!("help_modal.cmd_help")),
         ("/quit | /q", t!("help_modal.cmd_quit")),
     ];
-    let mut lines = vec![section_heading(&title, theme)];
-    lines.extend(rows.iter().map(|(lhs, rhs)| help_row(lhs, rhs, theme)));
-    lines
+    rows.iter()
+        .map(|(lhs, rhs)| help_row(lhs, rhs, theme))
+        .collect()
 }
 
 fn section_heading(title: &str, theme: &Theme) -> Line<'static> {

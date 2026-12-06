@@ -703,6 +703,59 @@ fn theme_picker_previews_live_reverts_on_cancel_and_persists_on_apply()
 }
 
 #[test]
+fn status_command_and_picker_emit_update_status_and_apply_response()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kchat_api::models::user::{PresenceState, UserStatus};
+
+    let (mut state, _gen_id, _dev_id, _dm_id) = seeded_chat_state()?;
+    let me_id = state.me.as_ref().map(|m| m.id).ok_or("missing me")?;
+
+    // Direct /status dnd emits Effect::UpdateStatus
+    let effects = type_and_enter(&mut state, "/status dnd");
+    assert!(matches!(
+        effects.as_slice(),
+        [Effect::UpdateStatus { user_id, status: PresenceState::Dnd, .. }] if *user_id == me_id
+    ));
+
+    // Action::StatusUpdated stores status and sets info banner
+    let generation = state.workspace_generation;
+    reduce(
+        &mut state,
+        Action::StatusUpdated {
+            generation,
+            status: UserStatus {
+                user_id: me_id,
+                status: PresenceState::Dnd,
+                manual: true,
+                last_activity_at: None,
+            },
+        },
+    );
+    assert_eq!(state.statuses.get(&me_id), Some(&PresenceState::Dnd));
+
+    // /status without args opens modal, Tab moves to Offline, Enter emits UpdateStatus
+    assert_eq!(type_and_enter(&mut state, "/status"), []);
+    assert!(matches!(state.overlay, Overlay::StatusPicker(_)));
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
+    );
+    let effects = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.overlay, Overlay::None);
+    assert!(matches!(
+        effects.as_slice(),
+        [Effect::UpdateStatus {
+            status: PresenceState::Offline,
+            ..
+        }]
+    ));
+    Ok(())
+}
+
+#[test]
 fn msg_command_post_sent_before_channel_load_does_not_stick_loading_messages()
 -> Result<(), Box<dyn std::error::Error>> {
     let (mut state, ..) = seeded_chat_state()?;

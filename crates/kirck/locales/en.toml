@@ -47,6 +47,10 @@ messages_count = "%{count} msgs"
 connecting = "Connecting..."
 reconnecting = "Reconnecting (#%{attempt}, %{delay}s)..."
 disconnected = "Offline"
+presence_online = "Online"
+presence_away = "Away"
+presence_dnd = "Do Not Disturb"
+presence_offline = "Offline"
 
 [typing]
 single = "%{name} is typing..."
@@ -78,6 +82,8 @@ ws_switching = "Switching to workspace '%{name}'..."
 theme_current = "Active theme: %{current} (available: %{available})"
 theme_switched = "Theme switched to '%{theme}'."
 theme_unknown = "Unknown theme '%{theme}' (available: %{available})."
+status_updated = "Status set to %{status}."
+status_unknown = "Unknown status '%{status}' (available: online, away, dnd, offline)."
 cleared = "Local message view cleared."
 
 [help_modal]
@@ -95,6 +101,7 @@ cmd_msg = "Open an existing DM and optionally send a message"
 cmd_me = "Send an italic action message"
 cmd_ws = "List or switch kChat workspaces"
 cmd_theme = "Show or switch theme (%{available})"
+cmd_status = "Set your presence status (online, away, dnd, offline)"
 cmd_clear = "Clear local message view"
 cmd_help = "Show this help modal"
 cmd_quit = "Quit kirck"
@@ -111,6 +118,9 @@ title = "Theme"
 preview = "Preview"
 apply = "Apply"
 current = "current"
+
+[status_picker]
+title = "Status"
 
 [error]
 unexpected = "Unable to complete request — see kirck.log for details."

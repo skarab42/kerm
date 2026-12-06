@@ -18,7 +18,7 @@ use kchat_api::{
         channel::{Channel, ChannelCategory, ChannelMember},
         post::{Post, PostList},
         server::Server,
-        user::{CurrentUser, PresenceState, User},
+        user::{CurrentUser, PresenceState, User, UserStatus},
     },
 };
 use kchat_realtime::{RealtimeEvent, WorkspaceSubscription};
@@ -79,6 +79,10 @@ pub(crate) enum Action {
     StatusesRefreshed {
         generation: u64,
         statuses: HashMap<Uuid, PresenceState>,
+    },
+    StatusUpdated {
+        generation: u64,
+        status: UserStatus,
     },
     MarkViewedFailed {
         channel_id: Uuid,
@@ -161,6 +165,12 @@ pub(crate) enum Effect {
         generation: u64,
     },
     SaveTheme(ThemePreset),
+    UpdateStatus {
+        generation: u64,
+        subdomain: Subdomain,
+        user_id: Uuid,
+        status: PresenceState,
+    },
 }
 
 /// Pure TEA reducer: updates [`AppState`] and returns declarative [`Effect`]s.
@@ -185,6 +195,9 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             generation,
             statuses,
         } => workspace::apply_statuses_refresh(state, generation, statuses),
+        Action::StatusUpdated { generation, status } => {
+            workspace::apply_status_updated(state, generation, status)
+        }
         Action::MarkViewedFailed {
             channel_id,
             post_id,

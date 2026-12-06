@@ -1,11 +1,12 @@
 //! Composer submission and IRC slash-command execution.
 
+use kchat_api::models::user::PresenceState;
 use rust_i18n::t;
 
 use super::{Effect, workspace::open_selected_channel};
 use crate::{
     command::{ParsedInput, SlashCommand, parse_input},
-    state::{AppState, FocusPane, LoadStatus, Overlay, ThemePickerState},
+    state::{AppState, FocusPane, LoadStatus, Overlay, StatusPickerState, ThemePickerState},
     theme::ThemePreset,
 };
 
@@ -54,6 +55,7 @@ fn execute_slash_command(state: &mut AppState, cmd: SlashCommand) -> Vec<Effect>
         SlashCommand::Me(arg) => cmd_me(state, arg),
         SlashCommand::Workspace(arg) => cmd_workspace(state, arg),
         SlashCommand::Theme(arg) => cmd_theme(state, arg),
+        SlashCommand::Status(arg) => cmd_status(state, arg),
         SlashCommand::Clear => {
             state.clear_local_posts();
             state.set_info(t!("cmd.cleared").into_owned());
@@ -183,4 +185,30 @@ fn cmd_theme(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {
     state.apply_theme(preset);
     state.set_info(t!("cmd.theme_switched", theme = preset.as_str()).into_owned());
     vec![Effect::SaveTheme(preset)]
+}
+
+fn cmd_status(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {
+    let Some(raw) = arg else {
+        let current = state.me.as_ref().and_then(|me| state.statuses.get(&me.id));
+        state.overlay = Overlay::StatusPicker(StatusPickerState::open(current));
+        state.sync_composer_focus();
+        return Vec::new();
+    };
+    let Some(status) = PresenceState::parse_standard(&raw) else {
+        state.set_error(t!("cmd.status_unknown", status = raw.as_str()).into_owned());
+        return Vec::new();
+    };
+    emit_status_update(state, status)
+}
+
+pub(super) fn emit_status_update(state: &AppState, status: PresenceState) -> Vec<Effect> {
+    let (Some(server), Some(me)) = (state.active_server(), state.me.as_ref()) else {
+        return Vec::new();
+    };
+    vec![Effect::UpdateStatus {
+        generation: state.workspace_generation,
+        subdomain: server.name.clone(),
+        user_id: me.id,
+        status,
+    }]
 }

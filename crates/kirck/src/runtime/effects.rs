@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use kchat_api::Subdomain;
+use kchat_api::{Subdomain, models::user::PresenceState};
 use kchat_realtime::{PusherConfig, RealtimeCommand, WorkspaceSubscription, run_session};
 use tokio::sync::mpsc;
 use tracing::warn;
@@ -15,10 +15,11 @@ use super::{
         spawn_load_older_posts, spawn_load_posts, spawn_mark_viewed, spawn_refresh_channels,
         spawn_refresh_statuses, spawn_send_message,
     },
-    spawn_workspace_load,
+    load_error_to_action, spawn_workspace_load,
 };
 use crate::{
     action::{Action, Effect},
+    loader::update_my_status,
     state::AppState,
     theme::ThemePreset,
 };
@@ -90,8 +91,38 @@ fn dispatch_one_effect(
             generation,
         } => handle_switch_workspace(ctx, &subdomain, generation),
         Effect::SaveTheme(preset) => handle_save_theme(ctx, preset),
+        Effect::UpdateStatus {
+            generation,
+            subdomain,
+            user_id,
+            status,
+        } => spawn_update_status(ctx, generation, subdomain, user_id, status),
         other => dispatch_api_effect(ctx, other, me_id, known_users),
     }
+}
+
+fn spawn_update_status(
+    ctx: &RuntimeContext,
+    generation: u64,
+    subdomain: Subdomain,
+    user_id: Uuid,
+    status: PresenceState,
+) {
+    let Some(api) = ctx.api.clone() else {
+        return;
+    };
+    let tx = ctx.tx.clone();
+    let env_display = ctx.store.env_path().display().to_string();
+    tokio::spawn(async move {
+        let action = match update_my_status(&api, &subdomain, user_id, status).await {
+            Ok(updated) => Action::StatusUpdated {
+                generation,
+                status: updated,
+            },
+            Err(err) => load_error_to_action(err, env_display, generation, None, None),
+        };
+        let _ = tx.send(action).await;
+    });
 }
 
 fn dispatch_api_effect(

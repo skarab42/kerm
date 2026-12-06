@@ -1,6 +1,6 @@
 //! User profile and presence status models.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::quirks::{null_or_default, php_bool};
@@ -104,6 +104,15 @@ pub struct UserStatus {
     pub last_activity_at: Option<u64>,
 }
 
+/// Request payload for `PUT /api/v4/users/me/status`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct UpdateUserStatusRequest {
+    /// Team-scoped user UUID of the authenticated user.
+    pub user_id: Uuid,
+    /// Target presence state (`online`, `away`, `dnd`, `offline`).
+    pub status: PresenceState,
+}
+
 /// Known presence states with a lossless fallback for unknown server values.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PresenceState {
@@ -117,6 +126,44 @@ pub enum PresenceState {
     Offline,
     /// Unrecognized status string from server.
     Other(String),
+}
+
+impl PresenceState {
+    /// Standard user-selectable presence states in canonical UI order.
+    pub const STANDARD: &[Self] = &[Self::Online, Self::Away, Self::Dnd, Self::Offline];
+
+    /// Parses one of the standard presence state names case-insensitively.
+    #[must_use]
+    pub fn parse_standard(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "online" => Some(Self::Online),
+            "away" => Some(Self::Away),
+            "dnd" => Some(Self::Dnd),
+            "offline" => Some(Self::Offline),
+            _ => None,
+        }
+    }
+
+    /// Returns the wire string representation of this presence state.
+    #[must_use]
+    pub const fn as_str(&self) -> &str {
+        match self {
+            Self::Online => "online",
+            Self::Away => "away",
+            Self::Dnd => "dnd",
+            Self::Offline => "offline",
+            Self::Other(raw) => raw.as_str(),
+        }
+    }
+}
+
+impl Serialize for PresenceState {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str(self.as_str())
+    }
 }
 
 impl<'de> Deserialize<'de> for PresenceState {
