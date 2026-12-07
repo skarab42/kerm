@@ -837,3 +837,71 @@ fn text_media_preview_preserves_newlines_and_strips_ansi() -> Result<(), Box<dyn
     assert!(!out.contains('\x1b'));
     Ok(())
 }
+
+#[test]
+fn help_modal_scrolls_on_small_terminal_and_workspace_picker_windows_overflow()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.load_status = LoadStatus::Ready;
+    state.overlay = Overlay::Help;
+
+    let _ = render_to_string(&state, 60, 16)?;
+    let max_scroll = state.layout.get().help_max_scroll;
+    assert!(max_scroll > 0);
+    state.help_scroll = max_scroll;
+    let scrolled = render_to_string(&state, 60, 16)?;
+    assert!(scrolled.contains("/quit"));
+
+    // 12 workspaces: selecting the 12th must render it in the visible viewport.
+    state.servers = (1..=12_u128)
+        .map(|i| {
+            serde_json::from_value(serde_json::json!({
+                "id": Uuid::from_u128(i),
+                "name": format!("ws{i}"),
+                "display_name": format!("Workspace {i}"),
+                "team_id": Uuid::from_u128(i + 100)
+            }))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    state.overlay = Overlay::WorkspacePicker(crate::state::WorkspacePickerState { selected: 11 });
+    let ws_out = render_to_string(&state, 80, 24)?;
+    assert!(ws_out.contains("Workspace 12"));
+    assert!(state.layout.get().workspace_offset > 0);
+    Ok(())
+}
+
+#[test]
+fn narrow_thread_focus_skips_hidden_panes_and_theme_invalidates_thread_cache()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.load_status = LoadStatus::Ready;
+    let ch_id = Uuid::from_u128(1);
+    let root: Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(701),
+        "channel_id": ch_id,
+        "user_id": Uuid::from_u128(2),
+        "message": "root thread post",
+        "create_at": 1_700_000_000_000_u64
+    }))?;
+    state.active_channel_id = Some(ch_id);
+    let _ = state.open_thread(ch_id, root);
+
+    // Narrow render (80x24) sets narrow_thread_only = true.
+    let _ = render_to_string(&state, 80, 24)?;
+    assert!(state.is_narrow_thread_only());
+
+    state.focus = FocusPane::ThreadComposer;
+    state.cycle_focus();
+    assert_eq!(state.focus, FocusPane::Sidebar);
+    state.cycle_focus();
+    assert_eq!(state.focus, FocusPane::ThreadMessages);
+    state.cycle_focus();
+    assert_eq!(state.focus, FocusPane::ThreadComposer);
+
+    // Theme change must bump thread.stream.posts_revision.
+    let rev_before = state.thread.as_ref().map_or(0, |t| t.stream.posts_revision);
+    state.apply_theme(ThemePreset::Light);
+    let rev_after = state.thread.as_ref().map_or(0, |t| t.stream.posts_revision);
+    assert!(rev_after > rev_before);
+    Ok(())
+}

@@ -78,7 +78,7 @@ fn refresh_stream_cache(state: &AppState, width: u16) {
     }
 }
 
-fn borrow_lines<'a>(lines: &'a [Line<'static>]) -> Vec<Line<'a>> {
+pub(super) fn borrow_lines<'a>(lines: &'a [Line<'static>]) -> Vec<Line<'a>> {
     lines
         .iter()
         .map(|line| Line {
@@ -136,15 +136,15 @@ fn render_notice(
     frame.render_widget(Paragraph::new(lines), area);
 }
 
-struct StreamBuilder {
-    lines: Vec<Line<'static>>,
-    spans: Vec<PostSpan>,
-    visual_y: u16,
-    width: u16,
+pub(super) struct StreamBuilder {
+    pub(super) lines: Vec<Line<'static>>,
+    pub(super) spans: Vec<PostSpan>,
+    pub(super) visual_y: u16,
+    pub(super) width: u16,
 }
 
 impl StreamBuilder {
-    const fn new(width: u16) -> Self {
+    pub(super) const fn new(width: u16) -> Self {
         Self {
             lines: Vec::new(),
             spans: Vec::new(),
@@ -153,7 +153,7 @@ impl StreamBuilder {
         }
     }
 
-    fn push(&mut self, line: Line<'static>) {
+    pub(super) fn push(&mut self, line: Line<'static>) {
         let wrapped_h = if self.width == 0 {
             1
         } else {
@@ -215,7 +215,7 @@ fn push_top_divider(builder: &mut StreamBuilder, state: &AppState) {
     }
 }
 
-fn is_same_author_group(
+pub(super) fn is_same_author_group(
     post: &kerm_chat_api::models::post::Post,
     last_author: Option<(Uuid, u64)>,
 ) -> bool {

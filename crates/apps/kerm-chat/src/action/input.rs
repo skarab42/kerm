@@ -372,7 +372,11 @@ fn handle_sidebar_fold(state: &mut AppState, collapse: bool) -> Vec<Effect> {
     if collapse {
         state.select_parent_sidebar_header();
     } else {
-        state.focus = FocusPane::Messages;
+        state.focus = if state.is_narrow_thread_only() {
+            FocusPane::ThreadMessages
+        } else {
+            FocusPane::Messages
+        };
         state.sync_composer_focus();
     }
     Vec::new()

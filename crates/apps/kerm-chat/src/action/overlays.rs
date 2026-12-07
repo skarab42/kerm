@@ -16,13 +16,7 @@ use crate::state::{AppState, FocusPane, OnboardingState, Overlay, Screen};
 
 pub(super) fn handle_overlay_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     match state.overlay {
-        Overlay::Help => {
-            if matches!(key.code, KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q')) {
-                state.overlay = Overlay::None;
-                state.sync_composer_focus();
-            }
-            Vec::new()
-        }
+        Overlay::Help => handle_help_modal_key(state, key),
         Overlay::QuickSwitcher(_) => handle_switcher_key(state, key),
         Overlay::ThemePicker(_) => handle_theme_picker_key(state, key),
         Overlay::StatusPicker(_) => handle_status_picker_key(state, key),
@@ -32,6 +26,31 @@ pub(super) fn handle_overlay_key(state: &mut AppState, key: KeyEvent) -> Vec<Eff
         Overlay::MediaPreview(_) => handle_media_preview_key(state, key),
         Overlay::None => Vec::new(),
     }
+}
+
+fn handle_help_modal_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    let max_scroll = state.layout.get().help_max_scroll;
+    match key.code {
+        KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') => {
+            state.help_scroll = 0;
+            state.overlay = Overlay::None;
+            state.sync_composer_focus();
+        }
+        KeyCode::Up | KeyCode::Char('k') => {
+            state.help_scroll = state.help_scroll.saturating_sub(1);
+        }
+        KeyCode::Down | KeyCode::Char('j') => {
+            state.help_scroll = state.help_scroll.saturating_add(1).min(max_scroll);
+        }
+        KeyCode::PageUp => {
+            state.help_scroll = state.help_scroll.saturating_sub(6);
+        }
+        KeyCode::PageDown => {
+            state.help_scroll = state.help_scroll.saturating_add(6).min(max_scroll);
+        }
+        _ => {}
+    }
+    Vec::new()
 }
 
 fn handle_delete_confirm_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {

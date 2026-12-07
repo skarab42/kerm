@@ -134,11 +134,16 @@ fn render_too_small(frame: &mut Frame<'_>, area: Rect, theme: &Theme) {
 }
 
 fn render_main_workspace(frame: &mut Frame<'_>, area: Rect, total_width: u16, state: &AppState) {
+    let narrow_thread = state.thread.is_some() && total_width < thread::THREAD_SPLIT_MIN_WIDTH;
+    let mut regions = state.layout.get();
+    regions.narrow_thread_only = narrow_thread;
+    state.layout.set(regions);
+
     if state.thread.is_none() {
         render_chat_column(frame, area, state);
         return;
     }
-    if total_width < thread::THREAD_SPLIT_MIN_WIDTH {
+    if narrow_thread {
         thread::render(frame, area, state, true);
         return;
     }
@@ -220,7 +225,7 @@ fn render_transient_overlays(
     }
 }
 
-fn render_editing_line(frame: &mut Frame<'_>, area: Rect, theme: &Theme) {
+pub(super) fn render_editing_line(frame: &mut Frame<'_>, area: Rect, theme: &Theme) {
     let line = Line::from(vec![
         Span::styled(
             "  ✎ ",

@@ -100,6 +100,7 @@ pub(crate) struct AppState {
     pub(crate) thread: Option<Box<ThreadState>>,
     pub(crate) thread_request_id: u64,
     pub(crate) preview_request_id: u64,
+    pub(crate) help_scroll: u16,
 }
 
 impl AppState {
@@ -186,6 +187,7 @@ impl AppState {
             thread: None,
             thread_request_id: 0,
             preview_request_id: 0,
+            help_scroll: 0,
         }
     }
 
@@ -210,11 +212,14 @@ impl AppState {
         self.banner = None;
     }
 
-    /// Hot-swaps the active UI theme and invalidates cached message lines.
+    /// Hot-swaps the active UI theme and invalidates cached message & thread lines.
     pub(crate) fn apply_theme(&mut self, preset: ThemePreset) {
         self.theme_preset = preset;
         self.theme = Theme::resolve(preset, self.theme.monochrome);
         self.posts_revision = self.posts_revision.wrapping_add(1);
+        if let Some(thread) = self.thread.as_deref_mut() {
+            thread.stream.posts_revision = thread.stream.posts_revision.wrapping_add(1);
+        }
         self.sync_composer_placeholder();
         self.sync_thread_composer();
     }
@@ -361,8 +366,24 @@ impl AppState {
         self.servers.get(self.active_server_idx)
     }
 
-    /// Cycles focus forward across active panes (including thread panes when a thread is open).
+    /// Returns `true` when an open thread replaces the main chat column on narrow terminals.
+    #[must_use]
+    pub(crate) const fn is_narrow_thread_only(&self) -> bool {
+        self.thread.is_some() && self.layout.get().narrow_thread_only
+    }
+
+    /// Cycles focus forward across visible panes (skipping hidden chat panes in narrow thread view).
     pub(crate) const fn cycle_focus(&mut self) {
+        if self.is_narrow_thread_only() {
+            self.focus = match self.focus {
+                FocusPane::Sidebar => FocusPane::ThreadMessages,
+                FocusPane::ThreadMessages => FocusPane::ThreadComposer,
+                FocusPane::Composer | FocusPane::Messages | FocusPane::ThreadComposer => {
+                    FocusPane::Sidebar
+                }
+            };
+            return;
+        }
         let has_thread = self.thread.is_some();
         self.focus = match self.focus {
             FocusPane::Composer => FocusPane::Sidebar,
@@ -375,8 +396,18 @@ impl AppState {
         };
     }
 
-    /// Cycles focus backward across active panes (including thread panes when a thread is open).
+    /// Cycles focus backward across visible panes (skipping hidden chat panes in narrow thread view).
     pub(crate) const fn cycle_focus_reverse(&mut self) {
+        if self.is_narrow_thread_only() {
+            self.focus = match self.focus {
+                FocusPane::Sidebar => FocusPane::ThreadComposer,
+                FocusPane::ThreadComposer => FocusPane::ThreadMessages,
+                FocusPane::Composer | FocusPane::Messages | FocusPane::ThreadMessages => {
+                    FocusPane::Sidebar
+                }
+            };
+            return;
+        }
         let has_thread = self.thread.is_some();
         self.focus = match self.focus {
             FocusPane::Composer if has_thread => FocusPane::ThreadComposer,

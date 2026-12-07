@@ -52,11 +52,16 @@ pub(super) fn render(
         ])
         .split(inner);
 
+    let visible = usize::from(chunks[0].height).max(1);
+    let start = picker.selected.saturating_add(1).saturating_sub(visible);
+    let end = (start + visible).min(state.servers.len());
+
     let mut regions = state.layout.get();
     regions.workspace_list = chunks[0];
+    regions.workspace_offset = start;
     state.layout.set(regions);
 
-    let lines = build_workspace_lines(state, picker, usize::from(chunks[0].width));
+    let lines = build_workspace_lines(state, picker, start..end, usize::from(chunks[0].width));
     frame.render_widget(Paragraph::new(lines), chunks[0]);
 
     render_modal_footer(
@@ -74,12 +79,15 @@ pub(super) fn render(
 fn build_workspace_lines(
     state: &AppState,
     picker: WorkspacePickerState,
+    window: std::ops::Range<usize>,
     width: usize,
 ) -> Vec<Line<'static>> {
     state
         .servers
         .iter()
         .enumerate()
+        .skip(window.start)
+        .take(window.len())
         .map(|(idx, server)| {
             workspace_row_line(
                 server,

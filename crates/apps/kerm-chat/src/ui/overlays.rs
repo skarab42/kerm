@@ -66,10 +66,28 @@ fn render_help_modal(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         .split(inner);
 
     let lines = build_help_lines(theme);
-    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), chunks[0]);
+    let body = Paragraph::new(lines).wrap(Wrap { trim: false });
+    let total_rows = u16::try_from(body.line_count(chunks[0].width)).unwrap_or(u16::MAX);
+    let max_scroll = total_rows.saturating_sub(chunks[0].height);
+    let mut regions = state.layout.get();
+    regions.help_max_scroll = max_scroll;
+    state.layout.set(regions);
+
+    let scroll = state.help_scroll.min(max_scroll);
+    frame.render_widget(body.scroll((scroll, 0)), chunks[0]);
 
     let close = t!("help_modal.close");
-    render_modal_footer(frame, chunks[1], &[("Esc", &close), ("↵", &close)], state);
+    let scroll_lbl = t!("help.scroll");
+    if max_scroll > 0 {
+        render_modal_footer(
+            frame,
+            chunks[1],
+            &[("↑/↓", &scroll_lbl), ("Esc", &close), ("↵", &close)],
+            state,
+        );
+    } else {
+        render_modal_footer(frame, chunks[1], &[("Esc", &close), ("↵", &close)], state);
+    }
 }
 
 fn build_help_lines(theme: &Theme) -> Vec<Line<'static>> {

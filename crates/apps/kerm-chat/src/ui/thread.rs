@@ -12,7 +12,8 @@ use uuid::Uuid;
 
 use super::{
     message_item::{PostRenderOptions, append_post_lines},
-    render_attachments_line, render_horizontal_divider,
+    messages::{StreamBuilder, borrow_lines, is_same_author_group},
+    render_attachments_line, render_editing_line, render_horizontal_divider,
     sidebar::truncate_to_width,
     spinner_glyph,
 };
@@ -23,9 +24,6 @@ use crate::{
 
 /// Minimum terminal width for rendering the Thread panel side-by-side next to the chat column.
 pub(crate) const THREAD_SPLIT_MIN_WIDTH: u16 = 110;
-
-/// Maximum gap (5 minutes) to group consecutive replies from the same author under one header.
-const AUTHOR_GROUP_WINDOW_MS: u64 = 5 * 60 * 1_000;
 
 /// Renders the open Thread panel (header, root post + replies stream, and dedicated composer).
 pub(crate) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState, is_narrow: bool) {
@@ -54,7 +52,7 @@ pub(crate) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState, is_nar
     render_header(frame, sections[0], state, thread, is_narrow);
     render_stream(frame, sections[1], state, thread);
     if is_editing {
-        render_thread_editing_line(frame, sections[2], state);
+        render_editing_line(frame, sections[2], &state.theme);
     } else if !thread.pending_attachments.is_empty() {
         render_attachments_line(
             frame,
@@ -67,22 +65,6 @@ pub(crate) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState, is_nar
     let composer_focused = state.focus == FocusPane::ThreadComposer;
     render_horizontal_divider(frame, sections[3], &state.theme, composer_focused);
     render_composer(frame, sections[4], state, thread, composer_focused);
-}
-
-fn render_thread_editing_line(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let line = Line::from(vec![
-        Span::styled(
-            "  ✎ ",
-            Style::default()
-                .fg(state.theme.accent)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(
-            t!("messages.editing_banner").into_owned(),
-            Style::default().fg(state.theme.accent_secondary),
-        ),
-    ]);
-    frame.render_widget(Paragraph::new(line), area);
 }
 
 fn record_thread_regions(state: &AppState, area: Rect, stream: Rect, composer: Rect) {
@@ -223,65 +205,31 @@ fn refresh_thread_cache(state: &AppState, thread: &ThreadState, width: u16) {
     }
 }
 
-struct ThreadStreamBuilder {
-    lines: Vec<Line<'static>>,
-    spans: Vec<PostSpan>,
-    visual_y: u16,
-    width: u16,
-}
-
-impl ThreadStreamBuilder {
-    const fn new(width: u16) -> Self {
-        Self {
-            lines: Vec::new(),
-            spans: Vec::new(),
-            visual_y: 0,
-            width,
-        }
+fn push_thread_post(
+    builder: &mut StreamBuilder,
+    post: &kerm_chat_api::models::post::Post,
+    grouped: bool,
+    selected: bool,
+    state: &AppState,
+) {
+    let start_line = builder.visual_y;
+    let mut post_lines = Vec::new();
+    let opts = PostRenderOptions {
+        grouped,
+        selected,
+        max_width: builder.width,
+        show_reply_badge: false,
+    };
+    append_post_lines(&mut post_lines, post, opts, state);
+    for line in post_lines {
+        builder.push(line);
     }
-
-    fn push(&mut self, line: Line<'static>) {
-        let h = if self.width == 0 {
-            1
-        } else {
-            u16::try_from(
-                Paragraph::new(line.clone())
-                    .wrap(Wrap { trim: false })
-                    .line_count(self.width),
-            )
-            .unwrap_or(1)
-            .max(1)
-        };
-        self.visual_y = self.visual_y.saturating_add(h);
-        self.lines.push(line);
-    }
-
-    fn push_post(
-        &mut self,
-        post: &kerm_chat_api::models::post::Post,
-        grouped: bool,
-        selected: bool,
-        state: &AppState,
-    ) {
-        let start_line = self.visual_y;
-        let mut post_lines = Vec::new();
-        let opts = PostRenderOptions {
-            grouped,
-            selected,
-            max_width: self.width,
-            show_reply_badge: false,
-        };
-        append_post_lines(&mut post_lines, post, opts, state);
-        for line in post_lines {
-            self.push(line);
-        }
-        if !post.is_system() {
-            self.spans.push(PostSpan {
-                post_id: post.id,
-                start_line,
-                end_line: self.visual_y,
-            });
-        }
+    if !post.is_system() {
+        builder.spans.push(PostSpan {
+            post_id: post.id,
+            start_line,
+            end_line: builder.visual_y,
+        });
     }
 }
 
@@ -291,11 +239,11 @@ fn build_thread_lines(
     width: u16,
     show_selection: bool,
 ) -> (Vec<Line<'static>>, Vec<PostSpan>, u16) {
-    let mut builder = ThreadStreamBuilder::new(width);
+    let mut builder = StreamBuilder::new(width);
 
     if let Some(root) = thread.root_post() {
         let selected = show_selection && thread.stream.selected_post_id == Some(root.id);
-        builder.push_post(root, false, selected, state);
+        push_thread_post(&mut builder, root, false, selected, state);
     }
 
     builder.push(Line::raw(""));
@@ -305,7 +253,7 @@ fn build_thread_lines(
 }
 
 fn push_thread_replies(
-    builder: &mut ThreadStreamBuilder,
+    builder: &mut StreamBuilder,
     state: &AppState,
     thread: &ThreadState,
     show_selection: bool,
@@ -337,20 +285,17 @@ fn push_thread_replies(
     }
     let mut last_author: Option<(Uuid, u64)> = None;
     for reply in replies {
-        let same_group = !reply.is_system()
-            && last_author.is_some_and(|(uid, ts)| {
-                uid == reply.user_id && reply.create_at.saturating_sub(ts) <= AUTHOR_GROUP_WINDOW_MS
-            });
+        let same_group = is_same_author_group(reply, last_author);
         if !same_group {
             builder.push(Line::raw(""));
         }
         let selected = show_selection && thread.stream.selected_post_id == Some(reply.id);
-        builder.push_post(reply, same_group, selected, state);
+        push_thread_post(builder, reply, same_group, selected, state);
         last_author = (!reply.is_system()).then_some((reply.user_id, reply.create_at));
     }
 }
 
-fn push_thread_notice(builder: &mut ThreadStreamBuilder, loading: bool, state: &AppState) {
+fn push_thread_notice(builder: &mut StreamBuilder, loading: bool, state: &AppState) {
     let line = if loading {
         let spin = spinner_glyph(state.spinner_frame);
         Line::from(vec![
@@ -423,19 +368,4 @@ fn render_composer(
     ));
     frame.render_widget(Paragraph::new(prompt), cols[0]);
     frame.render_widget(&thread.composer, cols[1]);
-}
-
-fn borrow_lines<'a>(lines: &'a [Line<'static>]) -> Vec<Line<'a>> {
-    lines
-        .iter()
-        .map(|line| Line {
-            spans: line
-                .spans
-                .iter()
-                .map(|span| Span::styled(span.content.as_ref(), span.style))
-                .collect(),
-            style: line.style,
-            alignment: line.alignment,
-        })
-        .collect()
 }

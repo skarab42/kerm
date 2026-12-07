@@ -90,7 +90,15 @@ fn scroll_overlay(state: &mut AppState, dir: isize) {
         Overlay::MediaPreview(_) => {
             super::media::scroll_media_preview(state, if dir < 0 { -3 } else { 3 });
         }
-        Overlay::Help | Overlay::DeleteConfirm(_) | Overlay::None => {}
+        Overlay::Help => {
+            let max_scroll = state.layout.get().help_max_scroll;
+            if dir < 0 {
+                state.help_scroll = state.help_scroll.saturating_sub(3);
+            } else {
+                state.help_scroll = state.help_scroll.saturating_add(3).min(max_scroll);
+            }
+        }
+        Overlay::DeleteConfirm(_) | Overlay::None => {}
     }
 }
 
@@ -112,7 +120,8 @@ fn handle_workspace_picker_click(state: &mut AppState, pos: Position) -> Vec<Eff
     if !contains(regions.workspace_list, pos) {
         return Vec::new();
     }
-    let idx = usize::from(pos.y.saturating_sub(regions.workspace_list.y));
+    let idx =
+        regions.workspace_offset + usize::from(pos.y.saturating_sub(regions.workspace_list.y));
     if idx >= state.servers.len() {
         return Vec::new();
     }
