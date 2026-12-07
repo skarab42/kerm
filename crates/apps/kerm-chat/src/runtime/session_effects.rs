@@ -1,0 +1,169 @@
+//! Pusher real-time session lifecycle, workspace switching, auth connect, and config persistence effects.
+
+use kerm_chat_api::{BearerToken, ChatClient, Subdomain};
+use kerm_chat_rt::{PusherConfig, RealtimeCommand, WorkspaceSubscription, run_session};
+use kerm_tui::ThemePreset;
+use rust_i18n::t;
+use tokio::sync::mpsc;
+use tracing::{info, warn};
+
+use super::{REALTIME_CHANNEL_CAPACITY, RealtimeHandle, RuntimeContext, spawn_workspace_load};
+use crate::{
+    action::Action,
+    config::{ConfigStore, UserConfig},
+    loader::load_workspace,
+};
+
+pub(super) fn handle_connect_effect(
+    ctx: &mut RuntimeContext,
+    token: BearerToken,
+    save_token: bool,
+    generation: u64,
+) {
+    let env_display = ctx.store.env_path().display().to_string();
+    info!(
+        save_token,
+        "attempting kChat connection with user-provided token"
+    );
+    let Ok(client) = ChatClient::new(&token) else {
+        warn!("failed to construct HTTP client for validated token");
+        let tx = ctx.tx.clone();
+        tokio::spawn(async move {
+            let _ = tx
+                .send(Action::AuthFailed {
+                    generation,
+                    reason: t!("error.invalid_token").into_owned(),
+                    env_path_display: env_display,
+                })
+                .await;
+        });
+        return;
+    };
+
+    ctx.reset_in_flight_guards();
+    ctx.api = Some(client.clone());
+    let store = ctx.store.clone();
+    let cfg = ctx.user_config.clone();
+    let tx = ctx.tx.clone();
+
+    tokio::spawn(async move {
+        let action = match load_workspace(&client, cfg.workspace.as_deref()).await {
+            Ok(snapshot) => {
+                persist_connected_config(&store, &cfg, &token, save_token);
+                Action::WorkspaceLoaded {
+                    generation,
+                    snapshot: Box::new(snapshot),
+                }
+            }
+            Err(err) => Action::AuthFailed {
+                generation,
+                reason: err.message,
+                env_path_display: env_display,
+            },
+        };
+        let _ = tx.send(action).await;
+    });
+}
+
+fn persist_connected_config(
+    store: &ConfigStore,
+    cfg: &UserConfig,
+    token: &BearerToken,
+    save_token: bool,
+) {
+    if save_token && let Err(err) = store.save_token(token) {
+        warn!(error = %err, "failed to save token to config .env");
+    }
+    if let Err(err) = store.save_config(cfg) {
+        warn!(error = %err, "failed to save config.toml");
+    }
+}
+
+pub(super) fn handle_save_command_history(ctx: &RuntimeContext, commands: &[String]) {
+    if let Err(err) = ctx.store.save_command_history(commands) {
+        warn!("failed to persist command history: {err}");
+    }
+}
+
+pub(super) fn handle_save_collapsed_sections(ctx: &mut RuntimeContext, sections: Vec<String>) {
+    ctx.user_config.collapsed_sections = sections;
+    if let Err(err) = ctx.store.save_config(&ctx.user_config) {
+        warn!(error = %err, "failed to persist collapsed sidebar sections to config.toml");
+    }
+}
+
+pub(super) fn handle_switch_workspace(
+    ctx: &mut RuntimeContext,
+    subdomain: &Subdomain,
+    generation: u64,
+) {
+    stop_realtime_session(ctx);
+    ctx.reset_in_flight_guards();
+    ctx.user_config.workspace = Some(subdomain.as_str().to_owned());
+    if let Err(err) = ctx.store.save_config(&ctx.user_config) {
+        warn!(error = %err, "failed to persist workspace switch to config.toml");
+    }
+    let Some(api) = ctx.api.clone() else {
+        return;
+    };
+    spawn_workspace_load(
+        api,
+        ctx.user_config.workspace.clone(),
+        ctx.store.env_path().display().to_string(),
+        generation,
+        ctx.tx.clone(),
+    );
+}
+
+pub(super) fn handle_save_theme(ctx: &mut RuntimeContext, preset: ThemePreset) {
+    ctx.user_config.theme = preset;
+    if let Err(err) = ctx.store.save_config(&ctx.user_config) {
+        warn!(error = %err, "failed to persist theme change to config.toml");
+    }
+}
+
+pub(super) fn start_realtime_session(
+    ctx: &mut RuntimeContext,
+    generation: u64,
+    sub: WorkspaceSubscription,
+) {
+    stop_realtime_session(ctx);
+    let Some(api) = ctx.api.clone() else {
+        return;
+    };
+
+    let tx_actions = ctx.tx.clone();
+    let (cmd_tx, mut cmd_rx) = mpsc::channel(REALTIME_CHANNEL_CAPACITY);
+    let (rt_tx, mut rt_rx) = mpsc::channel(REALTIME_CHANNEL_CAPACITY);
+    ctx.realtime_cmd_tx = Some(cmd_tx);
+
+    let config = PusherConfig::new(vec![sub]);
+    let session = tokio::spawn(async move {
+        run_session(&api, &config, &rt_tx, &mut cmd_rx).await;
+    });
+    let forwarder = tokio::spawn(async move {
+        while let Some(event) = rt_rx.recv().await {
+            if tx_actions
+                .send(Action::Realtime { generation, event })
+                .await
+                .is_err()
+            {
+                break;
+            }
+        }
+    });
+    ctx.realtime = Some(RealtimeHandle { session, forwarder });
+}
+
+pub(super) fn stop_realtime_session(ctx: &mut RuntimeContext) {
+    ctx.realtime = None;
+    ctx.realtime_cmd_tx = None;
+}
+
+pub(super) fn send_realtime_cmd(ctx: &RuntimeContext, cmd: RealtimeCommand) {
+    if let Some(cmd_tx) = &ctx.realtime_cmd_tx
+        && let Err(err) = cmd_tx.try_send(cmd)
+    {
+        warn!(error = %err, "failed to enqueue realtime command");
+    }
+}

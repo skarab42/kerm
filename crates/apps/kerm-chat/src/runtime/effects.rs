@@ -1,38 +1,37 @@
-//! Exhaustive TEA effect dispatcher and Pusher real-time session lifecycle helpers.
+//! Exhaustive TEA effect dispatcher routing each [`Effect`] to its async task or session handler.
 
 use std::collections::HashSet;
 
-use kerm_chat_api::Subdomain;
-use kerm_chat_rt::{PusherConfig, RealtimeCommand, WorkspaceSubscription, run_session};
-use kerm_tui::ThemePreset;
-use tokio::sync::mpsc;
-use tracing::warn;
+use kerm_chat_rt::RealtimeCommand;
 use uuid::Uuid;
 
 use super::{
-    REALTIME_CHANNEL_CAPACITY, RealtimeHandle, RuntimeContext,
+    RuntimeContext,
     api_tasks::{
-        DownloadAttachmentParams, OlderPostsParams, PostLoadParams, RefreshChannelsParams,
-        handle_connect_effect, spawn_download_attachment, spawn_load_older_posts, spawn_load_posts,
-        spawn_mark_viewed, spawn_open_url, spawn_read_clipboard_image, spawn_refresh_channels,
-        spawn_refresh_statuses, spawn_send_message, spawn_send_message_with_attachments,
+        OlderPostsParams, PostLoadParams, RefreshChannelsParams, spawn_load_older_posts,
+        spawn_load_posts, spawn_mark_viewed, spawn_refresh_channels, spawn_refresh_statuses,
+        spawn_send_message,
     },
     media_tasks::spawn_load_media_preview,
     mutation_tasks::{
         ReactionParams, spawn_add_reaction, spawn_clear_custom_status, spawn_delete_post,
         spawn_edit_post, spawn_remove_reaction, spawn_set_custom_status, spawn_update_status,
     },
-    spawn_workspace_load,
+    session_effects::{
+        handle_connect_effect, handle_save_collapsed_sections, handle_save_command_history,
+        handle_save_theme, handle_switch_workspace, send_realtime_cmd, start_realtime_session,
+        stop_realtime_session,
+    },
     thread_tasks::{
         ThreadLoadParams, ThreadReplyParams, spawn_load_thread, spawn_mark_thread_read,
         spawn_send_thread_reply,
     },
+    transfer_tasks::{
+        DownloadAttachmentParams, spawn_download_attachment, spawn_open_url,
+        spawn_read_clipboard_image, spawn_send_message_with_attachments,
+    },
 };
-use crate::{
-    action::{Action, Effect},
-    loader::SendAttachmentsParams,
-    state::AppState,
-};
+use crate::{action::Effect, loader::SendAttachmentsParams, state::AppState};
 
 pub(super) fn dispatch_effects(ctx: &mut RuntimeContext, state: &AppState, effects: Vec<Effect>) {
     if effects.is_empty() {
@@ -313,86 +312,5 @@ fn dispatch_one_effect(
             channel_id,
             post_id,
         } => spawn_mark_viewed(ctx, generation, subdomain, channel_id, post_id),
-    }
-}
-
-fn handle_save_command_history(ctx: &RuntimeContext, commands: &[String]) {
-    if let Err(err) = ctx.store.save_command_history(commands) {
-        warn!("failed to persist command history: {err}");
-    }
-}
-
-fn handle_save_collapsed_sections(ctx: &mut RuntimeContext, sections: Vec<String>) {
-    ctx.user_config.collapsed_sections = sections;
-    if let Err(err) = ctx.store.save_config(&ctx.user_config) {
-        warn!(error = %err, "failed to persist collapsed sidebar sections to config.toml");
-    }
-}
-
-fn handle_switch_workspace(ctx: &mut RuntimeContext, subdomain: &Subdomain, generation: u64) {
-    stop_realtime_session(ctx);
-    ctx.reset_in_flight_guards();
-    ctx.user_config.workspace = Some(subdomain.as_str().to_owned());
-    if let Err(err) = ctx.store.save_config(&ctx.user_config) {
-        warn!(error = %err, "failed to persist workspace switch to config.toml");
-    }
-    let Some(api) = ctx.api.clone() else {
-        return;
-    };
-    spawn_workspace_load(
-        api,
-        ctx.user_config.workspace.clone(),
-        ctx.store.env_path().display().to_string(),
-        generation,
-        ctx.tx.clone(),
-    );
-}
-
-fn handle_save_theme(ctx: &mut RuntimeContext, preset: ThemePreset) {
-    ctx.user_config.theme = preset;
-    if let Err(err) = ctx.store.save_config(&ctx.user_config) {
-        warn!(error = %err, "failed to persist theme change to config.toml");
-    }
-}
-
-fn start_realtime_session(ctx: &mut RuntimeContext, generation: u64, sub: WorkspaceSubscription) {
-    stop_realtime_session(ctx);
-    let Some(api) = ctx.api.clone() else {
-        return;
-    };
-
-    let tx_actions = ctx.tx.clone();
-    let (cmd_tx, mut cmd_rx) = mpsc::channel(REALTIME_CHANNEL_CAPACITY);
-    let (rt_tx, mut rt_rx) = mpsc::channel(REALTIME_CHANNEL_CAPACITY);
-    ctx.realtime_cmd_tx = Some(cmd_tx);
-
-    let config = PusherConfig::new(vec![sub]);
-    let session = tokio::spawn(async move {
-        run_session(&api, &config, &rt_tx, &mut cmd_rx).await;
-    });
-    let forwarder = tokio::spawn(async move {
-        while let Some(event) = rt_rx.recv().await {
-            if tx_actions
-                .send(Action::Realtime { generation, event })
-                .await
-                .is_err()
-            {
-                break;
-            }
-        }
-    });
-    ctx.realtime = Some(RealtimeHandle { session, forwarder });
-}
-
-fn stop_realtime_session(ctx: &mut RuntimeContext) {
-    ctx.realtime = None;
-    ctx.realtime_cmd_tx = None;
-}
-
-fn send_realtime_cmd(ctx: &RuntimeContext, cmd: RealtimeCommand) {
-    if let Some(cmd_tx) = &ctx.realtime_cmd_tx
-        && let Err(err) = cmd_tx.try_send(cmd)
-    {
-        warn!(error = %err, "failed to enqueue realtime command");
     }
 }

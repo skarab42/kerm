@@ -1,23 +1,19 @@
 //! Async TEA runtime loop connecting terminal events, `kchat-api`, `kchat-realtime`, and Ratatui.
 
 mod api_tasks;
+mod context;
 mod effects;
 mod hd_preview;
 mod media_tasks;
 mod mutation_tasks;
 mod render_fix;
+mod session_effects;
 #[cfg(test)]
 mod tests;
 mod thread_tasks;
+mod transfer_tasks;
 
-use std::{
-    io::stdout,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
-    },
-    time::Duration,
-};
+use std::{io::stdout, time::Duration};
 
 use color_eyre::Result;
 use crossterm::{
@@ -27,16 +23,16 @@ use crossterm::{
 };
 use futures_util::StreamExt;
 use kerm_chat_api::{BearerToken, ChatClient};
-use kerm_chat_rt::RealtimeCommand;
 use kerm_tui::{TerminalSession, ThemePreset, normalize_altgr_key};
 use rust_i18n::t;
-use tokio::{sync::mpsc, task::JoinHandle, time::interval};
+use tokio::{sync::mpsc, time::interval};
 use tracing::info;
 use uuid::Uuid;
 
 #[cfg(test)]
-use self::render_fix::collect_chat_line_tails;
+use self::{context::PostsRefreshCoalescer, render_fix::collect_chat_line_tails};
 use self::{
+    context::{InFlightGuard, RealtimeHandle, RuntimeContext},
     effects::dispatch_effects,
     hd_preview::{HdPreviewCache, clear_closed_hd_preview, flush_hd_preview, is_hd_preview_active},
     render_fix::{collect_frame_fixes, flush_line_tails, flush_split_reanchors},
@@ -51,129 +47,6 @@ use crate::{
 
 const ACTION_CHANNEL_CAPACITY: usize = 64;
 const REALTIME_CHANNEL_CAPACITY: usize = 64;
-
-/// Owns both the Pusher session task and its event-forwarding task, aborting both on drop.
-struct RealtimeHandle {
-    session: JoinHandle<()>,
-    forwarder: JoinHandle<()>,
-}
-
-impl Drop for RealtimeHandle {
-    fn drop(&mut self) {
-        self.session.abort();
-        self.forwarder.abort();
-    }
-}
-
-/// RAII flag guard that clears an in-flight atomic coalescing bit when a task completes or aborts.
-struct InFlightGuard(Arc<AtomicBool>);
-
-impl InFlightGuard {
-    fn try_acquire(flag: &Arc<AtomicBool>) -> Option<Self> {
-        flag.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .ok()
-            .map(|_| Self(Arc::clone(flag)))
-    }
-}
-
-impl Drop for InFlightGuard {
-    fn drop(&mut self) {
-        self.0.store(false, Ordering::Release);
-    }
-}
-
-#[derive(Default)]
-struct PostsRefreshState {
-    in_flight: bool,
-    pending: Option<api_tasks::PostLoadParams>,
-}
-
-/// Coalesces rapid active-channel `LoadChannelPosts` refreshes to at most 1 in-flight + 1 trailing fetch.
-#[derive(Clone, Default)]
-struct PostsRefreshCoalescer(Arc<Mutex<PostsRefreshState>>);
-
-impl PostsRefreshCoalescer {
-    fn try_start_or_queue(
-        &self,
-        params: api_tasks::PostLoadParams,
-    ) -> Option<api_tasks::PostLoadParams> {
-        let Ok(mut guard) = self.0.lock() else {
-            return Some(params);
-        };
-        if guard.in_flight {
-            guard.pending = Some(params);
-            None
-        } else {
-            guard.in_flight = true;
-            Some(params)
-        }
-    }
-
-    fn take_pending_or_finish(&self) -> Option<api_tasks::PostLoadParams> {
-        let Ok(mut guard) = self.0.lock() else {
-            return None;
-        };
-        guard.pending.take().map_or_else(
-            || {
-                guard.in_flight = false;
-                None
-            },
-            Some,
-        )
-    }
-
-    fn clear_pending(&self) {
-        if let Ok(mut guard) = self.0.lock() {
-            guard.pending = None;
-        }
-    }
-}
-
-struct RuntimeContext {
-    api: Option<ChatClient>,
-    external_http: Option<reqwest::Client>,
-    store: ConfigStore,
-    user_config: UserConfig,
-    tx: mpsc::Sender<Action>,
-    realtime: Option<RealtimeHandle>,
-    realtime_cmd_tx: Option<mpsc::Sender<RealtimeCommand>>,
-    channels_refresh_in_flight: Arc<AtomicBool>,
-    statuses_refresh_in_flight: Arc<AtomicBool>,
-    posts_refresh: PostsRefreshCoalescer,
-}
-
-impl RuntimeContext {
-    fn new(
-        api: Option<ChatClient>,
-        store: ConfigStore,
-        user_config: UserConfig,
-        tx: mpsc::Sender<Action>,
-    ) -> Self {
-        let external_http = kerm_core::build_http_client(
-            concat!("kerm-chat/", env!("CARGO_PKG_VERSION")),
-            Duration::from_secs(15),
-        )
-        .ok();
-        Self {
-            api,
-            external_http,
-            store,
-            user_config,
-            tx,
-            realtime: None,
-            realtime_cmd_tx: None,
-            channels_refresh_in_flight: Arc::new(AtomicBool::new(false)),
-            statuses_refresh_in_flight: Arc::new(AtomicBool::new(false)),
-            posts_refresh: PostsRefreshCoalescer::default(),
-        }
-    }
-
-    fn reset_in_flight_guards(&mut self) {
-        self.channels_refresh_in_flight = Arc::new(AtomicBool::new(false));
-        self.statuses_refresh_in_flight = Arc::new(AtomicBool::new(false));
-        self.posts_refresh = PostsRefreshCoalescer::default();
-    }
-}
 
 enum LoopEvent {
     Action(Action),

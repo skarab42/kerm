@@ -1,0 +1,94 @@
+//! `/status` slash command execution and presence / custom-status effect builders.
+
+use kerm_chat_api::models::user::{CustomStatus, PresenceState};
+use rust_i18n::t;
+
+use super::Effect;
+use crate::state::{AppState, Overlay, StatusPickerState};
+
+pub(super) fn cmd_status(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {
+    let Some(raw) = arg else {
+        let current = state.me.as_ref().and_then(|me| state.statuses.get(&me.id));
+        state.overlay = Overlay::StatusPicker(StatusPickerState::open(current));
+        state.sync_composer_focus();
+        return Vec::new();
+    };
+    let trimmed = raw.trim();
+    if trimmed.eq_ignore_ascii_case("clear") {
+        return emit_clear_custom_status(state);
+    }
+    if let Some(status) = PresenceState::parse_standard(trimmed) {
+        return emit_status_update(state, status);
+    }
+    if let Some(custom) = parse_custom_status_arg(trimmed) {
+        if custom.is_empty() {
+            state.set_error(t!("cmd.custom_status_usage").into_owned());
+            return Vec::new();
+        }
+        return emit_set_custom_status(state, custom);
+    }
+    state.set_error(t!("cmd.status_unknown", status = trimmed).into_owned());
+    Vec::new()
+}
+
+fn parse_custom_status_arg(raw: &str) -> Option<CustomStatus> {
+    let body = if let Some(rest) = raw
+        .strip_prefix("custom")
+        .filter(|r| r.is_empty() || r.starts_with(char::is_whitespace))
+    {
+        rest.trim()
+    } else if raw.starts_with(':') {
+        raw
+    } else {
+        return None;
+    };
+
+    if let Some(after_open) = body.strip_prefix(':')
+        && let Some((code, rest)) = after_open.split_once(':')
+        && !code.is_empty()
+        && !code.contains(char::is_whitespace)
+    {
+        return Some(CustomStatus {
+            emoji: code.to_owned(),
+            text: rest.trim().to_owned(),
+        });
+    }
+
+    Some(CustomStatus {
+        emoji: "speech_balloon".to_owned(),
+        text: body.to_owned(),
+    })
+}
+
+fn emit_set_custom_status(state: &AppState, status: CustomStatus) -> Vec<Effect> {
+    let Some(server) = state.active_server() else {
+        return Vec::new();
+    };
+    vec![Effect::SetCustomStatus {
+        generation: state.workspace_generation,
+        subdomain: server.name.clone(),
+        status,
+    }]
+}
+
+pub(super) fn emit_clear_custom_status(state: &AppState) -> Vec<Effect> {
+    let Some(server) = state.active_server() else {
+        return Vec::new();
+    };
+    vec![Effect::ClearCustomStatus {
+        generation: state.workspace_generation,
+        subdomain: server.name.clone(),
+    }]
+}
+
+pub(super) fn emit_status_update(state: &AppState, status: PresenceState) -> Vec<Effect> {
+    let (Some(server), Some(me)) = (state.active_server(), state.me.as_ref()) else {
+        return Vec::new();
+    };
+    vec![Effect::UpdateStatus {
+        generation: state.workspace_generation,
+        subdomain: server.name.clone(),
+        user_id: me.id,
+        status,
+    }]
+}
