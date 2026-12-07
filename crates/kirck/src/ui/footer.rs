@@ -182,45 +182,79 @@ fn help_bar_entries(state: &AppState) -> Vec<(&'static str, String)> {
 }
 
 fn pane_help_entries(state: &AppState) -> Vec<(&'static str, String)> {
-    let thread_selected = state
-        .thread
-        .as_deref()
-        .is_some_and(|t| t.stream.selected_post_id.is_some());
-    let pairs: &[(&'static str, &'static str)] = match state.focus {
-        FocusPane::Composer => &[("↵", "help.send"), ("Shift+↵", "help.newline")],
-        FocusPane::Sidebar => &[("↑/↓", "help.nav"), ("↵", "help.open")],
-        FocusPane::Messages if state.selected_post_id.is_some() => &[
-            ("↵", "help.thread"),
-            ("e", "help.edit"),
-            ("d", "help.delete"),
-            ("r", "help.react"),
-        ],
-        FocusPane::Messages => &[
+    let selected_post = selected_post_for_help(state);
+    let pairs: Vec<(&'static str, &'static str)> = match state.focus {
+        FocusPane::Composer => vec![("↵", "help.send"), ("Shift+↵", "help.newline")],
+        FocusPane::Sidebar => vec![("↑/↓", "help.nav"), ("↵", "help.open")],
+        FocusPane::Messages if selected_post.is_some() => {
+            let mut items = vec![
+                ("↵", "help.thread"),
+                ("e", "help.edit"),
+                ("d", "help.delete"),
+                ("r", "help.react"),
+            ];
+            append_media_help_keys(&mut items, selected_post);
+            items
+        }
+        FocusPane::Messages => vec![
             ("↑/↓", "help.scroll"),
             ("↵", "help.thread"),
             ("Alt+↑/↓", "help.switch"),
         ],
-        FocusPane::ThreadMessages if thread_selected => &[
-            ("e", "help.edit"),
-            ("d", "help.delete"),
-            ("r", "help.react"),
-            ("Esc", "help.close"),
-        ],
-        FocusPane::ThreadMessages => &[
+        FocusPane::ThreadMessages if selected_post.is_some() => {
+            let mut items = vec![
+                ("e", "help.edit"),
+                ("d", "help.delete"),
+                ("r", "help.react"),
+            ];
+            append_media_help_keys(&mut items, selected_post);
+            items.push(("Esc", "help.close"));
+            items
+        }
+        FocusPane::ThreadMessages => vec![
             ("↑/↓", "help.scroll"),
             ("↵", "help.reply"),
             ("Esc", "help.close"),
         ],
-        FocusPane::ThreadComposer => &[
+        FocusPane::ThreadComposer => vec![
             ("↵", "help.reply"),
             ("Shift+↵", "help.newline"),
             ("Esc", "help.close"),
         ],
     };
     pairs
-        .iter()
-        .map(|&(key, i18n_key)| (key, t!(i18n_key).into_owned()))
+        .into_iter()
+        .map(|(key, i18n_key)| (key, t!(i18n_key).into_owned()))
         .collect()
+}
+
+fn selected_post_for_help(state: &AppState) -> Option<&kchat_api::models::post::Post> {
+    match state.focus {
+        FocusPane::Messages => state
+            .selected_post_id
+            .and_then(|id| state.posts.iter().find(|p| p.id == id)),
+        FocusPane::ThreadMessages => state.thread.as_deref().and_then(|t| {
+            t.stream
+                .selected_post_id
+                .and_then(|id| t.stream.posts.iter().find(|p| p.id == id))
+        }),
+        _ => None,
+    }
+}
+
+fn append_media_help_keys(
+    items: &mut Vec<(&'static str, &'static str)>,
+    post: Option<&kchat_api::models::post::Post>,
+) {
+    let Some(post) = post else {
+        return;
+    };
+    if crate::attachments::post_has_openable(post) {
+        items.push(("o", "help.open"));
+    }
+    if crate::attachments::first_post_file(post).is_some() {
+        items.push(("s", "help.save"));
+    }
 }
 
 fn build_responsive_help_bar(

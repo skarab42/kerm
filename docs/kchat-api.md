@@ -73,6 +73,7 @@ Authorization: Bearer <IK_API_TOKEN>
 | Operation | Method & Path | Notes |
 | --- | --- | --- |
 | Post thread | `GET /api/v4/posts/:postId/thread` | Query: `per_page=<n>`. |
+| Download file | `GET /api/v4/files/:fileId` | Returns raw binary file bytes (`HTTP 200`, no redirect) with `Authorization: Bearer`. |
 | Unread threads | `GET /api/v4/users/me/teams/:teamId/threads?extended=true&unread=true` | Required for CRT unread thread badges. |
 | Custom emojis | `GET /api/v4/emoji?page=<n>&per_page=200` | Workspace custom emoji definitions. |
 | Search posts | `POST /api/v4/teams/:teamId/posts/search` | Global workspace search. |

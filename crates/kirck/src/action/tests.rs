@@ -1655,3 +1655,55 @@ fn attach_clipboard_and_ctrl_v_queue_and_clear_png() -> Result<(), Box<dyn std::
     assert_eq!(state.pending_attachments.len(), 0);
     Ok(())
 }
+
+#[test]
+fn open_and_save_keys_on_selected_post_emit_download_and_open_url_effects()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ..) = seeded_chat_state()?;
+    let ch_id = state.active_channel_id.ok_or("active channel")?;
+    let file_post: kchat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(501), "channel_id": ch_id, "user_id": Uuid::from_u128(10),
+        "message": "pic", "create_at": 100_u64,
+        "metadata": { "files": [{ "id": "f-99", "name": "shot.png", "size": 2048, "mime_type": "image/png" }] }
+    }))?;
+    let link_post: kchat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(502), "channel_id": ch_id, "user_id": Uuid::from_u128(10),
+        "message": "https://github.com/ratatui/ratatui", "create_at": 200_u64,
+        "metadata": { "embeds": [{ "type": "opengraph", "url": "https://github.com/ratatui/ratatui", "data": { "title": "Ratatui" } }] }
+    }))?;
+    state.posts = vec![file_post.clone(), link_post.clone()];
+    state.focus = FocusPane::Messages;
+    state.selected_post_id = Some(file_post.id);
+
+    let open_fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('o'), KeyModifiers::NONE)),
+    );
+    assert!(matches!(
+        open_fx.as_slice(),
+        [Effect::DownloadAttachment { file_id, filename, open_after: true, .. }]
+            if file_id == "f-99" && filename == "shot.png"
+    ));
+
+    let save_fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::NONE)),
+    );
+    assert!(matches!(
+        save_fx.as_slice(),
+        [Effect::DownloadAttachment { file_id, open_after: false, .. }] if file_id == "f-99"
+    ));
+
+    state.selected_post_id = Some(link_post.id);
+    let url_fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('o'), KeyModifiers::NONE)),
+    );
+    assert_eq!(
+        url_fx,
+        vec![Effect::OpenUrl(
+            "https://github.com/ratatui/ratatui".to_owned()
+        )]
+    );
+    Ok(())
+}

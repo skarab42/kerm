@@ -5,6 +5,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use super::{
     Effect,
     commands::{attach_local_path, submit_composer_message},
+    media::{open_selected_media, save_selected_media},
     overlays::{handle_onboarding_key, handle_overlay_key},
     thread::{
         handle_thread_composer_key, handle_thread_messages_key, handle_thread_paste,
@@ -434,6 +435,8 @@ fn handle_messages_key(state: &mut AppState, code: KeyCode) -> Vec<Effect> {
             maybe_emit_read_receipt(state)
         }
         KeyCode::Enter | KeyCode::Char('t') => open_selected_post_thread(state),
+        KeyCode::Char('o') => open_selected_media(state, false),
+        KeyCode::Char('s') => save_selected_media(state, false),
         other => {
             handle_messages_local_key(state, other);
             Vec::new()

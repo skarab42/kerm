@@ -3,7 +3,11 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kchat_api::models::post::Post;
 
-use super::{Effect, commands::attach_local_path};
+use super::{
+    Effect,
+    commands::attach_local_path,
+    media::{open_selected_media, save_selected_media},
+};
 use crate::{
     attachments::parse_dropped_file_path,
     state::{
@@ -188,6 +192,8 @@ pub(super) fn handle_thread_messages_key(state: &mut AppState, key: KeyEvent) ->
             state.scroll_thread_up(page);
             maybe_prefetch_older_thread_posts(state)
         }
+        KeyCode::Char('o') => open_selected_media(state, true),
+        KeyCode::Char('s') => save_selected_media(state, true),
         other => {
             handle_thread_post_action(state, other, page);
             Vec::new()

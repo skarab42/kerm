@@ -673,3 +673,28 @@ async fn upload_file_and_create_post_with_file_ids_encode_expected_requests()
     assert!(req.body.contains(r#""file_ids":["file-1"]"#));
     Ok(())
 }
+
+#[tokio::test]
+async fn download_file_fetches_raw_bytes_and_rejects_traversal()
+-> Result<(), Box<dyn std::error::Error>> {
+    let sub = Subdomain::parse("acme")?;
+    let body = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 5\r\nConnection: close\r\n\r\nPNG42";
+    let (url, rx) = spawn_single_response_server(body.to_owned())?;
+    let client = make_client(url)?;
+
+    let bytes = client.download_file(&sub, "file-123").await?;
+    assert_eq!(bytes, b"PNG42");
+    assert_eq!(
+        rx.recv()?.request_line,
+        "GET /api/v4/files/file-123 HTTP/1.1"
+    );
+
+    assert!(matches!(
+        client.download_file(&sub, "../secret").await,
+        Err(ApiError::InvalidInput {
+            field: "file_id",
+            ..
+        })
+    ));
+    Ok(())
+}

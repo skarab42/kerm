@@ -97,6 +97,7 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
 | Messages | `e` | Edit selected own message in the composer (`PUT /api/v4/posts/:id/patch`) |
 | Messages | `d` | Delete selected own message (with confirmation modal) |
 | Messages | `r` | Open filterable emoji reaction picker to toggle reactions on the selected message |
+| Messages | `o` / `s` | Open attached file or link in the OS default app (`o`), or save attached file to Downloads (`s`) |
 | Messages | `Esc` | Clear message selection |
 | Composer | `Enter` | Send message, save active edit, or execute `/command` |
 | Composer | `Ctrl+E` | Edit your latest message in the active channel |
@@ -107,7 +108,7 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
 | Composer | `Right` (at end of line) | Accept inline ghost-text completion |
 | Thread | `Enter` (in composer) | Send reply in thread (`root_id`) or save active in-thread edit; `Shift+Enter` / `Alt+Enter` / `Ctrl+J` inserts newline |
 | Thread | `Up`/`Down` or `j`/`k`, Left-click | Select previous / next post in thread (auto-paginates older replies via `fromPost` + `direction=up`) |
-| Thread | `e` / `d` / `r` | Edit own post in thread composer, delete own post (with confirmation), or toggle emoji reactions |
+| Thread | `e` / `d` / `r` / `o` / `s` | Edit own post, delete own post, toggle reactions, open attachment/link (`o`), or save attachment (`s`) |
 | Thread | `PageUp`/`PageDown`, `End`/`G`, wheel | Scroll thread replies |
 | Thread | `Esc` | Cancel edit, clear selection/input, or close Thread panel and return to Messages |
 | Composer / Modals | `Esc` / Outside click | Dismiss banner, hide completion strip, clear input, or close/revert active modal |

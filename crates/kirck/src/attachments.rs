@@ -1,6 +1,7 @@
 //! Local file attachment metadata, drag-and-drop path detection, and clipboard image capture.
 
 mod clipboard;
+mod open_save;
 mod path_complete;
 
 use std::path::{Path, PathBuf};
@@ -9,6 +10,10 @@ use rust_i18n::t;
 
 pub(crate) use self::{
     clipboard::read_clipboard_image,
+    open_save::{
+        extract_post_url, first_post_file, open_target_in_os, post_has_openable,
+        save_bytes_to_downloads, save_bytes_to_temp_open,
+    },
     path_complete::{complete_attach_candidates, expand_tilde_path},
 };
 

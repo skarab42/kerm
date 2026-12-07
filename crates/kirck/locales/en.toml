@@ -85,6 +85,7 @@ close = "Close"
 edit = "Edit"
 delete = "Delete"
 react = "React"
+save = "Save"
 
 [cmd]
 unknown = "Unknown command: %{cmd} — type /help for available commands."
@@ -189,6 +190,16 @@ upload_failed = "Upload failed for %{name}."
 unit_b = "B"
 unit_kb = "KB"
 unit_mb = "MB"
+
+[media]
+opening = "Opening %{name}..."
+opened = "Opened %{name}."
+saving = "Saving %{name}..."
+saved = "Saved to %{path}."
+open_failed = "Unable to open %{name}."
+save_failed = "Unable to save %{name}."
+none_selected = "No file or link on the selected message."
+no_file_to_save = "No downloadable file on the selected message."
 
 [error]
 unexpected = "Unable to complete request — see kirck.log for details."

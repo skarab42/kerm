@@ -11,10 +11,10 @@ use uuid::Uuid;
 use super::{
     REALTIME_CHANNEL_CAPACITY, RealtimeHandle, RuntimeContext,
     api_tasks::{
-        OlderPostsParams, PostLoadParams, RefreshChannelsParams, handle_connect_effect,
-        spawn_load_older_posts, spawn_load_posts, spawn_mark_viewed, spawn_read_clipboard_image,
-        spawn_refresh_channels, spawn_refresh_statuses, spawn_send_message,
-        spawn_send_message_with_attachments,
+        DownloadAttachmentParams, OlderPostsParams, PostLoadParams, RefreshChannelsParams,
+        handle_connect_effect, spawn_download_attachment, spawn_load_older_posts, spawn_load_posts,
+        spawn_mark_viewed, spawn_open_url, spawn_read_clipboard_image, spawn_refresh_channels,
+        spawn_refresh_statuses, spawn_send_message, spawn_send_message_with_attachments,
     },
     load_error_to_action, spawn_workspace_load,
     thread_tasks::dispatch_thread_effect,
@@ -273,7 +273,10 @@ fn dispatch_api_effect(
             channel_id,
             message,
         } => spawn_send_message(ctx, generation, subdomain, channel_id, message),
-        Effect::SendMessageWithAttachments { .. } | Effect::ReadClipboardImage { .. } => {
+        Effect::SendMessageWithAttachments { .. }
+        | Effect::ReadClipboardImage { .. }
+        | Effect::DownloadAttachment { .. }
+        | Effect::OpenUrl(_) => {
             dispatch_attachment_effect(ctx, effect);
         }
         Effect::RefreshChannels {
@@ -325,6 +328,23 @@ fn dispatch_attachment_effect(ctx: &RuntimeContext, effect: Effect) {
             },
         ),
         Effect::ReadClipboardImage { in_thread } => spawn_read_clipboard_image(ctx, in_thread),
+        Effect::DownloadAttachment {
+            generation,
+            subdomain,
+            file_id,
+            filename,
+            open_after,
+        } => spawn_download_attachment(
+            ctx,
+            DownloadAttachmentParams {
+                generation,
+                subdomain,
+                file_id,
+                filename,
+                open_after,
+            },
+        ),
+        Effect::OpenUrl(url) => spawn_open_url(ctx, url),
         _ => {}
     }
 }

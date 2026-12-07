@@ -2,6 +2,7 @@
 
 mod commands;
 mod input;
+mod media;
 mod mouse;
 mod overlays;
 mod reactions;
@@ -110,6 +111,10 @@ pub(crate) enum Action {
         in_thread: bool,
         result: Result<Option<PendingAttachment>, String>,
     },
+    MediaNotice {
+        is_error: bool,
+        message: String,
+    },
     MarkViewedFailed {
         channel_id: Uuid,
         post_id: Uuid,
@@ -182,6 +187,14 @@ pub(crate) enum Effect {
     ReadClipboardImage {
         in_thread: bool,
     },
+    DownloadAttachment {
+        generation: u64,
+        subdomain: Subdomain,
+        file_id: String,
+        filename: String,
+        open_after: bool,
+    },
+    OpenUrl(String),
     LoadPostThread {
         generation: u64,
         subdomain: Subdomain,
@@ -296,9 +309,6 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
         Action::CustomStatusUpdated { generation, status } => {
             workspace::apply_custom_status_updated(state, generation, status)
         }
-        Action::ClipboardImageRead { in_thread, result } => {
-            commands::handle_clipboard_image_read(state, in_thread, result)
-        }
         Action::MarkViewedFailed {
             channel_id,
             post_id,
@@ -395,6 +405,16 @@ fn reduce_post_mutation(state: &mut AppState, action: Action) -> Vec<Effect> {
             user_id,
             emoji_name,
         } => state.apply_reaction_removed(post_id, user_id, &emoji_name),
+        Action::ClipboardImageRead { in_thread, result } => {
+            return commands::handle_clipboard_image_read(state, in_thread, result);
+        }
+        Action::MediaNotice { is_error, message } => {
+            if is_error {
+                state.set_error(message);
+            } else {
+                state.set_info(message);
+            }
+        }
         _ => {}
     }
     Vec::new()

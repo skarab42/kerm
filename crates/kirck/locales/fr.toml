@@ -85,6 +85,7 @@ close = "Fermer"
 edit = "Éditer"
 delete = "Supprimer"
 react = "Réagir"
+save = "Sauver"
 
 [cmd]
 unknown = "Commande inconnue : %{cmd} — tape /help pour voir les commandes."
@@ -189,6 +190,16 @@ upload_failed = "Échec de l'envoi de %{name}."
 unit_b = "o"
 unit_kb = "Ko"
 unit_mb = "Mo"
+
+[media]
+opening = "Ouverture de %{name}..."
+opened = "Ouvert : %{name}."
+saving = "Enregistrement de %{name}..."
+saved = "Enregistré dans %{path}."
+open_failed = "Impossible d'ouvrir %{name}."
+save_failed = "Impossible d'enregistrer %{name}."
+none_selected = "Aucun fichier ni lien sur le message sélectionné."
+no_file_to_save = "Aucun fichier téléchargeable sur le message sélectionné."
 
 [error]
 unexpected = "Impossible de terminer la requête — détail dans kirck.log."

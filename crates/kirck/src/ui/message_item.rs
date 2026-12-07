@@ -300,13 +300,81 @@ fn append_attachments(
         return;
     };
     for file in &metadata.files {
-        lines.push(Line::from(vec![
+        let mut spans = vec![
             Span::styled(bar_glyph, Style::default().fg(bar_color)),
             Span::styled(
                 format_file_placeholder(file),
+                Style::default().fg(state.theme.accent_secondary),
+            ),
+        ];
+        if let Some(size) = file.size.filter(|&s| s > 0) {
+            spans.push(Span::styled(
+                format!(" · {}", crate::attachments::format_byte_size(size)),
                 Style::default().fg(state.theme.text_muted),
+            ));
+        }
+        lines.push(Line::from(spans));
+    }
+    append_embeds(lines, &metadata.embeds, bar_glyph, bar_color, state);
+}
+
+fn append_embeds(
+    lines: &mut Vec<Line<'static>>,
+    embeds: &[kchat_api::models::post::PostEmbed],
+    bar_glyph: &'static str,
+    bar_color: Color,
+    state: &AppState,
+) {
+    for embed in embeds {
+        let title = embed
+            .data
+            .get("title")
+            .and_then(serde_json::Value::as_str)
+            .map(sanitize_terminal_text)
+            .filter(|s| !s.trim().is_empty());
+        let Some(title) = title else {
+            continue;
+        };
+        let site = embed
+            .data
+            .get("site_name")
+            .and_then(serde_json::Value::as_str)
+            .map(sanitize_terminal_text)
+            .filter(|s| !s.trim().is_empty());
+        let has_thumb = embed
+            .data
+            .get("images")
+            .and_then(serde_json::Value::as_array)
+            .is_some_and(|arr| !arr.is_empty());
+
+        let short_title = super::sidebar::truncate_to_width(&title, 64);
+        lines.push(Line::from(vec![
+            Span::styled(bar_glyph, Style::default().fg(bar_color)),
+            Span::styled("┃ ", Style::default().fg(state.theme.accent_secondary)),
+            Span::styled(
+                short_title,
+                Style::default()
+                    .fg(state.theme.text)
+                    .add_modifier(Modifier::BOLD),
             ),
         ]));
+        if site.is_some() || has_thumb {
+            let mut meta_parts = Vec::new();
+            if let Some(site_name) = site {
+                meta_parts.push(site_name);
+            }
+            if has_thumb {
+                meta_parts.push("🖼".to_owned());
+            }
+            lines.push(Line::from(vec![
+                Span::styled(bar_glyph, Style::default().fg(bar_color)),
+                Span::styled("┃ ", Style::default().fg(state.theme.accent_secondary)),
+                Span::styled(
+                    meta_parts.join(" · "),
+                    Style::default().fg(state.theme.text_muted),
+                ),
+            ]));
+        }
     }
 }
 

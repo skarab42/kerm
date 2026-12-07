@@ -725,3 +725,34 @@ fn pending_attachment_chip_renders_in_transient_slot_without_shifting_layout()
     assert!(out.contains("[Esc]"));
     Ok(())
 }
+
+#[test]
+fn opengraph_embed_card_and_media_help_hints_render_on_selected_post()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.load_status = LoadStatus::Ready;
+    let ch_id = Uuid::from_u128(1);
+    let post: Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(601),
+        "channel_id": ch_id,
+        "user_id": Uuid::from_u128(2),
+        "message": "Check https://github.com/ratatui/ratatui",
+        "create_at": 1_700_000_000_000_u64,
+        "metadata": {
+            "files": [{ "id": "f-1", "name": "banner.png", "size": 2048, "mime_type": "image/png" }],
+            "embeds": [{ "type": "opengraph", "url": "https://github.com/ratatui/ratatui", "data": { "title": "GitHub - ratatui/ratatui", "site_name": "GitHub", "images": [{ "url": "https://example.com/card.png" }] } }]
+        }
+    }))?;
+    state.active_channel_id = Some(ch_id);
+    state.selected_post_id = Some(post.id);
+    state.posts = vec![post];
+    state.posts_revision = 2;
+    state.focus = FocusPane::Messages;
+
+    let out = render_to_string(&state, 120, 24)?;
+    assert!(out.contains("banner.png"));
+    assert!(out.contains("GitHub - ratatui/ratatui"));
+    assert!(out.contains("o Open") || out.contains("o Ouvrir"));
+    assert!(out.contains("s Save") || out.contains("s Sauver"));
+    Ok(())
+}

@@ -79,7 +79,7 @@ impl KchatClient {
         Ok(Self { http, resolver })
     }
 
-    async fn send_json<T: DeserializeOwned>(&self, request: RequestBuilder) -> Result<T, ApiError> {
+    async fn send_bytes(&self, request: RequestBuilder) -> Result<Vec<u8>, ApiError> {
         let response = request.send().await?;
         let status = response.status();
 
@@ -112,6 +112,11 @@ impl KchatClient {
             });
         }
 
+        Ok(bytes.to_vec())
+    }
+
+    async fn send_json<T: DeserializeOwned>(&self, request: RequestBuilder) -> Result<T, ApiError> {
+        let bytes = self.send_bytes(request).await?;
         Ok(serde_json::from_slice(&bytes)?)
     }
 }
