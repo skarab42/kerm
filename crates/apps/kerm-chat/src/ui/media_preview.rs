@@ -14,7 +14,7 @@ use super::{
 };
 use crate::{
     attachments::render_frame_halfblocks,
-    format::sanitize_terminal_text,
+    format::{sanitize_multiline_text, sanitize_terminal_text},
     state::{AppState, MediaPreviewContent, MediaPreviewState},
 };
 
@@ -145,7 +145,7 @@ fn render_text_body(
     else {
         return;
     };
-    let safe = sanitize_terminal_text(raw);
+    let safe = sanitize_multiline_text(raw);
     let widget = if *is_markdown {
         Paragraph::new(tui_markdown::from_str(&safe))
     } else {

@@ -1,12 +1,35 @@
 //! Safe OS launcher, Downloads file saving, and post URL/media extraction helpers.
 
 use std::{
+    fs::OpenOptions,
+    io::Write,
     path::{Path, PathBuf},
     process::Command,
 };
 
 use kerm_chat_api::models::post::{FileInfo, Post};
+use kerm_core::{KermPaths, fs_security::restrict_dir_permissions};
 use rust_i18n::t;
+
+/// File extensions refused by external OS launch (`o`) to prevent accidental code execution.
+const BLOCKED_OPEN_EXTENSIONS: &[&str] = &[
+    "app", "bash", "bat", "cmd", "com", "command", "cpl", "desktop", "dll", "dmg", "exe", "hta",
+    "jar", "js", "jse", "lnk", "msi", "msp", "pif", "pkg", "ps1", "psd1", "psm1", "reg", "scf",
+    "scr", "sh", "sys", "url", "vbe", "vbs", "wsf", "wsh", "zsh",
+];
+
+/// Returns `true` if `filename` has an executable or script extension unsafe for direct OS launch.
+#[must_use]
+pub(crate) fn is_blocked_executable_extension(filename: &str) -> bool {
+    Path::new(filename)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            BLOCKED_OPEN_EXTENSIONS
+                .iter()
+                .any(|blocked| ext.eq_ignore_ascii_case(blocked))
+        })
+}
 
 /// Returns the first attached [`FileInfo`] on `post`, if any.
 #[must_use]
@@ -141,15 +164,42 @@ pub(crate) fn save_bytes_to_downloads(filename: &str, bytes: &[u8]) -> Result<Pa
     Ok(dest)
 }
 
-/// Writes `bytes` into `<temp_dir>/kerm-open/<safe_filename>` and returns the path for OS opening.
+/// Writes `bytes` into a user-private cache directory (`0700`/`0600` on Unix) for OS opening.
+///
+/// Refuses executable and script extensions so pressing `o` cannot directly execute remote files.
 pub(crate) fn save_bytes_to_temp_open(filename: &str, bytes: &[u8]) -> Result<PathBuf, String> {
-    let dir = std::env::temp_dir().join("kerm-open");
-    std::fs::create_dir_all(&dir)
-        .map_err(|_| t!("media.open_failed", name = filename).into_owned())?;
     let safe = sanitize_filename(filename);
-    let dest = dir.join(safe);
-    std::fs::write(&dest, bytes)
-        .map_err(|_| t!("media.open_failed", name = filename).into_owned())?;
+    if is_blocked_executable_extension(&safe) {
+        return Err(t!("media.open_blocked", name = safe.as_str()).into_owned());
+    }
+    let dir = resolve_private_open_dir();
+    write_temp_open_in_dir(&dir, &safe, bytes)
+        .map_err(|_| t!("media.open_failed", name = filename).into_owned())
+}
+
+fn resolve_private_open_dir() -> PathBuf {
+    KermPaths::resolve().data_dir().join("open-cache")
+}
+
+fn write_temp_open_in_dir(dir: &Path, safe_name: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
+    std::fs::create_dir_all(dir)?;
+    restrict_dir_permissions(dir)?;
+    let dest = unique_dest_path(dir, safe_name);
+    let mut opts = OpenOptions::new();
+    opts.create_new(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts.open(&dest)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    }
+    file.write_all(bytes)?;
+    file.flush()?;
     Ok(dest)
 }
 
@@ -243,5 +293,46 @@ mod tests {
             Some("https://github.com/ratatui/ratatui".to_owned())
         );
         assert_eq!(extract_first_http_url("no links here"), None);
+    }
+
+    #[test]
+    fn blocks_executable_and_script_extensions_on_open() {
+        for bad in [
+            "invoice.pdf.exe",
+            "SCRIPT.PS1",
+            "run.bat",
+            "launch.cmd",
+            "shortcut.lnk",
+            "evil.desktop",
+            "shell.command",
+        ] {
+            assert!(is_blocked_executable_extension(bad), "should block {bad}");
+            assert!(save_bytes_to_temp_open(bad, b"payload").is_err());
+        }
+        for ok in ["report.pdf", "photo.png", "notes.md", "archive.zip"] {
+            assert!(!is_blocked_executable_extension(ok), "should allow {ok}");
+        }
+    }
+
+    #[test]
+    fn temp_open_writes_unique_private_files() -> std::io::Result<()> {
+        let dir = std::env::temp_dir().join(format!("kerm-open-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let first = write_temp_open_in_dir(&dir, "report.txt", b"hello")?;
+        let second = write_temp_open_in_dir(&dir, "report.txt", b"world")?;
+        assert_ne!(first, second);
+        assert_eq!(std::fs::read(&first)?, b"hello");
+        assert_eq!(std::fs::read(&second)?, b"world");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&dir)?.permissions().mode() & 0o777, 0o700);
+            assert_eq!(
+                std::fs::metadata(&first)?.permissions().mode() & 0o777,
+                0o600
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
     }
 }

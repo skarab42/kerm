@@ -79,7 +79,16 @@ impl ChatClient {
     }
 
     async fn send_bytes(&self, request: RequestBuilder) -> Result<Vec<u8>, ApiError> {
-        let response = request.send().await?;
+        self.send_bytes_bounded(request, None, false).await
+    }
+
+    pub(super) async fn send_bytes_bounded(
+        &self,
+        request: RequestBuilder,
+        max_bytes: Option<usize>,
+        truncate_at_limit: bool,
+    ) -> Result<Vec<u8>, ApiError> {
+        let mut response = request.send().await?;
         let status = response.status();
 
         if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
@@ -97,8 +106,8 @@ impl ChatClient {
             return Err(ApiError::RateLimited { retry_after_secs });
         }
 
-        let bytes = response.bytes().await?;
         if !status.is_success() {
+            let bytes = response.bytes().await.unwrap_or_default();
             let snippet = String::from_utf8_lossy(&bytes);
             let message = snippet.chars().take(MAX_ERROR_BODY_LEN).collect();
             return Err(ApiError::HttpStatus {
@@ -107,13 +116,50 @@ impl ChatClient {
             });
         }
 
-        Ok(bytes.to_vec())
+        read_response_body(&mut response, max_bytes, truncate_at_limit).await
     }
 
     async fn send_json<T: DeserializeOwned>(&self, request: RequestBuilder) -> Result<T, ApiError> {
         let bytes = self.send_bytes(request).await?;
         Ok(serde_json::from_slice(&bytes)?)
     }
+}
+
+async fn read_response_body(
+    response: &mut reqwest::Response,
+    max_bytes: Option<usize>,
+    truncate_at_limit: bool,
+) -> Result<Vec<u8>, ApiError> {
+    if let Some(limit) = max_bytes
+        && !truncate_at_limit
+        && response
+            .content_length()
+            .is_some_and(|len| len > limit as u64)
+    {
+        return Err(ApiError::invalid_input(
+            "response",
+            format!("response exceeds maximum allowed size of {limit} bytes"),
+        ));
+    }
+
+    let mut out = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        if let Some(limit) = max_bytes {
+            let remaining = limit.saturating_sub(out.len());
+            if chunk.len() > remaining {
+                if truncate_at_limit {
+                    out.extend_from_slice(&chunk[..remaining]);
+                    break;
+                }
+                return Err(ApiError::invalid_input(
+                    "response",
+                    format!("response exceeds maximum allowed size of {limit} bytes"),
+                ));
+            }
+        }
+        out.extend_from_slice(&chunk);
+    }
+    Ok(out)
 }
 
 /// Extracts `(code, reason)` from either Infomaniak (`{ error: { code, description } }`)

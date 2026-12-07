@@ -212,18 +212,15 @@ pub(super) fn spawn_download_attachment(ctx: &RuntimeContext, params: DownloadAt
     let tx = ctx.tx.clone();
     let env_display = ctx.store.env_path().display().to_string();
     tokio::spawn(async move {
-        let action = match api.download_file(&params.subdomain, &params.file_id).await {
-            Ok(bytes) => {
-                finish_attachment_transfer(params.filename, bytes, params.open_after).await
-            }
-            Err(err) => {
-                let load_err = crate::loader::LoadError {
-                    is_unauthorized: matches!(err, kerm_chat_api::ApiError::Unauthorized { .. }),
-                    message: crate::loader::format_api_error(&err),
-                };
-                load_error_to_action(load_err, env_display, params.generation, None, None)
-            }
-        };
+        let action =
+            match crate::loader::download_file(&api, &params.subdomain, &params.file_id).await {
+                Ok(bytes) => {
+                    finish_attachment_transfer(params.filename, bytes, params.open_after).await
+                }
+                Err(load_err) => {
+                    load_error_to_action(load_err, env_display, params.generation, None, None)
+                }
+            };
         let _ = tx.send(action).await;
     });
 }

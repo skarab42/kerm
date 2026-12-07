@@ -15,6 +15,9 @@ const MAX_GIF_FRAMES: usize = 60;
 /// Maximum image dimension (width or height) accepted for decoding to guard memory.
 const MAX_IMAGE_DIM: u32 = 8192;
 
+/// Maximum total decoded RGBA8 pixel buffer budget across all frames (64 `MiB`).
+const MAX_TOTAL_RGBA_BYTES: usize = 64 * 1024 * 1024;
+
 /// Single decoded RGBA8 image frame.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RgbaFrame {
@@ -71,6 +74,14 @@ pub(crate) fn render_frame_halfblocks(
 
 fn decode_png(bytes: &[u8]) -> Result<RgbaFrame, String> {
     let mut decoder = zune_png::PngDecoder::new(Cursor::new(bytes));
+    decoder
+        .decode_headers()
+        .map_err(|_| t!("media.preview_decode_failed").into_owned())?;
+    let (w, h) = decoder
+        .dimensions()
+        .ok_or_else(|| t!("media.preview_decode_failed").into_owned())?;
+    let (width, height) = validate_dims(w, h)?;
+    let _ = checked_rgba_bytes(width, height)?;
     let result = decoder
         .decode()
         .map_err(|_| t!("media.preview_decode_failed").into_owned())?;
@@ -79,10 +90,6 @@ fn decode_png(bytes: &[u8]) -> Result<RgbaFrame, String> {
         DecodingResult::U16(buf) => buf.into_iter().map(|v| (v >> 8) as u8).collect(),
         _ => return Err(t!("media.preview_unsupported").into_owned()),
     };
-    let (w, h) = decoder
-        .dimensions()
-        .ok_or_else(|| t!("media.preview_decode_failed").into_owned())?;
-    let (width, height) = validate_dims(w, h)?;
     let cs = decoder.colorspace().unwrap_or(ColorSpace::RGBA);
     let rgba = to_rgba8(&pixels, cs)?;
     Ok(RgbaFrame {
@@ -94,13 +101,17 @@ fn decode_png(bytes: &[u8]) -> Result<RgbaFrame, String> {
 
 fn decode_jpeg(bytes: &[u8]) -> Result<RgbaFrame, String> {
     let mut decoder = zune_jpeg::JpegDecoder::new(Cursor::new(bytes));
-    let pixels = decoder
-        .decode()
+    decoder
+        .decode_headers()
         .map_err(|_| t!("media.preview_decode_failed").into_owned())?;
     let info = decoder
         .info()
         .ok_or_else(|| t!("media.preview_decode_failed").into_owned())?;
     let (width, height) = validate_dims(usize::from(info.width), usize::from(info.height))?;
+    let _ = checked_rgba_bytes(width, height)?;
+    let pixels = decoder
+        .decode()
+        .map_err(|_| t!("media.preview_decode_failed").into_owned())?;
     let cs = decoder.output_colorspace().unwrap_or(ColorSpace::RGB);
     let rgba = to_rgba8(&pixels, cs)?;
     Ok(RgbaFrame {
@@ -116,14 +127,16 @@ fn decode_gif(bytes: &[u8]) -> Result<Vec<RgbaFrame>, String> {
     let mut decoder = opts
         .read_info(Cursor::new(bytes))
         .map_err(|_| t!("media.preview_decode_failed").into_owned())?;
-    let width = u32::from(decoder.width());
-    let height = u32::from(decoder.height());
-    if width == 0 || height == 0 || width > MAX_IMAGE_DIM || height > MAX_IMAGE_DIM {
+    let (width, height) =
+        validate_dims(usize::from(decoder.width()), usize::from(decoder.height()))?;
+    let frame_bytes = checked_rgba_bytes(width, height)?;
+    let max_frames = (MAX_TOTAL_RGBA_BYTES / frame_bytes).min(MAX_GIF_FRAMES);
+    if max_frames == 0 {
         return Err(t!("media.preview_decode_failed").into_owned());
     }
-    let mut canvas = vec![0_u8; (width as usize) * (height as usize) * 4];
+    let mut canvas = vec![0_u8; frame_bytes];
     let mut frames = Vec::new();
-    while frames.len() < MAX_GIF_FRAMES
+    while frames.len() < max_frames
         && let Ok(Some(frame)) = decoder.read_next_frame()
     {
         composite_gif_frame(&mut canvas, width, height, frame);
@@ -137,6 +150,17 @@ fn decode_gif(bytes: &[u8]) -> Result<Vec<RgbaFrame>, String> {
         return Err(t!("media.preview_decode_failed").into_owned());
     }
     Ok(frames)
+}
+
+fn checked_rgba_bytes(width: u32, height: u32) -> Result<usize, String> {
+    let pixels = (width as usize)
+        .checked_mul(height as usize)
+        .and_then(|px| px.checked_mul(4))
+        .ok_or_else(|| t!("media.preview_decode_failed").into_owned())?;
+    if pixels == 0 || pixels > MAX_TOTAL_RGBA_BYTES {
+        return Err(t!("media.preview_decode_failed").into_owned());
+    }
+    Ok(pixels)
 }
 
 fn composite_gif_frame(canvas: &mut [u8], cw: u32, ch: u32, frame: &gif::Frame<'_>) {
@@ -269,5 +293,67 @@ mod tests {
             let lines = render_frame_halfblocks(&frames[0], 16, 8);
             assert_eq!(lines.len(), 8);
         }
+    }
+
+    #[test]
+    fn decodes_minimal_png_and_jpeg_and_rejects_invalid_magic() {
+        // 1x1 red RGBA PNG
+        let png_bytes: &[u8] = &[
+            0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48,
+            0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00,
+            0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41, 0x54, 0x78,
+            0x9C, 0x63, 0xF8, 0xCF, 0xC0, 0xF0, 0x1F, 0x00, 0x05, 0x00, 0x01, 0xFF, 0x89, 0x99,
+            0x3D, 0x1D, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+        ];
+        let png = decode_image_frames(png_bytes);
+        assert!(png.is_ok(), "png failed: {png:?}");
+        if let Ok(frames) = png {
+            assert_eq!(frames.len(), 1);
+            assert_eq!((frames[0].width, frames[0].height), (1, 1));
+            assert_eq!(frames[0].rgba, vec![255, 0, 0, 255]);
+        }
+
+        // Minimal valid 1x1 baseline JPEG
+        let jpeg_bytes: &[u8] = &[
+            0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x01,
+            0x00, 0x48, 0x00, 0x48, 0x00, 0x00, 0xFF, 0xDB, 0x00, 0x43, 0x00, 0x03, 0x02, 0x02,
+            0x03, 0x02, 0x02, 0x03, 0x03, 0x03, 0x03, 0x04, 0x03, 0x03, 0x04, 0x05, 0x08, 0x05,
+            0x05, 0x04, 0x04, 0x05, 0x0A, 0x07, 0x07, 0x06, 0x08, 0x0C, 0x0A, 0x0C, 0x0C, 0x0B,
+            0x0A, 0x0B, 0x0B, 0x0D, 0x0E, 0x12, 0x10, 0x0D, 0x0E, 0x11, 0x0E, 0x0B, 0x0B, 0x10,
+            0x16, 0x10, 0x11, 0x13, 0x14, 0x15, 0x15, 0x15, 0x0C, 0x0F, 0x17, 0x18, 0x16, 0x14,
+            0x18, 0x12, 0x14, 0x15, 0x14, 0xFF, 0xC0, 0x00, 0x0B, 0x08, 0x00, 0x01, 0x00, 0x01,
+            0x01, 0x01, 0x11, 0x00, 0xFF, 0xC4, 0x00, 0x14, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08, 0xFF, 0xC4,
+            0x00, 0x14, 0x10, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xDA, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00,
+            0x3F, 0x00, 0x7F, 0xFF, 0xD9,
+        ];
+        let jpeg = decode_image_frames(jpeg_bytes);
+        assert!(jpeg.is_ok(), "jpeg failed: {jpeg:?}");
+        if let Ok(frames) = jpeg {
+            assert_eq!(frames.len(), 1);
+            assert_eq!((frames[0].width, frames[0].height), (1, 1));
+            assert_eq!(frames[0].rgba.len(), 4);
+        }
+
+        assert!(decode_image_frames(b"not an image").is_err());
+    }
+
+    #[test]
+    fn converts_colorspaces_and_rejects_oversized_rgba_budget() {
+        assert_eq!(
+            to_rgba8(&[10, 20, 30], ColorSpace::RGB),
+            Ok(vec![10, 20, 30, 255])
+        );
+        assert_eq!(to_rgba8(&[42], ColorSpace::Luma), Ok(vec![42, 42, 42, 255]));
+        assert_eq!(
+            to_rgba8(&[42, 128], ColorSpace::LumaA),
+            Ok(vec![42, 42, 42, 128])
+        );
+
+        // 8192 x 8192 x 4 = 256 MiB > MAX_TOTAL_RGBA_BYTES (64 MiB)
+        assert!(checked_rgba_bytes(8192, 8192).is_err());
+        assert!(validate_dims(0, 10).is_err());
+        assert!(validate_dims(usize::try_from(MAX_IMAGE_DIM).unwrap_or(8192) + 1, 1).is_err());
     }
 }

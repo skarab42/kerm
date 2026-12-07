@@ -2,6 +2,7 @@
 
 mod api_tasks;
 mod effects;
+mod hd_preview;
 mod media_tasks;
 mod render_fix;
 #[cfg(test)]
@@ -36,6 +37,7 @@ use uuid::Uuid;
 use self::render_fix::collect_chat_line_tails;
 use self::{
     effects::dispatch_effects,
+    hd_preview::{HdPreviewCache, clear_closed_hd_preview, flush_hd_preview, is_hd_preview_active},
     render_fix::{collect_frame_fixes, flush_line_tails, flush_split_reanchors},
 };
 use crate::{
@@ -128,6 +130,7 @@ impl PostsRefreshCoalescer {
 
 struct RuntimeContext {
     api: Option<ChatClient>,
+    external_http: Option<reqwest::Client>,
     store: ConfigStore,
     user_config: UserConfig,
     tx: mpsc::Sender<Action>,
@@ -145,8 +148,14 @@ impl RuntimeContext {
         user_config: UserConfig,
         tx: mpsc::Sender<Action>,
     ) -> Self {
+        let external_http = kerm_core::build_http_client(
+            concat!("kerm-chat/", env!("CARGO_PKG_VERSION")),
+            Duration::from_secs(15),
+        )
+        .ok();
         Self {
             api,
+            external_http,
             store,
             user_config,
             tx,
@@ -168,6 +177,7 @@ impl RuntimeContext {
 enum LoopEvent {
     Action(Action),
     Redraw,
+    HdFrameReady,
     Ignore,
 }
 
@@ -219,7 +229,7 @@ async fn run_loop(
             force_full_repaint = false;
             needs_redraw = false;
         }
-        match next_ui_event(&mut rx, &mut events, &mut tick, &mut state).await {
+        match next_ui_event(&mut rx, &mut events, &mut tick, &mut state, &mut hd_cache).await {
             LoopEvent::Action(action) => {
                 let effects = reduce(&mut state, action);
                 dispatch_effects(&mut ctx, &state, effects);
@@ -229,54 +239,15 @@ async fn run_loop(
                 force_full_repaint = true;
                 needs_redraw = true;
             }
+            LoopEvent::HdFrameReady => {
+                needs_redraw = true;
+            }
             LoopEvent::Ignore => {}
         }
     }
 
     info!("kerm-chat TUI exited cleanly");
     Ok(())
-}
-
-#[derive(Default)]
-struct HdPreviewCache {
-    was_active: bool,
-    request_id: u64,
-    frame_idx: usize,
-    area: ratatui::layout::Rect,
-    encoded: Option<crate::attachments::EncodedHdImage>,
-}
-
-impl HdPreviewCache {
-    fn clear(&mut self) {
-        self.was_active = false;
-        self.request_id = 0;
-        self.frame_idx = 0;
-        self.area = ratatui::layout::Rect::default();
-        self.encoded = None;
-    }
-}
-
-fn clear_closed_hd_preview(state: &AppState, cache: &mut HdPreviewCache, hd_now: bool) -> bool {
-    if !cache.was_active || hd_now {
-        return false;
-    }
-    cache.clear();
-    let seq = crate::attachments::clear_hd_sequence(state.graphics_protocol);
-    if !seq.is_empty() {
-        let mut out = stdout();
-        let _ = std::io::Write::write_all(&mut out, seq.as_bytes());
-        let _ = std::io::Write::flush(&mut out);
-    }
-    true
-}
-
-fn is_hd_preview_active(state: &AppState) -> bool {
-    state.graphics_protocol.is_hd()
-        && matches!(
-            &state.overlay,
-            crate::state::Overlay::MediaPreview(p)
-                if matches!(p.content, crate::state::MediaPreviewContent::Image { .. })
-        )
 }
 
 fn draw_frame(
@@ -308,56 +279,22 @@ fn draw_frame(
     Ok(())
 }
 
-fn flush_hd_preview(state: &AppState, cache: &mut HdPreviewCache, out: &mut std::io::Stdout) {
-    if !state.graphics_protocol.is_hd() {
-        return;
-    }
-    let crate::state::Overlay::MediaPreview(preview) = &state.overlay else {
-        return;
-    };
-    let crate::state::MediaPreviewContent::Image {
-        frames, frame_idx, ..
-    } = &preview.content
-    else {
-        return;
-    };
-    let area = state.layout.get().preview_image_area;
-    if area.width == 0 || area.height == 0 {
-        return;
-    }
-    let cache_hit = cache.encoded.is_some()
-        && cache.request_id == preview.request_id
-        && cache.frame_idx == *frame_idx
-        && cache.area == area;
-    if !cache_hit {
-        let encoded = frames
-            .get(*frame_idx)
-            .or_else(|| frames.first())
-            .and_then(|f| crate::attachments::encode_hd_image(state.graphics_protocol, f, area));
-        cache.request_id = preview.request_id;
-        cache.frame_idx = *frame_idx;
-        cache.area = area;
-        cache.encoded = encoded;
-    }
-    if let Some(img) = &cache.encoded {
-        let clear = crate::attachments::clear_hd_sequence(state.graphics_protocol);
-        if !clear.is_empty() {
-            let _ = std::io::Write::write_all(out, clear.as_bytes());
-        }
-        let _ = execute!(out, crossterm::cursor::MoveTo(img.col, img.row));
-        let _ = std::io::Write::write_all(out, img.payload.as_bytes());
-        let _ = std::io::Write::flush(out);
-    }
-}
-
 async fn next_ui_event(
     rx: &mut mpsc::Receiver<Action>,
     events: &mut EventStream,
     tick: &mut tokio::time::Interval,
     state: &mut AppState,
+    hd_cache: &mut HdPreviewCache,
 ) -> LoopEvent {
     tokio::select! {
         maybe_action = rx.recv() => maybe_action.map_or(LoopEvent::Ignore, LoopEvent::Action),
+        Some(encoded) = hd_cache.recv_encoded() => {
+            if hd_cache.apply_encoded(encoded) {
+                LoopEvent::HdFrameReady
+            } else {
+                LoopEvent::Ignore
+            }
+        }
         _ = tick.tick(), if state.needs_tick() => LoopEvent::Action(Action::Tick),
         maybe_event = events.next() => map_terminal_event(maybe_event, state),
     }

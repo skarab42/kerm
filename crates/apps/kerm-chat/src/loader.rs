@@ -21,7 +21,9 @@ use tracing::{error, info};
 use uuid::Uuid;
 
 pub(crate) use self::{
-    files::{SendAttachmentsParams, send_post_with_attachments},
+    files::{
+        SendAttachmentsParams, download_file, download_file_prefix, send_post_with_attachments,
+    },
     status::{clear_my_custom_status, set_my_custom_status},
     threads::{load_post_thread, load_unread_threads, mark_thread_read, send_thread_reply},
 };

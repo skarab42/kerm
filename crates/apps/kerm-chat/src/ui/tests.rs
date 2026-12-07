@@ -809,3 +809,31 @@ fn media_preview_modal_and_custom_emoji_search_render_cleanly()
     assert!(out.contains('▀'));
     Ok(())
 }
+
+#[test]
+fn text_media_preview_preserves_newlines_and_strips_ansi() -> Result<(), Box<dyn std::error::Error>>
+{
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.load_status = LoadStatus::Ready;
+    state.overlay = Overlay::MediaPreview(Box::new(crate::state::MediaPreviewState {
+        request_id: 2,
+        title: "notes.md".to_owned(),
+        subtitle: "32 B".to_owned(),
+        content: crate::state::MediaPreviewContent::Text {
+            raw: "first_row_marker\nsecond_row_marker\x1b[31m".to_owned(),
+            scroll: 0,
+            is_markdown: false,
+        },
+        open_file: None,
+        open_url: None,
+    }));
+
+    let out = render_to_string(&state, 80, 24)?;
+    let lines: Vec<&str> = out.lines().collect();
+    let row_one = lines.iter().position(|l| l.contains("first_row_marker"));
+    let row_two = lines.iter().position(|l| l.contains("second_row_marker"));
+    assert!(row_one.is_some() && row_two.is_some());
+    assert_ne!(row_one, row_two);
+    assert!(!out.contains('\x1b'));
+    Ok(())
+}

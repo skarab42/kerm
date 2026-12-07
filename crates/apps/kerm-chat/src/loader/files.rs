@@ -52,6 +52,29 @@ pub(crate) async fn send_post_with_attachments(
     Ok(post)
 }
 
+/// Downloads a file attachment (`GET /api/v4/files/:fileId`) with structured error logging.
+pub(crate) async fn download_file(
+    api: &ChatClient,
+    subdomain: &Subdomain,
+    file_id: &str,
+) -> Result<Vec<u8>, LoadError> {
+    api.download_file(subdomain, file_id)
+        .await
+        .map_err(|err| log_and_format_error("download_file", &err))
+}
+
+/// Streams at most `max_bytes` of a file attachment for in-TUI text preview.
+pub(crate) async fn download_file_prefix(
+    api: &ChatClient,
+    subdomain: &Subdomain,
+    file_id: &str,
+    max_bytes: usize,
+) -> Result<Vec<u8>, LoadError> {
+    api.download_file_prefix(subdomain, file_id, max_bytes)
+        .await
+        .map_err(|err| log_and_format_error("download_file_prefix", &err))
+}
+
 async fn upload_one(
     api: &ChatClient,
     subdomain: &Subdomain,
@@ -60,14 +83,9 @@ async fn upload_one(
 ) -> Result<String, LoadError> {
     let bytes = match attachment.source {
         AttachmentSource::Bytes(bytes) => bytes,
-        AttachmentSource::Path(path) => tokio::fs::read(&path).await.map_err(|err| {
-            error!(path = %path.display(), error = %err, "failed to read local attachment");
-            LoadError {
-                is_unauthorized: false,
-                message: t!("attach.upload_failed", name = attachment.filename.as_str())
-                    .into_owned(),
-            }
-        })?,
+        AttachmentSource::Path(path) => {
+            read_bounded_local_file(&path, &attachment.filename).await?
+        }
     };
     if bytes.is_empty() || bytes.len() as u64 > MAX_ATTACHMENT_BYTES {
         return Err(LoadError {
@@ -87,4 +105,30 @@ async fn upload_one(
             is_unauthorized: false,
             message: t!("attach.upload_failed", name = attachment.filename.as_str()).into_owned(),
         })
+}
+
+async fn read_bounded_local_file(
+    path: &std::path::Path,
+    filename: &str,
+) -> Result<Vec<u8>, LoadError> {
+    let meta = tokio::fs::metadata(path).await.map_err(|err| {
+        error!(path = %path.display(), error = %err, "failed to stat local attachment");
+        LoadError {
+            is_unauthorized: false,
+            message: t!("attach.upload_failed", name = filename).into_owned(),
+        }
+    })?;
+    if meta.len() == 0 || meta.len() > MAX_ATTACHMENT_BYTES {
+        return Err(LoadError {
+            is_unauthorized: false,
+            message: t!("attach.too_large").into_owned(),
+        });
+    }
+    tokio::fs::read(path).await.map_err(|err| {
+        error!(path = %path.display(), error = %err, "failed to read local attachment");
+        LoadError {
+            is_unauthorized: false,
+            message: t!("attach.upload_failed", name = filename).into_owned(),
+        }
+    })
 }

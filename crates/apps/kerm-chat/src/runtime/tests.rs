@@ -61,6 +61,7 @@ fn spawn_counting_http_server(
 fn test_runtime_context(api: ChatClient, tx: mpsc::Sender<Action>) -> RuntimeContext {
     RuntimeContext {
         api: Some(api),
+        external_http: None,
         store: ConfigStore::new(),
         user_config: UserConfig::default(),
         tx,
