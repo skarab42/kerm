@@ -28,14 +28,17 @@ pub(crate) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
 }
 
 fn render_brand_header(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let workspace = state.active_server().map_or_else(
+    let raw_workspace = state.active_server().map_or_else(
         || "…".to_owned(),
         |server| sanitize_terminal_text(&server.display_name),
     );
+    let pill = Span::styled(format!(" {} ", t!("app.name")), state.theme.pill_style());
+    let budget = usize::from(area.width).saturating_sub(2 + pill.width() + 2 + 1);
+    let workspace = truncate_to_width(&raw_workspace, budget);
 
     let line = Line::from(vec![
         Span::raw("  "),
-        Span::styled(format!(" {} ", t!("app.name")), state.theme.pill_style()),
+        pill,
         Span::styled(
             format!("  {workspace}"),
             Style::default()
@@ -48,10 +51,17 @@ fn render_brand_header(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
 
 fn render_channel_list(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     if state.load_status == LoadStatus::LoadingWorkspace {
-        let loading = Paragraph::new(Line::from(Span::styled(
-            format!("  {}", t!("app.loading")),
-            Style::default().fg(state.theme.text_muted),
-        )));
+        let spin = crate::ui::spinner_glyph(state.spinner_frame);
+        let loading = Paragraph::new(Line::from(vec![
+            Span::styled(
+                format!("  {spin} "),
+                Style::default().fg(state.theme.accent),
+            ),
+            Span::styled(
+                t!("app.loading").into_owned(),
+                Style::default().fg(state.theme.text_muted),
+            ),
+        ]));
         frame.render_widget(loading, area);
         return;
     }
@@ -75,11 +85,7 @@ fn render_channel_list(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         .collect();
 
     let list = if focused {
-        List::new(items).highlight_style(
-            Style::default()
-                .bg(state.theme.selection_bg)
-                .fg(state.theme.selection_fg),
-        )
+        List::new(items).highlight_style(state.theme.selection_style())
     } else {
         List::new(items)
     };
@@ -102,6 +108,7 @@ fn build_row_item<'a>(
     state: &AppState,
 ) -> ListItem<'a> {
     match row {
+        SidebarRow::Spacer => ListItem::new(Line::raw("")),
         SidebarRow::Header(title) => ListItem::new(Line::from(Span::styled(
             format!("  {title}"),
             Style::default()
@@ -138,14 +145,15 @@ fn build_channel_item<'a>(
         name_style = name_style.fg(state.theme.accent);
     }
 
-    let badge = resolve_unread_badge(entry);
-    let badge_span = badge.map(|b| build_sidebar_badge(b, &state.theme));
+    let badge_span = resolve_unread_badge(entry).map(|b| build_sidebar_badge(b, &state.theme));
     let prefix_str = format!("{prefix} ");
-    let reserved = 2 + Span::raw(&prefix_str).width() + badge_span.as_ref().map_or(0, Span::width);
-    let label = truncate_to_width(
-        &sanitize_terminal_text(&entry.label),
-        width.saturating_sub(reserved),
-    );
+    let left_prefix_w = 2 + Span::raw(&prefix_str).width();
+    let badge_w = badge_span.as_ref().map_or(0, Span::width);
+    let trailing_pad = usize::from(badge_w > 0);
+    let min_gap = usize::from(badge_w > 0);
+    let max_label_w = width.saturating_sub(left_prefix_w + badge_w + min_gap + trailing_pad);
+    let label = truncate_to_width(&sanitize_terminal_text(&entry.label), max_label_w);
+    let label_w = Span::raw(&label).width();
 
     let mut spans = vec![
         bar,
@@ -153,6 +161,10 @@ fn build_channel_item<'a>(
         Span::styled(label, name_style),
     ];
     if let Some(span) = badge_span {
+        let gap = width
+            .saturating_sub(left_prefix_w + label_w + badge_w + trailing_pad)
+            .max(1);
+        spans.push(Span::raw(" ".repeat(gap)));
         spans.push(span);
     }
     ListItem::new(Line::from(spans))
@@ -216,13 +228,13 @@ pub(super) fn truncate_to_width(text: &str, max_width: usize) -> String {
 fn build_sidebar_badge(badge: UnreadBadge, theme: &Theme) -> Span<'static> {
     match badge {
         UnreadBadge::Mention(count) => Span::styled(
-            format!("  @{count}"),
+            format!("@{count}"),
             Style::default()
                 .fg(theme.badge_mention)
                 .add_modifier(Modifier::BOLD),
         ),
         UnreadBadge::Unread(count) => Span::styled(
-            format!("  {count}"),
+            format!("{count}"),
             Style::default()
                 .fg(theme.badge_unread)
                 .add_modifier(Modifier::BOLD),

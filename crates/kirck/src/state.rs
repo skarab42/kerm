@@ -42,6 +42,7 @@ use crate::{
 pub(crate) struct AppState {
     pub(crate) theme_preset: ThemePreset,
     pub(crate) theme: Theme,
+    pub(crate) spinner_frame: usize,
     pub(crate) screen: Screen,
     pub(crate) focus: FocusPane,
     pub(crate) overlay: Overlay,
@@ -105,12 +106,13 @@ impl AppState {
     }
 
     fn with_screen(preset: ThemePreset, screen: Screen, load_status: LoadStatus) -> Self {
-        let theme = Theme::from_preset(preset);
+        let theme = Theme::resolve(preset, Theme::env_no_color());
         let mut composer = TextArea::default();
         configure_composer(&mut composer, &theme, None, true);
         Self {
             theme_preset: preset,
             theme,
+            spinner_frame: 0,
             screen,
             focus: FocusPane::Composer,
             overlay: Overlay::None,
@@ -174,9 +176,24 @@ impl AppState {
     /// Hot-swaps the active UI theme and invalidates cached message lines.
     pub(crate) fn apply_theme(&mut self, preset: ThemePreset) {
         self.theme_preset = preset;
-        self.theme = Theme::from_preset(preset);
+        self.theme = Theme::resolve(preset, self.theme.monochrome);
         self.posts_revision = self.posts_revision.wrapping_add(1);
         self.sync_composer_placeholder();
+    }
+
+    /// Returns `true` when the workspace or active channel messages are currently loading.
+    #[must_use]
+    pub(crate) const fn is_loading(&self) -> bool {
+        matches!(
+            self.load_status,
+            LoadStatus::LoadingWorkspace | LoadStatus::LoadingMessages
+        )
+    }
+
+    /// Returns `true` when the runtime loop should wake periodically for typing expiry or spinners.
+    #[must_use]
+    pub(crate) fn needs_tick(&self) -> bool {
+        !self.typing_users.is_empty() || self.is_loading()
     }
 
     /// Resets the composer buffer while preserving theme styling and channel placeholder.

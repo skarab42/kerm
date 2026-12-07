@@ -1,6 +1,8 @@
 //! Top-level open Charm-inspired Ratatui layout and rendering entry point.
 
+mod footer;
 mod messages;
+mod messages_header;
 mod onboarding;
 mod overlays;
 mod sidebar;
@@ -9,16 +11,16 @@ mod status_picker;
 mod tests;
 mod theme_picker;
 
-use kchat_realtime::ConnectionState;
 use ratatui::{
     Frame,
-    layout::{Constraint, Direction, Layout, Rect},
-    style::{Modifier, Style},
+    layout::{Alignment, Constraint, Direction, Layout, Rect},
+    style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Paragraph, Wrap},
+    widgets::{Clear, Paragraph, Wrap},
 };
 use rust_i18n::t;
 
+pub(crate) use self::footer::build_help_bar_line;
 use crate::{
     command::SlashCompletion,
     format::sanitize_terminal_text,
@@ -26,11 +28,26 @@ use crate::{
     theme::Theme,
 };
 
+/// Minimum terminal width supported by the chat layout before showing the resize notice.
+pub(crate) const MIN_TERMINAL_WIDTH: u16 = 60;
+
+/// Minimum terminal height supported by the chat layout before showing the resize notice.
+pub(crate) const MIN_TERMINAL_HEIGHT: u16 = 16;
+
+/// Braille spinner frames used for lightweight loading indicators.
+const SPINNER_FRAMES: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+
 /// Renders the entire `kirck` TUI frame from [`AppState`].
 pub(crate) fn draw(frame: &mut Frame<'_>, state: &AppState) {
     state.layout.set(LayoutRegions::default());
+    let area = frame.area();
+    if area.width < MIN_TERMINAL_WIDTH || area.height < MIN_TERMINAL_HEIGHT {
+        render_too_small(frame, area, &state.theme);
+        return;
+    }
+
     if let Screen::Onboarding(onboarding_state) = &state.screen {
-        onboarding::render(frame, frame.area(), onboarding_state, &state.theme);
+        onboarding::render(frame, area, onboarding_state, &state.theme);
         return;
     }
 
@@ -43,10 +60,10 @@ pub(crate) fn draw(frame: &mut Frame<'_>, state: &AppState) {
             Constraint::Length(1), // breathing space
             Constraint::Length(1), // Charm help bar
         ])
-        .split(frame.area());
+        .split(area);
 
-    let sidebar_width = if frame.area().width < 70 {
-        (frame.area().width / 3).clamp(16, 28)
+    let sidebar_width = if area.width < 70 {
+        (area.width / 3).clamp(16, 28)
     } else {
         28
     };
@@ -72,60 +89,108 @@ pub(crate) fn draw(frame: &mut Frame<'_>, state: &AppState) {
     );
     render_chat_column(frame, columns[2], state);
     render_horizontal_divider(frame, root[1], &state.theme, false);
-    render_status_strip(frame, root[2], state);
-    render_help_bar(frame, root[4], state);
-    overlays::render(frame, frame.area(), state);
+    footer::render_status_strip(frame, root[2], state);
+    footer::render_help_bar(frame, root[4], state);
+    overlays::render(frame, area, state);
+}
+
+fn render_too_small(frame: &mut Frame<'_>, area: Rect, theme: &Theme) {
+    let title = t!("app.too_small_title").into_owned();
+    let hint = t!(
+        "app.too_small_hint",
+        min_w = MIN_TERMINAL_WIDTH,
+        min_h = MIN_TERMINAL_HEIGHT,
+        width = area.width,
+        height = area.height,
+    )
+    .into_owned();
+
+    let lines = vec![
+        Line::from(Span::styled(
+            title,
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD),
+        )),
+        Line::from(Span::styled(hint, Style::default().fg(theme.text_muted))),
+    ];
+    let top_pad = area.height.saturating_sub(2) / 2;
+    let box_area = Rect::new(
+        area.x,
+        area.y.saturating_add(top_pad),
+        area.width,
+        area.height.saturating_sub(top_pad),
+    );
+    frame.render_widget(
+        Paragraph::new(lines)
+            .alignment(Alignment::Center)
+            .wrap(Wrap { trim: true }),
+        box_area,
+    );
 }
 
 fn render_chat_column(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let banner_toast = state
-        .banner
-        .as_ref()
-        .map(|banner| build_banner_toast(banner, &state.theme));
-    let toast_height = banner_toast.as_ref().map_or(0, |toast| {
-        u16::try_from(toast.line_count(area.width))
-            .unwrap_or(2)
-            .clamp(1, 3)
-    });
+    let composer_lines = u16::try_from(state.composer.lines().len().clamp(1, 4)).unwrap_or(1);
+    let composer_height = composer_lines.saturating_add(1);
+
+    // Fixed-height transient slot (sections[2]) prevents message stream jumping when
+    // typing indicators, toasts, or slash completions appear and disappear.
+    let sections = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(2),               // channel header + thin rule
+            Constraint::Min(6),                  // author-grouped message stream
+            Constraint::Length(1),               // fixed transient slot (typing)
+            Constraint::Length(1),               // thin rule above composer
+            Constraint::Length(composer_height), // open Charm composer
+        ])
+        .split(area);
+
+    record_chat_regions(state, sections[0].union(sections[1]), sections[4]);
+    messages_header::render_header(frame, sections[0], state);
+    messages::render_stream(frame, sections[1], state);
+    render_transient_overlays(frame, sections[1], sections[2], state);
+
+    let composer_focused = state.focus == FocusPane::Composer;
+    render_horizontal_divider(frame, sections[3], &state.theme, composer_focused);
+    render_composer(frame, sections[4], state);
+}
+
+fn render_transient_overlays(
+    frame: &mut Frame<'_>,
+    stream_area: Rect,
+    slot_area: Rect,
+    state: &AppState,
+) {
+    if let Some(typing) = state.typing_banner().map(|s| sanitize_terminal_text(&s)) {
+        render_typing_line(frame, slot_area, &typing, &state.theme);
+    }
+
     let completions = if state.focus == FocusPane::Composer && state.overlay == Overlay::None {
         state.slash_completions()
     } else {
         Vec::new()
     };
-    let completion_height = u16::from(!completions.is_empty());
-    let typing_text = state.typing_banner().map(|s| sanitize_terminal_text(&s));
-    let typing_height = u16::from(typing_text.is_some());
-    let composer_lines = u16::try_from(state.composer.lines().len().clamp(1, 4)).unwrap_or(1);
-    let composer_height = composer_lines.saturating_add(1);
+    let overlay_bottom = if completions.is_empty() {
+        slot_area.y.saturating_add(slot_area.height)
+    } else {
+        let strip_area = Rect::new(slot_area.x, slot_area.y, slot_area.width, 1);
+        frame.render_widget(Clear, strip_area);
+        render_completion_strip(frame, strip_area, state, &completions);
+        strip_area.y
+    };
 
-    let sections = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(2),                 // channel header + thin rule
-            Constraint::Min(6),                    // author-grouped message stream
-            Constraint::Length(toast_height),      // dismissible info/error toast
-            Constraint::Length(completion_height), // inline slash autocomplete strip
-            Constraint::Length(typing_height),     // subtle typing indicator
-            Constraint::Length(1),                 // thin rule above composer
-            Constraint::Length(composer_height),   // open Charm composer
-        ])
-        .split(area);
-
-    record_chat_regions(state, sections[0].union(sections[1]), sections[6]);
-    messages::render_header(frame, sections[0], state);
-    messages::render_stream(frame, sections[1], state);
-    if let Some(toast) = banner_toast {
-        frame.render_widget(toast, sections[2]);
+    if let Some(banner) = &state.banner {
+        let toast = build_banner_toast(banner, &state.theme);
+        let max_h = stream_area.height.saturating_add(slot_area.height).min(3);
+        let toast_h = u16::try_from(toast.line_count(slot_area.width))
+            .unwrap_or(2)
+            .clamp(1, max_h);
+        let top_y = overlay_bottom.saturating_sub(toast_h).max(stream_area.y);
+        let toast_area = Rect::new(slot_area.x, top_y, slot_area.width, toast_h);
+        frame.render_widget(Clear, toast_area);
+        frame.render_widget(toast, toast_area);
     }
-    if !completions.is_empty() {
-        render_completion_strip(frame, sections[3], state, &completions);
-    }
-    if let Some(typing) = typing_text {
-        render_typing_line(frame, sections[4], &typing, &state.theme);
-    }
-    let composer_focused = state.focus == FocusPane::Composer;
-    render_horizontal_divider(frame, sections[5], &state.theme, composer_focused);
-    render_composer(frame, sections[6], state);
 }
 
 fn render_typing_line(frame: &mut Frame<'_>, area: Rect, typing: &str, theme: &Theme) {
@@ -224,61 +289,16 @@ fn render_horizontal_divider(frame: &mut Frame<'_>, area: Rect, theme: &Theme, f
     frame.render_widget(Paragraph::new(line), area);
 }
 
-fn render_status_strip(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let workspace = state.active_server().map_or_else(
-        || t!("app.name").into_owned(),
-        |s| sanitize_terminal_text(&s.display_name),
-    );
-    let channel = state.active_channel().map_or_else(
-        || "—".to_owned(),
-        |c| sanitize_terminal_text(&c.display_target()),
-    );
-    let count = t!("status.messages_count", count = state.posts.len()).into_owned();
-    let (dot, dot_color) = connection_dot(&state.connection_state, &state.theme);
-
-    let mut spans = vec![
-        Span::styled(format!("  {dot} "), Style::default().fg(dot_color)),
-        Span::styled(
-            format!("{workspace} / {channel}"),
-            Style::default().fg(state.theme.text),
-        ),
-        Span::styled(
-            format!("  •  {count}"),
-            Style::default().fg(state.theme.text_muted),
-        ),
-    ];
-    if let Some(me) = state.me.as_ref() {
-        let my_status = state.statuses.get(&me.id);
-        let (me_dot, me_color) = presence_dot(my_status, &state.theme);
-        let name = sanitize_terminal_text(me.display_label());
-        spans.push(Span::styled(
-            "  •  ",
-            Style::default().fg(state.theme.text_muted),
-        ));
-        spans.push(Span::styled(
-            format!("{me_dot} "),
-            Style::default().fg(me_color),
-        ));
-        spans.push(Span::styled(
-            name,
-            Style::default().fg(state.theme.text_muted),
-        ));
-    }
-    if let Some(conn_text) = connection_label(&state.connection_state) {
-        spans.push(Span::styled(
-            format!("  •  {conn_text}"),
-            Style::default().fg(dot_color),
-        ));
-    }
-
-    frame.render_widget(Paragraph::new(Line::from(spans)), area);
+/// Returns the Braille spinner glyph for `frame_idx`.
+pub(crate) const fn spinner_glyph(frame_idx: usize) -> &'static str {
+    SPINNER_FRAMES[frame_idx % SPINNER_FRAMES.len()]
 }
 
 /// Returns the status dot glyph and theme color for a user's [`PresenceState`].
 pub(crate) const fn presence_dot(
     status: Option<&kchat_api::models::user::PresenceState>,
     theme: &Theme,
-) -> (&'static str, ratatui::style::Color) {
+) -> (&'static str, Color) {
     use kchat_api::models::user::PresenceState;
     match status {
         Some(PresenceState::Online) => ("●", theme.status_online),
@@ -288,84 +308,4 @@ pub(crate) const fn presence_dot(
             ("○", theme.status_offline)
         }
     }
-}
-
-const fn connection_dot(
-    state: &ConnectionState,
-    theme: &Theme,
-) -> (&'static str, ratatui::style::Color) {
-    match state {
-        ConnectionState::Connected => ("●", theme.status_online),
-        ConnectionState::Connecting | ConnectionState::Reconnecting { .. } => {
-            ("◐", theme.status_away)
-        }
-        ConnectionState::Disconnected => ("○", theme.error),
-    }
-}
-
-fn connection_label(state: &ConnectionState) -> Option<String> {
-    match state {
-        ConnectionState::Connected => None,
-        ConnectionState::Connecting => Some(t!("status.connecting").into_owned()),
-        ConnectionState::Reconnecting {
-            attempt,
-            delay_secs,
-        } => Some(t!("status.reconnecting", attempt = attempt, delay = delay_secs).into_owned()),
-        ConnectionState::Disconnected => Some(t!("status.disconnected").into_owned()),
-    }
-}
-
-fn render_help_bar(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let entries = help_bar_entries(state.focus);
-    let refs: Vec<(&str, &str)> = entries.iter().map(|(k, v)| (*k, v.as_str())).collect();
-    let line = build_help_bar_line(&refs, &state.theme);
-    frame.render_widget(Paragraph::new(line), area);
-}
-
-fn help_bar_entries(focus: FocusPane) -> Vec<(&'static str, String)> {
-    let mut items = pane_help_entries(focus);
-    items.push(("Ctrl+K", t!("help.quick_switcher").into_owned()));
-    items.push(("Tab", t!("help.focus").into_owned()));
-    items.push(("Ctrl+C", t!("help.quit").into_owned()));
-    items
-}
-
-fn pane_help_entries(focus: FocusPane) -> Vec<(&'static str, String)> {
-    match focus {
-        FocusPane::Composer => vec![
-            ("↵", t!("help.send").into_owned()),
-            ("Shift+↵", t!("help.newline").into_owned()),
-        ],
-        FocusPane::Sidebar => vec![
-            ("↑/↓", t!("help.nav").into_owned()),
-            ("↵", t!("help.open").into_owned()),
-        ],
-        FocusPane::Messages => vec![
-            ("↑/↓", t!("help.scroll").into_owned()),
-            ("Alt+↑/↓", t!("help.switch").into_owned()),
-        ],
-    }
-}
-
-/// Builds a consistent Charm-style help bar line with bracketed high-contrast keycap badges.
-pub(crate) fn build_help_bar_line(bindings: &[(&str, &str)], theme: &Theme) -> Line<'static> {
-    let mut spans = vec![Span::raw(" ")];
-
-    for (idx, (key, action)) in bindings.iter().enumerate() {
-        if idx > 0 {
-            spans.push(Span::raw("  "));
-        }
-        spans.push(Span::styled(
-            format!("[{key}]"),
-            Style::default()
-                .fg(theme.accent_secondary)
-                .add_modifier(Modifier::BOLD),
-        ));
-        spans.push(Span::styled(
-            format!(" {action}"),
-            Style::default().fg(theme.text_muted),
-        ));
-    }
-
-    Line::from(spans)
 }

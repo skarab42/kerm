@@ -1,4 +1,4 @@
-//! Semantic UI theme definitions (`charm`, `tokyo`, `retro`).
+//! Semantic UI theme definitions (`charm`, `tokyo`, `retro`, `light`) and `NO_COLOR` support.
 //!
 //! Widgets must consume [`Theme`] tokens rather than hardcoding terminal colors.
 
@@ -17,11 +17,13 @@ pub(crate) enum ThemePreset {
     Tokyo,
     /// Classic Nintendo-inspired retro palette (warm cream, beige, taupe, burgundy).
     Retro,
+    /// High-contrast daylight palette tuned for light terminal backgrounds.
+    Light,
 }
 
 impl ThemePreset {
     /// Canonical list of all built-in theme presets.
-    pub(crate) const ALL: &[Self] = &[Self::Charm, Self::Tokyo, Self::Retro];
+    pub(crate) const ALL: &[Self] = &[Self::Charm, Self::Tokyo, Self::Retro, Self::Light];
 
     /// Parses a preset name case-insensitively (`charm`, `tokyo`, `retro`).
     #[must_use]
@@ -50,6 +52,7 @@ impl ThemePreset {
             Self::Charm => "charm",
             Self::Tokyo => "tokyo",
             Self::Retro => "retro",
+            Self::Light => "light",
         }
     }
 }
@@ -57,6 +60,7 @@ impl ThemePreset {
 /// Semantic color tokens used across all `kirck` widgets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Theme {
+    pub(crate) monochrome: bool,
     pub(crate) accent: Color,
     pub(crate) accent_secondary: Color,
     pub(crate) badge_fg: Color,
@@ -78,6 +82,23 @@ pub(crate) struct Theme {
 }
 
 impl Theme {
+    /// Returns `true` when the `NO_COLOR` environment variable is set and non-empty
+    /// (per <https://no-color.org/>).
+    #[must_use]
+    pub(crate) fn env_no_color() -> bool {
+        std::env::var_os("NO_COLOR").is_some_and(|val| !val.is_empty())
+    }
+
+    /// Resolves a [`Theme`] for `preset`, returning [`Self::monochrome`] when `no_color` is active.
+    #[must_use]
+    pub(crate) const fn resolve(preset: ThemePreset, no_color: bool) -> Self {
+        if no_color {
+            Self::monochrome()
+        } else {
+            Self::from_preset(preset)
+        }
+    }
+
     /// Builds a [`Theme`] from a built-in [`ThemePreset`].
     #[must_use]
     pub(crate) const fn from_preset(preset: ThemePreset) -> Self {
@@ -85,12 +106,40 @@ impl Theme {
             ThemePreset::Charm => Self::charm(),
             ThemePreset::Tokyo => Self::tokyo(),
             ThemePreset::Retro => Self::retro(),
+            ThemePreset::Light => Self::light(),
+        }
+    }
+
+    /// Colorless theme adhering to `NO_COLOR` using terminal modifiers (`REVERSED`, `BOLD`, `DIM`).
+    #[must_use]
+    pub(crate) const fn monochrome() -> Self {
+        Self {
+            monochrome: true,
+            accent: Color::Reset,
+            accent_secondary: Color::Reset,
+            badge_fg: Color::Reset,
+            border_active: Color::Reset,
+            border_inactive: Color::Reset,
+            divider: Color::Reset,
+            text: Color::Reset,
+            text_muted: Color::Reset,
+            selection_bg: Color::Reset,
+            selection_fg: Color::Reset,
+            badge_unread: Color::Reset,
+            badge_mention: Color::Reset,
+            status_online: Color::Reset,
+            status_away: Color::Reset,
+            status_dnd: Color::Reset,
+            status_offline: Color::Reset,
+            error: Color::Reset,
+            nick_palette: [Color::Reset; 6],
         }
     }
 
     const fn charm() -> Self {
         Self {
-            accent: Color::Rgb(177, 156, 255),           // soft lavender
+            monochrome: false,
+            accent: Color::Rgb(177, 156, 255), // soft lavender
             accent_secondary: Color::Rgb(102, 217, 239), // soft cyan
             badge_fg: Color::Rgb(24, 24, 37),
             border_active: Color::Rgb(177, 156, 255),
@@ -120,7 +169,8 @@ impl Theme {
 
     const fn tokyo() -> Self {
         Self {
-            accent: Color::Rgb(122, 162, 247),           // tokyo blue
+            monochrome: false,
+            accent: Color::Rgb(122, 162, 247), // tokyo blue
             accent_secondary: Color::Rgb(125, 207, 255), // ice cyan
             badge_fg: Color::Rgb(26, 27, 38),
             border_active: Color::Rgb(122, 162, 247),
@@ -151,7 +201,8 @@ impl Theme {
     /// Classic Nintendo-inspired palette: three warm beige/cream/taupe tones + Famicom burgundy.
     const fn retro() -> Self {
         Self {
-            accent: Color::Rgb(235, 224, 198),           // warm Famicom cream
+            monochrome: false,
+            accent: Color::Rgb(235, 224, 198), // warm Famicom cream
             accent_secondary: Color::Rgb(204, 186, 152), // sand beige
             badge_fg: Color::Rgb(42, 37, 33),
             border_active: Color::Rgb(235, 224, 198),
@@ -175,6 +226,38 @@ impl Theme {
                 Color::Rgb(196, 72, 82),   // Famicom burgundy
                 Color::Rgb(164, 184, 112), // Game Boy olive
                 Color::Rgb(218, 186, 116), // warm gold
+            ],
+        }
+    }
+
+    /// High-contrast daylight palette tuned for light terminal backgrounds.
+    const fn light() -> Self {
+        Self {
+            monochrome: false,
+            accent: Color::Rgb(108, 72, 204), // deep lavender-indigo
+            accent_secondary: Color::Rgb(0, 118, 152), // deep cyan-teal
+            badge_fg: Color::Rgb(255, 255, 255),
+            border_active: Color::Rgb(108, 72, 204),
+            border_inactive: Color::Rgb(166, 172, 188),
+            divider: Color::Rgb(200, 204, 216),
+            text: Color::Reset,
+            text_muted: Color::Rgb(100, 106, 124),
+            selection_bg: Color::Rgb(226, 222, 246),
+            selection_fg: Color::Rgb(28, 28, 42),
+            badge_unread: Color::Rgb(18, 134, 86),  // deep mint
+            badge_mention: Color::Rgb(196, 38, 86), // deep rose
+            status_online: Color::Rgb(18, 134, 86),
+            status_away: Color::Rgb(176, 116, 10),
+            status_dnd: Color::Rgb(196, 38, 86),
+            status_offline: Color::Rgb(138, 144, 160),
+            error: Color::Rgb(196, 36, 56),
+            nick_palette: [
+                Color::Rgb(108, 72, 204),
+                Color::Rgb(0, 118, 152),
+                Color::Rgb(18, 134, 86),
+                Color::Rgb(176, 116, 10),
+                Color::Rgb(184, 48, 108),
+                Color::Rgb(42, 96, 196),
             ],
         }
     }
@@ -214,13 +297,27 @@ impl Theme {
         }
     }
 
-    /// Returns a high-contrast pill badge style (`bg = accent, fg = badge_fg`).
+    /// Returns a high-contrast pill badge style (`bg = accent, fg = badge_fg`, or `REVERSED` in `NO_COLOR`).
     #[must_use]
     pub(crate) fn pill_style(&self) -> Style {
-        Style::default()
-            .bg(self.accent)
-            .fg(self.badge_fg)
-            .add_modifier(Modifier::BOLD)
+        if self.monochrome {
+            Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD)
+        } else {
+            Style::default()
+                .bg(self.accent)
+                .fg(self.badge_fg)
+                .add_modifier(Modifier::BOLD)
+        }
+    }
+
+    /// Returns the active list-item selection style (uses `REVERSED` in `NO_COLOR` mode).
+    #[must_use]
+    pub(crate) fn selection_style(&self) -> Style {
+        if self.monochrome {
+            Style::default().add_modifier(Modifier::REVERSED)
+        } else {
+            Style::default().bg(self.selection_bg).fg(self.selection_fg)
+        }
     }
 }
 
@@ -241,13 +338,34 @@ mod tests {
         let charm = Theme::from_preset(ThemePreset::Charm);
         let tokyo = Theme::from_preset(ThemePreset::Tokyo);
         let retro = Theme::from_preset(ThemePreset::Retro);
+        let light = Theme::from_preset(ThemePreset::Light);
         assert_ne!(charm.accent, tokyo.accent);
         assert_ne!(tokyo.accent, retro.accent);
+        assert_ne!(retro.accent, light.accent);
+        assert_ne!(charm.accent, light.accent);
         for preset in ThemePreset::ALL {
             assert_eq!(
                 Theme::from_preset(*preset).text,
                 ratatui::style::Color::Reset
             );
         }
+    }
+
+    #[test]
+    fn monochrome_theme_uses_reset_colors_and_reversed_selection() {
+        let mono = Theme::resolve(ThemePreset::Charm, true);
+        assert!(mono.monochrome);
+        assert_eq!(mono.accent, ratatui::style::Color::Reset);
+        assert_eq!(mono.selection_bg, ratatui::style::Color::Reset);
+        assert!(
+            mono.selection_style()
+                .add_modifier
+                .contains(ratatui::style::Modifier::REVERSED)
+        );
+        assert!(
+            mono.pill_style()
+                .add_modifier
+                .contains(ratatui::style::Modifier::REVERSED)
+        );
     }
 }

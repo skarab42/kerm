@@ -89,10 +89,7 @@ fn status_row_line(
     let marker = if selected { "▸ " } else { "  " };
     let label = presence_label(status);
     let name_style = if selected {
-        Style::default()
-            .bg(theme.selection_bg)
-            .fg(theme.selection_fg)
-            .add_modifier(Modifier::BOLD)
+        theme.selection_style().add_modifier(Modifier::BOLD)
     } else {
         Style::default().fg(theme.text)
     };

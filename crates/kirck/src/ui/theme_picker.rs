@@ -83,13 +83,10 @@ fn theme_row_line(
     is_original: bool,
     active_theme: &Theme,
 ) -> Line<'static> {
-    let swatch = Theme::from_preset(preset);
+    let swatch = Theme::resolve(preset, active_theme.monochrome);
     let marker = if selected { "▸ " } else { "  " };
     let name_style = if selected {
-        Style::default()
-            .bg(active_theme.selection_bg)
-            .fg(active_theme.selection_fg)
-            .add_modifier(Modifier::BOLD)
+        active_theme.selection_style().add_modifier(Modifier::BOLD)
     } else {
         Style::default().fg(active_theme.text)
     };

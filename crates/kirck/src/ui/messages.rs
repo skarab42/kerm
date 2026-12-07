@@ -1,9 +1,6 @@
 //! Modern Charm-style author-grouped message stream with `tui-markdown` and emojis.
 
-use kchat_api::models::{
-    channel::ChannelType,
-    post::{FileInfo, Post},
-};
+use kchat_api::models::post::{FileInfo, Post};
 use ratatui::{
     Frame,
     layout::Rect,
@@ -19,94 +16,28 @@ use crate::{
         format_date, format_hhmm, replace_shortcodes, sanitize_multiline_text,
         sanitize_terminal_text,
     },
-    state::{AppState, FocusPane, LoadStatus, PaginationState},
+    state::{AppState, LoadStatus, PaginationState},
 };
 
 /// Maximum gap (5 minutes) to group consecutive messages from the same author under one header.
 const AUTHOR_GROUP_WINDOW_MS: u64 = 5 * 60 * 1_000;
 
-/// Renders the clean channel header + thin bottom rule into `area`.
-pub(crate) fn render_header(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let focused = state.focus == FocusPane::Messages;
-    let header_line = build_header_line(state, focused);
-    let (rule_ch, rule_color) = if focused {
-        ("━", state.theme.accent)
-    } else {
-        ("─", state.theme.divider)
-    };
-    let rule = rule_ch.repeat(usize::from(area.width));
-    let lines = vec![
-        header_line,
-        Line::from(Span::styled(rule, Style::default().fg(rule_color))),
-    ];
-    frame.render_widget(Paragraph::new(lines), area);
-}
-
-fn build_header_line(state: &AppState, focused: bool) -> Line<'static> {
-    let title_color = if focused {
-        state.theme.accent
-    } else {
-        state.theme.text
-    };
-    let title_style = Style::default()
-        .fg(title_color)
-        .add_modifier(Modifier::BOLD);
-
-    let Some(entry) = state.active_channel() else {
-        return Line::from(Span::styled(
-            format!("  {}", t!("messages.title")),
-            title_style,
-        ));
-    };
-
-    let label = sanitize_terminal_text(&entry.label);
-    let mut spans = vec![Span::raw("  ")];
-    match entry.channel.kind {
-        ChannelType::Public => spans.push(Span::styled(format!("# {label}"), title_style)),
-        ChannelType::Private => spans.push(Span::styled(format!("🔒 {label}"), title_style)),
-        ChannelType::Group => spans.push(Span::styled(format!("@ {label}"), title_style)),
-        ChannelType::Direct => {
-            let (dot, dot_color) =
-                crate::ui::presence_dot(entry.peer_status.as_ref(), &state.theme);
-            spans.push(Span::styled(
-                format!("{dot} "),
-                Style::default().fg(dot_color),
-            ));
-            spans.push(Span::styled(format!("@ {label}"), title_style));
-        }
-    }
-    if let Some(topic) = entry
-        .channel
-        .header
-        .as_deref()
-        .or(entry.channel.purpose.as_deref())
-        .map(sanitize_terminal_text)
-        .map(|s| s.trim().to_owned())
-        .filter(|s| !s.is_empty())
-    {
-        spans.push(Span::styled(
-            format!("   {topic}"),
-            Style::default().fg(state.theme.text_muted),
-        ));
-    }
-    Line::from(spans)
-}
-
 /// Renders the frameless author-grouped message stream into `area`.
 pub(crate) fn render_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     if state.load_status == LoadStatus::LoadingMessages {
-        render_notice(frame, area, &t!("messages.loading"), state);
+        render_loading_notice(frame, area, &t!("messages.loading"), state);
         return;
     }
 
     if state.active_channel_id.is_none() {
-        render_notice(frame, area, &t!("messages.select_channel"), state);
+        render_notice(frame, area, &t!("messages.select_channel"), None, state);
         return;
     }
 
     if state.posts.is_empty() {
         state.last_max_scroll.set(0);
-        render_notice(frame, area, &t!("messages.empty"), state);
+        let hint = t!("messages.empty_hint").into_owned();
+        render_notice(frame, area, &t!("messages.empty"), Some(&hint), state);
         return;
     }
 
@@ -154,14 +85,46 @@ fn borrow_lines<'a>(lines: &'a [Line<'static>]) -> Vec<Line<'a>> {
         .collect()
 }
 
-fn render_notice(frame: &mut Frame<'_>, area: Rect, message: &str, state: &AppState) {
+fn render_loading_notice(frame: &mut Frame<'_>, area: Rect, message: &str, state: &AppState) {
+    let spin = crate::ui::spinner_glyph(state.spinner_frame);
     let lines = vec![
+        Line::raw(""),
+        Line::from(vec![
+            Span::styled(
+                format!("  {spin} "),
+                Style::default().fg(state.theme.accent),
+            ),
+            Span::styled(
+                message.to_owned(),
+                Style::default().fg(state.theme.text_muted),
+            ),
+        ]),
+    ];
+    frame.render_widget(Paragraph::new(lines), area);
+}
+
+fn render_notice(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    message: &str,
+    hint: Option<&str>,
+    state: &AppState,
+) {
+    let mut lines = vec![
         Line::raw(""),
         Line::from(Span::styled(
             format!("  {message}"),
             Style::default().fg(state.theme.text_muted),
         )),
     ];
+    if let Some(sub) = hint {
+        lines.push(Line::from(Span::styled(
+            format!("  {sub}"),
+            Style::default()
+                .fg(state.theme.text_muted)
+                .add_modifier(Modifier::DIM),
+        )));
+    }
     frame.render_widget(Paragraph::new(lines), area);
 }
 
@@ -212,7 +175,7 @@ fn build_stream_lines(state: &AppState, width: u16) -> Vec<Line<'static>> {
 fn centered_divider(label: &str, width: u16, state: &AppState) -> Line<'static> {
     let usable = usize::from(width.saturating_sub(4));
     let text = format!(" {label} ");
-    let side = usable.saturating_sub(text.chars().count()) / 2;
+    let side = usable.saturating_sub(Span::raw(&text).width()) / 2;
     let bar = "─".repeat(side.min(18));
     Line::from(Span::styled(
         format!("  {bar}{text}{bar}"),

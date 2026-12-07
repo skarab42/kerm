@@ -50,6 +50,7 @@ impl ChannelEntry {
 /// Single visual row in the left sidebar.
 #[derive(Debug, Clone)]
 pub(crate) enum SidebarRow {
+    Spacer,
     Header(String),
     Channel(Box<ChannelEntry>),
 }

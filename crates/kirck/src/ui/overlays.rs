@@ -271,10 +271,7 @@ fn switcher_row_line(
     };
     let badge_span = resolve_unread_badge(entry).map(|badge| build_switcher_badge(badge, theme));
     let base_style = if selected {
-        Style::default()
-            .bg(theme.selection_bg)
-            .fg(theme.selection_fg)
-            .add_modifier(Modifier::BOLD)
+        theme.selection_style().add_modifier(Modifier::BOLD)
     } else if entry.unread.has_unread || badge_span.is_some() {
         Style::default().fg(theme.text).add_modifier(Modifier::BOLD)
     } else {
@@ -298,22 +295,19 @@ fn switcher_row_line(
 }
 
 fn build_switcher_badge(badge: UnreadBadge, theme: &Theme) -> Span<'static> {
-    match badge {
-        UnreadBadge::Mention(count) => Span::styled(
-            format!(" @{count} "),
-            Style::default()
-                .bg(theme.badge_mention)
-                .fg(theme.badge_fg)
-                .add_modifier(Modifier::BOLD),
-        ),
-        UnreadBadge::Unread(count) => Span::styled(
-            format!(" {count} "),
-            Style::default()
-                .bg(theme.badge_unread)
-                .fg(theme.badge_fg)
-                .add_modifier(Modifier::BOLD),
-        ),
-    }
+    let (label, bg) = match badge {
+        UnreadBadge::Mention(count) => (format!(" @{count} "), theme.badge_mention),
+        UnreadBadge::Unread(count) => (format!(" {count} "), theme.badge_unread),
+    };
+    let style = if theme.monochrome {
+        Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD)
+    } else {
+        Style::default()
+            .bg(bg)
+            .fg(theme.badge_fg)
+            .add_modifier(Modifier::BOLD)
+    };
+    Span::styled(label, style)
 }
 
 pub(super) fn centered_rect(area: Rect, max_width: u16, max_height: u16) -> Rect {

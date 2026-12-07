@@ -225,7 +225,7 @@ async fn run_loop(
         posts_refresh: PostsRefreshCoalescer::default(),
     };
     let mut events = EventStream::new();
-    let mut tick = interval(Duration::from_secs(1));
+    let mut tick = interval(Duration::from_millis(150));
     let mut needs_redraw = true;
 
     while !state.should_quit {
@@ -256,7 +256,7 @@ async fn next_ui_event(
 ) -> LoopEvent {
     tokio::select! {
         maybe_action = rx.recv() => maybe_action.map_or(LoopEvent::Ignore, LoopEvent::Action),
-        _ = tick.tick(), if !state.typing_users.is_empty() => LoopEvent::Action(Action::Tick),
+        _ = tick.tick(), if state.needs_tick() => LoopEvent::Action(Action::Tick),
         maybe_event = events.next() => map_terminal_event(maybe_event, state),
     }
 }

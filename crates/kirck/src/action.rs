@@ -210,6 +210,9 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
         }
         Action::Tick => {
             state.prune_expired_typing();
+            if state.is_loading() {
+                state.spinner_frame = state.spinner_frame.wrapping_add(1);
+            }
             Vec::new()
         }
         other => reduce_async_result(state, other),

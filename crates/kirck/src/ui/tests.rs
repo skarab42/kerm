@@ -302,3 +302,123 @@ fn inserting_missing_author_invalidates_render_cache() -> Result<(), Box<dyn std
     assert!(after.contains("Alice"));
     Ok(())
 }
+
+#[test]
+fn small_terminal_shows_resize_notice_in_en_and_fr() -> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.load_status = LoadStatus::Ready;
+
+    for (locale, expected) in [("en", "Terminal too small"), ("fr", "Terminal trop petit")] {
+        let _guard = crate::i18n::TestLocaleGuard::set(locale);
+        let out = render_to_string(&state, 40, 10)?;
+        assert!(
+            out.contains(expected),
+            "expected '{expected}' for locale {locale}"
+        );
+        assert!(out.contains("60×16"));
+    }
+    Ok(())
+}
+
+#[test]
+fn transient_typing_banner_and_completions_never_shift_stream_height()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.load_status = LoadStatus::Ready;
+
+    let _ = render_to_string(&state, 80, 24)?;
+    let baseline = state.layout.get().messages;
+
+    state
+        .typing_users
+        .insert(Uuid::from_u128(1), std::time::Instant::now());
+    let _ = render_to_string(&state, 80, 24)?;
+    assert_eq!(state.layout.get().messages, baseline);
+
+    state.set_error("Network error: unable to reach kchat.infomaniak.com.".to_owned());
+    let _ = render_to_string(&state, 80, 24)?;
+    assert_eq!(state.layout.get().messages, baseline);
+
+    state.replace_composer_text("/th");
+    let _ = render_to_string(&state, 80, 24)?;
+    assert_eq!(state.layout.get().messages, baseline);
+    Ok(())
+}
+
+#[test]
+fn scroll_badge_truncated_topic_and_help_cue_render_cleanly_on_80x24()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    let ch: Channel = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"general","name":"general","header":"Very long channel topic that should be cleanly truncated with an ellipsis on narrow widths"}"#,
+    )?;
+    let ch_id = ch.id;
+    state.channels = vec![ch];
+    state.active_channel_id = Some(ch_id);
+    state.load_status = LoadStatus::Ready;
+    state.rebuild_sidebar();
+    state.scroll_from_bottom = 12;
+
+    let out = render_to_string(&state, 80, 24)?;
+    assert!(out.contains("↑ 12l · [End]"));
+    assert!(out.contains('…'));
+    assert!(out.contains("[/?]"));
+    Ok(())
+}
+
+#[test]
+fn status_strip_prioritizes_connection_and_presence_on_long_names()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    let server: kchat_api::models::server::Server = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440010","team_id":"550e8400-e29b-41d4-a716-446655440000","display_name":"Super Long Enterprise Workspace Name","name":"super-long-ws"}"#,
+    )?;
+    let ch: Channel = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"engineering-architecture-discussions","name":"eng"}"#,
+    )?;
+    let me: kchat_api::models::user::CurrentUser = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440099","user_id":42,"username":"alice","first_name":"Alice","last_name":""}"#,
+    )?;
+    state.servers = vec![server];
+    state.channels = vec![ch];
+    state.active_channel_id = Some(state.channels[0].id);
+    state.me = Some(me);
+    state.load_status = LoadStatus::Ready;
+    state.connection_state = kchat_realtime::ConnectionState::Reconnecting {
+        attempt: 3,
+        delay_secs: 8,
+    };
+    state.rebuild_sidebar();
+
+    let out = render_to_string(&state, 80, 24)?;
+    assert!(out.contains("#3"));
+    assert!(out.contains("alice"));
+    Ok(())
+}
+
+#[test]
+fn sidebar_inserts_spacer_between_sections_and_supports_light_theme_picker()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Light);
+    let public_ch: Channel = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"General","name":"general"}"#,
+    )?;
+    let dm_ch: Channel = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440002","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"D","display_name":"Alice","name":"alice"}"#,
+    )?;
+    state.channels = vec![public_ch, dm_ch];
+    state.load_status = LoadStatus::Ready;
+    state.rebuild_sidebar();
+
+    assert!(
+        state
+            .sidebar_rows
+            .iter()
+            .any(|row| matches!(row, crate::state::SidebarRow::Spacer))
+    );
+
+    state.overlay = Overlay::ThemePicker(crate::state::ThemePickerState::open(ThemePreset::Light));
+    let out = render_to_string(&state, 80, 24)?;
+    assert!(out.contains("light"));
+    Ok(())
+}

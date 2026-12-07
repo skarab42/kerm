@@ -18,7 +18,7 @@ impl AppState {
         let id = self.active_channel_id?;
         self.sidebar_rows.iter().find_map(|row| match row {
             SidebarRow::Channel(entry) if entry.channel.id == id => Some(entry.as_ref()),
-            SidebarRow::Header(_) | SidebarRow::Channel(_) => None,
+            SidebarRow::Spacer | SidebarRow::Header(_) | SidebarRow::Channel(_) => None,
         })
     }
 
@@ -71,7 +71,7 @@ impl AppState {
     pub(super) fn sidebar_entries(&self) -> impl Iterator<Item = &ChannelEntry> {
         self.sidebar_rows.iter().filter_map(|row| match row {
             SidebarRow::Channel(entry) => Some(entry.as_ref()),
-            SidebarRow::Header(_) => None,
+            SidebarRow::Spacer | SidebarRow::Header(_) => None,
         })
     }
 
@@ -175,6 +175,9 @@ impl AppState {
 fn push_section(rows: &mut Vec<SidebarRow>, title: &str, items: Vec<ChannelEntry>) {
     if items.is_empty() {
         return;
+    }
+    if !rows.is_empty() {
+        rows.push(SidebarRow::Spacer);
     }
     rows.push(SidebarRow::Header(title.to_owned()));
     rows.extend(
