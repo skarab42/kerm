@@ -11,6 +11,7 @@ use super::{
         cancel_theme_picker, confirm_status_picker, confirm_theme_picker, confirm_workspace_picker,
         move_status_picker, move_switcher_selection, move_theme_picker, move_workspace_picker,
     },
+    reactions::{confirm_reaction_picker, move_reaction_picker},
     workspace::{maybe_emit_read_receipt, open_selected_channel},
 };
 use crate::{
@@ -57,6 +58,7 @@ fn handle_overlay_mouse(state: &mut AppState, kind: MouseEventKind, pos: Positio
                 Overlay::ThemePicker(_) => handle_theme_picker_click(state, pos),
                 Overlay::StatusPicker(_) => handle_status_picker_click(state, pos),
                 Overlay::WorkspacePicker(_) => handle_workspace_picker_click(state, pos),
+                Overlay::ReactionPicker(_) => handle_reaction_picker_click(state, pos),
                 Overlay::Help | Overlay::DeleteConfirm(_) | Overlay::None => Vec::new(),
             }
         }
@@ -66,6 +68,7 @@ fn handle_overlay_mouse(state: &mut AppState, kind: MouseEventKind, pos: Positio
                 Overlay::ThemePicker(_) => move_theme_picker(state, -1),
                 Overlay::StatusPicker(_) => move_status_picker(state, -1),
                 Overlay::WorkspacePicker(_) => move_workspace_picker(state, -1),
+                Overlay::ReactionPicker(_) => move_reaction_picker(state, -1),
                 Overlay::Help | Overlay::DeleteConfirm(_) | Overlay::None => {}
             }
             Vec::new()
@@ -76,12 +79,26 @@ fn handle_overlay_mouse(state: &mut AppState, kind: MouseEventKind, pos: Positio
                 Overlay::ThemePicker(_) => move_theme_picker(state, 1),
                 Overlay::StatusPicker(_) => move_status_picker(state, 1),
                 Overlay::WorkspacePicker(_) => move_workspace_picker(state, 1),
+                Overlay::ReactionPicker(_) => move_reaction_picker(state, 1),
                 Overlay::Help | Overlay::DeleteConfirm(_) | Overlay::None => {}
             }
             Vec::new()
         }
         _ => Vec::new(),
     }
+}
+
+fn handle_reaction_picker_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
+    let regions = state.layout.get();
+    if !contains(regions.reaction_list, pos) {
+        return Vec::new();
+    }
+    let idx = regions.reaction_offset + usize::from(pos.y.saturating_sub(regions.reaction_list.y));
+    if let Overlay::ReactionPicker(rp) = &mut state.overlay {
+        rp.selected = idx;
+        return confirm_reaction_picker(state);
+    }
+    Vec::new()
 }
 
 fn handle_workspace_picker_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
@@ -151,6 +168,7 @@ fn handle_switcher_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
         | Overlay::StatusPicker(_)
         | Overlay::WorkspacePicker(_)
         | Overlay::DeleteConfirm(_)
+        | Overlay::ReactionPicker(_)
         | Overlay::None => None,
     };
     let Some(channel_id) = target_id else {

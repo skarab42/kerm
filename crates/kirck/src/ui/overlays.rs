@@ -33,6 +33,9 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         Overlay::DeleteConfirm(confirm) => {
             super::delete_confirm::render(frame, area, state, confirm);
         }
+        Overlay::ReactionPicker(picker) => {
+            super::reaction_picker::render(frame, area, state, picker);
+        }
     }
 }
 

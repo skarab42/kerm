@@ -92,6 +92,7 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
 | Messages | `End` / `G` | Jump to latest message and clear selection |
 | Messages | `e` | Edit selected own message in the composer (`PUT /api/v4/posts/:id/patch`) |
 | Messages | `d` | Delete selected own message (with confirmation modal) |
+| Messages | `r` | Open filterable emoji reaction picker to toggle reactions on the selected message |
 | Messages | `Esc` | Clear message selection |
 | Composer | `Enter` | Send message, save active edit, or execute `/command` |
 | Composer | `Ctrl+E` | Edit your latest message in the active channel |

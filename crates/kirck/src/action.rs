@@ -4,6 +4,7 @@ mod commands;
 mod input;
 mod mouse;
 mod overlays;
+mod reactions;
 mod realtime;
 #[cfg(test)]
 mod tests;
@@ -16,7 +17,7 @@ use kchat_api::{
     BearerToken, Subdomain,
     models::{
         channel::{Channel, ChannelCategory, ChannelMember},
-        post::{Post, PostList},
+        post::{Post, PostList, Reaction},
         server::Server,
         user::{CurrentUser, PresenceState, User, UserStatus},
     },
@@ -76,6 +77,12 @@ pub(crate) enum Action {
     PostDeleted {
         channel_id: Uuid,
         post_id: Uuid,
+    },
+    ReactionAdded(Reaction),
+    ReactionRemoved {
+        post_id: Uuid,
+        user_id: Uuid,
+        emoji_name: String,
     },
     ChannelsRefreshed {
         generation: u64,
@@ -161,6 +168,20 @@ pub(crate) enum Effect {
         subdomain: Subdomain,
         channel_id: Uuid,
         post_id: Uuid,
+    },
+    AddReaction {
+        generation: u64,
+        subdomain: Subdomain,
+        user_id: Uuid,
+        post_id: Uuid,
+        emoji_name: String,
+    },
+    RemoveReaction {
+        generation: u64,
+        subdomain: Subdomain,
+        user_id: Uuid,
+        post_id: Uuid,
+        emoji_name: String,
     },
     RefreshChannels {
         generation: u64,
@@ -279,14 +300,13 @@ fn reduce_async_result(state: &mut AppState, action: Action) -> Vec<Effect> {
             reason,
             env_path_display,
         } => workspace::handle_auth_failed(state, reason, env_path_display),
-        Action::PostUpdated(_) | Action::PostDeleted { .. } => reduce_post_mutation(state, action),
         Action::ApiError {
             generation,
             channel_id,
             request_id,
             message,
         } => workspace::handle_api_error(state, generation, channel_id, request_id, message),
-        _ => Vec::new(),
+        other => reduce_post_mutation(state, other),
     }
 }
 
@@ -305,6 +325,12 @@ fn reduce_post_mutation(state: &mut AppState, action: Action) -> Vec<Effect> {
             }
             state.set_info(rust_i18n::t!("messages.deleted").into_owned());
         }
+        Action::ReactionAdded(reaction) => state.apply_reaction_added(reaction),
+        Action::ReactionRemoved {
+            post_id,
+            user_id,
+            emoji_name,
+        } => state.apply_reaction_removed(post_id, user_id, &emoji_name),
         _ => {}
     }
     Vec::new()

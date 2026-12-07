@@ -5,7 +5,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use kchat_api::models::post::{Post, PostList};
+use kchat_api::models::post::{Post, PostList, PostMetadata, Reaction};
 use rust_i18n::t;
 use uuid::Uuid;
 
@@ -337,6 +337,82 @@ impl AppState {
             self.clear_composer();
         }
         self.posts_revision = self.posts_revision.wrapping_add(1);
+    }
+
+    /// Returns all emoji shortcodes `me` has currently reacted with on `post_id`.
+    #[must_use]
+    pub(crate) fn my_reaction_names(&self, post_id: Uuid) -> Vec<String> {
+        let Some(me_id) = self.me.as_ref().map(|m| m.id) else {
+            return Vec::new();
+        };
+        let Some(meta) = self
+            .posts
+            .iter()
+            .find(|p| p.id == post_id)
+            .and_then(|p| p.metadata.as_ref())
+        else {
+            return Vec::new();
+        };
+        let mut names = Vec::new();
+        for react in &meta.reactions {
+            if react.user_id == me_id && !names.contains(&react.emoji_name) {
+                names.push(react.emoji_name.clone());
+            }
+        }
+        names
+    }
+
+    /// Returns `true` if `me` already has a reaction with `emoji_name` on `post_id`.
+    #[must_use]
+    pub(crate) fn has_my_reaction(&self, post_id: Uuid, emoji_name: &str) -> bool {
+        let Some(me_id) = self.me.as_ref().map(|m| m.id) else {
+            return false;
+        };
+        self.posts
+            .iter()
+            .find(|p| p.id == post_id)
+            .and_then(|p| p.metadata.as_ref())
+            .is_some_and(|meta| {
+                meta.reactions
+                    .iter()
+                    .any(|r| r.user_id == me_id && r.emoji_name == emoji_name)
+            })
+    }
+
+    /// Appends `reaction` to its target post in the active stream (deduplicated).
+    pub(crate) fn apply_reaction_added(&mut self, reaction: Reaction) {
+        let Some(post) = self.posts.iter_mut().find(|p| p.id == reaction.post_id) else {
+            return;
+        };
+        let meta = post.metadata.get_or_insert_with(PostMetadata::default);
+        let exists = meta
+            .reactions
+            .iter()
+            .any(|r| r.user_id == reaction.user_id && r.emoji_name == reaction.emoji_name);
+        if !exists {
+            meta.reactions.push(reaction);
+            self.posts_revision = self.posts_revision.wrapping_add(1);
+        }
+    }
+
+    /// Removes a reaction matching `(post_id, user_id, emoji_name)` from the active stream.
+    pub(crate) fn apply_reaction_removed(
+        &mut self,
+        post_id: Uuid,
+        user_id: Uuid,
+        emoji_name: &str,
+    ) {
+        let Some(post) = self.posts.iter_mut().find(|p| p.id == post_id) else {
+            return;
+        };
+        if let Some(meta) = post.metadata.as_mut() {
+            let before = meta.reactions.len();
+            meta.reactions
+                .retain(|r| !(r.user_id == user_id && r.emoji_name == emoji_name));
+            if meta.reactions.len() != before {
+                self.posts_revision = self.posts_revision.wrapping_add(1);
+            }
+        }
     }
 }
 

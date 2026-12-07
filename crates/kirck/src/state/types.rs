@@ -132,6 +132,8 @@ pub(crate) struct LayoutRegions {
     pub(crate) theme_list: Rect,
     pub(crate) status_list: Rect,
     pub(crate) workspace_list: Rect,
+    pub(crate) reaction_list: Rect,
+    pub(crate) reaction_offset: usize,
 }
 
 /// Visual line range (`start_line..end_line`) of a single rendered post in the wrapped stream.
@@ -177,6 +179,14 @@ pub(crate) struct DeleteConfirmState {
     pub(crate) preview: String,
 }
 
+/// Interactive filterable emoji reaction picker state (`r` on a selected message).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ReactionPickerState {
+    pub(crate) post_id: Uuid,
+    pub(crate) query: String,
+    pub(crate) selected: usize,
+}
+
 /// Active modal overlay rendered above the main chat workspace.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) enum Overlay {
@@ -188,6 +198,7 @@ pub(crate) enum Overlay {
     StatusPicker(StatusPickerState),
     WorkspacePicker(WorkspacePickerState),
     DeleteConfirm(DeleteConfirmState),
+    ReactionPicker(ReactionPickerState),
 }
 
 /// Interactive state for the `/ws` workspace modal picker.

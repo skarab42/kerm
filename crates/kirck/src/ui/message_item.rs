@@ -212,7 +212,7 @@ fn append_reactions(
         } else {
             Style::default().fg(state.theme.text_muted)
         };
-        spans.push(Span::styled(format!("{glyph} {count}"), style));
+        spans.push(Span::styled(format!("{glyph}  {count}"), style));
     }
     lines.push(Line::from(spans));
 }

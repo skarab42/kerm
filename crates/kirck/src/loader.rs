@@ -6,7 +6,7 @@ use kchat_api::{
     ChannelPostsQuery, KchatClient, Subdomain,
     models::{
         channel::{Channel, ChannelCategory, ChannelMember, ChannelType},
-        post::{CreatePostRequest, PatchPostRequest, Post, PostList},
+        post::{AddReactionRequest, CreatePostRequest, PatchPostRequest, Post, PostList, Reaction},
         server::Server,
         user::{PresenceState, UpdateUserStatusRequest, User, UserStatus},
     },
@@ -275,6 +275,42 @@ pub(crate) async fn delete_post(
         .await
         .map_err(|err| log_and_format_error("delete_post", &err))?;
     info!(%post_id, "post deleted");
+    Ok(())
+}
+
+/// Adds an emoji reaction to a post (`POST /api/v4/reactions`).
+pub(crate) async fn add_reaction(
+    api: &KchatClient,
+    subdomain: &Subdomain,
+    user_id: Uuid,
+    post_id: Uuid,
+    emoji_name: String,
+) -> Result<Reaction, LoadError> {
+    let request = AddReactionRequest {
+        user_id,
+        post_id,
+        emoji_name,
+    };
+    let reaction = api
+        .add_reaction(subdomain, &request)
+        .await
+        .map_err(|err| log_and_format_error("add_reaction", &err))?;
+    info!(%post_id, emoji = %reaction.emoji_name, "reaction added");
+    Ok(reaction)
+}
+
+/// Removes the authenticated user's emoji reaction from a post
+/// (`DELETE /api/v4/users/me/posts/:postId/reactions/:emojiName`).
+pub(crate) async fn remove_reaction(
+    api: &KchatClient,
+    subdomain: &Subdomain,
+    post_id: Uuid,
+    emoji_name: &str,
+) -> Result<(), LoadError> {
+    api.remove_reaction(subdomain, post_id, emoji_name)
+        .await
+        .map_err(|err| log_and_format_error("remove_reaction", &err))?;
+    info!(%post_id, emoji = emoji_name, "reaction removed");
     Ok(())
 }
 

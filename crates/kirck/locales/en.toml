@@ -141,6 +141,13 @@ title = "Delete message"
 prompt = "Permanently delete this message?"
 confirm = "Delete"
 
+[reaction_picker]
+title = "React"
+placeholder = "Filter emojis (e.g. rocket, +1, fire)..."
+empty = "No matching emoji."
+toggle = "Toggle"
+active = "active"
+
 [error]
 unexpected = "Unable to complete request — see kirck.log for details."
 decode = "Unexpected response from kChat — see kirck.log for details."

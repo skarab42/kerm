@@ -1268,3 +1268,66 @@ fn delete_own_post_opens_confirmation_modal_and_removes_post()
     assert!(state.posts.is_empty());
     Ok(())
 }
+
+fn open_and_submit_reaction(state: &mut AppState, query: &str) -> Vec<Effect> {
+    reduce(
+        state,
+        Action::Key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::NONE)),
+    );
+    for ch in query.chars() {
+        reduce(
+            state,
+            Action::Key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE)),
+        );
+    }
+    reduce(
+        state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    )
+}
+
+#[test]
+fn reaction_picker_filters_toggles_add_and_remove_and_updates_post()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, _dev_id, _dm_id) = seeded_chat_state()?;
+    let me_id = state.me.as_ref().map(|m| m.id).ok_or("missing me")?;
+    let post: kchat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(801), "channel_id": gen_id, "user_id": Uuid::from_u128(999),
+        "message": "launch day", "create_at": 1_000_u64,
+    }))?;
+    state.posts = vec![post.clone()];
+    state.focus = FocusPane::Messages;
+    state.selected_post_id = Some(post.id);
+
+    let add_fx = open_and_submit_reaction(&mut state, "rocket");
+    assert!(matches!(
+        add_fx.as_slice(),
+        [Effect::AddReaction { post_id, emoji_name, .. }] if *post_id == post.id && emoji_name == "rocket"
+    ));
+    reduce(
+        &mut state,
+        Action::ReactionAdded(kchat_api::models::post::Reaction {
+            user_id: me_id,
+            post_id: post.id,
+            emoji_name: "rocket".to_owned(),
+            create_at: Some(2_000),
+        }),
+    );
+    assert!(state.has_my_reaction(post.id, "rocket"));
+
+    let rm_fx = open_and_submit_reaction(&mut state, "rocket");
+    assert!(matches!(
+        rm_fx.as_slice(),
+        [Effect::RemoveReaction { post_id, emoji_name, .. }] if *post_id == post.id && emoji_name == "rocket"
+    ));
+    reduce(
+        &mut state,
+        Action::ReactionRemoved {
+            post_id: post.id,
+            user_id: me_id,
+            emoji_name: "rocket".to_owned(),
+        },
+    );
+    assert!(!state.has_my_reaction(post.id, "rocket"));
+    Ok(())
+}

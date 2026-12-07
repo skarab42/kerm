@@ -12,7 +12,8 @@ use crate::{
     command::{ghost_suffix, next_completion, prev_completion},
     state::{
         AppState, CompletionVisibility, DeleteConfirmState, EditingPost, FocusPane,
-        MAX_CHANNEL_POSTS_BUFFER, Overlay, PaginationState, QuickSwitcherState, Screen,
+        MAX_CHANNEL_POSTS_BUFFER, Overlay, PaginationState, QuickSwitcherState,
+        ReactionPickerState, Screen,
     },
 };
 
@@ -38,6 +39,11 @@ fn handle_chat_paste(state: &mut AppState, text: &str) {
             let cleaned: String = text.chars().filter(|c| !c.is_control()).collect();
             sw.query.push_str(cleaned.trim());
             sw.selected = 0;
+        }
+        Overlay::ReactionPicker(rp) => {
+            let cleaned: String = text.chars().filter(|c| !c.is_control()).collect();
+            rp.query.push_str(cleaned.trim());
+            rp.selected = 0;
         }
         Overlay::None if state.focus == FocusPane::Composer => {
             state.completion_visibility = CompletionVisibility::Visible;
@@ -301,12 +307,7 @@ fn handle_sidebar_key(state: &mut AppState, code: KeyCode) -> Vec<Effect> {
 
 fn handle_messages_key(state: &mut AppState, code: KeyCode) -> Vec<Effect> {
     let max_scroll = state.last_max_scroll.get();
-    let stream_h = state.layout.get().messages_stream.height;
-    let page_step = if stream_h == 0 {
-        10
-    } else {
-        stream_h.saturating_sub(2).max(1)
-    };
+    let page_step = messages_page_step(state);
     match code {
         KeyCode::Up | KeyCode::Char('k') => {
             state.move_selected_post(-1);
@@ -345,7 +346,31 @@ fn handle_messages_key(state: &mut AppState, code: KeyCode) -> Vec<Effect> {
             open_delete_confirm_for_selected_post(state);
             Vec::new()
         }
+        KeyCode::Char('r') => {
+            open_reaction_picker_for_selected_post(state);
+            Vec::new()
+        }
         _ => Vec::new(),
+    }
+}
+
+fn messages_page_step(state: &AppState) -> u16 {
+    let stream_h = state.layout.get().messages_stream.height;
+    if stream_h == 0 {
+        10
+    } else {
+        stream_h.saturating_sub(2).max(1)
+    }
+}
+
+fn open_reaction_picker_for_selected_post(state: &mut AppState) {
+    if let Some(post_id) = state.selected_post_id {
+        state.overlay = Overlay::ReactionPicker(ReactionPickerState {
+            post_id,
+            query: String::new(),
+            selected: 0,
+        });
+        state.sync_composer_focus();
     }
 }
 

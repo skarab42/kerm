@@ -558,3 +558,20 @@ fn editing_banner_and_delete_confirm_modal_render_cleanly_on_80x24()
     assert!(del_out.contains("[Esc]"));
     Ok(())
 }
+
+#[test]
+fn reaction_picker_modal_renders_presets_and_filtered_emojis_on_80x24()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.load_status = LoadStatus::Ready;
+    state.overlay = Overlay::ReactionPicker(crate::state::ReactionPickerState {
+        post_id: Uuid::from_u128(1),
+        query: "rocket".to_owned(),
+        selected: 0,
+    });
+
+    let out = render_to_string(&state, 80, 24)?;
+    assert!(out.contains(":rocket:"));
+    assert!(out.contains('🚀'));
+    Ok(())
+}

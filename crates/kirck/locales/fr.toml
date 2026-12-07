@@ -141,6 +141,13 @@ title = "Supprimer le message"
 prompt = "Supprimer définitivement ce message ?"
 confirm = "Supprimer"
 
+[reaction_picker]
+title = "Réagir"
+placeholder = "Filtrer les emojis (ex. rocket, +1, fire)..."
+empty = "Aucun emoji correspondant."
+toggle = "Basculer"
+active = "actif"
+
 [error]
 unexpected = "Impossible de terminer la requête — détail dans kirck.log."
 decode = "Réponse inattendue de kChat — détail dans kirck.log."

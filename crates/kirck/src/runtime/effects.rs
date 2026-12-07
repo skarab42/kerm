@@ -19,7 +19,7 @@ use super::{
 };
 use crate::{
     action::{Action, Effect},
-    loader::{delete_post, edit_post, update_my_status},
+    loader::{add_reaction, delete_post, edit_post, remove_reaction, update_my_status},
     state::AppState,
     theme::ThemePreset,
 };
@@ -187,24 +187,16 @@ fn dispatch_api_effect(
         Effect::LoadChannelPosts { .. } | Effect::LoadOlderPosts { .. } => {
             dispatch_post_effect(ctx, effect, known_users);
         }
+        Effect::EditPost { .. }
+        | Effect::DeletePost { .. }
+        | Effect::AddReaction { .. }
+        | Effect::RemoveReaction { .. } => dispatch_post_mutation_effect(ctx, effect),
         Effect::SendMessage {
             generation,
             subdomain,
             channel_id,
             message,
         } => spawn_send_message(ctx, generation, subdomain, channel_id, message),
-        Effect::EditPost {
-            generation,
-            subdomain,
-            post_id,
-            message,
-        } => spawn_edit_post(ctx, generation, subdomain, post_id, message),
-        Effect::DeletePost {
-            generation,
-            subdomain,
-            channel_id,
-            post_id,
-        } => spawn_delete_post(ctx, generation, subdomain, channel_id, post_id),
         Effect::RefreshChannels {
             generation,
             subdomain,
@@ -229,6 +221,70 @@ fn dispatch_api_effect(
             channel_id,
             post_id,
         } => spawn_mark_viewed(ctx, subdomain, channel_id, post_id),
+        _ => {}
+    }
+}
+
+fn dispatch_post_mutation_effect(ctx: &RuntimeContext, effect: Effect) {
+    match effect {
+        Effect::EditPost {
+            generation,
+            subdomain,
+            post_id,
+            message,
+        } => spawn_edit_post(ctx, generation, subdomain, post_id, message),
+        Effect::DeletePost {
+            generation,
+            subdomain,
+            channel_id,
+            post_id,
+        } => spawn_delete_post(ctx, generation, subdomain, channel_id, post_id),
+        other => dispatch_reaction_effect(ctx, other),
+    }
+}
+
+fn dispatch_reaction_effect(ctx: &RuntimeContext, effect: Effect) {
+    let Some(api) = ctx.api.clone() else {
+        return;
+    };
+    let tx = ctx.tx.clone();
+    let env_display = ctx.store.env_path().display().to_string();
+    match effect {
+        Effect::AddReaction {
+            generation,
+            subdomain,
+            user_id,
+            post_id,
+            emoji_name,
+        } => {
+            tokio::spawn(async move {
+                let action =
+                    match add_reaction(&api, &subdomain, user_id, post_id, emoji_name).await {
+                        Ok(reaction) => Action::ReactionAdded(reaction),
+                        Err(err) => load_error_to_action(err, env_display, generation, None, None),
+                    };
+                let _ = tx.send(action).await;
+            });
+        }
+        Effect::RemoveReaction {
+            generation,
+            subdomain,
+            user_id,
+            post_id,
+            emoji_name,
+        } => {
+            tokio::spawn(async move {
+                let action = match remove_reaction(&api, &subdomain, post_id, &emoji_name).await {
+                    Ok(()) => Action::ReactionRemoved {
+                        post_id,
+                        user_id,
+                        emoji_name,
+                    },
+                    Err(err) => load_error_to_action(err, env_display, generation, None, None),
+                };
+                let _ = tx.send(action).await;
+            });
+        }
         _ => {}
     }
 }

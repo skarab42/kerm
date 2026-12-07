@@ -29,8 +29,8 @@ pub(crate) use self::{
         Banner, BannerKind, ChannelEntry, CompletionVisibility, DeleteConfirmState, EditingPost,
         FocusPane, LayoutRegions, LoadStatus, LoadedPostPage, MAX_CHANNEL_POSTS_BUFFER,
         MessageRenderCache, OnboardingState, Overlay, POSTS_PAGE_SIZE, PaginationState, PostSpan,
-        QuickSwitcherState, Screen, SidebarRow, StatusPickerState, ThemePickerState,
-        WorkspacePickerState,
+        QuickSwitcherState, ReactionPickerState, Screen, SidebarRow, StatusPickerState,
+        ThemePickerState, WorkspacePickerState,
     },
 };
 use crate::{

@@ -7,6 +7,7 @@ mod messages;
 mod messages_header;
 mod onboarding;
 mod overlays;
+pub(crate) mod reaction_picker;
 mod sidebar;
 mod status_picker;
 #[cfg(test)]
