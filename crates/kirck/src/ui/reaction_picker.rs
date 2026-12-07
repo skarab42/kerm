@@ -9,12 +9,12 @@ use ratatui::{
 };
 use rust_i18n::t;
 
-use super::overlays::centered_rect;
+use super::{overlays::centered_rect, sidebar::truncate_to_width};
 use crate::{
     format::sanitize_terminal_text,
     state::{AppState, ReactionPickerState},
     theme::Theme,
-    ui::build_help_bar_line,
+    ui::render_modal_footer,
 };
 
 /// Default quick-access reaction shortcodes shown when the filter input is empty.
@@ -170,15 +170,16 @@ pub(super) fn render(
     );
     render_results(frame, chunks[2], state, picker);
 
-    let footer = build_help_bar_line(
+    render_modal_footer(
+        frame,
+        chunks[3],
         &[
             ("↑/↓", &t!("help.nav")),
             ("↵", &t!("reaction_picker.toggle")),
             ("Esc", &t!("switcher.cancel")),
         ],
-        &state.theme,
+        state,
     );
-    frame.render_widget(Paragraph::new(footer), chunks[3]);
 }
 
 fn render_filter_input(frame: &mut Frame<'_>, area: Rect, query: &str, theme: &Theme) {
@@ -259,10 +260,12 @@ fn reaction_row_line(
     } else {
         Style::default().fg(theme.text)
     };
-    let shortcode_col = format!(":{}:", item.shortcode);
+    let raw_code = format!(":{}:", item.shortcode);
+    let trimmed = truncate_to_width(&raw_code, 20);
+    let pad = 20_usize.saturating_sub(Span::raw(&trimmed).width());
     let mut spans = vec![
         Span::styled(marker.to_owned(), label_style),
-        Span::styled(format!("{shortcode_col:<20}"), label_style),
+        Span::styled(format!("{trimmed}{}", " ".repeat(pad)), label_style),
         Span::raw("  "),
         Span::raw(item.glyph.clone()),
     ];

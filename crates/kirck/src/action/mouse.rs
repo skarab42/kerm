@@ -8,8 +8,9 @@ use super::{
     Effect,
     input::maybe_prefetch_older_posts,
     overlays::{
-        cancel_theme_picker, confirm_status_picker, confirm_theme_picker, confirm_workspace_picker,
-        move_status_picker, move_switcher_selection, move_theme_picker, move_workspace_picker,
+        cancel_theme_picker, confirm_delete_post, confirm_status_picker, confirm_theme_picker,
+        confirm_workspace_picker, move_status_picker, move_switcher_selection, move_theme_picker,
+        move_workspace_picker,
     },
     reactions::{confirm_reaction_picker, move_reaction_picker},
     thread::maybe_prefetch_older_thread_posts,
@@ -45,7 +46,7 @@ fn handle_overlay_mouse(state: &mut AppState, kind: MouseEventKind, pos: Positio
     let regions = state.layout.get();
     match kind {
         MouseEventKind::Down(MouseButton::Left) => {
-            if !contains(regions.overlay_modal, pos) {
+            if !contains(regions.overlay_modal, pos) || contains(regions.modal_cancel_btn, pos) {
                 if matches!(state.overlay, Overlay::ThemePicker(_)) {
                     cancel_theme_picker(state);
                 } else {
@@ -53,6 +54,9 @@ fn handle_overlay_mouse(state: &mut AppState, kind: MouseEventKind, pos: Positio
                     state.sync_composer_focus();
                 }
                 return Vec::new();
+            }
+            if contains(regions.modal_confirm_btn, pos) {
+                return confirm_delete_post(state);
             }
             match state.overlay {
                 Overlay::QuickSwitcher(_) => handle_switcher_click(state, pos),
@@ -184,6 +188,10 @@ fn handle_switcher_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
 
 fn handle_chat_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
     let regions = state.layout.get();
+    if contains(regions.thread_close_btn, pos) {
+        state.close_thread();
+        return Vec::new();
+    }
     if contains(regions.sidebar_list, pos) {
         return handle_sidebar_click(state, pos);
     }

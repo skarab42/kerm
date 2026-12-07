@@ -25,7 +25,7 @@ use ratatui::{
 };
 use rust_i18n::t;
 
-pub(crate) use self::footer::build_help_bar_line;
+pub(crate) use self::footer::{build_help_bar_line, render_modal_footer};
 use crate::{
     command::{SlashCompletion, ghost_suffix},
     format::sanitize_terminal_text,
@@ -89,12 +89,7 @@ pub(crate) fn draw(frame: &mut Frame<'_>, state: &AppState) {
     state.layout.set(regions);
 
     sidebar::render(frame, columns[0], state);
-    render_vertical_divider(
-        frame,
-        columns[1],
-        &state.theme,
-        state.focus == FocusPane::Sidebar,
-    );
+    render_vertical_divider(frame, columns[1], &state.theme);
     render_main_workspace(frame, columns[2], area.width, state);
     render_horizontal_divider(frame, root[1], &state.theme, false);
     footer::render_status_strip(frame, root[2], state);
@@ -156,17 +151,13 @@ fn render_main_workspace(frame: &mut Frame<'_>, area: Rect, total_width: u16, st
         .split(area);
 
     render_chat_column(frame, split[0], state);
-    let thread_focused = matches!(
-        state.focus,
-        FocusPane::ThreadMessages | FocusPane::ThreadComposer
-    );
-    render_vertical_divider(frame, split[1], &state.theme, thread_focused);
+    render_vertical_divider(frame, split[1], &state.theme);
     thread::render(frame, split[2], state, false);
 }
 
 fn render_chat_column(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let composer_lines = u16::try_from(state.composer.lines().len().clamp(1, 4)).unwrap_or(1);
-    let composer_height = composer_lines.saturating_add(1);
+    let composer_height = composer_lines.saturating_add(2);
 
     // Fixed-height transient slot (sections[2]) prevents message stream jumping when
     // typing indicators, toasts, or slash completions appear and disappear.
@@ -320,10 +311,29 @@ fn active_completions(state: &AppState) -> Vec<SlashCompletion> {
 }
 
 fn render_composer(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
+    let focused = state.focus == FocusPane::Composer && state.overlay == Overlay::None;
+    let inner = Rect::new(
+        area.x,
+        area.y.saturating_add(1),
+        area.width,
+        area.height.saturating_sub(2).max(1),
+    );
     let cols = Layout::default()
         .direction(Direction::Horizontal)
-        .constraints([Constraint::Length(2), Constraint::Min(10)])
-        .split(area);
+        .constraints([Constraint::Length(4), Constraint::Min(10)])
+        .split(inner);
+    let prompt_color = if focused {
+        state.theme.accent
+    } else {
+        state.theme.text_muted
+    };
+    let prompt = Line::from(Span::styled(
+        "  ❯ ",
+        Style::default()
+            .fg(prompt_color)
+            .add_modifier(Modifier::BOLD),
+    ));
+    frame.render_widget(Paragraph::new(prompt), cols[0]);
     frame.render_widget(&state.composer, cols[1]);
     render_composer_ghost_text(frame, cols[1], state);
 }
@@ -361,14 +371,10 @@ fn render_composer_ghost_text(frame: &mut Frame<'_>, area: Rect, state: &AppStat
     frame.render_widget(Paragraph::new(Line::from(span)), ghost_area);
 }
 
-fn render_vertical_divider(frame: &mut Frame<'_>, area: Rect, theme: &Theme, focused: bool) {
-    let (ch, color) = if focused {
-        ("┃", theme.accent)
-    } else {
-        ("│", theme.divider)
-    };
+fn render_vertical_divider(frame: &mut Frame<'_>, area: Rect, theme: &Theme) {
+    let style = Style::default().fg(theme.divider);
     let lines: Vec<Line<'static>> = (0..area.height)
-        .map(|_| Line::from(Span::styled(ch, Style::default().fg(color))))
+        .map(|_| Line::from(Span::styled("│", style)))
         .collect();
     frame.render_widget(Paragraph::new(lines), area);
 }

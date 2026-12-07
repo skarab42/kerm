@@ -21,7 +21,7 @@ use kchat_api::models::{
     user::{CurrentUser, PresenceState, User},
 };
 use kchat_realtime::ConnectionState;
-use ratatui::style::{Modifier, Style};
+use ratatui::style::Style;
 use ratatui_textarea::TextArea;
 use rust_i18n::t;
 use uuid::Uuid;
@@ -272,11 +272,12 @@ impl AppState {
     /// Updates the composer's cursor visibility to reflect whether the composer is focused.
     pub(crate) fn sync_composer_focus(&mut self) {
         let focused = self.focus == FocusPane::Composer && self.overlay == Overlay::None;
-        set_composer_cursor(&mut self.composer, focused);
+        set_composer_cursor(&mut self.composer, &self.theme, focused);
         let thread_focused =
             self.focus == FocusPane::ThreadComposer && self.overlay == Overlay::None;
+        let theme = &self.theme;
         if let Some(thread) = self.thread.as_deref_mut() {
-            set_composer_cursor(&mut thread.composer, thread_focused);
+            set_composer_cursor(&mut thread.composer, theme, thread_focused);
         }
     }
 
@@ -365,12 +366,12 @@ fn configure_composer(
     composer.set_placeholder_style(Style::default().fg(theme.text_muted));
     composer.set_cursor_line_style(Style::default());
     composer.set_style(Style::default().fg(theme.text));
-    set_composer_cursor(composer, focused);
+    set_composer_cursor(composer, theme, focused);
 }
 
-pub(super) fn set_composer_cursor(composer: &mut TextArea<'static>, focused: bool) {
+pub(super) fn set_composer_cursor(composer: &mut TextArea<'static>, theme: &Theme, focused: bool) {
     let style = if focused {
-        Style::default().add_modifier(Modifier::REVERSED)
+        theme.pill_style()
     } else {
         Style::default()
     };

@@ -301,5 +301,5 @@ fn configure_thread_composer(composer: &mut TextArea<'static>, theme: &Theme, fo
     composer.set_placeholder_style(Style::default().fg(theme.text_muted));
     composer.set_cursor_line_style(Style::default());
     composer.set_style(Style::default().fg(theme.text));
-    set_composer_cursor(composer, focused);
+    set_composer_cursor(composer, theme, focused);
 }

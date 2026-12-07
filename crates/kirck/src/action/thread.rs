@@ -177,6 +177,10 @@ pub(super) fn handle_thread_messages_key(state: &mut AppState, key: KeyEvent) ->
 
 fn handle_thread_post_action(state: &mut AppState, code: KeyCode, page: u16) {
     match code {
+        KeyCode::Left | KeyCode::Char('h') => {
+            state.focus = FocusPane::Messages;
+            state.sync_composer_focus();
+        }
         KeyCode::Char('t') => state.close_thread(),
         KeyCode::Enter => {
             state.focus = FocusPane::ThreadComposer;

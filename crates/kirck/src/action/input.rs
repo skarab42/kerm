@@ -96,24 +96,13 @@ pub(super) fn handle_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
 
 fn handle_chat_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     match key.code {
-        KeyCode::Esc if state.banner.is_some() => {
-            state.clear_banner();
-            Vec::new()
-        }
-        KeyCode::Esc if state.focus == FocusPane::Messages && state.selected_post_id.is_some() => {
-            state.selected_post_id = None;
-            Vec::new()
-        }
-        KeyCode::Esc if state.focus == FocusPane::Composer => {
-            if state.editing_post.take().is_some() {
-                state.clear_composer();
-            } else if state.completion_visibility == CompletionVisibility::Visible
-                && !state.slash_completions().is_empty()
-            {
-                state.completion_visibility = CompletionVisibility::Dismissed;
-            } else {
-                state.clear_composer();
-            }
+        KeyCode::Esc
+            if !matches!(
+                state.focus,
+                FocusPane::ThreadMessages | FocusPane::ThreadComposer
+            ) =>
+        {
+            handle_chat_escape(state);
             Vec::new()
         }
         KeyCode::Tab => {
@@ -142,6 +131,36 @@ fn handle_chat_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
             FocusPane::ThreadMessages => handle_thread_messages_key(state, key),
             FocusPane::ThreadComposer => handle_thread_composer_key(state, key),
         },
+    }
+}
+
+fn handle_chat_escape(state: &mut AppState) {
+    if state.banner.is_some() {
+        state.clear_banner();
+        return;
+    }
+    if state.focus == FocusPane::Messages && state.selected_post_id.take().is_some() {
+        return;
+    }
+    if state.focus == FocusPane::Composer {
+        if state.editing_post.is_some_and(|e| !e.in_thread) {
+            state.editing_post = None;
+            state.clear_composer();
+            return;
+        }
+        if state.completion_visibility == CompletionVisibility::Visible
+            && !state.slash_completions().is_empty()
+        {
+            state.completion_visibility = CompletionVisibility::Dismissed;
+            return;
+        }
+        if !state.composer.lines().join("\n").is_empty() {
+            state.clear_composer();
+            return;
+        }
+    }
+    if state.thread.is_some() {
+        state.close_thread();
     }
 }
 
@@ -351,19 +370,27 @@ fn handle_messages_key(state: &mut AppState, code: KeyCode) -> Vec<Effect> {
             maybe_emit_read_receipt(state)
         }
         KeyCode::Enter | KeyCode::Char('t') => open_selected_post_thread(state),
-        KeyCode::Char('e') => {
-            begin_edit_selected_post(state);
+        other => {
+            handle_messages_local_key(state, other);
             Vec::new()
         }
-        KeyCode::Char('d') => {
-            open_delete_confirm_for_selected_post(state);
-            Vec::new()
+    }
+}
+
+fn handle_messages_local_key(state: &mut AppState, code: KeyCode) {
+    match code {
+        KeyCode::Left | KeyCode::Char('h') => {
+            state.focus = FocusPane::Sidebar;
+            state.sync_composer_focus();
         }
-        KeyCode::Char('r') => {
-            open_reaction_picker_for_selected_post(state);
-            Vec::new()
+        KeyCode::Right | KeyCode::Char('l') if state.thread.is_some() => {
+            state.focus = FocusPane::ThreadMessages;
+            state.sync_composer_focus();
         }
-        _ => Vec::new(),
+        KeyCode::Char('e') => begin_edit_selected_post(state),
+        KeyCode::Char('d') => open_delete_confirm_for_selected_post(state),
+        KeyCode::Char('r') => open_reaction_picker_for_selected_post(state),
+        _ => {}
     }
 }
 

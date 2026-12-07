@@ -28,12 +28,17 @@ pub(crate) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
 }
 
 fn render_brand_header(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(1), Constraint::Length(1)])
+        .split(area);
+
     let raw_workspace = state.active_server().map_or_else(
         || "…".to_owned(),
         |server| sanitize_terminal_text(&server.display_name),
     );
     let pill = Span::styled(format!(" {} ", t!("app.name")), state.theme.pill_style());
-    let budget = usize::from(area.width).saturating_sub(2 + pill.width() + 2 + 1);
+    let budget = usize::from(rows[0].width).saturating_sub(2 + pill.width() + 2 + 1);
     let workspace = truncate_to_width(&raw_workspace, budget);
 
     let line = Line::from(vec![
@@ -46,7 +51,10 @@ fn render_brand_header(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
                 .add_modifier(Modifier::BOLD),
         ),
     ]);
-    frame.render_widget(Paragraph::new(line), area);
+    frame.render_widget(Paragraph::new(line), rows[0]);
+
+    let focused = state.focus == FocusPane::Sidebar;
+    super::render_horizontal_divider(frame, rows[1], &state.theme, focused);
 }
 
 fn render_channel_list(frame: &mut Frame<'_>, area: Rect, state: &AppState) {

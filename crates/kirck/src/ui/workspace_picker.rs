@@ -15,7 +15,7 @@ use crate::{
     format::sanitize_terminal_text,
     state::{AppState, WorkspacePickerState},
     theme::Theme,
-    ui::build_help_bar_line,
+    ui::render_modal_footer,
 };
 
 /// Renders the `/ws` workspace picker modal centered over `area`.
@@ -59,15 +59,16 @@ pub(super) fn render(
     let lines = build_workspace_lines(state, picker, usize::from(chunks[0].width));
     frame.render_widget(Paragraph::new(lines), chunks[0]);
 
-    let footer = build_help_bar_line(
+    render_modal_footer(
+        frame,
+        chunks[2],
         &[
             ("Tab/↑↓", &t!("help.nav")),
             ("↵", &t!("help.open")),
             ("Esc", &t!("switcher.cancel")),
         ],
-        &state.theme,
+        state,
     );
-    frame.render_widget(Paragraph::new(footer), chunks[2]);
 }
 
 fn build_workspace_lines(

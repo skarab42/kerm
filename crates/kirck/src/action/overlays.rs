@@ -46,7 +46,7 @@ fn handle_delete_confirm_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect>
     }
 }
 
-fn confirm_delete_post(state: &mut AppState) -> Vec<Effect> {
+pub(super) fn confirm_delete_post(state: &mut AppState) -> Vec<Effect> {
     let Overlay::DeleteConfirm(confirm) = std::mem::take(&mut state.overlay) else {
         return Vec::new();
     };

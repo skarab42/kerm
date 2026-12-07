@@ -10,10 +10,7 @@ use ratatui::{
 use rust_i18n::t;
 
 use super::{overlays::centered_rect, sidebar::truncate_to_width};
-use crate::{
-    state::{AppState, DeleteConfirmState},
-    ui::build_help_bar_line,
-};
+use crate::state::{AppState, DeleteConfirmState};
 
 /// Renders the delete-post confirmation modal centered over `area`.
 pub(super) fn render(
@@ -43,15 +40,16 @@ pub(super) fn render(
         ));
     let inner = block.inner(modal);
     frame.render_widget(block, modal);
-    render_modal_body(frame, inner, &state.theme, confirm);
+    render_modal_body(frame, inner, state, confirm);
 }
 
 fn render_modal_body(
     frame: &mut Frame<'_>,
     inner: Rect,
-    theme: &crate::theme::Theme,
+    state: &AppState,
     confirm: &DeleteConfirmState,
 ) {
+    let theme = &state.theme;
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -82,12 +80,49 @@ fn render_modal_body(
         chunks[2],
     );
 
-    let footer = build_help_bar_line(
-        &[
-            ("↵", &t!("delete_confirm.confirm")),
-            ("Esc", &t!("switcher.cancel")),
-        ],
-        theme,
+    render_delete_footer(frame, chunks[4], state);
+}
+
+fn render_delete_footer(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
+    let theme = &state.theme;
+    let cancel = t!("switcher.cancel").into_owned();
+    let confirm = t!("delete_confirm.confirm").into_owned();
+    let cancel_w = u16::try_from(Span::raw(&cancel).width() + 6).unwrap_or(0);
+    let confirm_w = u16::try_from(Span::raw(&confirm).width() + 4).unwrap_or(0);
+    let mut regions = state.layout.get();
+    regions.modal_cancel_btn = Rect::new(area.x.saturating_add(1), area.y, cancel_w, 1);
+    regions.modal_confirm_btn = Rect::new(
+        area.x.saturating_add(1 + cancel_w + 2),
+        area.y,
+        confirm_w,
+        1,
     );
-    frame.render_widget(Paragraph::new(footer), chunks[4]);
+    state.layout.set(regions);
+
+    let line = Line::from(vec![
+        Span::raw(" "),
+        Span::styled(
+            "[Esc]",
+            Style::default()
+                .fg(theme.accent_secondary)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            format!(" {cancel}  "),
+            Style::default().fg(theme.text_muted),
+        ),
+        Span::styled(
+            "[↵]",
+            Style::default()
+                .fg(theme.error)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            format!(" {confirm}"),
+            Style::default()
+                .fg(theme.error)
+                .add_modifier(Modifier::BOLD),
+        ),
+    ]);
+    frame.render_widget(Paragraph::new(line), area);
 }

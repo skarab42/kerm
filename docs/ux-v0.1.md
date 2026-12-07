@@ -90,6 +90,7 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
 | Messages | `PageUp`/`PageDown` | Scroll by full viewport page (auto-prefetches older posts via `before` cursor near top) |
 | Messages | Mouse wheel | Scroll history line-by-line (3 lines per notch) |
 | Messages | `End` / `G` | Jump to latest message and clear selection |
+| Messages | `Left`/`h` or `Right`/`l` | Jump focus directly to Sidebar (`Left`/`h`) or open Thread (`Right`/`l`) |
 | Messages | `Enter` / `t` | Open thread for selected message (adaptive split `>= 110` cols or dedicated view `< 110` cols) and focus thread composer |
 | Messages | `e` | Edit selected own message in the composer (`PUT /api/v4/posts/:id/patch`) |
 | Messages | `d` | Delete selected own message (with confirmation modal) |

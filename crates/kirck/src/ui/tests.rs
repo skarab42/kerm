@@ -90,10 +90,11 @@ fn error_toast_wraps_and_help_bar_is_pane_aware_on_80x24() -> Result<(), Box<dyn
     let out = render_to_string(&state, 80, 24)?;
     assert!(out.contains("kchat.infomaniak.com"));
     assert!(out.contains("[Esc]"));
-    assert!(out.contains("[Ctrl+K]"));
-    assert!(out.contains("[Ctrl+C]"));
-    assert!(out.contains("[↑/↓]"));
-    assert!(!out.contains("[Shift+↵]"));
+    assert!(out.contains("Ctrl+K"));
+    assert!(out.contains("Ctrl+C"));
+    assert!(out.contains("↑/↓"));
+    assert!(out.contains("/?"));
+    assert!(!out.contains("Shift+↵"));
     Ok(())
 }
 
@@ -362,7 +363,7 @@ fn scroll_badge_truncated_topic_and_help_cue_render_cleanly_on_80x24()
     let out = render_to_string(&state, 80, 24)?;
     assert!(out.contains("↑ 12l · [End]"));
     assert!(out.contains('…'));
-    assert!(out.contains("[/?]"));
+    assert!(out.contains("/?"));
     Ok(())
 }
 

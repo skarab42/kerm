@@ -18,7 +18,7 @@ use super::{
 };
 use crate::{
     format::sanitize_terminal_text,
-    state::{AppState, FocusPane, PostSpan, ThreadState},
+    state::{AppState, FocusPane, PaginationState, PostSpan, ThreadState},
 };
 
 /// Minimum terminal width for rendering the Thread panel side-by-side next to the chat column.
@@ -34,16 +34,17 @@ pub(crate) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState, is_nar
     };
 
     let composer_lines = u16::try_from(thread.composer.lines().len().clamp(1, 4)).unwrap_or(1);
-    let composer_height = composer_lines.saturating_add(1);
+    let composer_height = composer_lines.saturating_add(2);
     let is_editing = state.editing_post.is_some_and(|e| e.in_thread);
-    let edit_slot = u16::from(is_editing);
 
+    // Fixed 1-line transient slot mirrors the main chat column so both composer dividers stay
+    // horizontally aligned across the split and entering edit mode never shifts the stream.
     let sections = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(2),               // thread header + rule
             Constraint::Min(4),                  // root post + reply stream
-            Constraint::Length(edit_slot),       // optional editing indicator
+            Constraint::Length(1),               // fixed transient slot (editing indicator)
             Constraint::Length(1),               // focus rule above thread composer
             Constraint::Length(composer_height), // dedicated thread reply composer
         ])
@@ -58,7 +59,7 @@ pub(crate) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState, is_nar
 
     let composer_focused = state.focus == FocusPane::ThreadComposer;
     render_horizontal_divider(frame, sections[3], &state.theme, composer_focused);
-    render_composer(frame, sections[4], thread);
+    render_composer(frame, sections[4], state, thread, composer_focused);
 }
 
 fn render_thread_editing_line(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
@@ -102,14 +103,24 @@ fn render_header(
     } else {
         t!("thread.close_hint").into_owned()
     };
+    let scroll_badge = (thread.stream.scroll_from_bottom > 0).then(|| {
+        t!(
+            "messages.scroll_badge",
+            lines = thread.stream.scroll_from_bottom
+        )
+        .into_owned()
+    });
+    let right_text = scroll_badge
+        .as_deref()
+        .map_or_else(|| hint.clone(), |badge| format!("{badge}  {hint}"));
     let title = build_header_title(state, thread, is_narrow);
-    let hint_w = Span::raw(&hint).width();
-    let max_left = usize::from(rows[0].width).saturating_sub(hint_w + 4);
+    let right_w = Span::raw(&right_text).width();
+    let max_left = usize::from(rows[0].width).saturating_sub(right_w + 4);
     let trimmed_left = truncate_to_width(&title, max_left);
     let left_w = Span::raw(&trimmed_left).width();
-    let pad = usize::from(rows[0].width).saturating_sub(left_w + hint_w + 3);
+    let pad = usize::from(rows[0].width).saturating_sub(left_w + right_w + 3);
 
-    let line = Line::from(vec![
+    let mut header_spans = vec![
         Span::styled(
             format!("  {trimmed_left}"),
             Style::default()
@@ -117,12 +128,32 @@ fn render_header(
                 .add_modifier(Modifier::BOLD),
         ),
         Span::raw(" ".repeat(pad)),
-        Span::styled(hint, Style::default().fg(state.theme.text_muted)),
-    ]);
-    frame.render_widget(Paragraph::new(line), rows[0]);
+    ];
+    if let Some(badge) = scroll_badge {
+        header_spans.push(Span::styled(
+            format!("{badge}  "),
+            Style::default()
+                .fg(state.theme.accent_secondary)
+                .add_modifier(Modifier::BOLD),
+        ));
+    }
+    record_thread_close_btn(state, rows[0], &hint);
+    header_spans.push(Span::styled(
+        hint,
+        Style::default().fg(state.theme.text_muted),
+    ));
+    frame.render_widget(Paragraph::new(Line::from(header_spans)), rows[0]);
 
     let stream_focused = state.focus == FocusPane::ThreadMessages;
     render_horizontal_divider(frame, rows[1], &state.theme, stream_focused);
+}
+
+fn record_thread_close_btn(state: &AppState, header_row: Rect, hint: &str) {
+    let hint_w = u16::try_from(Span::raw(hint).width()).unwrap_or(0);
+    let close_x = header_row.right().saturating_sub(hint_w.saturating_add(1));
+    let mut regions = state.layout.get();
+    regions.thread_close_btn = Rect::new(close_x, header_row.y, hint_w, 1);
+    state.layout.set(regions);
 }
 
 fn build_header_title(state: &AppState, thread: &ThreadState, is_narrow: bool) -> String {
@@ -290,6 +321,13 @@ fn push_thread_replies(
 
     let label = format_replies_label(replies.len());
     builder.push(thread_divider(&label, builder.width, state));
+    if thread.pagination == PaginationState::Loading {
+        builder.push(thread_divider(
+            &t!("messages.loading_older"),
+            builder.width,
+            state,
+        ));
+    }
     let mut last_author: Option<(Uuid, u64)> = None;
     for reply in replies {
         let same_group = !reply.is_system()
@@ -348,11 +386,35 @@ fn thread_divider(label: &str, width: u16, state: &AppState) -> Line<'static> {
     ))
 }
 
-fn render_composer(frame: &mut Frame<'_>, area: Rect, thread: &ThreadState) {
+fn render_composer(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &AppState,
+    thread: &ThreadState,
+    focused: bool,
+) {
+    let inner = Rect::new(
+        area.x,
+        area.y.saturating_add(1),
+        area.width,
+        area.height.saturating_sub(2).max(1),
+    );
     let cols = Layout::default()
         .direction(Direction::Horizontal)
-        .constraints([Constraint::Length(2), Constraint::Min(10)])
-        .split(area);
+        .constraints([Constraint::Length(4), Constraint::Min(10)])
+        .split(inner);
+    let prompt_color = if focused {
+        state.theme.accent
+    } else {
+        state.theme.text_muted
+    };
+    let prompt = Line::from(Span::styled(
+        "  ❯ ",
+        Style::default()
+            .fg(prompt_color)
+            .add_modifier(Modifier::BOLD),
+    ));
+    frame.render_widget(Paragraph::new(prompt), cols[0]);
     frame.render_widget(&thread.composer, cols[1]);
 }
 

@@ -14,7 +14,7 @@ use super::overlays::centered_rect;
 use crate::{
     state::{AppState, StatusPickerState},
     theme::Theme,
-    ui::{build_help_bar_line, presence_dot},
+    ui::{presence_dot, render_modal_footer},
 };
 
 /// Renders the `/status` presence picker modal centered over `area`.
@@ -72,11 +72,12 @@ pub(super) fn render(
     let nav = t!("help.nav");
     let apply = t!("theme_picker.apply");
     let cancel = t!("switcher.cancel");
-    let footer = build_help_bar_line(
+    render_modal_footer(
+        frame,
+        chunks[2],
         &[("Tab/↑↓", &nav), ("↵", &apply), ("Esc", &cancel)],
-        &state.theme,
+        state,
     );
-    frame.render_widget(Paragraph::new(footer), chunks[2]);
 }
 
 fn status_row_line(

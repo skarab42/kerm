@@ -13,7 +13,7 @@ use super::overlays::centered_rect;
 use crate::{
     state::{AppState, ThemePickerState},
     theme::{Theme, ThemePreset},
-    ui::build_help_bar_line,
+    ui::render_modal_footer,
 };
 
 /// Renders the `/theme` live-preview picker modal centered over `area`.
@@ -70,11 +70,12 @@ pub(super) fn render(
     let preview = t!("theme_picker.preview");
     let apply = t!("theme_picker.apply");
     let cancel = t!("switcher.cancel");
-    let footer = build_help_bar_line(
+    render_modal_footer(
+        frame,
+        chunks[2],
         &[("Tab/↑↓", &preview), ("↵", &apply), ("Esc", &cancel)],
-        &state.theme,
+        state,
     );
-    frame.render_widget(Paragraph::new(footer), chunks[2]);
 }
 
 fn theme_row_line(

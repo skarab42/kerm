@@ -16,7 +16,7 @@ use crate::{
     format::sanitize_terminal_text,
     state::{AppState, ChannelEntry, Overlay, QuickSwitcherState},
     theme::{Theme, ThemePreset},
-    ui::build_help_bar_line,
+    ui::render_modal_footer,
 };
 
 /// Renders the active modal overlay (if any) centered over `area`.
@@ -66,8 +66,7 @@ fn render_help_modal(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), chunks[0]);
 
     let close = t!("help_modal.close");
-    let footer = build_help_bar_line(&[("Esc", &close), ("↵", &close)], theme);
-    frame.render_widget(Paragraph::new(footer), chunks[1]);
+    render_modal_footer(frame, chunks[1], &[("Esc", &close), ("↵", &close)], state);
 }
 
 fn build_help_lines(theme: &Theme) -> Vec<Line<'static>> {
@@ -81,11 +80,11 @@ fn help_keybinding_lines(theme: &Theme) -> Vec<Line<'static>> {
     let title = t!("help_modal.keys_section");
     let rows = [
         ("Ctrl+K", t!("help_modal.key_switcher")),
-        ("Tab / Shift+Tab", t!("help_modal.key_focus")),
+        ("Tab · h/l", t!("help_modal.key_focus")),
         ("Alt+↑ / Alt+↓", t!("help_modal.key_channels")),
-        ("Shift+↵ / Alt+↵", t!("help_modal.key_newline")),
-        ("Esc", t!("help_modal.key_esc")),
-        ("Ctrl+C", t!("help_modal.key_quit")),
+        ("Shift+↵ / Ctrl+J", t!("help_modal.key_newline")),
+        ("↵/t · e/d/r", t!("help_modal.key_messages")),
+        ("Esc / Ctrl+C", t!("help_modal.key_esc")),
     ];
     let mut lines = vec![section_heading(&title, theme)];
     lines.extend(rows.iter().map(|(lhs, rhs)| help_row(lhs, rhs, theme)));
@@ -174,11 +173,12 @@ fn render_quick_switcher(
     let nav = t!("help.nav");
     let open = t!("help.open");
     let cancel = t!("switcher.cancel");
-    let footer = build_help_bar_line(
+    render_modal_footer(
+        frame,
+        chunks[3],
         &[("↑/↓", &nav), ("↵", &open), ("Esc", &cancel)],
-        &state.theme,
+        state,
     );
-    frame.render_widget(Paragraph::new(footer), chunks[3]);
 }
 
 fn render_switcher_input(frame: &mut Frame<'_>, area: Rect, query: &str, theme: &Theme) {
