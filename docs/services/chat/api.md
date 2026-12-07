@@ -1,0 +1,148 @@
+# Infomaniak kChat API & Real-Time Protocol Specification
+
+Standalone technical reference for `kerm-chat-api` and `kerm-chat-rt`.
+
+Infomaniak kChat is a **Mattermost v10.5.0 frontend fork** running on a **custom Infomaniak PHP/Laravel backend**. Standard Mattermost clients do not work against it without handling the divergences documented below.
+
+---
+
+## 1. Authentication
+
+All HTTP requests authenticate via a Bearer token:
+
+```http
+Authorization: Bearer <KERM_API_TOKEN>
+```
+
+- Validate tokens before transport: reject CR (`\r`), LF (`\n`), and NUL (`\0`) bytes, trim outer whitespace, and require non-empty visible ASCII.
+- Never log, format in `Debug`, or embed tokens in error messages.
+
+---
+
+## 2. Two-Tier Host Routing
+
+| Scope | Base Origin | Usage |
+| --- | --- | --- |
+| **Root discovery** | `https://kchat.infomaniak.com` | `GET /api/v4/users/me/servers` only |
+| **Workspace API** | `https://<subdomain>.kchat.infomaniak.com` | All other `/api/v4/*` endpoints and `POST /broadcasting/auth` |
+| **Real-time WS** | `wss://websocket.kchat.infomaniak.com` | Fixed canonical Pusher v7 WebSocket host (port 443) |
+
+### Input Validation Rules (Pre-Transport)
+
+- **`subdomain`**: Must match a valid DNS label `^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`, and must not be a reserved prefix (`api`, `broadcasting`).
+- **IDs (`team_id`, `channel_id`, `post_id`, `thread_id`, team-scoped `user_id`)**: 36-character UUIDs (not Mattermost's 26-character zbase32 IDs).
+- **Infomaniak Account User ID (`me.user_id`)**: Positive integer (used in `presence-user.<ikUserId>`).
+
+---
+
+## 3. Divergences from Stock Mattermost & PHP/Laravel Quirks
+
+1. **Raw JSON (no Infomaniak envelope):** Unlike `api.infomaniak.com` (`{ "result": "success", "data": ... }`), kChat returns top-level JSON directly.
+2. **Empty associative arrays as `[]`:** PHP/Laravel serializes empty maps as `[]` instead of `{}` on several object fields (`posts`, `props`, `embed.data`, `metadata.images`, `notify_props`, `last_viewed_at_times`). Deserializers must coerce empty JSON arrays `[]` to empty maps while rejecting non-empty arrays.
+3. **Integer booleans:** Presence/status `manual` fields may arrive as `boolean`, `0`, or `1` (reject other numbers, normalize to `bool`).
+4. **History truncation flag (`has_limitation`):** Paginated post responses include `has_limitation` (may be a `bool` or a PHP timestamp string) indicating kSuite plan history caps. Normalize to `bool`.
+5. **Channel unreads (`/unread` is `404`):** `GET /api/v4/users/me/channels/:id/unread` returns `404`. Derive unread & mention counts by combining:
+   - `GET /api/v4/users/me/teams/:teamId/channels` (`total_msg_count`, `total_msg_count_root`)
+   - `GET /api/v4/users/me/teams/:teamId/channels/members` (`msg_count`, `msg_count_root`, `mention_count_root`, `urgent_mention_count`, `last_viewed_at`)
+   - Optionally `GET /api/v4/users/me/teams/unread` (team totals) and `GET /api/v4/users/me/teams/:teamId/threads?extended=true&unread=true` (unread threads under Collapsed Reply Threads, which is `default_on` on kChat).
+6. **Public avatars:** `public_picture_url` points to `https://avatar.storage.infomaniak.com/...` (no authenticated proxy needed).
+7. **Built-in Infomaniak system emojis (11):** `:kchat:`, `:kmeet:`, `:calendar:`, `:chk:`, `:contacts:`, `:kdrive:`, `:ksuite:`, `:mail:`, `:kpaste:`, `:swisstransfer:`, `:tasks:` (served at `/static/emoji/:name.png`).
+8. **Rate limiting:** Parse `Retry-After` on HTTP `429` into typed `ApiError::RateLimited { retry_after_secs }` and coalesce real-time REST refreshes in the client runtime.
+
+---
+
+## 4. HTTP Endpoints
+
+### 4.1 Reads (v0.1 Core)
+
+| Operation | Host | Method & Path | Notes |
+| --- | --- | --- | --- |
+| List workspaces | Root | `GET /api/v4/users/me/servers?user=true&status=true` | Returns workspace `id` (team UUID), `name` (subdomain), `display_name`, `user_id`, `role`, `status`, `badges`. |
+| Current team user | Workspace | `GET /api/v4/users/me` | Returns team-scoped `id` (UUID) and Infomaniak `user_id` (int). |
+| Team unreads | Workspace | `GET /api/v4/users/me/teams/unread` | Team-level unread message & mention totals. |
+| Team channels | Workspace | `GET /api/v4/users/me/teams/:teamId/channels` | Public (`O`), private (`P`), DM (`D`), group DM (`G`). |
+| Channel memberships | Workspace | `GET /api/v4/users/me/teams/:teamId/channels/members` | Used with `channels` to compute unread/mention counts. |
+| Sidebar categories | Workspace | `GET /api/v4/users/me/teams/:teamId/channels/categories` | Favorites, channels, DMs, custom categories & ordering. |
+| Channel posts | Workspace | `GET /api/v4/channels/:channelId/posts` | Query: `before=<postId>`, `per_page=<n>`. Returns `{ order, posts, next_post_id, prev_post_id, has_limitation }`. |
+| Batch users | Workspace | `POST /api/v4/users/ids` | JSON body: `string[]` (team-scoped user UUIDs). |
+| Batch statuses | Workspace | `POST /api/v4/users/status/ids` | JSON body: `string[]` (user UUIDs). Returns `online`/`away`/`dnd`/`offline`. |
+| Own status | Workspace | `GET /api/v4/users/me/status` | Returns `{ user_id, status, manual, last_activity_at, dnd_end_time }`. |
+
+### 4.2 Reads (Post-MVP / M4)
+
+| Operation | Method & Path | Notes |
+| --- | --- | --- |
+| Post thread | `GET /api/v4/posts/:postId/thread` | Query: `per_page=<n>`. |
+| Download file | `GET /api/v4/files/:fileId` | Returns raw binary file bytes (`HTTP 200`, no redirect) with `Authorization: Bearer`. |
+| Unread threads | `GET /api/v4/users/me/teams/:teamId/threads?extended=true&unread=true` | Required for CRT unread thread badges. |
+| Custom emojis | `GET /api/v4/emoji?page=<n>&per_page=200` | Workspace custom emoji definitions. |
+| Search posts | `POST /api/v4/teams/:teamId/posts/search` | Global workspace search. |
+| Flagged posts | `GET /api/v4/users/me/posts/flagged` | Saved messages. |
+| Client config | `GET /api/v4/config/client?format=old` | Optional workspace feature flags (`WebsocketURL`, `CollapsedThreads`, `EnableCustomUserStatuses`, emoji/GIF flags). |
+| User preferences | `GET /api/v4/users/me/preferences` | Includes recent custom statuses under `category: "custom_status"`, `name: "recent_custom_statuses"`. |
+
+### 4.3 Writes
+
+| Operation | Method & Path | Body / Notes | Scope |
+| --- | --- | --- | --- |
+| Send post | `POST /api/v4/posts` | `{ channel_id, message, root_id?, file_ids?, props? }` (`message` may be `""` when `file_ids` is non-empty) | v0.1 |
+| Upload file | `POST /api/v4/files` | `multipart/form-data` (`channel_id`, `files`) → `{ file_infos: [FileInfo], client_ids }` (100 MB workspace max) | M4 |
+| Mark channel read | `POST /api/v4/channels/members/me/view` | `{ channel_id, prev_channel_id? }` | v0.1 |
+| Edit post | `PUT /api/v4/posts/:postId/patch` | `{ message }` → returns updated `Post` (`PUT /api/v4/posts/:postId` returns HTTP 405 on kChat) | M4 |
+| Delete post | `DELETE /api/v4/posts/:postId` | Returns `{ status: "OK" }` | M4 |
+| Add reaction | `POST /api/v4/reactions` | `{ user_id, post_id, emoji_name }` | M4 |
+| Remove reaction | `DELETE /api/v4/users/me/posts/:postId/reactions/:emojiName` | URL-encode `emojiName` | M4 |
+| Mark thread read | `PUT /api/v4/users/me/teams/:teamId/threads/:threadId/read/:timestampMs` | Returns full thread JSON whose nested `post.metadata` may contain PHP `""` placeholders instead of arrays; decode generically as JSON | M4 |
+| Update own status | `PUT /api/v4/users/me/status` | `{ user_id, status: "online"\|"away"\|"dnd"\|"offline" }` → returns `UserStatus` | M4 |
+| Set custom status | `PUT /api/v4/users/me/status/custom` | `{ emoji, text, duration?, expires_at? }` → `{ status: "OK" }` | M4 |
+| Clear custom status | `DELETE /api/v4/users/me/status/custom` | Returns `{ status: "OK" }` | M4 |
+
+---
+
+## 5. Real-Time Protocol (Pusher v7)
+
+kChat does **not** use `/api/v4/websocket`. It uses **Pusher Channels Protocol v7**:
+
+### 5.1 Connection & Handshake
+
+1. Open TLS WebSocket to:
+   ```text
+   wss://websocket.kchat.infomaniak.com/app/kchat-key?protocol=7&client=kerm-chat&version=0.1.0&flash=false
+   ```
+2. Server sends `pusher:connection_established` whose JSON `data` string contains `{ "socket_id": "<id>", "activity_timeout": <secs> }`.
+3. Keepalive: if no message arrives within `activity_timeout`, send `{ "event": "pusher:ping", "data": {} }` and expect `pusher:pong`; reconnect with bounded exponential backoff if unresponsive.
+
+### 5.2 Channel Authorization & Subscription
+
+For each active workspace:
+- `private-team.<teamId>`
+- `presence-teamUser.<teamUserId>` *(team-scoped `me.id` UUID)*
+- `presence-user.<ikUserId>` *(numeric Infomaniak `me.user_id`)*
+- `presence-channel.<channelId>` *(dynamically subscribed for the currently open channel to receive/send `client-user_typing` events wrapped in `{ action: "client-user_typing", seq, data: { channel_id, parent_id, user_id } }`)*
+
+To subscribe to a private/presence channel:
+1. Call `POST https://<subdomain>.kchat.infomaniak.com/broadcasting/auth` with `Authorization: Bearer <token>` and `Content-Type: application/x-www-form-urlencoded`:
+   ```text
+   socket_id=<socketId>&channel_name=<channelName>
+   ```
+2. Response JSON contains `{ "auth": "...", "channel_data"?: "...", "shared_secret"?: "..." }`.
+3. Send over WebSocket:
+   ```json
+   {
+     "event": "pusher:subscribe",
+     "data": {
+       "channel": "<channelName>",
+       "auth": "<auth>",
+       "channel_data": "<channel_data if present>"
+     }
+   }
+   ```
+4. Server replies with `pusher_internal:subscription_succeeded`.
+
+### 5.3 Upstream Event Taxonomy
+
+Note: Laravel/Pusher event names may carry a leading dot (e.g. `.posted` or `posted`); normalize by stripping a leading `.` and lowercasing. Ignore `pusher:*` and `pusher_internal:*` for domain dispatch.
+
+- **Post events:** `posted`, `post_edited`, `post_deleted`, `post_unread`, `ephemeral_message`, `reaction_added`, `reaction_removed`, `thread_updated`, `thread_read_changed`, `thread_follow_changed`
+- **Channel / membership events:** `channel_created`, `channel_deleted`, `channel_updated`, `channel_converted`, `channel_viewed`, `multiple_channels_viewed`, `channel_member_updated`, `channel_scheme_updated`, `direct_added`, `group_added`, `new_user`, `user_added`, `user_removed`, `added_to_team`, `leave_team`, `update_team`, `delete_team`, `sidebar_category_created`, `sidebar_category_updated`, `sidebar_category_deleted`, `sidebar_category_order_updated`, `emoji_added`, `preference_changed`, `preferences_changed`, `preferences_deleted`
+- **Presence / status events:** `status_change`, `user_updated`, `custom_status_changed`

@@ -1,17 +1,17 @@
 ---
 name: tui-design
-description: Design, review, and refine modern terminal user interfaces (TUIs) for kirck using Rust, Ratatui, Crossterm, and Charm-inspired frameless aesthetics. Use when designing new screens, modals, or interactions (threads, autocomplete, message actions, status pickers), reviewing TUI ergonomics and visual hierarchy, or troubleshooting Unicode width, colors, focus, mouse, or cross-terminal rendering.
+description: Design, review, and refine modern terminal user interfaces (TUIs) for kerm using Rust, Ratatui, Crossterm, and Charm-inspired frameless aesthetics. Use when designing new screens, modals, or interactions (threads, autocomplete, message actions, status pickers), reviewing TUI ergonomics and visual hierarchy, or troubleshooting Unicode width, colors, focus, mouse, or cross-terminal rendering.
 ---
 
-# TUI Design Skill (`kirck` — Ratatui + Charm)
+# TUI Design Skill (`kerm` — Ratatui + Charm)
 
-Act as a senior terminal product designer and Rust/Ratatui engineer. Every screen, modal, and micro-interaction in `kirck` should feel intentional, breathable, keyboard-first, and cross-terminal — like a flagship Charm/OpenCode TUI, never a cluttered debug console.
+Act as a senior terminal product designer and Rust/Ratatui engineer. Every screen, modal, and micro-interaction in `kerm` should feel intentional, breathable, keyboard-first, and cross-terminal — like a flagship Charm/OpenCode TUI, never a cluttered debug console.
 
-Adapted from curated references in `pageton/tui-design-skill`, stripped of non-Rust/non-Ratatui noise and aligned with `kirck`'s engineering guardrails (`AGENTS.md`).
+Adapted from curated references in `pageton/tui-design-skill`, stripped of non-Rust/non-Ratatui noise and aligned with `kerm`'s engineering guardrails (`AGENTS.md`).
 
 ---
 
-## `kirck` Context & Non-Negotiable Invariants
+## `kerm` Context & Non-Negotiable Invariants
 
 - **Stack:** Rust Edition 2024, `ratatui` 0.30, `crossterm` 0.29, `ratatui-textarea`, `tui-markdown`, `emojis`, TEA architecture (`state` → `ui` → `action` → `runtime`).
 - **Aesthetic direction:** 100% Charm (`charm.land` / Crush / OpenCode) — frameless open layout, subtle single dividers, generous whitespace, rounded centered modals (`Clear` + `BorderType::Rounded`) only for focused tasks, semantic `Theme` tokens (zero hardcoded colors), adaptive dark/light terminal support (`Color::Reset` base).
@@ -53,13 +53,13 @@ Load only the reference file(s) relevant to the current task — never load all 
 ## Workflows
 
 ### 1. Design / Spike a New View or Interaction
-1. Read `docs/ux-v0.1.md` and the 1–2 relevant `references/*.md` files.
+1. Read `docs/services/<svc>/ux.md` and the 1–2 relevant `references/*.md` files.
 2. Propose an ASCII mockup at **80×24** and **120×36** showing hierarchy, focus cues, keybindings, and empty/loading/error states.
 3. Call out tradeoffs (e.g. inline vs modal, focus transfer, mouse hit-targets) and align with the user **before** writing code.
 
-### 2. UX & Ergonomics Review of Existing `kirck` UI
+### 2. UX & Ergonomics Review of Existing `kerm` UI
 1. Read `references/review-checklist.md` plus `references/design-principles.md` (and `interaction-guide.md` if reviewing flows).
-2. Inspect `crates/kirck/src/ui.rs`, `crates/kirck/src/ui/*.rs`, `crates/kirck/src/theme.rs`, and `crates/kirck/src/action/{input,overlays,mouse}.rs`.
+2. Inspect `crates/core/kerm-tui/src/theme.rs`, `crates/apps/<app>/src/ui.rs`, `crates/apps/<app>/src/ui/*.rs`, and `crates/apps/<app>/src/action/{input,overlays,mouse}.rs`.
 3. Report concrete, prioritized findings (High / Medium / Polish) tied to exact files and lines — focusing on visual hierarchy, alignment, focus clarity, discoverability, Unicode width, and 80×24 ergonomics.
 4. Wait for user selection before implementing fixes.
 

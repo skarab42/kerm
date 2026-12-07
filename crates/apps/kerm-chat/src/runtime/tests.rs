@@ -1,0 +1,239 @@
+//! Unit and loopback tests for `kerm-chat` runtime guards, event mapping, and API task error routing.
+
+use std::{
+    collections::HashSet,
+    io::{Read, Write},
+    net::TcpListener,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    },
+    thread,
+    time::Duration,
+};
+
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use kerm_chat_api::{BearerToken, ChatClient, HostResolver, Subdomain, Url};
+use kerm_tui::ThemePreset;
+use tokio::{sync::mpsc, time::timeout};
+use uuid::Uuid;
+
+use super::{
+    InFlightGuard, LoopEvent, PostsRefreshCoalescer, RuntimeContext,
+    api_tasks::{
+        PostLoadParams, RefreshChannelsParams, spawn_load_posts, spawn_mark_viewed,
+        spawn_refresh_channels, spawn_refresh_statuses,
+    },
+    map_terminal_event,
+};
+use crate::{
+    action::Action,
+    config::{ConfigStore, UserConfig},
+    state::AppState,
+};
+
+fn spawn_counting_http_server(
+    response: &'static str,
+    delay: Duration,
+) -> Result<(Url, Arc<AtomicUsize>), std::io::Error> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let addr = listener.local_addr()?;
+    let hits = Arc::new(AtomicUsize::new(0));
+    let hits_bg = Arc::clone(&hits);
+
+    thread::spawn(move || {
+        while let Ok((mut stream, _)) = listener.accept() {
+            let mut buf = [0_u8; 2048];
+            let _ = stream.read(&mut buf);
+            hits_bg.fetch_add(1, Ordering::SeqCst);
+            if !delay.is_zero() {
+                thread::sleep(delay);
+            }
+            let _ = stream.write_all(response.as_bytes());
+            let _ = stream.flush();
+        }
+    });
+
+    let url = Url::parse(&format!("http://{addr}")).map_err(std::io::Error::other)?;
+    Ok((url, hits))
+}
+
+fn test_runtime_context(api: ChatClient, tx: mpsc::Sender<Action>) -> RuntimeContext {
+    RuntimeContext {
+        api: Some(api),
+        store: ConfigStore::new(),
+        user_config: UserConfig::default(),
+        tx,
+        realtime: None,
+        realtime_cmd_tx: None,
+        channels_refresh_in_flight: Arc::new(AtomicBool::new(false)),
+        statuses_refresh_in_flight: Arc::new(AtomicBool::new(false)),
+        posts_refresh: PostsRefreshCoalescer::default(),
+    }
+}
+
+fn make_api(url: Url) -> Result<ChatClient, kerm_chat_api::ApiError> {
+    let token = BearerToken::parse("ik_runtime_test_token")?;
+    let resolver = HostResolver::with_overrides(url.clone(), url);
+    ChatClient::with_resolver(&token, resolver)
+}
+
+#[test]
+fn in_flight_guard_coalesces_and_releases_on_drop() {
+    let flag = Arc::new(AtomicBool::new(false));
+    let g1 = InFlightGuard::try_acquire(&flag);
+    assert!(g1.is_some());
+    assert!(InFlightGuard::try_acquire(&flag).is_none());
+    drop(g1);
+    assert!(InFlightGuard::try_acquire(&flag).is_some());
+}
+
+#[test]
+fn map_terminal_event_ignores_key_release_and_forwards_press_and_repeat() {
+    let mut state = AppState::new(ThemePreset::Charm);
+    let mut release = KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE);
+    release.kind = KeyEventKind::Release;
+    assert!(matches!(
+        map_terminal_event(Some(Ok(Event::Key(release))), &mut state),
+        LoopEvent::Ignore
+    ));
+
+    let mut repeat = KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE);
+    repeat.kind = KeyEventKind::Repeat;
+    assert!(matches!(
+        map_terminal_event(Some(Ok(Event::Key(repeat))), &mut state),
+        LoopEvent::Action(Action::Key(_))
+    ));
+
+    let press = KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE);
+    assert!(matches!(
+        map_terminal_event(Some(Ok(Event::Key(press))), &mut state),
+        LoopEvent::Action(Action::Key(_))
+    ));
+}
+
+#[tokio::test]
+async fn background_tasks_route_401_unauthorized_to_auth_failed()
+-> Result<(), Box<dyn std::error::Error>> {
+    let body = r#"{"result":"error","error":{"code":"not_authorized","description":"Expired"}}"#;
+    let resp: &'static str = Box::leak(
+        format!(
+            "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+        .into_boxed_str(),
+    );
+    let (url, _) = spawn_counting_http_server(resp, Duration::ZERO)?;
+    let api = make_api(url)?;
+    let (tx, mut rx) = mpsc::channel(16);
+    let ctx = test_runtime_context(api, tx);
+    let sub = Subdomain::parse("acme")?;
+    let team_id = Uuid::from_u128(1);
+    let ch_id = Uuid::from_u128(2);
+    let post_id = Uuid::from_u128(3);
+
+    spawn_refresh_channels(
+        &ctx,
+        RefreshChannelsParams {
+            generation: 1,
+            subdomain: sub.clone(),
+            team_id,
+            me_id: None,
+        },
+        &HashSet::new(),
+    );
+    let act1 = timeout(Duration::from_secs(2), rx.recv()).await?;
+    assert!(matches!(act1, Some(Action::AuthFailed { .. })));
+
+    spawn_refresh_statuses(&ctx, 1, sub.clone(), vec![Uuid::from_u128(9)]);
+    let act2 = timeout(Duration::from_secs(2), rx.recv()).await?;
+    assert!(matches!(act2, Some(Action::AuthFailed { .. })));
+
+    spawn_mark_viewed(&ctx, sub, ch_id, post_id);
+    let act3 = timeout(Duration::from_secs(2), rx.recv()).await?;
+    let act4 = timeout(Duration::from_secs(2), rx.recv()).await?;
+    assert!(matches!(act3, Some(Action::MarkViewedFailed { .. })));
+    assert!(matches!(act4, Some(Action::AuthFailed { .. })));
+    Ok(())
+}
+
+#[tokio::test]
+async fn rapid_post_refresh_burst_coalesces_to_at_most_two_requests()
+-> Result<(), Box<dyn std::error::Error>> {
+    let body = r#"{"order":[],"posts":{},"next_post_id":"","prev_post_id":"","has_next":false}"#;
+    let resp: &'static str = Box::leak(
+        format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+        .into_boxed_str(),
+    );
+    let (url, hits) = spawn_counting_http_server(resp, Duration::from_millis(40))?;
+    let api = make_api(url)?;
+    let (tx, mut rx) = mpsc::channel(32);
+    let ctx = test_runtime_context(api, tx);
+    let sub = Subdomain::parse("acme")?;
+    let ch_id = Uuid::from_u128(42);
+    let known = HashSet::new();
+
+    for req_id in 1..=10_u64 {
+        spawn_load_posts(
+            &ctx,
+            PostLoadParams {
+                generation: 1,
+                subdomain: sub.clone(),
+                channel_id: ch_id,
+                request_id: req_id,
+                reset_scroll: false,
+            },
+            &known,
+        );
+    }
+
+    let mut received_ids = Vec::new();
+    let _ = timeout(Duration::from_secs(2), async {
+        while let Some(act) = rx.recv().await {
+            if let Action::ChannelPostsLoaded { request_id, .. } = act {
+                received_ids.push(request_id);
+                if request_id == 10 {
+                    break;
+                }
+            }
+        }
+    })
+    .await;
+
+    assert!(received_ids.contains(&10));
+    assert!(hits.load(Ordering::SeqCst) <= 2);
+    Ok(())
+}
+
+#[test]
+fn collect_chat_line_tails_preserves_rendered_header_and_messages_inside_draw()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    let ch: kerm_chat_api::models::channel::Channel = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"General","name":"general"}"#,
+    )?;
+    state.channels = vec![ch];
+    state.active_channel_id = Some(state.channels[0].id);
+    state.load_status = crate::state::LoadStatus::Ready;
+    state.rebuild_sidebar();
+
+    let backend = ratatui::backend::TestBackend::new(80, 24);
+    let mut terminal = ratatui::Terminal::new(backend)?;
+    let mut tails = Vec::new();
+    terminal.draw(|frame| {
+        crate::ui::draw(frame, &state);
+        super::collect_chat_line_tails(frame.buffer_mut(), &state, &mut tails);
+    })?;
+
+    let rect = state.layout.get().messages;
+    let header_tail = tails.iter().find(|&&(_, y)| y == rect.y).map(|&(x, _)| x);
+    assert!(
+        header_tail.is_some_and(|x| x > rect.x + 8),
+        "header tail must start past '# General', got {header_tail:?} (rect.x={})",
+        rect.x
+    );
+    Ok(())
+}

@@ -1,4 +1,4 @@
-# kirck — Engineering & Agent Guidelines
+# kerm — Engineering & Agent Guidelines
 
 Operational standards and architectural guardrails for developers and AI coding agents.
 
@@ -7,13 +7,13 @@ Operational standards and architectural guardrails for developers and AI coding 
 ## 1. Development Posture
 
 - **Pre-1.0 Active Development:** Zero backwards-compatibility constraints. Prefer clean refactors across all callers over compatibility shims, wrappers, or adapter glue.
-- **Reuse Over Reinvention:** Always adopt mature, well-maintained crates over hand-rolling solved problems (Markdown rendering, text areas, scroll views, emoji lookup, dates, HTTP/WS transport). Only build custom code for `kirck`'s actual domain (Infomaniak kChat quirks, Pusher v7 protocol glue, TUI state/UX).
+- **Reuse Over Reinvention:** Always adopt mature, well-maintained crates over hand-rolling solved problems (Markdown rendering, text areas, scroll views, emoji lookup, dates, HTTP/WS transport). Only build custom code for `kerm`'s actual domain (protocol quirks, Pusher v7 glue, TUI state/UX).
 - **KISS, DRY & SRP:** Keep production functions `<= 50` code lines (enforced via `clippy.toml`), cognitive complexity `<= 10`, arguments `<= 5`, and production files `<= 350` lines (excluding `#[cfg(test)]` blocks, which should move to `<module>/tests.rs` once a file grows). Split modules around coherent responsibilities rather than mechanical line-splitting.
-- **Continuous Documentation Hygiene (Mandatory):** Keep project knowledge in `docs/` with zero duplication across files. **Every feature, UX change, or architectural refactor must synchronize and prune `README.md` and `docs/` (`roadmap.md`, `ux-v0.1.md`, `architecture.md`, `kchat-api.md`) in the same task**—actively removing obsolete details, rewriting stale sections, and trimming noise rather than merely appending. Never duplicate Git commit history inside documentation; keep `docs/roadmap.md` focused on current state and remaining work.
+- **Continuous Documentation Hygiene (Mandatory):** Keep project knowledge in `docs/` with zero duplication across files. **Every feature, UX change, or architectural refactor must synchronize and prune `README.md` and `docs/` (`roadmap.md`, `architecture.md`, `docs/services/<svc>/{api.md,ux.md}`) in the same task**—actively removing obsolete details, rewriting stale sections, and trimming noise rather than merely appending. Never duplicate Git commit history inside documentation; keep `docs/roadmap.md` focused on current state and remaining work.
 - **Standalone Project:** All API contracts, protocol details, and fixtures must live inside this repository. Never depend on external local repositories at build, test, or runtime.
 - **Fix Lints Over Silencing:** Bare `#[allow(...)]` is denied. Any justified suppression must use `#[expect(<lint>, reason = "...")]`.
 - **Immutable Quality Guardrails:** Never relax lints, Clippy thresholds, `deny.toml` rules, or supply-chain cooldowns to make checks pass. Adapt the code to the standards.
-- **Token & Secret Hygiene:** Never log, print, serialize into error messages, or commit `IK_API_TOKEN`, `IK_AGENT_API_TOKEN`, or Pusher channel auth signatures. For live development/testing with a separate agent account, read `IK_AGENT_API_TOKEN` from the gitignored `.env.agent` file (never commit `.env.agent`).
+- **Token & Secret Hygiene:** Never log, print, serialize into error messages, or commit `KERM_API_TOKEN`, `KERM_*_API_TOKEN`, `IK_API_TOKEN`, `IK_AGENT_API_TOKEN`, or Pusher channel auth signatures. For live development/testing with a separate agent account, read `IK_AGENT_API_TOKEN` from the gitignored `.env.agent` file (never commit `.env.agent`).
 - **Git Staging Discipline:** Never run `git add`, `git reset`, or `git restore --staged` unless explicitly instructed by the user.
 
 ---
@@ -25,7 +25,7 @@ Operational standards and architectural guardrails for developers and AI coding 
 - **Modern Module Layout:** Use `module.rs` + `module/submodule.rs`. Legacy `mod.rs` files are forbidden (`clippy::mod_module_files = "deny"`).
 - **`lib.rs` Hygiene:** Keep `lib.rs` limited to crate docs, module declarations, and intentional public re-exports—no business logic.
 - **Zero Panics in Production:** `unwrap_used`, `expect_used`, `panic`, `todo`, and `unimplemented` are denied workspace-wide. Use `thiserror` in libraries and `color-eyre` in the binary.
-- **Internationalization (i18n):** Libraries (`kchat-api`, `kchat-realtime`) are strictly locale-agnostic. In `crates/kirck`, never hardcode user-facing strings—all UI copy, command help, status text, and user-facing errors must use `rust_i18n::t!(...)` with keys kept in sync across `crates/kirck/locales/en.toml` and `fr.toml`.
+- **Internationalization (i18n):** Libraries (`crates/core/*`, `crates/services/*`) are strictly locale-agnostic. In `crates/apps/*`, never hardcode user-facing strings—all UI copy, command help, status text, and user-facing errors must use `rust_i18n::t!(...)` with keys kept in sync across `locales/en.toml` and `locales/fr.toml`.
 - **Logging in TUI:** Never write logs to `stdout`/`stderr` while the alternate screen is active; route `tracing` output to a log file via `tracing-appender`.
 
 ---
@@ -53,6 +53,6 @@ Consult only the document relevant to your current task:
 | Scope | Document |
 | --- | --- |
 | Current progress & next milestones | [`docs/roadmap.md`](docs/roadmap.md) |
-| Workspace crates, TEA architecture & crate choices | [`docs/architecture.md`](docs/architecture.md) |
-| Infomaniak kChat REST API & Pusher v7 protocol | [`docs/kchat-api.md`](docs/kchat-api.md) |
-| TUI layout, commands, keybindings & themes | [`docs/ux-v0.1.md`](docs/ux-v0.1.md) |
+| Workspace layers, TEA architecture & adding TUIs | [`docs/architecture.md`](docs/architecture.md) |
+| Chat REST API & Pusher v7 protocol | [`docs/services/chat/api.md`](docs/services/chat/api.md) |
+| `kerm-chat` layout, commands, keybindings & themes | [`docs/services/chat/ux.md`](docs/services/chat/ux.md) |

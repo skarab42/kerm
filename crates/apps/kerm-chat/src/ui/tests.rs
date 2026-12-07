@@ -1,0 +1,811 @@
+//! `TestBackend` rendering tests for the `kerm-chat` TUI.
+
+use kerm_chat_api::models::{channel::Channel, post::Post};
+use kerm_tui::ThemePreset;
+use ratatui::{Terminal, backend::TestBackend};
+use uuid::Uuid;
+
+use super::draw;
+use crate::state::{AppState, FocusPane, LoadStatus, Overlay, PaginationState, QuickSwitcherState};
+
+fn render_to_string(
+    state: &AppState,
+    width: u16,
+    height: u16,
+) -> Result<String, std::convert::Infallible> {
+    let backend = TestBackend::new(width, height);
+    let mut terminal = Terminal::new(backend)?;
+    terminal.draw(|frame| draw(frame, state))?;
+    Ok((0..height)
+        .map(|y| {
+            (0..width)
+                .map(|x| terminal.backend().buffer()[(x, y)].symbol())
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("\n"))
+}
+
+fn make_post(
+    id: u128,
+    channel_id: Uuid,
+    message: &str,
+    create_at: u64,
+) -> Result<Post, serde_json::Error> {
+    let json = serde_json::json!({
+        "id": Uuid::from_u128(id),
+        "channel_id": channel_id,
+        "user_id": Uuid::from_u128(99),
+        "message": message,
+        "create_at": create_at,
+    });
+    serde_json::from_value(json)
+}
+
+#[test]
+fn wrapped_messages_keep_newest_tail_visible_and_strip_ansi_escapes()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    let ch: Channel = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"general\u001b[2J","name":"general"}"#,
+    )?;
+    let ch_id = ch.id;
+    state.channels = vec![ch];
+    state.active_channel_id = Some(ch_id);
+    state.load_status = LoadStatus::Ready;
+    state.rebuild_sidebar();
+
+    let long_body = "word ".repeat(45);
+    state.posts = vec![
+        make_post(1, ch_id, &long_body, 1_765_026_000_000)?,
+        make_post(2, ch_id, &long_body, 1_765_026_010_000)?,
+        make_post(3, ch_id, &long_body, 1_765_026_020_000)?,
+        make_post(
+            4,
+            ch_id,
+            &format!("\x1b]52;c;ZGF0YQ==\x07{long_body}FINAL_TAIL_MARKER"),
+            1_765_026_030_000,
+        )?,
+    ];
+    state.posts_revision = 2;
+
+    let out = render_to_string(&state, 80, 24)?;
+    assert!(out.contains("FINAL_TAIL_MARKER"));
+    assert!(!out.contains('\x1b'));
+    assert!(!out.contains('\x07'));
+    assert!(state.last_max_scroll.get() > 0);
+    Ok(())
+}
+
+#[test]
+fn error_toast_wraps_and_help_bar_is_pane_aware_on_80x24() -> Result<(), Box<dyn std::error::Error>>
+{
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.graphics_protocol = crate::attachments::GraphicsProtocol::Halfblocks;
+    state.load_status = LoadStatus::Ready;
+    state.set_error("Network error: unable to reach kchat.infomaniak.com.".to_owned());
+    state.focus = FocusPane::Sidebar;
+
+    let out = render_to_string(&state, 80, 24)?;
+    assert!(out.contains("kchat.infomaniak.com"));
+    assert!(out.contains("[Esc]"));
+    assert!(out.contains("Ctrl+K"));
+    assert!(out.contains("Ctrl+C"));
+    assert!(out.contains("↑/↓"));
+    assert!(out.contains("/?"));
+    assert!(!out.contains("Shift+↵"));
+    Ok(())
+}
+
+#[test]
+fn help_and_quick_switcher_modals_render_cleanly_on_80x24() -> Result<(), Box<dyn std::error::Error>>
+{
+    let mut state = AppState::new(ThemePreset::Charm);
+    let ch: Channel = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"General","name":"general"}"#,
+    )?;
+    state.channels = vec![ch];
+    state.load_status = LoadStatus::Ready;
+    state.rebuild_sidebar();
+
+    state.overlay = Overlay::Help;
+    let help_out = render_to_string(&state, 80, 24)?;
+    assert!(help_out.contains("/join"));
+    assert!(help_out.contains("Ctrl+K"));
+
+    state.overlay = Overlay::QuickSwitcher(QuickSwitcherState {
+        query: "gen".to_owned(),
+        selected: 0,
+    });
+    let sw_out = render_to_string(&state, 80, 24)?;
+    assert!(sw_out.contains("Quick Switcher"));
+    assert!(sw_out.contains("General"));
+
+    state.overlay = Overlay::ThemePicker(crate::state::ThemePickerState::open(ThemePreset::Charm));
+    let theme_out = render_to_string(&state, 80, 24)?;
+    assert!(theme_out.contains("charm"));
+    assert!(theme_out.contains("tokyo"));
+    assert!(theme_out.contains("retro"));
+
+    state.overlay = Overlay::StatusPicker(crate::state::StatusPickerState::open(None));
+    let status_out = render_to_string(&state, 80, 24)?;
+    assert!(status_out.contains("●"));
+    assert!(status_out.contains("◐"));
+    assert!(status_out.contains("○"));
+    Ok(())
+}
+
+#[test]
+fn messages_focus_highlights_header_rule() -> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    let ch: Channel = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"General","name":"general"}"#,
+    )?;
+    let ch_id = ch.id;
+    state.channels = vec![ch];
+    state.active_channel_id = Some(ch_id);
+    state.load_status = LoadStatus::Ready;
+    state.rebuild_sidebar();
+    state.posts = vec![make_post(1, ch_id, "hello", 1_765_026_000_000)?];
+    state.posts_revision = 2;
+
+    state.focus = FocusPane::Messages;
+    let out = render_to_string(&state, 80, 24)?;
+    assert!(out.contains('━'));
+    Ok(())
+}
+
+#[test]
+fn top_stream_divider_shows_loading_older_and_plan_limit_when_exhausted()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    let ch: Channel = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"General","name":"general"}"#,
+    )?;
+    let ch_id = ch.id;
+    state.channels = vec![ch];
+    state.active_channel_id = Some(ch_id);
+    state.load_status = LoadStatus::Ready;
+    state.rebuild_sidebar();
+    state.posts = vec![make_post(1, ch_id, "hello", 1_765_026_000_000)?];
+
+    state.has_limitation = true;
+    state.pagination = PaginationState::Loading;
+    state.posts_revision = 2;
+    let loading_out = render_to_string(&state, 80, 24)?;
+    assert!(loading_out.contains("older") || loading_out.contains("précédents"));
+
+    state.pagination = PaginationState::Exhausted;
+    state.posts_revision = 3;
+    let limit_out = render_to_string(&state, 80, 24)?;
+    assert!(limit_out.contains("kSuite"));
+    Ok(())
+}
+
+#[test]
+fn composer_placeholder_and_slash_autocomplete_strip_escape_sequences()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    let ch: Channel = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"\u001b]52;c;ZGF0YQ==\u0007evil","name":"chan\u001b[2J"}"#,
+    )?;
+    state.active_channel_id = Some(ch.id);
+    state.channels = vec![ch];
+    state.load_status = LoadStatus::Ready;
+    state.rebuild_sidebar();
+    state.sync_composer_placeholder();
+
+    let out = render_to_string(&state, 80, 24)?;
+    assert!(!out.contains('\x1b'));
+    assert!(!out.contains('\x07'));
+
+    state.replace_composer_text("/join ");
+    let completions = state.slash_completions();
+    assert_eq!(completions.len(), 1);
+    assert!(completions.iter().all(|c| !c.insert.contains('\x1b')));
+    Ok(())
+}
+
+#[test]
+fn help_modal_fits_all_commands_on_80x24_in_en_and_fr() -> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.graphics_protocol = crate::attachments::GraphicsProtocol::Halfblocks;
+    state.load_status = LoadStatus::Ready;
+    state.overlay = Overlay::Help;
+
+    for locale in ["en", "fr"] {
+        let _guard = crate::i18n::TestLocaleGuard::set(locale);
+        let out = render_to_string(&state, 80, 24)?;
+        assert!(
+            out.contains("/help | /?"),
+            "missing /help in locale {locale}"
+        );
+        assert!(
+            out.contains("/quit | /q"),
+            "missing /quit in locale {locale}"
+        );
+        assert!(
+            out.contains("[Esc]"),
+            "missing close footer in locale {locale}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn sidebar_and_quick_switcher_preserve_badges_on_long_names_and_root_counts()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    let ch: Channel = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"engineering-announcements-very-long","name":"eng","total_msg_count":10,"total_msg_count_root":5}"#,
+    )?;
+    let member: kerm_chat_api::models::channel::ChannelMember = serde_json::from_str(
+        r#"{"channel_id":"550e8400-e29b-41d4-a716-446655440001","user_id":"550e8400-e29b-41d4-a716-446655440099","msg_count":10,"mention_count":0,"msg_count_root":2,"mention_count_root":3}"#,
+    )?;
+    state.members.insert(ch.id, member);
+    state.channels = vec![ch];
+    state.load_status = LoadStatus::Ready;
+    state.rebuild_sidebar();
+
+    let sidebar_out = render_to_string(&state, 80, 24)?;
+    assert!(sidebar_out.contains("@3"));
+
+    state.overlay = Overlay::QuickSwitcher(QuickSwitcherState::default());
+    let switcher_out = render_to_string(&state, 80, 24)?;
+    assert!(switcher_out.contains("@3"));
+    Ok(())
+}
+
+#[test]
+fn connection_status_uses_distinct_glyph_and_localized_label_when_offline_or_reconnecting()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.graphics_protocol = crate::attachments::GraphicsProtocol::Halfblocks;
+    state.load_status = LoadStatus::Ready;
+
+    state.connection_state = kerm_chat_rt::ConnectionState::Disconnected;
+    let offline_out = render_to_string(&state, 80, 24)?;
+    assert!(offline_out.contains('○'));
+    assert!(offline_out.contains("Offline") || offline_out.contains("Hors ligne"));
+
+    state.connection_state = kerm_chat_rt::ConnectionState::Reconnecting {
+        attempt: 2,
+        delay_secs: 4,
+    };
+    let reconn_out = render_to_string(&state, 80, 24)?;
+    assert!(reconn_out.contains('◐'));
+    assert!(reconn_out.contains("#2"));
+    Ok(())
+}
+
+#[test]
+fn inserting_missing_author_invalidates_render_cache() -> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    let ch: Channel = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"General","name":"general"}"#,
+    )?;
+    let ch_id = ch.id;
+    state.channels = vec![ch];
+    state.active_channel_id = Some(ch_id);
+    state.load_status = LoadStatus::Ready;
+    state.rebuild_sidebar();
+    state.posts = vec![make_post(1, ch_id, "hello", 1_765_026_000_000)?];
+    state.posts_revision = 2;
+
+    let before = render_to_string(&state, 80, 24)?;
+    assert!(!before.contains("Alice"));
+
+    let alice: kerm_chat_api::models::user::User = serde_json::from_str(
+        r#"{"id":"00000000-0000-0000-0000-000000000063","username":"alice","nickname":"Alice"}"#,
+    )?;
+    state.insert_users([alice]);
+
+    let after = render_to_string(&state, 80, 24)?;
+    assert!(after.contains("Alice"));
+    Ok(())
+}
+
+#[test]
+fn small_terminal_shows_resize_notice_in_en_and_fr() -> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.graphics_protocol = crate::attachments::GraphicsProtocol::Halfblocks;
+    state.load_status = LoadStatus::Ready;
+
+    for (locale, expected) in [("en", "Terminal too small"), ("fr", "Terminal trop petit")] {
+        let _guard = crate::i18n::TestLocaleGuard::set(locale);
+        let out = render_to_string(&state, 40, 10)?;
+        assert!(
+            out.contains(expected),
+            "expected '{expected}' for locale {locale}"
+        );
+        assert!(out.contains("60×16"));
+    }
+    Ok(())
+}
+
+#[test]
+fn transient_typing_banner_and_completions_never_shift_stream_height()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.graphics_protocol = crate::attachments::GraphicsProtocol::Halfblocks;
+    state.load_status = LoadStatus::Ready;
+
+    let _ = render_to_string(&state, 80, 24)?;
+    let baseline = state.layout.get().messages;
+
+    state
+        .typing_users
+        .insert(Uuid::from_u128(1), std::time::Instant::now());
+    let _ = render_to_string(&state, 80, 24)?;
+    assert_eq!(state.layout.get().messages, baseline);
+
+    state.set_error("Network error: unable to reach kchat.infomaniak.com.".to_owned());
+    let _ = render_to_string(&state, 80, 24)?;
+    assert_eq!(state.layout.get().messages, baseline);
+
+    state.replace_composer_text("/th");
+    let _ = render_to_string(&state, 80, 24)?;
+    assert_eq!(state.layout.get().messages, baseline);
+    Ok(())
+}
+
+#[test]
+fn scroll_badge_truncated_topic_and_help_cue_render_cleanly_on_80x24()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    let ch: Channel = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"general","name":"general","header":"Very long channel topic that should be cleanly truncated with an ellipsis on narrow widths"}"#,
+    )?;
+    let ch_id = ch.id;
+    state.channels = vec![ch];
+    state.active_channel_id = Some(ch_id);
+    state.load_status = LoadStatus::Ready;
+    state.rebuild_sidebar();
+    state.scroll_from_bottom = 12;
+
+    let out = render_to_string(&state, 80, 24)?;
+    assert!(out.contains("↑ 12l · [End]"));
+    assert!(out.contains('…'));
+    assert!(out.contains("/?"));
+    Ok(())
+}
+
+#[test]
+fn status_strip_prioritizes_connection_and_presence_on_long_names()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    let server: kerm_chat_api::models::server::Server = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440010","team_id":"550e8400-e29b-41d4-a716-446655440000","display_name":"Super Long Enterprise Workspace Name","name":"super-long-ws"}"#,
+    )?;
+    let ch: Channel = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"engineering-architecture-discussions","name":"eng"}"#,
+    )?;
+    let me: kerm_chat_api::models::user::CurrentUser = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440099","user_id":42,"username":"alice","first_name":"Alice","last_name":""}"#,
+    )?;
+    state.servers = vec![server];
+    state.channels = vec![ch];
+    state.active_channel_id = Some(state.channels[0].id);
+    state.me = Some(me);
+    state.load_status = LoadStatus::Ready;
+    state.connection_state = kerm_chat_rt::ConnectionState::Reconnecting {
+        attempt: 3,
+        delay_secs: 8,
+    };
+    state.rebuild_sidebar();
+
+    let out = render_to_string(&state, 80, 24)?;
+    assert!(out.contains("#3"));
+    assert!(out.contains("alice"));
+    Ok(())
+}
+
+#[test]
+fn sidebar_inserts_spacer_between_sections_and_supports_light_theme_picker()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Light);
+    let public_ch: Channel = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"General","name":"general"}"#,
+    )?;
+    let dm_ch: Channel = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440002","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"D","display_name":"Alice","name":"alice"}"#,
+    )?;
+    state.channels = vec![public_ch, dm_ch];
+    state.load_status = LoadStatus::Ready;
+    state.rebuild_sidebar();
+
+    assert!(
+        state
+            .sidebar_rows
+            .iter()
+            .any(|row| matches!(row, crate::state::SidebarRow::Spacer))
+    );
+
+    state.overlay = Overlay::ThemePicker(crate::state::ThemePickerState::open(ThemePreset::Light));
+    let out = render_to_string(&state, 80, 24)?;
+    assert!(out.contains("light"));
+    Ok(())
+}
+
+#[test]
+fn composer_renders_ghost_text_and_workspace_picker_modal_renders_cleanly()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    let server: kerm_chat_api::models::server::Server = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440010","team_id":"550e8400-e29b-41d4-a716-446655440000","display_name":"Acme Corp","name":"acme"}"#,
+    )?;
+    state.servers = vec![server];
+    state.load_status = LoadStatus::Ready;
+    state.replace_composer_text("/th");
+
+    let ghost_out = render_to_string(&state, 80, 24)?;
+    assert!(ghost_out.contains("/th"));
+    assert!(ghost_out.contains("eme"));
+
+    state.overlay = Overlay::WorkspacePicker(crate::state::WorkspacePickerState { selected: 0 });
+    let ws_out = render_to_string(&state, 80, 24)?;
+    assert!(ws_out.contains("Acme Corp"));
+    assert!(ws_out.contains("acme"));
+    Ok(())
+}
+
+#[test]
+fn post_renders_edited_tag_grouped_reactions_and_selection_bar()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    let ch: Channel = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"General","name":"general"}"#,
+    )?;
+    let ch_id = ch.id;
+    let post: Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(501),
+        "channel_id": ch_id,
+        "user_id": Uuid::from_u128(99),
+        "message": "Ship it!",
+        "create_at": 1_765_026_000_000_u64,
+        "edit_at": 1_765_026_050_000_u64,
+        "metadata": {
+            "reactions": [
+                { "user_id": Uuid::from_u128(99), "post_id": Uuid::from_u128(501), "emoji_name": "rocket" },
+                { "user_id": Uuid::from_u128(100), "post_id": Uuid::from_u128(501), "emoji_name": "rocket" }
+            ]
+        }
+    }))?;
+    state.channels = vec![ch];
+    state.active_channel_id = Some(ch_id);
+    state.load_status = LoadStatus::Ready;
+    state.rebuild_sidebar();
+    state.selected_post_id = Some(post.id);
+    state.focus = FocusPane::Messages;
+    state.posts = vec![post];
+    state.posts_revision = 2;
+
+    let out = render_to_string(&state, 80, 24)?;
+    assert!(out.contains("(edited)") || out.contains("(édité)"));
+    assert!(out.contains('🚀'));
+    assert!(out.contains('2'));
+    assert!(out.contains("┃"));
+    Ok(())
+}
+
+#[test]
+fn grouped_edited_post_keeps_edited_tag_without_layout_shift_or_header_artifacts()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    let ch: Channel = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"P","display_name":"Secret","name":"secret"}"#,
+    )?;
+    let ch_id = ch.id;
+    let p1 = make_post(601, ch_id, "First :heart: msg", 1_765_026_000_000)?;
+    let p2: Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(602),
+        "channel_id": ch_id,
+        "user_id": Uuid::from_u128(99),
+        "message": "Grouped edited msg",
+        "create_at": 1_765_026_010_000_u64,
+        "edit_at": 1_765_026_020_000_u64,
+    }))?;
+    state.channels = vec![ch];
+    state.active_channel_id = Some(ch_id);
+    state.load_status = LoadStatus::Ready;
+    state.rebuild_sidebar();
+    state.posts = vec![p1, p2.clone()];
+    state.posts_revision = 2;
+
+    let backend = TestBackend::new(80, 24);
+    let mut terminal = Terminal::new(backend)?;
+    terminal.draw(|frame| draw(frame, &state))?;
+    let baseline_lines = state.render_cache.borrow().total_lines;
+
+    // Selecting the grouped edited post must NOT shift total_lines and must still show (edited)
+    state.focus = FocusPane::Messages;
+    state.selected_post_id = Some(p2.id);
+    state.scroll_from_bottom = 5;
+    terminal.draw(|frame| draw(frame, &state))?;
+    assert_eq!(state.render_cache.borrow().total_lines, baseline_lines);
+
+    // Scrolling back to 0 must cleanly remove the [End] badge from row 0 without stray ']'
+    state.scroll_from_bottom = 0;
+    terminal.draw(|frame| draw(frame, &state))?;
+    let buf = terminal.backend().buffer();
+    let row0: String = (0..80).map(|x| buf[(x, 0)].symbol()).collect();
+    assert!(!row0.contains(']'), "stray ']' left in header: {row0}");
+    let full: String = (0..24)
+        .map(|y| (0..80).map(|x| buf[(x, y)].symbol()).collect::<String>())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(full.contains("(edited)") || full.contains("(édité)"));
+    assert!(!full.contains('\u{fe0f}'));
+    Ok(())
+}
+
+#[test]
+fn editing_banner_and_delete_confirm_modal_render_cleanly_on_80x24()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.graphics_protocol = crate::attachments::GraphicsProtocol::Halfblocks;
+    state.load_status = LoadStatus::Ready;
+    state.editing_post = Some(crate::state::EditingPost {
+        post_id: Uuid::from_u128(1),
+        channel_id: Uuid::from_u128(2),
+        in_thread: false,
+    });
+
+    let edit_out = render_to_string(&state, 80, 24)?;
+    assert!(edit_out.contains('✎'));
+
+    state.overlay = Overlay::DeleteConfirm(crate::state::DeleteConfirmState {
+        post_id: Uuid::from_u128(1),
+        channel_id: Uuid::from_u128(2),
+        preview: "Hello world message to delete".to_owned(),
+    });
+    let del_out = render_to_string(&state, 80, 24)?;
+    assert!(del_out.contains("Hello world message to delete"));
+    assert!(del_out.contains("[Esc]"));
+    Ok(())
+}
+
+#[test]
+fn reaction_picker_modal_renders_presets_and_filtered_emojis_on_80x24()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.graphics_protocol = crate::attachments::GraphicsProtocol::Halfblocks;
+    state.load_status = LoadStatus::Ready;
+    state.overlay = Overlay::ReactionPicker(crate::state::ReactionPickerState {
+        post_id: Uuid::from_u128(1),
+        query: "rocket".to_owned(),
+        selected: 0,
+    });
+
+    let out = render_to_string(&state, 80, 24)?;
+    assert!(out.contains(":rocket:"));
+    assert!(out.contains('🚀'));
+    Ok(())
+}
+
+#[test]
+fn thread_panel_renders_split_on_wide_and_dedicated_on_narrow()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.graphics_protocol = crate::attachments::GraphicsProtocol::Halfblocks;
+    state.load_status = LoadStatus::Ready;
+    let ch_id = Uuid::from_u128(10);
+    let author_id = Uuid::from_u128(11);
+    let root: Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(20), "channel_id": ch_id, "user_id": author_id,
+        "message": "channel root message", "create_at": 1_700_000_000_000_u64,
+    }))?;
+    let reply: Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(21), "channel_id": ch_id, "user_id": author_id,
+        "root_id": root.id, "message": "threaded reply body", "create_at": 1_700_000_005_000_u64,
+    }))?;
+    state.active_channel_id = Some(ch_id);
+    state.posts = vec![root.clone()];
+    let req_id = state.open_thread(ch_id, root.clone());
+    let mut map = std::collections::BTreeMap::new();
+    map.insert(root.id, root.clone());
+    map.insert(reply.id, reply.clone());
+    state.apply_thread_posts(crate::state::LoadedThreadPage {
+        channel_id: ch_id,
+        root_post_id: root.id,
+        request_id: req_id,
+        is_older_page: false,
+        posts: kerm_chat_api::models::post::PostList {
+            order: vec![reply.id, root.id],
+            posts: map,
+            next_post_id: None,
+            prev_post_id: None,
+            has_next: false,
+            has_limitation: false,
+        },
+        users: Vec::new(),
+    });
+
+    // Wide terminal (>= 110 cols): split panel renders both channel and thread side-by-side.
+    let wide = render_to_string(&state, 120, 30)?;
+    assert!(wide.contains("channel root message"));
+    assert!(wide.contains("threaded reply body"));
+    assert!(wide.contains("↳"));
+
+    // Narrow terminal (< 110 cols): dedicated thread view with breadcrumb back hint.
+    let narrow = render_to_string(&state, 80, 24)?;
+    assert!(narrow.contains("←"));
+    assert!(narrow.contains("threaded reply body"));
+    Ok(())
+}
+
+#[test]
+fn wrapped_message_continuation_lines_preserve_left_gutter_bar()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.graphics_protocol = crate::attachments::GraphicsProtocol::Halfblocks;
+    state.load_status = LoadStatus::Ready;
+    let ch_id = Uuid::from_u128(10);
+    let root: Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(30), "channel_id": ch_id, "user_id": Uuid::from_u128(11),
+        "message": "ceci est une reponse tres longue dans un thread qui doit passer a la ligne proprement",
+        "create_at": 1_700_000_000_000_u64,
+    }))?;
+    state.active_channel_id = Some(ch_id);
+    state.posts = vec![root.clone()];
+    state.open_thread(ch_id, root);
+
+    let wide = render_to_string(&state, 110, 24)?;
+    let wrapped_line = wide
+        .lines()
+        .find(|line| line.contains("proprement"))
+        .ok_or("expected wrapped continuation line")?;
+    // Every continuation line inside the thread panel must still have its `▎` left gutter bar.
+    let thread_half = wrapped_line
+        .rsplit_once('┃')
+        .or_else(|| wrapped_line.rsplit_once('│'))
+        .map_or(wrapped_line, |(_, rhs)| rhs);
+    assert!(
+        thread_half.contains('▎'),
+        "expected gutter bar on wrapped continuation line: {thread_half:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn collapsed_sidebar_section_renders_chevron_count_and_unread_badge()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    let ch: Channel = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"General","name":"general","total_msg_count":10,"total_msg_count_root":10}"#,
+    )?;
+    let member: kerm_chat_api::models::channel::ChannelMember = serde_json::from_str(
+        r#"{"channel_id":"550e8400-e29b-41d4-a716-446655440001","user_id":"550e8400-e29b-41d4-a716-446655440099","msg_count":8,"msg_count_root":8,"mention_count":2,"mention_count_root":2}"#,
+    )?;
+    state.channels = vec![ch];
+    state.members.insert(member.channel_id, member);
+    state.load_status = LoadStatus::Ready;
+    state.seed_collapsed_sections(vec!["channels".to_owned()]);
+    state.rebuild_sidebar();
+
+    let out = render_to_string(&state, 80, 24)?;
+    assert!(out.contains('▸'));
+    assert!(out.contains("(1)"));
+    assert!(out.contains("@2"));
+    assert!(!out.contains("General"));
+    Ok(())
+}
+
+#[test]
+fn custom_status_renders_in_status_strip_and_status_picker()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.graphics_protocol = crate::attachments::GraphicsProtocol::Halfblocks;
+    state.load_status = LoadStatus::Ready;
+    state.me = Some(serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440099","user_id":1,"username":"alice","props":{"customStatus":{"emoji":"rocket","text":"Deep work"}}}"#,
+    )?);
+    state.my_custom_status = state
+        .me
+        .as_ref()
+        .and_then(kerm_chat_api::models::user::CurrentUser::custom_status);
+
+    let strip_out = render_to_string(&state, 120, 24)?;
+    assert!(strip_out.contains('🚀'));
+    assert!(strip_out.contains("Deep work"));
+
+    state.overlay = Overlay::StatusPicker(crate::state::StatusPickerState::open(None));
+    let picker_out = render_to_string(&state, 80, 24)?;
+    assert!(picker_out.contains("Deep work"));
+    assert!(picker_out.contains("[x]"));
+    Ok(())
+}
+
+#[test]
+fn pending_attachment_chip_renders_in_transient_slot_without_shifting_layout()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.graphics_protocol = crate::attachments::GraphicsProtocol::Halfblocks;
+    state.load_status = LoadStatus::Ready;
+    state
+        .pending_attachments
+        .push(crate::attachments::PendingAttachment::from_bytes(
+            "capture.png".to_owned(),
+            vec![0_u8; 2048],
+        ));
+
+    let out = render_to_string(&state, 80, 24)?;
+    assert!(out.contains("capture.png"));
+    assert!(out.contains("[Esc]"));
+    Ok(())
+}
+
+#[test]
+fn opengraph_embed_card_and_media_help_hints_render_on_selected_post()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.graphics_protocol = crate::attachments::GraphicsProtocol::Halfblocks;
+    state.load_status = LoadStatus::Ready;
+    let ch_id = Uuid::from_u128(1);
+    let post: Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(601),
+        "channel_id": ch_id,
+        "user_id": Uuid::from_u128(2),
+        "message": "Check https://github.com/ratatui/ratatui",
+        "create_at": 1_700_000_000_000_u64,
+        "metadata": {
+            "files": [{ "id": "f-1", "name": "banner.png", "size": 2048, "mime_type": "image/png" }],
+            "embeds": [{ "type": "opengraph", "url": "https://github.com/ratatui/ratatui", "data": { "title": "GitHub - ratatui/ratatui", "site_name": "GitHub", "images": [{ "url": "https://example.com/card.png" }] } }]
+        }
+    }))?;
+    state.active_channel_id = Some(ch_id);
+    state.selected_post_id = Some(post.id);
+    state.posts = vec![post];
+    state.posts_revision = 2;
+    state.focus = FocusPane::Messages;
+
+    let out = render_to_string(&state, 120, 24)?;
+    assert!(out.contains("banner.png"));
+    assert!(out.contains("GitHub - ratatui/ratatui"));
+    assert!(out.contains("o Open") || out.contains("o Ouvrir"));
+    assert!(out.contains("s Save") || out.contains("s Sauver"));
+    Ok(())
+}
+
+#[test]
+fn media_preview_modal_and_custom_emoji_search_render_cleanly()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.graphics_protocol = crate::attachments::GraphicsProtocol::Halfblocks;
+    state.load_status = LoadStatus::Ready;
+    state
+        .custom_emojis
+        .push(kerm_chat_api::models::emoji::CustomEmoji {
+            id: "em-1".to_owned(),
+            name: "partyparrot".to_owned(),
+        });
+
+    let found =
+        super::reaction_picker::filtered_reactions_for_post("party", &[], &state.custom_emojis);
+    assert!(found.iter().any(|c| c.shortcode == "partyparrot"));
+
+    let frame = crate::attachments::RgbaFrame {
+        width: 4,
+        height: 4,
+        rgba: vec![200; 64],
+    };
+    state.overlay = Overlay::MediaPreview(Box::new(crate::state::MediaPreviewState {
+        request_id: 1,
+        title: "anim.gif".to_owned(),
+        subtitle: "1 KB".to_owned(),
+        content: crate::state::MediaPreviewContent::Image {
+            frames: vec![frame.clone(), frame],
+            frame_idx: 0,
+            width: 4,
+            height: 4,
+        },
+        open_file: Some(("f-1".to_owned(), "anim.gif".to_owned())),
+        open_url: None,
+    }));
+
+    let out = render_to_string(&state, 80, 24)?;
+    assert!(out.contains("anim.gif"));
+    assert!(out.contains("4×4"));
+    assert!(out.contains('▀'));
+    Ok(())
+}

@@ -1,0 +1,247 @@
+//! Safe OS launcher, Downloads file saving, and post URL/media extraction helpers.
+
+use std::{
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+use kerm_chat_api::models::post::{FileInfo, Post};
+use rust_i18n::t;
+
+/// Returns the first attached [`FileInfo`] on `post`, if any.
+#[must_use]
+pub(crate) fn first_post_file(post: &Post) -> Option<&FileInfo> {
+    post.metadata.as_ref().and_then(|meta| meta.files.first())
+}
+
+/// Extracts the first `http://` or `https://` URL from `post`'s embeds or message text.
+#[must_use]
+pub(crate) fn extract_post_url(post: &Post) -> Option<String> {
+    if let Some(meta) = &post.metadata {
+        for embed in &meta.embeds {
+            if let Some(url) = embed.url.as_deref().filter(|u| is_http_url(u)) {
+                return Some(url.to_owned());
+            }
+        }
+    }
+    extract_first_http_url(&post.message)
+}
+
+/// Returns `true` if `post` has at least one downloadable file attachment or openable HTTP link.
+#[must_use]
+pub(crate) fn post_has_openable(post: &Post) -> bool {
+    first_post_file(post).is_some() || extract_post_url(post).is_some()
+}
+
+/// Returns `(title, image_url, page_url)` for the first `OpenGraph` embed with a thumbnail image.
+#[must_use]
+pub(crate) fn extract_embed_thumbnail(post: &Post) -> Option<(String, String, Option<String>)> {
+    let meta = post.metadata.as_ref()?;
+    for embed in &meta.embeds {
+        let Some(img_url) = embed
+            .data
+            .get("images")
+            .and_then(serde_json::Value::as_array)
+            .and_then(|arr| arr.first())
+            .and_then(|v| v.get("url"))
+            .and_then(serde_json::Value::as_str)
+            .filter(|u| is_http_url(u))
+        else {
+            continue;
+        };
+        let title = embed
+            .data
+            .get("title")
+            .and_then(serde_json::Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("Preview")
+            .to_owned();
+        let page_url = embed.url.clone().filter(|u| is_http_url(u));
+        return Some((title, img_url.to_owned(), page_url));
+    }
+    None
+}
+
+/// Returns `true` if `file` is a supported raster image (PNG, JPEG, or GIF).
+#[must_use]
+pub(crate) fn is_image_file(file: &FileInfo) -> bool {
+    let mime = file.mime_type.as_deref().unwrap_or_default();
+    if matches!(mime, "image/png" | "image/jpeg" | "image/jpg" | "image/gif") {
+        return true;
+    }
+    Path::new(&file.name).extension().is_some_and(|ext| {
+        ext.eq_ignore_ascii_case("png")
+            || ext.eq_ignore_ascii_case("jpg")
+            || ext.eq_ignore_ascii_case("jpeg")
+            || ext.eq_ignore_ascii_case("gif")
+    })
+}
+
+/// Returns `true` if `file` is a UTF-8 text or Markdown document suitable for in-TUI text preview.
+#[must_use]
+pub(crate) fn is_text_file(file: &FileInfo) -> bool {
+    let mime = file.mime_type.as_deref().unwrap_or_default();
+    if mime.starts_with("text/") || mime == "application/json" || mime == "application/toml" {
+        return true;
+    }
+    Path::new(&file.name).extension().is_some_and(|ext| {
+        [
+            "md", "txt", "json", "toml", "yaml", "yml", "log", "rs", "py", "js", "ts",
+        ]
+        .iter()
+        .any(|wanted| ext.eq_ignore_ascii_case(wanted))
+    })
+}
+
+/// Returns `true` if `post` has a previewable file (image/GIF/text) or `OpenGraph` thumbnail.
+#[must_use]
+pub(crate) fn post_has_previewable(post: &Post) -> bool {
+    first_post_file(post).is_some_and(|f| is_image_file(f) || is_text_file(f))
+        || extract_embed_thumbnail(post).is_some()
+}
+
+/// Returns `true` if `url` starts with `http://` or `https://` and has no control characters.
+#[must_use]
+pub(crate) fn is_http_url(url: &str) -> bool {
+    (url.starts_with("https://") || url.starts_with("http://"))
+        && !url.chars().any(char::is_control)
+}
+
+/// Sanitizes a remote filename to a safe single-segment basename across Windows/macOS/Linux.
+#[must_use]
+pub(crate) fn sanitize_filename(raw: &str) -> String {
+    let base = raw
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or("attachment")
+        .trim();
+    let cleaned: String = base
+        .chars()
+        .filter(|c| {
+            !c.is_control() && !matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*')
+        })
+        .collect();
+    let trimmed = cleaned.trim_matches(['.', ' ']);
+    if trimmed.is_empty() {
+        "attachment".to_owned()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+/// Writes `bytes` into the user's Downloads directory (deduplicating collisions) and returns the path.
+pub(crate) fn save_bytes_to_downloads(filename: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+    let dir = resolve_downloads_dir();
+    std::fs::create_dir_all(&dir)
+        .map_err(|_| t!("media.save_failed", name = filename).into_owned())?;
+    let safe = sanitize_filename(filename);
+    let dest = unique_dest_path(&dir, &safe);
+    std::fs::write(&dest, bytes)
+        .map_err(|_| t!("media.save_failed", name = filename).into_owned())?;
+    Ok(dest)
+}
+
+/// Writes `bytes` into `<temp_dir>/kerm-open/<safe_filename>` and returns the path for OS opening.
+pub(crate) fn save_bytes_to_temp_open(filename: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+    let dir = std::env::temp_dir().join("kerm-open");
+    std::fs::create_dir_all(&dir)
+        .map_err(|_| t!("media.open_failed", name = filename).into_owned())?;
+    let safe = sanitize_filename(filename);
+    let dest = dir.join(safe);
+    std::fs::write(&dest, bytes)
+        .map_err(|_| t!("media.open_failed", name = filename).into_owned())?;
+    Ok(dest)
+}
+
+/// Launches a local file path or `http(s)://` URL in the OS default application without shell parsing.
+pub(crate) fn open_target_in_os(target: &str) -> Result<(), String> {
+    if target.trim().is_empty() || target.chars().any(char::is_control) {
+        return Err(t!("media.open_failed", name = target).into_owned());
+    }
+    spawn_os_open(target).map_err(|_| t!("media.open_failed", name = target).into_owned())
+}
+
+#[cfg(target_os = "windows")]
+fn spawn_os_open(target: &str) -> std::io::Result<()> {
+    Command::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "Start-Process -FilePath $env:KERM_OPEN_TARGET",
+        ])
+        .env("KERM_OPEN_TARGET", target)
+        .spawn()
+        .map(|_| ())
+}
+
+#[cfg(target_os = "macos")]
+fn spawn_os_open(target: &str) -> std::io::Result<()> {
+    Command::new("open").arg(target).spawn().map(|_| ())
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+fn spawn_os_open(target: &str) -> std::io::Result<()> {
+    Command::new("xdg-open").arg(target).spawn().map(|_| ())
+}
+
+fn resolve_downloads_dir() -> PathBuf {
+    directories::UserDirs::new()
+        .and_then(|u| u.download_dir().map(Path::to_path_buf))
+        .or_else(|| directories::UserDirs::new().map(|u| u.home_dir().to_path_buf()))
+        .unwrap_or_else(std::env::temp_dir)
+}
+
+fn unique_dest_path(dir: &Path, filename: &str) -> PathBuf {
+    let first = dir.join(filename);
+    if !first.exists() {
+        return first;
+    }
+    let path = Path::new(filename);
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or(filename);
+    let ext = path.extension().and_then(|e| e.to_str());
+    for n in 1..=999_u16 {
+        let candidate = match ext {
+            Some(e) if !e.is_empty() => dir.join(format!("{stem} ({n}).{e}")),
+            _ => dir.join(format!("{stem} ({n})")),
+        };
+        if !candidate.exists() {
+            return candidate;
+        }
+    }
+    first
+}
+
+fn extract_first_http_url(text: &str) -> Option<String> {
+    for token in text.split_whitespace() {
+        let cleaned = token.trim_matches(['<', '>', '(', ')', '[', ']']);
+        let url = cleaned.trim_end_matches(['.', ',', ';', ':', '!', '?']);
+        if is_http_url(url) {
+            return Some(url.to_owned());
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanitize_filename_strips_paths_and_reserved_chars() {
+        assert_eq!(sanitize_filename("../../evil/foo:bar*.png"), "foobar.png");
+        assert_eq!(sanitize_filename("..."), "attachment");
+    }
+
+    #[test]
+    fn extract_first_http_url_trims_punctuation() {
+        assert_eq!(
+            extract_first_http_url("Check https://github.com/ratatui/ratatui, cool!"),
+            Some("https://github.com/ratatui/ratatui".to_owned())
+        );
+        assert_eq!(extract_first_http_url("no links here"), None);
+    }
+}

@@ -1,0 +1,15 @@
+//! Pure HTTP client and domain types for the `kerm` chat service.
+
+pub mod client;
+pub mod error;
+pub mod hosts;
+pub mod models;
+pub mod quirks;
+pub mod validation;
+
+pub use client::{ChannelPostsQuery, ChatClient, ThreadPostsQuery};
+pub use error::ApiError;
+pub use hosts::HostResolver;
+pub use kerm_core::BearerToken;
+pub use url::Url;
+pub use validation::Subdomain;

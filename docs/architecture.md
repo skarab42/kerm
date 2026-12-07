@@ -1,87 +1,120 @@
-# kirck Architecture
+# kerm Architecture
 
-## 1. Workspace Layout
+## 1. 3-Layer Workspace Layout
 
-`kirck` is structured as a 3-crate Cargo workspace to enforce SRP, keep domain logic testable without a terminal, and minimize incremental rebuild times:
+`kerm` is organized as a scalable 3-layer Cargo workspace (`core` → `services` → `apps`) to enforce SRP, keep domain logic testable without a terminal, maximize code reuse across multiple TUIs, and minimize incremental rebuild times:
 
 ```text
-kirck/
-├── .cargo/config.toml        # global-min-publish-age = "7 days", cargo aliases
-├── .github/workflows/ci.yml  # Windows, macOS, and Linux verification matrix
-├── Cargo.toml                # workspace manifest, strict lints, shared dependencies
-├── clippy.toml               # complexity & function-length thresholds
-├── deny.toml                 # cargo-deny license, advisory & duplicate checks
-├── rust-toolchain.toml       # pinned nightly toolchain (rustfmt + clippy)
-├── rustfmt.toml              # formatting rules
+kerm/
+├── .cargo/config.toml              # global-min-publish-age = "7 days", cargo aliases
+├── .github/workflows/ci.yml        # Windows, macOS, and Linux verification matrix
+├── Cargo.toml                      # workspace manifest, strict lints, shared dependencies
+├── clippy.toml                     # complexity & function-length thresholds
+├── deny.toml                       # cargo-deny license, advisory & duplicate checks
+├── rust-toolchain.toml             # pinned nightly toolchain (rustfmt + clippy)
+├── rustfmt.toml                    # formatting rules
 └── crates/
-    ├── kchat-api/            # Pure HTTP client, domain types, PHP quirk deserializers
-    ├── kchat-realtime/       # Pusher v7 WebSocket client & event decoder
-    └── kirck/                # Terminal UI binary (TEA loop, widgets, slash commands)
+    ├── core/                       # Shared across ALL services & TUIs (locale-agnostic)
+    │   ├── kerm-core/              # BearerToken, SecretStore, hierarchical config paths, HTTP helpers
+    │   └── kerm-tui/               # Charm themes, NO_COLOR, TerminalSession, VT100 render fixes, logging, i18n helpers
+    ├── services/                   # Pure domain clients (0 UI, 0 i18n) — 1–2 crates per service
+    │   ├── kerm-chat-api/          # Pure HTTP client, domain types, PHP quirk deserializers
+    │   └── kerm-chat-rt/           # Pusher v7 WebSocket client & event decoder
+    └── apps/                       # Dedicated TUI binaries (lib.rs + thin main.rs + locales/{en,fr}.toml)
+        └── kerm-chat/              # Team-chat TUI (TEA loop, widgets, slash commands)
 ```
 
 ### Dependency Direction
 
 ```text
-kirck (binary)
- ├── kchat-api        (no UI, no WebSocket)
- └── kchat-realtime   (no UI; depends on kchat-api for broadcasting auth)
+crates/apps/kerm-chat (binary + lib)
+ ├── kerm-core        (auth, secrets, config paths, HTTP helpers — no UI)
+ ├── kerm-tui         (Charm themes, terminal lifecycle, logging, i18n helpers — locale-agnostic)
+ ├── kerm-chat-api    (pure REST client; depends on kerm-core)
+ └── kerm-chat-rt     (Pusher v7 WebSocket; depends on kerm-chat-api)
 ```
 
-- `kchat-api` has zero awareness of Ratatui, terminals, or WebSockets.
-- `kchat-realtime` owns WebSocket transport, Pusher v7 framing, heartbeats, and reconnects, delegating `POST /broadcasting/auth` to `kchat-api`.
-- `kirck` owns terminal setup/teardown, TEA state management, rendering, and user input.
+- `kerm-core` and `crates/services/*` have zero awareness of Ratatui, terminals, or locales.
+- `kerm-tui` is strictly locale-agnostic: each binary in `crates/apps/*` owns its own `locales/{en,fr}.toml` and parity test.
+- Each app in `crates/apps/*` exposes its entrypoint from `lib.rs` (via `app.rs`) with a thin `main.rs`, allowing clean integration testing and future composition into a unified multi-service launcher if desired.
 
 ---
 
-## 2. Runtime & Concurrency Model (`kirck`)
+## 2. Shared Configuration & Token Resolution (`kerm-core`)
 
-The TUI follows **The Elm Architecture (TEA)** over `tokio`:
+All `kerm` TUIs share `<config_dir>/kerm/config.toml` with common `[ui]` and `[auth]` sections plus isolated per-service tables (`[chat]`, `[meet]`, `[drive]`, …):
+
+```toml
+[ui]
+theme = "charm"
+lang = "fr"
+
+[auth]
+backend = "env" # future: "auto" | "keyring" | "env"
+
+[chat]
+workspace = "my-team"
+```
+
+Token resolution for any service `<svc>` (e.g. `chat`, `meet`) follows strict precedence:
+1. `KERM_<SVC>_API_TOKEN` environment variable (service-specific override).
+2. `KERM_API_TOKEN` environment variable (shared default; falls back to legacy `IK_API_TOKEN`).
+3. Local `.env` file (service-specific, then shared, then legacy).
+4. User `<config_dir>/kerm/.env` (`0700` dir / `0600` file on Unix, service-specific then shared).
+
+---
+
+## 3. Runtime & Concurrency Model (TEA)
+
+Each TUI follows **The Elm Architecture (TEA)** over `tokio`:
 
 1. **Event Loop (single UI task):** Receives `Action` values from a bounded `tokio::sync::mpsc` channel:
    - Terminal keyboard, mouse, paste, and resize events (`crossterm::event::EventStream`).
-   - Completed HTTP responses (`kchat-api` tasks), fenced by `workspace_generation` and request IDs.
-   - Live real-time events (`kchat-realtime` stream).
-   - Periodic tick (`150ms`) gated by `state.needs_tick()`—active only while typing indicators or loading spinners are running (zero idle wakeups).
+   - Completed HTTP responses, fenced by generation and request IDs.
+   - Live real-time events (when applicable, e.g. `kerm-chat-rt`).
+   - Periodic tick (`150ms`) gated by `state.needs_tick()` (zero idle wakeups).
 2. **Pure Reducer (`reduce(&mut state, action) -> Vec<Effect>`):**
    - Mutates `AppState` synchronously without blocking on I/O.
-   - Returns declarative `Effect` values (e.g., `LoadChannelPosts`, `SendMessage`, `MarkChannelViewed`, `UpdateStatus`, `SaveTheme`).
-   - Fully unit-testable without a terminal or network.
-3. **Effect Runner:** Spawns async tasks for each `Effect` (coalescing rapid post/channel/status refreshes) and sends resulting `Action`s back into the `mpsc` channel.
-4. **Renderer (`draw(frame, &state)`):** Pure projection of `AppState` into Ratatui widgets wrapped in DEC Mode 2026 synchronized output (`BeginSynchronizedUpdate`/`EndSynchronizedUpdate`), recording `LayoutRegions` for mouse hit-testing and emitting VT100 `EL` (`CSI K`) past each chat row's last visible cell to prevent `ConPTY`/`xterm.js` trailing-character artifacts without flicker.
+   - Returns declarative `Effect` values; fully unit-testable without a terminal or network.
+3. **Effect Runner:** Spawns async tasks for each `Effect` and sends resulting `Action`s back into the `mpsc` channel.
+4. **Renderer (`draw(frame, &state)`):** Pure projection into Ratatui widgets wrapped in DEC Mode 2026 synchronized output, using `kerm-tui`'s `TerminalSession` and VT100 `EL` / split-pane re-anchor post-passes.
 
 ---
 
-## 3. Adopted Crates (Build vs. Reuse)
+## 4. Adding a New Service TUI (Checklist)
 
-`kirck` prefers mature, actively maintained ecosystem crates over custom code:
+To add a new service `<svc>` (e.g. `meet`, `drive`, `mail`):
+
+1. **Specify protocol & UX:** Add `docs/services/<svc>/api.md` and `docs/services/<svc>/ux.md`.
+2. **Service crate:** Create `crates/services/kerm-<svc>-api/` depending on `kerm-core` (zero UI, zero i18n, full unit + wire-fixture + HTTP tests).
+3. **App crate:** Create `crates/apps/kerm-<svc>/` (`lib.rs` + `app.rs` + thin `main.rs` + `locales/{en,fr}.toml`) depending on `kerm-core`, `kerm-tui`, and `kerm-<svc>-api`.
+4. **Register internal deps:** Add `kerm-<svc>-api` to `[workspace.dependencies]` in root `Cargo.toml` (workspace members already glob `crates/{core,services,apps}/*`).
+5. **Verify:** Pass `cargo fmt`, `cargo clippy`, `cargo test`, and `cargo deny check`.
+
+---
+
+## 5. Adopted Crates (Build vs. Reuse)
 
 | Responsibility | Crate | Notes |
 | --- | --- | --- |
 | TUI framework & backend | `ratatui` + `crossterm` | Cross-platform (Windows, Linux, macOS). |
-| Markdown rendering | `tui-markdown` | Maintained by Ratatui core (`joshka`); converts Markdown directly to `ratatui::text::Text`. |
+| Markdown rendering | `tui-markdown` | Converts Markdown directly to `ratatui::text::Text`. |
 | Multi-line composer | `ratatui-textarea` | Cursor, editing shortcuts, undo/redo, multi-line input. |
-| Scrollable views | `ratatui` `Paragraph` | Wrapped visual line counting (`unstable-rendered-line-info`) and bottom-anchored scrollback. |
 | Emoji `:shortcode:` lookup | `emojis` | Complete Unicode table + shortcode resolution. |
 | Async runtime | `tokio` | `mpsc` channels, timers, async I/O. |
 | HTTP client | `reqwest` (`rustls`) | Zero OpenSSL dependency on Windows. |
-| WebSocket client | `tokio-tungstenite` (`rustls`) | Backing transport for `kchat-realtime` Pusher v7 glue. |
-| Serialization | `serde` + `serde_json` | Paired with small custom deserializers for Infomaniak PHP quirks. |
-| Dates & timestamps | `time` | Formatting `HH:MM` and date separators without `chrono` pitfalls. |
-| CLI parsing | `clap` (`derive`) | CLI flags and help output (`IK_API_TOKEN` is resolved via `config.rs` + `dotenvy`). |
-| Internationalization | `rust-i18n` + `sys-locale` | Compile-time TOML translations (`en`, `fr`) embedded in `kirck` only; libraries stay locale-agnostic. |
-| Error handling | `thiserror` (libs) / `color-eyre` (bin) | Typed library errors, clean panic/error reports in CLI. |
-| Logging | `tracing` + `tracing-appender` | Writes structured logs to file (never stdout/stderr in TUI). |
+| WebSocket client | `tokio-tungstenite` (`rustls`) | Backing transport for `kerm-chat-rt`. |
+| Serialization | `serde` + `serde_json` | Paired with small custom deserializers where needed. |
+| Dates & timestamps | `time` | Formatting `HH:MM` and date separators cleanly. |
+| CLI parsing | `clap` (`derive`) | CLI flags and help output. |
+| Internationalization | `rust-i18n` + `sys-locale` | Compile-time TOML translations (`en`, `fr`) in app crates only. |
+| Error handling | `thiserror` (libs) / `color-eyre` (apps) | Typed library errors, clean panic/error reports in binaries. |
+| Logging | `tracing` + `tracing-appender` | Writes structured logs to file via `kerm-tui::logging`. |
 
 ---
 
-## 4. Supply-Chain & Quality Guardrails
+## 6. Supply-Chain & Quality Guardrails
 
-- **7-Day Dependency Cooldown:** Enforced via `.cargo/config.toml`:
-  ```toml
-  [registry]
-  global-min-publish-age = "7 days"
-  ```
-- **Static Analysis & Auditing:**
-  - `cargo clippy` with `all`, `pedantic`, `nursery`, `cargo`, `unwrap_used`, `expect_used`, `panic`, `allow_attributes`, `cognitive_complexity` (`<= 10`), and `too_many_lines` (`<= 50`) set to `deny`.
-  - `cargo-deny` enforcing license allowlist (`MIT`, `Apache-2.0`, `Unicode-3.0`, `Zlib`, plus any audited BSD/ISC if required by `rustls`/`ring`), `wildcards = "deny"`, `unknown-registry = "deny"`, and `multiple-versions = "deny"`.
+- **7-Day Dependency Cooldown:** Enforced via `.cargo/config.toml` (`global-min-publish-age = "7 days"`).
+- **Static Analysis & Auditing:** Strict `clippy` (`all`, `pedantic`, `nursery`, `cargo`, `unwrap_used`, `expect_used`, `panic`, `allow_attributes`, `cognitive_complexity <= 10`, `too_many_lines <= 50`) and `cargo-deny`.
 - **Overflow Safety:** `overflow-checks = true` enabled in both `dev` and `release` profiles.

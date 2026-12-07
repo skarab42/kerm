@@ -1,0 +1,1769 @@
+//! Unit tests for the TEA reducer (`action`).
+
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use kerm_chat_api::models::{channel::Channel, server::Server, user::User};
+use kerm_tui::ThemePreset;
+use uuid::Uuid;
+
+use super::{Action, Effect, reduce};
+use crate::state::{AppState, BannerKind, FocusPane, Overlay, PaginationState, Screen};
+
+fn type_and_enter(state: &mut AppState, text: &str) -> Vec<Effect> {
+    state.composer.insert_str(text);
+    reduce(
+        state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    )
+}
+
+fn seeded_chat_state() -> Result<(AppState, Uuid, Uuid, Uuid), serde_json::Error> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    let srv_a: Server = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440000","name":"acme","display_name":"Acme Corp","team_id":"550e8400-e29b-41d4-a716-446655440000"}"#,
+    )?;
+    let srv_b: Server = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440099","name":"beta","display_name":"Beta Labs","team_id":"550e8400-e29b-41d4-a716-446655440099"}"#,
+    )?;
+    let me: kerm_chat_api::models::user::CurrentUser = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440010","user_id":10,"username":"me"}"#,
+    )?;
+    let alice: User = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440020","username":"alice","nickname":"Ali"}"#,
+    )?;
+    let ch_gen: Channel = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"General","name":"general"}"#,
+    )?;
+    let ch_dev: Channel = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440002","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"Dev Ops","name":"devops"}"#,
+    )?;
+    let ch_dm: Channel = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440003","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"D","display_name":"","name":"550e8400-e29b-41d4-a716-446655440010__550e8400-e29b-41d4-a716-446655440020"}"#,
+    )?;
+    let gen_id = ch_gen.id;
+    let dev_id = ch_dev.id;
+    let dm_id = ch_dm.id;
+
+    state.servers = vec![srv_a, srv_b];
+    state.active_server_idx = 0;
+    state.me = Some(me);
+    state.users.insert(alice.id, alice);
+    state.channels = vec![ch_gen, ch_dev, ch_dm];
+    state.active_channel_id = Some(gen_id);
+    state.rebuild_sidebar();
+    Ok((state, gen_id, dev_id, dm_id))
+}
+
+#[test]
+fn ctrl_c_requests_clean_quit() {
+    let mut state = AppState::new(ThemePreset::Charm);
+    let effects = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)),
+    );
+    assert!(state.should_quit);
+    assert_eq!(effects, []);
+}
+
+#[test]
+fn tab_cycles_focus_across_composer_sidebar_and_messages() {
+    let mut state = AppState::new(ThemePreset::Charm);
+    assert_eq!(state.focus, FocusPane::Composer);
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.focus, FocusPane::Sidebar);
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.focus, FocusPane::Messages);
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.focus, FocusPane::Composer);
+}
+
+#[test]
+fn onboarding_paste_and_enter_emits_connect_effect() -> Result<(), kerm_chat_api::ApiError> {
+    let mut state =
+        AppState::onboarding(ThemePreset::Charm, "/tmp/kerm-chat/.env".to_owned(), None);
+    reduce(
+        &mut state,
+        Action::Paste("  ik_test_token_123 \n".to_owned()),
+    );
+    let effects = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    let expected_token = kerm_chat_api::BearerToken::parse("ik_test_token_123")?;
+    assert_eq!(
+        effects,
+        vec![Effect::ConnectWithToken {
+            token: expected_token,
+            save_token: true,
+            generation: state.workspace_generation,
+        }]
+    );
+    assert!(matches!(state.screen, Screen::Onboarding(ref s) if s.verifying));
+    Ok(())
+}
+
+#[test]
+fn backtab_cycles_focus_in_reverse_and_esc_clears_composer() {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.composer.insert_str("draft text");
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.composer.lines(), &[""]);
+
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT)),
+    );
+    assert_eq!(state.focus, FocusPane::Messages);
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT)),
+    );
+    assert_eq!(state.focus, FocusPane::Sidebar);
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT)),
+    );
+    assert_eq!(state.focus, FocusPane::Composer);
+}
+
+#[test]
+fn onboarding_and_connect_effect_redact_debug_tokens() -> Result<(), kerm_chat_api::ApiError> {
+    let mut onboarding = crate::state::OnboardingState::new("/tmp/.env".to_owned(), None);
+    onboarding.token_input = "super_secret_ik_token".to_owned();
+    let onboarding_dbg = format!("{onboarding:?}");
+    assert!(!onboarding_dbg.contains("super_secret_ik_token"));
+    assert!(onboarding_dbg.contains("REDACTED"));
+
+    let effect = Effect::ConnectWithToken {
+        token: kerm_chat_api::BearerToken::parse("super_secret_ik_token")?,
+        save_token: true,
+        generation: 1,
+    };
+    let effect_dbg = format!("{effect:?}");
+    assert!(!effect_dbg.contains("super_secret_ik_token"));
+    assert!(effect_dbg.contains("REDACTED"));
+    Ok(())
+}
+
+#[test]
+fn stale_post_list_and_stale_channel_error_are_ignored() {
+    let mut state = AppState::new(ThemePreset::Charm);
+    let ch_a = Uuid::from_u128(1);
+    let ch_b = Uuid::from_u128(2);
+    state.active_channel_id = Some(ch_b);
+    state.load_status = crate::state::LoadStatus::LoadingMessages;
+    let current_req = state.next_posts_request_id();
+
+    let generation = state.workspace_generation;
+    reduce(
+        &mut state,
+        Action::ApiError {
+            generation,
+            channel_id: Some(ch_a),
+            request_id: Some(current_req),
+            message: "stale error".to_owned(),
+        },
+    );
+    assert_eq!(state.load_status, crate::state::LoadStatus::LoadingMessages);
+    assert!(state.banner.is_none());
+
+    let stale_list = kerm_chat_api::models::post::PostList {
+        order: vec![Uuid::from_u128(99)],
+        posts: std::collections::BTreeMap::new(),
+        next_post_id: None,
+        prev_post_id: None,
+        has_next: false,
+        has_limitation: false,
+    };
+    reduce(
+        &mut state,
+        Action::ChannelPostsLoaded {
+            channel_id: ch_b,
+            request_id: current_req.wrapping_sub(1),
+            posts: stale_list,
+            users: Vec::new(),
+            reset_scroll: true,
+        },
+    );
+    assert_eq!(state.load_status, crate::state::LoadStatus::LoadingMessages);
+}
+
+#[test]
+fn sidebar_selection_survives_dm_reordering_on_channels_refreshed()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    let ch1: Channel = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"D","display_name":"Alice","name":"dm1","last_post_at":100}"#,
+    )?;
+    let ch2: Channel = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440002","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"D","display_name":"Bob","name":"dm2","last_post_at":200}"#,
+    )?;
+    let ch1_id = ch1.id;
+    state.channels = vec![ch1.clone(), ch2.clone()];
+    state.rebuild_sidebar();
+    state.move_sidebar(1);
+    assert_eq!(state.selected_channel_id(), Some(ch1_id));
+
+    let mut ch1_bumped = ch1;
+    ch1_bumped.last_post_at = 500;
+    let gen_id = state.workspace_generation;
+    reduce(
+        &mut state,
+        Action::ChannelsRefreshed {
+            generation: gen_id,
+            snapshot: Box::new(crate::loader::ChannelsRefreshSnapshot {
+                channels: vec![ch1_bumped, ch2],
+                members: Vec::new(),
+                categories: Vec::new(),
+                users: Vec::new(),
+                statuses: std::collections::HashMap::new(),
+                unread_threads: Vec::new(),
+            }),
+        },
+    );
+    assert_eq!(state.selected_channel_id(), Some(ch1_id));
+    Ok(())
+}
+
+#[test]
+fn auth_failed_from_chat_emits_stop_realtime_and_rollback_clears_receipt() {
+    let mut state = AppState::new(ThemePreset::Charm);
+    let ch = Uuid::from_u128(10);
+    let post_id = Uuid::from_u128(20);
+    state.last_viewed_post.insert(ch, post_id);
+
+    reduce(
+        &mut state,
+        Action::MarkViewedFailed {
+            channel_id: ch,
+            post_id,
+        },
+    );
+    assert!(!state.last_viewed_post.contains_key(&ch));
+
+    let effects = reduce(
+        &mut state,
+        Action::AuthFailed {
+            reason: "expired".to_owned(),
+            env_path_display: "/tmp/.env".to_owned(),
+        },
+    );
+    assert_eq!(effects, vec![Effect::StopRealtime]);
+    assert!(matches!(state.screen, Screen::Onboarding(_)));
+}
+
+#[test]
+fn slash_commands_join_msg_me_theme_ws_clear_help_quit_and_escape()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, _gen_id, dev_id, dm_id) = seeded_chat_state()?;
+
+    let effects = type_and_enter(&mut state, "/join #dev");
+    assert_eq!(state.active_channel_id, Some(dev_id));
+    assert!(effects.iter().any(
+        |e| matches!(e, Effect::LoadChannelPosts { channel_id, .. } if *channel_id == dev_id)
+    ));
+
+    let effects = type_and_enter(&mut state, "/msg @alice hello there");
+    assert_eq!(state.active_channel_id, Some(dm_id));
+    assert!(effects.iter().any(|e| matches!(e, Effect::SendMessage { channel_id, message, .. } if *channel_id == dm_id && message == "hello there")));
+
+    let effects = type_and_enter(&mut state, "/me waves");
+    assert!(
+        effects
+            .iter()
+            .any(|e| matches!(e, Effect::SendMessage { message, .. } if message == "_waves_"))
+    );
+
+    let effects = type_and_enter(&mut state, "//notacommand");
+    assert!(
+        effects
+            .iter()
+            .any(|e| matches!(e, Effect::SendMessage { message, .. } if message == "/notacommand"))
+    );
+
+    let effects = type_and_enter(&mut state, "/unknowncmd");
+    assert_eq!(effects, []);
+    assert!(matches!(
+        state.banner.as_ref().map(|b| b.kind),
+        Some(BannerKind::Error)
+    ));
+
+    let effects = type_and_enter(&mut state, "/theme tokyo");
+    assert_eq!(state.theme_preset, ThemePreset::Tokyo);
+    assert!(effects.contains(&Effect::SaveTheme(ThemePreset::Tokyo)));
+    assert!(
+        effects
+            .iter()
+            .any(|e| matches!(e, Effect::SaveCommandHistory(_)))
+    );
+
+    let effects = type_and_enter(&mut state, "/ws beta");
+    assert!(effects.iter().any(
+        |e| matches!(e, Effect::SwitchWorkspace { subdomain, .. } if subdomain.as_str() == "beta")
+    ));
+
+    type_and_enter(&mut state, "/help");
+    assert_eq!(state.overlay, Overlay::Help);
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.overlay, Overlay::None);
+
+    type_and_enter(&mut state, "/q");
+    assert!(state.should_quit);
+    Ok(())
+}
+
+#[test]
+fn quick_switcher_filters_and_jumps_to_channel() -> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, _gen_id, dev_id, _dm_id) = seeded_chat_state()?;
+    state.focus = FocusPane::Messages;
+
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL)),
+    );
+    assert!(matches!(state.overlay, Overlay::QuickSwitcher(_)));
+
+    for ch in "dev".chars() {
+        reduce(
+            &mut state,
+            Action::Key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE)),
+        );
+    }
+    let effects = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.overlay, Overlay::None);
+    assert_eq!(state.focus, FocusPane::Composer);
+    assert_eq!(state.active_channel_id, Some(dev_id));
+    assert!(effects.iter().any(
+        |e| matches!(e, Effect::LoadChannelPosts { channel_id, .. } if *channel_id == dev_id)
+    ));
+    Ok(())
+}
+
+#[test]
+fn composer_up_down_recalls_command_history_and_restores_draft()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, _gen_id, _dev_id, _dm_id) = seeded_chat_state()?;
+
+    type_and_enter(&mut state, "/theme tokyo");
+    type_and_enter(&mut state, "/clear");
+    state.composer.insert_str("/");
+
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.composer.lines(), &["/clear"]);
+
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.composer.lines(), &["/theme tokyo"]);
+
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.composer.lines(), &["/clear"]);
+
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.composer.lines(), &["/"]);
+    Ok(())
+}
+
+#[test]
+fn tab_autocompletes_slash_commands_and_cycles_arguments() -> Result<(), Box<dyn std::error::Error>>
+{
+    let (mut state, _gen_id, _dev_id, _dm_id) = seeded_chat_state()?;
+
+    state.composer.insert_str("/th");
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.composer.lines(), &["/theme "]);
+    assert_eq!(state.focus, FocusPane::Composer);
+
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.composer.lines(), &["/theme charm"]);
+
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.composer.lines(), &["/theme tokyo"]);
+
+    state.clear_composer();
+    state.composer.insert_str("/join d");
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.composer.lines(), &["/join devops"]);
+    Ok(())
+}
+
+fn make_post_list(
+    channel_id: Uuid,
+    ids_and_times: &[(u128, u64)],
+    prev_post_id: Option<Uuid>,
+    has_limitation: bool,
+) -> Result<kerm_chat_api::models::post::PostList, serde_json::Error> {
+    let mut order = Vec::new();
+    let mut posts = std::collections::BTreeMap::new();
+    for &(id_num, ts) in ids_and_times {
+        let id = Uuid::from_u128(id_num);
+        order.push(id);
+        let post: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+            "id": id,
+            "channel_id": channel_id,
+            "user_id": Uuid::from_u128(99),
+            "message": format!("msg-{id_num}"),
+            "create_at": ts,
+        }))?;
+        posts.insert(id, post);
+    }
+    Ok(kerm_chat_api::models::post::PostList {
+        order,
+        posts,
+        next_post_id: None,
+        prev_post_id,
+        has_next: false,
+        has_limitation,
+    })
+}
+
+#[test]
+fn upward_scroll_prefetches_older_posts_preserves_scroll_and_handles_end()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, _dev_id, _dm_id) = seeded_chat_state()?;
+    let req_id = state.next_posts_request_id();
+    let initial = make_post_list(
+        gen_id,
+        &[(200, 2000), (199, 1900)],
+        Some(Uuid::from_u128(198)),
+        false,
+    )?;
+    reduce(
+        &mut state,
+        Action::ChannelPostsLoaded {
+            channel_id: gen_id,
+            request_id: req_id,
+            posts: initial,
+            users: Vec::new(),
+            reset_scroll: true,
+        },
+    );
+    assert_eq!(state.pagination, PaginationState::HasMore);
+
+    state.focus = FocusPane::Messages;
+    state.last_max_scroll.set(20);
+    state.scroll_from_bottom = 10;
+
+    let page_up = KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE);
+    let effects = reduce(&mut state, Action::Key(page_up));
+    let older_req = state.older_posts_request_id;
+    assert_eq!(state.pagination, PaginationState::Loading);
+    assert!(matches!(
+        effects.as_slice(),
+        [Effect::LoadOlderPosts { channel_id, before, request_id, .. }]
+            if *channel_id == gen_id && *before == Uuid::from_u128(199) && *request_id == older_req
+    ));
+    assert_eq!(reduce(&mut state, Action::Key(page_up)), []);
+
+    let older_page = make_post_list(gen_id, &[(198, 1800), (197, 1700)], None, true)?;
+    reduce(
+        &mut state,
+        Action::OlderPostsLoaded {
+            channel_id: gen_id,
+            request_id: older_req,
+            posts: older_page,
+            users: Vec::new(),
+        },
+    );
+    assert_eq!(state.pagination, PaginationState::Exhausted);
+    assert!(state.has_limitation);
+    assert_eq!(state.scroll_from_bottom, 20);
+    assert_eq!(state.posts.len(), 4);
+    assert_eq!(state.posts[0].id, Uuid::from_u128(197));
+    Ok(())
+}
+
+fn conn_action(generation: u64, conn: kerm_chat_rt::ConnectionState) -> Action {
+    Action::Realtime {
+        generation,
+        event: kerm_chat_rt::RealtimeEvent::Connection(conn),
+    }
+}
+
+#[test]
+fn reconnect_to_connected_triggers_resync_without_initial_connect_churn()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, _dev_id, _dm_id) = seeded_chat_state()?;
+    let peer_id = Uuid::from_u128(20);
+    state
+        .statuses
+        .insert(peer_id, kerm_chat_api::models::user::PresenceState::Online);
+    let ws_gen = state.workspace_generation;
+
+    assert_eq!(
+        reduce(
+            &mut state,
+            conn_action(ws_gen, kerm_chat_rt::ConnectionState::Connected)
+        ),
+        []
+    );
+
+    state.record_typing(gen_id, peer_id);
+    reduce(
+        &mut state,
+        conn_action(
+            ws_gen,
+            kerm_chat_rt::ConnectionState::Reconnecting {
+                attempt: 1,
+                delay_secs: 2,
+            },
+        ),
+    );
+    assert!(state.resync_on_reconnect);
+    assert!(state.typing_users.is_empty());
+
+    let effects = reduce(
+        &mut state,
+        conn_action(ws_gen, kerm_chat_rt::ConnectionState::Connected),
+    );
+    assert!(!state.resync_on_reconnect);
+    assert!(
+        effects
+            .iter()
+            .any(|e| matches!(e, Effect::RefreshChannels { .. }))
+    );
+    assert!(
+        effects
+            .iter()
+            .any(|e| matches!(e, Effect::RefreshStatuses { .. }))
+    );
+    assert!(
+        effects
+            .iter()
+            .any(|e| matches!(e, Effect::WatchChannel { channel_id, .. } if *channel_id == gen_id))
+    );
+    assert!(effects.iter().any(|e| matches!(e, Effect::LoadChannelPosts { channel_id, reset_scroll: false, .. } if *channel_id == gen_id)));
+    Ok(())
+}
+
+#[test]
+fn mouse_click_focuses_panes_opens_sidebar_channel_and_dismisses_modal()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    use ratatui::layout::Rect;
+
+    let (mut state, _gen_id, dev_id, _dm_id) = seeded_chat_state()?;
+    state.layout.set(crate::state::LayoutRegions {
+        sidebar: Rect::new(0, 0, 28, 20),
+        sidebar_list: Rect::new(0, 2, 28, 18),
+        sidebar_offset: 0,
+        messages: Rect::new(29, 0, 50, 16),
+        composer: Rect::new(29, 17, 50, 3),
+        overlay_modal: Rect::new(10, 4, 60, 14),
+        switcher_list: Rect::new(12, 7, 56, 8),
+        switcher_offset: 0,
+        ..crate::state::LayoutRegions::default()
+    });
+
+    let click = |col, row| {
+        Action::Mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: col,
+            row,
+            modifiers: KeyModifiers::NONE,
+        })
+    };
+
+    // Click in messages pane focuses Messages
+    reduce(&mut state, click(35, 5));
+    assert_eq!(state.focus, FocusPane::Messages);
+
+    // Click in composer focuses Composer
+    reduce(&mut state, click(35, 18));
+    assert_eq!(state.focus, FocusPane::Composer);
+
+    // Mouse wheel over messages scrolls without stealing Composer focus
+    state.last_max_scroll.set(20);
+    reduce(
+        &mut state,
+        Action::Mouse(MouseEvent {
+            kind: MouseEventKind::ScrollUp,
+            column: 35,
+            row: 5,
+            modifiers: KeyModifiers::NONE,
+        }),
+    );
+    assert_eq!(state.focus, FocusPane::Composer);
+    assert_eq!(state.scroll_from_bottom, 3);
+
+    // Click on Dev Ops row in sidebar opens it and focuses Composer
+    // Row 0 = CHANNELS header, Row 1 = Dev Ops, Row 2 = General
+    let effects = reduce(&mut state, click(5, 3));
+    assert_eq!(state.active_channel_id, Some(dev_id));
+    assert_eq!(state.focus, FocusPane::Composer);
+    assert!(effects.iter().any(
+        |e| matches!(e, Effect::LoadChannelPosts { channel_id, .. } if *channel_id == dev_id)
+    ));
+
+    // Click outside Help modal closes it
+    state.overlay = Overlay::Help;
+    reduce(&mut state, click(2, 1));
+    assert_eq!(state.overlay, Overlay::None);
+    Ok(())
+}
+
+#[test]
+fn ctrl_j_inserts_newline_as_cross_platform_fallback() {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.composer.insert_str("line 1");
+    let effects = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('j'), KeyModifiers::CONTROL)),
+    );
+    assert_eq!(effects, []);
+    state.composer.insert_str("line 2");
+    assert_eq!(state.composer.lines(), &["line 1", "line 2"]);
+}
+
+#[test]
+fn theme_picker_previews_live_reverts_on_cancel_and_persists_on_apply()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    use ratatui::layout::Rect;
+
+    let (mut state, _gen_id, _dev_id, _dm_id) = seeded_chat_state()?;
+    assert_eq!(state.theme_preset, ThemePreset::Charm);
+
+    // /theme without args opens modal (and saves command history)
+    let effects = type_and_enter(&mut state, "/theme");
+    assert!(
+        effects
+            .iter()
+            .all(|e| matches!(e, Effect::SaveCommandHistory(_)))
+    );
+    assert!(matches!(state.overlay, Overlay::ThemePicker(_)));
+
+    // Tab cycles to Tokyo with immediate live preview
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.theme_preset, ThemePreset::Tokyo);
+
+    // Esc reverts back to Charm without emitting SaveTheme
+    let effects = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+    );
+    assert_eq!(effects, []);
+    assert_eq!(state.overlay, Overlay::None);
+    assert_eq!(state.theme_preset, ThemePreset::Charm);
+
+    // Reopen, click directly on Retro (row index 2), applies & persists
+    type_and_enter(&mut state, "/theme");
+    state.layout.set(crate::state::LayoutRegions {
+        overlay_modal: Rect::new(15, 6, 50, 10),
+        theme_list: Rect::new(18, 8, 44, 3),
+        ..crate::state::LayoutRegions::default()
+    });
+    let effects = reduce(
+        &mut state,
+        Action::Mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 20,
+            row: 10,
+            modifiers: KeyModifiers::NONE,
+        }),
+    );
+    assert_eq!(state.overlay, Overlay::None);
+    assert_eq!(state.theme_preset, ThemePreset::Retro);
+    assert_eq!(effects, vec![Effect::SaveTheme(ThemePreset::Retro)]);
+    Ok(())
+}
+
+#[test]
+fn status_command_and_picker_emit_update_status_and_apply_response()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kerm_chat_api::models::user::{PresenceState, UserStatus};
+
+    let (mut state, _gen_id, _dev_id, _dm_id) = seeded_chat_state()?;
+    let me_id = state.me.as_ref().map(|m| m.id).ok_or("missing me")?;
+
+    // Direct /status dnd emits Effect::UpdateStatus
+    let effects = type_and_enter(&mut state, "/status dnd");
+    assert!(effects.iter().any(|e| matches!(
+        e,
+        Effect::UpdateStatus { user_id, status: PresenceState::Dnd, .. } if *user_id == me_id
+    )));
+
+    // Action::StatusUpdated stores status and sets info banner
+    let generation = state.workspace_generation;
+    reduce(
+        &mut state,
+        Action::StatusUpdated {
+            generation,
+            status: UserStatus {
+                user_id: me_id,
+                status: PresenceState::Dnd,
+                manual: true,
+                last_activity_at: None,
+            },
+        },
+    );
+    assert_eq!(state.statuses.get(&me_id), Some(&PresenceState::Dnd));
+
+    // /status without args opens modal, Tab moves to Offline, Enter emits UpdateStatus
+    let open_effects = type_and_enter(&mut state, "/status");
+    assert!(
+        open_effects
+            .iter()
+            .all(|e| matches!(e, Effect::SaveCommandHistory(_)))
+    );
+    assert!(matches!(state.overlay, Overlay::StatusPicker(_)));
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
+    );
+    let effects = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.overlay, Overlay::None);
+    assert!(matches!(
+        effects.as_slice(),
+        [Effect::UpdateStatus {
+            status: PresenceState::Offline,
+            ..
+        }]
+    ));
+    Ok(())
+}
+
+#[test]
+fn msg_command_post_sent_before_channel_load_does_not_stick_loading_messages()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ..) = seeded_chat_state()?;
+    let effects = type_and_enter(&mut state, "/msg @alice hello");
+    let req_id = effects
+        .iter()
+        .find_map(|e| match e {
+            Effect::LoadChannelPosts { request_id, .. } => Some(*request_id),
+            _ => None,
+        })
+        .ok_or("missing LoadChannelPosts")?;
+    let dm_id = state.active_channel_id.ok_or("missing active channel")?;
+
+    let sent_post: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(500),
+        "channel_id": dm_id,
+        "user_id": Uuid::from_u128(10),
+        "message": "hello",
+        "create_at": 2_000_u64,
+    }))?;
+    reduce(&mut state, Action::PostSent(Box::new(sent_post.clone())));
+
+    let history_post: kerm_chat_api::models::post::Post =
+        serde_json::from_value(serde_json::json!({
+            "id": Uuid::from_u128(499),
+            "channel_id": dm_id,
+            "user_id": Uuid::from_u128(20),
+            "message": "earlier",
+            "create_at": 1_000_u64,
+        }))?;
+    let mut posts_map = std::collections::BTreeMap::new();
+    posts_map.insert(history_post.id, history_post.clone());
+    reduce(
+        &mut state,
+        Action::ChannelPostsLoaded {
+            channel_id: dm_id,
+            request_id: req_id,
+            posts: kerm_chat_api::models::post::PostList {
+                order: vec![history_post.id],
+                posts: posts_map,
+                next_post_id: None,
+                prev_post_id: None,
+                has_next: false,
+                has_limitation: false,
+            },
+            users: Vec::new(),
+            reset_scroll: true,
+        },
+    );
+
+    assert_eq!(state.load_status, crate::state::LoadStatus::Ready);
+    assert_eq!(state.posts.len(), 2);
+    assert_eq!(state.posts[0].id, history_post.id);
+    assert_eq!(state.posts[1].id, sent_post.id);
+    Ok(())
+}
+
+#[test]
+fn workspace_generation_fences_stale_refreshes_and_zero_channel_workspace_resets_state()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ..) = seeded_chat_state()?;
+    let old_gen = state.workspace_generation;
+    let old_channel = state.active_channel_id.ok_or("active channel")?;
+    state.connection_state = kerm_chat_rt::ConnectionState::Connected;
+    state.record_typing(old_channel, Uuid::from_u128(777));
+
+    // Switch workspace bumps generation
+    let effects = type_and_enter(&mut state, "/ws beta");
+    let new_gen = effects
+        .iter()
+        .find_map(|e| match e {
+            Effect::SwitchWorkspace { generation, .. } => Some(*generation),
+            _ => None,
+        })
+        .ok_or("missing SwitchWorkspace")?;
+    assert_ne!(old_gen, new_gen);
+
+    let servers = state.servers.clone();
+    reduce(
+        &mut state,
+        Action::WorkspaceLoaded {
+            generation: new_gen,
+            snapshot: Box::new(empty_workspace_snapshot(servers, 1)?),
+        },
+    );
+
+    assert!(state.active_channel_id.is_none());
+    assert!(state.posts.is_empty());
+    assert!(state.typing_users.is_empty());
+    assert_eq!(
+        state.connection_state,
+        kerm_chat_rt::ConnectionState::Disconnected
+    );
+
+    let stale_ch: Channel = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440088","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"Stale","name":"stale"}"#,
+    )?;
+    reduce(
+        &mut state,
+        Action::ChannelsRefreshed {
+            generation: old_gen,
+            snapshot: Box::new(crate::loader::ChannelsRefreshSnapshot {
+                channels: vec![stale_ch],
+                members: Vec::new(),
+                categories: Vec::new(),
+                users: Vec::new(),
+                statuses: std::collections::HashMap::new(),
+                unread_threads: Vec::new(),
+            }),
+        },
+    );
+    assert!(state.channels.is_empty());
+    Ok(())
+}
+
+fn empty_workspace_snapshot(
+    servers: Vec<Server>,
+    active_server_idx: usize,
+) -> Result<crate::action::WorkspaceSnapshot, serde_json::Error> {
+    let me: kerm_chat_api::models::user::CurrentUser = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440099","user_id":42,"username":"me","email":"me@example.com"}"#,
+    )?;
+    Ok(crate::action::WorkspaceSnapshot {
+        servers,
+        active_server_idx,
+        me,
+        channels: Vec::new(),
+        members: Vec::new(),
+        categories: Vec::new(),
+        users: Vec::new(),
+        statuses: std::collections::HashMap::new(),
+        unread_threads: Vec::new(),
+        custom_emojis: Vec::new(),
+    })
+}
+
+#[test]
+fn realtime_refresh_removes_deleted_posts_while_preserving_older_history()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ..) = seeded_chat_state()?;
+    let ch_id = state.active_channel_id.ok_or("active channel")?;
+    let p_old: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(1), "channel_id": ch_id, "user_id": Uuid::from_u128(10),
+        "message": "older", "create_at": 100_u64,
+    }))?;
+    let p_keep: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(2), "channel_id": ch_id, "user_id": Uuid::from_u128(10),
+        "message": "keep", "create_at": 200_u64,
+    }))?;
+    let p_del: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(3), "channel_id": ch_id, "user_id": Uuid::from_u128(10),
+        "message": "deleted", "create_at": 300_u64,
+    }))?;
+    state.posts = vec![p_old.clone(), p_keep.clone(), p_del];
+
+    let req = state.next_posts_request_id();
+    let mut posts_map = std::collections::BTreeMap::new();
+    posts_map.insert(p_keep.id, p_keep.clone());
+    // Full-window refresh (with prev_post_id so older post p_old is outside the window)
+    reduce(
+        &mut state,
+        Action::ChannelPostsLoaded {
+            channel_id: ch_id,
+            request_id: req,
+            posts: kerm_chat_api::models::post::PostList {
+                order: vec![p_keep.id],
+                posts: posts_map,
+                next_post_id: None,
+                prev_post_id: Some(p_old.id),
+                has_next: false,
+                has_limitation: false,
+            },
+            users: Vec::new(),
+            reset_scroll: false,
+        },
+    );
+
+    let ids: Vec<Uuid> = state.posts.iter().map(|p| p.id).collect();
+    assert_eq!(ids, vec![p_old.id, p_keep.id]);
+    Ok(())
+}
+
+#[test]
+fn multiline_history_recall_preserves_draft_and_clamped_scroll_moves_immediately() {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.input_history.push("first".to_owned());
+    state.input_history.push("line1\nline2".to_owned());
+
+    let up = KeyEvent::new(KeyCode::Up, KeyModifiers::NONE);
+    let down = KeyEvent::new(KeyCode::Down, KeyModifiers::NONE);
+
+    reduce(&mut state, Action::Key(up));
+    assert_eq!(state.composer.lines(), &["line1", "line2"]);
+    reduce(&mut state, Action::Key(up));
+    assert_eq!(state.composer.lines(), &["first"]);
+    reduce(&mut state, Action::Key(down));
+    assert_eq!(state.composer.lines(), &["line1", "line2"]);
+    reduce(&mut state, Action::Key(down));
+    assert_eq!(state.composer.lines(), &[""]);
+
+    // Clamped downward full-page scroll after terminal widening
+    state.focus = FocusPane::Messages;
+    state.scroll_from_bottom = 80;
+    state.last_max_scroll.set(30);
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::PageDown, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.scroll_from_bottom, 20);
+
+    // Pressing 'q' in Sidebar must NOT quit
+    state.focus = FocusPane::Sidebar;
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE)),
+    );
+    assert!(!state.should_quit);
+}
+
+#[test]
+fn realtime_channel_extraction_filters_double_encoded_posts()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ..) = seeded_chat_state()?;
+    let active_ch = state.active_channel_id.ok_or("active channel")?;
+    let other_ch = Uuid::from_u128(0xDEAD);
+    let ws_gen = state.workspace_generation;
+
+    let domain_post = |ch: Uuid| Action::Realtime {
+        generation: ws_gen,
+        event: kerm_chat_rt::RealtimeEvent::Domain {
+            scope: kerm_chat_rt::EventScope::Posts,
+            event_name: "posted".to_owned(),
+            channel: None,
+            data: Some(serde_json::json!({ "post": format!(r#"{{"channel_id":"{ch}"}}"#) })),
+        },
+    };
+
+    let other_effects = reduce(&mut state, domain_post(other_ch));
+    assert!(
+        !other_effects
+            .iter()
+            .any(|e| matches!(e, Effect::LoadChannelPosts { .. }))
+    );
+
+    let active_effects = reduce(&mut state, domain_post(active_ch));
+    assert!(active_effects.iter().any(
+        |e| matches!(e, Effect::LoadChannelPosts { channel_id, .. } if *channel_id == active_ch)
+    ));
+    Ok(())
+}
+
+#[test]
+fn older_posts_failed_restores_has_more_and_ignores_stale_request_id()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ..) = seeded_chat_state()?;
+    let active_ch = state.active_channel_id.ok_or("active channel")?;
+    state.pagination = PaginationState::Loading;
+    let older_req = state.next_older_posts_request_id();
+
+    reduce(
+        &mut state,
+        Action::OlderPostsFailed {
+            channel_id: active_ch,
+            request_id: older_req.wrapping_sub(1),
+            message: "stale".to_owned(),
+        },
+    );
+    assert_eq!(state.pagination, PaginationState::Loading);
+
+    reduce(
+        &mut state,
+        Action::OlderPostsFailed {
+            channel_id: active_ch,
+            request_id: older_req,
+            message: "network error".to_owned(),
+        },
+    );
+    assert_eq!(state.pagination, PaginationState::HasMore);
+    Ok(())
+}
+
+#[test]
+fn typing_suppression_and_read_receipt_gating_work_as_expected()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ..) = seeded_chat_state()?;
+    let active_ch = state.active_channel_id.ok_or("active channel")?;
+    state.focus = FocusPane::Composer;
+    state.me = Some(serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440099","user_id":42,"username":"me","email":"me@example.com"}"#,
+    )?);
+
+    let key = |c| Action::Key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+    assert_eq!(reduce(&mut state, key('/')), Vec::new());
+    state.clear_composer();
+    assert!(
+        reduce(&mut state, key('h'))
+            .iter()
+            .any(|e| matches!(e, Effect::SendTyping { .. }))
+    );
+    assert_eq!(reduce(&mut state, key('i')), Vec::new());
+
+    let post: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(901), "channel_id": active_ch, "user_id": Uuid::from_u128(10),
+        "message": "ping", "create_at": 500_u64,
+    }))?;
+    state.scroll_from_bottom = 5;
+    assert_eq!(
+        reduce(&mut state, Action::PostSent(Box::new(post.clone()))),
+        Vec::new()
+    );
+
+    state.scroll_from_bottom = 0;
+    let receipt = reduce(&mut state, Action::PostSent(Box::new(post.clone())));
+    assert!(
+        receipt
+            .iter()
+            .any(|e| matches!(e, Effect::MarkChannelViewed { post_id, .. } if *post_id == post.id))
+    );
+    assert_eq!(
+        reduce(&mut state, Action::PostSent(Box::new(post))),
+        Vec::new()
+    );
+    Ok(())
+}
+
+#[test]
+fn workspace_picker_and_ghost_completion_keys_work() -> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, _gen_id, _dev_id, _dm_id) = seeded_chat_state()?;
+
+    // Right arrow at end of single-line composer accepts inline ghost-text
+    state.replace_composer_text("/th");
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Right, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.composer.lines(), &["/theme "]);
+
+    // Esc dismisses completion strip without clearing composer text; second Esc clears it
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+    );
+    assert_eq!(
+        state.completion_visibility,
+        crate::state::CompletionVisibility::Dismissed
+    );
+    assert_eq!(state.composer.lines(), &["/theme "]);
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.composer.lines(), &[""]);
+
+    // /ws without args opens workspace modal; Tab selects beta, Enter switches
+    type_and_enter(&mut state, "/ws");
+    assert!(matches!(state.overlay, Overlay::WorkspacePicker(_)));
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
+    );
+    let effects = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.overlay, Overlay::None);
+    assert!(effects.iter().any(
+        |e| matches!(e, Effect::SwitchWorkspace { subdomain, .. } if subdomain.as_str() == "beta")
+    ));
+    Ok(())
+}
+
+#[test]
+fn messages_pane_selects_posts_and_scrolls_full_page() -> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, _dev_id, _dm_id) = seeded_chat_state()?;
+    let p1 = Uuid::from_u128(301);
+    let p2 = Uuid::from_u128(302);
+    let page = make_post_list(gen_id, &[(302, 2000), (301, 1000)], None, false)?;
+    let req = state.posts_request_id;
+    reduce(
+        &mut state,
+        Action::ChannelPostsLoaded {
+            channel_id: gen_id,
+            request_id: req,
+            posts: page,
+            users: Vec::new(),
+            reset_scroll: true,
+        },
+    );
+
+    state.focus = FocusPane::Messages;
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.selected_post_id, Some(p2));
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.selected_post_id, Some(p1));
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.selected_post_id, Some(p2));
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.selected_post_id, None);
+
+    // Full-page PageUp uses viewport height minus 2 lines of context overlap
+    state.last_max_scroll.set(40);
+    state.layout.set(crate::state::LayoutRegions {
+        messages_stream: ratatui::layout::Rect::new(29, 2, 51, 16),
+        ..crate::state::LayoutRegions::default()
+    });
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.scroll_from_bottom, 14);
+    Ok(())
+}
+
+#[test]
+fn edit_own_post_via_ctrl_e_and_guard_non_owners() -> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, _dev_id, _dm_id) = seeded_chat_state()?;
+    let me_id = state.me.as_ref().map(|m| m.id).ok_or("missing me")?;
+    let own: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(701), "channel_id": gen_id, "user_id": me_id,
+        "message": "original text", "create_at": 1_000_u64,
+    }))?;
+    let other: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(702), "channel_id": gen_id, "user_id": Uuid::from_u128(999),
+        "message": "someone else", "create_at": 2_000_u64,
+    }))?;
+    state.posts = vec![own.clone(), other.clone()];
+
+    state.focus = FocusPane::Messages;
+    state.selected_post_id = Some(other.id);
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::NONE)),
+    );
+    assert!(state.editing_post.is_none());
+    assert!(matches!(
+        state.banner.as_ref().map(|b| b.kind),
+        Some(BannerKind::Error)
+    ));
+
+    state.clear_banner();
+    state.focus = FocusPane::Composer;
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::CONTROL)),
+    );
+    assert_eq!(state.editing_post.map(|e| e.post_id), Some(own.id));
+    state.replace_composer_text("revised text");
+    let fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert!(matches!(
+        fx.as_slice(),
+        [Effect::EditPost { post_id, message, .. }] if *post_id == own.id && message == "revised text"
+    ));
+    Ok(())
+}
+
+#[test]
+fn delete_own_post_opens_confirmation_modal_and_removes_post()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, _dev_id, _dm_id) = seeded_chat_state()?;
+    let me_id = state.me.as_ref().map(|m| m.id).ok_or("missing me")?;
+    let own: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(701), "channel_id": gen_id, "user_id": me_id,
+        "message": "bye", "create_at": 1_000_u64,
+    }))?;
+    state.posts = vec![own.clone()];
+
+    state.focus = FocusPane::Messages;
+    state.selected_post_id = Some(own.id);
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE)),
+    );
+    assert!(matches!(state.overlay, Overlay::DeleteConfirm(_)));
+    let fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert!(matches!(fx.as_slice(), [Effect::DeletePost { post_id, .. }] if *post_id == own.id));
+    reduce(
+        &mut state,
+        Action::PostDeleted {
+            channel_id: gen_id,
+            post_id: own.id,
+        },
+    );
+    assert!(state.posts.is_empty());
+    Ok(())
+}
+
+fn open_and_submit_reaction(state: &mut AppState, query: &str) -> Vec<Effect> {
+    reduce(
+        state,
+        Action::Key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::NONE)),
+    );
+    for ch in query.chars() {
+        reduce(
+            state,
+            Action::Key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE)),
+        );
+    }
+    reduce(
+        state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    )
+}
+
+#[test]
+fn reaction_picker_filters_toggles_add_and_remove_and_updates_post()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, _dev_id, _dm_id) = seeded_chat_state()?;
+    let me_id = state.me.as_ref().map(|m| m.id).ok_or("missing me")?;
+    let post: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(801), "channel_id": gen_id, "user_id": Uuid::from_u128(999),
+        "message": "launch day", "create_at": 1_000_u64,
+    }))?;
+    state.posts = vec![post.clone()];
+    state.focus = FocusPane::Messages;
+    state.selected_post_id = Some(post.id);
+
+    let add_fx = open_and_submit_reaction(&mut state, "rocket");
+    assert!(matches!(
+        add_fx.as_slice(),
+        [Effect::AddReaction { post_id, emoji_name, .. }] if *post_id == post.id && emoji_name == "rocket"
+    ));
+    reduce(
+        &mut state,
+        Action::ReactionAdded(kerm_chat_api::models::post::Reaction {
+            user_id: me_id,
+            post_id: post.id,
+            emoji_name: "rocket".to_owned(),
+            create_at: Some(2_000),
+        }),
+    );
+    assert!(state.has_my_reaction(post.id, "rocket"));
+
+    let rm_fx = open_and_submit_reaction(&mut state, "rocket");
+    assert!(matches!(
+        rm_fx.as_slice(),
+        [Effect::RemoveReaction { post_id, emoji_name, .. }] if *post_id == post.id && emoji_name == "rocket"
+    ));
+    reduce(
+        &mut state,
+        Action::ReactionRemoved {
+            post_id: post.id,
+            user_id: me_id,
+            emoji_name: "rocket".to_owned(),
+        },
+    );
+    assert!(!state.has_my_reaction(post.id, "rocket"));
+    Ok(())
+}
+
+fn make_thread_post(
+    id: u128,
+    channel_id: Uuid,
+    root_id: Option<Uuid>,
+    message: &str,
+    create_at: u64,
+) -> Result<kerm_chat_api::models::post::Post, serde_json::Error> {
+    serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(id),
+        "channel_id": channel_id,
+        "user_id": Uuid::from_u128(999),
+        "root_id": root_id,
+        "message": message,
+        "create_at": create_at,
+    }))
+}
+
+#[test]
+fn thread_open_and_load_marks_read_and_focuses_composer() -> Result<(), Box<dyn std::error::Error>>
+{
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let root = make_thread_post(901, gen_id, None, "root topic", 1_000)?;
+    let reply1 = make_thread_post(902, gen_id, Some(root.id), "first reply", 2_000)?;
+    state.posts = vec![root.clone()];
+    state.focus = FocusPane::Messages;
+    state.selected_post_id = Some(root.id);
+
+    let open_fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.focus, FocusPane::ThreadComposer);
+    let req_id = open_fx
+        .iter()
+        .find_map(|fx| match fx {
+            Effect::LoadPostThread {
+                root_post_id,
+                request_id,
+                ..
+            } if *root_post_id == root.id => Some(*request_id),
+            _ => None,
+        })
+        .ok_or("expected LoadPostThread")?;
+
+    let map = std::collections::BTreeMap::from([(root.id, root.clone()), (reply1.id, reply1)]);
+    let load_fx = reduce(
+        &mut state,
+        Action::ThreadLoaded(Box::new(crate::state::LoadedThreadPage {
+            channel_id: gen_id,
+            root_post_id: root.id,
+            request_id: req_id,
+            is_older_page: false,
+            posts: kerm_chat_api::models::post::PostList {
+                order: vec![Uuid::from_u128(902), root.id],
+                posts: map,
+                next_post_id: None,
+                prev_post_id: None,
+                has_next: false,
+                has_limitation: false,
+            },
+            users: Vec::new(),
+        })),
+    );
+    assert!(matches!(
+        load_fx.as_slice(),
+        [Effect::MarkThreadRead { thread_id, timestamp_ms: 2_000, .. }] if *thread_id == root.id
+    ));
+    assert_eq!(state.posts[0].reply_count, 1);
+    Ok(())
+}
+
+#[test]
+fn thread_reply_realtime_refresh_and_esc_close() -> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let root = make_thread_post(901, gen_id, None, "root topic", 1_000)?;
+    state.posts = vec![root.clone()];
+    state.open_thread(gen_id, root.clone());
+
+    for ch in "hello thread".chars() {
+        reduce(
+            &mut state,
+            Action::Key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE)),
+        );
+    }
+    let send_fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert!(matches!(
+        send_fx.as_slice(),
+        [Effect::SendThreadReply { root_post_id, message, .. }]
+            if *root_post_id == root.id && message == "hello thread"
+    ));
+
+    let generation = state.workspace_generation;
+    let rt_fx = reduce(
+        &mut state,
+        Action::Realtime {
+            generation,
+            event: kerm_chat_rt::RealtimeEvent::Domain {
+                scope: kerm_chat_rt::EventScope::Posts,
+                event_name: "posted".to_owned(),
+                channel: None,
+                data: Some(serde_json::json!({ "channel_id": gen_id.to_string() })),
+            },
+        },
+    );
+    assert!(rt_fx.iter().any(
+        |fx| matches!(fx, Effect::LoadPostThread { root_post_id, .. } if *root_post_id == root.id)
+    ));
+
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+    );
+    assert!(state.thread.is_none());
+    assert_eq!(state.focus, FocusPane::Messages);
+    Ok(())
+}
+
+#[test]
+fn thread_messages_support_edit_delete_react_and_unread_sidebar_open()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let me_id = state.me.as_ref().map(|m| m.id).ok_or("me")?;
+    let root: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(950), "channel_id": gen_id, "user_id": me_id,
+        "message": "my root", "create_at": 1_000_u64,
+    }))?;
+    state.unread_threads = vec![serde_json::from_value(serde_json::json!({
+        "id": root.id, "reply_count": 2, "last_reply_at": 3_000, "last_viewed_at": 1_000,
+        "unread_replies": 1, "unread_mentions": 0,
+        "post": { "id": root.id, "channel_id": gen_id, "user_id": me_id, "message": "my root", "create_at": 1_000 }
+    }))?];
+    state.rebuild_sidebar();
+    assert!(
+        state
+            .sidebar_rows
+            .iter()
+            .any(|r| matches!(r, crate::state::SidebarRow::Thread(t) if t.id == root.id))
+    );
+
+    // Open thread and select own post in ThreadMessages -> edit (`e`) enters in-thread edit mode.
+    state.open_thread(gen_id, root.clone());
+    state.focus = FocusPane::ThreadMessages;
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE)),
+    );
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::NONE)),
+    );
+    assert!(
+        state
+            .editing_post
+            .is_some_and(|e| e.in_thread && e.post_id == root.id)
+    );
+    assert_eq!(state.focus, FocusPane::ThreadComposer);
+    let edit_fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert!(matches!(
+        edit_fx.as_slice(),
+        [Effect::EditPost { post_id, .. }] if *post_id == root.id
+    ));
+    Ok(())
+}
+
+#[test]
+fn sidebar_section_folding_hides_rows_persists_and_auto_expands_on_jump()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    state.focus = FocusPane::Sidebar;
+    state.select_channel_by_id(gen_id);
+
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('h'), KeyModifiers::NONE)),
+    );
+    assert_eq!(state.selected_section_id(), Some("channels"));
+
+    let collapse_fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert!(matches!(
+        collapse_fx.as_slice(),
+        [Effect::SaveCollapsedSections(list)] if list == &vec!["channels".to_owned()]
+    ));
+    assert!(state.active_channel().is_some());
+    assert!(
+        !state
+            .sidebar_rows
+            .iter()
+            .any(|r| matches!(r, crate::state::SidebarRow::Channel(c) if c.channel.id == gen_id))
+    );
+
+    assert!(state.select_channel_by_id(gen_id));
+    assert!(!state.collapsed_sections.contains("channels"));
+    Ok(())
+}
+
+#[test]
+fn custom_status_commands_and_status_picker_clear_emit_expected_effects()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ..) = seeded_chat_state()?;
+
+    let set_fx = type_and_enter(&mut state, "/status :rocket: Deep work");
+    assert!(set_fx.iter().any(|fx| matches!(
+        fx,
+        Effect::SetCustomStatus { status, .. }
+            if status.emoji == "rocket" && status.text == "Deep work"
+    )));
+
+    let text_fx = type_and_enter(&mut state, "/status custom In a meeting");
+    assert!(text_fx.iter().any(|fx| matches!(
+        fx,
+        Effect::SetCustomStatus { status, .. }
+            if status.emoji == "speech_balloon" && status.text == "In a meeting"
+    )));
+
+    let clear_fx = type_and_enter(&mut state, "/status clear");
+    assert!(
+        clear_fx
+            .iter()
+            .any(|fx| matches!(fx, Effect::ClearCustomStatus { .. }))
+    );
+
+    // Apply custom status, open /status picker, press `x` -> emits ClearCustomStatus.
+    let generation = state.workspace_generation;
+    reduce(
+        &mut state,
+        Action::CustomStatusUpdated {
+            generation,
+            status: Some(kerm_chat_api::models::user::CustomStatus {
+                emoji: "rocket".to_owned(),
+                text: "Deep work".to_owned(),
+            }),
+        },
+    );
+    assert!(state.my_custom_status.is_some());
+    type_and_enter(&mut state, "/status");
+    let modal_clear = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE)),
+    );
+    assert!(matches!(
+        modal_clear.as_slice(),
+        [Effect::ClearCustomStatus { .. }]
+    ));
+    Ok(())
+}
+
+#[test]
+fn drag_and_drop_and_empty_submit_emit_send_with_attachments()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ..) = seeded_chat_state()?;
+    let tmp =
+        std::env::temp_dir().join(format!("kerm-chat-attach-test-{}.txt", std::process::id()));
+    std::fs::write(&tmp, b"hello attachment")?;
+
+    let quoted = format!("\"{}\"", tmp.display());
+    reduce(&mut state, Action::Paste(quoted));
+    assert_eq!(state.pending_attachments.len(), 1);
+    assert_eq!(state.composer.lines().join("\n"), "");
+
+    let send_fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert!(send_fx.iter().any(|fx| matches!(
+        fx,
+        Effect::SendMessageWithAttachments { message, attachments, root_post_id: None, .. }
+            if message.is_empty() && attachments.len() == 1
+    )));
+    assert_eq!(state.pending_attachments.len(), 0);
+    let _ = std::fs::remove_file(&tmp);
+    Ok(())
+}
+
+#[test]
+fn attach_clipboard_and_ctrl_v_queue_and_clear_png() -> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ..) = seeded_chat_state()?;
+
+    let clip_fx = type_and_enter(&mut state, "/attach clipboard");
+    assert!(
+        clip_fx
+            .iter()
+            .any(|fx| matches!(fx, Effect::ReadClipboardImage { in_thread: false }))
+    );
+    let ctrl_v_fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::CONTROL)),
+    );
+    assert!(matches!(
+        ctrl_v_fx.as_slice(),
+        [Effect::ReadClipboardImage { in_thread: false }]
+    ));
+
+    let png = crate::attachments::PendingAttachment::from_bytes(
+        "clipboard-test.png".to_owned(),
+        b"\x89PNG\r\n\x1a\n1234".to_vec(),
+    );
+    reduce(
+        &mut state,
+        Action::ClipboardImageRead {
+            in_thread: false,
+            result: Ok(Some(png)),
+        },
+    );
+    assert_eq!(state.pending_attachments.len(), 1);
+    state.clear_banner();
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.pending_attachments.len(), 0);
+    Ok(())
+}
+
+#[test]
+fn open_and_save_keys_on_selected_post_emit_download_and_open_url_effects()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ..) = seeded_chat_state()?;
+    let ch_id = state.active_channel_id.ok_or("active channel")?;
+    let file_post: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(501), "channel_id": ch_id, "user_id": Uuid::from_u128(10),
+        "message": "pic", "create_at": 100_u64,
+        "metadata": { "files": [{ "id": "f-99", "name": "shot.png", "size": 2048, "mime_type": "image/png" }] }
+    }))?;
+    let link_post: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(502), "channel_id": ch_id, "user_id": Uuid::from_u128(10),
+        "message": "https://github.com/ratatui/ratatui", "create_at": 200_u64,
+        "metadata": { "embeds": [{ "type": "opengraph", "url": "https://github.com/ratatui/ratatui", "data": { "title": "Ratatui" } }] }
+    }))?;
+    state.posts = vec![file_post.clone(), link_post.clone()];
+    state.focus = FocusPane::Messages;
+    state.selected_post_id = Some(file_post.id);
+
+    let open_fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('o'), KeyModifiers::NONE)),
+    );
+    assert!(matches!(
+        open_fx.as_slice(),
+        [Effect::DownloadAttachment { file_id, filename, open_after: true, .. }]
+            if file_id == "f-99" && filename == "shot.png"
+    ));
+
+    let save_fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::NONE)),
+    );
+    assert!(matches!(
+        save_fx.as_slice(),
+        [Effect::DownloadAttachment { file_id, open_after: false, .. }] if file_id == "f-99"
+    ));
+
+    state.selected_post_id = Some(link_post.id);
+    let url_fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('o'), KeyModifiers::NONE)),
+    );
+    assert_eq!(
+        url_fx,
+        vec![Effect::OpenUrl(
+            "https://github.com/ratatui/ratatui".to_owned()
+        )]
+    );
+    Ok(())
+}
+
+#[test]
+fn media_preview_key_loads_animates_gif_on_tick_and_closes_on_esc()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ..) = seeded_chat_state()?;
+    let ch_id = state.active_channel_id.ok_or("active channel")?;
+    let post: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(701), "channel_id": ch_id, "user_id": Uuid::from_u128(10),
+        "message": "anim", "create_at": 100_u64,
+        "metadata": { "files": [{ "id": "f-gif", "name": "anim.gif", "size": 128, "mime_type": "image/gif" }] }
+    }))?;
+    state.posts = vec![post.clone()];
+    state.focus = FocusPane::Messages;
+    state.selected_post_id = Some(post.id);
+
+    let fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE)),
+    );
+    let req_id = state.preview_request_id;
+    assert!(matches!(
+        fx.as_slice(),
+        [Effect::LoadMediaPreview { request_id, .. }] if *request_id == req_id
+    ));
+    assert!(matches!(state.overlay, Overlay::MediaPreview(_)));
+
+    let f1 = crate::attachments::RgbaFrame {
+        width: 2,
+        height: 2,
+        rgba: vec![255; 16],
+    };
+    reduce(
+        &mut state,
+        Action::MediaPreviewLoaded {
+            request_id: req_id,
+            content: crate::state::MediaPreviewContent::Image {
+                frames: vec![f1.clone(), f1],
+                frame_idx: 0,
+                width: 2,
+                height: 2,
+            },
+        },
+    );
+    assert!(state.needs_tick());
+    reduce(&mut state, Action::Tick);
+    assert!(matches!(
+        &state.overlay,
+        Overlay::MediaPreview(p)
+            if matches!(p.content, crate::state::MediaPreviewContent::Image { frame_idx: 1, .. })
+    ));
+
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.overlay, Overlay::None);
+    Ok(())
+}
