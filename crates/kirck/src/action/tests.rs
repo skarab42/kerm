@@ -1538,3 +1538,54 @@ fn sidebar_section_folding_hides_rows_persists_and_auto_expands_on_jump()
     assert!(!state.collapsed_sections.contains("channels"));
     Ok(())
 }
+
+#[test]
+fn custom_status_commands_and_status_picker_clear_emit_expected_effects()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ..) = seeded_chat_state()?;
+
+    let set_fx = type_and_enter(&mut state, "/status :rocket: Deep work");
+    assert!(set_fx.iter().any(|fx| matches!(
+        fx,
+        Effect::SetCustomStatus { status, .. }
+            if status.emoji == "rocket" && status.text == "Deep work"
+    )));
+
+    let text_fx = type_and_enter(&mut state, "/status custom In a meeting");
+    assert!(text_fx.iter().any(|fx| matches!(
+        fx,
+        Effect::SetCustomStatus { status, .. }
+            if status.emoji == "speech_balloon" && status.text == "In a meeting"
+    )));
+
+    let clear_fx = type_and_enter(&mut state, "/status clear");
+    assert!(
+        clear_fx
+            .iter()
+            .any(|fx| matches!(fx, Effect::ClearCustomStatus { .. }))
+    );
+
+    // Apply custom status, open /status picker, press `x` -> emits ClearCustomStatus.
+    let generation = state.workspace_generation;
+    reduce(
+        &mut state,
+        Action::CustomStatusUpdated {
+            generation,
+            status: Some(kchat_api::models::user::CustomStatus {
+                emoji: "rocket".to_owned(),
+                text: "Deep work".to_owned(),
+            }),
+        },
+    );
+    assert!(state.my_custom_status.is_some());
+    type_and_enter(&mut state, "/status");
+    let modal_clear = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE)),
+    );
+    assert!(matches!(
+        modal_clear.as_slice(),
+        [Effect::ClearCustomStatus { .. }]
+    ));
+    Ok(())
+}

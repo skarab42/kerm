@@ -20,7 +20,10 @@ use super::{
 };
 use crate::{
     action::{Action, Effect},
-    loader::{add_reaction, delete_post, edit_post, remove_reaction, update_my_status},
+    loader::{
+        add_reaction, clear_my_custom_status, delete_post, edit_post, remove_reaction,
+        set_my_custom_status, update_my_status,
+    },
     state::AppState,
     theme::ThemePreset,
 };
@@ -95,13 +98,31 @@ fn dispatch_one_effect(
         Effect::SaveTheme(preset) => handle_save_theme(ctx, preset),
         Effect::SaveCommandHistory(commands) => handle_save_command_history(ctx, &commands),
         Effect::SaveCollapsedSections(sections) => handle_save_collapsed_sections(ctx, sections),
+        Effect::UpdateStatus { .. }
+        | Effect::SetCustomStatus { .. }
+        | Effect::ClearCustomStatus { .. } => dispatch_status_effect(ctx, effect),
+        other => dispatch_api_effect(ctx, other, me_id, known_users),
+    }
+}
+
+fn dispatch_status_effect(ctx: &RuntimeContext, effect: Effect) {
+    match effect {
         Effect::UpdateStatus {
             generation,
             subdomain,
             user_id,
             status,
         } => spawn_update_status(ctx, generation, subdomain, user_id, status),
-        other => dispatch_api_effect(ctx, other, me_id, known_users),
+        Effect::SetCustomStatus {
+            generation,
+            subdomain,
+            status,
+        } => spawn_set_custom_status(ctx, generation, subdomain, status),
+        Effect::ClearCustomStatus {
+            generation,
+            subdomain,
+        } => spawn_clear_custom_status(ctx, generation, subdomain),
+        _ => {}
     }
 }
 
@@ -122,6 +143,47 @@ fn spawn_update_status(
             Ok(updated) => Action::StatusUpdated {
                 generation,
                 status: updated,
+            },
+            Err(err) => load_error_to_action(err, env_display, generation, None, None),
+        };
+        let _ = tx.send(action).await;
+    });
+}
+
+fn spawn_set_custom_status(
+    ctx: &RuntimeContext,
+    generation: u64,
+    subdomain: Subdomain,
+    status: kchat_api::models::user::CustomStatus,
+) {
+    let Some(api) = ctx.api.clone() else {
+        return;
+    };
+    let tx = ctx.tx.clone();
+    let env_display = ctx.store.env_path().display().to_string();
+    tokio::spawn(async move {
+        let action = match set_my_custom_status(&api, &subdomain, &status).await {
+            Ok(()) => Action::CustomStatusUpdated {
+                generation,
+                status: Some(status),
+            },
+            Err(err) => load_error_to_action(err, env_display, generation, None, None),
+        };
+        let _ = tx.send(action).await;
+    });
+}
+
+fn spawn_clear_custom_status(ctx: &RuntimeContext, generation: u64, subdomain: Subdomain) {
+    let Some(api) = ctx.api.clone() else {
+        return;
+    };
+    let tx = ctx.tx.clone();
+    let env_display = ctx.store.env_path().display().to_string();
+    tokio::spawn(async move {
+        let action = match clear_my_custom_status(&api, &subdomain).await {
+            Ok(()) => Action::CustomStatusUpdated {
+                generation,
+                status: None,
             },
             Err(err) => load_error_to_action(err, env_display, generation, None, None),
         };

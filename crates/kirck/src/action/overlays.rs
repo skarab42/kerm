@@ -6,7 +6,7 @@ use rust_i18n::t;
 
 use super::{
     Effect,
-    commands::{emit_status_update, switch_to_workspace},
+    commands::{emit_clear_custom_status, emit_status_update, switch_to_workspace},
     reactions::handle_reaction_picker_key,
     workspace::open_selected_channel,
 };
@@ -129,6 +129,11 @@ fn handle_status_picker_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> 
             Vec::new()
         }
         KeyCode::Enter => confirm_status_picker(state),
+        KeyCode::Char('x') | KeyCode::Delete if state.my_custom_status.is_some() => {
+            state.overlay = Overlay::None;
+            state.sync_composer_focus();
+            emit_clear_custom_status(state)
+        }
         KeyCode::Tab | KeyCode::Down | KeyCode::Char('j') => {
             move_status_picker(state, 1);
             Vec::new()

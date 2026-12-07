@@ -220,11 +220,75 @@ fn cmd_status(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {
         state.sync_composer_focus();
         return Vec::new();
     };
-    let Some(status) = PresenceState::parse_standard(&raw) else {
-        state.set_error(t!("cmd.status_unknown", status = raw.as_str()).into_owned());
+    let trimmed = raw.trim();
+    if trimmed.eq_ignore_ascii_case("clear") {
+        return emit_clear_custom_status(state);
+    }
+    if let Some(status) = PresenceState::parse_standard(trimmed) {
+        return emit_status_update(state, status);
+    }
+    if let Some(custom) = parse_custom_status_arg(trimmed) {
+        if custom.is_empty() {
+            state.set_error(t!("cmd.custom_status_usage").into_owned());
+            return Vec::new();
+        }
+        return emit_set_custom_status(state, custom);
+    }
+    state.set_error(t!("cmd.status_unknown", status = trimmed).into_owned());
+    Vec::new()
+}
+
+fn parse_custom_status_arg(raw: &str) -> Option<kchat_api::models::user::CustomStatus> {
+    let body = if let Some(rest) = raw
+        .strip_prefix("custom")
+        .filter(|r| r.is_empty() || r.starts_with(char::is_whitespace))
+    {
+        rest.trim()
+    } else if raw.starts_with(':') {
+        raw
+    } else {
+        return None;
+    };
+
+    if let Some(after_open) = body.strip_prefix(':')
+        && let Some((code, rest)) = after_open.split_once(':')
+        && !code.is_empty()
+        && !code.contains(char::is_whitespace)
+    {
+        return Some(kchat_api::models::user::CustomStatus {
+            emoji: code.to_owned(),
+            text: rest.trim().to_owned(),
+        });
+    }
+
+    Some(kchat_api::models::user::CustomStatus {
+        emoji: "speech_balloon".to_owned(),
+        text: body.to_owned(),
+    })
+}
+
+fn emit_set_custom_status(
+    state: &AppState,
+    status: kchat_api::models::user::CustomStatus,
+) -> Vec<Effect> {
+    let Some(server) = state.active_server() else {
         return Vec::new();
     };
-    emit_status_update(state, status)
+    vec![Effect::SetCustomStatus {
+        generation: state.workspace_generation,
+        subdomain: server.name.clone(),
+        status,
+    }]
+}
+
+pub(super) fn emit_clear_custom_status(state: &AppState) -> Vec<Effect> {
+    let Some(server) = state.active_server() else {
+        return Vec::new();
+    };
+    vec![Effect::ClearCustomStatus {
+        generation: state.workspace_generation,
+        subdomain: server.name.clone(),
+    }]
 }
 
 pub(super) fn emit_status_update(state: &AppState, status: PresenceState) -> Vec<Effect> {

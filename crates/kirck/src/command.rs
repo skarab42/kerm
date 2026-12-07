@@ -314,7 +314,10 @@ fn complete_command_arg(cmd: &str, arg: &str, ctx: &CompletionContext<'_>) -> Ve
             format!("/theme {v}")
         }),
         "/status" => complete_from_list(
-            PresenceState::STANDARD.iter().map(PresenceState::as_str),
+            PresenceState::STANDARD
+                .iter()
+                .map(PresenceState::as_str)
+                .chain(["clear", "custom"]),
             arg,
             "",
             |v| format!("/status {v}"),

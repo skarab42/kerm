@@ -66,7 +66,7 @@ Typed directly in the bottom composer:
 | `/msg <user> [text]` | Open an existing DM with `<user>` (and optionally send `[text]` immediately). |
 | `/me <action>` | Send an IRC-style action message (`_<action>_`). |
 | `/ws [name]` | Open the interactive workspace picker or switch directly to workspace `<name>` (persisted to `config.toml`). |
-| `/status [online\|away\|dnd\|offline]` | Open the interactive presence picker or set your kChat presence directly. |
+| `/status [online\|away\|dnd\|offline\|:emoji: text\|custom text\|clear]` | Open the interactive status picker (with `[x]` to clear custom status), set presence, or set/clear a custom emoji + text status. |
 | `/theme [charm\|tokyo\|retro\|light]` | Open the live-preview theme picker (revert on `Esc`) or switch theme directly (persisted to `config.toml`). |
 | `/clear` | Clear local scrollback view (does not delete server messages). |
 | `/help` / `/?` | Show keybindings and available commands in a centered modal overlay. |

@@ -1,9 +1,12 @@
 //! User profile and presence status models.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use uuid::Uuid;
 
-use crate::quirks::{null_or_default, php_bool};
+use crate::quirks::{empty_array_or_map, null_or_default, php_bool};
 
 /// Authenticated user record returned by `GET /api/v4/users/me`.
 #[derive(Debug, Clone, Deserialize)]
@@ -35,6 +38,9 @@ pub struct CurrentUser {
     /// Optional public avatar URL (`https://avatar.storage.infomaniak.com/...`).
     #[serde(default)]
     pub public_picture_url: Option<String>,
+    /// Arbitrary user properties (contains `customStatus` when set; handles PHP `[]`).
+    #[serde(default, deserialize_with = "empty_array_or_map")]
+    pub props: BTreeMap<String, Value>,
 }
 
 impl CurrentUser {
@@ -42,6 +48,38 @@ impl CurrentUser {
     #[must_use]
     pub fn display_label(&self) -> &str {
         resolve_display_label(self.nickname.as_deref(), &self.username)
+    }
+
+    /// Extracts the active [`CustomStatus`] from `props.customStatus` (handles both JSON object
+    /// and string-encoded JSON payloads), returning `None` if unset or empty.
+    #[must_use]
+    pub fn custom_status(&self) -> Option<CustomStatus> {
+        let raw = self.props.get("customStatus")?;
+        let parsed: CustomStatus = match raw {
+            Value::String(s) => serde_json::from_str(s).ok()?,
+            other => serde_json::from_value(other.clone()).ok()?,
+        };
+        (!parsed.is_empty()).then_some(parsed)
+    }
+}
+
+/// User-defined custom status with optional emoji shortcode and text
+/// (`PUT`/`DELETE /api/v4/users/me/status/custom`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CustomStatus {
+    /// Emoji shortcode without colons (e.g. `"rocket"`, `"palm_tree"`).
+    #[serde(default)]
+    pub emoji: String,
+    /// Human-readable status text (e.g. `"In a meeting"`).
+    #[serde(default)]
+    pub text: String,
+}
+
+impl CustomStatus {
+    /// Returns `true` when both `emoji` and `text` are blank.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.emoji.trim().is_empty() && self.text.trim().is_empty()
     }
 }
 

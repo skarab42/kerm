@@ -24,8 +24,8 @@ pub(super) fn render(
     state: &AppState,
     picker: StatusPickerState,
 ) {
-    let modal_height = u16::try_from(PresenceState::STANDARD.len().saturating_add(6)).unwrap_or(10);
-    let modal = centered_rect(area, 48, modal_height);
+    let modal_height = u16::try_from(PresenceState::STANDARD.len().saturating_add(8)).unwrap_or(12);
+    let modal = centered_rect(area, 52, modal_height);
     let mut regions = state.layout.get();
     regions.overlay_modal = modal;
     state.layout.set(regions);
@@ -44,7 +44,9 @@ pub(super) fn render(
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Min(4),    // status list
+            Constraint::Length(4), // status list
+            Constraint::Length(1), // breathing space
+            Constraint::Length(1), // active custom status or tip
             Constraint::Length(1), // breathing space
             Constraint::Length(1), // footer hint
         ])
@@ -68,16 +70,52 @@ pub(super) fn render(
         })
         .collect();
     frame.render_widget(Paragraph::new(lines), chunks[0]);
+    render_custom_status_row(frame, chunks[2], state);
+    render_status_footer(frame, chunks[4], state);
+}
 
-    let nav = t!("help.nav");
+fn render_custom_status_row(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
+    let line = state.my_custom_status.as_ref().map_or_else(
+        || {
+            Line::from(Span::styled(
+                format!("  {}", t!("status_picker.hint_custom")),
+                Style::default().fg(state.theme.text_muted),
+            ))
+        },
+        |custom| {
+            let preview = super::footer::format_custom_status_preview(
+                custom,
+                usize::from(area.width).saturating_sub(4),
+            );
+            Line::from(Span::styled(
+                format!("  {preview}"),
+                Style::default().fg(state.theme.accent_secondary),
+            ))
+        },
+    );
+    frame.render_widget(Paragraph::new(line), area);
+}
+
+fn render_status_footer(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let apply = t!("theme_picker.apply");
     let cancel = t!("switcher.cancel");
-    render_modal_footer(
-        frame,
-        chunks[2],
-        &[("Tab/↑↓", &nav), ("↵", &apply), ("Esc", &cancel)],
-        state,
-    );
+    if state.my_custom_status.is_some() {
+        let clear = t!("status_picker.clear_custom");
+        render_modal_footer(
+            frame,
+            area,
+            &[("↵", &apply), ("x", &clear), ("Esc", &cancel)],
+            state,
+        );
+    } else {
+        let nav = t!("help.nav");
+        render_modal_footer(
+            frame,
+            area,
+            &[("↑/↓", &nav), ("↵", &apply), ("Esc", &cancel)],
+            state,
+        );
+    }
 }
 
 fn status_row_line(

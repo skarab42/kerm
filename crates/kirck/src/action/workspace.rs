@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use kchat_api::models::{
     post::Post,
     thread::ThreadSummary,
-    user::{PresenceState, UserStatus},
+    user::{CustomStatus, PresenceState, UserStatus},
 };
 use kchat_realtime::{ConnectionState, WorkspaceSubscription};
 use rust_i18n::t;
@@ -87,6 +87,24 @@ pub(super) fn apply_status_updated(
     Vec::new()
 }
 
+pub(super) fn apply_custom_status_updated(
+    state: &mut AppState,
+    generation: u64,
+    status: Option<CustomStatus>,
+) -> Vec<Effect> {
+    if generation != state.workspace_generation {
+        return Vec::new();
+    }
+    let msg = if status.is_some() {
+        t!("cmd.custom_status_updated").into_owned()
+    } else {
+        t!("cmd.custom_status_cleared").into_owned()
+    };
+    state.my_custom_status = status;
+    state.set_info(msg);
+    Vec::new()
+}
+
 pub(super) fn handle_api_error(
     state: &mut AppState,
     generation: u64,
@@ -162,6 +180,7 @@ pub(super) fn apply_workspace(
     state.focus = FocusPane::Composer;
     state.servers = snapshot.servers;
     state.active_server_idx = snapshot.active_server_idx;
+    state.my_custom_status = snapshot.me.custom_status();
     state.me = Some(snapshot.me);
     state.channels = snapshot.channels;
     state.members = snapshot
@@ -197,6 +216,7 @@ pub(super) fn apply_workspace(
 
 fn reset_workspace_channel_state(state: &mut AppState) {
     state.active_channel_id = None;
+    state.my_custom_status = None;
     state.close_thread();
     state.unread_threads.clear();
     state.selected_row = 0;

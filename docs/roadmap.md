@@ -16,7 +16,7 @@
 ### Completed in M4
 
 - **Themes & Accessibility:** Interactive `/theme` modal picker with live preview and `Esc` revert, `light` daylight preset, and `NO_COLOR` monochrome mode (`REVERSED` selection).
-- **Presence & Status:** `/status` command & interactive modal picker (`online`, `away`, `dnd`, `offline`) backed by `GET`/`PUT /api/v4/users/me/status`, plus own presence dot in the status strip.
+- **Presence & Status:** `/status` command & interactive modal picker (`online`, `away`, `dnd`, `offline`) backed by `GET`/`PUT /api/v4/users/me/status`, custom status with emoji + text (`/status :emoji: <text>`, `/status custom <text>`, `/status clear`, and `[x]` in the picker via `PUT`/`DELETE /api/v4/users/me/status/custom`), plus own presence dot and custom status preview in the status strip.
 - **Cross-Platform Hardening & CI:** `Press | Repeat` key filtering, `Ctrl+J` universal newline fallback, `0o700` Unix config dir permissions, and GitHub Actions CI matrix (Windows, macOS, Linux).
 - **TUI Ergonomics & Layout Stability:** `60×16` minimum-size guard, fixed 1-line transient slot + anchored overlays (zero message-stream jump), sidebar section spacers & right-aligned badges, priority-aware status strip, responsive help bar (`[/?]`), header topic truncation & scroll-position badge (`↑ Xl · [End]`), Unicode-width dividers, and Braille loading spinner.
 - **Composer UX — Command Registry, Autocomplete & History:** Single-source-of-truth `COMMAND_SPECS` registry (parser, `/help`, and completions), fuzzy subsequence autocomplete + dim inline ghost-text (`→` / `Tab` accept, `Shift+Tab` reverse cycle, `Esc` dismiss without erasing input), prefix-filtered `↑`/`↓` history with disk persistence for slash commands (`<config_dir>/history`, `0600` on Unix), and interactive `/ws` modal picker.
@@ -26,15 +26,13 @@
 
 ### Remaining in M4 (Prioritized Order)
 
-1. **Custom Status *(Next)*:**
-   - Extend `/status` with custom text + emoji (`PUT`/`DELETE /api/v4/users/me/status/custom`).
-2. **Global Search & Saved Posts:**
+1. **Global Search & Saved Posts *(Next)*:**
    - Workspace message search (`POST /api/v4/teams/:teamId/posts/search`) with jump-to-channel, plus flagged/saved posts.
-3. **New DM & User Search *(API Investigation)*:**
+2. **New DM & User Search *(API Investigation)*:**
    - Investigate kChat user-search and direct-channel creation endpoints so `/msg <user>` can open conversations with users who do not yet have an existing DM.
-4. **Custom User Themes:**
+3. **Custom User Themes:**
    - Load user-defined `.toml` theme files from `<config_dir>/themes/`.
-5. **OS Keychain Credentials:**
+4. **OS Keychain Credentials:**
    - Migrate token storage from `<config_dir>/.env` to OS keychain (`keyring`), handling macOS code-signing / Keychain ACL UX cleanly.
-6. **Rich Media:**
+5. **Rich Media:**
    - Open attachments/links in the system browser and optional terminal image rendering (`ratatui-image`).

@@ -591,3 +591,41 @@ async fn list_unread_threads_encodes_query_and_tolerates_php_metadata()
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn set_and_clear_custom_status_encode_expected_requests()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kchat_api::models::user::CustomStatus;
+
+    let sub = Subdomain::parse("acme")?;
+    let (url, rx) = spawn_single_response_server(json_ok_response(r#"{"status":"OK"}"#))?;
+    let status = CustomStatus {
+        emoji: "rocket".to_owned(),
+        text: "Deep work".to_owned(),
+    };
+    assert_eq!(
+        make_client(url)?
+            .set_custom_status(&sub, &status)
+            .await?
+            .status,
+        "OK"
+    );
+    let req = rx.recv()?;
+    assert_eq!(
+        req.request_line,
+        "PUT /api/v4/users/me/status/custom HTTP/1.1"
+    );
+    assert!(req.body.contains("rocket"));
+    assert!(req.body.contains("Deep work"));
+
+    let (url, rx) = spawn_single_response_server(json_ok_response(r#"{"status":"OK"}"#))?;
+    assert_eq!(
+        make_client(url)?.clear_custom_status(&sub).await?.status,
+        "OK"
+    );
+    assert_eq!(
+        rx.recv()?.request_line,
+        "DELETE /api/v4/users/me/status/custom HTTP/1.1"
+    );
+    Ok(())
+}

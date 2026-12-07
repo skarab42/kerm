@@ -18,7 +18,7 @@ use kchat_api::models::{
     post::Post,
     server::Server,
     thread::ThreadSummary,
-    user::{CurrentUser, PresenceState, User},
+    user::{CurrentUser, CustomStatus, PresenceState, User},
 };
 use kchat_realtime::ConnectionState;
 use ratatui::style::Style;
@@ -59,6 +59,7 @@ pub(crate) struct AppState {
     pub(crate) servers: Vec<Server>,
     pub(crate) active_server_idx: usize,
     pub(crate) me: Option<CurrentUser>,
+    pub(crate) my_custom_status: Option<CustomStatus>,
     pub(crate) channels: Vec<Channel>,
     pub(crate) members: HashMap<Uuid, ChannelMember>,
     pub(crate) categories: Vec<ChannelCategory>,
@@ -118,6 +119,10 @@ impl AppState {
         )
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "single struct literal initializing all AppState fields"
+    )]
     fn with_screen(preset: ThemePreset, screen: Screen, load_status: LoadStatus) -> Self {
         let theme = Theme::resolve(preset, Theme::env_no_color());
         Self {
@@ -136,6 +141,7 @@ impl AppState {
             servers: Vec::new(),
             active_server_idx: 0,
             me: None,
+            my_custom_status: None,
             channels: Vec::new(),
             members: HashMap::new(),
             categories: Vec::new(),

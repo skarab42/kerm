@@ -101,7 +101,10 @@ theme_current = "Active theme: %{current} (available: %{available})"
 theme_switched = "Theme switched to '%{theme}'."
 theme_unknown = "Unknown theme '%{theme}' (available: %{available})."
 status_updated = "Status set to %{status}."
-status_unknown = "Unknown status '%{status}' (available: online, away, dnd, offline)."
+status_unknown = "Unknown status '%{status}' (use: online, away, dnd, offline, clear, or :emoji: text)."
+custom_status_updated = "Custom status updated."
+custom_status_cleared = "Custom status cleared."
+custom_status_usage = "Usage: /status :emoji: [text] | /status custom <text> | /status clear"
 cleared = "Local message view cleared."
 
 [help_modal]
@@ -140,6 +143,8 @@ current = "current"
 
 [status_picker]
 title = "Status"
+clear_custom = "Clear custom"
+hint_custom = "Tip: /status :rocket: <text>"
 
 [workspace_picker]
 title = "Workspace"

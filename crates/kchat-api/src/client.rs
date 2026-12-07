@@ -1,6 +1,7 @@
 //! Async HTTP client for Infomaniak kChat v4 REST and `/broadcasting/auth` endpoints.
 
 mod endpoints;
+mod status;
 mod threads;
 
 use std::time::Duration;

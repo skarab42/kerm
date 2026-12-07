@@ -21,7 +21,7 @@ use kchat_api::{
         post::{Post, PostList, Reaction},
         server::Server,
         thread::ThreadSummary,
-        user::{CurrentUser, PresenceState, User, UserStatus},
+        user::{CurrentUser, CustomStatus, PresenceState, User, UserStatus},
     },
 };
 use kchat_realtime::{RealtimeEvent, WorkspaceSubscription};
@@ -100,6 +100,10 @@ pub(crate) enum Action {
     StatusUpdated {
         generation: u64,
         status: UserStatus,
+    },
+    CustomStatusUpdated {
+        generation: u64,
+        status: Option<CustomStatus>,
     },
     MarkViewedFailed {
         channel_id: Uuid,
@@ -237,6 +241,15 @@ pub(crate) enum Effect {
         user_id: Uuid,
         status: PresenceState,
     },
+    SetCustomStatus {
+        generation: u64,
+        subdomain: Subdomain,
+        status: CustomStatus,
+    },
+    ClearCustomStatus {
+        generation: u64,
+        subdomain: Subdomain,
+    },
 }
 
 /// Pure TEA reducer: updates [`AppState`] and returns declarative [`Effect`]s.
@@ -263,6 +276,9 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
         } => workspace::apply_statuses_refresh(state, generation, statuses),
         Action::StatusUpdated { generation, status } => {
             workspace::apply_status_updated(state, generation, status)
+        }
+        Action::CustomStatusUpdated { generation, status } => {
+            workspace::apply_custom_status_updated(state, generation, status)
         }
         Action::MarkViewedFailed {
             channel_id,

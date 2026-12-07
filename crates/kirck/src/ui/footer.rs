@@ -98,11 +98,43 @@ fn build_me_presence_spans(state: &AppState) -> Vec<Span<'static>> {
     let my_status = state.statuses.get(&me.id);
     let (me_dot, me_color) = presence_dot(my_status, &state.theme);
     let name = sanitize_terminal_text(me.display_label());
-    vec![
+    let mut spans = vec![
         Span::styled("  •  ", Style::default().fg(state.theme.text_muted)),
         Span::styled(format!("{me_dot} "), Style::default().fg(me_color)),
         Span::styled(name, Style::default().fg(state.theme.text_muted)),
-    ]
+    ];
+    if let Some(custom) = &state.my_custom_status {
+        let formatted = format_custom_status_preview(custom, 18);
+        if !formatted.is_empty() {
+            spans.push(Span::styled(
+                format!("  {formatted}"),
+                Style::default().fg(state.theme.accent_secondary),
+            ));
+        }
+    }
+    spans
+}
+
+pub(crate) fn format_custom_status_preview(
+    custom: &kchat_api::models::user::CustomStatus,
+    max_text_w: usize,
+) -> String {
+    let glyph = if custom.emoji.trim().is_empty() {
+        String::new()
+    } else {
+        emojis::get_by_shortcode(custom.emoji.trim()).map_or_else(
+            || format!(":{}:", sanitize_terminal_text(custom.emoji.trim())),
+            |e| sanitize_terminal_text(e.as_str()),
+        )
+    };
+    let clean_text = sanitize_terminal_text(custom.text.trim());
+    let short_text = truncate_to_width(&clean_text, max_text_w);
+    match (glyph.is_empty(), short_text.is_empty()) {
+        (true, true) => String::new(),
+        (false, true) => glyph,
+        (true, false) => short_text,
+        (false, false) => format!("{glyph}  {short_text}"),
+    }
 }
 
 fn spans_width(spans: &[Span<'_>]) -> usize {

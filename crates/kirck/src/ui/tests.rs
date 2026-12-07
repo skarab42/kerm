@@ -683,3 +683,27 @@ fn collapsed_sidebar_section_renders_chevron_count_and_unread_badge()
     assert!(!out.contains("General"));
     Ok(())
 }
+
+#[test]
+fn custom_status_renders_in_status_strip_and_status_picker()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.load_status = LoadStatus::Ready;
+    state.me = Some(serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440099","user_id":1,"username":"alice","props":{"customStatus":{"emoji":"rocket","text":"Deep work"}}}"#,
+    )?);
+    state.my_custom_status = state
+        .me
+        .as_ref()
+        .and_then(kchat_api::models::user::CurrentUser::custom_status);
+
+    let strip_out = render_to_string(&state, 120, 24)?;
+    assert!(strip_out.contains('🚀'));
+    assert!(strip_out.contains("Deep work"));
+
+    state.overlay = Overlay::StatusPicker(crate::state::StatusPickerState::open(None));
+    let picker_out = render_to_string(&state, 80, 24)?;
+    assert!(picker_out.contains("Deep work"));
+    assert!(picker_out.contains("[x]"));
+    Ok(())
+}
