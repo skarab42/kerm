@@ -19,6 +19,20 @@ pub(super) fn submit_composer_message(state: &mut AppState) -> Vec<Effect> {
     if trimmed.is_empty() {
         return Vec::new();
     }
+    if let Some(editing) = state.editing_post.take() {
+        let message = trimmed.to_owned();
+        state.clear_composer();
+        state.clear_banner();
+        let Some(server) = state.active_server() else {
+            return Vec::new();
+        };
+        return vec![Effect::EditPost {
+            generation: state.workspace_generation,
+            subdomain: server.name.clone(),
+            post_id: editing.post_id,
+            message,
+        }];
+    }
     let parsed = parse_input(trimmed);
     let save_command = matches!(parsed, ParsedInput::Command(_));
     state.input_history.push(trimmed.to_owned());

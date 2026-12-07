@@ -90,8 +90,11 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
 | Messages | `PageUp`/`PageDown` | Scroll by full viewport page (auto-prefetches older posts via `before` cursor near top) |
 | Messages | Mouse wheel | Scroll history line-by-line (3 lines per notch) |
 | Messages | `End` / `G` | Jump to latest message and clear selection |
+| Messages | `e` | Edit selected own message in the composer (`PUT /api/v4/posts/:id/patch`) |
+| Messages | `d` | Delete selected own message (with confirmation modal) |
 | Messages | `Esc` | Clear message selection |
-| Composer | `Enter` | Send message (or execute `/command`) |
+| Composer | `Enter` | Send message, save active edit, or execute `/command` |
+| Composer | `Ctrl+E` | Edit your latest message in the active channel |
 | Composer | `Shift+Enter` / `Alt+Enter` / `Ctrl+J` | Insert newline (`Ctrl+J` universal fallback) |
 | Composer | `Up` / `Down` | Browse prefix-filtered input/command history (preserves unsent draft; slash commands persisted to `<config_dir>/history`) |
 | Composer | `Tab` / `Shift+Tab` | Fuzzy autocomplete `/command` and arguments forward/backward (or cycle focus when not completing) |

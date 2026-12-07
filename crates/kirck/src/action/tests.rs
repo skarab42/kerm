@@ -1189,3 +1189,82 @@ fn messages_pane_selects_posts_and_scrolls_full_page() -> Result<(), Box<dyn std
     assert_eq!(state.scroll_from_bottom, 14);
     Ok(())
 }
+
+#[test]
+fn edit_own_post_via_ctrl_e_and_guard_non_owners() -> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, _dev_id, _dm_id) = seeded_chat_state()?;
+    let me_id = state.me.as_ref().map(|m| m.id).ok_or("missing me")?;
+    let own: kchat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(701), "channel_id": gen_id, "user_id": me_id,
+        "message": "original text", "create_at": 1_000_u64,
+    }))?;
+    let other: kchat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(702), "channel_id": gen_id, "user_id": Uuid::from_u128(999),
+        "message": "someone else", "create_at": 2_000_u64,
+    }))?;
+    state.posts = vec![own.clone(), other.clone()];
+
+    state.focus = FocusPane::Messages;
+    state.selected_post_id = Some(other.id);
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::NONE)),
+    );
+    assert!(state.editing_post.is_none());
+    assert!(matches!(
+        state.banner.as_ref().map(|b| b.kind),
+        Some(BannerKind::Error)
+    ));
+
+    state.clear_banner();
+    state.focus = FocusPane::Composer;
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::CONTROL)),
+    );
+    assert_eq!(state.editing_post.map(|e| e.post_id), Some(own.id));
+    state.replace_composer_text("revised text");
+    let fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert!(matches!(
+        fx.as_slice(),
+        [Effect::EditPost { post_id, message, .. }] if *post_id == own.id && message == "revised text"
+    ));
+    Ok(())
+}
+
+#[test]
+fn delete_own_post_opens_confirmation_modal_and_removes_post()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, _dev_id, _dm_id) = seeded_chat_state()?;
+    let me_id = state.me.as_ref().map(|m| m.id).ok_or("missing me")?;
+    let own: kchat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(701), "channel_id": gen_id, "user_id": me_id,
+        "message": "bye", "create_at": 1_000_u64,
+    }))?;
+    state.posts = vec![own.clone()];
+
+    state.focus = FocusPane::Messages;
+    state.selected_post_id = Some(own.id);
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE)),
+    );
+    assert!(matches!(state.overlay, Overlay::DeleteConfirm(_)));
+    let fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert!(matches!(fx.as_slice(), [Effect::DeletePost { post_id, .. }] if *post_id == own.id));
+    reduce(
+        &mut state,
+        Action::PostDeleted {
+            channel_id: gen_id,
+            post_id: own.id,
+        },
+    );
+    assert!(state.posts.is_empty());
+    Ok(())
+}

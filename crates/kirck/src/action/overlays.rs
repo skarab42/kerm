@@ -27,8 +27,37 @@ pub(super) fn handle_overlay_key(state: &mut AppState, key: KeyEvent) -> Vec<Eff
         Overlay::ThemePicker(_) => handle_theme_picker_key(state, key),
         Overlay::StatusPicker(_) => handle_status_picker_key(state, key),
         Overlay::WorkspacePicker(_) => handle_workspace_picker_key(state, key),
+        Overlay::DeleteConfirm(_) => handle_delete_confirm_key(state, key),
         Overlay::None => Vec::new(),
     }
+}
+
+fn handle_delete_confirm_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    match key.code {
+        KeyCode::Enter | KeyCode::Char('y' | 'Y') => confirm_delete_post(state),
+        KeyCode::Esc | KeyCode::Char('n' | 'N' | 'q') => {
+            state.overlay = Overlay::None;
+            state.sync_composer_focus();
+            Vec::new()
+        }
+        _ => Vec::new(),
+    }
+}
+
+fn confirm_delete_post(state: &mut AppState) -> Vec<Effect> {
+    let Overlay::DeleteConfirm(confirm) = std::mem::take(&mut state.overlay) else {
+        return Vec::new();
+    };
+    state.sync_composer_focus();
+    let Some(server) = state.active_server() else {
+        return Vec::new();
+    };
+    vec![Effect::DeletePost {
+        generation: state.workspace_generation,
+        subdomain: server.name.clone(),
+        channel_id: confirm.channel_id,
+        post_id: confirm.post_id,
+    }]
 }
 
 fn handle_workspace_picker_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
@@ -285,6 +314,7 @@ fn confirm_switcher_selection(state: &mut AppState) -> Vec<Effect> {
         | Overlay::ThemePicker(_)
         | Overlay::StatusPicker(_)
         | Overlay::WorkspacePicker(_)
+        | Overlay::DeleteConfirm(_)
         | Overlay::None => None,
     };
     state.overlay = Overlay::None;

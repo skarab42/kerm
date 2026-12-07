@@ -26,10 +26,11 @@ use uuid::Uuid;
 pub(crate) use self::{
     sidebar::dm_peer_id,
     types::{
-        Banner, BannerKind, ChannelEntry, CompletionVisibility, FocusPane, LayoutRegions,
-        LoadStatus, LoadedPostPage, MAX_CHANNEL_POSTS_BUFFER, MessageRenderCache, OnboardingState,
-        Overlay, POSTS_PAGE_SIZE, PaginationState, PostSpan, QuickSwitcherState, Screen,
-        SidebarRow, StatusPickerState, ThemePickerState, WorkspacePickerState,
+        Banner, BannerKind, ChannelEntry, CompletionVisibility, DeleteConfirmState, EditingPost,
+        FocusPane, LayoutRegions, LoadStatus, LoadedPostPage, MAX_CHANNEL_POSTS_BUFFER,
+        MessageRenderCache, OnboardingState, Overlay, POSTS_PAGE_SIZE, PaginationState, PostSpan,
+        QuickSwitcherState, Screen, SidebarRow, StatusPickerState, ThemePickerState,
+        WorkspacePickerState,
     },
 };
 use crate::{
@@ -75,6 +76,7 @@ pub(crate) struct AppState {
     pub(crate) layout: Cell<LayoutRegions>,
     pub(crate) render_cache: RefCell<MessageRenderCache>,
     pub(crate) composer: TextArea<'static>,
+    pub(crate) editing_post: Option<EditingPost>,
     pub(crate) completion_visibility: CompletionVisibility,
     pub(crate) input_history: InputHistory,
     pub(crate) last_viewed_post: HashMap<Uuid, Uuid>,
@@ -147,6 +149,7 @@ impl AppState {
             layout: Cell::new(LayoutRegions::default()),
             render_cache: RefCell::new(MessageRenderCache::default()),
             composer,
+            editing_post: None,
             completion_visibility: CompletionVisibility::Visible,
             input_history: InputHistory::default(),
             last_viewed_post: HashMap::new(),

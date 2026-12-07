@@ -30,6 +30,9 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         Overlay::WorkspacePicker(picker) => {
             super::workspace_picker::render(frame, area, state, *picker);
         }
+        Overlay::DeleteConfirm(confirm) => {
+            super::delete_confirm::render(frame, area, state, confirm);
+        }
     }
 }
 

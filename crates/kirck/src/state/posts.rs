@@ -25,6 +25,7 @@ impl AppState {
     pub(crate) fn clear_local_posts(&mut self) {
         self.posts.clear();
         self.selected_post_id = None;
+        self.editing_post = None;
         self.oldest_post_id = None;
         self.pagination = PaginationState::Exhausted;
         self.older_posts_request_id = self.older_posts_request_id.wrapping_add(1);
@@ -303,6 +304,39 @@ impl AppState {
         } else {
             false
         }
+    }
+
+    /// Returns the currently selected post if it is a non-system post authored by `me`.
+    #[must_use]
+    pub(crate) fn selected_own_post(&self) -> Option<&Post> {
+        let me_id = self.me.as_ref()?.id;
+        let target_id = self.selected_post_id?;
+        self.posts
+            .iter()
+            .find(|p| p.id == target_id && !p.is_system() && p.user_id == me_id)
+    }
+
+    /// Returns the latest non-system post in the active channel authored by `me`.
+    #[must_use]
+    pub(crate) fn latest_own_post(&self) -> Option<&Post> {
+        let me_id = self.me.as_ref()?.id;
+        self.posts
+            .iter()
+            .rev()
+            .find(|p| !p.is_system() && p.user_id == me_id)
+    }
+
+    /// Removes `post_id` from the active channel buffer and clears any dangling selection/edit state.
+    pub(crate) fn remove_post_by_id(&mut self, post_id: Uuid) {
+        self.posts.retain(|p| p.id != post_id);
+        if self.selected_post_id == Some(post_id) {
+            self.selected_post_id = None;
+        }
+        if self.editing_post.is_some_and(|e| e.post_id == post_id) {
+            self.editing_post = None;
+            self.clear_composer();
+        }
+        self.posts_revision = self.posts_revision.wrapping_add(1);
     }
 }
 

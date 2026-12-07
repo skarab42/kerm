@@ -534,3 +534,27 @@ fn grouped_edited_post_keeps_edited_tag_without_layout_shift_or_header_artifacts
     assert!(!full.contains('\u{fe0f}'));
     Ok(())
 }
+
+#[test]
+fn editing_banner_and_delete_confirm_modal_render_cleanly_on_80x24()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.load_status = LoadStatus::Ready;
+    state.editing_post = Some(crate::state::EditingPost {
+        post_id: Uuid::from_u128(1),
+        channel_id: Uuid::from_u128(2),
+    });
+
+    let edit_out = render_to_string(&state, 80, 24)?;
+    assert!(edit_out.contains('✎'));
+
+    state.overlay = Overlay::DeleteConfirm(crate::state::DeleteConfirmState {
+        post_id: Uuid::from_u128(1),
+        channel_id: Uuid::from_u128(2),
+        preview: "Hello world message to delete".to_owned(),
+    });
+    let del_out = render_to_string(&state, 80, 24)?;
+    assert!(del_out.contains("Hello world message to delete"));
+    assert!(del_out.contains("[Esc]"));
+    Ok(())
+}

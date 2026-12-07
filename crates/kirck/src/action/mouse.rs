@@ -57,7 +57,7 @@ fn handle_overlay_mouse(state: &mut AppState, kind: MouseEventKind, pos: Positio
                 Overlay::ThemePicker(_) => handle_theme_picker_click(state, pos),
                 Overlay::StatusPicker(_) => handle_status_picker_click(state, pos),
                 Overlay::WorkspacePicker(_) => handle_workspace_picker_click(state, pos),
-                Overlay::Help | Overlay::None => Vec::new(),
+                Overlay::Help | Overlay::DeleteConfirm(_) | Overlay::None => Vec::new(),
             }
         }
         MouseEventKind::ScrollUp => {
@@ -66,7 +66,7 @@ fn handle_overlay_mouse(state: &mut AppState, kind: MouseEventKind, pos: Positio
                 Overlay::ThemePicker(_) => move_theme_picker(state, -1),
                 Overlay::StatusPicker(_) => move_status_picker(state, -1),
                 Overlay::WorkspacePicker(_) => move_workspace_picker(state, -1),
-                Overlay::Help | Overlay::None => {}
+                Overlay::Help | Overlay::DeleteConfirm(_) | Overlay::None => {}
             }
             Vec::new()
         }
@@ -76,7 +76,7 @@ fn handle_overlay_mouse(state: &mut AppState, kind: MouseEventKind, pos: Positio
                 Overlay::ThemePicker(_) => move_theme_picker(state, 1),
                 Overlay::StatusPicker(_) => move_status_picker(state, 1),
                 Overlay::WorkspacePicker(_) => move_workspace_picker(state, 1),
-                Overlay::Help | Overlay::None => {}
+                Overlay::Help | Overlay::DeleteConfirm(_) | Overlay::None => {}
             }
             Vec::new()
         }
@@ -150,6 +150,7 @@ fn handle_switcher_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
         | Overlay::ThemePicker(_)
         | Overlay::StatusPicker(_)
         | Overlay::WorkspacePicker(_)
+        | Overlay::DeleteConfirm(_)
         | Overlay::None => None,
     };
     let Some(channel_id) = target_id else {

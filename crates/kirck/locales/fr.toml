@@ -38,6 +38,11 @@ plan_limit = "Historique limité par l'offre kSuite"
 scroll_badge = "↑ %{lines}l · [End]"
 replies_badge = "%{count} rép"
 edited = "(édité)"
+editing_banner = "Édition du message — [↵] Enregistrer  [Esc] Annuler"
+edit_saved = "Message modifié."
+deleted = "Message supprimé."
+edit_not_owner = "Tu ne peux modifier que tes propres messages."
+delete_not_owner = "Tu ne peux supprimer que tes propres messages."
 attachment_file = "[fichier : %{name}]"
 attachment_image = "[image : %{name}]"
 unknown_author = "inconnu"
@@ -130,6 +135,11 @@ title = "Statut"
 
 [workspace_picker]
 title = "Espace"
+
+[delete_confirm]
+title = "Supprimer le message"
+prompt = "Supprimer définitivement ce message ?"
+confirm = "Supprimer"
 
 [error]
 unexpected = "Impossible de terminer la requête — détail dans kirck.log."

@@ -20,12 +20,12 @@
 - **Cross-Platform Hardening & CI:** `Press | Repeat` key filtering, `Ctrl+J` universal newline fallback, `0o700` Unix config dir permissions, and GitHub Actions CI matrix (Windows, macOS, Linux).
 - **TUI Ergonomics & Layout Stability:** `60×16` minimum-size guard, fixed 1-line transient slot + anchored overlays (zero message-stream jump), sidebar section spacers & right-aligned badges, priority-aware status strip, responsive help bar (`[/?]`), header topic truncation & scroll-position badge (`↑ Xl · [End]`), Unicode-width dividers, and Braille loading spinner.
 - **Composer UX — Command Registry, Autocomplete & History:** Single-source-of-truth `COMMAND_SPECS` registry (parser, `/help`, and completions), fuzzy subsequence autocomplete + dim inline ghost-text (`→` / `Tab` accept, `Shift+Tab` reverse cycle, `Esc` dismiss without erasing input), prefix-filtered `↑`/`↓` history with disk persistence for slash commands (`<config_dir>/history`, `0600` on Unix), and interactive `/ws` modal picker.
+- **Message Selection, Edit & Delete:** Keyboard (`↑`/`↓`, `j`/`k`) and mouse message selection in `Messages`, full-page `PageUp`/`PageDown`, `(edited)` indicator + grouped emoji reaction display, in-composer edit mode (`e` on selected own post or `Ctrl+E` on latest own post via `PUT /api/v4/posts/:id/patch`), and delete confirmation modal (`d` via `DELETE /api/v4/posts/:id`).
 
 ### Remaining in M4 (Prioritized Order)
 
-1. **Message Actions *(Next)*:**
-   - Message selection in the `Messages` pane (keyboard + mouse) as the shared foundation for both actions and threads.
-   - Edit/delete own posts (`PUT`/`DELETE /api/v4/posts/:postId`) and emoji reactions (`POST`/`DELETE` reactions).
+1. **Emoji Reactions Picker *(Next)*:**
+   - Interactive reaction picker (`r` on any selected message) with quick presets + instant `emojis` shortcode filter and toggle add/remove (`POST`/`DELETE` reactions) + Pusher real-time `reaction_added`/`reaction_removed` sync.
 2. **Threads:**
    - Dedicated thread side panel (or narrow-terminal view), `get_post_thread`, `list_unread_threads`, `mark_thread_read`, and replying with `root_id`.
 3. **Custom Status:**

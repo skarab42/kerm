@@ -11,8 +11,8 @@ use super::{
 use crate::{
     command::{ghost_suffix, next_completion, prev_completion},
     state::{
-        AppState, CompletionVisibility, FocusPane, MAX_CHANNEL_POSTS_BUFFER, Overlay,
-        PaginationState, QuickSwitcherState, Screen,
+        AppState, CompletionVisibility, DeleteConfirmState, EditingPost, FocusPane,
+        MAX_CHANNEL_POSTS_BUFFER, Overlay, PaginationState, QuickSwitcherState, Screen,
     },
 };
 
@@ -48,6 +48,7 @@ fn handle_chat_paste(state: &mut AppState, text: &str) {
         | Overlay::ThemePicker(_)
         | Overlay::StatusPicker(_)
         | Overlay::WorkspacePicker(_)
+        | Overlay::DeleteConfirm(_)
         | Overlay::None => {}
     }
 }
@@ -91,7 +92,9 @@ fn handle_chat_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
             Vec::new()
         }
         KeyCode::Esc if state.focus == FocusPane::Composer => {
-            if state.completion_visibility == CompletionVisibility::Visible
+            if state.editing_post.take().is_some() {
+                state.clear_composer();
+            } else if state.completion_visibility == CompletionVisibility::Visible
                 && !state.slash_completions().is_empty()
             {
                 state.completion_visibility = CompletionVisibility::Dismissed;
@@ -128,6 +131,14 @@ fn handle_chat_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
 }
 
 fn handle_composer_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    if key.code == KeyCode::Char('e')
+        && key.modifiers == KeyModifiers::CONTROL
+        && state.editing_post.is_none()
+    {
+        begin_edit_latest_own_post(state);
+        return Vec::new();
+    }
+
     if key.code == KeyCode::Char('j') && key.modifiers == KeyModifiers::CONTROL {
         state.input_history.reset_navigation();
         state.composer.insert_newline();
@@ -326,8 +337,63 @@ fn handle_messages_key(state: &mut AppState, code: KeyCode) -> Vec<Effect> {
             state.selected_post_id = None;
             maybe_emit_read_receipt(state)
         }
+        KeyCode::Char('e') => {
+            begin_edit_selected_post(state);
+            Vec::new()
+        }
+        KeyCode::Char('d') => {
+            open_delete_confirm_for_selected_post(state);
+            Vec::new()
+        }
         _ => Vec::new(),
     }
+}
+
+fn begin_edit_selected_post(state: &mut AppState) {
+    if state.selected_post_id.is_none() {
+        return;
+    }
+    let Some(post) = state.selected_own_post() else {
+        state.set_error(rust_i18n::t!("messages.edit_not_owner").into_owned());
+        return;
+    };
+    let (id, ch_id, body) = (post.id, post.channel_id, post.message.clone());
+    enter_edit_mode(state, id, ch_id, &body);
+}
+
+fn begin_edit_latest_own_post(state: &mut AppState) {
+    let Some(post) = state.latest_own_post() else {
+        return;
+    };
+    let (id, ch_id, body) = (post.id, post.channel_id, post.message.clone());
+    enter_edit_mode(state, id, ch_id, &body);
+}
+
+fn enter_edit_mode(state: &mut AppState, post_id: uuid::Uuid, channel_id: uuid::Uuid, body: &str) {
+    state.editing_post = Some(EditingPost {
+        post_id,
+        channel_id,
+    });
+    state.focus = FocusPane::Composer;
+    state.replace_composer_text(body);
+    state.sync_composer_focus();
+}
+
+fn open_delete_confirm_for_selected_post(state: &mut AppState) {
+    if state.selected_post_id.is_none() {
+        return;
+    }
+    let Some(post) = state.selected_own_post() else {
+        state.set_error(rust_i18n::t!("messages.delete_not_owner").into_owned());
+        return;
+    };
+    let preview = crate::format::sanitize_terminal_text(&post.message);
+    state.overlay = Overlay::DeleteConfirm(DeleteConfirmState {
+        post_id: post.id,
+        channel_id: post.channel_id,
+        preview,
+    });
+    state.sync_composer_focus();
 }
 
 pub(super) fn maybe_prefetch_older_posts(state: &mut AppState) -> Vec<Effect> {

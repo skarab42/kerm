@@ -162,6 +162,21 @@ pub(crate) enum CompletionVisibility {
     Dismissed,
 }
 
+/// Active composer edit session targeting an existing own post.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct EditingPost {
+    pub(crate) post_id: Uuid,
+    pub(crate) channel_id: Uuid,
+}
+
+/// Interactive confirmation state for deleting an own post (`d`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct DeleteConfirmState {
+    pub(crate) post_id: Uuid,
+    pub(crate) channel_id: Uuid,
+    pub(crate) preview: String,
+}
+
 /// Active modal overlay rendered above the main chat workspace.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) enum Overlay {
@@ -172,6 +187,7 @@ pub(crate) enum Overlay {
     ThemePicker(ThemePickerState),
     StatusPicker(StatusPickerState),
     WorkspacePicker(WorkspacePickerState),
+    DeleteConfirm(DeleteConfirmState),
 }
 
 /// Interactive state for the `/ws` workspace modal picker.

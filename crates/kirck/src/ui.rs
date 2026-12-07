@@ -1,5 +1,6 @@
 //! Top-level open Charm-inspired Ratatui layout and rendering entry point.
 
+mod delete_confirm;
 mod footer;
 mod message_item;
 mod messages;
@@ -167,7 +168,9 @@ fn render_transient_overlays(
     slot_area: Rect,
     state: &AppState,
 ) {
-    if let Some(typing) = state.typing_banner().map(|s| sanitize_terminal_text(&s)) {
+    if state.editing_post.is_some() {
+        render_editing_line(frame, slot_area, &state.theme);
+    } else if let Some(typing) = state.typing_banner().map(|s| sanitize_terminal_text(&s)) {
         render_typing_line(frame, slot_area, &typing, &state.theme);
     }
 
@@ -192,6 +195,22 @@ fn render_transient_overlays(
         frame.render_widget(Clear, toast_area);
         frame.render_widget(toast, toast_area);
     }
+}
+
+fn render_editing_line(frame: &mut Frame<'_>, area: Rect, theme: &Theme) {
+    let line = Line::from(vec![
+        Span::styled(
+            "  ✎ ",
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            t!("messages.editing_banner").into_owned(),
+            Style::default().fg(theme.accent_secondary),
+        ),
+    ]);
+    frame.render_widget(Paragraph::new(line), area);
 }
 
 fn render_typing_line(frame: &mut Frame<'_>, area: Rect, typing: &str, theme: &Theme) {
@@ -262,6 +281,7 @@ fn build_banner_toast(banner: &Banner, theme: &Theme) -> Paragraph<'static> {
 fn active_completions(state: &AppState) -> Vec<SlashCompletion> {
     if state.focus == FocusPane::Composer
         && state.overlay == Overlay::None
+        && state.editing_post.is_none()
         && state.completion_visibility == CompletionVisibility::Visible
     {
         state.slash_completions()

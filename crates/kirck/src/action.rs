@@ -72,6 +72,11 @@ pub(crate) enum Action {
         message: String,
     },
     PostSent(Box<Post>),
+    PostUpdated(Box<Post>),
+    PostDeleted {
+        channel_id: Uuid,
+        post_id: Uuid,
+    },
     ChannelsRefreshed {
         generation: u64,
         snapshot: Box<ChannelsRefreshSnapshot>,
@@ -144,6 +149,18 @@ pub(crate) enum Effect {
         subdomain: Subdomain,
         channel_id: Uuid,
         message: String,
+    },
+    EditPost {
+        generation: u64,
+        subdomain: Subdomain,
+        post_id: Uuid,
+        message: String,
+    },
+    DeletePost {
+        generation: u64,
+        subdomain: Subdomain,
+        channel_id: Uuid,
+        post_id: Uuid,
     },
     RefreshChannels {
         generation: u64,
@@ -262,6 +279,7 @@ fn reduce_async_result(state: &mut AppState, action: Action) -> Vec<Effect> {
             reason,
             env_path_display,
         } => workspace::handle_auth_failed(state, reason, env_path_display),
+        Action::PostUpdated(_) | Action::PostDeleted { .. } => reduce_post_mutation(state, action),
         Action::ApiError {
             generation,
             channel_id,
@@ -270,4 +288,24 @@ fn reduce_async_result(state: &mut AppState, action: Action) -> Vec<Effect> {
         } => workspace::handle_api_error(state, generation, channel_id, request_id, message),
         _ => Vec::new(),
     }
+}
+
+fn reduce_post_mutation(state: &mut AppState, action: Action) -> Vec<Effect> {
+    match action {
+        Action::PostUpdated(post) => {
+            state.upsert_post(*post);
+            state.set_info(rust_i18n::t!("messages.edit_saved").into_owned());
+        }
+        Action::PostDeleted {
+            channel_id,
+            post_id,
+        } => {
+            if state.active_channel_id == Some(channel_id) {
+                state.remove_post_by_id(post_id);
+            }
+            state.set_info(rust_i18n::t!("messages.deleted").into_owned());
+        }
+        _ => {}
+    }
+    Vec::new()
 }

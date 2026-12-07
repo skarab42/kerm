@@ -38,6 +38,11 @@ plan_limit = "History limited by kSuite plan"
 scroll_badge = "↑ %{lines}l · [End]"
 replies_badge = "%{count} rep"
 edited = "(edited)"
+editing_banner = "Editing message — [↵] Save  [Esc] Cancel"
+edit_saved = "Message updated."
+deleted = "Message deleted."
+edit_not_owner = "You can only edit your own messages."
+delete_not_owner = "You can only delete your own messages."
 attachment_file = "[file: %{name}]"
 attachment_image = "[image: %{name}]"
 unknown_author = "unknown"
@@ -130,6 +135,11 @@ title = "Status"
 
 [workspace_picker]
 title = "Workspace"
+
+[delete_confirm]
+title = "Delete message"
+prompt = "Permanently delete this message?"
+confirm = "Delete"
 
 [error]
 unexpected = "Unable to complete request — see kirck.log for details."

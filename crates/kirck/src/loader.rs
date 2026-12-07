@@ -6,7 +6,7 @@ use kchat_api::{
     ChannelPostsQuery, KchatClient, Subdomain,
     models::{
         channel::{Channel, ChannelCategory, ChannelMember, ChannelType},
-        post::{CreatePostRequest, Post, PostList},
+        post::{CreatePostRequest, PatchPostRequest, Post, PostList},
         server::Server,
         user::{PresenceState, UpdateUserStatusRequest, User, UserStatus},
     },
@@ -247,6 +247,35 @@ pub(crate) async fn update_my_status(
         .map_err(|err| log_and_format_error("update_my_status", &err))?;
     info!(status = updated.status.as_str(), "user presence updated");
     Ok(updated)
+}
+
+/// Updates an existing post's message body (`PUT /api/v4/posts/:postId/patch`).
+pub(crate) async fn edit_post(
+    api: &KchatClient,
+    subdomain: &Subdomain,
+    post_id: Uuid,
+    message: String,
+) -> Result<Post, LoadError> {
+    let request = PatchPostRequest { message };
+    let post = api
+        .patch_post(subdomain, post_id, &request)
+        .await
+        .map_err(|err| log_and_format_error("edit_post", &err))?;
+    info!(%post_id, "post updated");
+    Ok(post)
+}
+
+/// Permanently deletes a post (`DELETE /api/v4/posts/:postId`).
+pub(crate) async fn delete_post(
+    api: &KchatClient,
+    subdomain: &Subdomain,
+    post_id: Uuid,
+) -> Result<(), LoadError> {
+    api.delete_post(subdomain, post_id)
+        .await
+        .map_err(|err| log_and_format_error("delete_post", &err))?;
+    info!(%post_id, "post deleted");
+    Ok(())
 }
 
 /// Sends a read receipt (`POST /api/v4/channels/members/me/view`).

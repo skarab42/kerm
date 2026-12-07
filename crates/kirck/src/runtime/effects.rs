@@ -19,7 +19,7 @@ use super::{
 };
 use crate::{
     action::{Action, Effect},
-    loader::update_my_status,
+    loader::{delete_post, edit_post, update_my_status},
     state::AppState,
     theme::ThemePreset,
 };
@@ -132,6 +132,51 @@ fn handle_save_command_history(ctx: &RuntimeContext, commands: &[String]) {
     }
 }
 
+fn spawn_edit_post(
+    ctx: &RuntimeContext,
+    generation: u64,
+    subdomain: Subdomain,
+    post_id: Uuid,
+    message: String,
+) {
+    let Some(api) = ctx.api.clone() else {
+        return;
+    };
+    let tx = ctx.tx.clone();
+    let env_display = ctx.store.env_path().display().to_string();
+    tokio::spawn(async move {
+        let action = match edit_post(&api, &subdomain, post_id, message).await {
+            Ok(post) => Action::PostUpdated(Box::new(post)),
+            Err(err) => load_error_to_action(err, env_display, generation, None, None),
+        };
+        let _ = tx.send(action).await;
+    });
+}
+
+fn spawn_delete_post(
+    ctx: &RuntimeContext,
+    generation: u64,
+    subdomain: Subdomain,
+    channel_id: Uuid,
+    post_id: Uuid,
+) {
+    let Some(api) = ctx.api.clone() else {
+        return;
+    };
+    let tx = ctx.tx.clone();
+    let env_display = ctx.store.env_path().display().to_string();
+    tokio::spawn(async move {
+        let action = match delete_post(&api, &subdomain, post_id).await {
+            Ok(()) => Action::PostDeleted {
+                channel_id,
+                post_id,
+            },
+            Err(err) => load_error_to_action(err, env_display, generation, Some(channel_id), None),
+        };
+        let _ = tx.send(action).await;
+    });
+}
+
 fn dispatch_api_effect(
     ctx: &RuntimeContext,
     effect: Effect,
@@ -148,6 +193,18 @@ fn dispatch_api_effect(
             channel_id,
             message,
         } => spawn_send_message(ctx, generation, subdomain, channel_id, message),
+        Effect::EditPost {
+            generation,
+            subdomain,
+            post_id,
+            message,
+        } => spawn_edit_post(ctx, generation, subdomain, post_id, message),
+        Effect::DeletePost {
+            generation,
+            subdomain,
+            channel_id,
+            post_id,
+        } => spawn_delete_post(ctx, generation, subdomain, channel_id, post_id),
         Effect::RefreshChannels {
             generation,
             subdomain,
