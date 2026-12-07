@@ -4,6 +4,7 @@ use std::collections::HashSet;
 
 use kchat_api::models::{
     channel::{Channel, ChannelType, ChannelUnreadSummary, compute_channel_unread},
+    thread::ThreadSummary,
     user::PresenceState,
 };
 use rust_i18n::t;
@@ -18,7 +19,10 @@ impl AppState {
         let id = self.active_channel_id?;
         self.sidebar_rows.iter().find_map(|row| match row {
             SidebarRow::Channel(entry) if entry.channel.id == id => Some(entry.as_ref()),
-            SidebarRow::Spacer | SidebarRow::Header(_) | SidebarRow::Channel(_) => None,
+            SidebarRow::Spacer
+            | SidebarRow::Header(_)
+            | SidebarRow::Thread(_)
+            | SidebarRow::Channel(_) => None,
         })
     }
 
@@ -31,13 +35,33 @@ impl AppState {
         }
     }
 
-    /// Moves sidebar highlight to the next/previous selectable channel row.
+    /// Returns the unread thread summary currently highlighted in the sidebar, if any.
+    #[must_use]
+    pub(crate) fn selected_thread_summary(&self) -> Option<&ThreadSummary> {
+        match self.sidebar_rows.get(self.selected_row) {
+            Some(SidebarRow::Thread(summary)) => Some(summary.as_ref()),
+            _ => None,
+        }
+    }
+
+    /// Removes `thread_id` from the unread threads list and refreshes the sidebar if present.
+    pub(crate) fn mark_unread_thread_read(&mut self, thread_id: Uuid) {
+        let before = self.unread_threads.len();
+        self.unread_threads.retain(|t| t.id != thread_id);
+        if self.unread_threads.len() != before {
+            self.rebuild_sidebar();
+        }
+    }
+
+    /// Moves sidebar highlight to the next/previous selectable row (unread thread or channel).
     pub(crate) fn move_sidebar(&mut self, delta: isize) {
         let indices: Vec<usize> = self
             .sidebar_rows
             .iter()
             .enumerate()
-            .filter_map(|(idx, row)| matches!(row, SidebarRow::Channel(_)).then_some(idx))
+            .filter_map(|(idx, row)| {
+                matches!(row, SidebarRow::Channel(_) | SidebarRow::Thread(_)).then_some(idx)
+            })
             .collect();
 
         if indices.is_empty() {
@@ -71,7 +95,7 @@ impl AppState {
     pub(super) fn sidebar_entries(&self) -> impl Iterator<Item = &ChannelEntry> {
         self.sidebar_rows.iter().filter_map(|row| match row {
             SidebarRow::Channel(entry) => Some(entry.as_ref()),
-            SidebarRow::Spacer | SidebarRow::Header(_) => None,
+            SidebarRow::Spacer | SidebarRow::Header(_) | SidebarRow::Thread(_) => None,
         })
     }
 
@@ -103,6 +127,7 @@ impl AppState {
         push_section(&mut rows, &t!("sidebar.favorites"), favorites);
         push_section(&mut rows, &t!("sidebar.channels"), channels);
         push_section(&mut rows, &t!("sidebar.direct_messages"), dms);
+        push_threads_section(&mut rows, &t!("sidebar.threads"), &self.unread_threads);
 
         self.sidebar_rows = rows;
         self.restore_selection(prev_selected);
@@ -170,6 +195,23 @@ impl AppState {
             self.selected_row = first;
         }
     }
+}
+
+fn push_threads_section(rows: &mut Vec<SidebarRow>, title: &str, items: &[ThreadSummary]) {
+    if items.is_empty() {
+        return;
+    }
+    if !rows.is_empty() {
+        rows.push(SidebarRow::Spacer);
+    }
+    let mut sorted: Vec<ThreadSummary> = items.to_vec();
+    sorted.sort_by_key(|t| std::cmp::Reverse(t.last_reply_at));
+    rows.push(SidebarRow::Header(title.to_owned()));
+    rows.extend(
+        sorted
+            .into_iter()
+            .map(|summary| SidebarRow::Thread(Box::new(summary))),
+    );
 }
 
 fn push_section(rows: &mut Vec<SidebarRow>, title: &str, items: Vec<ChannelEntry>) {

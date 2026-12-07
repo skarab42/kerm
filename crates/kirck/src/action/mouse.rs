@@ -12,7 +12,8 @@ use super::{
         move_status_picker, move_switcher_selection, move_theme_picker, move_workspace_picker,
     },
     reactions::{confirm_reaction_picker, move_reaction_picker},
-    workspace::{maybe_emit_read_receipt, open_selected_channel},
+    thread::maybe_prefetch_older_thread_posts,
+    workspace::{maybe_emit_read_receipt, open_selected_channel, open_thread_from_summary},
 };
 use crate::{
     state::{AppState, FocusPane, Overlay, Screen, SidebarRow},
@@ -199,6 +200,9 @@ fn handle_chat_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
         set_focus(state, FocusPane::ThreadComposer);
     } else if contains(regions.thread_area, pos) {
         set_focus(state, FocusPane::ThreadMessages);
+        if contains(regions.thread_stream, pos) {
+            state.select_thread_post_at_screen_row(pos.y);
+        }
     }
     Vec::new()
 }
@@ -207,14 +211,17 @@ fn handle_sidebar_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
     let regions = state.layout.get();
     let row_idx =
         regions.sidebar_offset + usize::from(pos.y.saturating_sub(regions.sidebar_list.y));
-    let channel_id = match state.sidebar_rows.get(row_idx) {
-        Some(SidebarRow::Channel(entry)) => Some(entry.channel.id),
-        _ => None,
-    };
-    if let Some(id) = channel_id {
-        state.select_channel_by_id(id);
-        set_focus(state, FocusPane::Composer);
-        return open_selected_channel(state);
+    match state.sidebar_rows.get(row_idx).cloned() {
+        Some(SidebarRow::Channel(entry)) => {
+            state.select_channel_by_id(entry.channel.id);
+            set_focus(state, FocusPane::Composer);
+            return open_selected_channel(state);
+        }
+        Some(SidebarRow::Thread(summary)) => {
+            state.selected_row = row_idx;
+            return open_thread_from_summary(state, &summary);
+        }
+        _ => {}
     }
     set_focus(state, FocusPane::Sidebar);
     Vec::new()
@@ -240,9 +247,9 @@ fn handle_chat_scroll(state: &mut AppState, pos: Position, scroll_up: bool) -> V
     if contains(regions.thread_stream, pos) {
         if scroll_up {
             state.scroll_thread_up(MOUSE_SCROLL_LINES);
-        } else {
-            state.scroll_thread_down(MOUSE_SCROLL_LINES);
+            return maybe_prefetch_older_thread_posts(state);
         }
+        state.scroll_thread_down(MOUSE_SCROLL_LINES);
         return Vec::new();
     }
     if contains(regions.sidebar, pos) {

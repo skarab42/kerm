@@ -24,6 +24,7 @@ pub(super) fn dispatch_thread_effect(
             subdomain,
             channel_id,
             root_post_id,
+            from_post,
             request_id,
         } => spawn_load_thread(
             ctx,
@@ -32,6 +33,7 @@ pub(super) fn dispatch_thread_effect(
                 subdomain,
                 channel_id,
                 root_post_id,
+                from_post,
                 request_id,
             },
             known_users,
@@ -67,6 +69,7 @@ struct ThreadLoadParams {
     subdomain: Subdomain,
     channel_id: Uuid,
     root_post_id: Uuid,
+    from_post: Option<Uuid>,
     request_id: u64,
 }
 
@@ -86,23 +89,31 @@ fn spawn_load_thread(ctx: &RuntimeContext, params: ThreadLoadParams, known_users
     let known = known_users.clone();
     let env_display = ctx.store.env_path().display().to_string();
     tokio::spawn(async move {
-        let action =
-            match load_post_thread(&api, &params.subdomain, params.root_post_id, &known).await {
-                Ok((posts, users)) => Action::ThreadLoaded(Box::new(LoadedThreadPage {
-                    channel_id: params.channel_id,
-                    root_post_id: params.root_post_id,
-                    request_id: params.request_id,
-                    posts,
-                    users,
-                })),
-                Err(err) => load_error_to_action(
-                    err,
-                    env_display,
-                    params.generation,
-                    Some(params.channel_id),
-                    None,
-                ),
-            };
+        let action = match load_post_thread(
+            &api,
+            &params.subdomain,
+            params.root_post_id,
+            params.from_post,
+            &known,
+        )
+        .await
+        {
+            Ok((posts, users)) => Action::ThreadLoaded(Box::new(LoadedThreadPage {
+                channel_id: params.channel_id,
+                root_post_id: params.root_post_id,
+                request_id: params.request_id,
+                is_older_page: params.from_post.is_some(),
+                posts,
+                users,
+            })),
+            Err(err) => load_error_to_action(
+                err,
+                env_display,
+                params.generation,
+                Some(params.channel_id),
+                None,
+            ),
+        };
         let _ = tx.send(action).await;
     });
 }

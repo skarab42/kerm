@@ -197,7 +197,7 @@ fn render_transient_overlays(
     slot_area: Rect,
     state: &AppState,
 ) {
-    if state.editing_post.is_some() {
+    if state.editing_post.is_some_and(|e| !e.in_thread) {
         render_editing_line(frame, slot_area, &state.theme);
     } else if let Some(typing) = state.typing_banner().map(|s| sanitize_terminal_text(&s)) {
         render_typing_line(frame, slot_area, &typing, &state.theme);

@@ -3,6 +3,7 @@
 mod lookup;
 mod posts;
 mod sidebar;
+mod stream;
 mod thread;
 mod types;
 
@@ -16,6 +17,7 @@ use kchat_api::models::{
     channel::{Channel, ChannelCategory, ChannelMember},
     post::Post,
     server::Server,
+    thread::ThreadSummary,
     user::{CurrentUser, PresenceState, User},
 };
 use kchat_realtime::ConnectionState;
@@ -60,6 +62,7 @@ pub(crate) struct AppState {
     pub(crate) channels: Vec<Channel>,
     pub(crate) members: HashMap<Uuid, ChannelMember>,
     pub(crate) categories: Vec<ChannelCategory>,
+    pub(crate) unread_threads: Vec<ThreadSummary>,
     pub(crate) users: HashMap<Uuid, User>,
     pub(crate) statuses: HashMap<Uuid, PresenceState>,
     pub(crate) sidebar_rows: Vec<SidebarRow>,
@@ -135,6 +138,7 @@ impl AppState {
             channels: Vec::new(),
             members: HashMap::new(),
             categories: Vec::new(),
+            unread_threads: Vec::new(),
             users: HashMap::new(),
             statuses: HashMap::new(),
             sidebar_rows: Vec::new(),
@@ -292,7 +296,7 @@ impl AppState {
         if changed {
             self.posts_revision = self.posts_revision.wrapping_add(1);
             if let Some(thread) = self.thread.as_deref_mut() {
-                thread.posts_revision = thread.posts_revision.wrapping_add(1);
+                thread.stream.posts_revision = thread.stream.posts_revision.wrapping_add(1);
             }
         }
     }

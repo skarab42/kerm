@@ -22,6 +22,7 @@ help_quit = "Quitter"
 
 [sidebar]
 title = "Canaux"
+threads = "THREADS NON LUS"
 favorites = "FAVORIS"
 channels = "CANAUX"
 direct_messages = "MESSAGES DIRECTS"

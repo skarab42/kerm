@@ -85,7 +85,7 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
 | Global | `Alt+Up` / `Alt+Down` | Previous / next channel (IRC-style fast switch) |
 | Global | `Ctrl+K` | Quick channel/DM switcher filter |
 | Sidebar | `Up`/`Down` or `j`/`k` | Move selection |
-| Sidebar | `Enter` / Left-click | Open channel/DM and focus composer |
+| Sidebar | `Enter` / Left-click | Open channel/DM and focus composer, or open an unread thread from `UNREAD THREADS` |
 | Messages | `Up`/`Down` or `j`/`k`, Left-click | Select previous / next message (auto-scrolls to keep selection visible) |
 | Messages | `PageUp`/`PageDown` | Scroll by full viewport page (auto-prefetches older posts via `before` cursor near top) |
 | Messages | Mouse wheel | Scroll history line-by-line (3 lines per notch) |
@@ -101,9 +101,11 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
 | Composer | `Up` / `Down` | Browse prefix-filtered input/command history (preserves unsent draft; slash commands persisted to `<config_dir>/history`) |
 | Composer | `Tab` / `Shift+Tab` | Fuzzy autocomplete `/command` and arguments forward/backward (or cycle focus when not completing) |
 | Composer | `Right` (at end of line) | Accept inline ghost-text completion |
-| Thread | `Enter` (in composer) | Send reply in thread (`root_id`); `Shift+Enter` / `Alt+Enter` / `Ctrl+J` inserts newline |
-| Thread | `Up`/`Down`, `PageUp`/`PageDown`, `End`/`G`, wheel | Scroll thread replies |
-| Thread | `Esc` | Clear thread input if non-empty, otherwise close Thread panel and return to Messages |
+| Thread | `Enter` (in composer) | Send reply in thread (`root_id`) or save active in-thread edit; `Shift+Enter` / `Alt+Enter` / `Ctrl+J` inserts newline |
+| Thread | `Up`/`Down` or `j`/`k`, Left-click | Select previous / next post in thread (auto-paginates older replies via `fromPost` + `direction=up`) |
+| Thread | `e` / `d` / `r` | Edit own post in thread composer, delete own post (with confirmation), or toggle emoji reactions |
+| Thread | `PageUp`/`PageDown`, `End`/`G`, wheel | Scroll thread replies |
+| Thread | `Esc` | Cancel edit, clear selection/input, or close Thread panel and return to Messages |
 | Composer / Modals | `Esc` / Outside click | Dismiss banner, hide completion strip, clear input, or close/revert active modal |
 
 ---

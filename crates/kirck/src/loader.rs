@@ -10,6 +10,7 @@ use kchat_api::{
         channel::{Channel, ChannelCategory, ChannelMember, ChannelType},
         post::{AddReactionRequest, CreatePostRequest, PatchPostRequest, Post, PostList, Reaction},
         server::Server,
+        thread::ThreadSummary,
         user::{PresenceState, UpdateUserStatusRequest, User, UserStatus},
     },
 };
@@ -17,7 +18,9 @@ use rust_i18n::t;
 use tracing::{error, info};
 use uuid::Uuid;
 
-pub(crate) use self::threads::{load_post_thread, mark_thread_read, send_thread_reply};
+pub(crate) use self::threads::{
+    load_post_thread, load_unread_threads, mark_thread_read, send_thread_reply,
+};
 use crate::{
     action::WorkspaceSnapshot,
     format::sanitize_terminal_text,
@@ -39,6 +42,7 @@ pub(crate) struct ChannelsRefreshSnapshot {
     pub(crate) categories: Vec<ChannelCategory>,
     pub(crate) users: Vec<User>,
     pub(crate) statuses: HashMap<Uuid, PresenceState>,
+    pub(crate) unread_threads: Vec<ThreadSummary>,
 }
 
 /// Loads the accessible workspaces and initial metadata for the selected workspace.
@@ -91,6 +95,7 @@ async fn load_workspace_details(
         api.get_user_statuses_by_ids(subdomain, &status_ids),
     )
     .map_err(|err| log_and_format_error("dm_peers_lookup", &err))?;
+    let unread_threads = load_unread_threads(api, subdomain, team_id).await;
 
     info!(
         subdomain = %subdomain,
@@ -113,6 +118,7 @@ async fn load_workspace_details(
         categories: categories.categories,
         users,
         statuses,
+        unread_threads,
     })
 }
 
@@ -205,6 +211,7 @@ pub(crate) async fn refresh_channels(
         api.get_user_statuses_by_ids(subdomain, &missing_peers),
     )
     .map_err(|err| log_and_format_error("refresh_dm_peers", &err))?;
+    let unread_threads = load_unread_threads(api, subdomain, team_id).await;
 
     let statuses = status_list
         .into_iter()
@@ -217,6 +224,7 @@ pub(crate) async fn refresh_channels(
         categories: categories.categories,
         users,
         statuses,
+        unread_threads,
     })
 }
 

@@ -2,7 +2,11 @@
 
 use std::collections::HashMap;
 
-use kchat_api::models::user::{PresenceState, UserStatus};
+use kchat_api::models::{
+    post::Post,
+    thread::ThreadSummary,
+    user::{PresenceState, UserStatus},
+};
 use kchat_realtime::{ConnectionState, WorkspaceSubscription};
 use rust_i18n::t;
 use uuid::Uuid;
@@ -42,6 +46,7 @@ pub(super) fn apply_channels_refresh(
         .map(|m| (m.channel_id, m))
         .collect();
     state.categories = snapshot.categories;
+    state.unread_threads = snapshot.unread_threads;
     state.insert_users(snapshot.users);
     state.statuses.extend(snapshot.statuses);
     state.rebuild_sidebar();
@@ -165,6 +170,7 @@ pub(super) fn apply_workspace(
         .map(|member| (member.channel_id, member))
         .collect();
     state.categories = snapshot.categories;
+    state.unread_threads = snapshot.unread_threads;
     state.users = snapshot
         .users
         .into_iter()
@@ -192,6 +198,7 @@ pub(super) fn apply_workspace(
 fn reset_workspace_channel_state(state: &mut AppState) {
     state.active_channel_id = None;
     state.close_thread();
+    state.unread_threads.clear();
     state.selected_row = 0;
     state.posts.clear();
     state.posts_revision = state.posts_revision.wrapping_add(1);
@@ -259,4 +266,55 @@ pub(super) fn open_selected_channel(state: &mut AppState) -> Vec<Effect> {
             reset_scroll: true,
         },
     ]
+}
+
+/// Opens a thread selected from the sidebar's `UNREAD THREADS` section, switching channels if needed.
+pub(super) fn open_thread_from_summary(
+    state: &mut AppState,
+    summary: &ThreadSummary,
+) -> Vec<Effect> {
+    let channel_id = summary.post.channel_id;
+    let mut effects = Vec::new();
+    if state.active_channel_id != Some(channel_id) {
+        state.select_channel_by_id(channel_id);
+        effects.extend(open_selected_channel(state));
+    }
+    let Some(server) = state.active_server() else {
+        return effects;
+    };
+    let subdomain = server.name.clone();
+    let generation = state.workspace_generation;
+    let root_post = state
+        .posts
+        .iter()
+        .find(|p| p.id == summary.id)
+        .cloned()
+        .unwrap_or_else(|| Post {
+            id: summary.post.id,
+            channel_id,
+            user_id: summary.post.user_id,
+            root_id: None,
+            message: summary.post.message.clone(),
+            kind: None,
+            create_at: summary.post.create_at,
+            update_at: None,
+            edit_at: None,
+            delete_at: None,
+            is_pinned: false,
+            reply_count: summary.reply_count,
+            last_reply_at: Some(summary.last_reply_at),
+            file_ids: Vec::new(),
+            props: std::collections::BTreeMap::new(),
+            metadata: None,
+        });
+    let request_id = state.open_thread(channel_id, root_post);
+    effects.push(Effect::LoadPostThread {
+        generation,
+        subdomain,
+        channel_id,
+        root_post_id: summary.id,
+        from_post: None,
+        request_id,
+    });
+    effects
 }

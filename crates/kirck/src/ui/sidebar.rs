@@ -1,6 +1,6 @@
 //! Frameless Charm-style left sidebar: pill brand header, grouped channels/DMs, unread badges.
 
-use kchat_api::models::channel::ChannelType;
+use kchat_api::models::{channel::ChannelType, thread::ThreadSummary};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -115,10 +115,71 @@ fn build_row_item<'a>(
                 .fg(state.theme.text_muted)
                 .add_modifier(Modifier::BOLD),
         ))),
+        SidebarRow::Thread(summary) => {
+            build_thread_item(summary, is_selected, sidebar_focused, width, state)
+        }
         SidebarRow::Channel(entry) => {
             build_channel_item(entry, is_selected, sidebar_focused, width, state)
         }
     }
+}
+
+fn build_thread_item<'a>(
+    summary: &'a ThreadSummary,
+    is_selected: bool,
+    sidebar_focused: bool,
+    width: usize,
+    state: &AppState,
+) -> ListItem<'a> {
+    let is_active = state
+        .thread
+        .as_deref()
+        .is_some_and(|t| t.root_post_id == summary.id);
+    let bar = if is_active || (is_selected && sidebar_focused) {
+        Span::styled("▎ ", Style::default().fg(state.theme.accent))
+    } else {
+        Span::raw("  ")
+    };
+
+    let badge_span = Span::styled(
+        if summary.unread_mentions > 0 {
+            format!("@{}", summary.unread_mentions)
+        } else {
+            summary.unread_replies.max(1).to_string()
+        },
+        Style::default()
+            .fg(state.theme.accent)
+            .add_modifier(Modifier::BOLD),
+    );
+    let left_prefix_w = 2 + Span::raw("↳ ").width();
+    let badge_w = badge_span.width();
+    let raw_preview = sanitize_terminal_text(&summary.post.message);
+    let preview = if raw_preview.trim().is_empty() {
+        t!("thread.title").into_owned()
+    } else {
+        truncate_to_width(
+            raw_preview.trim(),
+            width.saturating_sub(left_prefix_w + badge_w + 2),
+        )
+    };
+    let pad = width
+        .saturating_sub(left_prefix_w + Span::raw(&preview).width() + badge_w + 1)
+        .max(1);
+    let fg = if is_active {
+        state.theme.accent
+    } else {
+        state.theme.text
+    };
+    ListItem::new(Line::from(vec![
+        bar,
+        Span::styled("↳ ", Style::default().fg(state.theme.accent_secondary)),
+        Span::styled(
+            preview,
+            Style::default().fg(fg).add_modifier(Modifier::BOLD),
+        ),
+        Span::raw(" ".repeat(pad)),
+        badge_span,
+    ]))
 }
 
 fn build_channel_item<'a>(

@@ -520,20 +520,33 @@ async fn add_and_remove_reaction_encode_expected_requests() -> Result<(), Box<dy
 #[tokio::test]
 async fn get_post_thread_and_mark_thread_read_encode_expected_requests()
 -> Result<(), Box<dyn std::error::Error>> {
+    use kchat_api::ThreadPostsQuery;
+
     let sub = Subdomain::parse("acme")?;
     let team_id = Uuid::from_u128(20);
     let post_id = Uuid::from_u128(21);
+    let from_id = Uuid::from_u128(22);
 
     let (url, rx) = spawn_single_response_server(json_ok_response(
         r#"{"order":[],"posts":{},"next_post_id":"","prev_post_id":"","has_next":false}"#,
     ))?;
     let thread = make_client(url)?
-        .get_post_thread(&sub, post_id, Some(50))
+        .get_post_thread(
+            &sub,
+            post_id,
+            &ThreadPostsQuery {
+                from_post: Some(from_id),
+                per_page: Some(50),
+                direction: Some("up"),
+            },
+        )
         .await?;
     assert_eq!(thread.order, Vec::<Uuid>::new());
     assert_eq!(
         rx.recv()?.request_line,
-        format!("GET /api/v4/posts/{post_id}/thread?per_page=50 HTTP/1.1")
+        format!(
+            "GET /api/v4/posts/{post_id}/thread?perPage=50&fromPost={from_id}&direction=up HTTP/1.1"
+        )
     );
 
     // Simulates Infomaniak's PHP empty-string placeholders inside `post.metadata`.
@@ -548,6 +561,32 @@ async fn get_post_thread_and_mark_thread_read_encode_expected_requests()
         rx.recv()?.request_line,
         format!(
             "PUT /api/v4/users/me/teams/{team_id}/threads/{post_id}/read/1700000010000 HTTP/1.1"
+        )
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn list_unread_threads_encodes_query_and_tolerates_php_metadata()
+-> Result<(), Box<dyn std::error::Error>> {
+    let sub = Subdomain::parse("acme")?;
+    let team_id = Uuid::from_u128(20);
+    let post_id = Uuid::from_u128(21);
+    let user_id = Uuid::from_u128(22);
+
+    let unread_resp = format!(
+        r#"{{"total":1,"total_unread_threads":1,"total_unread_mentions":0,"threads":[{{"id":"{post_id}","reply_count":2,"last_reply_at":2000,"last_viewed_at":1000,"unread_replies":1,"unread_mentions":0,"post":{{"id":"{post_id}","channel_id":"{team_id}","user_id":"{user_id}","message":"hello thread","create_at":1000,"metadata":{{"embeds":""}}}}}}]}}"#
+    );
+    let (url, rx) = spawn_single_response_server(json_ok_response(&unread_resp))?;
+    let unread = make_client(url)?
+        .list_unread_threads(&sub, team_id, Some(25))
+        .await?;
+    assert_eq!(unread.threads.len(), 1);
+    assert_eq!(unread.threads[0].unread_replies, 1);
+    assert_eq!(
+        rx.recv()?.request_line,
+        format!(
+            "GET /api/v4/users/me/teams/{team_id}/threads?extended=true&unread=true&per_page=25 HTTP/1.1"
         )
     );
     Ok(())

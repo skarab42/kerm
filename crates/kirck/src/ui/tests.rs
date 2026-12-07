@@ -543,6 +543,7 @@ fn editing_banner_and_delete_confirm_modal_render_cleanly_on_80x24()
     state.editing_post = Some(crate::state::EditingPost {
         post_id: Uuid::from_u128(1),
         channel_id: Uuid::from_u128(2),
+        in_thread: false,
     });
 
     let edit_out = render_to_string(&state, 80, 24)?;
@@ -601,6 +602,7 @@ fn thread_panel_renders_split_on_wide_and_dedicated_on_narrow()
         channel_id: ch_id,
         root_post_id: root.id,
         request_id: req_id,
+        is_older_page: false,
         posts: kchat_api::models::post::PostList {
             order: vec![reply.id, root.id],
             posts: map,

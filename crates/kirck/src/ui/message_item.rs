@@ -85,7 +85,6 @@ pub(super) fn append_post_lines(
 
     let body = pad_inline_emojis(&sanitize_multiline_text(&replace_shortcodes(&post.message)));
     let rendered = tui_markdown::from_str(&body);
-    let body_bg = opts.selected.then(|| state.theme.selection_style());
     let edited_tag = (opts.grouped && is_edited).then(|| t!("messages.edited").into_owned());
     let body_width = usize::from(opts.max_width)
         .saturating_sub(GUTTER_WIDTH)
@@ -94,7 +93,6 @@ pub(super) fn append_post_lines(
         lines,
         gutter.glyph,
         gutter.color,
-        body_bg,
         edited_tag.as_deref(),
         state.theme.text_muted,
         body_width,
@@ -174,13 +172,12 @@ fn append_reply_badge(
 
 #[expect(
     clippy::too_many_arguments,
-    reason = "private body builder grouping pre-computed bar, selection, width, and optional edited suffix"
+    reason = "private body builder grouping pre-computed bar, width, and optional edited suffix"
 )]
 fn append_markdown_body(
     out: &mut Vec<Line<'static>>,
     bar_glyph: &'static str,
     bar_color: Color,
-    selected_style: Option<Style>,
     edited_suffix: Option<&str>,
     muted_color: Color,
     body_width: usize,
@@ -191,10 +188,7 @@ fn append_markdown_body(
         let mut raw_spans: Vec<Span<'static>> = line
             .spans
             .into_iter()
-            .map(|span| {
-                let style = selected_style.map_or(span.style, |sel| span.style.patch(sel));
-                Span::styled(span.content.into_owned(), style)
-            })
+            .map(|span| Span::styled(span.content.into_owned(), span.style))
             .collect();
         if idx == last_idx
             && let Some(tag) = edited_suffix

@@ -16,8 +16,8 @@ use ratatui::{
 
 use crate::state::{AppState, Overlay, Screen};
 
-/// Captured right-pane row cells to re-anchor with an explicit `MoveTo(divider_x, y)` whenever
-/// the left chat column contains a wide/emoji glyph that may drift cursor position in terminals.
+/// Captured right-pane row cells to re-anchor with an explicit `MoveTo` after clearing any
+/// stranded or emoji-drifted characters between the left chat column and the split divider.
 pub(super) struct SplitRowReanchor {
     clear_from_x: u16,
     y: u16,
@@ -35,8 +35,10 @@ pub(super) fn collect_frame_fixes(
     if !matches!(state.screen, Screen::Chat) || state.overlay != Overlay::None {
         return;
     }
+    if collect_split_reanchors(buf, state, reanchors) {
+        return;
+    }
     collect_chat_line_tails(buf, state, tails);
-    collect_split_reanchors(buf, state, reanchors);
 }
 
 /// Computes `(tail_x, y)` past the last non-blank cell on each rightmost chat/thread row.
@@ -61,25 +63,31 @@ pub(super) fn collect_chat_line_tails(buf: &Buffer, state: &AppState, tails: &mu
     }
 }
 
-/// Captures divider + right-pane cells on rows where the left chat column contains an emoji/wide
-/// glyph, so an explicit `MoveTo` re-anchors the split divider against terminal width drift.
-fn collect_split_reanchors(buf: &Buffer, state: &AppState, reanchors: &mut Vec<SplitRowReanchor>) {
+/// Re-anchors every row of the split divider + right Thread pane so scrolling the left channel
+/// or rendering wide emojis never leaves ghost or shifted divider segments.
+///
+/// Returns `true` when split mode was active (its `Clear(UntilNewLine)` also clears right-pane
+/// line tails, so [`collect_chat_line_tails`] is not needed on the same rows).
+fn collect_split_reanchors(
+    buf: &Buffer,
+    state: &AppState,
+    reanchors: &mut Vec<SplitRowReanchor>,
+) -> bool {
     if state.thread.is_none() {
-        return;
+        return false;
     }
     let regions = state.layout.get();
     let left = regions.messages;
     let right = regions.thread_area;
     if left.width == 0 || right.width == 0 || right.x <= left.x {
-        return;
+        return false;
     }
     let divider_x = right.x.saturating_sub(1);
+    let left_col = Rect::new(left.x, right.y, left.width, right.height);
     for y in right.y..right.bottom() {
-        if !row_has_emoji_or_wide(buf, left, y) {
-            continue;
-        }
-        let clear_from_x = row_tail_start(buf, left, y).min(divider_x);
-        let cells = (divider_x..right.right())
+        let clear_from_x = row_tail_start(buf, left_col, y).min(divider_x);
+        let right_end_x = row_tail_start(buf, right, y).max(divider_x.saturating_add(1));
+        let cells = (divider_x..right_end_x.min(right.right()))
             .map(|x| (x, buf[(x, y)].clone()))
             .collect();
         reanchors.push(SplitRowReanchor {
@@ -88,14 +96,18 @@ fn collect_split_reanchors(buf: &Buffer, state: &AppState, reanchors: &mut Vec<S
             cells,
         });
     }
+    true
 }
 
-/// Re-anchors split-pane divider + right-pane rows affected by left-column emoji width drift.
+/// Re-anchors split-pane divider + right-pane rows with explicit `MoveTo` and `EL` (`\x1b[K`).
 pub(super) fn flush_split_reanchors<B: Backend>(
     reanchors: &[SplitRowReanchor],
     backend: &mut B,
     out: &mut impl Write,
 ) {
+    if reanchors.is_empty() {
+        return;
+    }
     for row in reanchors {
         let _ = queue!(
             out,
@@ -105,8 +117,8 @@ pub(super) fn flush_split_reanchors<B: Backend>(
         let _ = out.flush();
         let iter = row.cells.iter().map(|(x, cell)| (*x, row.y, cell));
         let _ = backend.draw(iter);
-        let _ = backend.flush();
     }
+    let _ = backend.flush();
 }
 
 /// Emits VT100 `EL` (`CSI K`) at each `(tail_x, y)` so `ConPTY`/`xterm.js` never leaves stranded
@@ -119,15 +131,6 @@ pub(super) fn flush_line_tails(tails: &[(u16, u16)], out: &mut impl Write) {
         let _ = queue!(out, MoveTo(tail_x, y), Clear(ClearType::UntilNewLine));
     }
     let _ = out.flush();
-}
-
-fn row_has_emoji_or_wide(buf: &Buffer, rect: Rect, y: u16) -> bool {
-    (rect.x..rect.right()).any(|x| {
-        buf[(x, y)].symbol().chars().any(|ch| {
-            let cp = ch as u32;
-            cp >= 0x2600 && !('\u{2500}'..='\u{257F}').contains(&ch)
-        })
-    })
 }
 
 fn row_tail_start(buf: &Buffer, rect: Rect, y: u16) -> u16 {

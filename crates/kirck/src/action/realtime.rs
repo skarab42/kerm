@@ -113,6 +113,7 @@ fn push_open_thread_refresh(
         subdomain,
         channel_id,
         root_post_id,
+        from_post: None,
         request_id,
     });
 }

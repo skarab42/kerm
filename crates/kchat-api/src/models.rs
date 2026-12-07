@@ -4,4 +4,5 @@ pub mod broadcast;
 pub mod channel;
 pub mod post;
 pub mod server;
+pub mod thread;
 pub mod user;

@@ -5,6 +5,7 @@ use std::fmt;
 use kchat_api::models::{
     channel::{Channel, ChannelType, ChannelUnreadSummary},
     post::PostList,
+    thread::ThreadSummary,
     user::{PresenceState, User},
 };
 use ratatui::{layout::Rect, text::Line};
@@ -54,6 +55,7 @@ impl ChannelEntry {
 pub(crate) enum SidebarRow {
     Spacer,
     Header(String),
+    Thread(Box<ThreadSummary>),
     Channel(Box<ChannelEntry>),
 }
 
@@ -130,6 +132,7 @@ pub(crate) struct LayoutRegions {
     pub(crate) composer: Rect,
     pub(crate) thread_area: Rect,
     pub(crate) thread_stream: Rect,
+    pub(crate) thread_stream_top_line: u16,
     pub(crate) thread_composer: Rect,
     pub(crate) overlay_modal: Rect,
     pub(crate) switcher_list: Rect,
@@ -174,6 +177,7 @@ pub(crate) enum CompletionVisibility {
 pub(crate) struct EditingPost {
     pub(crate) post_id: Uuid,
     pub(crate) channel_id: Uuid,
+    pub(crate) in_thread: bool,
 }
 
 /// Interactive confirmation state for deleting an own post (`d`).

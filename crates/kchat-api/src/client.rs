@@ -13,6 +13,7 @@ use reqwest::{
 use serde::de::DeserializeOwned;
 use uuid::Uuid;
 
+pub use self::threads::ThreadPostsQuery;
 use crate::{ApiError, BearerToken, HostResolver};
 
 /// Default request timeout for kChat HTTP calls.

@@ -20,6 +20,7 @@ use kchat_api::{
         channel::{Channel, ChannelCategory, ChannelMember},
         post::{Post, PostList, Reaction},
         server::Server,
+        thread::ThreadSummary,
         user::{CurrentUser, PresenceState, User, UserStatus},
     },
 };
@@ -43,6 +44,7 @@ pub(crate) struct WorkspaceSnapshot {
     pub(crate) categories: Vec<ChannelCategory>,
     pub(crate) users: Vec<User>,
     pub(crate) statuses: HashMap<Uuid, PresenceState>,
+    pub(crate) unread_threads: Vec<ThreadSummary>,
 }
 
 /// Input events processed by [`reduce`].
@@ -165,6 +167,7 @@ pub(crate) enum Effect {
         subdomain: Subdomain,
         channel_id: Uuid,
         root_post_id: Uuid,
+        from_post: Option<Uuid>,
         request_id: u64,
     },
     SendThreadReply {
@@ -350,7 +353,7 @@ fn reduce_post_mutation(state: &mut AppState, action: Action) -> Vec<Effect> {
             }
             state.set_info(rust_i18n::t!("messages.deleted").into_owned());
         }
-        Action::ReactionAdded(reaction) => state.apply_reaction_added(reaction),
+        Action::ReactionAdded(reaction) => state.apply_reaction_added(&reaction),
         Action::ReactionRemoved {
             post_id,
             user_id,

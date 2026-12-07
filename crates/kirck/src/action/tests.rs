@@ -229,6 +229,7 @@ fn sidebar_selection_survives_dm_reordering_on_channels_refreshed()
                 categories: Vec::new(),
                 users: Vec::new(),
                 statuses: std::collections::HashMap::new(),
+                unread_threads: Vec::new(),
             }),
         },
     );
@@ -875,6 +876,7 @@ fn workspace_generation_fences_stale_refreshes_and_zero_channel_workspace_resets
                 categories: Vec::new(),
                 users: Vec::new(),
                 statuses: std::collections::HashMap::new(),
+                unread_threads: Vec::new(),
             }),
         },
     );
@@ -898,6 +900,7 @@ fn empty_workspace_snapshot(
         categories: Vec::new(),
         users: Vec::new(),
         statuses: std::collections::HashMap::new(),
+        unread_threads: Vec::new(),
     })
 }
 
@@ -1383,6 +1386,7 @@ fn thread_open_and_load_marks_read_and_focuses_composer() -> Result<(), Box<dyn 
             channel_id: gen_id,
             root_post_id: root.id,
             request_id: req_id,
+            is_older_page: false,
             posts: kchat_api::models::post::PostList {
                 order: vec![Uuid::from_u128(902), root.id],
                 posts: map,
@@ -1448,5 +1452,55 @@ fn thread_reply_realtime_refresh_and_esc_close() -> Result<(), Box<dyn std::erro
     );
     assert!(state.thread.is_none());
     assert_eq!(state.focus, FocusPane::Messages);
+    Ok(())
+}
+
+#[test]
+fn thread_messages_support_edit_delete_react_and_unread_sidebar_open()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let me_id = state.me.as_ref().map(|m| m.id).ok_or("me")?;
+    let root: kchat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(950), "channel_id": gen_id, "user_id": me_id,
+        "message": "my root", "create_at": 1_000_u64,
+    }))?;
+    state.unread_threads = vec![serde_json::from_value(serde_json::json!({
+        "id": root.id, "reply_count": 2, "last_reply_at": 3_000, "last_viewed_at": 1_000,
+        "unread_replies": 1, "unread_mentions": 0,
+        "post": { "id": root.id, "channel_id": gen_id, "user_id": me_id, "message": "my root", "create_at": 1_000 }
+    }))?];
+    state.rebuild_sidebar();
+    assert!(
+        state
+            .sidebar_rows
+            .iter()
+            .any(|r| matches!(r, crate::state::SidebarRow::Thread(t) if t.id == root.id))
+    );
+
+    // Open thread and select own post in ThreadMessages -> edit (`e`) enters in-thread edit mode.
+    state.open_thread(gen_id, root.clone());
+    state.focus = FocusPane::ThreadMessages;
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE)),
+    );
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::NONE)),
+    );
+    assert!(
+        state
+            .editing_post
+            .is_some_and(|e| e.in_thread && e.post_id == root.id)
+    );
+    assert_eq!(state.focus, FocusPane::ThreadComposer);
+    let edit_fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert!(matches!(
+        edit_fx.as_slice(),
+        [Effect::EditPost { post_id, .. }] if *post_id == root.id
+    ));
     Ok(())
 }

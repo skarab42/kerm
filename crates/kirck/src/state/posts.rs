@@ -5,13 +5,17 @@ use std::{
     time::{Duration, Instant},
 };
 
-use kchat_api::models::post::{Post, PostList, PostMetadata, Reaction};
+use kchat_api::models::post::{Post, PostList, Reaction};
 use rust_i18n::t;
 use uuid::Uuid;
 
 use super::{
     AppState, LoadStatus, LoadedPostPage, MAX_CHANNEL_POSTS_BUFFER, POSTS_PAGE_SIZE,
     PaginationState,
+    stream::{
+        add_reaction_in_posts, compute_scroll_for_selection, hit_test_post, my_reactions_in_posts,
+        next_selected_post_id, remove_reaction_in_posts,
+    },
 };
 
 /// Duration before a received `client-user_typing` indicator expires automatically.
@@ -129,10 +133,21 @@ impl AppState {
         self.posts_revision = self.posts_revision.wrapping_add(1);
     }
 
-    /// Inserts or updates a single post in the active channel stream (used after sending).
+    /// Inserts or updates a single post in the active channel and/or open thread stream.
     pub(crate) fn upsert_post(&mut self, post: Post) {
-        if self.active_channel_id != Some(post.channel_id) || post.is_thread_reply() {
+        if self.active_channel_id != Some(post.channel_id) {
             return;
+        }
+        if post.is_thread_reply() {
+            self.upsert_thread_reply(post);
+            return;
+        }
+        if self
+            .thread
+            .as_deref()
+            .is_some_and(|t| t.root_post_id == post.id)
+        {
+            self.upsert_thread_reply(post.clone());
         }
         if is_deleted_post(&post) {
             self.posts.retain(|p| p.id != post.id);
@@ -235,70 +250,31 @@ impl AppState {
 
     /// Moves message selection by `delta` (`-1` older, `+1` newer) across non-system posts.
     pub(crate) fn move_selected_post(&mut self, delta: isize) {
-        let ids: Vec<Uuid> = self
-            .posts
-            .iter()
-            .filter(|post| !post.is_system())
-            .map(|post| post.id)
-            .collect();
-        if ids.is_empty() {
-            self.selected_post_id = None;
-            return;
-        }
-        let next_idx = self
-            .selected_post_id
-            .and_then(|id| ids.iter().position(|&p| p == id))
-            .map_or_else(
-                || ids.len() - 1,
-                |idx| {
-                    let target = idx.cast_signed() + delta;
-                    usize::try_from(target.clamp(0, (ids.len() - 1).cast_signed())).unwrap_or(0)
-                },
-            );
-        self.selected_post_id = Some(ids[next_idx]);
+        self.selected_post_id = next_selected_post_id(&self.posts, self.selected_post_id, delta);
     }
 
     /// Adjusts `scroll_from_bottom` just enough to keep the selected post visible in the viewport.
     pub(crate) fn ensure_selected_post_visible(&mut self) {
-        let Some(target_id) = self.selected_post_id else {
-            return;
-        };
-        let cache = self.render_cache.borrow();
-        let Some(span) = cache.post_spans.iter().find(|s| s.post_id == target_id) else {
-            return;
-        };
         let view_h = self.layout.get().messages_stream.height;
-        if view_h == 0 {
-            return;
+        if let Some(next_scroll) = compute_scroll_for_selection(
+            self.selected_post_id,
+            &self.render_cache.borrow(),
+            view_h,
+            self.scroll_from_bottom,
+        ) {
+            self.scroll_from_bottom = next_scroll;
         }
-        let max_scroll = cache.total_lines.saturating_sub(view_h);
-        let top = max_scroll.saturating_sub(self.scroll_from_bottom.min(max_scroll));
-        let bottom = top.saturating_add(view_h);
-
-        let new_top = if span.start_line < top {
-            span.start_line
-        } else if span.end_line > bottom {
-            span.end_line.saturating_sub(view_h)
-        } else {
-            return;
-        };
-        self.scroll_from_bottom = max_scroll.saturating_sub(new_top.min(max_scroll));
     }
 
     /// Selects the post rendered at terminal row `screen_y`, returning `true` if one matched.
     pub(crate) fn select_post_at_screen_row(&mut self, screen_y: u16) -> bool {
         let regions = self.layout.get();
-        let line = regions
-            .stream_top_line
-            .saturating_add(screen_y.saturating_sub(regions.messages_stream.y));
-        let hit = self
-            .render_cache
-            .borrow()
-            .post_spans
-            .iter()
-            .find(|span| line >= span.start_line && line < span.end_line)
-            .map(|span| span.post_id);
-        if let Some(post_id) = hit {
+        if let Some(post_id) = hit_test_post(
+            &self.render_cache.borrow(),
+            screen_y,
+            regions.messages_stream.y,
+            regions.stream_top_line,
+        ) {
             self.selected_post_id = Some(post_id);
             true
         } else {
@@ -326,92 +302,81 @@ impl AppState {
             .find(|p| !p.is_system() && p.user_id == me_id)
     }
 
-    /// Removes `post_id` from the active channel buffer and clears any dangling selection/edit state.
+    /// Removes `post_id` from the active channel and open thread, clearing dangling selection/edit.
     pub(crate) fn remove_post_by_id(&mut self, post_id: Uuid) {
         self.posts.retain(|p| p.id != post_id);
         if self.selected_post_id == Some(post_id) {
             self.selected_post_id = None;
         }
-        if self.editing_post.is_some_and(|e| e.post_id == post_id) {
+        if let Some(editing) = self.editing_post
+            && editing.post_id == post_id
+        {
             self.editing_post = None;
-            self.clear_composer();
+            if editing.in_thread {
+                self.clear_thread_composer();
+            } else {
+                self.clear_composer();
+            }
+        }
+        if let Some(thread) = self.thread.as_deref_mut() {
+            if thread.root_post_id == post_id {
+                self.close_thread();
+            } else if thread.stream.remove_post(post_id) {
+                let root_id = thread.root_post_id;
+                let count = thread.reply_count();
+                self.sync_root_reply_count(root_id, count);
+            }
         }
         self.posts_revision = self.posts_revision.wrapping_add(1);
     }
 
-    /// Returns all emoji shortcodes `me` has currently reacted with on `post_id`.
+    /// Returns all emoji shortcodes `me` has currently reacted with on `post_id` (channel or thread).
     #[must_use]
     pub(crate) fn my_reaction_names(&self, post_id: Uuid) -> Vec<String> {
         let Some(me_id) = self.me.as_ref().map(|m| m.id) else {
             return Vec::new();
         };
-        let Some(meta) = self
-            .posts
-            .iter()
-            .find(|p| p.id == post_id)
-            .and_then(|p| p.metadata.as_ref())
-        else {
-            return Vec::new();
-        };
-        let mut names = Vec::new();
-        for react in &meta.reactions {
-            if react.user_id == me_id && !names.contains(&react.emoji_name) {
-                names.push(react.emoji_name.clone());
-            }
-        }
-        names
+        my_reactions_in_posts(&self.posts, post_id, me_id)
+            .or_else(|| {
+                self.thread
+                    .as_deref()
+                    .and_then(|t| my_reactions_in_posts(&t.stream.posts, post_id, me_id))
+            })
+            .unwrap_or_default()
     }
 
-    /// Returns `true` if `me` already has a reaction with `emoji_name` on `post_id`.
+    /// Returns `true` if `me` already has a reaction with `emoji_name` on `post_id` (channel or thread).
     #[must_use]
     pub(crate) fn has_my_reaction(&self, post_id: Uuid, emoji_name: &str) -> bool {
-        let Some(me_id) = self.me.as_ref().map(|m| m.id) else {
-            return false;
-        };
-        self.posts
+        self.my_reaction_names(post_id)
             .iter()
-            .find(|p| p.id == post_id)
-            .and_then(|p| p.metadata.as_ref())
-            .is_some_and(|meta| {
-                meta.reactions
-                    .iter()
-                    .any(|r| r.user_id == me_id && r.emoji_name == emoji_name)
-            })
+            .any(|name| name == emoji_name)
     }
 
-    /// Appends `reaction` to its target post in the active stream (deduplicated).
-    pub(crate) fn apply_reaction_added(&mut self, reaction: Reaction) {
-        let Some(post) = self.posts.iter_mut().find(|p| p.id == reaction.post_id) else {
-            return;
-        };
-        let meta = post.metadata.get_or_insert_with(PostMetadata::default);
-        let exists = meta
-            .reactions
-            .iter()
-            .any(|r| r.user_id == reaction.user_id && r.emoji_name == reaction.emoji_name);
-        if !exists {
-            meta.reactions.push(reaction);
+    /// Appends `reaction` to its target post in both the channel stream and open thread (deduplicated).
+    pub(crate) fn apply_reaction_added(&mut self, reaction: &Reaction) {
+        if add_reaction_in_posts(&mut self.posts, reaction) {
             self.posts_revision = self.posts_revision.wrapping_add(1);
+        }
+        if let Some(thread) = self.thread.as_deref_mut() {
+            thread.stream.apply_reaction_added(reaction);
         }
     }
 
-    /// Removes a reaction matching `(post_id, user_id, emoji_name)` from the active stream.
+    /// Removes a reaction matching `(post_id, user_id, emoji_name)` from channel and open thread.
     pub(crate) fn apply_reaction_removed(
         &mut self,
         post_id: Uuid,
         user_id: Uuid,
         emoji_name: &str,
     ) {
-        let Some(post) = self.posts.iter_mut().find(|p| p.id == post_id) else {
-            return;
-        };
-        if let Some(meta) = post.metadata.as_mut() {
-            let before = meta.reactions.len();
-            meta.reactions
-                .retain(|r| !(r.user_id == user_id && r.emoji_name == emoji_name));
-            if meta.reactions.len() != before {
-                self.posts_revision = self.posts_revision.wrapping_add(1);
-            }
+        if remove_reaction_in_posts(&mut self.posts, post_id, user_id, emoji_name) {
+            self.posts_revision = self.posts_revision.wrapping_add(1);
+        }
+        if let Some(thread) = self.thread.as_deref_mut() {
+            thread
+                .stream
+                .apply_reaction_removed(post_id, user_id, emoji_name);
         }
     }
 }

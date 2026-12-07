@@ -10,7 +10,7 @@ use super::{
         handle_thread_composer_key, handle_thread_messages_key, handle_thread_paste,
         open_selected_post_thread,
     },
-    workspace::{maybe_emit_read_receipt, open_selected_channel},
+    workspace::{maybe_emit_read_receipt, open_selected_channel, open_thread_from_summary},
 };
 use crate::{
     command::{ghost_suffix, next_completion, prev_completion},
@@ -305,6 +305,9 @@ fn handle_sidebar_key(state: &mut AppState, code: KeyCode) -> Vec<Effect> {
             Vec::new()
         }
         KeyCode::Enter => {
+            if let Some(summary) = state.selected_thread_summary().cloned() {
+                return open_thread_from_summary(state, &summary);
+            }
             let effects = open_selected_channel(state);
             state.focus = FocusPane::Composer;
             state.sync_composer_focus();
@@ -408,6 +411,7 @@ fn enter_edit_mode(state: &mut AppState, post_id: uuid::Uuid, channel_id: uuid::
     state.editing_post = Some(EditingPost {
         post_id,
         channel_id,
+        in_thread: false,
     });
     state.focus = FocusPane::Composer;
     state.replace_composer_text(body);

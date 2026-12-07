@@ -18,7 +18,7 @@ use super::{
 };
 use crate::{
     format::sanitize_terminal_text,
-    state::{AppState, FocusPane, ThreadState},
+    state::{AppState, FocusPane, PostSpan, ThreadState},
 };
 
 /// Minimum terminal width for rendering the Thread panel side-by-side next to the chat column.
@@ -35,24 +35,46 @@ pub(crate) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState, is_nar
 
     let composer_lines = u16::try_from(thread.composer.lines().len().clamp(1, 4)).unwrap_or(1);
     let composer_height = composer_lines.saturating_add(1);
+    let is_editing = state.editing_post.is_some_and(|e| e.in_thread);
+    let edit_slot = u16::from(is_editing);
 
     let sections = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(2),               // thread header + rule
             Constraint::Min(4),                  // root post + reply stream
+            Constraint::Length(edit_slot),       // optional editing indicator
             Constraint::Length(1),               // focus rule above thread composer
             Constraint::Length(composer_height), // dedicated thread reply composer
         ])
         .split(area);
 
-    record_thread_regions(state, area, sections[1], sections[3]);
+    record_thread_regions(state, area, sections[1], sections[4]);
     render_header(frame, sections[0], state, thread, is_narrow);
     render_stream(frame, sections[1], state, thread);
+    if is_editing {
+        render_thread_editing_line(frame, sections[2], state);
+    }
 
     let composer_focused = state.focus == FocusPane::ThreadComposer;
-    render_horizontal_divider(frame, sections[2], &state.theme, composer_focused);
-    render_composer(frame, sections[3], thread);
+    render_horizontal_divider(frame, sections[3], &state.theme, composer_focused);
+    render_composer(frame, sections[4], thread);
+}
+
+fn render_thread_editing_line(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
+    let line = Line::from(vec![
+        Span::styled(
+            "  ✎ ",
+            Style::default()
+                .fg(state.theme.accent)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            t!("messages.editing_banner").into_owned(),
+            Style::default().fg(state.theme.accent_secondary),
+        ),
+    ]);
+    frame.render_widget(Paragraph::new(line), area);
 }
 
 fn record_thread_regions(state: &AppState, area: Rect, stream: Rect, composer: Rect) {
@@ -124,12 +146,16 @@ fn build_header_title(state: &AppState, thread: &ThreadState, is_narrow: bool) -
 
 fn render_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState, thread: &ThreadState) {
     refresh_thread_cache(state, thread, area.width);
-    let cache = thread.render_cache.borrow();
+    let cache = thread.stream.render_cache.borrow();
     let max_scroll = cache.total_lines.saturating_sub(area.height);
-    thread.last_max_scroll.set(max_scroll);
+    thread.stream.last_max_scroll.set(max_scroll);
 
-    let clamped_offset = thread.scroll_from_bottom.min(max_scroll);
+    let clamped_offset = thread.stream.scroll_from_bottom.min(max_scroll);
     let top_line = max_scroll.saturating_sub(clamped_offset);
+
+    let mut regions = state.layout.get();
+    regions.thread_stream_top_line = top_line;
+    state.layout.set(regions);
 
     frame.render_widget(Clear, area);
     let borrowed = borrow_lines(&cache.lines);
@@ -140,14 +166,84 @@ fn render_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState, thread: &T
 }
 
 fn refresh_thread_cache(state: &AppState, thread: &ThreadState, width: u16) {
-    let mut cache = thread.render_cache.borrow_mut();
-    let dirty = cache.revision != thread.posts_revision || cache.width != width || thread.loading;
+    let mut cache = thread.stream.render_cache.borrow_mut();
+    let focused = state.focus == FocusPane::ThreadMessages;
+    let dirty = cache.revision != thread.stream.posts_revision
+        || cache.width != width
+        || cache.selected_post_id != thread.stream.selected_post_id
+        || cache.messages_focused != focused
+        || thread.loading;
     if dirty {
-        let (lines, total_lines) = build_thread_lines(state, thread, width);
+        let (lines, spans, total_lines) = build_thread_lines(state, thread, width, focused);
         cache.lines = lines;
+        cache.post_spans = spans;
         cache.total_lines = total_lines;
-        cache.revision = thread.posts_revision;
+        cache.revision = thread.stream.posts_revision;
         cache.width = width;
+        cache.selected_post_id = thread.stream.selected_post_id;
+        cache.messages_focused = focused;
+    }
+}
+
+struct ThreadStreamBuilder {
+    lines: Vec<Line<'static>>,
+    spans: Vec<PostSpan>,
+    visual_y: u16,
+    width: u16,
+}
+
+impl ThreadStreamBuilder {
+    const fn new(width: u16) -> Self {
+        Self {
+            lines: Vec::new(),
+            spans: Vec::new(),
+            visual_y: 0,
+            width,
+        }
+    }
+
+    fn push(&mut self, line: Line<'static>) {
+        let h = if self.width == 0 {
+            1
+        } else {
+            u16::try_from(
+                Paragraph::new(line.clone())
+                    .wrap(Wrap { trim: false })
+                    .line_count(self.width),
+            )
+            .unwrap_or(1)
+            .max(1)
+        };
+        self.visual_y = self.visual_y.saturating_add(h);
+        self.lines.push(line);
+    }
+
+    fn push_post(
+        &mut self,
+        post: &kchat_api::models::post::Post,
+        grouped: bool,
+        selected: bool,
+        state: &AppState,
+    ) {
+        let start_line = self.visual_y;
+        let mut post_lines = Vec::new();
+        let opts = PostRenderOptions {
+            grouped,
+            selected,
+            max_width: self.width,
+            show_reply_badge: false,
+        };
+        append_post_lines(&mut post_lines, post, opts, state);
+        for line in post_lines {
+            self.push(line);
+        }
+        if !post.is_system() {
+            self.spans.push(PostSpan {
+                post_id: post.id,
+                start_line,
+                end_line: self.visual_y,
+            });
+        }
     }
 }
 
@@ -155,58 +251,45 @@ fn build_thread_lines(
     state: &AppState,
     thread: &ThreadState,
     width: u16,
-) -> (Vec<Line<'static>>, u16) {
-    let mut lines: Vec<Line<'static>> = Vec::new();
-    let mut visual_y: u16 = 0;
+    show_selection: bool,
+) -> (Vec<Line<'static>>, Vec<PostSpan>, u16) {
+    let mut builder = ThreadStreamBuilder::new(width);
 
     if let Some(root) = thread.root_post() {
-        let mut root_lines = Vec::new();
-        append_post_lines(
-            &mut root_lines,
-            root,
-            PostRenderOptions {
-                grouped: false,
-                selected: false,
-                max_width: width,
-                show_reply_badge: false,
-            },
-            state,
-        );
-        for line in root_lines {
-            push_wrapped_line(&mut lines, &mut visual_y, width, line);
-        }
+        let selected = show_selection && thread.stream.selected_post_id == Some(root.id);
+        builder.push_post(root, false, selected, state);
     }
 
-    push_wrapped_line(&mut lines, &mut visual_y, width, Line::raw(""));
-    push_thread_replies(state, thread, width, &mut lines, &mut visual_y);
-    push_wrapped_line(&mut lines, &mut visual_y, width, Line::raw(""));
-    (lines, visual_y)
+    builder.push(Line::raw(""));
+    push_thread_replies(&mut builder, state, thread, show_selection);
+    builder.push(Line::raw(""));
+    (builder.lines, builder.spans, builder.visual_y)
 }
 
 fn push_thread_replies(
+    builder: &mut ThreadStreamBuilder,
     state: &AppState,
     thread: &ThreadState,
-    width: u16,
-    lines: &mut Vec<Line<'static>>,
-    visual_y: &mut u16,
+    show_selection: bool,
 ) {
     let replies: Vec<_> = thread
+        .stream
         .posts
         .iter()
         .filter(|post| post.id != thread.root_post_id)
         .collect();
 
     if thread.loading && replies.is_empty() {
-        push_thread_notice(lines, visual_y, width, true, state);
+        push_thread_notice(builder, true, state);
         return;
     }
     if replies.is_empty() {
-        push_thread_notice(lines, visual_y, width, false, state);
+        push_thread_notice(builder, false, state);
         return;
     }
 
     let label = format_replies_label(replies.len());
-    push_wrapped_line(lines, visual_y, width, thread_divider(&label, width, state));
+    builder.push(thread_divider(&label, builder.width, state));
     let mut last_author: Option<(Uuid, u64)> = None;
     for reply in replies {
         let same_group = !reply.is_system()
@@ -214,30 +297,15 @@ fn push_thread_replies(
                 uid == reply.user_id && reply.create_at.saturating_sub(ts) <= AUTHOR_GROUP_WINDOW_MS
             });
         if !same_group {
-            push_wrapped_line(lines, visual_y, width, Line::raw(""));
+            builder.push(Line::raw(""));
         }
-        let mut reply_lines = Vec::new();
-        let opts = PostRenderOptions {
-            grouped: same_group,
-            selected: false,
-            max_width: width,
-            show_reply_badge: false,
-        };
-        append_post_lines(&mut reply_lines, reply, opts, state);
-        for line in reply_lines {
-            push_wrapped_line(lines, visual_y, width, line);
-        }
+        let selected = show_selection && thread.stream.selected_post_id == Some(reply.id);
+        builder.push_post(reply, same_group, selected, state);
         last_author = (!reply.is_system()).then_some((reply.user_id, reply.create_at));
     }
 }
 
-fn push_thread_notice(
-    lines: &mut Vec<Line<'static>>,
-    visual_y: &mut u16,
-    width: u16,
-    loading: bool,
-    state: &AppState,
-) {
+fn push_thread_notice(builder: &mut ThreadStreamBuilder, loading: bool, state: &AppState) {
     let line = if loading {
         let spin = spinner_glyph(state.spinner_frame);
         Line::from(vec![
@@ -258,28 +326,7 @@ fn push_thread_notice(
                 .add_modifier(Modifier::DIM),
         ))
     };
-    push_wrapped_line(lines, visual_y, width, line);
-}
-
-fn push_wrapped_line(
-    lines: &mut Vec<Line<'static>>,
-    visual_y: &mut u16,
-    width: u16,
-    line: Line<'static>,
-) {
-    let h = if width == 0 {
-        1
-    } else {
-        u16::try_from(
-            Paragraph::new(line.clone())
-                .wrap(Wrap { trim: false })
-                .line_count(width),
-        )
-        .unwrap_or(1)
-        .max(1)
-    };
-    *visual_y = visual_y.saturating_add(h);
-    lines.push(line);
+    builder.push(line);
 }
 
 fn format_replies_label(count: usize) -> String {
