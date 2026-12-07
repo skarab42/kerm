@@ -79,13 +79,42 @@ fn build_reconnect_resync_effects(state: &mut AppState) -> Vec<Effect> {
         });
         effects.push(Effect::LoadChannelPosts {
             generation,
-            subdomain,
+            subdomain: subdomain.clone(),
             channel_id,
             request_id,
             reset_scroll: false,
         });
+        push_open_thread_refresh(state, generation, subdomain, channel_id, &mut effects);
     }
     effects
+}
+
+fn push_open_thread_refresh(
+    state: &mut AppState,
+    generation: u64,
+    subdomain: kchat_api::Subdomain,
+    channel_id: Uuid,
+    effects: &mut Vec<Effect>,
+) {
+    let Some(root_post_id) = state
+        .thread
+        .as_deref()
+        .filter(|t| t.channel_id == channel_id)
+        .map(|t| t.root_post_id)
+    else {
+        return;
+    };
+    let request_id = state.next_thread_request_id();
+    if let Some(thread) = state.thread.as_deref_mut() {
+        thread.request_id = request_id;
+    }
+    effects.push(Effect::LoadPostThread {
+        generation,
+        subdomain,
+        channel_id,
+        root_post_id,
+        request_id,
+    });
 }
 
 fn handle_realtime_scope(
@@ -114,11 +143,12 @@ fn handle_realtime_scope(
                 let request_id = state.next_posts_request_id();
                 effects.push(Effect::LoadChannelPosts {
                     generation,
-                    subdomain,
+                    subdomain: subdomain.clone(),
                     channel_id,
                     request_id,
                     reset_scroll: false,
                 });
+                push_open_thread_refresh(state, generation, subdomain, channel_id, &mut effects);
             }
             effects
         }

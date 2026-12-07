@@ -3,6 +3,7 @@
 mod lookup;
 mod posts;
 mod sidebar;
+mod thread;
 mod types;
 
 use std::{
@@ -25,6 +26,7 @@ use uuid::Uuid;
 
 pub(crate) use self::{
     sidebar::dm_peer_id,
+    thread::{LoadedThreadPage, ThreadState},
     types::{
         Banner, BannerKind, ChannelEntry, CompletionVisibility, DeleteConfirmState, EditingPost,
         FocusPane, LayoutRegions, LoadStatus, LoadedPostPage, MAX_CHANNEL_POSTS_BUFFER,
@@ -83,6 +85,8 @@ pub(crate) struct AppState {
     pub(crate) typing_users: HashMap<Uuid, Instant>,
     pub(crate) last_typing_sent: Option<Instant>,
     pub(crate) banner: Option<Banner>,
+    pub(crate) thread: Option<Box<ThreadState>>,
+    pub(crate) thread_request_id: u64,
 }
 
 impl AppState {
@@ -156,6 +160,8 @@ impl AppState {
             typing_users: HashMap::new(),
             last_typing_sent: None,
             banner: None,
+            thread: None,
+            thread_request_id: 0,
         }
     }
 
@@ -186,6 +192,7 @@ impl AppState {
         self.theme = Theme::resolve(preset, self.theme.monochrome);
         self.posts_revision = self.posts_revision.wrapping_add(1);
         self.sync_composer_placeholder();
+        self.sync_thread_composer();
     }
 
     /// Returns `true` when the workspace or active channel messages are currently loading.
@@ -200,7 +207,7 @@ impl AppState {
     /// Returns `true` when the runtime loop should wake periodically for typing expiry or spinners.
     #[must_use]
     pub(crate) fn needs_tick(&self) -> bool {
-        !self.typing_users.is_empty() || self.is_loading()
+        !self.typing_users.is_empty() || self.is_loading() || self.is_thread_loading()
     }
 
     /// Seeds session history with persisted slash commands loaded from disk.
@@ -262,6 +269,11 @@ impl AppState {
     pub(crate) fn sync_composer_focus(&mut self) {
         let focused = self.focus == FocusPane::Composer && self.overlay == Overlay::None;
         set_composer_cursor(&mut self.composer, focused);
+        let thread_focused =
+            self.focus == FocusPane::ThreadComposer && self.overlay == Overlay::None;
+        if let Some(thread) = self.thread.as_deref_mut() {
+            set_composer_cursor(&mut thread.composer, thread_focused);
+        }
     }
 
     /// Allocates a new monotonic workspace generation ID to fence stale async tasks.
@@ -279,6 +291,9 @@ impl AppState {
         }
         if changed {
             self.posts_revision = self.posts_revision.wrapping_add(1);
+            if let Some(thread) = self.thread.as_deref_mut() {
+                thread.posts_revision = thread.posts_revision.wrapping_add(1);
+            }
         }
     }
 
@@ -300,19 +315,29 @@ impl AppState {
         self.servers.get(self.active_server_idx)
     }
 
-    /// Cycles focus forward across Composer → Sidebar → Messages.
+    /// Cycles focus forward across active panes (including thread panes when a thread is open).
     pub(crate) const fn cycle_focus(&mut self) {
+        let has_thread = self.thread.is_some();
         self.focus = match self.focus {
             FocusPane::Composer => FocusPane::Sidebar,
             FocusPane::Sidebar => FocusPane::Messages,
-            FocusPane::Messages => FocusPane::Composer,
+            FocusPane::Messages if has_thread => FocusPane::ThreadMessages,
+            FocusPane::ThreadMessages if has_thread => FocusPane::ThreadComposer,
+            FocusPane::Messages | FocusPane::ThreadMessages | FocusPane::ThreadComposer => {
+                FocusPane::Composer
+            }
         };
     }
 
-    /// Cycles focus backward across Composer → Messages → Sidebar.
+    /// Cycles focus backward across active panes (including thread panes when a thread is open).
     pub(crate) const fn cycle_focus_reverse(&mut self) {
+        let has_thread = self.thread.is_some();
         self.focus = match self.focus {
-            FocusPane::Composer => FocusPane::Messages,
+            FocusPane::Composer if has_thread => FocusPane::ThreadComposer,
+            FocusPane::ThreadComposer if has_thread => FocusPane::ThreadMessages,
+            FocusPane::Composer | FocusPane::ThreadComposer | FocusPane::ThreadMessages => {
+                FocusPane::Messages
+            }
             FocusPane::Messages => FocusPane::Sidebar,
             FocusPane::Sidebar => FocusPane::Composer,
         };
@@ -339,7 +364,7 @@ fn configure_composer(
     set_composer_cursor(composer, focused);
 }
 
-fn set_composer_cursor(composer: &mut TextArea<'static>, focused: bool) {
+pub(super) fn set_composer_cursor(composer: &mut TextArea<'static>, focused: bool) {
     let style = if focused {
         Style::default().add_modifier(Modifier::REVERSED)
     } else {

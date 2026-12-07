@@ -16,6 +16,7 @@ use super::{
         spawn_refresh_statuses, spawn_send_message,
     },
     load_error_to_action, spawn_workspace_load,
+    thread_tasks::dispatch_thread_effect,
 };
 use crate::{
     action::{Action, Effect},
@@ -33,6 +34,7 @@ pub(super) fn dispatch_effects(ctx: &mut RuntimeContext, state: &AppState, effec
             e,
             Effect::LoadChannelPosts { .. }
                 | Effect::LoadOlderPosts { .. }
+                | Effect::LoadPostThread { .. }
                 | Effect::RefreshChannels { .. }
         )
     });
@@ -187,6 +189,9 @@ fn dispatch_api_effect(
         Effect::LoadChannelPosts { .. } | Effect::LoadOlderPosts { .. } => {
             dispatch_post_effect(ctx, effect, known_users);
         }
+        Effect::LoadPostThread { .. }
+        | Effect::SendThreadReply { .. }
+        | Effect::MarkThreadRead { .. } => dispatch_thread_effect(ctx, effect, known_users),
         Effect::EditPost { .. }
         | Effect::DeletePost { .. }
         | Effect::AddReaction { .. }

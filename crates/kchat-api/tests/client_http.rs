@@ -516,3 +516,39 @@ async fn add_and_remove_reaction_encode_expected_requests() -> Result<(), Box<dy
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn get_post_thread_and_mark_thread_read_encode_expected_requests()
+-> Result<(), Box<dyn std::error::Error>> {
+    let sub = Subdomain::parse("acme")?;
+    let team_id = Uuid::from_u128(20);
+    let post_id = Uuid::from_u128(21);
+
+    let (url, rx) = spawn_single_response_server(json_ok_response(
+        r#"{"order":[],"posts":{},"next_post_id":"","prev_post_id":"","has_next":false}"#,
+    ))?;
+    let thread = make_client(url)?
+        .get_post_thread(&sub, post_id, Some(50))
+        .await?;
+    assert_eq!(thread.order, Vec::<Uuid>::new());
+    assert_eq!(
+        rx.recv()?.request_line,
+        format!("GET /api/v4/posts/{post_id}/thread?per_page=50 HTTP/1.1")
+    );
+
+    // Simulates Infomaniak's PHP empty-string placeholders inside `post.metadata`.
+    let read_resp = format!(
+        r#"{{"id":"{post_id}","reply_count":1,"post":{{"id":"{post_id}","metadata":{{"embeds":"","files":"","reactions":""}}}}}}"#
+    );
+    let (url, rx) = spawn_single_response_server(json_ok_response(&read_resp))?;
+    make_client(url)?
+        .mark_thread_read(&sub, team_id, post_id, 1_700_000_010_000)
+        .await?;
+    assert_eq!(
+        rx.recv()?.request_line,
+        format!(
+            "PUT /api/v4/users/me/teams/{team_id}/threads/{post_id}/read/1700000010000 HTTP/1.1"
+        )
+    );
+    Ok(())
+}

@@ -1,0 +1,235 @@
+//! Open thread panel state, reply synchronization, and thread composer helpers.
+
+use std::cell::{Cell, RefCell};
+
+use kchat_api::models::{
+    post::{Post, PostList},
+    user::User,
+};
+use ratatui::style::Style;
+use ratatui_textarea::TextArea;
+use rust_i18n::t;
+use uuid::Uuid;
+
+use super::{AppState, FocusPane, MessageRenderCache, Overlay, set_composer_cursor};
+use crate::theme::Theme;
+
+/// Loaded thread post page bundled for [`AppState::apply_thread_posts`].
+#[derive(Debug)]
+pub(crate) struct LoadedThreadPage {
+    pub(crate) channel_id: Uuid,
+    pub(crate) root_post_id: Uuid,
+    pub(crate) request_id: u64,
+    pub(crate) posts: PostList,
+    pub(crate) users: Vec<User>,
+}
+
+/// State for an open thread panel (root post, chronological replies, and dedicated composer).
+#[derive(Debug)]
+pub(crate) struct ThreadState {
+    pub(crate) root_post_id: Uuid,
+    pub(crate) channel_id: Uuid,
+    pub(crate) posts: Vec<Post>,
+    pub(crate) loading: bool,
+    pub(crate) request_id: u64,
+    pub(crate) scroll_from_bottom: u16,
+    pub(crate) last_max_scroll: Cell<u16>,
+    pub(crate) composer: TextArea<'static>,
+    pub(crate) render_cache: RefCell<MessageRenderCache>,
+    pub(crate) posts_revision: u64,
+}
+
+impl ThreadState {
+    /// Returns the number of replies (all posts except the root post).
+    #[must_use]
+    pub(crate) fn reply_count(&self) -> usize {
+        self.posts
+            .iter()
+            .filter(|post| post.id != self.root_post_id)
+            .count()
+    }
+
+    /// Returns the root post (always the first entry if present).
+    #[must_use]
+    pub(crate) fn root_post(&self) -> Option<&Post> {
+        self.posts
+            .iter()
+            .find(|post| post.id == self.root_post_id)
+            .or_else(|| self.posts.first())
+    }
+
+    /// Returns the latest `create_at` timestamp in milliseconds across all loaded thread posts.
+    #[must_use]
+    pub(crate) fn latest_timestamp_ms(&self) -> u64 {
+        self.posts
+            .iter()
+            .map(|post| post.create_at)
+            .max()
+            .unwrap_or(0)
+    }
+}
+
+impl AppState {
+    /// Allocates a new monotonic request ID for thread post loads.
+    pub(crate) const fn next_thread_request_id(&mut self) -> u64 {
+        self.thread_request_id = self.thread_request_id.wrapping_add(1);
+        self.thread_request_id
+    }
+
+    /// Returns `true` if the open thread panel is currently loading its replies.
+    #[must_use]
+    pub(crate) fn is_thread_loading(&self) -> bool {
+        self.thread.as_deref().is_some_and(|thread| thread.loading)
+    }
+
+    /// Opens the thread for `root_post` and focuses the dedicated thread reply composer.
+    pub(crate) fn open_thread(&mut self, channel_id: Uuid, root_post: Post) -> u64 {
+        let request_id = self.next_thread_request_id();
+        let root_post_id = root_post.id;
+        let mut composer = TextArea::default();
+        configure_thread_composer(&mut composer, &self.theme, self.overlay == Overlay::None);
+
+        self.thread = Some(Box::new(ThreadState {
+            root_post_id,
+            channel_id,
+            posts: vec![root_post],
+            loading: true,
+            request_id,
+            scroll_from_bottom: 0,
+            last_max_scroll: Cell::new(0),
+            composer,
+            render_cache: RefCell::new(MessageRenderCache::default()),
+            posts_revision: 1,
+        }));
+        self.focus = FocusPane::ThreadComposer;
+        self.sync_composer_focus();
+        request_id
+    }
+
+    /// Closes the open thread panel and restores focus to `Messages` if it was inside the thread.
+    pub(crate) fn close_thread(&mut self) {
+        self.thread = None;
+        if matches!(
+            self.focus,
+            FocusPane::ThreadMessages | FocusPane::ThreadComposer
+        ) {
+            self.focus = FocusPane::Messages;
+        }
+        self.sync_composer_focus();
+    }
+
+    /// Applies a loaded thread `PostList` if it matches the currently open thread and request ID.
+    pub(crate) fn apply_thread_posts(&mut self, page: LoadedThreadPage) {
+        self.insert_users(page.users);
+        let Some(thread) = self.thread.as_deref_mut() else {
+            return;
+        };
+        if thread.channel_id != page.channel_id
+            || thread.root_post_id != page.root_post_id
+            || thread.request_id != page.request_id
+        {
+            return;
+        }
+
+        let mut posts: Vec<Post> = page.posts.posts.into_values().collect();
+        posts.sort_by_key(|post| (post.id != page.root_post_id, post.create_at));
+        if !posts.is_empty() {
+            thread.posts = posts;
+        }
+        thread.loading = false;
+        thread.posts_revision = thread.posts_revision.wrapping_add(1);
+
+        let reply_count = thread.reply_count();
+        self.sync_root_reply_count(page.root_post_id, reply_count);
+    }
+
+    /// Inserts or updates a freshly sent reply in the open thread and bumps the root's reply count.
+    pub(crate) fn upsert_thread_reply(&mut self, post: Post) {
+        let Some(thread) = self.thread.as_deref_mut() else {
+            return;
+        };
+        if thread.channel_id != post.channel_id {
+            return;
+        }
+        let target_root = post.root_id.unwrap_or(post.id);
+        if thread.root_post_id != target_root {
+            return;
+        }
+
+        if let Some(existing) = thread.posts.iter_mut().find(|p| p.id == post.id) {
+            *existing = post;
+        } else {
+            thread.posts.push(post);
+            thread
+                .posts
+                .sort_by_key(|p| (p.id != thread.root_post_id, p.create_at));
+        }
+        thread.scroll_from_bottom = 0;
+        thread.posts_revision = thread.posts_revision.wrapping_add(1);
+
+        let reply_count = thread.reply_count();
+        let root_id = thread.root_post_id;
+        self.sync_root_reply_count(root_id, reply_count);
+    }
+
+    /// Resets the thread composer buffer while preserving theme styling and focus cursor.
+    pub(crate) fn clear_thread_composer(&mut self) {
+        let focused = self.focus == FocusPane::ThreadComposer && self.overlay == Overlay::None;
+        let theme = &self.theme;
+        if let Some(thread) = self.thread.as_deref_mut() {
+            let mut fresh = TextArea::default();
+            configure_thread_composer(&mut fresh, theme, focused);
+            thread.composer = fresh;
+        }
+    }
+
+    /// Refreshes the thread composer placeholder/colors and cursor visibility.
+    pub(crate) fn sync_thread_composer(&mut self) {
+        let focused = self.focus == FocusPane::ThreadComposer && self.overlay == Overlay::None;
+        let theme = &self.theme;
+        if let Some(thread) = self.thread.as_deref_mut() {
+            configure_thread_composer(&mut thread.composer, theme, focused);
+            thread.posts_revision = thread.posts_revision.wrapping_add(1);
+        }
+    }
+
+    /// Scrolls the open thread message stream up (older) by `lines`.
+    pub(crate) fn scroll_thread_up(&mut self, lines: u16) {
+        if let Some(thread) = self.thread.as_deref_mut() {
+            let cap = thread.last_max_scroll.get();
+            thread.scroll_from_bottom = thread.scroll_from_bottom.saturating_add(lines).min(cap);
+        }
+    }
+
+    /// Scrolls the open thread message stream down (newer) by `lines`.
+    pub(crate) fn scroll_thread_down(&mut self, lines: u16) {
+        if let Some(thread) = self.thread.as_deref_mut() {
+            thread.scroll_from_bottom = thread.scroll_from_bottom.saturating_sub(lines);
+        }
+    }
+
+    /// Jumps the open thread message stream to the latest reply at the bottom.
+    pub(crate) fn scroll_thread_to_bottom(&mut self) {
+        if let Some(thread) = self.thread.as_deref_mut() {
+            thread.scroll_from_bottom = 0;
+        }
+    }
+
+    fn sync_root_reply_count(&mut self, root_post_id: Uuid, reply_count: usize) {
+        let count_u64 = u64::try_from(reply_count).unwrap_or(u64::MAX);
+        if let Some(root) = self.posts.iter_mut().find(|p| p.id == root_post_id)
+            && root.reply_count != count_u64
+        {
+            root.reply_count = count_u64;
+            self.posts_revision = self.posts_revision.wrapping_add(1);
+        }
+    }
+}
+
+fn configure_thread_composer(composer: &mut TextArea<'static>, theme: &Theme, focused: bool) {
+    composer.set_placeholder_text(t!("thread.reply_placeholder").into_owned());
+    composer.set_placeholder_style(Style::default().fg(theme.text_muted));
+    composer.set_cursor_line_style(Style::default());
+    composer.set_style(Style::default().fg(theme.text));
+    set_composer_cursor(composer, focused);
+}

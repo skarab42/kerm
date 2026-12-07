@@ -103,6 +103,9 @@ pub(super) fn handle_api_error(
         return Vec::new();
     }
     state.load_status = LoadStatus::Ready;
+    if let Some(thread) = state.thread.as_deref_mut() {
+        thread.loading = false;
+    }
     state.set_error(message);
     Vec::new()
 }
@@ -188,6 +191,7 @@ pub(super) fn apply_workspace(
 
 fn reset_workspace_channel_state(state: &mut AppState) {
     state.active_channel_id = None;
+    state.close_thread();
     state.selected_row = 0;
     state.posts.clear();
     state.posts_revision = state.posts_revision.wrapping_add(1);
@@ -227,6 +231,7 @@ pub(super) fn open_selected_channel(state: &mut AppState) -> Vec<Effect> {
     let subdomain = server.name.clone();
 
     state.active_channel_id = Some(channel_id);
+    state.close_thread();
     state.posts.clear();
     state.posts_revision = state.posts_revision.wrapping_add(1);
     state.oldest_post_id = None;

@@ -136,6 +136,30 @@ fn skip_osc_sequence(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
     }
 }
 
+/// Pads wide Unicode emoji glyphs in rendered message text so terminals that advance the cursor
+/// by 1 cell for 2-cell emojis do not visually glue the emoji onto the following word.
+#[must_use]
+pub(crate) fn pad_inline_emojis(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        out.push(ch);
+        if is_wide_emoji(ch) {
+            match chars.peek().copied() {
+                Some(' ') => out.push(' '),
+                Some(next) if next.is_alphanumeric() => out.push_str("  "),
+                _ => {}
+            }
+        }
+    }
+    out
+}
+
+const fn is_wide_emoji(ch: char) -> bool {
+    let cp = ch as u32;
+    cp >= 0x1F300 || matches!(cp, 0x2600..=0x27BF)
+}
+
 /// Replaces standard `:shortcode:` tokens with Unicode emojis via [`emojis`].
 ///
 /// Unknown or workspace-custom shortcodes (such as `:kchat:`) are preserved verbatim.
@@ -204,7 +228,7 @@ fn offset_datetime(unix_ms: u64) -> Option<OffsetDateTime> {
 #[cfg(test)]
 mod tests {
     use super::{
-        format_date, format_hhmm, replace_shortcodes, sanitize_multiline_text,
+        format_date, format_hhmm, pad_inline_emojis, replace_shortcodes, sanitize_multiline_text,
         sanitize_terminal_text,
     };
 
@@ -246,5 +270,12 @@ mod tests {
             sanitize_terminal_text(macos_name),
             "Capture d'écran 2026-11-07.png"
         );
+    }
+
+    #[test]
+    fn pads_inline_emojis_before_words_without_affecting_punctuation() {
+        assert_eq!(pad_inline_emojis("🤩 hahaha"), "🤩  hahaha");
+        assert_eq!(pad_inline_emojis("🤩hahaha"), "🤩  hahaha");
+        assert_eq!(pad_inline_emojis("Hello 🚀!"), "Hello 🚀!");
     }
 }

@@ -195,6 +195,10 @@ fn handle_chat_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
         }
     } else if contains(regions.composer, pos) {
         set_focus(state, FocusPane::Composer);
+    } else if contains(regions.thread_composer, pos) {
+        set_focus(state, FocusPane::ThreadComposer);
+    } else if contains(regions.thread_area, pos) {
+        set_focus(state, FocusPane::ThreadMessages);
     }
     Vec::new()
 }
@@ -232,6 +236,14 @@ fn handle_chat_scroll(state: &mut AppState, pos: Position, scroll_up: bool) -> V
             .min(max_scroll)
             .saturating_sub(MOUSE_SCROLL_LINES);
         return maybe_emit_read_receipt(state);
+    }
+    if contains(regions.thread_stream, pos) {
+        if scroll_up {
+            state.scroll_thread_up(MOUSE_SCROLL_LINES);
+        } else {
+            state.scroll_thread_down(MOUSE_SCROLL_LINES);
+        }
+        return Vec::new();
     }
     if contains(regions.sidebar, pos) {
         state.move_sidebar(if scroll_up { -1 } else { 1 });

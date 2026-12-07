@@ -1331,3 +1331,122 @@ fn reaction_picker_filters_toggles_add_and_remove_and_updates_post()
     assert!(!state.has_my_reaction(post.id, "rocket"));
     Ok(())
 }
+
+fn make_thread_post(
+    id: u128,
+    channel_id: Uuid,
+    root_id: Option<Uuid>,
+    message: &str,
+    create_at: u64,
+) -> Result<kchat_api::models::post::Post, serde_json::Error> {
+    serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(id),
+        "channel_id": channel_id,
+        "user_id": Uuid::from_u128(999),
+        "root_id": root_id,
+        "message": message,
+        "create_at": create_at,
+    }))
+}
+
+#[test]
+fn thread_open_and_load_marks_read_and_focuses_composer() -> Result<(), Box<dyn std::error::Error>>
+{
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let root = make_thread_post(901, gen_id, None, "root topic", 1_000)?;
+    let reply1 = make_thread_post(902, gen_id, Some(root.id), "first reply", 2_000)?;
+    state.posts = vec![root.clone()];
+    state.focus = FocusPane::Messages;
+    state.selected_post_id = Some(root.id);
+
+    let open_fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.focus, FocusPane::ThreadComposer);
+    let req_id = open_fx
+        .iter()
+        .find_map(|fx| match fx {
+            Effect::LoadPostThread {
+                root_post_id,
+                request_id,
+                ..
+            } if *root_post_id == root.id => Some(*request_id),
+            _ => None,
+        })
+        .ok_or("expected LoadPostThread")?;
+
+    let map = std::collections::BTreeMap::from([(root.id, root.clone()), (reply1.id, reply1)]);
+    let load_fx = reduce(
+        &mut state,
+        Action::ThreadLoaded(Box::new(crate::state::LoadedThreadPage {
+            channel_id: gen_id,
+            root_post_id: root.id,
+            request_id: req_id,
+            posts: kchat_api::models::post::PostList {
+                order: vec![Uuid::from_u128(902), root.id],
+                posts: map,
+                next_post_id: None,
+                prev_post_id: None,
+                has_next: false,
+                has_limitation: false,
+            },
+            users: Vec::new(),
+        })),
+    );
+    assert!(matches!(
+        load_fx.as_slice(),
+        [Effect::MarkThreadRead { thread_id, timestamp_ms: 2_000, .. }] if *thread_id == root.id
+    ));
+    assert_eq!(state.posts[0].reply_count, 1);
+    Ok(())
+}
+
+#[test]
+fn thread_reply_realtime_refresh_and_esc_close() -> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let root = make_thread_post(901, gen_id, None, "root topic", 1_000)?;
+    state.posts = vec![root.clone()];
+    state.open_thread(gen_id, root.clone());
+
+    for ch in "hello thread".chars() {
+        reduce(
+            &mut state,
+            Action::Key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE)),
+        );
+    }
+    let send_fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert!(matches!(
+        send_fx.as_slice(),
+        [Effect::SendThreadReply { root_post_id, message, .. }]
+            if *root_post_id == root.id && message == "hello thread"
+    ));
+
+    let generation = state.workspace_generation;
+    let rt_fx = reduce(
+        &mut state,
+        Action::Realtime {
+            generation,
+            event: kchat_realtime::RealtimeEvent::Domain {
+                scope: kchat_realtime::EventScope::Posts,
+                event_name: "posted".to_owned(),
+                channel: None,
+                data: Some(serde_json::json!({ "channel_id": gen_id.to_string() })),
+            },
+        },
+    );
+    assert!(rt_fx.iter().any(
+        |fx| matches!(fx, Effect::LoadPostThread { root_post_id, .. } if *root_post_id == root.id)
+    ));
+
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+    );
+    assert!(state.thread.is_none());
+    assert_eq!(state.focus, FocusPane::Messages);
+    Ok(())
+}

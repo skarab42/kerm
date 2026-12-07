@@ -149,20 +149,29 @@ fn help_bar_entries(focus: FocusPane) -> Vec<(&'static str, String)> {
 }
 
 fn pane_help_entries(focus: FocusPane) -> Vec<(&'static str, String)> {
-    match focus {
-        FocusPane::Composer => vec![
-            ("↵", t!("help.send").into_owned()),
-            ("Shift+↵", t!("help.newline").into_owned()),
+    let pairs: &[(&'static str, &'static str)] = match focus {
+        FocusPane::Composer => &[("↵", "help.send"), ("Shift+↵", "help.newline")],
+        FocusPane::Sidebar => &[("↑/↓", "help.nav"), ("↵", "help.open")],
+        FocusPane::Messages => &[
+            ("↑/↓", "help.scroll"),
+            ("↵", "help.thread"),
+            ("Alt+↑/↓", "help.switch"),
         ],
-        FocusPane::Sidebar => vec![
-            ("↑/↓", t!("help.nav").into_owned()),
-            ("↵", t!("help.open").into_owned()),
+        FocusPane::ThreadMessages => &[
+            ("↑/↓", "help.scroll"),
+            ("↵", "help.reply"),
+            ("Esc", "help.close"),
         ],
-        FocusPane::Messages => vec![
-            ("↑/↓", t!("help.scroll").into_owned()),
-            ("Alt+↑/↓", t!("help.switch").into_owned()),
+        FocusPane::ThreadComposer => &[
+            ("↵", "help.reply"),
+            ("Shift+↵", "help.newline"),
+            ("Esc", "help.close"),
         ],
-    }
+    };
+    pairs
+        .iter()
+        .map(|&(key, i18n_key)| (key, t!(i18n_key).into_owned()))
+        .collect()
 }
 
 fn build_responsive_help_bar(

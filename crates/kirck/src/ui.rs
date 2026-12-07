@@ -13,6 +13,7 @@ mod status_picker;
 #[cfg(test)]
 mod tests;
 mod theme_picker;
+mod thread;
 mod workspace_picker;
 
 use ratatui::{
@@ -94,7 +95,7 @@ pub(crate) fn draw(frame: &mut Frame<'_>, state: &AppState) {
         &state.theme,
         state.focus == FocusPane::Sidebar,
     );
-    render_chat_column(frame, columns[2], state);
+    render_main_workspace(frame, columns[2], area.width, state);
     render_horizontal_divider(frame, root[1], &state.theme, false);
     footer::render_status_strip(frame, root[2], state);
     footer::render_help_bar(frame, root[4], state);
@@ -134,6 +135,33 @@ fn render_too_small(frame: &mut Frame<'_>, area: Rect, theme: &Theme) {
             .wrap(Wrap { trim: true }),
         box_area,
     );
+}
+
+fn render_main_workspace(frame: &mut Frame<'_>, area: Rect, total_width: u16, state: &AppState) {
+    if state.thread.is_none() {
+        render_chat_column(frame, area, state);
+        return;
+    }
+    if total_width < thread::THREAD_SPLIT_MIN_WIDTH {
+        thread::render(frame, area, state, true);
+        return;
+    }
+    let split = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Percentage(60),
+            Constraint::Length(1),
+            Constraint::Percentage(40),
+        ])
+        .split(area);
+
+    render_chat_column(frame, split[0], state);
+    let thread_focused = matches!(
+        state.focus,
+        FocusPane::ThreadMessages | FocusPane::ThreadComposer
+    );
+    render_vertical_divider(frame, split[1], &state.theme, thread_focused);
+    thread::render(frame, split[2], state, false);
 }
 
 fn render_chat_column(frame: &mut Frame<'_>, area: Rect, state: &AppState) {

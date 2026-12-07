@@ -8,16 +8,52 @@ use ratatui::{
 use rust_i18n::t;
 
 use crate::{
-    format::{format_hhmm, replace_shortcodes, sanitize_multiline_text, sanitize_terminal_text},
+    format::{
+        format_hhmm, pad_inline_emojis, replace_shortcodes, sanitize_multiline_text,
+        sanitize_terminal_text,
+    },
     state::AppState,
 };
+
+/// Display width of the left gutter (`"  ▎ "` or `"  ┃ "`).
+const GUTTER_WIDTH: usize = 4;
+
+/// Rendering options for a single post block inside a channel or thread stream.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct PostRenderOptions {
+    pub(super) grouped: bool,
+    pub(super) selected: bool,
+    pub(super) max_width: u16,
+    pub(super) show_reply_badge: bool,
+}
+
+#[derive(Clone, Copy)]
+struct Gutter {
+    glyph: &'static str,
+    color: Color,
+}
+
+impl Gutter {
+    const fn for_post(selected: bool, nick_color: Color, accent: Color) -> Self {
+        if selected {
+            Self {
+                glyph: "  ┃ ",
+                color: accent,
+            }
+        } else {
+            Self {
+                glyph: "  ▎ ",
+                color: nick_color,
+            }
+        }
+    }
+}
 
 /// Appends the rendered lines for a single post (`post`) into `lines`.
 pub(super) fn append_post_lines(
     lines: &mut Vec<Line<'static>>,
     post: &Post,
-    grouped: bool,
-    selected: bool,
+    opts: PostRenderOptions,
     state: &AppState,
 ) {
     let time_str = format_hhmm(post.create_at);
@@ -32,35 +68,53 @@ pub(super) fn append_post_lines(
 
     let author = sanitize_terminal_text(&resolve_author(post, state));
     let nick_color = state.theme.nick_color(&author);
-    let (bar_glyph, bar_color) = if selected {
-        ("  ┃ ", state.theme.accent)
-    } else {
-        ("  ▎ ", nick_color)
-    };
-
+    let gutter = Gutter::for_post(opts.selected, nick_color, state.theme.accent);
     let is_edited = post.edit_at.is_some_and(|ts| ts > 0);
-    if !grouped {
+    if !opts.grouped {
         lines.push(build_author_header(
-            &author, &time_str, is_edited, bar_glyph, bar_color, nick_color, selected, state,
+            &author,
+            &time_str,
+            is_edited,
+            gutter.glyph,
+            gutter.color,
+            nick_color,
+            opts.selected,
+            state,
         ));
     }
 
-    let body = sanitize_multiline_text(&replace_shortcodes(&post.message));
+    let body = pad_inline_emojis(&sanitize_multiline_text(&replace_shortcodes(&post.message)));
     let rendered = tui_markdown::from_str(&body);
-    let body_bg = selected.then(|| state.theme.selection_style());
-    let edited_tag = (grouped && is_edited).then(|| t!("messages.edited").into_owned());
+    let body_bg = opts.selected.then(|| state.theme.selection_style());
+    let edited_tag = (opts.grouped && is_edited).then(|| t!("messages.edited").into_owned());
+    let body_width = usize::from(opts.max_width)
+        .saturating_sub(GUTTER_WIDTH)
+        .max(8);
     append_markdown_body(
         lines,
-        bar_glyph,
-        bar_color,
+        gutter.glyph,
+        gutter.color,
         body_bg,
         edited_tag.as_deref(),
         state.theme.text_muted,
+        body_width,
         rendered.lines,
     );
-    append_attachments(lines, post, bar_glyph, bar_color, state);
-    append_reactions(lines, post, bar_glyph, bar_color, state);
-    append_reply_badge(lines, post, bar_glyph, bar_color, state);
+    append_post_footer(lines, post, gutter, opts.show_reply_badge, state);
+}
+
+fn append_post_footer(
+    lines: &mut Vec<Line<'static>>,
+    post: &Post,
+    gutter: Gutter,
+    show_reply_badge: bool,
+    state: &AppState,
+) {
+    append_attachments(lines, post, gutter.glyph, gutter.color, state);
+    append_reactions(lines, post, gutter.glyph, gutter.color, state);
+    if show_reply_badge {
+        append_reply_badge(lines, post, gutter.glyph, gutter.color, state);
+    }
 }
 
 #[expect(
@@ -120,7 +174,7 @@ fn append_reply_badge(
 
 #[expect(
     clippy::too_many_arguments,
-    reason = "private body builder grouping pre-computed bar, selection, and optional edited suffix"
+    reason = "private body builder grouping pre-computed bar, selection, width, and optional edited suffix"
 )]
 fn append_markdown_body(
     out: &mut Vec<Line<'static>>,
@@ -129,25 +183,116 @@ fn append_markdown_body(
     selected_style: Option<Style>,
     edited_suffix: Option<&str>,
     muted_color: Color,
+    body_width: usize,
     md_lines: Vec<Line<'_>>,
 ) {
     let last_idx = md_lines.len().saturating_sub(1);
     for (idx, line) in md_lines.into_iter().enumerate() {
-        let mut spans = vec![Span::styled(bar_glyph, Style::default().fg(bar_color))];
-        spans.extend(line.spans.into_iter().map(|span| {
-            let style = selected_style.map_or(span.style, |sel| span.style.patch(sel));
-            Span::styled(span.content.into_owned(), style)
-        }));
+        let mut raw_spans: Vec<Span<'static>> = line
+            .spans
+            .into_iter()
+            .map(|span| {
+                let style = selected_style.map_or(span.style, |sel| span.style.patch(sel));
+                Span::styled(span.content.into_owned(), style)
+            })
+            .collect();
         if idx == last_idx
             && let Some(tag) = edited_suffix
         {
-            spans.push(Span::styled(
+            raw_spans.push(Span::styled(
                 format!("  {tag}"),
                 Style::default().fg(muted_color),
             ));
         }
-        out.push(Line::from(spans));
+        for wrapped in wrap_styled_spans(raw_spans, body_width) {
+            let mut spans = vec![Span::styled(bar_glyph, Style::default().fg(bar_color))];
+            spans.extend(wrapped);
+            out.push(Line::from(spans));
+        }
     }
+}
+
+/// Wraps a sequence of styled spans to `max_w` display columns on word boundaries while preserving
+/// each span's style, so continuation lines keep the left gutter (`  ▎ ` / `  ┃ `).
+fn wrap_styled_spans(spans: Vec<Span<'static>>, max_w: usize) -> Vec<Vec<Span<'static>>> {
+    if spans.is_empty() {
+        return vec![Vec::new()];
+    }
+    let mut rows: Vec<Vec<Span<'static>>> = vec![Vec::new()];
+    let mut col = 0_usize;
+
+    for span in spans {
+        let style = span.style;
+        for token in split_words_preserving_spaces(span.content.as_ref()) {
+            let token_w = Span::raw(token).width();
+            let is_space = token.chars().all(char::is_whitespace);
+            if col > 0 && col + token_w > max_w {
+                if is_space {
+                    continue;
+                }
+                rows.push(Vec::new());
+                col = 0;
+            }
+            if token_w > max_w && !is_space {
+                push_hard_wrapped(&mut rows, &mut col, token, style, max_w);
+            } else if let Some(row) = rows.last_mut() {
+                row.push(Span::styled(token.to_owned(), style));
+                col += token_w;
+            }
+        }
+    }
+    rows
+}
+
+fn push_hard_wrapped(
+    rows: &mut Vec<Vec<Span<'static>>>,
+    col: &mut usize,
+    token: &str,
+    style: Style,
+    max_w: usize,
+) {
+    let mut chunk = String::new();
+    let mut chunk_w = 0_usize;
+    for ch in token.chars() {
+        let mut utf8 = [0_u8; 4];
+        let ch_w = Span::raw(&*ch.encode_utf8(&mut utf8)).width();
+        if *col + chunk_w + ch_w > max_w && (!chunk.is_empty() || *col > 0) {
+            if !chunk.is_empty()
+                && let Some(row) = rows.last_mut()
+            {
+                row.push(Span::styled(std::mem::take(&mut chunk), style));
+            }
+            rows.push(Vec::new());
+            *col = 0;
+            chunk_w = 0;
+        }
+        chunk.push(ch);
+        chunk_w += ch_w;
+    }
+    if !chunk.is_empty()
+        && let Some(row) = rows.last_mut()
+    {
+        row.push(Span::styled(chunk, style));
+        *col += chunk_w;
+    }
+}
+
+fn split_words_preserving_spaces(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    let mut in_space = false;
+    for (idx, ch) in text.char_indices() {
+        let sp = ch.is_whitespace();
+        if idx > start && sp != in_space {
+            out.push(&text[start..idx]);
+            start = idx;
+        }
+        in_space = sp;
+    }
+    if start < text.len() {
+        out.push(&text[start..]);
+    }
+    out
 }
 
 fn append_attachments(

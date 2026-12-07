@@ -78,6 +78,9 @@ switch = "Switch"
 quick_switcher = "Jump"
 help_cmd = "Help"
 quit = "Quit"
+thread = "Thread"
+reply = "Reply"
+close = "Close"
 
 [cmd]
 unknown = "Unknown command: %{cmd} — type /help for available commands."
@@ -147,6 +150,16 @@ placeholder = "Filter emojis (e.g. rocket, +1, fire)..."
 empty = "No matching emoji."
 toggle = "Toggle"
 active = "active"
+
+[thread]
+title = "Thread"
+loading = "Loading thread..."
+empty = "No replies yet — start the discussion below."
+replies_one = "1 reply"
+replies_many = "%{count} replies"
+reply_placeholder = "Reply in thread..."
+back_hint = "[Esc] Back"
+close_hint = "[Esc] Close"
 
 [error]
 unexpected = "Unable to complete request — see kirck.log for details."

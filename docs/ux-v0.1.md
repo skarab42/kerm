@@ -81,7 +81,7 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
 | Context | Input | Action |
 | --- | --- | --- |
 | Global | `Ctrl+C` | Quit cleanly |
-| Global | `Tab` / `Shift+Tab` | Cycle focus (Composer ↔ Sidebar ↔ Messages) |
+| Global | `Tab` / `Shift+Tab` | Cycle focus (Composer ↔ Sidebar ↔ Messages, plus Thread panes when open) |
 | Global | `Alt+Up` / `Alt+Down` | Previous / next channel (IRC-style fast switch) |
 | Global | `Ctrl+K` | Quick channel/DM switcher filter |
 | Sidebar | `Up`/`Down` or `j`/`k` | Move selection |
@@ -90,6 +90,7 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
 | Messages | `PageUp`/`PageDown` | Scroll by full viewport page (auto-prefetches older posts via `before` cursor near top) |
 | Messages | Mouse wheel | Scroll history line-by-line (3 lines per notch) |
 | Messages | `End` / `G` | Jump to latest message and clear selection |
+| Messages | `Enter` / `t` | Open thread for selected message (adaptive split `>= 110` cols or dedicated view `< 110` cols) and focus thread composer |
 | Messages | `e` | Edit selected own message in the composer (`PUT /api/v4/posts/:id/patch`) |
 | Messages | `d` | Delete selected own message (with confirmation modal) |
 | Messages | `r` | Open filterable emoji reaction picker to toggle reactions on the selected message |
@@ -100,6 +101,9 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
 | Composer | `Up` / `Down` | Browse prefix-filtered input/command history (preserves unsent draft; slash commands persisted to `<config_dir>/history`) |
 | Composer | `Tab` / `Shift+Tab` | Fuzzy autocomplete `/command` and arguments forward/backward (or cycle focus when not completing) |
 | Composer | `Right` (at end of line) | Accept inline ghost-text completion |
+| Thread | `Enter` (in composer) | Send reply in thread (`root_id`); `Shift+Enter` / `Alt+Enter` / `Ctrl+J` inserts newline |
+| Thread | `Up`/`Down`, `PageUp`/`PageDown`, `End`/`G`, wheel | Scroll thread replies |
+| Thread | `Esc` | Clear thread input if non-empty, otherwise close Thread panel and return to Messages |
 | Composer / Modals | `Esc` / Outside click | Dismiss banner, hide completion strip, clear input, or close/revert active modal |
 
 ---

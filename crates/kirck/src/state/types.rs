@@ -24,6 +24,8 @@ pub(crate) enum FocusPane {
     Composer,
     Sidebar,
     Messages,
+    ThreadMessages,
+    ThreadComposer,
 }
 
 /// Pre-resolved sidebar channel row.
@@ -126,6 +128,9 @@ pub(crate) struct LayoutRegions {
     pub(crate) messages_stream: Rect,
     pub(crate) stream_top_line: u16,
     pub(crate) composer: Rect,
+    pub(crate) thread_area: Rect,
+    pub(crate) thread_stream: Rect,
+    pub(crate) thread_composer: Rect,
     pub(crate) overlay_modal: Rect,
     pub(crate) switcher_list: Rect,
     pub(crate) switcher_offset: usize,

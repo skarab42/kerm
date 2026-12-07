@@ -1,5 +1,7 @@
 //! Asynchronous kChat API data loaders for M3.1 read-only view.
 
+mod threads;
+
 use std::collections::{HashMap, HashSet};
 
 use kchat_api::{
@@ -15,6 +17,7 @@ use rust_i18n::t;
 use tracing::{error, info};
 use uuid::Uuid;
 
+pub(crate) use self::threads::{load_post_thread, mark_thread_read, send_thread_reply};
 use crate::{
     action::WorkspaceSnapshot,
     format::sanitize_terminal_text,
@@ -347,7 +350,7 @@ fn collect_dm_peer_ids(channels: &[Channel], me_id: Uuid) -> Vec<Uuid> {
         .collect()
 }
 
-fn log_and_format_error(stage: &'static str, error: &kchat_api::ApiError) -> LoadError {
+pub(super) fn log_and_format_error(stage: &'static str, error: &kchat_api::ApiError) -> LoadError {
     error!(stage, error = ?error, "kChat API request failed");
     LoadError {
         is_unauthorized: matches!(error, kchat_api::ApiError::Unauthorized { .. }),

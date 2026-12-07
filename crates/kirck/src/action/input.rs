@@ -6,6 +6,10 @@ use super::{
     Effect,
     commands::submit_composer_message,
     overlays::{handle_onboarding_key, handle_overlay_key},
+    thread::{
+        handle_thread_composer_key, handle_thread_messages_key, handle_thread_paste,
+        open_selected_post_thread,
+    },
     workspace::{maybe_emit_read_receipt, open_selected_channel},
 };
 use crate::{
@@ -49,6 +53,9 @@ fn handle_chat_paste(state: &mut AppState, text: &str) {
             state.completion_visibility = CompletionVisibility::Visible;
             state.input_history.reset_navigation();
             state.composer.insert_str(text);
+        }
+        Overlay::None if state.focus == FocusPane::ThreadComposer => {
+            handle_thread_paste(state, text);
         }
         Overlay::Help
         | Overlay::ThemePicker(_)
@@ -132,6 +139,8 @@ fn handle_chat_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
             FocusPane::Composer => handle_composer_key(state, key),
             FocusPane::Sidebar => handle_sidebar_key(state, key.code),
             FocusPane::Messages => handle_messages_key(state, key.code),
+            FocusPane::ThreadMessages => handle_thread_messages_key(state, key),
+            FocusPane::ThreadComposer => handle_thread_composer_key(state, key),
         },
     }
 }
@@ -338,6 +347,7 @@ fn handle_messages_key(state: &mut AppState, code: KeyCode) -> Vec<Effect> {
             state.selected_post_id = None;
             maybe_emit_read_receipt(state)
         }
+        KeyCode::Enter | KeyCode::Char('t') => open_selected_post_thread(state),
         KeyCode::Char('e') => {
             begin_edit_selected_post(state);
             Vec::new()

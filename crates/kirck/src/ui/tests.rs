@@ -575,3 +575,84 @@ fn reaction_picker_modal_renders_presets_and_filtered_emojis_on_80x24()
     assert!(out.contains('🚀'));
     Ok(())
 }
+
+#[test]
+fn thread_panel_renders_split_on_wide_and_dedicated_on_narrow()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.load_status = LoadStatus::Ready;
+    let ch_id = Uuid::from_u128(10);
+    let author_id = Uuid::from_u128(11);
+    let root: Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(20), "channel_id": ch_id, "user_id": author_id,
+        "message": "channel root message", "create_at": 1_700_000_000_000_u64,
+    }))?;
+    let reply: Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(21), "channel_id": ch_id, "user_id": author_id,
+        "root_id": root.id, "message": "threaded reply body", "create_at": 1_700_000_005_000_u64,
+    }))?;
+    state.active_channel_id = Some(ch_id);
+    state.posts = vec![root.clone()];
+    let req_id = state.open_thread(ch_id, root.clone());
+    let mut map = std::collections::BTreeMap::new();
+    map.insert(root.id, root.clone());
+    map.insert(reply.id, reply.clone());
+    state.apply_thread_posts(crate::state::LoadedThreadPage {
+        channel_id: ch_id,
+        root_post_id: root.id,
+        request_id: req_id,
+        posts: kchat_api::models::post::PostList {
+            order: vec![reply.id, root.id],
+            posts: map,
+            next_post_id: None,
+            prev_post_id: None,
+            has_next: false,
+            has_limitation: false,
+        },
+        users: Vec::new(),
+    });
+
+    // Wide terminal (>= 110 cols): split panel renders both channel and thread side-by-side.
+    let wide = render_to_string(&state, 120, 30)?;
+    assert!(wide.contains("channel root message"));
+    assert!(wide.contains("threaded reply body"));
+    assert!(wide.contains("↳"));
+
+    // Narrow terminal (< 110 cols): dedicated thread view with breadcrumb back hint.
+    let narrow = render_to_string(&state, 80, 24)?;
+    assert!(narrow.contains("←"));
+    assert!(narrow.contains("threaded reply body"));
+    Ok(())
+}
+
+#[test]
+fn wrapped_message_continuation_lines_preserve_left_gutter_bar()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.load_status = LoadStatus::Ready;
+    let ch_id = Uuid::from_u128(10);
+    let root: Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(30), "channel_id": ch_id, "user_id": Uuid::from_u128(11),
+        "message": "ceci est une reponse tres longue dans un thread qui doit passer a la ligne proprement",
+        "create_at": 1_700_000_000_000_u64,
+    }))?;
+    state.active_channel_id = Some(ch_id);
+    state.posts = vec![root.clone()];
+    state.open_thread(ch_id, root);
+
+    let wide = render_to_string(&state, 110, 24)?;
+    let wrapped_line = wide
+        .lines()
+        .find(|line| line.contains("proprement"))
+        .ok_or("expected wrapped continuation line")?;
+    // Every continuation line inside the thread panel must still have its `▎` left gutter bar.
+    let thread_half = wrapped_line
+        .rsplit_once('┃')
+        .or_else(|| wrapped_line.rsplit_once('│'))
+        .map_or(wrapped_line, |(_, rhs)| rhs);
+    assert!(
+        thread_half.contains('▎'),
+        "expected gutter bar on wrapped continuation line: {thread_half:?}"
+    );
+    Ok(())
+}

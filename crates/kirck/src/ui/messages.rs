@@ -10,7 +10,7 @@ use ratatui::{
 use rust_i18n::t;
 use uuid::Uuid;
 
-use super::message_item::append_post_lines;
+use super::message_item::{PostRenderOptions, append_post_lines};
 use crate::{
     format::format_date,
     state::{AppState, FocusPane, LoadStatus, PaginationState, PostSpan},
@@ -238,7 +238,17 @@ fn push_post_block(
     }
     let start_line = builder.visual_y;
     let mut post_lines = Vec::new();
-    append_post_lines(&mut post_lines, post, same_group, selected, state);
+    append_post_lines(
+        &mut post_lines,
+        post,
+        PostRenderOptions {
+            grouped: same_group,
+            selected,
+            max_width: builder.width,
+            show_reply_badge: true,
+        },
+        state,
+    );
     for line in post_lines {
         builder.push(line);
     }

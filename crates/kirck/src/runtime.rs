@@ -2,11 +2,13 @@
 
 mod api_tasks;
 mod effects;
+mod render_fix;
 #[cfg(test)]
 mod tests;
+mod thread_tasks;
 
 use std::{
-    io::{Write, stdout},
+    io::stdout,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -16,13 +18,12 @@ use std::{
 
 use color_eyre::Result;
 use crossterm::{
-    cursor::MoveTo,
     event::{
         DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
         Event, EventStream, KeyEventKind, MouseButton, MouseEventKind,
     },
-    execute, queue,
-    terminal::{BeginSynchronizedUpdate, Clear, ClearType, EndSynchronizedUpdate},
+    execute,
+    terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate},
 };
 use futures_util::StreamExt;
 use kchat_api::{BearerToken, KchatClient};
@@ -32,7 +33,12 @@ use tokio::{sync::mpsc, task::JoinHandle, time::interval};
 use tracing::info;
 use uuid::Uuid;
 
-use self::effects::dispatch_effects;
+#[cfg(test)]
+use self::render_fix::collect_chat_line_tails;
+use self::{
+    effects::dispatch_effects,
+    render_fix::{collect_frame_fixes, flush_line_tails, flush_split_reanchors},
+};
 use crate::{
     action::{Action, reduce},
     config::{ConfigStore, UserConfig},
@@ -276,68 +282,20 @@ fn draw_frame(
         let _ = terminal.clear();
     }
     let mut tails = Vec::new();
+    let mut reanchors = Vec::new();
     let result = terminal
         .draw(|frame| {
             ui::draw(frame, state);
-            collect_chat_line_tails(frame.buffer_mut(), state, &mut tails);
+            collect_frame_fixes(frame.buffer_mut(), state, &mut tails, &mut reanchors);
         })
         .map(|_| ());
     if result.is_ok() {
+        flush_split_reanchors(&reanchors, terminal.backend_mut(), &mut out);
         flush_line_tails(&tails, &mut out);
     }
     let _ = execute!(out, EndSynchronizedUpdate);
     result?;
     Ok(())
-}
-
-/// Computes `(tail_x, y)` past the last non-blank cell on each chat-column row from the active
-/// frame buffer (must run inside `terminal.draw` before Ratatui swaps buffers).
-fn collect_chat_line_tails(
-    buf: &ratatui::buffer::Buffer,
-    state: &AppState,
-    tails: &mut Vec<(u16, u16)>,
-) {
-    if !matches!(state.screen, crate::state::Screen::Chat)
-        || state.overlay != crate::state::Overlay::None
-    {
-        return;
-    }
-    let rect = state.layout.get().messages;
-    if rect.width == 0 || rect.height == 0 {
-        return;
-    }
-    for y in rect.y..rect.bottom() {
-        let tail_x = row_tail_start(buf, rect, y);
-        if tail_x < rect.right() {
-            tails.push((tail_x, y));
-        }
-    }
-}
-
-/// Emits VT100 `EL` (`CSI K`) at each `(tail_x, y)` so `ConPTY`/`xterm.js` never leaves stranded
-/// trailing characters after incremental scrolling, without clearing the screen or causing flicker.
-fn flush_line_tails(tails: &[(u16, u16)], out: &mut impl Write) {
-    if tails.is_empty() {
-        return;
-    }
-    for &(tail_x, y) in tails {
-        let _ = queue!(out, MoveTo(tail_x, y), Clear(ClearType::UntilNewLine));
-    }
-    let _ = out.flush();
-}
-
-fn row_tail_start(buf: &ratatui::buffer::Buffer, rect: ratatui::layout::Rect, y: u16) -> u16 {
-    let mut last_non_blank: Option<u16> = None;
-    for x in rect.x..rect.right() {
-        let cell = &buf[(x, y)];
-        let is_blank = cell.symbol() == " "
-            && cell.bg == ratatui::style::Color::Reset
-            && cell.modifier.is_empty();
-        if !is_blank {
-            last_non_blank = Some(x);
-        }
-    }
-    last_non_blank.map_or(rect.x, |x| x.saturating_add(1))
 }
 
 async fn next_ui_event(

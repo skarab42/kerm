@@ -90,7 +90,7 @@ Authorization: Bearer <IK_API_TOKEN>
 | Delete post | `DELETE /api/v4/posts/:postId` | Returns `{ status: "OK" }` | M4 |
 | Add reaction | `POST /api/v4/reactions` | `{ user_id, post_id, emoji_name }` | M4 |
 | Remove reaction | `DELETE /api/v4/users/me/posts/:postId/reactions/:emojiName` | URL-encode `emojiName` | M4 |
-| Mark thread read | `PUT /api/v4/users/me/teams/:teamId/threads/:threadId/read/:timestampMs` | Use `max(now_ms, latest_reply_at + 1)` | M4 |
+| Mark thread read | `PUT /api/v4/users/me/teams/:teamId/threads/:threadId/read/:timestampMs` | Returns full thread JSON whose nested `post.metadata` may contain PHP `""` placeholders instead of arrays; decode generically as JSON | M4 |
 | Update own status | `PUT /api/v4/users/me/status` | `{ user_id, status: "online"\|"away"\|"dnd"\|"offline" }` → returns `UserStatus` | M4 |
 | Set custom status | `PUT /api/v4/users/me/status/custom` | `{ emoji, text, duration?, expires_at? }` → `{ status: "OK" }` | M4 |
 | Clear custom status | `DELETE /api/v4/users/me/status/custom` | Returns `{ status: "OK" }` | M4 |

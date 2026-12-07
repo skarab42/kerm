@@ -8,6 +8,7 @@ mod reactions;
 mod realtime;
 #[cfg(test)]
 mod tests;
+mod thread;
 mod workspace;
 
 use std::collections::HashMap;
@@ -27,7 +28,7 @@ use uuid::Uuid;
 
 use crate::{
     loader::ChannelsRefreshSnapshot,
-    state::{AppState, LoadedPostPage},
+    state::{AppState, LoadedPostPage, LoadedThreadPage},
     theme::ThemePreset,
 };
 
@@ -73,6 +74,8 @@ pub(crate) enum Action {
         message: String,
     },
     PostSent(Box<Post>),
+    ThreadLoaded(Box<LoadedThreadPage>),
+    ThreadReplySent(Box<Post>),
     PostUpdated(Box<Post>),
     PostDeleted {
         channel_id: Uuid,
@@ -156,6 +159,26 @@ pub(crate) enum Effect {
         subdomain: Subdomain,
         channel_id: Uuid,
         message: String,
+    },
+    LoadPostThread {
+        generation: u64,
+        subdomain: Subdomain,
+        channel_id: Uuid,
+        root_post_id: Uuid,
+        request_id: u64,
+    },
+    SendThreadReply {
+        generation: u64,
+        subdomain: Subdomain,
+        channel_id: Uuid,
+        root_post_id: Uuid,
+        message: String,
+    },
+    MarkThreadRead {
+        subdomain: Subdomain,
+        team_id: Uuid,
+        thread_id: Uuid,
+        timestamp_ms: u64,
     },
     EditPost {
         generation: u64,
@@ -249,7 +272,7 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
         }
         Action::Tick => {
             state.prune_expired_typing();
-            if state.is_loading() {
+            if state.is_loading() || state.is_thread_loading() {
                 state.spinner_frame = state.spinner_frame.wrapping_add(1);
             }
             Vec::new()
@@ -312,6 +335,8 @@ fn reduce_async_result(state: &mut AppState, action: Action) -> Vec<Effect> {
 
 fn reduce_post_mutation(state: &mut AppState, action: Action) -> Vec<Effect> {
     match action {
+        Action::ThreadLoaded(page) => return thread::handle_thread_loaded(state, *page),
+        Action::ThreadReplySent(post) => return thread::handle_thread_reply_sent(state, *post),
         Action::PostUpdated(post) => {
             state.upsert_post(*post);
             state.set_info(rust_i18n::t!("messages.edit_saved").into_owned());
