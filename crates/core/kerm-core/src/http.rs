@@ -40,7 +40,18 @@ pub fn parse_retry_after(headers: &HeaderMap) -> Option<u64> {
         .and_then(|raw| raw.trim().parse::<u64>().ok())
 }
 
-/// Builds a TLS-hardened `reqwest::Client` with standard `kerm` timeouts and `User-Agent`.
+/// Returns a hardened `reqwest::ClientBuilder` enforcing HTTPS-only requests, no automatic
+/// redirects, and standard `kerm` `User-Agent` and timeout settings.
+pub fn http_client_builder(user_agent: &str, timeout: Duration) -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
+        .user_agent(user_agent)
+        .timeout(timeout)
+        .https_only(true)
+        .redirect(reqwest::redirect::Policy::none())
+}
+
+/// Builds a TLS-hardened `reqwest::Client` (`https_only`, no redirects) with standard `kerm`
+/// timeouts and `User-Agent`.
 ///
 /// # Errors
 ///
@@ -49,18 +60,44 @@ pub fn build_http_client(
     user_agent: &str,
     timeout: Duration,
 ) -> Result<reqwest::Client, CoreError> {
-    let client = reqwest::Client::builder()
-        .user_agent(user_agent)
-        .timeout(timeout)
-        .build()?;
+    let client = http_client_builder(user_agent, timeout).build()?;
     Ok(client)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::{
+        future::Future,
+        pin::pin,
+        task::{Context, Poll, Waker},
+        time::Duration,
+    };
+
     use reqwest::header::{HeaderMap, HeaderValue, RETRY_AFTER};
 
-    use super::{ApiEnvelope, parse_retry_after};
+    use super::{ApiEnvelope, build_http_client, parse_retry_after};
+
+    #[test]
+    fn build_http_client_rejects_plaintext_http_urls() -> Result<(), crate::CoreError> {
+        let client = build_http_client("kerm-test/0.1", Duration::from_secs(5))?;
+        let mut fut = pin!(client.get("http://127.0.0.1:1/test").send());
+        let mut cx = Context::from_waker(Waker::noop());
+        match fut.as_mut().poll(&mut cx) {
+            Poll::Ready(Err(err)) => {
+                assert!(
+                    err.is_builder() || err.to_string().contains("https"),
+                    "expected https_only rejection, got: {err}"
+                );
+            }
+            other => {
+                assert!(
+                    matches!(other, Poll::Ready(Err(_))),
+                    "expected immediate error for plaintext http URL"
+                );
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn parses_numeric_retry_after_header() {

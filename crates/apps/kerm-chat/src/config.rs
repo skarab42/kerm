@@ -5,7 +5,7 @@ use std::{fs, path::PathBuf};
 use color_eyre::Result;
 pub(crate) use kerm_core::shorten_path_display;
 use kerm_core::{
-    AuthConfig, BearerToken, KermPaths, SecretStore, TokenScope, UiConfig,
+    AuthConfig, BearerToken, KermPaths, SecretStore, UiConfig,
     fs_security::{restrict_dir_permissions, write_secret_file},
 };
 use kerm_tui::ThemePreset;
@@ -147,11 +147,12 @@ impl ConfigStore {
         SecretStore::new(self.paths.clone(), auth.backend).resolve_token(SERVICE_ID)
     }
 
-    /// Saves the shared API token using the configured [`SecretStore`] backend.
+    /// Saves the API token using the configured [`SecretStore`] backend without leaving a stale
+    /// `KERM_CHAT_API_TOKEN` shadowing it on restart.
     pub(crate) fn save_token(&self, token: &BearerToken) -> Result<()> {
         let auth = self.load_config().auth;
         SecretStore::new(self.paths.clone(), auth.backend)
-            .save_token(&TokenScope::Shared, token)?;
+            .save_token_for_service(SERVICE_ID, token)?;
         Ok(())
     }
 }

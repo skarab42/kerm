@@ -10,7 +10,6 @@ use std::time::Duration;
 use reqwest::{
     Client, RequestBuilder, StatusCode,
     header::{AUTHORIZATION, HeaderMap},
-    redirect::Policy,
 };
 use serde::de::DeserializeOwned;
 use uuid::Uuid;
@@ -68,13 +67,13 @@ impl ChatClient {
         let mut headers = HeaderMap::new();
         headers.insert(AUTHORIZATION, token.to_header_value()?);
 
-        let http = Client::builder()
-            .default_headers(headers)
-            .timeout(DEFAULT_TIMEOUT)
-            .redirect(Policy::none())
-            .https_only(https_only)
-            .user_agent(concat!("kerm-chat/", env!("CARGO_PKG_VERSION")))
-            .build()?;
+        let http = kerm_core::http_client_builder(
+            concat!("kerm-chat/", env!("CARGO_PKG_VERSION")),
+            DEFAULT_TIMEOUT,
+        )
+        .default_headers(headers)
+        .https_only(https_only)
+        .build()?;
 
         Ok(Self { http, resolver })
     }

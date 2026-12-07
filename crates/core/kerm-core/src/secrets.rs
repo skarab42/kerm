@@ -111,16 +111,49 @@ impl SecretStore {
         let mut entries = read_dotenv_map(&env_path);
         entries.insert(scope.env_key(), token.expose_secret().to_owned());
 
-        let mut content = String::new();
-        for (key, value) in &entries {
-            content.push_str(key);
-            content.push('=');
-            content.push_str(value);
-            content.push('\n');
-        }
-        write_secret_file(&env_path, &content)?;
-        Ok(())
+        write_dotenv_map(&env_path, &entries)
     }
+
+    /// Persists `token` for `service` without allowing a stale `KERM_<SERVICE>_API_TOKEN` entry
+    /// in `<config_dir>/kerm/.env` to shadow the newly saved token on restart.
+    ///
+    /// If `<config_dir>/kerm/.env` already defines `KERM_<SERVICE>_API_TOKEN`, that key is updated
+    /// in place (preserving any shared `KERM_API_TOKEN` for other services); otherwise the token
+    /// is saved under the shared [`ENV_TOKEN_GLOBAL`] key.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CoreError::SecretPersistenceRefused`], [`CoreError::SecretBackendUnavailable`],
+    /// or [`CoreError::Io`] under the same conditions as [`Self::save_token`].
+    pub fn save_token_for_service(
+        &self,
+        service: &str,
+        token: &BearerToken,
+    ) -> Result<(), CoreError> {
+        let svc_key = service_token_env_var(service);
+        let existing = read_dotenv_map(&self.paths.env_path());
+        let scope = if existing.contains_key(&svc_key) {
+            TokenScope::Service(service.to_owned())
+        } else {
+            TokenScope::Shared
+        };
+        self.save_token(&scope, token)
+    }
+}
+
+fn write_dotenv_map(
+    env_path: &std::path::Path,
+    entries: &BTreeMap<String, String>,
+) -> Result<(), CoreError> {
+    let mut content = String::new();
+    for (key, value) in entries {
+        content.push_str(key);
+        content.push('=');
+        content.push_str(value);
+        content.push('\n');
+    }
+    write_secret_file(env_path, &content)?;
+    Ok(())
 }
 
 fn read_env_var(name: &str) -> Option<String> {
@@ -194,5 +227,94 @@ mod tests {
             TokenScope::Service("drive".to_owned()).env_key(),
             "KERM_DRIVE_API_TOKEN"
         );
+    }
+
+    fn temp_test_dir(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("kerm-secrets-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn save_token_refuses_when_persistence_disallowed_or_keyring_forced()
+    -> Result<(), crate::CoreError> {
+        let token = crate::BearerToken::parse("valid-token")?;
+        let dir = temp_test_dir("refuse");
+
+        let disallowed = super::SecretStore::new(
+            crate::KermPaths::from_dir(dir.clone(), false),
+            crate::AuthBackend::Env,
+        );
+        assert!(matches!(
+            disallowed.save_token(&TokenScope::Shared, &token),
+            Err(crate::CoreError::SecretPersistenceRefused)
+        ));
+
+        let keyring = super::SecretStore::new(
+            crate::KermPaths::from_dir(dir.clone(), true),
+            crate::AuthBackend::Keyring,
+        );
+        assert!(matches!(
+            keyring.save_token(&TokenScope::Shared, &token),
+            Err(crate::CoreError::SecretBackendUnavailable {
+                backend: "keyring",
+                ..
+            })
+        ));
+
+        let _ = std::fs::remove_dir_all(dir);
+        Ok(())
+    }
+
+    #[test]
+    fn save_token_preserves_sibling_keys_and_updates_shadowing_service_key()
+    -> Result<(), crate::CoreError> {
+        let dir = temp_test_dir("shadow");
+        let paths = crate::KermPaths::from_dir(dir.clone(), true);
+        let store = super::SecretStore::new(paths.clone(), crate::AuthBackend::Env);
+
+        let meet_tok = crate::BearerToken::parse("meet-secret")?;
+        let stale_chat_tok = crate::BearerToken::parse("stale-chat-secret")?;
+        let fresh_chat_tok = crate::BearerToken::parse("fresh-chat-secret")?;
+
+        store.save_token(&TokenScope::Service("meet".to_owned()), &meet_tok)?;
+        store.save_token(&TokenScope::Service("chat".to_owned()), &stale_chat_tok)?;
+
+        // Onboarding save for `chat` must replace stale `KERM_CHAT_API_TOKEN` so it is not shadowed.
+        store.save_token_for_service("chat", &fresh_chat_tok)?;
+
+        let map = super::read_dotenv_map(&paths.env_path());
+        assert_eq!(
+            lookup_precedence(&map, "KERM_CHAT_API_TOKEN").as_deref(),
+            Some("fresh-chat-secret")
+        );
+        assert_eq!(
+            lookup_precedence(&map, "KERM_MEET_API_TOKEN").as_deref(),
+            Some("meet-secret")
+        );
+
+        let _ = std::fs::remove_dir_all(dir);
+        Ok(())
+    }
+
+    #[test]
+    fn save_token_for_service_uses_shared_scope_when_no_service_override_exists()
+    -> Result<(), crate::CoreError> {
+        let dir = temp_test_dir("shared");
+        let paths = crate::KermPaths::from_dir(dir.clone(), true);
+        let store = super::SecretStore::new(paths.clone(), crate::AuthBackend::Env);
+
+        let tok = crate::BearerToken::parse("shared-secret")?;
+        store.save_token_for_service("chat", &tok)?;
+
+        let map = super::read_dotenv_map(&paths.env_path());
+        assert_eq!(
+            map.get(ENV_TOKEN_GLOBAL).map(String::as_str),
+            Some("shared-secret")
+        );
+        assert!(!map.contains_key("KERM_CHAT_API_TOKEN"));
+
+        let _ = std::fs::remove_dir_all(dir);
+        Ok(())
     }
 }

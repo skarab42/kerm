@@ -75,3 +75,47 @@ pub fn open_private_append_file(path: &Path) -> io::Result<File> {
     }
     Ok(file)
 }
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+
+    use super::{open_private_append_file, restrict_dir_permissions, write_secret_file};
+
+    #[test]
+    fn write_and_append_private_files_and_restrict_dir() -> std::io::Result<()> {
+        let dir = std::env::temp_dir().join(format!("kerm-fs-sec-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir)?;
+        restrict_dir_permissions(&dir)?;
+
+        let secret = dir.join("secret.env");
+        write_secret_file(&secret, "KERM_API_TOKEN=abc\n")?;
+        assert_eq!(std::fs::read_to_string(&secret)?, "KERM_API_TOKEN=abc\n");
+
+        let log = dir.join("app.log");
+        {
+            let mut file = open_private_append_file(&log)?;
+            writeln!(file, "line1")?;
+        }
+        {
+            let mut file = open_private_append_file(&log)?;
+            writeln!(file, "line2")?;
+        }
+        assert_eq!(std::fs::read_to_string(&log)?, "line1\nline2\n");
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&dir)?.permissions().mode() & 0o777, 0o700);
+            assert_eq!(
+                std::fs::metadata(&secret)?.permissions().mode() & 0o777,
+                0o600
+            );
+            assert_eq!(std::fs::metadata(&log)?.permissions().mode() & 0o777, 0o600);
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
+}
