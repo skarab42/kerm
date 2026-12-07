@@ -1,0 +1,41 @@
+[app]
+brand = "kerm-meet"
+resize_notice = "Terminal trop petit — redimensionnez au moins à 60×16"
+
+[lobby]
+title = "Rejoindre ou créer une salle"
+subtitle = "Saisissez un nom de salle ou une URL complète pour vous connecter en direct"
+room_label = "Nom de salle ou URL"
+nick_label = "Nom affiché"
+recent_title = "SALLES RÉCENTES"
+recent_empty = "Aucune salle récente — appuyez sur Ctrl+N pour en générer une"
+help = "[↵] Rejoindre  [Tab] Champ suivant  [Ctrl+N] Salle aléatoire  [Ctrl+C] Quitter"
+
+[room]
+participants = "PARTICIPANTS"
+stage_title = "SCÈNE EN DIRECT"
+stage_waiting = "Signalisation connectée — en attente d'un autre participant pour l'offre Jingle"
+stage_jingle_ready = "Offre Jingle reçue (sid=%{sid}) — codecs : %{codecs}"
+chat_title = "CHAT DE SALLE"
+chat_empty = "Aucun message — appuyez sur Tab pour écrire"
+chat_placeholder = "Message ou /theme, /leave, /quit..."
+you_tag = "(vous)"
+mod_tag = "mod"
+help_controls = "[m] Micro  [v] Cam  [h] Main  [Tab] Chat  [l] Quitter salle  [Ctrl+C] Quitter"
+help_chat = "[↵] Envoyer  [Tab] Contrôles  [Esc] Effacer  [Ctrl+C] Quitter"
+
+[status]
+disconnected = "Déconnecté"
+connecting = "Connexion..."
+connected = "Connecté"
+mic_muted = "Micro coupé"
+mic_live = "Micro actif"
+cam_off = "Cam coupée"
+cam_on = "Cam active"
+hand_up = "Main levée"
+
+[error]
+invalid_room = "Nom de salle ou URL invalide"
+invalid_nick = "Le nom affiché doit contenir 1..=64 caractères imprimables"
+unknown_theme = "Thème inconnu — disponibles : %{themes}"
+unknown_command = "Commande inconnue — essayez /theme, /leave ou /quit"

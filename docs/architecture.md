@@ -19,9 +19,11 @@ kerm/
     │   └── kerm-tui/               # Charm themes, NO_COLOR, TerminalSession, VT100 render fixes, logging, i18n helpers
     ├── services/                   # Pure domain clients (0 UI, 0 i18n) — 1–2 crates per service
     │   ├── kerm-chat-api/          # Pure HTTP client, domain types, PHP quirk deserializers
-    │   └── kerm-chat-rt/           # Pusher v7 WebSocket client & event decoder
+    │   ├── kerm-chat-rt/           # Pusher v7 WebSocket client & event decoder
+    │   └── kerm-meet-rt/           # Pure-Rust XMPP-over-WebSocket (RFC 7395), MUC & Jingle signaling
     └── apps/                       # Dedicated TUI binaries (lib.rs + thin main.rs + locales/{en,fr}.toml)
-        └── kerm-chat/              # Team-chat TUI (TEA loop, widgets, slash commands)
+        ├── kerm-chat/              # Team-chat TUI (TEA loop, widgets, slash commands)
+        └── kerm-meet/              # Live conferencing TUI (Lobby, Participants, Stage, Room Chat)
 ```
 
 ### Dependency Direction

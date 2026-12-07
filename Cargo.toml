@@ -74,6 +74,7 @@ kerm-core = { path = "crates/core/kerm-core", version = "0.1.0" }
 kerm-tui = { path = "crates/core/kerm-tui", version = "0.1.0" }
 kerm-chat-api = { path = "crates/services/kerm-chat-api", version = "0.1.0" }
 kerm-chat-rt = { path = "crates/services/kerm-chat-rt", version = "0.1.0" }
+kerm-meet-rt = { path = "crates/services/kerm-meet-rt", version = "0.1.0" }
 
 # Error handling
 color-eyre = "0.6"
@@ -103,6 +104,7 @@ zune-jpeg = "0.5"
 zune-png = "0.5"
 
 # HTTP & Serialization
+quick-xml = "0.41"
 reqwest = { version = "0.13", default-features = false, features = ["form", "json", "multipart", "rustls"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"

@@ -1,0 +1,99 @@
+# `kerm-meet` Signaling & Media Protocol Specification
+
+Standalone technical reference for `kerm-meet-rt` and `kerm-meet`, verified against live server probes.
+
+The target video-conferencing backend is a **Jitsi Meet** stack (Prosody XMPP + Jicofo + Jitsi Videobridge (JVB) + Coturn) with P2P disabled (`config.p2p.enabled = false`), meaning **all calls route through JVB** over standard WebRTC (ICE + DTLS-SRTP + SCTP DataChannel).
+
+---
+
+## 1. Public Configuration & Endpoints
+
+| Resource | Endpoint | Notes |
+| --- | --- | --- |
+| Client config | `GET https://kmeet.infomaniak.com/config.js` | Exposes XMPP domain, MUC host, WebSocket URL, codec order, and simulcast bounds. |
+| XMPP WebSocket | `wss://kmeet.infomaniak.com/xmpp-websocket?room=<room>` | RFC 7395 XMPP-over-WebSocket (`Sec-WebSocket-Protocol: xmpp`). |
+| XMPP Domain | `kmeet.infomaniak.com` | Target `to` attribute in `<open>`. |
+| MUC Domain | `muc.kmeet.infomaniak.com` | Room JID: `<room>@muc.kmeet.infomaniak.com`. |
+| Focus (Jicofo) | `focus.kmeet.infomaniak.com` | Conference allocation & Jingle signaling coordinator. |
+| TURN/STUN Discovery | XEP-0215 (`urn:xmpp:extdisco:2`) | Returns short-lived `turns` TCP:443 credentials (e.g. `coturn.infomaniak.com:443`). |
+
+---
+
+## 2. Signaling Handshake (Verified Wire Sequence)
+
+### 2.1 Stream Open & SASL Authentication
+
+1. Connect WebSocket to `wss://kmeet.infomaniak.com/xmpp-websocket?room=<room>` with subprotocol `xmpp`.
+2. Send RFC 7395 `<open>`:
+   ```xml
+   <open to="kmeet.infomaniak.com" version="1.0" xmlns="urn:ietf:params:xml:ns:xmpp-framing"/>
+   ```
+3. Server responds with `<open>` and `<stream:features>` advertising `<mechanism>ANONYMOUS</mechanism>` (for open/ad-hoc rooms; authenticated rooms pass a JWT via `?token=<jwt>` query param).
+4. Authenticate via SASL:
+   ```xml
+   <auth mechanism="ANONYMOUS" xmlns="urn:ietf:params:xml:ns:xmpp-sasl"/>
+   ```
+5. On `<success xmlns='urn:ietf:params:xml:ns:xmpp-sasl'/>`, restart the stream with a second `<open>` and wait for `<stream:features>` advertising `<bind xmlns='urn:ietf:params:xml:ns:xmpp-bind'><required/></bind>`.
+6. Bind a resource:
+   ```xml
+   <iq id="bind_1" type="set" xmlns="jabber:client">
+     <bind xmlns="urn:ietf:params:xml:ns:xmpp-bind"/>
+   </iq>
+   ```
+   Server returns the assigned full JID (`<uuid>@kmeet.infomaniak.com/<resource>`).
+
+### 2.2 External Services Discovery (Optional TURN/STUN)
+
+```xml
+<iq id="ext_1" to="kmeet.infomaniak.com" type="get" xmlns="jabber:client">
+  <services xmlns="urn:xmpp:extdisco:2"/>
+</iq>
+```
+
+Server replies with temporary `turns` relay credentials (`host`, `port`, `transport="tcp"`, `username`, `password`, `expires`). Never log or persist TURN credentials.
+
+### 2.3 Conference Allocation (Jicofo)
+
+Send a conference allocation IQ to `focus.kmeet.infomaniak.com`:
+
+```xml
+<iq id="conf_1" to="focus.kmeet.infomaniak.com" type="set" xmlns="jabber:client">
+  <conference xmlns="http://jitsi.org/protocol/focus" room="<room>@muc.kmeet.infomaniak.com"/>
+</iq>
+```
+
+Server replies with `type="result"` and `ready="true"` (plus conference properties such as `authentication`, `visitors-supported`, `sipGatewayEnabled`).
+
+### 2.4 MUC Join & Capability Advertisement (`disco#info`)
+
+1. Send MUC join presence to `<room>@muc.kmeet.infomaniak.com/<endpoint_id>`:
+   ```xml
+   <presence to="<room>@muc.kmeet.infomaniak.com/<endpoint_id>" xmlns="jabber:client">
+     <x xmlns="http://jabber.org/protocol/muc"/>
+     <nick xmlns="http://jabber.org/protocol/nick">Display Name</nick>
+     <audiomuted>true</audiomuted>
+     <videomuted>true</videomuted>
+     <c xmlns="http://jabber.org/protocol/caps" hash="sha-1" node="http://jitsi.org/jitsimeet" ver="kerm1"/>
+   </presence>
+   ```
+2. Room presence stanzas deliver participant list, `<nick>`, `<audiomuted>`, `<videomuted>`, `<jitsi_participant_raisedHand>`, and `<message type="groupchat">` delivers in-room text chat.
+3. Jicofo queries `<query xmlns="http://jabber.org/protocol/disco#info"/>`. Reply with supported Jingle/WebRTC features (`urn:xmpp:jingle:1`, `urn:xmpp:jingle:apps:rtp:1`, `urn:xmpp:jingle:apps:rtp:audio`, `urn:xmpp:jingle:apps:rtp:video`, `urn:xmpp:jingle:transports:ice-udp:1`, `urn:xmpp:jingle:apps:dtls:0`, `urn:ietf:rfc:5888`, `urn:ietf:rfc:5761`, `http://jitsi.org/tcc`, `http://jitsi.org/protocol/colibri`, `urn:xmpp:jingle:transports:dtls-sctp:1`).
+
+---
+
+## 3. Media Negotiation (Jingle → WebRTC / JVB)
+
+- **Bridge allocation trigger:** Jicofo sends `<jingle action="session-initiate">` once **2 or more** participants are present in the MUC.
+- **Verified codecs offered by JVB:**
+  - **Audio:** `opus/48000` (`pt=111`, mono, DTX disabled, RFC 6464 audio-level header extension enabled).
+  - **Video:** `AV1/90000` (`pt=41`), `VP8/90000` (`pt=100`), `VP9/90000` (`pt=101`).
+  - **Recommended v1 codecs for `kerm-meet`:** **Opus** (audio) + **VP8** (video — lowest CPU & simulcast-friendly).
+- **Transport:** Single bundled ICE-UDP candidate on JVB port `443` (`dtls hash="sha-256" setup="actpass"`), plus SCTP DataChannel (`config.bridgeChannel.preferSctp = true`) for Colibri bridge messages (`DominantSpeakerEndpointChangeEvent`, `ReceiverVideoConstraints`).
+- **Simulcast constraints:** Server `config.js` advertises `disableSimulcast = false`, minimum video `320×180` at `15–30 fps`. `kerm-meet` should request `maxHeight: 180` (or `360` in HD Kitty/Sixel mode) via Colibri `ReceiverVideoConstraints` to keep terminal bandwidth and decode CPU minimal.
+
+---
+
+## 4. Known Scope Boundaries (v1)
+
+- **In scope:** Open/ad-hoc rooms (SASL `ANONYMOUS`), participant presence & in-room chat, live bidirectional Opus audio (`str0m` + `cpal`), live VP8 video receive (Halfblocks + Kitty/Sixel) and webcam send (`nokhwa`).
+- **Out of scope for v1:** Jitsi E2EE (SFrame / Olm Insertable Streams), local screen-sharing capture, acoustic echo cancellation (AEC — headphones recommended initially).

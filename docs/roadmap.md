@@ -2,7 +2,7 @@
 
 ## Current Status
 
-- **Suite Architecture:** **3-Layer Multi-TUI Platform (`kerm`)** complete (`crates/core/{kerm-core,kerm-tui}`, `crates/services/{kerm-chat-api,kerm-chat-rt}`, `crates/apps/kerm-chat`).
+- **Suite Architecture:** **3-Layer Multi-TUI Platform (`kerm`)** with two live apps (`kerm-chat` and `kerm-meet` Lot 1).
 - **`kerm-chat` Phase:** **M4 — Post-MVP & Polish** (in progress).
 - **Completed Foundations (M0–M3):**
   - **M0:** Rust Edition 2024 workspace, 7-day supply-chain cooldown, strict Clippy/deny gates, `en`/`fr` i18n with key-parity tests.
@@ -27,10 +27,12 @@
 
 ## Next Milestones (Prioritized)
 
-### 1. New Service TUI — `kerm-meet` *(Next)*
-- **Phase 0:** Investigate & document video-conferencing / PIM Calendar endpoints (`docs/services/meet/api.md` & `ux.md`).
-- **Phase 2 (`kerm-meet-api`):** Ad-hoc room URL builder/validator + authenticated calendar & scheduled conference endpoints on `kerm-core`.
-- **Phase 3–4 (`kerm-meet`):** Dedicated Charm TUI (Quick Mode without token + Calendar sync, schedule/edit/delete conferences, open in browser/app, clipboard copy, optional `/meet` bridge in `kerm-chat`).
+### 1. Live Conferencing TUI — `kerm-meet` *(In Progress)*
+- **Completed — Lot 0 & Lot 1:** Verified XMPP/MUC/Jicofo/Jingle signaling spec (`docs/services/meet/protocol.md`), pure-Rust `kerm-meet-rt` client (RFC 7395 WebSocket, SASL `ANONYMOUS`, XEP-0215 `extdisco`, Jicofo allocation, MUC presence/chat, `disco#info`, Jingle offer parsing), and `kerm-meet` TUI (Charm lobby, recent rooms, live participants, mute/cam/hand controls, room chat).
+- **Next — Lot 2 (Live Voice):** `str0m` WebRTC ICE/DTLS-SRTP + `cpal` audio I/O + Opus codec + live audio-level VU meters.
+- **Lot 3 (Live Video Receive):** VP8 decode (180p/360p simulcast via Colibri `ReceiverVideoConstraints`) rendered at 15–20 FPS in Halfblocks + Kitty/Sixel.
+- **Lot 4 (Webcam Send):** `nokhwa` capture + VP8 encode + local preview.
+- **Lot 5 (Calendar & Bridge):** `kerm-meet-api` for scheduled meetings + `/meet` bridge in `kerm-chat`.
 
 ### 2. Suite-Wide & `kerm-chat` M4 Remaining
 1. **OS Keychain Backend (`kerm-core`):** Implement `keyring` backend behind `[auth] backend = "auto" | "keyring" | "env"` for all `kerm` apps.

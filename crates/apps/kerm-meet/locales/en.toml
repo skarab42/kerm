@@ -1,0 +1,41 @@
+[app]
+brand = "kerm-meet"
+resize_notice = "Terminal too small — resize to at least 60×16"
+
+[lobby]
+title = "Join or create a room"
+subtitle = "Enter a room slug or full meeting URL to connect live over XMPP/MUC"
+room_label = "Room slug or URL"
+nick_label = "Display name"
+recent_title = "RECENT ROOMS"
+recent_empty = "No recent rooms yet — press Ctrl+N to generate one"
+help = "[↵] Join  [Tab] Next field  [Ctrl+N] Random room  [Ctrl+C] Quit"
+
+[room]
+participants = "PARTICIPANTS"
+stage_title = "LIVE STAGE"
+stage_waiting = "Connected to room signaling — waiting for another participant to trigger Jingle media"
+stage_jingle_ready = "Jingle offer received (sid=%{sid}) — codecs: %{codecs}"
+chat_title = "ROOM CHAT"
+chat_empty = "No messages yet — press Tab to chat"
+chat_placeholder = "Message room or /theme, /leave, /quit..."
+you_tag = "(you)"
+mod_tag = "mod"
+help_controls = "[m] Mic  [v] Cam  [h] Hand  [Tab] Chat  [l] Leave  [Ctrl+C] Quit"
+help_chat = "[↵] Send  [Tab] Controls  [Esc] Clear  [Ctrl+C] Quit"
+
+[status]
+disconnected = "Disconnected"
+connecting = "Connecting..."
+connected = "Connected"
+mic_muted = "Mic off"
+mic_live = "Mic on"
+cam_off = "Cam off"
+cam_on = "Cam on"
+hand_up = "Hand raised"
+
+[error]
+invalid_room = "Invalid room name or URL"
+invalid_nick = "Display name must be 1..=64 printable characters"
+unknown_theme = "Unknown theme — available: %{themes}"
+unknown_command = "Unknown command — try /theme, /leave, or /quit"

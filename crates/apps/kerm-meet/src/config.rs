@@ -1,0 +1,165 @@
+//! Persistent `kerm-meet` configuration backed by `<config_dir>/kerm/config.toml`.
+
+use color_eyre::Result;
+use kerm_core::{KermPaths, UiConfig};
+use kerm_tui::ThemePreset;
+use serde::{Deserialize, Serialize};
+
+const SERVICE_ID: &str = "meet";
+const MAX_RECENT_ROOMS: usize = 8;
+
+/// Persistent user preferences for `kerm-meet` (`[ui]` + `[meet]` sections).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct MeetConfig {
+    /// Selected built-in UI theme (stored under `[ui]`).
+    pub(crate) theme: ThemePreset,
+    /// Optional preferred UI locale (`en` or `fr`, stored under `[ui]`).
+    pub(crate) lang: Option<String>,
+    /// Display name shown in rooms (stored under `[meet]`).
+    pub(crate) nick: String,
+    /// Most recently joined room slugs (stored under `[meet]`).
+    pub(crate) recent_rooms: Vec<String>,
+}
+
+impl Default for MeetConfig {
+    fn default() -> Self {
+        Self {
+            theme: ThemePreset::default(),
+            lang: None,
+            nick: default_nick(),
+            recent_rooms: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct MeetSection {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    nick: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    recent_rooms: Vec<String>,
+}
+
+/// Manages `<config_dir>/kerm/config.toml` while preserving unrelated service sections (`[chat]`, etc.).
+#[derive(Debug, Clone)]
+pub(crate) struct ConfigStore {
+    paths: KermPaths,
+}
+
+impl ConfigStore {
+    /// Resolves the OS-appropriate `kerm` configuration directory.
+    #[must_use]
+    pub(crate) fn new() -> Self {
+        Self {
+            paths: KermPaths::resolve(),
+        }
+    }
+
+    /// Loads `[ui]` and `[meet]` from `<config_dir>/kerm/config.toml`.
+    #[must_use]
+    pub(crate) fn load_config(&self) -> MeetConfig {
+        let table = self.paths.load_toml_table();
+        let ui: UiConfig = table
+            .get("ui")
+            .cloned()
+            .and_then(|v| v.try_into().ok())
+            .unwrap_or_default();
+        let meet: MeetSection = table
+            .get(SERVICE_ID)
+            .cloned()
+            .and_then(|v| v.try_into().ok())
+            .unwrap_or_default();
+
+        MeetConfig {
+            theme: ui
+                .theme
+                .as_deref()
+                .and_then(ThemePreset::parse_name)
+                .unwrap_or_default(),
+            lang: ui.lang,
+            nick: meet
+                .nick
+                .filter(|n| !n.trim().is_empty())
+                .unwrap_or_else(default_nick),
+            recent_rooms: meet.recent_rooms,
+        }
+    }
+
+    /// Persists `[ui]` and `[meet]` to `<config_dir>/kerm/config.toml`, preserving other sections.
+    pub(crate) fn save_config(&self, config: &MeetConfig) -> Result<()> {
+        let mut table = self.paths.load_toml_table();
+        let ui = UiConfig {
+            theme: Some(config.theme.as_str().to_owned()),
+            lang: config.lang.clone(),
+        };
+        let meet = MeetSection {
+            nick: Some(config.nick.clone()),
+            recent_rooms: config.recent_rooms.clone(),
+        };
+
+        table.insert("ui".to_owned(), toml::Value::try_from(ui)?);
+        table.insert(SERVICE_ID.to_owned(), toml::Value::try_from(meet)?);
+
+        self.paths.save_toml_table(&table)?;
+        Ok(())
+    }
+
+    /// Prepends `room` to `recent_rooms` (deduplicated, capped at 8) and saves.
+    pub(crate) fn record_recent_room(&self, config: &mut MeetConfig, room: &str) -> Result<()> {
+        config.recent_rooms.retain(|r| r != room);
+        config.recent_rooms.insert(0, room.to_owned());
+        config.recent_rooms.truncate(MAX_RECENT_ROOMS);
+        self.save_config(config)
+    }
+}
+
+fn default_nick() -> String {
+    std::env::var("USER")
+        .or_else(|_| std::env::var("USERNAME"))
+        .ok()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "kerm-user".to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use kerm_core::KermPaths;
+    use kerm_tui::ThemePreset;
+
+    use super::{ConfigStore, MeetConfig};
+
+    #[test]
+    fn meet_config_roundtrips_and_preserves_chat_section() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let dir = std::env::temp_dir().join(format!("kerm-meet-cfg-test-{}", std::process::id()));
+        let paths = KermPaths::from_dir(dir.clone(), false);
+
+        let mut initial = toml::Table::new();
+        let mut chat = toml::Table::new();
+        chat.insert(
+            "workspace".to_owned(),
+            toml::Value::String("acme".to_owned()),
+        );
+        initial.insert("chat".to_owned(), toml::Value::Table(chat));
+        paths.save_toml_table(&initial)?;
+
+        let store = ConfigStore {
+            paths: paths.clone(),
+        };
+        let mut cfg = MeetConfig {
+            theme: ThemePreset::Tokyo,
+            lang: Some("fr".to_owned()),
+            nick: "Alice".to_owned(),
+            recent_rooms: Vec::new(),
+        };
+        store.record_recent_room(&mut cfg, "standup-dev")?;
+
+        let decoded = store.load_config();
+        assert_eq!(decoded, cfg);
+        assert!(paths.load_toml_table().contains_key("chat"));
+
+        let _ = std::fs::remove_dir_all(dir);
+        Ok(())
+    }
+}
