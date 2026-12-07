@@ -64,32 +64,35 @@ fn handle_overlay_mouse(state: &mut AppState, kind: MouseEventKind, pos: Positio
                 Overlay::StatusPicker(_) => handle_status_picker_click(state, pos),
                 Overlay::WorkspacePicker(_) => handle_workspace_picker_click(state, pos),
                 Overlay::ReactionPicker(_) => handle_reaction_picker_click(state, pos),
-                Overlay::Help | Overlay::DeleteConfirm(_) | Overlay::None => Vec::new(),
+                Overlay::Help
+                | Overlay::DeleteConfirm(_)
+                | Overlay::MediaPreview(_)
+                | Overlay::None => Vec::new(),
             }
         }
         MouseEventKind::ScrollUp => {
-            match state.overlay {
-                Overlay::QuickSwitcher(_) => move_switcher_selection(state, -1),
-                Overlay::ThemePicker(_) => move_theme_picker(state, -1),
-                Overlay::StatusPicker(_) => move_status_picker(state, -1),
-                Overlay::WorkspacePicker(_) => move_workspace_picker(state, -1),
-                Overlay::ReactionPicker(_) => move_reaction_picker(state, -1),
-                Overlay::Help | Overlay::DeleteConfirm(_) | Overlay::None => {}
-            }
+            scroll_overlay(state, -1);
             Vec::new()
         }
         MouseEventKind::ScrollDown => {
-            match state.overlay {
-                Overlay::QuickSwitcher(_) => move_switcher_selection(state, 1),
-                Overlay::ThemePicker(_) => move_theme_picker(state, 1),
-                Overlay::StatusPicker(_) => move_status_picker(state, 1),
-                Overlay::WorkspacePicker(_) => move_workspace_picker(state, 1),
-                Overlay::ReactionPicker(_) => move_reaction_picker(state, 1),
-                Overlay::Help | Overlay::DeleteConfirm(_) | Overlay::None => {}
-            }
+            scroll_overlay(state, 1);
             Vec::new()
         }
         _ => Vec::new(),
+    }
+}
+
+fn scroll_overlay(state: &mut AppState, dir: isize) {
+    match state.overlay {
+        Overlay::QuickSwitcher(_) => move_switcher_selection(state, dir),
+        Overlay::ThemePicker(_) => move_theme_picker(state, dir),
+        Overlay::StatusPicker(_) => move_status_picker(state, dir),
+        Overlay::WorkspacePicker(_) => move_workspace_picker(state, dir),
+        Overlay::ReactionPicker(_) => move_reaction_picker(state, dir),
+        Overlay::MediaPreview(_) => {
+            super::media::scroll_media_preview(state, if dir < 0 { -3 } else { 3 });
+        }
+        Overlay::Help | Overlay::DeleteConfirm(_) | Overlay::None => {}
     }
 }
 
@@ -174,6 +177,7 @@ fn handle_switcher_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
         | Overlay::WorkspacePicker(_)
         | Overlay::DeleteConfirm(_)
         | Overlay::ReactionPicker(_)
+        | Overlay::MediaPreview(_)
         | Overlay::None => None,
     };
     let Some(channel_id) = target_id else {

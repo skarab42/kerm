@@ -36,6 +36,9 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         Overlay::ReactionPicker(picker) => {
             super::reaction_picker::render(frame, area, state, picker);
         }
+        Overlay::MediaPreview(preview) => {
+            super::media_preview::render(frame, area, state, preview);
+        }
     }
 }
 

@@ -249,6 +249,9 @@ fn append_media_help_keys(
     let Some(post) = post else {
         return;
     };
+    if crate::attachments::post_has_previewable(post) {
+        items.push(("v", "help.preview"));
+    }
     if crate::attachments::post_has_openable(post) {
         items.push(("o", "help.open"));
     }

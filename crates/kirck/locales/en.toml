@@ -85,6 +85,7 @@ close = "Close"
 edit = "Edit"
 delete = "Delete"
 react = "React"
+preview = "Preview"
 save = "Save"
 
 [cmd]
@@ -200,6 +201,11 @@ open_failed = "Unable to open %{name}."
 save_failed = "Unable to save %{name}."
 none_selected = "No file or link on the selected message."
 no_file_to_save = "No downloadable file on the selected message."
+preview_loading = "Loading preview..."
+preview_unsupported = "Preview not supported for this format — press [o] to open externally."
+preview_decode_failed = "Unable to decode media — press [o] to open externally."
+preview_none = "No previewable media on the selected message."
+preview_frame = "frame %{current}/%{total}"
 
 [error]
 unexpected = "Unable to complete request — see kirck.log for details."

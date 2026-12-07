@@ -64,7 +64,7 @@ pub(super) fn move_reaction_picker(state: &mut AppState, delta: isize) {
         return;
     };
     let active = state.my_reaction_names(rp.post_id);
-    let count = filtered_reactions_for_post(&rp.query, &active).len();
+    let count = filtered_reactions_for_post(&rp.query, &active, &state.custom_emojis).len();
     if count == 0 {
         return;
     }
@@ -80,7 +80,7 @@ pub(super) fn confirm_reaction_picker(state: &mut AppState) -> Vec<Effect> {
     };
     state.sync_composer_focus();
     let active = state.my_reaction_names(rp.post_id);
-    let entries = filtered_reactions_for_post(&rp.query, &active);
+    let entries = filtered_reactions_for_post(&rp.query, &active, &state.custom_emojis);
     let Some(chosen) = entries.get(rp.selected) else {
         return Vec::new();
     };

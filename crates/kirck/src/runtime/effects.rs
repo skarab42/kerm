@@ -16,7 +16,9 @@ use super::{
         spawn_mark_viewed, spawn_open_url, spawn_read_clipboard_image, spawn_refresh_channels,
         spawn_refresh_statuses, spawn_send_message, spawn_send_message_with_attachments,
     },
-    load_error_to_action, spawn_workspace_load,
+    load_error_to_action,
+    media_tasks::spawn_load_media_preview,
+    spawn_workspace_load,
     thread_tasks::dispatch_thread_effect,
 };
 use crate::{
@@ -276,7 +278,8 @@ fn dispatch_api_effect(
         Effect::SendMessageWithAttachments { .. }
         | Effect::ReadClipboardImage { .. }
         | Effect::DownloadAttachment { .. }
-        | Effect::OpenUrl(_) => {
+        | Effect::OpenUrl(_)
+        | Effect::LoadMediaPreview { .. } => {
             dispatch_attachment_effect(ctx, effect);
         }
         Effect::RefreshChannels {
@@ -345,6 +348,11 @@ fn dispatch_attachment_effect(ctx: &RuntimeContext, effect: Effect) {
             },
         ),
         Effect::OpenUrl(url) => spawn_open_url(ctx, url),
+        Effect::LoadMediaPreview {
+            request_id,
+            subdomain,
+            source,
+        } => spawn_load_media_preview(ctx, request_id, subdomain, source),
         _ => {}
     }
 }

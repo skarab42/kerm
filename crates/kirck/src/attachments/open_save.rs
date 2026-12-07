@@ -33,6 +33,73 @@ pub(crate) fn post_has_openable(post: &Post) -> bool {
     first_post_file(post).is_some() || extract_post_url(post).is_some()
 }
 
+/// Returns `(title, image_url, page_url)` for the first `OpenGraph` embed with a thumbnail image.
+#[must_use]
+pub(crate) fn extract_embed_thumbnail(post: &Post) -> Option<(String, String, Option<String>)> {
+    let meta = post.metadata.as_ref()?;
+    for embed in &meta.embeds {
+        let Some(img_url) = embed
+            .data
+            .get("images")
+            .and_then(serde_json::Value::as_array)
+            .and_then(|arr| arr.first())
+            .and_then(|v| v.get("url"))
+            .and_then(serde_json::Value::as_str)
+            .filter(|u| is_http_url(u))
+        else {
+            continue;
+        };
+        let title = embed
+            .data
+            .get("title")
+            .and_then(serde_json::Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("Preview")
+            .to_owned();
+        let page_url = embed.url.clone().filter(|u| is_http_url(u));
+        return Some((title, img_url.to_owned(), page_url));
+    }
+    None
+}
+
+/// Returns `true` if `file` is a supported raster image (PNG, JPEG, or GIF).
+#[must_use]
+pub(crate) fn is_image_file(file: &FileInfo) -> bool {
+    let mime = file.mime_type.as_deref().unwrap_or_default();
+    if matches!(mime, "image/png" | "image/jpeg" | "image/jpg" | "image/gif") {
+        return true;
+    }
+    Path::new(&file.name).extension().is_some_and(|ext| {
+        ext.eq_ignore_ascii_case("png")
+            || ext.eq_ignore_ascii_case("jpg")
+            || ext.eq_ignore_ascii_case("jpeg")
+            || ext.eq_ignore_ascii_case("gif")
+    })
+}
+
+/// Returns `true` if `file` is a UTF-8 text or Markdown document suitable for in-TUI text preview.
+#[must_use]
+pub(crate) fn is_text_file(file: &FileInfo) -> bool {
+    let mime = file.mime_type.as_deref().unwrap_or_default();
+    if mime.starts_with("text/") || mime == "application/json" || mime == "application/toml" {
+        return true;
+    }
+    Path::new(&file.name).extension().is_some_and(|ext| {
+        [
+            "md", "txt", "json", "toml", "yaml", "yml", "log", "rs", "py", "js", "ts",
+        ]
+        .iter()
+        .any(|wanted| ext.eq_ignore_ascii_case(wanted))
+    })
+}
+
+/// Returns `true` if `post` has a previewable file (image/GIF/text) or `OpenGraph` thumbnail.
+#[must_use]
+pub(crate) fn post_has_previewable(post: &Post) -> bool {
+    first_post_file(post).is_some_and(|f| is_image_file(f) || is_text_file(f))
+        || extract_embed_thumbnail(post).is_some()
+}
+
 /// Returns `true` if `url` starts with `http://` or `https://` and has no control characters.
 #[must_use]
 pub(crate) fn is_http_url(url: &str) -> bool {

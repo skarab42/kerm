@@ -19,6 +19,7 @@ use kchat_api::{
     BearerToken, Subdomain,
     models::{
         channel::{Channel, ChannelCategory, ChannelMember},
+        emoji::CustomEmoji,
         post::{Post, PostList, Reaction},
         server::Server,
         thread::ThreadSummary,
@@ -31,7 +32,7 @@ use uuid::Uuid;
 use crate::{
     attachments::PendingAttachment,
     loader::ChannelsRefreshSnapshot,
-    state::{AppState, LoadedPostPage, LoadedThreadPage},
+    state::{AppState, LoadedPostPage, LoadedThreadPage, MediaPreviewContent, PreviewSource},
     theme::ThemePreset,
 };
 
@@ -47,6 +48,7 @@ pub(crate) struct WorkspaceSnapshot {
     pub(crate) users: Vec<User>,
     pub(crate) statuses: HashMap<Uuid, PresenceState>,
     pub(crate) unread_threads: Vec<ThreadSummary>,
+    pub(crate) custom_emojis: Vec<CustomEmoji>,
 }
 
 /// Input events processed by [`reduce`].
@@ -114,6 +116,10 @@ pub(crate) enum Action {
     MediaNotice {
         is_error: bool,
         message: String,
+    },
+    MediaPreviewLoaded {
+        request_id: u64,
+        content: MediaPreviewContent,
     },
     MarkViewedFailed {
         channel_id: Uuid,
@@ -195,6 +201,11 @@ pub(crate) enum Effect {
         open_after: bool,
     },
     OpenUrl(String),
+    LoadMediaPreview {
+        request_id: u64,
+        subdomain: Subdomain,
+        source: PreviewSource,
+    },
     LoadPostThread {
         generation: u64,
         subdomain: Subdomain,
@@ -319,15 +330,25 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
         Action::Realtime { generation, event } => {
             realtime::handle_realtime(state, generation, event)
         }
-        Action::Tick => {
-            state.prune_expired_typing();
-            if state.is_loading() || state.is_thread_loading() {
-                state.spinner_frame = state.spinner_frame.wrapping_add(1);
-            }
-            Vec::new()
-        }
+        Action::Tick => handle_tick(state),
         other => reduce_async_result(state, other),
     }
+}
+
+fn handle_tick(state: &mut AppState) -> Vec<Effect> {
+    state.prune_expired_typing();
+    if state.is_loading() || state.is_thread_loading() || state.needs_tick() {
+        state.spinner_frame = state.spinner_frame.wrapping_add(1);
+    }
+    if let crate::state::Overlay::MediaPreview(preview) = &mut state.overlay
+        && let MediaPreviewContent::Image {
+            frames, frame_idx, ..
+        } = &mut preview.content
+        && frames.len() > 1
+    {
+        *frame_idx = (*frame_idx + 1) % frames.len();
+    }
+    Vec::new()
 }
 
 fn reduce_async_result(state: &mut AppState, action: Action) -> Vec<Effect> {
@@ -413,6 +434,16 @@ fn reduce_post_mutation(state: &mut AppState, action: Action) -> Vec<Effect> {
                 state.set_error(message);
             } else {
                 state.set_info(message);
+            }
+        }
+        Action::MediaPreviewLoaded {
+            request_id,
+            content,
+        } => {
+            if let crate::state::Overlay::MediaPreview(preview) = &mut state.overlay
+                && preview.request_id == request_id
+            {
+                preview.content = content;
             }
         }
         _ => {}

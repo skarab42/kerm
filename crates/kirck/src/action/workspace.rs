@@ -190,6 +190,7 @@ pub(super) fn apply_workspace(
         .collect();
     state.categories = snapshot.categories;
     state.unread_threads = snapshot.unread_threads;
+    state.custom_emojis = snapshot.custom_emojis;
     state.users = snapshot
         .users
         .into_iter()
@@ -219,6 +220,7 @@ fn reset_workspace_channel_state(state: &mut AppState) {
     state.my_custom_status = None;
     state.close_thread();
     state.unread_threads.clear();
+    state.custom_emojis.clear();
     state.selected_row = 0;
     state.posts.clear();
     state.posts_revision = state.posts_revision.wrapping_add(1);

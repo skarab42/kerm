@@ -15,6 +15,7 @@ use std::{
 
 use kchat_api::models::{
     channel::{Channel, ChannelCategory, ChannelMember},
+    emoji::CustomEmoji,
     post::Post,
     server::Server,
     thread::ThreadSummary,
@@ -32,9 +33,10 @@ pub(crate) use self::{
     types::{
         Banner, BannerKind, ChannelEntry, CompletionVisibility, DeleteConfirmState, EditingPost,
         FocusPane, LayoutRegions, LoadStatus, LoadedPostPage, MAX_CHANNEL_POSTS_BUFFER,
-        MessageRenderCache, OnboardingState, Overlay, POSTS_PAGE_SIZE, PaginationState, PostSpan,
-        QuickSwitcherState, ReactionPickerState, Screen, SidebarHeader, SidebarRow,
-        StatusPickerState, ThemePickerState, WorkspacePickerState,
+        MediaPreviewContent, MediaPreviewState, MessageRenderCache, OnboardingState, Overlay,
+        POSTS_PAGE_SIZE, PaginationState, PostSpan, PreviewSource, QuickSwitcherState,
+        ReactionPickerState, Screen, SidebarHeader, SidebarRow, StatusPickerState,
+        ThemePickerState, WorkspacePickerState,
     },
 };
 use crate::{
@@ -65,6 +67,7 @@ pub(crate) struct AppState {
     pub(crate) members: HashMap<Uuid, ChannelMember>,
     pub(crate) categories: Vec<ChannelCategory>,
     pub(crate) unread_threads: Vec<ThreadSummary>,
+    pub(crate) custom_emojis: Vec<CustomEmoji>,
     pub(crate) users: HashMap<Uuid, User>,
     pub(crate) statuses: HashMap<Uuid, PresenceState>,
     pub(crate) channel_entries: Vec<ChannelEntry>,
@@ -95,6 +98,7 @@ pub(crate) struct AppState {
     pub(crate) banner: Option<Banner>,
     pub(crate) thread: Option<Box<ThreadState>>,
     pub(crate) thread_request_id: u64,
+    pub(crate) preview_request_id: u64,
 }
 
 impl AppState {
@@ -148,6 +152,7 @@ impl AppState {
             members: HashMap::new(),
             categories: Vec::new(),
             unread_threads: Vec::new(),
+            custom_emojis: Vec::new(),
             users: HashMap::new(),
             statuses: HashMap::new(),
             channel_entries: Vec::new(),
@@ -177,6 +182,7 @@ impl AppState {
             banner: None,
             thread: None,
             thread_request_id: 0,
+            preview_request_id: 0,
         }
     }
 
@@ -219,10 +225,26 @@ impl AppState {
         )
     }
 
-    /// Returns `true` when the runtime loop should wake periodically for typing expiry or spinners.
+    /// Returns `true` when the runtime loop should wake periodically for typing expiry, spinners,
+    /// or animated GIF playback.
     #[must_use]
     pub(crate) fn needs_tick(&self) -> bool {
-        !self.typing_users.is_empty() || self.is_loading() || self.is_thread_loading()
+        let preview_animating = matches!(
+            &self.overlay,
+            Overlay::MediaPreview(p)
+                if matches!(p.content, MediaPreviewContent::Loading)
+                    || matches!(&p.content, MediaPreviewContent::Image { frames, .. } if frames.len() > 1)
+        );
+        !self.typing_users.is_empty()
+            || self.is_loading()
+            || self.is_thread_loading()
+            || preview_animating
+    }
+
+    /// Allocates a new monotonic request ID for media preview loads.
+    pub(crate) const fn next_preview_request_id(&mut self) -> u64 {
+        self.preview_request_id = self.preview_request_id.wrapping_add(1);
+        self.preview_request_id
     }
 
     /// Seeds session history with persisted slash commands loaded from disk.

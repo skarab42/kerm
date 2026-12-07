@@ -100,6 +100,10 @@ async fn load_workspace_details(
     )
     .map_err(|err| log_and_format_error("dm_peers_lookup", &err))?;
     let unread_threads = load_unread_threads(api, subdomain, team_id).await;
+    let custom_emojis = api
+        .list_custom_emojis(subdomain, 0, 200)
+        .await
+        .unwrap_or_default();
 
     info!(
         subdomain = %subdomain,
@@ -123,6 +127,7 @@ async fn load_workspace_details(
         users,
         statuses,
         unread_threads,
+        custom_emojis,
     })
 }
 

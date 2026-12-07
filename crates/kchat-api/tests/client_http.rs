@@ -696,5 +696,15 @@ async fn download_file_fetches_raw_bytes_and_rejects_traversal()
             ..
         })
     ));
+
+    let emoji_resp = r#"[{"id":"em-1","name":"partyparrot"}]"#;
+    let (url, rx) = spawn_single_response_server(json_ok_response(emoji_resp))?;
+    let emojis = make_client(url)?.list_custom_emojis(&sub, 0, 200).await?;
+    assert_eq!(emojis.len(), 1);
+    assert_eq!(emojis[0].name, "partyparrot");
+    assert_eq!(
+        rx.recv()?.request_line,
+        "GET /api/v4/emoji?page=0&per_page=200 HTTP/1.1"
+    );
     Ok(())
 }

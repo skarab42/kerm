@@ -41,12 +41,28 @@ pub(crate) struct ReactionCandidate {
     pub(crate) glyph: String,
 }
 
+/// Built-in Infomaniak kChat system emoji shortcodes.
+const KCHAT_SYSTEM_EMOJIS: &[&str] = &[
+    "kchat",
+    "kmeet",
+    "calendar",
+    "chk",
+    "contacts",
+    "kdrive",
+    "ksuite",
+    "mail",
+    "kpaste",
+    "swisstransfer",
+    "tasks",
+];
+
 /// Returns quick-reaction presets (when `query` is empty, with `active_codes` promoted first)
-/// or ranked `emojis` matches.
+/// or ranked standard + custom workspace emoji matches.
 #[must_use]
 pub(crate) fn filtered_reactions_for_post(
     query: &str,
     active_codes: &[String],
+    custom_emojis: &[kchat_api::models::emoji::CustomEmoji],
 ) -> Vec<ReactionCandidate> {
     let needle = query.trim().trim_matches(':').to_lowercase();
     if needle.is_empty() {
@@ -63,12 +79,41 @@ pub(crate) fn filtered_reactions_for_post(
             ));
         }
     }
+    append_custom_emoji_matches(&mut ranked, &needle, custom_emojis);
     ranked.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
     ranked
         .into_iter()
         .take(MAX_REACTION_RESULTS)
         .map(|(_, shortcode, glyph)| ReactionCandidate { shortcode, glyph })
         .collect()
+}
+
+fn append_custom_emoji_matches(
+    ranked: &mut Vec<(u8, String, String)>,
+    needle: &str,
+    custom_emojis: &[kchat_api::models::emoji::CustomEmoji],
+) {
+    let names = custom_emojis
+        .iter()
+        .map(|e| e.name.as_str())
+        .chain(KCHAT_SYSTEM_EMOJIS.iter().copied());
+    for name in names {
+        let lower = name.to_lowercase();
+        let rank = if lower == needle {
+            Some(0)
+        } else if lower.starts_with(needle) {
+            Some(1)
+        } else if lower.contains(needle) {
+            Some(2)
+        } else {
+            None
+        };
+        if let Some(r) = rank
+            && !ranked.iter().any(|(_, existing, _)| existing == name)
+        {
+            ranked.push((r, name.to_owned(), "✦".to_owned()));
+        }
+    }
 }
 
 fn quick_reaction_candidates(active_codes: &[String]) -> Vec<ReactionCandidate> {
@@ -217,7 +262,7 @@ fn render_results(
     picker: &ReactionPickerState,
 ) {
     let active_codes = state.my_reaction_names(picker.post_id);
-    let entries = filtered_reactions_for_post(&picker.query, &active_codes);
+    let entries = filtered_reactions_for_post(&picker.query, &active_codes, &state.custom_emojis);
     if entries.is_empty() {
         let empty = Line::from(Span::styled(
             format!("  {}", t!("reaction_picker.empty")),

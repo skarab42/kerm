@@ -2,6 +2,7 @@
 
 pub mod broadcast;
 pub mod channel;
+pub mod emoji;
 pub mod post;
 pub mod server;
 pub mod thread;

@@ -756,3 +756,45 @@ fn opengraph_embed_card_and_media_help_hints_render_on_selected_post()
     assert!(out.contains("s Save") || out.contains("s Sauver"));
     Ok(())
 }
+
+#[test]
+fn media_preview_modal_and_custom_emoji_search_render_cleanly()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.load_status = LoadStatus::Ready;
+    state
+        .custom_emojis
+        .push(kchat_api::models::emoji::CustomEmoji {
+            id: "em-1".to_owned(),
+            name: "partyparrot".to_owned(),
+        });
+
+    let found =
+        super::reaction_picker::filtered_reactions_for_post("party", &[], &state.custom_emojis);
+    assert!(found.iter().any(|c| c.shortcode == "partyparrot"));
+
+    let frame = crate::attachments::RgbaFrame {
+        width: 4,
+        height: 4,
+        rgba: vec![200; 64],
+    };
+    state.overlay = Overlay::MediaPreview(Box::new(crate::state::MediaPreviewState {
+        request_id: 1,
+        title: "anim.gif".to_owned(),
+        subtitle: "1 KB".to_owned(),
+        content: crate::state::MediaPreviewContent::Image {
+            frames: vec![frame.clone(), frame],
+            frame_idx: 0,
+            width: 4,
+            height: 4,
+        },
+        open_file: Some(("f-1".to_owned(), "anim.gif".to_owned())),
+        open_url: None,
+    }));
+
+    let out = render_to_string(&state, 80, 24)?;
+    assert!(out.contains("anim.gif"));
+    assert!(out.contains("4×4"));
+    assert!(out.contains('▀'));
+    Ok(())
+}

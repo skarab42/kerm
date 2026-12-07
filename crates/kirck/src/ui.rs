@@ -2,6 +2,7 @@
 
 mod delete_confirm;
 mod footer;
+mod media_preview;
 mod message_item;
 mod messages;
 mod messages_header;

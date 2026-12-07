@@ -87,11 +87,14 @@ crossterm = { version = "0.29", features = ["event-stream"] }
 directories = "6"
 dotenvy = "0.15"
 emojis = "0.9"
+gif = "0.14"
 ratatui = { version = "0.30", features = ["unstable-rendered-line-info"] }
 ratatui-textarea = "0.9"
 time = { version = "0.3", features = ["formatting", "local-offset", "macros"] }
 toml = "0.8"
 tui-markdown = { version = "0.3", default-features = false }
+zune-jpeg = "0.5"
+zune-png = "0.5"
 
 # HTTP & Serialization
 reqwest = { version = "0.13", default-features = false, features = ["form", "json", "multipart", "rustls"] }

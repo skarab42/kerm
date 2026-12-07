@@ -2,6 +2,7 @@
 
 mod api_tasks;
 mod effects;
+mod media_tasks;
 mod render_fix;
 #[cfg(test)]
 mod tests;

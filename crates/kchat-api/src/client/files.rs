@@ -7,7 +7,9 @@ use uuid::Uuid;
 
 use super::KchatClient;
 use crate::{
-    ApiError, Subdomain, models::post::FileUploadResponse, validation::validate_non_empty,
+    ApiError, Subdomain,
+    models::{emoji::CustomEmoji, post::FileUploadResponse},
+    validation::{validate_non_empty, validate_per_page},
 };
 
 /// Extended request timeout for file uploads and downloads.
@@ -72,5 +74,25 @@ impl KchatClient {
         let url = self.resolver.workspace_url(subdomain, &path)?;
         self.send_bytes(self.http.get(url).timeout(TRANSFER_TIMEOUT))
             .await
+    }
+
+    /// Lists workspace custom emojis (`GET /api/v4/emoji?page=<page>&per_page=<per_page>`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::InvalidInput`] if `per_page` is outside `1..=200`, or [`ApiError`]
+    /// on transport, HTTP status, or JSON decoding failure.
+    pub async fn list_custom_emojis(
+        &self,
+        subdomain: &Subdomain,
+        page: u32,
+        per_page: u16,
+    ) -> Result<Vec<CustomEmoji>, ApiError> {
+        let valid = validate_per_page(per_page)?;
+        let mut url = self.resolver.workspace_url(subdomain, "/api/v4/emoji")?;
+        url.query_pairs_mut()
+            .append_pair("page", &page.to_string())
+            .append_pair("per_page", &valid.to_string());
+        self.send_json(self.http.get(url)).await
     }
 }

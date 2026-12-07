@@ -98,17 +98,24 @@ pub(super) fn append_post_lines(
         body_width,
         rendered.lines,
     );
-    append_post_footer(lines, post, gutter, opts.show_reply_badge, state);
+    append_post_footer(
+        lines,
+        post,
+        gutter,
+        (opts.show_reply_badge, body_width),
+        state,
+    );
 }
 
 fn append_post_footer(
     lines: &mut Vec<Line<'static>>,
     post: &Post,
     gutter: Gutter,
-    show_reply_badge: bool,
+    footer_opts: (bool, usize),
     state: &AppState,
 ) {
-    append_attachments(lines, post, gutter.glyph, gutter.color, state);
+    let (show_reply_badge, body_width) = footer_opts;
+    append_attachments(lines, post, gutter, body_width, state);
     append_reactions(lines, post, gutter.glyph, gutter.color, state);
     if show_reply_badge {
         append_reply_badge(lines, post, gutter.glyph, gutter.color, state);
@@ -292,8 +299,8 @@ fn split_words_preserving_spaces(text: &str) -> Vec<&str> {
 fn append_attachments(
     lines: &mut Vec<Line<'static>>,
     post: &Post,
-    bar_glyph: &'static str,
-    bar_color: Color,
+    gutter: Gutter,
+    body_width: usize,
     state: &AppState,
 ) {
     let Some(metadata) = &post.metadata else {
@@ -301,7 +308,7 @@ fn append_attachments(
     };
     for file in &metadata.files {
         let mut spans = vec![
-            Span::styled(bar_glyph, Style::default().fg(bar_color)),
+            Span::styled(gutter.glyph, Style::default().fg(gutter.color)),
             Span::styled(
                 format_file_placeholder(file),
                 Style::default().fg(state.theme.accent_secondary),
@@ -315,16 +322,17 @@ fn append_attachments(
         }
         lines.push(Line::from(spans));
     }
-    append_embeds(lines, &metadata.embeds, bar_glyph, bar_color, state);
+    append_embeds(lines, &metadata.embeds, gutter, body_width, state);
 }
 
 fn append_embeds(
     lines: &mut Vec<Line<'static>>,
     embeds: &[kchat_api::models::post::PostEmbed],
-    bar_glyph: &'static str,
-    bar_color: Color,
+    gutter: Gutter,
+    body_width: usize,
     state: &AppState,
 ) {
+    let card_width = body_width.saturating_sub(2).max(8);
     for embed in embeds {
         let title = embed
             .data
@@ -347,9 +355,9 @@ fn append_embeds(
             .and_then(serde_json::Value::as_array)
             .is_some_and(|arr| !arr.is_empty());
 
-        let short_title = super::sidebar::truncate_to_width(&title, 64);
+        let short_title = super::sidebar::truncate_to_width(&title, card_width);
         lines.push(Line::from(vec![
-            Span::styled(bar_glyph, Style::default().fg(bar_color)),
+            Span::styled(gutter.glyph, Style::default().fg(gutter.color)),
             Span::styled("┃ ", Style::default().fg(state.theme.accent_secondary)),
             Span::styled(
                 short_title,
@@ -366,13 +374,11 @@ fn append_embeds(
             if has_thumb {
                 meta_parts.push("🖼".to_owned());
             }
+            let meta = super::sidebar::truncate_to_width(&meta_parts.join(" · "), card_width);
             lines.push(Line::from(vec![
-                Span::styled(bar_glyph, Style::default().fg(bar_color)),
+                Span::styled(gutter.glyph, Style::default().fg(gutter.color)),
                 Span::styled("┃ ", Style::default().fg(state.theme.accent_secondary)),
-                Span::styled(
-                    meta_parts.join(" · "),
-                    Style::default().fg(state.theme.text_muted),
-                ),
+                Span::styled(meta, Style::default().fg(state.theme.text_muted)),
             ]));
         }
     }

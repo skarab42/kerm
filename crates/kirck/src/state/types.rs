@@ -11,7 +11,7 @@ use kchat_api::models::{
 use ratatui::{layout::Rect, text::Line};
 use uuid::Uuid;
 
-use crate::theme::ThemePreset;
+use crate::{attachments::RgbaFrame, theme::ThemePreset};
 
 /// Maximum number of root posts kept in memory for the active channel buffer.
 pub(crate) const MAX_CHANNEL_POSTS_BUFFER: usize = 500;
@@ -210,6 +210,49 @@ pub(crate) struct ReactionPickerState {
     pub(crate) selected: usize,
 }
 
+/// Source for an asynchronous in-TUI media preview load (`v`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum PreviewSource {
+    /// Authenticated kChat attachment (`GET /api/v4/files/:fileId`).
+    Attachment {
+        file_id: String,
+        filename: String,
+        is_text: bool,
+        is_markdown: bool,
+    },
+    /// Unauthenticated external HTTPS image (e.g. `OpenGraph` thumbnail).
+    ExternalImage { url: String },
+}
+
+/// Decoded content displayed inside the centered media preview modal (`v`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum MediaPreviewContent {
+    Loading,
+    Image {
+        frames: Vec<RgbaFrame>,
+        frame_idx: usize,
+        width: u32,
+        height: u32,
+    },
+    Text {
+        raw: String,
+        scroll: u16,
+        is_markdown: bool,
+    },
+    Error(String),
+}
+
+/// Active state of the in-TUI media preview modal (`v`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct MediaPreviewState {
+    pub(crate) request_id: u64,
+    pub(crate) title: String,
+    pub(crate) subtitle: String,
+    pub(crate) content: MediaPreviewContent,
+    pub(crate) open_file: Option<(String, String)>,
+    pub(crate) open_url: Option<String>,
+}
+
 /// Active modal overlay rendered above the main chat workspace.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) enum Overlay {
@@ -222,6 +265,7 @@ pub(crate) enum Overlay {
     WorkspacePicker(WorkspacePickerState),
     DeleteConfirm(DeleteConfirmState),
     ReactionPicker(ReactionPickerState),
+    MediaPreview(Box<MediaPreviewState>),
 }
 
 /// Interactive state for the `/ws` workspace modal picker.

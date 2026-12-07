@@ -6,7 +6,7 @@ use kchat_api::models::post::Post;
 use super::{
     Effect,
     commands::attach_local_path,
-    media::{open_selected_media, save_selected_media},
+    media::{open_selected_media, preview_selected_media, save_selected_media},
 };
 use crate::{
     attachments::parse_dropped_file_path,
@@ -192,6 +192,7 @@ pub(super) fn handle_thread_messages_key(state: &mut AppState, key: KeyEvent) ->
             state.scroll_thread_up(page);
             maybe_prefetch_older_thread_posts(state)
         }
+        KeyCode::Char('v') => preview_selected_media(state, true),
         KeyCode::Char('o') => open_selected_media(state, true),
         KeyCode::Char('s') => save_selected_media(state, true),
         other => {

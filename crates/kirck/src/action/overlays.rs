@@ -7,6 +7,7 @@ use rust_i18n::t;
 use super::{
     Effect,
     commands::{emit_clear_custom_status, emit_status_update, switch_to_workspace},
+    media::handle_media_preview_key,
     reactions::handle_reaction_picker_key,
     workspace::open_selected_channel,
 };
@@ -30,6 +31,7 @@ pub(super) fn handle_overlay_key(state: &mut AppState, key: KeyEvent) -> Vec<Eff
         Overlay::WorkspacePicker(_) => handle_workspace_picker_key(state, key),
         Overlay::DeleteConfirm(_) => handle_delete_confirm_key(state, key),
         Overlay::ReactionPicker(_) => handle_reaction_picker_key(state, key),
+        Overlay::MediaPreview(_) => handle_media_preview_key(state, key),
         Overlay::None => Vec::new(),
     }
 }
@@ -323,6 +325,7 @@ fn confirm_switcher_selection(state: &mut AppState) -> Vec<Effect> {
         | Overlay::WorkspacePicker(_)
         | Overlay::DeleteConfirm(_)
         | Overlay::ReactionPicker(_)
+        | Overlay::MediaPreview(_)
         | Overlay::None => None,
     };
     state.overlay = Overlay::None;

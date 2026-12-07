@@ -901,6 +901,7 @@ fn empty_workspace_snapshot(
         users: Vec::new(),
         statuses: std::collections::HashMap::new(),
         unread_threads: Vec::new(),
+        custom_emojis: Vec::new(),
     })
 }
 
@@ -1705,5 +1706,63 @@ fn open_and_save_keys_on_selected_post_emit_download_and_open_url_effects()
             "https://github.com/ratatui/ratatui".to_owned()
         )]
     );
+    Ok(())
+}
+
+#[test]
+fn media_preview_key_loads_animates_gif_on_tick_and_closes_on_esc()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ..) = seeded_chat_state()?;
+    let ch_id = state.active_channel_id.ok_or("active channel")?;
+    let post: kchat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(701), "channel_id": ch_id, "user_id": Uuid::from_u128(10),
+        "message": "anim", "create_at": 100_u64,
+        "metadata": { "files": [{ "id": "f-gif", "name": "anim.gif", "size": 128, "mime_type": "image/gif" }] }
+    }))?;
+    state.posts = vec![post.clone()];
+    state.focus = FocusPane::Messages;
+    state.selected_post_id = Some(post.id);
+
+    let fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE)),
+    );
+    let req_id = state.preview_request_id;
+    assert!(matches!(
+        fx.as_slice(),
+        [Effect::LoadMediaPreview { request_id, .. }] if *request_id == req_id
+    ));
+    assert!(matches!(state.overlay, Overlay::MediaPreview(_)));
+
+    let f1 = crate::attachments::RgbaFrame {
+        width: 2,
+        height: 2,
+        rgba: vec![255; 16],
+    };
+    reduce(
+        &mut state,
+        Action::MediaPreviewLoaded {
+            request_id: req_id,
+            content: crate::state::MediaPreviewContent::Image {
+                frames: vec![f1.clone(), f1],
+                frame_idx: 0,
+                width: 2,
+                height: 2,
+            },
+        },
+    );
+    assert!(state.needs_tick());
+    reduce(&mut state, Action::Tick);
+    assert!(matches!(
+        &state.overlay,
+        Overlay::MediaPreview(p)
+            if matches!(p.content, crate::state::MediaPreviewContent::Image { frame_idx: 1, .. })
+    ));
+
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.overlay, Overlay::None);
     Ok(())
 }
