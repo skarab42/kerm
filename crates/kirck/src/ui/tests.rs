@@ -707,3 +707,21 @@ fn custom_status_renders_in_status_strip_and_status_picker()
     assert!(picker_out.contains("[x]"));
     Ok(())
 }
+
+#[test]
+fn pending_attachment_chip_renders_in_transient_slot_without_shifting_layout()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.load_status = LoadStatus::Ready;
+    state
+        .pending_attachments
+        .push(crate::attachments::PendingAttachment::from_bytes(
+            "capture.png".to_owned(),
+            vec![0_u8; 2048],
+        ));
+
+    let out = render_to_string(&state, 80, 24)?;
+    assert!(out.contains("capture.png"));
+    assert!(out.contains("[Esc]"));
+    Ok(())
+}

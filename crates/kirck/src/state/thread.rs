@@ -12,7 +12,7 @@ use uuid::Uuid;
 use super::{
     AppState, FocusPane, Overlay, PaginationState, set_composer_cursor, stream::MessageStreamState,
 };
-use crate::theme::Theme;
+use crate::{attachments::PendingAttachment, theme::Theme};
 
 /// Loaded thread post page bundled for [`AppState::apply_thread_posts`].
 #[derive(Debug)]
@@ -36,6 +36,7 @@ pub(crate) struct ThreadState {
     pub(crate) loading: bool,
     pub(crate) request_id: u64,
     pub(crate) composer: TextArea<'static>,
+    pub(crate) pending_attachments: Vec<PendingAttachment>,
 }
 
 impl ThreadState {
@@ -100,6 +101,7 @@ impl AppState {
             loading: true,
             request_id,
             composer,
+            pending_attachments: Vec::new(),
         }));
         self.focus = FocusPane::ThreadComposer;
         self.sync_composer_focus();

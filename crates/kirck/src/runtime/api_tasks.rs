@@ -10,9 +10,10 @@ use uuid::Uuid;
 use super::{InFlightGuard, RuntimeContext, load_error_to_action};
 use crate::{
     action::Action,
+    attachments::read_clipboard_image,
     loader::{
-        load_channel_posts, load_workspace, mark_channel_viewed, refresh_channels,
-        refresh_statuses, send_post,
+        SendAttachmentsParams, load_channel_posts, load_workspace, mark_channel_viewed,
+        refresh_channels, refresh_statuses, send_post, send_post_with_attachments,
     },
 };
 
@@ -157,6 +158,40 @@ pub(super) fn spawn_send_message(
             Err(err) => load_error_to_action(err, env_display, generation, Some(channel_id), None),
         };
         let _ = tx.send(action).await;
+    });
+}
+
+pub(super) fn spawn_send_message_with_attachments(
+    ctx: &RuntimeContext,
+    params: SendAttachmentsParams,
+) {
+    let Some(api) = ctx.api.clone() else {
+        return;
+    };
+    let tx = ctx.tx.clone();
+    let env_display = ctx.store.env_path().display().to_string();
+    let generation = params.generation;
+    let channel_id = params.channel_id;
+    let is_thread = params.root_post_id.is_some();
+    tokio::spawn(async move {
+        let action = match send_post_with_attachments(&api, params).await {
+            Ok(post) if is_thread => Action::ThreadReplySent(Box::new(post)),
+            Ok(post) => Action::PostSent(Box::new(post)),
+            Err(err) => load_error_to_action(err, env_display, generation, Some(channel_id), None),
+        };
+        let _ = tx.send(action).await;
+    });
+}
+
+pub(super) fn spawn_read_clipboard_image(ctx: &RuntimeContext, in_thread: bool) {
+    let tx = ctx.tx.clone();
+    tokio::spawn(async move {
+        let result = tokio::task::spawn_blocking(read_clipboard_image)
+            .await
+            .unwrap_or_else(|_| Err(t!("attach.clipboard_unavailable").into_owned()));
+        let _ = tx
+            .send(Action::ClipboardImageRead { in_thread, result })
+            .await;
     });
 }
 

@@ -3,10 +3,13 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kchat_api::models::post::Post;
 
-use super::Effect;
-use crate::state::{
-    AppState, DeleteConfirmState, EditingPost, FocusPane, LoadedThreadPage, Overlay,
-    PaginationState, ReactionPickerState,
+use super::{Effect, commands::attach_local_path};
+use crate::{
+    attachments::parse_dropped_file_path,
+    state::{
+        AppState, DeleteConfirmState, EditingPost, FocusPane, LoadedThreadPage, Overlay,
+        PaginationState, ReactionPickerState,
+    },
 };
 
 /// Opens the thread for the currently selected post in `Messages` and focuses `ThreadComposer`.
@@ -94,32 +97,18 @@ pub(super) fn handle_thread_reply_sent(state: &mut AppState, post: Post) -> Vec<
 pub(super) fn handle_thread_composer_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     match key.code {
         KeyCode::Esc => {
-            if state.editing_post.is_some_and(|e| e.in_thread) {
-                state.editing_post = None;
-                state.clear_thread_composer();
-                return Vec::new();
-            }
-            let has_text = state
-                .thread
-                .as_deref()
-                .is_some_and(|t| !t.composer.lines().join("\n").is_empty());
-            if has_text {
-                state.clear_thread_composer();
-            } else {
-                state.close_thread();
-            }
+            handle_thread_composer_escape(state);
             Vec::new()
         }
+        KeyCode::Char('v') if key.modifiers == KeyModifiers::CONTROL => {
+            vec![Effect::ReadClipboardImage { in_thread: true }]
+        }
         KeyCode::Enter if is_newline_shortcut(key) => {
-            if let Some(thread) = state.thread.as_deref_mut() {
-                thread.composer.insert_newline();
-            }
+            insert_thread_newline(state);
             Vec::new()
         }
         KeyCode::Char('j') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-            if let Some(thread) = state.thread.as_deref_mut() {
-                thread.composer.insert_newline();
-            }
+            insert_thread_newline(state);
             Vec::new()
         }
         KeyCode::Enter => submit_thread_composer(state),
@@ -137,6 +126,37 @@ pub(super) fn handle_thread_composer_key(state: &mut AppState, key: KeyEvent) ->
             }
             Vec::new()
         }
+    }
+}
+
+fn handle_thread_composer_escape(state: &mut AppState) {
+    if state.editing_post.is_some_and(|e| e.in_thread) {
+        state.editing_post = None;
+        state.clear_thread_composer();
+        return;
+    }
+    let cleared_attachments = state
+        .thread
+        .as_deref_mut()
+        .is_some_and(|t| !std::mem::take(&mut t.pending_attachments).is_empty());
+    if cleared_attachments {
+        state.set_info(rust_i18n::t!("attach.cleared").into_owned());
+        return;
+    }
+    let has_text = state
+        .thread
+        .as_deref()
+        .is_some_and(|t| !t.composer.lines().join("\n").is_empty());
+    if has_text {
+        state.clear_thread_composer();
+    } else {
+        state.close_thread();
+    }
+}
+
+fn insert_thread_newline(state: &mut AppState) {
+    if let Some(thread) = state.thread.as_deref_mut() {
+        thread.composer.insert_newline();
     }
 }
 
@@ -238,8 +258,12 @@ pub(super) fn maybe_prefetch_older_thread_posts(state: &mut AppState) -> Vec<Eff
     }]
 }
 
-/// Inserts pasted text into the thread composer when it has focus.
+/// Inserts pasted text into the thread composer (or attaches a dropped local file).
 pub(super) fn handle_thread_paste(state: &mut AppState, text: &str) {
+    if let Some(path) = parse_dropped_file_path(text) {
+        attach_local_path(state, path, true);
+        return;
+    }
     if let Some(thread) = state.thread.as_deref_mut() {
         thread.composer.insert_str(text);
     }
@@ -309,43 +333,76 @@ fn open_reaction_picker_for_selected_thread_post(state: &mut AppState) {
 }
 
 fn submit_thread_composer(state: &mut AppState) -> Vec<Effect> {
-    let Some(server) = state.active_server() else {
+    let Some(subdomain) = state.active_server().map(|s| s.name.clone()) else {
         return Vec::new();
     };
-    let Some((channel_id, root_post_id, raw)) = state.thread.as_deref().map(|thread| {
-        (
-            thread.channel_id,
-            thread.root_post_id,
-            thread.composer.lines().join("\n"),
-        )
-    }) else {
+    let Some((channel_id, root_post_id, message, has_attachments)) = read_thread_draft(state)
+    else {
         return Vec::new();
     };
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
+    if message.is_empty() && !has_attachments {
         return Vec::new();
     }
-    let subdomain = server.name.clone();
     let generation = state.workspace_generation;
-    let message = trimmed.to_owned();
-
     if let Some(editing) = state.editing_post.filter(|e| e.in_thread) {
-        state.editing_post = None;
+        return submit_thread_edit(state, subdomain, editing.post_id, message);
+    }
+    if let Some(path) = parse_dropped_file_path(&message) {
         state.clear_thread_composer();
-        return vec![Effect::EditPost {
+        attach_local_path(state, path, true);
+        return Vec::new();
+    }
+    let attachments = state
+        .thread
+        .as_deref_mut()
+        .map_or_default(|t| std::mem::take(&mut t.pending_attachments));
+    state.clear_thread_composer();
+    vec![if attachments.is_empty() {
+        Effect::SendThreadReply {
             generation,
             subdomain,
-            post_id: editing.post_id,
+            channel_id,
+            root_post_id,
             message,
-        }];
-    }
+        }
+    } else {
+        Effect::SendMessageWithAttachments {
+            generation,
+            subdomain,
+            channel_id,
+            root_post_id: Some(root_post_id),
+            message,
+            attachments,
+        }
+    }]
+}
 
+fn read_thread_draft(state: &AppState) -> Option<(uuid::Uuid, uuid::Uuid, String, bool)> {
+    state.thread.as_deref().map(|t| {
+        (
+            t.channel_id,
+            t.root_post_id,
+            t.composer.lines().join("\n").trim().to_owned(),
+            !t.pending_attachments.is_empty(),
+        )
+    })
+}
+
+fn submit_thread_edit(
+    state: &mut AppState,
+    subdomain: kchat_api::Subdomain,
+    post_id: uuid::Uuid,
+    message: String,
+) -> Vec<Effect> {
+    if message.is_empty() {
+        return Vec::new();
+    }
+    state.editing_post = None;
     state.clear_thread_composer();
-    vec![Effect::SendThreadReply {
-        generation,
+    vec![Effect::EditPost {
+        generation: state.workspace_generation,
         subdomain,
-        channel_id,
-        root_post_id,
+        post_id,
         message,
     }]
 }

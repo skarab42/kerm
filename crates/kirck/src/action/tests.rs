@@ -1589,3 +1589,69 @@ fn custom_status_commands_and_status_picker_clear_emit_expected_effects()
     ));
     Ok(())
 }
+
+#[test]
+fn drag_and_drop_and_empty_submit_emit_send_with_attachments()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ..) = seeded_chat_state()?;
+    let tmp = std::env::temp_dir().join(format!("kirck-attach-test-{}.txt", std::process::id()));
+    std::fs::write(&tmp, b"hello attachment")?;
+
+    let quoted = format!("\"{}\"", tmp.display());
+    reduce(&mut state, Action::Paste(quoted));
+    assert_eq!(state.pending_attachments.len(), 1);
+    assert_eq!(state.composer.lines().join("\n"), "");
+
+    let send_fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert!(send_fx.iter().any(|fx| matches!(
+        fx,
+        Effect::SendMessageWithAttachments { message, attachments, root_post_id: None, .. }
+            if message.is_empty() && attachments.len() == 1
+    )));
+    assert_eq!(state.pending_attachments.len(), 0);
+    let _ = std::fs::remove_file(&tmp);
+    Ok(())
+}
+
+#[test]
+fn attach_clipboard_and_ctrl_v_queue_and_clear_png() -> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ..) = seeded_chat_state()?;
+
+    let clip_fx = type_and_enter(&mut state, "/attach clipboard");
+    assert!(
+        clip_fx
+            .iter()
+            .any(|fx| matches!(fx, Effect::ReadClipboardImage { in_thread: false }))
+    );
+    let ctrl_v_fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::CONTROL)),
+    );
+    assert!(matches!(
+        ctrl_v_fx.as_slice(),
+        [Effect::ReadClipboardImage { in_thread: false }]
+    ));
+
+    let png = crate::attachments::PendingAttachment::from_bytes(
+        "clipboard-test.png".to_owned(),
+        b"\x89PNG\r\n\x1a\n1234".to_vec(),
+    );
+    reduce(
+        &mut state,
+        Action::ClipboardImageRead {
+            in_thread: false,
+            result: Ok(Some(png)),
+        },
+    );
+    assert_eq!(state.pending_attachments.len(), 1);
+    state.clear_banner();
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.pending_attachments.len(), 0);
+    Ok(())
+}

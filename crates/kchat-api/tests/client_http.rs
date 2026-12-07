@@ -242,6 +242,7 @@ async fn validates_inputs_and_short_circuits_empty_batch_queries()
         channel_id: Uuid::nil(),
         message: "   ".to_owned(),
         root_id: None,
+        file_ids: Vec::new(),
     };
     assert!(matches!(
         client.create_post(&sub, &empty_post).await,
@@ -390,6 +391,7 @@ async fn create_post_and_view_channel_omit_none_optional_fields()
                 channel_id,
                 message: "hello".to_owned(),
                 root_id: None,
+                file_ids: Vec::new(),
             },
         )
         .await?;
@@ -627,5 +629,47 @@ async fn set_and_clear_custom_status_encode_expected_requests()
         rx.recv()?.request_line,
         "DELETE /api/v4/users/me/status/custom HTTP/1.1"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn upload_file_and_create_post_with_file_ids_encode_expected_requests()
+-> Result<(), Box<dyn std::error::Error>> {
+    let sub = Subdomain::parse("acme")?;
+    let channel_id = Uuid::from_u128(10);
+    let post_id = Uuid::from_u128(11);
+    let user_id = Uuid::from_u128(12);
+
+    let upload_resp = r#"{"file_infos":[{"id":"file-1","name":"hello.txt","size":5,"mime_type":"text/plain"}],"client_ids":[]}"#;
+    let (url, rx) = spawn_single_response_server(json_ok_response(upload_resp))?;
+    let uploaded = make_client(url)?
+        .upload_file(&sub, channel_id, "hello.txt", b"hello".to_vec())
+        .await?;
+    assert_eq!(uploaded.file_infos.len(), 1);
+    assert_eq!(uploaded.file_infos[0].id, "file-1");
+    let req = rx.recv()?;
+    assert_eq!(req.request_line, "POST /api/v4/files HTTP/1.1");
+    assert!(req.body.contains("hello.txt"));
+    assert!(req.body.contains(&channel_id.to_string()));
+
+    let post_resp = format!(
+        r#"{{"id":"{post_id}","channel_id":"{channel_id}","user_id":"{user_id}","message":"","create_at":1,"file_ids":["file-1"]}}"#
+    );
+    let (url, rx) = spawn_single_response_server(json_ok_response(&post_resp))?;
+    let post = make_client(url)?
+        .create_post(
+            &sub,
+            &CreatePostRequest {
+                channel_id,
+                message: String::new(),
+                root_id: None,
+                file_ids: vec!["file-1".to_owned()],
+            },
+        )
+        .await?;
+    assert_eq!(post.file_ids, vec!["file-1"]);
+    let req = rx.recv()?;
+    assert_eq!(req.request_line, "POST /api/v4/posts HTTP/1.1");
+    assert!(req.body.contains(r#""file_ids":["file-1"]"#));
     Ok(())
 }

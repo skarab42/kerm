@@ -84,7 +84,8 @@ Authorization: Bearer <IK_API_TOKEN>
 
 | Operation | Method & Path | Body / Notes | Scope |
 | --- | --- | --- | --- |
-| Send post | `POST /api/v4/posts` | `{ channel_id, message, root_id?, file_ids?, props? }` | v0.1 |
+| Send post | `POST /api/v4/posts` | `{ channel_id, message, root_id?, file_ids?, props? }` (`message` may be `""` when `file_ids` is non-empty) | v0.1 |
+| Upload file | `POST /api/v4/files` | `multipart/form-data` (`channel_id`, `files`) → `{ file_infos: [FileInfo], client_ids }` (100 MB workspace max) | M4 |
 | Mark channel read | `POST /api/v4/channels/members/me/view` | `{ channel_id, prev_channel_id? }` | v0.1 |
 | Edit post | `PUT /api/v4/posts/:postId/patch` | `{ message }` → returns updated `Post` (`PUT /api/v4/posts/:postId` returns HTTP 405 on kChat) | M4 |
 | Delete post | `DELETE /api/v4/posts/:postId` | Returns `{ status: "OK" }` | M4 |

@@ -228,6 +228,7 @@ fn reset_workspace_channel_state(state: &mut AppState) {
     state.next_older_posts_request_id();
     state.typing_users.clear();
     state.last_viewed_post.clear();
+    state.pending_attachments.clear();
     state.has_limitation = false;
     state.scroll_from_bottom = 0;
     state.last_max_scroll.set(0);
@@ -259,6 +260,7 @@ pub(super) fn open_selected_channel(state: &mut AppState) -> Vec<Effect> {
 
     state.active_channel_id = Some(channel_id);
     state.close_thread();
+    state.pending_attachments.clear();
     state.posts.clear();
     state.posts_revision = state.posts_revision.wrapping_add(1);
     state.oldest_post_id = None;

@@ -38,6 +38,7 @@ pub(crate) use self::{
     },
 };
 use crate::{
+    attachments::PendingAttachment,
     history::InputHistory,
     theme::{Theme, ThemePreset},
 };
@@ -84,6 +85,7 @@ pub(crate) struct AppState {
     pub(crate) layout: Cell<LayoutRegions>,
     pub(crate) render_cache: RefCell<MessageRenderCache>,
     pub(crate) composer: TextArea<'static>,
+    pub(crate) pending_attachments: Vec<PendingAttachment>,
     pub(crate) editing_post: Option<EditingPost>,
     pub(crate) completion_visibility: CompletionVisibility,
     pub(crate) input_history: InputHistory,
@@ -165,6 +167,7 @@ impl AppState {
             last_max_scroll: Cell::new(0),
             layout: Cell::new(LayoutRegions::default()),
             render_cache: RefCell::new(MessageRenderCache::default()),
+            pending_attachments: Vec::new(),
             editing_post: None,
             completion_visibility: CompletionVisibility::Visible,
             input_history: InputHistory::default(),

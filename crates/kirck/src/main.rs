@@ -1,6 +1,7 @@
 //! `kirck` — terminal user interface for Infomaniak kChat.
 
 mod action;
+mod attachments;
 mod cli;
 mod command;
 mod config;

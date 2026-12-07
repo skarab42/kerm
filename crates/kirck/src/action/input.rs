@@ -4,7 +4,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::{
     Effect,
-    commands::submit_composer_message,
+    commands::{attach_local_path, submit_composer_message},
     overlays::{handle_onboarding_key, handle_overlay_key},
     thread::{
         handle_thread_composer_key, handle_thread_messages_key, handle_thread_paste,
@@ -13,6 +13,7 @@ use super::{
     workspace::{maybe_emit_read_receipt, open_selected_channel, open_thread_from_summary},
 };
 use crate::{
+    attachments::parse_dropped_file_path,
     command::{ghost_suffix, next_completion, prev_completion},
     state::{
         AppState, CompletionVisibility, DeleteConfirmState, EditingPost, FocusPane,
@@ -50,6 +51,15 @@ fn handle_chat_paste(state: &mut AppState, text: &str) {
             rp.selected = 0;
         }
         Overlay::None if state.focus == FocusPane::Composer => {
+            if let Some(path) = parse_dropped_file_path(text) {
+                let current = state.composer.lines().join("\n");
+                let cmd_only = current.trim().to_ascii_lowercase();
+                if matches!(cmd_only.as_str(), "/attach" | "/upload") {
+                    state.clear_composer();
+                }
+                attach_local_path(state, path, false);
+                return;
+            }
             state.completion_visibility = CompletionVisibility::Visible;
             state.input_history.reset_navigation();
             state.composer.insert_str(text);
@@ -57,12 +67,23 @@ fn handle_chat_paste(state: &mut AppState, text: &str) {
         Overlay::None if state.focus == FocusPane::ThreadComposer => {
             handle_thread_paste(state, text);
         }
+        Overlay::None => {
+            if let Some(path) = parse_dropped_file_path(text) {
+                let in_thread = state.focus == FocusPane::ThreadMessages && state.thread.is_some();
+                attach_local_path(state, path, in_thread);
+                state.focus = if in_thread {
+                    FocusPane::ThreadComposer
+                } else {
+                    FocusPane::Composer
+                };
+                state.sync_composer_focus();
+            }
+        }
         Overlay::Help
         | Overlay::ThemePicker(_)
         | Overlay::StatusPicker(_)
         | Overlay::WorkspacePicker(_)
-        | Overlay::DeleteConfirm(_)
-        | Overlay::None => {}
+        | Overlay::DeleteConfirm(_) => {}
     }
 }
 
@@ -154,6 +175,11 @@ fn handle_chat_escape(state: &mut AppState) {
             state.completion_visibility = CompletionVisibility::Dismissed;
             return;
         }
+        if !state.pending_attachments.is_empty() {
+            state.pending_attachments.clear();
+            state.set_info(rust_i18n::t!("attach.cleared").into_owned());
+            return;
+        }
         if !state.composer.lines().join("\n").is_empty() {
             state.clear_composer();
             return;
@@ -171,6 +197,10 @@ fn handle_composer_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     {
         begin_edit_latest_own_post(state);
         return Vec::new();
+    }
+
+    if key.code == KeyCode::Char('v') && key.modifiers == KeyModifiers::CONTROL {
+        return vec![Effect::ReadClipboardImage { in_thread: false }];
     }
 
     if key.code == KeyCode::Char('j') && key.modifiers == KeyModifiers::CONTROL {

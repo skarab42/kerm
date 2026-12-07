@@ -190,6 +190,8 @@ fn render_transient_overlays(
 ) {
     if state.editing_post.is_some_and(|e| !e.in_thread) {
         render_editing_line(frame, slot_area, &state.theme);
+    } else if !state.pending_attachments.is_empty() {
+        render_attachments_line(frame, slot_area, &state.pending_attachments, &state.theme);
     } else if let Some(typing) = state.typing_banner().map(|s| sanitize_terminal_text(&s)) {
         render_typing_line(frame, slot_area, &typing, &state.theme);
     }
@@ -229,6 +231,47 @@ fn render_editing_line(frame: &mut Frame<'_>, area: Rect, theme: &Theme) {
             t!("messages.editing_banner").into_owned(),
             Style::default().fg(theme.accent_secondary),
         ),
+    ]);
+    frame.render_widget(Paragraph::new(line), area);
+}
+
+pub(super) fn render_attachments_line(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    attachments: &[crate::attachments::PendingAttachment],
+    theme: &Theme,
+) {
+    let total_size: u64 = attachments.iter().map(|a| a.size).sum();
+    let size_label = crate::attachments::format_byte_size(total_size);
+    let summary = if attachments.len() == 1 {
+        let name = sanitize_terminal_text(&attachments[0].filename);
+        t!(
+            "attach.chip_single",
+            name = name.as_str(),
+            size = size_label.as_str()
+        )
+        .into_owned()
+    } else {
+        t!(
+            "attach.chip_multi",
+            count = attachments.len(),
+            size = size_label.as_str()
+        )
+        .into_owned()
+    };
+    let hint = t!("attach.remove_hint").into_owned();
+    let hint_w = Span::raw(&hint).width();
+    let max_summary = usize::from(area.width).saturating_sub(hint_w + 8);
+    let trimmed = sidebar::truncate_to_width(&summary, max_summary);
+    let line = Line::from(vec![
+        Span::styled(
+            "  📎 ",
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(trimmed, Style::default().fg(theme.accent_secondary)),
+        Span::styled(format!("  {hint}"), Style::default().fg(theme.text_muted)),
     ]);
     frame.render_widget(Paragraph::new(line), area);
 }

@@ -65,6 +65,7 @@ Typed directly in the bottom composer:
 | `/join <channel>` | Switch to a channel by name (fuzzy/prefix match within current workspace). |
 | `/msg <user> [text]` | Open an existing DM with `<user>` (and optionally send `[text]` immediately). |
 | `/me <action>` | Send an IRC-style action message (`_<action>_`). |
+| `/attach <path\|clipboard>` | Alias `/upload`. Queue a local file or OS clipboard PNG image on the composer (drag & drop onto the terminal also attaches automatically). |
 | `/ws [name]` | Open the interactive workspace picker or switch directly to workspace `<name>` (persisted to `config.toml`). |
 | `/status [online\|away\|dnd\|offline\|:emoji: text\|custom text\|clear]` | Open the interactive status picker (with `[x]` to clear custom status), set presence, or set/clear a custom emoji + text status. |
 | `/theme [charm\|tokyo\|retro\|light]` | Open the live-preview theme picker (revert on `Esc`) or switch theme directly (persisted to `config.toml`). |
@@ -99,6 +100,7 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
 | Messages | `Esc` | Clear message selection |
 | Composer | `Enter` | Send message, save active edit, or execute `/command` |
 | Composer | `Ctrl+E` | Edit your latest message in the active channel |
+| Composer | `Ctrl+V` / Drag & Drop | Paste an image from the OS clipboard or drop a local file to queue an attachment (`Esc` removes, `Enter` uploads & sends) |
 | Composer | `Shift+Enter` / `Alt+Enter` / `Ctrl+J` | Insert newline (`Ctrl+J` universal fallback) |
 | Composer | `Up` / `Down` | Browse prefix-filtered input/command history (preserves unsent draft; slash commands persisted to `<config_dir>/history`) |
 | Composer | `Tab` / `Shift+Tab` | Fuzzy autocomplete `/command` and arguments forward/backward (or cycle focus when not completing) |

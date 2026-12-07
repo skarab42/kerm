@@ -12,8 +12,9 @@ use super::{
     REALTIME_CHANNEL_CAPACITY, RealtimeHandle, RuntimeContext,
     api_tasks::{
         OlderPostsParams, PostLoadParams, RefreshChannelsParams, handle_connect_effect,
-        spawn_load_older_posts, spawn_load_posts, spawn_mark_viewed, spawn_refresh_channels,
-        spawn_refresh_statuses, spawn_send_message,
+        spawn_load_older_posts, spawn_load_posts, spawn_mark_viewed, spawn_read_clipboard_image,
+        spawn_refresh_channels, spawn_refresh_statuses, spawn_send_message,
+        spawn_send_message_with_attachments,
     },
     load_error_to_action, spawn_workspace_load,
     thread_tasks::dispatch_thread_effect,
@@ -21,8 +22,8 @@ use super::{
 use crate::{
     action::{Action, Effect},
     loader::{
-        add_reaction, clear_my_custom_status, delete_post, edit_post, remove_reaction,
-        set_my_custom_status, update_my_status,
+        SendAttachmentsParams, add_reaction, clear_my_custom_status, delete_post, edit_post,
+        remove_reaction, set_my_custom_status, update_my_status,
     },
     state::AppState,
     theme::ThemePreset,
@@ -272,6 +273,9 @@ fn dispatch_api_effect(
             channel_id,
             message,
         } => spawn_send_message(ctx, generation, subdomain, channel_id, message),
+        Effect::SendMessageWithAttachments { .. } | Effect::ReadClipboardImage { .. } => {
+            dispatch_attachment_effect(ctx, effect);
+        }
         Effect::RefreshChannels {
             generation,
             subdomain,
@@ -296,6 +300,31 @@ fn dispatch_api_effect(
             channel_id,
             post_id,
         } => spawn_mark_viewed(ctx, subdomain, channel_id, post_id),
+        _ => {}
+    }
+}
+
+fn dispatch_attachment_effect(ctx: &RuntimeContext, effect: Effect) {
+    match effect {
+        Effect::SendMessageWithAttachments {
+            generation,
+            subdomain,
+            channel_id,
+            root_post_id,
+            message,
+            attachments,
+        } => spawn_send_message_with_attachments(
+            ctx,
+            SendAttachmentsParams {
+                generation,
+                subdomain,
+                channel_id,
+                root_post_id,
+                message,
+                attachments,
+            },
+        ),
+        Effect::ReadClipboardImage { in_thread } => spawn_read_clipboard_image(ctx, in_thread),
         _ => {}
     }
 }

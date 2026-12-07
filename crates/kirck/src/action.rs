@@ -28,6 +28,7 @@ use kchat_realtime::{RealtimeEvent, WorkspaceSubscription};
 use uuid::Uuid;
 
 use crate::{
+    attachments::PendingAttachment,
     loader::ChannelsRefreshSnapshot,
     state::{AppState, LoadedPostPage, LoadedThreadPage},
     theme::ThemePreset,
@@ -105,6 +106,10 @@ pub(crate) enum Action {
         generation: u64,
         status: Option<CustomStatus>,
     },
+    ClipboardImageRead {
+        in_thread: bool,
+        result: Result<Option<PendingAttachment>, String>,
+    },
     MarkViewedFailed {
         channel_id: Uuid,
         post_id: Uuid,
@@ -165,6 +170,17 @@ pub(crate) enum Effect {
         subdomain: Subdomain,
         channel_id: Uuid,
         message: String,
+    },
+    SendMessageWithAttachments {
+        generation: u64,
+        subdomain: Subdomain,
+        channel_id: Uuid,
+        root_post_id: Option<Uuid>,
+        message: String,
+        attachments: Vec<PendingAttachment>,
+    },
+    ReadClipboardImage {
+        in_thread: bool,
     },
     LoadPostThread {
         generation: u64,
@@ -279,6 +295,9 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
         }
         Action::CustomStatusUpdated { generation, status } => {
             workspace::apply_custom_status_updated(state, generation, status)
+        }
+        Action::ClipboardImageRead { in_thread, result } => {
+            commands::handle_clipboard_image_read(state, in_thread, result)
         }
         Action::MarkViewedFailed {
             channel_id,

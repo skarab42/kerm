@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use super::{
     message_item::{PostRenderOptions, append_post_lines},
-    render_horizontal_divider,
+    render_attachments_line, render_horizontal_divider,
     sidebar::truncate_to_width,
     spinner_glyph,
 };
@@ -55,6 +55,13 @@ pub(crate) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState, is_nar
     render_stream(frame, sections[1], state, thread);
     if is_editing {
         render_thread_editing_line(frame, sections[2], state);
+    } else if !thread.pending_attachments.is_empty() {
+        render_attachments_line(
+            frame,
+            sections[2],
+            &thread.pending_attachments,
+            &state.theme,
+        );
     }
 
     let composer_focused = state.focus == FocusPane::ThreadComposer;

@@ -43,6 +43,13 @@ pub(crate) const COMMAND_SPECS: &[CommandSpec] = &[
         help_key: "help_modal.cmd_me",
     },
     CommandSpec {
+        name: "attach",
+        aliases: &["upload"],
+        usage: "/attach <path>",
+        takes_arg: true,
+        help_key: "help_modal.cmd_attach",
+    },
+    CommandSpec {
         name: "ws",
         aliases: &[],
         usage: "/ws [name]",
@@ -109,6 +116,8 @@ pub(crate) enum SlashCommand {
     },
     /// `/me <action>` — send `_<action>_` in the active channel.
     Me(Option<String>),
+    /// `/attach <path | clipboard>` (alias `/upload`) — queue a file or clipboard image.
+    Attach(Option<String>),
     /// `/ws [name]` — open the workspace picker or switch to `name`.
     Workspace(Option<String>),
     /// `/theme [preset]` — open the live-preview theme picker or switch directly.
@@ -147,6 +156,7 @@ pub(crate) fn parse_input(raw: &str) -> ParsedInput {
         "join" => SlashCommand::Join(args),
         "msg" => parse_msg_args(args_raw),
         "me" => SlashCommand::Me(args),
+        "attach" => SlashCommand::Attach(args),
         "ws" => SlashCommand::Workspace(args),
         "theme" => SlashCommand::Theme(args),
         "status" => SlashCommand::Status(args),
@@ -214,7 +224,7 @@ pub(crate) fn complete_slash(input: &str, ctx: &CompletionContext<'_>) -> Vec<Sl
         Some(idx) => {
             let cmd = input[..idx].to_ascii_lowercase();
             let arg = input[idx..].trim_start();
-            if arg.contains(char::is_whitespace) {
+            if !matches!(cmd.as_str(), "/attach" | "/upload") && arg.contains(char::is_whitespace) {
                 return Vec::new();
             }
             complete_command_arg(&cmd, arg, ctx)
@@ -337,6 +347,7 @@ fn complete_command_arg(cmd: &str, arg: &str, ctx: &CompletionContext<'_>) -> Ve
             "@",
             |v| format!("/msg {v} "),
         ),
+        "/attach" | "/upload" => crate::attachments::complete_attach_candidates(cmd, arg),
         _ => Vec::new(),
     }
 }

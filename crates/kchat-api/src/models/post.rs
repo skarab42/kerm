@@ -158,16 +158,30 @@ pub struct PostList {
     pub has_limitation: bool,
 }
 
+/// Response returned by `POST /api/v4/files`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct FileUploadResponse {
+    /// Uploaded file metadata records.
+    #[serde(default, deserialize_with = "null_or_default")]
+    pub file_infos: Vec<FileInfo>,
+    /// Client-supplied IDs echoed back by the server.
+    #[serde(default, deserialize_with = "null_or_default")]
+    pub client_ids: Vec<String>,
+}
+
 /// Request payload for `POST /api/v4/posts`.
 #[derive(Debug, Clone, Serialize)]
 pub struct CreatePostRequest {
     /// Target channel UUID.
     pub channel_id: Uuid,
-    /// Markdown message body.
+    /// Markdown message body (may be empty when `file_ids` is non-empty).
     pub message: String,
     /// Optional root post UUID when replying in a thread.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub root_id: Option<Uuid>,
+    /// Optional uploaded file IDs to attach to the post.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub file_ids: Vec<String>,
 }
 
 /// Request payload for `PUT /api/v4/posts/:postId/patch`.

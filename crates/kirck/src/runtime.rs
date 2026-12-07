@@ -330,7 +330,7 @@ fn map_terminal_event(
         Some(Ok(Event::Key(key)))
             if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) =>
         {
-            LoopEvent::Action(Action::Key(key))
+            LoopEvent::Action(Action::Key(normalize_altgr_key(key)))
         }
         Some(Ok(Event::Mouse(mouse)))
             if matches!(
@@ -350,6 +350,17 @@ fn map_terminal_event(
         }
         _ => LoopEvent::Ignore,
     }
+}
+
+/// Strips `CONTROL | ALT` (`AltGr` on Windows European keyboards) from printable character events
+/// so `ratatui-textarea` does not drop `\`, `@`, `#`, `{`, `}`, `[`, `]`, `|`, or `~` (including
+/// Windows Terminal drag-and-drop file paths).
+fn normalize_altgr_key(mut key: crossterm::event::KeyEvent) -> crossterm::event::KeyEvent {
+    let altgr = crossterm::event::KeyModifiers::CONTROL | crossterm::event::KeyModifiers::ALT;
+    if matches!(key.code, crossterm::event::KeyCode::Char(_)) && key.modifiers.contains(altgr) {
+        key.modifiers.remove(altgr);
+    }
+    key
 }
 
 fn build_initial_state(

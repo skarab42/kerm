@@ -1,5 +1,6 @@
 //! Asynchronous kChat API data loaders for M3.1 read-only view.
 
+mod files;
 mod status;
 mod threads;
 
@@ -20,6 +21,7 @@ use tracing::{error, info};
 use uuid::Uuid;
 
 pub(crate) use self::{
+    files::{SendAttachmentsParams, send_post_with_attachments},
     status::{clear_my_custom_status, set_my_custom_status},
     threads::{load_post_thread, load_unread_threads, mark_thread_read, send_thread_reply},
 };
@@ -177,6 +179,7 @@ pub(crate) async fn send_post(
         channel_id,
         message,
         root_id: None,
+        file_ids: Vec::new(),
     };
     let post = api
         .create_post(subdomain, &request)

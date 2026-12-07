@@ -209,13 +209,16 @@ impl KchatClient {
     ///
     /// # Errors
     ///
-    /// Returns [`ApiError::InvalidInput`] if the message is empty, or [`ApiError`] on failure.
+    /// Returns [`ApiError::InvalidInput`] if the message is empty and `file_ids` is empty,
+    /// or [`ApiError`] on failure.
     pub async fn create_post(
         &self,
         subdomain: &Subdomain,
         request: &CreatePostRequest,
     ) -> Result<Post, ApiError> {
-        validate_non_empty("message", &request.message)?;
+        if request.file_ids.is_empty() {
+            validate_non_empty("message", &request.message)?;
+        }
         let url = self.resolver.workspace_url(subdomain, "/api/v4/posts")?;
         self.send_json(self.http.post(url).json(request)).await
     }
