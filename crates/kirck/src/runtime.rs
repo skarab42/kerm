@@ -212,6 +212,7 @@ async fn run_loop(
         user_config.workspace.clone(),
         &tx,
     );
+    state.seed_command_history(store.load_command_history());
 
     let mut ctx = RuntimeContext {
         api,

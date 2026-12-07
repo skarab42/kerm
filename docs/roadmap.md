@@ -19,27 +19,24 @@
 - **Presence & Status:** `/status` command & interactive modal picker (`online`, `away`, `dnd`, `offline`) backed by `GET`/`PUT /api/v4/users/me/status`, plus own presence dot in the status strip.
 - **Cross-Platform Hardening & CI:** `Press | Repeat` key filtering, `Ctrl+J` universal newline fallback, `0o700` Unix config dir permissions, and GitHub Actions CI matrix (Windows, macOS, Linux).
 - **TUI Ergonomics & Layout Stability:** `60×16` minimum-size guard, fixed 1-line transient slot + anchored overlays (zero message-stream jump), sidebar section spacers & right-aligned badges, priority-aware status strip, responsive help bar (`[/?]`), header topic truncation & scroll-position badge (`↑ Xl · [End]`), Unicode-width dividers, and Braille loading spinner.
+- **Composer UX — Command Registry, Autocomplete & History:** Single-source-of-truth `COMMAND_SPECS` registry (parser, `/help`, and completions), fuzzy subsequence autocomplete + dim inline ghost-text (`→` / `Tab` accept, `Shift+Tab` reverse cycle, `Esc` dismiss without erasing input), prefix-filtered `↑`/`↓` history with disk persistence for slash commands (`<config_dir>/history`, `0600` on Unix), and interactive `/ws` modal picker.
 
 ### Remaining in M4 (Prioritized Order)
 
-1. **Composer UX — Command Registry, Autocomplete & History *(Next)*:**
-   - Single-source-of-truth command registry (names, aliases, usage, inline vs modal dispatch, help metadata) so future commands require zero cross-file duplication.
-   - Modern shell-style inline ghost-text completion + fuzzy `Tab` / `↑`/`↓` candidate selection for commands and arguments.
-   - Improved composer history (prefix-filtered `↑`/`↓` recall, deduplication, and explicit decision on optional disk persistence).
-2. **Message Actions:**
+1. **Message Actions *(Next)*:**
    - Message selection in the `Messages` pane (keyboard + mouse) as the shared foundation for both actions and threads.
    - Edit/delete own posts (`PUT`/`DELETE /api/v4/posts/:postId`) and emoji reactions (`POST`/`DELETE` reactions).
-3. **Threads:**
+2. **Threads:**
    - Dedicated thread side panel (or narrow-terminal view), `get_post_thread`, `list_unread_threads`, `mark_thread_read`, and replying with `root_id`.
-4. **Custom Status:**
+3. **Custom Status:**
    - Extend `/status` with custom text + emoji (`PUT`/`DELETE /api/v4/users/me/status/custom`).
-5. **Global Search & Saved Posts:**
+4. **Global Search & Saved Posts:**
    - Workspace message search (`POST /api/v4/teams/:teamId/posts/search`) with jump-to-channel, plus flagged/saved posts.
-6. **New DM & User Search *(API Investigation)*:**
+5. **New DM & User Search *(API Investigation)*:**
    - Investigate kChat user-search and direct-channel creation endpoints so `/msg <user>` can open conversations with users who do not yet have an existing DM.
-7. **Custom User Themes:**
+6. **Custom User Themes:**
    - Load user-defined `.toml` theme files from `<config_dir>/themes/`.
-8. **OS Keychain Credentials:**
+7. **OS Keychain Credentials:**
    - Migrate token storage from `<config_dir>/.env` to OS keychain (`keyring`), handling macOS code-signing / Keychain ACL UX cleanly.
-9. **Rich Media:**
+8. **Rich Media:**
    - Open attachments/links in the system browser and optional terminal image rendering (`ratatui-image`).

@@ -422,3 +422,25 @@ fn sidebar_inserts_spacer_between_sections_and_supports_light_theme_picker()
     assert!(out.contains("light"));
     Ok(())
 }
+
+#[test]
+fn composer_renders_ghost_text_and_workspace_picker_modal_renders_cleanly()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    let server: kchat_api::models::server::Server = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440010","team_id":"550e8400-e29b-41d4-a716-446655440000","display_name":"Acme Corp","name":"acme"}"#,
+    )?;
+    state.servers = vec![server];
+    state.load_status = LoadStatus::Ready;
+    state.replace_composer_text("/th");
+
+    let ghost_out = render_to_string(&state, 80, 24)?;
+    assert!(ghost_out.contains("/th"));
+    assert!(ghost_out.contains("eme"));
+
+    state.overlay = Overlay::WorkspacePicker(crate::state::WorkspacePickerState { selected: 0 });
+    let ws_out = render_to_string(&state, 80, 24)?;
+    assert!(ws_out.contains("Acme Corp"));
+    assert!(ws_out.contains("acme"));
+    Ok(())
+}

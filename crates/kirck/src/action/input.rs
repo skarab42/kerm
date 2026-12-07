@@ -9,10 +9,10 @@ use super::{
     workspace::{maybe_emit_read_receipt, open_selected_channel},
 };
 use crate::{
-    command::next_completion,
+    command::{ghost_suffix, next_completion, prev_completion},
     state::{
-        AppState, FocusPane, MAX_CHANNEL_POSTS_BUFFER, Overlay, PaginationState,
-        QuickSwitcherState, Screen,
+        AppState, CompletionVisibility, FocusPane, MAX_CHANNEL_POSTS_BUFFER, Overlay,
+        PaginationState, QuickSwitcherState, Screen,
     },
 };
 
@@ -40,10 +40,15 @@ fn handle_chat_paste(state: &mut AppState, text: &str) {
             sw.selected = 0;
         }
         Overlay::None if state.focus == FocusPane::Composer => {
+            state.completion_visibility = CompletionVisibility::Visible;
             state.input_history.reset_navigation();
             state.composer.insert_str(text);
         }
-        Overlay::Help | Overlay::ThemePicker(_) | Overlay::StatusPicker(_) | Overlay::None => {}
+        Overlay::Help
+        | Overlay::ThemePicker(_)
+        | Overlay::StatusPicker(_)
+        | Overlay::WorkspacePicker(_)
+        | Overlay::None => {}
     }
 }
 
@@ -82,11 +87,17 @@ fn handle_chat_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
             Vec::new()
         }
         KeyCode::Esc if state.focus == FocusPane::Composer => {
-            state.clear_composer();
+            if state.completion_visibility == CompletionVisibility::Visible
+                && !state.slash_completions().is_empty()
+            {
+                state.completion_visibility = CompletionVisibility::Dismissed;
+            } else {
+                state.clear_composer();
+            }
             Vec::new()
         }
         KeyCode::Tab => {
-            if state.focus == FocusPane::Composer && try_autocomplete_slash(state) {
+            if state.focus == FocusPane::Composer && try_autocomplete_slash(state, 1) {
                 return Vec::new();
             }
             state.cycle_focus();
@@ -94,6 +105,12 @@ fn handle_chat_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
             Vec::new()
         }
         KeyCode::BackTab => {
+            if state.focus == FocusPane::Composer
+                && state.completion_visibility == CompletionVisibility::Visible
+                && try_autocomplete_slash(state, -1)
+            {
+                return Vec::new();
+            }
             state.cycle_focus_reverse();
             state.sync_composer_focus();
             Vec::new()
@@ -124,22 +141,60 @@ fn handle_composer_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
         return submit_composer_message(state);
     }
 
+    if key.code == KeyCode::Right
+        && key.modifiers == KeyModifiers::NONE
+        && try_accept_ghost_completion(state)
+    {
+        return Vec::new();
+    }
+
     if try_navigate_history(state, key) {
         return Vec::new();
     }
 
+    state.completion_visibility = CompletionVisibility::Visible;
     state.input_history.reset_navigation();
     state.composer.input(key);
     maybe_emit_typing(state, key)
 }
 
-fn try_autocomplete_slash(state: &mut AppState) -> bool {
+fn try_autocomplete_slash(state: &mut AppState, direction: isize) -> bool {
     let completions = state.slash_completions();
     let current = state.composer.lines().join("\n");
-    let Some(replacement) = next_completion(&current, &completions) else {
+    let replacement = if direction >= 0 {
+        next_completion(&current, &completions)
+    } else {
+        prev_completion(&current, &completions)
+    };
+    let Some(replacement) = replacement else {
         return false;
     };
     let owned = replacement.to_owned();
+    state.completion_visibility = CompletionVisibility::Visible;
+    state.input_history.reset_navigation();
+    state.replace_composer_text(&owned);
+    true
+}
+
+fn try_accept_ghost_completion(state: &mut AppState) -> bool {
+    if state.completion_visibility != CompletionVisibility::Visible
+        || state.composer.lines().len() != 1
+    {
+        return false;
+    }
+    let line = state.composer.lines()[0].as_str();
+    let col = state.composer.cursor().1;
+    if col < line.chars().count() {
+        return false;
+    }
+    let completions = state.slash_completions();
+    if ghost_suffix(line, &completions).is_none() {
+        return false;
+    }
+    let Some(first) = completions.first() else {
+        return false;
+    };
+    let owned = first.insert.clone();
     state.input_history.reset_navigation();
     state.replace_composer_text(&owned);
     true

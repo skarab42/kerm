@@ -129,6 +129,7 @@ pub(crate) struct LayoutRegions {
     pub(crate) switcher_offset: usize,
     pub(crate) theme_list: Rect,
     pub(crate) status_list: Rect,
+    pub(crate) workspace_list: Rect,
 }
 
 /// Cached rendered message stream lines keyed by `(posts_revision, width)`.
@@ -140,6 +141,14 @@ pub(crate) struct MessageRenderCache {
     pub(crate) lines: Vec<Line<'static>>,
 }
 
+/// Visibility of the inline slash-command completion popup and ghost-text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum CompletionVisibility {
+    #[default]
+    Visible,
+    Dismissed,
+}
+
 /// Active modal overlay rendered above the main chat workspace.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) enum Overlay {
@@ -149,6 +158,13 @@ pub(crate) enum Overlay {
     QuickSwitcher(QuickSwitcherState),
     ThemePicker(ThemePickerState),
     StatusPicker(StatusPickerState),
+    WorkspacePicker(WorkspacePickerState),
+}
+
+/// Interactive state for the `/ws` workspace modal picker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct WorkspacePickerState {
+    pub(crate) selected: usize,
 }
 
 /// Interactive state for the `/status` presence modal picker.

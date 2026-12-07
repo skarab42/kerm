@@ -10,6 +10,7 @@ mod status_picker;
 #[cfg(test)]
 mod tests;
 mod theme_picker;
+mod workspace_picker;
 
 use ratatui::{
     Frame,
@@ -22,9 +23,12 @@ use rust_i18n::t;
 
 pub(crate) use self::footer::build_help_bar_line;
 use crate::{
-    command::SlashCompletion,
+    command::{SlashCompletion, ghost_suffix},
     format::sanitize_terminal_text,
-    state::{AppState, Banner, BannerKind, FocusPane, LayoutRegions, Overlay, Screen},
+    state::{
+        AppState, Banner, BannerKind, CompletionVisibility, FocusPane, LayoutRegions, Overlay,
+        Screen,
+    },
     theme::Theme,
 };
 
@@ -166,11 +170,7 @@ fn render_transient_overlays(
         render_typing_line(frame, slot_area, &typing, &state.theme);
     }
 
-    let completions = if state.focus == FocusPane::Composer && state.overlay == Overlay::None {
-        state.slash_completions()
-    } else {
-        Vec::new()
-    };
+    let completions = active_completions(state);
     let overlay_bottom = if completions.is_empty() {
         slot_area.y.saturating_add(slot_area.height)
     } else {
@@ -258,12 +258,57 @@ fn build_banner_toast(banner: &Banner, theme: &Theme) -> Paragraph<'static> {
     Paragraph::new(line).wrap(Wrap { trim: false })
 }
 
+fn active_completions(state: &AppState) -> Vec<SlashCompletion> {
+    if state.focus == FocusPane::Composer
+        && state.overlay == Overlay::None
+        && state.completion_visibility == CompletionVisibility::Visible
+    {
+        state.slash_completions()
+    } else {
+        Vec::new()
+    }
+}
+
 fn render_composer(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let cols = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([Constraint::Length(2), Constraint::Min(10)])
         .split(area);
     frame.render_widget(&state.composer, cols[1]);
+    render_composer_ghost_text(frame, cols[1], state);
+}
+
+fn render_composer_ghost_text(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
+    if state.composer.lines().len() != 1 {
+        return;
+    }
+    let line = state.composer.lines()[0].as_str();
+    let col = state.composer.cursor().1;
+    if col < line.chars().count() {
+        return;
+    }
+    let completions = active_completions(state);
+    let Some(suffix) = ghost_suffix(line, &completions) else {
+        return;
+    };
+    let offset = u16::try_from(Span::raw(line).width().saturating_add(1)).unwrap_or(u16::MAX);
+    if offset >= area.width {
+        return;
+    }
+    let ghost_area = Rect::new(
+        area.x.saturating_add(offset),
+        area.y,
+        area.width.saturating_sub(offset),
+        1,
+    );
+    let trimmed = sidebar::truncate_to_width(&suffix, usize::from(ghost_area.width));
+    let span = Span::styled(
+        trimmed,
+        Style::default()
+            .fg(state.theme.text_muted)
+            .add_modifier(Modifier::DIM),
+    );
+    frame.render_widget(Paragraph::new(Line::from(span)), ghost_area);
 }
 
 fn render_vertical_divider(frame: &mut Frame<'_>, area: Rect, theme: &Theme, focused: bool) {

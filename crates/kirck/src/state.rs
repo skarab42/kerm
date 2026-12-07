@@ -26,10 +26,10 @@ use uuid::Uuid;
 pub(crate) use self::{
     sidebar::dm_peer_id,
     types::{
-        Banner, BannerKind, ChannelEntry, FocusPane, LayoutRegions, LoadStatus, LoadedPostPage,
-        MAX_CHANNEL_POSTS_BUFFER, MessageRenderCache, OnboardingState, Overlay, POSTS_PAGE_SIZE,
-        PaginationState, QuickSwitcherState, Screen, SidebarRow, StatusPickerState,
-        ThemePickerState,
+        Banner, BannerKind, ChannelEntry, CompletionVisibility, FocusPane, LayoutRegions,
+        LoadStatus, LoadedPostPage, MAX_CHANNEL_POSTS_BUFFER, MessageRenderCache, OnboardingState,
+        Overlay, POSTS_PAGE_SIZE, PaginationState, QuickSwitcherState, Screen, SidebarRow,
+        StatusPickerState, ThemePickerState, WorkspacePickerState,
     },
 };
 use crate::{
@@ -74,6 +74,7 @@ pub(crate) struct AppState {
     pub(crate) layout: Cell<LayoutRegions>,
     pub(crate) render_cache: RefCell<MessageRenderCache>,
     pub(crate) composer: TextArea<'static>,
+    pub(crate) completion_visibility: CompletionVisibility,
     pub(crate) input_history: InputHistory,
     pub(crate) last_viewed_post: HashMap<Uuid, Uuid>,
     pub(crate) typing_users: HashMap<Uuid, Instant>,
@@ -144,6 +145,7 @@ impl AppState {
             layout: Cell::new(LayoutRegions::default()),
             render_cache: RefCell::new(MessageRenderCache::default()),
             composer,
+            completion_visibility: CompletionVisibility::Visible,
             input_history: InputHistory::default(),
             last_viewed_post: HashMap::new(),
             typing_users: HashMap::new(),
@@ -196,6 +198,11 @@ impl AppState {
         !self.typing_users.is_empty() || self.is_loading()
     }
 
+    /// Seeds session history with persisted slash commands loaded from disk.
+    pub(crate) fn seed_command_history(&mut self, entries: Vec<String>) {
+        self.input_history = InputHistory::from_entries(entries);
+    }
+
     /// Resets the composer buffer while preserving theme styling and channel placeholder.
     pub(crate) fn clear_composer(&mut self) {
         let target = self.active_channel().map(ChannelEntry::display_target);
@@ -207,6 +214,7 @@ impl AppState {
             self.focus == FocusPane::Composer && self.overlay == Overlay::None,
         );
         self.composer = fresh;
+        self.completion_visibility = CompletionVisibility::Visible;
         self.input_history.reset_navigation();
     }
 

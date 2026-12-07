@@ -65,7 +65,7 @@ Typed directly in the bottom composer:
 | `/join <channel>` | Switch to a channel by name (fuzzy/prefix match within current workspace). |
 | `/msg <user> [text]` | Open an existing DM with `<user>` (and optionally send `[text]` immediately). |
 | `/me <action>` | Send an IRC-style action message (`_<action>_`). |
-| `/ws [name]` | List workspaces or switch to workspace `<name>` (persisted to `config.toml`). |
+| `/ws [name]` | Open the interactive workspace picker or switch directly to workspace `<name>` (persisted to `config.toml`). |
 | `/status [online\|away\|dnd\|offline]` | Open the interactive presence picker or set your kChat presence directly. |
 | `/theme [charm\|tokyo\|retro\|light]` | Open the live-preview theme picker (revert on `Esc`) or switch theme directly (persisted to `config.toml`). |
 | `/clear` | Clear local scrollback view (does not delete server messages). |
@@ -90,9 +90,10 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
 | Messages | `End` / `G` | Jump to latest message |
 | Composer | `Enter` | Send message (or execute `/command`) |
 | Composer | `Shift+Enter` / `Alt+Enter` / `Ctrl+J` | Insert newline (`Ctrl+J` universal fallback) |
-| Composer | `Up` / `Down` | Browse session input/command history (preserves unsent draft) |
-| Composer | `Tab` | Autocomplete `/command` and arguments (or cycle focus when not completing) |
-| Composer / Modals | `Esc` / Outside click | Clear input, dismiss banner, or close/revert active modal |
+| Composer | `Up` / `Down` | Browse prefix-filtered input/command history (preserves unsent draft; slash commands persisted to `<config_dir>/history`) |
+| Composer | `Tab` / `Shift+Tab` | Fuzzy autocomplete `/command` and arguments forward/backward (or cycle focus when not completing) |
+| Composer | `Right` (at end of line) | Accept inline ghost-text completion |
+| Composer / Modals | `Esc` / Outside click | Dismiss banner, hide completion strip, clear input, or close/revert active modal |
 
 ---
 

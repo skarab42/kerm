@@ -6,7 +6,10 @@ use rust_i18n::t;
 use super::{Effect, workspace::open_selected_channel};
 use crate::{
     command::{ParsedInput, SlashCommand, parse_input},
-    state::{AppState, FocusPane, LoadStatus, Overlay, StatusPickerState, ThemePickerState},
+    state::{
+        AppState, FocusPane, LoadStatus, Overlay, StatusPickerState, ThemePickerState,
+        WorkspacePickerState,
+    },
     theme::ThemePreset,
 };
 
@@ -16,18 +19,26 @@ pub(super) fn submit_composer_message(state: &mut AppState) -> Vec<Effect> {
     if trimmed.is_empty() {
         return Vec::new();
     }
+    let parsed = parse_input(trimmed);
+    let save_command = matches!(parsed, ParsedInput::Command(_));
     state.input_history.push(trimmed.to_owned());
     state.clear_composer();
     state.clear_banner();
 
-    match parse_input(trimmed) {
+    let mut effects = match parsed {
         ParsedInput::Message(message) => send_chat_message(state, message),
         ParsedInput::Command(cmd) => execute_slash_command(state, cmd),
         ParsedInput::UnknownCommand(cmd) => {
             state.set_error(t!("cmd.unknown", cmd = cmd.as_str()).into_owned());
             Vec::new()
         }
+    };
+    if save_command {
+        effects.push(Effect::SaveCommandHistory(
+            state.input_history.persistable_commands(),
+        ));
     }
+    effects
 }
 
 fn send_chat_message(state: &mut AppState, message: String) -> Vec<Effect> {
@@ -122,21 +133,14 @@ fn cmd_me(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {
 
 fn cmd_workspace(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {
     let Some(query) = arg else {
-        let list = state
-            .servers
-            .iter()
-            .enumerate()
-            .map(|(idx, srv)| {
-                let marker = if idx == state.active_server_idx {
-                    "*"
-                } else {
-                    ""
-                };
-                format!("{marker}{} ({})", srv.name.as_str(), srv.display_name)
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
-        state.set_info(t!("cmd.ws_list", list = list.as_str()).into_owned());
+        if state.servers.is_empty() {
+            return Vec::new();
+        }
+        let selected = state
+            .active_server_idx
+            .min(state.servers.len().saturating_sub(1));
+        state.overlay = Overlay::WorkspacePicker(WorkspacePickerState { selected });
+        state.sync_composer_focus();
         return Vec::new();
     };
 
@@ -146,18 +150,26 @@ fn cmd_workspace(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {
     };
     let subdomain = target.name.clone();
     let display_name = target.display_name.clone();
+    switch_to_workspace(state, subdomain, &display_name)
+}
+
+pub(super) fn switch_to_workspace(
+    state: &mut AppState,
+    subdomain: kchat_api::Subdomain,
+    display_name: &str,
+) -> Vec<Effect> {
     if state
         .active_server()
         .is_some_and(|active| active.name == subdomain)
     {
-        state.set_info(t!("cmd.ws_already_active", name = display_name.as_str()).into_owned());
+        state.set_info(t!("cmd.ws_already_active", name = display_name).into_owned());
         return Vec::new();
     }
 
     let generation = state.next_workspace_generation();
     state.load_status = LoadStatus::LoadingWorkspace;
     state.clear_local_posts();
-    state.set_info(t!("cmd.ws_switching", name = display_name.as_str()).into_owned());
+    state.set_info(t!("cmd.ws_switching", name = display_name).into_owned());
     vec![Effect::SwitchWorkspace {
         subdomain,
         generation,

@@ -12,6 +12,7 @@ use rust_i18n::t;
 
 use super::sidebar::{UnreadBadge, resolve_unread_badge, truncate_to_width};
 use crate::{
+    command::COMMAND_SPECS,
     format::sanitize_terminal_text,
     state::{AppState, ChannelEntry, Overlay, QuickSwitcherState},
     theme::{Theme, ThemePreset},
@@ -26,6 +27,9 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         Overlay::QuickSwitcher(sw) => render_quick_switcher(frame, area, state, sw),
         Overlay::ThemePicker(picker) => super::theme_picker::render(frame, area, state, *picker),
         Overlay::StatusPicker(picker) => super::status_picker::render(frame, area, state, *picker),
+        Overlay::WorkspacePicker(picker) => {
+            super::workspace_picker::render(frame, area, state, *picker);
+        }
     }
 }
 
@@ -84,33 +88,17 @@ fn help_keybinding_lines(theme: &Theme) -> Vec<Line<'static>> {
 
 fn help_command_lines(theme: &Theme) -> Vec<Line<'static>> {
     let title = t!("help_modal.commands_section");
-    let rows = [
-        ("/join <channel>", t!("help_modal.cmd_join")),
-        ("/msg <user> [text]", t!("help_modal.cmd_msg")),
-        ("/me <action>", t!("help_modal.cmd_me")),
-        ("/ws [name]", t!("help_modal.cmd_ws")),
-        ("/status [state]", t!("help_modal.cmd_status")),
-    ];
-    let mut lines = vec![section_heading(&title, theme)];
-    lines.extend(rows.iter().map(|(lhs, rhs)| help_row(lhs, rhs, theme)));
-    lines.extend(help_utility_command_lines(theme));
-    lines
-}
-
-fn help_utility_command_lines(theme: &Theme) -> Vec<Line<'static>> {
     let available = ThemePreset::available_names();
-    let rows = [
-        (
-            "/theme [preset]",
-            t!("help_modal.cmd_theme", available = available.as_str()),
-        ),
-        ("/clear", t!("help_modal.cmd_clear")),
-        ("/help | /?", t!("help_modal.cmd_help")),
-        ("/quit | /q", t!("help_modal.cmd_quit")),
-    ];
-    rows.iter()
-        .map(|(lhs, rhs)| help_row(lhs, rhs, theme))
-        .collect()
+    let mut lines = vec![section_heading(&title, theme)];
+    lines.extend(COMMAND_SPECS.iter().map(|spec| {
+        let desc = if spec.name == "theme" {
+            t!(spec.help_key, available = available.as_str())
+        } else {
+            t!(spec.help_key)
+        };
+        help_row(spec.usage, &desc, theme)
+    }));
+    lines
 }
 
 fn section_heading(title: &str, theme: &Theme) -> Line<'static> {

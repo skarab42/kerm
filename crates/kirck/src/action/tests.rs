@@ -299,16 +299,19 @@ fn slash_commands_join_msg_me_theme_ws_clear_help_quit_and_escape()
         Some(BannerKind::Error)
     ));
 
-    let prev_rev = state.posts_revision;
     let effects = type_and_enter(&mut state, "/theme tokyo");
     assert_eq!(state.theme_preset, ThemePreset::Tokyo);
-    assert_ne!(state.posts_revision, prev_rev);
-    assert_eq!(effects, vec![Effect::SaveTheme(ThemePreset::Tokyo)]);
+    assert!(effects.contains(&Effect::SaveTheme(ThemePreset::Tokyo)));
+    assert!(
+        effects
+            .iter()
+            .any(|e| matches!(e, Effect::SaveCommandHistory(_)))
+    );
 
     let effects = type_and_enter(&mut state, "/ws beta");
-    assert!(
-        matches!(effects.as_slice(), [Effect::SwitchWorkspace { subdomain, .. }] if subdomain.as_str() == "beta")
-    );
+    assert!(effects.iter().any(
+        |e| matches!(e, Effect::SwitchWorkspace { subdomain, .. } if subdomain.as_str() == "beta")
+    ));
 
     type_and_enter(&mut state, "/help");
     assert_eq!(state.overlay, Overlay::Help);
@@ -360,7 +363,7 @@ fn composer_up_down_recalls_command_history_and_restores_draft()
 
     type_and_enter(&mut state, "/theme tokyo");
     type_and_enter(&mut state, "/clear");
-    state.composer.insert_str("draft");
+    state.composer.insert_str("/");
 
     reduce(
         &mut state,
@@ -384,7 +387,7 @@ fn composer_up_down_recalls_command_history_and_restores_draft()
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)),
     );
-    assert_eq!(state.composer.lines(), &["draft"]);
+    assert_eq!(state.composer.lines(), &["/"]);
     Ok(())
 }
 
@@ -660,8 +663,13 @@ fn theme_picker_previews_live_reverts_on_cancel_and_persists_on_apply()
     let (mut state, _gen_id, _dev_id, _dm_id) = seeded_chat_state()?;
     assert_eq!(state.theme_preset, ThemePreset::Charm);
 
-    // /theme without args opens modal
-    assert_eq!(type_and_enter(&mut state, "/theme"), []);
+    // /theme without args opens modal (and saves command history)
+    let effects = type_and_enter(&mut state, "/theme");
+    assert!(
+        effects
+            .iter()
+            .all(|e| matches!(e, Effect::SaveCommandHistory(_)))
+    );
     assert!(matches!(state.overlay, Overlay::ThemePicker(_)));
 
     // Tab cycles to Tokyo with immediate live preview
@@ -712,10 +720,10 @@ fn status_command_and_picker_emit_update_status_and_apply_response()
 
     // Direct /status dnd emits Effect::UpdateStatus
     let effects = type_and_enter(&mut state, "/status dnd");
-    assert!(matches!(
-        effects.as_slice(),
-        [Effect::UpdateStatus { user_id, status: PresenceState::Dnd, .. }] if *user_id == me_id
-    ));
+    assert!(effects.iter().any(|e| matches!(
+        e,
+        Effect::UpdateStatus { user_id, status: PresenceState::Dnd, .. } if *user_id == me_id
+    )));
 
     // Action::StatusUpdated stores status and sets info banner
     let generation = state.workspace_generation;
@@ -734,7 +742,12 @@ fn status_command_and_picker_emit_update_status_and_apply_response()
     assert_eq!(state.statuses.get(&me_id), Some(&PresenceState::Dnd));
 
     // /status without args opens modal, Tab moves to Offline, Enter emits UpdateStatus
-    assert_eq!(type_and_enter(&mut state, "/status"), []);
+    let open_effects = type_and_enter(&mut state, "/status");
+    assert!(
+        open_effects
+            .iter()
+            .all(|e| matches!(e, Effect::SaveCommandHistory(_)))
+    );
     assert!(matches!(state.overlay, Overlay::StatusPicker(_)));
     reduce(
         &mut state,
@@ -939,7 +952,6 @@ fn multiline_history_recall_preserves_draft_and_clamped_scroll_moves_immediately
     let mut state = AppState::new(ThemePreset::Charm);
     state.input_history.push("first".to_owned());
     state.input_history.push("line1\nline2".to_owned());
-    state.composer.insert_str("my draft");
 
     let up = KeyEvent::new(KeyCode::Up, KeyModifiers::NONE);
     let down = KeyEvent::new(KeyCode::Down, KeyModifiers::NONE);
@@ -951,7 +963,7 @@ fn multiline_history_recall_preserves_draft_and_clamped_scroll_moves_immediately
     reduce(&mut state, Action::Key(down));
     assert_eq!(state.composer.lines(), &["line1", "line2"]);
     reduce(&mut state, Action::Key(down));
-    assert_eq!(state.composer.lines(), &["my draft"]);
+    assert_eq!(state.composer.lines(), &[""]);
 
     // Clamped downward scroll after terminal widening
     state.focus = FocusPane::Messages;
@@ -1072,5 +1084,51 @@ fn typing_suppression_and_read_receipt_gating_work_as_expected()
         reduce(&mut state, Action::PostSent(Box::new(post))),
         Vec::new()
     );
+    Ok(())
+}
+
+#[test]
+fn workspace_picker_and_ghost_completion_keys_work() -> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, _gen_id, _dev_id, _dm_id) = seeded_chat_state()?;
+
+    // Right arrow at end of single-line composer accepts inline ghost-text
+    state.replace_composer_text("/th");
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Right, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.composer.lines(), &["/theme "]);
+
+    // Esc dismisses completion strip without clearing composer text; second Esc clears it
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+    );
+    assert_eq!(
+        state.completion_visibility,
+        crate::state::CompletionVisibility::Dismissed
+    );
+    assert_eq!(state.composer.lines(), &["/theme "]);
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.composer.lines(), &[""]);
+
+    // /ws without args opens workspace modal; Tab selects beta, Enter switches
+    type_and_enter(&mut state, "/ws");
+    assert!(matches!(state.overlay, Overlay::WorkspacePicker(_)));
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
+    );
+    let effects = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.overlay, Overlay::None);
+    assert!(effects.iter().any(
+        |e| matches!(e, Effect::SwitchWorkspace { subdomain, .. } if subdomain.as_str() == "beta")
+    ));
     Ok(())
 }

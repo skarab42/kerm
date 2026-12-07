@@ -91,6 +91,7 @@ fn dispatch_one_effect(
             generation,
         } => handle_switch_workspace(ctx, &subdomain, generation),
         Effect::SaveTheme(preset) => handle_save_theme(ctx, preset),
+        Effect::SaveCommandHistory(commands) => handle_save_command_history(ctx, &commands),
         Effect::UpdateStatus {
             generation,
             subdomain,
@@ -123,6 +124,12 @@ fn spawn_update_status(
         };
         let _ = tx.send(action).await;
     });
+}
+
+fn handle_save_command_history(ctx: &RuntimeContext, commands: &[String]) {
+    if let Err(err) = ctx.store.save_command_history(commands) {
+        warn!("failed to persist command history: {err}");
+    }
 }
 
 fn dispatch_api_effect(

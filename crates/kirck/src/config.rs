@@ -72,6 +72,40 @@ impl ConfigStore {
         self.dir.join(".env")
     }
 
+    /// Returns the path to `<config_dir>/history` (persisted slash commands only).
+    #[must_use]
+    pub(crate) fn history_path(&self) -> PathBuf {
+        self.dir.join("history")
+    }
+
+    /// Loads persisted slash commands from `<config_dir>/history`, returning empty on error.
+    #[must_use]
+    pub(crate) fn load_command_history(&self) -> Vec<String> {
+        let Ok(raw) = fs::read_to_string(self.history_path()) else {
+            return Vec::new();
+        };
+        raw.lines()
+            .map(str::trim)
+            .filter(|line| line.starts_with('/') && !line.starts_with("//"))
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// Persists slash-command history to `<config_dir>/history` (`0600` on Unix).
+    pub(crate) fn save_command_history(&self, commands: &[String]) -> Result<()> {
+        if !self.allow_secret_persistence {
+            return Ok(());
+        }
+        fs::create_dir_all(&self.dir)?;
+        restrict_dir_permissions(&self.dir)?;
+        let content = if commands.is_empty() {
+            String::new()
+        } else {
+            format!("{}\n", commands.join("\n"))
+        };
+        write_secret_file(&self.history_path(), &content)
+    }
+
     /// Loads `config.toml` if present, returning [`UserConfig::default`] otherwise.
     #[must_use]
     pub(crate) fn load_config(&self) -> UserConfig {

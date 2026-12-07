@@ -127,6 +127,9 @@ current = "current"
 [status_picker]
 title = "Status"
 
+[workspace_picker]
+title = "Workspace"
+
 [error]
 unexpected = "Unable to complete request — see kirck.log for details."
 decode = "Unexpected response from kChat — see kirck.log for details."

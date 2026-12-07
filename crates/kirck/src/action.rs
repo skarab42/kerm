@@ -165,6 +165,7 @@ pub(crate) enum Effect {
         generation: u64,
     },
     SaveTheme(ThemePreset),
+    SaveCommandHistory(Vec<String>),
     UpdateStatus {
         generation: u64,
         subdomain: Subdomain,

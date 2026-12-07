@@ -4,7 +4,11 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kchat_api::{BearerToken, models::user::PresenceState};
 use rust_i18n::t;
 
-use super::{Effect, commands::emit_status_update, workspace::open_selected_channel};
+use super::{
+    Effect,
+    commands::{emit_status_update, switch_to_workspace},
+    workspace::open_selected_channel,
+};
 use crate::{
     state::{AppState, FocusPane, OnboardingState, Overlay, Screen},
     theme::ThemePreset,
@@ -22,8 +26,67 @@ pub(super) fn handle_overlay_key(state: &mut AppState, key: KeyEvent) -> Vec<Eff
         Overlay::QuickSwitcher(_) => handle_switcher_key(state, key),
         Overlay::ThemePicker(_) => handle_theme_picker_key(state, key),
         Overlay::StatusPicker(_) => handle_status_picker_key(state, key),
+        Overlay::WorkspacePicker(_) => handle_workspace_picker_key(state, key),
         Overlay::None => Vec::new(),
     }
+}
+
+fn handle_workspace_picker_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+    match key.code {
+        KeyCode::Esc | KeyCode::Char('q') => {
+            state.overlay = Overlay::None;
+            state.sync_composer_focus();
+            Vec::new()
+        }
+        KeyCode::Enter => confirm_workspace_picker(state),
+        KeyCode::Tab | KeyCode::Down | KeyCode::Char('j') => {
+            move_workspace_picker(state, 1);
+            Vec::new()
+        }
+        KeyCode::BackTab | KeyCode::Up | KeyCode::Char('k') => {
+            move_workspace_picker(state, -1);
+            Vec::new()
+        }
+        KeyCode::Char('n') if ctrl => {
+            move_workspace_picker(state, 1);
+            Vec::new()
+        }
+        KeyCode::Char('p') if ctrl => {
+            move_workspace_picker(state, -1);
+            Vec::new()
+        }
+        _ => Vec::new(),
+    }
+}
+
+pub(super) fn move_workspace_picker(state: &mut AppState, delta: isize) {
+    let Overlay::WorkspacePicker(mut picker) = state.overlay else {
+        return;
+    };
+    let count = state.servers.len();
+    if count == 0 {
+        return;
+    }
+    let next = (picker.selected.cast_signed() + delta).rem_euclid(count.cast_signed());
+    if let Ok(idx) = usize::try_from(next) {
+        picker.selected = idx;
+        state.overlay = Overlay::WorkspacePicker(picker);
+    }
+}
+
+pub(super) fn confirm_workspace_picker(state: &mut AppState) -> Vec<Effect> {
+    let Overlay::WorkspacePicker(picker) = state.overlay else {
+        return Vec::new();
+    };
+    state.overlay = Overlay::None;
+    state.sync_composer_focus();
+    let Some(server) = state.servers.get(picker.selected) else {
+        return Vec::new();
+    };
+    let subdomain = server.name.clone();
+    let display_name = server.display_name.clone();
+    switch_to_workspace(state, subdomain, &display_name)
 }
 
 fn handle_status_picker_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
@@ -218,7 +281,11 @@ fn confirm_switcher_selection(state: &mut AppState) -> Vec<Effect> {
             let entries = state.filtered_switcher_entries(&sw.query);
             entries.get(sw.selected).map(|entry| entry.channel.id)
         }
-        Overlay::Help | Overlay::ThemePicker(_) | Overlay::StatusPicker(_) | Overlay::None => None,
+        Overlay::Help
+        | Overlay::ThemePicker(_)
+        | Overlay::StatusPicker(_)
+        | Overlay::WorkspacePicker(_)
+        | Overlay::None => None,
     };
     state.overlay = Overlay::None;
     let Some(channel_id) = target_id else {
