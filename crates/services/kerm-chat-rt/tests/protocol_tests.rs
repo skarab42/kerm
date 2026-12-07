@@ -1,4 +1,4 @@
-//! Deterministic protocol, event-classification, and backoff tests for `kchat-realtime`.
+//! Deterministic protocol, event-classification, and backoff tests for `kerm-chat-rt`.
 
 use std::time::Duration;
 

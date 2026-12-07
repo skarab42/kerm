@@ -1,4 +1,4 @@
-//! Deterministic wire-format fixture tests for `kchat-api` domain models and PHP quirks.
+//! Deterministic wire-format fixture tests for `kerm-chat-api` domain models and PHP quirks.
 
 use kerm_chat_api::models::{
     broadcast::BroadcastAuth,

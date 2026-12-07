@@ -92,18 +92,18 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
 | Messages | `PageUp`/`PageDown` | Scroll by full viewport page (auto-prefetches older posts via `before` cursor near top) |
 | Messages | Mouse wheel | Scroll history line-by-line (3 lines per notch) |
 | Messages | `End` / `G` | Jump to latest message and clear selection |
-| Messages | `Left`/`h` or `Right`/`l` | Jump focus directly to Sidebar (`Left`/`h`) or open Thread (`Right`/`l`) |
+| Messages | `Left`/`h` or `Right`/`l` | Jump focus directly to Sidebar (`Left`/`h`) or an already-open Thread (`Right`/`l`) |
 | Messages | `Enter` / `t` | Open thread for selected message (adaptive split `>= 110` cols or dedicated view `< 110` cols) and focus thread composer |
 | Messages | `e` | Edit selected own message in the composer (`PUT /api/v4/posts/:id/patch`) |
 | Messages | `d` | Delete selected own message (with confirmation modal) |
 | Messages | `r` | Open filterable emoji reaction picker to toggle reactions on the selected message |
-| Messages | `v` / `o` / `s` | Preview media/text/OpenGraph thumbnail in-TUI (`v`), open file or link in OS app (`o`), or save file to Downloads (`s`) |
+| Messages | `v` / `o` / `s` | Preview media/text/OpenGraph thumbnail in-TUI (`v`), open non-executable file or link in OS app (`o`), or save file to Downloads (`s`) |
 | Messages | `Esc` | Clear message selection |
 | Composer | `Enter` | Send message, save active edit, or execute `/command` |
 | Composer | `Ctrl+E` | Edit your latest message in the active channel |
 | Composer | `Ctrl+V` / Drag & Drop | Paste an image from the OS clipboard or drop a local file to queue an attachment (`Esc` removes, `Enter` uploads & sends) |
 | Composer | `Shift+Enter` / `Alt+Enter` / `Ctrl+J` | Insert newline (`Ctrl+J` universal fallback) |
-| Composer | `Up` / `Down` | Browse prefix-filtered input/command history (preserves unsent draft; slash commands persisted to `<config_dir>/history`) |
+| Composer | `Up` / `Down` | Browse prefix-filtered input/command history (preserves unsent draft; slash commands persisted to `<config_dir>/kerm/chat-history`) |
 | Composer | `Tab` / `Shift+Tab` | Fuzzy autocomplete `/command` and arguments forward/backward (or cycle focus when not completing) |
 | Composer | `Right` (at end of line) | Accept inline ghost-text completion |
 | Thread | `Enter` (in composer) | Send reply in thread (`root_id`) or save active in-thread edit; `Shift+Enter` / `Alt+Enter` / `Ctrl+J` inserts newline |
@@ -128,6 +128,7 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
   - `--workspace <subdomain>`: Pre-select initial workspace.
   - `--theme <charm|tokyo|retro|light>`: Select built-in UI theme (default `charm`).
   - `--lang <en|fr>`: Override auto-detected OS UI language (defaults to OS locale via `sys-locale`, fallback `en`).
-  - `--log-file <path>`: Override debug log path (defaults to OS cache/temp dir).
+  - `--log-file <path>`: Override debug log path (defaults to `<data_dir>/kerm-chat.log` in the OS local data directory).
   - `--log-level <level>`: `error` | `warn` | `info` | `debug` (default `info`).
+- **Graphics protocol override (`KERM_GRAPHICS`):** Auto-detects Kitty / Sixel / half-block rendering for in-TUI image previews; override with `KERM_GRAPHICS=kitty|sixel|halfblocks|off|none`.
 - **Read receipts:** Send `POST /api/v4/channels/members/me/view` when opening a channel or receiving a new message while scrolled to the bottom of the active channel (deduplicated per channel/latest post).
