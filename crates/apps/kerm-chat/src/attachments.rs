@@ -104,7 +104,13 @@ pub(crate) fn parse_dropped_file_path(raw: &str) -> Option<PathBuf> {
     }
 
     let unquoted = strip_matching_quotes(trimmed);
-    let candidate = strip_file_uri(unquoted).unwrap_or_else(|| {
+    let from_uri = strip_file_uri(unquoted);
+    let is_explicit_path =
+        from_uri.is_some() || is_windows_path(unquoted) || unquoted.contains(['/', '\\']);
+    if !is_explicit_path {
+        return None;
+    }
+    let candidate = from_uri.unwrap_or_else(|| {
         if is_windows_path(unquoted) {
             unquoted.to_owned()
         } else {
@@ -214,6 +220,8 @@ mod tests {
 
         assert_eq!(parse_dropped_file_path("line1\nline2"), None);
         assert_eq!(parse_dropped_file_path("not_a_real_file_xyz_12345"), None);
+        // Bare filenames in CWD must not be intercepted as dropped file paths.
+        assert_eq!(parse_dropped_file_path("Cargo.toml"), None);
 
         let _ = std::fs::remove_file(&file_path);
     }

@@ -25,7 +25,9 @@ pub(super) fn submit_composer_message(state: &mut AppState) -> Vec<Effect> {
     if trimmed.is_empty() && state.pending_attachments.is_empty() {
         return Vec::new();
     }
-    if let Some(editing) = state.editing_post.take() {
+    if state.editing_post.as_ref().is_some_and(|e| !e.in_thread)
+        && let Some(editing) = state.editing_post.take()
+    {
         return submit_composer_edit(state, editing, trimmed);
     }
     if trimmed.is_empty() {

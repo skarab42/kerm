@@ -4,6 +4,7 @@ mod api_tasks;
 mod effects;
 mod hd_preview;
 mod media_tasks;
+mod mutation_tasks;
 mod render_fix;
 #[cfg(test)]
 mod tests;
@@ -410,6 +411,7 @@ fn load_error_to_action(
 ) -> Action {
     if err.is_unauthorized {
         Action::AuthFailed {
+            generation,
             reason: err.message,
             env_path_display,
         }

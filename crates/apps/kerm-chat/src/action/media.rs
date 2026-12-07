@@ -55,6 +55,7 @@ fn open_file_preview(
     state.overlay = Overlay::MediaPreview(Box::new(preview));
     state.sync_composer_focus();
     vec![Effect::LoadMediaPreview {
+        generation: state.workspace_generation,
         request_id,
         subdomain,
         source: PreviewSource::Attachment {
@@ -85,6 +86,7 @@ fn open_embed_preview(
     state.overlay = Overlay::MediaPreview(Box::new(preview));
     state.sync_composer_focus();
     vec![Effect::LoadMediaPreview {
+        generation: state.workspace_generation,
         request_id,
         subdomain,
         source: PreviewSource::ExternalImage { url: img_url },

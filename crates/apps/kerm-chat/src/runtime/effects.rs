@@ -1,8 +1,8 @@
-//! TEA effect dispatcher and Pusher real-time session lifecycle helpers.
+//! Exhaustive TEA effect dispatcher and Pusher real-time session lifecycle helpers.
 
 use std::collections::HashSet;
 
-use kerm_chat_api::{Subdomain, models::user::PresenceState};
+use kerm_chat_api::Subdomain;
 use kerm_chat_rt::{PusherConfig, RealtimeCommand, WorkspaceSubscription, run_session};
 use kerm_tui::ThemePreset;
 use tokio::sync::mpsc;
@@ -17,17 +17,20 @@ use super::{
         spawn_mark_viewed, spawn_open_url, spawn_read_clipboard_image, spawn_refresh_channels,
         spawn_refresh_statuses, spawn_send_message, spawn_send_message_with_attachments,
     },
-    load_error_to_action,
     media_tasks::spawn_load_media_preview,
+    mutation_tasks::{
+        ReactionParams, spawn_add_reaction, spawn_clear_custom_status, spawn_delete_post,
+        spawn_edit_post, spawn_remove_reaction, spawn_set_custom_status, spawn_update_status,
+    },
     spawn_workspace_load,
-    thread_tasks::dispatch_thread_effect,
+    thread_tasks::{
+        ThreadLoadParams, ThreadReplyParams, spawn_load_thread, spawn_mark_thread_read,
+        spawn_send_thread_reply,
+    },
 };
 use crate::{
     action::{Action, Effect},
-    loader::{
-        SendAttachmentsParams, add_reaction, clear_my_custom_status, delete_post, edit_post,
-        remove_reaction, set_my_custom_status, update_my_status,
-    },
+    loader::SendAttachmentsParams,
     state::AppState,
 };
 
@@ -55,6 +58,10 @@ pub(super) fn dispatch_effects(ctx: &mut RuntimeContext, state: &AppState, effec
     }
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "single exhaustive match on Effect guarantees compile-time coverage of every variant"
+)]
 fn dispatch_one_effect(
     ctx: &mut RuntimeContext,
     effect: Effect,
@@ -66,9 +73,7 @@ fn dispatch_one_effect(
             token,
             save_token,
             generation,
-        } => {
-            handle_connect_effect(ctx, token, save_token, generation);
-        }
+        } => handle_connect_effect(ctx, token, save_token, generation),
         Effect::StartRealtime {
             generation,
             subscription,
@@ -101,15 +106,6 @@ fn dispatch_one_effect(
         Effect::SaveTheme(preset) => handle_save_theme(ctx, preset),
         Effect::SaveCommandHistory(commands) => handle_save_command_history(ctx, &commands),
         Effect::SaveCollapsedSections(sections) => handle_save_collapsed_sections(ctx, sections),
-        Effect::UpdateStatus { .. }
-        | Effect::SetCustomStatus { .. }
-        | Effect::ClearCustomStatus { .. } => dispatch_status_effect(ctx, effect),
-        other => dispatch_api_effect(ctx, other, me_id, known_users),
-    }
-}
-
-fn dispatch_status_effect(ctx: &RuntimeContext, effect: Effect) {
-    match effect {
         Effect::UpdateStatus {
             generation,
             subdomain,
@@ -125,193 +121,131 @@ fn dispatch_status_effect(ctx: &RuntimeContext, effect: Effect) {
             generation,
             subdomain,
         } => spawn_clear_custom_status(ctx, generation, subdomain),
-        _ => {}
-    }
-}
-
-fn spawn_update_status(
-    ctx: &RuntimeContext,
-    generation: u64,
-    subdomain: Subdomain,
-    user_id: Uuid,
-    status: PresenceState,
-) {
-    let Some(api) = ctx.api.clone() else {
-        return;
-    };
-    let tx = ctx.tx.clone();
-    let env_display = ctx.store.env_path().display().to_string();
-    tokio::spawn(async move {
-        let action = match update_my_status(&api, &subdomain, user_id, status).await {
-            Ok(updated) => Action::StatusUpdated {
+        Effect::LoadChannelPosts {
+            generation,
+            subdomain,
+            channel_id,
+            request_id,
+            reset_scroll,
+        } => spawn_load_posts(
+            ctx,
+            PostLoadParams {
                 generation,
-                status: updated,
-            },
-            Err(err) => load_error_to_action(err, env_display, generation, None, None),
-        };
-        let _ = tx.send(action).await;
-    });
-}
-
-fn spawn_set_custom_status(
-    ctx: &RuntimeContext,
-    generation: u64,
-    subdomain: Subdomain,
-    status: kerm_chat_api::models::user::CustomStatus,
-) {
-    let Some(api) = ctx.api.clone() else {
-        return;
-    };
-    let tx = ctx.tx.clone();
-    let env_display = ctx.store.env_path().display().to_string();
-    tokio::spawn(async move {
-        let action = match set_my_custom_status(&api, &subdomain, &status).await {
-            Ok(()) => Action::CustomStatusUpdated {
-                generation,
-                status: Some(status),
-            },
-            Err(err) => load_error_to_action(err, env_display, generation, None, None),
-        };
-        let _ = tx.send(action).await;
-    });
-}
-
-fn spawn_clear_custom_status(ctx: &RuntimeContext, generation: u64, subdomain: Subdomain) {
-    let Some(api) = ctx.api.clone() else {
-        return;
-    };
-    let tx = ctx.tx.clone();
-    let env_display = ctx.store.env_path().display().to_string();
-    tokio::spawn(async move {
-        let action = match clear_my_custom_status(&api, &subdomain).await {
-            Ok(()) => Action::CustomStatusUpdated {
-                generation,
-                status: None,
-            },
-            Err(err) => load_error_to_action(err, env_display, generation, None, None),
-        };
-        let _ = tx.send(action).await;
-    });
-}
-
-fn handle_save_command_history(ctx: &RuntimeContext, commands: &[String]) {
-    if let Err(err) = ctx.store.save_command_history(commands) {
-        warn!("failed to persist command history: {err}");
-    }
-}
-
-fn handle_save_collapsed_sections(ctx: &mut RuntimeContext, sections: Vec<String>) {
-    ctx.user_config.collapsed_sections = sections;
-    if let Err(err) = ctx.store.save_config(&ctx.user_config) {
-        warn!(error = %err, "failed to persist collapsed sidebar sections to config.toml");
-    }
-}
-
-fn spawn_edit_post(
-    ctx: &RuntimeContext,
-    generation: u64,
-    subdomain: Subdomain,
-    post_id: Uuid,
-    message: String,
-) {
-    let Some(api) = ctx.api.clone() else {
-        return;
-    };
-    let tx = ctx.tx.clone();
-    let env_display = ctx.store.env_path().display().to_string();
-    tokio::spawn(async move {
-        let action = match edit_post(&api, &subdomain, post_id, message).await {
-            Ok(post) => Action::PostUpdated(Box::new(post)),
-            Err(err) => load_error_to_action(err, env_display, generation, None, None),
-        };
-        let _ = tx.send(action).await;
-    });
-}
-
-fn spawn_delete_post(
-    ctx: &RuntimeContext,
-    generation: u64,
-    subdomain: Subdomain,
-    channel_id: Uuid,
-    post_id: Uuid,
-) {
-    let Some(api) = ctx.api.clone() else {
-        return;
-    };
-    let tx = ctx.tx.clone();
-    let env_display = ctx.store.env_path().display().to_string();
-    tokio::spawn(async move {
-        let action = match delete_post(&api, &subdomain, post_id).await {
-            Ok(()) => Action::PostDeleted {
+                subdomain,
                 channel_id,
-                post_id,
+                request_id,
+                reset_scroll,
             },
-            Err(err) => load_error_to_action(err, env_display, generation, Some(channel_id), None),
-        };
-        let _ = tx.send(action).await;
-    });
-}
-
-fn dispatch_api_effect(
-    ctx: &RuntimeContext,
-    effect: Effect,
-    me_id: Option<Uuid>,
-    known_users: &HashSet<Uuid>,
-) {
-    match effect {
-        Effect::LoadChannelPosts { .. } | Effect::LoadOlderPosts { .. } => {
-            dispatch_post_effect(ctx, effect, known_users);
-        }
-        Effect::LoadPostThread { .. }
-        | Effect::SendThreadReply { .. }
-        | Effect::MarkThreadRead { .. } => dispatch_thread_effect(ctx, effect, known_users),
-        Effect::EditPost { .. }
-        | Effect::DeletePost { .. }
-        | Effect::AddReaction { .. }
-        | Effect::RemoveReaction { .. } => dispatch_post_mutation_effect(ctx, effect),
+            known_users,
+        ),
+        Effect::LoadOlderPosts {
+            generation,
+            subdomain,
+            channel_id,
+            before,
+            request_id,
+        } => spawn_load_older_posts(
+            ctx,
+            OlderPostsParams {
+                generation,
+                subdomain,
+                channel_id,
+                before,
+                request_id,
+            },
+            known_users,
+        ),
+        Effect::LoadPostThread {
+            generation,
+            subdomain,
+            channel_id,
+            root_post_id,
+            from_post,
+            request_id,
+        } => spawn_load_thread(
+            ctx,
+            ThreadLoadParams {
+                generation,
+                subdomain,
+                channel_id,
+                root_post_id,
+                from_post,
+                request_id,
+            },
+            known_users,
+        ),
+        Effect::SendThreadReply {
+            generation,
+            subdomain,
+            channel_id,
+            root_post_id,
+            message,
+        } => spawn_send_thread_reply(
+            ctx,
+            ThreadReplyParams {
+                generation,
+                subdomain,
+                channel_id,
+                root_post_id,
+                message,
+            },
+        ),
+        Effect::MarkThreadRead {
+            subdomain,
+            team_id,
+            thread_id,
+            timestamp_ms,
+        } => spawn_mark_thread_read(ctx, subdomain, team_id, thread_id, timestamp_ms),
+        Effect::EditPost {
+            generation,
+            subdomain,
+            post_id,
+            message,
+        } => spawn_edit_post(ctx, generation, subdomain, post_id, message),
+        Effect::DeletePost {
+            generation,
+            subdomain,
+            channel_id,
+            post_id,
+        } => spawn_delete_post(ctx, generation, subdomain, channel_id, post_id),
+        Effect::AddReaction {
+            generation,
+            subdomain,
+            user_id,
+            post_id,
+            emoji_name,
+        } => spawn_add_reaction(
+            ctx,
+            ReactionParams {
+                generation,
+                subdomain,
+                user_id,
+                post_id,
+                emoji_name,
+            },
+        ),
+        Effect::RemoveReaction {
+            generation,
+            subdomain,
+            user_id,
+            post_id,
+            emoji_name,
+        } => spawn_remove_reaction(
+            ctx,
+            ReactionParams {
+                generation,
+                subdomain,
+                user_id,
+                post_id,
+                emoji_name,
+            },
+        ),
         Effect::SendMessage {
             generation,
             subdomain,
             channel_id,
             message,
         } => spawn_send_message(ctx, generation, subdomain, channel_id, message),
-        Effect::SendMessageWithAttachments { .. }
-        | Effect::ReadClipboardImage { .. }
-        | Effect::DownloadAttachment { .. }
-        | Effect::OpenUrl(_)
-        | Effect::LoadMediaPreview { .. } => {
-            dispatch_attachment_effect(ctx, effect);
-        }
-        Effect::RefreshChannels {
-            generation,
-            subdomain,
-            team_id,
-        } => spawn_refresh_channels(
-            ctx,
-            RefreshChannelsParams {
-                generation,
-                subdomain,
-                team_id,
-                me_id,
-            },
-            known_users,
-        ),
-        Effect::RefreshStatuses {
-            generation,
-            subdomain,
-            user_ids,
-        } => spawn_refresh_statuses(ctx, generation, subdomain, user_ids),
-        Effect::MarkChannelViewed {
-            subdomain,
-            channel_id,
-            post_id,
-        } => spawn_mark_viewed(ctx, subdomain, channel_id, post_id),
-        _ => {}
-    }
-}
-
-fn dispatch_attachment_effect(ctx: &RuntimeContext, effect: Effect) {
-    match effect {
         Effect::SendMessageWithAttachments {
             generation,
             subdomain,
@@ -349,113 +283,49 @@ fn dispatch_attachment_effect(ctx: &RuntimeContext, effect: Effect) {
         ),
         Effect::OpenUrl(url) => spawn_open_url(ctx, url),
         Effect::LoadMediaPreview {
+            generation,
             request_id,
             subdomain,
             source,
-        } => spawn_load_media_preview(ctx, request_id, subdomain, source),
-        _ => {}
-    }
-}
-
-fn dispatch_post_mutation_effect(ctx: &RuntimeContext, effect: Effect) {
-    match effect {
-        Effect::EditPost {
+        } => spawn_load_media_preview(ctx, generation, request_id, subdomain, source),
+        Effect::RefreshChannels {
             generation,
             subdomain,
-            post_id,
-            message,
-        } => spawn_edit_post(ctx, generation, subdomain, post_id, message),
-        Effect::DeletePost {
-            generation,
-            subdomain,
-            channel_id,
-            post_id,
-        } => spawn_delete_post(ctx, generation, subdomain, channel_id, post_id),
-        other => dispatch_reaction_effect(ctx, other),
-    }
-}
-
-fn dispatch_reaction_effect(ctx: &RuntimeContext, effect: Effect) {
-    let Some(api) = ctx.api.clone() else {
-        return;
-    };
-    let tx = ctx.tx.clone();
-    let env_display = ctx.store.env_path().display().to_string();
-    match effect {
-        Effect::AddReaction {
-            generation,
-            subdomain,
-            user_id,
-            post_id,
-            emoji_name,
-        } => {
-            tokio::spawn(async move {
-                let action =
-                    match add_reaction(&api, &subdomain, user_id, post_id, emoji_name).await {
-                        Ok(reaction) => Action::ReactionAdded(reaction),
-                        Err(err) => load_error_to_action(err, env_display, generation, None, None),
-                    };
-                let _ = tx.send(action).await;
-            });
-        }
-        Effect::RemoveReaction {
-            generation,
-            subdomain,
-            user_id,
-            post_id,
-            emoji_name,
-        } => {
-            tokio::spawn(async move {
-                let action = match remove_reaction(&api, &subdomain, post_id, &emoji_name).await {
-                    Ok(()) => Action::ReactionRemoved {
-                        post_id,
-                        user_id,
-                        emoji_name,
-                    },
-                    Err(err) => load_error_to_action(err, env_display, generation, None, None),
-                };
-                let _ = tx.send(action).await;
-            });
-        }
-        _ => {}
-    }
-}
-
-fn dispatch_post_effect(ctx: &RuntimeContext, effect: Effect, known_users: &HashSet<Uuid>) {
-    match effect {
-        Effect::LoadChannelPosts {
-            generation,
-            subdomain,
-            channel_id,
-            request_id,
-            reset_scroll,
-        } => spawn_load_posts(
+            team_id,
+        } => spawn_refresh_channels(
             ctx,
-            PostLoadParams {
+            RefreshChannelsParams {
                 generation,
                 subdomain,
-                channel_id,
-                request_id,
-                reset_scroll,
+                team_id,
+                me_id,
             },
             known_users,
         ),
-        Effect::LoadOlderPosts {
+        Effect::RefreshStatuses {
+            generation,
+            subdomain,
+            user_ids,
+        } => spawn_refresh_statuses(ctx, generation, subdomain, user_ids),
+        Effect::MarkChannelViewed {
+            generation,
             subdomain,
             channel_id,
-            before,
-            request_id,
-        } => spawn_load_older_posts(
-            ctx,
-            OlderPostsParams {
-                subdomain,
-                channel_id,
-                before,
-                request_id,
-            },
-            known_users,
-        ),
-        _ => {}
+            post_id,
+        } => spawn_mark_viewed(ctx, generation, subdomain, channel_id, post_id),
+    }
+}
+
+fn handle_save_command_history(ctx: &RuntimeContext, commands: &[String]) {
+    if let Err(err) = ctx.store.save_command_history(commands) {
+        warn!("failed to persist command history: {err}");
+    }
+}
+
+fn handle_save_collapsed_sections(ctx: &mut RuntimeContext, sections: Vec<String>) {
+    ctx.user_config.collapsed_sections = sections;
+    if let Err(err) = ctx.store.save_config(&ctx.user_config) {
+        warn!(error = %err, "failed to persist collapsed sidebar sections to config.toml");
     }
 }
 

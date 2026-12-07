@@ -556,6 +556,7 @@ pub(super) fn maybe_prefetch_older_posts(state: &mut AppState) -> Vec<Effect> {
     let request_id = state.next_older_posts_request_id();
 
     vec![Effect::LoadOlderPosts {
+        generation: state.workspace_generation,
         subdomain,
         channel_id,
         before,

@@ -238,15 +238,19 @@ pub(crate) fn ghost_suffix(current: &str, candidates: &[SlashCompletion]) -> Opt
         return None;
     }
     let first = candidates.first()?;
-    let lower_cur = current.to_lowercase();
-    let lower_ins = first.insert.to_lowercase();
-    if lower_ins.starts_with(&lower_cur) && first.insert.len() > current.len() {
-        let suffix = &first.insert[current.len()..];
-        let trimmed = suffix.trim_end();
-        (!trimmed.is_empty()).then(|| trimmed.to_owned())
-    } else {
-        None
+    let mut ins_chars = first.insert.char_indices();
+    for cur_ch in current.chars() {
+        let (_, ins_ch) = ins_chars.next()?;
+        if !cur_ch.to_lowercase().eq(ins_ch.to_lowercase()) {
+            return None;
+        }
     }
+    let byte_offset = ins_chars.next().map_or(first.insert.len(), |(idx, _)| idx);
+    if byte_offset >= first.insert.len() {
+        return None;
+    }
+    let trimmed = first.insert[byte_offset..].trim_end();
+    (!trimmed.is_empty()).then(|| trimmed.to_owned())
 }
 
 /// Picks the next completion to insert when the user presses `Tab`.
@@ -488,5 +492,15 @@ mod tests {
         assert_eq!(themes.len(), kerm_tui::ThemePreset::ALL.len());
         let last = prev_completion(&themes[0].insert, &themes);
         assert_eq!(last, themes.last().map(|c| c.insert.as_str()));
+
+        // U+212A (3 bytes) folds to 'k' (1 byte); must not panic on multi-byte suffix.
+        let unicode_candidates = [super::SlashCompletion {
+            label: "#k🦀".to_owned(),
+            insert: "/join k🦀".to_owned(),
+        }];
+        assert_eq!(
+            ghost_suffix("/join \u{212A}", &unicode_candidates),
+            Some("🦀".to_owned())
+        );
     }
 }

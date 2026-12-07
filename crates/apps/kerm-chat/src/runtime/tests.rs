@@ -150,7 +150,7 @@ async fn background_tasks_route_401_unauthorized_to_auth_failed()
     let act2 = timeout(Duration::from_secs(2), rx.recv()).await?;
     assert!(matches!(act2, Some(Action::AuthFailed { .. })));
 
-    spawn_mark_viewed(&ctx, sub, ch_id, post_id);
+    spawn_mark_viewed(&ctx, 1, sub, ch_id, post_id);
     let act3 = timeout(Duration::from_secs(2), rx.recv()).await?;
     let act4 = timeout(Duration::from_secs(2), rx.recv()).await?;
     assert!(matches!(act3, Some(Action::MarkViewedFailed { .. })));
@@ -236,5 +236,50 @@ fn collect_chat_line_tails_preserves_rendered_header_and_messages_inside_draw()
         "header tail must start past '# General', got {header_tail:?} (rect.x={})",
         rect.x
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn dispatch_effects_routes_thread_media_and_watch_channel()
+-> Result<(), Box<dyn std::error::Error>> {
+    let resp = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 18\r\n\r\nhello preview text";
+    let (url, _hits) = spawn_counting_http_server(resp, Duration::from_millis(0))?;
+    let (tx, mut rx) = mpsc::channel(16);
+    let (rt_cmd_tx, mut rt_cmd_rx) = mpsc::channel(4);
+    let mut ctx = test_runtime_context(make_api(url)?, tx);
+    ctx.realtime_cmd_tx = Some(rt_cmd_tx);
+    let (sub, ch_id) = (Subdomain::parse("acme")?, Uuid::from_u128(55));
+    let effects = vec![
+        crate::action::Effect::WatchChannel {
+            subdomain: sub.clone(),
+            channel_id: ch_id,
+        },
+        crate::action::Effect::LoadMediaPreview {
+            generation: 1,
+            request_id: 9,
+            subdomain: sub,
+            source: crate::state::PreviewSource::Attachment {
+                file_id: "file-1".to_owned(),
+                filename: "note.txt".to_owned(),
+                is_text: true,
+                is_markdown: false,
+            },
+        },
+    ];
+    super::effects::dispatch_effects(&mut ctx, &AppState::new(ThemePreset::Charm), effects);
+
+    let cmd = timeout(Duration::from_secs(2), rt_cmd_rx.recv()).await?;
+    assert!(matches!(
+        cmd,
+        Some(kerm_chat_rt::RealtimeCommand::WatchChannel { channel_id, .. }) if channel_id == ch_id
+    ));
+    let act = timeout(Duration::from_secs(2), rx.recv()).await?;
+    assert!(matches!(
+        act,
+        Some(Action::MediaPreviewLoaded {
+            request_id: 9,
+            content: crate::state::MediaPreviewContent::Text { ref raw, .. }
+        }) if raw == "hello preview text"
+    ));
     Ok(())
 }

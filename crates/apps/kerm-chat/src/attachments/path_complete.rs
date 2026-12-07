@@ -1,6 +1,10 @@
 //! Local filesystem and `clipboard` argument autocomplete for `/attach` and `/upload`.
 
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    sync::{Mutex, OnceLock},
+    time::{Duration, Instant},
+};
 
 use crate::command::SlashCompletion;
 
@@ -9,6 +13,52 @@ const MAX_DIR_SCAN: usize = 200;
 
 /// Maximum number of completion suggestions returned for `/attach`.
 const MAX_SUGGESTIONS: usize = 8;
+
+/// TTL for cached directory listings to avoid re-running `read_dir` on every TUI redraw frame.
+const DIR_CACHE_TTL: Duration = Duration::from_secs(2);
+
+struct CachedDirListing {
+    dir: PathBuf,
+    fetched_at: Instant,
+    entries: Vec<(String, bool)>,
+}
+
+fn dir_listing_cache() -> &'static Mutex<Option<CachedDirListing>> {
+    static CACHE: OnceLock<Mutex<Option<CachedDirListing>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(None))
+}
+
+fn read_dir_entries_cached(read_target: &Path) -> Vec<(String, bool)> {
+    if let Ok(guard) = dir_listing_cache().lock()
+        && let Some(cached) = guard.as_ref()
+        && cached.dir == read_target
+        && cached.fetched_at.elapsed() < DIR_CACHE_TTL
+    {
+        return cached.entries.clone();
+    }
+
+    let Ok(entries) = std::fs::read_dir(read_target) else {
+        return Vec::new();
+    };
+    let listed: Vec<(String, bool)> = entries
+        .take(MAX_DIR_SCAN)
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let name = entry.file_name().to_str()?.to_owned();
+            let is_dir = entry.file_type().is_ok_and(|ft| ft.is_dir());
+            Some((name, is_dir))
+        })
+        .collect();
+
+    if let Ok(mut guard) = dir_listing_cache().lock() {
+        *guard = Some(CachedDirListing {
+            dir: read_target.to_path_buf(),
+            fetched_at: Instant::now(),
+            entries: listed.clone(),
+        });
+    }
+    listed
+}
 
 /// Expands a leading `~` (or `~/` / `~\`) to the user's home directory when available.
 #[must_use]
@@ -62,17 +112,13 @@ fn complete_fs_paths(
 ) -> Vec<SlashCompletion> {
     let (dir_prefix, name_prefix, sep) = split_dir_and_name(clean);
     let read_target = resolve_read_dir(dir_prefix);
-    let Ok(entries) = std::fs::read_dir(&read_target) else {
-        return Vec::new();
-    };
+    let entries = read_dir_entries_cached(&read_target);
 
     let needle = name_prefix.to_lowercase();
     let show_hidden = name_prefix.starts_with('.');
     let mut matched: Vec<(u8, bool, String)> = entries
-        .take(MAX_DIR_SCAN)
-        .filter_map(Result::ok)
-        .filter_map(|entry| {
-            let name = entry.file_name().to_str()?.to_owned();
+        .into_iter()
+        .filter_map(|(name, is_dir)| {
             if !show_hidden && name.starts_with('.') {
                 return None;
             }
@@ -84,7 +130,6 @@ fn complete_fs_paths(
             } else {
                 return None;
             };
-            let is_dir = entry.file_type().is_ok_and(|ft| ft.is_dir());
             Some((rank, !is_dir, name))
         })
         .collect();

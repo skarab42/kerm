@@ -81,7 +81,18 @@ pub(crate) enum Action {
     },
     PostSent(Box<Post>),
     ThreadLoaded(Box<LoadedThreadPage>),
-    ThreadReplySent(Box<Post>),
+    ThreadLoadFailed {
+        generation: u64,
+        channel_id: Uuid,
+        root_post_id: Uuid,
+        request_id: u64,
+        is_older_page: bool,
+        message: String,
+    },
+    ThreadReplySent {
+        generation: u64,
+        post: Box<Post>,
+    },
     PostUpdated(Box<Post>),
     PostDeleted {
         channel_id: Uuid,
@@ -131,6 +142,7 @@ pub(crate) enum Action {
     },
     Tick,
     AuthFailed {
+        generation: u64,
         reason: String,
         env_path_display: String,
     },
@@ -171,6 +183,7 @@ pub(crate) enum Effect {
         reset_scroll: bool,
     },
     LoadOlderPosts {
+        generation: u64,
         subdomain: Subdomain,
         channel_id: Uuid,
         before: Uuid,
@@ -202,6 +215,7 @@ pub(crate) enum Effect {
     },
     OpenUrl(String),
     LoadMediaPreview {
+        generation: u64,
         request_id: u64,
         subdomain: Subdomain,
         source: PreviewSource,
@@ -264,6 +278,7 @@ pub(crate) enum Effect {
         user_ids: Vec<Uuid>,
     },
     MarkChannelViewed {
+        generation: u64,
         subdomain: Subdomain,
         channel_id: Uuid,
         post_id: Uuid,
@@ -389,10 +404,35 @@ fn reduce_async_result(state: &mut AppState, action: Action) -> Vec<Effect> {
             request_id,
             message,
         } => workspace::handle_older_posts_failed(state, channel_id, request_id, message),
+        other => reduce_error_result(state, other),
+    }
+}
+
+fn reduce_error_result(state: &mut AppState, action: Action) -> Vec<Effect> {
+    match action {
+        Action::ThreadLoadFailed {
+            generation,
+            channel_id,
+            root_post_id,
+            request_id,
+            is_older_page,
+            message,
+        } => reduce_thread_load_failed(
+            state,
+            thread::ThreadLoadFailure {
+                generation,
+                channel_id,
+                root_post_id,
+                request_id,
+                is_older_page,
+                message,
+            },
+        ),
         Action::AuthFailed {
+            generation,
             reason,
             env_path_display,
-        } => workspace::handle_auth_failed(state, reason, env_path_display),
+        } => workspace::handle_auth_failed(state, generation, reason, env_path_display),
         Action::ApiError {
             generation,
             channel_id,
@@ -403,10 +443,20 @@ fn reduce_async_result(state: &mut AppState, action: Action) -> Vec<Effect> {
     }
 }
 
+fn reduce_thread_load_failed(
+    state: &mut AppState,
+    failure: thread::ThreadLoadFailure,
+) -> Vec<Effect> {
+    thread::handle_thread_load_failed(state, failure);
+    Vec::new()
+}
+
 fn reduce_post_mutation(state: &mut AppState, action: Action) -> Vec<Effect> {
     match action {
         Action::ThreadLoaded(page) => return thread::handle_thread_loaded(state, *page),
-        Action::ThreadReplySent(post) => return thread::handle_thread_reply_sent(state, *post),
+        Action::ThreadReplySent { generation, post } => {
+            return thread::handle_thread_reply_sent(state, generation, *post);
+        }
         Action::PostUpdated(post) => {
             state.upsert_post(*post);
             state.set_info(rust_i18n::t!("messages.edit_saved").into_owned());

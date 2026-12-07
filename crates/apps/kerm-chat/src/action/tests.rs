@@ -252,9 +252,11 @@ fn auth_failed_from_chat_emits_stop_realtime_and_rollback_clears_receipt() {
     );
     assert!(!state.last_viewed_post.contains_key(&ch));
 
+    let generation = state.workspace_generation;
     let effects = reduce(
         &mut state,
         Action::AuthFailed {
+            generation,
             reason: "expired".to_owned(),
             env_path_display: "/tmp/.env".to_owned(),
         },
@@ -1765,5 +1767,139 @@ fn media_preview_key_loads_animates_gif_on_tick_and_closes_on_esc()
         Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
     );
     assert_eq!(state.overlay, Overlay::None);
+    Ok(())
+}
+
+#[test]
+fn main_composer_enter_preserves_thread_edit_and_channel_switch_clears_edit()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, _dev_id, dm_id) = seeded_chat_state()?;
+    let reply_id = Uuid::from_u128(777);
+    state.editing_post = Some(crate::state::EditingPost {
+        post_id: reply_id,
+        channel_id: gen_id,
+        in_thread: true,
+    });
+    state.focus = FocusPane::Composer;
+
+    let fx = type_and_enter(&mut state, "hello channel");
+    assert!(fx.iter().any(|e| matches!(
+        e,
+        Effect::SendMessage { channel_id, message, .. }
+            if *channel_id == gen_id && message == "hello channel"
+    )));
+    assert_eq!(
+        state.editing_post.as_ref().map(|e| e.post_id),
+        Some(reply_id)
+    );
+
+    // Non-thread edit + selection must clear when switching channels (e.g. via Alt+Down).
+    state.editing_post = Some(crate::state::EditingPost {
+        post_id: Uuid::from_u128(888),
+        channel_id: gen_id,
+        in_thread: false,
+    });
+    state.selected_post_id = Some(Uuid::from_u128(888));
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::ALT)),
+    );
+    assert_eq!(state.active_channel_id, Some(dm_id));
+    assert!(state.editing_post.is_none());
+    assert!(state.selected_post_id.is_none());
+    Ok(())
+}
+
+#[test]
+fn stale_generation_auth_failed_and_thread_reply_sent_are_ignored()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let stale_gen = state.workspace_generation;
+    state.next_workspace_generation();
+
+    let auth_fx = reduce(
+        &mut state,
+        Action::AuthFailed {
+            generation: stale_gen,
+            reason: "stale 401".to_owned(),
+            env_path_display: "/tmp/.env".to_owned(),
+        },
+    );
+    assert_eq!(auth_fx, Vec::new());
+    assert!(matches!(state.screen, Screen::Chat));
+
+    let reply: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(901),
+        "channel_id": gen_id,
+        "user_id": Uuid::from_u128(10),
+        "root_id": Uuid::from_u128(900),
+        "message": "late reply",
+        "create_at": 1_700_000_000_000_u64
+    }))?;
+    let reply_fx = reduce(
+        &mut state,
+        Action::ThreadReplySent {
+            generation: stale_gen,
+            post: Box::new(reply),
+        },
+    );
+    assert_eq!(reply_fx, Vec::new());
+    Ok(())
+}
+
+#[test]
+fn thread_load_failed_restores_pagination_and_fences_root_and_request()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let root_a = Uuid::from_u128(910);
+    let root_b = Uuid::from_u128(911);
+    let root_post: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": root_a,
+        "channel_id": gen_id,
+        "user_id": Uuid::from_u128(10),
+        "message": "root",
+        "create_at": 1_700_000_000_000_u64
+    }))?;
+    let req_id = state.open_thread(gen_id, root_post);
+    if let Some(thread) = state.thread.as_deref_mut() {
+        thread.pagination = PaginationState::Loading;
+    }
+
+    // Wrong root_post_id must be ignored.
+    let generation = state.workspace_generation;
+    reduce(
+        &mut state,
+        Action::ThreadLoadFailed {
+            generation,
+            channel_id: gen_id,
+            root_post_id: root_b,
+            request_id: req_id,
+            is_older_page: true,
+            message: "wrong thread".to_owned(),
+        },
+    );
+    assert!(state.banner.is_none());
+    assert_eq!(
+        state.thread.as_ref().map(|t| t.pagination),
+        Some(PaginationState::Loading)
+    );
+
+    // Matching thread failure resets loading and restores HasMore.
+    reduce(
+        &mut state,
+        Action::ThreadLoadFailed {
+            generation,
+            channel_id: gen_id,
+            root_post_id: root_a,
+            request_id: req_id,
+            is_older_page: true,
+            message: "network error".to_owned(),
+        },
+    );
+    assert_eq!(
+        state.thread.as_ref().map(|t| (t.loading, t.pagination)),
+        Some((false, PaginationState::HasMore))
+    );
+    assert!(state.banner.is_some());
     Ok(())
 }

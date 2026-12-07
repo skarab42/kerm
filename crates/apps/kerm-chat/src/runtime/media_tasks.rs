@@ -19,6 +19,7 @@ const MAX_EXTERNAL_IMAGE_BYTES: usize = 10 * 1024 * 1024;
 
 pub(super) fn spawn_load_media_preview(
     ctx: &RuntimeContext,
+    generation: u64,
     request_id: u64,
     subdomain: Subdomain,
     source: PreviewSource,
@@ -37,6 +38,7 @@ pub(super) fn spawn_load_media_preview(
                     content,
                 },
                 Err(reason) => Action::AuthFailed {
+                    generation,
                     reason,
                     env_path_display: env_display,
                 },

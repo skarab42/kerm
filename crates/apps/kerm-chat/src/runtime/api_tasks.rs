@@ -28,6 +28,7 @@ pub(super) struct PostLoadParams {
 }
 
 pub(super) struct OlderPostsParams {
+    pub(super) generation: u64,
     pub(super) subdomain: Subdomain,
     pub(super) channel_id: Uuid,
     pub(super) before: Uuid,
@@ -129,6 +130,7 @@ pub(super) fn spawn_load_older_posts(
                 users,
             },
             Err(err) if err.is_unauthorized => Action::AuthFailed {
+                generation: params.generation,
                 reason: err.message,
                 env_path_display: env_display,
             },
@@ -177,7 +179,10 @@ pub(super) fn spawn_send_message_with_attachments(
     let is_thread = params.root_post_id.is_some();
     tokio::spawn(async move {
         let action = match send_post_with_attachments(&api, params).await {
-            Ok(post) if is_thread => Action::ThreadReplySent(Box::new(post)),
+            Ok(post) if is_thread => Action::ThreadReplySent {
+                generation,
+                post: Box::new(post),
+            },
             Ok(post) => Action::PostSent(Box::new(post)),
             Err(err) => load_error_to_action(err, env_display, generation, Some(channel_id), None),
         };
@@ -309,6 +314,7 @@ pub(super) fn spawn_refresh_channels(
             Err(err) if err.is_unauthorized => {
                 let _ = tx
                     .send(Action::AuthFailed {
+                        generation: params.generation,
                         reason: err.message,
                         env_path_display: env_display,
                     })
@@ -347,6 +353,7 @@ pub(super) fn spawn_refresh_statuses(
             Err(err) if err.is_unauthorized => {
                 let _ = tx
                     .send(Action::AuthFailed {
+                        generation,
                         reason: err.message,
                         env_path_display: env_display,
                     })
@@ -359,6 +366,7 @@ pub(super) fn spawn_refresh_statuses(
 
 pub(super) fn spawn_mark_viewed(
     ctx: &RuntimeContext,
+    generation: u64,
     subdomain: Subdomain,
     channel_id: Uuid,
     post_id: Uuid,
@@ -379,6 +387,7 @@ pub(super) fn spawn_mark_viewed(
             if err.is_unauthorized {
                 let _ = tx
                     .send(Action::AuthFailed {
+                        generation,
                         reason: err.message,
                         env_path_display: env_display,
                     })
@@ -405,6 +414,7 @@ pub(super) fn handle_connect_effect(
         tokio::spawn(async move {
             let _ = tx
                 .send(Action::AuthFailed {
+                    generation,
                     reason: t!("error.invalid_token").into_owned(),
                     env_path_display: env_display,
                 })
@@ -420,29 +430,34 @@ pub(super) fn handle_connect_effect(
     let tx = ctx.tx.clone();
 
     tokio::spawn(async move {
-        match load_workspace(&client, cfg.workspace.as_deref()).await {
+        let action = match load_workspace(&client, cfg.workspace.as_deref()).await {
             Ok(snapshot) => {
-                if save_token && let Err(err) = store.save_token(&token) {
-                    warn!(error = %err, "failed to save token to config .env");
+                persist_connected_config(&store, &cfg, &token, save_token);
+                Action::WorkspaceLoaded {
+                    generation,
+                    snapshot: Box::new(snapshot),
                 }
-                if let Err(err) = store.save_config(&cfg) {
-                    warn!(error = %err, "failed to save config.toml");
-                }
-                let _ = tx
-                    .send(Action::WorkspaceLoaded {
-                        generation,
-                        snapshot: Box::new(snapshot),
-                    })
-                    .await;
             }
-            Err(err) => {
-                let _ = tx
-                    .send(Action::AuthFailed {
-                        reason: err.message,
-                        env_path_display: env_display,
-                    })
-                    .await;
-            }
-        }
+            Err(err) => Action::AuthFailed {
+                generation,
+                reason: err.message,
+                env_path_display: env_display,
+            },
+        };
+        let _ = tx.send(action).await;
     });
+}
+
+fn persist_connected_config(
+    store: &crate::config::ConfigStore,
+    cfg: &crate::config::UserConfig,
+    token: &BearerToken,
+    save_token: bool,
+) {
+    if save_token && let Err(err) = store.save_token(token) {
+        warn!(error = %err, "failed to save token to config .env");
+    }
+    if let Err(err) = store.save_config(cfg) {
+        warn!(error = %err, "failed to save config.toml");
+    }
 }

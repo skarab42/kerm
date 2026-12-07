@@ -8,86 +8,40 @@ use uuid::Uuid;
 
 use super::{RuntimeContext, load_error_to_action};
 use crate::{
-    action::{Action, Effect},
+    action::Action,
     loader::{load_post_thread, mark_thread_read, send_thread_reply},
     state::LoadedThreadPage,
 };
 
-pub(super) fn dispatch_thread_effect(
+pub(super) struct ThreadLoadParams {
+    pub(super) generation: u64,
+    pub(super) subdomain: Subdomain,
+    pub(super) channel_id: Uuid,
+    pub(super) root_post_id: Uuid,
+    pub(super) from_post: Option<Uuid>,
+    pub(super) request_id: u64,
+}
+
+pub(super) struct ThreadReplyParams {
+    pub(super) generation: u64,
+    pub(super) subdomain: Subdomain,
+    pub(super) channel_id: Uuid,
+    pub(super) root_post_id: Uuid,
+    pub(super) message: String,
+}
+
+pub(super) fn spawn_load_thread(
     ctx: &RuntimeContext,
-    effect: Effect,
+    params: ThreadLoadParams,
     known_users: &HashSet<Uuid>,
 ) {
-    match effect {
-        Effect::LoadPostThread {
-            generation,
-            subdomain,
-            channel_id,
-            root_post_id,
-            from_post,
-            request_id,
-        } => spawn_load_thread(
-            ctx,
-            ThreadLoadParams {
-                generation,
-                subdomain,
-                channel_id,
-                root_post_id,
-                from_post,
-                request_id,
-            },
-            known_users,
-        ),
-        Effect::SendThreadReply {
-            generation,
-            subdomain,
-            channel_id,
-            root_post_id,
-            message,
-        } => spawn_send_thread_reply(
-            ctx,
-            ThreadReplyParams {
-                generation,
-                subdomain,
-                channel_id,
-                root_post_id,
-                message,
-            },
-        ),
-        Effect::MarkThreadRead {
-            subdomain,
-            team_id,
-            thread_id,
-            timestamp_ms,
-        } => spawn_mark_thread_read(ctx, subdomain, team_id, thread_id, timestamp_ms),
-        _ => {}
-    }
-}
-
-struct ThreadLoadParams {
-    generation: u64,
-    subdomain: Subdomain,
-    channel_id: Uuid,
-    root_post_id: Uuid,
-    from_post: Option<Uuid>,
-    request_id: u64,
-}
-
-struct ThreadReplyParams {
-    generation: u64,
-    subdomain: Subdomain,
-    channel_id: Uuid,
-    root_post_id: Uuid,
-    message: String,
-}
-
-fn spawn_load_thread(ctx: &RuntimeContext, params: ThreadLoadParams, known_users: &HashSet<Uuid>) {
     let Some(api) = ctx.api.clone() else {
         return;
     };
     let tx = ctx.tx.clone();
     let known = known_users.clone();
     let env_display = ctx.store.env_path().display().to_string();
+    let is_older_page = params.from_post.is_some();
     tokio::spawn(async move {
         let action = match load_post_thread(
             &api,
@@ -102,23 +56,29 @@ fn spawn_load_thread(ctx: &RuntimeContext, params: ThreadLoadParams, known_users
                 channel_id: params.channel_id,
                 root_post_id: params.root_post_id,
                 request_id: params.request_id,
-                is_older_page: params.from_post.is_some(),
+                is_older_page,
                 posts,
                 users,
             })),
-            Err(err) => load_error_to_action(
-                err,
-                env_display,
-                params.generation,
-                Some(params.channel_id),
-                None,
-            ),
+            Err(err) if err.is_unauthorized => Action::AuthFailed {
+                generation: params.generation,
+                reason: err.message,
+                env_path_display: env_display,
+            },
+            Err(err) => Action::ThreadLoadFailed {
+                generation: params.generation,
+                channel_id: params.channel_id,
+                root_post_id: params.root_post_id,
+                request_id: params.request_id,
+                is_older_page,
+                message: err.message,
+            },
         };
         let _ = tx.send(action).await;
     });
 }
 
-fn spawn_send_thread_reply(ctx: &RuntimeContext, params: ThreadReplyParams) {
+pub(super) fn spawn_send_thread_reply(ctx: &RuntimeContext, params: ThreadReplyParams) {
     let Some(api) = ctx.api.clone() else {
         return;
     };
@@ -134,7 +94,10 @@ fn spawn_send_thread_reply(ctx: &RuntimeContext, params: ThreadReplyParams) {
         )
         .await
         {
-            Ok(post) => Action::ThreadReplySent(Box::new(post)),
+            Ok(post) => Action::ThreadReplySent {
+                generation: params.generation,
+                post: Box::new(post),
+            },
             Err(err) => load_error_to_action(
                 err,
                 env_display,
@@ -147,7 +110,7 @@ fn spawn_send_thread_reply(ctx: &RuntimeContext, params: ThreadReplyParams) {
     });
 }
 
-fn spawn_mark_thread_read(
+pub(super) fn spawn_mark_thread_read(
     ctx: &RuntimeContext,
     subdomain: Subdomain,
     team_id: Uuid,

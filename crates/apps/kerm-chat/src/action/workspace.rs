@@ -126,18 +126,19 @@ pub(super) fn handle_api_error(
         return Vec::new();
     }
     state.load_status = LoadStatus::Ready;
-    if let Some(thread) = state.thread.as_deref_mut() {
-        thread.loading = false;
-    }
     state.set_error(message);
     Vec::new()
 }
 
 pub(super) fn handle_auth_failed(
     state: &mut AppState,
+    generation: u64,
     reason: String,
     env_path_display: String,
 ) -> Vec<Effect> {
+    if generation != state.workspace_generation {
+        return Vec::new();
+    }
     state.load_status = LoadStatus::Ready;
     state.next_workspace_generation();
     match &mut state.screen {
@@ -219,6 +220,8 @@ fn reset_workspace_channel_state(state: &mut AppState) {
     state.active_channel_id = None;
     state.my_custom_status = None;
     state.close_thread();
+    state.editing_post = None;
+    state.selected_post_id = None;
     state.unread_threads.clear();
     state.custom_emojis.clear();
     state.selected_row = 0;
@@ -245,6 +248,7 @@ pub(super) fn maybe_emit_read_receipt(state: &mut AppState) -> Vec<Effect> {
         return Vec::new();
     };
     vec![Effect::MarkChannelViewed {
+        generation: state.workspace_generation,
         subdomain: server.name.clone(),
         channel_id,
         post_id,
@@ -262,6 +266,8 @@ pub(super) fn open_selected_channel(state: &mut AppState) -> Vec<Effect> {
 
     state.active_channel_id = Some(channel_id);
     state.close_thread();
+    state.editing_post = None;
+    state.selected_post_id = None;
     state.pending_attachments.clear();
     state.posts.clear();
     state.posts_revision = state.posts_revision.wrapping_add(1);

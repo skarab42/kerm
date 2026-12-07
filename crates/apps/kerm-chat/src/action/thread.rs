@@ -2,6 +2,7 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::models::post::Post;
+use uuid::Uuid;
 
 use super::{
     Effect,
@@ -78,8 +79,47 @@ pub(super) fn handle_thread_loaded(state: &mut AppState, page: LoadedThreadPage)
     }]
 }
 
+/// Fenced failure payload for [`handle_thread_load_failed`].
+pub(super) struct ThreadLoadFailure {
+    pub(super) generation: u64,
+    pub(super) channel_id: Uuid,
+    pub(super) root_post_id: Uuid,
+    pub(super) request_id: u64,
+    pub(super) is_older_page: bool,
+    pub(super) message: String,
+}
+
+/// Rolls back thread loading/pagination state when the matching thread request fails.
+pub(super) fn handle_thread_load_failed(state: &mut AppState, failure: ThreadLoadFailure) {
+    if failure.generation != state.workspace_generation {
+        return;
+    }
+    let Some(thread) = state.thread.as_deref_mut() else {
+        return;
+    };
+    if thread.channel_id != failure.channel_id
+        || thread.root_post_id != failure.root_post_id
+        || thread.request_id != failure.request_id
+    {
+        return;
+    }
+    thread.loading = false;
+    if failure.is_older_page {
+        thread.pagination = PaginationState::HasMore;
+        thread.stream.posts_revision = thread.stream.posts_revision.wrapping_add(1);
+    }
+    state.set_error(failure.message);
+}
+
 /// Inserts a freshly sent reply into the open thread and marks the thread as read.
-pub(super) fn handle_thread_reply_sent(state: &mut AppState, post: Post) -> Vec<Effect> {
+pub(super) fn handle_thread_reply_sent(
+    state: &mut AppState,
+    generation: u64,
+    post: Post,
+) -> Vec<Effect> {
+    if generation != state.workspace_generation {
+        return Vec::new();
+    }
     let root_id = post.root_id.unwrap_or(post.id);
     let timestamp_ms = post.create_at;
     state.upsert_thread_reply(post);
@@ -384,7 +424,7 @@ fn submit_thread_composer(state: &mut AppState) -> Vec<Effect> {
     }]
 }
 
-fn read_thread_draft(state: &AppState) -> Option<(uuid::Uuid, uuid::Uuid, String, bool)> {
+fn read_thread_draft(state: &AppState) -> Option<(Uuid, Uuid, String, bool)> {
     state.thread.as_deref().map(|t| {
         (
             t.channel_id,
@@ -398,7 +438,7 @@ fn read_thread_draft(state: &AppState) -> Option<(uuid::Uuid, uuid::Uuid, String
 fn submit_thread_edit(
     state: &mut AppState,
     subdomain: kerm_chat_api::Subdomain,
-    post_id: uuid::Uuid,
+    post_id: Uuid,
     message: String,
 ) -> Vec<Effect> {
     if message.is_empty() {
