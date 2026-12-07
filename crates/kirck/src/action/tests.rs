@@ -965,12 +965,15 @@ fn multiline_history_recall_preserves_draft_and_clamped_scroll_moves_immediately
     reduce(&mut state, Action::Key(down));
     assert_eq!(state.composer.lines(), &[""]);
 
-    // Clamped downward scroll after terminal widening
+    // Clamped downward full-page scroll after terminal widening
     state.focus = FocusPane::Messages;
     state.scroll_from_bottom = 80;
     state.last_max_scroll.set(30);
-    reduce(&mut state, Action::Key(down));
-    assert_eq!(state.scroll_from_bottom, 29);
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::PageDown, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.scroll_from_bottom, 20);
 
     // Pressing 'q' in Sidebar must NOT quit
     state.focus = FocusPane::Sidebar;
@@ -1130,5 +1133,59 @@ fn workspace_picker_and_ghost_completion_keys_work() -> Result<(), Box<dyn std::
     assert!(effects.iter().any(
         |e| matches!(e, Effect::SwitchWorkspace { subdomain, .. } if subdomain.as_str() == "beta")
     ));
+    Ok(())
+}
+
+#[test]
+fn messages_pane_selects_posts_and_scrolls_full_page() -> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, _dev_id, _dm_id) = seeded_chat_state()?;
+    let p1 = Uuid::from_u128(301);
+    let p2 = Uuid::from_u128(302);
+    let page = make_post_list(gen_id, &[(302, 2000), (301, 1000)], None, false)?;
+    let req = state.posts_request_id;
+    reduce(
+        &mut state,
+        Action::ChannelPostsLoaded {
+            channel_id: gen_id,
+            request_id: req,
+            posts: page,
+            users: Vec::new(),
+            reset_scroll: true,
+        },
+    );
+
+    state.focus = FocusPane::Messages;
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.selected_post_id, Some(p2));
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.selected_post_id, Some(p1));
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.selected_post_id, Some(p2));
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.selected_post_id, None);
+
+    // Full-page PageUp uses viewport height minus 2 lines of context overlap
+    state.last_max_scroll.set(40);
+    state.layout.set(crate::state::LayoutRegions {
+        messages_stream: ratatui::layout::Rect::new(29, 2, 51, 16),
+        ..crate::state::LayoutRegions::default()
+    });
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.scroll_from_bottom, 14);
     Ok(())
 }

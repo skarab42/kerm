@@ -444,3 +444,93 @@ fn composer_renders_ghost_text_and_workspace_picker_modal_renders_cleanly()
     assert!(ws_out.contains("acme"));
     Ok(())
 }
+
+#[test]
+fn post_renders_edited_tag_grouped_reactions_and_selection_bar()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    let ch: Channel = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"General","name":"general"}"#,
+    )?;
+    let ch_id = ch.id;
+    let post: Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(501),
+        "channel_id": ch_id,
+        "user_id": Uuid::from_u128(99),
+        "message": "Ship it!",
+        "create_at": 1_765_026_000_000_u64,
+        "edit_at": 1_765_026_050_000_u64,
+        "metadata": {
+            "reactions": [
+                { "user_id": Uuid::from_u128(99), "post_id": Uuid::from_u128(501), "emoji_name": "rocket" },
+                { "user_id": Uuid::from_u128(100), "post_id": Uuid::from_u128(501), "emoji_name": "rocket" }
+            ]
+        }
+    }))?;
+    state.channels = vec![ch];
+    state.active_channel_id = Some(ch_id);
+    state.load_status = LoadStatus::Ready;
+    state.rebuild_sidebar();
+    state.selected_post_id = Some(post.id);
+    state.focus = FocusPane::Messages;
+    state.posts = vec![post];
+    state.posts_revision = 2;
+
+    let out = render_to_string(&state, 80, 24)?;
+    assert!(out.contains("(edited)") || out.contains("(édité)"));
+    assert!(out.contains('🚀'));
+    assert!(out.contains('2'));
+    assert!(out.contains("┃"));
+    Ok(())
+}
+
+#[test]
+fn grouped_edited_post_keeps_edited_tag_without_layout_shift_or_header_artifacts()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    let ch: Channel = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"P","display_name":"Secret","name":"secret"}"#,
+    )?;
+    let ch_id = ch.id;
+    let p1 = make_post(601, ch_id, "First :heart: msg", 1_765_026_000_000)?;
+    let p2: Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(602),
+        "channel_id": ch_id,
+        "user_id": Uuid::from_u128(99),
+        "message": "Grouped edited msg",
+        "create_at": 1_765_026_010_000_u64,
+        "edit_at": 1_765_026_020_000_u64,
+    }))?;
+    state.channels = vec![ch];
+    state.active_channel_id = Some(ch_id);
+    state.load_status = LoadStatus::Ready;
+    state.rebuild_sidebar();
+    state.posts = vec![p1, p2.clone()];
+    state.posts_revision = 2;
+
+    let backend = TestBackend::new(80, 24);
+    let mut terminal = Terminal::new(backend)?;
+    terminal.draw(|frame| draw(frame, &state))?;
+    let baseline_lines = state.render_cache.borrow().total_lines;
+
+    // Selecting the grouped edited post must NOT shift total_lines and must still show (edited)
+    state.focus = FocusPane::Messages;
+    state.selected_post_id = Some(p2.id);
+    state.scroll_from_bottom = 5;
+    terminal.draw(|frame| draw(frame, &state))?;
+    assert_eq!(state.render_cache.borrow().total_lines, baseline_lines);
+
+    // Scrolling back to 0 must cleanly remove the [End] badge from row 0 without stray ']'
+    state.scroll_from_bottom = 0;
+    terminal.draw(|frame| draw(frame, &state))?;
+    let buf = terminal.backend().buffer();
+    let row0: String = (0..80).map(|x| buf[(x, 0)].symbol()).collect();
+    assert!(!row0.contains(']'), "stray ']' left in header: {row0}");
+    let full: String = (0..24)
+        .map(|y| (0..80).map(|x| buf[(x, y)].symbol()).collect::<String>())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(full.contains("(edited)") || full.contains("(édité)"));
+    assert!(!full.contains('\u{fe0f}'));
+    Ok(())
+}

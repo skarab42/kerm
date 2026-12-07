@@ -240,7 +240,10 @@ async fn run_loop(
                 dispatch_effects(&mut ctx, &state, effects);
                 needs_redraw = true;
             }
-            LoopEvent::Redraw => needs_redraw = true,
+            LoopEvent::Redraw => {
+                let _ = terminal.clear();
+                needs_redraw = true;
+            }
             LoopEvent::Ignore => {}
         }
     }
@@ -267,6 +270,15 @@ fn map_terminal_event(
     state: &mut AppState,
 ) -> LoopEvent {
     match maybe_event {
+        Some(Ok(Event::Key(key)))
+            if key.code == crossterm::event::KeyCode::Char('l')
+                && key
+                    .modifiers
+                    .contains(crossterm::event::KeyModifiers::CONTROL)
+                && matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) =>
+        {
+            LoopEvent::Redraw
+        }
         Some(Ok(Event::Key(key)))
             if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) =>
         {

@@ -433,3 +433,86 @@ async fn decodes_json_errors_and_truncates_long_http_500_bodies()
     ));
     Ok(())
 }
+
+#[tokio::test]
+async fn patch_and_delete_post_encode_expected_requests() -> Result<(), Box<dyn std::error::Error>>
+{
+    use kchat_api::models::post::PatchPostRequest;
+
+    let sub = Subdomain::parse("acme")?;
+    let channel_id = Uuid::from_u128(10);
+    let post_id = Uuid::from_u128(11);
+    let user_id = Uuid::from_u128(12);
+
+    let patched_resp = format!(
+        r#"{{"id":"{post_id}","channel_id":"{channel_id}","user_id":"{user_id}","message":"updated","create_at":1700000000000,"edit_at":1700000005000}}"#
+    );
+    let (url, rx) = spawn_single_response_server(json_ok_response(&patched_resp))?;
+    let patched = make_client(url)?
+        .patch_post(
+            &sub,
+            post_id,
+            &PatchPostRequest {
+                message: "updated".to_owned(),
+            },
+        )
+        .await?;
+    assert_eq!(patched.message, "updated");
+    assert_eq!(patched.edit_at, Some(1_700_000_005_000));
+    assert_eq!(
+        rx.recv()?.request_line,
+        format!("PUT /api/v4/posts/{post_id}/patch HTTP/1.1")
+    );
+
+    let (url, rx) = spawn_single_response_server(json_ok_response(r#"{"status":"OK"}"#))?;
+    assert_eq!(
+        make_client(url)?.delete_post(&sub, post_id).await?.status,
+        "OK"
+    );
+    assert_eq!(
+        rx.recv()?.request_line,
+        format!("DELETE /api/v4/posts/{post_id} HTTP/1.1")
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn add_and_remove_reaction_encode_expected_requests() -> Result<(), Box<dyn std::error::Error>>
+{
+    use kchat_api::models::post::AddReactionRequest;
+
+    let sub = Subdomain::parse("acme")?;
+    let post_id = Uuid::from_u128(11);
+    let user_id = Uuid::from_u128(12);
+
+    let react_resp = format!(
+        r#"{{"user_id":"{user_id}","post_id":"{post_id}","emoji_name":"+1","create_at":1700000009000}}"#
+    );
+    let (url, rx) = spawn_single_response_server(json_ok_response(&react_resp))?;
+    let added = make_client(url)?
+        .add_reaction(
+            &sub,
+            &AddReactionRequest {
+                user_id,
+                post_id,
+                emoji_name: "+1".to_owned(),
+            },
+        )
+        .await?;
+    assert_eq!(added.emoji_name, "+1");
+    assert_eq!(rx.recv()?.request_line, "POST /api/v4/reactions HTTP/1.1");
+
+    let (url, rx) = spawn_single_response_server(json_ok_response(r#"{"status":"OK"}"#))?;
+    assert_eq!(
+        make_client(url)?
+            .remove_reaction(&sub, post_id, "+1")
+            .await?
+            .status,
+        "OK"
+    );
+    assert_eq!(
+        rx.recv()?.request_line,
+        format!("DELETE /api/v4/users/me/posts/{post_id}/reactions/+1 HTTP/1.1")
+    );
+    Ok(())
+}

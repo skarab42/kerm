@@ -6,7 +6,7 @@ use ratatui::{
     layout::Rect,
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::Paragraph,
+    widgets::{Clear, Paragraph},
 };
 use rust_i18n::t;
 
@@ -31,6 +31,7 @@ pub(super) fn render_header(frame: &mut Frame<'_>, area: Rect, state: &AppState)
         header_line,
         Line::from(Span::styled(rule, Style::default().fg(rule_color))),
     ];
+    frame.render_widget(Clear, area);
     frame.render_widget(Paragraph::new(lines), area);
 }
 
@@ -59,7 +60,7 @@ fn build_header_line(state: &AppState, focused: bool, width: usize) -> Line<'sta
                 .add_modifier(Modifier::BOLD),
         )
     });
-    let badge_w = scroll_badge.as_ref().map_or(0, |s| s.width() + 2);
+    let badge_w = scroll_badge.as_ref().map_or(0, |s| s.width() + 3);
 
     let mut spans = build_channel_title_spans(entry, title_style, &state.theme);
     let left_w: usize = spans.iter().map(Span::width).sum();
@@ -77,9 +78,11 @@ fn build_header_line(state: &AppState, focused: bool, width: usize) -> Line<'sta
 
     if let Some(badge) = scroll_badge {
         let used: usize = spans.iter().map(Span::width).sum();
-        let gap = width.saturating_sub(used + badge.width() + 1).max(2);
-        spans.push(Span::raw(" ".repeat(gap)));
-        spans.push(badge);
+        if used + 2 + badge.width() < width {
+            let gap = width.saturating_sub(used + badge.width() + 1);
+            spans.push(Span::raw(" ".repeat(gap)));
+            spans.push(badge);
+        }
     }
     Line::from(spans)
 }

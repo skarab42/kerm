@@ -157,12 +157,12 @@ impl Theme {
             status_offline: Color::Rgb(108, 112, 134),
             error: Color::Rgb(255, 112, 132),
             nick_palette: [
-                Color::Rgb(177, 156, 255),
-                Color::Rgb(102, 217, 239),
-                Color::Rgb(116, 224, 179),
-                Color::Rgb(249, 214, 122),
-                Color::Rgb(255, 158, 181),
-                Color::Rgb(137, 180, 250),
+                Color::Rgb(255, 178, 122), // warm peach (keeps lavender accent reserved for UI)
+                Color::Rgb(102, 217, 239), // soft cyan
+                Color::Rgb(116, 224, 179), // mint
+                Color::Rgb(249, 214, 122), // warm yellow
+                Color::Rgb(255, 158, 181), // soft rose
+                Color::Rgb(137, 180, 250), // sky blue
             ],
         }
     }
@@ -188,12 +188,12 @@ impl Theme {
             status_offline: Color::Rgb(86, 95, 137),
             error: Color::Rgb(247, 118, 142),
             nick_palette: [
-                Color::Rgb(122, 162, 247),
-                Color::Rgb(187, 154, 247),
-                Color::Rgb(125, 207, 255),
-                Color::Rgb(158, 206, 106),
-                Color::Rgb(255, 158, 100),
-                Color::Rgb(247, 118, 142),
+                Color::Rgb(115, 218, 202), // tokyo teal (keeps accent blue reserved for UI)
+                Color::Rgb(187, 154, 247), // soft purple
+                Color::Rgb(125, 207, 255), // ice cyan
+                Color::Rgb(158, 206, 106), // sage green
+                Color::Rgb(255, 158, 100), // peach
+                Color::Rgb(247, 118, 142), // rose
             ],
         }
     }
@@ -220,7 +220,7 @@ impl Theme {
             status_offline: Color::Rgb(124, 115, 102),
             error: Color::Rgb(214, 86, 94),
             nick_palette: [
-                Color::Rgb(235, 224, 198), // cream
+                Color::Rgb(142, 174, 166), // retro slate-teal (keeps cream accent reserved for UI)
                 Color::Rgb(204, 186, 152), // sand beige
                 Color::Rgb(176, 162, 136), // warm taupe
                 Color::Rgb(196, 72, 82),   // Famicom burgundy
@@ -252,12 +252,12 @@ impl Theme {
             status_offline: Color::Rgb(138, 144, 160),
             error: Color::Rgb(196, 36, 56),
             nick_palette: [
-                Color::Rgb(108, 72, 204),
-                Color::Rgb(0, 118, 152),
-                Color::Rgb(18, 134, 86),
-                Color::Rgb(176, 116, 10),
-                Color::Rgb(184, 48, 108),
-                Color::Rgb(42, 96, 196),
+                Color::Rgb(196, 86, 36),  // terracotta (keeps indigo accent reserved for UI)
+                Color::Rgb(0, 118, 152),  // deep cyan-teal
+                Color::Rgb(18, 134, 86),  // deep mint
+                Color::Rgb(176, 116, 10), // amber
+                Color::Rgb(184, 48, 108), // berry
+                Color::Rgb(42, 96, 196),  // cobalt
             ],
         }
     }
@@ -344,9 +344,12 @@ mod tests {
         assert_ne!(retro.accent, light.accent);
         assert_ne!(charm.accent, light.accent);
         for preset in ThemePreset::ALL {
-            assert_eq!(
-                Theme::from_preset(*preset).text,
-                ratatui::style::Color::Reset
+            let theme = Theme::from_preset(*preset);
+            assert_eq!(theme.text, ratatui::style::Color::Reset);
+            assert!(
+                !theme.nick_palette.contains(&theme.accent),
+                "preset {} nick_palette must not collide with primary accent",
+                preset.as_str()
             );
         }
     }

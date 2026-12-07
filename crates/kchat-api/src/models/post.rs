@@ -169,3 +169,28 @@ pub struct CreatePostRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub root_id: Option<Uuid>,
 }
+
+/// Request payload for `PUT /api/v4/posts/:postId/patch`.
+#[derive(Debug, Clone, Serialize)]
+pub struct PatchPostRequest {
+    /// Updated Markdown message body.
+    pub message: String,
+}
+
+/// Request payload for `POST /api/v4/reactions`.
+#[derive(Debug, Clone, Serialize)]
+pub struct AddReactionRequest {
+    /// Reacting user UUID.
+    pub user_id: Uuid,
+    /// Target post UUID.
+    pub post_id: Uuid,
+    /// Emoji shortcode name without colons (e.g. `"+1"`, `"rocket"`).
+    pub emoji_name: String,
+}
+
+/// Standard `{ "status": "OK" }` acknowledgement returned by kChat write endpoints.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct StatusOkResponse {
+    /// Status string (typically `"OK"`).
+    pub status: String,
+}

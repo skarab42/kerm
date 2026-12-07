@@ -11,7 +11,10 @@ use crate::{
         channel::{
             Channel, ChannelCategoriesResponse, ChannelMember, TeamUnread, ViewChannelResponse,
         },
-        post::{CreatePostRequest, Post, PostList},
+        post::{
+            AddReactionRequest, CreatePostRequest, PatchPostRequest, Post, PostList, Reaction,
+            StatusOkResponse,
+        },
         server::Server,
         user::{CurrentUser, UpdateUserStatusRequest, User, UserStatus},
     },
@@ -215,6 +218,76 @@ impl KchatClient {
         validate_non_empty("message", &request.message)?;
         let url = self.resolver.workspace_url(subdomain, "/api/v4/posts")?;
         self.send_json(self.http.post(url).json(request)).await
+    }
+
+    /// Partially updates an existing post (`PUT /api/v4/posts/:postId/patch`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::InvalidInput`] if the message is empty, or [`ApiError`] on failure.
+    pub async fn patch_post(
+        &self,
+        subdomain: &Subdomain,
+        post_id: Uuid,
+        request: &PatchPostRequest,
+    ) -> Result<Post, ApiError> {
+        validate_non_empty("message", &request.message)?;
+        let path = format!("/api/v4/posts/{post_id}/patch");
+        let url = self.resolver.workspace_url(subdomain, &path)?;
+        self.send_json(self.http.put(url).json(request)).await
+    }
+
+    /// Deletes an existing post (`DELETE /api/v4/posts/:postId`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError`] on transport, HTTP status, or JSON decoding failure.
+    pub async fn delete_post(
+        &self,
+        subdomain: &Subdomain,
+        post_id: Uuid,
+    ) -> Result<StatusOkResponse, ApiError> {
+        let path = format!("/api/v4/posts/{post_id}");
+        let url = self.resolver.workspace_url(subdomain, &path)?;
+        self.send_json(self.http.delete(url)).await
+    }
+
+    /// Adds an emoji reaction to a post (`POST /api/v4/reactions`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::InvalidInput`] if `emoji_name` is empty, or [`ApiError`] on failure.
+    pub async fn add_reaction(
+        &self,
+        subdomain: &Subdomain,
+        request: &AddReactionRequest,
+    ) -> Result<Reaction, ApiError> {
+        validate_non_empty("emoji_name", &request.emoji_name)?;
+        let url = self
+            .resolver
+            .workspace_url(subdomain, "/api/v4/reactions")?;
+        self.send_json(self.http.post(url).json(request)).await
+    }
+
+    /// Removes the authenticated user's emoji reaction from a post
+    /// (`DELETE /api/v4/users/me/posts/:postId/reactions/:emojiName`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::InvalidInput`] if `emoji_name` is empty, or [`ApiError`] on failure.
+    pub async fn remove_reaction(
+        &self,
+        subdomain: &Subdomain,
+        post_id: Uuid,
+        emoji_name: &str,
+    ) -> Result<StatusOkResponse, ApiError> {
+        let emoji_name = validate_non_empty("emoji_name", emoji_name)?;
+        let path = format!("/api/v4/users/me/posts/{post_id}/reactions");
+        let mut url = self.resolver.workspace_url(subdomain, &path)?;
+        if let Ok(mut segments) = url.path_segments_mut() {
+            segments.push(emoji_name);
+        }
+        self.send_json(self.http.delete(url)).await
     }
 
     /// Marks `channel_id` as viewed (`POST /api/v4/channels/members/me/view`).

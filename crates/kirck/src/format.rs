@@ -37,11 +37,23 @@ fn sanitize_inner(input: &str, allow_newlines: bool) -> String {
             '\u{009b}' => skip_csi_sequence(&mut chars),
             '\n' if allow_newlines => out.push('\n'),
             '\t' | '\n' | '\r' => out.push(' '),
-            c if c.is_control() => {}
+            c if c.is_control() || is_width_hazard(c) => {}
             c => out.push(c),
         }
     }
     out
+}
+
+const fn is_width_hazard(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{200b}'..='\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{fe0e}'..='\u{fe0f}'
+            | '\u{feff}'
+    )
 }
 
 fn skip_esc_sequence(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {

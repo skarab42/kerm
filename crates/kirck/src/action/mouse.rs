@@ -171,6 +171,9 @@ fn handle_chat_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
         set_focus(state, FocusPane::Sidebar);
     } else if contains(regions.messages, pos) {
         set_focus(state, FocusPane::Messages);
+        if contains(regions.messages_stream, pos) {
+            state.select_post_at_screen_row(pos.y);
+        }
     } else if contains(regions.composer, pos) {
         set_focus(state, FocusPane::Composer);
     }

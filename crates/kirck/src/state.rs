@@ -28,8 +28,8 @@ pub(crate) use self::{
     types::{
         Banner, BannerKind, ChannelEntry, CompletionVisibility, FocusPane, LayoutRegions,
         LoadStatus, LoadedPostPage, MAX_CHANNEL_POSTS_BUFFER, MessageRenderCache, OnboardingState,
-        Overlay, POSTS_PAGE_SIZE, PaginationState, QuickSwitcherState, Screen, SidebarRow,
-        StatusPickerState, ThemePickerState, WorkspacePickerState,
+        Overlay, POSTS_PAGE_SIZE, PaginationState, PostSpan, QuickSwitcherState, Screen,
+        SidebarRow, StatusPickerState, ThemePickerState, WorkspacePickerState,
     },
 };
 use crate::{
@@ -63,6 +63,7 @@ pub(crate) struct AppState {
     pub(crate) selected_row: usize,
     pub(crate) active_channel_id: Option<Uuid>,
     pub(crate) posts: Vec<Post>,
+    pub(crate) selected_post_id: Option<Uuid>,
     pub(crate) posts_revision: u64,
     pub(crate) posts_request_id: u64,
     pub(crate) older_posts_request_id: u64,
@@ -134,6 +135,7 @@ impl AppState {
             selected_row: 0,
             active_channel_id: None,
             posts: Vec::new(),
+            selected_post_id: None,
             posts_revision: 1,
             posts_request_id: 0,
             older_posts_request_id: 0,

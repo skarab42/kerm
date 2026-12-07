@@ -86,7 +86,7 @@ Authorization: Bearer <IK_API_TOKEN>
 | --- | --- | --- | --- |
 | Send post | `POST /api/v4/posts` | `{ channel_id, message, root_id?, file_ids?, props? }` | v0.1 |
 | Mark channel read | `POST /api/v4/channels/members/me/view` | `{ channel_id, prev_channel_id? }` | v0.1 |
-| Edit post | `PUT /api/v4/posts/:postId` | `{ id, message, is_pinned?, props? }` | M4 |
+| Edit post | `PUT /api/v4/posts/:postId/patch` | `{ message }` → returns updated `Post` (`PUT /api/v4/posts/:postId` returns HTTP 405 on kChat) | M4 |
 | Delete post | `DELETE /api/v4/posts/:postId` | Returns `{ status: "OK" }` | M4 |
 | Add reaction | `POST /api/v4/reactions` | `{ user_id, post_id, emoji_name }` | M4 |
 | Remove reaction | `DELETE /api/v4/users/me/posts/:postId/reactions/:emojiName` | URL-encode `emojiName` | M4 |

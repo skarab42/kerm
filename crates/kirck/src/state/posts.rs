@@ -24,6 +24,7 @@ impl AppState {
     /// Clears locally displayed posts in the active channel without affecting the server.
     pub(crate) fn clear_local_posts(&mut self) {
         self.posts.clear();
+        self.selected_post_id = None;
         self.oldest_post_id = None;
         self.pagination = PaginationState::Exhausted;
         self.older_posts_request_id = self.older_posts_request_id.wrapping_add(1);
@@ -134,6 +135,9 @@ impl AppState {
         }
         if is_deleted_post(&post) {
             self.posts.retain(|p| p.id != post.id);
+            if self.selected_post_id == Some(post.id) {
+                self.selected_post_id = None;
+            }
         } else if let Some(existing) = self.posts.iter_mut().find(|p| p.id == post.id) {
             *existing = post;
         } else {
@@ -225,6 +229,79 @@ impl AppState {
                 .into_owned(),
             ),
             many => Some(t!("typing.many", count = many.len()).into_owned()),
+        }
+    }
+
+    /// Moves message selection by `delta` (`-1` older, `+1` newer) across non-system posts.
+    pub(crate) fn move_selected_post(&mut self, delta: isize) {
+        let ids: Vec<Uuid> = self
+            .posts
+            .iter()
+            .filter(|post| !post.is_system())
+            .map(|post| post.id)
+            .collect();
+        if ids.is_empty() {
+            self.selected_post_id = None;
+            return;
+        }
+        let next_idx = self
+            .selected_post_id
+            .and_then(|id| ids.iter().position(|&p| p == id))
+            .map_or_else(
+                || ids.len() - 1,
+                |idx| {
+                    let target = idx.cast_signed() + delta;
+                    usize::try_from(target.clamp(0, (ids.len() - 1).cast_signed())).unwrap_or(0)
+                },
+            );
+        self.selected_post_id = Some(ids[next_idx]);
+    }
+
+    /// Adjusts `scroll_from_bottom` just enough to keep the selected post visible in the viewport.
+    pub(crate) fn ensure_selected_post_visible(&mut self) {
+        let Some(target_id) = self.selected_post_id else {
+            return;
+        };
+        let cache = self.render_cache.borrow();
+        let Some(span) = cache.post_spans.iter().find(|s| s.post_id == target_id) else {
+            return;
+        };
+        let view_h = self.layout.get().messages_stream.height;
+        if view_h == 0 {
+            return;
+        }
+        let max_scroll = cache.total_lines.saturating_sub(view_h);
+        let top = max_scroll.saturating_sub(self.scroll_from_bottom.min(max_scroll));
+        let bottom = top.saturating_add(view_h);
+
+        let new_top = if span.start_line < top {
+            span.start_line
+        } else if span.end_line > bottom {
+            span.end_line.saturating_sub(view_h)
+        } else {
+            return;
+        };
+        self.scroll_from_bottom = max_scroll.saturating_sub(new_top.min(max_scroll));
+    }
+
+    /// Selects the post rendered at terminal row `screen_y`, returning `true` if one matched.
+    pub(crate) fn select_post_at_screen_row(&mut self, screen_y: u16) -> bool {
+        let regions = self.layout.get();
+        let line = regions
+            .stream_top_line
+            .saturating_add(screen_y.saturating_sub(regions.messages_stream.y));
+        let hit = self
+            .render_cache
+            .borrow()
+            .post_spans
+            .iter()
+            .find(|span| line >= span.start_line && line < span.end_line)
+            .map(|span| span.post_id);
+        if let Some(post_id) = hit {
+            self.selected_post_id = Some(post_id);
+            true
+        } else {
+            false
         }
     }
 }

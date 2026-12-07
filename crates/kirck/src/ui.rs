@@ -1,6 +1,7 @@
 //! Top-level open Charm-inspired Ratatui layout and rendering entry point.
 
 mod footer;
+mod message_item;
 mod messages;
 mod messages_header;
 mod onboarding;

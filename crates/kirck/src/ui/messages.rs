@@ -1,22 +1,19 @@
-//! Modern Charm-style author-grouped message stream with `tui-markdown` and emojis.
+//! Modern Charm-style author-grouped message stream with `tui-markdown`, emojis, and selection.
 
-use kchat_api::models::post::{FileInfo, Post};
 use ratatui::{
     Frame,
     layout::Rect,
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Paragraph, Wrap},
+    widgets::{Clear, Paragraph, Wrap},
 };
 use rust_i18n::t;
 use uuid::Uuid;
 
+use super::message_item::append_post_lines;
 use crate::{
-    format::{
-        format_date, format_hhmm, replace_shortcodes, sanitize_multiline_text,
-        sanitize_terminal_text,
-    },
-    state::{AppState, LoadStatus, PaginationState},
+    format::format_date,
+    state::{AppState, FocusPane, LoadStatus, PaginationState, PostSpan},
 };
 
 /// Maximum gap (5 minutes) to group consecutive messages from the same author under one header.
@@ -49,6 +46,12 @@ pub(crate) fn render_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState)
     let clamped_offset = state.scroll_from_bottom.min(max_scroll);
     let top_line = max_scroll.saturating_sub(clamped_offset);
 
+    let mut regions = state.layout.get();
+    regions.messages_stream = area;
+    regions.stream_top_line = top_line;
+    state.layout.set(regions);
+
+    frame.render_widget(Clear, area);
     let borrowed = borrow_lines(&cache.lines);
     let wrapped = Paragraph::new(borrowed)
         .wrap(Wrap { trim: false })
@@ -58,15 +61,20 @@ pub(crate) fn render_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState)
 
 fn refresh_stream_cache(state: &AppState, width: u16) {
     let mut cache = state.render_cache.borrow_mut();
-    if cache.revision != state.posts_revision || cache.width != width {
-        cache.lines = build_stream_lines(state, width);
-        let borrowed = borrow_lines(&cache.lines);
-        let count = Paragraph::new(borrowed)
-            .wrap(Wrap { trim: false })
-            .line_count(width);
-        cache.total_lines = u16::try_from(count).unwrap_or(u16::MAX);
+    let messages_focused = state.focus == FocusPane::Messages;
+    let dirty = cache.revision != state.posts_revision
+        || cache.width != width
+        || cache.selected_post_id != state.selected_post_id
+        || cache.messages_focused != messages_focused;
+    if dirty {
+        let (lines, post_spans, total_lines) = build_stream_lines(state, width);
+        cache.lines = lines;
+        cache.post_spans = post_spans;
+        cache.total_lines = total_lines;
         cache.revision = state.posts_revision;
         cache.width = width;
+        cache.selected_post_id = state.selected_post_id;
+        cache.messages_focused = messages_focused;
     }
 }
 
@@ -128,48 +136,119 @@ fn render_notice(
     frame.render_widget(Paragraph::new(lines), area);
 }
 
-fn build_stream_lines(state: &AppState, width: u16) -> Vec<Line<'static>> {
-    let mut lines = Vec::new();
-    if state.pagination == PaginationState::Loading {
-        lines.push(centered_divider(
-            &t!("messages.loading_older"),
+struct StreamBuilder {
+    lines: Vec<Line<'static>>,
+    spans: Vec<PostSpan>,
+    visual_y: u16,
+    width: u16,
+}
+
+impl StreamBuilder {
+    const fn new(width: u16) -> Self {
+        Self {
+            lines: Vec::new(),
+            spans: Vec::new(),
+            visual_y: 0,
             width,
-            state,
-        ));
-    } else if state.pagination == PaginationState::Exhausted && state.has_limitation {
-        lines.push(centered_divider(&t!("messages.plan_limit"), width, state));
+        }
     }
+
+    fn push(&mut self, line: Line<'static>) {
+        let wrapped_h = if self.width == 0 {
+            1
+        } else {
+            u16::try_from(
+                Paragraph::new(line.clone())
+                    .wrap(Wrap { trim: false })
+                    .line_count(self.width),
+            )
+            .unwrap_or(1)
+            .max(1)
+        };
+        self.visual_y = self.visual_y.saturating_add(wrapped_h);
+        self.lines.push(line);
+    }
+}
+
+fn build_stream_lines(state: &AppState, width: u16) -> (Vec<Line<'static>>, Vec<PostSpan>, u16) {
+    let mut builder = StreamBuilder::new(width);
+    push_top_divider(&mut builder, state);
 
     let mut current_day = String::new();
     let mut last_author: Option<(Uuid, u64)> = None;
+    let show_selection = state.focus == FocusPane::Messages;
 
     for post in &state.posts {
         let day = format_date(post.create_at);
         if day != current_day {
-            if !lines.is_empty() {
-                lines.push(Line::raw(""));
+            if !builder.lines.is_empty() {
+                builder.push(Line::raw(""));
             }
-            lines.push(centered_divider(&day, width, state));
+            builder.push(centered_divider(&day, width, state));
             current_day = day;
             last_author = None;
         }
 
-        let same_group = !post.is_system()
-            && last_author.is_some_and(|(prev_user, prev_ts)| {
-                prev_user == post.user_id
-                    && post.create_at.saturating_sub(prev_ts) <= AUTHOR_GROUP_WINDOW_MS
-            });
-
-        append_post_lines(&mut lines, post, same_group, state);
-        last_author = if post.is_system() {
-            None
-        } else {
-            Some((post.user_id, post.create_at))
-        };
+        let same_group = is_same_author_group(post, last_author);
+        let selected = show_selection && state.selected_post_id == Some(post.id);
+        push_post_block(&mut builder, post, same_group, selected, state);
+        last_author = (!post.is_system()).then_some((post.user_id, post.create_at));
     }
 
-    lines.push(Line::raw(""));
-    lines
+    builder.push(Line::raw(""));
+    (builder.lines, builder.spans, builder.visual_y)
+}
+
+fn push_top_divider(builder: &mut StreamBuilder, state: &AppState) {
+    if state.pagination == PaginationState::Loading {
+        builder.push(centered_divider(
+            &t!("messages.loading_older"),
+            builder.width,
+            state,
+        ));
+    } else if state.pagination == PaginationState::Exhausted && state.has_limitation {
+        builder.push(centered_divider(
+            &t!("messages.plan_limit"),
+            builder.width,
+            state,
+        ));
+    }
+}
+
+fn is_same_author_group(
+    post: &kchat_api::models::post::Post,
+    last_author: Option<(Uuid, u64)>,
+) -> bool {
+    !post.is_system()
+        && last_author.is_some_and(|(prev_user, prev_ts)| {
+            prev_user == post.user_id
+                && post.create_at.saturating_sub(prev_ts) <= AUTHOR_GROUP_WINDOW_MS
+        })
+}
+
+fn push_post_block(
+    builder: &mut StreamBuilder,
+    post: &kchat_api::models::post::Post,
+    same_group: bool,
+    selected: bool,
+    state: &AppState,
+) {
+    if !same_group && !builder.lines.is_empty() {
+        builder.push(Line::raw(""));
+    }
+    let start_line = builder.visual_y;
+    let mut post_lines = Vec::new();
+    append_post_lines(&mut post_lines, post, same_group, selected, state);
+    for line in post_lines {
+        builder.push(line);
+    }
+    if !post.is_system() {
+        builder.spans.push(PostSpan {
+            post_id: post.id,
+            start_line,
+            end_line: builder.visual_y,
+        });
+    }
 }
 
 fn centered_divider(label: &str, width: u16, state: &AppState) -> Line<'static> {
@@ -181,111 +260,4 @@ fn centered_divider(label: &str, width: u16, state: &AppState) -> Line<'static> 
         format!("  {bar}{text}{bar}"),
         Style::default().fg(state.theme.text_muted),
     ))
-}
-
-fn append_post_lines(lines: &mut Vec<Line<'static>>, post: &Post, grouped: bool, state: &AppState) {
-    let time_str = format_hhmm(post.create_at);
-    if post.is_system() {
-        lines.push(Line::raw(""));
-        let body = sanitize_terminal_text(&replace_shortcodes(&post.message));
-        lines.push(Line::from(Span::styled(
-            format!("  · {body}  ({time_str})"),
-            Style::default().fg(state.theme.text_muted),
-        )));
-        return;
-    }
-
-    let author = sanitize_terminal_text(&resolve_author(post, state));
-    let nick_color = state.theme.nick_color(&author);
-
-    if !grouped {
-        if !lines.is_empty() {
-            lines.push(Line::raw(""));
-        }
-        lines.push(Line::from(vec![
-            Span::styled("  ▎ ", Style::default().fg(nick_color)),
-            Span::styled(
-                author,
-                Style::default().fg(nick_color).add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(
-                format!("  {time_str}"),
-                Style::default().fg(state.theme.text_muted),
-            ),
-        ]));
-    }
-
-    let body = sanitize_multiline_text(&replace_shortcodes(&post.message));
-    let rendered = tui_markdown::from_str(&body);
-    append_markdown_body(lines, nick_color, rendered.lines);
-    append_attachments(lines, post, nick_color, state);
-
-    if post.reply_count > 0 {
-        let badge = t!("messages.replies_badge", count = post.reply_count).into_owned();
-        lines.push(Line::from(vec![
-            Span::styled("  ▎ ", Style::default().fg(nick_color)),
-            Span::styled(
-                format!("↳ {badge}"),
-                Style::default().fg(state.theme.accent_secondary),
-            ),
-        ]));
-    }
-}
-
-fn append_markdown_body(out: &mut Vec<Line<'static>>, bar_color: Color, md_lines: Vec<Line<'_>>) {
-    for line in md_lines {
-        let mut spans = vec![Span::styled("  ▎ ", Style::default().fg(bar_color))];
-        spans.extend(
-            line.spans
-                .into_iter()
-                .map(|span| Span::styled(span.content.into_owned(), span.style)),
-        );
-        out.push(Line::from(spans));
-    }
-}
-
-fn append_attachments(
-    lines: &mut Vec<Line<'static>>,
-    post: &Post,
-    bar_color: Color,
-    state: &AppState,
-) {
-    let Some(metadata) = &post.metadata else {
-        return;
-    };
-    for file in &metadata.files {
-        lines.push(Line::from(vec![
-            Span::styled("  ▎ ", Style::default().fg(bar_color)),
-            Span::styled(
-                format_file_placeholder(file),
-                Style::default().fg(state.theme.text_muted),
-            ),
-        ]));
-    }
-}
-
-fn format_file_placeholder(file: &FileInfo) -> String {
-    let safe_name = sanitize_terminal_text(&file.name);
-    let is_image = file
-        .mime_type
-        .as_deref()
-        .is_some_and(|mime| mime.starts_with("image/"));
-    if is_image {
-        t!("messages.attachment_image", name = safe_name.as_str()).into_owned()
-    } else {
-        t!("messages.attachment_file", name = safe_name.as_str()).into_owned()
-    }
-}
-
-fn resolve_author(post: &Post, state: &AppState) -> String {
-    if let Some(me) = &state.me
-        && me.id == post.user_id
-    {
-        return me.display_label().to_owned();
-    }
-
-    state.users.get(&post.user_id).map_or_else(
-        || t!("messages.unknown_author").into_owned(),
-        |user| user.display_label().to_owned(),
-    )
 }

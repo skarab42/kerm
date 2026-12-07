@@ -86,6 +86,10 @@ fn handle_chat_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
             state.clear_banner();
             Vec::new()
         }
+        KeyCode::Esc if state.focus == FocusPane::Messages && state.selected_post_id.is_some() => {
+            state.selected_post_id = None;
+            Vec::new()
+        }
         KeyCode::Esc if state.focus == FocusPane::Composer => {
             if state.completion_visibility == CompletionVisibility::Visible
                 && !state.slash_completions().is_empty()
@@ -286,25 +290,40 @@ fn handle_sidebar_key(state: &mut AppState, code: KeyCode) -> Vec<Effect> {
 
 fn handle_messages_key(state: &mut AppState, code: KeyCode) -> Vec<Effect> {
     let max_scroll = state.last_max_scroll.get();
+    let stream_h = state.layout.get().messages_stream.height;
+    let page_step = if stream_h == 0 {
+        10
+    } else {
+        stream_h.saturating_sub(2).max(1)
+    };
     match code {
         KeyCode::Up | KeyCode::Char('k') => {
-            state.scroll_from_bottom = state.scroll_from_bottom.saturating_add(1).min(max_scroll);
+            state.move_selected_post(-1);
+            state.ensure_selected_post_visible();
             maybe_prefetch_older_posts(state)
         }
         KeyCode::Down | KeyCode::Char('j') => {
-            state.scroll_from_bottom = state.scroll_from_bottom.min(max_scroll).saturating_sub(1);
+            state.move_selected_post(1);
+            state.ensure_selected_post_visible();
             maybe_emit_read_receipt(state)
         }
         KeyCode::PageUp => {
-            state.scroll_from_bottom = state.scroll_from_bottom.saturating_add(10).min(max_scroll);
+            state.scroll_from_bottom = state
+                .scroll_from_bottom
+                .saturating_add(page_step)
+                .min(max_scroll);
             maybe_prefetch_older_posts(state)
         }
         KeyCode::PageDown => {
-            state.scroll_from_bottom = state.scroll_from_bottom.min(max_scroll).saturating_sub(10);
+            state.scroll_from_bottom = state
+                .scroll_from_bottom
+                .min(max_scroll)
+                .saturating_sub(page_step);
             maybe_emit_read_receipt(state)
         }
         KeyCode::End | KeyCode::Char('G') => {
             state.scroll_from_bottom = 0;
+            state.selected_post_id = None;
             maybe_emit_read_receipt(state)
         }
         _ => Vec::new(),

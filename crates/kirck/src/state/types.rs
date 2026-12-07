@@ -123,6 +123,8 @@ pub(crate) struct LayoutRegions {
     pub(crate) sidebar_list: Rect,
     pub(crate) sidebar_offset: usize,
     pub(crate) messages: Rect,
+    pub(crate) messages_stream: Rect,
+    pub(crate) stream_top_line: u16,
     pub(crate) composer: Rect,
     pub(crate) overlay_modal: Rect,
     pub(crate) switcher_list: Rect,
@@ -132,12 +134,23 @@ pub(crate) struct LayoutRegions {
     pub(crate) workspace_list: Rect,
 }
 
-/// Cached rendered message stream lines keyed by `(posts_revision, width)`.
+/// Visual line range (`start_line..end_line`) of a single rendered post in the wrapped stream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PostSpan {
+    pub(crate) post_id: Uuid,
+    pub(crate) start_line: u16,
+    pub(crate) end_line: u16,
+}
+
+/// Cached rendered message stream lines keyed by `(posts_revision, width, selection, focus)`.
 #[derive(Debug, Default)]
 pub(crate) struct MessageRenderCache {
     pub(crate) revision: u64,
     pub(crate) width: u16,
+    pub(crate) selected_post_id: Option<Uuid>,
+    pub(crate) messages_focused: bool,
     pub(crate) total_lines: u16,
+    pub(crate) post_spans: Vec<PostSpan>,
     pub(crate) lines: Vec<Line<'static>>,
 }
 
