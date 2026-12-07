@@ -22,20 +22,19 @@
 - **Composer UX — Command Registry, Autocomplete & History:** Single-source-of-truth `COMMAND_SPECS` registry (parser, `/help`, and completions), fuzzy subsequence autocomplete + dim inline ghost-text (`→` / `Tab` accept, `Shift+Tab` reverse cycle, `Esc` dismiss without erasing input), prefix-filtered `↑`/`↓` history with disk persistence for slash commands (`<config_dir>/history`, `0600` on Unix), and interactive `/ws` modal picker.
 - **Message Actions (Selection, Edit, Delete & Reactions):** Keyboard (`↑`/`↓`, `j`/`k`) and mouse message selection in `Messages`, full-page `PageUp`/`PageDown`, `(edited)` indicator + grouped emoji reaction display, in-composer edit mode (`e` on selected own post or `Ctrl+E` on latest own post via `PUT /api/v4/posts/:id/patch`), delete confirmation modal (`d` via `DELETE /api/v4/posts/:id`), and filterable emoji reaction picker (`r`, quick presets + instant `emojis` shortcode search, toggle `POST`/`DELETE` reactions with real-time Pusher sync).
 - **Threads (Full CRT Support):** Adaptive Thread panel (`>= 110` cols split with dedicated reply composer, `< 110` cols dedicated view with `← #channel / Thread` breadcrumb), shared `MessageStreamState` enabling selection (`↑`/`↓`, mouse click) and `e`/`d`/`r` actions inside threads, `get_post_thread` with upward pagination (`perPage`/`fromPost`/`direction=up`), `mark_thread_read`, replying with `root_id`, live Pusher refresh, and an unread-only `UNREAD THREADS` sidebar section (`GET /api/v4/users/me/teams/:teamId/threads?extended=true&unread=true`).
+- **Sidebar Folding & Scale:** Collapsible sidebar sections (`FAVORITES`, `CHANNELS`, `DIRECT MESSAGES`, `UNREAD THREADS`) with `▾`/`▸` chevrons, collapsed item count + unread/mention summary badges, keyboard (`Enter`/`Space`, `←`/`→`, `h`/`l`) and mouse toggle, auto-expand on jump (`Ctrl+K` / `/join`), and `config.toml` persistence.
 
 ### Remaining in M4 (Prioritized Order)
 
-1. **Sidebar Folding & Scale *(Next)*:**
-   - Collapsible sidebar sections (`UNREAD THREADS`, `FAVORITES`, `CHANNELS`, `DIRECT MESSAGES`, custom categories) so large workspaces stay navigable without overwhelming the sidebar.
-2. **Custom Status:**
+1. **Custom Status *(Next)*:**
    - Extend `/status` with custom text + emoji (`PUT`/`DELETE /api/v4/users/me/status/custom`).
-3. **Global Search & Saved Posts:**
+2. **Global Search & Saved Posts:**
    - Workspace message search (`POST /api/v4/teams/:teamId/posts/search`) with jump-to-channel, plus flagged/saved posts.
-4. **New DM & User Search *(API Investigation)*:**
+3. **New DM & User Search *(API Investigation)*:**
    - Investigate kChat user-search and direct-channel creation endpoints so `/msg <user>` can open conversations with users who do not yet have an existing DM.
-5. **Custom User Themes:**
+4. **Custom User Themes:**
    - Load user-defined `.toml` theme files from `<config_dir>/themes/`.
-6. **OS Keychain Credentials:**
+5. **OS Keychain Credentials:**
    - Migrate token storage from `<config_dir>/.env` to OS keychain (`keyring`), handling macOS code-signing / Keychain ACL UX cleanly.
-7. **Rich Media:**
+6. **Rich Media:**
    - Open attachments/links in the system browser and optional terminal image rendering (`ratatui-image`).

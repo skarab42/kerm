@@ -9,7 +9,7 @@ mod types;
 
 use std::{
     cell::{Cell, RefCell},
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     time::Instant,
 };
 
@@ -33,8 +33,8 @@ pub(crate) use self::{
         Banner, BannerKind, ChannelEntry, CompletionVisibility, DeleteConfirmState, EditingPost,
         FocusPane, LayoutRegions, LoadStatus, LoadedPostPage, MAX_CHANNEL_POSTS_BUFFER,
         MessageRenderCache, OnboardingState, Overlay, POSTS_PAGE_SIZE, PaginationState, PostSpan,
-        QuickSwitcherState, ReactionPickerState, Screen, SidebarRow, StatusPickerState,
-        ThemePickerState, WorkspacePickerState,
+        QuickSwitcherState, ReactionPickerState, Screen, SidebarHeader, SidebarRow,
+        StatusPickerState, ThemePickerState, WorkspacePickerState,
     },
 };
 use crate::{
@@ -65,6 +65,8 @@ pub(crate) struct AppState {
     pub(crate) unread_threads: Vec<ThreadSummary>,
     pub(crate) users: HashMap<Uuid, User>,
     pub(crate) statuses: HashMap<Uuid, PresenceState>,
+    pub(crate) channel_entries: Vec<ChannelEntry>,
+    pub(crate) collapsed_sections: HashSet<String>,
     pub(crate) sidebar_rows: Vec<SidebarRow>,
     pub(crate) selected_row: usize,
     pub(crate) active_channel_id: Option<Uuid>,
@@ -118,9 +120,8 @@ impl AppState {
 
     fn with_screen(preset: ThemePreset, screen: Screen, load_status: LoadStatus) -> Self {
         let theme = Theme::resolve(preset, Theme::env_no_color());
-        let mut composer = TextArea::default();
-        configure_composer(&mut composer, &theme, None, true);
         Self {
+            composer: new_configured_composer(&theme),
             theme_preset: preset,
             theme,
             spinner_frame: 0,
@@ -141,6 +142,8 @@ impl AppState {
             unread_threads: Vec::new(),
             users: HashMap::new(),
             statuses: HashMap::new(),
+            channel_entries: Vec::new(),
+            collapsed_sections: HashSet::new(),
             sidebar_rows: Vec::new(),
             selected_row: 0,
             active_channel_id: None,
@@ -156,7 +159,6 @@ impl AppState {
             last_max_scroll: Cell::new(0),
             layout: Cell::new(LayoutRegions::default()),
             render_cache: RefCell::new(MessageRenderCache::default()),
-            composer,
             editing_post: None,
             completion_visibility: CompletionVisibility::Visible,
             input_history: InputHistory::default(),
@@ -217,6 +219,11 @@ impl AppState {
     /// Seeds session history with persisted slash commands loaded from disk.
     pub(crate) fn seed_command_history(&mut self, entries: Vec<String>) {
         self.input_history = InputHistory::from_entries(entries);
+    }
+
+    /// Seeds collapsed sidebar section IDs loaded from `config.toml`.
+    pub(crate) fn seed_collapsed_sections(&mut self, sections: Vec<String>) {
+        self.collapsed_sections = sections.into_iter().collect();
     }
 
     /// Resets the composer buffer while preserving theme styling and channel placeholder.
@@ -347,6 +354,12 @@ impl AppState {
             FocusPane::Sidebar => FocusPane::Composer,
         };
     }
+}
+
+fn new_configured_composer(theme: &Theme) -> TextArea<'static> {
+    let mut composer = TextArea::default();
+    configure_composer(&mut composer, theme, None, true);
+    composer
 }
 
 fn configure_composer(

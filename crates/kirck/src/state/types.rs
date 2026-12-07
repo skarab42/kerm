@@ -50,11 +50,22 @@ impl ChannelEntry {
     }
 }
 
+/// Collapsible sidebar section header metadata.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SidebarHeader {
+    pub(crate) id: String,
+    pub(crate) title: String,
+    pub(crate) collapsed: bool,
+    pub(crate) item_count: usize,
+    pub(crate) unread_mentions: u64,
+    pub(crate) unread_count: usize,
+}
+
 /// Single visual row in the left sidebar.
 #[derive(Debug, Clone)]
 pub(crate) enum SidebarRow {
     Spacer,
-    Header(String),
+    Header(SidebarHeader),
     Thread(Box<ThreadSummary>),
     Channel(Box<ChannelEntry>),
 }

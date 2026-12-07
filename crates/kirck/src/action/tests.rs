@@ -1504,3 +1504,37 @@ fn thread_messages_support_edit_delete_react_and_unread_sidebar_open()
     ));
     Ok(())
 }
+
+#[test]
+fn sidebar_section_folding_hides_rows_persists_and_auto_expands_on_jump()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    state.focus = FocusPane::Sidebar;
+    state.select_channel_by_id(gen_id);
+
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('h'), KeyModifiers::NONE)),
+    );
+    assert_eq!(state.selected_section_id(), Some("channels"));
+
+    let collapse_fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert!(matches!(
+        collapse_fx.as_slice(),
+        [Effect::SaveCollapsedSections(list)] if list == &vec!["channels".to_owned()]
+    ));
+    assert!(state.active_channel().is_some());
+    assert!(
+        !state
+            .sidebar_rows
+            .iter()
+            .any(|r| matches!(r, crate::state::SidebarRow::Channel(c) if c.channel.id == gen_id))
+    );
+
+    assert!(state.select_channel_by_id(gen_id));
+    assert!(!state.collapsed_sections.contains("channels"));
+    Ok(())
+}

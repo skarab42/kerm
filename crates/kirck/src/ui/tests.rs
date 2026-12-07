@@ -659,3 +659,27 @@ fn wrapped_message_continuation_lines_preserve_left_gutter_bar()
     );
     Ok(())
 }
+
+#[test]
+fn collapsed_sidebar_section_renders_chevron_count_and_unread_badge()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    let ch: Channel = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"General","name":"general","total_msg_count":10,"total_msg_count_root":10}"#,
+    )?;
+    let member: kchat_api::models::channel::ChannelMember = serde_json::from_str(
+        r#"{"channel_id":"550e8400-e29b-41d4-a716-446655440001","user_id":"550e8400-e29b-41d4-a716-446655440099","msg_count":8,"msg_count_root":8,"mention_count":2,"mention_count_root":2}"#,
+    )?;
+    state.channels = vec![ch];
+    state.members.insert(member.channel_id, member);
+    state.load_status = LoadStatus::Ready;
+    state.seed_collapsed_sections(vec!["channels".to_owned()]);
+    state.rebuild_sidebar();
+
+    let out = render_to_string(&state, 80, 24)?;
+    assert!(out.contains('▸'));
+    assert!(out.contains("(1)"));
+    assert!(out.contains("@2"));
+    assert!(!out.contains("General"));
+    Ok(())
+}

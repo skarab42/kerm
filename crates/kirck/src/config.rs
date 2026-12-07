@@ -28,6 +28,9 @@ pub(crate) struct UserConfig {
     /// Optional preferred default workspace subdomain.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) workspace: Option<String>,
+    /// Sidebar section IDs currently collapsed by the user (`favorites`, `channels`, etc.).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) collapsed_sections: Vec<String>,
 }
 
 /// Manages `<config_dir>/config.toml` and `<config_dir>/.env`.
@@ -226,6 +229,7 @@ mod tests {
             theme: ThemePreset::Retro,
             lang: Some("fr".to_owned()),
             workspace: Some("acme".to_owned()),
+            collapsed_sections: vec!["channels".to_owned()],
         };
         let encoded = toml::to_string_pretty(&cfg).unwrap_or_default();
         let decoded: UserConfig = toml::from_str(&encoded)?;

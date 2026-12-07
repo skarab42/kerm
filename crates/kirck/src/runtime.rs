@@ -240,6 +240,7 @@ async fn run_loop(
         &tx,
     );
     state.seed_command_history(store.load_command_history());
+    state.seed_collapsed_sections(user_config.collapsed_sections.clone());
 
     let mut ctx = RuntimeContext::new(api, store, user_config, tx);
     let mut events = EventStream::new();

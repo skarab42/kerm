@@ -230,6 +230,7 @@ pub(crate) enum Effect {
     },
     SaveTheme(ThemePreset),
     SaveCommandHistory(Vec<String>),
+    SaveCollapsedSections(Vec<String>),
     UpdateStatus {
         generation: u64,
         subdomain: Subdomain,

@@ -84,8 +84,9 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
 | Global | `Tab` / `Shift+Tab` | Cycle focus (Composer ↔ Sidebar ↔ Messages, plus Thread panes when open) |
 | Global | `Alt+Up` / `Alt+Down` | Previous / next channel (IRC-style fast switch) |
 | Global | `Ctrl+K` | Quick channel/DM switcher filter |
-| Sidebar | `Up`/`Down` or `j`/`k` | Move selection |
-| Sidebar | `Enter` / Left-click | Open channel/DM and focus composer, or open an unread thread from `UNREAD THREADS` |
+| Sidebar | `Up`/`Down` or `j`/`k` | Move selection across section headers, channels, DMs, and unread threads |
+| Sidebar | `Enter` / `Space` / Left-click | Collapse/expand a section header, open a channel/DM, or open an unread thread |
+| Sidebar | `Left`/`h` or `Right`/`l` | Collapse/expand section header, jump to parent header (`h`), or jump to Messages (`l`) |
 | Messages | `Up`/`Down` or `j`/`k`, Left-click | Select previous / next message (auto-scrolls to keep selection visible) |
 | Messages | `PageUp`/`PageDown` | Scroll by full viewport page (auto-prefetches older posts via `before` cursor near top) |
 | Messages | Mouse wheel | Scroll history line-by-line (3 lines per notch) |

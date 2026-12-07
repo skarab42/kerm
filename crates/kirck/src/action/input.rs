@@ -302,11 +302,11 @@ fn maybe_emit_typing(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
 fn handle_alt_key(state: &mut AppState, code: KeyCode) -> Vec<Effect> {
     match code {
         KeyCode::Up => {
-            state.move_sidebar(-1);
+            state.move_sidebar_channel(-1);
             open_selected_channel(state)
         }
         KeyCode::Down => {
-            state.move_sidebar(1);
+            state.move_sidebar_channel(1);
             open_selected_channel(state)
         }
         _ => Vec::new(),
@@ -323,17 +323,51 @@ fn handle_sidebar_key(state: &mut AppState, code: KeyCode) -> Vec<Effect> {
             state.move_sidebar(1);
             Vec::new()
         }
-        KeyCode::Enter => {
-            if let Some(summary) = state.selected_thread_summary().cloned() {
-                return open_thread_from_summary(state, &summary);
-            }
-            let effects = open_selected_channel(state);
-            state.focus = FocusPane::Composer;
-            state.sync_composer_focus();
-            effects
-        }
+        KeyCode::Left | KeyCode::Char('h') => handle_sidebar_fold(state, true),
+        KeyCode::Right | KeyCode::Char('l') => handle_sidebar_fold(state, false),
+        KeyCode::Char(' ') => toggle_selected_header(state),
+        KeyCode::Enter => handle_sidebar_enter(state),
         _ => Vec::new(),
     }
+}
+
+fn handle_sidebar_fold(state: &mut AppState, collapse: bool) -> Vec<Effect> {
+    if let Some(section_id) = state.selected_section_id().map(str::to_owned) {
+        return state
+            .set_sidebar_section_collapsed(&section_id, collapse)
+            .map_or_default(|saved| vec![Effect::SaveCollapsedSections(saved)]);
+    }
+    if collapse {
+        state.select_parent_sidebar_header();
+    } else {
+        state.focus = FocusPane::Messages;
+        state.sync_composer_focus();
+    }
+    Vec::new()
+}
+
+fn toggle_selected_header(state: &mut AppState) -> Vec<Effect> {
+    state
+        .selected_section_id()
+        .map(str::to_owned)
+        .map_or_default(|id| {
+            vec![Effect::SaveCollapsedSections(
+                state.toggle_sidebar_section(&id),
+            )]
+        })
+}
+
+fn handle_sidebar_enter(state: &mut AppState) -> Vec<Effect> {
+    if state.selected_section_id().is_some() {
+        return toggle_selected_header(state);
+    }
+    if let Some(summary) = state.selected_thread_summary().cloned() {
+        return open_thread_from_summary(state, &summary);
+    }
+    let effects = open_selected_channel(state);
+    state.focus = FocusPane::Composer;
+    state.sync_composer_focus();
+    effects
 }
 
 fn handle_messages_key(state: &mut AppState, code: KeyCode) -> Vec<Effect> {

@@ -94,6 +94,7 @@ fn dispatch_one_effect(
         } => handle_switch_workspace(ctx, &subdomain, generation),
         Effect::SaveTheme(preset) => handle_save_theme(ctx, preset),
         Effect::SaveCommandHistory(commands) => handle_save_command_history(ctx, &commands),
+        Effect::SaveCollapsedSections(sections) => handle_save_collapsed_sections(ctx, sections),
         Effect::UpdateStatus {
             generation,
             subdomain,
@@ -131,6 +132,13 @@ fn spawn_update_status(
 fn handle_save_command_history(ctx: &RuntimeContext, commands: &[String]) {
     if let Err(err) = ctx.store.save_command_history(commands) {
         warn!("failed to persist command history: {err}");
+    }
+}
+
+fn handle_save_collapsed_sections(ctx: &mut RuntimeContext, sections: Vec<String>) {
+    ctx.user_config.collapsed_sections = sections;
+    if let Err(err) = ctx.store.save_config(&ctx.user_config) {
+        warn!(error = %err, "failed to persist collapsed sidebar sections to config.toml");
     }
 }
 
