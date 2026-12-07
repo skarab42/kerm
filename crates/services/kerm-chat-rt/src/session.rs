@@ -29,6 +29,9 @@ pub const DEFAULT_PONG_TIMEOUT: Duration = Duration::from_secs(30);
 /// Default maximum time to wait for WebSocket connect and `pusher:connection_established`.
 pub const DEFAULT_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
 
+/// Minimum healthy session uptime required before resetting reconnect backoff.
+pub const DEFAULT_MIN_STABLE_UPTIME: Duration = Duration::from_secs(5);
+
 pub(super) type WsStream = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 /// Configuration for [`run_session`].
@@ -44,6 +47,8 @@ pub struct PusherConfig {
     pub pong_timeout: Duration,
     /// Maximum time to wait for WebSocket connect and initial Pusher handshake.
     pub handshake_timeout: Duration,
+    /// Minimum duration a connection must stay up after subscribing before resetting backoff.
+    pub min_stable_uptime: Duration,
 }
 
 impl PusherConfig {
@@ -56,6 +61,7 @@ impl PusherConfig {
             activity_timeout_override: None,
             pong_timeout: DEFAULT_PONG_TIMEOUT,
             handshake_timeout: DEFAULT_HANDSHAKE_TIMEOUT,
+            min_stable_uptime: DEFAULT_MIN_STABLE_UPTIME,
         }
     }
 }
@@ -170,11 +176,6 @@ async fn run_single_connection(
         )
     });
 
-    backoff.reset();
-    let _ = session
-        .tx
-        .send(RealtimeEvent::Connection(ConnectionState::Connected))
-        .await;
     subscribe_all(&mut ws, session, &established.socket_id).await?;
 
     if session.watched_channel.is_some() {
@@ -187,14 +188,25 @@ async fn run_single_connection(
         }
     }
 
-    pump_frames(
+    let _ = session
+        .tx
+        .send(RealtimeEvent::Connection(ConnectionState::Connected))
+        .await;
+    let connected_at = tokio::time::Instant::now();
+
+    let result = pump_frames(
         &mut ws,
         session,
         cmd_rx,
         &established.socket_id,
         activity_timeout,
     )
-    .await
+    .await;
+
+    if connected_at.elapsed() >= session.config.min_stable_uptime {
+        backoff.reset();
+    }
+    result
 }
 
 /// Applies any `WatchChannel` commands queued while disconnected so reconnect subscribes

@@ -548,3 +548,57 @@ async fn incoming_client_user_typing_emits_realtime_typing_event()
     server_task.abort();
     Ok(())
 }
+
+#[tokio::test]
+async fn immediate_close_after_handshake_does_not_reset_backoff()
+-> Result<(), Box<dyn std::error::Error>> {
+    let ws_listener = TcpListener::bind("127.0.0.1:0").await?;
+    let ws_addr = ws_listener.local_addr()?;
+
+    let server_task = tokio::spawn(async move {
+        for _ in 0..3 {
+            let Ok((stream, _)) = ws_listener.accept().await else {
+                break;
+            };
+            let Ok(mut ws) = accept_async(stream).await else {
+                break;
+            };
+            let established = r#"{"event":"pusher:connection_established","data":"{\"socket_id\":\"8.8\",\"activity_timeout\":60}"}"#;
+            let _ = ws.send(Message::Text(established.into())).await;
+            let _ = ws.send(Message::Close(None)).await;
+        }
+    });
+
+    let api = make_api_client(spawn_auth_server()?)?;
+    let mut cfg = PusherConfig::new(Vec::new());
+    cfg.ws_url_override = Some(Url::parse(&format!("ws://{ws_addr}"))?);
+    let (tx, mut rx) = mpsc::channel(32);
+    let (_cmd_tx, mut cmd_rx) = mpsc::channel(4);
+    let client_task = tokio::spawn(async move {
+        run_session(&api, &cfg, &tx, &mut cmd_rx).await;
+    });
+
+    let mut reconnects = Vec::new();
+    let _ = timeout(Duration::from_secs(5), async {
+        while let Some(ev) = rx.recv().await {
+            if let RealtimeEvent::Connection(ConnectionState::Reconnecting {
+                attempt,
+                delay_secs,
+            }) = ev
+            {
+                reconnects.push((attempt, delay_secs));
+                if reconnects.len() >= 2 {
+                    break;
+                }
+            }
+        }
+    })
+    .await;
+
+    assert_eq!(reconnects, vec![(1, 1), (2, 2)]);
+
+    drop(rx);
+    let _ = timeout(Duration::from_secs(2), client_task).await;
+    server_task.abort();
+    Ok(())
+}
