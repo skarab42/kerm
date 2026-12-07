@@ -47,7 +47,7 @@ The TUI follows **The Elm Architecture (TEA)** over `tokio`:
    - Returns declarative `Effect` values (e.g., `LoadChannelPosts`, `SendMessage`, `MarkChannelViewed`, `UpdateStatus`, `SaveTheme`).
    - Fully unit-testable without a terminal or network.
 3. **Effect Runner:** Spawns async tasks for each `Effect` (coalescing rapid post/channel/status refreshes) and sends resulting `Action`s back into the `mpsc` channel.
-4. **Renderer (`draw(frame, &state)`):** Pure projection of `AppState` into Ratatui widgets, recording `LayoutRegions` for mouse hit-testing.
+4. **Renderer (`draw(frame, &state)`):** Pure projection of `AppState` into Ratatui widgets wrapped in DEC Mode 2026 synchronized output (`BeginSynchronizedUpdate`/`EndSynchronizedUpdate`), recording `LayoutRegions` for mouse hit-testing and emitting VT100 `EL` (`CSI K`) past each chat row's last visible cell to prevent `ConPTY`/`xterm.js` trailing-character artifacts without flicker.
 
 ---
 

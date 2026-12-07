@@ -37,11 +37,54 @@ fn sanitize_inner(input: &str, allow_newlines: bool) -> String {
             '\u{009b}' => skip_csi_sequence(&mut chars),
             '\n' if allow_newlines => out.push('\n'),
             '\t' | '\n' | '\r' => out.push(' '),
+            c if is_unicode_space(c) => out.push(' '),
+            c if ('\u{0300}'..='\u{036f}').contains(&c) => {
+                if let Some(prev) = out.pop() {
+                    out.push(compose_latin_nfd(prev, c).unwrap_or(prev));
+                }
+            }
             c if c.is_control() || is_width_hazard(c) => {}
             c => out.push(c),
         }
     }
     out
+}
+
+const fn is_unicode_space(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{00a0}' | '\u{2000}'..='\u{200a}' | '\u{202f}' | '\u{205f}' | '\u{3000}'
+    )
+}
+
+/// Composes common macOS NFD Latin base + combining diacritic pairs into single NFC codepoints
+/// so `unicode-width` and `ConPTY`/`xterm.js` agree on cell width.
+const fn compose_latin_nfd(base: char, mark: char) -> Option<char> {
+    match (base, mark) {
+        ('a', '\u{0300}') => Some('à'),
+        ('a', '\u{0301}') => Some('á'),
+        ('a', '\u{0302}') => Some('â'),
+        ('a', '\u{0308}') => Some('ä'),
+        ('c', '\u{0327}') => Some('ç'),
+        ('e', '\u{0300}') => Some('è'),
+        ('e', '\u{0301}') => Some('é'),
+        ('e', '\u{0302}') => Some('ê'),
+        ('e', '\u{0308}') => Some('ë'),
+        ('i', '\u{0302}') => Some('î'),
+        ('i', '\u{0308}') => Some('ï'),
+        ('o', '\u{0302}') => Some('ô'),
+        ('o', '\u{0308}') => Some('ö'),
+        ('u', '\u{0300}') => Some('ù'),
+        ('u', '\u{0302}') => Some('û'),
+        ('u', '\u{0308}') => Some('ü'),
+        ('A', '\u{0300}') => Some('À'),
+        ('A', '\u{0302}') => Some('Â'),
+        ('C', '\u{0327}') => Some('Ç'),
+        ('E', '\u{0300}') => Some('È'),
+        ('E', '\u{0301}') => Some('É'),
+        ('E', '\u{0302}') => Some('Ê'),
+        _ => None,
+    }
 }
 
 const fn is_width_hazard(ch: char) -> bool {
@@ -194,5 +237,14 @@ mod tests {
         assert_eq!(multi, "hiworld\nnext");
         assert!(!multi.contains('\x1b'));
         assert!(!multi.contains('\x07'));
+    }
+
+    #[test]
+    fn normalizes_macos_nfd_accents_and_narrow_spaces() {
+        let macos_name = "Capture d'e\u{0301}cran\u{202f}2026-11-07.png";
+        assert_eq!(
+            sanitize_terminal_text(macos_name),
+            "Capture d'écran 2026-11-07.png"
+        );
     }
 }

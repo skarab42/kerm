@@ -6,7 +6,7 @@ mod effects;
 mod tests;
 
 use std::{
-    io::stdout,
+    io::{Write, stdout},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -16,11 +16,13 @@ use std::{
 
 use color_eyre::Result;
 use crossterm::{
+    cursor::MoveTo,
     event::{
         DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
         Event, EventStream, KeyEventKind, MouseButton, MouseEventKind,
     },
-    execute,
+    execute, queue,
+    terminal::{BeginSynchronizedUpdate, Clear, ClearType, EndSynchronizedUpdate},
 };
 use futures_util::StreamExt;
 use kchat_api::{BearerToken, KchatClient};
@@ -165,6 +167,25 @@ struct RuntimeContext {
 }
 
 impl RuntimeContext {
+    fn new(
+        api: Option<KchatClient>,
+        store: ConfigStore,
+        user_config: UserConfig,
+        tx: mpsc::Sender<Action>,
+    ) -> Self {
+        Self {
+            api,
+            store,
+            user_config,
+            tx,
+            realtime: None,
+            realtime_cmd_tx: None,
+            channels_refresh_in_flight: Arc::new(AtomicBool::new(false)),
+            statuses_refresh_in_flight: Arc::new(AtomicBool::new(false)),
+            posts_refresh: PostsRefreshCoalescer::default(),
+        }
+    }
+
     fn reset_in_flight_guards(&mut self) {
         self.channels_refresh_in_flight = Arc::new(AtomicBool::new(false));
         self.statuses_refresh_in_flight = Arc::new(AtomicBool::new(false));
@@ -214,24 +235,16 @@ async fn run_loop(
     );
     state.seed_command_history(store.load_command_history());
 
-    let mut ctx = RuntimeContext {
-        api,
-        store,
-        user_config,
-        tx,
-        realtime: None,
-        realtime_cmd_tx: None,
-        channels_refresh_in_flight: Arc::new(AtomicBool::new(false)),
-        statuses_refresh_in_flight: Arc::new(AtomicBool::new(false)),
-        posts_refresh: PostsRefreshCoalescer::default(),
-    };
+    let mut ctx = RuntimeContext::new(api, store, user_config, tx);
     let mut events = EventStream::new();
     let mut tick = interval(Duration::from_millis(150));
     let mut needs_redraw = true;
+    let mut force_full_repaint = false;
 
     while !state.should_quit {
         if needs_redraw {
-            terminal.draw(|frame| ui::draw(frame, &state))?;
+            draw_frame(terminal, &state, force_full_repaint)?;
+            force_full_repaint = false;
             needs_redraw = false;
         }
         match next_ui_event(&mut rx, &mut events, &mut tick, &mut state).await {
@@ -241,7 +254,7 @@ async fn run_loop(
                 needs_redraw = true;
             }
             LoopEvent::Redraw => {
-                let _ = terminal.clear();
+                force_full_repaint = true;
                 needs_redraw = true;
             }
             LoopEvent::Ignore => {}
@@ -250,6 +263,81 @@ async fn run_loop(
 
     info!("kirck TUI exited cleanly");
     Ok(())
+}
+
+fn draw_frame(
+    terminal: &mut ratatui::DefaultTerminal,
+    state: &AppState,
+    full_repaint: bool,
+) -> Result<()> {
+    let mut out = stdout();
+    let _ = execute!(out, BeginSynchronizedUpdate);
+    if full_repaint {
+        let _ = terminal.clear();
+    }
+    let mut tails = Vec::new();
+    let result = terminal
+        .draw(|frame| {
+            ui::draw(frame, state);
+            collect_chat_line_tails(frame.buffer_mut(), state, &mut tails);
+        })
+        .map(|_| ());
+    if result.is_ok() {
+        flush_line_tails(&tails, &mut out);
+    }
+    let _ = execute!(out, EndSynchronizedUpdate);
+    result?;
+    Ok(())
+}
+
+/// Computes `(tail_x, y)` past the last non-blank cell on each chat-column row from the active
+/// frame buffer (must run inside `terminal.draw` before Ratatui swaps buffers).
+fn collect_chat_line_tails(
+    buf: &ratatui::buffer::Buffer,
+    state: &AppState,
+    tails: &mut Vec<(u16, u16)>,
+) {
+    if !matches!(state.screen, crate::state::Screen::Chat)
+        || state.overlay != crate::state::Overlay::None
+    {
+        return;
+    }
+    let rect = state.layout.get().messages;
+    if rect.width == 0 || rect.height == 0 {
+        return;
+    }
+    for y in rect.y..rect.bottom() {
+        let tail_x = row_tail_start(buf, rect, y);
+        if tail_x < rect.right() {
+            tails.push((tail_x, y));
+        }
+    }
+}
+
+/// Emits VT100 `EL` (`CSI K`) at each `(tail_x, y)` so `ConPTY`/`xterm.js` never leaves stranded
+/// trailing characters after incremental scrolling, without clearing the screen or causing flicker.
+fn flush_line_tails(tails: &[(u16, u16)], out: &mut impl Write) {
+    if tails.is_empty() {
+        return;
+    }
+    for &(tail_x, y) in tails {
+        let _ = queue!(out, MoveTo(tail_x, y), Clear(ClearType::UntilNewLine));
+    }
+    let _ = out.flush();
+}
+
+fn row_tail_start(buf: &ratatui::buffer::Buffer, rect: ratatui::layout::Rect, y: u16) -> u16 {
+    let mut last_non_blank: Option<u16> = None;
+    for x in rect.x..rect.right() {
+        let cell = &buf[(x, y)];
+        let is_blank = cell.symbol() == " "
+            && cell.bg == ratatui::style::Color::Reset
+            && cell.modifier.is_empty();
+        if !is_blank {
+            last_non_blank = Some(x);
+        }
+    }
+    last_non_blank.map_or(rect.x, |x| x.saturating_add(1))
 }
 
 async fn next_ui_event(
@@ -271,11 +359,12 @@ fn map_terminal_event(
 ) -> LoopEvent {
     match maybe_event {
         Some(Ok(Event::Key(key)))
-            if key.code == crossterm::event::KeyCode::Char('l')
-                && key
-                    .modifiers
-                    .contains(crossterm::event::KeyModifiers::CONTROL)
-                && matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) =>
+            if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat)
+                && (key.code == crossterm::event::KeyCode::F(5)
+                    || (key.code == crossterm::event::KeyCode::Char('l')
+                        && key
+                            .modifiers
+                            .contains(crossterm::event::KeyModifiers::CONTROL))) =>
         {
             LoopEvent::Redraw
         }

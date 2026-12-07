@@ -207,3 +207,33 @@ async fn rapid_post_refresh_burst_coalesces_to_at_most_two_requests()
     assert!(hits.load(Ordering::SeqCst) <= 2);
     Ok(())
 }
+
+#[test]
+fn collect_chat_line_tails_preserves_rendered_header_and_messages_inside_draw()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    let ch: kchat_api::models::channel::Channel = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"General","name":"general"}"#,
+    )?;
+    state.channels = vec![ch];
+    state.active_channel_id = Some(state.channels[0].id);
+    state.load_status = crate::state::LoadStatus::Ready;
+    state.rebuild_sidebar();
+
+    let backend = ratatui::backend::TestBackend::new(80, 24);
+    let mut terminal = ratatui::Terminal::new(backend)?;
+    let mut tails = Vec::new();
+    terminal.draw(|frame| {
+        crate::ui::draw(frame, &state);
+        super::collect_chat_line_tails(frame.buffer_mut(), &state, &mut tails);
+    })?;
+
+    let rect = state.layout.get().messages;
+    let header_tail = tails.iter().find(|&&(_, y)| y == rect.y).map(|&(x, _)| x);
+    assert!(
+        header_tail.is_some_and(|x| x > rect.x + 8),
+        "header tail must start past '# General', got {header_tail:?} (rect.x={})",
+        rect.x
+    );
+    Ok(())
+}
