@@ -1,55 +1,62 @@
-# kirck v0.1 UX Specification
+# kirck UX Specification
 
 ## 1. Design Direction & Themes
 
-**100% Charm (`charm.land` — Crush / Glow / Soft Serve) aesthetic:**
-- Frameless, breathable open layout: a single subtle vertical divider between sidebar and chat, generous margins, pill brand header (` kirck `), and an open `┃`-accented composer—no heavy nested boxes.
-- Modern author-grouped message stream (`▎ alice  14:23` with 5-minute grouping, Markdown via `tui-markdown`, Unicode emojis via `emojis`), dismissible error toast (`[Esc]`, technical details logged to `kirck.log`), and Charm keycap help bar (`[Tab] Focus • [↑/↓] Navigate • ...`).
+**Charm (`charm.land` — Crush / Glow / Soft Serve) frameless aesthetic:**
+- Breathable open layout with a single subtle vertical divider (`│` / `┃`), horizontal focus rules (`─` / `━`), pill brand header (` kirck `), and zero heavy nested boxes.
+- Author-grouped message stream (`▎ alice  14:23` with 5-minute grouping, Markdown via `tui-markdown`, Unicode emojis via `emojis`), anchored error/info toasts (`[Esc]`, technical details logged to `kirck.log`), and a responsive keycap help bar.
+- **Layout stability & minimum size:**
+  - Terminals smaller than `60×16` display a centered, localized resize notice instead of breaking layout or clipping modals.
+  - A fixed 1-line transient slot above the composer divider holds typing indicators, while slash completions and error/info toasts render as anchored overlays (`Clear`)—preventing the message stream from jumping.
 - **Semantic Theme System (zero hardcoded widget colors):**
-  - Built-in themes selectable via `--theme <name>` (persisted in `config.toml`):
+  - Built-in presets selectable via `--theme <name>` or interactive `/theme` modal (persisted in `config.toml`):
     - `charm` *(default)*: Adaptive terminal background with soft lavender, cyan, mint, and coral accents.
     - `tokyo`: Tokyo Night-inspired palette (indigo, ice cyan, sage, rose).
-    - `retro`: Classic Nintendo-inspired palette (three warm cream/beige/taupe tones + Famicom burgundy and Game Boy olive).
-  - Custom `.toml` user theme files planned for M4.
+    - `retro`: Classic Nintendo-inspired palette (warm cream/beige/taupe + Famicom burgundy and Game Boy olive).
+    - `light`: High-contrast daylight palette tuned for light terminal backgrounds.
+  - **`NO_COLOR` support:** Honors a non-empty `NO_COLOR` environment variable (`https://no-color.org/`) with a monochrome theme (`Color::Reset` + `REVERSED`/`BOLD`/`DIM` modifiers).
+  - Custom `.toml` user theme files planned in M4.
 
 ---
 
 ## 2. Screen Layout
 
 ```text
-  kirck   workspace-name  │  # general   Topic or channel header
-                          │ ────────────────────────────────────────────────────
+  kirck   workspace-name  │  # general   Topic or channel header     ↑ 12l · [End]
+                          │ ───────────────────────────────────────────────────────
   FAVORITES               │               ──── 2026-12-06 ────
 ▎ # general               │
-  # dev               3   │  ▎ alice  14:10
+  # dev                3  │  ▎ alice  14:10
                           │  ▎ Salut ! On déploie la **v0.1** ?
   CHANNELS                │
   # random                │  ▎ bob  14:11
-  # ops              @1   │  ▎ Carrément 🚀
+  # ops               @1  │  ▎ Carrément 🚀
                           │  ▎ `cargo test --workspace` est au vert.
   DIRECT MESSAGES         │  ▎ ↳ 2 rep
   ● alice                 │  ▎ [file: report.pdf]
-  ○ charlie           1   │
+  ○ charlie            1  │
                           │  · alice joined #general  (14:12)
-                          │ ────────────────────────────────────────────────────
-                          │  ┃ Message #general...
-────────────────────────────────────────────────────────────────────────────────
-  ● workspace-name / #general  •  24 msgs
+                          │  bob is typing...
+                          │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+                          │  Message #general...
+───────────────────────────────────────────────────────────────────────────────────
+  ● workspace-name / #general  •  24 msgs  •  ● alice
 
- [↵] Send  [Shift+↵] New line  [Tab] Focus  [Alt+↑/↓] Switch  [Ctrl+C] Quit
+ [↵] Send  [Shift+↵] New line  [Ctrl+K] Jump  [Tab] Focus  [/?] Help  [Ctrl+C] Quit
 ```
 
-### Visual Conventions (v0.1)
+### Visual Conventions
 
-- **Message rows:** Author-grouped `▎ <username>  HH:MM` headers (consistent per-author terminal color, 5-minute grouping window) followed by `▎ `-prefixed Markdown-rendered body (`tui-markdown`) and resolved Unicode emojis (`emojis`).
-- **System posts (`system_*`):** Muted dim row (`· <message>  (HH:MM)`).
-- **Threads (deferred to M4):** Filter reply posts (`root_id != ""`) from the main stream and show a subtle `↳ N rep` badge on root messages with `reply_count > 0`.
-- **Attachments & custom emojis (KISS):** Render `[file: <name>]` / `[image: <name>]` and `:custom_emoji:` as styled placeholders.
-- **Plan history cap:** When `has_limitation == true` and no older posts remain, display a quiet separator line at the top of the stream (`──── History limited by kSuite plan ────`).
+- **Focus indicators:** Active pane uses thick accent rules (`┃` on sidebar divider, `━` under channel header for Messages, `━` above composer for Composer).
+- **Sidebar:** Grouped sections (`FAVORITES`, `CHANNELS`, `DIRECT MESSAGES`) separated by 1 blank row, channel prefixes (`#` public, `🔒` private, `●`/`◐`/`○` DM presence), truncated workspace & channel labels, and right-aligned unread/mention badges.
+- **Channel header:** Truncates long topics with `…` and displays a right-aligned `↑ Nl · [End]` badge when scrolled up in history.
+- **Message rows:** Author-grouped `▎ <username>  HH:MM` headers (consistent per-author color, 5-minute window), Markdown body (`tui-markdown`), resolved Unicode emojis (`emojis`), muted system rows (`· <message>  (HH:MM)`), subtle `↳ N rep` thread reply badge, and styled attachment placeholders (`[file: <name>]` / `[image: <name>]`).
+- **Loading & empty states:** Subtle Braille spinner (`⠋⠙⠹…`) during workspace/channel loads (zero idle CPU wakeups), action hint on empty channels, and a quiet top divider (`──── History limited by kSuite plan ────`) when `has_limitation == true`.
+- **Footer chrome:** Priority-aware status strip (preserves connection state and own presence on narrow widths by truncating `workspace / #channel` first) and responsive help bar that compacts spacing on 80-column terminals.
 
 ---
 
-## 3. Slash Commands (v0.1)
+## 3. Slash Commands
 
 Typed directly in the bottom composer:
 
@@ -59,7 +66,8 @@ Typed directly in the bottom composer:
 | `/msg <user> [text]` | Open an existing DM with `<user>` (and optionally send `[text]` immediately). |
 | `/me <action>` | Send an IRC-style action message (`_<action>_`). |
 | `/ws [name]` | List workspaces or switch to workspace `<name>` (persisted to `config.toml`). |
-| `/theme [charm\|tokyo\|retro]` | Show active theme or hot-swap theme live (persisted to `config.toml`). |
+| `/status [online\|away\|dnd\|offline]` | Open the interactive presence picker or set your kChat presence directly. |
+| `/theme [charm\|tokyo\|retro\|light]` | Open the live-preview theme picker (revert on `Esc`) or switch theme directly (persisted to `config.toml`). |
 | `/clear` | Clear local scrollback view (does not delete server messages). |
 | `/help` / `/?` | Show keybindings and available commands in a centered modal overlay. |
 | `/quit` / `/q` | Cleanly disconnect Pusher, restore terminal, and exit. |
@@ -68,38 +76,38 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
 
 ---
 
-## 4. Keybindings (v0.1)
+## 4. Keybindings & Mouse
 
-| Context | Key | Action |
+| Context | Input | Action |
 | --- | --- | --- |
 | Global | `Ctrl+C` | Quit cleanly |
 | Global | `Tab` / `Shift+Tab` | Cycle focus (Composer ↔ Sidebar ↔ Messages) |
 | Global | `Alt+Up` / `Alt+Down` | Previous / next channel (IRC-style fast switch) |
 | Global | `Ctrl+K` | Quick channel/DM switcher filter |
 | Sidebar | `Up`/`Down` or `j`/`k` | Move selection |
-| Sidebar | `Enter` | Open selected channel/DM and focus composer |
-| Messages | `Up`/`Down`, `PageUp`/`PageDown` | Scroll history (`PageUp` at top triggers `before` pagination) |
+| Sidebar | `Enter` / Left-click | Open channel/DM and focus composer |
+| Messages | `Up`/`Down`, `PageUp`/`PageDown`, Mouse wheel | Scroll history (auto-prefetches older posts via `before` cursor near top) |
 | Messages | `End` / `G` | Jump to latest message |
 | Composer | `Enter` | Send message (or execute `/command`) |
-| Composer | `Shift+Enter` / `Alt+Enter` | Insert newline |
+| Composer | `Shift+Enter` / `Alt+Enter` / `Ctrl+J` | Insert newline (`Ctrl+J` universal fallback) |
 | Composer | `Up` / `Down` | Browse session input/command history (preserves unsent draft) |
 | Composer | `Tab` | Autocomplete `/command` and arguments (or cycle focus when not completing) |
-| Composer | `Esc` | Clear input / close overlay |
+| Composer / Modals | `Esc` / Outside click | Clear input, dismiss banner, or close/revert active modal |
 
 ---
 
-## 5. Configuration, Onboarding & Credentials (v0.1)
+## 5. Configuration, Onboarding & Credentials
 
 - **Interactive Charm onboarding:** Launching `kirck` without a token (or with an invalid/expired token) opens a centered in-TUI setup card with a direct link to the Infomaniak API token manager (`https://manager.infomaniak.com/v3/ng/profile/user/token/list`, scope `kchat`), masked token input with bracketed paste, live verification with actionable diagnostics (`401` invalid/expired vs `403` missing scope vs network), and an optional save checkbox.
 - **Token resolution precedence:**
   1. `IK_API_TOKEN` environment variable.
   2. Local `.env` file (`dotenvy`).
-  3. `<config_dir>/.env` (written when saving from onboarding; `0600` on Unix).
+  3. `<config_dir>/.env` (written when saving from onboarding; `0700` dir / `0600` file on Unix).
 - **Persistent user preferences (`<config_dir>/config.toml` via `directories` + `toml`):** Saves `theme`, `lang`, and default `workspace` across restarts.
 - **Optional CLI flags (`clap`, override & persist into `config.toml`):**
   - `--workspace <subdomain>`: Pre-select initial workspace.
-  - `--theme <charm|tokyo|retro>`: Select built-in UI theme (default `charm`).
+  - `--theme <charm|tokyo|retro|light>`: Select built-in UI theme (default `charm`).
   - `--lang <en|fr>`: Override auto-detected OS UI language (defaults to OS locale via `sys-locale`, fallback `en`).
   - `--log-file <path>`: Override debug log path (defaults to OS cache/temp dir).
   - `--log-level <level>`: `error` | `warn` | `info` | `debug` (default `info`).
-- **Read receipts:** Send `POST /api/v4/channels/members/me/view` when opening a channel or receiving a new message while scrolled to the bottom of the active channel (deduplicated per channel/latest timestamp).
+- **Read receipts:** Send `POST /api/v4/channels/members/me/view` when opening a channel or receiving a new message while scrolled to the bottom of the active channel (deduplicated per channel/latest post).

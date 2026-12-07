@@ -2,63 +2,44 @@
 
 ## Current Status
 
-- **Phase:** M3 Complete (v0.1 Chat MVP) → Ready for **M4 — Post-MVP & Polish**
-- **Done:** Documentation, M0 workspace + i18n, M1 `kchat-api`, M2 `kchat-realtime`, and M3 `kirck` TUI v0.1 (M3.1 shell + onboarding + themes, M3.2 composer + Pusher real-time + read receipts + typing, M3.3 slash commands + Quick Switcher + history + Tab autocomplete, M3.4 focus indicators + upward pagination buffer + reconnect resync + DM/private headers + narrow resize + cross-platform mouse support), plus repository module splitting and audit hardening.
-- **Next:** **M4 — Post-MVP & Polish**.
+- **Phase:** **M4 — Post-MVP & Polish** (in progress)
+- **Completed Foundations (M0–M3):**
+  - **M0:** Rust Edition 2024 workspace (`kchat-api`, `kchat-realtime`, `kirck`), 7-day supply-chain cooldown, strict Clippy/deny gates, `en`/`fr` i18n with key-parity tests.
+  - **M1 (`kchat-api`):** Two-tier Infomaniak routing, redacted `BearerToken`, PHP/Laravel quirk deserializers, v0.1 + status endpoints, wire fixture & HTTP tests.
+  - **M2 (`kchat-realtime`):** Pusher v7 WebSocket client, `/broadcasting/auth`, heartbeats, exponential backoff, loopback tests.
+  - **M3 (`kirck` v0.1 MVP):** Frameless Charm TUI, onboarding + config persistence, multi-line composer, live Pusher sync + reconnect resync, read receipts, typing indicators, slash commands, `Ctrl+K` Quick Switcher, upward pagination (500-post buffer), and cross-platform mouse support.
 
 ---
 
-## M0 — Toolchain & Workspace Foundation *(Done)*
+## M4 — Post-MVP & Polish
 
-- Updated local Rust toolchain (`stable` 1.100.1, `nightly` 1.102.0) and pinned `rust-toolchain.toml` (`rustfmt`, `clippy`).
-- Configured `.cargo/config.toml` (`global-min-publish-age = "7 days"`, `lint`, `lint-ci`, `format`, `format-ci` aliases), root `Cargo.toml`, `clippy.toml`, `rustfmt.toml`, `deny.toml`, `.gitignore`, `.gitattributes`, and `.editorconfig`.
-- Bootstrapped `crates/kchat-api`, `crates/kchat-realtime`, and `crates/kirck` (including `rust-i18n` + `sys-locale` `en`/`fr` scaffolding with key-parity tests) with all verification gates green.
+### Completed in M4
 
----
+- **Themes & Accessibility:** Interactive `/theme` modal picker with live preview and `Esc` revert, `light` daylight preset, and `NO_COLOR` monochrome mode (`REVERSED` selection).
+- **Presence & Status:** `/status` command & interactive modal picker (`online`, `away`, `dnd`, `offline`) backed by `GET`/`PUT /api/v4/users/me/status`, plus own presence dot in the status strip.
+- **Cross-Platform Hardening & CI:** `Press | Repeat` key filtering, `Ctrl+J` universal newline fallback, `0o700` Unix config dir permissions, and GitHub Actions CI matrix (Windows, macOS, Linux).
+- **TUI Ergonomics & Layout Stability:** `60×16` minimum-size guard, fixed 1-line transient slot + anchored overlays (zero message-stream jump), sidebar section spacers & right-aligned badges, priority-aware status strip, responsive help bar (`[/?]`), header topic truncation & scroll-position badge (`↑ Xl · [End]`), Unicode-width dividers, and Braille loading spinner.
 
-## M1 — `kchat-api` HTTP Client *(Done)*
+### Remaining in M4 (Prioritized Order)
 
-- Two-tier host routing (`HostResolver`), redacted `BearerToken`, strict `Subdomain`/UUID/bounds validation, PHP/Laravel `serde` quirks (`empty_array_or_map`, `php_bool`, `has_limitation`, `optional_uuid`).
-- Domain models (`Server`, `CurrentUser`, `User`, `UserStatus`, `Channel`, `ChannelMember`, `compute_channel_unread`, `Post`, `PostList`, `BroadcastAuth`) and `KchatClient` v0.1 endpoints + deterministic wire fixture tests.
-
----
-
-## M2 — `kchat-realtime` Pusher v7 Client *(Done)*
-
-- Implemented Pusher v7 framing (`protocol.rs`), channel builders (`private-team.*`, `presence-teamUser.*`, `presence-user.*`), event taxonomy (`event.rs`), exponential reconnect backoff (`backoff.rs`), and async `tokio-tungstenite` session loop (`session.rs`) with `/broadcasting/auth` and ping/pong heartbeats.
-- Verified with deterministic protocol/event/backoff tests and all workspace gates green.
-
----
-
-## M3 — `kirck` TUI v0.1 (Chat MVP) *(Done)*
-
-Delivered in four live-testable vertical slices:
-
-- **M3.1 — Shell TUI, Themes & Live Read-Only View *(Done)*:**
-  - CLI (`clap`: `--workspace`, `--theme`, `--lang`, `--log-file`, `--log-level`), `tracing-appender` file logging, Charm onboarding screen with live auth diagnostics, and `<config_dir>/config.toml` + `.env` persistence (`directories`, `toml`, `dotenvy`).
-  - Semantic `Theme` system (`charm`, `tokyo`, `retro` — zero hardcoded widget colors) and frameless Charm layout (pill header, author-grouped messages with `tui-markdown` + `emojis`, dismissible error toast, keycap help bar).
-- **M3.2 — Active Composer, Pusher Real-Time & Read Receipts *(Done)*:**
-  - Wired `ratatui-textarea` multi-line composer (`Enter` sends via `POST /api/v4/posts`, `Shift`/`Alt+Enter` inserts newline, bracketed paste).
-  - Wired `kchat-realtime::run_session` for live incoming posts, channel/unread refreshes, presence updates, and deduplicated `view_channel` read receipts.
-- **M3.3 — IRC Slash Commands & Quick Switcher *(Done)*:**
-  - `/join`, `/msg`, `/me`, `/ws`, `/theme`, `/clear`, `/help` (`/?`, localized modal), `/quit` (`/q`), `//` escape, and unknown-command protection.
-  - `Ctrl+K` centered Quick Switcher modal with live channel/DM filtering and unread/mention badges.
-- **M3.4 — v0.1 Polish *(Done)*:**
-  - Cross-terminal focus indicators (`━` / `┃`), upward history pagination (`before` cursor + bounded 500-post buffer + quiet `has_limitation` top notice), Pusher reconnect resync, consistent public/private/DM headers, narrow terminal resize handling, and cross-platform mouse support (focus, channel selection, scrolling, modals).
-
----
-
-## M4 — Post-MVP & Polish *(Future / Backlog)*
-
-Items intentionally deferred to keep v0.1 KISS:
-
-- **Threads:** Dedicated thread panel or view, `get_post_thread`, `list_unread_threads`, `mark_thread_read`, replying in threads.
-- **Message Actions:** Edit/delete own posts, emoji reactions (`add_reaction` / `remove_reaction`).
-- **Discovery & Search:** Global message search (`POST /api/v4/teams/:teamId/posts/search`), saved/flagged posts.
-- **New DM & User Search *(API Investigation)*:** Investigate kChat user-search and direct-channel creation endpoints so `/msg <user>` can start conversations with workspace users who do not yet have an existing DM.
-- **Composer Autocomplete & Command UX *(Spike)*:** Modern shell-style ghost-text inline completion + fuzzy `Tab` candidate selection, and design which commands should open a dedicated modal (e.g. `/theme`, possibly `/ws`) vs stay inline (`/join`, `/msg`).
-- **Presence & Status:** Switch own status (`online` / `away` / `dnd`).
-- **Credentials & Config:** Migrate token storage from `<config_dir>/.env` to OS keychain (`keyring`) — note: on macOS, ensure proper binary code-signing / Keychain ACL handling so users are not repeatedly prompted for their password.
-- **Themes UX:** Interactive `/theme` modal picker with live preview (`Tab`/`↑`/`↓` + mouse), automatic revert on cancel (`Esc`), and custom `.toml` user theme files.
-- **Cross-Platform Verification:** Dedicated verification pass on Windows, macOS, and Linux (paths, terminal rendering, mouse/paste, local timezone, CI matrix).
-- **Rich Media:** Open attachments/links in browser, optional terminal image protocol support (`ratatui-image`).
+1. **Composer UX — Command Registry, Autocomplete & History *(Next)*:**
+   - Single-source-of-truth command registry (names, aliases, usage, inline vs modal dispatch, help metadata) so future commands require zero cross-file duplication.
+   - Modern shell-style inline ghost-text completion + fuzzy `Tab` / `↑`/`↓` candidate selection for commands and arguments.
+   - Improved composer history (prefix-filtered `↑`/`↓` recall, deduplication, and explicit decision on optional disk persistence).
+2. **Message Actions:**
+   - Message selection in the `Messages` pane (keyboard + mouse) as the shared foundation for both actions and threads.
+   - Edit/delete own posts (`PUT`/`DELETE /api/v4/posts/:postId`) and emoji reactions (`POST`/`DELETE` reactions).
+3. **Threads:**
+   - Dedicated thread side panel (or narrow-terminal view), `get_post_thread`, `list_unread_threads`, `mark_thread_read`, and replying with `root_id`.
+4. **Custom Status:**
+   - Extend `/status` with custom text + emoji (`PUT`/`DELETE /api/v4/users/me/status/custom`).
+5. **Global Search & Saved Posts:**
+   - Workspace message search (`POST /api/v4/teams/:teamId/posts/search`) with jump-to-channel, plus flagged/saved posts.
+6. **New DM & User Search *(API Investigation)*:**
+   - Investigate kChat user-search and direct-channel creation endpoints so `/msg <user>` can open conversations with users who do not yet have an existing DM.
+7. **Custom User Themes:**
+   - Load user-defined `.toml` theme files from `<config_dir>/themes/`.
+8. **OS Keychain Credentials:**
+   - Migrate token storage from `<config_dir>/.env` to OS keychain (`keyring`), handling macOS code-signing / Keychain ACL UX cleanly.
+9. **Rich Media:**
+   - Open attachments/links in the system browser and optional terminal image rendering (`ratatui-image`).

@@ -7,6 +7,7 @@
 ```text
 kirck/
 ├── .cargo/config.toml        # global-min-publish-age = "7 days", cargo aliases
+├── .github/workflows/ci.yml  # Windows, macOS, and Linux verification matrix
 ├── Cargo.toml                # workspace manifest, strict lints, shared dependencies
 ├── clippy.toml               # complexity & function-length thresholds
 ├── deny.toml                 # cargo-deny license, advisory & duplicate checks
@@ -36,17 +37,17 @@ kirck (binary)
 
 The TUI follows **The Elm Architecture (TEA)** over `tokio`:
 
-1. **Event Loop (single UI task):** Receives `Event` values from a bounded `tokio::sync::mpsc` channel:
-   - Terminal input/resize events (`crossterm::event::EventStream`).
-   - Completed HTTP responses (`kchat-api` tasks).
+1. **Event Loop (single UI task):** Receives `Action` values from a bounded `tokio::sync::mpsc` channel:
+   - Terminal keyboard, mouse, paste, and resize events (`crossterm::event::EventStream`).
+   - Completed HTTP responses (`kchat-api` tasks), fenced by `workspace_generation` and request IDs.
    - Live real-time events (`kchat-realtime` stream).
-   - Periodic tick (only when needed for spinner/reconnect status; avoid wasteful busy loops).
-2. **Pure Reducer (`update(&mut state, action) -> Vec<Effect>`):**
+   - Periodic tick (`150ms`) gated by `state.needs_tick()`—active only while typing indicators or loading spinners are running (zero idle wakeups).
+2. **Pure Reducer (`reduce(&mut state, action) -> Vec<Effect>`):**
    - Mutates `AppState` synchronously without blocking on I/O.
-   - Returns declarative `Effect` values (e.g., `FetchChannelPosts`, `SendMessage`, `MarkChannelViewed`, `Quit`).
+   - Returns declarative `Effect` values (e.g., `LoadChannelPosts`, `SendMessage`, `MarkChannelViewed`, `UpdateStatus`, `SaveTheme`).
    - Fully unit-testable without a terminal or network.
-3. **Effect Runner:** Spawns async tasks for each `Effect` and sends resulting `Action`s back into the `mpsc` channel.
-4. **Renderer (`draw(frame, &state)`):** Pure projection of `AppState` into Ratatui widgets.
+3. **Effect Runner:** Spawns async tasks for each `Effect` (coalescing rapid post/channel/status refreshes) and sends resulting `Action`s back into the `mpsc` channel.
+4. **Renderer (`draw(frame, &state)`):** Pure projection of `AppState` into Ratatui widgets, recording `LayoutRegions` for mouse hit-testing.
 
 ---
 

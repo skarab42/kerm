@@ -9,7 +9,7 @@ Operational standards and architectural guardrails for developers and AI coding 
 - **Pre-1.0 Active Development:** Zero backwards-compatibility constraints. Prefer clean refactors across all callers over compatibility shims, wrappers, or adapter glue.
 - **Reuse Over Reinvention:** Always adopt mature, well-maintained crates over hand-rolling solved problems (Markdown rendering, text areas, scroll views, emoji lookup, dates, HTTP/WS transport). Only build custom code for `kirck`'s actual domain (Infomaniak kChat quirks, Pusher v7 protocol glue, TUI state/UX).
 - **KISS, DRY & SRP:** Keep production functions `<= 50` code lines (enforced via `clippy.toml`), cognitive complexity `<= 10`, arguments `<= 5`, and production files `<= 350` lines (excluding `#[cfg(test)]` blocks, which should move to `<module>/tests.rs` once a file grows). Split modules around coherent responsibilities rather than mechanical line-splitting.
-- **Single Source of Truth for Docs:** Keep project knowledge in `docs/` with zero duplication across files. Never duplicate Git commit history inside documentation; keep `docs/roadmap.md` focused on current state and remaining work.
+- **Continuous Documentation Hygiene (Mandatory):** Keep project knowledge in `docs/` with zero duplication across files. **Every feature, UX change, or architectural refactor must synchronize and prune `README.md` and `docs/` (`roadmap.md`, `ux-v0.1.md`, `architecture.md`, `kchat-api.md`) in the same task**—actively removing obsolete details, rewriting stale sections, and trimming noise rather than merely appending. Never duplicate Git commit history inside documentation; keep `docs/roadmap.md` focused on current state and remaining work.
 - **Standalone Project:** All API contracts, protocol details, and fixtures must live inside this repository. Never depend on external local repositories at build, test, or runtime.
 - **Fix Lints Over Silencing:** Bare `#[allow(...)]` is denied. Any justified suppression must use `#[expect(<lint>, reason = "...")]`.
 - **Immutable Quality Guardrails:** Never relax lints, Clippy thresholds, `deny.toml` rules, or supply-chain cooldowns to make checks pass. Adapt the code to the standards.
@@ -32,7 +32,10 @@ Operational standards and architectural guardrails for developers and AI coding 
 
 ## 3. Verification Gates (Definition of Done)
 
-Once M0 is bootstrapped, every change must pass:
+Every change must:
+
+1. Synchronize and prune affected documentation in `README.md` and `docs/` so docs stay 100% aligned with the code.
+2. Pass all four automated checks:
 
 ```powershell
 cargo fmt --all -- --check
@@ -52,4 +55,4 @@ Consult only the document relevant to your current task:
 | Current progress & next milestones | [`docs/roadmap.md`](docs/roadmap.md) |
 | Workspace crates, TEA architecture & crate choices | [`docs/architecture.md`](docs/architecture.md) |
 | Infomaniak kChat REST API & Pusher v7 protocol | [`docs/kchat-api.md`](docs/kchat-api.md) |
-| v0.1 TUI layout, commands & keybindings | [`docs/ux-v0.1.md`](docs/ux-v0.1.md) |
+| TUI layout, commands, keybindings & themes | [`docs/ux-v0.1.md`](docs/ux-v0.1.md) |
