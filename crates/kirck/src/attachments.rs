@@ -2,6 +2,7 @@
 
 mod clipboard;
 pub(crate) mod decoder;
+pub(crate) mod hd_graphics;
 mod open_save;
 mod path_complete;
 
@@ -12,6 +13,7 @@ use rust_i18n::t;
 pub(crate) use self::{
     clipboard::read_clipboard_image,
     decoder::{RgbaFrame, decode_image_frames, render_frame_halfblocks},
+    hd_graphics::{EncodedHdImage, GraphicsProtocol, clear_hd_sequence, encode_hd_image},
     open_save::{
         extract_embed_thumbnail, extract_post_url, first_post_file, is_image_file, is_text_file,
         open_target_in_os, post_has_openable, post_has_previewable, save_bytes_to_downloads,

@@ -70,7 +70,12 @@ fn render_body(frame: &mut Frame<'_>, area: Rect, state: &AppState, preview: &Me
         MediaPreviewContent::Image {
             frames, frame_idx, ..
         } => {
-            if let Some(img) = frames.get(*frame_idx).or_else(|| frames.first()) {
+            let mut regions = state.layout.get();
+            regions.preview_image_area = area;
+            state.layout.set(regions);
+            if !state.graphics_protocol.is_hd()
+                && let Some(img) = frames.get(*frame_idx).or_else(|| frames.first())
+            {
                 render_image_body(frame, area, img);
             }
         }
@@ -170,6 +175,11 @@ fn render_subtitle(
     } = &preview.content
     {
         parts.push(format!("{width}×{height}"));
+        match state.graphics_protocol {
+            crate::attachments::GraphicsProtocol::Kitty => parts.push("HD · Kitty".to_owned()),
+            crate::attachments::GraphicsProtocol::Sixel => parts.push("HD · Sixel".to_owned()),
+            crate::attachments::GraphicsProtocol::Halfblocks => {}
+        }
         if frames.len() > 1 {
             parts.push(
                 t!(

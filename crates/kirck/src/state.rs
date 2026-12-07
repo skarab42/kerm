@@ -40,7 +40,7 @@ pub(crate) use self::{
     },
 };
 use crate::{
-    attachments::PendingAttachment,
+    attachments::{GraphicsProtocol, PendingAttachment},
     history::InputHistory,
     theme::{Theme, ThemePreset},
 };
@@ -50,6 +50,7 @@ use crate::{
 pub(crate) struct AppState {
     pub(crate) theme_preset: ThemePreset,
     pub(crate) theme: Theme,
+    pub(crate) graphics_protocol: GraphicsProtocol,
     pub(crate) spinner_frame: usize,
     pub(crate) screen: Screen,
     pub(crate) focus: FocusPane,
@@ -131,10 +132,12 @@ impl AppState {
     )]
     fn with_screen(preset: ThemePreset, screen: Screen, load_status: LoadStatus) -> Self {
         let theme = Theme::resolve(preset, Theme::env_no_color());
+        let graphics_protocol = GraphicsProtocol::detect(theme.monochrome);
         Self {
             composer: new_configured_composer(&theme),
             theme_preset: preset,
             theme,
+            graphics_protocol,
             spinner_frame: 0,
             screen,
             focus: FocusPane::Composer,

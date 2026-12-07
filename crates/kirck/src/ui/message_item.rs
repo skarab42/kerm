@@ -57,12 +57,11 @@ pub(super) fn append_post_lines(
     state: &AppState,
 ) {
     let time_str = format_hhmm(post.create_at);
+    let body_width = usize::from(opts.max_width)
+        .saturating_sub(GUTTER_WIDTH)
+        .max(8);
     if post.is_system() {
-        let body = sanitize_terminal_text(&replace_shortcodes(&post.message));
-        lines.push(Line::from(Span::styled(
-            format!("  · {body}  ({time_str})"),
-            Style::default().fg(state.theme.text_muted),
-        )));
+        append_system_post(lines, post, &time_str, body_width, state);
         return;
     }
 
@@ -86,9 +85,6 @@ pub(super) fn append_post_lines(
     let body = pad_inline_emojis(&sanitize_multiline_text(&replace_shortcodes(&post.message)));
     let rendered = tui_markdown::from_str(&body);
     let edited_tag = (opts.grouped && is_edited).then(|| t!("messages.edited").into_owned());
-    let body_width = usize::from(opts.max_width)
-        .saturating_sub(GUTTER_WIDTH)
-        .max(8);
     append_markdown_body(
         lines,
         gutter.glyph,
@@ -105,6 +101,27 @@ pub(super) fn append_post_lines(
         (opts.show_reply_badge, body_width),
         state,
     );
+}
+
+fn append_system_post(
+    lines: &mut Vec<Line<'static>>,
+    post: &Post,
+    time_str: &str,
+    body_width: usize,
+    state: &AppState,
+) {
+    let body = sanitize_terminal_text(&replace_shortcodes(&post.message));
+    let muted = Style::default().fg(state.theme.text_muted);
+    let text = Span::styled(format!("{body}  ({time_str})"), muted);
+    for (idx, row) in wrap_styled_spans(vec![text], body_width)
+        .into_iter()
+        .enumerate()
+    {
+        let prefix = if idx == 0 { "  · " } else { "    " };
+        let mut spans = vec![Span::styled(prefix, muted)];
+        spans.extend(row);
+        lines.push(Line::from(spans));
+    }
 }
 
 fn append_post_footer(
@@ -307,16 +324,20 @@ fn append_attachments(
         return;
     };
     for file in &metadata.files {
+        let size_suffix = file
+            .size
+            .filter(|&s| s > 0)
+            .map(|s| format!(" · {}", crate::attachments::format_byte_size(s)));
+        let suffix_w = size_suffix.as_deref().map_or(0, |s| Span::raw(s).width());
+        let label_max = body_width.saturating_sub(suffix_w).max(8);
+        let label = super::sidebar::truncate_to_width(&format_file_placeholder(file), label_max);
         let mut spans = vec![
             Span::styled(gutter.glyph, Style::default().fg(gutter.color)),
-            Span::styled(
-                format_file_placeholder(file),
-                Style::default().fg(state.theme.accent_secondary),
-            ),
+            Span::styled(label, Style::default().fg(state.theme.accent_secondary)),
         ];
-        if let Some(size) = file.size.filter(|&s| s > 0) {
+        if let Some(suffix) = size_suffix {
             spans.push(Span::styled(
-                format!(" · {}", crate::attachments::format_byte_size(size)),
+                suffix,
                 Style::default().fg(state.theme.text_muted),
             ));
         }

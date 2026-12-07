@@ -248,10 +248,17 @@ async fn run_loop(
     let mut tick = interval(Duration::from_millis(150));
     let mut needs_redraw = true;
     let mut force_full_repaint = false;
+    let mut hd_cache = HdPreviewCache::default();
 
     while !state.should_quit {
+        let hd_now = is_hd_preview_active(&state);
+        if clear_closed_hd_preview(&state, &mut hd_cache, hd_now) {
+            force_full_repaint = true;
+            needs_redraw = true;
+        }
         if needs_redraw {
-            draw_frame(terminal, &state, force_full_repaint)?;
+            draw_frame(terminal, &state, force_full_repaint, &mut hd_cache)?;
+            hd_cache.was_active = hd_now;
             force_full_repaint = false;
             needs_redraw = false;
         }
@@ -273,10 +280,53 @@ async fn run_loop(
     Ok(())
 }
 
+#[derive(Default)]
+struct HdPreviewCache {
+    was_active: bool,
+    request_id: u64,
+    frame_idx: usize,
+    area: ratatui::layout::Rect,
+    encoded: Option<crate::attachments::EncodedHdImage>,
+}
+
+impl HdPreviewCache {
+    fn clear(&mut self) {
+        self.was_active = false;
+        self.request_id = 0;
+        self.frame_idx = 0;
+        self.area = ratatui::layout::Rect::default();
+        self.encoded = None;
+    }
+}
+
+fn clear_closed_hd_preview(state: &AppState, cache: &mut HdPreviewCache, hd_now: bool) -> bool {
+    if !cache.was_active || hd_now {
+        return false;
+    }
+    cache.clear();
+    let seq = crate::attachments::clear_hd_sequence(state.graphics_protocol);
+    if !seq.is_empty() {
+        let mut out = stdout();
+        let _ = std::io::Write::write_all(&mut out, seq.as_bytes());
+        let _ = std::io::Write::flush(&mut out);
+    }
+    true
+}
+
+fn is_hd_preview_active(state: &AppState) -> bool {
+    state.graphics_protocol.is_hd()
+        && matches!(
+            &state.overlay,
+            crate::state::Overlay::MediaPreview(p)
+                if matches!(p.content, crate::state::MediaPreviewContent::Image { .. })
+        )
+}
+
 fn draw_frame(
     terminal: &mut ratatui::DefaultTerminal,
     state: &AppState,
     full_repaint: bool,
+    hd_cache: &mut HdPreviewCache,
 ) -> Result<()> {
     let mut out = stdout();
     let _ = execute!(out, BeginSynchronizedUpdate);
@@ -294,10 +344,53 @@ fn draw_frame(
     if result.is_ok() {
         flush_split_reanchors(&reanchors, terminal.backend_mut(), &mut out);
         flush_line_tails(&tails, &mut out);
+        flush_hd_preview(state, hd_cache, &mut out);
     }
     let _ = execute!(out, EndSynchronizedUpdate);
     result?;
     Ok(())
+}
+
+fn flush_hd_preview(state: &AppState, cache: &mut HdPreviewCache, out: &mut std::io::Stdout) {
+    if !state.graphics_protocol.is_hd() {
+        return;
+    }
+    let crate::state::Overlay::MediaPreview(preview) = &state.overlay else {
+        return;
+    };
+    let crate::state::MediaPreviewContent::Image {
+        frames, frame_idx, ..
+    } = &preview.content
+    else {
+        return;
+    };
+    let area = state.layout.get().preview_image_area;
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+    let cache_hit = cache.encoded.is_some()
+        && cache.request_id == preview.request_id
+        && cache.frame_idx == *frame_idx
+        && cache.area == area;
+    if !cache_hit {
+        let encoded = frames
+            .get(*frame_idx)
+            .or_else(|| frames.first())
+            .and_then(|f| crate::attachments::encode_hd_image(state.graphics_protocol, f, area));
+        cache.request_id = preview.request_id;
+        cache.frame_idx = *frame_idx;
+        cache.area = area;
+        cache.encoded = encoded;
+    }
+    if let Some(img) = &cache.encoded {
+        let clear = crate::attachments::clear_hd_sequence(state.graphics_protocol);
+        if !clear.is_empty() {
+            let _ = std::io::Write::write_all(out, clear.as_bytes());
+        }
+        let _ = execute!(out, crossterm::cursor::MoveTo(img.col, img.row));
+        let _ = std::io::Write::write_all(out, img.payload.as_bytes());
+        let _ = std::io::Write::flush(out);
+    }
 }
 
 async fn next_ui_event(
