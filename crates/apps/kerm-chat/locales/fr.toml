@@ -200,6 +200,7 @@ preview_unsupported = "Aperçu non supporté pour ce format — appuie sur [o] p
 preview_decode_failed = "Impossible de décoder ce média — appuie sur [o] pour ouvrir."
 preview_none = "Aucun média prévisualisable sur le message sélectionné."
 preview_frame = "image %{current}/%{total}"
+embed_fallback_title = "Aperçu"
 
 [error]
 unexpected = "Impossible de terminer la requête — détail dans kerm-chat.log."

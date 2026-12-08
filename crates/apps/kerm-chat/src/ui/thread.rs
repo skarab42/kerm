@@ -11,7 +11,7 @@ use rust_i18n::t;
 use uuid::Uuid;
 
 use super::{
-    composer::{render_attachments_line, render_editing_line},
+    composer::{render_attachments_line, render_banner_if_present, render_editing_line},
     message_item::{PostRenderOptions, append_post_lines},
     messages::{StreamBuilder, borrow_lines, is_same_author_group},
     render_horizontal_divider, spinner_glyph,
@@ -57,6 +57,11 @@ pub(crate) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState, is_nar
             &thread.pending_attachments,
             &state.theme,
         );
+    }
+
+    if is_narrow {
+        let overlay_bottom = sections[2].y.saturating_add(sections[2].height);
+        render_banner_if_present(frame, sections[1], sections[2], overlay_bottom, state);
     }
 
     let composer_focused = state.focus == FocusPane::ThreadComposer;

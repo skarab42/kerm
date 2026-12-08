@@ -2087,3 +2087,42 @@ fn stale_post_and_thread_responses_do_not_insert_users_or_bump_revision()
     );
     Ok(())
 }
+
+#[test]
+fn esc_in_thread_panes_dismisses_banner_before_closing_or_clearing()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let root = make_thread_post(950, gen_id, None, "root", 1_000)?;
+    let _ = state.open_thread(gen_id, root);
+
+    // Esc in ThreadMessages dismisses banner without closing thread.
+    state.focus = FocusPane::ThreadMessages;
+    state.set_error("Reply failed".to_owned());
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+    );
+    assert!(state.banner.is_none());
+    assert!(state.thread.is_some());
+
+    // Esc in ThreadComposer dismisses banner without closing thread or clearing draft.
+    state.focus = FocusPane::ThreadComposer;
+    if let Some(thread) = state.thread.as_deref_mut() {
+        thread.composer.insert_str("draft reply");
+    }
+    state.set_error("Reply failed again".to_owned());
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+    );
+    assert!(state.banner.is_none());
+    assert!(state.thread.is_some());
+    assert_eq!(
+        state
+            .thread
+            .as_deref()
+            .map(|t| t.composer.lines().join("\n")),
+        Some("draft reply".to_owned())
+    );
+    Ok(())
+}

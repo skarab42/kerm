@@ -43,6 +43,17 @@ pub(super) fn render_transient_overlays(
         strip_area.y
     };
 
+    render_banner_if_present(frame, stream_area, slot_area, overlay_bottom, state);
+}
+
+/// Renders the floating error/info toast banner above `slot_area` if `state.banner` is active.
+pub(super) fn render_banner_if_present(
+    frame: &mut Frame<'_>,
+    stream_area: Rect,
+    slot_area: Rect,
+    overlay_bottom: u16,
+    state: &AppState,
+) {
     if let Some(banner) = &state.banner {
         let kind = match banner.kind {
             BannerKind::Error => kerm_tui::BannerKind::Error,

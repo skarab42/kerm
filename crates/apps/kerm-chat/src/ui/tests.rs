@@ -961,3 +961,56 @@ fn thread_loading_older_invalidates_render_cache_and_shows_divider()
     );
     Ok(())
 }
+
+#[test]
+fn narrow_thread_renders_error_banner_toast() -> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.load_status = LoadStatus::Ready;
+    let ch_id = Uuid::from_u128(1);
+    let root = make_post(720, ch_id, "root post", 1_700_000_000_000)?;
+    state.active_channel_id = Some(ch_id);
+    let _ = state.open_thread(ch_id, root);
+    state.set_error("Reply failed".to_owned());
+
+    let out = render_to_string(&state, 80, 24)?;
+    assert!(state.is_narrow_thread_only());
+    assert!(
+        out.contains("Reply failed"),
+        "expected error banner in narrow thread render, got:\n{out}"
+    );
+    Ok(())
+}
+
+#[test]
+fn text_media_preview_clamps_scroll_after_page_down() -> Result<(), Box<dyn std::error::Error>> {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.load_status = LoadStatus::Ready;
+    state.overlay = Overlay::MediaPreview(Box::new(crate::state::MediaPreviewState {
+        request_id: 3,
+        title: "short.txt".to_owned(),
+        subtitle: "3 lines".to_owned(),
+        content: crate::state::MediaPreviewContent::Text {
+            raw: "line_alpha\nline_beta\nline_gamma".to_owned(),
+            scroll: 0,
+            is_markdown: false,
+        },
+        open_file: None,
+        open_url: None,
+    }));
+
+    let _ = render_to_string(&state, 80, 24)?;
+    for _ in 0..2 {
+        crate::action::reduce(
+            &mut state,
+            crate::action::Action::Key(KeyEvent::new(KeyCode::PageDown, KeyModifiers::NONE)),
+        );
+    }
+
+    let out = render_to_string(&state, 80, 24)?;
+    assert!(out.contains("line_alpha"));
+    assert!(out.contains("line_beta"));
+    assert!(out.contains("line_gamma"));
+    Ok(())
+}

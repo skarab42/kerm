@@ -112,6 +112,10 @@ pub(super) fn handle_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
 
 fn handle_chat_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     match key.code {
+        KeyCode::Esc if state.banner.is_some() => {
+            state.clear_banner();
+            Vec::new()
+        }
         KeyCode::Esc
             if !matches!(
                 state.focus,

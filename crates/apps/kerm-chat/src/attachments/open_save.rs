@@ -4,7 +4,7 @@ use std::{
     fs::OpenOptions,
     io::Write,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
 };
 
 use kerm_chat_api::models::post::{FileInfo, Post};
@@ -77,8 +77,10 @@ pub(crate) fn extract_embed_thumbnail(post: &Post) -> Option<(String, String, Op
             .get("title")
             .and_then(serde_json::Value::as_str)
             .filter(|s| !s.trim().is_empty())
-            .unwrap_or("Preview")
-            .to_owned();
+            .map_or_else(
+                || t!("media.embed_fallback_title").into_owned(),
+                str::to_owned,
+            );
         let page_url = embed.url.clone().filter(|u| is_http_url(u));
         return Some((title, img_url.to_owned(), page_url));
     }
@@ -221,18 +223,33 @@ fn spawn_os_open(target: &str) -> std::io::Result<()> {
             "Start-Process -FilePath $env:KERM_OPEN_TARGET",
         ])
         .env("KERM_OPEN_TARGET", target)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
         .spawn()
         .map(|_| ())
 }
 
 #[cfg(target_os = "macos")]
 fn spawn_os_open(target: &str) -> std::io::Result<()> {
-    Command::new("open").arg(target).spawn().map(|_| ())
+    Command::new("open")
+        .arg(target)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(|_| ())
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
 fn spawn_os_open(target: &str) -> std::io::Result<()> {
-    Command::new("xdg-open").arg(target).spawn().map(|_| ())
+    Command::new("xdg-open")
+        .arg(target)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(|_| ())
 }
 
 fn resolve_downloads_dir() -> PathBuf {
@@ -333,6 +350,38 @@ mod tests {
             );
         }
         let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn extract_embed_thumbnail_uses_localized_fallback_title_in_french()
+    -> Result<(), serde_json::Error> {
+        let _guard = crate::i18n::TestLocaleGuard::set("fr");
+        let post: Post = serde_json::from_value(serde_json::json!({
+            "id": uuid::Uuid::from_u128(1),
+            "channel_id": uuid::Uuid::from_u128(2),
+            "user_id": uuid::Uuid::from_u128(3),
+            "message": "https://example.com",
+            "create_at": 1_700_000_000_000_u64,
+            "metadata": {
+                "embeds": [{
+                    "type": "opengraph",
+                    "url": "https://example.com",
+                    "data": {
+                        "images": [{ "url": "https://example.com/thumb.png" }]
+                    }
+                }]
+            }
+        }))?;
+        let extracted = extract_embed_thumbnail(&post);
+        assert_eq!(
+            extracted,
+            Some((
+                "Aperçu".to_owned(),
+                "https://example.com/thumb.png".to_owned(),
+                Some("https://example.com".to_owned()),
+            ))
+        );
         Ok(())
     }
 }

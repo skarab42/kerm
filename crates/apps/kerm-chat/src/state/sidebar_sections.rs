@@ -2,7 +2,10 @@
 
 use std::collections::HashSet;
 
-use kerm_chat_api::models::{channel::ChannelType, thread::ThreadSummary};
+use kerm_chat_api::models::{
+    channel::{ChannelType, ChannelUnreadSummary},
+    thread::ThreadSummary,
+};
 use uuid::Uuid;
 
 use super::{AppState, ChannelEntry, SidebarHeader, SidebarRow};
@@ -95,6 +98,15 @@ impl AppState {
     }
 }
 
+/// Returns the effective unread mention count for a channel across CRT root, legacy, and urgent counters.
+#[must_use]
+pub(crate) fn effective_mention_count(unread: &ChannelUnreadSummary) -> u64 {
+    unread
+        .mention_root_count
+        .max(unread.mention_count)
+        .max(unread.urgent_mention_count)
+}
+
 pub(super) fn push_channel_section(
     rows: &mut Vec<SidebarRow>,
     id: &str,
@@ -108,7 +120,10 @@ pub(super) fn push_channel_section(
     if !rows.is_empty() {
         rows.push(SidebarRow::Spacer);
     }
-    let unread_mentions: u64 = items.iter().map(|e| e.unread.mention_count).sum();
+    let unread_mentions: u64 = items
+        .iter()
+        .map(|e| effective_mention_count(&e.unread))
+        .sum();
     let unread_count = items.iter().filter(|e| e.unread.has_unread).count();
     rows.push(SidebarRow::Header(SidebarHeader {
         id: id.to_owned(),
@@ -157,5 +172,40 @@ pub(super) fn push_threads_section(
                 .into_iter()
                 .map(|summary| SidebarRow::Thread(Box::new(summary))),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kerm_chat_api::models::channel::Channel;
+
+    use super::*;
+
+    #[test]
+    fn collapsed_channel_section_counts_crt_and_urgent_mentions() -> Result<(), serde_json::Error> {
+        let ch: Channel = serde_json::from_str(
+            r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"General","name":"general"}"#,
+        )?;
+        let entry = ChannelEntry {
+            channel: ch,
+            unread: ChannelUnreadSummary {
+                has_unread: true,
+                unread_count: 2,
+                unread_root_count: 2,
+                mention_count: 0,
+                mention_root_count: 2,
+                urgent_mention_count: 0,
+            },
+            label: "General".to_owned(),
+            peer_status: None,
+        };
+        let mut rows = Vec::new();
+        push_channel_section(&mut rows, SECTION_CHANNELS, "CHANNELS", vec![entry], true);
+        assert_eq!(rows.len(), 1);
+        assert!(matches!(
+            &rows[0],
+            SidebarRow::Header(header) if header.collapsed && header.unread_mentions == 2
+        ));
+        Ok(())
     }
 }

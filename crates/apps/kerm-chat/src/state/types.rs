@@ -158,6 +158,7 @@ pub(crate) struct LayoutRegions {
     pub(crate) reaction_list: Rect,
     pub(crate) reaction_offset: usize,
     pub(crate) preview_image_area: Rect,
+    pub(crate) preview_text_max_scroll: u16,
 }
 
 /// Visual line range (`start_line..end_line`) of a single rendered post in the wrapped stream.

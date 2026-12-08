@@ -93,11 +93,7 @@ pub(super) enum UnreadBadge {
 
 /// Computes the canonical unread or mention badge for a channel (supporting Collapsed Reply Threads).
 pub(super) fn resolve_unread_badge(entry: &ChannelEntry) -> Option<UnreadBadge> {
-    let mentions = entry
-        .unread
-        .mention_root_count
-        .max(entry.unread.mention_count)
-        .max(entry.unread.urgent_mention_count);
+    let mentions = crate::state::effective_mention_count(&entry.unread);
     if mentions > 0 {
         return Some(UnreadBadge::Mention(mentions));
     }

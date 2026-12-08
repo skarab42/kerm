@@ -124,13 +124,16 @@ pub(super) fn handle_media_preview_key(state: &mut AppState, key: KeyEvent) -> V
 }
 
 pub(super) fn scroll_media_preview(state: &mut AppState, delta: i16) {
+    let max_scroll = state.layout.get().preview_text_max_scroll;
     if let Overlay::MediaPreview(preview) = &mut state.overlay
         && let MediaPreviewContent::Text { scroll, .. } = &mut preview.content
     {
         if delta < 0 {
-            *scroll = scroll.saturating_sub(delta.unsigned_abs());
+            *scroll = (*scroll)
+                .min(max_scroll)
+                .saturating_sub(delta.unsigned_abs());
         } else {
-            *scroll = scroll.saturating_add(delta.unsigned_abs());
+            *scroll = scroll.saturating_add(delta.unsigned_abs()).min(max_scroll);
         }
     }
 }

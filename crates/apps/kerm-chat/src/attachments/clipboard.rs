@@ -1,5 +1,7 @@
 //! OS-native clipboard image capture (returns raw PNG bytes without extra crate dependencies).
 
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+use std::process::Stdio;
 use std::{
     path::PathBuf,
     process::Command,
@@ -58,6 +60,9 @@ fn capture_png_bytes() -> Result<Option<Vec<u8>>, String> {
     let status = Command::new("powershell.exe")
         .args(["-NoProfile", "-NonInteractive", "-STA", "-Command", script])
         .env("KERM_CLIP_OUT", &temp_path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
         .status()
         .map_err(|_| t!("attach.clipboard_unavailable").into_owned())?;
 
@@ -91,6 +96,9 @@ fn capture_png_bytes() -> Result<Option<Vec<u8>>, String> {
             "close access fp",
         ])
         .env("KERM_CLIP_OUT", &temp_path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
         .status()
         .map_err(|_| t!("attach.clipboard_unavailable").into_owned())?;
 

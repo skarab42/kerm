@@ -146,18 +146,21 @@ fn render_text_body(
         return;
     };
     let safe = sanitize_multiline_text(raw);
-    let widget = if *is_markdown {
+    let para = if *is_markdown {
         Paragraph::new(tui_markdown::from_str(&safe))
     } else {
         Paragraph::new(safe)
-    };
-    frame.render_widget(
-        widget
-            .style(Style::default().fg(state.theme.text))
-            .wrap(Wrap { trim: false })
-            .scroll((*scroll, 0)),
-        area,
-    );
+    }
+    .style(Style::default().fg(state.theme.text))
+    .wrap(Wrap { trim: false });
+    let max_scroll = u16::try_from(para.line_count(area.width))
+        .unwrap_or(u16::MAX)
+        .saturating_sub(area.height);
+    let mut regions = state.layout.get();
+    regions.preview_text_max_scroll = max_scroll;
+    state.layout.set(regions);
+    let clamped = (*scroll).min(max_scroll);
+    frame.render_widget(para.scroll((clamped, 0)), area);
 }
 
 fn render_subtitle(

@@ -305,7 +305,7 @@ fn reaction_row_line(
     } else {
         Style::default().fg(theme.text)
     };
-    let raw_code = format!(":{}:", item.shortcode);
+    let raw_code = format!(":{}:", sanitize_terminal_text(&item.shortcode));
     let trimmed = truncate_to_width(&raw_code, 20);
     let pad = 20_usize.saturating_sub(Span::raw(&trimmed).width());
     let mut spans = vec![
@@ -321,4 +321,26 @@ fn reaction_row_line(
         ));
     }
     Line::from(spans)
+}
+
+#[cfg(test)]
+mod tests {
+    use kerm_tui::ThemePreset;
+
+    use super::*;
+
+    #[test]
+    fn reaction_row_line_sanitizes_control_and_osc_escapes_in_shortcode() {
+        let theme = Theme::resolve(ThemePreset::Charm, false);
+        let item = ReactionCandidate {
+            shortcode: "\x1b]52;c;ZGF0YQ==\x07evil".to_owned(),
+            glyph: "✦".to_owned(),
+        };
+        let line = reaction_row_line(&item, true, false, &theme);
+        let rendered: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
+        assert!(!rendered.contains('\x1b'));
+        assert!(!rendered.contains('\x07'));
+        assert!(!rendered.chars().any(char::is_control));
+        assert!(rendered.contains("evil"));
+    }
 }

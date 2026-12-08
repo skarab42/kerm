@@ -38,6 +38,7 @@ pub(crate) use self::{
         WorkspacePickerState,
     },
     sidebar::dm_peer_id,
+    sidebar_sections::effective_mention_count,
     thread::{LoadedThreadPage, ThreadState},
     types::{
         Banner, BannerKind, ChannelEntry, CompletionVisibility, EditingPost, FocusPane,
