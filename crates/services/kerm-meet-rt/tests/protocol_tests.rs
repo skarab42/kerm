@@ -112,9 +112,90 @@ fn parses_muc_presence_groupchat_disco_and_jingle_offer() {
     assert!(matches!(parsed_jingle, IncomingStanza::JingleOffer(_)));
     if let IncomingStanza::JingleOffer(offer) = parsed_jingle {
         assert_eq!(offer.sid, "sid42");
+        assert_eq!(offer.iq_id, "j1");
         assert_eq!(offer.contents.len(), 2);
-        assert_eq!(offer.contents[0].codecs, vec!["opus/48000"]);
-        assert_eq!(offer.contents[1].codecs, vec!["VP8/90000"]);
+        assert_eq!(offer.contents[0].codec_labels(), vec!["opus/48000"]);
+        assert_eq!(offer.contents[1].codec_labels(), vec!["VP8/90000"]);
+    }
+}
+
+#[test]
+fn parses_rich_jingle_offer_sources_and_builds_session_accept() {
+    use kerm_meet_rt::{JingleAnswer, xml::build_jingle_session_accept};
+
+    let jingle_xml = r"<iq from='room@muc.kmeet.infomaniak.com/focus' id='j99' type='set' xmlns='jabber:client'><jingle action='session-initiate' initiator='room@muc.kmeet.infomaniak.com/focus' sid='sid99' xmlns='urn:xmpp:jingle:1'><content creator='initiator' name='audio' senders='both'><description media='audio' xmlns='urn:xmpp:jingle:apps:rtp:1'><payload-type channels='2' clockrate='48000' id='111' name='opus'><parameter name='minptime' value='10'/><rtcp-fb type='transport-cc' xmlns='urn:xmpp:jingle:apps:rtp:rtcp-fb:0'/></payload-type><rtp-hdrext id='1' uri='urn:ietf:params:rtp-hdrext:ssrc-audio-level' xmlns='urn:xmpp:jingle:apps:rtp:rtp-hdrext:0'/><rtcp-mux/><source ssrc='424242' xmlns='urn:xmpp:jingle:apps:rtp:ssma:0'><parameter name='cname' value='jvb'/><parameter name='msid' value='s1 t1'/><ssrc-info owner='room@muc.kmeet.infomaniak.com/peer1234' xmlns='http://jitsi.org/jitmeet'/></source></description><transport pwd='secretpwd' ufrag='ufr1' xmlns='urn:xmpp:jingle:transports:ice-udp:1'><candidate component='1' foundation='1' generation='0' ip='195.15.1.1' port='443' priority='2130706431' protocol='udp' type='host'/><fingerprint hash='sha-256' setup='actpass' xmlns='urn:xmpp:jingle:apps:dtls:0'>AA:BB:CC</fingerprint></transport></content><group semantics='BUNDLE' xmlns='urn:xmpp:jingle:apps:grouping:0'><content name='audio'/></group></jingle></iq>";
+
+    let parsed = parse_stanza(jingle_xml);
+    assert!(matches!(parsed, IncomingStanza::JingleOffer(_)));
+    if let IncomingStanza::JingleOffer(offer) = parsed {
+        assert_eq!(offer.bundle_group, vec!["audio"]);
+        let audio = &offer.contents[0];
+        assert!(audio.rtcp_mux);
+        assert_eq!(audio.payload_types[0].id, 111);
+        assert_eq!(audio.payload_types[0].channels, Some(2));
+        assert_eq!(audio.header_exts.len(), 1);
+        assert_eq!(audio.sources.len(), 1);
+        assert_eq!(audio.sources[0].ssrc, 424_242);
+        assert_eq!(audio.sources[0].endpoint_id.as_deref(), Some("peer1234"));
+        assert_eq!(audio.transport.ufrag, "ufr1");
+        assert_eq!(audio.transport.candidates.len(), 1);
+        assert_eq!(
+            audio
+                .transport
+                .fingerprint
+                .as_ref()
+                .map(|f| f.value.as_str()),
+            Some("AA:BB:CC")
+        );
+
+        let answer = JingleAnswer {
+            to: offer.from.clone(),
+            sid: offer.sid.clone(),
+            initiator: offer.initiator.clone(),
+            responder: "me@kmeet.infomaniak.com/res".to_owned(),
+            bundle_group: offer.bundle_group.clone(),
+            contents: offer.contents,
+        };
+        let xml = build_jingle_session_accept("acc_1", &answer);
+        assert!(xml.contains("action=\"session-accept\""));
+        assert!(xml.contains("sid=\"sid99\""));
+        assert!(xml.contains("AA:BB:CC"));
+        assert!(xml.contains("semantics=\"BUNDLE\""));
+    }
+
+    let src_add = r"<iq from='room@muc.kmeet.infomaniak.com/focus' id='sa1' type='set' xmlns='jabber:client'><jingle action='source-add' sid='sid99' xmlns='urn:xmpp:jingle:1'><content name='audio'><description media='audio' xmlns='urn:xmpp:jingle:apps:rtp:1'><source ssrc='777777' xmlns='urn:xmpp:jingle:apps:rtp:ssma:0'><ssrc-info owner='room@muc.kmeet.infomaniak.com/bob99' xmlns='http://jitsi.org/jitmeet'/></source></description></content></jingle></iq>";
+    let parsed_sa = parse_stanza(src_add);
+    assert!(matches!(parsed_sa, IncomingStanza::JingleSourceAdd { .. }));
+    if let IncomingStanza::JingleSourceAdd { update, .. } = parsed_sa {
+        assert_eq!((update.sid.as_str(), update.contents.len()), ("sid99", 1));
+        let src = &update.contents[0].sources[0];
+        assert_eq!(
+            (src.ssrc, src.endpoint_id.as_deref()),
+            (777_777, Some("bob99"))
+        );
+    }
+}
+
+#[test]
+fn parses_multi_content_source_add_preserving_per_content_media() {
+    let xml = r"<iq from='room@muc.kmeet.infomaniak.com/focus' id='sa2' type='set' xmlns='jabber:client'><jingle action='source-add' sid='sid99' xmlns='urn:xmpp:jingle:1'><content name='video'><description media='video' xmlns='urn:xmpp:jingle:apps:rtp:1'><source ssrc='900001' xmlns='urn:xmpp:jingle:apps:rtp:ssma:0'><ssrc-info owner='room@muc.kmeet.infomaniak.com/carol' xmlns='http://jitsi.org/jitmeet'/></source></description></content><content name='audio'><description media='audio' xmlns='urn:xmpp:jingle:apps:rtp:1'><source ssrc='800001' xmlns='urn:xmpp:jingle:apps:rtp:ssma:0'><ssrc-info owner='room@muc.kmeet.infomaniak.com/carol' xmlns='http://jitsi.org/jitmeet'/></source></description></content></jingle></iq>";
+    let parsed = parse_stanza(xml);
+    assert!(matches!(parsed, IncomingStanza::JingleSourceAdd { .. }));
+    if let IncomingStanza::JingleSourceAdd { update, .. } = parsed {
+        assert_eq!(update.sid, "sid99");
+        assert_eq!(update.contents.len(), 2);
+        assert_eq!(update.contents[0].media, "video");
+        assert_eq!(update.contents[0].sources.len(), 1);
+        assert_eq!(update.contents[0].sources[0].ssrc, 900_001);
+        assert_eq!(update.contents[1].media, "audio");
+        assert_eq!(update.contents[1].sources.len(), 1);
+        assert_eq!(update.contents[1].sources[0].ssrc, 800_001);
+        assert_eq!(
+            update.contents[1].sources[0].endpoint_id.as_deref(),
+            Some("carol")
+        );
+        let audio_ssrcs: Vec<u32> = update.audio_sources().map(|s| s.ssrc).collect();
+        assert_eq!(audio_ssrcs, vec![800_001]);
     }
 }
 
@@ -152,4 +233,72 @@ fn redacts_jwt_in_session_config_debug_and_rejects_plaintext_ws_with_jwt() {
         )
         .is_ok()
     );
+}
+
+#[test]
+fn decodes_xml_entities_and_char_refs_in_groupchat_and_presence() {
+    let chat_xml = concat!(
+        "<message from='room@muc.kmeet.infomaniak.com/abcd1234' type='groupchat' xmlns='jabber:client'>",
+        "<body>1 &lt; 2 &amp; 3 &gt; 0 &quot;ok&quot; &apos;y&apos; &#x2603;</body>",
+        "</message>"
+    );
+    assert_eq!(
+        parse_stanza(chat_xml),
+        IncomingStanza::GroupChatMessage {
+            from: "room@muc.kmeet.infomaniak.com/abcd1234".to_owned(),
+            body: "1 < 2 & 3 > 0 \"ok\" 'y' \u{2603}".to_owned(),
+        }
+    );
+
+    let presence_xml = concat!(
+        "<presence from='room@muc.kmeet.infomaniak.com/abcd1234' xmlns='jabber:client'>",
+        "<nick xmlns='http://jabber.org/protocol/nick'>Tom &amp; Jerry &lt;3</nick>",
+        "</presence>"
+    );
+    let parsed_presence = parse_stanza(presence_xml);
+    assert!(matches!(parsed_presence, IncomingStanza::Presence(_)));
+    if let IncomingStanza::Presence(stanza) = parsed_presence {
+        assert_eq!(stanza.nick.as_deref(), Some("Tom & Jerry <3"));
+    }
+}
+
+#[test]
+fn round_trips_escaped_groupchat_and_presence_stanzas() {
+    let built_chat =
+        build_groupchat_message("room@muc.kmeet.infomaniak.com", "A < B & C > D \"q\" 's'")
+            .replace(
+                "to=\"room@muc.kmeet.infomaniak.com\"",
+                "from=\"room@muc.kmeet.infomaniak.com/me\"",
+            );
+    assert_eq!(
+        parse_stanza(&built_chat),
+        IncomingStanza::GroupChatMessage {
+            from: "room@muc.kmeet.infomaniak.com/me".to_owned(),
+            body: "A < B & C > D \"q\" 's'".to_owned(),
+        }
+    );
+
+    let built_presence = build_muc_presence(
+        "room@muc.kmeet.infomaniak.com",
+        "kerm1234",
+        "Alice <dev> & \"friends\" 'ok'",
+        LocalPresence {
+            audio_muted: false,
+            video_muted: true,
+            raised_hand: false,
+        },
+        false,
+    )
+    .replace(
+        "to=\"room@muc.kmeet.infomaniak.com/kerm1234\"",
+        "from=\"room@muc.kmeet.infomaniak.com/kerm1234\"",
+    );
+    let parsed_built = parse_stanza(&built_presence);
+    assert!(matches!(parsed_built, IncomingStanza::Presence(_)));
+    if let IncomingStanza::Presence(stanza) = parsed_built {
+        assert_eq!(
+            stanza.nick.as_deref(),
+            Some("Alice <dev> & \"friends\" 'ok'")
+        );
+    }
 }

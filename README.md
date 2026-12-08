@@ -6,9 +6,9 @@ A modular, Charm-inspired suite of terminal user interfaces (TUIs) written in Ru
 
 `kerm` currently ships:
 - **`kerm-chat`** — a frameless team-chat TUI (workspace/channel sidebar, unread badges, author-grouped Markdown stream, real-time Pusher sync, threads, rich media, and keyboard-first `/commands`).
-- **`kerm-meet`** *(Lot 1)* — a live conferencing TUI connecting over RFC 7395 XMPP/MUC/Jingle (`kerm-meet-rt`) with live participants, mute/cam/hand presence controls, room chat, and Jingle offer inspection (voice + live terminal video next).
+- **`kerm-meet`** — a live conferencing TUI connecting over RFC 7395 XMPP/MUC/Jingle (`kerm-meet-rt`) with pure-Rust Opus/WebRTC/TURN live voice (`kerm-meet-media`), `/audio` device picker, live VU meters, mute/cam/hand controls, and room chat (live terminal video next).
 
-> **Status:** **`kerm-chat` M4 — Post-MVP & Polish** + **`kerm-meet` Lot 1 (XMPP/MUC/Jingle Signaling TUI) Complete**. See [Roadmap](docs/roadmap.md) for current progress and upcoming milestones.
+> **Status:** **`kerm-chat` M4 — Post-MVP & Polish** + **`kerm-meet` Lot 2 (Live Voice) Complete**. See [Roadmap](docs/roadmap.md) for current progress and upcoming milestones.
 
 ## Documentation
 
@@ -33,6 +33,8 @@ cargo run -p kerm-chat
 # Live conferencing TUI (join or create a room directly)
 cargo run -p kerm-meet -- my-room --nick Alice
 ```
+
+> **Linux build note:** Building `kerm-meet` requires ALSA development headers (`sudo apt-get install libasound2-dev pkg-config` on Debian/Ubuntu).
 
 ## License
 

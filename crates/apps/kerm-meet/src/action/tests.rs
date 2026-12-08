@@ -61,7 +61,10 @@ fn room_controls_toggle_mic_and_hand() {
     );
     assert_eq!(
         e1,
-        vec![Effect::SendMeetCommand(MeetCommand::SetAudioMuted(false))]
+        vec![
+            Effect::SendMeetCommand(MeetCommand::SetAudioMuted(false)),
+            Effect::SendVoiceCommand(kerm_meet_media::VoiceCommand::SetMuted(false)),
+        ]
     );
 }
 
@@ -182,4 +185,328 @@ fn mouse_wheel_routes_to_help_overlay_without_scrolling_room_chat() {
 
     assert_eq!(state.chat_scroll_offset, 0);
     assert_eq!(state.overlay, Overlay::Help { scroll: 3 });
+}
+
+#[test]
+fn voice_events_respect_session_generation_and_no_mic_guard() {
+    use kerm_meet_media::{AudioDeviceStatus, AudioLevelSnapshot, VoiceEvent, VoiceState};
+
+    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    state.screen = Screen::Room;
+    state.room_focus = RoomFocus::Controls;
+    state.session_generation = 4;
+
+    let _ = reduce(
+        &mut state,
+        Action::Voice {
+            generation: 3,
+            event: VoiceEvent::StateChanged(VoiceState::Connected { relayed: false }),
+        },
+    );
+    assert_eq!(state.voice_state, VoiceState::Idle);
+
+    let _ = reduce(
+        &mut state,
+        Action::Voice {
+            generation: 4,
+            event: VoiceEvent::StateChanged(VoiceState::Connected { relayed: true }),
+        },
+    );
+    assert_eq!(state.voice_state, VoiceState::Connected { relayed: true });
+
+    let status = AudioDeviceStatus::ListenOnly {
+        output_name: "Speakers".to_owned(),
+        reason: "no mic".to_owned(),
+    };
+    let _ = reduce(
+        &mut state,
+        Action::Voice {
+            generation: 4,
+            event: VoiceEvent::DeviceStatusChanged(status),
+        },
+    );
+
+    let effects = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE)),
+    );
+    assert_eq!(effects.len(), 0);
+    assert!(state.local_media.audio_muted);
+    assert!(state.banner.is_some());
+
+    let mut levels = AudioLevelSnapshot::default();
+    levels.remote_levels.insert("peer1".to_owned(), 0.8);
+    let _ = reduce(
+        &mut state,
+        Action::Voice {
+            generation: 4,
+            event: VoiceEvent::LevelsUpdated(levels),
+        },
+    );
+    assert_eq!(state.audio_levels.remote_levels.get("peer1"), Some(&0.8));
+}
+
+#[test]
+fn listen_only_device_status_while_unmuted_mutes_both_meet_and_voice() {
+    use kerm_meet_media::{AudioDeviceStatus, VoiceCommand, VoiceEvent};
+
+    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    state.screen = Screen::Room;
+    state.session_generation = 4;
+    state.local_media.audio_muted = false;
+    state.audio_levels.local_level = 0.75;
+
+    let status = AudioDeviceStatus::ListenOnly {
+        output_name: "Speakers".to_owned(),
+        reason: "no mic".to_owned(),
+    };
+    let effects = reduce(
+        &mut state,
+        Action::Voice {
+            generation: 4,
+            event: VoiceEvent::DeviceStatusChanged(status),
+        },
+    );
+
+    assert_eq!(
+        effects,
+        vec![
+            Effect::SendMeetCommand(MeetCommand::SetAudioMuted(true)),
+            Effect::SendVoiceCommand(VoiceCommand::SetMuted(true)),
+        ]
+    );
+    assert!(state.local_media.audio_muted);
+    assert_eq!(state.audio_levels.local_level.to_bits(), 0.0_f32.to_bits());
+}
+
+#[test]
+fn audio_picker_opens_navigates_and_persists_selection() {
+    use kerm_meet_media::VoiceCommand;
+
+    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    state.screen = Screen::Room;
+    state.room_focus = RoomFocus::Controls;
+
+    let eff = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE)),
+    );
+    assert_eq!(
+        eff,
+        vec![Effect::LoadAudioDevices {
+            generation: state.session_generation,
+        }]
+    );
+
+    let generation = state.session_generation;
+    let _ = reduce(
+        &mut state,
+        Action::AudioDevicesLoaded {
+            generation,
+            devices: sample_audio_devices(),
+        },
+    );
+    assert!(matches!(state.overlay, Overlay::AudioPicker(_)));
+
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)),
+    );
+    let applied = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.overlay, Overlay::None);
+    assert_eq!(state.preferred_input.as_deref(), Some("USB Mic"));
+    assert_eq!(
+        applied,
+        vec![
+            Effect::SendVoiceCommand(VoiceCommand::SelectDevices {
+                input: Some("USB Mic".to_owned()),
+                output: Some("Headphones".to_owned()),
+            }),
+            Effect::SaveAudioDevices {
+                input: Some("USB Mic".to_owned()),
+                output: Some("Headphones".to_owned()),
+            },
+        ]
+    );
+}
+
+#[test]
+fn jingle_terminate_and_source_updates_require_matching_sid() {
+    use kerm_meet_media::VoiceState;
+    use kerm_meet_rt::{JingleOffer, JingleSourceUpdate};
+
+    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    state.screen = Screen::Room;
+    state.session_generation = 2;
+
+    let offer = JingleOffer {
+        iq_id: "iq1".to_owned(),
+        from: "demo@muc.test.local/focus".to_owned(),
+        sid: "sid-active".to_owned(),
+        initiator: "demo@muc.test.local/focus".to_owned(),
+        bundle_group: Vec::new(),
+        contents: Vec::new(),
+    };
+    let start_effects = send_meet(&mut state, MeetEvent::JingleOfferReceived(offer));
+    assert!(matches!(
+        start_effects.as_slice(),
+        [Effect::StartVoice { .. }]
+    ));
+
+    let wrong_add = send_meet(
+        &mut state,
+        MeetEvent::JingleSourcesAdded(JingleSourceUpdate {
+            sid: "sid-other".to_owned(),
+            contents: Vec::new(),
+        }),
+    );
+    assert_eq!(wrong_add, Vec::new());
+
+    let wrong_term = send_meet(
+        &mut state,
+        MeetEvent::JingleTerminated {
+            sid: "sid-other".to_owned(),
+        },
+    );
+    assert_eq!(wrong_term, Vec::new());
+    assert_eq!(state.voice_state, VoiceState::Connecting);
+    assert!(state.jingle_offer.is_some());
+
+    let valid_term = send_meet(
+        &mut state,
+        MeetEvent::JingleTerminated {
+            sid: "sid-active".to_owned(),
+        },
+    );
+    assert_eq!(valid_term, vec![Effect::StopVoice]);
+    assert_eq!(state.voice_state, VoiceState::Disconnected);
+    assert!(state.jingle_offer.is_none());
+}
+
+fn send_meet(state: &mut AppState, event: MeetEvent) -> Vec<Effect> {
+    reduce(
+        state,
+        Action::Meet {
+            generation: state.session_generation,
+            event,
+        },
+    )
+}
+
+fn sample_audio_devices() -> kerm_meet_media::AudioDevices {
+    use kerm_meet_media::{AudioDeviceInfo, AudioDevices};
+
+    AudioDevices {
+        inputs: vec![
+            AudioDeviceInfo {
+                name: "Built-in Mic".to_owned(),
+                is_default: true,
+            },
+            AudioDeviceInfo {
+                name: "USB Mic".to_owned(),
+                is_default: false,
+            },
+        ],
+        outputs: vec![AudioDeviceInfo {
+            name: "Headphones".to_owned(),
+            is_default: true,
+        }],
+    }
+}
+
+#[test]
+fn audio_devices_loaded_ignored_on_stale_generation_or_lobby() {
+    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    state.room_input = "standup-dev".to_owned();
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    let gen1 = state.session_generation;
+    state.reset_room();
+    assert_eq!(state.screen, Screen::Lobby);
+    assert_ne!(state.session_generation, gen1);
+
+    // Late response from the previous room session is ignored.
+    let _ = reduce(
+        &mut state,
+        Action::AudioDevicesLoaded {
+            generation: gen1,
+            devices: sample_audio_devices(),
+        },
+    );
+    assert_eq!(state.overlay, Overlay::None);
+
+    // Even a matching generation is ignored while on the Lobby screen.
+    let gen2 = state.session_generation;
+    let _ = reduce(
+        &mut state,
+        Action::AudioDevicesLoaded {
+            generation: gen2,
+            devices: sample_audio_devices(),
+        },
+    );
+    assert_eq!(state.overlay, Overlay::None);
+}
+
+#[test]
+fn audio_devices_loaded_does_not_overwrite_theme_picker() {
+    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    state.screen = Screen::Room;
+    state.session_generation = 3;
+    state.open_theme_picker();
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.theme_preset, ThemePreset::Tokyo);
+
+    let _ = reduce(
+        &mut state,
+        Action::AudioDevicesLoaded {
+            generation: 3,
+            devices: sample_audio_devices(),
+        },
+    );
+    assert!(matches!(state.overlay, Overlay::ThemePicker(_)));
+
+    // Esc still reverts to the original theme preserved by ThemePicker.
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.overlay, Overlay::None);
+    assert_eq!(state.theme_preset, ThemePreset::Charm);
+}
+
+#[test]
+fn audio_devices_loaded_opens_picker_on_matching_room_session() {
+    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    state.screen = Screen::Room;
+    state.room_focus = RoomFocus::Chat;
+    state.session_generation = 5;
+
+    for ch in "/audio".chars() {
+        let _ = reduce(
+            &mut state,
+            Action::Key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE)),
+        );
+    }
+    let effects = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert_eq!(effects, vec![Effect::LoadAudioDevices { generation: 5 }]);
+
+    let _ = reduce(
+        &mut state,
+        Action::AudioDevicesLoaded {
+            generation: 5,
+            devices: sample_audio_devices(),
+        },
+    );
+    assert!(matches!(state.overlay, Overlay::AudioPicker(_)));
 }

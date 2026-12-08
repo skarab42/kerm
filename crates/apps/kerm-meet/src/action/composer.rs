@@ -168,6 +168,9 @@ fn handle_slash_command(state: &mut AppState, raw: &str) -> Vec<Effect> {
             state.overlay = Overlay::Help { scroll: 0 };
             Vec::new()
         }
+        "audio" => vec![Effect::LoadAudioDevices {
+            generation: state.session_generation,
+        }],
         "theme" => handle_theme_command(state, parts.next()),
         _ => {
             state.banner = Some(t!("error.unknown_command").into_owned());

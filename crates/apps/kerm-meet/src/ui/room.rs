@@ -1,5 +1,6 @@
 //! Frameless Charm live-room layout built on `kerm-tui`'s shared shell, composer, completion, and toast widgets.
 
+use kerm_meet_media::{AudioDeviceStatus, VoiceState};
 use kerm_tui::{
     BannerKind, CompletionVisibility, SlashCompletion, format_hhmm, render_app_shell,
     render_banner_toast, render_completion_strip, render_ghost_text, render_horizontal_divider,
@@ -107,19 +108,22 @@ fn render_room_header(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
 }
 
 fn format_jingle_info(state: &AppState) -> String {
-    state.jingle_offer.as_ref().map_or_else(
-        || t!("room.stage_waiting").into_owned(),
-        |offer| {
-            let codecs = offer
-                .contents
-                .iter()
-                .flat_map(|c| c.codecs.iter().map(|s| sanitize_terminal_text(s)))
-                .collect::<Vec<_>>()
-                .join(", ");
-            let sid = sanitize_terminal_text(&offer.sid);
-            t!("room.stage_jingle_ready", sid = sid, codecs = codecs).into_owned()
-        },
-    )
+    match (&state.voice_state, &state.audio_status) {
+        (_, Some(AudioDeviceStatus::Unavailable { .. })) => {
+            t!("room.stage_unavailable").into_owned()
+        }
+        (VoiceState::Connected { relayed }, Some(AudioDeviceStatus::ListenOnly { .. })) => {
+            if *relayed {
+                format!("{} (TURN)", t!("room.stage_listen_only"))
+            } else {
+                t!("room.stage_listen_only").into_owned()
+            }
+        }
+        (VoiceState::Connected { relayed: true }, _) => t!("room.stage_live_relayed").into_owned(),
+        (VoiceState::Connected { relayed: false }, _) => t!("room.stage_live").into_owned(),
+        (VoiceState::Connecting, _) => t!("room.stage_connecting").into_owned(),
+        (VoiceState::Idle | VoiceState::Disconnected, _) => t!("room.stage_waiting").into_owned(),
+    }
 }
 
 fn format_scroll_badge(state: &AppState) -> String {

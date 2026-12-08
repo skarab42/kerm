@@ -19,6 +19,10 @@ pub(crate) struct MeetConfig {
     pub(crate) nick: String,
     /// Most recently joined room slugs (stored under `[meet]`).
     pub(crate) recent_rooms: Vec<String>,
+    /// Preferred audio input (microphone) device name (`None` = OS default).
+    pub(crate) audio_input: Option<String>,
+    /// Preferred audio output (speaker/headphones) device name (`None` = OS default).
+    pub(crate) audio_output: Option<String>,
 }
 
 impl Default for MeetConfig {
@@ -28,6 +32,8 @@ impl Default for MeetConfig {
             lang: None,
             nick: default_nick(),
             recent_rooms: Vec::new(),
+            audio_input: None,
+            audio_output: None,
         }
     }
 }
@@ -38,6 +44,10 @@ struct MeetSection {
     nick: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     recent_rooms: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    audio_input: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    audio_output: Option<String>,
 }
 
 /// Manages `<config_dir>/kerm/config.toml` while preserving unrelated service sections (`[chat]`, etc.).
@@ -82,6 +92,8 @@ impl ConfigStore {
                 .filter(|n| !n.trim().is_empty())
                 .unwrap_or_else(default_nick),
             recent_rooms: meet.recent_rooms,
+            audio_input: meet.audio_input.filter(|s| !s.trim().is_empty()),
+            audio_output: meet.audio_output.filter(|s| !s.trim().is_empty()),
         }
     }
 
@@ -95,6 +107,8 @@ impl ConfigStore {
         let meet = MeetSection {
             nick: Some(config.nick.clone()),
             recent_rooms: config.recent_rooms.clone(),
+            audio_input: config.audio_input.clone(),
+            audio_output: config.audio_output.clone(),
         };
 
         table.insert("ui".to_owned(), toml::Value::try_from(ui)?);
@@ -152,6 +166,8 @@ mod tests {
             lang: Some("fr".to_owned()),
             nick: "Alice".to_owned(),
             recent_rooms: Vec::new(),
+            audio_input: Some("USB Mic".to_owned()),
+            audio_output: Some("Studio Headphones".to_owned()),
         };
         store.record_recent_room(&mut cfg, "standup-dev")?;
 

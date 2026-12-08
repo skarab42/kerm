@@ -2,14 +2,19 @@
 
 pub mod error;
 pub mod event;
+pub mod jingle;
 pub mod session;
 pub mod validation;
 pub mod xml;
 
 pub use error::MeetRtError;
 pub use event::{
-    ConnectionState, ExtDiscoService, JingleContent, JingleOffer, MediaFlags, MeetCommand,
-    MeetEvent, Participant, RoomMessage,
+    ConnectionState, ExtDiscoService, MediaFlags, MeetCommand, MeetEvent, Participant, RoomMessage,
+};
+pub use jingle::{
+    JingleAnswer, JingleCandidate, JingleContent, JingleFingerprint, JingleHeaderExt, JingleOffer,
+    JinglePayloadType, JingleSctpMap, JingleSource, JingleSourceContent, JingleSourceUpdate,
+    JingleTransport,
 };
 pub use session::{MeetSessionConfig, run_session};
 pub use validation::{

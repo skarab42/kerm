@@ -141,7 +141,7 @@ fn render_recent_rooms(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
 
     let max_rows = usize::from(area.height.saturating_sub(1));
     let scroll_offset =
-        recent_scroll_offset(state.recent_selected, state.recent_rooms.len(), max_rows);
+        super::list_scroll_offset(state.recent_selected, state.recent_rooms.len(), max_rows);
 
     let mut regions = state.layout.get();
     regions.lobby_recent = Rect::new(
@@ -180,14 +180,4 @@ fn render_recent_rooms(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     }
 
     frame.render_widget(Paragraph::new(lines), area);
-}
-
-fn recent_scroll_offset(selected: usize, total: usize, max_rows: usize) -> usize {
-    if max_rows == 0 || selected < max_rows {
-        0
-    } else {
-        selected
-            .saturating_sub(max_rows.saturating_sub(1))
-            .min(total.saturating_sub(max_rows))
-    }
 }

@@ -2,7 +2,10 @@
 
 use std::cell::Cell;
 
-use kerm_meet_rt::{ConnectionState, JingleOffer, MediaFlags, Participant, RoomMessage};
+use kerm_meet_media::{AudioDeviceStatus, AudioDevices, AudioLevelSnapshot, VoiceState};
+use kerm_meet_rt::{
+    ConnectionState, ExtDiscoService, JingleOffer, MediaFlags, Participant, RoomMessage,
+};
 use kerm_tui::{
     CompletionVisibility, InputHistory, SlashCompletion, Theme, ThemePickerState, ThemePreset,
 };
@@ -38,8 +41,70 @@ pub(crate) enum RoomFocus {
     Chat,
 }
 
-/// Active centered modal overlay (identical pattern to `kerm-chat`).
+/// Active list inside the `/audio` device picker modal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AudioPickerSection {
+    /// Microphone / capture devices list.
+    Input,
+    /// Speaker / headphone playback devices list.
+    Output,
+}
+
+/// Interactive state for the `/audio` device picker modal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AudioPickerState {
+    pub(crate) devices: AudioDevices,
+    pub(crate) section: AudioPickerSection,
+    pub(crate) input_selected: usize,
+    pub(crate) output_selected: usize,
+}
+
+impl AudioPickerState {
+    /// Opens the picker pre-selecting the currently preferred (or default) input/output devices.
+    #[must_use]
+    pub(crate) fn open(
+        devices: AudioDevices,
+        current_input: Option<&str>,
+        current_output: Option<&str>,
+    ) -> Self {
+        let input_selected = find_device_idx(&devices.inputs, current_input);
+        let output_selected = find_device_idx(&devices.outputs, current_output);
+        Self {
+            devices,
+            section: AudioPickerSection::Input,
+            input_selected,
+            output_selected,
+        }
+    }
+
+    /// Returns the selected `(input, output)` device names.
+    #[must_use]
+    pub(crate) fn selected_names(&self) -> (Option<String>, Option<String>) {
+        let input = self
+            .devices
+            .inputs
+            .get(self.input_selected)
+            .map(|d| d.name.clone());
+        let output = self
+            .devices
+            .outputs
+            .get(self.output_selected)
+            .map(|d| d.name.clone());
+        (input, output)
+    }
+}
+
+fn find_device_idx(list: &[kerm_meet_media::AudioDeviceInfo], preferred: Option<&str>) -> usize {
+    if let Some(name) = preferred
+        && let Some(idx) = list.iter().position(|d| d.name == name)
+    {
+        return idx;
+    }
+    list.iter().position(|d| d.is_default).unwrap_or(0)
+}
+
+/// Active centered modal overlay (identical pattern to `kerm-chat`).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Overlay {
     /// No modal overlay open.
     None,
@@ -47,6 +112,8 @@ pub(crate) enum Overlay {
     Help { scroll: u16 },
     /// Interactive `/theme` live-preview modal (reverts to `original` on `Esc`).
     ThemePicker(ThemePickerState),
+    /// Interactive `/audio` input/output device picker modal.
+    AudioPicker(AudioPickerState),
 }
 
 /// Recorded screen regions updated during `ui::draw` for mouse hit-testing and VT100 tail-clearing.
@@ -96,6 +163,12 @@ pub(crate) struct AppState {
     pub(crate) chat_scroll_offset: u16,
     pub(crate) unread_below: usize,
     pub(crate) jingle_offer: Option<JingleOffer>,
+    pub(crate) extdisco: Vec<ExtDiscoService>,
+    pub(crate) voice_state: VoiceState,
+    pub(crate) audio_status: Option<AudioDeviceStatus>,
+    pub(crate) audio_levels: AudioLevelSnapshot,
+    pub(crate) preferred_input: Option<String>,
+    pub(crate) preferred_output: Option<String>,
 
     // Transient error toast & spinner
     pub(crate) banner: Option<String>,
@@ -135,6 +208,12 @@ impl AppState {
             chat_scroll_offset: 0,
             unread_below: 0,
             jingle_offer: None,
+            extdisco: Vec::new(),
+            voice_state: VoiceState::Idle,
+            audio_status: None,
+            audio_levels: AudioLevelSnapshot::default(),
+            preferred_input: None,
+            preferred_output: None,
             banner: None,
             spinner_frame: 0,
         }
@@ -144,6 +223,7 @@ impl AppState {
     #[must_use]
     pub(crate) const fn needs_tick(&self) -> bool {
         matches!(self.connection, ConnectionState::Connecting)
+            || matches!(self.voice_state, VoiceState::Connecting)
     }
 
     /// Applies a theme preset while preserving `NO_COLOR`.
@@ -215,6 +295,14 @@ impl AppState {
         self.participants.retain(|p| p.endpoint_id != endpoint_id);
     }
 
+    /// Returns `true` when `sid` matches the currently active Jingle offer.
+    #[must_use]
+    pub(crate) fn is_active_jingle_sid(&self, sid: &str) -> bool {
+        self.jingle_offer
+            .as_ref()
+            .is_some_and(|offer| offer.sid == sid)
+    }
+
     /// Resets room-scoped state and bumps `session_generation` to fence stale async events.
     pub(crate) fn reset_room(&mut self) {
         self.session_generation = self.session_generation.wrapping_add(1);
@@ -231,6 +319,10 @@ impl AppState {
         self.chat_scroll_offset = 0;
         self.unread_below = 0;
         self.jingle_offer = None;
+        self.extdisco.clear();
+        self.voice_state = VoiceState::Idle;
+        self.audio_status = None;
+        self.audio_levels = AudioLevelSnapshot::default();
     }
 }
 

@@ -9,8 +9,17 @@ Review actual source, tests, config, and contracts across `crates/core/*`, `crat
 
 ## Entry modes
 
-- **Standalone audit (broad or focused).** Two-pass pipeline: **Pass 1 (Detection)** by domain specialists → **Pass 2 (Adversarial Challenger)** by an independent subagent → coordinator writes only `CONFIRMED` findings to `docs/issues.md` (or reports in chat for report-only requests).
-- **Slice / diff review.** Single-pass independent audit of `git diff`, affected callers, and tests covering **Clean Code + applicable domains** for a vertical slice before commit (reports in chat; never writes `docs/issues.md`).
+Before launching any specialist or reading the whole repository, determine the mode:
+
+- If the user did not specify an explicit mode and scope, first inspect `git status` (staged and unstaged changes) and whether `docs/issues.md` exists, then ask the user to choose the mode via a multiple-choice question (using whatever interactive question prompt is available, or plain choices if none).
+- Order the choices contextually and mark the best fit as recommended:
+  - When staged or unstaged changes exist, put **Slice / diff review** first as recommended (noting the detected diff scope, e.g. staged vs. unstaged), followed by **Focused standalone audit** (two-pass on the changed area), **Broad standalone audit** (full repository), and **Revalidation** (when `docs/issues.md` exists or a prior finding is being rechecked).
+  - When the working tree is clean, put **Focused standalone audit** or **Broad standalone audit** first (plus **Revalidation** when `docs/issues.md` exists).
+
+Modes:
+
+- **Slice / diff review.** Single-pass independent audit of `git diff` (staged and/or unstaged as chosen), affected callers, and tests covering **Clean Code + applicable domains** for a vertical slice before commit (reports in chat; never writes `docs/issues.md`).
+- **Standalone audit (focused or broad).** Two-pass pipeline: **Pass 1 (Detection)** by domain specialists → **Pass 2 (Adversarial Challenger)** by an independent subagent → coordinator writes only `CONFIRMED` findings to `docs/issues.md` (or reports in chat for report-only requests).
 - **Revalidation.** Recheck the original claim, counter-evidence, owner fix, and discriminating test on the current revision.
 
 ## Pass 1 — Domain investigation (Candidates)

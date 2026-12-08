@@ -20,7 +20,7 @@ pub(super) async fn perform_handshake(
     state: &mut SessionState,
 ) -> Result<(), MeetRtError> {
     authenticate_sasl(ws, config).await?;
-    bind_resource(ws, config).await?;
+    state.local_full_jid = bind_resource(ws, config).await?;
 
     // Request TURN/STUN services asynchronously (response handled in main pump).
     send_text(ws, &build_extdisco_iq("ext_1", &config.xmpp_domain)).await?;
@@ -65,7 +65,10 @@ async fn authenticate_sasl(
     }
 }
 
-async fn bind_resource(ws: &mut WsStream, config: &MeetSessionConfig) -> Result<(), MeetRtError> {
+async fn bind_resource(
+    ws: &mut WsStream,
+    config: &MeetSessionConfig,
+) -> Result<String, MeetRtError> {
     send_text(ws, &build_stream_open(&config.xmpp_domain)).await?;
     loop {
         let raw = recv_text(ws, config.handshake_timeout).await?;
@@ -73,7 +76,7 @@ async fn bind_resource(ws: &mut WsStream, config: &MeetSessionConfig) -> Result<
             IncomingStanza::StreamFeatures { has_bind: true, .. } => {
                 send_text(ws, &build_bind_iq("bind_1")).await?;
             }
-            IncomingStanza::BindResult { .. } => return Ok(()),
+            IncomingStanza::BindResult { jid } => return Ok(jid),
             IncomingStanza::Error(msg) => return Err(MeetRtError::Protocol(msg)),
             _ => {}
         }

@@ -221,3 +221,123 @@ async fn connect_async_times_out_on_silent_tcp_listener() -> Result<(), Box<dyn 
     let _ = timeout(Duration::from_secs(1), client).await?;
     Ok(())
 }
+
+const JINGLE_AUTH_STANZAS: &[&str] = &[
+    // Non-focus session-initiate & session-terminate must be ignored (no ack, no event).
+    "<iq from='demo@muc.test.local/evilpeer' id='evil_init' type='set' xmlns='jabber:client'><jingle action='session-initiate' initiator='demo@muc.test.local/evilpeer' sid='evil-sid' xmlns='urn:xmpp:jingle:1'><content name='audio'><description media='audio' xmlns='urn:xmpp:jingle:apps:rtp:1'><payload-type id='111' name='opus' clockrate='48000'/></description><transport ufrag='u1' pwd='p1' xmlns='urn:xmpp:jingle:transports:ice-udp:1'/></content></jingle></iq>",
+    "<iq from='demo@muc.test.local/evilpeer' id='evil_term' type='set' xmlns='jabber:client'><jingle action='session-terminate' sid='evil-sid' xmlns='urn:xmpp:jingle:1'/></iq>",
+    // Valid focus session-initiate establishes active sid = 'real-sid'.
+    "<iq from='demo@muc.test.local/focus' id='focus_init' type='set' xmlns='jabber:client'><jingle action='session-initiate' initiator='demo@muc.test.local/focus' sid='real-sid' xmlns='urn:xmpp:jingle:1'><content name='audio'><description media='audio' xmlns='urn:xmpp:jingle:apps:rtp:1'><payload-type id='111' name='opus' clockrate='48000'/></description><transport ufrag='u2' pwd='p2' xmlns='urn:xmpp:jingle:transports:ice-udp:1'/></content></jingle></iq>",
+    // Wrong-sid source-add from focus must be ignored.
+    "<iq from='demo@muc.test.local/focus' id='wrong_sa' type='set' xmlns='jabber:client'><jingle action='source-add' sid='other-sid' xmlns='urn:xmpp:jingle:1'><content name='audio'><description media='audio' xmlns='urn:xmpp:jingle:apps:rtp:1'><source ssrc='111' xmlns='urn:xmpp:jingle:apps:rtp:ssma:0'/></description></content></jingle></iq>",
+    // Spoofed terminate from non-focus with real sid must be ignored.
+    "<iq from='demo@muc.test.local/evilpeer' id='evil_term_real' type='set' xmlns='jabber:client'><jingle action='session-terminate' sid='real-sid' xmlns='urn:xmpp:jingle:1'/></iq>",
+    // Wrong-sid terminate from focus must be ignored.
+    "<iq from='demo@muc.test.local/focus' id='focus_term_wrong' type='set' xmlns='jabber:client'><jingle action='session-terminate' sid='wrong-sid' xmlns='urn:xmpp:jingle:1'/></iq>",
+    // Valid focus source-add & session-terminate with matching sid must be accepted.
+    "<iq from='demo@muc.test.local/focus' id='focus_sa' type='set' xmlns='jabber:client'><jingle action='source-add' sid='real-sid' xmlns='urn:xmpp:jingle:1'><content name='audio'><description media='audio' xmlns='urn:xmpp:jingle:apps:rtp:1'><source ssrc='222' xmlns='urn:xmpp:jingle:apps:rtp:ssma:0'/></description></content></jingle></iq>",
+    "<iq from='demo@muc.test.local/focus' id='focus_term' type='set' xmlns='jabber:client'><jingle action='session-terminate' sid='real-sid' xmlns='urn:xmpp:jingle:1'/></iq>",
+];
+
+fn spawn_jingle_auth_server(listener: TcpListener) -> JoinHandle<Result<Vec<String>, String>> {
+    tokio::spawn(async move {
+        let mut ws = accept_mock_ws(listener).await?;
+        for (expected, replies) in HANDSHAKE_EXCHANGES {
+            let Some(Ok(Message::Text(txt))) = ws.next().await else {
+                return Err(format!("missing client stanza for {expected}"));
+            };
+            if !txt.contains(expected) {
+                return Err(format!("expected {expected}, got: {txt}"));
+            }
+            for reply in *replies {
+                ws.send(Message::Text((*reply).into()))
+                    .await
+                    .map_err(|e| format!("send reply failed: {e}"))?;
+            }
+        }
+        for stanza in JINGLE_AUTH_STANZAS {
+            ws.send(Message::Text((*stanza).into()))
+                .await
+                .map_err(|e| format!("send jingle stanza failed: {e}"))?;
+        }
+        let mut received = Vec::new();
+        while let Some(Ok(Message::Text(txt))) = ws.next().await {
+            let s = txt.to_string();
+            let is_leave = s.contains("type=\"unavailable\"");
+            received.push(s);
+            if is_leave {
+                break;
+            }
+        }
+        Ok(received)
+    })
+}
+
+#[tokio::test]
+async fn rejects_unauthenticated_and_mismatched_sid_jingle_iqs()
+-> Result<(), Box<dyn std::error::Error>> {
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+    let server = spawn_jingle_auth_server(listener);
+
+    let mut cfg =
+        MeetSessionConfig::production(RoomName::parse("demo")?, DisplayName::parse("Me")?);
+    cfg.ws_base = format!("ws://{addr}/xmpp-websocket");
+    cfg.xmpp_domain = "test.local".to_owned();
+    cfg.muc_domain = "muc.test.local".to_owned();
+    cfg.focus_jid = "focus.test.local".to_owned();
+    cfg.endpoint_id = EndpointId::parse("kerm1234")?;
+
+    let (ev_tx, mut ev_rx) = mpsc::channel(32);
+    let (cmd_tx, cmd_rx) = mpsc::channel(16);
+    let client = tokio::spawn(run_session(cfg, ev_tx, cmd_rx));
+
+    let mut jingle_events = Vec::new();
+    while jingle_events.len() < 3 {
+        match timeout(Duration::from_secs(3), ev_rx.recv()).await? {
+            Some(MeetEvent::JingleOfferReceived(o)) => {
+                jingle_events.push(format!("offer:{}", o.sid));
+            }
+            Some(MeetEvent::JingleSourcesAdded(u)) => jingle_events.push(format!("add:{}", u.sid)),
+            Some(MeetEvent::JingleTerminated { sid }) => jingle_events.push(format!("term:{sid}")),
+            Some(_) => {}
+            None => break,
+        }
+    }
+
+    assert_eq!(
+        jingle_events,
+        vec!["offer:real-sid", "add:real-sid", "term:real-sid"]
+    );
+
+    cmd_tx.send(MeetCommand::Disconnect).await?;
+    let _ = timeout(Duration::from_secs(2), client).await?;
+    let client_stanzas = timeout(Duration::from_secs(2), server).await???;
+    assert_jingle_iq_acks(&client_stanzas);
+    Ok(())
+}
+
+fn assert_jingle_iq_acks(client_stanzas: &[String]) {
+    for rejected_id in [
+        "evil_init",
+        "evil_term",
+        "wrong_sa",
+        "evil_term_real",
+        "focus_term_wrong",
+    ] {
+        assert!(
+            !client_stanzas
+                .iter()
+                .any(|s| s.contains(&format!("id=\"{rejected_id}\""))),
+            "rejected IQ {rejected_id} must not be acknowledged"
+        );
+    }
+    for accepted_id in ["focus_init", "focus_sa", "focus_term"] {
+        assert!(
+            client_stanzas.iter().any(|s| {
+                s.contains(&format!("id=\"{accepted_id}\"")) && s.contains("type=\"result\"")
+            }),
+            "accepted IQ {accepted_id} must be acknowledged"
+        );
+    }
+}

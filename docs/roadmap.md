@@ -2,7 +2,7 @@
 
 ## Current Status
 
-- **Suite Architecture:** **3-Layer Multi-TUI Platform (`kerm`)** with two live apps (`kerm-chat` and `kerm-meet` Lot 1).
+- **Suite Architecture:** **3-Layer Multi-TUI Platform (`kerm`)** with two live apps (`kerm-chat` and `kerm-meet` Lot 2 Live Voice).
 - **`kerm-chat` Phase:** **M4 — Post-MVP & Polish** (in progress).
 - **Completed Foundations (M0–M3):**
   - **M0:** Rust Edition 2024 workspace, 7-day supply-chain cooldown, strict Clippy/deny gates, `en`/`fr` i18n with key-parity tests.
@@ -28,9 +28,9 @@
 ## Next Milestones (Prioritized)
 
 ### 1. Live Conferencing TUI — `kerm-meet` *(In Progress)*
-- **Completed — Lot 0 & Lot 1:** Verified XMPP/MUC/Jicofo/Jingle signaling spec (`docs/services/meet/protocol.md`), pure-Rust `kerm-meet-rt` client (RFC 7395 WebSocket, SASL `ANONYMOUS`, XEP-0215 `extdisco`, Jicofo allocation, MUC presence/chat, `disco#info`, Jingle offer parsing), and `kerm-meet` TUI (Charm lobby, recent rooms, live participants, mute/cam/hand controls, room chat).
-- **Next — Lot 2 (Live Voice):** `str0m` WebRTC ICE/DTLS-SRTP + `cpal` audio I/O + Opus codec + live audio-level VU meters.
-- **Lot 3 (Live Video Receive):** VP8 decode (180p/360p simulcast via Colibri `ReceiverVideoConstraints`) rendered at 15–20 FPS in Halfblocks + Kitty/Sixel.
+- **Completed — Lot 0 & Lot 1 (Signaling & Room TUI):** Verified XMPP/MUC/Jicofo/Jingle signaling spec (`docs/services/meet/protocol.md`), pure-Rust `kerm-meet-rt` client (RFC 7395 WebSocket, SASL `ANONYMOUS`, XEP-0215 `extdisco`, Jicofo allocation, MUC presence/chat, `disco#info`, full Jingle `session-initiate`/`session-accept`/`source-add`/`source-remove`), and `kerm-meet` TUI (Charm lobby, recent rooms, live participants, mute/cam/hand controls, room chat).
+- **Completed — Lot 2 (Live Voice):** Pure-Rust `kerm-meet-media` engine (`str0m` Sans-IO ICE/DTLS-SRTP with `rust-crypto`, RFC 8656 `turns` TCP:443 relay via `turn-client-rustls`, `opus1` 48 kHz mono VoIP codec, `cpal` cross-platform audio I/O with graceful listen-only/headless degradation), real mic mute synchronization, live 4-step Unicode VU meters, and `/audio` (`a`) device picker modal persisted in `[meet]` of `config.toml`.
+- **Next — Lot 3 (Live Video Receive):** VP8 decode (180p/360p simulcast via Colibri `ReceiverVideoConstraints`) rendered at 15–20 FPS in Halfblocks + Kitty/Sixel.
 - **Lot 4 (Webcam Send):** `nokhwa` capture + VP8 encode + local preview.
 - **Lot 5 (Calendar & Bridge):** `kerm-meet-api` for scheduled meetings + `/meet` bridge in `kerm-chat`.
 

@@ -1,13 +1,17 @@
 //! Streaming `quick-xml` parser for incoming XMPP/MUC/Jingle stanzas.
 
 mod iq;
+mod jingle;
 
 use quick_xml::{
     Reader, XmlVersion,
-    events::{BytesStart, BytesText, Event},
+    events::{BytesRef, BytesStart, Event},
 };
 
-use crate::event::{ExtDiscoService, JingleOffer};
+use crate::{
+    event::ExtDiscoService,
+    jingle::{JingleOffer, JingleSourceUpdate},
+};
 
 /// Parsed MUC `<presence>` stanza fields.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -81,6 +85,33 @@ pub enum IncomingStanza {
     },
     /// Incoming Jingle `session-initiate` offer from Jicofo.
     JingleOffer(JingleOffer),
+    /// Incoming Jingle `source-add` stanza from Jicofo.
+    JingleSourceAdd {
+        /// Originating IQ sender JID.
+        from: String,
+        /// Originating IQ ID to acknowledge.
+        iq_id: String,
+        /// Added sources payload.
+        update: JingleSourceUpdate,
+    },
+    /// Incoming Jingle `source-remove` stanza from Jicofo.
+    JingleSourceRemove {
+        /// Originating IQ sender JID.
+        from: String,
+        /// Originating IQ ID to acknowledge.
+        iq_id: String,
+        /// Removed sources payload.
+        update: JingleSourceUpdate,
+    },
+    /// Incoming Jingle `session-terminate` stanza from Jicofo.
+    JingleTerminate {
+        /// Originating IQ sender JID.
+        from: String,
+        /// Originating IQ ID to acknowledge.
+        iq_id: String,
+        /// Terminated Jingle session ID.
+        sid: String,
+    },
     /// IQ or stream error stanza.
     Error(String),
     /// Unhandled or informational stanza safely ignored.
@@ -126,21 +157,29 @@ fn parse_features(raw: &str) -> IncomingStanza {
     let mut has_anonymous = false;
     let mut has_bind = false;
     let mut in_mechanism = false;
+    let mut mechanism = String::new();
 
     loop {
         match reader.read_event_into(&mut buf) {
             Ok(Event::Start(ref e) | Event::Empty(ref e)) => match local_name(e.name().as_ref()) {
-                b"mechanism" => in_mechanism = true,
+                b"mechanism" => {
+                    in_mechanism = true;
+                    mechanism.clear();
+                }
                 b"bind" => has_bind = true,
                 _ => {}
             },
-            Ok(Event::Text(ref e)) if in_mechanism => {
-                if decode_text(e).is_some_and(|t| t.trim() == "ANONYMOUS") {
-                    has_anonymous = true;
-                }
+            Ok(ref ev @ (Event::Text(_) | Event::CData(_) | Event::GeneralRef(_)))
+                if in_mechanism =>
+            {
+                append_text_event(&mut mechanism, ev);
             }
             Ok(Event::End(ref e)) if local_name(e.name().as_ref()) == b"mechanism" => {
+                if mechanism.trim() == "ANONYMOUS" {
+                    has_anonymous = true;
+                }
                 in_mechanism = false;
+                mechanism.clear();
             }
             Ok(Event::Eof) | Err(_) => break,
             _ => {}
@@ -168,11 +207,13 @@ fn parse_presence(root: &BytesStart<'_>, raw: &str) -> IncomingStanza {
     let mut reader = Reader::from_str(raw);
     let mut buf = Vec::new();
     let mut current_tag = Vec::new();
+    let mut current_text = String::new();
 
     loop {
         match reader.read_event_into(&mut buf) {
             Ok(Event::Start(ref e)) => {
                 current_tag = local_name(e.name().as_ref()).to_vec();
+                current_text.clear();
                 if current_tag == b"item" {
                     stanza.role = attr(e, b"role");
                 }
@@ -182,8 +223,16 @@ fn parse_presence(root: &BytesStart<'_>, raw: &str) -> IncomingStanza {
                     stanza.role = attr(e, b"role");
                 }
             }
-            Ok(Event::Text(ref e)) => apply_presence_text(&current_tag, e, &mut stanza),
-            Ok(Event::End(_)) => current_tag.clear(),
+            Ok(ref ev @ (Event::Text(_) | Event::CData(_) | Event::GeneralRef(_)))
+                if !current_tag.is_empty() =>
+            {
+                append_text_event(&mut current_text, ev);
+            }
+            Ok(Event::End(_)) => {
+                apply_presence_text(&current_tag, &current_text, &mut stanza);
+                current_tag.clear();
+                current_text.clear();
+            }
             Ok(Event::Eof) | Err(_) => break,
             _ => {}
         }
@@ -193,17 +242,14 @@ fn parse_presence(root: &BytesStart<'_>, raw: &str) -> IncomingStanza {
     IncomingStanza::Presence(stanza)
 }
 
-fn apply_presence_text(tag: &[u8], text: &BytesText<'_>, stanza: &mut PresenceStanza) {
-    let Some(decoded) = decode_text(text) else {
-        return;
-    };
-    let val = decoded.trim();
+fn apply_presence_text(tag: &[u8], text: &str, stanza: &mut PresenceStanza) {
+    let val = text.trim();
     match tag {
         b"nick" if !val.is_empty() => stanza.nick = Some(val.to_owned()),
-        b"audiomuted" => stanza.audio_muted = Some(val == "true"),
-        b"videomuted" => stanza.video_muted = Some(val == "true"),
-        b"jitsi_participant_raisedHand" => {
-            stanza.raised_hand = Some(!val.is_empty() && val != "0" && val != "false");
+        b"audiomuted" if !val.is_empty() => stanza.audio_muted = Some(val == "true"),
+        b"videomuted" if !val.is_empty() => stanza.video_muted = Some(val == "true"),
+        b"jitsi_participant_raisedHand" if !val.is_empty() => {
+            stanza.raised_hand = Some(val != "0" && val != "false");
         }
         _ => {}
     }
@@ -222,10 +268,8 @@ fn parse_message(root: &BytesStart<'_>, raw: &str) -> IncomingStanza {
     loop {
         match reader.read_event_into(&mut buf) {
             Ok(Event::Start(ref e)) if local_name(e.name().as_ref()) == b"body" => in_body = true,
-            Ok(Event::Text(ref e)) if in_body => {
-                if let Some(t) = decode_text(e) {
-                    body.push_str(&t);
-                }
+            Ok(ref ev @ (Event::Text(_) | Event::CData(_) | Event::GeneralRef(_))) if in_body => {
+                append_text_event(&mut body, ev);
             }
             Ok(Event::End(ref e)) if local_name(e.name().as_ref()) == b"body" => in_body = false,
             Ok(Event::Eof) | Err(_) => break,
@@ -241,11 +285,31 @@ fn parse_message(root: &BytesStart<'_>, raw: &str) -> IncomingStanza {
     }
 }
 
-pub(super) fn decode_text(text: &BytesText<'_>) -> Option<String> {
-    let raw = text.xml_content(XmlVersion::default()).ok()?;
-    quick_xml::escape::unescape(&raw)
-        .ok()
-        .map(std::borrow::Cow::into_owned)
+pub(super) fn append_text_event(target: &mut String, event: &Event<'_>) {
+    match event {
+        Event::Text(e) => {
+            if let Ok(text) = e.xml_content(XmlVersion::default()) {
+                target.push_str(&text);
+            }
+        }
+        Event::CData(e) => {
+            if let Ok(text) = e.xml_content(XmlVersion::default()) {
+                target.push_str(&text);
+            }
+        }
+        Event::GeneralRef(e) => append_general_ref(target, e),
+        _ => {}
+    }
+}
+
+fn append_general_ref(target: &mut String, entity: &BytesRef<'_>) {
+    if let Ok(Some(ch)) = entity.resolve_char_ref() {
+        target.push(ch);
+    } else if let Ok(name) = entity.decode()
+        && let Some(resolved) = quick_xml::escape::resolve_xml_entity(&name)
+    {
+        target.push_str(resolved);
+    }
 }
 
 pub(super) fn attr(e: &BytesStart<'_>, key: &[u8]) -> Option<String> {

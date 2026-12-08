@@ -46,7 +46,7 @@ fn handle_scroll(state: &mut AppState, regions: LayoutRegions, up: bool) {
                 state.unread_below = 0;
             }
         }
-        Overlay::ThemePicker(_) | Overlay::None => {}
+        Overlay::ThemePicker(_) | Overlay::AudioPicker(_) | Overlay::None => {}
     }
 }
 
@@ -74,15 +74,14 @@ fn handle_overlay_click(
     regions: LayoutRegions,
 ) -> Vec<Effect> {
     if !regions.overlay_modal.contains(pos) || regions.modal_cancel_btn.contains(pos) {
-        if let Overlay::ThemePicker(picker) = state.overlay {
-            state.set_theme(picker.original);
+        if let Overlay::ThemePicker(picker) = &state.overlay {
+            let orig = picker.original;
+            state.set_theme(orig);
         }
         state.overlay = Overlay::None;
         return Vec::new();
     }
-    if let Overlay::ThemePicker(_) = state.overlay
-        && regions.theme_list.contains(pos)
-    {
+    if matches!(state.overlay, Overlay::ThemePicker(_)) && regions.theme_list.contains(pos) {
         let idx = usize::from(pos.y.saturating_sub(regions.theme_list.y));
         if let Some(&preset) = ThemePreset::ALL.get(idx) {
             state.set_theme(preset);

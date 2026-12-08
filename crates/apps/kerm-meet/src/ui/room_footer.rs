@@ -44,11 +44,7 @@ pub(super) fn render_status_strip(frame: &mut Frame<'_>, area: Rect, state: &App
 fn build_suffix_spans(state: &AppState, dot_color: Color) -> Vec<Span<'static>> {
     let theme = &state.theme;
     let sep = Span::styled("  •  ", Style::default().fg(theme.text_muted));
-    let mic = if state.local_media.audio_muted {
-        t!("status.mic_muted")
-    } else {
-        t!("status.mic_live")
-    };
+    let (mic_text, mic_color) = format_mic_status(state);
     let cam = if state.local_media.video_muted {
         t!("status.cam_off")
     } else {
@@ -57,12 +53,12 @@ fn build_suffix_spans(state: &AppState, dot_color: Color) -> Vec<Span<'static>> 
 
     let mut out = vec![
         sep.clone(),
-        Span::styled(mic.into_owned(), Style::default().fg(theme.text_muted)),
+        Span::styled(mic_text, Style::default().fg(mic_color)),
         sep.clone(),
         Span::styled(cam.into_owned(), Style::default().fg(theme.text_muted)),
     ];
     if state.local_media.raised_hand {
-        out.push(sep.clone());
+        out.push(sep);
         out.push(Span::styled(
             t!("status.hand_up").into_owned(),
             Style::default().fg(theme.accent),
@@ -75,6 +71,19 @@ fn build_suffix_spans(state: &AppState, dot_color: Color) -> Vec<Span<'static>> 
         ));
     }
     out
+}
+
+fn format_mic_status(state: &AppState) -> (String, Color) {
+    if state.local_media.audio_muted {
+        return (t!("status.mic_muted").into_owned(), state.theme.text_muted);
+    }
+    let vu = super::room_sidebar::vu_meter_glyphs(state.audio_levels.local_level);
+    let label = if vu.is_empty() {
+        t!("status.mic_live").into_owned()
+    } else {
+        format!("{} {vu}", t!("status.mic_live"))
+    };
+    (label, state.theme.status_online)
 }
 
 const fn connection_dot(state: &AppState) -> (&'static str, Color) {
@@ -101,6 +110,7 @@ pub(super) fn render_help_bar(frame: &mut Frame<'_>, area: Rect, state: &AppStat
             ("m", "room.help_mic"),
             ("v", "room.help_cam"),
             ("h", "room.help_hand"),
+            ("a", "room.help_audio"),
             ("Tab", "room.help_chat"),
             ("l", "room.help_leave"),
             ("?", "room.help_help"),

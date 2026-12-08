@@ -1,0 +1,76 @@
+//! UDP socket binding and TURN relay packet I/O helpers for the voice session loop.
+
+use std::{net::SocketAddr, time::Instant};
+
+use tokio::net::UdpSocket;
+use tracing::warn;
+
+use crate::{error::MeetMediaError, turn::TurnRelay, webrtc::VoicePeer};
+
+pub(super) type TurnRecvResult = Result<Option<(SocketAddr, Vec<u8>)>, MeetMediaError>;
+
+pub(super) enum NetPacket {
+    Udp(std::io::Result<(usize, SocketAddr)>),
+    Turn(TurnRecvResult),
+}
+
+pub(super) async fn recv_net_packet(
+    udp: &UdpSocket,
+    udp_buf: &mut [u8],
+    turn_relay: &mut Option<TurnRelay>,
+) -> NetPacket {
+    tokio::select! {
+        res = udp.recv_from(udp_buf) => NetPacket::Udp(res),
+        res = recv_turn_packet(turn_relay) => NetPacket::Turn(res),
+    }
+}
+
+pub(super) async fn handle_turn_result(
+    res: TurnRecvResult,
+    turn_relay: &mut Option<TurnRelay>,
+    peer: &mut VoicePeer,
+) {
+    match res {
+        Ok(Some((peer_addr, data))) => {
+            if let Some(relay_addr) = turn_relay.as_ref().map(TurnRelay::relayed_addr) {
+                peer.handle_receive(peer_addr, relay_addr, &data, Instant::now());
+            }
+        }
+        Ok(None) => {}
+        Err(err) => {
+            warn!(error = %err, "TURN relay closed; falling back to direct UDP");
+            *turn_relay = None;
+            return;
+        }
+    }
+    if let Some(relay) = turn_relay.as_mut()
+        && let Err(err) = relay.flush_transmits().await
+    {
+        warn!(error = %err, "TURN relay flush failed; falling back to direct UDP");
+        *turn_relay = None;
+    }
+}
+
+pub(super) async fn bind_local_udp() -> Result<UdpSocket, MeetMediaError> {
+    // Discover default outbound IPv4 interface so ICE host candidates are routable.
+    let probe = UdpSocket::bind("0.0.0.0:0").await?;
+    let local_ip = probe
+        .connect("1.1.1.1:443")
+        .await
+        .ok()
+        .and_then(|()| probe.local_addr().ok())
+        .map(|a| a.ip());
+    let bind_addr = local_ip.map_or_else(
+        || SocketAddr::from(([127, 0, 0, 1], 0)),
+        |ip| SocketAddr::new(ip, 0),
+    );
+    Ok(UdpSocket::bind(bind_addr).await?)
+}
+
+async fn recv_turn_packet(turn_relay: &mut Option<TurnRelay>) -> TurnRecvResult {
+    if let Some(relay) = turn_relay.as_mut() {
+        relay.recv_peer_packet().await
+    } else {
+        std::future::pending().await
+    }
+}

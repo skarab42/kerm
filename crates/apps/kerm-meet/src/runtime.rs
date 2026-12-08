@@ -1,5 +1,6 @@
 //! Async TEA runtime loop connecting terminal events, `kerm-meet-rt`, and Ratatui.
 
+mod handles;
 #[cfg(test)]
 mod tests;
 
@@ -12,11 +13,16 @@ use crossterm::{
     terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate},
 };
 use futures_util::StreamExt;
-use kerm_meet_rt::{DisplayName, MeetCommand, MeetEvent, MeetSessionConfig, RoomName, run_session};
+use kerm_meet_media::{VoiceSessionConfig, list_audio_devices};
+use kerm_meet_rt::{DisplayName, MeetSessionConfig, RoomName};
 use kerm_tui::{TerminalEvent, TerminalSession, collect_rect_line_tails, flush_line_tails};
-use tokio::{sync::mpsc, task::JoinHandle, time::interval};
+use tokio::{sync::mpsc, time::interval};
 use tracing::{info, warn};
 
+use self::handles::{
+    SessionHandle, VoiceHandle, disconnect_gracefully, spawn_session_handle, spawn_voice_handle,
+    stop_voice_gracefully,
+};
 use crate::{
     action::{Action, Effect, reduce},
     config::{ConfigStore, MeetConfig},
@@ -25,36 +31,13 @@ use crate::{
 };
 
 const ACTION_CHANNEL_CAPACITY: usize = 64;
-const GRACEFUL_DISCONNECT_TIMEOUT: Duration = Duration::from_millis(500);
-
-struct SessionHandle {
-    session: JoinHandle<()>,
-    forwarder: JoinHandle<()>,
-    cmd_tx: mpsc::Sender<MeetCommand>,
-}
-
-async fn disconnect_gracefully(handle: SessionHandle) {
-    let SessionHandle {
-        mut session,
-        forwarder,
-        cmd_tx,
-    } = handle;
-    let _ = cmd_tx.try_send(MeetCommand::Disconnect);
-    drop(cmd_tx);
-    if tokio::time::timeout(GRACEFUL_DISCONNECT_TIMEOUT, &mut session)
-        .await
-        .is_err()
-    {
-        session.abort();
-    }
-    forwarder.abort();
-}
 
 struct RuntimeContext {
     store: ConfigStore,
     config: MeetConfig,
     tx: mpsc::Sender<Action>,
     active_session: Option<SessionHandle>,
+    active_voice: Option<VoiceHandle>,
 }
 
 enum LoopEvent {
@@ -85,11 +68,14 @@ async fn run_loop(
         config.nick.clone(),
         config.recent_rooms.clone(),
     );
+    state.preferred_input.clone_from(&config.audio_input);
+    state.preferred_output.clone_from(&config.audio_output);
     let mut ctx = RuntimeContext {
         store,
         config,
         tx: tx.clone(),
         active_session: None,
+        active_voice: None,
     };
 
     if let Some(room) = initial_room {
@@ -119,11 +105,18 @@ async fn run_loop(
         .await;
     }
 
+    shutdown_sessions(&mut ctx).await;
+    info!("kerm-meet TUI exited cleanly");
+    Ok(())
+}
+
+async fn shutdown_sessions(ctx: &mut RuntimeContext) {
+    if let Some(voice) = ctx.active_voice.take() {
+        stop_voice_gracefully(voice).await;
+    }
     if let Some(handle) = ctx.active_session.take() {
         disconnect_gracefully(handle).await;
     }
-    info!("kerm-meet TUI exited cleanly");
-    Ok(())
 }
 
 async fn apply_loop_event(
@@ -149,30 +142,95 @@ async fn apply_loop_event(
 
 async fn dispatch_effects(ctx: &mut RuntimeContext, effects: Vec<Effect>) {
     for effect in effects {
-        match effect {
-            Effect::Connect {
-                generation,
-                room,
-                nick,
-            } => start_meet_session(ctx, generation, room, nick).await,
-            Effect::SendMeetCommand(cmd) => {
-                if let Some(handle) = &ctx.active_session {
-                    let _ = handle.cmd_tx.try_send(cmd);
-                }
-            }
-            Effect::DisconnectSession => {
-                if let Some(handle) = ctx.active_session.take() {
-                    disconnect_gracefully(handle).await;
-                }
-            }
-            Effect::SaveTheme(preset) => {
-                ctx.config.theme = preset;
-                if let Err(err) = ctx.store.save_config(&ctx.config) {
-                    warn!(error = %err, "failed to persist theme preset");
-                }
+        dispatch_one_effect(ctx, effect).await;
+    }
+}
+
+async fn dispatch_one_effect(ctx: &mut RuntimeContext, effect: Effect) {
+    match effect {
+        Effect::Connect {
+            generation,
+            room,
+            nick,
+        } => start_meet_session(ctx, generation, room, nick).await,
+        Effect::SendMeetCommand(cmd) => {
+            if let Some(handle) = &ctx.active_session {
+                let _ = handle.cmd_tx.try_send(cmd);
             }
         }
+        Effect::DisconnectSession => shutdown_sessions(ctx).await,
+        Effect::StartVoice {
+            generation,
+            offer,
+            extdisco,
+            input,
+            output,
+            initial_muted,
+        } => {
+            let cfg = VoiceSessionConfig {
+                offer,
+                extdisco,
+                input_device: input,
+                output_device: output,
+                initial_muted,
+            };
+            start_voice_session(ctx, generation, cfg).await;
+        }
+        Effect::SendVoiceCommand(cmd) => {
+            if let Some(voice) = &ctx.active_voice {
+                let _ = voice.cmd_tx.try_send(cmd);
+            }
+        }
+        Effect::StopVoice => {
+            if let Some(voice) = ctx.active_voice.take() {
+                stop_voice_gracefully(voice).await;
+            }
+        }
+        Effect::LoadAudioDevices { generation } => {
+            spawn_device_enumeration(generation, ctx.tx.clone());
+        }
+        Effect::SaveAudioDevices { input, output } => save_audio_devices(ctx, input, output),
+        Effect::SaveTheme(preset) => save_theme_preset(ctx, preset),
     }
+}
+
+fn save_audio_devices(ctx: &mut RuntimeContext, input: Option<String>, output: Option<String>) {
+    ctx.config.audio_input = input;
+    ctx.config.audio_output = output;
+    if let Err(err) = ctx.store.save_config(&ctx.config) {
+        warn!(error = %err, "failed to persist audio device selection");
+    }
+}
+
+fn save_theme_preset(ctx: &mut RuntimeContext, preset: kerm_tui::ThemePreset) {
+    ctx.config.theme = preset;
+    if let Err(err) = ctx.store.save_config(&ctx.config) {
+        warn!(error = %err, "failed to persist theme preset");
+    }
+}
+
+async fn start_voice_session(
+    ctx: &mut RuntimeContext,
+    generation: u64,
+    voice_cfg: VoiceSessionConfig,
+) {
+    if let Some(prev) = ctx.active_voice.take() {
+        stop_voice_gracefully(prev).await;
+    }
+    ctx.active_voice = Some(spawn_voice_handle(voice_cfg, generation, ctx.tx.clone()));
+}
+
+fn spawn_device_enumeration(generation: u64, ui_tx: mpsc::Sender<Action>) {
+    tokio::spawn(async move {
+        if let Ok(devices) = tokio::task::spawn_blocking(list_audio_devices).await {
+            let _ = ui_tx
+                .send(Action::AudioDevicesLoaded {
+                    generation,
+                    devices,
+                })
+                .await;
+        }
+    });
 }
 
 async fn start_meet_session(
@@ -195,34 +253,6 @@ async fn start_meet_session(
         generation,
         ctx.tx.clone(),
     ));
-}
-
-fn spawn_session_handle(
-    session_cfg: MeetSessionConfig,
-    generation: u64,
-    ui_tx: mpsc::Sender<Action>,
-) -> SessionHandle {
-    let (ev_tx, mut ev_rx) = mpsc::channel::<MeetEvent>(64);
-    let (cmd_tx, cmd_rx) = mpsc::channel::<MeetCommand>(32);
-    let session = tokio::spawn(run_session(session_cfg, ev_tx, cmd_rx));
-
-    let forwarder = tokio::spawn(async move {
-        while let Some(event) = ev_rx.recv().await {
-            if ui_tx
-                .send(Action::Meet { generation, event })
-                .await
-                .is_err()
-            {
-                break;
-            }
-        }
-    });
-
-    SessionHandle {
-        session,
-        forwarder,
-        cmd_tx,
-    }
 }
 
 fn draw_frame(

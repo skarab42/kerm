@@ -51,18 +51,41 @@ fn render_participants(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     ];
 
     for p in &state.participants {
-        lines.push(format_participant_row(p, width, theme));
+        let level = participant_level(state, p);
+        lines.push(format_participant_row(p, level, width, theme));
     }
 
     frame.render_widget(Paragraph::new(lines), area);
 }
 
-fn format_participant_row(p: &Participant, max_width: usize, theme: &Theme) -> Line<'static> {
+fn participant_level(state: &AppState, p: &Participant) -> f32 {
+    if p.media.audio_muted {
+        return 0.0;
+    }
+    if p.is_self {
+        state.audio_levels.local_level
+    } else {
+        state
+            .audio_levels
+            .remote_levels
+            .get(&p.endpoint_id)
+            .copied()
+            .unwrap_or(0.0)
+    }
+}
+
+fn format_participant_row(
+    p: &Participant,
+    level: f32,
+    max_width: usize,
+    theme: &Theme,
+) -> Line<'static> {
     let (dot, dot_color) = if p.media.audio_muted {
         ("○", theme.status_offline)
     } else {
         ("●", theme.status_online)
     };
+    let vu = vu_meter_glyphs(level);
     let badges = participant_badges(p);
     let clean_nick = sanitize_terminal_text(&p.nick);
     let suffix = if p.is_self {
@@ -71,8 +94,10 @@ fn format_participant_row(p: &Participant, max_width: usize, theme: &Theme) -> L
         String::new()
     };
     let prefix_w = 4; // "  ● "
+    let vu_w = Span::raw(vu).width();
     let badge_w = Span::raw(badges.as_str()).width();
-    let name_budget = max_width.saturating_sub(prefix_w + badge_w + usize::from(badge_w > 0) + 1);
+    let trail_w = vu_w + badge_w + usize::from(vu_w > 0 && badge_w > 0);
+    let name_budget = max_width.saturating_sub(prefix_w + trail_w + usize::from(trail_w > 0) + 1);
     let full_name = truncate_to_width(&format!("{clean_nick}{suffix}"), name_budget);
     let name_w = Span::raw(&full_name).width();
 
@@ -84,17 +109,40 @@ fn format_participant_row(p: &Participant, max_width: usize, theme: &Theme) -> L
             Style::default().fg(theme.nick_color(&clean_nick)),
         ),
     ];
-    if !badges.is_empty() {
+    if trail_w > 0 {
         let pad = max_width
-            .saturating_sub(prefix_w + name_w + badge_w + 1)
+            .saturating_sub(prefix_w + name_w + trail_w + 1)
             .max(1);
         spans.push(Span::raw(" ".repeat(pad)));
-        spans.push(Span::styled(
-            badges,
-            Style::default().fg(theme.accent_secondary),
-        ));
+        if !vu.is_empty() {
+            spans.push(Span::styled(vu, Style::default().fg(theme.status_online)));
+        }
+        if !vu.is_empty() && !badges.is_empty() {
+            spans.push(Span::raw(" "));
+        }
+        if !badges.is_empty() {
+            spans.push(Span::styled(
+                badges,
+                Style::default().fg(theme.accent_secondary),
+            ));
+        }
     }
     Line::from(spans)
+}
+
+/// Maps a normalized RMS level (`0.0..=1.0`) into a compact 4-cell Unicode VU meter.
+pub(crate) fn vu_meter_glyphs(level: f32) -> &'static str {
+    if level >= 0.72 {
+        "▁▃▅▇"
+    } else if level >= 0.45 {
+        "▁▃▅·"
+    } else if level >= 0.20 {
+        "▁▃··"
+    } else if level >= 0.04 {
+        "▁···"
+    } else {
+        ""
+    }
 }
 
 fn participant_badges(p: &Participant) -> String {

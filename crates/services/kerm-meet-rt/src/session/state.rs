@@ -10,6 +10,10 @@ use crate::{
 
 pub(super) struct SessionState {
     local_endpoint_id: String,
+    room_focus_jid: String,
+    pub(super) local_full_jid: String,
+    pub(super) jingle_iq_seq: u64,
+    active_jingle_sid: Option<String>,
     pub(super) local_presence: LocalPresence,
     participants: HashMap<String, Participant>,
 }
@@ -18,9 +22,33 @@ impl SessionState {
     pub(super) fn new(config: &MeetSessionConfig) -> Self {
         Self {
             local_endpoint_id: config.endpoint_id.as_str().to_owned(),
+            room_focus_jid: config.room_focus_jid(),
+            local_full_jid: String::new(),
+            jingle_iq_seq: 0,
+            active_jingle_sid: None,
             local_presence: LocalPresence::default(),
             participants: HashMap::new(),
         }
+    }
+
+    pub(super) fn accept_jingle_offer(&mut self, from: &str, sid: &str) -> bool {
+        if from != self.room_focus_jid || sid.is_empty() {
+            return false;
+        }
+        self.active_jingle_sid = Some(sid.to_owned());
+        true
+    }
+
+    pub(super) fn matches_active_jingle(&self, from: &str, sid: &str) -> bool {
+        from == self.room_focus_jid && self.active_jingle_sid.as_deref() == Some(sid)
+    }
+
+    pub(super) fn accept_jingle_terminate(&mut self, from: &str, sid: &str) -> bool {
+        if !self.matches_active_jingle(from, sid) {
+            return false;
+        }
+        self.active_jingle_sid = None;
+        true
     }
 
     pub(super) fn apply_presence(&mut self, stanza: PresenceStanza) -> Option<MeetEvent> {

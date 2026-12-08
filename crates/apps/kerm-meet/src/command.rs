@@ -20,6 +20,12 @@ pub(crate) struct CommandSpec {
 /// Canonical registry of all `kerm-meet` slash commands in display order.
 pub(crate) const COMMAND_SPECS: &[CommandSpec] = &[
     CommandSpec {
+        name: "audio",
+        usage: "/audio",
+        takes_arg: false,
+        help_key: "help.cmd_audio",
+    },
+    CommandSpec {
         name: "theme",
         usage: "/theme [name]",
         takes_arg: true,

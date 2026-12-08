@@ -1,9 +1,8 @@
 //! Async XMPP-over-WebSocket signaling session managing handshake, presence, chat, and Jingle.
 
+mod config;
 mod handshake;
 mod state;
-
-use std::{fmt, time::Duration};
 
 use futures_util::{SinkExt, StreamExt};
 use tokio::sync::mpsc;
@@ -13,86 +12,18 @@ use tokio_tungstenite::{
 };
 use tracing::{debug, info, warn};
 
-use self::state::SessionState;
+pub use self::config::MeetSessionConfig;
+use self::{config::sanitize_connect_error, state::SessionState};
 use crate::{
-    DisplayName, EndpointId, MeetCommand, MeetEvent, MeetRtError, RoomName,
+    JingleOffer, JingleSourceUpdate, MeetCommand, MeetEvent, MeetRtError,
     event::ConnectionState,
-    validation::{
-        DEFAULT_FOCUS_JID, DEFAULT_MUC_DOMAIN, DEFAULT_WS_BASE, DEFAULT_XMPP_DOMAIN,
-        build_xmpp_ws_url,
-    },
+    validation::build_xmpp_ws_url,
     xml::{
         IncomingStanza, LocalPresence, build_disco_info_result, build_groupchat_message,
-        build_muc_leave, build_muc_presence, build_ping_result, build_stream_close, parse_stanza,
+        build_iq_result, build_jingle_session_accept, build_muc_leave, build_muc_presence,
+        build_ping_result, build_stream_close, parse_stanza,
     },
 };
-
-const DEFAULT_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
-
-/// Configuration for [`run_session`].
-///
-/// Redacts `jwt` in [`fmt::Debug`].
-#[derive(Clone)]
-pub struct MeetSessionConfig {
-    /// WebSocket endpoint base URL (defaults to production `wss://kmeet.infomaniak.com/xmpp-websocket`).
-    pub ws_base: String,
-    /// XMPP domain (`kmeet.infomaniak.com`).
-    pub xmpp_domain: String,
-    /// MUC host (`muc.kmeet.infomaniak.com`).
-    pub muc_domain: String,
-    /// Jicofo focus JID (`focus.kmeet.infomaniak.com`).
-    pub focus_jid: String,
-    /// Target room slug.
-    pub room: RoomName,
-    /// Local participant display name.
-    pub display_name: DisplayName,
-    /// Local MUC endpoint resource ID.
-    pub endpoint_id: EndpointId,
-    /// Optional JWT for authenticated rooms (redacted in logs).
-    pub jwt: Option<String>,
-    /// Handshake timeout per step.
-    pub handshake_timeout: Duration,
-}
-
-impl fmt::Debug for MeetSessionConfig {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("MeetSessionConfig")
-            .field("ws_base", &self.ws_base)
-            .field("xmpp_domain", &self.xmpp_domain)
-            .field("muc_domain", &self.muc_domain)
-            .field("focus_jid", &self.focus_jid)
-            .field("room", &self.room)
-            .field("display_name", &self.display_name)
-            .field("endpoint_id", &self.endpoint_id)
-            .field("jwt", &self.jwt.as_ref().map(|_| "[REDACTED]"))
-            .field("handshake_timeout", &self.handshake_timeout)
-            .finish()
-    }
-}
-
-impl MeetSessionConfig {
-    /// Builds a production configuration for joining `room` as `display_name`.
-    #[must_use]
-    pub fn production(room: RoomName, display_name: DisplayName) -> Self {
-        Self {
-            ws_base: DEFAULT_WS_BASE.to_owned(),
-            xmpp_domain: DEFAULT_XMPP_DOMAIN.to_owned(),
-            muc_domain: DEFAULT_MUC_DOMAIN.to_owned(),
-            focus_jid: DEFAULT_FOCUS_JID.to_owned(),
-            room,
-            display_name,
-            endpoint_id: EndpointId::generate(),
-            jwt: None,
-            handshake_timeout: DEFAULT_HANDSHAKE_TIMEOUT,
-        }
-    }
-
-    /// Returns `<room>@<muc_domain>`.
-    #[must_use]
-    pub fn room_jid(&self) -> String {
-        format!("{}@{}", self.room.as_str(), self.muc_domain)
-    }
-}
 
 type WsStream =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
@@ -229,6 +160,16 @@ async fn handle_command(
             state.local_presence.raised_hand = raised;
             send_local_presence(ws, config, state.local_presence).await?;
         }
+        MeetCommand::SendJingleAccept(mut answer) => {
+            if answer.responder.is_empty() {
+                answer.responder.clone_from(&state.local_full_jid);
+            }
+            state.jingle_iq_seq = state.jingle_iq_seq.wrapping_add(1);
+            let iq_id = format!("jingle_accept_{}", state.jingle_iq_seq);
+            let xml = build_jingle_session_accept(&iq_id, &answer);
+            info!(sid = %answer.sid, "sending Jingle session-accept");
+            send_text(ws, &xml).await?;
+        }
         MeetCommand::Disconnect => {}
     }
     Ok(())
@@ -263,11 +204,110 @@ async fn handle_stanza(
         IncomingStanza::Ping { from, id } => {
             send_text(ws, &build_ping_result(&from, &id)).await?;
         }
-        other => {
-            if let Some(ev) = stanza_to_event(state, other) {
-                let _ = event_tx.send(ev).await;
-            }
+        stanza => handle_jingle_or_room_stanza(ws, event_tx, state, stanza).await?,
+    }
+    Ok(())
+}
+
+async fn handle_jingle_or_room_stanza(
+    ws: &mut WsStream,
+    event_tx: &mpsc::Sender<MeetEvent>,
+    state: &mut SessionState,
+    stanza: IncomingStanza,
+) -> Result<(), MeetRtError> {
+    let event = match stanza {
+        IncomingStanza::JingleOffer(offer) => handle_jingle_offer(ws, state, offer).await?,
+        IncomingStanza::JingleSourceAdd {
+            from,
+            iq_id,
+            update,
+        } => handle_jingle_source_add(ws, state, &from, &iq_id, update).await?,
+        IncomingStanza::JingleSourceRemove {
+            from,
+            iq_id,
+            update,
+        } => handle_jingle_source_remove(ws, state, &from, &iq_id, update).await?,
+        IncomingStanza::JingleTerminate { from, iq_id, sid } => {
+            handle_jingle_terminate(ws, state, &from, &iq_id, sid).await?
         }
+        other => stanza_to_event(state, other),
+    };
+    if let Some(ev) = event {
+        let _ = event_tx.send(ev).await;
+    }
+    Ok(())
+}
+
+async fn handle_jingle_offer(
+    ws: &mut WsStream,
+    state: &mut SessionState,
+    offer: JingleOffer,
+) -> Result<Option<MeetEvent>, MeetRtError> {
+    if !state.accept_jingle_offer(&offer.from, &offer.sid) {
+        warn!(
+            from = %offer.from,
+            sid = %offer.sid,
+            "ignoring unauthenticated Jingle session-initiate"
+        );
+        return Ok(None);
+    }
+    ack_jingle_iq(ws, &offer.from, &offer.iq_id).await?;
+    info!(
+        sid = %offer.sid,
+        contents = offer.contents.len(),
+        "received Jingle session-initiate"
+    );
+    Ok(Some(MeetEvent::JingleOfferReceived(offer)))
+}
+
+async fn handle_jingle_source_add(
+    ws: &mut WsStream,
+    state: &SessionState,
+    from: &str,
+    iq_id: &str,
+    update: JingleSourceUpdate,
+) -> Result<Option<MeetEvent>, MeetRtError> {
+    if !state.matches_active_jingle(from, &update.sid) {
+        warn!(from, sid = %update.sid, "ignoring unauthenticated Jingle source-add");
+        return Ok(None);
+    }
+    ack_jingle_iq(ws, from, iq_id).await?;
+    Ok(Some(MeetEvent::JingleSourcesAdded(update)))
+}
+
+async fn handle_jingle_source_remove(
+    ws: &mut WsStream,
+    state: &SessionState,
+    from: &str,
+    iq_id: &str,
+    update: JingleSourceUpdate,
+) -> Result<Option<MeetEvent>, MeetRtError> {
+    if !state.matches_active_jingle(from, &update.sid) {
+        warn!(from, sid = %update.sid, "ignoring unauthenticated Jingle source-remove");
+        return Ok(None);
+    }
+    ack_jingle_iq(ws, from, iq_id).await?;
+    Ok(Some(MeetEvent::JingleSourcesRemoved(update)))
+}
+
+async fn handle_jingle_terminate(
+    ws: &mut WsStream,
+    state: &mut SessionState,
+    from: &str,
+    iq_id: &str,
+    sid: String,
+) -> Result<Option<MeetEvent>, MeetRtError> {
+    if !state.accept_jingle_terminate(from, &sid) {
+        warn!(from, %sid, "ignoring unauthenticated Jingle session-terminate");
+        return Ok(None);
+    }
+    ack_jingle_iq(ws, from, iq_id).await?;
+    Ok(Some(MeetEvent::JingleTerminated { sid }))
+}
+
+async fn ack_jingle_iq(ws: &mut WsStream, from: &str, iq_id: &str) -> Result<(), MeetRtError> {
+    if !from.is_empty() && !iq_id.is_empty() {
+        send_text(ws, &build_iq_result(from, iq_id)).await?;
     }
     Ok(())
 }
@@ -279,10 +319,6 @@ fn stanza_to_event(state: &mut SessionState, stanza: IncomingStanza) -> Option<M
         IncomingStanza::GroupChatMessage { from, body } => {
             Some(state.build_chat_event(&from, body))
         }
-        IncomingStanza::JingleOffer(offer) => {
-            info!(sid = %offer.sid, contents = offer.contents.len(), "received Jingle session-initiate");
-            Some(MeetEvent::JingleOfferReceived(offer))
-        }
         IncomingStanza::Error(msg) => Some(MeetEvent::Error(msg)),
         _ => None,
     }
@@ -292,29 +328,4 @@ pub(super) async fn send_text(ws: &mut WsStream, xml: &str) -> Result<(), MeetRt
     ws.send(Message::Text(xml.to_owned().into()))
         .await
         .map_err(|err| MeetRtError::WebSocket(err.to_string()))
-}
-
-fn sanitize_connect_error(raw: &str, jwt: Option<&str>) -> String {
-    let mut sanitized = redact_query_token(raw);
-    if let Some(secret) = jwt.map(str::trim).filter(|s| !s.is_empty()) {
-        sanitized = sanitized.replace(secret, "[REDACTED]");
-    }
-    sanitized
-}
-
-fn redact_query_token(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    let mut rest = input;
-    while let Some(idx) = rest.find("token=") {
-        let value_start = idx + "token=".len();
-        out.push_str(&rest[..value_start]);
-        out.push_str("[REDACTED]");
-        let after = &rest[value_start..];
-        let value_end = after
-            .find(['&', ' ', '\t', '\r', '\n', '\'', '"', ')', '>'])
-            .unwrap_or(after.len());
-        rest = &after[value_end..];
-    }
-    out.push_str(rest);
-    out
 }

@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use crate::jingle::{JingleAnswer, JingleOffer, JingleSourceUpdate};
+
 /// High-level signaling connection lifecycle state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConnectionState {
@@ -96,32 +98,6 @@ impl fmt::Debug for ExtDiscoService {
     }
 }
 
-/// Parsed media content summary inside a Jicofo Jingle `session-initiate` offer.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct JingleContent {
-    /// Content name (`"audio"`, `"video"`, `"data"`).
-    pub name: String,
-    /// Media type (`"audio"`, `"video"`, or empty for application/data).
-    pub media: String,
-    /// Advertised RTP payload names (e.g. `"opus/48000"`, `"VP8/90000"`).
-    pub codecs: Vec<String>,
-    /// Number of ICE candidates offered for this content.
-    pub candidate_count: usize,
-    /// DTLS fingerprint hash algorithm (`"sha-256"`), if present.
-    pub dtls_hash: Option<String>,
-}
-
-/// Parsed summary of an incoming Jingle `session-initiate` from Jicofo.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct JingleOffer {
-    /// Jingle session identifier (`sid`).
-    pub sid: String,
-    /// Initiator JID.
-    pub initiator: String,
-    /// Media contents offered by JVB.
-    pub contents: Vec<JingleContent>,
-}
-
 /// Outbound events emitted by [`crate::run_session`] to the UI runtime.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MeetEvent {
@@ -145,8 +121,17 @@ pub enum MeetEvent {
     },
     /// An in-room text chat message arrived.
     MessageReceived(RoomMessage),
-    /// Jicofo sent a Jingle `session-initiate` offer (ready for Lot 2 `WebRTC`).
+    /// Jicofo sent a Jingle `session-initiate` offer.
     JingleOfferReceived(JingleOffer),
+    /// Jicofo announced new remote media SSRCs (`source-add`).
+    JingleSourcesAdded(JingleSourceUpdate),
+    /// Jicofo removed remote media SSRCs (`source-remove`).
+    JingleSourcesRemoved(JingleSourceUpdate),
+    /// Jicofo terminated the Jingle media session (`session-terminate`).
+    JingleTerminated {
+        /// Terminated Jingle session ID.
+        sid: String,
+    },
     /// Non-fatal or terminal signaling error message.
     Error(String),
 }
@@ -162,6 +147,8 @@ pub enum MeetCommand {
     SetVideoMuted(bool),
     /// Broadcast updated local raised-hand state via MUC presence.
     SetRaisedHand(bool),
+    /// Send a Jingle `session-accept` answer back to Jicofo.
+    SendJingleAccept(JingleAnswer),
     /// Cleanly leave the MUC and close the WebSocket.
     Disconnect,
 }

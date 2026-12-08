@@ -1,0 +1,295 @@
+//! Async voice session runner connecting `VoicePeer`, UDP socket, optional `TurnRelay`, and `AudioPipeline`.
+
+mod net;
+
+use std::{
+    net::SocketAddr,
+    time::{Duration, Instant},
+};
+
+use tokio::{
+    net::UdpSocket,
+    sync::mpsc,
+    time::{interval, sleep},
+};
+use tracing::{debug, info, warn};
+
+use self::net::{NetPacket, bind_local_udp, handle_turn_result, recv_net_packet};
+use crate::{
+    audio::AudioPipeline,
+    codec::PlaybackMixer,
+    error::MeetMediaError,
+    turn::TurnRelay,
+    types::{AudioLevelSnapshot, VoiceCommand, VoiceEvent, VoiceSessionConfig, VoiceState},
+    webrtc::{PeerOutput, VoicePeer, bounded_wait},
+};
+
+const AUDIO_TICK_MS: u64 = 20;
+const VU_TICKS_PER_PUBLISH: u8 = 4;
+const UDP_BUF_BYTES: usize = 2048;
+const MAX_RTC_SLEEP: Duration = Duration::from_millis(25);
+
+/// Runs a live bidirectional `WebRTC` Opus audio session until [`VoiceCommand::Stop`] or channel close.
+pub async fn run_voice_session(
+    config: VoiceSessionConfig,
+    event_tx: mpsc::Sender<VoiceEvent>,
+    mut cmd_rx: mpsc::Receiver<VoiceCommand>,
+) {
+    let _ = event_tx
+        .send(VoiceEvent::StateChanged(VoiceState::Connecting))
+        .await;
+
+    if let Err(err) = Box::pin(run_session_inner(config, &event_tx, &mut cmd_rx)).await {
+        warn!(error = %err, "kerm-meet-media voice session failed");
+        let _ = event_tx.send(VoiceEvent::Error(err.to_string())).await;
+    }
+
+    let _ = event_tx
+        .send(VoiceEvent::StateChanged(VoiceState::Disconnected))
+        .await;
+}
+
+async fn run_session_inner(
+    config: VoiceSessionConfig,
+    event_tx: &mpsc::Sender<VoiceEvent>,
+    cmd_rx: &mut mpsc::Receiver<VoiceCommand>,
+) -> Result<(), MeetMediaError> {
+    let udp = bind_local_udp().await?;
+    let local_addr = udp.local_addr()?;
+
+    let turn_relay = match TurnRelay::connect_from_extdisco(&config.extdisco).await {
+        Ok(relay) => relay,
+        Err(err) => {
+            warn!(error = %err, "TURN relay allocation failed; continuing with direct ICE-UDP");
+            None
+        }
+    };
+    let relay_addr = turn_relay.as_ref().map(TurnRelay::relayed_addr);
+
+    let (peer, answer) = VoicePeer::from_jingle_offer(
+        &config.offer,
+        local_addr,
+        relay_addr,
+        config.initial_muted,
+        Instant::now(),
+    )?;
+    let mut peer = Box::new(peer);
+    let _ = event_tx.send(VoiceEvent::JingleAnswerReady(answer)).await;
+
+    let mut audio = AudioPipeline::open(
+        config.input_device.as_deref(),
+        config.output_device.as_deref(),
+    );
+    let _ = event_tx
+        .send(VoiceEvent::DeviceStatusChanged(audio.status().clone()))
+        .await;
+
+    info!(
+        local = %local_addr,
+        relayed = relay_addr.is_some(),
+        "kerm-meet-media voice session started"
+    );
+
+    let mut ctx = LoopCtx {
+        udp: &udp,
+        local_addr,
+        turn_relay,
+        peer: &mut peer,
+        audio: &mut audio,
+        mixer: PlaybackMixer::default(),
+        event_tx,
+    };
+    pump_voice_loop(&mut ctx, cmd_rx).await;
+
+    peer.disconnect();
+    Ok(())
+}
+
+struct LoopCtx<'a> {
+    udp: &'a UdpSocket,
+    local_addr: SocketAddr,
+    turn_relay: Option<TurnRelay>,
+    peer: &'a mut VoicePeer,
+    audio: &'a mut AudioPipeline,
+    mixer: PlaybackMixer,
+    event_tx: &'a mpsc::Sender<VoiceEvent>,
+}
+
+async fn pump_voice_loop(ctx: &mut LoopCtx<'_>, cmd_rx: &mut mpsc::Receiver<VoiceCommand>) {
+    let mut udp_buf = vec![0_u8; UDP_BUF_BYTES];
+    let mut tick = interval(Duration::from_millis(AUDIO_TICK_MS));
+    let mut tick_count: u8 = 0;
+    let mut last_levels = AudioLevelSnapshot::default();
+
+    while pump_voice_step(
+        ctx,
+        cmd_rx,
+        &mut udp_buf,
+        (&mut tick, &mut tick_count),
+        &mut last_levels,
+    )
+    .await
+    {}
+}
+
+enum StepEvent {
+    Cmd(Option<VoiceCommand>),
+    Net(NetPacket),
+    Tick,
+    Timeout,
+}
+
+async fn pump_voice_step(
+    ctx: &mut LoopCtx<'_>,
+    cmd_rx: &mut mpsc::Receiver<VoiceCommand>,
+    udp_buf: &mut [u8],
+    tick_state: (&mut tokio::time::Interval, &mut u8),
+    last_levels: &mut AudioLevelSnapshot,
+) -> bool {
+    let (tick, tick_count) = tick_state;
+    let next_deadline = drain_peer_outputs(ctx).await;
+    let wait = bounded_wait(next_deadline, Instant::now(), MAX_RTC_SLEEP);
+    let event = tokio::select! {
+        maybe_cmd = cmd_rx.recv() => StepEvent::Cmd(maybe_cmd),
+        pkt = recv_net_packet(ctx.udp, udp_buf, &mut ctx.turn_relay) => StepEvent::Net(pkt),
+        _ = tick.tick() => StepEvent::Tick,
+        () = sleep(wait) => StepEvent::Timeout,
+    };
+    handle_step_event(event, ctx, udp_buf, tick_count, last_levels).await
+}
+
+async fn handle_step_event(
+    event: StepEvent,
+    ctx: &mut LoopCtx<'_>,
+    udp_buf: &[u8],
+    tick_count: &mut u8,
+    last_levels: &mut AudioLevelSnapshot,
+) -> bool {
+    match event {
+        StepEvent::Cmd(cmd) => handle_voice_command(cmd, ctx.peer, ctx.audio, ctx.event_tx).await,
+        StepEvent::Net(NetPacket::Udp(Ok((n, src)))) => {
+            ctx.peer
+                .handle_receive(src, ctx.local_addr, &udp_buf[..n], Instant::now());
+            true
+        }
+        StepEvent::Net(NetPacket::Udp(Err(_))) => true,
+        StepEvent::Net(NetPacket::Turn(res)) => {
+            handle_turn_result(res, &mut ctx.turn_relay, ctx.peer).await;
+            true
+        }
+        StepEvent::Tick => {
+            on_audio_tick(ctx, tick_count, last_levels).await;
+            true
+        }
+        StepEvent::Timeout => {
+            ctx.peer.handle_timeout(Instant::now());
+            true
+        }
+    }
+}
+
+async fn on_audio_tick(
+    ctx: &mut LoopCtx<'_>,
+    tick_count: &mut u8,
+    last_levels: &mut AudioLevelSnapshot,
+) {
+    if let Some(mixed) = ctx.mixer.pop_mixed_frame() {
+        ctx.audio.push_playback_samples(&mixed);
+    }
+    if ctx.mixer.has_backlog()
+        && let Some(mixed) = ctx.mixer.pop_mixed_frame()
+    {
+        ctx.audio.push_playback_samples(&mixed);
+    }
+    while let Some(frame) = ctx.audio.pop_capture_frame() {
+        ctx.peer.send_pcm_frame(&frame, Instant::now());
+    }
+    *tick_count = tick_count.wrapping_add(1);
+    if (*tick_count).is_multiple_of(VU_TICKS_PER_PUBLISH) {
+        if let Some(relay) = ctx.turn_relay.as_mut() {
+            relay.poll_timers().await;
+        }
+        publish_levels_if_changed(ctx.peer, last_levels, ctx.event_tx).await;
+    }
+}
+
+async fn drain_peer_outputs(ctx: &mut LoopCtx<'_>) -> Instant {
+    let relay_addr = ctx.turn_relay.as_ref().map(TurnRelay::relayed_addr);
+    while let Some(out) = ctx.peer.poll_step() {
+        match out {
+            PeerOutput::Transmit {
+                source,
+                destination,
+                contents,
+            } => {
+                if relay_addr == Some(source)
+                    && let Some(relay) = ctx.turn_relay.as_mut()
+                {
+                    if let Err(err) = relay.send_to_peer(destination, &contents).await {
+                        debug!(error = %err, "TURN relay send failed");
+                    }
+                } else {
+                    let _ = ctx.udp.send_to(&contents, destination).await;
+                }
+            }
+            PeerOutput::DecodedAudio { ssrc, pcm } => ctx.mixer.push(ssrc, pcm),
+            PeerOutput::StateChanged(state) => {
+                let _ = ctx.event_tx.send(VoiceEvent::StateChanged(state)).await;
+            }
+            PeerOutput::Timeout(at) => return at,
+        }
+    }
+    Instant::now() + MAX_RTC_SLEEP
+}
+
+async fn handle_voice_command(
+    maybe_cmd: Option<VoiceCommand>,
+    peer: &mut VoicePeer,
+    audio: &mut AudioPipeline,
+    event_tx: &mpsc::Sender<VoiceEvent>,
+) -> bool {
+    match maybe_cmd {
+        Some(VoiceCommand::Stop) | None => false,
+        Some(VoiceCommand::SetMuted(muted)) => {
+            peer.set_muted(muted);
+            true
+        }
+        Some(VoiceCommand::SelectDevices { input, output }) => {
+            *audio = AudioPipeline::open(input.as_deref(), output.as_deref());
+            let _ = event_tx
+                .send(VoiceEvent::DeviceStatusChanged(audio.status().clone()))
+                .await;
+            true
+        }
+        Some(VoiceCommand::SourcesAdded(update)) => {
+            peer.apply_sources_added(&update);
+            true
+        }
+        Some(VoiceCommand::SourcesRemoved(update)) => {
+            peer.apply_sources_removed(&update);
+            true
+        }
+    }
+}
+
+async fn publish_levels_if_changed(
+    peer: &mut VoicePeer,
+    last: &mut AudioLevelSnapshot,
+    event_tx: &mpsc::Sender<VoiceEvent>,
+) {
+    let snap = peer.snapshot_levels_and_decay();
+    if levels_differ(&snap, last) {
+        *last = snap.clone();
+        let _ = event_tx.send(VoiceEvent::LevelsUpdated(snap)).await;
+    }
+}
+
+fn levels_differ(a: &AudioLevelSnapshot, b: &AudioLevelSnapshot) -> bool {
+    (a.local_level - b.local_level).abs() > 0.03
+        || a.remote_levels.len() != b.remote_levels.len()
+        || a.remote_levels.iter().any(|(k, &v)| {
+            b.remote_levels
+                .get(k)
+                .is_none_or(|&bv| (v - bv).abs() > 0.03)
+        })
+}

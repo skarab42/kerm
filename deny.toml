@@ -29,8 +29,21 @@ highlight = "all"
 skip = [
     { name = "base64" },
     { name = "bitflags" },
+    { name = "getrandom" },
+    { name = "hashbrown" },
     { name = "itertools" },
+    { name = "jni-sys" },
+    { name = "r-efi" },
+    { name = "rand" },
+    { name = "rand_core" },
     { name = "syn" },
+    { name = "thiserror" },
+    { name = "thiserror-impl" },
+    { name = "toml_datetime" },
+    { name = "toml_edit" },
+    { name = "webpki-roots" },
+    { name = "windows-sys" },
+    { name = "winnow" },
 ]
 
 [sources]

@@ -1,7 +1,9 @@
 //! RFC 7395 XMPP-over-WebSocket stanza builders (XML-escaped) and parser entrypoints.
 
+mod jingle_build;
 mod parse;
 
+pub use jingle_build::{build_iq_result, build_jingle_session_accept};
 pub use parse::{IncomingStanza, PresenceStanza, parse_stanza};
 use quick_xml::escape::escape;
 

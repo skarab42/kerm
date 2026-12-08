@@ -16,6 +16,7 @@ color-eyre.workspace = true
 crossterm.workspace = true
 futures-util.workspace = true
 kerm-core.workspace = true
+kerm-meet-media.workspace = true
 kerm-meet-rt.workspace = true
 kerm-tui.workspace = true
 ratatui.workspace = true

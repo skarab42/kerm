@@ -98,6 +98,7 @@ async fn disconnect_session_effect_sends_unavailable_presence_before_exiting()
         config: MeetConfig::default(),
         tx,
         active_session: Some(handle),
+        active_voice: None,
     };
 
     timeout(Duration::from_secs(3), async {

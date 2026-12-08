@@ -20,10 +20,11 @@ kerm/
     ├── services/                   # Pure domain clients (0 UI, 0 i18n) — 1–2 crates per service
     │   ├── kerm-chat-api/          # Pure HTTP client, domain types, PHP quirk deserializers
     │   ├── kerm-chat-rt/           # Pusher v7 WebSocket client & event decoder
-    │   └── kerm-meet-rt/           # Pure-Rust XMPP-over-WebSocket (RFC 7395), MUC & Jingle signaling
+    │   ├── kerm-meet-rt/           # Pure-Rust XMPP-over-WebSocket (RFC 7395), MUC & Jingle signaling
+    │   └── kerm-meet-media/        # Pure-Rust WebRTC (str0m), TURN (turns TCP:443), Opus 48 kHz & cpal audio
     └── apps/                       # Dedicated TUI binaries (lib.rs + thin main.rs + locales/{en,fr}.toml)
         ├── kerm-chat/              # Team-chat TUI (TEA loop, widgets, slash commands)
-        └── kerm-meet/              # Live conferencing TUI (Lobby, Participants, Stage, Room Chat)
+        └── kerm-meet/              # Live conferencing TUI (Lobby, Participants, VU meters, /audio, Room Chat)
 ```
 
 ### Dependency Direction
@@ -106,6 +107,8 @@ To add a new service `<svc>` (e.g. `meet`, `drive`, `mail`):
 | Async runtime | `tokio` | `mpsc` channels, timers, async I/O. |
 | HTTP client | `reqwest` (`rustls`) | Zero OpenSSL dependency on Windows. |
 | WebSocket client | `tokio-tungstenite` (`rustls`) | Backing transport for `kerm-chat-rt` and `kerm-meet-rt`. |
+| WebRTC & TURN relay | `str0m` (`rust-crypto`) + `turn-client-rustls` | Pure-Rust Sans-IO ICE/DTLS-SRTP + RFC 8656 `turns` TCP:443 relay. |
+| Audio I/O & Opus codec | `cpal` + `opus1` | Cross-platform audio capture/playback and pure-Rust 48 kHz Opus VoIP codec. |
 | Serialization | `serde` + `serde_json` | Paired with small custom deserializers where needed. |
 | Dates & timestamps | `time` | Formatting `HH:MM` and date separators cleanly. |
 | CLI parsing | `clap` (`derive`) | CLI flags and help output. |

@@ -38,6 +38,17 @@ pub(crate) fn draw(frame: &mut Frame<'_>, state: &mut AppState) {
     overlays::render(frame, area, state);
 }
 
+/// Computes the top scroll offset that keeps `selected` visible within `max_rows`.
+pub(super) fn list_scroll_offset(selected: usize, total: usize, max_rows: usize) -> usize {
+    if max_rows == 0 || selected < max_rows {
+        0
+    } else {
+        selected
+            .saturating_sub(max_rows.saturating_sub(1))
+            .min(total.saturating_sub(max_rows))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use kerm_meet_rt::{ConnectionState, MediaFlags, Participant, RoomMessage};
@@ -185,5 +196,98 @@ mod tests {
         let rendered = render_to_string(&mut state, 80, 24);
         assert!(rendered.contains("room-entry-7"));
         assert!(state.layout.get().lobby_recent_offset > 0);
+    }
+
+    #[test]
+    fn renders_vu_meters_and_voice_status_at_80x24() {
+        use kerm_meet_media::VoiceState;
+        use kerm_meet_rt::{ConnectionState, MediaFlags, Participant};
+
+        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+        state.screen = Screen::Room;
+        state.active_room = Some("standup-dev".to_owned());
+        state.connection = ConnectionState::Connected;
+        state.voice_state = VoiceState::Connected { relayed: true };
+        state.local_media.audio_muted = false;
+        state.audio_levels.local_level = 0.85;
+        state
+            .audio_levels
+            .remote_levels
+            .insert("peer1".to_owned(), 0.55);
+        let live_media = MediaFlags {
+            audio_muted: false,
+            video_muted: true,
+            raised_hand: false,
+        };
+        state.upsert_participant(Participant {
+            endpoint_id: "me".to_owned(),
+            nick: "Alice".to_owned(),
+            media: live_media,
+            role: None,
+            is_self: true,
+        });
+        state.upsert_participant(Participant {
+            endpoint_id: "peer1".to_owned(),
+            nick: "Bob".to_owned(),
+            media: live_media,
+            role: None,
+            is_self: false,
+        });
+
+        let rendered = render_to_string(&mut state, 80, 24);
+        assert!(rendered.contains("TURN"));
+        assert!(rendered.contains("▁▃▅▇"));
+        assert!(rendered.contains("▁▃▅·"));
+    }
+
+    #[test]
+    fn renders_audio_picker_modal_at_80x24() {
+        use kerm_meet_media::{AudioDeviceInfo, AudioDevices};
+
+        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+        state.screen = Screen::Room;
+        let dev = |name: &str| AudioDeviceInfo {
+            name: name.to_owned(),
+            is_default: true,
+        };
+        state.overlay = Overlay::AudioPicker(crate::state::AudioPickerState::open(
+            AudioDevices {
+                inputs: vec![dev("USB Mic")],
+                outputs: vec![dev("Headphones")],
+            },
+            None,
+            None,
+        ));
+        let modal = render_to_string(&mut state, 80, 24);
+        assert!(modal.contains("USB Mic"));
+        assert!(modal.contains("Headphones"));
+    }
+
+    #[test]
+    fn audio_picker_scrolls_to_keep_selected_device_visible() {
+        use kerm_meet_media::{AudioDeviceInfo, AudioDevices};
+
+        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+        state.screen = Screen::Room;
+        let inputs = (1..=8)
+            .map(|i| AudioDeviceInfo {
+                name: format!("Device {i}"),
+                is_default: i == 1,
+            })
+            .collect();
+        let mut picker = crate::state::AudioPickerState::open(
+            AudioDevices {
+                inputs,
+                outputs: Vec::new(),
+            },
+            None,
+            None,
+        );
+        picker.input_selected = 7;
+        state.overlay = Overlay::AudioPicker(picker);
+
+        let modal = render_to_string(&mut state, 80, 24);
+        assert!(modal.contains("Device 8"));
+        assert!(!modal.contains("Device 1"));
     }
 }

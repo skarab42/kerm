@@ -83,12 +83,13 @@ Server replies with `type="result"` and `ready="true"` (plus conference properti
 
 ## 3. Media Negotiation (Jingle → WebRTC / JVB)
 
-- **Bridge allocation trigger:** Jicofo sends `<jingle action="session-initiate">` once **2 or more** participants are present in the MUC.
+- **Bridge allocation trigger:** Jicofo sends `<jingle action="session-initiate">` once **2 or more** participants are present in the MUC. `kerm-meet-rt` acknowledges every Jingle `iq type="set"` with `<iq type="result"/>`, translates the offer via `kerm-meet-media` (`str0m` Sans-IO), and replies with `<jingle action="session-accept">` carrying DTLS fingerprint, ICE `ufrag`/`pwd`, host and optional `turns` relay candidates.
+- **Dynamic SSRC updates & multi-speaker mixing:** Jicofo sends `<jingle action="source-add">` / `source-remove` as peers join or leave; `kerm-meet-rt` parses `<ssrc-info owner=".../endpoint_id"/>` and `msid`, and `kerm-meet-media` runs `str0m` in RTP mode (`Event::RtpPacket`) to demux inbound packets by `header.ssrc` into per-SSRC `OpusDecoder` instances, attribute RFC 6464 / RMS VU levels to the right participant, and mix concurrent speakers' 20 ms PCM frames via `mix_mono_frames` before playback.
 - **Verified codecs offered by JVB:**
-  - **Audio:** `opus/48000` (`pt=111`, mono, DTX disabled, RFC 6464 audio-level header extension enabled).
+  - **Audio:** `opus/48000` (`pt=111`, mono VoIP via pure-Rust `opus1`, in-band FEC enabled, RFC 6464 audio-level header extension enabled).
   - **Video:** `AV1/90000` (`pt=41`), `VP8/90000` (`pt=100`), `VP9/90000` (`pt=101`).
   - **Recommended v1 codecs for `kerm-meet`:** **Opus** (audio) + **VP8** (video — lowest CPU & simulcast-friendly).
-- **Transport:** Single bundled ICE-UDP candidate on JVB port `443` (`dtls hash="sha-256" setup="actpass"`), plus SCTP DataChannel (`config.bridgeChannel.preferSctp = true`) for Colibri bridge messages (`DominantSpeakerEndpointChangeEvent`, `ReceiverVideoConstraints`).
+- **Transport:** Single bundled ICE-UDP candidate on JVB port `443` (`dtls hash="sha-256" setup="actpass"`), optional RFC 8656 `turns` TCP:443 relay (`turn-client-rustls`) allocated from XEP-0215 `extdisco` (credentials redacted everywhere), plus SCTP DataChannel (`config.bridgeChannel.preferSctp = true`) for Colibri bridge messages (`DominantSpeakerEndpointChangeEvent`, `ReceiverVideoConstraints`).
 - **Simulcast constraints:** Server `config.js` advertises `disableSimulcast = false`, minimum video `320×180` at `15–30 fps`. `kerm-meet` should request `maxHeight: 180` (or `360` in HD Kitty/Sixel mode) via Colibri `ReceiverVideoConstraints` to keep terminal bandwidth and decode CPU minimal.
 
 ---
