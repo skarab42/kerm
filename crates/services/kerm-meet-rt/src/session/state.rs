@@ -55,9 +55,7 @@ impl SessionState {
         if let Some(video) = stanza.video_muted {
             entry.media.video_muted = video;
         }
-        if let Some(hand) = stanza.raised_hand {
-            entry.media.raised_hand = hand;
-        }
+        entry.media.raised_hand = stanza.raised_hand.unwrap_or(false);
         if let Some(role) = stanza.role {
             entry.role = Some(role);
         }

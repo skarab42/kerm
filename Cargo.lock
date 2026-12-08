@@ -1543,6 +1543,7 @@ dependencies = [
  "rust-i18n",
  "serde",
  "tokio",
+ "tokio-tungstenite",
  "toml",
  "tracing",
 ]

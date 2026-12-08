@@ -3,7 +3,7 @@
 mod handshake;
 mod state;
 
-use std::time::Duration;
+use std::{fmt, time::Duration};
 
 use futures_util::{SinkExt, StreamExt};
 use tokio::sync::mpsc;
@@ -30,7 +30,9 @@ use crate::{
 const DEFAULT_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Configuration for [`run_session`].
-#[derive(Debug, Clone)]
+///
+/// Redacts `jwt` in [`fmt::Debug`].
+#[derive(Clone)]
 pub struct MeetSessionConfig {
     /// WebSocket endpoint base URL (defaults to production `wss://kmeet.infomaniak.com/xmpp-websocket`).
     pub ws_base: String,
@@ -50,6 +52,22 @@ pub struct MeetSessionConfig {
     pub jwt: Option<String>,
     /// Handshake timeout per step.
     pub handshake_timeout: Duration,
+}
+
+impl fmt::Debug for MeetSessionConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MeetSessionConfig")
+            .field("ws_base", &self.ws_base)
+            .field("xmpp_domain", &self.xmpp_domain)
+            .field("muc_domain", &self.muc_domain)
+            .field("focus_jid", &self.focus_jid)
+            .field("room", &self.room)
+            .field("display_name", &self.display_name)
+            .field("endpoint_id", &self.endpoint_id)
+            .field("jwt", &self.jwt.as_ref().map(|_| "[REDACTED]"))
+            .field("handshake_timeout", &self.handshake_timeout)
+            .finish()
+    }
 }
 
 impl MeetSessionConfig {
@@ -114,12 +132,23 @@ async fn connect_and_run(
     let uri = url
         .as_str()
         .parse::<tokio_tungstenite::tungstenite::http::Uri>()
-        .map_err(|err| MeetRtError::Protocol(format!("invalid WS URI: {err}")))?;
+        .map_err(|err| {
+            MeetRtError::Protocol(format!(
+                "invalid WS URI: {}",
+                sanitize_connect_error(&err.to_string(), config.jwt.as_deref())
+            ))
+        })?;
     let request = ClientRequestBuilder::new(uri).with_sub_protocol("xmpp");
 
-    let (mut ws, _) = connect_async(request)
+    let (mut ws, _) = tokio::time::timeout(config.handshake_timeout, connect_async(request))
         .await
-        .map_err(|err| MeetRtError::WebSocket(err.to_string()))?;
+        .map_err(|_| MeetRtError::HandshakeTimeout)?
+        .map_err(|err| {
+            MeetRtError::WebSocket(sanitize_connect_error(
+                &err.to_string(),
+                config.jwt.as_deref(),
+            ))
+        })?;
 
     let mut state = SessionState::new(config);
     handshake::perform_handshake(&mut ws, config, event_tx, &mut state).await?;
@@ -263,4 +292,29 @@ pub(super) async fn send_text(ws: &mut WsStream, xml: &str) -> Result<(), MeetRt
     ws.send(Message::Text(xml.to_owned().into()))
         .await
         .map_err(|err| MeetRtError::WebSocket(err.to_string()))
+}
+
+fn sanitize_connect_error(raw: &str, jwt: Option<&str>) -> String {
+    let mut sanitized = redact_query_token(raw);
+    if let Some(secret) = jwt.map(str::trim).filter(|s| !s.is_empty()) {
+        sanitized = sanitized.replace(secret, "[REDACTED]");
+    }
+    sanitized
+}
+
+fn redact_query_token(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(idx) = rest.find("token=") {
+        let value_start = idx + "token=".len();
+        out.push_str(&rest[..value_start]);
+        out.push_str("[REDACTED]");
+        let after = &rest[value_start..];
+        let value_end = after
+            .find(['&', ' ', '\t', '\r', '\n', '\'', '"', ')', '>'])
+            .unwrap_or(after.len());
+        rest = &after[value_end..];
+    }
+    out.push_str(rest);
+    out
 }

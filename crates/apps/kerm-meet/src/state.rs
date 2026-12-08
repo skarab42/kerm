@@ -54,12 +54,14 @@ pub(crate) enum Overlay {
 pub(crate) struct LayoutRegions {
     pub(crate) sidebar: Rect,
     pub(crate) chat_area: Rect,
+    pub(crate) chat_max_scroll: u16,
     pub(crate) composer: Rect,
     pub(crate) overlay_modal: Rect,
     pub(crate) help_max_scroll: u16,
     pub(crate) modal_cancel_btn: Rect,
     pub(crate) theme_list: Rect,
     pub(crate) lobby_recent: Rect,
+    pub(crate) lobby_recent_offset: usize,
 }
 
 /// Complete renderable state of `kerm-meet`.

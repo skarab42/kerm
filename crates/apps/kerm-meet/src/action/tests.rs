@@ -1,6 +1,6 @@
 //! Unit tests for the `kerm-meet` TEA reducer (fencing, overlays, controls, and slash commands).
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
 use kerm_meet_rt::{ConnectionState, MeetCommand, MeetEvent};
 use kerm_tui::ThemePreset;
 
@@ -143,4 +143,43 @@ fn composer_history_recall_and_ctrl_t_in_room_work() {
         Action::Key(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL)),
     );
     assert!(matches!(state.overlay, Overlay::ThemePicker(_)));
+}
+
+#[test]
+fn page_up_clamps_chat_scroll_offset_to_zero_when_unscrollable() {
+    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    state.screen = Screen::Room;
+    state.room_focus = RoomFocus::Controls;
+    let mut regions = state.layout.get();
+    regions.chat_max_scroll = 0;
+    state.layout.set(regions);
+
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.chat_scroll_offset, 0);
+    assert_eq!(state.unread_below, 0);
+}
+
+#[test]
+fn mouse_wheel_routes_to_help_overlay_without_scrolling_room_chat() {
+    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    state.screen = Screen::Room;
+    state.overlay = Overlay::Help { scroll: 0 };
+    let mut regions = state.layout.get();
+    regions.chat_max_scroll = 20;
+    regions.help_max_scroll = 5;
+    state.layout.set(regions);
+
+    let wheel_down = MouseEvent {
+        kind: MouseEventKind::ScrollDown,
+        column: 40,
+        row: 12,
+        modifiers: KeyModifiers::NONE,
+    };
+    let _ = reduce(&mut state, Action::Mouse(wheel_down));
+
+    assert_eq!(state.chat_scroll_offset, 0);
+    assert_eq!(state.overlay, Overlay::Help { scroll: 3 });
 }

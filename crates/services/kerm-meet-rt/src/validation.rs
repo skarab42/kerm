@@ -172,10 +172,17 @@ pub fn build_xmpp_ws_url(
             "must use ws:// or wss:// scheme",
         ));
     }
+    let token = jwt.map(str::trim).filter(|t| !t.is_empty());
+    if token.is_some() && url.scheme() != "wss" {
+        return Err(MeetRtError::invalid_input(
+            "ws_base",
+            "must use wss:// when a JWT token is provided",
+        ));
+    }
     {
         let mut pairs = url.query_pairs_mut();
         pairs.append_pair("room", room.as_str());
-        if let Some(token) = jwt.map(str::trim).filter(|t| !t.is_empty()) {
+        if let Some(token) = token {
             pairs.append_pair("token", token);
         }
     }

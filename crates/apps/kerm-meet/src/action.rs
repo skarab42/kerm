@@ -110,11 +110,16 @@ fn handle_room_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     }
 
     if key.code == KeyCode::PageUp {
-        state.chat_scroll_offset = state.chat_scroll_offset.saturating_add(5);
+        let max_scroll = state.layout.get().chat_max_scroll;
+        state.chat_scroll_offset = state.chat_scroll_offset.saturating_add(5).min(max_scroll);
+        if state.chat_scroll_offset == 0 {
+            state.unread_below = 0;
+        }
         return Vec::new();
     }
     if key.code == KeyCode::PageDown {
-        state.chat_scroll_offset = state.chat_scroll_offset.saturating_sub(5);
+        let max_scroll = state.layout.get().chat_max_scroll;
+        state.chat_scroll_offset = state.chat_scroll_offset.min(max_scroll).saturating_sub(5);
         if state.chat_scroll_offset == 0 {
             state.unread_below = 0;
         }

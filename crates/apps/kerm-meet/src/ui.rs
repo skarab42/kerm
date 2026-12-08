@@ -13,7 +13,7 @@ use rust_i18n::t;
 use crate::state::{AppState, LayoutRegions, Screen};
 
 /// Renders the entire `kerm-meet` TUI frame from [`AppState`].
-pub(crate) fn draw(frame: &mut Frame<'_>, state: &AppState) {
+pub(crate) fn draw(frame: &mut Frame<'_>, state: &mut AppState) {
     state.layout.set(LayoutRegions::default());
     let area = frame.area();
     if area.width < MIN_TERMINAL_WIDTH || area.height < MIN_TERMINAL_HEIGHT {
@@ -47,7 +47,7 @@ mod tests {
     use super::draw;
     use crate::state::{AppState, Overlay, Screen};
 
-    fn render_to_string(state: &AppState, width: u16, height: u16) -> String {
+    fn render_to_string(state: &mut AppState, width: u16, height: u16) -> String {
         let backend = TestBackend::new(width, height);
         let mut terminal = Terminal::new(backend).unwrap_or_else(|_| unreachable!());
         let _ = terminal.draw(|f| draw(f, state));
@@ -65,10 +65,10 @@ mod tests {
             "Alice".to_owned(),
             vec!["standup-dev".to_owned()],
         );
-        let small = render_to_string(&state, 40, 10);
+        let small = render_to_string(&mut state, 40, 10);
         assert!(small.contains("60×16"));
 
-        let lobby = render_to_string(&state, 80, 24);
+        let lobby = render_to_string(&mut state, 80, 24);
         assert!(lobby.contains("kerm-meet"));
         assert!(lobby.contains("standup-dev"));
         assert!(lobby.contains("[↵]"));
@@ -95,26 +95,26 @@ mod tests {
             is_self: true,
         });
 
-        let room = render_to_string(&state, 80, 24);
+        let room = render_to_string(&mut state, 80, 24);
         assert!(room.contains("standup-dev"));
         assert!(room.contains("Alice"));
         assert!(room.contains("Hello live room!"));
         assert!(!room.contains('\x1b'));
 
         state.open_theme_picker();
-        let theme_modal = render_to_string(&state, 80, 24);
+        let theme_modal = render_to_string(&mut state, 80, 24);
         assert!(theme_modal.contains("charm"));
         assert!(theme_modal.contains("tokyo"));
 
         state.overlay = Overlay::Help { scroll: 0 };
-        let help_modal = render_to_string(&state, 80, 24);
+        let help_modal = render_to_string(&mut state, 80, 24);
         assert!(help_modal.contains("/theme"));
 
         // Slash completion strip + inline ghost text render cleanly in the composer slot
         state.overlay = Overlay::None;
         state.room_focus = crate::state::RoomFocus::Chat;
         state.replace_composer_text("/th");
-        let with_completion = render_to_string(&state, 80, 24);
+        let with_completion = render_to_string(&mut state, 80, 24);
         assert!(with_completion.contains("[Tab]"));
         assert!(with_completion.contains("/theme"));
     }
@@ -133,7 +133,7 @@ mod tests {
             state.room_focus = focus;
             let backend = TestBackend::new(80, 24);
             let mut terminal = Terminal::new(backend).unwrap_or_else(|_| unreachable!());
-            let _ = terminal.draw(|f| draw(f, &state));
+            let _ = terminal.draw(|f| draw(f, &mut state));
             let buf = terminal.backend().buffer();
 
             // Vertical divider at x = 28 must ALWAYS be thin `│` in `theme.divider`.
@@ -149,5 +149,41 @@ mod tests {
             };
             assert_eq!(buf[(0, 1)].symbol(), sidebar_rule_sym);
         }
+    }
+
+    #[test]
+    fn room_chat_wraps_long_messages_and_keeps_newest_tail_visible() {
+        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+        state.screen = Screen::Room;
+        state.active_room = Some("standup-dev".to_owned());
+        state.connection = ConnectionState::Connected;
+        for idx in 0..8 {
+            state.messages.push(RoomMessage {
+                sender_id: format!("peer{idx}"),
+                sender_nick: format!("Peer{idx}"),
+                body: format!(
+                    "Message {idx}: {}",
+                    "wrapping-word ".repeat(14) + &format!("TAIL_MARKER_{idx}")
+                ),
+                timestamp_ms: 1_765_026_000_000 + i64::from(idx) * 1_000,
+                is_self: false,
+            });
+        }
+
+        let rendered = render_to_string(&mut state, 80, 24);
+        assert!(rendered.contains("TAIL_MARKER_7"));
+        assert!(state.layout.get().chat_max_scroll > 0);
+    }
+
+    #[test]
+    fn lobby_recent_rooms_scrolls_to_keep_selected_item_visible() {
+        let rooms = (1..=8).map(|i| format!("room-entry-{i}")).collect();
+        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), rooms);
+        state.lobby_field = crate::state::LobbyField::Recent;
+        state.recent_selected = 6;
+
+        let rendered = render_to_string(&mut state, 80, 24);
+        assert!(rendered.contains("room-entry-7"));
+        assert!(state.layout.get().lobby_recent_offset > 0);
     }
 }

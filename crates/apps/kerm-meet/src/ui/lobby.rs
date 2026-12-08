@@ -139,6 +139,10 @@ fn render_recent_rooms(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
             .add_modifier(Modifier::BOLD),
     ))];
 
+    let max_rows = usize::from(area.height.saturating_sub(1));
+    let scroll_offset =
+        recent_scroll_offset(state.recent_selected, state.recent_rooms.len(), max_rows);
+
     let mut regions = state.layout.get();
     regions.lobby_recent = Rect::new(
         area.x,
@@ -146,6 +150,7 @@ fn render_recent_rooms(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         area.width,
         area.height.saturating_sub(1),
     );
+    regions.lobby_recent_offset = scroll_offset;
     state.layout.set(regions);
 
     if state.recent_rooms.is_empty() {
@@ -155,8 +160,13 @@ fn render_recent_rooms(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         )));
     } else {
         let budget = usize::from(area.width).saturating_sub(3);
-        let max_rows = usize::from(area.height.saturating_sub(1));
-        for (idx, room) in state.recent_rooms.iter().take(max_rows).enumerate() {
+        for (idx, room) in state
+            .recent_rooms
+            .iter()
+            .enumerate()
+            .skip(scroll_offset)
+            .take(max_rows)
+        {
             let selected = focused && idx == state.recent_selected;
             let prefix = if selected { "▎ " } else { "  " };
             let label = truncate_to_width(&sanitize_terminal_text(room), budget);
@@ -170,4 +180,14 @@ fn render_recent_rooms(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     }
 
     frame.render_widget(Paragraph::new(lines), area);
+}
+
+fn recent_scroll_offset(selected: usize, total: usize, max_rows: usize) -> usize {
+    if max_rows == 0 || selected < max_rows {
+        0
+    } else {
+        selected
+            .saturating_sub(max_rows.saturating_sub(1))
+            .min(total.saturating_sub(max_rows))
+    }
 }

@@ -1,5 +1,8 @@
 //! Async TEA runtime loop connecting terminal events, `kerm-meet-rt`, and Ratatui.
 
+#[cfg(test)]
+mod tests;
+
 use std::{io::stdout, time::Duration};
 
 use color_eyre::Result;
@@ -22,6 +25,7 @@ use crate::{
 };
 
 const ACTION_CHANNEL_CAPACITY: usize = 64;
+const GRACEFUL_DISCONNECT_TIMEOUT: Duration = Duration::from_millis(500);
 
 struct SessionHandle {
     session: JoinHandle<()>,
@@ -29,11 +33,21 @@ struct SessionHandle {
     cmd_tx: mpsc::Sender<MeetCommand>,
 }
 
-impl SessionHandle {
-    fn abort(self) {
-        self.session.abort();
-        self.forwarder.abort();
+async fn disconnect_gracefully(handle: SessionHandle) {
+    let SessionHandle {
+        mut session,
+        forwarder,
+        cmd_tx,
+    } = handle;
+    let _ = cmd_tx.try_send(MeetCommand::Disconnect);
+    drop(cmd_tx);
+    if tokio::time::timeout(GRACEFUL_DISCONNECT_TIMEOUT, &mut session)
+        .await
+        .is_err()
+    {
+        session.abort();
     }
+    forwarder.abort();
 }
 
 struct RuntimeContext {
@@ -80,7 +94,7 @@ async fn run_loop(
 
     if let Some(room) = initial_room {
         let effects = reduce(&mut state, Action::JoinRequested(room));
-        dispatch_effects(&mut ctx, effects);
+        dispatch_effects(&mut ctx, effects).await;
     }
 
     let mut events = EventStream::new();
@@ -90,40 +104,57 @@ async fn run_loop(
 
     while !state.should_quit {
         if needs_redraw {
-            draw_frame(terminal, &state, force_full_repaint)?;
+            draw_frame(terminal, &mut state, force_full_repaint)?;
             force_full_repaint = false;
             needs_redraw = false;
         }
-        match next_ui_event(&mut rx, &mut events, &mut tick, &mut state).await {
-            LoopEvent::Action(action) => {
-                let effects = reduce(&mut state, action);
-                dispatch_effects(&mut ctx, effects);
-                needs_redraw = true;
-            }
-            LoopEvent::Redraw => {
-                force_full_repaint = true;
-                needs_redraw = true;
-            }
-            LoopEvent::Ignore => {}
-        }
+        let event = next_ui_event(&mut rx, &mut events, &mut tick, &mut state).await;
+        apply_loop_event(
+            event,
+            &mut state,
+            &mut ctx,
+            &mut needs_redraw,
+            &mut force_full_repaint,
+        )
+        .await;
     }
 
     if let Some(handle) = ctx.active_session.take() {
-        let _ = handle.cmd_tx.try_send(MeetCommand::Disconnect);
-        handle.abort();
+        disconnect_gracefully(handle).await;
     }
     info!("kerm-meet TUI exited cleanly");
     Ok(())
 }
 
-fn dispatch_effects(ctx: &mut RuntimeContext, effects: Vec<Effect>) {
+async fn apply_loop_event(
+    event: LoopEvent,
+    state: &mut AppState,
+    ctx: &mut RuntimeContext,
+    needs_redraw: &mut bool,
+    force_full_repaint: &mut bool,
+) {
+    match event {
+        LoopEvent::Action(action) => {
+            let effects = reduce(state, action);
+            dispatch_effects(ctx, effects).await;
+            *needs_redraw = true;
+        }
+        LoopEvent::Redraw => {
+            *force_full_repaint = true;
+            *needs_redraw = true;
+        }
+        LoopEvent::Ignore => {}
+    }
+}
+
+async fn dispatch_effects(ctx: &mut RuntimeContext, effects: Vec<Effect>) {
     for effect in effects {
         match effect {
             Effect::Connect {
                 generation,
                 room,
                 nick,
-            } => start_meet_session(ctx, generation, room, nick),
+            } => start_meet_session(ctx, generation, room, nick).await,
             Effect::SendMeetCommand(cmd) => {
                 if let Some(handle) = &ctx.active_session {
                     let _ = handle.cmd_tx.try_send(cmd);
@@ -131,8 +162,7 @@ fn dispatch_effects(ctx: &mut RuntimeContext, effects: Vec<Effect>) {
             }
             Effect::DisconnectSession => {
                 if let Some(handle) = ctx.active_session.take() {
-                    let _ = handle.cmd_tx.try_send(MeetCommand::Disconnect);
-                    handle.abort();
+                    disconnect_gracefully(handle).await;
                 }
             }
             Effect::SaveTheme(preset) => {
@@ -145,26 +175,37 @@ fn dispatch_effects(ctx: &mut RuntimeContext, effects: Vec<Effect>) {
     }
 }
 
-fn start_meet_session(
+async fn start_meet_session(
     ctx: &mut RuntimeContext,
     generation: u64,
     room: RoomName,
     nick: DisplayName,
 ) {
     if let Some(prev) = ctx.active_session.take() {
-        prev.abort();
+        disconnect_gracefully(prev).await;
     }
     nick.as_str().clone_into(&mut ctx.config.nick);
     if let Err(err) = ctx.store.record_recent_room(&mut ctx.config, room.as_str()) {
         warn!(error = %err, "failed to persist recent room");
     }
 
+    let session_cfg = MeetSessionConfig::production(room, nick);
+    ctx.active_session = Some(spawn_session_handle(
+        session_cfg,
+        generation,
+        ctx.tx.clone(),
+    ));
+}
+
+fn spawn_session_handle(
+    session_cfg: MeetSessionConfig,
+    generation: u64,
+    ui_tx: mpsc::Sender<Action>,
+) -> SessionHandle {
     let (ev_tx, mut ev_rx) = mpsc::channel::<MeetEvent>(64);
     let (cmd_tx, cmd_rx) = mpsc::channel::<MeetCommand>(32);
-    let session_cfg = MeetSessionConfig::production(room, nick);
     let session = tokio::spawn(run_session(session_cfg, ev_tx, cmd_rx));
 
-    let ui_tx = ctx.tx.clone();
     let forwarder = tokio::spawn(async move {
         while let Some(event) = ev_rx.recv().await {
             if ui_tx
@@ -177,16 +218,16 @@ fn start_meet_session(
         }
     });
 
-    ctx.active_session = Some(SessionHandle {
+    SessionHandle {
         session,
         forwarder,
         cmd_tx,
-    });
+    }
 }
 
 fn draw_frame(
     terminal: &mut ratatui::DefaultTerminal,
-    state: &AppState,
+    state: &mut AppState,
     full_repaint: bool,
 ) -> Result<()> {
     let mut out = stdout();

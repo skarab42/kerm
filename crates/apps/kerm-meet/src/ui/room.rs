@@ -20,7 +20,7 @@ use crate::state::{AppState, Overlay, RoomFocus};
 const AUTHOR_GROUP_WINDOW_MS: i64 = 5 * 60 * 1000;
 
 /// Renders the frameless Charm room view into `area` using the shared `kerm-tui` shell.
-pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
+pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &mut AppState) {
     let shell = render_app_shell(frame, area, &state.theme);
     let mut regions = state.layout.get();
     regions.sidebar = shell.sidebar;
@@ -32,7 +32,7 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     super::room_footer::render_help_bar(frame, shell.help_bar, state);
 }
 
-fn render_workspace(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
+fn render_workspace(frame: &mut Frame<'_>, area: Rect, state: &mut AppState) {
     let composer_lines = u16::try_from(state.composer.lines().len().clamp(1, 4)).unwrap_or(1);
     let composer_height = composer_lines.saturating_add(2);
 
@@ -52,8 +52,8 @@ fn render_workspace(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     regions.composer = sections[4];
     state.layout.set(regions);
 
-    render_room_header(frame, sections[0], state);
     render_chat_stream(frame, sections[1], state);
+    render_room_header(frame, sections[0], state);
     render_transient_overlays(frame, sections[1], sections[2], state);
     render_horizontal_divider(
         frame,
@@ -132,14 +132,19 @@ fn format_scroll_badge(state: &AppState) -> String {
     }
 }
 
-fn render_chat_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let theme = &state.theme;
+fn render_chat_stream(frame: &mut Frame<'_>, area: Rect, state: &mut AppState) {
     if state.messages.is_empty() {
+        let mut regions = state.layout.get();
+        regions.chat_max_scroll = 0;
+        state.layout.set(regions);
+        state.chat_scroll_offset = 0;
+        state.unread_below = 0;
+
         let empty = Paragraph::new(vec![
             Line::raw(""),
             Line::from(Span::styled(
                 format!("  {}", t!("room.chat_empty")),
-                Style::default().fg(theme.text_muted),
+                Style::default().fg(state.theme.text_muted),
             )),
         ]);
         frame.render_widget(empty, area);
@@ -147,14 +152,21 @@ fn render_chat_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     }
 
     let lines = build_grouped_chat_lines(state);
-    let total = u16::try_from(lines.len()).unwrap_or(u16::MAX);
+    let para = Paragraph::new(lines).wrap(Wrap { trim: false });
+    let total = u16::try_from(para.line_count(area.width)).unwrap_or(u16::MAX);
     let max_scroll = total.saturating_sub(area.height);
-    let scroll_y = max_scroll.saturating_sub(state.chat_scroll_offset.min(max_scroll));
 
-    let para = Paragraph::new(lines)
-        .wrap(Wrap { trim: false })
-        .scroll((scroll_y, 0));
-    frame.render_widget(para, area);
+    let mut regions = state.layout.get();
+    regions.chat_max_scroll = max_scroll;
+    state.layout.set(regions);
+
+    state.chat_scroll_offset = state.chat_scroll_offset.min(max_scroll);
+    if state.chat_scroll_offset == 0 {
+        state.unread_below = 0;
+    }
+
+    let scroll_y = max_scroll.saturating_sub(state.chat_scroll_offset);
+    frame.render_widget(para.scroll((scroll_y, 0)), area);
 }
 
 fn build_grouped_chat_lines(state: &AppState) -> Vec<Line<'static>> {

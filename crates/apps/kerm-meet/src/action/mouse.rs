@@ -2,25 +2,22 @@
 
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use kerm_tui::ThemePreset;
-use ratatui::layout::{Position, Rect};
+use ratatui::layout::Position;
 
 use super::{Effect, lobby::try_join_room};
-use crate::state::{AppState, LobbyField, Overlay, RoomFocus, Screen};
+use crate::state::{AppState, LayoutRegions, LobbyField, Overlay, RoomFocus, Screen};
 
 pub(super) fn handle_mouse(state: &mut AppState, ev: MouseEvent) -> Vec<Effect> {
     let pos = Position::new(ev.column, ev.row);
     let regions = state.layout.get();
 
     match ev.kind {
-        MouseEventKind::ScrollUp if state.screen == Screen::Room => {
-            state.chat_scroll_offset = state.chat_scroll_offset.saturating_add(3);
+        MouseEventKind::ScrollUp => {
+            handle_scroll(state, regions, true);
             Vec::new()
         }
-        MouseEventKind::ScrollDown if state.screen == Screen::Room => {
-            state.chat_scroll_offset = state.chat_scroll_offset.saturating_sub(3);
-            if state.chat_scroll_offset == 0 {
-                state.unread_below = 0;
-            }
+        MouseEventKind::ScrollDown => {
+            handle_scroll(state, regions, false);
             Vec::new()
         }
         MouseEventKind::Down(MouseButton::Left) => handle_left_click(state, pos, regions),
@@ -28,17 +25,38 @@ pub(super) fn handle_mouse(state: &mut AppState, ev: MouseEvent) -> Vec<Effect> 
     }
 }
 
-fn handle_left_click(
-    state: &mut AppState,
-    pos: Position,
-    regions: crate::state::LayoutRegions,
-) -> Vec<Effect> {
+fn handle_scroll(state: &mut AppState, regions: LayoutRegions, up: bool) {
+    match state.overlay {
+        Overlay::Help { scroll } => {
+            let next = if up {
+                scroll.saturating_sub(3)
+            } else {
+                scroll.saturating_add(3).min(regions.help_max_scroll)
+            };
+            state.overlay = Overlay::Help { scroll: next };
+        }
+        Overlay::None if state.screen == Screen::Room => {
+            let max_scroll = regions.chat_max_scroll;
+            state.chat_scroll_offset = if up {
+                state.chat_scroll_offset.saturating_add(3).min(max_scroll)
+            } else {
+                state.chat_scroll_offset.min(max_scroll).saturating_sub(3)
+            };
+            if state.chat_scroll_offset == 0 {
+                state.unread_below = 0;
+            }
+        }
+        Overlay::ThemePicker(_) | Overlay::None => {}
+    }
+}
+
+fn handle_left_click(state: &mut AppState, pos: Position, regions: LayoutRegions) -> Vec<Effect> {
     if state.overlay != Overlay::None {
         return handle_overlay_click(state, pos, regions);
     }
 
     match state.screen {
-        Screen::Lobby => handle_lobby_click(state, pos, regions.lobby_recent),
+        Screen::Lobby => handle_lobby_click(state, pos, regions),
         Screen::Room => {
             if regions.composer.contains(pos) || regions.chat_area.contains(pos) {
                 state.room_focus = RoomFocus::Chat;
@@ -53,7 +71,7 @@ fn handle_left_click(
 fn handle_overlay_click(
     state: &mut AppState,
     pos: Position,
-    regions: crate::state::LayoutRegions,
+    regions: LayoutRegions,
 ) -> Vec<Effect> {
     if !regions.overlay_modal.contains(pos) || regions.modal_cancel_btn.contains(pos) {
         if let Overlay::ThemePicker(picker) = state.overlay {
@@ -75,9 +93,11 @@ fn handle_overlay_click(
     Vec::new()
 }
 
-fn handle_lobby_click(state: &mut AppState, pos: Position, recent_rect: Rect) -> Vec<Effect> {
+fn handle_lobby_click(state: &mut AppState, pos: Position, regions: LayoutRegions) -> Vec<Effect> {
+    let recent_rect = regions.lobby_recent;
     if recent_rect.contains(pos) {
-        let idx = usize::from(pos.y.saturating_sub(recent_rect.y));
+        let row = usize::from(pos.y.saturating_sub(recent_rect.y));
+        let idx = regions.lobby_recent_offset.saturating_add(row);
         if let Some(room) = state.recent_rooms.get(idx).cloned() {
             state.lobby_field = LobbyField::Recent;
             state.recent_selected = idx;

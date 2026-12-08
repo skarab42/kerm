@@ -1,7 +1,8 @@
 //! Protocol stanza encoding/decoding and validation tests for `kerm-meet-rt`.
 
 use kerm_meet_rt::{
-    DisplayName, EndpointId, RoomName, build_xmpp_ws_url, extract_room_from_input,
+    DisplayName, EndpointId, MeetSessionConfig, RoomName, build_xmpp_ws_url,
+    extract_room_from_input,
     xml::{
         IncomingStanza, LocalPresence, build_disco_info_result, build_groupchat_message,
         build_muc_presence, parse_stanza,
@@ -115,4 +116,40 @@ fn parses_muc_presence_groupchat_disco_and_jingle_offer() {
         assert_eq!(offer.contents[0].codecs, vec!["opus/48000"]);
         assert_eq!(offer.contents[1].codecs, vec!["VP8/90000"]);
     }
+}
+
+#[test]
+fn redacts_jwt_in_session_config_debug_and_rejects_plaintext_ws_with_jwt() {
+    let Ok(room) = RoomName::parse("standup-dev") else {
+        return;
+    };
+    let Ok(nick) = DisplayName::parse("Alice") else {
+        return;
+    };
+    let mut cfg = MeetSessionConfig::production(room.clone(), nick);
+    assert!(format!("{cfg:?}").contains("jwt: None"));
+
+    let secret_jwt = "eyJhbGciOiJIUzI1NiJ9.supersecret.sig";
+    cfg.jwt = Some(secret_jwt.to_owned());
+    let dbg = format!("{cfg:?}");
+    assert!(dbg.contains("[REDACTED]"));
+    assert!(!dbg.contains(secret_jwt));
+
+    assert!(
+        build_xmpp_ws_url(
+            "ws://127.0.0.1:9000/xmpp-websocket",
+            &room,
+            Some(secret_jwt)
+        )
+        .is_err()
+    );
+    assert!(build_xmpp_ws_url("ws://127.0.0.1:9000/xmpp-websocket", &room, None).is_ok());
+    assert!(
+        build_xmpp_ws_url(
+            "wss://kmeet.infomaniak.com/xmpp-websocket",
+            &room,
+            Some(secret_jwt)
+        )
+        .is_ok()
+    );
 }
