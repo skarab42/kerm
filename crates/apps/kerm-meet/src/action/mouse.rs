@@ -4,7 +4,7 @@ use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use kerm_tui::ThemePreset;
 use ratatui::layout::Position;
 
-use super::{Effect, lobby::try_join_room};
+use super::{Effect, lobby::try_join_room, video};
 use crate::state::{AppState, LayoutRegions, LobbyField, Overlay, RoomFocus, Screen};
 
 pub(super) fn handle_mouse(state: &mut AppState, ev: MouseEvent) -> Vec<Effect> {
@@ -60,6 +60,15 @@ fn handle_left_click(state: &mut AppState, pos: Position, regions: LayoutRegions
         Screen::Room => {
             if regions.composer.contains(pos) || regions.chat_area.contains(pos) {
                 state.room_focus = RoomFocus::Chat;
+            } else if regions.participants_list.contains(pos) {
+                state.room_focus = RoomFocus::Controls;
+                let row = usize::from(pos.y.saturating_sub(regions.participants_list.y));
+                if let Some(p) = state.participants.get(row)
+                    && !p.is_self
+                {
+                    let ep = p.endpoint_id.clone();
+                    return video::toggle_pin_endpoint(state, &ep);
+                }
             } else if regions.sidebar.contains(pos) {
                 state.room_focus = RoomFocus::Controls;
             }

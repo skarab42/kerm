@@ -6,9 +6,9 @@ A modular, Charm-inspired suite of terminal user interfaces (TUIs) written in Ru
 
 `kerm` currently ships:
 - **`kerm-chat`** — a frameless team-chat TUI (workspace/channel sidebar, unread badges, author-grouped Markdown stream, real-time Pusher sync, threads, rich media, and keyboard-first `/commands`).
-- **`kerm-meet`** — a live conferencing TUI connecting over RFC 7395 XMPP/MUC/Jingle (`kerm-meet-rt`) with pure-Rust Opus/WebRTC/TURN live voice (`kerm-meet-media`), `/audio` device picker, live VU meters, mute/cam/hand controls, and room chat (live terminal video next).
+- **`kerm-meet`** — a live conferencing TUI connecting over RFC 7395 XMPP/MUC/Jingle (`kerm-meet-rt`) with pure-Rust Opus/VP8/WebRTC/TURN live voice & video receive (`kerm-meet-media`), `/audio` device picker, live VU meters, Halfblocks + Kitty/Sixel video stage, mute/cam/hand/video controls, and room chat.
 
-> **Status:** **`kerm-chat` M4 — Post-MVP & Polish** + **`kerm-meet` Lot 2 (Live Voice) Complete**. See [Roadmap](docs/roadmap.md) for current progress and upcoming milestones.
+> **Status:** **`kerm-chat` M4 — Post-MVP & Polish** + **`kerm-meet` Lot 3 (Live Video Receive) Complete**. See [Roadmap](docs/roadmap.md) for current progress and upcoming milestones.
 
 ## Documentation
 

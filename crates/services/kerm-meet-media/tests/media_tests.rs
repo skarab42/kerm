@@ -9,9 +9,10 @@ use std::{
 };
 
 use kerm_meet_media::{
-    MeetMediaError, OPUS_FRAME_SAMPLES, OPUS_SAMPLE_RATE, OpusDecoder, OpusEncoder, PeerOutput,
-    PlaybackMixer, VoicePeer, downmix_to_mono, jingle_offer_to_sdp, mix_mono_frames, resample_mono,
-    rfc6464_level_to_vu, rms_vu_level, sdp_answer_to_jingle, select_turns_service,
+    HD_VIDEO_MAX_HEIGHT, MeetMediaError, OPUS_FRAME_SAMPLES, OPUS_SAMPLE_RATE, OpusDecoder,
+    OpusEncoder, PeerOutput, PlaybackMixer, VideoConstraints, VoicePeer, downmix_to_mono,
+    jingle_offer_to_sdp, mix_mono_frames, resample_mono, rfc6464_level_to_vu, rms_vu_level,
+    sdp_answer_to_jingle, select_turns_service,
 };
 use kerm_meet_rt::{
     ExtDiscoService, JingleAnswer, JingleCandidate, JingleContent, JingleFingerprint,
@@ -422,7 +423,9 @@ fn pump_jingle_loopback_step(
                 state.decoded_on_b.extend_from_slice(&pcm);
             }
             PeerOutput::Timeout(_) => break,
-            PeerOutput::StateChanged(_) => {}
+            PeerOutput::StateChanged(_)
+            | PeerOutput::DominantSpeakerChanged(_)
+            | PeerOutput::EncodedVideo(_) => {}
         }
     }
     let _ = rig.rtc_a.handle_input(Input::Timeout(now));
@@ -564,7 +567,10 @@ fn pump_peer_b(peer_b: &mut VoicePeer, rtc_a: &mut Rtc, now: Instant) {
                 }
             }
             PeerOutput::Timeout(_) => break,
-            PeerOutput::DecodedAudio { .. } | PeerOutput::StateChanged(_) => {}
+            PeerOutput::DecodedAudio { .. }
+            | PeerOutput::StateChanged(_)
+            | PeerOutput::DominantSpeakerChanged(_)
+            | PeerOutput::EncodedVideo(_) => {}
         }
     }
 }
@@ -923,7 +929,9 @@ fn pump_peer_b_rx(
                 mixer.push(ssrc, pcm);
             }
             PeerOutput::Timeout(_) => break,
-            PeerOutput::StateChanged(_) => {}
+            PeerOutput::StateChanged(_)
+            | PeerOutput::DominantSpeakerChanged(_)
+            | PeerOutput::EncodedVideo(_) => {}
         }
     }
 }
@@ -1104,7 +1112,9 @@ fn pump_codec_filter_step(
             }
             PeerOutput::DecodedAudio { .. } => state.decoded_on_b += 1,
             PeerOutput::Timeout(_) => break,
-            PeerOutput::StateChanged(_) => {}
+            PeerOutput::StateChanged(_)
+            | PeerOutput::DominantSpeakerChanged(_)
+            | PeerOutput::EncodedVideo(_) => {}
         }
     }
     let _ = rtc_a.handle_input(Input::Timeout(now));
@@ -1219,4 +1229,362 @@ fn sample_multi_content_jingle_offer() -> JingleOffer {
         transport: data_transport,
     });
     offer
+}
+
+#[test]
+fn colibri_datachannel_sends_constraints_and_emits_dominant_speaker()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut now = Instant::now();
+    let jvb_addr: SocketAddr = "127.0.0.1:46010".parse()?;
+    let client_addr: SocketAddr = "127.0.0.1:46011".parse()?;
+
+    let mut jvb = RtcConfig::new().build(now);
+    jvb.add_local_candidate(Candidate::host(jvb_addr, "udp")?);
+    let mut change = jvb.sdp_api();
+    let _audio_mid = change.add_media(MediaKind::Audio, Direction::SendRecv, None, None, None);
+    let jvb_cid = change.add_channel("colibri".to_owned());
+    let (sdp_offer, pending) = change
+        .apply()
+        .ok_or("expected SDP offer with colibri channel")?;
+
+    let mut client_rtc = RtcConfig::new().set_rtp_mode(true).build(now);
+    client_rtc.add_local_candidate(Candidate::host(client_addr, "udp")?);
+    let sdp_answer = client_rtc.sdp_api().accept_offer(sdp_offer)?;
+    jvb.sdp_api().accept_answer(pending, sdp_answer)?;
+
+    let mut peer = VoicePeer::from_rtc(client_rtc, None, true)?;
+    peer.set_video_constraints(VideoConstraints::active(
+        HD_VIDEO_MAX_HEIGHT,
+        Some("ep-bob".to_owned()),
+    ));
+
+    let mut jvb_state = (false, None);
+    let mut dominant_speaker = None;
+
+    for _ in 0..80 {
+        pump_colibri_peer(&mut peer, &mut jvb, now, &mut dominant_speaker)?;
+        pump_colibri_jvb(&mut jvb, &mut peer, jvb_cid, now, &mut jvb_state)?;
+        if jvb_state.1.is_some() && dominant_speaker.is_some() {
+            break;
+        }
+        now += Duration::from_millis(20);
+        peer.handle_timeout(now);
+        jvb.handle_input(Input::Timeout(now))?;
+    }
+
+    let json = jvb_state
+        .1
+        .ok_or("expected ReceiverVideoConstraints over colibri")?;
+    assert!(json.contains("ReceiverVideoConstraints"));
+    assert!(json.contains("\"maxHeight\":360"));
+    assert!(json.contains("ep-bob"));
+    assert_eq!(dominant_speaker.as_deref(), Some("ep-bob"));
+    Ok(())
+}
+
+/// Minimal valid RFC 6386 16×16 VP8 keyframe (all-zero bool-coded `DC_PRED` macroblock).
+fn minimal_vp8_keyframe_16x16() -> Vec<u8> {
+    let mut frame = vec![
+        0x10, 0x04, 0x00, // 3-byte frame tag: keyframe, show_frame=1, first_part_size=32
+        0x9d, 0x01, 0x2a, // VP8 keyframe start code
+        0x10, 0x00, // width = 16
+        0x10, 0x00, // height = 16
+    ];
+    frame.extend_from_slice(&[0_u8; 64]); // 32-byte partition 0 + 32-byte token partition
+    frame
+}
+
+fn setup_vp8_loopback(
+    now: Instant,
+    video_ssrc: Ssrc,
+) -> Result<(Rtc, VoicePeer, Pt), Box<dyn std::error::Error>> {
+    let jvb_addr: SocketAddr = "127.0.0.1:46020".parse()?;
+    let client_addr: SocketAddr = "127.0.0.1:46021".parse()?;
+    let mut jvb = RtcConfig::new().set_rtp_mode(true).build(now);
+    jvb.add_local_candidate(Candidate::host(jvb_addr, "udp")?);
+    let mut change = jvb.sdp_api();
+    let video_mid = change.add_media(MediaKind::Video, Direction::SendRecv, None, None, None);
+    let (sdp_offer, pending) = change.apply().ok_or("expected video SDP offer")?;
+
+    let mut client_rtc = RtcConfig::new().set_rtp_mode(true).build(now);
+    client_rtc.add_local_candidate(Candidate::host(client_addr, "udp")?);
+    let sdp_answer = client_rtc.sdp_api().accept_offer(sdp_offer)?;
+    jvb.sdp_api().accept_answer(pending, sdp_answer)?;
+    jvb.direct_api()
+        .declare_stream_tx(video_ssrc, None, video_mid, Some("v0".into()));
+
+    let mut peer = VoicePeer::from_rtc(client_rtc, None, true)?;
+    peer.apply_sources_added(&JingleSourceUpdate {
+        sid: "sid-v".to_owned(),
+        contents: vec![JingleSourceContent {
+            media: "video".to_owned(),
+            sources: vec![JingleSource {
+                ssrc: *video_ssrc,
+                cname: Some("jvb".to_owned()),
+                msid: Some("ep-carol v0".to_owned()),
+                endpoint_id: Some("ep-carol".to_owned()),
+            }],
+        }],
+    });
+    let vp8_pt = jvb
+        .codec_config()
+        .params()
+        .iter()
+        .find(|p| p.spec().codec == Codec::Vp8)
+        .map(str0m::format::PayloadParams::pt)
+        .ok_or("expected VP8 payload type")?;
+    Ok((jvb, peer, vp8_pt))
+}
+
+#[test]
+fn vp8_video_rtp_loopback_decodes_frame_with_endpoint_attribution()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut now = Instant::now();
+    let video_ssrc = Ssrc::from(777_888_u32);
+    let (mut jvb, mut peer, vp8_pt) = setup_vp8_loopback(now, video_ssrc)?;
+    let mut decoded = None;
+    let mut jvb_connected = false;
+    let mut sent = false;
+
+    for _ in 0..80 {
+        pump_video_loopback(&mut peer, &mut jvb, now, &mut decoded, &mut jvb_connected)?;
+        if peer.is_connected() && jvb_connected && !sent {
+            sent = send_split_vp8_keyframe(&mut jvb, video_ssrc, vp8_pt, now);
+            assert!(sent, "expected video stream_tx");
+        }
+        if decoded.is_some() {
+            break;
+        }
+        now += Duration::from_millis(20);
+        peer.handle_timeout(now);
+        jvb.handle_input(Input::Timeout(now))?;
+    }
+
+    let encoded = decoded.ok_or("expected reassembled VP8 video frame")?;
+    assert_eq!(encoded.endpoint_id, "ep-carol");
+    let mut dec = vp8_decoder::Decoder::new();
+    let pic = dec
+        .decode(&encoded.data)?
+        .ok_or("expected decoded VP8 picture")?;
+    let rgba = kerm_meet_media::i420_to_rgba(&pic).ok_or("expected RGBA conversion")?;
+    assert_eq!((pic.width, pic.height), (16, 16));
+    assert_eq!(rgba.len(), 16 * 16 * 4);
+    Ok(())
+}
+
+fn send_split_vp8_keyframe(jvb: &mut Rtc, ssrc: Ssrc, vp8_pt: Pt, now: Instant) -> bool {
+    let keyframe = minimal_vp8_keyframe_16x16();
+    let mid = keyframe.len() / 2;
+    let mut pkt1 = vec![0x10_u8]; // S=1, PID=0
+    pkt1.extend_from_slice(&keyframe[..mid]);
+    let mut pkt2 = vec![0x00_u8]; // continuation
+    pkt2.extend_from_slice(&keyframe[mid..]);
+    if let Some(tx) = jvb.direct_api().stream_tx(&ssrc) {
+        tx.write_rtp(RtpWrite::new(vp8_pt, SeqNo::from(1_u64), 90_000, now, pkt1));
+        tx.write_rtp(RtpWrite::new(vp8_pt, SeqNo::from(2_u64), 90_000, now, pkt2).marker(true));
+        return true;
+    }
+    false
+}
+
+fn pump_video_loopback(
+    peer: &mut VoicePeer,
+    jvb: &mut Rtc,
+    now: Instant,
+    decoded: &mut Option<kerm_meet_media::EncodedVideoFrame>,
+    jvb_connected: &mut bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    drain_peer_video(peer, jvb, now, decoded)?;
+    let mut jvb_packets = Vec::new();
+    loop {
+        match jvb.poll_output()? {
+            Output::Transmit(tx) => {
+                jvb_packets.push((tx.source, tx.destination, tx.contents.to_vec()));
+            }
+            Output::Event(Event::Connected) => *jvb_connected = true,
+            Output::Timeout(_) => break,
+            Output::Event(_) => {}
+        }
+    }
+    for (src, dst, bytes) in jvb_packets {
+        peer.handle_receive(src, dst, &bytes, now);
+        drain_peer_video(peer, jvb, now, decoded)?;
+    }
+    Ok(())
+}
+
+fn drain_peer_video(
+    peer: &mut VoicePeer,
+    jvb: &mut Rtc,
+    now: Instant,
+    decoded: &mut Option<kerm_meet_media::EncodedVideoFrame>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    while let Some(out) = peer.poll_step() {
+        match out {
+            PeerOutput::Transmit {
+                source,
+                destination,
+                contents,
+            } => {
+                let recv = Receive::new(Protocol::Udp, source, destination, &contents)?;
+                jvb.handle_input(Input::Receive(now, recv))?;
+            }
+            PeerOutput::EncodedVideo(frame) => *decoded = Some(frame),
+            PeerOutput::Timeout(_) => break,
+            PeerOutput::DecodedAudio { .. }
+            | PeerOutput::StateChanged(_)
+            | PeerOutput::DominantSpeakerChanged(_) => {}
+        }
+    }
+    Ok(())
+}
+
+fn pump_colibri_peer(
+    peer: &mut VoicePeer,
+    jvb: &mut Rtc,
+    now: Instant,
+    dominant_speaker: &mut Option<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    while let Some(out) = peer.poll_step() {
+        match out {
+            PeerOutput::Transmit {
+                source,
+                destination,
+                contents,
+            } => {
+                let recv = Receive::new(Protocol::Udp, source, destination, &contents)?;
+                jvb.handle_input(Input::Receive(now, recv))?;
+            }
+            PeerOutput::DominantSpeakerChanged(ep) => *dominant_speaker = Some(ep),
+            PeerOutput::Timeout(_) => break,
+            PeerOutput::DecodedAudio { .. }
+            | PeerOutput::StateChanged(_)
+            | PeerOutput::EncodedVideo(_) => {}
+        }
+    }
+    Ok(())
+}
+
+fn pump_colibri_jvb(
+    jvb: &mut Rtc,
+    peer: &mut VoicePeer,
+    jvb_cid: str0m::channel::ChannelId,
+    now: Instant,
+    state: &mut (bool, Option<String>),
+) -> Result<(), Box<dyn std::error::Error>> {
+    loop {
+        match jvb.poll_output()? {
+            Output::Transmit(tx) => {
+                peer.handle_receive(tx.source, tx.destination, &tx.contents, now);
+            }
+            Output::Event(Event::ChannelData(data)) if data.id == jvb_cid => {
+                state.1 = Some(String::from_utf8_lossy(&data.data).into_owned());
+            }
+            Output::Event(Event::ChannelOpen(cid, _)) if cid == jvb_cid && !state.0 => {
+                state.0 = true;
+                if let Some(mut ch) = jvb.channel(cid) {
+                    let msg = br#"{"colibriClass":"DominantSpeakerEndpointChangeEvent","dominantSpeakerEndpoint":"ep-bob"}"#;
+                    let _ = ch.write(false, msg);
+                }
+            }
+            Output::Timeout(_) => break,
+            Output::Event(_) => {}
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn from_jingle_offer_negotiates_only_opus_and_vp8() -> Result<(), Box<dyn std::error::Error>> {
+    let mut offer = sample_multi_content_jingle_offer();
+    let video = offer
+        .contents
+        .iter_mut()
+        .find(|c| c.media == "video")
+        .ok_or("expected video content")?;
+    video.payload_types = vec![
+        JinglePayloadType {
+            id: 41,
+            name: "AV1".to_owned(),
+            clockrate: 90_000,
+            channels: None,
+            parameters: Vec::new(),
+            rtcp_fb: vec![("nack".to_owned(), None)],
+        },
+        JinglePayloadType {
+            id: 100,
+            name: "VP8".to_owned(),
+            clockrate: 90_000,
+            channels: None,
+            parameters: Vec::new(),
+            rtcp_fb: vec![("nack".to_owned(), None)],
+        },
+        JinglePayloadType {
+            id: 101,
+            name: "VP9".to_owned(),
+            clockrate: 90_000,
+            channels: None,
+            parameters: Vec::new(),
+            rtcp_fb: vec![("nack".to_owned(), None)],
+        },
+    ];
+
+    let local_addr: SocketAddr = "127.0.0.1:46030".parse()?;
+    let (_peer, answer) =
+        VoicePeer::from_jingle_offer(&offer, local_addr, None, true, Instant::now())?;
+
+    let video_answer = answer
+        .contents
+        .iter()
+        .find(|c| c.media == "video")
+        .ok_or("expected video content in answer")?;
+    let video_codecs: Vec<&str> = video_answer
+        .payload_types
+        .iter()
+        .map(|pt| pt.name.as_str())
+        .collect();
+    assert_eq!(video_codecs, vec!["VP8"]);
+    Ok(())
+}
+
+#[test]
+fn vp8_video_rtp_ignores_packets_after_source_remove() -> Result<(), Box<dyn std::error::Error>> {
+    let mut now = Instant::now();
+    let video_ssrc = Ssrc::from(777_889_u32);
+    let (mut jvb, mut peer, vp8_pt) = setup_vp8_loopback(now, video_ssrc)?;
+    let mut decoded = None;
+    let mut jvb_connected = false;
+    let mut removed = false;
+    let mut sent = false;
+
+    for _ in 0..80 {
+        pump_video_loopback(&mut peer, &mut jvb, now, &mut decoded, &mut jvb_connected)?;
+        if peer.is_connected() && jvb_connected && !removed {
+            peer.apply_sources_removed(&JingleSourceUpdate {
+                sid: "sid-v".to_owned(),
+                contents: vec![JingleSourceContent {
+                    media: "video".to_owned(),
+                    sources: vec![JingleSource {
+                        ssrc: *video_ssrc,
+                        cname: None,
+                        msid: Some("ep-carol v0".to_owned()),
+                        endpoint_id: Some("ep-carol".to_owned()),
+                    }],
+                }],
+            });
+            removed = true;
+            sent = send_split_vp8_keyframe(&mut jvb, video_ssrc, vp8_pt, now);
+            assert!(sent, "expected video stream_tx");
+        }
+        now += Duration::from_millis(20);
+        peer.handle_timeout(now);
+        jvb.handle_input(Input::Timeout(now))?;
+    }
+
+    assert!(removed && sent);
+    assert!(
+        decoded.is_none(),
+        "removed video SSRC must not decode or allocate a track"
+    );
+    Ok(())
 }

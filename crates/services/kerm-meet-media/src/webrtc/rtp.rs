@@ -11,14 +11,15 @@ use super::{PeerOutput, VU_FLOOR, VoicePeer};
 use crate::codec::{OpusDecoder, rfc6464_level_to_vu, rms_vu_level};
 
 impl VoicePeer {
-    /// Registers newly announced remote audio SSRCs (`source-add`).
+    /// Registers newly announced remote audio and video SSRCs (`source-add`).
     pub fn apply_sources_added(&mut self, update: &JingleSourceUpdate) {
         for src in update.audio_sources() {
             self.register_source(src);
         }
+        self.apply_video_sources_added(update);
     }
 
-    /// Removes departed remote audio SSRCs (`source-remove`).
+    /// Removes departed remote audio and video SSRCs (`source-remove`).
     pub fn apply_sources_removed(&mut self, update: &JingleSourceUpdate) {
         for src in update.audio_sources() {
             if let Some(ep) = self.ssrc_to_endpoint.remove(&src.ssrc) {
@@ -29,6 +30,7 @@ impl VoicePeer {
                 }
             }
         }
+        self.apply_video_sources_removed(update);
     }
 
     pub(super) fn refresh_audio_track(&mut self) {

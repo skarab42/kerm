@@ -1,91 +1,33 @@
-//! Best-effort HD terminal graphics (Sixel & Kitty Graphics Protocol) with automatic fallback.
+//! Best-effort HD terminal graphics encoders (DEC Sixel & Kitty Graphics Protocol).
 
 use std::fmt::Write as _;
 
 use ratatui::layout::Rect;
 
-use super::RgbaFrame;
-
-/// Active image rendering protocol selected from terminal capabilities.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum GraphicsProtocol {
-    /// Kitty Graphics Protocol (Kitty, Ghostty, `WezTerm`).
-    Kitty,
-    /// DEC Sixel graphics (Windows Terminal >= 1.22, Foot, xterm).
-    Sixel,
-    /// Universal truecolor half-block (`▀`) fallback (VS Code, Antigravity, SSH, tmux).
-    Halfblocks,
-}
-
-impl GraphicsProtocol {
-    /// Detects the best supported graphics protocol from environment variables without blocking.
-    ///
-    /// Honors `KERM_GRAPHICS=kitty|sixel|halfblocks` as an explicit override, and forces
-    /// `Halfblocks` when `NO_COLOR` is set or inside VS Code / Antigravity xterm.js terminals.
-    #[must_use]
-    pub(crate) fn detect(monochrome: bool) -> Self {
-        if monochrome {
-            return Self::Halfblocks;
-        }
-        if let Ok(forced) = std::env::var("KERM_GRAPHICS") {
-            match forced.trim().to_ascii_lowercase().as_str() {
-                "kitty" => return Self::Kitty,
-                "sixel" => return Self::Sixel,
-                "halfblocks" | "off" | "none" => return Self::Halfblocks,
-                _ => {}
-            }
-        }
-        let term_program = std::env::var("TERM_PROGRAM")
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        if term_program.contains("vscode") {
-            return Self::Halfblocks;
-        }
-        let term = std::env::var("TERM")
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        if std::env::var_os("KITTY_WINDOW_ID").is_some()
-            || term.contains("kitty")
-            || term_program.contains("wezterm")
-            || term_program.contains("ghostty")
-        {
-            return Self::Kitty;
-        }
-        if std::env::var_os("WT_SESSION").is_some()
-            || term.contains("sixel")
-            || term.contains("foot")
-        {
-            return Self::Sixel;
-        }
-        Self::Halfblocks
-    }
-
-    /// Returns `true` when this protocol draws pixel graphics directly to stdout after `draw()`.
-    #[must_use]
-    pub(crate) const fn is_hd(self) -> bool {
-        matches!(self, Self::Kitty | Self::Sixel)
-    }
-}
+use super::{GraphicsProtocol, RgbaFrame};
 
 /// Assumed terminal cell pixel dimensions (`8×16` px is standard on Windows Terminal & Kitty).
 const CELL_PX_W: u32 = 8;
 const CELL_PX_H: u32 = 16;
 
-/// Maximum pixel dimensions encoded for HD preview to keep frame transmission fast.
+/// Maximum pixel dimensions encoded for HD rendering to keep frame transmission fast.
 const MAX_HD_PX_W: u32 = 720;
 const MAX_HD_PX_H: u32 = 480;
 
 /// Encoded HD image placement ready to write directly to terminal stdout.
-#[derive(Debug, Clone)]
-pub(crate) struct EncodedHdImage {
-    pub(crate) col: u16,
-    pub(crate) row: u16,
-    pub(crate) payload: String,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EncodedHdImage {
+    /// Target 0-based terminal column for cursor placement.
+    pub col: u16,
+    /// Target 0-based terminal row for cursor placement.
+    pub row: u16,
+    /// Complete Kitty or DEC Sixel escape-sequence payload.
+    pub payload: String,
 }
 
 /// Encodes `frame` into a centered Sixel or Kitty escape sequence fitting inside `area`.
 #[must_use]
-pub(crate) fn encode_hd_image(
+pub fn encode_hd_image(
     protocol: GraphicsProtocol,
     frame: &RgbaFrame,
     area: Rect,
@@ -98,6 +40,7 @@ pub(crate) fn encode_hd_image(
     {
         return None;
     }
+
     let max_px_w = (u32::from(area.width) * CELL_PX_W).min(MAX_HD_PX_W);
     let max_px_h = (u32::from(area.height) * CELL_PX_H).min(MAX_HD_PX_H);
     let (dst_w, dst_h) = fit_pixels(frame.width, frame.height, max_px_w, max_px_h);
@@ -125,7 +68,7 @@ pub(crate) fn encode_hd_image(
 
 /// Returns the escape sequence needed to clear all Kitty images (empty for Sixel/Halfblocks).
 #[must_use]
-pub(crate) const fn clear_hd_sequence(protocol: GraphicsProtocol) -> &'static str {
+pub const fn clear_hd_sequence(protocol: GraphicsProtocol) -> &'static str {
     match protocol {
         GraphicsProtocol::Kitty => "\x1b_Ga=d,d=A,q=2\x1b\\",
         GraphicsProtocol::Sixel | GraphicsProtocol::Halfblocks => "",
@@ -158,21 +101,12 @@ fn resize_rgba(frame: &RgbaFrame, dst_w: u32, dst_h: u32) -> Vec<u8> {
             let sx = u32::try_from(u64::from(dx) * u64::from(frame.width) / u64::from(dst_w))
                 .unwrap_or(0)
                 .min(frame.width - 1);
-            let src_i = ((sy as usize) * (frame.width as usize) + (sx as usize)) * 4;
             let dst_i = ((dy as usize) * (dst_w as usize) + (dx as usize)) * 4;
-            if src_i + 3 < frame.rgba.len() {
-                let alpha = u16::from(frame.rgba[src_i + 3]);
-                let inv = 255 - alpha;
-                out[dst_i] = u8::try_from((u16::from(frame.rgba[src_i]) * alpha + 24 * inv) / 255)
-                    .unwrap_or(24);
-                out[dst_i + 1] =
-                    u8::try_from((u16::from(frame.rgba[src_i + 1]) * alpha + 24 * inv) / 255)
-                        .unwrap_or(24);
-                out[dst_i + 2] =
-                    u8::try_from((u16::from(frame.rgba[src_i + 2]) * alpha + 32 * inv) / 255)
-                        .unwrap_or(32);
-                out[dst_i + 3] = 255;
-            }
+            let (red, green, blue) = super::sample_matte_rgb(frame, sx, sy);
+            out[dst_i] = red;
+            out[dst_i + 1] = green;
+            out[dst_i + 2] = blue;
+            out[dst_i + 3] = 255;
         }
     }
     out
@@ -308,7 +242,7 @@ fn encode_kitty(rgba: &[u8], width: u32, height: u32, cols: u16, rows: u16) -> S
     out
 }
 
-fn encode_base64(input: &[u8]) -> String {
+pub(super) fn encode_base64(input: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
     let (chunks, rem) = input.as_chunks::<3>();
@@ -333,35 +267,4 @@ fn encode_base64(input: &[u8]) -> String {
         _ => {}
     }
     out
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn encodes_valid_sixel_and_kitty_streams() {
-        let frame = RgbaFrame {
-            width: 8,
-            height: 8,
-            rgba: [200, 80, 160, 255].repeat(64),
-        };
-        let area = Rect::new(4, 2, 20, 10);
-
-        let sixel = encode_hd_image(GraphicsProtocol::Sixel, &frame, area);
-        assert!(sixel.is_some());
-        if let Some(img) = sixel {
-            assert!(img.payload.starts_with("\x1bP0;1;0q"));
-            assert!(img.payload.ends_with("\x1b\\"));
-        }
-
-        let kitty = encode_hd_image(GraphicsProtocol::Kitty, &frame, area);
-        assert!(kitty.is_some());
-        if let Some(img) = kitty {
-            assert!(img.payload.starts_with("\x1b_Ga=T,f=32,"));
-            assert!(img.payload.ends_with("\x1b\\"));
-        }
-
-        assert_eq!(encode_base64(b"kerm"), "a2VybQ==");
-    }
 }

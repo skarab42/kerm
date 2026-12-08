@@ -1,14 +1,16 @@
 //! Pure TEA reducer mapping keyboard, mouse, paste, and signaling [`Action`]s into [`Effect`]s.
 
 mod composer;
+mod events;
 mod lobby;
 mod mouse;
 mod overlays;
 #[cfg(test)]
 mod tests;
+mod video;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent};
-use kerm_meet_media::{AudioDevices, AudioLevelSnapshot, VoiceCommand, VoiceEvent, VoiceState};
+use kerm_meet_media::{AudioDevices, VideoConstraints, VoiceCommand, VoiceEvent};
 use kerm_meet_rt::{DisplayName, ExtDiscoService, JingleOffer, MeetCommand, MeetEvent, RoomName};
 use kerm_tui::ThemePreset;
 use rust_i18n::t;
@@ -60,6 +62,7 @@ pub(crate) enum Effect {
         input: Option<String>,
         output: Option<String>,
         initial_muted: bool,
+        initial_video_constraints: VideoConstraints,
     },
     /// Send a command to the active voice engine.
     SendVoiceCommand(VoiceCommand),
@@ -91,13 +94,13 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
         }
         Action::Meet { generation, event } => {
             if generation == state.session_generation {
-                return handle_meet_event(state, event);
+                return events::handle_meet_event(state, event);
             }
             Vec::new()
         }
         Action::Voice { generation, event } => {
             if generation == state.session_generation {
-                return handle_voice_event(state, event);
+                return events::handle_voice_event(state, event);
             }
             Vec::new()
         }
@@ -199,6 +202,9 @@ fn handle_room_controls_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> 
                 state.local_media.raised_hand,
             ))]
         }
+        KeyCode::Char('w') => video::set_video_enabled(state, !state.video_enabled),
+        KeyCode::Char('n') => video::cycle_pinned_speaker(state, true),
+        KeyCode::Char('p') => video::cycle_pinned_speaker(state, false),
         KeyCode::Char('a') => vec![Effect::LoadAudioDevices {
             generation: state.session_generation,
         }],
@@ -237,98 +243,6 @@ fn toggle_local_mic(state: &mut AppState) -> Vec<Effect> {
         Effect::SendMeetCommand(MeetCommand::SetAudioMuted(state.local_media.audio_muted)),
         Effect::SendVoiceCommand(VoiceCommand::SetMuted(state.local_media.audio_muted)),
     ]
-}
-
-fn handle_meet_event(state: &mut AppState, event: MeetEvent) -> Vec<Effect> {
-    match event {
-        MeetEvent::ConnectionChanged(conn) => state.connection = conn,
-        MeetEvent::JoinedRoom { room, .. } => {
-            state.active_room = Some(room.clone());
-            state.recent_rooms.retain(|r| r != &room);
-            state.recent_rooms.insert(0, room);
-        }
-        MeetEvent::ExtDiscoServices(services) => state.extdisco = services,
-        MeetEvent::ParticipantUpserted(p) => state.upsert_participant(p),
-        MeetEvent::ParticipantLeft { endpoint_id } => {
-            state.audio_levels.remote_levels.remove(&endpoint_id);
-            state.remove_participant(&endpoint_id);
-        }
-        MeetEvent::MessageReceived(msg) => {
-            if state.chat_scroll_offset > 0 {
-                state.unread_below = state.unread_below.saturating_add(1);
-            }
-            state.messages.push(msg);
-        }
-        MeetEvent::JingleOfferReceived(offer) => {
-            return handle_jingle_offer(state, offer);
-        }
-        MeetEvent::JingleSourcesAdded(update) => {
-            if state.is_active_jingle_sid(&update.sid) {
-                return vec![Effect::SendVoiceCommand(VoiceCommand::SourcesAdded(update))];
-            }
-        }
-        MeetEvent::JingleSourcesRemoved(update) => {
-            if state.is_active_jingle_sid(&update.sid) {
-                return vec![Effect::SendVoiceCommand(VoiceCommand::SourcesRemoved(
-                    update,
-                ))];
-            }
-        }
-        MeetEvent::JingleTerminated { sid } => {
-            if state.is_active_jingle_sid(&sid) {
-                state.jingle_offer = None;
-                state.voice_state = VoiceState::Disconnected;
-                state.audio_levels = AudioLevelSnapshot::default();
-                return vec![Effect::StopVoice];
-            }
-        }
-        MeetEvent::Error(err) => state.banner = Some(err),
-    }
-    Vec::new()
-}
-
-fn handle_jingle_offer(state: &mut AppState, offer: JingleOffer) -> Vec<Effect> {
-    state.jingle_offer = Some(offer.clone());
-    state.voice_state = VoiceState::Connecting;
-    vec![Effect::StartVoice {
-        generation: state.session_generation,
-        offer,
-        extdisco: state.extdisco.clone(),
-        input: state.preferred_input.clone(),
-        output: state.preferred_output.clone(),
-        initial_muted: state.local_media.audio_muted,
-    }]
-}
-
-fn handle_voice_event(state: &mut AppState, event: VoiceEvent) -> Vec<Effect> {
-    match event {
-        VoiceEvent::JingleAnswerReady(answer) => {
-            return vec![Effect::SendMeetCommand(MeetCommand::SendJingleAccept(
-                answer,
-            ))];
-        }
-        VoiceEvent::StateChanged(voice_state) => {
-            state.voice_state = voice_state;
-            if matches!(voice_state, VoiceState::Disconnected) {
-                state.audio_levels = AudioLevelSnapshot::default();
-            }
-        }
-        VoiceEvent::DeviceStatusChanged(status) => {
-            let no_input = !status.has_input();
-            state.audio_status = Some(status);
-            if no_input && !state.local_media.audio_muted {
-                state.local_media.audio_muted = true;
-                state.audio_levels.local_level = 0.0;
-                return vec![
-                    Effect::SendMeetCommand(MeetCommand::SetAudioMuted(true)),
-                    Effect::SendVoiceCommand(VoiceCommand::SetMuted(true)),
-                ];
-            }
-        }
-        VoiceEvent::LevelsUpdated(levels) => state.audio_levels = levels,
-        VoiceEvent::Error(err) => state.banner = Some(err),
-    }
-    Vec::new()
 }
 
 fn handle_paste(state: &mut AppState, text: &str) {

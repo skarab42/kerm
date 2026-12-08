@@ -224,6 +224,7 @@ fn render_help(frame: &mut Frame<'_>, area: Rect, state: &AppState, scroll: u16)
             heading: &shortcuts_heading,
             rows: [
                 ("m / v / h", "help.key_controls"),
+                ("w / n / p", "help.key_video"),
                 ("a", "help.key_audio"),
                 ("Tab / Shift+Tab", "help.key_focus"),
                 ("l", "help.key_leave"),

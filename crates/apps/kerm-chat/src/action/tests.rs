@@ -1737,7 +1737,7 @@ fn media_preview_key_loads_animates_gif_on_tick_and_closes_on_esc()
     ));
     assert!(matches!(state.overlay, Overlay::MediaPreview(_)));
 
-    let f1 = crate::attachments::RgbaFrame {
+    let f1 = kerm_tui::RgbaFrame {
         width: 2,
         height: 2,
         rgba: vec![255; 16],

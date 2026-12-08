@@ -36,6 +36,15 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
 fn render_participants(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let theme = &state.theme;
     let width = usize::from(area.width);
+    let mut regions = state.layout.get();
+    regions.participants_list = Rect::new(
+        area.x,
+        area.y.saturating_add(2),
+        area.width,
+        area.height.saturating_sub(2),
+    );
+    state.layout.set(regions);
+
     let mut lines = vec![
         Line::raw(""),
         Line::from(vec![
@@ -52,7 +61,15 @@ fn render_participants(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
 
     for p in &state.participants {
         let level = participant_level(state, p);
-        lines.push(format_participant_row(p, level, width, theme));
+        let is_dominant = state.dominant_speaker.as_deref() == Some(p.endpoint_id.as_str());
+        let is_pinned = state.pinned_video_endpoint.as_deref() == Some(p.endpoint_id.as_str());
+        lines.push(format_participant_row(
+            p,
+            level,
+            (is_dominant, is_pinned),
+            width,
+            theme,
+        ));
     }
 
     frame.render_widget(Paragraph::new(lines), area);
@@ -77,16 +94,20 @@ fn participant_level(state: &AppState, p: &Participant) -> f32 {
 fn format_participant_row(
     p: &Participant,
     level: f32,
+    flags: (bool, bool),
     max_width: usize,
     theme: &Theme,
 ) -> Line<'static> {
-    let (dot, dot_color) = if p.media.audio_muted {
+    let (is_dominant, is_pinned) = flags;
+    let (dot, dot_color) = if is_dominant {
+        ("★", theme.accent)
+    } else if p.media.audio_muted {
         ("○", theme.status_offline)
     } else {
         ("●", theme.status_online)
     };
     let vu = vu_meter_glyphs(level);
-    let badges = participant_badges(p);
+    let badges = participant_badges(p, is_pinned);
     let clean_nick = sanitize_terminal_text(&p.nick);
     let suffix = if p.is_self {
         format!(" {}", t!("room.you_tag"))
@@ -145,9 +166,11 @@ pub(crate) fn vu_meter_glyphs(level: f32) -> &'static str {
     }
 }
 
-fn participant_badges(p: &Participant) -> String {
+fn participant_badges(p: &Participant, is_pinned: bool) -> String {
     let mut badges = String::new();
-    if !p.media.video_muted {
+    if is_pinned {
+        badges.push_str("[PIN]");
+    } else if !p.media.video_muted {
         badges.push_str("[V]");
     }
     if p.media.raised_hand {

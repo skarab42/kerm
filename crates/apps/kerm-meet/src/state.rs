@@ -1,16 +1,23 @@
-//! Pure TEA application state, overlays, composer, and mouse layout regions for `kerm-meet`.
+//! Pure TEA application state, composer helpers, and video stage resolution for `kerm-meet`.
 
-use std::cell::Cell;
+mod overlays;
 
-use kerm_meet_media::{AudioDeviceStatus, AudioDevices, AudioLevelSnapshot, VoiceState};
+use std::{cell::Cell, collections::HashMap};
+
+use kerm_meet_media::{
+    AudioDeviceStatus, AudioLevelSnapshot, DEFAULT_VIDEO_MAX_HEIGHT, HD_VIDEO_MAX_HEIGHT,
+    VideoConstraints, VoiceState,
+};
 use kerm_meet_rt::{
     ConnectionState, ExtDiscoService, JingleOffer, MediaFlags, Participant, RoomMessage,
 };
 use kerm_tui::{
-    CompletionVisibility, InputHistory, SlashCompletion, Theme, ThemePickerState, ThemePreset,
+    CompletionVisibility, GraphicsProtocol, InputHistory, RgbaFrame, SlashCompletion, Theme,
+    ThemePickerState, ThemePreset,
 };
-use ratatui::layout::Rect;
 use ratatui_textarea::{CursorMove, TextArea};
+
+pub(crate) use self::overlays::{AudioPickerSection, AudioPickerState, LayoutRegions, Overlay};
 
 /// Active top-level screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,96 +48,6 @@ pub(crate) enum RoomFocus {
     Chat,
 }
 
-/// Active list inside the `/audio` device picker modal.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum AudioPickerSection {
-    /// Microphone / capture devices list.
-    Input,
-    /// Speaker / headphone playback devices list.
-    Output,
-}
-
-/// Interactive state for the `/audio` device picker modal.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct AudioPickerState {
-    pub(crate) devices: AudioDevices,
-    pub(crate) section: AudioPickerSection,
-    pub(crate) input_selected: usize,
-    pub(crate) output_selected: usize,
-}
-
-impl AudioPickerState {
-    /// Opens the picker pre-selecting the currently preferred (or default) input/output devices.
-    #[must_use]
-    pub(crate) fn open(
-        devices: AudioDevices,
-        current_input: Option<&str>,
-        current_output: Option<&str>,
-    ) -> Self {
-        let input_selected = find_device_idx(&devices.inputs, current_input);
-        let output_selected = find_device_idx(&devices.outputs, current_output);
-        Self {
-            devices,
-            section: AudioPickerSection::Input,
-            input_selected,
-            output_selected,
-        }
-    }
-
-    /// Returns the selected `(input, output)` device names.
-    #[must_use]
-    pub(crate) fn selected_names(&self) -> (Option<String>, Option<String>) {
-        let input = self
-            .devices
-            .inputs
-            .get(self.input_selected)
-            .map(|d| d.name.clone());
-        let output = self
-            .devices
-            .outputs
-            .get(self.output_selected)
-            .map(|d| d.name.clone());
-        (input, output)
-    }
-}
-
-fn find_device_idx(list: &[kerm_meet_media::AudioDeviceInfo], preferred: Option<&str>) -> usize {
-    if let Some(name) = preferred
-        && let Some(idx) = list.iter().position(|d| d.name == name)
-    {
-        return idx;
-    }
-    list.iter().position(|d| d.is_default).unwrap_or(0)
-}
-
-/// Active centered modal overlay (identical pattern to `kerm-chat`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Overlay {
-    /// No modal overlay open.
-    None,
-    /// Centered scrollable `/help` / `/?` modal.
-    Help { scroll: u16 },
-    /// Interactive `/theme` live-preview modal (reverts to `original` on `Esc`).
-    ThemePicker(ThemePickerState),
-    /// Interactive `/audio` input/output device picker modal.
-    AudioPicker(AudioPickerState),
-}
-
-/// Recorded screen regions updated during `ui::draw` for mouse hit-testing and VT100 tail-clearing.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct LayoutRegions {
-    pub(crate) sidebar: Rect,
-    pub(crate) chat_area: Rect,
-    pub(crate) chat_max_scroll: u16,
-    pub(crate) composer: Rect,
-    pub(crate) overlay_modal: Rect,
-    pub(crate) help_max_scroll: u16,
-    pub(crate) modal_cancel_btn: Rect,
-    pub(crate) theme_list: Rect,
-    pub(crate) lobby_recent: Rect,
-    pub(crate) lobby_recent_offset: usize,
-}
-
 /// Complete renderable state of `kerm-meet`.
 #[derive(Debug)]
 pub(crate) struct AppState {
@@ -139,6 +56,7 @@ pub(crate) struct AppState {
     pub(crate) theme_preset: ThemePreset,
     pub(crate) no_color: bool,
     pub(crate) theme: Theme,
+    pub(crate) graphics_protocol: GraphicsProtocol,
     pub(crate) should_quit: bool,
     pub(crate) session_generation: u64,
     pub(crate) layout: Cell<LayoutRegions>,
@@ -167,6 +85,11 @@ pub(crate) struct AppState {
     pub(crate) voice_state: VoiceState,
     pub(crate) audio_status: Option<AudioDeviceStatus>,
     pub(crate) audio_levels: AudioLevelSnapshot,
+    pub(crate) dominant_speaker: Option<String>,
+    pub(crate) video_enabled: bool,
+    pub(crate) pinned_video_endpoint: Option<String>,
+    pub(crate) video_frames: HashMap<String, RgbaFrame>,
+    pub(crate) video_frame_seq: u64,
     pub(crate) preferred_input: Option<String>,
     pub(crate) preferred_output: Option<String>,
 
@@ -181,6 +104,7 @@ impl AppState {
     pub(crate) fn new(preset: ThemePreset, nick: String, recent_rooms: Vec<String>) -> Self {
         let no_color = Theme::env_no_color();
         let theme = Theme::resolve(preset, no_color);
+        let graphics_protocol = GraphicsProtocol::detect(theme.monochrome);
         let composer = fresh_composer(&theme);
         Self {
             screen: Screen::Lobby,
@@ -188,6 +112,7 @@ impl AppState {
             theme_preset: preset,
             no_color,
             theme,
+            graphics_protocol,
             should_quit: false,
             session_generation: 0,
             layout: Cell::new(LayoutRegions::default()),
@@ -212,6 +137,11 @@ impl AppState {
             voice_state: VoiceState::Idle,
             audio_status: None,
             audio_levels: AudioLevelSnapshot::default(),
+            dominant_speaker: None,
+            video_enabled: true,
+            pinned_video_endpoint: None,
+            video_frames: HashMap::new(),
+            video_frame_seq: 0,
             preferred_input: None,
             preferred_output: None,
             banner: None,
@@ -219,11 +149,71 @@ impl AppState {
         }
     }
 
-    /// Returns `true` only while a connecting spinner needs periodic ticks (zero idle wakeups).
+    /// Returns `true` only while a connecting or video-waiting spinner needs periodic ticks.
     #[must_use]
-    pub(crate) const fn needs_tick(&self) -> bool {
+    pub(crate) fn needs_tick(&self) -> bool {
         matches!(self.connection, ConnectionState::Connecting)
             || matches!(self.voice_state, VoiceState::Connecting)
+            || self
+                .active_video_endpoint()
+                .is_some_and(|ep| !self.video_frames.contains_key(&ep))
+    }
+
+    /// Returns remote participants who currently have video enabled or a live decoded frame.
+    #[must_use]
+    pub(crate) fn remote_video_endpoints(&self) -> Vec<String> {
+        let mut out: Vec<String> = self
+            .participants
+            .iter()
+            .filter(|p| {
+                !p.is_self
+                    && (!p.media.video_muted || self.video_frames.contains_key(&p.endpoint_id))
+            })
+            .map(|p| p.endpoint_id.clone())
+            .collect();
+        for ep in self.video_frames.keys() {
+            if !out.contains(ep) {
+                out.push(ep.clone());
+            }
+        }
+        out
+    }
+
+    /// Resolves the remote endpoint currently displayed on the video stage, if any.
+    #[must_use]
+    pub(crate) fn active_video_endpoint(&self) -> Option<String> {
+        if !self.video_enabled {
+            return None;
+        }
+        let candidates = self.remote_video_endpoints();
+        if candidates.is_empty() {
+            return None;
+        }
+        if let Some(pinned) = &self.pinned_video_endpoint
+            && candidates.contains(pinned)
+        {
+            return Some(pinned.clone());
+        }
+        if let Some(dom) = &self.dominant_speaker
+            && candidates.contains(dom)
+        {
+            return Some(dom.clone());
+        }
+        candidates.into_iter().next()
+    }
+
+    /// Computes the Colibri [`VideoConstraints`] matching current receive toggle, protocol, and pin.
+    #[must_use]
+    pub(crate) fn desired_video_constraints(&self) -> VideoConstraints {
+        if !self.video_enabled {
+            return VideoConstraints::paused();
+        }
+        let max_height = if self.graphics_protocol.is_hd() {
+            HD_VIDEO_MAX_HEIGHT
+        } else {
+            DEFAULT_VIDEO_MAX_HEIGHT
+        };
+        VideoConstraints::active(max_height, self.pinned_video_endpoint.clone())
     }
 
     /// Applies a theme preset while preserving `NO_COLOR`.
@@ -323,6 +313,11 @@ impl AppState {
         self.voice_state = VoiceState::Idle;
         self.audio_status = None;
         self.audio_levels = AudioLevelSnapshot::default();
+        self.dominant_speaker = None;
+        self.video_enabled = true;
+        self.pinned_video_endpoint = None;
+        self.video_frames.clear();
+        self.video_frame_seq = self.video_frame_seq.wrapping_add(1);
     }
 }
 

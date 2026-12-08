@@ -1,10 +1,8 @@
 //! Modal overlay, picker, confirmation, and media preview state types.
 
 use kerm_chat_api::models::user::PresenceState;
-pub(crate) use kerm_tui::ThemePickerState;
+pub(crate) use kerm_tui::{RgbaFrame, ThemePickerState};
 use uuid::Uuid;
-
-use crate::attachments::RgbaFrame;
 
 /// Interactive confirmation state for deleting an own post (`d`).
 #[derive(Debug, Clone, PartialEq, Eq)]

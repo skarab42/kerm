@@ -81,7 +81,7 @@ fn wrapped_messages_keep_newest_tail_visible_and_strip_ansi_escapes()
 fn error_toast_wraps_and_help_bar_is_pane_aware_on_80x24() -> Result<(), Box<dyn std::error::Error>>
 {
     let mut state = AppState::new(ThemePreset::Charm);
-    state.graphics_protocol = crate::attachments::GraphicsProtocol::Halfblocks;
+    state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     state.load_status = LoadStatus::Ready;
     state.set_error("Network error: unable to reach kchat.infomaniak.com.".to_owned());
     state.focus = FocusPane::Sidebar;
@@ -209,7 +209,7 @@ fn composer_placeholder_and_slash_autocomplete_strip_escape_sequences()
 #[test]
 fn help_modal_fits_all_commands_on_80x24_in_en_and_fr() -> Result<(), Box<dyn std::error::Error>> {
     let mut state = AppState::new(ThemePreset::Charm);
-    state.graphics_protocol = crate::attachments::GraphicsProtocol::Halfblocks;
+    state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     state.load_status = LoadStatus::Ready;
     state.overlay = Overlay::Help;
 
@@ -260,7 +260,7 @@ fn sidebar_and_quick_switcher_preserve_badges_on_long_names_and_root_counts()
 fn connection_status_uses_distinct_glyph_and_localized_label_when_offline_or_reconnecting()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut state = AppState::new(ThemePreset::Charm);
-    state.graphics_protocol = crate::attachments::GraphicsProtocol::Halfblocks;
+    state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     state.load_status = LoadStatus::Ready;
 
     state.connection_state = kerm_chat_rt::ConnectionState::Disconnected;
@@ -308,7 +308,7 @@ fn inserting_missing_author_invalidates_render_cache() -> Result<(), Box<dyn std
 #[test]
 fn small_terminal_shows_resize_notice_in_en_and_fr() -> Result<(), Box<dyn std::error::Error>> {
     let mut state = AppState::new(ThemePreset::Charm);
-    state.graphics_protocol = crate::attachments::GraphicsProtocol::Halfblocks;
+    state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     state.load_status = LoadStatus::Ready;
 
     for (locale, expected) in [("en", "Terminal too small"), ("fr", "Terminal trop petit")] {
@@ -327,7 +327,7 @@ fn small_terminal_shows_resize_notice_in_en_and_fr() -> Result<(), Box<dyn std::
 fn transient_typing_banner_and_completions_never_shift_stream_height()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut state = AppState::new(ThemePreset::Charm);
-    state.graphics_protocol = crate::attachments::GraphicsProtocol::Halfblocks;
+    state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     state.load_status = LoadStatus::Ready;
 
     let _ = render_to_string(&state, 80, 24)?;
@@ -543,7 +543,7 @@ fn grouped_edited_post_keeps_edited_tag_without_layout_shift_or_header_artifacts
 fn editing_banner_and_delete_confirm_modal_render_cleanly_on_80x24()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut state = AppState::new(ThemePreset::Charm);
-    state.graphics_protocol = crate::attachments::GraphicsProtocol::Halfblocks;
+    state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     state.load_status = LoadStatus::Ready;
     state.editing_post = Some(crate::state::EditingPost {
         post_id: Uuid::from_u128(1),
@@ -569,7 +569,7 @@ fn editing_banner_and_delete_confirm_modal_render_cleanly_on_80x24()
 fn reaction_picker_modal_renders_presets_and_filtered_emojis_on_80x24()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut state = AppState::new(ThemePreset::Charm);
-    state.graphics_protocol = crate::attachments::GraphicsProtocol::Halfblocks;
+    state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     state.load_status = LoadStatus::Ready;
     state.overlay = Overlay::ReactionPicker(crate::state::ReactionPickerState {
         post_id: Uuid::from_u128(1),
@@ -587,7 +587,7 @@ fn reaction_picker_modal_renders_presets_and_filtered_emojis_on_80x24()
 fn thread_panel_renders_split_on_wide_and_dedicated_on_narrow()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut state = AppState::new(ThemePreset::Charm);
-    state.graphics_protocol = crate::attachments::GraphicsProtocol::Halfblocks;
+    state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     state.load_status = LoadStatus::Ready;
     let ch_id = Uuid::from_u128(10);
     let author_id = Uuid::from_u128(11);
@@ -638,7 +638,7 @@ fn thread_panel_renders_split_on_wide_and_dedicated_on_narrow()
 fn wrapped_message_continuation_lines_preserve_left_gutter_bar()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut state = AppState::new(ThemePreset::Charm);
-    state.graphics_protocol = crate::attachments::GraphicsProtocol::Halfblocks;
+    state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     state.load_status = LoadStatus::Ready;
     let ch_id = Uuid::from_u128(10);
     let root: Post = serde_json::from_value(serde_json::json!({
@@ -695,7 +695,7 @@ fn collapsed_sidebar_section_renders_chevron_count_and_unread_badge()
 fn custom_status_renders_in_status_strip_and_status_picker()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut state = AppState::new(ThemePreset::Charm);
-    state.graphics_protocol = crate::attachments::GraphicsProtocol::Halfblocks;
+    state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     state.load_status = LoadStatus::Ready;
     state.me = Some(serde_json::from_str(
         r#"{"id":"550e8400-e29b-41d4-a716-446655440099","user_id":1,"username":"alice","props":{"customStatus":{"emoji":"rocket","text":"Deep work"}}}"#,
@@ -720,7 +720,7 @@ fn custom_status_renders_in_status_strip_and_status_picker()
 fn pending_attachment_chip_renders_in_transient_slot_without_shifting_layout()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut state = AppState::new(ThemePreset::Charm);
-    state.graphics_protocol = crate::attachments::GraphicsProtocol::Halfblocks;
+    state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     state.load_status = LoadStatus::Ready;
     state
         .pending_attachments
@@ -739,7 +739,7 @@ fn pending_attachment_chip_renders_in_transient_slot_without_shifting_layout()
 fn opengraph_embed_card_and_media_help_hints_render_on_selected_post()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut state = AppState::new(ThemePreset::Charm);
-    state.graphics_protocol = crate::attachments::GraphicsProtocol::Halfblocks;
+    state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     state.load_status = LoadStatus::Ready;
     let ch_id = Uuid::from_u128(1);
     let post: Post = serde_json::from_value(serde_json::json!({
@@ -771,7 +771,7 @@ fn opengraph_embed_card_and_media_help_hints_render_on_selected_post()
 fn media_preview_modal_and_custom_emoji_search_render_cleanly()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut state = AppState::new(ThemePreset::Charm);
-    state.graphics_protocol = crate::attachments::GraphicsProtocol::Halfblocks;
+    state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     state.load_status = LoadStatus::Ready;
     state
         .custom_emojis
@@ -784,7 +784,7 @@ fn media_preview_modal_and_custom_emoji_search_render_cleanly()
         super::reaction_picker::filtered_reactions_for_post("party", &[], &state.custom_emojis);
     assert!(found.iter().any(|c| c.shortcode == "partyparrot"));
 
-    let frame = crate::attachments::RgbaFrame {
+    let frame = kerm_tui::RgbaFrame {
         width: 4,
         height: 4,
         rgba: vec![200; 64],

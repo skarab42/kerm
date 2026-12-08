@@ -90,7 +90,7 @@ Server replies with `type="result"` and `ready="true"` (plus conference properti
   - **Video:** `AV1/90000` (`pt=41`), `VP8/90000` (`pt=100`), `VP9/90000` (`pt=101`).
   - **Recommended v1 codecs for `kerm-meet`:** **Opus** (audio) + **VP8** (video — lowest CPU & simulcast-friendly).
 - **Transport:** Single bundled ICE-UDP candidate on JVB port `443` (`dtls hash="sha-256" setup="actpass"`), optional RFC 8656 `turns` TCP:443 relay (`turn-client-rustls`) allocated from XEP-0215 `extdisco` (credentials redacted everywhere), plus SCTP DataChannel (`config.bridgeChannel.preferSctp = true`) for Colibri bridge messages (`DominantSpeakerEndpointChangeEvent`, `ReceiverVideoConstraints`).
-- **Simulcast constraints:** Server `config.js` advertises `disableSimulcast = false`, minimum video `320×180` at `15–30 fps`. `kerm-meet` should request `maxHeight: 180` (or `360` in HD Kitty/Sixel mode) via Colibri `ReceiverVideoConstraints` to keep terminal bandwidth and decode CPU minimal.
+- **Simulcast constraints & VP8 receive:** Server `config.js` advertises `disableSimulcast = false`, minimum video `320×180` at `15–30 fps`. Over the Colibri SCTP DataChannel, `kerm-meet-media` sends `ReceiverVideoConstraints` (`maxHeight: 180` for Halfblocks, `360` for HD Kitty/Sixel, `0` when paused, plus optional `onStageEndpoints` pinning) and consumes `DominantSpeakerEndpointChangeEvent`. Inbound VP8 RTP packets are depacketized per RFC 7741, decoded per SSRC via pure-Rust `vp8-decoder` with rate-limited RTCP PLI keyframe requests on loss/error, converted BT.601 I420→RGBA8, and emitted best-effort (`<= 20 fps`, non-blocking) so audio ticks are never stalled.
 
 ---
 

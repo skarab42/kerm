@@ -4,6 +4,8 @@ use std::collections::HashMap;
 
 use kerm_meet_rt::{ExtDiscoService, JingleAnswer, JingleOffer, JingleSourceUpdate};
 
+use crate::{colibri::VideoConstraints, video::DecodedVideoFrame};
+
 /// Sample rate mandated by `WebRTC` Opus (48 kHz).
 pub const OPUS_SAMPLE_RATE: u32 = 48_000;
 
@@ -101,6 +103,8 @@ pub struct VoiceSessionConfig {
     pub output_device: Option<String>,
     /// Initial local microphone mute state.
     pub initial_muted: bool,
+    /// Initial Colibri receiver video constraints sent once the bridge channel opens.
+    pub initial_video_constraints: VideoConstraints,
 }
 
 /// Outbound events emitted by the voice engine to the UI runtime.
@@ -114,6 +118,10 @@ pub enum VoiceEvent {
     DeviceStatusChanged(AudioDeviceStatus),
     /// Throttled VU-meter levels update (~12–15 Hz while active).
     LevelsUpdated(AudioLevelSnapshot),
+    /// JVB reported a new dominant speaker endpoint ID over the Colibri bridge channel.
+    DominantSpeakerChanged(String),
+    /// Decoded remote VP8 video frame (throttled <= 20 FPS, best-effort).
+    VideoFrame(DecodedVideoFrame),
     /// Non-fatal voice engine warning or error.
     Error(String),
 }
@@ -134,6 +142,8 @@ pub enum VoiceCommand {
     SourcesAdded(JingleSourceUpdate),
     /// Remove departed remote SSRCs (`source-remove`).
     SourcesRemoved(JingleSourceUpdate),
+    /// Update receiver-side Colibri video constraints (`maxHeight`, pinned endpoint).
+    SetVideoConstraints(VideoConstraints),
     /// Cleanly stop `WebRTC`, TURN relay, and audio streams.
     Stop,
 }

@@ -33,36 +33,89 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &mut AppState) {
     super::room_footer::render_help_bar(frame, shell.help_bar, state);
 }
 
+struct WorkspaceAreas {
+    header: Rect,
+    video: Option<(Rect, Rect)>,
+    chat: Rect,
+    slot: Rect,
+    comp_div: Rect,
+    composer: Rect,
+}
+
 fn render_workspace(frame: &mut Frame<'_>, area: Rect, state: &mut AppState) {
     let composer_lines = u16::try_from(state.composer.lines().len().clamp(1, 4)).unwrap_or(1);
     let composer_height = composer_lines.saturating_add(2);
+    let active_video = state.active_video_endpoint();
 
-    let sections = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(2),               // room header + thin rule
-            Constraint::Min(6),                  // author-grouped room chat stream
-            Constraint::Length(1),               // fixed transient slot (completions / toast)
-            Constraint::Length(1),               // rule above composer
-            Constraint::Length(composer_height), // open Charm composer (`  ❯ `)
-        ])
-        .split(area);
+    let areas = split_workspace(area, composer_height, active_video.is_some());
 
     let mut regions = state.layout.get();
-    regions.chat_area = sections[1];
-    regions.composer = sections[4];
+    regions.chat_area = areas.chat;
+    regions.composer = areas.composer;
     state.layout.set(regions);
 
-    render_chat_stream(frame, sections[1], state);
-    render_room_header(frame, sections[0], state);
-    render_transient_overlays(frame, sections[1], sections[2], state);
+    if let (Some(ep), Some((stage_area, div_area))) = (active_video.as_deref(), areas.video) {
+        super::room_video::render(frame, stage_area, state, ep);
+        render_horizontal_divider(frame, div_area, &state.theme, false);
+    }
+    render_chat_stream(frame, areas.chat, state);
+    render_room_header(frame, areas.header, state);
+    render_transient_overlays(frame, areas.chat, areas.slot, state);
     render_horizontal_divider(
         frame,
-        sections[3],
+        areas.comp_div,
         &state.theme,
         state.room_focus == RoomFocus::Chat,
     );
-    render_composer(frame, sections[4], state);
+    render_composer(frame, areas.composer, state);
+}
+
+fn split_workspace(area: Rect, composer_height: u16, has_video: bool) -> WorkspaceAreas {
+    // Fixed non-video, non-chat rows = 2 (header) + 1 (video rule) + 1 (slot) + 1 (comp rule) + composer,
+    // plus at least 4 rows reserved for the chat stream. Collapse video when terminal is too short.
+    let avail_video = area.height.saturating_sub(composer_height + 9);
+    if has_video && avail_video >= 5 {
+        let video_h = avail_video.min(18);
+        let s = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Length(2),               // room header + thin rule
+                Constraint::Length(video_h),         // frameless video stage
+                Constraint::Length(1),               // thin rule below video
+                Constraint::Min(4),                  // author-grouped room chat stream
+                Constraint::Length(1),               // fixed transient slot
+                Constraint::Length(1),               // rule above composer
+                Constraint::Length(composer_height), // open Charm composer
+            ])
+            .split(area);
+        WorkspaceAreas {
+            header: s[0],
+            video: Some((s[1], s[2])),
+            chat: s[3],
+            slot: s[4],
+            comp_div: s[5],
+            composer: s[6],
+        }
+    } else {
+        let s = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Length(2),
+                Constraint::Min(6),
+                Constraint::Length(1),
+                Constraint::Length(1),
+                Constraint::Length(composer_height),
+            ])
+            .split(area);
+        WorkspaceAreas {
+            header: s[0],
+            video: None,
+            chat: s[1],
+            slot: s[2],
+            comp_div: s[3],
+            composer: s[4],
+        }
+    }
 }
 
 fn render_room_header(frame: &mut Frame<'_>, area: Rect, state: &AppState) {

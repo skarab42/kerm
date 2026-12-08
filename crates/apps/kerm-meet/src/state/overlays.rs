@@ -1,0 +1,97 @@
+//! Modal overlay states (`Help`, `ThemePicker`, `AudioPicker`) and mouse hit-test [`LayoutRegions`].
+
+use kerm_meet_media::AudioDevices;
+use kerm_tui::ThemePickerState;
+use ratatui::layout::Rect;
+
+/// Active list inside the `/audio` device picker modal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AudioPickerSection {
+    /// Microphone / capture devices list.
+    Input,
+    /// Speaker / headphone playback devices list.
+    Output,
+}
+
+/// Interactive state for the `/audio` device picker modal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AudioPickerState {
+    pub(crate) devices: AudioDevices,
+    pub(crate) section: AudioPickerSection,
+    pub(crate) input_selected: usize,
+    pub(crate) output_selected: usize,
+}
+
+impl AudioPickerState {
+    /// Opens the picker pre-selecting the currently preferred (or default) input/output devices.
+    #[must_use]
+    pub(crate) fn open(
+        devices: AudioDevices,
+        current_input: Option<&str>,
+        current_output: Option<&str>,
+    ) -> Self {
+        let input_selected = find_device_idx(&devices.inputs, current_input);
+        let output_selected = find_device_idx(&devices.outputs, current_output);
+        Self {
+            devices,
+            section: AudioPickerSection::Input,
+            input_selected,
+            output_selected,
+        }
+    }
+
+    /// Returns the selected `(input, output)` device names.
+    #[must_use]
+    pub(crate) fn selected_names(&self) -> (Option<String>, Option<String>) {
+        let input = self
+            .devices
+            .inputs
+            .get(self.input_selected)
+            .map(|d| d.name.clone());
+        let output = self
+            .devices
+            .outputs
+            .get(self.output_selected)
+            .map(|d| d.name.clone());
+        (input, output)
+    }
+}
+
+fn find_device_idx(list: &[kerm_meet_media::AudioDeviceInfo], preferred: Option<&str>) -> usize {
+    if let Some(name) = preferred
+        && let Some(idx) = list.iter().position(|d| d.name == name)
+    {
+        return idx;
+    }
+    list.iter().position(|d| d.is_default).unwrap_or(0)
+}
+
+/// Active centered modal overlay (identical pattern to `kerm-chat`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Overlay {
+    /// No modal overlay open.
+    None,
+    /// Centered scrollable `/help` / `/?` modal.
+    Help { scroll: u16 },
+    /// Interactive `/theme` live-preview modal (reverts to `original` on `Esc`).
+    ThemePicker(ThemePickerState),
+    /// Interactive `/audio` input/output device picker modal.
+    AudioPicker(AudioPickerState),
+}
+
+/// Recorded screen regions updated during `ui::draw` for mouse hit-testing and VT100 tail-clearing.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct LayoutRegions {
+    pub(crate) sidebar: Rect,
+    pub(crate) participants_list: Rect,
+    pub(crate) video_stage_area: Rect,
+    pub(crate) chat_area: Rect,
+    pub(crate) chat_max_scroll: u16,
+    pub(crate) composer: Rect,
+    pub(crate) overlay_modal: Rect,
+    pub(crate) help_max_scroll: u16,
+    pub(crate) modal_cancel_btn: Rect,
+    pub(crate) theme_list: Rect,
+    pub(crate) lobby_recent: Rect,
+    pub(crate) lobby_recent_offset: usize,
+}

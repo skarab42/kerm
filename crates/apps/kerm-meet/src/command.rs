@@ -26,6 +26,12 @@ pub(crate) const COMMAND_SPECS: &[CommandSpec] = &[
         help_key: "help.cmd_audio",
     },
     CommandSpec {
+        name: "video",
+        usage: "/video [on|off]",
+        takes_arg: true,
+        help_key: "help.cmd_video",
+    },
+    CommandSpec {
         name: "theme",
         usage: "/theme [name]",
         takes_arg: true,
@@ -81,6 +87,9 @@ pub(crate) fn complete_slash(input: &str) -> Vec<SlashCompletion> {
                         format!("/theme {v}")
                     })
                 }
+                "/video" => complete_from_list(["on", "off"].into_iter(), arg, "", |v| {
+                    format!("/video {v}")
+                }),
                 _ => Vec::new(),
             }
         }

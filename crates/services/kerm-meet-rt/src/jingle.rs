@@ -195,4 +195,12 @@ impl JingleSourceUpdate {
             .filter(|c| c.media == "audio" || c.media.is_empty())
             .flat_map(|c| c.sources.iter())
     }
+
+    /// Iterates over all video SSRCs in this update (`media == "video"`).
+    pub fn video_sources(&self) -> impl Iterator<Item = &JingleSource> {
+        self.contents
+            .iter()
+            .filter(|c| c.media == "video")
+            .flat_map(|c| c.sources.iter())
+    }
 }

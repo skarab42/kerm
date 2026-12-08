@@ -58,10 +58,17 @@ fn build_suffix_spans(state: &AppState, dot_color: Color) -> Vec<Span<'static>> 
         Span::styled(cam.into_owned(), Style::default().fg(theme.text_muted)),
     ];
     if state.local_media.raised_hand {
-        out.push(sep);
+        out.push(sep.clone());
         out.push(Span::styled(
             t!("status.hand_up").into_owned(),
             Style::default().fg(theme.accent),
+        ));
+    }
+    if !state.video_enabled {
+        out.push(sep);
+        out.push(Span::styled(
+            t!("room.video_paused").into_owned(),
+            Style::default().fg(theme.text_muted),
         ));
     }
     if let Some(label) = connection_label(state.connection) {
@@ -110,6 +117,7 @@ pub(super) fn render_help_bar(frame: &mut Frame<'_>, area: Rect, state: &AppStat
             ("m", "room.help_mic"),
             ("v", "room.help_cam"),
             ("h", "room.help_hand"),
+            ("w", "room.help_video"),
             ("a", "room.help_audio"),
             ("Tab", "room.help_chat"),
             ("l", "room.help_leave"),

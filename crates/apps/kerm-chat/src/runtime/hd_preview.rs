@@ -6,15 +6,11 @@ use std::{
 };
 
 use crossterm::execute;
+use kerm_tui::{EncodedHdImage, GraphicsProtocol, RgbaFrame, clear_hd_sequence, encode_hd_image};
 use ratatui::layout::Rect;
 use tokio::sync::mpsc;
 
-use crate::{
-    attachments::{
-        EncodedHdImage, GraphicsProtocol, RgbaFrame, clear_hd_sequence, encode_hd_image,
-    },
-    state::{AppState, MediaPreviewContent, Overlay},
-};
+use crate::state::{AppState, MediaPreviewContent, Overlay};
 
 /// Result emitted by background `spawn_blocking` HD image encoding tasks.
 pub(super) struct EncodedHdResult {
@@ -177,10 +173,10 @@ pub(super) fn flush_hd_preview(
 
 #[cfg(test)]
 mod tests {
+    use kerm_tui::EncodedHdImage;
     use ratatui::layout::Rect;
 
     use super::{EncodedHdResult, HdPreviewCache};
-    use crate::attachments::EncodedHdImage;
 
     fn sample_encoded(payload: &str) -> EncodedHdImage {
         EncodedHdImage {

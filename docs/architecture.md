@@ -16,15 +16,15 @@ kerm/
 └── crates/
     ├── core/                       # Shared across ALL services & TUIs (locale-agnostic)
     │   ├── kerm-core/              # BearerToken, SecretStore, hierarchical config paths, HTTP helpers
-    │   └── kerm-tui/               # Charm themes, NO_COLOR, shared UI components, TerminalSession, text/time & VT100 helpers
+    │   └── kerm-tui/               # Charm themes, NO_COLOR, shared UI & graphics (Halfblocks/Kitty/Sixel), TerminalSession, text/time & VT100 helpers
     ├── services/                   # Pure domain clients (0 UI, 0 i18n) — 1–2 crates per service
     │   ├── kerm-chat-api/          # Pure HTTP client, domain types, PHP quirk deserializers
     │   ├── kerm-chat-rt/           # Pusher v7 WebSocket client & event decoder
     │   ├── kerm-meet-rt/           # Pure-Rust XMPP-over-WebSocket (RFC 7395), MUC & Jingle signaling
-    │   └── kerm-meet-media/        # Pure-Rust WebRTC (str0m), TURN (turns TCP:443), Opus 48 kHz & cpal audio
+    │   └── kerm-meet-media/        # Pure-Rust WebRTC (str0m), TURN (turns TCP:443), Colibri SCTP, Opus 48 kHz, VP8 decode & cpal audio
     └── apps/                       # Dedicated TUI binaries (lib.rs + thin main.rs + locales/{en,fr}.toml)
         ├── kerm-chat/              # Team-chat TUI (TEA loop, widgets, slash commands)
-        └── kerm-meet/              # Live conferencing TUI (Lobby, Participants, VU meters, /audio, Room Chat)
+        └── kerm-meet/              # Live conferencing TUI (Lobby, Participants, VU meters, /audio, Video Stage, Room Chat)
 ```
 
 ### Dependency Direction
@@ -109,6 +109,7 @@ To add a new service `<svc>` (e.g. `meet`, `drive`, `mail`):
 | WebSocket client | `tokio-tungstenite` (`rustls`) | Backing transport for `kerm-chat-rt` and `kerm-meet-rt`. |
 | WebRTC & TURN relay | `str0m` (`rust-crypto`) + `turn-client-rustls` | Pure-Rust Sans-IO ICE/DTLS-SRTP + RFC 8656 `turns` TCP:443 relay. |
 | Audio I/O & Opus codec | `cpal` + `opus1` | Cross-platform audio capture/playback and pure-Rust 48 kHz Opus VoIP codec. |
+| Video decode (VP8) | `vp8-decoder` | Pure-Rust RFC 6386 VP8 decoder (SIMD SSE2/NEON, zero C dependencies). |
 | Serialization | `serde` + `serde_json` | Paired with small custom deserializers where needed. |
 | Dates & timestamps | `time` | Formatting `HH:MM` and date separators cleanly. |
 | CLI parsing | `clap` (`derive`) | CLI flags and help output. |

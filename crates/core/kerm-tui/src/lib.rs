@@ -4,6 +4,7 @@
 
 pub mod completion;
 pub mod components;
+pub mod graphics;
 pub mod history;
 pub mod i18n;
 pub mod logging;
@@ -32,6 +33,10 @@ pub use components::{
         render_theme_picker_modal, theme_picker_row_line,
     },
     toast::{BannerKind, render_banner_toast},
+};
+pub use graphics::{
+    EncodedHdImage, GraphicsProtocol, RgbaFrame, clear_hd_sequence, encode_hd_image,
+    render_frame_halfblocks,
 };
 pub use history::InputHistory;
 pub use i18n::{

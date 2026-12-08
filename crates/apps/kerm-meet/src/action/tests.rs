@@ -510,3 +510,158 @@ fn audio_devices_loaded_opens_picker_on_matching_room_session() {
     );
     assert!(matches!(state.overlay, Overlay::AudioPicker(_)));
 }
+
+fn sample_video_room_state() -> AppState {
+    use kerm_meet_rt::{MediaFlags, Participant};
+    use kerm_tui::GraphicsProtocol;
+
+    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    state.graphics_protocol = GraphicsProtocol::Halfblocks;
+    state.screen = Screen::Room;
+    state.room_focus = RoomFocus::Controls;
+    state.session_generation = 2;
+    state.upsert_participant(Participant {
+        endpoint_id: "ep-bob".to_owned(),
+        nick: "Bob".to_owned(),
+        media: MediaFlags {
+            audio_muted: false,
+            video_muted: false,
+            raised_hand: false,
+        },
+        role: None,
+        is_self: false,
+    });
+    state
+}
+
+#[test]
+fn video_frame_and_speaker_pinning_emit_colibri_constraints() {
+    use kerm_meet_media::{DecodedVideoFrame, VideoConstraints, VoiceCommand, VoiceEvent};
+
+    let mut state = sample_video_room_state();
+    let _ = reduce(
+        &mut state,
+        Action::Voice {
+            generation: 2,
+            event: VoiceEvent::VideoFrame(DecodedVideoFrame {
+                endpoint_id: "ep-bob".to_owned(),
+                width: 16,
+                height: 16,
+                rgba: vec![200; 16 * 16 * 4],
+            }),
+        },
+    );
+    assert!(state.video_frames.contains_key("ep-bob"));
+    assert_eq!(state.active_video_endpoint().as_deref(), Some("ep-bob"));
+
+    let pin_fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('n'), KeyModifiers::NONE)),
+    );
+    assert_eq!(state.pinned_video_endpoint.as_deref(), Some("ep-bob"));
+    assert_eq!(
+        pin_fx,
+        vec![Effect::SendVoiceCommand(VoiceCommand::SetVideoConstraints(
+            VideoConstraints::active(180, Some("ep-bob".to_owned()))
+        ))]
+    );
+}
+
+#[test]
+fn video_toggle_and_slash_command_pause_and_resume_video() {
+    use kerm_meet_media::{VideoConstraints, VoiceCommand};
+
+    let mut state = sample_video_room_state();
+    let off_fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::NONE)),
+    );
+    assert!(!state.video_enabled);
+    assert_eq!(state.active_video_endpoint(), None);
+    assert_eq!(
+        off_fx,
+        vec![Effect::SendVoiceCommand(VoiceCommand::SetVideoConstraints(
+            VideoConstraints::paused()
+        ))]
+    );
+
+    state.room_focus = RoomFocus::Chat;
+    state.replace_composer_text("/video on");
+    let on_fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert!(state.video_enabled);
+    assert_eq!(
+        on_fx,
+        vec![Effect::SendVoiceCommand(VoiceCommand::SetVideoConstraints(
+            VideoConstraints::active(180, None)
+        ))]
+    );
+
+    // HD graphics protocol (Kitty / Sixel) requests 360p simulcast layer
+    state.graphics_protocol = kerm_tui::GraphicsProtocol::Kitty;
+    assert_eq!(state.desired_video_constraints().max_height, 360);
+    state.graphics_protocol = kerm_tui::GraphicsProtocol::Sixel;
+    assert_eq!(state.desired_video_constraints().max_height, 360);
+}
+
+#[test]
+fn video_frame_evicted_on_camera_mute_and_rejected_after_participant_leaves() {
+    use kerm_meet_media::{DecodedVideoFrame, VideoConstraints, VoiceCommand, VoiceEvent};
+    use kerm_meet_rt::{MediaFlags, Participant};
+
+    let mut state = sample_video_room_state();
+    state.pinned_video_endpoint = Some("ep-bob".to_owned());
+    let bob_frame = || Action::Voice {
+        generation: 2,
+        event: VoiceEvent::VideoFrame(DecodedVideoFrame {
+            endpoint_id: "ep-bob".to_owned(),
+            width: 8,
+            height: 8,
+            rgba: vec![128; 8 * 8 * 4],
+        }),
+    };
+    let _ = reduce(&mut state, bob_frame());
+    assert!(state.video_frames.contains_key("ep-bob"));
+
+    // Remote camera mute evicts frame, unpins, and updates constraints
+    let mute_fx = send_meet(
+        &mut state,
+        MeetEvent::ParticipantUpserted(Participant {
+            endpoint_id: "ep-bob".to_owned(),
+            nick: "Bob".to_owned(),
+            media: MediaFlags {
+                audio_muted: false,
+                video_muted: true,
+                raised_hand: false,
+            },
+            role: None,
+            is_self: false,
+        }),
+    );
+    assert!(!state.video_frames.contains_key("ep-bob"));
+    assert_eq!(state.pinned_video_endpoint, None);
+    assert_eq!(state.active_video_endpoint(), None);
+    assert_eq!(
+        mute_fx,
+        vec![Effect::SendVoiceCommand(VoiceCommand::SetVideoConstraints(
+            VideoConstraints::active(180, None)
+        ))]
+    );
+
+    // Late frame while muted is ignored
+    let _ = reduce(&mut state, bob_frame());
+    assert!(!state.video_frames.contains_key("ep-bob"));
+
+    // Participant leaves -> late frame does not resurrect departed peer
+    let _ = send_meet(
+        &mut state,
+        MeetEvent::ParticipantLeft {
+            endpoint_id: "ep-bob".to_owned(),
+        },
+    );
+    let _ = reduce(&mut state, bob_frame());
+    assert!(!state.video_frames.contains_key("ep-bob"));
+    assert_eq!(state.active_video_endpoint(), None);
+}

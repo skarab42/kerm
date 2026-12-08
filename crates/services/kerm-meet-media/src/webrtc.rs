@@ -1,6 +1,7 @@
 //! Pure Sans-IO `str0m` `WebRTC` voice peer: Opus RTP encode/decode, SSRC mapping, and VU metering.
 
 mod rtp;
+mod video;
 
 use std::{
     collections::HashMap,
@@ -11,6 +12,7 @@ use std::{
 use kerm_meet_rt::{JingleAnswer, JingleOffer};
 use str0m::{
     Candidate, Event, IceConnectionState, Input, Output, Rtc, RtcConfig,
+    channel::ChannelId,
     media::{MediaKind, Mid, Pt},
     net::{Protocol, Receive},
     rtp::{ExtensionValues, RtpWrite, SeqNo},
@@ -18,9 +20,11 @@ use str0m::{
 
 use crate::{
     codec::{OpusDecoder, OpusEncoder, decay_vu, rms_vu_level, vu_to_rfc6464_dbov},
+    colibri::VideoConstraints,
     error::MeetMediaError,
     jingle_sdp::{jingle_offer_to_sdp, sdp_answer_to_jingle},
     types::{AudioLevelSnapshot, OPUS_FRAME_SAMPLES, VoiceState},
+    video::{EncodedVideoFrame, Vp8RtpTrack},
 };
 
 const VU_FLOOR: f32 = 0.02;
@@ -30,18 +34,24 @@ const OPUS_FRAME_SAMPLES_U32: u32 = 960;
 pub struct VoicePeer {
     rtc: Rtc,
     audio_mid: Option<Mid>,
+    video_mid: Option<Mid>,
     opus_pt: Option<Pt>,
     tx_seq_no: u64,
     rtp_timestamp: u32,
     encoder: OpusEncoder,
     decoders: HashMap<u32, OpusDecoder>,
     ssrc_to_endpoint: HashMap<u32, String>,
+    video_ssrc_to_endpoint: HashMap<u32, String>,
+    video_tracks: HashMap<u32, Vp8RtpTrack>,
     remote_levels: HashMap<String, f32>,
     local_level: f32,
     muted: bool,
     connected: bool,
     relayed: bool,
     relay_addr: Option<SocketAddr>,
+    colibri_channel: Option<ChannelId>,
+    video_constraints: VideoConstraints,
+    last_now: Instant,
 }
 
 impl std::fmt::Debug for VoicePeer {
@@ -78,6 +88,10 @@ pub enum PeerOutput {
     },
     /// Connection state transitioned.
     StateChanged(VoiceState),
+    /// JVB reported a new dominant speaker endpoint ID via Colibri.
+    DominantSpeakerChanged(String),
+    /// Reassembled remote VP8 video frame ready for off-thread decoding.
+    EncodedVideo(EncodedVideoFrame),
 }
 
 impl VoicePeer {
@@ -92,7 +106,12 @@ impl VoicePeer {
         initial_muted: bool,
         now: Instant,
     ) -> Result<(Self, JingleAnswer), MeetMediaError> {
-        let mut rtc = RtcConfig::new().set_rtp_mode(true).build(now);
+        let mut rtc = RtcConfig::new()
+            .clear_codecs()
+            .enable_opus(true, false)
+            .enable_vp8(true)
+            .set_rtp_mode(true)
+            .build(now);
         let host_cand = Candidate::host(local_addr, "udp")
             .map_err(|err| MeetMediaError::WebRtc(format!("host candidate failed: {err}")))?;
         rtc.add_local_candidate(host_cand);
@@ -112,7 +131,9 @@ impl VoicePeer {
 
         let mut peer = Self::from_rtc(rtc, None, initial_muted)?;
         peer.relay_addr = relay_addr;
+        peer.last_now = now;
         peer.register_offer_sources(offer);
+        peer.register_offer_video_sources(offer);
         Ok((peer, jingle_answer))
     }
 
@@ -128,18 +149,24 @@ impl VoicePeer {
         let mut peer = Self {
             rtc,
             audio_mid,
+            video_mid: None,
             opus_pt: None,
             tx_seq_no: 0,
             rtp_timestamp: 0,
             encoder: OpusEncoder::new_voip()?,
             decoders: HashMap::new(),
             ssrc_to_endpoint: HashMap::new(),
+            video_ssrc_to_endpoint: HashMap::new(),
+            video_tracks: HashMap::new(),
             remote_levels: HashMap::new(),
             local_level: 0.0,
             muted: initial_muted,
             connected: false,
             relayed: false,
             relay_addr: None,
+            colibri_channel: None,
+            video_constraints: VideoConstraints::default(),
+            last_now: Instant::now(),
         };
         peer.refresh_audio_track();
         Ok(peer)
@@ -167,6 +194,7 @@ impl VoicePeer {
         data: &[u8],
         now: Instant,
     ) {
+        self.last_now = now;
         if let Ok(recv) = Receive::new(Protocol::Udp, source, destination, data) {
             let _ = self.rtc.handle_input(Input::Receive(now, recv));
         }
@@ -174,6 +202,7 @@ impl VoicePeer {
 
     /// Advances `str0m` internal timers.
     pub fn handle_timeout(&mut self, now: Instant) {
+        self.last_now = now;
         let _ = self.rtc.handle_input(Input::Timeout(now));
     }
 
@@ -271,7 +300,23 @@ impl VoicePeer {
                 self.refresh_audio_track();
                 None
             }
-            Event::RtpPacket(packet) => self.handle_rtp_packet(&packet),
+            Event::MediaAdded(added) if added.kind == MediaKind::Video => {
+                self.video_mid = Some(added.mid);
+                self.sync_expected_video_rx_streams(added.mid);
+                None
+            }
+            Event::ChannelOpen(cid, label) => {
+                self.handle_colibri_open(cid, &label);
+                None
+            }
+            Event::ChannelClose(cid) => {
+                self.handle_colibri_close(cid);
+                None
+            }
+            Event::ChannelData(data) => self.handle_colibri_data(data.id, &data.data),
+            Event::RtpPacket(packet) => self
+                .handle_rtp_packet(&packet)
+                .or_else(|| self.handle_video_rtp_packet(&packet)),
             Event::MediaData(data) => self.handle_media_data(&data),
             _ => None,
         }

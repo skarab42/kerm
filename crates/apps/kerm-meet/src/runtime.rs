@@ -1,6 +1,7 @@
 //! Async TEA runtime loop connecting terminal events, `kerm-meet-rt`, and Ratatui.
 
 mod handles;
+mod hd_video;
 #[cfg(test)]
 mod tests;
 
@@ -19,9 +20,15 @@ use kerm_tui::{TerminalEvent, TerminalSession, collect_rect_line_tails, flush_li
 use tokio::{sync::mpsc, time::interval};
 use tracing::{info, warn};
 
-use self::handles::{
-    SessionHandle, VoiceHandle, disconnect_gracefully, spawn_session_handle, spawn_voice_handle,
-    stop_voice_gracefully,
+use self::{
+    handles::{
+        SessionHandle, VoiceHandle, disconnect_gracefully, spawn_session_handle,
+        spawn_voice_handle, stop_voice_gracefully,
+    },
+    hd_video::{
+        EncodedVideoResult, HdVideoRenderer, clear_inactive_hd_video, flush_hd_video,
+        is_hd_video_active,
+    },
 };
 use crate::{
     action::{Action, Effect, reduce},
@@ -42,6 +49,7 @@ struct RuntimeContext {
 
 enum LoopEvent {
     Action(Action),
+    HdEncoded(EncodedVideoResult),
     Redraw,
     Ignore,
 }
@@ -56,13 +64,7 @@ pub(crate) async fn run(
     run_loop(session.terminal_mut(), store, config, initial_room).await
 }
 
-async fn run_loop(
-    terminal: &mut ratatui::DefaultTerminal,
-    store: ConfigStore,
-    config: MeetConfig,
-    initial_room: Option<String>,
-) -> Result<()> {
-    let (tx, mut rx) = mpsc::channel::<Action>(ACTION_CHANNEL_CAPACITY);
+fn init_app_state(config: &MeetConfig) -> AppState {
     let mut state = AppState::new(
         config.theme,
         config.nick.clone(),
@@ -70,6 +72,17 @@ async fn run_loop(
     );
     state.preferred_input.clone_from(&config.audio_input);
     state.preferred_output.clone_from(&config.audio_output);
+    state
+}
+
+async fn run_loop(
+    terminal: &mut ratatui::DefaultTerminal,
+    store: ConfigStore,
+    config: MeetConfig,
+    initial_room: Option<String>,
+) -> Result<()> {
+    let (tx, mut rx) = mpsc::channel::<Action>(ACTION_CHANNEL_CAPACITY);
+    let mut state = init_app_state(&config);
     let mut ctx = RuntimeContext {
         store,
         config,
@@ -85,26 +98,33 @@ async fn run_loop(
 
     let mut events = EventStream::new();
     let mut tick = interval(Duration::from_millis(150));
+    let mut hd_video = HdVideoRenderer::default();
     let mut needs_redraw = true;
     let mut force_full_repaint = false;
 
     while !state.should_quit {
+        let hd_now = is_hd_video_active(&state);
+        if clear_inactive_hd_video(&state, &mut hd_video, hd_now) {
+            force_full_repaint = true;
+            needs_redraw = true;
+        }
         if needs_redraw {
-            draw_frame(terminal, &mut state, force_full_repaint)?;
+            draw_frame(terminal, &mut state, &mut hd_video, force_full_repaint)?;
             force_full_repaint = false;
             needs_redraw = false;
         }
-        let event = next_ui_event(&mut rx, &mut events, &mut tick, &mut state).await;
+        let event = next_ui_event(&mut rx, &mut events, &mut tick, &mut hd_video, &mut state).await;
         apply_loop_event(
             event,
             &mut state,
             &mut ctx,
-            &mut needs_redraw,
-            &mut force_full_repaint,
+            &mut hd_video,
+            (&mut needs_redraw, &mut force_full_repaint),
         )
         .await;
     }
 
+    let _ = clear_inactive_hd_video(&state, &mut hd_video, false);
     shutdown_sessions(&mut ctx).await;
     info!("kerm-meet TUI exited cleanly");
     Ok(())
@@ -123,14 +143,20 @@ async fn apply_loop_event(
     event: LoopEvent,
     state: &mut AppState,
     ctx: &mut RuntimeContext,
-    needs_redraw: &mut bool,
-    force_full_repaint: &mut bool,
+    hd_video: &mut HdVideoRenderer,
+    flags: (&mut bool, &mut bool),
 ) {
+    let (needs_redraw, force_full_repaint) = flags;
     match event {
         LoopEvent::Action(action) => {
             let effects = reduce(state, action);
             dispatch_effects(ctx, effects).await;
             *needs_redraw = true;
+        }
+        LoopEvent::HdEncoded(res) => {
+            if hd_video.apply_encoded(res) {
+                *needs_redraw = true;
+            }
         }
         LoopEvent::Redraw => {
             *force_full_repaint = true;
@@ -166,6 +192,7 @@ async fn dispatch_one_effect(ctx: &mut RuntimeContext, effect: Effect) {
             input,
             output,
             initial_muted,
+            initial_video_constraints,
         } => {
             let cfg = VoiceSessionConfig {
                 offer,
@@ -173,6 +200,7 @@ async fn dispatch_one_effect(ctx: &mut RuntimeContext, effect: Effect) {
                 input_device: input,
                 output_device: output,
                 initial_muted,
+                initial_video_constraints,
             };
             start_voice_session(ctx, generation, cfg).await;
         }
@@ -258,6 +286,7 @@ async fn start_meet_session(
 fn draw_frame(
     terminal: &mut ratatui::DefaultTerminal,
     state: &mut AppState,
+    hd_video: &mut HdVideoRenderer,
     full_repaint: bool,
 ) -> Result<()> {
     let mut out = stdout();
@@ -280,6 +309,7 @@ fn draw_frame(
         .map(|_| ());
     if result.is_ok() {
         flush_line_tails(&tails, &mut out);
+        flush_hd_video(state, hd_video, &mut out, full_repaint);
     }
     let _ = execute!(out, EndSynchronizedUpdate);
     result?;
@@ -290,10 +320,12 @@ async fn next_ui_event(
     rx: &mut mpsc::Receiver<Action>,
     events: &mut EventStream,
     tick: &mut tokio::time::Interval,
+    hd_video: &mut HdVideoRenderer,
     state: &mut AppState,
 ) -> LoopEvent {
     tokio::select! {
         maybe_action = rx.recv() => maybe_action.map_or(LoopEvent::Ignore, LoopEvent::Action),
+        maybe_hd = hd_video.recv_encoded() => maybe_hd.map_or(LoopEvent::Ignore, LoopEvent::HdEncoded),
         _ = tick.tick(), if state.needs_tick() => LoopEvent::Action(Action::Tick),
         maybe_event = events.next() => map_terminal_event(maybe_event, state),
     }

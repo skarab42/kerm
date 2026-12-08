@@ -5,6 +5,7 @@ mod overlays;
 mod room;
 mod room_footer;
 mod room_sidebar;
+mod room_video;
 
 use kerm_tui::{MIN_TERMINAL_HEIGHT, MIN_TERMINAL_WIDTH, render_too_small};
 use ratatui::Frame;
@@ -234,10 +235,12 @@ mod tests {
             is_self: false,
         });
 
+        state.dominant_speaker = Some("peer1".to_owned());
         let rendered = render_to_string(&mut state, 80, 24);
         assert!(rendered.contains("TURN"));
         assert!(rendered.contains("▁▃▅▇"));
         assert!(rendered.contains("▁▃▅·"));
+        assert!(rendered.contains("★ Bob"));
     }
 
     #[test]
@@ -289,5 +292,60 @@ mod tests {
         let modal = render_to_string(&mut state, 80, 24);
         assert!(modal.contains("Device 8"));
         assert!(!modal.contains("Device 1"));
+    }
+
+    #[test]
+    fn renders_halfblocks_video_stage_waiting_and_collapsed_at_80x24_and_120x36() {
+        use kerm_meet_rt::{ConnectionState, MediaFlags, Participant};
+        use kerm_tui::{GraphicsProtocol, RgbaFrame};
+
+        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+        state.graphics_protocol = GraphicsProtocol::Halfblocks;
+        state.screen = Screen::Room;
+        state.active_room = Some("standup-dev".to_owned());
+        state.connection = ConnectionState::Connected;
+        state.upsert_participant(Participant {
+            endpoint_id: "ep-bob".to_owned(),
+            nick: "\x1b[31mBob\x1b[0m".to_owned(),
+            media: MediaFlags {
+                audio_muted: false,
+                video_muted: false,
+                raised_hand: false,
+            },
+            role: None,
+            is_self: false,
+        });
+
+        // Waiting for keyframe state at 80x24
+        let waiting = render_to_string(&mut state, 80, 24);
+        assert!(waiting.contains("Bob"));
+        assert!(!waiting.contains('\x1b'));
+        assert!(state.layout.get().video_stage_area.height > 0);
+
+        // Live Halfblocks video frame at 120x36 with pinned badge
+        state.pinned_video_endpoint = Some("ep-bob".to_owned());
+        state.video_frames.insert(
+            "ep-bob".to_owned(),
+            RgbaFrame {
+                width: 16,
+                height: 16,
+                rgba: [80, 180, 240, 255].repeat(16 * 16),
+            },
+        );
+        let live = render_to_string(&mut state, 120, 36);
+        assert!(live.contains('▀'));
+        assert!(live.contains("16×16 · Halfblocks"));
+        assert!(live.contains("[PIN]"));
+
+        // Minimum terminal size (60x16) preserves chat stream rows instead of crushing chat to 0
+        let _narrow = render_to_string(&mut state, 60, 16);
+        assert!(state.layout.get().chat_area.height >= 4);
+        assert_eq!(state.layout.get().video_stage_area.height, 0);
+
+        // Disabled video collapses stage cleanly
+        state.video_enabled = false;
+        let collapsed = render_to_string(&mut state, 80, 24);
+        assert!(!collapsed.contains('▀'));
+        assert_eq!(state.layout.get().video_stage_area.height, 0);
     }
 }

@@ -1,5 +1,6 @@
 //! Centered Charm-styled in-TUI media preview modal (`v` on a selected message).
 
+use kerm_tui::{GraphicsProtocol, RgbaFrame, render_frame_halfblocks};
 use ratatui::{
     Frame,
     layout::{Alignment, Constraint, Direction, Layout, Rect},
@@ -13,7 +14,6 @@ use super::{
     overlays::centered_rect, render_modal_footer, sidebar::truncate_to_width, spinner_glyph,
 };
 use crate::{
-    attachments::render_frame_halfblocks,
     format::{sanitize_multiline_text, sanitize_terminal_text},
     state::{AppState, MediaPreviewContent, MediaPreviewState},
 };
@@ -116,7 +116,7 @@ fn render_loading_body(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     frame.render_widget(Paragraph::new(line).alignment(Alignment::Center), row);
 }
 
-fn render_image_body(frame: &mut Frame<'_>, area: Rect, img: &crate::attachments::RgbaFrame) {
+fn render_image_body(frame: &mut Frame<'_>, area: Rect, img: &RgbaFrame) {
     let lines = render_frame_halfblocks(img, area.width, area.height);
     let pad_top = area
         .height
@@ -179,9 +179,9 @@ fn render_subtitle(
     {
         parts.push(format!("{width}×{height}"));
         match state.graphics_protocol {
-            crate::attachments::GraphicsProtocol::Kitty => parts.push("HD · Kitty".to_owned()),
-            crate::attachments::GraphicsProtocol::Sixel => parts.push("HD · Sixel".to_owned()),
-            crate::attachments::GraphicsProtocol::Halfblocks => {}
+            GraphicsProtocol::Kitty => parts.push("HD · Kitty".to_owned()),
+            GraphicsProtocol::Sixel => parts.push("HD · Sixel".to_owned()),
+            GraphicsProtocol::Halfblocks => {}
         }
         if frames.len() > 1 {
             parts.push(

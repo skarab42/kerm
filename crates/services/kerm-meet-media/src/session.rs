@@ -21,6 +21,7 @@ use crate::{
     error::MeetMediaError,
     turn::TurnRelay,
     types::{AudioLevelSnapshot, VoiceCommand, VoiceEvent, VoiceSessionConfig, VoiceState},
+    video::worker::VideoDecodeWorker,
     webrtc::{PeerOutput, VoicePeer, bounded_wait},
 };
 
@@ -66,13 +67,14 @@ async fn run_session_inner(
     };
     let relay_addr = turn_relay.as_ref().map(TurnRelay::relayed_addr);
 
-    let (peer, answer) = VoicePeer::from_jingle_offer(
+    let (mut peer, answer) = VoicePeer::from_jingle_offer(
         &config.offer,
         local_addr,
         relay_addr,
         config.initial_muted,
         Instant::now(),
     )?;
+    peer.set_video_constraints(config.initial_video_constraints);
     let mut peer = Box::new(peer);
     let _ = event_tx.send(VoiceEvent::JingleAnswerReady(answer)).await;
 
@@ -97,6 +99,7 @@ async fn run_session_inner(
         peer: &mut peer,
         audio: &mut audio,
         mixer: PlaybackMixer::default(),
+        video_worker: VideoDecodeWorker::spawn(event_tx.clone()),
         event_tx,
     };
     pump_voice_loop(&mut ctx, cmd_rx).await;
@@ -112,6 +115,7 @@ struct LoopCtx<'a> {
     peer: &'a mut VoicePeer,
     audio: &'a mut AudioPipeline,
     mixer: PlaybackMixer,
+    video_worker: VideoDecodeWorker,
     event_tx: &'a mpsc::Sender<VoiceEvent>,
 }
 
@@ -166,7 +170,9 @@ async fn handle_step_event(
     last_levels: &mut AudioLevelSnapshot,
 ) -> bool {
     match event {
-        StepEvent::Cmd(cmd) => handle_voice_command(cmd, ctx.peer, ctx.audio, ctx.event_tx).await,
+        StepEvent::Cmd(cmd) => {
+            handle_voice_command(cmd, ctx.peer, ctx.audio, &ctx.video_worker, ctx.event_tx).await
+        }
         StepEvent::Net(NetPacket::Udp(Ok((n, src)))) => {
             ctx.peer
                 .handle_receive(src, ctx.local_addr, &udp_buf[..n], Instant::now());
@@ -213,7 +219,15 @@ async fn on_audio_tick(
     }
 }
 
+fn flush_video_pli_requests(ctx: &mut LoopCtx<'_>) {
+    let now = Instant::now();
+    while let Some(ssrc) = ctx.video_worker.try_recv_pli() {
+        ctx.peer.request_video_keyframe(ssrc, now);
+    }
+}
+
 async fn drain_peer_outputs(ctx: &mut LoopCtx<'_>) -> Instant {
+    flush_video_pli_requests(ctx);
     let relay_addr = ctx.turn_relay.as_ref().map(TurnRelay::relayed_addr);
     while let Some(out) = ctx.peer.poll_step() {
         match out {
@@ -236,6 +250,16 @@ async fn drain_peer_outputs(ctx: &mut LoopCtx<'_>) -> Instant {
             PeerOutput::StateChanged(state) => {
                 let _ = ctx.event_tx.send(VoiceEvent::StateChanged(state)).await;
             }
+            PeerOutput::DominantSpeakerChanged(endpoint_id) => {
+                let _ = ctx
+                    .event_tx
+                    .send(VoiceEvent::DominantSpeakerChanged(endpoint_id))
+                    .await;
+            }
+            PeerOutput::EncodedVideo(frame) => {
+                // Best-effort off-thread VP8 decode so video never stalls the 20 ms audio loop.
+                ctx.video_worker.submit(frame);
+            }
             PeerOutput::Timeout(at) => return at,
         }
     }
@@ -246,6 +270,7 @@ async fn handle_voice_command(
     maybe_cmd: Option<VoiceCommand>,
     peer: &mut VoicePeer,
     audio: &mut AudioPipeline,
+    video_worker: &VideoDecodeWorker,
     event_tx: &mpsc::Sender<VoiceEvent>,
 ) -> bool {
     match maybe_cmd {
@@ -266,7 +291,14 @@ async fn handle_voice_command(
             true
         }
         Some(VoiceCommand::SourcesRemoved(update)) => {
+            for src in update.video_sources() {
+                video_worker.remove_ssrc(src.ssrc);
+            }
             peer.apply_sources_removed(&update);
+            true
+        }
+        Some(VoiceCommand::SetVideoConstraints(constraints)) => {
+            peer.set_video_constraints(constraints);
             true
         }
     }

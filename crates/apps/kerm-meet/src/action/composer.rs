@@ -5,7 +5,7 @@ use kerm_meet_rt::MeetCommand;
 use kerm_tui::{CompletionVisibility, ThemePreset, ghost_suffix, next_completion, prev_completion};
 use rust_i18n::t;
 
-use super::Effect;
+use super::{Effect, video};
 use crate::state::{AppState, Overlay};
 
 pub(super) fn handle_room_chat_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
@@ -171,12 +171,26 @@ fn handle_slash_command(state: &mut AppState, raw: &str) -> Vec<Effect> {
         "audio" => vec![Effect::LoadAudioDevices {
             generation: state.session_generation,
         }],
+        "video" => handle_video_command(state, parts.next()),
         "theme" => handle_theme_command(state, parts.next()),
         _ => {
             state.banner = Some(t!("error.unknown_command").into_owned());
             Vec::new()
         }
     }
+}
+
+fn handle_video_command(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> {
+    let next = match arg.map(str::to_ascii_lowercase).as_deref() {
+        None => !state.video_enabled,
+        Some("on" | "1" | "true") => true,
+        Some("off" | "0" | "false") => false,
+        Some(_) => {
+            state.banner = Some(t!("error.unknown_command").into_owned());
+            return Vec::new();
+        }
+    };
+    video::set_video_enabled(state, next)
 }
 
 fn handle_theme_command(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> {
