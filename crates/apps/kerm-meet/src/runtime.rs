@@ -4,20 +4,20 @@ use std::{io::stdout, time::Duration};
 
 use color_eyre::Result;
 use crossterm::{
-    event::{Event, EventStream, KeyCode, KeyEventKind, KeyModifiers},
+    event::{Event, EventStream},
     execute,
     terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate},
 };
 use futures_util::StreamExt;
 use kerm_meet_rt::{DisplayName, MeetCommand, MeetEvent, MeetSessionConfig, RoomName, run_session};
-use kerm_tui::{TerminalSession, normalize_altgr_key};
+use kerm_tui::{TerminalEvent, TerminalSession, collect_rect_line_tails, flush_line_tails};
 use tokio::{sync::mpsc, task::JoinHandle, time::interval};
 use tracing::{info, warn};
 
 use crate::{
     action::{Action, Effect, reduce},
     config::{ConfigStore, MeetConfig},
-    state::AppState,
+    state::{AppState, Overlay, Screen},
     ui,
 };
 
@@ -119,7 +119,11 @@ async fn run_loop(
 fn dispatch_effects(ctx: &mut RuntimeContext, effects: Vec<Effect>) {
     for effect in effects {
         match effect {
-            Effect::Connect { room, nick } => start_meet_session(ctx, room, nick),
+            Effect::Connect {
+                generation,
+                room,
+                nick,
+            } => start_meet_session(ctx, generation, room, nick),
             Effect::SendMeetCommand(cmd) => {
                 if let Some(handle) = &ctx.active_session {
                     let _ = handle.cmd_tx.try_send(cmd);
@@ -141,7 +145,12 @@ fn dispatch_effects(ctx: &mut RuntimeContext, effects: Vec<Effect>) {
     }
 }
 
-fn start_meet_session(ctx: &mut RuntimeContext, room: RoomName, nick: DisplayName) {
+fn start_meet_session(
+    ctx: &mut RuntimeContext,
+    generation: u64,
+    room: RoomName,
+    nick: DisplayName,
+) {
     if let Some(prev) = ctx.active_session.take() {
         prev.abort();
     }
@@ -157,8 +166,12 @@ fn start_meet_session(ctx: &mut RuntimeContext, room: RoomName, nick: DisplayNam
 
     let ui_tx = ctx.tx.clone();
     let forwarder = tokio::spawn(async move {
-        while let Some(ev) = ev_rx.recv().await {
-            if ui_tx.send(Action::Meet(ev)).await.is_err() {
+        while let Some(event) = ev_rx.recv().await {
+            if ui_tx
+                .send(Action::Meet { generation, event })
+                .await
+                .is_err()
+            {
                 break;
             }
         }
@@ -181,7 +194,22 @@ fn draw_frame(
     if full_repaint {
         let _ = terminal.clear();
     }
-    let result = terminal.draw(|frame| ui::draw(frame, state)).map(|_| ());
+    let mut tails = Vec::new();
+    let result = terminal
+        .draw(|frame| {
+            ui::draw(frame, state);
+            if state.screen == Screen::Room && state.overlay == Overlay::None {
+                collect_rect_line_tails(
+                    frame.buffer_mut(),
+                    state.layout.get().chat_area,
+                    &mut tails,
+                );
+            }
+        })
+        .map(|_| ());
+    if result.is_ok() {
+        flush_line_tails(&tails, &mut out);
+    }
     let _ = execute!(out, EndSynchronizedUpdate);
     result?;
     Ok(())
@@ -204,26 +232,15 @@ fn map_terminal_event(
     maybe_event: Option<std::io::Result<Event>>,
     state: &mut AppState,
 ) -> LoopEvent {
-    match maybe_event {
-        Some(Ok(Event::Key(key)))
-            if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat)
-                && (key.code == KeyCode::F(5)
-                    || (key.code == KeyCode::Char('l')
-                        && key.modifiers.contains(KeyModifiers::CONTROL))) =>
-        {
-            LoopEvent::Redraw
-        }
-        Some(Ok(Event::Key(key)))
-            if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) =>
-        {
-            LoopEvent::Action(Action::Key(normalize_altgr_key(key)))
-        }
-        Some(Ok(Event::Paste(text))) => LoopEvent::Action(Action::Paste(text)),
-        Some(Ok(Event::Resize(_, _))) => LoopEvent::Redraw,
-        Some(Err(_)) | None => {
+    match kerm_tui::map_terminal_event(maybe_event) {
+        TerminalEvent::Key(key) => LoopEvent::Action(Action::Key(key)),
+        TerminalEvent::Mouse(mouse) => LoopEvent::Action(Action::Mouse(mouse)),
+        TerminalEvent::Paste(text) => LoopEvent::Action(Action::Paste(text)),
+        TerminalEvent::Redraw => LoopEvent::Redraw,
+        TerminalEvent::Quit => {
             state.should_quit = true;
             LoopEvent::Ignore
         }
-        _ => LoopEvent::Ignore,
+        TerminalEvent::Ignore => LoopEvent::Ignore,
     }
 }

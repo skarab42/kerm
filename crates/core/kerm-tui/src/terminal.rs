@@ -6,7 +6,8 @@ use crossterm::{
     cursor::MoveTo,
     event::{
         DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
-        KeyCode, KeyEvent, KeyModifiers,
+        Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent,
+        MouseEventKind,
     },
     execute, queue,
     terminal::{Clear, ClearType},
@@ -49,6 +50,57 @@ impl Drop for TerminalSession {
     fn drop(&mut self) {
         let _ = execute!(stdout(), DisableMouseCapture, DisableBracketedPaste);
         ratatui::restore();
+    }
+}
+
+/// Normalized terminal event produced by [`map_terminal_event`] for all `kerm` TUI loops.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TerminalEvent {
+    /// Filtered `Press | Repeat` key event with Windows `AltGr` normalized.
+    Key(KeyEvent),
+    /// Filtered left-click or vertical wheel scroll mouse event.
+    Mouse(MouseEvent),
+    /// Bracketed paste payload.
+    Paste(String),
+    /// Full terminal repaint requested (`F5`, `Ctrl+L`, or `Resize`).
+    Redraw,
+    /// Input stream closed or errored; caller should exit cleanly.
+    Quit,
+    /// Unhandled/ignored event (`KeyEventKind::Release`, mouse move, etc.).
+    Ignore,
+}
+
+/// Maps a raw `crossterm` event stream item into a normalized [`TerminalEvent`].
+#[must_use]
+pub fn map_terminal_event(maybe_event: Option<std::io::Result<Event>>) -> TerminalEvent {
+    match maybe_event {
+        Some(Ok(Event::Key(key)))
+            if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat)
+                && (key.code == KeyCode::F(5)
+                    || (key.code == KeyCode::Char('l')
+                        && key.modifiers.contains(KeyModifiers::CONTROL))) =>
+        {
+            TerminalEvent::Redraw
+        }
+        Some(Ok(Event::Key(key)))
+            if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) =>
+        {
+            TerminalEvent::Key(normalize_altgr_key(key))
+        }
+        Some(Ok(Event::Mouse(mouse)))
+            if matches!(
+                mouse.kind,
+                MouseEventKind::Down(MouseButton::Left)
+                    | MouseEventKind::ScrollUp
+                    | MouseEventKind::ScrollDown
+            ) =>
+        {
+            TerminalEvent::Mouse(mouse)
+        }
+        Some(Ok(Event::Paste(text))) => TerminalEvent::Paste(text),
+        Some(Ok(Event::Resize(_, _))) => TerminalEvent::Redraw,
+        Some(Err(_)) | None => TerminalEvent::Quit,
+        _ => TerminalEvent::Ignore,
     }
 }
 

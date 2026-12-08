@@ -1,291 +1,180 @@
-//! Live room screen: Charm 2-column layout (Participants sidebar + Stage + Room Chat + Footer).
+//! Frameless Charm live-room layout built on `kerm-tui`'s shared app shell and toast components.
 
-use kerm_meet_rt::ConnectionState;
+use kerm_tui::{
+    BannerKind, format_hhmm, render_app_shell, render_banner_toast, render_horizontal_divider,
+    render_open_composer, sanitize_multiline_text, sanitize_terminal_text, truncate_to_width,
+};
 use ratatui::{
     Frame,
-    layout::{Constraint, Layout, Rect},
+    layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::Paragraph,
+    widgets::{Clear, Paragraph, Wrap},
 };
 use rust_i18n::t;
 
-use crate::state::{AppState, RoomFocus};
+use crate::state::{AppState, Overlay, RoomFocus};
 
-const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+/// Renders the frameless Charm room view into `area` using the shared `kerm-tui` shell.
+pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
+    let shell = render_app_shell(frame, area, &state.theme);
+    let mut regions = state.layout.get();
+    regions.sidebar = shell.sidebar;
+    state.layout.set(regions);
 
-pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let [body, rule, status_bar, help_bar] = Layout::vertical([
-        Constraint::Fill(1),
-        Constraint::Length(1),
-        Constraint::Length(1),
-        Constraint::Length(1),
-    ])
-    .areas(area);
-
-    let sidebar_w = (area.width / 3).clamp(24, 32);
-    let [sidebar, divider, main] = Layout::horizontal([
-        Constraint::Length(sidebar_w),
-        Constraint::Length(1),
-        Constraint::Fill(1),
-    ])
-    .areas(body);
-
-    draw_sidebar(frame, sidebar, state);
-    draw_vertical_divider(frame, divider, state);
-    draw_main(frame, main, state);
-    draw_horizontal_rule(frame, rule, state.theme.divider, '─');
-    draw_status_strip(frame, status_bar, state);
-    draw_help_bar(frame, help_bar, state);
+    super::room_sidebar::render(frame, shell.sidebar, state);
+    render_workspace(frame, shell.main, state);
+    super::room_footer::render_status_strip(frame, shell.status_strip, state);
+    super::room_footer::render_help_bar(frame, shell.help_bar, state);
 }
 
-fn draw_sidebar(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
+fn render_workspace(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
+    let composer_lines = u16::try_from(state.composer.lines().len().clamp(1, 4)).unwrap_or(1);
+    let composer_height = composer_lines.saturating_add(2);
+
+    let sections = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(2),               // room header + thin rule
+            Constraint::Min(6),                  // author-grouped room chat stream
+            Constraint::Length(1),               // fixed transient slot (frameless toast)
+            Constraint::Length(1),               // rule above composer
+            Constraint::Length(composer_height), // open Charm composer (`  ❯ `)
+        ])
+        .split(area);
+
+    let mut regions = state.layout.get();
+    regions.chat_area = sections[1];
+    regions.composer = sections[4];
+    state.layout.set(regions);
+
+    render_room_header(frame, sections[0], state);
+    render_chat_stream(frame, sections[1], state);
+    render_transient_banner(frame, sections[1], sections[2], state);
+    render_horizontal_divider(
+        frame,
+        sections[3],
+        &state.theme,
+        state.room_focus == RoomFocus::Chat,
+    );
+    render_composer(frame, sections[4], state);
+}
+
+fn render_room_header(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(1), Constraint::Length(1)])
+        .split(area);
     let theme = &state.theme;
-    let room_name = state.active_room.as_deref().unwrap_or("-");
-    let mut lines = vec![
-        Line::from(vec![
-            Span::raw(" "),
-            Span::styled(format!(" {} ", t!("app.brand")), theme.pill_style()),
-            Span::raw(" "),
-            Span::styled(
-                room_name,
-                Style::default().fg(theme.text).add_modifier(Modifier::BOLD),
-            ),
-        ]),
-        Line::default(),
-        Line::from(Span::styled(
-            format!(
-                " {} ({})",
-                t!("room.participants"),
-                state.participants.len()
-            ),
-            theme.title_style(state.room_focus == RoomFocus::Controls),
-        )),
-    ];
 
-    for p in &state.participants {
-        lines.push(format_participant_line(p, theme));
-    }
-
-    frame.render_widget(Paragraph::new(lines), area);
-}
-
-fn format_participant_line<'a>(p: &kerm_meet_rt::Participant, theme: &kerm_tui::Theme) -> Line<'a> {
-    let mic = if p.media.audio_muted { "🔇" } else { "🎤" };
-    let cam = if p.media.video_muted { "·" } else { "📷" };
-    let hand = if p.media.raised_hand { " ✋" } else { "" };
-    let you = if p.is_self {
-        format!(" {}", t!("room.you_tag"))
-    } else {
-        String::new()
-    };
-    let role = if p.role.as_deref() == Some("moderator") {
-        format!(" [{}]", t!("room.mod_tag"))
-    } else {
-        String::new()
-    };
-    Line::from(vec![
-        Span::raw(format!(" {mic}{cam} ")),
-        Span::styled(
-            p.nick.clone(),
-            Style::default().fg(theme.nick_color(&p.nick)),
-        ),
-        Span::styled(you, Style::default().fg(theme.text_muted)),
-        Span::styled(role, Style::default().fg(theme.accent_secondary)),
-        Span::raw(hand),
-    ])
-}
-
-fn draw_main(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let [stage_area, mid_rule, chat_area, composer_rule, composer] = Layout::vertical([
-        Constraint::Length(6),
-        Constraint::Length(1),
-        Constraint::Fill(1),
-        Constraint::Length(1),
-        Constraint::Length(1),
-    ])
-    .areas(area);
-
-    draw_stage(frame, stage_area, state);
-    draw_horizontal_rule(frame, mid_rule, state.theme.divider, '─');
-    draw_chat(frame, chat_area, state);
-
-    let chat_focused = state.room_focus == RoomFocus::Chat;
-    let (rule_color, rule_ch) = if chat_focused {
-        (state.theme.border_active, '━')
-    } else {
-        (state.theme.divider, '─')
-    };
-    draw_horizontal_rule(frame, composer_rule, rule_color, rule_ch);
-    draw_composer(frame, composer, state, chat_focused);
-}
-
-fn draw_stage(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let theme = &state.theme;
-    let stage_status = state.jingle_offer.as_ref().map_or_else(
+    let room_name = state
+        .active_room
+        .as_deref()
+        .map_or_else(|| "…".to_owned(), sanitize_terminal_text);
+    let jingle_info = state.jingle_offer.as_ref().map_or_else(
         || t!("room.stage_waiting").into_owned(),
         |offer| {
             let codecs = offer
                 .contents
                 .iter()
-                .flat_map(|c| c.codecs.iter().cloned())
+                .flat_map(|c| c.codecs.iter().map(|s| sanitize_terminal_text(s)))
                 .collect::<Vec<_>>()
                 .join(", ");
-            t!("room.stage_jingle_ready", sid = offer.sid, codecs = codecs).into_owned()
+            let sid = sanitize_terminal_text(&offer.sid);
+            t!("room.stage_jingle_ready", sid = sid, codecs = codecs).into_owned()
         },
     );
 
-    let mut lines = vec![
-        Line::from(Span::styled(
-            format!(" {}", t!("room.stage_title")),
-            theme.title_style(state.room_focus == RoomFocus::Controls),
-        )),
-        Line::default(),
-        Line::from(Span::styled(
-            format!(" {stage_status}"),
-            Style::default().fg(theme.accent_secondary),
-        )),
-    ];
-    if let Some(banner) = &state.banner {
-        lines.push(Line::default());
-        lines.push(Line::from(Span::styled(
-            format!(" {banner}"),
-            Style::default().fg(theme.error),
-        )));
-    }
-    frame.render_widget(Paragraph::new(lines), area);
+    let left = format!("  # {room_name}");
+    let left_w = Span::raw(&left).width();
+    let info_budget = usize::from(rows[0].width).saturating_sub(left_w + 4);
+    let trimmed_info = truncate_to_width(&jingle_info, info_budget);
+
+    let line = Line::from(vec![
+        Span::styled(
+            left,
+            Style::default().fg(theme.text).add_modifier(Modifier::BOLD),
+        ),
+        Span::raw("   "),
+        Span::styled(trimmed_info, Style::default().fg(theme.text_muted)),
+    ]);
+    frame.render_widget(Clear, area);
+    frame.render_widget(Paragraph::new(line), rows[0]);
+    render_horizontal_divider(frame, rows[1], theme, false);
 }
 
-fn draw_chat(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
+fn render_chat_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let theme = &state.theme;
-    let mut lines = vec![Line::from(Span::styled(
-        format!(" {}", t!("room.chat_title")),
-        theme.title_style(state.room_focus == RoomFocus::Chat),
-    ))];
-
     if state.messages.is_empty() {
-        lines.push(Line::from(Span::styled(
-            format!(" {}", t!("room.chat_empty")),
-            Style::default().fg(theme.text_muted),
-        )));
-    } else {
-        let visible = usize::from(area.height.saturating_sub(1));
-        let start = state.messages.len().saturating_sub(visible);
-        for msg in &state.messages[start..] {
+        let empty = Paragraph::new(vec![
+            Line::raw(""),
+            Line::from(Span::styled(
+                format!("  {}", t!("room.chat_empty")),
+                Style::default().fg(theme.text_muted),
+            )),
+        ]);
+        frame.render_widget(empty, area);
+        return;
+    }
+
+    let mut lines = Vec::new();
+    for msg in &state.messages {
+        let nick = sanitize_terminal_text(&msg.sender_nick);
+        let ts = format_hhmm(msg.timestamp_ms);
+        let body = sanitize_multiline_text(&msg.body);
+        lines.push(Line::from(vec![
+            Span::styled("  ▎ ", Style::default().fg(theme.divider)),
+            Span::styled(
+                nick.clone(),
+                Style::default()
+                    .fg(theme.nick_color(&nick))
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(format!("  {ts}"), Style::default().fg(theme.text_muted)),
+        ]));
+        for body_line in body.lines() {
             lines.push(Line::from(vec![
-                Span::styled(
-                    format!(" ▎ {} ", msg.sender_nick),
-                    Style::default()
-                        .fg(theme.nick_color(&msg.sender_nick))
-                        .add_modifier(Modifier::BOLD),
-                ),
-                Span::styled(msg.body.clone(), Style::default().fg(theme.text)),
+                Span::styled("  ▎ ", Style::default().fg(theme.divider)),
+                Span::styled(body_line.to_owned(), Style::default().fg(theme.text)),
             ]));
         }
+        lines.push(Line::default());
     }
-    frame.render_widget(Paragraph::new(lines), area);
+
+    let total = u16::try_from(lines.len()).unwrap_or(u16::MAX);
+    let max_scroll = total.saturating_sub(area.height);
+    let scroll_y = max_scroll.saturating_sub(state.chat_scroll_offset.min(max_scroll));
+
+    let para = Paragraph::new(lines)
+        .wrap(Wrap { trim: false })
+        .scroll((scroll_y, 0));
+    frame.render_widget(para, area);
 }
 
-fn draw_composer(frame: &mut Frame<'_>, area: Rect, state: &AppState, focused: bool) {
-    let theme = &state.theme;
-    let line = if state.chat_input.is_empty() && !focused {
-        Span::styled(
-            format!(" {}", t!("room.chat_placeholder")),
-            Style::default().fg(theme.text_muted),
-        )
-    } else if focused {
-        Span::styled(
-            format!(" {}▎", state.chat_input),
-            Style::default().fg(theme.text),
-        )
-    } else {
-        Span::styled(
-            format!(" {}", state.chat_input),
-            Style::default().fg(theme.text),
-        )
+fn render_transient_banner(
+    frame: &mut Frame<'_>,
+    stream_area: Rect,
+    slot_area: Rect,
+    state: &AppState,
+) {
+    let Some(banner) = &state.banner else {
+        return;
     };
-    frame.render_widget(Paragraph::new(Line::from(line)), area);
-}
-
-fn draw_vertical_divider(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let focused = state.room_focus == RoomFocus::Controls;
-    let (glyph, color) = if focused {
-        ("┃", state.theme.border_active)
-    } else {
-        ("│", state.theme.divider)
-    };
-    let lines: Vec<Line<'_>> = (0..area.height)
-        .map(|_| Line::from(Span::styled(glyph, Style::default().fg(color))))
-        .collect();
-    frame.render_widget(Paragraph::new(lines), area);
-}
-
-fn draw_horizontal_rule(frame: &mut Frame<'_>, area: Rect, color: ratatui::style::Color, ch: char) {
-    let rule: String = std::iter::repeat_n(ch, usize::from(area.width)).collect();
-    frame.render_widget(Paragraph::new(rule).style(Style::default().fg(color)), area);
-}
-
-fn draw_status_strip(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let theme = &state.theme;
-    let (conn_glyph, conn_label, conn_color) = connection_badge(state);
-    let mic = if state.local_media.audio_muted {
-        t!("status.mic_muted")
-    } else {
-        t!("status.mic_live")
-    };
-    let cam = if state.local_media.video_muted {
-        t!("status.cam_off")
-    } else {
-        t!("status.cam_on")
-    };
-    let sep = Span::styled("  •  ", Style::default().fg(theme.divider));
-    let mut spans = vec![
-        Span::styled(
-            format!(" {conn_glyph} {conn_label}"),
-            Style::default().fg(conn_color),
-        ),
-        sep.clone(),
-        Span::styled(mic.into_owned(), Style::default().fg(theme.text)),
-        sep.clone(),
-        Span::styled(cam.into_owned(), Style::default().fg(theme.text)),
-    ];
-    if state.local_media.raised_hand {
-        spans.push(sep);
-        spans.push(Span::styled(
-            format!("✋ {}", t!("status.hand_up")),
-            Style::default().fg(theme.accent),
-        ));
+    if state.overlay != Overlay::None {
+        return;
     }
-    frame.render_widget(Paragraph::new(Line::from(spans)), area);
-}
-
-fn connection_badge(state: &AppState) -> (&'static str, String, ratatui::style::Color) {
-    match state.connection {
-        ConnectionState::Connected => (
-            "●",
-            t!("status.connected").into_owned(),
-            state.theme.status_online,
-        ),
-        ConnectionState::Connecting => (
-            SPINNER[state.spinner_frame % SPINNER.len()],
-            t!("status.connecting").into_owned(),
-            state.theme.status_away,
-        ),
-        ConnectionState::Disconnected => (
-            "○",
-            t!("status.disconnected").into_owned(),
-            state.theme.status_offline,
-        ),
-    }
-}
-
-fn draw_help_bar(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let text = match state.room_focus {
-        RoomFocus::Controls => t!("room.help_controls"),
-        RoomFocus::Chat => t!("room.help_chat"),
-    };
-    frame.render_widget(
-        Paragraph::new(format!(" {text}")).style(Style::default().fg(state.theme.text_muted)),
-        area,
+    let dismiss = format!("[{}]", t!("error.dismiss"));
+    let bottom = slot_area.y.saturating_add(slot_area.height);
+    render_banner_toast(
+        frame,
+        (stream_area, slot_area, bottom),
+        BannerKind::Error,
+        (banner, &dismiss),
+        &state.theme,
     );
+}
+
+fn render_composer(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
+    let focused = state.room_focus == RoomFocus::Chat && state.overlay == Overlay::None;
+    let _ = render_open_composer(frame, area, focused, &state.composer, &state.theme);
 }

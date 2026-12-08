@@ -1,8 +1,9 @@
 //! Async XMPP-over-WebSocket signaling session managing handshake, presence, chat, and Jingle.
 
 mod handshake;
+mod state;
 
-use std::{collections::HashMap, time::Duration};
+use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use tokio::sync::mpsc;
@@ -12,18 +13,17 @@ use tokio_tungstenite::{
 };
 use tracing::{debug, info, warn};
 
+use self::state::SessionState;
 use crate::{
-    DisplayName, EndpointId, MeetCommand, MeetEvent, MeetRtError, Participant, RoomMessage,
-    RoomName,
+    DisplayName, EndpointId, MeetCommand, MeetEvent, MeetRtError, RoomName,
     event::ConnectionState,
     validation::{
         DEFAULT_FOCUS_JID, DEFAULT_MUC_DOMAIN, DEFAULT_WS_BASE, DEFAULT_XMPP_DOMAIN,
         build_xmpp_ws_url,
     },
     xml::{
-        IncomingStanza, LocalPresence, PresenceStanza, build_disco_info_result,
-        build_groupchat_message, build_muc_leave, build_muc_presence, build_ping_result,
-        build_stream_close, parse_stanza,
+        IncomingStanza, LocalPresence, build_disco_info_result, build_groupchat_message,
+        build_muc_leave, build_muc_presence, build_ping_result, build_stream_close, parse_stanza,
     },
 };
 
@@ -80,8 +80,6 @@ type WsStream =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
 /// Connects to a room via RFC 7395 XMPP-over-WebSocket and pumps events until disconnected.
-///
-/// Emits [`MeetEvent`]s on `event_tx` and consumes [`MeetCommand`]s from `cmd_rx`.
 pub async fn run_session(
     config: MeetSessionConfig,
     event_tx: mpsc::Sender<MeetEvent>,
@@ -222,7 +220,7 @@ async fn send_local_presence(
     send_text(ws, &stanza).await
 }
 
-pub(super) async fn handle_stanza(
+async fn handle_stanza(
     ws: &mut WsStream,
     event_tx: &mpsc::Sender<MeetEvent>,
     state: &mut SessionState,
@@ -265,81 +263,4 @@ pub(super) async fn send_text(ws: &mut WsStream, xml: &str) -> Result<(), MeetRt
     ws.send(Message::Text(xml.to_owned().into()))
         .await
         .map_err(|err| MeetRtError::WebSocket(err.to_string()))
-}
-
-pub(super) struct SessionState {
-    local_endpoint_id: String,
-    local_presence: LocalPresence,
-    participants: HashMap<String, Participant>,
-}
-
-impl SessionState {
-    pub(super) fn new(config: &MeetSessionConfig) -> Self {
-        Self {
-            local_endpoint_id: config.endpoint_id.as_str().to_owned(),
-            local_presence: LocalPresence::default(),
-            participants: HashMap::new(),
-        }
-    }
-
-    fn apply_presence(&mut self, stanza: PresenceStanza) -> Option<MeetEvent> {
-        let (_, resource) = stanza.from.rsplit_once('/')?;
-        if resource.is_empty() || resource == "focus" {
-            return None;
-        }
-        if stanza.presence_type.as_deref() == Some("unavailable") {
-            self.participants.remove(resource);
-            return Some(MeetEvent::ParticipantLeft {
-                endpoint_id: resource.to_owned(),
-            });
-        }
-
-        let is_self = resource == self.local_endpoint_id;
-        let entry = self
-            .participants
-            .entry(resource.to_owned())
-            .or_insert_with(|| Participant {
-                endpoint_id: resource.to_owned(),
-                nick: resource.to_owned(),
-                media: crate::MediaFlags::default(),
-                role: None,
-                is_self,
-            });
-        if let Some(nick) = stanza.nick {
-            entry.nick = nick;
-        }
-        if let Some(audio) = stanza.audio_muted {
-            entry.media.audio_muted = audio;
-        }
-        if let Some(video) = stanza.video_muted {
-            entry.media.video_muted = video;
-        }
-        if let Some(hand) = stanza.raised_hand {
-            entry.media.raised_hand = hand;
-        }
-        if let Some(role) = stanza.role {
-            entry.role = Some(role);
-        }
-        Some(MeetEvent::ParticipantUpserted(entry.clone()))
-    }
-
-    fn build_chat_event(&self, from: &str, body: String) -> MeetEvent {
-        let sender_id = from.rsplit_once('/').map_or(from, |(_, r)| r).to_owned();
-        let sender_nick = self
-            .participants
-            .get(&sender_id)
-            .map_or_else(|| sender_id.clone(), |p| p.nick.clone());
-        let timestamp_ms = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .ok()
-            .and_then(|d| i64::try_from(d.as_millis()).ok())
-            .unwrap_or(0);
-        MeetEvent::MessageReceived(RoomMessage {
-            is_self: sender_id == self.local_endpoint_id,
-            sender_id,
-            sender_nick,
-            body,
-            timestamp_ms,
-        })
-    }
 }

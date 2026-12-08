@@ -1,14 +1,18 @@
-//! Pure TEA application state for `kerm-meet`.
+//! Pure TEA application state, overlays, composer, and mouse layout regions for `kerm-meet`.
+
+use std::cell::Cell;
 
 use kerm_meet_rt::{ConnectionState, JingleOffer, MediaFlags, Participant, RoomMessage};
-use kerm_tui::{Theme, ThemePreset};
+use kerm_tui::{Theme, ThemePickerState, ThemePreset};
+use ratatui::layout::Rect;
+use ratatui_textarea::TextArea;
 
 /// Active top-level screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Screen {
     /// Pre-call lobby for entering or picking a room.
     Lobby,
-    /// Active room with live participants, stage, and room chat.
+    /// Active room with live participants, header, and room chat.
     Room,
 }
 
@@ -26,20 +30,47 @@ pub(crate) enum LobbyField {
 /// Focused pane inside the active Room screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RoomFocus {
-    /// Room controls & participant list (`m`, `v`, `h`, `l`).
+    /// Room controls & participant sidebar (`m`, `v`, `h`, `l`).
     Controls,
-    /// In-room text chat composer.
+    /// In-room text chat composer (`ratatui-textarea`).
     Chat,
 }
 
-/// Complete immutable-renderable state of `kerm-meet`.
+/// Active centered modal overlay (identical pattern to `kerm-chat`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Overlay {
+    /// No modal overlay open.
+    None,
+    /// Centered scrollable `/help` / `/?` modal.
+    Help { scroll: u16 },
+    /// Interactive `/theme` live-preview modal (reverts to `original` on `Esc`).
+    ThemePicker(ThemePickerState),
+}
+
+/// Recorded screen regions updated during `ui::draw` for mouse hit-testing and VT100 tail-clearing.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct LayoutRegions {
+    pub(crate) sidebar: Rect,
+    pub(crate) chat_area: Rect,
+    pub(crate) composer: Rect,
+    pub(crate) overlay_modal: Rect,
+    pub(crate) help_max_scroll: u16,
+    pub(crate) modal_cancel_btn: Rect,
+    pub(crate) theme_list: Rect,
+    pub(crate) lobby_recent: Rect,
+}
+
+/// Complete renderable state of `kerm-meet`.
 #[derive(Debug)]
 pub(crate) struct AppState {
     pub(crate) screen: Screen,
+    pub(crate) overlay: Overlay,
     pub(crate) theme_preset: ThemePreset,
     pub(crate) no_color: bool,
     pub(crate) theme: Theme,
     pub(crate) should_quit: bool,
+    pub(crate) session_generation: u64,
+    pub(crate) layout: Cell<LayoutRegions>,
 
     // Lobby fields
     pub(crate) lobby_field: LobbyField,
@@ -55,10 +86,11 @@ pub(crate) struct AppState {
     pub(crate) local_media: MediaFlags,
     pub(crate) participants: Vec<Participant>,
     pub(crate) messages: Vec<RoomMessage>,
-    pub(crate) chat_input: String,
+    pub(crate) composer: TextArea<'static>,
+    pub(crate) chat_scroll_offset: u16,
     pub(crate) jingle_offer: Option<JingleOffer>,
 
-    // Transient status / error banner
+    // Transient error toast & spinner
     pub(crate) banner: Option<String>,
     pub(crate) spinner_frame: usize,
 }
@@ -68,12 +100,17 @@ impl AppState {
     #[must_use]
     pub(crate) fn new(preset: ThemePreset, nick: String, recent_rooms: Vec<String>) -> Self {
         let no_color = Theme::env_no_color();
+        let theme = Theme::resolve(preset, no_color);
+        let composer = fresh_composer(&theme);
         Self {
             screen: Screen::Lobby,
+            overlay: Overlay::None,
             theme_preset: preset,
             no_color,
-            theme: Theme::resolve(preset, no_color),
+            theme,
             should_quit: false,
+            session_generation: 0,
+            layout: Cell::new(LayoutRegions::default()),
             lobby_field: LobbyField::Room,
             room_input: String::new(),
             nick_input: nick,
@@ -85,7 +122,8 @@ impl AppState {
             local_media: MediaFlags::default(),
             participants: Vec::new(),
             messages: Vec::new(),
-            chat_input: String::new(),
+            composer,
+            chat_scroll_offset: 0,
             jingle_offer: None,
             banner: None,
             spinner_frame: 0,
@@ -99,9 +137,27 @@ impl AppState {
     }
 
     /// Applies a theme preset while preserving `NO_COLOR`.
-    pub(crate) const fn set_theme(&mut self, preset: ThemePreset) {
+    pub(crate) fn set_theme(&mut self, preset: ThemePreset) {
         self.theme_preset = preset;
         self.theme = Theme::resolve(preset, self.no_color);
+        self.composer
+            .set_placeholder_style(ratatui::style::Style::default().fg(self.theme.text_muted));
+    }
+
+    /// Opens the interactive `/theme` live-preview picker modal.
+    pub(crate) fn open_theme_picker(&mut self) {
+        self.overlay = Overlay::ThemePicker(ThemePickerState::open(self.theme_preset));
+    }
+
+    /// Returns the composer's current text joined with newlines.
+    #[must_use]
+    pub(crate) fn composer_text(&self) -> String {
+        self.composer.lines().join("\n")
+    }
+
+    /// Replaces the composer with a fresh empty [`TextArea`].
+    pub(crate) fn clear_composer(&mut self) {
+        self.composer = fresh_composer(&self.theme);
     }
 
     /// Inserts or updates a participant, keeping self first and others sorted by nick.
@@ -127,16 +183,27 @@ impl AppState {
         self.participants.retain(|p| p.endpoint_id != endpoint_id);
     }
 
-    /// Resets room-scoped state when leaving back to the lobby.
+    /// Resets room-scoped state and bumps `session_generation` to fence stale async events.
     pub(crate) fn reset_room(&mut self) {
+        self.session_generation = self.session_generation.wrapping_add(1);
         self.screen = Screen::Lobby;
+        self.overlay = Overlay::None;
         self.room_focus = RoomFocus::Controls;
         self.active_room = None;
         self.connection = ConnectionState::Disconnected;
         self.local_media = MediaFlags::default();
         self.participants.clear();
         self.messages.clear();
-        self.chat_input.clear();
+        self.clear_composer();
+        self.chat_scroll_offset = 0;
         self.jingle_offer = None;
     }
+}
+
+fn fresh_composer(theme: &Theme) -> TextArea<'static> {
+    let mut ta = TextArea::default();
+    ta.set_cursor_line_style(ratatui::style::Style::default());
+    ta.set_placeholder_text(rust_i18n::t!("room.chat_placeholder").into_owned());
+    ta.set_placeholder_style(ratatui::style::Style::default().fg(theme.text_muted));
+    ta
 }

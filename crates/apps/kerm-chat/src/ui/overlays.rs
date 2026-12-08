@@ -1,13 +1,13 @@
 //! Centered Charm-styled modal overlays (`/help` and `Ctrl+K` Quick Switcher).
 
 use kerm_chat_api::models::channel::ChannelType;
-use kerm_tui::{Theme, ThemePreset};
+use kerm_tui::{HelpModalLabels, HelpSection, Theme, ThemePreset};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, BorderType, Borders, Clear, Padding, Paragraph, Wrap},
+    widgets::{Block, BorderType, Borders, Clear, Padding, Paragraph},
 };
 use rust_i18n::t;
 
@@ -43,109 +43,67 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
 }
 
 fn render_help_modal(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let theme = &state.theme;
-    let modal = centered_rect(area, 76, 22);
-    let mut regions = state.layout.get();
-    regions.overlay_modal = modal;
-    state.layout.set(regions);
-    frame.render_widget(Clear, modal);
-
-    let title = format!(" {} ", t!("help_modal.title"));
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(theme.border_style(true))
-        .padding(Padding::new(2, 2, 0, 0))
-        .title(Span::styled(title, theme.title_style(true)));
-    let inner = block.inner(modal);
-    frame.render_widget(block, modal);
-
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Min(4), Constraint::Length(1)])
-        .split(inner);
-
-    let lines = build_help_lines(theme);
-    let body = Paragraph::new(lines).wrap(Wrap { trim: false });
-    let total_rows = u16::try_from(body.line_count(chunks[0].width)).unwrap_or(u16::MAX);
-    let max_scroll = total_rows.saturating_sub(chunks[0].height);
-    let mut regions = state.layout.get();
-    regions.help_max_scroll = max_scroll;
-    state.layout.set(regions);
-
-    let scroll = state.help_scroll.min(max_scroll);
-    frame.render_widget(body.scroll((scroll, 0)), chunks[0]);
-
+    let keys_heading = t!("help_modal.keys_section");
+    let cmds_heading = t!("help_modal.commands_section");
+    let sections = [
+        HelpSection {
+            heading: &keys_heading,
+            rows: help_keybinding_rows(),
+        },
+        HelpSection {
+            heading: &cmds_heading,
+            rows: help_command_rows(),
+        },
+    ];
+    let title = t!("help_modal.title");
+    let scroll = t!("help.scroll");
     let close = t!("help_modal.close");
-    let scroll_lbl = t!("help.scroll");
-    if max_scroll > 0 {
-        render_modal_footer(
-            frame,
-            chunks[1],
-            &[("↑/↓", &scroll_lbl), ("Esc", &close), ("↵", &close)],
-            state,
-        );
-    } else {
-        render_modal_footer(frame, chunks[1], &[("Esc", &close), ("↵", &close)], state);
-    }
+    let labels = HelpModalLabels {
+        title: &title,
+        scroll: &scroll,
+        close: &close,
+    };
+    let layout = kerm_tui::render_help_modal(
+        frame,
+        area,
+        (&sections, state.help_scroll),
+        &labels,
+        &state.theme,
+    );
+    let mut regions = state.layout.get();
+    regions.overlay_modal = layout.modal;
+    regions.help_max_scroll = layout.max_scroll;
+    regions.modal_cancel_btn = layout.cancel_btn.unwrap_or_default();
+    state.layout.set(regions);
 }
 
-fn build_help_lines(theme: &Theme) -> Vec<Line<'static>> {
-    let mut lines = help_keybinding_lines(theme);
-    lines.push(Line::raw(""));
-    lines.extend(help_command_lines(theme));
-    lines
-}
-
-fn help_keybinding_lines(theme: &Theme) -> Vec<Line<'static>> {
-    let title = t!("help_modal.keys_section");
-    let rows = [
+fn help_keybinding_rows() -> Vec<(String, String)> {
+    [
         ("Ctrl+K", t!("help_modal.key_switcher")),
         ("Tab · h/l", t!("help_modal.key_focus")),
         ("Alt+↑ / Alt+↓", t!("help_modal.key_channels")),
         ("Shift+↵ / Ctrl+J", t!("help_modal.key_newline")),
         ("↵/t · e/d/r", t!("help_modal.key_messages")),
         ("Esc / Ctrl+C", t!("help_modal.key_esc")),
-    ];
-    let mut lines = vec![section_heading(&title, theme)];
-    lines.extend(rows.iter().map(|(lhs, rhs)| help_row(lhs, rhs, theme)));
-    lines
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_owned(), v.into_owned()))
+    .collect()
 }
 
-fn help_command_lines(theme: &Theme) -> Vec<Line<'static>> {
-    let title = t!("help_modal.commands_section");
+fn help_command_rows() -> Vec<(String, String)> {
     let available = ThemePreset::available_names();
-    let mut lines = vec![section_heading(&title, theme)];
-    lines.extend(COMMAND_SPECS.iter().map(|spec| {
-        let desc = if spec.name == "theme" {
-            t!(spec.help_key, available = available.as_str())
-        } else {
-            t!(spec.help_key)
-        };
-        help_row(spec.usage, &desc, theme)
-    }));
-    lines
-}
-
-fn section_heading(title: &str, theme: &Theme) -> Line<'static> {
-    Line::from(Span::styled(
-        title.to_owned(),
-        Style::default()
-            .fg(theme.accent)
-            .add_modifier(Modifier::BOLD),
-    ))
-}
-
-fn help_row(lhs: &str, rhs: &str, theme: &Theme) -> Line<'static> {
-    Line::from(vec![
-        Span::styled(
-            format!("{lhs:<19}"),
-            Style::default()
-                .fg(theme.accent_secondary)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(rhs.to_owned(), Style::default().fg(theme.text)),
-    ])
+    COMMAND_SPECS
+        .iter()
+        .map(|spec| {
+            let desc = if spec.name == "theme" {
+                t!(spec.help_key, available = available.as_str())
+            } else {
+                t!(spec.help_key)
+            };
+            (spec.usage.to_owned(), desc.into_owned())
+        })
+        .collect()
 }
 
 fn render_quick_switcher(
@@ -325,10 +283,4 @@ fn build_switcher_badge(badge: UnreadBadge, theme: &Theme) -> Span<'static> {
     Span::styled(label, style)
 }
 
-pub(super) fn centered_rect(area: Rect, max_width: u16, max_height: u16) -> Rect {
-    let width = max_width.min(area.width.saturating_sub(4)).max(20);
-    let height = max_height.min(area.height.saturating_sub(2)).max(8);
-    let x = area.x + area.width.saturating_sub(width) / 2;
-    let y = area.y + area.height.saturating_sub(height) / 2;
-    Rect::new(x, y, width.min(area.width), height.min(area.height))
-}
+pub(super) use kerm_tui::centered_rect;

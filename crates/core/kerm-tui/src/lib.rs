@@ -1,17 +1,41 @@
-//! Shared Charm-inspired TUI primitives for the `kerm` suite.
+//! Shared Charm-inspired TUI primitives and single-responsibility UI components for `kerm`.
 //!
 //! Strictly locale-agnostic: each binary crate owns its own `locales/{en,fr}.toml` translations.
 
+pub mod components;
 pub mod i18n;
 pub mod logging;
 pub mod terminal;
+pub mod text;
 pub mod theme;
 
+pub use components::{
+    composer::render_open_composer,
+    dividers::{render_horizontal_divider, render_vertical_divider, spinner_glyph},
+    help_bar::{build_help_bar_line, build_responsive_help_bar, modal_footer_esc_rect},
+    help_modal::{HelpModalLabels, HelpModalLayout, HelpSection, render_help_modal},
+    input_box::{InputBoxProps, render_input_box},
+    modal::{ModalFrame, centered_rect, render_modal_frame},
+    shell::{
+        MIN_TERMINAL_HEIGHT, MIN_TERMINAL_WIDTH, ShellLayout, render_app_shell,
+        render_brand_header, render_too_small,
+    },
+    theme_picker::{
+        ThemePickerLabels, ThemePickerLayout, ThemePickerOutcome, ThemePickerState,
+        render_theme_picker_modal, theme_picker_row_line,
+    },
+    toast::{BannerKind, render_banner_toast},
+};
 pub use i18n::{
     FALLBACK_LOCALE, SUPPORTED_LOCALES, detect_locale, extract_toml_keys, normalize_locale,
 };
 pub use terminal::{
-    SplitRowReanchor, TerminalSession, collect_rect_line_tails, collect_split_reanchors,
-    flush_line_tails, flush_split_reanchors, normalize_altgr_key,
+    SplitRowReanchor, TerminalEvent, TerminalSession, collect_rect_line_tails,
+    collect_split_reanchors, flush_line_tails, flush_split_reanchors, map_terminal_event,
+    normalize_altgr_key,
+};
+pub use text::{
+    format_date, format_hhmm, init_local_offset, sanitize_multiline_text, sanitize_terminal_text,
+    truncate_to_width,
 };
 pub use theme::{Theme, ThemePreset};

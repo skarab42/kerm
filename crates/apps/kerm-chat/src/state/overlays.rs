@@ -1,7 +1,7 @@
 //! Modal overlay, picker, confirmation, and media preview state types.
 
 use kerm_chat_api::models::user::PresenceState;
-use kerm_tui::ThemePreset;
+pub(crate) use kerm_tui::ThemePickerState;
 use uuid::Uuid;
 
 use crate::attachments::RgbaFrame;
@@ -100,28 +100,6 @@ impl StatusPickerState {
             .and_then(|cur| PresenceState::STANDARD.iter().position(|s| s == cur))
             .unwrap_or(0);
         Self { selected }
-    }
-}
-
-/// Interactive state for the `/theme` modal picker with live preview and revert on cancel.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct ThemePickerState {
-    pub(crate) original: ThemePreset,
-    pub(crate) selected: usize,
-}
-
-impl ThemePickerState {
-    /// Opens the picker highlighting `current` and remembering it for cancel/revert.
-    #[must_use]
-    pub(crate) fn open(current: ThemePreset) -> Self {
-        let selected = ThemePreset::ALL
-            .iter()
-            .position(|preset| *preset == current)
-            .unwrap_or(0);
-        Self {
-            original: current,
-            selected,
-        }
     }
 }
 

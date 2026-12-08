@@ -19,6 +19,7 @@ kerm-core.workspace = true
 kerm-meet-rt.workspace = true
 kerm-tui.workspace = true
 ratatui.workspace = true
+ratatui-textarea.workspace = true
 rust-i18n.workspace = true
 serde.workspace = true
 tokio.workspace = true

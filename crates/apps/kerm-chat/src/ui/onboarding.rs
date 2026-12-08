@@ -27,7 +27,7 @@ pub(crate) fn render(
         .constraints([Constraint::Min(14), Constraint::Length(1)])
         .split(area);
 
-    let card_area = centered_rect(vertical[0], 78, 17);
+    let card_area = kerm_tui::centered_rect(vertical[0], 78, 17);
     render_card(frame, card_area, onboarding, theme);
 
     let connect = t!("onboarding.help_connect");
@@ -101,30 +101,16 @@ fn render_token_input(
     onboarding: &OnboardingState,
     theme: &Theme,
 ) {
-    let input_block = Block::default()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(theme.border_style(!onboarding.verifying))
-        .title(Span::styled(
-            format!(" {} ", t!("onboarding.input_label")),
-            Style::default().fg(theme.text_muted),
-        ));
-
-    let line = if onboarding.token_input.is_empty() {
-        Line::from(Span::styled(
-            format!(" {}", t!("onboarding.input_placeholder")),
-            Style::default().fg(theme.text_muted),
-        ))
-    } else {
-        let masked = "•".repeat(onboarding.token_input.chars().count());
-        Line::from(vec![
-            Span::raw(" "),
-            Span::styled(masked, Style::default().fg(theme.accent)),
-            Span::styled("▌", Style::default().fg(theme.accent_secondary)),
-        ])
+    let label = t!("onboarding.input_label");
+    let placeholder = t!("onboarding.input_placeholder");
+    let props = kerm_tui::InputBoxProps {
+        label: &label,
+        value: &onboarding.token_input,
+        placeholder: &placeholder,
+        focused: !onboarding.verifying,
+        masked: true,
     };
-
-    frame.render_widget(Paragraph::new(line).block(input_block), area);
+    kerm_tui::render_input_box(frame, area, &props, theme);
 }
 
 fn render_save_toggle(
@@ -179,14 +165,6 @@ fn render_feedback(frame: &mut Frame<'_>, area: Rect, onboarding: &OnboardingSta
         ));
         frame.render_widget(Paragraph::new(line).wrap(Wrap { trim: false }), area);
     }
-}
-
-fn centered_rect(area: Rect, max_width: u16, max_height: u16) -> Rect {
-    let width = max_width.min(area.width);
-    let height = max_height.min(area.height);
-    let x = area.x + area.width.saturating_sub(width) / 2;
-    let y = area.y + area.height.saturating_sub(height) / 2;
-    Rect::new(x, y, width, height)
 }
 
 #[cfg(test)]

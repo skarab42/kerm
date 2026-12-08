@@ -1,0 +1,86 @@
+//! Room participant table and local presence state tracked inside a `kerm-meet-rt` session.
+
+use std::collections::HashMap;
+
+use super::MeetSessionConfig;
+use crate::{
+    MediaFlags, MeetEvent, Participant, RoomMessage,
+    xml::{LocalPresence, PresenceStanza},
+};
+
+pub(super) struct SessionState {
+    local_endpoint_id: String,
+    pub(super) local_presence: LocalPresence,
+    participants: HashMap<String, Participant>,
+}
+
+impl SessionState {
+    pub(super) fn new(config: &MeetSessionConfig) -> Self {
+        Self {
+            local_endpoint_id: config.endpoint_id.as_str().to_owned(),
+            local_presence: LocalPresence::default(),
+            participants: HashMap::new(),
+        }
+    }
+
+    pub(super) fn apply_presence(&mut self, stanza: PresenceStanza) -> Option<MeetEvent> {
+        let (_, resource) = stanza.from.rsplit_once('/')?;
+        if resource.is_empty() || resource == "focus" {
+            return None;
+        }
+        if stanza.presence_type.as_deref() == Some("unavailable") {
+            self.participants.remove(resource);
+            return Some(MeetEvent::ParticipantLeft {
+                endpoint_id: resource.to_owned(),
+            });
+        }
+
+        let is_self = resource == self.local_endpoint_id;
+        let entry = self
+            .participants
+            .entry(resource.to_owned())
+            .or_insert_with(|| Participant {
+                endpoint_id: resource.to_owned(),
+                nick: resource.to_owned(),
+                media: MediaFlags::default(),
+                role: None,
+                is_self,
+            });
+        if let Some(nick) = stanza.nick {
+            entry.nick = nick;
+        }
+        if let Some(audio) = stanza.audio_muted {
+            entry.media.audio_muted = audio;
+        }
+        if let Some(video) = stanza.video_muted {
+            entry.media.video_muted = video;
+        }
+        if let Some(hand) = stanza.raised_hand {
+            entry.media.raised_hand = hand;
+        }
+        if let Some(role) = stanza.role {
+            entry.role = Some(role);
+        }
+        Some(MeetEvent::ParticipantUpserted(entry.clone()))
+    }
+
+    pub(super) fn build_chat_event(&self, from: &str, body: String) -> MeetEvent {
+        let sender_id = from.rsplit_once('/').map_or(from, |(_, r)| r).to_owned();
+        let sender_nick = self
+            .participants
+            .get(&sender_id)
+            .map_or_else(|| sender_id.clone(), |p| p.nick.clone());
+        let timestamp_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .and_then(|d| i64::try_from(d.as_millis()).ok())
+            .unwrap_or(0);
+        MeetEvent::MessageReceived(RoomMessage {
+            is_self: sender_id == self.local_endpoint_id,
+            sender_id,
+            sender_nick,
+            body,
+            timestamp_ms,
+        })
+    }
+}

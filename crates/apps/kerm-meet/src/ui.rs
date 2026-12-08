@@ -1,47 +1,41 @@
-//! Pure Ratatui rendering for `kerm-meet` (Charm frameless aesthetic, zero hardcoded colors).
+//! Top-level Charm-inspired Ratatui rendering for `kerm-meet`.
 
 mod lobby;
+mod overlays;
 mod room;
+mod room_footer;
+mod room_sidebar;
 
-use ratatui::{
-    Frame,
-    layout::{Alignment, Constraint, Layout, Rect},
-    style::Style,
-    widgets::{Paragraph, Wrap},
-};
+use kerm_tui::{MIN_TERMINAL_HEIGHT, MIN_TERMINAL_WIDTH, render_too_small};
+use ratatui::Frame;
 use rust_i18n::t;
 
-use crate::state::{AppState, Screen};
+use crate::state::{AppState, LayoutRegions, Screen};
 
-const MIN_WIDTH: u16 = 60;
-const MIN_HEIGHT: u16 = 16;
-
-/// Renders the entire `kerm-meet` frame from [`AppState`].
+/// Renders the entire `kerm-meet` TUI frame from [`AppState`].
 pub(crate) fn draw(frame: &mut Frame<'_>, state: &AppState) {
+    state.layout.set(LayoutRegions::default());
     let area = frame.area();
-    if area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
-        draw_resize_notice(frame, area, state);
+    if area.width < MIN_TERMINAL_WIDTH || area.height < MIN_TERMINAL_HEIGHT {
+        let title = t!("app.too_small_title").into_owned();
+        let hint = t!(
+            "app.too_small_hint",
+            min_w = MIN_TERMINAL_WIDTH,
+            min_h = MIN_TERMINAL_HEIGHT,
+            width = area.width,
+            height = area.height,
+        )
+        .into_owned();
+        render_too_small(frame, area, &title, &hint, &state.theme);
         return;
     }
 
     match state.screen {
-        Screen::Lobby => lobby::draw(frame, area, state),
-        Screen::Room => room::draw(frame, area, state),
+        Screen::Lobby => lobby::render(frame, area, state),
+        Screen::Room => room::render(frame, area, state),
     }
-}
 
-fn draw_resize_notice(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let [_, mid, _] = Layout::vertical([
-        Constraint::Fill(1),
-        Constraint::Length(3),
-        Constraint::Fill(1),
-    ])
-    .areas(area);
-    let notice = Paragraph::new(t!("app.resize_notice").into_owned())
-        .alignment(Alignment::Center)
-        .wrap(Wrap { trim: true })
-        .style(Style::default().fg(state.theme.text_muted));
-    frame.render_widget(notice, mid);
+    overlays::render(frame, area, state);
 }
 
 #[cfg(test)]
@@ -51,7 +45,7 @@ mod tests {
     use ratatui::{Terminal, backend::TestBackend};
 
     use super::draw;
-    use crate::state::{AppState, Screen};
+    use crate::state::{AppState, Overlay, Screen};
 
     fn render_to_string(state: &AppState, width: u16, height: u16) -> String {
         let backend = TestBackend::new(width, height);
@@ -65,7 +59,7 @@ mod tests {
     }
 
     #[test]
-    fn renders_lobby_room_and_small_resize_notice() {
+    fn renders_lobby_room_modals_resize_guard_and_sanitizes_remote_text() {
         let mut state = AppState::new(
             ThemePreset::Charm,
             "Alice".to_owned(),
@@ -77,27 +71,75 @@ mod tests {
         let lobby = render_to_string(&state, 80, 24);
         assert!(lobby.contains("kerm-meet"));
         assert!(lobby.contains("standup-dev"));
+        assert!(lobby.contains("[↵]"));
 
         state.screen = Screen::Room;
         state.active_room = Some("standup-dev".to_owned());
         state.connection = ConnectionState::Connected;
         state.upsert_participant(Participant {
             endpoint_id: "me1234".to_owned(),
-            nick: "Alice".to_owned(),
-            media: MediaFlags::default(),
+            nick: "\x1b[31mAlice\x1b[0m".to_owned(),
+            media: MediaFlags {
+                audio_muted: false,
+                video_muted: false,
+                raised_hand: true,
+            },
             role: Some("moderator".to_owned()),
             is_self: true,
         });
         state.messages.push(RoomMessage {
             sender_id: "me1234".to_owned(),
-            sender_nick: "Alice".to_owned(),
-            body: "Hello live room!".to_owned(),
-            timestamp_ms: 0,
+            sender_nick: "\x1b[31mAlice\x1b[0m".to_owned(),
+            body: "\x1b[1mHello live room!\x1b[0m".to_owned(),
+            timestamp_ms: 1_765_026_000_000,
             is_self: true,
         });
+
         let room = render_to_string(&state, 80, 24);
         assert!(room.contains("standup-dev"));
         assert!(room.contains("Alice"));
         assert!(room.contains("Hello live room!"));
+        assert!(!room.contains('\x1b'));
+
+        state.open_theme_picker();
+        let theme_modal = render_to_string(&state, 80, 24);
+        assert!(theme_modal.contains("charm"));
+        assert!(theme_modal.contains("tokyo"));
+
+        state.overlay = Overlay::Help { scroll: 0 };
+        let help_modal = render_to_string(&state, 80, 24);
+        assert!(help_modal.contains("/theme"));
+    }
+
+    #[test]
+    fn vertical_divider_stays_ambient_and_only_active_horizontal_rule_highlights() {
+        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+        state.screen = Screen::Room;
+        state.active_room = Some("standup-dev".to_owned());
+        state.connection = ConnectionState::Connected;
+
+        for focus in [
+            crate::state::RoomFocus::Controls,
+            crate::state::RoomFocus::Chat,
+        ] {
+            state.room_focus = focus;
+            let backend = TestBackend::new(80, 24);
+            let mut terminal = Terminal::new(backend).unwrap_or_else(|_| unreachable!());
+            let _ = terminal.draw(|f| draw(f, &state));
+            let buf = terminal.backend().buffer();
+
+            // Vertical divider at x = 28 must ALWAYS be thin `│` in `theme.divider`.
+            for y in 0..19 {
+                assert_eq!(buf[(28, y)].symbol(), "│");
+                assert_eq!(buf[(28, y)].fg, state.theme.divider);
+            }
+            // Sidebar header horizontal rule at (0, 1) highlights ONLY on Controls focus.
+            let sidebar_rule_sym = if focus == crate::state::RoomFocus::Controls {
+                "━"
+            } else {
+                "─"
+            };
+            assert_eq!(buf[(0, 1)].symbol(), sidebar_rule_sym);
+        }
     }
 }

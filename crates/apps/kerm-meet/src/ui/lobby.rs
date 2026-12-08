@@ -1,126 +1,152 @@
-//! Pre-call Charm lobby screen for joining/creating a room or picking a recent room.
+//! Centered Charm-style lobby card (mirrors `kerm-chat/src/ui/onboarding.rs` geometry & aesthetics).
 
+use kerm_tui::{
+    InputBoxProps, build_help_bar_line, centered_rect, render_input_box as render_shared_input_box,
+    sanitize_terminal_text, truncate_to_width,
+};
 use ratatui::{
     Frame,
-    layout::{Constraint, Layout, Rect},
+    layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Paragraph},
+    widgets::{Block, BorderType, Borders, Paragraph, Wrap},
 };
 use rust_i18n::t;
 
 use crate::state::{AppState, LobbyField};
 
-pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let [_, center_row, footer] = Layout::vertical([
-        Constraint::Fill(1),
-        Constraint::Length(17),
-        Constraint::Length(2),
-    ])
-    .areas(area);
+/// Renders the centered Charm lobby screen into `area`.
+pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
+    let vertical = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Min(14), Constraint::Length(1)])
+        .split(area);
 
-    let card_width = area.width.min(68);
-    let [_, card, _] = Layout::horizontal([
-        Constraint::Fill(1),
-        Constraint::Length(card_width),
-        Constraint::Fill(1),
-    ])
-    .areas(center_row);
+    let card_area = centered_rect(vertical[0], 78, 20);
+    render_card(frame, card_area, state);
 
-    draw_card(frame, card, state);
-    draw_footer(frame, footer, state);
+    let join = t!("lobby.help_join");
+    let next = t!("lobby.help_next");
+    let random = t!("lobby.help_random");
+    let theme = t!("lobby.help_theme");
+    let quit = t!("lobby.help_quit");
+    let help = build_help_bar_line(
+        &[
+            ("↵", &join),
+            ("Tab", &next),
+            ("Ctrl+N", &random),
+            ("Ctrl+T", &theme),
+            ("Ctrl+C", &quit),
+        ],
+        &state.theme,
+    );
+    frame.render_widget(Paragraph::new(help), vertical[1]);
 }
 
-fn draw_card(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
+fn render_card(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let theme = &state.theme;
-    let [header, _, room_box, nick_box, _, recent, banner] = Layout::vertical([
-        Constraint::Length(2),
-        Constraint::Length(1),
-        Constraint::Length(3),
-        Constraint::Length(3),
-        Constraint::Length(1),
-        Constraint::Length(6),
-        Constraint::Length(1),
-    ])
-    .areas(area);
+    let outer = Block::default()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(theme.border_style(true))
+        .title(Span::styled(
+            format!(" {} ", t!("app.brand")),
+            theme.title_style(true),
+        ));
+    let inner = outer.inner(area);
+    frame.render_widget(outer, area);
 
-    let brand_line = Line::from(vec![
-        Span::styled(format!(" {} ", t!("app.brand")), theme.pill_style()),
-        Span::raw("  "),
-        Span::styled(
-            t!("lobby.title").into_owned(),
-            Style::default().fg(theme.text).add_modifier(Modifier::BOLD),
-        ),
-    ]);
-    let sub_line = Line::from(Span::styled(
-        t!("lobby.subtitle").into_owned(),
-        Style::default().fg(theme.text_muted),
-    ));
-    frame.render_widget(Paragraph::new(vec![brand_line, sub_line]), header);
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .horizontal_margin(2)
+        .vertical_margin(1)
+        .constraints([
+            Constraint::Length(2), // title + subtitle
+            Constraint::Length(1), // breathing space
+            Constraint::Length(3), // room input
+            Constraint::Length(3), // display name input
+            Constraint::Length(1), // breathing space
+            Constraint::Min(3),    // recent rooms
+            Constraint::Length(1), // inline error feedback slot
+        ])
+        .split(inner);
 
-    draw_input_box(
-        frame,
-        room_box,
-        &t!("lobby.room_label"),
-        LobbyField::Room,
-        state,
-    );
-    draw_input_box(
-        frame,
-        nick_box,
-        &t!("lobby.nick_label"),
-        LobbyField::Nick,
-        state,
-    );
-    draw_recent_rooms(frame, recent, state);
-
+    render_intro(frame, chunks[0], state);
+    render_input_box(frame, chunks[2], LobbyField::Room, state);
+    render_input_box(frame, chunks[3], LobbyField::Nick, state);
+    render_recent_rooms(frame, chunks[5], state);
     if let Some(err) = &state.banner {
-        frame.render_widget(
-            Paragraph::new(err.as_str()).style(Style::default().fg(theme.error)),
-            banner,
-        );
+        let safe = sanitize_terminal_text(err);
+        let line = Line::from(vec![
+            Span::styled(
+                "! ",
+                Style::default()
+                    .fg(theme.error)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(safe, Style::default().fg(theme.error)),
+        ]);
+        frame.render_widget(Paragraph::new(line), chunks[6]);
     }
 }
 
-fn draw_input_box(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    label: &str,
-    field: LobbyField,
-    state: &AppState,
-) {
+fn render_intro(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let theme = &state.theme;
-    let focused = state.lobby_field == field;
-    let value = match field {
-        LobbyField::Room => state.room_input.as_str(),
-        LobbyField::Nick => state.nick_input.as_str(),
-        LobbyField::Recent => "",
-    };
-    let display = if focused {
-        format!("{value}▎")
-    } else {
-        value.to_owned()
-    };
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_style(theme.border_style(focused))
-        .title(Span::styled(
-            format!(" {label} "),
-            theme.title_style(focused),
-        ));
-    let widget = Paragraph::new(display)
-        .style(Style::default().fg(theme.text))
-        .block(block);
-    frame.render_widget(widget, area);
+    let lines = vec![
+        Line::from(Span::styled(
+            t!("lobby.title").into_owned(),
+            Style::default().fg(theme.text).add_modifier(Modifier::BOLD),
+        )),
+        Line::from(Span::styled(
+            t!("lobby.subtitle").into_owned(),
+            Style::default().fg(theme.text_muted),
+        )),
+    ];
+    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), area);
 }
 
-fn draw_recent_rooms(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
+fn render_input_box(frame: &mut Frame<'_>, area: Rect, field: LobbyField, state: &AppState) {
+    let (label, value, placeholder) = match field {
+        LobbyField::Room => (
+            t!("lobby.room_label"),
+            state.room_input.as_str(),
+            Some(t!("lobby.room_placeholder")),
+        ),
+        LobbyField::Nick => (t!("lobby.nick_label"), state.nick_input.as_str(), None),
+        LobbyField::Recent => return,
+    };
+    let props = InputBoxProps {
+        label: &label,
+        value,
+        placeholder: placeholder.as_deref().unwrap_or(""),
+        focused: state.lobby_field == field,
+        masked: false,
+    };
+    render_shared_input_box(frame, area, &props, &state.theme);
+}
+
+fn render_recent_rooms(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let theme = &state.theme;
     let focused = state.lobby_field == LobbyField::Recent;
     let mut lines = vec![Line::from(Span::styled(
         t!("lobby.recent_title").into_owned(),
-        theme.title_style(focused),
+        Style::default()
+            .fg(if focused {
+                theme.accent
+            } else {
+                theme.text_muted
+            })
+            .add_modifier(Modifier::BOLD),
     ))];
+
+    let mut regions = state.layout.get();
+    regions.lobby_recent = Rect::new(
+        area.x,
+        area.y.saturating_add(1),
+        area.width,
+        area.height.saturating_sub(1),
+    );
+    state.layout.set(regions);
 
     if state.recent_rooms.is_empty() {
         lines.push(Line::from(Span::styled(
@@ -128,23 +154,20 @@ fn draw_recent_rooms(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
             Style::default().fg(theme.text_muted),
         )));
     } else {
-        for (idx, room) in state.recent_rooms.iter().take(5).enumerate() {
+        let budget = usize::from(area.width).saturating_sub(3);
+        let max_rows = usize::from(area.height.saturating_sub(1));
+        for (idx, room) in state.recent_rooms.iter().take(max_rows).enumerate() {
             let selected = focused && idx == state.recent_selected;
             let prefix = if selected { "▎ " } else { "  " };
+            let label = truncate_to_width(&sanitize_terminal_text(room), budget);
             let style = if selected {
-                theme.selection_style()
+                theme.selection_style().add_modifier(Modifier::BOLD)
             } else {
                 Style::default().fg(theme.text)
             };
-            lines.push(Line::from(Span::styled(format!("{prefix}{room}"), style)));
+            lines.push(Line::from(Span::styled(format!("{prefix}{label}"), style)));
         }
     }
 
     frame.render_widget(Paragraph::new(lines), area);
-}
-
-fn draw_footer(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let line = Paragraph::new(format!(" {}", t!("lobby.help")))
-        .style(Style::default().fg(state.theme.text_muted));
-    frame.render_widget(line, area);
 }

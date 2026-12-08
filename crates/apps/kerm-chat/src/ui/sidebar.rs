@@ -3,17 +3,14 @@
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
-    style::{Modifier, Style},
+    style::Style,
     text::{Line, Span},
     widgets::{List, ListItem, ListState, Paragraph},
 };
 use rust_i18n::t;
 
 use super::sidebar_rows::build_row_item;
-use crate::{
-    format::sanitize_terminal_text,
-    state::{AppState, ChannelEntry, FocusPane, LoadStatus},
-};
+use crate::state::{AppState, ChannelEntry, FocusPane, LoadStatus};
 
 /// Renders the frameless Charm sidebar into `area`.
 pub(crate) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
@@ -22,38 +19,18 @@ pub(crate) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         .constraints([Constraint::Length(2), Constraint::Min(4)])
         .split(area);
 
-    render_brand_header(frame, sections[0], state);
-    render_channel_list(frame, sections[1], state);
-}
-
-fn render_brand_header(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let rows = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Length(1), Constraint::Length(1)])
-        .split(area);
-
-    let raw_workspace = state.active_server().map_or_else(
-        || "…".to_owned(),
-        |server| sanitize_terminal_text(&server.display_name),
+    let brand = t!("app.name");
+    let workspace = state
+        .active_server()
+        .map_or("…", |server| server.display_name.as_str());
+    kerm_tui::render_brand_header(
+        frame,
+        sections[0],
+        (&brand, workspace),
+        state.focus == FocusPane::Sidebar,
+        &state.theme,
     );
-    let pill = Span::styled(format!(" {} ", t!("app.name")), state.theme.pill_style());
-    let budget = usize::from(rows[0].width).saturating_sub(2 + pill.width() + 2 + 1);
-    let workspace = truncate_to_width(&raw_workspace, budget);
-
-    let line = Line::from(vec![
-        Span::raw("  "),
-        pill,
-        Span::styled(
-            format!("  {workspace}"),
-            Style::default()
-                .fg(state.theme.text)
-                .add_modifier(Modifier::BOLD),
-        ),
-    ]);
-    frame.render_widget(Paragraph::new(line), rows[0]);
-
-    let focused = state.focus == FocusPane::Sidebar;
-    super::render_horizontal_divider(frame, rows[1], &state.theme, focused);
+    render_channel_list(frame, sections[1], state);
 }
 
 fn render_channel_list(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
@@ -134,30 +111,4 @@ pub(super) fn resolve_unread_badge(entry: &ChannelEntry) -> Option<UnreadBadge> 
     None
 }
 
-/// Truncates `text` to at most `max_width` terminal display cells, appending `…` if truncated.
-pub(super) fn truncate_to_width(text: &str, max_width: usize) -> String {
-    if Span::raw(text).width() <= max_width {
-        return text.to_owned();
-    }
-    if max_width == 0 {
-        return String::new();
-    }
-    if max_width == 1 {
-        return "…".to_owned();
-    }
-    let limit = max_width - 1;
-    let mut out = String::new();
-    let mut used = 0;
-    let mut buf = [0_u8; 4];
-    for ch in text.chars() {
-        let s: &str = ch.encode_utf8(&mut buf);
-        let w = Span::raw(s).width();
-        if used + w > limit {
-            break;
-        }
-        out.push(ch);
-        used += w;
-    }
-    out.push('…');
-    out
-}
+pub(super) use kerm_tui::truncate_to_width;

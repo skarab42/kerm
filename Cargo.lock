@@ -1539,6 +1539,7 @@ dependencies = [
  "kerm-meet-rt",
  "kerm-tui",
  "ratatui",
+ "ratatui-textarea",
  "rust-i18n",
  "serde",
  "tokio",
@@ -1568,8 +1569,10 @@ dependencies = [
  "crossterm",
  "kerm-core",
  "ratatui",
+ "ratatui-textarea",
  "serde",
  "sys-locale",
+ "time",
  "tracing-appender",
  "tracing-subscriber",
 ]

@@ -200,30 +200,24 @@ pub(super) fn confirm_status_picker(state: &mut AppState) -> Vec<Effect> {
 }
 
 fn handle_theme_picker_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-    match key.code {
-        KeyCode::Esc | KeyCode::Char('q') => {
+    let Overlay::ThemePicker(mut picker) = state.overlay else {
+        return Vec::new();
+    };
+    match picker.handle_key(key) {
+        kerm_tui::ThemePickerOutcome::Preview(preset) => {
+            state.overlay = Overlay::ThemePicker(picker);
+            state.apply_theme(preset);
+            Vec::new()
+        }
+        kerm_tui::ThemePickerOutcome::Apply(_) => {
+            state.overlay = Overlay::ThemePicker(picker);
+            confirm_theme_picker(state)
+        }
+        kerm_tui::ThemePickerOutcome::Cancel(_) => {
             cancel_theme_picker(state);
             Vec::new()
         }
-        KeyCode::Enter => confirm_theme_picker(state),
-        KeyCode::Tab | KeyCode::Down | KeyCode::Char('j') => {
-            move_theme_picker(state, 1);
-            Vec::new()
-        }
-        KeyCode::BackTab | KeyCode::Up | KeyCode::Char('k') => {
-            move_theme_picker(state, -1);
-            Vec::new()
-        }
-        KeyCode::Char('n') if ctrl => {
-            move_theme_picker(state, 1);
-            Vec::new()
-        }
-        KeyCode::Char('p') if ctrl => {
-            move_theme_picker(state, -1);
-            Vec::new()
-        }
-        _ => Vec::new(),
+        kerm_tui::ThemePickerOutcome::Unhandled => Vec::new(),
     }
 }
 

@@ -17,13 +17,13 @@ use std::{io::stdout, time::Duration};
 
 use color_eyre::Result;
 use crossterm::{
-    event::{Event, EventStream, KeyEventKind, MouseButton, MouseEventKind},
+    event::{Event, EventStream},
     execute,
     terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate},
 };
 use futures_util::StreamExt;
 use kerm_chat_api::{BearerToken, ChatClient};
-use kerm_tui::{TerminalSession, ThemePreset, normalize_altgr_key};
+use kerm_tui::{TerminalEvent, TerminalSession, ThemePreset};
 use rust_i18n::t;
 use tokio::{sync::mpsc, time::interval};
 use tracing::info;
@@ -178,39 +178,16 @@ fn map_terminal_event(
     maybe_event: Option<std::io::Result<Event>>,
     state: &mut AppState,
 ) -> LoopEvent {
-    match maybe_event {
-        Some(Ok(Event::Key(key)))
-            if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat)
-                && (key.code == crossterm::event::KeyCode::F(5)
-                    || (key.code == crossterm::event::KeyCode::Char('l')
-                        && key
-                            .modifiers
-                            .contains(crossterm::event::KeyModifiers::CONTROL))) =>
-        {
-            LoopEvent::Redraw
-        }
-        Some(Ok(Event::Key(key)))
-            if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) =>
-        {
-            LoopEvent::Action(Action::Key(normalize_altgr_key(key)))
-        }
-        Some(Ok(Event::Mouse(mouse)))
-            if matches!(
-                mouse.kind,
-                MouseEventKind::Down(MouseButton::Left)
-                    | MouseEventKind::ScrollUp
-                    | MouseEventKind::ScrollDown
-            ) =>
-        {
-            LoopEvent::Action(Action::Mouse(mouse))
-        }
-        Some(Ok(Event::Paste(text))) => LoopEvent::Action(Action::Paste(text)),
-        Some(Ok(Event::Resize(_, _))) => LoopEvent::Redraw,
-        Some(Err(_)) | None => {
+    match kerm_tui::map_terminal_event(maybe_event) {
+        TerminalEvent::Key(key) => LoopEvent::Action(Action::Key(key)),
+        TerminalEvent::Mouse(mouse) => LoopEvent::Action(Action::Mouse(mouse)),
+        TerminalEvent::Paste(text) => LoopEvent::Action(Action::Paste(text)),
+        TerminalEvent::Redraw => LoopEvent::Redraw,
+        TerminalEvent::Quit => {
             state.should_quit = true;
             LoopEvent::Ignore
         }
-        _ => LoopEvent::Ignore,
+        TerminalEvent::Ignore => LoopEvent::Ignore,
     }
 }
 

@@ -22,34 +22,36 @@ mod thread;
 mod thread_chrome;
 mod workspace_picker;
 
-use kerm_tui::Theme;
+pub(crate) use kerm_tui::spinner_glyph;
+use kerm_tui::{
+    MIN_TERMINAL_HEIGHT, MIN_TERMINAL_WIDTH, Theme, render_app_shell, render_horizontal_divider,
+    render_too_small, render_vertical_divider,
+};
 use ratatui::{
     Frame,
-    layout::{Alignment, Constraint, Direction, Layout, Rect},
-    style::{Color, Modifier, Style},
-    text::{Line, Span},
-    widgets::{Paragraph, Wrap},
+    layout::{Constraint, Direction, Layout, Rect},
+    style::Color,
 };
 use rust_i18n::t;
 
 pub(crate) use self::help_bar::{build_help_bar_line, render_modal_footer};
 use crate::state::{AppState, FocusPane, LayoutRegions, Screen};
 
-/// Minimum terminal width supported by the chat layout before showing the resize notice.
-pub(crate) const MIN_TERMINAL_WIDTH: u16 = 60;
-
-/// Minimum terminal height supported by the chat layout before showing the resize notice.
-pub(crate) const MIN_TERMINAL_HEIGHT: u16 = 16;
-
-/// Braille spinner frames used for lightweight loading indicators.
-const SPINNER_FRAMES: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
-
 /// Renders the entire `kerm-chat` TUI frame from [`AppState`].
 pub(crate) fn draw(frame: &mut Frame<'_>, state: &AppState) {
     state.layout.set(LayoutRegions::default());
     let area = frame.area();
     if area.width < MIN_TERMINAL_WIDTH || area.height < MIN_TERMINAL_HEIGHT {
-        render_too_small(frame, area, &state.theme);
+        let title = t!("app.too_small_title").into_owned();
+        let hint = t!(
+            "app.too_small_hint",
+            min_w = MIN_TERMINAL_WIDTH,
+            min_h = MIN_TERMINAL_HEIGHT,
+            width = area.width,
+            height = area.height,
+        )
+        .into_owned();
+        render_too_small(frame, area, &title, &hint, &state.theme);
         return;
     }
 
@@ -58,77 +60,16 @@ pub(crate) fn draw(frame: &mut Frame<'_>, state: &AppState) {
         return;
     }
 
-    let root = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Min(10),
-            Constraint::Length(1), // thin divider above footer
-            Constraint::Length(1), // status strip
-            Constraint::Length(1), // breathing space
-            Constraint::Length(1), // Charm help bar
-        ])
-        .split(area);
-
-    let sidebar_width = if area.width < 70 {
-        (area.width / 3).clamp(16, 28)
-    } else {
-        28
-    };
-    let columns = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Length(sidebar_width),
-            Constraint::Length(1),
-            Constraint::Min(24),
-        ])
-        .split(root[0]);
-
+    let shell = render_app_shell(frame, area, &state.theme);
     let mut regions = state.layout.get();
-    regions.sidebar = columns[0];
+    regions.sidebar = shell.sidebar;
     state.layout.set(regions);
 
-    sidebar::render(frame, columns[0], state);
-    render_vertical_divider(frame, columns[1], &state.theme);
-    render_main_workspace(frame, columns[2], area.width, state);
-    render_horizontal_divider(frame, root[1], &state.theme, false);
-    footer::render_status_strip(frame, root[2], state);
-    help_bar::render_help_bar(frame, root[4], state);
+    sidebar::render(frame, shell.sidebar, state);
+    render_main_workspace(frame, shell.main, area.width, state);
+    footer::render_status_strip(frame, shell.status_strip, state);
+    help_bar::render_help_bar(frame, shell.help_bar, state);
     overlays::render(frame, area, state);
-}
-
-fn render_too_small(frame: &mut Frame<'_>, area: Rect, theme: &Theme) {
-    let title = t!("app.too_small_title").into_owned();
-    let hint = t!(
-        "app.too_small_hint",
-        min_w = MIN_TERMINAL_WIDTH,
-        min_h = MIN_TERMINAL_HEIGHT,
-        width = area.width,
-        height = area.height,
-    )
-    .into_owned();
-
-    let lines = vec![
-        Line::from(Span::styled(
-            title,
-            Style::default()
-                .fg(theme.accent)
-                .add_modifier(Modifier::BOLD),
-        )),
-        Line::from(Span::styled(hint, Style::default().fg(theme.text_muted))),
-    ];
-    let top_pad = area.height.saturating_sub(2) / 2;
-    let box_area = Rect::new(
-        area.x,
-        area.y.saturating_add(top_pad),
-        area.width,
-        area.height.saturating_sub(top_pad),
-    );
-    frame.render_widget(
-        Paragraph::new(lines)
-            .alignment(Alignment::Center)
-            .wrap(Wrap { trim: true }),
-        box_area,
-    );
 }
 
 fn render_main_workspace(frame: &mut Frame<'_>, area: Rect, total_width: u16, state: &AppState) {
@@ -191,30 +132,6 @@ fn record_chat_regions(state: &AppState, messages: Rect, composer: Rect) {
     regions.messages = messages;
     regions.composer = composer;
     state.layout.set(regions);
-}
-
-fn render_vertical_divider(frame: &mut Frame<'_>, area: Rect, theme: &Theme) {
-    let style = Style::default().fg(theme.divider);
-    let lines: Vec<Line<'static>> = (0..area.height)
-        .map(|_| Line::from(Span::styled("│", style)))
-        .collect();
-    frame.render_widget(Paragraph::new(lines), area);
-}
-
-fn render_horizontal_divider(frame: &mut Frame<'_>, area: Rect, theme: &Theme, focused: bool) {
-    let (ch, color) = if focused {
-        ("━", theme.accent)
-    } else {
-        ("─", theme.divider)
-    };
-    let rule = ch.repeat(usize::from(area.width));
-    let line = Line::from(Span::styled(rule, Style::default().fg(color)));
-    frame.render_widget(Paragraph::new(line), area);
-}
-
-/// Returns the Braille spinner glyph for `frame_idx`.
-pub(crate) const fn spinner_glyph(frame_idx: usize) -> &'static str {
-    SPINNER_FRAMES[frame_idx % SPINNER_FRAMES.len()]
 }
 
 /// Returns the status dot glyph and theme color for a user's [`PresenceState`].

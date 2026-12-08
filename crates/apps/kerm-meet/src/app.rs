@@ -17,6 +17,7 @@ use crate::{
 /// Returns an error if logging, the Tokio runtime, or terminal setup fails.
 pub fn run_cli() -> Result<()> {
     color_eyre::install()?;
+    kerm_tui::init_local_offset();
 
     let args = Cli::parse();
     let (_log_guard, log_path) =

@@ -1,11 +1,13 @@
 //! Streaming `quick-xml` parser for incoming XMPP/MUC/Jingle stanzas.
 
+mod iq;
+
 use quick_xml::{
-    Reader,
-    events::{BytesStart, Event},
+    Reader, XmlVersion,
+    events::{BytesStart, BytesText, Event},
 };
 
-use crate::event::{ExtDiscoService, JingleContent, JingleOffer};
+use crate::event::{ExtDiscoService, JingleOffer};
 
 /// Parsed MUC `<presence>` stanza fields.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -112,7 +114,7 @@ fn dispatch_root(root: &BytesStart<'_>, raw: &str) -> IncomingStanza {
         b"failure" => IncomingStanza::SaslFailure,
         b"presence" => parse_presence(root, raw),
         b"message" => parse_message(root, raw),
-        b"iq" => parse_iq(root, raw),
+        b"iq" => iq::parse_iq(root, raw),
         b"error" => IncomingStanza::Error(raw.chars().take(180).collect()),
         _ => IncomingStanza::Unknown,
     }
@@ -153,11 +155,9 @@ fn parse_features(raw: &str) -> IncomingStanza {
 }
 
 fn parse_presence(root: &BytesStart<'_>, raw: &str) -> IncomingStanza {
-    let from = attr(root, b"from").unwrap_or_default();
-    let presence_type = attr(root, b"type");
     let mut stanza = PresenceStanza {
-        from,
-        presence_type,
+        from: attr(root, b"from").unwrap_or_default(),
+        presence_type: attr(root, b"type"),
         nick: None,
         audio_muted: None,
         video_muted: None,
@@ -182,7 +182,7 @@ fn parse_presence(root: &BytesStart<'_>, raw: &str) -> IncomingStanza {
                     stanza.role = attr(e, b"role");
                 }
             }
-            Ok(Event::Text(e)) => apply_presence_text(&current_tag, &e, &mut stanza),
+            Ok(Event::Text(ref e)) => apply_presence_text(&current_tag, e, &mut stanza),
             Ok(Event::End(_)) => current_tag.clear(),
             Ok(Event::Eof) | Err(_) => break,
             _ => {}
@@ -193,11 +193,7 @@ fn parse_presence(root: &BytesStart<'_>, raw: &str) -> IncomingStanza {
     IncomingStanza::Presence(stanza)
 }
 
-fn apply_presence_text(
-    tag: &[u8],
-    text: &quick_xml::events::BytesText<'_>,
-    stanza: &mut PresenceStanza,
-) {
+fn apply_presence_text(tag: &[u8], text: &BytesText<'_>, stanza: &mut PresenceStanza) {
     let Some(decoded) = decode_text(text) else {
         return;
     };
@@ -245,208 +241,24 @@ fn parse_message(root: &BytesStart<'_>, raw: &str) -> IncomingStanza {
     }
 }
 
-fn parse_iq(root: &BytesStart<'_>, raw: &str) -> IncomingStanza {
-    let iq_type = attr(root, b"type").unwrap_or_default();
-    let id = attr(root, b"id").unwrap_or_default();
-    let from = attr(root, b"from").unwrap_or_default();
-
-    if iq_type == "error" {
-        return IncomingStanza::Error(format!("IQ error (id={id})"));
-    }
-    if iq_type == "get" {
-        return parse_iq_get(raw, from, id);
-    }
-    if iq_type == "set" && raw.contains("session-initiate") {
-        return parse_jingle_offer(raw)
-            .map_or(IncomingStanza::Unknown, IncomingStanza::JingleOffer);
-    }
-    if iq_type == "result" {
-        return parse_iq_result(raw);
-    }
-    IncomingStanza::Unknown
-}
-
-fn parse_iq_get(raw: &str, from: String, id: String) -> IncomingStanza {
-    if raw.contains("http://jabber.org/protocol/disco#info") {
-        return IncomingStanza::DiscoInfoQuery { from, id };
-    }
-    if raw.contains("urn:xmpp:ping") {
-        return IncomingStanza::Ping { from, id };
-    }
-    IncomingStanza::Unknown
-}
-
-fn parse_iq_result(raw: &str) -> IncomingStanza {
-    if raw.contains("urn:ietf:params:xml:ns:xmpp-bind")
-        && let Some(jid) = extract_element_text(raw, b"jid")
-    {
-        return IncomingStanza::BindResult { jid };
-    }
-    if raw.contains("urn:xmpp:extdisco:2") {
-        return IncomingStanza::ExtDiscoResult(parse_extdisco_services(raw));
-    }
-    if raw.contains("http://jitsi.org/protocol/focus") {
-        let ready = raw.contains("ready='true'") || raw.contains("ready=\"true\"");
-        return IncomingStanza::ConferenceReady { ready };
-    }
-    IncomingStanza::Unknown
-}
-
-fn parse_extdisco_services(raw: &str) -> Vec<ExtDiscoService> {
-    let mut reader = Reader::from_str(raw);
-    let mut buf = Vec::new();
-    let mut services = Vec::new();
-
-    loop {
-        match reader.read_event_into(&mut buf) {
-            Ok(Event::Start(ref e) | Event::Empty(ref e))
-                if local_name(e.name().as_ref()) == b"service" =>
-            {
-                if let Some(svc) = build_extdisco_service(e) {
-                    services.push(svc);
-                }
-            }
-            Ok(Event::Eof) | Err(_) => break,
-            _ => {}
-        }
-        buf.clear();
-    }
-    services
-}
-
-fn build_extdisco_service(e: &BytesStart<'_>) -> Option<ExtDiscoService> {
-    let host = attr(e, b"host")?;
-    let port = attr(e, b"port").and_then(|p| p.parse::<u16>().ok())?;
-    Some(ExtDiscoService {
-        service_type: attr(e, b"type").unwrap_or_else(|| "turn".to_owned()),
-        host,
-        port,
-        transport: attr(e, b"transport").unwrap_or_else(|| "udp".to_owned()),
-        username: attr(e, b"username"),
-        password: attr(e, b"password"),
-    })
-}
-
-fn parse_jingle_offer(raw: &str) -> Option<JingleOffer> {
-    let mut reader = Reader::from_str(raw);
-    let mut buf = Vec::new();
-    let mut sid = String::new();
-    let mut initiator = String::new();
-    let mut contents = Vec::new();
-    let mut current: Option<JingleContent> = None;
-
-    loop {
-        match reader.read_event_into(&mut buf) {
-            Ok(Event::Start(ref e) | Event::Empty(ref e)) => {
-                handle_jingle_start(e, &mut sid, &mut initiator, &mut current);
-            }
-            Ok(Event::End(ref e)) if local_name(e.name().as_ref()) == b"content" => {
-                if let Some(content) = current.take() {
-                    contents.push(content);
-                }
-            }
-            Ok(Event::Eof) | Err(_) => break,
-            _ => {}
-        }
-        buf.clear();
-    }
-
-    if let Some(content) = current.take() {
-        contents.push(content);
-    }
-    if sid.is_empty() {
-        None
-    } else {
-        Some(JingleOffer {
-            sid,
-            initiator,
-            contents,
-        })
-    }
-}
-
-fn handle_jingle_start(
-    e: &BytesStart<'_>,
-    sid: &mut String,
-    initiator: &mut String,
-    current: &mut Option<JingleContent>,
-) {
-    match local_name(e.name().as_ref()) {
-        b"jingle" => {
-            *sid = attr(e, b"sid").unwrap_or_default();
-            *initiator = attr(e, b"initiator").unwrap_or_default();
-        }
-        b"content" => {
-            *current = Some(JingleContent {
-                name: attr(e, b"name").unwrap_or_default(),
-                media: String::new(),
-                codecs: Vec::new(),
-                candidate_count: 0,
-                dtls_hash: None,
-            });
-        }
-        b"description" => {
-            if let Some(c) = current.as_mut() {
-                c.media = attr(e, b"media").unwrap_or_default();
-            }
-        }
-        b"payload-type" => {
-            if let (Some(c), Some(name)) = (current.as_mut(), attr(e, b"name")) {
-                let clock = attr(e, b"clockrate").unwrap_or_default();
-                c.codecs.push(format!("{name}/{clock}"));
-            }
-        }
-        b"candidate" => {
-            if let Some(c) = current.as_mut() {
-                c.candidate_count = c.candidate_count.saturating_add(1);
-            }
-        }
-        b"fingerprint" => {
-            if let Some(c) = current.as_mut() {
-                c.dtls_hash = attr(e, b"hash");
-            }
-        }
-        _ => {}
-    }
-}
-
-fn extract_element_text(raw: &str, target: &[u8]) -> Option<String> {
-    let mut reader = Reader::from_str(raw);
-    let mut buf = Vec::new();
-    let mut active = false;
-
-    loop {
-        match reader.read_event_into(&mut buf) {
-            Ok(Event::Start(ref e)) if local_name(e.name().as_ref()) == target => active = true,
-            Ok(Event::Text(ref e)) if active => {
-                return decode_text(e).map(|s| s.trim().to_owned());
-            }
-            Ok(Event::End(ref e)) if local_name(e.name().as_ref()) == target => active = false,
-            Ok(Event::Eof) | Err(_) => return None,
-            _ => {}
-        }
-        buf.clear();
-    }
-}
-
-fn decode_text(text: &quick_xml::events::BytesText<'_>) -> Option<String> {
-    let raw = text.xml_content(quick_xml::XmlVersion::default()).ok()?;
+pub(super) fn decode_text(text: &BytesText<'_>) -> Option<String> {
+    let raw = text.xml_content(XmlVersion::default()).ok()?;
     quick_xml::escape::unescape(&raw)
         .ok()
         .map(std::borrow::Cow::into_owned)
 }
 
-fn attr(e: &BytesStart<'_>, key: &[u8]) -> Option<String> {
+pub(super) fn attr(e: &BytesStart<'_>, key: &[u8]) -> Option<String> {
     e.attributes()
         .flatten()
         .find(|a| local_name(a.key.as_ref()) == key)
         .and_then(|a| {
-            a.normalized_value(quick_xml::XmlVersion::default())
+            a.normalized_value(XmlVersion::default())
                 .ok()
                 .map(std::borrow::Cow::into_owned)
         })
 }
 
-fn local_name(full: &[u8]) -> &[u8] {
+pub(super) fn local_name(full: &[u8]) -> &[u8] {
     full.rsplit(|&b| b == b':').next().unwrap_or(full)
 }

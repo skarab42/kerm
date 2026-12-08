@@ -3,10 +3,10 @@
 use kerm_tui::Theme;
 use ratatui::{
     Frame,
-    layout::{Constraint, Direction, Layout, Rect},
+    layout::Rect,
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Clear, Paragraph, Wrap},
+    widgets::{Clear, Paragraph},
 };
 use rust_i18n::t;
 
@@ -14,7 +14,7 @@ use super::sidebar::truncate_to_width;
 use crate::{
     command::{SlashCompletion, ghost_suffix},
     format::sanitize_terminal_text,
-    state::{AppState, Banner, BannerKind, CompletionVisibility, FocusPane, Overlay},
+    state::{AppState, BannerKind, CompletionVisibility, FocusPane, Overlay},
 };
 
 /// Renders the fixed transient slot (editing / attachments / typing), slash completion strip,
@@ -44,15 +44,18 @@ pub(super) fn render_transient_overlays(
     };
 
     if let Some(banner) = &state.banner {
-        let toast = build_banner_toast(banner, &state.theme);
-        let max_h = stream_area.height.saturating_add(slot_area.height).min(3);
-        let toast_h = u16::try_from(toast.line_count(slot_area.width))
-            .unwrap_or(2)
-            .clamp(1, max_h);
-        let top_y = overlay_bottom.saturating_sub(toast_h).max(stream_area.y);
-        let toast_area = Rect::new(slot_area.x, top_y, slot_area.width, toast_h);
-        frame.render_widget(Clear, toast_area);
-        frame.render_widget(toast, toast_area);
+        let kind = match banner.kind {
+            BannerKind::Error => kerm_tui::BannerKind::Error,
+            BannerKind::Info => kerm_tui::BannerKind::Info,
+        };
+        let dismiss = t!("error.dismiss_hint");
+        kerm_tui::render_banner_toast(
+            frame,
+            (stream_area, slot_area, overlay_bottom),
+            kind,
+            (&banner.text, &dismiss),
+            &state.theme,
+        );
     }
 }
 
@@ -155,24 +158,6 @@ fn render_completion_strip(
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
-fn build_banner_toast(banner: &Banner, theme: &Theme) -> Paragraph<'static> {
-    let safe = sanitize_terminal_text(&banner.text);
-    let dismiss = t!("error.dismiss_hint").into_owned();
-    let (color, prefix) = match banner.kind {
-        BannerKind::Error => (theme.error, "!"),
-        BannerKind::Info => (theme.accent_secondary, "•"),
-    };
-    let line = Line::from(vec![
-        Span::styled(
-            "  ┃ ",
-            Style::default().fg(color).add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(format!("{prefix} {safe}  "), Style::default().fg(color)),
-        Span::styled(dismiss, Style::default().fg(theme.text_muted)),
-    ]);
-    Paragraph::new(line).wrap(Wrap { trim: false })
-}
-
 fn active_completions(state: &AppState) -> Vec<SlashCompletion> {
     if state.focus == FocusPane::Composer
         && state.overlay == Overlay::None
@@ -188,30 +173,9 @@ fn active_completions(state: &AppState) -> Vec<SlashCompletion> {
 /// Renders the open Charm-style channel message composer with inline ghost completion.
 pub(super) fn render_composer(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let focused = state.focus == FocusPane::Composer && state.overlay == Overlay::None;
-    let inner = Rect::new(
-        area.x,
-        area.y.saturating_add(1),
-        area.width,
-        area.height.saturating_sub(2).max(1),
-    );
-    let cols = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Length(4), Constraint::Min(10)])
-        .split(inner);
-    let prompt_color = if focused {
-        state.theme.accent
-    } else {
-        state.theme.text_muted
-    };
-    let prompt = Line::from(Span::styled(
-        "  ❯ ",
-        Style::default()
-            .fg(prompt_color)
-            .add_modifier(Modifier::BOLD),
-    ));
-    frame.render_widget(Paragraph::new(prompt), cols[0]);
-    frame.render_widget(&state.composer, cols[1]);
-    render_composer_ghost_text(frame, cols[1], state);
+    let textarea_area =
+        kerm_tui::render_open_composer(frame, area, focused, &state.composer, &state.theme);
+    render_composer_ghost_text(frame, textarea_area, state);
 }
 
 fn render_composer_ghost_text(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
