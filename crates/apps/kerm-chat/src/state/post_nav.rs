@@ -88,7 +88,8 @@ impl AppState {
             } else if thread.stream.remove_post(post_id) {
                 let root_id = thread.root_post_id;
                 let count = thread.reply_count();
-                self.sync_root_reply_count(root_id, count);
+                let is_exact = thread.pagination == super::PaginationState::Exhausted;
+                self.sync_root_reply_count(root_id, count, is_exact);
             }
         }
         self.posts_revision = self.posts_revision.wrapping_add(1);

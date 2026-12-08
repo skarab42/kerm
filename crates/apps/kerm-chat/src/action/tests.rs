@@ -1862,6 +1862,8 @@ fn thread_load_failed_restores_pagination_and_fences_root_and_request()
     }))?;
     let req_id = state.open_thread(gen_id, root_post);
     if let Some(thread) = state.thread.as_deref_mut() {
+        thread.loading = false;
+        thread.older_request_id = req_id;
         thread.pagination = PaginationState::Loading;
     }
 
@@ -1901,5 +1903,187 @@ fn thread_load_failed_restores_pagination_and_fences_root_and_request()
         Some((false, PaginationState::HasMore))
     );
     assert!(state.banner.is_some());
+    Ok(())
+}
+
+fn make_loaded_thread_page(
+    root_post_id: Uuid,
+    request_id: u64,
+    is_older_page: bool,
+    posts: Vec<kerm_chat_api::models::post::Post>,
+    has_next: bool,
+) -> crate::state::LoadedThreadPage {
+    let channel_id = posts.first().map_or(Uuid::nil(), |p| p.channel_id);
+    let order = posts.iter().map(|p| p.id).collect();
+    let map = posts.into_iter().map(|p| (p.id, p)).collect();
+    crate::state::LoadedThreadPage {
+        channel_id,
+        root_post_id,
+        request_id,
+        is_older_page,
+        posts: kerm_chat_api::models::post::PostList {
+            order,
+            posts: map,
+            next_post_id: None,
+            prev_post_id: None,
+            has_next,
+            has_limitation: false,
+        },
+        users: Vec::new(),
+    }
+}
+
+fn find_thread_load_req(effects: &[Effect], want_older: bool) -> Option<u64> {
+    effects.iter().find_map(|fx| match fx {
+        Effect::LoadPostThread {
+            from_post,
+            request_id,
+            ..
+        } if from_post.is_some() == want_older => Some(*request_id),
+        _ => None,
+    })
+}
+
+#[test]
+fn thread_realtime_refresh_merges_paginated_replies_and_preserves_reply_count()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let mut root = make_thread_post(920, gen_id, None, "root", 1_000)?;
+    root.reply_count = 42;
+    let r_old = make_thread_post(921, gen_id, Some(root.id), "older", 2_000)?;
+    let r_mid = make_thread_post(922, gen_id, Some(root.id), "mid", 3_000)?;
+    let r_new = make_thread_post(923, gen_id, Some(root.id), "newest", 4_000)?;
+    state.posts = vec![root.clone()];
+
+    // Initial load with has_next = true must preserve server reply_count (42).
+    let req1 = state.open_thread(gen_id, root.clone());
+    let posts1 = vec![root.clone(), r_mid.clone()];
+    state.apply_thread_posts(make_loaded_thread_page(root.id, req1, false, posts1, true));
+    assert_eq!(state.posts[0].reply_count, 42);
+
+    // Load older page reaching Exhausted -> reply_count becomes exact (2).
+    let req2 = state.next_thread_request_id();
+    if let Some(t) = state.thread.as_deref_mut() {
+        t.older_request_id = req2;
+        t.pagination = PaginationState::Loading;
+    }
+    let posts2 = vec![r_old.clone()];
+    state.apply_thread_posts(make_loaded_thread_page(root.id, req2, true, posts2, false));
+    assert_eq!(state.posts[0].reply_count, 2);
+
+    // Realtime refresh of latest page must keep r_old and keep Exhausted pagination.
+    let req3 = state.next_thread_request_id();
+    if let Some(t) = state.thread.as_deref_mut() {
+        t.request_id = req3;
+    }
+    let posts3 = vec![root.clone(), r_mid.clone(), r_new.clone()];
+    state.apply_thread_posts(make_loaded_thread_page(root.id, req3, false, posts3, true));
+    let ids: Vec<Uuid> = state
+        .thread
+        .as_ref()
+        .map_or_default(|t| t.stream.posts.iter().map(|p| p.id).collect());
+    assert_eq!(ids, vec![root.id, r_old.id, r_mid.id, r_new.id]);
+    assert_eq!(
+        state.thread.as_ref().map(|t| t.pagination),
+        Some(PaginationState::Exhausted)
+    );
+    Ok(())
+}
+
+#[test]
+fn thread_older_pagination_not_deadlocked_by_concurrent_refresh_failure()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let root = make_thread_post(930, gen_id, None, "root", 1_000)?;
+    let r1 = make_thread_post(931, gen_id, Some(root.id), "reply", 2_000)?;
+    state.posts = vec![root.clone()];
+    let req1 = state.open_thread(gen_id, root.clone());
+    let init = make_loaded_thread_page(root.id, req1, false, vec![root.clone(), r1], true);
+    state.apply_thread_posts(init);
+
+    state.focus = FocusPane::ThreadMessages;
+    let rev_before = state.thread.as_ref().map_or(0, |t| t.stream.posts_revision);
+    let key = KeyEvent::new(KeyCode::Up, KeyModifiers::NONE);
+    let older_req =
+        find_thread_load_req(&reduce(&mut state, Action::Key(key)), true).ok_or("older")?;
+    assert!(state.thread.as_ref().map_or(0, |t| t.stream.posts_revision) > rev_before);
+
+    let generation = state.workspace_generation;
+    let event = kerm_chat_rt::RealtimeEvent::Domain {
+        scope: kerm_chat_rt::EventScope::Posts,
+        event_name: "posted".to_owned(),
+        channel: None,
+        data: Some(serde_json::json!({ "channel_id": gen_id.to_string() })),
+    };
+    let rt_fx = reduce(&mut state, Action::Realtime { generation, event });
+    let rt_req = find_thread_load_req(&rt_fx, false).ok_or("rt")?;
+    for (request_id, is_older_page) in [(rt_req, false), (older_req, true)] {
+        let action = Action::ThreadLoadFailed {
+            generation,
+            channel_id: gen_id,
+            root_post_id: root.id,
+            request_id,
+            is_older_page,
+            message: "err".to_owned(),
+        };
+        reduce(&mut state, action);
+    }
+    assert_eq!(
+        state.thread.as_ref().map(|t| t.pagination),
+        Some(PaginationState::HasMore)
+    );
+    Ok(())
+}
+
+#[test]
+fn stale_post_and_thread_responses_do_not_insert_users_or_bump_revision()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let stale_user: User = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(9999),
+        "username": "ghost"
+    }))?;
+    let rev_before = state.posts_revision;
+
+    state.apply_post_list(crate::state::LoadedPostPage {
+        channel_id: gen_id,
+        request_id: state.posts_request_id.wrapping_add(99),
+        posts: kerm_chat_api::models::post::PostList {
+            order: Vec::new(),
+            posts: std::collections::BTreeMap::new(),
+            next_post_id: None,
+            prev_post_id: None,
+            has_next: false,
+            has_limitation: false,
+        },
+        users: vec![stale_user.clone()],
+        reset_scroll: false,
+    });
+    assert!(!state.users.contains_key(&stale_user.id));
+    assert_eq!(state.posts_revision, rev_before);
+
+    let root = make_thread_post(940, gen_id, None, "root", 1_000)?;
+    let _ = state.open_thread(gen_id, root.clone());
+    let thread_rev_before = state.thread.as_ref().map_or(0, |t| t.stream.posts_revision);
+    state.apply_thread_posts(crate::state::LoadedThreadPage {
+        channel_id: gen_id,
+        root_post_id: root.id,
+        request_id: 999_999,
+        is_older_page: false,
+        posts: kerm_chat_api::models::post::PostList {
+            order: Vec::new(),
+            posts: std::collections::BTreeMap::new(),
+            next_post_id: None,
+            prev_post_id: None,
+            has_next: false,
+            has_limitation: false,
+        },
+        users: vec![stale_user.clone()],
+    });
+    assert!(!state.users.contains_key(&stale_user.id));
+    assert_eq!(
+        state.thread.as_ref().map_or(0, |t| t.stream.posts_revision),
+        thread_rev_before
+    );
     Ok(())
 }

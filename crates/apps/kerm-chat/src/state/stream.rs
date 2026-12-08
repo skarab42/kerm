@@ -1,6 +1,9 @@
 //! Reusable message-stream state and selection/reaction/hit-test helpers shared by channel & thread streams.
 
-use std::cell::{Cell, RefCell};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashSet,
+};
 
 use kerm_chat_api::models::post::{Post, PostMetadata, Reaction};
 use uuid::Uuid;
@@ -250,4 +253,52 @@ pub(super) fn my_reactions_in_posts(
         }
     }
     Some(names)
+}
+
+/// Prepends older thread posts without duplicates and sorts root-first chronologically.
+pub(super) fn merge_older_thread_posts(
+    posts: &mut Vec<Post>,
+    incoming: Vec<Post>,
+    root_post_id: Uuid,
+) {
+    for post in incoming {
+        if !posts.iter().any(|p| p.id == post.id) {
+            posts.push(post);
+        }
+    }
+    posts.sort_by_key(|post| (post.id != root_post_id, post.create_at));
+}
+
+/// Merges a refreshed newest thread page while preserving older paginated replies.
+pub(super) fn merge_thread_refresh(
+    posts: &mut Vec<Post>,
+    incoming: Vec<Post>,
+    root_post_id: Uuid,
+    has_next: bool,
+) {
+    if incoming.is_empty() {
+        return;
+    }
+    let incoming_ids: HashSet<Uuid> = incoming.iter().map(|p| p.id).collect();
+    let window_start = if has_next {
+        incoming
+            .iter()
+            .filter(|p| p.id != root_post_id)
+            .map(|p| p.create_at)
+            .min()
+            .unwrap_or(u64::MAX)
+    } else {
+        0
+    };
+    posts.retain(|post| {
+        post.id == root_post_id || post.create_at < window_start || incoming_ids.contains(&post.id)
+    });
+    for post in incoming {
+        if let Some(existing) = posts.iter_mut().find(|p| p.id == post.id) {
+            *existing = post;
+        } else {
+            posts.push(post);
+        }
+    }
+    posts.sort_by_key(|post| (post.id != root_post_id, post.create_at));
 }

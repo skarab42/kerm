@@ -1,10 +1,7 @@
 //! Runtime execution context, realtime task handles, and request coalescing guards.
 
 use std::{
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
@@ -12,7 +9,7 @@ use kerm_chat_api::ChatClient;
 use kerm_chat_rt::RealtimeCommand;
 use tokio::{sync::mpsc, task::JoinHandle};
 
-use super::api_tasks::PostLoadParams;
+use super::api_tasks::{PostLoadParams, RefreshChannelsJob, RefreshStatusesParams};
 use crate::{
     action::Action,
     config::{ConfigStore, UserConfig},
@@ -31,35 +28,37 @@ impl Drop for RealtimeHandle {
     }
 }
 
-/// RAII flag guard that clears an in-flight atomic coalescing bit when a task completes or aborts.
-pub(super) struct InFlightGuard(Arc<AtomicBool>);
-
-impl InFlightGuard {
-    pub(super) fn try_acquire(flag: &Arc<AtomicBool>) -> Option<Self> {
-        flag.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .ok()
-            .map(|_| Self(Arc::clone(flag)))
-    }
-}
-
-impl Drop for InFlightGuard {
-    fn drop(&mut self) {
-        self.0.store(false, Ordering::Release);
-    }
-}
-
-#[derive(Default)]
-struct PostsRefreshState {
+struct CoalescerState<T> {
     in_flight: bool,
-    pending: Option<PostLoadParams>,
+    pending: Option<T>,
 }
 
-/// Coalesces rapid active-channel `LoadChannelPosts` refreshes to at most 1 in-flight + 1 trailing fetch.
-#[derive(Clone, Default)]
-pub(super) struct PostsRefreshCoalescer(Arc<Mutex<PostsRefreshState>>);
+impl<T> Default for CoalescerState<T> {
+    fn default() -> Self {
+        Self {
+            in_flight: false,
+            pending: None,
+        }
+    }
+}
 
-impl PostsRefreshCoalescer {
-    pub(super) fn try_start_or_queue(&self, params: PostLoadParams) -> Option<PostLoadParams> {
+/// Coalesces rapid refresh requests to at most 1 in-flight + 1 trailing fetch.
+pub(super) struct RefreshCoalescer<T>(Arc<Mutex<CoalescerState<T>>>);
+
+impl<T> Clone for RefreshCoalescer<T> {
+    fn clone(&self) -> Self {
+        Self(Arc::clone(&self.0))
+    }
+}
+
+impl<T> Default for RefreshCoalescer<T> {
+    fn default() -> Self {
+        Self(Arc::new(Mutex::new(CoalescerState::default())))
+    }
+}
+
+impl<T> RefreshCoalescer<T> {
+    pub(super) fn try_start_or_queue(&self, params: T) -> Option<T> {
         let Ok(mut guard) = self.0.lock() else {
             return Some(params);
         };
@@ -72,7 +71,7 @@ impl PostsRefreshCoalescer {
         }
     }
 
-    pub(super) fn take_pending_or_finish(&self) -> Option<PostLoadParams> {
+    pub(super) fn take_pending_or_finish(&self) -> Option<T> {
         let Ok(mut guard) = self.0.lock() else {
             return None;
         };
@@ -100,9 +99,9 @@ pub(super) struct RuntimeContext {
     pub(super) tx: mpsc::Sender<Action>,
     pub(super) realtime: Option<RealtimeHandle>,
     pub(super) realtime_cmd_tx: Option<mpsc::Sender<RealtimeCommand>>,
-    pub(super) channels_refresh_in_flight: Arc<AtomicBool>,
-    pub(super) statuses_refresh_in_flight: Arc<AtomicBool>,
-    pub(super) posts_refresh: PostsRefreshCoalescer,
+    pub(super) channels_refresh: RefreshCoalescer<RefreshChannelsJob>,
+    pub(super) statuses_refresh: RefreshCoalescer<RefreshStatusesParams>,
+    pub(super) posts_refresh: RefreshCoalescer<PostLoadParams>,
 }
 
 impl RuntimeContext {
@@ -125,15 +124,15 @@ impl RuntimeContext {
             tx,
             realtime: None,
             realtime_cmd_tx: None,
-            channels_refresh_in_flight: Arc::new(AtomicBool::new(false)),
-            statuses_refresh_in_flight: Arc::new(AtomicBool::new(false)),
-            posts_refresh: PostsRefreshCoalescer::default(),
+            channels_refresh: RefreshCoalescer::default(),
+            statuses_refresh: RefreshCoalescer::default(),
+            posts_refresh: RefreshCoalescer::default(),
         }
     }
 
     pub(super) fn reset_in_flight_guards(&mut self) {
-        self.channels_refresh_in_flight = Arc::new(AtomicBool::new(false));
-        self.statuses_refresh_in_flight = Arc::new(AtomicBool::new(false));
-        self.posts_refresh = PostsRefreshCoalescer::default();
+        self.channels_refresh = RefreshCoalescer::default();
+        self.statuses_refresh = RefreshCoalescer::default();
+        self.posts_refresh = RefreshCoalescer::default();
     }
 }

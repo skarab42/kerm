@@ -93,16 +93,22 @@ pub(super) fn handle_thread_load_failed(state: &mut AppState, failure: ThreadLoa
     let Some(thread) = state.thread.as_deref_mut() else {
         return;
     };
+    let expected_req = if failure.is_older_page {
+        thread.older_request_id
+    } else {
+        thread.request_id
+    };
     if thread.channel_id != failure.channel_id
         || thread.root_post_id != failure.root_post_id
-        || thread.request_id != failure.request_id
+        || expected_req != failure.request_id
     {
         return;
     }
-    thread.loading = false;
     if failure.is_older_page {
         thread.pagination = PaginationState::HasMore;
         thread.stream.posts_revision = thread.stream.posts_revision.wrapping_add(1);
+    } else {
+        thread.loading = false;
     }
     state.set_error(failure.message);
 }
@@ -226,7 +232,8 @@ pub(super) fn maybe_prefetch_older_thread_posts(state: &mut AppState) -> Vec<Eff
     let request_id = state.next_thread_request_id();
     if let Some(thread) = state.thread.as_deref_mut() {
         thread.pagination = PaginationState::Loading;
-        thread.request_id = request_id;
+        thread.older_request_id = request_id;
+        thread.stream.posts_revision = thread.stream.posts_revision.wrapping_add(1);
     }
     vec![Effect::LoadPostThread {
         generation,

@@ -905,3 +905,59 @@ fn narrow_thread_focus_skips_hidden_panes_and_theme_invalidates_thread_cache()
     assert!(rev_after > rev_before);
     Ok(())
 }
+
+#[test]
+fn thread_loading_older_invalidates_render_cache_and_shows_divider()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.load_status = LoadStatus::Ready;
+    let ch_id = Uuid::from_u128(1);
+    let root: Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(710),
+        "channel_id": ch_id,
+        "user_id": Uuid::from_u128(2),
+        "message": "root topic",
+        "create_at": 1_700_000_000_000_u64
+    }))?;
+    let reply: Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(711),
+        "channel_id": ch_id,
+        "root_id": root.id,
+        "user_id": Uuid::from_u128(2),
+        "message": "reply body",
+        "create_at": 1_700_000_001_000_u64
+    }))?;
+    state.active_channel_id = Some(ch_id);
+    let req_id = state.open_thread(ch_id, root.clone());
+    state.apply_thread_posts(crate::state::LoadedThreadPage {
+        channel_id: ch_id,
+        root_post_id: root.id,
+        request_id: req_id,
+        is_older_page: false,
+        posts: kerm_chat_api::models::post::PostList {
+            order: vec![reply.id, root.id],
+            posts: std::collections::BTreeMap::from([(root.id, root), (reply.id, reply)]),
+            next_post_id: None,
+            prev_post_id: None,
+            has_next: true,
+            has_limitation: false,
+        },
+        users: Vec::new(),
+    });
+
+    // Warm the thread render cache first.
+    let before = render_to_string(&state, 120, 24)?;
+    let loading_label = rust_i18n::t!("messages.loading_older").into_owned();
+    assert!(!before.contains(&loading_label));
+
+    // Transition pagination to Loading without changing width/focus/selection.
+    if let Some(thread) = state.thread.as_deref_mut() {
+        thread.pagination = PaginationState::Loading;
+    }
+    let after = render_to_string(&state, 120, 24)?;
+    assert!(
+        after.contains(&loading_label),
+        "expected {loading_label:?} divider in thread stream, got:\n{after}"
+    );
+    Ok(())
+}

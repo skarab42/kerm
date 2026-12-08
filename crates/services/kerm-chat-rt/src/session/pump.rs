@@ -8,9 +8,9 @@ use tokio::{
     time::{Instant, sleep_until},
 };
 use tokio_tungstenite::tungstenite::Message;
-use tracing::debug;
+use tracing::{debug, warn};
 
-use super::{RealtimeCommand, SessionState, WsStream, subscribe_one};
+use super::{RealtimeCommand, SessionState, SubscribeOutcome, WsStream, subscribe_one};
 use crate::{
     RealtimeError,
     event::{RealtimeEvent, classify_event_scope, normalize_event_name},
@@ -148,8 +148,21 @@ async fn handle_command(
                 session.watched_channel = None;
             }
             let ch = presence_channel_name(channel_id);
-            if subscribe_one(ws, session, &subdomain, socket_id, &ch).await? {
-                session.watched_channel = Some((subdomain, channel_id));
+            match subscribe_one(ws, session, &subdomain, socket_id, &ch).await {
+                Ok(SubscribeOutcome::Subscribed) => {
+                    session.watched_channel = Some((subdomain, channel_id));
+                }
+                Ok(SubscribeOutcome::Forbidden | SubscribeOutcome::Closed) => {}
+                Err(RealtimeError::Authorization(err)) => {
+                    warn!(channel = %ch, error = %err, "broadcasting auth failed");
+                    let _ = session
+                        .tx
+                        .send(RealtimeEvent::Warning(format!(
+                            "failed to authorize {ch}: {err}"
+                        )))
+                        .await;
+                }
+                Err(err) => return Err(err),
             }
         }
         RealtimeCommand::SendTyping {

@@ -100,7 +100,8 @@ fn refresh_thread_cache(state: &AppState, thread: &ThreadState, width: u16) {
         || cache.width != width
         || cache.selected_post_id != thread.stream.selected_post_id
         || cache.messages_focused != focused
-        || thread.loading;
+        || thread.loading
+        || thread.pagination == PaginationState::Loading;
     if dirty {
         let (lines, spans, total_lines) = build_thread_lines(state, thread, width, focused);
         cache.lines = lines;

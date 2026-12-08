@@ -6,7 +6,7 @@ use std::{
     net::TcpListener,
     sync::{
         Arc,
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicUsize, Ordering},
     },
     thread,
     time::Duration,
@@ -19,7 +19,7 @@ use tokio::{sync::mpsc, time::timeout};
 use uuid::Uuid;
 
 use super::{
-    InFlightGuard, LoopEvent, PostsRefreshCoalescer, RuntimeContext,
+    LoopEvent, RefreshCoalescer, RuntimeContext,
     api_tasks::{
         PostLoadParams, RefreshChannelsParams, spawn_load_posts, spawn_mark_viewed,
         spawn_refresh_channels, spawn_refresh_statuses,
@@ -67,9 +67,9 @@ fn test_runtime_context(api: ChatClient, tx: mpsc::Sender<Action>) -> RuntimeCon
         tx,
         realtime: None,
         realtime_cmd_tx: None,
-        channels_refresh_in_flight: Arc::new(AtomicBool::new(false)),
-        statuses_refresh_in_flight: Arc::new(AtomicBool::new(false)),
-        posts_refresh: PostsRefreshCoalescer::default(),
+        channels_refresh: RefreshCoalescer::default(),
+        statuses_refresh: RefreshCoalescer::default(),
+        posts_refresh: RefreshCoalescer::default(),
     }
 }
 
@@ -80,13 +80,14 @@ fn make_api(url: Url) -> Result<ChatClient, kerm_chat_api::ApiError> {
 }
 
 #[test]
-fn in_flight_guard_coalesces_and_releases_on_drop() {
-    let flag = Arc::new(AtomicBool::new(false));
-    let g1 = InFlightGuard::try_acquire(&flag);
-    assert!(g1.is_some());
-    assert!(InFlightGuard::try_acquire(&flag).is_none());
-    drop(g1);
-    assert!(InFlightGuard::try_acquire(&flag).is_some());
+fn refresh_coalescer_queues_latest_pending_and_releases_when_drained() {
+    let coalescer = RefreshCoalescer::default();
+    assert_eq!(coalescer.try_start_or_queue(1_u32), Some(1));
+    assert_eq!(coalescer.try_start_or_queue(2), None);
+    assert_eq!(coalescer.try_start_or_queue(3), None);
+    assert_eq!(coalescer.take_pending_or_finish(), Some(3));
+    assert_eq!(coalescer.take_pending_or_finish(), None);
+    assert_eq!(coalescer.try_start_or_queue(4), Some(4));
 }
 
 #[test]
@@ -206,6 +207,46 @@ async fn rapid_post_refresh_burst_coalesces_to_at_most_two_requests()
 
     assert!(received_ids.contains(&10));
     assert!(hits.load(Ordering::SeqCst) <= 2);
+    Ok(())
+}
+
+#[tokio::test]
+async fn overlapping_status_refreshes_run_trailing_second_request()
+-> Result<(), Box<dyn std::error::Error>> {
+    let body = "[]";
+    let resp: &'static str = Box::leak(
+        format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+        .into_boxed_str(),
+    );
+    let (url, hits) = spawn_counting_http_server(resp, Duration::from_millis(50))?;
+    let api = make_api(url)?;
+    let (tx, mut rx) = mpsc::channel(16);
+    let ctx = test_runtime_context(api, tx);
+    let sub = Subdomain::parse("acme")?;
+    let uid = Uuid::from_u128(77);
+
+    spawn_refresh_statuses(&ctx, 1, sub.clone(), vec![uid]);
+    spawn_refresh_statuses(&ctx, 1, sub.clone(), vec![uid]);
+    spawn_refresh_statuses(&ctx, 1, sub, vec![uid]);
+
+    let mut completed = 0_usize;
+    let _ = timeout(Duration::from_secs(2), async {
+        while let Some(act) = rx.recv().await {
+            if matches!(act, Action::StatusesRefreshed { .. }) {
+                completed += 1;
+                if completed >= 2 {
+                    break;
+                }
+            }
+        }
+    })
+    .await;
+
+    assert_eq!(completed, 2);
+    assert_eq!(hits.load(Ordering::SeqCst), 2);
     Ok(())
 }
 

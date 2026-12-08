@@ -36,12 +36,12 @@ impl AppState {
 
     /// Replaces or merges the active channel's posts with a newly fetched [`PostList`] if not stale.
     pub(crate) fn apply_post_list(&mut self, page: LoadedPostPage) {
-        self.insert_users(page.users);
         if self.active_channel_id != Some(page.channel_id)
             || page.request_id != self.posts_request_id
         {
             return;
         }
+        self.insert_users(page.users);
 
         let fetched: Vec<Post> = page
             .posts
@@ -84,12 +84,12 @@ impl AppState {
 
     /// Prepends an older paginated [`PostList`] into the active channel buffer without shifting scroll.
     pub(crate) fn prepend_older_posts(&mut self, page: LoadedPostPage) {
-        self.insert_users(page.users);
         if self.active_channel_id != Some(page.channel_id)
             || page.request_id != self.older_posts_request_id
         {
             return;
         }
+        self.insert_users(page.users);
 
         self.has_limitation |= page.posts.has_limitation;
 

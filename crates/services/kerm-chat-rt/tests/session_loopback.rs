@@ -5,7 +5,7 @@ use std::{
     net::TcpListener as StdTcpListener,
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     thread,
     time::Duration,
@@ -596,6 +596,97 @@ async fn immediate_close_after_handshake_does_not_reset_backoff()
     .await;
 
     assert_eq!(reconnects, vec![(1, 1), (2, 2)]);
+
+    drop(rx);
+    let _ = timeout(Duration::from_secs(2), client_task).await;
+    server_task.abort();
+    Ok(())
+}
+
+fn spawn_transient_then_ok_auth_server(fail_count: usize) -> Result<Url, std::io::Error> {
+    let listener = StdTcpListener::bind("127.0.0.1:0")?;
+    let addr = listener.local_addr()?;
+    let hits = Arc::new(AtomicUsize::new(0));
+
+    thread::spawn(move || {
+        while let Ok((mut stream, _)) = listener.accept() {
+            let mut buf = [0_u8; 2048];
+            let _ = stream.read(&mut buf);
+            let idx = hits.fetch_add(1, Ordering::SeqCst);
+            let resp = if idx < fail_count {
+                "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n".to_owned()
+            } else {
+                let body = r#"{"auth":"kchat-key:sig"}"#;
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                )
+            };
+            let _ = stream.write_all(resp.as_bytes());
+            let _ = stream.flush();
+        }
+    });
+
+    Url::parse(&format!("http://{addr}")).map_err(std::io::Error::other)
+}
+
+async fn spawn_multi_handshake_ws_server(
+    connections: usize,
+) -> Result<(Url, tokio::task::JoinHandle<()>), Box<dyn std::error::Error>> {
+    let ws_listener = TcpListener::bind("127.0.0.1:0").await?;
+    let ws_addr = ws_listener.local_addr()?;
+    let handle = tokio::spawn(async move {
+        for _ in 0..connections {
+            let Ok((stream, _)) = ws_listener.accept().await else {
+                break;
+            };
+            let Ok(mut ws) = accept_async(stream).await else {
+                break;
+            };
+            let est = r#"{"event":"pusher:connection_established","data":"{\"socket_id\":\"3.3\",\"activity_timeout\":60}"}"#;
+            let _ = ws.send(Message::Text(est.into())).await;
+            while let Some(Ok(_)) = ws.next().await {}
+        }
+    });
+    Ok((Url::parse(&format!("ws://{ws_addr}"))?, handle))
+}
+
+#[tokio::test]
+async fn transient_503_broadcasting_auth_skips_connected_and_recovers_on_retry()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (ws_url, server_task) = spawn_multi_handshake_ws_server(2).await?;
+    let api = make_api_client(spawn_transient_then_ok_auth_server(1)?)?;
+    let mut cfg = PusherConfig::new(vec![WorkspaceSubscription {
+        subdomain: Subdomain::parse("acme")?,
+        team_id: Uuid::from_u128(1),
+        team_user_id: Uuid::from_u128(2),
+        ik_user_id: 7,
+    }]);
+    cfg.ws_url_override = Some(ws_url);
+
+    let (tx, mut rx) = mpsc::channel(32);
+    let (_cmd_tx, mut cmd_rx) = mpsc::channel(4);
+    let client_task = tokio::spawn(async move { run_session(&api, &cfg, &tx, &mut cmd_rx).await });
+
+    let mut states = Vec::new();
+    let _ = timeout(Duration::from_secs(4), async {
+        while let Some(ev) = rx.recv().await {
+            if let RealtimeEvent::Connection(state) = ev {
+                let done = state == ConnectionState::Connected;
+                states.push(state);
+                if done {
+                    break;
+                }
+            }
+        }
+    })
+    .await;
+
+    let reconnect_pos = states
+        .iter()
+        .position(|s| matches!(s, ConnectionState::Reconnecting { .. }));
+    let connected_pos = states.iter().position(|s| *s == ConnectionState::Connected);
+    assert!(reconnect_pos.is_some() && connected_pos.is_some() && reconnect_pos < connected_pos);
 
     drop(rx);
     let _ = timeout(Duration::from_secs(2), client_task).await;

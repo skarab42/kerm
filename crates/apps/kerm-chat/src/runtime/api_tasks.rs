@@ -3,9 +3,10 @@
 use std::collections::HashSet;
 
 use kerm_chat_api::{ChatClient, Subdomain};
+use tokio::sync::mpsc;
 use uuid::Uuid;
 
-use super::{InFlightGuard, RuntimeContext, load_error_to_action};
+use super::{RuntimeContext, load_error_to_action};
 use crate::{
     action::Action,
     loader::{
@@ -34,6 +35,17 @@ pub(super) struct RefreshChannelsParams {
     pub(super) subdomain: Subdomain,
     pub(super) team_id: Uuid,
     pub(super) me_id: Option<Uuid>,
+}
+
+pub(super) struct RefreshChannelsJob {
+    pub(super) params: RefreshChannelsParams,
+    pub(super) known_users: HashSet<Uuid>,
+}
+
+pub(super) struct RefreshStatusesParams {
+    pub(super) generation: u64,
+    pub(super) subdomain: Subdomain,
+    pub(super) user_ids: Vec<Uuid>,
 }
 
 pub(super) fn spawn_load_posts(
@@ -167,43 +179,66 @@ pub(super) fn spawn_refresh_channels(
     let Some(api) = ctx.api.clone() else {
         return;
     };
-    let Some(guard) = InFlightGuard::try_acquire(&ctx.channels_refresh_in_flight) else {
+    let coalescer = ctx.channels_refresh.clone();
+    let Some(first) = coalescer.try_start_or_queue(RefreshChannelsJob {
+        params,
+        known_users: known_users.clone(),
+    }) else {
         return;
     };
     let tx = ctx.tx.clone();
-    let known = known_users.clone();
     let env_display = ctx.store.env_path().display().to_string();
     tokio::spawn(async move {
-        let _active = guard;
-        match refresh_channels(
-            &api,
-            &params.subdomain,
-            params.team_id,
-            params.me_id,
-            &known,
-        )
-        .await
-        {
-            Ok(snapshot) => {
-                let _ = tx
-                    .send(Action::ChannelsRefreshed {
-                        generation: params.generation,
-                        snapshot: Box::new(snapshot),
-                    })
-                    .await;
+        let mut current = Some(first);
+        while let Some(job) = current {
+            if run_refresh_channels_once(&api, &tx, job, &env_display).await {
+                coalescer.clear_pending();
             }
-            Err(err) if err.is_unauthorized => {
-                let _ = tx
-                    .send(Action::AuthFailed {
-                        generation: params.generation,
-                        reason: err.message,
-                        env_path_display: env_display,
-                    })
-                    .await;
-            }
-            Err(_) => {}
+            current = coalescer.take_pending_or_finish();
         }
     });
+}
+
+async fn run_refresh_channels_once(
+    api: &ChatClient,
+    tx: &mpsc::Sender<Action>,
+    job: RefreshChannelsJob,
+    env_display: &str,
+) -> bool {
+    let RefreshChannelsJob {
+        params,
+        known_users,
+    } = job;
+    match refresh_channels(
+        api,
+        &params.subdomain,
+        params.team_id,
+        params.me_id,
+        &known_users,
+    )
+    .await
+    {
+        Ok(snapshot) => {
+            let _ = tx
+                .send(Action::ChannelsRefreshed {
+                    generation: params.generation,
+                    snapshot: Box::new(snapshot),
+                })
+                .await;
+            false
+        }
+        Err(err) if err.is_unauthorized => {
+            let _ = tx
+                .send(Action::AuthFailed {
+                    generation: params.generation,
+                    reason: err.message,
+                    env_path_display: env_display.to_owned(),
+                })
+                .await;
+            true
+        }
+        Err(_) => false,
+    }
 }
 
 pub(super) fn spawn_refresh_statuses(
@@ -215,34 +250,55 @@ pub(super) fn spawn_refresh_statuses(
     let Some(api) = ctx.api.clone() else {
         return;
     };
-    let Some(guard) = InFlightGuard::try_acquire(&ctx.statuses_refresh_in_flight) else {
+    let coalescer = ctx.statuses_refresh.clone();
+    let Some(first) = coalescer.try_start_or_queue(RefreshStatusesParams {
+        generation,
+        subdomain,
+        user_ids,
+    }) else {
         return;
     };
     let tx = ctx.tx.clone();
     let env_display = ctx.store.env_path().display().to_string();
     tokio::spawn(async move {
-        let _active = guard;
-        match refresh_statuses(&api, &subdomain, &user_ids).await {
-            Ok(statuses) => {
-                let _ = tx
-                    .send(Action::StatusesRefreshed {
-                        generation,
-                        statuses,
-                    })
-                    .await;
+        let mut current = Some(first);
+        while let Some(params) = current {
+            if run_refresh_statuses_once(&api, &tx, params, &env_display).await {
+                coalescer.clear_pending();
             }
-            Err(err) if err.is_unauthorized => {
-                let _ = tx
-                    .send(Action::AuthFailed {
-                        generation,
-                        reason: err.message,
-                        env_path_display: env_display,
-                    })
-                    .await;
-            }
-            Err(_) => {}
+            current = coalescer.take_pending_or_finish();
         }
     });
+}
+
+async fn run_refresh_statuses_once(
+    api: &ChatClient,
+    tx: &mpsc::Sender<Action>,
+    params: RefreshStatusesParams,
+    env_display: &str,
+) -> bool {
+    match refresh_statuses(api, &params.subdomain, &params.user_ids).await {
+        Ok(statuses) => {
+            let _ = tx
+                .send(Action::StatusesRefreshed {
+                    generation: params.generation,
+                    statuses,
+                })
+                .await;
+            false
+        }
+        Err(err) if err.is_unauthorized => {
+            let _ = tx
+                .send(Action::AuthFailed {
+                    generation: params.generation,
+                    reason: err.message,
+                    env_path_display: env_display.to_owned(),
+                })
+                .await;
+            true
+        }
+        Err(_) => false,
+    }
 }
 
 pub(super) fn spawn_mark_viewed(

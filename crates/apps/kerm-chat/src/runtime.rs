@@ -30,9 +30,9 @@ use tracing::info;
 use uuid::Uuid;
 
 #[cfg(test)]
-use self::{context::PostsRefreshCoalescer, render_fix::collect_chat_line_tails};
+use self::{context::RefreshCoalescer, render_fix::collect_chat_line_tails};
 use self::{
-    context::{InFlightGuard, RealtimeHandle, RuntimeContext},
+    context::{RealtimeHandle, RuntimeContext},
     effects::dispatch_effects,
     hd_preview::{HdPreviewCache, clear_closed_hd_preview, flush_hd_preview, is_hd_preview_active},
     render_fix::{collect_frame_fixes, flush_line_tails, flush_split_reanchors},
