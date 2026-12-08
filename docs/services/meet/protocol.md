@@ -28,7 +28,7 @@ The target video-conferencing backend is a **Jitsi Meet** stack (Prosody XMPP + 
    ```xml
    <open to="kmeet.infomaniak.com" version="1.0" xmlns="urn:ietf:params:xml:ns:xmpp-framing"/>
    ```
-3. Server responds with `<open>` and `<stream:features>` advertising `<mechanism>ANONYMOUS</mechanism>` (for open/ad-hoc rooms; authenticated rooms pass a JWT via `?token=<jwt>` query param).
+3. Server responds with `<open>` and `<stream:features>` advertising `<mechanism>ANONYMOUS</mechanism>` (for open/ad-hoc rooms; authenticated rooms pass a JWT via `?token=<jwt>` over `wss://` only, redacted from logs and `Debug` output).
 4. Authenticate via SASL:
    ```xml
    <auth mechanism="ANONYMOUS" xmlns="urn:ietf:params:xml:ns:xmpp-sasl"/>

@@ -86,7 +86,8 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
 | Global | `Alt+Up` / `Alt+Down` | Previous / next channel (IRC-style fast switch) |
 | Global | `Ctrl+K` | Quick channel/DM switcher filter |
 | Sidebar | `Up`/`Down` or `j`/`k` | Move selection across section headers, channels, DMs, and unread threads |
-| Sidebar | `Enter` / `Space` / Left-click | Collapse/expand a section header, open a channel/DM, or open an unread thread |
+| Sidebar | `Enter` / Left-click | Collapse/expand a section header, open a channel/DM, or open an unread thread |
+| Sidebar | `Space` | Collapse/expand a section header |
 | Sidebar | `Left`/`h` or `Right`/`l` | Collapse/expand section header, jump to parent header (`h`), or jump to Messages (`l`) |
 | Messages | `Up`/`Down` or `j`/`k`, Left-click | Select previous / next message (auto-scrolls to keep selection visible) |
 | Messages | `PageUp`/`PageDown` | Scroll by full viewport page (auto-prefetches older posts via `before` cursor near top) |
@@ -98,7 +99,7 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
 | Messages | `d` | Delete selected own message (with confirmation modal) |
 | Messages | `r` | Open filterable emoji reaction picker to toggle reactions on the selected message |
 | Messages | `v` / `o` / `s` | Preview media/text/OpenGraph thumbnail in-TUI (`v`), open non-executable file or link in OS app (`o`), or save file to Downloads (`s`) |
-| Messages | `Esc` | Clear message selection |
+| Messages | `Esc` | Dismiss active banner or clear message selection |
 | Composer | `Enter` | Send message, save active edit, or execute `/command` |
 | Composer | `Ctrl+E` | Edit your latest message in the active channel |
 | Composer | `Ctrl+V` / Drag & Drop | Paste an image from the OS clipboard or drop a local file to queue an attachment (`Esc` removes, `Enter` uploads & sends) |
@@ -110,7 +111,7 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
 | Thread | `Up`/`Down` or `j`/`k`, Left-click | Select previous / next post in thread (auto-paginates older replies via `fromPost` + `direction=up`) |
 | Thread | `e` / `d` / `r` / `v` / `o` / `s` | Edit own post, delete own post, toggle reactions, preview media (`v`), open (`o`), or save (`s`) |
 | Thread | `PageUp`/`PageDown`, `End`/`G`, wheel | Scroll thread replies |
-| Thread | `Esc` | Cancel edit, clear selection/input, or close Thread panel and return to Messages |
+| Thread | `Esc` | Dismiss active banner, cancel edit, clear selection/input, or close Thread panel and return to Messages |
 | Composer / Modals | `Esc` / Outside click | Dismiss banner, hide completion strip, clear input, or close/revert active modal |
 
 ---
@@ -124,11 +125,13 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
   3. Local `.env` file (`dotenvy`, same key precedence).
   4. `<config_dir>/kerm/.env` (written when saving from onboarding; `0700` dir / `0600` file on Unix).
 - **Persistent user preferences (`<config_dir>/kerm/config.toml`):** Saves shared `[ui]` (`theme`, `lang`), `[auth]` (`backend`), and `[chat]` (`workspace`, `collapsed_sections`) across restarts while preserving other service sections.
-- **Optional CLI flags (`clap`, override & persist into `config.toml`):**
-  - `--workspace <subdomain>`: Pre-select initial workspace.
-  - `--theme <charm|tokyo|retro|light>`: Select built-in UI theme (default `charm`).
-  - `--lang <en|fr>`: Override auto-detected OS UI language (defaults to OS locale via `sys-locale`, fallback `en`).
-  - `--log-file <path>`: Override debug log path (defaults to `<data_dir>/kerm-chat.log` in the OS local data directory).
-  - `--log-level <level>`: `error` | `warn` | `info` | `debug` (default `info`).
+- **Optional CLI flags (`clap`):**
+  - *Override & persist into `config.toml`:*
+    - `--workspace <subdomain>`: Pre-select initial workspace.
+    - `--theme <charm|tokyo|retro|light>`: Select built-in UI theme (default `charm`).
+    - `--lang <en|fr>`: Override auto-detected OS UI language (defaults to OS locale via `sys-locale`, fallback `en`).
+  - *Session-only (not persisted):*
+    - `--log-file <path>`: Override debug log path (defaults to `<data_dir>/kerm-chat.log` in the OS local data directory).
+    - `--log-level <level>`: `error` | `warn` | `info` | `debug` (default `info`).
 - **Graphics protocol override (`KERM_GRAPHICS`):** Auto-detects Kitty / Sixel / half-block rendering for in-TUI image previews; override with `KERM_GRAPHICS=kitty|sixel|halfblocks|off|none`.
 - **Read receipts:** Send `POST /api/v4/channels/members/me/view` when opening a channel or receiving a new message while scrolled to the bottom of the active channel (deduplicated per channel/latest post).

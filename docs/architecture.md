@@ -105,7 +105,7 @@ To add a new service `<svc>` (e.g. `meet`, `drive`, `mail`):
 | Emoji `:shortcode:` lookup | `emojis` | Complete Unicode table + shortcode resolution. |
 | Async runtime | `tokio` | `mpsc` channels, timers, async I/O. |
 | HTTP client | `reqwest` (`rustls`) | Zero OpenSSL dependency on Windows. |
-| WebSocket client | `tokio-tungstenite` (`rustls`) | Backing transport for `kerm-chat-rt`. |
+| WebSocket client | `tokio-tungstenite` (`rustls`) | Backing transport for `kerm-chat-rt` and `kerm-meet-rt`. |
 | Serialization | `serde` + `serde_json` | Paired with small custom deserializers where needed. |
 | Dates & timestamps | `time` | Formatting `HH:MM` and date separators cleanly. |
 | CLI parsing | `clap` (`derive`) | CLI flags and help output. |
