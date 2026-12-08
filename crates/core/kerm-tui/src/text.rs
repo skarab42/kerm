@@ -4,6 +4,7 @@ use std::sync::OnceLock;
 
 use ratatui::text::Span;
 use time::{OffsetDateTime, UtcOffset, macros::format_description};
+use unicode_segmentation::UnicodeSegmentation;
 
 static LOCAL_OFFSET: OnceLock<UtcOffset> = OnceLock::new();
 
@@ -66,14 +67,12 @@ pub fn truncate_to_width(text: &str, max_width: usize) -> String {
     let budget = max_width.saturating_sub(1);
     let mut out = String::new();
     let mut used = 0;
-    for ch in text.chars() {
-        let mut buf = [0_u8; 4];
-        let s: &str = ch.encode_utf8(&mut buf);
-        let w = Span::raw(s).width();
+    for grapheme in text.graphemes(true) {
+        let w = Span::raw(grapheme).width();
         if used + w > budget {
             break;
         }
-        out.push(ch);
+        out.push_str(grapheme);
         used += w;
     }
     out.push('…');
@@ -185,6 +184,8 @@ const fn is_width_hazard(ch: char) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use ratatui::text::Span;
+
     use super::{sanitize_terminal_text, truncate_to_width};
 
     #[test]
@@ -197,5 +198,28 @@ mod tests {
     fn truncates_to_display_width_with_ellipsis() {
         assert_eq!(truncate_to_width("standup-architecture", 10), "standup-a…");
         assert_eq!(truncate_to_width("short", 10), "short");
+    }
+
+    #[test]
+    fn truncates_without_splitting_grapheme_clusters() {
+        let skin = truncate_to_width("ab👍🏽cd", 5);
+        assert_eq!(skin, "ab👍🏽…");
+        assert!(Span::raw(&skin).width() <= 5);
+
+        let skin_tight = truncate_to_width("ab👍🏽cd", 4);
+        assert_eq!(skin_tight, "ab…");
+        assert!(Span::raw(&skin_tight).width() <= 4);
+
+        let flag = truncate_to_width("🇫🇷abc", 4);
+        assert_eq!(flag, "🇫🇷a…");
+        assert!(Span::raw(&flag).width() <= 4);
+
+        let flag_tight = truncate_to_width("🇫🇷abc", 2);
+        assert_eq!(flag_tight, "…");
+        assert!(Span::raw(&flag_tight).width() <= 2);
+
+        let combining = truncate_to_width("α\u{0301}β\u{0301}γ", 2);
+        assert_eq!(combining, "α\u{0301}…");
+        assert!(Span::raw(&combining).width() <= 2);
     }
 }

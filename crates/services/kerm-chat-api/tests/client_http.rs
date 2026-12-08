@@ -708,3 +708,70 @@ async fn download_file_fetches_raw_bytes_and_rejects_traversal()
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn download_file_prefix_and_size_limit_enforce_bounds()
+-> Result<(), Box<dyn std::error::Error>> {
+    let sub = Subdomain::parse("acme")?;
+
+    let prefix_resp = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 10\r\nConnection: close\r\n\r\n0123456789";
+    let (url, rx) = spawn_single_response_server(prefix_resp)?;
+    let prefix = make_client(url)?
+        .download_file_prefix(&sub, "f1", 4)
+        .await?;
+    assert_eq!(prefix, b"0123");
+    assert_eq!(rx.recv()?.request_line, "GET /api/v4/files/f1 HTTP/1.1");
+
+    let oversized_resp = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 104857601\r\nConnection: close\r\n\r\n";
+    let (url, _) = spawn_single_response_server(oversized_resp)?;
+    assert!(matches!(
+        make_client(url)?.download_file(&sub, "huge").await,
+        Err(ApiError::InvalidInput {
+            field: "response",
+            ..
+        })
+    ));
+    Ok(())
+}
+
+#[tokio::test]
+async fn get_and_update_my_status_encode_expected_requests()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kerm_chat_api::models::user::{PresenceState, UpdateUserStatusRequest};
+
+    let sub = Subdomain::parse("acme")?;
+    let user_id = Uuid::from_u128(33);
+
+    let get_resp = format!(
+        r#"{{"user_id":"{user_id}","status":"online","manual":false,"last_activity_at":1700000000000}}"#
+    );
+    let (url, rx) = spawn_single_response_server(json_ok_response(&get_resp))?;
+    let status = make_client(url)?.get_my_status(&sub).await?;
+    assert_eq!(status.user_id, user_id);
+    assert_eq!(status.status, PresenceState::Online);
+    assert_eq!(
+        rx.recv()?.request_line,
+        "GET /api/v4/users/me/status HTTP/1.1"
+    );
+
+    let put_resp = format!(
+        r#"{{"user_id":"{user_id}","status":"dnd","manual":true,"last_activity_at":1700000001000}}"#
+    );
+    let (url, rx) = spawn_single_response_server(json_ok_response(&put_resp))?;
+    let updated = make_client(url)?
+        .update_my_status(
+            &sub,
+            &UpdateUserStatusRequest {
+                user_id,
+                status: PresenceState::Dnd,
+            },
+        )
+        .await?;
+    assert_eq!(updated.status, PresenceState::Dnd);
+    assert!(updated.manual);
+    let req = rx.recv()?;
+    assert_eq!(req.request_line, "PUT /api/v4/users/me/status HTTP/1.1");
+    assert!(req.body.contains(&user_id.to_string()));
+    assert!(req.body.contains(r#""status":"dnd""#));
+    Ok(())
+}

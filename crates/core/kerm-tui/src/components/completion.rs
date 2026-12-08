@@ -75,7 +75,8 @@ pub fn render_ghost_text(
         textarea_area.width.saturating_sub(offset),
         1,
     );
-    let trimmed = truncate_to_width(&suffix, usize::from(ghost_area.width));
+    let safe_suffix = sanitize_terminal_text(&suffix);
+    let trimmed = truncate_to_width(&safe_suffix, usize::from(ghost_area.width));
     let span = Span::styled(
         trimmed,
         Style::default()
@@ -83,4 +84,41 @@ pub fn render_ghost_text(
             .add_modifier(Modifier::DIM),
     );
     frame.render_widget(Paragraph::new(Line::from(span)), ghost_area);
+}
+
+#[cfg(test)]
+mod tests {
+    use ratatui::{Terminal, backend::TestBackend};
+    use ratatui_textarea::TextArea;
+
+    use super::render_ghost_text;
+    use crate::{SlashCompletion, Theme};
+
+    #[test]
+    fn ghost_text_sanitizes_ansi_escape_sequences() -> Result<(), std::convert::Infallible> {
+        let mut terminal = Terminal::new(TestBackend::new(40, 1))?;
+        let mut textarea = TextArea::default();
+        textarea.insert_str("/join ");
+        let completions = vec![SlashCompletion {
+            label: "general".to_owned(),
+            insert: "/join \x1b[31mgeneral\x1b[0m".to_owned(),
+        }];
+        let theme = Theme::monochrome();
+
+        terminal.draw(|frame| {
+            render_ghost_text(frame, frame.area(), &textarea, &completions, &theme);
+        })?;
+
+        let rendered: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(ratatui::buffer::Cell::symbol)
+            .collect();
+        assert!(rendered.contains("general"));
+        assert!(!rendered.contains('\x1b'));
+        assert!(!rendered.chars().any(char::is_control));
+        Ok(())
+    }
 }
