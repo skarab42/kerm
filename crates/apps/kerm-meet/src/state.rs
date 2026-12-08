@@ -3,9 +3,11 @@
 use std::cell::Cell;
 
 use kerm_meet_rt::{ConnectionState, JingleOffer, MediaFlags, Participant, RoomMessage};
-use kerm_tui::{Theme, ThemePickerState, ThemePreset};
+use kerm_tui::{
+    CompletionVisibility, InputHistory, SlashCompletion, Theme, ThemePickerState, ThemePreset,
+};
 use ratatui::layout::Rect;
-use ratatui_textarea::TextArea;
+use ratatui_textarea::{CursorMove, TextArea};
 
 /// Active top-level screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -87,7 +89,10 @@ pub(crate) struct AppState {
     pub(crate) participants: Vec<Participant>,
     pub(crate) messages: Vec<RoomMessage>,
     pub(crate) composer: TextArea<'static>,
+    pub(crate) input_history: InputHistory,
+    pub(crate) completion_visibility: CompletionVisibility,
     pub(crate) chat_scroll_offset: u16,
+    pub(crate) unread_below: usize,
     pub(crate) jingle_offer: Option<JingleOffer>,
 
     // Transient error toast & spinner
@@ -123,7 +128,10 @@ impl AppState {
             participants: Vec::new(),
             messages: Vec::new(),
             composer,
+            input_history: InputHistory::default(),
+            completion_visibility: CompletionVisibility::Visible,
             chat_scroll_offset: 0,
+            unread_below: 0,
             jingle_offer: None,
             banner: None,
             spinner_frame: 0,
@@ -158,6 +166,28 @@ impl AppState {
     /// Replaces the composer with a fresh empty [`TextArea`].
     pub(crate) fn clear_composer(&mut self) {
         self.composer = fresh_composer(&self.theme);
+        self.completion_visibility = CompletionVisibility::Visible;
+    }
+
+    /// Replaces the composer contents and moves the cursor to the end of the text.
+    pub(crate) fn replace_composer_text(&mut self, text: &str) {
+        self.composer = fresh_composer(&self.theme);
+        self.composer.insert_str(text);
+    }
+
+    /// Replaces the composer contents and places the cursor on the first row (for `↑` history).
+    pub(crate) fn replace_composer_text_at_start(&mut self, text: &str) {
+        self.composer = fresh_composer(&self.theme);
+        self.composer.insert_str(text);
+        self.composer.move_cursor(CursorMove::Top);
+        self.composer.move_cursor(CursorMove::End);
+    }
+
+    /// Returns active slash-command completion candidates for the current composer buffer.
+    #[must_use]
+    pub(crate) fn slash_completions(&self) -> Vec<SlashCompletion> {
+        let input = self.composer_text();
+        crate::command::complete_slash(&input)
     }
 
     /// Inserts or updates a participant, keeping self first and others sorted by nick.
@@ -195,7 +225,9 @@ impl AppState {
         self.participants.clear();
         self.messages.clear();
         self.clear_composer();
+        self.input_history.reset_navigation();
         self.chat_scroll_offset = 0;
+        self.unread_below = 0;
         self.jingle_offer = None;
     }
 }

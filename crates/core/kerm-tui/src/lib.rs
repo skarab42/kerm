@@ -2,14 +2,21 @@
 //!
 //! Strictly locale-agnostic: each binary crate owns its own `locales/{en,fr}.toml` translations.
 
+pub mod completion;
 pub mod components;
+pub mod history;
 pub mod i18n;
 pub mod logging;
 pub mod terminal;
 pub mod text;
 pub mod theme;
 
+pub use completion::{
+    CommandDef, CompletionVisibility, SlashCompletion, complete_command_names, complete_from_list,
+    fuzzy_rank, ghost_suffix, next_completion, prev_completion,
+};
 pub use components::{
+    completion::{render_completion_strip, render_ghost_text},
     composer::render_open_composer,
     dividers::{render_horizontal_divider, render_vertical_divider, spinner_glyph},
     help_bar::{build_help_bar_line, build_responsive_help_bar, modal_footer_esc_rect},
@@ -26,6 +33,7 @@ pub use components::{
     },
     toast::{BannerKind, render_banner_toast},
 };
+pub use history::InputHistory;
 pub use i18n::{
     FALLBACK_LOCALE, SUPPORTED_LOCALES, detect_locale, extract_toml_keys, normalize_locale,
 };

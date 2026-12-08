@@ -109,6 +109,14 @@ mod tests {
         state.overlay = Overlay::Help { scroll: 0 };
         let help_modal = render_to_string(&state, 80, 24);
         assert!(help_modal.contains("/theme"));
+
+        // Slash completion strip + inline ghost text render cleanly in the composer slot
+        state.overlay = Overlay::None;
+        state.room_focus = crate::state::RoomFocus::Chat;
+        state.replace_composer_text("/th");
+        let with_completion = render_to_string(&state, 80, 24);
+        assert!(with_completion.contains("[Tab]"));
+        assert!(with_completion.contains("/theme"));
     }
 
     #[test]

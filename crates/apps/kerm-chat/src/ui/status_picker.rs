@@ -1,17 +1,16 @@
 //! Centered Charm-styled `/status` presence modal picker.
 
 use kerm_chat_api::models::user::PresenceState;
-use kerm_tui::Theme;
+use kerm_tui::{Theme, render_modal_frame};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, BorderType, Borders, Clear, Padding, Paragraph},
+    widgets::Paragraph,
 };
 use rust_i18n::t;
 
-use super::overlays::centered_rect;
 use crate::{
     state::{AppState, StatusPickerState},
     ui::{presence_dot, render_modal_footer},
@@ -25,21 +24,11 @@ pub(super) fn render(
     picker: StatusPickerState,
 ) {
     let modal_height = u16::try_from(PresenceState::STANDARD.len().saturating_add(8)).unwrap_or(12);
-    let modal = centered_rect(area, 52, modal_height);
+    let title = t!("status_picker.title");
+    let modal = render_modal_frame(frame, area, (52, modal_height), &title, &state.theme);
     let mut regions = state.layout.get();
-    regions.overlay_modal = modal;
+    regions.overlay_modal = modal.outer;
     state.layout.set(regions);
-    frame.render_widget(Clear, modal);
-
-    let title = format!(" {} ", t!("status_picker.title"));
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(state.theme.border_style(true))
-        .padding(Padding::new(2, 2, 1, 0))
-        .title(Span::styled(title, state.theme.title_style(true)));
-    let inner = block.inner(modal);
-    frame.render_widget(block, modal);
 
     let chunks = Layout::default()
         .direction(Direction::Vertical)
@@ -50,7 +39,7 @@ pub(super) fn render(
             Constraint::Length(1), // breathing space
             Constraint::Length(1), // footer hint
         ])
-        .split(inner);
+        .split(modal.inner);
 
     let mut regions = state.layout.get();
     regions.status_list = chunks[0];

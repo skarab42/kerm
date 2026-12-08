@@ -180,13 +180,7 @@ pub(crate) struct MessageRenderCache {
     pub(crate) lines: Vec<Line<'static>>,
 }
 
-/// Visibility of the inline slash-command completion popup and ghost-text.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum CompletionVisibility {
-    #[default]
-    Visible,
-    Dismissed,
-}
+pub(crate) use kerm_tui::CompletionVisibility;
 
 /// Active composer edit session targeting an existing own post.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

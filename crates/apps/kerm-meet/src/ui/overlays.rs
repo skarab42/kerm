@@ -65,15 +65,10 @@ fn render_help(frame: &mut Frame<'_>, area: Rect, state: &AppState, scroll: u16)
         },
         HelpSection {
             heading: &commands_heading,
-            rows: [
-                ("/theme [name]", "help.cmd_theme"),
-                ("/leave", "help.cmd_leave"),
-                ("/help · /?", "help.cmd_help"),
-                ("/quit · /q", "help.cmd_quit"),
-            ]
-            .into_iter()
-            .map(|(k, i18n_key)| (k.to_owned(), t!(i18n_key).into_owned()))
-            .collect(),
+            rows: crate::command::COMMAND_SPECS
+                .iter()
+                .map(|spec| (spec.usage.to_owned(), t!(spec.help_key).into_owned()))
+                .collect(),
         },
     ];
     let title = t!("help.title");

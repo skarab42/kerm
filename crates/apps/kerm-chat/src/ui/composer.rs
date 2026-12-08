@@ -6,13 +6,13 @@ use ratatui::{
     layout::Rect,
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Clear, Paragraph},
+    widgets::Paragraph,
 };
 use rust_i18n::t;
 
 use super::sidebar::truncate_to_width;
 use crate::{
-    command::{SlashCompletion, ghost_suffix},
+    command::SlashCompletion,
     format::sanitize_terminal_text,
     state::{AppState, BannerKind, CompletionVisibility, FocusPane, Overlay},
 };
@@ -38,8 +38,8 @@ pub(super) fn render_transient_overlays(
         slot_area.y.saturating_add(slot_area.height)
     } else {
         let strip_area = Rect::new(slot_area.x, slot_area.y, slot_area.width, 1);
-        frame.render_widget(Clear, strip_area);
-        render_completion_strip(frame, strip_area, state, &completions);
+        let current = state.composer.lines().first().map_or("", String::as_str);
+        kerm_tui::render_completion_strip(frame, strip_area, current, &completions, &state.theme);
         strip_area.y
     };
 
@@ -126,38 +126,6 @@ fn render_typing_line(frame: &mut Frame<'_>, area: Rect, typing: &str, theme: &T
     frame.render_widget(Paragraph::new(line), area);
 }
 
-fn render_completion_strip(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    state: &AppState,
-    completions: &[SlashCompletion],
-) {
-    let current = state.composer.lines().first().map_or("", String::as_str);
-    let mut spans = vec![Span::styled(
-        "  [Tab] ",
-        Style::default()
-            .fg(state.theme.accent_secondary)
-            .add_modifier(Modifier::BOLD),
-    )];
-
-    for (idx, item) in completions.iter().take(8).enumerate() {
-        if idx > 0 {
-            spans.push(Span::raw("  "));
-        }
-        let is_active = item.insert == current
-            || (idx == 0 && !completions.iter().any(|c| c.insert == current));
-        let style = if is_active {
-            Style::default()
-                .fg(state.theme.accent)
-                .add_modifier(Modifier::BOLD)
-        } else {
-            Style::default().fg(state.theme.text_muted)
-        };
-        spans.push(Span::styled(sanitize_terminal_text(&item.label), style));
-    }
-    frame.render_widget(Paragraph::new(Line::from(spans)), area);
-}
-
 fn active_completions(state: &AppState) -> Vec<SlashCompletion> {
     if state.focus == FocusPane::Composer
         && state.overlay == Overlay::None
@@ -175,38 +143,12 @@ pub(super) fn render_composer(frame: &mut Frame<'_>, area: Rect, state: &AppStat
     let focused = state.focus == FocusPane::Composer && state.overlay == Overlay::None;
     let textarea_area =
         kerm_tui::render_open_composer(frame, area, focused, &state.composer, &state.theme);
-    render_composer_ghost_text(frame, textarea_area, state);
-}
-
-fn render_composer_ghost_text(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    if state.composer.lines().len() != 1 {
-        return;
-    }
-    let line = state.composer.lines()[0].as_str();
-    let col = state.composer.cursor().1;
-    if col < line.chars().count() {
-        return;
-    }
     let completions = active_completions(state);
-    let Some(suffix) = ghost_suffix(line, &completions) else {
-        return;
-    };
-    let offset = u16::try_from(Span::raw(line).width().saturating_add(1)).unwrap_or(u16::MAX);
-    if offset >= area.width {
-        return;
-    }
-    let ghost_area = Rect::new(
-        area.x.saturating_add(offset),
-        area.y,
-        area.width.saturating_sub(offset),
-        1,
+    kerm_tui::render_ghost_text(
+        frame,
+        textarea_area,
+        &state.composer,
+        &completions,
+        &state.theme,
     );
-    let trimmed = truncate_to_width(&suffix, usize::from(ghost_area.width));
-    let span = Span::styled(
-        trimmed,
-        Style::default()
-            .fg(state.theme.text_muted)
-            .add_modifier(Modifier::DIM),
-    );
-    frame.render_widget(Paragraph::new(Line::from(span)), ghost_area);
 }

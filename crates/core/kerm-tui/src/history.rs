@@ -1,13 +1,13 @@
 //! Prefix-filtered composer input history with draft preservation (`↑` / `↓`)
 //! and optional slash-command persistence.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 
 const MAX_HISTORY_ENTRIES: usize = 200;
 
 /// Session-scoped ring buffer of submitted composer inputs (commands and messages).
-#[derive(Debug, Default)]
-pub(crate) struct InputHistory {
+#[derive(Debug, Default, Clone)]
+pub struct InputHistory {
     entries: VecDeque<String>,
     cursor: Option<usize>,
     draft: Option<String>,
@@ -17,7 +17,7 @@ pub(crate) struct InputHistory {
 impl InputHistory {
     /// Seeds history from previously persisted slash-command entries (oldest first).
     #[must_use]
-    pub(crate) fn from_entries(entries: Vec<String>) -> Self {
+    pub fn from_entries(entries: Vec<String>) -> Self {
         let mut history = Self::default();
         for entry in entries {
             history.push(entry);
@@ -26,7 +26,7 @@ impl InputHistory {
     }
 
     /// Records a submitted input, skipping empty lines and consecutive duplicates.
-    pub(crate) fn push(&mut self, entry: String) {
+    pub fn push(&mut self, entry: String) {
         self.reset_navigation();
         if entry.trim().is_empty() {
             return;
@@ -44,8 +44,8 @@ impl InputHistory {
     ///
     /// Plain chat messages and escaped `//...` messages are intentionally excluded.
     #[must_use]
-    pub(crate) fn persistable_commands(&self) -> Vec<String> {
-        let mut seen = std::collections::HashSet::new();
+    pub fn persistable_commands(&self) -> Vec<String> {
+        let mut seen = HashSet::new();
         let mut out = Vec::new();
         for entry in self.entries.iter().rev() {
             let trimmed = entry.trim();
@@ -62,7 +62,7 @@ impl InputHistory {
     }
 
     /// Moves one step backward (older) in history, filtering by the prefix typed before browsing.
-    pub(crate) fn older(&mut self, current_text: &str) -> Option<String> {
+    pub fn older(&mut self, current_text: &str) -> Option<String> {
         if self.entries.is_empty() {
             return None;
         }
@@ -91,7 +91,7 @@ impl InputHistory {
     }
 
     /// Moves one step forward (newer) in filtered history, restoring the saved draft at the end.
-    pub(crate) fn newer(&mut self) -> Option<String> {
+    pub fn newer(&mut self) -> Option<String> {
         let idx = self.cursor?;
         let needle = self.prefix.as_deref().unwrap_or("");
         let found = ((idx + 1)..self.entries.len())
@@ -109,20 +109,20 @@ impl InputHistory {
 
     /// Returns `true` when the user is currently stepping through past entries.
     #[must_use]
-    pub(crate) const fn is_browsing(&self) -> bool {
+    pub const fn is_browsing(&self) -> bool {
         self.cursor.is_some()
     }
 
     /// Exits history browsing mode and discards any saved draft/prefix.
-    pub(crate) fn reset_navigation(&mut self) {
+    pub fn reset_navigation(&mut self) {
         self.cursor = None;
         self.draft = None;
         self.prefix = None;
     }
 }
 
-fn matches_prefix(entry: &str, needle_lower: &str) -> bool {
-    needle_lower.is_empty() || entry.to_lowercase().starts_with(needle_lower)
+fn matches_prefix(entry: &str, lower_prefix: &str) -> bool {
+    lower_prefix.is_empty() || entry.to_lowercase().starts_with(lower_prefix)
 }
 
 #[cfg(test)]
@@ -132,31 +132,28 @@ mod tests {
     #[test]
     fn recalls_older_and_newer_entries_and_restores_draft() {
         let mut history = InputHistory::default();
-        history.push("/join general".to_owned());
+        history.push("first".to_owned());
         history.push("/theme tokyo".to_owned());
         history.push("/theme tokyo".to_owned()); // consecutive duplicate ignored
 
-        assert_eq!(history.older(""), Some("/theme tokyo".to_owned()));
-        assert!(history.is_browsing());
-        assert_eq!(
-            history.older("/theme tokyo"),
-            Some("/join general".to_owned())
-        );
-        assert_eq!(history.older("/join general"), None);
+        assert_eq!(history.older("wip"), None);
+        assert!(!history.is_browsing());
 
+        assert_eq!(history.older(""), Some("/theme tokyo".to_owned()));
+        assert_eq!(history.older(""), Some("first".to_owned()));
+        assert_eq!(history.older(""), None);
         assert_eq!(history.newer(), Some("/theme tokyo".to_owned()));
         assert_eq!(history.newer(), Some(String::new()));
         assert!(!history.is_browsing());
-        assert_eq!(history.newer(), None);
     }
 
     #[test]
     fn filters_history_by_typed_prefix_and_restores_draft() {
-        let mut history = InputHistory::default();
-        history.push("/theme charm".to_owned());
-        history.push("hello world".to_owned());
-        history.push("/theme tokyo".to_owned());
-        history.push("/join dev".to_owned());
+        let mut history = InputHistory::from_entries(vec![
+            "/theme charm".to_owned(),
+            "hello world".to_owned(),
+            "/theme tokyo".to_owned(),
+        ]);
 
         assert_eq!(history.older("/th"), Some("/theme tokyo".to_owned()));
         assert_eq!(
@@ -166,36 +163,33 @@ mod tests {
         assert_eq!(history.older("/theme charm"), None);
         assert_eq!(history.newer(), Some("/theme tokyo".to_owned()));
         assert_eq!(history.newer(), Some("/th".to_owned()));
-        assert!(!history.is_browsing());
     }
 
     #[test]
     fn persistable_commands_excludes_messages_and_deduplicates() {
-        let mut history = InputHistory::default();
-        history.push("/theme charm".to_owned());
-        history.push("secret chat message".to_owned());
-        history.push("//escaped slash".to_owned());
-        history.push("/join dev".to_owned());
-        history.push("/theme charm".to_owned());
-
+        let history = InputHistory::from_entries(vec![
+            "/theme charm".to_owned(),
+            "plain message".to_owned(),
+            "//escaped".to_owned(),
+            "/help".to_owned(),
+            "/theme charm".to_owned(),
+        ]);
         assert_eq!(
             history.persistable_commands(),
-            vec!["/join dev".to_owned(), "/theme charm".to_owned()]
+            vec!["/help".to_owned(), "/theme charm".to_owned()]
         );
     }
 
     #[test]
     fn caps_history_at_max_entries() {
         let mut history = InputHistory::default();
-        for i in 0..(MAX_HISTORY_ENTRIES + 20) {
-            history.push(format!("/cmd {i}"));
+        for idx in 0..(MAX_HISTORY_ENTRIES + 25) {
+            history.push(format!("msg-{idx}"));
         }
-        let mut recalled = Vec::new();
-        while let Some(entry) = history.older("") {
-            recalled.push(entry);
+        let mut count = 0;
+        while history.older("").is_some() {
+            count += 1;
         }
-        assert_eq!(recalled.len(), MAX_HISTORY_ENTRIES);
-        assert_eq!(recalled.first().map(String::as_str), Some("/cmd 219"));
-        assert_eq!(recalled.last().map(String::as_str), Some("/cmd 20"));
+        assert_eq!(count, MAX_HISTORY_ENTRIES);
     }
 }

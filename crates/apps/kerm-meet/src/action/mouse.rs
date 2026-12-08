@@ -4,7 +4,7 @@ use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use kerm_tui::ThemePreset;
 use ratatui::layout::{Position, Rect};
 
-use super::{Effect, try_join_room};
+use super::{Effect, lobby::try_join_room};
 use crate::state::{AppState, LobbyField, Overlay, RoomFocus, Screen};
 
 pub(super) fn handle_mouse(state: &mut AppState, ev: MouseEvent) -> Vec<Effect> {
@@ -18,6 +18,9 @@ pub(super) fn handle_mouse(state: &mut AppState, ev: MouseEvent) -> Vec<Effect> 
         }
         MouseEventKind::ScrollDown if state.screen == Screen::Room => {
             state.chat_scroll_offset = state.chat_scroll_offset.saturating_sub(3);
+            if state.chat_scroll_offset == 0 {
+                state.unread_below = 0;
+            }
             Vec::new()
         }
         MouseEventKind::Down(MouseButton::Left) => handle_left_click(state, pos, regions),

@@ -26,7 +26,7 @@ use kerm_chat_api::models::{
     user::{CurrentUser, CustomStatus, PresenceState, User},
 };
 use kerm_chat_rt::ConnectionState;
-use kerm_tui::{Theme, ThemePreset};
+use kerm_tui::{InputHistory, Theme, ThemePreset};
 use ratatui_textarea::TextArea;
 use uuid::Uuid;
 
@@ -46,10 +46,7 @@ pub(crate) use self::{
         SidebarRow,
     },
 };
-use crate::{
-    attachments::{GraphicsProtocol, PendingAttachment},
-    history::InputHistory,
-};
+use crate::attachments::{GraphicsProtocol, PendingAttachment};
 
 /// Complete mutable TUI state owned by the single UI event loop.
 #[derive(Debug)]

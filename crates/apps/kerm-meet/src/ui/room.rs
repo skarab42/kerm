@@ -1,7 +1,8 @@
-//! Frameless Charm live-room layout built on `kerm-tui`'s shared app shell and toast components.
+//! Frameless Charm live-room layout built on `kerm-tui`'s shared shell, composer, completion, and toast widgets.
 
 use kerm_tui::{
-    BannerKind, format_hhmm, render_app_shell, render_banner_toast, render_horizontal_divider,
+    BannerKind, CompletionVisibility, SlashCompletion, format_hhmm, render_app_shell,
+    render_banner_toast, render_completion_strip, render_ghost_text, render_horizontal_divider,
     render_open_composer, sanitize_multiline_text, sanitize_terminal_text, truncate_to_width,
 };
 use ratatui::{
@@ -14,6 +15,9 @@ use ratatui::{
 use rust_i18n::t;
 
 use crate::state::{AppState, Overlay, RoomFocus};
+
+/// Maximum gap (5 minutes) for grouping consecutive messages from the same sender.
+const AUTHOR_GROUP_WINDOW_MS: i64 = 5 * 60 * 1000;
 
 /// Renders the frameless Charm room view into `area` using the shared `kerm-tui` shell.
 pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
@@ -37,7 +41,7 @@ fn render_workspace(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         .constraints([
             Constraint::Length(2),               // room header + thin rule
             Constraint::Min(6),                  // author-grouped room chat stream
-            Constraint::Length(1),               // fixed transient slot (frameless toast)
+            Constraint::Length(1),               // fixed transient slot (completions / toast)
             Constraint::Length(1),               // rule above composer
             Constraint::Length(composer_height), // open Charm composer (`  ❯ `)
         ])
@@ -50,7 +54,7 @@ fn render_workspace(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
 
     render_room_header(frame, sections[0], state);
     render_chat_stream(frame, sections[1], state);
-    render_transient_banner(frame, sections[1], sections[2], state);
+    render_transient_overlays(frame, sections[1], sections[2], state);
     render_horizontal_divider(
         frame,
         sections[3],
@@ -71,7 +75,39 @@ fn render_room_header(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         .active_room
         .as_deref()
         .map_or_else(|| "…".to_owned(), sanitize_terminal_text);
-    let jingle_info = state.jingle_offer.as_ref().map_or_else(
+    let jingle_info = format_jingle_info(state);
+    let scroll_badge = format_scroll_badge(state);
+
+    let left = format!("  # {room_name}");
+    let reserved = Span::raw(&left).width() + Span::raw(&scroll_badge).width() + 5;
+    let trimmed_info = truncate_to_width(
+        &jingle_info,
+        usize::from(rows[0].width).saturating_sub(reserved),
+    );
+
+    let mut spans = vec![
+        Span::styled(
+            left,
+            Style::default().fg(theme.text).add_modifier(Modifier::BOLD),
+        ),
+        Span::raw("   "),
+        Span::styled(trimmed_info, Style::default().fg(theme.text_muted)),
+    ];
+    if !scroll_badge.is_empty() {
+        spans.push(Span::styled(
+            scroll_badge,
+            Style::default()
+                .fg(theme.accent_secondary)
+                .add_modifier(Modifier::BOLD),
+        ));
+    }
+    frame.render_widget(Clear, area);
+    frame.render_widget(Paragraph::new(Line::from(spans)), rows[0]);
+    render_horizontal_divider(frame, rows[1], theme, false);
+}
+
+fn format_jingle_info(state: &AppState) -> String {
+    state.jingle_offer.as_ref().map_or_else(
         || t!("room.stage_waiting").into_owned(),
         |offer| {
             let codecs = offer
@@ -83,24 +119,17 @@ fn render_room_header(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
             let sid = sanitize_terminal_text(&offer.sid);
             t!("room.stage_jingle_ready", sid = sid, codecs = codecs).into_owned()
         },
-    );
+    )
+}
 
-    let left = format!("  # {room_name}");
-    let left_w = Span::raw(&left).width();
-    let info_budget = usize::from(rows[0].width).saturating_sub(left_w + 4);
-    let trimmed_info = truncate_to_width(&jingle_info, info_budget);
-
-    let line = Line::from(vec![
-        Span::styled(
-            left,
-            Style::default().fg(theme.text).add_modifier(Modifier::BOLD),
-        ),
-        Span::raw("   "),
-        Span::styled(trimmed_info, Style::default().fg(theme.text_muted)),
-    ]);
-    frame.render_widget(Clear, area);
-    frame.render_widget(Paragraph::new(line), rows[0]);
-    render_horizontal_divider(frame, rows[1], theme, false);
+fn format_scroll_badge(state: &AppState) -> String {
+    if state.chat_scroll_offset == 0 {
+        String::new()
+    } else if state.unread_below > 0 {
+        format!("  ↓ {}", state.unread_below)
+    } else {
+        "  ↓".to_owned()
+    }
 }
 
 fn render_chat_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
@@ -117,30 +146,7 @@ fn render_chat_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         return;
     }
 
-    let mut lines = Vec::new();
-    for msg in &state.messages {
-        let nick = sanitize_terminal_text(&msg.sender_nick);
-        let ts = format_hhmm(msg.timestamp_ms);
-        let body = sanitize_multiline_text(&msg.body);
-        lines.push(Line::from(vec![
-            Span::styled("  ▎ ", Style::default().fg(theme.divider)),
-            Span::styled(
-                nick.clone(),
-                Style::default()
-                    .fg(theme.nick_color(&nick))
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(format!("  {ts}"), Style::default().fg(theme.text_muted)),
-        ]));
-        for body_line in body.lines() {
-            lines.push(Line::from(vec![
-                Span::styled("  ▎ ", Style::default().fg(theme.divider)),
-                Span::styled(body_line.to_owned(), Style::default().fg(theme.text)),
-            ]));
-        }
-        lines.push(Line::default());
-    }
-
+    let lines = build_grouped_chat_lines(state);
     let total = u16::try_from(lines.len()).unwrap_or(u16::MAX);
     let max_scroll = total.saturating_sub(area.height);
     let scroll_y = max_scroll.saturating_sub(state.chat_scroll_offset.min(max_scroll));
@@ -151,30 +157,94 @@ fn render_chat_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     frame.render_widget(para, area);
 }
 
-fn render_transient_banner(
+fn build_grouped_chat_lines(state: &AppState) -> Vec<Line<'static>> {
+    let theme = &state.theme;
+    let mut lines = Vec::new();
+    let mut prev_sender: Option<(&str, i64)> = None;
+
+    for msg in &state.messages {
+        let grouped = prev_sender.is_some_and(|(id, ts)| {
+            id == msg.sender_id && msg.timestamp_ms.saturating_sub(ts) <= AUTHOR_GROUP_WINDOW_MS
+        });
+        if !grouped {
+            if prev_sender.is_some() {
+                lines.push(Line::default());
+            }
+            let nick = sanitize_terminal_text(&msg.sender_nick);
+            let ts = format_hhmm(msg.timestamp_ms);
+            lines.push(Line::from(vec![
+                Span::styled("  ▎ ", Style::default().fg(theme.divider)),
+                Span::styled(
+                    nick.clone(),
+                    Style::default()
+                        .fg(theme.nick_color(&nick))
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(format!("  {ts}"), Style::default().fg(theme.text_muted)),
+            ]));
+        }
+        let body = sanitize_multiline_text(&msg.body);
+        for body_line in body.lines() {
+            lines.push(Line::from(vec![
+                Span::styled("  ▎ ", Style::default().fg(theme.divider)),
+                Span::styled(body_line.to_owned(), Style::default().fg(theme.text)),
+            ]));
+        }
+        prev_sender = Some((msg.sender_id.as_str(), msg.timestamp_ms));
+    }
+    lines
+}
+
+fn render_transient_overlays(
     frame: &mut Frame<'_>,
     stream_area: Rect,
     slot_area: Rect,
     state: &AppState,
 ) {
-    let Some(banner) = &state.banner else {
-        return;
+    let completions = active_completions(state);
+    let overlay_bottom = if completions.is_empty() {
+        slot_area.y.saturating_add(slot_area.height)
+    } else {
+        let strip_area = Rect::new(slot_area.x, slot_area.y, slot_area.width, 1);
+        let current = state.composer.lines().first().map_or("", String::as_str);
+        render_completion_strip(frame, strip_area, current, &completions, &state.theme);
+        strip_area.y
     };
-    if state.overlay != Overlay::None {
-        return;
+
+    if let Some(banner) = &state.banner
+        && state.overlay == Overlay::None
+    {
+        let dismiss = format!("[{}]", t!("error.dismiss"));
+        render_banner_toast(
+            frame,
+            (stream_area, slot_area, overlay_bottom),
+            BannerKind::Error,
+            (banner, &dismiss),
+            &state.theme,
+        );
     }
-    let dismiss = format!("[{}]", t!("error.dismiss"));
-    let bottom = slot_area.y.saturating_add(slot_area.height);
-    render_banner_toast(
-        frame,
-        (stream_area, slot_area, bottom),
-        BannerKind::Error,
-        (banner, &dismiss),
-        &state.theme,
-    );
+}
+
+fn active_completions(state: &AppState) -> Vec<SlashCompletion> {
+    if state.room_focus == RoomFocus::Chat
+        && state.overlay == Overlay::None
+        && state.completion_visibility == CompletionVisibility::Visible
+    {
+        state.slash_completions()
+    } else {
+        Vec::new()
+    }
 }
 
 fn render_composer(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let focused = state.room_focus == RoomFocus::Chat && state.overlay == Overlay::None;
-    let _ = render_open_composer(frame, area, focused, &state.composer, &state.theme);
+    let textarea_area = render_open_composer(frame, area, focused, &state.composer, &state.theme);
+    let completions = active_completions(state);
+    render_ghost_text(
+        frame,
+        textarea_area,
+        &state.composer,
+        &completions,
+        &state.theme,
+    );
 }

@@ -64,3 +64,83 @@ fn room_controls_toggle_mic_and_hand() {
         vec![Effect::SendMeetCommand(MeetCommand::SetAudioMuted(false))]
     );
 }
+
+#[test]
+fn composer_slash_autocomplete_ghost_text_and_esc_dismiss_work() {
+    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    state.screen = Screen::Room;
+    state.room_focus = RoomFocus::Chat;
+
+    for ch in "/th".chars() {
+        let _ = reduce(
+            &mut state,
+            Action::Key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE)),
+        );
+    }
+    // `→` accepts inline ghost completion `/theme `
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Right, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.composer_text(), "/theme ");
+
+    // `Tab` cycles theme preset arguments without losing focus
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.room_focus, RoomFocus::Chat);
+    assert_eq!(state.composer_text(), "/theme charm");
+
+    // `Esc` dismisses the completion strip first, then clears the composer on second `Esc`
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+    );
+    assert_eq!(
+        state.completion_visibility,
+        kerm_tui::CompletionVisibility::Dismissed
+    );
+    assert_eq!(state.composer_text(), "/theme charm");
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.composer_text(), "");
+}
+
+#[test]
+fn composer_history_recall_and_ctrl_t_in_room_work() {
+    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    state.screen = Screen::Room;
+    state.room_focus = RoomFocus::Chat;
+
+    for ch in "hello room".chars() {
+        let _ = reduce(
+            &mut state,
+            Action::Key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE)),
+        );
+    }
+    let effects = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert_eq!(
+        effects,
+        vec![Effect::SendMeetCommand(MeetCommand::SendChat(
+            "hello room".to_owned()
+        ))]
+    );
+
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.composer_text(), "hello room");
+
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL)),
+    );
+    assert!(matches!(state.overlay, Overlay::ThemePicker(_)));
+}
