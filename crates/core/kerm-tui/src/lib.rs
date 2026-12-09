@@ -17,6 +17,10 @@ pub use completion::{
     fuzzy_rank, ghost_suffix, next_completion, prev_completion,
 };
 pub use components::{
+    brand::{
+        BRAND_GLYPH_HEIGHT, BRAND_GLYPH_WIDTH, BRAND_PANEL_HEIGHT, BrandIcon, brand_glyph_lines,
+        render_brand_card_header, render_brand_panel, split_brand_card,
+    },
     completion::{render_completion_strip, render_ghost_text},
     composer::render_open_composer,
     dividers::{render_horizontal_divider, render_vertical_divider, spinner_glyph},

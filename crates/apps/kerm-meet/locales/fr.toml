@@ -5,7 +5,7 @@ too_small_hint = "Redimensionnez au moins à %{min_w}×%{min_h} (actuel : %{widt
 
 [lobby]
 title = "Rejoindre ou créer une salle"
-subtitle = "Saisissez un nom de salle ou une URL pour vous connecter en direct"
+subtitle = "Entre un nom de salle ou une URL pour te connecter"
 room_label = "Nom de salle ou URL"
 room_placeholder = "standup-dev ou https://kmeet.infomaniak.com/..."
 nick_label = "Nom affiché"

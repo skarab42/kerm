@@ -1,12 +1,12 @@
 //! Centered Charm-style onboarding card for API token setup and live verification.
 
-use kerm_tui::Theme;
+use kerm_tui::{BrandIcon, Theme, render_brand_card_header, split_brand_card};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, BorderType, Borders, Paragraph, Wrap},
+    widgets::{Paragraph, Wrap},
 };
 use rust_i18n::t;
 
@@ -27,8 +27,10 @@ pub(crate) fn render(
         .constraints([Constraint::Min(14), Constraint::Length(1)])
         .split(area);
 
-    let card_area = kerm_tui::centered_rect(vertical[0], 78, 17);
-    render_card(frame, card_area, onboarding, theme);
+    let has_feedback = onboarding.verifying || onboarding.error.is_some();
+    let stage_height = if has_feedback { 15 } else { 12 };
+    let stage_area = kerm_tui::centered_rect(vertical[0], 82, stage_height);
+    render_card(frame, stage_area, onboarding, theme);
 
     let connect = t!("onboarding.help_connect");
     let remember = t!("onboarding.help_remember");
@@ -47,36 +49,33 @@ pub(crate) fn render(
 }
 
 fn render_card(frame: &mut Frame<'_>, area: Rect, onboarding: &OnboardingState, theme: &Theme) {
-    let outer = Block::default()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(theme.border_style(true))
-        .title(Span::styled(
-            format!(" {} ", t!("onboarding.title")),
-            theme.title_style(true),
-        ));
-
-    let inner = outer.inner(area);
-    frame.render_widget(outer, area);
+    let form_area = split_brand_card(frame, area, BrandIcon::Chat, theme);
+    let has_feedback = onboarding.verifying || onboarding.error.is_some();
 
     let chunks = Layout::default()
         .direction(Direction::Vertical)
-        .horizontal_margin(2)
-        .vertical_margin(1)
         .constraints([
-            Constraint::Length(2), // intro + token URL
-            Constraint::Length(1), // breathing space
-            Constraint::Length(3), // masked token input box
-            Constraint::Length(1), // breathing space
-            Constraint::Length(2), // save checkbox (wraps cleanly on long Windows paths)
-            Constraint::Min(2),    // verifying / error feedback
+            Constraint::Length(2),                       // brand pill + title + subtle rule
+            Constraint::Length(1),                       // breathing space
+            Constraint::Length(2),                       // intro + full token URL
+            Constraint::Length(1),                       // breathing space
+            Constraint::Length(3),                       // masked token input box
+            Constraint::Length(1),                       // breathing space
+            Constraint::Length(2),                       // save checkbox + path
+            Constraint::Length(u16::from(has_feedback)), // breathing space before feedback
+            Constraint::Min(if has_feedback { 2 } else { 0 }), // verifying / error feedback
         ])
-        .split(inner);
+        .split(form_area);
 
-    render_intro(frame, chunks[0], theme);
-    render_token_input(frame, chunks[2], onboarding, theme);
-    render_save_toggle(frame, chunks[4], onboarding, theme);
-    render_feedback(frame, chunks[5], onboarding, theme);
+    let brand = t!("app.name");
+    let title = t!("onboarding.title");
+    render_brand_card_header(frame, chunks[0], &brand, &title, theme);
+    render_intro(frame, chunks[2], theme);
+    render_token_input(frame, chunks[4], onboarding, theme);
+    render_save_toggle(frame, chunks[6], onboarding, theme);
+    if has_feedback {
+        render_feedback(frame, chunks[8], onboarding, theme);
+    }
 }
 
 fn render_intro(frame: &mut Frame<'_>, area: Rect, theme: &Theme) {
@@ -198,8 +197,11 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
 
-        assert!(rendered.contains("Bienvenue sur kerm-chat"));
+        assert!(rendered.contains("Connexion à ton espace kChat"));
+        assert!(rendered.contains("KRM-01"));
+        assert!(rendered.contains('●'));
         assert!(rendered.contains("manager.infomaniak.com"));
+        assert!(rendered.contains("token/list"));
         assert!(rendered.contains(".env"));
         assert!(rendered.contains("HTTP 401"));
         assert!(rendered.contains("[Ctrl+C] Quitter"));

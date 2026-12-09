@@ -6,7 +6,7 @@ too_small_title = "Terminal too small"
 too_small_hint = "Resize to at least %{min_w}×%{min_h} (current: %{width}×%{height})"
 
 [onboarding]
-title = "Welcome to kerm-chat"
+title = "Connect to your kChat workspace"
 intro = "Connect with an Infomaniak API token (scope: kchat):"
 token_url = "https://manager.infomaniak.com/v3/ng/profile/user/token/list"
 input_label = "API Token"

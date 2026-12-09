@@ -1,5 +1,6 @@
 //! Single-responsibility reusable Charm UI components shared across all `kerm` TUIs.
 
+pub mod brand;
 pub mod completion;
 pub mod composer;
 pub mod dividers;

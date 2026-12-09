@@ -1,0 +1,65 @@
+<svg width="460" height="106" viewBox="0 0 460 106" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="kerm — kSuite in your terminal">
+  <circle cx="20" cy="20" r="1.6" fill="#D6D6E2"/>
+  <circle cx="31" cy="20" r="3.6" fill="#14141B"/>
+  <circle cx="42" cy="20" r="1.6" fill="#D6D6E2"/>
+  <circle cx="53" cy="20" r="1.6" fill="#D6D6E2"/>
+  <circle cx="64" cy="20" r="1.6" fill="#D6D6E2"/>
+  <circle cx="75" cy="20" r="3.6" fill="#7E22CE"/>
+  <circle cx="86" cy="20" r="1.6" fill="#D6D6E2"/>
+  <circle cx="20" cy="31" r="1.6" fill="#D6D6E2"/>
+  <circle cx="31" cy="31" r="3.6" fill="#14141B"/>
+  <circle cx="42" cy="31" r="1.6" fill="#D6D6E2"/>
+  <circle cx="53" cy="31" r="1.6" fill="#D6D6E2"/>
+  <circle cx="64" cy="31" r="3.6" fill="#7E22CE"/>
+  <circle cx="75" cy="31" r="1.6" fill="#D6D6E2"/>
+  <circle cx="86" cy="31" r="1.6" fill="#D6D6E2"/>
+  <circle cx="20" cy="42" r="1.6" fill="#D6D6E2"/>
+  <circle cx="31" cy="42" r="3.6" fill="#14141B"/>
+  <circle cx="42" cy="42" r="1.6" fill="#D6D6E2"/>
+  <circle cx="53" cy="42" r="3.6" fill="#7E22CE"/>
+  <circle cx="64" cy="42" r="1.6" fill="#D6D6E2"/>
+  <circle cx="75" cy="42" r="1.6" fill="#D6D6E2"/>
+  <circle cx="86" cy="42" r="1.6" fill="#D6D6E2"/>
+  <circle cx="20" cy="53" r="1.6" fill="#D6D6E2"/>
+  <circle cx="31" cy="53" r="3.6" fill="#14141B"/>
+  <circle cx="42" cy="53" r="3.6" fill="#14141B"/>
+  <circle cx="53" cy="53" r="1.6" fill="#D6D6E2"/>
+  <circle cx="64" cy="53" r="1.6" fill="#D6D6E2"/>
+  <circle cx="75" cy="53" r="1.6" fill="#D6D6E2"/>
+  <circle cx="86" cy="53" r="1.6" fill="#D6D6E2"/>
+  <circle cx="20" cy="64" r="1.6" fill="#D6D6E2"/>
+  <circle cx="31" cy="64" r="3.6" fill="#14141B"/>
+  <circle cx="42" cy="64" r="1.6" fill="#D6D6E2"/>
+  <circle cx="53" cy="64" r="3.6" fill="#14141B"/>
+  <circle cx="64" cy="64" r="1.6" fill="#D6D6E2"/>
+  <circle cx="75" cy="64" r="1.6" fill="#D6D6E2"/>
+  <circle cx="86" cy="64" r="1.6" fill="#D6D6E2"/>
+  <circle cx="20" cy="75" r="1.6" fill="#D6D6E2"/>
+  <circle cx="31" cy="75" r="3.6" fill="#14141B"/>
+  <circle cx="42" cy="75" r="1.6" fill="#D6D6E2"/>
+  <circle cx="53" cy="75" r="1.6" fill="#D6D6E2"/>
+  <circle cx="64" cy="75" r="3.6" fill="#14141B"/>
+  <circle cx="75" cy="75" r="1.6" fill="#D6D6E2"/>
+  <circle cx="86" cy="75" r="1.6" fill="#D6D6E2"/>
+  <circle cx="20" cy="86" r="1.6" fill="#D6D6E2"/>
+  <circle cx="31" cy="86" r="3.6" fill="#14141B"/>
+  <circle cx="42" cy="86" r="1.6" fill="#D6D6E2"/>
+  <circle cx="53" cy="86" r="1.6" fill="#D6D6E2"/>
+  <circle cx="64" cy="86" r="1.6" fill="#D6D6E2"/>
+  <circle cx="75" cy="86" r="3.6" fill="#14141B"/>
+  <circle cx="86" cy="86" r="1.6" fill="#D6D6E2"/>
+  <text x="118" y="50" fill="#14141B" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="38" font-weight="700" letter-spacing="-1.4">kerm</text>
+  <rect x="216" y="25" width="54" height="22" rx="6" fill="#EAEAF2"/>
+  <text x="243" y="40" text-anchor="middle" fill="#646478" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" font-weight="600" letter-spacing="1.2">SUITE</text>
+  <text x="120" y="70" fill="#646478" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13">A Charm-inspired suite of terminal apps for kSuite</text>
+  <circle cx="120" cy="86" r="3" fill="#0284C7"/>
+  <circle cx="133" cy="86" r="3" fill="#059669"/>
+  <circle cx="146" cy="86" r="3" fill="#E11D48"/>
+  <circle cx="159" cy="86" r="3" fill="#4F46E5"/>
+  <circle cx="172" cy="86" r="3" fill="#D97706"/>
+  <circle cx="185" cy="86" r="3" fill="#EA580C"/>
+  <circle cx="198" cy="86" r="3" fill="#DB2777"/>
+  <circle cx="211" cy="86" r="3" fill="#0D9488"/>
+  <circle cx="224" cy="86" r="3" fill="#6D28D9"/>
+  <text x="244" y="90" fill="#646478" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11">KRM-00</text>
+</svg>

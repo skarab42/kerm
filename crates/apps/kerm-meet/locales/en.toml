@@ -5,7 +5,7 @@ too_small_hint = "Resize to at least %{min_w}×%{min_h} (current: %{width}×%{he
 
 [lobby]
 title = "Join or create a room"
-subtitle = "Enter a room slug or meeting URL to connect live over XMPP/MUC"
+subtitle = "Enter a room name or meeting URL to connect live"
 room_label = "Room slug or URL"
 room_placeholder = "standup-dev or https://kmeet.infomaniak.com/..."
 nick_label = "Display name"
