@@ -114,7 +114,9 @@ async fn recv_text(ws: &mut WsStream, limit: std::time::Duration) -> Result<Stri
         match next {
             Some(Ok(Message::Text(text))) => return Ok(text.to_string()),
             Some(Ok(Message::Ping(payload))) => {
-                let _ = futures_util::SinkExt::send(ws, Message::Pong(payload)).await;
+                futures_util::SinkExt::send(ws, Message::Pong(payload))
+                    .await
+                    .map_err(|err| MeetRtError::WebSocket(err.to_string()))?;
             }
             Some(Ok(Message::Close(_))) | None => {
                 return Err(MeetRtError::Protocol(

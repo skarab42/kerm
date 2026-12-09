@@ -37,18 +37,28 @@ pub async fn run_voice_session(
     event_tx: mpsc::Sender<VoiceEvent>,
     mut cmd_rx: mpsc::Receiver<VoiceCommand>,
 ) {
-    let _ = event_tx
-        .send(VoiceEvent::StateChanged(VoiceState::Connecting))
-        .await;
+    if !emit_voice_event(&event_tx, VoiceEvent::StateChanged(VoiceState::Connecting)).await {
+        return;
+    }
 
     if let Err(err) = Box::pin(run_session_inner(config, &event_tx, &mut cmd_rx)).await {
         warn!(error = %err, "kerm-meet-media voice session failed");
-        let _ = event_tx.send(VoiceEvent::Error(err.to_string())).await;
+        let _ = emit_voice_event(&event_tx, VoiceEvent::Error(err.to_string())).await;
     }
 
-    let _ = event_tx
-        .send(VoiceEvent::StateChanged(VoiceState::Disconnected))
-        .await;
+    let _ = emit_voice_event(
+        &event_tx,
+        VoiceEvent::StateChanged(VoiceState::Disconnected),
+    )
+    .await;
+}
+
+async fn emit_voice_event(event_tx: &mpsc::Sender<VoiceEvent>, event: VoiceEvent) -> bool {
+    if event_tx.send(event).await.is_err() {
+        debug!("voice event receiver closed");
+        return false;
+    }
+    true
 }
 
 async fn run_session_inner(
@@ -70,23 +80,20 @@ async fn run_session_inner(
         Instant::now(),
     )?;
     peer.set_video_constraints(config.initial_video_constraints.clone());
-    let colibri_ws = config.offer.colibri_ws_url().and_then(|url| {
-        ColibriWsHandle::spawn(
-            url.to_owned(),
-            config.initial_video_constraints.clone(),
-            event_tx.clone(),
-        )
-    });
+    let colibri_ws = spawn_colibri_ws(&config, event_tx);
     let mut peer = Box::new(peer);
-    let _ = event_tx.send(VoiceEvent::JingleAnswerReady(answer)).await;
+    if !emit_voice_event(event_tx, VoiceEvent::JingleAnswerReady(answer)).await {
+        return Ok(());
+    }
 
     let mut audio = AudioPipeline::open(
         config.input_device.as_deref(),
         config.output_device.as_deref(),
     );
-    let _ = event_tx
-        .send(VoiceEvent::DeviceStatusChanged(audio.status().clone()))
-        .await;
+    let status = audio.status().clone();
+    if !emit_voice_event(event_tx, VoiceEvent::DeviceStatusChanged(status)).await {
+        return Ok(());
+    }
 
     info!(
         local = %local_addr,
@@ -110,6 +117,19 @@ async fn run_session_inner(
 
     peer.disconnect();
     Ok(())
+}
+
+fn spawn_colibri_ws(
+    config: &VoiceSessionConfig,
+    event_tx: &mpsc::Sender<VoiceEvent>,
+) -> Option<ColibriWsHandle> {
+    config.offer.colibri_ws_url().and_then(|url| {
+        ColibriWsHandle::spawn(
+            url.to_owned(),
+            config.initial_video_constraints.clone(),
+            event_tx.clone(),
+        )
+    })
 }
 
 async fn connect_turn_or_direct(extdisco: &[kerm_meet_rt::ExtDiscoService]) -> Option<TurnRelay> {
@@ -152,6 +172,7 @@ async fn pump_voice_loop(ctx: &mut LoopCtx<'_>, cmd_rx: &mut mpsc::Receiver<Voic
 }
 
 enum StepEvent {
+    Closed,
     Cmd(Option<VoiceCommand>),
     Net(NetPacket),
     Tick,
@@ -169,6 +190,8 @@ async fn pump_voice_step(
     let next_deadline = drain_peer_outputs(ctx).await;
     let wait = bounded_wait(next_deadline, Instant::now(), MAX_RTC_SLEEP);
     let event = tokio::select! {
+        biased;
+        () = ctx.event_tx.closed() => StepEvent::Closed,
         maybe_cmd = cmd_rx.recv() => StepEvent::Cmd(maybe_cmd),
         pkt = recv_net_packet(ctx.udp, udp_buf, &mut ctx.turn_relay) => StepEvent::Net(pkt),
         _ = tick.tick() => StepEvent::Tick,
@@ -185,6 +208,10 @@ async fn handle_step_event(
     last_levels: &mut AudioLevelSnapshot,
 ) -> bool {
     match event {
+        StepEvent::Closed => {
+            debug!("voice event receiver closed; stopping media loop");
+            false
+        }
         StepEvent::Cmd(cmd) => handle_voice_command(cmd, ctx).await,
         StepEvent::Net(NetPacket::Udp(Ok((n, src)))) => {
             ctx.peer
@@ -261,13 +288,14 @@ async fn drain_peer_outputs(ctx: &mut LoopCtx<'_>) -> Instant {
             }
             PeerOutput::DecodedAudio { ssrc, pcm } => ctx.mixer.push(ssrc, pcm),
             PeerOutput::StateChanged(state) => {
-                let _ = ctx.event_tx.send(VoiceEvent::StateChanged(state)).await;
+                let _ = emit_voice_event(ctx.event_tx, VoiceEvent::StateChanged(state)).await;
             }
             PeerOutput::DominantSpeakerChanged(endpoint_id) => {
-                let _ = ctx
-                    .event_tx
-                    .send(VoiceEvent::DominantSpeakerChanged(endpoint_id))
-                    .await;
+                let _ = emit_voice_event(
+                    ctx.event_tx,
+                    VoiceEvent::DominantSpeakerChanged(endpoint_id),
+                )
+                .await;
             }
             PeerOutput::EncodedVideo(frame) => {
                 // Best-effort off-thread VP8 decode so video never stalls the 20 ms audio loop.
@@ -288,11 +316,11 @@ async fn handle_voice_command(maybe_cmd: Option<VoiceCommand>, ctx: &mut LoopCtx
         }
         Some(VoiceCommand::SelectDevices { input, output }) => {
             *ctx.audio = AudioPipeline::open(input.as_deref(), output.as_deref());
-            let _ = ctx
-                .event_tx
-                .send(VoiceEvent::DeviceStatusChanged(ctx.audio.status().clone()))
-                .await;
-            true
+            emit_voice_event(
+                ctx.event_tx,
+                VoiceEvent::DeviceStatusChanged(ctx.audio.status().clone()),
+            )
+            .await
         }
         Some(VoiceCommand::SourcesAdded(update)) => {
             ctx.peer.apply_sources_added(&update);
@@ -323,7 +351,7 @@ async fn publish_levels_if_changed(
     let snap = peer.snapshot_levels_and_decay();
     if levels_differ(&snap, last) {
         *last = snap.clone();
-        let _ = event_tx.send(VoiceEvent::LevelsUpdated(snap)).await;
+        let _ = emit_voice_event(event_tx, VoiceEvent::LevelsUpdated(snap)).await;
     }
 }
 

@@ -6,31 +6,6 @@ Remove each entry as soon as its fix and closure check land; delete this file on
 
 ---
 
-## P1 — Silent Resource Leaks & Stuck UI
-
-### 4. Meet control drops, VP8 decoder slot leak, and stuck audio device picker (`kerm-meet-media`, `kerm-meet`)
-- **Sites:**
-  - `crates/services/kerm-meet-media/src/video/worker.rs:43-45, 87-92, 100`
-  - `crates/apps/kerm-meet/src/runtime.rs:184, 209, 253-260`
-  - `crates/apps/kerm-meet/src/runtime/handles.rs:87, 104`
-- **Mechanism:**
-  - `let _ = self.cmd_tx.try_send(WorkerCmd::RemoveSsrc(ssrc))` silently drops evictions when the 8-slot decode queue is full, permanently leaking slots up to `MAX_DECODER_TRACKS = 16`. `event_tx.try_send` and `pli_tx.send` also discard channel errors.
-  - `let _ = ...cmd_tx.try_send(cmd)` in `kerm-meet/src/runtime.rs` and `handles.rs` silently drops `MeetCommand` / `VoiceCommand` / graceful shutdown commands.
-  - `if let Ok(devices) = spawn_blocking(list_audio_devices).await` discards `JoinError` and never dispatches `Action::AudioDevicesLoaded`.
-- **Consequence:** New remote video participants stop decoding permanently; user mute/chat/Jingle commands vanish; Audio Device Picker can hang forever in loading state.
-- **Closure check:** Guarantee `RemoveSsrc` delivery (dedicated channel or direct cleanup) and stop worker when `event_tx.is_closed()`; log `warn!` on `cmd_tx.try_send` errors; log `JoinError` in `spawn_device_enumeration` and dispatch fallback `AudioDevicesLoaded`.
-
-### 5. Orphaned Meet XMPP/media loops and swallowed WebSocket Pong errors (`kerm-meet-rt`, `kerm-meet-media`)
-- **Sites:**
-  - `crates/services/kerm-meet-rt/src/session.rs:37, 48, 52, 88, 91, 143-145, 164, 272`
-  - `crates/services/kerm-meet-rt/src/session/handshake.rs:117`
-  - `crates/services/kerm-meet-media/src/session.rs:40, 46, 49, 81, 87, 264, 267, 291, 326`
-- **Mechanism:** `let _ = event_tx.send(...).await` ignores closed receivers while `cmd_tx` stays alive; `let _ = ws.send(Message::Pong(payload)).await` swallows WebSocket write failures (unlike `kerm-chat-rt` which propagates `?`).
-- **Consequence:** Dropped `event_rx` leaves XMPP/UDP/TURN/audio/VP8 workers running indefinitely; broken WebSocket connections on Pong go undetected until timeout.
-- **Closure check:** Select on `event_tx.closed()` / exit cleanly on `SendError` with `debug!` log; propagate or log Pong write errors and log teardown errors at `debug!`.
-
----
-
 ## P2 — Silent Runtime, Media & Protocol Errors
 
 ### 6. Meet media transport, TURN, Colibri WS, Opus codec, and `cpal`/mutex errors swallowed (`kerm-meet-media`)

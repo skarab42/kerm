@@ -14,7 +14,7 @@ use crossterm::{
     terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate},
 };
 use futures_util::StreamExt;
-use kerm_meet_media::{VoiceSessionConfig, list_audio_devices};
+use kerm_meet_media::{AudioDevices, VoiceSessionConfig, list_audio_devices};
 use kerm_meet_rt::{DisplayName, MeetSessionConfig, RoomName};
 use kerm_tui::{TerminalEvent, TerminalSession, collect_rect_line_tails, flush_line_tails};
 use tokio::{sync::mpsc, time::interval};
@@ -179,11 +179,7 @@ async fn dispatch_one_effect(ctx: &mut RuntimeContext, effect: Effect) {
             room,
             nick,
         } => start_meet_session(ctx, generation, room, nick).await,
-        Effect::SendMeetCommand(cmd) => {
-            if let Some(handle) = &ctx.active_session {
-                let _ = handle.cmd_tx.try_send(cmd);
-            }
-        }
+        Effect::SendMeetCommand(cmd) => send_meet_cmd(ctx, cmd),
         Effect::DisconnectSession => shutdown_sessions(ctx).await,
         Effect::StartVoice {
             generation,
@@ -204,11 +200,7 @@ async fn dispatch_one_effect(ctx: &mut RuntimeContext, effect: Effect) {
             };
             start_voice_session(ctx, generation, cfg).await;
         }
-        Effect::SendVoiceCommand(cmd) => {
-            if let Some(voice) = &ctx.active_voice {
-                let _ = voice.cmd_tx.try_send(cmd);
-            }
-        }
+        Effect::SendVoiceCommand(cmd) => send_voice_cmd(ctx, cmd),
         Effect::StopVoice => {
             if let Some(voice) = ctx.active_voice.take() {
                 stop_voice_gracefully(voice).await;
@@ -219,6 +211,22 @@ async fn dispatch_one_effect(ctx: &mut RuntimeContext, effect: Effect) {
         }
         Effect::SaveAudioDevices { input, output } => save_audio_devices(ctx, input, output),
         Effect::SaveTheme(preset) => save_theme_preset(ctx, preset),
+    }
+}
+
+fn send_meet_cmd(ctx: &RuntimeContext, cmd: kerm_meet_rt::MeetCommand) {
+    if let Some(handle) = &ctx.active_session
+        && let Err(err) = handle.cmd_tx.try_send(cmd)
+    {
+        warn!(error = %err, "failed to enqueue Meet signaling command");
+    }
+}
+
+fn send_voice_cmd(ctx: &RuntimeContext, cmd: kerm_meet_media::VoiceCommand) {
+    if let Some(voice) = &ctx.active_voice
+        && let Err(err) = voice.cmd_tx.try_send(cmd)
+    {
+        warn!(error = %err, "failed to enqueue Meet voice command");
     }
 }
 
@@ -250,13 +258,25 @@ async fn start_voice_session(
 
 fn spawn_device_enumeration(generation: u64, ui_tx: mpsc::Sender<Action>) {
     tokio::spawn(async move {
-        if let Ok(devices) = tokio::task::spawn_blocking(list_audio_devices).await {
-            let _ = ui_tx
-                .send(Action::AudioDevicesLoaded {
-                    generation,
-                    devices,
-                })
-                .await;
+        let devices = match tokio::task::spawn_blocking(list_audio_devices).await {
+            Ok(devices) => devices,
+            Err(err) => {
+                warn!(
+                    error = %err,
+                    "audio device enumeration task failed; returning empty list"
+                );
+                AudioDevices::default()
+            }
+        };
+        if ui_tx
+            .send(Action::AudioDevicesLoaded {
+                generation,
+                devices,
+            })
+            .await
+            .is_err()
+        {
+            tracing::debug!("UI channel closed before audio device list could be delivered");
         }
     });
 }

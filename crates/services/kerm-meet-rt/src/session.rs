@@ -34,9 +34,14 @@ pub async fn run_session(
     event_tx: mpsc::Sender<MeetEvent>,
     mut cmd_rx: mpsc::Receiver<MeetCommand>,
 ) {
-    let _ = event_tx
-        .send(MeetEvent::ConnectionChanged(ConnectionState::Connecting))
-        .await;
+    if !emit_event(
+        &event_tx,
+        MeetEvent::ConnectionChanged(ConnectionState::Connecting),
+    )
+    .await
+    {
+        return;
+    }
 
     match connect_and_run(&config, &event_tx, &mut cmd_rx).await {
         Ok(()) => info!(
@@ -45,13 +50,23 @@ pub async fn run_session(
         ),
         Err(err) => {
             warn!(room = config.room.as_str(), error = %err, "kerm-meet-rt session failed");
-            let _ = event_tx.send(MeetEvent::Error(err.to_string())).await;
+            let _ = emit_event(&event_tx, MeetEvent::Error(err.to_string())).await;
         }
     }
 
-    let _ = event_tx
-        .send(MeetEvent::ConnectionChanged(ConnectionState::Disconnected))
-        .await;
+    let _ = emit_event(
+        &event_tx,
+        MeetEvent::ConnectionChanged(ConnectionState::Disconnected),
+    )
+    .await;
+}
+
+async fn emit_event(event_tx: &mpsc::Sender<MeetEvent>, event: MeetEvent) -> bool {
+    if event_tx.send(event).await.is_err() {
+        debug!("Meet event receiver closed");
+        return false;
+    }
+    true
 }
 
 async fn connect_and_run(
@@ -85,17 +100,49 @@ async fn connect_and_run(
     let mut state = SessionState::new(config);
     handshake::perform_handshake(&mut ws, config, event_tx, &mut state).await?;
 
-    let _ = event_tx
-        .send(MeetEvent::ConnectionChanged(ConnectionState::Connected))
-        .await;
-    let _ = event_tx
-        .send(MeetEvent::JoinedRoom {
+    if !emit_event(
+        event_tx,
+        MeetEvent::ConnectionChanged(ConnectionState::Connected),
+    )
+    .await
+    {
+        return Ok(());
+    }
+    if !emit_event(
+        event_tx,
+        MeetEvent::JoinedRoom {
             room: config.room.as_str().to_owned(),
             local_endpoint_id: config.endpoint_id.as_str().to_owned(),
-        })
-        .await;
+        },
+    )
+    .await
+    {
+        return Ok(());
+    }
 
     pump_loop(&mut ws, config, event_tx, cmd_rx, &mut state).await
+}
+
+enum PumpSignal {
+    EventClosed,
+    Command(Option<MeetCommand>),
+    Keepalive,
+    Message(Option<Result<Message, tokio_tungstenite::tungstenite::Error>>),
+}
+
+async fn next_pump_signal(
+    ws: &mut WsStream,
+    event_tx: &mpsc::Sender<MeetEvent>,
+    cmd_rx: &mut mpsc::Receiver<MeetCommand>,
+    keepalive: &mut tokio::time::Interval,
+) -> PumpSignal {
+    tokio::select! {
+        biased;
+        () = event_tx.closed() => PumpSignal::EventClosed,
+        maybe_cmd = cmd_rx.recv() => PumpSignal::Command(maybe_cmd),
+        _ = keepalive.tick() => PumpSignal::Keepalive,
+        maybe_msg = ws.next() => PumpSignal::Message(maybe_msg),
+    }
 }
 
 async fn pump_loop(
@@ -111,18 +158,22 @@ async fn pump_loop(
     let mut ping_seq: u64 = 0;
 
     loop {
-        tokio::select! {
-            maybe_cmd = cmd_rx.recv() => {
+        match next_pump_signal(ws, event_tx, cmd_rx, &mut keepalive).await {
+            PumpSignal::EventClosed => {
+                debug!("Meet event receiver closed; stopping XMPP pump loop");
+                return Ok(());
+            }
+            PumpSignal::Command(maybe_cmd) => {
                 if !handle_cmd_or_disconnect(ws, config, state, maybe_cmd).await? {
                     return Ok(());
                 }
             }
-            _ = keepalive.tick() => {
+            PumpSignal::Keepalive => {
                 ping_seq = ping_seq.wrapping_add(1);
                 let iq = build_ping_iq(&format!("ping_{ping_seq}"), &config.xmpp_domain);
                 send_text(ws, &iq).await?;
             }
-            maybe_msg = ws.next() => {
+            PumpSignal::Message(maybe_msg) => {
                 if !handle_ws_message(ws, event_tx, state, maybe_msg).await? {
                     return Ok(());
                 }
@@ -139,16 +190,26 @@ async fn handle_cmd_or_disconnect(
 ) -> Result<bool, MeetRtError> {
     match maybe_cmd {
         Some(MeetCommand::Disconnect) | None => {
-            let leave = build_muc_leave(&config.room_jid(), config.endpoint_id.as_str());
-            let _ = send_text(ws, &leave).await;
-            let _ = send_text(ws, build_stream_close()).await;
-            let _ = ws.close(None).await;
+            send_graceful_disconnect(ws, config).await;
             Ok(false)
         }
         Some(cmd) => {
             handle_command(ws, config, state, cmd).await?;
             Ok(true)
         }
+    }
+}
+
+async fn send_graceful_disconnect(ws: &mut WsStream, config: &MeetSessionConfig) {
+    let leave = build_muc_leave(&config.room_jid(), config.endpoint_id.as_str());
+    if let Err(err) = send_text(ws, &leave).await {
+        debug!(error = %err, "failed to send MUC leave during disconnect");
+    }
+    if let Err(err) = send_text(ws, build_stream_close()).await {
+        debug!(error = %err, "failed to send XMPP stream close during disconnect");
+    }
+    if let Err(err) = ws.close(None).await {
+        debug!(error = %err, "failed to close XMPP WebSocket during disconnect");
     }
 }
 
@@ -161,7 +222,9 @@ async fn handle_ws_message(
     match maybe_msg {
         Some(Ok(Message::Text(text))) => handle_stanza(ws, event_tx, state, &text).await?,
         Some(Ok(Message::Ping(payload))) => {
-            let _ = ws.send(Message::Pong(payload)).await;
+            ws.send(Message::Pong(payload))
+                .await
+                .map_err(|err| MeetRtError::WebSocket(err.to_string()))?;
         }
         Some(Ok(Message::Close(_))) | None => return Ok(false),
         Some(Err(err)) => return Err(MeetRtError::WebSocket(err.to_string())),
@@ -269,7 +332,7 @@ async fn handle_jingle_or_room_stanza(
         other => stanza_to_event(state, other),
     };
     if let Some(ev) = event {
-        let _ = event_tx.send(ev).await;
+        let _ = emit_event(event_tx, ev).await;
     }
     Ok(())
 }

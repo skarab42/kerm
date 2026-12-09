@@ -84,7 +84,9 @@ pub(super) async fn disconnect_gracefully(handle: SessionHandle) {
         forwarder,
         cmd_tx,
     } = handle;
-    let _ = cmd_tx.try_send(MeetCommand::Disconnect);
+    if let Err(err) = cmd_tx.try_send(MeetCommand::Disconnect) {
+        tracing::debug!(error = %err, "failed to enqueue graceful Meet disconnect");
+    }
     drop(cmd_tx);
     if tokio::time::timeout(GRACEFUL_DISCONNECT_TIMEOUT, &mut session)
         .await
@@ -101,7 +103,9 @@ pub(super) async fn stop_voice_gracefully(handle: VoiceHandle) {
         forwarder,
         cmd_tx,
     } = handle;
-    let _ = cmd_tx.try_send(VoiceCommand::Stop);
+    if let Err(err) = cmd_tx.try_send(VoiceCommand::Stop) {
+        tracing::debug!(error = %err, "failed to enqueue graceful voice stop");
+    }
     drop(cmd_tx);
     if tokio::time::timeout(GRACEFUL_DISCONNECT_TIMEOUT, &mut session)
         .await
