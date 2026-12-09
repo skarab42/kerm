@@ -1,4 +1,4 @@
-//! Centered Charm-styled filterable emoji reaction picker modal (`r` on a selected message).
+//! Centered filterable emoji reaction picker modal (`r` on a selected message).
 
 use kerm_tui::Theme;
 use ratatui::{

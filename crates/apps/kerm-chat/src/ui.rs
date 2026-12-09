@@ -1,4 +1,4 @@
-//! Top-level open Charm-inspired Ratatui layout and rendering entry point.
+//! Top-level Ratatui layout and rendering entry point.
 
 mod composer;
 mod delete_confirm;
@@ -113,7 +113,7 @@ fn render_chat_column(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
             Constraint::Min(6),                  // author-grouped message stream
             Constraint::Length(1),               // fixed transient slot (typing)
             Constraint::Length(1),               // thin rule above composer
-            Constraint::Length(composer_height), // open Charm composer
+            Constraint::Length(composer_height), // open composer
         ])
         .split(area);
 

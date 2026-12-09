@@ -1,4 +1,4 @@
-//! Frameless Charm-style left sidebar: pill brand header, grouped channels/DMs, unread badges.
+//! Left sidebar: pill brand header, grouped channels/DMs, unread badges.
 
 use ratatui::{
     Frame,
@@ -12,7 +12,7 @@ use rust_i18n::t;
 use super::sidebar_rows::build_row_item;
 use crate::state::{AppState, ChannelEntry, FocusPane, LoadStatus};
 
-/// Renders the frameless Charm sidebar into `area`.
+/// Renders the sidebar into `area`.
 pub(crate) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let sections = Layout::default()
         .direction(Direction::Vertical)

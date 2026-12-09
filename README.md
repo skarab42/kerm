@@ -2,7 +2,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/brand/kerm-hero-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="assets/brand/kerm-hero-light.svg">
-    <img alt="kerm — A Charm-inspired suite of terminal apps for kSuite" src="assets/brand/kerm-hero-dark.svg" width="460">
+    <img alt="kerm — A modular suite of terminal apps for kSuite" src="assets/brand/kerm-hero-dark.svg" width="460">
   </picture>
 </p>
 
@@ -18,7 +18,7 @@ https://github.com/user-attachments/assets/40011c80-fc61-47ee-a0c0-0d8af45a20a8
 
 | | Module | Code | What it does |
 | :---: | --- | :---: | --- |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="assets/brand/icons/chat-dark.svg"><source media="(prefers-color-scheme: light)" srcset="assets/brand/icons/chat-light.svg"><img alt="kerm-chat" src="assets/brand/icons/chat-dark.svg" width="38"></picture> | **`kerm-chat`** | `KRM-01` | Frameless team-chat TUI — workspace/channel sidebar, unread badges, author-grouped Markdown stream, real-time Pusher sync, threads, rich media, and keyboard-first `/commands`. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="assets/brand/icons/chat-dark.svg"><source media="(prefers-color-scheme: light)" srcset="assets/brand/icons/chat-light.svg"><img alt="kerm-chat" src="assets/brand/icons/chat-dark.svg" width="38"></picture> | **`kerm-chat`** | `KRM-01` | Team-chat TUI — workspace/channel sidebar, unread badges, author-grouped Markdown stream, real-time Pusher sync, threads, rich media, and keyboard-first `/commands`. |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="assets/brand/icons/meet-dark.svg"><source media="(prefers-color-scheme: light)" srcset="assets/brand/icons/meet-light.svg"><img alt="kerm-meet" src="assets/brand/icons/meet-dark.svg" width="38"></picture> | **`kerm-meet`** | `KRM-02` | Live conferencing TUI — RFC 7395 XMPP/MUC/Jingle (`kerm-meet-rt`), pure-Rust Opus/VP8/WebRTC/TURN voice & video receive (`kerm-meet-media`), `/audio` device picker, live VU meters, Halfblocks + Kitty/Sixel video stage, and room chat. |
 
 ### Maybe Coming Soon™ *(powered by AI agents & relentless human refactoring)*

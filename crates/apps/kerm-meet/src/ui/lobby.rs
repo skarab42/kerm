@@ -1,4 +1,4 @@
-//! Centered Charm-style lobby card (mirrors `kerm-chat/src/ui/onboarding.rs` geometry & aesthetics).
+//! Centered lobby screen (mirrors `kerm-chat/src/ui/onboarding.rs` geometry & layout).
 
 use kerm_tui::{
     BrandIcon, InputBoxProps, build_help_bar_line, centered_rect, render_brand_card_header,
@@ -16,7 +16,7 @@ use rust_i18n::t;
 
 use crate::state::{AppState, LobbyField};
 
-/// Renders the centered Charm lobby screen into `area`.
+/// Renders the centered lobby screen into `area`.
 pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let vertical = Layout::default()
         .direction(Direction::Vertical)

@@ -1,4 +1,4 @@
-//! Frameless Charm remote video stage (Halfblocks + HD canvas slot + waiting spinner).
+//! Remote video stage (Halfblocks + HD canvas slot + waiting spinner).
 
 use kerm_tui::{
     GraphicsProtocol, RgbaFrame, render_frame_halfblocks, sanitize_terminal_text, spinner_glyph,
@@ -15,7 +15,7 @@ use rust_i18n::t;
 
 use crate::state::AppState;
 
-/// Renders the frameless Charm video stage for `endpoint_id` inside `area`.
+/// Renders the video stage for `endpoint_id` inside `area`.
 pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState, endpoint_id: &str) {
     if area.width == 0 || area.height < 2 {
         return;

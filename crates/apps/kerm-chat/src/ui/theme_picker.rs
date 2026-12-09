@@ -1,4 +1,4 @@
-//! Centered Charm-styled `/theme` modal picker delegating rendering to `kerm-tui`.
+//! Centered `/theme` modal picker delegating rendering to `kerm-tui`.
 
 use kerm_tui::{ThemePickerLabels, render_theme_picker_modal};
 use ratatui::{Frame, layout::Rect};

@@ -1,4 +1,4 @@
-//! Frameless Charm live-room layout built on `kerm-tui`'s shared shell, composer, completion, and toast widgets.
+//! Live-room layout built on `kerm-tui`'s shared shell, composer, completion, and toast widgets.
 
 use kerm_meet_media::{AudioDeviceStatus, VoiceState};
 use kerm_tui::{
@@ -20,7 +20,7 @@ use crate::state::{AppState, Overlay, RoomFocus};
 /// Maximum gap (5 minutes) for grouping consecutive messages from the same sender.
 const AUTHOR_GROUP_WINDOW_MS: i64 = 5 * 60 * 1000;
 
-/// Renders the frameless Charm room view into `area` using the shared `kerm-tui` shell.
+/// Renders the room view into `area` using the shared `kerm-tui` shell.
 pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &mut AppState) {
     let shell = render_app_shell(frame, area, &state.theme);
     let mut regions = state.layout.get();
@@ -80,12 +80,12 @@ fn split_workspace(area: Rect, composer_height: u16, has_video: bool) -> Workspa
             .direction(Direction::Vertical)
             .constraints([
                 Constraint::Length(2),               // room header + thin rule
-                Constraint::Length(video_h),         // frameless video stage
+                Constraint::Length(video_h),         // video stage
                 Constraint::Length(1),               // thin rule below video
                 Constraint::Min(4),                  // author-grouped room chat stream
                 Constraint::Length(1),               // fixed transient slot
                 Constraint::Length(1),               // rule above composer
-                Constraint::Length(composer_height), // open Charm composer
+                Constraint::Length(composer_height), // open composer
             ])
             .split(area);
         WorkspaceAreas {

@@ -1,4 +1,4 @@
-//! Canonical 5-row Charm app shell, 2-row sidebar brand header, and minimum-size guard.
+//! Canonical 5-row app shell, 2-row sidebar brand header, and minimum-size guard.
 
 use ratatui::{
     Frame,
@@ -28,11 +28,11 @@ pub struct ShellLayout {
     pub main: Rect,
     /// Priority-aware footer status strip row.
     pub status_strip: Rect,
-    /// Bottom Charm keycap help bar row.
+    /// Bottom keycap help bar row.
     pub help_bar: Rect,
 }
 
-/// Renders the canonical 5-row Charm root frame, ambient vertical divider (`│`), and footer rule.
+/// Renders the canonical 5-row root frame, ambient vertical divider (`│`), and footer rule.
 pub fn render_app_shell(frame: &mut Frame<'_>, area: Rect, theme: &Theme) -> ShellLayout {
     let root = Layout::default()
         .direction(Direction::Vertical)
@@ -101,7 +101,7 @@ pub fn render_brand_header(
     render_horizontal_divider(frame, rows[1], theme, focused);
 }
 
-/// Renders the centered 2-line Charm resize notice when the terminal is below `60×16`.
+/// Renders the centered 2-line resize notice when the terminal is below `60×16`.
 pub fn render_too_small(frame: &mut Frame<'_>, area: Rect, title: &str, hint: &str, theme: &Theme) {
     let lines = vec![
         Line::from(Span::styled(

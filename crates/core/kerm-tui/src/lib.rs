@@ -1,4 +1,4 @@
-//! Shared Charm-inspired TUI primitives and single-responsibility UI components for `kerm`.
+//! Shared TUI primitives and single-responsibility UI components for `kerm`.
 //!
 //! Strictly locale-agnostic: each binary crate owns its own `locales/{en,fr}.toml` translations.
 

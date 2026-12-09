@@ -8,7 +8,7 @@
   - **M0:** Rust Edition 2024 workspace, 7-day supply-chain cooldown, strict Clippy/deny gates, `en`/`fr` i18n with key-parity tests.
   - **M1 (`kerm-chat-api`):** Two-tier routing, redacted `BearerToken`, PHP/Laravel quirk deserializers, v0.1 + status + threads + files endpoints, wire fixture & HTTP tests.
   - **M2 (`kerm-chat-rt`):** Pusher v7 WebSocket client, `/broadcasting/auth`, heartbeats, exponential backoff, loopback tests.
-  - **M3 (`kerm-chat` v0.1 MVP):** Frameless Charm TUI, onboarding + config persistence, multi-line composer, live Pusher sync + reconnect resync, read receipts, typing indicators, slash commands, `Ctrl+K` Quick Switcher, upward pagination (500-post buffer), and cross-platform mouse support.
+  - **M3 (`kerm-chat` v0.1 MVP):** Open-layout TUI, onboarding + config persistence, multi-line composer, live Pusher sync + reconnect resync, read receipts, typing indicators, slash commands, `Ctrl+K` Quick Switcher, upward pagination (500-post buffer), and cross-platform mouse support.
 
 ---
 
@@ -28,9 +28,9 @@
 ## Next Milestones (Prioritized)
 
 ### 1. Live Conferencing TUI — `kerm-meet` *(In Progress)*
-- **Completed — Lot 0 & Lot 1 (Signaling & Room TUI):** Verified XMPP/MUC/Jicofo/Jingle signaling spec (`docs/services/meet/protocol.md`), pure-Rust `kerm-meet-rt` client (RFC 7395 WebSocket, SASL `ANONYMOUS`, XEP-0215 `extdisco`, Jicofo allocation, MUC presence/chat, `disco#info`, full Jingle `session-initiate`/`session-accept`/`source-add`/`source-remove`), and `kerm-meet` TUI (Charm lobby, recent rooms, live participants, mute/cam/hand controls, room chat).
+- **Completed — Lot 0 & Lot 1 (Signaling & Room TUI):** Verified XMPP/MUC/Jicofo/Jingle signaling spec (`docs/services/meet/protocol.md`), pure-Rust `kerm-meet-rt` client (RFC 7395 WebSocket, SASL `ANONYMOUS`, XEP-0215 `extdisco`, Jicofo allocation, MUC presence/chat, `disco#info`, full Jingle `session-initiate`/`session-accept`/`source-add`/`source-remove`), and `kerm-meet` TUI (lobby, recent rooms, live participants, mute/cam/hand controls, room chat).
 - **Completed — Lot 2 (Live Voice):** Pure-Rust `kerm-meet-media` engine (`str0m` Sans-IO ICE/DTLS-SRTP with `rust-crypto`, RFC 8656 `turns` TCP:443 relay via `turn-client-rustls`, `opus1` 48 kHz mono VoIP codec, `cpal` cross-platform audio I/O with graceful listen-only/headless degradation), real mic mute synchronization, live 4-step Unicode VU meters, and `/audio` (`a`) device picker modal persisted in `[meet]` of `config.toml`.
-- **Completed — Lot 3 (Live Video Receive):** Shared `kerm-tui::graphics` (`RgbaFrame`, `GraphicsProtocol`, Halfblocks + Kitty/Sixel), Colibri SCTP bridge channel (`ReceiverVideoConstraints` 180p/360p/off + `DominantSpeakerEndpointChangeEvent`), pure-Rust RFC 7741 VP8 RTP depacketizer + `vp8-decoder` (with rate-limited RTCP PLI, BT.601 I420→RGBA8, <= 20 FPS non-blocking delivery), frameless Charm video stage with speaker pinning (`n`/`p`/click), `/video` (`w`) toggle, and off-thread HD Kitty/Sixel rendering.
+- **Completed — Lot 3 (Live Video Receive):** Shared `kerm-tui::graphics` (`RgbaFrame`, `GraphicsProtocol`, Halfblocks + Kitty/Sixel), Colibri SCTP bridge channel (`ReceiverVideoConstraints` 180p/360p/off + `DominantSpeakerEndpointChangeEvent`), pure-Rust RFC 7741 VP8 RTP depacketizer + `vp8-decoder` (with rate-limited RTCP PLI, BT.601 I420→RGBA8, <= 20 FPS non-blocking delivery), in-TUI video stage with speaker pinning (`n`/`p`/click), `/video` (`w`) toggle, and off-thread HD Kitty/Sixel rendering.
 - **Next — Lot 4 (Webcam Send):** `nokhwa` capture + VP8 encode + local preview.
 - **Lot 5 (Calendar & Bridge):** `kerm-meet-api` for scheduled meetings + `/meet` bridge in `kerm-chat`.
 

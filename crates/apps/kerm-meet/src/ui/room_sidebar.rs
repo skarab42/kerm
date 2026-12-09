@@ -1,4 +1,4 @@
-//! Frameless Charm left sidebar for `kerm-meet`: brand pill header and live participants.
+//! Left sidebar for `kerm-meet`: brand pill header and live participants.
 
 use kerm_meet_rt::Participant;
 use kerm_tui::{Theme, render_brand_header, sanitize_terminal_text, truncate_to_width};

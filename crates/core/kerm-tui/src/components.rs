@@ -1,4 +1,4 @@
-//! Single-responsibility reusable Charm UI components shared across all `kerm` TUIs.
+//! Single-responsibility reusable UI components shared across all `kerm` TUIs.
 
 pub mod brand;
 pub mod completion;

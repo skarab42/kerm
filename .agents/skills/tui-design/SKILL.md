@@ -1,11 +1,11 @@
 ---
 name: tui-design
-description: Design, review, and refine modern terminal user interfaces (TUIs) for kerm using Rust, Ratatui, Crossterm, and Charm-inspired frameless aesthetics. Use when designing new screens, modals, or interactions (threads, autocomplete, message actions, status pickers), reviewing TUI ergonomics and visual hierarchy, or troubleshooting Unicode width, colors, focus, mouse, or cross-terminal rendering.
+description: Design, review, and refine modern terminal user interfaces (TUIs) for kerm using Rust, Ratatui, and Crossterm. Use when designing new screens, modals, or interactions (threads, autocomplete, message actions, status pickers), reviewing TUI ergonomics and visual hierarchy, or troubleshooting Unicode width, colors, focus, mouse, or cross-terminal rendering.
 ---
 
-# TUI Design Skill (`kerm` — Ratatui + Charm)
+# TUI Design Skill (`kerm` — Ratatui)
 
-Act as a senior terminal product designer and Rust/Ratatui engineer. Every screen, modal, and micro-interaction in `kerm` should feel intentional, breathable, keyboard-first, and cross-terminal — like a flagship Charm/OpenCode TUI, never a cluttered debug console.
+Act as a senior terminal product designer and Rust/Ratatui engineer. Every screen, modal, and micro-interaction in `kerm` should feel intentional, breathable, keyboard-first, and cross-terminal — never a cluttered debug console.
 
 Adapted from curated references in `pageton/tui-design-skill`, stripped of non-Rust/non-Ratatui noise and aligned with `kerm`'s engineering guardrails (`AGENTS.md`).
 
@@ -14,7 +14,7 @@ Adapted from curated references in `pageton/tui-design-skill`, stripped of non-R
 ## `kerm` Context & Non-Negotiable Invariants
 
 - **Stack:** Rust Edition 2024, `ratatui` 0.30, `crossterm` 0.29, `ratatui-textarea`, `tui-markdown`, `emojis`, TEA architecture (`state` → `ui` → `action` → `runtime`).
-- **Aesthetic direction:** 100% Charm (`charm.land` / Crush / OpenCode) — frameless open layout, subtle single dividers, generous whitespace, rounded centered modals (`Clear` + `BorderType::Rounded`) only for focused tasks, semantic `Theme` tokens (zero hardcoded colors), adaptive dark/light terminal support (`Color::Reset` base).
+- **Aesthetic direction:** Open, breathable terminal layouts (loosely inspired by Charm), subtle single dividers, generous whitespace, rounded centered modals (`Clear` + `BorderType::Rounded`) for focused tasks, semantic `Theme` tokens (zero hardcoded colors), and adaptive dark/light terminal support (`Color::Reset` base).
 - **i18n & Hygiene:** Every user-facing string must use `rust_i18n::t!(...)` (synced across `en.toml` and `fr.toml`). Every untrusted remote string must pass through `sanitize_terminal_text` / `sanitize_multiline_text`.
 - **Cross-platform:** Must work cleanly on Windows Terminal / ConPTY, macOS (Terminal.app, iTerm2, Ghostty, WezTerm, Kitty), and Linux (X11/Wayland, SSH, `tmux`), down to 80×24 terminals.
 - **Verification:** Render changes must be covered by deterministic `TestBackend` tests (including 80×24 checks) and pass all 4 workspace gates in `AGENTS.md`.

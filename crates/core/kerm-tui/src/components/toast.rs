@@ -1,4 +1,4 @@
-//! Frameless Charm accent-bar toast overlay (`  ┃ ! <text>  [Esc]`).
+//! Accent-bar toast overlay (`  ┃ ! <text>  [Esc]`).
 
 use ratatui::{
     Frame,
@@ -19,7 +19,7 @@ pub enum BannerKind {
     Info,
 }
 
-/// Renders a frameless Charm accent-bar toast (`  ┃ ! <text>  [Esc]`) anchored above a composer.
+/// Renders an accent-bar toast (`  ┃ ! <text>  [Esc]`) anchored above a composer.
 pub fn render_banner_toast(
     frame: &mut Frame<'_>,
     bounds: (Rect, Rect, u16),

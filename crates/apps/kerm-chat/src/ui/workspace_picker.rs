@@ -1,4 +1,4 @@
-//! Centered Charm-styled `/ws` workspace modal picker.
+//! Centered `/ws` workspace modal picker.
 
 use kerm_chat_api::models::server::Server;
 use kerm_tui::{Theme, render_modal_frame};

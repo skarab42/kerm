@@ -1,4 +1,4 @@
-//! Modern Charm-style author-grouped message stream with `tui-markdown`, emojis, and selection.
+//! Author-grouped message stream with `tui-markdown`, emojis, and selection.
 
 use ratatui::{
     Frame,
@@ -19,7 +19,7 @@ use crate::{
 /// Maximum gap (5 minutes) to group consecutive messages from the same author under one header.
 const AUTHOR_GROUP_WINDOW_MS: u64 = 5 * 60 * 1_000;
 
-/// Renders the frameless author-grouped message stream into `area`.
+/// Renders the author-grouped message stream into `area`.
 pub(crate) fn render_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     if state.load_status == LoadStatus::LoadingMessages {
         render_loading_notice(frame, area, &t!("messages.loading"), state);

@@ -2,7 +2,7 @@
 
 ## 1. Design Direction & Themes
 
-**Charm (`charm.land` — Crush / Glow / Soft Serve) frameless aesthetic:**
+**Design direction** *(loosely inspired by Charm's open terminal layouts)*:
 - Breathable open layout with a single subtle vertical divider (`│` / `┃`), horizontal focus rules (`─` / `━`), pill brand header (` kerm-chat `), and zero heavy nested boxes.
 - Author-grouped message stream (`▎ alice  14:23` with 5-minute grouping, Markdown via `tui-markdown`, Unicode emojis via `emojis`), anchored error/info toasts (`[Esc]`, technical details logged to `kerm-chat.log`), and a responsive keycap help bar.
 - **Layout stability & minimum size:**
@@ -118,7 +118,7 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
 
 ## 5. Configuration, Onboarding & Credentials
 
-- **Interactive Charm onboarding:** Launching `kerm-chat` without a token (or with an invalid/expired token) opens a centered in-TUI setup card with a direct link to the token manager (`https://manager.infomaniak.com/v3/ng/profile/user/token/list`, scope `kchat`), masked token input with bracketed paste, live verification with actionable diagnostics (`401` invalid/expired vs `403` missing scope vs network), and an optional save checkbox.
+- **Interactive onboarding:** Launching `kerm-chat` without a token (or with an invalid/expired token) opens a centered in-TUI setup view with a direct link to the token manager (`https://manager.infomaniak.com/v3/ng/profile/user/token/list`, scope `kchat`), masked token input with bracketed paste, live verification with actionable diagnostics (`401` invalid/expired vs `403` missing scope vs network), and an optional save checkbox.
 - **Token resolution precedence (via `kerm-core` `SecretStore`):**
   1. `KERM_CHAT_API_TOKEN` environment variable (service-specific override).
   2. `KERM_API_TOKEN` environment variable (shared default; falls back to legacy `IK_API_TOKEN`).

@@ -1,4 +1,4 @@
-//! Top-level Charm-inspired Ratatui rendering for `kerm-meet`.
+//! Top-level Ratatui rendering for `kerm-meet`.
 
 mod lobby;
 mod overlays;

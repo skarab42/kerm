@@ -114,7 +114,7 @@ impl AppState {
         Self::with_screen(preset, Screen::Chat, LoadStatus::LoadingWorkspace)
     }
 
-    /// Creates an initial state opening directly on the Charm onboarding screen.
+    /// Creates an initial state opening directly on the onboarding screen.
     #[must_use]
     pub(crate) fn onboarding(
         preset: ThemePreset,

@@ -149,7 +149,7 @@ fn active_completions(state: &AppState) -> Vec<SlashCompletion> {
     }
 }
 
-/// Renders the open Charm-style channel message composer with inline ghost completion.
+/// Renders the open channel message composer with inline ghost completion.
 pub(super) fn render_composer(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let focused = state.focus == FocusPane::Composer && state.overlay == Overlay::None;
     let textarea_area =

@@ -1,4 +1,4 @@
-//! Responsive Charm-style key-hint help bar and modal footer builder.
+//! Responsive key-hint help bar and modal footer builder.
 
 pub(crate) use kerm_tui::build_help_bar_line;
 use kerm_tui::{build_responsive_help_bar, modal_footer_esc_rect};
@@ -7,7 +7,7 @@ use rust_i18n::t;
 
 use crate::state::{AppState, FocusPane};
 
-/// Renders the bottom Charm-style help bar, adapting spacing and optional items to `area.width`.
+/// Renders the bottom help bar, adapting spacing and optional items to `area.width`.
 pub(super) fn render_help_bar(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let entries = help_bar_entries(state);
     let max_width = usize::from(area.width);

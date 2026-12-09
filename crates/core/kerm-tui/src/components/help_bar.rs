@@ -1,4 +1,4 @@
-//! Responsive Charm bottom help bar and bracketed modal footer builders.
+//! Responsive bottom help bar and bracketed modal footer builders.
 
 use ratatui::{
     layout::Rect,

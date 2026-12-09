@@ -51,7 +51,7 @@
   <text x="118" y="50" fill="#F4F4F7" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="38" font-weight="700" letter-spacing="-1.4">kerm</text>
   <rect x="216" y="25" width="54" height="22" rx="6" fill="#1E1E2A"/>
   <text x="243" y="40" text-anchor="middle" fill="#8A8A9C" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" font-weight="600" letter-spacing="1.2">SUITE</text>
-  <text x="120" y="70" fill="#8A8A9C" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13">A Charm-inspired suite of terminal apps for kSuite</text>
+  <text x="120" y="70" fill="#8A8A9C" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13">A modular suite of terminal apps for kSuite</text>
   <circle cx="120" cy="86" r="3" fill="#38BDF8"/>
   <circle cx="133" cy="86" r="3" fill="#34D399"/>
   <circle cx="146" cy="86" r="3" fill="#FB7185"/>

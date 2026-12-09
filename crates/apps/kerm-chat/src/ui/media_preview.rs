@@ -1,4 +1,4 @@
-//! Centered Charm-styled in-TUI media preview modal (`v` on a selected message).
+//! Centered in-TUI media preview modal (`v` on a selected message).
 
 use kerm_tui::{GraphicsProtocol, RgbaFrame, render_frame_halfblocks};
 use ratatui::{

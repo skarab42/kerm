@@ -17,7 +17,7 @@ kerm/
 └── crates/
     ├── core/                       # Shared across ALL services & TUIs (locale-agnostic)
     │   ├── kerm-core/              # BearerToken, SecretStore, hierarchical config paths, HTTP helpers
-    │   └── kerm-tui/               # Charm themes, NO_COLOR, shared UI & graphics (Halfblocks/Kitty/Sixel), TerminalSession, text/time & VT100 helpers
+    │   └── kerm-tui/               # Semantic themes, NO_COLOR, shared UI & graphics (Halfblocks/Kitty/Sixel), TerminalSession, text/time & VT100 helpers
     ├── services/                   # Pure domain clients (0 UI, 0 i18n) — 1–2 crates per service
     │   ├── kerm-chat-api/          # Pure HTTP client, domain types, PHP quirk deserializers
     │   ├── kerm-chat-rt/           # Pusher v7 WebSocket client & event decoder
@@ -33,7 +33,7 @@ kerm/
 ```text
 crates/apps/kerm-chat (binary + lib)
  ├── kerm-core        (auth, secrets, config paths, HTTP helpers — no UI)
- ├── kerm-tui         (Charm themes, shared UI components, terminal/event/text/time helpers — locale-agnostic)
+ ├── kerm-tui         (semantic themes, shared UI components, terminal/event/text/time helpers — locale-agnostic)
  ├── kerm-chat-api    (pure REST client; depends on kerm-core)
  └── kerm-chat-rt     (Pusher v7 WebSocket; depends on kerm-chat-api)
 ```
@@ -91,7 +91,7 @@ To add a new service `<svc>` (e.g. `meet`, `drive`, `mail`):
 
 1. **Specify protocol & UX:** Add `docs/services/<svc>/api.md` and `docs/services/<svc>/ux.md`.
 2. **Service crate:** Create `crates/services/kerm-<svc>-api/` depending on `kerm-core` (zero UI, zero i18n, full unit + wire-fixture + HTTP tests).
-3. **App crate:** Create `crates/apps/kerm-<svc>/` (`lib.rs` + `app.rs` + thin `main.rs` + `locales/{en,fr}.toml`) depending on `kerm-core`, `kerm-tui`, and `kerm-<svc>-api`. Reuse `kerm-tui`'s shared Charm components (`render_app_shell`, `render_horizontal_divider`, `render_vertical_divider`, `render_open_composer`, `render_completion_strip`, `render_ghost_text`, `render_input_box`, `render_modal_frame`, `render_help_modal`, `ThemePickerState`/`render_theme_picker_modal`, `render_banner_toast`, `build_responsive_help_bar`, `build_help_bar_line`, `InputHistory`, fuzzy slash-command completion, `map_terminal_event`, and text/time helpers) rather than duplicating chrome.
+3. **App crate:** Create `crates/apps/kerm-<svc>/` (`lib.rs` + `app.rs` + thin `main.rs` + `locales/{en,fr}.toml`) depending on `kerm-core`, `kerm-tui`, and `kerm-<svc>-api`. Reuse `kerm-tui`'s shared UI components (`render_app_shell`, `render_horizontal_divider`, `render_vertical_divider`, `render_open_composer`, `render_completion_strip`, `render_ghost_text`, `render_input_box`, `render_modal_frame`, `render_help_modal`, `ThemePickerState`/`render_theme_picker_modal`, `render_banner_toast`, `build_responsive_help_bar`, `build_help_bar_line`, `InputHistory`, fuzzy slash-command completion, `map_terminal_event`, and text/time helpers) rather than duplicating chrome.
 4. **Register internal deps:** Add `kerm-<svc>-api` to `[workspace.dependencies]` in root `Cargo.toml` (workspace members already glob `crates/{core,services,apps}/*`).
 5. **Verify:** Pass `cargo fmt`, `cargo clippy`, `cargo test`, and `cargo deny check`.
 

@@ -1,4 +1,4 @@
-//! Centered Charm-styled `/status` presence modal picker.
+//! Centered `/status` presence modal picker.
 
 use kerm_chat_api::models::user::PresenceState;
 use kerm_tui::{Theme, render_modal_frame};

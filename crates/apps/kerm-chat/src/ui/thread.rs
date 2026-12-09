@@ -1,4 +1,4 @@
-//! Frameless Charm-style Thread panel (split pane on wide terminals, dedicated view on narrow).
+//! Thread panel (split pane on wide terminals, dedicated view on narrow).
 
 use ratatui::{
     Frame,

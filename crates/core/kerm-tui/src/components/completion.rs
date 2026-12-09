@@ -1,4 +1,4 @@
-//! Shared Charm slash-command completion strip and inline ghost-text widgets.
+//! Shared slash-command completion strip and inline ghost-text widgets.
 
 use ratatui::{
     Frame,

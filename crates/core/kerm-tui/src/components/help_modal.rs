@@ -1,4 +1,4 @@
-//! Scrollable 2-column Charm `/help` modal shared across all `kerm` TUI applications.
+//! Scrollable 2-column `/help` modal shared across all `kerm` TUI applications.
 
 use ratatui::{
     Frame,
@@ -41,7 +41,7 @@ pub struct HelpModalLayout {
     pub cancel_btn: Option<Rect>,
 }
 
-/// Renders the canonical scrollable 2-column Charm `/help` modal.
+/// Renders the canonical scrollable 2-column `/help` modal.
 pub fn render_help_modal(
     frame: &mut Frame<'_>,
     area: Rect,

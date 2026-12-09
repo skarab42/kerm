@@ -1,4 +1,4 @@
-//! Rounded Charm single-line input box with `▌` accent cursor and optional secret masking.
+//! Rounded single-line input box with `▌` accent cursor and optional secret masking.
 
 use ratatui::{
     Frame,
@@ -25,7 +25,7 @@ pub struct InputBoxProps<'a> {
     pub masked: bool,
 }
 
-/// Renders a `BorderType::Rounded` Charm input box into `area`.
+/// Renders a `BorderType::Rounded` input box into `area`.
 pub fn render_input_box(
     frame: &mut Frame<'_>,
     area: Rect,

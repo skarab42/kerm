@@ -30,7 +30,7 @@ pub fn centered_rect(area: Rect, max_width: u16, max_height: u16) -> Rect {
     Rect::new(x, y, width, height)
 }
 
-/// Clears and renders a centered `BorderType::Rounded` Charm modal frame.
+/// Clears and renders a centered `BorderType::Rounded` modal frame.
 pub fn render_modal_frame(
     frame: &mut Frame<'_>,
     area: Rect,

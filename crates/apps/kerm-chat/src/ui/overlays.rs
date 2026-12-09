@@ -1,4 +1,4 @@
-//! Centered Charm-styled modal overlays (`/help` and `Ctrl+K` Quick Switcher).
+//! Centered modal overlays (`/help` and `Ctrl+K` Quick Switcher).
 
 use kerm_chat_api::models::channel::ChannelType;
 use kerm_tui::{HelpModalLabels, HelpSection, Theme, ThemePreset};

@@ -1,6 +1,6 @@
 [package]
 name = "kerm-tui"
-description = "Shared Charm-inspired TUI themes, terminal lifecycle, logging, and i18n helpers for kerm"
+description = "Shared TUI themes, UI components, terminal lifecycle, logging, and i18n helpers for kerm"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

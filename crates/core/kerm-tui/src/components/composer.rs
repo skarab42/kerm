@@ -1,4 +1,4 @@
-//! Open Charm-style multi-line composer (`  ❯ ` + `ratatui-textarea`) shared across `kerm` TUIs.
+//! Open multi-line composer (`  ❯ ` + `ratatui-textarea`) shared across `kerm` TUIs.
 
 use ratatui::{
     Frame,
@@ -11,7 +11,7 @@ use ratatui_textarea::TextArea;
 
 use crate::Theme;
 
-/// Renders the open Charm composer (`1`-row top/bottom breathing room, 4-col `  ❯ ` prompt,
+/// Renders the open composer (`1`-row top/bottom breathing room, 4-col `  ❯ ` prompt,
 /// and `textarea`) and returns the inner `textarea` rectangle (for optional ghost completions).
 pub fn render_open_composer(
     frame: &mut Frame<'_>,

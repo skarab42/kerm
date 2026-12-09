@@ -38,7 +38,7 @@ Hero lockups live at `assets/brand/kerm-hero-{dark,light}.svg`.
 
 All 10 matrices and serial codes are defined once in `kerm_tui::BrandIcon` (`crates/core/kerm-tui/src/components/brand.rs`):
 
-- `kerm_tui::split_brand_card(frame, area, BrandIcon::Chat, theme)` — splits a frameless centered onboarding/lobby composition into a left 7×7 brand panel + clean whitespace gap and returns the right-hand form area (automatically collapsing to single-column on narrow terminals `< 68` columns).
-- `kerm_tui::render_brand_card_header(frame, area, brand, title, theme)` — renders the shared 2-row frameless header (` brand ` pill + bold title + subtle horizontal divider).
+- `kerm_tui::split_brand_card(frame, area, BrandIcon::Chat, theme)` — splits a centered onboarding/lobby composition into a left 7×7 brand panel + clean whitespace gap and returns the right-hand form area (automatically collapsing to single-column on narrow terminals `< 68` columns).
+- `kerm_tui::render_brand_card_header(frame, area, brand, title, theme)` — renders the shared 2-row brand header (` brand ` pill + bold title + subtle horizontal divider).
 - `kerm_tui::render_brand_panel(frame, area, icon, theme)` — renders the 7×7 glyph + `KRM-XX` serial code.
 - `kerm_tui::brand_glyph_lines(icon, theme)` — returns the raw 7 styled `Line<'static>` rows for custom layouts.

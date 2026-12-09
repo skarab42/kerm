@@ -1,4 +1,4 @@
-//! Centered Charm-styled confirmation modal for deleting an own post (`d`).
+//! Centered confirmation modal for deleting an own post (`d`).
 
 use ratatui::{
     Frame,

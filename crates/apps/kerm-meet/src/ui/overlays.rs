@@ -1,4 +1,4 @@
-//! Centered Charm modal overlays for `/help`, `/theme` (`kerm-tui`), and `/audio`.
+//! Centered modal overlays for `/help`, `/theme` (`kerm-tui`), and `/audio`.
 
 use kerm_meet_media::AudioDeviceInfo;
 use kerm_tui::{

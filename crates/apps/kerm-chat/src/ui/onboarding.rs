@@ -1,4 +1,4 @@
-//! Centered Charm-style onboarding card for API token setup and live verification.
+//! Centered onboarding screen for API token setup and live verification.
 
 use kerm_tui::{BrandIcon, Theme, render_brand_card_header, split_brand_card};
 use ratatui::{
@@ -15,7 +15,7 @@ use crate::{
     ui::build_help_bar_line,
 };
 
-/// Renders the centered Charm onboarding screen into `area`.
+/// Renders the centered onboarding screen into `area`.
 pub(crate) fn render(
     frame: &mut Frame<'_>,
     area: Rect,

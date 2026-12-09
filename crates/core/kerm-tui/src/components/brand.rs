@@ -245,7 +245,7 @@ pub fn render_brand_panel(frame: &mut Frame<'_>, area: Rect, icon: BrandIcon, th
 /// Minimum container width required to display the side-by-side brand glyph column.
 const BRAND_CARD_MIN_WIDTH: u16 = 68;
 
-/// Splits a frameless centered composition into an optional left brand panel (7×7 dot-matrix
+/// Splits a centered composition into an optional left brand panel (7×7 dot-matrix
 /// glyph + `KRM-XX` code + clean whitespace gap) and returns the right-hand form area.
 ///
 /// Falls back to the full area on narrow/short terminals so content never clips.
@@ -266,7 +266,7 @@ pub fn split_brand_card(frame: &mut Frame<'_>, area: Rect, icon: BrandIcon, them
     cols[2]
 }
 
-/// Renders a 2-row frameless brand header (` brand ` pill + title on row 0, subtle rule on row 1).
+/// Renders a 2-row brand header (` brand ` pill + title on row 0, subtle rule on row 1).
 pub fn render_brand_card_header(
     frame: &mut Frame<'_>,
     area: Rect,
