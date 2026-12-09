@@ -1,6 +1,8 @@
 //! Hierarchical token resolution and secret storage (`env` file now, OS `keyring` ready).
 
-use std::{collections::BTreeMap, fs};
+use std::{collections::BTreeMap, fs, io};
+
+use tracing::warn;
 
 use crate::{
     AuthBackend, BearerToken, CoreError, KermPaths,
@@ -73,13 +75,11 @@ impl SecretStore {
             return Some(val);
         }
 
-        let local_map = read_dotenv_map(std::path::Path::new(".env"));
-        if let Some(val) = lookup_precedence(&local_map, &svc_key) {
+        if let Some(val) = lookup_dotenv_with_warn(std::path::Path::new(".env"), &svc_key) {
             return Some(val);
         }
 
-        let user_map = read_dotenv_map(&self.paths.env_path());
-        lookup_precedence(&user_map, &svc_key)
+        lookup_dotenv_with_warn(&self.paths.env_path(), &svc_key)
     }
 
     /// Persists `token` under `scope` using the configured backend.
@@ -108,7 +108,7 @@ impl SecretStore {
         restrict_dir_permissions(self.paths.config_dir())?;
 
         let env_path = self.paths.env_path();
-        let mut entries = read_dotenv_map(&env_path);
+        let mut entries = read_dotenv_map(&env_path)?;
         entries.insert(scope.env_key(), token.expose_secret().to_owned());
 
         write_dotenv_map(&env_path, &entries)
@@ -131,7 +131,7 @@ impl SecretStore {
         token: &BearerToken,
     ) -> Result<(), CoreError> {
         let svc_key = service_token_env_var(service);
-        let existing = read_dotenv_map(&self.paths.env_path());
+        let existing = read_dotenv_map(&self.paths.env_path())?;
         let scope = if existing.contains_key(&svc_key) {
             TokenScope::Service(service.to_owned())
         } else {
@@ -163,18 +163,45 @@ fn read_env_var(name: &str) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
-fn read_dotenv_map(path: &std::path::Path) -> BTreeMap<String, String> {
-    let Ok(iter) = dotenvy::from_path_iter(path) else {
-        return BTreeMap::new();
-    };
-    let mut map = BTreeMap::new();
-    for item in iter.flatten() {
-        let trimmed = item.1.trim().to_owned();
-        if !trimmed.is_empty() {
-            map.insert(item.0, trimmed);
+fn lookup_dotenv_with_warn(path: &std::path::Path, svc_key: &str) -> Option<String> {
+    match read_dotenv_map(path) {
+        Ok(map) => lookup_precedence(&map, svc_key),
+        Err(err) => {
+            warn!(
+                path = %path.display(),
+                error = %err,
+                "failed to read .env file while resolving token"
+            );
+            None
         }
     }
-    map
+}
+
+fn map_dotenv_error(err: dotenvy::Error) -> CoreError {
+    match err {
+        dotenvy::Error::Io(io_err) => CoreError::Io(io_err),
+        dotenvy::Error::LineParse(_, column) => CoreError::DotenvParse { column },
+        _ => CoreError::DotenvParse { column: 0 },
+    }
+}
+
+fn read_dotenv_map(path: &std::path::Path) -> Result<BTreeMap<String, String>, CoreError> {
+    let iter = match dotenvy::from_path_iter(path) {
+        Ok(iter) => iter,
+        Err(dotenvy::Error::Io(io_err)) if io_err.kind() == io::ErrorKind::NotFound => {
+            return Ok(BTreeMap::new());
+        }
+        Err(err) => return Err(map_dotenv_error(err)),
+    };
+    let mut map = BTreeMap::new();
+    for item in iter {
+        let (key, value) = item.map_err(map_dotenv_error)?;
+        let trimmed = value.trim().to_owned();
+        if !trimmed.is_empty() {
+            map.insert(key, trimmed);
+        }
+    }
+    Ok(map)
 }
 
 fn lookup_precedence(map: &BTreeMap<String, String>, svc_key: &str) -> Option<String> {
@@ -283,7 +310,7 @@ mod tests {
         // Onboarding save for `chat` must replace stale `KERM_CHAT_API_TOKEN` so it is not shadowed.
         store.save_token_for_service("chat", &fresh_chat_tok)?;
 
-        let map = super::read_dotenv_map(&paths.env_path());
+        let map = super::read_dotenv_map(&paths.env_path())?;
         assert_eq!(
             lookup_precedence(&map, "KERM_CHAT_API_TOKEN").as_deref(),
             Some("fresh-chat-secret")
@@ -307,12 +334,35 @@ mod tests {
         let tok = crate::BearerToken::parse("shared-secret")?;
         store.save_token_for_service("chat", &tok)?;
 
-        let map = super::read_dotenv_map(&paths.env_path());
+        let map = super::read_dotenv_map(&paths.env_path())?;
         assert_eq!(
             map.get(ENV_TOKEN_GLOBAL).map(String::as_str),
             Some("shared-secret")
         );
         assert!(!map.contains_key("KERM_CHAT_API_TOKEN"));
+
+        let _ = std::fs::remove_dir_all(dir);
+        Ok(())
+    }
+
+    #[test]
+    fn save_token_refuses_to_clobber_malformed_dotenv_and_redacts_secret_content()
+    -> Result<(), crate::CoreError> {
+        let dir = temp_test_dir("malformed");
+        std::fs::create_dir_all(&dir)?;
+        let paths = crate::KermPaths::from_dir(dir.clone(), true);
+        let original = "KERM_MEET_API_TOKEN=super-secret-value\nINVALID LINE WITHOUT EQUALS\n";
+        std::fs::write(paths.env_path(), original)?;
+
+        let store = super::SecretStore::new(paths.clone(), crate::AuthBackend::Env);
+        let tok = crate::BearerToken::parse("new-chat-token")?;
+        let err = store.save_token(&TokenScope::Shared, &tok);
+        assert!(matches!(err, Err(crate::CoreError::DotenvParse { .. })));
+        if let Err(ref e) = err {
+            assert!(!e.to_string().contains("super-secret-value"));
+            assert!(!e.to_string().contains("INVALID LINE"));
+        }
+        assert_eq!(std::fs::read_to_string(paths.env_path())?, original);
 
         let _ = std::fs::remove_dir_all(dir);
         Ok(())

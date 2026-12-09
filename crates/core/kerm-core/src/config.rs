@@ -1,7 +1,7 @@
 //! Shared suite configuration (`<config_dir>/kerm/config.toml`) and OS directory resolution.
 
 use std::{
-    fs,
+    fs, io,
     path::{Path, PathBuf},
 };
 
@@ -138,12 +138,18 @@ impl KermPaths {
     }
 
     /// Loads `<config_dir>/config.toml` as a generic TOML table, returning an empty table if absent.
-    #[must_use]
-    pub fn load_toml_table(&self) -> toml::Table {
-        let Ok(raw) = fs::read_to_string(self.config_path()) else {
-            return toml::Table::new();
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CoreError::Io`] on non-`NotFound` read failures or [`CoreError::TomlDeserialize`]
+    /// if the file contains invalid TOML.
+    pub fn load_toml_table(&self) -> Result<toml::Table, CoreError> {
+        let raw = match fs::read_to_string(self.config_path()) {
+            Ok(raw) => raw,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(toml::Table::new()),
+            Err(err) => return Err(CoreError::Io(err)),
         };
-        toml::from_str(&raw).unwrap_or_default()
+        Ok(toml::from_str(&raw)?)
     }
 
     /// Persists a TOML table to `<config_dir>/config.toml`, preserving unrelated service sections.
@@ -214,5 +220,25 @@ backend = "auto"
         assert!(short.starts_with(r"~\App"));
         assert!(short.ends_with(r"\.env"));
         assert!(short.contains('…'));
+    }
+
+    #[test]
+    fn load_toml_table_returns_empty_when_missing_and_errors_on_malformed_toml()
+    -> Result<(), crate::CoreError> {
+        let dir = std::env::temp_dir().join(format!("kerm-cfg-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let paths = super::KermPaths::from_dir(dir.clone(), true);
+
+        assert!(paths.load_toml_table()?.is_empty());
+
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(paths.config_path(), "[ui\ntheme = \"charm\"\n")?;
+        assert!(matches!(
+            paths.load_toml_table(),
+            Err(crate::CoreError::TomlDeserialize(_))
+        ));
+
+        let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
     }
 }

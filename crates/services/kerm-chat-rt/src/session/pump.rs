@@ -46,7 +46,7 @@ pub(super) async fn pump_frames(
     let mut hb = HeartbeatState {
         awaiting_pong: false,
         cmd_open: true,
-        deadline: Instant::now() + activity_timeout,
+        deadline: deadline_after(activity_timeout),
         activity_timeout,
         pong_timeout: session.config.pong_timeout,
         dropped_events: 0,
@@ -113,7 +113,7 @@ async fn handle_incoming_item(
     let closed =
         handle_ws_message(ws, item?, &mut hb.awaiting_pong, tx, &mut hb.dropped_events).await?;
     if !hb.awaiting_pong {
-        hb.deadline = Instant::now() + hb.activity_timeout;
+        hb.deadline = deadline_after(hb.activity_timeout);
     }
     Ok(closed)
 }
@@ -128,7 +128,18 @@ async fn handle_heartbeat_timeout(
     }
     ws.send(Message::Text(encode_ping().into())).await?;
     *awaiting_pong = true;
-    Ok(Instant::now() + pong_timeout)
+    Ok(deadline_after(pong_timeout))
+}
+
+fn deadline_after(duration: Duration) -> Instant {
+    let now = Instant::now();
+    now.checked_add(duration).unwrap_or_else(|| {
+        warn!(
+            ?duration,
+            "heartbeat timeout overflowed monotonic clock; clamping"
+        );
+        now + Duration::from_secs(super::MAX_ACTIVITY_TIMEOUT_SECS)
+    })
 }
 
 async fn handle_command(
@@ -315,11 +326,18 @@ fn dispatch_domain_event(
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use tokio::sync::mpsc;
     use uuid::Uuid;
 
-    use super::emit;
+    use super::{deadline_after, emit};
     use crate::event::{EventScope, RealtimeEvent};
+
+    #[test]
+    fn deadline_after_clamps_overflowing_durations_without_panicking() {
+        let _ = deadline_after(Duration::MAX);
+    }
 
     #[test]
     fn emit_tracks_dropped_domain_events_and_notifies_lagged_once_space_frees() {

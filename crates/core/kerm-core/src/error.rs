@@ -18,9 +18,20 @@ pub enum CoreError {
     #[error("filesystem I/O error: {0}")]
     Io(#[from] std::io::Error),
 
+    /// Failed to parse TOML configuration.
+    #[error("failed to parse TOML configuration: {0}")]
+    TomlDeserialize(#[from] toml::de::Error),
+
     /// Failed to serialize TOML configuration.
     #[error("failed to serialize TOML configuration: {0}")]
     TomlSerialize(#[from] toml::ser::Error),
+
+    /// Failed to parse `.env` file syntax (raw line content is redacted to protect secrets).
+    #[error("malformed .env syntax near column {column}")]
+    DotenvParse {
+        /// 0-based column offset reported by the `.env` parser.
+        column: usize,
+    },
 
     /// Refused to persist secrets in an insecure or temporary location.
     #[error("refusing to persist secret into shared temporary directory")]

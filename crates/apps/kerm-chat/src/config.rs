@@ -1,6 +1,6 @@
 //! Persistent `kerm-chat` configuration (backed by `<config_dir>/kerm/config.toml`) and secrets.
 
-use std::{fs, path::PathBuf};
+use std::{fs, io, path::PathBuf};
 
 use color_eyre::Result;
 pub(crate) use kerm_core::shorten_path_display;
@@ -9,7 +9,8 @@ use kerm_core::{
     fs_security::{restrict_dir_permissions, write_secret_file},
 };
 use kerm_tui::ThemePreset;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use tracing::warn;
 
 const SERVICE_ID: &str = "chat";
 
@@ -60,8 +61,18 @@ impl ConfigStore {
     /// Loads persisted slash commands from `<config_dir>/kerm/chat-history`.
     #[must_use]
     pub(crate) fn load_command_history(&self) -> Vec<String> {
-        let Ok(raw) = fs::read_to_string(self.paths.history_path(SERVICE_ID)) else {
-            return Vec::new();
+        let path = self.paths.history_path(SERVICE_ID);
+        let raw = match fs::read_to_string(&path) {
+            Ok(raw) => raw,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Vec::new(),
+            Err(err) => {
+                warn!(
+                    path = %path.display(),
+                    error = %err,
+                    "failed to read command history; starting empty"
+                );
+                return Vec::new();
+            }
         };
         raw.lines()
             .map(str::trim)
@@ -89,22 +100,20 @@ impl ConfigStore {
     /// Loads `[ui]`, `[auth]`, and `[chat]` from `<config_dir>/kerm/config.toml`.
     #[must_use]
     pub(crate) fn load_config(&self) -> UserConfig {
-        let table = self.paths.load_toml_table();
-        let ui: UiConfig = table
-            .get("ui")
-            .cloned()
-            .and_then(|v| v.try_into().ok())
-            .unwrap_or_default();
-        let auth: AuthConfig = table
-            .get("auth")
-            .cloned()
-            .and_then(|v| v.try_into().ok())
-            .unwrap_or_default();
-        let chat: ChatSection = table
-            .get(SERVICE_ID)
-            .cloned()
-            .and_then(|v| v.try_into().ok())
-            .unwrap_or_default();
+        let table = match self.paths.load_toml_table() {
+            Ok(table) => table,
+            Err(err) => {
+                warn!(
+                    path = %self.paths.config_path().display(),
+                    error = %err,
+                    "failed to load config.toml; using defaults"
+                );
+                toml::Table::new()
+            }
+        };
+        let ui: UiConfig = parse_section(&table, "ui");
+        let auth: AuthConfig = parse_section(&table, "auth");
+        let chat: ChatSection = parse_section(&table, SERVICE_ID);
 
         UserConfig {
             theme: ui
@@ -122,7 +131,7 @@ impl ConfigStore {
     /// Persists `[ui]`, `[auth]`, and `[chat]` to `<config_dir>/kerm/config.toml`,
     /// preserving any other service sections (e.g. `[meet]`, `[drive]`).
     pub(crate) fn save_config(&self, config: &UserConfig) -> Result<()> {
-        let mut table = self.paths.load_toml_table();
+        let mut table = self.paths.load_toml_table()?;
         let ui = UiConfig {
             theme: Some(config.theme.as_str().to_owned()),
             lang: config.lang.clone(),
@@ -154,6 +163,23 @@ impl ConfigStore {
         SecretStore::new(self.paths.clone(), auth.backend)
             .save_token_for_service(SERVICE_ID, token)?;
         Ok(())
+    }
+}
+
+fn parse_section<T: DeserializeOwned + Default>(table: &toml::Table, section: &str) -> T {
+    let Some(value) = table.get(section).cloned() else {
+        return T::default();
+    };
+    match value.try_into() {
+        Ok(parsed) => parsed,
+        Err(err) => {
+            warn!(
+                section,
+                error = %err,
+                "invalid config.toml section; using defaults"
+            );
+            T::default()
+        }
     }
 }
 
@@ -193,8 +219,28 @@ mod tests {
         let decoded = store.load_config();
         assert_eq!(decoded, cfg);
 
-        let raw_table = paths.load_toml_table();
+        let raw_table = paths.load_toml_table()?;
         assert!(raw_table.contains_key("meet"));
+
+        let _ = std::fs::remove_dir_all(dir);
+        Ok(())
+    }
+
+    #[test]
+    fn save_config_refuses_to_clobber_malformed_toml() -> Result<(), Box<dyn std::error::Error>> {
+        let dir =
+            std::env::temp_dir().join(format!("kerm-chat-cfg-bad-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir)?;
+        let paths = KermPaths::from_dir(dir.clone(), false);
+        let original = "[meet]\nnick = \"Alice\"\n[chat\nbroken = true\n";
+        std::fs::write(paths.config_path(), original)?;
+
+        let store = ConfigStore {
+            paths: paths.clone(),
+        };
+        assert!(store.save_config(&UserConfig::default()).is_err());
+        assert_eq!(std::fs::read_to_string(paths.config_path())?, original);
 
         let _ = std::fs::remove_dir_all(dir);
         Ok(())

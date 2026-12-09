@@ -32,6 +32,9 @@ pub const DEFAULT_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
 /// Minimum healthy session uptime required before resetting reconnect backoff.
 pub const DEFAULT_MIN_STABLE_UPTIME: Duration = Duration::from_secs(5);
 
+/// Upper bound on server-supplied Pusher `activity_timeout` (1 hour) to prevent clock overflow.
+pub const MAX_ACTIVITY_TIMEOUT_SECS: u64 = 3_600;
+
 pub(super) type WsStream = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 /// Configuration for [`run_session`].
@@ -172,7 +175,7 @@ async fn run_single_connection(
             established
                 .activity_timeout
                 .unwrap_or(DEFAULT_ACTIVITY_TIMEOUT_SECS)
-                .max(10),
+                .clamp(10, MAX_ACTIVITY_TIMEOUT_SECS),
         )
     });
 

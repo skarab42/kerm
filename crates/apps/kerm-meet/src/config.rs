@@ -3,7 +3,8 @@
 use color_eyre::Result;
 use kerm_core::{KermPaths, UiConfig};
 use kerm_tui::ThemePreset;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use tracing::warn;
 
 const SERVICE_ID: &str = "meet";
 const MAX_RECENT_ROOMS: usize = 8;
@@ -68,17 +69,19 @@ impl ConfigStore {
     /// Loads `[ui]` and `[meet]` from `<config_dir>/kerm/config.toml`.
     #[must_use]
     pub(crate) fn load_config(&self) -> MeetConfig {
-        let table = self.paths.load_toml_table();
-        let ui: UiConfig = table
-            .get("ui")
-            .cloned()
-            .and_then(|v| v.try_into().ok())
-            .unwrap_or_default();
-        let meet: MeetSection = table
-            .get(SERVICE_ID)
-            .cloned()
-            .and_then(|v| v.try_into().ok())
-            .unwrap_or_default();
+        let table = match self.paths.load_toml_table() {
+            Ok(table) => table,
+            Err(err) => {
+                warn!(
+                    path = %self.paths.config_path().display(),
+                    error = %err,
+                    "failed to load config.toml; using defaults"
+                );
+                toml::Table::new()
+            }
+        };
+        let ui: UiConfig = parse_section(&table, "ui");
+        let meet: MeetSection = parse_section(&table, SERVICE_ID);
 
         MeetConfig {
             theme: ui
@@ -99,7 +102,7 @@ impl ConfigStore {
 
     /// Persists `[ui]` and `[meet]` to `<config_dir>/kerm/config.toml`, preserving other sections.
     pub(crate) fn save_config(&self, config: &MeetConfig) -> Result<()> {
-        let mut table = self.paths.load_toml_table();
+        let mut table = self.paths.load_toml_table()?;
         let ui = UiConfig {
             theme: Some(config.theme.as_str().to_owned()),
             lang: config.lang.clone(),
@@ -124,6 +127,23 @@ impl ConfigStore {
         config.recent_rooms.insert(0, room.to_owned());
         config.recent_rooms.truncate(MAX_RECENT_ROOMS);
         self.save_config(config)
+    }
+}
+
+fn parse_section<T: DeserializeOwned + Default>(table: &toml::Table, section: &str) -> T {
+    let Some(value) = table.get(section).cloned() else {
+        return T::default();
+    };
+    match value.try_into() {
+        Ok(parsed) => parsed,
+        Err(err) => {
+            warn!(
+                section,
+                error = %err,
+                "invalid config.toml section; using defaults"
+            );
+            T::default()
+        }
     }
 }
 
@@ -173,7 +193,27 @@ mod tests {
 
         let decoded = store.load_config();
         assert_eq!(decoded, cfg);
-        assert!(paths.load_toml_table().contains_key("chat"));
+        assert!(paths.load_toml_table()?.contains_key("chat"));
+
+        let _ = std::fs::remove_dir_all(dir);
+        Ok(())
+    }
+
+    #[test]
+    fn save_config_refuses_to_clobber_malformed_toml() -> Result<(), Box<dyn std::error::Error>> {
+        let dir =
+            std::env::temp_dir().join(format!("kerm-meet-cfg-bad-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir)?;
+        let paths = KermPaths::from_dir(dir.clone(), false);
+        let original = "[chat]\nworkspace = \"acme\"\n[meet\nnick = \"Alice\"\n";
+        std::fs::write(paths.config_path(), original)?;
+
+        let store = ConfigStore {
+            paths: paths.clone(),
+        };
+        assert!(store.save_config(&MeetConfig::default()).is_err());
+        assert_eq!(std::fs::read_to_string(paths.config_path())?, original);
 
         let _ = std::fs::remove_dir_all(dir);
         Ok(())
