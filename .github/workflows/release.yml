@@ -11,6 +11,11 @@ on:
         required: false
         default: 'canary'
         type: string
+      include_macos:
+        description: 'Also build macOS (aarch64) binary (may queue longer on GitHub runners)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -32,9 +37,6 @@ jobs:
         include:
           - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
-            archive: tar.gz
-          - os: macos-latest
-            target: aarch64-apple-darwin
             archive: tar.gz
           - os: windows-latest
             target: x86_64-pc-windows-msvc
@@ -85,9 +87,44 @@ jobs:
           path: dist/*
           retention-days: 1
 
+  build-macos:
+    name: Build (aarch64-apple-darwin)
+    if: ${{ github.event_name == 'push' || inputs.include_macos }}
+    runs-on: macos-latest
+    timeout-minutes: 45
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          targets: aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-aarch64-apple-darwin
+      - name: Build release binaries
+        run: cargo build --release --locked --target aarch64-apple-darwin -p kerm-chat -p kerm-meet
+      - name: Package archive (macOS)
+        shell: bash
+        env:
+          TAG: ${{ github.event_name == 'push' && github.ref_name || (inputs.tag != '' && inputs.tag || 'canary') }}
+        run: |
+          set -euo pipefail
+          STAGE="kerm-${TAG}-aarch64-apple-darwin"
+          mkdir -p "dist" "${STAGE}"
+          cp "target/aarch64-apple-darwin/release/kerm-chat" "${STAGE}/"
+          cp "target/aarch64-apple-darwin/release/kerm-meet" "${STAGE}/"
+          cp README.md "${STAGE}/"
+          tar -czf "dist/${STAGE}.tar.gz" "${STAGE}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-aarch64-apple-darwin
+          path: dist/*
+          retention-days: 1
+
   publish:
     name: Publish GitHub Release
-    needs: build
+    needs: [build, build-macos]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -127,13 +164,12 @@ jobs:
           fi
 
           NOTES="$(printf '%s\n' \
-            "Prebuilt \`kerm-chat\` and \`kerm-meet\` binaries for Linux (\`x86_64\`), macOS (\`aarch64\`), and Windows (\`x86_64\`)." \
-            "Built from commit \`${COMMIT_SHA}\`." \
+            "Prebuilt \`kerm-chat\` and \`kerm-meet\` binaries built from commit \`${COMMIT_SHA}\`." \
             "" \
             "### Platform notes" \
-            "- **Linux:** requires \`libasound2\` (ALSA) for \`kerm-meet\` audio." \
-            "- **macOS:** binaries are unsigned; on first launch run \`xattr -d com.apple.quarantine kerm-chat kerm-meet\`." \
-            "- **Windows:** binaries are unsigned; click *More info → Run anyway* if SmartScreen prompts.")"
+            "- **Linux (\`x86_64\`):** requires \`libasound2\` (ALSA) for \`kerm-meet\` audio." \
+            "- **macOS (\`aarch64\`):** binaries are unsigned; on first launch run \`xattr -d com.apple.quarantine kerm-chat kerm-meet\`." \
+            "- **Windows (\`x86_64\`):** binaries are unsigned; click *More info → Run anyway* if SmartScreen prompts.")"
 
           PRERELEASE_FLAG=()
           if [[ "$IS_PRERELEASE" == "true" ]]; then
