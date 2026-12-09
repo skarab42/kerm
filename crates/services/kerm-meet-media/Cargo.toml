@@ -27,3 +27,6 @@ tracing.workspace = true
 turn-client-rustls.workspace = true
 vp8-decoder.workspace = true
 webpki-roots.workspace = true
+
+[dev-dependencies]
+tracing-subscriber.workspace = true

@@ -7,7 +7,8 @@
 ```text
 kerm/
 ├── .cargo/config.toml              # global-min-publish-age = "7 days", cargo aliases
-├── .github/workflows/ci.yml        # Windows, macOS, and Linux verification matrix
+├── .github/workflows/ci.yml        # Windows, macOS, and Linux CI matrix (fmt, clippy, doc, test, weekly deny)
+├── .github/workflows/release.yml   # Multi-OS binary releases (rolling canary prerelease + v* tags)
 ├── Cargo.toml                      # workspace manifest, strict lints, shared dependencies
 ├── clippy.toml                     # complexity & function-length thresholds
 ├── deny.toml                       # cargo-deny license, advisory & duplicate checks

@@ -8,7 +8,7 @@ use std::{
     io::{Read, Write},
     net::TcpListener as StdTcpListener,
     sync::{
-        Arc,
+        Arc, Once,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     thread,
@@ -23,8 +23,24 @@ use kerm_chat_rt::{
 };
 use tokio::{net::TcpListener, sync::mpsc, time::timeout};
 use tokio_tungstenite::{accept_async, tungstenite::Message};
+use tracing_subscriber::EnvFilter;
 use url::Url;
 use uuid::Uuid;
+
+static INIT_TRACING: Once = Once::new();
+
+fn init_test_tracing() {
+    INIT_TRACING.call_once(|| {
+        if tracing_subscriber::fmt()
+            .with_test_writer()
+            .with_env_filter(EnvFilter::from_default_env())
+            .try_init()
+            .is_err()
+        {
+            // Global subscriber already installed by another test in this binary.
+        }
+    });
+}
 
 fn spawn_auth_server() -> Result<Url, std::io::Error> {
     let listener = StdTcpListener::bind("127.0.0.1:0")?;
@@ -48,6 +64,7 @@ fn spawn_auth_server() -> Result<Url, std::io::Error> {
 }
 
 fn make_api_client(auth_url: Url) -> Result<ChatClient, Box<dyn std::error::Error>> {
+    init_test_tracing();
     let token = BearerToken::parse("ik_realtime_test_token")?;
     let resolver = HostResolver::with_overrides(auth_url.clone(), auth_url);
     Ok(ChatClient::with_resolver(&token, resolver)?)

@@ -9,6 +9,7 @@
 use std::{
     f32::consts::TAU,
     net::SocketAddr,
+    sync::Once,
     time::{Duration, Instant},
 };
 
@@ -31,6 +32,22 @@ use str0m::{
     net::{Protocol, Receive},
     rtp::{ExtensionValues, RtpWrite, SeqNo, Ssrc},
 };
+use tracing_subscriber::EnvFilter;
+
+static INIT_TRACING: Once = Once::new();
+
+fn init_test_tracing() {
+    INIT_TRACING.call_once(|| {
+        if tracing_subscriber::fmt()
+            .with_test_writer()
+            .with_env_filter(EnvFilter::from_default_env())
+            .try_init()
+            .is_err()
+        {
+            // Global subscriber already installed by another test in this binary.
+        }
+    });
+}
 
 fn sine_frame(freq_hz: f32, amplitude: f32) -> Vec<f32> {
     (0..OPUS_FRAME_SAMPLES)
@@ -309,6 +326,7 @@ fn assert_vu_levels_and_decay(peer_b: &mut VoicePeer) {
 fn setup_jingle_bidirectional_loopback(
     now: Instant,
 ) -> Result<JingleLoopbackRig, Box<dyn std::error::Error>> {
+    init_test_tracing();
     let addr_a: SocketAddr = "127.0.0.1:44001".parse()?;
     let addr_b: SocketAddr = "127.0.0.1:44002".parse()?;
 
@@ -588,6 +606,7 @@ struct MultiSsrcRig {
 }
 
 fn setup_multi_ssrc_loopback(now: Instant) -> Result<MultiSsrcRig, Box<dyn std::error::Error>> {
+    init_test_tracing();
     let addr_a: SocketAddr = "127.0.0.1:42001".parse()?;
     let addr_b: SocketAddr = "127.0.0.1:42002".parse()?;
 
@@ -1038,6 +1057,7 @@ fn assert_outbound_opus_and_non_opus_ignored(
 fn setup_pcmu_cn_opus_loopback(
     now: Instant,
 ) -> Result<(Rtc, VoicePeer, u32), Box<dyn std::error::Error>> {
+    init_test_tracing();
     let mut rtc_a = build_pcmu_cn_opus_rtc("127.0.0.1:43001".parse()?, now)?;
     let mut changes = rtc_a.sdp_api();
     let mid_a = changes.add_media(MediaKind::Audio, Direction::SendRecv, None, None, None);
@@ -1303,6 +1323,7 @@ fn setup_vp8_loopback(
     now: Instant,
     video_ssrc: Ssrc,
 ) -> Result<(Rtc, VoicePeer, Pt), Box<dyn std::error::Error>> {
+    init_test_tracing();
     let jvb_addr: SocketAddr = "127.0.0.1:46020".parse()?;
     let client_addr: SocketAddr = "127.0.0.1:46021".parse()?;
     let mut jvb = RtcConfig::new().set_rtp_mode(true).build(now);

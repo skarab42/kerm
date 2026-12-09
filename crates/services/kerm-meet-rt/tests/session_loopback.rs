@@ -4,7 +4,7 @@
     reason = "loopback XMPP test servers ignore expected peer disconnects during teardown"
 )]
 
-use std::time::Duration;
+use std::{sync::Once, time::Duration};
 
 use futures_util::{SinkExt, StreamExt};
 use kerm_meet_rt::{
@@ -13,6 +13,22 @@ use kerm_meet_rt::{
 };
 use tokio::{net::TcpListener, sync::mpsc, task::JoinHandle, time::timeout};
 use tokio_tungstenite::{accept_hdr_async, tungstenite::Message};
+use tracing_subscriber::EnvFilter;
+
+static INIT_TRACING: Once = Once::new();
+
+fn init_test_tracing() {
+    INIT_TRACING.call_once(|| {
+        if tracing_subscriber::fmt()
+            .with_test_writer()
+            .with_env_filter(EnvFilter::from_default_env())
+            .try_init()
+            .is_err()
+        {
+            // Global subscriber already installed by another test in this binary.
+        }
+    });
+}
 
 const HANDSHAKE_EXCHANGES: &[(&str, &[&str])] = &[
     (
@@ -138,6 +154,7 @@ async fn pump_mock_server(
 #[tokio::test]
 async fn completes_xmpp_handshake_tracks_participants_and_relays_chat()
 -> Result<(), Box<dyn std::error::Error>> {
+    init_test_tracing();
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
     let server = spawn_mock_xmpp_server(listener);
@@ -192,6 +209,7 @@ async fn completes_xmpp_handshake_tracks_participants_and_relays_chat()
 #[tokio::test]
 async fn connect_async_times_out_on_silent_tcp_listener() -> Result<(), Box<dyn std::error::Error>>
 {
+    init_test_tracing();
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
     let _silent_server = tokio::spawn(async move {
@@ -280,6 +298,7 @@ fn spawn_jingle_auth_server(listener: TcpListener) -> JoinHandle<Result<Vec<Stri
 #[tokio::test]
 async fn rejects_unauthenticated_and_mismatched_sid_jingle_iqs()
 -> Result<(), Box<dyn std::error::Error>> {
+    init_test_tracing();
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
     let server = spawn_jingle_auth_server(listener);
@@ -348,6 +367,7 @@ fn assert_jingle_iq_acks(client_stanzas: &[String]) {
 
 #[tokio::test]
 async fn sends_periodic_xep0199_keepalive_ping() -> Result<(), Box<dyn std::error::Error>> {
+    init_test_tracing();
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
 

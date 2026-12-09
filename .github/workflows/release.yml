@@ -1,0 +1,152 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to create or update (defaults to rolling canary prerelease)'
+        required: false
+        default: 'canary'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            archive: tar.gz
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            archive: tar.gz
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            archive: zip
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+      - name: Install Linux audio dev headers (ALSA for cpal)
+        if: matrix.os == 'ubuntu-22.04'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config
+      - name: Build release binaries
+        run: cargo build --release --locked --target ${{ matrix.target }} -p kerm-chat -p kerm-meet
+      - name: Package archive (Unix)
+        if: matrix.archive == 'tar.gz'
+        shell: bash
+        env:
+          TAG: ${{ github.event_name == 'push' && github.ref_name || (inputs.tag != '' && inputs.tag || 'canary') }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          STAGE="kerm-${TAG}-${TARGET}"
+          mkdir -p "dist" "${STAGE}"
+          cp "target/${TARGET}/release/kerm-chat" "${STAGE}/"
+          cp "target/${TARGET}/release/kerm-meet" "${STAGE}/"
+          cp README.md "${STAGE}/"
+          tar -czf "dist/${STAGE}.tar.gz" "${STAGE}"
+      - name: Package archive (Windows)
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        env:
+          TAG: ${{ github.event_name == 'push' && github.ref_name || (inputs.tag != '' && inputs.tag || 'canary') }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          $stage = "kerm-$($env:TAG)-$($env:TARGET)"
+          New-Item -ItemType Directory -Force -Path "dist", $stage | Out-Null
+          Copy-Item "target/$($env:TARGET)/release/kerm-chat.exe" $stage
+          Copy-Item "target/$($env:TARGET)/release/kerm-meet.exe" $stage
+          Copy-Item "README.md" $stage
+          Compress-Archive -Path $stage -DestinationPath "dist/$stage.zip" -Force
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-${{ matrix.target }}
+          path: dist/*
+          retention-days: 1
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+      - name: Generate SHA-256 checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum * > SHA256SUMS.txt
+      - name: Create or update GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event_name == 'push' && github.ref_name || (inputs.tag != '' && inputs.tag || 'canary') }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          IS_PRERELEASE="false"
+          if [[ "$TAG" == "canary" || "$TAG" == *-* ]]; then
+            IS_PRERELEASE="true"
+          fi
+
+          # For manual/rolling releases, move the tag to the built commit.
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -f "$TAG" "$COMMIT_SHA"
+            git push -f origin "refs/tags/$TAG"
+          fi
+
+          NOTES="$(printf '%s\n' \
+            "Prebuilt \`kerm-chat\` and \`kerm-meet\` binaries for Linux (\`x86_64\`), macOS (\`aarch64\`), and Windows (\`x86_64\`)." \
+            "Built from commit \`${COMMIT_SHA}\`." \
+            "" \
+            "### Platform notes" \
+            "- **Linux:** requires \`libasound2\` (ALSA) for \`kerm-meet\` audio." \
+            "- **macOS:** binaries are unsigned; on first launch run \`xattr -d com.apple.quarantine kerm-chat kerm-meet\`." \
+            "- **Windows:** binaries are unsigned; click *More info → Run anyway* if SmartScreen prompts.")"
+
+          PRERELEASE_FLAG=()
+          if [[ "$IS_PRERELEASE" == "true" ]]; then
+            PRERELEASE_FLAG+=(--prerelease)
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+            gh release edit "$TAG" --title "$TAG" --notes "$NOTES" "${PRERELEASE_FLAG[@]}"
+          else
+            if [[ "$TAG" == "canary" ]]; then
+              gh release create "$TAG" dist/* --title "$TAG" --notes "$NOTES" "${PRERELEASE_FLAG[@]}"
+            else
+              gh release create "$TAG" dist/* --title "$TAG" --generate-notes --notes "$NOTES" "${PRERELEASE_FLAG[@]}"
+            fi
+          fi
