@@ -51,15 +51,20 @@ impl CurrentUser {
     }
 
     /// Extracts the active [`CustomStatus`] from `props.customStatus` (handles both JSON object
-    /// and string-encoded JSON payloads), returning `None` if unset or empty.
-    #[must_use]
-    pub fn custom_status(&self) -> Option<CustomStatus> {
-        let raw = self.props.get("customStatus")?;
-        let parsed: CustomStatus = match raw {
-            Value::String(s) => serde_json::from_str(s).ok()?,
-            other => serde_json::from_value(other.clone()).ok()?,
+    /// and string-encoded JSON payloads), returning `Ok(None)` if unset or empty.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`serde_json::Error`] if `props.customStatus` is present but malformed.
+    pub fn custom_status(&self) -> Result<Option<CustomStatus>, serde_json::Error> {
+        let Some(raw) = self.props.get("customStatus") else {
+            return Ok(None);
         };
-        (!parsed.is_empty()).then_some(parsed)
+        let parsed: CustomStatus = match raw {
+            Value::String(s) => serde_json::from_str(s)?,
+            other => serde_json::from_value(other.clone())?,
+        };
+        Ok((!parsed.is_empty()).then_some(parsed))
     }
 }
 
@@ -68,10 +73,10 @@ impl CurrentUser {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CustomStatus {
     /// Emoji shortcode without colons (e.g. `"rocket"`, `"palm_tree"`).
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_or_default")]
     pub emoji: String,
     /// Human-readable status text (e.g. `"In a meeting"`).
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_or_default")]
     pub text: String,
 }
 
@@ -217,5 +222,39 @@ impl<'de> Deserialize<'de> for PresenceState {
             "offline" => Self::Offline,
             _ => Self::Other(raw),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::{CurrentUser, CustomStatus};
+
+    #[test]
+    fn custom_status_accepts_null_fields_and_errors_on_malformed_json()
+    -> Result<(), serde_json::Error> {
+        let with_null: CurrentUser = serde_json::from_value(json!({
+            "id": "00000000-0000-0000-0000-000000000001",
+            "user_id": 1,
+            "username": "alice",
+            "props": { "customStatus": "{\"emoji\":null,\"text\":\"Busy\"}" }
+        }))?;
+        assert_eq!(
+            with_null.custom_status()?,
+            Some(CustomStatus {
+                emoji: String::new(),
+                text: "Busy".to_owned(),
+            })
+        );
+
+        let malformed: CurrentUser = serde_json::from_value(json!({
+            "id": "00000000-0000-0000-0000-000000000001",
+            "user_id": 1,
+            "username": "alice",
+            "props": { "customStatus": "{not-valid-json" }
+        }))?;
+        assert!(malformed.custom_status().is_err());
+        Ok(())
     }
 }

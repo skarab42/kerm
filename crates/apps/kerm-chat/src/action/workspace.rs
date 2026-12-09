@@ -181,7 +181,7 @@ pub(super) fn apply_workspace(
     state.focus = FocusPane::Composer;
     state.servers = snapshot.servers;
     state.active_server_idx = snapshot.active_server_idx;
-    state.my_custom_status = snapshot.me.custom_status();
+    state.my_custom_status = decode_custom_status(&snapshot.me);
     state.me = Some(snapshot.me);
     state.channels = snapshot.channels;
     state.members = snapshot
@@ -214,6 +214,16 @@ pub(super) fn apply_workspace(
     }
     effects.extend(open_selected_channel(state));
     effects
+}
+
+fn decode_custom_status(me: &kerm_chat_api::models::user::CurrentUser) -> Option<CustomStatus> {
+    match me.custom_status() {
+        Ok(status) => status,
+        Err(err) => {
+            tracing::warn!(error = %err, "failed to decode user customStatus payload");
+            None
+        }
+    }
 }
 
 fn reset_workspace_channel_state(state: &mut AppState) {

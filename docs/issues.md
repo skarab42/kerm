@@ -6,31 +6,7 @@ Remove each entry as soon as its fix and closure check land; delete this file on
 
 ---
 
-## P2 — Silent Runtime, Media & Protocol Errors
-
-### 6. Meet media transport, TURN, Colibri WS, Opus codec, and `cpal`/mutex errors swallowed (`kerm-meet-media`)
-- **Sites:**
-  - `crates/services/kerm-meet-media/src/turn.rs:129-142, 196-201` (`create_permission`, `send_to`, `poll` ignoring `TurnPollRet::Closed`)
-  - `crates/services/kerm-meet-media/src/session.rs:194, 259` (UDP recv/send `io::Error`)
-  - `crates/services/kerm-meet-media/src/colibri_ws.rs:44, 132, 137, 140` (WS `Err(_)` silent exit, Pong send, `try_send` constraints/events)
-  - `crates/services/kerm-meet-media/src/webrtc/rtp.rs:35-37, 142-144` (Opus encode, `new_mono`, decode)
-  - `crates/services/kerm-meet-media/src/audio.rs:34-41, 118, 129, 171, 236, 331` (`cpal` device enumeration, `Mutex` poison)
-- **Mechanism:** Errors across TURN allocation/send, UDP I/O, Colibri WebSocket, Opus encoding/decoding, and audio device/queue locks are discarded without logging or propagation.
-- **Consequence:** Dropped calls, one-way/missing audio, stalled video constraints, or empty device lists leave zero trace in logs.
-- **Closure check:** Propagate or `tracing::warn!`/`debug!`-log every error path; handle `TurnPollRet::Closed` by clearing `ctx.turn_relay = None`; log and recover or fail explicitly on mutex poisoning.
-
-### 7. Protocol XML & JSON decoders silently discard parse errors (`kerm-meet-rt`, `kerm-meet-media`, `kerm-chat-rt`, `kerm-chat-api`)
-- **Sites:**
-  - `crates/services/kerm-meet-rt/src/xml/parse.rs:133, 184, 236, 261, 304`
-  - `crates/services/kerm-meet-rt/src/xml/parse/iq.rs:71, 115`
-  - `crates/services/kerm-meet-rt/src/xml/parse/jingle.rs:52`
-  - `crates/services/kerm-meet-rt/src/xml/parse/jingle/json_sources.rs:10`
-  - `crates/services/kerm-meet-media/src/colibri.rs:130, 136`
-  - `crates/services/kerm-chat-rt/src/session/pump.rs:229-240` (`TypingPayload::from_frame`)
-  - `crates/services/kerm-chat-api/src/models/user.rs:56-63` (`CurrentUser::custom_status`)
-- **Mechanism:** `quick_xml` `Err(_)` arms and `serde_json` `.ok()` / `unwrap_or_default()` discard malformed payloads without logging; `CustomStatus` lacks `null_or_default` so PHP/Laravel `null` fields silently erase custom status.
-- **Consequence:** Upstream wire-format drift or malformed frames silently drop media sources, speaker updates, typing indicators, or custom statuses.
-- **Closure check:** Split `Err(err)` arms to log `tracing::debug!`/`warn!`; add `deserialize_with = "null_or_default"` to `CustomStatus` and surface/log parse failures with unit tests.
+## P2 — Silent Chat App Task Errors
 
 ### 8. Chat app background tasks, GIF decode, startup client init, and Pusher warnings swallowed (`kerm-chat`)
 - **Sites:**

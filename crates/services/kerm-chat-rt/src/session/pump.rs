@@ -237,18 +237,17 @@ async fn handle_text_frame(
                 dropped_events,
             );
         }
-        "client-user_typing" => {
-            if let Ok(typing) = TypingPayload::from_frame(&frame) {
-                emit(
-                    tx,
-                    RealtimeEvent::Typing {
-                        channel_id: typing.channel_id,
-                        user_id: typing.user_id,
-                    },
-                    dropped_events,
-                );
-            }
-        }
+        "client-user_typing" => match TypingPayload::from_frame(&frame) {
+            Ok(typing) => emit(
+                tx,
+                RealtimeEvent::Typing {
+                    channel_id: typing.channel_id,
+                    user_id: typing.user_id,
+                },
+                dropped_events,
+            ),
+            Err(err) => debug!(error = %err, "failed to decode client-user_typing frame"),
+        },
         _ => dispatch_domain_event(&frame, tx, dropped_events),
     }
     Ok(())

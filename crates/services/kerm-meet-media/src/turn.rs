@@ -127,17 +127,28 @@ impl TurnRelay {
         let now = self.turn_now();
         self.enqueue_client_transmits(now);
         if !self.client.have_permission(TransportType::Udp, peer.ip()) {
-            let _ = self
+            if let Err(err) = self
                 .client
-                .create_permission(TransportType::Udp, peer.ip(), now);
+                .create_permission(TransportType::Udp, peer.ip(), now)
+            {
+                warn!(%peer, error = %err, "TURN create_permission failed");
+            }
             self.enqueue_client_transmits(now);
         }
-        if let Ok(Some(build)) =
-            self.client
-                .send_to(TransportType::Udp, peer, payload.to_vec(), now)
+        match self
+            .client
+            .send_to(TransportType::Udp, peer, payload.to_vec(), now)
         {
-            let tx = build.build();
-            self.pending_write.extend_from_slice(tx.data.as_ref());
+            Ok(Some(build)) => {
+                let tx = build.build();
+                self.pending_write.extend_from_slice(tx.data.as_ref());
+            }
+            Ok(None) => {}
+            Err(err) => {
+                // First packet to a new peer arrives while CreatePermission is still in flight;
+                // log and still flush_transmits() so the queued CreatePermission is sent.
+                tracing::debug!(%peer, error = %err, "TURN send_to deferred");
+            }
         }
         self.flush_transmits().await
     }
@@ -193,11 +204,17 @@ impl TurnRelay {
     }
 
     /// Advances TURN timers and flushes any pending refresh/keepalive packets.
-    pub async fn poll_timers(&mut self) {
-        let _ = self.client.poll(self.turn_now());
+    ///
+    /// Returns `false` if the TURN allocation has closed and should be cleared by the caller.
+    pub async fn poll_timers(&mut self) -> bool {
+        if matches!(self.client.poll(self.turn_now()), TurnPollRet::Closed) {
+            warn!("TURN relay allocation closed");
+            return false;
+        }
         if let Err(err) = self.flush_transmits().await {
             warn!(error = %err, "TURN timer flush failed");
         }
+        true
     }
 
     async fn complete_allocation(&mut self) -> Result<(), MeetMediaError> {

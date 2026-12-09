@@ -7,8 +7,13 @@ use crate::jingle::{JingleContent, JingleSource, JingleTransport};
 /// Parses a `<json-message>` payload (`{"sources":{"<ep>":[[video...],[groups...],[audio...]]}}`)
 /// and merges any decoded audio/video sources into `contents`.
 pub(super) fn apply_json_sources(raw_json: &str, contents: &mut Vec<JingleContent>) {
-    let Ok(Value::Object(root)) = serde_json::from_str::<Value>(raw_json.trim()) else {
-        return;
+    let root = match serde_json::from_str::<Value>(raw_json.trim()) {
+        Ok(Value::Object(root)) => root,
+        Ok(_) => return,
+        Err(err) => {
+            tracing::warn!(error = %err, "malformed Jitsi <json-message> sources JSON");
+            return;
+        }
     };
     let Some(Value::Object(sources)) = root.get("sources") else {
         return;

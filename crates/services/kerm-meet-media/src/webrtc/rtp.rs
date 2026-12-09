@@ -8,6 +8,7 @@ use str0m::{
     media::{MediaData, Mid, Pt},
     rtp::{ExtensionValues, RtpPacket, RtpWrite, SeqNo},
 };
+use tracing::{debug, warn};
 
 use super::{PeerOutput, VU_FLOOR, VoicePeer};
 use crate::{
@@ -32,8 +33,12 @@ impl VoicePeer {
         let (Some(mid), Some(pt)) = (self.audio_mid, self.opus_pt) else {
             return;
         };
-        let Ok(packet) = self.encoder.encode_frame(pcm) else {
-            return;
+        let packet = match self.encoder.encode_frame(pcm) {
+            Ok(packet) => packet,
+            Err(err) => {
+                debug!(error = %err, "Opus frame encode failed");
+                return;
+            }
         };
         let seq_no = SeqNo::from(self.tx_seq_no);
         self.tx_seq_no = self.tx_seq_no.wrapping_add(1);
@@ -139,9 +144,21 @@ impl VoicePeer {
     ) -> Option<PeerOutput> {
         let decoder = match self.decoders.entry(ssrc) {
             std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
-            std::collections::hash_map::Entry::Vacant(v) => v.insert(OpusDecoder::new_mono().ok()?),
+            std::collections::hash_map::Entry::Vacant(v) => match OpusDecoder::new_mono() {
+                Ok(dec) => v.insert(dec),
+                Err(err) => {
+                    warn!(ssrc, error = %err, "failed to initialize Opus decoder");
+                    return None;
+                }
+            },
         };
-        let pcm = decoder.decode_packet(payload).ok()?;
+        let pcm = match decoder.decode_packet(payload) {
+            Ok(pcm) => pcm,
+            Err(err) => {
+                debug!(ssrc, error = %err, "Opus packet decode failed");
+                return None;
+            }
+        };
         let level = ext_audio_level.map_or_else(|| rms_vu_level(&pcm), rfc6464_level_to_vu);
         if level > VU_FLOOR {
             self.remote_levels.insert(key, level);

@@ -130,7 +130,11 @@ pub fn parse_stanza(raw: &str) -> IncomingStanza {
             Ok(Event::Start(ref e) | Event::Empty(ref e)) => {
                 return dispatch_root(e, raw);
             }
-            Ok(Event::Eof) | Err(_) => return IncomingStanza::Unknown,
+            Ok(Event::Eof) => return IncomingStanza::Unknown,
+            Err(err) => {
+                tracing::debug!(error = %err, "malformed XMPP stanza XML");
+                return IncomingStanza::Unknown;
+            }
             _ => {}
         }
         buf.clear();
@@ -181,7 +185,11 @@ fn parse_features(raw: &str) -> IncomingStanza {
                 in_mechanism = false;
                 mechanism.clear();
             }
-            Ok(Event::Eof) | Err(_) => break,
+            Ok(Event::Eof) => break,
+            Err(err) => {
+                tracing::debug!(error = %err, "malformed XMPP stream features XML");
+                break;
+            }
             _ => {}
         }
         buf.clear();
@@ -233,7 +241,11 @@ fn parse_presence(root: &BytesStart<'_>, raw: &str) -> IncomingStanza {
                 current_tag.clear();
                 current_text.clear();
             }
-            Ok(Event::Eof) | Err(_) => break,
+            Ok(Event::Eof) => break,
+            Err(err) => {
+                tracing::debug!(error = %err, "malformed XMPP presence XML");
+                break;
+            }
             _ => {}
         }
         buf.clear();
@@ -258,9 +270,13 @@ fn apply_presence_text(tag: &[u8], text: &str, stanza: &mut PresenceStanza) {
 
 /// Parses Jitsi `<SourceInfo>` JSON (`{"<ep>-v0":{"muted":false,"videoType":"camera"},...}`).
 fn apply_source_info(raw_json: &str, stanza: &mut PresenceStanza) {
-    let Ok(serde_json::Value::Object(map)) = serde_json::from_str::<serde_json::Value>(raw_json)
-    else {
-        return;
+    let map = match serde_json::from_str::<serde_json::Value>(raw_json) {
+        Ok(serde_json::Value::Object(map)) => map,
+        Ok(_) => return,
+        Err(err) => {
+            tracing::debug!(error = %err, "malformed Jitsi <SourceInfo> JSON");
+            return;
+        }
     };
     let mut any_video_seen = false;
     let mut any_video_unmuted = false;
@@ -301,7 +317,11 @@ fn parse_message(root: &BytesStart<'_>, raw: &str) -> IncomingStanza {
                 append_text_event(&mut body, ev);
             }
             Ok(Event::End(ref e)) if local_name(e.name().as_ref()) == b"body" => in_body = false,
-            Ok(Event::Eof) | Err(_) => break,
+            Ok(Event::Eof) => break,
+            Err(err) => {
+                tracing::debug!(error = %err, "malformed XMPP groupchat message XML");
+                break;
+            }
             _ => {}
         }
         buf.clear();

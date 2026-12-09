@@ -32,11 +32,17 @@ pub fn list_audio_devices() -> AudioDevices {
     let default_out = host.default_output_device().and_then(|d| device_name(&d));
 
     let inputs = host.input_devices().map_or_else(
-        |_| Vec::new(),
+        |err| {
+            warn!(error = %err, "failed to enumerate audio input devices");
+            Vec::new()
+        },
         |devs| collect_device_infos(devs, default_in.as_deref()),
     );
     let outputs = host.output_devices().map_or_else(
-        |_| Vec::new(),
+        |err| {
+            warn!(error = %err, "failed to enumerate audio output devices");
+            Vec::new()
+        },
         |devs| collect_device_infos(devs, default_out.as_deref()),
     );
 
@@ -115,7 +121,7 @@ impl AudioPipeline {
     /// Pops one 20 ms mono 48 kHz frame (`960` samples) from the capture queue if available.
     #[must_use]
     pub fn pop_capture_frame(&self) -> Option<Vec<f32>> {
-        let mut queue = self.capture_queue.lock().ok()?;
+        let mut queue = lock_queue(&self.capture_queue);
         if queue.len() < OPUS_FRAME_SAMPLES {
             return None;
         }
@@ -126,13 +132,22 @@ impl AudioPipeline {
 
     /// Pushes decoded 48 kHz mono samples into the playback queue (dropping oldest on overflow).
     pub fn push_playback_samples(&self, samples: &[f32]) {
-        if let Ok(mut queue) = self.playback_queue.lock() {
-            for &s in samples {
-                if queue.len() >= MAX_RING_SAMPLES {
-                    queue.pop_front();
-                }
-                queue.push_back(s);
+        let mut queue = lock_queue(&self.playback_queue);
+        for &s in samples {
+            if queue.len() >= MAX_RING_SAMPLES {
+                queue.pop_front();
             }
+            queue.push_back(s);
+        }
+    }
+}
+
+fn lock_queue(queue: &SampleQueue) -> std::sync::MutexGuard<'_, VecDeque<f32>> {
+    match queue.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => {
+            warn!("audio sample queue mutex poisoned; recovering");
+            poisoned.into_inner()
         }
     }
 }
@@ -166,14 +181,26 @@ fn select_device<I, E>(
 ) -> Option<Device>
 where
     I: Iterator<Item = Device>,
+    E: std::fmt::Display,
 {
-    if let Some(target) = preferred
-        && let Ok(devs) = devices
-        && let Some(found) = devs
-            .into_iter()
-            .find(|d| device_name(d).as_deref() == Some(target))
-    {
-        return Some(found);
+    if let Some(target) = preferred {
+        match devices {
+            Ok(devs) => {
+                if let Some(found) = devs
+                    .into_iter()
+                    .find(|d| device_name(d).as_deref() == Some(target))
+                {
+                    return Some(found);
+                }
+            }
+            Err(err) => {
+                warn!(
+                    target,
+                    error = %err,
+                    "failed to enumerate audio devices; falling back to default"
+                );
+            }
+        }
     }
     fallback
 }
@@ -233,13 +260,12 @@ fn build_input_for_format(
 fn push_captured(queue: &SampleQueue, data: &[f32], channels: usize, rate: u32) {
     let mono = downmix_to_mono(data, channels);
     let resampled = resample_mono(&mono, rate, OPUS_SAMPLE_RATE);
-    if let Ok(mut q) = queue.lock() {
-        for sample in resampled {
-            if q.len() >= MAX_RING_SAMPLES {
-                q.pop_front();
-            }
-            q.push_back(sample);
+    let mut q = lock_queue(queue);
+    for sample in resampled {
+        if q.len() >= MAX_RING_SAMPLES {
+            q.pop_front();
         }
+        q.push_back(sample);
     }
 }
 
@@ -328,12 +354,11 @@ fn pop_resampled_output(queue: &SampleQueue, needed_frames: usize, target_rate: 
     )]
     let src_needed = ((needed_frames as f64) * ratio).ceil().max(1.0) as usize;
     let mut raw = Vec::with_capacity(src_needed);
-    if let Ok(mut q) = queue.lock() {
+    {
+        let mut q = lock_queue(queue);
         for _ in 0..src_needed {
             raw.push(q.pop_front().unwrap_or(0.0));
         }
-    } else {
-        raw.resize(src_needed, 0.0);
     }
     let mut resampled = resample_mono(&raw, OPUS_SAMPLE_RATE, target_rate);
     resampled.resize(needed_frames, 0.0);

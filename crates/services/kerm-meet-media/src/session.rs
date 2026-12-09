@@ -218,7 +218,10 @@ async fn handle_step_event(
                 .handle_receive(src, ctx.local_addr, &udp_buf[..n], Instant::now());
             true
         }
-        StepEvent::Net(NetPacket::Udp(Err(_))) => true,
+        StepEvent::Net(NetPacket::Udp(Err(err))) => {
+            debug!(error = %err, "UDP socket receive failed");
+            true
+        }
         StepEvent::Net(NetPacket::Turn(res)) => {
             handle_turn_result(res, &mut ctx.turn_relay, ctx.peer).await;
             true
@@ -252,8 +255,10 @@ async fn on_audio_tick(
     }
     *tick_count = tick_count.wrapping_add(1);
     if (*tick_count).is_multiple_of(VU_TICKS_PER_PUBLISH) {
-        if let Some(relay) = ctx.turn_relay.as_mut() {
-            relay.poll_timers().await;
+        if let Some(relay) = ctx.turn_relay.as_mut()
+            && !relay.poll_timers().await
+        {
+            ctx.turn_relay = None;
         }
         publish_levels_if_changed(ctx.peer, last_levels, ctx.event_tx).await;
     }
@@ -275,17 +280,7 @@ async fn drain_peer_outputs(ctx: &mut LoopCtx<'_>) -> Instant {
                 source,
                 destination,
                 contents,
-            } => {
-                if relay_addr == Some(source)
-                    && let Some(relay) = ctx.turn_relay.as_mut()
-                {
-                    if let Err(err) = relay.send_to_peer(destination, &contents).await {
-                        debug!(error = %err, "TURN relay send failed");
-                    }
-                } else {
-                    let _ = ctx.udp.send_to(&contents, destination).await;
-                }
-            }
+            } => send_peer_packet(ctx, relay_addr, source, destination, &contents).await,
             PeerOutput::DecodedAudio { ssrc, pcm } => ctx.mixer.push(ssrc, pcm),
             PeerOutput::StateChanged(state) => {
                 let _ = emit_voice_event(ctx.event_tx, VoiceEvent::StateChanged(state)).await;
@@ -305,6 +300,24 @@ async fn drain_peer_outputs(ctx: &mut LoopCtx<'_>) -> Instant {
         }
     }
     Instant::now() + MAX_RTC_SLEEP
+}
+
+async fn send_peer_packet(
+    ctx: &mut LoopCtx<'_>,
+    relay_addr: Option<SocketAddr>,
+    source: SocketAddr,
+    destination: SocketAddr,
+    contents: &[u8],
+) {
+    if relay_addr == Some(source)
+        && let Some(relay) = ctx.turn_relay.as_mut()
+    {
+        if let Err(err) = relay.send_to_peer(destination, contents).await {
+            debug!(error = %err, "TURN relay send failed");
+        }
+    } else if let Err(err) = ctx.udp.send_to(contents, destination).await {
+        debug!(error = %err, %destination, "UDP socket send failed");
+    }
 }
 
 async fn handle_voice_command(maybe_cmd: Option<VoiceCommand>, ctx: &mut LoopCtx<'_>) -> bool {

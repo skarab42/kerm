@@ -49,7 +49,11 @@ pub(super) fn parse_jingle_iq(from: String, iq_id: String, raw: &str) -> Incomin
                 }
             }
             Ok(Event::End(ref e)) => state.on_end(local_name(e.name().as_ref())),
-            Ok(Event::Eof) | Err(_) => break,
+            Ok(Event::Eof) => break,
+            Err(err) => {
+                tracing::warn!(error = %err, "malformed Jingle IQ XML");
+                break;
+            }
             _ => {}
         }
         buf.clear();

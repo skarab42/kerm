@@ -703,7 +703,9 @@ fn custom_status_renders_in_status_strip_and_status_picker()
     state.my_custom_status = state
         .me
         .as_ref()
-        .and_then(kerm_chat_api::models::user::CurrentUser::custom_status);
+        .map(kerm_chat_api::models::user::CurrentUser::custom_status)
+        .transpose()?
+        .flatten();
 
     let strip_out = render_to_string(&state, 120, 24)?;
     assert!(strip_out.contains('🚀'));

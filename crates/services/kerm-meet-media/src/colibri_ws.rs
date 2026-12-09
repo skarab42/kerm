@@ -41,7 +41,9 @@ impl ColibriWsHandle {
 
     /// Sends updated receiver video constraints to JVB without blocking the audio loop.
     pub(crate) fn update_constraints(&self, constraints: VideoConstraints) {
-        let _ = self.cmd_tx.try_send(constraints);
+        if let Err(err) = self.cmd_tx.try_send(constraints) {
+            warn!(error = %err, "failed to enqueue Colibri video constraints");
+        }
     }
 }
 
@@ -108,7 +110,9 @@ async fn send_updated_constraints(
     maybe_constraints: Option<VideoConstraints>,
 ) -> bool {
     let Some(constraints) = maybe_constraints else {
-        let _ = ws.close(None).await;
+        if let Err(err) = ws.close(None).await {
+            debug!(error = %err, "Colibri WebSocket close failed");
+        }
         return false;
     };
     let payload = encode_receiver_video_constraints(&constraints);
@@ -128,16 +132,24 @@ async fn handle_inbound_ws_msg(
         Some(Ok(Message::Text(text))) => {
             if let Some(ColibriEvent::DominantSpeakerChanged { endpoint_id, .. }) =
                 parse_colibri_message(text.as_bytes())
+                && let Err(err) = event_tx.try_send(VoiceEvent::DominantSpeakerChanged(endpoint_id))
             {
-                let _ = event_tx.try_send(VoiceEvent::DominantSpeakerChanged(endpoint_id));
+                debug!(error = %err, "dropped Colibri dominant-speaker event");
             }
             true
         }
         Some(Ok(Message::Ping(payload))) => {
-            let _ = ws.send(Message::Pong(payload)).await;
+            if let Err(err) = ws.send(Message::Pong(payload)).await {
+                warn!(error = %err, "Colibri WebSocket Pong send failed");
+                return false;
+            }
             true
         }
-        Some(Ok(Message::Close(_)) | Err(_)) | None => false,
+        Some(Err(err)) => {
+            warn!(error = %err, "Colibri WebSocket stream failed");
+            false
+        }
+        Some(Ok(Message::Close(_))) | None => false,
         Some(Ok(_)) => true,
     }
 }

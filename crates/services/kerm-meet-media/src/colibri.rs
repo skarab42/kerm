@@ -127,13 +127,22 @@ pub fn encode_receiver_video_constraints(constraints: &VideoConstraints) -> Stri
         },
         constraints: per_source,
     };
-    serde_json::to_string(&wire).unwrap_or_default()
+    serde_json::to_string(&wire).unwrap_or_else(|err| {
+        tracing::warn!(error = %err, "failed to serialize Colibri ReceiverVideoConstraints");
+        String::new()
+    })
 }
 
 /// Parses an inbound JVB Colibri JSON message, returning `None` for unknown or malformed payloads.
 #[must_use]
 pub fn parse_colibri_message(raw: &[u8]) -> Option<ColibriEvent> {
-    let env: ColibriEnvelope = serde_json::from_slice(raw).ok()?;
+    let env: ColibriEnvelope = match serde_json::from_slice(raw) {
+        Ok(env) => env,
+        Err(err) => {
+            tracing::debug!(error = %err, "malformed Colibri JSON message");
+            return None;
+        }
+    };
     match env.colibri_class.as_deref() {
         Some("DominantSpeakerEndpointChangeEvent") => {
             let endpoint_id = env

@@ -68,7 +68,11 @@ fn parse_extdisco_services(raw: &str) -> Vec<ExtDiscoService> {
                     services.push(svc);
                 }
             }
-            Ok(Event::Eof) | Err(_) => break,
+            Ok(Event::Eof) => break,
+            Err(err) => {
+                tracing::warn!(error = %err, "malformed XMPP extdisco IQ XML");
+                break;
+            }
             _ => {}
         }
         buf.clear();
@@ -112,7 +116,11 @@ fn extract_element_text(raw: &str, target: &[u8]) -> Option<String> {
                 active = false;
                 text.clear();
             }
-            Ok(Event::Eof) | Err(_) => return None,
+            Ok(Event::Eof) => return None,
+            Err(err) => {
+                tracing::debug!(error = %err, "malformed XML while extracting IQ element text");
+                return None;
+            }
             _ => {}
         }
         buf.clear();
