@@ -177,6 +177,8 @@ pub(crate) struct MessageRenderCache {
     pub(crate) selected_post_id: Option<Uuid>,
     pub(crate) messages_focused: bool,
     pub(crate) total_lines: u16,
+    /// Cumulative wrapped-row offsets (`offsets[i]` = wrapped rows before logical line `i`).
+    pub(crate) line_offsets: Vec<u32>,
     pub(crate) post_spans: Vec<PostSpan>,
     pub(crate) lines: Vec<Line<'static>>,
 }

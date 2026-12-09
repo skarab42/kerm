@@ -841,6 +841,9 @@ fn text_media_preview_preserves_newlines_and_strips_ansi() -> Result<(), Box<dyn
 #[test]
 fn help_modal_scrolls_on_small_terminal_and_workspace_picker_windows_overflow()
 -> Result<(), Box<dyn std::error::Error>> {
+    // Holds the locale lock: help list heights are locale-dependent and parallel
+    // locale-switching tests would otherwise race the two renders below.
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
     let mut state = AppState::new(ThemePreset::Charm);
     state.load_status = LoadStatus::Ready;
     state.overlay = Overlay::Help;
@@ -1013,4 +1016,29 @@ fn text_media_preview_clamps_scroll_after_page_down() -> Result<(), Box<dyn std:
     assert!(out.contains("line_beta"));
     assert!(out.contains("line_gamma"));
     Ok(())
+}
+
+#[test]
+fn cumulative_line_offsets_and_visible_window_match_wrapped_rows() {
+    use super::messages::{cumulative_line_offsets, visible_line_window};
+
+    let offsets = cumulative_line_offsets(&[2, 1, 3, 1]);
+    assert_eq!(offsets, vec![0, 2, 3, 6, 7]);
+
+    // Viewport at the very top renders the first logical lines without intra offset.
+    let window = visible_line_window(&offsets, 0, 3);
+    assert_eq!((window.start, window.end, window.intra), (0, 2, 0));
+
+    // Mid-window landing inside a multi-row line keeps the intra offset.
+    let window = visible_line_window(&offsets, 4, 3);
+    assert_eq!((window.start, window.end, window.intra), (2, 4, 1));
+
+    // Bottom clamps to the final logical line.
+    let window = visible_line_window(&offsets, 6, 3);
+    assert_eq!((window.start, window.end, window.intra), (3, 4, 0));
+
+    // Degenerate empty cache stays panic-free and renders nothing.
+    let empty = cumulative_line_offsets(&[]);
+    let window = visible_line_window(&empty, 0, 10);
+    assert_eq!((window.start, window.end, window.intra), (0, 0, 0));
 }

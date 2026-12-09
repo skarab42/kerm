@@ -7,6 +7,7 @@ use std::{
 
 use kerm_chat_api::models::post::{Post, PostList};
 use rust_i18n::t;
+use tracing::info;
 use uuid::Uuid;
 
 use super::{
@@ -115,6 +116,7 @@ impl AppState {
             })
             .collect();
 
+        let new_post_count = older.len();
         if !older.is_empty() {
             self.posts.extend(older);
             self.posts.sort_by_key(|post| post.create_at);
@@ -127,6 +129,13 @@ impl AppState {
         self.oldest_post_id = new_oldest;
         self.pagination = next_pagination_state(&page.posts, self.posts.len());
         self.posts_revision = self.posts_revision.wrapping_add(1);
+        info!(
+            fetched = page.posts.order.len(),
+            new_posts = new_post_count,
+            buffered = self.posts.len(),
+            pagination = ?self.pagination,
+            "older posts page merged"
+        );
     }
 
     /// Inserts or updates a single post in the active channel and/or open thread stream.

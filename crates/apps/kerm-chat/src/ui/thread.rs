@@ -13,7 +13,10 @@ use uuid::Uuid;
 use super::{
     composer::{render_attachments_line, render_banner_if_present, render_editing_line},
     message_item::{PostRenderOptions, append_post_lines},
-    messages::{StreamBuilder, borrow_lines, is_same_author_group},
+    messages::{
+        StreamBuilder, borrow_lines, cumulative_line_offsets, is_same_author_group,
+        visible_line_window,
+    },
     render_horizontal_divider, spinner_glyph,
     thread_chrome::{format_replies_label, render_composer, render_header},
 };
@@ -91,10 +94,11 @@ fn render_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState, thread: &T
     state.layout.set(regions);
 
     frame.render_widget(Clear, area);
-    let borrowed = borrow_lines(&cache.lines);
+    let window = visible_line_window(&cache.line_offsets, top_line, area.height);
+    let borrowed = borrow_lines(&cache.lines[window.start..window.end]);
     let wrapped = Paragraph::new(borrowed)
         .wrap(Wrap { trim: false })
-        .scroll((top_line, 0));
+        .scroll((window.intra, 0));
     frame.render_widget(wrapped, area);
 }
 
@@ -108,10 +112,13 @@ fn refresh_thread_cache(state: &AppState, thread: &ThreadState, width: u16) {
         || thread.loading
         || thread.pagination == PaginationState::Loading;
     if dirty {
-        let (lines, spans, total_lines) = build_thread_lines(state, thread, width, focused);
+        let (lines, heights, spans) = build_thread_lines(state, thread, width, focused);
+        let line_offsets = cumulative_line_offsets(&heights);
         cache.lines = lines;
+        cache.total_lines =
+            u16::try_from(line_offsets.last().copied().unwrap_or(0)).unwrap_or(u16::MAX);
+        cache.line_offsets = line_offsets;
         cache.post_spans = spans;
-        cache.total_lines = total_lines;
         cache.revision = thread.stream.posts_revision;
         cache.width = width;
         cache.selected_post_id = thread.stream.selected_post_id;
@@ -152,7 +159,7 @@ fn build_thread_lines(
     thread: &ThreadState,
     width: u16,
     show_selection: bool,
-) -> (Vec<Line<'static>>, Vec<PostSpan>, u16) {
+) -> (Vec<Line<'static>>, Vec<u16>, Vec<PostSpan>) {
     let mut builder = StreamBuilder::new(width);
 
     if let Some(root) = thread.root_post() {
@@ -163,7 +170,7 @@ fn build_thread_lines(
     builder.push(Line::raw(""));
     push_thread_replies(&mut builder, state, thread, show_selection);
     builder.push(Line::raw(""));
-    (builder.lines, builder.spans, builder.visual_y)
+    (builder.lines, builder.heights, builder.spans)
 }
 
 fn push_thread_replies(

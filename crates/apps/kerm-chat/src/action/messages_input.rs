@@ -1,6 +1,7 @@
 //! Message stream keyboard navigation, post actions (edit/delete/react), and pagination prefetch.
 
 use crossterm::event::KeyCode;
+use tracing::info;
 
 use super::{
     Effect,
@@ -150,6 +151,12 @@ pub(super) fn maybe_prefetch_older_posts(state: &mut AppState) -> Vec<Effect> {
     state.pagination = PaginationState::Loading;
     state.posts_revision = state.posts_revision.wrapping_add(1);
     let request_id = state.next_older_posts_request_id();
+    info!(
+        before = %before,
+        distance_from_top,
+        buffered = state.posts.len(),
+        "prefetching older posts"
+    );
 
     vec![Effect::LoadOlderPosts {
         generation: state.workspace_generation,

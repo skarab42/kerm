@@ -52,10 +52,11 @@ pub(crate) fn render_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState)
     state.layout.set(regions);
 
     frame.render_widget(Clear, area);
-    let borrowed = borrow_lines(&cache.lines);
+    let window = visible_line_window(&cache.line_offsets, top_line, area.height);
+    let borrowed = borrow_lines(&cache.lines[window.start..window.end]);
     let wrapped = Paragraph::new(borrowed)
         .wrap(Wrap { trim: false })
-        .scroll((top_line, 0));
+        .scroll((window.intra, 0));
     frame.render_widget(wrapped, area);
 }
 
@@ -67,10 +68,14 @@ fn refresh_stream_cache(state: &AppState, width: u16) {
         || cache.selected_post_id != state.selected_post_id
         || cache.messages_focused != messages_focused;
     if dirty {
-        let (lines, post_spans, total_lines) = build_stream_lines(state, width);
+        let (lines, heights, post_spans) = build_stream_lines(state, width);
+        let line_offsets = cumulative_line_offsets(&heights);
+        let total_lines =
+            u16::try_from(line_offsets.last().copied().unwrap_or(0)).unwrap_or(u16::MAX);
         cache.lines = lines;
-        cache.post_spans = post_spans;
         cache.total_lines = total_lines;
+        cache.line_offsets = line_offsets;
+        cache.post_spans = post_spans;
         cache.revision = state.posts_revision;
         cache.width = width;
         cache.selected_post_id = state.selected_post_id;
@@ -138,6 +143,7 @@ fn render_notice(
 
 pub(super) struct StreamBuilder {
     pub(super) lines: Vec<Line<'static>>,
+    pub(super) heights: Vec<u16>,
     pub(super) spans: Vec<PostSpan>,
     pub(super) visual_y: u16,
     pub(super) width: u16,
@@ -147,6 +153,7 @@ impl StreamBuilder {
     pub(super) const fn new(width: u16) -> Self {
         Self {
             lines: Vec::new(),
+            heights: Vec::new(),
             spans: Vec::new(),
             visual_y: 0,
             width,
@@ -166,11 +173,53 @@ impl StreamBuilder {
             .max(1)
         };
         self.visual_y = self.visual_y.saturating_add(wrapped_h);
+        self.heights.push(wrapped_h);
         self.lines.push(line);
     }
 }
 
-fn build_stream_lines(state: &AppState, width: u16) -> (Vec<Line<'static>>, Vec<PostSpan>, u16) {
+/// Visible logical-line slice covering a wrapped-row window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct LineWindow {
+    pub(super) start: usize,
+    pub(super) end: usize,
+    pub(super) intra: u16,
+}
+
+/// Builds cumulative wrapped-row offsets (`offsets[i]` = wrapped rows before logical line `i`).
+pub(super) fn cumulative_line_offsets(heights: &[u16]) -> Vec<u32> {
+    let mut offsets = Vec::with_capacity(heights.len() + 1);
+    offsets.push(0);
+    let mut total = 0_u32;
+    for &height in heights {
+        total += u32::from(height);
+        offsets.push(total);
+    }
+    offsets
+}
+
+/// Slices the cached logical lines covering wrapped rows `top_line..top_line + height` so each
+/// frame wraps only viewport lines instead of re-wrapping the whole stream above the scroll.
+pub(super) fn visible_line_window(line_offsets: &[u32], top_line: u16, height: u16) -> LineWindow {
+    let top = u32::from(top_line);
+    let last_row = top.saturating_add(u32::from(height.saturating_sub(1)));
+    let last_index = line_offsets.len().saturating_sub(1);
+    let start = line_offsets
+        .partition_point(|&offset| offset <= top)
+        .saturating_sub(1)
+        .min(last_index);
+    let end = line_offsets
+        .partition_point(|&offset| offset <= last_row)
+        .min(last_index)
+        .clamp(start, last_index);
+    let intra = u16::try_from(top - line_offsets[start]).unwrap_or(0);
+    LineWindow { start, end, intra }
+}
+
+fn build_stream_lines(
+    state: &AppState,
+    width: u16,
+) -> (Vec<Line<'static>>, Vec<u16>, Vec<PostSpan>) {
     let mut builder = StreamBuilder::new(width);
     push_top_divider(&mut builder, state);
 
@@ -196,7 +245,7 @@ fn build_stream_lines(state: &AppState, width: u16) -> (Vec<Line<'static>>, Vec<
     }
 
     builder.push(Line::raw(""));
-    (builder.lines, builder.spans, builder.visual_y)
+    (builder.lines, builder.heights, builder.spans)
 }
 
 fn push_top_divider(builder: &mut StreamBuilder, state: &AppState) {

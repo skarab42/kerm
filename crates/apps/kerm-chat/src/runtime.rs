@@ -38,7 +38,7 @@ use self::{
     render_fix::{collect_frame_fixes, flush_line_tails, flush_split_reanchors},
 };
 use crate::{
-    action::{Action, reduce},
+    action::{Action, Effect, reduce},
     config::{ConfigStore, UserConfig},
     loader::{LoadError, load_workspace},
     state::AppState,
@@ -105,8 +105,7 @@ async fn run_loop(
         }
         match next_ui_event(&mut rx, &mut events, &mut tick, &mut state, &mut hd_cache).await {
             LoopEvent::Action(action) => {
-                let effects = reduce(&mut state, action);
-                dispatch_effects(&mut ctx, &state, effects);
+                handle_action(&mut state, &mut ctx, &mut rx, action);
                 needs_redraw = true;
             }
             LoopEvent::Redraw => {
@@ -151,6 +150,62 @@ fn draw_frame(
     let _ = execute!(out, EndSynchronizedUpdate);
     result?;
     Ok(())
+}
+
+/// Extra queued same-direction wheel events applied per frame beyond the triggering one.
+/// The rest stay queued for subsequent frames, so trackpad momentum bursts and phantom wheel
+/// events are consumed at a bounded pace instead of producing one unbounded viewport jump.
+const MAX_WHEEL_STEPS_PER_FRAME: usize = 6;
+
+/// Wheel direction of an action, when the action is a vertical wheel scroll.
+const fn wheel_direction(action: &Action) -> Option<crossterm::event::MouseEventKind> {
+    match action {
+        Action::Mouse(mouse) => match mouse.kind {
+            kind @ (crossterm::event::MouseEventKind::ScrollUp
+            | crossterm::event::MouseEventKind::ScrollDown) => Some(kind),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Reduces an action — coalescing same-direction wheel bursts — and dispatches its effects.
+fn handle_action(
+    state: &mut AppState,
+    ctx: &mut RuntimeContext,
+    rx: &mut mpsc::Receiver<Action>,
+    action: Action,
+) {
+    let direction = wheel_direction(&action);
+    let mut effects = reduce(state, action);
+    coalesce_wheel_burst(rx, state, &mut effects, direction);
+    dispatch_effects(ctx, state, effects);
+}
+
+/// Applies up to [`MAX_WHEEL_STEPS_PER_FRAME`] queued same-direction wheel actions after the
+/// triggering one. The first queued non-wheel action is reduced as well so event ordering with
+/// other input is preserved; coalescing then stops for this frame.
+fn coalesce_wheel_burst(
+    rx: &mut mpsc::Receiver<Action>,
+    state: &mut AppState,
+    effects: &mut Vec<Effect>,
+    direction: Option<crossterm::event::MouseEventKind>,
+) {
+    let Some(direction) = direction else {
+        return;
+    };
+    for _ in 0..MAX_WHEEL_STEPS_PER_FRAME {
+        match rx.try_recv() {
+            Ok(Action::Mouse(mouse)) if mouse.kind == direction => {
+                effects.extend(reduce(state, Action::Mouse(mouse)));
+            }
+            Ok(pending) => {
+                effects.extend(reduce(state, pending));
+                break;
+            }
+            Err(_) => break,
+        }
+    }
 }
 
 async fn next_ui_event(

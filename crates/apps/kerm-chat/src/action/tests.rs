@@ -2126,3 +2126,179 @@ fn esc_in_thread_panes_dismisses_banner_before_closing_or_clearing()
     );
     Ok(())
 }
+
+fn render_chat_screen(state: &AppState) -> Result<Vec<String>, std::convert::Infallible> {
+    use ratatui::{Terminal, backend::TestBackend};
+    let backend = TestBackend::new(80, 24);
+    let mut terminal = Terminal::new(backend)?;
+    terminal.draw(|frame| crate::ui::draw(frame, state))?;
+    Ok((0..24)
+        .map(|y| {
+            (0..80)
+                .map(|x| terminal.backend().buffer()[(x, y)].symbol())
+                .collect::<String>()
+        })
+        .collect())
+}
+
+fn top_visible_message(screen: &[String]) -> Option<u128> {
+    screen.iter().find_map(|row| {
+        row.split_whitespace()
+            .find_map(|word| word.strip_prefix("msg-")?.parse::<u128>().ok())
+    })
+}
+
+fn make_older_page(
+    gen_id: Uuid,
+    start: u128,
+    count: u128,
+    prev: Option<Uuid>,
+) -> Result<kerm_chat_api::models::post::PostList, serde_json::Error> {
+    let mut order = Vec::new();
+    let mut posts = std::collections::BTreeMap::new();
+    for i in 0..count {
+        let id_num = start - i;
+        let id = Uuid::from_u128(id_num);
+        order.push(id);
+        let filler = "🚀 lorem ipsum dolor sit amet ".repeat(6);
+        let post: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+            "id": id,
+            "channel_id": gen_id,
+            "user_id": Uuid::from_u128(99),
+            "message": format!("msg-{id_num} {filler}"),
+            "create_at": 1_700_000_000_000 + id_num * 1_000,
+        }))?;
+        posts.insert(id, post);
+    }
+    Ok(kerm_chat_api::models::post::PostList {
+        order,
+        posts,
+        next_post_id: None,
+        prev_post_id: prev,
+        has_next: false,
+        has_limitation: false,
+    })
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "end-to-end scroll/fetch scenario covering four prepend cycles plus realtime merges"
+)]
+#[test]
+fn older_posts_prepend_keeps_viewport_pinned_and_is_idempotent()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crossterm::event::{MouseEvent, MouseEventKind};
+
+    let (mut state, gen_id, _dev_id, _dm_id) = seeded_chat_state()?;
+
+    // Initial page: 50 newest posts (ids 1050..1001), then render once to lay out regions.
+    let initial_request = state.next_posts_request_id();
+    reduce(
+        &mut state,
+        Action::ChannelPostsLoaded {
+            channel_id: gen_id,
+            request_id: initial_request,
+            posts: make_older_page(gen_id, 1050, 50, Some(Uuid::from_u128(1000)))?,
+            users: Vec::new(),
+            reset_scroll: true,
+        },
+    );
+    state.focus = FocusPane::Messages;
+    let _ = render_chat_screen(&state)?;
+
+    for cycle in 0..4_u128 {
+        // Scroll up until a prefetch fires (≤15 lines from top), like a real user.
+        let mut effects = Vec::new();
+        for _ in 0..200 {
+            effects = reduce(
+                &mut state,
+                Action::Mouse(MouseEvent {
+                    kind: MouseEventKind::ScrollUp,
+                    column: 40,
+                    row: 10,
+                    modifiers: KeyModifiers::NONE,
+                }),
+            );
+            if !effects.is_empty() {
+                break;
+            }
+        }
+        let (req, before) = match effects.first() {
+            Some(Effect::LoadOlderPosts {
+                request_id, before, ..
+            }) => (*request_id, *before),
+            other => {
+                return Err(
+                    format!("cycle {cycle}: expected prefetch effect, got {other:?}").into(),
+                );
+            }
+        };
+        assert_eq!(before, Uuid::from_u128(1001 - cycle * 50));
+
+        let before_screen = render_chat_screen(&state)?;
+        let before_top = top_visible_message(&before_screen)
+            .ok_or("expected messages visible right before prepend")?;
+
+        // The API answers with 50 older posts.
+        reduce(
+            &mut state,
+            Action::OlderPostsLoaded {
+                channel_id: gen_id,
+                request_id: req,
+                posts: make_older_page(
+                    gen_id,
+                    1000 - cycle * 50,
+                    50,
+                    Some(Uuid::from_u128(950 - cycle * 50)),
+                )?,
+                users: Vec::new(),
+            },
+        );
+        let after_screen = render_chat_screen(&state)?;
+        let after_top = top_visible_message(&after_screen)
+            .ok_or("expected messages visible right after prepend")?;
+
+        // Bottom-anchored scrolling: the top-of-viewport message must be pinned across the prepend.
+        assert_eq!(
+            before_top, after_top,
+            "cycle {cycle}: viewport jumped across older-posts prepend"
+        );
+
+        // Idempotence: rendering twice without input must not change the screen.
+        let again = render_chat_screen(&state)?;
+        assert_eq!(
+            after_screen, again,
+            "cycle {cycle}: render is not idempotent"
+        );
+
+        // A realtime posts event triggers a full latest-page reload (reset_scroll: false) while
+        // the user is deep in history: the viewport must stay pinned through the merge.
+        let reload_request = state.next_posts_request_id();
+        let pinned_screen = render_chat_screen(&state)?;
+        let pinned_top = top_visible_message(&pinned_screen)
+            .ok_or("expected messages visible before realtime merge")?;
+        reduce(
+            &mut state,
+            Action::ChannelPostsLoaded {
+                channel_id: gen_id,
+                request_id: reload_request,
+                posts: make_older_page(
+                    gen_id,
+                    1050,
+                    50,
+                    Some(Uuid::from_u128(1001 - cycle * 50 - 1)),
+                )?,
+                users: Vec::new(),
+                reset_scroll: false,
+            },
+        );
+        let merged_screen = render_chat_screen(&state)?;
+        let merged_top = top_visible_message(&merged_screen)
+            .ok_or("expected messages visible after realtime merge")?;
+        assert_eq!(
+            pinned_top, merged_top,
+            "cycle {cycle}: realtime latest-page merge moved the viewport"
+        );
+    }
+    Ok(())
+}

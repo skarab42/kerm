@@ -80,7 +80,7 @@ Each TUI follows **The Elm Architecture (TEA)** over `tokio`:
    - Mutates `AppState` synchronously without blocking on I/O.
    - Returns declarative `Effect` values; fully unit-testable without a terminal or network.
 3. **Effect Runner:** Spawns async tasks for each `Effect` and sends resulting `Action`s back into the `mpsc` channel.
-4. **Renderer (`draw(frame, &state)`):** Pure projection into Ratatui widgets wrapped in DEC Mode 2026 synchronized output, using `kerm-tui`'s `TerminalSession` and VT100 `EL` / split-pane re-anchor post-passes.
+4. **Renderer (`draw(frame, &state)`):** Pure projection into Ratatui widgets wrapped in DEC Mode 2026 synchronized output, using `kerm-tui`'s `TerminalSession` and VT100 `EL` / split-pane re-anchor post-passes. Message and thread streams keep a measured line cache (`MessageRenderCache.line_offsets`) and render only the viewport slice of logical lines, so deep scrolling in long history never re-wraps off-screen lines per frame.
 
 ---
 

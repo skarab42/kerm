@@ -209,33 +209,41 @@ async fn handle_text_frame(
         "pusher:ping" => ws.send(Message::Text(encode_pong().into())).await?,
         "pusher_internal:subscription_succeeded" => {
             if let Some(channel) = frame.channel {
-                let _ = tx.send(RealtimeEvent::Subscribed { channel }).await;
+                emit(tx, RealtimeEvent::Subscribed { channel });
             }
         }
         "pusher:error" => {
-            let _ = tx
-                .send(RealtimeEvent::Warning(format!(
-                    "Pusher server error: {:?}",
-                    frame.data
-                )))
-                .await;
+            emit(
+                tx,
+                RealtimeEvent::Warning(format!("Pusher server error: {:?}", frame.data)),
+            );
         }
         "client-user_typing" => {
             if let Ok(typing) = TypingPayload::from_frame(&frame) {
-                let _ = tx
-                    .send(RealtimeEvent::Typing {
+                emit(
+                    tx,
+                    RealtimeEvent::Typing {
                         channel_id: typing.channel_id,
                         user_id: typing.user_id,
-                    })
-                    .await;
+                    },
+                );
             }
         }
-        _ => dispatch_domain_event(&frame, tx).await,
+        _ => dispatch_domain_event(&frame, tx),
     }
     Ok(())
 }
 
-async fn dispatch_domain_event(frame: &IncomingFrame, tx: &mpsc::Sender<RealtimeEvent>) {
+/// Delivers a realtime event without ever blocking the WebSocket pump. A slow UI consumer must
+/// never stall frame pumping: missed heartbeats make Pusher drop the connection, and each
+/// reconnect triggers an API resync, which under load self-sustains into a reconnect storm.
+fn emit(tx: &mpsc::Sender<RealtimeEvent>, event: RealtimeEvent) {
+    if let Err(err) = tx.try_send(event) {
+        warn!(error = %err, "dropped realtime event (consumer backlog)");
+    }
+}
+
+fn dispatch_domain_event(frame: &IncomingFrame, tx: &mpsc::Sender<RealtimeEvent>) {
     if let Some(scope) = classify_event_scope(&frame.event) {
         let event = RealtimeEvent::Domain {
             scope,
@@ -243,7 +251,7 @@ async fn dispatch_domain_event(frame: &IncomingFrame, tx: &mpsc::Sender<Realtime
             channel: frame.channel.clone(),
             data: frame.parsed_data_value(),
         };
-        let _ = tx.send(event).await;
+        emit(tx, event);
     } else {
         debug!(event = %frame.event, "ignoring unclassified Pusher event");
     }

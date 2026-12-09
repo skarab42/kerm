@@ -9,9 +9,8 @@ use std::{
 use crossterm::{
     cursor::MoveTo,
     event::{
-        DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
-        Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent,
-        MouseEventKind,
+        DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, Event, KeyCode, KeyEvent,
+        KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
     },
     execute, queue,
     terminal::{Clear, ClearType},
@@ -61,7 +60,13 @@ impl TerminalSession {
                 None => prev_hook(info),
             }
         }));
-        let _ = execute!(stdout(), EnableBracketedPaste, EnableMouseCapture);
+        let _ = execute!(stdout(), EnableBracketedPaste);
+        // Button-event + SGR mouse tracking only (`?1002h ?1006h`). `crossterm`'s
+        // `EnableMouseCapture` additionally enables `?1003h` any-motion tracking, which floods
+        // terminals like Warp with one event per cursor pixel and tears escape sequences into
+        // text input under load.
+        let _ = write!(stdout(), "\x1b[?1002h\x1b[?1006h");
+        let _ = stdout().flush();
         Self { terminal }
     }
 
@@ -210,7 +215,9 @@ pub fn flush_split_reanchors<B: Backend>(
             MoveTo(row.clear_from_x, row.y),
             Clear(ClearType::UntilNewLine)
         );
-        let _ = out.flush();
+    }
+    let _ = out.flush();
+    for row in reanchors {
         let iter = row.cells.iter().map(|(x, cell)| (*x, row.y, cell));
         let _ = backend.draw(iter);
     }
