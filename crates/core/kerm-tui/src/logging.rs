@@ -31,13 +31,24 @@ pub fn init(
 
     let file = open_private_append_file(&path)?;
     let (writer, guard) = tracing_appender::non_blocking(file);
-    let filter = EnvFilter::try_new(level).unwrap_or_else(|_| EnvFilter::new("info"));
+    let (filter, invalid_filter_err) = match EnvFilter::try_new(level) {
+        Ok(filter) => (filter, None),
+        Err(err) => (EnvFilter::new("info"), Some(err.to_string())),
+    };
 
     tracing_subscriber::fmt()
         .with_writer(writer)
         .with_env_filter(filter)
         .with_ansi(false)
         .init();
+
+    if let Some(err) = invalid_filter_err {
+        tracing::warn!(
+            requested = level,
+            error = %err,
+            "invalid log filter directive; falling back to info"
+        );
+    }
 
     Ok((guard, path))
 }

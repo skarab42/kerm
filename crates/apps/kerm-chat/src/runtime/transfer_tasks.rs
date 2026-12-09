@@ -50,7 +50,10 @@ pub(super) fn spawn_read_clipboard_image(ctx: &RuntimeContext, in_thread: bool) 
     tokio::spawn(async move {
         let result = tokio::task::spawn_blocking(read_clipboard_image)
             .await
-            .unwrap_or_else(|_| Err(t!("attach.clipboard_unavailable").into_owned()));
+            .unwrap_or_else(|err| {
+                tracing::warn!(error = %err, "clipboard image read task failed");
+                Err(t!("attach.clipboard_unavailable").into_owned())
+            });
         let _ = tx
             .send(Action::ClipboardImageRead { in_thread, result })
             .await;
@@ -89,7 +92,10 @@ async fn finish_attachment_transfer(filename: String, bytes: Vec<u8>, open_after
         }
     })
     .await
-    .unwrap_or_else(|_| Err(t!("media.open_failed", name = name_for_err.as_str()).into_owned()));
+    .unwrap_or_else(|err| {
+        tracing::warn!(error = %err, filename = %name_for_err, "attachment save/open task failed");
+        Err(t!("media.open_failed", name = name_for_err.as_str()).into_owned())
+    });
 
     match res {
         Ok(message) => Action::MediaNotice {
@@ -109,7 +115,10 @@ pub(super) fn spawn_open_url(ctx: &RuntimeContext, url: String) {
         let name = url.clone();
         let res = tokio::task::spawn_blocking(move || open_target_in_os(&url))
             .await
-            .unwrap_or_else(|_| Err(t!("media.open_failed", name = name.as_str()).into_owned()));
+            .unwrap_or_else(|err| {
+                tracing::warn!(error = %err, "OS URL open task failed");
+                Err(t!("media.open_failed", name = name.as_str()).into_owned())
+            });
         let action = match res {
             Ok(()) => Action::MediaNotice {
                 is_error: false,

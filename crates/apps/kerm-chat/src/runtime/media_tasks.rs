@@ -102,7 +102,10 @@ async fn load_preview_content(
 async fn decode_preview_image(bytes: Vec<u8>) -> MediaPreviewContent {
     let decoded = tokio::task::spawn_blocking(move || decode_image_frames(&bytes))
         .await
-        .unwrap_or_else(|_| Err(t!("media.preview_decode_failed").into_owned()));
+        .unwrap_or_else(|err| {
+            tracing::warn!(error = %err, "image preview decode task failed");
+            Err(t!("media.preview_decode_failed").into_owned())
+        });
     match decoded {
         Ok(frames) => {
             let (width, height) = frames.first().map_or((0, 0), |f| (f.width, f.height));

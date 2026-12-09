@@ -103,7 +103,7 @@ fn capture_png_bytes() -> Result<Option<Vec<u8>>, String> {
         .map_err(|_| t!("attach.clipboard_unavailable").into_owned())?;
 
     if !status.success() {
-        let _ = std::fs::remove_file(&temp_path);
+        remove_temp_file(&temp_path);
         return Ok(None);
     }
     read_and_cleanup_temp_png(&temp_path, Some(0))
@@ -135,20 +135,40 @@ fn next_temp_png_path() -> PathBuf {
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
+fn remove_temp_file(path: &std::path::Path) {
+    if let Err(err) = std::fs::remove_file(path)
+        && err.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::debug!(
+            path = %path.display(),
+            error = %err,
+            "failed to remove temporary clipboard PNG"
+        );
+    }
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 fn read_and_cleanup_temp_png(
     path: &PathBuf,
     exit_code: Option<i32>,
 ) -> Result<Option<Vec<u8>>, String> {
     if exit_code == Some(2) {
-        let _ = std::fs::remove_file(path);
+        remove_temp_file(path);
         return Ok(None);
     }
     if exit_code != Some(0) {
-        let _ = std::fs::remove_file(path);
+        remove_temp_file(path);
         return Err(t!("attach.clipboard_unavailable").into_owned());
     }
-    let bytes = std::fs::read(path).map_err(|_| t!("attach.clipboard_unavailable").into_owned());
-    let _ = std::fs::remove_file(path);
+    let bytes = std::fs::read(path).map_err(|err| {
+        tracing::debug!(
+            path = %path.display(),
+            error = %err,
+            "failed to read temporary clipboard PNG"
+        );
+        t!("attach.clipboard_unavailable").into_owned()
+    });
+    remove_temp_file(path);
     let bytes = bytes?;
     if !bytes.starts_with(PNG_MAGIC) {
         return Ok(None);

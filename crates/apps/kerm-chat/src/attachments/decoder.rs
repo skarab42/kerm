@@ -92,15 +92,26 @@ fn decode_gif(bytes: &[u8]) -> Result<Vec<RgbaFrame>, String> {
     }
     let mut canvas = vec![0_u8; frame_bytes];
     let mut frames = Vec::new();
-    while frames.len() < max_frames
-        && let Ok(Some(frame)) = decoder.read_next_frame()
-    {
-        composite_gif_frame(&mut canvas, width, height, frame);
-        frames.push(RgbaFrame {
-            width,
-            height,
-            rgba: canvas.clone(),
-        });
+    while frames.len() < max_frames {
+        match decoder.read_next_frame() {
+            Ok(Some(frame)) => {
+                composite_gif_frame(&mut canvas, width, height, frame);
+                frames.push(RgbaFrame {
+                    width,
+                    height,
+                    rgba: canvas.clone(),
+                });
+            }
+            Ok(None) => break,
+            Err(err) => {
+                tracing::warn!(
+                    error = %err,
+                    decoded_frames = frames.len(),
+                    "GIF frame decode failed; stopping animation decode"
+                );
+                break;
+            }
+        }
     }
     if frames.is_empty() {
         return Err(t!("media.preview_decode_failed").into_owned());

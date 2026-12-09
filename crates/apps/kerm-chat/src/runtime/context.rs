@@ -58,23 +58,30 @@ impl<T> Default for RefreshCoalescer<T> {
 }
 
 impl<T> RefreshCoalescer<T> {
+    fn lock_state(&self) -> std::sync::MutexGuard<'_, CoalescerState<T>> {
+        match self.0.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => {
+                tracing::warn!("refresh coalescer mutex poisoned; recovering");
+                poisoned.into_inner()
+            }
+        }
+    }
+
     pub(super) fn try_start_or_queue(&self, params: T) -> Option<T> {
-        let Ok(mut guard) = self.0.lock() else {
-            return Some(params);
-        };
+        let mut guard = self.lock_state();
         if guard.in_flight {
             guard.pending = Some(params);
             None
         } else {
             guard.in_flight = true;
+            drop(guard);
             Some(params)
         }
     }
 
     pub(super) fn take_pending_or_finish(&self) -> Option<T> {
-        let Ok(mut guard) = self.0.lock() else {
-            return None;
-        };
+        let mut guard = self.lock_state();
         guard.pending.take().map_or_else(
             || {
                 guard.in_flight = false;
@@ -85,9 +92,7 @@ impl<T> RefreshCoalescer<T> {
     }
 
     pub(super) fn clear_pending(&self) {
-        if let Ok(mut guard) = self.0.lock() {
-            guard.pending = None;
-        }
+        self.lock_state().pending = None;
     }
 }
 
@@ -111,11 +116,19 @@ impl RuntimeContext {
         user_config: UserConfig,
         tx: mpsc::Sender<Action>,
     ) -> Self {
-        let external_http = kerm_core::build_http_client(
+        let external_http = match kerm_core::build_http_client(
             concat!("kerm-chat/", env!("CARGO_PKG_VERSION")),
             Duration::from_secs(15),
-        )
-        .ok();
+        ) {
+            Ok(client) => Some(client),
+            Err(err) => {
+                tracing::warn!(
+                    error = %err,
+                    "failed to build external HTTP client; external image previews disabled"
+                );
+                None
+            }
+        };
         Self {
             api,
             external_http,

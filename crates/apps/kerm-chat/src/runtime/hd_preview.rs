@@ -123,12 +123,30 @@ pub(super) fn clear_closed_hd_preview(
     }
     cache.clear();
     let seq = clear_hd_sequence(state.graphics_protocol);
-    if !seq.is_empty() {
-        let mut out = stdout();
-        let _ = out.write_all(seq.as_bytes());
-        let _ = out.flush();
+    if !seq.is_empty()
+        && let Err(err) = write_and_flush(&mut stdout(), seq.as_bytes())
+    {
+        tracing::warn!(error = %err, "failed to clear closed HD preview graphics");
     }
     true
+}
+
+fn write_and_flush(out: &mut std::io::Stdout, bytes: &[u8]) -> std::io::Result<()> {
+    out.write_all(bytes)?;
+    out.flush()
+}
+
+fn write_hd_image(
+    out: &mut std::io::Stdout,
+    clear: &str,
+    img: &EncodedHdImage,
+) -> std::io::Result<()> {
+    if !clear.is_empty() {
+        out.write_all(clear.as_bytes())?;
+    }
+    execute!(out, crossterm::cursor::MoveTo(img.col, img.row))?;
+    out.write_all(img.payload.as_bytes())?;
+    out.flush()
 }
 
 pub(super) fn flush_hd_preview(
@@ -162,12 +180,9 @@ pub(super) fn flush_hd_preview(
 
     if let Some(img) = cache.frames.get(frame_idx) {
         let clear = clear_hd_sequence(state.graphics_protocol);
-        if !clear.is_empty() {
-            let _ = out.write_all(clear.as_bytes());
+        if let Err(err) = write_hd_image(out, clear, img) {
+            tracing::warn!(error = %err, "failed to flush HD preview image");
         }
-        let _ = execute!(out, crossterm::cursor::MoveTo(img.col, img.row));
-        let _ = out.write_all(img.payload.as_bytes());
-        let _ = out.flush();
     }
 }
 

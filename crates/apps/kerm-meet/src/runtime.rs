@@ -310,9 +310,11 @@ fn draw_frame(
     full_repaint: bool,
 ) -> Result<()> {
     let mut out = stdout();
-    let _ = execute!(out, BeginSynchronizedUpdate);
-    if full_repaint {
-        let _ = terminal.clear();
+    if let Err(err) = execute!(out, BeginSynchronizedUpdate) {
+        warn!(error = %err, "failed to begin synchronized terminal update");
+    }
+    if full_repaint && let Err(err) = terminal.clear() {
+        warn!(error = %err, "failed to clear terminal before full repaint");
     }
     let mut tails = Vec::new();
     let result = terminal
@@ -331,7 +333,9 @@ fn draw_frame(
         flush_line_tails(&tails, &mut out);
         flush_hd_video(state, hd_video, &mut out, full_repaint);
     }
-    let _ = execute!(out, EndSynchronizedUpdate);
+    if let Err(err) = execute!(out, EndSynchronizedUpdate) {
+        warn!(error = %err, "failed to end synchronized terminal update");
+    }
     result?;
     Ok(())
 }

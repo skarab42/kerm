@@ -102,10 +102,7 @@ async fn load_workspace_details(
     )
     .map_err(|err| log_and_format_error("dm_peers_lookup", &err))?;
     let unread_threads = load_unread_threads(api, subdomain, team_id).await;
-    let custom_emojis = api
-        .list_custom_emojis(subdomain, 0, 200)
-        .await
-        .unwrap_or_default();
+    let custom_emojis = load_custom_emojis(api, subdomain).await;
 
     info!(
         subdomain = %subdomain,
@@ -131,6 +128,23 @@ async fn load_workspace_details(
         unread_threads,
         custom_emojis,
     })
+}
+
+async fn load_custom_emojis(
+    api: &ChatClient,
+    subdomain: &Subdomain,
+) -> Vec<kerm_chat_api::models::emoji::CustomEmoji> {
+    match api.list_custom_emojis(subdomain, 0, 200).await {
+        Ok(emojis) => emojis,
+        Err(err) => {
+            tracing::warn!(
+                subdomain = %subdomain,
+                error = ?err,
+                "failed to load custom emojis; continuing without custom emojis"
+            );
+            Vec::new()
+        }
+    }
 }
 
 /// Refreshes workspace channels, memberships, categories, and any newly discovered DM peers.

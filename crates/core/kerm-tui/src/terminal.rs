@@ -175,7 +175,11 @@ pub fn map_terminal_event(maybe_event: Option<std::io::Result<Event>>) -> Termin
         }
         Some(Ok(Event::Paste(text))) => TerminalEvent::Paste(text),
         Some(Ok(Event::Resize(_, _))) => TerminalEvent::Redraw,
-        Some(Err(_)) | None => TerminalEvent::Quit,
+        Some(Err(err)) => {
+            tracing::error!(error = %err, "terminal event stream failed");
+            TerminalEvent::Quit
+        }
+        None => TerminalEvent::Quit,
         _ => TerminalEvent::Ignore,
     }
 }

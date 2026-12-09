@@ -35,7 +35,11 @@ pub(super) fn handle_realtime(
             );
             build_reconnect_resync_effects(state)
         }
-        RealtimeEvent::Subscribed { .. } | RealtimeEvent::Warning(_) => Vec::new(),
+        RealtimeEvent::Warning(msg) => {
+            warn!(warning = %msg, "realtime warning from Pusher session");
+            Vec::new()
+        }
+        RealtimeEvent::Subscribed { .. } => Vec::new(),
     }
 }
 

@@ -141,9 +141,11 @@ fn draw_frame(
     hd_cache: &mut HdPreviewCache,
 ) -> Result<()> {
     let mut out = stdout();
-    let _ = execute!(out, BeginSynchronizedUpdate);
-    if full_repaint {
-        let _ = terminal.clear();
+    if let Err(err) = execute!(out, BeginSynchronizedUpdate) {
+        warn!(error = %err, "failed to begin synchronized terminal update");
+    }
+    if full_repaint && let Err(err) = terminal.clear() {
+        warn!(error = %err, "failed to clear terminal before full repaint");
     }
     let mut tails = Vec::new();
     let mut reanchors = Vec::new();
@@ -158,7 +160,9 @@ fn draw_frame(
         flush_line_tails(&tails, &mut out);
         flush_hd_preview(state, hd_cache, &mut out);
     }
-    let _ = execute!(out, EndSynchronizedUpdate);
+    if let Err(err) = execute!(out, EndSynchronizedUpdate) {
+        warn!(error = %err, "failed to end synchronized terminal update");
+    }
     result?;
     Ok(())
 }
@@ -302,13 +306,16 @@ fn build_initial_state(
         .map_err(kerm_chat_api::ApiError::from)
         .and_then(|token| ChatClient::new(&token))
         .map_or_else(
-            |_| {
+            |err| {
+                warn!(error = ?err, "failed to initialize kChat client from stored token");
+                let msg = match err {
+                    kerm_chat_api::ApiError::InvalidInput { .. } => {
+                        t!("error.invalid_token").into_owned()
+                    }
+                    other => other.to_string(),
+                };
                 (
-                    AppState::onboarding(
-                        preset,
-                        env_display.to_owned(),
-                        Some(t!("error.invalid_token").into_owned()),
-                    ),
+                    AppState::onboarding(preset, env_display.to_owned(), Some(msg)),
                     None,
                 )
             },
