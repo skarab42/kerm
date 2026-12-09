@@ -61,6 +61,8 @@ impl CurrentUser {
             return Ok(None);
         };
         let parsed: CustomStatus = match raw {
+            Value::Null => return Ok(None),
+            Value::String(s) if s.trim().is_empty() => return Ok(None),
             Value::String(s) => serde_json::from_str(s)?,
             other => serde_json::from_value(other.clone())?,
         };
@@ -247,6 +249,22 @@ mod tests {
                 text: "Busy".to_owned(),
             })
         );
+
+        let cleared_empty: CurrentUser = serde_json::from_value(json!({
+            "id": "00000000-0000-0000-0000-000000000001",
+            "user_id": 1,
+            "username": "alice",
+            "props": { "customStatus": "" }
+        }))?;
+        assert_eq!(cleared_empty.custom_status()?, None);
+
+        let cleared_null: CurrentUser = serde_json::from_value(json!({
+            "id": "00000000-0000-0000-0000-000000000001",
+            "user_id": 1,
+            "username": "alice",
+            "props": { "customStatus": null }
+        }))?;
+        assert_eq!(cleared_null.custom_status()?, None);
 
         let malformed: CurrentUser = serde_json::from_value(json!({
             "id": "00000000-0000-0000-0000-000000000001",
