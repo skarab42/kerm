@@ -2,6 +2,7 @@
 
 use kerm_chat_rt::{ConnectionState, EventScope, RealtimeEvent};
 use serde_json::Value;
+use tracing::warn;
 use uuid::Uuid;
 
 use super::Effect;
@@ -26,6 +27,13 @@ pub(super) fn handle_realtime(
         }
         RealtimeEvent::Domain { scope, data, .. } => {
             handle_realtime_scope(state, scope, data.as_ref())
+        }
+        RealtimeEvent::Lagged { dropped } => {
+            warn!(
+                dropped,
+                "realtime consumer lagged; resynchronizing active view"
+            );
+            build_reconnect_resync_effects(state)
         }
         RealtimeEvent::Subscribed { .. } | RealtimeEvent::Warning(_) => Vec::new(),
     }

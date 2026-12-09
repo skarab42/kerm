@@ -1037,8 +1037,17 @@ fn cumulative_line_offsets_and_visible_window_match_wrapped_rows() {
     let window = visible_line_window(&offsets, 6, 3);
     assert_eq!((window.start, window.end, window.intra), (3, 4, 0));
 
-    // Degenerate empty cache stays panic-free and renders nothing.
+    // Degenerate empty caches and zero-height viewports stay panic-free and render nothing.
     let empty = cumulative_line_offsets(&[]);
     let window = visible_line_window(&empty, 0, 10);
     assert_eq!((window.start, window.end, window.intra), (0, 0, 0));
+    let raw_empty = visible_line_window(&[], 0, 10);
+    assert_eq!((raw_empty.start, raw_empty.end, raw_empty.intra), (0, 0, 0));
+    let zero_height = visible_line_window(&offsets, 2, 0);
+    assert_eq!(
+        (zero_height.start, zero_height.end, zero_height.intra),
+        (0, 0, 0)
+    );
+    let past_end = visible_line_window(&offsets, 99, 3);
+    assert_eq!((past_end.start, past_end.end), (4, 4));
 }

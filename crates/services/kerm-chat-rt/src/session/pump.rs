@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use tokio::{
-    sync::mpsc,
+    sync::mpsc::{self, error::TrySendError},
     time::{Instant, sleep_until},
 };
 use tokio_tungstenite::tungstenite::Message;
@@ -26,6 +26,7 @@ struct HeartbeatState {
     deadline: Instant,
     activity_timeout: Duration,
     pong_timeout: Duration,
+    dropped_events: usize,
 }
 
 enum PumpSignal {
@@ -48,6 +49,7 @@ pub(super) async fn pump_frames(
         deadline: Instant::now() + activity_timeout,
         activity_timeout,
         pong_timeout: session.config.pong_timeout,
+        dropped_events: 0,
     };
 
     while !pump_step(ws, session, cmd_rx, socket_id, &mut hb).await? {}
@@ -83,7 +85,7 @@ async fn pump_step(
             Ok(true)
         }
         PumpSignal::Command(Some(cmd)) => {
-            handle_command(ws, session, socket_id, cmd).await?;
+            handle_command(ws, session, socket_id, cmd, &mut hb.dropped_events).await?;
             Ok(false)
         }
         PumpSignal::Command(None) => {
@@ -108,7 +110,8 @@ async fn handle_incoming_item(
     let Some(item) = maybe_msg else {
         return Err(RealtimeError::Protocol("WebSocket stream ended".to_owned()));
     };
-    let closed = handle_ws_message(ws, item?, &mut hb.awaiting_pong, tx).await?;
+    let closed =
+        handle_ws_message(ws, item?, &mut hb.awaiting_pong, tx, &mut hb.dropped_events).await?;
     if !hb.awaiting_pong {
         hb.deadline = Instant::now() + hb.activity_timeout;
     }
@@ -133,6 +136,7 @@ async fn handle_command(
     session: &mut SessionState<'_>,
     socket_id: &str,
     cmd: RealtimeCommand,
+    dropped_events: &mut usize,
 ) -> Result<(), RealtimeError> {
     match cmd {
         RealtimeCommand::WatchChannel {
@@ -155,12 +159,11 @@ async fn handle_command(
                 Ok(SubscribeOutcome::Forbidden | SubscribeOutcome::Closed) => {}
                 Err(RealtimeError::Authorization(err)) => {
                     warn!(channel = %ch, error = %err, "broadcasting auth failed");
-                    let _ = session
-                        .tx
-                        .send(RealtimeEvent::Warning(format!(
-                            "failed to authorize {ch}: {err}"
-                        )))
-                        .await;
+                    emit(
+                        session.tx,
+                        RealtimeEvent::Warning(format!("failed to authorize {ch}: {err}")),
+                        dropped_events,
+                    );
                 }
                 Err(err) => return Err(err),
             }
@@ -187,9 +190,12 @@ async fn handle_ws_message(
     msg: Message,
     awaiting_pong: &mut bool,
     tx: &mpsc::Sender<RealtimeEvent>,
+    dropped_events: &mut usize,
 ) -> Result<bool, RealtimeError> {
     match msg {
-        Message::Text(text) => handle_text_frame(ws, text.as_str(), awaiting_pong, tx).await?,
+        Message::Text(text) => {
+            handle_text_frame(ws, text.as_str(), awaiting_pong, tx, dropped_events).await?;
+        }
         Message::Ping(payload) => ws.send(Message::Pong(payload)).await?,
         Message::Close(_) => return Ok(true),
         Message::Binary(_) | Message::Pong(_) | Message::Frame(_) => {}
@@ -202,6 +208,7 @@ async fn handle_text_frame(
     text: &str,
     awaiting_pong: &mut bool,
     tx: &mpsc::Sender<RealtimeEvent>,
+    dropped_events: &mut usize,
 ) -> Result<(), RealtimeError> {
     let frame: IncomingFrame = serde_json::from_str(text)?;
     match frame.event.as_str() {
@@ -209,13 +216,14 @@ async fn handle_text_frame(
         "pusher:ping" => ws.send(Message::Text(encode_pong().into())).await?,
         "pusher_internal:subscription_succeeded" => {
             if let Some(channel) = frame.channel {
-                emit(tx, RealtimeEvent::Subscribed { channel });
+                emit(tx, RealtimeEvent::Subscribed { channel }, dropped_events);
             }
         }
         "pusher:error" => {
             emit(
                 tx,
                 RealtimeEvent::Warning(format!("Pusher server error: {:?}", frame.data)),
+                dropped_events,
             );
         }
         "client-user_typing" => {
@@ -226,24 +234,72 @@ async fn handle_text_frame(
                         channel_id: typing.channel_id,
                         user_id: typing.user_id,
                     },
+                    dropped_events,
                 );
             }
         }
-        _ => dispatch_domain_event(&frame, tx),
+        _ => dispatch_domain_event(&frame, tx, dropped_events),
     }
     Ok(())
+}
+
+const fn requires_resync_if_dropped(event: &RealtimeEvent) -> bool {
+    matches!(
+        event,
+        RealtimeEvent::Domain { .. } | RealtimeEvent::Subscribed { .. }
+    )
 }
 
 /// Delivers a realtime event without ever blocking the WebSocket pump. A slow UI consumer must
 /// never stall frame pumping: missed heartbeats make Pusher drop the connection, and each
 /// reconnect triggers an API resync, which under load self-sustains into a reconnect storm.
-fn emit(tx: &mpsc::Sender<RealtimeEvent>, event: RealtimeEvent) {
-    if let Err(err) = tx.try_send(event) {
-        warn!(error = %err, "dropped realtime event (consumer backlog)");
+///
+/// If non-ephemeral events are dropped while the channel is full, a [`RealtimeEvent::Lagged`]
+/// notification is emitted as soon as capacity frees up so the consumer can resynchronize.
+fn emit(tx: &mpsc::Sender<RealtimeEvent>, event: RealtimeEvent, dropped_events: &mut usize) {
+    if *dropped_events > 0 {
+        match tx.try_send(RealtimeEvent::Lagged {
+            dropped: *dropped_events,
+        }) {
+            Ok(()) => *dropped_events = 0,
+            Err(TrySendError::Full(_)) => {
+                if requires_resync_if_dropped(&event) {
+                    *dropped_events = dropped_events.saturating_add(1);
+                }
+                warn!(
+                    dropped = *dropped_events,
+                    "dropped realtime event (consumer backlog)"
+                );
+                return;
+            }
+            Err(TrySendError::Closed(_)) => {
+                debug!("realtime consumer channel closed; dropping event");
+                return;
+            }
+        }
+    }
+    match tx.try_send(event) {
+        Ok(()) => {}
+        Err(TrySendError::Full(dropped)) => {
+            if requires_resync_if_dropped(&dropped) {
+                *dropped_events = dropped_events.saturating_add(1);
+            }
+            warn!(
+                dropped = *dropped_events,
+                "dropped realtime event (consumer backlog)"
+            );
+        }
+        Err(TrySendError::Closed(_)) => {
+            debug!("realtime consumer channel closed; dropping event");
+        }
     }
 }
 
-fn dispatch_domain_event(frame: &IncomingFrame, tx: &mpsc::Sender<RealtimeEvent>) {
+fn dispatch_domain_event(
+    frame: &IncomingFrame,
+    tx: &mpsc::Sender<RealtimeEvent>,
+    dropped_events: &mut usize,
+) {
     if let Some(scope) = classify_event_scope(&frame.event) {
         let event = RealtimeEvent::Domain {
             scope,
@@ -251,8 +307,65 @@ fn dispatch_domain_event(frame: &IncomingFrame, tx: &mpsc::Sender<RealtimeEvent>
             channel: frame.channel.clone(),
             data: frame.parsed_data_value(),
         };
-        emit(tx, event);
+        emit(tx, event, dropped_events);
     } else {
         debug!(event = %frame.event, "ignoring unclassified Pusher event");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::sync::mpsc;
+    use uuid::Uuid;
+
+    use super::emit;
+    use crate::event::{EventScope, RealtimeEvent};
+
+    #[test]
+    fn emit_tracks_dropped_domain_events_and_notifies_lagged_once_space_frees() {
+        let (tx, mut rx) = mpsc::channel(1);
+        let mut dropped = 0;
+
+        emit(
+            &tx,
+            RealtimeEvent::Subscribed {
+                channel: "private-a".to_owned(),
+            },
+            &mut dropped,
+        );
+        emit(
+            &tx,
+            RealtimeEvent::Typing {
+                channel_id: Uuid::from_u128(1),
+                user_id: Uuid::from_u128(2),
+            },
+            &mut dropped,
+        );
+        assert_eq!(dropped, 0, "ephemeral typing drops must not trigger resync");
+
+        emit(
+            &tx,
+            RealtimeEvent::Domain {
+                scope: EventScope::Posts,
+                event_name: "posted".to_owned(),
+                channel: None,
+                data: None,
+            },
+            &mut dropped,
+        );
+        assert_eq!(dropped, 1);
+
+        // Drain the queued event, then emit another: Lagged must be delivered first.
+        let _ = rx.try_recv();
+        emit(
+            &tx,
+            RealtimeEvent::Warning("after".to_owned()),
+            &mut dropped,
+        );
+        assert_eq!(dropped, 0);
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(RealtimeEvent::Lagged { dropped: 1 })
+        ));
     }
 }

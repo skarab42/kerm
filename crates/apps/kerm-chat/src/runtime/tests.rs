@@ -324,3 +324,84 @@ async fn dispatch_effects_routes_thread_media_and_watch_channel()
     ));
     Ok(())
 }
+
+#[test]
+fn coalesce_wheel_burst_merges_same_direction_skips_ignored_and_preserves_next_event() {
+    use std::collections::VecDeque;
+
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
+    use kerm_tui::TerminalEvent;
+    use ratatui::layout::Rect;
+
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.load_status = crate::state::LoadStatus::Ready;
+    state.last_max_scroll.set(100);
+    let mut regions = state.layout.get();
+    regions.messages = Rect::new(0, 0, 80, 20);
+    regions.messages_stream = Rect::new(0, 0, 80, 20);
+    state.layout.set(regions);
+
+    let scroll_up = MouseEvent {
+        kind: MouseEventKind::ScrollUp,
+        column: 10,
+        row: 5,
+        modifiers: KeyModifiers::NONE,
+    };
+    let mut queue = VecDeque::from([
+        TerminalEvent::Ignore,
+        TerminalEvent::Mouse(scroll_up),
+        TerminalEvent::Mouse(scroll_up),
+        TerminalEvent::Key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE)),
+    ]);
+
+    let mut effects = Vec::new();
+    let pending = super::coalesce_wheel_burst(
+        &mut state,
+        &mut effects,
+        Some(MouseEventKind::ScrollUp),
+        || queue.pop_front(),
+    );
+
+    assert_eq!(state.scroll_from_bottom, 6);
+    assert!(matches!(
+        pending,
+        Some(LoopEvent::Action(Action::Key(key))) if key.code == KeyCode::Char('x')
+    ));
+    assert_eq!(queue, VecDeque::new());
+}
+
+#[test]
+fn coalesce_wheel_burst_caps_steps_per_frame() {
+    use std::collections::VecDeque;
+
+    use crossterm::event::{KeyModifiers, MouseEvent, MouseEventKind};
+    use kerm_tui::TerminalEvent;
+    use ratatui::layout::Rect;
+
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.load_status = crate::state::LoadStatus::Ready;
+    state.last_max_scroll.set(100);
+    let mut regions = state.layout.get();
+    regions.messages = Rect::new(0, 0, 80, 20);
+    regions.messages_stream = Rect::new(0, 0, 80, 20);
+    state.layout.set(regions);
+
+    let scroll_up = MouseEvent {
+        kind: MouseEventKind::ScrollUp,
+        column: 10,
+        row: 5,
+        modifiers: KeyModifiers::NONE,
+    };
+    let mut queue = VecDeque::from(vec![TerminalEvent::Mouse(scroll_up); 10]);
+
+    let mut effects = Vec::new();
+    let pending = super::coalesce_wheel_burst(
+        &mut state,
+        &mut effects,
+        Some(MouseEventKind::ScrollUp),
+        || queue.pop_front(),
+    );
+
+    assert!(pending.is_none());
+    assert_eq!(queue.len(), 10 - super::MAX_WHEEL_STEPS_PER_FRAME);
+}

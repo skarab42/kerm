@@ -6,11 +6,13 @@ use std::{
     thread::ThreadId,
 };
 
+#[cfg(windows)]
+use crossterm::event::{DisableMouseCapture, EnableMouseCapture};
 use crossterm::{
     cursor::MoveTo,
     event::{
-        DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, Event, KeyCode, KeyEvent,
-        KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+        DisableBracketedPaste, EnableBracketedPaste, Event, KeyCode, KeyEvent, KeyEventKind,
+        KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
     },
     execute, queue,
     terminal::{Clear, ClearType},
@@ -50,7 +52,7 @@ impl TerminalSession {
             let active_ui = ACTIVE_UI_THREAD.lock().ok().and_then(|g| *g);
             match active_ui {
                 Some(ui_id) if ui_id == std::thread::current().id() => {
-                    let _ = execute!(stdout(), DisableMouseCapture, DisableBracketedPaste);
+                    disable_terminal_modes();
                     ratatui::restore();
                     prev_hook(info);
                 }
@@ -60,13 +62,7 @@ impl TerminalSession {
                 None => prev_hook(info),
             }
         }));
-        let _ = execute!(stdout(), EnableBracketedPaste);
-        // Button-event + SGR mouse tracking only (`?1002h ?1006h`). `crossterm`'s
-        // `EnableMouseCapture` additionally enables `?1003h` any-motion tracking, which floods
-        // terminals like Warp with one event per cursor pixel and tears escape sequences into
-        // text input under load.
-        let _ = write!(stdout(), "\x1b[?1002h\x1b[?1006h");
-        let _ = stdout().flush();
+        enable_terminal_modes();
         Self { terminal }
     }
 
@@ -81,9 +77,56 @@ impl Drop for TerminalSession {
         if let Ok(mut guard) = ACTIVE_UI_THREAD.lock() {
             *guard = None;
         }
-        let _ = execute!(stdout(), DisableMouseCapture, DisableBracketedPaste);
+        disable_terminal_modes();
         ratatui::restore();
     }
+}
+
+fn enable_terminal_modes() {
+    if let Err(err) = execute!(stdout(), EnableBracketedPaste) {
+        tracing::warn!(error = %err, "failed to enable bracketed paste");
+    }
+    if let Err(err) = enable_mouse_tracking() {
+        tracing::warn!(error = %err, "failed to enable mouse tracking");
+    }
+}
+
+fn disable_terminal_modes() {
+    if let Err(err) = disable_mouse_tracking() {
+        tracing::warn!(error = %err, "failed to disable mouse tracking");
+    }
+    if let Err(err) = execute!(stdout(), DisableBracketedPaste) {
+        tracing::warn!(error = %err, "failed to disable bracketed paste");
+    }
+}
+
+#[cfg(windows)]
+fn enable_mouse_tracking() -> std::io::Result<()> {
+    // On Windows, crossterm reads Win32 `MOUSE_EVENT_RECORD` via `SetConsoleMode(ENABLE_MOUSE_INPUT)`
+    // rather than VT escape sequences; `EnableMouseCapture` delegates to WinAPI and never emits `?1003h`.
+    execute!(stdout(), EnableMouseCapture)
+}
+
+#[cfg(not(windows))]
+fn enable_mouse_tracking() -> std::io::Result<()> {
+    // Normal click/wheel + SGR extended coordinates only (`?1000h ?1006h`). `crossterm`'s
+    // `EnableMouseCapture` additionally enables `?1003h` any-motion tracking, which floods
+    // terminals like Warp with one event per cursor pixel under load.
+    let mut out = stdout();
+    write!(out, "\x1b[?1000h\x1b[?1006h")?;
+    out.flush()
+}
+
+#[cfg(windows)]
+fn disable_mouse_tracking() -> std::io::Result<()> {
+    execute!(stdout(), DisableMouseCapture)
+}
+
+#[cfg(not(windows))]
+fn disable_mouse_tracking() -> std::io::Result<()> {
+    let mut out = stdout();
+    write!(out, "\x1b[?1006l\x1b[?1000l")?;
+    out.flush()
 }
 
 /// Normalized terminal event produced by [`map_terminal_event`] for all `kerm` TUI loops.
@@ -205,23 +248,40 @@ pub fn flush_split_reanchors<B: Backend>(
     reanchors: &[SplitRowReanchor],
     backend: &mut B,
     out: &mut impl Write,
-) {
+) where
+    B::Error: std::fmt::Display,
+{
     if reanchors.is_empty() {
         return;
     }
+    if let Err(err) = clear_split_rows(reanchors, out) {
+        tracing::warn!(error = %err, "failed to clear split-pane reanchor rows");
+    }
+    if let Err(err) = redraw_split_rows(reanchors, backend) {
+        tracing::warn!(error = %err, "failed to redraw split-pane reanchor rows");
+    }
+}
+
+fn clear_split_rows(reanchors: &[SplitRowReanchor], out: &mut impl Write) -> std::io::Result<()> {
     for row in reanchors {
-        let _ = queue!(
+        queue!(
             out,
             MoveTo(row.clear_from_x, row.y),
             Clear(ClearType::UntilNewLine)
-        );
+        )?;
     }
-    let _ = out.flush();
+    out.flush()
+}
+
+fn redraw_split_rows<B: Backend>(
+    reanchors: &[SplitRowReanchor],
+    backend: &mut B,
+) -> Result<(), B::Error> {
     for row in reanchors {
         let iter = row.cells.iter().map(|(x, cell)| (*x, row.y, cell));
-        let _ = backend.draw(iter);
+        backend.draw(iter)?;
     }
-    let _ = backend.flush();
+    backend.flush()
 }
 
 /// Emits VT100 `EL` (`CSI K`) at each `(tail_x, y)` so `ConPTY`/`xterm.js` never leaves stranded
@@ -231,9 +291,13 @@ pub fn flush_line_tails(tails: &[(u16, u16)], out: &mut impl Write) {
         return;
     }
     for &(tail_x, y) in tails {
-        let _ = queue!(out, MoveTo(tail_x, y), Clear(ClearType::UntilNewLine));
+        if let Err(err) = queue!(out, MoveTo(tail_x, y), Clear(ClearType::UntilNewLine)) {
+            tracing::warn!(error = %err, row = y, "failed to queue line-tail clear");
+        }
     }
-    let _ = out.flush();
+    if let Err(err) = out.flush() {
+        tracing::warn!(error = %err, "failed to flush line-tail clears");
+    }
 }
 
 fn row_tail_start(buf: &Buffer, rect: Rect, y: u16) -> u16 {

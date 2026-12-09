@@ -53,7 +53,11 @@ pub(crate) fn render_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState)
 
     frame.render_widget(Clear, area);
     let window = visible_line_window(&cache.line_offsets, top_line, area.height);
-    let borrowed = borrow_lines(&cache.lines[window.start..window.end]);
+    let slice = cache
+        .lines
+        .get(window.start..window.end)
+        .unwrap_or_default();
+    let borrowed = borrow_lines(slice);
     let wrapped = Paragraph::new(borrowed)
         .wrap(Wrap { trim: false })
         .scroll((window.intra, 0));
@@ -201,9 +205,16 @@ pub(super) fn cumulative_line_offsets(heights: &[u16]) -> Vec<u32> {
 /// Slices the cached logical lines covering wrapped rows `top_line..top_line + height` so each
 /// frame wraps only viewport lines instead of re-wrapping the whole stream above the scroll.
 pub(super) fn visible_line_window(line_offsets: &[u32], top_line: u16, height: u16) -> LineWindow {
+    if line_offsets.len() < 2 || height == 0 {
+        return LineWindow {
+            start: 0,
+            end: 0,
+            intra: 0,
+        };
+    }
     let top = u32::from(top_line);
     let last_row = top.saturating_add(u32::from(height.saturating_sub(1)));
-    let last_index = line_offsets.len().saturating_sub(1);
+    let last_index = line_offsets.len() - 1;
     let start = line_offsets
         .partition_point(|&offset| offset <= top)
         .saturating_sub(1)
@@ -212,7 +223,8 @@ pub(super) fn visible_line_window(line_offsets: &[u32], top_line: u16, height: u
         .partition_point(|&offset| offset <= last_row)
         .min(last_index)
         .clamp(start, last_index);
-    let intra = u16::try_from(top - line_offsets[start]).unwrap_or(0);
+    let base = line_offsets.get(start).copied().unwrap_or(0);
+    let intra = u16::try_from(top.saturating_sub(base)).unwrap_or(0);
     LineWindow { start, end, intra }
 }
 

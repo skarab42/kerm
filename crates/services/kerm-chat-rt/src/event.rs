@@ -60,6 +60,11 @@ pub enum RealtimeEvent {
         /// Typing user's team-scoped UUID.
         user_id: Uuid,
     },
+    /// Consumer fell behind and one or more non-ephemeral events were dropped; consumer should resync.
+    Lagged {
+        /// Number of dropped non-ephemeral events since the last delivered notification.
+        dropped: usize,
+    },
     /// Non-fatal protocol or authorization warning.
     Warning(String),
 }

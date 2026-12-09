@@ -26,7 +26,7 @@ use kerm_chat_api::{BearerToken, ChatClient};
 use kerm_tui::{TerminalEvent, TerminalSession, ThemePreset};
 use rust_i18n::t;
 use tokio::{sync::mpsc, time::interval};
-use tracing::info;
+use tracing::{info, warn};
 use uuid::Uuid;
 
 #[cfg(test)]
@@ -71,25 +71,14 @@ async fn run_loop(
     user_config: UserConfig,
     initial_token: Option<String>,
 ) -> Result<()> {
-    let env_display = store.env_path().display().to_string();
-    let (tx, mut rx) = mpsc::channel::<Action>(ACTION_CHANNEL_CAPACITY);
-
-    let (mut state, api) = build_initial_state(
-        user_config.theme,
-        &env_display,
-        initial_token.as_deref(),
-        user_config.workspace.clone(),
-        &tx,
-    );
-    state.seed_command_history(store.load_command_history());
-    state.seed_collapsed_sections(user_config.collapsed_sections.clone());
-
-    let mut ctx = RuntimeContext::new(api, store, user_config, tx);
+    let (mut state, mut ctx, mut rx) =
+        init_runtime_session(store, user_config, initial_token.as_deref());
     let mut events = EventStream::new();
     let mut tick = interval(Duration::from_millis(150));
     let mut needs_redraw = true;
     let mut force_full_repaint = false;
     let mut hd_cache = HdPreviewCache::default();
+    let mut pending_event: Option<LoopEvent> = None;
 
     while !state.should_quit {
         let hd_now = is_hd_preview_active(&state);
@@ -103,24 +92,46 @@ async fn run_loop(
             force_full_repaint = false;
             needs_redraw = false;
         }
-        match next_ui_event(&mut rx, &mut events, &mut tick, &mut state, &mut hd_cache).await {
+        let next = match pending_event.take() {
+            Some(ev) => ev,
+            None => next_ui_event(&mut rx, &mut events, &mut tick, &mut state, &mut hd_cache).await,
+        };
+        match next {
             LoopEvent::Action(action) => {
-                handle_action(&mut state, &mut ctx, &mut rx, action);
+                pending_event = handle_action(&mut state, &mut ctx, action);
                 needs_redraw = true;
             }
             LoopEvent::Redraw => {
                 force_full_repaint = true;
                 needs_redraw = true;
             }
-            LoopEvent::HdFrameReady => {
-                needs_redraw = true;
-            }
+            LoopEvent::HdFrameReady => needs_redraw = true,
             LoopEvent::Ignore => {}
         }
     }
 
     info!("kerm-chat TUI exited cleanly");
     Ok(())
+}
+
+fn init_runtime_session(
+    store: ConfigStore,
+    user_config: UserConfig,
+    initial_token: Option<&str>,
+) -> (AppState, RuntimeContext, mpsc::Receiver<Action>) {
+    let env_display = store.env_path().display().to_string();
+    let (tx, rx) = mpsc::channel::<Action>(ACTION_CHANNEL_CAPACITY);
+    let (mut state, api) = build_initial_state(
+        user_config.theme,
+        &env_display,
+        initial_token,
+        user_config.workspace.clone(),
+        &tx,
+    );
+    state.seed_command_history(store.load_command_history());
+    state.seed_collapsed_sections(user_config.collapsed_sections.clone());
+    let ctx = RuntimeContext::new(api, store, user_config, tx);
+    (state, ctx, rx)
 }
 
 fn draw_frame(
@@ -153,9 +164,13 @@ fn draw_frame(
 }
 
 /// Extra queued same-direction wheel events applied per frame beyond the triggering one.
-/// The rest stay queued for subsequent frames, so trackpad momentum bursts and phantom wheel
-/// events are consumed at a bounded pace instead of producing one unbounded viewport jump.
+/// The rest stay queued in `crossterm`'s input buffer for subsequent frames, so trackpad
+/// momentum bursts drain at a bounded pace without one unbounded jump or 1-frame-per-tick lag.
 const MAX_WHEEL_STEPS_PER_FRAME: usize = 6;
+
+/// Upper bound on raw ignored terminal events (e.g. `MouseEventKind::Moved`, `KeyEventKind::Release`)
+/// skipped while draining a queued wheel burst so cursor motion cannot spin the drain loop.
+const MAX_COALESCE_POLLS: usize = 32;
 
 /// Wheel direction of an action, when the action is a vertical wheel scroll.
 const fn wheel_direction(action: &Action) -> Option<crossterm::event::MouseEventKind> {
@@ -169,43 +184,62 @@ const fn wheel_direction(action: &Action) -> Option<crossterm::event::MouseEvent
     }
 }
 
-/// Reduces an action — coalescing same-direction wheel bursts — and dispatches its effects.
+/// Reduces an action — coalescing queued same-direction wheel events from the terminal input
+/// buffer — and dispatches its effects. Returns any non-matching terminal event peeked while
+/// draining so it runs next in exact order.
 fn handle_action(
     state: &mut AppState,
     ctx: &mut RuntimeContext,
-    rx: &mut mpsc::Receiver<Action>,
     action: Action,
-) {
+) -> Option<LoopEvent> {
     let direction = wheel_direction(&action);
     let mut effects = reduce(state, action);
-    coalesce_wheel_burst(rx, state, &mut effects, direction);
+    let pending = coalesce_wheel_burst(state, &mut effects, direction, poll_ready_terminal_event);
     dispatch_effects(ctx, state, effects);
+    pending
 }
 
-/// Applies up to [`MAX_WHEEL_STEPS_PER_FRAME`] queued same-direction wheel actions after the
-/// triggering one. The first queued non-wheel action is reduced as well so event ordering with
-/// other input is preserved; coalescing then stops for this frame.
+/// Non-blocking poll of `crossterm`'s shared internal event reader without touching
+/// `EventStream`'s background waker.
+fn poll_ready_terminal_event() -> Option<TerminalEvent> {
+    match crossterm::event::poll(Duration::ZERO) {
+        Ok(true) => Some(kerm_tui::map_terminal_event(Some(crossterm::event::read()))),
+        Ok(false) => None,
+        Err(err) => {
+            warn!(error = %err, "failed to poll ready terminal events during wheel coalesce");
+            None
+        }
+    }
+}
+
+/// Applies up to [`MAX_WHEEL_STEPS_PER_FRAME`] queued same-direction wheel events after the
+/// triggering one. Ignored events (such as `MouseEventKind::Moved`) are skipped; the first
+/// non-matching meaningful event is returned to run on the next loop iteration in order.
 fn coalesce_wheel_burst(
-    rx: &mut mpsc::Receiver<Action>,
     state: &mut AppState,
     effects: &mut Vec<Effect>,
     direction: Option<crossterm::event::MouseEventKind>,
-) {
-    let Some(direction) = direction else {
-        return;
-    };
-    for _ in 0..MAX_WHEEL_STEPS_PER_FRAME {
-        match rx.try_recv() {
-            Ok(Action::Mouse(mouse)) if mouse.kind == direction => {
+    mut next_ready: impl FnMut() -> Option<TerminalEvent>,
+) -> Option<LoopEvent> {
+    let direction = direction?;
+    let mut applied = 0;
+    for _ in 0..MAX_COALESCE_POLLS {
+        if applied >= MAX_WHEEL_STEPS_PER_FRAME {
+            break;
+        }
+        let Some(event) = next_ready() else {
+            break;
+        };
+        match event {
+            TerminalEvent::Mouse(mouse) if mouse.kind == direction => {
                 effects.extend(reduce(state, Action::Mouse(mouse)));
+                applied += 1;
             }
-            Ok(pending) => {
-                effects.extend(reduce(state, pending));
-                break;
-            }
-            Err(_) => break,
+            TerminalEvent::Ignore => {}
+            other => return Some(terminal_event_to_loop(other, state)),
         }
     }
+    None
 }
 
 async fn next_ui_event(
@@ -233,7 +267,11 @@ fn map_terminal_event(
     maybe_event: Option<std::io::Result<Event>>,
     state: &mut AppState,
 ) -> LoopEvent {
-    match kerm_tui::map_terminal_event(maybe_event) {
+    terminal_event_to_loop(kerm_tui::map_terminal_event(maybe_event), state)
+}
+
+fn terminal_event_to_loop(event: TerminalEvent, state: &mut AppState) -> LoopEvent {
+    match event {
         TerminalEvent::Key(key) => LoopEvent::Action(Action::Key(key)),
         TerminalEvent::Mouse(mouse) => LoopEvent::Action(Action::Mouse(mouse)),
         TerminalEvent::Paste(text) => LoopEvent::Action(Action::Paste(text)),

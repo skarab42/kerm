@@ -95,7 +95,11 @@ fn render_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState, thread: &T
 
     frame.render_widget(Clear, area);
     let window = visible_line_window(&cache.line_offsets, top_line, area.height);
-    let borrowed = borrow_lines(&cache.lines[window.start..window.end]);
+    let slice = cache
+        .lines
+        .get(window.start..window.end)
+        .unwrap_or_default();
+    let borrowed = borrow_lines(slice);
     let wrapped = Paragraph::new(borrowed)
         .wrap(Wrap { trim: false })
         .scroll((window.intra, 0));
