@@ -123,7 +123,7 @@ async fn background_tasks_route_401_unauthorized_to_auth_failed()
     let body = r#"{"result":"error","error":{"code":"not_authorized","description":"Expired"}}"#;
     let resp: &'static str = Box::leak(
         format!(
-            "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
         )
         .into_boxed_str(),
@@ -168,7 +168,7 @@ async fn rapid_post_refresh_burst_coalesces_to_at_most_two_requests()
     let body = r#"{"order":[],"posts":{},"next_post_id":"","prev_post_id":"","has_next":false}"#;
     let resp: &'static str = Box::leak(
         format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
         )
         .into_boxed_str(),
@@ -219,7 +219,7 @@ async fn overlapping_status_refreshes_run_trailing_second_request()
     let body = "[]";
     let resp: &'static str = Box::leak(
         format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
         )
         .into_boxed_str(),
@@ -286,7 +286,7 @@ fn collect_chat_line_tails_preserves_rendered_header_and_messages_inside_draw()
 #[tokio::test]
 async fn dispatch_effects_routes_thread_media_and_watch_channel()
 -> Result<(), Box<dyn std::error::Error>> {
-    let resp = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 18\r\n\r\nhello preview text";
+    let resp = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 18\r\nConnection: close\r\n\r\nhello preview text";
     let (url, _hits) = spawn_counting_http_server(resp, Duration::from_millis(0))?;
     let (tx, mut rx) = mpsc::channel(16);
     let (rt_cmd_tx, mut rt_cmd_rx) = mpsc::channel(4);

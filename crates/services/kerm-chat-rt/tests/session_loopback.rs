@@ -52,7 +52,7 @@ fn spawn_auth_server() -> Result<Url, std::io::Error> {
             let _ = stream.read(&mut buf);
             let body = r#"{"auth":"kchat-key:sig"}"#;
             let resp = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()
             );
             let _ = stream.write_all(resp.as_bytes());
@@ -259,11 +259,12 @@ fn spawn_toggleable_auth_server(fail_auth: Arc<AtomicBool>) -> Result<Url, std::
             let mut buf = [0_u8; 2048];
             let _ = stream.read(&mut buf);
             let resp = if fail_auth.load(Ordering::SeqCst) {
-                "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n".to_owned()
+                "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    .to_owned()
             } else {
                 let body = r#"{"auth":"kchat-key:sig"}"#;
                 format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                     body.len()
                 )
             };
@@ -635,11 +636,12 @@ fn spawn_transient_then_ok_auth_server(fail_count: usize) -> Result<Url, std::io
             let _ = stream.read(&mut buf);
             let idx = hits.fetch_add(1, Ordering::SeqCst);
             let resp = if idx < fail_count {
-                "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n".to_owned()
+                "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    .to_owned()
             } else {
                 let body = r#"{"auth":"kchat-key:sig"}"#;
                 format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                     body.len()
                 )
             };

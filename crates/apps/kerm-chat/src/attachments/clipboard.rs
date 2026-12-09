@@ -1,10 +1,10 @@
 //! OS-native clipboard image capture (returns raw PNG bytes without extra crate dependencies).
 
+use std::process::Command;
 #[cfg(any(target_os = "windows", target_os = "macos"))]
-use std::process::Stdio;
 use std::{
     path::PathBuf,
-    process::Command,
+    process::Stdio,
     sync::atomic::{AtomicU64, Ordering},
 };
 
@@ -17,6 +17,7 @@ use super::{MAX_ATTACHMENT_BYTES, PendingAttachment};
 const PNG_MAGIC: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
 
 /// Monotonic counter for unique temporary clipboard capture files.
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
 /// Reads an image from the OS clipboard and returns it as a PNG [`PendingAttachment`].
