@@ -341,3 +341,52 @@ fn assert_jingle_iq_acks(client_stanzas: &[String]) {
         );
     }
 }
+
+#[tokio::test]
+async fn sends_periodic_xep0199_keepalive_ping() -> Result<(), Box<dyn std::error::Error>> {
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+
+    let server = tokio::spawn(async move {
+        let mut ws = accept_mock_ws(listener).await?;
+        for (expected, replies) in HANDSHAKE_EXCHANGES {
+            let Some(Ok(Message::Text(txt))) = ws.next().await else {
+                return Err(format!("missing client stanza for {expected}"));
+            };
+            if !txt.contains(expected) {
+                return Err(format!("expected {expected}, got: {txt}"));
+            }
+            for reply in *replies {
+                ws.send(Message::Text((*reply).into()))
+                    .await
+                    .map_err(|e| format!("send reply failed: {e}"))?;
+            }
+        }
+        while let Some(Ok(Message::Text(txt))) = ws.next().await {
+            if txt.contains("urn:xmpp:ping") {
+                return Ok::<String, String>(txt.to_string());
+            }
+        }
+        Err("expected client keepalive ping IQ".to_owned())
+    });
+
+    let mut cfg =
+        MeetSessionConfig::production(RoomName::parse("demo")?, DisplayName::parse("Me")?);
+    cfg.ws_base = format!("ws://{addr}/xmpp-websocket");
+    cfg.xmpp_domain = "kmeet.test.local".to_owned();
+    cfg.muc_domain = "muc.test.local".to_owned();
+    cfg.focus_jid = "focus.test.local".to_owned();
+    cfg.keepalive_interval = Duration::from_millis(40);
+
+    let (ev_tx, _ev_rx) = mpsc::channel(16);
+    let (cmd_tx, cmd_rx) = mpsc::channel(4);
+    let client = tokio::spawn(run_session(cfg, ev_tx, cmd_rx));
+
+    let ping = timeout(Duration::from_secs(2), server).await???;
+    assert!(ping.contains("urn:xmpp:ping"), "unexpected stanza: {ping}");
+    assert!(ping.contains("to=\"kmeet.test.local\""));
+
+    let _ = cmd_tx.send(MeetCommand::Disconnect).await;
+    let _ = timeout(Duration::from_secs(2), client).await?;
+    Ok(())
+}

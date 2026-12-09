@@ -79,6 +79,8 @@ Server replies with `type="result"` and `ready="true"` (plus conference properti
 2. Room presence stanzas deliver participant list, `<nick>`, `<audiomuted>`, `<videomuted>`, `<jitsi_participant_raisedHand>`, and `<message type="groupchat">` delivers in-room text chat.
 3. Jicofo queries `<query xmlns="http://jabber.org/protocol/disco#info"/>`. Reply with supported Jingle/WebRTC features (`urn:xmpp:jingle:1`, `urn:xmpp:jingle:apps:rtp:1`, `urn:xmpp:jingle:apps:rtp:audio`, `urn:xmpp:jingle:apps:rtp:video`, `urn:xmpp:jingle:transports:ice-udp:1`, `urn:xmpp:jingle:apps:dtls:0`, `urn:ietf:rfc:5888`, `urn:ietf:rfc:5761`, `http://jitsi.org/tcc`, `http://jitsi.org/protocol/colibri`, `urn:xmpp:jingle:transports:dtls-sctp:1`).
 
+4. **Keepalive:** While joined, `kerm-meet-rt` sends periodic XEP-0199 ping IQs (`<ping xmlns="urn:xmpp:ping"/>`, default every 25 s) to prevent Prosody / WebSocket reverse-proxy idle resets.
+
 ---
 
 ## 3. Media Negotiation (Jingle → WebRTC / JVB)

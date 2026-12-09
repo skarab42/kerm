@@ -1,6 +1,10 @@
 //! Terminal session RAII lifecycle, Windows `AltGr` normalization, and VT100 render post-passes.
 
-use std::io::{Write, stdout};
+use std::{
+    io::{Write, stdout},
+    sync::Mutex,
+    thread::ThreadId,
+};
 
 use crossterm::{
     cursor::MoveTo,
@@ -20,9 +24,12 @@ use ratatui::{
     style::Color,
 };
 
+static ACTIVE_UI_THREAD: Mutex<Option<ThreadId>> = Mutex::new(None);
+
 /// RAII terminal session managing Ratatui raw/alternate screen, bracketed paste, and mouse capture.
 ///
-/// Automatically restores terminal state on drop, including during panic unwinds.
+/// Automatically restores terminal state on drop, including during UI-thread panic unwinds.
+/// Background-thread panics are logged via `tracing` without corrupting the active alternate screen.
 #[expect(
     missing_debug_implementations,
     reason = "wraps ratatui::DefaultTerminal which does not implement Debug"
@@ -35,7 +42,25 @@ impl TerminalSession {
     /// Enters raw mode, alternate screen, bracketed paste, and mouse capture.
     #[must_use]
     pub fn enter() -> Self {
+        let prev_hook = std::panic::take_hook();
         let terminal = ratatui::init();
+        if let Ok(mut guard) = ACTIVE_UI_THREAD.lock() {
+            *guard = Some(std::thread::current().id());
+        }
+        std::panic::set_hook(Box::new(move |info| {
+            let active_ui = ACTIVE_UI_THREAD.lock().ok().and_then(|g| *g);
+            match active_ui {
+                Some(ui_id) if ui_id == std::thread::current().id() => {
+                    let _ = execute!(stdout(), DisableMouseCapture, DisableBracketedPaste);
+                    ratatui::restore();
+                    prev_hook(info);
+                }
+                Some(_) => {
+                    tracing::error!(panic = %info, "background thread panicked while TUI was active");
+                }
+                None => prev_hook(info),
+            }
+        }));
         let _ = execute!(stdout(), EnableBracketedPaste, EnableMouseCapture);
         Self { terminal }
     }
@@ -48,6 +73,9 @@ impl TerminalSession {
 
 impl Drop for TerminalSession {
     fn drop(&mut self) {
+        if let Ok(mut guard) = ACTIVE_UI_THREAD.lock() {
+            *guard = None;
+        }
         let _ = execute!(stdout(), DisableMouseCapture, DisableBracketedPaste);
         ratatui::restore();
     }

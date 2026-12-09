@@ -2116,6 +2116,7 @@ version = "0.1.0"
 dependencies = [
  "futures-util",
  "quick-xml",
+ "rustls",
  "thiserror 2.0.21",
  "tokio",
  "tokio-tungstenite",
@@ -2136,6 +2137,7 @@ dependencies = [
  "serde",
  "sys-locale",
  "time",
+ "tracing",
  "tracing-appender",
  "tracing-subscriber",
  "unicode-segmentation",

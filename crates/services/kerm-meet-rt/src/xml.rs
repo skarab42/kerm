@@ -156,6 +156,16 @@ pub fn build_disco_info_result(to: &str, id: &str) -> String {
     out
 }
 
+/// Builds an XEP-0199 client keepalive ping IQ (`<iq type="get"><ping xmlns="urn:xmpp:ping"/></iq>`).
+#[must_use]
+pub fn build_ping_iq(id: &str, to: &str) -> String {
+    let id = escape(id);
+    let to = escape(to);
+    format!(
+        r#"<iq id="{id}" to="{to}" type="get" xmlns="jabber:client"><ping xmlns="urn:xmpp:ping"/></iq>"#
+    )
+}
+
 /// Builds an XEP-0199 ping result IQ (`<iq type="result"/>`).
 #[must_use]
 pub fn build_ping_result(to: &str, id: &str) -> String {

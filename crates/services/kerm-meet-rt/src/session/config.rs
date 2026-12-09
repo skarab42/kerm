@@ -8,6 +8,7 @@ use crate::{
 };
 
 const DEFAULT_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
+const DEFAULT_KEEPALIVE_INTERVAL: Duration = Duration::from_secs(25);
 
 /// Configuration for [`crate::run_session`].
 ///
@@ -32,6 +33,8 @@ pub struct MeetSessionConfig {
     pub jwt: Option<String>,
     /// Handshake timeout per step.
     pub handshake_timeout: Duration,
+    /// Interval between client-initiated XEP-0199 keepalive pings.
+    pub keepalive_interval: Duration,
 }
 
 impl fmt::Debug for MeetSessionConfig {
@@ -46,6 +49,7 @@ impl fmt::Debug for MeetSessionConfig {
             .field("endpoint_id", &self.endpoint_id)
             .field("jwt", &self.jwt.as_ref().map(|_| "[REDACTED]"))
             .field("handshake_timeout", &self.handshake_timeout)
+            .field("keepalive_interval", &self.keepalive_interval)
             .finish()
     }
 }
@@ -64,6 +68,7 @@ impl MeetSessionConfig {
             endpoint_id: EndpointId::generate(),
             jwt: None,
             handshake_timeout: DEFAULT_HANDSHAKE_TIMEOUT,
+            keepalive_interval: DEFAULT_KEEPALIVE_INTERVAL,
         }
     }
 

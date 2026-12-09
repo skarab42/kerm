@@ -21,7 +21,7 @@ use crate::{
     xml::{
         IncomingStanza, LocalPresence, build_disco_info_result, build_groupchat_message,
         build_iq_result, build_jingle_session_accept, build_muc_leave, build_muc_presence,
-        build_ping_result, build_stream_close, parse_stanza,
+        build_ping_iq, build_ping_result, build_stream_close, parse_stanza,
     },
 };
 
@@ -59,6 +59,7 @@ async fn connect_and_run(
     event_tx: &mpsc::Sender<MeetEvent>,
     cmd_rx: &mut mpsc::Receiver<MeetCommand>,
 ) -> Result<(), MeetRtError> {
+    ensure_rustls_provider();
     let url = build_xmpp_ws_url(&config.ws_base, &config.room, config.jwt.as_deref())?;
     let uri = url
         .as_str()
@@ -104,34 +105,69 @@ async fn pump_loop(
     cmd_rx: &mut mpsc::Receiver<MeetCommand>,
     state: &mut SessionState,
 ) -> Result<(), MeetRtError> {
+    let mut keepalive = tokio::time::interval(config.keepalive_interval);
+    keepalive.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    keepalive.tick().await;
+    let mut ping_seq: u64 = 0;
+
     loop {
         tokio::select! {
             maybe_cmd = cmd_rx.recv() => {
-                match maybe_cmd {
-                    Some(MeetCommand::Disconnect) | None => {
-                        let _ = send_text(ws, &build_muc_leave(&config.room_jid(), config.endpoint_id.as_str())).await;
-                        let _ = send_text(ws, build_stream_close()).await;
-                        let _ = ws.close(None).await;
-                        return Ok(());
-                    }
-                    Some(cmd) => handle_command(ws, config, state, cmd).await?,
+                if !handle_cmd_or_disconnect(ws, config, state, maybe_cmd).await? {
+                    return Ok(());
                 }
             }
+            _ = keepalive.tick() => {
+                ping_seq = ping_seq.wrapping_add(1);
+                let iq = build_ping_iq(&format!("ping_{ping_seq}"), &config.xmpp_domain);
+                send_text(ws, &iq).await?;
+            }
             maybe_msg = ws.next() => {
-                match maybe_msg {
-                    Some(Ok(Message::Text(text))) => {
-                        handle_stanza(ws, event_tx, state, &text).await?;
-                    }
-                    Some(Ok(Message::Ping(payload))) => {
-                        let _ = ws.send(Message::Pong(payload)).await;
-                    }
-                    Some(Ok(Message::Close(_))) | None => return Ok(()),
-                    Some(Err(err)) => return Err(MeetRtError::WebSocket(err.to_string())),
-                    Some(Ok(_)) => {}
+                if !handle_ws_message(ws, event_tx, state, maybe_msg).await? {
+                    return Ok(());
                 }
             }
         }
     }
+}
+
+async fn handle_cmd_or_disconnect(
+    ws: &mut WsStream,
+    config: &MeetSessionConfig,
+    state: &mut SessionState,
+    maybe_cmd: Option<MeetCommand>,
+) -> Result<bool, MeetRtError> {
+    match maybe_cmd {
+        Some(MeetCommand::Disconnect) | None => {
+            let leave = build_muc_leave(&config.room_jid(), config.endpoint_id.as_str());
+            let _ = send_text(ws, &leave).await;
+            let _ = send_text(ws, build_stream_close()).await;
+            let _ = ws.close(None).await;
+            Ok(false)
+        }
+        Some(cmd) => {
+            handle_command(ws, config, state, cmd).await?;
+            Ok(true)
+        }
+    }
+}
+
+async fn handle_ws_message(
+    ws: &mut WsStream,
+    event_tx: &mpsc::Sender<MeetEvent>,
+    state: &mut SessionState,
+    maybe_msg: Option<Result<Message, tokio_tungstenite::tungstenite::Error>>,
+) -> Result<bool, MeetRtError> {
+    match maybe_msg {
+        Some(Ok(Message::Text(text))) => handle_stanza(ws, event_tx, state, &text).await?,
+        Some(Ok(Message::Ping(payload))) => {
+            let _ = ws.send(Message::Pong(payload)).await;
+        }
+        Some(Ok(Message::Close(_))) | None => return Ok(false),
+        Some(Err(err)) => return Err(MeetRtError::WebSocket(err.to_string())),
+        Some(Ok(_)) => {}
+    }
+    Ok(true)
 }
 
 async fn handle_command(
@@ -328,4 +364,24 @@ pub(super) async fn send_text(ws: &mut WsStream, xml: &str) -> Result<(), MeetRt
     ws.send(Message::Text(xml.to_owned().into()))
         .await
         .map_err(|err| MeetRtError::WebSocket(err.to_string()))
+}
+
+fn ensure_rustls_provider() {
+    #[expect(
+        deprecated,
+        reason = "ring provider avoids aws-lc-rs C/NASM build requirements on Windows MSVC"
+    )]
+    let _ = rustls::crypto::ring::default_provider().install_default();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ensure_rustls_provider;
+
+    #[test]
+    fn installs_default_rustls_crypto_provider_idempotently() {
+        ensure_rustls_provider();
+        ensure_rustls_provider();
+        assert!(rustls::crypto::CryptoProvider::get_default().is_some());
+    }
 }
