@@ -37,7 +37,7 @@ pub struct AuthConfig {
 /// Shared `[ui]` section in `<config_dir>/kerm/config.toml`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UiConfig {
-    /// Selected UI theme preset name (e.g. `"charm"`, `"tokyo"`, `"retro"`, `"light"`).
+    /// Selected UI theme preset name (e.g. `"charm"`, `"tokyo"`, `"laurent"`, `"light"`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme: Option<String>,
     /// Optional preferred UI locale (`"en"` or `"fr"`).
@@ -203,7 +203,7 @@ backend = "auto"
         assert_eq!(auth.backend, AuthBackend::Auto);
 
         let ui = UiConfig {
-            theme: Some("retro".to_owned()),
+            theme: Some("laurent".to_owned()),
             lang: Some("fr".to_owned()),
         };
         let encoded = toml::to_string_pretty(&ui).unwrap_or_default();

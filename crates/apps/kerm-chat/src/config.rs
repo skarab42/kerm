@@ -206,7 +206,7 @@ mod tests {
             paths: paths.clone(),
         };
         let cfg = UserConfig {
-            theme: ThemePreset::Retro,
+            theme: ThemePreset::Laurent,
             lang: Some("fr".to_owned()),
             auth: AuthConfig {
                 backend: AuthBackend::Env,

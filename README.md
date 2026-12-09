@@ -10,6 +10,8 @@
 >
 > **Full disclosure:** This project is **100% vibe-coded** with AI coding agents — supervised (and lovingly tortured) by a human with a mildly unhealthy obsession for clean code, refactors, zero-panic Rust, strict Clippy thresholds, and `cargo-deny`.
 
+https://github.com/user-attachments/assets/40011c80-fc61-47ee-a0c0-0d8af45a20a8
+
 ## The Suite
 
 ### Shipping Today

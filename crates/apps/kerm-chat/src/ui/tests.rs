@@ -125,7 +125,7 @@ fn help_and_quick_switcher_modals_render_cleanly_on_80x24() -> Result<(), Box<dy
     let theme_out = render_to_string(&state, 80, 24)?;
     assert!(theme_out.contains("charm"));
     assert!(theme_out.contains("tokyo"));
-    assert!(theme_out.contains("retro"));
+    assert!(theme_out.contains("laurent"));
 
     state.overlay = Overlay::StatusPicker(crate::state::StatusPickerState::open(None));
     let status_out = render_to_string(&state, 80, 24)?;

@@ -690,7 +690,7 @@ fn theme_picker_previews_live_reverts_on_cancel_and_persists_on_apply()
     assert_eq!(state.overlay, Overlay::None);
     assert_eq!(state.theme_preset, ThemePreset::Charm);
 
-    // Reopen, click directly on Retro (row index 2), applies & persists
+    // Reopen, click directly on Laurent (row index 2), applies & persists
     type_and_enter(&mut state, "/theme");
     state.layout.set(crate::state::LayoutRegions {
         overlay_modal: Rect::new(15, 6, 50, 10),
@@ -707,8 +707,8 @@ fn theme_picker_previews_live_reverts_on_cancel_and_persists_on_apply()
         }),
     );
     assert_eq!(state.overlay, Overlay::None);
-    assert_eq!(state.theme_preset, ThemePreset::Retro);
-    assert_eq!(effects, vec![Effect::SaveTheme(ThemePreset::Retro)]);
+    assert_eq!(state.theme_preset, ThemePreset::Laurent);
+    assert_eq!(effects, vec![Effect::SaveTheme(ThemePreset::Laurent)]);
     Ok(())
 }
 

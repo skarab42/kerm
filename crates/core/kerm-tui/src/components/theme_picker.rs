@@ -129,7 +129,7 @@ pub fn render_theme_picker_modal(
     theme: &Theme,
 ) -> ThemePickerLayout {
     let modal_height = u16::try_from(ThemePreset::ALL.len().saturating_add(6)).unwrap_or(10);
-    let modal = render_modal_frame(frame, area, (50, modal_height), labels.title, theme);
+    let modal = render_modal_frame(frame, area, (54, modal_height), labels.title, theme);
 
     let chunks = Layout::default()
         .direction(Direction::Vertical)

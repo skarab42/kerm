@@ -1,4 +1,4 @@
-//! Semantic UI theme definitions (`charm`, `tokyo`, `retro`, `light`) and `NO_COLOR` support.
+//! Semantic UI theme definitions (`charm`, `tokyo`, `laurent`, `light`) and `NO_COLOR` support.
 //!
 //! Widgets must consume [`Theme`] tokens rather than hardcoding terminal colors.
 
@@ -15,17 +15,17 @@ pub enum ThemePreset {
     Charm,
     /// Tokyo Night-inspired palette (indigo, cyan, peach, soft rose).
     Tokyo,
-    /// Classic Nintendo-inspired retro palette (warm cream, beige, taupe, burgundy).
-    Retro,
+    /// Warm vintage palette (cream, beige, taupe, burgundy, olive).
+    Laurent,
     /// High-contrast daylight palette tuned for light terminal backgrounds.
     Light,
 }
 
 impl ThemePreset {
     /// Canonical list of all built-in theme presets.
-    pub const ALL: &[Self] = &[Self::Charm, Self::Tokyo, Self::Retro, Self::Light];
+    pub const ALL: &[Self] = &[Self::Charm, Self::Tokyo, Self::Laurent, Self::Light];
 
-    /// Parses a preset name case-insensitively (`charm`, `tokyo`, `retro`, `light`).
+    /// Parses a preset name case-insensitively (`charm`, `tokyo`, `laurent`, `light`).
     #[must_use]
     pub fn parse_name(raw: &str) -> Option<Self> {
         let needle = raw.trim();
@@ -51,7 +51,7 @@ impl ThemePreset {
         match self {
             Self::Charm => "charm",
             Self::Tokyo => "tokyo",
-            Self::Retro => "retro",
+            Self::Laurent => "laurent",
             Self::Light => "light",
         }
     }
@@ -124,7 +124,7 @@ impl Theme {
         match preset {
             ThemePreset::Charm => Self::charm(),
             ThemePreset::Tokyo => Self::tokyo(),
-            ThemePreset::Retro => Self::retro(),
+            ThemePreset::Laurent => Self::laurent(),
             ThemePreset::Light => Self::light(),
         }
     }
@@ -217,7 +217,7 @@ impl Theme {
         }
     }
 
-    const fn retro() -> Self {
+    const fn laurent() -> Self {
         Self {
             monochrome: false,
             accent: Color::Rgb(235, 224, 198),
@@ -352,11 +352,11 @@ mod tests {
     fn all_presets_construct_distinct_accents_and_adaptive_text() {
         let charm = Theme::from_preset(ThemePreset::Charm);
         let tokyo = Theme::from_preset(ThemePreset::Tokyo);
-        let retro = Theme::from_preset(ThemePreset::Retro);
+        let laurent = Theme::from_preset(ThemePreset::Laurent);
         let light = Theme::from_preset(ThemePreset::Light);
         assert_ne!(charm.accent, tokyo.accent);
-        assert_ne!(tokyo.accent, retro.accent);
-        assert_ne!(retro.accent, light.accent);
+        assert_ne!(tokyo.accent, laurent.accent);
+        assert_ne!(laurent.accent, light.accent);
         assert_ne!(charm.accent, light.accent);
         for preset in ThemePreset::ALL {
             let theme = Theme::from_preset(*preset);

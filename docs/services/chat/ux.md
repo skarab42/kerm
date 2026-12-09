@@ -12,7 +12,7 @@
   - Built-in presets selectable via `--theme <name>` or interactive `/theme` modal (persisted in `config.toml`):
     - `charm` *(default)*: Adaptive terminal background with soft lavender, cyan, mint, and coral accents.
     - `tokyo`: Tokyo Night-inspired palette (indigo, ice cyan, sage, rose).
-    - `retro`: Classic Nintendo-inspired palette (warm cream/beige/taupe + Famicom burgundy and Game Boy olive).
+    - `laurent`: Warm vintage palette (warm cream/beige/taupe + burgundy and olive).
     - `light`: High-contrast daylight palette tuned for light terminal backgrounds.
   - **`NO_COLOR` support:** Honors a non-empty `NO_COLOR` environment variable (`https://no-color.org/`) with a monochrome theme (`Color::Reset` + `REVERSED`/`BOLD`/`DIM` modifiers).
   - Custom `.toml` user theme files planned in M4.
@@ -68,7 +68,7 @@ Typed directly in the bottom composer:
 | `/attach <path\|clipboard>` | Alias `/upload`. Queue a local file or OS clipboard PNG image on the composer (drag & drop onto the terminal also attaches automatically). |
 | `/ws [name]` | Open the interactive workspace picker or switch directly to workspace `<name>` (persisted to `config.toml`). |
 | `/status [online\|away\|dnd\|offline\|:emoji: text\|custom text\|clear]` | Open the interactive status picker (with `[x]` to clear custom status), set presence, or set/clear a custom emoji + text status. |
-| `/theme [charm\|tokyo\|retro\|light]` | Open the live-preview theme picker (revert on `Esc`) or switch theme directly (persisted to `config.toml`). |
+| `/theme [charm\|tokyo\|laurent\|light]` | Open the live-preview theme picker (revert on `Esc`) or switch theme directly (persisted to `config.toml`). |
 | `/clear` | Clear local scrollback view (does not delete server messages). |
 | `/help` / `/?` | Show keybindings and available commands in a centered modal overlay. |
 | `/quit` / `/q` | Cleanly disconnect Pusher, restore terminal, and exit. |
@@ -128,7 +128,7 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
 - **Optional CLI flags (`clap`):**
   - *Override & persist into `config.toml`:*
     - `--workspace <subdomain>`: Pre-select initial workspace.
-    - `--theme <charm|tokyo|retro|light>`: Select built-in UI theme (default `charm`).
+    - `--theme <charm|tokyo|laurent|light>`: Select built-in UI theme (default `charm`).
     - `--lang <en|fr>`: Override auto-detected OS UI language (defaults to OS locale via `sys-locale`, fallback `en`).
   - *Session-only (not persisted):*
     - `--log-file <path>`: Override debug log path (defaults to `<data_dir>/kerm-chat.log` in the OS local data directory).
