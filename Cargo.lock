@@ -2095,6 +2095,7 @@ name = "kerm-meet-media"
 version = "0.1.0"
 dependencies = [
  "cpal",
+ "futures-util",
  "kerm-meet-rt",
  "opus1",
  "rustls",
@@ -2104,6 +2105,7 @@ dependencies = [
  "str0m",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-tungstenite",
  "tracing",
  "turn-client-rustls",
  "vp8-decoder",
@@ -2117,6 +2119,7 @@ dependencies = [
  "futures-util",
  "quick-xml",
  "rustls",
+ "serde_json",
  "thiserror 2.0.21",
  "tokio",
  "tokio-tungstenite",

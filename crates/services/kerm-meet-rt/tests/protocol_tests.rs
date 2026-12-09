@@ -293,6 +293,9 @@ fn round_trips_escaped_groupchat_and_presence_stanzas() {
         "to=\"room@muc.kmeet.infomaniak.com/kerm1234\"",
         "from=\"room@muc.kmeet.infomaniak.com/kerm1234\"",
     );
+    assert!(
+        built_presence.contains("<jitsi_participant_codecList>vp8</jitsi_participant_codecList>")
+    );
     let parsed_built = parse_stanza(&built_presence);
     assert!(matches!(parsed_built, IncomingStanza::Presence(_)));
     if let IncomingStanza::Presence(stanza) = parsed_built {
@@ -300,5 +303,85 @@ fn round_trips_escaped_groupchat_and_presence_stanzas() {
             stanza.nick.as_deref(),
             Some("Alice <dev> & \"friends\" 'ok'")
         );
+    }
+    assert!(
+        built_presence.contains("<jitsi_participant_codecList>vp8</jitsi_participant_codecList>")
+    );
+}
+
+#[test]
+fn parses_jitsi_source_info_json_in_muc_presence() {
+    let xml = r#"<presence from="room@muc.kmeet.infomaniak.com/c4f6b7e3">
+        <nick xmlns="http://jabber.org/protocol/nick">skarab</nick>
+        <SourceInfo>{"c4f6b7e3-a0":{"muted":true},"c4f6b7e3-v0":{"muted":false,"videoType":"camera"}}</SourceInfo>
+    </presence>"#;
+    let parsed = parse_stanza(xml);
+    assert!(matches!(parsed, IncomingStanza::Presence(_)));
+    if let IncomingStanza::Presence(stanza) = parsed {
+        assert_eq!(stanza.nick.as_deref(), Some("skarab"));
+        assert_eq!(stanza.audio_muted, Some(true));
+        assert_eq!(stanza.video_muted, Some(false));
+    }
+}
+
+#[test]
+fn parses_colibri_websocket_url_from_jingle_transport() {
+    let xml = r#"<iq from="room@muc.kmeet.infomaniak.com/focus" id="j1" type="set">
+        <jingle action="session-initiate" initiator="room@muc.kmeet.infomaniak.com/focus" sid="sid-ws" xmlns="urn:xmpp:jingle:1">
+            <content creator="initiator" name="audio">
+                <description media="audio" xmlns="urn:xmpp:jingle:apps:rtp:1"/>
+                <transport ufrag="u1" pwd="p1" xmlns="urn:xmpp:jingle:transports:ice-udp:1">
+                    <web-socket xmlns="http://jitsi.org/protocol/colibri" url="wss://kmeet.infomaniak.com/colibri-ws/node1/abc"/>
+                </transport>
+            </content>
+        </jingle>
+    </iq>"#;
+    let parsed = parse_stanza(xml);
+    assert!(matches!(parsed, IncomingStanza::JingleOffer(_)));
+    if let IncomingStanza::JingleOffer(offer) = parsed {
+        assert_eq!(
+            offer.colibri_ws_url(),
+            Some("wss://kmeet.infomaniak.com/colibri-ws/node1/abc")
+        );
+    }
+}
+
+#[test]
+fn parses_jitsi_json_encoded_sources_in_session_initiate_and_source_add() {
+    let offer_xml = r#"<iq from="room@muc.kmeet.infomaniak.com/focus" id="j2" type="set">
+        <jingle action="session-initiate" initiator="room@muc.kmeet.infomaniak.com/focus" sid="sid-js" xmlns="urn:xmpp:jingle:1">
+            <content creator="initiator" name="audio"><description media="audio" xmlns="urn:xmpp:jingle:apps:rtp:1"/></content>
+            <content creator="initiator" name="video"><description media="video" xmlns="urn:xmpp:jingle:apps:rtp:1"/></content>
+            <json-message xmlns="http://jitsi.org/jitmeet">{&quot;sources&quot;:{&quot;jvb&quot;:[[{&quot;s&quot;:74484605,&quot;n&quot;:&quot;jvb-v0&quot;,&quot;m&quot;:&quot;mixedmslabel mixedlabelvideo0&quot;}],[],[{&quot;s&quot;:2382831046,&quot;n&quot;:&quot;jvb-a0&quot;,&quot;m&quot;:&quot;mixedmslabel mixedlabelaudio0&quot;}]]}}</json-message>
+        </jingle>
+    </iq>"#;
+    let parsed_offer = parse_stanza(offer_xml);
+    assert!(matches!(parsed_offer, IncomingStanza::JingleOffer(_)));
+    if let IncomingStanza::JingleOffer(offer) = parsed_offer {
+        let video = offer.contents.iter().find(|c| c.media == "video");
+        let audio = offer.contents.iter().find(|c| c.media == "audio");
+        assert_eq!(video.map(|c| c.sources[0].ssrc), Some(74_484_605));
+        assert_eq!(
+            video.and_then(|c| c.sources[0].endpoint_id.as_deref()),
+            Some("jvb")
+        );
+        assert_eq!(audio.map(|c| c.sources[0].ssrc), Some(2_382_831_046));
+    }
+
+    let add_xml = r#"<iq from="room@muc.kmeet.infomaniak.com/focus" id="j3" type="set">
+        <jingle action="source-add" sid="sid-js" xmlns="urn:xmpp:jingle:1">
+            <json-message xmlns="http://jitsi.org/jitmeet">{&quot;sources&quot;:{&quot;1e323a79&quot;:[[{&quot;s&quot;:2037715835,&quot;n&quot;:&quot;1e323a79-v0&quot;,&quot;m&quot;:&quot;1e323a79-video-0-1 track1&quot;}],[],[{&quot;s&quot;:380007102,&quot;n&quot;:&quot;1e323a79-a0&quot;,&quot;m&quot;:&quot;1e323a79-audio-0-1 track2&quot;}]]}}</json-message>
+        </jingle>
+    </iq>"#;
+    let parsed_add = parse_stanza(add_xml);
+    assert!(matches!(parsed_add, IncomingStanza::JingleSourceAdd { .. }));
+    if let IncomingStanza::JingleSourceAdd { update, .. } = parsed_add {
+        let v: Vec<_> = update.video_sources().collect();
+        let a: Vec<_> = update.audio_sources().collect();
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0].ssrc, 2_037_715_835);
+        assert_eq!(v[0].endpoint_id.as_deref(), Some("1e323a79"));
+        assert_eq!(a.len(), 1);
+        assert_eq!(a[0].ssrc, 380_007_102);
     }
 }

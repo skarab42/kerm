@@ -3,6 +3,7 @@
 use std::{collections::HashMap, sync::mpsc as std_mpsc, time::Instant};
 
 use tokio::sync::mpsc;
+use tracing::{info, warn};
 
 use super::{DecodedVideoFrame, EncodedVideoFrame, VideoTrackOutput, Vp8VideoTrack};
 use crate::types::VoiceEvent;
@@ -55,10 +56,12 @@ fn run_worker_loop(
     pli_tx: &mpsc::UnboundedSender<u32>,
 ) {
     let mut decoders: HashMap<u32, Vp8VideoTrack> = HashMap::new();
+    let mut logged_first: std::collections::HashSet<u32> = std::collections::HashSet::new();
     while let Ok(cmd) = cmd_rx.recv() {
         match cmd {
             WorkerCmd::RemoveSsrc(ssrc) => {
                 decoders.remove(&ssrc);
+                logged_first.remove(&ssrc);
             }
             WorkerCmd::Decode(enc) => {
                 if !decoders.contains_key(&enc.ssrc) && decoders.len() >= MAX_DECODER_TRACKS {
@@ -72,6 +75,15 @@ fn run_worker_loop(
                         height,
                         rgba,
                     } => {
+                        if logged_first.insert(enc.ssrc) {
+                            info!(
+                                ssrc = enc.ssrc,
+                                endpoint_id = %enc.endpoint_id,
+                                width,
+                                height,
+                                "decoded first remote VP8 video frame"
+                            );
+                        }
                         let _ = event_tx.try_send(VoiceEvent::VideoFrame(DecodedVideoFrame {
                             endpoint_id: enc.endpoint_id,
                             width,
@@ -80,6 +92,11 @@ fn run_worker_loop(
                         }));
                     }
                     VideoTrackOutput::RequestKeyframe => {
+                        warn!(
+                            ssrc = enc.ssrc,
+                            endpoint_id = %enc.endpoint_id,
+                            "VP8 decode error — requesting keyframe (PLI)"
+                        );
                         let _ = pli_tx.send(enc.ssrc);
                     }
                     VideoTrackOutput::None => {}

@@ -12,23 +12,28 @@ use std::{
 use kerm_meet_rt::{JingleAnswer, JingleOffer};
 use str0m::{
     Candidate, Event, IceConnectionState, Input, Output, Rtc, RtcConfig,
-    channel::ChannelId,
+    channel::{ChannelConfig, ChannelId},
     media::{MediaKind, Mid, Pt},
     net::{Protocol, Receive},
-    rtp::{ExtensionValues, RtpWrite, SeqNo},
 };
 
 use crate::{
-    codec::{OpusDecoder, OpusEncoder, decay_vu, rms_vu_level, vu_to_rfc6464_dbov},
+    codec::{OpusDecoder, OpusEncoder, decay_vu},
     colibri::VideoConstraints,
     error::MeetMediaError,
     jingle_sdp::{jingle_offer_to_sdp, sdp_answer_to_jingle},
-    types::{AudioLevelSnapshot, OPUS_FRAME_SAMPLES, VoiceState},
+    types::{AudioLevelSnapshot, VoiceState},
     video::{EncodedVideoFrame, Vp8RtpTrack},
 };
 
 const VU_FLOOR: f32 = 0.02;
-const OPUS_FRAME_SAMPLES_U32: u32 = 960;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ColibriChannel {
+    Disabled,
+    PendingOpen,
+    Open(ChannelId),
+}
 
 /// Pure Sans-IO `WebRTC` audio session wrapping `str0m::Rtc`, Opus codec, and per-peer VU state.
 pub struct VoicePeer {
@@ -49,7 +54,7 @@ pub struct VoicePeer {
     connected: bool,
     relayed: bool,
     relay_addr: Option<SocketAddr>,
-    colibri_channel: Option<ChannelId>,
+    colibri_channel: ColibriChannel,
     video_constraints: VideoConstraints,
     last_now: Instant,
 }
@@ -123,6 +128,10 @@ impl VoicePeer {
         }
 
         let sdp_offer = jingle_offer_to_sdp(offer)?;
+        if offer.contents.iter().any(|c| c.transport.sctpmap.is_some()) {
+            // JVB runs as DTLS client (when we answer passive) AND SCTP server, so start SCTP as client.
+            rtc.direct_api().start_sctp(true);
+        }
         let sdp_answer = rtc
             .sdp_api()
             .accept_offer(sdp_offer)
@@ -132,6 +141,9 @@ impl VoicePeer {
         let mut peer = Self::from_rtc(rtc, None, initial_muted)?;
         peer.relay_addr = relay_addr;
         peer.last_now = now;
+        if offer.contents.iter().any(|c| c.transport.sctpmap.is_some()) {
+            peer.colibri_channel = ColibriChannel::PendingOpen;
+        }
         peer.register_offer_sources(offer);
         peer.register_offer_video_sources(offer);
         Ok((peer, jingle_answer))
@@ -164,12 +176,17 @@ impl VoicePeer {
             connected: false,
             relayed: false,
             relay_addr: None,
-            colibri_channel: None,
+            colibri_channel: ColibriChannel::Disabled,
             video_constraints: VideoConstraints::default(),
             last_now: Instant::now(),
         };
         peer.refresh_audio_track();
         Ok(peer)
+    }
+
+    /// Marks SCTP as offered so `VoicePeer` opens `"JVB data channel"` on connect (used in tests).
+    pub const fn enable_client_colibri_channel(&mut self) {
+        self.colibri_channel = ColibriChannel::PendingOpen;
     }
 
     /// Sets local microphone mute state.
@@ -195,55 +212,37 @@ impl VoicePeer {
         now: Instant,
     ) {
         self.last_now = now;
-        if let Ok(recv) = Receive::new(Protocol::Udp, source, destination, data) {
-            let _ = self.rtc.handle_input(Input::Receive(now, recv));
+        match Receive::new(Protocol::Udp, source, destination, data) {
+            Ok(recv) => {
+                if let Err(err) = self.rtc.handle_input(Input::Receive(now, recv)) {
+                    tracing::warn!(error = %err, "str0m handle_input(Receive) failed");
+                }
+            }
+            Err(err) => {
+                tracing::debug!(error = %err, "ignoring malformed UDP packet for str0m");
+            }
         }
     }
 
     /// Advances `str0m` internal timers.
     pub fn handle_timeout(&mut self, now: Instant) {
         self.last_now = now;
-        let _ = self.rtc.handle_input(Input::Timeout(now));
-    }
-
-    /// Encodes and writes one 20 ms mono 48 kHz frame to the negotiated Opus audio track.
-    pub fn send_pcm_frame(&mut self, pcm: &[f32], now: Instant) {
-        if self.muted || !self.connected || pcm.len() != OPUS_FRAME_SAMPLES {
-            if self.muted {
-                self.local_level = 0.0;
-            }
-            return;
-        }
-        let level = rms_vu_level(pcm);
-        self.local_level = level;
-
-        let (Some(mid), Some(pt)) = (self.audio_mid, self.opus_pt) else {
-            return;
-        };
-        let Ok(packet) = self.encoder.encode_frame(pcm) else {
-            return;
-        };
-        let seq_no = SeqNo::from(self.tx_seq_no);
-        self.tx_seq_no = self.tx_seq_no.wrapping_add(1);
-        let rtp_ts = self.rtp_timestamp;
-        self.rtp_timestamp = self.rtp_timestamp.wrapping_add(OPUS_FRAME_SAMPLES_U32);
-
-        if let Some(stream) = self.rtc.direct_api().stream_tx_by_mid(mid, None) {
-            let dbov = vu_to_rfc6464_dbov(level);
-            let ext_vals = ExtensionValues {
-                audio_level: Some(-dbov),
-                voice_activity: Some(level > VU_FLOOR),
-                ..Default::default()
-            };
-            let write = RtpWrite::new(pt, seq_no, rtp_ts, now, packet).ext_vals(ext_vals);
-            stream.write_rtp(write);
+        if let Err(err) = self.rtc.handle_input(Input::Timeout(now)) {
+            tracing::warn!(error = %err, "str0m handle_input(Timeout) failed");
         }
     }
 
     /// Polls one output step from `str0m` until [`PeerOutput::Timeout`] is reached.
     pub fn poll_step(&mut self) -> Option<PeerOutput> {
         loop {
-            match self.rtc.poll_output().ok()? {
+            let output = match self.rtc.poll_output() {
+                Ok(out) => out,
+                Err(err) => {
+                    tracing::warn!(error = %err, "str0m poll_output failed");
+                    return None;
+                }
+            };
+            match output {
                 Output::Transmit(tx) => {
                     if self.relay_addr == Some(tx.source) {
                         self.relayed = true;
@@ -287,6 +286,14 @@ impl VoicePeer {
             Event::Connected => {
                 self.connected = true;
                 self.refresh_audio_track();
+                if self.colibri_channel == ColibriChannel::PendingOpen {
+                    let cfg = ChannelConfig {
+                        label: "JVB data channel".to_owned(),
+                        protocol: "http://jitsi.org/protocols/colibri".to_owned(),
+                        ..Default::default()
+                    };
+                    let _ = self.rtc.direct_api().create_data_channel(cfg);
+                }
                 Some(PeerOutput::StateChanged(VoiceState::Connected {
                     relayed: self.relayed,
                 }))

@@ -70,13 +70,14 @@ pub enum ColibriEvent {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ReceiverVideoConstraintsWire<'a> {
+struct ReceiverVideoConstraintsWire {
     colibri_class: &'static str,
     last_n: i32,
-    on_stage_endpoints: &'a [String],
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    on_stage_sources: Vec<String>,
     default_constraints: MaxHeightWire,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    constraints: BTreeMap<&'a str, MaxHeightWire>,
+    constraints: BTreeMap<String, MaxHeightWire>,
 }
 
 #[derive(Serialize)]
@@ -97,22 +98,22 @@ struct ColibriEnvelope {
 /// Serializes [`VideoConstraints`] into a JVB `ReceiverVideoConstraints` JSON message.
 #[must_use]
 pub fn encode_receiver_video_constraints(constraints: &VideoConstraints) -> String {
-    let mut per_endpoint = BTreeMap::new();
-    let on_stage: &[String] = if constraints.max_height == 0 {
-        &[]
-    } else {
+    let mut per_source = BTreeMap::new();
+    let mut on_stage_sources = Vec::new();
+    if constraints.max_height > 0 {
         for ep in &constraints.on_stage_endpoints {
             if !ep.is_empty() {
-                per_endpoint.insert(
-                    ep.as_str(),
+                let source_name = format!("{ep}-v0");
+                per_source.insert(
+                    source_name.clone(),
                     MaxHeightWire {
                         max_height: constraints.max_height,
                     },
                 );
+                on_stage_sources.push(source_name);
             }
         }
-        &constraints.on_stage_endpoints
-    };
+    }
     let wire = ReceiverVideoConstraintsWire {
         colibri_class: "ReceiverVideoConstraints",
         last_n: if constraints.max_height == 0 {
@@ -120,11 +121,11 @@ pub fn encode_receiver_video_constraints(constraints: &VideoConstraints) -> Stri
         } else {
             constraints.last_n.max(1)
         },
-        on_stage_endpoints: on_stage,
+        on_stage_sources,
         default_constraints: MaxHeightWire {
             max_height: constraints.max_height,
         },
-        constraints: per_endpoint,
+        constraints: per_source,
     };
     serde_json::to_string(&wire).unwrap_or_default()
 }
@@ -163,15 +164,17 @@ mod tests {
         assert_eq!(v["colibriClass"], "ReceiverVideoConstraints");
         assert_eq!(v["lastN"], 1);
         assert_eq!(v["defaultConstraints"]["maxHeight"], 360);
-        assert_eq!(v["onStageEndpoints"][0], "peer42");
-        assert_eq!(v["constraints"]["peer42"]["maxHeight"], 360);
+        assert_eq!(v["onStageSources"][0], "peer42-v0");
+        assert_eq!(v["constraints"]["peer42-v0"]["maxHeight"], 360);
+        assert!(v.get("onStageEndpoints").is_none());
 
         let paused = VideoConstraints::paused();
         let paused_json = encode_receiver_video_constraints(&paused);
         let pv: serde_json::Value = serde_json::from_str(&paused_json).unwrap_or_default();
         assert_eq!(pv["lastN"], 0);
         assert_eq!(pv["defaultConstraints"]["maxHeight"], 0);
-        assert_eq!(pv["onStageEndpoints"], serde_json::json!([]));
+        assert!(pv.get("onStageSources").is_none());
+        assert!(pv.get("onStageEndpoints").is_none());
         assert_eq!(
             VideoConstraints::default().max_height,
             DEFAULT_VIDEO_MAX_HEIGHT

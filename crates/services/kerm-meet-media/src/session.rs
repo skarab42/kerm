@@ -18,6 +18,7 @@ use self::net::{NetPacket, bind_local_udp, handle_turn_result, recv_net_packet};
 use crate::{
     audio::AudioPipeline,
     codec::PlaybackMixer,
+    colibri_ws::ColibriWsHandle,
     error::MeetMediaError,
     turn::TurnRelay,
     types::{AudioLevelSnapshot, VoiceCommand, VoiceEvent, VoiceSessionConfig, VoiceState},
@@ -58,13 +59,7 @@ async fn run_session_inner(
     let udp = bind_local_udp().await?;
     let local_addr = udp.local_addr()?;
 
-    let turn_relay = match TurnRelay::connect_from_extdisco(&config.extdisco).await {
-        Ok(relay) => relay,
-        Err(err) => {
-            warn!(error = %err, "TURN relay allocation failed; continuing with direct ICE-UDP");
-            None
-        }
-    };
+    let turn_relay = connect_turn_or_direct(&config.extdisco).await;
     let relay_addr = turn_relay.as_ref().map(TurnRelay::relayed_addr);
 
     let (mut peer, answer) = VoicePeer::from_jingle_offer(
@@ -74,7 +69,14 @@ async fn run_session_inner(
         config.initial_muted,
         Instant::now(),
     )?;
-    peer.set_video_constraints(config.initial_video_constraints);
+    peer.set_video_constraints(config.initial_video_constraints.clone());
+    let colibri_ws = config.offer.colibri_ws_url().and_then(|url| {
+        ColibriWsHandle::spawn(
+            url.to_owned(),
+            config.initial_video_constraints.clone(),
+            event_tx.clone(),
+        )
+    });
     let mut peer = Box::new(peer);
     let _ = event_tx.send(VoiceEvent::JingleAnswerReady(answer)).await;
 
@@ -89,6 +91,7 @@ async fn run_session_inner(
     info!(
         local = %local_addr,
         relayed = relay_addr.is_some(),
+        colibri_ws = colibri_ws.is_some(),
         "kerm-meet-media voice session started"
     );
 
@@ -100,12 +103,23 @@ async fn run_session_inner(
         audio: &mut audio,
         mixer: PlaybackMixer::default(),
         video_worker: VideoDecodeWorker::spawn(event_tx.clone()),
+        colibri_ws,
         event_tx,
     };
     pump_voice_loop(&mut ctx, cmd_rx).await;
 
     peer.disconnect();
     Ok(())
+}
+
+async fn connect_turn_or_direct(extdisco: &[kerm_meet_rt::ExtDiscoService]) -> Option<TurnRelay> {
+    match TurnRelay::connect_from_extdisco(extdisco).await {
+        Ok(relay) => relay,
+        Err(err) => {
+            warn!(error = %err, "TURN relay allocation failed; continuing with direct ICE-UDP");
+            None
+        }
+    }
 }
 
 struct LoopCtx<'a> {
@@ -116,6 +130,7 @@ struct LoopCtx<'a> {
     audio: &'a mut AudioPipeline,
     mixer: PlaybackMixer,
     video_worker: VideoDecodeWorker,
+    colibri_ws: Option<ColibriWsHandle>,
     event_tx: &'a mpsc::Sender<VoiceEvent>,
 }
 
@@ -170,9 +185,7 @@ async fn handle_step_event(
     last_levels: &mut AudioLevelSnapshot,
 ) -> bool {
     match event {
-        StepEvent::Cmd(cmd) => {
-            handle_voice_command(cmd, ctx.peer, ctx.audio, &ctx.video_worker, ctx.event_tx).await
-        }
+        StepEvent::Cmd(cmd) => handle_voice_command(cmd, ctx).await,
         StepEvent::Net(NetPacket::Udp(Ok((n, src)))) => {
             ctx.peer
                 .handle_receive(src, ctx.local_addr, &udp_buf[..n], Instant::now());
@@ -266,39 +279,37 @@ async fn drain_peer_outputs(ctx: &mut LoopCtx<'_>) -> Instant {
     Instant::now() + MAX_RTC_SLEEP
 }
 
-async fn handle_voice_command(
-    maybe_cmd: Option<VoiceCommand>,
-    peer: &mut VoicePeer,
-    audio: &mut AudioPipeline,
-    video_worker: &VideoDecodeWorker,
-    event_tx: &mpsc::Sender<VoiceEvent>,
-) -> bool {
+async fn handle_voice_command(maybe_cmd: Option<VoiceCommand>, ctx: &mut LoopCtx<'_>) -> bool {
     match maybe_cmd {
         Some(VoiceCommand::Stop) | None => false,
         Some(VoiceCommand::SetMuted(muted)) => {
-            peer.set_muted(muted);
+            ctx.peer.set_muted(muted);
             true
         }
         Some(VoiceCommand::SelectDevices { input, output }) => {
-            *audio = AudioPipeline::open(input.as_deref(), output.as_deref());
-            let _ = event_tx
-                .send(VoiceEvent::DeviceStatusChanged(audio.status().clone()))
+            *ctx.audio = AudioPipeline::open(input.as_deref(), output.as_deref());
+            let _ = ctx
+                .event_tx
+                .send(VoiceEvent::DeviceStatusChanged(ctx.audio.status().clone()))
                 .await;
             true
         }
         Some(VoiceCommand::SourcesAdded(update)) => {
-            peer.apply_sources_added(&update);
+            ctx.peer.apply_sources_added(&update);
             true
         }
         Some(VoiceCommand::SourcesRemoved(update)) => {
             for src in update.video_sources() {
-                video_worker.remove_ssrc(src.ssrc);
+                ctx.video_worker.remove_ssrc(src.ssrc);
             }
-            peer.apply_sources_removed(&update);
+            ctx.peer.apply_sources_removed(&update);
             true
         }
         Some(VoiceCommand::SetVideoConstraints(constraints)) => {
-            peer.set_video_constraints(constraints);
+            if let Some(ws) = ctx.colibri_ws.as_ref() {
+                ws.update_constraints(constraints.clone());
+            }
+            ctx.peer.set_video_constraints(constraints);
             true
         }
     }

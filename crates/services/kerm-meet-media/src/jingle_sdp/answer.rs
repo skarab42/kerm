@@ -55,11 +55,7 @@ pub fn sdp_answer_to_jingle(
 
 fn start_content_from_mline(m_line: &str, idx: usize, offer: &JingleOffer) -> JingleContent {
     let media_raw = m_line.split_whitespace().next().unwrap_or("");
-    let media = if media_raw == "application" {
-        String::new()
-    } else {
-        media_raw.to_owned()
-    };
+    let media = media_raw.to_owned();
     let fallback_name = offer
         .contents
         .get(idx)
@@ -105,6 +101,12 @@ fn apply_sdp_transport_attr(line: &str, c: &mut JingleContent) -> bool {
     } else if let Some(setup) = line.strip_prefix("a=setup:") {
         if let Some(fp) = c.transport.fingerprint.as_mut() {
             setup.clone_into(&mut fp.setup);
+        } else {
+            c.transport.fingerprint = Some(JingleFingerprint {
+                hash: String::new(),
+                setup: setup.to_owned(),
+                value: String::new(),
+            });
         }
     } else if let Some(cand) = line.strip_prefix("a=candidate:") {
         if let Some(parsed) = parse_sdp_candidate(cand) {

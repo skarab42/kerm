@@ -5,6 +5,7 @@
 pub mod audio;
 pub mod codec;
 pub mod colibri;
+mod colibri_ws;
 pub mod error;
 pub mod jingle_sdp;
 pub mod session;

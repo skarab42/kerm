@@ -1,5 +1,7 @@
 //! Streaming `quick-xml` parser for Jingle `session-initiate`, `source-add`, `source-remove`, and `session-terminate`.
 
+mod json_sources;
+
 use quick_xml::{
     Reader,
     events::{BytesStart, Event},
@@ -21,6 +23,8 @@ struct JingleParser {
     contents: Vec<JingleContent>,
     in_group: bool,
     in_fingerprint: bool,
+    in_json_message: bool,
+    json_buf: String,
     current_content: Option<JingleContent>,
     current_pt: Option<JinglePayloadType>,
     current_source: Option<JingleSource>,
@@ -35,11 +39,13 @@ pub(super) fn parse_jingle_iq(from: String, iq_id: String, raw: &str) -> Incomin
         match reader.read_event_into(&mut buf) {
             Ok(Event::Start(ref e)) => state.on_start(e, false),
             Ok(Event::Empty(ref e)) => state.on_start(e, true),
-            Ok(ref ev @ (Event::Text(_) | Event::CData(_) | Event::GeneralRef(_)))
-                if state.in_fingerprint =>
-            {
-                if let Some(fp) = state.current_fingerprint_mut() {
+            Ok(ref ev @ (Event::Text(_) | Event::CData(_) | Event::GeneralRef(_))) => {
+                if state.in_fingerprint
+                    && let Some(fp) = state.current_fingerprint_mut()
+                {
                     append_text_event(&mut fp.value, ev);
+                } else if state.in_json_message {
+                    append_text_event(&mut state.json_buf, ev);
                 }
             }
             Ok(Event::End(ref e)) => state.on_end(local_name(e.name().as_ref())),
@@ -86,6 +92,15 @@ impl JingleParser {
             b"candidate" => self.on_candidate(e),
             b"fingerprint" => self.on_fingerprint(e, is_empty),
             b"sctpmap" => self.on_sctpmap(e),
+            b"web-socket" => {
+                if let (Some(c), Some(url)) = (self.current_content.as_mut(), attr(e, b"url")) {
+                    c.transport.colibri_ws_url = Some(url);
+                }
+            }
+            b"json-message" if !is_empty => {
+                self.in_json_message = true;
+                self.json_buf.clear();
+            }
             _ => {}
         }
     }
@@ -116,6 +131,11 @@ impl JingleParser {
                 if let Some(c) = self.current_content.take() {
                     self.contents.push(c);
                 }
+            }
+            b"json-message" => {
+                self.in_json_message = false;
+                json_sources::apply_json_sources(&self.json_buf, &mut self.contents);
+                self.json_buf.clear();
             }
             _ => {}
         }

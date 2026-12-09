@@ -99,6 +99,8 @@ pub struct JingleTransport {
     pub fingerprint: Option<JingleFingerprint>,
     /// Optional SCTP map for the `data` content.
     pub sctpmap: Option<JingleSctpMap>,
+    /// Optional JVB Colibri WebSocket bridge URL (`<web-socket url="wss://..."/>`).
+    pub colibri_ws_url: Option<String>,
 }
 
 /// Single media or data `<content>` inside a Jingle offer or answer.
@@ -150,6 +152,16 @@ pub struct JingleOffer {
     pub bundle_group: Vec<String>,
     /// Offered media and data contents.
     pub contents: Vec<JingleContent>,
+}
+
+impl JingleOffer {
+    /// Returns the first Colibri WebSocket bridge URL advertised in any content's transport.
+    #[must_use]
+    pub fn colibri_ws_url(&self) -> Option<&str> {
+        self.contents
+            .iter()
+            .find_map(|c| c.transport.colibri_ws_url.as_deref())
+    }
 }
 
 /// Outbound Jingle `session-accept` answer sent back to Jicofo.

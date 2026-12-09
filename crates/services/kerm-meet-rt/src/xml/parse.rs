@@ -248,10 +248,39 @@ fn apply_presence_text(tag: &[u8], text: &str, stanza: &mut PresenceStanza) {
         b"nick" if !val.is_empty() => stanza.nick = Some(val.to_owned()),
         b"audiomuted" if !val.is_empty() => stanza.audio_muted = Some(val == "true"),
         b"videomuted" if !val.is_empty() => stanza.video_muted = Some(val == "true"),
+        b"SourceInfo" | b"sourceinfo" if !val.is_empty() => apply_source_info(val, stanza),
         b"jitsi_participant_raisedHand" if !val.is_empty() => {
             stanza.raised_hand = Some(val != "0" && val != "false");
         }
         _ => {}
+    }
+}
+
+/// Parses Jitsi `<SourceInfo>` JSON (`{"<ep>-v0":{"muted":false,"videoType":"camera"},...}`).
+fn apply_source_info(raw_json: &str, stanza: &mut PresenceStanza) {
+    let Ok(serde_json::Value::Object(map)) = serde_json::from_str::<serde_json::Value>(raw_json)
+    else {
+        return;
+    };
+    let mut any_video_seen = false;
+    let mut any_video_unmuted = false;
+    for (name, val) in &map {
+        let Some(muted) = val.get("muted").and_then(serde_json::Value::as_bool) else {
+            continue;
+        };
+        let is_video =
+            val.get("videoType").is_some() || name.contains("-v") || name.contains("-video");
+        if is_video {
+            any_video_seen = true;
+            if !muted {
+                any_video_unmuted = true;
+            }
+        } else if (name.contains("-a") || name.contains("-audio")) && stanza.audio_muted.is_none() {
+            stanza.audio_muted = Some(muted);
+        }
+    }
+    if any_video_seen {
+        stanza.video_muted = Some(!any_video_unmuted);
     }
 }
 

@@ -20,6 +20,7 @@ pub const DISCO_FEATURES: &[&str] = &[
     "http://jitsi.org/tcc",
     "http://jitsi.org/protocol/colibri",
     "urn:xmpp:jingle:transports:dtls-sctp:1",
+    "http://jitsi.org/json-encoded-sources",
 ];
 
 /// Local participant presence flags broadcast to the MUC.
@@ -88,7 +89,7 @@ pub fn build_conference_iq(id: &str, focus_jid: &str, room_jid: &str) -> String 
     let focus = escape(focus_jid);
     let room = escape(room_jid);
     format!(
-        r#"<iq id="{id}" to="{focus}" type="set" xmlns="jabber:client"><conference xmlns="http://jitsi.org/protocol/focus" room="{room}"/></iq>"#
+        r#"<iq id="{id}" to="{focus}" type="set" xmlns="jabber:client"><conference xmlns="http://jitsi.org/protocol/focus" room="{room}"><property name="openBridgeChannel" value="true"/></conference></iq>"#
     )
 }
 
@@ -117,7 +118,7 @@ pub fn build_muc_presence(
     let audio = flags.audio_muted;
     let video = flags.video_muted;
     format!(
-        r#"<presence to="{to}" xmlns="jabber:client">{muc_x}<nick xmlns="http://jabber.org/protocol/nick">{nick_esc}</nick><audiomuted>{audio}</audiomuted><videomuted>{video}</videomuted>{hand}<c xmlns="http://jabber.org/protocol/caps" hash="sha-1" node="http://jitsi.org/jitsimeet" ver="kerm1"/></presence>"#
+        r#"<presence to="{to}" xmlns="jabber:client">{muc_x}<nick xmlns="http://jabber.org/protocol/nick">{nick_esc}</nick><audiomuted>{audio}</audiomuted><videomuted>{video}</videomuted><jitsi_participant_codecType>vp8</jitsi_participant_codecType><jitsi_participant_codecList>vp8</jitsi_participant_codecList>{hand}<c xmlns="http://jabber.org/protocol/caps" hash="sha-1" node="http://jitsi.org/jitsimeet" ver="kerm1"/></presence>"#
     )
 }
 

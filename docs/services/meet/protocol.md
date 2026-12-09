@@ -58,7 +58,9 @@ Send a conference allocation IQ to `focus.kmeet.infomaniak.com`:
 
 ```xml
 <iq id="conf_1" to="focus.kmeet.infomaniak.com" type="set" xmlns="jabber:client">
-  <conference xmlns="http://jitsi.org/protocol/focus" room="<room>@muc.kmeet.infomaniak.com"/>
+  <conference xmlns="http://jitsi.org/protocol/focus" room="<room>@muc.kmeet.infomaniak.com">
+    <property name="openBridgeChannel" value="true"/>
+  </conference>
 </iq>
 ```
 
@@ -73,6 +75,7 @@ Server replies with `type="result"` and `ready="true"` (plus conference properti
      <nick xmlns="http://jabber.org/protocol/nick">Display Name</nick>
      <audiomuted>true</audiomuted>
      <videomuted>true</videomuted>
+     <jitsi_participant_codecList>vp8</jitsi_participant_codecList>
      <c xmlns="http://jabber.org/protocol/caps" hash="sha-1" node="http://jitsi.org/jitsimeet" ver="kerm1"/>
    </presence>
    ```
@@ -92,7 +95,7 @@ Server replies with `type="result"` and `ready="true"` (plus conference properti
   - **Video:** `AV1/90000` (`pt=41`), `VP8/90000` (`pt=100`), `VP9/90000` (`pt=101`).
   - **Recommended v1 codecs for `kerm-meet`:** **Opus** (audio) + **VP8** (video — lowest CPU & simulcast-friendly).
 - **Transport:** Single bundled ICE-UDP candidate on JVB port `443` (`dtls hash="sha-256" setup="actpass"`), optional RFC 8656 `turns` TCP:443 relay (`turn-client-rustls`) allocated from XEP-0215 `extdisco` (credentials redacted everywhere), plus SCTP DataChannel (`config.bridgeChannel.preferSctp = true`) for Colibri bridge messages (`DominantSpeakerEndpointChangeEvent`, `ReceiverVideoConstraints`).
-- **Simulcast constraints & VP8 receive:** Server `config.js` advertises `disableSimulcast = false`, minimum video `320×180` at `15–30 fps`. Over the Colibri SCTP DataChannel, `kerm-meet-media` sends `ReceiverVideoConstraints` (`maxHeight: 180` for Halfblocks, `360` for HD Kitty/Sixel, `0` when paused, plus optional `onStageEndpoints` pinning) and consumes `DominantSpeakerEndpointChangeEvent`. Inbound VP8 RTP packets are depacketized per RFC 7741, decoded per SSRC via pure-Rust `vp8-decoder` with rate-limited RTCP PLI keyframe requests on loss/error, converted BT.601 I420→RGBA8, and emitted best-effort (`<= 20 fps`, non-blocking) so audio ticks are never stalled.
+- **Simulcast constraints & VP8 receive:** Server `config.js` advertises `disableSimulcast = false`, minimum video `320×180` at `15–30 fps`. In MUC presence, `kerm-meet-rt` advertises `<jitsi_participant_codecType>vp8</jitsi_participant_codecType>` and `<jitsi_participant_codecList>vp8</jitsi_participant_codecList>` so remote browsers switch from AV1/VP9 to VP8. Over the Colibri bridge channel (SCTP `DataChannel` `"JVB data channel"` or fallback JVB `<web-socket url="wss://..."/>`), `kerm-meet-media` sends `ReceiverVideoConstraints` (`maxHeight: 180` for Halfblocks, `360` for HD Kitty/Sixel, `0` when paused, plus optional `onStageSources`/`constraints` keyed by `<ep>-v0`) and consumes `DominantSpeakerEndpointChangeEvent`. Inbound VP8 RTP packets are depacketized per RFC 7741, decoded per SSRC via pure-Rust `vp8-decoder` with rate-limited RTCP PLI keyframe requests on loss/error, converted BT.601 I420→RGBA8, and emitted best-effort (`<= 20 fps`, non-blocking) so audio ticks are never stalled.
 
 ---
 

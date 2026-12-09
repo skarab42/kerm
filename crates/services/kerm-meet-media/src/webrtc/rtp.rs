@@ -1,16 +1,56 @@
 //! Inbound RTP/Opus demuxing, track payload resolution, and Jingle SSRC lifecycle for [`VoicePeer`].
 
+use std::time::Instant;
+
 use kerm_meet_rt::{JingleOffer, JingleSource, JingleSourceUpdate};
 use str0m::{
     format::Codec,
     media::{MediaData, Mid, Pt},
-    rtp::RtpPacket,
+    rtp::{ExtensionValues, RtpPacket, RtpWrite, SeqNo},
 };
 
 use super::{PeerOutput, VU_FLOOR, VoicePeer};
-use crate::codec::{OpusDecoder, rfc6464_level_to_vu, rms_vu_level};
+use crate::{
+    codec::{OpusDecoder, rfc6464_level_to_vu, rms_vu_level, vu_to_rfc6464_dbov},
+    types::OPUS_FRAME_SAMPLES,
+};
+
+const OPUS_FRAME_SAMPLES_U32: u32 = 960;
 
 impl VoicePeer {
+    /// Encodes and writes one 20 ms mono 48 kHz frame to the negotiated Opus audio track.
+    pub fn send_pcm_frame(&mut self, pcm: &[f32], now: Instant) {
+        if self.muted || !self.connected || pcm.len() != OPUS_FRAME_SAMPLES {
+            if self.muted {
+                self.local_level = 0.0;
+            }
+            return;
+        }
+        let level = rms_vu_level(pcm);
+        self.local_level = level;
+
+        let (Some(mid), Some(pt)) = (self.audio_mid, self.opus_pt) else {
+            return;
+        };
+        let Ok(packet) = self.encoder.encode_frame(pcm) else {
+            return;
+        };
+        let seq_no = SeqNo::from(self.tx_seq_no);
+        self.tx_seq_no = self.tx_seq_no.wrapping_add(1);
+        let rtp_ts = self.rtp_timestamp;
+        self.rtp_timestamp = self.rtp_timestamp.wrapping_add(OPUS_FRAME_SAMPLES_U32);
+
+        if let Some(stream) = self.rtc.direct_api().stream_tx_by_mid(mid, None) {
+            let dbov = vu_to_rfc6464_dbov(level);
+            let ext_vals = ExtensionValues {
+                audio_level: Some(-dbov),
+                voice_activity: Some(level > VU_FLOOR),
+                ..Default::default()
+            };
+            let write = RtpWrite::new(pt, seq_no, rtp_ts, now, packet).ext_vals(ext_vals);
+            stream.write_rtp(write);
+        }
+    }
     /// Registers newly announced remote audio and video SSRCs (`source-add`).
     pub fn apply_sources_added(&mut self, update: &JingleSourceUpdate) {
         for src in update.audio_sources() {
@@ -128,8 +168,7 @@ impl VoicePeer {
         let ep = src.endpoint_id.clone().or_else(|| {
             src.msid
                 .as_deref()
-                .and_then(|m| m.split_whitespace().next())
-                .map(str::to_owned)
+                .and_then(super::video::endpoint_from_msid)
         });
         if let Some(endpoint) = ep {
             self.ssrc_to_endpoint.insert(src.ssrc, endpoint);
