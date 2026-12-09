@@ -5,7 +5,9 @@ use kerm_tui::ThemePreset;
 use ratatui::layout::Position;
 
 use super::{Effect, lobby::try_join_room, video};
-use crate::state::{AppState, LayoutRegions, LobbyField, Overlay, RoomFocus, Screen};
+use crate::state::{
+    AppState, LOCAL_PREVIEW_ENDPOINT, LayoutRegions, LobbyField, Overlay, RoomFocus, Screen,
+};
 
 pub(super) fn handle_mouse(state: &mut AppState, ev: MouseEvent) -> Vec<Effect> {
     let pos = Position::new(ev.column, ev.row);
@@ -46,7 +48,10 @@ fn handle_scroll(state: &mut AppState, regions: LayoutRegions, up: bool) {
                 state.unread_below = 0;
             }
         }
-        Overlay::ThemePicker(_) | Overlay::AudioPicker(_) | Overlay::None => {}
+        Overlay::ThemePicker(_)
+        | Overlay::AudioPicker(_)
+        | Overlay::CameraPicker(_)
+        | Overlay::None => {}
     }
 }
 
@@ -63,11 +68,14 @@ fn handle_left_click(state: &mut AppState, pos: Position, regions: LayoutRegions
             } else if regions.participants_list.contains(pos) {
                 state.room_focus = RoomFocus::Controls;
                 let row = usize::from(pos.y.saturating_sub(regions.participants_list.y));
-                if let Some(p) = state.participants.get(row)
-                    && !p.is_self
-                {
-                    let ep = p.endpoint_id.clone();
-                    return video::toggle_pin_endpoint(state, &ep);
+                if let Some(p) = state.participants.get(row) {
+                    if p.is_self && !state.local_media.video_muted {
+                        return video::toggle_pin_endpoint(state, LOCAL_PREVIEW_ENDPOINT);
+                    }
+                    if !p.is_self {
+                        let ep = p.endpoint_id.clone();
+                        return video::toggle_pin_endpoint(state, &ep);
+                    }
                 }
             } else if regions.sidebar.contains(pos) {
                 state.room_focus = RoomFocus::Controls;

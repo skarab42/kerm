@@ -1,25 +1,45 @@
-//! Remote video receive toggle, speaker pinning/cycling, and Colibri constraint effects.
+//! Video receive toggle, local webcam toggle, speaker pinning/cycling, and Colibri constraints.
 
-use kerm_meet_media::VoiceCommand;
+use kerm_meet_media::{CameraDeviceStatus, VoiceCommand};
+use kerm_meet_rt::MeetCommand;
+use rust_i18n::t;
 
 use super::Effect;
-use crate::state::AppState;
+use crate::state::{AppState, LOCAL_PREVIEW_ENDPOINT};
+
+/// Enables (`muted = false`) or disables (`muted = true`) the local webcam and MUC `<videomuted>`.
+pub(super) fn set_local_camera_muted(state: &mut AppState, muted: bool) -> Vec<Effect> {
+    if !muted && matches!(state.camera_status, CameraDeviceStatus::Unavailable { .. }) {
+        state.banner = Some(t!("error.no_camera").into_owned());
+        return Vec::new();
+    }
+    state.local_media.video_muted = muted;
+    if muted {
+        state.local_video_frame = None;
+        if state.pinned_video_endpoint.as_deref() == Some(LOCAL_PREVIEW_ENDPOINT) {
+            state.pinned_video_endpoint = None;
+        }
+    }
+    vec![
+        Effect::SendMeetCommand(MeetCommand::SetVideoMuted(muted)),
+        Effect::SendVoiceCommand(VoiceCommand::SetVideoMuted(muted)),
+    ]
+}
 
 /// Sets remote video reception on or off and notifies JVB via Colibri `ReceiverVideoConstraints`.
 pub(super) fn set_video_enabled(state: &mut AppState, enabled: bool) -> Vec<Effect> {
     state.video_enabled = enabled;
     if !enabled {
         state.video_frames.clear();
-        state.video_frame_seq = state.video_frame_seq.wrapping_add(1);
     }
     vec![Effect::SendVoiceCommand(VoiceCommand::SetVideoConstraints(
         state.desired_video_constraints(),
     ))]
 }
 
-/// Cycles pinned remote video speaker (`None` Auto → ep0 → ep1 → … → `None` Auto).
+/// Cycles pinned video stage source (`None` Auto → remote speakers → local preview → `None` Auto).
 pub(super) fn cycle_pinned_speaker(state: &mut AppState, forward: bool) -> Vec<Effect> {
-    let candidates = state.remote_video_endpoints();
+    let candidates = state.video_stage_endpoints();
     if candidates.is_empty() {
         return Vec::new();
     }
@@ -39,7 +59,6 @@ pub(super) fn cycle_pinned_speaker(state: &mut AppState, forward: bool) -> Vec<E
     } else {
         candidates.get(next - 1).cloned()
     };
-    state.video_frame_seq = state.video_frame_seq.wrapping_add(1);
     vec![Effect::SendVoiceCommand(VoiceCommand::SetVideoConstraints(
         state.desired_video_constraints(),
     ))]
@@ -51,9 +70,13 @@ pub(super) fn toggle_pin_endpoint(state: &mut AppState, endpoint_id: &str) -> Ve
         state.pinned_video_endpoint = None;
     } else {
         state.pinned_video_endpoint = Some(endpoint_id.to_owned());
-        state.video_enabled = true;
+        if endpoint_id != LOCAL_PREVIEW_ENDPOINT {
+            state.video_enabled = true;
+        }
     }
-    state.video_frame_seq = state.video_frame_seq.wrapping_add(1);
+    if !state.video_enabled {
+        return Vec::new();
+    }
     vec![Effect::SendVoiceCommand(VoiceCommand::SetVideoConstraints(
         state.desired_video_constraints(),
     ))]

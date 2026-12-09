@@ -1,11 +1,14 @@
 //! Generation-fenced `kerm-meet-rt` signaling and `kerm-meet-media` event handlers.
 
-use kerm_meet_media::{AudioLevelSnapshot, VoiceCommand, VoiceEvent, VoiceState};
+use kerm_meet_media::{
+    AudioLevelSnapshot, CameraDeviceStatus, VoiceCommand, VoiceEvent, VoiceState,
+};
 use kerm_meet_rt::{JingleOffer, MeetCommand, MeetEvent, Participant};
 use kerm_tui::RgbaFrame;
+use rust_i18n::t;
 
 use super::Effect;
-use crate::state::AppState;
+use crate::state::{AppState, LOCAL_PREVIEW_ENDPOINT};
 
 pub(super) fn handle_meet_event(state: &mut AppState, event: MeetEvent) -> Vec<Effect> {
     match event {
@@ -41,11 +44,10 @@ pub(super) fn handle_meet_event(state: &mut AppState, event: MeetEvent) -> Vec<E
         }
         MeetEvent::JingleTerminated { sid } => {
             if state.is_active_jingle_sid(&sid) {
+                state.voice_generation = state.voice_generation.wrapping_add(1);
                 state.jingle_offer = None;
                 state.voice_state = VoiceState::Disconnected;
-                state.audio_levels = AudioLevelSnapshot::default();
-                state.dominant_speaker = None;
-                state.video_frames.clear();
+                clear_voice_media_state(state);
                 return vec![Effect::StopVoice];
             }
         }
@@ -93,15 +95,18 @@ fn handle_participant_left(state: &mut AppState, endpoint_id: &str) -> Vec<Effec
 }
 
 fn handle_jingle_offer(state: &mut AppState, offer: JingleOffer) -> Vec<Effect> {
+    state.voice_generation = state.voice_generation.wrapping_add(1);
     state.jingle_offer = Some(offer.clone());
     state.voice_state = VoiceState::Connecting;
     vec![Effect::StartVoice {
-        generation: state.session_generation,
+        generation: state.voice_generation,
         offer,
         extdisco: state.extdisco.clone(),
         input: state.preferred_input.clone(),
         output: state.preferred_output.clone(),
+        camera: state.preferred_camera.clone(),
         initial_muted: state.local_media.audio_muted,
+        initial_video_muted: state.local_media.video_muted,
         initial_video_constraints: state.desired_video_constraints(),
     }]
 }
@@ -116,9 +121,7 @@ pub(super) fn handle_voice_event(state: &mut AppState, event: VoiceEvent) -> Vec
         VoiceEvent::StateChanged(voice_state) => {
             state.voice_state = voice_state;
             if matches!(voice_state, VoiceState::Disconnected) {
-                state.audio_levels = AudioLevelSnapshot::default();
-                state.dominant_speaker = None;
-                state.video_frames.clear();
+                clear_voice_media_state(state);
             }
         }
         VoiceEvent::DeviceStatusChanged(status) => {
@@ -137,24 +140,61 @@ pub(super) fn handle_voice_event(state: &mut AppState, event: VoiceEvent) -> Vec
         VoiceEvent::DominantSpeakerChanged(endpoint_id) => {
             state.dominant_speaker = Some(endpoint_id);
         }
-        VoiceEvent::VideoFrame(frame) => {
-            let accepts = state.video_enabled
-                && state.participants.iter().any(|p| {
-                    !p.is_self && p.endpoint_id == frame.endpoint_id && !p.media.video_muted
-                });
-            if accepts {
-                state.video_frames.insert(
-                    frame.endpoint_id,
-                    RgbaFrame {
-                        width: frame.width,
-                        height: frame.height,
-                        rgba: frame.rgba,
-                    },
-                );
-                state.video_frame_seq = state.video_frame_seq.wrapping_add(1);
-            }
-        }
+        VoiceEvent::VideoFrame(frame) => handle_remote_video_frame(state, frame),
+        VoiceEvent::CameraStatusChanged(status) => return handle_camera_status(state, status),
+        VoiceEvent::LocalVideoFrame(frame) => handle_local_video_frame(state, frame),
         VoiceEvent::Error(err) => state.banner = Some(err),
     }
     Vec::new()
+}
+
+fn clear_voice_media_state(state: &mut AppState) {
+    state.audio_levels = AudioLevelSnapshot::default();
+    state.dominant_speaker = None;
+    state.video_frames.clear();
+    state.local_video_frame = None;
+    state.camera_status = CameraDeviceStatus::Idle;
+}
+
+fn handle_camera_status(state: &mut AppState, status: CameraDeviceStatus) -> Vec<Effect> {
+    let unavailable = matches!(status, CameraDeviceStatus::Unavailable { .. });
+    state.camera_status = status;
+    if unavailable && !state.local_media.video_muted {
+        state.local_media.video_muted = true;
+        state.local_video_frame = None;
+        if state.pinned_video_endpoint.as_deref() == Some(LOCAL_PREVIEW_ENDPOINT) {
+            state.pinned_video_endpoint = None;
+        }
+        state.banner = Some(t!("error.no_camera").into_owned());
+        return vec![Effect::SendMeetCommand(MeetCommand::SetVideoMuted(true))];
+    }
+    Vec::new()
+}
+
+fn handle_local_video_frame(state: &mut AppState, frame: kerm_meet_media::DecodedVideoFrame) {
+    if !state.local_media.video_muted {
+        state.set_local_video_frame(RgbaFrame {
+            width: frame.width,
+            height: frame.height,
+            rgba: frame.rgba,
+        });
+    }
+}
+
+fn handle_remote_video_frame(state: &mut AppState, frame: kerm_meet_media::DecodedVideoFrame) {
+    let accepts = state.video_enabled
+        && state
+            .participants
+            .iter()
+            .any(|p| !p.is_self && p.endpoint_id == frame.endpoint_id && !p.media.video_muted);
+    if accepts {
+        state.set_remote_video_frame(
+            frame.endpoint_id,
+            RgbaFrame {
+                width: frame.width,
+                height: frame.height,
+                rgba: frame.rgba,
+            },
+        );
+    }
 }

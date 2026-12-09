@@ -1,23 +1,57 @@
 //! Inbound VP8 RTP demuxing, video SSRC lifecycle, and RTCP PLI dispatch for [`VoicePeer`].
 
+use std::time::Instant;
+
 use kerm_meet_rt::{JingleOffer, JingleSource, JingleSourceUpdate};
 use str0m::{
     channel::ChannelId,
     format::Codec,
     media::{KeyframeRequestKind, Mid, Pt},
-    rtp::RtpPacket,
+    rtp::{RtpPacket, RtpWrite, SeqNo},
 };
 use tracing::{debug, info, warn};
 
-use super::{ColibriChannel, PeerOutput, VoicePeer};
+use super::{PeerOutput, VoicePeer};
 use crate::{
     colibri::{
         ColibriEvent, VideoConstraints, encode_receiver_video_constraints, parse_colibri_message,
     },
-    video::{EncodedVideoFrame, RtpTrackOutput, RtpVideoPacket},
+    video::{
+        EncodedVideoFrame, MAX_VP8_RTP_PAYLOAD, RtpTrackOutput, RtpVideoPacket, packetize_vp8_frame,
+    },
 };
 
 const MAX_VIDEO_TRACKS: usize = 16;
+const VIDEO_RTP_CLOCK_HZ: u64 = 90_000;
+const DEFAULT_VIDEO_TS_STEP: u32 = 6_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ColibriChannel {
+    Disabled,
+    PendingOpen,
+    Open(ChannelId),
+}
+
+#[derive(Debug)]
+pub(super) struct VideoTxState {
+    pub(super) vp8_pt: Option<Pt>,
+    pub(super) seq_no: u64,
+    pub(super) rtp_timestamp: u32,
+    pub(super) last_tx_at: Option<Instant>,
+    pub(super) muted: bool,
+}
+
+impl Default for VideoTxState {
+    fn default() -> Self {
+        Self {
+            vp8_pt: None,
+            seq_no: 0,
+            rtp_timestamp: 0,
+            last_tx_at: None,
+            muted: true,
+        }
+    }
+}
 
 impl VoicePeer {
     /// Updates receiver-side Colibri video constraints and sends them immediately if connected.
@@ -71,8 +105,68 @@ impl VoicePeer {
             }
         }
     }
+    /// Packetizes and sends one raw RFC 6386 VP8 frame over the negotiated video RTP track.
+    ///
+    /// Returns `true` if at least one RTP packet was handed to `str0m`.
+    pub fn send_vp8_frame(&mut self, vp8_data: &[u8], now: Instant) -> bool {
+        if self.video_tx.muted || !self.connected || vp8_data.is_empty() {
+            return false;
+        }
+        let (Some(mid), Some(pt)) = (self.video_mid, self.video_tx.vp8_pt) else {
+            return false;
+        };
+        let packets = packetize_vp8_frame(vp8_data, MAX_VP8_RTP_PAYLOAD);
+        if packets.is_empty() {
+            return false;
+        }
+        let rtp_ts = self.advance_video_rtp_timestamp(now);
+        let mut direct = self.rtc.direct_api();
+        let Some(stream) = direct.stream_tx_by_mid(mid, None) else {
+            return false;
+        };
+        for pkt in packets {
+            let seq_no = SeqNo::from(self.video_tx.seq_no);
+            self.video_tx.seq_no = self.video_tx.seq_no.wrapping_add(1);
+            let write = RtpWrite::new(pt, seq_no, rtp_ts, now, pkt.payload).marker(pkt.marker);
+            stream.write_rtp(write);
+        }
+        true
+    }
+
+    pub(super) fn refresh_video_track(&mut self) {
+        let Some(mid) = self.video_mid else {
+            return;
+        };
+        if let Some(media) = self.rtc.media(mid) {
+            let remote_pts = media.remote_pts();
+            self.video_tx.vp8_pt = self
+                .rtc
+                .codec_config()
+                .params()
+                .iter()
+                .find(|p| remote_pts.contains(&p.pt()) && p.spec().codec == Codec::Vp8)
+                .map(str0m::format::PayloadParams::pt);
+            self.sync_expected_video_rx_streams(mid);
+        }
+    }
+
+    fn advance_video_rtp_timestamp(&mut self, now: Instant) -> u32 {
+        let step = self
+            .video_tx
+            .last_tx_at
+            .map_or(DEFAULT_VIDEO_TS_STEP, |prev| {
+                let elapsed_ms = u64::try_from(now.saturating_duration_since(prev).as_millis())
+                    .unwrap_or(u64::MAX);
+                let ticks = elapsed_ms.saturating_mul(VIDEO_RTP_CLOCK_HZ) / 1000;
+                u32::try_from(ticks.clamp(1, VIDEO_RTP_CLOCK_HZ)).unwrap_or(DEFAULT_VIDEO_TS_STEP)
+            });
+        self.video_tx.last_tx_at = Some(now);
+        self.video_tx.rtp_timestamp = self.video_tx.rtp_timestamp.wrapping_add(step);
+        self.video_tx.rtp_timestamp
+    }
+
     /// Requests a rate-limited RTCP PLI keyframe for `ssrc` (e.g., on off-thread decode error).
-    pub fn request_video_keyframe(&mut self, ssrc: u32, now: std::time::Instant) {
+    pub fn request_video_keyframe(&mut self, ssrc: u32, now: Instant) {
         if let Some(track) = self.video_tracks.get_mut(&ssrc)
             && track.allow_pli(now)
             && let Some(stream) = self.rtc.direct_api().stream_rx(&ssrc.into())

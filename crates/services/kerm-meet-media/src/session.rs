@@ -1,5 +1,7 @@
 //! Async voice session runner connecting `VoicePeer`, UDP socket, optional `TurnRelay`, and `AudioPipeline`.
 
+mod camera;
+mod commands;
 mod net;
 
 use std::{
@@ -14,20 +16,29 @@ use tokio::{
 };
 use tracing::{debug, info, warn};
 
-use self::net::{NetPacket, bind_local_udp, handle_turn_result, recv_net_packet};
+use self::{
+    camera::{CameraTxEvent, CameraTxState},
+    commands::{handle_voice_command, on_audio_tick, send_peer_packet},
+    net::{
+        NetPacket, bind_local_udp, connect_turn_or_direct, handle_turn_result, recv_net_packet,
+        spawn_colibri_ws,
+    },
+};
 use crate::{
     audio::AudioPipeline,
     codec::PlaybackMixer,
     colibri_ws::ColibriWsHandle,
     error::MeetMediaError,
     turn::TurnRelay,
-    types::{AudioLevelSnapshot, VoiceCommand, VoiceEvent, VoiceSessionConfig, VoiceState},
+    types::{
+        AudioLevelSnapshot, CameraDeviceStatus, VoiceCommand, VoiceEvent, VoiceSessionConfig,
+        VoiceState,
+    },
     video::worker::VideoDecodeWorker,
     webrtc::{PeerOutput, VoicePeer, bounded_wait},
 };
 
 const AUDIO_TICK_MS: u64 = 20;
-const VU_TICKS_PER_PUBLISH: u8 = 4;
 const UDP_BUF_BYTES: usize = 2048;
 const MAX_RTC_SLEEP: Duration = Duration::from_millis(25);
 
@@ -86,14 +97,10 @@ async fn run_session_inner(
         return Ok(());
     }
 
-    let mut audio = AudioPipeline::open(
-        config.input_device.as_deref(),
-        config.output_device.as_deref(),
-    );
-    let status = audio.status().clone();
-    if !emit_voice_event(event_tx, VoiceEvent::DeviceStatusChanged(status)).await {
+    let Some((mut audio, camera_tx)) = init_local_devices(&config, &mut peer, event_tx).await
+    else {
         return Ok(());
-    }
+    };
 
     info!(
         local = %local_addr,
@@ -110,36 +117,40 @@ async fn run_session_inner(
         audio: &mut audio,
         mixer: PlaybackMixer::default(),
         video_worker: VideoDecodeWorker::spawn(event_tx.clone()),
+        camera_tx,
         colibri_ws,
         event_tx,
     };
     pump_voice_loop(&mut ctx, cmd_rx).await;
+    ctx.camera_tx.stop();
 
     peer.disconnect();
     Ok(())
 }
 
-fn spawn_colibri_ws(
+async fn init_local_devices(
     config: &VoiceSessionConfig,
+    peer: &mut VoicePeer,
     event_tx: &mpsc::Sender<VoiceEvent>,
-) -> Option<ColibriWsHandle> {
-    config.offer.colibri_ws_url().and_then(|url| {
-        ColibriWsHandle::spawn(
-            url.to_owned(),
-            config.initial_video_constraints.clone(),
-            event_tx.clone(),
-        )
-    })
-}
-
-async fn connect_turn_or_direct(extdisco: &[kerm_meet_rt::ExtDiscoService]) -> Option<TurnRelay> {
-    match TurnRelay::connect_from_extdisco(extdisco).await {
-        Ok(relay) => relay,
-        Err(err) => {
-            warn!(error = %err, "TURN relay allocation failed; continuing with direct ICE-UDP");
-            None
-        }
+) -> Option<(AudioPipeline, CameraTxState)> {
+    let audio = AudioPipeline::open(
+        config.input_device.as_deref(),
+        config.output_device.as_deref(),
+    );
+    if !emit_voice_event(
+        event_tx,
+        VoiceEvent::DeviceStatusChanged(audio.status().clone()),
+    )
+    .await
+    {
+        return None;
     }
+    let mut camera_tx = CameraTxState::new(config.camera_device.clone());
+    if !config.initial_video_muted {
+        let _ = camera_tx.set_muted(false);
+        peer.set_video_muted(!camera_tx.is_active());
+    }
+    Some((audio, camera_tx))
 }
 
 struct LoopCtx<'a> {
@@ -150,6 +161,7 @@ struct LoopCtx<'a> {
     audio: &'a mut AudioPipeline,
     mixer: PlaybackMixer,
     video_worker: VideoDecodeWorker,
+    camera_tx: CameraTxState,
     colibri_ws: Option<ColibriWsHandle>,
     event_tx: &'a mpsc::Sender<VoiceEvent>,
 }
@@ -175,6 +187,7 @@ enum StepEvent {
     Closed,
     Cmd(Option<VoiceCommand>),
     Net(NetPacket),
+    Camera(CameraTxEvent),
     Tick,
     Timeout,
 }
@@ -189,15 +202,26 @@ async fn pump_voice_step(
     let (tick, tick_count) = tick_state;
     let next_deadline = drain_peer_outputs(ctx).await;
     let wait = bounded_wait(next_deadline, Instant::now(), MAX_RTC_SLEEP);
-    let event = tokio::select! {
+    let event = await_step_event(ctx, cmd_rx, udp_buf, tick, wait).await;
+    handle_step_event(event, ctx, udp_buf, tick_count, last_levels).await
+}
+
+async fn await_step_event(
+    ctx: &mut LoopCtx<'_>,
+    cmd_rx: &mut mpsc::Receiver<VoiceCommand>,
+    udp_buf: &mut [u8],
+    tick: &mut tokio::time::Interval,
+    wait: Duration,
+) -> StepEvent {
+    tokio::select! {
         biased;
         () = ctx.event_tx.closed() => StepEvent::Closed,
         maybe_cmd = cmd_rx.recv() => StepEvent::Cmd(maybe_cmd),
         pkt = recv_net_packet(ctx.udp, udp_buf, &mut ctx.turn_relay) => StepEvent::Net(pkt),
         _ = tick.tick() => StepEvent::Tick,
+        cam_ev = ctx.camera_tx.next_event() => StepEvent::Camera(cam_ev),
         () = sleep(wait) => StepEvent::Timeout,
-    };
-    handle_step_event(event, ctx, udp_buf, tick_count, last_levels).await
+    }
 }
 
 async fn handle_step_event(
@@ -226,6 +250,7 @@ async fn handle_step_event(
             handle_turn_result(res, &mut ctx.turn_relay, ctx.peer).await;
             true
         }
+        StepEvent::Camera(cam_ev) => handle_camera_event(cam_ev, ctx).await,
         StepEvent::Tick => {
             on_audio_tick(ctx, tick_count, last_levels).await;
             true
@@ -237,42 +262,40 @@ async fn handle_step_event(
     }
 }
 
-async fn on_audio_tick(
-    ctx: &mut LoopCtx<'_>,
-    tick_count: &mut u8,
-    last_levels: &mut AudioLevelSnapshot,
-) {
-    if let Some(mixed) = ctx.mixer.pop_mixed_frame() {
-        ctx.audio.push_playback_samples(&mixed);
-    }
-    if ctx.mixer.has_backlog()
-        && let Some(mixed) = ctx.mixer.pop_mixed_frame()
-    {
-        ctx.audio.push_playback_samples(&mixed);
-    }
-    while let Some(frame) = ctx.audio.pop_capture_frame() {
-        ctx.peer.send_pcm_frame(&frame, Instant::now());
-    }
-    *tick_count = tick_count.wrapping_add(1);
-    if (*tick_count).is_multiple_of(VU_TICKS_PER_PUBLISH) {
-        if let Some(relay) = ctx.turn_relay.as_mut()
-            && !relay.poll_timers().await
-        {
-            ctx.turn_relay = None;
+async fn handle_camera_event(event: CameraTxEvent, ctx: &mut LoopCtx<'_>) -> bool {
+    let reason = match event {
+        CameraTxEvent::OpenCompleted(status) => {
+            ctx.peer.set_video_muted(!ctx.camera_tx.is_active());
+            return emit_voice_event(ctx.event_tx, VoiceEvent::CameraStatusChanged(status)).await;
         }
-        publish_levels_if_changed(ctx.peer, last_levels, ctx.event_tx).await;
-    }
+        CameraTxEvent::RawFrame(Some(frame)) => {
+            ctx.camera_tx.handle_raw_frame(frame, ctx.event_tx);
+            return true;
+        }
+        CameraTxEvent::EncodedVp8(Some(vp8)) => {
+            let sent = ctx.peer.send_vp8_frame(&vp8, Instant::now());
+            request_keyframe_if_dropped(sent, &ctx.camera_tx);
+            return true;
+        }
+        CameraTxEvent::RawFrame(None) => "camera stream ended",
+        CameraTxEvent::EncodedVp8(None) => {
+            warn!("VP8 encode worker exited unexpectedly; disabling local camera");
+            "video encoder stopped unexpectedly"
+        }
+    };
+    let status = CameraDeviceStatus::Unavailable {
+        reason: reason.to_owned(),
+    };
+    let _ = ctx.camera_tx.set_muted(true);
+    ctx.peer.set_video_muted(true);
+    emit_voice_event(ctx.event_tx, VoiceEvent::CameraStatusChanged(status)).await
 }
 
-fn flush_video_pli_requests(ctx: &mut LoopCtx<'_>) {
+async fn drain_peer_outputs(ctx: &mut LoopCtx<'_>) -> Instant {
     let now = Instant::now();
     while let Some(ssrc) = ctx.video_worker.try_recv_pli() {
         ctx.peer.request_video_keyframe(ssrc, now);
     }
-}
-
-async fn drain_peer_outputs(ctx: &mut LoopCtx<'_>) -> Instant {
-    flush_video_pli_requests(ctx);
     let relay_addr = ctx.turn_relay.as_ref().map(TurnRelay::relayed_addr);
     while let Some(out) = ctx.peer.poll_step() {
         match out {
@@ -283,6 +306,7 @@ async fn drain_peer_outputs(ctx: &mut LoopCtx<'_>) -> Instant {
             } => send_peer_packet(ctx, relay_addr, source, destination, &contents).await,
             PeerOutput::DecodedAudio { ssrc, pcm } => ctx.mixer.push(ssrc, pcm),
             PeerOutput::StateChanged(state) => {
+                request_keyframe_on_connected(state, &ctx.camera_tx);
                 let _ = emit_voice_event(ctx.event_tx, VoiceEvent::StateChanged(state)).await;
             }
             PeerOutput::DominantSpeakerChanged(endpoint_id) => {
@@ -296,84 +320,81 @@ async fn drain_peer_outputs(ctx: &mut LoopCtx<'_>) -> Instant {
                 // Best-effort off-thread VP8 decode so video never stalls the 20 ms audio loop.
                 ctx.video_worker.submit(frame);
             }
+            PeerOutput::KeyframeRequested => {
+                debug!("remote peer requested local video keyframe (RTCP PLI/FIR)");
+                ctx.camera_tx.request_keyframe();
+            }
             PeerOutput::Timeout(at) => return at,
         }
     }
     Instant::now() + MAX_RTC_SLEEP
 }
 
-async fn send_peer_packet(
-    ctx: &mut LoopCtx<'_>,
-    relay_addr: Option<SocketAddr>,
-    source: SocketAddr,
-    destination: SocketAddr,
-    contents: &[u8],
-) {
-    if relay_addr == Some(source)
-        && let Some(relay) = ctx.turn_relay.as_mut()
-    {
-        if let Err(err) = relay.send_to_peer(destination, contents).await {
-            debug!(error = %err, "TURN relay send failed");
-        }
-    } else if let Err(err) = ctx.udp.send_to(contents, destination).await {
-        debug!(error = %err, %destination, "UDP socket send failed");
+fn request_keyframe_on_connected(state: VoiceState, camera_tx: &CameraTxState) {
+    if matches!(state, VoiceState::Connected { .. }) {
+        camera_tx.request_keyframe();
     }
 }
 
-async fn handle_voice_command(maybe_cmd: Option<VoiceCommand>, ctx: &mut LoopCtx<'_>) -> bool {
-    match maybe_cmd {
-        Some(VoiceCommand::Stop) | None => false,
-        Some(VoiceCommand::SetMuted(muted)) => {
-            ctx.peer.set_muted(muted);
-            true
-        }
-        Some(VoiceCommand::SelectDevices { input, output }) => {
-            *ctx.audio = AudioPipeline::open(input.as_deref(), output.as_deref());
-            emit_voice_event(
-                ctx.event_tx,
-                VoiceEvent::DeviceStatusChanged(ctx.audio.status().clone()),
-            )
-            .await
-        }
-        Some(VoiceCommand::SourcesAdded(update)) => {
-            ctx.peer.apply_sources_added(&update);
-            true
-        }
-        Some(VoiceCommand::SourcesRemoved(update)) => {
-            for src in update.video_sources() {
-                ctx.video_worker.remove_ssrc(src.ssrc);
-            }
-            ctx.peer.apply_sources_removed(&update);
-            true
-        }
-        Some(VoiceCommand::SetVideoConstraints(constraints)) => {
-            if let Some(ws) = ctx.colibri_ws.as_ref() {
-                ws.update_constraints(constraints.clone());
-            }
-            ctx.peer.set_video_constraints(constraints);
-            true
-        }
+fn request_keyframe_if_dropped(sent: bool, camera_tx: &CameraTxState) {
+    if !sent && camera_tx.is_active() {
+        camera_tx.request_keyframe();
     }
 }
 
-async fn publish_levels_if_changed(
-    peer: &mut VoicePeer,
-    last: &mut AudioLevelSnapshot,
-    event_tx: &mpsc::Sender<VoiceEvent>,
-) {
-    let snap = peer.snapshot_levels_and_decay();
-    if levels_differ(&snap, last) {
-        *last = snap.clone();
-        let _ = emit_voice_event(event_tx, VoiceEvent::LevelsUpdated(snap)).await;
-    }
-}
+#[cfg(test)]
+mod tests {
+    use super::{CameraTxState, request_keyframe_if_dropped, request_keyframe_on_connected};
+    use crate::{
+        camera::CameraPipeline, types::VoiceState, video::encode_worker::VideoEncodeWorker,
+    };
 
-fn levels_differ(a: &AudioLevelSnapshot, b: &AudioLevelSnapshot) -> bool {
-    (a.local_level - b.local_level).abs() > 0.03
-        || a.remote_levels.len() != b.remote_levels.len()
-        || a.remote_levels.iter().any(|(k, &v)| {
-            b.remote_levels
-                .get(k)
-                .is_none_or(|&bv| (v - bv).abs() > 0.03)
-        })
+    fn active_camera_with_cleared_kf() -> CameraTxState {
+        let (pipeline, _frame_tx) = CameraPipeline::active_for_test("Test Cam".to_owned());
+        CameraTxState::active_for_test(pipeline, VideoEncodeWorker::with_closed_output_for_test())
+    }
+
+    #[test]
+    fn connected_state_transition_requests_keyframe() {
+        let camera_tx = active_camera_with_cleared_kf();
+        assert!(!camera_tx.is_keyframe_requested_for_test());
+
+        for non_connected in [
+            VoiceState::Idle,
+            VoiceState::Connecting,
+            VoiceState::Disconnected,
+        ] {
+            request_keyframe_on_connected(non_connected, &camera_tx);
+            assert!(
+                !camera_tx.is_keyframe_requested_for_test(),
+                "non-connected state {non_connected:?} must not request keyframe"
+            );
+        }
+
+        request_keyframe_on_connected(VoiceState::Connected { relayed: false }, &camera_tx);
+        assert!(
+            camera_tx.is_keyframe_requested_for_test(),
+            "Connected transition must request a keyframe"
+        );
+    }
+
+    #[test]
+    fn dropped_vp8_frame_requests_keyframe_when_camera_active() {
+        let active = active_camera_with_cleared_kf();
+        request_keyframe_if_dropped(true, &active);
+        assert!(
+            !active.is_keyframe_requested_for_test(),
+            "successfully sent frame must not request a keyframe"
+        );
+
+        request_keyframe_if_dropped(false, &active);
+        assert!(
+            active.is_keyframe_requested_for_test(),
+            "dropped frame while active must re-request a keyframe"
+        );
+
+        let inactive = CameraTxState::new(None);
+        request_keyframe_if_dropped(false, &inactive);
+        assert!(!inactive.is_keyframe_requested_for_test());
+    }
 }

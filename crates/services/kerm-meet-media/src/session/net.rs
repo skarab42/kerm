@@ -2,10 +2,41 @@
 
 use std::{net::SocketAddr, time::Instant};
 
-use tokio::net::UdpSocket;
+use tokio::{net::UdpSocket, sync::mpsc};
 use tracing::warn;
 
-use crate::{error::MeetMediaError, turn::TurnRelay, webrtc::VoicePeer};
+use crate::{
+    colibri_ws::ColibriWsHandle,
+    error::MeetMediaError,
+    turn::TurnRelay,
+    types::{VoiceEvent, VoiceSessionConfig},
+    webrtc::VoicePeer,
+};
+
+pub(super) fn spawn_colibri_ws(
+    config: &VoiceSessionConfig,
+    event_tx: &mpsc::Sender<VoiceEvent>,
+) -> Option<ColibriWsHandle> {
+    config.offer.colibri_ws_url().and_then(|url| {
+        ColibriWsHandle::spawn(
+            url.to_owned(),
+            config.initial_video_constraints.clone(),
+            event_tx.clone(),
+        )
+    })
+}
+
+pub(super) async fn connect_turn_or_direct(
+    extdisco: &[kerm_meet_rt::ExtDiscoService],
+) -> Option<TurnRelay> {
+    match TurnRelay::connect_from_extdisco(extdisco).await {
+        Ok(relay) => relay,
+        Err(err) => {
+            warn!(error = %err, "TURN relay allocation failed; continuing with direct ICE-UDP");
+            None
+        }
+    }
+}
 
 pub(super) type TurnRecvResult = Result<Option<(SocketAddr, Vec<u8>)>, MeetMediaError>;
 

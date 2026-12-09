@@ -1,11 +1,11 @@
-//! Overlay modal key handlers for `/help`, `/theme` (`kerm-tui`), and `/audio`.
+//! Overlay modal key handlers for `/help`, `/theme` (`kerm-tui`), `/audio`, and `/camera`.
 
 use crossterm::event::{KeyCode, KeyEvent};
-use kerm_meet_media::VoiceCommand;
+use kerm_meet_media::{CameraDeviceStatus, VoiceCommand};
 use kerm_tui::ThemePickerOutcome;
 
 use super::Effect;
-use crate::state::{AppState, AudioPickerSection, AudioPickerState, Overlay};
+use crate::state::{AppState, AudioPickerSection, AudioPickerState, CameraPickerState, Overlay};
 
 pub(super) fn handle_overlay_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     let overlay = std::mem::replace(&mut state.overlay, Overlay::None);
@@ -32,6 +32,7 @@ pub(super) fn handle_overlay_key(state: &mut AppState, key: KeyEvent) -> Vec<Eff
             }
         },
         Overlay::AudioPicker(picker) => handle_audio_picker_key(state, picker, key),
+        Overlay::CameraPicker(picker) => handle_camera_picker_key(state, picker, key),
     }
 }
 
@@ -97,4 +98,42 @@ const fn move_audio_selection(picker: &mut AudioPickerState, delta: isize) {
     } else {
         *idx = (*idx + 1) % len;
     }
+}
+
+fn handle_camera_picker_key(
+    state: &mut AppState,
+    mut picker: CameraPickerState,
+    key: KeyEvent,
+) -> Vec<Effect> {
+    let len = picker.devices.len();
+    match key.code {
+        KeyCode::Esc => return Vec::new(),
+        KeyCode::Up | KeyCode::Char('k') if len > 0 => {
+            picker.selected = if picker.selected == 0 {
+                len - 1
+            } else {
+                picker.selected - 1
+            };
+        }
+        KeyCode::Down | KeyCode::Char('j') if len > 0 => {
+            picker.selected = (picker.selected + 1) % len;
+        }
+        KeyCode::Enter => {
+            let Some(name) = picker.selected_name() else {
+                return Vec::new();
+            };
+            let camera = Some(name);
+            state.preferred_camera.clone_from(&camera);
+            if matches!(state.camera_status, CameraDeviceStatus::Unavailable { .. }) {
+                state.camera_status = CameraDeviceStatus::Idle;
+            }
+            return vec![
+                Effect::SendVoiceCommand(VoiceCommand::SelectCamera(camera.clone())),
+                Effect::SaveCameraDevice(camera),
+            ];
+        }
+        _ => {}
+    }
+    state.overlay = Overlay::CameraPicker(picker);
+    Vec::new()
 }

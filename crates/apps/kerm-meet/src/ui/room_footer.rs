@@ -45,17 +45,17 @@ fn build_suffix_spans(state: &AppState, dot_color: Color) -> Vec<Span<'static>> 
     let theme = &state.theme;
     let sep = Span::styled("  •  ", Style::default().fg(theme.text_muted));
     let (mic_text, mic_color) = format_mic_status(state);
-    let cam = if state.local_media.video_muted {
-        t!("status.cam_off")
+    let (cam, cam_color) = if state.local_media.video_muted {
+        (t!("status.cam_off"), theme.text_muted)
     } else {
-        t!("status.cam_on")
+        (t!("status.cam_on"), theme.status_online)
     };
 
     let mut out = vec![
         sep.clone(),
         Span::styled(mic_text, Style::default().fg(mic_color)),
         sep.clone(),
-        Span::styled(cam.into_owned(), Style::default().fg(theme.text_muted)),
+        Span::styled(cam.into_owned(), Style::default().fg(cam_color)),
     ];
     if state.local_media.raised_hand {
         out.push(sep.clone());

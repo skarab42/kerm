@@ -14,10 +14,10 @@ use std::{
 };
 
 use kerm_meet_media::{
-    HD_VIDEO_MAX_HEIGHT, MeetMediaError, OPUS_FRAME_SAMPLES, OPUS_SAMPLE_RATE, OpusDecoder,
-    OpusEncoder, PeerOutput, PlaybackMixer, VideoConstraints, VoicePeer, downmix_to_mono,
-    jingle_offer_to_sdp, mix_mono_frames, resample_mono, rfc6464_level_to_vu, rms_vu_level,
-    sdp_answer_to_jingle, select_turns_service,
+    HD_VIDEO_MAX_HEIGHT, MAX_VP8_RTP_PAYLOAD, MeetMediaError, OPUS_FRAME_SAMPLES, OPUS_SAMPLE_RATE,
+    OpusDecoder, OpusEncoder, PeerOutput, PlaybackMixer, VideoConstraints, VoicePeer,
+    Vp8VideoEncoder, downmix_to_mono, i420_to_rgba, jingle_offer_to_sdp, mix_mono_frames,
+    resample_mono, rfc6464_level_to_vu, rms_vu_level, sdp_answer_to_jingle, select_turns_service,
 };
 use kerm_meet_rt::{
     ExtDiscoService, JingleAnswer, JingleCandidate, JingleContent, JingleFingerprint,
@@ -447,7 +447,8 @@ fn pump_jingle_loopback_step(
             PeerOutput::Timeout(_) => break,
             PeerOutput::StateChanged(_)
             | PeerOutput::DominantSpeakerChanged(_)
-            | PeerOutput::EncodedVideo(_) => {}
+            | PeerOutput::EncodedVideo(_)
+            | PeerOutput::KeyframeRequested => {}
         }
     }
     let _ = rig.rtc_a.handle_input(Input::Timeout(now));
@@ -592,7 +593,8 @@ fn pump_peer_b(peer_b: &mut VoicePeer, rtc_a: &mut Rtc, now: Instant) {
             PeerOutput::DecodedAudio { .. }
             | PeerOutput::StateChanged(_)
             | PeerOutput::DominantSpeakerChanged(_)
-            | PeerOutput::EncodedVideo(_) => {}
+            | PeerOutput::EncodedVideo(_)
+            | PeerOutput::KeyframeRequested => {}
         }
     }
 }
@@ -954,7 +956,8 @@ fn pump_peer_b_rx(
             PeerOutput::Timeout(_) => break,
             PeerOutput::StateChanged(_)
             | PeerOutput::DominantSpeakerChanged(_)
-            | PeerOutput::EncodedVideo(_) => {}
+            | PeerOutput::EncodedVideo(_)
+            | PeerOutput::KeyframeRequested => {}
         }
     }
 }
@@ -1138,7 +1141,8 @@ fn pump_codec_filter_step(
             PeerOutput::Timeout(_) => break,
             PeerOutput::StateChanged(_)
             | PeerOutput::DominantSpeakerChanged(_)
-            | PeerOutput::EncodedVideo(_) => {}
+            | PeerOutput::EncodedVideo(_)
+            | PeerOutput::KeyframeRequested => {}
         }
     }
     let _ = rtc_a.handle_input(Input::Timeout(now));
@@ -1392,7 +1396,7 @@ fn vp8_video_rtp_loopback_decodes_frame_with_endpoint_attribution()
     let pic = dec
         .decode(&encoded.data)?
         .ok_or("expected decoded VP8 picture")?;
-    let rgba = kerm_meet_media::i420_to_rgba(&pic).ok_or("expected RGBA conversion")?;
+    let rgba = i420_to_rgba(&pic).ok_or("expected RGBA conversion")?;
     assert_eq!((pic.width, pic.height), (16, 16));
     assert_eq!(rgba.len(), 16 * 16 * 4);
     Ok(())
@@ -1459,7 +1463,8 @@ fn drain_peer_video(
             PeerOutput::Timeout(_) => break,
             PeerOutput::DecodedAudio { .. }
             | PeerOutput::StateChanged(_)
-            | PeerOutput::DominantSpeakerChanged(_) => {}
+            | PeerOutput::DominantSpeakerChanged(_)
+            | PeerOutput::KeyframeRequested => {}
         }
     }
     Ok(())
@@ -1485,7 +1490,8 @@ fn pump_colibri_peer(
             PeerOutput::Timeout(_) => break,
             PeerOutput::DecodedAudio { .. }
             | PeerOutput::StateChanged(_)
-            | PeerOutput::EncodedVideo(_) => {}
+            | PeerOutput::EncodedVideo(_)
+            | PeerOutput::KeyframeRequested => {}
         }
     }
     Ok(())
@@ -1705,4 +1711,203 @@ fn drive_client_colibri_loopback(
         jvb.handle_input(Input::Timeout(now))?;
     }
     Ok([received_label, received_constraints])
+}
+
+#[test]
+fn voice_peer_encodes_sends_vp8_and_handles_rtcp_pli_loopback()
+-> Result<(), Box<dyn std::error::Error>> {
+    let now = Instant::now();
+    let jvb_addr: SocketAddr = "127.0.0.1:46050".parse()?;
+    let client_addr: SocketAddr = "127.0.0.1:46051".parse()?;
+
+    let mut jvb = RtcConfig::new()
+        .clear_codecs()
+        .enable_opus(true, false)
+        .enable_vp8(true)
+        .build(now);
+    jvb.add_local_candidate(Candidate::host(jvb_addr, "udp")?);
+    let mut change = jvb.sdp_api();
+    let _audio_mid = change.add_media(MediaKind::Audio, Direction::SendRecv, None, None, None);
+    let video_mid = change.add_media(MediaKind::Video, Direction::SendRecv, None, None, None);
+    let (sdp_offer, pending) = change.apply().ok_or("expected SDP offer")?;
+
+    let mut client_rtc = RtcConfig::new()
+        .clear_codecs()
+        .enable_opus(true, false)
+        .enable_vp8(true)
+        .set_rtp_mode(true)
+        .build(now);
+    client_rtc.add_local_candidate(Candidate::host(client_addr, "udp")?);
+    let sdp_answer = client_rtc.sdp_api().accept_offer(sdp_offer)?;
+    jvb.sdp_api().accept_answer(pending, sdp_answer)?;
+
+    let mut peer = VoicePeer::from_rtc(client_rtc, None, true)?;
+    let state = drive_vp8_tx_loopback(&mut peer, &mut jvb, video_mid, now)?;
+    assert_eq!(state.decoded_dims, Some((160, 120)));
+    assert!(
+        state.pli_received,
+        "expected VoicePeer to emit KeyframeRequested"
+    );
+    Ok(())
+}
+
+struct Vp8TxLoopbackState {
+    video_mid: str0m::media::Mid,
+    now: Instant,
+    decoder: vp8_decoder::Decoder,
+    pli_sent: bool,
+    decoded_dims: Option<(u32, u32)>,
+    pli_received: bool,
+    vp8_rx_count: usize,
+}
+
+fn textured_rgba(width: u32, height: u32) -> Vec<u8> {
+    let mut out = Vec::with_capacity((width * height * 4) as usize);
+    let mut seed: u32 = 0x1234_5678;
+    for _ in 0..(width * height) {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let r = u8::try_from((seed >> 24) & 0xFF).unwrap_or(0);
+        let g = u8::try_from((seed >> 16) & 0xFF).unwrap_or(0);
+        let b = u8::try_from((seed >> 8) & 0xFF).unwrap_or(0);
+        out.extend_from_slice(&[r, g, b, 255]);
+    }
+    out
+}
+
+fn drive_vp8_tx_loopback(
+    peer: &mut VoicePeer,
+    jvb: &mut Rtc,
+    video_mid: str0m::media::Mid,
+    now: Instant,
+) -> Result<Vp8TxLoopbackState, Box<dyn std::error::Error>> {
+    let mut encoder = Vp8VideoEncoder::default();
+    let rgba = textured_rgba(160, 120);
+    let vp8 = encoder
+        .encode_rgba(&rgba, 160, 120, true)?
+        .ok_or("expected VP8 keyframe")?;
+    assert!(
+        vp8.len() > MAX_VP8_RTP_PAYLOAD,
+        "expected multi-packet VP8 frame (> {MAX_VP8_RTP_PAYLOAD} B), got {} B",
+        vp8.len()
+    );
+    let mut state = Vp8TxLoopbackState {
+        video_mid,
+        now,
+        decoder: vp8_decoder::Decoder::new(),
+        pli_sent: false,
+        decoded_dims: None,
+        pli_received: false,
+        vp8_rx_count: 0,
+    };
+
+    wait_vp8_loopback_connected(peer, jvb, &mut state)?;
+
+    // Privacy guard: muted video suppresses outbound VP8 RTP completely.
+    assert_muted_vp8_suppressed(peer, jvb, &vp8, &mut state)?;
+
+    // Unmuted multi-packet VP8 TX -> str0m fragmentation -> remote JVB reassembly + PLI.
+    peer.set_video_muted(false);
+    assert!(peer.send_vp8_frame(&vp8, state.now));
+    for _ in 0..80 {
+        advance_vp8_tick(peer, jvb, &mut state)?;
+        if state.decoded_dims.is_some() && state.pli_received {
+            break;
+        }
+    }
+
+    // Re-muting after active video suppresses further outbound VP8 RTP.
+    assert_muted_vp8_suppressed(peer, jvb, &vp8, &mut state)?;
+    Ok(state)
+}
+
+fn wait_vp8_loopback_connected(
+    peer: &mut VoicePeer,
+    jvb: &mut Rtc,
+    state: &mut Vp8TxLoopbackState,
+) -> Result<(), Box<dyn std::error::Error>> {
+    for _ in 0..80 {
+        if peer.is_connected() {
+            return Ok(());
+        }
+        advance_vp8_tick(peer, jvb, state)?;
+    }
+    Err("expected ICE/DTLS loopback to connect".into())
+}
+
+fn assert_muted_vp8_suppressed(
+    peer: &mut VoicePeer,
+    jvb: &mut Rtc,
+    vp8: &[u8],
+    state: &mut Vp8TxLoopbackState,
+) -> Result<(), Box<dyn std::error::Error>> {
+    peer.set_video_muted(true);
+    let rx_before = state.vp8_rx_count;
+    assert!(!peer.send_vp8_frame(vp8, state.now));
+    for _ in 0..5 {
+        advance_vp8_tick(peer, jvb, state)?;
+    }
+    assert_eq!(
+        state.vp8_rx_count, rx_before,
+        "muted peer must send zero VP8 RTP"
+    );
+    Ok(())
+}
+
+fn advance_vp8_tick(
+    peer: &mut VoicePeer,
+    jvb: &mut Rtc,
+    state: &mut Vp8TxLoopbackState,
+) -> Result<(), Box<dyn std::error::Error>> {
+    pump_vp8_tx_step(peer, jvb, state)?;
+    state.now += Duration::from_millis(20);
+    peer.handle_timeout(state.now);
+    jvb.handle_input(Input::Timeout(state.now))?;
+    Ok(())
+}
+
+fn pump_vp8_tx_step(
+    peer: &mut VoicePeer,
+    jvb: &mut Rtc,
+    state: &mut Vp8TxLoopbackState,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let now = state.now;
+    while let Some(out) = peer.poll_step() {
+        match out {
+            PeerOutput::Transmit {
+                source,
+                destination,
+                contents,
+            } => {
+                let recv = Receive::new(Protocol::Udp, source, destination, &contents)?;
+                jvb.handle_input(Input::Receive(now, recv))?;
+            }
+            PeerOutput::KeyframeRequested => state.pli_received = true,
+            PeerOutput::Timeout(_) => break,
+            _ => {}
+        }
+    }
+    loop {
+        match jvb.poll_output()? {
+            Output::Transmit(tx) => {
+                peer.handle_receive(tx.source, tx.destination, &tx.contents, now);
+            }
+            Output::Event(Event::MediaData(data)) if data.params.spec().codec == Codec::Vp8 => {
+                state.vp8_rx_count += 1;
+                if let Ok(Some(pic)) = state.decoder.decode(&data.data)
+                    && i420_to_rgba(&pic).is_some()
+                {
+                    state.decoded_dims = Some((pic.width, pic.height));
+                }
+                if !state.pli_sent
+                    && let Some(stream) = jvb.direct_api().stream_rx_by_mid(state.video_mid, None)
+                {
+                    stream.request_keyframe(str0m::media::KeyframeRequestKind::Pli);
+                    state.pli_sent = true;
+                }
+            }
+            Output::Timeout(_) => break,
+            Output::Event(_) => {}
+        }
+    }
+    Ok(())
 }

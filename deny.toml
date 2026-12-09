@@ -3,7 +3,9 @@ targets = []
 all-features = true
 
 [advisories]
-ignore = []
+ignore = [
+    { id = "RUSTSEC-2024-0436", reason = "paste 1.0.15 is archived/unmaintained (no CVE), transitive dep of nokhwa 0.10.11; remove once nokhwa drops paste" },
+]
 
 [licenses]
 allow = [
@@ -29,13 +31,21 @@ highlight = "all"
 skip = [
     { name = "base64" },
     { name = "bitflags" },
+    { name = "cfg-if", version = "=0.1.10", reason = "nokhwa 0.10.11 -> nokhwa-bindings-macos 0.2.4" },
+    { name = "core-foundation", version = "=0.7.0", reason = "nokhwa 0.10.11 -> nokhwa-bindings-macos 0.2.4" },
+    { name = "core-foundation-sys", version = "=0.7.0", reason = "nokhwa 0.10.11 -> nokhwa-bindings-macos 0.2.4" },
     { name = "getrandom" },
     { name = "hashbrown" },
     { name = "itertools" },
     { name = "jni-sys" },
+    { name = "linux-raw-sys", version = "=0.4.15", reason = "nokhwa 0.10.11 -> v4l2-sys-mit -> bindgen 0.65.1" },
+    { name = "nom", version = "=7.1.3", reason = "nokhwa 0.10.11 -> v4l2-sys-mit -> bindgen 0.65.1" },
     { name = "r-efi" },
     { name = "rand" },
     { name = "rand_core" },
+    { name = "rustc-hash", version = "=1.1.0", reason = "nokhwa 0.10.11 -> v4l2-sys-mit -> bindgen 0.65.1" },
+    { name = "rustix", version = "=0.38.44", reason = "nokhwa 0.10.11 -> v4l2-sys-mit -> bindgen 0.65.1" },
+    { name = "shlex", version = "=1.3.0", reason = "nokhwa 0.10.11 -> v4l2-sys-mit -> bindgen 0.65.1" },
     { name = "syn" },
     { name = "thiserror" },
     { name = "thiserror-impl" },

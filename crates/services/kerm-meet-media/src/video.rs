@@ -1,6 +1,9 @@
 //! Pure-Rust VP8 RTP receive track (`vp8-decoder`), BT.601 I420→RGBA8 conversion, and PLI throttling.
 
 mod depacketizer;
+mod encode;
+pub(crate) mod encode_worker;
+mod packetizer;
 pub(crate) mod worker;
 
 use std::time::{Duration, Instant};
@@ -8,6 +11,10 @@ use std::time::{Duration, Instant};
 use vp8_decoder::{DecodeError, Decoder, Picture};
 
 use self::depacketizer::{AssemblerOutput, Vp8RtpAssembler};
+pub use self::{
+    encode::{DEFAULT_ENCODE_BITRATE_BPS, DEFAULT_ENCODE_FPS, Vp8VideoEncoder, rgba_to_i420},
+    packetizer::{MAX_VP8_RTP_PAYLOAD, Vp8RtpPacket, packetize_vp8_frame},
+};
 
 /// Maximum decoded video width accepted by `kerm-meet-media`.
 pub const MAX_VIDEO_WIDTH: u32 = 1280;
@@ -241,10 +248,10 @@ pub fn i420_to_rgba(pic: &Picture<'_>) -> Option<Vec<u8>> {
         let uv_row = (row / 2).checked_mul(pic.uv_stride)?;
         let dst_row = row * width * 4;
         for col in 0..width {
-            let luma = i32::from(*pic.y.get(y_row.checked_add(col)?)?);
-            let cb = i32::from(*pic.u.get(uv_row.checked_add(col / 2)?)?);
-            let cr = i32::from(*pic.v.get(uv_row.checked_add(col / 2)?)?);
-            let (red, green, blue) = yuv_to_rgb_bt601(luma, cb, cr);
+            let luma = *pic.y.get(y_row.checked_add(col)?)?;
+            let cb = *pic.u.get(uv_row.checked_add(col / 2)?)?;
+            let cr = *pic.v.get(uv_row.checked_add(col / 2)?)?;
+            let [red, green, blue] = yuv_to_rgb_bt601(luma, cb, cr);
             let idx = dst_row + col * 4;
             out[idx] = red;
             out[idx + 1] = green;
@@ -255,19 +262,21 @@ pub fn i420_to_rgba(pic: &Picture<'_>) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// Converts a single studio-swing BT.601 YUV pixel into `[r, g, b]`.
 #[inline]
-fn yuv_to_rgb_bt601(luma: i32, cb: i32, cr: i32) -> (u8, u8, u8) {
-    let y_adj = luma - 16;
-    let u_adj = cb - 128;
-    let v_adj = cr - 128;
+#[must_use]
+pub(crate) fn yuv_to_rgb_bt601(y: u8, u: u8, v: u8) -> [u8; 3] {
+    let y_adj = i32::from(y) - 16;
+    let u_adj = i32::from(u) - 128;
+    let v_adj = i32::from(v) - 128;
     let red = ((298 * y_adj + 409 * v_adj + 128) >> 8).clamp(0, 255);
     let green = ((298 * y_adj - 100 * u_adj - 208 * v_adj + 128) >> 8).clamp(0, 255);
     let blue = ((298 * y_adj + 516 * u_adj + 128) >> 8).clamp(0, 255);
-    (
+    [
         u8::try_from(red).unwrap_or(0),
         u8::try_from(green).unwrap_or(0),
         u8::try_from(blue).unwrap_or(0),
-    )
+    ]
 }
 
 #[cfg(test)]

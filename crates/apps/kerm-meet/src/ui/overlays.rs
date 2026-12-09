@@ -1,6 +1,5 @@
-//! Centered modal overlays for `/help`, `/theme` (`kerm-tui`), and `/audio`.
+//! Centered modal overlays for `/help`, `/theme` (`kerm-tui`), `/audio`, and `/camera`.
 
-use kerm_meet_media::AudioDeviceInfo;
 use kerm_tui::{
     HelpModalLabels, HelpSection, Theme, ThemePickerLabels, ThemePickerState, build_help_bar_line,
     modal_footer_esc_rect, render_help_modal, render_horizontal_divider, render_modal_frame,
@@ -15,7 +14,7 @@ use ratatui::{
 };
 use rust_i18n::t;
 
-use crate::state::{AppState, AudioPickerSection, AudioPickerState, Overlay};
+use crate::state::{AppState, AudioPickerSection, AudioPickerState, CameraPickerState, Overlay};
 
 /// Renders active centered modal overlays above `area`.
 pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
@@ -24,6 +23,7 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         Overlay::Help { scroll } => render_help(frame, area, state, *scroll),
         Overlay::ThemePicker(picker) => render_theme_picker(frame, area, state, *picker),
         Overlay::AudioPicker(picker) => render_audio_picker(frame, area, state, picker),
+        Overlay::CameraPicker(picker) => render_camera_picker(frame, area, state, picker),
     }
 }
 
@@ -76,11 +76,23 @@ fn render_audio_picker(
         ])
         .split(modal.inner);
 
+    let input_items: Vec<(&str, bool)> = picker
+        .devices
+        .inputs
+        .iter()
+        .map(|d| (d.name.as_str(), d.is_default))
+        .collect();
+    let output_items: Vec<(&str, bool)> = picker
+        .devices
+        .outputs
+        .iter()
+        .map(|d| (d.name.as_str(), d.is_default))
+        .collect();
     render_device_section(
         frame,
         sections[0],
         &t!("audio_picker.inputs_heading"),
-        &picker.devices.inputs,
+        &input_items,
         (
             picker.input_selected,
             picker.section == AudioPickerSection::Input,
@@ -91,7 +103,7 @@ fn render_audio_picker(
         frame,
         sections[2],
         &t!("audio_picker.outputs_heading"),
-        &picker.devices.outputs,
+        &output_items,
         (
             picker.output_selected,
             picker.section == AudioPickerSection::Output,
@@ -100,6 +112,50 @@ fn render_audio_picker(
     );
     render_horizontal_divider(frame, sections[3], &state.theme, false);
     render_audio_picker_footer(frame, modal.outer, sections[4], state);
+}
+
+fn render_camera_picker(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &AppState,
+    picker: &CameraPickerState,
+) {
+    let title = t!("camera_picker.title");
+    let modal = render_modal_frame(frame, area, (64, 14), &title, &state.theme);
+
+    let sections = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Min(4),    // camera devices
+            Constraint::Length(1), // divider
+            Constraint::Length(1), // footer keycaps
+        ])
+        .split(modal.inner);
+
+    let items: Vec<(&str, bool)> = picker
+        .devices
+        .iter()
+        .map(|d| (d.name.as_str(), d.is_default))
+        .collect();
+    render_device_section(
+        frame,
+        sections[0],
+        &t!("camera_picker.heading"),
+        &items,
+        (picker.selected, true, &state.theme),
+    );
+    render_horizontal_divider(frame, sections[1], &state.theme, false);
+
+    let (app_lbl, can_lbl) = (t!("audio_picker.apply"), t!("audio_picker.cancel"));
+    let pairs = [("↵", app_lbl.as_ref()), ("Esc", can_lbl.as_ref())];
+    frame.render_widget(
+        Paragraph::new(build_help_bar_line(&pairs, &state.theme)),
+        sections[2],
+    );
+    let mut regions = state.layout.get();
+    regions.overlay_modal = modal.outer;
+    regions.modal_cancel_btn = modal_footer_esc_rect(sections[2], &pairs).unwrap_or_default();
+    state.layout.set(regions);
 }
 
 fn render_audio_picker_footer(
@@ -131,7 +187,7 @@ fn render_device_section(
     frame: &mut Frame<'_>,
     area: Rect,
     heading: &str,
-    devices: &[AudioDeviceInfo],
+    devices: &[(&str, bool)],
     ctx: (usize, bool, &Theme),
 ) {
     let (selected, focused, theme) = ctx;
@@ -164,14 +220,14 @@ fn render_device_section(
     } else {
         let scroll_offset = super::list_scroll_offset(selected, devices.len(), max_rows);
         let max_w = usize::from(area.width).saturating_sub(6);
-        for (idx, dev) in devices
+        for (idx, &(name, is_default)) in devices
             .iter()
             .enumerate()
             .skip(scroll_offset)
             .take(max_rows)
         {
             lines.push(format_device_row(
-                dev,
+                (name, is_default),
                 idx == selected,
                 focused,
                 max_w,
@@ -183,14 +239,15 @@ fn render_device_section(
 }
 
 fn format_device_row(
-    dev: &AudioDeviceInfo,
+    device: (&str, bool),
     is_selected: bool,
     focused: bool,
     max_w: usize,
     theme: &Theme,
 ) -> Line<'static> {
-    let clean = sanitize_terminal_text(&dev.name);
-    let label = if dev.is_default {
+    let (name, is_default) = device;
+    let clean = sanitize_terminal_text(name);
+    let label = if is_default {
         format!("{clean} ({})", t!("audio_picker.default_tag"))
     } else {
         clean
@@ -225,7 +282,7 @@ fn render_help(frame: &mut Frame<'_>, area: Rect, state: &AppState, scroll: u16)
             rows: [
                 ("m / v / h", "help.key_controls"),
                 ("w / n / p", "help.key_video"),
-                ("a", "help.key_audio"),
+                ("a / c", "help.key_audio"),
                 ("Tab / Shift+Tab", "help.key_focus"),
                 ("l", "help.key_leave"),
                 ("Ctrl+C", "help.key_quit"),

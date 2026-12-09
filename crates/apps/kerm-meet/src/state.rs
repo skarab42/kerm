@@ -1,23 +1,27 @@
 //! Pure TEA application state, composer helpers, and video stage resolution for `kerm-meet`.
 
 mod overlays;
+mod video;
 
 use std::{cell::Cell, collections::HashMap};
 
-use kerm_meet_media::{
-    AudioDeviceStatus, AudioLevelSnapshot, DEFAULT_VIDEO_MAX_HEIGHT, HD_VIDEO_MAX_HEIGHT,
-    VideoConstraints, VoiceState,
-};
+use kerm_meet_media::{AudioDeviceStatus, AudioLevelSnapshot, CameraDeviceStatus, VoiceState};
 use kerm_meet_rt::{
     ConnectionState, ExtDiscoService, JingleOffer, MediaFlags, Participant, RoomMessage,
 };
 use kerm_tui::{
-    CompletionVisibility, GraphicsProtocol, InputHistory, RgbaFrame, SlashCompletion, Theme,
-    ThemePickerState, ThemePreset,
+    CompletionVisibility, GraphicsProtocol, InputHistory, SlashCompletion, Theme, ThemePickerState,
+    ThemePreset,
 };
 use ratatui_textarea::{CursorMove, TextArea};
 
-pub(crate) use self::overlays::{AudioPickerSection, AudioPickerState, LayoutRegions, Overlay};
+pub(crate) use self::{
+    overlays::{AudioPickerSection, AudioPickerState, CameraPickerState, LayoutRegions, Overlay},
+    video::SequencedFrame,
+};
+
+/// Sentinel video stage endpoint ID representing the local webcam preview.
+pub(crate) const LOCAL_PREVIEW_ENDPOINT: &str = "__local__";
 
 /// Active top-level screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,6 +63,7 @@ pub(crate) struct AppState {
     pub(crate) graphics_protocol: GraphicsProtocol,
     pub(crate) should_quit: bool,
     pub(crate) session_generation: u64,
+    pub(crate) voice_generation: u64,
     pub(crate) layout: Cell<LayoutRegions>,
 
     // Lobby fields
@@ -84,14 +89,17 @@ pub(crate) struct AppState {
     pub(crate) extdisco: Vec<ExtDiscoService>,
     pub(crate) voice_state: VoiceState,
     pub(crate) audio_status: Option<AudioDeviceStatus>,
+    pub(crate) camera_status: CameraDeviceStatus,
     pub(crate) audio_levels: AudioLevelSnapshot,
     pub(crate) dominant_speaker: Option<String>,
     pub(crate) video_enabled: bool,
     pub(crate) pinned_video_endpoint: Option<String>,
-    pub(crate) video_frames: HashMap<String, RgbaFrame>,
-    pub(crate) video_frame_seq: u64,
+    pub(crate) video_frames: HashMap<String, SequencedFrame>,
+    pub(crate) local_video_frame: Option<SequencedFrame>,
+    pub(crate) next_video_frame_seq: u64,
     pub(crate) preferred_input: Option<String>,
     pub(crate) preferred_output: Option<String>,
+    pub(crate) preferred_camera: Option<String>,
 
     // Transient error toast & spinner
     pub(crate) banner: Option<String>,
@@ -115,6 +123,7 @@ impl AppState {
             graphics_protocol,
             should_quit: false,
             session_generation: 0,
+            voice_generation: 0,
             layout: Cell::new(LayoutRegions::default()),
             lobby_field: LobbyField::Room,
             room_input: String::new(),
@@ -136,14 +145,17 @@ impl AppState {
             extdisco: Vec::new(),
             voice_state: VoiceState::Idle,
             audio_status: None,
+            camera_status: CameraDeviceStatus::Idle,
             audio_levels: AudioLevelSnapshot::default(),
             dominant_speaker: None,
             video_enabled: true,
             pinned_video_endpoint: None,
             video_frames: HashMap::new(),
-            video_frame_seq: 0,
+            local_video_frame: None,
+            next_video_frame_seq: 0,
             preferred_input: None,
             preferred_output: None,
+            preferred_camera: None,
             banner: None,
             spinner_frame: 0,
         }
@@ -156,64 +168,7 @@ impl AppState {
             || matches!(self.voice_state, VoiceState::Connecting)
             || self
                 .active_video_endpoint()
-                .is_some_and(|ep| !self.video_frames.contains_key(&ep))
-    }
-
-    /// Returns remote participants who currently have video enabled or a live decoded frame.
-    #[must_use]
-    pub(crate) fn remote_video_endpoints(&self) -> Vec<String> {
-        let mut out: Vec<String> = self
-            .participants
-            .iter()
-            .filter(|p| {
-                !p.is_self
-                    && (!p.media.video_muted || self.video_frames.contains_key(&p.endpoint_id))
-            })
-            .map(|p| p.endpoint_id.clone())
-            .collect();
-        for ep in self.video_frames.keys() {
-            if !out.contains(ep) {
-                out.push(ep.clone());
-            }
-        }
-        out
-    }
-
-    /// Resolves the remote endpoint currently displayed on the video stage, if any.
-    #[must_use]
-    pub(crate) fn active_video_endpoint(&self) -> Option<String> {
-        if !self.video_enabled {
-            return None;
-        }
-        let candidates = self.remote_video_endpoints();
-        if candidates.is_empty() {
-            return None;
-        }
-        if let Some(pinned) = &self.pinned_video_endpoint
-            && candidates.contains(pinned)
-        {
-            return Some(pinned.clone());
-        }
-        if let Some(dom) = &self.dominant_speaker
-            && candidates.contains(dom)
-        {
-            return Some(dom.clone());
-        }
-        candidates.into_iter().next()
-    }
-
-    /// Computes the Colibri [`VideoConstraints`] matching current receive toggle, protocol, and pin.
-    #[must_use]
-    pub(crate) fn desired_video_constraints(&self) -> VideoConstraints {
-        if !self.video_enabled {
-            return VideoConstraints::paused();
-        }
-        let max_height = if self.graphics_protocol.is_hd() {
-            HD_VIDEO_MAX_HEIGHT
-        } else {
-            DEFAULT_VIDEO_MAX_HEIGHT
-        };
-        VideoConstraints::active(max_height, self.pinned_video_endpoint.clone())
+                .is_some_and(|ep| self.active_video_frame(&ep).is_none())
     }
 
     /// Applies a theme preset while preserving `NO_COLOR`.
@@ -293,9 +248,10 @@ impl AppState {
             .is_some_and(|offer| offer.sid == sid)
     }
 
-    /// Resets room-scoped state and bumps `session_generation` to fence stale async events.
+    /// Resets room-scoped state and bumps session and voice generations to fence stale async events.
     pub(crate) fn reset_room(&mut self) {
         self.session_generation = self.session_generation.wrapping_add(1);
+        self.voice_generation = self.voice_generation.wrapping_add(1);
         self.screen = Screen::Lobby;
         self.overlay = Overlay::None;
         self.room_focus = RoomFocus::Controls;
@@ -312,12 +268,13 @@ impl AppState {
         self.extdisco.clear();
         self.voice_state = VoiceState::Idle;
         self.audio_status = None;
+        self.camera_status = CameraDeviceStatus::Idle;
         self.audio_levels = AudioLevelSnapshot::default();
         self.dominant_speaker = None;
         self.video_enabled = true;
         self.pinned_video_endpoint = None;
         self.video_frames.clear();
-        self.video_frame_seq = self.video_frame_seq.wrapping_add(1);
+        self.local_video_frame = None;
     }
 }
 

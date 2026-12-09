@@ -10,12 +10,12 @@ mod tests;
 mod video;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent};
-use kerm_meet_media::{AudioDevices, VideoConstraints, VoiceCommand, VoiceEvent};
+use kerm_meet_media::{AudioDevices, CameraDeviceInfo, VideoConstraints, VoiceCommand, VoiceEvent};
 use kerm_meet_rt::{DisplayName, ExtDiscoService, JingleOffer, MeetCommand, MeetEvent, RoomName};
 use kerm_tui::ThemePreset;
 use rust_i18n::t;
 
-use crate::state::{AppState, AudioPickerState, Overlay, RoomFocus, Screen};
+use crate::state::{AppState, AudioPickerState, CameraPickerState, Overlay, RoomFocus, Screen};
 
 /// Inbound TEA action processed synchronously by [`reduce`].
 #[derive(Debug)]
@@ -36,6 +36,11 @@ pub(crate) enum Action {
     AudioDevicesLoaded {
         generation: u64,
         devices: AudioDevices,
+    },
+    /// Generation-fenced local webcam devices ready to display in `/camera` modal.
+    CameraDevicesLoaded {
+        generation: u64,
+        devices: Vec<CameraDeviceInfo>,
     },
     /// Programmatic auto-join requested via CLI positional room argument.
     JoinRequested(String),
@@ -61,7 +66,9 @@ pub(crate) enum Effect {
         extdisco: Vec<ExtDiscoService>,
         input: Option<String>,
         output: Option<String>,
+        camera: Option<String>,
         initial_muted: bool,
+        initial_video_muted: bool,
         initial_video_constraints: VideoConstraints,
     },
     /// Send a command to the active voice engine.
@@ -70,11 +77,15 @@ pub(crate) enum Effect {
     StopVoice,
     /// Enumerate local audio devices off the UI thread and open `/audio`.
     LoadAudioDevices { generation: u64 },
+    /// Enumerate local webcam devices off the UI thread and open `/camera`.
+    LoadCameraDevices { generation: u64 },
     /// Persist preferred audio input/output device names to `config.toml`.
     SaveAudioDevices {
         input: Option<String>,
         output: Option<String>,
     },
+    /// Persist preferred local webcam device name to `config.toml`.
+    SaveCameraDevice(Option<String>),
     /// Persist a newly chosen theme preset to shared `config.toml`.
     SaveTheme(ThemePreset),
 }
@@ -99,7 +110,7 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             Vec::new()
         }
         Action::Voice { generation, event } => {
-            if generation == state.session_generation {
+            if generation == state.voice_generation {
                 return events::handle_voice_event(state, event);
             }
             Vec::new()
@@ -107,25 +118,47 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
         Action::AudioDevicesLoaded {
             generation,
             devices,
-        } => {
-            if generation == state.session_generation
-                && state.screen == Screen::Room
-                && matches!(state.overlay, Overlay::None)
-            {
-                let picker = AudioPickerState::open(
-                    devices,
-                    state.preferred_input.as_deref(),
-                    state.preferred_output.as_deref(),
-                );
-                state.overlay = Overlay::AudioPicker(picker);
-            }
-            Vec::new()
-        }
+        } => open_audio_picker(state, generation, devices),
+        Action::CameraDevicesLoaded {
+            generation,
+            devices,
+        } => open_camera_picker(state, generation, devices),
         Action::JoinRequested(raw) => {
             state.room_input = raw;
             lobby::try_join_room(state)
         }
     }
+}
+
+fn open_audio_picker(state: &mut AppState, generation: u64, devices: AudioDevices) -> Vec<Effect> {
+    if generation == state.session_generation
+        && state.screen == Screen::Room
+        && matches!(state.overlay, Overlay::None)
+    {
+        state.overlay = Overlay::AudioPicker(AudioPickerState::open(
+            devices,
+            state.preferred_input.as_deref(),
+            state.preferred_output.as_deref(),
+        ));
+    }
+    Vec::new()
+}
+
+fn open_camera_picker(
+    state: &mut AppState,
+    generation: u64,
+    devices: Vec<CameraDeviceInfo>,
+) -> Vec<Effect> {
+    if generation == state.session_generation
+        && state.screen == Screen::Room
+        && matches!(state.overlay, Overlay::None)
+    {
+        state.overlay = Overlay::CameraPicker(CameraPickerState::open(
+            devices,
+            state.preferred_camera.as_deref(),
+        ));
+    }
+    Vec::new()
 }
 
 fn handle_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
@@ -190,12 +223,7 @@ fn handle_room_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
 fn handle_room_controls_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     match key.code {
         KeyCode::Char('m') => toggle_local_mic(state),
-        KeyCode::Char('v') => {
-            state.local_media.video_muted = !state.local_media.video_muted;
-            vec![Effect::SendMeetCommand(MeetCommand::SetVideoMuted(
-                state.local_media.video_muted,
-            ))]
-        }
+        KeyCode::Char('v') => video::set_local_camera_muted(state, !state.local_media.video_muted),
         KeyCode::Char('h') => {
             state.local_media.raised_hand = !state.local_media.raised_hand;
             vec![Effect::SendMeetCommand(MeetCommand::SetRaisedHand(
@@ -206,6 +234,9 @@ fn handle_room_controls_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> 
         KeyCode::Char('n') => video::cycle_pinned_speaker(state, true),
         KeyCode::Char('p') => video::cycle_pinned_speaker(state, false),
         KeyCode::Char('a') => vec![Effect::LoadAudioDevices {
+            generation: state.session_generation,
+        }],
+        KeyCode::Char('c') => vec![Effect::LoadCameraDevices {
             generation: state.session_generation,
         }],
         KeyCode::Char('l') => {

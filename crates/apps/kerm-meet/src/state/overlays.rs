@@ -1,6 +1,6 @@
-//! Modal overlay states (`Help`, `ThemePicker`, `AudioPicker`) and mouse hit-test [`LayoutRegions`].
+//! Modal overlay states (`Help`, `ThemePicker`, `AudioPicker`, `CameraPicker`) and mouse hit-test [`LayoutRegions`].
 
-use kerm_meet_media::AudioDevices;
+use kerm_meet_media::{AudioDevices, CameraDeviceInfo};
 use kerm_tui::ThemePickerState;
 use ratatui::layout::Rect;
 
@@ -66,6 +66,31 @@ fn find_device_idx(list: &[kerm_meet_media::AudioDeviceInfo], preferred: Option<
     list.iter().position(|d| d.is_default).unwrap_or(0)
 }
 
+/// Interactive state for the `/camera` device picker modal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CameraPickerState {
+    pub(crate) devices: Vec<CameraDeviceInfo>,
+    pub(crate) selected: usize,
+}
+
+impl CameraPickerState {
+    /// Opens the picker pre-selecting the preferred (or default) webcam device.
+    #[must_use]
+    pub(crate) fn open(devices: Vec<CameraDeviceInfo>, current: Option<&str>) -> Self {
+        let selected = current
+            .and_then(|name| devices.iter().position(|d| d.name == name))
+            .or_else(|| devices.iter().position(|d| d.is_default))
+            .unwrap_or(0);
+        Self { devices, selected }
+    }
+
+    /// Returns the selected webcam device name, if any.
+    #[must_use]
+    pub(crate) fn selected_name(&self) -> Option<String> {
+        self.devices.get(self.selected).map(|d| d.name.clone())
+    }
+}
+
 /// Active centered modal overlay (identical pattern to `kerm-chat`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Overlay {
@@ -77,6 +102,8 @@ pub(crate) enum Overlay {
     ThemePicker(ThemePickerState),
     /// Interactive `/audio` input/output device picker modal.
     AudioPicker(AudioPickerState),
+    /// Interactive `/camera` webcam device picker modal.
+    CameraPicker(CameraPickerState),
 }
 
 /// Recorded screen regions updated during `ui::draw` for mouse hit-testing and VT100 tail-clearing.

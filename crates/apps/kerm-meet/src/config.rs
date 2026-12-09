@@ -24,6 +24,8 @@ pub(crate) struct MeetConfig {
     pub(crate) audio_input: Option<String>,
     /// Preferred audio output (speaker/headphones) device name (`None` = OS default).
     pub(crate) audio_output: Option<String>,
+    /// Preferred local webcam device name (`None` = OS default).
+    pub(crate) camera_device: Option<String>,
 }
 
 impl Default for MeetConfig {
@@ -35,6 +37,7 @@ impl Default for MeetConfig {
             recent_rooms: Vec::new(),
             audio_input: None,
             audio_output: None,
+            camera_device: None,
         }
     }
 }
@@ -49,6 +52,8 @@ struct MeetSection {
     audio_input: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     audio_output: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    camera_device: Option<String>,
 }
 
 /// Manages `<config_dir>/kerm/config.toml` while preserving unrelated service sections (`[chat]`, etc.).
@@ -97,6 +102,7 @@ impl ConfigStore {
             recent_rooms: meet.recent_rooms,
             audio_input: meet.audio_input.filter(|s| !s.trim().is_empty()),
             audio_output: meet.audio_output.filter(|s| !s.trim().is_empty()),
+            camera_device: meet.camera_device.filter(|s| !s.trim().is_empty()),
         }
     }
 
@@ -112,6 +118,7 @@ impl ConfigStore {
             recent_rooms: config.recent_rooms.clone(),
             audio_input: config.audio_input.clone(),
             audio_output: config.audio_output.clone(),
+            camera_device: config.camera_device.clone(),
         };
 
         table.insert("ui".to_owned(), toml::Value::try_from(ui)?);
@@ -188,6 +195,7 @@ mod tests {
             recent_rooms: Vec::new(),
             audio_input: Some("USB Mic".to_owned()),
             audio_output: Some("Studio Headphones".to_owned()),
+            camera_device: Some("HD Webcam".to_owned()),
         };
         store.record_recent_room(&mut cfg, "standup-dev")?;
 

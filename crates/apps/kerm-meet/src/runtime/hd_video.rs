@@ -130,9 +130,7 @@ pub(super) fn is_hd_video_active(state: &AppState) -> bool {
     state.graphics_protocol.is_hd()
         && state.screen == Screen::Room
         && state.overlay == Overlay::None
-        && state
-            .active_video_endpoint()
-            .is_some_and(|ep| state.video_frames.contains_key(&ep))
+        && state.active_video_frame_with_seq().is_some()
 }
 
 /// Clears terminal HD graphics when transitioning from active HD video to inactive.
@@ -182,10 +180,7 @@ pub(super) fn flush_hd_video(
     if !is_hd_video_active(state) {
         return;
     }
-    let Some(ep) = state.active_video_endpoint() else {
-        return;
-    };
-    let Some(frame) = state.video_frames.get(&ep) else {
+    let Some((ep, seq, frame)) = state.active_video_frame_with_seq() else {
         return;
     };
     let area = state.layout.get().video_stage_area;
@@ -196,8 +191,8 @@ pub(super) fn flush_hd_video(
 
     renderer.was_active = true;
     renderer.reset_if_target_changed(&ep, area);
-    if renderer.encoded_seq != state.video_frame_seq {
-        renderer.request_encode(state.graphics_protocol, state.video_frame_seq, frame);
+    if renderer.encoded_seq != seq {
+        renderer.request_encode(state.graphics_protocol, seq, frame);
     }
 
     if (renderer.dirty || full_repaint)

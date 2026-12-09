@@ -12,11 +12,12 @@ use std::{
 use kerm_meet_rt::{JingleAnswer, JingleOffer};
 use str0m::{
     Candidate, Event, IceConnectionState, Input, Output, Rtc, RtcConfig,
-    channel::{ChannelConfig, ChannelId},
+    channel::ChannelConfig,
     media::{MediaKind, Mid, Pt},
     net::{Protocol, Receive},
 };
 
+use self::video::{ColibriChannel, VideoTxState};
 use crate::{
     codec::{OpusDecoder, OpusEncoder, decay_vu},
     colibri::VideoConstraints,
@@ -28,13 +29,6 @@ use crate::{
 
 const VU_FLOOR: f32 = 0.02;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum ColibriChannel {
-    Disabled,
-    PendingOpen,
-    Open(ChannelId),
-}
-
 /// Pure Sans-IO `WebRTC` audio session wrapping `str0m::Rtc`, Opus codec, and per-peer VU state.
 pub struct VoicePeer {
     rtc: Rtc,
@@ -43,6 +37,7 @@ pub struct VoicePeer {
     opus_pt: Option<Pt>,
     tx_seq_no: u64,
     rtp_timestamp: u32,
+    video_tx: VideoTxState,
     encoder: OpusEncoder,
     decoders: HashMap<u32, OpusDecoder>,
     ssrc_to_endpoint: HashMap<u32, String>,
@@ -97,6 +92,8 @@ pub enum PeerOutput {
     DominantSpeakerChanged(String),
     /// Reassembled remote VP8 video frame ready for off-thread decoding.
     EncodedVideo(EncodedVideoFrame),
+    /// Remote peer or JVB requested a keyframe (RTCP PLI/FIR) for our local video stream.
+    KeyframeRequested,
 }
 
 impl VoicePeer {
@@ -165,6 +162,7 @@ impl VoicePeer {
             opus_pt: None,
             tx_seq_no: 0,
             rtp_timestamp: 0,
+            video_tx: VideoTxState::default(),
             encoder: OpusEncoder::new_voip()?,
             decoders: HashMap::new(),
             ssrc_to_endpoint: HashMap::new(),
@@ -194,6 +192,14 @@ impl VoicePeer {
         self.muted = muted;
         if muted {
             self.local_level = 0.0;
+        }
+    }
+
+    /// Sets local webcam mute state (gates outbound VP8 RTP transmission).
+    pub const fn set_video_muted(&mut self, muted: bool) {
+        self.video_tx.muted = muted;
+        if muted {
+            self.video_tx.last_tx_at = None;
         }
     }
 
@@ -286,6 +292,7 @@ impl VoicePeer {
             Event::Connected => {
                 self.connected = true;
                 self.refresh_audio_track();
+                self.refresh_video_track();
                 if self.colibri_channel == ColibriChannel::PendingOpen {
                     let cfg = ChannelConfig {
                         label: "JVB data channel".to_owned(),
@@ -309,9 +316,10 @@ impl VoicePeer {
             }
             Event::MediaAdded(added) if added.kind == MediaKind::Video => {
                 self.video_mid = Some(added.mid);
-                self.sync_expected_video_rx_streams(added.mid);
+                self.refresh_video_track();
                 None
             }
+            Event::KeyframeRequest(_) => Some(PeerOutput::KeyframeRequested),
             Event::ChannelOpen(cid, label) => {
                 self.handle_colibri_open(cid, &label);
                 None

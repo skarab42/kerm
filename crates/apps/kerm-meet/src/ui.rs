@@ -324,7 +324,7 @@ mod tests {
 
         // Live Halfblocks video frame at 120x36 with pinned badge
         state.pinned_video_endpoint = Some("ep-bob".to_owned());
-        state.video_frames.insert(
+        state.set_remote_video_frame(
             "ep-bob".to_owned(),
             RgbaFrame {
                 width: 16,
@@ -347,5 +347,70 @@ mod tests {
         let collapsed = render_to_string(&mut state, 80, 24);
         assert!(!collapsed.contains('▀'));
         assert_eq!(state.layout.get().video_stage_area.height, 0);
+    }
+
+    #[test]
+    fn renders_local_webcam_preview_at_80x24_and_120x36() {
+        use kerm_meet_rt::{ConnectionState, MediaFlags, Participant};
+        use kerm_tui::{GraphicsProtocol, RgbaFrame};
+
+        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+        state.graphics_protocol = GraphicsProtocol::Halfblocks;
+        state.screen = Screen::Room;
+        state.active_room = Some("standup-dev".to_owned());
+        state.connection = ConnectionState::Connected;
+        state.local_media.video_muted = false;
+        state.upsert_participant(Participant {
+            endpoint_id: "me".to_owned(),
+            nick: "Alice".to_owned(),
+            media: MediaFlags {
+                audio_muted: true,
+                video_muted: false,
+                raised_hand: false,
+            },
+            role: None,
+            is_self: true,
+        });
+
+        let starting = render_to_string(&mut state, 80, 24);
+        assert!(starting.contains("Alice"));
+        assert!(state.layout.get().video_stage_area.height > 0);
+
+        state.set_local_video_frame(RgbaFrame {
+            width: 32,
+            height: 18,
+            rgba: [40, 200, 120, 255].repeat(32 * 18),
+        });
+        let preview = render_to_string(&mut state, 120, 36);
+        assert!(preview.contains('▀'));
+        assert!(preview.contains("32×18 · Halfblocks"));
+    }
+
+    #[test]
+    fn renders_camera_picker_modal_at_80x24_and_120x36() {
+        use kerm_meet_media::CameraDeviceInfo;
+
+        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+        state.screen = Screen::Room;
+        state.overlay = Overlay::CameraPicker(crate::state::CameraPickerState::open(
+            vec![
+                CameraDeviceInfo {
+                    name: "Integrated Cam".to_owned(),
+                    is_default: true,
+                },
+                CameraDeviceInfo {
+                    name: "\x1b[31mUSB HD Cam\x1b[0m".to_owned(),
+                    is_default: false,
+                },
+            ],
+            None,
+        ));
+        let rendered_small = render_to_string(&mut state, 80, 24);
+        assert!(rendered_small.contains("Integrated Cam"));
+        assert!(rendered_small.contains("USB HD Cam"));
+        assert!(!rendered_small.contains('\x1b'));
+
+        let rendered_large = render_to_string(&mut state, 120, 36);
+        assert!(rendered_large.contains("WEBCAM"));
     }
 }

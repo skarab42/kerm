@@ -49,9 +49,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: release-${{ matrix.target }}
-      - name: Install Linux audio dev headers (ALSA for cpal)
+      - name: Install Linux audio and camera build headers (ALSA + libclang for V4L2)
         if: matrix.os == 'ubuntu-22.04'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libclang-dev pkg-config
       - name: Build release binaries
         run: cargo build --release --locked --target ${{ matrix.target }} -p kerm-chat -p kerm-meet
       - name: Package archive (Unix)

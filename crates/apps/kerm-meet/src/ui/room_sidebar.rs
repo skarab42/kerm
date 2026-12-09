@@ -11,7 +11,7 @@ use ratatui::{
 };
 use rust_i18n::t;
 
-use crate::state::{AppState, RoomFocus};
+use crate::state::{AppState, LOCAL_PREVIEW_ENDPOINT, RoomFocus};
 
 pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let sections = Layout::default()
@@ -60,7 +60,11 @@ fn render_participants(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     for p in &state.participants {
         let level = participant_level(state, p);
         let is_dominant = state.dominant_speaker.as_deref() == Some(p.endpoint_id.as_str());
-        let is_pinned = state.pinned_video_endpoint.as_deref() == Some(p.endpoint_id.as_str());
+        let is_pinned = if p.is_self {
+            state.pinned_video_endpoint.as_deref() == Some(LOCAL_PREVIEW_ENDPOINT)
+        } else {
+            state.pinned_video_endpoint.as_deref() == Some(p.endpoint_id.as_str())
+        };
         lines.push(format_participant_row(
             p,
             level,

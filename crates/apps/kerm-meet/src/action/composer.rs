@@ -171,6 +171,10 @@ fn handle_slash_command(state: &mut AppState, raw: &str) -> Vec<Effect> {
         "audio" => vec![Effect::LoadAudioDevices {
             generation: state.session_generation,
         }],
+        "camera" => vec![Effect::LoadCameraDevices {
+            generation: state.session_generation,
+        }],
+        "cam" => handle_cam_command(state, parts.next()),
         "video" => handle_video_command(state, parts.next()),
         "theme" => handle_theme_command(state, parts.next()),
         _ => {
@@ -178,6 +182,19 @@ fn handle_slash_command(state: &mut AppState, raw: &str) -> Vec<Effect> {
             Vec::new()
         }
     }
+}
+
+fn handle_cam_command(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> {
+    let muted = match arg.map(str::to_ascii_lowercase).as_deref() {
+        None => !state.local_media.video_muted,
+        Some("on" | "1" | "true") => false,
+        Some("off" | "0" | "false") => true,
+        Some(_) => {
+            state.banner = Some(t!("error.unknown_command").into_owned());
+            return Vec::new();
+        }
+    };
+    video::set_local_camera_muted(state, muted)
 }
 
 fn handle_video_command(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> {

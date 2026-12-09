@@ -13,7 +13,7 @@ use ratatui::{
 };
 use rust_i18n::t;
 
-use crate::state::AppState;
+use crate::state::{AppState, LOCAL_PREVIEW_ENDPOINT};
 
 /// Renders the video stage for `endpoint_id` inside `area`.
 pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState, endpoint_id: &str) {
@@ -31,7 +31,8 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState, endpoi
 
 fn render_stage_bar(frame: &mut Frame<'_>, area: Rect, state: &AppState, endpoint_id: &str) {
     let theme = &state.theme;
-    let is_dominant = state.dominant_speaker.as_deref() == Some(endpoint_id);
+    let is_local = endpoint_id == LOCAL_PREVIEW_ENDPOINT;
+    let is_dominant = !is_local && state.dominant_speaker.as_deref() == Some(endpoint_id);
     let is_pinned = state.pinned_video_endpoint.as_deref() == Some(endpoint_id);
 
     let (glyph, glyph_color) = if is_dominant {
@@ -39,14 +40,11 @@ fn render_stage_bar(frame: &mut Frame<'_>, area: Rect, state: &AppState, endpoin
     } else {
         ("●", theme.status_online)
     };
-    let nick = state
-        .participants
-        .iter()
-        .find(|p| p.endpoint_id == endpoint_id)
-        .map_or(endpoint_id, |p| p.nick.as_str());
-    let clean_nick = sanitize_terminal_text(nick);
+    let clean_nick = resolve_stage_nick(state, endpoint_id, is_local);
     let mode_tag = if is_pinned {
         format!(" [{}]", t!("room.video_pinned"))
+    } else if is_local {
+        format!(" [{}]", t!("room.video_preview"))
     } else {
         format!(" [{}]", t!("room.video_auto"))
     };
@@ -77,8 +75,25 @@ fn render_stage_bar(frame: &mut Frame<'_>, area: Rect, state: &AppState, endpoin
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
+fn resolve_stage_nick(state: &AppState, endpoint_id: &str, is_local: bool) -> String {
+    if is_local {
+        let base = state
+            .participants
+            .iter()
+            .find(|p| p.is_self)
+            .map_or(state.nick_input.as_str(), |p| p.nick.as_str());
+        return format!("{} {}", sanitize_terminal_text(base), t!("room.you_tag"));
+    }
+    let nick = state
+        .participants
+        .iter()
+        .find(|p| p.endpoint_id == endpoint_id)
+        .map_or(endpoint_id, |p| p.nick.as_str());
+    sanitize_terminal_text(nick)
+}
+
 fn format_video_meta(state: &AppState, endpoint_id: &str) -> String {
-    let Some(img) = state.video_frames.get(endpoint_id) else {
+    let Some(img) = state.active_video_frame(endpoint_id) else {
         return String::new();
     };
     let proto = match state.graphics_protocol {
@@ -95,7 +110,7 @@ fn render_stage_canvas(frame: &mut Frame<'_>, area: Rect, state: &AppState, endp
     state.layout.set(regions);
 
     frame.render_widget(Clear, area);
-    if let Some(img) = state.video_frames.get(endpoint_id) {
+    if let Some(img) = state.active_video_frame(endpoint_id) {
         if !state.graphics_protocol.is_hd() {
             render_halfblocks_centered(frame, area, img);
         }
@@ -103,13 +118,18 @@ fn render_stage_canvas(frame: &mut Frame<'_>, area: Rect, state: &AppState, endp
     }
 
     let spinner = spinner_glyph(state.spinner_frame);
+    let wait_label = if endpoint_id == LOCAL_PREVIEW_ENDPOINT {
+        t!("room.cam_starting")
+    } else {
+        t!("room.video_waiting")
+    };
     let line = Line::from(vec![
         Span::styled(
             format!("{spinner} "),
             Style::default().fg(state.theme.accent),
         ),
         Span::styled(
-            t!("room.video_waiting").into_owned(),
+            wait_label.into_owned(),
             Style::default().fg(state.theme.text_muted),
         ),
     ]);

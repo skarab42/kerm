@@ -1,5 +1,6 @@
 //! Async TEA runtime loop connecting terminal events, `kerm-meet-rt`, and Ratatui.
 
+mod devices;
 mod handles;
 mod hd_video;
 #[cfg(test)]
@@ -14,13 +15,17 @@ use crossterm::{
     terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate},
 };
 use futures_util::StreamExt;
-use kerm_meet_media::{AudioDevices, VoiceSessionConfig, list_audio_devices};
+use kerm_meet_media::VoiceSessionConfig;
 use kerm_meet_rt::{DisplayName, MeetSessionConfig, RoomName};
 use kerm_tui::{TerminalEvent, TerminalSession, collect_rect_line_tails, flush_line_tails};
 use tokio::{sync::mpsc, time::interval};
 use tracing::{info, warn};
 
 use self::{
+    devices::{
+        save_audio_devices, save_camera_device, save_theme_preset, spawn_camera_enumeration,
+        spawn_device_enumeration,
+    },
     handles::{
         SessionHandle, VoiceHandle, disconnect_gracefully, spawn_session_handle,
         spawn_voice_handle, stop_voice_gracefully,
@@ -72,6 +77,7 @@ fn init_app_state(config: &MeetConfig) -> AppState {
     );
     state.preferred_input.clone_from(&config.audio_input);
     state.preferred_output.clone_from(&config.audio_output);
+    state.preferred_camera.clone_from(&config.camera_device);
     state
 }
 
@@ -187,30 +193,53 @@ async fn dispatch_one_effect(ctx: &mut RuntimeContext, effect: Effect) {
             extdisco,
             input,
             output,
+            camera,
             initial_muted,
+            initial_video_muted,
             initial_video_constraints,
         } => {
-            let cfg = VoiceSessionConfig {
-                offer,
-                extdisco,
-                input_device: input,
-                output_device: output,
-                initial_muted,
-                initial_video_constraints,
-            };
-            start_voice_session(ctx, generation, cfg).await;
+            start_voice_session(
+                ctx,
+                generation,
+                VoiceSessionConfig {
+                    offer,
+                    extdisco,
+                    input_device: input,
+                    output_device: output,
+                    camera_device: camera,
+                    initial_muted,
+                    initial_video_muted,
+                    initial_video_constraints,
+                },
+            )
+            .await;
         }
         Effect::SendVoiceCommand(cmd) => send_voice_cmd(ctx, cmd),
-        Effect::StopVoice => {
-            if let Some(voice) = ctx.active_voice.take() {
-                stop_voice_gracefully(voice).await;
-            }
-        }
+        Effect::StopVoice => stop_active_voice(ctx).await,
+        other => dispatch_device_or_config_effect(ctx, other),
+    }
+}
+
+fn dispatch_device_or_config_effect(ctx: &mut RuntimeContext, effect: Effect) {
+    match effect {
         Effect::LoadAudioDevices { generation } => {
             spawn_device_enumeration(generation, ctx.tx.clone());
         }
-        Effect::SaveAudioDevices { input, output } => save_audio_devices(ctx, input, output),
-        Effect::SaveTheme(preset) => save_theme_preset(ctx, preset),
+        Effect::LoadCameraDevices { generation } => {
+            spawn_camera_enumeration(generation, ctx.tx.clone());
+        }
+        Effect::SaveAudioDevices { input, output } => {
+            save_audio_devices(&ctx.store, &mut ctx.config, input, output);
+        }
+        Effect::SaveCameraDevice(camera) => save_camera_device(&ctx.store, &mut ctx.config, camera),
+        Effect::SaveTheme(preset) => save_theme_preset(&ctx.store, &mut ctx.config, preset),
+        _ => {}
+    }
+}
+
+async fn stop_active_voice(ctx: &mut RuntimeContext) {
+    if let Some(voice) = ctx.active_voice.take() {
+        stop_voice_gracefully(voice).await;
     }
 }
 
@@ -230,21 +259,6 @@ fn send_voice_cmd(ctx: &RuntimeContext, cmd: kerm_meet_media::VoiceCommand) {
     }
 }
 
-fn save_audio_devices(ctx: &mut RuntimeContext, input: Option<String>, output: Option<String>) {
-    ctx.config.audio_input = input;
-    ctx.config.audio_output = output;
-    if let Err(err) = ctx.store.save_config(&ctx.config) {
-        warn!(error = %err, "failed to persist audio device selection");
-    }
-}
-
-fn save_theme_preset(ctx: &mut RuntimeContext, preset: kerm_tui::ThemePreset) {
-    ctx.config.theme = preset;
-    if let Err(err) = ctx.store.save_config(&ctx.config) {
-        warn!(error = %err, "failed to persist theme preset");
-    }
-}
-
 async fn start_voice_session(
     ctx: &mut RuntimeContext,
     generation: u64,
@@ -254,31 +268,6 @@ async fn start_voice_session(
         stop_voice_gracefully(prev).await;
     }
     ctx.active_voice = Some(spawn_voice_handle(voice_cfg, generation, ctx.tx.clone()));
-}
-
-fn spawn_device_enumeration(generation: u64, ui_tx: mpsc::Sender<Action>) {
-    tokio::spawn(async move {
-        let devices = match tokio::task::spawn_blocking(list_audio_devices).await {
-            Ok(devices) => devices,
-            Err(err) => {
-                warn!(
-                    error = %err,
-                    "audio device enumeration task failed; returning empty list"
-                );
-                AudioDevices::default()
-            }
-        };
-        if ui_tx
-            .send(Action::AudioDevicesLoaded {
-                generation,
-                devices,
-            })
-            .await
-            .is_err()
-        {
-            tracing::debug!("UI channel closed before audio device list could be delivered");
-        }
-    });
 }
 
 async fn start_meet_session(

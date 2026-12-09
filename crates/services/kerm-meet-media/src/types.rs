@@ -65,6 +65,33 @@ impl AudioDeviceStatus {
     }
 }
 
+/// Single discovered local webcam device.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CameraDeviceInfo {
+    /// Human-readable OS camera name.
+    pub name: String,
+    /// True when this camera is the default (first discovered) device.
+    pub is_default: bool,
+}
+
+/// Availability status of local webcam hardware.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum CameraDeviceStatus {
+    /// Camera capture is not currently active (muted/stopped).
+    #[default]
+    Idle,
+    /// Local webcam is actively capturing and streaming VP8 video.
+    Active {
+        /// Active webcam human-readable name.
+        name: String,
+    },
+    /// No webcam could be opened (absent, busy, or permission denied).
+    Unavailable {
+        /// Short diagnostic reason.
+        reason: String,
+    },
+}
+
 /// High-level `WebRTC` voice transport state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VoiceState {
@@ -101,8 +128,12 @@ pub struct VoiceSessionConfig {
     pub input_device: Option<String>,
     /// Preferred speaker/headphone name (`None` = OS default).
     pub output_device: Option<String>,
+    /// Preferred local webcam name (`None` = OS default).
+    pub camera_device: Option<String>,
     /// Initial local microphone mute state.
     pub initial_muted: bool,
+    /// Initial local webcam mute state (`true` = camera off).
+    pub initial_video_muted: bool,
     /// Initial Colibri receiver video constraints sent once the bridge channel opens.
     pub initial_video_constraints: VideoConstraints,
 }
@@ -116,12 +147,16 @@ pub enum VoiceEvent {
     StateChanged(VoiceState),
     /// Local audio hardware availability or selected device changed.
     DeviceStatusChanged(AudioDeviceStatus),
+    /// Local webcam capture status changed (`Idle`, `Active`, or `Unavailable`).
+    CameraStatusChanged(CameraDeviceStatus),
     /// Throttled VU-meter levels update (~12–15 Hz while active).
     LevelsUpdated(AudioLevelSnapshot),
     /// JVB reported a new dominant speaker endpoint ID over the Colibri bridge channel.
     DominantSpeakerChanged(String),
     /// Decoded remote VP8 video frame (throttled <= 20 FPS, best-effort).
     VideoFrame(DecodedVideoFrame),
+    /// Captured local webcam RGBA frame for local preview (throttled <= 15 FPS, best-effort).
+    LocalVideoFrame(DecodedVideoFrame),
     /// Non-fatal voice engine warning or error.
     Error(String),
 }
@@ -131,6 +166,8 @@ pub enum VoiceEvent {
 pub enum VoiceCommand {
     /// Mute or unmute local microphone transmission.
     SetMuted(bool),
+    /// Enable (`false`) or disable (`true`) local webcam capture and VP8 video transmission.
+    SetVideoMuted(bool),
     /// Switch local input and/or output audio devices live.
     SelectDevices {
         /// Preferred input device name (`None` = OS default).
@@ -138,6 +175,8 @@ pub enum VoiceCommand {
         /// Preferred output device name (`None` = OS default).
         output: Option<String>,
     },
+    /// Switch local webcam device live (`None` = OS default).
+    SelectCamera(Option<String>),
     /// Register newly announced remote SSRCs (`source-add`).
     SourcesAdded(JingleSourceUpdate),
     /// Remove departed remote SSRCs (`source-remove`).
