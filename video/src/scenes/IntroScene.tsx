@@ -184,7 +184,7 @@ export const IntroScene: React.FC = () => {
             kSuite. <span style={{ color: MODULES.kerm.accent }}>In your terminal.</span>
           </div>
           <div style={{ display: 'flex', gap: 12, fontFamily: FONT_MONO, fontSize: 14, color: '#8E8EA6' }}>
-            {['Pure Rust', 'Charm Frameless', 'Keyboard-First'].map((pill, idx) => {
+            {['Pure Rust', 'Modular TUI', 'Keyboard-First'].map((pill, idx) => {
               const pIn = interpolate(frame, [145 + idx * 8, 170 + idx * 8], [0, 1], {
                 extrapolateLeft: 'clamp',
                 extrapolateRight: 'clamp',

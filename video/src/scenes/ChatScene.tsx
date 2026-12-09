@@ -507,7 +507,7 @@ export const ChatScene: React.FC = () => {
                         <span style={{ color: t.textMuted, fontSize: 13, marginLeft: 10 }}>14:12</span>
                       </div>
                       <div>
-                        Frameless onboarding + <span style={{ color: t.accent }}>KRM-01</span> looks super clean ✨
+                        New onboarding + <span style={{ color: t.accent }}>KRM-01</span> looks super clean ✨
                       </div>
                     </div>
                   )}
@@ -518,7 +518,7 @@ export const ChatScene: React.FC = () => {
                   {isTyping ? 'charlie is typing...' : ''}
                 </div>
 
-                {/* Open Charm Composer with > prompt */}
+                {/* Open Composer with > prompt */}
                 <div
                   style={{
                     borderTop: `1px solid ${t.divider}`,

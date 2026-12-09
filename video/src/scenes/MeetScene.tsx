@@ -238,7 +238,7 @@ export const MeetScene: React.FC = () => {
         </div>
       )}
 
-      {/* Beat 2 & 3: Frameless Lobby -> Faithful Live Conferencing Room */}
+      {/* Beat 2 & 3: Lobby -> Faithful Live Conferencing Room */}
       {frame >= 118 && (
         <div
           style={{
@@ -262,7 +262,7 @@ export const MeetScene: React.FC = () => {
           >
             <div style={{ flex: 1, position: 'relative', display: 'flex', minHeight: 0 }}>
             {showLobbyLayer && (
-              /* Frameless Lobby */
+              /* Lobby */
               <div
                 style={{
                   position: 'absolute',
