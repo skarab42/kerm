@@ -64,7 +64,8 @@ async fn run_colibri_ws(
 ) {
     #[expect(
         deprecated,
-        reason = "ring provider avoids aws-lc-rs C/NASM build requirements on Windows MSVC"
+        clippy::let_underscore_must_use,
+        reason = "ring provider avoids aws-lc-rs C/NASM build requirements on Windows MSVC; install_default returns Err if already installed"
     )]
     let _ = rustls::crypto::ring::default_provider().install_default();
 

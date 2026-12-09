@@ -348,8 +348,14 @@ fn spawn_workspace_load(
             },
             Err(err) => load_error_to_action(err, env_path_display, generation, None, None),
         };
-        let _ = tx.send(action).await;
+        send_action(&tx, action).await;
     });
+}
+
+pub(super) async fn send_action(tx: &mpsc::Sender<Action>, action: Action) {
+    if tx.send(action).await.is_err() {
+        tracing::debug!("UI action channel closed; dropping background result");
+    }
 }
 
 fn load_error_to_action(

@@ -94,12 +94,17 @@ impl HdPreviewCache {
         let tx = self.tx.clone();
         tokio::task::spawn_blocking(move || {
             let encoded = encode_hd_image(protocol, &frame_owned, area);
-            let _ = tx.send(EncodedHdResult {
-                request_id,
-                frame_idx,
-                area,
-                encoded,
-            });
+            if tx
+                .send(EncodedHdResult {
+                    request_id,
+                    frame_idx,
+                    area,
+                    encoded,
+                })
+                .is_err()
+            {
+                tracing::debug!("HD preview result receiver closed");
+            }
         });
     }
 }

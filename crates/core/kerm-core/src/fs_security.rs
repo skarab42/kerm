@@ -85,7 +85,9 @@ mod tests {
     #[test]
     fn write_and_append_private_files_and_restrict_dir() -> std::io::Result<()> {
         let dir = std::env::temp_dir().join(format!("kerm-fs-sec-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir)?;
+        }
         std::fs::create_dir_all(&dir)?;
         restrict_dir_permissions(&dir)?;
 
@@ -115,7 +117,7 @@ mod tests {
             assert_eq!(std::fs::metadata(&log)?.permissions().mode() & 0o777, 0o600);
         }
 
-        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::remove_dir_all(&dir)?;
         Ok(())
     }
 }

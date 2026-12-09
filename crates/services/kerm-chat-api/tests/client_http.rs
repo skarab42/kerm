@@ -1,4 +1,8 @@
 //! Deterministic loopback HTTP tests for `ChatClient` request encoding and error decoding.
+#![expect(
+    clippy::let_underscore_must_use,
+    reason = "loopback test servers ignore expected peer disconnects during teardown"
+)]
 
 use std::{
     io::{Read, Write},

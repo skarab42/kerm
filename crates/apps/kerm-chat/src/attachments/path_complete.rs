@@ -224,7 +224,7 @@ mod tests {
 
         let dir =
             std::env::temp_dir().join(format!("kerm-chat-path-complete-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
+        assert!(std::fs::create_dir_all(&dir).is_ok());
         let file = dir.join("demo-pic.png");
         assert!(std::fs::write(&file, b"png").is_ok());
 
@@ -232,7 +232,7 @@ mod tests {
         let matches = complete_attach_candidates("/attach", &prefix);
         assert!(matches.iter().any(|c| c.label == "demo-pic.png"));
 
-        let _ = std::fs::remove_file(&file);
-        let _ = std::fs::remove_dir(&dir);
+        assert!(std::fs::remove_file(&file).is_ok());
+        assert!(std::fs::remove_dir(&dir).is_ok());
     }
 }

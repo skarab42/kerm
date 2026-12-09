@@ -1,4 +1,8 @@
 //! Loopback TLS tests for [`TurnRelay`].
+#![expect(
+    clippy::let_underscore_must_use,
+    reason = "loopback TURN TLS test servers ignore expected peer disconnects during teardown"
+)]
 
 use std::{
     io::{Read, Write},

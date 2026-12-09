@@ -25,6 +25,7 @@ Operational standards and architectural guardrails for developers and AI coding 
 - **Modern Module Layout:** Use `module.rs` + `module/submodule.rs`. Legacy `mod.rs` files are forbidden (`clippy::mod_module_files = "deny"`).
 - **`lib.rs` Hygiene:** Keep `lib.rs` limited to crate docs, module declarations, and intentional public re-exports—no business logic.
 - **Zero Panics in Production:** `unwrap_used`, `expect_used`, `panic`, `todo`, and `unimplemented` are denied workspace-wide. Use `thiserror` in libraries and `color-eyre` in the binary.
+- **No Silent Errors:** `let_underscore_must_use` is denied workspace-wide. Every `Result::Err` in production code must be propagated (`?` / typed error) or explicitly logged via `tracing` (`error!` / `warn!` / `debug!`). Never swallow errors with `let _ =`, `.ok()`, `.unwrap_or_default()`, or `Err(_) => {}` without logging or a documented `#[expect(..., reason = "...")]` when genuinely infallible.
 - **Internationalization (i18n):** Libraries (`crates/core/*`, `crates/services/*`) are strictly locale-agnostic. In `crates/apps/*`, never hardcode user-facing strings—all UI copy, command help, status text, and user-facing errors must use `rust_i18n::t!(...)` with keys kept in sync across `locales/en.toml` and `locales/fr.toml`.
 - **Logging in TUI:** Never write logs to `stdout`/`stderr` while the alternate screen is active; route `tracing` output to a log file via `tracing-appender`.
 

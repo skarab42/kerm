@@ -7,7 +7,9 @@ use rust_i18n::t;
 use tokio::sync::mpsc;
 use tracing::{info, warn};
 
-use super::{REALTIME_CHANNEL_CAPACITY, RealtimeHandle, RuntimeContext, spawn_workspace_load};
+use super::{
+    REALTIME_CHANNEL_CAPACITY, RealtimeHandle, RuntimeContext, send_action, spawn_workspace_load,
+};
 use crate::{
     action::Action,
     config::{ConfigStore, UserConfig},
@@ -29,13 +31,15 @@ pub(super) fn handle_connect_effect(
         warn!("failed to construct HTTP client for validated token");
         let tx = ctx.tx.clone();
         tokio::spawn(async move {
-            let _ = tx
-                .send(Action::AuthFailed {
+            send_action(
+                &tx,
+                Action::AuthFailed {
                     generation,
                     reason: t!("error.invalid_token").into_owned(),
                     env_path_display: env_display,
-                })
-                .await;
+                },
+            )
+            .await;
         });
         return;
     };
@@ -61,7 +65,7 @@ pub(super) fn handle_connect_effect(
                 env_path_display: env_display,
             },
         };
-        let _ = tx.send(action).await;
+        send_action(&tx, action).await;
     });
 }
 

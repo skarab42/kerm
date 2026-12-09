@@ -432,7 +432,8 @@ pub(super) async fn send_text(ws: &mut WsStream, xml: &str) -> Result<(), MeetRt
 fn ensure_rustls_provider() {
     #[expect(
         deprecated,
-        reason = "ring provider avoids aws-lc-rs C/NASM build requirements on Windows MSVC"
+        clippy::let_underscore_must_use,
+        reason = "ring provider avoids aws-lc-rs C/NASM build requirements on Windows MSVC; install_default returns Err if already installed"
     )]
     let _ = rustls::crypto::ring::default_provider().install_default();
 }

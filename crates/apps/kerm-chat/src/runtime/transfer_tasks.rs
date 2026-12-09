@@ -3,7 +3,7 @@
 use kerm_chat_api::Subdomain;
 use rust_i18n::t;
 
-use super::{RuntimeContext, load_error_to_action};
+use super::{RuntimeContext, load_error_to_action, send_action};
 use crate::{
     action::Action,
     attachments::{
@@ -41,7 +41,7 @@ pub(super) fn spawn_send_message_with_attachments(
             Ok(post) => Action::PostSent(Box::new(post)),
             Err(err) => load_error_to_action(err, env_display, generation, Some(channel_id), None),
         };
-        let _ = tx.send(action).await;
+        send_action(&tx, action).await;
     });
 }
 
@@ -54,9 +54,7 @@ pub(super) fn spawn_read_clipboard_image(ctx: &RuntimeContext, in_thread: bool) 
                 tracing::warn!(error = %err, "clipboard image read task failed");
                 Err(t!("attach.clipboard_unavailable").into_owned())
             });
-        let _ = tx
-            .send(Action::ClipboardImageRead { in_thread, result })
-            .await;
+        send_action(&tx, Action::ClipboardImageRead { in_thread, result }).await;
     });
 }
 
@@ -75,7 +73,7 @@ pub(super) fn spawn_download_attachment(ctx: &RuntimeContext, params: DownloadAt
                 load_error_to_action(load_err, env_display, params.generation, None, None)
             }
         };
-        let _ = tx.send(action).await;
+        send_action(&tx, action).await;
     });
 }
 
@@ -129,6 +127,6 @@ pub(super) fn spawn_open_url(ctx: &RuntimeContext, url: String) {
                 message,
             },
         };
-        let _ = tx.send(action).await;
+        send_action(&tx, action).await;
     });
 }

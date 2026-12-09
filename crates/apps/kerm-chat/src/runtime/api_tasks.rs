@@ -6,7 +6,7 @@ use kerm_chat_api::{ChatClient, Subdomain};
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
-use super::{RuntimeContext, load_error_to_action};
+use super::{RuntimeContext, load_error_to_action, send_action};
 use crate::{
     action::Action,
     loader::{
@@ -64,7 +64,7 @@ pub(super) fn spawn_load_posts(
         ctx.posts_refresh.clear_pending();
         tokio::spawn(async move {
             let action = fetch_channel_posts_action(&api, params, &known, env_display).await;
-            let _ = tx.send(action).await;
+            send_action(&tx, action).await;
         });
         return;
     }
@@ -78,7 +78,7 @@ pub(super) fn spawn_load_posts(
         while let Some(next_params) = current {
             let action =
                 fetch_channel_posts_action(&api, next_params, &known, env_display.clone()).await;
-            let _ = tx.send(action).await;
+            send_action(&tx, action).await;
             current = coalescer.take_pending_or_finish();
         }
     });
@@ -146,7 +146,7 @@ pub(super) fn spawn_load_older_posts(
                 message: err.message,
             },
         };
-        let _ = tx.send(action).await;
+        send_action(&tx, action).await;
     });
 }
 
@@ -167,7 +167,7 @@ pub(super) fn spawn_send_message(
             Ok(post) => Action::PostSent(Box::new(post)),
             Err(err) => load_error_to_action(err, env_display, generation, Some(channel_id), None),
         };
-        let _ = tx.send(action).await;
+        send_action(&tx, action).await;
     });
 }
 
@@ -219,22 +219,26 @@ async fn run_refresh_channels_once(
     .await
     {
         Ok(snapshot) => {
-            let _ = tx
-                .send(Action::ChannelsRefreshed {
+            send_action(
+                tx,
+                Action::ChannelsRefreshed {
                     generation: params.generation,
                     snapshot: Box::new(snapshot),
-                })
-                .await;
+                },
+            )
+            .await;
             false
         }
         Err(err) if err.is_unauthorized => {
-            let _ = tx
-                .send(Action::AuthFailed {
+            send_action(
+                tx,
+                Action::AuthFailed {
                     generation: params.generation,
                     reason: err.message,
                     env_path_display: env_display.to_owned(),
-                })
-                .await;
+                },
+            )
+            .await;
             true
         }
         Err(_) => false,
@@ -279,22 +283,26 @@ async fn run_refresh_statuses_once(
 ) -> bool {
     match refresh_statuses(api, &params.subdomain, &params.user_ids).await {
         Ok(statuses) => {
-            let _ = tx
-                .send(Action::StatusesRefreshed {
+            send_action(
+                tx,
+                Action::StatusesRefreshed {
                     generation: params.generation,
                     statuses,
-                })
-                .await;
+                },
+            )
+            .await;
             false
         }
         Err(err) if err.is_unauthorized => {
-            let _ = tx
-                .send(Action::AuthFailed {
+            send_action(
+                tx,
+                Action::AuthFailed {
                     generation: params.generation,
                     reason: err.message,
                     env_path_display: env_display.to_owned(),
-                })
-                .await;
+                },
+            )
+            .await;
             true
         }
         Err(_) => false,
@@ -315,20 +323,24 @@ pub(super) fn spawn_mark_viewed(
     let env_display = ctx.store.env_path().display().to_string();
     tokio::spawn(async move {
         if let Err(err) = mark_channel_viewed(&api, &subdomain, channel_id).await {
-            let _ = tx
-                .send(Action::MarkViewedFailed {
+            send_action(
+                &tx,
+                Action::MarkViewedFailed {
                     channel_id,
                     post_id,
-                })
-                .await;
+                },
+            )
+            .await;
             if err.is_unauthorized {
-                let _ = tx
-                    .send(Action::AuthFailed {
+                send_action(
+                    &tx,
+                    Action::AuthFailed {
                         generation,
                         reason: err.message,
                         env_path_display: env_display,
-                    })
-                    .await;
+                    },
+                )
+                .await;
             }
         }
     });

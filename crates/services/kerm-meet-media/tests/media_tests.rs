@@ -1,6 +1,10 @@
 //! Deterministic unit and in-process `WebRTC` loopback tests for `kerm-meet-media`.
 //!
 //! Runs with zero audio hardware and zero external network access.
+#![expect(
+    clippy::let_underscore_must_use,
+    reason = "in-process loopback media tests ignore expected teardown errors"
+)]
 
 use std::{
     f32::consts::TAU,

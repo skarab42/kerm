@@ -1,4 +1,8 @@
 //! Deterministic loopback WebSocket tests for `kerm-meet-rt` handshake, presence, and chat.
+#![expect(
+    clippy::let_underscore_must_use,
+    reason = "loopback XMPP test servers ignore expected peer disconnects during teardown"
+)]
 
 use std::time::Duration;
 

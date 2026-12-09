@@ -112,24 +112,31 @@ pub async fn run_session(
         watched_channel: None,
     };
 
-    while !tx.is_closed() {
-        let _ = tx
-            .send(RealtimeEvent::Connection(ConnectionState::Connecting))
-            .await;
-
-        if let Err(err) = run_single_connection(&mut session, cmd_rx, &mut backoff).await {
-            warn!(error = %err, "kChat Pusher session interrupted");
-            let _ = tx.send(RealtimeEvent::Warning(err.to_string())).await;
+    while send_event(tx, RealtimeEvent::Connection(ConnectionState::Connecting)).await {
+        if let Err(err) = run_single_connection(&mut session, cmd_rx, &mut backoff).await
+            && !report_session_error(tx, &err).await
+        {
+            break;
         }
-
         if !wait_reconnect_delay(&mut backoff, tx).await {
             break;
         }
     }
 
-    let _ = tx
-        .send(RealtimeEvent::Connection(ConnectionState::Disconnected))
-        .await;
+    let _ = send_event(tx, RealtimeEvent::Connection(ConnectionState::Disconnected)).await;
+}
+
+async fn report_session_error(tx: &mpsc::Sender<RealtimeEvent>, err: &RealtimeError) -> bool {
+    warn!(error = %err, "kChat Pusher session interrupted");
+    send_event(tx, RealtimeEvent::Warning(err.to_string())).await
+}
+
+async fn send_event(tx: &mpsc::Sender<RealtimeEvent>, event: RealtimeEvent) -> bool {
+    if tx.send(event).await.is_err() {
+        tracing::debug!("kChat realtime consumer channel closed");
+        return false;
+    }
+    true
 }
 
 async fn wait_reconnect_delay(
@@ -141,12 +148,17 @@ async fn wait_reconnect_delay(
     }
 
     let (attempt, delay) = backoff.next_delay();
-    let _ = tx
-        .send(RealtimeEvent::Connection(ConnectionState::Reconnecting {
+    if !send_event(
+        tx,
+        RealtimeEvent::Connection(ConnectionState::Reconnecting {
             attempt,
             delay_secs: delay.as_secs(),
-        }))
-        .await;
+        }),
+    )
+    .await
+    {
+        return false;
+    }
 
     tokio::select! {
         () = sleep(delay) => true,
@@ -186,10 +198,14 @@ async fn run_single_connection(
         return Ok(());
     }
 
-    let _ = session
-        .tx
-        .send(RealtimeEvent::Connection(ConnectionState::Connected))
-        .await;
+    if !send_event(
+        session.tx,
+        RealtimeEvent::Connection(ConnectionState::Connected),
+    )
+    .await
+    {
+        return Ok(());
+    }
     let connected_at = tokio::time::Instant::now();
 
     let result = pump_frames(
@@ -338,12 +354,14 @@ pub(super) async fn subscribe_one(
         }
         Err(err) if is_forbidden_auth_error(&err) => {
             warn!(%channel, error = %err, "broadcasting auth forbidden");
-            let _ = session
-                .tx
-                .send(RealtimeEvent::Warning(format!(
-                    "failed to authorize {channel}: {err}"
-                )))
-                .await;
+            if !send_event(
+                session.tx,
+                RealtimeEvent::Warning(format!("failed to authorize {channel}: {err}")),
+            )
+            .await
+            {
+                return Ok(SubscribeOutcome::Closed);
+            }
             Ok(SubscribeOutcome::Forbidden)
         }
         Err(err) => Err(RealtimeError::Authorization(err)),

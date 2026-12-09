@@ -81,7 +81,9 @@ async fn pump_step(
 ) -> Result<bool, RealtimeError> {
     match next_pump_signal(ws, session.tx, cmd_rx, hb.cmd_open, hb.deadline).await {
         PumpSignal::Closed => {
-            let _ = ws.close(None).await;
+            if let Err(err) = ws.close(None).await {
+                debug!(error = %err, "Pusher WebSocket close failed during shutdown");
+            }
             Ok(true)
         }
         PumpSignal::Command(Some(cmd)) => {
@@ -373,7 +375,7 @@ mod tests {
         assert_eq!(dropped, 1);
 
         // Drain the queued event, then emit another: Lagged must be delivered first.
-        let _ = rx.try_recv();
+        assert!(rx.try_recv().is_ok());
         emit(
             &tx,
             RealtimeEvent::Warning("after".to_owned()),

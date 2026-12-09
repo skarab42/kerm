@@ -25,7 +25,10 @@ pub fn jingle_offer_to_sdp(offer: &JingleOffer) -> Result<SdpOffer, MeetMediaErr
          t=0 0\r\n",
     );
     if !offer.bundle_group.is_empty() {
-        let _ = write!(sdp, "a=group:BUNDLE {}\r\n", offer.bundle_group.join(" "));
+        push_fmt(
+            &mut sdp,
+            format_args!("a=group:BUNDLE {}\r\n", offer.bundle_group.join(" ")),
+        );
     }
     sdp.push_str("a=msid-semantic: WMS *\r\n");
 
@@ -127,10 +130,16 @@ fn write_sdp_media_section(sdp: &mut String, c: &JingleContent) {
     } else {
         pts.join(" ")
     };
-    let _ = write!(sdp, "m={} 9 UDP/TLS/RTP/SAVPF {pt_list}\r\n", c.media);
+    push_fmt(
+        sdp,
+        format_args!("m={} 9 UDP/TLS/RTP/SAVPF {pt_list}\r\n", c.media),
+    );
     sdp.push_str("c=IN IP4 0.0.0.0\r\n");
-    let _ = write!(sdp, "a=mid:{}\r\n", c.name);
-    let _ = write!(sdp, "a={}\r\n", senders_to_sdp_dir(&c.senders));
+    push_fmt(sdp, format_args!("a=mid:{}\r\n", c.name));
+    push_fmt(
+        sdp,
+        format_args!("a={}\r\n", senders_to_sdp_dir(&c.senders)),
+    );
     if c.rtcp_mux {
         sdp.push_str("a=rtcp-mux\r\n");
     }
@@ -143,51 +152,58 @@ fn write_sdp_data_section(sdp: &mut String, c: &JingleContent) {
     let port = c.transport.sctpmap.as_ref().map_or(5000, |s| s.port);
     sdp.push_str("m=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n");
     sdp.push_str("c=IN IP4 0.0.0.0\r\n");
-    let _ = write!(sdp, "a=mid:{}\r\n", c.name);
-    let _ = write!(sdp, "a=sctp-port:{port}\r\n");
+    push_fmt(sdp, format_args!("a=mid:{}\r\n", c.name));
+    push_fmt(sdp, format_args!("a=sctp-port:{port}\r\n"));
     write_sdp_transport(sdp, &c.transport);
 }
 
 fn write_sdp_transport(sdp: &mut String, tr: &JingleTransport) {
     if !tr.ufrag.is_empty() {
-        let _ = write!(sdp, "a=ice-ufrag:{}\r\n", tr.ufrag);
+        push_fmt(sdp, format_args!("a=ice-ufrag:{}\r\n", tr.ufrag));
     }
     if !tr.pwd.is_empty() {
-        let _ = write!(sdp, "a=ice-pwd:{}\r\n", tr.pwd);
+        push_fmt(sdp, format_args!("a=ice-pwd:{}\r\n", tr.pwd));
     }
     if let Some(fp) = &tr.fingerprint {
-        let _ = write!(sdp, "a=fingerprint:{} {}\r\n", fp.hash, fp.value);
-        let _ = write!(sdp, "a=setup:{}\r\n", fp.setup);
+        push_fmt(
+            sdp,
+            format_args!("a=fingerprint:{} {}\r\n", fp.hash, fp.value),
+        );
+        push_fmt(sdp, format_args!("a=setup:{}\r\n", fp.setup));
     }
     for cand in &tr.candidates {
-        let _ = write!(
+        push_fmt(
             sdp,
-            "a=candidate:{} {} {} {} {} {} typ {}",
-            cand.foundation,
-            cand.component,
-            cand.protocol,
-            cand.priority,
-            cand.ip,
-            cand.port,
-            cand.cand_type
+            format_args!(
+                "a=candidate:{} {} {} {} {} {} typ {}",
+                cand.foundation,
+                cand.component,
+                cand.protocol,
+                cand.priority,
+                cand.ip,
+                cand.port,
+                cand.cand_type
+            ),
         );
         if let (Some(raddr), Some(rport)) = (&cand.rel_addr, cand.rel_port) {
-            let _ = write!(sdp, " raddr {raddr} rport {rport}");
+            push_fmt(sdp, format_args!(" raddr {raddr} rport {rport}"));
         }
-        let _ = write!(sdp, " generation {}\r\n", cand.generation);
+        push_fmt(sdp, format_args!(" generation {}\r\n", cand.generation));
     }
 }
 
 fn write_sdp_payloads(sdp: &mut String, c: &JingleContent) {
     for pt in &c.payload_types {
         if let Some(ch) = pt.channels {
-            let _ = write!(
+            push_fmt(
                 sdp,
-                "a=rtpmap:{} {}/{}/{ch}\r\n",
-                pt.id, pt.name, pt.clockrate
+                format_args!("a=rtpmap:{} {}/{}/{ch}\r\n", pt.id, pt.name, pt.clockrate),
             );
         } else {
-            let _ = write!(sdp, "a=rtpmap:{} {}/{}\r\n", pt.id, pt.name, pt.clockrate);
+            push_fmt(
+                sdp,
+                format_args!("a=rtpmap:{} {}/{}\r\n", pt.id, pt.name, pt.clockrate),
+            );
         }
         if !pt.parameters.is_empty() {
             let fmtp = pt
@@ -196,29 +212,35 @@ fn write_sdp_payloads(sdp: &mut String, c: &JingleContent) {
                 .map(|(k, v)| format!("{k}={v}"))
                 .collect::<Vec<_>>()
                 .join(";");
-            let _ = write!(sdp, "a=fmtp:{} {fmtp}\r\n", pt.id);
+            push_fmt(sdp, format_args!("a=fmtp:{} {fmtp}\r\n", pt.id));
         }
         for (fb_type, subtype) in &pt.rtcp_fb {
             if let Some(sub) = subtype {
-                let _ = write!(sdp, "a=rtcp-fb:{} {fb_type} {sub}\r\n", pt.id);
+                push_fmt(sdp, format_args!("a=rtcp-fb:{} {fb_type} {sub}\r\n", pt.id));
             } else {
-                let _ = write!(sdp, "a=rtcp-fb:{} {fb_type}\r\n", pt.id);
+                push_fmt(sdp, format_args!("a=rtcp-fb:{} {fb_type}\r\n", pt.id));
             }
         }
     }
     for ext in &c.header_exts {
-        let _ = write!(sdp, "a=extmap:{} {}\r\n", ext.id, ext.uri);
+        push_fmt(sdp, format_args!("a=extmap:{} {}\r\n", ext.id, ext.uri));
     }
 }
 
 fn write_sdp_sources(sdp: &mut String, sources: &[JingleSource]) {
     for src in sources {
         if let Some(cname) = &src.cname {
-            let _ = write!(sdp, "a=ssrc:{} cname:{cname}\r\n", src.ssrc);
+            push_fmt(sdp, format_args!("a=ssrc:{} cname:{cname}\r\n", src.ssrc));
         }
         if let Some(msid) = &src.msid {
-            let _ = write!(sdp, "a=ssrc:{} msid:{msid}\r\n", src.ssrc);
+            push_fmt(sdp, format_args!("a=ssrc:{} msid:{msid}\r\n", src.ssrc));
         }
+    }
+}
+
+fn push_fmt(out: &mut String, args: std::fmt::Arguments<'_>) {
+    if let Err(err) = out.write_fmt(args) {
+        tracing::error!(error = %err, "in-memory SDP formatting failed");
     }
 }
 

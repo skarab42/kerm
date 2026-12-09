@@ -221,7 +221,7 @@ mod tests {
         // Bare filenames in CWD must not be intercepted as dropped file paths.
         assert_eq!(parse_dropped_file_path("Cargo.toml"), None);
 
-        let _ = std::fs::remove_file(&file_path);
+        assert!(std::fs::remove_file(&file_path).is_ok());
     }
 
     #[test]

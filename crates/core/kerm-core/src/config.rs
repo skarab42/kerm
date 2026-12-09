@@ -226,7 +226,9 @@ backend = "auto"
     fn load_toml_table_returns_empty_when_missing_and_errors_on_malformed_toml()
     -> Result<(), crate::CoreError> {
         let dir = std::env::temp_dir().join(format!("kerm-cfg-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir)?;
+        }
         let paths = super::KermPaths::from_dir(dir.clone(), true);
 
         assert!(paths.load_toml_table()?.is_empty());
@@ -238,7 +240,7 @@ backend = "auto"
             Err(crate::CoreError::TomlDeserialize(_))
         ));
 
-        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::remove_dir_all(&dir)?;
         Ok(())
     }
 }

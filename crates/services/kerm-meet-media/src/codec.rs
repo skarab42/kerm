@@ -39,7 +39,9 @@ impl OpusEncoder {
                 .map_err(|err| MeetMediaError::Codec(format!("encoder init failed: {err}")))?;
         inner.set_bitrate(Bitrate::Auto);
         inner.set_inband_fec(InbandFec::On);
-        let _ = inner.set_packet_loss_perc(5);
+        if let Err(err) = inner.set_packet_loss_perc(5) {
+            tracing::warn!(error = %err, "failed to set Opus expected packet loss percentage");
+        }
         Ok(Self { inner })
     }
 

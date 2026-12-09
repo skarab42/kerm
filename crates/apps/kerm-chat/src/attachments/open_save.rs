@@ -334,7 +334,9 @@ mod tests {
     #[test]
     fn temp_open_writes_unique_private_files() -> std::io::Result<()> {
         let dir = std::env::temp_dir().join(format!("kerm-open-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir)?;
+        }
         let first = write_temp_open_in_dir(&dir, "report.txt", b"hello")?;
         let second = write_temp_open_in_dir(&dir, "report.txt", b"world")?;
         assert_ne!(first, second);
@@ -349,7 +351,7 @@ mod tests {
                 0o600
             );
         }
-        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::remove_dir_all(&dir)?;
         Ok(())
     }
 

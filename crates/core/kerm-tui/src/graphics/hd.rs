@@ -126,11 +126,11 @@ fn encode_sixel(rgba: &[u8], width: u32, height: u32) -> String {
     }
 
     let mut out = String::with_capacity(w * h / 2 + 1024);
-    let _ = write!(out, "\x1bP0;1;0q\"1;1;{width};{height}");
+    push_fmt(&mut out, format_args!("\x1bP0;1;0q\"1;1;{width};{height}"));
     for (idx, &is_used) in used.iter().enumerate() {
         if is_used {
             let (rp, gp, bp) = palette_6x7x6_percent(idx);
-            let _ = write!(out, "#{idx};2;{rp};{gp};{bp}");
+            push_fmt(&mut out, format_args!("#{idx};2;{rp};{gp};{bp}"));
         }
     }
 
@@ -167,7 +167,7 @@ fn encode_sixel_band(
             out.push('$');
         }
         first_in_band = false;
-        let _ = write!(out, "#{color_idx}");
+        push_fmt(out, format_args!("#{color_idx}"));
         let target = u8::try_from(color_idx).unwrap_or(0);
         fill_sixel_band(band_slice, w, band_h, target, band_buf);
         push_sixel_rle(out, band_buf);
@@ -197,7 +197,7 @@ fn push_sixel_rle(out: &mut String, band_buf: &[u8]) {
         }
         let ch = char::from(val + 63);
         if run >= 4 {
-            let _ = write!(out, "!{run}{ch}");
+            push_fmt(out, format_args!("!{run}{ch}"));
         } else {
             for _ in 0..run {
                 out.push(ch);
@@ -231,15 +231,23 @@ fn encode_kitty(rgba: &[u8], width: u32, height: u32, cols: u16, rows: u16) -> S
         let more = u8::from(idx < last);
         let text = std::str::from_utf8(chunk).unwrap_or_default();
         if idx == 0 {
-            let _ = write!(
-                out,
-                "\x1b_Ga=T,f=32,s={width},v={height},c={cols},r={rows},q=2,m={more};{text}\x1b\\"
+            push_fmt(
+                &mut out,
+                format_args!(
+                    "\x1b_Ga=T,f=32,s={width},v={height},c={cols},r={rows},q=2,m={more};{text}\x1b\\"
+                ),
             );
         } else {
-            let _ = write!(out, "\x1b_Gm={more};{text}\x1b\\");
+            push_fmt(&mut out, format_args!("\x1b_Gm={more};{text}\x1b\\"));
         }
     }
     out
+}
+
+fn push_fmt(out: &mut String, args: std::fmt::Arguments<'_>) {
+    if let Err(err) = out.write_fmt(args) {
+        tracing::error!(error = %err, "in-memory HD graphics formatting failed");
+    }
 }
 
 pub(super) fn encode_base64(input: &[u8]) -> String {

@@ -368,10 +368,13 @@ mod tests {
         thread::spawn(move || {
             if let Ok((mut stream, _)) = listener.accept() {
                 let mut buf = [0_u8; 2048];
-                let _ = stream.read(&mut buf);
+                if stream.read(&mut buf).is_err() {
+                    return;
+                }
                 reqs_bg.fetch_add(1, Ordering::SeqCst);
-                let _ = stream.write_all(resp.as_bytes());
-                let _ = stream.flush();
+                if stream.write_all(resp.as_bytes()).is_ok() {
+                    drop(stream.flush());
+                }
             }
         });
 

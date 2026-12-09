@@ -195,7 +195,7 @@ mod tests {
         assert_eq!(decoded, cfg);
         assert!(paths.load_toml_table()?.contains_key("chat"));
 
-        let _ = std::fs::remove_dir_all(dir);
+        std::fs::remove_dir_all(dir)?;
         Ok(())
     }
 
@@ -203,7 +203,9 @@ mod tests {
     fn save_config_refuses_to_clobber_malformed_toml() -> Result<(), Box<dyn std::error::Error>> {
         let dir =
             std::env::temp_dir().join(format!("kerm-meet-cfg-bad-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir)?;
+        }
         std::fs::create_dir_all(&dir)?;
         let paths = KermPaths::from_dir(dir.clone(), false);
         let original = "[chat]\nworkspace = \"acme\"\n[meet\nnick = \"Alice\"\n";
@@ -215,7 +217,7 @@ mod tests {
         assert!(store.save_config(&MeetConfig::default()).is_err());
         assert_eq!(std::fs::read_to_string(paths.config_path())?, original);
 
-        let _ = std::fs::remove_dir_all(dir);
+        std::fs::remove_dir_all(dir)?;
         Ok(())
     }
 }

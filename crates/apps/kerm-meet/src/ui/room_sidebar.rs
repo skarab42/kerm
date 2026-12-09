@@ -1,7 +1,5 @@
 //! Frameless Charm left sidebar for `kerm-meet`: brand pill header and live participants.
 
-use std::fmt::Write as _;
-
 use kerm_meet_rt::Participant;
 use kerm_tui::{Theme, render_brand_header, sanitize_terminal_text, truncate_to_width};
 use ratatui::{
@@ -183,7 +181,9 @@ fn participant_badges(p: &Participant, is_pinned: bool) -> String {
         if !badges.is_empty() {
             badges.push(' ');
         }
-        let _ = write!(badges, "[{}]", t!("room.mod_tag"));
+        badges.push('[');
+        badges.push_str(&t!("room.mod_tag"));
+        badges.push(']');
     }
     badges
 }

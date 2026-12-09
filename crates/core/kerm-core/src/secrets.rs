@@ -256,17 +256,19 @@ mod tests {
         );
     }
 
-    fn temp_test_dir(tag: &str) -> std::path::PathBuf {
+    fn temp_test_dir(tag: &str) -> std::io::Result<std::path::PathBuf> {
         let dir = std::env::temp_dir().join(format!("kerm-secrets-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        dir
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir)?;
+        }
+        Ok(dir)
     }
 
     #[test]
     fn save_token_refuses_when_persistence_disallowed_or_keyring_forced()
     -> Result<(), crate::CoreError> {
         let token = crate::BearerToken::parse("valid-token")?;
-        let dir = temp_test_dir("refuse");
+        let dir = temp_test_dir("refuse")?;
 
         let disallowed = super::SecretStore::new(
             crate::KermPaths::from_dir(dir.clone(), false),
@@ -289,14 +291,16 @@ mod tests {
             })
         ));
 
-        let _ = std::fs::remove_dir_all(dir);
+        if dir.exists() {
+            std::fs::remove_dir_all(dir)?;
+        }
         Ok(())
     }
 
     #[test]
     fn save_token_preserves_sibling_keys_and_updates_shadowing_service_key()
     -> Result<(), crate::CoreError> {
-        let dir = temp_test_dir("shadow");
+        let dir = temp_test_dir("shadow")?;
         let paths = crate::KermPaths::from_dir(dir.clone(), true);
         let store = super::SecretStore::new(paths.clone(), crate::AuthBackend::Env);
 
@@ -320,14 +324,14 @@ mod tests {
             Some("meet-secret")
         );
 
-        let _ = std::fs::remove_dir_all(dir);
+        std::fs::remove_dir_all(dir)?;
         Ok(())
     }
 
     #[test]
     fn save_token_for_service_uses_shared_scope_when_no_service_override_exists()
     -> Result<(), crate::CoreError> {
-        let dir = temp_test_dir("shared");
+        let dir = temp_test_dir("shared")?;
         let paths = crate::KermPaths::from_dir(dir.clone(), true);
         let store = super::SecretStore::new(paths.clone(), crate::AuthBackend::Env);
 
@@ -341,14 +345,14 @@ mod tests {
         );
         assert!(!map.contains_key("KERM_CHAT_API_TOKEN"));
 
-        let _ = std::fs::remove_dir_all(dir);
+        std::fs::remove_dir_all(dir)?;
         Ok(())
     }
 
     #[test]
     fn save_token_refuses_to_clobber_malformed_dotenv_and_redacts_secret_content()
     -> Result<(), crate::CoreError> {
-        let dir = temp_test_dir("malformed");
+        let dir = temp_test_dir("malformed")?;
         std::fs::create_dir_all(&dir)?;
         let paths = crate::KermPaths::from_dir(dir.clone(), true);
         let original = "KERM_MEET_API_TOKEN=super-secret-value\nINVALID LINE WITHOUT EQUALS\n";
@@ -364,7 +368,7 @@ mod tests {
         }
         assert_eq!(std::fs::read_to_string(paths.env_path())?, original);
 
-        let _ = std::fs::remove_dir_all(dir);
+        std::fs::remove_dir_all(dir)?;
         Ok(())
     }
 }

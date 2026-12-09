@@ -44,13 +44,16 @@ fn spawn_counting_http_server(
     thread::spawn(move || {
         while let Ok((mut stream, _)) = listener.accept() {
             let mut buf = [0_u8; 2048];
-            let _ = stream.read(&mut buf);
+            if stream.read(&mut buf).is_err() {
+                continue;
+            }
             hits_bg.fetch_add(1, Ordering::SeqCst);
             if !delay.is_zero() {
                 thread::sleep(delay);
             }
-            let _ = stream.write_all(response.as_bytes());
-            let _ = stream.flush();
+            if stream.write_all(response.as_bytes()).is_ok() {
+                drop(stream.flush());
+            }
         }
     });
 
@@ -193,7 +196,7 @@ async fn rapid_post_refresh_burst_coalesces_to_at_most_two_requests()
     }
 
     let mut received_ids = Vec::new();
-    let _ = timeout(Duration::from_secs(2), async {
+    timeout(Duration::from_secs(2), async {
         while let Some(act) = rx.recv().await {
             if let Action::ChannelPostsLoaded { request_id, .. } = act {
                 received_ids.push(request_id);
@@ -203,7 +206,7 @@ async fn rapid_post_refresh_burst_coalesces_to_at_most_two_requests()
             }
         }
     })
-    .await;
+    .await?;
 
     assert!(received_ids.contains(&10));
     assert!(hits.load(Ordering::SeqCst) <= 2);
@@ -233,7 +236,7 @@ async fn overlapping_status_refreshes_run_trailing_second_request()
     spawn_refresh_statuses(&ctx, 1, sub, vec![uid]);
 
     let mut completed = 0_usize;
-    let _ = timeout(Duration::from_secs(2), async {
+    timeout(Duration::from_secs(2), async {
         while let Some(act) = rx.recv().await {
             if matches!(act, Action::StatusesRefreshed { .. }) {
                 completed += 1;
@@ -243,7 +246,7 @@ async fn overlapping_status_refreshes_run_trailing_second_request()
             }
         }
     })
-    .await;
+    .await?;
 
     assert_eq!(completed, 2);
     assert_eq!(hits.load(Ordering::SeqCst), 2);

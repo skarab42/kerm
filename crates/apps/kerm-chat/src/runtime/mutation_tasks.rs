@@ -6,7 +6,7 @@ use kerm_chat_api::{
 };
 use uuid::Uuid;
 
-use super::{RuntimeContext, load_error_to_action};
+use super::{RuntimeContext, load_error_to_action, send_action};
 use crate::{
     action::Action,
     loader::{
@@ -43,7 +43,7 @@ pub(super) fn spawn_update_status(
             },
             Err(err) => load_error_to_action(err, env_display, generation, None, None),
         };
-        let _ = tx.send(action).await;
+        send_action(&tx, action).await;
     });
 }
 
@@ -66,7 +66,7 @@ pub(super) fn spawn_set_custom_status(
             },
             Err(err) => load_error_to_action(err, env_display, generation, None, None),
         };
-        let _ = tx.send(action).await;
+        send_action(&tx, action).await;
     });
 }
 
@@ -88,7 +88,7 @@ pub(super) fn spawn_clear_custom_status(
             },
             Err(err) => load_error_to_action(err, env_display, generation, None, None),
         };
-        let _ = tx.send(action).await;
+        send_action(&tx, action).await;
     });
 }
 
@@ -109,7 +109,7 @@ pub(super) fn spawn_edit_post(
             Ok(post) => Action::PostUpdated(Box::new(post)),
             Err(err) => load_error_to_action(err, env_display, generation, None, None),
         };
-        let _ = tx.send(action).await;
+        send_action(&tx, action).await;
     });
 }
 
@@ -133,7 +133,7 @@ pub(super) fn spawn_delete_post(
             },
             Err(err) => load_error_to_action(err, env_display, generation, Some(channel_id), None),
         };
-        let _ = tx.send(action).await;
+        send_action(&tx, action).await;
     });
 }
 
@@ -156,7 +156,7 @@ pub(super) fn spawn_add_reaction(ctx: &RuntimeContext, params: ReactionParams) {
             Ok(reaction) => Action::ReactionAdded(reaction),
             Err(err) => load_error_to_action(err, env_display, params.generation, None, None),
         };
-        let _ = tx.send(action).await;
+        send_action(&tx, action).await;
     });
 }
 
@@ -182,6 +182,6 @@ pub(super) fn spawn_remove_reaction(ctx: &RuntimeContext, params: ReactionParams
             },
             Err(err) => load_error_to_action(err, env_display, params.generation, None, None),
         };
-        let _ = tx.send(action).await;
+        send_action(&tx, action).await;
     });
 }

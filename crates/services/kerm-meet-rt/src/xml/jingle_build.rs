@@ -8,6 +8,12 @@ use crate::jingle::{
     JingleAnswer, JingleCandidate, JingleContent, JinglePayloadType, JingleSource, JingleTransport,
 };
 
+fn push_fmt(out: &mut String, args: std::fmt::Arguments<'_>) {
+    if let Err(err) = out.write_fmt(args) {
+        tracing::error!(error = %err, "in-memory Jingle XML formatting failed");
+    }
+}
+
 /// Builds an XMPP `<iq type="result"/>` acknowledging a Jingle `set` IQ.
 #[must_use]
 pub fn build_iq_result(to: &str, id: &str) -> String {
@@ -35,7 +41,7 @@ pub fn build_jingle_session_accept(id: &str, answer: &JingleAnswer) -> String {
         out.push_str(r#"<group semantics="BUNDLE" xmlns="urn:xmpp:jingle:apps:grouping:0">"#);
         for name in &answer.bundle_group {
             let name = escape(name);
-            let _ = write!(out, r#"<content name="{name}"/>"#);
+            push_fmt(&mut out, format_args!(r#"<content name="{name}"/>"#));
         }
         out.push_str("</group>");
     }
@@ -47,25 +53,27 @@ fn write_content(out: &mut String, content: &JingleContent) {
     let name = escape(&content.name);
     let creator = escape(&content.creator);
     let senders = escape(&content.senders);
-    let _ = write!(
+    push_fmt(
         out,
-        r#"<content creator="{creator}" name="{name}" senders="{senders}">"#
+        format_args!(r#"<content creator="{creator}" name="{name}" senders="{senders}">"#),
     );
     if !content.media.is_empty() {
         let media = escape(&content.media);
-        let _ = write!(
+        push_fmt(
             out,
-            r#"<description media="{media}" xmlns="urn:xmpp:jingle:apps:rtp:1">"#
+            format_args!(r#"<description media="{media}" xmlns="urn:xmpp:jingle:apps:rtp:1">"#),
         );
         for pt in &content.payload_types {
             write_payload_type(out, pt);
         }
         for ext in &content.header_exts {
             let uri = escape(&ext.uri);
-            let _ = write!(
+            push_fmt(
                 out,
-                r#"<rtp-hdrext id="{}" uri="{uri}" xmlns="urn:xmpp:jingle:apps:rtp:rtp-hdrext:0"/>"#,
-                ext.id
+                format_args!(
+                    r#"<rtp-hdrext id="{}" uri="{uri}" xmlns="urn:xmpp:jingle:apps:rtp:rtp-hdrext:0"/>"#,
+                    ext.id
+                ),
             );
         }
         if content.rtcp_mux {
@@ -82,13 +90,15 @@ fn write_content(out: &mut String, content: &JingleContent) {
 
 fn write_payload_type(out: &mut String, pt: &JinglePayloadType) {
     let name = escape(&pt.name);
-    let _ = write!(
+    push_fmt(
         out,
-        r#"<payload-type id="{}" name="{name}" clockrate="{}""#,
-        pt.id, pt.clockrate
+        format_args!(
+            r#"<payload-type id="{}" name="{name}" clockrate="{}""#,
+            pt.id, pt.clockrate
+        ),
     );
     if let Some(ch) = pt.channels {
-        let _ = write!(out, r#" channels="{ch}""#);
+        push_fmt(out, format_args!(r#" channels="{ch}""#));
     }
     if pt.parameters.is_empty() && pt.rtcp_fb.is_empty() {
         out.push_str("/>");
@@ -98,20 +108,24 @@ fn write_payload_type(out: &mut String, pt: &JinglePayloadType) {
     for (k, v) in &pt.parameters {
         let k = escape(k);
         let v = escape(v);
-        let _ = write!(out, r#"<parameter name="{k}" value="{v}"/>"#);
+        push_fmt(out, format_args!(r#"<parameter name="{k}" value="{v}"/>"#));
     }
     for (fb_type, subtype) in &pt.rtcp_fb {
         let fb_type = escape(fb_type);
         if let Some(sub) = subtype {
             let sub = escape(sub);
-            let _ = write!(
+            push_fmt(
                 out,
-                r#"<rtcp-fb type="{fb_type}" subtype="{sub}" xmlns="urn:xmpp:jingle:apps:rtp:rtcp-fb:0"/>"#
+                format_args!(
+                    r#"<rtcp-fb type="{fb_type}" subtype="{sub}" xmlns="urn:xmpp:jingle:apps:rtp:rtcp-fb:0"/>"#
+                ),
             );
         } else {
-            let _ = write!(
+            push_fmt(
                 out,
-                r#"<rtcp-fb type="{fb_type}" xmlns="urn:xmpp:jingle:apps:rtp:rtcp-fb:0"/>"#
+                format_args!(
+                    r#"<rtcp-fb type="{fb_type}" xmlns="urn:xmpp:jingle:apps:rtp:rtcp-fb:0"/>"#
+                ),
             );
         }
     }
@@ -119,18 +133,26 @@ fn write_payload_type(out: &mut String, pt: &JinglePayloadType) {
 }
 
 fn write_source(out: &mut String, src: &JingleSource) {
-    let _ = write!(
+    push_fmt(
         out,
-        r#"<source ssrc="{}" xmlns="urn:xmpp:jingle:apps:rtp:ssma:0">"#,
-        src.ssrc
+        format_args!(
+            r#"<source ssrc="{}" xmlns="urn:xmpp:jingle:apps:rtp:ssma:0">"#,
+            src.ssrc
+        ),
     );
     if let Some(cname) = &src.cname {
         let cname = escape(cname);
-        let _ = write!(out, r#"<parameter name="cname" value="{cname}"/>"#);
+        push_fmt(
+            out,
+            format_args!(r#"<parameter name="cname" value="{cname}"/>"#),
+        );
     }
     if let Some(msid) = &src.msid {
         let msid = escape(msid);
-        let _ = write!(out, r#"<parameter name="msid" value="{msid}"/>"#);
+        push_fmt(
+            out,
+            format_args!(r#"<parameter name="msid" value="{msid}"/>"#),
+        );
     }
     out.push_str("</source>");
 }
@@ -138,9 +160,11 @@ fn write_source(out: &mut String, src: &JingleSource) {
 fn write_transport(out: &mut String, tr: &JingleTransport) {
     let ufrag = escape(&tr.ufrag);
     let pwd = escape(&tr.pwd);
-    let _ = write!(
+    push_fmt(
         out,
-        r#"<transport pwd="{pwd}" ufrag="{ufrag}" xmlns="urn:xmpp:jingle:transports:ice-udp:1">"#
+        format_args!(
+            r#"<transport pwd="{pwd}" ufrag="{ufrag}" xmlns="urn:xmpp:jingle:transports:ice-udp:1">"#
+        ),
     );
     for cand in &tr.candidates {
         write_candidate(out, cand);
@@ -149,16 +173,21 @@ fn write_transport(out: &mut String, tr: &JingleTransport) {
         let hash = escape(&fp.hash);
         let setup = escape(&fp.setup);
         let value = escape(&fp.value);
-        let _ = write!(
+        push_fmt(
             out,
-            r#"<fingerprint hash="{hash}" setup="{setup}" xmlns="urn:xmpp:jingle:apps:dtls:0">{value}</fingerprint>"#
+            format_args!(
+                r#"<fingerprint hash="{hash}" setup="{setup}" xmlns="urn:xmpp:jingle:apps:dtls:0">{value}</fingerprint>"#
+            ),
         );
     }
     if let Some(sctp) = &tr.sctpmap {
         let proto = escape(&sctp.protocol);
-        let _ = write!(out, r#"<sctpmap number="{}" protocol="{proto}""#, sctp.port);
+        push_fmt(
+            out,
+            format_args!(r#"<sctpmap number="{}" protocol="{proto}""#, sctp.port),
+        );
         if let Some(streams) = sctp.streams {
-            let _ = write!(out, r#" streams="{streams}""#);
+            push_fmt(out, format_args!(r#" streams="{streams}""#));
         }
         out.push_str(r#" xmlns="urn:xmpp:jingle:transports:dtls-sctp:1"/>"#);
     }
@@ -170,17 +199,19 @@ fn write_candidate(out: &mut String, c: &JingleCandidate) {
     let proto = escape(&c.protocol);
     let ip = escape(&c.ip);
     let ctype = escape(&c.cand_type);
-    let _ = write!(
+    push_fmt(
         out,
-        r#"<candidate component="{}" foundation="{foundation}" generation="{}" ip="{ip}" port="{}" priority="{}" protocol="{proto}" type="{ctype}""#,
-        c.component, c.generation, c.port, c.priority
+        format_args!(
+            r#"<candidate component="{}" foundation="{foundation}" generation="{}" ip="{ip}" port="{}" priority="{}" protocol="{proto}" type="{ctype}""#,
+            c.component, c.generation, c.port, c.priority
+        ),
     );
     if let Some(rel_addr) = &c.rel_addr {
         let rel_addr = escape(rel_addr);
-        let _ = write!(out, r#" rel-addr="{rel_addr}""#);
+        push_fmt(out, format_args!(r#" rel-addr="{rel_addr}""#));
     }
     if let Some(rel_port) = c.rel_port {
-        let _ = write!(out, r#" rel-port="{rel_port}""#);
+        push_fmt(out, format_args!(r#" rel-port="{rel_port}""#));
     }
     out.push_str("/>");
 }

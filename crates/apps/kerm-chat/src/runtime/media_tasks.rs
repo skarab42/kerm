@@ -3,7 +3,7 @@
 use kerm_chat_api::{ChatClient, Subdomain};
 use rust_i18n::t;
 
-use super::RuntimeContext;
+use super::{RuntimeContext, send_action};
 use crate::{
     action::Action,
     attachments::decode_image_frames,
@@ -43,7 +43,7 @@ pub(super) fn spawn_load_media_preview(
                     env_path_display: env_display,
                 },
             };
-        let _ = tx.send(action).await;
+        send_action(&tx, action).await;
     });
 }
 
@@ -173,9 +173,13 @@ mod tests {
         let server = tokio::spawn(async move {
             if let Ok((mut sock, _)) = listener.accept().await {
                 let mut req = [0_u8; 512];
-                let _ = sock.read(&mut req).await;
+                if sock.read(&mut req).await.is_err() {
+                    return;
+                }
                 let header = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n";
-                let _ = sock.write_all(header.as_bytes()).await;
+                if sock.write_all(header.as_bytes()).await.is_err() {
+                    return;
+                }
                 let chunk = vec![b'A'; 4096];
                 for _ in 0..8 {
                     let prefix = format!("{:x}\r\n", chunk.len());
@@ -189,7 +193,7 @@ mod tests {
                         break;
                     }
                 }
-                let _ = sock.write_all(b"0\r\n\r\n").await;
+                drop(sock.write_all(b"0\r\n\r\n").await);
             }
         });
 

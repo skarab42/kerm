@@ -1616,7 +1616,7 @@ fn drag_and_drop_and_empty_submit_emit_send_with_attachments()
             if message.is_empty() && attachments.len() == 1
     )));
     assert_eq!(state.pending_attachments.len(), 0);
-    let _ = std::fs::remove_file(&tmp);
+    std::fs::remove_file(&tmp)?;
     Ok(())
 }
 

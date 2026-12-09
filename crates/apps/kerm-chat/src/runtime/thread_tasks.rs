@@ -6,7 +6,7 @@ use kerm_chat_api::Subdomain;
 use tracing::warn;
 use uuid::Uuid;
 
-use super::{RuntimeContext, load_error_to_action};
+use super::{RuntimeContext, load_error_to_action, send_action};
 use crate::{
     action::Action,
     loader::{load_post_thread, mark_thread_read, send_thread_reply},
@@ -74,7 +74,7 @@ pub(super) fn spawn_load_thread(
                 message: err.message,
             },
         };
-        let _ = tx.send(action).await;
+        send_action(&tx, action).await;
     });
 }
 
@@ -106,7 +106,7 @@ pub(super) fn spawn_send_thread_reply(ctx: &RuntimeContext, params: ThreadReplyP
                 None,
             ),
         };
-        let _ = tx.send(action).await;
+        send_action(&tx, action).await;
     });
 }
 
