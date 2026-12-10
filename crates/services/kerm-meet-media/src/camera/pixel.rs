@@ -1,5 +1,9 @@
-//! Pure-Rust webcam frame decoding (MJPEG via `zune-jpeg`, YUYV, NV12, RGB/BGR, Gray) and even downscaling.
+//! Pure-Rust webcam frame decoding (MJPEG via `zune-jpeg`, YUYV, NV12, RGB/BGR, Gray) and SIMD downscaling (`fast_image_resize`).
 
+use fast_image_resize::{
+    FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer,
+    images::{Image, ImageRef},
+};
 use nokhwa::utils::FrameFormat;
 use zune_jpeg::{
     JpegDecoder,
@@ -38,6 +42,18 @@ pub fn downscale_rgba_even(
     max_w: u32,
     max_h: u32,
 ) -> Option<(u32, u32, Vec<u8>)> {
+    let mut resizer = Resizer::new();
+    downscale_rgba_even_with(&mut resizer, rgba, (width, height), (max_w, max_h))
+}
+
+/// Downscales packed RGBA8 using a caller-owned SIMD [`Resizer`] (reusing scratch buffers across frames).
+#[must_use]
+pub(super) fn downscale_rgba_even_with(
+    resizer: &mut Resizer,
+    rgba: &[u8],
+    (width, height): (u32, u32),
+    (max_w, max_h): (u32, u32),
+) -> Option<(u32, u32, Vec<u8>)> {
     let src_w = usize::try_from(width).ok()?;
     let src_h = usize::try_from(height).ok()?;
     if src_w < 2 || src_h < 2 || max_w < 2 || max_h < 2 {
@@ -50,20 +66,11 @@ pub fn downscale_rgba_even(
     if target_w == width && target_h == height {
         return Some((width, height, rgba.to_vec()));
     }
-    let dst_w = usize::try_from(target_w).ok()?;
-    let dst_h = usize::try_from(target_h).ok()?;
-    let mut out = vec![0_u8; dst_w.checked_mul(dst_h)?.checked_mul(4)?];
-
-    for dy in 0..dst_h {
-        let sy = dy * src_h / dst_h;
-        for dx in 0..dst_w {
-            let sx = dx * src_w / dst_w;
-            let src_idx = (sy * src_w + sx) * 4;
-            let dst_idx = (dy * dst_w + dx) * 4;
-            out[dst_idx..dst_idx + 4].copy_from_slice(&rgba[src_idx..src_idx + 4]);
-        }
-    }
-    Some((target_w, target_h, out))
+    let src = ImageRef::new(width, height, rgba, PixelType::U8x4).ok()?;
+    let mut dst = Image::new(target_w, target_h, PixelType::U8x4);
+    let options = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Hamming));
+    resizer.resize(&src, &mut dst, Some(&options)).ok()?;
+    Some((target_w, target_h, dst.into_vec()))
 }
 
 fn compute_even_target_dims(width: u32, height: u32, max_w: u32, max_h: u32) -> (u32, u32) {
@@ -197,6 +204,33 @@ mod tests {
 
         // Invalid length is rejected
         assert_eq!(downscale_rgba_even(&[0; 10], 4, 4, 640, 360), None);
+    }
+
+    #[test]
+    fn downscale_applies_filtered_resampling_instead_of_nearest_neighbor() {
+        // 4x4 black/white checkerboard downscaled to 2x2 must average to mid-gray, not pure 0 or 255.
+        let mut checker = Vec::with_capacity(4 * 4 * 4);
+        for y in 0..4 {
+            for x in 0..4 {
+                let v = if (x + y) % 2 == 0 { 0_u8 } else { 255_u8 };
+                checker.extend_from_slice(&[v, v, v, 255]);
+            }
+        }
+        let scaled = downscale_rgba_even(&checker, 4, 4, 2, 2);
+        let Some((w, h, rgba)) = scaled else {
+            assert!(scaled.is_some(), "expected 4x4 checkerboard to downscale");
+            return;
+        };
+        assert_eq!((w, h), (2, 2));
+        for px in rgba.as_chunks::<4>().0 {
+            assert!(
+                (96..=160).contains(&px[0])
+                    && (96..=160).contains(&px[1])
+                    && (96..=160).contains(&px[2])
+                    && px[3] == 255,
+                "expected filtered mid-gray pixel, got {px:?}"
+            );
+        }
     }
 
     #[test]

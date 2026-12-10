@@ -120,6 +120,7 @@ sys-locale = "0.3"
 
 # WebRTC, TURN & Audio (kerm-meet-media)
 cpal = "0.18"
+fast_image_resize = { version = "6.2", features = ["only_u8x4"] }
 nokhwa = { version = "0.10.11", default-features = false, features = ["input-native"] }
 opus1 = "0.3"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

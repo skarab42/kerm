@@ -5,14 +5,14 @@ use vp8_encoder::{Encoder, EncoderConfig, Picture};
 use super::{MAX_VIDEO_HEIGHT, MAX_VIDEO_WIDTH};
 use crate::error::MeetMediaError;
 
-/// Default outbound webcam encode frame rate (15 FPS).
-pub const DEFAULT_ENCODE_FPS: u32 = 15;
+/// Default outbound webcam encode frame rate (20 FPS).
+pub const DEFAULT_ENCODE_FPS: u32 = 20;
 
-/// Default outbound webcam encode target bitrate (350 kbps for 360p/240p `WebRTC`).
-pub const DEFAULT_ENCODE_BITRATE_BPS: u32 = 350_000;
+/// Default outbound webcam encode target bitrate (1.2 Mbps for 540p `WebRTC`).
+pub const DEFAULT_ENCODE_BITRATE_BPS: u32 = 1_200_000;
 
-/// Periodic keyframe interval in frames (~3 seconds at 15 FPS).
-const DEFAULT_KEYFRAME_INTERVAL_FRAMES: u32 = 45;
+/// Periodic keyframe interval in frames (~10 seconds at 20 FPS; PLI/FIR still triggers immediately).
+const DEFAULT_KEYFRAME_INTERVAL_FRAMES: u32 = 200;
 
 /// Stateful pure-Rust VP8 encoder supporting dynamic resolution changes and on-demand keyframes.
 pub struct Vp8VideoEncoder {

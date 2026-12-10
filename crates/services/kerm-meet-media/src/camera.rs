@@ -11,6 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use fast_image_resize::Resizer;
 use nokhwa::{
     Camera,
     utils::{
@@ -21,20 +22,20 @@ use nokhwa::{
 use tokio::sync::mpsc;
 use tracing::{debug, info, warn};
 
-use self::pixel::decode_buffer_to_rgba;
 pub use self::pixel::downscale_rgba_even;
+use self::pixel::{decode_buffer_to_rgba, downscale_rgba_even_with};
 use crate::types::{CameraDeviceInfo, CameraDeviceStatus};
 
-/// Maximum encoded/preview width for local webcam capture (360p 16:9).
-pub const TARGET_CAM_MAX_WIDTH: u32 = 640;
+/// Maximum encoded/preview width for local webcam capture (540p 16:9).
+pub const TARGET_CAM_MAX_WIDTH: u32 = 960;
 
-/// Maximum encoded/preview height for local webcam capture (360p 16:9).
-pub const TARGET_CAM_MAX_HEIGHT: u32 = 360;
+/// Maximum encoded/preview height for local webcam capture (540p 16:9).
+pub const TARGET_CAM_MAX_HEIGHT: u32 = 540;
 
-/// Target local webcam capture frame rate (15 FPS).
-pub const TARGET_CAM_FPS: u32 = 15;
+/// Target local webcam capture frame rate (20 FPS).
+pub const TARGET_CAM_FPS: u32 = 20;
 
-const FRAME_PACING: Duration = Duration::from_millis(66);
+const FRAME_PACING: Duration = Duration::from_millis(50);
 const CAPTURE_QUEUE_CAP: usize = 2;
 
 /// One captured local RGBA8 camera frame ready for preview and VP8 encoding.
@@ -270,6 +271,7 @@ fn run_capture_thread(
 }
 
 fn capture_loop(cam: &mut Camera, stop: &AtomicBool, frame_tx: &mpsc::Sender<RawVideoFrame>) {
+    let mut resizer = Resizer::new();
     let mut last_emit = Instant::now()
         .checked_sub(FRAME_PACING)
         .unwrap_or_else(Instant::now);
@@ -280,7 +282,7 @@ fn capture_loop(cam: &mut Camera, stop: &AtomicBool, frame_tx: &mpsc::Sender<Raw
             thread::sleep(remaining.min(Duration::from_millis(15)));
             continue;
         }
-        if let Some(frame) = capture_one_frame(cam) {
+        if let Some(frame) = capture_one_frame(cam, &mut resizer) {
             last_emit = Instant::now();
             if frame_tx.try_send(frame).is_err() {
                 // Drop frame if consumer is busy; never block capture thread.
@@ -291,7 +293,7 @@ fn capture_loop(cam: &mut Camera, stop: &AtomicBool, frame_tx: &mpsc::Sender<Raw
     }
 }
 
-fn capture_one_frame(cam: &mut Camera) -> Option<RawVideoFrame> {
+fn capture_one_frame(cam: &mut Camera, resizer: &mut Resizer) -> Option<RawVideoFrame> {
     let buffer = match cam.frame() {
         Ok(buf) => buf,
         Err(err) => {
@@ -306,8 +308,12 @@ fn capture_one_frame(cam: &mut Camera) -> Option<RawVideoFrame> {
         res.height(),
         buffer.source_frame_format(),
     )?;
-    let (out_w, out_h, scaled) =
-        downscale_rgba_even(&rgba, w, h, TARGET_CAM_MAX_WIDTH, TARGET_CAM_MAX_HEIGHT)?;
+    let (out_w, out_h, scaled) = downscale_rgba_even_with(
+        resizer,
+        &rgba,
+        (w, h),
+        (TARGET_CAM_MAX_WIDTH, TARGET_CAM_MAX_HEIGHT),
+    )?;
     Some(RawVideoFrame {
         width: out_w,
         height: out_h,

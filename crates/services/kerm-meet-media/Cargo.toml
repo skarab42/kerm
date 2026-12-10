@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 cpal.workspace = true
+fast_image_resize.workspace = true
 futures-util.workspace = true
 kerm-meet-rt.workspace = true
 nokhwa.workspace = true
