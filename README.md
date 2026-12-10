@@ -85,6 +85,21 @@ cargo run -p kerm-meet -- my-room --nick Alice
 
 > **Linux build note:** Building `kerm-meet` requires ALSA development headers and `libclang` for V4L2 camera bindings (`sudo apt-get install libasound2-dev libclang-dev pkg-config` on Debian/Ubuntu).
 
+### Nix
+
+A flake is provided at the repository root (Linux & macOS) — no manual toolchain or native dependency setup required:
+
+```bash
+# Run without installing
+nix run .#kerm-chat
+nix run .#kerm-meet -- my-room --nick Alice
+
+# Or install into a profile
+nix profile install .#kerm-chat .#kerm-meet
+```
+
+`nix flake check` runs the repo verification gates (rustfmt, clippy, tests, `cargo-deny` bans/licenses/sources) as flake checks, and `nix develop` opens a dev shell with the pinned nightly toolchain, `cargo-deny`, and all native dependencies preconfigured.
+
 ## License
 
 Dual-licensed under MIT OR Apache-2.0.
