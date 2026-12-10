@@ -53,7 +53,9 @@ Consult only the document relevant to your current task:
 
 | Scope | Document |
 | --- | --- |
-| Current progress & next milestones | [`docs/roadmap.md`](docs/roadmap.md) |
+| Suite status & shared platform roadmap | [`docs/roadmap.md`](docs/roadmap.md) |
+| `kerm-chat` roadmap & backlog | [`docs/services/chat/roadmap.md`](docs/services/chat/roadmap.md) |
+| `kerm-meet` roadmap & backlog | [`docs/services/meet/roadmap.md`](docs/services/meet/roadmap.md) |
 | Workspace layers, TEA architecture & adding TUIs | [`docs/architecture.md`](docs/architecture.md) |
 | Chat REST API & Pusher v7 protocol | [`docs/services/chat/api.md`](docs/services/chat/api.md) |
 | `kerm-chat` layout, commands, keybindings & themes | [`docs/services/chat/ux.md`](docs/services/chat/ux.md) |
