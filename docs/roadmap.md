@@ -3,6 +3,7 @@
 ## Current Status
 
 - **Suite Architecture:** **3-Layer Multi-TUI Platform (`kerm`)** with two live apps (`kerm-chat` and `kerm-meet` Lot 4 Webcam Send).
+- **Packaging:** Nix flake at the repository root (`kerm-chat` / `kerm-meet` packages & apps, dev shell, and the four quality gates exposed as flake checks; Linux + aarch64-darwin).
 - **`kerm-chat` Phase:** **M4 — Post-MVP & Polish** (in progress).
 - **Completed Foundations (M0–M3):**
   - **M0:** Rust Edition 2024 workspace, 7-day supply-chain cooldown, strict Clippy/deny gates, `en`/`fr` i18n with key-parity tests.
