@@ -22,7 +22,7 @@ pub use components::{
         render_brand_card_header, render_brand_panel, split_brand_card,
     },
     completion::{render_completion_strip, render_ghost_text},
-    composer::render_open_composer,
+    composer::{apply_composer_key, apply_line_key, delete_prev_word, render_open_composer},
     dividers::{render_horizontal_divider, render_vertical_divider, spinner_glyph},
     help_bar::{build_help_bar_line, build_responsive_help_bar, modal_footer_esc_rect},
     help_modal::{HelpModalLabels, HelpModalLayout, HelpSection, render_help_modal},

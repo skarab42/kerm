@@ -2302,3 +2302,148 @@ fn older_posts_prepend_keeps_viewport_pinned_and_is_idempotent()
     }
     Ok(())
 }
+
+#[test]
+fn main_composer_alt_and_ctrl_backspace_delete_previous_word() -> Result<(), serde_json::Error> {
+    let (mut state, ..) = seeded_chat_state()?;
+    state.focus = FocusPane::Composer;
+    state.composer.insert_str("hello world again");
+
+    let fx_alt = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::ALT)),
+    );
+    assert_eq!(fx_alt, Vec::new());
+    assert_eq!(state.composer.lines(), &["hello world "]);
+
+    let fx_ctrl = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::CONTROL)),
+    );
+    assert_eq!(fx_ctrl, Vec::new());
+    assert_eq!(state.composer.lines(), &["hello "]);
+
+    // Plain Backspace still deletes a single character.
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.composer.lines(), &["hello"]);
+    Ok(())
+}
+
+#[test]
+fn thread_composer_alt_and_ctrl_backspace_delete_previous_word()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let root = make_thread_post(960, gen_id, None, "root", 1_000)?;
+    let _ = state.open_thread(gen_id, root);
+    state.focus = FocusPane::ThreadComposer;
+    if let Some(thread) = state.thread.as_deref_mut() {
+        thread.composer.insert_str("first second third");
+    }
+
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::ALT)),
+    );
+    assert_eq!(
+        state.thread.as_deref().map(|t| t.composer.lines().to_vec()),
+        Some(vec!["first second ".to_owned()])
+    );
+
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::CONTROL)),
+    );
+    assert_eq!(
+        state.thread.as_deref().map(|t| t.composer.lines().to_vec()),
+        Some(vec!["first ".to_owned()])
+    );
+    Ok(())
+}
+
+#[test]
+fn quick_switcher_alt_and_ctrl_backspace_delete_previous_word() -> Result<(), serde_json::Error> {
+    let (mut state, ..) = seeded_chat_state()?;
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL)),
+    );
+    for ch in "dev ops".chars() {
+        reduce(
+            &mut state,
+            Action::Key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE)),
+        );
+    }
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::ALT)),
+    );
+    let query = match &state.overlay {
+        Overlay::QuickSwitcher(sw) => sw.query.as_str(),
+        _ => "",
+    };
+    assert_eq!(query, "dev ");
+
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::CONTROL)),
+    );
+    let query = match &state.overlay {
+        Overlay::QuickSwitcher(sw) => sw.query.as_str(),
+        _ => "",
+    };
+    assert_eq!(query, "");
+    Ok(())
+}
+
+fn send_alt_del_and_guarded_chars(state: &mut AppState) {
+    for key in [
+        KeyEvent::new(KeyCode::Char('\x7f'), KeyModifiers::ALT),
+        KeyEvent::new(KeyCode::Backspace, KeyModifiers::ALT),
+        KeyEvent::new(KeyCode::Char('x'), KeyModifiers::ALT),
+        KeyEvent::new(KeyCode::Char('\x01'), KeyModifiers::NONE),
+    ] {
+        reduce(state, Action::Key(key));
+    }
+}
+
+#[test]
+fn single_line_inputs_handle_alt_del_and_reject_alt_or_control_chars()
+-> Result<(), serde_json::Error> {
+    let mut onboarding_state =
+        AppState::onboarding(ThemePreset::Charm, "/tmp/.env".to_owned(), None);
+    if let Screen::Onboarding(ob) = &mut onboarding_state.screen {
+        ob.token_input = "alpha beta gamma".to_owned();
+        ob.error = Some("invalid".to_owned());
+    }
+    send_alt_del_and_guarded_chars(&mut onboarding_state);
+    assert!(matches!(
+        &onboarding_state.screen,
+        Screen::Onboarding(ob) if ob.token_input == "alpha " && ob.error.is_none()
+    ));
+
+    let (mut state, ..) = seeded_chat_state()?;
+    state.overlay = Overlay::QuickSwitcher(crate::state::QuickSwitcherState {
+        query: "dev ops team".to_owned(),
+        selected: 2,
+    });
+    send_alt_del_and_guarded_chars(&mut state);
+    assert!(matches!(
+        &state.overlay,
+        Overlay::QuickSwitcher(sw) if sw.query == "dev " && sw.selected == 0
+    ));
+
+    state.overlay = Overlay::ReactionPicker(crate::state::ReactionPickerState {
+        post_id: Uuid::from_u128(1),
+        query: "thumbs up heart".to_owned(),
+        selected: 3,
+    });
+    send_alt_del_and_guarded_chars(&mut state);
+    assert!(matches!(
+        &state.overlay,
+        Overlay::ReactionPicker(rp) if rp.query == "thumbs " && rp.selected == 0
+    ));
+    Ok(())
+}

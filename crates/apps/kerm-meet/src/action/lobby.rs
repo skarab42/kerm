@@ -48,23 +48,12 @@ fn handle_lobby_navigation(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
             state.recent_selected = (state.recent_selected + 1).min(max);
             Vec::new()
         }
-        KeyCode::Backspace => {
-            active_lobby_buf(state).map(String::pop);
-            Vec::new()
-        }
-        KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+        _ => {
             if let Some(buf) = active_lobby_buf(state) {
-                buf.clear();
+                kerm_tui::apply_line_key(buf, key);
             }
             Vec::new()
         }
-        KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
-            if let Some(buf) = active_lobby_buf(state) {
-                buf.push(c);
-            }
-            Vec::new()
-        }
-        _ => Vec::new(),
     }
 }
 

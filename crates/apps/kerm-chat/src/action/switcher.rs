@@ -30,28 +30,14 @@ pub(super) fn handle_switcher_key(state: &mut AppState, key: KeyEvent) -> Vec<Ef
             move_switcher_selection(state, 1);
             Vec::new()
         }
-        KeyCode::Char('u') if ctrl => {
-            if let Overlay::QuickSwitcher(sw) = &mut state.overlay {
-                sw.query.clear();
+        _ => {
+            if let Overlay::QuickSwitcher(sw) = &mut state.overlay
+                && kerm_tui::apply_line_key(&mut sw.query, key)
+            {
                 sw.selected = 0;
             }
             Vec::new()
         }
-        KeyCode::Backspace => {
-            if let Overlay::QuickSwitcher(sw) = &mut state.overlay {
-                sw.query.pop();
-                sw.selected = 0;
-            }
-            Vec::new()
-        }
-        KeyCode::Char(ch) if !ctrl && !key.modifiers.contains(KeyModifiers::ALT) => {
-            if let Overlay::QuickSwitcher(sw) = &mut state.overlay {
-                sw.query.push(ch);
-                sw.selected = 0;
-            }
-            Vec::new()
-        }
-        _ => Vec::new(),
     }
 }
 

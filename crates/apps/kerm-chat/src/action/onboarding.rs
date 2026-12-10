@@ -1,6 +1,6 @@
 //! Keyboard handler for the API-token onboarding screen.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent};
 use kerm_chat_api::BearerToken;
 use rust_i18n::t;
 
@@ -15,20 +15,9 @@ pub(super) fn handle_onboarding_key(state: &mut AppState, key: KeyEvent) -> Vec<
         return Vec::new();
     }
 
-    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('u') {
-        onboarding.token_input.clear();
-        onboarding.error = None;
-        return Vec::new();
-    }
-
     match key.code {
         KeyCode::Tab => {
             onboarding.save_token = !onboarding.save_token;
-            Vec::new()
-        }
-        KeyCode::Backspace => {
-            onboarding.token_input.pop();
-            onboarding.error = None;
             Vec::new()
         }
         KeyCode::Enter => {
@@ -39,12 +28,12 @@ pub(super) fn handle_onboarding_key(state: &mut AppState, key: KeyEvent) -> Vec<
             }
             effects
         }
-        KeyCode::Char(ch) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
-            onboarding.token_input.push(ch);
-            onboarding.error = None;
+        _ => {
+            if kerm_tui::apply_line_key(&mut onboarding.token_input, key) {
+                onboarding.error = None;
+            }
             Vec::new()
         }
-        _ => Vec::new(),
     }
 }
 

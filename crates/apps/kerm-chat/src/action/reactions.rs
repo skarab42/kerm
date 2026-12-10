@@ -34,28 +34,14 @@ pub(super) fn handle_reaction_picker_key(state: &mut AppState, key: KeyEvent) ->
             move_reaction_picker(state, 1);
             Vec::new()
         }
-        KeyCode::Char('u') if ctrl => {
-            if let Overlay::ReactionPicker(rp) = &mut state.overlay {
-                rp.query.clear();
+        _ => {
+            if let Overlay::ReactionPicker(rp) = &mut state.overlay
+                && kerm_tui::apply_line_key(&mut rp.query, key)
+            {
                 rp.selected = 0;
             }
             Vec::new()
         }
-        KeyCode::Backspace => {
-            if let Overlay::ReactionPicker(rp) = &mut state.overlay {
-                rp.query.pop();
-                rp.selected = 0;
-            }
-            Vec::new()
-        }
-        KeyCode::Char(ch) if !ctrl && !key.modifiers.contains(KeyModifiers::ALT) => {
-            if let Overlay::ReactionPicker(rp) = &mut state.overlay {
-                rp.query.push(ch);
-                rp.selected = 0;
-            }
-            Vec::new()
-        }
-        _ => Vec::new(),
     }
 }
 

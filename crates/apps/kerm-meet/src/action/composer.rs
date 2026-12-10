@@ -41,7 +41,7 @@ pub(super) fn handle_room_chat_key(state: &mut AppState, key: KeyEvent) -> Vec<E
     }
     state.completion_visibility = CompletionVisibility::Visible;
     state.input_history.reset_navigation();
-    state.composer.input(key);
+    kerm_tui::apply_composer_key(&mut state.composer, key);
     Vec::new()
 }
 

@@ -35,7 +35,7 @@ pub(super) fn handle_thread_composer_key(state: &mut AppState, key: KeyEvent) ->
         }
         _ => {
             if let Some(thread) = state.thread.as_deref_mut() {
-                thread.composer.input(key);
+                kerm_tui::apply_composer_key(&mut thread.composer, key);
             }
             Vec::new()
         }

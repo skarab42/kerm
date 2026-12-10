@@ -52,7 +52,7 @@ pub(super) fn handle_composer_key(state: &mut AppState, key: KeyEvent) -> Vec<Ef
 
     state.completion_visibility = CompletionVisibility::Visible;
     state.input_history.reset_navigation();
-    state.composer.input(key);
+    kerm_tui::apply_composer_key(&mut state.composer, key);
     maybe_emit_typing(state, key)
 }
 
@@ -133,8 +133,9 @@ fn maybe_emit_typing(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
         .first()
         .is_some_and(|line| line.trim_start().starts_with('/'));
     if !is_command
-        && matches!(key.code, KeyCode::Char(_))
+        && matches!(key.code, KeyCode::Char(ch) if !ch.is_control())
         && !key.modifiers.contains(KeyModifiers::CONTROL)
+        && !key.modifiers.contains(KeyModifiers::ALT)
         && let (Some(channel_id), Some(me)) = (state.active_channel_id, state.me.as_ref())
     {
         let user_id = me.id;

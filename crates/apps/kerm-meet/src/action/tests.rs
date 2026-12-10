@@ -1334,3 +1334,75 @@ fn sidebar_self_click_pins_only_when_local_camera_unmuted() {
     assert_eq!(state.pinned_video_endpoint, None);
     assert_eq!(unpin_fx, expected_fx);
 }
+
+#[test]
+fn room_composer_alt_and_ctrl_backspace_delete_previous_word() {
+    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    state.screen = Screen::Room;
+    state.room_focus = RoomFocus::Chat;
+    state.composer.insert_str("hello meet world");
+
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::ALT)),
+    );
+    assert_eq!(state.composer_text(), "hello meet ");
+
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::CONTROL)),
+    );
+    assert_eq!(state.composer_text(), "hello ");
+
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.composer_text(), "hello");
+}
+
+#[test]
+fn lobby_input_alt_and_ctrl_backspace_delete_previous_word() {
+    let mut state = AppState::new(ThemePreset::Charm, "Alice Smith".to_owned(), Vec::new());
+    state.screen = Screen::Lobby;
+    state.lobby_field = crate::state::LobbyField::Nick;
+
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::ALT)),
+    );
+    assert_eq!(state.nick_input, "Alice ");
+
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::CONTROL)),
+    );
+    assert_eq!(state.nick_input, "");
+}
+
+#[test]
+fn lobby_input_handles_alt_del_and_rejects_alt_or_control_chars() {
+    let mut state = AppState::new(
+        ThemePreset::Charm,
+        "Alice Marie Smith".to_owned(),
+        Vec::new(),
+    );
+    state.screen = Screen::Lobby;
+    state.lobby_field = crate::state::LobbyField::Nick;
+
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('\x7f'), KeyModifiers::ALT)),
+    );
+    assert_eq!(state.nick_input, "Alice Marie ");
+
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::ALT)),
+    );
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('\x01'), KeyModifiers::NONE)),
+    );
+    assert_eq!(state.nick_input, "Alice Marie ");
+}

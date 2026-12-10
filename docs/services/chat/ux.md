@@ -104,6 +104,7 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
 | Composer | `Ctrl+E` | Edit your latest message in the active channel |
 | Composer | `Ctrl+V` / Drag & Drop | Paste an image from the OS clipboard or drop a local file to queue an attachment (`Esc` removes, `Enter` uploads & sends) |
 | Composer | `Shift+Enter` / `Alt+Enter` / `Ctrl+J` | Insert newline (`Ctrl+J` universal fallback) |
+| Composer | `Alt+Backspace` (`Option+Backspace`) / `Ctrl+Backspace` | Delete previous word (`Alt+Delete` / `Ctrl+Delete` deletes next word) |
 | Composer | `Up` / `Down` | Browse prefix-filtered input/command history (preserves unsent draft; slash commands persisted to `<config_dir>/kerm/chat-history`) |
 | Composer | `Tab` / `Shift+Tab` | Fuzzy autocomplete `/command` and arguments forward/backward (or cycle focus when not completing) |
 | Composer | `Right` (at end of line) | Accept inline ghost-text completion |
