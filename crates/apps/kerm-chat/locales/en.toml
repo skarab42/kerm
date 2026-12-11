@@ -45,6 +45,9 @@ attachment_file = "[file: %{name}]"
 attachment_image = "[image: %{name}]"
 unknown_author = "unknown"
 bot_badge = "BOT"
+permalink_deleted = "(Original message deleted)"
+permalink_file_one = "1 attached file"
+permalink_files_many = "%{count} attached files"
 
 [composer]
 placeholder = "Message %{channel}..."

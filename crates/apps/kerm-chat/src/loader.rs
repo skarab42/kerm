@@ -244,6 +244,26 @@ fn collect_dm_peer_ids(channels: &[Channel], me_id: Uuid) -> Vec<Uuid> {
         .collect()
 }
 
+pub(super) fn collect_missing_author_ids(
+    post_list: &PostList,
+    known_users: &HashSet<Uuid>,
+) -> Vec<Uuid> {
+    post_list
+        .posts
+        .values()
+        .flat_map(|post| {
+            std::iter::once(post.user_id).chain(
+                post.permalink_embeds()
+                    .into_iter()
+                    .map(|embed| embed.post.user_id),
+            )
+        })
+        .filter(|id| !known_users.contains(id))
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect()
+}
+
 pub(super) async fn resolve_missing_authors(
     api: &ChatClient,
     subdomain: &Subdomain,
@@ -251,14 +271,7 @@ pub(super) async fn resolve_missing_authors(
     known_users: &HashSet<Uuid>,
     stage: &'static str,
 ) -> Result<Vec<User>, LoadError> {
-    let missing_authors: Vec<Uuid> = post_list
-        .posts
-        .values()
-        .map(|post| post.user_id)
-        .filter(|id| !known_users.contains(id))
-        .collect::<HashSet<_>>()
-        .into_iter()
-        .collect();
+    let missing_authors = collect_missing_author_ids(post_list, known_users);
 
     api.get_users_by_ids(subdomain, &missing_authors)
         .await
@@ -332,7 +345,58 @@ mod tests {
     use kerm_chat_api::{ApiError, BearerToken, ChatClient, HostResolver, Subdomain, Url};
     use uuid::Uuid;
 
-    use super::{format_api_error, load_channel_posts};
+    use super::{collect_missing_author_ids, format_api_error, load_channel_posts};
+
+    fn permalink_embed_json(post_id: Uuid, user_id: Uuid) -> serde_json::Value {
+        serde_json::json!({
+            "type": "permalink",
+            "data": {
+                "post_id": post_id,
+                "post": {
+                    "id": post_id,
+                    "channel_id": Uuid::from_u128(99),
+                    "user_id": user_id,
+                    "message": "quoted",
+                    "create_at": 1_700_000_000_000_u64
+                }
+            }
+        })
+    }
+
+    #[test]
+    fn collect_missing_author_ids_includes_quoted_permalink_authors_and_skips_known()
+    -> Result<(), serde_json::Error> {
+        let post_id = Uuid::from_u128(2);
+        let known_author = Uuid::from_u128(10);
+        let quoted_unknown_author = Uuid::from_u128(20);
+        let quoted_known_author = Uuid::from_u128(30);
+        let list: kerm_chat_api::models::post::PostList =
+            serde_json::from_value(serde_json::json!({
+                "order": [post_id],
+                "posts": {
+                    post_id.to_string(): {
+                        "id": post_id,
+                        "channel_id": Uuid::from_u128(1),
+                        "user_id": known_author,
+                        "message": "check this",
+                        "create_at": 1_700_000_000_000_u64,
+                        "metadata": {
+                            "embeds": [
+                                permalink_embed_json(Uuid::from_u128(3), quoted_unknown_author),
+                                permalink_embed_json(Uuid::from_u128(4), quoted_known_author)
+                            ]
+                        }
+                    }
+                }
+            }))?;
+
+        let known = HashSet::from([known_author, quoted_known_author]);
+        assert_eq!(
+            collect_missing_author_ids(&list, &known),
+            vec![quoted_unknown_author]
+        );
+        Ok(())
+    }
 
     #[test]
     fn formats_and_sanitizes_unauthorized_rate_limit_decode_and_http_errors() {

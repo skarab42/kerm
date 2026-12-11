@@ -47,12 +47,12 @@ pub(super) fn dispatch_effects(ctx: &mut RuntimeContext, state: &AppState, effec
             )
         )
     });
+    let me_id = state.me.as_ref().map(|m| m.id);
     let known_users: HashSet<Uuid> = if needs_users {
-        state.users.keys().copied().collect()
+        state.users.keys().copied().chain(me_id).collect()
     } else {
         HashSet::new()
     };
-    let me_id = state.me.as_ref().map(|m| m.id);
     for effect in effects {
         dispatch_one_effect(ctx, effect, me_id, &known_users);
     }

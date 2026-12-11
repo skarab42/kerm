@@ -9,7 +9,7 @@ Current state and prioritized remaining work for `kerm-chat`. Shared platform mi
 - **Core TUI & Real-Time:** Workspace/channel sidebar with unread/mention badges, author-grouped Markdown stream, upward pagination (500-post buffer), Pusher v7 live sync + reconnect resync, read receipts, typing indicators, `Ctrl+K` Quick Switcher, and interactive onboarding.
 - **Composer & Commands:** Multi-line composer, single-source-of-truth slash-command registry (`COMMAND_SPECS`), fuzzy autocomplete + inline ghost-text, prefix-filtered history persisted to disk, `/ws`, `/theme`, `/status` (presence + custom emoji/text status).
 - **Messages & Threads:** Selection, edit (`e`/`Ctrl+E`), delete confirmation (`d`), filterable emoji reaction picker (`r`), adaptive Thread panel (`>= 110` cols split / `< 110` cols dedicated), upward thread pagination, `UNREAD THREADS` sidebar section, and collapsible sidebar sections.
-- **Rich Media:** File uploads (drag & drop, `/attach` with `clipboard` + filesystem autocomplete, `Ctrl+V` PNG capture), open (`o`) & save (`s`), OpenGraph embed cards, workspace custom emojis, and centered in-TUI media preview (`v`, Halfblocks + Kitty/Sixel HD + animated GIFs + Markdown/text).
+- **Rich Media:** File uploads (drag & drop, `/attach` with `clipboard` + filesystem autocomplete, `Ctrl+V` PNG capture), open (`o`) & save (`s`), OpenGraph embed cards, internal kChat permalink quote cards (`#2`), workspace custom emojis, and centered in-TUI media preview (`v`, Halfblocks + Kitty/Sixel HD + animated GIFs + Markdown/text).
 
 ---
 
@@ -26,7 +26,6 @@ Current state and prioritized remaining work for `kerm-chat`. Shared platform mi
 - **Dedicated Threads View (All / Unread):** Add a top-level `↳ Threads` view (matching kChat's Collapsed Reply Threads view) with an `All / Unread` filter (`GET /api/v4/users/me/teams/:teamId/threads?extended=true[&unread=true]`) and side-by-side thread detail pane.
 
 ### 3. Rich Messages & Composer Polish
-- **Internal kChat Permalink Previews (`#2`):** Detect same-workspace post links (`https://<subdomain>.kchat.infomaniak.com/.../pl/:postId`), lazily fetch & cache the referenced post (`GET /api/v4/posts/:postId`), and render a compact quoted preview card beneath the message.
 - **Inline `@mention` & `:emoji:` Autocomplete:** Extend composer autocomplete beyond `/commands` to complete channel/workspace `@users` and `:emoji:` shortcodes (standard + custom).
 - **Unread Separator Line:** Render a `─── New messages ───` divider at the last-read boundary when opening a channel with unread posts.
 

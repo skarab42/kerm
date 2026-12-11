@@ -140,10 +140,14 @@ pub(super) fn post_has_renderable_extras(post: &Post) -> bool {
     post.message_attachments()
         .iter()
         .any(super::webhook_attachments::attachment_is_renderable)
-        || post
-            .metadata
-            .as_ref()
-            .is_some_and(|meta| !meta.files.is_empty() || !meta.embeds.is_empty())
+        || !post.permalink_embeds().is_empty()
+        || post.metadata.as_ref().is_some_and(|meta| {
+            !meta.files.is_empty()
+                || meta.embeds.iter().any(|embed| {
+                    embed.kind != "permalink"
+                        && crate::attachments::parse_embed(embed).title.is_some()
+                })
+        })
 }
 
 fn append_system_post(
@@ -221,7 +225,7 @@ fn build_author_header(info: &AuthorHeader<'_>, state: &AppState) -> Line<'stati
     Line::from(header)
 }
 
-fn build_bot_badge(theme: &kerm_tui::Theme) -> Span<'static> {
+pub(super) fn build_bot_badge(theme: &kerm_tui::Theme) -> Span<'static> {
     Span::styled(
         format!(" {} ", t!("messages.bot_badge")),
         theme.badge_style(theme.accent_secondary),
@@ -287,9 +291,9 @@ fn append_markdown_with_suffix(
     }
 }
 
-struct ResolvedAuthor {
-    name: String,
-    is_bot: bool,
+pub(super) struct ResolvedAuthor {
+    pub(super) name: String,
+    pub(super) is_bot: bool,
 }
 
 /// Returns `true` if `post` originates from a webhook, bot integration, or bot user account.
@@ -305,7 +309,7 @@ pub(super) fn post_is_bot(post: &Post, state: &AppState) -> bool {
     state.users.get(&post.user_id).is_some_and(|u| u.is_bot)
 }
 
-fn resolve_author(post: &Post, state: &AppState) -> ResolvedAuthor {
+pub(super) fn resolve_author(post: &Post, state: &AppState) -> ResolvedAuthor {
     let user_label = if let Some(me) = &state.me
         && me.id == post.user_id
     {
