@@ -31,7 +31,7 @@ pub(super) fn render(
 
     let mut regions = state.layout.get();
     regions.overlay_modal = layout.modal;
-    regions.theme_list = layout.list;
+    regions.overlay_list = layout.list;
     regions.modal_cancel_btn = layout.cancel_btn.unwrap_or_default();
     state.layout.set(regions);
 }

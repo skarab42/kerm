@@ -1,0 +1,226 @@
+//! Shared cached stream rendering, viewport windowing, and line-builder helpers
+//! used by both the main channel message stream and the thread reply panel.
+
+use kerm_chat_api::models::post::Post;
+use kerm_tui::Theme;
+use ratatui::{
+    Frame,
+    layout::Rect,
+    style::Style,
+    text::{Line, Span},
+    widgets::{Clear, Paragraph, Wrap},
+};
+use uuid::Uuid;
+
+use super::message_item::{PostRenderOptions, append_post_lines};
+use crate::state::{AppState, MessageStreamState, PostSpan};
+
+/// Maximum gap (5 minutes) to group consecutive messages from the same author under one header.
+const AUTHOR_GROUP_WINDOW_MS: u64 = 5 * 60 * 1_000;
+
+/// Viewport parameters for [`render_cached_stream`].
+#[derive(Clone, Copy)]
+pub(super) struct StreamViewport {
+    pub(super) area: Rect,
+    pub(super) focused: bool,
+    pub(super) force_refresh: bool,
+}
+
+/// Visible logical-line slice covering a wrapped-row window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct LineWindow {
+    pub(super) start: usize,
+    pub(super) end: usize,
+    pub(super) intra: u16,
+}
+
+/// Incremental builder that tracks wrapped visual heights and clickable post spans.
+pub(super) struct StreamBuilder {
+    pub(super) lines: Vec<Line<'static>>,
+    pub(super) heights: Vec<u16>,
+    pub(super) spans: Vec<PostSpan>,
+    pub(super) visual_y: u16,
+    pub(super) width: u16,
+}
+
+impl StreamBuilder {
+    pub(super) const fn new(width: u16) -> Self {
+        Self {
+            lines: Vec::new(),
+            heights: Vec::new(),
+            spans: Vec::new(),
+            visual_y: 0,
+            width,
+        }
+    }
+
+    pub(super) fn push(&mut self, line: Line<'static>) {
+        let wrapped_h = if self.width == 0 {
+            1
+        } else {
+            u16::try_from(
+                Paragraph::new(line.clone())
+                    .wrap(Wrap { trim: false })
+                    .line_count(self.width),
+            )
+            .unwrap_or(1)
+            .max(1)
+        };
+        self.visual_y = self.visual_y.saturating_add(wrapped_h);
+        self.heights.push(wrapped_h);
+        self.lines.push(line);
+    }
+
+    pub(super) fn push_post(&mut self, post: &Post, opts: PostRenderOptions, state: &AppState) {
+        let start_line = self.visual_y;
+        let mut post_lines = Vec::new();
+        append_post_lines(&mut post_lines, post, opts, state);
+        for line in post_lines {
+            self.push(line);
+        }
+        if !post.is_system() {
+            self.spans.push(PostSpan {
+                post_id: post.id,
+                start_line,
+                end_line: self.visual_y,
+            });
+        }
+    }
+}
+
+/// Refreshes `stream`'s render cache when dirty, renders the visible wrapped-line viewport into
+/// `viewport.area`, updates `stream.last_max_scroll`, and returns the computed `top_line`.
+pub(super) fn render_cached_stream(
+    frame: &mut Frame<'_>,
+    stream: &MessageStreamState,
+    viewport: StreamViewport,
+    build: impl FnOnce(u16) -> (Vec<Line<'static>>, Vec<u16>, Vec<PostSpan>),
+) -> u16 {
+    refresh_stream_cache(stream, viewport, build);
+    let cache = stream.render_cache.borrow();
+    let max_scroll = cache.total_lines.saturating_sub(viewport.area.height);
+    stream.last_max_scroll.set(max_scroll);
+
+    let clamped_offset = stream.scroll_from_bottom.min(max_scroll);
+    let top_line = max_scroll.saturating_sub(clamped_offset);
+
+    frame.render_widget(Clear, viewport.area);
+    let window = visible_line_window(&cache.line_offsets, top_line, viewport.area.height);
+    let slice = cache
+        .lines
+        .get(window.start..window.end)
+        .unwrap_or_default();
+    let borrowed = borrow_lines(slice);
+    let wrapped = Paragraph::new(borrowed)
+        .wrap(Wrap { trim: false })
+        .scroll((window.intra, 0));
+    frame.render_widget(wrapped, viewport.area);
+    top_line
+}
+
+fn refresh_stream_cache(
+    stream: &MessageStreamState,
+    viewport: StreamViewport,
+    build: impl FnOnce(u16) -> (Vec<Line<'static>>, Vec<u16>, Vec<PostSpan>),
+) {
+    let mut cache = stream.render_cache.borrow_mut();
+    let width = viewport.area.width;
+    let dirty = cache.revision != stream.posts_revision
+        || cache.width != width
+        || cache.selected_post_id != stream.selected_post_id
+        || cache.messages_focused != viewport.focused
+        || viewport.force_refresh;
+    if dirty {
+        let (lines, heights, post_spans) = build(width);
+        let line_offsets = cumulative_line_offsets(&heights);
+        let total_lines =
+            u16::try_from(line_offsets.last().copied().unwrap_or(0)).unwrap_or(u16::MAX);
+        cache.lines = lines;
+        cache.total_lines = total_lines;
+        cache.line_offsets = line_offsets;
+        cache.post_spans = post_spans;
+        cache.revision = stream.posts_revision;
+        cache.width = width;
+        cache.selected_post_id = stream.selected_post_id;
+        cache.messages_focused = viewport.focused;
+    }
+}
+
+fn borrow_lines<'a>(lines: &'a [Line<'static>]) -> Vec<Line<'a>> {
+    lines
+        .iter()
+        .map(|line| Line {
+            spans: line
+                .spans
+                .iter()
+                .map(|span| Span::styled(span.content.as_ref(), span.style))
+                .collect(),
+            style: line.style,
+            alignment: line.alignment,
+        })
+        .collect()
+}
+
+/// Builds cumulative wrapped-row offsets (`offsets[i]` = wrapped rows before logical line `i`).
+pub(super) fn cumulative_line_offsets(heights: &[u16]) -> Vec<u32> {
+    let mut offsets = Vec::with_capacity(heights.len() + 1);
+    offsets.push(0);
+    let mut total = 0_u32;
+    for &height in heights {
+        total += u32::from(height);
+        offsets.push(total);
+    }
+    offsets
+}
+
+/// Slices the cached logical lines covering wrapped rows `top_line..top_line + height` so each
+/// frame wraps only viewport lines instead of re-wrapping the whole stream above the scroll.
+pub(super) fn visible_line_window(line_offsets: &[u32], top_line: u16, height: u16) -> LineWindow {
+    if line_offsets.len() < 2 || height == 0 {
+        return LineWindow {
+            start: 0,
+            end: 0,
+            intra: 0,
+        };
+    }
+    let top = u32::from(top_line);
+    let last_row = top.saturating_add(u32::from(height.saturating_sub(1)));
+    let last_index = line_offsets.len() - 1;
+    let start = line_offsets
+        .partition_point(|&offset| offset <= top)
+        .saturating_sub(1)
+        .min(last_index);
+    let end = line_offsets
+        .partition_point(|&offset| offset <= last_row)
+        .min(last_index)
+        .clamp(start, last_index);
+    let base = line_offsets.get(start).copied().unwrap_or(0);
+    let intra = u16::try_from(top.saturating_sub(base)).unwrap_or(0);
+    LineWindow { start, end, intra }
+}
+
+/// Returns `true` if `post` should be visually grouped under `last_author`'s header.
+pub(super) fn is_same_author_group(post: &Post, last_author: Option<(Uuid, u64)>) -> bool {
+    !post.is_system()
+        && last_author.is_some_and(|(prev_user, prev_ts)| {
+            prev_user == post.user_id
+                && post.create_at.saturating_sub(prev_ts) <= AUTHOR_GROUP_WINDOW_MS
+        })
+}
+
+/// Renders a centered horizontal divider line with `label` flanked by `─` bars up to `max_bar`.
+pub(super) fn centered_divider(
+    label: &str,
+    width: u16,
+    max_bar: usize,
+    theme: &Theme,
+) -> Line<'static> {
+    let usable = usize::from(width.saturating_sub(4));
+    let text = format!(" {label} ");
+    let side = usable.saturating_sub(Span::raw(&text).width()) / 2;
+    let bar = "─".repeat(side.min(max_bar));
+    Line::from(Span::styled(
+        format!("  {bar}{text}{bar}"),
+        Style::default().fg(theme.text_muted),
+    ))
+}

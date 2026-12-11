@@ -3,14 +3,13 @@
 use kerm_chat_api::models::user::{CustomStatus, PresenceState};
 use rust_i18n::t;
 
-use super::Effect;
+use super::{Effect, StatusEffect};
 use crate::state::{AppState, Overlay, StatusPickerState};
 
 pub(super) fn cmd_status(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {
     let Some(raw) = arg else {
         let current = state.me.as_ref().and_then(|me| state.statuses.get(&me.id));
-        state.overlay = Overlay::StatusPicker(StatusPickerState::open(current));
-        state.sync_composer_focus();
+        state.open_overlay(Overlay::StatusPicker(StatusPickerState::open(current)));
         return Vec::new();
     };
     let trimmed = raw.trim();
@@ -64,31 +63,31 @@ fn emit_set_custom_status(state: &AppState, status: CustomStatus) -> Vec<Effect>
     let Some(server) = state.active_server() else {
         return Vec::new();
     };
-    vec![Effect::SetCustomStatus {
+    vec![Effect::Status(StatusEffect::SetCustom {
         generation: state.workspace_generation,
         subdomain: server.name.clone(),
         status,
-    }]
+    })]
 }
 
 pub(super) fn emit_clear_custom_status(state: &AppState) -> Vec<Effect> {
     let Some(server) = state.active_server() else {
         return Vec::new();
     };
-    vec![Effect::ClearCustomStatus {
+    vec![Effect::Status(StatusEffect::ClearCustom {
         generation: state.workspace_generation,
         subdomain: server.name.clone(),
-    }]
+    })]
 }
 
 pub(super) fn emit_status_update(state: &AppState, status: PresenceState) -> Vec<Effect> {
     let (Some(server), Some(me)) = (state.active_server(), state.me.as_ref()) else {
         return Vec::new();
     };
-    vec![Effect::UpdateStatus {
+    vec![Effect::Status(StatusEffect::Update {
         generation: state.workspace_generation,
         subdomain: server.name.clone(),
         user_id: me.id,
         status,
-    }]
+    })]
 }

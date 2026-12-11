@@ -66,3 +66,18 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: EmbarkStudios/cargo-deny-action@v2
+
+  dry:
+    name: dry (dry4rust + jscpd)
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@nightly
+      - uses: Swatinem/rust-cache@v2
+      - name: Install cargo-dry4rust
+        run: cargo install cargo-dry4rust --locked
+      - name: Check AST duplication (cargo-dry4rust)
+        run: cargo dry4rust check --path . --exclude target --exclude tests --exclude tests.rs --exclude-tests --min-lines 6 --threshold 0.80 --baseline .dry4rust-baseline.json --max-exact 0 --max-near 0
+      - name: Check token clones (jscpd)
+        run: npx --yes jscpd crates

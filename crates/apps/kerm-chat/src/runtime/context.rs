@@ -8,11 +8,16 @@ use std::{
 use kerm_chat_api::ChatClient;
 use kerm_chat_rt::RealtimeCommand;
 use tokio::{sync::mpsc, task::JoinHandle};
+use uuid::Uuid;
 
-use super::api_tasks::{PostLoadParams, RefreshChannelsJob, RefreshStatusesParams};
+use super::{
+    api_tasks::{RefreshChannelsJob, RefreshStatusesParams},
+    load_error_to_action, send_action, unauthorized_action,
+};
 use crate::{
-    action::Action,
+    action::{Action, PostLoadParams, WorkspaceAction},
     config::{ConfigStore, UserConfig},
+    loader::LoadError,
 };
 
 /// Owns both the Pusher session task and its event-forwarding task, aborting both on drop.
@@ -94,6 +99,36 @@ impl<T> RefreshCoalescer<T> {
     pub(super) fn clear_pending(&self) {
         self.lock_state().pending = None;
     }
+
+    fn clear_pending_and_finish(&self) {
+        let mut guard = self.lock_state();
+        guard.pending = None;
+        guard.in_flight = false;
+    }
+
+    /// Spawns a coalesced worker for `initial`, draining at most one trailing pending job.
+    /// Returning `true` from `run_once` cancels any queued pending job and stops draining.
+    pub(super) fn spawn_coalesced<F, Fut>(&self, initial: T, mut run_once: F)
+    where
+        T: Send + 'static,
+        F: FnMut(T) -> Fut + Send + 'static,
+        Fut: Future<Output = bool> + Send,
+    {
+        let Some(first) = self.try_start_or_queue(initial) else {
+            return;
+        };
+        let coalescer = self.clone();
+        tokio::spawn(async move {
+            let mut current = Some(first);
+            while let Some(job) = current {
+                if run_once(job).await {
+                    coalescer.clear_pending_and_finish();
+                    break;
+                }
+                current = coalescer.take_pending_or_finish();
+            }
+        });
+    }
 }
 
 pub(super) struct RuntimeContext {
@@ -147,5 +182,109 @@ impl RuntimeContext {
         self.channels_refresh = RefreshCoalescer::default();
         self.statuses_refresh = RefreshCoalescer::default();
         self.posts_refresh = RefreshCoalescer::default();
+    }
+
+    pub(super) fn env_display(&self) -> String {
+        self.store.env_path().display().to_string()
+    }
+
+    /// Spawns an API task when a client is configured and forwards any returned [`Action`].
+    pub(super) fn spawn_api_action<F, Fut>(&self, run: F)
+    where
+        F: FnOnce(ChatClient, String) -> Fut + Send + 'static,
+        Fut: Future<Output = Option<Action>> + Send,
+    {
+        let Some(api) = self.api.clone() else {
+            return;
+        };
+        let tx = self.tx.clone();
+        let env_display = self.env_display();
+        tokio::spawn(async move {
+            if let Some(action) = run(api, env_display).await {
+                send_action(&tx, action).await;
+            }
+        });
+    }
+
+    /// Spawns a coalesced API task when a client is configured, forwarding any returned
+    /// [`Action`] and cancelling queued trailing work on [`Action::AuthFailed`].
+    pub(super) fn spawn_coalesced_api_action<T, F, Fut>(
+        &self,
+        coalescer: &RefreshCoalescer<T>,
+        initial: T,
+        mut run: F,
+    ) where
+        T: Send + 'static,
+        F: FnMut(ChatClient, String, T) -> Fut + Send + 'static,
+        Fut: Future<Output = Option<Action>> + Send,
+    {
+        let Some(api) = self.api.clone() else {
+            return;
+        };
+        let tx = self.tx.clone();
+        let env_display = self.env_display();
+        coalescer.spawn_coalesced(initial, move |job| {
+            let fut = run(api.clone(), env_display.clone(), job);
+            let tx = tx.clone();
+            async move {
+                let Some(action) = fut.await else {
+                    return false;
+                };
+                let stop_pending = matches!(
+                    action,
+                    Action::Workspace(WorkspaceAction::AuthFailed { .. })
+                );
+                send_action(&tx, action).await;
+                stop_pending
+            }
+        });
+    }
+
+    /// Spawns an API task that maps `Ok(value)` with `map_ok` and routes `Err(err)` through
+    /// [`load_error_to_action`].
+    pub(super) fn spawn_api_result<T, F, Fut, MapOk>(
+        &self,
+        generation: u64,
+        channel_id: Option<Uuid>,
+        run: F,
+        map_ok: MapOk,
+    ) where
+        F: FnOnce(ChatClient) -> Fut + Send + 'static,
+        Fut: Future<Output = Result<T, LoadError>> + Send,
+        MapOk: FnOnce(T) -> Action + Send + 'static,
+    {
+        self.spawn_api_action(move |api, env_display| async move {
+            let action = match run(api).await {
+                Ok(value) => map_ok(value),
+                Err(err) => load_error_to_action(err, &env_display, generation, channel_id, None),
+            };
+            Some(action)
+        });
+    }
+
+    /// Spawns a fire-and-forget unit API task that routes `401 Unauthorized` to
+    /// [`Action::AuthFailed`] and logs non-auth failures with `tracing::warn!`.
+    pub(super) fn spawn_api_unit_with_auth_check<F, Fut>(
+        &self,
+        generation: u64,
+        context: &'static str,
+        run: F,
+    ) where
+        F: FnOnce(ChatClient) -> Fut + Send + 'static,
+        Fut: Future<Output = Result<(), LoadError>> + Send,
+    {
+        self.spawn_api_action(move |api, env_display| async move {
+            match run(api).await {
+                Ok(()) => None,
+                Err(err) => {
+                    if let Some(action) = unauthorized_action(&err, &env_display, generation) {
+                        Some(action)
+                    } else {
+                        tracing::warn!(error = %err.message, "{context}");
+                        None
+                    }
+                }
+            }
+        });
     }
 }

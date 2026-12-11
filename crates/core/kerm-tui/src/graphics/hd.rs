@@ -2,6 +2,7 @@
 
 use std::fmt::Write as _;
 
+use base64::Engine as _;
 use ratatui::layout::Rect;
 
 use super::{GraphicsProtocol, RgbaFrame};
@@ -75,6 +76,67 @@ pub const fn clear_hd_sequence(protocol: GraphicsProtocol) -> &'static str {
     }
 }
 
+/// Writes an encoded HD image placement to `out`, clearing any previous HD graphics first.
+///
+/// No-op when `protocol` is not an HD graphics protocol (`Halfblocks`).
+///
+/// # Errors
+/// Returns any I/O error raised while writing to or flushing `out`.
+pub fn write_hd_image(
+    out: &mut impl std::io::Write,
+    protocol: GraphicsProtocol,
+    img: &EncodedHdImage,
+) -> std::io::Result<()> {
+    if !protocol.is_hd() {
+        return Ok(());
+    }
+    let clear = clear_hd_sequence(protocol);
+    if !clear.is_empty() {
+        out.write_all(clear.as_bytes())?;
+    }
+    crossterm::queue!(out, crossterm::cursor::MoveTo(img.col, img.row))?;
+    out.write_all(img.payload.as_bytes())?;
+    out.flush()
+}
+
+/// Writes the protocol's HD graphics clear sequence to `out` and flushes when non-empty.
+///
+/// # Errors
+/// Returns any I/O error raised while writing to or flushing `out`.
+pub fn clear_hd_graphics(
+    out: &mut impl std::io::Write,
+    protocol: GraphicsProtocol,
+) -> std::io::Result<()> {
+    let seq = clear_hd_sequence(protocol);
+    if seq.is_empty() {
+        return Ok(());
+    }
+    out.write_all(seq.as_bytes())?;
+    out.flush()
+}
+
+/// Clears terminal HD graphics when transitioning from active (`*was_active`) to inactive
+/// (`!now_active`), resetting `*was_active` to `false`.
+///
+/// Returns `true` when an active-to-inactive transition occurred (signaling the caller to reset
+/// any cached HD frames and force a full repaint). I/O errors are logged at `warn` level so
+/// callers still complete their state transition cleanly.
+pub fn clear_hd_on_deactivate(
+    out: &mut impl std::io::Write,
+    protocol: GraphicsProtocol,
+    was_active: &mut bool,
+    now_active: bool,
+) -> bool {
+    if !*was_active || now_active {
+        return false;
+    }
+    *was_active = false;
+    if let Err(err) = clear_hd_graphics(out, protocol) {
+        tracing::warn!(error = %err, "failed to clear inactive HD graphics");
+    }
+    true
+}
+
 fn fit_pixels(src_w: u32, src_h: u32, max_w: u32, max_h: u32) -> (u32, u32) {
     let sw = u64::from(src_w);
     let sh = u64::from(src_h);
@@ -92,16 +154,16 @@ fn fit_pixels(src_w: u32, src_h: u32, max_w: u32, max_h: u32) -> (u32, u32) {
 }
 
 fn resize_rgba(frame: &RgbaFrame, dst_w: u32, dst_h: u32) -> Vec<u8> {
-    let mut out = vec![0_u8; (dst_w as usize) * (dst_h as usize) * 4];
+    let dst_w = dst_w as usize;
+    let dst_h = dst_h as usize;
+    let src_w = frame.width as usize;
+    let src_h = frame.height as usize;
+    let mut out = vec![0_u8; dst_w * dst_h * 4];
     for dy in 0..dst_h {
-        let sy = u32::try_from(u64::from(dy) * u64::from(frame.height) / u64::from(dst_h))
-            .unwrap_or(0)
-            .min(frame.height - 1);
+        let sy = super::map_coord(dy, src_h, dst_h);
         for dx in 0..dst_w {
-            let sx = u32::try_from(u64::from(dx) * u64::from(frame.width) / u64::from(dst_w))
-                .unwrap_or(0)
-                .min(frame.width - 1);
-            let dst_i = ((dy as usize) * (dst_w as usize) + (dx as usize)) * 4;
+            let sx = super::map_coord(dx, src_w, dst_w);
+            let dst_i = (dy * dst_w + dx) * 4;
             let (red, green, blue) = super::sample_matte_rgb(frame, sx, sy);
             out[dst_i] = red;
             out[dst_i + 1] = green;
@@ -223,7 +285,7 @@ const fn palette_6x7x6_percent(idx: usize) -> (usize, usize, usize) {
 
 /// Encodes RGBA8 pixels as a chunked Kitty Graphics Protocol sequence.
 fn encode_kitty(rgba: &[u8], width: u32, height: u32, cols: u16, rows: u16) -> String {
-    let b64 = encode_base64(rgba);
+    let b64 = base64::engine::general_purpose::STANDARD.encode(rgba);
     let mut out = String::with_capacity(b64.len() + 256);
     let chunks: Vec<&[u8]> = b64.as_bytes().chunks(4096).collect();
     let last = chunks.len().saturating_sub(1);
@@ -248,31 +310,4 @@ fn push_fmt(out: &mut String, args: std::fmt::Arguments<'_>) {
     if let Err(err) = out.write_fmt(args) {
         tracing::error!(error = %err, "in-memory HD graphics formatting failed");
     }
-}
-
-pub(super) fn encode_base64(input: &[u8]) -> String {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
-    let (chunks, rem) = input.as_chunks::<3>();
-    for &[b0, b1, b2] in chunks {
-        out.push(char::from(TABLE[usize::from(b0 >> 2)]));
-        out.push(char::from(TABLE[usize::from(((b0 & 3) << 4) | (b1 >> 4))]));
-        out.push(char::from(TABLE[usize::from(((b1 & 15) << 2) | (b2 >> 6))]));
-        out.push(char::from(TABLE[usize::from(b2 & 63)]));
-    }
-    match rem {
-        [b0] => {
-            out.push(char::from(TABLE[usize::from(b0 >> 2)]));
-            out.push(char::from(TABLE[usize::from((b0 & 3) << 4)]));
-            out.push_str("==");
-        }
-        [b0, b1] => {
-            out.push(char::from(TABLE[usize::from(b0 >> 2)]));
-            out.push(char::from(TABLE[usize::from(((b0 & 3) << 4) | (b1 >> 4))]));
-            out.push(char::from(TABLE[usize::from((b1 & 15) << 2)]));
-            out.push('=');
-        }
-        _ => {}
-    }
-    out
 }

@@ -30,8 +30,18 @@ impl AudioPickerState {
         current_input: Option<&str>,
         current_output: Option<&str>,
     ) -> Self {
-        let input_selected = find_device_idx(&devices.inputs, current_input);
-        let output_selected = find_device_idx(&devices.outputs, current_output);
+        let input_selected = initial_device_index(
+            &devices.inputs,
+            current_input,
+            |d| d.name.as_str(),
+            |d| d.is_default,
+        );
+        let output_selected = initial_device_index(
+            &devices.outputs,
+            current_output,
+            |d| d.name.as_str(),
+            |d| d.is_default,
+        );
         Self {
             devices,
             section: AudioPickerSection::Input,
@@ -57,13 +67,16 @@ impl AudioPickerState {
     }
 }
 
-fn find_device_idx(list: &[kerm_meet_media::AudioDeviceInfo], preferred: Option<&str>) -> usize {
-    if let Some(name) = preferred
-        && let Some(idx) = list.iter().position(|d| d.name == name)
-    {
-        return idx;
-    }
-    list.iter().position(|d| d.is_default).unwrap_or(0)
+fn initial_device_index<T>(
+    devices: &[T],
+    preferred: Option<&str>,
+    name: impl Fn(&T) -> &str,
+    is_default: impl Fn(&T) -> bool,
+) -> usize {
+    preferred
+        .and_then(|target| devices.iter().position(|d| name(d) == target))
+        .or_else(|| devices.iter().position(is_default))
+        .unwrap_or(0)
 }
 
 /// Interactive state for the `/camera` device picker modal.
@@ -77,10 +90,8 @@ impl CameraPickerState {
     /// Opens the picker pre-selecting the preferred (or default) webcam device.
     #[must_use]
     pub(crate) fn open(devices: Vec<CameraDeviceInfo>, current: Option<&str>) -> Self {
-        let selected = current
-            .and_then(|name| devices.iter().position(|d| d.name == name))
-            .or_else(|| devices.iter().position(|d| d.is_default))
-            .unwrap_or(0);
+        let selected =
+            initial_device_index(&devices, current, |d| d.name.as_str(), |d| d.is_default);
         Self { devices, selected }
     }
 

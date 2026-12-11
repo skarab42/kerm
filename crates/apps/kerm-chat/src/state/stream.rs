@@ -1,14 +1,14 @@
 //! Reusable message-stream state and selection/reaction/hit-test helpers shared by channel & thread streams.
 
-use std::{
-    cell::{Cell, RefCell},
-    collections::HashSet,
-};
+use std::cell::{Cell, RefCell};
 
 use kerm_chat_api::models::post::{Post, PostMetadata, Reaction};
 use uuid::Uuid;
 
-use super::MessageRenderCache;
+use super::{MessageRenderCache, PaginationState};
+
+/// Distance from the top of the rendered stream (in lines) at which older posts are pre-fetched.
+pub(crate) const PREFETCH_THRESHOLD_LINES: u16 = 15;
 
 /// Self-contained scrollable, selectable message stream with its own render cache.
 #[derive(Debug)]
@@ -44,6 +44,71 @@ impl MessageStreamState {
         }
     }
 
+    /// Invalidates the render cache by incrementing `posts_revision`.
+    pub(crate) const fn bump_revision(&mut self) {
+        self.posts_revision = self.posts_revision.wrapping_add(1);
+    }
+
+    /// Clears posts, selection, and scroll offsets and invalidates the render cache.
+    pub(crate) fn reset(&mut self) {
+        self.posts.clear();
+        self.selected_post_id = None;
+        self.scroll_from_bottom = 0;
+        self.last_max_scroll.set(0);
+        self.bump_revision();
+    }
+
+    /// Scrolls up (older) by `lines`, clamped to `last_max_scroll`.
+    pub(crate) fn scroll_up(&mut self, lines: u16) {
+        let max_scroll = self.last_max_scroll.get();
+        self.scroll_from_bottom = self
+            .scroll_from_bottom
+            .saturating_add(lines)
+            .min(max_scroll);
+    }
+
+    /// Scrolls down (newer) by `lines`, clamping against `last_max_scroll` before subtracting.
+    pub(crate) fn scroll_down(&mut self, lines: u16) {
+        let max_scroll = self.last_max_scroll.get();
+        self.scroll_from_bottom = self
+            .scroll_from_bottom
+            .min(max_scroll)
+            .saturating_sub(lines);
+    }
+
+    /// Jumps to the bottom (newest posts) and clears post selection.
+    pub(crate) const fn scroll_to_bottom(&mut self) {
+        self.scroll_from_bottom = 0;
+        self.selected_post_id = None;
+    }
+
+    /// Returns the page-scroll step for a stream viewport of `viewport_height` rows.
+    #[must_use]
+    pub(crate) const fn page_step(viewport_height: u16) -> u16 {
+        if viewport_height == 0 {
+            10
+        } else {
+            let reduced = viewport_height.saturating_sub(2);
+            if reduced == 0 { 1 } else { reduced }
+        }
+    }
+
+    /// Returns the remaining rendered lines between the current viewport top and the stream top.
+    #[must_use]
+    pub(crate) const fn distance_from_top(&self) -> u16 {
+        self.last_max_scroll
+            .get()
+            .saturating_sub(self.scroll_from_bottom)
+    }
+
+    /// Returns `true` when `pagination` has more pages and the viewport is within
+    /// [`PREFETCH_THRESHOLD_LINES`] of the top.
+    #[must_use]
+    pub(crate) fn should_prefetch_older(&self, pagination: PaginationState) -> bool {
+        pagination == PaginationState::HasMore
+            && self.distance_from_top() <= PREFETCH_THRESHOLD_LINES
+    }
+
     /// Moves selection by `delta` (`-1` older, `+1` newer) across non-system posts.
     pub(crate) fn move_selection(&mut self, delta: isize) {
         self.selected_post_id = next_selected_post_id(&self.posts, self.selected_post_id, delta);
@@ -68,9 +133,15 @@ impl MessageStreamState {
         stream_y: u16,
         top_line: u16,
     ) -> bool {
-        if let Some(post_id) =
-            hit_test_post(&self.render_cache.borrow(), screen_y, stream_y, top_line)
-        {
+        let line = top_line.saturating_add(screen_y.saturating_sub(stream_y));
+        let hit = self
+            .render_cache
+            .borrow()
+            .post_spans
+            .iter()
+            .find(|span| line >= span.start_line && line < span.end_line)
+            .map(|span| span.post_id);
+        if let Some(post_id) = hit {
             self.selected_post_id = Some(post_id);
             true
         } else {
@@ -93,6 +164,30 @@ impl MessageStreamState {
         self.selected_post().filter(|p| p.user_id == me_id)
     }
 
+    /// Returns the latest non-system post in this stream authored by `me_id`.
+    #[must_use]
+    pub(crate) fn latest_own_post(&self, me_id: Uuid) -> Option<&Post> {
+        self.posts
+            .iter()
+            .rev()
+            .find(|p| !p.is_system() && p.user_id == me_id)
+    }
+
+    /// Returns all unique emoji shortcodes `me_id` reacted with on `post_id` if found here.
+    #[must_use]
+    pub(crate) fn my_reaction_names(&self, post_id: Uuid, me_id: Uuid) -> Option<Vec<String>> {
+        let post = self.posts.iter().find(|p| p.id == post_id)?;
+        let mut names = Vec::new();
+        if let Some(meta) = &post.metadata {
+            for react in &meta.reactions {
+                if react.user_id == me_id && !names.contains(&react.emoji_name) {
+                    names.push(react.emoji_name.clone());
+                }
+            }
+        }
+        Some(names)
+    }
+
     /// Removes `post_id` if present and bumps `posts_revision`.
     pub(crate) fn remove_post(&mut self, post_id: Uuid) -> bool {
         let before = self.posts.len();
@@ -100,22 +195,29 @@ impl MessageStreamState {
         if self.selected_post_id == Some(post_id) {
             self.selected_post_id = None;
         }
-        if self.posts.len() == before {
-            false
-        } else {
-            self.posts_revision = self.posts_revision.wrapping_add(1);
-            true
+        let removed = self.posts.len() != before;
+        if removed {
+            self.bump_revision();
         }
+        removed
     }
 
     /// Appends `reaction` to its matching post (deduplicated) and bumps `posts_revision`.
     pub(crate) fn apply_reaction_added(&mut self, reaction: &Reaction) -> bool {
-        if add_reaction_in_posts(&mut self.posts, reaction) {
-            self.posts_revision = self.posts_revision.wrapping_add(1);
-            true
-        } else {
-            false
+        let Some(post) = self.posts.iter_mut().find(|p| p.id == reaction.post_id) else {
+            return false;
+        };
+        let meta = post.metadata.get_or_insert_with(PostMetadata::default);
+        let exists = meta
+            .reactions
+            .iter()
+            .any(|r| r.user_id == reaction.user_id && r.emoji_name == reaction.emoji_name);
+        if exists {
+            return false;
         }
+        meta.reactions.push(reaction.clone());
+        self.bump_revision();
+        true
     }
 
     /// Removes a reaction matching `(post_id, user_id, emoji_name)` and bumps `posts_revision`.
@@ -125,21 +227,30 @@ impl MessageStreamState {
         user_id: Uuid,
         emoji_name: &str,
     ) -> bool {
-        if remove_reaction_in_posts(&mut self.posts, post_id, user_id, emoji_name) {
-            self.posts_revision = self.posts_revision.wrapping_add(1);
-            true
-        } else {
-            false
+        let Some(post) = self.posts.iter_mut().find(|p| p.id == post_id) else {
+            return false;
+        };
+        let Some(meta) = post.metadata.as_mut() else {
+            return false;
+        };
+        let before = meta.reactions.len();
+        meta.reactions
+            .retain(|r| !(r.user_id == user_id && r.emoji_name == emoji_name));
+        let removed = meta.reactions.len() != before;
+        if removed {
+            self.bump_revision();
         }
+        removed
     }
 }
 
+/// Returns `true` if `post` has been soft-deleted (`delete_at > 0`).
+pub(super) fn is_deleted_post(post: &Post) -> bool {
+    post.delete_at.is_some_and(|ts| ts > 0)
+}
+
 /// Computes the next selected non-system post ID when moving by `delta`.
-pub(super) fn next_selected_post_id(
-    posts: &[Post],
-    current: Option<Uuid>,
-    delta: isize,
-) -> Option<Uuid> {
+fn next_selected_post_id(posts: &[Post], current: Option<Uuid>, delta: isize) -> Option<Uuid> {
     let ids: Vec<Uuid> = posts
         .iter()
         .filter(|post| !post.is_system())
@@ -161,7 +272,7 @@ pub(super) fn next_selected_post_id(
 }
 
 /// Computes the adjusted `scroll_from_bottom` needed to keep `selected_post_id` inside `view_h`.
-pub(super) fn compute_scroll_for_selection(
+fn compute_scroll_for_selection(
     selected_post_id: Option<Uuid>,
     cache: &MessageRenderCache,
     view_h: u16,
@@ -184,121 +295,4 @@ pub(super) fn compute_scroll_for_selection(
         return None;
     };
     Some(max_scroll.saturating_sub(new_top.min(max_scroll)))
-}
-
-/// Hit-tests `screen_y` against `cache.post_spans` for a stream starting at `stream_y`.
-pub(super) fn hit_test_post(
-    cache: &MessageRenderCache,
-    screen_y: u16,
-    stream_y: u16,
-    top_line: u16,
-) -> Option<Uuid> {
-    let line = top_line.saturating_add(screen_y.saturating_sub(stream_y));
-    cache
-        .post_spans
-        .iter()
-        .find(|span| line >= span.start_line && line < span.end_line)
-        .map(|span| span.post_id)
-}
-
-/// Appends `reaction` to the matching post in `posts` if not already present.
-pub(super) fn add_reaction_in_posts(posts: &mut [Post], reaction: &Reaction) -> bool {
-    let Some(post) = posts.iter_mut().find(|p| p.id == reaction.post_id) else {
-        return false;
-    };
-    let meta = post.metadata.get_or_insert_with(PostMetadata::default);
-    let exists = meta
-        .reactions
-        .iter()
-        .any(|r| r.user_id == reaction.user_id && r.emoji_name == reaction.emoji_name);
-    if exists {
-        return false;
-    }
-    meta.reactions.push(reaction.clone());
-    true
-}
-
-/// Removes a reaction matching `(post_id, user_id, emoji_name)` from `posts`.
-pub(super) fn remove_reaction_in_posts(
-    posts: &mut [Post],
-    post_id: Uuid,
-    user_id: Uuid,
-    emoji_name: &str,
-) -> bool {
-    let Some(post) = posts.iter_mut().find(|p| p.id == post_id) else {
-        return false;
-    };
-    let Some(meta) = post.metadata.as_mut() else {
-        return false;
-    };
-    let before = meta.reactions.len();
-    meta.reactions
-        .retain(|r| !(r.user_id == user_id && r.emoji_name == emoji_name));
-    meta.reactions.len() != before
-}
-
-/// Returns all unique emoji shortcodes `me_id` reacted with on `post_id` if found in `posts`.
-pub(super) fn my_reactions_in_posts(
-    posts: &[Post],
-    post_id: Uuid,
-    me_id: Uuid,
-) -> Option<Vec<String>> {
-    let post = posts.iter().find(|p| p.id == post_id)?;
-    let mut names = Vec::new();
-    if let Some(meta) = &post.metadata {
-        for react in &meta.reactions {
-            if react.user_id == me_id && !names.contains(&react.emoji_name) {
-                names.push(react.emoji_name.clone());
-            }
-        }
-    }
-    Some(names)
-}
-
-/// Prepends older thread posts without duplicates and sorts root-first chronologically.
-pub(super) fn merge_older_thread_posts(
-    posts: &mut Vec<Post>,
-    incoming: Vec<Post>,
-    root_post_id: Uuid,
-) {
-    for post in incoming {
-        if !posts.iter().any(|p| p.id == post.id) {
-            posts.push(post);
-        }
-    }
-    posts.sort_by_key(|post| (post.id != root_post_id, post.create_at));
-}
-
-/// Merges a refreshed newest thread page while preserving older paginated replies.
-pub(super) fn merge_thread_refresh(
-    posts: &mut Vec<Post>,
-    incoming: Vec<Post>,
-    root_post_id: Uuid,
-    has_next: bool,
-) {
-    if incoming.is_empty() {
-        return;
-    }
-    let incoming_ids: HashSet<Uuid> = incoming.iter().map(|p| p.id).collect();
-    let window_start = if has_next {
-        incoming
-            .iter()
-            .filter(|p| p.id != root_post_id)
-            .map(|p| p.create_at)
-            .min()
-            .unwrap_or(u64::MAX)
-    } else {
-        0
-    };
-    posts.retain(|post| {
-        post.id == root_post_id || post.create_at < window_start || incoming_ids.contains(&post.id)
-    });
-    for post in incoming {
-        if let Some(existing) = posts.iter_mut().find(|p| p.id == post.id) {
-            *existing = post;
-        } else {
-            posts.push(post);
-        }
-    }
-    posts.sort_by_key(|post| (post.id != root_post_id, post.create_at));
 }

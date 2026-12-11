@@ -2,17 +2,14 @@
 
 use vp8_encoder::{Encoder, EncoderConfig, Picture};
 
-use super::{MAX_VIDEO_HEIGHT, MAX_VIDEO_WIDTH};
+use super::{DEFAULT_VIDEO_FPS, MAX_VIDEO_HEIGHT, MAX_VIDEO_WIDTH};
 use crate::error::MeetMediaError;
-
-/// Default outbound webcam encode frame rate (20 FPS).
-pub const DEFAULT_ENCODE_FPS: u32 = 20;
 
 /// Default outbound webcam encode target bitrate (1.2 Mbps for 540p `WebRTC`).
 pub const DEFAULT_ENCODE_BITRATE_BPS: u32 = 1_200_000;
 
-/// Periodic keyframe interval in frames (~10 seconds at 20 FPS; PLI/FIR still triggers immediately).
-const DEFAULT_KEYFRAME_INTERVAL_FRAMES: u32 = 200;
+/// Periodic keyframe interval in frames (~10 seconds at [`DEFAULT_VIDEO_FPS`]; PLI/FIR still triggers immediately).
+pub(super) const DEFAULT_KEYFRAME_INTERVAL_FRAMES: u32 = DEFAULT_VIDEO_FPS * 10;
 
 /// Stateful pure-Rust VP8 encoder supporting dynamic resolution changes and on-demand keyframes.
 pub struct Vp8VideoEncoder {
@@ -38,7 +35,7 @@ impl std::fmt::Debug for Vp8VideoEncoder {
 
 impl Default for Vp8VideoEncoder {
     fn default() -> Self {
-        Self::new(DEFAULT_ENCODE_FPS, DEFAULT_ENCODE_BITRATE_BPS)
+        Self::new(DEFAULT_VIDEO_FPS, DEFAULT_ENCODE_BITRATE_BPS)
     }
 }
 
@@ -50,21 +47,13 @@ impl Vp8VideoEncoder {
             encoder: None,
             width: 0,
             height: 0,
-            fps: if fps == 0 { DEFAULT_ENCODE_FPS } else { fps },
+            fps: if fps == 0 { DEFAULT_VIDEO_FPS } else { fps },
             bitrate_bps: if bitrate_bps == 0 {
                 DEFAULT_ENCODE_BITRATE_BPS
             } else {
                 bitrate_bps
             },
             pending_keyframe: true,
-        }
-    }
-
-    /// Requests that the next encoded frame be a VP8 keyframe (e.g. in response to RTCP PLI).
-    pub fn request_keyframe(&mut self) {
-        self.pending_keyframe = true;
-        if let Some(enc) = self.encoder.as_mut() {
-            enc.request_keyframe();
         }
     }
 
@@ -310,17 +299,16 @@ mod tests {
         let decoded_rgba = i420_to_rgba(&pic).ok_or("i420_to_rgba")?;
         assert_eq!(decoded_rgba.len(), rgba.len());
 
-        // Second frame should encode; requesting keyframe forces a keyframe on the third
+        // Second frame should encode; passing force_keyframe forces a keyframe on the third
         let second = enc
             .encode_rgba(&rgba, w, h, false)?
             .ok_or("second frame should encode")?;
         assert!(dec.decode(&second)?.is_some());
 
-        enc.request_keyframe();
         let third = enc
-            .encode_rgba(&rgba, w, h, false)?
-            .ok_or("requested keyframe should encode")?;
-        assert_eq!(third[0] & 0x01, 0, "requested frame must be VP8 keyframe");
+            .encode_rgba(&rgba, w, h, true)?
+            .ok_or("forced keyframe should encode")?;
+        assert_eq!(third[0] & 0x01, 0, "forced frame must be VP8 keyframe");
 
         // Dynamic resolution change re-initializes encoder cleanly
         let small = [100_u8, 150, 200, 255].repeat(32 * 32);

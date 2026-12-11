@@ -1,0 +1,34 @@
+# Pre-commit hooks for `kerm` — run with `prek` (Rust-native `pre-commit` replacement).
+# Install once after cloning:
+#   cargo install prek cargo-dry4rust --locked
+#   prek install
+repos:
+  - repo: local
+    hooks:
+      - id: cargo-fmt
+        name: cargo fmt
+        entry: cargo fmt --all -- --check
+        language: system
+        types: [rust]
+        pass_filenames: false
+
+      - id: cargo-clippy
+        name: cargo clippy
+        entry: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+        language: system
+        types: [rust]
+        pass_filenames: false
+
+      - id: cargo-dry4rust
+        name: cargo dry4rust (AST duplication gate)
+        entry: cargo dry4rust check --path . --exclude target --exclude tests --exclude tests.rs --exclude-tests --min-lines 6 --threshold 0.80 --baseline .dry4rust-baseline.json --max-exact 0 --max-near 0
+        language: system
+        types: [rust]
+        pass_filenames: false
+
+      - id: jscpd
+        name: jscpd (token clone gate)
+        entry: npx --yes jscpd crates
+        language: system
+        types: [rust]
+        pass_filenames: false

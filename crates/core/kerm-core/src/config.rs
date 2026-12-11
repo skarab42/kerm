@@ -6,12 +6,22 @@ use std::{
 };
 
 use directories::{BaseDirs, ProjectDirs};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use tracing::warn;
 
-use crate::CoreError;
+use crate::{
+    CoreError,
+    fs_security::{restrict_dir_permissions, write_secret_file},
+};
 
 /// Suite directory identifier used under OS config/data roots (`<config_dir>/kerm`).
 pub const SUITE_DIR_NAME: &str = "kerm";
+
+/// Shared `[ui]` section key in `<config_dir>/kerm/config.toml`.
+pub const SECTION_UI: &str = "ui";
+
+/// Shared `[auth]` section key in `<config_dir>/kerm/config.toml`.
+pub const SECTION_AUTH: &str = "auth";
 
 /// Secret storage backend preference under `[auth]` in `config.toml`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -152,6 +162,23 @@ impl KermPaths {
         Ok(toml::from_str(&raw)?)
     }
 
+    /// Loads `<config_dir>/config.toml` as a generic TOML table, logging a warning and returning
+    /// an empty table if the file cannot be read or contains malformed TOML.
+    #[must_use]
+    pub fn load_config_table_or_default(&self) -> toml::Table {
+        match self.load_toml_table() {
+            Ok(table) => table,
+            Err(err) => {
+                warn!(
+                    path = %self.config_path().display(),
+                    error = %err,
+                    "failed to load config.toml; using defaults"
+                );
+                toml::Table::new()
+            }
+        }
+    }
+
     /// Persists a TOML table to `<config_dir>/config.toml`, preserving unrelated service sections.
     ///
     /// # Errors
@@ -163,36 +190,119 @@ impl KermPaths {
         fs::write(self.config_path(), serialized)?;
         Ok(())
     }
-}
 
-/// Formats a filesystem path compactly for TUI display: replaces the user's home directory
-/// with `~` and middle-truncates with `…` if it still exceeds `max_chars`.
-#[must_use]
-pub fn shorten_path_display(raw: &str, max_chars: usize) -> String {
-    let home_replaced = BaseDirs::new()
-        .and_then(|base| base.home_dir().to_str().map(str::to_owned))
-        .and_then(|home| raw.strip_prefix(&home).map(|rest| format!("~{rest}")))
-        .unwrap_or_else(|| raw.to_owned());
-
-    truncate_middle(&home_replaced, max_chars)
-}
-
-fn truncate_middle(text: &str, max_chars: usize) -> String {
-    let chars: Vec<char> = text.chars().collect();
-    if chars.len() <= max_chars || max_chars < 5 {
-        return text.to_owned();
+    /// Loads persisted slash commands from `<config_dir>/<service>-history`.
+    ///
+    /// Returns an empty vector if the file does not exist or cannot be read, filtering out
+    /// blank lines, non-command lines, and `//` escaped lines.
+    #[must_use]
+    pub fn load_command_history(&self, service: &str) -> Vec<String> {
+        let path = self.history_path(service);
+        let raw = match fs::read_to_string(&path) {
+            Ok(raw) => raw,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Vec::new(),
+            Err(err) => {
+                warn!(
+                    path = %path.display(),
+                    error = %err,
+                    "failed to read command history; starting empty"
+                );
+                return Vec::new();
+            }
+        };
+        raw.lines()
+            .map(str::trim)
+            .filter(|line| is_persistable_slash_command(line))
+            .map(str::to_owned)
+            .collect()
     }
 
-    let tail_len = (max_chars - 1) * 2 / 3;
-    let head_len = (max_chars - 1).saturating_sub(tail_len);
-    let head: String = chars[..head_len].iter().collect();
-    let tail: String = chars[chars.len() - tail_len..].iter().collect();
-    format!("{head}…{tail}")
+    /// Persists slash-command history to `<config_dir>/<service>-history` (`0600` on Unix).
+    ///
+    /// No-ops when [`Self::allow_secret_persistence`] is `false`. Non-command and `//` lines
+    /// are filtered out before writing.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CoreError::Io`] if creating the directory, setting permissions, or writing fails.
+    pub fn save_command_history(
+        &self,
+        service: &str,
+        commands: &[String],
+    ) -> Result<(), CoreError> {
+        if !self.allow_secret_persistence {
+            return Ok(());
+        }
+        fs::create_dir_all(&self.config_dir)?;
+        restrict_dir_permissions(&self.config_dir)?;
+        let filtered: Vec<&str> = commands
+            .iter()
+            .map(String::as_str)
+            .map(str::trim)
+            .filter(|line| is_persistable_slash_command(line))
+            .collect();
+        let content = if filtered.is_empty() {
+            String::new()
+        } else {
+            format!("{}\n", filtered.join("\n"))
+        };
+        write_secret_file(&self.history_path(service), &content)?;
+        Ok(())
+    }
+}
+
+/// Returns `true` when `line` is a single-line slash command safe to persist in history
+/// (starts with `/`, is not a `//`-escaped message, and contains no `\n` or `\r`).
+#[must_use]
+pub fn is_persistable_slash_command(line: &str) -> bool {
+    line.starts_with('/') && !line.starts_with("//") && !line.contains(['\n', '\r'])
+}
+
+/// Deserializes `[section]` from a TOML table, logging a warning and falling back to
+/// [`Default::default`] if the section is absent or malformed.
+#[must_use]
+pub fn parse_toml_section<T: DeserializeOwned + Default>(table: &toml::Table, section: &str) -> T {
+    let Some(value) = table.get(section).cloned() else {
+        return T::default();
+    };
+    match value.try_into() {
+        Ok(parsed) => parsed,
+        Err(err) => {
+            warn!(
+                section,
+                error = %err,
+                "invalid config.toml section; using defaults"
+            );
+            T::default()
+        }
+    }
+}
+
+/// Serializes `value` and writes it into `[section]` of `table`, leaving unrelated sections intact.
+///
+/// # Errors
+///
+/// Returns [`CoreError::TomlSerialize`] if `value` cannot be converted into a TOML value.
+pub fn write_toml_section<T: Serialize>(
+    table: &mut toml::Table,
+    section: &str,
+    value: &T,
+) -> Result<(), CoreError> {
+    table.insert(section.to_owned(), toml::Value::try_from(value)?);
+    Ok(())
+}
+
+/// Returns the current user's home directory, if the OS reports one.
+#[must_use]
+pub fn home_dir() -> Option<PathBuf> {
+    BaseDirs::new().map(|base| base.home_dir().to_path_buf())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{AuthBackend, AuthConfig, UiConfig, truncate_middle};
+    use super::{
+        AuthBackend, AuthConfig, KermPaths, UiConfig, parse_toml_section, write_toml_section,
+    };
 
     #[test]
     fn auth_and_ui_config_roundtrip_toml() -> Result<(), toml::de::Error> {
@@ -213,23 +323,13 @@ backend = "auto"
     }
 
     #[test]
-    fn middle_truncates_long_paths_keeping_start_and_end() {
-        let long = r"~\AppData\Roaming\kerm\config\very-long-subdir\.env";
-        let short = truncate_middle(long, 30);
-        assert_eq!(short.chars().count(), 30);
-        assert!(short.starts_with(r"~\App"));
-        assert!(short.ends_with(r"\.env"));
-        assert!(short.contains('…'));
-    }
-
-    #[test]
     fn load_toml_table_returns_empty_when_missing_and_errors_on_malformed_toml()
     -> Result<(), crate::CoreError> {
         let dir = std::env::temp_dir().join(format!("kerm-cfg-test-{}", std::process::id()));
         if dir.exists() {
             std::fs::remove_dir_all(&dir)?;
         }
-        let paths = super::KermPaths::from_dir(dir.clone(), true);
+        let paths = KermPaths::from_dir(dir.clone(), true);
 
         assert!(paths.load_toml_table()?.is_empty());
 
@@ -239,6 +339,189 @@ backend = "auto"
             paths.load_toml_table(),
             Err(crate::CoreError::TomlDeserialize(_))
         ));
+
+        std::fs::remove_dir_all(&dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn parse_toml_section_handles_valid_missing_and_malformed_sections() {
+        let mut table = toml::Table::new();
+        let mut ui = toml::Table::new();
+        ui.insert("theme".to_owned(), toml::Value::String("tokyo".to_owned()));
+        ui.insert("lang".to_owned(), toml::Value::String("fr".to_owned()));
+        table.insert("ui".to_owned(), toml::Value::Table(ui));
+        table.insert(
+            "auth".to_owned(),
+            toml::Value::String("not-a-table".to_owned()),
+        );
+
+        let parsed_ui: UiConfig = parse_toml_section(&table, "ui");
+        assert_eq!(
+            parsed_ui,
+            UiConfig {
+                theme: Some("tokyo".to_owned()),
+                lang: Some("fr".to_owned()),
+            }
+        );
+
+        let missing: UiConfig = parse_toml_section(&table, "missing");
+        assert_eq!(missing, UiConfig::default());
+
+        let malformed_auth: AuthConfig = parse_toml_section(&table, "auth");
+        assert_eq!(malformed_auth, AuthConfig::default());
+    }
+
+    #[test]
+    fn load_config_table_or_default_falls_back_on_missing_or_malformed_toml()
+    -> Result<(), crate::CoreError> {
+        let dir =
+            std::env::temp_dir().join(format!("kerm-cfg-default-test-{}", std::process::id()));
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir)?;
+        }
+        let paths = KermPaths::from_dir(dir.clone(), false);
+
+        assert!(paths.load_config_table_or_default().is_empty());
+
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(paths.config_path(), "[ui\ntheme = \"charm\"\n")?;
+        assert!(paths.load_config_table_or_default().is_empty());
+
+        std::fs::write(paths.config_path(), "[ui]\ntheme = \"laurent\"\n")?;
+        let loaded = paths.load_config_table_or_default();
+        let ui: UiConfig = parse_toml_section(&loaded, "ui");
+        assert_eq!(ui.theme.as_deref(), Some("laurent"));
+
+        std::fs::remove_dir_all(&dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn write_toml_section_roundtrips_and_preserves_unrelated_sections()
+    -> Result<(), crate::CoreError> {
+        let dir =
+            std::env::temp_dir().join(format!("kerm-cfg-section-test-{}", std::process::id()));
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir)?;
+        }
+        let paths = KermPaths::from_dir(dir.clone(), false);
+
+        let mut initial = toml::Table::new();
+        let unrelated = toml::Table::from_iter([("flag".to_owned(), toml::Value::Boolean(true))]);
+        initial.insert("other".to_owned(), toml::Value::Table(unrelated));
+        let initial_ui = UiConfig {
+            theme: Some("charm".to_owned()),
+            lang: Some("en".to_owned()),
+        };
+        write_toml_section(&mut initial, "ui", &initial_ui)?;
+        paths.save_toml_table(&initial)?;
+
+        let mut table = paths.load_toml_table()?;
+        let updated_ui = UiConfig {
+            theme: Some("tokyo".to_owned()),
+            lang: None,
+        };
+        let auth_cfg = AuthConfig {
+            backend: AuthBackend::Auto,
+        };
+        write_toml_section(&mut table, "ui", &updated_ui)?;
+        write_toml_section(&mut table, "auth", &auth_cfg)?;
+        paths.save_toml_table(&table)?;
+
+        let reloaded = paths.load_toml_table()?;
+        assert_eq!(parse_toml_section::<UiConfig>(&reloaded, "ui"), updated_ui);
+        assert_eq!(
+            parse_toml_section::<AuthConfig>(&reloaded, "auth"),
+            auth_cfg
+        );
+        assert_eq!(
+            reloaded
+                .get("other")
+                .and_then(|v| v.get("flag"))
+                .and_then(toml::Value::as_bool),
+            Some(true)
+        );
+
+        std::fs::remove_dir_all(&dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn command_history_roundtrips_and_filters_non_commands() -> Result<(), crate::CoreError> {
+        let dir =
+            std::env::temp_dir().join(format!("kerm-cfg-history-test-{}", std::process::id()));
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir)?;
+        }
+        let paths = KermPaths::from_dir(dir.clone(), true);
+
+        assert_eq!(paths.load_command_history("chat"), Vec::<String>::new());
+
+        let commands = vec![
+            "/help".to_owned(),
+            "  /theme tokyo  ".to_owned(),
+            "plain text".to_owned(),
+            "//escaped".to_owned(),
+            "/quit".to_owned(),
+        ];
+        paths.save_command_history("chat", &commands)?;
+        assert_eq!(
+            paths.load_command_history("chat"),
+            vec!["/help", "/theme tokyo", "/quit"]
+        );
+
+        std::fs::write(
+            paths.history_path("chat"),
+            "\n  /join general  \nnot a command\n//double-slash\n/me waves\n",
+        )?;
+        assert_eq!(
+            paths.load_command_history("chat"),
+            vec!["/join general", "/me waves"]
+        );
+
+        paths.save_command_history("chat", &[])?;
+        assert_eq!(paths.load_command_history("chat"), Vec::<String>::new());
+
+        std::fs::remove_dir_all(&dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn save_command_history_noops_when_secret_persistence_disabled() -> Result<(), crate::CoreError>
+    {
+        let dir =
+            std::env::temp_dir().join(format!("kerm-cfg-history-noop-test-{}", std::process::id()));
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir)?;
+        }
+        let paths = KermPaths::from_dir(dir.clone(), false);
+
+        paths.save_command_history("chat", &["/help".to_owned()])?;
+        assert!(!paths.history_path("chat").exists());
+        assert!(!dir.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn save_command_history_filters_multiline_and_cr_entries() -> Result<(), crate::CoreError> {
+        let dir = std::env::temp_dir().join(format!(
+            "kerm-cfg-history-multiline-test-{}",
+            std::process::id()
+        ));
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir)?;
+        }
+        let paths = KermPaths::from_dir(dir.clone(), true);
+
+        let commands = vec![
+            "/help".to_owned(),
+            "/cmd\nline2".to_owned(),
+            "/cmd\rline2".to_owned(),
+            "/quit".to_owned(),
+        ];
+        paths.save_command_history("chat", &commands)?;
+        assert_eq!(paths.load_command_history("chat"), vec!["/help", "/quit"]);
 
         std::fs::remove_dir_all(&dir)?;
         Ok(())

@@ -1,42 +1,34 @@
 //! Async TEA runtime loop connecting terminal events, `kerm-meet-rt`, and Ratatui.
 
 mod devices;
+mod effects;
 mod handles;
 mod hd_video;
 #[cfg(test)]
 mod tests;
 
-use std::{io::stdout, time::Duration};
+use std::io::stdout;
 
 use color_eyre::Result;
-use crossterm::{
-    event::{Event, EventStream},
-    execute,
-    terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate},
-};
+use crossterm::event::{Event, EventStream};
 use futures_util::StreamExt;
-use kerm_meet_media::VoiceSessionConfig;
-use kerm_meet_rt::{DisplayName, MeetSessionConfig, RoomName};
-use kerm_tui::{TerminalEvent, TerminalSession, collect_rect_line_tails, flush_line_tails};
+use kerm_tui::{
+    TerminalEvent, TerminalSession, UI_TICK_INTERVAL, clear_hd_on_deactivate,
+    collect_rect_line_tails, drain_wheel_burst, flush_line_tails, poll_ready_terminal_event,
+    wheel_scroll_direction,
+};
 use tokio::{sync::mpsc, time::interval};
-use tracing::{info, warn};
+use tracing::info;
 
+#[cfg(test)]
+use self::handles::spawn_session_handle;
 use self::{
-    devices::{
-        save_audio_devices, save_camera_device, save_theme_preset, spawn_camera_enumeration,
-        spawn_device_enumeration,
-    },
-    handles::{
-        SessionHandle, VoiceHandle, disconnect_gracefully, spawn_session_handle,
-        spawn_voice_handle, stop_voice_gracefully,
-    },
-    hd_video::{
-        EncodedVideoResult, HdVideoRenderer, clear_inactive_hd_video, flush_hd_video,
-        is_hd_video_active,
-    },
+    effects::{dispatch_effects, shutdown_sessions},
+    handles::{SessionHandle, VoiceHandle},
+    hd_video::{EncodedVideoResult, HdVideoRenderer, flush_hd_video, is_hd_video_active},
 };
 use crate::{
-    action::{Action, Effect, reduce},
+    action::{Action, reduce},
     config::{ConfigStore, MeetConfig},
     state::{AppState, Overlay, Screen},
     ui,
@@ -66,61 +58,73 @@ pub(crate) async fn run(
     initial_room: Option<String>,
 ) -> Result<()> {
     let mut session = TerminalSession::enter();
-    run_loop(session.terminal_mut(), store, config, initial_room).await
+    run_loop(&mut session, store, config, initial_room).await
 }
 
-fn init_app_state(config: &MeetConfig) -> AppState {
+async fn init_runtime_session(
+    store: ConfigStore,
+    config: MeetConfig,
+    initial_room: Option<String>,
+) -> (AppState, RuntimeContext, mpsc::Receiver<Action>) {
+    let (tx, rx) = mpsc::channel::<Action>(ACTION_CHANNEL_CAPACITY);
     let mut state = AppState::new(
-        config.theme,
+        config.ui.theme,
         config.nick.clone(),
         config.recent_rooms.clone(),
     );
     state.preferred_input.clone_from(&config.audio_input);
     state.preferred_output.clone_from(&config.audio_output);
     state.preferred_camera.clone_from(&config.camera_device);
-    state
-}
-
-async fn run_loop(
-    terminal: &mut ratatui::DefaultTerminal,
-    store: ConfigStore,
-    config: MeetConfig,
-    initial_room: Option<String>,
-) -> Result<()> {
-    let (tx, mut rx) = mpsc::channel::<Action>(ACTION_CHANNEL_CAPACITY);
-    let mut state = init_app_state(&config);
     let mut ctx = RuntimeContext {
         store,
         config,
-        tx: tx.clone(),
+        tx,
         active_session: None,
         active_voice: None,
     };
-
     if let Some(room) = initial_room {
         let effects = reduce(&mut state, Action::JoinRequested(room));
         dispatch_effects(&mut ctx, effects).await;
     }
+    (state, ctx, rx)
+}
 
+async fn run_loop(
+    session: &mut TerminalSession,
+    store: ConfigStore,
+    config: MeetConfig,
+    initial_room: Option<String>,
+) -> Result<()> {
+    let (mut state, mut ctx, mut rx) = init_runtime_session(store, config, initial_room).await;
     let mut events = EventStream::new();
-    let mut tick = interval(Duration::from_millis(150));
+    let mut tick = interval(UI_TICK_INTERVAL);
     let mut hd_video = HdVideoRenderer::default();
     let mut needs_redraw = true;
     let mut force_full_repaint = false;
+    let mut pending_event: Option<LoopEvent> = None;
 
     while !state.should_quit {
         let hd_now = is_hd_video_active(&state);
-        if clear_inactive_hd_video(&state, &mut hd_video, hd_now) {
+        if clear_hd_on_deactivate(
+            &mut stdout(),
+            state.graphics_protocol,
+            &mut hd_video.was_active,
+            hd_now,
+        ) {
+            hd_video.clear();
             force_full_repaint = true;
             needs_redraw = true;
         }
         if needs_redraw {
-            draw_frame(terminal, &mut state, &mut hd_video, force_full_repaint)?;
+            draw_frame(session, &state, &mut hd_video, force_full_repaint)?;
             force_full_repaint = false;
             needs_redraw = false;
         }
-        let event = next_ui_event(&mut rx, &mut events, &mut tick, &mut hd_video, &mut state).await;
-        apply_loop_event(
+        let event = match pending_event.take() {
+            Some(ev) => ev,
+            None => next_ui_event(&mut rx, &mut events, &mut tick, &mut hd_video, &mut state).await,
+        };
+        pending_event = apply_loop_event(
             event,
             &mut state,
             &mut ctx,
@@ -130,19 +134,15 @@ async fn run_loop(
         .await;
     }
 
-    let _ = clear_inactive_hd_video(&state, &mut hd_video, false);
+    clear_hd_on_deactivate(
+        &mut stdout(),
+        state.graphics_protocol,
+        &mut hd_video.was_active,
+        false,
+    );
     shutdown_sessions(&mut ctx).await;
     info!("kerm-meet TUI exited cleanly");
     Ok(())
-}
-
-async fn shutdown_sessions(ctx: &mut RuntimeContext) {
-    if let Some(voice) = ctx.active_voice.take() {
-        stop_voice_gracefully(voice).await;
-    }
-    if let Some(handle) = ctx.active_session.take() {
-        disconnect_gracefully(handle).await;
-    }
 }
 
 async fn apply_loop_event(
@@ -151,163 +151,50 @@ async fn apply_loop_event(
     ctx: &mut RuntimeContext,
     hd_video: &mut HdVideoRenderer,
     flags: (&mut bool, &mut bool),
-) {
+) -> Option<LoopEvent> {
     let (needs_redraw, force_full_repaint) = flags;
     match event {
         LoopEvent::Action(action) => {
-            let effects = reduce(state, action);
+            let direction = match &action {
+                Action::Mouse(mouse) => wheel_scroll_direction(mouse.kind),
+                _ => None,
+            };
+            let mut effects = reduce(state, action);
+            let pending = direction.and_then(|dir| {
+                drain_wheel_burst(dir, poll_ready_terminal_event, |mouse| {
+                    effects.extend(reduce(state, Action::Mouse(mouse)));
+                })
+                .map(|ev| terminal_event_to_loop(ev, state))
+            });
             dispatch_effects(ctx, effects).await;
             *needs_redraw = true;
+            pending
         }
         LoopEvent::HdEncoded(res) => {
             if hd_video.apply_encoded(res) {
                 *needs_redraw = true;
             }
+            None
         }
         LoopEvent::Redraw => {
             *force_full_repaint = true;
             *needs_redraw = true;
+            None
         }
-        LoopEvent::Ignore => {}
+        LoopEvent::Ignore => None,
     }
-}
-
-async fn dispatch_effects(ctx: &mut RuntimeContext, effects: Vec<Effect>) {
-    for effect in effects {
-        dispatch_one_effect(ctx, effect).await;
-    }
-}
-
-async fn dispatch_one_effect(ctx: &mut RuntimeContext, effect: Effect) {
-    match effect {
-        Effect::Connect {
-            generation,
-            room,
-            nick,
-        } => start_meet_session(ctx, generation, room, nick).await,
-        Effect::SendMeetCommand(cmd) => send_meet_cmd(ctx, cmd),
-        Effect::DisconnectSession => shutdown_sessions(ctx).await,
-        Effect::StartVoice {
-            generation,
-            offer,
-            extdisco,
-            input,
-            output,
-            camera,
-            initial_muted,
-            initial_video_muted,
-            initial_video_constraints,
-        } => {
-            start_voice_session(
-                ctx,
-                generation,
-                VoiceSessionConfig {
-                    offer,
-                    extdisco,
-                    input_device: input,
-                    output_device: output,
-                    camera_device: camera,
-                    initial_muted,
-                    initial_video_muted,
-                    initial_video_constraints,
-                },
-            )
-            .await;
-        }
-        Effect::SendVoiceCommand(cmd) => send_voice_cmd(ctx, cmd),
-        Effect::StopVoice => stop_active_voice(ctx).await,
-        other => dispatch_device_or_config_effect(ctx, other),
-    }
-}
-
-fn dispatch_device_or_config_effect(ctx: &mut RuntimeContext, effect: Effect) {
-    match effect {
-        Effect::LoadAudioDevices { generation } => {
-            spawn_device_enumeration(generation, ctx.tx.clone());
-        }
-        Effect::LoadCameraDevices { generation } => {
-            spawn_camera_enumeration(generation, ctx.tx.clone());
-        }
-        Effect::SaveAudioDevices { input, output } => {
-            save_audio_devices(&ctx.store, &mut ctx.config, input, output);
-        }
-        Effect::SaveCameraDevice(camera) => save_camera_device(&ctx.store, &mut ctx.config, camera),
-        Effect::SaveTheme(preset) => save_theme_preset(&ctx.store, &mut ctx.config, preset),
-        _ => {}
-    }
-}
-
-async fn stop_active_voice(ctx: &mut RuntimeContext) {
-    if let Some(voice) = ctx.active_voice.take() {
-        stop_voice_gracefully(voice).await;
-    }
-}
-
-fn send_meet_cmd(ctx: &RuntimeContext, cmd: kerm_meet_rt::MeetCommand) {
-    if let Some(handle) = &ctx.active_session
-        && let Err(err) = handle.cmd_tx.try_send(cmd)
-    {
-        warn!(error = %err, "failed to enqueue Meet signaling command");
-    }
-}
-
-fn send_voice_cmd(ctx: &RuntimeContext, cmd: kerm_meet_media::VoiceCommand) {
-    if let Some(voice) = &ctx.active_voice
-        && let Err(err) = voice.cmd_tx.try_send(cmd)
-    {
-        warn!(error = %err, "failed to enqueue Meet voice command");
-    }
-}
-
-async fn start_voice_session(
-    ctx: &mut RuntimeContext,
-    generation: u64,
-    voice_cfg: VoiceSessionConfig,
-) {
-    if let Some(prev) = ctx.active_voice.take() {
-        stop_voice_gracefully(prev).await;
-    }
-    ctx.active_voice = Some(spawn_voice_handle(voice_cfg, generation, ctx.tx.clone()));
-}
-
-async fn start_meet_session(
-    ctx: &mut RuntimeContext,
-    generation: u64,
-    room: RoomName,
-    nick: DisplayName,
-) {
-    if let Some(prev) = ctx.active_session.take() {
-        disconnect_gracefully(prev).await;
-    }
-    nick.as_str().clone_into(&mut ctx.config.nick);
-    if let Err(err) = ctx.store.record_recent_room(&mut ctx.config, room.as_str()) {
-        warn!(error = %err, "failed to persist recent room");
-    }
-
-    let session_cfg = MeetSessionConfig::production(room, nick);
-    ctx.active_session = Some(spawn_session_handle(
-        session_cfg,
-        generation,
-        ctx.tx.clone(),
-    ));
 }
 
 fn draw_frame(
-    terminal: &mut ratatui::DefaultTerminal,
-    state: &mut AppState,
+    session: &mut TerminalSession,
+    state: &AppState,
     hd_video: &mut HdVideoRenderer,
     full_repaint: bool,
 ) -> Result<()> {
-    let mut out = stdout();
-    if let Err(err) = execute!(out, BeginSynchronizedUpdate) {
-        warn!(error = %err, "failed to begin synchronized terminal update");
-    }
-    if full_repaint && let Err(err) = terminal.clear() {
-        warn!(error = %err, "failed to clear terminal before full repaint");
-    }
-    let mut tails = Vec::new();
-    let result = terminal
-        .draw(|frame| {
+    session.draw_synchronized(
+        full_repaint,
+        |frame| {
+            let mut tails = Vec::new();
             ui::draw(frame, state);
             if state.screen == Screen::Room && state.overlay == Overlay::None {
                 collect_rect_line_tails(
@@ -316,16 +203,13 @@ fn draw_frame(
                     &mut tails,
                 );
             }
-        })
-        .map(|_| ());
-    if result.is_ok() {
-        flush_line_tails(&tails, &mut out);
-        flush_hd_video(state, hd_video, &mut out, full_repaint);
-    }
-    if let Err(err) = execute!(out, EndSynchronizedUpdate) {
-        warn!(error = %err, "failed to end synchronized terminal update");
-    }
-    result?;
+            tails
+        },
+        |tails, _terminal, out| {
+            flush_line_tails(&tails, out);
+            flush_hd_video(state, hd_video, out, full_repaint);
+        },
+    )?;
     Ok(())
 }
 
@@ -348,7 +232,11 @@ fn map_terminal_event(
     maybe_event: Option<std::io::Result<Event>>,
     state: &mut AppState,
 ) -> LoopEvent {
-    match kerm_tui::map_terminal_event(maybe_event) {
+    terminal_event_to_loop(kerm_tui::map_terminal_event(maybe_event), state)
+}
+
+fn terminal_event_to_loop(event: TerminalEvent, state: &mut AppState) -> LoopEvent {
+    match event {
         TerminalEvent::Key(key) => LoopEvent::Action(Action::Key(key)),
         TerminalEvent::Mouse(mouse) => LoopEvent::Action(Action::Mouse(mouse)),
         TerminalEvent::Paste(text) => LoopEvent::Action(Action::Paste(text)),

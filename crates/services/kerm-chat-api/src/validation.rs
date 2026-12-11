@@ -1,9 +1,8 @@
-//! Pre-transport input validation for kChat subdomains, UUIDs, and query bounds.
+//! Pre-transport input validation for kChat subdomains and query bounds.
 
 use std::fmt;
 
 use serde::{Deserialize, Deserializer, Serialize};
-use uuid::Uuid;
 
 use crate::ApiError;
 
@@ -89,23 +88,6 @@ fn is_valid_dns_label(value: &str) -> bool {
     is_alnum(first) && is_alnum(last) && rest.iter().all(|&b| is_alnum(b) || b == b'-')
 }
 
-/// Parses a 36-character hyphenated UUID parameter before transport.
-///
-/// # Errors
-///
-/// Returns [`ApiError::InvalidInput`] if `raw` is not a valid hyphenated UUID.
-pub fn parse_uuid(field: &'static str, raw: &str) -> Result<Uuid, ApiError> {
-    if raw.len() != 36 {
-        return Err(ApiError::invalid_input(
-            field,
-            "expected a 36-character hyphenated UUID",
-        ));
-    }
-
-    Uuid::parse_str(raw)
-        .map_err(|_| ApiError::invalid_input(field, "expected a valid hyphenated UUID"))
-}
-
 /// Validates a `per_page` query parameter (`1..=200`).
 ///
 /// # Errors
@@ -137,7 +119,7 @@ pub fn validate_non_empty<'a>(field: &'static str, value: &'a str) -> Result<&'a
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_PER_PAGE, Subdomain, parse_uuid, validate_non_empty, validate_per_page};
+    use super::{MAX_PER_PAGE, Subdomain, validate_non_empty, validate_per_page};
 
     #[test]
     fn validates_subdomains() {
@@ -150,13 +132,6 @@ mod tests {
         assert!(Subdomain::parse("a.b").is_err());
         assert!(Subdomain::parse("api").is_err());
         assert!(Subdomain::parse("broadcasting").is_err());
-    }
-
-    #[test]
-    fn validates_hyphenated_uuids() {
-        assert!(parse_uuid("team_id", "550e8400-e29b-41d4-a716-446655440000").is_ok());
-        assert!(parse_uuid("team_id", "550e8400e29b41d4a716446655440000").is_err());
-        assert!(parse_uuid("team_id", "not-a-uuid").is_err());
     }
 
     #[test]

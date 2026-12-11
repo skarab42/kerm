@@ -56,7 +56,7 @@ fn wrapped_messages_keep_newest_tail_visible_and_strip_ansi_escapes()
     state.rebuild_sidebar();
 
     let long_body = "word ".repeat(45);
-    state.posts = vec![
+    state.stream.posts = vec![
         make_post(1, ch_id, &long_body, 1_765_026_000_000)?,
         make_post(2, ch_id, &long_body, 1_765_026_010_000)?,
         make_post(3, ch_id, &long_body, 1_765_026_020_000)?,
@@ -67,13 +67,13 @@ fn wrapped_messages_keep_newest_tail_visible_and_strip_ansi_escapes()
             1_765_026_030_000,
         )?,
     ];
-    state.posts_revision = 2;
+    state.stream.posts_revision = 2;
 
     let out = render_to_string(&state, 80, 24)?;
     assert!(out.contains("FINAL_TAIL_MARKER"));
     assert!(!out.contains('\x1b'));
     assert!(!out.contains('\x07'));
-    assert!(state.last_max_scroll.get() > 0);
+    assert!(state.stream.last_max_scroll.get() > 0);
     Ok(())
 }
 
@@ -146,8 +146,8 @@ fn messages_focus_highlights_header_rule() -> Result<(), Box<dyn std::error::Err
     state.active_channel_id = Some(ch_id);
     state.load_status = LoadStatus::Ready;
     state.rebuild_sidebar();
-    state.posts = vec![make_post(1, ch_id, "hello", 1_765_026_000_000)?];
-    state.posts_revision = 2;
+    state.stream.posts = vec![make_post(1, ch_id, "hello", 1_765_026_000_000)?];
+    state.stream.posts_revision = 2;
 
     state.focus = FocusPane::Messages;
     let out = render_to_string(&state, 80, 24)?;
@@ -167,16 +167,16 @@ fn top_stream_divider_shows_loading_older_and_plan_limit_when_exhausted()
     state.active_channel_id = Some(ch_id);
     state.load_status = LoadStatus::Ready;
     state.rebuild_sidebar();
-    state.posts = vec![make_post(1, ch_id, "hello", 1_765_026_000_000)?];
+    state.stream.posts = vec![make_post(1, ch_id, "hello", 1_765_026_000_000)?];
 
     state.has_limitation = true;
     state.pagination = PaginationState::Loading;
-    state.posts_revision = 2;
+    state.stream.posts_revision = 2;
     let loading_out = render_to_string(&state, 80, 24)?;
     assert!(loading_out.contains("older") || loading_out.contains("précédents"));
 
     state.pagination = PaginationState::Exhausted;
-    state.posts_revision = 3;
+    state.stream.posts_revision = 3;
     let limit_out = render_to_string(&state, 80, 24)?;
     assert!(limit_out.contains("kSuite"));
     Ok(())
@@ -289,8 +289,8 @@ fn inserting_missing_author_invalidates_render_cache() -> Result<(), Box<dyn std
     state.active_channel_id = Some(ch_id);
     state.load_status = LoadStatus::Ready;
     state.rebuild_sidebar();
-    state.posts = vec![make_post(1, ch_id, "hello", 1_765_026_000_000)?];
-    state.posts_revision = 2;
+    state.stream.posts = vec![make_post(1, ch_id, "hello", 1_765_026_000_000)?];
+    state.stream.posts_revision = 2;
 
     let before = render_to_string(&state, 80, 24)?;
     assert!(!before.contains("Alice"));
@@ -361,7 +361,7 @@ fn scroll_badge_truncated_topic_and_help_cue_render_cleanly_on_80x24()
     state.active_channel_id = Some(ch_id);
     state.load_status = LoadStatus::Ready;
     state.rebuild_sidebar();
-    state.scroll_from_bottom = 12;
+    state.stream.scroll_from_bottom = 12;
 
     let out = render_to_string(&state, 80, 24)?;
     assert!(out.contains("↑ 12l · [End]"));
@@ -475,10 +475,10 @@ fn post_renders_edited_tag_grouped_reactions_and_selection_bar()
     state.active_channel_id = Some(ch_id);
     state.load_status = LoadStatus::Ready;
     state.rebuild_sidebar();
-    state.selected_post_id = Some(post.id);
+    state.stream.selected_post_id = Some(post.id);
     state.focus = FocusPane::Messages;
-    state.posts = vec![post];
-    state.posts_revision = 2;
+    state.stream.posts = vec![post];
+    state.stream.posts_revision = 2;
 
     let out = render_to_string(&state, 80, 24)?;
     assert!(out.contains("(edited)") || out.contains("(édité)"));
@@ -509,23 +509,26 @@ fn grouped_edited_post_keeps_edited_tag_without_layout_shift_or_header_artifacts
     state.active_channel_id = Some(ch_id);
     state.load_status = LoadStatus::Ready;
     state.rebuild_sidebar();
-    state.posts = vec![p1, p2.clone()];
-    state.posts_revision = 2;
+    state.stream.posts = vec![p1, p2.clone()];
+    state.stream.posts_revision = 2;
 
     let backend = TestBackend::new(80, 24);
     let mut terminal = Terminal::new(backend)?;
     terminal.draw(|frame| draw(frame, &state))?;
-    let baseline_lines = state.render_cache.borrow().total_lines;
+    let baseline_lines = state.stream.render_cache.borrow().total_lines;
 
     // Selecting the grouped edited post must NOT shift total_lines and must still show (edited)
     state.focus = FocusPane::Messages;
-    state.selected_post_id = Some(p2.id);
-    state.scroll_from_bottom = 5;
+    state.stream.selected_post_id = Some(p2.id);
+    state.stream.scroll_from_bottom = 5;
     terminal.draw(|frame| draw(frame, &state))?;
-    assert_eq!(state.render_cache.borrow().total_lines, baseline_lines);
+    assert_eq!(
+        state.stream.render_cache.borrow().total_lines,
+        baseline_lines
+    );
 
     // Scrolling back to 0 must cleanly remove the [End] badge from row 0 without stray ']'
-    state.scroll_from_bottom = 0;
+    state.stream.scroll_from_bottom = 0;
     terminal.draw(|frame| draw(frame, &state))?;
     let buf = terminal.backend().buffer();
     let row0: String = (0..80).map(|x| buf[(x, 0)].symbol()).collect();
@@ -600,7 +603,7 @@ fn thread_panel_renders_split_on_wide_and_dedicated_on_narrow()
         "root_id": root.id, "message": "threaded reply body", "create_at": 1_700_000_005_000_u64,
     }))?;
     state.active_channel_id = Some(ch_id);
-    state.posts = vec![root.clone()];
+    state.stream.posts = vec![root.clone()];
     let req_id = state.open_thread(ch_id, root.clone());
     let mut map = std::collections::BTreeMap::new();
     map.insert(root.id, root.clone());
@@ -647,7 +650,7 @@ fn wrapped_message_continuation_lines_preserve_left_gutter_bar()
         "create_at": 1_700_000_000_000_u64,
     }))?;
     state.active_channel_id = Some(ch_id);
-    state.posts = vec![root.clone()];
+    state.stream.posts = vec![root.clone()];
     state.open_thread(ch_id, root);
 
     let wide = render_to_string(&state, 110, 24)?;
@@ -756,9 +759,9 @@ fn opengraph_embed_card_and_media_help_hints_render_on_selected_post()
         }
     }))?;
     state.active_channel_id = Some(ch_id);
-    state.selected_post_id = Some(post.id);
-    state.posts = vec![post];
-    state.posts_revision = 2;
+    state.stream.selected_post_id = Some(post.id);
+    state.stream.posts = vec![post];
+    state.stream.posts_revision = 2;
     state.focus = FocusPane::Messages;
 
     let out = render_to_string(&state, 120, 24)?;
@@ -782,8 +785,7 @@ fn media_preview_modal_and_custom_emoji_search_render_cleanly()
             name: "partyparrot".to_owned(),
         });
 
-    let found =
-        super::reaction_picker::filtered_reactions_for_post("party", &[], &state.custom_emojis);
+    let found = crate::state::filtered_reactions_for_post("party", &[], &state.custom_emojis);
     assert!(found.iter().any(|c| c.shortcode == "partyparrot"));
 
     let frame = kerm_tui::RgbaFrame {
@@ -851,7 +853,7 @@ fn help_modal_scrolls_on_small_terminal_and_workspace_picker_windows_overflow()
     state.overlay = Overlay::Help;
 
     let _ = render_to_string(&state, 60, 16)?;
-    let max_scroll = state.layout.get().help_max_scroll;
+    let max_scroll = state.layout.get().overlay_max_scroll;
     assert!(max_scroll > 0);
     state.help_scroll = max_scroll;
     let scrolled = render_to_string(&state, 60, 16)?;
@@ -871,7 +873,7 @@ fn help_modal_scrolls_on_small_terminal_and_workspace_picker_windows_overflow()
     state.overlay = Overlay::WorkspacePicker(crate::state::WorkspacePickerState { selected: 11 });
     let ws_out = render_to_string(&state, 80, 24)?;
     assert!(ws_out.contains("Workspace 12"));
-    assert!(state.layout.get().workspace_offset > 0);
+    assert!(state.layout.get().overlay_list_offset > 0);
     Ok(())
 }
 
@@ -1022,7 +1024,7 @@ fn text_media_preview_clamps_scroll_after_page_down() -> Result<(), Box<dyn std:
 
 #[test]
 fn cumulative_line_offsets_and_visible_window_match_wrapped_rows() {
-    use super::messages::{cumulative_line_offsets, visible_line_window};
+    use super::stream::{cumulative_line_offsets, visible_line_window};
 
     let offsets = cumulative_line_offsets(&[2, 1, 3, 1]);
     assert_eq!(offsets, vec![0, 2, 3, 6, 7]);
@@ -1052,4 +1054,35 @@ fn cumulative_line_offsets_and_visible_window_match_wrapped_rows() {
     );
     let past_end = visible_line_window(&offsets, 99, 3);
     assert_eq!((past_end.start, past_end.end), (4, 4));
+}
+
+#[test]
+fn thread_composer_unhighlights_prompt_when_modal_overlay_is_open()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.load_status = LoadStatus::Ready;
+    let ch_id = Uuid::from_u128(1);
+    let root = make_post(730, ch_id, "root post", 1_700_000_000_000)?;
+    state.active_channel_id = Some(ch_id);
+    let _ = state.open_thread(ch_id, root);
+    assert_eq!(state.focus, FocusPane::ThreadComposer);
+    assert!(state.is_thread_composer_focused());
+
+    let backend = TestBackend::new(140, 44);
+    let mut terminal = Terminal::new(backend)?;
+    terminal.draw(|frame| draw(frame, &state))?;
+    let composer_rect = state.layout.get().thread_composer;
+    let prompt_pos = (composer_rect.x + 2, composer_rect.y + 1);
+    let focused_cell = &terminal.backend().buffer()[prompt_pos];
+    assert_eq!(focused_cell.symbol(), "❯");
+    assert_eq!(focused_cell.fg, state.theme.accent);
+
+    state.overlay = Overlay::Help;
+    assert!(!state.is_thread_composer_focused());
+    terminal.draw(|frame| draw(frame, &state))?;
+    let dimmed_cell = &terminal.backend().buffer()[prompt_pos];
+    assert_eq!(dimmed_cell.symbol(), "❯");
+    assert_eq!(dimmed_cell.fg, state.theme.text_muted);
+    assert_ne!(dimmed_cell.fg, state.theme.accent);
+    Ok(())
 }

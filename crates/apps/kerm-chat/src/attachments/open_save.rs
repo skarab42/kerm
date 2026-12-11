@@ -7,7 +7,7 @@ use std::{
     process::{Command, Stdio},
 };
 
-use kerm_chat_api::models::post::{FileInfo, Post};
+use kerm_chat_api::models::post::{FileInfo, Post, PostEmbed};
 use kerm_core::{KermPaths, fs_security::restrict_dir_permissions};
 use rust_i18n::t;
 
@@ -56,33 +56,65 @@ pub(crate) fn post_has_openable(post: &Post) -> bool {
     first_post_file(post).is_some() || extract_post_url(post).is_some()
 }
 
+/// Parsed `OpenGraph` embed metadata extracted from a [`PostEmbed`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ParsedEmbed {
+    /// Non-empty embed title (`data.title`), if present.
+    pub(crate) title: Option<String>,
+    /// Non-empty site name (`data.site_name`), if present.
+    pub(crate) site_name: Option<String>,
+    /// Validated `http(s)://` thumbnail URL (`data.images[0].url`), if present.
+    pub(crate) thumbnail_url: Option<String>,
+    /// Validated `http(s)://` embed page URL (`embed.url`), if present.
+    pub(crate) page_url: Option<String>,
+}
+
+/// Extracts structured fields and validated HTTP(S) URLs from a [`PostEmbed`].
+#[must_use]
+pub(crate) fn parse_embed(embed: &PostEmbed) -> ParsedEmbed {
+    let title = embed
+        .data
+        .get("title")
+        .and_then(serde_json::Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .map(str::to_owned);
+    let site_name = embed
+        .data
+        .get("site_name")
+        .and_then(serde_json::Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .map(str::to_owned);
+    let thumbnail_url = embed
+        .data
+        .get("images")
+        .and_then(serde_json::Value::as_array)
+        .and_then(|arr| arr.first())
+        .and_then(|v| v.get("url"))
+        .and_then(serde_json::Value::as_str)
+        .filter(|u| is_http_url(u))
+        .map(str::to_owned);
+    let page_url = embed.url.clone().filter(|u| is_http_url(u));
+    ParsedEmbed {
+        title,
+        site_name,
+        thumbnail_url,
+        page_url,
+    }
+}
+
 /// Returns `(title, image_url, page_url)` for the first `OpenGraph` embed with a thumbnail image.
 #[must_use]
 pub(crate) fn extract_embed_thumbnail(post: &Post) -> Option<(String, String, Option<String>)> {
     let meta = post.metadata.as_ref()?;
     for embed in &meta.embeds {
-        let Some(img_url) = embed
-            .data
-            .get("images")
-            .and_then(serde_json::Value::as_array)
-            .and_then(|arr| arr.first())
-            .and_then(|v| v.get("url"))
-            .and_then(serde_json::Value::as_str)
-            .filter(|u| is_http_url(u))
-        else {
+        let parsed = parse_embed(embed);
+        let Some(img_url) = parsed.thumbnail_url else {
             continue;
         };
-        let title = embed
-            .data
-            .get("title")
-            .and_then(serde_json::Value::as_str)
-            .filter(|s| !s.trim().is_empty())
-            .map_or_else(
-                || t!("media.embed_fallback_title").into_owned(),
-                str::to_owned,
-            );
-        let page_url = embed.url.clone().filter(|u| is_http_url(u));
-        return Some((title, img_url.to_owned(), page_url));
+        let title = parsed
+            .title
+            .unwrap_or_else(|| t!("media.embed_fallback_title").into_owned());
+        return Some((title, img_url, parsed.page_url));
     }
     None
 }

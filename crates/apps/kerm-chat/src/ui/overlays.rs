@@ -1,13 +1,12 @@
 //! Centered modal overlays (`/help` and `Ctrl+K` Quick Switcher).
 
-use kerm_chat_api::models::channel::ChannelType;
-use kerm_tui::{HelpModalLabels, HelpSection, Theme, ThemePreset};
+use kerm_tui::{HelpModalLabels, HelpSection, Theme, ThemePreset, list_window, render_modal_frame};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, BorderType, Borders, Clear, Padding, Paragraph},
+    widgets::Paragraph,
 };
 use rust_i18n::t;
 
@@ -15,9 +14,87 @@ use super::sidebar::{UnreadBadge, resolve_unread_badge, truncate_to_width};
 use crate::{
     command::COMMAND_SPECS,
     format::sanitize_terminal_text,
-    state::{AppState, ChannelEntry, Overlay, QuickSwitcherState},
+    state::{AppState, ChannelEntry, Overlay, QuickSwitcherState, channel_kind_glyph},
     ui::render_modal_footer,
 };
+
+/// Sub-areas returned by [`render_filterable_modal_shell`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct FilterableModalAreas {
+    pub outer: Rect,
+    pub results: Rect,
+    pub footer: Rect,
+}
+
+/// Display parameters for [`render_filterable_modal_shell`].
+pub(super) struct FilterableModalSpec<'a> {
+    pub size: (u16, u16),
+    pub title: &'a str,
+    pub query: &'a str,
+    pub placeholder: &'a str,
+}
+
+/// Renders a centered rounded filterable modal frame with prompt input and horizontal divider.
+pub(super) fn render_filterable_modal_shell(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    spec: &FilterableModalSpec<'_>,
+    theme: &Theme,
+) -> FilterableModalAreas {
+    let modal = render_modal_frame(frame, area, spec.size, spec.title, theme);
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(1), // filter input
+            Constraint::Length(1), // divider
+            Constraint::Min(3),    // results list
+            Constraint::Length(1), // footer hint
+        ])
+        .split(modal.inner);
+
+    render_filter_input(frame, chunks[0], spec.query, spec.placeholder, theme);
+    kerm_tui::render_horizontal_divider(frame, chunks[1], theme, false);
+
+    FilterableModalAreas {
+        outer: modal.outer,
+        results: chunks[2],
+        footer: chunks[3],
+    }
+}
+
+fn render_filter_input(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    query: &str,
+    placeholder: &str,
+    theme: &Theme,
+) {
+    let prompt = Span::styled(
+        "❯ ",
+        Style::default()
+            .fg(theme.accent)
+            .add_modifier(Modifier::BOLD),
+    );
+    let line = if query.is_empty() {
+        Line::from(vec![
+            prompt,
+            Span::styled(
+                placeholder.to_owned(),
+                Style::default().fg(theme.text_muted),
+            ),
+        ])
+    } else {
+        Line::from(vec![
+            prompt,
+            Span::styled(
+                sanitize_terminal_text(query),
+                Style::default().fg(theme.text),
+            ),
+            Span::styled("█", Style::default().fg(theme.accent)),
+        ])
+    };
+    frame.render_widget(Paragraph::new(line), area);
+}
 
 /// Renders the active modal overlay (if any) centered over `area`.
 pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
@@ -72,7 +149,7 @@ fn render_help_modal(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     );
     let mut regions = state.layout.get();
     regions.overlay_modal = layout.modal;
-    regions.help_max_scroll = layout.max_scroll;
+    regions.overlay_max_scroll = layout.max_scroll;
     regions.modal_cancel_btn = layout.cancel_btn.unwrap_or_default();
     state.layout.set(regions);
 }
@@ -97,9 +174,9 @@ fn help_command_rows() -> Vec<(String, String)> {
         .iter()
         .map(|spec| {
             let desc = if spec.name == "theme" {
-                t!(spec.help_key, available = available.as_str())
+                t!(spec.description_key, available = available.as_str())
             } else {
-                t!(spec.help_key)
+                t!(spec.description_key)
             };
             (spec.usage.to_owned(), desc.into_owned())
         })
@@ -112,82 +189,34 @@ fn render_quick_switcher(
     state: &AppState,
     sw: &QuickSwitcherState,
 ) {
-    let modal = centered_rect(area, 58, 16);
-    let mut regions = state.layout.get();
-    regions.overlay_modal = modal;
-    state.layout.set(regions);
-    frame.render_widget(Clear, modal);
-
-    let title = format!(" {} ", t!("switcher.title"));
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(state.theme.border_style(true))
-        .padding(Padding::new(1, 1, 0, 0))
-        .title(Span::styled(title, state.theme.title_style(true)));
-    let inner = block.inner(modal);
-    frame.render_widget(block, modal);
-
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(1), // filter input
-            Constraint::Length(1), // divider
-            Constraint::Min(3),    // results list
-            Constraint::Length(1), // footer hint
-        ])
-        .split(inner);
-
-    render_switcher_input(frame, chunks[0], &sw.query, &state.theme);
-    let rule = "─".repeat(usize::from(chunks[1].width));
-    frame.render_widget(
-        Paragraph::new(Line::from(Span::styled(
-            rule,
-            Style::default().fg(state.theme.divider),
-        ))),
-        chunks[1],
+    let title = t!("switcher.title");
+    let placeholder = t!("switcher.placeholder");
+    let modal = render_filterable_modal_shell(
+        frame,
+        area,
+        &FilterableModalSpec {
+            size: (58, 16),
+            title: &title,
+            query: &sw.query,
+            placeholder: &placeholder,
+        },
+        &state.theme,
     );
-    render_switcher_results(frame, chunks[2], state, sw);
+    let mut regions = state.layout.get();
+    regions.overlay_modal = modal.outer;
+    state.layout.set(regions);
+
+    render_switcher_results(frame, modal.results, state, sw);
 
     let nav = t!("help.nav");
     let open = t!("help.open");
     let cancel = t!("switcher.cancel");
     render_modal_footer(
         frame,
-        chunks[3],
+        modal.footer,
         &[("↑/↓", &nav), ("↵", &open), ("Esc", &cancel)],
         state,
     );
-}
-
-fn render_switcher_input(frame: &mut Frame<'_>, area: Rect, query: &str, theme: &Theme) {
-    let line = if query.is_empty() {
-        Line::from(vec![
-            Span::styled(
-                "❯ ",
-                Style::default()
-                    .fg(theme.accent)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(
-                t!("switcher.placeholder").into_owned(),
-                Style::default().fg(theme.text_muted),
-            ),
-        ])
-    } else {
-        let safe = sanitize_terminal_text(query);
-        Line::from(vec![
-            Span::styled(
-                "❯ ",
-                Style::default()
-                    .fg(theme.accent)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(safe, Style::default().fg(theme.text)),
-            Span::styled("█", Style::default().fg(theme.accent)),
-        ])
-    };
-    frame.render_widget(Paragraph::new(line), area);
 }
 
 fn render_switcher_results(
@@ -206,18 +235,12 @@ fn render_switcher_results(
         return;
     }
 
-    let visible = usize::from(area.height).max(1);
     let selected = sw.selected.min(entries.len().saturating_sub(1));
-    let start = if selected >= visible {
-        selected + 1 - visible
-    } else {
-        0
-    };
+    let (start, end) = list_window(selected, entries.len(), usize::from(area.height));
     let mut regions = state.layout.get();
-    regions.switcher_list = area;
-    regions.switcher_offset = start;
+    regions.overlay_list = area;
+    regions.overlay_list_offset = start;
     state.layout.set(regions);
-    let end = (start + visible).min(entries.len());
 
     let width = usize::from(area.width);
     let lines: Vec<Line<'static>> = entries[start..end]
@@ -237,11 +260,7 @@ fn switcher_row_line(
     width: usize,
     theme: &Theme,
 ) -> Line<'static> {
-    let prefix = match entry.channel.kind {
-        ChannelType::Public => "# ",
-        ChannelType::Private => "🔒 ",
-        ChannelType::Direct | ChannelType::Group => "@ ",
-    };
+    let glyph = channel_kind_glyph(entry.channel.kind);
     let badge_span = resolve_unread_badge(entry).map(|badge| build_switcher_badge(badge, theme));
     let base_style = if selected {
         theme.selection_style().add_modifier(Modifier::BOLD)
@@ -252,14 +271,15 @@ fn switcher_row_line(
     };
     let marker = if selected { "▸ " } else { "  " };
     let reserved = Span::raw(marker).width()
-        + Span::raw(prefix).width()
+        + Span::raw(glyph).width()
+        + 1
         + badge_span.as_ref().map_or(0, |s| 1 + s.width());
     let label = truncate_to_width(
         &sanitize_terminal_text(&entry.label),
         width.saturating_sub(reserved),
     );
 
-    let mut spans = vec![Span::styled(format!("{marker}{prefix}{label}"), base_style)];
+    let mut spans = vec![Span::styled(format!("{marker}{glyph} {label}"), base_style)];
     if let Some(span) = badge_span {
         spans.push(Span::raw(" "));
         spans.push(span);

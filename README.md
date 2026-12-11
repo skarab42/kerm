@@ -102,6 +102,23 @@ nix profile install .#kerm-chat .#kerm-meet
 
 `nix flake check` runs the repo verification gates (rustfmt, clippy, tests, `cargo-deny` bans/licenses/sources) as flake checks, and `nix develop` opens a dev shell with the pinned nightly toolchain, `cargo-deny`, and all native dependencies preconfigured.
 
+## Development & Pre-commit Hooks
+
+Git hooks are not installed automatically on `git clone`. This repository uses [`prek`](https://github.com/j178/prek) (Rust-native `pre-commit` runner) with [`.pre-commit-config.yaml`](.pre-commit-config.yaml) to enforce formatting, Clippy, and DRY duplication gates (`cargo-dry4rust` AST baseline + `jscpd` token clones) before every commit:
+
+```powershell
+# Install tools once (Node.js / npx is also used for jscpd)
+cargo install prek cargo-dry4rust --locked
+
+# Activate the Git pre-commit hook in this clone
+prek install
+
+# Optional: run all hooks manually across the repository
+prek run --all-files
+```
+
+The same `cargo-dry4rust` (`.dry4rust-baseline.json`) and `jscpd` (`.jscpd.json`) checks run automatically in CI (`.github/workflows/ci.yml`).
+
 ## License
 
 Dual-licensed under MIT OR Apache-2.0.

@@ -5,7 +5,10 @@ use kerm_chat_api::models::{channel::Channel, server::Server, user::User};
 use kerm_tui::ThemePreset;
 use uuid::Uuid;
 
-use super::{Action, Effect, reduce};
+use super::{
+    Action, ClipboardTarget, Effect, MediaAction, MediaEffect, PostAction, PostEffect, QueryEffect,
+    SessionEffect, StatusEffect, ThreadAction, WorkspaceAction, reduce,
+};
 use crate::state::{AppState, BannerKind, FocusPane, Overlay, PaginationState, Screen};
 
 fn type_and_enter(state: &mut AppState, text: &str) -> Vec<Effect> {
@@ -100,11 +103,11 @@ fn onboarding_paste_and_enter_emits_connect_effect() -> Result<(), kerm_chat_api
     let expected_token = kerm_chat_api::BearerToken::parse("ik_test_token_123")?;
     assert_eq!(
         effects,
-        vec![Effect::ConnectWithToken {
+        vec![Effect::Session(SessionEffect::ConnectWithToken {
             token: expected_token,
             save_token: true,
             generation: state.workspace_generation,
-        }]
+        })]
     );
     assert!(matches!(state.screen, Screen::Onboarding(ref s) if s.verifying));
     Ok(())
@@ -145,11 +148,11 @@ fn onboarding_and_connect_effect_redact_debug_tokens() -> Result<(), kerm_chat_a
     assert!(!onboarding_dbg.contains("super_secret_ik_token"));
     assert!(onboarding_dbg.contains("REDACTED"));
 
-    let effect = Effect::ConnectWithToken {
+    let effect = Effect::Session(SessionEffect::ConnectWithToken {
         token: kerm_chat_api::BearerToken::parse("super_secret_ik_token")?,
         save_token: true,
         generation: 1,
-    };
+    });
     let effect_dbg = format!("{effect:?}");
     assert!(!effect_dbg.contains("super_secret_ik_token"));
     assert!(effect_dbg.contains("REDACTED"));
@@ -168,12 +171,12 @@ fn stale_post_list_and_stale_channel_error_are_ignored() {
     let generation = state.workspace_generation;
     reduce(
         &mut state,
-        Action::ApiError {
+        Action::Workspace(WorkspaceAction::ApiError {
             generation,
             channel_id: Some(ch_a),
             request_id: Some(current_req),
             message: "stale error".to_owned(),
-        },
+        }),
     );
     assert_eq!(state.load_status, crate::state::LoadStatus::LoadingMessages);
     assert!(state.banner.is_none());
@@ -188,13 +191,13 @@ fn stale_post_list_and_stale_channel_error_are_ignored() {
     };
     reduce(
         &mut state,
-        Action::ChannelPostsLoaded {
+        Action::Post(PostAction::ChannelLoaded {
             channel_id: ch_b,
             request_id: current_req.wrapping_sub(1),
             posts: stale_list,
             users: Vec::new(),
             reset_scroll: true,
-        },
+        }),
     );
     assert_eq!(state.load_status, crate::state::LoadStatus::LoadingMessages);
 }
@@ -220,7 +223,7 @@ fn sidebar_selection_survives_dm_reordering_on_channels_refreshed()
     let gen_id = state.workspace_generation;
     reduce(
         &mut state,
-        Action::ChannelsRefreshed {
+        Action::Workspace(WorkspaceAction::ChannelsRefreshed {
             generation: gen_id,
             snapshot: Box::new(crate::loader::ChannelsRefreshSnapshot {
                 channels: vec![ch1_bumped, ch2],
@@ -230,7 +233,7 @@ fn sidebar_selection_survives_dm_reordering_on_channels_refreshed()
                 statuses: std::collections::HashMap::new(),
                 unread_threads: Vec::new(),
             }),
-        },
+        }),
     );
     assert_eq!(state.selected_channel_id(), Some(ch1_id));
     Ok(())
@@ -245,23 +248,23 @@ fn auth_failed_from_chat_emits_stop_realtime_and_rollback_clears_receipt() {
 
     reduce(
         &mut state,
-        Action::MarkViewedFailed {
+        Action::Workspace(WorkspaceAction::MarkViewedFailed {
             channel_id: ch,
             post_id,
-        },
+        }),
     );
     assert!(!state.last_viewed_post.contains_key(&ch));
 
     let generation = state.workspace_generation;
     let effects = reduce(
         &mut state,
-        Action::AuthFailed {
+        Action::Workspace(WorkspaceAction::AuthFailed {
             generation,
             reason: "expired".to_owned(),
             env_path_display: "/tmp/.env".to_owned(),
-        },
+        }),
     );
-    assert_eq!(effects, vec![Effect::StopRealtime]);
+    assert_eq!(effects, vec![Effect::Session(SessionEffect::StopRealtime)]);
     assert!(matches!(state.screen, Screen::Onboarding(_)));
 }
 
@@ -272,26 +275,25 @@ fn slash_commands_join_msg_me_theme_ws_clear_help_quit_and_escape()
 
     let effects = type_and_enter(&mut state, "/join #dev");
     assert_eq!(state.active_channel_id, Some(dev_id));
-    assert!(effects.iter().any(
-        |e| matches!(e, Effect::LoadChannelPosts { channel_id, .. } if *channel_id == dev_id)
-    ));
+    let loaded = |e: &Effect| matches!(e, Effect::Query(QueryEffect::LoadChannelPosts(p)) if p.channel_id == dev_id);
+    assert!(effects.iter().any(loaded));
 
     let effects = type_and_enter(&mut state, "/msg @alice hello there");
     assert_eq!(state.active_channel_id, Some(dm_id));
-    assert!(effects.iter().any(|e| matches!(e, Effect::SendMessage { channel_id, message, .. } if *channel_id == dm_id && message == "hello there")));
+    assert!(effects.iter().any(|e| matches!(e, Effect::Post(PostEffect::SendMessage { channel_id, message, .. }) if *channel_id == dm_id && message == "hello there")));
 
     let effects = type_and_enter(&mut state, "/me waves");
     assert!(
         effects
             .iter()
-            .any(|e| matches!(e, Effect::SendMessage { message, .. } if message == "_waves_"))
+            .any(|e| matches!(e, Effect::Post(PostEffect::SendMessage { message, .. }) if message == "_waves_"))
     );
 
     let effects = type_and_enter(&mut state, "//notacommand");
     assert!(
         effects
             .iter()
-            .any(|e| matches!(e, Effect::SendMessage { message, .. } if message == "/notacommand"))
+            .any(|e| matches!(e, Effect::Post(PostEffect::SendMessage { message, .. }) if message == "/notacommand"))
     );
 
     let effects = type_and_enter(&mut state, "/unknowncmd");
@@ -303,16 +305,18 @@ fn slash_commands_join_msg_me_theme_ws_clear_help_quit_and_escape()
 
     let effects = type_and_enter(&mut state, "/theme tokyo");
     assert_eq!(state.theme_preset, ThemePreset::Tokyo);
-    assert!(effects.contains(&Effect::SaveTheme(ThemePreset::Tokyo)));
+    assert!(effects.contains(&Effect::Session(SessionEffect::SaveTheme(
+        ThemePreset::Tokyo
+    ))));
     assert!(
         effects
             .iter()
-            .any(|e| matches!(e, Effect::SaveCommandHistory(_)))
+            .any(|e| matches!(e, Effect::Session(SessionEffect::SaveCommandHistory(_))))
     );
 
     let effects = type_and_enter(&mut state, "/ws beta");
     assert!(effects.iter().any(
-        |e| matches!(e, Effect::SwitchWorkspace { subdomain, .. } if subdomain.as_str() == "beta")
+        |e| matches!(e, Effect::Session(SessionEffect::SwitchWorkspace { subdomain, .. }) if subdomain.as_str() == "beta")
     ));
 
     type_and_enter(&mut state, "/help");
@@ -353,7 +357,7 @@ fn quick_switcher_filters_and_jumps_to_channel() -> Result<(), Box<dyn std::erro
     assert_eq!(state.focus, FocusPane::Composer);
     assert_eq!(state.active_channel_id, Some(dev_id));
     assert!(effects.iter().any(
-        |e| matches!(e, Effect::LoadChannelPosts { channel_id, .. } if *channel_id == dev_id)
+        |e| matches!(e, Effect::Query(QueryEffect::LoadChannelPosts(p)) if p.channel_id == dev_id)
     ));
     Ok(())
 }
@@ -471,19 +475,19 @@ fn upward_scroll_prefetches_older_posts_preserves_scroll_and_handles_end()
     )?;
     reduce(
         &mut state,
-        Action::ChannelPostsLoaded {
+        Action::Post(PostAction::ChannelLoaded {
             channel_id: gen_id,
             request_id: req_id,
             posts: initial,
             users: Vec::new(),
             reset_scroll: true,
-        },
+        }),
     );
     assert_eq!(state.pagination, PaginationState::HasMore);
 
     state.focus = FocusPane::Messages;
-    state.last_max_scroll.set(20);
-    state.scroll_from_bottom = 10;
+    state.stream.last_max_scroll.set(20);
+    state.stream.scroll_from_bottom = 10;
 
     let page_up = KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE);
     let effects = reduce(&mut state, Action::Key(page_up));
@@ -491,26 +495,26 @@ fn upward_scroll_prefetches_older_posts_preserves_scroll_and_handles_end()
     assert_eq!(state.pagination, PaginationState::Loading);
     assert!(matches!(
         effects.as_slice(),
-        [Effect::LoadOlderPosts { channel_id, before, request_id, .. }]
-            if *channel_id == gen_id && *before == Uuid::from_u128(199) && *request_id == older_req
+        [Effect::Query(QueryEffect::LoadOlderPosts(p))]
+            if p.channel_id == gen_id && p.before == Uuid::from_u128(199) && p.request_id == older_req
     ));
     assert_eq!(reduce(&mut state, Action::Key(page_up)), []);
 
     let older_page = make_post_list(gen_id, &[(198, 1800), (197, 1700)], None, true)?;
     reduce(
         &mut state,
-        Action::OlderPostsLoaded {
+        Action::Post(PostAction::OlderLoaded {
             channel_id: gen_id,
             request_id: older_req,
             posts: older_page,
             users: Vec::new(),
-        },
+        }),
     );
     assert_eq!(state.pagination, PaginationState::Exhausted);
     assert!(state.has_limitation);
-    assert_eq!(state.scroll_from_bottom, 20);
-    assert_eq!(state.posts.len(), 4);
-    assert_eq!(state.posts[0].id, Uuid::from_u128(197));
+    assert_eq!(state.stream.scroll_from_bottom, 20);
+    assert_eq!(state.stream.posts.len(), 4);
+    assert_eq!(state.stream.posts[0].id, Uuid::from_u128(197));
     Ok(())
 }
 
@@ -561,19 +565,21 @@ fn reconnect_to_connected_triggers_resync_without_initial_connect_churn()
     assert!(
         effects
             .iter()
-            .any(|e| matches!(e, Effect::RefreshChannels { .. }))
+            .any(|e| matches!(e, Effect::Query(QueryEffect::RefreshChannels { .. })))
     );
     assert!(
         effects
             .iter()
-            .any(|e| matches!(e, Effect::RefreshStatuses { .. }))
+            .any(|e| matches!(e, Effect::Query(QueryEffect::RefreshStatuses { .. })))
     );
     assert!(
         effects
             .iter()
-            .any(|e| matches!(e, Effect::WatchChannel { channel_id, .. } if *channel_id == gen_id))
+            .any(|e| matches!(e, Effect::Session(SessionEffect::WatchChannel { channel_id, .. }) if *channel_id == gen_id))
     );
-    assert!(effects.iter().any(|e| matches!(e, Effect::LoadChannelPosts { channel_id, reset_scroll: false, .. } if *channel_id == gen_id)));
+    assert!(effects.iter().any(
+        |e| matches!(e, Effect::Query(QueryEffect::LoadChannelPosts(p)) if p.channel_id == gen_id && !p.reset_scroll)
+    ));
     Ok(())
 }
 
@@ -591,8 +597,8 @@ fn mouse_click_focuses_panes_opens_sidebar_channel_and_dismisses_modal()
         messages: Rect::new(29, 0, 50, 16),
         composer: Rect::new(29, 17, 50, 3),
         overlay_modal: Rect::new(10, 4, 60, 14),
-        switcher_list: Rect::new(12, 7, 56, 8),
-        switcher_offset: 0,
+        overlay_list: Rect::new(12, 7, 56, 8),
+        overlay_list_offset: 0,
         ..crate::state::LayoutRegions::default()
     });
 
@@ -614,7 +620,7 @@ fn mouse_click_focuses_panes_opens_sidebar_channel_and_dismisses_modal()
     assert_eq!(state.focus, FocusPane::Composer);
 
     // Mouse wheel over messages scrolls without stealing Composer focus
-    state.last_max_scroll.set(20);
+    state.stream.last_max_scroll.set(20);
     reduce(
         &mut state,
         Action::Mouse(MouseEvent {
@@ -625,7 +631,7 @@ fn mouse_click_focuses_panes_opens_sidebar_channel_and_dismisses_modal()
         }),
     );
     assert_eq!(state.focus, FocusPane::Composer);
-    assert_eq!(state.scroll_from_bottom, 3);
+    assert_eq!(state.stream.scroll_from_bottom, 3);
 
     // Click on Dev Ops row in sidebar opens it and focuses Composer
     // Row 0 = CHANNELS header, Row 1 = Dev Ops, Row 2 = General
@@ -633,7 +639,7 @@ fn mouse_click_focuses_panes_opens_sidebar_channel_and_dismisses_modal()
     assert_eq!(state.active_channel_id, Some(dev_id));
     assert_eq!(state.focus, FocusPane::Composer);
     assert!(effects.iter().any(
-        |e| matches!(e, Effect::LoadChannelPosts { channel_id, .. } if *channel_id == dev_id)
+        |e| matches!(e, Effect::Query(QueryEffect::LoadChannelPosts(p)) if p.channel_id == dev_id)
     ));
 
     // Click outside Help modal closes it
@@ -670,7 +676,7 @@ fn theme_picker_previews_live_reverts_on_cancel_and_persists_on_apply()
     assert!(
         effects
             .iter()
-            .all(|e| matches!(e, Effect::SaveCommandHistory(_)))
+            .all(|e| matches!(e, Effect::Session(SessionEffect::SaveCommandHistory(_))))
     );
     assert!(matches!(state.overlay, Overlay::ThemePicker(_)));
 
@@ -694,7 +700,7 @@ fn theme_picker_previews_live_reverts_on_cancel_and_persists_on_apply()
     type_and_enter(&mut state, "/theme");
     state.layout.set(crate::state::LayoutRegions {
         overlay_modal: Rect::new(15, 6, 50, 10),
-        theme_list: Rect::new(18, 8, 44, 3),
+        overlay_list: Rect::new(18, 8, 44, 3),
         ..crate::state::LayoutRegions::default()
     });
     let effects = reduce(
@@ -708,7 +714,12 @@ fn theme_picker_previews_live_reverts_on_cancel_and_persists_on_apply()
     );
     assert_eq!(state.overlay, Overlay::None);
     assert_eq!(state.theme_preset, ThemePreset::Laurent);
-    assert_eq!(effects, vec![Effect::SaveTheme(ThemePreset::Laurent)]);
+    assert_eq!(
+        effects,
+        vec![Effect::Session(SessionEffect::SaveTheme(
+            ThemePreset::Laurent
+        ))]
+    );
     Ok(())
 }
 
@@ -724,14 +735,14 @@ fn status_command_and_picker_emit_update_status_and_apply_response()
     let effects = type_and_enter(&mut state, "/status dnd");
     assert!(effects.iter().any(|e| matches!(
         e,
-        Effect::UpdateStatus { user_id, status: PresenceState::Dnd, .. } if *user_id == me_id
+        Effect::Status(StatusEffect::Update { user_id, status: PresenceState::Dnd, .. }) if *user_id == me_id
     )));
 
     // Action::StatusUpdated stores status and sets info banner
     let generation = state.workspace_generation;
     reduce(
         &mut state,
-        Action::StatusUpdated {
+        Action::Workspace(WorkspaceAction::StatusUpdated {
             generation,
             status: UserStatus {
                 user_id: me_id,
@@ -739,7 +750,7 @@ fn status_command_and_picker_emit_update_status_and_apply_response()
                 manual: true,
                 last_activity_at: None,
             },
-        },
+        }),
     );
     assert_eq!(state.statuses.get(&me_id), Some(&PresenceState::Dnd));
 
@@ -748,7 +759,7 @@ fn status_command_and_picker_emit_update_status_and_apply_response()
     assert!(
         open_effects
             .iter()
-            .all(|e| matches!(e, Effect::SaveCommandHistory(_)))
+            .all(|e| matches!(e, Effect::Session(SessionEffect::SaveCommandHistory(_))))
     );
     assert!(matches!(state.overlay, Overlay::StatusPicker(_)));
     reduce(
@@ -762,10 +773,10 @@ fn status_command_and_picker_emit_update_status_and_apply_response()
     assert_eq!(state.overlay, Overlay::None);
     assert!(matches!(
         effects.as_slice(),
-        [Effect::UpdateStatus {
+        [Effect::Status(StatusEffect::Update {
             status: PresenceState::Offline,
             ..
-        }]
+        })]
     ));
     Ok(())
 }
@@ -778,53 +789,48 @@ fn msg_command_post_sent_before_channel_load_does_not_stick_loading_messages()
     let req_id = effects
         .iter()
         .find_map(|e| match e {
-            Effect::LoadChannelPosts { request_id, .. } => Some(*request_id),
+            Effect::Query(QueryEffect::LoadChannelPosts(p)) => Some(p.request_id),
             _ => None,
         })
         .ok_or("missing LoadChannelPosts")?;
     let dm_id = state.active_channel_id.ok_or("missing active channel")?;
 
     let sent_post: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
-        "id": Uuid::from_u128(500),
-        "channel_id": dm_id,
-        "user_id": Uuid::from_u128(10),
-        "message": "hello",
-        "create_at": 2_000_u64,
+        "id": Uuid::from_u128(500), "channel_id": dm_id, "user_id": Uuid::from_u128(10),
+        "message": "hello", "create_at": 2_000_u64,
     }))?;
-    reduce(&mut state, Action::PostSent(Box::new(sent_post.clone())));
-
     let history_post: kerm_chat_api::models::post::Post =
         serde_json::from_value(serde_json::json!({
-            "id": Uuid::from_u128(499),
-            "channel_id": dm_id,
-            "user_id": Uuid::from_u128(20),
-            "message": "earlier",
-            "create_at": 1_000_u64,
+            "id": Uuid::from_u128(499), "channel_id": dm_id, "user_id": Uuid::from_u128(20),
+            "message": "earlier", "create_at": 1_000_u64,
         }))?;
-    let mut posts_map = std::collections::BTreeMap::new();
-    posts_map.insert(history_post.id, history_post.clone());
     reduce(
         &mut state,
-        Action::ChannelPostsLoaded {
+        Action::Post(PostAction::Sent(Box::new(sent_post.clone()))),
+    );
+    let posts = kerm_chat_api::models::post::PostList {
+        order: vec![history_post.id],
+        posts: std::collections::BTreeMap::from([(history_post.id, history_post.clone())]),
+        next_post_id: None,
+        prev_post_id: None,
+        has_next: false,
+        has_limitation: false,
+    };
+    reduce(
+        &mut state,
+        Action::Post(PostAction::ChannelLoaded {
             channel_id: dm_id,
             request_id: req_id,
-            posts: kerm_chat_api::models::post::PostList {
-                order: vec![history_post.id],
-                posts: posts_map,
-                next_post_id: None,
-                prev_post_id: None,
-                has_next: false,
-                has_limitation: false,
-            },
+            posts,
             users: Vec::new(),
             reset_scroll: true,
-        },
+        }),
     );
 
     assert_eq!(state.load_status, crate::state::LoadStatus::Ready);
-    assert_eq!(state.posts.len(), 2);
-    assert_eq!(state.posts[0].id, history_post.id);
-    assert_eq!(state.posts[1].id, sent_post.id);
+    assert_eq!(state.stream.posts.len(), 2);
+    assert_eq!(state.stream.posts[0].id, history_post.id);
+    assert_eq!(state.stream.posts[1].id, sent_post.id);
     Ok(())
 }
 
@@ -842,7 +848,7 @@ fn workspace_generation_fences_stale_refreshes_and_zero_channel_workspace_resets
     let new_gen = effects
         .iter()
         .find_map(|e| match e {
-            Effect::SwitchWorkspace { generation, .. } => Some(*generation),
+            Effect::Session(SessionEffect::SwitchWorkspace { generation, .. }) => Some(*generation),
             _ => None,
         })
         .ok_or("missing SwitchWorkspace")?;
@@ -851,14 +857,14 @@ fn workspace_generation_fences_stale_refreshes_and_zero_channel_workspace_resets
     let servers = state.servers.clone();
     reduce(
         &mut state,
-        Action::WorkspaceLoaded {
+        Action::Workspace(WorkspaceAction::Loaded {
             generation: new_gen,
             snapshot: Box::new(empty_workspace_snapshot(servers, 1)?),
-        },
+        }),
     );
 
     assert!(state.active_channel_id.is_none());
-    assert!(state.posts.is_empty());
+    assert!(state.stream.posts.is_empty());
     assert!(state.typing_users.is_empty());
     assert_eq!(
         state.connection_state,
@@ -870,7 +876,7 @@ fn workspace_generation_fences_stale_refreshes_and_zero_channel_workspace_resets
     )?;
     reduce(
         &mut state,
-        Action::ChannelsRefreshed {
+        Action::Workspace(WorkspaceAction::ChannelsRefreshed {
             generation: old_gen,
             snapshot: Box::new(crate::loader::ChannelsRefreshSnapshot {
                 channels: vec![stale_ch],
@@ -880,7 +886,7 @@ fn workspace_generation_fences_stale_refreshes_and_zero_channel_workspace_resets
                 statuses: std::collections::HashMap::new(),
                 unread_threads: Vec::new(),
             }),
-        },
+        }),
     );
     assert!(state.channels.is_empty());
     Ok(())
@@ -924,7 +930,7 @@ fn realtime_refresh_removes_deleted_posts_while_preserving_older_history()
         "id": Uuid::from_u128(3), "channel_id": ch_id, "user_id": Uuid::from_u128(10),
         "message": "deleted", "create_at": 300_u64,
     }))?;
-    state.posts = vec![p_old.clone(), p_keep.clone(), p_del];
+    state.stream.posts = vec![p_old.clone(), p_keep.clone(), p_del];
 
     let req = state.next_posts_request_id();
     let mut posts_map = std::collections::BTreeMap::new();
@@ -932,7 +938,7 @@ fn realtime_refresh_removes_deleted_posts_while_preserving_older_history()
     // Full-window refresh (with prev_post_id so older post p_old is outside the window)
     reduce(
         &mut state,
-        Action::ChannelPostsLoaded {
+        Action::Post(PostAction::ChannelLoaded {
             channel_id: ch_id,
             request_id: req,
             posts: kerm_chat_api::models::post::PostList {
@@ -945,10 +951,10 @@ fn realtime_refresh_removes_deleted_posts_while_preserving_older_history()
             },
             users: Vec::new(),
             reset_scroll: false,
-        },
+        }),
     );
 
-    let ids: Vec<Uuid> = state.posts.iter().map(|p| p.id).collect();
+    let ids: Vec<Uuid> = state.stream.posts.iter().map(|p| p.id).collect();
     assert_eq!(ids, vec![p_old.id, p_keep.id]);
     Ok(())
 }
@@ -973,13 +979,13 @@ fn multiline_history_recall_preserves_draft_and_clamped_scroll_moves_immediately
 
     // Clamped downward full-page scroll after terminal widening
     state.focus = FocusPane::Messages;
-    state.scroll_from_bottom = 80;
-    state.last_max_scroll.set(30);
+    state.stream.scroll_from_bottom = 80;
+    state.stream.last_max_scroll.set(30);
     reduce(
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::PageDown, KeyModifiers::NONE)),
     );
-    assert_eq!(state.scroll_from_bottom, 20);
+    assert_eq!(state.stream.scroll_from_bottom, 20);
 
     // Pressing 'q' in Sidebar must NOT quit
     state.focus = FocusPane::Sidebar;
@@ -1012,13 +1018,15 @@ fn realtime_channel_extraction_filters_double_encoded_posts()
     assert!(
         !other_effects
             .iter()
-            .any(|e| matches!(e, Effect::LoadChannelPosts { .. }))
+            .any(|e| matches!(e, Effect::Query(QueryEffect::LoadChannelPosts(_))))
     );
 
     let active_effects = reduce(&mut state, domain_post(active_ch));
-    assert!(active_effects.iter().any(
-        |e| matches!(e, Effect::LoadChannelPosts { channel_id, .. } if *channel_id == active_ch)
-    ));
+    assert!(
+        active_effects
+            .iter()
+            .any(|e| matches!(e, Effect::Query(QueryEffect::LoadChannelPosts(p)) if p.channel_id == active_ch))
+    );
     Ok(())
 }
 
@@ -1032,21 +1040,21 @@ fn older_posts_failed_restores_has_more_and_ignores_stale_request_id()
 
     reduce(
         &mut state,
-        Action::OlderPostsFailed {
+        Action::Post(PostAction::OlderFailed {
             channel_id: active_ch,
             request_id: older_req.wrapping_sub(1),
             message: "stale".to_owned(),
-        },
+        }),
     );
     assert_eq!(state.pagination, PaginationState::Loading);
 
     reduce(
         &mut state,
-        Action::OlderPostsFailed {
+        Action::Post(PostAction::OlderFailed {
             channel_id: active_ch,
             request_id: older_req,
             message: "network error".to_owned(),
-        },
+        }),
     );
     assert_eq!(state.pagination, PaginationState::HasMore);
     Ok(())
@@ -1068,7 +1076,7 @@ fn typing_suppression_and_read_receipt_gating_work_as_expected()
     assert!(
         reduce(&mut state, key('h'))
             .iter()
-            .any(|e| matches!(e, Effect::SendTyping { .. }))
+            .any(|e| matches!(e, Effect::Session(SessionEffect::SendTyping { .. })))
     );
     assert_eq!(reduce(&mut state, key('i')), Vec::new());
 
@@ -1076,21 +1084,27 @@ fn typing_suppression_and_read_receipt_gating_work_as_expected()
         "id": Uuid::from_u128(901), "channel_id": active_ch, "user_id": Uuid::from_u128(10),
         "message": "ping", "create_at": 500_u64,
     }))?;
-    state.scroll_from_bottom = 5;
+    state.stream.scroll_from_bottom = 5;
     assert_eq!(
-        reduce(&mut state, Action::PostSent(Box::new(post.clone()))),
+        reduce(
+            &mut state,
+            Action::Post(PostAction::Sent(Box::new(post.clone())))
+        ),
         Vec::new()
     );
 
-    state.scroll_from_bottom = 0;
-    let receipt = reduce(&mut state, Action::PostSent(Box::new(post.clone())));
+    state.stream.scroll_from_bottom = 0;
+    let receipt = reduce(
+        &mut state,
+        Action::Post(PostAction::Sent(Box::new(post.clone()))),
+    );
     assert!(
         receipt
             .iter()
-            .any(|e| matches!(e, Effect::MarkChannelViewed { post_id, .. } if *post_id == post.id))
+            .any(|e| matches!(e, Effect::Post(PostEffect::MarkChannelViewed { post_id, .. }) if *post_id == post.id))
     );
     assert_eq!(
-        reduce(&mut state, Action::PostSent(Box::new(post))),
+        reduce(&mut state, Action::Post(PostAction::Sent(Box::new(post)))),
         Vec::new()
     );
     Ok(())
@@ -1137,7 +1151,7 @@ fn workspace_picker_and_ghost_completion_keys_work() -> Result<(), Box<dyn std::
     );
     assert_eq!(state.overlay, Overlay::None);
     assert!(effects.iter().any(
-        |e| matches!(e, Effect::SwitchWorkspace { subdomain, .. } if subdomain.as_str() == "beta")
+        |e| matches!(e, Effect::Session(SessionEffect::SwitchWorkspace { subdomain, .. }) if subdomain.as_str() == "beta")
     ));
     Ok(())
 }
@@ -1151,13 +1165,13 @@ fn messages_pane_selects_posts_and_scrolls_full_page() -> Result<(), Box<dyn std
     let req = state.posts_request_id;
     reduce(
         &mut state,
-        Action::ChannelPostsLoaded {
+        Action::Post(PostAction::ChannelLoaded {
             channel_id: gen_id,
             request_id: req,
             posts: page,
             users: Vec::new(),
             reset_scroll: true,
-        },
+        }),
     );
 
     state.focus = FocusPane::Messages;
@@ -1165,25 +1179,25 @@ fn messages_pane_selects_posts_and_scrolls_full_page() -> Result<(), Box<dyn std
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE)),
     );
-    assert_eq!(state.selected_post_id, Some(p2));
+    assert_eq!(state.stream.selected_post_id, Some(p2));
     reduce(
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE)),
     );
-    assert_eq!(state.selected_post_id, Some(p1));
+    assert_eq!(state.stream.selected_post_id, Some(p1));
     reduce(
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)),
     );
-    assert_eq!(state.selected_post_id, Some(p2));
+    assert_eq!(state.stream.selected_post_id, Some(p2));
     reduce(
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
     );
-    assert_eq!(state.selected_post_id, None);
+    assert_eq!(state.stream.selected_post_id, None);
 
     // Full-page PageUp uses viewport height minus 2 lines of context overlap
-    state.last_max_scroll.set(40);
+    state.stream.last_max_scroll.set(40);
     state.layout.set(crate::state::LayoutRegions {
         messages_stream: ratatui::layout::Rect::new(29, 2, 51, 16),
         ..crate::state::LayoutRegions::default()
@@ -1192,7 +1206,7 @@ fn messages_pane_selects_posts_and_scrolls_full_page() -> Result<(), Box<dyn std
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE)),
     );
-    assert_eq!(state.scroll_from_bottom, 14);
+    assert_eq!(state.stream.scroll_from_bottom, 14);
     Ok(())
 }
 
@@ -1208,10 +1222,10 @@ fn edit_own_post_via_ctrl_e_and_guard_non_owners() -> Result<(), Box<dyn std::er
         "id": Uuid::from_u128(702), "channel_id": gen_id, "user_id": Uuid::from_u128(999),
         "message": "someone else", "create_at": 2_000_u64,
     }))?;
-    state.posts = vec![own.clone(), other.clone()];
+    state.stream.posts = vec![own.clone(), other.clone()];
 
     state.focus = FocusPane::Messages;
-    state.selected_post_id = Some(other.id);
+    state.stream.selected_post_id = Some(other.id);
     reduce(
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::NONE)),
@@ -1236,7 +1250,7 @@ fn edit_own_post_via_ctrl_e_and_guard_non_owners() -> Result<(), Box<dyn std::er
     );
     assert!(matches!(
         fx.as_slice(),
-        [Effect::EditPost { post_id, message, .. }] if *post_id == own.id && message == "revised text"
+        [Effect::Post(PostEffect::EditPost { post_id, message, .. })] if *post_id == own.id && message == "revised text"
     ));
     Ok(())
 }
@@ -1250,10 +1264,10 @@ fn delete_own_post_opens_confirmation_modal_and_removes_post()
         "id": Uuid::from_u128(701), "channel_id": gen_id, "user_id": me_id,
         "message": "bye", "create_at": 1_000_u64,
     }))?;
-    state.posts = vec![own.clone()];
+    state.stream.posts = vec![own.clone()];
 
     state.focus = FocusPane::Messages;
-    state.selected_post_id = Some(own.id);
+    state.stream.selected_post_id = Some(own.id);
     reduce(
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE)),
@@ -1263,15 +1277,17 @@ fn delete_own_post_opens_confirmation_modal_and_removes_post()
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
     );
-    assert!(matches!(fx.as_slice(), [Effect::DeletePost { post_id, .. }] if *post_id == own.id));
+    assert!(
+        matches!(fx.as_slice(), [Effect::Post(PostEffect::DeletePost { post_id, .. })] if *post_id == own.id)
+    );
     reduce(
         &mut state,
-        Action::PostDeleted {
+        Action::Post(PostAction::Deleted {
             channel_id: gen_id,
             post_id: own.id,
-        },
+        }),
     );
-    assert!(state.posts.is_empty());
+    assert!(state.stream.posts.is_empty());
     Ok(())
 }
 
@@ -1301,38 +1317,40 @@ fn reaction_picker_filters_toggles_add_and_remove_and_updates_post()
         "id": Uuid::from_u128(801), "channel_id": gen_id, "user_id": Uuid::from_u128(999),
         "message": "launch day", "create_at": 1_000_u64,
     }))?;
-    state.posts = vec![post.clone()];
+    state.stream.posts = vec![post.clone()];
     state.focus = FocusPane::Messages;
-    state.selected_post_id = Some(post.id);
+    state.stream.selected_post_id = Some(post.id);
 
     let add_fx = open_and_submit_reaction(&mut state, "rocket");
     assert!(matches!(
         add_fx.as_slice(),
-        [Effect::AddReaction { post_id, emoji_name, .. }] if *post_id == post.id && emoji_name == "rocket"
+        [Effect::Post(PostEffect::AddReaction(p))] if p.post_id == post.id && p.emoji_name == "rocket"
     ));
     reduce(
         &mut state,
-        Action::ReactionAdded(kerm_chat_api::models::post::Reaction {
-            user_id: me_id,
-            post_id: post.id,
-            emoji_name: "rocket".to_owned(),
-            create_at: Some(2_000),
-        }),
+        Action::Post(PostAction::ReactionAdded(
+            kerm_chat_api::models::post::Reaction {
+                user_id: me_id,
+                post_id: post.id,
+                emoji_name: "rocket".to_owned(),
+                create_at: Some(2_000),
+            },
+        )),
     );
     assert!(state.has_my_reaction(post.id, "rocket"));
 
     let rm_fx = open_and_submit_reaction(&mut state, "rocket");
     assert!(matches!(
         rm_fx.as_slice(),
-        [Effect::RemoveReaction { post_id, emoji_name, .. }] if *post_id == post.id && emoji_name == "rocket"
+        [Effect::Post(PostEffect::RemoveReaction(p))] if p.post_id == post.id && p.emoji_name == "rocket"
     ));
     reduce(
         &mut state,
-        Action::ReactionRemoved {
+        Action::Post(PostAction::ReactionRemoved {
             post_id: post.id,
             user_id: me_id,
             emoji_name: "rocket".to_owned(),
-        },
+        }),
     );
     assert!(!state.has_my_reaction(post.id, "rocket"));
     Ok(())
@@ -1361,9 +1379,9 @@ fn thread_open_and_load_marks_read_and_focuses_composer() -> Result<(), Box<dyn 
     let (mut state, gen_id, ..) = seeded_chat_state()?;
     let root = make_thread_post(901, gen_id, None, "root topic", 1_000)?;
     let reply1 = make_thread_post(902, gen_id, Some(root.id), "first reply", 2_000)?;
-    state.posts = vec![root.clone()];
+    state.stream.posts = vec![root.clone()];
     state.focus = FocusPane::Messages;
-    state.selected_post_id = Some(root.id);
+    state.stream.selected_post_id = Some(root.id);
 
     let open_fx = reduce(
         &mut state,
@@ -1373,11 +1391,9 @@ fn thread_open_and_load_marks_read_and_focuses_composer() -> Result<(), Box<dyn 
     let req_id = open_fx
         .iter()
         .find_map(|fx| match fx {
-            Effect::LoadPostThread {
-                root_post_id,
-                request_id,
-                ..
-            } if *root_post_id == root.id => Some(*request_id),
+            Effect::Query(QueryEffect::LoadPostThread(p)) if p.root_post_id == root.id => {
+                Some(p.request_id)
+            }
             _ => None,
         })
         .ok_or("expected LoadPostThread")?;
@@ -1385,27 +1401,29 @@ fn thread_open_and_load_marks_read_and_focuses_composer() -> Result<(), Box<dyn 
     let map = std::collections::BTreeMap::from([(root.id, root.clone()), (reply1.id, reply1)]);
     let load_fx = reduce(
         &mut state,
-        Action::ThreadLoaded(Box::new(crate::state::LoadedThreadPage {
-            channel_id: gen_id,
-            root_post_id: root.id,
-            request_id: req_id,
-            is_older_page: false,
-            posts: kerm_chat_api::models::post::PostList {
-                order: vec![Uuid::from_u128(902), root.id],
-                posts: map,
-                next_post_id: None,
-                prev_post_id: None,
-                has_next: false,
-                has_limitation: false,
+        Action::Thread(ThreadAction::Loaded(Box::new(
+            crate::state::LoadedThreadPage {
+                channel_id: gen_id,
+                root_post_id: root.id,
+                request_id: req_id,
+                is_older_page: false,
+                posts: kerm_chat_api::models::post::PostList {
+                    order: vec![Uuid::from_u128(902), root.id],
+                    posts: map,
+                    next_post_id: None,
+                    prev_post_id: None,
+                    has_next: false,
+                    has_limitation: false,
+                },
+                users: Vec::new(),
             },
-            users: Vec::new(),
-        })),
+        ))),
     );
     assert!(matches!(
         load_fx.as_slice(),
-        [Effect::MarkThreadRead { thread_id, timestamp_ms: 2_000, .. }] if *thread_id == root.id
+        [Effect::Post(PostEffect::MarkThreadRead(p))] if p.thread_id == root.id && p.timestamp_ms == 2_000
     ));
-    assert_eq!(state.posts[0].reply_count, 1);
+    assert_eq!(state.stream.posts[0].reply_count, 1);
     Ok(())
 }
 
@@ -1413,7 +1431,7 @@ fn thread_open_and_load_marks_read_and_focuses_composer() -> Result<(), Box<dyn 
 fn thread_reply_realtime_refresh_and_esc_close() -> Result<(), Box<dyn std::error::Error>> {
     let (mut state, gen_id, ..) = seeded_chat_state()?;
     let root = make_thread_post(901, gen_id, None, "root topic", 1_000)?;
-    state.posts = vec![root.clone()];
+    state.stream.posts = vec![root.clone()];
     state.open_thread(gen_id, root.clone());
 
     for ch in "hello thread".chars() {
@@ -1428,8 +1446,8 @@ fn thread_reply_realtime_refresh_and_esc_close() -> Result<(), Box<dyn std::erro
     );
     assert!(matches!(
         send_fx.as_slice(),
-        [Effect::SendThreadReply { root_post_id, message, .. }]
-            if *root_post_id == root.id && message == "hello thread"
+        [Effect::Post(PostEffect::SendThreadReply(p))]
+            if p.root_post_id == root.id && p.message == "hello thread"
     ));
 
     let generation = state.workspace_generation;
@@ -1445,9 +1463,11 @@ fn thread_reply_realtime_refresh_and_esc_close() -> Result<(), Box<dyn std::erro
             },
         },
     );
-    assert!(rt_fx.iter().any(
-        |fx| matches!(fx, Effect::LoadPostThread { root_post_id, .. } if *root_post_id == root.id)
-    ));
+    assert!(
+        rt_fx
+            .iter()
+            .any(|fx| matches!(fx, Effect::Query(QueryEffect::LoadPostThread(p)) if p.root_post_id == root.id))
+    );
 
     reduce(
         &mut state,
@@ -1503,7 +1523,7 @@ fn thread_messages_support_edit_delete_react_and_unread_sidebar_open()
     );
     assert!(matches!(
         edit_fx.as_slice(),
-        [Effect::EditPost { post_id, .. }] if *post_id == root.id
+        [Effect::Post(PostEffect::EditPost { post_id, .. })] if *post_id == root.id
     ));
     Ok(())
 }
@@ -1513,7 +1533,7 @@ fn sidebar_section_folding_hides_rows_persists_and_auto_expands_on_jump()
 -> Result<(), Box<dyn std::error::Error>> {
     let (mut state, gen_id, ..) = seeded_chat_state()?;
     state.focus = FocusPane::Sidebar;
-    state.select_channel_by_id(gen_id);
+    assert!(state.select_channel_by_id(gen_id).selected);
 
     reduce(
         &mut state,
@@ -1527,7 +1547,7 @@ fn sidebar_section_folding_hides_rows_persists_and_auto_expands_on_jump()
     );
     assert!(matches!(
         collapse_fx.as_slice(),
-        [Effect::SaveCollapsedSections(list)] if list == &vec!["channels".to_owned()]
+        [Effect::Session(SessionEffect::SaveCollapsedSections(list))] if list == &vec!["channels".to_owned()]
     ));
     assert!(state.active_channel().is_some());
     assert!(
@@ -1537,8 +1557,62 @@ fn sidebar_section_folding_hides_rows_persists_and_auto_expands_on_jump()
             .any(|r| matches!(r, crate::state::SidebarRow::Channel(c) if c.channel.id == gen_id))
     );
 
-    assert!(state.select_channel_by_id(gen_id));
+    let selection = state.select_channel_by_id(gen_id);
+    assert!(selection.selected);
+    assert_eq!(selection.collapsed_sections_to_save, Some(Vec::new()));
     assert!(!state.collapsed_sections.contains("channels"));
+    Ok(())
+}
+
+#[test]
+fn jump_into_collapsed_section_emits_save_collapsed_sections_effect()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, _gen_id, dev_id, _dm_id) = seeded_chat_state()?;
+    let assert_expanded = |state: &AppState, fx: &[Effect]| {
+        assert!(!state.collapsed_sections.contains("channels"));
+        assert_eq!(state.active_channel_id, Some(dev_id));
+        assert!(
+            fx.iter()
+                .any(|e| matches!(e, Effect::Session(SessionEffect::SaveCollapsedSections(list)) if list.is_empty())),
+            "expected auto-expand to emit SaveCollapsedSections([]), got {fx:?}"
+        );
+        assert!(
+            fx.iter()
+                .any(|e| matches!(e, Effect::Query(QueryEffect::LoadChannelPosts(p)) if p.channel_id == dev_id))
+        );
+    };
+
+    // Collapse "channels" and jump into #dev via /join.
+    assert!(
+        state
+            .set_sidebar_section_collapsed("channels", true)
+            .is_some()
+    );
+    state.focus = FocusPane::Composer;
+    let join_fx = type_and_enter(&mut state, "/join #dev");
+    assert_expanded(&state, &join_fx);
+
+    // Collapse "channels" again and jump into #dev via Ctrl+K quick-switcher.
+    assert!(
+        state
+            .set_sidebar_section_collapsed("channels", true)
+            .is_some()
+    );
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL)),
+    );
+    for ch in "dev".chars() {
+        reduce(
+            &mut state,
+            Action::Key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE)),
+        );
+    }
+    let switcher_fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert_expanded(&state, &switcher_fx);
     Ok(())
 }
 
@@ -1550,14 +1624,14 @@ fn custom_status_commands_and_status_picker_clear_emit_expected_effects()
     let set_fx = type_and_enter(&mut state, "/status :rocket: Deep work");
     assert!(set_fx.iter().any(|fx| matches!(
         fx,
-        Effect::SetCustomStatus { status, .. }
+        Effect::Status(StatusEffect::SetCustom { status, .. })
             if status.emoji == "rocket" && status.text == "Deep work"
     )));
 
     let text_fx = type_and_enter(&mut state, "/status custom In a meeting");
     assert!(text_fx.iter().any(|fx| matches!(
         fx,
-        Effect::SetCustomStatus { status, .. }
+        Effect::Status(StatusEffect::SetCustom { status, .. })
             if status.emoji == "speech_balloon" && status.text == "In a meeting"
     )));
 
@@ -1565,20 +1639,20 @@ fn custom_status_commands_and_status_picker_clear_emit_expected_effects()
     assert!(
         clear_fx
             .iter()
-            .any(|fx| matches!(fx, Effect::ClearCustomStatus { .. }))
+            .any(|fx| matches!(fx, Effect::Status(StatusEffect::ClearCustom { .. })))
     );
 
     // Apply custom status, open /status picker, press `x` -> emits ClearCustomStatus.
     let generation = state.workspace_generation;
     reduce(
         &mut state,
-        Action::CustomStatusUpdated {
+        Action::Workspace(WorkspaceAction::CustomStatusUpdated {
             generation,
             status: Some(kerm_chat_api::models::user::CustomStatus {
                 emoji: "rocket".to_owned(),
                 text: "Deep work".to_owned(),
             }),
-        },
+        }),
     );
     assert!(state.my_custom_status.is_some());
     type_and_enter(&mut state, "/status");
@@ -1588,7 +1662,7 @@ fn custom_status_commands_and_status_picker_clear_emit_expected_effects()
     );
     assert!(matches!(
         modal_clear.as_slice(),
-        [Effect::ClearCustomStatus { .. }]
+        [Effect::Status(StatusEffect::ClearCustom { .. })]
     ));
     Ok(())
 }
@@ -1612,8 +1686,8 @@ fn drag_and_drop_and_empty_submit_emit_send_with_attachments()
     );
     assert!(send_fx.iter().any(|fx| matches!(
         fx,
-        Effect::SendMessageWithAttachments { message, attachments, root_post_id: None, .. }
-            if message.is_empty() && attachments.len() == 1
+        Effect::Post(PostEffect::SendMessageWithAttachments(p))
+            if p.message.is_empty() && p.attachments.len() == 1 && p.root_post_id.is_none()
     )));
     assert_eq!(state.pending_attachments.len(), 0);
     std::fs::remove_file(&tmp)?;
@@ -1622,22 +1696,29 @@ fn drag_and_drop_and_empty_submit_emit_send_with_attachments()
 
 #[test]
 fn attach_clipboard_and_ctrl_v_queue_and_clear_png() -> Result<(), Box<dyn std::error::Error>> {
-    let (mut state, ..) = seeded_chat_state()?;
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let expected_target = ClipboardTarget {
+        generation: state.workspace_generation,
+        channel_id: gen_id,
+        root_post_id: None,
+    };
 
     let clip_fx = type_and_enter(&mut state, "/attach clipboard");
     assert!(
         clip_fx
             .iter()
-            .any(|fx| matches!(fx, Effect::ReadClipboardImage { in_thread: false }))
+            .any(|fx| matches!(fx, Effect::Media(MediaEffect::ReadClipboardImage(t)) if *t == expected_target))
     );
     let ctrl_v_fx = reduce(
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::CONTROL)),
     );
-    assert!(matches!(
-        ctrl_v_fx.as_slice(),
-        [Effect::ReadClipboardImage { in_thread: false }]
-    ));
+    assert_eq!(
+        ctrl_v_fx,
+        vec![Effect::Media(MediaEffect::ReadClipboardImage(
+            expected_target
+        ))]
+    );
 
     let png = crate::attachments::PendingAttachment::from_bytes(
         "clipboard-test.png".to_owned(),
@@ -1645,10 +1726,10 @@ fn attach_clipboard_and_ctrl_v_queue_and_clear_png() -> Result<(), Box<dyn std::
     );
     reduce(
         &mut state,
-        Action::ClipboardImageRead {
-            in_thread: false,
+        Action::Media(MediaAction::ClipboardImageRead {
+            target: expected_target,
             result: Ok(Some(png)),
-        },
+        }),
     );
     assert_eq!(state.pending_attachments.len(), 1);
     state.clear_banner();
@@ -1675,9 +1756,9 @@ fn open_and_save_keys_on_selected_post_emit_download_and_open_url_effects()
         "message": "https://github.com/ratatui/ratatui", "create_at": 200_u64,
         "metadata": { "embeds": [{ "type": "opengraph", "url": "https://github.com/ratatui/ratatui", "data": { "title": "Ratatui" } }] }
     }))?;
-    state.posts = vec![file_post.clone(), link_post.clone()];
+    state.stream.posts = vec![file_post.clone(), link_post.clone()];
     state.focus = FocusPane::Messages;
-    state.selected_post_id = Some(file_post.id);
+    state.stream.selected_post_id = Some(file_post.id);
 
     let open_fx = reduce(
         &mut state,
@@ -1685,8 +1766,8 @@ fn open_and_save_keys_on_selected_post_emit_download_and_open_url_effects()
     );
     assert!(matches!(
         open_fx.as_slice(),
-        [Effect::DownloadAttachment { file_id, filename, open_after: true, .. }]
-            if file_id == "f-99" && filename == "shot.png"
+        [Effect::Media(MediaEffect::DownloadAttachment(p))]
+            if p.file_id == "f-99" && p.filename == "shot.png" && p.open_after
     ));
 
     let save_fx = reduce(
@@ -1695,19 +1776,19 @@ fn open_and_save_keys_on_selected_post_emit_download_and_open_url_effects()
     );
     assert!(matches!(
         save_fx.as_slice(),
-        [Effect::DownloadAttachment { file_id, open_after: false, .. }] if file_id == "f-99"
+        [Effect::Media(MediaEffect::DownloadAttachment(p))] if p.file_id == "f-99" && !p.open_after
     ));
 
-    state.selected_post_id = Some(link_post.id);
+    state.stream.selected_post_id = Some(link_post.id);
     let url_fx = reduce(
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::Char('o'), KeyModifiers::NONE)),
     );
     assert_eq!(
         url_fx,
-        vec![Effect::OpenUrl(
+        vec![Effect::Media(MediaEffect::OpenUrl(
             "https://github.com/ratatui/ratatui".to_owned()
-        )]
+        ))]
     );
     Ok(())
 }
@@ -1722,9 +1803,9 @@ fn media_preview_key_loads_animates_gif_on_tick_and_closes_on_esc()
         "message": "anim", "create_at": 100_u64,
         "metadata": { "files": [{ "id": "f-gif", "name": "anim.gif", "size": 128, "mime_type": "image/gif" }] }
     }))?;
-    state.posts = vec![post.clone()];
+    state.stream.posts = vec![post.clone()];
     state.focus = FocusPane::Messages;
-    state.selected_post_id = Some(post.id);
+    state.stream.selected_post_id = Some(post.id);
 
     let fx = reduce(
         &mut state,
@@ -1733,7 +1814,7 @@ fn media_preview_key_loads_animates_gif_on_tick_and_closes_on_esc()
     let req_id = state.preview_request_id;
     assert!(matches!(
         fx.as_slice(),
-        [Effect::LoadMediaPreview { request_id, .. }] if *request_id == req_id
+        [Effect::Media(MediaEffect::LoadPreview { request_id, .. })] if *request_id == req_id
     ));
     assert!(matches!(state.overlay, Overlay::MediaPreview(_)));
 
@@ -1744,7 +1825,7 @@ fn media_preview_key_loads_animates_gif_on_tick_and_closes_on_esc()
     };
     reduce(
         &mut state,
-        Action::MediaPreviewLoaded {
+        Action::Media(MediaAction::PreviewLoaded {
             request_id: req_id,
             content: crate::state::MediaPreviewContent::Image {
                 frames: vec![f1.clone(), f1],
@@ -1752,7 +1833,7 @@ fn media_preview_key_loads_animates_gif_on_tick_and_closes_on_esc()
                 width: 2,
                 height: 2,
             },
-        },
+        }),
     );
     assert!(state.needs_tick());
     reduce(&mut state, Action::Tick);
@@ -1785,7 +1866,7 @@ fn main_composer_enter_preserves_thread_edit_and_channel_switch_clears_edit()
     let fx = type_and_enter(&mut state, "hello channel");
     assert!(fx.iter().any(|e| matches!(
         e,
-        Effect::SendMessage { channel_id, message, .. }
+        Effect::Post(PostEffect::SendMessage { channel_id, message, .. })
             if *channel_id == gen_id && message == "hello channel"
     )));
     assert_eq!(
@@ -1799,14 +1880,14 @@ fn main_composer_enter_preserves_thread_edit_and_channel_switch_clears_edit()
         channel_id: gen_id,
         in_thread: false,
     });
-    state.selected_post_id = Some(Uuid::from_u128(888));
+    state.stream.selected_post_id = Some(Uuid::from_u128(888));
     let _ = reduce(
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::ALT)),
     );
     assert_eq!(state.active_channel_id, Some(dm_id));
     assert!(state.editing_post.is_none());
-    assert!(state.selected_post_id.is_none());
+    assert!(state.stream.selected_post_id.is_none());
     Ok(())
 }
 
@@ -1819,11 +1900,11 @@ fn stale_generation_auth_failed_and_thread_reply_sent_are_ignored()
 
     let auth_fx = reduce(
         &mut state,
-        Action::AuthFailed {
+        Action::Workspace(WorkspaceAction::AuthFailed {
             generation: stale_gen,
             reason: "stale 401".to_owned(),
             env_path_display: "/tmp/.env".to_owned(),
-        },
+        }),
     );
     assert_eq!(auth_fx, Vec::new());
     assert!(matches!(state.screen, Screen::Chat));
@@ -1838,10 +1919,10 @@ fn stale_generation_auth_failed_and_thread_reply_sent_are_ignored()
     }))?;
     let reply_fx = reduce(
         &mut state,
-        Action::ThreadReplySent {
+        Action::Thread(ThreadAction::ReplySent {
             generation: stale_gen,
             post: Box::new(reply),
-        },
+        }),
     );
     assert_eq!(reply_fx, Vec::new());
     Ok(())
@@ -1871,14 +1952,14 @@ fn thread_load_failed_restores_pagination_and_fences_root_and_request()
     let generation = state.workspace_generation;
     reduce(
         &mut state,
-        Action::ThreadLoadFailed {
+        Action::Thread(ThreadAction::LoadFailed {
             generation,
             channel_id: gen_id,
             root_post_id: root_b,
             request_id: req_id,
             is_older_page: true,
             message: "wrong thread".to_owned(),
-        },
+        }),
     );
     assert!(state.banner.is_none());
     assert_eq!(
@@ -1889,14 +1970,14 @@ fn thread_load_failed_restores_pagination_and_fences_root_and_request()
     // Matching thread failure resets loading and restores HasMore.
     reduce(
         &mut state,
-        Action::ThreadLoadFailed {
+        Action::Thread(ThreadAction::LoadFailed {
             generation,
             channel_id: gen_id,
             root_post_id: root_a,
             request_id: req_id,
             is_older_page: true,
             message: "network error".to_owned(),
-        },
+        }),
     );
     assert_eq!(
         state.thread.as_ref().map(|t| (t.loading, t.pagination)),
@@ -1935,11 +2016,9 @@ fn make_loaded_thread_page(
 
 fn find_thread_load_req(effects: &[Effect], want_older: bool) -> Option<u64> {
     effects.iter().find_map(|fx| match fx {
-        Effect::LoadPostThread {
-            from_post,
-            request_id,
-            ..
-        } if from_post.is_some() == want_older => Some(*request_id),
+        Effect::Query(QueryEffect::LoadPostThread(p)) if p.from_post.is_some() == want_older => {
+            Some(p.request_id)
+        }
         _ => None,
     })
 }
@@ -1953,13 +2032,13 @@ fn thread_realtime_refresh_merges_paginated_replies_and_preserves_reply_count()
     let r_old = make_thread_post(921, gen_id, Some(root.id), "older", 2_000)?;
     let r_mid = make_thread_post(922, gen_id, Some(root.id), "mid", 3_000)?;
     let r_new = make_thread_post(923, gen_id, Some(root.id), "newest", 4_000)?;
-    state.posts = vec![root.clone()];
+    state.stream.posts = vec![root.clone()];
 
     // Initial load with has_next = true must preserve server reply_count (42).
     let req1 = state.open_thread(gen_id, root.clone());
     let posts1 = vec![root.clone(), r_mid.clone()];
     state.apply_thread_posts(make_loaded_thread_page(root.id, req1, false, posts1, true));
-    assert_eq!(state.posts[0].reply_count, 42);
+    assert_eq!(state.stream.posts[0].reply_count, 42);
 
     // Load older page reaching Exhausted -> reply_count becomes exact (2).
     let req2 = state.next_thread_request_id();
@@ -1969,7 +2048,7 @@ fn thread_realtime_refresh_merges_paginated_replies_and_preserves_reply_count()
     }
     let posts2 = vec![r_old.clone()];
     state.apply_thread_posts(make_loaded_thread_page(root.id, req2, true, posts2, false));
-    assert_eq!(state.posts[0].reply_count, 2);
+    assert_eq!(state.stream.posts[0].reply_count, 2);
 
     // Realtime refresh of latest page must keep r_old and keep Exhausted pagination.
     let req3 = state.next_thread_request_id();
@@ -1996,7 +2075,7 @@ fn thread_older_pagination_not_deadlocked_by_concurrent_refresh_failure()
     let (mut state, gen_id, ..) = seeded_chat_state()?;
     let root = make_thread_post(930, gen_id, None, "root", 1_000)?;
     let r1 = make_thread_post(931, gen_id, Some(root.id), "reply", 2_000)?;
-    state.posts = vec![root.clone()];
+    state.stream.posts = vec![root.clone()];
     let req1 = state.open_thread(gen_id, root.clone());
     let init = make_loaded_thread_page(root.id, req1, false, vec![root.clone(), r1], true);
     state.apply_thread_posts(init);
@@ -2018,14 +2097,14 @@ fn thread_older_pagination_not_deadlocked_by_concurrent_refresh_failure()
     let rt_fx = reduce(&mut state, Action::Realtime { generation, event });
     let rt_req = find_thread_load_req(&rt_fx, false).ok_or("rt")?;
     for (request_id, is_older_page) in [(rt_req, false), (older_req, true)] {
-        let action = Action::ThreadLoadFailed {
+        let action = Action::Thread(ThreadAction::LoadFailed {
             generation,
             channel_id: gen_id,
             root_post_id: root.id,
             request_id,
             is_older_page,
             message: "err".to_owned(),
-        };
+        });
         reduce(&mut state, action);
     }
     assert_eq!(
@@ -2043,7 +2122,7 @@ fn stale_post_and_thread_responses_do_not_insert_users_or_bump_revision()
         "id": Uuid::from_u128(9999),
         "username": "ghost"
     }))?;
-    let rev_before = state.posts_revision;
+    let rev_before = state.stream.posts_revision;
 
     state.apply_post_list(crate::state::LoadedPostPage {
         channel_id: gen_id,
@@ -2060,7 +2139,7 @@ fn stale_post_and_thread_responses_do_not_insert_users_or_bump_revision()
         reset_scroll: false,
     });
     assert!(!state.users.contains_key(&stale_user.id));
-    assert_eq!(state.posts_revision, rev_before);
+    assert_eq!(state.stream.posts_revision, rev_before);
 
     let root = make_thread_post(940, gen_id, None, "root", 1_000)?;
     let _ = state.open_thread(gen_id, root.clone());
@@ -2195,13 +2274,13 @@ fn older_posts_prepend_keeps_viewport_pinned_and_is_idempotent()
     let initial_request = state.next_posts_request_id();
     reduce(
         &mut state,
-        Action::ChannelPostsLoaded {
+        Action::Post(PostAction::ChannelLoaded {
             channel_id: gen_id,
             request_id: initial_request,
             posts: make_older_page(gen_id, 1050, 50, Some(Uuid::from_u128(1000)))?,
             users: Vec::new(),
             reset_scroll: true,
-        },
+        }),
     );
     state.focus = FocusPane::Messages;
     let _ = render_chat_screen(&state)?;
@@ -2224,9 +2303,7 @@ fn older_posts_prepend_keeps_viewport_pinned_and_is_idempotent()
             }
         }
         let (req, before) = match effects.first() {
-            Some(Effect::LoadOlderPosts {
-                request_id, before, ..
-            }) => (*request_id, *before),
+            Some(Effect::Query(QueryEffect::LoadOlderPosts(p))) => (p.request_id, p.before),
             other => {
                 return Err(
                     format!("cycle {cycle}: expected prefetch effect, got {other:?}").into(),
@@ -2242,7 +2319,7 @@ fn older_posts_prepend_keeps_viewport_pinned_and_is_idempotent()
         // The API answers with 50 older posts.
         reduce(
             &mut state,
-            Action::OlderPostsLoaded {
+            Action::Post(PostAction::OlderLoaded {
                 channel_id: gen_id,
                 request_id: req,
                 posts: make_older_page(
@@ -2252,7 +2329,7 @@ fn older_posts_prepend_keeps_viewport_pinned_and_is_idempotent()
                     Some(Uuid::from_u128(950 - cycle * 50)),
                 )?,
                 users: Vec::new(),
-            },
+            }),
         );
         let after_screen = render_chat_screen(&state)?;
         let after_top = top_visible_message(&after_screen)
@@ -2279,7 +2356,7 @@ fn older_posts_prepend_keeps_viewport_pinned_and_is_idempotent()
             .ok_or("expected messages visible before realtime merge")?;
         reduce(
             &mut state,
-            Action::ChannelPostsLoaded {
+            Action::Post(PostAction::ChannelLoaded {
                 channel_id: gen_id,
                 request_id: reload_request,
                 posts: make_older_page(
@@ -2290,7 +2367,7 @@ fn older_posts_prepend_keeps_viewport_pinned_and_is_idempotent()
                 )?,
                 users: Vec::new(),
                 reset_scroll: false,
-            },
+            }),
         );
         let merged_screen = render_chat_screen(&state)?;
         let merged_top = top_visible_message(&merged_screen)
@@ -2445,5 +2522,517 @@ fn single_line_inputs_handle_alt_del_and_reject_alt_or_control_chars()
         &state.overlay,
         Overlay::ReactionPicker(rp) if rp.query == "thumbs " && rp.selected == 0
     ));
+    Ok(())
+}
+
+#[test]
+fn thread_scroll_down_clamps_and_shares_page_step() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::state::MessageStreamState;
+
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let root: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(501),
+        "channel_id": gen_id,
+        "user_id": Uuid::from_u128(99),
+        "message": "root",
+        "create_at": 1_700_000_000_000_u64,
+    }))?;
+    state.stream.posts = vec![root.clone()];
+    state.open_thread(gen_id, root);
+
+    state.stream.last_max_scroll.set(12);
+    state.stream.scroll_from_bottom = 50;
+    state.stream.scroll_down(3);
+    assert_eq!(state.stream.scroll_from_bottom, 9);
+
+    if let Some(thread) = state.thread.as_deref_mut() {
+        thread.stream.last_max_scroll.set(12);
+        thread.stream.scroll_from_bottom = 50;
+    }
+    state.scroll_thread_down(3);
+    assert_eq!(
+        state.thread.as_deref().map(|t| t.stream.scroll_from_bottom),
+        Some(9)
+    );
+
+    assert_eq!(MessageStreamState::page_step(0), 10);
+    assert_eq!(MessageStreamState::page_step(1), 1);
+    assert_eq!(MessageStreamState::page_step(20), 18);
+
+    state.stream.last_max_scroll.set(30);
+    state.stream.scroll_from_bottom = 0;
+    state.focus = FocusPane::Messages;
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.stream.scroll_from_bottom, 10);
+
+    if let Some(thread) = state.thread.as_deref_mut() {
+        thread.stream.last_max_scroll.set(30);
+        thread.stream.scroll_from_bottom = 0;
+    }
+    state.focus = FocusPane::ThreadMessages;
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE)),
+    );
+    assert_eq!(
+        state.thread.as_deref().map(|t| t.stream.scroll_from_bottom),
+        Some(10)
+    );
+    Ok(())
+}
+
+#[test]
+fn channel_and_thread_share_prefetch_threshold() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::state::{PREFETCH_THRESHOLD_LINES, PaginationState};
+
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let root: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(501),
+        "channel_id": gen_id,
+        "user_id": Uuid::from_u128(99),
+        "message": "root",
+        "create_at": 1_700_000_000_000_u64,
+    }))?;
+    state.stream.posts = vec![root.clone()];
+    state.open_thread(gen_id, root);
+
+    state.pagination = PaginationState::HasMore;
+    state.oldest_post_id = Some(Uuid::from_u128(501));
+    state.stream.last_max_scroll.set(100);
+    state.stream.scroll_from_bottom = 100 - (PREFETCH_THRESHOLD_LINES + 1);
+    assert!(!state.stream.should_prefetch_older(state.pagination));
+    state.stream.scroll_from_bottom = 100 - PREFETCH_THRESHOLD_LINES;
+    assert!(state.stream.should_prefetch_older(state.pagination));
+
+    if let Some(thread) = state.thread.as_deref_mut() {
+        thread.pagination = PaginationState::HasMore;
+        thread.oldest_reply_id = Some(Uuid::from_u128(502));
+        thread.stream.last_max_scroll.set(100);
+        thread.stream.scroll_from_bottom = 100 - (PREFETCH_THRESHOLD_LINES + 1);
+        assert!(!thread.stream.should_prefetch_older(thread.pagination));
+        thread.stream.scroll_from_bottom = 100 - PREFETCH_THRESHOLD_LINES;
+        assert!(thread.stream.should_prefetch_older(thread.pagination));
+    }
+    Ok(())
+}
+
+#[test]
+fn reset_active_channel_state_clears_all_channel_scoped_fields()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::state::{EditingPost, PaginationState};
+
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let post: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(601),
+        "channel_id": gen_id,
+        "user_id": Uuid::from_u128(99),
+        "message": "hello",
+        "create_at": 1_700_000_000_000_u64,
+    }))?;
+    state.stream.posts = vec![post.clone()];
+    state.stream.selected_post_id = Some(post.id);
+    state.stream.scroll_from_bottom = 14;
+    state.stream.last_max_scroll.set(40);
+    state.oldest_post_id = Some(post.id);
+    state.pagination = PaginationState::HasMore;
+    state.has_limitation = true;
+    state.editing_post = Some(EditingPost {
+        post_id: post.id,
+        channel_id: gen_id,
+        in_thread: false,
+    });
+    state
+        .pending_attachments
+        .push(crate::attachments::PendingAttachment {
+            source: crate::attachments::AttachmentSource::Bytes(vec![1, 2, 3]),
+            filename: "clip.png".to_owned(),
+            size: 3,
+        });
+    state.record_typing(gen_id, Uuid::from_u128(77));
+    state.open_thread(gen_id, post);
+
+    let prev_rev = state.stream.posts_revision;
+    let prev_older_req = state.older_posts_request_id;
+    state.reset_active_channel_state();
+
+    assert!(state.thread.is_none());
+    assert!(state.editing_post.is_none());
+    assert_eq!(state.pending_attachments.len(), 0);
+    assert_eq!(state.stream.posts.len(), 0);
+    assert!(state.stream.selected_post_id.is_none());
+    assert_eq!(state.stream.scroll_from_bottom, 0);
+    assert_eq!(state.stream.last_max_scroll.get(), 0);
+    assert_ne!(state.stream.posts_revision, prev_rev);
+    assert!(state.oldest_post_id.is_none());
+    assert_eq!(state.pagination, PaginationState::Exhausted);
+    assert_ne!(state.older_posts_request_id, prev_older_req);
+    assert_eq!(state.typing_users.len(), 0);
+    assert!(!state.has_limitation);
+    Ok(())
+}
+
+#[test]
+fn upsert_post_soft_deleted_reply_and_root_remove_cleanly() -> Result<(), Box<dyn std::error::Error>>
+{
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let root = make_thread_post(701, gen_id, None, "root", 1_000)?;
+    let reply_a = make_thread_post(702, gen_id, Some(root.id), "reply a", 1_100)?;
+    let reply_b = make_thread_post(703, gen_id, Some(root.id), "reply b", 1_200)?;
+
+    state.stream.posts = vec![root.clone()];
+    let _ = state.open_thread(gen_id, root.clone());
+    state.upsert_post(reply_a.clone());
+    state.upsert_post(reply_b);
+
+    assert_eq!(
+        state
+            .thread
+            .as_deref()
+            .map(crate::state::ThreadState::reply_count),
+        Some(2)
+    );
+    assert_eq!(state.stream.posts[0].reply_count, 2);
+
+    let mut deleted_reply = reply_a;
+    deleted_reply.delete_at = Some(2_000);
+    state.upsert_post(deleted_reply);
+
+    let thread = state.thread.as_deref().ok_or("thread should remain open")?;
+    assert_eq!(thread.reply_count(), 1);
+    assert_eq!(thread.stream.posts.len(), 2);
+    assert!(
+        thread
+            .stream
+            .posts
+            .iter()
+            .all(|p| p.id != Uuid::from_u128(702))
+    );
+    assert_eq!(state.stream.posts[0].reply_count, 1);
+
+    let mut deleted_root = root;
+    deleted_root.delete_at = Some(3_000);
+    state.upsert_post(deleted_root);
+
+    assert!(state.thread.is_none());
+    assert!(state.stream.posts.is_empty());
+    Ok(())
+}
+
+#[test]
+fn reaction_picker_click_below_last_row_keeps_modal_open() -> Result<(), Box<dyn std::error::Error>>
+{
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    use ratatui::layout::Rect;
+
+    let (mut state, ..) = seeded_chat_state()?;
+    let post_id = Uuid::from_u128(801);
+    let query = "rocket".to_owned();
+    let count = crate::state::filtered_reactions_for_post(&query, &[], &state.custom_emojis).len();
+    assert!(
+        (1..10).contains(&count),
+        "expected 1..10 matches for '{query}', got {count}"
+    );
+
+    state.layout.set(crate::state::LayoutRegions {
+        overlay_modal: Rect::new(10, 4, 40, 16),
+        overlay_list: Rect::new(12, 7, 36, 12),
+        overlay_list_offset: 0,
+        ..crate::state::LayoutRegions::default()
+    });
+    state.overlay = Overlay::ReactionPicker(crate::state::ReactionPickerState {
+        post_id,
+        query,
+        selected: 0,
+    });
+
+    let empty_row = 7 + u16::try_from(count)?;
+    let effects = reduce(
+        &mut state,
+        Action::Mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 15,
+            row: empty_row,
+            modifiers: KeyModifiers::NONE,
+        }),
+    );
+    assert_eq!(effects, []);
+    assert!(matches!(state.overlay, Overlay::ReactionPicker(_)));
+
+    let effects = reduce(
+        &mut state,
+        Action::Mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 15,
+            row: 7,
+            modifiers: KeyModifiers::NONE,
+        }),
+    );
+    assert_eq!(state.overlay, Overlay::None);
+    assert!(matches!(
+        effects.as_slice(),
+        [Effect::Post(PostEffect::AddReaction(p))] if p.post_id == post_id
+    ));
+    Ok(())
+}
+
+#[test]
+fn ctrl_u_clears_composer_and_resets_history_without_emitting_typing()
+-> Result<(), serde_json::Error> {
+    let (mut state, _gen_id, _dev_id, _dm_id) = seeded_chat_state()?;
+    state.input_history.push("previous message".to_owned());
+    let _ = state.input_history.older("");
+    assert!(state.input_history.is_browsing());
+    state.composer.insert_str("draft to clear");
+    state.completion_visibility = crate::state::CompletionVisibility::Dismissed;
+
+    let effects = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL)),
+    );
+    assert_eq!(effects, []);
+    assert_eq!(state.composer.lines(), &[""]);
+    assert!(!state.input_history.is_browsing());
+    assert_eq!(
+        state.completion_visibility,
+        crate::state::CompletionVisibility::Visible
+    );
+    Ok(())
+}
+
+#[test]
+fn thread_composer_page_keys_use_viewport_step_and_prefetch_older_posts()
+-> Result<(), Box<dyn std::error::Error>> {
+    use ratatui::layout::Rect;
+
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let root = make_thread_post(901, gen_id, None, "root", 1_000)?;
+    let oldest_reply = Uuid::from_u128(902);
+    state.stream.posts = vec![root.clone()];
+    let _ = state.open_thread(gen_id, root.clone());
+    assert_eq!(state.focus, FocusPane::ThreadComposer);
+
+    state.layout.set(crate::state::LayoutRegions {
+        thread_stream: Rect::new(0, 0, 40, 20),
+        ..crate::state::LayoutRegions::default()
+    });
+    if let Some(thread) = state.thread.as_deref_mut() {
+        thread.pagination = PaginationState::HasMore;
+        thread.oldest_reply_id = Some(oldest_reply);
+        thread.stream.last_max_scroll.set(20);
+        thread.stream.scroll_from_bottom = 0;
+    }
+
+    let effects = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE)),
+    );
+    let thread = state.thread.as_deref().ok_or("missing thread")?;
+    assert_eq!(thread.stream.scroll_from_bottom, 18);
+    assert_eq!(thread.pagination, PaginationState::Loading);
+    assert!(matches!(
+        effects.as_slice(),
+        [Effect::Query(QueryEffect::LoadPostThread(p))]
+            if p.channel_id == gen_id
+                && p.root_post_id == root.id
+                && p.from_post == Some(oldest_reply)
+                && p.request_id == thread.older_request_id
+    ));
+
+    let effects = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::PageDown, KeyModifiers::NONE)),
+    );
+    assert_eq!(effects, []);
+    assert_eq!(
+        state.thread.as_deref().map(|t| t.stream.scroll_from_bottom),
+        Some(0)
+    );
+    Ok(())
+}
+
+#[test]
+fn help_modal_mouse_dismissal_resets_help_scroll() -> Result<(), Box<dyn std::error::Error>> {
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    use ratatui::layout::Rect;
+
+    let (mut state, ..) = seeded_chat_state()?;
+    state.layout.set(crate::state::LayoutRegions {
+        overlay_modal: Rect::new(10, 4, 60, 14),
+        modal_cancel_btn: Rect::new(60, 16, 8, 1),
+        ..crate::state::LayoutRegions::default()
+    });
+    let click = |col, row| {
+        Action::Mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: col,
+            row,
+            modifiers: KeyModifiers::NONE,
+        })
+    };
+
+    // Dismiss via mouse click outside overlay_modal resets help_scroll.
+    state.open_overlay(Overlay::Help);
+    state.help_scroll = 5;
+    let effects = reduce(&mut state, click(2, 1));
+    assert_eq!(effects, []);
+    assert_eq!(state.overlay, Overlay::None);
+    assert_eq!(state.help_scroll, 0);
+
+    // Dismiss via [Esc] button hit-rect also resets help_scroll.
+    state.open_overlay(Overlay::Help);
+    state.help_scroll = 5;
+    let effects = reduce(&mut state, click(62, 16));
+    assert_eq!(effects, []);
+    assert_eq!(state.overlay, Overlay::None);
+    assert_eq!(state.help_scroll, 0);
+    Ok(())
+}
+
+#[test]
+fn switching_channel_while_editing_post_clears_composer() -> Result<(), Box<dyn std::error::Error>>
+{
+    let (mut state, gen_id, _dev_id, dm_id) = seeded_chat_state()?;
+    let me_id = state.me.as_ref().map(|m| m.id).ok_or("missing me")?;
+    let own: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(701),
+        "channel_id": gen_id,
+        "user_id": me_id,
+        "message": "channel A edit body",
+        "create_at": 1_000_u64,
+    }))?;
+    state.stream.posts = vec![own.clone()];
+    state.focus = FocusPane::Composer;
+
+    // Enter edit mode on own post in Channel A.
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::CONTROL)),
+    );
+    assert_eq!(state.editing_post.map(|e| e.post_id), Some(own.id));
+    assert_eq!(state.composer.lines(), ["channel A edit body"]);
+
+    // Switch to Channel B (Alt+Down) cancels edit mode and clears the edited post body.
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::ALT)),
+    );
+    assert_eq!(state.active_channel_id, Some(dm_id));
+    assert!(state.editing_post.is_none());
+    assert_eq!(state.composer.lines(), [""]);
+
+    // Switching channels with a normal non-edit draft preserves the composer text.
+    state.composer.insert_str("unsent draft");
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Up, KeyModifiers::ALT)),
+    );
+    assert_eq!(state.active_channel_id, Some(gen_id));
+    assert_eq!(state.composer.lines(), ["unsent draft"]);
+    Ok(())
+}
+
+fn sample_clipboard_png() -> crate::attachments::PendingAttachment {
+    crate::attachments::PendingAttachment::from_bytes(
+        "shot.png".to_owned(),
+        b"\x89PNG\r\n\x1a\n1234".to_vec(),
+    )
+}
+
+#[test]
+fn stale_thread_clipboard_image_read_is_dropped_without_channel_fallback()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let root_a = make_thread_post(910, gen_id, None, "root A", 1_000)?;
+    let root_b = make_thread_post(911, gen_id, None, "root B", 2_000)?;
+    state.stream.posts = vec![root_a.clone(), root_b.clone()];
+    let _ = state.open_thread(gen_id, root_a.clone());
+
+    let thread_fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::CONTROL)),
+    );
+    let thread_target = ClipboardTarget {
+        generation: state.workspace_generation,
+        channel_id: gen_id,
+        root_post_id: Some(root_a.id),
+    };
+    assert_eq!(
+        thread_fx,
+        vec![Effect::Media(MediaEffect::ReadClipboardImage(
+            thread_target
+        ))]
+    );
+
+    // Closing the thread before ClipboardImageRead arrives drops it cleanly (no fallback to channel).
+    state.close_thread();
+    state.clear_banner();
+    reduce(
+        &mut state,
+        Action::Media(MediaAction::ClipboardImageRead {
+            target: thread_target,
+            result: Ok(Some(sample_clipboard_png())),
+        }),
+    );
+    assert_eq!(state.pending_attachments.len(), 0);
+    assert!(state.banner.is_none());
+
+    // Opening a different thread before the old thread's completion arrives also drops it cleanly.
+    let _ = state.open_thread(gen_id, root_b);
+    state.clear_banner();
+    reduce(
+        &mut state,
+        Action::Media(MediaAction::ClipboardImageRead {
+            target: thread_target,
+            result: Ok(Some(sample_clipboard_png())),
+        }),
+    );
+    assert_eq!(state.pending_attachments.len(), 0);
+    assert_eq!(
+        state.thread.as_deref().map(|t| t.pending_attachments.len()),
+        Some(0)
+    );
+    assert!(state.banner.is_none());
+    Ok(())
+}
+
+#[test]
+fn stale_channel_clipboard_image_read_is_dropped_on_channel_switch_and_generation_change()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, dev_id, _dm_id) = seeded_chat_state()?;
+    let channel_target = ClipboardTarget {
+        generation: state.workspace_generation,
+        channel_id: gen_id,
+        root_post_id: None,
+    };
+
+    // Switching channels before a main-composer clipboard read arrives drops it cleanly.
+    state.active_channel_id = Some(dev_id);
+    state.clear_banner();
+    reduce(
+        &mut state,
+        Action::Media(MediaAction::ClipboardImageRead {
+            target: channel_target,
+            result: Ok(Some(sample_clipboard_png())),
+        }),
+    );
+    assert_eq!(state.pending_attachments.len(), 0);
+    assert!(state.banner.is_none());
+
+    // Workspace generation bump also drops stale completions (even if channel_id matches).
+    state.active_channel_id = Some(gen_id);
+    let _ = state.next_workspace_generation();
+    state.clear_banner();
+    reduce(
+        &mut state,
+        Action::Media(MediaAction::ClipboardImageRead {
+            target: channel_target,
+            result: Ok(Some(sample_clipboard_png())),
+        }),
+    );
+    assert_eq!(state.pending_attachments.len(), 0);
+    assert!(state.banner.is_none());
     Ok(())
 }

@@ -11,6 +11,7 @@ use kerm_chat_api::{
     ChatClient, Subdomain,
     models::{
         channel::{Channel, ChannelCategory, ChannelMember, ChannelType},
+        post::PostList,
         server::Server,
         thread::ThreadSummary,
         user::{PresenceState, UpdateUserStatusRequest, User, UserStatus},
@@ -241,6 +242,27 @@ fn collect_dm_peer_ids(channels: &[Channel], me_id: Uuid) -> Vec<Uuid> {
         .collect::<HashSet<_>>()
         .into_iter()
         .collect()
+}
+
+pub(super) async fn resolve_missing_authors(
+    api: &ChatClient,
+    subdomain: &Subdomain,
+    post_list: &PostList,
+    known_users: &HashSet<Uuid>,
+    stage: &'static str,
+) -> Result<Vec<User>, LoadError> {
+    let missing_authors: Vec<Uuid> = post_list
+        .posts
+        .values()
+        .map(|post| post.user_id)
+        .filter(|id| !known_users.contains(id))
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+
+    api.get_users_by_ids(subdomain, &missing_authors)
+        .await
+        .map_err(|err| log_and_format_error(stage, &err))
 }
 
 pub(super) fn log_and_format_error(

@@ -2,6 +2,7 @@
 //!
 //! Strictly locale-agnostic: each binary crate owns its own `locales/{en,fr}.toml` translations.
 
+pub mod cli;
 pub mod completion;
 pub mod components;
 pub mod graphics;
@@ -12,47 +13,67 @@ pub mod terminal;
 pub mod text;
 pub mod theme;
 
+pub use cli::{CommonCliArgs, UiPreferences};
 pub use completion::{
-    CommandDef, CompletionVisibility, SlashCompletion, complete_command_names, complete_from_list,
-    fuzzy_rank, ghost_suffix, next_completion, prev_completion,
+    CommandDef, CompletionVisibility, SlashCompletion, SlashInput, complete_command_names,
+    complete_from_list, complete_theme_arg, dispatch_slash_completion, fuzzy_rank, ghost_suffix,
+    next_completion, parse_slash_input, prev_completion,
 };
 pub use components::{
     brand::{
         BRAND_GLYPH_HEIGHT, BRAND_GLYPH_WIDTH, BRAND_PANEL_HEIGHT, BrandIcon, brand_glyph_lines,
         render_brand_card_header, render_brand_panel, split_brand_card,
     },
-    completion::{render_completion_strip, render_ghost_text},
-    composer::{apply_composer_key, apply_line_key, delete_prev_word, render_open_composer},
+    completion::{ActiveGhost, active_ghost_completion, render_completion_slot, render_ghost_text},
+    composer::{
+        ComposerContext, ComposerKeyOutcome, ComposerStyle, apply_composer_key,
+        apply_composer_paste, apply_line_key, apply_line_paste, composer_height,
+        configure_composer_textarea, handle_composer_edit_key, handle_composer_tab_key,
+        is_composer_newline_key, new_composer_textarea, render_open_composer,
+        replace_composer_text, set_composer_cursor,
+    },
     dividers::{render_horizontal_divider, render_vertical_divider, spinner_glyph},
     help_bar::{build_help_bar_line, build_responsive_help_bar, modal_footer_esc_rect},
-    help_modal::{HelpModalLabels, HelpModalLayout, HelpSection, render_help_modal},
+    help_modal::{
+        HelpModalLabels, HelpModalLayout, HelpModalOutcome, HelpSection, handle_help_modal_key,
+        render_help_modal, scroll_help_modal,
+    },
     input_box::{InputBoxProps, render_input_box},
-    modal::{ModalFrame, centered_rect, render_modal_frame},
+    list::{
+        ListPickerAction, handle_filterable_picker_key, handle_list_picker_key, hit_list_row,
+        list_window, wrap_index,
+    },
+    modal::{
+        ModalFrame, ModalFrameSpec, centered_rect, render_modal_frame,
+        render_modal_frame_with_padding,
+    },
     shell::{
         MIN_TERMINAL_HEIGHT, MIN_TERMINAL_WIDTH, ShellLayout, render_app_shell,
         render_brand_header, render_too_small,
     },
     theme_picker::{
         ThemePickerLabels, ThemePickerLayout, ThemePickerOutcome, ThemePickerState,
-        render_theme_picker_modal, theme_picker_row_line,
+        render_theme_picker_modal,
     },
     toast::{BannerKind, render_banner_toast},
 };
 pub use graphics::{
-    EncodedHdImage, GraphicsProtocol, RgbaFrame, clear_hd_sequence, encode_hd_image,
-    render_frame_halfblocks,
+    EncodedHdImage, GraphicsProtocol, RgbaFrame, clear_hd_graphics, clear_hd_on_deactivate,
+    clear_hd_sequence, encode_hd_image, render_frame_halfblocks, render_halfblocks_centered,
+    write_hd_image,
 };
 pub use history::InputHistory;
 pub use i18n::{
     FALLBACK_LOCALE, SUPPORTED_LOCALES, detect_locale, extract_toml_keys, normalize_locale,
 };
 pub use terminal::{
-    SplitRowReanchor, TerminalEvent, TerminalSession, collect_rect_line_tails,
-    collect_split_reanchors, flush_line_tails, flush_split_reanchors, map_terminal_event,
-    normalize_altgr_key,
+    MAX_COALESCE_POLLS, MAX_WHEEL_STEPS_PER_FRAME, SplitRowReanchor, TerminalEvent,
+    TerminalSession, UI_TICK_INTERVAL, collect_rect_line_tails, collect_split_reanchors,
+    drain_wheel_burst, flush_line_tails, flush_split_reanchors, map_terminal_event,
+    normalize_altgr_key, poll_ready_terminal_event, wheel_scroll_direction,
 };
 pub use text::{
     format_date, format_hhmm, init_local_offset, sanitize_multiline_text, sanitize_terminal_text,
-    truncate_to_width,
+    shorten_path_display, truncate_to_width,
 };
 pub use theme::{Theme, ThemePreset};

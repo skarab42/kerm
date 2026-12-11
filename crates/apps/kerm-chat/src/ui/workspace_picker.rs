@@ -1,7 +1,7 @@
 //! Centered `/ws` workspace modal picker.
 
 use kerm_chat_api::models::server::Server;
-use kerm_tui::{Theme, render_modal_frame};
+use kerm_tui::{Theme, list_window, render_modal_frame};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -42,13 +42,15 @@ pub(super) fn render(
         ])
         .split(modal.inner);
 
-    let visible = usize::from(chunks[0].height).max(1);
-    let start = picker.selected.saturating_add(1).saturating_sub(visible);
-    let end = (start + visible).min(state.servers.len());
+    let (start, end) = list_window(
+        picker.selected,
+        state.servers.len(),
+        usize::from(chunks[0].height),
+    );
 
     let mut regions = state.layout.get();
-    regions.workspace_list = chunks[0];
-    regions.workspace_offset = start;
+    regions.overlay_list = chunks[0];
+    regions.overlay_list_offset = start;
     state.layout.set(regions);
 
     let lines = build_workspace_lines(state, picker, start..end, usize::from(chunks[0].width));

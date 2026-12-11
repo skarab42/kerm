@@ -5,13 +5,17 @@ use std::path::PathBuf;
 use kerm_tui::ThemePreset;
 use rust_i18n::t;
 
-use super::{Effect, status_cmd::cmd_status, workspace::open_selected_channel};
+use super::{
+    ClipboardTarget, Effect, MediaEffect, PostEffect, SessionEffect, status_cmd::cmd_status,
+    workspace::open_channel_by_id,
+};
 use crate::{
     attachments::{
         PendingAttachment, expand_tilde_path, format_byte_size, parse_dropped_file_path,
         strip_matching_quotes,
     },
     command::{ParsedInput, SlashCommand, parse_input},
+    loader::SendAttachmentsParams,
     state::{AppState, FocusPane, LoadStatus, Overlay, ThemePickerState, WorkspacePickerState},
 };
 
@@ -21,10 +25,8 @@ pub(super) fn submit_composer_message(state: &mut AppState) -> Vec<Effect> {
     if trimmed.is_empty() && state.pending_attachments.is_empty() {
         return Vec::new();
     }
-    if state.editing_post.as_ref().is_some_and(|e| !e.in_thread)
-        && let Some(editing) = state.editing_post.take()
-    {
-        return submit_composer_edit(state, editing, trimmed);
+    if let Some(editing) = state.editing_post.filter(|e| !e.in_thread) {
+        return submit_post_edit(state, editing, trimmed);
     }
     if trimmed.is_empty() {
         state.clear_composer();
@@ -51,34 +53,38 @@ pub(super) fn submit_composer_message(state: &mut AppState) -> Vec<Effect> {
         }
     };
     if save_command {
-        effects.push(Effect::SaveCommandHistory(
+        effects.push(Effect::Session(SessionEffect::SaveCommandHistory(
             state.input_history.persistable_commands(),
-        ));
+        )));
     }
     effects
 }
 
-fn submit_composer_edit(
+pub(super) fn submit_post_edit(
     state: &mut AppState,
     editing: crate::state::EditingPost,
     trimmed: &str,
 ) -> Vec<Effect> {
     if trimmed.is_empty() {
-        state.editing_post = Some(editing);
         return Vec::new();
     }
     let message = trimmed.to_owned();
-    state.clear_composer();
+    state.editing_post = None;
+    if editing.in_thread {
+        state.clear_thread_composer();
+    } else {
+        state.clear_composer();
+    }
     state.clear_banner();
     let Some(server) = state.active_server() else {
         return Vec::new();
     };
-    vec![Effect::EditPost {
+    vec![Effect::Post(PostEffect::EditPost {
         generation: state.workspace_generation,
         subdomain: server.name.clone(),
         post_id: editing.post_id,
         message,
-    }]
+    })]
 }
 
 fn send_chat_message(state: &mut AppState, message: String) -> Vec<Effect> {
@@ -89,26 +95,28 @@ fn send_chat_message(state: &mut AppState, message: String) -> Vec<Effect> {
         return Vec::new();
     };
     let subdomain = server.name.clone();
-    state.scroll_from_bottom = 0;
+    state.stream.scroll_from_bottom = 0;
 
     let attachments = std::mem::take(&mut state.pending_attachments);
     if !attachments.is_empty() {
-        return vec![Effect::SendMessageWithAttachments {
-            generation: state.workspace_generation,
-            subdomain,
-            channel_id,
-            root_post_id: None,
-            message,
-            attachments,
-        }];
+        return vec![Effect::Post(PostEffect::SendMessageWithAttachments(
+            SendAttachmentsParams {
+                generation: state.workspace_generation,
+                subdomain,
+                channel_id,
+                root_post_id: None,
+                message,
+                attachments,
+            },
+        ))];
     }
 
-    vec![Effect::SendMessage {
+    vec![Effect::Post(PostEffect::SendMessage {
         generation: state.workspace_generation,
         subdomain,
         channel_id,
         message,
-    }]
+    })]
 }
 
 fn execute_slash_command(state: &mut AppState, cmd: SlashCommand) -> Vec<Effect> {
@@ -121,13 +129,12 @@ fn execute_slash_command(state: &mut AppState, cmd: SlashCommand) -> Vec<Effect>
         SlashCommand::Theme(arg) => cmd_theme(state, arg),
         SlashCommand::Status(arg) => cmd_status(state, arg),
         SlashCommand::Clear => {
-            state.clear_local_posts();
+            state.reset_active_channel_state();
             state.set_info(t!("cmd.cleared").into_owned());
             Vec::new()
         }
         SlashCommand::Help => {
-            state.overlay = Overlay::Help;
-            state.sync_composer_focus();
+            state.open_overlay(Overlay::Help);
             Vec::new()
         }
         SlashCommand::Quit => {
@@ -146,10 +153,9 @@ fn cmd_join(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {
         state.set_error(t!("cmd.join_not_found", query = query.as_str()).into_owned());
         return Vec::new();
     };
-    state.select_channel_by_id(channel_id);
     state.focus = FocusPane::Composer;
     state.sync_composer_focus();
-    open_selected_channel(state)
+    open_channel_by_id(state, channel_id)
 }
 
 fn cmd_msg(state: &mut AppState, target: Option<String>, text: Option<String>) -> Vec<Effect> {
@@ -161,17 +167,16 @@ fn cmd_msg(state: &mut AppState, target: Option<String>, text: Option<String>) -
         state.set_error(t!("cmd.msg_not_found", user = user.as_str()).into_owned());
         return Vec::new();
     };
-    state.select_channel_by_id(dm_id);
     state.focus = FocusPane::Composer;
     state.sync_composer_focus();
-    let mut effects = open_selected_channel(state);
+    let mut effects = open_channel_by_id(state, dm_id);
     if let (Some(message), Some(server)) = (text, state.active_server()) {
-        effects.push(Effect::SendMessage {
+        effects.push(Effect::Post(PostEffect::SendMessage {
             generation: state.workspace_generation,
             subdomain: server.name.clone(),
             channel_id: dm_id,
             message,
-        });
+        }));
     }
     effects
 }
@@ -191,7 +196,7 @@ fn cmd_attach(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {
     };
     let trimmed = raw.trim();
     if trimmed.eq_ignore_ascii_case("clipboard") || trimmed.eq_ignore_ascii_case("clip") {
-        return vec![Effect::ReadClipboardImage { in_thread: false }];
+        return clipboard_read_effect(state, false);
     }
     let path = expand_tilde_path(strip_matching_quotes(trimmed));
     attach_local_path(state, path, false);
@@ -205,11 +210,49 @@ pub(super) fn attach_local_path(state: &mut AppState, path: PathBuf, in_thread: 
     }
 }
 
+pub(super) fn clipboard_read_effect(state: &AppState, in_thread: bool) -> Vec<Effect> {
+    let target = if in_thread {
+        state.thread.as_deref().map(|t| ClipboardTarget {
+            generation: state.workspace_generation,
+            channel_id: t.channel_id,
+            root_post_id: Some(t.root_post_id),
+        })
+    } else {
+        state.active_channel_id.map(|channel_id| ClipboardTarget {
+            generation: state.workspace_generation,
+            channel_id,
+            root_post_id: None,
+        })
+    };
+    target
+        .map(|target| Effect::Media(MediaEffect::ReadClipboardImage(target)))
+        .into_iter()
+        .collect()
+}
+
+fn is_clipboard_target_active(state: &AppState, target: ClipboardTarget) -> bool {
+    if target.generation != state.workspace_generation
+        || state.active_channel_id != Some(target.channel_id)
+    {
+        return false;
+    }
+    target.root_post_id.is_none_or(|root_post_id| {
+        state
+            .thread
+            .as_deref()
+            .is_some_and(|t| t.channel_id == target.channel_id && t.root_post_id == root_post_id)
+    })
+}
+
 pub(super) fn handle_clipboard_image_read(
     state: &mut AppState,
-    in_thread: bool,
+    target: ClipboardTarget,
     result: Result<Option<PendingAttachment>, String>,
 ) -> Vec<Effect> {
+    if !is_clipboard_target_active(state, target) {
+        return Vec::new();
+    }
+    let in_thread = target.root_post_id.is_some();
     match result {
         Ok(Some(attachment)) => queue_attachment(state, attachment, in_thread),
         Ok(None) => state.set_info(t!("attach.clipboard_empty").into_owned()),
@@ -221,7 +264,10 @@ pub(super) fn handle_clipboard_image_read(
 fn queue_attachment(state: &mut AppState, attachment: PendingAttachment, in_thread: bool) {
     let name = attachment.filename.clone();
     let size = format_byte_size(attachment.size);
-    if in_thread && let Some(thread) = state.thread.as_deref_mut() {
+    if in_thread {
+        let Some(thread) = state.thread.as_deref_mut() else {
+            return;
+        };
         thread.pending_attachments.push(attachment);
     } else {
         state.pending_attachments.push(attachment);
@@ -244,8 +290,7 @@ fn cmd_workspace(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {
         let selected = state
             .active_server_idx
             .min(state.servers.len().saturating_sub(1));
-        state.overlay = Overlay::WorkspacePicker(WorkspacePickerState { selected });
-        state.sync_composer_focus();
+        state.open_overlay(Overlay::WorkspacePicker(WorkspacePickerState { selected }));
         return Vec::new();
     };
 
@@ -273,18 +318,19 @@ pub(super) fn switch_to_workspace(
 
     let generation = state.next_workspace_generation();
     state.load_status = LoadStatus::LoadingWorkspace;
-    state.clear_local_posts();
+    state.reset_active_channel_state();
     state.set_info(t!("cmd.ws_switching", name = display_name).into_owned());
-    vec![Effect::SwitchWorkspace {
+    vec![Effect::Session(SessionEffect::SwitchWorkspace {
         subdomain,
         generation,
-    }]
+    })]
 }
 
 fn cmd_theme(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {
     let Some(name) = arg else {
-        state.overlay = Overlay::ThemePicker(ThemePickerState::open(state.theme_preset));
-        state.sync_composer_focus();
+        state.open_overlay(Overlay::ThemePicker(ThemePickerState::open(
+            state.theme_preset,
+        )));
         return Vec::new();
     };
     let available = ThemePreset::available_names();
@@ -301,5 +347,5 @@ fn cmd_theme(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {
     };
     state.apply_theme(preset);
     state.set_info(t!("cmd.theme_switched", theme = preset.as_str()).into_owned());
-    vec![Effect::SaveTheme(preset)]
+    vec![Effect::Session(SessionEffect::SaveTheme(preset))]
 }

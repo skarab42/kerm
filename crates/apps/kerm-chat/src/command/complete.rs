@@ -1,8 +1,8 @@
 //! Chat-specific slash-command argument completion built on `kerm-tui`'s fuzzy engine.
 
 use kerm_chat_api::models::user::PresenceState;
-use kerm_tui::{CommandDef, ThemePreset, complete_command_names, complete_from_list};
-pub(crate) use kerm_tui::{SlashCompletion, ghost_suffix, next_completion, prev_completion};
+pub(crate) use kerm_tui::SlashCompletion;
+use kerm_tui::{complete_from_list, complete_theme_arg, dispatch_slash_completion};
 
 use super::COMMAND_SPECS;
 
@@ -16,37 +16,17 @@ pub(crate) struct CompletionContext<'a> {
 /// Computes inline fuzzy autocomplete candidates for a single-line `/...` composer buffer.
 #[must_use]
 pub(crate) fn complete_slash(input: &str, ctx: &CompletionContext<'_>) -> Vec<SlashCompletion> {
-    if !input.starts_with('/') || input.starts_with("//") || input.contains('\n') {
-        return Vec::new();
-    }
-
-    match input.find(char::is_whitespace) {
-        None => {
-            let defs: Vec<CommandDef> = COMMAND_SPECS
-                .iter()
-                .map(|spec| CommandDef {
-                    name: spec.name,
-                    takes_arg: spec.takes_arg,
-                })
-                .collect();
-            complete_command_names(input, &defs)
+    dispatch_slash_completion(input, COMMAND_SPECS, |cmd, arg| {
+        if !matches!(cmd, "/attach" | "/upload") && arg.contains(char::is_whitespace) {
+            return Vec::new();
         }
-        Some(idx) => {
-            let cmd = input[..idx].to_ascii_lowercase();
-            let arg = input[idx..].trim_start();
-            if !matches!(cmd.as_str(), "/attach" | "/upload") && arg.contains(char::is_whitespace) {
-                return Vec::new();
-            }
-            complete_command_arg(&cmd, arg, ctx)
-        }
-    }
+        complete_command_arg(cmd, arg, ctx)
+    })
 }
 
 fn complete_command_arg(cmd: &str, arg: &str, ctx: &CompletionContext<'_>) -> Vec<SlashCompletion> {
     match cmd {
-        "/theme" => complete_from_list(ThemePreset::ALL.iter().map(|p| p.as_str()), arg, "", |v| {
-            format!("/theme {v}")
-        }),
+        "/theme" => complete_theme_arg(arg),
         "/status" => complete_from_list(
             PresenceState::STANDARD
                 .iter()

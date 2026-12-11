@@ -202,6 +202,75 @@ fn multi_content_jingle_offer_preserves_bundle_rtcp_mux_codecs_extmaps_and_sctpm
     Ok(())
 }
 
+#[test]
+fn sctp_data_round_trip_omits_rtp_description_in_session_accept()
+-> Result<(), Box<dyn std::error::Error>> {
+    let offer = sample_multi_content_jingle_offer();
+    assert!(offer.has_sctp());
+
+    let sdp_offer = jingle_offer_to_sdp(&offer)?;
+    let mut rtc = RtcConfig::new()
+        .clear_codecs()
+        .enable_opus(true, false)
+        .enable_vp8(true)
+        .set_rtp_mode(true)
+        .build(Instant::now());
+    rtc.add_local_candidate(Candidate::host("127.0.0.1:45012".parse()?, "udp")?);
+    rtc.direct_api().start_sctp(true);
+    let sdp_answer = rtc.sdp_api().accept_offer(sdp_offer)?;
+    let answer = sdp_answer_to_jingle(&offer, &sdp_answer, "me@example.org/res")?;
+
+    let xml = kerm_meet_rt::xml::build_jingle_session_accept("acc-sctp-1", &answer);
+    assert!(xml.contains("<sctpmap"), "expected <sctpmap in XML: {xml}");
+    assert!(
+        !xml.contains(r#"<description media="application""#),
+        "SCTP data content must not emit RTP <description media=\"application\">: {xml}"
+    );
+    assert!(
+        !xml.contains(r#"<description media="data""#),
+        "SCTP data content must not emit RTP <description media=\"data\">: {xml}"
+    );
+    assert!(xml.contains(r#"<description media="audio""#));
+    assert!(xml.contains(r#"<description media="video""#));
+    Ok(())
+}
+
+#[test]
+fn jingle_offer_to_sdp_routes_empty_media_audio_and_explicit_data_correctly()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut offer = sample_jingle_offer();
+    offer.contents[0].name = "audio".to_owned();
+    offer.contents[0].media.clear();
+
+    let sdp_str = jingle_offer_to_sdp(&offer)?.to_sdp_string();
+    assert!(
+        sdp_str.contains("m=audio "),
+        "expected m=audio for <content name=\"audio\" media=\"\">, got:\n{sdp_str}"
+    );
+    assert!(
+        !sdp_str.contains("m=application "),
+        "empty media with name=\"audio\" must not route to m=application:\n{sdp_str}"
+    );
+
+    let mut data_offer = sample_jingle_offer();
+    data_offer.bundle_group = vec!["audio".to_owned(), "ch".to_owned()];
+    data_offer.contents.push(JingleContent {
+        name: "ch".to_owned(),
+        creator: "initiator".to_owned(),
+        senders: "both".to_owned(),
+        media: "data".to_owned(),
+        rtcp_mux: false,
+        payload_types: Vec::new(),
+        header_exts: Vec::new(),
+        sources: Vec::new(),
+        transport: sample_transport(),
+    });
+    let data_sdp = jingle_offer_to_sdp(&data_offer)?.to_sdp_string();
+    assert!(data_sdp.contains("m=application "));
+    assert!(!data_sdp.contains("m=data "));
+    Ok(())
+}
+
 #[derive(Default)]
 struct JingleLoopbackState {
     a_connected: bool,
@@ -1619,98 +1688,6 @@ fn vp8_video_rtp_ignores_packets_after_source_remove() -> Result<(), Box<dyn std
         "removed video SSRC must not decode or allocate a track"
     );
     Ok(())
-}
-
-#[test]
-fn client_initiated_jvb_colibri_datachannel_opens_and_sends_constraints()
--> Result<(), Box<dyn std::error::Error>> {
-    let now = Instant::now();
-    let jvb_addr: SocketAddr = "127.0.0.1:46040".parse()?;
-    let client_addr: SocketAddr = "127.0.0.1:46041".parse()?;
-
-    // JVB offers audio + SCTP data channel (without opening any channel itself)
-    let mut jvb = RtcConfig::new().build(now);
-    jvb.add_local_candidate(Candidate::host(jvb_addr, "udp")?);
-    let mut change = jvb.sdp_api();
-    let _audio_mid = change.add_media(MediaKind::Audio, Direction::SendRecv, None, None, None);
-    let _dummy_cid = change.add_channel("dummy".to_owned());
-    let (sdp_offer, pending) = change.apply().ok_or("expected SDP offer")?;
-
-    let mut client_rtc = RtcConfig::new()
-        .clear_codecs()
-        .enable_opus(true, false)
-        .enable_vp8(true)
-        .set_rtp_mode(true)
-        .build(now);
-    client_rtc.add_local_candidate(Candidate::host(client_addr, "udp")?);
-    let sdp_answer = client_rtc.sdp_api().accept_offer(sdp_offer)?;
-    jvb.sdp_api().accept_answer(pending, sdp_answer)?;
-
-    let mut peer = VoicePeer::from_rtc(client_rtc, None, true)?;
-    peer.enable_client_colibri_channel();
-    peer.set_video_constraints(VideoConstraints::active(180, None));
-
-    let [received_label, received_constraints] =
-        drive_client_colibri_loopback(&mut peer, &mut jvb, now)?;
-
-    assert_eq!(received_label.as_deref(), Some("JVB data channel"));
-    assert!(
-        received_constraints
-            .as_deref()
-            .is_some_and(|s| s.contains("\"maxHeight\":180")),
-        "expected JVB to receive ReceiverVideoConstraints, got {received_constraints:?}"
-    );
-    Ok(())
-}
-
-fn drive_client_colibri_loopback(
-    peer: &mut VoicePeer,
-    jvb: &mut Rtc,
-    mut now: Instant,
-) -> Result<[Option<String>; 2], Box<dyn std::error::Error>> {
-    let mut received_label = None;
-    let mut received_constraints = None;
-    for _ in 0..80 {
-        while let Some(out) = peer.poll_step() {
-            match out {
-                PeerOutput::Transmit {
-                    source,
-                    destination,
-                    contents,
-                } => {
-                    let recv = Receive::new(Protocol::Udp, source, destination, &contents)?;
-                    jvb.handle_input(Input::Receive(now, recv))?;
-                }
-                PeerOutput::Timeout(_) => break,
-                _ => {}
-            }
-        }
-        loop {
-            match jvb.poll_output()? {
-                Output::Transmit(tx) => {
-                    peer.handle_receive(tx.source, tx.destination, &tx.contents, now);
-                }
-                Output::Event(Event::ChannelOpen(_, label)) if label == "JVB data channel" => {
-                    received_label = Some(label);
-                }
-                Output::Event(Event::ChannelData(data)) => {
-                    let txt = String::from_utf8_lossy(&data.data).into_owned();
-                    if txt.contains("ReceiverVideoConstraints") {
-                        received_constraints = Some(txt);
-                    }
-                }
-                Output::Timeout(_) => break,
-                Output::Event(_) => {}
-            }
-        }
-        if received_label.is_some() && received_constraints.is_some() {
-            break;
-        }
-        now += Duration::from_millis(20);
-        peer.handle_timeout(now);
-        jvb.handle_input(Input::Timeout(now))?;
-    }
-    Ok([received_label, received_constraints])
 }
 
 #[test]

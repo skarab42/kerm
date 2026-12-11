@@ -6,22 +6,17 @@ mod video;
 use std::{cell::Cell, collections::HashMap};
 
 use kerm_meet_media::{AudioDeviceStatus, AudioLevelSnapshot, CameraDeviceStatus, VoiceState};
-use kerm_meet_rt::{
-    ConnectionState, ExtDiscoService, JingleOffer, MediaFlags, Participant, RoomMessage,
-};
+use kerm_meet_rt::{ConnectionState, ExtDiscoService, MediaFlags, Participant, RoomMessage};
 use kerm_tui::{
-    CompletionVisibility, GraphicsProtocol, InputHistory, SlashCompletion, Theme, ThemePickerState,
-    ThemePreset,
+    CompletionVisibility, ComposerStyle, GraphicsProtocol, InputHistory, SlashCompletion, Theme,
+    ThemePickerState, ThemePreset,
 };
-use ratatui_textarea::{CursorMove, TextArea};
+use ratatui_textarea::TextArea;
 
 pub(crate) use self::{
     overlays::{AudioPickerSection, AudioPickerState, CameraPickerState, LayoutRegions, Overlay},
-    video::SequencedFrame,
+    video::{SequencedFrame, VideoStageSource},
 };
-
-/// Sentinel video stage endpoint ID representing the local webcam preview.
-pub(crate) const LOCAL_PREVIEW_ENDPOINT: &str = "__local__";
 
 /// Active top-level screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,7 +53,6 @@ pub(crate) struct AppState {
     pub(crate) screen: Screen,
     pub(crate) overlay: Overlay,
     pub(crate) theme_preset: ThemePreset,
-    pub(crate) no_color: bool,
     pub(crate) theme: Theme,
     pub(crate) graphics_protocol: GraphicsProtocol,
     pub(crate) should_quit: bool,
@@ -85,7 +79,7 @@ pub(crate) struct AppState {
     pub(crate) completion_visibility: CompletionVisibility,
     pub(crate) chat_scroll_offset: u16,
     pub(crate) unread_below: usize,
-    pub(crate) jingle_offer: Option<JingleOffer>,
+    pub(crate) active_jingle_sid: Option<String>,
     pub(crate) extdisco: Vec<ExtDiscoService>,
     pub(crate) voice_state: VoiceState,
     pub(crate) audio_status: Option<AudioDeviceStatus>,
@@ -93,7 +87,7 @@ pub(crate) struct AppState {
     pub(crate) audio_levels: AudioLevelSnapshot,
     pub(crate) dominant_speaker: Option<String>,
     pub(crate) video_enabled: bool,
-    pub(crate) pinned_video_endpoint: Option<String>,
+    pub(crate) pinned_video_source: Option<VideoStageSource>,
     pub(crate) video_frames: HashMap<String, SequencedFrame>,
     pub(crate) local_video_frame: Option<SequencedFrame>,
     pub(crate) next_video_frame_seq: u64,
@@ -110,15 +104,15 @@ impl AppState {
     /// Creates an initial Lobby state seeded from persisted config.
     #[must_use]
     pub(crate) fn new(preset: ThemePreset, nick: String, recent_rooms: Vec<String>) -> Self {
-        let no_color = Theme::env_no_color();
-        let theme = Theme::resolve(preset, no_color);
+        let theme = Theme::resolve(preset, Theme::env_no_color());
         let graphics_protocol = GraphicsProtocol::detect(theme.monochrome);
-        let composer = fresh_composer(&theme);
+        let placeholder = Self::composer_placeholder();
+        let composer =
+            kerm_tui::new_composer_textarea(ComposerStyle::new(&theme, &placeholder, false));
         Self {
             screen: Screen::Lobby,
             overlay: Overlay::None,
             theme_preset: preset,
-            no_color,
             theme,
             graphics_protocol,
             should_quit: false,
@@ -141,7 +135,7 @@ impl AppState {
             completion_visibility: CompletionVisibility::Visible,
             chat_scroll_offset: 0,
             unread_below: 0,
-            jingle_offer: None,
+            active_jingle_sid: None,
             extdisco: Vec::new(),
             voice_state: VoiceState::Idle,
             audio_status: None,
@@ -149,7 +143,7 @@ impl AppState {
             audio_levels: AudioLevelSnapshot::default(),
             dominant_speaker: None,
             video_enabled: true,
-            pinned_video_endpoint: None,
+            pinned_video_source: None,
             video_frames: HashMap::new(),
             local_video_frame: None,
             next_video_frame_seq: 0,
@@ -167,21 +161,43 @@ impl AppState {
         matches!(self.connection, ConnectionState::Connecting)
             || matches!(self.voice_state, VoiceState::Connecting)
             || self
-                .active_video_endpoint()
-                .is_some_and(|ep| self.active_video_frame(&ep).is_none())
+                .active_video_source()
+                .is_some_and(|src| self.active_video_frame(&src).is_none())
+    }
+
+    /// Returns `true` when the in-room chat composer currently owns keyboard focus.
+    #[must_use]
+    pub(crate) const fn is_composer_focused(&self) -> bool {
+        matches!(self.screen, Screen::Room)
+            && matches!(self.room_focus, RoomFocus::Chat)
+            && matches!(self.overlay, Overlay::None)
+    }
+
+    /// Returns the localized placeholder text for the in-room chat composer.
+    #[must_use]
+    pub(crate) fn composer_placeholder() -> String {
+        rust_i18n::t!("room.chat_placeholder").into_owned()
+    }
+
+    /// Updates the composer cursor visibility to reflect whether the composer is focused.
+    pub(crate) fn sync_composer_focus(&mut self) {
+        let focused = self.is_composer_focused();
+        kerm_tui::set_composer_cursor(&mut self.composer, &self.theme, focused);
     }
 
     /// Applies a theme preset while preserving `NO_COLOR`.
     pub(crate) fn set_theme(&mut self, preset: ThemePreset) {
         self.theme_preset = preset;
-        self.theme = Theme::resolve(preset, self.no_color);
-        self.composer
-            .set_placeholder_style(ratatui::style::Style::default().fg(self.theme.text_muted));
+        self.theme = Theme::resolve(preset, self.theme.monochrome);
+        let placeholder = Self::composer_placeholder();
+        let style = ComposerStyle::new(&self.theme, &placeholder, self.is_composer_focused());
+        kerm_tui::configure_composer_textarea(&mut self.composer, style);
     }
 
     /// Opens the interactive `/theme` live-preview picker modal.
     pub(crate) fn open_theme_picker(&mut self) {
         self.overlay = Overlay::ThemePicker(ThemePickerState::open(self.theme_preset));
+        self.sync_composer_focus();
     }
 
     /// Returns the composer's current text joined with newlines.
@@ -192,22 +208,18 @@ impl AppState {
 
     /// Replaces the composer with a fresh empty [`TextArea`].
     pub(crate) fn clear_composer(&mut self) {
-        self.composer = fresh_composer(&self.theme);
+        let placeholder = Self::composer_placeholder();
+        let style = ComposerStyle::new(&self.theme, &placeholder, self.is_composer_focused());
+        self.composer = kerm_tui::new_composer_textarea(style);
         self.completion_visibility = CompletionVisibility::Visible;
     }
 
     /// Replaces the composer contents and moves the cursor to the end of the text.
+    #[cfg(test)]
     pub(crate) fn replace_composer_text(&mut self, text: &str) {
-        self.composer = fresh_composer(&self.theme);
-        self.composer.insert_str(text);
-    }
-
-    /// Replaces the composer contents and places the cursor on the first row (for `↑` history).
-    pub(crate) fn replace_composer_text_at_start(&mut self, text: &str) {
-        self.composer = fresh_composer(&self.theme);
-        self.composer.insert_str(text);
-        self.composer.move_cursor(CursorMove::Top);
-        self.composer.move_cursor(CursorMove::End);
+        let placeholder = Self::composer_placeholder();
+        let style = ComposerStyle::new(&self.theme, &placeholder, self.is_composer_focused());
+        kerm_tui::replace_composer_text(&mut self.composer, style, text, false);
     }
 
     /// Returns active slash-command completion candidates for the current composer buffer.
@@ -215,6 +227,36 @@ impl AppState {
     pub(crate) fn slash_completions(&self) -> Vec<SlashCompletion> {
         let input = self.composer_text();
         crate::command::complete_slash(&input)
+    }
+
+    /// Scrolls the chat stream upward by `lines`, clamped to the recorded `chat_max_scroll`.
+    pub(crate) fn scroll_chat_up(&mut self, lines: u16) {
+        self.chat_scroll_offset = self.chat_scroll_offset.saturating_add(lines);
+        self.clamp_chat_scroll(self.layout.get().chat_max_scroll);
+    }
+
+    /// Scrolls the chat stream downward by `lines`, clamping to `chat_max_scroll` first.
+    pub(crate) fn scroll_chat_down(&mut self, lines: u16) {
+        let max_scroll = self.layout.get().chat_max_scroll;
+        self.chat_scroll_offset = self
+            .chat_scroll_offset
+            .min(max_scroll)
+            .saturating_sub(lines);
+        self.clamp_chat_scroll(max_scroll);
+    }
+
+    /// Resets the chat scroll position to the newest messages and clears `unread_below`.
+    pub(crate) const fn scroll_chat_to_bottom(&mut self) {
+        self.chat_scroll_offset = 0;
+        self.unread_below = 0;
+    }
+
+    /// Clamps `chat_scroll_offset` to `max_scroll` and clears `unread_below` when at the bottom.
+    pub(crate) fn clamp_chat_scroll(&mut self, max_scroll: u16) {
+        self.chat_scroll_offset = self.chat_scroll_offset.min(max_scroll);
+        if self.chat_scroll_offset == 0 {
+            self.unread_below = 0;
+        }
     }
 
     /// Inserts or updates a participant, keeping self first and others sorted by nick.
@@ -240,12 +282,27 @@ impl AppState {
         self.participants.retain(|p| p.endpoint_id != endpoint_id);
     }
 
-    /// Returns `true` when `sid` matches the currently active Jingle offer.
+    /// Returns `true` when `sid` matches the currently active Jingle session.
     #[must_use]
     pub(crate) fn is_active_jingle_sid(&self, sid: &str) -> bool {
-        self.jingle_offer
-            .as_ref()
-            .is_some_and(|offer| offer.sid == sid)
+        self.active_jingle_sid.as_deref() == Some(sid)
+    }
+
+    /// Updates local audio mute state and zeroes the local level meter when muted.
+    pub(crate) const fn apply_local_audio_muted(&mut self, muted: bool) {
+        self.local_media.audio_muted = muted;
+        if muted {
+            self.audio_levels.local_level = 0.0;
+        }
+    }
+
+    /// Clears transient voice/media state (levels, speaker, video frames, and camera status).
+    pub(crate) fn clear_voice_media_state(&mut self) {
+        self.audio_levels = AudioLevelSnapshot::default();
+        self.dominant_speaker = None;
+        self.video_frames.clear();
+        self.local_video_frame = None;
+        self.camera_status = CameraDeviceStatus::Idle;
     }
 
     /// Resets room-scoped state and bumps session and voice generations to fence stale async events.
@@ -262,26 +319,22 @@ impl AppState {
         self.messages.clear();
         self.clear_composer();
         self.input_history.reset_navigation();
-        self.chat_scroll_offset = 0;
-        self.unread_below = 0;
-        self.jingle_offer = None;
+        self.scroll_chat_to_bottom();
+        self.active_jingle_sid = None;
         self.extdisco.clear();
         self.voice_state = VoiceState::Idle;
         self.audio_status = None;
-        self.camera_status = CameraDeviceStatus::Idle;
-        self.audio_levels = AudioLevelSnapshot::default();
-        self.dominant_speaker = None;
         self.video_enabled = true;
-        self.pinned_video_endpoint = None;
-        self.video_frames.clear();
-        self.local_video_frame = None;
+        self.pinned_video_source = None;
+        self.clear_voice_media_state();
     }
-}
 
-fn fresh_composer(theme: &Theme) -> TextArea<'static> {
-    let mut ta = TextArea::default();
-    ta.set_cursor_line_style(ratatui::style::Style::default());
-    ta.set_placeholder_text(rust_i18n::t!("room.chat_placeholder").into_owned());
-    ta.set_placeholder_style(ratatui::style::Style::default().fg(theme.text_muted));
-    ta
+    /// Resets room-scoped state and transitions into `room`, returning the new session generation.
+    pub(crate) fn begin_room_join(&mut self, room: String) -> u64 {
+        self.reset_room();
+        self.screen = Screen::Room;
+        self.active_room = Some(room);
+        self.banner = None;
+        self.session_generation
+    }
 }

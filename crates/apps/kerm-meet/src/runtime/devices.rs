@@ -1,6 +1,6 @@
 //! Off-thread audio/camera device enumeration and config persistence helpers for `runtime`.
 
-use kerm_meet_media::{AudioDevices, list_audio_devices, list_camera_devices};
+use kerm_meet_media::{list_audio_devices, list_camera_devices};
 use kerm_tui::ThemePreset;
 use tokio::sync::mpsc;
 use tracing::warn;
@@ -9,6 +9,20 @@ use crate::{
     action::Action,
     config::{ConfigStore, MeetConfig},
 };
+
+pub(super) fn save_recent_room(
+    store: &ConfigStore,
+    config: &mut MeetConfig,
+    room: &str,
+    nick: String,
+) {
+    if !nick.is_empty() {
+        config.nick = nick;
+    }
+    if let Err(err) = store.record_recent_room(config, room) {
+        warn!(error = %err, "failed to persist recent room");
+    }
+}
 
 pub(super) fn save_audio_devices(
     store: &ConfigStore,
@@ -35,58 +49,61 @@ pub(super) fn save_camera_device(
 }
 
 pub(super) fn save_theme_preset(store: &ConfigStore, config: &mut MeetConfig, preset: ThemePreset) {
-    config.theme = preset;
+    config.ui.theme = preset;
     if let Err(err) = store.save_config(config) {
         warn!(error = %err, "failed to persist theme preset");
     }
 }
 
-pub(super) fn spawn_device_enumeration(generation: u64, ui_tx: mpsc::Sender<Action>) {
+fn spawn_blocking_device_load<T>(
+    label: &'static str,
+    enumerate: impl FnOnce() -> T + Send + 'static,
+    build_action: impl FnOnce(T) -> Action + Send + 'static,
+    ui_tx: mpsc::Sender<Action>,
+) where
+    T: Default + Send + 'static,
+{
     tokio::spawn(async move {
-        let devices = match tokio::task::spawn_blocking(list_audio_devices).await {
+        let devices = match tokio::task::spawn_blocking(enumerate).await {
             Ok(devices) => devices,
             Err(err) => {
                 warn!(
                     error = %err,
-                    "audio device enumeration task failed; returning empty list"
+                    kind = label,
+                    "device enumeration task failed; returning empty list"
                 );
-                AudioDevices::default()
+                T::default()
             }
         };
-        if ui_tx
-            .send(Action::AudioDevicesLoaded {
-                generation,
-                devices,
-            })
-            .await
-            .is_err()
-        {
-            tracing::debug!("UI channel closed before audio device list could be delivered");
+        if ui_tx.send(build_action(devices)).await.is_err() {
+            tracing::debug!(
+                kind = label,
+                "UI channel closed before device list could be delivered"
+            );
         }
     });
 }
 
+pub(super) fn spawn_device_enumeration(generation: u64, ui_tx: mpsc::Sender<Action>) {
+    spawn_blocking_device_load(
+        "audio",
+        list_audio_devices,
+        move |devices| Action::AudioDevicesLoaded {
+            generation,
+            devices,
+        },
+        ui_tx,
+    );
+}
+
 pub(super) fn spawn_camera_enumeration(generation: u64, ui_tx: mpsc::Sender<Action>) {
-    tokio::spawn(async move {
-        let devices = match tokio::task::spawn_blocking(list_camera_devices).await {
-            Ok(devices) => devices,
-            Err(err) => {
-                warn!(
-                    error = %err,
-                    "camera device enumeration task failed; returning empty list"
-                );
-                Vec::new()
-            }
-        };
-        if ui_tx
-            .send(Action::CameraDevicesLoaded {
-                generation,
-                devices,
-            })
-            .await
-            .is_err()
-        {
-            tracing::debug!("UI channel closed before camera device list could be delivered");
-        }
-    });
+    spawn_blocking_device_load(
+        "camera",
+        list_camera_devices,
+        move |devices| Action::CameraDevicesLoaded {
+            generation,
+            devices,
+        },
+        ui_tx,
+    );
 }

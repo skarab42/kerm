@@ -10,9 +10,11 @@ mod tests;
 mod video;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent};
-use kerm_meet_media::{AudioDevices, CameraDeviceInfo, VideoConstraints, VoiceCommand, VoiceEvent};
-use kerm_meet_rt::{DisplayName, ExtDiscoService, JingleOffer, MeetCommand, MeetEvent, RoomName};
-use kerm_tui::ThemePreset;
+use kerm_meet_media::{
+    AudioDevices, CameraDeviceInfo, VoiceCommand, VoiceEvent, VoiceSessionConfig,
+};
+use kerm_meet_rt::{DisplayName, MeetCommand, MeetEvent, RoomName};
+use kerm_tui::{CompletionVisibility, ComposerContext, ComposerStyle, ThemePreset};
 use rust_i18n::t;
 
 use crate::state::{AppState, AudioPickerState, CameraPickerState, Overlay, RoomFocus, Screen};
@@ -62,14 +64,7 @@ pub(crate) enum Effect {
     /// Start a live `WebRTC` voice session tagged with `generation`.
     StartVoice {
         generation: u64,
-        offer: JingleOffer,
-        extdisco: Vec<ExtDiscoService>,
-        input: Option<String>,
-        output: Option<String>,
-        camera: Option<String>,
-        initial_muted: bool,
-        initial_video_muted: bool,
-        initial_video_constraints: VideoConstraints,
+        config: Box<VoiceSessionConfig>,
     },
     /// Send a command to the active voice engine.
     SendVoiceCommand(VoiceCommand),
@@ -79,6 +74,8 @@ pub(crate) enum Effect {
     LoadAudioDevices { generation: u64 },
     /// Enumerate local webcam devices off the UI thread and open `/camera`.
     LoadCameraDevices { generation: u64 },
+    /// Persist a successfully joined room and display name to `config.toml`.
+    RecordRecentRoom { room: String, nick: String },
     /// Persist preferred audio input/output device names to `config.toml`.
     SaveAudioDevices {
         input: Option<String>,
@@ -118,11 +115,22 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
         Action::AudioDevicesLoaded {
             generation,
             devices,
-        } => open_audio_picker(state, generation, devices),
+        } => try_open_room_overlay(state, generation, |st| {
+            Overlay::AudioPicker(AudioPickerState::open(
+                devices,
+                st.preferred_input.as_deref(),
+                st.preferred_output.as_deref(),
+            ))
+        }),
         Action::CameraDevicesLoaded {
             generation,
             devices,
-        } => open_camera_picker(state, generation, devices),
+        } => try_open_room_overlay(state, generation, |st| {
+            Overlay::CameraPicker(CameraPickerState::open(
+                devices,
+                st.preferred_camera.as_deref(),
+            ))
+        }),
         Action::JoinRequested(raw) => {
             state.room_input = raw;
             lobby::try_join_room(state)
@@ -130,33 +138,17 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
     }
 }
 
-fn open_audio_picker(state: &mut AppState, generation: u64, devices: AudioDevices) -> Vec<Effect> {
-    if generation == state.session_generation
-        && state.screen == Screen::Room
-        && matches!(state.overlay, Overlay::None)
-    {
-        state.overlay = Overlay::AudioPicker(AudioPickerState::open(
-            devices,
-            state.preferred_input.as_deref(),
-            state.preferred_output.as_deref(),
-        ));
-    }
-    Vec::new()
-}
-
-fn open_camera_picker(
+fn try_open_room_overlay(
     state: &mut AppState,
     generation: u64,
-    devices: Vec<CameraDeviceInfo>,
+    build: impl FnOnce(&AppState) -> Overlay,
 ) -> Vec<Effect> {
     if generation == state.session_generation
         && state.screen == Screen::Room
         && matches!(state.overlay, Overlay::None)
     {
-        state.overlay = Overlay::CameraPicker(CameraPickerState::open(
-            devices,
-            state.preferred_camera.as_deref(),
-        ));
+        state.overlay = build(state);
+        state.sync_composer_focus();
     }
     Vec::new()
 }
@@ -185,8 +177,20 @@ fn handle_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
 fn handle_room_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     if matches!(key.code, KeyCode::Tab | KeyCode::BackTab) {
         if state.room_focus == RoomFocus::Chat {
-            let dir = if key.code == KeyCode::BackTab { -1 } else { 1 };
-            if composer::try_autocomplete_slash(state, dir) {
+            let completions = state.slash_completions();
+            let placeholder = AppState::composer_placeholder();
+            let focused = state.is_composer_focused();
+            let mut ctx = ComposerContext {
+                textarea: &mut state.composer,
+                history: &mut state.input_history,
+                visibility: &mut state.completion_visibility,
+                style: ComposerStyle::new(&state.theme, &placeholder, focused),
+            };
+            if kerm_tui::handle_composer_tab_key(
+                &mut ctx,
+                &completions,
+                key.code == KeyCode::BackTab,
+            ) {
                 return Vec::new();
             }
         }
@@ -194,23 +198,16 @@ fn handle_room_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
             RoomFocus::Controls => RoomFocus::Chat,
             RoomFocus::Chat => RoomFocus::Controls,
         };
+        state.sync_composer_focus();
         return Vec::new();
     }
 
     if key.code == KeyCode::PageUp {
-        let max_scroll = state.layout.get().chat_max_scroll;
-        state.chat_scroll_offset = state.chat_scroll_offset.saturating_add(5).min(max_scroll);
-        if state.chat_scroll_offset == 0 {
-            state.unread_below = 0;
-        }
+        state.scroll_chat_up(5);
         return Vec::new();
     }
     if key.code == KeyCode::PageDown {
-        let max_scroll = state.layout.get().chat_max_scroll;
-        state.chat_scroll_offset = state.chat_scroll_offset.min(max_scroll).saturating_sub(5);
-        if state.chat_scroll_offset == 0 {
-            state.unread_below = 0;
-        }
+        state.scroll_chat_down(5);
         return Vec::new();
     }
 
@@ -245,6 +242,7 @@ fn handle_room_controls_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> 
         }
         KeyCode::Char('?') => {
             state.overlay = Overlay::Help { scroll: 0 };
+            state.sync_composer_focus();
             Vec::new()
         }
         KeyCode::Esc => {
@@ -266,26 +264,28 @@ fn toggle_local_mic(state: &mut AppState) -> Vec<Effect> {
         state.banner = Some(t!("error.no_mic").into_owned());
         return Vec::new();
     }
-    state.local_media.audio_muted = !state.local_media.audio_muted;
-    if state.local_media.audio_muted {
-        state.audio_levels.local_level = 0.0;
-    }
+    let muted = !state.local_media.audio_muted;
+    state.apply_local_audio_muted(muted);
     vec![
-        Effect::SendMeetCommand(MeetCommand::SetAudioMuted(state.local_media.audio_muted)),
-        Effect::SendVoiceCommand(VoiceCommand::SetMuted(state.local_media.audio_muted)),
+        Effect::SendMeetCommand(MeetCommand::SetAudioMuted(muted)),
+        Effect::SendVoiceCommand(VoiceCommand::SetMuted(muted)),
     ]
 }
 
 fn handle_paste(state: &mut AppState, text: &str) {
-    let clean: String = text.chars().filter(|c| !c.is_control()).collect();
+    if state.overlay != Overlay::None {
+        return;
+    }
     match state.screen {
         Screen::Lobby => {
             if let Some(buf) = lobby::active_lobby_buf(state) {
-                buf.push_str(&clean);
+                kerm_tui::apply_line_paste(buf, text, false);
             }
         }
         Screen::Room if state.room_focus == RoomFocus::Chat => {
-            state.composer.insert_str(&clean);
+            kerm_tui::apply_composer_paste(&mut state.composer, text);
+            state.completion_visibility = CompletionVisibility::Visible;
+            state.input_history.reset_navigation();
         }
         Screen::Room => {}
     }

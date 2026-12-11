@@ -13,7 +13,7 @@ use kerm_chat_api::{
 use tracing::{info, warn};
 use uuid::Uuid;
 
-use super::{LoadError, log_and_format_error};
+use super::{LoadError, log_and_format_error, resolve_missing_authors};
 use crate::state::POSTS_PAGE_SIZE;
 
 /// Maximum number of unread threads fetched for the sidebar.
@@ -38,19 +38,14 @@ pub(crate) async fn load_post_thread(
         .await
         .map_err(|err| log_and_format_error("get_post_thread", &err))?;
 
-    let missing_authors: Vec<Uuid> = post_list
-        .posts
-        .values()
-        .map(|post| post.user_id)
-        .filter(|id| !known_users.contains(id))
-        .collect::<HashSet<_>>()
-        .into_iter()
-        .collect();
-
-    let users = api
-        .get_users_by_ids(subdomain, &missing_authors)
-        .await
-        .map_err(|err| log_and_format_error("thread_authors_lookup", &err))?;
+    let users = resolve_missing_authors(
+        api,
+        subdomain,
+        &post_list,
+        known_users,
+        "thread_authors_lookup",
+    )
+    .await?;
 
     info!(
         %post_id,

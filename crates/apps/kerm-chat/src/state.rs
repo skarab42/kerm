@@ -5,6 +5,7 @@ mod lookup;
 mod overlays;
 mod post_nav;
 mod posts;
+mod reactions;
 mod sidebar;
 mod sidebar_sections;
 mod stream;
@@ -12,7 +13,7 @@ mod thread;
 mod types;
 
 use std::{
-    cell::{Cell, RefCell},
+    cell::Cell,
     collections::{HashMap, HashSet},
     time::Instant,
 };
@@ -20,7 +21,6 @@ use std::{
 use kerm_chat_api::models::{
     channel::{Channel, ChannelCategory, ChannelMember},
     emoji::CustomEmoji,
-    post::Post,
     server::Server,
     thread::ThreadSummary,
     user::{CurrentUser, CustomStatus, PresenceState, User},
@@ -30,21 +30,25 @@ use kerm_tui::{GraphicsProtocol, InputHistory, Theme, ThemePreset};
 use ratatui_textarea::TextArea;
 use uuid::Uuid;
 
-use self::composer::{new_configured_composer, set_composer_cursor};
+use self::composer::new_configured_composer;
+#[cfg(test)]
+pub(crate) use self::stream::PREFETCH_THRESHOLD_LINES;
 pub(crate) use self::{
     overlays::{
         DeleteConfirmState, MediaPreviewContent, MediaPreviewState, Overlay, PreviewSource,
         QuickSwitcherState, ReactionPickerState, StatusPickerState, ThemePickerState,
         WorkspacePickerState,
     },
+    reactions::{ReactionCandidate, filtered_reactions_for_post},
     sidebar::dm_peer_id,
     sidebar_sections::effective_mention_count,
+    stream::MessageStreamState,
     thread::{LoadedThreadPage, ThreadState},
     types::{
         Banner, BannerKind, ChannelEntry, CompletionVisibility, EditingPost, FocusPane,
         LayoutRegions, LoadStatus, LoadedPostPage, MAX_CHANNEL_POSTS_BUFFER, MessageRenderCache,
         OnboardingState, POSTS_PAGE_SIZE, PaginationState, PostSpan, Screen, SidebarHeader,
-        SidebarRow,
+        SidebarRow, channel_kind_glyph,
     },
 };
 use crate::attachments::PendingAttachment;
@@ -80,18 +84,13 @@ pub(crate) struct AppState {
     pub(crate) sidebar_rows: Vec<SidebarRow>,
     pub(crate) selected_row: usize,
     pub(crate) active_channel_id: Option<Uuid>,
-    pub(crate) posts: Vec<Post>,
-    pub(crate) selected_post_id: Option<Uuid>,
-    pub(crate) posts_revision: u64,
+    pub(crate) stream: MessageStreamState,
     pub(crate) posts_request_id: u64,
     pub(crate) older_posts_request_id: u64,
     pub(crate) oldest_post_id: Option<Uuid>,
     pub(crate) pagination: PaginationState,
     pub(crate) has_limitation: bool,
-    pub(crate) scroll_from_bottom: u16,
-    pub(crate) last_max_scroll: Cell<u16>,
     pub(crate) layout: Cell<LayoutRegions>,
-    pub(crate) render_cache: RefCell<MessageRenderCache>,
     pub(crate) composer: TextArea<'static>,
     pub(crate) pending_attachments: Vec<PendingAttachment>,
     pub(crate) editing_post: Option<EditingPost>,
@@ -168,18 +167,13 @@ impl AppState {
             sidebar_rows: Vec::new(),
             selected_row: 0,
             active_channel_id: None,
-            posts: Vec::new(),
-            selected_post_id: None,
-            posts_revision: 1,
+            stream: MessageStreamState::default(),
             posts_request_id: 0,
             older_posts_request_id: 0,
             oldest_post_id: None,
             pagination: PaginationState::Exhausted,
             has_limitation: false,
-            scroll_from_bottom: 0,
-            last_max_scroll: Cell::new(0),
             layout: Cell::new(LayoutRegions::default()),
-            render_cache: RefCell::new(MessageRenderCache::default()),
             pending_attachments: Vec::new(),
             editing_post: None,
             completion_visibility: CompletionVisibility::Visible,
@@ -220,9 +214,9 @@ impl AppState {
     pub(crate) fn apply_theme(&mut self, preset: ThemePreset) {
         self.theme_preset = preset;
         self.theme = Theme::resolve(preset, self.theme.monochrome);
-        self.posts_revision = self.posts_revision.wrapping_add(1);
+        self.stream.bump_revision();
         if let Some(thread) = self.thread.as_deref_mut() {
-            thread.stream.posts_revision = thread.stream.posts_revision.wrapping_add(1);
+            thread.stream.bump_revision();
         }
         self.sync_composer_placeholder();
         self.sync_thread_composer();
@@ -283,9 +277,9 @@ impl AppState {
             changed = true;
         }
         if changed {
-            self.posts_revision = self.posts_revision.wrapping_add(1);
+            self.stream.bump_revision();
             if let Some(thread) = self.thread.as_deref_mut() {
-                thread.stream.posts_revision = thread.stream.posts_revision.wrapping_add(1);
+                thread.stream.bump_revision();
             }
         }
     }
@@ -306,5 +300,15 @@ impl AppState {
     #[must_use]
     pub(crate) fn active_server(&self) -> Option<&Server> {
         self.servers.get(self.active_server_idx)
+    }
+
+    /// Returns the active channel or open thread [`MessageStreamState`].
+    #[must_use]
+    pub(crate) fn stream_ref(&self, in_thread: bool) -> Option<&MessageStreamState> {
+        if in_thread {
+            self.thread.as_deref().map(|t| &t.stream)
+        } else {
+            Some(&self.stream)
+        }
     }
 }

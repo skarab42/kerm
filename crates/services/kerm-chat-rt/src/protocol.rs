@@ -20,6 +20,36 @@ pub const PUSHER_PROTOCOL_VERSION: &str = "7";
 /// Default Pusher activity timeout (seconds) when the server omits it.
 pub const DEFAULT_ACTIVITY_TIMEOUT_SECS: u64 = 120;
 
+/// Pusher control-frame event prefix.
+pub(crate) const PUSHER_PREFIX: &str = "pusher:";
+
+/// Pusher internal control-frame event prefix.
+pub(crate) const PUSHER_INTERNAL_PREFIX: &str = "pusher_internal:";
+
+/// Pusher handshake established event name.
+pub(crate) const EVENT_CONNECTION_ESTABLISHED: &str = "pusher:connection_established";
+
+/// Pusher heartbeat ping event name.
+pub(crate) const EVENT_PING: &str = "pusher:ping";
+
+/// Pusher heartbeat pong event name.
+pub(crate) const EVENT_PONG: &str = "pusher:pong";
+
+/// Pusher channel subscribe event name.
+pub(crate) const EVENT_SUBSCRIBE: &str = "pusher:subscribe";
+
+/// Pusher channel unsubscribe event name.
+pub(crate) const EVENT_UNSUBSCRIBE: &str = "pusher:unsubscribe";
+
+/// Pusher internal subscription confirmation event name.
+pub(crate) const EVENT_SUBSCRIPTION_SUCCEEDED: &str = "pusher_internal:subscription_succeeded";
+
+/// Pusher server error event name.
+pub(crate) const EVENT_ERROR: &str = "pusher:error";
+
+/// kChat presence client typing event name.
+pub(crate) const EVENT_CLIENT_USER_TYPING: &str = "client-user_typing";
+
 /// Workspace identity used to subscribe to kChat private and presence Pusher channels.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkspaceSubscription {
@@ -167,13 +197,13 @@ pub struct ConnectionEstablished {
 /// Serializes a `pusher:ping` frame.
 #[must_use]
 pub fn encode_ping() -> String {
-    r#"{"event":"pusher:ping","data":{}}"#.to_owned()
+    format!(r#"{{"event":"{EVENT_PING}","data":{{}}}}"#)
 }
 
 /// Serializes a `pusher:pong` frame.
 #[must_use]
 pub fn encode_pong() -> String {
-    r#"{"event":"pusher:pong","data":{}}"#.to_owned()
+    format!(r#"{{"event":"{EVENT_PONG}","data":{{}}}}"#)
 }
 
 /// Serializes a `pusher:subscribe` frame for an authorized private or presence channel.
@@ -197,7 +227,7 @@ pub fn encode_subscribe(channel: &str, auth: &BroadcastAuth) -> Result<String, R
     }
 
     let frame = SubscribeFrame {
-        event: "pusher:subscribe",
+        event: EVENT_SUBSCRIBE,
         data: SubscribeData {
             channel,
             auth: &auth.auth,
@@ -225,7 +255,7 @@ pub fn encode_unsubscribe(channel: &str) -> Result<String, RealtimeError> {
     }
 
     let frame = UnsubscribeFrame {
-        event: "pusher:unsubscribe",
+        event: EVENT_UNSUBSCRIBE,
         data: UnsubscribeData { channel },
     };
     Ok(serde_json::to_string(&frame)?)
@@ -263,10 +293,10 @@ pub fn encode_client_typing(channel_id: Uuid, user_id: Uuid) -> Result<String, R
     }
 
     let frame = TypingFrame {
-        event: "client-user_typing",
+        event: EVENT_CLIENT_USER_TYPING,
         channel: presence_channel_name(channel_id),
         data: TypingEnvelope {
-            action: "client-user_typing",
+            action: EVENT_CLIENT_USER_TYPING,
             seq: 1,
             data: TypingInner {
                 channel: channel_id,

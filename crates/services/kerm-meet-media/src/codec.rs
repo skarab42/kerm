@@ -15,6 +15,9 @@ const MAX_OPUS_PACKET_BYTES: usize = 1500;
 /// Minimum dBFS floor mapped to `0.0` on the VU meter.
 const VU_MIN_DB: f32 = -60.0;
 
+/// Minimum normalized VU level considered active voice (below this clamps/decays to silence).
+pub(crate) const VU_FLOOR: f32 = 0.02;
+
 /// Stateful Opus 48 kHz mono encoder.
 pub struct OpusEncoder {
     inner: opus1::OpusEncoder,
@@ -150,7 +153,7 @@ pub fn rfc6464_level_to_vu(level_dbov: i8) -> f32 {
 /// Converts a normalized VU level (`0.0..=1.0`) to an RFC 6464 dBov attenuation (`0..=127`).
 #[must_use]
 pub fn vu_to_rfc6464_dbov(vu: f32) -> i8 {
-    if vu <= 0.02 {
+    if vu <= VU_FLOOR {
         return 127;
     }
     let db = ((1.0 - vu.clamp(0.0, 1.0)) * -VU_MIN_DB).round();
@@ -166,7 +169,7 @@ pub fn vu_to_rfc6464_dbov(vu: f32) -> i8 {
 #[must_use]
 pub fn decay_vu(val: f32) -> f32 {
     let next = val * 0.72;
-    if next < 0.02 { 0.0 } else { next }
+    if next < VU_FLOOR { 0.0 } else { next }
 }
 
 /// Downmixes interleaved multi-channel PCM into mono `f32` samples.

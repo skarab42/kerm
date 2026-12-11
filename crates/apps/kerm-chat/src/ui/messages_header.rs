@@ -1,10 +1,10 @@
 //! Channel header rendering with topic truncation and scroll-position badge.
 
 use kerm_chat_api::models::channel::ChannelType;
-use kerm_tui::Theme;
+use kerm_tui::{Theme, render_horizontal_divider};
 use ratatui::{
     Frame,
-    layout::Rect,
+    layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
     widgets::{Clear, Paragraph},
@@ -14,25 +14,20 @@ use rust_i18n::t;
 use super::sidebar::truncate_to_width;
 use crate::{
     format::sanitize_terminal_text,
-    state::{AppState, ChannelEntry, FocusPane},
+    state::{AppState, ChannelEntry, FocusPane, Overlay, channel_kind_glyph},
 };
 
 /// Renders the clean channel header + thin bottom rule into `area`.
 pub(super) fn render_header(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let focused = state.focus == FocusPane::Messages;
-    let header_line = build_header_line(state, focused, usize::from(area.width));
-    let (rule_ch, rule_color) = if focused {
-        ("━", state.theme.accent)
-    } else {
-        ("─", state.theme.divider)
-    };
-    let rule = rule_ch.repeat(usize::from(area.width));
-    let lines = vec![
-        header_line,
-        Line::from(Span::styled(rule, Style::default().fg(rule_color))),
-    ];
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(1), Constraint::Length(1)])
+        .split(area);
+    let focused = state.focus == FocusPane::Messages && state.overlay == Overlay::None;
+    let header_line = build_header_line(state, focused, usize::from(rows[0].width));
     frame.render_widget(Clear, area);
-    frame.render_widget(Paragraph::new(lines), area);
+    frame.render_widget(Paragraph::new(header_line), rows[0]);
+    render_horizontal_divider(frame, rows[1], &state.theme, focused);
 }
 
 fn build_header_line(state: &AppState, focused: bool, width: usize) -> Line<'static> {
@@ -52,9 +47,13 @@ fn build_header_line(state: &AppState, focused: bool, width: usize) -> Line<'sta
         ));
     };
 
-    let scroll_badge = (state.scroll_from_bottom > 0).then(|| {
+    let scroll_badge = (state.stream.scroll_from_bottom > 0).then(|| {
         Span::styled(
-            t!("messages.scroll_badge", lines = state.scroll_from_bottom).into_owned(),
+            t!(
+                "messages.scroll_badge",
+                lines = state.stream.scroll_from_bottom
+            )
+            .into_owned(),
             Style::default()
                 .fg(state.theme.accent_secondary)
                 .add_modifier(Modifier::BOLD),
@@ -93,20 +92,16 @@ fn build_channel_title_spans(
     theme: &Theme,
 ) -> Vec<Span<'static>> {
     let label = sanitize_terminal_text(&entry.label);
+    let glyph = channel_kind_glyph(entry.channel.kind);
     let mut spans = vec![Span::raw("  ")];
-    match entry.channel.kind {
-        ChannelType::Public => spans.push(Span::styled(format!("# {label}"), title_style)),
-        ChannelType::Private => spans.push(Span::styled(format!("🔒 {label}"), title_style)),
-        ChannelType::Group => spans.push(Span::styled(format!("@ {label}"), title_style)),
-        ChannelType::Direct => {
-            let (dot, dot_color) = crate::ui::presence_dot(entry.peer_status.as_ref(), theme);
-            spans.push(Span::styled(
-                format!("{dot} "),
-                Style::default().fg(dot_color),
-            ));
-            spans.push(Span::styled(format!("@ {label}"), title_style));
-        }
+    if entry.channel.kind == ChannelType::Direct {
+        let (dot, dot_color) = crate::ui::presence_dot(entry.peer_status.as_ref(), theme);
+        spans.push(Span::styled(
+            format!("{dot} "),
+            Style::default().fg(dot_color),
+        ));
     }
+    spans.push(Span::styled(format!("{glyph} {label}"), title_style));
     spans
 }
 

@@ -10,13 +10,16 @@ use tokio::{
 use tokio_tungstenite::tungstenite::Message;
 use tracing::{debug, warn};
 
-use super::{RealtimeCommand, SessionState, SubscribeOutcome, WsStream, subscribe_one};
+use super::{
+    RealtimeCommand, SessionState, SubscribeOutcome, WsStream, auth_warning, subscribe_one,
+};
 use crate::{
     RealtimeError,
     event::{RealtimeEvent, classify_event_scope, normalize_event_name},
     protocol::{
-        IncomingFrame, TypingPayload, encode_client_typing, encode_ping, encode_pong,
-        encode_unsubscribe, presence_channel_name,
+        EVENT_CLIENT_USER_TYPING, EVENT_ERROR, EVENT_PING, EVENT_PONG,
+        EVENT_SUBSCRIPTION_SUCCEEDED, IncomingFrame, TypingPayload, encode_client_typing,
+        encode_ping, encode_pong, encode_unsubscribe, presence_channel_name,
     },
 };
 
@@ -126,7 +129,7 @@ async fn handle_heartbeat_timeout(
     pong_timeout: Duration,
 ) -> Result<Instant, RealtimeError> {
     if *awaiting_pong {
-        return Err(RealtimeError::Protocol("pusher:pong timeout".to_owned()));
+        return Err(RealtimeError::Protocol(format!("{EVENT_PONG} timeout")));
     }
     ws.send(Message::Text(encode_ping().into())).await?;
     *awaiting_pong = true;
@@ -169,14 +172,13 @@ async fn handle_command(
                 Ok(SubscribeOutcome::Subscribed) => {
                     session.watched_channel = Some((subdomain, channel_id));
                 }
-                Ok(SubscribeOutcome::Forbidden | SubscribeOutcome::Closed) => {}
+                Ok(SubscribeOutcome::Forbidden(err)) => {
+                    emit(session.tx, auth_warning(&ch, &err), dropped_events);
+                }
+                Ok(SubscribeOutcome::Closed) => {}
                 Err(RealtimeError::Authorization(err)) => {
                     warn!(channel = %ch, error = %err, "broadcasting auth failed");
-                    emit(
-                        session.tx,
-                        RealtimeEvent::Warning(format!("failed to authorize {ch}: {err}")),
-                        dropped_events,
-                    );
+                    emit(session.tx, auth_warning(&ch, &err), dropped_events);
                 }
                 Err(err) => return Err(err),
             }
@@ -225,21 +227,21 @@ async fn handle_text_frame(
 ) -> Result<(), RealtimeError> {
     let frame: IncomingFrame = serde_json::from_str(text)?;
     match frame.event.as_str() {
-        "pusher:pong" => *awaiting_pong = false,
-        "pusher:ping" => ws.send(Message::Text(encode_pong().into())).await?,
-        "pusher_internal:subscription_succeeded" => {
+        EVENT_PONG => *awaiting_pong = false,
+        EVENT_PING => ws.send(Message::Text(encode_pong().into())).await?,
+        EVENT_SUBSCRIPTION_SUCCEEDED => {
             if let Some(channel) = frame.channel {
                 emit(tx, RealtimeEvent::Subscribed { channel }, dropped_events);
             }
         }
-        "pusher:error" => {
+        EVENT_ERROR => {
             emit(
                 tx,
                 RealtimeEvent::Warning(format!("Pusher server error: {:?}", frame.data)),
                 dropped_events,
             );
         }
-        "client-user_typing" => match TypingPayload::from_frame(&frame) {
+        EVENT_CLIENT_USER_TYPING => match TypingPayload::from_frame(&frame) {
             Ok(typing) => emit(
                 tx,
                 RealtimeEvent::Typing {
@@ -248,7 +250,9 @@ async fn handle_text_frame(
                 },
                 dropped_events,
             ),
-            Err(err) => debug!(error = %err, "failed to decode client-user_typing frame"),
+            Err(err) => {
+                debug!(error = %err, event = EVENT_CLIENT_USER_TYPING, "failed to decode typing frame");
+            }
         },
         _ => dispatch_domain_event(&frame, tx, dropped_events),
     }

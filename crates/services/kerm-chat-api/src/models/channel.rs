@@ -163,7 +163,7 @@ pub struct TeamUnread {
     #[serde(default)]
     pub mention_count_root: Option<u64>,
     /// Urgent mention count.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_or_default")]
     pub urgent_mention_count: u64,
 }
 

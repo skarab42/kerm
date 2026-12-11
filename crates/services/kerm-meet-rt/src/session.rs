@@ -2,6 +2,7 @@
 
 mod config;
 mod handshake;
+mod stanza;
 mod state;
 
 use futures_util::{SinkExt, StreamExt};
@@ -13,15 +14,14 @@ use tokio_tungstenite::{
 use tracing::{debug, info, warn};
 
 pub use self::config::MeetSessionConfig;
-use self::{config::sanitize_connect_error, state::SessionState};
+use self::{config::sanitize_connect_error, stanza::handle_stanza, state::SessionState};
 use crate::{
-    JingleOffer, JingleSourceUpdate, MeetCommand, MeetEvent, MeetRtError,
+    MediaFlags, MeetCommand, MeetEvent, MeetRtError, ensure_rustls_provider,
     event::ConnectionState,
     validation::build_xmpp_ws_url,
     xml::{
-        IncomingStanza, LocalPresence, build_disco_info_result, build_groupchat_message,
-        build_iq_result, build_jingle_session_accept, build_muc_leave, build_muc_presence,
-        build_ping_iq, build_ping_result, build_stream_close, parse_stanza,
+        build_groupchat_message, build_jingle_session_accept, build_muc_leave, build_muc_presence,
+        build_ping_iq, build_stream_close,
     },
 };
 
@@ -205,7 +205,7 @@ async fn send_graceful_disconnect(ws: &mut WsStream, config: &MeetSessionConfig)
     if let Err(err) = send_text(ws, &leave).await {
         debug!(error = %err, "failed to send MUC leave during disconnect");
     }
-    if let Err(err) = send_text(ws, build_stream_close()).await {
+    if let Err(err) = send_text(ws, &build_stream_close()).await {
         debug!(error = %err, "failed to send XMPP stream close during disconnect");
     }
     if let Err(err) = ws.close(None).await {
@@ -277,7 +277,7 @@ async fn handle_command(
 async fn send_local_presence(
     ws: &mut WsStream,
     config: &MeetSessionConfig,
-    flags: LocalPresence,
+    flags: MediaFlags,
 ) -> Result<(), MeetRtError> {
     let stanza = build_muc_presence(
         &config.room_jid(),
@@ -289,163 +289,8 @@ async fn send_local_presence(
     send_text(ws, &stanza).await
 }
 
-async fn handle_stanza(
-    ws: &mut WsStream,
-    event_tx: &mpsc::Sender<MeetEvent>,
-    state: &mut SessionState,
-    raw: &str,
-) -> Result<(), MeetRtError> {
-    match parse_stanza(raw) {
-        IncomingStanza::DiscoInfoQuery { from, id } => {
-            debug!(from = %from, "replying to Jicofo disco#info query");
-            send_text(ws, &build_disco_info_result(&from, &id)).await?;
-        }
-        IncomingStanza::Ping { from, id } => {
-            send_text(ws, &build_ping_result(&from, &id)).await?;
-        }
-        stanza => handle_jingle_or_room_stanza(ws, event_tx, state, stanza).await?,
-    }
-    Ok(())
-}
-
-async fn handle_jingle_or_room_stanza(
-    ws: &mut WsStream,
-    event_tx: &mpsc::Sender<MeetEvent>,
-    state: &mut SessionState,
-    stanza: IncomingStanza,
-) -> Result<(), MeetRtError> {
-    let event = match stanza {
-        IncomingStanza::JingleOffer(offer) => handle_jingle_offer(ws, state, offer).await?,
-        IncomingStanza::JingleSourceAdd {
-            from,
-            iq_id,
-            update,
-        } => handle_jingle_source_add(ws, state, &from, &iq_id, update).await?,
-        IncomingStanza::JingleSourceRemove {
-            from,
-            iq_id,
-            update,
-        } => handle_jingle_source_remove(ws, state, &from, &iq_id, update).await?,
-        IncomingStanza::JingleTerminate { from, iq_id, sid } => {
-            handle_jingle_terminate(ws, state, &from, &iq_id, sid).await?
-        }
-        other => stanza_to_event(state, other),
-    };
-    if let Some(ev) = event {
-        let _ = emit_event(event_tx, ev).await;
-    }
-    Ok(())
-}
-
-async fn handle_jingle_offer(
-    ws: &mut WsStream,
-    state: &mut SessionState,
-    offer: JingleOffer,
-) -> Result<Option<MeetEvent>, MeetRtError> {
-    if !state.accept_jingle_offer(&offer.from, &offer.sid) {
-        warn!(
-            from = %offer.from,
-            sid = %offer.sid,
-            "ignoring unauthenticated Jingle session-initiate"
-        );
-        return Ok(None);
-    }
-    ack_jingle_iq(ws, &offer.from, &offer.iq_id).await?;
-    info!(
-        sid = %offer.sid,
-        contents = offer.contents.len(),
-        "received Jingle session-initiate"
-    );
-    Ok(Some(MeetEvent::JingleOfferReceived(offer)))
-}
-
-async fn handle_jingle_source_add(
-    ws: &mut WsStream,
-    state: &SessionState,
-    from: &str,
-    iq_id: &str,
-    update: JingleSourceUpdate,
-) -> Result<Option<MeetEvent>, MeetRtError> {
-    if !state.matches_active_jingle(from, &update.sid) {
-        warn!(from, sid = %update.sid, "ignoring unauthenticated Jingle source-add");
-        return Ok(None);
-    }
-    ack_jingle_iq(ws, from, iq_id).await?;
-    Ok(Some(MeetEvent::JingleSourcesAdded(update)))
-}
-
-async fn handle_jingle_source_remove(
-    ws: &mut WsStream,
-    state: &SessionState,
-    from: &str,
-    iq_id: &str,
-    update: JingleSourceUpdate,
-) -> Result<Option<MeetEvent>, MeetRtError> {
-    if !state.matches_active_jingle(from, &update.sid) {
-        warn!(from, sid = %update.sid, "ignoring unauthenticated Jingle source-remove");
-        return Ok(None);
-    }
-    ack_jingle_iq(ws, from, iq_id).await?;
-    Ok(Some(MeetEvent::JingleSourcesRemoved(update)))
-}
-
-async fn handle_jingle_terminate(
-    ws: &mut WsStream,
-    state: &mut SessionState,
-    from: &str,
-    iq_id: &str,
-    sid: String,
-) -> Result<Option<MeetEvent>, MeetRtError> {
-    if !state.accept_jingle_terminate(from, &sid) {
-        warn!(from, %sid, "ignoring unauthenticated Jingle session-terminate");
-        return Ok(None);
-    }
-    ack_jingle_iq(ws, from, iq_id).await?;
-    Ok(Some(MeetEvent::JingleTerminated { sid }))
-}
-
-async fn ack_jingle_iq(ws: &mut WsStream, from: &str, iq_id: &str) -> Result<(), MeetRtError> {
-    if !from.is_empty() && !iq_id.is_empty() {
-        send_text(ws, &build_iq_result(from, iq_id)).await?;
-    }
-    Ok(())
-}
-
-fn stanza_to_event(state: &mut SessionState, stanza: IncomingStanza) -> Option<MeetEvent> {
-    match stanza {
-        IncomingStanza::ExtDiscoResult(services) => Some(MeetEvent::ExtDiscoServices(services)),
-        IncomingStanza::Presence(p) => state.apply_presence(p),
-        IncomingStanza::GroupChatMessage { from, body } => {
-            Some(state.build_chat_event(&from, body))
-        }
-        IncomingStanza::Error(msg) => Some(MeetEvent::Error(msg)),
-        _ => None,
-    }
-}
-
 pub(super) async fn send_text(ws: &mut WsStream, xml: &str) -> Result<(), MeetRtError> {
     ws.send(Message::Text(xml.to_owned().into()))
         .await
         .map_err(|err| MeetRtError::WebSocket(err.to_string()))
-}
-
-fn ensure_rustls_provider() {
-    #[expect(
-        deprecated,
-        clippy::let_underscore_must_use,
-        reason = "ring provider avoids aws-lc-rs C/NASM build requirements on Windows MSVC; install_default returns Err if already installed"
-    )]
-    let _ = rustls::crypto::ring::default_provider().install_default();
-}
-
-#[cfg(test)]
-mod tests {
-    use super::ensure_rustls_provider;
-
-    #[test]
-    fn installs_default_rustls_crypto_provider_idempotently() {
-        ensure_rustls_provider();
-        ensure_rustls_provider();
-        assert!(rustls::crypto::CryptoProvider::get_default().is_some());
-    }
 }

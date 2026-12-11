@@ -1,25 +1,31 @@
 //! Async Pusher v7 session manager with handshake, channel auth, heartbeat, and reconnect.
 
 mod pump;
+mod subscribe;
 
 use std::time::Duration;
 
-use futures_util::{SinkExt, StreamExt};
-use kerm_chat_api::{ApiError, ChatClient, Subdomain};
+use futures_util::StreamExt;
+use kerm_chat_api::{ChatClient, Subdomain};
 use tokio::{net::TcpStream, sync::mpsc, time::sleep};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async, tungstenite::Message};
 use tracing::warn;
 use url::Url;
 use uuid::Uuid;
 
-use self::pump::pump_frames;
+use self::{
+    pump::pump_frames,
+    subscribe::{
+        SubscribeOutcome, auth_warning, resubscribe_watched_channel, subscribe_all, subscribe_one,
+    },
+};
 use crate::{
     RealtimeError,
     backoff::ReconnectBackoff,
     event::{ConnectionState, RealtimeEvent},
     protocol::{
-        ConnectionEstablished, DEFAULT_ACTIVITY_TIMEOUT_SECS, IncomingFrame, WorkspaceSubscription,
-        build_pusher_url, encode_subscribe, presence_channel_name,
+        ConnectionEstablished, DEFAULT_ACTIVITY_TIMEOUT_SECS, EVENT_CONNECTION_ESTABLISHED,
+        IncomingFrame, WorkspaceSubscription, build_pusher_url,
     },
 };
 
@@ -223,23 +229,6 @@ async fn run_single_connection(
     result
 }
 
-/// Applies any `WatchChannel` commands queued while disconnected so reconnect subscribes
-/// directly to the latest target channel without churning the previous one.
-fn drain_queued_watch_commands(
-    session: &mut SessionState<'_>,
-    cmd_rx: &mut mpsc::Receiver<RealtimeCommand>,
-) {
-    while let Ok(cmd) = cmd_rx.try_recv() {
-        if let RealtimeCommand::WatchChannel {
-            subdomain,
-            channel_id,
-        } = cmd
-        {
-            session.watched_channel = Some((subdomain, channel_id));
-        }
-    }
-}
-
 async fn connect_bounded(
     url: &Url,
     timeout: Duration,
@@ -271,99 +260,17 @@ async fn await_handshake(ws: &mut WsStream) -> Result<ConnectionEstablished, Rea
         let msg = item?;
         if let Message::Text(text) = msg {
             let frame: IncomingFrame = serde_json::from_str(text.as_str())?;
-            if frame.event == "pusher:connection_established" {
+            if frame.event == EVENT_CONNECTION_ESTABLISHED {
                 return frame.decode_data();
             }
             return Err(RealtimeError::Protocol(format!(
-                "expected pusher:connection_established, got {}",
+                "expected {EVENT_CONNECTION_ESTABLISHED}, got {}",
                 frame.event
             )));
         }
     }
 
-    Err(RealtimeError::Protocol(
-        "WebSocket closed before pusher:connection_established".to_owned(),
-    ))
-}
-
-async fn resubscribe_watched_channel(
-    ws: &mut WsStream,
-    session: &mut SessionState<'_>,
-    cmd_rx: &mut mpsc::Receiver<RealtimeCommand>,
-    socket_id: &str,
-) -> Result<bool, RealtimeError> {
-    if session.watched_channel.is_some() {
-        drain_queued_watch_commands(session, cmd_rx);
-    }
-    if let Some((subdomain, channel_id)) = session.watched_channel.clone() {
-        let ch = presence_channel_name(channel_id);
-        match subscribe_one(ws, session, &subdomain, socket_id, &ch).await? {
-            SubscribeOutcome::Subscribed => {}
-            SubscribeOutcome::Forbidden => session.watched_channel = None,
-            SubscribeOutcome::Closed => return Ok(false),
-        }
-    }
-    Ok(true)
-}
-
-async fn subscribe_all(
-    ws: &mut WsStream,
-    session: &SessionState<'_>,
-    socket_id: &str,
-) -> Result<bool, RealtimeError> {
-    for sub in &session.config.subscriptions {
-        for channel in sub.channel_names() {
-            if matches!(
-                subscribe_one(ws, session, &sub.subdomain, socket_id, &channel).await?,
-                SubscribeOutcome::Closed
-            ) {
-                return Ok(false);
-            }
-        }
-    }
-    Ok(true)
-}
-
-pub(super) enum SubscribeOutcome {
-    Subscribed,
-    Forbidden,
-    Closed,
-}
-
-const fn is_forbidden_auth_error(err: &ApiError) -> bool {
-    matches!(err, ApiError::Unauthorized { status: 403, .. })
-}
-
-pub(super) async fn subscribe_one(
-    ws: &mut WsStream,
-    session: &SessionState<'_>,
-    subdomain: &Subdomain,
-    socket_id: &str,
-    channel: &str,
-) -> Result<SubscribeOutcome, RealtimeError> {
-    let auth_result = tokio::select! {
-        biased;
-        () = session.tx.closed() => return Ok(SubscribeOutcome::Closed),
-        res = session.api.authorize_broadcasting_channel(subdomain, socket_id, channel) => res,
-    };
-    match auth_result {
-        Ok(auth) => {
-            let payload = encode_subscribe(channel, &auth)?;
-            ws.send(Message::Text(payload.into())).await?;
-            Ok(SubscribeOutcome::Subscribed)
-        }
-        Err(err) if is_forbidden_auth_error(&err) => {
-            warn!(%channel, error = %err, "broadcasting auth forbidden");
-            if !send_event(
-                session.tx,
-                RealtimeEvent::Warning(format!("failed to authorize {channel}: {err}")),
-            )
-            .await
-            {
-                return Ok(SubscribeOutcome::Closed);
-            }
-            Ok(SubscribeOutcome::Forbidden)
-        }
-        Err(err) => Err(RealtimeError::Authorization(err)),
-    }
+    Err(RealtimeError::Protocol(format!(
+        "WebSocket closed before {EVENT_CONNECTION_ESTABLISHED}"
+    )))
 }

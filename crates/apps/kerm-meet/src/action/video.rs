@@ -5,7 +5,7 @@ use kerm_meet_rt::MeetCommand;
 use rust_i18n::t;
 
 use super::Effect;
-use crate::state::{AppState, LOCAL_PREVIEW_ENDPOINT};
+use crate::state::{AppState, VideoStageSource};
 
 /// Enables (`muted = false`) or disables (`muted = true`) the local webcam and MUC `<videomuted>`.
 pub(super) fn set_local_camera_muted(state: &mut AppState, muted: bool) -> Vec<Effect> {
@@ -13,13 +13,7 @@ pub(super) fn set_local_camera_muted(state: &mut AppState, muted: bool) -> Vec<E
         state.banner = Some(t!("error.no_camera").into_owned());
         return Vec::new();
     }
-    state.local_media.video_muted = muted;
-    if muted {
-        state.local_video_frame = None;
-        if state.pinned_video_endpoint.as_deref() == Some(LOCAL_PREVIEW_ENDPOINT) {
-            state.pinned_video_endpoint = None;
-        }
-    }
+    state.apply_local_camera_muted(muted);
     vec![
         Effect::SendMeetCommand(MeetCommand::SetVideoMuted(muted)),
         Effect::SendVoiceCommand(VoiceCommand::SetVideoMuted(muted)),
@@ -39,22 +33,22 @@ pub(super) fn set_video_enabled(state: &mut AppState, enabled: bool) -> Vec<Effe
 
 /// Cycles pinned video stage source (`None` Auto → remote speakers → local preview → `None` Auto).
 pub(super) fn cycle_pinned_speaker(state: &mut AppState, forward: bool) -> Vec<Effect> {
-    let candidates = state.video_stage_endpoints();
+    let candidates = state.video_stage_sources();
     if candidates.is_empty() {
         return Vec::new();
     }
     let slots = candidates.len() + 1;
     let current = state
-        .pinned_video_endpoint
+        .pinned_video_source
         .as_ref()
-        .and_then(|ep| candidates.iter().position(|c| c == ep))
+        .and_then(|src| candidates.iter().position(|c| c == src))
         .map_or(0, |idx| idx + 1);
     let next = if forward {
         (current + 1) % slots
     } else {
         (current + slots - 1) % slots
     };
-    state.pinned_video_endpoint = if next == 0 {
+    state.pinned_video_source = if next == 0 {
         None
     } else {
         candidates.get(next - 1).cloned()
@@ -64,15 +58,16 @@ pub(super) fn cycle_pinned_speaker(state: &mut AppState, forward: bool) -> Vec<E
     ))]
 }
 
-/// Toggles pin on `endpoint_id` (pins if not pinned, returns to `Auto` if already pinned).
-pub(super) fn toggle_pin_endpoint(state: &mut AppState, endpoint_id: &str) -> Vec<Effect> {
-    if state.pinned_video_endpoint.as_deref() == Some(endpoint_id) {
-        state.pinned_video_endpoint = None;
+/// Toggles pin on `source` (pins if not pinned, returns to `Auto` if already pinned).
+pub(super) fn toggle_pin_source(state: &mut AppState, source: VideoStageSource) -> Vec<Effect> {
+    if state.pinned_video_source.as_ref() == Some(&source) {
+        state.pinned_video_source = None;
     } else {
-        state.pinned_video_endpoint = Some(endpoint_id.to_owned());
-        if endpoint_id != LOCAL_PREVIEW_ENDPOINT {
-            state.video_enabled = true;
+        match &source {
+            VideoStageSource::LocalPreview => {}
+            VideoStageSource::Remote(_) => state.video_enabled = true,
         }
+        state.pinned_video_source = Some(source);
     }
     if !state.video_enabled {
         return Vec::new();

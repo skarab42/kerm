@@ -1,10 +1,9 @@
 //! Persistent `kerm-meet` configuration backed by `<config_dir>/kerm/config.toml`.
 
 use color_eyre::Result;
-use kerm_core::{KermPaths, UiConfig};
-use kerm_tui::ThemePreset;
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use tracing::warn;
+use kerm_core::{KermPaths, parse_toml_section, write_toml_section};
+use kerm_tui::UiPreferences;
+use serde::{Deserialize, Serialize};
 
 const SERVICE_ID: &str = "meet";
 const MAX_RECENT_ROOMS: usize = 8;
@@ -12,10 +11,8 @@ const MAX_RECENT_ROOMS: usize = 8;
 /// Persistent user preferences for `kerm-meet` (`[ui]` + `[meet]` sections).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct MeetConfig {
-    /// Selected built-in UI theme (stored under `[ui]`).
-    pub(crate) theme: ThemePreset,
-    /// Optional preferred UI locale (`en` or `fr`, stored under `[ui]`).
-    pub(crate) lang: Option<String>,
+    /// Shared `[ui]` preferences (theme and locale).
+    pub(crate) ui: UiPreferences,
     /// Display name shown in rooms (stored under `[meet]`).
     pub(crate) nick: String,
     /// Most recently joined room slugs (stored under `[meet]`).
@@ -31,8 +28,7 @@ pub(crate) struct MeetConfig {
 impl Default for MeetConfig {
     fn default() -> Self {
         Self {
-            theme: ThemePreset::default(),
-            lang: None,
+            ui: UiPreferences::default(),
             nick: default_nick(),
             recent_rooms: Vec::new(),
             audio_input: None,
@@ -74,27 +70,12 @@ impl ConfigStore {
     /// Loads `[ui]` and `[meet]` from `<config_dir>/kerm/config.toml`.
     #[must_use]
     pub(crate) fn load_config(&self) -> MeetConfig {
-        let table = match self.paths.load_toml_table() {
-            Ok(table) => table,
-            Err(err) => {
-                warn!(
-                    path = %self.paths.config_path().display(),
-                    error = %err,
-                    "failed to load config.toml; using defaults"
-                );
-                toml::Table::new()
-            }
-        };
-        let ui: UiConfig = parse_section(&table, "ui");
-        let meet: MeetSection = parse_section(&table, SERVICE_ID);
+        let table = self.paths.load_config_table_or_default();
+        let ui = UiPreferences::load_from_table(&table);
+        let meet: MeetSection = parse_toml_section(&table, SERVICE_ID);
 
         MeetConfig {
-            theme: ui
-                .theme
-                .as_deref()
-                .and_then(ThemePreset::parse_name)
-                .unwrap_or_default(),
-            lang: ui.lang,
+            ui,
             nick: meet
                 .nick
                 .filter(|n| !n.trim().is_empty())
@@ -109,10 +90,6 @@ impl ConfigStore {
     /// Persists `[ui]` and `[meet]` to `<config_dir>/kerm/config.toml`, preserving other sections.
     pub(crate) fn save_config(&self, config: &MeetConfig) -> Result<()> {
         let mut table = self.paths.load_toml_table()?;
-        let ui = UiConfig {
-            theme: Some(config.theme.as_str().to_owned()),
-            lang: config.lang.clone(),
-        };
         let meet = MeetSection {
             nick: Some(config.nick.clone()),
             recent_rooms: config.recent_rooms.clone(),
@@ -121,8 +98,8 @@ impl ConfigStore {
             camera_device: config.camera_device.clone(),
         };
 
-        table.insert("ui".to_owned(), toml::Value::try_from(ui)?);
-        table.insert(SERVICE_ID.to_owned(), toml::Value::try_from(meet)?);
+        config.ui.write_to_table(&mut table)?;
+        write_toml_section(&mut table, SERVICE_ID, &meet)?;
 
         self.paths.save_toml_table(&table)?;
         Ok(())
@@ -130,28 +107,16 @@ impl ConfigStore {
 
     /// Prepends `room` to `recent_rooms` (deduplicated, capped at 8) and saves.
     pub(crate) fn record_recent_room(&self, config: &mut MeetConfig, room: &str) -> Result<()> {
-        config.recent_rooms.retain(|r| r != room);
-        config.recent_rooms.insert(0, room.to_owned());
-        config.recent_rooms.truncate(MAX_RECENT_ROOMS);
+        push_recent_room(&mut config.recent_rooms, room);
         self.save_config(config)
     }
 }
 
-fn parse_section<T: DeserializeOwned + Default>(table: &toml::Table, section: &str) -> T {
-    let Some(value) = table.get(section).cloned() else {
-        return T::default();
-    };
-    match value.try_into() {
-        Ok(parsed) => parsed,
-        Err(err) => {
-            warn!(
-                section,
-                error = %err,
-                "invalid config.toml section; using defaults"
-            );
-            T::default()
-        }
-    }
+/// Deduplicates, prepends `room` at index `0`, and truncates `rooms` to [`MAX_RECENT_ROOMS`].
+pub(crate) fn push_recent_room(rooms: &mut Vec<String>, room: &str) {
+    rooms.retain(|r| r != room);
+    rooms.insert(0, room.to_owned());
+    rooms.truncate(MAX_RECENT_ROOMS);
 }
 
 fn default_nick() -> String {
@@ -166,7 +131,7 @@ fn default_nick() -> String {
 #[cfg(test)]
 mod tests {
     use kerm_core::KermPaths;
-    use kerm_tui::ThemePreset;
+    use kerm_tui::{ThemePreset, UiPreferences};
 
     use super::{ConfigStore, MeetConfig};
 
@@ -189,8 +154,10 @@ mod tests {
             paths: paths.clone(),
         };
         let mut cfg = MeetConfig {
-            theme: ThemePreset::Tokyo,
-            lang: Some("fr".to_owned()),
+            ui: UiPreferences {
+                theme: ThemePreset::Tokyo,
+                lang: Some("fr".to_owned()),
+            },
             nick: "Alice".to_owned(),
             recent_rooms: Vec::new(),
             audio_input: Some("USB Mic".to_owned()),

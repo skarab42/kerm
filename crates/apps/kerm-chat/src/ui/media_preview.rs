@@ -1,6 +1,6 @@
 //! Centered in-TUI media preview modal (`v` on a selected message).
 
-use kerm_tui::{GraphicsProtocol, RgbaFrame, render_frame_halfblocks};
+use kerm_tui::render_halfblocks_centered;
 use ratatui::{
     Frame,
     layout::{Alignment, Constraint, Direction, Layout, Rect},
@@ -76,7 +76,7 @@ fn render_body(frame: &mut Frame<'_>, area: Rect, state: &AppState, preview: &Me
             if !state.graphics_protocol.is_hd()
                 && let Some(img) = frames.get(*frame_idx).or_else(|| frames.first())
             {
-                render_image_body(frame, area, img);
+                render_halfblocks_centered(frame, area, img);
             }
         }
         MediaPreviewContent::Text { .. } => render_text_body(frame, area, state, &preview.content),
@@ -116,21 +116,6 @@ fn render_loading_body(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     frame.render_widget(Paragraph::new(line).alignment(Alignment::Center), row);
 }
 
-fn render_image_body(frame: &mut Frame<'_>, area: Rect, img: &RgbaFrame) {
-    let lines = render_frame_halfblocks(img, area.width, area.height);
-    let pad_top = area
-        .height
-        .saturating_sub(u16::try_from(lines.len()).unwrap_or(0))
-        / 2;
-    let draw_area = Rect::new(
-        area.x,
-        area.y.saturating_add(pad_top),
-        area.width,
-        area.height.saturating_sub(pad_top),
-    );
-    frame.render_widget(Paragraph::new(lines), draw_area);
-}
-
 fn render_text_body(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -157,7 +142,7 @@ fn render_text_body(
         .unwrap_or(u16::MAX)
         .saturating_sub(area.height);
     let mut regions = state.layout.get();
-    regions.preview_text_max_scroll = max_scroll;
+    regions.overlay_max_scroll = max_scroll;
     state.layout.set(regions);
     let clamped = (*scroll).min(max_scroll);
     frame.render_widget(para.scroll((clamped, 0)), area);
@@ -178,10 +163,8 @@ fn render_subtitle(
     } = &preview.content
     {
         parts.push(format!("{width}×{height}"));
-        match state.graphics_protocol {
-            GraphicsProtocol::Kitty => parts.push("HD · Kitty".to_owned()),
-            GraphicsProtocol::Sixel => parts.push("HD · Sixel".to_owned()),
-            GraphicsProtocol::Halfblocks => {}
+        if state.graphics_protocol.is_hd() {
+            parts.push(state.graphics_protocol.display_label().to_owned());
         }
         if frames.len() > 1 {
             parts.push(

@@ -1,31 +1,50 @@
-//! Terminal session RAII lifecycle, Windows `AltGr` normalization, and VT100 render post-passes.
+//! Terminal session RAII lifecycle, synchronized drawing, Windows `AltGr` normalization,
+//! bounded mouse-wheel burst coalescing, and VT100 render post-passes.
 
+#[cfg(test)]
+mod tests;
+mod vt_fix;
+
+#[cfg(not(windows))]
+use std::io::Write;
 use std::{
-    io::{Write, stdout},
+    io::{Stdout, stdout},
     sync::Mutex,
     thread::ThreadId,
+    time::Duration,
 };
 
 #[cfg(windows)]
 use crossterm::event::{DisableMouseCapture, EnableMouseCapture};
 use crossterm::{
-    cursor::MoveTo,
     event::{
         DisableBracketedPaste, EnableBracketedPaste, Event, KeyCode, KeyEvent, KeyEventKind,
         KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
     },
-    execute, queue,
-    terminal::{Clear, ClearType},
+    execute,
+    terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate},
 };
-use ratatui::{
-    DefaultTerminal,
-    backend::Backend,
-    buffer::{Buffer, Cell},
-    layout::Rect,
-    style::Color,
+use ratatui::{DefaultTerminal, Frame};
+
+pub use self::vt_fix::{
+    SplitRowReanchor, collect_rect_line_tails, collect_split_reanchors, flush_line_tails,
+    flush_split_reanchors,
 };
 
 static ACTIVE_UI_THREAD: Mutex<Option<ThreadId>> = Mutex::new(None);
+
+/// UI animation / spinner / status tick interval shared across `kerm` TUI runtimes.
+pub const UI_TICK_INTERVAL: Duration = Duration::from_millis(150);
+
+/// Extra queued same-direction wheel events applied per frame beyond the triggering one.
+///
+/// The rest stay queued in `crossterm`'s input buffer for subsequent frames, so trackpad
+/// momentum bursts drain at a bounded pace without one unbounded jump or 1-frame-per-tick lag.
+pub const MAX_WHEEL_STEPS_PER_FRAME: usize = 6;
+
+/// Upper bound on raw ignored terminal events (e.g. `MouseEventKind::Moved`, `KeyEventKind::Release`)
+/// skipped while draining a queued wheel burst so cursor motion cannot spin the drain loop.
+pub const MAX_COALESCE_POLLS: usize = 32;
 
 /// RAII terminal session managing Ratatui raw/alternate screen, bracketed paste, and mouse capture.
 ///
@@ -66,9 +85,41 @@ impl TerminalSession {
         Self { terminal }
     }
 
-    /// Returns a mutable reference to the underlying [`DefaultTerminal`].
-    pub const fn terminal_mut(&mut self) -> &mut DefaultTerminal {
-        &mut self.terminal
+    /// Renders a frame inside a synchronized terminal update (`BSU`/`ESU`), optionally clearing
+    /// the screen before drawing and running `post_flush` before ending the synchronized block.
+    ///
+    /// # Errors
+    ///
+    /// Returns any I/O error raised by `ratatui::Terminal::draw`.
+    pub fn draw_synchronized<T>(
+        &mut self,
+        full_repaint: bool,
+        render: impl FnOnce(&mut Frame<'_>) -> T,
+        post_flush: impl FnOnce(T, &mut DefaultTerminal, &mut Stdout),
+    ) -> std::io::Result<()> {
+        let mut out = stdout();
+        if let Err(err) = execute!(out, BeginSynchronizedUpdate) {
+            tracing::warn!(error = %err, "failed to begin synchronized terminal update");
+        }
+        if full_repaint && let Err(err) = self.terminal.clear() {
+            tracing::warn!(error = %err, "failed to clear terminal before full repaint");
+        }
+        let mut render_out = None;
+        let result = self
+            .terminal
+            .draw(|frame| {
+                render_out = Some(render(frame));
+            })
+            .map(|_| ());
+        if result.is_ok()
+            && let Some(data) = render_out
+        {
+            post_flush(data, &mut self.terminal, &mut out);
+        }
+        if let Err(err) = execute!(out, EndSynchronizedUpdate) {
+            tracing::warn!(error = %err, "failed to end synchronized terminal update");
+        }
+        result
     }
 }
 
@@ -195,148 +246,59 @@ pub fn normalize_altgr_key(mut key: KeyEvent) -> KeyEvent {
     key
 }
 
-/// Captured right-pane row cells to re-anchor with an explicit `MoveTo` after clearing any
-/// stranded or emoji-drifted characters between a left column and a split divider.
-#[derive(Debug, Clone)]
-pub struct SplitRowReanchor {
-    clear_from_x: u16,
-    y: u16,
-    cells: Vec<(u16, Cell)>,
-}
-
-/// Computes `(tail_x, y)` past the last non-blank cell on each row of `rect`.
-pub fn collect_rect_line_tails(buf: &Buffer, rect: Rect, tails: &mut Vec<(u16, u16)>) {
-    if rect.width == 0 || rect.height == 0 {
-        return;
-    }
-    for y in rect.y..rect.bottom() {
-        let tail_x = row_tail_start(buf, rect, y);
-        if tail_x < rect.right() {
-            tails.push((tail_x, y));
+/// Non-blocking poll of `crossterm`'s shared internal event reader without touching
+/// `EventStream`'s background waker.
+#[must_use]
+pub fn poll_ready_terminal_event() -> Option<TerminalEvent> {
+    match crossterm::event::poll(Duration::ZERO) {
+        Ok(true) => Some(map_terminal_event(Some(crossterm::event::read()))),
+        Ok(false) => None,
+        Err(err) => {
+            tracing::warn!(error = %err, "failed to poll ready terminal events during wheel coalesce");
+            None
         }
     }
 }
 
-/// Captures split-pane divider + right-pane rows so scrolling the left column or rendering wide
-/// emojis never leaves ghost or shifted divider segments.
+/// Returns `Some(kind)` when `kind` is a vertical mouse-wheel scroll (`ScrollUp` or `ScrollDown`),
+/// or `None` for any other mouse event kind.
+#[must_use]
+pub const fn wheel_scroll_direction(kind: MouseEventKind) -> Option<MouseEventKind> {
+    match kind {
+        MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => Some(kind),
+        _ => None,
+    }
+}
+
+/// Applies up to [`MAX_WHEEL_STEPS_PER_FRAME`] queued same-direction wheel events.
 ///
-/// Returns `true` when split mode was active.
-pub fn collect_split_reanchors(
-    buf: &Buffer,
-    left: Rect,
-    right: Rect,
-    reanchors: &mut Vec<SplitRowReanchor>,
-) -> bool {
-    if left.width == 0 || right.width == 0 || right.x <= left.x {
-        return false;
-    }
-    let divider_x = right.x.saturating_sub(1);
-    let left_col = Rect::new(left.x, right.y, left.width, right.height);
-    for y in right.y..right.bottom() {
-        let clear_from_x = row_tail_start(buf, left_col, y).min(divider_x);
-        let right_end_x = row_tail_start(buf, right, y).max(divider_x.saturating_add(1));
-        let cells = (divider_x..right_end_x.min(right.right()))
-            .map(|x| (x, buf[(x, y)].clone()))
-            .collect();
-        reanchors.push(SplitRowReanchor {
-            clear_from_x,
-            y,
-            cells,
-        });
-    }
-    true
-}
-
-/// Re-anchors split-pane divider + right-pane rows with explicit `MoveTo` and `EL` (`\x1b[K`).
-pub fn flush_split_reanchors<B: Backend>(
-    reanchors: &[SplitRowReanchor],
-    backend: &mut B,
-    out: &mut impl Write,
-) where
-    B::Error: std::fmt::Display,
+/// Ignored events (such as `MouseEventKind::Moved`) are skipped; the first non-matching
+/// meaningful event is returned to run on the next loop iteration in order.
+pub fn drain_wheel_burst<FNext, FApply>(
+    direction: MouseEventKind,
+    mut next_ready: FNext,
+    mut apply_wheel: FApply,
+) -> Option<TerminalEvent>
+where
+    FNext: FnMut() -> Option<TerminalEvent>,
+    FApply: FnMut(MouseEvent),
 {
-    if reanchors.is_empty() {
-        return;
-    }
-    if let Err(err) = clear_split_rows(reanchors, out) {
-        tracing::warn!(error = %err, "failed to clear split-pane reanchor rows");
-    }
-    if let Err(err) = redraw_split_rows(reanchors, backend) {
-        tracing::warn!(error = %err, "failed to redraw split-pane reanchor rows");
-    }
-}
-
-fn clear_split_rows(reanchors: &[SplitRowReanchor], out: &mut impl Write) -> std::io::Result<()> {
-    for row in reanchors {
-        queue!(
-            out,
-            MoveTo(row.clear_from_x, row.y),
-            Clear(ClearType::UntilNewLine)
-        )?;
-    }
-    out.flush()
-}
-
-fn redraw_split_rows<B: Backend>(
-    reanchors: &[SplitRowReanchor],
-    backend: &mut B,
-) -> Result<(), B::Error> {
-    for row in reanchors {
-        let iter = row.cells.iter().map(|(x, cell)| (*x, row.y, cell));
-        backend.draw(iter)?;
-    }
-    backend.flush()
-}
-
-/// Emits VT100 `EL` (`CSI K`) at each `(tail_x, y)` so `ConPTY`/`xterm.js` never leaves stranded
-/// trailing characters after incremental scrolling, without clearing the screen or causing flicker.
-pub fn flush_line_tails(tails: &[(u16, u16)], out: &mut impl Write) {
-    if tails.is_empty() {
-        return;
-    }
-    for &(tail_x, y) in tails {
-        if let Err(err) = queue!(out, MoveTo(tail_x, y), Clear(ClearType::UntilNewLine)) {
-            tracing::warn!(error = %err, row = y, "failed to queue line-tail clear");
+    let mut applied = 0;
+    for _ in 0..MAX_COALESCE_POLLS {
+        if applied >= MAX_WHEEL_STEPS_PER_FRAME {
+            break;
+        }
+        let Some(event) = next_ready() else {
+            break;
+        };
+        match event {
+            TerminalEvent::Mouse(mouse) if mouse.kind == direction => {
+                apply_wheel(mouse);
+                applied += 1;
+            }
+            TerminalEvent::Ignore => {}
+            other => return Some(other),
         }
     }
-    if let Err(err) = out.flush() {
-        tracing::warn!(error = %err, "failed to flush line-tail clears");
-    }
-}
-
-fn row_tail_start(buf: &Buffer, rect: Rect, y: u16) -> u16 {
-    let mut last_non_blank: Option<u16> = None;
-    for x in rect.x..rect.right() {
-        let cell = &buf[(x, y)];
-        let is_blank = cell.symbol() == " " && cell.bg == Color::Reset && cell.modifier.is_empty();
-        if !is_blank {
-            last_non_blank = Some(x);
-        }
-    }
-    last_non_blank.map_or(rect.x, |x| x.saturating_add(1))
-}
-
-#[cfg(test)]
-mod tests {
-    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-
-    use super::normalize_altgr_key;
-
-    #[test]
-    fn strips_ctrl_alt_from_printable_altgr_characters() {
-        let key = KeyEvent::new(
-            KeyCode::Char('\\'),
-            KeyModifiers::CONTROL | KeyModifiers::ALT,
-        );
-        let normalized = normalize_altgr_key(key);
-        assert_eq!(normalized.code, KeyCode::Char('\\'));
-        assert_eq!(normalized.modifiers, KeyModifiers::NONE);
-    }
-
-    #[test]
-    fn preserves_plain_ctrl_shortcuts() {
-        let key = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
-        let normalized = normalize_altgr_key(key);
-        assert_eq!(normalized.modifiers, KeyModifiers::CONTROL);
-    }
+    None
 }

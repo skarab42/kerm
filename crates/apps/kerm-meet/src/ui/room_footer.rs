@@ -111,6 +111,8 @@ fn connection_label(conn: ConnectionState) -> Option<String> {
     }
 }
 
+const HELP_DROP_PRIORITY: &[&str] = &["a", "w", "h", "Shift+↵", "Tab", "l"];
+
 pub(super) fn render_help_bar(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let pairs: &[(&str, &str)] = match state.room_focus {
         RoomFocus::Controls => &[
@@ -136,6 +138,7 @@ pub(super) fn render_help_bar(frame: &mut Frame<'_>, area: Rect, state: &AppStat
         .iter()
         .map(|&(k, i18n_key)| (k, t!(i18n_key).into_owned()))
         .collect();
-    let line = build_responsive_help_bar(&resolved, usize::from(area.width), &state.theme);
+    let bindings: Vec<(&str, &str)> = resolved.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let line = build_responsive_help_bar(&bindings, area.width, HELP_DROP_PRIORITY, &state.theme);
     frame.render_widget(Paragraph::new(line), area);
 }

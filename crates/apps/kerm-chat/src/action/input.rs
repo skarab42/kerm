@@ -1,12 +1,13 @@
 //! Keyboard and bracketed-paste input handlers across onboarding, overlays, and chat panes.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use kerm_tui::{ComposerContext, ComposerStyle};
 
 pub(super) use super::messages_input::maybe_prefetch_older_posts;
 use super::{
-    Effect,
+    Effect, SessionEffect,
     commands::attach_local_path,
-    composer_input::{handle_composer_key, try_autocomplete_slash},
+    composer_input::handle_composer_key,
     messages_input::handle_messages_key,
     onboarding::handle_onboarding_key,
     overlays::handle_overlay_key,
@@ -22,8 +23,7 @@ use crate::{
 pub(super) fn handle_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
     match &mut state.screen {
         Screen::Onboarding(onboarding) if !onboarding.verifying => {
-            let cleaned: String = text.chars().filter(|c| !c.is_control()).collect();
-            onboarding.token_input.push_str(cleaned.trim());
+            kerm_tui::apply_line_paste(&mut onboarding.token_input, text, true);
             onboarding.error = None;
         }
         Screen::Chat => handle_chat_paste(state, text),
@@ -35,13 +35,11 @@ pub(super) fn handle_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
 fn handle_chat_paste(state: &mut AppState, text: &str) {
     match &mut state.overlay {
         Overlay::QuickSwitcher(sw) => {
-            let cleaned: String = text.chars().filter(|c| !c.is_control()).collect();
-            sw.query.push_str(cleaned.trim());
+            kerm_tui::apply_line_paste(&mut sw.query, text, true);
             sw.selected = 0;
         }
         Overlay::ReactionPicker(rp) => {
-            let cleaned: String = text.chars().filter(|c| !c.is_control()).collect();
-            rp.query.push_str(cleaned.trim());
+            kerm_tui::apply_line_paste(&mut rp.query, text, true);
             rp.selected = 0;
         }
         Overlay::None if state.focus == FocusPane::Composer => {
@@ -56,7 +54,7 @@ fn handle_chat_paste(state: &mut AppState, text: &str) {
             }
             state.completion_visibility = CompletionVisibility::Visible;
             state.input_history.reset_navigation();
-            state.composer.insert_str(text);
+            kerm_tui::apply_composer_paste(&mut state.composer, text);
         }
         Overlay::None if state.focus == FocusPane::ThreadComposer => {
             handle_thread_paste(state, text);
@@ -97,8 +95,7 @@ pub(super) fn handle_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     }
 
     if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('k') {
-        state.overlay = Overlay::QuickSwitcher(QuickSwitcherState::default());
-        state.sync_composer_focus();
+        state.open_overlay(Overlay::QuickSwitcher(QuickSwitcherState::default()));
         return Vec::new();
     }
 
@@ -125,22 +122,27 @@ fn handle_chat_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
             handle_chat_escape(state);
             Vec::new()
         }
-        KeyCode::Tab => {
-            if state.focus == FocusPane::Composer && try_autocomplete_slash(state, 1) {
-                return Vec::new();
+        KeyCode::Tab | KeyCode::BackTab => {
+            let reverse = key.code == KeyCode::BackTab;
+            if state.focus == FocusPane::Composer {
+                let completions = state.slash_completions();
+                let placeholder = state.composer_placeholder();
+                let focused = state.is_composer_focused();
+                let mut ctx = ComposerContext {
+                    textarea: &mut state.composer,
+                    history: &mut state.input_history,
+                    visibility: &mut state.completion_visibility,
+                    style: ComposerStyle::new(&state.theme, &placeholder, focused),
+                };
+                if kerm_tui::handle_composer_tab_key(&mut ctx, &completions, reverse) {
+                    return Vec::new();
+                }
             }
-            state.cycle_focus();
-            state.sync_composer_focus();
-            Vec::new()
-        }
-        KeyCode::BackTab => {
-            if state.focus == FocusPane::Composer
-                && state.completion_visibility == CompletionVisibility::Visible
-                && try_autocomplete_slash(state, -1)
-            {
-                return Vec::new();
+            if reverse {
+                state.cycle_focus_reverse();
+            } else {
+                state.cycle_focus();
             }
-            state.cycle_focus_reverse();
             state.sync_composer_focus();
             Vec::new()
         }
@@ -155,11 +157,7 @@ fn handle_chat_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
 }
 
 fn handle_chat_escape(state: &mut AppState) {
-    if state.banner.is_some() {
-        state.clear_banner();
-        return;
-    }
-    if state.focus == FocusPane::Messages && state.selected_post_id.take().is_some() {
+    if state.focus == FocusPane::Messages && state.stream.selected_post_id.take().is_some() {
         return;
     }
     if state.focus == FocusPane::Composer {
@@ -225,7 +223,9 @@ fn handle_sidebar_fold(state: &mut AppState, collapse: bool) -> Vec<Effect> {
     if let Some(section_id) = state.selected_section_id().map(str::to_owned) {
         return state
             .set_sidebar_section_collapsed(&section_id, collapse)
-            .map_or_default(|saved| vec![Effect::SaveCollapsedSections(saved)]);
+            .map_or_default(|saved| {
+                vec![Effect::Session(SessionEffect::SaveCollapsedSections(saved))]
+            });
     }
     if collapse {
         state.select_parent_sidebar_header();
@@ -245,9 +245,9 @@ fn toggle_selected_header(state: &mut AppState) -> Vec<Effect> {
         .selected_section_id()
         .map(str::to_owned)
         .map_or_default(|id| {
-            vec![Effect::SaveCollapsedSections(
+            vec![Effect::Session(SessionEffect::SaveCollapsedSections(
                 state.toggle_sidebar_section(&id),
-            )]
+            ))]
         })
 }
 

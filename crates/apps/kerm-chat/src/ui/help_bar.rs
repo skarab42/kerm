@@ -7,11 +7,13 @@ use rust_i18n::t;
 
 use crate::state::{AppState, FocusPane};
 
+const HELP_DROP_PRIORITY: &[&str] = &["Tab", "Ctrl+C", "Ctrl+K"];
+
 /// Renders the bottom help bar, adapting spacing and optional items to `area.width`.
 pub(super) fn render_help_bar(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let entries = help_bar_entries(state);
-    let max_width = usize::from(area.width);
-    let line = build_responsive_help_bar(&entries, max_width, &state.theme);
+    let bindings: Vec<(&str, &str)> = entries.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let line = build_responsive_help_bar(&bindings, area.width, HELP_DROP_PRIORITY, &state.theme);
     frame.render_widget(Paragraph::new(line), area);
 }
 
@@ -73,17 +75,12 @@ fn pane_help_entries(state: &AppState) -> Vec<(&'static str, String)> {
 }
 
 fn selected_post_for_help(state: &AppState) -> Option<&kerm_chat_api::models::post::Post> {
-    match state.focus {
-        FocusPane::Messages => state
-            .selected_post_id
-            .and_then(|id| state.posts.iter().find(|p| p.id == id)),
-        FocusPane::ThreadMessages => state.thread.as_deref().and_then(|t| {
-            t.stream
-                .selected_post_id
-                .and_then(|id| t.stream.posts.iter().find(|p| p.id == id))
-        }),
-        _ => None,
-    }
+    let in_thread = match state.focus {
+        FocusPane::Messages => false,
+        FocusPane::ThreadMessages => true,
+        _ => return None,
+    };
+    state.selected_post(in_thread)
 }
 
 fn append_media_help_keys(

@@ -1,11 +1,12 @@
 //! Pusher v7 real-time event handling and post-disconnect resynchronization.
 
+use kerm_chat_api::Subdomain;
 use kerm_chat_rt::{ConnectionState, EventScope, RealtimeEvent};
 use serde_json::Value;
 use tracing::warn;
 use uuid::Uuid;
 
-use super::Effect;
+use super::{Effect, PostLoadParams, QueryEffect, SessionEffect, ThreadLoadParams};
 use crate::state::AppState;
 
 pub(super) fn handle_realtime(
@@ -70,41 +71,62 @@ fn build_reconnect_resync_effects(state: &mut AppState) -> Vec<Effect> {
     let team_id = server.effective_team_id();
 
     let generation = state.workspace_generation;
-    let mut effects = vec![Effect::RefreshChannels {
+    let mut effects = vec![Effect::Query(QueryEffect::RefreshChannels {
         generation,
         subdomain: subdomain.clone(),
         team_id,
-    }];
+    })];
+    push_status_refresh(state, generation, &subdomain, &mut effects);
+    if let Some(channel_id) = state.active_channel_id {
+        effects.push(Effect::Session(SessionEffect::WatchChannel {
+            subdomain: subdomain.clone(),
+            channel_id,
+        }));
+        push_active_channel_refresh(state, generation, subdomain, channel_id, &mut effects);
+    }
+    effects
+}
+
+fn push_status_refresh(
+    state: &AppState,
+    generation: u64,
+    subdomain: &Subdomain,
+    effects: &mut Vec<Effect>,
+) {
     let user_ids: Vec<Uuid> = state.statuses.keys().copied().collect();
     if !user_ids.is_empty() {
-        effects.push(Effect::RefreshStatuses {
+        effects.push(Effect::Query(QueryEffect::RefreshStatuses {
             generation,
             subdomain: subdomain.clone(),
             user_ids,
-        });
+        }));
     }
-    if let Some(channel_id) = state.active_channel_id {
-        let request_id = state.next_posts_request_id();
-        effects.push(Effect::WatchChannel {
-            subdomain: subdomain.clone(),
-            channel_id,
-        });
-        effects.push(Effect::LoadChannelPosts {
+}
+
+fn push_active_channel_refresh(
+    state: &mut AppState,
+    generation: u64,
+    subdomain: Subdomain,
+    channel_id: Uuid,
+    effects: &mut Vec<Effect>,
+) {
+    let request_id = state.next_posts_request_id();
+    effects.push(Effect::Query(QueryEffect::LoadChannelPosts(
+        PostLoadParams {
             generation,
             subdomain: subdomain.clone(),
             channel_id,
             request_id,
             reset_scroll: false,
-        });
-        push_open_thread_refresh(state, generation, subdomain, channel_id, &mut effects);
-    }
-    effects
+        },
+    )));
+    push_open_thread_refresh(state, generation, subdomain, channel_id, effects);
 }
 
 fn push_open_thread_refresh(
     state: &mut AppState,
     generation: u64,
-    subdomain: kerm_chat_api::Subdomain,
+    subdomain: Subdomain,
     channel_id: Uuid,
     effects: &mut Vec<Effect>,
 ) {
@@ -120,14 +142,16 @@ fn push_open_thread_refresh(
     if let Some(thread) = state.thread.as_deref_mut() {
         thread.request_id = request_id;
     }
-    effects.push(Effect::LoadPostThread {
-        generation,
-        subdomain,
-        channel_id,
-        root_post_id,
-        from_post: None,
-        request_id,
-    });
+    effects.push(Effect::Query(QueryEffect::LoadPostThread(
+        ThreadLoadParams {
+            generation,
+            subdomain,
+            channel_id,
+            root_post_id,
+            from_post: None,
+            request_id,
+        },
+    )));
 }
 
 fn handle_realtime_scope(
@@ -144,43 +168,28 @@ fn handle_realtime_scope(
     let generation = state.workspace_generation;
     match scope {
         EventScope::Posts => {
-            let mut effects = vec![Effect::RefreshChannels {
+            let mut effects = vec![Effect::Query(QueryEffect::RefreshChannels {
                 generation,
                 subdomain: subdomain.clone(),
                 team_id,
-            }];
+            })];
             let event_channel = data.and_then(extract_event_channel_id);
             if let Some(channel_id) = state.active_channel_id
                 && event_channel.is_none_or(|id| id == channel_id)
             {
-                let request_id = state.next_posts_request_id();
-                effects.push(Effect::LoadChannelPosts {
-                    generation,
-                    subdomain: subdomain.clone(),
-                    channel_id,
-                    request_id,
-                    reset_scroll: false,
-                });
-                push_open_thread_refresh(state, generation, subdomain, channel_id, &mut effects);
+                push_active_channel_refresh(state, generation, subdomain, channel_id, &mut effects);
             }
             effects
         }
-        EventScope::Channels => vec![Effect::RefreshChannels {
+        EventScope::Channels => vec![Effect::Query(QueryEffect::RefreshChannels {
             generation,
             subdomain,
             team_id,
-        }],
+        })],
         EventScope::Status => {
-            let user_ids: Vec<Uuid> = state.statuses.keys().copied().collect();
-            if user_ids.is_empty() {
-                Vec::new()
-            } else {
-                vec![Effect::RefreshStatuses {
-                    generation,
-                    subdomain,
-                    user_ids,
-                }]
-            }
+            let mut effects = Vec::new();
+            push_status_refresh(state, generation, &subdomain, &mut effects);
+            effects
         }
     }
 }

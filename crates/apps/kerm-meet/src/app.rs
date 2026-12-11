@@ -2,13 +2,10 @@
 
 use clap::Parser;
 use color_eyre::Result;
-use tracing::{info, warn};
+use kerm_tui::cli::save_if_overridden;
+use tracing::info;
 
-use crate::{
-    cli::Cli,
-    config::{ConfigStore, MeetConfig},
-    i18n, runtime,
-};
+use crate::{cli::Cli, config::ConfigStore, i18n, runtime};
 
 /// Parses CLI arguments and launches the interactive `kerm-meet` TUI.
 ///
@@ -20,17 +17,27 @@ pub fn run_cli() -> Result<()> {
     kerm_tui::init_local_offset();
 
     let args = Cli::parse();
-    let (_log_guard, log_path) =
-        kerm_tui::logging::init("kerm-meet", args.log_file.as_deref(), &args.log_level)?;
+    let (_log_guard, log_path) = kerm_tui::logging::init(
+        "kerm-meet",
+        args.common.log_file.as_deref(),
+        &args.common.log_level,
+    )?;
 
     let store = ConfigStore::new();
-    let cfg = merge_config(&store, &args);
-    let locale = i18n::init(cfg.lang.as_deref());
+    let mut cfg = store.load_config();
+    let ui_changed = cfg.ui.apply_cli_overrides(&args.common);
+    if let Some(nick) = &args.nick {
+        cfg.nick.clone_from(nick);
+    }
+    save_if_overridden(ui_changed || args.nick.is_some(), || {
+        store.save_config(&cfg)
+    });
+    let locale = i18n::init(cfg.ui.lang.as_deref());
 
     info!(
         version = env!("CARGO_PKG_VERSION"),
         locale,
-        theme = ?cfg.theme,
+        theme = ?cfg.ui.theme,
         has_initial_room = args.room.is_some(),
         log_path = %log_path.display(),
         "starting kerm-meet"
@@ -38,25 +45,4 @@ pub fn run_cli() -> Result<()> {
 
     let rt = tokio::runtime::Runtime::new()?;
     rt.block_on(runtime::run(store, cfg, args.room))
-}
-
-fn merge_config(store: &ConfigStore, args: &Cli) -> MeetConfig {
-    let mut cfg = store.load_config();
-    let has_override = args.theme.is_some() || args.lang.is_some() || args.nick.is_some();
-
-    if let Some(theme) = args.theme {
-        cfg.theme = theme;
-    }
-    if let Some(lang) = &args.lang {
-        cfg.lang = Some(lang.clone());
-    }
-    if let Some(nick) = &args.nick {
-        cfg.nick.clone_from(nick);
-    }
-
-    if has_override && let Err(err) = store.save_config(&cfg) {
-        warn!(error = %err, "failed to persist CLI overrides to config.toml");
-    }
-
-    cfg
 }

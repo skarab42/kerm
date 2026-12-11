@@ -2,8 +2,8 @@
 
 use kerm_tui::{
     HelpModalLabels, HelpSection, Theme, ThemePickerLabels, ThemePickerState, build_help_bar_line,
-    modal_footer_esc_rect, render_help_modal, render_horizontal_divider, render_modal_frame,
-    render_theme_picker_modal, sanitize_terminal_text, truncate_to_width,
+    list_window, modal_footer_esc_rect, render_help_modal, render_horizontal_divider,
+    render_modal_frame, render_theme_picker_modal, sanitize_terminal_text, truncate_to_width,
 };
 use ratatui::{
     Frame,
@@ -64,35 +64,24 @@ fn render_audio_picker(
 ) {
     let title = t!("audio_picker.title");
     let modal = render_modal_frame(frame, area, (64, 18), &title, &state.theme);
-
     let sections = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Min(4),    // input devices
-            Constraint::Length(1), // spacer
-            Constraint::Min(4),    // output devices
-            Constraint::Length(1), // divider
-            Constraint::Length(1), // footer keycaps
+            Constraint::Min(4),
+            Constraint::Length(1),
+            Constraint::Min(4),
+            Constraint::Length(1),
+            Constraint::Length(1),
         ])
         .split(modal.inner);
 
-    let input_items: Vec<(&str, bool)> = picker
-        .devices
-        .inputs
-        .iter()
-        .map(|d| (d.name.as_str(), d.is_default))
-        .collect();
-    let output_items: Vec<(&str, bool)> = picker
-        .devices
-        .outputs
-        .iter()
-        .map(|d| (d.name.as_str(), d.is_default))
-        .collect();
+    let inputs = audio_device_items(&picker.devices.inputs);
+    let outputs = audio_device_items(&picker.devices.outputs);
     render_device_section(
         frame,
         sections[0],
         &t!("audio_picker.inputs_heading"),
-        &input_items,
+        &inputs,
         (
             picker.input_selected,
             picker.section == AudioPickerSection::Input,
@@ -103,7 +92,7 @@ fn render_audio_picker(
         frame,
         sections[2],
         &t!("audio_picker.outputs_heading"),
-        &output_items,
+        &outputs,
         (
             picker.output_selected,
             picker.section == AudioPickerSection::Output,
@@ -111,7 +100,24 @@ fn render_audio_picker(
         ),
     );
     render_horizontal_divider(frame, sections[3], &state.theme, false);
-    render_audio_picker_footer(frame, modal.outer, sections[4], state);
+    let (sw, app, can) = (
+        t!("audio_picker.switch"),
+        t!("device_picker.apply"),
+        t!("device_picker.cancel"),
+    );
+    let pairs = [
+        ("Tab", sw.as_ref()),
+        ("↵", app.as_ref()),
+        ("Esc", can.as_ref()),
+    ];
+    render_modal_footer(frame, modal.outer, sections[4], &pairs, state);
+}
+
+fn audio_device_items(devices: &[kerm_meet_media::AudioDeviceInfo]) -> Vec<(&str, bool)> {
+    devices
+        .iter()
+        .map(|d| (d.name.as_str(), d.is_default))
+        .collect()
 }
 
 fn render_camera_picker(
@@ -146,40 +152,24 @@ fn render_camera_picker(
     );
     render_horizontal_divider(frame, sections[1], &state.theme, false);
 
-    let (app_lbl, can_lbl) = (t!("audio_picker.apply"), t!("audio_picker.cancel"));
+    let (app_lbl, can_lbl) = (t!("device_picker.apply"), t!("device_picker.cancel"));
     let pairs = [("↵", app_lbl.as_ref()), ("Esc", can_lbl.as_ref())];
-    frame.render_widget(
-        Paragraph::new(build_help_bar_line(&pairs, &state.theme)),
-        sections[2],
-    );
-    let mut regions = state.layout.get();
-    regions.overlay_modal = modal.outer;
-    regions.modal_cancel_btn = modal_footer_esc_rect(sections[2], &pairs).unwrap_or_default();
-    state.layout.set(regions);
+    render_modal_footer(frame, modal.outer, sections[2], &pairs, state);
 }
 
-fn render_audio_picker_footer(
+fn render_modal_footer(
     frame: &mut Frame<'_>,
     modal_outer: Rect,
     area: Rect,
+    pairs: &[(&str, &str)],
     state: &AppState,
 ) {
-    let (sw_lbl, app_lbl, can_lbl) = (
-        t!("audio_picker.switch"),
-        t!("audio_picker.apply"),
-        t!("audio_picker.cancel"),
-    );
-    let pairs = [
-        ("Tab", sw_lbl.as_ref()),
-        ("↵", app_lbl.as_ref()),
-        ("Esc", can_lbl.as_ref()),
-    ];
-    let footer = build_help_bar_line(&pairs, &state.theme);
+    let footer = build_help_bar_line(pairs, &state.theme);
     frame.render_widget(Paragraph::new(footer), area);
 
     let mut regions = state.layout.get();
     regions.overlay_modal = modal_outer;
-    regions.modal_cancel_btn = modal_footer_esc_rect(area, &pairs).unwrap_or_default();
+    regions.modal_cancel_btn = modal_footer_esc_rect(area, pairs).unwrap_or_default();
     state.layout.set(regions);
 }
 
@@ -214,11 +204,11 @@ fn render_device_section(
 
     if devices.is_empty() {
         lines.push(Line::from(Span::styled(
-            format!("    {}", t!("audio_picker.empty")),
+            format!("    {}", t!("device_picker.empty")),
             Style::default().fg(theme.text_muted),
         )));
     } else {
-        let scroll_offset = super::list_scroll_offset(selected, devices.len(), max_rows);
+        let (scroll_offset, _) = list_window(selected, devices.len(), max_rows);
         let max_w = usize::from(area.width).saturating_sub(6);
         for (idx, &(name, is_default)) in devices
             .iter()
@@ -248,7 +238,7 @@ fn format_device_row(
     let (name, is_default) = device;
     let clean = sanitize_terminal_text(name);
     let label = if is_default {
-        format!("{clean} ({})", t!("audio_picker.default_tag"))
+        format!("{clean} ({})", t!("device_picker.default_tag"))
     } else {
         clean
     };
@@ -295,7 +285,7 @@ fn render_help(frame: &mut Frame<'_>, area: Rect, state: &AppState, scroll: u16)
             heading: &commands_heading,
             rows: crate::command::COMMAND_SPECS
                 .iter()
-                .map(|spec| (spec.usage.to_owned(), t!(spec.help_key).into_owned()))
+                .map(|spec| (spec.usage.to_owned(), t!(spec.description_key).into_owned()))
                 .collect(),
         },
     ];

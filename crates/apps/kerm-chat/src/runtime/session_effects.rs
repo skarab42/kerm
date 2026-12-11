@@ -8,10 +8,11 @@ use tokio::sync::mpsc;
 use tracing::{info, warn};
 
 use super::{
-    REALTIME_CHANNEL_CAPACITY, RealtimeHandle, RuntimeContext, send_action, spawn_workspace_load,
+    REALTIME_CHANNEL_CAPACITY, RealtimeHandle, RuntimeContext, auth_failed_action,
+    load_error_to_action, send_action,
 };
 use crate::{
-    action::Action,
+    action::{Action, WorkspaceAction},
     config::{ConfigStore, UserConfig},
     loader::load_workspace,
 };
@@ -22,7 +23,7 @@ pub(super) fn handle_connect_effect(
     save_token: bool,
     generation: u64,
 ) {
-    let env_display = ctx.store.env_path().display().to_string();
+    let env_display = ctx.env_display();
     info!(
         save_token,
         "attempting kChat connection with user-provided token"
@@ -33,11 +34,11 @@ pub(super) fn handle_connect_effect(
         tokio::spawn(async move {
             send_action(
                 &tx,
-                Action::AuthFailed {
+                auth_failed_action(
                     generation,
-                    reason: t!("error.invalid_token").into_owned(),
-                    env_path_display: env_display,
-                },
+                    t!("error.invalid_token").into_owned(),
+                    env_display,
+                ),
             )
             .await;
         });
@@ -54,16 +55,12 @@ pub(super) fn handle_connect_effect(
         let action = match load_workspace(&client, cfg.workspace.as_deref()).await {
             Ok(snapshot) => {
                 persist_connected_config(&store, &cfg, &token, save_token);
-                Action::WorkspaceLoaded {
+                Action::Workspace(WorkspaceAction::Loaded {
                     generation,
                     snapshot: Box::new(snapshot),
-                }
+                })
             }
-            Err(err) => Action::AuthFailed {
-                generation,
-                reason: err.message,
-                env_path_display: env_display,
-            },
+            Err(err) => auth_failed_action(generation, err.message, env_display),
         };
         send_action(&tx, action).await;
     });
@@ -113,14 +110,14 @@ pub(super) fn handle_switch_workspace(
     spawn_workspace_load(
         api,
         ctx.user_config.workspace.clone(),
-        ctx.store.env_path().display().to_string(),
+        ctx.env_display(),
         generation,
         ctx.tx.clone(),
     );
 }
 
 pub(super) fn handle_save_theme(ctx: &mut RuntimeContext, preset: ThemePreset) {
-    ctx.user_config.theme = preset;
+    ctx.user_config.ui.theme = preset;
     if let Err(err) = ctx.store.save_config(&ctx.user_config) {
         warn!(error = %err, "failed to persist theme change to config.toml");
     }
@@ -170,4 +167,23 @@ pub(super) fn send_realtime_cmd(ctx: &RuntimeContext, cmd: RealtimeCommand) {
     {
         warn!(error = %err, "failed to enqueue realtime command");
     }
+}
+
+pub(super) fn spawn_workspace_load(
+    api: ChatClient,
+    preferred_workspace: Option<String>,
+    env_path_display: String,
+    generation: u64,
+    tx: mpsc::Sender<Action>,
+) {
+    tokio::spawn(async move {
+        let action = match load_workspace(&api, preferred_workspace.as_deref()).await {
+            Ok(snapshot) => Action::Workspace(WorkspaceAction::Loaded {
+                generation,
+                snapshot: Box::new(snapshot),
+            }),
+            Err(err) => load_error_to_action(err, &env_path_display, generation, None, None),
+        };
+        send_action(&tx, action).await;
+    });
 }

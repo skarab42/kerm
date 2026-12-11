@@ -11,10 +11,11 @@ mod messages;
 mod messages_header;
 mod onboarding;
 mod overlays;
-pub(crate) mod reaction_picker;
+mod reaction_picker;
 mod sidebar;
 mod sidebar_rows;
 mod status_picker;
+mod stream;
 #[cfg(test)]
 mod tests;
 mod theme_picker;
@@ -35,7 +36,7 @@ use ratatui::{
 use rust_i18n::t;
 
 pub(crate) use self::help_bar::{build_help_bar_line, render_modal_footer};
-use crate::state::{AppState, FocusPane, LayoutRegions, Screen};
+use crate::state::{AppState, LayoutRegions, Screen};
 
 /// Renders the entire `kerm-chat` TUI frame from [`AppState`].
 pub(crate) fn draw(frame: &mut Frame<'_>, state: &AppState) {
@@ -101,8 +102,7 @@ fn render_main_workspace(frame: &mut Frame<'_>, area: Rect, total_width: u16, st
 }
 
 fn render_chat_column(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let composer_lines = u16::try_from(state.composer.lines().len().clamp(1, 4)).unwrap_or(1);
-    let composer_height = composer_lines.saturating_add(2);
+    let composer_height = kerm_tui::composer_height(&state.composer);
 
     // Fixed-height transient slot (sections[2]) prevents message stream jumping when
     // typing indicators, toasts, or slash completions appear and disappear.
@@ -120,11 +120,12 @@ fn render_chat_column(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     record_chat_regions(state, sections[0].union(sections[1]), sections[4]);
     messages_header::render_header(frame, sections[0], state);
     messages::render_stream(frame, sections[1], state);
-    composer::render_transient_overlays(frame, sections[1], sections[2], state);
+    let completions = composer::active_completions(state);
+    composer::render_transient_overlays(frame, sections[1], sections[2], state, &completions);
 
-    let composer_focused = state.focus == FocusPane::Composer;
+    let composer_focused = state.is_composer_focused();
     render_horizontal_divider(frame, sections[3], &state.theme, composer_focused);
-    composer::render_composer(frame, sections[4], state);
+    composer::render_composer(frame, sections[4], state, &completions);
 }
 
 fn record_chat_regions(state: &AppState, messages: Rect, composer: Rect) {

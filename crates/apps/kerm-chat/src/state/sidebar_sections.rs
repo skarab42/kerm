@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use kerm_chat_api::models::{
-    channel::{ChannelType, ChannelUnreadSummary},
+    channel::{Channel, ChannelType, ChannelUnreadSummary},
     thread::ThreadSummary,
 };
 use uuid::Uuid;
@@ -74,13 +74,10 @@ impl AppState {
 
     pub(super) fn section_for_channel(&self, channel_id: Uuid) -> Option<&'static str> {
         let channel = self.channels.iter().find(|c| c.id == channel_id)?;
-        if self.favorite_channel_ids().contains(&channel_id) {
-            Some(SECTION_FAVORITES)
-        } else if matches!(channel.kind, ChannelType::Direct | ChannelType::Group) {
-            Some(SECTION_DIRECT_MESSAGES)
-        } else {
-            Some(SECTION_CHANNELS)
-        }
+        Some(classify_channel_section(
+            channel,
+            &self.favorite_channel_ids(),
+        ))
     }
 
     pub(super) fn favorite_channel_ids(&self) -> HashSet<Uuid> {
@@ -95,6 +92,18 @@ impl AppState {
         let mut list: Vec<String> = self.collapsed_sections.iter().cloned().collect();
         list.sort();
         list
+    }
+}
+
+/// Classifies a channel into its canonical sidebar section identifier.
+#[must_use]
+pub(super) fn classify_channel_section(channel: &Channel, fav_ids: &HashSet<Uuid>) -> &'static str {
+    if fav_ids.contains(&channel.id) {
+        SECTION_FAVORITES
+    } else if matches!(channel.kind, ChannelType::Direct | ChannelType::Group) {
+        SECTION_DIRECT_MESSAGES
+    } else {
+        SECTION_CHANNELS
     }
 }
 
@@ -177,9 +186,37 @@ pub(super) fn push_threads_section(
 
 #[cfg(test)]
 mod tests {
-    use kerm_chat_api::models::channel::Channel;
-
     use super::*;
+
+    fn sample_channel(id: &str, kind: &str) -> Result<Channel, serde_json::Error> {
+        serde_json::from_str(&format!(
+            r#"{{"id":"{id}","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"{kind}","display_name":"Test","name":"test"}}"#
+        ))
+    }
+
+    #[test]
+    fn classify_channel_section_applies_priority_order() -> Result<(), serde_json::Error> {
+        let open = sample_channel("550e8400-e29b-41d4-a716-446655440001", "O")?;
+        let direct = sample_channel("550e8400-e29b-41d4-a716-446655440002", "D")?;
+        let group = sample_channel("550e8400-e29b-41d4-a716-446655440003", "G")?;
+        let empty = HashSet::new();
+
+        assert_eq!(classify_channel_section(&open, &empty), SECTION_CHANNELS);
+        assert_eq!(
+            classify_channel_section(&direct, &empty),
+            SECTION_DIRECT_MESSAGES
+        );
+        assert_eq!(
+            classify_channel_section(&group, &empty),
+            SECTION_DIRECT_MESSAGES
+        );
+
+        let favs = HashSet::from([open.id, direct.id, group.id]);
+        assert_eq!(classify_channel_section(&open, &favs), SECTION_FAVORITES);
+        assert_eq!(classify_channel_section(&direct, &favs), SECTION_FAVORITES);
+        assert_eq!(classify_channel_section(&group, &favs), SECTION_FAVORITES);
+        Ok(())
+    }
 
     #[test]
     fn collapsed_channel_section_counts_crt_and_urgent_mentions() -> Result<(), serde_json::Error> {

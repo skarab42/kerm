@@ -1,6 +1,6 @@
 //! Shared `/theme` live-preview modal picker state, key reducer, and renderer (`● ● ● ●`).
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::KeyEvent;
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -9,7 +9,10 @@ use ratatui::{
     widgets::Paragraph,
 };
 
-use crate::{Theme, ThemePreset, build_help_bar_line, modal_footer_esc_rect, render_modal_frame};
+use crate::{
+    ListPickerAction, Theme, ThemePreset, build_help_bar_line, handle_list_picker_key,
+    modal_footer_esc_rect, render_modal_frame, wrap_index,
+};
 
 /// Live-preview `/theme` modal state shared across all `kerm` TUI applications.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,12 +52,7 @@ impl ThemePickerState {
 
     /// Moves selection by `delta` (wrapping around) and returns the newly highlighted preset.
     pub fn move_by(&mut self, delta: isize) -> Option<ThemePreset> {
-        let count = ThemePreset::ALL.len();
-        if count == 0 {
-            return None;
-        }
-        let next = (self.selected.cast_signed() + delta).rem_euclid(count.cast_signed());
-        let idx = usize::try_from(next).ok()?;
+        let idx = wrap_index(self.selected, delta, ThemePreset::ALL.len())?;
         let &preset = ThemePreset::ALL.get(idx)?;
         self.selected = idx;
         Some(preset)
@@ -71,23 +69,15 @@ impl ThemePickerState {
 
     /// Processes a keyboard event (`Esc`/`q`, `Enter`, `Tab`/`Down`/`j`/`Ctrl+N`, `BackTab`/`Up`/`k`/`Ctrl+P`).
     pub fn handle_key(&mut self, key: KeyEvent) -> ThemePickerOutcome {
-        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-        match key.code {
-            KeyCode::Esc | KeyCode::Char('q') => ThemePickerOutcome::Cancel(self.original),
-            KeyCode::Enter => ThemePickerOutcome::Apply(self.current_selection()),
-            KeyCode::Tab | KeyCode::Down | KeyCode::Char('j') => self
-                .move_by(1)
+        match handle_list_picker_key(key) {
+            ListPickerAction::Cancel => ThemePickerOutcome::Cancel(self.original),
+            ListPickerAction::Confirm => ThemePickerOutcome::Apply(self.current_selection()),
+            ListPickerAction::Move(delta) => self
+                .move_by(delta)
                 .map_or(ThemePickerOutcome::Unhandled, ThemePickerOutcome::Preview),
-            KeyCode::BackTab | KeyCode::Up | KeyCode::Char('k') => self
-                .move_by(-1)
-                .map_or(ThemePickerOutcome::Unhandled, ThemePickerOutcome::Preview),
-            KeyCode::Char('n') if ctrl => self
-                .move_by(1)
-                .map_or(ThemePickerOutcome::Unhandled, ThemePickerOutcome::Preview),
-            KeyCode::Char('p') if ctrl => self
-                .move_by(-1)
-                .map_or(ThemePickerOutcome::Unhandled, ThemePickerOutcome::Preview),
-            _ => ThemePickerOutcome::Unhandled,
+            ListPickerAction::QueryChanged | ListPickerAction::Unhandled => {
+                ThemePickerOutcome::Unhandled
+            }
         }
     }
 }
@@ -174,7 +164,7 @@ pub fn render_theme_picker_modal(
 
 /// Builds a single `/theme` live-preview picker row with 4 color swatches (`● ● ● ●`).
 #[must_use]
-pub fn theme_picker_row_line(
+fn theme_picker_row_line(
     preset: ThemePreset,
     selected: bool,
     is_original: bool,

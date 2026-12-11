@@ -6,10 +6,10 @@ use tokio_tungstenite::tungstenite::Message;
 
 use super::{MeetSessionConfig, SessionState, WsStream, handle_stanza, send_text};
 use crate::{
-    MeetEvent, MeetRtError,
+    MediaFlags, MeetEvent, MeetRtError,
     xml::{
-        IncomingStanza, LocalPresence, build_bind_iq, build_conference_iq, build_extdisco_iq,
-        build_muc_presence, build_sasl_anonymous, build_stream_open, parse_stanza,
+        IncomingStanza, build_bind_iq, build_conference_iq, build_extdisco_iq, build_muc_presence,
+        build_sasl_anonymous, build_stream_open, parse_stanza,
     },
 };
 
@@ -31,7 +31,7 @@ pub(super) async fn perform_handshake(
         &config.room_jid(),
         config.endpoint_id.as_str(),
         config.display_name.as_str(),
-        LocalPresence::default(),
+        MediaFlags::default(),
         true,
     );
     send_text(ws, &join).await
@@ -51,7 +51,7 @@ async fn authenticate_sasl(
                         "server did not advertise SASL ANONYMOUS".to_owned(),
                     ));
                 }
-                send_text(ws, build_sasl_anonymous()).await?;
+                send_text(ws, &build_sasl_anonymous()).await?;
             }
             IncomingStanza::SaslSuccess => return Ok(()),
             IncomingStanza::SaslFailure => {

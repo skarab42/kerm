@@ -7,11 +7,12 @@ mod threads;
 
 use std::time::Duration;
 
+use kerm_core::ApiEnvelopeError;
 use reqwest::{
     Client, RequestBuilder, StatusCode,
     header::{AUTHORIZATION, HeaderMap},
 };
-use serde::de::DeserializeOwned;
+use serde::{Deserialize, de::DeserializeOwned};
 use uuid::Uuid;
 
 pub use self::threads::ThreadPostsQuery;
@@ -162,34 +163,55 @@ async fn read_response_body(
     Ok(out)
 }
 
+#[derive(Deserialize)]
+struct ErrorBody {
+    #[serde(default)]
+    error: Option<ApiEnvelopeError>,
+    #[serde(default)]
+    id: Option<String>,
+    #[serde(default)]
+    message: Option<String>,
+}
+
 /// Extracts `(code, reason)` from either Infomaniak (`{ error: { code, description } }`)
 /// or Mattermost (`{ id, message }`) JSON error bodies.
 fn extract_error_details(bytes: &[u8]) -> (Option<String>, Option<String>) {
-    let Ok(json) = serde_json::from_slice::<serde_json::Value>(bytes) else {
+    let Ok(body) = serde_json::from_slice::<ErrorBody>(bytes) else {
         return (None, None);
     };
 
-    if let Some(err_obj) = json.get("error") {
-        let code = err_obj
-            .get("code")
-            .and_then(serde_json::Value::as_str)
-            .map(str::to_owned);
-        let desc = err_obj
-            .get("description")
-            .and_then(serde_json::Value::as_str)
-            .map(str::to_owned);
-        if code.is_some() || desc.is_some() {
-            return (code, desc);
-        }
+    if let Some(err) = body.error
+        && (err.code.is_some() || err.description.is_some())
+    {
+        return (err.code, err.description);
     }
 
-    let code = json
-        .get("id")
-        .and_then(serde_json::Value::as_str)
-        .map(str::to_owned);
-    let msg = json
-        .get("message")
-        .and_then(serde_json::Value::as_str)
-        .map(str::to_owned);
-    (code, msg)
+    (body.id, body.message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::extract_error_details;
+
+    #[test]
+    fn extracts_nested_error_top_level_fallback_and_non_json() {
+        assert_eq!(
+            extract_error_details(
+                br#"{"result":"error","error":{"code":"not_authorized","description":"Expired"}}"#
+            ),
+            (
+                Some("not_authorized".to_owned()),
+                Some("Expired".to_owned())
+            )
+        );
+        assert_eq!(
+            extract_error_details(br#"{"error":{},"id":"mm.err","message":"Denied"}"#),
+            (Some("mm.err".to_owned()), Some("Denied".to_owned()))
+        );
+        assert_eq!(
+            extract_error_details(br#"{"id":"mm.err","message":"Denied"}"#),
+            (Some("mm.err".to_owned()), Some("Denied".to_owned()))
+        );
+        assert_eq!(extract_error_details(b"<html>401</html>"), (None, None));
+    }
 }

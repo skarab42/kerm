@@ -1,5 +1,7 @@
 //! Locale-agnostic fuzzy slash-command completion engine shared across all `kerm` TUIs.
 
+use crate::theme::ThemePreset;
+
 /// A single autocomplete suggestion for the composer slash-command strip.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SlashCompletion {
@@ -9,13 +11,74 @@ pub struct SlashCompletion {
     pub insert: String,
 }
 
-/// Lightweight command descriptor used by [`complete_command_names`].
+/// Declarative slash-command descriptor shared by parsers, `/help` modals, and autocomplete.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CommandDef {
     /// Primary slash-command name without leading `/` (e.g. `"theme"`).
     pub name: &'static str,
+    /// Optional short aliases without leading `/` (e.g. `&["?"]`, `&["q"]`).
+    pub aliases: &'static [&'static str],
+    /// Usage signature rendered in `/help` modals and usage errors (e.g. `"/theme [preset]"`).
+    pub usage: &'static str,
     /// Whether accepting this command should append a trailing space for arguments.
     pub takes_arg: bool,
+    /// Localization key for the command description in the app's locale files.
+    pub description_key: &'static str,
+}
+
+/// Result of parsing trimmed composer input against a [`CommandDef`] registry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SlashInput<'a> {
+    /// Normal message (including `//...` escaped text with one leading slash stripped).
+    Message(String),
+    /// Recognized slash command resolved to its canonical [`CommandDef::name`] and trimmed args.
+    Command {
+        /// Canonical command name without leading `/` (e.g. `"help"` even for `"/?`").
+        canonical: &'static str,
+        /// Trimmed argument tail after the command token (empty when no arguments were given).
+        args: &'a str,
+    },
+    /// Unrecognized `/...` command token (including bare `"/"`).
+    Unknown(String),
+}
+
+/// Parses composer input into a message, known slash command, or unknown command token.
+///
+/// A doubled leading slash (`//foo`) escapes command parsing and yields a literal message (`/foo`).
+/// Matching is ASCII case-insensitive across both [`CommandDef::name`] and [`CommandDef::aliases`].
+#[must_use]
+pub fn parse_slash_input<'a>(raw: &'a str, defs: &[CommandDef]) -> SlashInput<'a> {
+    let trimmed = raw.trim();
+    if let Some(escaped) = trimmed.strip_prefix("//") {
+        return SlashInput::Message(format!("/{escaped}"));
+    }
+    let Some(after_slash) = trimmed.strip_prefix('/') else {
+        return SlashInput::Message(trimmed.to_owned());
+    };
+
+    let (cmd_raw, args) = split_first_token(after_slash);
+    if cmd_raw.is_empty() {
+        return SlashInput::Unknown("/".to_owned());
+    }
+    let cmd_lower = cmd_raw.to_ascii_lowercase();
+    defs.iter()
+        .find(|def| def.name == cmd_lower || def.aliases.contains(&cmd_lower.as_str()))
+        .map_or_else(
+            || SlashInput::Unknown(format!("/{cmd_raw}")),
+            |def| SlashInput::Command {
+                canonical: def.name,
+                args,
+            },
+        )
+}
+
+fn split_first_token(input: &str) -> (&str, &str) {
+    let trimmed = input.trim_start();
+    trimmed
+        .find(char::is_whitespace)
+        .map_or((trimmed, ""), |idx| {
+            (&trimmed[..idx], trimmed[idx..].trim())
+        })
 }
 
 /// Whether the inline slash-command completion strip is currently visible or dismissed via `Esc`.
@@ -26,6 +89,45 @@ pub enum CompletionVisibility {
     Visible,
     /// Temporarily dismissed by `Esc` until the user edits the composer again.
     Dismissed,
+}
+
+/// Dispatches single-line `/...` slash-command completion for both command names and arguments.
+///
+/// Rejects non-slash input, `//` escaped messages, and multiline buffers. When the buffer has no
+/// whitespace, completes command names from `defs`; otherwise splits on the first whitespace and
+/// delegates `(lowercased_cmd, trimmed_rest)` to `complete_arg`.
+#[must_use]
+pub fn dispatch_slash_completion<F>(
+    input: &str,
+    defs: &[CommandDef],
+    complete_arg: F,
+) -> Vec<SlashCompletion>
+where
+    F: FnOnce(&str, &str) -> Vec<SlashCompletion>,
+{
+    if !input.starts_with('/') || input.starts_with("//") || input.contains('\n') {
+        return Vec::new();
+    }
+
+    input.find(char::is_whitespace).map_or_else(
+        || complete_command_names(input, defs),
+        |idx| {
+            let cmd = input[..idx].to_ascii_lowercase();
+            let rest = input[idx..].trim_start();
+            complete_arg(&cmd, rest)
+        },
+    )
+}
+
+/// Fuzzy-completes a `/theme <preset>` argument against [`ThemePreset::ALL`].
+#[must_use]
+pub fn complete_theme_arg(arg: &str) -> Vec<SlashCompletion> {
+    complete_from_list(
+        ThemePreset::ALL.iter().map(|p| p.as_str()),
+        arg,
+        "",
+        |preset| format!("/theme {preset}"),
+    )
 }
 
 /// Returns fuzzy-matched slash-command name suggestions for a `/...` prefix.
@@ -156,12 +258,8 @@ fn cycle_completion<'a>(
         if candidates.len() == 1 {
             return None;
         }
-        let len = candidates.len().cast_signed();
-        let next = (pos.cast_signed() + delta).rem_euclid(len);
-        return usize::try_from(next)
-            .ok()
-            .and_then(|idx| candidates.get(idx))
-            .map(|c| c.insert.as_str());
+        let idx = crate::wrap_index(pos, delta, candidates.len())?;
+        return candidates.get(idx).map(|c| c.insert.as_str());
     }
     Some(&candidates[0].insert)
 }
@@ -169,26 +267,40 @@ fn cycle_completion<'a>(
 #[cfg(test)]
 mod tests {
     use super::{
-        CommandDef, complete_command_names, complete_from_list, ghost_suffix, next_completion,
+        CommandDef, SlashInput, complete_command_names, complete_from_list, complete_theme_arg,
+        dispatch_slash_completion, ghost_suffix, next_completion, parse_slash_input,
         prev_completion,
     };
+    use crate::theme::ThemePreset;
 
     const TEST_COMMANDS: &[CommandDef] = &[
         CommandDef {
             name: "theme",
+            aliases: &[],
+            usage: "/theme [preset]",
             takes_arg: true,
+            description_key: "help.theme",
         },
         CommandDef {
             name: "help",
+            aliases: &["?"],
+            usage: "/help | /?",
             takes_arg: false,
+            description_key: "help.help",
         },
         CommandDef {
             name: "leave",
+            aliases: &[],
+            usage: "/leave",
             takes_arg: false,
+            description_key: "help.leave",
         },
         CommandDef {
             name: "quit",
+            aliases: &["q"],
+            usage: "/quit | /q",
             takes_arg: false,
+            description_key: "help.quit",
         },
     ];
 
@@ -212,5 +324,79 @@ mod tests {
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].label, "tokyo");
         assert_eq!(items[0].insert, "/theme tokyo");
+    }
+
+    #[test]
+    fn dispatch_rejects_non_slash_double_slash_and_multiline() {
+        for input in ["", "hello", "//escaped", "/theme\ntokyo", "/help\n"] {
+            let items = dispatch_slash_completion(input, TEST_COMMANDS, |_, _| {
+                unreachable!("guard should reject input before arg completion")
+            });
+            assert!(items.is_empty(), "expected no completions for {input:?}");
+        }
+    }
+
+    #[test]
+    fn dispatch_completes_command_names_and_delegates_arguments() {
+        let names = dispatch_slash_completion("/th", TEST_COMMANDS, |_, _| {
+            unreachable!("no whitespace should complete command names")
+        });
+        assert_eq!(names.len(), 1);
+        assert_eq!(names[0].insert, "/theme ");
+
+        let args =
+            dispatch_slash_completion("/THEME   multi word arg", TEST_COMMANDS, |cmd, rest| {
+                assert_eq!(cmd, "/theme");
+                assert_eq!(rest, "multi word arg");
+                vec![super::SlashCompletion {
+                    label: rest.to_owned(),
+                    insert: format!("{cmd} {rest}"),
+                }]
+            });
+        assert_eq!(args.len(), 1);
+        assert_eq!(args[0].insert, "/theme multi word arg");
+    }
+
+    #[test]
+    fn complete_theme_arg_matches_presets() {
+        let all = complete_theme_arg("");
+        assert_eq!(all.len(), ThemePreset::ALL.len());
+
+        let tokyo = complete_theme_arg("tk");
+        assert_eq!(tokyo.len(), 1);
+        assert_eq!(tokyo[0].label, "tokyo");
+        assert_eq!(tokyo[0].insert, "/theme tokyo");
+    }
+
+    #[test]
+    fn parse_slash_input_handles_messages_escapes_and_unknowns() {
+        for (raw, expected) in [
+            (
+                "  hello world  ",
+                SlashInput::Message("hello world".to_owned()),
+            ),
+            ("//help", SlashInput::Message("/help".to_owned())),
+            ("//", SlashInput::Message("/".to_owned())),
+            ("/", SlashInput::Unknown("/".to_owned())),
+            ("/   ", SlashInput::Unknown("/".to_owned())),
+            ("/unknown arg", SlashInput::Unknown("/unknown".to_owned())),
+        ] {
+            assert_eq!(parse_slash_input(raw, TEST_COMMANDS), expected);
+        }
+    }
+
+    #[test]
+    fn parse_slash_input_resolves_case_insensitive_names_and_aliases() {
+        for (raw, canonical, args) in [
+            ("/HELP", "help", ""),
+            ("/?", "help", ""),
+            ("/Q", "quit", ""),
+            ("/Theme   tokyo  ", "theme", "tokyo"),
+        ] {
+            assert_eq!(
+                parse_slash_input(raw, TEST_COMMANDS),
+                SlashInput::Command { canonical, args }
+            );
+        }
     }
 }

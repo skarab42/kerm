@@ -3,10 +3,7 @@
 use std::collections::HashMap;
 
 use super::MeetSessionConfig;
-use crate::{
-    MediaFlags, MeetEvent, Participant, RoomMessage,
-    xml::{LocalPresence, PresenceStanza},
-};
+use crate::{MediaFlags, MeetEvent, Participant, RoomMessage, xml::PresenceStanza};
 
 pub(super) struct SessionState {
     local_endpoint_id: String,
@@ -14,7 +11,7 @@ pub(super) struct SessionState {
     pub(super) local_full_jid: String,
     pub(super) jingle_iq_seq: u64,
     active_jingle_sid: Option<String>,
-    pub(super) local_presence: LocalPresence,
+    pub(super) local_presence: MediaFlags,
     participants: HashMap<String, Participant>,
 }
 
@@ -26,7 +23,7 @@ impl SessionState {
             local_full_jid: String::new(),
             jingle_iq_seq: 0,
             active_jingle_sid: None,
-            local_presence: LocalPresence::default(),
+            local_presence: MediaFlags::default(),
             participants: HashMap::new(),
         }
     }

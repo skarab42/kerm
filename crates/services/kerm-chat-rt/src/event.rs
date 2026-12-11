@@ -3,6 +3,8 @@
 use serde_json::Value;
 use uuid::Uuid;
 
+use crate::protocol::{PUSHER_INTERNAL_PREFIX, PUSHER_PREFIX};
+
 /// Coalesced invalidation/update scope matching the Infomaniak kChat Pusher event taxonomy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EventScope {
@@ -130,8 +132,8 @@ pub fn normalize_event_name(raw: &str) -> String {
 pub fn classify_event_scope(raw_event_name: &str) -> Option<EventScope> {
     let trimmed = raw_event_name.trim();
     if trimmed.is_empty()
-        || trimmed.starts_with("pusher:")
-        || trimmed.starts_with("pusher_internal:")
+        || trimmed.starts_with(PUSHER_PREFIX)
+        || trimmed.starts_with(PUSHER_INTERNAL_PREFIX)
     {
         return None;
     }

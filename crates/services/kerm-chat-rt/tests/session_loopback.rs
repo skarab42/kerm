@@ -716,3 +716,110 @@ async fn transient_503_broadcasting_auth_skips_connected_and_recovers_on_retry()
     server_task.abort();
     Ok(())
 }
+
+fn spawn_forbidden_auth_server(hits: Arc<AtomicUsize>) -> Result<Url, std::io::Error> {
+    let listener = StdTcpListener::bind("127.0.0.1:0")?;
+    let addr = listener.local_addr()?;
+
+    thread::spawn(move || {
+        while let Ok((mut stream, _)) = listener.accept() {
+            let mut buf = [0_u8; 2048];
+            let _ = stream.read(&mut buf);
+            hits.fetch_add(1, Ordering::SeqCst);
+            let resp = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            let _ = stream.write_all(resp.as_bytes());
+            let _ = stream.flush();
+        }
+    });
+
+    Url::parse(&format!("http://{addr}")).map_err(std::io::Error::other)
+}
+
+async fn spawn_backpressure_ping_ws_server() -> Result<
+    (
+        Url,
+        mpsc::Sender<()>,
+        mpsc::Receiver<String>,
+        tokio::task::JoinHandle<()>,
+    ),
+    Box<dyn std::error::Error>,
+> {
+    let ws_listener = TcpListener::bind("127.0.0.1:0").await?;
+    let ws_addr = ws_listener.local_addr()?;
+    let (step_tx, mut step_rx) = mpsc::channel::<()>(2);
+    let (pong_tx, pong_rx) = mpsc::channel::<String>(4);
+    let handle = tokio::spawn(async move {
+        if let Ok((stream, _)) = ws_listener.accept().await
+            && let Ok(mut ws) = accept_async(stream).await
+        {
+            let est = r#"{"event":"pusher:connection_established","data":"{\"socket_id\":\"9.9\",\"activity_timeout\":60}"}"#;
+            let _ = ws.send(Message::Text(est.into())).await;
+            if step_rx.recv().await.is_some() {
+                let posted = r#"{"event":"posted","channel":"private-team.t1","data":"{}"}"#;
+                let _ = ws.send(Message::Text(posted.into())).await;
+            }
+            if step_rx.recv().await.is_some() {
+                let ping = r#"{"event":"pusher:ping","data":{}}"#;
+                let _ = ws.send(Message::Text(ping.into())).await;
+                while let Some(Ok(Message::Text(text))) = ws.next().await {
+                    let _ = pong_tx.send(text.to_string()).await;
+                    if text.contains("pusher:pong") {
+                        break;
+                    }
+                }
+            }
+        }
+    });
+    Ok((
+        Url::parse(&format!("ws://{ws_addr}"))?,
+        step_tx,
+        pong_rx,
+        handle,
+    ))
+}
+
+#[tokio::test]
+async fn watch_channel_403_does_not_stall_pump_when_consumer_is_full()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (ws_url, step_tx, mut pong_rx, server_task) = spawn_backpressure_ping_ws_server().await?;
+    let auth_hits = Arc::new(AtomicUsize::new(0));
+    let api = make_api_client(spawn_forbidden_auth_server(Arc::clone(&auth_hits))?)?;
+    let mut cfg = PusherConfig::new(Vec::new());
+    cfg.ws_url_override = Some(ws_url);
+    let (tx, mut rx) = mpsc::channel(1);
+    let (cmd_tx, mut cmd_rx) = mpsc::channel(4);
+    let client_task = tokio::spawn(async move { run_session(&api, &cfg, &tx, &mut cmd_rx).await });
+
+    assert!(
+        wait_for_event(&mut rx, |e| matches!(
+            e,
+            RealtimeEvent::Connection(ConnectionState::Connected)
+        ))
+        .await?
+    );
+    // Fill `tx` (capacity 1) without draining `rx`, then trigger a 403 WatchChannel auth.
+    step_tx.send(()).await?;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    cmd_tx
+        .send(RealtimeCommand::WatchChannel {
+            subdomain: Subdomain::parse("acme")?,
+            channel_id: Uuid::from_u128(0x403),
+        })
+        .await?;
+    timeout(Duration::from_secs(2), async {
+        while auth_hits.load(Ordering::SeqCst) == 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await?;
+
+    // Pump must still respond to server pings immediately despite full consumer channel.
+    step_tx.send(()).await?;
+    let pong = timeout(Duration::from_secs(2), pong_rx.recv()).await?;
+    assert!(pong.is_some_and(|frame| frame.contains("pusher:pong")));
+
+    drop(rx);
+    let _ = timeout(Duration::from_secs(2), client_task).await;
+    server_task.abort();
+    Ok(())
+}

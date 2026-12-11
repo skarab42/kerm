@@ -4,7 +4,7 @@ use crossterm::event::{KeyCode, KeyEvent};
 use kerm_chat_api::BearerToken;
 use rust_i18n::t;
 
-use super::Effect;
+use super::{Effect, SessionEffect};
 use crate::state::{AppState, OnboardingState, Screen};
 
 pub(super) fn handle_onboarding_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
@@ -45,9 +45,9 @@ fn submit_onboarding_token(onboarding: &mut OnboardingState, generation: u64) ->
 
     onboarding.verifying = true;
     onboarding.error = None;
-    vec![Effect::ConnectWithToken {
+    vec![Effect::Session(SessionEffect::ConnectWithToken {
         token,
         save_token: onboarding.save_token,
         generation,
-    }]
+    })]
 }

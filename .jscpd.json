@@ -1,0 +1,8 @@
+{
+  "minLines": 8,
+  "minTokens": 60,
+  "threshold": 0.9,
+  "format": ["rust"],
+  "ignore": ["**/tests.rs", "**/tests/**", "target/**"],
+  "reporters": ["console"]
+}

@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use super::{
     AppState, LoadStatus, LoadedPostPage, MAX_CHANNEL_POSTS_BUFFER, POSTS_PAGE_SIZE,
-    PaginationState,
+    PaginationState, stream::is_deleted_post,
 };
 
 /// Duration before a received `client-user_typing` indicator expires automatically.
@@ -22,17 +22,20 @@ const TYPING_INDICATOR_TTL: Duration = Duration::from_secs(5);
 const TYPING_SEND_THROTTLE: Duration = Duration::from_secs(4);
 
 impl AppState {
-    /// Clears locally displayed posts in the active channel without affecting the server.
-    pub(crate) fn clear_local_posts(&mut self) {
-        self.posts.clear();
-        self.selected_post_id = None;
-        self.editing_post = None;
+    /// Resets all channel-scoped state (thread, edit mode, pending attachments, message stream,
+    /// pagination cursors, typing indicators, and plan limitation flag).
+    pub(crate) fn reset_active_channel_state(&mut self) {
+        self.close_thread();
+        if self.editing_post.take().is_some_and(|e| !e.in_thread) {
+            self.clear_composer();
+        }
+        self.pending_attachments.clear();
+        self.stream.reset();
         self.oldest_post_id = None;
         self.pagination = PaginationState::Exhausted;
-        self.older_posts_request_id = self.older_posts_request_id.wrapping_add(1);
-        self.scroll_from_bottom = 0;
-        self.last_max_scroll.set(0);
-        self.posts_revision = self.posts_revision.wrapping_add(1);
+        self.next_older_posts_request_id();
+        self.typing_users.clear();
+        self.has_limitation = false;
     }
 
     /// Replaces or merges the active channel's posts with a newly fetched [`PostList`] if not stale.
@@ -53,32 +56,32 @@ impl AppState {
             .filter(|post| !post.is_thread_reply() && !is_deleted_post(post))
             .collect();
 
-        if page.reset_scroll || self.posts.is_empty() {
+        if page.reset_scroll || self.stream.posts.is_empty() {
             let mut ordered = fetched;
-            if self.load_status == LoadStatus::LoadingMessages && !self.posts.is_empty() {
+            if self.load_status == LoadStatus::LoadingMessages && !self.stream.posts.is_empty() {
                 let fetched_ids: HashSet<Uuid> = ordered.iter().map(|p| p.id).collect();
-                for local in self.posts.drain(..) {
+                for local in self.stream.posts.drain(..) {
                     if !fetched_ids.contains(&local.id) && !is_deleted_post(&local) {
                         ordered.push(local);
                     }
                 }
             }
             ordered.sort_by_key(|post| post.create_at);
-            self.posts = ordered;
+            self.stream.posts = ordered;
             self.oldest_post_id = page.posts.order.last().copied();
-            self.pagination = next_pagination_state(&page.posts, self.posts.len());
-            self.scroll_from_bottom = 0;
+            self.pagination = next_pagination_state(&page.posts, self.stream.posts.len());
+            self.stream.scroll_from_bottom = 0;
         } else {
             let covers_entire_channel = page.posts.prev_post_id.is_none()
                 && page.posts.order.len() < usize::from(POSTS_PAGE_SIZE);
-            merge_posts_into_buffer(&mut self.posts, fetched, covers_entire_channel);
+            merge_posts_into_buffer(&mut self.stream.posts, fetched, covers_entire_channel);
             if self.oldest_post_id.is_none() {
                 self.oldest_post_id = page.posts.order.last().copied();
-                self.pagination = next_pagination_state(&page.posts, self.posts.len());
+                self.pagination = next_pagination_state(&page.posts, self.stream.posts.len());
             }
         }
 
-        self.posts_revision = self.posts_revision.wrapping_add(1);
+        self.stream.bump_revision();
         self.has_limitation |= page.posts.has_limitation;
         self.load_status = LoadStatus::Ready;
     }
@@ -98,11 +101,11 @@ impl AppState {
         let new_oldest = page.posts.order.last().copied();
         if page.posts.order.is_empty() || new_oldest == prev_oldest {
             self.pagination = PaginationState::Exhausted;
-            self.posts_revision = self.posts_revision.wrapping_add(1);
+            self.stream.bump_revision();
             return;
         }
 
-        let existing_ids: HashSet<Uuid> = self.posts.iter().map(|p| p.id).collect();
+        let existing_ids: HashSet<Uuid> = self.stream.posts.iter().map(|p| p.id).collect();
         let older: Vec<Post> = page
             .posts
             .order
@@ -118,21 +121,21 @@ impl AppState {
 
         let new_post_count = older.len();
         if !older.is_empty() {
-            self.posts.extend(older);
-            self.posts.sort_by_key(|post| post.create_at);
-            if self.posts.len() > MAX_CHANNEL_POSTS_BUFFER {
-                let excess = self.posts.len() - MAX_CHANNEL_POSTS_BUFFER;
-                self.posts.drain(..excess);
+            self.stream.posts.extend(older);
+            self.stream.posts.sort_by_key(|post| post.create_at);
+            if self.stream.posts.len() > MAX_CHANNEL_POSTS_BUFFER {
+                let excess = self.stream.posts.len() - MAX_CHANNEL_POSTS_BUFFER;
+                self.stream.posts.drain(..excess);
             }
         }
 
         self.oldest_post_id = new_oldest;
-        self.pagination = next_pagination_state(&page.posts, self.posts.len());
-        self.posts_revision = self.posts_revision.wrapping_add(1);
+        self.pagination = next_pagination_state(&page.posts, self.stream.posts.len());
+        self.stream.bump_revision();
         info!(
             fetched = page.posts.order.len(),
             new_posts = new_post_count,
-            buffered = self.posts.len(),
+            buffered = self.stream.posts.len(),
             pagination = ?self.pagination,
             "older posts page merged"
         );
@@ -141,6 +144,10 @@ impl AppState {
     /// Inserts or updates a single post in the active channel and/or open thread stream.
     pub(crate) fn upsert_post(&mut self, post: Post) {
         if self.active_channel_id != Some(post.channel_id) {
+            return;
+        }
+        if is_deleted_post(&post) {
+            self.remove_post_by_id(post.id);
             return;
         }
         if post.is_thread_reply() {
@@ -154,28 +161,23 @@ impl AppState {
         {
             self.upsert_thread_reply(post.clone());
         }
-        if is_deleted_post(&post) {
-            self.posts.retain(|p| p.id != post.id);
-            if self.selected_post_id == Some(post.id) {
-                self.selected_post_id = None;
-            }
-        } else if let Some(existing) = self.posts.iter_mut().find(|p| p.id == post.id) {
+        if let Some(existing) = self.stream.posts.iter_mut().find(|p| p.id == post.id) {
             *existing = post;
         } else {
-            self.posts.push(post);
-            self.posts.sort_by_key(|p| p.create_at);
+            self.stream.posts.push(post);
+            self.stream.posts.sort_by_key(|p| p.create_at);
         }
-        self.posts_revision = self.posts_revision.wrapping_add(1);
+        self.stream.bump_revision();
     }
 
     /// Returns `Some((channel_id, latest_post_id))` if a deduplicated `view_channel` read receipt
     /// should be sent (active channel scrolled to bottom and latest post not yet acknowledged).
     pub(crate) fn take_pending_read_receipt(&mut self) -> Option<(Uuid, Uuid)> {
-        if self.scroll_from_bottom != 0 {
+        if self.stream.scroll_from_bottom != 0 {
             return None;
         }
         let channel_id = self.active_channel_id?;
-        let latest_id = self.posts.last()?.id;
+        let latest_id = self.stream.posts.last()?.id;
         if self.last_viewed_post.get(&channel_id) == Some(&latest_id) {
             return None;
         }
@@ -263,10 +265,6 @@ fn next_pagination_state(page: &PostList, buffered_len: usize) -> PaginationStat
     } else {
         PaginationState::Exhausted
     }
-}
-
-fn is_deleted_post(post: &Post) -> bool {
-    post.delete_at.is_some_and(|ts| ts > 0)
 }
 
 fn merge_posts_into_buffer(

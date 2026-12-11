@@ -11,10 +11,14 @@ use kerm_chat_rt::{ConnectionState, WorkspaceSubscription};
 use rust_i18n::t;
 use uuid::Uuid;
 
-use super::{Effect, WorkspaceSnapshot};
+use super::{
+    Effect, PostEffect, PostLoadParams, QueryEffect, SessionEffect, ThreadLoadParams,
+    WorkspaceSnapshot,
+};
 use crate::{
+    format::presence_label,
     loader::ChannelsRefreshSnapshot,
-    state::{AppState, FocusPane, LoadStatus, OnboardingState, Overlay, PaginationState, Screen},
+    state::{AppState, FocusPane, LoadStatus, OnboardingState, PaginationState, Screen},
 };
 
 pub(super) fn handle_older_posts_failed(
@@ -25,7 +29,7 @@ pub(super) fn handle_older_posts_failed(
 ) -> Vec<Effect> {
     if state.active_channel_id == Some(channel_id) && state.older_posts_request_id == request_id {
         state.pagination = PaginationState::HasMore;
-        state.posts_revision = state.posts_revision.wrapping_add(1);
+        state.stream.bump_revision();
         state.set_error(message);
     }
     Vec::new()
@@ -74,13 +78,7 @@ pub(super) fn apply_status_updated(
     if generation != state.workspace_generation {
         return Vec::new();
     }
-    let label = match updated.status {
-        PresenceState::Online => t!("status.presence_online").into_owned(),
-        PresenceState::Away => t!("status.presence_away").into_owned(),
-        PresenceState::Dnd => t!("status.presence_dnd").into_owned(),
-        PresenceState::Offline => t!("status.presence_offline").into_owned(),
-        PresenceState::Other(ref raw) => raw.clone(),
-    };
+    let label = presence_label(&updated.status);
     state.statuses.insert(updated.user_id, updated.status);
     state.rebuild_sidebar();
     state.set_info(t!("cmd.status_updated", status = label.as_str()).into_owned());
@@ -152,7 +150,7 @@ pub(super) fn handle_auth_failed(
                 env_path_display,
                 Some(reason),
             )));
-            vec![Effect::StopRealtime]
+            vec![Effect::Session(SessionEffect::StopRealtime)]
         }
     }
 }
@@ -201,16 +199,16 @@ pub(super) fn apply_workspace(
     state.load_status = LoadStatus::Ready;
     state.resync_on_reconnect = false;
     state.clear_banner();
-    state.overlay = Overlay::None;
+    state.dismiss_overlay();
     state.rebuild_sidebar();
     state.sync_composer_placeholder();
 
     let mut effects = Vec::new();
     if let Some(subscription) = realtime_sub {
-        effects.push(Effect::StartRealtime {
+        effects.push(Effect::Session(SessionEffect::StartRealtime {
             generation,
             subscription,
-        });
+        }));
     }
     effects.extend(open_selected_channel(state));
     effects
@@ -229,24 +227,12 @@ fn decode_custom_status(me: &kerm_chat_api::models::user::CurrentUser) -> Option
 fn reset_workspace_channel_state(state: &mut AppState) {
     state.active_channel_id = None;
     state.my_custom_status = None;
-    state.close_thread();
-    state.editing_post = None;
-    state.selected_post_id = None;
     state.unread_threads.clear();
     state.custom_emojis.clear();
     state.selected_row = 0;
-    state.posts.clear();
-    state.posts_revision = state.posts_revision.wrapping_add(1);
-    state.oldest_post_id = None;
-    state.pagination = PaginationState::Exhausted;
+    state.reset_active_channel_state();
     state.next_posts_request_id();
-    state.next_older_posts_request_id();
-    state.typing_users.clear();
     state.last_viewed_post.clear();
-    state.pending_attachments.clear();
-    state.has_limitation = false;
-    state.scroll_from_bottom = 0;
-    state.last_max_scroll.set(0);
     state.connection_state = ConnectionState::Disconnected;
 }
 
@@ -257,12 +243,25 @@ pub(super) fn maybe_emit_read_receipt(state: &mut AppState) -> Vec<Effect> {
     let Some(server) = state.active_server() else {
         return Vec::new();
     };
-    vec![Effect::MarkChannelViewed {
+    vec![Effect::Post(PostEffect::MarkChannelViewed {
         generation: state.workspace_generation,
         subdomain: server.name.clone(),
         channel_id,
         post_id,
-    }]
+    })]
+}
+
+/// Selects `channel_id` in the sidebar (auto-expanding its section if collapsed) and opens it.
+pub(super) fn open_channel_by_id(state: &mut AppState, channel_id: Uuid) -> Vec<Effect> {
+    let selection = state.select_channel_by_id(channel_id);
+    let mut effects = Vec::new();
+    if let Some(saved) = selection.collapsed_sections_to_save {
+        effects.push(Effect::Session(SessionEffect::SaveCollapsedSections(saved)));
+    }
+    if selection.selected {
+        effects.extend(open_selected_channel(state));
+    }
+    effects
 }
 
 pub(super) fn open_selected_channel(state: &mut AppState) -> Vec<Effect> {
@@ -275,36 +274,24 @@ pub(super) fn open_selected_channel(state: &mut AppState) -> Vec<Effect> {
     let subdomain = server.name.clone();
 
     state.active_channel_id = Some(channel_id);
-    state.close_thread();
-    state.editing_post = None;
-    state.selected_post_id = None;
-    state.pending_attachments.clear();
-    state.posts.clear();
-    state.posts_revision = state.posts_revision.wrapping_add(1);
-    state.oldest_post_id = None;
-    state.pagination = PaginationState::Exhausted;
-    state.next_older_posts_request_id();
-    state.typing_users.clear();
-    state.has_limitation = false;
-    state.scroll_from_bottom = 0;
-    state.last_max_scroll.set(0);
+    state.reset_active_channel_state();
     state.load_status = LoadStatus::LoadingMessages;
     state.clear_banner();
     state.sync_composer_placeholder();
     let request_id = state.next_posts_request_id();
 
     vec![
-        Effect::WatchChannel {
+        Effect::Session(SessionEffect::WatchChannel {
             subdomain: subdomain.clone(),
             channel_id,
-        },
-        Effect::LoadChannelPosts {
+        }),
+        Effect::Query(QueryEffect::LoadChannelPosts(PostLoadParams {
             generation: state.workspace_generation,
             subdomain,
             channel_id,
             request_id,
             reset_scroll: true,
-        },
+        })),
     ]
 }
 
@@ -316,8 +303,7 @@ pub(super) fn open_thread_from_summary(
     let channel_id = summary.post.channel_id;
     let mut effects = Vec::new();
     if state.active_channel_id != Some(channel_id) {
-        state.select_channel_by_id(channel_id);
-        effects.extend(open_selected_channel(state));
+        effects.extend(open_channel_by_id(state, channel_id));
     }
     let Some(server) = state.active_server() else {
         return effects;
@@ -325,6 +311,7 @@ pub(super) fn open_thread_from_summary(
     let subdomain = server.name.clone();
     let generation = state.workspace_generation;
     let root_post = state
+        .stream
         .posts
         .iter()
         .find(|p| p.id == summary.id)
@@ -348,13 +335,15 @@ pub(super) fn open_thread_from_summary(
             metadata: None,
         });
     let request_id = state.open_thread(channel_id, root_post);
-    effects.push(Effect::LoadPostThread {
-        generation,
-        subdomain,
-        channel_id,
-        root_post_id: summary.id,
-        from_post: None,
-        request_id,
-    });
+    effects.push(Effect::Query(QueryEffect::LoadPostThread(
+        ThreadLoadParams {
+            generation,
+            subdomain,
+            channel_id,
+            root_post_id: summary.id,
+            from_post: None,
+            request_id,
+        },
+    )));
     effects
 }

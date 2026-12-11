@@ -2358,6 +2358,7 @@ dependencies = [
 name = "kerm-tui"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "clap",
  "color-eyre",
  "crossterm",
@@ -2367,6 +2368,7 @@ dependencies = [
  "serde",
  "sys-locale",
  "time",
+ "toml",
  "tracing",
  "tracing-appender",
  "tracing-subscriber",

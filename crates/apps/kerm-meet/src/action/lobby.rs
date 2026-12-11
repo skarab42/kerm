@@ -5,7 +5,7 @@ use kerm_meet_rt::{DisplayName, EndpointId, extract_room_from_input};
 use rust_i18n::t;
 
 use super::Effect;
-use crate::state::{AppState, LobbyField, Overlay, Screen};
+use crate::state::{AppState, LobbyField};
 
 pub(super) fn handle_lobby_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     if key.code == KeyCode::Esc {
@@ -67,17 +67,7 @@ pub(super) fn try_join_room(state: &mut AppState) -> Vec<Effect> {
         return Vec::new();
     };
 
-    state.session_generation = state.session_generation.wrapping_add(1);
-    let generation = state.session_generation;
-    state.banner = None;
-    state.overlay = Overlay::None;
-    state.screen = Screen::Room;
-    state.active_room = Some(room.as_str().to_owned());
-    state.participants.clear();
-    state.messages.clear();
-    state.chat_scroll_offset = 0;
-    state.unread_below = 0;
-    state.jingle_offer = None;
+    let generation = state.begin_room_join(room.as_str().to_owned());
     vec![Effect::Connect {
         generation,
         room,

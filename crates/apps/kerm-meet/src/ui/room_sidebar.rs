@@ -11,7 +11,7 @@ use ratatui::{
 };
 use rust_i18n::t;
 
-use crate::state::{AppState, LOCAL_PREVIEW_ENDPOINT, RoomFocus};
+use crate::state::{AppState, RoomFocus, VideoStageSource};
 
 pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let sections = Layout::default()
@@ -60,10 +60,10 @@ fn render_participants(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     for p in &state.participants {
         let level = participant_level(state, p);
         let is_dominant = state.dominant_speaker.as_deref() == Some(p.endpoint_id.as_str());
-        let is_pinned = if p.is_self {
-            state.pinned_video_endpoint.as_deref() == Some(LOCAL_PREVIEW_ENDPOINT)
-        } else {
-            state.pinned_video_endpoint.as_deref() == Some(p.endpoint_id.as_str())
+        let is_pinned = match &state.pinned_video_source {
+            Some(VideoStageSource::LocalPreview) => p.is_self,
+            Some(VideoStageSource::Remote(ep)) => !p.is_self && ep == &p.endpoint_id,
+            None => false,
         };
         lines.push(format_participant_row(
             p,
@@ -171,7 +171,9 @@ pub(crate) fn vu_meter_glyphs(level: f32) -> &'static str {
 fn participant_badges(p: &Participant, is_pinned: bool) -> String {
     let mut badges = String::new();
     if is_pinned {
-        badges.push_str("[PIN]");
+        badges.push('[');
+        badges.push_str(&t!("room.pin_tag"));
+        badges.push(']');
     } else if !p.media.video_muted {
         badges.push_str("[V]");
     }

@@ -1,11 +1,31 @@
-//! Video stage endpoint resolution, local preview frame lookup, and Colibri constraints.
+//! Video stage source resolution, local preview frame lookup, and Colibri constraints.
 
 use kerm_meet_media::{
     DEFAULT_VIDEO_MAX_HEIGHT, HD_VIDEO_MAX_HEIGHT, VideoConstraints, VoiceState,
 };
 use kerm_tui::RgbaFrame;
 
-use super::{AppState, LOCAL_PREVIEW_ENDPOINT};
+use super::AppState;
+
+/// Video stage source: either the local webcam preview or a remote participant endpoint.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum VideoStageSource {
+    /// Local webcam preview stream.
+    LocalPreview,
+    /// Remote participant identified by Jitsi endpoint ID.
+    Remote(String),
+}
+
+impl VideoStageSource {
+    /// Returns the remote participant endpoint ID, or `None` for the local preview.
+    #[must_use]
+    pub(crate) const fn remote_endpoint(&self) -> Option<&str> {
+        match self {
+            Self::LocalPreview => None,
+            Self::Remote(endpoint_id) => Some(endpoint_id.as_str()),
+        }
+    }
+}
 
 /// Decoded RGBA video frame paired with its globally unique monotonic sequence number.
 #[derive(Debug, Clone)]
@@ -36,6 +56,17 @@ impl AppState {
         let seq = self.alloc_video_frame_seq();
         self.local_video_frame = Some(SequencedFrame { seq, frame });
     }
+
+    /// Updates local camera mute state and clears the local preview and pin when muted.
+    pub(crate) fn apply_local_camera_muted(&mut self, muted: bool) {
+        self.local_media.video_muted = muted;
+        if muted {
+            self.local_video_frame = None;
+            if self.pinned_video_source == Some(VideoStageSource::LocalPreview) {
+                self.pinned_video_source = None;
+            }
+        }
+    }
     /// Returns remote participants who currently have video enabled or a live decoded frame.
     #[must_use]
     pub(crate) fn remote_video_endpoints(&self) -> Vec<String> {
@@ -58,9 +89,12 @@ impl AppState {
 
     /// Returns all video stage candidates: active remote speakers (when receive is enabled) plus local preview when cam is on.
     #[must_use]
-    pub(crate) fn video_stage_endpoints(&self) -> Vec<String> {
+    pub(crate) fn video_stage_sources(&self) -> Vec<VideoStageSource> {
         let mut out = if self.video_enabled {
             self.remote_video_endpoints()
+                .into_iter()
+                .map(VideoStageSource::Remote)
+                .collect()
         } else {
             Vec::new()
         };
@@ -68,31 +102,33 @@ impl AppState {
             && (self.local_video_frame.is_some()
                 || !matches!(self.voice_state, VoiceState::Disconnected))
         {
-            out.push(LOCAL_PREVIEW_ENDPOINT.to_owned());
+            out.push(VideoStageSource::LocalPreview);
         }
         out
     }
 
-    /// Returns the decoded RGBA frame for `endpoint_id` (remote speaker or local preview).
-    #[must_use]
-    pub(crate) fn active_video_frame(&self, endpoint_id: &str) -> Option<&RgbaFrame> {
-        if endpoint_id == LOCAL_PREVIEW_ENDPOINT {
-            self.local_video_frame.as_ref().map(|entry| &entry.frame)
-        } else {
-            self.video_frames.get(endpoint_id).map(|entry| &entry.frame)
+    /// Looks up the sequenced video frame for `source` (local preview or remote endpoint).
+    fn video_frame_entry(&self, source: &VideoStageSource) -> Option<&SequencedFrame> {
+        match source {
+            VideoStageSource::LocalPreview => self.local_video_frame.as_ref(),
+            VideoStageSource::Remote(endpoint_id) => self.video_frames.get(endpoint_id),
         }
     }
 
-    /// Returns the active stage endpoint, its frame sequence number, and its decoded RGBA frame.
+    /// Returns the decoded RGBA frame for `source` (remote speaker or local preview).
     #[must_use]
-    pub(crate) fn active_video_frame_with_seq(&self) -> Option<(String, u64, &RgbaFrame)> {
-        let ep = self.active_video_endpoint()?;
-        let entry = if ep == LOCAL_PREVIEW_ENDPOINT {
-            self.local_video_frame.as_ref()?
-        } else {
-            self.video_frames.get(&ep)?
-        };
-        Some((ep, entry.seq, &entry.frame))
+    pub(crate) fn active_video_frame(&self, source: &VideoStageSource) -> Option<&RgbaFrame> {
+        self.video_frame_entry(source).map(|entry| &entry.frame)
+    }
+
+    /// Returns the active stage source, its frame sequence number, and its decoded RGBA frame.
+    #[must_use]
+    pub(crate) fn active_video_frame_with_seq(
+        &self,
+    ) -> Option<(VideoStageSource, u64, &RgbaFrame)> {
+        let source = self.active_video_source()?;
+        let entry = self.video_frame_entry(&source)?;
+        Some((source, entry.seq, &entry.frame))
     }
 
     /// Returns the sequence number of the currently active video frame, or `0` when none.
@@ -103,22 +139,24 @@ impl AppState {
             .map_or(0, |(_, seq, _)| seq)
     }
 
-    /// Resolves the endpoint currently displayed on the video stage (remote or local preview).
+    /// Resolves the source currently displayed on the video stage (remote or local preview).
     #[must_use]
-    pub(crate) fn active_video_endpoint(&self) -> Option<String> {
-        let candidates = self.video_stage_endpoints();
+    pub(crate) fn active_video_source(&self) -> Option<VideoStageSource> {
+        let candidates = self.video_stage_sources();
         if candidates.is_empty() {
             return None;
         }
-        if let Some(pinned) = &self.pinned_video_endpoint
+        if let Some(pinned) = &self.pinned_video_source
             && candidates.contains(pinned)
         {
             return Some(pinned.clone());
         }
         if let Some(dom) = &self.dominant_speaker
-            && candidates.contains(dom)
+            && candidates
+                .iter()
+                .any(|c| c.remote_endpoint() == Some(dom.as_str()))
         {
-            return Some(dom.clone());
+            return Some(VideoStageSource::Remote(dom.clone()));
         }
         candidates.into_iter().next()
     }
@@ -135,9 +173,9 @@ impl AppState {
             DEFAULT_VIDEO_MAX_HEIGHT
         };
         let remote_pin = self
-            .pinned_video_endpoint
-            .as_deref()
-            .filter(|ep| *ep != LOCAL_PREVIEW_ENDPOINT)
+            .pinned_video_source
+            .as_ref()
+            .and_then(VideoStageSource::remote_endpoint)
             .map(str::to_owned);
         VideoConstraints::active(max_height, remote_pin)
     }
