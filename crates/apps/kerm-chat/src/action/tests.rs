@@ -2208,6 +2208,7 @@ fn esc_in_thread_panes_dismisses_banner_before_closing_or_clearing()
 
 fn render_chat_screen(state: &AppState) -> Result<Vec<String>, std::convert::Infallible> {
     use ratatui::{Terminal, backend::TestBackend};
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
     let backend = TestBackend::new(80, 24);
     let mut terminal = Terminal::new(backend)?;
     terminal.draw(|frame| crate::ui::draw(frame, state))?;
