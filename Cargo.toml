@@ -11,6 +11,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT OR Apache-2.0"
+repository = "https://github.com/skarab42/kerm"
 publish = false
 
 [workspace.lints.rust]
@@ -142,3 +143,8 @@ codegen-units = 1
 panic = "unwind"
 overflow-checks = true
 strip = true
+
+# Profile used by `cargo-dist` for release builds
+[profile.dist]
+inherits = "release"
+lto = "thin"
