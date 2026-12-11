@@ -314,17 +314,23 @@ impl Theme {
         }
     }
 
-    /// Returns a high-contrast pill badge style (`bg = accent, fg = badge_fg`, or `REVERSED` in `NO_COLOR`).
+    /// Returns a high-contrast pill badge style using `bg` and `badge_fg` (or `REVERSED` in `NO_COLOR`).
     #[must_use]
-    pub fn pill_style(&self) -> Style {
+    pub fn badge_style(&self, bg: Color) -> Style {
         if self.monochrome {
             Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD)
         } else {
             Style::default()
-                .bg(self.accent)
+                .bg(bg)
                 .fg(self.badge_fg)
                 .add_modifier(Modifier::BOLD)
         }
+    }
+
+    /// Returns a high-contrast pill badge style (`bg = accent, fg = badge_fg`, or `REVERSED` in `NO_COLOR`).
+    #[must_use]
+    pub fn pill_style(&self) -> Style {
+        self.badge_style(self.accent)
     }
 
     /// Returns the active list-item selection style (uses `REVERSED` in `NO_COLOR` mode).

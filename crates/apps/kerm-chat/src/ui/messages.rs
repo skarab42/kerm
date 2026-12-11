@@ -8,12 +8,12 @@ use ratatui::{
     widgets::Paragraph,
 };
 use rust_i18n::t;
-use uuid::Uuid;
 
 use super::{
     message_item::PostRenderOptions,
     stream::{
-        StreamBuilder, StreamViewport, centered_divider, is_same_author_group, render_cached_stream,
+        AuthorGroupKey, StreamBuilder, StreamViewport, centered_divider, is_same_author_group,
+        render_cached_stream,
     },
 };
 use crate::{
@@ -107,7 +107,7 @@ fn build_stream_lines(
     push_top_divider(&mut builder, state);
 
     let mut current_day = String::new();
-    let mut last_author: Option<(Uuid, u64)> = None;
+    let mut last_author: Option<AuthorGroupKey> = None;
     let show_selection = state.focus == FocusPane::Messages;
 
     for post in &state.stream.posts {
@@ -121,7 +121,7 @@ fn build_stream_lines(
             last_author = None;
         }
 
-        let same_group = is_same_author_group(post, last_author);
+        let same_group = is_same_author_group(post, last_author.as_ref(), state);
         if !same_group && !builder.lines.is_empty() {
             builder.push(Line::raw(""));
         }
@@ -133,7 +133,7 @@ fn build_stream_lines(
             show_reply_badge: true,
         };
         builder.push_post(post, opts, state);
-        last_author = (!post.is_system()).then_some((post.user_id, post.create_at));
+        last_author = AuthorGroupKey::from_post(post, state);
     }
 
     builder.push(Line::raw(""));

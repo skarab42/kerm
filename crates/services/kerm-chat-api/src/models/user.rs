@@ -32,8 +32,8 @@ pub struct CurrentUser {
     /// Optional UI locale string.
     #[serde(default)]
     pub locale: Option<String>,
-    /// Whether this account is a bot.
-    #[serde(default, deserialize_with = "null_or_default")]
+    /// Whether this account is a bot (handles PHP `bool | 0 | 1 | null`).
+    #[serde(default, deserialize_with = "php_bool")]
     pub is_bot: bool,
     /// Optional public avatar URL (`https://avatar.storage.infomaniak.com/...`).
     #[serde(default)]
@@ -109,8 +109,8 @@ pub struct User {
     /// Optional display nickname.
     #[serde(default)]
     pub nickname: Option<String>,
-    /// Whether this account is a bot.
-    #[serde(default, deserialize_with = "null_or_default")]
+    /// Whether this account is a bot (handles PHP `bool | 0 | 1 | null`).
+    #[serde(default, deserialize_with = "php_bool")]
     pub is_bot: bool,
     /// Optional public avatar URL.
     #[serde(default)]
@@ -231,7 +231,31 @@ impl<'de> Deserialize<'de> for PresenceState {
 mod tests {
     use serde_json::json;
 
-    use super::{CurrentUser, CustomStatus};
+    use super::{CurrentUser, CustomStatus, User};
+
+    #[test]
+    fn user_is_bot_handles_php_bool_variants() -> Result<(), serde_json::Error> {
+        for (raw, expected) in [
+            (json!(true), true),
+            (json!(false), false),
+            (json!(1), true),
+            (json!(0), false),
+            (json!(null), false),
+        ] {
+            let user: User = serde_json::from_value(json!({
+                "id": "00000000-0000-0000-0000-000000000002",
+                "username": "ci-bot",
+                "is_bot": raw,
+            }))?;
+            assert_eq!(user.is_bot, expected, "for is_bot={raw}");
+        }
+        let omitted: User = serde_json::from_value(json!({
+            "id": "00000000-0000-0000-0000-000000000002",
+            "username": "human",
+        }))?;
+        assert!(!omitted.is_bot);
+        Ok(())
+    }
 
     #[test]
     fn custom_status_accepts_null_fields_and_errors_on_malformed_json()

@@ -67,19 +67,21 @@ pub(super) fn append_post_lines(
         return;
     }
 
-    let author = sanitize_terminal_text(&resolve_author(post, state));
-    let nick_color = state.theme.nick_color(&author);
+    let author = resolve_author(post, state);
+    let nick_color = state.theme.nick_color(&author.name);
     let gutter = Gutter::for_post(opts.selected, nick_color, state.theme.accent);
     let is_edited = post.edit_at.is_some_and(|ts| ts > 0);
     if !opts.grouped {
         lines.push(build_author_header(
-            &author,
-            &time_str,
-            is_edited,
-            gutter.glyph,
-            gutter.color,
-            nick_color,
-            opts.selected,
+            &AuthorHeader {
+                author: &author.name,
+                is_bot: author.is_bot,
+                time_str: &time_str,
+                is_edited,
+                gutter,
+                nick_color,
+                selected: opts.selected,
+            },
             state,
         ));
     }
@@ -180,40 +182,50 @@ fn append_post_footer(
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "private header builder grouping pre-computed style tokens for a single post"
-)]
-fn build_author_header(
-    author: &str,
-    time_str: &str,
+struct AuthorHeader<'a> {
+    author: &'a str,
+    is_bot: bool,
+    time_str: &'a str,
     is_edited: bool,
-    bar_glyph: &'static str,
-    bar_color: Color,
+    gutter: Gutter,
     nick_color: Color,
     selected: bool,
-    state: &AppState,
-) -> Line<'static> {
-    let header_style = if selected {
+}
+
+fn build_author_header(info: &AuthorHeader<'_>, state: &AppState) -> Line<'static> {
+    let header_style = if info.selected {
         state.theme.selection_style().add_modifier(Modifier::BOLD)
     } else {
-        Style::default().fg(nick_color).add_modifier(Modifier::BOLD)
+        Style::default()
+            .fg(info.nick_color)
+            .add_modifier(Modifier::BOLD)
     };
     let mut header = vec![
-        Span::styled(bar_glyph, Style::default().fg(bar_color)),
-        Span::styled(author.to_owned(), header_style),
-        Span::styled(
-            format!("  {time_str}"),
-            Style::default().fg(state.theme.text_muted),
-        ),
+        Span::styled(info.gutter.glyph, Style::default().fg(info.gutter.color)),
+        Span::styled(info.author.to_owned(), header_style),
     ];
-    if is_edited {
+    if info.is_bot {
+        header.push(Span::raw(" "));
+        header.push(build_bot_badge(&state.theme));
+    }
+    header.push(Span::styled(
+        format!("  {}", info.time_str),
+        Style::default().fg(state.theme.text_muted),
+    ));
+    if info.is_edited {
         header.push(Span::styled(
             format!("  {}", t!("messages.edited")),
             Style::default().fg(state.theme.text_muted),
         ));
     }
     Line::from(header)
+}
+
+fn build_bot_badge(theme: &kerm_tui::Theme) -> Span<'static> {
+    Span::styled(
+        format!(" {} ", t!("messages.bot_badge")),
+        theme.badge_style(theme.accent_secondary),
+    )
 }
 
 fn append_reply_badge(
@@ -275,15 +287,43 @@ fn append_markdown_with_suffix(
     }
 }
 
-fn resolve_author(post: &Post, state: &AppState) -> String {
+struct ResolvedAuthor {
+    name: String,
+    is_bot: bool,
+}
+
+/// Returns `true` if `post` originates from a webhook, bot integration, or bot user account.
+pub(super) fn post_is_bot(post: &Post, state: &AppState) -> bool {
+    if post.is_from_integration() {
+        return true;
+    }
     if let Some(me) = &state.me
         && me.id == post.user_id
     {
-        return me.display_label().to_owned();
+        return me.is_bot;
     }
+    state.users.get(&post.user_id).is_some_and(|u| u.is_bot)
+}
 
-    state.users.get(&post.user_id).map_or_else(
-        || t!("messages.unknown_author").into_owned(),
-        |user| user.display_label().to_owned(),
-    )
+fn resolve_author(post: &Post, state: &AppState) -> ResolvedAuthor {
+    let user_label = if let Some(me) = &state.me
+        && me.id == post.user_id
+    {
+        Some(me.display_label())
+    } else {
+        state
+            .users
+            .get(&post.user_id)
+            .map(kerm_chat_api::models::user::User::display_label)
+    };
+    let is_bot = post_is_bot(post, state);
+    let raw_name = is_bot
+        .then(|| post.author_override())
+        .flatten()
+        .or(user_label)
+        .map_or_else(|| t!("messages.unknown_author").into_owned(), str::to_owned);
+    ResolvedAuthor {
+        name: sanitize_terminal_text(&raw_name),
+        is_bot,
+    }
 }

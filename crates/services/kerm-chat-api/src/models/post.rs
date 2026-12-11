@@ -136,6 +136,40 @@ impl Post {
         self.root_id.is_some()
     }
 
+    /// Returns `true` if this post was created by an incoming webhook (`props["from_webhook"]`).
+    #[must_use]
+    pub fn is_from_webhook(&self) -> bool {
+        self.props.get("from_webhook").is_some_and(prop_is_truthy)
+    }
+
+    /// Returns `true` if this post was created by a bot integration (`props["from_bot"]`).
+    #[must_use]
+    pub fn is_from_bot(&self) -> bool {
+        self.props.get("from_bot").is_some_and(prop_is_truthy)
+    }
+
+    /// Returns `true` if this post was created by a webhook or bot integration.
+    #[must_use]
+    pub fn is_from_integration(&self) -> bool {
+        self.is_from_webhook() || self.is_from_bot()
+    }
+
+    /// Returns the custom webhook/bot display name when set (`override_username` taking precedence
+    /// over `webhook_display_name`), ignoring empty or whitespace-only values.
+    #[must_use]
+    pub fn author_override(&self) -> Option<&str> {
+        self.non_empty_prop_str("override_username")
+            .or_else(|| self.non_empty_prop_str("webhook_display_name"))
+    }
+
+    fn non_empty_prop_str(&self, key: &str) -> Option<&str> {
+        self.props
+            .get(key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    }
+
     /// Parses structured Mattermost/Slack webhook attachments from `props["attachments"]`.
     #[must_use]
     pub fn message_attachments(&self) -> Vec<MessageAttachment> {
@@ -223,4 +257,85 @@ pub struct AddReactionRequest {
 pub struct StatusOkResponse {
     /// Status string (typically `"OK"`).
     pub status: String,
+}
+
+fn prop_is_truthy(value: &Value) -> bool {
+    match value {
+        Value::Bool(flag) => *flag,
+        Value::Number(num) => num.as_i64() == Some(1) || num.as_u64() == Some(1),
+        Value::String(text) => {
+            let trimmed = text.trim();
+            trimmed.eq_ignore_ascii_case("true") || trimmed == "1"
+        }
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::Post;
+
+    fn post_with_props(props: &serde_json::Value) -> Result<Post, serde_json::Error> {
+        serde_json::from_value(json!({
+            "id": "00000000-0000-0000-0000-000000000010",
+            "channel_id": "00000000-0000-0000-0000-000000000011",
+            "user_id": "00000000-0000-0000-0000-000000000012",
+            "message": "hello",
+            "create_at": 1_765_026_000_000_u64,
+            "props": props,
+        }))
+    }
+
+    #[test]
+    fn webhook_and_bot_flags_handle_truthy_and_falsy_variants() -> Result<(), serde_json::Error> {
+        for (raw, expected) in [
+            (json!("true"), true),
+            (json!("TRUE"), true),
+            (json!(" 1 "), true),
+            (json!(true), true),
+            (json!(1), true),
+            (json!("false"), false),
+            (json!("0"), false),
+            (json!(false), false),
+            (json!(0), false),
+            (json!(null), false),
+        ] {
+            let webhook = post_with_props(&json!({ "from_webhook": raw }))?;
+            assert_eq!(webhook.is_from_webhook(), expected, "from_webhook={raw}");
+            assert!(!webhook.is_from_bot());
+
+            let bot = post_with_props(&json!({ "from_bot": raw }))?;
+            assert_eq!(bot.is_from_bot(), expected, "from_bot={raw}");
+            assert!(!bot.is_from_webhook());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn author_override_prefers_override_username_and_ignores_blank() -> Result<(), serde_json::Error>
+    {
+        let both = post_with_props(&json!({
+            "override_username": "  Grafana Alerting  ",
+            "webhook_display_name": "Deploy Hook",
+        }))?;
+        assert_eq!(both.author_override(), Some("Grafana Alerting"));
+
+        let fallback = post_with_props(&json!({
+            "override_username": "   ",
+            "webhook_display_name": "Deploy Hook",
+        }))?;
+        assert_eq!(fallback.author_override(), Some("Deploy Hook"));
+
+        let blank_all = post_with_props(&json!({
+            "override_username": "",
+            "webhook_display_name": "\t ",
+        }))?;
+        assert_eq!(blank_all.author_override(), None);
+
+        let absent = post_with_props(&json!({}))?;
+        assert_eq!(absent.author_override(), None);
+        Ok(())
+    }
 }
