@@ -14,7 +14,7 @@ use rust_i18n::t;
 use crate::state::{AppState, LayoutRegions, Screen};
 
 /// Renders the entire `kerm-meet` TUI frame from [`AppState`].
-pub(crate) fn draw(frame: &mut Frame<'_>, state: &mut AppState) {
+pub(crate) fn draw(frame: &mut Frame<'_>, state: &AppState) {
     state.layout.set(LayoutRegions::default());
     let area = frame.area();
     if area.width < MIN_TERMINAL_WIDTH || area.height < MIN_TERMINAL_HEIGHT {
@@ -48,7 +48,7 @@ mod tests {
     use super::draw;
     use crate::state::{AppState, Overlay, Screen};
 
-    fn render_to_string(state: &mut AppState, width: u16, height: u16) -> String {
+    fn render_to_string(state: &AppState, width: u16, height: u16) -> String {
         let backend = TestBackend::new(width, height);
         let mut terminal = Terminal::new(backend).unwrap_or_else(|_| unreachable!());
         let _ = terminal.draw(|f| draw(f, state));
@@ -66,10 +66,10 @@ mod tests {
             "Alice".to_owned(),
             vec!["standup-dev".to_owned()],
         );
-        let small = render_to_string(&mut state, 40, 10);
+        let small = render_to_string(&state, 40, 10);
         assert!(small.contains("60×16"));
 
-        let lobby = render_to_string(&mut state, 80, 24);
+        let lobby = render_to_string(&state, 80, 24);
         assert!(lobby.contains("kerm-meet"));
         assert!(lobby.contains("standup-dev"));
         assert!(lobby.contains("[↵]"));
@@ -96,26 +96,26 @@ mod tests {
             is_self: true,
         });
 
-        let room = render_to_string(&mut state, 80, 24);
+        let room = render_to_string(&state, 80, 24);
         assert!(room.contains("standup-dev"));
         assert!(room.contains("Alice"));
         assert!(room.contains("Hello live room!"));
         assert!(!room.contains('\x1b'));
 
         state.open_theme_picker();
-        let theme_modal = render_to_string(&mut state, 80, 24);
+        let theme_modal = render_to_string(&state, 80, 24);
         assert!(theme_modal.contains("charm"));
         assert!(theme_modal.contains("tokyo"));
 
         state.overlay = Overlay::Help { scroll: 0 };
-        let help_modal = render_to_string(&mut state, 80, 24);
+        let help_modal = render_to_string(&state, 80, 24);
         assert!(help_modal.contains("/theme"));
 
         // Slash completion strip + inline ghost text render cleanly in the composer slot
         state.overlay = Overlay::None;
         state.room_focus = crate::state::RoomFocus::Chat;
         state.replace_composer_text("/th");
-        let with_completion = render_to_string(&mut state, 80, 24);
+        let with_completion = render_to_string(&state, 80, 24);
         assert!(with_completion.contains("[Tab]"));
         assert!(with_completion.contains("/theme"));
     }
@@ -134,7 +134,7 @@ mod tests {
             state.room_focus = focus;
             let backend = TestBackend::new(80, 24);
             let mut terminal = Terminal::new(backend).unwrap_or_else(|_| unreachable!());
-            let _ = terminal.draw(|f| draw(f, &mut state));
+            let _ = terminal.draw(|f| draw(f, &state));
             let buf = terminal.backend().buffer();
 
             // Vertical divider at x = 28 must ALWAYS be thin `│` in `theme.divider`.
@@ -171,9 +171,60 @@ mod tests {
             });
         }
 
-        let rendered = render_to_string(&mut state, 80, 24);
+        let rendered = render_to_string(&state, 80, 24);
         assert!(rendered.contains("TAIL_MARKER_7"));
         assert!(state.layout.get().chat_max_scroll > 0);
+    }
+
+    #[test]
+    fn oversized_chat_scroll_offset_renders_clamped_without_mutating_state() {
+        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+        state.screen = Screen::Room;
+        state.active_room = Some("standup-dev".to_owned());
+        state.connection = ConnectionState::Connected;
+
+        // Empty room with stale scroll offset: badge stays hidden and state is untouched.
+        state.chat_scroll_offset = 10;
+        state.unread_below = 1;
+        let empty = render_to_string(&state, 80, 24);
+        assert_eq!((state.chat_scroll_offset, state.unread_below), (10, 1));
+        assert_eq!(state.layout.get().chat_max_scroll, 0);
+        assert!(!empty.contains('↓'));
+
+        // Unscrollable single message: effective scroll clamps to 0, hiding badge without mutation.
+        state.messages.push(RoomMessage {
+            sender_id: "peer0".to_owned(),
+            sender_nick: "Peer0".to_owned(),
+            body: "SHORT_MSG_0".to_owned(),
+            timestamp_ms: 1_765_026_000_000,
+            is_self: false,
+        });
+        state.chat_scroll_offset = 50;
+        state.unread_below = 3;
+        let short = render_to_string(&state, 80, 24);
+        assert!(short.contains("SHORT_MSG_0"));
+        assert_eq!((state.chat_scroll_offset, state.unread_below), (50, 3));
+        assert_eq!(state.layout.get().chat_max_scroll, 0);
+        assert!(!short.contains('↓'));
+
+        // Overflowing messages with oversized scroll offset: clamps locally to top & keeps badge.
+        for idx in 1..10 {
+            state.messages.push(RoomMessage {
+                sender_id: format!("peer{idx}"),
+                sender_nick: format!("Peer{idx}"),
+                body: format!("Message {idx}: {}", "wrapping-word ".repeat(12)),
+                timestamp_ms: 1_765_026_000_000 + i64::from(idx) * 1_000,
+                is_self: false,
+            });
+        }
+        state.chat_scroll_offset = 999;
+        state.unread_below = 2;
+        let scrolled = render_to_string(&state, 80, 24);
+        assert_eq!((state.chat_scroll_offset, state.unread_below), (999, 2));
+        let max_scroll = state.layout.get().chat_max_scroll;
+        assert!(max_scroll > 0 && max_scroll < 999);
+        assert!(scrolled.contains("SHORT_MSG_0"));
+        assert!(scrolled.contains("↓ 2"));
     }
 
     #[test]
@@ -183,7 +234,7 @@ mod tests {
         state.lobby_field = crate::state::LobbyField::Recent;
         state.recent_selected = 6;
 
-        let rendered = render_to_string(&mut state, 80, 24);
+        let rendered = render_to_string(&state, 80, 24);
         assert!(rendered.contains("room-entry-7"));
         assert!(state.layout.get().lobby_recent_offset > 0);
     }
@@ -225,7 +276,7 @@ mod tests {
         });
 
         state.dominant_speaker = Some("peer1".to_owned());
-        let rendered = render_to_string(&mut state, 80, 24);
+        let rendered = render_to_string(&state, 80, 24);
         assert!(rendered.contains("TURN"));
         assert!(rendered.contains("▁▃▅▇"));
         assert!(rendered.contains("▁▃▅·"));
@@ -250,7 +301,7 @@ mod tests {
             None,
             None,
         ));
-        let modal = render_to_string(&mut state, 80, 24);
+        let modal = render_to_string(&state, 80, 24);
         assert!(modal.contains("USB Mic"));
         assert!(modal.contains("Headphones"));
     }
@@ -278,7 +329,7 @@ mod tests {
         picker.input_selected = 7;
         state.overlay = Overlay::AudioPicker(picker);
 
-        let modal = render_to_string(&mut state, 80, 24);
+        let modal = render_to_string(&state, 80, 24);
         assert!(modal.contains("Device 8"));
         assert!(!modal.contains("Device 1"));
     }
@@ -307,7 +358,7 @@ mod tests {
         });
 
         // Waiting for keyframe state at 80x24
-        let waiting = render_to_string(&mut state, 80, 24);
+        let waiting = render_to_string(&state, 80, 24);
         assert!(waiting.contains("Bob"));
         assert!(!waiting.contains('\x1b'));
         assert!(state.layout.get().video_stage_area.height > 0);
@@ -323,19 +374,19 @@ mod tests {
                 rgba: [80, 180, 240, 255].repeat(16 * 16),
             },
         );
-        let live = render_to_string(&mut state, 120, 36);
+        let live = render_to_string(&state, 120, 36);
         assert!(live.contains('▀'));
         assert!(live.contains("16×16 · Halfblocks"));
         assert!(live.contains("[PIN]"));
 
         // Minimum terminal size (60x16) preserves chat stream rows instead of crushing chat to 0
-        let _narrow = render_to_string(&mut state, 60, 16);
+        let _narrow = render_to_string(&state, 60, 16);
         assert!(state.layout.get().chat_area.height >= 4);
         assert_eq!(state.layout.get().video_stage_area.height, 0);
 
         // Disabled video collapses stage cleanly
         state.video_enabled = false;
-        let collapsed = render_to_string(&mut state, 80, 24);
+        let collapsed = render_to_string(&state, 80, 24);
         assert!(!collapsed.contains('▀'));
         assert_eq!(state.layout.get().video_stage_area.height, 0);
     }
@@ -363,7 +414,7 @@ mod tests {
             is_self: true,
         });
 
-        let starting = render_to_string(&mut state, 80, 24);
+        let starting = render_to_string(&state, 80, 24);
         assert!(starting.contains("Alice"));
         assert!(state.layout.get().video_stage_area.height > 0);
 
@@ -372,7 +423,7 @@ mod tests {
             height: 18,
             rgba: [40, 200, 120, 255].repeat(32 * 18),
         });
-        let preview = render_to_string(&mut state, 120, 36);
+        let preview = render_to_string(&state, 120, 36);
         assert!(preview.contains('▀'));
         assert!(preview.contains("32×18 · Halfblocks"));
     }
@@ -396,12 +447,12 @@ mod tests {
             ],
             None,
         ));
-        let rendered_small = render_to_string(&mut state, 80, 24);
+        let rendered_small = render_to_string(&state, 80, 24);
         assert!(rendered_small.contains("Integrated Cam"));
         assert!(rendered_small.contains("USB HD Cam"));
         assert!(!rendered_small.contains('\x1b'));
 
-        let rendered_large = render_to_string(&mut state, 120, 36);
+        let rendered_large = render_to_string(&state, 120, 36);
         assert!(rendered_large.contains("WEBCAM"));
     }
 }

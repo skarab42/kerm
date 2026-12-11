@@ -24,6 +24,7 @@ pub(super) fn render_transient_overlays(
     stream_area: Rect,
     slot_area: Rect,
     state: &AppState,
+    completions: &[SlashCompletion],
 ) {
     if state.editing_post.is_some_and(|e| !e.in_thread) {
         render_editing_line(frame, slot_area, &state.theme);
@@ -33,12 +34,11 @@ pub(super) fn render_transient_overlays(
         render_typing_line(frame, slot_area, &typing, &state.theme);
     }
 
-    let completions = active_completions(state);
     let overlay_bottom = kerm_tui::render_completion_slot(
         frame,
         slot_area,
         &state.composer,
-        &completions,
+        completions,
         &state.theme,
     );
 
@@ -132,7 +132,8 @@ fn render_typing_line(frame: &mut Frame<'_>, area: Rect, typing: &str, theme: &T
     frame.render_widget(Paragraph::new(line), area);
 }
 
-fn active_completions(state: &AppState) -> Vec<SlashCompletion> {
+/// Computes active slash completions for the current frame when the composer is focused.
+pub(super) fn active_completions(state: &AppState) -> Vec<SlashCompletion> {
     if state.is_composer_focused()
         && state.editing_post.is_none()
         && state.completion_visibility == CompletionVisibility::Visible
@@ -144,16 +145,20 @@ fn active_completions(state: &AppState) -> Vec<SlashCompletion> {
 }
 
 /// Renders the open channel message composer with inline ghost completion.
-pub(super) fn render_composer(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
+pub(super) fn render_composer(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &AppState,
+    completions: &[SlashCompletion],
+) {
     let focused = state.is_composer_focused();
     let textarea_area =
         kerm_tui::render_open_composer(frame, area, focused, &state.composer, &state.theme);
-    let completions = active_completions(state);
     kerm_tui::render_ghost_text(
         frame,
         textarea_area,
         &state.composer,
-        &completions,
+        completions,
         &state.theme,
     );
 }

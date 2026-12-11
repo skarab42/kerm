@@ -15,7 +15,7 @@ use super::{
     load_error_to_action, send_action, unauthorized_action,
 };
 use crate::{
-    action::{Action, PostLoadParams},
+    action::{Action, PostLoadParams, WorkspaceAction},
     config::{ConfigStore, UserConfig},
     loader::LoadError,
 };
@@ -230,7 +230,10 @@ impl RuntimeContext {
                 let Some(action) = fut.await else {
                     return false;
                 };
-                let stop_pending = matches!(action, Action::AuthFailed { .. });
+                let stop_pending = matches!(
+                    action,
+                    Action::Workspace(WorkspaceAction::AuthFailed { .. })
+                );
                 send_action(&tx, action).await;
                 stop_pending
             }

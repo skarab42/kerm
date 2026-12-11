@@ -121,7 +121,7 @@ pub struct AudioLevelSnapshot {
 }
 
 /// Configuration for launching a voice session in response to a Jingle offer.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VoiceSessionConfig {
     /// Incoming Jingle `session-initiate` offer from Jicofo.
     pub offer: JingleOffer,

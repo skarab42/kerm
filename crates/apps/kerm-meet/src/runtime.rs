@@ -116,7 +116,7 @@ async fn run_loop(
             needs_redraw = true;
         }
         if needs_redraw {
-            draw_frame(session, &mut state, &mut hd_video, force_full_repaint)?;
+            draw_frame(session, &state, &mut hd_video, force_full_repaint)?;
             force_full_repaint = false;
             needs_redraw = false;
         }
@@ -187,7 +187,7 @@ async fn apply_loop_event(
 
 fn draw_frame(
     session: &mut TerminalSession,
-    state: &mut AppState,
+    state: &AppState,
     hd_video: &mut HdVideoRenderer,
     full_repaint: bool,
 ) -> Result<()> {
@@ -203,9 +203,9 @@ fn draw_frame(
                     &mut tails,
                 );
             }
-            (tails, state)
+            tails
         },
-        |(tails, state), _terminal, out| {
+        |tails, _terminal, out| {
             flush_line_tails(&tails, out);
             flush_hd_video(state, hd_video, out, full_repaint);
         },

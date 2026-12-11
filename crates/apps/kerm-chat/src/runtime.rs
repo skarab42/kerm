@@ -38,7 +38,7 @@ use self::{
     session_effects::spawn_workspace_load,
 };
 use crate::{
-    action::{Action, Effect, reduce},
+    action::{Action, Effect, WorkspaceAction, reduce},
     config::{ConfigStore, UserConfig},
     loader::LoadError,
     state::AppState,
@@ -293,11 +293,11 @@ fn auth_failed_action(
     reason: String,
     env_path_display: impl Into<String>,
 ) -> Action {
-    Action::AuthFailed {
+    Action::Workspace(WorkspaceAction::AuthFailed {
         generation,
         reason,
         env_path_display: env_path_display.into(),
-    }
+    })
 }
 
 fn unauthorized_action(err: &LoadError, env_path_display: &str, generation: u64) -> Option<Action> {
@@ -326,11 +326,11 @@ fn load_error_to_action(
     request_id: Option<u64>,
 ) -> Action {
     load_error_to_action_with(err, env_path_display, generation, |message| {
-        Action::ApiError {
+        Action::Workspace(WorkspaceAction::ApiError {
             generation,
             channel_id,
             request_id,
             message,
-        }
+        })
     })
 }

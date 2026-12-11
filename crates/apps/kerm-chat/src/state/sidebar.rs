@@ -16,6 +16,15 @@ use super::{
     },
 };
 
+/// Outcome of [`AppState::select_channel_by_id`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ChannelSelection {
+    /// Whether the target channel was located and highlighted in the sidebar.
+    pub(crate) selected: bool,
+    /// Updated sorted collapsed-sections list when a collapsed section was auto-expanded.
+    pub(crate) collapsed_sections_to_save: Option<Vec<String>>,
+}
+
 impl AppState {
     /// Returns the currently active channel entry, even if its sidebar section is collapsed.
     #[must_use]
@@ -84,26 +93,44 @@ impl AppState {
     }
 
     /// Moves sidebar highlight to `channel_id`, expanding its section if it is currently collapsed.
-    pub(crate) fn select_channel_by_id(&mut self, channel_id: Uuid) -> bool {
-        if let Some(pos) = self.sidebar_rows.iter().position(
-            |row| matches!(row, SidebarRow::Channel(entry) if entry.channel.id == channel_id),
-        ) {
+    ///
+    /// Returns the selection outcome, including the updated sorted collapsed-sections list when a
+    /// collapsed section was auto-expanded and needs persistence via `Effect::SaveCollapsedSections`.
+    #[must_use]
+    pub(crate) fn select_channel_by_id(&mut self, channel_id: Uuid) -> ChannelSelection {
+        if let Some(pos) = self.sidebar_channel_row(channel_id) {
             self.selected_row = pos;
-            return true;
+            return ChannelSelection {
+                selected: true,
+                collapsed_sections_to_save: None,
+            };
         }
         let Some(section_id) = self.section_for_channel(channel_id) else {
-            return false;
+            return ChannelSelection {
+                selected: false,
+                collapsed_sections_to_save: None,
+            };
         };
-        if self.collapsed_sections.remove(section_id) {
-            self.rebuild_sidebar();
-            if let Some(pos) = self.sidebar_rows.iter().position(
-                |row| matches!(row, SidebarRow::Channel(entry) if entry.channel.id == channel_id),
-            ) {
-                self.selected_row = pos;
-                return true;
-            }
+        let Some(saved) = self.set_sidebar_section_collapsed(section_id, false) else {
+            return ChannelSelection {
+                selected: false,
+                collapsed_sections_to_save: None,
+            };
+        };
+        let selected = self
+            .sidebar_channel_row(channel_id)
+            .inspect(|&pos| self.selected_row = pos)
+            .is_some();
+        ChannelSelection {
+            selected,
+            collapsed_sections_to_save: Some(saved),
         }
-        false
+    }
+
+    fn sidebar_channel_row(&self, channel_id: Uuid) -> Option<usize> {
+        self.sidebar_rows.iter().position(
+            |row| matches!(row, SidebarRow::Channel(entry) if entry.channel.id == channel_id),
+        )
     }
 
     /// Iterates over all channel entries in the workspace (including those in collapsed sections).

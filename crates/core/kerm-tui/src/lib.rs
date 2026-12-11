@@ -24,17 +24,13 @@ pub use components::{
         BRAND_GLYPH_HEIGHT, BRAND_GLYPH_WIDTH, BRAND_PANEL_HEIGHT, BrandIcon, brand_glyph_lines,
         render_brand_card_header, render_brand_panel, split_brand_card,
     },
-    completion::{
-        ActiveGhost, active_ghost_completion, render_completion_slot, render_completion_strip,
-        render_ghost_text,
-    },
+    completion::{ActiveGhost, active_ghost_completion, render_completion_slot, render_ghost_text},
     composer::{
         ComposerContext, ComposerKeyOutcome, ComposerStyle, apply_composer_key,
         apply_composer_paste, apply_line_key, apply_line_paste, composer_height,
-        configure_composer_textarea, delete_prev_word, handle_composer_edit_key,
-        handle_composer_tab_key, is_composer_newline_key, new_composer_textarea,
-        render_open_composer, replace_composer_text, set_composer_cursor,
-        try_accept_ghost_completion, try_autocomplete_slash, try_navigate_history,
+        configure_composer_textarea, handle_composer_edit_key, handle_composer_tab_key,
+        is_composer_newline_key, new_composer_textarea, render_open_composer,
+        replace_composer_text, set_composer_cursor,
     },
     dividers::{render_horizontal_divider, render_vertical_divider, spinner_glyph},
     help_bar::{build_help_bar_line, build_responsive_help_bar, modal_footer_esc_rect},
@@ -57,7 +53,7 @@ pub use components::{
     },
     theme_picker::{
         ThemePickerLabels, ThemePickerLayout, ThemePickerOutcome, ThemePickerState,
-        render_theme_picker_modal, theme_picker_row_line,
+        render_theme_picker_modal,
     },
     toast::{BannerKind, render_banner_toast},
 };
@@ -78,6 +74,6 @@ pub use terminal::{
 };
 pub use text::{
     format_date, format_hhmm, init_local_offset, sanitize_multiline_text, sanitize_terminal_text,
-    truncate_to_width,
+    shorten_path_display, truncate_to_width,
 };
 pub use theme::{Theme, ThemePreset};

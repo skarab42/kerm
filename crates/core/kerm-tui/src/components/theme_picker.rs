@@ -164,7 +164,7 @@ pub fn render_theme_picker_modal(
 
 /// Builds a single `/theme` live-preview picker row with 4 color swatches (`● ● ● ●`).
 #[must_use]
-pub fn theme_picker_row_line(
+fn theme_picker_row_line(
     preset: ThemePreset,
     selected: bool,
     is_original: bool,

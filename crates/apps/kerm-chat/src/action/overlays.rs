@@ -7,7 +7,7 @@ use rust_i18n::t;
 
 pub(super) use super::switcher::{confirm_switcher_selection, move_switcher_selection};
 use super::{
-    Effect,
+    Effect, PostEffect, SessionEffect,
     commands::switch_to_workspace,
     media::handle_media_preview_key,
     reactions::handle_reaction_picker_key,
@@ -31,7 +31,7 @@ pub(super) fn handle_overlay_key(state: &mut AppState, key: KeyEvent) -> Vec<Eff
 }
 
 fn handle_help_modal_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    let max_scroll = state.layout.get().help_max_scroll;
+    let max_scroll = state.layout.get().overlay_max_scroll;
     match kerm_tui::handle_help_modal_key(state.help_scroll, max_scroll, key) {
         kerm_tui::HelpModalOutcome::Close => {
             state.dismiss_overlay();
@@ -62,12 +62,12 @@ pub(super) fn confirm_delete_post(state: &mut AppState) -> Vec<Effect> {
     let Some(server) = state.active_server() else {
         return Vec::new();
     };
-    vec![Effect::DeletePost {
+    vec![Effect::Post(PostEffect::DeletePost {
         generation: state.workspace_generation,
         subdomain: server.name.clone(),
         channel_id: confirm.channel_id,
         post_id: confirm.post_id,
-    }]
+    })]
 }
 
 fn handle_workspace_picker_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
@@ -178,5 +178,5 @@ pub(super) fn confirm_theme_picker(state: &mut AppState) -> Vec<Effect> {
     let preset = picker.current_selection();
     state.apply_theme(preset);
     state.set_info(t!("cmd.theme_switched", theme = preset.as_str()).into_owned());
-    vec![Effect::SaveTheme(preset)]
+    vec![Effect::Session(SessionEffect::SaveTheme(preset))]
 }

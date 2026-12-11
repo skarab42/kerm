@@ -114,8 +114,12 @@ fn parses_muc_presence_groupchat_disco_and_jingle_offer() {
         assert_eq!(offer.sid, "sid42");
         assert_eq!(offer.iq_id, "j1");
         assert_eq!(offer.contents.len(), 2);
-        assert_eq!(offer.contents[0].codec_labels(), vec!["opus/48000"]);
-        assert_eq!(offer.contents[1].codec_labels(), vec!["VP8/90000"]);
+        assert_eq!(offer.contents[0].payload_types.len(), 1);
+        assert_eq!(offer.contents[0].payload_types[0].name, "opus");
+        assert_eq!(offer.contents[0].payload_types[0].clockrate, 48_000);
+        assert_eq!(offer.contents[1].payload_types.len(), 1);
+        assert_eq!(offer.contents[1].payload_types[0].name, "VP8");
+        assert_eq!(offer.contents[1].payload_types[0].clockrate, 90_000);
     }
 }
 

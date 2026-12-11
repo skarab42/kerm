@@ -1,5 +1,7 @@
 //! Open thread panel state, reply synchronization, and thread composer helpers.
 
+use std::collections::HashSet;
+
 use kerm_chat_api::models::{
     post::{Post, PostList},
     user::User,
@@ -11,7 +13,7 @@ use uuid::Uuid;
 
 use super::{
     AppState, FocusPane, Overlay, PaginationState,
-    stream::{MessageStreamState, is_deleted_post, merge_older_thread_posts, merge_thread_refresh},
+    stream::{MessageStreamState, is_deleted_post},
 };
 use crate::attachments::PendingAttachment;
 
@@ -111,14 +113,9 @@ impl ThreadState {
             .filter(|p| !is_deleted_post(p))
             .collect();
         if is_older_page {
-            merge_older_thread_posts(&mut self.stream.posts, incoming, self.root_post_id);
+            self.merge_older_posts(incoming);
         } else {
-            merge_thread_refresh(
-                &mut self.stream.posts,
-                incoming,
-                self.root_post_id,
-                posts.has_next,
-            );
+            self.merge_refresh(incoming, posts.has_next);
         }
         self.oldest_reply_id = self
             .stream
@@ -140,6 +137,54 @@ impl ThreadState {
         }
         self.stream.bump_revision();
     }
+
+    /// Sorts thread posts root-first, then chronologically by `create_at`.
+    fn sort_posts(&mut self) {
+        let root_id = self.root_post_id;
+        self.stream
+            .posts
+            .sort_by_key(|post| (post.id != root_id, post.create_at));
+    }
+
+    /// Prepends older thread posts without duplicates and sorts root-first chronologically.
+    fn merge_older_posts(&mut self, incoming: Vec<Post>) {
+        for post in incoming {
+            if !self.stream.posts.iter().any(|p| p.id == post.id) {
+                self.stream.posts.push(post);
+            }
+        }
+        self.sort_posts();
+    }
+
+    /// Merges a refreshed newest thread page while preserving older paginated replies.
+    fn merge_refresh(&mut self, incoming: Vec<Post>, has_next: bool) {
+        if incoming.is_empty() {
+            return;
+        }
+        let root_id = self.root_post_id;
+        let incoming_ids: HashSet<Uuid> = incoming.iter().map(|p| p.id).collect();
+        let window_start = if has_next {
+            incoming
+                .iter()
+                .filter(|p| p.id != root_id)
+                .map(|p| p.create_at)
+                .min()
+                .unwrap_or(u64::MAX)
+        } else {
+            0
+        };
+        self.stream.posts.retain(|post| {
+            post.id == root_id || post.create_at < window_start || incoming_ids.contains(&post.id)
+        });
+        for post in incoming {
+            if let Some(existing) = self.stream.posts.iter_mut().find(|p| p.id == post.id) {
+                *existing = post;
+            } else {
+                self.stream.posts.push(post);
+            }
+        }
+        self.sort_posts();
+    }
 }
 
 impl AppState {
@@ -160,11 +205,11 @@ impl AppState {
         let request_id = self.next_thread_request_id();
         let root_post_id = root_post.id;
         let placeholder = t!("thread.reply_placeholder").into_owned();
-        let composer = kerm_tui::new_composer_textarea(
+        let composer = kerm_tui::new_composer_textarea(ComposerStyle::new(
             &self.theme,
             &placeholder,
             self.overlay == Overlay::None,
-        );
+        ));
 
         self.thread = Some(Box::new(ThreadState {
             root_post_id,
@@ -240,12 +285,8 @@ impl AppState {
             if let Some(existing) = thread.stream.posts.iter_mut().find(|p| p.id == post.id) {
                 *existing = post;
             } else {
-                let root_id = thread.root_post_id;
                 thread.stream.posts.push(post);
-                thread
-                    .stream
-                    .posts
-                    .sort_by_key(|p| (p.id != root_id, p.create_at));
+                thread.sort_posts();
                 thread.stream.scroll_from_bottom = 0;
             }
             thread.stream.bump_revision();
@@ -254,42 +295,35 @@ impl AppState {
         self.sync_open_thread_reply_count();
     }
 
-    /// Resets the thread composer buffer while preserving theme styling and focus cursor.
-    pub(crate) fn clear_thread_composer(&mut self) {
+    fn with_thread_composer(&mut self, f: impl FnOnce(&mut ThreadState, ComposerStyle<'_>)) {
         let focused = self.is_thread_composer_focused();
         let placeholder = t!("thread.reply_placeholder").into_owned();
         if let Some(thread) = self.thread.as_deref_mut() {
-            thread.composer = kerm_tui::new_composer_textarea(&self.theme, &placeholder, focused);
+            let style = ComposerStyle::new(&self.theme, &placeholder, focused);
+            f(thread, style);
         }
+    }
+
+    /// Resets the thread composer buffer while preserving theme styling and focus cursor.
+    pub(crate) fn clear_thread_composer(&mut self) {
+        self.with_thread_composer(|thread, style| {
+            thread.composer = kerm_tui::new_composer_textarea(style);
+        });
     }
 
     /// Replaces the thread composer text with `text` (used when entering in-thread edit mode).
     pub(crate) fn replace_thread_composer_text(&mut self, text: &str) {
-        let focused = self.is_thread_composer_focused();
-        let placeholder = t!("thread.reply_placeholder").into_owned();
-        if let Some(thread) = self.thread.as_deref_mut() {
-            let style = ComposerStyle {
-                theme: &self.theme,
-                placeholder: &placeholder,
-                focused,
-            };
+        self.with_thread_composer(|thread, style| {
             kerm_tui::replace_composer_text(&mut thread.composer, style, text, false);
-        }
+        });
     }
 
     /// Refreshes the thread composer placeholder/colors and cursor visibility.
     pub(crate) fn sync_thread_composer(&mut self) {
-        let focused = self.is_thread_composer_focused();
-        let placeholder = t!("thread.reply_placeholder").into_owned();
-        if let Some(thread) = self.thread.as_deref_mut() {
-            kerm_tui::configure_composer_textarea(
-                &mut thread.composer,
-                &self.theme,
-                &placeholder,
-                focused,
-            );
+        self.with_thread_composer(|thread, style| {
+            kerm_tui::configure_composer_textarea(&mut thread.composer, style);
             thread.stream.bump_revision();
-        }
+        });
     }
 
     pub(super) fn sync_open_thread_reply_count(&mut self) {

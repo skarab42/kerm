@@ -12,7 +12,7 @@ use super::{
     load_error_to_action, send_action,
 };
 use crate::{
-    action::Action,
+    action::{Action, WorkspaceAction},
     config::{ConfigStore, UserConfig},
     loader::load_workspace,
 };
@@ -55,10 +55,10 @@ pub(super) fn handle_connect_effect(
         let action = match load_workspace(&client, cfg.workspace.as_deref()).await {
             Ok(snapshot) => {
                 persist_connected_config(&store, &cfg, &token, save_token);
-                Action::WorkspaceLoaded {
+                Action::Workspace(WorkspaceAction::Loaded {
                     generation,
                     snapshot: Box::new(snapshot),
-                }
+                })
             }
             Err(err) => auth_failed_action(generation, err.message, env_display),
         };
@@ -178,10 +178,10 @@ pub(super) fn spawn_workspace_load(
 ) {
     tokio::spawn(async move {
         let action = match load_workspace(&api, preferred_workspace.as_deref()).await {
-            Ok(snapshot) => Action::WorkspaceLoaded {
+            Ok(snapshot) => Action::Workspace(WorkspaceAction::Loaded {
                 generation,
                 snapshot: Box::new(snapshot),
-            },
+            }),
             Err(err) => load_error_to_action(err, &env_path_display, generation, None, None),
         };
         send_action(&tx, action).await;

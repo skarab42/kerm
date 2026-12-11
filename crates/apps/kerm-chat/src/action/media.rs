@@ -3,7 +3,7 @@
 use crossterm::event::{KeyCode, KeyEvent};
 use rust_i18n::t;
 
-use super::{DownloadAttachmentParams, Effect};
+use super::{DownloadAttachmentParams, Effect, MediaEffect};
 use crate::{
     attachments::{
         extract_embed_thumbnail, extract_post_url, first_post_file, format_byte_size,
@@ -52,7 +52,7 @@ fn open_file_preview(
         open_url: None,
     };
     state.open_overlay(Overlay::MediaPreview(Box::new(preview)));
-    vec![Effect::LoadMediaPreview {
+    vec![Effect::Media(MediaEffect::LoadPreview {
         generation: state.workspace_generation,
         request_id,
         subdomain,
@@ -62,7 +62,7 @@ fn open_file_preview(
             is_text,
             is_markdown,
         },
-    }]
+    })]
 }
 
 fn open_embed_preview(
@@ -82,12 +82,12 @@ fn open_embed_preview(
         open_url: page_url.or_else(|| Some(img_url.clone())),
     };
     state.open_overlay(Overlay::MediaPreview(Box::new(preview)));
-    vec![Effect::LoadMediaPreview {
+    vec![Effect::Media(MediaEffect::LoadPreview {
         generation: state.workspace_generation,
         request_id,
         subdomain,
         source: PreviewSource::ExternalImage { url: img_url },
-    }]
+    })]
 }
 
 /// Handles keyboard input inside the centered media preview modal (`v`).
@@ -120,7 +120,7 @@ pub(super) fn handle_media_preview_key(state: &mut AppState, key: KeyEvent) -> V
 }
 
 pub(super) fn scroll_media_preview(state: &mut AppState, delta: i16) {
-    let max_scroll = state.layout.get().preview_text_max_scroll;
+    let max_scroll = state.layout.get().overlay_max_scroll;
     if let Overlay::MediaPreview(preview) = &mut state.overlay
         && let MediaPreviewContent::Text { scroll, .. } = &mut preview.content
     {
@@ -149,13 +149,15 @@ fn emit_download_attachment(
         "media.saving"
     };
     state.set_info(t!(key, name = filename.as_str()).into_owned());
-    vec![Effect::DownloadAttachment(DownloadAttachmentParams {
-        generation: state.workspace_generation,
-        subdomain,
-        file_id,
-        filename,
-        open_after,
-    })]
+    vec![Effect::Media(MediaEffect::DownloadAttachment(
+        DownloadAttachmentParams {
+            generation: state.workspace_generation,
+            subdomain,
+            file_id,
+            filename,
+            open_after,
+        },
+    ))]
 }
 
 fn trigger_preview_open(state: &mut AppState, open_after: bool) -> Vec<Effect> {
@@ -169,7 +171,7 @@ fn trigger_preview_open(state: &mut AppState, open_after: bool) -> Vec<Effect> {
     }
     if open_after && let Some(url) = open_url {
         state.set_info(t!("media.opening", name = url.as_str()).into_owned());
-        return vec![Effect::OpenUrl(url)];
+        return vec![Effect::Media(MediaEffect::OpenUrl(url))];
     }
     Vec::new()
 }
@@ -184,7 +186,7 @@ pub(super) fn open_selected_media(state: &mut AppState, in_thread: bool) -> Vec<
     }
     if let Some(url) = extract_post_url(&post) {
         state.set_info(t!("media.opening", name = url.as_str()).into_owned());
-        return vec![Effect::OpenUrl(url)];
+        return vec![Effect::Media(MediaEffect::OpenUrl(url))];
     }
     state.set_info(t!("media.none_selected").into_owned());
     Vec::new()

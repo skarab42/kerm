@@ -79,6 +79,67 @@ pub fn truncate_to_width(text: &str, max_width: usize) -> String {
     out
 }
 
+/// Formats a filesystem path compactly for TUI display: replaces the user's home directory
+/// with `~`, strips terminal control sequences, and middle-truncates with `…` to fit `max_width`.
+#[must_use]
+pub fn shorten_path_display(raw: &str, max_width: usize) -> String {
+    let home_replaced = kerm_core::config::home_dir()
+        .and_then(|home| home.to_str().map(str::to_owned))
+        .filter(|home| !home.is_empty())
+        .and_then(|home| raw.strip_prefix(&home).map(|rest| format!("~{rest}")))
+        .unwrap_or_else(|| raw.to_owned());
+
+    let sanitized = sanitize_terminal_text(&home_replaced);
+    truncate_middle(&sanitized, max_width)
+}
+
+fn truncate_middle(text: &str, max_width: usize) -> String {
+    if max_width < 5 {
+        return truncate_to_width(text, max_width);
+    }
+    if Span::raw(text).width() <= max_width {
+        return text.to_owned();
+    }
+
+    let graphemes: Vec<(&str, usize)> = text
+        .graphemes(true)
+        .map(|g| (g, Span::raw(g).width()))
+        .collect();
+    let budget = max_width - 1;
+    let tail_budget = budget * 2 / 3;
+    let head_budget = budget - tail_budget;
+
+    let head = take_width_prefix(&graphemes, head_budget);
+    let tail = take_width_suffix(&graphemes, tail_budget);
+    format!("{head}…{tail}")
+}
+
+fn take_width_prefix(graphemes: &[(&str, usize)], budget: usize) -> String {
+    let mut out = String::new();
+    let mut used = 0;
+    for &(g, w) in graphemes {
+        if used + w > budget {
+            break;
+        }
+        out.push_str(g);
+        used += w;
+    }
+    out
+}
+
+fn take_width_suffix(graphemes: &[(&str, usize)], budget: usize) -> String {
+    let mut start = graphemes.len();
+    let mut used = 0;
+    for (idx, &(_, w)) in graphemes.iter().enumerate().rev() {
+        if used + w > budget {
+            break;
+        }
+        start = idx;
+        used += w;
+    }
+    graphemes[start..].iter().map(|&(g, _)| g).collect()
+}
+
 fn sanitize_inner(input: &str, allow_newlines: bool) -> String {
     let mut out = String::with_capacity(input.len());
     let mut chars = input.chars().peekable();
@@ -186,7 +247,7 @@ const fn is_width_hazard(ch: char) -> bool {
 mod tests {
     use ratatui::text::Span;
 
-    use super::{sanitize_terminal_text, truncate_to_width};
+    use super::{sanitize_terminal_text, shorten_path_display, truncate_middle, truncate_to_width};
 
     #[test]
     fn strips_ansi_and_osc_escape_sequences() {
@@ -221,5 +282,77 @@ mod tests {
         let combining = truncate_to_width("α\u{0301}β\u{0301}γ", 2);
         assert_eq!(combining, "α\u{0301}…");
         assert!(Span::raw(&combining).width() <= 2);
+    }
+
+    #[test]
+    fn middle_truncates_long_paths_keeping_start_and_end() {
+        let long = r"~\AppData\Roaming\kerm\config\very-long-subdir\.env";
+        let short = truncate_middle(long, 30);
+        assert_eq!(Span::raw(&short).width(), 30);
+        assert!(short.starts_with(r"~\App"));
+        assert!(short.ends_with(r"\.env"));
+        assert!(short.contains('…'));
+    }
+
+    #[test]
+    fn shorten_path_display_handles_cjk_wide_chars() {
+        let path = "/home/用户/文档/非常长的子目录名称/配置/.env";
+        for max_width in [5, 6, 10, 15, 20] {
+            let out = shorten_path_display(path, max_width);
+            assert!(
+                Span::raw(&out).width() <= max_width,
+                "width {} exceeded max_width {max_width} for {out:?}",
+                Span::raw(&out).width()
+            );
+            assert!(out.contains('…'));
+        }
+    }
+
+    #[test]
+    fn shorten_path_display_handles_nfd_combining_marks() {
+        let path = "/re\u{0301}pertoire/cafe\u{0301}/tre\u{0300}s-long-dossier/.env";
+        let out = shorten_path_display(path, 16);
+        assert!(Span::raw(&out).width() <= 16);
+        assert!(out.contains('…'));
+        assert!(out.ends_with("/.env"));
+
+        // Also verify uncomposed combining marks directly in truncate_middle.
+        let uncomposed = "α\u{0301}β\u{0301}γ\u{0301}δ\u{0301}ε\u{0301}ζ\u{0301}η\u{0301}";
+        let mid = truncate_middle(uncomposed, 5);
+        assert!(Span::raw(&mid).width() <= 5);
+        assert!(mid.contains('…'));
+    }
+
+    #[test]
+    fn shorten_path_display_strips_terminal_control_chars() {
+        let dirty = "\x1b[31m/tmp/evil\x1b]0;title\x07\x00\n/config/.env\x1b[0m";
+        let out = shorten_path_display(dirty, 24);
+        assert!(Span::raw(&out).width() <= 24);
+        assert!(!out.contains('\x1b'));
+        assert!(!out.contains('\x07'));
+        assert!(!out.contains('\x00'));
+        assert!(!out.contains('\n'));
+        assert!(out.ends_with("/.env"));
+    }
+
+    #[test]
+    fn shorten_path_display_enforces_small_max_widths() {
+        let paths = [
+            r"~\AppData\Roaming\kerm\.env",
+            "/用户/文档/配置/.env",
+            "/re\u{0301}pertoire/.env",
+        ];
+        for path in paths {
+            for max_width in 0..5 {
+                let out = shorten_path_display(path, max_width);
+                assert!(
+                    Span::raw(&out).width() <= max_width,
+                    "path {path:?} max_width {max_width} produced {out:?} (width {})",
+                    Span::raw(&out).width()
+                );
+            }
+        }
+        assert_eq!(shorten_path_display("/some/long/path", 0), "");
+        assert_eq!(shorten_path_display("/some/long/path", 1), "…");
     }
 }

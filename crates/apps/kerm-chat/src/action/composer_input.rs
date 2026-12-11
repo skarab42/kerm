@@ -4,7 +4,10 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_tui::{ComposerContext, ComposerKeyOutcome, ComposerStyle};
 use uuid::Uuid;
 
-use super::{Effect, commands::submit_composer_message};
+use super::{
+    Effect, SessionEffect,
+    commands::{clipboard_read_effect, submit_composer_message},
+};
 use crate::state::{AppState, EditingPost, FocusPane};
 
 pub(super) fn handle_composer_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
@@ -17,7 +20,7 @@ pub(super) fn handle_composer_key(state: &mut AppState, key: KeyEvent) -> Vec<Ef
     }
 
     if key.code == KeyCode::Char('v') && key.modifiers == KeyModifiers::CONTROL {
-        return vec![Effect::ReadClipboardImage { in_thread: false }];
+        return clipboard_read_effect(state, false);
     }
 
     let completions = state.slash_completions();
@@ -50,10 +53,10 @@ fn maybe_emit_typing(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     {
         let user_id = me.id;
         if state.should_emit_local_typing() {
-            return vec![Effect::SendTyping {
+            return vec![Effect::Session(SessionEffect::SendTyping {
                 channel_id,
                 user_id,
-            }];
+            })];
         }
     }
     Vec::new()

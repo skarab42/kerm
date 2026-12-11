@@ -3,7 +3,7 @@
 use crossterm::event::KeyEvent;
 use kerm_tui::{ListPickerAction, handle_filterable_picker_key, wrap_index};
 
-use super::{Effect, workspace::open_selected_channel};
+use super::{Effect, workspace::open_channel_by_id};
 use crate::state::{AppState, FocusPane, Overlay};
 
 pub(super) fn handle_switcher_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
@@ -52,8 +52,7 @@ pub(super) fn confirm_switcher_selection(state: &mut AppState) -> Vec<Effect> {
     let Some(channel_id) = target_id else {
         return Vec::new();
     };
-    state.select_channel_by_id(channel_id);
     state.focus = FocusPane::Composer;
     state.sync_composer_focus();
-    open_selected_channel(state)
+    open_channel_by_id(state, channel_id)
 }

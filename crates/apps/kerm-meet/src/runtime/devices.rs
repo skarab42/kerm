@@ -10,6 +10,20 @@ use crate::{
     config::{ConfigStore, MeetConfig},
 };
 
+pub(super) fn save_recent_room(
+    store: &ConfigStore,
+    config: &mut MeetConfig,
+    room: &str,
+    nick: String,
+) {
+    if !nick.is_empty() {
+        config.nick = nick;
+    }
+    if let Err(err) = store.record_recent_room(config, room) {
+        warn!(error = %err, "failed to persist recent room");
+    }
+}
+
 pub(super) fn save_audio_devices(
     store: &ConfigStore,
     config: &mut MeetConfig,

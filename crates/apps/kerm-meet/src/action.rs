@@ -10,8 +10,10 @@ mod tests;
 mod video;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent};
-use kerm_meet_media::{AudioDevices, CameraDeviceInfo, VideoConstraints, VoiceCommand, VoiceEvent};
-use kerm_meet_rt::{DisplayName, ExtDiscoService, JingleOffer, MeetCommand, MeetEvent, RoomName};
+use kerm_meet_media::{
+    AudioDevices, CameraDeviceInfo, VoiceCommand, VoiceEvent, VoiceSessionConfig,
+};
+use kerm_meet_rt::{DisplayName, MeetCommand, MeetEvent, RoomName};
 use kerm_tui::{CompletionVisibility, ComposerContext, ComposerStyle, ThemePreset};
 use rust_i18n::t;
 
@@ -62,14 +64,7 @@ pub(crate) enum Effect {
     /// Start a live `WebRTC` voice session tagged with `generation`.
     StartVoice {
         generation: u64,
-        offer: JingleOffer,
-        extdisco: Vec<ExtDiscoService>,
-        input: Option<String>,
-        output: Option<String>,
-        camera: Option<String>,
-        initial_muted: bool,
-        initial_video_muted: bool,
-        initial_video_constraints: VideoConstraints,
+        config: Box<VoiceSessionConfig>,
     },
     /// Send a command to the active voice engine.
     SendVoiceCommand(VoiceCommand),
@@ -79,6 +74,8 @@ pub(crate) enum Effect {
     LoadAudioDevices { generation: u64 },
     /// Enumerate local webcam devices off the UI thread and open `/camera`.
     LoadCameraDevices { generation: u64 },
+    /// Persist a successfully joined room and display name to `config.toml`.
+    RecordRecentRoom { room: String, nick: String },
     /// Persist preferred audio input/output device names to `config.toml`.
     SaveAudioDevices {
         input: Option<String>,

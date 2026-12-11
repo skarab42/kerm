@@ -28,7 +28,7 @@ fn is_word_char(c: char) -> bool {
 }
 
 /// Deletes the previous word (including any trailing whitespace) from a single-line input buffer.
-pub fn delete_prev_word(buf: &mut String) {
+pub(super) fn delete_prev_word(buf: &mut String) {
     let trimmed = buf.trim_end();
     let Some(last) = trimmed.chars().next_back() else {
         buf.clear();

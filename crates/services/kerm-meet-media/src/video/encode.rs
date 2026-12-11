@@ -57,14 +57,6 @@ impl Vp8VideoEncoder {
         }
     }
 
-    /// Requests that the next encoded frame be a VP8 keyframe (e.g. in response to RTCP PLI).
-    pub fn request_keyframe(&mut self) {
-        self.pending_keyframe = true;
-        if let Some(enc) = self.encoder.as_mut() {
-            enc.request_keyframe();
-        }
-    }
-
     /// Encodes one packed RGBA8 frame into raw RFC 6386 VP8 bytes.
     ///
     /// Returns `Ok(None)` when encoder rate control skips a frame.
@@ -307,17 +299,16 @@ mod tests {
         let decoded_rgba = i420_to_rgba(&pic).ok_or("i420_to_rgba")?;
         assert_eq!(decoded_rgba.len(), rgba.len());
 
-        // Second frame should encode; requesting keyframe forces a keyframe on the third
+        // Second frame should encode; passing force_keyframe forces a keyframe on the third
         let second = enc
             .encode_rgba(&rgba, w, h, false)?
             .ok_or("second frame should encode")?;
         assert!(dec.decode(&second)?.is_some());
 
-        enc.request_keyframe();
         let third = enc
-            .encode_rgba(&rgba, w, h, false)?
-            .ok_or("requested keyframe should encode")?;
-        assert_eq!(third[0] & 0x01, 0, "requested frame must be VP8 keyframe");
+            .encode_rgba(&rgba, w, h, true)?
+            .ok_or("forced keyframe should encode")?;
+        assert_eq!(third[0] & 0x01, 0, "forced frame must be VP8 keyframe");
 
         // Dynamic resolution change re-initializes encoder cleanly
         let small = [100_u8, 150, 200, 255].repeat(32 * 32);

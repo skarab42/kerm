@@ -11,7 +11,10 @@ use kerm_chat_rt::{ConnectionState, WorkspaceSubscription};
 use rust_i18n::t;
 use uuid::Uuid;
 
-use super::{Effect, PostLoadParams, ThreadLoadParams, WorkspaceSnapshot};
+use super::{
+    Effect, PostEffect, PostLoadParams, QueryEffect, SessionEffect, ThreadLoadParams,
+    WorkspaceSnapshot,
+};
 use crate::{
     format::presence_label,
     loader::ChannelsRefreshSnapshot,
@@ -147,7 +150,7 @@ pub(super) fn handle_auth_failed(
                 env_path_display,
                 Some(reason),
             )));
-            vec![Effect::StopRealtime]
+            vec![Effect::Session(SessionEffect::StopRealtime)]
         }
     }
 }
@@ -202,10 +205,10 @@ pub(super) fn apply_workspace(
 
     let mut effects = Vec::new();
     if let Some(subscription) = realtime_sub {
-        effects.push(Effect::StartRealtime {
+        effects.push(Effect::Session(SessionEffect::StartRealtime {
             generation,
             subscription,
-        });
+        }));
     }
     effects.extend(open_selected_channel(state));
     effects
@@ -240,12 +243,25 @@ pub(super) fn maybe_emit_read_receipt(state: &mut AppState) -> Vec<Effect> {
     let Some(server) = state.active_server() else {
         return Vec::new();
     };
-    vec![Effect::MarkChannelViewed {
+    vec![Effect::Post(PostEffect::MarkChannelViewed {
         generation: state.workspace_generation,
         subdomain: server.name.clone(),
         channel_id,
         post_id,
-    }]
+    })]
+}
+
+/// Selects `channel_id` in the sidebar (auto-expanding its section if collapsed) and opens it.
+pub(super) fn open_channel_by_id(state: &mut AppState, channel_id: Uuid) -> Vec<Effect> {
+    let selection = state.select_channel_by_id(channel_id);
+    let mut effects = Vec::new();
+    if let Some(saved) = selection.collapsed_sections_to_save {
+        effects.push(Effect::Session(SessionEffect::SaveCollapsedSections(saved)));
+    }
+    if selection.selected {
+        effects.extend(open_selected_channel(state));
+    }
+    effects
 }
 
 pub(super) fn open_selected_channel(state: &mut AppState) -> Vec<Effect> {
@@ -265,17 +281,17 @@ pub(super) fn open_selected_channel(state: &mut AppState) -> Vec<Effect> {
     let request_id = state.next_posts_request_id();
 
     vec![
-        Effect::WatchChannel {
+        Effect::Session(SessionEffect::WatchChannel {
             subdomain: subdomain.clone(),
             channel_id,
-        },
-        Effect::LoadChannelPosts(PostLoadParams {
+        }),
+        Effect::Query(QueryEffect::LoadChannelPosts(PostLoadParams {
             generation: state.workspace_generation,
             subdomain,
             channel_id,
             request_id,
             reset_scroll: true,
-        }),
+        })),
     ]
 }
 
@@ -287,8 +303,7 @@ pub(super) fn open_thread_from_summary(
     let channel_id = summary.post.channel_id;
     let mut effects = Vec::new();
     if state.active_channel_id != Some(channel_id) {
-        state.select_channel_by_id(channel_id);
-        effects.extend(open_selected_channel(state));
+        effects.extend(open_channel_by_id(state, channel_id));
     }
     let Some(server) = state.active_server() else {
         return effects;
@@ -320,13 +335,15 @@ pub(super) fn open_thread_from_summary(
             metadata: None,
         });
     let request_id = state.open_thread(channel_id, root_post);
-    effects.push(Effect::LoadPostThread(ThreadLoadParams {
-        generation,
-        subdomain,
-        channel_id,
-        root_post_id: summary.id,
-        from_post: None,
-        request_id,
-    }));
+    effects.push(Effect::Query(QueryEffect::LoadPostThread(
+        ThreadLoadParams {
+            generation,
+            subdomain,
+            channel_id,
+            root_post_id: summary.id,
+            from_post: None,
+            request_id,
+        },
+    )));
     effects
 }

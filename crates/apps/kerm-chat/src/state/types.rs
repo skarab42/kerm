@@ -157,19 +157,12 @@ pub(crate) struct LayoutRegions {
     pub(crate) thread_close_btn: Rect,
     pub(crate) narrow_thread_only: bool,
     pub(crate) overlay_modal: Rect,
-    pub(crate) help_max_scroll: u16,
+    pub(crate) overlay_list: Rect,
+    pub(crate) overlay_list_offset: usize,
+    pub(crate) overlay_max_scroll: u16,
     pub(crate) modal_cancel_btn: Rect,
     pub(crate) modal_confirm_btn: Rect,
-    pub(crate) switcher_list: Rect,
-    pub(crate) switcher_offset: usize,
-    pub(crate) theme_list: Rect,
-    pub(crate) status_list: Rect,
-    pub(crate) workspace_list: Rect,
-    pub(crate) workspace_offset: usize,
-    pub(crate) reaction_list: Rect,
-    pub(crate) reaction_offset: usize,
     pub(crate) preview_image_area: Rect,
-    pub(crate) preview_text_max_scroll: u16,
 }
 
 /// Visual line range (`start_line..end_line`) of a single rendered post in the wrapped stream.

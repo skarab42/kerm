@@ -49,8 +49,8 @@ pub(super) fn render(
     );
 
     let mut regions = state.layout.get();
-    regions.workspace_list = chunks[0];
-    regions.workspace_offset = start;
+    regions.overlay_list = chunks[0];
+    regions.overlay_list_offset = start;
     state.layout.set(regions);
 
     let lines = build_workspace_lines(state, picker, start..end, usize::from(chunks[0].width));

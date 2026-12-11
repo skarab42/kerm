@@ -1,6 +1,8 @@
 //! Centered onboarding screen for API token setup and live verification.
 
-use kerm_tui::{BrandIcon, Theme, render_brand_card_header, split_brand_card};
+use kerm_tui::{
+    BrandIcon, Theme, render_brand_card_header, shorten_path_display, split_brand_card,
+};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -10,10 +12,7 @@ use ratatui::{
 };
 use rust_i18n::t;
 
-use crate::{
-    config::shorten_path_display, format::sanitize_terminal_text, state::OnboardingState,
-    ui::build_help_bar_line,
-};
+use crate::{format::sanitize_terminal_text, state::OnboardingState, ui::build_help_bar_line};
 
 /// Renders the centered onboarding screen into `area`.
 pub(crate) fn render(
@@ -119,8 +118,8 @@ fn render_save_toggle(
     theme: &Theme,
 ) {
     let checkbox = if onboarding.save_token { "[x]" } else { "[ ]" };
-    let max_path_chars = usize::from(area.width.saturating_sub(4));
-    let short_path = shorten_path_display(&onboarding.env_path_display, max_path_chars);
+    let max_path_width = usize::from(area.width.saturating_sub(4));
+    let short_path = shorten_path_display(&onboarding.env_path_display, max_path_width);
 
     let lines = vec![
         Line::from(vec![

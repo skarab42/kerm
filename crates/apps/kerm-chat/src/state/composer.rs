@@ -32,8 +32,8 @@ impl AppState {
     /// Resets the composer buffer while preserving theme styling and channel placeholder.
     pub(crate) fn clear_composer(&mut self) {
         let placeholder = self.composer_placeholder();
-        self.composer =
-            kerm_tui::new_composer_textarea(&self.theme, &placeholder, self.is_composer_focused());
+        let style = ComposerStyle::new(&self.theme, &placeholder, self.is_composer_focused());
+        self.composer = kerm_tui::new_composer_textarea(style);
         self.completion_visibility = CompletionVisibility::Visible;
         self.input_history.reset_navigation();
     }
@@ -41,24 +41,15 @@ impl AppState {
     /// Replaces the composer content with `text` while preserving active history navigation.
     pub(crate) fn replace_composer_text(&mut self, text: &str) {
         let placeholder = self.composer_placeholder();
-        let style = ComposerStyle {
-            theme: &self.theme,
-            placeholder: &placeholder,
-            focused: self.is_composer_focused(),
-        };
+        let style = ComposerStyle::new(&self.theme, &placeholder, self.is_composer_focused());
         kerm_tui::replace_composer_text(&mut self.composer, style, text, false);
     }
 
     /// Refreshes the composer placeholder and focus cursor style.
     pub(crate) fn sync_composer_placeholder(&mut self) {
         let placeholder = self.composer_placeholder();
-        let focused = self.is_composer_focused();
-        kerm_tui::configure_composer_textarea(
-            &mut self.composer,
-            &self.theme,
-            &placeholder,
-            focused,
-        );
+        let style = ComposerStyle::new(&self.theme, &placeholder, self.is_composer_focused());
+        kerm_tui::configure_composer_textarea(&mut self.composer, style);
     }
 
     /// Updates the composer's cursor visibility to reflect whether the composer is focused.
@@ -129,7 +120,7 @@ impl AppState {
 
 pub(super) fn new_configured_composer(theme: &Theme) -> TextArea<'static> {
     let placeholder = composer_placeholder(None);
-    kerm_tui::new_composer_textarea(theme, &placeholder, true)
+    kerm_tui::new_composer_textarea(ComposerStyle::new(theme, &placeholder, true))
 }
 
 fn composer_placeholder(channel_label: Option<&str>) -> String {

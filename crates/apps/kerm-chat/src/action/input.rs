@@ -5,7 +5,7 @@ use kerm_tui::{ComposerContext, ComposerStyle};
 
 pub(super) use super::messages_input::maybe_prefetch_older_posts;
 use super::{
-    Effect,
+    Effect, SessionEffect,
     commands::attach_local_path,
     composer_input::handle_composer_key,
     messages_input::handle_messages_key,
@@ -223,7 +223,9 @@ fn handle_sidebar_fold(state: &mut AppState, collapse: bool) -> Vec<Effect> {
     if let Some(section_id) = state.selected_section_id().map(str::to_owned) {
         return state
             .set_sidebar_section_collapsed(&section_id, collapse)
-            .map_or_default(|saved| vec![Effect::SaveCollapsedSections(saved)]);
+            .map_or_default(|saved| {
+                vec![Effect::Session(SessionEffect::SaveCollapsedSections(saved))]
+            });
     }
     if collapse {
         state.select_parent_sidebar_header();
@@ -243,9 +245,9 @@ fn toggle_selected_header(state: &mut AppState) -> Vec<Effect> {
         .selected_section_id()
         .map(str::to_owned)
         .map_or_default(|id| {
-            vec![Effect::SaveCollapsedSections(
+            vec![Effect::Session(SessionEffect::SaveCollapsedSections(
                 state.toggle_sidebar_section(&id),
-            )]
+            ))]
         })
 }
 

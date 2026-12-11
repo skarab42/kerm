@@ -43,7 +43,7 @@ pub(super) fn render(
         .split(modal.inner);
 
     let mut regions = state.layout.get();
-    regions.status_list = chunks[0];
+    regions.overlay_list = chunks[0];
     state.layout.set(regions);
 
     let current = state.me.as_ref().and_then(|me| state.statuses.get(&me.id));

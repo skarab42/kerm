@@ -2,7 +2,7 @@
 
 use std::{
     collections::{HashMap, HashSet},
-    sync::{Arc, Mutex, mpsc as std_mpsc},
+    sync::{Arc, Mutex, MutexGuard, mpsc as std_mpsc},
     time::Instant,
 };
 
@@ -21,7 +21,7 @@ const DECODE_QUEUE_CAPACITY: usize = 8;
 pub(crate) struct VideoDecodeWorker {
     cmd_tx: std_mpsc::SyncSender<EncodedVideoFrame>,
     pending_removals: Arc<Mutex<Vec<u32>>>,
-    pli_rx: mpsc::UnboundedReceiver<u32>,
+    pending_plis: Arc<Mutex<HashSet<u32>>>,
 }
 
 impl VideoDecodeWorker {
@@ -30,14 +30,15 @@ impl VideoDecodeWorker {
         let (cmd_tx, cmd_rx) = std_mpsc::sync_channel(DECODE_QUEUE_CAPACITY);
         let pending_removals = Arc::new(Mutex::new(Vec::new()));
         let removals_bg = Arc::clone(&pending_removals);
-        let (pli_tx, pli_rx) = mpsc::unbounded_channel();
+        let pending_plis = Arc::new(Mutex::new(HashSet::new()));
+        let plis_bg = Arc::clone(&pending_plis);
         tokio::task::spawn_blocking(move || {
-            run_worker_loop(&cmd_rx, &removals_bg, &event_tx, &pli_tx);
+            run_worker_loop(&cmd_rx, &removals_bg, &plis_bg, &event_tx);
         });
         Self {
             cmd_tx,
             pending_removals,
-            pli_rx,
+            pending_plis,
         }
     }
 
@@ -53,44 +54,59 @@ impl VideoDecodeWorker {
     /// Queues into a dedicated removal list so evictions are never lost when the bounded frame
     /// queue is full (preventing decoder slot leaks up to [`MAX_VIDEO_TRACKS`]).
     pub(crate) fn remove_ssrc(&self, ssrc: u32) {
-        match self.pending_removals.lock() {
-            Ok(mut list) => list.push(ssrc),
-            Err(poisoned) => {
-                warn!("VP8 pending_removals mutex poisoned; recovering to evict SSRC");
-                poisoned.into_inner().push(ssrc);
-            }
-        }
+        lock_or_recover(&self.pending_removals, "pending_removals").push(ssrc);
     }
 
-    /// Returns the next SSRC that requested a keyframe (PLI), if any.
-    pub(crate) fn try_recv_pli(&mut self) -> Option<u32> {
-        self.pli_rx.try_recv().ok()
+    /// Drains all distinct SSRCs that requested a keyframe (PLI) since the last call.
+    pub(crate) fn drain_plis(&self) -> Vec<u32> {
+        let mut set = lock_or_recover(&self.pending_plis, "pending_plis");
+        if set.is_empty() {
+            return Vec::new();
+        }
+        set.drain().collect()
+    }
+}
+
+fn lock_or_recover<'a, T>(mutex: &'a Mutex<T>, name: &str) -> MutexGuard<'a, T> {
+    match mutex.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => {
+            warn!(mutex = name, "VP8 worker mutex poisoned; recovering");
+            poisoned.into_inner()
+        }
+    }
+}
+
+fn record_pli(pending_plis: &Mutex<HashSet<u32>>, ssrc: u32) {
+    let mut set = lock_or_recover(pending_plis, "pending_plis");
+    if set.len() < MAX_VIDEO_TRACKS {
+        set.insert(ssrc);
     }
 }
 
 fn drain_removals(
     pending_removals: &Mutex<Vec<u32>>,
+    pending_plis: &Mutex<HashSet<u32>>,
     decoders: &mut HashMap<u32, Vp8VideoTrack>,
     logged_first: &mut HashSet<u32>,
 ) {
-    let to_remove = match pending_removals.lock() {
-        Ok(mut list) => std::mem::take(&mut *list),
-        Err(poisoned) => {
-            warn!("VP8 pending_removals mutex poisoned in worker; recovering");
-            std::mem::take(&mut *poisoned.into_inner())
-        }
-    };
+    let to_remove = std::mem::take(&mut *lock_or_recover(pending_removals, "pending_removals"));
+    if to_remove.is_empty() {
+        return;
+    }
+    let mut plis = lock_or_recover(pending_plis, "pending_plis");
     for ssrc in to_remove {
         decoders.remove(&ssrc);
         logged_first.remove(&ssrc);
+        plis.remove(&ssrc);
     }
 }
 
 fn run_worker_loop(
     cmd_rx: &std_mpsc::Receiver<EncodedVideoFrame>,
     pending_removals: &Mutex<Vec<u32>>,
+    pending_plis: &Mutex<HashSet<u32>>,
     event_tx: &mpsc::Sender<VoiceEvent>,
-    pli_tx: &mpsc::UnboundedSender<u32>,
 ) {
     let mut decoders: HashMap<u32, Vp8VideoTrack> = HashMap::new();
     let mut logged_first: HashSet<u32> = HashSet::new();
@@ -99,8 +115,19 @@ fn run_worker_loop(
             debug!("voice event receiver closed; stopping VP8 decode worker");
             break;
         }
-        drain_removals(pending_removals, &mut decoders, &mut logged_first);
-        if !process_encoded_frame(&enc, &mut decoders, &mut logged_first, event_tx, pli_tx) {
+        drain_removals(
+            pending_removals,
+            pending_plis,
+            &mut decoders,
+            &mut logged_first,
+        );
+        if !process_encoded_frame(
+            &enc,
+            &mut decoders,
+            &mut logged_first,
+            event_tx,
+            pending_plis,
+        ) {
             break;
         }
     }
@@ -111,7 +138,7 @@ fn process_encoded_frame(
     decoders: &mut HashMap<u32, Vp8VideoTrack>,
     logged_first: &mut HashSet<u32>,
     event_tx: &mpsc::Sender<VoiceEvent>,
-    pli_tx: &mpsc::UnboundedSender<u32>,
+    pending_plis: &Mutex<HashSet<u32>>,
 ) -> bool {
     if !decoders.contains_key(&enc.ssrc) && decoders.len() >= MAX_VIDEO_TRACKS {
         return true;
@@ -125,15 +152,12 @@ fn process_encoded_frame(
             rgba,
         } => emit_decoded_frame(enc, (width, height, rgba), logged_first, event_tx),
         VideoTrackOutput::RequestKeyframe => {
-            warn!(
+            debug!(
                 ssrc = enc.ssrc,
                 endpoint_id = %enc.endpoint_id,
-                "VP8 decode error — requesting keyframe (PLI)"
+                "VP8 decode error — queuing keyframe request (PLI)"
             );
-            if let Err(err) = pli_tx.send(enc.ssrc) {
-                debug!(ssrc = enc.ssrc, error = %err, "PLI channel closed; stopping VP8 worker");
-                return false;
-            }
+            record_pli(pending_plis, enc.ssrc);
             true
         }
         VideoTrackOutput::None => true,
@@ -171,5 +195,54 @@ fn emit_decoded_frame(
             debug!("voice event receiver closed; stopping VP8 decode worker");
             false
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        collections::{HashMap, HashSet},
+        sync::Mutex,
+    };
+
+    use super::{MAX_VIDEO_TRACKS, drain_removals, record_pli};
+
+    #[test]
+    fn coalesces_duplicate_plis_and_bounds_by_max_video_tracks() {
+        let pending_plis = Mutex::new(HashSet::new());
+
+        for _ in 0..100 {
+            record_pli(&pending_plis, 42);
+        }
+        assert_eq!(pending_plis.lock().map(|s| s.len()).ok(), Some(1));
+
+        for ssrc in 0..u32::try_from(MAX_VIDEO_TRACKS + 10).unwrap_or(u32::MAX) {
+            record_pli(&pending_plis, ssrc + 100);
+        }
+        assert_eq!(
+            pending_plis.lock().map(|s| s.len()).ok(),
+            Some(MAX_VIDEO_TRACKS)
+        );
+    }
+
+    #[test]
+    fn drain_removals_clears_pending_pli_for_evicted_ssrc() {
+        let pending_removals = Mutex::new(vec![42]);
+        let pending_plis = Mutex::new(HashSet::from([42, 99]));
+        let mut decoders = HashMap::new();
+        let mut logged_first = HashSet::from([42]);
+
+        drain_removals(
+            &pending_removals,
+            &pending_plis,
+            &mut decoders,
+            &mut logged_first,
+        );
+
+        assert!(!logged_first.contains(&42));
+        assert_eq!(
+            pending_plis.lock().map(|s| s.clone()).ok(),
+            Some(HashSet::from([99]))
+        );
     }
 }

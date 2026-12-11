@@ -6,14 +6,10 @@ mod video;
 use std::{cell::Cell, collections::HashMap};
 
 use kerm_meet_media::{AudioDeviceStatus, AudioLevelSnapshot, CameraDeviceStatus, VoiceState};
-use kerm_meet_rt::{
-    ConnectionState, ExtDiscoService, JingleOffer, MediaFlags, Participant, RoomMessage,
-};
-#[cfg(test)]
-use kerm_tui::ComposerStyle;
+use kerm_meet_rt::{ConnectionState, ExtDiscoService, MediaFlags, Participant, RoomMessage};
 use kerm_tui::{
-    CompletionVisibility, GraphicsProtocol, InputHistory, SlashCompletion, Theme, ThemePickerState,
-    ThemePreset,
+    CompletionVisibility, ComposerStyle, GraphicsProtocol, InputHistory, SlashCompletion, Theme,
+    ThemePickerState, ThemePreset,
 };
 use ratatui_textarea::TextArea;
 
@@ -83,7 +79,7 @@ pub(crate) struct AppState {
     pub(crate) completion_visibility: CompletionVisibility,
     pub(crate) chat_scroll_offset: u16,
     pub(crate) unread_below: usize,
-    pub(crate) jingle_offer: Option<JingleOffer>,
+    pub(crate) active_jingle_sid: Option<String>,
     pub(crate) extdisco: Vec<ExtDiscoService>,
     pub(crate) voice_state: VoiceState,
     pub(crate) audio_status: Option<AudioDeviceStatus>,
@@ -111,7 +107,8 @@ impl AppState {
         let theme = Theme::resolve(preset, Theme::env_no_color());
         let graphics_protocol = GraphicsProtocol::detect(theme.monochrome);
         let placeholder = Self::composer_placeholder();
-        let composer = kerm_tui::new_composer_textarea(&theme, &placeholder, false);
+        let composer =
+            kerm_tui::new_composer_textarea(ComposerStyle::new(&theme, &placeholder, false));
         Self {
             screen: Screen::Lobby,
             overlay: Overlay::None,
@@ -138,7 +135,7 @@ impl AppState {
             completion_visibility: CompletionVisibility::Visible,
             chat_scroll_offset: 0,
             unread_below: 0,
-            jingle_offer: None,
+            active_jingle_sid: None,
             extdisco: Vec::new(),
             voice_state: VoiceState::Idle,
             audio_status: None,
@@ -193,13 +190,8 @@ impl AppState {
         self.theme_preset = preset;
         self.theme = Theme::resolve(preset, self.theme.monochrome);
         let placeholder = Self::composer_placeholder();
-        let focused = self.is_composer_focused();
-        kerm_tui::configure_composer_textarea(
-            &mut self.composer,
-            &self.theme,
-            &placeholder,
-            focused,
-        );
+        let style = ComposerStyle::new(&self.theme, &placeholder, self.is_composer_focused());
+        kerm_tui::configure_composer_textarea(&mut self.composer, style);
     }
 
     /// Opens the interactive `/theme` live-preview picker modal.
@@ -217,8 +209,8 @@ impl AppState {
     /// Replaces the composer with a fresh empty [`TextArea`].
     pub(crate) fn clear_composer(&mut self) {
         let placeholder = Self::composer_placeholder();
-        self.composer =
-            kerm_tui::new_composer_textarea(&self.theme, &placeholder, self.is_composer_focused());
+        let style = ComposerStyle::new(&self.theme, &placeholder, self.is_composer_focused());
+        self.composer = kerm_tui::new_composer_textarea(style);
         self.completion_visibility = CompletionVisibility::Visible;
     }
 
@@ -226,11 +218,7 @@ impl AppState {
     #[cfg(test)]
     pub(crate) fn replace_composer_text(&mut self, text: &str) {
         let placeholder = Self::composer_placeholder();
-        let style = ComposerStyle {
-            theme: &self.theme,
-            placeholder: &placeholder,
-            focused: self.is_composer_focused(),
-        };
+        let style = ComposerStyle::new(&self.theme, &placeholder, self.is_composer_focused());
         kerm_tui::replace_composer_text(&mut self.composer, style, text, false);
     }
 
@@ -294,12 +282,10 @@ impl AppState {
         self.participants.retain(|p| p.endpoint_id != endpoint_id);
     }
 
-    /// Returns `true` when `sid` matches the currently active Jingle offer.
+    /// Returns `true` when `sid` matches the currently active Jingle session.
     #[must_use]
     pub(crate) fn is_active_jingle_sid(&self, sid: &str) -> bool {
-        self.jingle_offer
-            .as_ref()
-            .is_some_and(|offer| offer.sid == sid)
+        self.active_jingle_sid.as_deref() == Some(sid)
     }
 
     /// Updates local audio mute state and zeroes the local level meter when muted.
@@ -334,7 +320,7 @@ impl AppState {
         self.clear_composer();
         self.input_history.reset_navigation();
         self.scroll_chat_to_bottom();
-        self.jingle_offer = None;
+        self.active_jingle_sid = None;
         self.extdisco.clear();
         self.voice_state = VoiceState::Idle;
         self.audio_status = None;

@@ -292,7 +292,7 @@ async fn handle_camera_event(event: CameraTxEvent, ctx: &mut LoopCtx<'_>) -> boo
 
 async fn drain_peer_outputs(ctx: &mut LoopCtx<'_>) -> Instant {
     let now = Instant::now();
-    while let Some(ssrc) = ctx.video_worker.try_recv_pli() {
+    for ssrc in ctx.video_worker.drain_plis() {
         ctx.peer.request_video_keyframe(ssrc, now);
     }
     let relay_addr = ctx.turn_relay.as_ref().map(TurnRelay::relayed_addr);

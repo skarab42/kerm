@@ -12,7 +12,7 @@ use ratatui_textarea::{CursorMove, TextArea};
 
 mod line_edit;
 
-pub use line_edit::{apply_composer_paste, apply_line_key, apply_line_paste, delete_prev_word};
+pub use line_edit::{apply_composer_paste, apply_line_key, apply_line_paste};
 
 use super::completion::active_ghost_completion;
 use crate::{
@@ -77,24 +77,19 @@ pub fn set_composer_cursor(textarea: &mut TextArea<'_>, theme: &Theme, focused: 
 }
 
 /// Applies theme colors, placeholder text, and focus-aware cursor styling to a composer [`TextArea`].
-pub fn configure_composer_textarea(
-    textarea: &mut TextArea<'_>,
-    theme: &Theme,
-    placeholder: &str,
-    focused: bool,
-) {
-    textarea.set_placeholder_text(placeholder);
-    textarea.set_placeholder_style(Style::default().fg(theme.text_muted));
+pub fn configure_composer_textarea(textarea: &mut TextArea<'_>, style: ComposerStyle<'_>) {
+    textarea.set_placeholder_text(style.placeholder);
+    textarea.set_placeholder_style(Style::default().fg(style.theme.text_muted));
     textarea.set_cursor_line_style(Style::default());
-    textarea.set_style(Style::default().fg(theme.text));
-    set_composer_cursor(textarea, theme, focused);
+    textarea.set_style(Style::default().fg(style.theme.text));
+    set_composer_cursor(textarea, style.theme, style.focused);
 }
 
 /// Creates a new [`TextArea`] preconfigured with theme colors, placeholder text, and cursor style.
 #[must_use]
-pub fn new_composer_textarea(theme: &Theme, placeholder: &str, focused: bool) -> TextArea<'static> {
+pub fn new_composer_textarea(style: ComposerStyle<'_>) -> TextArea<'static> {
     let mut textarea = TextArea::default();
-    configure_composer_textarea(&mut textarea, theme, placeholder, focused);
+    configure_composer_textarea(&mut textarea, style);
     textarea
 }
 
@@ -108,7 +103,7 @@ pub fn replace_composer_text(
     text: &str,
     cursor_at_start: bool,
 ) {
-    let mut fresh = new_composer_textarea(style.theme, style.placeholder, style.focused);
+    let mut fresh = new_composer_textarea(style);
     fresh.insert_str(text);
     if cursor_at_start {
         fresh.move_cursor(CursorMove::Top);
@@ -132,7 +127,7 @@ pub const fn is_composer_newline_key(key: KeyEvent) -> bool {
 
 /// Cycles slash-command completions forward (`direction >= 0`) or backward (`direction < 0`)
 /// and replaces the composer text on match.
-pub fn try_autocomplete_slash(
+fn try_autocomplete_slash(
     textarea: &mut TextArea<'static>,
     history: &mut InputHistory,
     style: ComposerStyle<'_>,
@@ -155,7 +150,7 @@ pub fn try_autocomplete_slash(
 
 /// Handles `Tab` (`reverse = false`) or `BackTab` (`reverse = true`) slash completion.
 ///
-/// Ignores `BackTab` while completions are dismissed, delegates to [`try_autocomplete_slash`],
+/// Ignores `BackTab` while completions are dismissed, cycles slash-command completions,
 /// and restores [`CompletionVisibility::Visible`] when a completion is applied.
 pub fn handle_composer_tab_key(
     ctx: &mut ComposerContext<'_, '_>,
@@ -176,7 +171,7 @@ pub fn handle_composer_tab_key(
 
 /// Accepts the active inline ghost-text completion if visible and eligible, replacing the
 /// composer text and resetting history navigation.
-pub fn try_accept_ghost_completion(
+fn try_accept_ghost_completion(
     textarea: &mut TextArea<'static>,
     history: &mut InputHistory,
     style: ComposerStyle<'_>,
@@ -198,7 +193,7 @@ pub fn try_accept_ghost_completion(
 
 /// Navigates composer input history on unmodified `Up` (top row) and `Down` (bottom row while
 /// browsing), replacing the composer text with the recalled entry.
-pub fn try_navigate_history(
+fn try_navigate_history(
     textarea: &mut TextArea<'static>,
     history: &mut InputHistory,
     style: ComposerStyle<'_>,

@@ -355,7 +355,7 @@ fn jingle_terminate_and_source_updates_require_matching_sid() {
     let start_effects = send_meet(&mut state, MeetEvent::JingleOfferReceived(offer));
     assert!(matches!(
         start_effects.as_slice(),
-        [Effect::StartVoice { .. }]
+        [Effect::StartVoice { config, .. }] if config.offer.sid == "sid-active"
     ));
 
     let wrong_add = send_meet(
@@ -375,7 +375,7 @@ fn jingle_terminate_and_source_updates_require_matching_sid() {
     );
     assert_eq!(wrong_term, Vec::new());
     assert_eq!(state.voice_state, VoiceState::Connecting);
-    assert!(state.jingle_offer.is_some());
+    assert_eq!(state.active_jingle_sid.as_deref(), Some("sid-active"));
 
     let valid_term = send_meet(
         &mut state,
@@ -385,7 +385,7 @@ fn jingle_terminate_and_source_updates_require_matching_sid() {
     );
     assert_eq!(valid_term, vec![Effect::StopVoice]);
     assert_eq!(state.voice_state, VoiceState::Disconnected);
-    assert!(state.jingle_offer.is_none());
+    assert!(state.active_jingle_sid.is_none());
 }
 
 fn send_meet(state: &mut AppState, event: MeetEvent) -> Vec<Effect> {
@@ -1436,7 +1436,7 @@ fn populated_active_room_state() -> AppState {
     state.replace_composer_text("draft message");
     state.chat_scroll_offset = 4;
     state.unread_below = 3;
-    state.jingle_offer = Some(sample_jingle_offer("sid-old"));
+    state.active_jingle_sid = Some("sid-old".to_owned());
     state.voice_state = VoiceState::Connected { relayed: false };
     state.camera_status = CameraDeviceStatus::Active {
         name: "USB Cam".to_owned(),
@@ -1490,7 +1490,7 @@ fn join_requested_from_active_room_resets_all_room_and_voice_state() {
     assert!(state.participants.is_empty() && state.messages.is_empty());
     assert_eq!(state.composer_text(), "");
     assert_eq!((state.chat_scroll_offset, state.unread_below), (0, 0));
-    assert!(state.jingle_offer.is_none() && state.extdisco.is_empty());
+    assert!(state.active_jingle_sid.is_none() && state.extdisco.is_empty());
     assert_eq!(state.voice_state, VoiceState::Idle);
     assert_eq!(state.camera_status, CameraDeviceStatus::Idle);
     assert_eq!(state.audio_levels.local_level.to_bits(), 0.0_f32.to_bits());
@@ -1695,4 +1695,211 @@ fn room_composer_paste_preserves_newlines_and_strips_ansi_csi() {
         Action::Paste("\x1b[31mstandup-room\x1b[0m".to_owned()),
     );
     assert_eq!(lobby.room_input, "standup-room");
+}
+
+#[test]
+fn failed_and_aborted_joins_do_not_record_recent_rooms() {
+    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    state.room_input = "standup-dev".to_owned();
+
+    // Starting a join emits only Connect — never RecordRecentRoom.
+    let connect_fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert!(matches!(connect_fx.as_slice(), [Effect::Connect { .. }]));
+    assert_eq!(state.recent_rooms, Vec::<String>::new());
+
+    // A failed join (error + disconnect) neither records nor persists the room.
+    assert_eq!(
+        send_meet(&mut state, MeetEvent::Error("connect failed".to_owned())),
+        Vec::new()
+    );
+    assert_eq!(
+        send_meet(
+            &mut state,
+            MeetEvent::ConnectionChanged(ConnectionState::Disconnected),
+        ),
+        Vec::new()
+    );
+    assert_eq!(state.recent_rooms, Vec::<String>::new());
+
+    // Aborting the room join leaves recent_rooms untouched and fences stale JoinedRoom events.
+    let aborted_gen = state.session_generation;
+    let leave_fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('l'), KeyModifiers::NONE)),
+    );
+    assert_eq!(leave_fx, vec![Effect::DisconnectSession]);
+    assert_eq!(
+        reduce(
+            &mut state,
+            Action::Meet {
+                generation: aborted_gen,
+                event: MeetEvent::JoinedRoom {
+                    room: "standup-dev".to_owned(),
+                    local_endpoint_id: "ep-stale".to_owned(),
+                },
+            },
+        ),
+        Vec::new()
+    );
+    assert_eq!(state.recent_rooms, Vec::<String>::new());
+}
+
+#[test]
+fn joined_room_updates_recent_rooms_and_emits_record_recent_room() {
+    let mut state = AppState::new(ThemePreset::Charm, "  Alice  ".to_owned(), Vec::new());
+    state.room_input = "standup-dev".to_owned();
+
+    let connect_fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert!(matches!(connect_fx.as_slice(), [Effect::Connect { .. }]));
+
+    let joined_fx = send_meet(
+        &mut state,
+        MeetEvent::JoinedRoom {
+            room: "standup-dev".to_owned(),
+            local_endpoint_id: "ep-live".to_owned(),
+        },
+    );
+    assert_eq!(state.recent_rooms, vec!["standup-dev"]);
+    assert_eq!(state.active_room.as_deref(), Some("standup-dev"));
+    assert_eq!(
+        joined_fx,
+        vec![Effect::RecordRecentRoom {
+            room: "standup-dev".to_owned(),
+            nick: "Alice".to_owned(),
+        }]
+    );
+}
+
+#[test]
+fn audio_picker_confirm_on_empty_device_lists_preserves_preferences_and_stays_open() {
+    use kerm_meet_media::AudioDevices;
+
+    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    state.screen = Screen::Room;
+    state.session_generation = 5;
+    state.preferred_input = Some("Saved Mic".to_owned());
+    state.preferred_output = Some("Saved Headphones".to_owned());
+
+    let _ = reduce(
+        &mut state,
+        Action::AudioDevicesLoaded {
+            generation: 5,
+            devices: AudioDevices::default(),
+        },
+    );
+    assert!(matches!(state.overlay, Overlay::AudioPicker(_)));
+
+    let effects = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert_eq!(effects, Vec::new());
+    assert!(matches!(state.overlay, Overlay::AudioPicker(_)));
+    assert_eq!(state.preferred_input.as_deref(), Some("Saved Mic"));
+    assert_eq!(state.preferred_output.as_deref(), Some("Saved Headphones"));
+
+    let esc_effects = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+    );
+    assert_eq!(esc_effects, Vec::new());
+    assert_eq!(state.overlay, Overlay::None);
+    assert_eq!(state.preferred_input.as_deref(), Some("Saved Mic"));
+    assert_eq!(state.preferred_output.as_deref(), Some("Saved Headphones"));
+}
+
+#[test]
+fn audio_picker_confirm_with_empty_inputs_preserves_saved_input_preference() {
+    use kerm_meet_media::{AudioDeviceInfo, AudioDevices, VoiceCommand};
+
+    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    state.screen = Screen::Room;
+    state.session_generation = 5;
+    state.preferred_input = Some("USB Mic".to_owned());
+    state.preferred_output = Some("Old Headphones".to_owned());
+
+    let _ = reduce(
+        &mut state,
+        Action::AudioDevicesLoaded {
+            generation: 5,
+            devices: AudioDevices {
+                inputs: Vec::new(),
+                outputs: vec![AudioDeviceInfo {
+                    name: "Speakers".to_owned(),
+                    is_default: true,
+                }],
+            },
+        },
+    );
+    let effects = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.overlay, Overlay::None);
+    assert_eq!(state.preferred_input.as_deref(), Some("USB Mic"));
+    assert_eq!(state.preferred_output.as_deref(), Some("Speakers"));
+    assert_eq!(
+        effects,
+        vec![
+            Effect::SendVoiceCommand(VoiceCommand::SelectDevices {
+                input: Some("USB Mic".to_owned()),
+                output: Some("Speakers".to_owned()),
+            }),
+            Effect::SaveAudioDevices {
+                input: Some("USB Mic".to_owned()),
+                output: Some("Speakers".to_owned()),
+            },
+        ]
+    );
+}
+
+#[test]
+fn audio_picker_confirm_with_empty_outputs_preserves_saved_output_preference() {
+    use kerm_meet_media::{AudioDeviceInfo, AudioDevices, VoiceCommand};
+
+    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    state.screen = Screen::Room;
+    state.session_generation = 5;
+    state.preferred_input = Some("USB Mic".to_owned());
+    state.preferred_output = Some("Speakers".to_owned());
+
+    let _ = reduce(
+        &mut state,
+        Action::AudioDevicesLoaded {
+            generation: 5,
+            devices: AudioDevices {
+                inputs: vec![AudioDeviceInfo {
+                    name: "Studio Mic".to_owned(),
+                    is_default: true,
+                }],
+                outputs: Vec::new(),
+            },
+        },
+    );
+    let effects = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.overlay, Overlay::None);
+    assert_eq!(state.preferred_input.as_deref(), Some("Studio Mic"));
+    assert_eq!(state.preferred_output.as_deref(), Some("Speakers"));
+    assert_eq!(
+        effects,
+        vec![
+            Effect::SendVoiceCommand(VoiceCommand::SelectDevices {
+                input: Some("Studio Mic".to_owned()),
+                output: Some("Speakers".to_owned()),
+            }),
+            Effect::SaveAudioDevices {
+                input: Some("Studio Mic".to_owned()),
+                output: Some("Speakers".to_owned()),
+            },
+        ]
+    );
 }

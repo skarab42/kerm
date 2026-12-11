@@ -4,8 +4,8 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use uuid::Uuid;
 
 use super::{
-    Effect, ThreadReplyParams,
-    commands::{attach_local_path, submit_post_edit},
+    Effect, PostEffect, ThreadReplyParams,
+    commands::{attach_local_path, clipboard_read_effect, submit_post_edit},
 };
 use crate::{
     attachments::parse_dropped_file_path,
@@ -21,7 +21,7 @@ pub(super) fn handle_thread_composer_key(state: &mut AppState, key: KeyEvent) ->
             Vec::new()
         }
         KeyCode::Char('v') if key.modifiers == KeyModifiers::CONTROL => {
-            vec![Effect::ReadClipboardImage { in_thread: true }]
+            clipboard_read_effect(state, true)
         }
         _ if kerm_tui::is_composer_newline_key(key) => {
             insert_thread_newline(state);
@@ -115,22 +115,24 @@ fn submit_thread_composer(state: &mut AppState) -> Vec<Effect> {
         .map_or_default(|t| std::mem::take(&mut t.pending_attachments));
     state.clear_thread_composer();
     vec![if attachments.is_empty() {
-        Effect::SendThreadReply(ThreadReplyParams {
+        Effect::Post(PostEffect::SendThreadReply(ThreadReplyParams {
             generation,
             subdomain,
             channel_id,
             root_post_id,
             message,
-        })
+        }))
     } else {
-        Effect::SendMessageWithAttachments(SendAttachmentsParams {
-            generation,
-            subdomain,
-            channel_id,
-            root_post_id: Some(root_post_id),
-            message,
-            attachments,
-        })
+        Effect::Post(PostEffect::SendMessageWithAttachments(
+            SendAttachmentsParams {
+                generation,
+                subdomain,
+                channel_id,
+                root_post_id: Some(root_post_id),
+                message,
+                attachments,
+            },
+        ))
     }]
 }
 

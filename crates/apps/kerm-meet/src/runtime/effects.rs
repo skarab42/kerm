@@ -7,8 +7,8 @@ use tracing::warn;
 use super::{
     RuntimeContext,
     devices::{
-        save_audio_devices, save_camera_device, save_theme_preset, spawn_camera_enumeration,
-        spawn_device_enumeration,
+        save_audio_devices, save_camera_device, save_recent_room, save_theme_preset,
+        spawn_camera_enumeration, spawn_device_enumeration,
     },
     handles::{
         disconnect_gracefully, spawn_session_handle, spawn_voice_handle, stop_voice_gracefully,
@@ -40,53 +40,25 @@ async fn dispatch_one_effect(ctx: &mut RuntimeContext, effect: Effect) {
         } => start_meet_session(ctx, generation, room, nick).await,
         Effect::SendMeetCommand(cmd) => send_meet_cmd(ctx, cmd),
         Effect::DisconnectSession => shutdown_sessions(ctx).await,
-        Effect::StartVoice {
-            generation,
-            offer,
-            extdisco,
-            input,
-            output,
-            camera,
-            initial_muted,
-            initial_video_muted,
-            initial_video_constraints,
-        } => {
-            start_voice_session(
-                ctx,
-                generation,
-                VoiceSessionConfig {
-                    offer,
-                    extdisco,
-                    input_device: input,
-                    output_device: output,
-                    camera_device: camera,
-                    initial_muted,
-                    initial_video_muted,
-                    initial_video_constraints,
-                },
-            )
-            .await;
+        Effect::StartVoice { generation, config } => {
+            start_voice_session(ctx, generation, *config).await;
         }
         Effect::SendVoiceCommand(cmd) => send_voice_cmd(ctx, cmd),
         Effect::StopVoice => stop_active_voice(ctx).await,
-        other => dispatch_device_or_config_effect(ctx, other),
-    }
-}
-
-fn dispatch_device_or_config_effect(ctx: &mut RuntimeContext, effect: Effect) {
-    match effect {
         Effect::LoadAudioDevices { generation } => {
             spawn_device_enumeration(generation, ctx.tx.clone());
         }
         Effect::LoadCameraDevices { generation } => {
             spawn_camera_enumeration(generation, ctx.tx.clone());
         }
+        Effect::RecordRecentRoom { room, nick } => {
+            save_recent_room(&ctx.store, &mut ctx.config, &room, nick);
+        }
         Effect::SaveAudioDevices { input, output } => {
             save_audio_devices(&ctx.store, &mut ctx.config, input, output);
         }
         Effect::SaveCameraDevice(camera) => save_camera_device(&ctx.store, &mut ctx.config, camera),
         Effect::SaveTheme(preset) => save_theme_preset(&ctx.store, &mut ctx.config, preset),
-        _ => {}
     }
 }
 
@@ -130,10 +102,6 @@ async fn start_meet_session(
     nick: DisplayName,
 ) {
     shutdown_sessions(ctx).await;
-    nick.as_str().clone_into(&mut ctx.config.nick);
-    if let Err(err) = ctx.store.record_recent_room(&mut ctx.config, room.as_str()) {
-        warn!(error = %err, "failed to persist recent room");
-    }
 
     let session_cfg = MeetSessionConfig::production(room, nick);
     ctx.active_session = Some(spawn_session_handle(

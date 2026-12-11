@@ -22,7 +22,7 @@ use crate::state::{AppState, Overlay};
 const AUTHOR_GROUP_WINDOW_MS: i64 = 5 * 60 * 1000;
 
 /// Renders the room view into `area` using the shared `kerm-tui` shell.
-pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &mut AppState) {
+pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let shell = render_app_shell(frame, area, &state.theme);
     let mut regions = state.layout.get();
     regions.sidebar = shell.sidebar;
@@ -43,7 +43,7 @@ struct WorkspaceAreas {
     composer: Rect,
 }
 
-fn render_workspace(frame: &mut Frame<'_>, area: Rect, state: &mut AppState) {
+fn render_workspace(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let composer_height = composer_height(&state.composer);
     let active_video = state.active_video_source();
 
@@ -58,8 +58,8 @@ fn render_workspace(frame: &mut Frame<'_>, area: Rect, state: &mut AppState) {
         super::room_video::render(frame, stage_area, state, source);
         render_horizontal_divider(frame, div_area, &state.theme, false);
     }
-    render_chat_stream(frame, areas.chat, state);
-    render_room_header(frame, areas.header, state);
+    let effective_scroll = render_chat_stream(frame, areas.chat, state);
+    render_room_header(frame, areas.header, state, effective_scroll);
     render_transient_overlays(frame, areas.chat, areas.slot, state);
     render_horizontal_divider(
         frame,
@@ -118,7 +118,7 @@ fn split_workspace(area: Rect, composer_height: u16, has_video: bool) -> Workspa
     }
 }
 
-fn render_room_header(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
+fn render_room_header(frame: &mut Frame<'_>, area: Rect, state: &AppState, effective_scroll: u16) {
     let rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Length(1), Constraint::Length(1)])
@@ -130,7 +130,7 @@ fn render_room_header(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         .as_deref()
         .map_or_else(|| "…".to_owned(), sanitize_terminal_text);
     let jingle_info = format_jingle_info(state);
-    let scroll_badge = format_scroll_badge(state);
+    let scroll_badge = format_scroll_badge(effective_scroll, state.unread_below);
 
     let left = format!("  # {room_name}");
     let reserved = Span::raw(&left).width() + Span::raw(&scroll_badge).width() + 5;
@@ -178,22 +178,21 @@ fn format_jingle_info(state: &AppState) -> String {
     }
 }
 
-fn format_scroll_badge(state: &AppState) -> String {
-    if state.chat_scroll_offset == 0 {
+fn format_scroll_badge(effective_scroll: u16, unread_below: usize) -> String {
+    if effective_scroll == 0 {
         String::new()
-    } else if state.unread_below > 0 {
-        format!("  ↓ {}", state.unread_below)
+    } else if unread_below > 0 {
+        format!("  ↓ {unread_below}")
     } else {
         "  ↓".to_owned()
     }
 }
 
-fn render_chat_stream(frame: &mut Frame<'_>, area: Rect, state: &mut AppState) {
+fn render_chat_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState) -> u16 {
     if state.messages.is_empty() {
         let mut regions = state.layout.get();
         regions.chat_max_scroll = 0;
         state.layout.set(regions);
-        state.scroll_chat_to_bottom();
 
         let empty = Paragraph::new(vec![
             Line::raw(""),
@@ -203,7 +202,7 @@ fn render_chat_stream(frame: &mut Frame<'_>, area: Rect, state: &mut AppState) {
             )),
         ]);
         frame.render_widget(empty, area);
-        return;
+        return 0;
     }
 
     let lines = build_grouped_chat_lines(state);
@@ -215,10 +214,10 @@ fn render_chat_stream(frame: &mut Frame<'_>, area: Rect, state: &mut AppState) {
     regions.chat_max_scroll = max_scroll;
     state.layout.set(regions);
 
-    state.clamp_chat_scroll(max_scroll);
-
-    let scroll_y = max_scroll.saturating_sub(state.chat_scroll_offset);
+    let effective_scroll = state.chat_scroll_offset.min(max_scroll);
+    let scroll_y = max_scroll.saturating_sub(effective_scroll);
     frame.render_widget(para.scroll((scroll_y, 0)), area);
+    effective_scroll
 }
 
 fn build_grouped_chat_lines(state: &AppState) -> Vec<Line<'static>> {

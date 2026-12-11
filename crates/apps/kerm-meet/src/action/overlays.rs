@@ -68,21 +68,36 @@ fn handle_audio_picker_key(
         ListPickerAction::Cancel => return Vec::new(),
         ListPickerAction::Move(delta) => move_audio_selection(&mut picker, delta),
         ListPickerAction::Confirm => {
-            let (input, output) = picker.selected_names();
-            state.preferred_input.clone_from(&input);
-            state.preferred_output.clone_from(&output);
-            return vec![
-                Effect::SendVoiceCommand(VoiceCommand::SelectDevices {
-                    input: input.clone(),
-                    output: output.clone(),
-                }),
-                Effect::SaveAudioDevices { input, output },
-            ];
+            if let Some(effects) = confirm_audio_picker(state, &picker) {
+                return effects;
+            }
         }
         ListPickerAction::QueryChanged | ListPickerAction::Unhandled => {}
     }
     state.overlay = Overlay::AudioPicker(picker);
     Vec::new()
+}
+
+fn confirm_audio_picker(state: &mut AppState, picker: &AudioPickerState) -> Option<Vec<Effect>> {
+    let (selected_input, selected_output) = picker.selected_names();
+    if selected_input.is_none() && selected_output.is_none() {
+        return None;
+    }
+    if let Some(name) = selected_input {
+        state.preferred_input = Some(name);
+    }
+    if let Some(name) = selected_output {
+        state.preferred_output = Some(name);
+    }
+    let input = state.preferred_input.clone();
+    let output = state.preferred_output.clone();
+    Some(vec![
+        Effect::SendVoiceCommand(VoiceCommand::SelectDevices {
+            input: input.clone(),
+            output: output.clone(),
+        }),
+        Effect::SaveAudioDevices { input, output },
+    ])
 }
 
 pub(super) fn apply_theme_picker(state: &mut AppState, preset: ThemePreset) -> Vec<Effect> {

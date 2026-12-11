@@ -1,10 +1,12 @@
 //! Pure Sans-IO `str0m` `WebRTC` voice peer: Opus RTP encode/decode, SSRC mapping, and VU metering.
 
+mod colibri;
 mod rtp;
+#[cfg(test)]
+mod tests;
 mod video;
 
 use std::{
-    collections::HashMap,
     net::SocketAddr,
     time::{Duration, Instant},
 };
@@ -12,45 +14,30 @@ use std::{
 use kerm_meet_rt::{JingleAnswer, JingleOffer};
 use str0m::{
     Candidate, Event, IceConnectionState, Input, Output, Rtc, RtcConfig,
-    channel::ChannelConfig,
-    media::{MediaKind, Mid, Pt},
+    media::{MediaKind, Mid},
     net::{Protocol, Receive},
 };
 
 #[cfg(test)]
 pub(crate) use self::video::DEFAULT_VIDEO_TS_STEP;
-use self::video::{ColibriChannel, VideoTxState};
+use self::{colibri::ColibriSctpState, rtp::AudioState, video::VideoState};
 use crate::{
-    codec::{OpusDecoder, OpusEncoder, decay_vu},
     colibri::VideoConstraints,
     error::MeetMediaError,
     jingle_sdp::{jingle_offer_to_sdp, sdp_answer_to_jingle},
     types::{AudioLevelSnapshot, VoiceState},
-    video::{EncodedVideoFrame, Vp8RtpTrack},
+    video::EncodedVideoFrame,
 };
 
-/// Pure Sans-IO `WebRTC` audio session wrapping `str0m::Rtc`, Opus codec, and per-peer VU state.
+/// Pure Sans-IO `WebRTC` audio/video session wrapping `str0m::Rtc`, Opus/VP8 state, and Colibri SCTP.
 pub struct VoicePeer {
     rtc: Rtc,
-    audio_mid: Option<Mid>,
-    video_mid: Option<Mid>,
-    opus_pt: Option<Pt>,
-    tx_seq_no: u64,
-    rtp_timestamp: u32,
-    video_tx: VideoTxState,
-    encoder: OpusEncoder,
-    decoders: HashMap<u32, OpusDecoder>,
-    ssrc_to_endpoint: HashMap<u32, String>,
-    video_ssrc_to_endpoint: HashMap<u32, String>,
-    video_tracks: HashMap<u32, Vp8RtpTrack>,
-    remote_levels: HashMap<String, f32>,
-    local_level: f32,
-    muted: bool,
+    audio: AudioState,
+    video: VideoState,
+    colibri: ColibriSctpState,
     connected: bool,
     relayed: bool,
     relay_addr: Option<SocketAddr>,
-    colibri_channel: ColibriChannel,
-    video_constraints: VideoConstraints,
     last_now: Instant,
 }
 
@@ -59,8 +46,9 @@ impl std::fmt::Debug for VoicePeer {
         f.debug_struct("VoicePeer")
             .field("connected", &self.connected)
             .field("relayed", &self.relayed)
-            .field("muted", &self.muted)
-            .field("audio_mid", &self.audio_mid)
+            .field("muted", &self.audio.muted)
+            .field("audio_mid", &self.audio.mid)
+            .field("video_mid", &self.video.mid)
             .finish_non_exhaustive()
     }
 }
@@ -139,10 +127,9 @@ impl VoicePeer {
         peer.relay_addr = relay_addr;
         peer.last_now = now;
         if offer.has_sctp() {
-            peer.colibri_channel = ColibriChannel::PendingOpen;
+            peer.colibri.mark_pending_open();
         }
         peer.register_offer_sources(offer);
-        peer.register_offer_video_sources(offer);
         Ok((peer, jingle_answer))
     }
 
@@ -157,50 +144,32 @@ impl VoicePeer {
     ) -> Result<Self, MeetMediaError> {
         let mut peer = Self {
             rtc,
-            audio_mid,
-            video_mid: None,
-            opus_pt: None,
-            tx_seq_no: 0,
-            rtp_timestamp: 0,
-            video_tx: VideoTxState::default(),
-            encoder: OpusEncoder::new_voip()?,
-            decoders: HashMap::new(),
-            ssrc_to_endpoint: HashMap::new(),
-            video_ssrc_to_endpoint: HashMap::new(),
-            video_tracks: HashMap::new(),
-            remote_levels: HashMap::new(),
-            local_level: 0.0,
-            muted: initial_muted,
+            audio: AudioState::new(audio_mid, initial_muted)?,
+            video: VideoState::default(),
+            colibri: ColibriSctpState::default(),
             connected: false,
             relayed: false,
             relay_addr: None,
-            colibri_channel: ColibriChannel::Disabled,
-            video_constraints: VideoConstraints::default(),
             last_now: Instant::now(),
         };
-        peer.refresh_audio_track();
+        peer.refresh_track(MediaKind::Audio);
         Ok(peer)
-    }
-
-    /// Marks SCTP as offered so `VoicePeer` opens `"JVB data channel"` on connect (used in tests).
-    pub const fn enable_client_colibri_channel(&mut self) {
-        self.colibri_channel = ColibriChannel::PendingOpen;
     }
 
     /// Sets local microphone mute state.
     pub const fn set_muted(&mut self, muted: bool) {
-        self.muted = muted;
-        if muted {
-            self.local_level = 0.0;
-        }
+        self.audio.set_muted(muted);
     }
 
     /// Sets local webcam mute state (gates outbound VP8 RTP transmission).
     pub const fn set_video_muted(&mut self, muted: bool) {
-        self.video_tx.muted = muted;
-        if muted {
-            self.video_tx.last_tx_at = None;
-        }
+        self.video.set_muted(muted);
+    }
+
+    /// Updates receiver-side Colibri video constraints and sends them immediately if connected.
+    pub fn set_video_constraints(&mut self, constraints: VideoConstraints) {
+        self.colibri
+            .set_video_constraints(&mut self.rtc, constraints);
     }
 
     /// Returns `true` once ICE and DTLS-SRTP are connected.
@@ -271,15 +240,7 @@ impl VoicePeer {
 
     /// Applies gentle decay and returns the current VU-meter snapshot.
     pub fn snapshot_levels_and_decay(&mut self) -> AudioLevelSnapshot {
-        self.local_level = decay_vu(self.local_level);
-        for val in self.remote_levels.values_mut() {
-            *val = decay_vu(*val);
-        }
-        self.remote_levels.retain(|_, v| *v > 0.0);
-        AudioLevelSnapshot {
-            local_level: self.local_level,
-            remote_levels: self.remote_levels.clone(),
-        }
+        self.audio.snapshot_levels_and_decay()
     }
 
     /// Disconnects `str0m` cleanly.
@@ -291,16 +252,9 @@ impl VoicePeer {
         match event {
             Event::Connected => {
                 self.connected = true;
-                self.refresh_audio_track();
-                self.refresh_video_track();
-                if self.colibri_channel == ColibriChannel::PendingOpen {
-                    let cfg = ChannelConfig {
-                        label: "JVB data channel".to_owned(),
-                        protocol: "http://jitsi.org/protocols/colibri".to_owned(),
-                        ..Default::default()
-                    };
-                    let _ = self.rtc.direct_api().create_data_channel(cfg);
-                }
+                self.refresh_track(MediaKind::Audio);
+                self.refresh_track(MediaKind::Video);
+                self.colibri.on_connected(&mut self.rtc);
                 Some(PeerOutput::StateChanged(VoiceState::Connected {
                     relayed: self.relayed,
                 }))
@@ -309,26 +263,24 @@ impl VoicePeer {
                 self.connected = false;
                 Some(PeerOutput::StateChanged(VoiceState::Disconnected))
             }
-            Event::MediaAdded(added) if added.kind == MediaKind::Audio => {
-                self.audio_mid = Some(added.mid);
-                self.refresh_audio_track();
-                None
-            }
-            Event::MediaAdded(added) if added.kind == MediaKind::Video => {
-                self.video_mid = Some(added.mid);
-                self.refresh_video_track();
+            Event::MediaAdded(added) => {
+                match added.kind {
+                    MediaKind::Audio => self.audio.mid = Some(added.mid),
+                    MediaKind::Video => self.video.mid = Some(added.mid),
+                }
+                self.refresh_track(added.kind);
                 None
             }
             Event::KeyframeRequest(_) => Some(PeerOutput::KeyframeRequested),
             Event::ChannelOpen(cid, label) => {
-                self.handle_colibri_open(cid, &label);
+                self.colibri.on_open(&mut self.rtc, cid, &label);
                 None
             }
             Event::ChannelClose(cid) => {
-                self.handle_colibri_close(cid);
+                self.colibri.on_close(cid);
                 None
             }
-            Event::ChannelData(data) => self.handle_colibri_data(data.id, &data.data),
+            Event::ChannelData(data) => self.colibri.on_data(data.id, &data.data),
             Event::RtpPacket(packet) => self
                 .handle_rtp_packet(&packet)
                 .or_else(|| self.handle_video_rtp_packet(&packet)),

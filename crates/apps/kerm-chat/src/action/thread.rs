@@ -5,7 +5,7 @@ use kerm_chat_api::models::post::Post;
 use uuid::Uuid;
 
 use super::{
-    Effect, MarkThreadReadParams, ThreadLoadParams,
+    Effect, MarkThreadReadParams, PostEffect, QueryEffect, ThreadLoadParams,
     media::{open_selected_media, preview_selected_media, save_selected_media},
     messages_input::{
         begin_edit_selected_post, open_delete_confirm_for_selected_post,
@@ -31,14 +31,16 @@ pub(super) fn open_selected_post_thread(state: &mut AppState) -> Vec<Effect> {
     let root_post_id = post.id;
     let request_id = state.open_thread(channel_id, post);
 
-    vec![Effect::LoadPostThread(ThreadLoadParams {
-        generation,
-        subdomain,
-        channel_id,
-        root_post_id,
-        from_post: None,
-        request_id,
-    })]
+    vec![Effect::Query(QueryEffect::LoadPostThread(
+        ThreadLoadParams {
+            generation,
+            subdomain,
+            channel_id,
+            root_post_id,
+            from_post: None,
+            request_id,
+        },
+    ))]
 }
 
 /// Applies loaded thread replies and marks the thread as read up to the latest reply timestamp.
@@ -63,13 +65,15 @@ pub(super) fn handle_thread_loaded(state: &mut AppState, page: LoadedThreadPage)
     if timestamp_ms == 0 {
         return Vec::new();
     }
-    vec![Effect::MarkThreadRead(MarkThreadReadParams {
-        generation: state.workspace_generation,
-        subdomain: server.name.clone(),
-        team_id: server.effective_team_id(),
-        thread_id: root_post_id,
-        timestamp_ms,
-    })]
+    vec![Effect::Post(PostEffect::MarkThreadRead(
+        MarkThreadReadParams {
+            generation: state.workspace_generation,
+            subdomain: server.name.clone(),
+            team_id: server.effective_team_id(),
+            thread_id: root_post_id,
+            timestamp_ms,
+        },
+    ))]
 }
 
 /// Fenced failure payload for [`handle_thread_load_failed`].
@@ -125,13 +129,15 @@ pub(super) fn handle_thread_reply_sent(
     if timestamp_ms == 0 {
         return Vec::new();
     }
-    vec![Effect::MarkThreadRead(MarkThreadReadParams {
-        generation: state.workspace_generation,
-        subdomain: server.name.clone(),
-        team_id: server.effective_team_id(),
-        thread_id: root_id,
-        timestamp_ms,
-    })]
+    vec![Effect::Post(PostEffect::MarkThreadRead(
+        MarkThreadReadParams {
+            generation: state.workspace_generation,
+            subdomain: server.name.clone(),
+            team_id: server.effective_team_id(),
+            thread_id: root_id,
+            timestamp_ms,
+        },
+    ))]
 }
 
 /// Handles keyboard input when `FocusPane::ThreadMessages` is active.
@@ -216,12 +222,14 @@ pub(super) fn maybe_prefetch_older_thread_posts(state: &mut AppState) -> Vec<Eff
         thread.older_request_id = request_id;
         thread.stream.bump_revision();
     }
-    vec![Effect::LoadPostThread(ThreadLoadParams {
-        generation,
-        subdomain,
-        channel_id,
-        root_post_id,
-        from_post: Some(from_post),
-        request_id,
-    })]
+    vec![Effect::Query(QueryEffect::LoadPostThread(
+        ThreadLoadParams {
+            generation,
+            subdomain,
+            channel_id,
+            root_post_id,
+            from_post: Some(from_post),
+            request_id,
+        },
+    ))]
 }

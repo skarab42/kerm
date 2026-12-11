@@ -27,19 +27,24 @@ use super::{
         spawn_send_message_with_attachments,
     },
 };
-use crate::{action::Effect, state::AppState};
+use crate::{
+    action::{Effect, MediaEffect, PostEffect, QueryEffect, SessionEffect, StatusEffect},
+    state::AppState,
+};
 
 pub(super) fn dispatch_effects(ctx: &mut RuntimeContext, state: &AppState, effects: Vec<Effect>) {
     if effects.is_empty() {
         return;
     }
-    let needs_users = effects.iter().any(|e| {
+    let needs_users = effects.iter().any(|effect| {
         matches!(
-            e,
-            Effect::LoadChannelPosts(_)
-                | Effect::LoadOlderPosts(_)
-                | Effect::LoadPostThread(_)
-                | Effect::RefreshChannels { .. }
+            effect,
+            Effect::Query(
+                QueryEffect::LoadChannelPosts(_)
+                    | QueryEffect::LoadOlderPosts(_)
+                    | QueryEffect::LoadPostThread(_)
+                    | QueryEffect::RefreshChannels { .. }
+            )
         )
     });
     let known_users: HashSet<Uuid> = if needs_users {
@@ -60,17 +65,27 @@ fn dispatch_one_effect(
     known_users: &HashSet<Uuid>,
 ) {
     match effect {
-        Effect::ConnectWithToken {
+        Effect::Session(effect) => dispatch_session_effect(ctx, effect),
+        Effect::Query(effect) => dispatch_query_effect(ctx, effect, me_id, known_users),
+        Effect::Post(effect) => dispatch_post_effect(ctx, effect),
+        Effect::Status(effect) => dispatch_status_effect(ctx, effect),
+        Effect::Media(effect) => dispatch_media_effect(ctx, effect),
+    }
+}
+
+fn dispatch_session_effect(ctx: &mut RuntimeContext, effect: SessionEffect) {
+    match effect {
+        SessionEffect::ConnectWithToken {
             token,
             save_token,
             generation,
         } => handle_connect_effect(ctx, token, save_token, generation),
-        Effect::StartRealtime {
+        SessionEffect::StartRealtime {
             generation,
             subscription,
         } => start_realtime_session(ctx, generation, subscription),
-        Effect::StopRealtime => stop_realtime_session(ctx),
-        Effect::WatchChannel {
+        SessionEffect::StopRealtime => stop_realtime_session(ctx),
+        SessionEffect::WatchChannel {
             subdomain,
             channel_id,
         } => send_realtime_cmd(
@@ -80,7 +95,7 @@ fn dispatch_one_effect(
                 channel_id,
             },
         ),
-        Effect::SendTyping {
+        SessionEffect::SendTyping {
             channel_id,
             user_id,
         } => send_realtime_cmd(
@@ -90,44 +105,29 @@ fn dispatch_one_effect(
                 user_id,
             },
         ),
-        Effect::SwitchWorkspace {
+        SessionEffect::SwitchWorkspace {
             subdomain,
             generation,
         } => handle_switch_workspace(ctx, &subdomain, generation),
-        Effect::SaveTheme(preset) => handle_save_theme(ctx, preset),
-        Effect::SaveCommandHistory(commands) => handle_save_command_history(ctx, &commands),
-        Effect::SaveCollapsedSections(sections) => handle_save_collapsed_sections(ctx, sections),
-        other => dispatch_api_effect(ctx, other, me_id, known_users),
+        SessionEffect::SaveTheme(preset) => handle_save_theme(ctx, preset),
+        SessionEffect::SaveCommandHistory(commands) => handle_save_command_history(ctx, &commands),
+        SessionEffect::SaveCollapsedSections(sections) => {
+            handle_save_collapsed_sections(ctx, sections);
+        }
     }
 }
 
-fn dispatch_api_effect(
+fn dispatch_query_effect(
     ctx: &RuntimeContext,
-    effect: Effect,
+    effect: QueryEffect,
     me_id: Option<Uuid>,
     known_users: &HashSet<Uuid>,
 ) {
     match effect {
-        Effect::LoadChannelPosts(params) => spawn_load_posts(ctx, params, known_users),
-        Effect::LoadOlderPosts(params) => spawn_load_older_posts(ctx, params, known_users),
-        Effect::LoadPostThread(params) => spawn_load_thread(ctx, params, known_users),
-        Effect::SendThreadReply(params) => spawn_send_thread_reply(ctx, params),
-        Effect::MarkThreadRead(params) => spawn_mark_thread_read(ctx, params),
-        Effect::AddReaction(params) => spawn_add_reaction(ctx, params),
-        Effect::RemoveReaction(params) => spawn_remove_reaction(ctx, params),
-        Effect::SendMessageWithAttachments(params) => {
-            spawn_send_message_with_attachments(ctx, params);
-        }
-        Effect::DownloadAttachment(params) => spawn_download_attachment(ctx, params),
-        Effect::ReadClipboardImage { in_thread } => spawn_read_clipboard_image(ctx, in_thread),
-        Effect::OpenUrl(url) => spawn_open_url(ctx, url),
-        Effect::LoadMediaPreview {
-            generation,
-            request_id,
-            subdomain,
-            source,
-        } => spawn_load_media_preview(ctx, generation, request_id, subdomain, source),
-        Effect::RefreshChannels {
+        QueryEffect::LoadChannelPosts(params) => spawn_load_posts(ctx, params, known_users),
+        QueryEffect::LoadOlderPosts(params) => spawn_load_older_posts(ctx, params, known_users),
+        QueryEffect::LoadPostThread(params) => spawn_load_thread(ctx, params, known_users),
+        QueryEffect::RefreshChannels {
             generation,
             subdomain,
             team_id,
@@ -141,56 +141,80 @@ fn dispatch_api_effect(
             },
             known_users,
         ),
-        Effect::RefreshStatuses {
+        QueryEffect::RefreshStatuses {
             generation,
             subdomain,
             user_ids,
         } => spawn_refresh_statuses(ctx, generation, subdomain, user_ids),
-        other => dispatch_mutation_effect(ctx, other),
     }
 }
 
-fn dispatch_mutation_effect(ctx: &RuntimeContext, effect: Effect) {
+fn dispatch_post_effect(ctx: &RuntimeContext, effect: PostEffect) {
     match effect {
-        Effect::SendMessage {
+        PostEffect::SendMessage {
             generation,
             subdomain,
             channel_id,
             message,
         } => spawn_send_message(ctx, generation, subdomain, channel_id, message),
-        Effect::EditPost {
+        PostEffect::SendMessageWithAttachments(params) => {
+            spawn_send_message_with_attachments(ctx, params);
+        }
+        PostEffect::SendThreadReply(params) => spawn_send_thread_reply(ctx, params),
+        PostEffect::MarkThreadRead(params) => spawn_mark_thread_read(ctx, params),
+        PostEffect::EditPost {
             generation,
             subdomain,
             post_id,
             message,
         } => spawn_edit_post(ctx, generation, subdomain, post_id, message),
-        Effect::DeletePost {
+        PostEffect::DeletePost {
             generation,
             subdomain,
             channel_id,
             post_id,
         } => spawn_delete_post(ctx, generation, subdomain, channel_id, post_id),
-        Effect::MarkChannelViewed {
+        PostEffect::AddReaction(params) => spawn_add_reaction(ctx, params),
+        PostEffect::RemoveReaction(params) => spawn_remove_reaction(ctx, params),
+        PostEffect::MarkChannelViewed {
             generation,
             subdomain,
             channel_id,
             post_id,
         } => spawn_mark_viewed(ctx, generation, subdomain, channel_id, post_id),
-        Effect::UpdateStatus {
+    }
+}
+
+fn dispatch_status_effect(ctx: &RuntimeContext, effect: StatusEffect) {
+    match effect {
+        StatusEffect::Update {
             generation,
             subdomain,
             user_id,
             status,
         } => spawn_update_status(ctx, generation, subdomain, user_id, status),
-        Effect::SetCustomStatus {
+        StatusEffect::SetCustom {
             generation,
             subdomain,
             status,
         } => spawn_set_custom_status(ctx, generation, subdomain, status),
-        Effect::ClearCustomStatus {
+        StatusEffect::ClearCustom {
             generation,
             subdomain,
         } => spawn_clear_custom_status(ctx, generation, subdomain),
-        other => tracing::error!(effect = ?other, "unhandled effect variant"),
+    }
+}
+
+fn dispatch_media_effect(ctx: &RuntimeContext, effect: MediaEffect) {
+    match effect {
+        MediaEffect::ReadClipboardImage(target) => spawn_read_clipboard_image(ctx, target),
+        MediaEffect::DownloadAttachment(params) => spawn_download_attachment(ctx, params),
+        MediaEffect::OpenUrl(url) => spawn_open_url(ctx, url),
+        MediaEffect::LoadPreview {
+            generation,
+            request_id,
+            subdomain,
+            source,
+        } => spawn_load_media_preview(ctx, generation, request_id, subdomain, source),
     }
 }

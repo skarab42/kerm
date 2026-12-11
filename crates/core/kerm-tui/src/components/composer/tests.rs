@@ -5,9 +5,9 @@ use ratatui_textarea::{CursorMove, TextArea};
 use super::{
     ComposerContext, ComposerKeyOutcome, ComposerStyle, apply_composer_key, apply_composer_paste,
     apply_line_key, apply_line_paste, composer_height, configure_composer_textarea,
-    delete_prev_word, handle_composer_edit_key, handle_composer_tab_key, is_composer_newline_key,
-    new_composer_textarea, set_composer_cursor, try_accept_ghost_completion,
-    try_autocomplete_slash, try_navigate_history,
+    handle_composer_edit_key, handle_composer_tab_key, is_composer_newline_key,
+    line_edit::delete_prev_word, new_composer_textarea, set_composer_cursor,
+    try_accept_ghost_completion, try_autocomplete_slash, try_navigate_history,
 };
 use crate::{CompletionVisibility, InputHistory, SlashCompletion, Theme, ThemePreset};
 
@@ -15,7 +15,7 @@ use crate::{CompletionVisibility, InputHistory, SlashCompletion, Theme, ThemePre
 fn configure_composer_textarea_sets_text_and_focus_cursor_styles() {
     let theme = Theme::from_preset(ThemePreset::Charm);
     let mut ta = TextArea::default();
-    configure_composer_textarea(&mut ta, &theme, "Write a message", true);
+    configure_composer_textarea(&mut ta, ComposerStyle::new(&theme, "Write a message", true));
     assert_eq!(ta.style(), Style::default().fg(theme.text));
     assert_eq!(ta.placeholder_text(), "Write a message");
     assert_eq!(
@@ -60,7 +60,7 @@ fn is_composer_newline_key_matches_shift_alt_enter_and_ctrl_j() {
 fn try_navigate_history_recalls_multiline_entries_and_restores_draft() {
     let theme = Theme::monochrome();
     let style = ComposerStyle::new(&theme, "msg", true);
-    let mut ta = new_composer_textarea(&theme, "msg", true);
+    let mut ta = new_composer_textarea(style);
     ta.insert_str("wip");
     let mut history = InputHistory::default();
     history.push("first".to_owned());
@@ -76,7 +76,7 @@ fn try_navigate_history_recalls_multiline_entries_and_restores_draft() {
     assert_eq!(ta.lines(), &["wip"]);
 
     // Up from empty buffer recalls multi-line entry with cursor on row 0
-    ta = new_composer_textarea(&theme, "msg", true);
+    ta = new_composer_textarea(style);
     assert!(try_navigate_history(
         &mut ta,
         &mut history,
@@ -124,7 +124,7 @@ fn try_accept_ghost_completion_respects_visibility_and_resets_history() {
         insert: "/theme ".to_owned(),
     }];
 
-    let mut ta = new_composer_textarea(&theme, "msg", true);
+    let mut ta = new_composer_textarea(style);
     ta.insert_str("/th");
     let mut history = InputHistory::from_entries(vec!["prev".to_owned()]);
     let _ = history.older("");
@@ -165,7 +165,7 @@ fn try_autocomplete_slash_cycles_forward_and_backward() {
         },
     ];
 
-    let mut ta = new_composer_textarea(&theme, "msg", true);
+    let mut ta = new_composer_textarea(style);
     ta.insert_str("/theme ");
     let mut history = InputHistory::default();
 
@@ -204,14 +204,15 @@ fn handle_composer_edit_key_handles_edit_ghost_newline_and_submit() {
         label: "/theme".to_owned(),
         insert: "/theme ".to_owned(),
     }];
-    let mut ta = new_composer_textarea(&theme, "msg", true);
+    let style = ComposerStyle::new(&theme, "msg", true);
+    let mut ta = new_composer_textarea(style);
     let mut history = InputHistory::default();
     let mut visibility = CompletionVisibility::Dismissed;
     let mut ctx = ComposerContext {
         textarea: &mut ta,
         history: &mut history,
         visibility: &mut visibility,
-        style: ComposerStyle::new(&theme, "msg", true),
+        style,
     };
 
     assert_eq!(
@@ -249,7 +250,7 @@ fn handle_composer_edit_key_handles_edit_ghost_newline_and_submit() {
 fn handle_composer_edit_key_handles_ctrl_u_clear_and_history_recall() {
     let theme = Theme::monochrome();
     let style = ComposerStyle::new(&theme, "msg", true);
-    let mut ta = new_composer_textarea(&theme, "msg", true);
+    let mut ta = new_composer_textarea(style);
     ta.insert_str("draft");
     let mut history = InputHistory::from_entries(vec!["older".to_owned()]);
     let _ = history.older("");
@@ -507,7 +508,8 @@ fn handle_composer_tab_key_guards_dismissed_backtab_and_restores_visibility() {
             insert: "/help".to_owned(),
         },
     ];
-    let mut ta = new_composer_textarea(&theme, "msg", true);
+    let style = ComposerStyle::new(&theme, "msg", true);
+    let mut ta = new_composer_textarea(style);
     ta.insert_str("/t");
     let mut history = InputHistory::default();
     let mut visibility = CompletionVisibility::Dismissed;
@@ -515,7 +517,7 @@ fn handle_composer_tab_key_guards_dismissed_backtab_and_restores_visibility() {
         textarea: &mut ta,
         history: &mut history,
         visibility: &mut visibility,
-        style: ComposerStyle::new(&theme, "msg", true),
+        style,
     };
 
     // BackTab ignored while dismissed

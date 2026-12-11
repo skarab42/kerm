@@ -2,7 +2,7 @@
 
 use thiserror::Error;
 
-/// Error returned by `kerm-meet-media` `WebRTC`, TURN, codec, or audio I/O operations.
+/// Error returned by `kerm-meet-media` SDP, `WebRTC`, TURN, codec, or I/O operations.
 #[derive(Debug, Error)]
 pub enum MeetMediaError {
     /// Failed to translate a Jingle offer/answer to or from SDP.
@@ -20,10 +20,6 @@ pub enum MeetMediaError {
     /// Opus encoder/decoder initialization or frame error.
     #[error("Opus codec error: {0}")]
     Codec(String),
-
-    /// Local audio hardware or `cpal` stream error.
-    #[error("Audio device error: {0}")]
-    Audio(String),
 
     /// Underlying socket I/O error.
     #[error("I/O error: {0}")]

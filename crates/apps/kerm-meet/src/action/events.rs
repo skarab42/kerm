@@ -1,6 +1,8 @@
 //! Generation-fenced `kerm-meet-rt` signaling and `kerm-meet-media` event handlers.
 
-use kerm_meet_media::{CameraDeviceStatus, VoiceCommand, VoiceEvent, VoiceState};
+use kerm_meet_media::{
+    CameraDeviceStatus, VoiceCommand, VoiceEvent, VoiceSessionConfig, VoiceState,
+};
 use kerm_meet_rt::{JingleOffer, MeetCommand, MeetEvent, Participant};
 use kerm_tui::RgbaFrame;
 use rust_i18n::t;
@@ -11,10 +13,7 @@ use crate::state::AppState;
 pub(super) fn handle_meet_event(state: &mut AppState, event: MeetEvent) -> Vec<Effect> {
     match event {
         MeetEvent::ConnectionChanged(conn) => state.connection = conn,
-        MeetEvent::JoinedRoom { room, .. } => {
-            crate::config::push_recent_room(&mut state.recent_rooms, &room);
-            state.active_room = Some(room);
-        }
+        MeetEvent::JoinedRoom { room, .. } => return handle_joined_room(state, room),
         MeetEvent::ExtDiscoServices(services) => state.extdisco = services,
         MeetEvent::ParticipantUpserted(p) => return handle_participant_upserted(state, p),
         MeetEvent::ParticipantLeft { endpoint_id } => {
@@ -42,7 +41,7 @@ pub(super) fn handle_meet_event(state: &mut AppState, event: MeetEvent) -> Vec<E
         MeetEvent::JingleTerminated { sid } => {
             if state.is_active_jingle_sid(&sid) {
                 state.voice_generation = state.voice_generation.wrapping_add(1);
-                state.jingle_offer = None;
+                state.active_jingle_sid = None;
                 state.voice_state = VoiceState::Disconnected;
                 state.clear_voice_media_state();
                 return vec![Effect::StopVoice];
@@ -51,6 +50,15 @@ pub(super) fn handle_meet_event(state: &mut AppState, event: MeetEvent) -> Vec<E
         MeetEvent::Error(err) => state.banner = Some(err),
     }
     Vec::new()
+}
+
+fn handle_joined_room(state: &mut AppState, room: String) -> Vec<Effect> {
+    crate::config::push_recent_room(&mut state.recent_rooms, &room);
+    state.active_room = Some(room.clone());
+    vec![Effect::RecordRecentRoom {
+        room,
+        nick: state.nick_input.trim().to_owned(),
+    }]
 }
 
 fn unpin_if_matching(state: &mut AppState, endpoint_id: &str) -> Vec<Effect> {
@@ -90,18 +98,20 @@ fn handle_participant_left(state: &mut AppState, endpoint_id: &str) -> Vec<Effec
 
 fn handle_jingle_offer(state: &mut AppState, offer: JingleOffer) -> Vec<Effect> {
     state.voice_generation = state.voice_generation.wrapping_add(1);
-    state.jingle_offer = Some(offer.clone());
+    state.active_jingle_sid = Some(offer.sid.clone());
     state.voice_state = VoiceState::Connecting;
     vec![Effect::StartVoice {
         generation: state.voice_generation,
-        offer,
-        extdisco: state.extdisco.clone(),
-        input: state.preferred_input.clone(),
-        output: state.preferred_output.clone(),
-        camera: state.preferred_camera.clone(),
-        initial_muted: state.local_media.audio_muted,
-        initial_video_muted: state.local_media.video_muted,
-        initial_video_constraints: state.desired_video_constraints(),
+        config: Box::new(VoiceSessionConfig {
+            offer,
+            extdisco: state.extdisco.clone(),
+            input_device: state.preferred_input.clone(),
+            output_device: state.preferred_output.clone(),
+            camera_device: state.preferred_camera.clone(),
+            initial_muted: state.local_media.audio_muted,
+            initial_video_muted: state.local_media.video_muted,
+            initial_video_constraints: state.desired_video_constraints(),
+        }),
     }]
 }
 

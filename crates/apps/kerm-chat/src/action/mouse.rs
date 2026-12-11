@@ -6,7 +6,7 @@ use kerm_tui::{ThemePreset, hit_list_row};
 use ratatui::layout::Position;
 
 use super::{
-    Effect,
+    Effect, SessionEffect,
     input::maybe_prefetch_older_posts,
     overlays::{
         confirm_delete_post, confirm_status_picker, confirm_switcher_selection,
@@ -15,7 +15,7 @@ use super::{
     },
     reactions::{confirm_reaction_picker, move_reaction_picker},
     thread::maybe_prefetch_older_thread_posts,
-    workspace::{maybe_emit_read_receipt, open_selected_channel, open_thread_from_summary},
+    workspace::{maybe_emit_read_receipt, open_channel_by_id, open_thread_from_summary},
 };
 use crate::state::{AppState, FocusPane, Overlay, Screen, SidebarRow, filtered_reactions_for_post};
 
@@ -51,17 +51,7 @@ fn handle_overlay_mouse(state: &mut AppState, kind: MouseEventKind, pos: Positio
             if regions.modal_confirm_btn.contains(pos) {
                 return confirm_delete_post(state);
             }
-            match state.overlay {
-                Overlay::QuickSwitcher(_) => handle_switcher_click(state, pos),
-                Overlay::ThemePicker(_) => handle_theme_picker_click(state, pos),
-                Overlay::StatusPicker(_) => handle_status_picker_click(state, pos),
-                Overlay::WorkspacePicker(_) => handle_workspace_picker_click(state, pos),
-                Overlay::ReactionPicker(_) => handle_reaction_picker_click(state, pos),
-                Overlay::Help
-                | Overlay::DeleteConfirm(_)
-                | Overlay::MediaPreview(_)
-                | Overlay::None => Vec::new(),
-            }
+            handle_overlay_list_click(state, pos)
         }
         MouseEventKind::ScrollUp => {
             scroll_overlay(state, -1);
@@ -86,85 +76,63 @@ fn scroll_overlay(state: &mut AppState, dir: isize) {
             super::media::scroll_media_preview(state, if dir < 0 { -3 } else { 3 });
         }
         Overlay::Help => {
-            let max_scroll = state.layout.get().help_max_scroll;
+            let max_scroll = state.layout.get().overlay_max_scroll;
             state.help_scroll = kerm_tui::scroll_help_modal(state.help_scroll, max_scroll, dir < 0);
         }
         Overlay::DeleteConfirm(_) | Overlay::None => {}
     }
 }
 
-fn handle_reaction_picker_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
-    let regions = state.layout.get();
-    let Overlay::ReactionPicker(rp) = &state.overlay else {
-        return Vec::new();
-    };
-    let active = state.my_reaction_names(rp.post_id);
-    let len = filtered_reactions_for_post(&rp.query, &active, &state.custom_emojis).len();
-    let Some(idx) = hit_list_row(regions.reaction_list, regions.reaction_offset, len, pos) else {
-        return Vec::new();
-    };
-    if let Overlay::ReactionPicker(rp) = &mut state.overlay {
-        rp.selected = idx;
-        return confirm_reaction_picker(state);
+fn overlay_list_len(state: &AppState) -> Option<usize> {
+    match &state.overlay {
+        Overlay::QuickSwitcher(sw) => Some(state.filtered_switcher_entries(&sw.query).len()),
+        Overlay::ThemePicker(_) => Some(ThemePreset::ALL.len()),
+        Overlay::StatusPicker(_) => Some(PresenceState::STANDARD.len()),
+        Overlay::WorkspacePicker(_) => Some(state.servers.len()),
+        Overlay::ReactionPicker(rp) => {
+            let active = state.my_reaction_names(rp.post_id);
+            Some(filtered_reactions_for_post(&rp.query, &active, &state.custom_emojis).len())
+        }
+        Overlay::Help | Overlay::DeleteConfirm(_) | Overlay::MediaPreview(_) | Overlay::None => {
+            None
+        }
     }
-    Vec::new()
 }
 
-fn handle_workspace_picker_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
+fn handle_overlay_list_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
+    let Some(len) = overlay_list_len(state) else {
+        return Vec::new();
+    };
     let regions = state.layout.get();
-    let Some(idx) = hit_list_row(
-        regions.workspace_list,
-        regions.workspace_offset,
-        state.servers.len(),
-        pos,
-    ) else {
+    let Some(idx) = hit_list_row(regions.overlay_list, regions.overlay_list_offset, len, pos)
+    else {
         return Vec::new();
     };
-    if let Overlay::WorkspacePicker(picker) = &mut state.overlay {
-        picker.selected = idx;
-        return confirm_workspace_picker(state);
+    match &mut state.overlay {
+        Overlay::QuickSwitcher(sw) => {
+            sw.selected = idx;
+            confirm_switcher_selection(state)
+        }
+        Overlay::ThemePicker(picker) => {
+            picker.selected = idx;
+            confirm_theme_picker(state)
+        }
+        Overlay::StatusPicker(picker) => {
+            picker.selected = idx;
+            confirm_status_picker(state)
+        }
+        Overlay::WorkspacePicker(picker) => {
+            picker.selected = idx;
+            confirm_workspace_picker(state)
+        }
+        Overlay::ReactionPicker(rp) => {
+            rp.selected = idx;
+            confirm_reaction_picker(state)
+        }
+        Overlay::Help | Overlay::DeleteConfirm(_) | Overlay::MediaPreview(_) | Overlay::None => {
+            Vec::new()
+        }
     }
-    Vec::new()
-}
-
-fn handle_status_picker_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
-    let regions = state.layout.get();
-    let Some(idx) = hit_list_row(regions.status_list, 0, PresenceState::STANDARD.len(), pos) else {
-        return Vec::new();
-    };
-    if let Overlay::StatusPicker(picker) = &mut state.overlay {
-        picker.selected = idx;
-        return confirm_status_picker(state);
-    }
-    Vec::new()
-}
-
-fn handle_theme_picker_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
-    let regions = state.layout.get();
-    let Some(idx) = hit_list_row(regions.theme_list, 0, ThemePreset::ALL.len(), pos) else {
-        return Vec::new();
-    };
-    if let Overlay::ThemePicker(picker) = &mut state.overlay {
-        picker.selected = idx;
-        return confirm_theme_picker(state);
-    }
-    Vec::new()
-}
-
-fn handle_switcher_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
-    let regions = state.layout.get();
-    let Overlay::QuickSwitcher(sw) = &state.overlay else {
-        return Vec::new();
-    };
-    let len = state.filtered_switcher_entries(&sw.query).len();
-    let Some(idx) = hit_list_row(regions.switcher_list, regions.switcher_offset, len, pos) else {
-        return Vec::new();
-    };
-    if let Overlay::QuickSwitcher(sw) = &mut state.overlay {
-        sw.selected = idx;
-        return confirm_switcher_selection(state);
-    }
-    Vec::new()
 }
 
 fn handle_chat_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
@@ -208,12 +176,11 @@ fn handle_sidebar_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
             Some(SidebarRow::Header(header)) => {
                 set_focus(state, FocusPane::Sidebar);
                 let saved = state.toggle_sidebar_section(&header.id);
-                return vec![Effect::SaveCollapsedSections(saved)];
+                return vec![Effect::Session(SessionEffect::SaveCollapsedSections(saved))];
             }
             Some(SidebarRow::Channel(entry)) => {
-                state.select_channel_by_id(entry.channel.id);
                 set_focus(state, FocusPane::Composer);
-                return open_selected_channel(state);
+                return open_channel_by_id(state, entry.channel.id);
             }
             Some(SidebarRow::Thread(summary)) => {
                 state.selected_row = row_idx;

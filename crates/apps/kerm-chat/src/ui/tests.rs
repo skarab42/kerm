@@ -853,7 +853,7 @@ fn help_modal_scrolls_on_small_terminal_and_workspace_picker_windows_overflow()
     state.overlay = Overlay::Help;
 
     let _ = render_to_string(&state, 60, 16)?;
-    let max_scroll = state.layout.get().help_max_scroll;
+    let max_scroll = state.layout.get().overlay_max_scroll;
     assert!(max_scroll > 0);
     state.help_scroll = max_scroll;
     let scrolled = render_to_string(&state, 60, 16)?;
@@ -873,7 +873,7 @@ fn help_modal_scrolls_on_small_terminal_and_workspace_picker_windows_overflow()
     state.overlay = Overlay::WorkspacePicker(crate::state::WorkspacePickerState { selected: 11 });
     let ws_out = render_to_string(&state, 80, 24)?;
     assert!(ws_out.contains("Workspace 12"));
-    assert!(state.layout.get().workspace_offset > 0);
+    assert!(state.layout.get().overlay_list_offset > 0);
     Ok(())
 }
 

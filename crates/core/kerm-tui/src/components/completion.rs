@@ -12,7 +12,7 @@ use ratatui_textarea::TextArea;
 use crate::{SlashCompletion, Theme, ghost_suffix, sanitize_terminal_text, truncate_to_width};
 
 /// Clears `area` and renders the inline `[Tab] /cmd  ...` slash-command suggestion strip.
-pub fn render_completion_strip(
+fn render_completion_strip(
     frame: &mut Frame<'_>,
     area: Rect,
     current_line: &str,

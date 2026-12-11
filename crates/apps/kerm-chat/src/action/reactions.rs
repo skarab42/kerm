@@ -4,7 +4,7 @@ use crossterm::event::KeyEvent;
 use kerm_tui::{ListPickerAction, handle_filterable_picker_key, wrap_index};
 use uuid::Uuid;
 
-use super::{Effect, ReactionParams};
+use super::{Effect, PostEffect, ReactionParams};
 use crate::state::{AppState, Overlay, filtered_reactions_for_post};
 
 pub(super) fn handle_reaction_picker_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
@@ -67,8 +67,8 @@ pub(super) fn toggle_reaction(state: &AppState, post_id: Uuid, emoji_name: Strin
         emoji_name,
     };
     if state.has_my_reaction(post_id, &params.emoji_name) {
-        vec![Effect::RemoveReaction(params)]
+        vec![Effect::Post(PostEffect::RemoveReaction(params))]
     } else {
-        vec![Effect::AddReaction(params)]
+        vec![Effect::Post(PostEffect::AddReaction(params))]
     }
 }

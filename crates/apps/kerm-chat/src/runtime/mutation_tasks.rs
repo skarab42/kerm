@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::RuntimeContext;
 use crate::{
-    action::{Action, ReactionParams},
+    action::{Action, PostAction, ReactionParams, WorkspaceAction},
     loader::{
         add_reaction, clear_my_custom_status, delete_post, edit_post, remove_reaction,
         set_my_custom_status, update_my_status,
@@ -26,9 +26,11 @@ pub(super) fn spawn_update_status(
         generation,
         None,
         move |api| async move { update_my_status(&api, &subdomain, user_id, status).await },
-        move |updated| Action::StatusUpdated {
-            generation,
-            status: updated,
+        move |updated| {
+            Action::Workspace(WorkspaceAction::StatusUpdated {
+                generation,
+                status: updated,
+            })
         },
     );
 }
@@ -47,9 +49,11 @@ pub(super) fn spawn_set_custom_status(
                 .await
                 .map(|()| status)
         },
-        move |status| Action::CustomStatusUpdated {
-            generation,
-            status: Some(status),
+        move |status| {
+            Action::Workspace(WorkspaceAction::CustomStatusUpdated {
+                generation,
+                status: Some(status),
+            })
         },
     );
 }
@@ -63,9 +67,11 @@ pub(super) fn spawn_clear_custom_status(
         generation,
         None,
         move |api| async move { clear_my_custom_status(&api, &subdomain).await },
-        move |()| Action::CustomStatusUpdated {
-            generation,
-            status: None,
+        move |()| {
+            Action::Workspace(WorkspaceAction::CustomStatusUpdated {
+                generation,
+                status: None,
+            })
         },
     );
 }
@@ -81,7 +87,7 @@ pub(super) fn spawn_edit_post(
         generation,
         None,
         move |api| async move { edit_post(&api, &subdomain, post_id, message).await },
-        |post| Action::PostUpdated(Box::new(post)),
+        |post| Action::Post(PostAction::Updated(Box::new(post))),
     );
 }
 
@@ -96,9 +102,11 @@ pub(super) fn spawn_delete_post(
         generation,
         Some(channel_id),
         move |api| async move { delete_post(&api, &subdomain, post_id).await },
-        move |()| Action::PostDeleted {
-            channel_id,
-            post_id,
+        move |()| {
+            Action::Post(PostAction::Deleted {
+                channel_id,
+                post_id,
+            })
         },
     );
 }
@@ -117,7 +125,7 @@ pub(super) fn spawn_add_reaction(ctx: &RuntimeContext, params: ReactionParams) {
             )
             .await
         },
-        Action::ReactionAdded,
+        |reaction| Action::Post(PostAction::ReactionAdded(reaction)),
     );
 }
 
@@ -130,10 +138,12 @@ pub(super) fn spawn_remove_reaction(ctx: &RuntimeContext, params: ReactionParams
                 .await
                 .map(|()| (params.post_id, params.user_id, params.emoji_name))
         },
-        |(post_id, user_id, emoji_name)| Action::ReactionRemoved {
-            post_id,
-            user_id,
-            emoji_name,
+        |(post_id, user_id, emoji_name)| {
+            Action::Post(PostAction::ReactionRemoved {
+                post_id,
+                user_id,
+                emoji_name,
+            })
         },
     );
 }

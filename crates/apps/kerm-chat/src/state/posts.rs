@@ -26,7 +26,9 @@ impl AppState {
     /// pagination cursors, typing indicators, and plan limitation flag).
     pub(crate) fn reset_active_channel_state(&mut self) {
         self.close_thread();
-        self.editing_post = None;
+        if self.editing_post.take().is_some_and(|e| !e.in_thread) {
+            self.clear_composer();
+        }
         self.pending_attachments.clear();
         self.stream.reset();
         self.oldest_post_id = None;

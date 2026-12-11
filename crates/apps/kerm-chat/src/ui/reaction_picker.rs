@@ -78,8 +78,8 @@ fn render_results(
     let selected = picker.selected.min(entries.len().saturating_sub(1));
     let (start, end) = list_window(selected, entries.len(), usize::from(area.height));
     let mut regions = state.layout.get();
-    regions.reaction_list = area;
-    regions.reaction_offset = start;
+    regions.overlay_list = area;
+    regions.overlay_list_offset = start;
     state.layout.set(regions);
 
     let lines: Vec<Line<'static>> = entries[start..end]
@@ -87,7 +87,7 @@ fn render_results(
         .enumerate()
         .map(|(offset, item)| {
             let is_selected = start + offset == selected;
-            let is_active = state.has_my_reaction(picker.post_id, &item.shortcode);
+            let is_active = active_codes.iter().any(|c| c == &item.shortcode);
             reaction_row_line(item, is_selected, is_active, &state.theme)
         })
         .collect();

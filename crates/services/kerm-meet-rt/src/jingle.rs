@@ -148,15 +148,6 @@ impl JingleContent {
     pub fn is_data(&self) -> bool {
         self.transport.sctpmap.is_some() || matches!(self.effective_media(), "application" | "data")
     }
-
-    /// Returns compact `"name/clockrate"` labels for UI/diagnostics.
-    #[must_use]
-    pub fn codec_labels(&self) -> Vec<String> {
-        self.payload_types
-            .iter()
-            .map(|pt| format!("{}/{}", pt.name, pt.clockrate))
-            .collect()
-    }
 }
 
 /// Parsed incoming Jingle `session-initiate` offer from Jicofo.

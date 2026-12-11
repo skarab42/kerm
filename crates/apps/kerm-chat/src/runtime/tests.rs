@@ -28,7 +28,10 @@ use super::{
     thread_tasks::spawn_mark_thread_read,
 };
 use crate::{
-    action::{Action, MarkThreadReadParams, PostLoadParams},
+    action::{
+        Action, MarkThreadReadParams, MediaAction, MediaEffect, PostAction, PostLoadParams,
+        SessionEffect, WorkspaceAction,
+    },
     config::{ConfigStore, UserConfig},
     state::AppState,
 };
@@ -186,14 +189,18 @@ fn spawn_401_test_context() -> TestResult<(RuntimeContext, mpsc::Receiver<Action
     Ok((test_runtime_context(api, tx), rx))
 }
 
+async fn recv_action(
+    rx: &mut mpsc::Receiver<Action>,
+) -> Result<Option<Action>, Box<dyn std::error::Error>> {
+    Ok(timeout(Duration::from_secs(2), rx.recv()).await?)
+}
+
 #[tokio::test]
 async fn background_tasks_route_401_unauthorized_to_auth_failed()
 -> Result<(), Box<dyn std::error::Error>> {
     let (ctx, mut rx) = spawn_401_test_context()?;
     let sub = Subdomain::parse("acme")?;
-    let team_id = Uuid::from_u128(1);
-    let ch_id = Uuid::from_u128(2);
-    let post_id = Uuid::from_u128(3);
+    let (team_id, ch_id, post_id) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
 
     spawn_refresh_channels(
         &ctx,
@@ -205,18 +212,26 @@ async fn background_tasks_route_401_unauthorized_to_auth_failed()
         },
         &HashSet::new(),
     );
-    let act1 = timeout(Duration::from_secs(2), rx.recv()).await?;
-    assert!(matches!(act1, Some(Action::AuthFailed { .. })));
+    assert!(matches!(
+        recv_action(&mut rx).await?,
+        Some(Action::Workspace(WorkspaceAction::AuthFailed { .. }))
+    ));
 
     spawn_refresh_statuses(&ctx, 1, sub.clone(), vec![Uuid::from_u128(9)]);
-    let act2 = timeout(Duration::from_secs(2), rx.recv()).await?;
-    assert!(matches!(act2, Some(Action::AuthFailed { .. })));
+    assert!(matches!(
+        recv_action(&mut rx).await?,
+        Some(Action::Workspace(WorkspaceAction::AuthFailed { .. }))
+    ));
 
     spawn_mark_viewed(&ctx, 1, sub.clone(), ch_id, post_id);
-    let act3 = timeout(Duration::from_secs(2), rx.recv()).await?;
-    let act4 = timeout(Duration::from_secs(2), rx.recv()).await?;
-    assert!(matches!(act3, Some(Action::MarkViewedFailed { .. })));
-    assert!(matches!(act4, Some(Action::AuthFailed { .. })));
+    assert!(matches!(
+        recv_action(&mut rx).await?,
+        Some(Action::Workspace(WorkspaceAction::MarkViewedFailed { .. }))
+    ));
+    assert!(matches!(
+        recv_action(&mut rx).await?,
+        Some(Action::Workspace(WorkspaceAction::AuthFailed { .. }))
+    ));
 
     spawn_mark_thread_read(
         &ctx,
@@ -228,10 +243,12 @@ async fn background_tasks_route_401_unauthorized_to_auth_failed()
             timestamp_ms: 1_700_000_000_000,
         },
     );
-    let act5 = timeout(Duration::from_secs(2), rx.recv()).await?;
     assert!(matches!(
-        act5,
-        Some(Action::AuthFailed { generation: 1, .. })
+        recv_action(&mut rx).await?,
+        Some(Action::Workspace(WorkspaceAction::AuthFailed {
+            generation: 1,
+            ..
+        }))
     ));
     Ok(())
 }
@@ -272,7 +289,7 @@ async fn rapid_post_refresh_burst_coalesces_to_at_most_two_requests()
     let mut received_ids = Vec::new();
     timeout(Duration::from_secs(2), async {
         while let Some(act) = rx.recv().await {
-            if let Action::ChannelPostsLoaded { request_id, .. } = act {
+            if let Action::Post(PostAction::ChannelLoaded { request_id, .. }) = act {
                 received_ids.push(request_id);
                 if request_id == 10 {
                     break;
@@ -312,7 +329,10 @@ async fn overlapping_status_refreshes_run_trailing_second_request()
     let mut completed = 0_usize;
     timeout(Duration::from_secs(2), async {
         while let Some(act) = rx.recv().await {
-            if matches!(act, Action::StatusesRefreshed { .. }) {
+            if matches!(
+                act,
+                Action::Workspace(WorkspaceAction::StatusesRefreshed { .. })
+            ) {
                 completed += 1;
                 if completed >= 2 {
                     break;
@@ -368,11 +388,11 @@ async fn dispatch_effects_routes_thread_media_and_watch_channel()
     ctx.realtime_cmd_tx = Some(rt_cmd_tx);
     let (sub, ch_id) = (Subdomain::parse("acme")?, Uuid::from_u128(55));
     let effects = vec![
-        crate::action::Effect::WatchChannel {
+        crate::action::Effect::Session(SessionEffect::WatchChannel {
             subdomain: sub.clone(),
             channel_id: ch_id,
-        },
-        crate::action::Effect::LoadMediaPreview {
+        }),
+        crate::action::Effect::Media(MediaEffect::LoadPreview {
             generation: 1,
             request_id: 9,
             subdomain: sub,
@@ -382,7 +402,7 @@ async fn dispatch_effects_routes_thread_media_and_watch_channel()
                 is_text: true,
                 is_markdown: false,
             },
-        },
+        }),
     ];
     super::effects::dispatch_effects(&mut ctx, &AppState::new(ThemePreset::Charm), effects);
 
@@ -394,10 +414,10 @@ async fn dispatch_effects_routes_thread_media_and_watch_channel()
     let act = timeout(Duration::from_secs(2), rx.recv()).await?;
     assert!(matches!(
         act,
-        Some(Action::MediaPreviewLoaded {
+        Some(Action::Media(MediaAction::PreviewLoaded {
             request_id: 9,
             content: crate::state::MediaPreviewContent::Text { ref raw, .. }
-        }) if raw == "hello preview text"
+        })) if raw == "hello preview text"
     ));
     Ok(())
 }

@@ -292,36 +292,16 @@ pub fn write_toml_section<T: Serialize>(
     Ok(())
 }
 
-/// Formats a filesystem path compactly for TUI display: replaces the user's home directory
-/// with `~` and middle-truncates with `…` if it still exceeds `max_chars`.
+/// Returns the current user's home directory, if the OS reports one.
 #[must_use]
-pub fn shorten_path_display(raw: &str, max_chars: usize) -> String {
-    let home_replaced = BaseDirs::new()
-        .and_then(|base| base.home_dir().to_str().map(str::to_owned))
-        .and_then(|home| raw.strip_prefix(&home).map(|rest| format!("~{rest}")))
-        .unwrap_or_else(|| raw.to_owned());
-
-    truncate_middle(&home_replaced, max_chars)
-}
-
-fn truncate_middle(text: &str, max_chars: usize) -> String {
-    let chars: Vec<char> = text.chars().collect();
-    if chars.len() <= max_chars || max_chars < 5 {
-        return text.to_owned();
-    }
-
-    let tail_len = (max_chars - 1) * 2 / 3;
-    let head_len = (max_chars - 1).saturating_sub(tail_len);
-    let head: String = chars[..head_len].iter().collect();
-    let tail: String = chars[chars.len() - tail_len..].iter().collect();
-    format!("{head}…{tail}")
+pub fn home_dir() -> Option<PathBuf> {
+    BaseDirs::new().map(|base| base.home_dir().to_path_buf())
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        AuthBackend, AuthConfig, KermPaths, UiConfig, parse_toml_section, truncate_middle,
-        write_toml_section,
+        AuthBackend, AuthConfig, KermPaths, UiConfig, parse_toml_section, write_toml_section,
     };
 
     #[test]
@@ -340,16 +320,6 @@ backend = "auto"
         let decoded: UiConfig = toml::from_str(&encoded)?;
         assert_eq!(decoded, ui);
         Ok(())
-    }
-
-    #[test]
-    fn middle_truncates_long_paths_keeping_start_and_end() {
-        let long = r"~\AppData\Roaming\kerm\config\very-long-subdir\.env";
-        let short = truncate_middle(long, 30);
-        assert_eq!(short.chars().count(), 30);
-        assert!(short.starts_with(r"~\App"));
-        assert!(short.ends_with(r"\.env"));
-        assert!(short.contains('…'));
     }
 
     #[test]

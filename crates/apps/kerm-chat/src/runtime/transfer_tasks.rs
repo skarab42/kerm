@@ -4,7 +4,9 @@ use rust_i18n::t;
 
 use super::{RuntimeContext, load_error_to_action, send_action};
 use crate::{
-    action::{Action, DownloadAttachmentParams},
+    action::{
+        Action, ClipboardTarget, DownloadAttachmentParams, MediaAction, PostAction, ThreadAction,
+    },
     attachments::{
         open_target_in_os, read_clipboard_image, save_bytes_to_downloads, save_bytes_to_temp_open,
     },
@@ -24,18 +26,18 @@ pub(super) fn spawn_send_message_with_attachments(
         move |api| async move { send_post_with_attachments(&api, params).await },
         move |post| {
             if is_thread {
-                Action::ThreadReplySent {
+                Action::Thread(ThreadAction::ReplySent {
                     generation,
                     post: Box::new(post),
-                }
+                })
             } else {
-                Action::PostSent(Box::new(post))
+                Action::Post(PostAction::Sent(Box::new(post)))
             }
         },
     );
 }
 
-pub(super) fn spawn_read_clipboard_image(ctx: &RuntimeContext, in_thread: bool) {
+pub(super) fn spawn_read_clipboard_image(ctx: &RuntimeContext, target: ClipboardTarget) {
     let tx = ctx.tx.clone();
     tokio::spawn(async move {
         let result = tokio::task::spawn_blocking(read_clipboard_image)
@@ -44,7 +46,11 @@ pub(super) fn spawn_read_clipboard_image(ctx: &RuntimeContext, in_thread: bool) 
                 tracing::warn!(error = %err, "clipboard image read task failed");
                 Err(t!("attach.clipboard_unavailable").into_owned())
             });
-        send_action(&tx, Action::ClipboardImageRead { in_thread, result }).await;
+        send_action(
+            &tx,
+            Action::Media(MediaAction::ClipboardImageRead { target, result }),
+        )
+        .await;
     });
 }
 
@@ -81,14 +87,14 @@ async fn finish_attachment_transfer(filename: String, bytes: Vec<u8>, open_after
     });
 
     match res {
-        Ok(message) => Action::MediaNotice {
+        Ok(message) => Action::Media(MediaAction::Notice {
             is_error: false,
             message,
-        },
-        Err(message) => Action::MediaNotice {
+        }),
+        Err(message) => Action::Media(MediaAction::Notice {
             is_error: true,
             message,
-        },
+        }),
     }
 }
 
@@ -103,14 +109,14 @@ pub(super) fn spawn_open_url(ctx: &RuntimeContext, url: String) {
                 Err(t!("media.open_failed", name = name.as_str()).into_owned())
             });
         let action = match res {
-            Ok(()) => Action::MediaNotice {
+            Ok(()) => Action::Media(MediaAction::Notice {
                 is_error: false,
                 message: t!("media.opened", name = name.as_str()).into_owned(),
-            },
-            Err(message) => Action::MediaNotice {
+            }),
+            Err(message) => Action::Media(MediaAction::Notice {
                 is_error: true,
                 message,
-            },
+            }),
         };
         send_action(&tx, action).await;
     });

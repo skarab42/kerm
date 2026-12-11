@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use super::{RuntimeContext, load_error_to_action_with};
 use crate::{
-    action::{Action, MarkThreadReadParams, ThreadLoadParams, ThreadReplyParams},
+    action::{Action, MarkThreadReadParams, ThreadAction, ThreadLoadParams, ThreadReplyParams},
     loader::{load_post_thread, mark_thread_read, send_thread_reply},
     state::LoadedThreadPage,
 };
@@ -28,24 +28,26 @@ pub(super) fn spawn_load_thread(
         )
         .await
         {
-            Ok((posts, users)) => Action::ThreadLoaded(Box::new(LoadedThreadPage {
-                channel_id: params.channel_id,
-                root_post_id: params.root_post_id,
-                request_id: params.request_id,
-                is_older_page,
-                posts,
-                users,
-            })),
+            Ok((posts, users)) => {
+                Action::Thread(ThreadAction::Loaded(Box::new(LoadedThreadPage {
+                    channel_id: params.channel_id,
+                    root_post_id: params.root_post_id,
+                    request_id: params.request_id,
+                    is_older_page,
+                    posts,
+                    users,
+                })))
+            }
             Err(err) => {
                 load_error_to_action_with(err, &env_display, params.generation, |message| {
-                    Action::ThreadLoadFailed {
+                    Action::Thread(ThreadAction::LoadFailed {
                         generation: params.generation,
                         channel_id: params.channel_id,
                         root_post_id: params.root_post_id,
                         request_id: params.request_id,
                         is_older_page,
                         message,
-                    }
+                    })
                 })
             }
         };
@@ -68,9 +70,11 @@ pub(super) fn spawn_send_thread_reply(ctx: &RuntimeContext, params: ThreadReplyP
             )
             .await
         },
-        move |post| Action::ThreadReplySent {
-            generation,
-            post: Box::new(post),
+        move |post| {
+            Action::Thread(ThreadAction::ReplySent {
+                generation,
+                post: Box::new(post),
+            })
         },
     );
 }

@@ -142,7 +142,7 @@ fn render_text_body(
         .unwrap_or(u16::MAX)
         .saturating_sub(area.height);
     let mut regions = state.layout.get();
-    regions.preview_text_max_scroll = max_scroll;
+    regions.overlay_max_scroll = max_scroll;
     state.layout.set(regions);
     let clamped = (*scroll).min(max_scroll);
     frame.render_widget(para.scroll((clamped, 0)), area);

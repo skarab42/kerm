@@ -149,7 +149,7 @@ fn render_help_modal(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     );
     let mut regions = state.layout.get();
     regions.overlay_modal = layout.modal;
-    regions.help_max_scroll = layout.max_scroll;
+    regions.overlay_max_scroll = layout.max_scroll;
     regions.modal_cancel_btn = layout.cancel_btn.unwrap_or_default();
     state.layout.set(regions);
 }
@@ -238,8 +238,8 @@ fn render_switcher_results(
     let selected = sw.selected.min(entries.len().saturating_sub(1));
     let (start, end) = list_window(selected, entries.len(), usize::from(area.height));
     let mut regions = state.layout.get();
-    regions.switcher_list = area;
-    regions.switcher_offset = start;
+    regions.overlay_list = area;
+    regions.overlay_list_offset = start;
     state.layout.set(regions);
 
     let width = usize::from(area.width);

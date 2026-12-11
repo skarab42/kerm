@@ -5,7 +5,7 @@ use rust_i18n::t;
 
 use super::{RuntimeContext, load_error_to_action_with, send_action};
 use crate::{
-    action::Action,
+    action::{Action, MediaAction},
     attachments::decode_image_frames,
     loader::{LoadError, download_file, download_file_prefix},
     state::{MediaPreviewContent, PreviewSource},
@@ -33,15 +33,15 @@ pub(super) fn spawn_load_media_preview(
             match load_preview_content(api.as_ref(), external_http.as_ref(), &subdomain, source)
                 .await
             {
-                Ok(content) => Action::MediaPreviewLoaded {
+                Ok(content) => Action::Media(MediaAction::PreviewLoaded {
                     request_id,
                     content,
-                },
+                }),
                 Err(err) => load_error_to_action_with(err, &env_display, generation, |message| {
-                    Action::MediaPreviewLoaded {
+                    Action::Media(MediaAction::PreviewLoaded {
                         request_id,
                         content: MediaPreviewContent::Error(message),
-                    }
+                    })
                 }),
             };
         send_action(&tx, action).await;

@@ -61,7 +61,7 @@ impl std::fmt::Debug for DecodedVideoFrame {
     }
 }
 
-/// Inbound RTP packet metadata and payload passed into [`Vp8VideoTrack::push_rtp`].
+/// Inbound RTP packet metadata and payload passed into [`Vp8RtpTrack::push_rtp`].
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct RtpVideoPacket<'a> {
     pub(crate) seq: u16,
@@ -152,10 +152,10 @@ impl Vp8RtpTrack {
     }
 }
 
-/// Output of feeding an RTP packet into [`Vp8VideoTrack`].
+/// Output of decoding a reassembled VP8 frame in [`Vp8VideoTrack`].
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum VideoTrackOutput {
-    /// Packet buffered, throttled, or hidden reference frame.
+    /// Frame throttled by 20 FPS cap or hidden reference frame.
     None,
     /// Fresh RGBA8 frame ready for display.
     Frame {
@@ -163,21 +163,19 @@ pub(crate) enum VideoTrackOutput {
         height: u32,
         rgba: Vec<u8>,
     },
-    /// Decoder needs a keyframe (rate-limited RTCP PLI should be sent).
+    /// Decoder needs a keyframe (rate-limited by [`Vp8RtpTrack`] before sending RTCP PLI).
     RequestKeyframe,
 }
 
-/// Per-SSRC RFC 6386 VP8 decoder with rate-limited PLI and 20 FPS cap.
+/// Per-SSRC RFC 6386 VP8 decoder with 20 FPS emission cap.
 pub(crate) struct Vp8VideoTrack {
     decoder: Decoder,
-    pli_throttle: PliThrottle,
     last_emit_at: Option<Instant>,
 }
 
 impl std::fmt::Debug for Vp8VideoTrack {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Vp8VideoTrack")
-            .field("pli_throttle", &self.pli_throttle)
             .field("last_emit_at", &self.last_emit_at)
             .finish_non_exhaustive()
     }
@@ -198,7 +196,6 @@ impl Vp8VideoTrack {
         decoder.set_max_pixels(max_pixels);
         Self {
             decoder,
-            pli_throttle: PliThrottle::default(),
             last_emit_at: None,
         }
     }
@@ -228,13 +225,7 @@ impl Vp8VideoTrack {
                 }
             }
             Ok(None) => VideoTrackOutput::None,
-            Err(DecodeError::NeedKeyframe | _) => {
-                if self.pli_throttle.allow(now) {
-                    VideoTrackOutput::RequestKeyframe
-                } else {
-                    VideoTrackOutput::None
-                }
-            }
+            Err(DecodeError::NeedKeyframe | _) => VideoTrackOutput::RequestKeyframe,
         }
     }
 
@@ -300,7 +291,10 @@ mod tests {
 
     use vp8_decoder::Picture;
 
-    use super::{MAX_VIDEO_WIDTH, VideoTrackOutput, Vp8VideoTrack, i420_to_rgba};
+    use super::{
+        MAX_VIDEO_WIDTH, RtpTrackOutput, RtpVideoPacket, VideoTrackOutput, Vp8RtpTrack,
+        Vp8VideoTrack, i420_to_rgba,
+    };
 
     #[test]
     fn converts_bt601_i420_black_white_and_rejects_oversized_dims() {
@@ -356,24 +350,42 @@ mod tests {
     }
 
     #[test]
-    fn rate_limits_pli_requests_on_repeated_corrupt_packets() {
-        let mut track = Vp8VideoTrack::new();
+    fn single_pli_throttle_does_not_delay_recovery_after_suppressed_decode_error() {
+        let mut rtp_track = Vp8RtpTrack::default();
+        let mut decode_track = Vp8VideoTrack::new();
         let t0 = Instant::now();
+
+        // t = 0: corrupt RTP packet (continuation without start-of-frame) emits first PLI.
+        let corrupt_pkt = RtpVideoPacket {
+            seq: 1,
+            timestamp: 90_000,
+            marker: false,
+            payload: &[0x00, 0x01],
+        };
+        assert_eq!(
+            rtp_track.push_rtp(corrupt_pkt, t0),
+            RtpTrackOutput::RequestKeyframe
+        );
+
+        // t = 0.1s: decode error signals keyframe request, suppressed by Vp8RtpTrack's throttle.
         let interframe = [0x01_u8, 0x00, 0x00];
-        // Interframe before keyframe triggers PLI once, then suppresses within 1s
+        let t1 = t0 + Duration::from_millis(100);
         assert_eq!(
-            track.decode_frame_if(&interframe, t0, true),
+            decode_track.decode_frame_if(&interframe, t1, true),
             VideoTrackOutput::RequestKeyframe
         );
+        assert!(!rtp_track.allow_pli(t1));
+
+        // t = 1.0s: decode error emits second PLI immediately at 1.0s (not delayed to 1.1s).
+        let t2 = t0 + Duration::from_millis(1000);
         assert_eq!(
-            track.decode_frame_if(&interframe, t0 + Duration::from_millis(100), true),
-            VideoTrackOutput::None
-        );
-        // After 1s, PLI is allowed again
-        assert_eq!(
-            track.decode_frame_if(&interframe, t0 + Duration::from_millis(1100), true),
+            decode_track.decode_frame_if(&interframe, t2, true),
             VideoTrackOutput::RequestKeyframe
         );
+        assert!(rtp_track.allow_pli(t2));
+
+        // t = 1.1s: within cooldown of the t = 1.0s PLI, suppressed again.
+        assert!(!rtp_track.allow_pli(t0 + Duration::from_millis(1100)));
     }
 
     #[test]

@@ -10,7 +10,7 @@ use super::{
     unauthorized_action,
 };
 use crate::{
-    action::{Action, OlderPostsParams, PostLoadParams},
+    action::{Action, OlderPostsParams, PostAction, PostLoadParams, WorkspaceAction},
     loader::{
         load_channel_posts, mark_channel_viewed, refresh_channels, refresh_statuses, send_post,
     },
@@ -67,13 +67,13 @@ async fn fetch_channel_posts_action(
     env_display: &str,
 ) -> Action {
     match load_channel_posts(api, &params.subdomain, params.channel_id, None, known_users).await {
-        Ok((posts, users)) => Action::ChannelPostsLoaded {
+        Ok((posts, users)) => Action::Post(PostAction::ChannelLoaded {
             channel_id: params.channel_id,
             request_id: params.request_id,
             posts,
             users,
             reset_scroll: params.reset_scroll,
-        },
+        }),
         Err(err) => load_error_to_action(
             err,
             env_display,
@@ -100,19 +100,19 @@ pub(super) fn spawn_load_older_posts(
         )
         .await
         {
-            Ok((posts, users)) => Action::OlderPostsLoaded {
+            Ok((posts, users)) => Action::Post(PostAction::OlderLoaded {
                 channel_id: params.channel_id,
                 request_id: params.request_id,
                 posts,
                 users,
-            },
+            }),
             Err(err) => {
                 load_error_to_action_with(err, &env_display, params.generation, |message| {
-                    Action::OlderPostsFailed {
+                    Action::Post(PostAction::OlderFailed {
                         channel_id: params.channel_id,
                         request_id: params.request_id,
                         message,
-                    }
+                    })
                 })
             }
         };
@@ -131,7 +131,7 @@ pub(super) fn spawn_send_message(
         generation,
         Some(channel_id),
         move |api| async move { send_post(&api, &subdomain, channel_id, message).await },
-        |post| Action::PostSent(Box::new(post)),
+        |post| Action::Post(PostAction::Sent(Box::new(post))),
     );
 }
 
@@ -171,10 +171,10 @@ async fn run_refresh_channels_once(
     )
     .await
     {
-        Ok(snapshot) => Some(Action::ChannelsRefreshed {
+        Ok(snapshot) => Some(Action::Workspace(WorkspaceAction::ChannelsRefreshed {
             generation: params.generation,
             snapshot: Box::new(snapshot),
-        }),
+        })),
         Err(err) => unauthorized_action(&err, env_display, params.generation),
     }
 }
@@ -205,10 +205,10 @@ async fn run_refresh_statuses_once(
     env_display: &str,
 ) -> Option<Action> {
     match refresh_statuses(api, &params.subdomain, &params.user_ids).await {
-        Ok(statuses) => Some(Action::StatusesRefreshed {
+        Ok(statuses) => Some(Action::Workspace(WorkspaceAction::StatusesRefreshed {
             generation: params.generation,
             statuses,
-        }),
+        })),
         Err(err) => unauthorized_action(&err, env_display, params.generation),
     }
 }
@@ -227,10 +227,10 @@ pub(super) fn spawn_mark_viewed(
         };
         send_action(
             &tx,
-            Action::MarkViewedFailed {
+            Action::Workspace(WorkspaceAction::MarkViewedFailed {
                 channel_id,
                 post_id,
-            },
+            }),
         )
         .await;
         unauthorized_action(&err, &env_display, generation)

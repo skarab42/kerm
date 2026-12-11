@@ -4,7 +4,7 @@ use crossterm::event::KeyCode;
 use tracing::info;
 
 use super::{
-    Effect, OlderPostsParams,
+    Effect, OlderPostsParams, QueryEffect,
     composer_input::enter_edit_mode,
     media::{open_selected_media, preview_selected_media, save_selected_media},
     thread::open_selected_post_thread,
@@ -148,11 +148,13 @@ pub(super) fn maybe_prefetch_older_posts(state: &mut AppState) -> Vec<Effect> {
         "prefetching older posts"
     );
 
-    vec![Effect::LoadOlderPosts(OlderPostsParams {
-        generation: state.workspace_generation,
-        subdomain,
-        channel_id,
-        before,
-        request_id,
-    })]
+    vec![Effect::Query(QueryEffect::LoadOlderPosts(
+        OlderPostsParams {
+            generation: state.workspace_generation,
+            subdomain,
+            channel_id,
+            before,
+            request_id,
+        },
+    ))]
 }

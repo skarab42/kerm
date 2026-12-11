@@ -3,7 +3,6 @@
 use std::path::PathBuf;
 
 use color_eyre::Result;
-pub(crate) use kerm_core::shorten_path_display;
 use kerm_core::{
     AuthConfig, BearerToken, KermPaths, SECTION_AUTH, SecretStore, parse_toml_section,
     write_toml_section,

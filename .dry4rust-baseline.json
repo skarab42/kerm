@@ -105,15 +105,6 @@
     },
     {
       "kind": "exact",
-      "fingerprint": "5e418117fb39b03d",
-      "members": 2,
-      "names": [
-        "VoicePeer::register_offer_sources",
-        "VoicePeer::register_offer_video_sources"
-      ]
-    },
-    {
-      "kind": "exact",
       "fingerprint": "698cf3c57c254a0b",
       "members": 2,
       "names": [
@@ -226,15 +217,6 @@
     },
     {
       "kind": "exact",
-      "fingerprint": "e9cd10a6610e1f66",
-      "members": 2,
-      "names": [
-        "handle_status_picker_click",
-        "handle_theme_picker_click"
-      ]
-    },
-    {
-      "kind": "exact",
       "fingerprint": "ee064639bbfe3f7a",
       "members": 2,
       "names": [
@@ -298,17 +280,6 @@
     },
     {
       "kind": "near",
-      "fingerprint": "2bdded48a5e92138",
-      "members": 4,
-      "names": [
-        "<OnboardingState as fmt::Debug>::fmt",
-        "<Vp8VideoEncoder as std::fmt::Debug>::fmt",
-        "<DecodedVideoFrame as std::fmt::Debug>::fmt",
-        "<VoicePeer as std::fmt::Debug>::fmt"
-      ]
-    },
-    {
-      "kind": "near",
       "fingerprint": "2e8e56ae41ca73f0",
       "members": 2,
       "names": [
@@ -327,11 +298,21 @@
     },
     {
       "kind": "near",
+      "fingerprint": "3967a5be0766b7bf",
+      "members": 3,
+      "names": [
+        "<OnboardingState as fmt::Debug>::fmt",
+        "<Vp8VideoEncoder as std::fmt::Debug>::fmt",
+        "<VoicePeer as std::fmt::Debug>::fmt"
+      ]
+    },
+    {
+      "kind": "near",
       "fingerprint": "404935e50e529440",
       "members": 2,
       "names": [
-        "closure at .\\crates\\apps\\kerm-meet\\src\\action.rs:121",
-        "closure at .\\crates\\apps\\kerm-meet\\src\\action.rs:131"
+        "closure at .\\crates\\apps\\kerm-meet\\src\\action.rs:118",
+        "closure at .\\crates\\apps\\kerm-meet\\src\\action.rs:128"
       ]
     },
     {
@@ -355,20 +336,20 @@
     },
     {
       "kind": "near",
+      "fingerprint": "67c4237ec10d8562",
+      "members": 2,
+      "names": [
+        "VoicePeer::apply_sources_added",
+        "VoicePeer::apply_sources_removed"
+      ]
+    },
+    {
+      "kind": "near",
       "fingerprint": "6e197804a50aeb98",
       "members": 2,
       "names": [
         "AppState::move_sidebar",
         "AppState::move_sidebar_channel"
-      ]
-    },
-    {
-      "kind": "near",
-      "fingerprint": "7935fed14f44700c",
-      "members": 2,
-      "names": [
-        "spawn_send_message",
-        "spawn_edit_post"
       ]
     },
     {
@@ -404,15 +385,6 @@
     },
     {
       "kind": "near",
-      "fingerprint": "8f9a7b8063c9c528",
-      "members": 2,
-      "names": [
-        "VoicePeer::register_source",
-        "VoicePeer::register_video_source"
-      ]
-    },
-    {
-      "kind": "near",
       "fingerprint": "9643c2883cac909b",
       "members": 3,
       "names": [
@@ -423,20 +395,11 @@
     },
     {
       "kind": "near",
-      "fingerprint": "9b63aa60ece0fb5d",
+      "fingerprint": "a2baae456b75778f",
       "members": 2,
       "names": [
-        "spawn_add_reaction",
-        "spawn_mark_thread_read"
-      ]
-    },
-    {
-      "kind": "near",
-      "fingerprint": "9e86ac64a68166ff",
-      "members": 2,
-      "names": [
-        "auth_failed_action",
-        "ReconnectBackoff::new"
+        "reduce_reaction_added",
+        "reduce_reaction_removed"
       ]
     },
     {
@@ -472,6 +435,21 @@
     },
     {
       "kind": "near",
+      "fingerprint": "c275f848990e28d9",
+      "members": 8,
+      "names": [
+        "closure at .\\crates\\apps\\kerm-chat\\src\\runtime\\media_tasks.rs:40",
+        "closure at .\\crates\\apps\\kerm-chat\\src\\runtime\\mutation_tasks.rs:29",
+        "closure at .\\crates\\apps\\kerm-chat\\src\\runtime\\mutation_tasks.rs:52",
+        "closure at .\\crates\\apps\\kerm-chat\\src\\runtime\\mutation_tasks.rs:70",
+        "closure at .\\crates\\apps\\kerm-chat\\src\\runtime\\mutation_tasks.rs:105",
+        "closure at .\\crates\\apps\\kerm-chat\\src\\runtime\\mutation_tasks.rs:141",
+        "closure at .\\crates\\apps\\kerm-chat\\src\\runtime\\thread_tasks.rs:73",
+        "closure at .\\crates\\apps\\kerm-chat\\src\\runtime.rs:328"
+      ]
+    },
+    {
+      "kind": "near",
       "fingerprint": "d8e1b233f4c43f4e",
       "members": 2,
       "names": [
@@ -491,11 +469,11 @@
     },
     {
       "kind": "near",
-      "fingerprint": "f5fc24cc9d1d44c4",
+      "fingerprint": "f279a90831b40862",
       "members": 2,
       "names": [
-        "VoicePeer::refresh_audio_track",
-        "VoicePeer::refresh_video_track"
+        "spawn_send_message",
+        "spawn_edit_post"
       ]
     },
     {
