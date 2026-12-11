@@ -10,10 +10,7 @@ use rust_i18n::t;
 
 use super::message_item::{Gutter, build_bot_badge, resolve_author};
 use crate::{
-    format::{
-        format_date, format_hhmm, pad_inline_emojis, replace_shortcodes, sanitize_multiline_text,
-        sanitize_terminal_text,
-    },
+    format::{format_date, format_hhmm, prepare_chat_markdown, sanitize_terminal_text},
     state::AppState,
 };
 
@@ -142,7 +139,7 @@ fn append_capped_markdown(
     raw: &str,
     card_width: usize,
 ) {
-    let body = pad_inline_emojis(&sanitize_multiline_text(&replace_shortcodes(raw)));
+    let body = prepare_chat_markdown(raw);
     let rendered = tui_markdown::from_str(&body);
     let mut wrapped_rows: Vec<Vec<Span<'static>>> = Vec::new();
     let mut truncated = false;
@@ -630,5 +627,43 @@ mod tests {
 
         let ultra_narrow = super::format_footer_text(long_channel, ts, 18);
         assert_eq!(ultra_narrow, ts);
+    }
+
+    #[test]
+    fn permalink_card_preserves_single_newlines_on_distinct_rows()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let author_id = Uuid::from_u128(10);
+        let author: User =
+            serde_json::from_value(json!({ "id": author_id, "user_id": 10, "username": "alice" }))?;
+        let embed = json!({
+            "type": "permalink",
+            "data": {
+                "post_id": Uuid::from_u128(50),
+                "channel_display_name": "general",
+                "channel_type": "O",
+                "post": {
+                    "id": Uuid::from_u128(50),
+                    "channel_id": Uuid::from_u128(2),
+                    "user_id": author.id,
+                    "message": "QUOTE_A\nQUOTE_B\nQUOTE_C",
+                    "create_at": 1_765_026_000_000_u64,
+                }
+            }
+        });
+        let post = post_with_embeds(author.id, "see quote", &json!([embed]))?;
+        let state =
+            setup_state_with_post(Theme::from_preset(ThemePreset::Charm), vec![author], post)?;
+
+        let out = render_screen(&state, 80, 24)?;
+        assert!(
+            !out.contains("QUOTE_A QUOTE_B"),
+            "permalink single newlines collapsed:\n{out}"
+        );
+        let quote_rows: Vec<&str> = out.lines().filter(|row| row.contains("QUOTE_")).collect();
+        assert_eq!(quote_rows.len(), 3, "expected 3 quote rows:\n{out}");
+        assert!(quote_rows[0].contains("QUOTE_A"));
+        assert!(quote_rows[1].contains("QUOTE_B"));
+        assert!(quote_rows[2].contains("QUOTE_C"));
+        Ok(())
     }
 }

@@ -10,10 +10,7 @@ use rust_i18n::t;
 
 use super::message_attachments::{append_attachments, append_reactions};
 use crate::{
-    format::{
-        format_hhmm, pad_inline_emojis, replace_shortcodes, sanitize_multiline_text,
-        sanitize_terminal_text,
-    },
+    format::{format_hhmm, prepare_chat_markdown, replace_shortcodes, sanitize_terminal_text},
     state::AppState,
 };
 
@@ -269,7 +266,7 @@ fn append_markdown_with_suffix(
     suffix: Option<&Span<'static>>,
     max_width: usize,
 ) {
-    let body = pad_inline_emojis(&sanitize_multiline_text(&replace_shortcodes(raw)));
+    let body = prepare_chat_markdown(raw);
     let rendered = tui_markdown::from_str(&body);
     let last_idx = rendered.lines.len().saturating_sub(1);
     for (idx, line) in rendered.lines.into_iter().enumerate() {

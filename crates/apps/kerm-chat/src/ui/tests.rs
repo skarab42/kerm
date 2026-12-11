@@ -1568,3 +1568,107 @@ fn detached_header_shows_end_badge_and_bottom_loading_newer_divider()
     );
     Ok(())
 }
+
+#[test]
+fn single_newlines_in_chat_message_render_on_distinct_rows()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ch_id, _alice_id) = setup_channel_with_alice()?;
+    state.stream.posts = vec![make_post(
+        792,
+        ch_id,
+        "SPAM\nSPAM\nSPAM",
+        1_765_026_000_000,
+    )?];
+    state.stream.posts_revision = 2;
+
+    let out = render_to_string(&state, 80, 24)?;
+    let spam_rows: Vec<&str> = out.lines().filter(|row| row.contains("SPAM")).collect();
+
+    assert!(
+        !out.contains("SPAM SPAM SPAM"),
+        "single newlines collapsed onto one row:\n{out}"
+    );
+    assert_eq!(
+        spam_rows.len(),
+        3,
+        "expected 3 distinct rows containing SPAM, got {}:\n{out}",
+        spam_rows.len()
+    );
+    assert!(
+        spam_rows.iter().all(|row| row.matches("SPAM").count() == 1),
+        "expected exactly one SPAM per row:\n{out}"
+    );
+    Ok(())
+}
+
+#[test]
+fn webhook_attachment_text_preserves_single_newlines_on_distinct_rows()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ch_id, alice_id) = setup_channel_with_alice()?;
+    let post: Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(793),
+        "channel_id": ch_id,
+        "user_id": alice_id,
+        "message": "",
+        "create_at": 1_765_026_000_000_u64,
+        "props": {
+            "attachments": [{
+                "text": "HOOK_1\nHOOK_2\nHOOK_3"
+            }]
+        }
+    }))?;
+    state.stream.posts = vec![post];
+    state.stream.posts_revision = 2;
+
+    let out = render_to_string(&state, 80, 24)?;
+    assert!(
+        !out.contains("HOOK_1 HOOK_2"),
+        "webhook single newlines collapsed:\n{out}"
+    );
+    let hook_rows: Vec<&str> = out.lines().filter(|row| row.contains("HOOK_")).collect();
+    assert_eq!(hook_rows.len(), 3, "expected 3 webhook rows:\n{out}");
+    assert!(hook_rows[0].contains("HOOK_1"));
+    assert!(hook_rows[1].contains("HOOK_2"));
+    assert!(hook_rows[2].contains("HOOK_3"));
+    Ok(())
+}
+
+#[test]
+fn chat_markdown_paragraphs_quotes_lists_inline_and_fences_render_cleanly()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ch_id, _alice_id) = setup_channel_with_alice()?;
+    let msg = concat!(
+        "**BOLD_LINE**\n`CODE_LINE`\n\n",
+        "> QUOTE_1\n> QUOTE_2\n\n",
+        "- ITEM_1\n- ITEM_2\n\n",
+        "```rs\nlet x = 1;\nlet y = 2;\n```"
+    );
+    state.stream.posts = vec![make_post(794, ch_id, msg, 1_765_026_000_000)?];
+    state.stream.posts_revision = 2;
+
+    let out = render_to_string(&state, 80, 32)?;
+    assert!(
+        !out.contains("BOLD_LINE CODE_LINE"),
+        "inline collapsed:\n{out}"
+    );
+    assert!(!out.contains("QUOTE_1 QUOTE_2"), "quote collapsed:\n{out}");
+    assert!(!out.contains("ITEM_1 ITEM_2"), "list collapsed:\n{out}");
+
+    for token in [
+        "BOLD_LINE",
+        "CODE_LINE",
+        "QUOTE_1",
+        "QUOTE_2",
+        "ITEM_1",
+        "ITEM_2",
+        "let x = 1;",
+        "let y = 2;",
+    ] {
+        assert_eq!(
+            out.lines().filter(|row| row.contains(token)).count(),
+            1,
+            "expected {token:?} on its own row:\n{out}"
+        );
+    }
+    Ok(())
+}

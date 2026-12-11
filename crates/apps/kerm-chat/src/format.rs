@@ -89,6 +89,146 @@ pub(crate) fn format_date(unix_ms: u64) -> String {
     i64::try_from(unix_ms).map_or_else(|_| "----/--/--".to_owned(), kerm_tui::format_date)
 }
 
+/// Prepares a raw chat message for Markdown rendering by resolving `:shortcode:` emojis,
+/// sanitizing control/ANSI sequences (normalizing newlines to `\n`), padding wide emojis,
+/// and preserving single newlines as `CommonMark` hard line breaks.
+#[must_use]
+pub(crate) fn prepare_chat_markdown(raw: &str) -> String {
+    let body = pad_inline_emojis(&sanitize_multiline_text(&replace_shortcodes(raw)));
+    preserve_chat_newlines(&body)
+}
+
+/// Converts single newlines (`\n`) outside fenced/indented code blocks into `CommonMark` hard
+/// line breaks (`"  \n"`) so chat messages break on every newline like Mattermost / kChat.
+#[must_use]
+pub(crate) fn preserve_chat_newlines(sanitized: &str) -> String {
+    let lines: Vec<&str> = sanitized.split('\n').collect();
+    let mut out = String::with_capacity(sanitized.len() + lines.len() * 2);
+    let mut active_fence: Option<(char, usize)> = None;
+    let mut prev_was_blank = true;
+    let mut in_indented_code = false;
+
+    for (idx, line) in lines.iter().enumerate() {
+        if idx > 0 {
+            out.push('\n');
+        }
+        out.push_str(line);
+
+        if let Some((fence_char, fence_len)) = active_fence {
+            if is_closing_fence(line, fence_char, fence_len) {
+                active_fence = None;
+                prev_was_blank = false;
+            }
+            continue;
+        }
+        if let Some(fence) = parse_opening_fence(line) {
+            active_fence = Some(fence);
+            prev_was_blank = false;
+            in_indented_code = false;
+            continue;
+        }
+        if line.trim().is_empty() {
+            prev_was_blank = true;
+            in_indented_code = false;
+            continue;
+        }
+        if (prev_was_blank || in_indented_code) && is_indented_code_line(line) {
+            in_indented_code = true;
+            prev_was_blank = false;
+            continue;
+        }
+
+        prev_was_blank = false;
+        in_indented_code = false;
+        if let Some(next) = lines.get(idx + 1)
+            && should_append_hard_break(line, next)
+        {
+            out.push_str("  ");
+        }
+    }
+
+    out
+}
+
+fn strip_up_to_three_spaces(line: &str) -> Option<&str> {
+    let spaces = line.bytes().take_while(|&b| b == b' ').count();
+    (spaces <= 3).then(|| &line[spaces..])
+}
+
+fn parse_opening_fence(line: &str) -> Option<(char, usize)> {
+    let rest = strip_up_to_three_spaces(line)?;
+    let fence_char = rest.chars().next()?;
+    if !matches!(fence_char, '`' | '~') {
+        return None;
+    }
+    let fence_len = rest.bytes().take_while(|&b| b == fence_char as u8).count();
+    if fence_len < 3 {
+        return None;
+    }
+    if fence_char == '`' && rest[fence_len..].contains('`') {
+        return None;
+    }
+    Some((fence_char, fence_len))
+}
+
+fn is_closing_fence(line: &str, fence_char: char, min_len: usize) -> bool {
+    let Some(rest) = strip_up_to_three_spaces(line) else {
+        return false;
+    };
+    let fence_len = rest.bytes().take_while(|&b| b == fence_char as u8).count();
+    fence_len >= min_len && rest[fence_len..].trim().is_empty()
+}
+
+fn is_indented_code_line(line: &str) -> bool {
+    line.starts_with("    ") || line.starts_with('\t')
+}
+
+fn is_atx_heading(line: &str) -> bool {
+    let Some(rest) = strip_up_to_three_spaces(line) else {
+        return false;
+    };
+    let hashes = rest.bytes().take_while(|&b| b == b'#').count();
+    (1..=6).contains(&hashes) && matches!(rest.as_bytes().get(hashes), None | Some(b' ' | b'\t'))
+}
+
+fn is_thematic_break(line: &str) -> bool {
+    let Some(rest) = strip_up_to_three_spaces(line) else {
+        return false;
+    };
+    let mut marker = None;
+    let mut count = 0_usize;
+    for ch in rest.chars() {
+        if matches!(ch, ' ' | '\t') {
+            continue;
+        }
+        if !matches!(ch, '-' | '*' | '_') {
+            return false;
+        }
+        if *marker.get_or_insert(ch) != ch {
+            return false;
+        }
+        count += 1;
+    }
+    count >= 3
+}
+
+fn ends_with_unescaped_backslash(line: &str) -> bool {
+    line.bytes().rev().take_while(|&b| b == b'\\').count() % 2 == 1
+}
+
+fn should_append_hard_break(line: &str, next: &str) -> bool {
+    if next.trim().is_empty() || parse_opening_fence(next).is_some() {
+        return false;
+    }
+    if line.ends_with("  ") || ends_with_unescaped_backslash(line) {
+        return false;
+    }
+    if line.trim_start().starts_with('|') || is_atx_heading(line) || is_thematic_break(line) {
+        return false;
+    }
+    true
+}
+
 /// Returns the localized human-readable label for a [`PresenceState`].
 #[must_use]
 pub(crate) fn presence_label(status: &PresenceState) -> String {
@@ -106,8 +246,9 @@ mod tests {
     use kerm_chat_api::models::user::PresenceState;
 
     use super::{
-        format_date, format_hhmm, pad_inline_emojis, presence_label, replace_shortcodes,
-        resolve_shortcode_glyph, sanitize_multiline_text, sanitize_terminal_text,
+        format_date, format_hhmm, pad_inline_emojis, prepare_chat_markdown, presence_label,
+        preserve_chat_newlines, replace_shortcodes, resolve_shortcode_glyph,
+        sanitize_multiline_text, sanitize_terminal_text,
     };
 
     #[test]
@@ -175,5 +316,82 @@ mod tests {
             presence_label(&PresenceState::Other("custom".to_owned())),
             "custom"
         );
+    }
+
+    #[test]
+    fn preserve_chat_newlines_marks_soft_breaks_and_skips_code_blocks_and_structural_lines() {
+        assert_eq!(
+            preserve_chat_newlines("SPAM\nSPAM\nSPAM"),
+            "SPAM  \nSPAM  \nSPAM"
+        );
+        assert_eq!(preserve_chat_newlines("a\n\nb"), "a\n\nb");
+        assert_eq!(preserve_chat_newlines("> a\n> b"), "> a  \n> b");
+        assert_eq!(preserve_chat_newlines("a  \nb"), "a  \nb");
+        assert_eq!(preserve_chat_newlines("a\\\nb"), "a\\\nb");
+        assert_eq!(preserve_chat_newlines("a\\\\\nb"), "a\\\\  \nb");
+        assert_eq!(preserve_chat_newlines("a\\\\\\\nb"), "a\\\\\\\nb");
+
+        // Fenced code blocks (backticks & tildes) are never modified, while lines after resume.
+        let backtick_fence = "before\n```rs\nlet x = 1;\nlet y = 2;\n```\nafter1\nafter2";
+        assert_eq!(
+            preserve_chat_newlines(backtick_fence),
+            "before\n```rs\nlet x = 1;\nlet y = 2;\n```\nafter1  \nafter2"
+        );
+        let tilde_fence = "~~~\nline1\nline2\n~~~\nafter1\nafter2";
+        assert_eq!(
+            preserve_chat_newlines(tilde_fence),
+            "~~~\nline1\nline2\n~~~\nafter1  \nafter2"
+        );
+
+        // Inline triple-backtick span is not a fenced code block.
+        assert_eq!(
+            preserve_chat_newlines("```code```\nnext"),
+            "```code```  \nnext"
+        );
+
+        // Indented code block after blank line, tables, headings, and thematic breaks stay untouched.
+        assert_eq!(
+            preserve_chat_newlines("intro\n\n    let a = 1;\n    let b = 2;\n\nout1\nout2"),
+            "intro\n\n    let a = 1;\n    let b = 2;\n\nout1  \nout2"
+        );
+        assert_eq!(
+            preserve_chat_newlines("| a | b |\n| --- | --- |\n| 1 | 2 |"),
+            "| a | b |\n| --- | --- |\n| 1 | 2 |"
+        );
+        assert_eq!(preserve_chat_newlines("# Title\nBody"), "# Title\nBody");
+        assert_eq!(preserve_chat_newlines("---\nBody"), "---\nBody");
+    }
+
+    #[test]
+    fn prepare_chat_markdown_renders_inline_lists_blockquotes_and_fences_cleanly() {
+        let inline_md = prepare_chat_markdown("**a**\n`b`");
+        let rendered_inline = tui_markdown::from_str(&inline_md);
+        assert_eq!(rendered_inline.lines.len(), 2);
+
+        let escaped_bs_md = prepare_chat_markdown("a\\\\\nb");
+        let rendered_escaped_bs = tui_markdown::from_str(&escaped_bs_md);
+        assert_eq!(rendered_escaped_bs.lines.len(), 2);
+
+        let hard_bs_md = prepare_chat_markdown("a\\\nb");
+        let rendered_hard_bs = tui_markdown::from_str(&hard_bs_md);
+        assert_eq!(rendered_hard_bs.lines.len(), 2);
+
+        let quote_md = prepare_chat_markdown("> a\n> b");
+        let rendered_quote = tui_markdown::from_str(&quote_md);
+        assert_eq!(rendered_quote.lines.len(), 2);
+
+        let list_md = prepare_chat_markdown("- a\n- b");
+        let rendered_list = tui_markdown::from_str(&list_md);
+        assert_eq!(rendered_list.lines.len(), 2);
+
+        let code_md = prepare_chat_markdown("```rs\nlet x = 1;\nlet y = 2;\n```");
+        let rendered_code = tui_markdown::from_str(&code_md);
+        let code_lines: Vec<String> = rendered_code
+            .lines
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        assert!(code_lines.iter().any(|l| l == "let x = 1;"));
+        assert!(code_lines.iter().any(|l| l == "let y = 2;"));
     }
 }
