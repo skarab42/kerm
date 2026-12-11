@@ -97,6 +97,9 @@ pub(super) fn resolve_unread_badge(entry: &ChannelEntry) -> Option<UnreadBadge> 
     if mentions > 0 {
         return Some(UnreadBadge::Mention(mentions));
     }
+    if entry.muted {
+        return None;
+    }
     let unreads = entry
         .unread
         .unread_root_count

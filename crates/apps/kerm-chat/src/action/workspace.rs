@@ -39,6 +39,7 @@ pub(super) fn apply_channels_refresh(
         .map(|m| (m.channel_id, m))
         .collect();
     state.categories = snapshot.categories;
+    state.category_order = snapshot.category_order;
     state.unread_threads = snapshot.unread_threads;
     state.insert_users(snapshot.users);
     state.statuses.extend(snapshot.statuses);
@@ -175,16 +176,13 @@ pub(super) fn apply_workspace(
     state.members = snapshot
         .members
         .into_iter()
-        .map(|member| (member.channel_id, member))
+        .map(|m| (m.channel_id, m))
         .collect();
     state.categories = snapshot.categories;
+    state.category_order = snapshot.category_order;
     state.unread_threads = snapshot.unread_threads;
     state.custom_emojis = snapshot.custom_emojis;
-    state.users = snapshot
-        .users
-        .into_iter()
-        .map(|user| (user.id, user))
-        .collect();
+    state.users = snapshot.users.into_iter().map(|u| (u.id, u)).collect();
     state.statuses = snapshot.statuses;
     state.load_status = LoadStatus::Ready;
     state.resync_on_reconnect = false;
@@ -244,20 +242,24 @@ pub(super) fn maybe_emit_read_receipt(state: &mut AppState) -> Vec<Effect> {
 /// Selects `channel_id` in the sidebar (auto-expanding its section if collapsed) and opens it.
 pub(super) fn open_channel_by_id(state: &mut AppState, channel_id: Uuid) -> Vec<Effect> {
     let selection = state.select_channel_by_id(channel_id);
-    let mut effects = Vec::new();
-    if let Some(saved) = selection.collapsed_sections_to_save {
-        effects.push(Effect::Session(SessionEffect::SaveCollapsedSections(saved)));
-    }
-    if selection.selected {
-        effects.extend(open_selected_channel(state));
+    let mut effects = selection
+        .collapsed_sections_to_save
+        .map(|saved| Effect::Session(SessionEffect::SaveCollapsedSections(saved)))
+        .into_iter()
+        .collect::<Vec<_>>();
+    if selection.selected || state.has_channel_entry(channel_id) {
+        effects.extend(open_channel(state, channel_id));
     }
     effects
 }
 
 pub(super) fn open_selected_channel(state: &mut AppState) -> Vec<Effect> {
-    let Some(channel_id) = state.selected_channel_id() else {
-        return Vec::new();
-    };
+    state
+        .selected_channel_id()
+        .map_or_else(Vec::new, |id| open_channel(state, id))
+}
+
+fn open_channel(state: &mut AppState, channel_id: Uuid) -> Vec<Effect> {
     let Some(server) = state.active_server() else {
         return Vec::new();
     };

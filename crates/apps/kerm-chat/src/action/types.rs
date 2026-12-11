@@ -37,6 +37,7 @@ pub(crate) struct WorkspaceSnapshot {
     pub(crate) channels: Vec<Channel>,
     pub(crate) members: Vec<ChannelMember>,
     pub(crate) categories: Vec<ChannelCategory>,
+    pub(crate) category_order: Vec<String>,
     pub(crate) users: Vec<User>,
     pub(crate) statuses: HashMap<Uuid, PresenceState>,
     pub(crate) unread_threads: Vec<ThreadSummary>,

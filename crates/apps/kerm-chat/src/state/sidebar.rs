@@ -1,5 +1,7 @@
 //! Sidebar grouping, collapsible sections, channel resolution, and selection helpers.
 
+use std::collections::HashMap;
+
 use kerm_chat_api::models::{
     channel::{Channel, ChannelType, ChannelUnreadSummary, compute_channel_unread},
     thread::ThreadSummary,
@@ -9,10 +11,11 @@ use rust_i18n::t;
 use uuid::Uuid;
 
 use super::{
-    AppState, ChannelEntry, SidebarRow,
+    AppState, ChannelEntry, MutedVisibility, SidebarRow,
     sidebar_sections::{
-        SECTION_CHANNELS, SECTION_DIRECT_MESSAGES, SECTION_FAVORITES, SECTION_UNREAD_THREADS,
-        classify_channel_section, push_channel_section, push_threads_section,
+        ChannelSection, SECTION_MUTED, SECTION_UNREAD_THREADS, append_uncategorized_channels,
+        category_section_meta, effective_mention_count, merge_or_push_section,
+        push_channel_section, push_threads_section, sort_standard_sections,
     },
 };
 
@@ -26,6 +29,14 @@ pub(crate) struct ChannelSelection {
 }
 
 impl AppState {
+    /// Returns `true` when `channel_id` exists in the workspace channel list (even if hidden).
+    #[must_use]
+    pub(crate) fn has_channel_entry(&self, channel_id: Uuid) -> bool {
+        self.channel_entries
+            .iter()
+            .any(|entry| entry.channel.id == channel_id)
+    }
+
     /// Returns the currently active channel entry, even if its sidebar section is collapsed.
     #[must_use]
     pub(crate) fn active_channel(&self) -> Option<&ChannelEntry> {
@@ -111,19 +122,20 @@ impl AppState {
                 collapsed_sections_to_save: None,
             };
         };
-        let Some(saved) = self.set_sidebar_section_collapsed(section_id, false) else {
+        if section_id == SECTION_MUTED && self.muted_visibility == MutedVisibility::Hidden {
             return ChannelSelection {
                 selected: false,
                 collapsed_sections_to_save: None,
             };
-        };
+        }
+        let saved = self.set_sidebar_section_collapsed(&section_id, false);
         let selected = self
             .sidebar_channel_row(channel_id)
             .inspect(|&pos| self.selected_row = pos)
             .is_some();
         ChannelSelection {
             selected,
-            collapsed_sections_to_save: Some(saved),
+            collapsed_sections_to_save: saved,
         }
     }
 
@@ -142,69 +154,95 @@ impl AppState {
     pub(crate) fn rebuild_sidebar(&mut self) {
         let prev_channel = self.selected_channel_id();
         let prev_header = self.selected_section_id().map(str::to_owned);
-        let (favorites, channels, dms) = self.partition_sidebar_channels();
+        let (sections, muted) = self.partition_sidebar_channels();
 
-        self.channel_entries = favorites
+        self.channel_entries = sections
             .iter()
-            .chain(channels.iter())
-            .chain(dms.iter())
+            .flat_map(|section| section.items.iter())
+            .chain(muted.iter())
             .cloned()
             .collect();
 
         let mut rows = Vec::new();
-        push_channel_section(
-            &mut rows,
-            SECTION_FAVORITES,
-            &t!("sidebar.favorites"),
-            favorites,
-            self.collapsed_sections.contains(SECTION_FAVORITES),
-        );
-        push_channel_section(
-            &mut rows,
-            SECTION_CHANNELS,
-            &t!("sidebar.channels"),
-            channels,
-            self.collapsed_sections.contains(SECTION_CHANNELS),
-        );
-        push_channel_section(
-            &mut rows,
-            SECTION_DIRECT_MESSAGES,
-            &t!("sidebar.direct_messages"),
-            dms,
-            self.collapsed_sections.contains(SECTION_DIRECT_MESSAGES),
-        );
+        for section in sections {
+            let collapsed = self.is_section_collapsed(&section.id);
+            push_channel_section(
+                &mut rows,
+                &section.id,
+                &section.title,
+                section.items,
+                collapsed,
+            );
+        }
         push_threads_section(
             &mut rows,
             SECTION_UNREAD_THREADS,
             &t!("sidebar.threads"),
             &self.unread_threads,
-            self.collapsed_sections.contains(SECTION_UNREAD_THREADS),
+            self.is_section_collapsed(SECTION_UNREAD_THREADS),
         );
+        if self.muted_visibility != MutedVisibility::Hidden {
+            push_channel_section(
+                &mut rows,
+                SECTION_MUTED,
+                &t!("sidebar.muted"),
+                muted,
+                self.is_section_collapsed(SECTION_MUTED),
+            );
+        }
 
         self.sidebar_rows = rows;
         self.restore_selection(prev_channel, prev_header.as_deref());
     }
 
-    fn partition_sidebar_channels(
-        &self,
-    ) -> (Vec<ChannelEntry>, Vec<ChannelEntry>, Vec<ChannelEntry>) {
-        let fav_ids = self.favorite_channel_ids();
-        let (mut favorites, mut channels, mut dms) = (Vec::new(), Vec::new(), Vec::new());
+    fn partition_sidebar_channels(&self) -> (Vec<ChannelSection>, Vec<ChannelEntry>) {
+        let muted_cat_ids = self.muted_category_channel_ids();
+        let mut muted = Vec::new();
+        let mut remaining = HashMap::new();
+
         for channel in &self.channels {
-            let entry = self.build_channel_entry(channel);
-            match classify_channel_section(channel, &fav_ids) {
-                SECTION_FAVORITES => favorites.push(entry),
-                SECTION_DIRECT_MESSAGES => dms.push(entry),
-                _ => channels.push(entry),
+            let is_muted = self.is_channel_muted(channel.id, &muted_cat_ids);
+            let entry = self.build_channel_entry(channel, is_muted);
+            if is_muted {
+                muted.push(entry);
+            } else {
+                remaining.insert(channel.id, entry);
             }
         }
-        favorites.sort_by_key(|entry| entry.label.to_lowercase());
-        channels.sort_by_key(|entry| entry.label.to_lowercase());
-        dms.sort_by_key(|entry| std::cmp::Reverse(entry.channel.last_post_at));
-        (favorites, channels, dms)
+        muted.sort_by_key(|entry| {
+            (
+                std::cmp::Reverse(effective_mention_count(&entry.unread)),
+                entry.label.to_lowercase(),
+                entry.channel.id,
+            )
+        });
+
+        let mut sections = self.collect_categorized_sections(&mut remaining);
+        append_uncategorized_channels(&mut sections, remaining);
+        sort_standard_sections(&mut sections);
+        (sections, muted)
     }
 
-    fn build_channel_entry(&self, channel: &Channel) -> ChannelEntry {
+    fn collect_categorized_sections(
+        &self,
+        remaining: &mut HashMap<Uuid, ChannelEntry>,
+    ) -> Vec<ChannelSection> {
+        let mut sections = Vec::new();
+        for cat in self.ordered_categories() {
+            let Some((id, title)) = category_section_meta(cat) else {
+                continue;
+            };
+            let items: Vec<ChannelEntry> = cat
+                .channel_ids
+                .iter()
+                .filter_map(|ch_id| remaining.remove(ch_id))
+                .collect();
+            merge_or_push_section(&mut sections, &id, title, items);
+        }
+        sections
+    }
+
+    fn build_channel_entry(&self, channel: &Channel, muted: bool) -> ChannelEntry {
         let unread = self
             .members
             .get(&channel.id)
@@ -218,6 +256,7 @@ impl AppState {
             unread,
             label,
             peer_status,
+            muted,
         }
     }
 

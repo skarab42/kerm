@@ -51,6 +51,40 @@ impl MouseCapture {
     }
 }
 
+/// Sidebar display state for the `MUTED` channels section.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum MutedVisibility {
+    /// Shown collapsed at the bottom of the sidebar (startup default).
+    #[default]
+    Collapsed,
+    /// Expanded by the user for the current session.
+    Expanded,
+    /// Omitted from the sidebar (`[chat] hide_muted = true` in `config.toml`).
+    Hidden,
+}
+
+impl MutedVisibility {
+    /// Updates collapse state unless hidden, returning `true` if the state changed.
+    pub(crate) const fn set_collapsed(&mut self, collapsed: bool) -> bool {
+        let next = if collapsed {
+            Self::Collapsed
+        } else {
+            Self::Expanded
+        };
+        if matches!(*self, Self::Hidden)
+            || matches!(
+                (*self, next),
+                (Self::Collapsed, Self::Collapsed) | (Self::Expanded, Self::Expanded)
+            )
+        {
+            false
+        } else {
+            *self = next;
+            true
+        }
+    }
+}
+
 /// Returns the visual prefix glyph (`#`, `🔒`, or `@`) for a channel kind.
 #[must_use]
 pub(crate) const fn channel_kind_glyph(kind: ChannelType) -> &'static str {
@@ -68,6 +102,7 @@ pub(crate) struct ChannelEntry {
     pub(crate) unread: ChannelUnreadSummary,
     pub(crate) label: String,
     pub(crate) peer_status: Option<PresenceState>,
+    pub(crate) muted: bool,
 }
 
 impl ChannelEntry {

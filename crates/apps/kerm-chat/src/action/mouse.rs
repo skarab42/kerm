@@ -176,8 +176,11 @@ fn handle_sidebar_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
         match state.sidebar_rows.get(row_idx).cloned() {
             Some(SidebarRow::Header(header)) => {
                 set_focus(state, FocusPane::Sidebar);
-                let saved = state.toggle_sidebar_section(&header.id);
-                return vec![Effect::Session(SessionEffect::SaveCollapsedSections(saved))];
+                return state
+                    .toggle_sidebar_section(&header.id)
+                    .map_or_default(|saved| {
+                        vec![Effect::Session(SessionEffect::SaveCollapsedSections(saved))]
+                    });
             }
             Some(SidebarRow::Channel(entry)) => {
                 set_focus(state, FocusPane::Composer);

@@ -244,11 +244,8 @@ fn toggle_selected_header(state: &mut AppState) -> Vec<Effect> {
     state
         .selected_section_id()
         .map(str::to_owned)
-        .map_or_default(|id| {
-            vec![Effect::Session(SessionEffect::SaveCollapsedSections(
-                state.toggle_sidebar_section(&id),
-            ))]
-        })
+        .and_then(|id| state.toggle_sidebar_section(&id))
+        .map_or_default(|saved| vec![Effect::Session(SessionEffect::SaveCollapsedSections(saved))])
 }
 
 fn handle_sidebar_enter(state: &mut AppState) -> Vec<Effect> {
