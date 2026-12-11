@@ -82,6 +82,7 @@ fn navigate_channel_to_post(
 
     state.active_channel_id = Some(channel_id);
     state.reset_active_channel_state();
+    state.capture_unread_divider(channel_id);
     state.load_status = LoadStatus::LoadingMessages;
     state.clear_banner();
     state.sync_composer_placeholder();

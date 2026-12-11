@@ -1,5 +1,6 @@
 //! Author-grouped message stream with `tui-markdown`, emojis, and selection.
 
+use kerm_chat_api::models::post::Post;
 use ratatui::{
     Frame,
     layout::Rect,
@@ -12,8 +13,8 @@ use rust_i18n::t;
 use super::{
     message_item::PostRenderOptions,
     stream::{
-        AuthorGroupKey, StreamBuilder, StreamViewport, centered_divider, is_same_author_group,
-        render_cached_stream,
+        AuthorGroupKey, StreamBuilder, StreamViewport, centered_divider, centered_divider_styled,
+        is_same_author_group, render_cached_stream,
     },
 };
 use crate::{
@@ -108,45 +109,74 @@ fn build_stream_lines(
 
     let mut current_day = String::new();
     let mut last_author: Option<AuthorGroupKey> = None;
+    let mut unread_divider_shown = false;
     let show_selection = state.focus == FocusPane::Messages;
 
     for post in &state.stream.posts {
         let day = format_date(post.create_at);
         if day != current_day {
-            if !builder.lines.is_empty() {
-                builder.push(Line::raw(""));
-            }
-            builder.push(centered_divider(&day, width, 18, &state.theme));
+            push_divider_with_gap(
+                &mut builder,
+                centered_divider(&day, width, 18, &state.theme),
+            );
             current_day = day;
             last_author = None;
         }
-
-        let same_group = is_same_author_group(post, last_author.as_ref(), state);
-        if !same_group && !builder.lines.is_empty() {
-            builder.push(Line::raw(""));
+        if !unread_divider_shown
+            && state
+                .unread_divider_at
+                .is_some_and(|ts| post.create_at > ts)
+        {
+            let style = Style::default()
+                .fg(state.theme.badge_mention)
+                .add_modifier(Modifier::BOLD);
+            push_divider_with_gap(
+                &mut builder,
+                centered_divider_styled(&t!("messages.new_messages"), width, 18, style),
+            );
+            unread_divider_shown = true;
+            last_author = None;
         }
-        let selected = show_selection && state.stream.selected_post_id == Some(post.id);
-        let opts = PostRenderOptions {
-            grouped: same_group,
-            selected,
-            max_width: builder.width,
-            show_reply_badge: true,
-        };
-        builder.push_post(post, opts, state);
-        last_author = AuthorGroupKey::from_post(post, state);
+        push_stream_post(&mut builder, post, &mut last_author, show_selection, state);
     }
 
     if state.newer_pagination == PaginationState::Loading {
-        builder.push(Line::raw(""));
-        builder.push(centered_divider(
-            &t!("messages.loading_newer"),
-            builder.width,
-            18,
-            &state.theme,
-        ));
+        push_divider_with_gap(
+            &mut builder,
+            centered_divider(&t!("messages.loading_newer"), width, 18, &state.theme),
+        );
     }
     builder.push(Line::raw(""));
     (builder.lines, builder.heights, builder.spans)
+}
+
+fn push_divider_with_gap(builder: &mut StreamBuilder, divider: Line<'static>) {
+    if !builder.lines.is_empty() {
+        builder.push(Line::raw(""));
+    }
+    builder.push(divider);
+}
+
+fn push_stream_post(
+    builder: &mut StreamBuilder,
+    post: &Post,
+    last_author: &mut Option<AuthorGroupKey>,
+    show_selection: bool,
+    state: &AppState,
+) {
+    let same_group = is_same_author_group(post, last_author.as_ref(), state);
+    if !same_group && !builder.lines.is_empty() {
+        builder.push(Line::raw(""));
+    }
+    let selected = show_selection && state.stream.selected_post_id == Some(post.id);
+    let opts = PostRenderOptions {
+        grouped: same_group,
+        selected,
+        max_width: builder.width,
+        show_reply_badge: true,
+    };
+    builder.push_post(post, opts, state);
+    *last_author = AuthorGroupKey::from_post(post, state);
 }
 
 fn push_top_divider(builder: &mut StreamBuilder, state: &AppState) {

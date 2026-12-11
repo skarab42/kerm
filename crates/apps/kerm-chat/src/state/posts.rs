@@ -2,7 +2,10 @@
 
 use std::collections::HashSet;
 
-use kerm_chat_api::models::post::{Post, PostList};
+use kerm_chat_api::models::{
+    channel::compute_channel_unread,
+    post::{Post, PostList},
+};
 use tracing::info;
 use uuid::Uuid;
 
@@ -26,10 +29,32 @@ impl AppState {
         self.pagination = PaginationState::Exhausted;
         self.newer_pagination = PaginationState::Exhausted;
         self.pending_jump_post_id = None;
+        self.unread_divider_at = None;
         self.next_older_posts_request_id();
         self.next_newer_posts_request_id();
         self.typing_users.clear();
         self.has_limitation = false;
+    }
+
+    /// Captures the channel's `last_viewed_at` watermark so the stream renders a `New messages`
+    /// divider when the channel has unread activity and a prior view timestamp.
+    pub(crate) fn capture_unread_divider(&mut self, channel_id: Uuid) {
+        self.unread_divider_at = self
+            .channels
+            .iter()
+            .find(|ch| ch.id == channel_id)
+            .and_then(|channel| {
+                let member = self.members.get(&channel_id)?;
+                let unread = compute_channel_unread(channel, member);
+                (unread.has_unread && member.last_viewed_at > 0).then_some(member.last_viewed_at)
+            });
+    }
+
+    /// Clears the `New messages` divider and invalidates the stream cache if it was active.
+    pub(crate) const fn clear_unread_divider(&mut self) {
+        if self.unread_divider_at.take().is_some() {
+            self.stream.bump_revision();
+        }
     }
 
     /// Replaces or merges the active channel's posts with a newly fetched [`PostList`] if not stale.

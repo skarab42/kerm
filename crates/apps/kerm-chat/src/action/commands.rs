@@ -90,6 +90,7 @@ fn send_chat_message(state: &mut AppState, message: String) -> Vec<Effect> {
         return Vec::new();
     };
     let subdomain = server.name.clone();
+    state.clear_unread_divider();
     let mut effects = if state.is_detached_from_live_tail() {
         jump_to_live_bottom(state)
     } else {
@@ -179,9 +180,11 @@ fn cmd_msg(state: &mut AppState, target: Option<String>, text: Option<String>) -
     state.sync_composer_focus();
     let mut effects = open_channel_by_id(state, dm_id);
     if let (Some(message), Some(server)) = (text, state.active_server()) {
+        let subdomain = server.name.clone();
+        state.clear_unread_divider();
         effects.push(Effect::Post(PostEffect::SendMessage {
             generation: state.workspace_generation,
-            subdomain: server.name.clone(),
+            subdomain,
             channel_id: dm_id,
             message,
         }));

@@ -256,12 +256,19 @@ pub(super) fn centered_divider(
     max_bar: usize,
     theme: &Theme,
 ) -> Line<'static> {
+    centered_divider_styled(label, width, max_bar, Style::default().fg(theme.text_muted))
+}
+
+/// Renders a centered horizontal divider line with a custom [`Style`].
+pub(super) fn centered_divider_styled(
+    label: &str,
+    width: u16,
+    max_bar: usize,
+    style: Style,
+) -> Line<'static> {
     let usable = usize::from(width.saturating_sub(4));
     let text = format!(" {label} ");
     let side = usable.saturating_sub(Span::raw(&text).width()) / 2;
     let bar = "─".repeat(side.min(max_bar));
-    Line::from(Span::styled(
-        format!("  {bar}{text}{bar}"),
-        Style::default().fg(theme.text_muted),
-    ))
+    Line::from(Span::styled(format!("  {bar}{text}{bar}"), style))
 }

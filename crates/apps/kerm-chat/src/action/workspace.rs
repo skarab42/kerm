@@ -101,16 +101,9 @@ pub(super) fn handle_api_error(
     request_id: Option<u64>,
     message: String,
 ) -> Vec<Effect> {
-    if generation != state.workspace_generation {
-        return Vec::new();
-    }
-    if let Some(target_channel) = channel_id
-        && state.active_channel_id != Some(target_channel)
-    {
-        return Vec::new();
-    }
-    if let Some(req_id) = request_id
-        && req_id != state.posts_request_id
+    if generation != state.workspace_generation
+        || channel_id.is_some_and(|ch| state.active_channel_id != Some(ch))
+        || request_id.is_some_and(|id| id != state.posts_request_id)
     {
         return Vec::new();
     }
@@ -271,6 +264,7 @@ fn open_channel(state: &mut AppState, channel_id: Uuid) -> Vec<Effect> {
     let mut effects = flush_active_drafts(state);
     state.active_channel_id = Some(channel_id);
     state.reset_active_channel_state();
+    state.capture_unread_divider(channel_id);
     state.load_status = LoadStatus::LoadingMessages;
     state.clear_banner();
     state.sync_composer_placeholder();

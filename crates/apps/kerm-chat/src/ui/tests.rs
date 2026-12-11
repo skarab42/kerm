@@ -1874,3 +1874,101 @@ fn drafts_section_channel_indicator_and_help_bar_render_cleanly_on_80x24()
     );
     Ok(())
 }
+
+#[test]
+fn unread_divider_renders_once_and_breaks_author_group_on_80x24()
+-> Result<(), Box<dyn std::error::Error>> {
+    let _guard = crate::i18n::TestLocaleGuard::set("en");
+    let (mut state, ch_id, _) = setup_channel_with_alice()?;
+
+    let read_ts = 1_765_026_000_000_u64;
+    state.stream.posts = vec![
+        make_post(960, ch_id, "already read", read_ts)?,
+        make_post(961, ch_id, "first unread", read_ts + 30_000)?,
+        make_post(962, ch_id, "second unread", read_ts + 60_000)?,
+    ];
+    state.unread_divider_at = Some(read_ts);
+    state.stream.bump_revision();
+
+    let out = render_to_string(&state, 80, 24)?;
+    assert_eq!(
+        out.matches("New messages").count(),
+        1,
+        "expected New messages divider exactly once:\n{out}"
+    );
+    let read_pos = out.find("already read").ok_or("already read")?;
+    let divider_pos = out.find("New messages").ok_or("New messages")?;
+    let unread_1_pos = out.find("first unread").ok_or("first unread")?;
+    let unread_2_pos = out.find("second unread").ok_or("second unread")?;
+    assert!(
+        read_pos < divider_pos && divider_pos < unread_1_pos && unread_1_pos < unread_2_pos,
+        "divider must sit between last read and first unread post:\n{out}"
+    );
+    let after_divider = &out[divider_pos..unread_1_pos];
+    assert!(
+        after_divider.contains("alice"),
+        "first unread post must break 5-minute author grouping and show header:\n{out}"
+    );
+    Ok(())
+}
+
+#[test]
+fn unread_divider_renders_below_date_divider_on_day_boundary_at_80x24()
+-> Result<(), Box<dyn std::error::Error>> {
+    let _guard = crate::i18n::TestLocaleGuard::set("en");
+    let (mut state, ch_id, _) = setup_channel_with_alice()?;
+
+    let day_1_ts = 1_765_026_000_000_u64;
+    let day_2_ts = day_1_ts + 24 * 60 * 60 * 1_000;
+    let day_2_label = crate::format::format_date(day_2_ts);
+    state.stream.posts = vec![
+        make_post(963, ch_id, "yesterday read", day_1_ts)?,
+        make_post(964, ch_id, "today unread", day_2_ts)?,
+    ];
+    state.unread_divider_at = Some(day_1_ts);
+    state.stream.bump_revision();
+
+    let out = render_to_string(&state, 80, 24)?;
+    assert_eq!(
+        out.matches("New messages").count(),
+        1,
+        "expected New messages divider once on day boundary:\n{out}"
+    );
+    let day_2_pos = out.find(&day_2_label).ok_or("day 2 date divider")?;
+    let new_msg_pos = out.find("New messages").ok_or("New messages")?;
+    let today_pos = out.find("today unread").ok_or("today unread")?;
+    assert!(
+        day_2_pos < new_msg_pos && new_msg_pos < today_pos,
+        "date divider must appear above New messages divider:\n{out}"
+    );
+    Ok(())
+}
+
+#[test]
+fn unread_divider_omitted_when_none_or_all_posts_read_on_80x24()
+-> Result<(), Box<dyn std::error::Error>> {
+    let _guard = crate::i18n::TestLocaleGuard::set("en");
+    let (mut state, ch_id, _) = setup_channel_with_alice()?;
+    let ts = 1_765_026_000_000_u64;
+    state.stream.posts = vec![
+        make_post(970, ch_id, "older read", ts - 60_000)?,
+        make_post(971, ch_id, "latest read", ts)?,
+    ];
+
+    state.unread_divider_at = None;
+    state.stream.bump_revision();
+    let out_none = render_to_string(&state, 80, 24)?;
+    assert!(
+        !out_none.contains("New messages"),
+        "divider must not render when unread_divider_at is None:\n{out_none}"
+    );
+
+    state.unread_divider_at = Some(ts);
+    state.stream.bump_revision();
+    let out_all_read = render_to_string(&state, 80, 24)?;
+    assert!(
+        !out_all_read.contains("New messages"),
+        "divider must not render when all posts have create_at <= unread_divider_at:\n{out_all_read}"
+    );
+    Ok(())
+}
