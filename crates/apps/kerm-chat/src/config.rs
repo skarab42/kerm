@@ -23,6 +23,8 @@ pub(crate) struct UserConfig {
     pub(crate) workspace: Option<String>,
     /// Sidebar section IDs currently collapsed by the user (stored under `[chat]`).
     pub(crate) collapsed_sections: Vec<String>,
+    /// Whether the `MUTED` sidebar section is hidden entirely (stored under `[chat]`).
+    pub(crate) hide_muted: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,6 +33,16 @@ struct ChatSection {
     workspace: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     collapsed_sections: Vec<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    hide_muted: bool,
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if requires &T signature"
+)]
+const fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// Manages `<config_dir>/kerm/config.toml`, `<config_dir>/kerm/.env`, and chat command history.
@@ -79,6 +91,7 @@ impl ConfigStore {
             auth,
             workspace: chat.workspace,
             collapsed_sections: chat.collapsed_sections,
+            hide_muted: chat.hide_muted,
         }
     }
 
@@ -89,6 +102,7 @@ impl ConfigStore {
         let chat = ChatSection {
             workspace: config.workspace.clone(),
             collapsed_sections: config.collapsed_sections.clone(),
+            hide_muted: config.hide_muted,
         };
 
         config.ui.write_to_table(&mut table)?;
@@ -149,6 +163,7 @@ mod tests {
             },
             workspace: Some("acme".to_owned()),
             collapsed_sections: vec!["channels".to_owned()],
+            hide_muted: true,
         };
         store.save_config(&cfg)?;
 

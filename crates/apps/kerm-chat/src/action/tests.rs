@@ -230,6 +230,7 @@ fn sidebar_selection_survives_dm_reordering_on_channels_refreshed()
                 channels: vec![ch1_bumped, ch2],
                 members: Vec::new(),
                 categories: Vec::new(),
+                category_order: Vec::new(),
                 users: Vec::new(),
                 statuses: std::collections::HashMap::new(),
                 unread_threads: Vec::new(),
@@ -885,6 +886,7 @@ fn workspace_generation_fences_stale_refreshes_and_zero_channel_workspace_resets
                 channels: vec![stale_ch],
                 members: Vec::new(),
                 categories: Vec::new(),
+                category_order: Vec::new(),
                 users: Vec::new(),
                 statuses: std::collections::HashMap::new(),
                 unread_threads: Vec::new(),
@@ -909,6 +911,7 @@ fn empty_workspace_snapshot(
         channels: Vec::new(),
         members: Vec::new(),
         categories: Vec::new(),
+        category_order: Vec::new(),
         users: Vec::new(),
         statuses: std::collections::HashMap::new(),
         unread_threads: Vec::new(),
@@ -3843,5 +3846,230 @@ fn mouse_command_toggles_sets_autocompletes_and_rejects_invalid_args()
     let completions = crate::command::complete_slash("/mouse ", &ctx);
     let labels: Vec<&str> = completions.iter().map(|c| c.label.as_str()).collect();
     assert_eq!(labels, vec!["on", "off"]);
+    Ok(())
+}
+
+fn test_channel_with_totals(
+    id: u128,
+    display_name: &str,
+    name: &str,
+    total_msgs: u64,
+) -> Result<Channel, serde_json::Error> {
+    serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(id),
+        "team_id": Uuid::from_u128(1),
+        "type": "O",
+        "display_name": display_name,
+        "name": name,
+        "total_msg_count": total_msgs,
+        "total_msg_count_root": total_msgs
+    }))
+}
+
+fn test_member(
+    channel_id: Uuid,
+    msg_count: u64,
+    mentions: u64,
+    muted: bool,
+) -> Result<kerm_chat_api::models::channel::ChannelMember, serde_json::Error> {
+    let props = if muted {
+        serde_json::json!({ "mark_unread": "mention" })
+    } else {
+        serde_json::json!({})
+    };
+    serde_json::from_value(serde_json::json!({
+        "channel_id": channel_id,
+        "user_id": Uuid::from_u128(1),
+        "msg_count": msg_count,
+        "msg_count_root": msg_count,
+        "mention_count": mentions,
+        "mention_count_root": mentions,
+        "notify_props": props
+    }))
+}
+
+#[test]
+fn custom_categories_respect_order_channel_ids_and_persist_collapse_with_auto_expand()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ..) = seeded_chat_state()?;
+    let ch_z = test_channel_with_totals(101, "Zeta", "zeta", 0)?;
+    let ch_a = test_channel_with_totals(102, "Alpha", "alpha", 0)?;
+    let ch_uncat = test_channel_with_totals(103, "Orphan", "orphan", 0)?;
+    state.channels = vec![ch_z.clone(), ch_a.clone(), ch_uncat.clone()];
+    state.categories = serde_json::from_value(serde_json::json!([
+        {"id": "cat-team", "type": "custom", "display_name": "Team \x1b[31mCore\x1b[0m", "channel_ids": [ch_z.id, ch_a.id]},
+        {"id": "cat-blank", "type": "custom", "display_name": "   ", "channel_ids": [ch_a.id]}
+    ]))?;
+    state.category_order = vec!["cat-team".to_owned()];
+    state.rebuild_sidebar();
+
+    let headers: Vec<(&str, &str)> = state
+        .sidebar_rows
+        .iter()
+        .filter_map(|r| match r {
+            crate::state::SidebarRow::Header(h) => Some((h.id.as_str(), h.title.as_str())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        headers,
+        vec![("cat:cat-team", "TEAM CORE"), ("channels", "CHANNELS")]
+    );
+    let visible_ids: Vec<Uuid> = state
+        .sidebar_rows
+        .iter()
+        .filter_map(|r| match r {
+            crate::state::SidebarRow::Channel(e) => Some(e.channel.id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(visible_ids, vec![ch_z.id, ch_a.id, ch_uncat.id]);
+
+    assert_eq!(
+        state.toggle_sidebar_section("cat:cat-team"),
+        Some(vec!["cat:cat-team".to_owned()])
+    );
+    state.focus = FocusPane::Composer;
+    let fx = type_and_enter(&mut state, "/join zeta");
+    assert!(!state.collapsed_sections.contains("cat:cat-team"));
+    assert_eq!(state.active_channel_id, Some(ch_z.id));
+    assert!(
+        fx.contains(&Effect::Session(SessionEffect::SaveCollapsedSections(
+            Vec::new()
+        )))
+    );
+    Ok(())
+}
+
+fn setup_muted_channels_state() -> Result<(AppState, Uuid, Uuid), Box<dyn std::error::Error>> {
+    let (mut state, ..) = seeded_chat_state()?;
+    let ch_active = test_channel_with_totals(201, "General", "general", 0)?;
+    let ch_noisy = test_channel_with_totals(202, "Noisy", "noisy", 10)?;
+    let ch_alerts = test_channel_with_totals(203, "Alerts", "alerts", 5)?;
+    state
+        .members
+        .insert(ch_noisy.id, test_member(ch_noisy.id, 2, 0, true)?);
+    state
+        .members
+        .insert(ch_alerts.id, test_member(ch_alerts.id, 2, 2, false)?);
+    let (noisy_id, alerts_id) = (ch_noisy.id, ch_alerts.id);
+    state.channels = vec![ch_active, ch_noisy, ch_alerts];
+    state.categories = serde_json::from_value(serde_json::json!([
+        {"id": "cat-muted", "type": "custom", "display_name": "Muted Cat", "channel_ids": [alerts_id], "muted": true}
+    ]))?;
+    state.rebuild_sidebar();
+    Ok((state, noisy_id, alerts_id))
+}
+
+#[test]
+fn muted_channels_group_collapsed_by_default_and_hide_muted_keeps_quick_switcher_access()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, noisy_id, alerts_id) = setup_muted_channels_state()?;
+
+    let muted_header = state.sidebar_rows.iter().find_map(|r| match r {
+        crate::state::SidebarRow::Header(h) if h.id == "muted" => Some(h),
+        _ => None,
+    });
+    assert!(matches!(
+        muted_header,
+        Some(h) if h.collapsed && h.item_count == 2 && h.unread_count == 0 && h.unread_mentions == 2
+    ));
+
+    let sel = state.select_channel_by_id(noisy_id);
+    assert!(sel.selected && sel.collapsed_sections_to_save.is_none());
+    let muted_ids: Vec<Uuid> = state
+        .sidebar_rows
+        .iter()
+        .filter_map(|r| match r {
+            crate::state::SidebarRow::Channel(e) if e.muted => Some(e.channel.id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(muted_ids, vec![alerts_id, noisy_id]);
+
+    state.muted_visibility = crate::state::MutedVisibility::Hidden;
+    state.rebuild_sidebar();
+    assert!(
+        !state
+            .sidebar_rows
+            .iter()
+            .any(|r| matches!(r, crate::state::SidebarRow::Header(h) if h.id == "muted"))
+    );
+    assert!(
+        state
+            .filtered_switcher_entries("noisy")
+            .iter()
+            .any(|e| e.channel.id == noisy_id)
+    );
+    state.focus = FocusPane::Composer;
+    let fx = type_and_enter(&mut state, "/join noisy");
+    assert_eq!(state.active_channel_id, Some(noisy_id));
+    assert!(fx.iter().any(|e| matches!(
+        e,
+        Effect::Query(QueryEffect::LoadChannelPosts(p)) if p.channel_id == noisy_id
+    )));
+    Ok(())
+}
+
+#[test]
+fn toggling_muted_section_updates_visibility_without_emitting_save_collapsed_sections()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ..) = setup_muted_channels_state()?;
+    let muted_row = state
+        .sidebar_rows
+        .iter()
+        .position(|r| matches!(r, crate::state::SidebarRow::Header(h) if h.id == "muted"))
+        .ok_or("missing muted header")?;
+    state.focus = FocusPane::Sidebar;
+    state.selected_row = muted_row;
+
+    let fx_expand = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert_eq!(
+        state.muted_visibility,
+        crate::state::MutedVisibility::Expanded
+    );
+    assert_eq!(fx_expand, Vec::new());
+
+    let fx_collapse = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Left, KeyModifiers::NONE)),
+    );
+    assert_eq!(
+        state.muted_visibility,
+        crate::state::MutedVisibility::Collapsed
+    );
+    assert_eq!(fx_collapse, Vec::new());
+    Ok(())
+}
+
+#[test]
+fn uncategorized_dms_with_equal_timestamps_keep_deterministic_order()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ..) = seeded_chat_state()?;
+    let dm_z: Channel = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(401), "type": "D", "display_name": "Zoe", "name": "zoe", "last_post_at": 0
+    }))?;
+    let dm_a: Channel = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(402), "type": "D", "display_name": "Ada", "name": "ada", "last_post_at": 0
+    }))?;
+    state.channels = vec![dm_z.clone(), dm_a.clone()];
+    state.categories.clear();
+    state.category_order.clear();
+
+    for _ in 0..8 {
+        state.rebuild_sidebar();
+        let dm_ids: Vec<Uuid> = state
+            .sidebar_rows
+            .iter()
+            .filter_map(|r| match r {
+                crate::state::SidebarRow::Channel(e) => Some(e.channel.id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(dm_ids, vec![dm_a.id, dm_z.id]);
+    }
     Ok(())
 }

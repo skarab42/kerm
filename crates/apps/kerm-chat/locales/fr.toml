@@ -23,6 +23,7 @@ threads = "THREADS NON LUS"
 favorites = "FAVORIS"
 channels = "CANAUX"
 direct_messages = "MESSAGES DIRECTS"
+muted = "MUETS"
 empty = "Aucun canal disponible"
 
 [messages]

@@ -263,7 +263,7 @@ fn switcher_row_line(
     let badge_span = resolve_unread_badge(entry).map(|badge| build_switcher_badge(badge, theme));
     let base_style = if selected {
         theme.selection_style().add_modifier(Modifier::BOLD)
-    } else if entry.unread.has_unread || badge_span.is_some() {
+    } else if (!entry.muted && entry.unread.has_unread) || badge_span.is_some() {
         Style::default().fg(theme.text).add_modifier(Modifier::BOLD)
     } else {
         Style::default().fg(theme.text_muted)

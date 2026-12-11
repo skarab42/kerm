@@ -41,7 +41,7 @@ use crate::{
     action::{Action, Effect, WorkspaceAction, reduce},
     config::{ConfigStore, UserConfig},
     loader::LoadError,
-    state::{AppState, MouseCapture},
+    state::{AppState, MouseCapture, MutedVisibility},
     ui,
 };
 
@@ -132,6 +132,9 @@ fn init_runtime_session(
         &tx,
     );
     state.mouse_capture = MouseCapture::from_bool(user_config.ui.mouse_capture);
+    if user_config.hide_muted {
+        state.muted_visibility = MutedVisibility::Hidden;
+    }
     state.seed_command_history(store.load_command_history());
     state.seed_collapsed_sections(user_config.collapsed_sections.clone());
     let ctx = RuntimeContext::new(api, store, user_config, tx);

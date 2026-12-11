@@ -23,6 +23,7 @@ threads = "UNREAD THREADS"
 favorites = "FAVORITES"
 channels = "CHANNELS"
 direct_messages = "DIRECT MESSAGES"
+muted = "MUTED"
 empty = "No channels available"
 
 [messages]

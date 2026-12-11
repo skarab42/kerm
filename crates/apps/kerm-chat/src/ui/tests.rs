@@ -1705,3 +1705,78 @@ fn status_strip_shows_mouse_off_indicator_only_when_disabled_on_80x24()
     );
     Ok(())
 }
+
+fn setup_custom_and_muted_sidebar() -> Result<AppState, Box<dyn std::error::Error>> {
+    let (mut state, ch_id, _alice_id) = setup_channel_with_alice()?;
+    let ch_proj: Channel = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(301), "team_id": Uuid::from_u128(1), "type": "O", "display_name": "Roadmap", "name": "roadmap"
+    }))?;
+    let ch_noisy: Channel = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(302), "team_id": Uuid::from_u128(1), "type": "O", "display_name": "Noisy", "name": "noisy",
+        "total_msg_count": 8, "total_msg_count_root": 8
+    }))?;
+    let ch_alerts: Channel = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(303), "team_id": Uuid::from_u128(1), "type": "O", "display_name": "Alerts", "name": "alerts",
+        "total_msg_count": 4, "total_msg_count_root": 4
+    }))?;
+    state
+        .channels
+        .extend([ch_proj.clone(), ch_noisy.clone(), ch_alerts.clone()]);
+    for (cid, mentions) in [(ch_noisy.id, 0_u64), (ch_alerts.id, 1_u64)] {
+        let member: kerm_chat_api::models::channel::ChannelMember = serde_json::from_value(
+            serde_json::json!({
+                "channel_id": cid, "user_id": Uuid::from_u128(1), "msg_count": 2, "msg_count_root": 2,
+                "mention_count": mentions, "mention_count_root": mentions, "notify_props": { "mark_unread": "mention" }
+            }),
+        )?;
+        state.members.insert(cid, member);
+    }
+    state.categories = serde_json::from_value(serde_json::json!([
+        {"id": "cat-proj", "type": "custom", "display_name": "Projects\x1b[2J", "channel_ids": [ch_proj.id]},
+        {"id": "cat-ch", "type": "channels", "display_name": "Channels", "channel_ids": [ch_id]}
+    ]))?;
+    state.category_order = vec!["cat-proj".to_owned(), "cat-ch".to_owned()];
+    state.rebuild_sidebar();
+    Ok(state)
+}
+
+#[test]
+fn custom_categories_and_muted_section_render_cleanly_on_80x24()
+-> Result<(), Box<dyn std::error::Error>> {
+    let _guard = crate::i18n::TestLocaleGuard::set("en");
+    let mut state = setup_custom_and_muted_sidebar()?;
+
+    let collapsed_out = render_to_string(&state, 80, 24)?;
+    assert!(
+        collapsed_out.contains("PROJECTS"),
+        "missing header:\n{collapsed_out}"
+    );
+    assert!(
+        collapsed_out.contains("MUTED (2)") && collapsed_out.contains("@1"),
+        "expected collapsed MUTED (2) with @1:\n{collapsed_out}"
+    );
+    assert!(
+        !collapsed_out.contains("Noisy"),
+        "should hide muted rows:\n{collapsed_out}"
+    );
+
+    let _ = state.toggle_sidebar_section("muted");
+    let expanded_out = render_to_string(&state, 80, 24)?;
+    let noisy_line = expanded_out
+        .lines()
+        .find(|l| l.contains("Noisy"))
+        .unwrap_or("");
+    let alerts_line = expanded_out
+        .lines()
+        .find(|l| l.contains("Alerts"))
+        .unwrap_or("");
+    assert!(
+        !noisy_line.is_empty() && !noisy_line.contains(" 6 "),
+        "muted channel must suppress plain unread badge:\n{noisy_line}"
+    );
+    assert!(
+        alerts_line.contains("@1"),
+        "muted channel must keep @1:\n{alerts_line}"
+    );
+    Ok(())
+}

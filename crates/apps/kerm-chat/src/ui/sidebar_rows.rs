@@ -187,13 +187,12 @@ fn build_channel_item<'a>(
         Span::raw("  ")
     };
 
-    let mut name_style = Style::default().fg(state.theme.text);
-    if entry.unread.has_unread || is_active {
-        name_style = name_style.add_modifier(Modifier::BOLD);
-    }
-    if is_active {
-        name_style = name_style.fg(state.theme.accent);
-    }
+    let name_style = channel_name_style(
+        entry,
+        is_active,
+        is_selected && sidebar_focused,
+        &state.theme,
+    );
 
     let badge_span = resolve_unread_badge(entry).map(|b| build_sidebar_badge(b, &state.theme));
     let prefix_str = format!("{prefix} ");
@@ -237,11 +236,42 @@ fn build_sidebar_badge(badge: UnreadBadge, theme: &Theme) -> Span<'static> {
     }
 }
 
+fn channel_name_style(
+    entry: &ChannelEntry,
+    is_active: bool,
+    is_focused_selection: bool,
+    theme: &Theme,
+) -> Style {
+    let fg = if is_active {
+        theme.accent
+    } else if entry.muted && !is_focused_selection {
+        theme.text_muted
+    } else {
+        theme.text
+    };
+    let highlight_unread = if entry.muted {
+        crate::state::effective_mention_count(&entry.unread) > 0
+    } else {
+        entry.unread.has_unread
+    };
+    let mut style = Style::default().fg(fg);
+    if highlight_unread || is_active {
+        style = style.add_modifier(Modifier::BOLD);
+    }
+    style
+}
+
 const fn channel_prefix(entry: &ChannelEntry, theme: &Theme) -> (&'static str, Color) {
-    let color = match entry.channel.kind {
-        ChannelType::Public => theme.text_muted,
-        ChannelType::Private | ChannelType::Group => theme.accent_secondary,
-        ChannelType::Direct => return crate::ui::presence_dot(entry.peer_status.as_ref(), theme),
+    if matches!(entry.channel.kind, ChannelType::Direct) {
+        return crate::ui::presence_dot(entry.peer_status.as_ref(), theme);
+    }
+    let color = if entry.muted {
+        theme.text_muted
+    } else {
+        match entry.channel.kind {
+            ChannelType::Private | ChannelType::Group => theme.accent_secondary,
+            ChannelType::Public | ChannelType::Direct => theme.text_muted,
+        }
     };
     (channel_kind_glyph(entry.channel.kind), color)
 }
