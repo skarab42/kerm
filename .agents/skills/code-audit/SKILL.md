@@ -53,17 +53,16 @@ Before any standalone audit finding is reported as actionable, dispatch an **ind
 
 1. **Challenge reachability & threat model.** Verify whether a real user, live server response, or ordinary maintainer can actually trigger the fault in `kerm`'s real runtime (local single-user desktop TUI talking to REST + Pusher v7 endpoints). Reject hypothetical uncalled APIs, unrealistic stress extremes, and multi-tenant server claims that do not apply to a local TUI.
 2. **Challenge upstream controls.** Check Rust's type system, `[workspace.lints]` (`unsafe_code`, `unwrap_used`, `expect_used`, `panic`, `allow_attributes`), `clippy.toml`, `cargo-deny`, pre-transport validators (`BearerToken`, `Subdomain`, `Uuid`), `quirks.rs` deserializers, and existing tests that already prevent the failure.
-3. **Challenge Clean Code / DRY proportionality.** A shared protocol constant, `serde` quirk, validation rule, theme token, or i18n contract that can silently diverge is **`CONFIRMED`** even at 2 sites. A local micro-copy or cosmetic nit whose abstraction adds more indirection than value is **`REJECTED`** or **`DOWNGRADED`**.
-4. **Issue one verdict per candidate:**
-   - **`CONFIRMED`** — Real, reachable defect or coupled contract drift. Actionable for immediate fix or roadmap tracking.
-   - **`DOWNGRADED`** — Valid improvement or minor cleanup, not urgent enough to block current work. Reported in summary only.
-   - **`REJECTED`** — False positive, already guarded by Rust/clippy/validators/tests, or theoretical over-engineering. Dropped with counter-evidence.
+3. **Challenge Clean Code / DRY proportionality.** A shared protocol constant, `serde` quirk, validation rule, theme token, or i18n contract that can silently diverge is **`CONFIRMED`** even at 2 sites. A valid minor cleanup with low risk is still **`CONFIRMED`** (tagged **`Low`** impact so the user decides whether to fix it). A cosmetic nit or over-abstraction that adds more indirection than value is **`REJECTED`**.
+4. **Issue one binary verdict per candidate:**
+   - **`CONFIRMED`** — Valid finding (tagged **`High`**, **`Medium`**, or **`Low`** impact). Always recorded in `docs/issues.md` (unless report-only).
+   - **`REJECTED`** — Invalid finding: false positive, already guarded by Rust/clippy/validators/tests, or counter-productive over-engineering. Dropped completely (never listed in `docs/issues.md` or as a separate limbo bucket).
 
-A real reachable defect (secret leak, user-visible bug, terminal corruption, silent contract divergence) must never be downgraded as "low impact". Conversely, a sound diff needs no invented maintenance complaint.
+A real reachable defect (secret leak, user-visible bug, terminal corruption, silent contract divergence) must never be tagged `Low`. Conversely, a sound diff needs no invented maintenance complaint.
 
 ## Handoff & `docs/issues.md` Lifecycle
 
 - Wait for all Pass 1 specialists and Pass 2 verdicts before mutating `docs/issues.md`.
 - The coordinator alone deduplicates `CONFIRMED` findings by root repair, orders them by impact/prerequisites, and writes concise entries to `docs/issues.md` (unless report-only).
 - **`docs/issues.md` is a living file:** remove each issue as soon as it is fixed; when the last issue is resolved, delete `docs/issues.md` completely (no `docs/issues.md` means zero open issues).
-- Present a compact summary in chat: `CONFIRMED` findings recorded in `docs/issues.md`, `DOWNGRADED` items (if any), and count of `REJECTED` candidates.
+- Present a compact summary in chat: `CONFIRMED` findings recorded in `docs/issues.md` (grouped by impact) and count of `REJECTED` candidates.
