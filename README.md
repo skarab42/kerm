@@ -64,9 +64,7 @@ Each document has a single responsibility:
 
 | Document | Purpose |
 | --- | --- |
-| [docs/roadmap.md](docs/roadmap.md) | Suite status, shared platform milestones, and links to per-app roadmaps |
-| [docs/services/chat/roadmap.md](docs/services/chat/roadmap.md) | `kerm-chat` current state and prioritized backlog |
-| [docs/services/meet/roadmap.md](docs/services/meet/roadmap.md) | `kerm-meet` current state and prioritized backlog |
+| [docs/roadmap.md](docs/roadmap.md) | Suite status, shipped highlights, and GitHub Issues backlog filters |
 | [docs/architecture.md](docs/architecture.md) | 3-layer Cargo workspace (`core` / `services` / `apps`), TEA model, and guide to adding new TUIs |
 | [docs/brand.md](docs/brand.md) | 7×7 dot-matrix brand system, SVG assets, module codes, and TUI glyph conventions |
 | [docs/services/chat/api.md](docs/services/chat/api.md) | Standalone team-chat HTTP API & Pusher v7 real-time protocol specification |
