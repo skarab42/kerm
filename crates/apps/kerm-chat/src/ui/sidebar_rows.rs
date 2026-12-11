@@ -136,15 +136,7 @@ fn build_thread_item<'a>(
     );
     let left_prefix_w = 2 + Span::raw("↳ ").width();
     let badge_w = badge_span.width();
-    let raw_preview = sanitize_terminal_text(&summary.post.message);
-    let preview = if raw_preview.trim().is_empty() {
-        t!("thread.title").into_owned()
-    } else {
-        truncate_to_width(
-            raw_preview.trim(),
-            width.saturating_sub(left_prefix_w + badge_w + 2),
-        )
-    };
+    let preview = thread_preview_label(summary, width.saturating_sub(left_prefix_w + badge_w + 2));
     let pad = width
         .saturating_sub(left_prefix_w + Span::raw(&preview).width() + badge_w + 1)
         .max(1);
@@ -163,6 +155,20 @@ fn build_thread_item<'a>(
         Span::raw(" ".repeat(pad)),
         badge_span,
     ]))
+}
+
+fn thread_preview_label(summary: &ThreadSummary, max_width: usize) -> String {
+    let raw_text = if summary.post.message.trim().is_empty() {
+        summary.post.attachment_summary().unwrap_or_default()
+    } else {
+        summary.post.message.clone()
+    };
+    let raw_preview = sanitize_terminal_text(&raw_text);
+    if raw_preview.trim().is_empty() {
+        t!("thread.title").into_owned()
+    } else {
+        truncate_to_width(raw_preview.trim(), max_width)
+    }
 }
 
 fn build_channel_item<'a>(

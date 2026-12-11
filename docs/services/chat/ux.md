@@ -50,7 +50,7 @@
 - **Focus indicators:** Active pane uses thick accent rules (`┃` on sidebar divider, `━` under channel header for Messages, `━` above composer for Composer).
 - **Sidebar:** Grouped sections (`FAVORITES`, `CHANNELS`, `DIRECT MESSAGES`) separated by 1 blank row, channel prefixes (`#` public, `🔒` private, `●`/`◐`/`○` DM presence), truncated workspace & channel labels, and right-aligned unread/mention badges.
 - **Channel header:** Truncates long topics with `…` and displays a right-aligned `↑ Nl · [End]` badge when scrolled up in history.
-- **Message rows:** Author-grouped `▎ <username>  HH:MM` headers (consistent per-author color, 5-minute window, muted `(edited)` tag when edited), Markdown body (`tui-markdown`), resolved Unicode emojis (`emojis`), grouped emoji reactions (`🚀 2`, highlighted when you reacted), muted system rows (`· <message>  (HH:MM)`), subtle `↳ N rep` thread reply badge, and styled attachment placeholders (`[file: <name>]` / `[image: <name>]`). Selected messages in the `Messages` pane use a thick accent `┃` bar.
+- **Message rows:** Author-grouped `▎ <username>  HH:MM` headers (consistent per-author color, 5-minute window, muted `(edited)` tag when edited), Markdown body (`tui-markdown`), resolved Unicode emojis (`emojis`), webhook/integration attachment cards (`props.attachments` with colored accent bar, Markdown text, fields, footer, and `🖼` image indicator), grouped emoji reactions (`🚀 2`, highlighted when you reacted), muted system rows (`· <message>  (HH:MM)`), subtle `↳ N rep` thread reply badge, and styled attachment placeholders (`[file: <name>]` / `[image: <name>]`). Selected messages in the `Messages` pane use a thick accent `┃` bar.
 - **Loading & empty states:** Subtle Braille spinner (`⠋⠙⠹…`) during workspace/channel loads (zero idle CPU wakeups), action hint on empty channels, and a quiet top divider (`──── History limited by kSuite plan ────`) when `has_limitation == true`.
 - **Footer chrome:** Priority-aware status strip (preserves connection state and own presence on narrow widths by truncating `workspace / #channel` first) and responsive help bar that compacts spacing on 80-column terminals.
 
@@ -98,7 +98,7 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
 | Messages | `e` | Edit selected own message in the composer (`PUT /api/v4/posts/:id/patch`) |
 | Messages | `d` | Delete selected own message (with confirmation modal) |
 | Messages | `r` | Open filterable emoji reaction picker to toggle reactions on the selected message |
-| Messages | `v` / `o` / `s` | Preview media/text/OpenGraph thumbnail in-TUI (`v`), open non-executable file or link in OS app (`o`), or save file to Downloads (`s`) |
+| Messages | `v` / `o` / `s` | Preview media/text/OpenGraph or webhook image in-TUI (`v`), open non-executable file or link in OS app (`o`), or save file to Downloads (`s`) |
 | Messages | `Esc` | Dismiss active banner or clear message selection |
 | Composer | `Enter` | Send message, save active edit, or execute `/command` |
 | Composer | `Ctrl+E` | Edit your latest message in the active channel |

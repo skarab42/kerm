@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
+pub use super::attachment::{AttachmentField, MessageAttachment};
+use super::attachment::{attachment_summary_from_props, parse_message_attachments};
 use crate::quirks::{empty_array_or_map, has_limitation, null_or_default, optional_uuid};
 
 /// Attachment metadata inside [`PostMetadata`].
@@ -132,6 +134,20 @@ impl Post {
     #[must_use]
     pub const fn is_thread_reply(&self) -> bool {
         self.root_id.is_some()
+    }
+
+    /// Parses structured Mattermost/Slack webhook attachments from `props["attachments"]`.
+    #[must_use]
+    pub fn message_attachments(&self) -> Vec<MessageAttachment> {
+        self.props
+            .get("attachments")
+            .map_or_default(parse_message_attachments)
+    }
+
+    /// Returns the first non-empty attachment summary (`title`, `pretext`, `text`, or `fallback`).
+    #[must_use]
+    pub fn attachment_summary(&self) -> Option<String> {
+        attachment_summary_from_props(&self.props)
     }
 }
 

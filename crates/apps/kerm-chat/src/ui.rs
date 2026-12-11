@@ -21,6 +21,7 @@ mod tests;
 mod theme_picker;
 mod thread;
 mod thread_chrome;
+mod webhook_attachments;
 mod workspace_picker;
 
 pub(crate) use kerm_tui::spinner_glyph;

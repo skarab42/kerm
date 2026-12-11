@@ -331,7 +331,7 @@ pub(super) fn open_thread_from_summary(
             reply_count: summary.reply_count,
             last_reply_at: Some(summary.last_reply_at),
             file_ids: Vec::new(),
-            props: std::collections::BTreeMap::new(),
+            props: summary.post.props.clone(),
             metadata: None,
         });
     let request_id = state.open_thread(channel_id, root_post);
@@ -346,4 +346,56 @@ pub(super) fn open_thread_from_summary(
         },
     )));
     effects
+}
+
+#[cfg(test)]
+mod tests {
+    use kerm_chat_api::models::{server::Server, thread::ThreadSummary};
+    use kerm_tui::ThemePreset;
+    use uuid::Uuid;
+
+    use super::open_thread_from_summary;
+    use crate::state::AppState;
+
+    #[test]
+    fn open_thread_from_summary_preserves_webhook_props_on_fallback_root_post()
+    -> Result<(), serde_json::Error> {
+        let mut state = AppState::new(ThemePreset::Charm);
+        let server: Server = serde_json::from_value(serde_json::json!({
+            "id": Uuid::from_u128(1),
+            "name": "acme",
+            "display_name": "Acme",
+            "team_id": Uuid::from_u128(2)
+        }))?;
+        state.servers = vec![server];
+        let ch_id = Uuid::from_u128(10);
+        let root_id = Uuid::from_u128(20);
+        state.active_channel_id = Some(ch_id);
+
+        let summary: ThreadSummary = serde_json::from_value(serde_json::json!({
+            "id": root_id,
+            "reply_count": 3,
+            "last_reply_at": 1_700_000_050_000_u64,
+            "unread_replies": 1,
+            "post": {
+                "id": root_id,
+                "channel_id": ch_id,
+                "user_id": Uuid::from_u128(30),
+                "message": "",
+                "create_at": 1_700_000_000_000_u64,
+                "props": {
+                    "attachments": [{ "title": "[FIRING:1] DiskFull" }]
+                }
+            }
+        }))?;
+
+        let _effects = open_thread_from_summary(&mut state, &summary);
+        let root_summary = state
+            .thread
+            .as_deref()
+            .and_then(|panel| panel.root_post())
+            .and_then(kerm_chat_api::models::post::Post::attachment_summary);
+        assert_eq!(root_summary.as_deref(), Some("[FIRING:1] DiskFull"));
+        Ok(())
+    }
 }
