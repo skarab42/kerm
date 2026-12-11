@@ -1,6 +1,11 @@
 //! Locale-agnostic fuzzy slash-command completion engine shared across all `kerm` TUIs.
 
-use crate::theme::ThemePreset;
+use std::cmp::Reverse;
+
+use crate::{
+    fuzzy::{FuzzyMatcher, FuzzyQuery},
+    theme::ThemePreset,
+};
 
 /// A single autocomplete suggestion for the composer slash-command strip.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -134,20 +139,18 @@ pub fn complete_theme_arg(arg: &str) -> Vec<SlashCompletion> {
 #[must_use]
 pub fn complete_command_names(prefix: &str, commands: &[CommandDef]) -> Vec<SlashCompletion> {
     let needle = prefix.trim_start_matches('/').to_ascii_lowercase();
-    let mut matched: Vec<(u8, CommandDef)> = commands
+    let query = FuzzyQuery::new(&needle);
+    let mut matcher = FuzzyMatcher::new();
+    let mut scored: Vec<(u32, CommandDef)> = commands
         .iter()
         .filter_map(|&spec| {
-            let rank = if needle.is_empty() {
-                Some(0)
-            } else {
-                fuzzy_rank(spec.name, &needle)
-            }?;
-            Some((rank, spec))
+            let score = matcher.score(spec.name, &query)?;
+            Some((score, spec))
         })
         .collect();
-    matched.sort_by_key(|(rank, _)| *rank);
+    scored.sort_by_key(|(score, _)| Reverse(*score));
 
-    matched
+    scored
         .into_iter()
         .map(|(_, spec)| SlashCompletion {
             label: format!("/{}", spec.name),
@@ -169,22 +172,24 @@ pub fn complete_from_list<'a>(
     format_insert: impl Fn(&str) -> String,
 ) -> Vec<SlashCompletion> {
     let all: Vec<&str> = items.collect();
-    let needle = arg.to_lowercase();
-    let exact_match = !needle.is_empty() && all.iter().any(|item| item.to_lowercase() == needle);
+    let query = FuzzyQuery::new(arg);
+    let needle_lower = arg.trim().to_lowercase();
+    let exact_match =
+        !needle_lower.is_empty() && all.iter().any(|item| item.to_lowercase() == needle_lower);
+    let mut matcher = FuzzyMatcher::new();
 
-    let mut matched: Vec<(u8, &str)> = all
+    let mut scored: Vec<(u32, &str)> = all
         .into_iter()
         .filter_map(|item| {
-            if needle.is_empty() || exact_match {
+            if query.is_empty() || exact_match {
                 return Some((0, item));
             }
-            let lower = item.to_lowercase();
-            fuzzy_rank(&lower, &needle).map(|rank| (rank, item))
+            matcher.score(item, &query).map(|score| (score, item))
         })
         .collect();
-    matched.sort_by_key(|(rank, _)| *rank);
+    scored.sort_by_key(|(score, _)| Reverse(*score));
 
-    matched
+    scored
         .into_iter()
         .map(|(_, item)| SlashCompletion {
             label: format!("{display_prefix}{item}"),
@@ -225,25 +230,6 @@ pub fn next_completion<'a>(current: &str, candidates: &'a [SlashCompletion]) -> 
 #[must_use]
 pub fn prev_completion<'a>(current: &str, candidates: &'a [SlashCompletion]) -> Option<&'a str> {
     cycle_completion(current, candidates, -1)
-}
-
-/// Scores how well `haystack` (already lowercased) matches `needle`:
-/// `0` = prefix, `1` = substring, `2` = ordered subsequence.
-#[must_use]
-pub fn fuzzy_rank(haystack: &str, needle: &str) -> Option<u8> {
-    if haystack.starts_with(needle) {
-        return Some(0);
-    }
-    if haystack.contains(needle) {
-        return Some(1);
-    }
-    let mut chars = haystack.chars();
-    for target in needle.chars() {
-        if !chars.any(|ch| ch == target) {
-            return None;
-        }
-    }
-    Some(2)
 }
 
 fn cycle_completion<'a>(

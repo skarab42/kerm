@@ -6,6 +6,7 @@ pub mod cli;
 pub mod clipboard;
 pub mod completion;
 pub mod components;
+pub mod fuzzy;
 pub mod graphics;
 pub mod history;
 pub mod i18n;
@@ -19,7 +20,7 @@ pub use cli::{CommonCliArgs, UiPreferences};
 pub use clipboard::{encode_osc52_sequence, write_os_clipboard, write_osc52_clipboard};
 pub use completion::{
     CommandDef, CompletionVisibility, SlashCompletion, SlashInput, complete_command_names,
-    complete_from_list, complete_theme_arg, dispatch_slash_completion, fuzzy_rank, ghost_suffix,
+    complete_from_list, complete_theme_arg, dispatch_slash_completion, ghost_suffix,
     next_completion, parse_slash_input, prev_completion,
 };
 pub use components::{
@@ -60,6 +61,7 @@ pub use components::{
     },
     toast::{BannerKind, render_banner_toast},
 };
+pub use fuzzy::{FuzzyMatcher, FuzzyQuery};
 pub use graphics::{
     EncodedHdImage, GraphicsProtocol, RgbaFrame, clear_hd_graphics, clear_hd_on_deactivate,
     clear_hd_sequence, encode_hd_image, render_frame_halfblocks, render_halfblocks_centered,
