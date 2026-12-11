@@ -142,6 +142,7 @@ pub(super) struct RuntimeContext {
     pub(super) channels_refresh: RefreshCoalescer<RefreshChannelsJob>,
     pub(super) statuses_refresh: RefreshCoalescer<RefreshStatusesParams>,
     pub(super) posts_refresh: RefreshCoalescer<PostLoadParams>,
+    pub(super) draft_tasks: Vec<JoinHandle<()>>,
 }
 
 impl RuntimeContext {
@@ -175,6 +176,7 @@ impl RuntimeContext {
             channels_refresh: RefreshCoalescer::default(),
             statuses_refresh: RefreshCoalescer::default(),
             posts_refresh: RefreshCoalescer::default(),
+            draft_tasks: Vec::new(),
         }
     }
 
@@ -273,18 +275,49 @@ impl RuntimeContext {
         F: FnOnce(ChatClient) -> Fut + Send + 'static,
         Fut: Future<Output = Result<(), LoadError>> + Send,
     {
-        self.spawn_api_action(move |api, env_display| async move {
+        drop(self.spawn_api_unit_handle(generation, context, run));
+    }
+
+    /// Spawns a tracked draft sync API task whose handle is retained for bounded shutdown drain.
+    pub(super) fn spawn_draft_task<F, Fut>(
+        &mut self,
+        generation: u64,
+        context: &'static str,
+        run: F,
+    ) where
+        F: FnOnce(ChatClient) -> Fut + Send + 'static,
+        Fut: Future<Output = Result<(), LoadError>> + Send,
+    {
+        self.draft_tasks.retain(|h| !h.is_finished());
+        if let Some(handle) = self.spawn_api_unit_handle(generation, context, run) {
+            self.draft_tasks.push(handle);
+        }
+    }
+
+    fn spawn_api_unit_handle<F, Fut>(
+        &self,
+        generation: u64,
+        context: &'static str,
+        run: F,
+    ) -> Option<JoinHandle<()>>
+    where
+        F: FnOnce(ChatClient) -> Fut + Send + 'static,
+        Fut: Future<Output = Result<(), LoadError>> + Send,
+    {
+        let api = self.api.clone()?;
+        let tx = self.tx.clone();
+        let env_display = self.env_display();
+        Some(tokio::spawn(async move {
             match run(api).await {
-                Ok(()) => None,
+                Ok(()) => {}
                 Err(err) => {
                     if let Some(action) = unauthorized_action(&err, &env_display, generation) {
-                        Some(action)
+                        send_action(&tx, action).await;
                     } else {
                         tracing::warn!(error = %err.message, "{context}");
-                        None
                     }
                 }
             }
-        });
+        }))
     }
 }

@@ -6,6 +6,7 @@ use uuid::Uuid;
 use super::{
     Effect, PostEffect, ThreadReplyParams,
     commands::{attach_local_path, clipboard_read_effect, submit_post_edit},
+    drafts::{clear_draft_and_emit, close_thread_with_draft_sync, sync_thread_draft},
 };
 use crate::{
     attachments::parse_dropped_file_path,
@@ -16,9 +17,10 @@ use crate::{
 /// Handles keyboard input when `FocusPane::ThreadComposer` is active.
 pub(super) fn handle_thread_composer_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     match key.code {
-        KeyCode::Esc => {
-            handle_thread_composer_escape(state);
-            Vec::new()
+        KeyCode::Esc => handle_thread_composer_escape(state),
+        KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            state.clear_thread_composer();
+            sync_thread_draft(state)
         }
         KeyCode::Char('v') if key.modifiers == KeyModifiers::CONTROL => {
             clipboard_read_effect(state, true)
@@ -58,11 +60,10 @@ pub(super) fn handle_thread_paste(state: &mut AppState, text: &str) {
     }
 }
 
-fn handle_thread_composer_escape(state: &mut AppState) {
+fn handle_thread_composer_escape(state: &mut AppState) -> Vec<Effect> {
     if state.editing_post.is_some_and(|e| e.in_thread) {
-        state.editing_post = None;
-        state.clear_thread_composer();
-        return;
+        state.exit_edit_mode(true);
+        return Vec::new();
     }
     let cleared_attachments = state
         .thread
@@ -70,7 +71,7 @@ fn handle_thread_composer_escape(state: &mut AppState) {
         .is_some_and(|t| !std::mem::take(&mut t.pending_attachments).is_empty());
     if cleared_attachments {
         state.set_info(rust_i18n::t!("attach.cleared").into_owned());
-        return;
+        return Vec::new();
     }
     let has_text = state
         .thread
@@ -78,8 +79,9 @@ fn handle_thread_composer_escape(state: &mut AppState) {
         .is_some_and(|t| !t.composer.lines().join("\n").is_empty());
     if has_text {
         state.clear_thread_composer();
+        sync_thread_draft(state)
     } else {
-        state.close_thread();
+        close_thread_with_draft_sync(state)
     }
 }
 
@@ -114,7 +116,8 @@ fn submit_thread_composer(state: &mut AppState) -> Vec<Effect> {
         .as_deref_mut()
         .map_or_default(|t| std::mem::take(&mut t.pending_attachments));
     state.clear_thread_composer();
-    vec![if attachments.is_empty() {
+    let mut effects = clear_draft_and_emit(state, channel_id, Some(root_post_id));
+    effects.push(if attachments.is_empty() {
         Effect::Post(PostEffect::SendThreadReply(ThreadReplyParams {
             generation,
             subdomain,
@@ -133,7 +136,8 @@ fn submit_thread_composer(state: &mut AppState) -> Vec<Effect> {
                 attachments,
             },
         ))
-    }]
+    });
+    effects
 }
 
 fn read_thread_draft(state: &AppState) -> Option<(Uuid, Uuid, String, bool)> {

@@ -1,6 +1,7 @@
 //! Asynchronous kChat API data loaders for M3.1 read-only view.
 
 mod channels;
+mod drafts;
 mod files;
 mod posts;
 mod status;
@@ -24,6 +25,7 @@ use uuid::Uuid;
 
 pub(crate) use self::{
     channels::{update_category_mute, update_channel_mute},
+    drafts::{delete_draft, load_drafts, upsert_draft},
     files::{
         SendAttachmentsParams, download_file, download_file_prefix, send_post_with_attachments,
     },
@@ -106,6 +108,7 @@ async fn load_workspace_details(
     )
     .map_err(|err| log_and_format_error("dm_peers_lookup", &err))?;
     let unread_threads = load_unread_threads(api, subdomain, team_id).await;
+    let drafts = load_drafts(api, subdomain, team_id).await;
     let custom_emojis = load_custom_emojis(api, subdomain).await;
 
     info!(
@@ -131,6 +134,7 @@ async fn load_workspace_details(
         users,
         statuses,
         unread_threads,
+        drafts,
         custom_emojis,
     })
 }

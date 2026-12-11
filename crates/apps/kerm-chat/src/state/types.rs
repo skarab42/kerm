@@ -134,6 +134,7 @@ pub(crate) struct SidebarHeader {
 pub(crate) enum SidebarRow {
     Spacer,
     Header(SidebarHeader),
+    Draft(Box<super::DraftEntry>),
     Thread(Box<ThreadSummary>),
     Channel(Box<ChannelEntry>),
 }

@@ -11,7 +11,8 @@ use rust_i18n::t;
 use uuid::Uuid;
 
 use super::{
-    AppState, ChannelEntry, MutedVisibility, SidebarMuteTarget, SidebarRow,
+    AppState, ChannelEntry, DraftKey, MutedVisibility, SidebarMuteTarget, SidebarRow,
+    drafts::{SECTION_DRAFTS, push_drafts_section, resolve_sidebar_selection},
     sidebar_sections::{
         CUSTOM_SECTION_PREFIX, ChannelSection, SECTION_MUTED, SECTION_UNREAD_THREADS,
         append_uncategorized_channels, category_section_meta, effective_mention_count,
@@ -90,7 +91,7 @@ impl AppState {
                     muted: cat.muted,
                 })
             }
-            SidebarRow::Thread(_) | SidebarRow::Spacer => None,
+            SidebarRow::Draft(_) | SidebarRow::Thread(_) | SidebarRow::Spacer => None,
         }
     }
 
@@ -176,6 +177,9 @@ impl AppState {
     /// Rebuilds the grouped, collapsible sidebar rows while preserving highlight stability.
     pub(crate) fn rebuild_sidebar(&mut self) {
         let prev_channel = self.selected_channel_id();
+        let prev_draft = self
+            .selected_draft_entry()
+            .map(|d| (d.key(), self.selected_row));
         let prev_header = self.selected_section_id().map(str::to_owned);
         let (sections, muted) = self.partition_sidebar_channels();
 
@@ -197,6 +201,13 @@ impl AppState {
                 collapsed,
             );
         }
+        push_drafts_section(
+            &mut rows,
+            SECTION_DRAFTS,
+            &t!("sidebar.drafts"),
+            &self.drafts,
+            self.is_section_collapsed(SECTION_DRAFTS),
+        );
         push_threads_section(
             &mut rows,
             SECTION_UNREAD_THREADS,
@@ -215,7 +226,7 @@ impl AppState {
         }
 
         self.sidebar_rows = rows;
-        self.restore_selection(prev_channel, prev_header.as_deref());
+        self.restore_selection(prev_channel, prev_draft, prev_header.as_deref());
     }
 
     fn partition_sidebar_channels(&self) -> (Vec<ChannelSection>, Vec<ChannelEntry>) {
@@ -303,35 +314,19 @@ impl AppState {
         (label, None)
     }
 
-    fn restore_selection(&mut self, prev_channel: Option<Uuid>, prev_header: Option<&str>) {
-        if let Some(header_id) = prev_header
-            && let Some(pos) = self
-                .sidebar_rows
-                .iter()
-                .position(|row| matches!(row, SidebarRow::Header(h) if h.id == header_id))
-        {
+    fn restore_selection(
+        &mut self,
+        prev_channel: Option<Uuid>,
+        prev_draft: Option<(DraftKey, usize)>,
+        prev_header: Option<&str>,
+    ) {
+        if let Some(pos) = resolve_sidebar_selection(
+            &self.sidebar_rows,
+            prev_header,
+            prev_draft,
+            prev_channel.or(self.active_channel_id),
+        ) {
             self.selected_row = pos;
-            return;
-        }
-        if let Some(target) = prev_channel.or(self.active_channel_id)
-            && let Some(pos) = self.sidebar_rows.iter().position(
-                |row| matches!(row, SidebarRow::Channel(entry) if entry.channel.id == target),
-            )
-        {
-            self.selected_row = pos;
-            return;
-        }
-        if let Some(first) = self
-            .sidebar_rows
-            .iter()
-            .position(|row| matches!(row, SidebarRow::Channel(_)))
-            .or_else(|| {
-                self.sidebar_rows
-                    .iter()
-                    .position(|row| matches!(row, SidebarRow::Header(_)))
-            })
-        {
-            self.selected_row = first;
         }
     }
 }

@@ -12,7 +12,7 @@ use rust_i18n::t;
 use super::sidebar::{UnreadBadge, resolve_unread_badge, truncate_to_width};
 use crate::{
     format::sanitize_terminal_text,
-    state::{AppState, ChannelEntry, SidebarHeader, SidebarRow, channel_kind_glyph},
+    state::{AppState, ChannelEntry, DraftEntry, SidebarHeader, SidebarRow, channel_kind_glyph},
 };
 
 /// Builds a rendered Ratatui [`ListItem`] for a single [`SidebarRow`].
@@ -27,6 +27,9 @@ pub(super) fn build_row_item<'a>(
         SidebarRow::Spacer => ListItem::new(Line::raw("")),
         SidebarRow::Header(header) => {
             build_header_item(header, is_selected, sidebar_focused, width, state)
+        }
+        SidebarRow::Draft(entry) => {
+            build_draft_item(entry, is_selected, sidebar_focused, width, state)
         }
         SidebarRow::Thread(summary) => {
             build_thread_item(summary, is_selected, sidebar_focused, width, state)
@@ -105,6 +108,59 @@ fn collapsed_header_badge(header: &SidebarHeader, theme: &Theme) -> Option<Span<
                 .add_modifier(Modifier::BOLD),
         )
     })
+}
+
+fn is_draft_active(state: &AppState, entry: &DraftEntry) -> bool {
+    let Some(root_id) = entry.root_id else {
+        return state.active_channel_id == Some(entry.channel_id);
+    };
+    state
+        .thread
+        .as_deref()
+        .is_some_and(|t| t.channel_id == entry.channel_id && t.root_post_id == root_id)
+}
+
+fn build_draft_item<'a>(
+    entry: &'a DraftEntry,
+    is_selected: bool,
+    sidebar_focused: bool,
+    width: usize,
+    state: &AppState,
+) -> ListItem<'a> {
+    let is_active = is_draft_active(state, entry);
+    let bar = if is_active || (is_selected && sidebar_focused) {
+        Span::styled("▎ ", Style::default().fg(state.theme.accent))
+    } else {
+        Span::raw("  ")
+    };
+    let prefix = if entry.root_id.is_some() {
+        "✎ ↳ "
+    } else {
+        "✎ "
+    };
+    let left_prefix_w = 2 + Span::raw(prefix).width();
+    let max_label_w = width.saturating_sub(left_prefix_w + 1);
+    let target = state
+        .channel_entries
+        .iter()
+        .find(|ch| ch.channel.id == entry.channel_id)
+        .map(ChannelEntry::display_target);
+    let preview = sanitize_terminal_text(&entry.message);
+    let raw = target.map_or_else(
+        || preview.trim().to_owned(),
+        |ch| format!("{}: {}", sanitize_terminal_text(&ch), preview.trim()),
+    );
+    let label = truncate_to_width(&raw, max_label_w);
+    let fg = if is_active {
+        state.theme.accent
+    } else {
+        state.theme.text
+    };
+    ListItem::new(Line::from(vec![
+        bar,
+        Span::styled(prefix, Style::default().fg(state.theme.accent_secondary)),
+        Span::styled(label, Style::default().fg(fg)),
+    ]))
 }
 
 fn build_thread_item<'a>(
@@ -195,12 +251,17 @@ fn build_channel_item<'a>(
     );
 
     let badge_span = resolve_unread_badge(entry).map(|b| build_sidebar_badge(b, &state.theme));
+    let has_draft = state.has_channel_draft(entry.channel.id);
+    let draft_span =
+        has_draft.then(|| Span::styled(" ✎", Style::default().fg(state.theme.accent_secondary)));
     let prefix_str = format!("{prefix} ");
     let left_prefix_w = 2 + Span::raw(&prefix_str).width();
+    let draft_w = draft_span.as_ref().map_or(0, Span::width);
     let badge_w = badge_span.as_ref().map_or(0, Span::width);
     let trailing_pad = usize::from(badge_w > 0);
     let min_gap = usize::from(badge_w > 0);
-    let max_label_w = width.saturating_sub(left_prefix_w + badge_w + min_gap + trailing_pad);
+    let max_label_w =
+        width.saturating_sub(left_prefix_w + draft_w + badge_w + min_gap + trailing_pad);
     let label = truncate_to_width(&sanitize_terminal_text(&entry.label), max_label_w);
     let label_w = Span::raw(&label).width();
 
@@ -209,9 +270,12 @@ fn build_channel_item<'a>(
         Span::styled(prefix_str, Style::default().fg(prefix_color)),
         Span::styled(label, name_style),
     ];
+    if let Some(draft) = draft_span {
+        spans.push(draft);
+    }
     if let Some(span) = badge_span {
         let gap = width
-            .saturating_sub(left_prefix_w + label_w + badge_w + trailing_pad)
+            .saturating_sub(left_prefix_w + label_w + draft_w + badge_w + trailing_pad)
             .max(1);
         spans.push(Span::raw(" ".repeat(gap)));
         spans.push(span);

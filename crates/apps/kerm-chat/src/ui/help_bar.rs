@@ -78,7 +78,9 @@ fn pane_help_entries(state: &AppState) -> Vec<(&'static str, String)> {
 
 fn sidebar_help_entries(state: &AppState) -> Vec<(&'static str, &'static str)> {
     let mut items = vec![("↑/↓", "help.nav"), ("↵", "help.open")];
-    if let Some(muted) = selected_sidebar_mute_state(state) {
+    if state.selected_draft_entry().is_some() {
+        items.push(("d", "help.delete"));
+    } else if let Some(muted) = selected_sidebar_mute_state(state) {
         items.push(("m", if muted { "help.unmute" } else { "help.mute" }));
     }
     items

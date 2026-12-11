@@ -41,6 +41,7 @@ pub(super) fn handle_messages_key(state: &mut AppState, code: KeyCode) -> Vec<Ef
         }
         KeyCode::End | KeyCode::Char('G') => jump_to_live_bottom(state),
         KeyCode::Enter | KeyCode::Char('t') => open_selected_post_thread(state),
+        KeyCode::Char('e') => begin_edit_selected_post(state, false),
         KeyCode::Char('g') => jump_to_selected_permalink(state, false),
         KeyCode::Char('y') => copy_selected_post_text(state, false),
         KeyCode::Char('v') => preview_selected_media(state, false),
@@ -63,7 +64,6 @@ fn handle_messages_local_key(state: &mut AppState, code: KeyCode) {
             state.focus = FocusPane::ThreadMessages;
             state.sync_composer_focus();
         }
-        KeyCode::Char('e') => begin_edit_selected_post(state, false),
         KeyCode::Char('d') => open_delete_confirm_for_selected_post(state, false),
         KeyCode::Char('r') => open_reaction_picker_for_selected_post(state, false),
         _ => {}
@@ -99,12 +99,12 @@ pub(super) fn open_reaction_picker_for_selected_post(state: &mut AppState, in_th
 }
 
 /// Enters edit mode for the selected post in the channel or thread stream if owned by `me`.
-pub(super) fn begin_edit_selected_post(state: &mut AppState, in_thread: bool) {
+pub(super) fn begin_edit_selected_post(state: &mut AppState, in_thread: bool) -> Vec<Effect> {
     let Some(stream) = state.stream_ref(in_thread) else {
-        return;
+        return Vec::new();
     };
     if stream.selected_post_id.is_none() {
-        return;
+        return Vec::new();
     }
     let Some(post) = state
         .me
@@ -112,10 +112,10 @@ pub(super) fn begin_edit_selected_post(state: &mut AppState, in_thread: bool) {
         .and_then(|me| stream.selected_own_post(me.id))
     else {
         state.set_error(rust_i18n::t!("messages.edit_not_owner").into_owned());
-        return;
+        return Vec::new();
     };
     let (id, ch_id, body) = (post.id, post.channel_id, post.message.clone());
-    enter_edit_mode(state, id, ch_id, &body, in_thread);
+    enter_edit_mode(state, id, ch_id, &body, in_thread)
 }
 
 /// Opens the delete confirmation modal for the selected post if owned by `me`.

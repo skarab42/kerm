@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 use super::{
     Effect, MarkThreadReadParams, PostEffect, QueryEffect, ThreadLoadParams,
+    drafts::{close_thread_with_draft_sync, sync_thread_draft},
     jump::jump_to_selected_permalink,
     media::{open_selected_media, preview_selected_media, save_selected_media},
     messages_input::{
@@ -30,9 +31,10 @@ pub(super) fn open_selected_post_thread(state: &mut AppState) -> Vec<Effect> {
     let subdomain = server.name.clone();
     let generation = state.workspace_generation;
     let root_post_id = post.id;
+    let mut effects = sync_thread_draft(state);
     let request_id = state.open_thread(channel_id, post);
 
-    vec![Effect::Query(QueryEffect::LoadPostThread(
+    effects.push(Effect::Query(QueryEffect::LoadPostThread(
         ThreadLoadParams {
             generation,
             subdomain,
@@ -41,7 +43,8 @@ pub(super) fn open_selected_post_thread(state: &mut AppState) -> Vec<Effect> {
             from_post: None,
             request_id,
         },
-    ))]
+    )));
+    effects
 }
 
 /// Applies loaded thread replies and marks the thread as read up to the latest reply timestamp.
@@ -151,10 +154,11 @@ pub(super) fn handle_thread_messages_key(state: &mut AppState, key: KeyEvent) ->
                 .as_deref_mut()
                 .is_none_or(|t| t.stream.selected_post_id.take().is_none())
             {
-                state.close_thread();
+                return close_thread_with_draft_sync(state);
             }
             Vec::new()
         }
+        KeyCode::Char('t') => close_thread_with_draft_sync(state),
         KeyCode::Up | KeyCode::Char('k') => {
             state.move_selected_thread_post(-1);
             maybe_prefetch_older_thread_posts(state)
@@ -163,6 +167,7 @@ pub(super) fn handle_thread_messages_key(state: &mut AppState, key: KeyEvent) ->
             state.scroll_thread_up(page);
             maybe_prefetch_older_thread_posts(state)
         }
+        KeyCode::Char('e') => begin_edit_selected_post(state, true),
         KeyCode::Char('g') => jump_to_selected_permalink(state, true),
         KeyCode::Char('y') => copy_selected_post_text(state, true),
         KeyCode::Char('v') => preview_selected_media(state, true),
@@ -185,7 +190,6 @@ fn handle_thread_post_action(state: &mut AppState, code: KeyCode, page: u16) {
             };
             state.sync_composer_focus();
         }
-        KeyCode::Char('t') => state.close_thread(),
         KeyCode::Enter => {
             state.focus = FocusPane::ThreadComposer;
             state.sync_composer_focus();
@@ -193,7 +197,6 @@ fn handle_thread_post_action(state: &mut AppState, code: KeyCode, page: u16) {
         KeyCode::Down | KeyCode::Char('j') => state.move_selected_thread_post(1),
         KeyCode::PageDown => state.scroll_thread_down(page),
         KeyCode::End | KeyCode::Char('G') => state.scroll_thread_to_bottom(),
-        KeyCode::Char('e') => begin_edit_selected_post(state, true),
         KeyCode::Char('d') => open_delete_confirm_for_selected_post(state, true),
         KeyCode::Char('r') => open_reaction_picker_for_selected_post(state, true),
         _ => {}

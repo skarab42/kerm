@@ -7,6 +7,7 @@ use ratatui::layout::Position;
 
 use super::{
     Effect, SessionEffect,
+    drafts::{close_thread_with_draft_sync, open_draft_entry},
     input::maybe_prefetch_older_posts,
     messages_input::after_scroll_down,
     overlays::{
@@ -139,8 +140,7 @@ fn handle_overlay_list_click(state: &mut AppState, pos: Position) -> Vec<Effect>
 fn handle_chat_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
     let regions = state.layout.get();
     if regions.thread_close_btn.contains(pos) {
-        state.close_thread();
-        return Vec::new();
+        return close_thread_with_draft_sync(state);
     }
     if regions.sidebar_list.contains(pos) {
         return handle_sidebar_click(state, pos);
@@ -185,6 +185,10 @@ fn handle_sidebar_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
             Some(SidebarRow::Channel(entry)) => {
                 set_focus(state, FocusPane::Composer);
                 return open_channel_by_id(state, entry.channel.id);
+            }
+            Some(SidebarRow::Draft(entry)) => {
+                state.selected_row = row_idx;
+                return open_draft_entry(state, &entry);
             }
             Some(SidebarRow::Thread(summary)) => {
                 state.selected_row = row_idx;

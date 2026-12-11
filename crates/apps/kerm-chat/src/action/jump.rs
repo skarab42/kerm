@@ -4,7 +4,10 @@ use kerm_chat_api::{PostPageCursor, models::post::Post};
 use rust_i18n::t;
 use uuid::Uuid;
 
-use super::{Effect, PostLoadParams, QueryEffect, SessionEffect, ThreadLoadParams};
+use super::{
+    Effect, PostLoadParams, QueryEffect, SessionEffect, ThreadLoadParams,
+    drafts::{close_thread_with_draft_sync, flush_active_drafts, sync_thread_draft},
+};
 use crate::state::{AppState, FocusPane, LoadStatus};
 
 /// Jumps to the first permalink embed attached to the currently selected post.
@@ -43,8 +46,8 @@ pub(super) fn jump_to_post(
         return effects;
     }
 
-    state.close_thread();
-    let effects = navigate_channel_to_post(state, channel_id, post_id);
+    let mut effects = close_thread_with_draft_sync(state);
+    effects.extend(navigate_channel_to_post(state, channel_id, post_id));
     state.focus = FocusPane::Messages;
     state.sync_composer_focus();
     effects
@@ -65,8 +68,8 @@ fn navigate_channel_to_post(
         return Vec::new();
     }
 
+    let mut effects = flush_active_drafts(state);
     let selection = state.select_channel_by_id(channel_id);
-    let mut effects = Vec::new();
     if let Some(saved) = selection.collapsed_sections_to_save {
         effects.push(Effect::Session(SessionEffect::SaveCollapsedSections(saved)));
     }
@@ -82,6 +85,7 @@ fn navigate_channel_to_post(
     state.load_status = LoadStatus::LoadingMessages;
     state.clear_banner();
     state.sync_composer_placeholder();
+    state.restore_channel_draft(channel_id);
     state.pending_jump_post_id = Some(target_post_id);
     let request_id = state.next_posts_request_id();
 
@@ -121,6 +125,7 @@ fn open_thread_at_reply(
         .cloned()
         .unwrap_or_else(|| placeholder_root_post(channel_id, root_post_id));
 
+    let mut effects = sync_thread_draft(state);
     let request_id = state.open_thread(channel_id, root_post);
     if let Some(thread) = state.thread.as_deref_mut() {
         thread.pending_select_post_id = Some(reply_post_id);
@@ -128,7 +133,7 @@ fn open_thread_at_reply(
     state.focus = FocusPane::ThreadMessages;
     state.sync_composer_focus();
 
-    vec![Effect::Query(QueryEffect::LoadPostThread(
+    effects.push(Effect::Query(QueryEffect::LoadPostThread(
         ThreadLoadParams {
             generation,
             subdomain,
@@ -137,7 +142,8 @@ fn open_thread_at_reply(
             from_post: None,
             request_id,
         },
-    ))]
+    )));
+    effects
 }
 
 const fn placeholder_root_post(channel_id: Uuid, root_post_id: Uuid) -> Post {

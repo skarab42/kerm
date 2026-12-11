@@ -7,6 +7,7 @@ use uuid::Uuid;
 use super::{
     Effect, SessionEffect,
     commands::{clipboard_read_effect, submit_composer_message},
+    drafts::{sync_channel_draft, sync_thread_draft},
 };
 use crate::state::{AppState, EditingPost, FocusPane};
 
@@ -15,8 +16,7 @@ pub(super) fn handle_composer_key(state: &mut AppState, key: KeyEvent) -> Vec<Ef
         && key.modifiers == KeyModifiers::CONTROL
         && state.editing_post.is_none()
     {
-        begin_edit_latest_own_post(state);
-        return Vec::new();
+        return begin_edit_latest_own_post(state);
     }
 
     if key.code == KeyCode::Char('v') && key.modifiers == KeyModifiers::CONTROL {
@@ -34,6 +34,11 @@ pub(super) fn handle_composer_key(state: &mut AppState, key: KeyEvent) -> Vec<Ef
     };
     match kerm_tui::handle_composer_edit_key(&mut ctx, &completions, key) {
         ComposerKeyOutcome::Submit => submit_composer_message(state),
+        ComposerKeyOutcome::Handled
+            if key.code == KeyCode::Char('u') && key.modifiers.contains(KeyModifiers::CONTROL) =>
+        {
+            sync_channel_draft(state)
+        }
         ComposerKeyOutcome::Handled => Vec::new(),
         ComposerKeyOutcome::Edited => maybe_emit_typing(state, key),
     }
@@ -62,12 +67,12 @@ fn maybe_emit_typing(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     Vec::new()
 }
 
-fn begin_edit_latest_own_post(state: &mut AppState) {
+fn begin_edit_latest_own_post(state: &mut AppState) -> Vec<Effect> {
     let Some(post) = state.latest_own_post() else {
-        return;
+        return Vec::new();
     };
     let (id, ch_id, body) = (post.id, post.channel_id, post.message.clone());
-    enter_edit_mode(state, id, ch_id, &body, false);
+    enter_edit_mode(state, id, ch_id, &body, false)
 }
 
 pub(super) fn enter_edit_mode(
@@ -76,7 +81,12 @@ pub(super) fn enter_edit_mode(
     channel_id: Uuid,
     body: &str,
     in_thread: bool,
-) {
+) -> Vec<Effect> {
+    let effects = if in_thread {
+        sync_thread_draft(state)
+    } else {
+        sync_channel_draft(state)
+    };
     state.editing_post = Some(EditingPost {
         post_id,
         channel_id,
@@ -90,4 +100,5 @@ pub(super) fn enter_edit_mode(
         state.replace_composer_text(body);
     }
     state.sync_composer_focus();
+    effects
 }

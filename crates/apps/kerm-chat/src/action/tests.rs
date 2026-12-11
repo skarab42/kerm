@@ -915,6 +915,7 @@ fn empty_workspace_snapshot(
         users: Vec::new(),
         statuses: std::collections::HashMap::new(),
         unread_threads: Vec::new(),
+        drafts: Vec::new(),
         custom_emojis: Vec::new(),
     })
 }
@@ -2949,13 +2950,20 @@ fn switching_channel_while_editing_post_clears_composer() -> Result<(), Box<dyn 
     assert!(state.editing_post.is_none());
     assert_eq!(state.composer.lines(), [""]);
 
-    // Switching channels with a normal non-edit draft preserves the composer text.
+    // Switching channels with a normal non-edit draft saves it per-channel and restores on return.
     state.composer.insert_str("unsent draft");
     reduce(
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::Up, KeyModifiers::ALT)),
     );
     assert_eq!(state.active_channel_id, Some(gen_id));
+    assert_eq!(state.composer.lines(), [""]);
+    assert_eq!(state.draft_message(dm_id, None), Some("unsent draft"));
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::ALT)),
+    );
+    assert_eq!(state.active_channel_id, Some(dm_id));
     assert_eq!(state.composer.lines(), ["unsent draft"]);
     Ok(())
 }
@@ -4106,6 +4114,128 @@ fn slash_mute_and_unmute_resolve_active_and_named_channels()
     Ok(())
 }
 
+fn test_draft_json(
+    id: u128,
+    user_id: Uuid,
+    channel_id: Uuid,
+    root_id: &str,
+    message: &str,
+) -> serde_json::Value {
+    serde_json::json!({
+        "id": Uuid::from_u128(id), "user_id": user_id, "channel_id": channel_id,
+        "root_id": root_id, "message": message, "create_at": 100, "update_at": 200,
+        "delete_at": 0, "scheduled_at": null, "props": [], "file_ids": []
+    })
+}
+
+fn find_draft_row(state: &AppState, channel_id: Uuid, root_id: Option<Uuid>) -> Option<usize> {
+    state.sidebar_rows.iter().position(|r| {
+        matches!(
+            r,
+            crate::state::SidebarRow::Draft(d)
+                if d.channel_id == channel_id && d.root_id == root_id
+        )
+    })
+}
+
+#[test]
+fn workspace_drafts_restore_on_open_and_ignore_scheduled_or_deleted()
+-> Result<(), Box<dyn std::error::Error>> {
+    let ch_a = test_channel_with_totals(501, "General", "general", 1)?;
+    let ch_b = test_channel_with_totals(502, "Random", "random", 1)?;
+    let root_id = Uuid::from_u128(510);
+    let server: Server = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(1), "name": "acme", "display_name": "Acme", "team_id": Uuid::from_u128(2)
+    }))?;
+    let mut snapshot = empty_workspace_snapshot(vec![server], 0)?;
+    let me_id = snapshot.me.id;
+    snapshot.channels = vec![ch_a.clone(), ch_b.clone()];
+    let mut sched = test_draft_json(522, me_id, ch_b.id, "", "scheduled msg");
+    sched["scheduled_at"] = serde_json::json!(999_999);
+    let mut deleted = test_draft_json(523, me_id, ch_b.id, "", "deleted draft");
+    deleted["delete_at"] = serde_json::json!(123);
+    snapshot.drafts = serde_json::from_value(serde_json::json!([
+        test_draft_json(520, me_id, ch_a.id, "", "hello general draft"),
+        test_draft_json(
+            521,
+            me_id,
+            ch_b.id,
+            &root_id.to_string(),
+            "thread reply draft"
+        ),
+        sched,
+        deleted,
+    ]))?;
+
+    let mut state = AppState::new(ThemePreset::Charm);
+    let generation = state.workspace_generation;
+    let _ = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::Loaded {
+            generation,
+            snapshot: Box::new(snapshot),
+        }),
+    );
+
+    assert_eq!(state.drafts.len(), 2);
+    assert_eq!(state.active_channel_id, Some(ch_a.id));
+    assert_eq!(state.composer.lines().join("\n"), "hello general draft");
+    assert!(state.has_channel_draft(ch_a.id));
+    assert!(!state.has_channel_draft(ch_b.id));
+
+    let root_post: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": root_id, "channel_id": ch_b.id, "user_id": me_id, "message": "root", "create_at": 100_u64
+    }))?;
+    let _ = state.open_thread(ch_b.id, root_post);
+    let reply = state
+        .thread
+        .as_deref()
+        .map(|t| t.composer.lines().join("\n"));
+    assert_eq!(reply.as_deref(), Some("thread reply draft"));
+    Ok(())
+}
+
+#[test]
+fn channel_drafts_autosave_and_clear_on_ctrl_u() -> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, _, dm_id) = seeded_chat_state()?;
+    state.focus = FocusPane::Composer;
+    state.replace_composer_text("unsent general note");
+
+    let fx_switch = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::ALT)),
+    );
+    assert_eq!(state.active_channel_id, Some(dm_id));
+    assert_eq!(state.composer.lines().join("\n"), "");
+    assert_eq!(
+        state.draft_message(gen_id, None),
+        Some("unsent general note")
+    );
+    assert!(fx_switch.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::UpsertDraft(p))
+            if p.channel_id == gen_id && p.root_id.is_none() && p.message == "unsent general note"
+    )));
+
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Up, KeyModifiers::ALT)),
+    );
+    assert_eq!(state.composer.lines().join("\n"), "unsent general note");
+
+    let fx_clear = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL)),
+    );
+    assert!(state.draft_message(gen_id, None).is_none());
+    assert!(fx_clear.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::DeleteDraft(p))
+            if p.channel_id == gen_id && p.root_id.is_none()
+    )));
+    Ok(())
+}
+
 #[test]
 fn slash_mute_and_unmute_resolve_category_inherited_mute_and_unknown()
 -> Result<(), Box<dyn std::error::Error>> {
@@ -4139,6 +4269,478 @@ fn slash_mute_and_unmute_resolve_category_inherited_mute_and_unknown()
 
     let fx = type_and_enter(&mut state, "/mute does-not-exist");
     assert!(!fx.iter().any(|e| matches!(e, Effect::Post(_))));
+    assert_eq!(
+        state.banner.as_ref().map(|b| b.kind),
+        Some(BannerKind::Error)
+    );
+    Ok(())
+}
+
+#[test]
+fn edit_mode_never_overwrites_or_deletes_saved_draft() -> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    state.upsert_local_draft(gen_id, None, "unsent general note".to_owned());
+    state.replace_composer_text("unsent general note");
+    let me_id = state.me.as_ref().ok_or("me")?.id;
+    let own_post: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(601), "channel_id": gen_id, "user_id": me_id,
+        "message": "existing post", "create_at": 100_u64
+    }))?;
+    state.stream.posts = vec![own_post];
+    state.focus = FocusPane::Composer;
+
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::CONTROL)),
+    );
+    let fx_switch = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::ALT)),
+    );
+    assert!(!fx_switch.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::UpsertDraft(_) | PostEffect::DeleteDraft(_))
+    )));
+    assert_eq!(
+        state.draft_message(gen_id, None),
+        Some("unsent general note")
+    );
+    Ok(())
+}
+
+#[test]
+fn thread_drafts_autosave_on_close_restore_and_clear_on_send()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let me_id = state.me.as_ref().ok_or("me")?.id;
+    let own_post: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(602), "channel_id": gen_id, "user_id": me_id,
+        "message": "root post", "create_at": 100_u64
+    }))?;
+    let _ = state.open_thread(gen_id, own_post.clone());
+    state.replace_thread_composer_text("wip thread reply");
+    state.focus = FocusPane::ThreadMessages;
+
+    let fx_close = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::NONE)),
+    );
+    assert!(state.thread.is_none());
+    assert_eq!(
+        state.draft_message(gen_id, Some(own_post.id)),
+        Some("wip thread reply")
+    );
+    assert!(fx_close.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::UpsertDraft(p))
+            if p.channel_id == gen_id && p.root_id == Some(own_post.id)
+    )));
+
+    let _ = state.open_thread(gen_id, own_post.clone());
+    assert_eq!(
+        state
+            .thread
+            .as_deref()
+            .map(|t| t.composer.lines().join("\n")),
+        Some("wip thread reply".to_owned())
+    );
+    let fx_send = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert!(state.draft_message(gen_id, Some(own_post.id)).is_none());
+    assert!(fx_send.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::DeleteDraft(p))
+            if p.channel_id == gen_id && p.root_id == Some(own_post.id)
+    )));
+    Ok(())
+}
+
+#[test]
+fn sidebar_draft_enter_opens_and_d_deletes_and_clears_active_composer()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, rand_id, _) = seeded_chat_state()?;
+    let root_id = Uuid::from_u128(620);
+    state.upsert_local_draft(gen_id, None, "draft in general".to_owned());
+    state.replace_composer_text("draft in general");
+    state.upsert_local_draft(rand_id, Some(root_id), "draft in random thread".to_owned());
+
+    state.focus = FocusPane::Sidebar;
+    state.selected_row =
+        find_draft_row(&state, rand_id, Some(root_id)).ok_or("thread draft row")?;
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.active_channel_id, Some(rand_id));
+    assert_eq!(state.focus, FocusPane::ThreadComposer);
+    assert_eq!(
+        state
+            .thread
+            .as_deref()
+            .map(|t| t.composer.lines().join("\n")),
+        Some("draft in random thread".to_owned())
+    );
+
+    state.focus = FocusPane::Sidebar;
+    state.selected_row = find_draft_row(&state, gen_id, None).ok_or("channel draft row")?;
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.active_channel_id, Some(gen_id));
+    assert_eq!(state.focus, FocusPane::Composer);
+    assert_eq!(state.composer.lines().join("\n"), "draft in general");
+
+    state.focus = FocusPane::Sidebar;
+    state.selected_row = find_draft_row(&state, gen_id, None).ok_or("channel draft row 2")?;
+    let fx_del = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE)),
+    );
+    assert!(!state.has_channel_draft(gen_id));
+    assert_eq!(state.composer.lines().join("\n"), "");
+    assert_eq!(
+        state.banner.as_ref().map(|b| b.kind),
+        Some(BannerKind::Info)
+    );
+    assert!(fx_del.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::DeleteDraft(p))
+            if p.channel_id == gen_id && p.root_id.is_none()
+    )));
+    Ok(())
+}
+
+#[test]
+fn exiting_or_submitting_channel_edit_restores_saved_draft()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    state.upsert_local_draft(gen_id, None, "keep my channel draft".to_owned());
+    state.replace_composer_text("keep my channel draft");
+    let me_id = state.me.as_ref().ok_or("me")?.id;
+    let own_post: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(630), "channel_id": gen_id, "user_id": me_id,
+        "message": "original post", "create_at": 100_u64
+    }))?;
+    state.stream.posts = vec![own_post.clone()];
+    state.focus = FocusPane::Composer;
+
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::CONTROL)),
+    );
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.composer.lines().join("\n"), "keep my channel draft");
+    let fx_switch = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::ALT)),
+    );
+    assert!(
+        !fx_switch
+            .iter()
+            .any(|e| matches!(e, Effect::Post(PostEffect::DeleteDraft(_))))
+    );
+    assert_eq!(
+        state.draft_message(gen_id, None),
+        Some("keep my channel draft")
+    );
+
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Up, KeyModifiers::ALT)),
+    );
+    state.stream.posts = vec![own_post];
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::CONTROL)),
+    );
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.composer.lines().join("\n"), "keep my channel draft");
+    Ok(())
+}
+
+#[test]
+fn exiting_thread_edit_restores_saved_thread_draft() -> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let me_id = state.me.as_ref().ok_or("me")?.id;
+    let own_post: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(631), "channel_id": gen_id, "user_id": me_id,
+        "message": "original root", "create_at": 100_u64
+    }))?;
+    state.upsert_local_draft(gen_id, Some(own_post.id), "keep thread draft".to_owned());
+    let _ = state.open_thread(gen_id, own_post.clone());
+    state.focus = FocusPane::ThreadMessages;
+    if let Some(t) = state.thread.as_deref_mut() {
+        t.stream.selected_post_id = Some(own_post.id);
+    }
+
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::NONE)),
+    );
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+    );
+    assert_eq!(
+        state
+            .thread
+            .as_deref()
+            .map(|t| t.composer.lines().join("\n")),
+        Some("keep thread draft".to_owned())
+    );
+    state.focus = FocusPane::ThreadMessages;
+    let fx_close = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::NONE)),
+    );
+    assert!(
+        !fx_close
+            .iter()
+            .any(|e| matches!(e, Effect::Post(PostEffect::DeleteDraft(_))))
+    );
+    assert_eq!(
+        state.draft_message(gen_id, Some(own_post.id)),
+        Some("keep thread draft")
+    );
+    Ok(())
+}
+
+#[test]
+fn consecutive_sidebar_draft_deletions_stay_in_drafts_section_until_empty()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, rand_id, dm_id) = seeded_chat_state()?;
+    state.upsert_local_draft(gen_id, None, "draft one".to_owned());
+    state.upsert_local_draft(rand_id, None, "draft two".to_owned());
+    state.upsert_local_draft(dm_id, None, "draft three".to_owned());
+
+    let first_draft_row = state
+        .sidebar_rows
+        .iter()
+        .position(|r| matches!(r, crate::state::SidebarRow::Draft(_)))
+        .ok_or("first draft row")?;
+    state.focus = FocusPane::Sidebar;
+    state.selected_row = first_draft_row;
+
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE)),
+    );
+    assert_eq!(state.drafts.len(), 2);
+    assert!(state.selected_draft_entry().is_some());
+
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE)),
+    );
+    assert_eq!(state.drafts.len(), 1);
+    assert!(state.selected_draft_entry().is_some());
+
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE)),
+    );
+    assert!(state.drafts.is_empty());
+    assert!(state.selected_draft_entry().is_none());
+    assert_eq!(state.selected_channel_id(), Some(gen_id));
+    Ok(())
+}
+
+#[test]
+fn workspace_switch_and_clear_command_flush_open_drafts() -> Result<(), Box<dyn std::error::Error>>
+{
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let second_ws: Server = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(90), "name": "beta", "display_name": "Beta", "team_id": Uuid::from_u128(91)
+    }))?;
+    state.servers.push(second_ws);
+    let me_id = state.me.as_ref().ok_or("me")?.id;
+    let root: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(640), "channel_id": gen_id, "user_id": me_id,
+        "message": "root", "create_at": 100_u64
+    }))?;
+
+    // /clear flushes open thread draft before reset_active_channel_state().
+    let _ = state.open_thread(gen_id, root.clone());
+    state.replace_thread_composer_text("thread draft before clear");
+    state.focus = FocusPane::Composer;
+    let fx_clear = type_and_enter(&mut state, "/clear");
+    assert!(fx_clear.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::UpsertDraft(p))
+            if p.channel_id == gen_id
+                && p.root_id == Some(root.id)
+                && p.message == "thread draft before clear"
+    )));
+
+    // Workspace switch flushes both channel and thread drafts with pre-switch generation.
+    let pre_gen = state.workspace_generation;
+    let _ = state.open_thread(gen_id, root.clone());
+    state.replace_thread_composer_text("thread draft before ws");
+    state.replace_composer_text("channel draft before ws");
+    let fx_ws = super::commands::switch_to_workspace(
+        &mut state,
+        kerm_chat_api::Subdomain::parse("beta")?,
+        "Beta",
+    );
+    assert!(fx_ws.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::UpsertDraft(p))
+            if p.generation == pre_gen
+                && p.channel_id == gen_id
+                && p.root_id.is_none()
+                && p.message == "channel draft before ws"
+    )));
+    assert!(fx_ws.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::UpsertDraft(p))
+            if p.generation == pre_gen
+                && p.channel_id == gen_id
+                && p.root_id == Some(root.id)
+                && p.message == "thread draft before ws"
+    )));
+    Ok(())
+}
+
+#[test]
+fn ctrl_c_and_quit_command_flush_active_drafts() -> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let me_id = state.me.as_ref().ok_or("me")?.id;
+    let root: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(650), "channel_id": gen_id, "user_id": me_id,
+        "message": "root", "create_at": 100_u64
+    }))?;
+
+    let _ = state.open_thread(gen_id, root.clone());
+    state.replace_thread_composer_text("unsaved thread on ctrl+c");
+    state.replace_composer_text("unsaved channel on ctrl+c");
+    let fx_ctrl_c = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)),
+    );
+    assert!(state.should_quit);
+    assert!(fx_ctrl_c.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::UpsertDraft(p))
+            if p.channel_id == gen_id && p.root_id.is_none() && p.message == "unsaved channel on ctrl+c"
+    )));
+    assert!(fx_ctrl_c.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::UpsertDraft(p))
+            if p.channel_id == gen_id && p.root_id == Some(root.id) && p.message == "unsaved thread on ctrl+c"
+    )));
+
+    state.should_quit = false;
+    state.clear_composer();
+    state.replace_thread_composer_text("unsaved thread on /quit");
+    state.focus = FocusPane::Composer;
+    let fx_quit = type_and_enter(&mut state, "/quit");
+    assert!(state.should_quit);
+    assert!(fx_quit.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::UpsertDraft(p))
+            if p.channel_id == gen_id && p.root_id == Some(root.id) && p.message == "unsaved thread on /quit"
+    )));
+    Ok(())
+}
+
+#[test]
+fn entering_channel_edit_flushes_unsaved_text_and_restores_on_exit()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let me_id = state.me.as_ref().ok_or("me")?.id;
+    let own_post: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(651), "channel_id": gen_id, "user_id": me_id,
+        "message": "own post", "create_at": 100_u64
+    }))?;
+    state.stream.posts = vec![own_post];
+    state.focus = FocusPane::Composer;
+    state.replace_composer_text("brand new unsaved channel text");
+
+    let fx_enter = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::CONTROL)),
+    );
+    assert!(fx_enter.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::UpsertDraft(p))
+            if p.channel_id == gen_id && p.root_id.is_none() && p.message == "brand new unsaved channel text"
+    )));
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+    );
+    assert_eq!(
+        state.composer.lines().join("\n"),
+        "brand new unsaved channel text"
+    );
+    Ok(())
+}
+
+#[test]
+fn entering_thread_edit_flushes_unsaved_reply_and_restores_on_exit()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let me_id = state.me.as_ref().ok_or("me")?.id;
+    let own_post: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(652), "channel_id": gen_id, "user_id": me_id,
+        "message": "own root", "create_at": 100_u64
+    }))?;
+    let _ = state.open_thread(gen_id, own_post.clone());
+    state.replace_thread_composer_text("brand new unsaved thread reply");
+    state.focus = FocusPane::ThreadMessages;
+    state
+        .thread
+        .as_deref_mut()
+        .ok_or("thread")?
+        .stream
+        .selected_post_id = Some(own_post.id);
+
+    let fx_thread = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::NONE)),
+    );
+    assert!(fx_thread.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::UpsertDraft(p))
+            if p.channel_id == gen_id && p.root_id == Some(own_post.id) && p.message == "brand new unsaved thread reply"
+    )));
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+    );
+    let restored = state
+        .thread
+        .as_deref()
+        .map(|t| t.composer.lines().join("\n"));
+    assert_eq!(restored.as_deref(), Some("brand new unsaved thread reply"));
+    Ok(())
+}
+
+#[test]
+fn opening_draft_for_unavailable_channel_shows_error_without_mutating_active_channel()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let missing_ch = Uuid::from_u128(9999);
+    state.upsert_local_draft(missing_ch, None, "orphan draft".to_owned());
+
+    state.focus = FocusPane::Sidebar;
+    state.selected_row = find_draft_row(&state, missing_ch, None).ok_or("orphan draft row")?;
+    let fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+
+    assert_eq!(fx, Vec::new());
+    assert_eq!(state.active_channel_id, Some(gen_id));
     assert_eq!(
         state.banner.as_ref().map(|b| b.kind),
         Some(BannerKind::Error)

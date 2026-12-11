@@ -88,12 +88,7 @@ impl AppState {
         if let Some(editing) = self.editing_post
             && editing.post_id == post_id
         {
-            self.editing_post = None;
-            if editing.in_thread {
-                self.clear_thread_composer();
-            } else {
-                self.clear_composer();
-            }
+            self.exit_edit_mode(editing.in_thread);
         }
         if let Some(thread) = self.thread.as_deref_mut() {
             if thread.root_post_id == post_id {

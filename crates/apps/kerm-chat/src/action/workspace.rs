@@ -17,6 +17,7 @@ use uuid::Uuid;
 use super::{
     Effect, PostEffect, PostLoadParams, QueryEffect, SessionEffect, ThreadLoadParams,
     WorkspaceSnapshot,
+    drafts::{flush_active_drafts, sync_thread_draft},
 };
 use crate::{
     format::presence_label,
@@ -181,6 +182,7 @@ pub(super) fn apply_workspace(
     state.categories = snapshot.categories;
     state.category_order = snapshot.category_order;
     state.unread_threads = snapshot.unread_threads;
+    state.set_drafts(snapshot.drafts);
     state.custom_emojis = snapshot.custom_emojis;
     state.users = snapshot.users.into_iter().map(|u| (u.id, u)).collect();
     state.statuses = snapshot.statuses;
@@ -216,6 +218,7 @@ fn reset_workspace_channel_state(state: &mut AppState) {
     state.active_channel_id = None;
     state.my_custom_status = None;
     state.unread_threads.clear();
+    state.drafts.clear();
     state.custom_emojis.clear();
     state.selected_row = 0;
     state.reset_active_channel_state();
@@ -265,27 +268,30 @@ fn open_channel(state: &mut AppState, channel_id: Uuid) -> Vec<Effect> {
     };
     let subdomain = server.name.clone();
 
+    let mut effects = flush_active_drafts(state);
     state.active_channel_id = Some(channel_id);
     state.reset_active_channel_state();
     state.load_status = LoadStatus::LoadingMessages;
     state.clear_banner();
     state.sync_composer_placeholder();
+    state.restore_channel_draft(channel_id);
     let request_id = state.next_posts_request_id();
 
-    vec![
-        Effect::Session(SessionEffect::WatchChannel {
-            subdomain: subdomain.clone(),
-            channel_id,
-        }),
-        Effect::Query(QueryEffect::LoadChannelPosts(PostLoadParams {
+    effects.push(Effect::Session(SessionEffect::WatchChannel {
+        subdomain: subdomain.clone(),
+        channel_id,
+    }));
+    effects.push(Effect::Query(QueryEffect::LoadChannelPosts(
+        PostLoadParams {
             generation: state.workspace_generation,
             subdomain,
             channel_id,
             cursor: PostPageCursor::Latest,
             request_id,
             reset_scroll: true,
-        })),
-    ]
+        },
+    )));
+    effects
 }
 
 /// Opens a thread selected from the sidebar's `UNREAD THREADS` section, switching channels if needed.
@@ -327,6 +333,7 @@ pub(super) fn open_thread_from_summary(
             props: summary.post.props.clone(),
             metadata: None,
         });
+    effects.extend(sync_thread_draft(state));
     let request_id = state.open_thread(channel_id, root_post);
     effects.push(Effect::Query(QueryEffect::LoadPostThread(
         ThreadLoadParams {

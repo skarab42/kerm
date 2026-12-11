@@ -905,6 +905,38 @@ async fn update_channel_category_sends_put_with_collapsed_and_muted_and_validate
 }
 
 #[tokio::test]
+async fn list_drafts_decodes_php_quirks_and_filters_scheduled()
+-> Result<(), Box<dyn std::error::Error>> {
+    let sub = Subdomain::parse("acme")?;
+    let team_id = Uuid::from_u128(100);
+    let user_id = Uuid::from_u128(101);
+    let channel_id = Uuid::from_u128(102);
+    let root_id = Uuid::from_u128(103);
+    let draft_id = Uuid::from_u128(104);
+
+    let list_resp = format!(
+        r#"[
+            {{"id":"{draft_id}","create_at":1797002962000,"update_at":1797002962000,"delete_at":0,"user_id":"{user_id}","channel_id":"{channel_id}","post_id":null,"root_id":"","message":"probe channel draft","props":[],"metadata":[],"file_ids":null,"scheduled_at":null}},
+            {{"id":"{draft_id}","create_at":1797002962000,"update_at":1797002962000,"delete_at":0,"user_id":"{user_id}","channel_id":"{channel_id}","root_id":"{root_id}","message":"scheduled msg","props":[],"file_ids":[],"scheduled_at":1797009999000}}
+        ]"#
+    );
+    let (url, rx) = spawn_single_response_server(json_ok_response(&list_resp))?;
+    let drafts = make_client(url)?.list_drafts(&sub, team_id).await?;
+    assert_eq!(drafts.len(), 2);
+    assert!(drafts[0].is_active_draft());
+    assert_eq!(drafts[0].root_id, None);
+    assert!(drafts[0].props.is_empty());
+    assert_eq!(drafts[0].file_ids, Vec::<String>::new());
+    assert!(!drafts[1].is_active_draft());
+    assert_eq!(drafts[1].root_id, Some(root_id));
+    assert_eq!(
+        rx.recv()?.request_line,
+        format!("GET /api/v4/users/me/teams/{team_id}/drafts HTTP/1.1")
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn update_channel_category_rejects_unsafe_category_ids()
 -> Result<(), Box<dyn std::error::Error>> {
     use kerm_chat_api::models::channel::UpdateChannelCategoryRequest;
@@ -939,5 +971,62 @@ async fn update_channel_category_rejects_unsafe_category_ids()
             "expected InvalidInput for category id {bad_id:?}, got {err:?}"
         );
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn upsert_and_delete_drafts_encode_expected_requests()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::collections::BTreeMap;
+
+    use kerm_chat_api::UpsertDraftRequest;
+
+    let sub = Subdomain::parse("acme")?;
+    let user_id = Uuid::from_u128(101);
+    let channel_id = Uuid::from_u128(102);
+    let root_id = Uuid::from_u128(103);
+    let draft_id = Uuid::from_u128(104);
+
+    let upsert_resp = format!(
+        r#"{{"id":"{draft_id}","create_at":1797002962000,"update_at":1797002963000,"delete_at":0,"user_id":"{user_id}","channel_id":"{channel_id}","root_id":"{root_id}","message":"thread draft","props":[],"file_ids":[]}}"#
+    );
+    let created_resp = format!(
+        "HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{upsert_resp}",
+        upsert_resp.len()
+    );
+    let (url, rx) = spawn_single_response_server(created_resp)?;
+    let body = UpsertDraftRequest {
+        user_id,
+        channel_id,
+        root_id: root_id.to_string(),
+        message: "thread draft".to_owned(),
+        file_ids: Vec::new(),
+        props: BTreeMap::new(),
+    };
+    let saved = make_client(url)?.upsert_draft(&sub, &body).await?;
+    assert_eq!(saved.message, "thread draft");
+    assert_eq!(saved.root_id, Some(root_id));
+    let req = rx.recv()?;
+    assert_eq!(req.request_line, "POST /api/v4/drafts HTTP/1.1");
+    assert!(req.body.contains(&format!(r#""user_id":"{user_id}""#)));
+    assert!(req.body.contains(&format!(r#""root_id":"{root_id}""#)));
+
+    let (url, rx) = spawn_single_response_server(json_ok_response(r#"{"status":"OK"}"#))?;
+    make_client(url)?
+        .delete_draft(&sub, channel_id, None)
+        .await?;
+    assert_eq!(
+        rx.recv()?.request_line,
+        format!("DELETE /api/v4/users/me/channels/{channel_id}/drafts HTTP/1.1")
+    );
+
+    let (url, rx) = spawn_single_response_server(json_ok_response(r#"{"status":"OK"}"#))?;
+    make_client(url)?
+        .delete_draft(&sub, channel_id, Some(root_id))
+        .await?;
+    assert_eq!(
+        rx.recv()?.request_line,
+        format!("DELETE /api/v4/users/me/channels/{channel_id}/drafts?root_id={root_id} HTTP/1.1")
+    );
     Ok(())
 }

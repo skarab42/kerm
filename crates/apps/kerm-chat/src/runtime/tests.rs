@@ -77,6 +77,7 @@ fn test_runtime_context(api: ChatClient, tx: mpsc::Sender<Action>) -> RuntimeCon
         channels_refresh: RefreshCoalescer::default(),
         statuses_refresh: RefreshCoalescer::default(),
         posts_refresh: RefreshCoalescer::default(),
+        draft_tasks: Vec::new(),
     }
 }
 
