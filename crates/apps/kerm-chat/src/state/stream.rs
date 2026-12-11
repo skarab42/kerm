@@ -164,13 +164,13 @@ impl MessageStreamState {
         self.selected_post().filter(|p| p.user_id == me_id)
     }
 
-    /// Returns the latest non-system post in this stream authored by `me_id`.
+    /// Returns the latest non-system, non-integration post in this stream authored by `me_id`.
     #[must_use]
     pub(crate) fn latest_own_post(&self, me_id: Uuid) -> Option<&Post> {
         self.posts
             .iter()
             .rev()
-            .find(|p| !p.is_system() && p.user_id == me_id)
+            .find(|p| !p.is_system() && !p.is_from_integration() && p.user_id == me_id)
     }
 
     /// Returns all unique emoji shortcodes `me_id` reacted with on `post_id` if found here.
@@ -295,4 +295,61 @@ fn compute_scroll_for_selection(
         return None;
     };
     Some(max_scroll.saturating_sub(new_top.min(max_scroll)))
+}
+
+#[cfg(test)]
+mod tests {
+    use kerm_chat_api::models::post::Post;
+    use serde_json::json;
+    use uuid::Uuid;
+
+    use super::MessageStreamState;
+
+    #[test]
+    fn latest_own_post_skips_webhook_posts_carrying_creator_user_id()
+    -> Result<(), serde_json::Error> {
+        let me_id = Uuid::from_u128(99);
+        let ch_id = Uuid::from_u128(1);
+        let human: Post = serde_json::from_value(json!({
+            "id": Uuid::from_u128(10),
+            "channel_id": ch_id,
+            "user_id": me_id,
+            "message": "my own message",
+            "create_at": 1_765_026_000_000_u64,
+        }))?;
+        let webhook: Post = serde_json::from_value(json!({
+            "id": Uuid::from_u128(11),
+            "channel_id": ch_id,
+            "user_id": me_id,
+            "message": "automated alert",
+            "create_at": 1_765_026_010_000_u64,
+            "props": {
+                "from_webhook": "true",
+                "override_username": "Grafana Alerting",
+            }
+        }))?;
+        let bot_post: Post = serde_json::from_value(json!({
+            "id": Uuid::from_u128(12),
+            "channel_id": ch_id,
+            "user_id": me_id,
+            "message": "bot notice",
+            "create_at": 1_765_026_020_000_u64,
+            "props": {
+                "from_bot": "true",
+                "override_username": "Release Bot",
+            }
+        }))?;
+
+        let mut stream =
+            MessageStreamState::with_posts(vec![human.clone(), webhook.clone(), bot_post]);
+        assert_eq!(stream.latest_own_post(me_id).map(|p| p.id), Some(human.id));
+
+        // Explicit selection in Messages pane still allows managing a selected webhook post.
+        stream.selected_post_id = Some(webhook.id);
+        assert_eq!(
+            stream.selected_own_post(me_id).map(|p| p.id),
+            Some(webhook.id)
+        );
+        Ok(())
+    }
 }

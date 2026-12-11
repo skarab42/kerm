@@ -44,6 +44,7 @@ delete_not_owner = "You can only delete your own messages."
 attachment_file = "[file: %{name}]"
 attachment_image = "[image: %{name}]"
 unknown_author = "unknown"
+bot_badge = "BOT"
 
 [composer]
 placeholder = "Message %{channel}..."

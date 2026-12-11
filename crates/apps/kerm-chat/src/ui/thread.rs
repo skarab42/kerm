@@ -7,14 +7,14 @@ use ratatui::{
     text::{Line, Span},
 };
 use rust_i18n::t;
-use uuid::Uuid;
 
 use super::{
     composer::{render_attachments_line, render_banner_if_present, render_editing_line},
     message_item::PostRenderOptions,
     render_horizontal_divider, spinner_glyph,
     stream::{
-        StreamBuilder, StreamViewport, centered_divider, is_same_author_group, render_cached_stream,
+        AuthorGroupKey, StreamBuilder, StreamViewport, centered_divider, is_same_author_group,
+        render_cached_stream,
     },
     thread_chrome::{format_replies_label, render_composer, render_header},
 };
@@ -152,9 +152,9 @@ fn push_thread_replies(
             &state.theme,
         ));
     }
-    let mut last_author: Option<(Uuid, u64)> = None;
+    let mut last_author: Option<AuthorGroupKey> = None;
     for reply in replies {
-        let same_group = is_same_author_group(reply, last_author);
+        let same_group = is_same_author_group(reply, last_author.as_ref(), state);
         if !same_group {
             builder.push(Line::raw(""));
         }
@@ -166,7 +166,7 @@ fn push_thread_replies(
             show_reply_badge: false,
         };
         builder.push_post(reply, opts, state);
-        last_author = (!reply.is_system()).then_some((reply.user_id, reply.create_at));
+        last_author = AuthorGroupKey::from_post(reply, state);
     }
 }
 

@@ -39,7 +39,7 @@ Authorization: Bearer <KERM_API_TOKEN>
 
 1. **Raw JSON (no Infomaniak envelope):** Unlike `api.infomaniak.com` (`{ "result": "success", "data": ... }`), kChat returns top-level JSON directly.
 2. **Empty associative arrays as `[]`:** PHP/Laravel serializes empty maps as `[]` instead of `{}` on several object fields (`posts`, `props`, `embed.data`, `metadata.images`, `notify_props`, `last_viewed_at_times`). Deserializers must coerce empty JSON arrays `[]` to empty maps while rejecting non-empty arrays.
-3. **Integer booleans:** Presence/status `manual` fields may arrive as `boolean`, `0`, or `1` (reject other numbers, normalize to `bool`).
+3. **Integer booleans:** Presence/status `manual` and user `is_bot` fields may arrive as `boolean`, `0`, `1`, or `null` (reject other numbers, normalize to `bool`).
 4. **History truncation flag (`has_limitation`):** Paginated post responses include `has_limitation` (may be a `bool` or a PHP timestamp string) indicating kSuite plan history caps. Normalize to `bool`.
 5. **Channel unreads (`/unread` is `404`):** `GET /api/v4/users/me/channels/:id/unread` returns `404`. Derive unread & mention counts by combining:
    - `GET /api/v4/users/me/teams/:teamId/channels` (`total_msg_count`, `total_msg_count_root`)
@@ -48,7 +48,7 @@ Authorization: Bearer <KERM_API_TOKEN>
 6. **Public avatars:** `public_picture_url` points to `https://avatar.storage.infomaniak.com/...` (no authenticated proxy needed).
 7. **Built-in Infomaniak system emojis (11):** `:kchat:`, `:kmeet:`, `:calendar:`, `:chk:`, `:contacts:`, `:kdrive:`, `:ksuite:`, `:mail:`, `:kpaste:`, `:swisstransfer:`, `:tasks:` (served at `/static/emoji/:name.png`).
 8. **Rate limiting:** Parse `Retry-After` on HTTP `429` into typed `ApiError::RateLimited { retry_after_secs }` and coalesce real-time REST refreshes in the client runtime.
-9. **Webhook attachments (`props.attachments`):** Integration posts on `Post` and `ThreadRootPost` may carry an empty `message` alongside Slack/Mattermost-style `props.attachments` entries (`pretext`, `color`, `author_name`, `author_link`, `title`, `title_link`, `text`, `fields`, `footer`, `image_url`, `thumb_url`, `fallback`). `fields` may be `null`, `fields[].value` may be a non-string scalar (number/boolean/null), `fields[].short` may be a PHP `0`/`1`/bool/null, and malformed entries or non-array `props.attachments` values are logged at `debug` and skipped defensively.
+9. **Webhook & bot posts (`props`):** Integration posts may carry the webhook creator's `user_id` alongside `props.from_webhook` / `props.from_bot` (`"true"` / `"1"` / `true` / `1`) and display overrides (`props.override_username`, falling back to `props.webhook_display_name` — only honored when `from_webhook`, `from_bot`, or `user.is_bot` is set, so regular human posts cannot spoof another author). Posts on `Post` and `ThreadRootPost` may also carry an empty `message` alongside Slack/Mattermost-style `props.attachments` entries (`pretext`, `color`, `author_name`, `author_link`, `title`, `title_link`, `text`, `fields`, `footer`, `image_url`, `thumb_url`, `fallback`). Named attachment `color` values may arrive prefixed with `#` by kChat's PHP handler (e.g. `"#good"`, `"#warning"`, `"#danger"`), `fields` may be `null`, `fields[].value` may be a non-string scalar (number/boolean/null), `fields[].short` may be a PHP `0`/`1`/bool/null, and malformed entries or non-array `props.attachments` values are logged at `debug` and skipped defensively.
 
 ---
 

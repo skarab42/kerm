@@ -292,15 +292,7 @@ fn build_switcher_badge(badge: UnreadBadge, theme: &Theme) -> Span<'static> {
         UnreadBadge::Mention(count) => (format!(" @{count} "), theme.badge_mention),
         UnreadBadge::Unread(count) => (format!(" {count} "), theme.badge_unread),
     };
-    let style = if theme.monochrome {
-        Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD)
-    } else {
-        Style::default()
-            .bg(bg)
-            .fg(theme.badge_fg)
-            .add_modifier(Modifier::BOLD)
-    };
-    Span::styled(label, style)
+    Span::styled(label, theme.badge_style(bg))
 }
 
 pub(super) use kerm_tui::centered_rect;

@@ -1156,3 +1156,230 @@ fn webhook_post_with_props_attachments_renders_attachment_content()
     }
     Ok(())
 }
+
+fn setup_channel_with_alice() -> Result<(AppState, Uuid, Uuid), serde_json::Error> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
+    let ch: Channel = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"alerts","name":"alerts"}"#,
+    )?;
+    let ch_id = ch.id;
+    let alice_id = Uuid::from_u128(99);
+    let alice: kerm_chat_api::models::user::User = serde_json::from_value(serde_json::json!({
+        "id": alice_id,
+        "username": "alice",
+    }))?;
+    state.users.insert(alice.id, alice);
+    state.channels = vec![ch];
+    state.active_channel_id = Some(ch_id);
+    state.load_status = LoadStatus::Ready;
+    state.rebuild_sidebar();
+    Ok((state, ch_id, alice_id))
+}
+
+#[test]
+fn webhook_posts_render_override_and_display_name_with_bot_badge()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ch_id, alice_id) = setup_channel_with_alice()?;
+    let override_post: Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(750),
+        "channel_id": ch_id,
+        "user_id": alice_id,
+        "message": "CPU usage high",
+        "create_at": 1_765_026_000_000_u64,
+        "props": {
+            "from_webhook": "true",
+            "override_username": "Grafana Alerting"
+        }
+    }))?;
+    let display_name_post: Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(751),
+        "channel_id": ch_id,
+        "user_id": alice_id,
+        "message": "Release v1.2 deployed",
+        "create_at": 1_765_026_010_000_u64,
+        "props": {
+            "from_webhook": "true",
+            "webhook_display_name": "Deploy Hook"
+        }
+    }))?;
+    state.stream.posts = vec![override_post, display_name_post];
+    state.stream.posts_revision = 2;
+
+    let out = render_to_string(&state, 120, 32)?;
+    assert!(
+        out.contains("Grafana Alerting"),
+        "expected override_username 'Grafana Alerting' in stream:\n{out}"
+    );
+    assert!(
+        out.contains("Deploy Hook"),
+        "expected webhook_display_name 'Deploy Hook' in stream:\n{out}"
+    );
+    assert!(
+        out.contains("BOT"),
+        "expected BOT badge for webhook posts in stream:\n{out}"
+    );
+    assert!(
+        !out.contains("alice"),
+        "webhook posts must not display creator username 'alice':\n{out}"
+    );
+    Ok(())
+}
+
+#[test]
+fn human_post_and_webhook_post_from_same_creator_do_not_group()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ch_id, alice_id) = setup_channel_with_alice()?;
+    let human_post = make_post(760, ch_id, "Triggering deploy now", 1_765_026_000_000)?;
+    let webhook_post: Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(761),
+        "channel_id": ch_id,
+        "user_id": alice_id,
+        "message": "Deploy triggered",
+        "create_at": 1_765_026_010_000_u64,
+        "props": {
+            "from_webhook": "true",
+            "override_username": "Grafana Alerting"
+        }
+    }))?;
+    state.stream.posts = vec![human_post, webhook_post];
+    state.stream.posts_revision = 2;
+
+    let out = render_to_string(&state, 120, 32)?;
+    assert!(
+        out.contains("alice"),
+        "expected human post author 'alice' in stream:\n{out}"
+    );
+    assert!(
+        out.contains("Grafana Alerting"),
+        "expected separate webhook header 'Grafana Alerting' in stream:\n{out}"
+    );
+    assert!(
+        out.contains("BOT"),
+        "expected BOT badge on webhook header in stream:\n{out}"
+    );
+    Ok(())
+}
+
+fn make_override_post(
+    id: u128,
+    channel_id: Uuid,
+    root_id: Option<Uuid>,
+    override_username: &str,
+    create_at: u64,
+) -> Result<Post, serde_json::Error> {
+    serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(id),
+        "channel_id": channel_id,
+        "root_id": root_id.map_or_default(|r| r.to_string()),
+        "user_id": Uuid::from_u128(99),
+        "message": format!("Alert {id}"),
+        "create_at": create_at,
+        "props": {
+            "from_webhook": true,
+            "override_username": override_username,
+        }
+    }))
+}
+
+#[test]
+fn bot_user_and_same_webhook_grouping_and_sanitization() -> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ch_id, _) = setup_channel_with_alice()?;
+    let bot_id = Uuid::from_u128(100);
+    let ci_bot: kerm_chat_api::models::user::User = serde_json::from_value(serde_json::json!({
+        "id": bot_id, "username": "ci-bot", "nickname": "CI Runner", "is_bot": 1,
+    }))?;
+    state.users.insert(ci_bot.id, ci_bot);
+
+    let bot_post: Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(770), "channel_id": ch_id, "user_id": bot_id,
+        "message": "Build #42 passed", "create_at": 1_765_026_000_000_u64,
+    }))?;
+    let hook_name = "Grafana\u{001b}[31m Alerting";
+    state.stream.posts = vec![
+        bot_post,
+        make_override_post(771, ch_id, None, hook_name, 1_765_026_010_000)?,
+        make_override_post(772, ch_id, None, hook_name, 1_765_026_020_000)?,
+    ];
+    state.stream.posts_revision = 2;
+
+    let out = render_to_string(&state, 120, 32)?;
+    assert!(out.contains("CI Runner"), "missing bot label:\n{out}");
+    assert!(out.contains("Grafana Alerting"), "missing hook:\n{out}");
+    assert!(!out.contains('\x1b'), "ANSI escape leaked:\n{out}");
+    assert_eq!(out.matches("Grafana Alerting").count(), 1, "group:\n{out}");
+    assert_eq!(out.matches(" BOT ").count(), 2, "badges:\n{out}");
+    Ok(())
+}
+
+#[test]
+fn thread_webhook_author_grouping_and_monochrome_bot_badge()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ch_id, alice_id) = setup_channel_with_alice()?;
+    state.theme = kerm_tui::Theme::monochrome();
+    let root = make_post(780, ch_id, "Deploy thread root", 1_765_026_000_000)?;
+    let hook_1 = make_override_post(781, ch_id, Some(root.id), "Deploy Bot", 1_765_026_010_000)?;
+    let hook_2 = make_override_post(782, ch_id, Some(root.id), "Deploy Bot", 1_765_026_020_000)?;
+    let human_reply: Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(783), "channel_id": ch_id, "root_id": root.id,
+        "user_id": alice_id, "message": "Human follow-up", "create_at": 1_765_026_030_000_u64,
+    }))?;
+    let req_id = state.open_thread(ch_id, root.clone());
+    state.apply_thread_posts(crate::state::LoadedThreadPage {
+        channel_id: ch_id,
+        root_post_id: root.id,
+        request_id: req_id,
+        is_older_page: false,
+        posts: kerm_chat_api::models::post::PostList {
+            order: vec![human_reply.id, hook_2.id, hook_1.id, root.id],
+            posts: std::collections::BTreeMap::from([
+                (root.id, root),
+                (hook_1.id, hook_1),
+                (hook_2.id, hook_2),
+                (human_reply.id, human_reply),
+            ]),
+            next_post_id: None,
+            prev_post_id: None,
+            has_next: false,
+            has_limitation: false,
+        },
+        users: Vec::new(),
+    });
+
+    let out = render_to_string(&state, 120, 32)?;
+    assert_eq!(out.matches("Deploy Bot").count(), 1, "thread group:\n{out}");
+    assert!(out.contains(" BOT "), "monochrome BOT badge:\n{out}");
+    assert_eq!(out.matches("alice").count(), 2, "human headers:\n{out}");
+    Ok(())
+}
+
+#[test]
+fn human_post_ignores_spoofed_override_username_and_keeps_grouping()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ch_id, alice_id) = setup_channel_with_alice()?;
+    let normal = make_post(790, ch_id, "Normal message", 1_765_026_000_000)?;
+    let spoofed: Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(791),
+        "channel_id": ch_id,
+        "user_id": alice_id,
+        "message": "Spoof attempt body",
+        "create_at": 1_765_026_010_000_u64,
+        "props": {
+            "override_username": "Admin",
+            "webhook_display_name": "System",
+        }
+    }))?;
+    state.stream.posts = vec![normal, spoofed];
+    state.stream.posts_revision = 2;
+
+    let out = render_to_string(&state, 120, 32)?;
+    assert!(!out.contains("Admin"), "spoofed override rendered:\n{out}");
+    assert!(!out.contains("System"), "spoofed display name:\n{out}");
+    assert!(!out.contains(" BOT "), "human post got BOT badge:\n{out}");
+    assert_eq!(
+        out.matches("alice").count(),
+        1,
+        "should stay grouped:\n{out}"
+    );
+    Ok(())
+}

@@ -12,7 +12,7 @@ use ratatui::{
 };
 use uuid::Uuid;
 
-use super::message_item::{PostRenderOptions, append_post_lines};
+use super::message_item::{PostRenderOptions, append_post_lines, post_is_bot};
 use crate::state::{AppState, MessageStreamState, PostSpan};
 
 /// Maximum gap (5 minutes) to group consecutive messages from the same author under one header.
@@ -199,12 +199,47 @@ pub(super) fn visible_line_window(line_offsets: &[u32], top_line: u16, height: u
     LineWindow { start, end, intra }
 }
 
+/// Identity + timestamp of the previous rendered post used for 5-minute author grouping.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct AuthorGroupKey {
+    user_id: Uuid,
+    author_override: Option<String>,
+    is_bot: bool,
+    create_at: u64,
+}
+
+impl AuthorGroupKey {
+    /// Builds a grouping key for `post`, returning `None` for system notices.
+    pub(super) fn from_post(post: &Post, state: &AppState) -> Option<Self> {
+        (!post.is_system()).then(|| {
+            let is_bot = post_is_bot(post, state);
+            Self {
+                user_id: post.user_id,
+                author_override: is_bot
+                    .then(|| post.author_override())
+                    .flatten()
+                    .map(str::to_owned),
+                is_bot,
+                create_at: post.create_at,
+            }
+        })
+    }
+}
+
 /// Returns `true` if `post` should be visually grouped under `last_author`'s header.
-pub(super) fn is_same_author_group(post: &Post, last_author: Option<(Uuid, u64)>) -> bool {
+pub(super) fn is_same_author_group(
+    post: &Post,
+    last_author: Option<&AuthorGroupKey>,
+    state: &AppState,
+) -> bool {
     !post.is_system()
-        && last_author.is_some_and(|(prev_user, prev_ts)| {
-            prev_user == post.user_id
-                && post.create_at.saturating_sub(prev_ts) <= AUTHOR_GROUP_WINDOW_MS
+        && last_author.is_some_and(|prev| {
+            let is_bot = post_is_bot(post, state);
+            let author_override = is_bot.then(|| post.author_override()).flatten();
+            prev.user_id == post.user_id
+                && prev.author_override.as_deref() == author_override
+                && prev.is_bot == is_bot
+                && post.create_at.saturating_sub(prev.create_at) <= AUTHOR_GROUP_WINDOW_MS
         })
 }
 

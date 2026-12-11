@@ -254,7 +254,8 @@ fn format_inline_field(field: &AttachmentField, theme: &Theme) -> Vec<Span<'stat
 }
 
 /// Resolves a Mattermost/Slack attachment color string (`#RRGGBB`, `#RGB`, `good`, `warning`,
-/// `danger`) against `theme`, falling back to `theme.accent_secondary`.
+/// `danger`, including kChat's `#`-prefixed `#good`/`#warning`/`#danger` quirk) against `theme`,
+/// falling back to `theme.accent_secondary`.
 pub(super) fn parse_attachment_color(raw: Option<&str>, theme: &Theme) -> Color {
     if theme.monochrome {
         return Color::Reset;
@@ -262,13 +263,14 @@ pub(super) fn parse_attachment_color(raw: Option<&str>, theme: &Theme) -> Color 
     let Some(trimmed) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
         return theme.accent_secondary;
     };
-    if trimmed.eq_ignore_ascii_case("good") {
+    let named = trimmed.strip_prefix('#').unwrap_or(trimmed);
+    if named.eq_ignore_ascii_case("good") {
         return theme.status_online;
     }
-    if trimmed.eq_ignore_ascii_case("warning") {
+    if named.eq_ignore_ascii_case("warning") {
         return theme.status_away;
     }
-    if trimmed.eq_ignore_ascii_case("danger") {
+    if named.eq_ignore_ascii_case("danger") {
         return theme.error;
     }
     parse_hex_color(trimmed).unwrap_or(theme.accent_secondary)
@@ -336,10 +338,23 @@ mod tests {
             theme.status_online
         );
         assert_eq!(
+            parse_attachment_color(Some("#good"), &theme),
+            theme.status_online
+        );
+        assert_eq!(
+            parse_attachment_color(Some("#GOOD"), &theme),
+            theme.status_online
+        );
+        assert_eq!(
             parse_attachment_color(Some("warning"), &theme),
             theme.status_away
         );
+        assert_eq!(
+            parse_attachment_color(Some("#warning"), &theme),
+            theme.status_away
+        );
         assert_eq!(parse_attachment_color(Some("danger"), &theme), theme.error);
+        assert_eq!(parse_attachment_color(Some("#danger"), &theme), theme.error);
         assert_eq!(
             parse_attachment_color(Some("not-a-color"), &theme),
             theme.accent_secondary
