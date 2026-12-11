@@ -98,7 +98,7 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
 | Messages | `e` | Edit selected own message in the composer (`PUT /api/v4/posts/:id/patch`) |
 | Messages | `d` | Delete selected own message (with confirmation modal) |
 | Messages | `r` | Open filterable emoji reaction picker to toggle reactions on the selected message |
-| Messages | `v` / `o` / `s` | Preview media/text/OpenGraph thumbnail in-TUI (`v`), open non-executable file or link in OS app (`o`), or save file to Downloads (`s`) |
+| Messages | `v` / `o` / `s` | Preview media/text/OpenGraph or webhook image in-TUI (`v`), open non-executable file or link in OS app (`o`), or save file to Downloads (`s`) |
 | Messages | `Esc` | Dismiss active banner or clear message selection |
 | Composer | `Enter` | Send message, save active edit, or execute `/command` |
 | Composer | `Ctrl+E` | Edit your latest message in the active channel |

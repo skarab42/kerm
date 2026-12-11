@@ -17,6 +17,13 @@ use crate::{
 /// Minimum card width required to render two `short: true` fields side-by-side.
 const SHORT_FIELD_PAIR_MIN_WIDTH: usize = 32;
 
+/// Returns `true` when `attachment` has at least one renderable field, fallback, or valid image.
+pub(super) fn attachment_is_renderable(attachment: &MessageAttachment) -> bool {
+    attachment.has_rich_content()
+        || non_empty(attachment.fallback.as_deref()).is_some()
+        || attachment_image_url(attachment).is_some()
+}
+
 /// Appends rendered webhook attachment cards for `attachments` into `lines`.
 pub(super) fn append_webhook_attachments(
     lines: &mut Vec<Line<'static>>,
@@ -90,12 +97,11 @@ fn append_single_attachment(
 }
 
 fn build_footer_text(footer: Option<&str>, has_image: bool) -> Option<String> {
-    match (footer, has_image) {
-        (Some(raw), true) => Some(format!(
-            "{} · 🖼",
-            sanitize_terminal_text(&replace_shortcodes(raw))
-        )),
-        (Some(raw), false) => Some(sanitize_terminal_text(&replace_shortcodes(raw))),
+    let clean =
+        footer.map(|raw| pad_inline_emojis(&sanitize_terminal_text(&replace_shortcodes(raw))));
+    match (clean, has_image) {
+        (Some(text), true) => Some(format!("{text} · 🖼")),
+        (Some(text), false) => Some(text),
         (None, true) => Some("🖼".to_owned()),
         (None, false) => None,
     }
@@ -471,5 +477,35 @@ mod tests {
         let mut empty_lines = Vec::new();
         append_webhook_attachments(&mut empty_lines, &[invalid_image], gutter, 60, &state);
         assert_eq!(empty_lines, Vec::<Line<'static>>::new());
+    }
+
+    #[test]
+    fn non_renderable_attachment_does_not_suppress_post_body_line() -> Result<(), serde_json::Error>
+    {
+        use kerm_chat_api::models::post::Post;
+
+        use super::attachment_is_renderable;
+        use crate::ui::message_item::post_has_renderable_extras;
+
+        let post: Post = serde_json::from_value(serde_json::json!({
+            "id": uuid::Uuid::from_u128(60),
+            "channel_id": uuid::Uuid::from_u128(61),
+            "user_id": uuid::Uuid::from_u128(62),
+            "message": "",
+            "create_at": 1_700_000_000_000_u64,
+            "props": {
+                "attachments": [
+                    {},
+                    { "image_url": "javascript:alert(1)" }
+                ]
+            }
+        }))?;
+        assert!(
+            post.message_attachments()
+                .iter()
+                .all(|att| !attachment_is_renderable(att))
+        );
+        assert!(!post_has_renderable_extras(&post));
+        Ok(())
     }
 }

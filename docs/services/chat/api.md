@@ -48,6 +48,7 @@ Authorization: Bearer <KERM_API_TOKEN>
 6. **Public avatars:** `public_picture_url` points to `https://avatar.storage.infomaniak.com/...` (no authenticated proxy needed).
 7. **Built-in Infomaniak system emojis (11):** `:kchat:`, `:kmeet:`, `:calendar:`, `:chk:`, `:contacts:`, `:kdrive:`, `:ksuite:`, `:mail:`, `:kpaste:`, `:swisstransfer:`, `:tasks:` (served at `/static/emoji/:name.png`).
 8. **Rate limiting:** Parse `Retry-After` on HTTP `429` into typed `ApiError::RateLimited { retry_after_secs }` and coalesce real-time REST refreshes in the client runtime.
+9. **Webhook attachments (`props.attachments`):** Integration posts on `Post` and `ThreadRootPost` may carry an empty `message` alongside Slack/Mattermost-style `props.attachments` entries (`pretext`, `color`, `author_name`, `author_link`, `title`, `title_link`, `text`, `fields`, `footer`, `image_url`, `thumb_url`, `fallback`). `fields` may be `null`, `fields[].value` may be a non-string scalar (number/boolean/null), `fields[].short` may be a PHP `0`/`1`/bool/null, and malformed entries or non-array `props.attachments` values are logged at `debug` and skipped defensively.
 
 ---
 

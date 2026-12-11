@@ -13,30 +13,59 @@ pub fn wrap_styled_spans(spans: Vec<Span<'static>>, max_w: usize) -> Vec<Vec<Spa
     if spans.is_empty() || max_w == 0 {
         return vec![Vec::new()];
     }
-    let mut rows: Vec<Vec<Span<'static>>> = vec![Vec::new()];
-    let mut col = 0_usize;
-
+    let mut cursor = WrapCursor {
+        rows: vec![Vec::new()],
+        col: 0,
+        pending_break: false,
+        max_w,
+    };
     for span in spans {
-        let style = span.style;
         for token in split_words_preserving_spaces(span.content.as_ref()) {
-            let token_w = Span::raw(token).width();
-            let is_space = token.chars().all(char::is_whitespace);
-            if col > 0 && col + token_w > max_w {
-                if is_space {
-                    continue;
-                }
-                rows.push(Vec::new());
-                col = 0;
-            }
-            if token_w > max_w && !is_space {
-                push_hard_wrapped(&mut rows, &mut col, token, style, max_w);
-            } else if let Some(row) = rows.last_mut() {
-                row.push(Span::styled(token.to_owned(), style));
-                col += token_w;
-            }
+            cursor.push_token(token, span.style);
         }
     }
-    rows
+    cursor.rows
+}
+
+struct WrapCursor {
+    rows: Vec<Vec<Span<'static>>>,
+    col: usize,
+    pending_break: bool,
+    max_w: usize,
+}
+
+impl WrapCursor {
+    fn start_new_row(&mut self) {
+        self.rows.push(Vec::new());
+        self.col = 0;
+        self.pending_break = false;
+    }
+
+    fn push_token(&mut self, token: &str, style: Style) {
+        let token_w = Span::raw(token).width();
+        let is_space = token.chars().all(char::is_whitespace);
+        if self.pending_break {
+            if is_space {
+                return;
+            }
+            self.start_new_row();
+        }
+        if self.col > 0 && self.col + token_w > self.max_w {
+            if is_space {
+                self.pending_break = true;
+                return;
+            }
+            self.start_new_row();
+        }
+        if token_w > self.max_w {
+            if !is_space {
+                push_hard_wrapped(&mut self.rows, &mut self.col, token, style, self.max_w);
+            }
+        } else if let Some(row) = self.rows.last_mut() {
+            row.push(Span::styled(token.to_owned(), style));
+            self.col += token_w;
+        }
+    }
 }
 
 fn push_hard_wrapped(
@@ -161,5 +190,26 @@ mod tests {
             wrap_styled_spans(vec![Span::raw("hello")], 0),
             vec![Vec::new()]
         );
+    }
+
+    #[test]
+    fn overflowing_whitespace_breaks_line_and_drops_excess_leading_indent() {
+        let rows = wrap_styled_spans(vec![Span::raw("hello  x")], 6);
+        let texts: Vec<String> = rows.iter().map(|r| row_text(r)).collect();
+        assert_eq!(texts, vec!["hello", "x"]);
+        assert!(rows.iter().all(|r| row_width(r) <= 6));
+
+        let trailing = wrap_styled_spans(vec![Span::raw("hello   ")], 6);
+        assert_eq!(
+            trailing.iter().map(|r| row_text(r)).collect::<Vec<_>>(),
+            vec!["hello"]
+        );
+
+        let indented = wrap_styled_spans(vec![Span::raw("        word")], 6);
+        assert_eq!(
+            indented.iter().map(|r| row_text(r)).collect::<Vec<_>>(),
+            vec!["word"]
+        );
+        assert!(indented.iter().all(|r| row_width(r) <= 6));
     }
 }

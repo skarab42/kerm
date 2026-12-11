@@ -134,8 +134,10 @@ fn append_post_body(
     );
 }
 
-fn post_has_renderable_extras(post: &Post) -> bool {
-    !post.message_attachments().is_empty()
+pub(super) fn post_has_renderable_extras(post: &Post) -> bool {
+    post.message_attachments()
+        .iter()
+        .any(super::webhook_attachments::attachment_is_renderable)
         || post
             .metadata
             .as_ref()
