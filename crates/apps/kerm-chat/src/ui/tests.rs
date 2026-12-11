@@ -1833,3 +1833,44 @@ fn sidebar_help_bar_shows_dynamic_mute_and_unmute_hints() -> Result<(), Box<dyn 
     );
     Ok(())
 }
+
+#[test]
+fn drafts_section_channel_indicator_and_help_bar_render_cleanly_on_80x24()
+-> Result<(), Box<dyn std::error::Error>> {
+    let _guard = crate::i18n::TestLocaleGuard::set("en");
+    let (mut state, ch_id, _) = setup_channel_with_alice()?;
+    let root_id = Uuid::from_u128(950);
+    state.upsert_local_draft(ch_id, None, "hello \x1b[31mdraft\x1b[0m".to_owned());
+    state.upsert_local_draft(ch_id, Some(root_id), "thread wip".to_owned());
+
+    let draft_row = state
+        .sidebar_rows
+        .iter()
+        .position(|r| matches!(r, crate::state::SidebarRow::Draft(_)))
+        .ok_or("draft row")?;
+    state.focus = FocusPane::Sidebar;
+    state.selected_row = draft_row;
+
+    let out = render_to_string(&state, 80, 24)?;
+    assert!(out.contains("DRAFTS"), "missing DRAFTS header:\n{out}");
+    assert!(out.contains("✎"), "missing draft glyph in sidebar:\n{out}");
+    assert!(
+        out.contains("↳"),
+        "missing thread draft glyph in sidebar:\n{out}"
+    );
+    assert!(
+        !out.contains("\x1b["),
+        "raw ANSI escape leaked into draft preview:\n{out}"
+    );
+    let ch_line = out.lines().find(|l| l.contains("▎ # alerts")).unwrap_or("");
+    assert!(
+        ch_line.contains("✎"),
+        "channel row with draft should show ✎ indicator:\n{out}"
+    );
+    let help_line = out.lines().last().unwrap_or("");
+    assert!(
+        help_line.contains("d Delete") && help_line.contains("↵ Open"),
+        "help bar should show d Delete on draft row:\n{help_line}"
+    );
+    Ok(())
+}

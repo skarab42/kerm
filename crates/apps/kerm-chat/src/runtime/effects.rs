@@ -1,6 +1,6 @@
 //! Exhaustive TEA effect dispatcher routing each [`Effect`] to its async task or session handler.
 
-use std::collections::HashSet;
+use std::{collections::HashSet, time::Duration};
 
 use kerm_chat_api::PostPageCursor;
 use kerm_chat_rt::RealtimeCommand;
@@ -187,7 +187,31 @@ fn dispatch_query_effect(
     }
 }
 
-fn dispatch_post_effect(ctx: &RuntimeContext, effect: PostEffect) {
+/// Flushes any unsaved active drafts on shutdown and awaits in-flight draft HTTP syncs
+/// with a bounded timeout so exiting never hangs offline.
+pub(super) async fn flush_and_drain_drafts(ctx: &mut RuntimeContext, state: &mut AppState) {
+    let effects = crate::action::flush_active_drafts(state);
+    dispatch_effects(None, ctx, state, effects);
+    let handles = std::mem::take(&mut ctx.draft_tasks);
+    if handles.is_empty() {
+        return;
+    }
+    let drain = async {
+        for handle in handles {
+            if let Err(err) = handle.await {
+                tracing::warn!(error = %err, "draft sync task failed during shutdown");
+            }
+        }
+    };
+    if tokio::time::timeout(Duration::from_secs(2), drain)
+        .await
+        .is_err()
+    {
+        tracing::warn!("timed out waiting for pending draft sync tasks on exit");
+    }
+}
+
+fn dispatch_post_effect(ctx: &mut RuntimeContext, effect: PostEffect) {
     match effect {
         PostEffect::SendMessage {
             generation,
@@ -222,6 +246,16 @@ fn dispatch_post_effect(ctx: &RuntimeContext, effect: PostEffect) {
         } => spawn_mark_viewed(ctx, generation, subdomain, channel_id, post_id),
         PostEffect::UpdateChannelMute(params) => spawn_update_channel_mute(ctx, params),
         PostEffect::UpdateCategoryMute(params) => spawn_update_category_mute(ctx, params),
+        PostEffect::UpsertDraft(params) => ctx.spawn_draft_task(
+            params.generation,
+            "failed to save draft",
+            move |api| async move { crate::loader::upsert_draft(&api, &params).await },
+        ),
+        PostEffect::DeleteDraft(params) => ctx.spawn_draft_task(
+            params.generation,
+            "failed to delete draft",
+            move |api| async move { crate::loader::delete_draft(&api, &params).await },
+        ),
     }
 }
 

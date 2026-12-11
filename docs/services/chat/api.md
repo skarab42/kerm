@@ -50,6 +50,7 @@ Authorization: Bearer <KERM_API_TOKEN>
 8. **Rate limiting:** Parse `Retry-After` on HTTP `429` into typed `ApiError::RateLimited { retry_after_secs }` and coalesce real-time REST refreshes in the client runtime.
 9. **Webhook & bot posts (`props`):** Integration posts may carry the webhook creator's `user_id` alongside `props.from_webhook` / `props.from_bot` (`"true"` / `"1"` / `true` / `1`) and display overrides (`props.override_username`, falling back to `props.webhook_display_name` — only honored when `from_webhook`, `from_bot`, or `user.is_bot` is set, so regular human posts cannot spoof another author). Posts on `Post` and `ThreadRootPost` may also carry an empty `message` alongside Slack/Mattermost-style `props.attachments` entries (`pretext`, `color`, `author_name`, `author_link`, `title`, `title_link`, `text`, `fields`, `footer`, `image_url`, `thumb_url`, `fallback`). Named attachment `color` values may arrive prefixed with `#` by kChat's PHP handler (e.g. `"#good"`, `"#warning"`, `"#danger"`), `fields` may be `null`, `fields[].value` may be a non-string scalar (number/boolean/null), `fields[].short` may be a PHP `0`/`1`/bool/null, and malformed entries or non-array `props.attachments` values are logged at `debug` and skipped defensively.
 10. **Internal permalink embeds (`metadata.embeds`):** When a post links to a same-workspace kChat permalink (`https://<subdomain>.kchat.infomaniak.com/.../pl/:postId`), kChat sets `props.previewed_post` and embeds the permission-checked target inside `metadata.embeds` with `type == "permalink"` and `data: { post_id, team_name, channel_id, channel_display_name, channel_type, post }` (where `post` is a full [`Post`], or omitted/`null` when the caller lacks permission). No extra `GET /api/v4/posts/:postId` call is required; only missing quoted authors (`data.post.user_id`) need to be included in batch `POST /api/v4/users/ids` lookups.
+11. **Server-synced drafts (`/api/v4/.../drafts`):** `GET /api/v4/users/me/teams/:teamId/drafts` returns both active drafts and scheduled messages (`scheduled_at != null`) with PHP `props: []` / `metadata: []`, `file_ids: null`, and `root_id: ""` for channel drafts (or a root post UUID for thread drafts). Filter out entries with `delete_at > 0` or `scheduled_at != null`. `POST /api/v4/drafts` requires `user_id` (Laravel rejects payloads omitting it) alongside `channel_id`, `root_id` (`""` or UUID), `message`, `file_ids`, and `props`.
 
 ---
 
@@ -77,6 +78,7 @@ Authorization: Bearer <KERM_API_TOKEN>
 | Post thread | `GET /api/v4/posts/:postId/thread` | Query: `perPage=<n>`, optional `fromPost=<postId>`, `direction=up\|down`. |
 | Download file | `GET /api/v4/files/:fileId` | Returns raw binary file bytes (`HTTP 200`, no redirect) with `Authorization: Bearer`. |
 | Unread threads | `GET /api/v4/users/me/teams/:teamId/threads?extended=true&unread=true` | Required for CRT unread thread badges. |
+| Team drafts | `GET /api/v4/users/me/teams/:teamId/drafts` | Lists channel and thread drafts (and scheduled messages); filter `delete_at == 0` and `scheduled_at == null`. |
 | Custom emojis | `GET /api/v4/emoji?page=<n>&per_page=200` | Workspace custom emoji definitions. |
 | Search posts | `POST /api/v4/teams/:teamId/posts/search` | Global workspace search. |
 | Flagged posts | `GET /api/v4/users/me/posts/flagged` | Saved messages. |
@@ -100,6 +102,8 @@ Authorization: Bearer <KERM_API_TOKEN>
 | Clear custom status | `DELETE /api/v4/users/me/status/custom` | Returns `{ status: "OK" }` | M4 |
 | Update channel notify props | `PUT /api/v4/channels/:channelId/members/:userId/notify_props` | `{ channel_id, user_id, mark_unread: "mention"\|"all" }` (toggle per-channel mute) | M4 |
 | Update sidebar category | `PUT /api/v4/users/me/teams/:teamId/channels/categories/:categoryId` | `{ id, user_id, team_id, type, display_name, collapsed, muted, channel_ids }` → returns updated `ChannelCategory` (Laravel requires both `collapsed` and `muted`) | M4 |
+| Upsert draft | `POST /api/v4/drafts` | `{ user_id, channel_id, root_id, message, file_ids, props }` (`user_id` required by kChat; `root_id` is `""` for channel drafts) → `201 Created` `Draft` | M4 |
+| Delete draft | `DELETE /api/v4/users/me/channels/:channelId/drafts[?root_id=:rootPostId]` | Returns `{ status: "OK" }` | M4 |
 
 ---
 

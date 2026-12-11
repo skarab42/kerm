@@ -1,6 +1,7 @@
 //! TEA application state container and core helpers for `kerm-chat`.
 
 mod composer;
+mod drafts;
 mod lookup;
 mod overlays;
 mod post_nav;
@@ -35,6 +36,7 @@ use self::composer::new_configured_composer;
 #[cfg(test)]
 pub(crate) use self::stream::PREFETCH_THRESHOLD_LINES;
 pub(crate) use self::{
+    drafts::{DraftEntry, DraftKey},
     overlays::{
         DeleteConfirmState, MediaPreviewContent, MediaPreviewState, Overlay, PreviewSource,
         QuickSwitcherState, ReactionPickerState, StatusPickerState, ThemePickerState,
@@ -79,6 +81,7 @@ pub(crate) struct AppState {
     pub(crate) categories: Vec<ChannelCategory>,
     pub(crate) category_order: Vec<String>,
     pub(crate) unread_threads: Vec<ThreadSummary>,
+    pub(crate) drafts: HashMap<DraftKey, DraftEntry>,
     pub(crate) custom_emojis: Vec<CustomEmoji>,
     pub(crate) users: HashMap<Uuid, User>,
     pub(crate) statuses: HashMap<Uuid, PresenceState>,
@@ -169,6 +172,7 @@ impl AppState {
             categories: Vec::new(),
             category_order: Vec::new(),
             unread_threads: Vec::new(),
+            drafts: HashMap::new(),
             custom_emojis: Vec::new(),
             users: HashMap::new(),
             statuses: HashMap::new(),

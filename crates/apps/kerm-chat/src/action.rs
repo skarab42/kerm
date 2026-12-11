@@ -2,6 +2,7 @@
 
 mod commands;
 mod composer_input;
+mod drafts;
 mod effects;
 mod input;
 mod jump;
@@ -23,11 +24,12 @@ mod types;
 mod workspace;
 
 pub(crate) use self::{
+    drafts::flush_active_drafts,
     effects::{
-        CategoryMuteParams, ChannelMuteParams, DownloadAttachmentParams, Effect,
+        CategoryMuteParams, ChannelMuteParams, DeleteDraftParams, DownloadAttachmentParams, Effect,
         MarkThreadReadParams, MediaEffect, NewerPostsParams, OlderPostsParams, PostEffect,
         PostLoadParams, QueryEffect, ReactionParams, SessionEffect, StatusEffect, ThreadLoadParams,
-        ThreadReplyParams,
+        ThreadReplyParams, UpsertDraftParams,
     },
     types::{
         Action, ClipboardTarget, MediaAction, PostAction, ThreadAction, WorkspaceAction,

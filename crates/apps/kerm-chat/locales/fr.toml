@@ -19,6 +19,8 @@ help_clear = "Effacer"
 help_quit = "Quitter"
 
 [sidebar]
+drafts = "BROUILLONS"
+draft_deleted = "Brouillon supprimé."
 threads = "THREADS NON LUS"
 favorites = "FAVORIS"
 channels = "CANAUX"

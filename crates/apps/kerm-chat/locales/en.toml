@@ -19,6 +19,8 @@ help_clear = "Clear"
 help_quit = "Quit"
 
 [sidebar]
+drafts = "DRAFTS"
+draft_deleted = "Draft deleted."
 threads = "UNREAD THREADS"
 favorites = "FAVORITES"
 channels = "CHANNELS"

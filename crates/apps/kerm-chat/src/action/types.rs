@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use crossterm::event::{KeyEvent, MouseEvent};
 use kerm_chat_api::models::{
     channel::{Channel, ChannelCategory, ChannelMember},
+    draft::Draft,
     emoji::CustomEmoji,
     post::{Post, PostList, Reaction},
     server::Server,
@@ -41,6 +42,7 @@ pub(crate) struct WorkspaceSnapshot {
     pub(crate) users: Vec<User>,
     pub(crate) statuses: HashMap<Uuid, PresenceState>,
     pub(crate) unread_threads: Vec<ThreadSummary>,
+    pub(crate) drafts: Vec<Draft>,
     pub(crate) custom_emojis: Vec<CustomEmoji>,
 }
 

@@ -6,6 +6,7 @@ use rust_i18n::t;
 
 use super::{
     ClipboardTarget, Effect, MediaEffect, PostEffect, SessionEffect,
+    drafts::{clear_draft_and_emit, flush_active_drafts, sync_thread_draft},
     messages_input::jump_to_live_bottom,
     mute::cmd_mute,
     status_cmd::{cmd_mouse, cmd_status, cmd_theme},
@@ -71,12 +72,7 @@ pub(super) fn submit_post_edit(
         return Vec::new();
     }
     let message = trimmed.to_owned();
-    state.editing_post = None;
-    if editing.in_thread {
-        state.clear_thread_composer();
-    } else {
-        state.clear_composer();
-    }
+    state.exit_edit_mode(editing.in_thread);
     state.clear_banner();
     let Some(server) = state.active_server() else {
         return Vec::new();
@@ -120,6 +116,7 @@ fn send_chat_message(state: &mut AppState, message: String) -> Vec<Effect> {
             attachments,
         })
     };
+    effects.extend(clear_draft_and_emit(state, channel_id, None));
     effects.push(Effect::Post(send));
     effects
 }
@@ -137,9 +134,10 @@ fn execute_slash_command(state: &mut AppState, cmd: SlashCommand) -> Vec<Effect>
         SlashCommand::Mouse(arg) => cmd_mouse(state, arg.as_deref()),
         SlashCommand::Status(arg) => cmd_status(state, arg),
         SlashCommand::Clear => {
+            let effects = sync_thread_draft(state);
             state.reset_active_channel_state();
             state.set_info(t!("cmd.cleared").into_owned());
-            Vec::new()
+            effects
         }
         SlashCommand::Help => {
             state.open_overlay(Overlay::Help);
@@ -147,7 +145,7 @@ fn execute_slash_command(state: &mut AppState, cmd: SlashCommand) -> Vec<Effect>
         }
         SlashCommand::Quit => {
             state.should_quit = true;
-            Vec::new()
+            sync_thread_draft(state)
         }
     }
 }
@@ -329,12 +327,14 @@ pub(super) fn switch_to_workspace(
         return Vec::new();
     }
 
+    let mut effects = flush_active_drafts(state);
     let generation = state.next_workspace_generation();
     state.load_status = LoadStatus::LoadingWorkspace;
     state.reset_active_channel_state();
     state.set_info(t!("cmd.ws_switching", name = display_name).into_owned());
-    vec![Effect::Session(SessionEffect::SwitchWorkspace {
+    effects.push(Effect::Session(SessionEffect::SwitchWorkspace {
         subdomain,
         generation,
-    })]
+    }));
+    effects
 }

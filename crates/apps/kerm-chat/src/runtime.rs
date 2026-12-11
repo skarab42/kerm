@@ -113,6 +113,7 @@ async fn run_loop(
 
     let proto = state.graphics_protocol;
     clear_hd_on_deactivate(&mut stdout(), proto, &mut hd_cache.was_active, false);
+    effects::flush_and_drain_drafts(&mut ctx, &mut state).await;
     info!("kerm-chat TUI exited cleanly");
     Ok(())
 }

@@ -105,6 +105,26 @@ pub(crate) struct CategoryMuteParams {
     pub(crate) category: UpdateChannelCategoryRequest,
 }
 
+/// Parameters for upserting a server-synced channel or thread draft.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct UpsertDraftParams {
+    pub(crate) generation: u64,
+    pub(crate) subdomain: Subdomain,
+    pub(crate) user_id: Uuid,
+    pub(crate) channel_id: Uuid,
+    pub(crate) root_id: Option<Uuid>,
+    pub(crate) message: String,
+}
+
+/// Parameters for deleting a server-synced channel or thread draft.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct DeleteDraftParams {
+    pub(crate) generation: u64,
+    pub(crate) subdomain: Subdomain,
+    pub(crate) channel_id: Uuid,
+    pub(crate) root_id: Option<Uuid>,
+}
+
 /// Parameters for downloading (and optionally opening) a file attachment.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct DownloadAttachmentParams {
@@ -209,6 +229,8 @@ pub(crate) enum PostEffect {
     },
     UpdateChannelMute(ChannelMuteParams),
     UpdateCategoryMute(CategoryMuteParams),
+    UpsertDraft(UpsertDraftParams),
+    DeleteDraft(DeleteDraftParams),
 }
 
 /// User presence and custom status mutation effects.

@@ -8,6 +8,10 @@ use super::{
     Effect, SessionEffect,
     commands::attach_local_path,
     composer_input::handle_composer_key,
+    drafts::{
+        close_thread_with_draft_sync, delete_selected_draft, flush_active_drafts, open_draft_entry,
+        sync_channel_draft,
+    },
     messages_input::handle_messages_key,
     mute::toggle_selected_sidebar_mute,
     onboarding::handle_onboarding_key,
@@ -84,7 +88,7 @@ fn handle_chat_paste(state: &mut AppState, text: &str) {
 pub(super) fn handle_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
         state.should_quit = true;
-        return Vec::new();
+        return flush_active_drafts(state);
     }
 
     if matches!(state.screen, Screen::Onboarding(_)) {
@@ -120,8 +124,7 @@ fn handle_chat_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
                 FocusPane::ThreadMessages | FocusPane::ThreadComposer
             ) =>
         {
-            handle_chat_escape(state);
-            Vec::new()
+            handle_chat_escape(state)
         }
         KeyCode::Tab | KeyCode::BackTab => {
             let reverse = key.code == KeyCode::BackTab;
@@ -157,35 +160,35 @@ fn handle_chat_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     }
 }
 
-fn handle_chat_escape(state: &mut AppState) {
+fn handle_chat_escape(state: &mut AppState) -> Vec<Effect> {
     if state.focus == FocusPane::Messages && state.stream.selected_post_id.take().is_some() {
-        return;
+        return Vec::new();
     }
     if state.focus == FocusPane::Composer {
         if state.editing_post.is_some_and(|e| !e.in_thread) {
-            state.editing_post = None;
-            state.clear_composer();
-            return;
+            state.exit_edit_mode(false);
+            return Vec::new();
         }
         if state.completion_visibility == CompletionVisibility::Visible
             && !state.slash_completions().is_empty()
         {
             state.completion_visibility = CompletionVisibility::Dismissed;
-            return;
+            return Vec::new();
         }
         if !state.pending_attachments.is_empty() {
             state.pending_attachments.clear();
             state.set_info(rust_i18n::t!("attach.cleared").into_owned());
-            return;
+            return Vec::new();
         }
         if !state.composer.lines().join("\n").is_empty() {
             state.clear_composer();
-            return;
+            return sync_channel_draft(state);
         }
     }
     if state.thread.is_some() {
-        state.close_thread();
+        return close_thread_with_draft_sync(state);
     }
+    Vec::new()
 }
 
 fn handle_alt_key(state: &mut AppState, code: KeyCode) -> Vec<Effect> {
@@ -216,6 +219,9 @@ fn handle_sidebar_key(state: &mut AppState, code: KeyCode) -> Vec<Effect> {
         KeyCode::Right | KeyCode::Char('l') => handle_sidebar_fold(state, false),
         KeyCode::Char(' ') => toggle_selected_header(state),
         KeyCode::Char('m') => toggle_selected_sidebar_mute(state),
+        KeyCode::Char('d') if state.selected_draft_entry().is_some() => {
+            delete_selected_draft(state)
+        }
         KeyCode::Enter => handle_sidebar_enter(state),
         _ => Vec::new(),
     }
@@ -253,6 +259,9 @@ fn toggle_selected_header(state: &mut AppState) -> Vec<Effect> {
 fn handle_sidebar_enter(state: &mut AppState) -> Vec<Effect> {
     if state.selected_section_id().is_some() {
         return toggle_selected_header(state);
+    }
+    if let Some(draft) = state.selected_draft_entry().cloned() {
+        return open_draft_entry(state, &draft);
     }
     if let Some(summary) = state.selected_thread_summary().cloned() {
         return open_thread_from_summary(state, &summary);

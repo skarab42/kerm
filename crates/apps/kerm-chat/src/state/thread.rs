@@ -232,6 +232,7 @@ impl AppState {
             pending_attachments: Vec::new(),
         }));
         self.focus = FocusPane::ThreadComposer;
+        self.restore_thread_draft(channel_id, root_post_id);
         self.sync_composer_focus();
         request_id
     }
