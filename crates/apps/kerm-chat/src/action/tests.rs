@@ -2661,6 +2661,7 @@ fn reset_active_channel_state_clears_all_channel_scoped_fields()
     state.stream.scroll_from_bottom.set(14);
     state.stream.last_max_scroll.set(40);
     state.oldest_post_id = Some(post.id);
+    state.unread_divider_at = Some(1_700_000_000_000);
     state.pagination = PaginationState::HasMore;
     state.has_limitation = true;
     state.editing_post = Some(EditingPost {
@@ -2691,6 +2692,7 @@ fn reset_active_channel_state_clears_all_channel_scoped_fields()
     assert_eq!(state.stream.last_max_scroll.get(), 0);
     assert_ne!(state.stream.posts_revision, prev_rev);
     assert!(state.oldest_post_id.is_none());
+    assert!(state.unread_divider_at.is_none());
     assert_eq!(state.pagination, PaginationState::Exhausted);
     assert_ne!(state.older_posts_request_id, prev_older_req);
     assert_eq!(state.typing_users.len(), 0);
@@ -4957,5 +4959,122 @@ fn slash_mute_prefers_exact_unicode_category_over_prefix_matching_channel()
         Effect::Post(PostEffect::UpdateCategoryMute(p))
             if p.category.id == "cat_equipe" && p.category.muted
     )));
+    Ok(())
+}
+
+fn seed_channel_unread(
+    state: &mut AppState,
+    channel_id: Uuid,
+    total_msgs: u64,
+    read_msgs: u64,
+    last_viewed_at: u64,
+) -> Result<(), serde_json::Error> {
+    if let Some(ch) = state.channels.iter_mut().find(|c| c.id == channel_id) {
+        ch.total_msg_count = total_msgs;
+        ch.total_msg_count_root = total_msgs;
+    }
+    let user_id = state.me.as_ref().map_or(Uuid::nil(), |m| m.id);
+    let member: kerm_chat_api::models::channel::ChannelMember =
+        serde_json::from_value(serde_json::json!({
+            "channel_id": channel_id,
+            "user_id": user_id,
+            "last_viewed_at": last_viewed_at,
+            "msg_count": read_msgs,
+            "msg_count_root": read_msgs,
+        }))?;
+    state.members.insert(channel_id, member);
+    state.rebuild_sidebar();
+    Ok(())
+}
+
+#[test]
+fn opening_unread_channel_captures_divider_and_survives_channels_refresh()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, _gen_id, dev_id, _dm_id) = seeded_chat_state()?;
+    let watermark = 1_765_026_000_000_u64;
+    seed_channel_unread(&mut state, dev_id, 10, 7, watermark)?;
+
+    let _effects = type_and_enter(&mut state, "/join devops");
+    assert_eq!(state.active_channel_id, Some(dev_id));
+    assert_eq!(state.unread_divider_at, Some(watermark));
+
+    let refreshed_member: kerm_chat_api::models::channel::ChannelMember =
+        serde_json::from_value(serde_json::json!({
+            "channel_id": dev_id,
+            "user_id": state.me.as_ref().map_or(Uuid::nil(), |m| m.id),
+            "last_viewed_at": watermark + 60_000,
+            "msg_count": 10,
+            "msg_count_root": 10,
+        }))?;
+    let snapshot = crate::loader::ChannelsRefreshSnapshot {
+        channels: state.channels.clone(),
+        members: vec![refreshed_member],
+        categories: state.categories.clone(),
+        category_order: state.category_order.clone(),
+        unread_threads: Vec::new(),
+        users: Vec::new(),
+        statuses: std::collections::HashMap::new(),
+    };
+    let generation = state.workspace_generation;
+    let _ = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::ChannelsRefreshed {
+            generation,
+            snapshot: Box::new(snapshot),
+        }),
+    );
+    assert_eq!(
+        state.unread_divider_at,
+        Some(watermark),
+        "unread divider must persist across ChannelsRefreshed during the visit"
+    );
+    Ok(())
+}
+
+#[test]
+fn opening_read_or_never_viewed_channel_omits_unread_divider()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, dev_id, _dm_id) = seeded_chat_state()?;
+    seed_channel_unread(&mut state, dev_id, 10, 10, 1_765_026_000_000)?;
+    let _ = type_and_enter(&mut state, "/join devops");
+    assert_eq!(state.unread_divider_at, None);
+
+    seed_channel_unread(&mut state, gen_id, 10, 5, 0)?;
+    let _ = type_and_enter(&mut state, "/join general");
+    assert_eq!(state.unread_divider_at, None);
+    Ok(())
+}
+
+#[test]
+fn unread_divider_clears_on_send_clear_and_channel_switch() -> Result<(), Box<dyn std::error::Error>>
+{
+    let (mut state, gen_id, dev_id, _dm_id) = seeded_chat_state()?;
+    let watermark = 1_765_026_000_000_u64;
+    seed_channel_unread(&mut state, dev_id, 10, 7, watermark)?;
+
+    // Sending a message clears the divider and invalidates the render cache.
+    let _ = type_and_enter(&mut state, "/join devops");
+    assert_eq!(state.unread_divider_at, Some(watermark));
+    let rev_before = state.stream.posts_revision;
+    let fx = type_and_enter(&mut state, "caught up!");
+    assert!(
+        fx.iter()
+            .any(|e| matches!(e, Effect::Post(PostEffect::SendMessage { .. })))
+    );
+    assert_eq!(state.unread_divider_at, None);
+    assert_ne!(state.stream.posts_revision, rev_before);
+
+    // /clear clears the divider.
+    let _ = type_and_enter(&mut state, "/join devops");
+    assert_eq!(state.unread_divider_at, Some(watermark));
+    let _ = type_and_enter(&mut state, "/clear");
+    assert_eq!(state.unread_divider_at, None);
+
+    // Switching to another read channel clears the divider.
+    let _ = type_and_enter(&mut state, "/join devops");
+    assert_eq!(state.unread_divider_at, Some(watermark));
+    seed_channel_unread(&mut state, gen_id, 5, 5, watermark)?;
+    let _ = type_and_enter(&mut state, "/join general");
+    assert_eq!(state.unread_divider_at, None);
     Ok(())
 }
