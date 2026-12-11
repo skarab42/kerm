@@ -4,6 +4,7 @@ mod commands;
 mod composer_input;
 mod effects;
 mod input;
+mod jump;
 mod media;
 mod messages_input;
 mod mouse;
@@ -22,9 +23,9 @@ mod workspace;
 
 pub(crate) use self::{
     effects::{
-        DownloadAttachmentParams, Effect, MarkThreadReadParams, MediaEffect, OlderPostsParams,
-        PostEffect, PostLoadParams, QueryEffect, ReactionParams, SessionEffect, StatusEffect,
-        ThreadLoadParams, ThreadReplyParams,
+        DownloadAttachmentParams, Effect, MarkThreadReadParams, MediaEffect, NewerPostsParams,
+        OlderPostsParams, PostEffect, PostLoadParams, QueryEffect, ReactionParams, SessionEffect,
+        StatusEffect, ThreadLoadParams, ThreadReplyParams,
     },
     types::{
         Action, ClipboardTarget, MediaAction, PostAction, ThreadAction, WorkspaceAction,
@@ -115,27 +116,50 @@ fn reduce_post(state: &mut AppState, action: PostAction) -> Vec<Effect> {
             posts,
             users,
             reset_scroll,
-        } => reduce_channel_posts_loaded(
-            state,
-            LoadedPostPage {
+            is_around,
+        } => {
+            state.apply_post_list(LoadedPostPage {
                 channel_id,
                 request_id,
                 posts,
                 users,
                 reset_scroll,
-            },
-        ),
+                is_around,
+            });
+            workspace::maybe_emit_read_receipt(state)
+        }
         PostAction::OlderLoaded {
             channel_id,
             request_id,
             posts,
             users,
-        } => reduce_older_posts_loaded(state, channel_id, request_id, posts, users),
+        } => reduce_paged_posts_loaded(state, channel_id, request_id, (posts, users), false),
+        PostAction::NewerLoaded {
+            channel_id,
+            request_id,
+            posts,
+            users,
+        } => reduce_paged_posts_loaded(state, channel_id, request_id, (posts, users), true),
+        other => reduce_post_mutation_or_failure(state, other),
+    }
+}
+
+fn reduce_post_mutation_or_failure(state: &mut AppState, action: PostAction) -> Vec<Effect> {
+    match action {
         PostAction::OlderFailed {
             channel_id,
             request_id,
             message,
-        } => workspace::handle_older_posts_failed(state, channel_id, request_id, message),
+        } => {
+            messages_input::handle_paged_posts_failed(state, channel_id, request_id, message, false)
+        }
+        PostAction::NewerFailed {
+            channel_id,
+            request_id,
+            message,
+        } => {
+            messages_input::handle_paged_posts_failed(state, channel_id, request_id, message, true)
+        }
         PostAction::Sent(post) => reduce_post_sent(state, *post),
         PostAction::Updated(post) => reduce_post_updated(state, *post),
         PostAction::Deleted {
@@ -148,29 +172,37 @@ fn reduce_post(state: &mut AppState, action: PostAction) -> Vec<Effect> {
             user_id,
             emoji_name,
         } => reduce_reaction_removed(state, post_id, user_id, &emoji_name),
+        PostAction::ChannelLoaded { .. }
+        | PostAction::OlderLoaded { .. }
+        | PostAction::NewerLoaded { .. } => Vec::new(),
     }
 }
 
-fn reduce_channel_posts_loaded(state: &mut AppState, page: LoadedPostPage) -> Vec<Effect> {
-    state.apply_post_list(page);
-    workspace::maybe_emit_read_receipt(state)
-}
-
-fn reduce_older_posts_loaded(
+fn reduce_paged_posts_loaded(
     state: &mut AppState,
     channel_id: uuid::Uuid,
     request_id: u64,
-    posts: kerm_chat_api::models::post::PostList,
-    users: Vec<kerm_chat_api::models::user::User>,
+    (posts, users): (
+        kerm_chat_api::models::post::PostList,
+        Vec<kerm_chat_api::models::user::User>,
+    ),
+    is_newer: bool,
 ) -> Vec<Effect> {
-    state.prepend_older_posts(LoadedPostPage {
+    let page = LoadedPostPage {
         channel_id,
         request_id,
         posts,
         users,
         reset_scroll: false,
-    });
-    Vec::new()
+        is_around: false,
+    };
+    if is_newer {
+        state.append_newer_posts(page);
+        workspace::maybe_emit_read_receipt(state)
+    } else {
+        state.prepend_older_posts(page);
+        Vec::new()
+    }
 }
 
 fn reduce_reaction_added(

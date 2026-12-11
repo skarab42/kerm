@@ -120,8 +120,8 @@ fn render_chat_column(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         .split(area);
 
     record_chat_regions(state, sections[0].union(sections[1]), sections[4]);
-    messages_header::render_header(frame, sections[0], state);
     messages::render_stream(frame, sections[1], state);
+    messages_header::render_header(frame, sections[0], state);
     let completions = composer::active_completions(state);
     composer::render_transient_overlays(frame, sections[1], sections[2], state, &completions);
 

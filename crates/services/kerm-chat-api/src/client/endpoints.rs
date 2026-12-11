@@ -3,7 +3,7 @@
 use serde::Serialize;
 use uuid::Uuid;
 
-use super::{ChannelPostsQuery, ChatClient};
+use super::{ChannelPostsQuery, ChatClient, PostPageCursor};
 use crate::{
     ApiError, Subdomain,
     models::{
@@ -122,9 +122,14 @@ impl ChatClient {
         let path = format!("/api/v4/channels/{channel_id}/posts");
         let mut url = self.resolver.workspace_url(subdomain, &path)?;
 
-        if let Some(before) = query.before {
-            url.query_pairs_mut()
-                .append_pair("before", &before.to_string());
+        let cursor_param = match query.cursor {
+            PostPageCursor::Latest => None,
+            PostPageCursor::Before(id) => Some(("before", id)),
+            PostPageCursor::After(id) => Some(("after", id)),
+            PostPageCursor::Around(id) => Some(("around", id)),
+        };
+        if let Some((key, id)) = cursor_param {
+            url.query_pairs_mut().append_pair(key, &id.to_string());
         }
         if let Some(per_page) = query.per_page {
             let valid = validate_per_page(per_page)?;

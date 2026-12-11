@@ -8,6 +8,7 @@ use ratatui::layout::Position;
 use super::{
     Effect, SessionEffect,
     input::maybe_prefetch_older_posts,
+    messages_input::after_scroll_down,
     overlays::{
         confirm_delete_post, confirm_status_picker, confirm_switcher_selection,
         confirm_theme_picker, confirm_workspace_picker, move_status_picker,
@@ -15,7 +16,7 @@ use super::{
     },
     reactions::{confirm_reaction_picker, move_reaction_picker},
     thread::maybe_prefetch_older_thread_posts,
-    workspace::{maybe_emit_read_receipt, open_channel_by_id, open_thread_from_summary},
+    workspace::{open_channel_by_id, open_thread_from_summary},
 };
 use crate::state::{AppState, FocusPane, Overlay, Screen, SidebarRow, filtered_reactions_for_post};
 
@@ -201,7 +202,7 @@ fn handle_chat_scroll(state: &mut AppState, pos: Position, scroll_up: bool) -> V
             return maybe_prefetch_older_posts(state);
         }
         state.stream.scroll_down(MOUSE_SCROLL_LINES);
-        return maybe_emit_read_receipt(state);
+        return after_scroll_down(state);
     }
     if regions.thread_stream.contains(pos) {
         if scroll_up {

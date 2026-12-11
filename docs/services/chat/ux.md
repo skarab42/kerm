@@ -90,11 +90,12 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
 | Sidebar | `Space` | Collapse/expand a section header |
 | Sidebar | `Left`/`h` or `Right`/`l` | Collapse/expand section header, jump to parent header (`h`), or jump to Messages (`l`) |
 | Messages | `Up`/`Down` or `j`/`k`, Left-click | Select previous / next message (auto-scrolls to keep selection visible) |
-| Messages | `PageUp`/`PageDown` | Scroll by full viewport page (auto-prefetches older posts via `before` cursor near top) |
+| Messages | `PageUp`/`PageDown` | Scroll by full viewport page (auto-prefetches older posts via `before` near top, or newer posts via `after` when detached) |
 | Messages | Mouse wheel | Scroll history line-by-line (3 lines per notch) |
-| Messages | `End` / `G` | Jump to latest message and clear selection |
+| Messages | `End` / `G` | Jump to latest message and clear selection (reloads live tail if viewing a historical `around` window) |
 | Messages | `Left`/`h` or `Right`/`l` | Jump focus directly to Sidebar (`Left`/`h`) or an already-open Thread (`Right`/`l`) |
 | Messages | `Enter` / `t` | Open thread for selected message (adaptive split `>= 110` cols or dedicated view `< 110` cols) and focus thread composer |
+| Messages | `g` | Jump in-app to the original message of a same-workspace kChat permalink embed (switches channel / opens thread if needed) |
 | Messages | `e` | Edit selected own message in the composer (`PUT /api/v4/posts/:id/patch`) |
 | Messages | `d` | Delete selected own message (with confirmation modal) |
 | Messages | `r` | Open filterable emoji reaction picker to toggle reactions on the selected message |
@@ -111,7 +112,7 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
 | Composer | `Right` (at end of line) | Accept inline ghost-text completion |
 | Thread | `Enter` (in composer) | Send reply in thread (`root_id`) or save active in-thread edit; `Shift+Enter` / `Alt+Enter` / `Ctrl+J` inserts newline |
 | Thread | `Up`/`Down` or `j`/`k`, Left-click | Select previous / next post in thread (auto-paginates older replies via `fromPost` + `direction=up`) |
-| Thread | `e` / `d` / `r` / `v` / `o` / `s` | Edit own post, delete own post, toggle reactions, preview media (`v`), open (`o`), or save (`s`) |
+| Thread | `e` / `d` / `r` / `g` / `v` / `o` / `s` | Edit own post, delete own post, toggle reactions, jump to linked permalink (`g`), preview media (`v`), open (`o`), or save (`s`) |
 | Thread | `PageUp`/`PageDown`, `End`/`G`, wheel | Scroll thread replies |
 | Thread | `Esc` | Dismiss active banner, cancel edit, clear selection/input, or close Thread panel and return to Messages |
 | Composer / Modals | `Esc` / Outside click | Dismiss banner, hide completion strip, clear input, or close/revert active modal |

@@ -1,25 +1,15 @@
-//! Post stream buffer, upward pagination, read receipts, and typing state on [`AppState`].
+//! Post stream buffer, bidirectional pagination, and read receipts on [`AppState`].
 
-use std::{
-    collections::HashSet,
-    time::{Duration, Instant},
-};
+use std::collections::HashSet;
 
 use kerm_chat_api::models::post::{Post, PostList};
-use rust_i18n::t;
 use tracing::info;
 use uuid::Uuid;
 
 use super::{
     AppState, LoadStatus, LoadedPostPage, MAX_CHANNEL_POSTS_BUFFER, POSTS_PAGE_SIZE,
-    PaginationState, stream::is_deleted_post,
+    PaginationState,
 };
-
-/// Duration before a received `client-user_typing` indicator expires automatically.
-const TYPING_INDICATOR_TTL: Duration = Duration::from_secs(5);
-
-/// Minimum interval between outgoing `client-user_typing` broadcasts.
-const TYPING_SEND_THROTTLE: Duration = Duration::from_secs(4);
 
 impl AppState {
     /// Resets all channel-scoped state (thread, edit mode, pending attachments, message stream,
@@ -32,8 +22,12 @@ impl AppState {
         self.pending_attachments.clear();
         self.stream.reset();
         self.oldest_post_id = None;
+        self.newest_post_id = None;
         self.pagination = PaginationState::Exhausted;
+        self.newer_pagination = PaginationState::Exhausted;
+        self.pending_jump_post_id = None;
         self.next_older_posts_request_id();
+        self.next_newer_posts_request_id();
         self.typing_users.clear();
         self.has_limitation = false;
     }
@@ -45,36 +39,20 @@ impl AppState {
         {
             return;
         }
+        if !page.reset_scroll && self.is_detached_from_live_tail() {
+            return;
+        }
         self.insert_users(page.users);
 
-        let fetched: Vec<Post> = page
-            .posts
-            .order
-            .iter()
-            .rev()
-            .filter_map(|id| page.posts.posts.get(id).cloned())
-            .filter(|post| !post.is_thread_reply() && !is_deleted_post(post))
-            .collect();
+        let fetched = extract_channel_root_posts(&page.posts);
 
         if page.reset_scroll || self.stream.posts.is_empty() {
-            let mut ordered = fetched;
-            if self.load_status == LoadStatus::LoadingMessages && !self.stream.posts.is_empty() {
-                let fetched_ids: HashSet<Uuid> = ordered.iter().map(|p| p.id).collect();
-                for local in self.stream.posts.drain(..) {
-                    if !fetched_ids.contains(&local.id) && !is_deleted_post(&local) {
-                        ordered.push(local);
-                    }
-                }
-            }
-            ordered.sort_by_key(|post| post.create_at);
-            self.stream.posts = ordered;
-            self.oldest_post_id = page.posts.order.last().copied();
-            self.pagination = next_pagination_state(&page.posts, self.stream.posts.len());
-            self.stream.scroll_from_bottom = 0;
+            self.replace_channel_buffer(fetched, &page.posts, page.is_around);
         } else {
-            let covers_entire_channel = page.posts.prev_post_id.is_none()
+            let covers_entire_channel = page.posts.next_post_id.is_none()
                 && page.posts.order.len() < usize::from(POSTS_PAGE_SIZE);
             merge_posts_into_buffer(&mut self.stream.posts, fetched, covers_entire_channel);
+            self.newest_post_id = page.posts.order.first().copied().or(self.newest_post_id);
             if self.oldest_post_id.is_none() {
                 self.oldest_post_id = page.posts.order.last().copied();
                 self.pagination = next_pagination_state(&page.posts, self.stream.posts.len());
@@ -84,6 +62,86 @@ impl AppState {
         self.stream.bump_revision();
         self.has_limitation |= page.posts.has_limitation;
         self.load_status = LoadStatus::Ready;
+    }
+
+    fn replace_channel_buffer(&mut self, mut ordered: Vec<Post>, page: &PostList, is_around: bool) {
+        if !is_around
+            && self.load_status == LoadStatus::LoadingMessages
+            && !self.stream.posts.is_empty()
+        {
+            let fetched_ids: HashSet<Uuid> = ordered.iter().map(|p| p.id).collect();
+            for local in self.stream.posts.drain(..) {
+                if !fetched_ids.contains(&local.id) && !is_deleted_post(&local) {
+                    ordered.push(local);
+                }
+            }
+        }
+        ordered.sort_by_key(|post| post.create_at);
+        self.stream.posts = ordered;
+        self.oldest_post_id = page.order.last().copied();
+        self.newest_post_id = page.order.first().copied();
+        self.pagination = next_pagination_state(page, self.stream.posts.len());
+        self.newer_pagination = if is_around && page.prev_post_id.is_some() {
+            PaginationState::HasMore
+        } else {
+            PaginationState::Exhausted
+        };
+        if let Some(jump_id) = self.pending_jump_post_id.take() {
+            if self.stream.posts.iter().any(|p| p.id == jump_id) {
+                self.stream.selected_post_id = Some(jump_id);
+                self.stream.pending_scroll_to_selected.set(true);
+            } else {
+                self.stream.scroll_from_bottom.set(0);
+                if is_around {
+                    self.set_info(rust_i18n::t!("messages.jump_post_deleted").into_owned());
+                }
+            }
+        } else {
+            self.stream.scroll_from_bottom.set(0);
+        }
+    }
+
+    /// Appends a newer paginated [`PostList`] (`after=` cursor) into a detached channel buffer.
+    pub(crate) fn append_newer_posts(&mut self, page: LoadedPostPage) {
+        if self.active_channel_id != Some(page.channel_id)
+            || page.request_id != self.newer_posts_request_id
+        {
+            return;
+        }
+        self.insert_users(page.users);
+        self.has_limitation |= page.posts.has_limitation;
+
+        let prev_newest = self.newest_post_id;
+        let new_newest = page.posts.order.first().copied();
+        if page.posts.order.is_empty() || new_newest == prev_newest {
+            self.newer_pagination = PaginationState::Exhausted;
+            self.stream.bump_revision();
+            return;
+        }
+
+        let newer = extract_channel_root_posts(&page.posts);
+        self.stream.capture_bottom_anchor();
+        let new_post_count = self
+            .stream
+            .merge_newer_posts(newer, MAX_CHANNEL_POSTS_BUFFER);
+        if new_post_count == 0 {
+            self.stream.pending_anchor.set(None);
+        }
+
+        self.newest_post_id = new_newest;
+        self.newer_pagination = if page.posts.prev_post_id.is_some() {
+            PaginationState::HasMore
+        } else {
+            PaginationState::Exhausted
+        };
+        self.stream.bump_revision();
+        info!(
+            fetched = page.posts.order.len(),
+            new_posts = new_post_count,
+            buffered = self.stream.posts.len(),
+            newer_pagination = ?self.newer_pagination,
+            "newer posts page merged"
+        );
     }
 
     /// Prepends an older paginated [`PostList`] into the active channel buffer without shifting scroll.
@@ -163,17 +221,23 @@ impl AppState {
         }
         if let Some(existing) = self.stream.posts.iter_mut().find(|p| p.id == post.id) {
             *existing = post;
-        } else {
+        } else if !self.is_detached_from_live_tail() {
             self.stream.posts.push(post);
             self.stream.posts.sort_by_key(|p| p.create_at);
+        } else {
+            return;
         }
         self.stream.bump_revision();
     }
 
     /// Returns `Some((channel_id, latest_post_id))` if a deduplicated `view_channel` read receipt
-    /// should be sent (active channel scrolled to bottom and latest post not yet acknowledged).
+    /// should be sent (active channel at live tail, scrolled to bottom, and not yet acknowledged).
     pub(crate) fn take_pending_read_receipt(&mut self) -> Option<(Uuid, Uuid)> {
-        if self.stream.scroll_from_bottom != 0 {
+        if self.is_detached_from_live_tail()
+            || self.stream.pending_anchor.get().is_some()
+            || self.stream.pending_scroll_to_selected.get()
+            || self.stream.scroll_from_bottom.get() != 0
+        {
             return None;
         }
         let channel_id = self.active_channel_id?;
@@ -191,76 +255,27 @@ impl AppState {
             self.last_viewed_post.remove(&channel_id);
         }
     }
+}
 
-    /// Records that `user_id` is currently typing in the active channel.
-    pub(crate) fn record_typing(&mut self, channel_id: Uuid, user_id: Uuid) {
-        if self.active_channel_id != Some(channel_id) {
-            return;
-        }
-        if self.me.as_ref().is_some_and(|me| me.id == user_id) {
-            return;
-        }
-        self.typing_users.insert(user_id, Instant::now());
-    }
+/// Returns `true` if `post` has been soft-deleted (`delete_at > 0`).
+pub(super) fn is_deleted_post(post: &Post) -> bool {
+    post.delete_at.is_some_and(|ts| ts > 0)
+}
 
-    /// Removes expired typing indicators older than [`TYPING_INDICATOR_TTL`].
-    pub(crate) fn prune_expired_typing(&mut self) {
-        let now = Instant::now();
-        self.typing_users
-            .retain(|_, seen_at| now.saturating_duration_since(*seen_at) < TYPING_INDICATOR_TTL);
-    }
-
-    /// Returns `true` if enough time has passed to broadcast another `client-user_typing` event.
-    pub(crate) fn should_emit_local_typing(&mut self) -> bool {
-        let now = Instant::now();
-        let ready = self
-            .last_typing_sent
-            .is_none_or(|prev| now.saturating_duration_since(prev) >= TYPING_SEND_THROTTLE);
-        if ready {
-            self.last_typing_sent = Some(now);
-        }
-        ready
-    }
-
-    /// Returns a formatted localized typing status string if anyone is typing in the active channel.
-    #[must_use]
-    pub(crate) fn typing_banner(&self) -> Option<String> {
-        let now = Instant::now();
-        let mut names: Vec<String> = self
-            .typing_users
-            .iter()
-            .filter(|(_, seen_at)| now.saturating_duration_since(**seen_at) < TYPING_INDICATOR_TTL)
-            .map(|(uid, _)| {
-                self.users.get(uid).map_or_else(
-                    || t!("messages.unknown_author").into_owned(),
-                    |user| user.display_label().to_owned(),
-                )
-            })
-            .collect();
-        names.sort();
-        names.dedup();
-
-        match names.as_slice() {
-            [] => None,
-            [one] => Some(t!("typing.single", name = one.as_str()).into_owned()),
-            [first, second] => Some(
-                t!(
-                    "typing.pair",
-                    first = first.as_str(),
-                    second = second.as_str()
-                )
-                .into_owned(),
-            ),
-            many => Some(t!("typing.many", count = many.len()).into_owned()),
-        }
-    }
+fn extract_channel_root_posts(list: &PostList) -> Vec<Post> {
+    list.order
+        .iter()
+        .rev()
+        .filter_map(|id| list.posts.get(id).cloned())
+        .filter(|post| !post.is_thread_reply() && !is_deleted_post(post))
+        .collect()
 }
 
 fn next_pagination_state(page: &PostList, buffered_len: usize) -> PaginationState {
     if page.order.is_empty() || buffered_len >= MAX_CHANNEL_POSTS_BUFFER {
         return PaginationState::Exhausted;
     }
-    if page.prev_post_id.is_some() || page.order.len() >= usize::from(POSTS_PAGE_SIZE) {
+    if page.next_post_id.is_some() || page.order.len() >= usize::from(POSTS_PAGE_SIZE) {
         PaginationState::HasMore
     } else {
         PaginationState::Exhausted

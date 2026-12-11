@@ -33,13 +33,9 @@ pub(super) fn render_header(
     } else {
         t!("thread.close_hint").into_owned()
     };
-    let scroll_badge = (thread.stream.scroll_from_bottom > 0).then(|| {
-        t!(
-            "messages.scroll_badge",
-            lines = thread.stream.scroll_from_bottom
-        )
-        .into_owned()
-    });
+    let scroll = thread.stream.scroll_from_bottom.get();
+    let scroll_badge =
+        (scroll > 0).then(|| t!("messages.scroll_badge", lines = scroll).into_owned());
     let right_text = scroll_badge
         .as_deref()
         .map_or_else(|| hint.clone(), |badge| format!("{badge}  {hint}"));

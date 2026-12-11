@@ -12,8 +12,8 @@ use rust_i18n::t;
 use uuid::Uuid;
 
 use super::{
-    AppState, FocusPane, Overlay, PaginationState,
-    stream::{MessageStreamState, is_deleted_post},
+    AppState, FocusPane, Overlay, PaginationState, posts::is_deleted_post,
+    stream::MessageStreamState,
 };
 use crate::attachments::PendingAttachment;
 
@@ -39,6 +39,7 @@ pub(crate) struct ThreadState {
     pub(crate) loading: bool,
     pub(crate) request_id: u64,
     pub(crate) older_request_id: u64,
+    pub(crate) pending_select_post_id: Option<Uuid>,
     pub(crate) composer: TextArea<'static>,
     pub(crate) pending_attachments: Vec<PendingAttachment>,
 }
@@ -60,7 +61,7 @@ impl ThreadState {
         self.stream
             .posts
             .iter()
-            .find(|post| post.id == self.root_post_id)
+            .find(|p| p.id == self.root_post_id)
             .or_else(|| self.stream.posts.first())
     }
 
@@ -134,6 +135,12 @@ impl ThreadState {
         }
         if !is_older_page {
             self.loading = false;
+            if let Some(target_id) = self.pending_select_post_id.take()
+                && self.stream.posts.iter().any(|p| p.id == target_id)
+            {
+                self.stream.selected_post_id = Some(target_id);
+                self.stream.pending_scroll_to_selected.set(true);
+            }
         }
         self.stream.bump_revision();
     }
@@ -220,6 +227,7 @@ impl AppState {
             loading: true,
             request_id,
             older_request_id: 0,
+            pending_select_post_id: None,
             composer,
             pending_attachments: Vec::new(),
         }));
@@ -287,43 +295,12 @@ impl AppState {
             } else {
                 thread.stream.posts.push(post);
                 thread.sort_posts();
-                thread.stream.scroll_from_bottom = 0;
+                thread.stream.scroll_from_bottom.set(0);
             }
             thread.stream.bump_revision();
         }
 
         self.sync_open_thread_reply_count();
-    }
-
-    fn with_thread_composer(&mut self, f: impl FnOnce(&mut ThreadState, ComposerStyle<'_>)) {
-        let focused = self.is_thread_composer_focused();
-        let placeholder = t!("thread.reply_placeholder").into_owned();
-        if let Some(thread) = self.thread.as_deref_mut() {
-            let style = ComposerStyle::new(&self.theme, &placeholder, focused);
-            f(thread, style);
-        }
-    }
-
-    /// Resets the thread composer buffer while preserving theme styling and focus cursor.
-    pub(crate) fn clear_thread_composer(&mut self) {
-        self.with_thread_composer(|thread, style| {
-            thread.composer = kerm_tui::new_composer_textarea(style);
-        });
-    }
-
-    /// Replaces the thread composer text with `text` (used when entering in-thread edit mode).
-    pub(crate) fn replace_thread_composer_text(&mut self, text: &str) {
-        self.with_thread_composer(|thread, style| {
-            kerm_tui::replace_composer_text(&mut thread.composer, style, text, false);
-        });
-    }
-
-    /// Refreshes the thread composer placeholder/colors and cursor visibility.
-    pub(crate) fn sync_thread_composer(&mut self) {
-        self.with_thread_composer(|thread, style| {
-            kerm_tui::configure_composer_textarea(&mut thread.composer, style);
-            thread.stream.bump_revision();
-        });
     }
 
     pub(super) fn sync_open_thread_reply_count(&mut self) {

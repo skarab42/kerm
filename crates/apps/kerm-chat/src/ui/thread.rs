@@ -46,8 +46,8 @@ pub(crate) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState, is_nar
         .split(area);
 
     record_thread_regions(state, area, sections[1], sections[4]);
-    render_header(frame, sections[0], state, thread, is_narrow);
     render_stream(frame, sections[1], state, thread);
+    render_header(frame, sections[0], state, thread, is_narrow);
     if is_editing {
         render_editing_line(frame, sections[2], &state.theme);
     } else if !thread.pending_attachments.is_empty() {

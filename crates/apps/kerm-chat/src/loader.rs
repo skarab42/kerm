@@ -342,7 +342,9 @@ mod tests {
         thread,
     };
 
-    use kerm_chat_api::{ApiError, BearerToken, ChatClient, HostResolver, Subdomain, Url};
+    use kerm_chat_api::{
+        ApiError, BearerToken, ChatClient, HostResolver, PostPageCursor, Subdomain, Url,
+    };
     use uuid::Uuid;
 
     use super::{collect_missing_author_ids, format_api_error, load_channel_posts};
@@ -471,7 +473,7 @@ mod tests {
         let sub = Subdomain::parse("acme")?;
         let known = HashSet::from([known_uid]);
 
-        let (list, users) = load_channel_posts(&api, &sub, ch_id, None, &known)
+        let (list, users) = load_channel_posts(&api, &sub, ch_id, PostPageCursor::Latest, &known)
             .await
             .map_err(|e| e.message)?;
         assert_eq!(list.order, vec![post_id]);

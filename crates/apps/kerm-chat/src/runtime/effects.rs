@@ -2,14 +2,15 @@
 
 use std::collections::HashSet;
 
+use kerm_chat_api::PostPageCursor;
 use kerm_chat_rt::RealtimeCommand;
 use uuid::Uuid;
 
 use super::{
     RuntimeContext,
     api_tasks::{
-        RefreshChannelsParams, spawn_load_older_posts, spawn_load_posts, spawn_mark_viewed,
-        spawn_refresh_channels, spawn_refresh_statuses, spawn_send_message,
+        PagedPostsJob, RefreshChannelsParams, spawn_load_paged_posts, spawn_load_posts,
+        spawn_mark_viewed, spawn_refresh_channels, spawn_refresh_statuses, spawn_send_message,
     },
     media_tasks::spawn_load_media_preview,
     mutation_tasks::{
@@ -42,6 +43,7 @@ pub(super) fn dispatch_effects(ctx: &mut RuntimeContext, state: &AppState, effec
             Effect::Query(
                 QueryEffect::LoadChannelPosts(_)
                     | QueryEffect::LoadOlderPosts(_)
+                    | QueryEffect::LoadNewerPosts(_)
                     | QueryEffect::LoadPostThread(_)
                     | QueryEffect::RefreshChannels { .. }
             )
@@ -125,7 +127,28 @@ fn dispatch_query_effect(
 ) {
     match effect {
         QueryEffect::LoadChannelPosts(params) => spawn_load_posts(ctx, params, known_users),
-        QueryEffect::LoadOlderPosts(params) => spawn_load_older_posts(ctx, params, known_users),
+        QueryEffect::LoadOlderPosts(p) => spawn_load_paged_posts(
+            ctx,
+            PagedPostsJob {
+                generation: p.generation,
+                subdomain: p.subdomain,
+                channel_id: p.channel_id,
+                cursor: PostPageCursor::Before(p.before),
+                request_id: p.request_id,
+            },
+            known_users,
+        ),
+        QueryEffect::LoadNewerPosts(p) => spawn_load_paged_posts(
+            ctx,
+            PagedPostsJob {
+                generation: p.generation,
+                subdomain: p.subdomain,
+                channel_id: p.channel_id,
+                cursor: PostPageCursor::After(p.after),
+                request_id: p.request_id,
+            },
+            known_users,
+        ),
         QueryEffect::LoadPostThread(params) => spawn_load_thread(ctx, params, known_users),
         QueryEffect::RefreshChannels {
             generation,

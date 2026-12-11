@@ -361,7 +361,7 @@ fn scroll_badge_truncated_topic_and_help_cue_render_cleanly_on_80x24()
     state.active_channel_id = Some(ch_id);
     state.load_status = LoadStatus::Ready;
     state.rebuild_sidebar();
-    state.stream.scroll_from_bottom = 12;
+    state.stream.scroll_from_bottom.set(12);
 
     let out = render_to_string(&state, 80, 24)?;
     assert!(out.contains("↑ 12l · [End]"));
@@ -520,7 +520,7 @@ fn grouped_edited_post_keeps_edited_tag_without_layout_shift_or_header_artifacts
     // Selecting the grouped edited post must NOT shift total_lines and must still show (edited)
     state.focus = FocusPane::Messages;
     state.stream.selected_post_id = Some(p2.id);
-    state.stream.scroll_from_bottom = 5;
+    state.stream.scroll_from_bottom.set(5);
     terminal.draw(|frame| draw(frame, &state))?;
     assert_eq!(
         state.stream.render_cache.borrow().total_lines,
@@ -528,7 +528,7 @@ fn grouped_edited_post_keeps_edited_tag_without_layout_shift_or_header_artifacts
     );
 
     // Scrolling back to 0 must cleanly remove the [End] badge from row 0 without stray ']'
-    state.stream.scroll_from_bottom = 0;
+    state.stream.scroll_from_bottom.set(0);
     terminal.draw(|frame| draw(frame, &state))?;
     let buf = terminal.backend().buffer();
     let row0: String = (0..80).map(|x| buf[(x, 0)].symbol()).collect();
@@ -1380,6 +1380,191 @@ fn human_post_ignores_spoofed_override_username_and_keeps_grouping()
         out.matches("alice").count(),
         1,
         "should stay grouped:\n{out}"
+    );
+    Ok(())
+}
+
+fn make_permalink_ui_post(
+    id: u128,
+    ch_id: Uuid,
+    alice_id: Uuid,
+    quoted_id: Uuid,
+) -> Result<Post, serde_json::Error> {
+    serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(id),
+        "channel_id": ch_id,
+        "user_id": alice_id,
+        "message": format!("Check https://acme.kchat.infomaniak.com/acme/pl/{quoted_id}"),
+        "create_at": 1_765_026_010_000_u64,
+        "metadata": {
+            "embeds": [{
+                "type": "permalink",
+                "data": {
+                    "post_id": quoted_id,
+                    "channel_id": ch_id,
+                    "channel_display_name": "general",
+                    "channel_type": "O",
+                    "post": {
+                        "id": quoted_id,
+                        "channel_id": ch_id,
+                        "user_id": alice_id,
+                        "message": "Quoted body",
+                        "create_at": 1_765_025_000_000_u64
+                    }
+                }
+            }]
+        }
+    }))
+}
+
+#[test]
+fn help_bar_shows_goto_only_when_selected_post_has_permalink_embed()
+-> Result<(), Box<dyn std::error::Error>> {
+    let _guard = crate::i18n::TestLocaleGuard::set("en");
+    let (mut state, ch_id, alice_id) = setup_channel_with_alice()?;
+    let plain = make_post(795, ch_id, "Plain message", 1_765_026_000_000)?;
+    let with_permalink = make_permalink_ui_post(797, ch_id, alice_id, Uuid::from_u128(796))?;
+    state.stream.posts = vec![plain.clone(), with_permalink.clone()];
+    state.stream.posts_revision = 2;
+    state.focus = FocusPane::Messages;
+
+    state.stream.selected_post_id = Some(plain.id);
+    let out_plain = render_to_string(&state, 120, 32)?;
+    assert!(!out_plain.contains("g Go to"), "unexpected:\n{out_plain}");
+
+    state.stream.selected_post_id = Some(with_permalink.id);
+    let out_link = render_to_string(&state, 120, 32)?;
+    assert!(out_link.contains("g Go to"), "missing goto:\n{out_link}");
+    assert!(out_link.contains("o Open"), "missing open:\n{out_link}");
+    Ok(())
+}
+
+#[test]
+fn pending_scroll_to_selected_reveals_jumped_post_on_first_render()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ch_id, _alice_id) = setup_channel_with_alice()?;
+    let mut posts = Vec::new();
+    for idx in 1_u128..=40 {
+        let body = if idx == 5 {
+            "TARGET_JUMP_POST_MARKER".to_owned()
+        } else {
+            format!("Filler message line {idx}")
+        };
+        posts.push(make_post(
+            900 + idx,
+            ch_id,
+            &body,
+            1_765_026_000_000 + u64::try_from(idx).unwrap_or(0) * 600_000,
+        )?);
+    }
+    let target_id = posts[4].id;
+    state.stream.posts = posts;
+    state.stream.posts_revision = 2;
+    state.focus = FocusPane::Messages;
+    state.stream.selected_post_id = Some(target_id);
+    state.stream.pending_scroll_to_selected.set(true);
+
+    let out = render_to_string(&state, 100, 24)?;
+    assert!(
+        out.contains("TARGET_JUMP_POST_MARKER"),
+        "target post should be scrolled into view on first render:\n{out}"
+    );
+    assert!(
+        out.contains("· [End]"),
+        "missing scroll badge on first frame:\n{out}"
+    );
+    assert!(!state.stream.pending_scroll_to_selected.get());
+    assert!(state.stream.scroll_from_bottom.get() > 0);
+    Ok(())
+}
+
+fn make_numbered_posts(
+    ch_id: Uuid,
+    range: std::ops::RangeInclusive<u128>,
+    marked: (u128, &str),
+) -> Result<Vec<Post>, serde_json::Error> {
+    range
+        .map(|idx| {
+            let body = if idx == marked.0 {
+                marked.1.to_owned()
+            } else {
+                format!("Message {idx}")
+            };
+            make_post(
+                1_000 + idx,
+                ch_id,
+                &body,
+                1_765_026_000_000 + u64::try_from(idx).unwrap_or(0) * 600_000,
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn append_newer_posts_anchors_viewport_without_teleporting_to_bottom()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ch_id, _alice_id) = setup_channel_with_alice()?;
+    state.stream.posts = make_numbered_posts(ch_id, 1..=20, (20, "ANCHOR_BOTTOM_POST"))?;
+    state.stream.posts_revision = 2;
+    state.newest_post_id = state.stream.posts.last().map(|p| p.id);
+
+    let before = render_to_string(&state, 100, 20)?;
+    assert!(before.contains("ANCHOR_BOTTOM_POST"), "before:\n{before}");
+
+    let req = state.next_newer_posts_request_id();
+    let newer = make_numbered_posts(ch_id, 21..=35, (35, "NEW_TAIL_POST_35"))?;
+    let order: Vec<Uuid> = newer.iter().rev().map(|p| p.id).collect();
+    let posts_map = newer.into_iter().map(|p| (p.id, p)).collect();
+    state.append_newer_posts(crate::state::LoadedPostPage {
+        channel_id: ch_id,
+        request_id: req,
+        posts: kerm_chat_api::models::post::PostList {
+            order,
+            posts: posts_map,
+            next_post_id: None,
+            prev_post_id: None,
+            has_next: false,
+            has_limitation: false,
+        },
+        users: Vec::new(),
+        reset_scroll: false,
+        is_around: false,
+    });
+
+    let after = render_to_string(&state, 100, 20)?;
+    assert!(after.contains("ANCHOR_BOTTOM_POST"), "anchor:\n{after}");
+    assert!(!after.contains("NEW_TAIL_POST_35"), "teleported:\n{after}");
+    assert!(
+        after.contains("· [End]"),
+        "missing scroll badge on first frame:\n{after}"
+    );
+    assert!(state.stream.scroll_from_bottom.get() > 0);
+    Ok(())
+}
+
+#[test]
+fn detached_header_shows_end_badge_and_bottom_loading_newer_divider()
+-> Result<(), Box<dyn std::error::Error>> {
+    let _guard = crate::i18n::TestLocaleGuard::set("en");
+    let (mut state, ch_id, _alice_id) = setup_channel_with_alice()?;
+    state.stream.posts = vec![make_post(
+        1_101,
+        ch_id,
+        "Historical post",
+        1_765_026_000_000,
+    )?];
+    state.stream.posts_revision = 2;
+    state.stream.scroll_from_bottom.set(0);
+    state.newer_pagination = PaginationState::Loading;
+
+    let out = render_to_string(&state, 100, 24)?;
+    assert!(
+        out.contains("↓ History · [End]"),
+        "missing detached badge:\n{out}"
+    );
+    assert!(
+        out.contains("Loading newer messages..."),
+        "missing loading_newer divider:\n{out}"
     );
     Ok(())
 }

@@ -4,7 +4,7 @@ use kerm_tui::{ComposerStyle, Theme};
 use ratatui_textarea::TextArea;
 use rust_i18n::t;
 
-use super::{AppState, ChannelEntry, CompletionVisibility, FocusPane, Overlay};
+use super::{AppState, ChannelEntry, CompletionVisibility, FocusPane, Overlay, ThreadState};
 
 impl AppState {
     /// Returns the localized placeholder text for the main channel composer.
@@ -61,6 +61,37 @@ impl AppState {
         if let Some(thread) = self.thread.as_deref_mut() {
             kerm_tui::set_composer_cursor(&mut thread.composer, theme, thread_focused);
         }
+    }
+
+    fn with_thread_composer(&mut self, f: impl FnOnce(&mut ThreadState, ComposerStyle<'_>)) {
+        let focused = self.is_thread_composer_focused();
+        let placeholder = t!("thread.reply_placeholder").into_owned();
+        if let Some(thread) = self.thread.as_deref_mut() {
+            let style = ComposerStyle::new(&self.theme, &placeholder, focused);
+            f(thread, style);
+        }
+    }
+
+    /// Resets the thread composer buffer while preserving theme styling and focus cursor.
+    pub(crate) fn clear_thread_composer(&mut self) {
+        self.with_thread_composer(|thread, style| {
+            thread.composer = kerm_tui::new_composer_textarea(style);
+        });
+    }
+
+    /// Replaces the thread composer text with `text` (used when entering in-thread edit mode).
+    pub(crate) fn replace_thread_composer_text(&mut self, text: &str) {
+        self.with_thread_composer(|thread, style| {
+            kerm_tui::replace_composer_text(&mut thread.composer, style, text, false);
+        });
+    }
+
+    /// Refreshes the thread composer placeholder/colors and cursor visibility.
+    pub(crate) fn sync_thread_composer(&mut self) {
+        self.with_thread_composer(|thread, style| {
+            kerm_tui::configure_composer_textarea(&mut thread.composer, style);
+            thread.stream.bump_revision();
+        });
     }
 
     /// Returns `true` when an open thread replaces the main chat column on narrow terminals.

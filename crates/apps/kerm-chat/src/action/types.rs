@@ -109,6 +109,7 @@ pub(crate) enum PostAction {
         posts: PostList,
         users: Vec<User>,
         reset_scroll: bool,
+        is_around: bool,
     },
     OlderLoaded {
         channel_id: Uuid,
@@ -117,6 +118,17 @@ pub(crate) enum PostAction {
         users: Vec<User>,
     },
     OlderFailed {
+        channel_id: Uuid,
+        request_id: u64,
+        message: String,
+    },
+    NewerLoaded {
+        channel_id: Uuid,
+        request_id: u64,
+        posts: PostList,
+        users: Vec<User>,
+    },
+    NewerFailed {
         channel_id: Uuid,
         request_id: u64,
         message: String,

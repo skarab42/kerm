@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use kerm_chat_api::{
-    ChannelPostsQuery, ChatClient, Subdomain,
+    ChannelPostsQuery, ChatClient, PostPageCursor, Subdomain,
     models::{
         post::{AddReactionRequest, CreatePostRequest, PatchPostRequest, Post, PostList, Reaction},
         user::User,
@@ -15,17 +15,16 @@ use uuid::Uuid;
 use super::{LoadError, log_and_format_error, resolve_missing_authors};
 use crate::state::POSTS_PAGE_SIZE;
 
-/// Fetches a page of posts for `channel_id` (optionally strictly older than `before`)
-/// and resolves any unknown authors.
+/// Fetches a page of posts for `channel_id` at `cursor` and resolves any unknown authors.
 pub(crate) async fn load_channel_posts(
     api: &ChatClient,
     subdomain: &Subdomain,
     channel_id: Uuid,
-    before: Option<Uuid>,
+    cursor: PostPageCursor,
     known_users: &HashSet<Uuid>,
 ) -> Result<(PostList, Vec<User>), LoadError> {
     let query = ChannelPostsQuery {
-        before,
+        cursor,
         per_page: Some(POSTS_PAGE_SIZE),
     };
     let post_list = api

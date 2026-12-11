@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 use super::{
     Effect, MarkThreadReadParams, PostEffect, QueryEffect, ThreadLoadParams,
+    jump::jump_to_selected_permalink,
     media::{open_selected_media, preview_selected_media, save_selected_media},
     messages_input::{
         begin_edit_selected_post, open_delete_confirm_for_selected_post,
@@ -162,6 +163,7 @@ pub(super) fn handle_thread_messages_key(state: &mut AppState, key: KeyEvent) ->
             state.scroll_thread_up(page);
             maybe_prefetch_older_thread_posts(state)
         }
+        KeyCode::Char('g') => jump_to_selected_permalink(state, true),
         KeyCode::Char('v') => preview_selected_media(state, true),
         KeyCode::Char('o') => open_selected_media(state, true),
         KeyCode::Char('s') => save_selected_media(state, true),

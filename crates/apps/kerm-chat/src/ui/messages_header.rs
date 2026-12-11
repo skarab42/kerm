@@ -47,18 +47,7 @@ fn build_header_line(state: &AppState, focused: bool, width: usize) -> Line<'sta
         ));
     };
 
-    let scroll_badge = (state.stream.scroll_from_bottom > 0).then(|| {
-        Span::styled(
-            t!(
-                "messages.scroll_badge",
-                lines = state.stream.scroll_from_bottom
-            )
-            .into_owned(),
-            Style::default()
-                .fg(state.theme.accent_secondary)
-                .add_modifier(Modifier::BOLD),
-        )
-    });
+    let scroll_badge = build_scroll_badge(state);
     let badge_w = scroll_badge.as_ref().map_or(0, |s| s.width() + 3);
 
     let mut spans = build_channel_title_spans(entry, title_style, &state.theme);
@@ -84,6 +73,23 @@ fn build_header_line(state: &AppState, focused: bool, width: usize) -> Line<'sta
         }
     }
     Line::from(spans)
+}
+
+fn build_scroll_badge(state: &AppState) -> Option<Span<'static>> {
+    let scroll = state.stream.scroll_from_bottom.get();
+    let text = if scroll > 0 {
+        t!("messages.scroll_badge", lines = scroll).into_owned()
+    } else if state.is_detached_from_live_tail() {
+        t!("messages.detached_badge").into_owned()
+    } else {
+        return None;
+    };
+    Some(Span::styled(
+        text,
+        Style::default()
+            .fg(state.theme.accent_secondary)
+            .add_modifier(Modifier::BOLD),
+    ))
 }
 
 fn build_channel_title_spans(
