@@ -6,7 +6,7 @@ use tracing::info;
 use uuid::Uuid;
 
 use super::{
-    Effect, NewerPostsParams, OlderPostsParams, PostLoadParams, QueryEffect,
+    Effect, MediaEffect, NewerPostsParams, OlderPostsParams, PostLoadParams, QueryEffect,
     composer_input::enter_edit_mode,
     jump::jump_to_selected_permalink,
     media::{open_selected_media, preview_selected_media, save_selected_media},
@@ -42,6 +42,7 @@ pub(super) fn handle_messages_key(state: &mut AppState, code: KeyCode) -> Vec<Ef
         KeyCode::End | KeyCode::Char('G') => jump_to_live_bottom(state),
         KeyCode::Enter | KeyCode::Char('t') => open_selected_post_thread(state),
         KeyCode::Char('g') => jump_to_selected_permalink(state, false),
+        KeyCode::Char('y') => copy_selected_post_text(state, false),
         KeyCode::Char('v') => preview_selected_media(state, false),
         KeyCode::Char('o') => open_selected_media(state, false),
         KeyCode::Char('s') => save_selected_media(state, false),
@@ -67,6 +68,23 @@ fn handle_messages_local_key(state: &mut AppState, code: KeyCode) {
         KeyCode::Char('r') => open_reaction_picker_for_selected_post(state, false),
         _ => {}
     }
+}
+
+/// Copies the selected post's message text (falling back to webhook attachment summary) to clipboard.
+pub(super) fn copy_selected_post_text(state: &mut AppState, in_thread: bool) -> Vec<Effect> {
+    let Some(post) = state.selected_post(in_thread) else {
+        return Vec::new();
+    };
+    let text = if post.message.trim().is_empty() {
+        post.attachment_summary().unwrap_or_default()
+    } else {
+        post.message.clone()
+    };
+    if text.trim().is_empty() {
+        state.set_info(rust_i18n::t!("messages.copy_empty").into_owned());
+        return Vec::new();
+    }
+    vec![Effect::Media(MediaEffect::CopyToClipboard(text))]
 }
 
 /// Opens the reaction picker modal for the selected post in the channel or thread stream.

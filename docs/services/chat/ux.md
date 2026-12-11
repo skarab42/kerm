@@ -52,7 +52,7 @@
 - **Channel header:** Truncates long topics with `…` and displays a right-aligned `↑ Nl · [End]` badge when scrolled up in history.
 - **Message rows:** Author-grouped `▎ <username>  HH:MM` headers (consistent per-author color, 5-minute window that separates human posts from webhook/bot overrides sharing the same creator `user_id`, subtle ` BOT ` pill for webhooks and bot accounts respecting `NO_COLOR`, muted `(edited)` tag when edited), Markdown body (`tui-markdown`), resolved Unicode emojis (`emojis`), webhook/integration attachment cards (`props.attachments` with colored accent bar, Markdown text, fields, footer, and `🖼` image indicator), compact 1-level internal kChat permalink quote cards (`metadata.embeds` `type == "permalink"` with `┃ ` accent bar, resolved author + `BOT` badge, 3-line capped Markdown/attachment/file summary or deleted notice, and `#channel` / `🔒 channel` + timestamp footer), grouped emoji reactions (`🚀 2`, highlighted when you reacted), muted system rows (`· <message>  (HH:MM)`), subtle `↳ N rep` thread reply badge, and styled attachment placeholders (`[file: <name>]` / `[image: <name>]`). Selected messages in the `Messages` pane use a thick accent `┃` bar.
 - **Loading & empty states:** Subtle Braille spinner (`⠋⠙⠹…`) during workspace/channel loads (zero idle CPU wakeups), action hint on empty channels, and a quiet top divider (`──── History limited by kSuite plan ────`) when `has_limitation == true`.
-- **Footer chrome:** Priority-aware status strip (preserves connection state and own presence on narrow widths by truncating `workspace / #channel` first) and responsive help bar that compacts spacing on 80-column terminals.
+- **Footer chrome:** Priority-aware status strip (preserves connection state, `mouse: off` indicator when mouse capture is disabled, and own presence on narrow widths by truncating `workspace / #channel` first) and responsive help bar that compacts spacing on 80-column terminals.
 
 ---
 
@@ -69,6 +69,7 @@ Typed directly in the bottom composer:
 | `/ws [name]` | Open the interactive workspace picker or switch directly to workspace `<name>` (persisted to `config.toml`). |
 | `/status [online\|away\|dnd\|offline\|:emoji: text\|custom text\|clear]` | Open the interactive status picker (with `[x]` to clear custom status), set presence, or set/clear a custom emoji + text status. |
 | `/theme [charm\|tokyo\|laurent\|light]` | Open the live-preview theme picker (revert on `Esc`) or switch theme directly (persisted to `config.toml`). |
+| `/mouse [on\|off]` | Toggle or set terminal mouse capture (persisted as `[ui] mouse` in `config.toml`) to allow free native terminal text selection. |
 | `/clear` | Clear local scrollback view (does not delete server messages). |
 | `/help` / `/?` | Show keybindings and available commands in a centered modal overlay. |
 | `/quit` / `/q` | Cleanly disconnect Pusher, restore terminal, and exit. |
@@ -99,6 +100,8 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
 | Messages | `e` | Edit selected own message in the composer (`PUT /api/v4/posts/:id/patch`) |
 | Messages | `d` | Delete selected own message (with confirmation modal) |
 | Messages | `r` | Open filterable emoji reaction picker to toggle reactions on the selected message |
+| Messages | `y` | Copy selected message text (or webhook attachment summary) to clipboard via OSC 52 + native OS clipboard |
+| Messages | `Shift+drag` / `Option+drag` | Bypass mouse capture in most terminals for native partial text selection (or run `/mouse off`) |
 | Messages | `v` / `o` / `s` | Preview media/text/OpenGraph or webhook image in-TUI (`v`), open non-executable file or link in OS app (`o`), or save file to Downloads (`s`) |
 | Messages | `Esc` | Dismiss active banner or clear message selection |
 | Composer | `Enter` | Send message, save active edit, or execute `/command` |
@@ -112,7 +115,7 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
 | Composer | `Right` (at end of line) | Accept inline ghost-text completion |
 | Thread | `Enter` (in composer) | Send reply in thread (`root_id`) or save active in-thread edit; `Shift+Enter` / `Alt+Enter` / `Ctrl+J` inserts newline |
 | Thread | `Up`/`Down` or `j`/`k`, Left-click | Select previous / next post in thread (auto-paginates older replies via `fromPost` + `direction=up`) |
-| Thread | `e` / `d` / `r` / `g` / `v` / `o` / `s` | Edit own post, delete own post, toggle reactions, jump to linked permalink (`g`), preview media (`v`), open (`o`), or save (`s`) |
+| Thread | `e` / `d` / `r` / `y` / `g` / `v` / `o` / `s` | Edit own post, delete own post, toggle reactions, copy text (`y`), jump to linked permalink (`g`), preview media (`v`), open (`o`), or save (`s`) |
 | Thread | `PageUp`/`PageDown`, `End`/`G`, wheel | Scroll thread replies |
 | Thread | `Esc` | Dismiss active banner, cancel edit, clear selection/input, or close Thread panel and return to Messages |
 | Composer / Modals | `Esc` / Outside click | Dismiss banner, hide completion strip, clear input, or close/revert active modal |
@@ -127,7 +130,7 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
   2. `KERM_API_TOKEN` environment variable (shared default; falls back to legacy `IK_API_TOKEN`).
   3. Local `.env` file (`dotenvy`, same key precedence).
   4. `<config_dir>/kerm/.env` (written when saving from onboarding; `0700` dir / `0600` file on Unix).
-- **Persistent user preferences (`<config_dir>/kerm/config.toml`):** Saves shared `[ui]` (`theme`, `lang`), `[auth]` (`backend`), and `[chat]` (`workspace`, `collapsed_sections`) across restarts while preserving other service sections.
+- **Persistent user preferences (`<config_dir>/kerm/config.toml`):** Saves shared `[ui]` (`theme`, `lang`, `mouse`), `[auth]` (`backend`), and `[chat]` (`workspace`, `collapsed_sections`) across restarts while preserving other service sections.
 - **Optional CLI flags (`clap`):**
   - *Override & persist into `config.toml`:*
     - `--workspace <subdomain>`: Pre-select initial workspace.

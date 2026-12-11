@@ -62,6 +62,12 @@ impl TerminalSession {
     /// Enters raw mode, alternate screen, bracketed paste, and mouse capture.
     #[must_use]
     pub fn enter() -> Self {
+        Self::enter_with_mouse(true)
+    }
+
+    /// Enters raw mode, alternate screen, bracketed paste, and optional mouse capture.
+    #[must_use]
+    pub fn enter_with_mouse(mouse_capture: bool) -> Self {
         let prev_hook = std::panic::take_hook();
         let terminal = ratatui::init();
         if let Ok(mut guard) = ACTIVE_UI_THREAD.lock() {
@@ -81,8 +87,21 @@ impl TerminalSession {
                 None => prev_hook(info),
             }
         }));
-        enable_terminal_modes();
+        enable_terminal_modes(mouse_capture);
         Self { terminal }
+    }
+
+    /// Dynamically enables or disables terminal mouse capture while the TUI session is active.
+    ///
+    /// # Errors
+    ///
+    /// Returns any I/O error raised when toggling mouse tracking on stdout/console.
+    pub fn set_mouse_capture(&mut self, enabled: bool) -> std::io::Result<()> {
+        if enabled {
+            enable_mouse_tracking()
+        } else {
+            disable_mouse_tracking()
+        }
     }
 
     /// Renders a frame inside a synchronized terminal update (`BSU`/`ESU`), optionally clearing
@@ -133,11 +152,11 @@ impl Drop for TerminalSession {
     }
 }
 
-fn enable_terminal_modes() {
+fn enable_terminal_modes(mouse_capture: bool) {
     if let Err(err) = execute!(stdout(), EnableBracketedPaste) {
         tracing::warn!(error = %err, "failed to enable bracketed paste");
     }
-    if let Err(err) = enable_mouse_tracking() {
+    if mouse_capture && let Err(err) = enable_mouse_tracking() {
         tracing::warn!(error = %err, "failed to enable mouse tracking");
     }
 }

@@ -5,7 +5,7 @@ use kerm_tui::ThemePreset;
 use rust_i18n::t;
 
 use super::{Effect, SessionEffect, StatusEffect};
-use crate::state::{AppState, Overlay, StatusPickerState, ThemePickerState};
+use crate::state::{AppState, MouseCapture, Overlay, StatusPickerState, ThemePickerState};
 
 pub(super) fn cmd_status(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {
     let Some(raw) = arg else {
@@ -113,4 +113,24 @@ pub(super) fn cmd_theme(state: &mut AppState, arg: Option<String>) -> Vec<Effect
     state.apply_theme(preset);
     state.set_info(t!("cmd.theme_switched", theme = preset.as_str()).into_owned());
     vec![Effect::Session(SessionEffect::SaveTheme(preset))]
+}
+
+pub(super) fn cmd_mouse(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> {
+    let enabled = match arg.map(str::trim) {
+        None | Some("") => !state.mouse_capture.is_enabled(),
+        Some(raw) if raw.eq_ignore_ascii_case("on") => true,
+        Some(raw) if raw.eq_ignore_ascii_case("off") => false,
+        Some(_) => {
+            state.set_error(t!("cmd.mouse_usage").into_owned());
+            return Vec::new();
+        }
+    };
+    state.mouse_capture = MouseCapture::from_bool(enabled);
+    let notice = if enabled {
+        t!("cmd.mouse_enabled")
+    } else {
+        t!("cmd.mouse_disabled")
+    };
+    state.set_info(notice.into_owned());
+    vec![Effect::Session(SessionEffect::SetMouseCapture(enabled))]
 }

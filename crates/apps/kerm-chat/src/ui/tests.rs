@@ -1672,3 +1672,36 @@ fn chat_markdown_paragraphs_quotes_lists_inline_and_fences_render_cleanly()
     }
     Ok(())
 }
+
+#[test]
+fn help_bar_shows_copy_shortcut_when_post_is_selected() -> Result<(), Box<dyn std::error::Error>> {
+    let _guard = crate::i18n::TestLocaleGuard::set("en");
+    let (mut state, ch_id, _alice_id) = setup_channel_with_alice()?;
+    let post = make_post(920, ch_id, "copy me", 1_765_026_000_000)?;
+    state.stream.selected_post_id = Some(post.id);
+    state.stream.posts = vec![post];
+    state.stream.posts_revision = 2;
+    state.focus = FocusPane::Messages;
+
+    let out = render_to_string(&state, 100, 24)?;
+    assert!(out.contains("y Copy"), "expected y Copy in:\n{out}");
+    Ok(())
+}
+
+#[test]
+fn status_strip_shows_mouse_off_indicator_only_when_disabled_on_80x24()
+-> Result<(), Box<dyn std::error::Error>> {
+    let _guard = crate::i18n::TestLocaleGuard::set("en");
+    let (mut state, ..) = setup_channel_with_alice()?;
+    state.mouse_capture = crate::state::MouseCapture::Enabled;
+    let on_out = render_to_string(&state, 80, 24)?;
+    assert!(!on_out.contains("mouse: off"));
+
+    state.mouse_capture = crate::state::MouseCapture::Disabled;
+    let off_out = render_to_string(&state, 80, 24)?;
+    assert!(
+        off_out.contains("mouse: off"),
+        "expected mouse: off on 80x24:\n{off_out}"
+    );
+    Ok(())
+}

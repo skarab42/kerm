@@ -157,6 +157,7 @@ mod tests {
             ui: UiPreferences {
                 theme: ThemePreset::Tokyo,
                 lang: Some("fr".to_owned()),
+                mouse_capture: true,
             },
             nick: "Alice".to_owned(),
             recent_rooms: Vec::new(),

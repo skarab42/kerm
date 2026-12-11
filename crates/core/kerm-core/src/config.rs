@@ -53,6 +53,20 @@ pub struct UiConfig {
     /// Optional preferred UI locale (`"en"` or `"fr"`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lang: Option<String>,
+    /// Whether terminal mouse capture is enabled on startup (defaults to `true` when omitted).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mouse: Option<bool>,
+}
+
+impl UiConfig {
+    /// Returns whether terminal mouse capture is enabled (`true` when `mouse` is omitted).
+    #[must_use]
+    pub const fn mouse_enabled(&self) -> bool {
+        match self.mouse {
+            Some(enabled) => enabled,
+            None => true,
+        }
+    }
 }
 
 /// Resolved OS-appropriate directories for the `kerm` suite.
@@ -315,10 +329,14 @@ backend = "auto"
         let ui = UiConfig {
             theme: Some("laurent".to_owned()),
             lang: Some("fr".to_owned()),
+            mouse: Some(false),
         };
+        assert!(!ui.mouse_enabled());
+        assert!(UiConfig::default().mouse_enabled());
         let encoded = toml::to_string_pretty(&ui).unwrap_or_default();
         let decoded: UiConfig = toml::from_str(&encoded)?;
         assert_eq!(decoded, ui);
+        assert!(!decoded.mouse_enabled());
         Ok(())
     }
 
@@ -362,6 +380,7 @@ backend = "auto"
             UiConfig {
                 theme: Some("tokyo".to_owned()),
                 lang: Some("fr".to_owned()),
+                mouse: None,
             }
         );
 
@@ -413,6 +432,7 @@ backend = "auto"
         let initial_ui = UiConfig {
             theme: Some("charm".to_owned()),
             lang: Some("en".to_owned()),
+            mouse: None,
         };
         write_toml_section(&mut initial, "ui", &initial_ui)?;
         paths.save_toml_table(&initial)?;
@@ -421,6 +441,7 @@ backend = "auto"
         let updated_ui = UiConfig {
             theme: Some("tokyo".to_owned()),
             lang: None,
+            mouse: Some(false),
         };
         let auth_cfg = AuthConfig {
             backend: AuthBackend::Auto,

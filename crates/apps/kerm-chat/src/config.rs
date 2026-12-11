@@ -142,6 +142,7 @@ mod tests {
             ui: UiPreferences {
                 theme: ThemePreset::Laurent,
                 lang: Some("fr".to_owned()),
+                mouse_capture: false,
             },
             auth: AuthConfig {
                 backend: AuthBackend::Env,

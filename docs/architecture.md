@@ -20,7 +20,7 @@ kerm/
 └── crates/
     ├── core/                       # Shared across ALL services & TUIs (locale-agnostic)
     │   ├── kerm-core/              # BearerToken, SecretStore, hierarchical config paths, HTTP helpers
-    │   └── kerm-tui/               # Semantic themes, NO_COLOR, shared UI & graphics (Halfblocks/Kitty/Sixel), TerminalSession, text/time & VT100 helpers
+    │   └── kerm-tui/               # Semantic themes, NO_COLOR, shared UI & graphics (Halfblocks/Kitty/Sixel), TerminalSession, OSC 52/OS clipboard, text/time & VT100 helpers
     ├── services/                   # Pure domain clients (0 UI, 0 i18n) — 1–2 crates per service
     │   ├── kerm-chat-api/          # Pure HTTP client, domain types, PHP quirk deserializers
     │   ├── kerm-chat-rt/           # Pusher v7 WebSocket client & event decoder
@@ -55,6 +55,7 @@ All `kerm` TUIs share `<config_dir>/kerm/config.toml` with common `[ui]` and `[a
 [ui]
 theme = "charm"
 lang = "fr"
+mouse = true
 
 [auth]
 backend = "env" # future: "auto" | "keyring" | "env"
@@ -105,6 +106,7 @@ To add a new service `<svc>` (e.g. `meet`, `drive`, `mail`):
 | Responsibility | Crate | Notes |
 | --- | --- | --- |
 | TUI framework & backend | `ratatui` + `crossterm` | Cross-platform (Windows, Linux, macOS). |
+| Clipboard text copy | `arboard` + OSC 52 | Native OS clipboard (`arboard` w/ Wayland data-control) paired with OSC 52 (`tmux` passthrough). |
 | Markdown rendering | `tui-markdown` | Converts Markdown directly to `ratatui::text::Text`. |
 | Multi-line composer | `ratatui-textarea` | Cursor, editing shortcuts, undo/redo, multi-line input. |
 | Emoji `:shortcode:` lookup | `emojis` | Complete Unicode table + shortcode resolution. |

@@ -41,7 +41,7 @@ use crate::{
     action::{Action, Effect, WorkspaceAction, reduce},
     config::{ConfigStore, UserConfig},
     loader::LoadError,
-    state::AppState,
+    state::{AppState, MouseCapture},
     ui,
 };
 
@@ -61,18 +61,17 @@ pub(crate) async fn run(
     user_config: UserConfig,
     initial_token: Option<String>,
 ) -> Result<()> {
-    let mut session = TerminalSession::enter();
-    run_loop(&mut session, store, user_config, initial_token).await
+    let mut session = TerminalSession::enter_with_mouse(user_config.ui.mouse_capture);
+    let (state, ctx, rx) = init_runtime_session(store, user_config, initial_token.as_deref());
+    run_loop(&mut session, state, ctx, rx).await
 }
 
 async fn run_loop(
     session: &mut TerminalSession,
-    store: ConfigStore,
-    user_config: UserConfig,
-    initial_token: Option<String>,
+    mut state: AppState,
+    mut ctx: RuntimeContext,
+    mut rx: mpsc::Receiver<Action>,
 ) -> Result<()> {
-    let (mut state, mut ctx, mut rx) =
-        init_runtime_session(store, user_config, initial_token.as_deref());
     let mut events = EventStream::new();
     let mut tick = interval(UI_TICK_INTERVAL);
     let mut needs_redraw = true;
@@ -100,7 +99,7 @@ async fn run_loop(
         };
         match next {
             LoopEvent::Action(action) => {
-                pending_event = handle_action(&mut state, &mut ctx, action);
+                pending_event = handle_action(session, &mut state, &mut ctx, action);
                 needs_redraw = true;
             }
             LoopEvent::Redraw => {
@@ -132,6 +131,7 @@ fn init_runtime_session(
         user_config.workspace.clone(),
         &tx,
     );
+    state.mouse_capture = MouseCapture::from_bool(user_config.ui.mouse_capture);
     state.seed_command_history(store.load_command_history());
     state.seed_collapsed_sections(user_config.collapsed_sections.clone());
     let ctx = RuntimeContext::new(api, store, user_config, tx);
@@ -166,6 +166,7 @@ fn draw_frame(
 /// buffer — and dispatches its effects. Returns any non-matching terminal event peeked while
 /// draining so it runs next in exact order.
 fn handle_action(
+    session: &mut TerminalSession,
     state: &mut AppState,
     ctx: &mut RuntimeContext,
     action: Action,
@@ -176,7 +177,7 @@ fn handle_action(
     };
     let mut effects = reduce(state, action);
     let pending = coalesce_wheel_burst(state, &mut effects, direction, poll_ready_terminal_event);
-    dispatch_effects(ctx, state, effects);
+    dispatch_effects(Some(session), ctx, state, effects);
     pending
 }
 

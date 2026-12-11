@@ -7,7 +7,7 @@ use rust_i18n::t;
 use super::{
     ClipboardTarget, Effect, MediaEffect, PostEffect, SessionEffect,
     messages_input::jump_to_live_bottom,
-    status_cmd::{cmd_status, cmd_theme},
+    status_cmd::{cmd_mouse, cmd_status, cmd_theme},
     workspace::open_channel_by_id,
 };
 use crate::{
@@ -131,6 +131,7 @@ fn execute_slash_command(state: &mut AppState, cmd: SlashCommand) -> Vec<Effect>
         SlashCommand::Attach(arg) => cmd_attach(state, arg),
         SlashCommand::Workspace(arg) => cmd_workspace(state, arg),
         SlashCommand::Theme(arg) => cmd_theme(state, arg),
+        SlashCommand::Mouse(arg) => cmd_mouse(state, arg.as_deref()),
         SlashCommand::Status(arg) => cmd_status(state, arg),
         SlashCommand::Clear => {
             state.reset_active_channel_state();

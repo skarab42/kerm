@@ -121,3 +121,40 @@ pub(super) fn spawn_open_url(ctx: &RuntimeContext, url: String) {
         send_action(&tx, action).await;
     });
 }
+
+pub(super) fn spawn_copy_to_clipboard(ctx: &RuntimeContext, text: String) {
+    let osc52_ok = match kerm_tui::write_osc52_clipboard(&text) {
+        Ok(()) => true,
+        Err(err) => {
+            tracing::debug!(error = %err, "OSC 52 clipboard write failed");
+            false
+        }
+    };
+    let tx = ctx.tx.clone();
+    tokio::spawn(async move {
+        let os_ok =
+            match tokio::task::spawn_blocking(move || kerm_tui::write_os_clipboard(&text)).await {
+                Ok(Ok(())) => true,
+                Ok(Err(err)) => {
+                    tracing::debug!(error = %err, "OS clipboard write failed");
+                    false
+                }
+                Err(err) => {
+                    tracing::debug!(error = %err, "OS clipboard write task panicked");
+                    false
+                }
+            };
+        let action = if osc52_ok || os_ok {
+            Action::Media(MediaAction::Notice {
+                is_error: false,
+                message: t!("messages.copied").into_owned(),
+            })
+        } else {
+            Action::Media(MediaAction::Notice {
+                is_error: true,
+                message: t!("messages.copy_failed").into_owned(),
+            })
+        };
+        send_action(&tx, action).await;
+    });
+}

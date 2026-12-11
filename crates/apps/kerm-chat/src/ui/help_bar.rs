@@ -38,6 +38,7 @@ fn pane_help_entries(state: &AppState) -> Vec<(&'static str, String)> {
                 ("e", "help.edit"),
                 ("d", "help.delete"),
                 ("r", "help.react"),
+                ("y", "help.copy"),
             ];
             append_media_help_keys(&mut items, selected_post);
             items
@@ -52,6 +53,7 @@ fn pane_help_entries(state: &AppState) -> Vec<(&'static str, String)> {
                 ("e", "help.edit"),
                 ("d", "help.delete"),
                 ("r", "help.react"),
+                ("y", "help.copy"),
             ];
             append_media_help_keys(&mut items, selected_post);
             items.push(("Esc", "help.close"));

@@ -28,12 +28,24 @@ pub struct CommonCliArgs {
 }
 
 /// Resolved `[ui]` preferences shared across all `kerm` TUI applications.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UiPreferences {
     /// Selected built-in UI theme.
     pub theme: ThemePreset,
     /// Optional preferred UI locale (`en` or `fr`).
     pub lang: Option<String>,
+    /// Whether terminal mouse capture is enabled on startup (defaults to `true`).
+    pub mouse_capture: bool,
+}
+
+impl Default for UiPreferences {
+    fn default() -> Self {
+        Self {
+            theme: ThemePreset::default(),
+            lang: None,
+            mouse_capture: true,
+        }
+    }
 }
 
 impl UiPreferences {
@@ -41,6 +53,7 @@ impl UiPreferences {
     #[must_use]
     pub fn load_from_table(table: &toml::Table) -> Self {
         let ui: UiConfig = parse_toml_section(table, SECTION_UI);
+        let mouse_capture = ui.mouse_enabled();
         Self {
             theme: ui
                 .theme
@@ -48,6 +61,7 @@ impl UiPreferences {
                 .and_then(ThemePreset::parse_name)
                 .unwrap_or_default(),
             lang: ui.lang,
+            mouse_capture,
         }
     }
 
@@ -60,6 +74,7 @@ impl UiPreferences {
         let ui = UiConfig {
             theme: Some(self.theme.as_str().to_owned()),
             lang: self.lang.clone(),
+            mouse: Some(self.mouse_capture),
         };
         write_toml_section(table, SECTION_UI, &ui)
     }
@@ -122,13 +137,14 @@ mod tests {
         let prefs = UiPreferences {
             theme: ThemePreset::Laurent,
             lang: Some("fr".to_owned()),
+            mouse_capture: false,
         };
         prefs.write_to_table(&mut table)?;
 
         assert_eq!(UiPreferences::load_from_table(&table), prefs);
         assert!(table.contains_key("chat"));
 
-        // Unknown theme names fall back to the default preset while keeping lang.
+        // Unknown theme names fall back to the default preset while keeping lang and default mouse.
         let mut bad_ui = toml::Table::new();
         bad_ui.insert(
             "theme".to_owned(),
@@ -141,6 +157,7 @@ mod tests {
             UiPreferences {
                 theme: ThemePreset::default(),
                 lang: Some("en".to_owned()),
+                mouse_capture: true,
             }
         );
 
@@ -152,6 +169,7 @@ mod tests {
         let mut prefs = UiPreferences {
             theme: ThemePreset::Charm,
             lang: Some("en".to_owned()),
+            mouse_capture: true,
         };
 
         assert!(!prefs.apply_cli_overrides(&empty_cli()));

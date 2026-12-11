@@ -4,6 +4,7 @@ use std::collections::HashSet;
 
 use kerm_chat_api::PostPageCursor;
 use kerm_chat_rt::RealtimeCommand;
+use kerm_tui::TerminalSession;
 use uuid::Uuid;
 
 use super::{
@@ -19,13 +20,13 @@ use super::{
     },
     session_effects::{
         handle_connect_effect, handle_save_collapsed_sections, handle_save_command_history,
-        handle_save_theme, handle_switch_workspace, send_realtime_cmd, start_realtime_session,
-        stop_realtime_session,
+        handle_save_theme, handle_set_mouse_capture, handle_switch_workspace, send_realtime_cmd,
+        start_realtime_session, stop_realtime_session,
     },
     thread_tasks::{spawn_load_thread, spawn_mark_thread_read, spawn_send_thread_reply},
     transfer_tasks::{
-        spawn_download_attachment, spawn_open_url, spawn_read_clipboard_image,
-        spawn_send_message_with_attachments,
+        spawn_copy_to_clipboard, spawn_download_attachment, spawn_open_url,
+        spawn_read_clipboard_image, spawn_send_message_with_attachments,
     },
 };
 use crate::{
@@ -33,7 +34,12 @@ use crate::{
     state::AppState,
 };
 
-pub(super) fn dispatch_effects(ctx: &mut RuntimeContext, state: &AppState, effects: Vec<Effect>) {
+pub(super) fn dispatch_effects(
+    mut session: Option<&mut TerminalSession>,
+    ctx: &mut RuntimeContext,
+    state: &AppState,
+    effects: Vec<Effect>,
+) {
     if effects.is_empty() {
         return;
     }
@@ -56,18 +62,19 @@ pub(super) fn dispatch_effects(ctx: &mut RuntimeContext, state: &AppState, effec
         HashSet::new()
     };
     for effect in effects {
-        dispatch_one_effect(ctx, effect, me_id, &known_users);
+        dispatch_one_effect(session.as_deref_mut(), ctx, effect, me_id, &known_users);
     }
 }
 
 fn dispatch_one_effect(
+    session: Option<&mut TerminalSession>,
     ctx: &mut RuntimeContext,
     effect: Effect,
     me_id: Option<Uuid>,
     known_users: &HashSet<Uuid>,
 ) {
     match effect {
-        Effect::Session(effect) => dispatch_session_effect(ctx, effect),
+        Effect::Session(effect) => dispatch_session_effect(session, ctx, effect),
         Effect::Query(effect) => dispatch_query_effect(ctx, effect, me_id, known_users),
         Effect::Post(effect) => dispatch_post_effect(ctx, effect),
         Effect::Status(effect) => dispatch_status_effect(ctx, effect),
@@ -75,7 +82,11 @@ fn dispatch_one_effect(
     }
 }
 
-fn dispatch_session_effect(ctx: &mut RuntimeContext, effect: SessionEffect) {
+fn dispatch_session_effect(
+    session: Option<&mut TerminalSession>,
+    ctx: &mut RuntimeContext,
+    effect: SessionEffect,
+) {
     match effect {
         SessionEffect::ConnectWithToken {
             token,
@@ -112,6 +123,9 @@ fn dispatch_session_effect(ctx: &mut RuntimeContext, effect: SessionEffect) {
             generation,
         } => handle_switch_workspace(ctx, &subdomain, generation),
         SessionEffect::SaveTheme(preset) => handle_save_theme(ctx, preset),
+        SessionEffect::SetMouseCapture(enabled) => {
+            handle_set_mouse_capture(session, ctx, enabled);
+        }
         SessionEffect::SaveCommandHistory(commands) => handle_save_command_history(ctx, &commands),
         SessionEffect::SaveCollapsedSections(sections) => {
             handle_save_collapsed_sections(ctx, sections);
@@ -231,6 +245,7 @@ fn dispatch_status_effect(ctx: &RuntimeContext, effect: StatusEffect) {
 fn dispatch_media_effect(ctx: &RuntimeContext, effect: MediaEffect) {
     match effect {
         MediaEffect::ReadClipboardImage(target) => spawn_read_clipboard_image(ctx, target),
+        MediaEffect::CopyToClipboard(text) => spawn_copy_to_clipboard(ctx, text),
         MediaEffect::DownloadAttachment(params) => spawn_download_attachment(ctx, params),
         MediaEffect::OpenUrl(url) => spawn_open_url(ctx, url),
         MediaEffect::LoadPreview {
