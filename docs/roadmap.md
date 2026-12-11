@@ -10,7 +10,7 @@ High-level status and shared-platform roadmap across the `kerm` suite. Per-app d
 | --- | :---: | --- | --- |
 | **`kerm-chat`** | `KRM-01` | M4 — Post-MVP & Polish | [`docs/services/chat/roadmap.md`](services/chat/roadmap.md) |
 | **`kerm-meet`** | `KRM-02` | Lot 4 (Webcam Send) Complete | [`docs/services/meet/roadmap.md`](services/meet/roadmap.md) |
-| **Packaging & CI** | — | Nix flake (Linux + macOS), GitHub Actions matrix (Linux, Windows, macOS), multi-OS binary releases | — |
+| **Packaging & CI** | — | Nix flake (Linux + macOS), GitHub Actions matrix (Linux, Windows, macOS), `prek` + `cargo-dry4rust`/`jscpd` DRY gates, multi-OS binary releases | — |
 
 ---
 
@@ -26,3 +26,11 @@ High-level status and shared-platform roadmap across the `kerm` suite. Per-app d
 2. **Terminal & OS Notifications + Focus Tracking:** Enable `crossterm` focus events (`FocusGained` / `FocusLost`), dynamic terminal tab title badge (`(N) kerm-chat` via OSC 0), terminal bell (`\x07`), and zero-dependency native OS notifications via terminal escape sequences (OSC 9 / OSC 99 / OSC 777 — works across Windows Terminal, iTerm2, Kitty, WezTerm, Ghostty, and SSH), with `notify = "mentions" | "all" | "off"` in `config.toml` and mute/focus filtering.
 3. **Custom User Themes:** Load user-defined `.toml` theme files from `<config_dir>/kerm/themes/` for all `kerm` apps.
 4. **OS Keychain Backend (`kerm-core`):** Implement `keyring` backend behind `[auth] backend = "auto" | "keyring" | "env"` for all `kerm` apps.
+
+---
+
+## Release & Repository Industrialization (Upcoming)
+
+- **GitHub Project Templates & Governance:** Override default repo templates with project-specific `.github/ISSUE_TEMPLATE/` (`bug_report.yml`, `feature_request.yml`, `config.yml`), `.github/PULL_REQUEST_TEMPLATE.md`, `CONTRIBUTING.md`, and a `main` branch protection ruleset (PR + green CI + Squash & Merge).
+- **Industrial `v0.1.x` Releases (`release-plz` + `cargo-dist`):** Replace rolling `canary` / manual release scripting with automated `v0.1.x` versioned releases (automatic `Cargo.toml` version bump, `CHANGELOG.md`, GitHub Releases, multi-OS binaries, and one-liner installers).
+- **README User vs Developer Split:** Keep `README.md` minimal while clearly separating **User Installation** (GitHub Releases + Nix) from **Developer Setup** (build from source + `prek`).

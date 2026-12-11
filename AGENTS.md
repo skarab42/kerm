@@ -45,6 +45,13 @@ cargo test --workspace --locked
 cargo deny check
 ```
 
+When introducing or refactoring multi-site logic, also verify the DRY gates (enforced by `.pre-commit-config.yaml` via `prek` and CI):
+
+```powershell
+cargo dry4rust check --path . --exclude target --exclude tests --exclude tests.rs --exclude-tests --min-lines 6 --threshold 0.80 --baseline .dry4rust-baseline.json --max-exact 0 --max-near 0
+npx --yes jscpd crates
+```
+
 ---
 
 ## 4. Documentation Map (Read On Demand)

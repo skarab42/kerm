@@ -1,0 +1,511 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "kind": "exact",
+      "fingerprint": "02c669dec18f2824",
+      "members": 2,
+      "names": [
+        "handle_reaction_picker_key",
+        "handle_switcher_key"
+      ]
+    },
+    {
+      "kind": "exact",
+      "fingerprint": "074e2034b806931b",
+      "members": 2,
+      "names": [
+        "spawn_session_handle",
+        "spawn_voice_handle"
+      ]
+    },
+    {
+      "kind": "exact",
+      "fingerprint": "215d187aeadd0364",
+      "members": 2,
+      "names": [
+        "next_ui_event",
+        "next_ui_event"
+      ]
+    },
+    {
+      "kind": "exact",
+      "fingerprint": "2c3d195ffff806b2",
+      "members": 4,
+      "names": [
+        "ChatClient::list_team_channels",
+        "ChatClient::list_channel_members",
+        "ChatClient::list_channel_categories",
+        "ChatClient::delete_post"
+      ]
+    },
+    {
+      "kind": "exact",
+      "fingerprint": "3b316f366e1d210a",
+      "members": 2,
+      "names": [
+        "format_hhmm",
+        "format_date"
+      ]
+    },
+    {
+      "kind": "exact",
+      "fingerprint": "3c0d6ebe4852c219",
+      "members": 2,
+      "names": [
+        "spawn_os_open",
+        "spawn_os_open"
+      ]
+    },
+    {
+      "kind": "exact",
+      "fingerprint": "51ac85bbbd5a689e",
+      "members": 2,
+      "names": [
+        "terminal_event_to_loop",
+        "terminal_event_to_loop"
+      ]
+    },
+    {
+      "kind": "exact",
+      "fingerprint": "553d87f6939616ed",
+      "members": 2,
+      "names": [
+        "php_bool",
+        "has_limitation"
+      ]
+    },
+    {
+      "kind": "exact",
+      "fingerprint": "57198d81545ac1a3",
+      "members": 2,
+      "names": [
+        "run",
+        "run"
+      ]
+    },
+    {
+      "kind": "exact",
+      "fingerprint": "5d02f12a899d214a",
+      "members": 3,
+      "names": [
+        "CoreError::invalid_input",
+        "ApiError::invalid_input",
+        "MeetRtError::invalid_input"
+      ]
+    },
+    {
+      "kind": "exact",
+      "fingerprint": "5e2002345e650bf2",
+      "members": 2,
+      "names": [
+        "<PhpBoolVisitor as Visitor>::visit_u64",
+        "<PhpBoolVisitor as Visitor>::visit_i64"
+      ]
+    },
+    {
+      "kind": "exact",
+      "fingerprint": "5e418117fb39b03d",
+      "members": 2,
+      "names": [
+        "VoicePeer::register_offer_sources",
+        "VoicePeer::register_offer_video_sources"
+      ]
+    },
+    {
+      "kind": "exact",
+      "fingerprint": "698cf3c57c254a0b",
+      "members": 2,
+      "names": [
+        "spawn_device_enumeration",
+        "spawn_camera_enumeration"
+      ]
+    },
+    {
+      "kind": "exact",
+      "fingerprint": "6d35e75cee740ff9",
+      "members": 2,
+      "names": [
+        "<RawVideoFrame as std::fmt::Debug>::fmt",
+        "<EncodedVideoFrame as std::fmt::Debug>::fmt"
+      ]
+    },
+    {
+      "kind": "exact",
+      "fingerprint": "73c77703975a1878",
+      "members": 2,
+      "names": [
+        "ChatClient::get_users_by_ids",
+        "ChatClient::get_user_statuses_by_ids"
+      ]
+    },
+    {
+      "kind": "exact",
+      "fingerprint": "74a8a980fd2f3234",
+      "members": 4,
+      "names": [
+        "Theme::charm",
+        "Theme::tokyo",
+        "Theme::laurent",
+        "Theme::light"
+      ]
+    },
+    {
+      "kind": "exact",
+      "fingerprint": "8a960701e347e0f0",
+      "members": 2,
+      "names": [
+        "render",
+        "render_theme_picker"
+      ]
+    },
+    {
+      "kind": "exact",
+      "fingerprint": "a04f8190874baa8d",
+      "members": 3,
+      "names": [
+        "ChatClient::list_team_unreads",
+        "ChatClient::get_my_status",
+        "ChatClient::clear_custom_status"
+      ]
+    },
+    {
+      "kind": "exact",
+      "fingerprint": "afc32e1b59bb1d21",
+      "members": 2,
+      "names": [
+        "open_input_stream",
+        "open_output_stream"
+      ]
+    },
+    {
+      "kind": "exact",
+      "fingerprint": "c42a8790ebaedea6",
+      "members": 3,
+      "names": [
+        "send_event",
+        "emit_voice_event",
+        "emit_event"
+      ]
+    },
+    {
+      "kind": "exact",
+      "fingerprint": "cadac55d08d72205",
+      "members": 2,
+      "names": [
+        "AppState::set_error",
+        "AppState::set_info"
+      ]
+    },
+    {
+      "kind": "exact",
+      "fingerprint": "d34f32e2a164f3d1",
+      "members": 2,
+      "names": [
+        "send_meet_cmd",
+        "send_voice_cmd"
+      ]
+    },
+    {
+      "kind": "exact",
+      "fingerprint": "dfcc0c518c70c0bc",
+      "members": 2,
+      "names": [
+        "closure at .\\crates\\apps\\kerm-chat\\src\\loader\\files.rs:113",
+        "closure at .\\crates\\apps\\kerm-chat\\src\\loader\\files.rs:124"
+      ]
+    },
+    {
+      "kind": "exact",
+      "fingerprint": "e3dae1eba9f59fe4",
+      "members": 2,
+      "names": [
+        "sdp_dir_to_senders",
+        "senders_to_sdp_dir"
+      ]
+    },
+    {
+      "kind": "exact",
+      "fingerprint": "e9cd10a6610e1f66",
+      "members": 2,
+      "names": [
+        "handle_status_picker_click",
+        "handle_theme_picker_click"
+      ]
+    },
+    {
+      "kind": "exact",
+      "fingerprint": "ee064639bbfe3f7a",
+      "members": 2,
+      "names": [
+        "map_terminal_event",
+        "map_terminal_event"
+      ]
+    },
+    {
+      "kind": "exact",
+      "fingerprint": "ff09df947438b032",
+      "members": 2,
+      "names": [
+        "spawn_read_clipboard_image",
+        "spawn_open_url"
+      ]
+    },
+    {
+      "kind": "near",
+      "fingerprint": "023633f1771e28ff",
+      "members": 2,
+      "names": [
+        "render",
+        "render"
+      ]
+    },
+    {
+      "kind": "near",
+      "fingerprint": "0f70fdc3261462ab",
+      "members": 2,
+      "names": [
+        "ThreadState::reply_count",
+        "ThreadState::root_post"
+      ]
+    },
+    {
+      "kind": "near",
+      "fingerprint": "1ebe7d997b8ec04f",
+      "members": 2,
+      "names": [
+        "send_realtime_cmd",
+        "move_theme_picker"
+      ]
+    },
+    {
+      "kind": "near",
+      "fingerprint": "200cb1ca6b429c49",
+      "members": 2,
+      "names": [
+        "render_quick_switcher",
+        "render"
+      ]
+    },
+    {
+      "kind": "near",
+      "fingerprint": "29cc285082ba16f1",
+      "members": 2,
+      "names": [
+        "send_post",
+        "send_thread_reply"
+      ]
+    },
+    {
+      "kind": "near",
+      "fingerprint": "2bdded48a5e92138",
+      "members": 4,
+      "names": [
+        "<OnboardingState as fmt::Debug>::fmt",
+        "<Vp8VideoEncoder as std::fmt::Debug>::fmt",
+        "<DecodedVideoFrame as std::fmt::Debug>::fmt",
+        "<VoicePeer as std::fmt::Debug>::fmt"
+      ]
+    },
+    {
+      "kind": "near",
+      "fingerprint": "2e8e56ae41ca73f0",
+      "members": 2,
+      "names": [
+        "AppState::should_emit_local_typing",
+        "PliThrottle::allow"
+      ]
+    },
+    {
+      "kind": "near",
+      "fingerprint": "33cfb3db8e7903c2",
+      "members": 2,
+      "names": [
+        "MessageStreamState::scroll_up",
+        "MessageStreamState::scroll_down"
+      ]
+    },
+    {
+      "kind": "near",
+      "fingerprint": "404935e50e529440",
+      "members": 2,
+      "names": [
+        "closure at .\\crates\\apps\\kerm-meet\\src\\action.rs:121",
+        "closure at .\\crates\\apps\\kerm-meet\\src\\action.rs:131"
+      ]
+    },
+    {
+      "kind": "near",
+      "fingerprint": "4323398eee4805e2",
+      "members": 3,
+      "names": [
+        "decode_custom_status",
+        "KermPaths::load_config_table_or_default",
+        "lock_queue"
+      ]
+    },
+    {
+      "kind": "near",
+      "fingerprint": "59835d9bdf1ec7c3",
+      "members": 2,
+      "names": [
+        "<VideoConstraints as Default>::default",
+        "VideoConstraints::paused"
+      ]
+    },
+    {
+      "kind": "near",
+      "fingerprint": "6e197804a50aeb98",
+      "members": 2,
+      "names": [
+        "AppState::move_sidebar",
+        "AppState::move_sidebar_channel"
+      ]
+    },
+    {
+      "kind": "near",
+      "fingerprint": "7935fed14f44700c",
+      "members": 2,
+      "names": [
+        "spawn_send_message",
+        "spawn_edit_post"
+      ]
+    },
+    {
+      "kind": "near",
+      "fingerprint": "7b563407be73ba6b",
+      "members": 5,
+      "names": [
+        "delete_post",
+        "remove_reaction",
+        "mark_channel_viewed",
+        "set_my_custom_status",
+        "mark_thread_read"
+      ]
+    },
+    {
+      "kind": "near",
+      "fingerprint": "83229257237dfd00",
+      "members": 3,
+      "names": [
+        "GraphicsProtocol::display_label",
+        "ThemePreset::as_str",
+        "PresenceState::as_str"
+      ]
+    },
+    {
+      "kind": "near",
+      "fingerprint": "8934cf81a3b45da4",
+      "members": 2,
+      "names": [
+        "handle_save_collapsed_sections",
+        "handle_save_theme"
+      ]
+    },
+    {
+      "kind": "near",
+      "fingerprint": "8f9a7b8063c9c528",
+      "members": 2,
+      "names": [
+        "VoicePeer::register_source",
+        "VoicePeer::register_video_source"
+      ]
+    },
+    {
+      "kind": "near",
+      "fingerprint": "9643c2883cac909b",
+      "members": 3,
+      "names": [
+        "build_extdisco_iq",
+        "build_ping_iq",
+        "build_iq_result"
+      ]
+    },
+    {
+      "kind": "near",
+      "fingerprint": "9b63aa60ece0fb5d",
+      "members": 2,
+      "names": [
+        "spawn_add_reaction",
+        "spawn_mark_thread_read"
+      ]
+    },
+    {
+      "kind": "near",
+      "fingerprint": "9e86ac64a68166ff",
+      "members": 2,
+      "names": [
+        "auth_failed_action",
+        "ReconnectBackoff::new"
+      ]
+    },
+    {
+      "kind": "near",
+      "fingerprint": "a2e938b59345a3eb",
+      "members": 6,
+      "names": [
+        "next_pump_signal",
+        "connect_bounded",
+        "await_handshake_bounded",
+        "recv_net_packet",
+        "await_step_event",
+        "next_pump_signal"
+      ]
+    },
+    {
+      "kind": "near",
+      "fingerprint": "a84bdebeab085bcc",
+      "members": 2,
+      "names": [
+        "fill_output_f32",
+        "fill_output_i16"
+      ]
+    },
+    {
+      "kind": "near",
+      "fingerprint": "a87d4ae34cf599a3",
+      "members": 2,
+      "names": [
+        "build_input_for_format",
+        "build_output_for_format"
+      ]
+    },
+    {
+      "kind": "near",
+      "fingerprint": "d8e1b233f4c43f4e",
+      "members": 2,
+      "names": [
+        "BrandIcon::code",
+        "BrandIcon::matrix"
+      ]
+    },
+    {
+      "kind": "near",
+      "fingerprint": "e00ccbfad2589398",
+      "members": 3,
+      "names": [
+        "AppState::selected_channel_id",
+        "AppState::selected_thread_summary",
+        "AppState::selected_section_id"
+      ]
+    },
+    {
+      "kind": "near",
+      "fingerprint": "f5fc24cc9d1d44c4",
+      "members": 2,
+      "names": [
+        "VoicePeer::refresh_audio_track",
+        "VoicePeer::refresh_video_track"
+      ]
+    },
+    {
+      "kind": "near",
+      "fingerprint": "f961ab1700345cb0",
+      "members": 2,
+      "names": [
+        "save_camera_device",
+        "save_theme_preset"
+      ]
+    }
+  ]
+}
