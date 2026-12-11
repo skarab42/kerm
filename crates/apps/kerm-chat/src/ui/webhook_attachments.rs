@@ -16,6 +16,8 @@ use crate::{
 
 /// Minimum card width required to render two `short: true` fields side-by-side.
 const SHORT_FIELD_PAIR_MIN_WIDTH: usize = 32;
+/// Fixed horizontal gap between paired `short: true` field columns.
+const SHORT_FIELD_GAP: usize = 4;
 
 /// Returns `true` when `attachment` has at least one renderable field, fallback, or valid image.
 pub(super) fn attachment_is_renderable(attachment: &MessageAttachment) -> bool {
@@ -129,12 +131,14 @@ fn append_fields(
     theme: &Theme,
 ) {
     let visible: Vec<&AttachmentField> = fields.iter().filter(|f| f.has_content()).collect();
+    let left_col_w = compute_short_left_col_width(&visible, card_width, theme);
     let mut idx = 0;
     while idx < visible.len() {
         let field = visible[idx];
         if field.short
             && let Some(next) = visible.get(idx + 1).copied().filter(|f| f.short)
-            && let Some(pair_spans) = build_short_pair_row(field, next, card_width, theme)
+            && let Some(pair_spans) =
+                build_short_pair_row(field, next, (card_width, left_col_w), theme)
         {
             let mut spans = prefix.to_vec();
             spans.extend(pair_spans);
@@ -147,24 +151,59 @@ fn append_fields(
     }
 }
 
+fn compute_short_left_col_width(
+    visible: &[&AttachmentField],
+    card_width: usize,
+    theme: &Theme,
+) -> usize {
+    if card_width < SHORT_FIELD_PAIR_MIN_WIDTH {
+        return 0;
+    }
+    let max_col = (card_width - SHORT_FIELD_GAP) / 2;
+    let mut left_col_w = 0_usize;
+    let mut idx = 0;
+    while idx < visible.len() {
+        if visible[idx].short
+            && let Some(next) = visible.get(idx + 1).copied().filter(|f| f.short)
+        {
+            let left_w: usize = format_inline_field(visible[idx], theme)
+                .iter()
+                .map(Span::width)
+                .sum();
+            let right_w: usize = format_inline_field(next, theme)
+                .iter()
+                .map(Span::width)
+                .sum();
+            if left_w <= max_col && right_w <= max_col {
+                left_col_w = left_col_w.max(left_w);
+                idx += 2;
+                continue;
+            }
+        }
+        idx += 1;
+    }
+    left_col_w
+}
+
 fn build_short_pair_row(
     left: &AttachmentField,
     right: &AttachmentField,
-    card_width: usize,
+    layout: (usize, usize),
     theme: &Theme,
 ) -> Option<Vec<Span<'static>>> {
+    let (card_width, left_col_w) = layout;
     if card_width < SHORT_FIELD_PAIR_MIN_WIDTH {
         return None;
     }
-    let col_width = (card_width - 2) / 2;
+    let max_col = (card_width - SHORT_FIELD_GAP) / 2;
     let left_spans = format_inline_field(left, theme);
     let right_spans = format_inline_field(right, theme);
     let left_w: usize = left_spans.iter().map(Span::width).sum();
     let right_w: usize = right_spans.iter().map(Span::width).sum();
-    if left_w > col_width || right_w > col_width {
+    if left_w > max_col || right_w > max_col {
         return None;
     }
-    let pad = col_width - left_w + 2;
+    let pad = left_col_w.saturating_sub(left_w) + SHORT_FIELD_GAP;
     let mut row = left_spans;
     row.push(Span::raw(" ".repeat(pad)));
     row.extend(right_spans);
@@ -507,5 +546,37 @@ mod tests {
         );
         assert!(!post_has_renderable_extras(&post));
         Ok(())
+    }
+
+    #[test]
+    fn short_field_pairs_use_compact_table_alignment_on_wide_terminals() {
+        let state = AppState::new(ThemePreset::Charm);
+        let gutter = Gutter {
+            glyph: "  ▎ ",
+            color: Color::White,
+        };
+        let short_field = |title: &str, value: &str| AttachmentField {
+            title: Some(title.to_owned()),
+            value: Some(value.to_owned()),
+            short: true,
+        };
+        let attachment = MessageAttachment {
+            fields: vec![
+                short_field("Env", "prod"),
+                short_field("Severity", "critical"),
+                short_field("Cluster", "eu-west-1"),
+                short_field("Host", "web-01"),
+            ],
+            ..MessageAttachment::default()
+        };
+        let mut lines = Vec::new();
+        append_webhook_attachments(&mut lines, &[attachment], gutter, 140, &state);
+        assert_eq!(lines.len(), 2);
+
+        let row0: String = lines[0].spans.iter().map(|s| s.content.as_ref()).collect();
+        let row1: String = lines[1].spans.iter().map(|s| s.content.as_ref()).collect();
+        assert!(row1.contains("Cluster: eu-west-1    Host: web-01"));
+        assert!(!row1.contains("     Host"));
+        assert_eq!(row0.find("Severity"), row1.find("Host"));
     }
 }
