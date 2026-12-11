@@ -49,7 +49,7 @@ pub(crate) use self::{
         Banner, BannerKind, ChannelEntry, CompletionVisibility, EditingPost, FocusPane,
         LayoutRegions, LoadStatus, LoadedPostPage, MAX_CHANNEL_POSTS_BUFFER, MessageRenderCache,
         MouseCapture, MutedVisibility, OnboardingState, POSTS_PAGE_SIZE, PaginationState, PostSpan,
-        Screen, SidebarHeader, SidebarRow, channel_kind_glyph,
+        Screen, SidebarHeader, SidebarMuteTarget, SidebarRow, channel_kind_glyph,
     },
 };
 use crate::attachments::PendingAttachment;

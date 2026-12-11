@@ -30,6 +30,20 @@ pub(crate) const COMMAND_SPECS: &[CommandDef] = &[
         description_key: "help_modal.cmd_me",
     },
     CommandDef {
+        name: "mute",
+        aliases: &[],
+        usage: "/mute [target]",
+        takes_arg: true,
+        description_key: "help_modal.cmd_mute",
+    },
+    CommandDef {
+        name: "unmute",
+        aliases: &[],
+        usage: "/unmute [target]",
+        takes_arg: true,
+        description_key: "help_modal.cmd_unmute",
+    },
+    CommandDef {
         name: "attach",
         aliases: &["upload"],
         usage: "/attach <path>",
@@ -110,6 +124,10 @@ pub(crate) enum SlashCommand {
     },
     /// `/me <action>` — send `_<action>_` in the active channel.
     Me(Option<String>),
+    /// `/mute [channel|category]` — mute the active channel, a named channel, or a custom category.
+    Mute(Option<String>),
+    /// `/unmute [channel|category]` — unmute the active channel, a named channel, or a custom category.
+    Unmute(Option<String>),
     /// `/attach <path | clipboard>` (alias `/upload`) — queue a file or clipboard image.
     Attach(Option<String>),
     /// `/ws [name]` — open the workspace picker or switch to `name`.
@@ -142,6 +160,8 @@ pub(crate) fn parse_input(raw: &str) -> ParsedInput {
                 "join" => SlashCommand::Join(opt_arg),
                 "msg" => parse_msg_args(args),
                 "me" => SlashCommand::Me(opt_arg),
+                "mute" => SlashCommand::Mute(opt_arg),
+                "unmute" => SlashCommand::Unmute(opt_arg),
                 "attach" => SlashCommand::Attach(opt_arg),
                 "ws" => SlashCommand::Workspace(opt_arg),
                 "theme" => SlashCommand::Theme(opt_arg),
@@ -250,6 +270,7 @@ mod tests {
         let ctx = CompletionContext {
             channels: &["general".to_owned(), "engineering".to_owned()],
             dm_users: &[],
+            categories: &[],
             workspaces: &[],
         };
         let fuzzy = complete_slash("/tm", &ctx);

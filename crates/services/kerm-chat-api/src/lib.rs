@@ -11,5 +11,6 @@ pub use client::{ChannelPostsQuery, ChatClient, PostPageCursor, ThreadPostsQuery
 pub use error::ApiError;
 pub use hosts::HostResolver;
 pub use kerm_core::BearerToken;
+pub use models::channel::ChannelMarkUnread;
 pub use url::Url;
 pub use validation::Subdomain;

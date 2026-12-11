@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -172,6 +172,12 @@ pub struct TeamUnread {
 pub struct ChannelCategory {
     /// Category identifier.
     pub id: String,
+    /// Owner user UUID (present on kChat category responses).
+    #[serde(default, deserialize_with = "optional_uuid")]
+    pub user_id: Option<Uuid>,
+    /// Parent team UUID (present on kChat category responses).
+    #[serde(default, deserialize_with = "optional_uuid")]
+    pub team_id: Option<Uuid>,
     /// Category kind (`favorites`, `channels`, `direct_messages`, `custom`, etc.).
     #[serde(rename = "type")]
     pub kind: String,
@@ -186,6 +192,60 @@ pub struct ChannelCategory {
     /// Whether the category is collapsed.
     #[serde(default, deserialize_with = "null_or_default")]
     pub collapsed: bool,
+}
+
+/// Per-channel unread/mute preference for `notify_props.mark_unread`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ChannelMarkUnread {
+    /// Unmuted: mark channel unread on all new messages (`"all"`).
+    All,
+    /// Muted: only surface direct mentions (`"mention"`).
+    Mention,
+}
+
+impl ChannelMarkUnread {
+    /// Returns the wire string representation (`"all"` or `"mention"`).
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        const LABELS: [&str; 2] = ["all", "mention"];
+        LABELS[self as usize]
+    }
+}
+
+/// Request body for `PUT /api/v4/channels/:channelId/members/:userId/notify_props`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct UpdateChannelNotifyPropsRequest {
+    /// Target channel UUID.
+    pub channel_id: Uuid,
+    /// Target member user UUID.
+    pub user_id: Uuid,
+    /// Desired `mark_unread` value (`"all"` or `"mention"`).
+    pub mark_unread: ChannelMarkUnread,
+}
+
+/// Request body for `PUT /api/v4/users/me/teams/:teamId/channels/categories/:categoryId`.
+///
+/// kChat's Laravel validation requires both `collapsed` and `muted` alongside the category metadata.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct UpdateChannelCategoryRequest {
+    /// Category identifier.
+    pub id: String,
+    /// Owner user UUID.
+    pub user_id: Uuid,
+    /// Parent team UUID.
+    pub team_id: Uuid,
+    /// Category kind (`custom`, etc.).
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// Display label.
+    pub display_name: String,
+    /// Whether the category is collapsed.
+    pub collapsed: bool,
+    /// Whether the category is muted.
+    pub muted: bool,
+    /// Ordered channel UUIDs in this category.
+    pub channel_ids: Vec<Uuid>,
 }
 
 /// Wrapper returned by `GET /api/v4/users/me/teams/:teamId/channels/categories`.

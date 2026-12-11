@@ -30,10 +30,13 @@ pub(super) struct ChannelSection {
     pub(super) items: Vec<ChannelEntry>,
 }
 
+/// Prefix for custom user category sidebar section IDs (`"cat:<category_id>"`).
+pub(super) const CUSTOM_SECTION_PREFIX: &str = "cat:";
+
 /// Returns the stable sidebar section ID for a custom user category.
 #[must_use]
 pub(super) fn custom_section_id(cat_id: &str) -> String {
-    format!("cat:{cat_id}")
+    format!("{CUSTOM_SECTION_PREFIX}{cat_id}")
 }
 
 /// Sanitizes and normalizes a custom category's display title, falling back to `fallback_id`.

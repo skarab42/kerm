@@ -10,6 +10,7 @@ use super::COMMAND_SPECS;
 pub(crate) struct CompletionContext<'a> {
     pub(crate) channels: &'a [String],
     pub(crate) dm_users: &'a [String],
+    pub(crate) categories: &'a [String],
     pub(crate) workspaces: &'a [String],
 }
 
@@ -17,7 +18,9 @@ pub(crate) struct CompletionContext<'a> {
 #[must_use]
 pub(crate) fn complete_slash(input: &str, ctx: &CompletionContext<'_>) -> Vec<SlashCompletion> {
     dispatch_slash_completion(input, COMMAND_SPECS, |cmd, arg| {
-        if !matches!(cmd, "/attach" | "/upload") && arg.contains(char::is_whitespace) {
+        if !matches!(cmd, "/attach" | "/upload" | "/mute" | "/unmute")
+            && arg.contains(char::is_whitespace)
+        {
             return Vec::new();
         }
         complete_command_arg(cmd, arg, ctx)
@@ -53,6 +56,16 @@ fn complete_command_arg(cmd: &str, arg: &str, ctx: &CompletionContext<'_>) -> Ve
             arg.trim_start_matches('@'),
             "@",
             |v| format!("/msg {v} "),
+        ),
+        "/mute" | "/unmute" => complete_from_list(
+            ctx.channels
+                .iter()
+                .chain(ctx.dm_users.iter())
+                .chain(ctx.categories.iter())
+                .map(String::as_str),
+            arg.trim_start_matches(['#', '@']),
+            "",
+            |v| format!("{cmd} {v}"),
         ),
         "/attach" | "/upload" => crate::attachments::complete_attach_candidates(cmd, arg),
         _ => Vec::new(),

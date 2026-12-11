@@ -1,6 +1,9 @@
 //! Fuzzy channel/DM/workspace lookup, Quick Switcher filtering, and slash completions.
 
-use kerm_chat_api::models::{channel::ChannelType, server::Server};
+use kerm_chat_api::models::{
+    channel::{ChannelCategory, ChannelType},
+    server::Server,
+};
 use uuid::Uuid;
 
 use super::{AppState, ChannelEntry, dm_peer_id};
@@ -56,6 +59,24 @@ impl AppState {
             best = min_option(best, user_rank);
         }
         best
+    }
+
+    /// Finds the best matching custom sidebar category by display name (case-insensitive).
+    #[must_use]
+    pub(crate) fn find_custom_category_by_query(
+        &self,
+        raw_query: &str,
+    ) -> Option<&ChannelCategory> {
+        let needle = raw_query.trim().to_lowercase();
+        if needle.is_empty() {
+            return None;
+        }
+        self.categories
+            .iter()
+            .filter(|cat| cat.kind == "custom")
+            .filter_map(|cat| Some((match_rank(&cat.display_name, &needle)?, cat)))
+            .min_by_key(|(rank, _)| *rank)
+            .map(|(_, cat)| cat)
     }
 
     /// Finds the best matching accessible workspace by subdomain or display name.
@@ -125,9 +146,17 @@ impl AppState {
             .iter()
             .map(|s| crate::format::sanitize_terminal_text(s.name.as_str()))
             .collect();
+        let categories: Vec<String> = self
+            .categories
+            .iter()
+            .filter(|cat| cat.kind == "custom")
+            .map(|cat| crate::format::sanitize_terminal_text(&cat.display_name))
+            .filter(|name| !name.trim().is_empty())
+            .collect();
         let ctx = crate::command::CompletionContext {
             channels: &channels,
             dm_users: &dm_users,
+            categories: &categories,
             workspaces: &workspaces,
         };
         crate::command::complete_slash(&lines[0], &ctx)

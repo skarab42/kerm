@@ -277,3 +277,10 @@ pub(crate) enum PaginationState {
     #[default]
     Exhausted,
 }
+
+/// Mutable sidebar target resolved from the currently highlighted sidebar row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum SidebarMuteTarget {
+    Channel { id: Uuid, muted: bool },
+    Category { id: String, muted: bool },
+}

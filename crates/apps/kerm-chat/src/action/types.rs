@@ -84,6 +84,15 @@ pub(crate) enum WorkspaceAction {
         generation: u64,
         status: Option<CustomStatus>,
     },
+    ChannelMuteUpdated {
+        generation: u64,
+        channel_id: Uuid,
+        muted: bool,
+    },
+    CategoryMuteUpdated {
+        generation: u64,
+        category: ChannelCategory,
+    },
     MarkViewedFailed {
         channel_id: Uuid,
         post_id: Uuid,

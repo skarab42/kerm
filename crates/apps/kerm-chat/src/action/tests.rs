@@ -3841,6 +3841,7 @@ fn mouse_command_toggles_sets_autocompletes_and_rejects_invalid_args()
     let ctx = crate::command::CompletionContext {
         channels: &[],
         dm_users: &[],
+        categories: &[],
         workspaces: &[],
     };
     let completions = crate::command::complete_slash("/mouse ", &ctx);
@@ -4071,5 +4072,288 @@ fn uncategorized_dms_with_equal_timestamps_keep_deterministic_order()
             .collect();
         assert_eq!(dm_ids, vec![dm_a.id, dm_z.id]);
     }
+    Ok(())
+}
+
+#[test]
+fn slash_mute_and_unmute_resolve_active_and_named_channels()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, dev_id, _) = seeded_chat_state()?;
+    let me_id = state.me.as_ref().map(|m| m.id).ok_or("missing me")?;
+
+    let fx = type_and_enter(&mut state, "/mute");
+    assert!(fx.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::UpdateChannelMute(p))
+            if p.channel_id == gen_id && p.user_id == me_id && p.muted
+    )));
+
+    let muted_member: kerm_chat_api::models::channel::ChannelMember =
+        serde_json::from_value(serde_json::json!({
+            "channel_id": dev_id,
+            "user_id": me_id,
+            "notify_props": { "mark_unread": "mention" }
+        }))?;
+    state.members.insert(dev_id, muted_member);
+    state.rebuild_sidebar();
+
+    let fx = type_and_enter(&mut state, "/unmute devops");
+    assert!(fx.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::UpdateChannelMute(p))
+            if p.channel_id == dev_id && !p.muted
+    )));
+    Ok(())
+}
+
+#[test]
+fn slash_mute_and_unmute_resolve_category_inherited_mute_and_unknown()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, _, dev_id, _) = seeded_chat_state()?;
+    let me_id = state.me.as_ref().map(|m| m.id).ok_or("missing me")?;
+    let team_id = state
+        .active_server()
+        .map(Server::effective_team_id)
+        .ok_or("missing server")?;
+    state.categories = vec![serde_json::from_value(serde_json::json!({
+        "id": "custom_1", "user_id": me_id, "team_id": team_id, "type": "custom",
+        "display_name": "Projects", "channel_ids": [dev_id], "muted": false, "collapsed": true
+    }))?];
+    state.rebuild_sidebar();
+
+    let fx = type_and_enter(&mut state, "/mute Projects");
+    assert!(fx.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::UpdateCategoryMute(p))
+            if p.team_id == team_id && p.category.id == "custom_1" && p.category.muted && p.category.collapsed
+    )));
+
+    state.categories[0].muted = true;
+    state.rebuild_sidebar();
+    let fx = type_and_enter(&mut state, "/unmute devops");
+    assert!(!fx.iter().any(|e| matches!(e, Effect::Post(_))));
+    assert_eq!(
+        state.banner.as_ref().map(|b| b.kind),
+        Some(BannerKind::Info)
+    );
+
+    let fx = type_and_enter(&mut state, "/mute does-not-exist");
+    assert!(!fx.iter().any(|e| matches!(e, Effect::Post(_))));
+    assert_eq!(
+        state.banner.as_ref().map(|b| b.kind),
+        Some(BannerKind::Error)
+    );
+    Ok(())
+}
+
+#[test]
+fn slash_mute_and_unmute_autocomplete_suggests_channels_and_custom_categories()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, dev_id, _) = seeded_chat_state()?;
+    state.categories = serde_json::from_value(serde_json::json!([
+        {"id": "favs", "type": "favorites", "display_name": "Favorites", "channel_ids": [gen_id]},
+        {"id": "custom_1", "type": "custom", "display_name": "Projects", "channel_ids": [dev_id]}
+    ]))?;
+    state.rebuild_sidebar();
+
+    state.replace_composer_text("/mute ");
+    let all = state.slash_completions();
+    let labels: Vec<&str> = all.iter().map(|c| c.label.as_str()).collect();
+    assert!(labels.contains(&"general"));
+    assert!(labels.contains(&"devops"));
+    assert!(labels.contains(&"Projects"));
+    assert!(!labels.contains(&"Favorites"));
+
+    state.replace_composer_text("/unmute pr");
+    let matched = state.slash_completions();
+    assert_eq!(
+        matched.first().map(|c| c.insert.as_str()),
+        Some("/unmute Projects")
+    );
+    Ok(())
+}
+
+#[test]
+fn sidebar_m_keybinding_toggles_channel_and_custom_category_and_ignores_other_rows()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, dev_id, _) = seeded_chat_state()?;
+    let me_id = state.me.as_ref().map(|m| m.id).ok_or("missing me")?;
+    state.categories = serde_json::from_value(serde_json::json!([
+        {"id": "favs", "type": "favorites", "display_name": "Favorites", "channel_ids": [gen_id]},
+        {"id": "custom_1", "type": "custom", "display_name": "Projects", "channel_ids": [dev_id], "muted": false, "collapsed": false}
+    ]))?;
+    state.rebuild_sidebar();
+    state.focus = FocusPane::Sidebar;
+
+    // Select channel row -> m emits mute
+    let gen_row = state
+        .sidebar_rows
+        .iter()
+        .position(|r| matches!(r, crate::state::SidebarRow::Channel(e) if e.channel.id == gen_id))
+        .ok_or("missing gen row")?;
+    state.selected_row = gen_row;
+    let fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE)),
+    );
+    assert!(fx.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::UpdateChannelMute(p))
+            if p.channel_id == gen_id && p.user_id == me_id && p.muted
+    )));
+
+    // Select custom category header -> m emits category mute
+    let cat_row = state
+        .sidebar_rows
+        .iter()
+        .position(|r| matches!(r, crate::state::SidebarRow::Header(h) if h.id == "cat:custom_1"))
+        .ok_or("missing custom category row")?;
+    state.selected_row = cat_row;
+    let fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE)),
+    );
+    assert!(fx.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::UpdateCategoryMute(p))
+            if p.category.id == "custom_1" && p.category.muted
+    )));
+
+    // Select FAVORITES header -> m is no-op
+    let fav_row = state
+        .sidebar_rows
+        .iter()
+        .position(|r| matches!(r, crate::state::SidebarRow::Header(h) if h.id == "favorites"))
+        .ok_or("missing favorites header")?;
+    state.selected_row = fav_row;
+    let fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE)),
+    );
+    assert_eq!(fx, Vec::new());
+    Ok(())
+}
+
+#[test]
+fn channel_mute_updated_rebuilds_sidebar_and_fences_stale_generation()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kerm_chat_api::models::channel::ChannelMember;
+
+    let (mut state, gen_id, _, _) = seeded_chat_state()?;
+    let active_gen = state.workspace_generation;
+    let apply = |state: &mut AppState, generation: u64, muted: bool| {
+        reduce(
+            state,
+            Action::Workspace(WorkspaceAction::ChannelMuteUpdated {
+                generation,
+                channel_id: gen_id,
+                muted,
+            }),
+        );
+    };
+
+    apply(&mut state, active_gen + 99, true);
+    assert!(
+        !state
+            .members
+            .get(&gen_id)
+            .is_some_and(ChannelMember::is_muted)
+    );
+
+    apply(&mut state, active_gen, true);
+    assert!(
+        state
+            .members
+            .get(&gen_id)
+            .is_some_and(ChannelMember::is_muted)
+    );
+    assert_eq!(state.active_channel_id, Some(gen_id));
+    assert!(
+        state
+            .sidebar_rows
+            .iter()
+            .any(|r| matches!(r, crate::state::SidebarRow::Header(h) if h.id == "muted"))
+    );
+
+    apply(&mut state, active_gen, false);
+    assert!(
+        !state
+            .members
+            .get(&gen_id)
+            .is_some_and(ChannelMember::is_muted)
+    );
+    Ok(())
+}
+
+#[test]
+fn category_mute_updated_rebuilds_sidebar_and_fences_stale_generation()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kerm_chat_api::models::channel::ChannelCategory;
+
+    let (mut state, _, dev_id, _) = seeded_chat_state()?;
+    state.categories = serde_json::from_value(serde_json::json!([
+        {"id": "custom_1", "type": "custom", "display_name": "Projects", "channel_ids": [dev_id], "muted": false, "collapsed": false}
+    ]))?;
+    state.rebuild_sidebar();
+    let active_gen = state.workspace_generation;
+
+    let updated_cat: ChannelCategory = serde_json::from_value(serde_json::json!({
+        "id": "custom_1", "type": "custom", "display_name": "Projects",
+        "channel_ids": [dev_id], "muted": true, "collapsed": false
+    }))?;
+    reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::CategoryMuteUpdated {
+            generation: active_gen + 99,
+            category: updated_cat.clone(),
+        }),
+    );
+    assert!(!state.categories[0].muted);
+
+    reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::CategoryMuteUpdated {
+            generation: active_gen,
+            category: updated_cat,
+        }),
+    );
+    assert!(state.categories[0].muted);
+    assert!(
+        state
+            .channel_entries
+            .iter()
+            .any(|e| e.channel.id == dev_id && e.muted)
+    );
+    Ok(())
+}
+
+#[test]
+fn slash_mute_prefers_exact_unicode_category_over_prefix_matching_channel()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ..) = seeded_chat_state()?;
+    let ch_ops: Channel = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(501),
+        "team_id": Uuid::from_u128(1),
+        "type": "O",
+        "display_name": "Équipe Ops",
+        "name": "équipe-ops"
+    }))?;
+    state.channels.push(ch_ops.clone());
+    state.categories = vec![serde_json::from_value(serde_json::json!({
+        "id": "cat_equipe",
+        "type": "custom",
+        "display_name": "Équipe",
+        "channel_ids": [ch_ops.id],
+        "muted": false,
+        "collapsed": false
+    }))?];
+    state.rebuild_sidebar();
+
+    let fx = type_and_enter(&mut state, "/mute équipe");
+    assert!(fx.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::UpdateCategoryMute(p))
+            if p.category.id == "cat_equipe" && p.category.muted
+    )));
     Ok(())
 }

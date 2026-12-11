@@ -9,6 +9,7 @@ use super::{
     commands::attach_local_path,
     composer_input::handle_composer_key,
     messages_input::handle_messages_key,
+    mute::toggle_selected_sidebar_mute,
     onboarding::handle_onboarding_key,
     overlays::handle_overlay_key,
     thread::handle_thread_messages_key,
@@ -214,6 +215,7 @@ fn handle_sidebar_key(state: &mut AppState, code: KeyCode) -> Vec<Effect> {
         KeyCode::Left | KeyCode::Char('h') => handle_sidebar_fold(state, true),
         KeyCode::Right | KeyCode::Char('l') => handle_sidebar_fold(state, false),
         KeyCode::Char(' ') => toggle_selected_header(state),
+        KeyCode::Char('m') => toggle_selected_sidebar_mute(state),
         KeyCode::Enter => handle_sidebar_enter(state),
         _ => Vec::new(),
     }

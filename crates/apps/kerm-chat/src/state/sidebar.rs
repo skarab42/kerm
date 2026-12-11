@@ -11,11 +11,11 @@ use rust_i18n::t;
 use uuid::Uuid;
 
 use super::{
-    AppState, ChannelEntry, MutedVisibility, SidebarRow,
+    AppState, ChannelEntry, MutedVisibility, SidebarMuteTarget, SidebarRow,
     sidebar_sections::{
-        ChannelSection, SECTION_MUTED, SECTION_UNREAD_THREADS, append_uncategorized_channels,
-        category_section_meta, effective_mention_count, merge_or_push_section,
-        push_channel_section, push_threads_section, sort_standard_sections,
+        CUSTOM_SECTION_PREFIX, ChannelSection, SECTION_MUTED, SECTION_UNREAD_THREADS,
+        append_uncategorized_channels, category_section_meta, effective_mention_count,
+        merge_or_push_section, push_channel_section, push_threads_section, sort_standard_sections,
     },
 };
 
@@ -68,6 +68,29 @@ impl AppState {
         match self.sidebar_rows.get(self.selected_row) {
             Some(SidebarRow::Header(header)) => Some(header.id.as_str()),
             _ => None,
+        }
+    }
+
+    /// Returns the mutable channel or custom category currently highlighted in the sidebar.
+    #[must_use]
+    pub(crate) fn selected_sidebar_mute_target(&self) -> Option<SidebarMuteTarget> {
+        match self.sidebar_rows.get(self.selected_row)? {
+            SidebarRow::Channel(e) => Some(SidebarMuteTarget::Channel {
+                id: e.channel.id,
+                muted: e.muted,
+            }),
+            SidebarRow::Header(h) => {
+                let id = h.id.strip_prefix(CUSTOM_SECTION_PREFIX)?;
+                let cat = self
+                    .categories
+                    .iter()
+                    .find(|c| c.kind == "custom" && c.id == id)?;
+                Some(SidebarMuteTarget::Category {
+                    id: cat.id.clone(),
+                    muted: cat.muted,
+                })
+            }
+            SidebarRow::Thread(_) | SidebarRow::Spacer => None,
         }
     }
 

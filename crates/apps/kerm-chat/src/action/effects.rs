@@ -2,7 +2,10 @@
 
 use kerm_chat_api::{
     BearerToken, PostPageCursor, Subdomain,
-    models::user::{CustomStatus, PresenceState},
+    models::{
+        channel::UpdateChannelCategoryRequest,
+        user::{CustomStatus, PresenceState},
+    },
 };
 use kerm_chat_rt::WorkspaceSubscription;
 use kerm_tui::ThemePreset;
@@ -81,6 +84,25 @@ pub(crate) struct ReactionParams {
     pub(crate) user_id: Uuid,
     pub(crate) post_id: Uuid,
     pub(crate) emoji_name: String,
+}
+
+/// Parameters for updating a channel's mute state via `notify_props.mark_unread`.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct ChannelMuteParams {
+    pub(crate) generation: u64,
+    pub(crate) subdomain: Subdomain,
+    pub(crate) channel_id: Uuid,
+    pub(crate) user_id: Uuid,
+    pub(crate) muted: bool,
+}
+
+/// Parameters for updating a custom sidebar category's mute state.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct CategoryMuteParams {
+    pub(crate) generation: u64,
+    pub(crate) subdomain: Subdomain,
+    pub(crate) team_id: Uuid,
+    pub(crate) category: UpdateChannelCategoryRequest,
 }
 
 /// Parameters for downloading (and optionally opening) a file attachment.
@@ -185,6 +207,8 @@ pub(crate) enum PostEffect {
         channel_id: Uuid,
         post_id: Uuid,
     },
+    UpdateChannelMute(ChannelMuteParams),
+    UpdateCategoryMute(CategoryMuteParams),
 }
 
 /// User presence and custom status mutation effects.
