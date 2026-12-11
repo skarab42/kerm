@@ -2215,7 +2215,7 @@ dependencies = [
 
 [[package]]
 name = "kerm-chat"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "clap",
  "color-eyre",
@@ -2246,7 +2246,7 @@ dependencies = [
 
 [[package]]
 name = "kerm-chat-api"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "kerm-core",
  "reqwest",
@@ -2261,7 +2261,7 @@ dependencies = [
 
 [[package]]
 name = "kerm-chat-rt"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "futures-util",
  "kerm-chat-api",
@@ -2278,7 +2278,7 @@ dependencies = [
 
 [[package]]
 name = "kerm-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "directories",
  "dotenvy",
@@ -2292,7 +2292,7 @@ dependencies = [
 
 [[package]]
 name = "kerm-meet"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "clap",
  "color-eyre",
@@ -2314,7 +2314,7 @@ dependencies = [
 
 [[package]]
 name = "kerm-meet-media"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cpal",
  "fast_image_resize",
@@ -2341,7 +2341,7 @@ dependencies = [
 
 [[package]]
 name = "kerm-meet-rt"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "futures-util",
  "quick-xml",
@@ -2357,7 +2357,7 @@ dependencies = [
 
 [[package]]
 name = "kerm-tui"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.23.1",
  "clap",
