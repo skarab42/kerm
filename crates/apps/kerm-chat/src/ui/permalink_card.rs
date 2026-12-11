@@ -218,19 +218,35 @@ fn build_permalink_footer(
         format_date(embed.post.create_at),
         format_hhmm(embed.post.create_at)
     );
-    let footer = match format_channel_label(
-        embed.channel_display_name.as_deref(),
-        embed.channel_type.as_deref(),
-    ) {
-        Some(channel) => format!("{channel} · {timestamp}"),
-        None => timestamp,
-    };
+    let footer = format_footer_text(
+        format_channel_label(
+            embed.channel_display_name.as_deref(),
+            embed.channel_type.as_deref(),
+        ),
+        &timestamp,
+        card_width,
+    );
     let mut spans = prefix.to_vec();
     spans.push(Span::styled(
-        truncate_to_width(&footer, card_width),
+        footer,
         Style::default().fg(state.theme.text_muted),
     ));
     Line::from(spans)
+}
+
+fn format_footer_text(channel: Option<String>, timestamp: &str, card_width: usize) -> String {
+    let suffix = format!(" · {timestamp}");
+    let suffix_w = Span::raw(&suffix).width();
+    if let Some(channel_label) = channel
+        && card_width > suffix_w + 2
+    {
+        let channel_budget = card_width - suffix_w;
+        return format!(
+            "{}{suffix}",
+            truncate_to_width(&channel_label, channel_budget)
+        );
+    }
+    truncate_to_width(timestamp, card_width)
 }
 
 fn format_channel_label(
@@ -599,5 +615,20 @@ mod tests {
         }))?;
         assert!(!post_has_renderable_extras(&post));
         Ok(())
+    }
+
+    #[test]
+    fn footer_preserves_timestamp_and_ellipsizes_long_channel_on_narrow_width() {
+        let ts = "2026-12-11 14:23";
+        let long_channel =
+            Some("#very-long-production-deployment-notifications-channel".to_owned());
+
+        let narrow = super::format_footer_text(long_channel.clone(), ts, 36);
+        assert!(narrow.ends_with(&format!(" · {ts}")));
+        assert!(narrow.contains('…'));
+        assert!(ratatui::text::Span::raw(&narrow).width() <= 36);
+
+        let ultra_narrow = super::format_footer_text(long_channel, ts, 18);
+        assert_eq!(ultra_narrow, ts);
     }
 }
