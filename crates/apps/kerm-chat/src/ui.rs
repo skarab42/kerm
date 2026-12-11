@@ -18,7 +18,6 @@ mod status_picker;
 mod stream;
 #[cfg(test)]
 mod tests;
-mod text_wrap;
 mod theme_picker;
 mod thread;
 mod thread_chrome;

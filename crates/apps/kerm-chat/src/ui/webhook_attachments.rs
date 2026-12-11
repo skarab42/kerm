@@ -1,16 +1,13 @@
 //! Mattermost/Slack-style webhook attachment card rendering (`Post.props["attachments"]`).
 
 use kerm_chat_api::models::post::{AttachmentField, MessageAttachment};
-use kerm_tui::Theme;
+use kerm_tui::{Theme, wrap_styled_spans};
 use ratatui::{
     style::{Color, Modifier, Style},
     text::{Line, Span},
 };
 
-use super::{
-    message_item::{Gutter, append_prefixed_markdown},
-    text_wrap::wrap_styled_spans,
-};
+use super::message_item::{Gutter, append_prefixed_markdown};
 use crate::{
     attachments::attachment_image_url,
     format::{pad_inline_emojis, replace_shortcodes, sanitize_terminal_text},

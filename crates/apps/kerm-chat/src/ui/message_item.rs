@@ -1,16 +1,14 @@
 //! Single-post block rendering (author header, `(edited)`, Markdown body, attachments, reactions).
 
 use kerm_chat_api::models::post::Post;
+use kerm_tui::wrap_styled_spans;
 use ratatui::{
     style::{Color, Modifier, Style},
     text::{Line, Span},
 };
 use rust_i18n::t;
 
-use super::{
-    message_attachments::{append_attachments, append_reactions},
-    text_wrap::wrap_styled_spans,
-};
+use super::message_attachments::{append_attachments, append_reactions};
 use crate::{
     format::{
         format_hhmm, pad_inline_emojis, replace_shortcodes, sanitize_multiline_text,

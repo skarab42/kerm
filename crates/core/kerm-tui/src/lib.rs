@@ -11,6 +11,7 @@ pub mod i18n;
 pub mod logging;
 pub mod terminal;
 pub mod text;
+pub mod text_wrap;
 pub mod theme;
 
 pub use cli::{CommonCliArgs, UiPreferences};
@@ -76,4 +77,5 @@ pub use text::{
     format_date, format_hhmm, init_local_offset, sanitize_multiline_text, sanitize_terminal_text,
     shorten_path_display, truncate_to_width,
 };
+pub use text_wrap::wrap_styled_spans;
 pub use theme::{Theme, ThemePreset};
