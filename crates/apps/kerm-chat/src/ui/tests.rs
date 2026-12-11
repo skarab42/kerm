@@ -217,6 +217,10 @@ fn help_modal_fits_all_commands_on_80x24_in_en_and_fr() -> Result<(), Box<dyn st
         let _guard = crate::i18n::TestLocaleGuard::set(locale);
         let out = render_to_string(&state, 80, 24)?;
         assert!(
+            out.contains("/mute | /unmute"),
+            "missing /mute | /unmute in locale {locale}"
+        );
+        assert!(
             out.contains("/help | /?"),
             "missing /help in locale {locale}"
         );
@@ -1777,6 +1781,55 @@ fn custom_categories_and_muted_section_render_cleanly_on_80x24()
     assert!(
         alerts_line.contains("@1"),
         "muted channel must keep @1:\n{alerts_line}"
+    );
+    Ok(())
+}
+
+#[test]
+fn sidebar_help_bar_shows_dynamic_mute_and_unmute_hints() -> Result<(), Box<dyn std::error::Error>>
+{
+    let _guard = crate::i18n::TestLocaleGuard::set("en");
+    let mut state = setup_custom_and_muted_sidebar()?;
+    state.focus = FocusPane::Sidebar;
+
+    // Unmuted custom category header -> [m] Mute
+    let cat_row = state
+        .sidebar_rows
+        .iter()
+        .position(|r| matches!(r, crate::state::SidebarRow::Header(h) if h.id == "cat:cat-proj"))
+        .ok_or("missing custom category header")?;
+    state.selected_row = cat_row;
+    let out = render_to_string(&state, 100, 24)?;
+    assert!(
+        out.contains("m Mute"),
+        "expected 'm Mute' on unmuted custom category:\n{out}"
+    );
+
+    // Expand MUTED and select muted channel -> m Unmute
+    let _ = state.toggle_sidebar_section("muted");
+    let muted_ch_row = state
+        .sidebar_rows
+        .iter()
+        .position(|r| matches!(r, crate::state::SidebarRow::Channel(e) if e.muted))
+        .ok_or("missing muted channel row")?;
+    state.selected_row = muted_ch_row;
+    let out = render_to_string(&state, 100, 24)?;
+    assert!(
+        out.contains("m Unmute"),
+        "expected 'm Unmute' on muted channel:\n{out}"
+    );
+
+    // MUTED section header is not mutable -> no mute/unmute hint
+    let muted_header_row = state
+        .sidebar_rows
+        .iter()
+        .position(|r| matches!(r, crate::state::SidebarRow::Header(h) if h.id == "muted"))
+        .ok_or("missing muted header")?;
+    state.selected_row = muted_header_row;
+    let out = render_to_string(&state, 100, 24)?;
+    assert!(
+        !out.contains("m Mute") && !out.contains("m Unmute"),
+        "MUTED header must not show mute hint:\n{out}"
     );
     Ok(())
 }

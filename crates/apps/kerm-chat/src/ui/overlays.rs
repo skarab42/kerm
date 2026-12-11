@@ -157,10 +157,9 @@ fn render_help_modal(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
 fn help_keybinding_rows() -> Vec<(String, String)> {
     [
         ("Ctrl+K · Alt+↑/↓", t!("help_modal.key_switcher")),
-        ("Tab · h/l", t!("help_modal.key_focus")),
-        ("Shift+↵ / Ctrl+J", t!("help_modal.key_newline")),
+        ("Tab · h/l · m", t!("help_modal.key_focus")),
         ("↵/t · e/d/r/y/g", t!("help_modal.key_messages")),
-        ("Esc / Ctrl+C", t!("help_modal.key_esc")),
+        ("Shift+↵ · Esc · ^C", t!("help_modal.key_esc")),
     ]
     .into_iter()
     .map(|(k, v)| (k.to_owned(), v.into_owned()))
@@ -171,13 +170,19 @@ fn help_command_rows() -> Vec<(String, String)> {
     let available = ThemePreset::available_names();
     COMMAND_SPECS
         .iter()
+        .filter(|spec| spec.name != "unmute")
         .map(|spec| {
-            let desc = if spec.name == "theme" {
-                t!(spec.description_key, available = available.as_str())
+            let (usage, desc) = if spec.name == "mute" {
+                ("/mute | /unmute", t!(spec.description_key))
+            } else if spec.name == "theme" {
+                (
+                    spec.usage,
+                    t!(spec.description_key, available = available.as_str()),
+                )
             } else {
-                t!(spec.description_key)
+                (spec.usage, t!(spec.description_key))
             };
-            (spec.usage.to_owned(), desc.into_owned())
+            (usage.to_owned(), desc.into_owned())
         })
         .collect()
 }

@@ -1,5 +1,6 @@
 //! Async HTTP client for Infomaniak kChat v4 REST and `/broadcasting/auth` endpoints.
 
+mod channels;
 mod endpoints;
 mod files;
 mod status;

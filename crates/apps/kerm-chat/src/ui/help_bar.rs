@@ -5,7 +5,7 @@ use kerm_tui::{build_responsive_help_bar, modal_footer_esc_rect};
 use ratatui::{Frame, layout::Rect, widgets::Paragraph};
 use rust_i18n::t;
 
-use crate::state::{AppState, FocusPane};
+use crate::state::{AppState, FocusPane, SidebarMuteTarget};
 
 const HELP_DROP_PRIORITY: &[&str] = &["Tab", "Ctrl+C", "Ctrl+K"];
 
@@ -31,7 +31,7 @@ fn pane_help_entries(state: &AppState) -> Vec<(&'static str, String)> {
     let selected_post = selected_post_for_help(state);
     let pairs: Vec<(&'static str, &'static str)> = match state.focus {
         FocusPane::Composer => vec![("↵", "help.send"), ("Shift+↵", "help.newline")],
-        FocusPane::Sidebar => vec![("↑/↓", "help.nav"), ("↵", "help.open")],
+        FocusPane::Sidebar => sidebar_help_entries(state),
         FocusPane::Messages if selected_post.is_some() => {
             let mut items = vec![
                 ("↵", "help.thread"),
@@ -74,6 +74,23 @@ fn pane_help_entries(state: &AppState) -> Vec<(&'static str, String)> {
         .into_iter()
         .map(|(key, i18n_key)| (key, t!(i18n_key).into_owned()))
         .collect()
+}
+
+fn sidebar_help_entries(state: &AppState) -> Vec<(&'static str, &'static str)> {
+    let mut items = vec![("↑/↓", "help.nav"), ("↵", "help.open")];
+    if let Some(muted) = selected_sidebar_mute_state(state) {
+        items.push(("m", if muted { "help.unmute" } else { "help.mute" }));
+    }
+    items
+}
+
+fn selected_sidebar_mute_state(state: &AppState) -> Option<bool> {
+    state
+        .selected_sidebar_mute_target()
+        .map(|target| match target {
+            SidebarMuteTarget::Channel { muted, .. }
+            | SidebarMuteTarget::Category { muted, .. } => muted,
+        })
 }
 
 fn selected_post_for_help(state: &AppState) -> Option<&kerm_chat_api::models::post::Post> {

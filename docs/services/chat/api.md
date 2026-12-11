@@ -98,6 +98,8 @@ Authorization: Bearer <KERM_API_TOKEN>
 | Update own status | `PUT /api/v4/users/me/status` | `{ user_id, status: "online"\|"away"\|"dnd"\|"offline" }` → returns `UserStatus` | M4 |
 | Set custom status | `PUT /api/v4/users/me/status/custom` | `{ emoji, text, duration?, expires_at? }` → `{ status: "OK" }` | M4 |
 | Clear custom status | `DELETE /api/v4/users/me/status/custom` | Returns `{ status: "OK" }` | M4 |
+| Update channel notify props | `PUT /api/v4/channels/:channelId/members/:userId/notify_props` | `{ channel_id, user_id, mark_unread: "mention"\|"all" }` (toggle per-channel mute) | M4 |
+| Update sidebar category | `PUT /api/v4/users/me/teams/:teamId/channels/categories/:categoryId` | `{ id, user_id, team_id, type, display_name, collapsed, muted, channel_ids }` → returns updated `ChannelCategory` (Laravel requires both `collapsed` and `muted`) | M4 |
 
 ---
 

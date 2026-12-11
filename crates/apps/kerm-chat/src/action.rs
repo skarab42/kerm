@@ -8,6 +8,7 @@ mod jump;
 mod media;
 mod messages_input;
 mod mouse;
+mod mute;
 mod onboarding;
 mod overlays;
 mod reactions;
@@ -23,9 +24,10 @@ mod workspace;
 
 pub(crate) use self::{
     effects::{
-        DownloadAttachmentParams, Effect, MarkThreadReadParams, MediaEffect, NewerPostsParams,
-        OlderPostsParams, PostEffect, PostLoadParams, QueryEffect, ReactionParams, SessionEffect,
-        StatusEffect, ThreadLoadParams, ThreadReplyParams,
+        CategoryMuteParams, ChannelMuteParams, DownloadAttachmentParams, Effect,
+        MarkThreadReadParams, MediaEffect, NewerPostsParams, OlderPostsParams, PostEffect,
+        PostLoadParams, QueryEffect, ReactionParams, SessionEffect, StatusEffect, ThreadLoadParams,
+        ThreadReplyParams,
     },
     types::{
         Action, ClipboardTarget, MediaAction, PostAction, ThreadAction, WorkspaceAction,
@@ -87,6 +89,15 @@ fn reduce_workspace(state: &mut AppState, action: WorkspaceAction) -> Vec<Effect
         WorkspaceAction::CustomStatusUpdated { generation, status } => {
             workspace::apply_custom_status_updated(state, generation, status)
         }
+        WorkspaceAction::ChannelMuteUpdated {
+            generation,
+            channel_id,
+            muted,
+        } => mute::apply_channel_mute_updated(state, generation, channel_id, muted),
+        WorkspaceAction::CategoryMuteUpdated {
+            generation,
+            category,
+        } => mute::apply_category_mute_updated(state, generation, category),
         WorkspaceAction::MarkViewedFailed {
             channel_id,
             post_id,

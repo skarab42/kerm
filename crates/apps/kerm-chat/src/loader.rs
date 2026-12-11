@@ -1,5 +1,6 @@
 //! Asynchronous kChat API data loaders for M3.1 read-only view.
 
+mod channels;
 mod files;
 mod posts;
 mod status;
@@ -22,6 +23,7 @@ use tracing::{error, info};
 use uuid::Uuid;
 
 pub(crate) use self::{
+    channels::{update_category_mute, update_channel_mute},
     files::{
         SendAttachmentsParams, download_file, download_file_prefix, send_post_with_attachments,
     },

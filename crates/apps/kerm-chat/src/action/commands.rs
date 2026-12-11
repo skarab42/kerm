@@ -7,6 +7,7 @@ use rust_i18n::t;
 use super::{
     ClipboardTarget, Effect, MediaEffect, PostEffect, SessionEffect,
     messages_input::jump_to_live_bottom,
+    mute::cmd_mute,
     status_cmd::{cmd_mouse, cmd_status, cmd_theme},
     workspace::open_channel_by_id,
 };
@@ -128,6 +129,8 @@ fn execute_slash_command(state: &mut AppState, cmd: SlashCommand) -> Vec<Effect>
         SlashCommand::Join(arg) => cmd_join(state, arg),
         SlashCommand::Msg { target, text } => cmd_msg(state, target, text),
         SlashCommand::Me(arg) => cmd_me(state, arg),
+        SlashCommand::Mute(arg) => cmd_mute(state, arg, true),
+        SlashCommand::Unmute(arg) => cmd_mute(state, arg, false),
         SlashCommand::Attach(arg) => cmd_attach(state, arg),
         SlashCommand::Workspace(arg) => cmd_workspace(state, arg),
         SlashCommand::Theme(arg) => cmd_theme(state, arg),

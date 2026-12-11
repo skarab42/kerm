@@ -821,3 +821,123 @@ async fn get_and_update_my_status_encode_expected_requests()
     assert!(req.body.contains(r#""status":"dnd""#));
     Ok(())
 }
+
+#[tokio::test]
+async fn update_channel_notify_props_sends_put_with_mark_unread()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kerm_chat_api::{ChannelMarkUnread, models::channel::UpdateChannelNotifyPropsRequest};
+
+    let sub = Subdomain::parse("acme")?;
+    let ch_id = Uuid::from_u128(101);
+    let user_id = Uuid::from_u128(202);
+
+    for (mark_unread, expected) in [
+        (ChannelMarkUnread::Mention, r#""mark_unread":"mention""#),
+        (ChannelMarkUnread::All, r#""mark_unread":"all""#),
+    ] {
+        let (url, rx) = spawn_single_response_server(json_ok_response(r#"{"status":"OK"}"#))?;
+        make_client(url)?
+            .update_channel_notify_props(
+                &sub,
+                &UpdateChannelNotifyPropsRequest {
+                    channel_id: ch_id,
+                    user_id,
+                    mark_unread,
+                },
+            )
+            .await?;
+
+        let req = rx.recv()?;
+        assert_eq!(
+            req.request_line,
+            format!("PUT /api/v4/channels/{ch_id}/members/{user_id}/notify_props HTTP/1.1")
+        );
+        assert!(req.body.contains(&ch_id.to_string()));
+        assert!(req.body.contains(&user_id.to_string()));
+        assert!(req.body.contains(expected));
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn update_channel_category_sends_put_with_collapsed_and_muted_and_validates_id()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kerm_chat_api::models::channel::UpdateChannelCategoryRequest;
+
+    let sub = Subdomain::parse("acme")?;
+    let team_id = Uuid::from_u128(301);
+    let user_id = Uuid::from_u128(302);
+    let ch_id = Uuid::from_u128(303);
+
+    let resp_body = format!(
+        r#"{{"id":"custom_42","user_id":"{user_id}","team_id":"{team_id}","type":"custom","display_name":"Projects","collapsed":false,"muted":true,"channel_ids":["{ch_id}"]}}"#
+    );
+    let (url, rx) = spawn_single_response_server(json_ok_response(&resp_body))?;
+    let body = UpdateChannelCategoryRequest {
+        id: "custom_42".to_owned(),
+        user_id,
+        team_id,
+        kind: "custom".to_owned(),
+        display_name: "Projects".to_owned(),
+        collapsed: false,
+        muted: true,
+        channel_ids: vec![ch_id],
+    };
+    let updated = make_client(url)?
+        .update_channel_category(&sub, team_id, &body)
+        .await?;
+    assert_eq!(updated.id, "custom_42");
+    assert_eq!(updated.user_id, Some(user_id));
+    assert_eq!(updated.team_id, Some(team_id));
+    assert!(updated.muted);
+    assert!(!updated.collapsed);
+
+    let req = rx.recv()?;
+    assert_eq!(
+        req.request_line,
+        format!("PUT /api/v4/users/me/teams/{team_id}/channels/categories/custom_42 HTTP/1.1")
+    );
+    assert!(req.body.contains(r#""type":"custom""#));
+    assert!(req.body.contains(r#""collapsed":false"#));
+    assert!(req.body.contains(r#""muted":true"#));
+    assert!(req.body.contains(&ch_id.to_string()));
+    Ok(())
+}
+
+#[tokio::test]
+async fn update_channel_category_rejects_unsafe_category_ids()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kerm_chat_api::models::channel::UpdateChannelCategoryRequest;
+
+    let sub = Subdomain::parse("acme")?;
+    let team_id = Uuid::from_u128(301);
+    let client = make_client(Url::parse("http://127.0.0.1:9")?)?;
+    let template = UpdateChannelCategoryRequest {
+        id: String::new(),
+        user_id: Uuid::from_u128(302),
+        team_id,
+        kind: "custom".to_owned(),
+        display_name: "Projects".to_owned(),
+        collapsed: false,
+        muted: true,
+        channel_ids: Vec::new(),
+    };
+    for bad_id in ["", "   ", "..", "a/b", "a\\b", "a?x=1", "a#frag"] {
+        let mut invalid = template.clone();
+        invalid.id = bad_id.to_owned();
+        let err = client
+            .update_channel_category(&sub, team_id, &invalid)
+            .await;
+        assert!(
+            matches!(
+                err,
+                Err(ApiError::InvalidInput {
+                    field: "category_id",
+                    ..
+                })
+            ),
+            "expected InvalidInput for category id {bad_id:?}, got {err:?}"
+        );
+    }
+    Ok(())
+}

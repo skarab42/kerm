@@ -8,10 +8,12 @@ use uuid::Uuid;
 
 use super::RuntimeContext;
 use crate::{
-    action::{Action, PostAction, ReactionParams, WorkspaceAction},
+    action::{
+        Action, CategoryMuteParams, ChannelMuteParams, PostAction, ReactionParams, WorkspaceAction,
+    },
     loader::{
         add_reaction, clear_my_custom_status, delete_post, edit_post, remove_reaction,
-        set_my_custom_status, update_my_status,
+        set_my_custom_status, update_category_mute, update_channel_mute, update_my_status,
     },
 };
 
@@ -145,5 +147,40 @@ pub(super) fn spawn_remove_reaction(ctx: &RuntimeContext, params: ReactionParams
                 emoji_name,
             })
         },
+    );
+}
+
+pub(super) fn spawn_update_channel_mute(ctx: &RuntimeContext, params: ChannelMuteParams) {
+    let (generation, channel_id, muted) = (params.generation, params.channel_id, params.muted);
+    let event = WorkspaceAction::ChannelMuteUpdated {
+        generation,
+        channel_id,
+        muted,
+    };
+    ctx.spawn_api_result(
+        generation,
+        None,
+        move |api| async move {
+            update_channel_mute(&api, &params.subdomain, channel_id, params.user_id, muted).await
+        },
+        move |()| Action::Workspace(event),
+    );
+}
+
+pub(super) fn spawn_update_category_mute(ctx: &RuntimeContext, params: CategoryMuteParams) {
+    let generation = params.generation;
+    ctx.spawn_api_result(
+        generation,
+        None,
+        move |api| async move {
+            let category =
+                update_category_mute(&api, &params.subdomain, params.team_id, &params.category)
+                    .await?;
+            Ok(WorkspaceAction::CategoryMuteUpdated {
+                generation,
+                category,
+            })
+        },
+        Action::Workspace,
     );
 }

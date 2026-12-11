@@ -65,6 +65,8 @@ Typed directly in the bottom composer:
 | `/join <channel>` | Switch to a channel by name (fuzzy/prefix match within current workspace). |
 | `/msg <user> [text]` | Open an existing DM with `<user>` (and optionally send `[text]` immediately). |
 | `/me <action>` | Send an IRC-style action message (`_<action>_`). |
+| `/mute [target]` | Mute the active channel (no argument), a named channel/DM, or a custom sidebar category. |
+| `/unmute [target]` | Unmute the active channel (no argument), a named channel/DM, or a custom sidebar category. |
 | `/attach <path\|clipboard>` | Alias `/upload`. Queue a local file or OS clipboard PNG image on the composer (drag & drop onto the terminal also attaches automatically). |
 | `/ws [name]` | Open the interactive workspace picker or switch directly to workspace `<name>` (persisted to `config.toml`). |
 | `/status [online\|away\|dnd\|offline\|:emoji: text\|custom text\|clear]` | Open the interactive status picker (with `[x]` to clear custom status), set presence, or set/clear a custom emoji + text status. |
@@ -90,6 +92,7 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
 | Sidebar | `Enter` / Left-click | Collapse/expand a section header, open a channel/DM, or open an unread thread |
 | Sidebar | `Space` | Collapse/expand a section header |
 | Sidebar | `Left`/`h` or `Right`/`l` | Collapse/expand section header, jump to parent header (`h`), or jump to Messages (`l`) |
+| Sidebar | `m` | Toggle mute state on the selected channel, DM, or custom category header |
 | Messages | `Up`/`Down` or `j`/`k`, Left-click | Select previous / next message (auto-scrolls to keep selection visible) |
 | Messages | `PageUp`/`PageDown` | Scroll by full viewport page (auto-prefetches older posts via `before` near top, or newer posts via `after` when detached) |
 | Messages | Mouse wheel | Scroll history line-by-line (3 lines per notch) |
