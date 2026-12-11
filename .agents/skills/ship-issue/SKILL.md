@@ -28,11 +28,23 @@ End-to-end delivery workflow for `kerm`. Strictly obeys `AGENTS.md` and composes
 
 ---
 
-## Entry Flow Selection
+## Entry Flow Selection & Issue Lifecycle
+
+When invoked without an issue number, list open GitHub issues sorted by priority (`priority:p0` → `p1` → `p2` → `p3`) showing their `area:*` and `status:*` labels so any contributor or agent can pick the highest-value item immediately.
 
 - **Flow 1 — External Issue Triage:** Unvetted issue opened by an external user or colleague.
 - **Flow 2 — Bug Fix:** Reproducible defect (internal or triaged external issue).
 - **Flow 3 — Feature / Roadmap Delivery:** New capability, UX change, or architectural evolution.
+
+### Orthogonal Label Taxonomy & Automatic Transitions
+GitHub Issues are the single source of truth for the backlog (`docs/roadmap.md` stays high-level). Keep labels aligned across three axes:
+- **Area:** `area:chat`, `area:meet`, `area:platform`, `area:infra`
+- **Priority:** `priority:p0` (critical), `priority:p1` (next/quick win), `priority:p2` (active backlog), `priority:p3` (exploratory)
+- **Status:** `status:triage` → `status:ready` → `status:in-progress` (or `status:blocked`)
+- **Automatic transitions:**
+  - When creating `fix/<N>-...` or `feat/<N>-...`: `gh issue edit <N> --add-label status:in-progress --remove-label status:ready --remove-label status:triage`.
+  - When blocked on a decision or dependency: add `status:blocked`.
+  - When the PR closes `#<N>`: `.github/workflows/issue-status.yml` strips all `status:*` labels automatically.
 
 ---
 
@@ -41,15 +53,19 @@ End-to-end delivery workflow for `kerm`. Strictly obeys `AGENTS.md` and composes
 Never jump straight into code on an unvetted external issue.
 
 1. Read the full issue and comments (e.g., via `gh issue view <N> --comments` or your harness's GitHub integration), relevant source files, and `docs/roadmap.md`.
-2. Challenge objectively: usage question or already supported? Missing repro/version/OS/terminal? Overlaps roadmap or another issue? Out of scope / no-go? Or valid for Flow 2 / Flow 3?
-3. **Human Gate:** Present the factual assessment, recommended verdict/labels, and a concise drafted GitHub reply (if warranted). Wait for the user's decision before commenting, closing, or starting work.
+2. Challenge objectively: usage question or already supported? Missing repro/version/OS/terminal? Overlaps an existing issue? Out of scope / no-go? Or valid for Flow 2 / Flow 3?
+3. **Standardize user issues:** If the user did not follow the repo's issue format (e.g. non-English or vague title, missing structured problem/repro/acceptance summary, missing labels), prepare:
+   - A normalized, clear English title (preserving the user's intent).
+   - Orthogonal labels (`bug`/`enhancement`, `area:*`, `priority:*`, `status:ready` or `status:triage`, plus `good first issue` when appropriate).
+   - A concise structured triage/spec comment (never silently overwrite or erase the author's original message).
+4. **Human Gate:** Present the factual assessment, proposed normalized title/labels, and drafted GitHub reply/triage comment (if warranted). Wait for the user's decision before editing the issue, commenting, closing, or starting work.
 
 ---
 
 ## Flow 2 — Bug Fix
 
 1. **Scope Escalation Check:** If fixing the bug introduces a new UI/UX component, a new wire/domain model, or spans multiple workspace layers (`core`/`services`/`apps`), run **Flow 3 Phase 1** (mini-Spec + Pre-shot reuse/layering + `tui-design` if UI + Human Gate) before Step 3 (still keeping the Red test in Step 2).
-2. **Branch & Reproduce First (Red):** Create `fix/<N>-<short-slug>` from an up-to-date `main`. Delegate to an Implementer subagent to add the smallest discriminating regression test at the real boundary and confirm it **fails** before any production edit.
+2. **Branch & Reproduce First (Red):** Create `fix/<N>-<short-slug>` from an up-to-date `main` and mark `#<N>` as `status:in-progress` (removing `status:ready`/`status:triage`). Delegate to an Implementer subagent to add the smallest discriminating regression test at the real boundary and confirm it **fails** before any production edit.
 3. **Fix Cleanly (Green):** Implementer fixes the root cause (respecting `AGENTS.md` reuse, layering, and file/function guardrails) and passes all automated gates (`prek run --all-files`, `cargo test --workspace --locked`, `cargo deny check`).
 4. **Independent Audit Loop:** Spawn an unprimed Independent Auditor (Hard Rules #3–#5) and loop with Implementer + fresh Auditor until `VERDICT: APPROVED`.
 5. **Finalize:** Run Synchronization & Delivery below.
@@ -71,7 +87,7 @@ Never jump straight into code on an unvetted external issue.
 4. **Persist Spec, Issue & Branch:**
    - Persist the approved spec in the **GitHub Issue** (body or structured comment—never in a `docs/specs/` folder in Git). Open an issue first if starting from the roadmap.
    - **ADRs (strictly forward-only, rare):** Never write retroactive ADRs. Only add a short `docs/adr/NNNN-short-slug.md` (~25 lines: `Status`, `Context`, `Decision`, `Alternatives rejected`, `Consequences`) when a **new** decision is (1) cross-cutting or costly to reverse, (2) had at least two credible alternatives, and (3) will matter in 6 months. Maintain `docs/adr/README.md` as a 1-line-per-ADR index separating `Accepted` from `Superseded`. To replace a prior ADR, create the new ADR (`Supersedes: NNNN`) and update **only** the old ADR's `Status` line to `Superseded by [NNNN](...)`.
-   - Create `feat/<N>-<short-slug>` from an up-to-date `main`.
+   - Create `feat/<N>-<short-slug>` from an up-to-date `main` and mark `#<N>` as `status:in-progress` (removing `status:ready`/`status:triage`).
 
 ### Phase 2 — Clean Implementation ("Make it work")
 
