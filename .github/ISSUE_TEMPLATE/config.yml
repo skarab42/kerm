@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Roadmap & Planned Work
+    url: https://github.com/skarab42/kerm/blob/main/docs/roadmap.md
+    about: Check current status and upcoming milestones for kerm-chat, kerm-meet, and shared platform.

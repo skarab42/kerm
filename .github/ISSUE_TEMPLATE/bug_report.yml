@@ -1,0 +1,76 @@
+name: Bug Report
+description: Report a bug in kerm-chat, kerm-meet, or shared crates
+title: "[bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Please **never paste API tokens** (`KERM_API_TOKEN`, `IK_API_TOKEN`) or private auth headers in issues or logs.
+
+  - type: dropdown
+    id: app
+    attributes:
+      label: Affected component
+      options:
+        - kerm-chat
+        - kerm-meet
+        - kerm-core / kerm-tui
+        - Packaging / Nix / Releases
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: Output of `kerm-chat --version` / `kerm-meet --version`, release tag (e.g. `v0.1.0`), or git commit SHA.
+      placeholder: v0.1.0
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - Linux
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+        - Windows
+    validations:
+      required: true
+
+  - type: input
+    id: terminal
+    attributes:
+      label: Terminal emulator & multiplexer
+      description: e.g. Ghostty 1.1, Kitty, WezTerm, Windows Terminal, iTerm2, tmux, SSH
+      placeholder: Ghostty / Windows Terminal
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Run `kerm-chat` / `kerm-meet ...`
+        2. Press ...
+        3. Observe ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs. actual behavior
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs (optional, redacted)
+      description: Paste relevant lines from the kerm log file (redact any tokens, personal IDs, or private URLs).
+      render: text
