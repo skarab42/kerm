@@ -1,10 +1,11 @@
 //! `/status` slash command execution and presence / custom-status effect builders.
 
 use kerm_chat_api::models::user::{CustomStatus, PresenceState};
+use kerm_tui::ThemePreset;
 use rust_i18n::t;
 
-use super::{Effect, StatusEffect};
-use crate::state::{AppState, Overlay, StatusPickerState};
+use super::{Effect, SessionEffect, StatusEffect};
+use crate::state::{AppState, Overlay, StatusPickerState, ThemePickerState};
 
 pub(super) fn cmd_status(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {
     let Some(raw) = arg else {
@@ -90,4 +91,26 @@ pub(super) fn emit_status_update(state: &AppState, status: PresenceState) -> Vec
         user_id: me.id,
         status,
     })]
+}
+
+pub(super) fn cmd_theme(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {
+    let Some(name) = arg else {
+        state.open_overlay(Overlay::ThemePicker(ThemePickerState::open(
+            state.theme_preset,
+        )));
+        return Vec::new();
+    };
+    let avail = ThemePreset::available_names();
+    let Some(preset) = ThemePreset::parse_name(&name) else {
+        let msg = t!(
+            "cmd.theme_unknown",
+            theme = name.as_str(),
+            available = avail.as_str()
+        );
+        state.set_error(msg.into_owned());
+        return Vec::new();
+    };
+    state.apply_theme(preset);
+    state.set_info(t!("cmd.theme_switched", theme = preset.as_str()).into_owned());
+    vec![Effect::Session(SessionEffect::SaveTheme(preset))]
 }

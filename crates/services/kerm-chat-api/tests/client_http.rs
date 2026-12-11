@@ -12,7 +12,7 @@ use std::{
 };
 
 use kerm_chat_api::{
-    ApiError, BearerToken, ChannelPostsQuery, ChatClient, HostResolver, Subdomain,
+    ApiError, BearerToken, ChannelPostsQuery, ChatClient, HostResolver, PostPageCursor, Subdomain,
     models::post::CreatePostRequest,
 };
 use url::Url;
@@ -257,7 +257,7 @@ async fn validates_inputs_and_short_circuits_empty_batch_queries()
     ));
 
     let bad_query = ChannelPostsQuery {
-        before: None,
+        cursor: PostPageCursor::Latest,
         per_page: Some(0),
     };
     assert!(matches!(
@@ -340,7 +340,7 @@ async fn list_channel_posts_and_batch_user_endpoints_encode_queries_and_bodies()
         r#"{"order":[],"posts":{},"next_post_id":"","prev_post_id":"","has_next":false}"#,
     ))?;
     let query = ChannelPostsQuery {
-        before: Some(before_id),
+        cursor: PostPageCursor::Before(before_id),
         per_page: Some(50),
     };
     let list = make_client(url)?
@@ -373,6 +373,48 @@ async fn list_channel_posts_and_batch_user_endpoints_encode_queries_and_bodies()
     let req = rx.recv()?;
     assert_eq!(req.request_line, "POST /api/v4/users/status/ids HTTP/1.1");
     assert_eq!(req.body, format!(r#"["{user_id}"]"#));
+    Ok(())
+}
+
+#[tokio::test]
+async fn list_channel_posts_encodes_all_post_page_cursor_variants()
+-> Result<(), Box<dyn std::error::Error>> {
+    let sub = Subdomain::parse("acme")?;
+    let channel_id = Uuid::from_u128(1);
+    let before_id = Uuid::from_u128(2);
+    let after_id = Uuid::from_u128(4);
+    let around_id = Uuid::from_u128(5);
+
+    for (cursor, expected_query) in [
+        (PostPageCursor::Latest, "per_page=50".to_owned()),
+        (
+            PostPageCursor::Before(before_id),
+            format!("before={before_id}&per_page=50"),
+        ),
+        (
+            PostPageCursor::After(after_id),
+            format!("after={after_id}&per_page=50"),
+        ),
+        (
+            PostPageCursor::Around(around_id),
+            format!("around={around_id}&per_page=50"),
+        ),
+    ] {
+        let (url, rx) = spawn_single_response_server(json_ok_response(
+            r#"{"order":[],"posts":{},"next_post_id":"","prev_post_id":"","has_next":false}"#,
+        ))?;
+        let query = ChannelPostsQuery {
+            cursor,
+            per_page: Some(50),
+        };
+        let _ = make_client(url)?
+            .list_channel_posts(&sub, channel_id, &query)
+            .await?;
+        assert_eq!(
+            rx.recv()?.request_line,
+            format!("GET /api/v4/channels/{channel_id}/posts?{expected_query} HTTP/1.1")
+        );
+    }
     Ok(())
 }
 

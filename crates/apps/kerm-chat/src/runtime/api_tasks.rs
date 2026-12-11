@@ -2,7 +2,7 @@
 
 use std::{collections::HashSet, sync::Arc};
 
-use kerm_chat_api::{ChatClient, Subdomain};
+use kerm_chat_api::{ChatClient, PostPageCursor, Subdomain};
 use uuid::Uuid;
 
 use super::{
@@ -10,7 +10,7 @@ use super::{
     unauthorized_action,
 };
 use crate::{
-    action::{Action, OlderPostsParams, PostAction, PostLoadParams, WorkspaceAction},
+    action::{Action, PostAction, PostLoadParams, WorkspaceAction},
     loader::{
         load_channel_posts, mark_channel_viewed, refresh_channels, refresh_statuses, send_post,
     },
@@ -66,13 +66,23 @@ async fn fetch_channel_posts_action(
     known_users: &HashSet<Uuid>,
     env_display: &str,
 ) -> Action {
-    match load_channel_posts(api, &params.subdomain, params.channel_id, None, known_users).await {
+    let is_around = matches!(params.cursor, PostPageCursor::Around(_));
+    match load_channel_posts(
+        api,
+        &params.subdomain,
+        params.channel_id,
+        params.cursor,
+        known_users,
+    )
+    .await
+    {
         Ok((posts, users)) => Action::Post(PostAction::ChannelLoaded {
             channel_id: params.channel_id,
             request_id: params.request_id,
             posts,
             users,
             reset_scroll: params.reset_scroll,
+            is_around,
         }),
         Err(err) => load_error_to_action(
             err,
@@ -84,37 +94,58 @@ async fn fetch_channel_posts_action(
     }
 }
 
-pub(super) fn spawn_load_older_posts(
+pub(super) struct PagedPostsJob {
+    pub(super) generation: u64,
+    pub(super) subdomain: Subdomain,
+    pub(super) channel_id: Uuid,
+    pub(super) cursor: PostPageCursor,
+    pub(super) request_id: u64,
+}
+
+pub(super) fn spawn_load_paged_posts(
     ctx: &RuntimeContext,
-    params: OlderPostsParams,
+    job: PagedPostsJob,
     known_users: &HashSet<Uuid>,
 ) {
     let known = known_users.clone();
+    let is_newer = matches!(job.cursor, PostPageCursor::After(_));
     ctx.spawn_api_action(move |api, env_display| async move {
         let action = match load_channel_posts(
             &api,
-            &params.subdomain,
-            params.channel_id,
-            Some(params.before),
+            &job.subdomain,
+            job.channel_id,
+            job.cursor,
             &known,
         )
         .await
         {
-            Ok((posts, users)) => Action::Post(PostAction::OlderLoaded {
-                channel_id: params.channel_id,
-                request_id: params.request_id,
+            Ok((posts, users)) if is_newer => Action::Post(PostAction::NewerLoaded {
+                channel_id: job.channel_id,
+                request_id: job.request_id,
                 posts,
                 users,
             }),
-            Err(err) => {
-                load_error_to_action_with(err, &env_display, params.generation, |message| {
-                    Action::Post(PostAction::OlderFailed {
-                        channel_id: params.channel_id,
-                        request_id: params.request_id,
+            Ok((posts, users)) => Action::Post(PostAction::OlderLoaded {
+                channel_id: job.channel_id,
+                request_id: job.request_id,
+                posts,
+                users,
+            }),
+            Err(err) => load_error_to_action_with(err, &env_display, job.generation, |message| {
+                if is_newer {
+                    Action::Post(PostAction::NewerFailed {
+                        channel_id: job.channel_id,
+                        request_id: job.request_id,
                         message,
                     })
-                })
-            }
+                } else {
+                    Action::Post(PostAction::OlderFailed {
+                        channel_id: job.channel_id,
+                        request_id: job.request_id,
+                        message,
+                    })
+                }
+            }),
         };
         Some(action)
     });

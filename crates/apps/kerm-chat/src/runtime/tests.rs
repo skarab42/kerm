@@ -279,6 +279,7 @@ async fn rapid_post_refresh_burst_coalesces_to_at_most_two_requests()
                 generation: 1,
                 subdomain: sub.clone(),
                 channel_id: ch_id,
+                cursor: kerm_chat_api::PostPageCursor::Latest,
                 request_id: req_id,
                 reset_scroll: false,
             },
@@ -459,7 +460,7 @@ fn coalesce_wheel_burst_merges_same_direction_skips_ignored_and_preserves_next_e
         || queue.pop_front(),
     );
 
-    assert_eq!(state.stream.scroll_from_bottom, 6);
+    assert_eq!(state.stream.scroll_from_bottom.get(), 6);
     assert!(matches!(
         pending,
         Some(LoopEvent::Action(Action::Key(key))) if key.code == KeyCode::Char('x')

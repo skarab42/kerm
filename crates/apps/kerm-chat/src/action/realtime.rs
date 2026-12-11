@@ -1,6 +1,6 @@
 //! Pusher v7 real-time event handling and post-disconnect resynchronization.
 
-use kerm_chat_api::Subdomain;
+use kerm_chat_api::{PostPageCursor, Subdomain};
 use kerm_chat_rt::{ConnectionState, EventScope, RealtimeEvent};
 use serde_json::Value;
 use tracing::warn;
@@ -110,16 +110,19 @@ fn push_active_channel_refresh(
     channel_id: Uuid,
     effects: &mut Vec<Effect>,
 ) {
-    let request_id = state.next_posts_request_id();
-    effects.push(Effect::Query(QueryEffect::LoadChannelPosts(
-        PostLoadParams {
-            generation,
-            subdomain: subdomain.clone(),
-            channel_id,
-            request_id,
-            reset_scroll: false,
-        },
-    )));
+    if !state.is_detached_from_live_tail() && state.pending_jump_post_id.is_none() {
+        let request_id = state.next_posts_request_id();
+        effects.push(Effect::Query(QueryEffect::LoadChannelPosts(
+            PostLoadParams {
+                generation,
+                subdomain: subdomain.clone(),
+                channel_id,
+                cursor: PostPageCursor::Latest,
+                request_id,
+                reset_scroll: false,
+            },
+        )));
+    }
     push_open_thread_refresh(state, generation, subdomain, channel_id, effects);
 }
 

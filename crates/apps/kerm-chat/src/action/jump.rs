@@ -1,0 +1,162 @@
+//! In-app jump-to-post navigation for same-workspace kChat permalink embeds.
+
+use kerm_chat_api::{PostPageCursor, models::post::Post};
+use rust_i18n::t;
+use uuid::Uuid;
+
+use super::{Effect, PostLoadParams, QueryEffect, SessionEffect, ThreadLoadParams};
+use crate::state::{AppState, FocusPane, LoadStatus};
+
+/// Jumps to the first permalink embed attached to the currently selected post.
+pub(super) fn jump_to_selected_permalink(state: &mut AppState, in_thread: bool) -> Vec<Effect> {
+    let Some(embed) = state
+        .selected_post(in_thread)
+        .and_then(|post| post.permalink_embeds().into_iter().next())
+    else {
+        return Vec::new();
+    };
+
+    if embed.post.delete_at.is_some_and(|ts| ts > 0) {
+        state.set_info(t!("messages.jump_post_deleted").into_owned());
+        return Vec::new();
+    }
+
+    let channel_id = embed.channel_id.unwrap_or(embed.post.channel_id);
+    if !state.channels.iter().any(|ch| ch.id == channel_id) {
+        state.set_error(t!("messages.jump_channel_unavailable").into_owned());
+        return Vec::new();
+    }
+
+    jump_to_post(state, channel_id, embed.post_id, embed.post.root_id)
+}
+
+/// Navigates to `(channel_id, post_id)`, opening the parent thread panel when `root_id` is set.
+pub(super) fn jump_to_post(
+    state: &mut AppState,
+    channel_id: Uuid,
+    post_id: Uuid,
+    root_id: Option<Uuid>,
+) -> Vec<Effect> {
+    if let Some(root) = root_id {
+        let mut effects = navigate_channel_to_post(state, channel_id, root);
+        effects.extend(open_thread_at_reply(state, channel_id, root, post_id));
+        return effects;
+    }
+
+    state.close_thread();
+    let effects = navigate_channel_to_post(state, channel_id, post_id);
+    state.focus = FocusPane::Messages;
+    state.sync_composer_focus();
+    effects
+}
+
+fn navigate_channel_to_post(
+    state: &mut AppState,
+    channel_id: Uuid,
+    target_post_id: Uuid,
+) -> Vec<Effect> {
+    if state.active_channel_id == Some(channel_id)
+        && state.stream.posts.iter().any(|p| p.id == target_post_id)
+    {
+        state.stream.selected_post_id = Some(target_post_id);
+        state.stream.pending_scroll_to_selected.set(true);
+        state.ensure_selected_post_visible();
+        state.stream.bump_revision();
+        return Vec::new();
+    }
+
+    let selection = state.select_channel_by_id(channel_id);
+    let mut effects = Vec::new();
+    if let Some(saved) = selection.collapsed_sections_to_save {
+        effects.push(Effect::Session(SessionEffect::SaveCollapsedSections(saved)));
+    }
+
+    let Some(server) = state.active_server() else {
+        return effects;
+    };
+    let subdomain = server.name.clone();
+    let generation = state.workspace_generation;
+
+    state.active_channel_id = Some(channel_id);
+    state.reset_active_channel_state();
+    state.load_status = LoadStatus::LoadingMessages;
+    state.clear_banner();
+    state.sync_composer_placeholder();
+    state.pending_jump_post_id = Some(target_post_id);
+    let request_id = state.next_posts_request_id();
+
+    effects.push(Effect::Session(SessionEffect::WatchChannel {
+        subdomain: subdomain.clone(),
+        channel_id,
+    }));
+    effects.push(Effect::Query(QueryEffect::LoadChannelPosts(
+        PostLoadParams {
+            generation,
+            subdomain,
+            channel_id,
+            cursor: PostPageCursor::Around(target_post_id),
+            request_id,
+            reset_scroll: true,
+        },
+    )));
+    effects
+}
+
+fn open_thread_at_reply(
+    state: &mut AppState,
+    channel_id: Uuid,
+    root_post_id: Uuid,
+    reply_post_id: Uuid,
+) -> Vec<Effect> {
+    let Some(server) = state.active_server() else {
+        return Vec::new();
+    };
+    let subdomain = server.name.clone();
+    let generation = state.workspace_generation;
+    let root_post = state
+        .stream
+        .posts
+        .iter()
+        .find(|p| p.id == root_post_id)
+        .cloned()
+        .unwrap_or_else(|| placeholder_root_post(channel_id, root_post_id));
+
+    let request_id = state.open_thread(channel_id, root_post);
+    if let Some(thread) = state.thread.as_deref_mut() {
+        thread.pending_select_post_id = Some(reply_post_id);
+    }
+    state.focus = FocusPane::ThreadMessages;
+    state.sync_composer_focus();
+
+    vec![Effect::Query(QueryEffect::LoadPostThread(
+        ThreadLoadParams {
+            generation,
+            subdomain,
+            channel_id,
+            root_post_id,
+            from_post: None,
+            request_id,
+        },
+    ))]
+}
+
+const fn placeholder_root_post(channel_id: Uuid, root_post_id: Uuid) -> Post {
+    Post {
+        id: root_post_id,
+        channel_id,
+        user_id: Uuid::nil(),
+        root_id: None,
+        message: String::new(),
+        kind: None,
+        create_at: 0,
+        update_at: None,
+        edit_at: None,
+        delete_at: None,
+        is_pinned: false,
+        reply_count: 0,
+        last_reply_at: None,
+        file_ids: Vec::new(),
+        props: std::collections::BTreeMap::new(),
+        metadata: None,
+    }
+}

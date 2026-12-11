@@ -160,7 +160,7 @@ fn help_keybinding_rows() -> Vec<(String, String)> {
         ("Tab · h/l", t!("help_modal.key_focus")),
         ("Alt+↑ / Alt+↓", t!("help_modal.key_channels")),
         ("Shift+↵ / Ctrl+J", t!("help_modal.key_newline")),
-        ("↵/t · e/d/r", t!("help_modal.key_messages")),
+        ("↵/t · e/d/r/g", t!("help_modal.key_messages")),
         ("Esc / Ctrl+C", t!("help_modal.key_esc")),
     ]
     .into_iter()

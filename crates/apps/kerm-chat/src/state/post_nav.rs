@@ -3,7 +3,7 @@
 use kerm_chat_api::models::post::{Post, Reaction};
 use uuid::Uuid;
 
-use super::AppState;
+use super::{AppState, MessageRenderCache};
 
 impl AppState {
     /// Moves message selection by `delta` (`-1` older, `+1` newer) across non-system posts.
@@ -12,7 +12,7 @@ impl AppState {
     }
 
     /// Adjusts `scroll_from_bottom` just enough to keep the selected post visible in the viewport.
-    pub(crate) fn ensure_selected_post_visible(&mut self) {
+    pub(crate) fn ensure_selected_post_visible(&self) {
         let view_h = self.layout.get().messages_stream.height;
         self.stream.ensure_selection_visible(view_h);
     }
@@ -154,4 +154,74 @@ impl AppState {
                 .apply_reaction_removed(post_id, user_id, emoji_name);
         }
     }
+}
+
+/// Computes the next selected non-system post ID when moving by `delta`.
+pub(super) fn next_selected_post_id(
+    posts: &[Post],
+    current: Option<Uuid>,
+    delta: isize,
+) -> Option<Uuid> {
+    let ids: Vec<Uuid> = posts
+        .iter()
+        .filter(|post| !post.is_system())
+        .map(|post| post.id)
+        .collect();
+    if ids.is_empty() {
+        return None;
+    }
+    let next_idx = current
+        .and_then(|id| ids.iter().position(|&p| p == id))
+        .map_or_else(
+            || ids.len() - 1,
+            |idx| {
+                let target = idx.cast_signed() + delta;
+                usize::try_from(target.clamp(0, (ids.len() - 1).cast_signed())).unwrap_or(0)
+            },
+        );
+    Some(ids[next_idx])
+}
+
+/// Computes the adjusted `scroll_from_bottom` needed to keep `selected_post_id` inside `view_h`.
+pub(super) fn compute_scroll_for_selection(
+    selected_post_id: Option<Uuid>,
+    cache: &MessageRenderCache,
+    view_h: u16,
+    current_scroll: u16,
+) -> Option<u16> {
+    let target_id = selected_post_id?;
+    if view_h == 0 {
+        return None;
+    }
+    let span = cache.post_spans.iter().find(|s| s.post_id == target_id)?;
+    let max_scroll = cache.total_lines.saturating_sub(view_h);
+    let top = max_scroll.saturating_sub(current_scroll.min(max_scroll));
+    let bottom = top.saturating_add(view_h);
+
+    let new_top = if span.start_line < top {
+        span.start_line
+    } else if span.end_line > bottom {
+        span.end_line.saturating_sub(view_h)
+    } else {
+        return None;
+    };
+    Some(max_scroll.saturating_sub(new_top.min(max_scroll)))
+}
+
+/// Computes `scroll_from_bottom` centering `selected_post_id` inside `view_h` (used after jump).
+pub(super) fn compute_center_scroll_for_selection(
+    selected_post_id: Option<Uuid>,
+    cache: &MessageRenderCache,
+    view_h: u16,
+) -> Option<u16> {
+    let target_id = selected_post_id?;
+    if view_h == 0 {
+        return None;
+    }
+    let span = cache.post_spans.iter().find(|s| s.post_id == target_id)?;
+    let max_scroll = cache.total_lines.saturating_sub(view_h);
+    let span_h = span.end_line.saturating_sub(span.start_line);
+    let pad = view_h.saturating_sub(span_h) / 2;
+    let new_top = span.start_line.saturating_sub(pad).min(max_scroll);
+    Some(max_scroll.saturating_sub(new_top))
 }

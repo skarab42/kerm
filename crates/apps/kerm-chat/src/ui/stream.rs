@@ -97,11 +97,17 @@ pub(super) fn render_cached_stream(
     build: impl FnOnce(u16) -> (Vec<Line<'static>>, Vec<u16>, Vec<PostSpan>),
 ) -> u16 {
     refresh_stream_cache(stream, viewport, build);
-    let cache = stream.render_cache.borrow();
-    let max_scroll = cache.total_lines.saturating_sub(viewport.area.height);
-    stream.last_max_scroll.set(max_scroll);
+    {
+        let cache = stream.render_cache.borrow();
+        let max_scroll = cache.total_lines.saturating_sub(viewport.area.height);
+        stream.last_max_scroll.set(max_scroll);
+    }
+    stream.apply_pending_anchor();
+    stream.apply_pending_scroll_to_selected(viewport.area.height);
 
-    let clamped_offset = stream.scroll_from_bottom.min(max_scroll);
+    let cache = stream.render_cache.borrow();
+    let max_scroll = stream.last_max_scroll.get();
+    let clamped_offset = stream.scroll_from_bottom.get().min(max_scroll);
     let top_line = max_scroll.saturating_sub(clamped_offset);
 
     frame.render_widget(Clear, viewport.area);

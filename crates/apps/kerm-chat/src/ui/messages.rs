@@ -136,6 +136,15 @@ fn build_stream_lines(
         last_author = AuthorGroupKey::from_post(post, state);
     }
 
+    if state.newer_pagination == PaginationState::Loading {
+        builder.push(Line::raw(""));
+        builder.push(centered_divider(
+            &t!("messages.loading_newer"),
+            builder.width,
+            18,
+            &state.theme,
+        ));
+    }
     builder.push(Line::raw(""));
     (builder.lines, builder.heights, builder.spans)
 }

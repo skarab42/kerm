@@ -1,7 +1,7 @@
 //! Declarative TEA effect and parameter type definitions.
 
 use kerm_chat_api::{
-    BearerToken, Subdomain,
+    BearerToken, PostPageCursor, Subdomain,
     models::user::{CustomStatus, PresenceState},
 };
 use kerm_chat_rt::WorkspaceSubscription;
@@ -11,12 +11,13 @@ use uuid::Uuid;
 use super::types::ClipboardTarget;
 use crate::{loader::SendAttachmentsParams, state::PreviewSource};
 
-/// Parameters for loading a channel's latest posts.
+/// Parameters for loading a channel's posts (`Latest` or `Around(post_id)`).
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct PostLoadParams {
     pub(crate) generation: u64,
     pub(crate) subdomain: Subdomain,
     pub(crate) channel_id: Uuid,
+    pub(crate) cursor: PostPageCursor,
     pub(crate) request_id: u64,
     pub(crate) reset_scroll: bool,
 }
@@ -28,6 +29,16 @@ pub(crate) struct OlderPostsParams {
     pub(crate) subdomain: Subdomain,
     pub(crate) channel_id: Uuid,
     pub(crate) before: Uuid,
+    pub(crate) request_id: u64,
+}
+
+/// Parameters for paginating newer channel posts after `after`.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct NewerPostsParams {
+    pub(crate) generation: u64,
+    pub(crate) subdomain: Subdomain,
+    pub(crate) channel_id: Uuid,
+    pub(crate) after: Uuid,
     pub(crate) request_id: u64,
 }
 
@@ -127,6 +138,7 @@ pub(crate) enum SessionEffect {
 pub(crate) enum QueryEffect {
     LoadChannelPosts(PostLoadParams),
     LoadOlderPosts(OlderPostsParams),
+    LoadNewerPosts(NewerPostsParams),
     LoadPostThread(ThreadLoadParams),
     RefreshChannels {
         generation: u64,

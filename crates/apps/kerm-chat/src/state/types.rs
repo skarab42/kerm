@@ -138,6 +138,7 @@ pub(crate) struct LoadedPostPage {
     pub(crate) posts: PostList,
     pub(crate) users: Vec<User>,
     pub(crate) reset_scroll: bool,
+    pub(crate) is_around: bool,
 }
 
 /// Screen rectangles recorded during the latest render frame for mouse hit-testing.

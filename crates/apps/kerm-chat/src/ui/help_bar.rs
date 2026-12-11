@@ -90,6 +90,9 @@ fn append_media_help_keys(
     let Some(post) = post else {
         return;
     };
+    if !post.permalink_embeds().is_empty() {
+        items.push(("g", "help.goto"));
+    }
     if crate::attachments::post_has_previewable(post) {
         items.push(("v", "help.preview"));
     }

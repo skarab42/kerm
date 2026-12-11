@@ -2,10 +2,13 @@
 
 use std::collections::HashMap;
 
-use kerm_chat_api::models::{
-    post::Post,
-    thread::ThreadSummary,
-    user::{CustomStatus, PresenceState, UserStatus},
+use kerm_chat_api::{
+    PostPageCursor,
+    models::{
+        post::Post,
+        thread::ThreadSummary,
+        user::{CustomStatus, PresenceState, UserStatus},
+    },
 };
 use kerm_chat_rt::{ConnectionState, WorkspaceSubscription};
 use rust_i18n::t;
@@ -18,22 +21,8 @@ use super::{
 use crate::{
     format::presence_label,
     loader::ChannelsRefreshSnapshot,
-    state::{AppState, FocusPane, LoadStatus, OnboardingState, PaginationState, Screen},
+    state::{AppState, FocusPane, LoadStatus, OnboardingState, Screen},
 };
-
-pub(super) fn handle_older_posts_failed(
-    state: &mut AppState,
-    channel_id: Uuid,
-    request_id: u64,
-    message: String,
-) -> Vec<Effect> {
-    if state.active_channel_id == Some(channel_id) && state.older_posts_request_id == request_id {
-        state.pagination = PaginationState::HasMore;
-        state.stream.bump_revision();
-        state.set_error(message);
-    }
-    Vec::new()
-}
 
 pub(super) fn apply_channels_refresh(
     state: &mut AppState,
@@ -124,6 +113,7 @@ pub(super) fn handle_api_error(
         return Vec::new();
     }
     state.load_status = LoadStatus::Ready;
+    state.pending_jump_post_id = None;
     state.set_error(message);
     Vec::new()
 }
@@ -289,6 +279,7 @@ pub(super) fn open_selected_channel(state: &mut AppState) -> Vec<Effect> {
             generation: state.workspace_generation,
             subdomain,
             channel_id,
+            cursor: PostPageCursor::Latest,
             request_id,
             reset_scroll: true,
         })),

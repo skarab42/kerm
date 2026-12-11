@@ -6,10 +6,10 @@ Current state and prioritized remaining work for `kerm-chat`. Shared platform mi
 
 ## Shipped Today
 
-- **Core TUI & Real-Time:** Workspace/channel sidebar with unread/mention badges, author-grouped Markdown stream, upward pagination (500-post buffer), Pusher v7 live sync + reconnect resync, read receipts, typing indicators, `Ctrl+K` Quick Switcher, and interactive onboarding.
+- **Core TUI & Real-Time:** Workspace/channel sidebar with unread/mention badges, author-grouped Markdown stream, bidirectional pagination (`before`/`after`/`around`, 500-post buffer), Pusher v7 live sync + reconnect resync, read receipts, typing indicators, `Ctrl+K` Quick Switcher, and interactive onboarding.
 - **Composer & Commands:** Multi-line composer, single-source-of-truth slash-command registry (`COMMAND_SPECS`), fuzzy autocomplete + inline ghost-text, prefix-filtered history persisted to disk, `/ws`, `/theme`, `/status` (presence + custom emoji/text status).
 - **Messages & Threads:** Selection, edit (`e`/`Ctrl+E`), delete confirmation (`d`), filterable emoji reaction picker (`r`), adaptive Thread panel (`>= 110` cols split / `< 110` cols dedicated), upward thread pagination, `UNREAD THREADS` sidebar section, and collapsible sidebar sections.
-- **Rich Media:** File uploads (drag & drop, `/attach` with `clipboard` + filesystem autocomplete, `Ctrl+V` PNG capture), open (`o`) & save (`s`), OpenGraph embed cards, internal kChat permalink quote cards (`#2`), workspace custom emojis, and centered in-TUI media preview (`v`, Halfblocks + Kitty/Sixel HD + animated GIFs + Markdown/text).
+- **Rich Media:** File uploads (drag & drop, `/attach` with `clipboard` + filesystem autocomplete, `Ctrl+V` PNG capture), open (`o`) & save (`s`), OpenGraph embed cards, internal kChat permalink quote cards (`#2`) with in-app jump-to-post (`g`, `#17`), workspace custom emojis, and centered in-TUI media preview (`v`, Halfblocks + Kitty/Sixel HD + animated GIFs + Markdown/text).
 
 ---
 

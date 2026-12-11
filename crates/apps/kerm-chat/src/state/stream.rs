@@ -1,11 +1,19 @@
 //! Reusable message-stream state and selection/reaction/hit-test helpers shared by channel & thread streams.
 
-use std::cell::{Cell, RefCell};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashSet,
+};
 
 use kerm_chat_api::models::post::{Post, PostMetadata, Reaction};
 use uuid::Uuid;
 
-use super::{MessageRenderCache, PaginationState};
+use super::{
+    MessageRenderCache, PaginationState,
+    post_nav::{
+        compute_center_scroll_for_selection, compute_scroll_for_selection, next_selected_post_id,
+    },
+};
 
 /// Distance from the top of the rendered stream (in lines) at which older posts are pre-fetched.
 pub(crate) const PREFETCH_THRESHOLD_LINES: u16 = 15;
@@ -15,7 +23,9 @@ pub(crate) const PREFETCH_THRESHOLD_LINES: u16 = 15;
 pub(crate) struct MessageStreamState {
     pub(crate) posts: Vec<Post>,
     pub(crate) selected_post_id: Option<Uuid>,
-    pub(crate) scroll_from_bottom: u16,
+    pub(crate) scroll_from_bottom: Cell<u16>,
+    pub(crate) pending_scroll_to_selected: Cell<bool>,
+    pub(crate) pending_anchor: Cell<Option<(Uuid, u16)>>,
     pub(crate) last_max_scroll: Cell<u16>,
     pub(crate) render_cache: RefCell<MessageRenderCache>,
     pub(crate) posts_revision: u64,
@@ -26,7 +36,9 @@ impl Default for MessageStreamState {
         Self {
             posts: Vec::new(),
             selected_post_id: None,
-            scroll_from_bottom: 0,
+            scroll_from_bottom: Cell::new(0),
+            pending_scroll_to_selected: Cell::new(false),
+            pending_anchor: Cell::new(None),
             last_max_scroll: Cell::new(0),
             render_cache: RefCell::new(MessageRenderCache::default()),
             posts_revision: 1,
@@ -53,32 +65,39 @@ impl MessageStreamState {
     pub(crate) fn reset(&mut self) {
         self.posts.clear();
         self.selected_post_id = None;
-        self.scroll_from_bottom = 0;
+        self.scroll_from_bottom.set(0);
+        self.pending_scroll_to_selected.set(false);
+        self.pending_anchor.set(None);
         self.last_max_scroll.set(0);
         self.bump_revision();
     }
 
     /// Scrolls up (older) by `lines`, clamped to `last_max_scroll`.
-    pub(crate) fn scroll_up(&mut self, lines: u16) {
-        let max_scroll = self.last_max_scroll.get();
-        self.scroll_from_bottom = self
-            .scroll_from_bottom
-            .saturating_add(lines)
-            .min(max_scroll);
+    pub(crate) fn scroll_up(&self, lines: u16) {
+        self.scroll_by(lines, true);
     }
 
     /// Scrolls down (newer) by `lines`, clamping against `last_max_scroll` before subtracting.
-    pub(crate) fn scroll_down(&mut self, lines: u16) {
+    pub(crate) fn scroll_down(&self, lines: u16) {
+        self.scroll_by(lines, false);
+    }
+
+    fn scroll_by(&self, lines: u16, up: bool) {
         let max_scroll = self.last_max_scroll.get();
-        self.scroll_from_bottom = self
-            .scroll_from_bottom
-            .min(max_scroll)
-            .saturating_sub(lines);
+        let current = self.scroll_from_bottom.get();
+        let next = if up {
+            current.saturating_add(lines).min(max_scroll)
+        } else {
+            current.min(max_scroll).saturating_sub(lines)
+        };
+        self.scroll_from_bottom.set(next);
     }
 
     /// Jumps to the bottom (newest posts) and clears post selection.
-    pub(crate) const fn scroll_to_bottom(&mut self) {
-        self.scroll_from_bottom = 0;
+    pub(crate) fn scroll_to_bottom(&mut self) {
+        self.scroll_from_bottom.set(0);
+        self.pending_scroll_to_selected.set(false);
+        self.pending_anchor.set(None);
         self.selected_post_id = None;
     }
 
@@ -98,7 +117,7 @@ impl MessageStreamState {
     pub(crate) const fn distance_from_top(&self) -> u16 {
         self.last_max_scroll
             .get()
-            .saturating_sub(self.scroll_from_bottom)
+            .saturating_sub(self.scroll_from_bottom.get())
     }
 
     /// Returns `true` when `pagination` has more pages and the viewport is within
@@ -109,20 +128,102 @@ impl MessageStreamState {
             && self.distance_from_top() <= PREFETCH_THRESHOLD_LINES
     }
 
+    /// Returns `true` when `newer_pagination` has more pages and the viewport is within
+    /// [`PREFETCH_THRESHOLD_LINES`] of the bottom.
+    #[must_use]
+    pub(crate) fn should_prefetch_newer(&self, newer_pagination: PaginationState) -> bool {
+        newer_pagination == PaginationState::HasMore
+            && self.scroll_from_bottom.get() <= PREFETCH_THRESHOLD_LINES
+    }
+
+    /// Merges newer paginated posts chronologically, deduplicating by ID and trimming oldest
+    /// posts from the top when exceeding `max_buffer`. Returns the number of inserted posts.
+    pub(crate) fn merge_newer_posts(&mut self, incoming: Vec<Post>, max_buffer: usize) -> usize {
+        let existing_ids: HashSet<Uuid> = self.posts.iter().map(|p| p.id).collect();
+        let added: Vec<Post> = incoming
+            .into_iter()
+            .filter(|p| !existing_ids.contains(&p.id))
+            .collect();
+        let count = added.len();
+        if count > 0 {
+            self.posts.extend(added);
+            self.posts.sort_by_key(|p| p.create_at);
+            if self.posts.len() > max_buffer {
+                let excess = self.posts.len() - max_buffer;
+                self.posts.drain(..excess);
+            }
+        }
+        count
+    }
+
     /// Moves selection by `delta` (`-1` older, `+1` newer) across non-system posts.
     pub(crate) fn move_selection(&mut self, delta: isize) {
         self.selected_post_id = next_selected_post_id(&self.posts, self.selected_post_id, delta);
     }
 
     /// Adjusts `scroll_from_bottom` just enough to keep the selected post visible in `viewport_height`.
-    pub(crate) fn ensure_selection_visible(&mut self, viewport_height: u16) {
+    pub(crate) fn ensure_selection_visible(&self, viewport_height: u16) {
         if let Some(next_scroll) = compute_scroll_for_selection(
             self.selected_post_id,
             &self.render_cache.borrow(),
             viewport_height,
-            self.scroll_from_bottom,
+            self.scroll_from_bottom.get(),
         ) {
-            self.scroll_from_bottom = next_scroll;
+            self.scroll_from_bottom.set(next_scroll);
+        }
+    }
+
+    /// Captures the current bottom-most post's distance from the stream end so appending newer
+    /// posts keeps the viewport anchored at the user's current reading position.
+    pub(crate) fn capture_bottom_anchor(&self) {
+        let Some(anchor_id) = self
+            .posts
+            .iter()
+            .rev()
+            .find(|p| !p.is_system())
+            .map(|p| p.id)
+        else {
+            return;
+        };
+        let cache = self.render_cache.borrow();
+        let prev_below = cache
+            .post_spans
+            .iter()
+            .find(|s| s.post_id == anchor_id)
+            .map_or(1, |s| cache.total_lines.saturating_sub(s.end_line));
+        self.pending_anchor.set(Some((anchor_id, prev_below)));
+    }
+
+    /// Adjusts `scroll_from_bottom` after newer posts are appended so the anchored post stays
+    /// on the same viewport row.
+    pub(crate) fn apply_pending_anchor(&self) {
+        let Some((anchor_id, prev_below)) = self.pending_anchor.take() else {
+            return;
+        };
+        let cache = self.render_cache.borrow();
+        let Some(span) = cache.post_spans.iter().find(|s| s.post_id == anchor_id) else {
+            return;
+        };
+        let added = cache
+            .total_lines
+            .saturating_sub(span.end_line)
+            .saturating_sub(prev_below);
+        if added > 0 {
+            self.scroll_up(added);
+        }
+    }
+
+    /// Consumes `pending_scroll_to_selected` once spans are rendered and centers the target post.
+    pub(crate) fn apply_pending_scroll_to_selected(&self, viewport_height: u16) {
+        if !self.pending_scroll_to_selected.take() {
+            return;
+        }
+        if let Some(next_scroll) = compute_center_scroll_for_selection(
+            self.selected_post_id,
+            &self.render_cache.borrow(),
+            viewport_height,
+        ) {
+            self.scroll_from_bottom.set(next_scroll);
         }
     }
 
@@ -244,59 +345,6 @@ impl MessageStreamState {
     }
 }
 
-/// Returns `true` if `post` has been soft-deleted (`delete_at > 0`).
-pub(super) fn is_deleted_post(post: &Post) -> bool {
-    post.delete_at.is_some_and(|ts| ts > 0)
-}
-
-/// Computes the next selected non-system post ID when moving by `delta`.
-fn next_selected_post_id(posts: &[Post], current: Option<Uuid>, delta: isize) -> Option<Uuid> {
-    let ids: Vec<Uuid> = posts
-        .iter()
-        .filter(|post| !post.is_system())
-        .map(|post| post.id)
-        .collect();
-    if ids.is_empty() {
-        return None;
-    }
-    let next_idx = current
-        .and_then(|id| ids.iter().position(|&p| p == id))
-        .map_or_else(
-            || ids.len() - 1,
-            |idx| {
-                let target = idx.cast_signed() + delta;
-                usize::try_from(target.clamp(0, (ids.len() - 1).cast_signed())).unwrap_or(0)
-            },
-        );
-    Some(ids[next_idx])
-}
-
-/// Computes the adjusted `scroll_from_bottom` needed to keep `selected_post_id` inside `view_h`.
-fn compute_scroll_for_selection(
-    selected_post_id: Option<Uuid>,
-    cache: &MessageRenderCache,
-    view_h: u16,
-    current_scroll: u16,
-) -> Option<u16> {
-    let target_id = selected_post_id?;
-    if view_h == 0 {
-        return None;
-    }
-    let span = cache.post_spans.iter().find(|s| s.post_id == target_id)?;
-    let max_scroll = cache.total_lines.saturating_sub(view_h);
-    let top = max_scroll.saturating_sub(current_scroll.min(max_scroll));
-    let bottom = top.saturating_add(view_h);
-
-    let new_top = if span.start_line < top {
-        span.start_line
-    } else if span.end_line > bottom {
-        span.end_line.saturating_sub(view_h)
-    } else {
-        return None;
-    };
-    Some(max_scroll.saturating_sub(new_top.min(max_scroll)))
-}
-
 #[cfg(test)]
 mod tests {
     use kerm_chat_api::models::post::Post;
@@ -350,6 +398,30 @@ mod tests {
             stream.selected_own_post(me_id).map(|p| p.id),
             Some(webhook.id)
         );
+        Ok(())
+    }
+
+    #[test]
+    fn capture_bottom_anchor_skips_trailing_system_post() -> Result<(), serde_json::Error> {
+        let ch_id = Uuid::from_u128(1);
+        let user_post: Post = serde_json::from_value(json!({
+            "id": Uuid::from_u128(20),
+            "channel_id": ch_id,
+            "user_id": Uuid::from_u128(99),
+            "message": "regular message",
+            "create_at": 1_765_026_000_000_u64,
+        }))?;
+        let system_post: Post = serde_json::from_value(json!({
+            "id": Uuid::from_u128(21),
+            "channel_id": ch_id,
+            "user_id": Uuid::from_u128(99),
+            "type": "system_join_channel",
+            "message": "alice joined the channel",
+            "create_at": 1_765_026_010_000_u64,
+        }))?;
+        let stream = MessageStreamState::with_posts(vec![user_post.clone(), system_post]);
+        stream.capture_bottom_anchor();
+        assert_eq!(stream.pending_anchor.get(), Some((user_post.id, 1)));
         Ok(())
     }
 }

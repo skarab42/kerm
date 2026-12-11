@@ -197,6 +197,7 @@ fn stale_post_list_and_stale_channel_error_are_ignored() {
             posts: stale_list,
             users: Vec::new(),
             reset_scroll: true,
+            is_around: false,
         }),
     );
     assert_eq!(state.load_status, crate::state::LoadStatus::LoadingMessages);
@@ -435,7 +436,7 @@ fn tab_autocompletes_slash_commands_and_cycles_arguments() -> Result<(), Box<dyn
 fn make_post_list(
     channel_id: Uuid,
     ids_and_times: &[(u128, u64)],
-    prev_post_id: Option<Uuid>,
+    next_post_id: Option<Uuid>,
     has_limitation: bool,
 ) -> Result<kerm_chat_api::models::post::PostList, serde_json::Error> {
     let mut order = Vec::new();
@@ -455,8 +456,8 @@ fn make_post_list(
     Ok(kerm_chat_api::models::post::PostList {
         order,
         posts,
-        next_post_id: None,
-        prev_post_id,
+        next_post_id,
+        prev_post_id: None,
         has_next: false,
         has_limitation,
     })
@@ -481,13 +482,14 @@ fn upward_scroll_prefetches_older_posts_preserves_scroll_and_handles_end()
             posts: initial,
             users: Vec::new(),
             reset_scroll: true,
+            is_around: false,
         }),
     );
     assert_eq!(state.pagination, PaginationState::HasMore);
 
     state.focus = FocusPane::Messages;
     state.stream.last_max_scroll.set(20);
-    state.stream.scroll_from_bottom = 10;
+    state.stream.scroll_from_bottom.set(10);
 
     let page_up = KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE);
     let effects = reduce(&mut state, Action::Key(page_up));
@@ -512,7 +514,7 @@ fn upward_scroll_prefetches_older_posts_preserves_scroll_and_handles_end()
     );
     assert_eq!(state.pagination, PaginationState::Exhausted);
     assert!(state.has_limitation);
-    assert_eq!(state.stream.scroll_from_bottom, 20);
+    assert_eq!(state.stream.scroll_from_bottom.get(), 20);
     assert_eq!(state.stream.posts.len(), 4);
     assert_eq!(state.stream.posts[0].id, Uuid::from_u128(197));
     Ok(())
@@ -631,7 +633,7 @@ fn mouse_click_focuses_panes_opens_sidebar_channel_and_dismisses_modal()
         }),
     );
     assert_eq!(state.focus, FocusPane::Composer);
-    assert_eq!(state.stream.scroll_from_bottom, 3);
+    assert_eq!(state.stream.scroll_from_bottom.get(), 3);
 
     // Click on Dev Ops row in sidebar opens it and focuses Composer
     // Row 0 = CHANNELS header, Row 1 = Dev Ops, Row 2 = General
@@ -824,6 +826,7 @@ fn msg_command_post_sent_before_channel_load_does_not_stick_loading_messages()
             posts,
             users: Vec::new(),
             reset_scroll: true,
+            is_around: false,
         }),
     );
 
@@ -935,7 +938,7 @@ fn realtime_refresh_removes_deleted_posts_while_preserving_older_history()
     let req = state.next_posts_request_id();
     let mut posts_map = std::collections::BTreeMap::new();
     posts_map.insert(p_keep.id, p_keep.clone());
-    // Full-window refresh (with prev_post_id so older post p_old is outside the window)
+    // Full-window refresh (with next_post_id so older post p_old is outside the window)
     reduce(
         &mut state,
         Action::Post(PostAction::ChannelLoaded {
@@ -944,13 +947,14 @@ fn realtime_refresh_removes_deleted_posts_while_preserving_older_history()
             posts: kerm_chat_api::models::post::PostList {
                 order: vec![p_keep.id],
                 posts: posts_map,
-                next_post_id: None,
-                prev_post_id: Some(p_old.id),
+                next_post_id: Some(p_old.id),
+                prev_post_id: None,
                 has_next: false,
                 has_limitation: false,
             },
             users: Vec::new(),
             reset_scroll: false,
+            is_around: false,
         }),
     );
 
@@ -979,13 +983,13 @@ fn multiline_history_recall_preserves_draft_and_clamped_scroll_moves_immediately
 
     // Clamped downward full-page scroll after terminal widening
     state.focus = FocusPane::Messages;
-    state.stream.scroll_from_bottom = 80;
+    state.stream.scroll_from_bottom.set(80);
     state.stream.last_max_scroll.set(30);
     reduce(
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::PageDown, KeyModifiers::NONE)),
     );
-    assert_eq!(state.stream.scroll_from_bottom, 20);
+    assert_eq!(state.stream.scroll_from_bottom.get(), 20);
 
     // Pressing 'q' in Sidebar must NOT quit
     state.focus = FocusPane::Sidebar;
@@ -1084,7 +1088,7 @@ fn typing_suppression_and_read_receipt_gating_work_as_expected()
         "id": Uuid::from_u128(901), "channel_id": active_ch, "user_id": Uuid::from_u128(10),
         "message": "ping", "create_at": 500_u64,
     }))?;
-    state.stream.scroll_from_bottom = 5;
+    state.stream.scroll_from_bottom.set(5);
     assert_eq!(
         reduce(
             &mut state,
@@ -1093,7 +1097,7 @@ fn typing_suppression_and_read_receipt_gating_work_as_expected()
         Vec::new()
     );
 
-    state.stream.scroll_from_bottom = 0;
+    state.stream.scroll_from_bottom.set(0);
     let receipt = reduce(
         &mut state,
         Action::Post(PostAction::Sent(Box::new(post.clone()))),
@@ -1171,6 +1175,7 @@ fn messages_pane_selects_posts_and_scrolls_full_page() -> Result<(), Box<dyn std
             posts: page,
             users: Vec::new(),
             reset_scroll: true,
+            is_around: false,
         }),
     );
 
@@ -1206,7 +1211,7 @@ fn messages_pane_selects_posts_and_scrolls_full_page() -> Result<(), Box<dyn std
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE)),
     );
-    assert_eq!(state.stream.scroll_from_bottom, 14);
+    assert_eq!(state.stream.scroll_from_bottom.get(), 14);
     Ok(())
 }
 
@@ -2137,6 +2142,7 @@ fn stale_post_and_thread_responses_do_not_insert_users_or_bump_revision()
         },
         users: vec![stale_user.clone()],
         reset_scroll: false,
+        is_around: false,
     });
     assert!(!state.users.contains_key(&stale_user.id));
     assert_eq!(state.stream.posts_revision, rev_before);
@@ -2253,8 +2259,8 @@ fn make_older_page(
     Ok(kerm_chat_api::models::post::PostList {
         order,
         posts,
-        next_post_id: None,
-        prev_post_id: prev,
+        next_post_id: prev,
+        prev_post_id: None,
         has_next: false,
         has_limitation: false,
     })
@@ -2281,6 +2287,7 @@ fn older_posts_prepend_keeps_viewport_pinned_and_is_idempotent()
             posts: make_older_page(gen_id, 1050, 50, Some(Uuid::from_u128(1000)))?,
             users: Vec::new(),
             reset_scroll: true,
+            is_around: false,
         }),
     );
     state.focus = FocusPane::Messages;
@@ -2368,6 +2375,7 @@ fn older_posts_prepend_keeps_viewport_pinned_and_is_idempotent()
                 )?,
                 users: Vec::new(),
                 reset_scroll: false,
+                is_around: false,
             }),
         );
         let merged_screen = render_chat_screen(&state)?;
@@ -2542,46 +2550,45 @@ fn thread_scroll_down_clamps_and_shares_page_step() -> Result<(), Box<dyn std::e
     state.open_thread(gen_id, root);
 
     state.stream.last_max_scroll.set(12);
-    state.stream.scroll_from_bottom = 50;
+    state.stream.scroll_from_bottom.set(50);
     state.stream.scroll_down(3);
-    assert_eq!(state.stream.scroll_from_bottom, 9);
+    assert_eq!(state.stream.scroll_from_bottom.get(), 9);
 
+    let thread_scroll = |s: &AppState| {
+        s.thread
+            .as_deref()
+            .map(|t| t.stream.scroll_from_bottom.get())
+    };
     if let Some(thread) = state.thread.as_deref_mut() {
         thread.stream.last_max_scroll.set(12);
-        thread.stream.scroll_from_bottom = 50;
+        thread.stream.scroll_from_bottom.set(50);
     }
     state.scroll_thread_down(3);
-    assert_eq!(
-        state.thread.as_deref().map(|t| t.stream.scroll_from_bottom),
-        Some(9)
-    );
+    assert_eq!(thread_scroll(&state), Some(9));
 
     assert_eq!(MessageStreamState::page_step(0), 10);
     assert_eq!(MessageStreamState::page_step(1), 1);
     assert_eq!(MessageStreamState::page_step(20), 18);
 
     state.stream.last_max_scroll.set(30);
-    state.stream.scroll_from_bottom = 0;
+    state.stream.scroll_from_bottom.set(0);
     state.focus = FocusPane::Messages;
     reduce(
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE)),
     );
-    assert_eq!(state.stream.scroll_from_bottom, 10);
+    assert_eq!(state.stream.scroll_from_bottom.get(), 10);
 
     if let Some(thread) = state.thread.as_deref_mut() {
         thread.stream.last_max_scroll.set(30);
-        thread.stream.scroll_from_bottom = 0;
+        thread.stream.scroll_from_bottom.set(0);
     }
     state.focus = FocusPane::ThreadMessages;
     reduce(
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE)),
     );
-    assert_eq!(
-        state.thread.as_deref().map(|t| t.stream.scroll_from_bottom),
-        Some(10)
-    );
+    assert_eq!(thread_scroll(&state), Some(10));
     Ok(())
 }
 
@@ -2603,18 +2610,30 @@ fn channel_and_thread_share_prefetch_threshold() -> Result<(), Box<dyn std::erro
     state.pagination = PaginationState::HasMore;
     state.oldest_post_id = Some(Uuid::from_u128(501));
     state.stream.last_max_scroll.set(100);
-    state.stream.scroll_from_bottom = 100 - (PREFETCH_THRESHOLD_LINES + 1);
+    state
+        .stream
+        .scroll_from_bottom
+        .set(100 - (PREFETCH_THRESHOLD_LINES + 1));
     assert!(!state.stream.should_prefetch_older(state.pagination));
-    state.stream.scroll_from_bottom = 100 - PREFETCH_THRESHOLD_LINES;
+    state
+        .stream
+        .scroll_from_bottom
+        .set(100 - PREFETCH_THRESHOLD_LINES);
     assert!(state.stream.should_prefetch_older(state.pagination));
 
     if let Some(thread) = state.thread.as_deref_mut() {
         thread.pagination = PaginationState::HasMore;
         thread.oldest_reply_id = Some(Uuid::from_u128(502));
         thread.stream.last_max_scroll.set(100);
-        thread.stream.scroll_from_bottom = 100 - (PREFETCH_THRESHOLD_LINES + 1);
+        thread
+            .stream
+            .scroll_from_bottom
+            .set(100 - (PREFETCH_THRESHOLD_LINES + 1));
         assert!(!thread.stream.should_prefetch_older(thread.pagination));
-        thread.stream.scroll_from_bottom = 100 - PREFETCH_THRESHOLD_LINES;
+        thread
+            .stream
+            .scroll_from_bottom
+            .set(100 - PREFETCH_THRESHOLD_LINES);
         assert!(thread.stream.should_prefetch_older(thread.pagination));
     }
     Ok(())
@@ -2635,7 +2654,7 @@ fn reset_active_channel_state_clears_all_channel_scoped_fields()
     }))?;
     state.stream.posts = vec![post.clone()];
     state.stream.selected_post_id = Some(post.id);
-    state.stream.scroll_from_bottom = 14;
+    state.stream.scroll_from_bottom.set(14);
     state.stream.last_max_scroll.set(40);
     state.oldest_post_id = Some(post.id);
     state.pagination = PaginationState::HasMore;
@@ -2664,7 +2683,7 @@ fn reset_active_channel_state_clears_all_channel_scoped_fields()
     assert_eq!(state.pending_attachments.len(), 0);
     assert_eq!(state.stream.posts.len(), 0);
     assert!(state.stream.selected_post_id.is_none());
-    assert_eq!(state.stream.scroll_from_bottom, 0);
+    assert_eq!(state.stream.scroll_from_bottom.get(), 0);
     assert_eq!(state.stream.last_max_scroll.get(), 0);
     assert_ne!(state.stream.posts_revision, prev_rev);
     assert!(state.oldest_post_id.is_none());
@@ -2823,7 +2842,7 @@ fn thread_composer_page_keys_use_viewport_step_and_prefetch_older_posts()
         thread.pagination = PaginationState::HasMore;
         thread.oldest_reply_id = Some(oldest_reply);
         thread.stream.last_max_scroll.set(20);
-        thread.stream.scroll_from_bottom = 0;
+        thread.stream.scroll_from_bottom.set(0);
     }
 
     let effects = reduce(
@@ -2831,7 +2850,7 @@ fn thread_composer_page_keys_use_viewport_step_and_prefetch_older_posts()
         Action::Key(KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE)),
     );
     let thread = state.thread.as_deref().ok_or("missing thread")?;
-    assert_eq!(thread.stream.scroll_from_bottom, 18);
+    assert_eq!(thread.stream.scroll_from_bottom.get(), 18);
     assert_eq!(thread.pagination, PaginationState::Loading);
     assert!(matches!(
         effects.as_slice(),
@@ -2848,7 +2867,10 @@ fn thread_composer_page_keys_use_viewport_step_and_prefetch_older_posts()
     );
     assert_eq!(effects, []);
     assert_eq!(
-        state.thread.as_deref().map(|t| t.stream.scroll_from_bottom),
+        state
+            .thread
+            .as_deref()
+            .map(|t| t.stream.scroll_from_bottom.get()),
         Some(0)
     );
     Ok(())
@@ -3035,5 +3057,666 @@ fn stale_channel_clipboard_image_read_is_dropped_on_channel_switch_and_generatio
     );
     assert_eq!(state.pending_attachments.len(), 0);
     assert!(state.banner.is_none());
+    Ok(())
+}
+
+#[derive(Clone, Copy)]
+struct PermalinkTarget {
+    post_id: Uuid,
+    channel_id: Uuid,
+    root_id: Option<Uuid>,
+    delete_at: u64,
+}
+
+fn press_g(state: &mut AppState) -> Vec<Effect> {
+    reduce(
+        state,
+        Action::Key(KeyEvent::new(KeyCode::Char('g'), KeyModifiers::NONE)),
+    )
+}
+
+fn make_permalink_post(
+    post_id: u128,
+    channel_id: Uuid,
+    target: PermalinkTarget,
+) -> Result<kerm_chat_api::models::post::Post, serde_json::Error> {
+    let root_str = target.root_id.map_or_else(String::new, |id| id.to_string());
+    serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(post_id),
+        "channel_id": channel_id,
+        "user_id": Uuid::from_u128(99),
+        "message": format!("See https://acme.kchat.infomaniak.com/acme/pl/{}", target.post_id),
+        "create_at": 1_765_026_100_000_u64,
+        "metadata": {
+            "embeds": [{
+                "type": "permalink",
+                "data": {
+                    "post_id": target.post_id,
+                    "team_name": "acme",
+                    "channel_id": target.channel_id,
+                    "channel_display_name": "Target",
+                    "channel_type": "O",
+                    "post": {
+                        "id": target.post_id,
+                        "channel_id": target.channel_id,
+                        "user_id": Uuid::from_u128(99),
+                        "root_id": root_str,
+                        "message": "Original quoted message",
+                        "create_at": 1_765_026_000_000_u64,
+                        "delete_at": target.delete_at,
+                    }
+                }
+            }]
+        }
+    }))
+}
+
+fn seed_detached_around_window(
+    state: &mut AppState,
+    channel_id: Uuid,
+) -> Result<(), serde_json::Error> {
+    let req_id = state.next_posts_request_id();
+    let mut around = make_post_list(channel_id, &[(852, 2_000), (851, 1_000)], None, false)?;
+    around.prev_post_id = Some(Uuid::from_u128(853));
+    reduce(
+        state,
+        Action::Post(PostAction::ChannelLoaded {
+            channel_id,
+            request_id: req_id,
+            posts: around,
+            users: Vec::new(),
+            reset_scroll: true,
+            is_around: true,
+        }),
+    );
+    Ok(())
+}
+
+#[test]
+fn jump_to_permalink_case_1_same_channel_is_instant_with_zero_effects()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let target = make_thread_post(801, gen_id, None, "Original message", 1_000)?;
+    let linker = make_permalink_post(
+        802,
+        gen_id,
+        PermalinkTarget {
+            post_id: target.id,
+            channel_id: gen_id,
+            root_id: None,
+            delete_at: 0,
+        },
+    )?;
+    state.stream.posts = vec![target.clone(), linker.clone()];
+    state.stream.selected_post_id = Some(linker.id);
+    state.focus = FocusPane::Messages;
+
+    let effects = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('g'), KeyModifiers::NONE)),
+    );
+    assert_eq!(effects, Vec::new());
+    assert_eq!(state.active_channel_id, Some(gen_id));
+    assert_eq!(state.focus, FocusPane::Messages);
+    assert_eq!(state.stream.selected_post_id, Some(target.id));
+    assert!(state.stream.pending_scroll_to_selected.get());
+    Ok(())
+}
+
+fn load_around_page(
+    state: &mut AppState,
+    channel_id: Uuid,
+    request_id: u64,
+    posts: kerm_chat_api::models::post::PostList,
+) -> Vec<Effect> {
+    reduce(
+        state,
+        Action::Post(PostAction::ChannelLoaded {
+            channel_id,
+            request_id,
+            posts,
+            users: Vec::new(),
+            reset_scroll: true,
+            is_around: true,
+        }),
+    )
+}
+
+#[test]
+fn jump_to_permalink_case_2_cross_channel_expands_section_and_loads_around()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, dev_id, _dm_id) = seeded_chat_state()?;
+    let target_id = Uuid::from_u128(811);
+    let target = PermalinkTarget {
+        post_id: target_id,
+        channel_id: dev_id,
+        root_id: None,
+        delete_at: 0,
+    };
+    let linker = make_permalink_post(812, gen_id, target)?;
+    state.stream.posts = vec![linker.clone()];
+    state.stream.selected_post_id = Some(linker.id);
+    state.focus = FocusPane::Messages;
+    let _ = state.toggle_sidebar_section("channels");
+
+    let effects = press_g(&mut state);
+    assert!(!state.collapsed_sections.contains("channels"));
+    assert_eq!(state.active_channel_id, Some(dev_id));
+    assert!(
+        effects
+            .iter()
+            .any(|e| matches!(e, Effect::Session(SessionEffect::SaveCollapsedSections(_))))
+    );
+    let req_id = effects
+        .iter()
+        .find_map(|e| match e {
+            Effect::Query(QueryEffect::LoadChannelPosts(p))
+                if p.channel_id == dev_id
+                    && p.cursor == kerm_chat_api::PostPageCursor::Around(target_id) =>
+            {
+                Some(p.request_id)
+            }
+            _ => None,
+        })
+        .ok_or("expected LoadChannelPosts with Around cursor")?;
+
+    let stale_page = make_post_list(dev_id, &[(811, 1_000)], None, false)?;
+    load_around_page(&mut state, dev_id, req_id + 99, stale_page);
+    assert!(state.stream.posts.is_empty());
+
+    let mut around = make_post_list(
+        dev_id,
+        &[(813, 3_000), (811, 2_000), (810, 1_000)],
+        Some(Uuid::from_u128(809)),
+        false,
+    )?;
+    around.prev_post_id = Some(Uuid::from_u128(814));
+    assert_eq!(load_around_page(&mut state, dev_id, req_id, around), vec![]);
+    assert_eq!(state.stream.selected_post_id, Some(target_id));
+    assert!(state.stream.pending_scroll_to_selected.get());
+    assert_eq!(state.newer_pagination, PaginationState::HasMore);
+    assert_eq!(state.pagination, PaginationState::HasMore);
+    Ok(())
+}
+
+#[test]
+fn jump_to_permalink_case_3_thread_reply_opens_thread_and_selects_reply()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, dev_id, _dm_id) = seeded_chat_state()?;
+    let (root_id, reply_id) = (Uuid::from_u128(820), Uuid::from_u128(821));
+    let target = PermalinkTarget {
+        post_id: reply_id,
+        channel_id: dev_id,
+        root_id: Some(root_id),
+        delete_at: 0,
+    };
+    let linker = make_permalink_post(822, gen_id, target)?;
+    state.stream.selected_post_id = Some(linker.id);
+    state.stream.posts = vec![linker];
+    state.focus = FocusPane::Messages;
+
+    let effects = press_g(&mut state);
+    assert_eq!(state.active_channel_id, Some(dev_id));
+    assert_eq!(state.focus, FocusPane::ThreadMessages);
+    let thread_req = effects
+        .iter()
+        .find_map(|e| match e {
+            Effect::Query(QueryEffect::LoadPostThread(p)) if p.root_post_id == root_id => {
+                Some(p.request_id)
+            }
+            _ => None,
+        })
+        .ok_or("expected LoadPostThread effect")?;
+
+    let root = make_thread_post(820, dev_id, None, "Thread root", 1_000)?;
+    let reply = make_thread_post(821, dev_id, Some(root_id), "Target reply", 2_000)?;
+    let page = crate::state::LoadedThreadPage {
+        channel_id: dev_id,
+        root_post_id: root_id,
+        request_id: thread_req,
+        is_older_page: false,
+        posts: kerm_chat_api::models::post::PostList {
+            order: vec![reply_id, root_id],
+            posts: std::collections::BTreeMap::from([(root.id, root), (reply.id, reply)]),
+            next_post_id: None,
+            prev_post_id: None,
+            has_next: false,
+            has_limitation: false,
+        },
+        users: Vec::new(),
+    };
+    reduce(
+        &mut state,
+        Action::Thread(ThreadAction::Loaded(Box::new(page))),
+    );
+    let thread = state.thread.as_deref().ok_or("thread should stay open")?;
+    assert_eq!(thread.stream.selected_post_id, Some(reply_id));
+    assert!(thread.stream.pending_scroll_to_selected.get());
+    Ok(())
+}
+
+#[test]
+fn jump_to_permalink_case_4_deleted_and_inaccessible_show_localized_toasts()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let deleted = make_permalink_post(
+        831,
+        gen_id,
+        PermalinkTarget {
+            post_id: Uuid::from_u128(830),
+            channel_id: gen_id,
+            root_id: None,
+            delete_at: 1_700_000,
+        },
+    )?;
+    let unavail = make_permalink_post(
+        833,
+        gen_id,
+        PermalinkTarget {
+            post_id: Uuid::from_u128(832),
+            channel_id: Uuid::from_u128(9999),
+            root_id: None,
+            delete_at: 0,
+        },
+    )?;
+    state.stream.posts = vec![deleted.clone(), unavail.clone()];
+    state.focus = FocusPane::Messages;
+
+    state.stream.selected_post_id = Some(deleted.id);
+    assert_eq!(press_g(&mut state), Vec::new());
+    assert_eq!(
+        state.banner.as_ref().map(|b| b.kind),
+        Some(BannerKind::Info)
+    );
+
+    state.clear_banner();
+    state.stream.selected_post_id = Some(unavail.id);
+    assert_eq!(press_g(&mut state), Vec::new());
+    assert_eq!(
+        state.banner.as_ref().map(|b| b.kind),
+        Some(BannerKind::Error)
+    );
+    Ok(())
+}
+
+#[test]
+fn detached_around_window_guards_realtime_and_end_reloads_latest()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    seed_detached_around_window(&mut state, gen_id)?;
+    assert_eq!(state.newer_pagination, PaginationState::HasMore);
+    assert!(state.take_pending_read_receipt().is_none());
+
+    let generation = state.workspace_generation;
+    let rt_effects = reduce(
+        &mut state,
+        Action::Realtime {
+            generation,
+            event: kerm_chat_rt::RealtimeEvent::Domain {
+                event_name: "posted".to_owned(),
+                channel: None,
+                scope: kerm_chat_rt::EventScope::Posts,
+                data: Some(serde_json::json!({ "channel_id": gen_id.to_string() })),
+            },
+        },
+    );
+    assert!(
+        !rt_effects
+            .iter()
+            .any(|e| matches!(e, Effect::Query(QueryEffect::LoadChannelPosts(_))))
+    );
+
+    state.focus = FocusPane::Messages;
+    let end_effects = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::End, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.newer_pagination, PaginationState::Exhausted);
+    assert!(end_effects.iter().any(|e| matches!(
+        e,
+        Effect::Query(QueryEffect::LoadChannelPosts(p))
+            if p.channel_id == gen_id && p.cursor == kerm_chat_api::PostPageCursor::Latest
+    )));
+    Ok(())
+}
+
+#[test]
+fn detached_around_window_prefetches_newer_and_handles_failure()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    seed_detached_around_window(&mut state, gen_id)?;
+    state.focus = FocusPane::Messages;
+    state.stream.scroll_from_bottom.set(0);
+
+    let down_effects = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::PageDown, KeyModifiers::NONE)),
+    );
+    let newer_req = down_effects
+        .iter()
+        .find_map(|e| match e {
+            Effect::Query(QueryEffect::LoadNewerPosts(p))
+                if p.channel_id == gen_id && p.after == Uuid::from_u128(852) =>
+            {
+                Some(p.request_id)
+            }
+            _ => None,
+        })
+        .ok_or("expected LoadNewerPosts effect")?;
+    assert_eq!(state.newer_pagination, PaginationState::Loading);
+
+    reduce(
+        &mut state,
+        Action::Post(PostAction::NewerFailed {
+            channel_id: gen_id,
+            request_id: newer_req + 5,
+            message: "stale".to_owned(),
+        }),
+    );
+    assert_eq!(state.newer_pagination, PaginationState::Loading);
+    reduce(
+        &mut state,
+        Action::Post(PostAction::NewerFailed {
+            channel_id: gen_id,
+            request_id: newer_req,
+            message: "network".to_owned(),
+        }),
+    );
+    assert_eq!(state.newer_pagination, PaginationState::HasMore);
+    Ok(())
+}
+
+#[test]
+fn detached_around_window_merges_newer_without_premature_receipt()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    seed_detached_around_window(&mut state, gen_id)?;
+    state.newer_pagination = PaginationState::Loading;
+    let merge_req = state.next_newer_posts_request_id();
+    let newer_page = make_post_list(gen_id, &[(854, 4_000), (853, 3_000)], None, false)?;
+    let merged_effects = reduce(
+        &mut state,
+        Action::Post(PostAction::NewerLoaded {
+            channel_id: gen_id,
+            request_id: merge_req,
+            posts: newer_page,
+            users: Vec::new(),
+        }),
+    );
+    assert_eq!(state.newer_pagination, PaginationState::Exhausted);
+    assert_eq!(merged_effects, Vec::new());
+    assert!(state.stream.pending_anchor.get().is_some());
+    assert!(state.take_pending_read_receipt().is_none());
+    let ids: Vec<Uuid> = state.stream.posts.iter().map(|p| p.id).collect();
+    assert_eq!(
+        ids,
+        vec![
+            Uuid::from_u128(851),
+            Uuid::from_u128(852),
+            Uuid::from_u128(853),
+            Uuid::from_u128(854)
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn end_from_detached_window_replaces_buffer_with_live_tail_and_fences_older()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    seed_detached_around_window(&mut state, gen_id)?;
+    let prev_older_req = state.older_posts_request_id;
+    state.focus = FocusPane::Messages;
+
+    let end_effects = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::End, KeyModifiers::NONE)),
+    );
+    assert!(state.stream.posts.is_empty());
+    assert_ne!(state.older_posts_request_id, prev_older_req);
+    let latest_req = end_effects
+        .iter()
+        .find_map(|e| match e {
+            Effect::Query(QueryEffect::LoadChannelPosts(p))
+                if p.channel_id == gen_id && p.cursor == kerm_chat_api::PostPageCursor::Latest =>
+            {
+                Some(p.request_id)
+            }
+            _ => None,
+        })
+        .ok_or("expected LoadChannelPosts(Latest)")?;
+
+    let live_tail = make_post_list(gen_id, &[(900, 9_000)], None, false)?;
+    reduce(
+        &mut state,
+        Action::Post(PostAction::ChannelLoaded {
+            channel_id: gen_id,
+            request_id: latest_req,
+            posts: live_tail,
+            users: Vec::new(),
+            reset_scroll: true,
+            is_around: false,
+        }),
+    );
+    let ids: Vec<Uuid> = state.stream.posts.iter().map(|p| p.id).collect();
+    assert_eq!(ids, vec![Uuid::from_u128(900)]);
+    Ok(())
+}
+
+#[test]
+fn realtime_posts_event_does_not_cancel_inflight_around_jump()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, dev_id, _dm_id) = seeded_chat_state()?;
+    let target_id = Uuid::from_u128(861);
+    let target = PermalinkTarget {
+        post_id: target_id,
+        channel_id: dev_id,
+        root_id: None,
+        delete_at: 0,
+    };
+    let linker = make_permalink_post(862, gen_id, target)?;
+    state.stream.selected_post_id = Some(linker.id);
+    state.stream.posts = vec![linker];
+    state.focus = FocusPane::Messages;
+
+    let _ = press_g(&mut state);
+    let jump_req = state.posts_request_id;
+    let generation = state.workspace_generation;
+    let rt_effects = reduce(
+        &mut state,
+        Action::Realtime {
+            generation,
+            event: kerm_chat_rt::RealtimeEvent::Domain {
+                event_name: "posted".to_owned(),
+                channel: None,
+                scope: kerm_chat_rt::EventScope::Posts,
+                data: Some(serde_json::json!({ "channel_id": dev_id.to_string() })),
+            },
+        },
+    );
+    assert!(
+        !rt_effects
+            .iter()
+            .any(|e| matches!(e, Effect::Query(QueryEffect::LoadChannelPosts(_))))
+    );
+    assert_eq!(state.posts_request_id, jump_req);
+    assert_eq!(state.pending_jump_post_id, Some(target_id));
+    Ok(())
+}
+
+#[test]
+fn jump_from_thread_messages_to_root_post_closes_thread_and_focuses_messages()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let root_target = make_thread_post(870, gen_id, None, "Root target", 1_000)?;
+    let thread_root = make_thread_post(871, gen_id, None, "Thread root", 2_000)?;
+    let linker_reply = make_permalink_post(
+        872,
+        gen_id,
+        PermalinkTarget {
+            post_id: root_target.id,
+            channel_id: gen_id,
+            root_id: None,
+            delete_at: 0,
+        },
+    )?;
+    state.stream.posts = vec![root_target.clone(), thread_root.clone()];
+    let _ = state.open_thread(gen_id, thread_root);
+    if let Some(thread) = state.thread.as_deref_mut() {
+        thread.stream.posts.push(linker_reply.clone());
+        thread.stream.selected_post_id = Some(linker_reply.id);
+    }
+    state.focus = FocusPane::ThreadMessages;
+
+    assert_eq!(press_g(&mut state), Vec::new());
+    assert!(state.thread.is_none());
+    assert_eq!(state.focus, FocusPane::Messages);
+    assert_eq!(state.stream.selected_post_id, Some(root_target.id));
+    Ok(())
+}
+
+#[test]
+fn sending_message_while_detached_reloads_live_tail_and_shows_sent_post()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    seed_detached_around_window(&mut state, gen_id)?;
+    state.focus = FocusPane::Composer;
+    state.replace_composer_text("hello live");
+
+    let effects = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert!(!state.is_detached_from_live_tail());
+    assert!(effects.iter().any(|e| matches!(
+        e,
+        Effect::Query(QueryEffect::LoadChannelPosts(p))
+            if p.channel_id == gen_id && p.cursor == kerm_chat_api::PostPageCursor::Latest
+    )));
+    assert!(effects.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::SendMessage { channel_id, message, .. })
+            if *channel_id == gen_id && message == "hello live"
+    )));
+
+    let sent = make_thread_post(880, gen_id, None, "hello live", 9_000)?;
+    reduce(
+        &mut state,
+        Action::Post(PostAction::Sent(Box::new(sent.clone()))),
+    );
+    assert!(state.stream.posts.iter().any(|p| p.id == sent.id));
+    Ok(())
+}
+
+#[test]
+fn api_error_clears_pending_jump_and_re_enables_realtime_refresh()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, dev_id, _dm_id) = seeded_chat_state()?;
+    let target = PermalinkTarget {
+        post_id: Uuid::from_u128(891),
+        channel_id: dev_id,
+        root_id: None,
+        delete_at: 0,
+    };
+    let linker = make_permalink_post(892, gen_id, target)?;
+    state.stream.selected_post_id = Some(linker.id);
+    state.stream.posts = vec![linker];
+    state.focus = FocusPane::Messages;
+
+    let _ = press_g(&mut state);
+    let jump_req = state.posts_request_id;
+    let generation = state.workspace_generation;
+    assert_eq!(state.pending_jump_post_id, Some(Uuid::from_u128(891)));
+
+    reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::ApiError {
+            generation,
+            channel_id: Some(dev_id),
+            request_id: Some(jump_req),
+            message: "jump failed".to_owned(),
+        }),
+    );
+    assert_eq!(state.pending_jump_post_id, None);
+
+    let rt_effects = reduce(
+        &mut state,
+        Action::Realtime {
+            generation,
+            event: kerm_chat_rt::RealtimeEvent::Domain {
+                event_name: "posted".to_owned(),
+                channel: None,
+                scope: kerm_chat_rt::EventScope::Posts,
+                data: Some(serde_json::json!({ "channel_id": dev_id.to_string() })),
+            },
+        },
+    );
+    assert!(rt_effects.iter().any(|e| matches!(
+        e,
+        Effect::Query(QueryEffect::LoadChannelPosts(p))
+            if p.channel_id == dev_id && p.cursor == kerm_chat_api::PostPageCursor::Latest
+    )));
+    Ok(())
+}
+
+#[test]
+fn around_jump_covering_live_tail_defers_read_receipt_until_scroll_to_bottom()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, dev_id, _dm_id) = seeded_chat_state()?;
+    let target_id = Uuid::from_u128(895);
+    let target = PermalinkTarget {
+        post_id: target_id,
+        channel_id: dev_id,
+        root_id: None,
+        delete_at: 0,
+    };
+    let linker = make_permalink_post(896, gen_id, target)?;
+    state.stream.selected_post_id = Some(linker.id);
+    state.stream.posts = vec![linker];
+    state.focus = FocusPane::Messages;
+
+    let _ = press_g(&mut state);
+    let jump_req = state.posts_request_id;
+    let around_tail = make_post_list(dev_id, &[(897, 3_000), (895, 2_000)], None, false)?;
+    let load_effects = load_around_page(&mut state, dev_id, jump_req, around_tail);
+    assert!(state.stream.pending_scroll_to_selected.get());
+    assert_eq!(load_effects, Vec::new());
+
+    let end_effects = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::End, KeyModifiers::NONE)),
+    );
+    assert!(end_effects.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::MarkChannelViewed { channel_id, post_id, .. })
+            if *channel_id == dev_id && *post_id == Uuid::from_u128(897)
+    )));
+    Ok(())
+}
+
+#[test]
+fn around_jump_missing_target_shows_deleted_toast() -> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, dev_id, _dm_id) = seeded_chat_state()?;
+    let target = PermalinkTarget {
+        post_id: Uuid::from_u128(898),
+        channel_id: dev_id,
+        root_id: None,
+        delete_at: 0,
+    };
+    let linker = make_permalink_post(899, gen_id, target)?;
+    state.stream.selected_post_id = Some(linker.id);
+    state.stream.posts = vec![linker];
+    state.focus = FocusPane::Messages;
+
+    let _ = press_g(&mut state);
+    let jump_req = state.posts_request_id;
+    let without_target = make_post_list(dev_id, &[(897, 3_000)], None, false)?;
+    load_around_page(&mut state, dev_id, jump_req, without_target);
+
+    assert_eq!(
+        state.banner.as_ref().map(|b| b.kind),
+        Some(BannerKind::Info)
+    );
+    assert_eq!(state.stream.selected_post_id, None);
     Ok(())
 }

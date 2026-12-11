@@ -65,7 +65,7 @@ Authorization: Bearer <KERM_API_TOKEN>
 | Team channels | Workspace | `GET /api/v4/users/me/teams/:teamId/channels` | Public (`O`), private (`P`), DM (`D`), group DM (`G`). |
 | Channel memberships | Workspace | `GET /api/v4/users/me/teams/:teamId/channels/members` | Used with `channels` to compute unread/mention counts. |
 | Sidebar categories | Workspace | `GET /api/v4/users/me/teams/:teamId/channels/categories` | Favorites, channels, DMs, custom categories & ordering. |
-| Channel posts | Workspace | `GET /api/v4/channels/:channelId/posts` | Query: `before=<postId>`, `per_page=<n>`. Returns `{ order, posts, next_post_id, prev_post_id, has_limitation }`. |
+| Channel posts | Workspace | `GET /api/v4/channels/:channelId/posts` | Query: `before=<postId>` (older), `after=<postId>` (newer), or `around=<postId>` (surrounding window), plus `per_page=<n>`. Returns `{ order, posts, next_post_id, prev_post_id, has_limitation }` (`order` is newest-first; `next_post_id` points older, `prev_post_id` points newer). |
 | Batch users | Workspace | `POST /api/v4/users/ids` | JSON body: `string[]` (team-scoped user UUIDs). |
 | Batch statuses | Workspace | `POST /api/v4/users/status/ids` | JSON body: `string[]` (user UUIDs). Returns `online`/`away`/`dnd`/`offline`. |
 | Own status | Workspace | `GET /api/v4/users/me/status` | Returns `{ user_id, status, manual, last_activity_at, dnd_end_time }`. |

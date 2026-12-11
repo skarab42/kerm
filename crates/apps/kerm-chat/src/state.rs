@@ -11,6 +11,7 @@ mod sidebar_sections;
 mod stream;
 mod thread;
 mod types;
+mod typing;
 
 use std::{
     cell::Cell,
@@ -87,8 +88,12 @@ pub(crate) struct AppState {
     pub(crate) stream: MessageStreamState,
     pub(crate) posts_request_id: u64,
     pub(crate) older_posts_request_id: u64,
+    pub(crate) newer_posts_request_id: u64,
     pub(crate) oldest_post_id: Option<Uuid>,
+    pub(crate) newest_post_id: Option<Uuid>,
     pub(crate) pagination: PaginationState,
+    pub(crate) newer_pagination: PaginationState,
+    pub(crate) pending_jump_post_id: Option<Uuid>,
     pub(crate) has_limitation: bool,
     pub(crate) layout: Cell<LayoutRegions>,
     pub(crate) composer: TextArea<'static>,
@@ -170,8 +175,12 @@ impl AppState {
             stream: MessageStreamState::default(),
             posts_request_id: 0,
             older_posts_request_id: 0,
+            newer_posts_request_id: 0,
             oldest_post_id: None,
+            newest_post_id: None,
             pagination: PaginationState::Exhausted,
+            newer_pagination: PaginationState::Exhausted,
+            pending_jump_post_id: None,
             has_limitation: false,
             layout: Cell::new(LayoutRegions::default()),
             pending_attachments: Vec::new(),
@@ -294,6 +303,18 @@ impl AppState {
     pub(crate) const fn next_older_posts_request_id(&mut self) -> u64 {
         self.older_posts_request_id = self.older_posts_request_id.wrapping_add(1);
         self.older_posts_request_id
+    }
+
+    /// Allocates a new monotonic request ID for downward pagination (`after`) loads.
+    pub(crate) const fn next_newer_posts_request_id(&mut self) -> u64 {
+        self.newer_posts_request_id = self.newer_posts_request_id.wrapping_add(1);
+        self.newer_posts_request_id
+    }
+
+    /// Returns `true` while viewing a historical `around` window detached from the live tail.
+    #[must_use]
+    pub(crate) const fn is_detached_from_live_tail(&self) -> bool {
+        !matches!(self.newer_pagination, PaginationState::Exhausted)
     }
 
     /// Returns the currently active workspace server, if loaded.

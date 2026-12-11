@@ -208,10 +208,10 @@ pub struct PostList {
     /// Post map keyed by UUID (handles PHP empty array `[]`).
     #[serde(default, deserialize_with = "empty_array_or_map")]
     pub posts: BTreeMap<Uuid, Post>,
-    /// Cursor UUID for fetching newer posts.
+    /// Cursor UUID pointing to older posts beyond the tail of `order` (newest-first).
     #[serde(default, deserialize_with = "optional_uuid")]
     pub next_post_id: Option<Uuid>,
-    /// Cursor UUID for fetching older posts.
+    /// Cursor UUID pointing to newer posts beyond the head of `order` (non-empty when detached from live tail).
     #[serde(default, deserialize_with = "optional_uuid")]
     pub prev_post_id: Option<Uuid>,
     /// Whether more pages exist.

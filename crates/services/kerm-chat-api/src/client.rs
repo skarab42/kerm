@@ -24,11 +24,25 @@ const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 /// Maximum diagnostic body snippet length included in [`ApiError::HttpStatus`].
 const MAX_ERROR_BODY_LEN: usize = 256;
 
+/// Pagination cursor for [`ChatClient::list_channel_posts`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum PostPageCursor {
+    /// Fetch the latest page of posts in the channel.
+    #[default]
+    Latest,
+    /// Fetch posts strictly older than this post UUID (`before=<uuid>`).
+    Before(Uuid),
+    /// Fetch posts strictly newer than this post UUID (`after=<uuid>`).
+    After(Uuid),
+    /// Fetch a window of posts surrounding this post UUID (`around=<uuid>`).
+    Around(Uuid),
+}
+
 /// Pagination options for [`ChatClient::list_channel_posts`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ChannelPostsQuery {
-    /// Fetch posts older than this post UUID.
-    pub before: Option<Uuid>,
+    /// Cursor selecting which slice of channel history to fetch.
+    pub cursor: PostPageCursor,
     /// Maximum number of posts to return (`1..=200`).
     pub per_page: Option<u16>,
 }
