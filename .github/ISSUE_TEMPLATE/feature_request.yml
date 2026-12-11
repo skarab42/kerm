@@ -1,0 +1,38 @@
+name: Feature Request
+description: Suggest a feature or UX improvement for kerm
+title: "[feat]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check [docs/roadmap.md](https://github.com/skarab42/kerm/blob/main/docs/roadmap.md) first to see if your idea is already planned.
+
+  - type: dropdown
+    id: app
+    attributes:
+      label: Target component
+      options:
+        - kerm-chat
+        - kerm-meet
+        - Shared platform (kerm-core / kerm-tui)
+        - New kerm module
+        - Packaging / CI / Releases
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What workflow or pain point are you trying to solve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Describe the UX, keybinding, slash command, or config option you have in mind.
+    validations:
+      required: true

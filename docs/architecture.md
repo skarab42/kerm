@@ -7,11 +7,14 @@
 ```text
 kerm/
 ├── .cargo/config.toml              # global-min-publish-age = "7 days", cargo aliases
-├── .github/workflows/ci.yml        # Windows, macOS, and Linux CI matrix (fmt, clippy, doc, test, weekly deny)
-├── .github/workflows/release.yml   # Multi-OS binary releases (rolling canary prerelease + v* tags)
+├── .github/workflows/ci.yml        # Windows, macOS, and Linux CI matrix (fmt, clippy, doc, test, dry, deny)
+├── .github/workflows/release-plz.yml # Automated v0.1.x Release PRs, CHANGELOG.md & tag pushes
+├── .github/workflows/release.yml   # cargo-dist multi-OS binaries & shell/PowerShell installers (v* tags)
 ├── Cargo.toml                      # workspace manifest, strict lints, shared dependencies
 ├── clippy.toml                     # complexity & function-length thresholds
 ├── deny.toml                       # cargo-deny license, advisory & duplicate checks
+├── dist-workspace.toml             # cargo-dist targets, installers & Linux apt dependencies
+├── release-plz.toml                # workspace version_group, single v* tag & CHANGELOG.md config
 ├── rust-toolchain.toml             # pinned nightly toolchain (rustfmt + clippy)
 ├── rustfmt.toml                    # formatting rules
 └── crates/

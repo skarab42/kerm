@@ -1,0 +1,59 @@
+[workspace]
+# Internal workspace crates are distributed as GitHub release binaries, not published to crates.io.
+publish = false
+release = false
+git_tag_enable = false
+git_release_enable = false
+changelog_update = false
+dependencies_update = false
+pr_labels = ["release"]
+pr_name = "chore(release): v{{ version }}"
+
+# Single workspace-wide version, tag (v0.1.x), and root CHANGELOG.md.
+# GitHub Release creation & binary/installer uploads are handled by cargo-dist on tag push.
+[[package]]
+name = "kerm-chat"
+release = true
+git_tag_enable = true
+git_tag_name = "v{{ version }}"
+git_release_enable = false
+changelog_update = true
+changelog_path = "CHANGELOG.md"
+changelog_include = [
+  "kerm-core",
+  "kerm-tui",
+  "kerm-chat-api",
+  "kerm-chat-rt",
+  "kerm-meet-rt",
+  "kerm-meet-media",
+  "kerm-meet",
+]
+version_group = "kerm"
+
+[[package]]
+name = "kerm-meet"
+version_group = "kerm"
+
+[[package]]
+name = "kerm-core"
+version_group = "kerm"
+
+[[package]]
+name = "kerm-tui"
+version_group = "kerm"
+
+[[package]]
+name = "kerm-chat-api"
+version_group = "kerm"
+
+[[package]]
+name = "kerm-chat-rt"
+version_group = "kerm"
+
+[[package]]
+name = "kerm-meet-rt"
+version_group = "kerm"
+
+[[package]]
+name = "kerm-meet-media"
+version_group = "kerm"

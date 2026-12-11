@@ -1,0 +1,14 @@
+## Summary
+
+<!-- Briefly describe what changed and why. -->
+
+Closes #
+
+## Checklist
+
+- [ ] PR title follows [Conventional Commits](https://www.conventionalcommits.org/) (`feat(chat): ...`, `fix(meet): ...`, `refactor(tui): ...`, `docs: ...`)
+- [ ] `prek run --all-files` passes (`cargo fmt`, `cargo clippy`, `cargo dry4rust`, `jscpd`)
+- [ ] `cargo test --workspace --locked` passes
+- [ ] `cargo deny check` passes
+- [ ] Affected docs (`README.md`, `docs/`) are updated and pruned in the same PR
+- [ ] No secrets, tokens, or personal fixtures included

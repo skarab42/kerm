@@ -73,51 +73,80 @@ Each document has a single responsibility:
 | [docs/services/chat/ux.md](docs/services/chat/ux.md) | `kerm-chat` TUI layout, themes, keybindings, mouse interactions, slash commands, and configuration |
 | [docs/services/meet/protocol.md](docs/services/meet/protocol.md) | `kerm-meet` XMPP-over-WebSocket, MUC, Jicofo & Jingle signaling protocol specification |
 | [AGENTS.md](AGENTS.md) | Engineering standards, lint guardrails, and verification workflow |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Contributor workflow, commit conventions, and pre-commit setup |
 
-## Quick Start
+## Install
+
+### Quick Install (Linux, macOS & Windows)
+
+Install prebuilt binaries from the latest [GitHub Release](https://github.com/skarab42/kerm/releases/latest) (no Rust toolchain required):
+
+**Linux & macOS:**
+```sh
+# kerm-chat
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/skarab42/kerm/releases/latest/download/kerm-chat-installer.sh | sh
+
+# kerm-meet
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/skarab42/kerm/releases/latest/download/kerm-meet-installer.sh | sh
+```
+
+**Windows (PowerShell):**
+```powershell
+# kerm-chat
+powershell -ExecutionPolicy Bypass -c "irm https://github.com/skarab42/kerm/releases/latest/download/kerm-chat-installer.ps1 | iex"
+
+# kerm-meet
+powershell -ExecutionPolicy Bypass -c "irm https://github.com/skarab42/kerm/releases/latest/download/kerm-meet-installer.ps1 | iex"
+```
+
+Then run:
+```bash
+kerm-chat
+kerm-meet my-room --nick Alice
+```
+
+- **Linux (`x86_64`):** requires `libasound2` (ALSA) for `kerm-meet` audio.
+- **macOS (`aarch64`):** binaries are unsigned — on first launch run `xattr -d com.apple.quarantine $(which kerm-chat kerm-meet)`.
+- **Windows (`x86_64`):** binaries are unsigned — click *More info → Run anyway* if SmartScreen prompts.
+- Manual `.tar.xz` / `.zip` archives and SHA-256 checksums are also available on the [Releases](https://github.com/skarab42/kerm/releases/latest) page.
+
+### Nix (Linux & macOS)
+
+```bash
+# Run without installing
+nix run github:skarab42/kerm#kerm-chat
+nix run github:skarab42/kerm#kerm-meet -- my-room --nick Alice
+
+# Or install into your profile
+nix profile install github:skarab42/kerm#kerm-chat github:skarab42/kerm#kerm-meet
+```
+
+## Development
+
+### Build from Source
 
 ```powershell
 # Team chat TUI
 $env:KERM_API_TOKEN = "<your-api-token>"
 cargo run -p kerm-chat
 
-# Live conferencing TUI (join or create a room directly)
+# Live conferencing TUI
 cargo run -p kerm-meet -- my-room --nick Alice
 ```
 
-> **Linux build note:** Building `kerm-meet` requires ALSA development headers and `libclang` for V4L2 camera bindings (`sudo apt-get install libasound2-dev libclang-dev pkg-config` on Debian/Ubuntu).
+- **Linux:** install ALSA and `libclang` headers (`sudo apt-get install libasound2-dev libclang-dev pkg-config`).
+- **Nix:** `nix develop` opens a preconfigured dev shell; `nix flake check` runs all verification gates.
 
-### Nix
+### Pre-commit Hooks
 
-A flake is provided at the repository root (Linux & macOS) — no manual toolchain or native dependency setup required:
-
-```bash
-# Run without installing
-nix run .#kerm-chat
-nix run .#kerm-meet -- my-room --nick Alice
-
-# Or install into a profile
-nix profile install .#kerm-chat .#kerm-meet
-```
-
-`nix flake check` runs the repo verification gates (rustfmt, clippy, tests, `cargo-deny` bans/licenses/sources) as flake checks, and `nix develop` opens a dev shell with the pinned nightly toolchain, `cargo-deny`, and all native dependencies preconfigured.
-
-## Development & Pre-commit Hooks
-
-Git hooks are not installed automatically on `git clone`. This repository uses [`prek`](https://github.com/j178/prek) (Rust-native `pre-commit` runner) with [`.pre-commit-config.yaml`](.pre-commit-config.yaml) to enforce formatting, Clippy, and DRY duplication gates (`cargo-dry4rust` AST baseline + `jscpd` token clones) before every commit:
+Git hooks are not installed automatically on `git clone`. Activate [`prek`](https://github.com/j178/prek) once to run `cargo fmt`, `cargo clippy`, `cargo-dry4rust`, and `jscpd` before every commit:
 
 ```powershell
-# Install tools once (Node.js / npx is also used for jscpd)
 cargo install prek cargo-dry4rust --locked
-
-# Activate the Git pre-commit hook in this clone
 prek install
-
-# Optional: run all hooks manually across the repository
-prek run --all-files
 ```
 
-The same `cargo-dry4rust` (`.dry4rust-baseline.json`) and `jscpd` (`.jscpd.json`) checks run automatically in CI (`.github/workflows/ci.yml`).
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the PR workflow and commit conventions.
 
 ## License
 
