@@ -100,6 +100,7 @@ directories = "6"
 dotenvy = "0.15"
 emojis = "0.9"
 gif = "0.14"
+nucleo-matcher = "0.3.1"
 ratatui = { version = "0.30", features = ["unstable-rendered-line-info"] }
 ratatui-textarea = "0.9"
 time = { version = "0.3", features = ["formatting", "local-offset", "macros"] }

@@ -20,7 +20,7 @@ kerm/
 └── crates/
     ├── core/                       # Shared across ALL services & TUIs (locale-agnostic)
     │   ├── kerm-core/              # BearerToken, SecretStore, hierarchical config paths, HTTP helpers
-    │   └── kerm-tui/               # Semantic themes, NO_COLOR, shared UI & graphics (Halfblocks/Kitty/Sixel), TerminalSession, OSC 52/OS clipboard, text/time & VT100 helpers
+    │   └── kerm-tui/               # Semantic themes, NO_COLOR, shared UI & graphics (Halfblocks/Kitty/Sixel), nucleo-matcher fuzzy search, TerminalSession, OSC 52/OS clipboard, text/time & VT100 helpers
     ├── services/                   # Pure domain clients (0 UI, 0 i18n) — 1–2 crates per service
     │   ├── kerm-chat-api/          # Pure HTTP client, domain types, PHP quirk deserializers
     │   ├── kerm-chat-rt/           # Pusher v7 WebSocket client & event decoder
@@ -110,6 +110,7 @@ To add a new service `<svc>` (e.g. `meet`, `drive`, `mail`):
 | Markdown rendering | `tui-markdown` | Converts Markdown directly to `ratatui::text::Text`. |
 | Multi-line composer | `ratatui-textarea` | Cursor, editing shortcuts, undo/redo, multi-line input. |
 | Emoji `:shortcode:` lookup | `emojis` | Complete Unicode table + shortcode resolution. |
+| Fuzzy search & completion | `nucleo-matcher` | Smart-case, Unicode-normalized fuzzy matching shared via `kerm-tui` (`FuzzyMatcher`/`FuzzyQuery`). |
 | Async runtime | `tokio` | `mpsc` channels, timers, async I/O. |
 | HTTP client | `reqwest` (`rustls`) | Zero OpenSSL dependency on Windows. |
 | WebSocket client | `tokio-tungstenite` (`rustls`) | Backing transport for `kerm-chat-rt` and `kerm-meet-rt`. |
