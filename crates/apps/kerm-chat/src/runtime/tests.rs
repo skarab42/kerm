@@ -21,13 +21,14 @@ use uuid::Uuid;
 use super::{
     LoopEvent, RefreshCoalescer, RuntimeContext,
     api_tasks::{
-        PostLoadParams, RefreshChannelsParams, spawn_load_posts, spawn_mark_viewed,
-        spawn_refresh_channels, spawn_refresh_statuses,
+        RefreshChannelsParams, spawn_load_posts, spawn_mark_viewed, spawn_refresh_channels,
+        spawn_refresh_statuses,
     },
     map_terminal_event,
+    thread_tasks::spawn_mark_thread_read,
 };
 use crate::{
-    action::Action,
+    action::{Action, MarkThreadReadParams, PostLoadParams},
     config::{ConfigStore, UserConfig},
     state::AppState,
 };
@@ -93,6 +94,57 @@ fn refresh_coalescer_queues_latest_pending_and_releases_when_drained() {
     assert_eq!(coalescer.try_start_or_queue(4), Some(4));
 }
 
+#[tokio::test]
+async fn spawn_coalesced_cancels_pending_work_when_run_once_reports_auth_failure()
+-> Result<(), Box<dyn std::error::Error>> {
+    let coalescer = RefreshCoalescer::<u32>::default();
+    let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+    let release = Arc::new(tokio::sync::Notify::new());
+    let (done_tx, mut done_rx) = mpsc::channel(4);
+    let started_tx = Arc::new(std::sync::Mutex::new(Some(started_tx)));
+
+    coalescer.spawn_coalesced(1, {
+        let release = Arc::clone(&release);
+        let done_tx = done_tx.clone();
+        move |job| {
+            let started_tx = Arc::clone(&started_tx);
+            let release = Arc::clone(&release);
+            let done_tx = done_tx.clone();
+            async move {
+                if let Ok(mut slot) = started_tx.lock()
+                    && let Some(tx) = slot.take()
+                {
+                    assert!(tx.send(()).is_ok());
+                }
+                release.notified().await;
+                assert!(done_tx.send(job).await.is_ok());
+                true
+            }
+        }
+    });
+
+    timeout(Duration::from_secs(2), started_rx).await??;
+
+    // Queue a second job while job 1 is still in-flight.
+    coalescer.spawn_coalesced(2, move |job| {
+        let done_tx = done_tx.clone();
+        async move {
+            assert!(done_tx.send(job).await.is_ok());
+            false
+        }
+    });
+
+    // Release job 1, which reports auth failure (`true`) and must cancel queued job 2.
+    release.notify_one();
+
+    let first = timeout(Duration::from_secs(2), done_rx.recv()).await?;
+    assert_eq!(first, Some(1));
+    let second = timeout(Duration::from_secs(2), done_rx.recv()).await?;
+    assert_eq!(second, None);
+    assert_eq!(coalescer.try_start_or_queue(3), Some(3));
+    Ok(())
+}
+
 #[test]
 fn map_terminal_event_ignores_key_release_and_forwards_press_and_repeat() {
     let mut state = AppState::new(ThemePreset::Charm);
@@ -117,9 +169,9 @@ fn map_terminal_event_ignores_key_release_and_forwards_press_and_repeat() {
     ));
 }
 
-#[tokio::test]
-async fn background_tasks_route_401_unauthorized_to_auth_failed()
--> Result<(), Box<dyn std::error::Error>> {
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+fn spawn_401_test_context() -> TestResult<(RuntimeContext, mpsc::Receiver<Action>)> {
     let body = r#"{"result":"error","error":{"code":"not_authorized","description":"Expired"}}"#;
     let resp: &'static str = Box::leak(
         format!(
@@ -130,8 +182,14 @@ async fn background_tasks_route_401_unauthorized_to_auth_failed()
     );
     let (url, _) = spawn_counting_http_server(resp, Duration::ZERO)?;
     let api = make_api(url)?;
-    let (tx, mut rx) = mpsc::channel(16);
-    let ctx = test_runtime_context(api, tx);
+    let (tx, rx) = mpsc::channel(16);
+    Ok((test_runtime_context(api, tx), rx))
+}
+
+#[tokio::test]
+async fn background_tasks_route_401_unauthorized_to_auth_failed()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (ctx, mut rx) = spawn_401_test_context()?;
     let sub = Subdomain::parse("acme")?;
     let team_id = Uuid::from_u128(1);
     let ch_id = Uuid::from_u128(2);
@@ -154,11 +212,27 @@ async fn background_tasks_route_401_unauthorized_to_auth_failed()
     let act2 = timeout(Duration::from_secs(2), rx.recv()).await?;
     assert!(matches!(act2, Some(Action::AuthFailed { .. })));
 
-    spawn_mark_viewed(&ctx, 1, sub, ch_id, post_id);
+    spawn_mark_viewed(&ctx, 1, sub.clone(), ch_id, post_id);
     let act3 = timeout(Duration::from_secs(2), rx.recv()).await?;
     let act4 = timeout(Duration::from_secs(2), rx.recv()).await?;
     assert!(matches!(act3, Some(Action::MarkViewedFailed { .. })));
     assert!(matches!(act4, Some(Action::AuthFailed { .. })));
+
+    spawn_mark_thread_read(
+        &ctx,
+        MarkThreadReadParams {
+            generation: 1,
+            subdomain: sub,
+            team_id,
+            thread_id: post_id,
+            timestamp_ms: 1_700_000_000_000,
+        },
+    );
+    let act5 = timeout(Duration::from_secs(2), rx.recv()).await?;
+    assert!(matches!(
+        act5,
+        Some(Action::AuthFailed { generation: 1, .. })
+    ));
     Ok(())
 }
 
@@ -338,7 +412,7 @@ fn coalesce_wheel_burst_merges_same_direction_skips_ignored_and_preserves_next_e
 
     let mut state = AppState::new(ThemePreset::Charm);
     state.load_status = crate::state::LoadStatus::Ready;
-    state.last_max_scroll.set(100);
+    state.stream.last_max_scroll.set(100);
     let mut regions = state.layout.get();
     regions.messages = Rect::new(0, 0, 80, 20);
     regions.messages_stream = Rect::new(0, 0, 80, 20);
@@ -365,7 +439,7 @@ fn coalesce_wheel_burst_merges_same_direction_skips_ignored_and_preserves_next_e
         || queue.pop_front(),
     );
 
-    assert_eq!(state.scroll_from_bottom, 6);
+    assert_eq!(state.stream.scroll_from_bottom, 6);
     assert!(matches!(
         pending,
         Some(LoopEvent::Action(Action::Key(key))) if key.code == KeyCode::Char('x')
@@ -383,7 +457,7 @@ fn coalesce_wheel_burst_caps_steps_per_frame() {
 
     let mut state = AppState::new(ThemePreset::Charm);
     state.load_status = crate::state::LoadStatus::Ready;
-    state.last_max_scroll.set(100);
+    state.stream.last_max_scroll.set(100);
     let mut regions = state.layout.get();
     regions.messages = Rect::new(0, 0, 80, 20);
     regions.messages_stream = Rect::new(0, 0, 80, 20);
@@ -406,5 +480,5 @@ fn coalesce_wheel_burst_caps_steps_per_frame() {
     );
 
     assert!(pending.is_none());
-    assert_eq!(queue.len(), 10 - super::MAX_WHEEL_STEPS_PER_FRAME);
+    assert_eq!(queue.len(), 10 - kerm_tui::MAX_WHEEL_STEPS_PER_FRAME);
 }

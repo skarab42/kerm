@@ -1,13 +1,13 @@
 //! Off-thread HD graphics (Kitty / Sixel) encoder for live remote video frames (latest-frame-wins).
 
-use std::io::{Write, stdout};
-
-use crossterm::execute;
-use kerm_tui::{EncodedHdImage, GraphicsProtocol, RgbaFrame, clear_hd_sequence, encode_hd_image};
+use kerm_tui::{
+    EncodedHdImage, GraphicsProtocol, RgbaFrame, clear_hd_on_deactivate, encode_hd_image,
+    write_hd_image,
+};
 use ratatui::layout::Rect;
 use tokio::sync::mpsc;
 
-use crate::state::{AppState, Overlay, Screen};
+use crate::state::{AppState, Overlay, Screen, VideoStageSource};
 
 /// Result emitted by background `spawn_blocking` HD video encoding tasks.
 pub(super) struct EncodedVideoResult {
@@ -21,7 +21,7 @@ pub(super) struct EncodedVideoResult {
 pub(super) struct HdVideoRenderer {
     pub(super) was_active: bool,
     generation: u64,
-    endpoint: String,
+    source: Option<VideoStageSource>,
     area: Rect,
     encoded_seq: u64,
     latest: Option<EncodedHdImage>,
@@ -37,7 +37,7 @@ impl Default for HdVideoRenderer {
         Self {
             was_active: false,
             generation: 0,
-            endpoint: String::new(),
+            source: None,
             area: Rect::default(),
             encoded_seq: 0,
             latest: None,
@@ -54,7 +54,7 @@ impl HdVideoRenderer {
     pub(super) fn clear(&mut self) {
         self.was_active = false;
         self.generation = self.generation.wrapping_add(1);
-        self.endpoint.clear();
+        self.source = None;
         self.area = Rect::default();
         self.encoded_seq = 0;
         self.latest = None;
@@ -87,10 +87,10 @@ impl HdVideoRenderer {
         false
     }
 
-    fn reset_if_target_changed(&mut self, endpoint: &str, area: Rect) {
-        if self.endpoint != endpoint || self.area != area {
+    fn reset_if_target_changed(&mut self, source: &VideoStageSource, area: Rect) {
+        if self.source.as_ref() != Some(source) || self.area != area {
             self.generation = self.generation.wrapping_add(1);
-            endpoint.clone_into(&mut self.endpoint);
+            self.source = Some(source.clone());
             self.area = area;
             self.encoded_seq = 0;
             self.latest = None;
@@ -133,43 +133,6 @@ pub(super) fn is_hd_video_active(state: &AppState) -> bool {
         && state.active_video_frame_with_seq().is_some()
 }
 
-/// Clears terminal HD graphics when transitioning from active HD video to inactive.
-pub(super) fn clear_inactive_hd_video(
-    state: &AppState,
-    renderer: &mut HdVideoRenderer,
-    hd_now: bool,
-) -> bool {
-    if !renderer.was_active || hd_now {
-        return false;
-    }
-    renderer.clear();
-    let seq = clear_hd_sequence(state.graphics_protocol);
-    if !seq.is_empty()
-        && let Err(err) = write_and_flush(&mut stdout(), seq.as_bytes())
-    {
-        tracing::warn!(error = %err, "failed to clear inactive HD video graphics");
-    }
-    true
-}
-
-fn write_and_flush(out: &mut std::io::Stdout, bytes: &[u8]) -> std::io::Result<()> {
-    out.write_all(bytes)?;
-    out.flush()
-}
-
-fn write_hd_image(
-    out: &mut std::io::Stdout,
-    clear: &str,
-    img: &EncodedHdImage,
-) -> std::io::Result<()> {
-    if !clear.is_empty() {
-        out.write_all(clear.as_bytes())?;
-    }
-    execute!(out, crossterm::cursor::MoveTo(img.col, img.row))?;
-    out.write_all(img.payload.as_bytes())?;
-    out.flush()
-}
-
 /// Flushes the latest encoded HD video frame to `out` and kicks off background encoding if stale.
 pub(super) fn flush_hd_video(
     state: &AppState,
@@ -180,17 +143,24 @@ pub(super) fn flush_hd_video(
     if !is_hd_video_active(state) {
         return;
     }
-    let Some((ep, seq, frame)) = state.active_video_frame_with_seq() else {
+    let Some((source, seq, frame)) = state.active_video_frame_with_seq() else {
         return;
     };
     let area = state.layout.get().video_stage_area;
     if area.width == 0 || area.height == 0 {
-        clear_inactive_hd_video(state, renderer, false);
+        if clear_hd_on_deactivate(
+            out,
+            state.graphics_protocol,
+            &mut renderer.was_active,
+            false,
+        ) {
+            renderer.clear();
+        }
         return;
     }
 
     renderer.was_active = true;
-    renderer.reset_if_target_changed(&ep, area);
+    renderer.reset_if_target_changed(&source, area);
     if renderer.encoded_seq != seq {
         renderer.request_encode(state.graphics_protocol, seq, frame);
     }
@@ -198,8 +168,7 @@ pub(super) fn flush_hd_video(
     if (renderer.dirty || full_repaint)
         && let Some(img) = &renderer.latest
     {
-        let clear = clear_hd_sequence(state.graphics_protocol);
-        if let Err(err) = write_hd_image(out, clear, img) {
+        if let Err(err) = write_hd_image(out, state.graphics_protocol, img) {
             tracing::warn!(error = %err, "failed to flush HD video frame");
         }
         renderer.dirty = false;
@@ -212,6 +181,7 @@ mod tests {
     use ratatui::layout::Rect;
 
     use super::{EncodedVideoResult, HdVideoRenderer};
+    use crate::state::VideoStageSource;
 
     fn sample_encoded(payload: &str) -> EncodedHdImage {
         EncodedHdImage {
@@ -225,7 +195,9 @@ mod tests {
     fn accepts_newer_frames_rejects_stale_seq_and_resets_on_resize() {
         let mut renderer = HdVideoRenderer::default();
         let area = Rect::new(30, 3, 50, 12);
-        renderer.reset_if_target_changed("ep-bob", area);
+        let bob = VideoStageSource::Remote("ep-bob".to_owned());
+        let carol = VideoStageSource::Remote("ep-carol".to_owned());
+        renderer.reset_if_target_changed(&bob, area);
         let bob_gen = renderer.generation;
 
         assert!(renderer.apply_encoded(EncodedVideoResult {
@@ -249,7 +221,7 @@ mod tests {
         }));
 
         // Switching speaker at the exact same area rejects late result from previous speaker
-        renderer.reset_if_target_changed("ep-carol", area);
+        renderer.reset_if_target_changed(&carol, area);
         assert!(renderer.latest.is_none());
         assert!(!renderer.dirty);
         assert!(!renderer.apply_encoded(EncodedVideoResult {
@@ -263,7 +235,7 @@ mod tests {
         // Resize clears cache and rejects late result for old area
         let carol_gen = renderer.generation;
         let resized = Rect::new(30, 3, 70, 16);
-        renderer.reset_if_target_changed("ep-carol", resized);
+        renderer.reset_if_target_changed(&carol, resized);
         assert!(renderer.latest.is_none());
         assert!(!renderer.apply_encoded(EncodedVideoResult {
             generation: carol_gen,

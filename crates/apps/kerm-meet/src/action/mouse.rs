@@ -1,12 +1,12 @@
 //! Mouse click and scroll hit-testing using recorded [`crate::state::LayoutRegions`].
 
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
-use kerm_tui::ThemePreset;
+use kerm_tui::{ThemePreset, hit_list_row, scroll_help_modal};
 use ratatui::layout::Position;
 
-use super::{Effect, lobby::try_join_room, video};
+use super::{Effect, lobby::try_join_room, overlays, video};
 use crate::state::{
-    AppState, LOCAL_PREVIEW_ENDPOINT, LayoutRegions, LobbyField, Overlay, RoomFocus, Screen,
+    AppState, LayoutRegions, LobbyField, Overlay, RoomFocus, Screen, VideoStageSource,
 };
 
 pub(super) fn handle_mouse(state: &mut AppState, ev: MouseEvent) -> Vec<Effect> {
@@ -28,30 +28,22 @@ pub(super) fn handle_mouse(state: &mut AppState, ev: MouseEvent) -> Vec<Effect> 
 }
 
 fn handle_scroll(state: &mut AppState, regions: LayoutRegions, up: bool) {
-    match state.overlay {
+    let delta = if up { -1 } else { 1 };
+    match &mut state.overlay {
         Overlay::Help { scroll } => {
-            let next = if up {
-                scroll.saturating_sub(3)
-            } else {
-                scroll.saturating_add(3).min(regions.help_max_scroll)
-            };
-            state.overlay = Overlay::Help { scroll: next };
+            *scroll = scroll_help_modal(*scroll, regions.help_max_scroll, up);
         }
+        Overlay::ThemePicker(_) => overlays::move_theme_picker(state, delta),
+        Overlay::AudioPicker(picker) => overlays::move_audio_selection(picker, delta),
+        Overlay::CameraPicker(picker) => overlays::move_camera_selection(picker, delta),
         Overlay::None if state.screen == Screen::Room => {
-            let max_scroll = regions.chat_max_scroll;
-            state.chat_scroll_offset = if up {
-                state.chat_scroll_offset.saturating_add(3).min(max_scroll)
+            if up {
+                state.scroll_chat_up(3);
             } else {
-                state.chat_scroll_offset.min(max_scroll).saturating_sub(3)
-            };
-            if state.chat_scroll_offset == 0 {
-                state.unread_below = 0;
+                state.scroll_chat_down(3);
             }
         }
-        Overlay::ThemePicker(_)
-        | Overlay::AudioPicker(_)
-        | Overlay::CameraPicker(_)
-        | Overlay::None => {}
+        Overlay::None => {}
     }
 }
 
@@ -65,20 +57,25 @@ fn handle_left_click(state: &mut AppState, pos: Position, regions: LayoutRegions
         Screen::Room => {
             if regions.composer.contains(pos) || regions.chat_area.contains(pos) {
                 state.room_focus = RoomFocus::Chat;
+                state.sync_composer_focus();
             } else if regions.participants_list.contains(pos) {
                 state.room_focus = RoomFocus::Controls;
-                let row = usize::from(pos.y.saturating_sub(regions.participants_list.y));
-                if let Some(p) = state.participants.get(row) {
+                state.sync_composer_focus();
+                if let Some(p) =
+                    hit_list_row(regions.participants_list, 0, state.participants.len(), pos)
+                        .and_then(|row| state.participants.get(row))
+                {
                     if p.is_self && !state.local_media.video_muted {
-                        return video::toggle_pin_endpoint(state, LOCAL_PREVIEW_ENDPOINT);
+                        return video::toggle_pin_source(state, VideoStageSource::LocalPreview);
                     }
                     if !p.is_self {
-                        let ep = p.endpoint_id.clone();
-                        return video::toggle_pin_endpoint(state, &ep);
+                        let source = VideoStageSource::Remote(p.endpoint_id.clone());
+                        return video::toggle_pin_source(state, source);
                     }
                 }
             } else if regions.sidebar.contains(pos) {
                 state.room_focus = RoomFocus::Controls;
+                state.sync_composer_focus();
             }
             Vec::new()
         }
@@ -93,33 +90,34 @@ fn handle_overlay_click(
     if !regions.overlay_modal.contains(pos) || regions.modal_cancel_btn.contains(pos) {
         if let Overlay::ThemePicker(picker) = &state.overlay {
             let orig = picker.original;
-            state.set_theme(orig);
+            overlays::cancel_theme_picker(state, orig);
+        } else {
+            state.overlay = Overlay::None;
+            state.sync_composer_focus();
         }
-        state.overlay = Overlay::None;
         return Vec::new();
     }
-    if matches!(state.overlay, Overlay::ThemePicker(_)) && regions.theme_list.contains(pos) {
-        let idx = usize::from(pos.y.saturating_sub(regions.theme_list.y));
-        if let Some(&preset) = ThemePreset::ALL.get(idx) {
-            state.set_theme(preset);
-            state.overlay = Overlay::None;
-            return vec![Effect::SaveTheme(preset)];
-        }
+    if matches!(state.overlay, Overlay::ThemePicker(_))
+        && let Some(&preset) = hit_list_row(regions.theme_list, 0, ThemePreset::ALL.len(), pos)
+            .and_then(|idx| ThemePreset::ALL.get(idx))
+    {
+        return overlays::apply_theme_picker(state, preset);
     }
     Vec::new()
 }
 
 fn handle_lobby_click(state: &mut AppState, pos: Position, regions: LayoutRegions) -> Vec<Effect> {
-    let recent_rect = regions.lobby_recent;
-    if recent_rect.contains(pos) {
-        let row = usize::from(pos.y.saturating_sub(recent_rect.y));
-        let idx = regions.lobby_recent_offset.saturating_add(row);
-        if let Some(room) = state.recent_rooms.get(idx).cloned() {
-            state.lobby_field = LobbyField::Recent;
-            state.recent_selected = idx;
-            state.room_input = room;
-            return try_join_room(state);
-        }
+    if let Some(idx) = hit_list_row(
+        regions.lobby_recent,
+        regions.lobby_recent_offset,
+        state.recent_rooms.len(),
+        pos,
+    ) && let Some(room) = state.recent_rooms.get(idx).cloned()
+    {
+        state.lobby_field = LobbyField::Recent;
+        state.recent_selected = idx;
+        state.room_input = room;
+        return try_join_room(state);
     }
     Vec::new()
 }

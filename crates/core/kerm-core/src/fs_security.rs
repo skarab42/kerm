@@ -27,39 +27,11 @@ pub const fn restrict_dir_permissions(_dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Writes `content` to `path` with owner-only (`0600`) permissions on Unix.
-///
-/// # Errors
-///
-/// Returns an [`io::Error`] if the file cannot be created, restricted, or written.
-pub fn write_secret_file(path: &Path, content: &str) -> io::Result<()> {
+/// Opens `path` with caller-supplied [`OpenOptions`] and enforces owner-only (`0600`)
+/// permissions on Unix both at creation time and post-open.
+fn open_private_file(path: &Path, configure: impl FnOnce(&mut OpenOptions)) -> io::Result<File> {
     let mut opts = OpenOptions::new();
-    opts.create(true).write(true).truncate(true);
-
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-
-    let mut file = opts.open(path)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-    }
-    file.write_all(content.as_bytes())?;
-    file.flush()
-}
-
-/// Opens `path` for appending with owner-only (`0600`) permissions on Unix.
-///
-/// # Errors
-///
-/// Returns an [`io::Error`] if the file cannot be created or restricted.
-pub fn open_private_append_file(path: &Path) -> io::Result<File> {
-    let mut opts = OpenOptions::new();
-    opts.create(true).append(true);
+    configure(&mut opts);
 
     #[cfg(unix)]
     {
@@ -74,6 +46,30 @@ pub fn open_private_append_file(path: &Path) -> io::Result<File> {
         file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
     }
     Ok(file)
+}
+
+/// Writes `content` to `path` with owner-only (`0600`) permissions on Unix.
+///
+/// # Errors
+///
+/// Returns an [`io::Error`] if the file cannot be created, restricted, or written.
+pub fn write_secret_file(path: &Path, content: &str) -> io::Result<()> {
+    let mut file = open_private_file(path, |opts| {
+        opts.create(true).write(true).truncate(true);
+    })?;
+    file.write_all(content.as_bytes())?;
+    file.flush()
+}
+
+/// Opens `path` for appending with owner-only (`0600`) permissions on Unix.
+///
+/// # Errors
+///
+/// Returns an [`io::Error`] if the file cannot be created or restricted.
+pub fn open_private_append_file(path: &Path) -> io::Result<File> {
+    open_private_file(path, |opts| {
+        opts.create(true).append(true);
+    })
 }
 
 #[cfg(test)]

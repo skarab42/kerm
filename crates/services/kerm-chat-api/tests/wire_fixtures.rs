@@ -2,9 +2,13 @@
 
 use kerm_chat_api::models::{
     broadcast::BroadcastAuth,
-    channel::{Channel, ChannelMember, ChannelType, ViewChannelResponse, compute_channel_unread},
+    channel::{
+        Channel, ChannelMember, ChannelType, TeamUnread, ViewChannelResponse,
+        compute_channel_unread,
+    },
     post::PostList,
     server::{Server, ServerUserId},
+    thread::UserThreadsResponse,
     user::{CurrentUser, PresenceState, UserStatus},
 };
 
@@ -160,5 +164,71 @@ fn deserializes_view_channel_and_redacts_broadcast_auth() -> Result<(), serde_js
     let debug = format!("{auth:?}");
     assert!(!debug.contains("secret-signature"));
     assert!(debug.contains("REDACTED"));
+    Ok(())
+}
+
+#[test]
+fn deserializes_user_threads_with_null_fields() -> Result<(), serde_json::Error> {
+    let empty_json = r#"{
+        "total": null,
+        "total_unread_threads": null,
+        "total_unread_mentions": null,
+        "threads": null
+    }"#;
+    let empty: UserThreadsResponse = serde_json::from_str(empty_json)?;
+    assert_eq!(empty, UserThreadsResponse::default());
+
+    let populated_json = r#"{
+        "total": 1,
+        "total_unread_threads": null,
+        "total_unread_mentions": null,
+        "threads": [{
+            "id": "550e8400-e29b-41d4-a716-446655440030",
+            "reply_count": null,
+            "last_reply_at": null,
+            "last_viewed_at": null,
+            "unread_replies": null,
+            "unread_mentions": null,
+            "post": {
+                "id": "550e8400-e29b-41d4-a716-446655440030",
+                "channel_id": "550e8400-e29b-41d4-a716-446655440020",
+                "user_id": "550e8400-e29b-41d4-a716-446655440010",
+                "message": null,
+                "create_at": null
+            }
+        }]
+    }"#;
+    let populated: UserThreadsResponse = serde_json::from_str(populated_json)?;
+    assert_eq!(populated.total, 1);
+    assert_eq!(populated.total_unread_threads, 0);
+    assert_eq!(populated.total_unread_mentions, 0);
+    assert_eq!(populated.threads.len(), 1);
+    let thread = &populated.threads[0];
+    assert_eq!(thread.reply_count, 0);
+    assert_eq!(thread.last_reply_at, 0);
+    assert_eq!(thread.last_viewed_at, 0);
+    assert_eq!(thread.unread_replies, 0);
+    assert_eq!(thread.unread_mentions, 0);
+    assert_eq!(thread.post.message, "");
+    assert_eq!(thread.post.create_at, 0);
+    Ok(())
+}
+
+#[test]
+fn deserializes_team_unread_with_null_urgent_mention_count() -> Result<(), serde_json::Error> {
+    let json = r#"{
+        "team_id": "550e8400-e29b-41d4-a716-446655440000",
+        "msg_count": 3,
+        "mention_count": 1,
+        "msg_count_root": null,
+        "mention_count_root": null,
+        "urgent_mention_count": null
+    }"#;
+    let unread: TeamUnread = serde_json::from_str(json)?;
+    assert_eq!(unread.msg_count, 3);
+    assert_eq!(unread.mention_count, 1);
+    assert_eq!(unread.msg_count_root, None);
+    assert_eq!(unread.mention_count_root, None);
+    assert_eq!(unread.urgent_mention_count, 0);
     Ok(())
 }

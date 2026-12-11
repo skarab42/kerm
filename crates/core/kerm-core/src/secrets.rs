@@ -93,25 +93,7 @@ impl SecretStore {
     /// [`CoreError::SecretBackendUnavailable`] when `AuthBackend::Keyring` is explicitly forced
     /// before keyring support is enabled, or [`CoreError::Io`] on filesystem failure.
     pub fn save_token(&self, scope: &TokenScope, token: &BearerToken) -> Result<(), CoreError> {
-        if self.backend == AuthBackend::Keyring {
-            return Err(CoreError::SecretBackendUnavailable {
-                backend: "keyring",
-                reason: "OS keyring backend is not yet enabled; set [auth] backend = \"env\""
-                    .to_owned(),
-            });
-        }
-        if !self.paths.allow_secret_persistence() {
-            return Err(CoreError::SecretPersistenceRefused);
-        }
-
-        fs::create_dir_all(self.paths.config_dir())?;
-        restrict_dir_permissions(self.paths.config_dir())?;
-
-        let env_path = self.paths.env_path();
-        let mut entries = read_dotenv_map(&env_path)?;
-        entries.insert(scope.env_key(), token.expose_secret().to_owned());
-
-        write_dotenv_map(&env_path, &entries)
+        self.save_token_with_key(token, |_| scope.env_key())
     }
 
     /// Persists `token` for `service` without allowing a stale `KERM_<SERVICE>_API_TOKEN` entry
@@ -131,13 +113,40 @@ impl SecretStore {
         token: &BearerToken,
     ) -> Result<(), CoreError> {
         let svc_key = service_token_env_var(service);
-        let existing = read_dotenv_map(&self.paths.env_path())?;
-        let scope = if existing.contains_key(&svc_key) {
-            TokenScope::Service(service.to_owned())
-        } else {
-            TokenScope::Shared
-        };
-        self.save_token(&scope, token)
+        self.save_token_with_key(token, |existing| {
+            if existing.contains_key(&svc_key) {
+                svc_key
+            } else {
+                ENV_TOKEN_GLOBAL.to_owned()
+            }
+        })
+    }
+
+    fn save_token_with_key(
+        &self,
+        token: &BearerToken,
+        resolve_key: impl FnOnce(&BTreeMap<String, String>) -> String,
+    ) -> Result<(), CoreError> {
+        if self.backend == AuthBackend::Keyring {
+            return Err(CoreError::SecretBackendUnavailable {
+                backend: "keyring",
+                reason: "OS keyring backend is not yet enabled; set [auth] backend = \"env\""
+                    .to_owned(),
+            });
+        }
+        if !self.paths.allow_secret_persistence() {
+            return Err(CoreError::SecretPersistenceRefused);
+        }
+
+        fs::create_dir_all(self.paths.config_dir())?;
+        restrict_dir_permissions(self.paths.config_dir())?;
+
+        let env_path = self.paths.env_path();
+        let mut entries = read_dotenv_map(&env_path)?;
+        let key = resolve_key(&entries);
+        entries.insert(key, token.expose_secret().to_owned());
+
+        write_dotenv_map(&env_path, &entries)
     }
 }
 
@@ -367,6 +376,41 @@ mod tests {
             assert!(!e.to_string().contains("INVALID LINE"));
         }
         assert_eq!(std::fs::read_to_string(paths.env_path())?, original);
+
+        std::fs::remove_dir_all(dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn save_token_for_service_validates_backend_and_persistence_before_reading_malformed_dotenv()
+    -> Result<(), crate::CoreError> {
+        let dir = temp_test_dir("service-refuse-malformed")?;
+        std::fs::create_dir_all(&dir)?;
+        let paths_allowed = crate::KermPaths::from_dir(dir.clone(), true);
+        let original = "INVALID LINE WITHOUT EQUALS\n";
+        std::fs::write(paths_allowed.env_path(), original)?;
+
+        let token = crate::BearerToken::parse("valid-token")?;
+
+        let keyring = super::SecretStore::new(paths_allowed.clone(), crate::AuthBackend::Keyring);
+        assert!(matches!(
+            keyring.save_token_for_service("chat", &token),
+            Err(crate::CoreError::SecretBackendUnavailable {
+                backend: "keyring",
+                ..
+            })
+        ));
+
+        let disallowed = super::SecretStore::new(
+            crate::KermPaths::from_dir(dir.clone(), false),
+            crate::AuthBackend::Env,
+        );
+        assert!(matches!(
+            disallowed.save_token_for_service("chat", &token),
+            Err(crate::CoreError::SecretPersistenceRefused)
+        ));
+
+        assert_eq!(std::fs::read_to_string(paths_allowed.env_path())?, original);
 
         std::fs::remove_dir_all(dir)?;
         Ok(())

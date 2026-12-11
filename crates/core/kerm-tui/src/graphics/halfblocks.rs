@@ -1,8 +1,11 @@
 //! Universal truecolor half-block (`▀`) frame renderer for Ratatui.
 
 use ratatui::{
+    Frame,
+    layout::Rect,
     style::{Color, Style},
     text::{Line, Span},
+    widgets::Paragraph,
 };
 
 use super::RgbaFrame;
@@ -14,19 +17,23 @@ pub fn render_frame_halfblocks(frame: &RgbaFrame, max_w: u16, max_h: u16) -> Vec
         return Vec::new();
     }
     let (draw_w, draw_h_px) = fit_aspect(frame.width, frame.height, max_w, max_h);
-    let draw_rows = draw_h_px.div_ceil(2).max(1);
-    let pad_left = usize::from(max_w).saturating_sub(usize::from(draw_w)) / 2;
+    let draw_rows = usize::from(draw_h_px.div_ceil(2).max(1));
+    let draw_w = usize::from(draw_w);
+    let draw_h_px = usize::from(draw_h_px);
+    let src_w = frame.width as usize;
+    let src_h = frame.height as usize;
+    let pad_left = usize::from(max_w).saturating_sub(draw_w) / 2;
 
-    let mut lines = Vec::with_capacity(usize::from(draw_rows));
+    let mut lines = Vec::with_capacity(draw_rows);
     for row in 0..draw_rows {
-        let mut spans = Vec::with_capacity(usize::from(draw_w) + 1);
+        let mut spans = Vec::with_capacity(draw_w + 1);
         if pad_left > 0 {
             spans.push(Span::raw(" ".repeat(pad_left)));
         }
-        let y_top = map_coord(u32::from(row) * 2, u32::from(draw_h_px), frame.height);
-        let y_bot = map_coord(u32::from(row) * 2 + 1, u32::from(draw_h_px), frame.height);
+        let y_top = super::map_coord(row * 2, src_h, draw_h_px);
+        let y_bot = super::map_coord(row * 2 + 1, src_h, draw_h_px);
         for col in 0..draw_w {
-            let x = map_coord(u32::from(col), u32::from(draw_w), frame.width);
+            let x = super::map_coord(col, src_w, draw_w);
             let top = sample_rgb(frame, x, y_top);
             let bot = sample_rgb(frame, x, y_bot);
             spans.push(Span::styled("▀", Style::default().fg(top).bg(bot)));
@@ -34,6 +41,22 @@ pub fn render_frame_halfblocks(frame: &RgbaFrame, max_w: u16, max_h: u16) -> Vec
         lines.push(Line::from(spans));
     }
     lines
+}
+
+/// Renders an [`RgbaFrame`] as truecolor half-blocks (`▀`) vertically centered inside `area`.
+pub fn render_halfblocks_centered(frame: &mut Frame<'_>, area: Rect, img: &RgbaFrame) {
+    let lines = render_frame_halfblocks(img, area.width, area.height);
+    let pad_top = area
+        .height
+        .saturating_sub(u16::try_from(lines.len()).unwrap_or(0))
+        / 2;
+    let draw_area = Rect::new(
+        area.x,
+        area.y.saturating_add(pad_top),
+        area.width,
+        area.height.saturating_sub(pad_top),
+    );
+    frame.render_widget(Paragraph::new(lines), draw_area);
 }
 
 fn fit_aspect(src_w: u32, src_h: u32, max_w: u16, max_h: u16) -> (u16, u16) {
@@ -56,15 +79,7 @@ fn fit_aspect(src_w: u32, src_h: u32, max_w: u16, max_h: u16) -> (u16, u16) {
     )
 }
 
-fn map_coord(dst: u32, dst_len: u32, src_len: u32) -> u32 {
-    if dst_len == 0 || src_len == 0 {
-        return 0;
-    }
-    let mapped = u64::from(dst) * u64::from(src_len) / u64::from(dst_len);
-    u32::try_from(mapped).unwrap_or(0).min(src_len - 1)
-}
-
-fn sample_rgb(frame: &RgbaFrame, col: u32, row: u32) -> Color {
+fn sample_rgb(frame: &RgbaFrame, col: usize, row: usize) -> Color {
     let (red, green, blue) = super::sample_matte_rgb(frame, col, row);
     Color::Rgb(red, green, blue)
 }

@@ -12,7 +12,7 @@ use kerm_chat_api::{
 use tracing::info;
 use uuid::Uuid;
 
-use super::{LoadError, log_and_format_error};
+use super::{LoadError, log_and_format_error, resolve_missing_authors};
 use crate::state::POSTS_PAGE_SIZE;
 
 /// Fetches a page of posts for `channel_id` (optionally strictly older than `before`)
@@ -33,19 +33,14 @@ pub(crate) async fn load_channel_posts(
         .await
         .map_err(|err| log_and_format_error("list_channel_posts", &err))?;
 
-    let missing_authors: Vec<Uuid> = post_list
-        .posts
-        .values()
-        .map(|post| post.user_id)
-        .filter(|id| !known_users.contains(id))
-        .collect::<HashSet<_>>()
-        .into_iter()
-        .collect();
-
-    let users = api
-        .get_users_by_ids(subdomain, &missing_authors)
-        .await
-        .map_err(|err| log_and_format_error("post_authors_lookup", &err))?;
+    let users = resolve_missing_authors(
+        api,
+        subdomain,
+        &post_list,
+        known_users,
+        "post_authors_lookup",
+    )
+    .await?;
 
     info!(
         %channel_id,

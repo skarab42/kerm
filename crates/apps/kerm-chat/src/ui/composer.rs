@@ -14,7 +14,7 @@ use super::sidebar::truncate_to_width;
 use crate::{
     command::SlashCompletion,
     format::sanitize_terminal_text,
-    state::{AppState, BannerKind, CompletionVisibility, FocusPane, Overlay},
+    state::{AppState, CompletionVisibility},
 };
 
 /// Renders the fixed transient slot (editing / attachments / typing), slash completion strip,
@@ -34,14 +34,13 @@ pub(super) fn render_transient_overlays(
     }
 
     let completions = active_completions(state);
-    let overlay_bottom = if completions.is_empty() {
-        slot_area.y.saturating_add(slot_area.height)
-    } else {
-        let strip_area = Rect::new(slot_area.x, slot_area.y, slot_area.width, 1);
-        let current = state.composer.lines().first().map_or("", String::as_str);
-        kerm_tui::render_completion_strip(frame, strip_area, current, &completions, &state.theme);
-        strip_area.y
-    };
+    let overlay_bottom = kerm_tui::render_completion_slot(
+        frame,
+        slot_area,
+        &state.composer,
+        &completions,
+        &state.theme,
+    );
 
     render_banner_if_present(frame, stream_area, slot_area, overlay_bottom, state);
 }
@@ -55,15 +54,11 @@ pub(super) fn render_banner_if_present(
     state: &AppState,
 ) {
     if let Some(banner) = &state.banner {
-        let kind = match banner.kind {
-            BannerKind::Error => kerm_tui::BannerKind::Error,
-            BannerKind::Info => kerm_tui::BannerKind::Info,
-        };
         let dismiss = t!("error.dismiss_hint");
         kerm_tui::render_banner_toast(
             frame,
             (stream_area, slot_area, overlay_bottom),
-            kind,
+            banner.kind,
             (&banner.text, &dismiss),
             &state.theme,
         );
@@ -138,8 +133,7 @@ fn render_typing_line(frame: &mut Frame<'_>, area: Rect, typing: &str, theme: &T
 }
 
 fn active_completions(state: &AppState) -> Vec<SlashCompletion> {
-    if state.focus == FocusPane::Composer
-        && state.overlay == Overlay::None
+    if state.is_composer_focused()
         && state.editing_post.is_none()
         && state.completion_visibility == CompletionVisibility::Visible
     {
@@ -151,7 +145,7 @@ fn active_completions(state: &AppState) -> Vec<SlashCompletion> {
 
 /// Renders the open channel message composer with inline ghost completion.
 pub(super) fn render_composer(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let focused = state.focus == FocusPane::Composer && state.overlay == Overlay::None;
+    let focused = state.is_composer_focused();
     let textarea_area =
         kerm_tui::render_open_composer(frame, area, focused, &state.composer, &state.theme);
     let completions = active_completions(state);

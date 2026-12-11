@@ -1,4 +1,4 @@
-//! Shared HTTP client construction, `Retry-After` parsing, and API JSON envelope types.
+//! Shared HTTP client construction, `Retry-After` parsing, and API error payload types.
 
 use std::time::Duration;
 
@@ -7,20 +7,7 @@ use serde::Deserialize;
 
 use crate::CoreError;
 
-/// Standard JSON response envelope used by REST endpoints (`{ "result": "success", "data": T }`).
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct ApiEnvelope<T> {
-    /// Status marker (`"success"` or `"error"`).
-    pub result: String,
-    /// Optional decoded payload on success.
-    #[serde(default)]
-    pub data: Option<T>,
-    /// Optional structured error details when `result == "error"`.
-    #[serde(default)]
-    pub error: Option<ApiEnvelopeError>,
-}
-
-/// Structured error body nested inside [`ApiEnvelope`].
+/// Structured error body nested inside REST error envelopes (`{ "error": { "code", "description" } }`).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct ApiEnvelopeError {
     /// Machine-readable error code, if provided.
@@ -75,7 +62,7 @@ mod tests {
 
     use reqwest::header::{HeaderMap, HeaderValue, RETRY_AFTER};
 
-    use super::{ApiEnvelope, build_http_client, parse_retry_after};
+    use super::{ApiEnvelopeError, build_http_client, parse_retry_after};
 
     #[test]
     fn build_http_client_rejects_plaintext_http_urls() -> Result<(), crate::CoreError> {
@@ -114,21 +101,15 @@ mod tests {
     }
 
     #[test]
-    fn decodes_success_and_error_envelopes() -> Result<(), serde_json::Error> {
-        let ok: ApiEnvelope<u32> = serde_json::from_str(r#"{"result":"success","data":7}"#)?;
-        assert_eq!(ok.result, "success");
-        assert_eq!(ok.data, Some(7));
-        assert!(ok.error.is_none());
+    fn decodes_api_envelope_error_payloads() -> Result<(), serde_json::Error> {
+        let full: ApiEnvelopeError =
+            serde_json::from_str(r#"{"code":"not_authorized","description":"missing scope"}"#)?;
+        assert_eq!(full.code.as_deref(), Some("not_authorized"));
+        assert_eq!(full.description.as_deref(), Some("missing scope"));
 
-        let err: ApiEnvelope<u32> = serde_json::from_str(
-            r#"{"result":"error","error":{"code":"not_authorized","description":"missing scope"}}"#,
-        )?;
-        assert_eq!(err.result, "error");
-        assert!(err.data.is_none());
-        assert_eq!(
-            err.error.as_ref().and_then(|e| e.code.as_deref()),
-            Some("not_authorized")
-        );
+        let empty: ApiEnvelopeError = serde_json::from_str("{}")?;
+        assert_eq!(empty.code, None);
+        assert_eq!(empty.description, None);
         Ok(())
     }
 }

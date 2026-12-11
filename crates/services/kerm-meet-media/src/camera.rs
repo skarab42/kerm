@@ -24,7 +24,10 @@ use tracing::{debug, info, warn};
 
 pub use self::pixel::downscale_rgba_even;
 use self::pixel::{decode_buffer_to_rgba, downscale_rgba_even_with};
-use crate::types::{CameraDeviceInfo, CameraDeviceStatus};
+use crate::{
+    types::{CameraDeviceInfo, CameraDeviceStatus},
+    video::DEFAULT_VIDEO_FPS,
+};
 
 /// Maximum encoded/preview width for local webcam capture (540p 16:9).
 pub const TARGET_CAM_MAX_WIDTH: u32 = 960;
@@ -32,10 +35,7 @@ pub const TARGET_CAM_MAX_WIDTH: u32 = 960;
 /// Maximum encoded/preview height for local webcam capture (540p 16:9).
 pub const TARGET_CAM_MAX_HEIGHT: u32 = 540;
 
-/// Target local webcam capture frame rate (20 FPS).
-pub const TARGET_CAM_FPS: u32 = 20;
-
-const FRAME_PACING: Duration = Duration::from_millis(50);
+pub(crate) const FRAME_PACING: Duration = Duration::from_millis(1_000 / DEFAULT_VIDEO_FPS as u64);
 const CAPTURE_QUEUE_CAP: usize = 2;
 
 /// One captured local RGBA8 camera frame ready for preview and VP8 encoding.
@@ -223,7 +223,7 @@ fn open_nokhwa_camera(index: &nokhwa::utils::CameraIndex) -> Result<Camera, Stri
         RequestedFormatType::Closest(CameraFormat::new(
             Resolution::new(TARGET_CAM_MAX_WIDTH, TARGET_CAM_MAX_HEIGHT),
             FrameFormat::MJPEG,
-            TARGET_CAM_FPS,
+            DEFAULT_VIDEO_FPS,
         )),
     );
     let mut cam = Camera::new(index.clone(), preferred_fmt)

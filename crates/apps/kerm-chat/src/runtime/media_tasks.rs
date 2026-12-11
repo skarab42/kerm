@@ -3,11 +3,11 @@
 use kerm_chat_api::{ChatClient, Subdomain};
 use rust_i18n::t;
 
-use super::{RuntimeContext, send_action};
+use super::{RuntimeContext, load_error_to_action_with, send_action};
 use crate::{
     action::Action,
     attachments::decode_image_frames,
-    loader::{download_file, download_file_prefix},
+    loader::{LoadError, download_file, download_file_prefix},
     state::{MediaPreviewContent, PreviewSource},
 };
 
@@ -26,7 +26,7 @@ pub(super) fn spawn_load_media_preview(
 ) {
     let api = ctx.api.clone();
     let external_http = ctx.external_http.clone();
-    let env_display = ctx.store.env_path().display().to_string();
+    let env_display = ctx.env_display();
     let tx = ctx.tx.clone();
     tokio::spawn(async move {
         let action =
@@ -37,23 +37,24 @@ pub(super) fn spawn_load_media_preview(
                     request_id,
                     content,
                 },
-                Err(reason) => Action::AuthFailed {
-                    generation,
-                    reason,
-                    env_path_display: env_display,
-                },
+                Err(err) => load_error_to_action_with(err, &env_display, generation, |message| {
+                    Action::MediaPreviewLoaded {
+                        request_id,
+                        content: MediaPreviewContent::Error(message),
+                    }
+                }),
             };
         send_action(&tx, action).await;
     });
 }
 
-/// Returns `Ok(content)` for normal preview completion/errors, or `Err(reason)` on HTTP 401/403.
+/// Returns `Ok(content)` for preview completion or non-API errors, or `Err(LoadError)` on API failure.
 async fn load_preview_content(
     api: Option<&ChatClient>,
     external_http: Option<&reqwest::Client>,
     subdomain: &Subdomain,
     source: PreviewSource,
-) -> Result<MediaPreviewContent, String> {
+) -> Result<MediaPreviewContent, LoadError> {
     match source {
         PreviewSource::Attachment {
             file_id,
@@ -66,15 +67,10 @@ async fn load_preview_content(
                     t!("error.unexpected").into_owned(),
                 ));
             };
-            let result = if is_text {
-                download_file_prefix(api, subdomain, &file_id, MAX_TEXT_PREVIEW_BYTES).await
+            let bytes = if is_text {
+                download_file_prefix(api, subdomain, &file_id, MAX_TEXT_PREVIEW_BYTES).await?
             } else {
-                download_file(api, subdomain, &file_id).await
-            };
-            let bytes = match result {
-                Ok(b) => b,
-                Err(err) if err.is_unauthorized => return Err(err.message),
-                Err(err) => return Ok(MediaPreviewContent::Error(err.message)),
+                download_file(api, subdomain, &file_id).await?
             };
             if is_text {
                 return Ok(MediaPreviewContent::Text {

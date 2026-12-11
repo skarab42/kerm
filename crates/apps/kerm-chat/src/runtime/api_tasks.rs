@@ -1,34 +1,20 @@
 //! Asynchronous kChat HTTP API task spawners invoked by the TEA runtime.
 
-use std::collections::HashSet;
+use std::{collections::HashSet, sync::Arc};
 
 use kerm_chat_api::{ChatClient, Subdomain};
-use tokio::sync::mpsc;
 use uuid::Uuid;
 
-use super::{RuntimeContext, load_error_to_action, send_action};
+use super::{
+    RuntimeContext, load_error_to_action, load_error_to_action_with, send_action,
+    unauthorized_action,
+};
 use crate::{
-    action::Action,
+    action::{Action, OlderPostsParams, PostLoadParams},
     loader::{
         load_channel_posts, mark_channel_viewed, refresh_channels, refresh_statuses, send_post,
     },
 };
-
-pub(super) struct PostLoadParams {
-    pub(super) generation: u64,
-    pub(super) subdomain: Subdomain,
-    pub(super) channel_id: Uuid,
-    pub(super) request_id: u64,
-    pub(super) reset_scroll: bool,
-}
-
-pub(super) struct OlderPostsParams {
-    pub(super) generation: u64,
-    pub(super) subdomain: Subdomain,
-    pub(super) channel_id: Uuid,
-    pub(super) before: Uuid,
-    pub(super) request_id: u64,
-}
 
 pub(super) struct RefreshChannelsParams {
     pub(super) generation: u64,
@@ -53,42 +39,32 @@ pub(super) fn spawn_load_posts(
     params: PostLoadParams,
     known_users: &HashSet<Uuid>,
 ) {
-    let Some(api) = ctx.api.clone() else {
-        return;
-    };
-    let tx = ctx.tx.clone();
-    let known = known_users.clone();
-    let env_display = ctx.store.env_path().display().to_string();
-
+    let known = Arc::new(known_users.clone());
     if params.reset_scroll {
         ctx.posts_refresh.clear_pending();
-        tokio::spawn(async move {
-            let action = fetch_channel_posts_action(&api, params, &known, env_display).await;
-            send_action(&tx, action).await;
+        ctx.spawn_api_action(move |api, env_display| async move {
+            Some(fetch_channel_posts_action(&api, params, &known, &env_display).await)
         });
         return;
     }
 
-    let coalescer = ctx.posts_refresh.clone();
-    let Some(first) = coalescer.try_start_or_queue(params) else {
-        return;
-    };
-    tokio::spawn(async move {
-        let mut current = Some(first);
-        while let Some(next_params) = current {
-            let action =
-                fetch_channel_posts_action(&api, next_params, &known, env_display.clone()).await;
-            send_action(&tx, action).await;
-            current = coalescer.take_pending_or_finish();
-        }
-    });
+    ctx.spawn_coalesced_api_action(
+        &ctx.posts_refresh,
+        params,
+        move |api, env_display, next_params| {
+            let known = Arc::clone(&known);
+            async move {
+                Some(fetch_channel_posts_action(&api, next_params, &known, &env_display).await)
+            }
+        },
+    );
 }
 
 async fn fetch_channel_posts_action(
     api: &ChatClient,
     params: PostLoadParams,
     known_users: &HashSet<Uuid>,
-    env_display: String,
+    env_display: &str,
 ) -> Action {
     match load_channel_posts(api, &params.subdomain, params.channel_id, None, known_users).await {
         Ok((posts, users)) => Action::ChannelPostsLoaded {
@@ -113,13 +89,8 @@ pub(super) fn spawn_load_older_posts(
     params: OlderPostsParams,
     known_users: &HashSet<Uuid>,
 ) {
-    let Some(api) = ctx.api.clone() else {
-        return;
-    };
-    let tx = ctx.tx.clone();
     let known = known_users.clone();
-    let env_display = ctx.store.env_path().display().to_string();
-    tokio::spawn(async move {
+    ctx.spawn_api_action(move |api, env_display| async move {
         let action = match load_channel_posts(
             &api,
             &params.subdomain,
@@ -135,18 +106,17 @@ pub(super) fn spawn_load_older_posts(
                 posts,
                 users,
             },
-            Err(err) if err.is_unauthorized => Action::AuthFailed {
-                generation: params.generation,
-                reason: err.message,
-                env_path_display: env_display,
-            },
-            Err(err) => Action::OlderPostsFailed {
-                channel_id: params.channel_id,
-                request_id: params.request_id,
-                message: err.message,
-            },
+            Err(err) => {
+                load_error_to_action_with(err, &env_display, params.generation, |message| {
+                    Action::OlderPostsFailed {
+                        channel_id: params.channel_id,
+                        request_id: params.request_id,
+                        message,
+                    }
+                })
+            }
         };
-        send_action(&tx, action).await;
+        Some(action)
     });
 }
 
@@ -157,18 +127,12 @@ pub(super) fn spawn_send_message(
     channel_id: Uuid,
     message: String,
 ) {
-    let Some(api) = ctx.api.clone() else {
-        return;
-    };
-    let tx = ctx.tx.clone();
-    let env_display = ctx.store.env_path().display().to_string();
-    tokio::spawn(async move {
-        let action = match send_post(&api, &subdomain, channel_id, message).await {
-            Ok(post) => Action::PostSent(Box::new(post)),
-            Err(err) => load_error_to_action(err, env_display, generation, Some(channel_id), None),
-        };
-        send_action(&tx, action).await;
-    });
+    ctx.spawn_api_result(
+        generation,
+        Some(channel_id),
+        move |api| async move { send_post(&api, &subdomain, channel_id, message).await },
+        |post| Action::PostSent(Box::new(post)),
+    );
 }
 
 pub(super) fn spawn_refresh_channels(
@@ -176,35 +140,24 @@ pub(super) fn spawn_refresh_channels(
     params: RefreshChannelsParams,
     known_users: &HashSet<Uuid>,
 ) {
-    let Some(api) = ctx.api.clone() else {
-        return;
-    };
-    let coalescer = ctx.channels_refresh.clone();
-    let Some(first) = coalescer.try_start_or_queue(RefreshChannelsJob {
+    let job = RefreshChannelsJob {
         params,
         known_users: known_users.clone(),
-    }) else {
-        return;
     };
-    let tx = ctx.tx.clone();
-    let env_display = ctx.store.env_path().display().to_string();
-    tokio::spawn(async move {
-        let mut current = Some(first);
-        while let Some(job) = current {
-            if run_refresh_channels_once(&api, &tx, job, &env_display).await {
-                coalescer.clear_pending();
-            }
-            current = coalescer.take_pending_or_finish();
-        }
-    });
+    ctx.spawn_coalesced_api_action(
+        &ctx.channels_refresh,
+        job,
+        |api, env_display, next_job| async move {
+            run_refresh_channels_once(&api, next_job, &env_display).await
+        },
+    );
 }
 
 async fn run_refresh_channels_once(
     api: &ChatClient,
-    tx: &mpsc::Sender<Action>,
     job: RefreshChannelsJob,
     env_display: &str,
-) -> bool {
+) -> Option<Action> {
     let RefreshChannelsJob {
         params,
         known_users,
@@ -218,30 +171,11 @@ async fn run_refresh_channels_once(
     )
     .await
     {
-        Ok(snapshot) => {
-            send_action(
-                tx,
-                Action::ChannelsRefreshed {
-                    generation: params.generation,
-                    snapshot: Box::new(snapshot),
-                },
-            )
-            .await;
-            false
-        }
-        Err(err) if err.is_unauthorized => {
-            send_action(
-                tx,
-                Action::AuthFailed {
-                    generation: params.generation,
-                    reason: err.message,
-                    env_path_display: env_display.to_owned(),
-                },
-            )
-            .await;
-            true
-        }
-        Err(_) => false,
+        Ok(snapshot) => Some(Action::ChannelsRefreshed {
+            generation: params.generation,
+            snapshot: Box::new(snapshot),
+        }),
+        Err(err) => unauthorized_action(&err, env_display, params.generation),
     }
 }
 
@@ -251,61 +185,31 @@ pub(super) fn spawn_refresh_statuses(
     subdomain: Subdomain,
     user_ids: Vec<Uuid>,
 ) {
-    let Some(api) = ctx.api.clone() else {
-        return;
-    };
-    let coalescer = ctx.statuses_refresh.clone();
-    let Some(first) = coalescer.try_start_or_queue(RefreshStatusesParams {
+    let params = RefreshStatusesParams {
         generation,
         subdomain,
         user_ids,
-    }) else {
-        return;
     };
-    let tx = ctx.tx.clone();
-    let env_display = ctx.store.env_path().display().to_string();
-    tokio::spawn(async move {
-        let mut current = Some(first);
-        while let Some(params) = current {
-            if run_refresh_statuses_once(&api, &tx, params, &env_display).await {
-                coalescer.clear_pending();
-            }
-            current = coalescer.take_pending_or_finish();
-        }
-    });
+    ctx.spawn_coalesced_api_action(
+        &ctx.statuses_refresh,
+        params,
+        |api, env_display, next_params| async move {
+            run_refresh_statuses_once(&api, next_params, &env_display).await
+        },
+    );
 }
 
 async fn run_refresh_statuses_once(
     api: &ChatClient,
-    tx: &mpsc::Sender<Action>,
     params: RefreshStatusesParams,
     env_display: &str,
-) -> bool {
+) -> Option<Action> {
     match refresh_statuses(api, &params.subdomain, &params.user_ids).await {
-        Ok(statuses) => {
-            send_action(
-                tx,
-                Action::StatusesRefreshed {
-                    generation: params.generation,
-                    statuses,
-                },
-            )
-            .await;
-            false
-        }
-        Err(err) if err.is_unauthorized => {
-            send_action(
-                tx,
-                Action::AuthFailed {
-                    generation: params.generation,
-                    reason: err.message,
-                    env_path_display: env_display.to_owned(),
-                },
-            )
-            .await;
-            true
-        }
-        Err(_) => false,
+        Ok(statuses) => Some(Action::StatusesRefreshed {
+            generation: params.generation,
+            statuses,
+        }),
+        Err(err) => unauthorized_action(&err, env_display, params.generation),
     }
 }
 
@@ -316,32 +220,19 @@ pub(super) fn spawn_mark_viewed(
     channel_id: Uuid,
     post_id: Uuid,
 ) {
-    let Some(api) = ctx.api.clone() else {
-        return;
-    };
     let tx = ctx.tx.clone();
-    let env_display = ctx.store.env_path().display().to_string();
-    tokio::spawn(async move {
-        if let Err(err) = mark_channel_viewed(&api, &subdomain, channel_id).await {
-            send_action(
-                &tx,
-                Action::MarkViewedFailed {
-                    channel_id,
-                    post_id,
-                },
-            )
-            .await;
-            if err.is_unauthorized {
-                send_action(
-                    &tx,
-                    Action::AuthFailed {
-                        generation,
-                        reason: err.message,
-                        env_path_display: env_display,
-                    },
-                )
-                .await;
-            }
-        }
+    ctx.spawn_api_action(move |api, env_display| async move {
+        let Err(err) = mark_channel_viewed(&api, &subdomain, channel_id).await else {
+            return None;
+        };
+        send_action(
+            &tx,
+            Action::MarkViewedFailed {
+                channel_id,
+                post_id,
+            },
+        )
+        .await;
+        unauthorized_action(&err, &env_display, generation)
     });
 }

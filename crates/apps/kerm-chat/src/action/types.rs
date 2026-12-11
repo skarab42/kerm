@@ -20,9 +20,80 @@ use uuid::Uuid;
 
 use crate::{
     attachments::PendingAttachment,
-    loader::ChannelsRefreshSnapshot,
+    loader::{ChannelsRefreshSnapshot, SendAttachmentsParams},
     state::{LoadedThreadPage, MediaPreviewContent, PreviewSource},
 };
+
+/// Parameters for loading a channel's latest posts.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct PostLoadParams {
+    pub(crate) generation: u64,
+    pub(crate) subdomain: Subdomain,
+    pub(crate) channel_id: Uuid,
+    pub(crate) request_id: u64,
+    pub(crate) reset_scroll: bool,
+}
+
+/// Parameters for paginating older channel posts before `before`.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct OlderPostsParams {
+    pub(crate) generation: u64,
+    pub(crate) subdomain: Subdomain,
+    pub(crate) channel_id: Uuid,
+    pub(crate) before: Uuid,
+    pub(crate) request_id: u64,
+}
+
+/// Parameters for loading a post thread (initial page or older replies).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct ThreadLoadParams {
+    pub(crate) generation: u64,
+    pub(crate) subdomain: Subdomain,
+    pub(crate) channel_id: Uuid,
+    pub(crate) root_post_id: Uuid,
+    pub(crate) from_post: Option<Uuid>,
+    pub(crate) request_id: u64,
+}
+
+/// Parameters for sending a plain text reply in a thread.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct ThreadReplyParams {
+    pub(crate) generation: u64,
+    pub(crate) subdomain: Subdomain,
+    pub(crate) channel_id: Uuid,
+    pub(crate) root_post_id: Uuid,
+    pub(crate) message: String,
+}
+
+/// Parameters for marking a thread as read up to `timestamp_ms`.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct MarkThreadReadParams {
+    pub(crate) generation: u64,
+    pub(crate) subdomain: Subdomain,
+    pub(crate) team_id: Uuid,
+    pub(crate) thread_id: Uuid,
+    pub(crate) timestamp_ms: u64,
+}
+
+/// Parameters for adding or removing an emoji reaction on a post.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct ReactionParams {
+    pub(crate) generation: u64,
+    pub(crate) subdomain: Subdomain,
+    pub(crate) user_id: Uuid,
+    pub(crate) post_id: Uuid,
+    pub(crate) emoji_name: String,
+}
+
+/// Parameters for downloading (and optionally opening) a file attachment.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct DownloadAttachmentParams {
+    pub(crate) generation: u64,
+    pub(crate) subdomain: Subdomain,
+    pub(crate) file_id: String,
+    pub(crate) filename: String,
+    pub(crate) open_after: bool,
+}
 
 /// Initial workspace data loaded asynchronously on startup.
 #[derive(Debug)]
@@ -163,44 +234,19 @@ pub(crate) enum Effect {
         channel_id: Uuid,
         user_id: Uuid,
     },
-    LoadChannelPosts {
-        generation: u64,
-        subdomain: Subdomain,
-        channel_id: Uuid,
-        request_id: u64,
-        reset_scroll: bool,
-    },
-    LoadOlderPosts {
-        generation: u64,
-        subdomain: Subdomain,
-        channel_id: Uuid,
-        before: Uuid,
-        request_id: u64,
-    },
+    LoadChannelPosts(PostLoadParams),
+    LoadOlderPosts(OlderPostsParams),
     SendMessage {
         generation: u64,
         subdomain: Subdomain,
         channel_id: Uuid,
         message: String,
     },
-    SendMessageWithAttachments {
-        generation: u64,
-        subdomain: Subdomain,
-        channel_id: Uuid,
-        root_post_id: Option<Uuid>,
-        message: String,
-        attachments: Vec<PendingAttachment>,
-    },
+    SendMessageWithAttachments(SendAttachmentsParams),
     ReadClipboardImage {
         in_thread: bool,
     },
-    DownloadAttachment {
-        generation: u64,
-        subdomain: Subdomain,
-        file_id: String,
-        filename: String,
-        open_after: bool,
-    },
+    DownloadAttachment(DownloadAttachmentParams),
     OpenUrl(String),
     LoadMediaPreview {
         generation: u64,
@@ -208,27 +254,9 @@ pub(crate) enum Effect {
         subdomain: Subdomain,
         source: PreviewSource,
     },
-    LoadPostThread {
-        generation: u64,
-        subdomain: Subdomain,
-        channel_id: Uuid,
-        root_post_id: Uuid,
-        from_post: Option<Uuid>,
-        request_id: u64,
-    },
-    SendThreadReply {
-        generation: u64,
-        subdomain: Subdomain,
-        channel_id: Uuid,
-        root_post_id: Uuid,
-        message: String,
-    },
-    MarkThreadRead {
-        subdomain: Subdomain,
-        team_id: Uuid,
-        thread_id: Uuid,
-        timestamp_ms: u64,
-    },
+    LoadPostThread(ThreadLoadParams),
+    SendThreadReply(ThreadReplyParams),
+    MarkThreadRead(MarkThreadReadParams),
     EditPost {
         generation: u64,
         subdomain: Subdomain,
@@ -241,20 +269,8 @@ pub(crate) enum Effect {
         channel_id: Uuid,
         post_id: Uuid,
     },
-    AddReaction {
-        generation: u64,
-        subdomain: Subdomain,
-        user_id: Uuid,
-        post_id: Uuid,
-        emoji_name: String,
-    },
-    RemoveReaction {
-        generation: u64,
-        subdomain: Subdomain,
-        user_id: Uuid,
-        post_id: Uuid,
-        emoji_name: String,
-    },
+    AddReaction(ReactionParams),
+    RemoveReaction(ReactionParams),
     RefreshChannels {
         generation: u64,
         subdomain: Subdomain,

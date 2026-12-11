@@ -1,11 +1,11 @@
 //! Protocol stanza encoding/decoding and validation tests for `kerm-meet-rt`.
 
 use kerm_meet_rt::{
-    DisplayName, EndpointId, MeetSessionConfig, RoomName, build_xmpp_ws_url,
-    extract_room_from_input,
+    DisplayName, EndpointId, JingleContent, JingleTransport, MediaFlags, MeetSessionConfig,
+    RoomName, build_xmpp_ws_url, extract_room_from_input,
     xml::{
-        IncomingStanza, LocalPresence, build_disco_info_result, build_groupchat_message,
-        build_muc_presence, parse_stanza,
+        IncomingStanza, build_disco_info_result, build_groupchat_message, build_muc_presence,
+        parse_stanza,
     },
 };
 
@@ -42,7 +42,7 @@ fn escapes_xml_special_characters_in_presence_and_chat() {
         "room@muc.kmeet.infomaniak.com",
         "kerm1234",
         "Alice <dev> & \"friends\"",
-        LocalPresence {
+        MediaFlags {
             audio_muted: false,
             video_muted: true,
             raised_hand: true,
@@ -282,7 +282,7 @@ fn round_trips_escaped_groupchat_and_presence_stanzas() {
         "room@muc.kmeet.infomaniak.com",
         "kerm1234",
         "Alice <dev> & \"friends\" 'ok'",
-        LocalPresence {
+        MediaFlags {
             audio_muted: false,
             video_muted: true,
             raised_hand: false,
@@ -384,4 +384,80 @@ fn parses_jitsi_json_encoded_sources_in_session_initiate_and_source_add() {
         assert_eq!(a.len(), 1);
         assert_eq!(a[0].ssrc, 380_007_102);
     }
+}
+
+#[test]
+fn jingle_content_effective_media_prefers_media_over_name() {
+    let explicit = JingleContent {
+        name: "0".to_owned(),
+        creator: "initiator".to_owned(),
+        senders: "both".to_owned(),
+        media: "video".to_owned(),
+        rtcp_mux: true,
+        payload_types: Vec::new(),
+        header_exts: Vec::new(),
+        sources: Vec::new(),
+        transport: JingleTransport::default(),
+    };
+    assert_eq!(explicit.effective_media(), "video");
+    assert!(explicit.is_media("video"));
+    assert!(!explicit.is_media("0"));
+
+    let fallback = JingleContent {
+        name: "audio".to_owned(),
+        media: String::new(),
+        ..explicit
+    };
+    assert_eq!(fallback.effective_media(), "audio");
+    assert!(fallback.is_media("audio"));
+    assert!(!fallback.is_media("video"));
+    assert!(!fallback.is_data());
+}
+
+#[test]
+fn jingle_content_is_data_and_offer_has_sctp_classify_consistently() {
+    use kerm_meet_rt::{JingleOffer, JingleSctpMap};
+
+    let make = |name: &str, media: &str| JingleContent {
+        name: name.to_owned(),
+        creator: "initiator".to_owned(),
+        senders: "both".to_owned(),
+        media: media.to_owned(),
+        rtcp_mux: true,
+        payload_types: Vec::new(),
+        header_exts: Vec::new(),
+        sources: Vec::new(),
+        transport: JingleTransport::default(),
+    };
+
+    let audio_empty = make("audio", "");
+    assert!(!audio_empty.is_data());
+    assert!(make("data", "").is_data());
+    assert!(make("data", "application").is_data());
+    assert!(make("ch", "data").is_data());
+
+    let mut with_sctp = make("audio", "");
+    with_sctp.transport.sctpmap = Some(JingleSctpMap {
+        port: 5000,
+        protocol: "webrtc-datachannel".to_owned(),
+        streams: Some(1024),
+    });
+    assert!(with_sctp.is_data());
+
+    let offer = JingleOffer {
+        iq_id: "i1".to_owned(),
+        from: "room@muc.example.org/focus".to_owned(),
+        sid: "s1".to_owned(),
+        initiator: "room@muc.example.org/focus".to_owned(),
+        bundle_group: vec!["audio".to_owned()],
+        contents: vec![audio_empty],
+    };
+    assert!(!offer.has_sctp());
+    assert!(
+        JingleOffer {
+            contents: vec![with_sctp],
+            ..offer
+        }
+        .has_sctp()
+    );
 }

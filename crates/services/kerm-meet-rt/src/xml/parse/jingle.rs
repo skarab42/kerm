@@ -1,6 +1,7 @@
 //! Streaming `quick-xml` parser for Jingle `session-initiate`, `source-add`, `source-remove`, and `session-terminate`.
 
 mod json_sources;
+mod transport;
 
 use quick_xml::{
     Reader,
@@ -9,9 +10,8 @@ use quick_xml::{
 
 use super::{IncomingStanza, append_text_event, attr, local_name};
 use crate::jingle::{
-    JingleCandidate, JingleContent, JingleFingerprint, JingleHeaderExt, JingleOffer,
-    JinglePayloadType, JingleSctpMap, JingleSource, JingleSourceContent, JingleSourceUpdate,
-    JingleTransport,
+    JingleContent, JingleFingerprint, JingleHeaderExt, JingleOffer, JinglePayloadType,
+    JingleSource, JingleSourceContent, JingleSourceUpdate, JingleTransport,
 };
 
 #[derive(Default)]
@@ -259,64 +259,26 @@ impl JingleParser {
 
     fn on_transport(&mut self, e: &BytesStart<'_>) {
         if let Some(c) = self.current_content.as_mut() {
-            if let Some(ufrag) = attr(e, b"ufrag") {
-                c.transport.ufrag = ufrag;
-            }
-            if let Some(pwd) = attr(e, b"pwd") {
-                c.transport.pwd = pwd;
-            }
+            transport::apply_transport(&mut c.transport, e);
         }
     }
 
     fn on_candidate(&mut self, e: &BytesStart<'_>) {
-        let (Some(c), Some(ip), Some(port)) = (
-            self.current_content.as_mut(),
-            attr(e, b"ip"),
-            attr(e, b"port").and_then(|v| v.parse::<u16>().ok()),
-        ) else {
-            return;
-        };
-        c.transport.candidates.push(JingleCandidate {
-            foundation: attr(e, b"foundation").unwrap_or_else(|| "1".to_owned()),
-            component: attr(e, b"component")
-                .and_then(|v| v.parse::<u8>().ok())
-                .unwrap_or(1),
-            protocol: attr(e, b"protocol").unwrap_or_else(|| "udp".to_owned()),
-            priority: attr(e, b"priority")
-                .and_then(|v| v.parse::<u32>().ok())
-                .unwrap_or(2_130_706_431),
-            ip,
-            port,
-            cand_type: attr(e, b"type").unwrap_or_else(|| "host".to_owned()),
-            generation: attr(e, b"generation")
-                .and_then(|v| v.parse::<u8>().ok())
-                .unwrap_or(0),
-            rel_addr: attr(e, b"rel-addr"),
-            rel_port: attr(e, b"rel-port").and_then(|v| v.parse::<u16>().ok()),
-        });
+        if let Some(c) = self.current_content.as_mut() {
+            transport::push_candidate(&mut c.transport, e);
+        }
     }
 
     fn on_fingerprint(&mut self, e: &BytesStart<'_>, is_empty: bool) {
         if let Some(c) = self.current_content.as_mut() {
-            c.transport.fingerprint = Some(JingleFingerprint {
-                hash: attr(e, b"hash").unwrap_or_else(|| "sha-256".to_owned()),
-                setup: attr(e, b"setup").unwrap_or_else(|| "actpass".to_owned()),
-                value: String::new(),
-            });
+            transport::set_fingerprint(&mut c.transport, e);
             self.in_fingerprint = !is_empty;
         }
     }
 
     fn on_sctpmap(&mut self, e: &BytesStart<'_>) {
-        if let (Some(c), Some(port)) = (
-            self.current_content.as_mut(),
-            attr(e, b"number").and_then(|v| v.parse::<u16>().ok()),
-        ) {
-            c.transport.sctpmap = Some(JingleSctpMap {
-                port,
-                protocol: attr(e, b"protocol").unwrap_or_else(|| "webrtc-datachannel".to_owned()),
-                streams: attr(e, b"streams").and_then(|v| v.parse::<u32>().ok()),
-            });
+        if let Some(c) = self.current_content.as_mut() {
+            transport::set_sctpmap(&mut c.transport, e);
         }
     }
 
@@ -360,12 +322,9 @@ fn collect_source_update(sid: String, contents: Vec<JingleContent>) -> JingleSou
     let contents = contents
         .into_iter()
         .filter(|c| !c.sources.is_empty())
-        .map(|c| {
-            let media = if c.media.is_empty() { c.name } else { c.media };
-            JingleSourceContent {
-                media,
-                sources: c.sources,
-            }
+        .map(|c| JingleSourceContent {
+            media: c.effective_media().to_owned(),
+            sources: c.sources,
         })
         .collect();
     JingleSourceUpdate { sid, contents }

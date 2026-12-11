@@ -27,6 +27,16 @@ pub(crate) enum FocusPane {
     ThreadComposer,
 }
 
+/// Returns the visual prefix glyph (`#`, `🔒`, or `@`) for a channel kind.
+#[must_use]
+pub(crate) const fn channel_kind_glyph(kind: ChannelType) -> &'static str {
+    match kind {
+        ChannelType::Public => "#",
+        ChannelType::Private => "🔒",
+        ChannelType::Direct | ChannelType::Group => "@",
+    }
+}
+
 /// Pre-resolved sidebar channel row.
 #[derive(Debug, Clone)]
 pub(crate) struct ChannelEntry {
@@ -40,10 +50,11 @@ impl ChannelEntry {
     /// Returns a formatted target string (`#channel`, `🔒 channel`, or `@user`) for UI display.
     #[must_use]
     pub(crate) fn display_target(&self) -> String {
-        match self.channel.kind {
-            ChannelType::Public => format!("#{}", self.label),
-            ChannelType::Private => format!("🔒 {}", self.label),
-            ChannelType::Direct | ChannelType::Group => format!("@{}", self.label),
+        let glyph = channel_kind_glyph(self.channel.kind);
+        if self.channel.kind == ChannelType::Private {
+            format!("{glyph} {}", self.label)
+        } else {
+            format!("{glyph}{}", self.label)
         }
     }
 }
@@ -193,12 +204,7 @@ pub(crate) struct EditingPost {
     pub(crate) in_thread: bool,
 }
 
-/// Visual severity of a dismissible chat banner toast.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum BannerKind {
-    Info,
-    Error,
-}
+pub(crate) use kerm_tui::BannerKind;
 
 /// Dismissible notification toast rendered above the composer.
 #[derive(Debug, Clone, PartialEq, Eq)]

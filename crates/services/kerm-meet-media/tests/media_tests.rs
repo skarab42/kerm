@@ -202,6 +202,75 @@ fn multi_content_jingle_offer_preserves_bundle_rtcp_mux_codecs_extmaps_and_sctpm
     Ok(())
 }
 
+#[test]
+fn sctp_data_round_trip_omits_rtp_description_in_session_accept()
+-> Result<(), Box<dyn std::error::Error>> {
+    let offer = sample_multi_content_jingle_offer();
+    assert!(offer.has_sctp());
+
+    let sdp_offer = jingle_offer_to_sdp(&offer)?;
+    let mut rtc = RtcConfig::new()
+        .clear_codecs()
+        .enable_opus(true, false)
+        .enable_vp8(true)
+        .set_rtp_mode(true)
+        .build(Instant::now());
+    rtc.add_local_candidate(Candidate::host("127.0.0.1:45012".parse()?, "udp")?);
+    rtc.direct_api().start_sctp(true);
+    let sdp_answer = rtc.sdp_api().accept_offer(sdp_offer)?;
+    let answer = sdp_answer_to_jingle(&offer, &sdp_answer, "me@example.org/res")?;
+
+    let xml = kerm_meet_rt::xml::build_jingle_session_accept("acc-sctp-1", &answer);
+    assert!(xml.contains("<sctpmap"), "expected <sctpmap in XML: {xml}");
+    assert!(
+        !xml.contains(r#"<description media="application""#),
+        "SCTP data content must not emit RTP <description media=\"application\">: {xml}"
+    );
+    assert!(
+        !xml.contains(r#"<description media="data""#),
+        "SCTP data content must not emit RTP <description media=\"data\">: {xml}"
+    );
+    assert!(xml.contains(r#"<description media="audio""#));
+    assert!(xml.contains(r#"<description media="video""#));
+    Ok(())
+}
+
+#[test]
+fn jingle_offer_to_sdp_routes_empty_media_audio_and_explicit_data_correctly()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut offer = sample_jingle_offer();
+    offer.contents[0].name = "audio".to_owned();
+    offer.contents[0].media.clear();
+
+    let sdp_str = jingle_offer_to_sdp(&offer)?.to_sdp_string();
+    assert!(
+        sdp_str.contains("m=audio "),
+        "expected m=audio for <content name=\"audio\" media=\"\">, got:\n{sdp_str}"
+    );
+    assert!(
+        !sdp_str.contains("m=application "),
+        "empty media with name=\"audio\" must not route to m=application:\n{sdp_str}"
+    );
+
+    let mut data_offer = sample_jingle_offer();
+    data_offer.bundle_group = vec!["audio".to_owned(), "ch".to_owned()];
+    data_offer.contents.push(JingleContent {
+        name: "ch".to_owned(),
+        creator: "initiator".to_owned(),
+        senders: "both".to_owned(),
+        media: "data".to_owned(),
+        rtcp_mux: false,
+        payload_types: Vec::new(),
+        header_exts: Vec::new(),
+        sources: Vec::new(),
+        transport: sample_transport(),
+    });
+    let data_sdp = jingle_offer_to_sdp(&data_offer)?.to_sdp_string();
+    assert!(data_sdp.contains("m=application "));
+    assert!(!data_sdp.contains("m=data "));
+    Ok(())
+}
+
 #[derive(Default)]
 struct JingleLoopbackState {
     a_connected: bool,

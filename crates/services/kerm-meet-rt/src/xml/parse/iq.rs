@@ -6,7 +6,7 @@ use quick_xml::{
 };
 
 use super::{IncomingStanza, append_text_event, attr, jingle::parse_jingle_iq, local_name};
-use crate::event::ExtDiscoService;
+use crate::{event::ExtDiscoService, xml::ns};
 
 pub(super) fn parse_iq(root: &BytesStart<'_>, raw: &str) -> IncomingStanza {
     let iq_type = attr(root, b"type").unwrap_or_default();
@@ -19,7 +19,7 @@ pub(super) fn parse_iq(root: &BytesStart<'_>, raw: &str) -> IncomingStanza {
     if iq_type == "get" {
         return parse_iq_get(raw, from, id);
     }
-    if iq_type == "set" && raw.contains("urn:xmpp:jingle:1") {
+    if iq_type == "set" && raw.contains(ns::JINGLE) {
         return parse_jingle_iq(from, id, raw);
     }
     if iq_type == "result" {
@@ -29,25 +29,25 @@ pub(super) fn parse_iq(root: &BytesStart<'_>, raw: &str) -> IncomingStanza {
 }
 
 fn parse_iq_get(raw: &str, from: String, id: String) -> IncomingStanza {
-    if raw.contains("http://jabber.org/protocol/disco#info") {
+    if raw.contains(ns::DISCO_INFO) {
         return IncomingStanza::DiscoInfoQuery { from, id };
     }
-    if raw.contains("urn:xmpp:ping") {
+    if raw.contains(ns::PING) {
         return IncomingStanza::Ping { from, id };
     }
     IncomingStanza::Unknown
 }
 
 fn parse_iq_result(raw: &str) -> IncomingStanza {
-    if raw.contains("urn:ietf:params:xml:ns:xmpp-bind")
+    if raw.contains(ns::XMPP_BIND)
         && let Some(jid) = extract_element_text(raw, b"jid")
     {
         return IncomingStanza::BindResult { jid };
     }
-    if raw.contains("urn:xmpp:extdisco:2") {
+    if raw.contains(ns::EXTDISCO) {
         return IncomingStanza::ExtDiscoResult(parse_extdisco_services(raw));
     }
-    if raw.contains("http://jitsi.org/protocol/focus") {
+    if raw.contains(ns::JITSI_FOCUS) {
         let ready = raw.contains("ready='true'") || raw.contains("ready=\"true\"");
         return IncomingStanza::ConferenceReady { ready };
     }

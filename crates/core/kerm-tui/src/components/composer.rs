@@ -8,9 +8,272 @@ use ratatui::{
     text::{Line, Span},
     widgets::Paragraph,
 };
-use ratatui_textarea::TextArea;
+use ratatui_textarea::{CursorMove, TextArea};
 
-use crate::Theme;
+mod line_edit;
+
+pub use line_edit::{apply_composer_paste, apply_line_key, apply_line_paste, delete_prev_word};
+
+use super::completion::active_ghost_completion;
+use crate::{
+    CompletionVisibility, InputHistory, SlashCompletion, Theme, next_completion, prev_completion,
+};
+
+/// Visual styling and focus state applied to a shared composer [`TextArea`].
+#[derive(Debug, Clone, Copy)]
+pub struct ComposerStyle<'a> {
+    /// Active color palette.
+    pub theme: &'a Theme,
+    /// Placeholder text displayed when the composer is empty.
+    pub placeholder: &'a str,
+    /// Whether the composer currently owns keyboard focus.
+    pub focused: bool,
+}
+
+impl<'a> ComposerStyle<'a> {
+    /// Creates a [`ComposerStyle`] from the active theme, placeholder text, and focus flag.
+    #[must_use]
+    pub const fn new(theme: &'a Theme, placeholder: &'a str, focused: bool) -> Self {
+        Self {
+            theme,
+            placeholder,
+            focused,
+        }
+    }
+}
+
+/// Outcome returned by [`handle_composer_edit_key`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ComposerKeyOutcome {
+    /// Unmodified `Enter` pressed — caller should submit the composer contents.
+    Submit,
+    /// Key was consumed by clear (`Ctrl+U`), newline insertion, ghost acceptance, or history.
+    Handled,
+    /// Key was forwarded to [`apply_composer_key`] for regular editing.
+    Edited,
+}
+
+/// Mutable state and styling context passed to [`handle_composer_edit_key`].
+#[derive(Debug)]
+pub struct ComposerContext<'a, 'b> {
+    /// Active multi-line composer buffer.
+    pub textarea: &'a mut TextArea<'static>,
+    /// Input/command history state for the composer.
+    pub history: &'a mut InputHistory,
+    /// Slash-completion strip visibility state.
+    pub visibility: &'a mut CompletionVisibility,
+    /// Visual styling and focus state applied when replacing the textarea buffer.
+    pub style: ComposerStyle<'b>,
+}
+
+/// Sets the composer cursor style to reflect whether the composer currently owns focus.
+pub fn set_composer_cursor(textarea: &mut TextArea<'_>, theme: &Theme, focused: bool) {
+    let style = if focused {
+        theme.pill_style()
+    } else {
+        Style::default()
+    };
+    textarea.set_cursor_style(style);
+}
+
+/// Applies theme colors, placeholder text, and focus-aware cursor styling to a composer [`TextArea`].
+pub fn configure_composer_textarea(
+    textarea: &mut TextArea<'_>,
+    theme: &Theme,
+    placeholder: &str,
+    focused: bool,
+) {
+    textarea.set_placeholder_text(placeholder);
+    textarea.set_placeholder_style(Style::default().fg(theme.text_muted));
+    textarea.set_cursor_line_style(Style::default());
+    textarea.set_style(Style::default().fg(theme.text));
+    set_composer_cursor(textarea, theme, focused);
+}
+
+/// Creates a new [`TextArea`] preconfigured with theme colors, placeholder text, and cursor style.
+#[must_use]
+pub fn new_composer_textarea(theme: &Theme, placeholder: &str, focused: bool) -> TextArea<'static> {
+    let mut textarea = TextArea::default();
+    configure_composer_textarea(&mut textarea, theme, placeholder, focused);
+    textarea
+}
+
+/// Replaces `textarea` with a freshly styled [`TextArea`] containing `text`.
+///
+/// When `cursor_at_start` is `true`, places the cursor at the end of the first row (used when
+/// stepping backward into multi-line history entries so consecutive `Up` presses keep navigating).
+pub fn replace_composer_text(
+    textarea: &mut TextArea<'static>,
+    style: ComposerStyle<'_>,
+    text: &str,
+    cursor_at_start: bool,
+) {
+    let mut fresh = new_composer_textarea(style.theme, style.placeholder, style.focused);
+    fresh.insert_str(text);
+    if cursor_at_start {
+        fresh.move_cursor(CursorMove::Top);
+        fresh.move_cursor(CursorMove::End);
+    }
+    *textarea = fresh;
+}
+
+/// Returns `true` when `key` requests a literal newline inside a multi-line composer
+/// (`Shift+Enter`, `Alt+Enter`, or `Ctrl+J`).
+#[must_use]
+pub const fn is_composer_newline_key(key: KeyEvent) -> bool {
+    match key.code {
+        KeyCode::Enter => {
+            key.modifiers.contains(KeyModifiers::SHIFT) || key.modifiers.contains(KeyModifiers::ALT)
+        }
+        KeyCode::Char('j') => key.modifiers.contains(KeyModifiers::CONTROL),
+        _ => false,
+    }
+}
+
+/// Cycles slash-command completions forward (`direction >= 0`) or backward (`direction < 0`)
+/// and replaces the composer text on match.
+pub fn try_autocomplete_slash(
+    textarea: &mut TextArea<'static>,
+    history: &mut InputHistory,
+    style: ComposerStyle<'_>,
+    completions: &[SlashCompletion],
+    direction: isize,
+) -> bool {
+    let current = textarea.lines().join("\n");
+    let replacement = if direction >= 0 {
+        next_completion(&current, completions)
+    } else {
+        prev_completion(&current, completions)
+    };
+    let Some(replacement) = replacement else {
+        return false;
+    };
+    history.reset_navigation();
+    replace_composer_text(textarea, style, replacement, false);
+    true
+}
+
+/// Handles `Tab` (`reverse = false`) or `BackTab` (`reverse = true`) slash completion.
+///
+/// Ignores `BackTab` while completions are dismissed, delegates to [`try_autocomplete_slash`],
+/// and restores [`CompletionVisibility::Visible`] when a completion is applied.
+pub fn handle_composer_tab_key(
+    ctx: &mut ComposerContext<'_, '_>,
+    completions: &[SlashCompletion],
+    reverse: bool,
+) -> bool {
+    if reverse && *ctx.visibility != CompletionVisibility::Visible {
+        return false;
+    }
+    let direction = if reverse { -1 } else { 1 };
+    let applied =
+        try_autocomplete_slash(ctx.textarea, ctx.history, ctx.style, completions, direction);
+    if applied {
+        *ctx.visibility = CompletionVisibility::Visible;
+    }
+    applied
+}
+
+/// Accepts the active inline ghost-text completion if visible and eligible, replacing the
+/// composer text and resetting history navigation.
+pub fn try_accept_ghost_completion(
+    textarea: &mut TextArea<'static>,
+    history: &mut InputHistory,
+    style: ComposerStyle<'_>,
+    completions: &[SlashCompletion],
+    visibility: CompletionVisibility,
+) -> bool {
+    if visibility != CompletionVisibility::Visible {
+        return false;
+    }
+    let Some(insert) =
+        active_ghost_completion(textarea, completions).map(|ghost| ghost.insert.to_owned())
+    else {
+        return false;
+    };
+    history.reset_navigation();
+    replace_composer_text(textarea, style, &insert, false);
+    true
+}
+
+/// Navigates composer input history on unmodified `Up` (top row) and `Down` (bottom row while
+/// browsing), replacing the composer text with the recalled entry.
+pub fn try_navigate_history(
+    textarea: &mut TextArea<'static>,
+    history: &mut InputHistory,
+    style: ComposerStyle<'_>,
+    key: KeyEvent,
+) -> bool {
+    if key.modifiers != KeyModifiers::NONE {
+        return false;
+    }
+    let row = textarea.cursor().0;
+    match key.code {
+        KeyCode::Up if row == 0 => {
+            let current = textarea.lines().join("\n");
+            if let Some(entry) = history.older(&current) {
+                replace_composer_text(textarea, style, &entry, true);
+                return true;
+            }
+            false
+        }
+        KeyCode::Down
+            if history.is_browsing() && row.saturating_add(1) >= textarea.lines().len() =>
+        {
+            if let Some(entry) = history.newer() {
+                replace_composer_text(textarea, style, &entry, false);
+                return true;
+            }
+            false
+        }
+        _ => false,
+    }
+}
+
+/// Dispatches shared multi-line composer editing keys.
+///
+/// Handles `Ctrl+U` clear, newline insertion, `Enter` submit, `Right` ghost-completion acceptance,
+/// `Up`/`Down` history navigation, and fallback editing via [`apply_composer_key`].
+#[must_use]
+pub fn handle_composer_edit_key(
+    ctx: &mut ComposerContext<'_, '_>,
+    completions: &[SlashCompletion],
+    key: KeyEvent,
+) -> ComposerKeyOutcome {
+    if key.code == KeyCode::Char('u') && key.modifiers.contains(KeyModifiers::CONTROL) {
+        ctx.history.reset_navigation();
+        *ctx.visibility = CompletionVisibility::Visible;
+        replace_composer_text(ctx.textarea, ctx.style, "", false);
+        return ComposerKeyOutcome::Handled;
+    }
+    if is_composer_newline_key(key) {
+        ctx.history.reset_navigation();
+        ctx.textarea.insert_newline();
+        return ComposerKeyOutcome::Handled;
+    }
+    if key.code == KeyCode::Enter {
+        return ComposerKeyOutcome::Submit;
+    }
+    if key.code == KeyCode::Right
+        && key.modifiers == KeyModifiers::NONE
+        && try_accept_ghost_completion(
+            ctx.textarea,
+            ctx.history,
+            ctx.style,
+            completions,
+            *ctx.visibility,
+        )
+    {
+        return ComposerKeyOutcome::Handled;
+    }
+    if try_navigate_history(ctx.textarea, ctx.history, ctx.style, key) {
+        return ComposerKeyOutcome::Handled;
+    }
+    *ctx.visibility = CompletionVisibility::Visible;
+    ctx.history.reset_navigation();
+    apply_composer_key(ctx.textarea, key);
+    ComposerKeyOutcome::Edited
+}
 
 /// Applies a [`KeyEvent`] to a [`TextArea`] composer with cross-platform word deletion.
 ///
@@ -32,56 +295,12 @@ pub fn apply_composer_key(textarea: &mut TextArea<'_>, key: KeyEvent) -> bool {
     textarea.input(key)
 }
 
-fn is_word_char(c: char) -> bool {
-    c.is_alphanumeric() || c == '_'
-}
-
-/// Deletes the previous word (including any trailing whitespace) from a single-line input buffer.
-pub fn delete_prev_word(buf: &mut String) {
-    let trimmed = buf.trim_end();
-    let Some(last) = trimmed.chars().next_back() else {
-        buf.clear();
-        return;
-    };
-    let remaining = if is_word_char(last) {
-        trimmed.trim_end_matches(is_word_char)
-    } else {
-        trimmed.trim_end_matches(|c: char| !is_word_char(c) && !c.is_whitespace())
-    };
-    let cut = remaining.len();
-    buf.truncate(cut);
-}
-
-/// Applies a single-line editing [`KeyEvent`] to a `String` buffer.
-///
-/// Handles `Ctrl+U` (clear), `Backspace` / `\x7f` (with `Alt`/`Ctrl` deleting the previous word),
-/// and printable character insertion. Ignores key releases and other keys. Returns `true` when
-/// the event was handled.
-pub fn apply_line_key(buf: &mut String, key: KeyEvent) -> bool {
-    if key.kind == KeyEventKind::Release {
-        return false;
-    }
-    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-    let alt = key.modifiers.contains(KeyModifiers::ALT);
-    if ctrl && key.code == KeyCode::Char('u') {
-        buf.clear();
-        return true;
-    }
-    match key.code {
-        KeyCode::Backspace | KeyCode::Char('\x7f') => {
-            if alt || ctrl {
-                delete_prev_word(buf);
-            } else {
-                buf.pop();
-            }
-            true
-        }
-        KeyCode::Char(ch) if !ctrl && !alt && !ch.is_control() => {
-            buf.push(ch);
-            true
-        }
-        _ => false,
-    }
+/// Computes the vertical height (in rows) for [`render_open_composer`]:
+/// `1..=4` text lines plus `2` rows of top/bottom breathing room.
+#[must_use]
+pub fn composer_height(textarea: &TextArea<'_>) -> u16 {
+    let lines = u16::try_from(textarea.lines().len().clamp(1, 4)).unwrap_or(1);
+    lines.saturating_add(2)
 }
 
 /// Renders the open composer (`1`-row top/bottom breathing room, 4-col `  ❯ ` prompt,
@@ -121,174 +340,4 @@ pub fn render_open_composer(
 }
 
 #[cfg(test)]
-mod tests {
-    use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-    use ratatui_textarea::{CursorMove, TextArea};
-
-    use super::{apply_composer_key, apply_line_key, delete_prev_word};
-
-    #[test]
-    fn alt_and_ctrl_backspace_delete_previous_word() {
-        let mut ta = TextArea::default();
-        ta.insert_str("alpha beta gamma");
-
-        assert!(apply_composer_key(
-            &mut ta,
-            KeyEvent::new(KeyCode::Backspace, KeyModifiers::ALT)
-        ));
-        assert_eq!(ta.lines(), &["alpha beta "]);
-
-        assert!(apply_composer_key(
-            &mut ta,
-            KeyEvent::new(KeyCode::Backspace, KeyModifiers::CONTROL)
-        ));
-        assert_eq!(ta.lines(), &["alpha "]);
-
-        assert!(apply_composer_key(
-            &mut ta,
-            KeyEvent::new(KeyCode::Char('\x7f'), KeyModifiers::ALT)
-        ));
-        assert_eq!(ta.lines(), &[""]);
-    }
-
-    #[test]
-    fn alt_and_ctrl_delete_remove_next_word() {
-        let mut ta = TextArea::default();
-        ta.insert_str("one two three");
-        ta.move_cursor(CursorMove::Head);
-
-        assert!(apply_composer_key(
-            &mut ta,
-            KeyEvent::new(KeyCode::Delete, KeyModifiers::ALT)
-        ));
-        assert_eq!(ta.lines(), &[" two three"]);
-
-        assert!(apply_composer_key(
-            &mut ta,
-            KeyEvent::new(KeyCode::Delete, KeyModifiers::CONTROL)
-        ));
-        assert_eq!(ta.lines(), &[" three"]);
-    }
-
-    #[test]
-    fn plain_backspace_and_ctrl_h_delete_single_char_and_release_is_ignored() {
-        let mut ta = TextArea::default();
-        ta.insert_str("hello");
-
-        assert!(!apply_composer_key(
-            &mut ta,
-            KeyEvent::new_with_kind(KeyCode::Backspace, KeyModifiers::ALT, KeyEventKind::Release)
-        ));
-        assert_eq!(ta.lines(), &["hello"]);
-
-        assert!(apply_composer_key(
-            &mut ta,
-            KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE)
-        ));
-        assert_eq!(ta.lines(), &["hell"]);
-
-        assert!(apply_composer_key(
-            &mut ta,
-            KeyEvent::new(KeyCode::Char('h'), KeyModifiers::CONTROL)
-        ));
-        assert_eq!(ta.lines(), &["hel"]);
-    }
-
-    #[test]
-    fn line_key_edits_chars_backspace_word_delete_and_ctrl_u() {
-        let mut buf = "hello world  ".to_owned();
-        assert!(apply_line_key(
-            &mut buf,
-            KeyEvent::new(KeyCode::Backspace, KeyModifiers::ALT)
-        ));
-        assert_eq!(buf, "hello ");
-
-        assert!(apply_line_key(
-            &mut buf,
-            KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE)
-        ));
-        assert_eq!(buf, "hello");
-
-        buf.push_str("-test");
-        assert!(apply_line_key(
-            &mut buf,
-            KeyEvent::new(KeyCode::Backspace, KeyModifiers::CONTROL)
-        ));
-        assert_eq!(buf, "hello-");
-
-        delete_prev_word(&mut buf);
-        assert_eq!(buf, "hello");
-
-        buf.push_str(" again");
-        assert!(apply_line_key(
-            &mut buf,
-            KeyEvent::new(KeyCode::Char('\x7f'), KeyModifiers::ALT)
-        ));
-        assert_eq!(buf, "hello ");
-
-        assert!(apply_line_key(
-            &mut buf,
-            KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE)
-        ));
-        assert!(apply_line_key(
-            &mut buf,
-            KeyEvent::new(KeyCode::Char('B'), KeyModifiers::SHIFT)
-        ));
-        assert_eq!(buf, "hello aB");
-
-        assert!(apply_line_key(
-            &mut buf,
-            KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL)
-        ));
-        assert_eq!(buf, "");
-    }
-
-    #[test]
-    fn line_key_rejects_modified_control_and_release_events() {
-        let mut buf = "keep".to_owned();
-
-        for key in [
-            KeyEvent::new(KeyCode::Char('a'), KeyModifiers::ALT),
-            KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL),
-            KeyEvent::new(KeyCode::Char('\n'), KeyModifiers::NONE),
-            KeyEvent::new(KeyCode::Char('\x07'), KeyModifiers::NONE),
-            KeyEvent::new_with_kind(KeyCode::Backspace, KeyModifiers::ALT, KeyEventKind::Release),
-            KeyEvent::new_with_kind(
-                KeyCode::Char('x'),
-                KeyModifiers::NONE,
-                KeyEventKind::Release,
-            ),
-            KeyEvent::new_with_kind(
-                KeyCode::Char('u'),
-                KeyModifiers::CONTROL,
-                KeyEventKind::Release,
-            ),
-            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
-        ] {
-            assert!(!apply_line_key(&mut buf, key), "expected rejected: {key:?}");
-        }
-        assert_eq!(buf, "keep");
-    }
-
-    #[test]
-    fn delete_prev_word_handles_punctuation_runs_and_utf8() {
-        for (input, expected) in [
-            ("https://", "https"),
-            ("hello---", "hello"),
-            ("foo :: ", "foo "),
-            ("---", ""),
-            ("   ", ""),
-            ("", ""),
-        ] {
-            let mut buf = input.to_owned();
-            delete_prev_word(&mut buf);
-            assert_eq!(buf, expected, "input={input:?}");
-        }
-
-        let mut utf8 = "café—".to_owned();
-        delete_prev_word(&mut utf8);
-        assert_eq!(utf8, "café");
-        delete_prev_word(&mut utf8);
-        assert_eq!(utf8, "");
-    }
-}
+mod tests;

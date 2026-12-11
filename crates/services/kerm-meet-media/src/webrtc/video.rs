@@ -6,7 +6,7 @@ use kerm_meet_rt::{JingleOffer, JingleSource, JingleSourceUpdate};
 use str0m::{
     channel::ChannelId,
     format::Codec,
-    media::{KeyframeRequestKind, Mid, Pt},
+    media::{KeyframeRequestKind, Pt},
     rtp::{RtpPacket, RtpWrite, SeqNo},
 };
 use tracing::{debug, info, warn};
@@ -17,13 +17,12 @@ use crate::{
         ColibriEvent, VideoConstraints, encode_receiver_video_constraints, parse_colibri_message,
     },
     video::{
-        EncodedVideoFrame, MAX_VP8_RTP_PAYLOAD, RtpTrackOutput, RtpVideoPacket, packetize_vp8_frame,
+        DEFAULT_VIDEO_FPS, EncodedVideoFrame, MAX_VIDEO_TRACKS, MAX_VP8_RTP_PAYLOAD,
+        RtpTrackOutput, RtpVideoPacket, VIDEO_RTP_CLOCK_HZ, packetize_vp8_frame,
     },
 };
 
-const MAX_VIDEO_TRACKS: usize = 16;
-const VIDEO_RTP_CLOCK_HZ: u64 = 90_000;
-const DEFAULT_VIDEO_TS_STEP: u32 = 6_000;
+pub(crate) const DEFAULT_VIDEO_TS_STEP: u32 = VIDEO_RTP_CLOCK_HZ / DEFAULT_VIDEO_FPS;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ColibriChannel {
@@ -137,17 +136,12 @@ impl VoicePeer {
         let Some(mid) = self.video_mid else {
             return;
         };
-        if let Some(media) = self.rtc.media(mid) {
-            let remote_pts = media.remote_pts();
-            self.video_tx.vp8_pt = self
-                .rtc
-                .codec_config()
-                .params()
-                .iter()
-                .find(|p| remote_pts.contains(&p.pt()) && p.spec().codec == Codec::Vp8)
-                .map(str0m::format::PayloadParams::pt);
-            self.sync_expected_video_rx_streams(mid);
+        if self.rtc.media(mid).is_none() {
+            return;
         }
+        self.video_tx.vp8_pt = self.find_remote_pt(mid, Codec::Vp8);
+        let ssrcs: Vec<u32> = self.video_ssrc_to_endpoint.keys().copied().collect();
+        self.expect_rx_ssrcs(Some(mid), ssrcs);
     }
 
     fn advance_video_rtp_timestamp(&mut self, now: Instant) -> u32 {
@@ -157,8 +151,9 @@ impl VoicePeer {
             .map_or(DEFAULT_VIDEO_TS_STEP, |prev| {
                 let elapsed_ms = u64::try_from(now.saturating_duration_since(prev).as_millis())
                     .unwrap_or(u64::MAX);
-                let ticks = elapsed_ms.saturating_mul(VIDEO_RTP_CLOCK_HZ) / 1000;
-                u32::try_from(ticks.clamp(1, VIDEO_RTP_CLOCK_HZ)).unwrap_or(DEFAULT_VIDEO_TS_STEP)
+                let clock_hz = u64::from(VIDEO_RTP_CLOCK_HZ);
+                let ticks = elapsed_ms.saturating_mul(clock_hz) / 1000;
+                u32::try_from(ticks.clamp(1, clock_hz)).unwrap_or(DEFAULT_VIDEO_TS_STEP)
             });
         self.video_tx.last_tx_at = Some(now);
         self.video_tx.rtp_timestamp = self.video_tx.rtp_timestamp.wrapping_add(step);
@@ -191,19 +186,11 @@ impl VoicePeer {
 
     pub(super) fn register_offer_video_sources(&mut self, offer: &JingleOffer) {
         for content in &offer.contents {
-            if content.media == "video" || content.name == "video" {
+            if content.is_media("video") {
                 for src in &content.sources {
                     self.register_video_source(src);
                 }
             }
-        }
-    }
-
-    pub(super) fn sync_expected_video_rx_streams(&mut self, mid: Mid) {
-        let ssrcs: Vec<u32> = self.video_ssrc_to_endpoint.keys().copied().collect();
-        let mut direct = self.rtc.direct_api();
-        for ssrc in ssrcs {
-            direct.expect_stream_rx(ssrc.into(), None, mid, None);
         }
     }
 
@@ -213,7 +200,7 @@ impl VoicePeer {
         }
         let ssrc: u32 = *packet.header.ssrc;
         let endpoint_id = self.video_ssrc_to_endpoint.get(&ssrc).cloned()?;
-        if !self.is_vp8_pt(packet.header.payload_type) {
+        if !self.is_codec_pt(packet.header.payload_type, Codec::Vp8) {
             debug!(
                 ssrc,
                 pt = *packet.header.payload_type,
@@ -260,39 +247,11 @@ impl VoicePeer {
         }
     }
 
-    fn is_vp8_pt(&self, pt: Pt) -> bool {
-        self.rtc
-            .codec_config()
-            .params()
-            .iter()
-            .any(|p| p.pt() == pt && p.spec().codec == Codec::Vp8)
-    }
-
     fn register_video_source(&mut self, src: &JingleSource) {
-        let ep = src
-            .endpoint_id
-            .clone()
-            .or_else(|| src.msid.as_deref().and_then(endpoint_from_msid));
-        if let Some(endpoint) = ep {
+        if let Some(endpoint) = Self::resolve_source_endpoint(src) {
             debug!(ssrc = src.ssrc, endpoint = %endpoint, "registered remote video SSRC");
             self.video_ssrc_to_endpoint.insert(src.ssrc, endpoint);
-            if let Some(mid) = self.video_mid
-                && self.rtc.media(mid).is_some()
-            {
-                self.rtc
-                    .direct_api()
-                    .expect_stream_rx(src.ssrc.into(), None, mid, None);
-            }
+            self.expect_rx_ssrcs(self.video_mid, [src.ssrc]);
         }
     }
-}
-
-/// Extracts the Jitsi MUC endpoint ID from a `msid` attribute (e.g. `"c4f6b7e3-video-0-1 ..."` -> `"c4f6b7e3"`).
-pub(super) fn endpoint_from_msid(msid: &str) -> Option<String> {
-    let stream_id = msid.split_whitespace().next()?;
-    let ep = stream_id
-        .split_once("-video")
-        .or_else(|| stream_id.split_once("-audio"))
-        .map_or(stream_id, |(prefix, _)| prefix);
-    (!ep.is_empty()).then(|| ep.to_owned())
 }

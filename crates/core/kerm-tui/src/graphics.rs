@@ -6,8 +6,11 @@ mod hd;
 mod tests;
 
 pub use self::{
-    halfblocks::render_frame_halfblocks,
-    hd::{EncodedHdImage, clear_hd_sequence, encode_hd_image},
+    halfblocks::{render_frame_halfblocks, render_halfblocks_centered},
+    hd::{
+        EncodedHdImage, clear_hd_graphics, clear_hd_on_deactivate, clear_hd_sequence,
+        encode_hd_image, write_hd_image,
+    },
 };
 
 /// Single decoded RGBA8 image or video frame.
@@ -88,15 +91,36 @@ impl GraphicsProtocol {
     pub const fn is_hd(self) -> bool {
         matches!(self, Self::Kitty | Self::Sixel)
     }
+
+    /// Returns the human-readable status label for this protocol (`"HD · Kitty"`, `"HD · Sixel"`,
+    /// or `"Halfblocks"`).
+    #[must_use]
+    pub const fn display_label(self) -> &'static str {
+        match self {
+            Self::Kitty => "HD · Kitty",
+            Self::Sixel => "HD · Sixel",
+            Self::Halfblocks => "Halfblocks",
+        }
+    }
+}
+
+/// Maps a destination pixel index `dst` in `0..dst_len` to its nearest source index in `0..src_len`.
+pub(super) const fn map_coord(dst: usize, src_len: usize, dst_len: usize) -> usize {
+    if dst_len == 0 || src_len == 0 {
+        return 0;
+    }
+    let mapped = dst.saturating_mul(src_len) / dst_len;
+    let max_idx = src_len - 1;
+    if mapped > max_idx { max_idx } else { mapped }
 }
 
 /// Samples `(col, row)` from `frame` using overflow-safe indexing and composites over the dark matte.
-pub(super) fn sample_matte_rgb(frame: &RgbaFrame, col: u32, row: u32) -> (u8, u8, u8) {
+pub(super) fn sample_matte_rgb(frame: &RgbaFrame, col: usize, row: usize) -> (u8, u8, u8) {
     const MATTE: (u8, u8, u8) = (24, 24, 32);
-    let idx = usize::try_from(row)
+    let idx = usize::try_from(frame.width)
         .ok()
-        .and_then(|r| r.checked_mul(usize::try_from(frame.width).ok()?))
-        .and_then(|base| base.checked_add(usize::try_from(col).ok()?))
+        .and_then(|width| row.checked_mul(width))
+        .and_then(|base| base.checked_add(col))
         .and_then(|px| px.checked_mul(4));
     let Some(pixel) = idx.and_then(|i| frame.rgba.get(i..i.checked_add(4)?)) else {
         return MATTE;

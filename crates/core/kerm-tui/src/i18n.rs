@@ -34,31 +34,31 @@ pub fn detect_locale(override_locale: Option<&str>) -> &'static str {
 /// Extracts fully-qualified `section.key` names from a TOML translation file for parity tests.
 #[must_use]
 pub fn extract_toml_keys(source: &str) -> BTreeSet<String> {
-    let mut section = String::new();
+    let table = match toml::from_str::<toml::Table>(source) {
+        Ok(table) => table,
+        Err(err) => {
+            tracing::warn!(error = %err, "failed to parse TOML translation keys");
+            return BTreeSet::new();
+        }
+    };
     let mut keys = BTreeSet::new();
+    collect_table_keys(&table, "", &mut keys);
+    keys
+}
 
-    for raw_line in source.lines() {
-        let line = raw_line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        if let Some(header) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
-            header.trim().clone_into(&mut section);
-            continue;
-        }
-        if let Some((key, _)) = line.split_once('=') {
-            let key = key.trim();
-            if !key.is_empty() {
-                if section.is_empty() {
-                    keys.insert(key.to_owned());
-                } else {
-                    keys.insert(format!("{section}.{key}"));
-                }
-            }
+fn collect_table_keys(table: &toml::Table, prefix: &str, keys: &mut BTreeSet<String>) {
+    for (key, value) in table {
+        let full_key = if prefix.is_empty() {
+            key.clone()
+        } else {
+            format!("{prefix}.{key}")
+        };
+        if let Some(nested) = value.as_table() {
+            collect_table_keys(nested, &full_key, keys);
+        } else {
+            keys.insert(full_key);
         }
     }
-
-    keys
 }
 
 #[cfg(test)]
@@ -82,5 +82,31 @@ mod tests {
         assert!(keys.contains("app.name"));
         assert!(keys.contains("help.title"));
         assert_eq!(keys.len(), 2);
+    }
+
+    #[test]
+    fn handles_inline_section_comments_and_multiline_strings_with_equals() {
+        let raw = r#"
+top = "root"
+
+[section] # inline comment
+desc = """
+line one
+fake_key = not a key
+"""
+
+[nested.sub] # another comment
+value = "ok"
+"#;
+        let keys = extract_toml_keys(raw);
+        assert!(keys.contains("top"));
+        assert!(keys.contains("section.desc"));
+        assert!(keys.contains("nested.sub.value"));
+        assert_eq!(keys.len(), 3);
+    }
+
+    #[test]
+    fn returns_empty_set_on_invalid_toml() {
+        assert!(extract_toml_keys("[broken\nkey = ").is_empty());
     }
 }

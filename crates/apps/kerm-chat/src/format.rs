@@ -1,6 +1,8 @@
-//! Chat-specific text formatting (emoji shortcodes & wide-emoji padding) plus `kerm-tui` text helpers.
+//! Chat-specific text formatting (emoji shortcodes, presence labels & wide-emoji padding) plus `kerm-tui` text helpers.
 
+use kerm_chat_api::models::user::PresenceState;
 pub(crate) use kerm_tui::{init_local_offset, sanitize_multiline_text, sanitize_terminal_text};
+use rust_i18n::t;
 
 /// Pads wide Unicode emoji glyphs in rendered message text so terminals that advance the cursor
 /// by 1 cell for 2-cell emojis do not visually glue the emoji onto the following word.
@@ -24,6 +26,16 @@ pub(crate) fn pad_inline_emojis(input: &str) -> String {
 const fn is_wide_emoji(ch: char) -> bool {
     let cp = ch as u32;
     cp >= 0x1F300 || matches!(cp, 0x2600..=0x27BF)
+}
+
+/// Resolves a single emoji shortcode (without surrounding colons) to its sanitized Unicode glyph,
+/// falling back to a sanitized `:shortcode:` literal for custom or unknown shortcodes.
+#[must_use]
+pub(crate) fn resolve_shortcode_glyph(shortcode: &str) -> String {
+    emojis::get_by_shortcode(shortcode).map_or_else(
+        || format!(":{}:", sanitize_terminal_text(shortcode)),
+        |e| sanitize_terminal_text(e.as_str()),
+    )
 }
 
 /// Replaces standard `:shortcode:` tokens with Unicode emojis via [`emojis`].
@@ -77,12 +89,37 @@ pub(crate) fn format_date(unix_ms: u64) -> String {
     i64::try_from(unix_ms).map_or_else(|_| "----/--/--".to_owned(), kerm_tui::format_date)
 }
 
+/// Returns the localized human-readable label for a [`PresenceState`].
+#[must_use]
+pub(crate) fn presence_label(status: &PresenceState) -> String {
+    match status {
+        PresenceState::Online => t!("status.presence_online").into_owned(),
+        PresenceState::Away => t!("status.presence_away").into_owned(),
+        PresenceState::Dnd => t!("status.presence_dnd").into_owned(),
+        PresenceState::Offline => t!("status.presence_offline").into_owned(),
+        PresenceState::Other(raw) => raw.clone(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use kerm_chat_api::models::user::PresenceState;
+
     use super::{
-        format_date, format_hhmm, pad_inline_emojis, replace_shortcodes, sanitize_multiline_text,
-        sanitize_terminal_text,
+        format_date, format_hhmm, pad_inline_emojis, presence_label, replace_shortcodes,
+        resolve_shortcode_glyph, sanitize_multiline_text, sanitize_terminal_text,
     };
+
+    #[test]
+    fn resolves_shortcode_glyph_and_sanitizes_unknown_shortcodes() {
+        assert_eq!(resolve_shortcode_glyph("rocket"), "🚀");
+        assert_eq!(resolve_shortcode_glyph("+1"), "👍");
+        assert_eq!(resolve_shortcode_glyph("kchat"), ":kchat:");
+        assert_eq!(
+            resolve_shortcode_glyph("bad\x1b]52;c;ZGF0YQ==\x07code"),
+            ":badcode:"
+        );
+    }
 
     #[test]
     fn replaces_standard_shortcodes_and_preserves_custom_ones() {
@@ -127,5 +164,16 @@ mod tests {
         assert_eq!(pad_inline_emojis("🤩 hahaha"), "🤩  hahaha");
         assert_eq!(pad_inline_emojis("🤩hahaha"), "🤩  hahaha");
         assert_eq!(pad_inline_emojis("Hello 🚀!"), "Hello 🚀!");
+    }
+
+    #[test]
+    fn formats_presence_labels_and_preserves_unknown_variants() {
+        for status in PresenceState::STANDARD {
+            assert_ne!(presence_label(status), "");
+        }
+        assert_eq!(
+            presence_label(&PresenceState::Other("custom".to_owned())),
+            "custom"
+        );
     }
 }

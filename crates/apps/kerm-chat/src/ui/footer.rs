@@ -12,7 +12,10 @@ use ratatui::{
 use rust_i18n::t;
 
 use super::{presence_dot, sidebar::truncate_to_width};
-use crate::{format::sanitize_terminal_text, state::AppState};
+use crate::{
+    format::{resolve_shortcode_glyph, sanitize_terminal_text},
+    state::AppState,
+};
 
 /// Renders the bottom status strip with priority-based truncation so connection state
 /// and own presence remain visible on 80-column terminals.
@@ -64,7 +67,7 @@ fn collect_status_suffix_spans(
     let count_spans = vec![Span::styled(
         format!(
             "  •  {}",
-            t!("status.messages_count", count = state.posts.len())
+            t!("status.messages_count", count = state.stream.posts.len())
         ),
         Style::default().fg(state.theme.text_muted),
     )];
@@ -116,13 +119,11 @@ pub(crate) fn format_custom_status_preview(
     custom: &kerm_chat_api::models::user::CustomStatus,
     max_text_w: usize,
 ) -> String {
-    let glyph = if custom.emoji.trim().is_empty() {
+    let trimmed_emoji = custom.emoji.trim();
+    let glyph = if trimmed_emoji.is_empty() {
         String::new()
     } else {
-        emojis::get_by_shortcode(custom.emoji.trim()).map_or_else(
-            || format!(":{}:", sanitize_terminal_text(custom.emoji.trim())),
-            |e| sanitize_terminal_text(e.as_str()),
-        )
+        resolve_shortcode_glyph(trimmed_emoji)
     };
     let clean_text = sanitize_terminal_text(custom.text.trim());
     let short_text = truncate_to_width(&clean_text, max_text_w);

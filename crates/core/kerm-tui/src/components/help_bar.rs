@@ -8,55 +8,70 @@ use ratatui::{
 
 use crate::Theme;
 
+const BARE_LEAD: &str = "  ";
+const BARE_GAP_WIDE: &str = "  ";
+const BARE_GAP_COMPACT: &str = " ";
+const BRACKET_LEAD: &str = " ";
+const BRACKET_GAP: &str = "  ";
+
 /// Builds a responsive bare-key bottom help bar (no brackets, 2-space left margin).
 ///
-/// Compacts spacing and drops lower-priority shortcuts on narrow terminals while keeping
-/// the last entry (e.g. `/?` Help) pinned.
+/// Compacts spacing and drops lower-priority shortcuts on narrow terminals in `drop_priority`
+/// order while keeping the last entry (e.g. `/?` Help) pinned.
 #[must_use]
 pub fn build_responsive_help_bar(
-    entries: &[(&str, String)],
-    max_width: usize,
+    bindings: &[(&str, &str)],
+    max_width: u16,
+    drop_priority: &[&str],
     theme: &Theme,
 ) -> Line<'static> {
-    let refs: Vec<(&str, &str)> = entries.iter().map(|(k, v)| (*k, v.as_str())).collect();
-    if bare_help_bar_width(&refs, 2) <= max_width {
-        return build_bare_help_bar(&refs, "  ", theme);
+    let max_width = usize::from(max_width);
+    if let Some(line) = try_bare_help_bar(bindings, max_width, theme) {
+        return line;
     }
-    if bare_help_bar_width(&refs, 1) <= max_width {
-        return build_bare_help_bar(&refs, " ", theme);
-    }
-    let mut visible = refs;
-    for drop_key in ["Tab", "Ctrl+C", "Ctrl+K"] {
-        visible.retain(|(key, _)| *key != drop_key);
-        if bare_help_bar_width(&visible, 2) <= max_width {
-            return build_bare_help_bar(&visible, "  ", theme);
-        }
-        if bare_help_bar_width(&visible, 1) <= max_width {
-            return build_bare_help_bar(&visible, " ", theme);
+    let mut visible = bindings.to_vec();
+    for &drop_key in drop_priority {
+        drop_unpinned_key(&mut visible, drop_key);
+        if let Some(line) = try_bare_help_bar(&visible, max_width, theme) {
+            return line;
         }
     }
-    while visible.len() > 2 && bare_help_bar_width(&visible, 1) > max_width {
+    loop {
+        let line = build_bare_help_bar(&visible, BARE_GAP_COMPACT, theme);
+        if visible.len() <= 1 || line.width() <= max_width {
+            return line;
+        }
         visible.remove(visible.len() - 2);
     }
-    build_bare_help_bar(&visible, " ", theme)
+}
+
+fn drop_unpinned_key(visible: &mut Vec<(&str, &str)>, drop_key: &str) {
+    let last_idx = visible.len().saturating_sub(1);
+    let mut idx = 0;
+    visible.retain(|(key, _)| {
+        let keep = idx == last_idx || *key != drop_key;
+        idx += 1;
+        keep
+    });
 }
 
 /// Builds a bracketed keycap help bar line (`[key] action`) used in modals and onboarding/lobby.
 #[must_use]
 pub fn build_help_bar_line(bindings: &[(&str, &str)], theme: &Theme) -> Line<'static> {
-    let mut spans = vec![Span::raw(" ")];
-    for (idx, (key, action)) in bindings.iter().enumerate() {
+    let mut spans = vec![Span::raw(BRACKET_LEAD)];
+    for (idx, &(key, action)) in bindings.iter().enumerate() {
         if idx > 0 {
-            spans.push(Span::raw("  "));
+            spans.push(Span::raw(BRACKET_GAP));
         }
+        let (key_text, action_text) = bracket_item_parts(key, action);
         spans.push(Span::styled(
-            format!("[{key}]"),
+            key_text,
             Style::default()
                 .fg(theme.accent_secondary)
                 .add_modifier(Modifier::BOLD),
         ));
         spans.push(Span::styled(
-            format!(" {action}"),
+            action_text,
             Style::default().fg(theme.text_muted),
         ));
     }
@@ -66,12 +81,13 @@ pub fn build_help_bar_line(bindings: &[(&str, &str)], theme: &Theme) -> Line<'st
 /// Computes the hit-test rectangle of the `"Esc"` binding rendered by [`build_help_bar_line`].
 #[must_use]
 pub fn modal_footer_esc_rect(area: Rect, bindings: &[(&str, &str)]) -> Option<Rect> {
-    let mut x_offset: usize = 1; // leading space
+    let mut x_offset = Span::raw(BRACKET_LEAD).width();
+    let gap_w = Span::raw(BRACKET_GAP).width();
     for (idx, &(key, action)) in bindings.iter().enumerate() {
         if idx > 0 {
-            x_offset += 2;
+            x_offset += gap_w;
         }
-        let item_w = Span::raw(key).width() + 3 + Span::raw(action).width();
+        let item_w = bracket_item_width(key, action);
         if key == "Esc" {
             let x = area
                 .x
@@ -86,25 +102,37 @@ pub fn modal_footer_esc_rect(area: Rect, bindings: &[(&str, &str)]) -> Option<Re
     None
 }
 
-fn bare_help_bar_width(bindings: &[(&str, &str)], gap: usize) -> usize {
-    let mut total = 2;
-    for (idx, (key, action)) in bindings.iter().enumerate() {
-        if idx > 0 {
-            total += gap;
+fn bracket_item_parts(key: &str, action: &str) -> (String, String) {
+    (format!("[{key}]"), format!(" {action}"))
+}
+
+fn bracket_item_width(key: &str, action: &str) -> usize {
+    let (key_text, action_text) = bracket_item_parts(key, action);
+    Span::raw(key_text).width() + Span::raw(action_text).width()
+}
+
+fn try_bare_help_bar(
+    bindings: &[(&str, &str)],
+    max_width: usize,
+    theme: &Theme,
+) -> Option<Line<'static>> {
+    for gap in [BARE_GAP_WIDE, BARE_GAP_COMPACT] {
+        let line = build_bare_help_bar(bindings, gap, theme);
+        if line.width() <= max_width {
+            return Some(line);
         }
-        total += Span::raw(*key).width() + 1 + Span::raw(*action).width();
     }
-    total
+    None
 }
 
 fn build_bare_help_bar(bindings: &[(&str, &str)], gap: &str, theme: &Theme) -> Line<'static> {
-    let mut spans = vec![Span::raw("  ")];
-    for (idx, (key, action)) in bindings.iter().enumerate() {
+    let mut spans = vec![Span::raw(BARE_LEAD)];
+    for (idx, &(key, action)) in bindings.iter().enumerate() {
         if idx > 0 {
             spans.push(Span::raw(gap.to_owned()));
         }
         spans.push(Span::styled(
-            (*key).to_owned(),
+            key.to_owned(),
             Style::default()
                 .fg(theme.accent_secondary)
                 .add_modifier(Modifier::BOLD),
@@ -115,4 +143,105 @@ fn build_bare_help_bar(bindings: &[(&str, &str)], gap: &str, theme: &Theme) -> L
         ));
     }
     Line::from(spans)
+}
+
+#[cfg(test)]
+mod tests {
+    use ratatui::{Terminal, backend::TestBackend, buffer::Cell, layout::Rect, widgets::Paragraph};
+
+    use super::{build_help_bar_line, build_responsive_help_bar, modal_footer_esc_rect};
+    use crate::Theme;
+
+    fn render_esc_slice(
+        area: Rect,
+        bindings: &[(&str, &str)],
+    ) -> Result<(Rect, String), Box<dyn std::error::Error>> {
+        let mut terminal = Terminal::new(TestBackend::new(80, 5))?;
+        let theme = Theme::monochrome();
+        let line = build_help_bar_line(bindings, &theme);
+
+        terminal.draw(|frame| {
+            frame.render_widget(Paragraph::new(line), area);
+        })?;
+
+        let rect = modal_footer_esc_rect(area, bindings).ok_or("expected Esc binding rect")?;
+        let buf = terminal.backend().buffer();
+        let slice: String = (rect.x..rect.right())
+            .filter_map(|x| buf.cell((x, rect.y)).map(Cell::symbol))
+            .collect();
+        Ok((rect, slice))
+    }
+
+    #[test]
+    fn modal_footer_esc_rect_matches_rendered_buffer_slice()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let area = Rect::new(3, 2, 60, 1);
+        let bindings = &[("Enter", "Select"), ("Esc", "Close")];
+        let (rect, slice) = render_esc_slice(area, bindings)?;
+
+        assert_eq!(rect.y, area.y);
+        assert_eq!(rect.height, 1);
+        assert_eq!(slice, "[Esc] Close");
+        Ok(())
+    }
+
+    #[test]
+    fn modal_footer_esc_rect_handles_unicode_preceding_bindings()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let area = Rect::new(0, 0, 70, 1);
+        let bindings = &[
+            ("↑/↓", "Déplacer"),
+            ("Enter", "Sélectionner"),
+            ("Esc", "Fermer"),
+        ];
+        let (_rect, slice) = render_esc_slice(area, bindings)?;
+
+        assert_eq!(slice, "[Esc] Fermer");
+        Ok(())
+    }
+
+    #[test]
+    fn modal_footer_esc_rect_returns_none_without_esc_binding() {
+        let area = Rect::new(0, 0, 40, 1);
+        let bindings = &[("Enter", "Select"), ("Tab", "Next")];
+        assert_eq!(modal_footer_esc_rect(area, bindings), None);
+    }
+
+    #[test]
+    fn responsive_help_bar_respects_caller_drop_priority_and_pins_tail() {
+        let theme = Theme::monochrome();
+        let bindings = &[
+            ("m", "Mic"),
+            ("v", "Cam"),
+            ("h", "Hand"),
+            ("w", "Video"),
+            ("a", "Audio"),
+            ("Tab", "Chat"),
+            ("l", "Leave"),
+            ("?", "Help"),
+            ("Ctrl+C", "Quit"),
+        ];
+
+        let line = build_responsive_help_bar(bindings, 60, &["a", "w", "h", "Tab"], &theme);
+        let text = line.to_string();
+        assert!(line.width() <= 60);
+        assert!(!text.contains("a Audio"));
+        assert!(!text.contains("w Video"));
+        assert!(text.contains("h Hand"));
+        assert!(text.contains("Tab Chat"));
+        assert!(text.ends_with("Ctrl+C Quit"));
+
+        let alt = build_responsive_help_bar(bindings, 60, &["Tab", "l", "a"], &theme);
+        let alt_text = alt.to_string();
+        assert!(alt.width() <= 60);
+        assert!(!alt_text.contains("Tab Chat"));
+        assert!(!alt_text.contains("l Leave"));
+        assert!(alt_text.contains("a Audio"));
+        assert!(alt_text.contains("w Video"));
+        assert!(alt_text.ends_with("Ctrl+C Quit"));
+
+        // Even if the tail key appears in drop_priority or width is very narrow, tail stays pinned.
+        let narrow = build_responsive_help_bar(bindings, 16, &["Ctrl+C", "a", "w"], &theme);
+        assert_eq!(narrow.to_string(), "  Ctrl+C Quit");
+    }
 }

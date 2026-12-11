@@ -9,8 +9,7 @@ use crate::state::{AppState, Overlay, StatusPickerState};
 pub(super) fn cmd_status(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {
     let Some(raw) = arg else {
         let current = state.me.as_ref().and_then(|me| state.statuses.get(&me.id));
-        state.overlay = Overlay::StatusPicker(StatusPickerState::open(current));
-        state.sync_composer_focus();
+        state.open_overlay(Overlay::StatusPicker(StatusPickerState::open(current)));
         return Vec::new();
     };
     let trimmed = raw.trim();

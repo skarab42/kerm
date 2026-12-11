@@ -12,6 +12,7 @@ use crate::{
         strip_matching_quotes,
     },
     command::{ParsedInput, SlashCommand, parse_input},
+    loader::SendAttachmentsParams,
     state::{AppState, FocusPane, LoadStatus, Overlay, ThemePickerState, WorkspacePickerState},
 };
 
@@ -21,10 +22,8 @@ pub(super) fn submit_composer_message(state: &mut AppState) -> Vec<Effect> {
     if trimmed.is_empty() && state.pending_attachments.is_empty() {
         return Vec::new();
     }
-    if state.editing_post.as_ref().is_some_and(|e| !e.in_thread)
-        && let Some(editing) = state.editing_post.take()
-    {
-        return submit_composer_edit(state, editing, trimmed);
+    if let Some(editing) = state.editing_post.filter(|e| !e.in_thread) {
+        return submit_post_edit(state, editing, trimmed);
     }
     if trimmed.is_empty() {
         state.clear_composer();
@@ -58,17 +57,21 @@ pub(super) fn submit_composer_message(state: &mut AppState) -> Vec<Effect> {
     effects
 }
 
-fn submit_composer_edit(
+pub(super) fn submit_post_edit(
     state: &mut AppState,
     editing: crate::state::EditingPost,
     trimmed: &str,
 ) -> Vec<Effect> {
     if trimmed.is_empty() {
-        state.editing_post = Some(editing);
         return Vec::new();
     }
     let message = trimmed.to_owned();
-    state.clear_composer();
+    state.editing_post = None;
+    if editing.in_thread {
+        state.clear_thread_composer();
+    } else {
+        state.clear_composer();
+    }
     state.clear_banner();
     let Some(server) = state.active_server() else {
         return Vec::new();
@@ -89,18 +92,18 @@ fn send_chat_message(state: &mut AppState, message: String) -> Vec<Effect> {
         return Vec::new();
     };
     let subdomain = server.name.clone();
-    state.scroll_from_bottom = 0;
+    state.stream.scroll_from_bottom = 0;
 
     let attachments = std::mem::take(&mut state.pending_attachments);
     if !attachments.is_empty() {
-        return vec![Effect::SendMessageWithAttachments {
+        return vec![Effect::SendMessageWithAttachments(SendAttachmentsParams {
             generation: state.workspace_generation,
             subdomain,
             channel_id,
             root_post_id: None,
             message,
             attachments,
-        }];
+        })];
     }
 
     vec![Effect::SendMessage {
@@ -121,13 +124,12 @@ fn execute_slash_command(state: &mut AppState, cmd: SlashCommand) -> Vec<Effect>
         SlashCommand::Theme(arg) => cmd_theme(state, arg),
         SlashCommand::Status(arg) => cmd_status(state, arg),
         SlashCommand::Clear => {
-            state.clear_local_posts();
+            state.reset_active_channel_state();
             state.set_info(t!("cmd.cleared").into_owned());
             Vec::new()
         }
         SlashCommand::Help => {
-            state.overlay = Overlay::Help;
-            state.sync_composer_focus();
+            state.open_overlay(Overlay::Help);
             Vec::new()
         }
         SlashCommand::Quit => {
@@ -244,8 +246,7 @@ fn cmd_workspace(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {
         let selected = state
             .active_server_idx
             .min(state.servers.len().saturating_sub(1));
-        state.overlay = Overlay::WorkspacePicker(WorkspacePickerState { selected });
-        state.sync_composer_focus();
+        state.open_overlay(Overlay::WorkspacePicker(WorkspacePickerState { selected }));
         return Vec::new();
     };
 
@@ -273,7 +274,7 @@ pub(super) fn switch_to_workspace(
 
     let generation = state.next_workspace_generation();
     state.load_status = LoadStatus::LoadingWorkspace;
-    state.clear_local_posts();
+    state.reset_active_channel_state();
     state.set_info(t!("cmd.ws_switching", name = display_name).into_owned());
     vec![Effect::SwitchWorkspace {
         subdomain,
@@ -283,8 +284,9 @@ pub(super) fn switch_to_workspace(
 
 fn cmd_theme(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {
     let Some(name) = arg else {
-        state.overlay = Overlay::ThemePicker(ThemePickerState::open(state.theme_preset));
-        state.sync_composer_focus();
+        state.open_overlay(Overlay::ThemePicker(ThemePickerState::open(
+            state.theme_preset,
+        )));
         return Vec::new();
     };
     let available = ThemePreset::available_names();

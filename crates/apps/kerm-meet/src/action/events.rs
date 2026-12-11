@@ -1,22 +1,19 @@
 //! Generation-fenced `kerm-meet-rt` signaling and `kerm-meet-media` event handlers.
 
-use kerm_meet_media::{
-    AudioLevelSnapshot, CameraDeviceStatus, VoiceCommand, VoiceEvent, VoiceState,
-};
+use kerm_meet_media::{CameraDeviceStatus, VoiceCommand, VoiceEvent, VoiceState};
 use kerm_meet_rt::{JingleOffer, MeetCommand, MeetEvent, Participant};
 use kerm_tui::RgbaFrame;
 use rust_i18n::t;
 
 use super::Effect;
-use crate::state::{AppState, LOCAL_PREVIEW_ENDPOINT};
+use crate::state::AppState;
 
 pub(super) fn handle_meet_event(state: &mut AppState, event: MeetEvent) -> Vec<Effect> {
     match event {
         MeetEvent::ConnectionChanged(conn) => state.connection = conn,
         MeetEvent::JoinedRoom { room, .. } => {
-            state.active_room = Some(room.clone());
-            state.recent_rooms.retain(|r| r != &room);
-            state.recent_rooms.insert(0, room);
+            crate::config::push_recent_room(&mut state.recent_rooms, &room);
+            state.active_room = Some(room);
         }
         MeetEvent::ExtDiscoServices(services) => state.extdisco = services,
         MeetEvent::ParticipantUpserted(p) => return handle_participant_upserted(state, p),
@@ -47,11 +44,25 @@ pub(super) fn handle_meet_event(state: &mut AppState, event: MeetEvent) -> Vec<E
                 state.voice_generation = state.voice_generation.wrapping_add(1);
                 state.jingle_offer = None;
                 state.voice_state = VoiceState::Disconnected;
-                clear_voice_media_state(state);
+                state.clear_voice_media_state();
                 return vec![Effect::StopVoice];
             }
         }
         MeetEvent::Error(err) => state.banner = Some(err),
+    }
+    Vec::new()
+}
+
+fn unpin_if_matching(state: &mut AppState, endpoint_id: &str) -> Vec<Effect> {
+    let matches_pin = state
+        .pinned_video_source
+        .as_ref()
+        .is_some_and(|src| src.remote_endpoint() == Some(endpoint_id));
+    if matches_pin {
+        state.pinned_video_source = None;
+        return vec![Effect::SendVoiceCommand(VoiceCommand::SetVideoConstraints(
+            state.desired_video_constraints(),
+        ))];
     }
     Vec::new()
 }
@@ -64,13 +75,7 @@ fn handle_participant_upserted(state: &mut AppState, participant: Participant) -
         return Vec::new();
     }
     state.video_frames.remove(&endpoint_id);
-    if state.pinned_video_endpoint.as_deref() == Some(endpoint_id.as_str()) {
-        state.pinned_video_endpoint = None;
-        return vec![Effect::SendVoiceCommand(VoiceCommand::SetVideoConstraints(
-            state.desired_video_constraints(),
-        ))];
-    }
-    Vec::new()
+    unpin_if_matching(state, &endpoint_id)
 }
 
 fn handle_participant_left(state: &mut AppState, endpoint_id: &str) -> Vec<Effect> {
@@ -79,19 +84,8 @@ fn handle_participant_left(state: &mut AppState, endpoint_id: &str) -> Vec<Effec
     if state.dominant_speaker.as_deref() == Some(endpoint_id) {
         state.dominant_speaker = None;
     }
-    let unpinned = if state.pinned_video_endpoint.as_deref() == Some(endpoint_id) {
-        state.pinned_video_endpoint = None;
-        true
-    } else {
-        false
-    };
     state.remove_participant(endpoint_id);
-    if unpinned {
-        return vec![Effect::SendVoiceCommand(VoiceCommand::SetVideoConstraints(
-            state.desired_video_constraints(),
-        ))];
-    }
-    Vec::new()
+    unpin_if_matching(state, endpoint_id)
 }
 
 fn handle_jingle_offer(state: &mut AppState, offer: JingleOffer) -> Vec<Effect> {
@@ -121,15 +115,14 @@ pub(super) fn handle_voice_event(state: &mut AppState, event: VoiceEvent) -> Vec
         VoiceEvent::StateChanged(voice_state) => {
             state.voice_state = voice_state;
             if matches!(voice_state, VoiceState::Disconnected) {
-                clear_voice_media_state(state);
+                state.clear_voice_media_state();
             }
         }
         VoiceEvent::DeviceStatusChanged(status) => {
             let no_input = !status.has_input();
             state.audio_status = Some(status);
             if no_input && !state.local_media.audio_muted {
-                state.local_media.audio_muted = true;
-                state.audio_levels.local_level = 0.0;
+                state.apply_local_audio_muted(true);
                 return vec![
                     Effect::SendMeetCommand(MeetCommand::SetAudioMuted(true)),
                     Effect::SendVoiceCommand(VoiceCommand::SetMuted(true)),
@@ -148,23 +141,11 @@ pub(super) fn handle_voice_event(state: &mut AppState, event: VoiceEvent) -> Vec
     Vec::new()
 }
 
-fn clear_voice_media_state(state: &mut AppState) {
-    state.audio_levels = AudioLevelSnapshot::default();
-    state.dominant_speaker = None;
-    state.video_frames.clear();
-    state.local_video_frame = None;
-    state.camera_status = CameraDeviceStatus::Idle;
-}
-
 fn handle_camera_status(state: &mut AppState, status: CameraDeviceStatus) -> Vec<Effect> {
     let unavailable = matches!(status, CameraDeviceStatus::Unavailable { .. });
     state.camera_status = status;
     if unavailable && !state.local_media.video_muted {
-        state.local_media.video_muted = true;
-        state.local_video_frame = None;
-        if state.pinned_video_endpoint.as_deref() == Some(LOCAL_PREVIEW_ENDPOINT) {
-            state.pinned_video_endpoint = None;
-        }
+        state.apply_local_camera_muted(true);
         state.banner = Some(t!("error.no_camera").into_owned());
         return vec![Effect::SendMeetCommand(MeetCommand::SetVideoMuted(true))];
     }

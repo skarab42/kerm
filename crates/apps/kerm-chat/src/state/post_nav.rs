@@ -3,75 +3,88 @@
 use kerm_chat_api::models::post::{Post, Reaction};
 use uuid::Uuid;
 
-use super::{
-    AppState,
-    stream::{
-        add_reaction_in_posts, compute_scroll_for_selection, hit_test_post, my_reactions_in_posts,
-        next_selected_post_id, remove_reaction_in_posts,
-    },
-};
+use super::AppState;
 
 impl AppState {
     /// Moves message selection by `delta` (`-1` older, `+1` newer) across non-system posts.
     pub(crate) fn move_selected_post(&mut self, delta: isize) {
-        self.selected_post_id = next_selected_post_id(&self.posts, self.selected_post_id, delta);
+        self.stream.move_selection(delta);
     }
 
     /// Adjusts `scroll_from_bottom` just enough to keep the selected post visible in the viewport.
     pub(crate) fn ensure_selected_post_visible(&mut self) {
         let view_h = self.layout.get().messages_stream.height;
-        if let Some(next_scroll) = compute_scroll_for_selection(
-            self.selected_post_id,
-            &self.render_cache.borrow(),
-            view_h,
-            self.scroll_from_bottom,
-        ) {
-            self.scroll_from_bottom = next_scroll;
-        }
+        self.stream.ensure_selection_visible(view_h);
     }
 
     /// Selects the post rendered at terminal row `screen_y`, returning `true` if one matched.
     pub(crate) fn select_post_at_screen_row(&mut self, screen_y: u16) -> bool {
         let regions = self.layout.get();
-        if let Some(post_id) = hit_test_post(
-            &self.render_cache.borrow(),
+        self.stream.select_at_screen_row(
             screen_y,
             regions.messages_stream.y,
             regions.stream_top_line,
-        ) {
-            self.selected_post_id = Some(post_id);
-            true
-        } else {
-            false
+        )
+    }
+
+    /// Moves selection in the open thread stream by `delta` and keeps it visible.
+    pub(crate) fn move_selected_thread_post(&mut self, delta: isize) {
+        let view_h = self.layout.get().thread_stream.height;
+        if let Some(thread) = self.thread.as_deref_mut() {
+            thread.stream.move_selection(delta);
+            thread.stream.ensure_selection_visible(view_h);
         }
     }
 
-    /// Returns the currently selected post if it is a non-system post authored by `me`.
+    /// Selects the thread post rendered at terminal row `screen_y`.
+    pub(crate) fn select_thread_post_at_screen_row(&mut self, screen_y: u16) -> bool {
+        let regions = self.layout.get();
+        self.thread.as_deref_mut().is_some_and(|thread| {
+            thread.stream.select_at_screen_row(
+                screen_y,
+                regions.thread_stream.y,
+                regions.thread_stream_top_line,
+            )
+        })
+    }
+
+    /// Scrolls the open thread message stream up (older) by `lines`.
+    pub(crate) fn scroll_thread_up(&mut self, lines: u16) {
+        if let Some(thread) = self.thread.as_deref_mut() {
+            thread.stream.scroll_up(lines);
+        }
+    }
+
+    /// Scrolls the open thread message stream down (newer) by `lines`.
+    pub(crate) fn scroll_thread_down(&mut self, lines: u16) {
+        if let Some(thread) = self.thread.as_deref_mut() {
+            thread.stream.scroll_down(lines);
+        }
+    }
+
+    /// Jumps the open thread message stream to the latest reply at the bottom.
+    pub(crate) fn scroll_thread_to_bottom(&mut self) {
+        if let Some(thread) = self.thread.as_deref_mut() {
+            thread.stream.scroll_to_bottom();
+        }
+    }
+
+    /// Returns the currently selected non-system post in the channel or thread stream, if any.
     #[must_use]
-    pub(crate) fn selected_own_post(&self) -> Option<&Post> {
-        let me_id = self.me.as_ref()?.id;
-        let target_id = self.selected_post_id?;
-        self.posts
-            .iter()
-            .find(|p| p.id == target_id && !p.is_system() && p.user_id == me_id)
+    pub(crate) fn selected_post(&self, in_thread: bool) -> Option<&Post> {
+        self.stream_ref(in_thread)?.selected_post()
     }
 
     /// Returns the latest non-system post in the active channel authored by `me`.
     #[must_use]
     pub(crate) fn latest_own_post(&self) -> Option<&Post> {
         let me_id = self.me.as_ref()?.id;
-        self.posts
-            .iter()
-            .rev()
-            .find(|p| !p.is_system() && p.user_id == me_id)
+        self.stream.latest_own_post(me_id)
     }
 
     /// Removes `post_id` from the active channel and open thread, clearing dangling selection/edit.
     pub(crate) fn remove_post_by_id(&mut self, post_id: Uuid) {
-        self.posts.retain(|p| p.id != post_id);
-        if self.selected_post_id == Some(post_id) {
-            self.selected_post_id = None;
-        }
+        let removed_channel = self.stream.remove_post(post_id);
         if let Some(editing) = self.editing_post
             && editing.post_id == post_id
         {
@@ -86,13 +99,12 @@ impl AppState {
             if thread.root_post_id == post_id {
                 self.close_thread();
             } else if thread.stream.remove_post(post_id) {
-                let root_id = thread.root_post_id;
-                let count = thread.reply_count();
-                let is_exact = thread.pagination == super::PaginationState::Exhausted;
-                self.sync_root_reply_count(root_id, count, is_exact);
+                self.sync_open_thread_reply_count();
             }
         }
-        self.posts_revision = self.posts_revision.wrapping_add(1);
+        if !removed_channel {
+            self.stream.bump_revision();
+        }
     }
 
     /// Returns all emoji shortcodes `me` has currently reacted with on `post_id` (channel or thread).
@@ -101,11 +113,12 @@ impl AppState {
         let Some(me_id) = self.me.as_ref().map(|m| m.id) else {
             return Vec::new();
         };
-        my_reactions_in_posts(&self.posts, post_id, me_id)
+        self.stream
+            .my_reaction_names(post_id, me_id)
             .or_else(|| {
                 self.thread
                     .as_deref()
-                    .and_then(|t| my_reactions_in_posts(&t.stream.posts, post_id, me_id))
+                    .and_then(|t| t.stream.my_reaction_names(post_id, me_id))
             })
             .unwrap_or_default()
     }
@@ -120,9 +133,7 @@ impl AppState {
 
     /// Appends `reaction` to its target post in both the channel stream and open thread (deduplicated).
     pub(crate) fn apply_reaction_added(&mut self, reaction: &Reaction) {
-        if add_reaction_in_posts(&mut self.posts, reaction) {
-            self.posts_revision = self.posts_revision.wrapping_add(1);
-        }
+        self.stream.apply_reaction_added(reaction);
         if let Some(thread) = self.thread.as_deref_mut() {
             thread.stream.apply_reaction_added(reaction);
         }
@@ -135,9 +146,8 @@ impl AppState {
         user_id: Uuid,
         emoji_name: &str,
     ) {
-        if remove_reaction_in_posts(&mut self.posts, post_id, user_id, emoji_name) {
-            self.posts_revision = self.posts_revision.wrapping_add(1);
-        }
+        self.stream
+            .apply_reaction_removed(post_id, user_id, emoji_name);
         if let Some(thread) = self.thread.as_deref_mut() {
             thread
                 .stream

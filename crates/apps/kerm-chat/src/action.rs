@@ -19,7 +19,10 @@ mod thread_composer;
 mod types;
 mod workspace;
 
-pub(crate) use self::types::{Action, Effect, WorkspaceSnapshot};
+pub(crate) use self::types::{
+    Action, DownloadAttachmentParams, Effect, MarkThreadReadParams, OlderPostsParams,
+    PostLoadParams, ReactionParams, ThreadLoadParams, ThreadReplyParams, WorkspaceSnapshot,
+};
 use crate::state::{AppState, LoadedPostPage, MediaPreviewContent};
 
 /// Pure TEA reducer: updates [`AppState`] and returns declarative [`Effect`]s.

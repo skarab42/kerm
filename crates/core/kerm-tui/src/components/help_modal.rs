@@ -1,14 +1,18 @@
 //! Scrollable 2-column `/help` modal shared across all `kerm` TUI applications.
 
+use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, BorderType, Borders, Clear, Padding, Paragraph, Wrap},
+    widgets::{Padding, Paragraph, Wrap},
 };
 
-use crate::{Theme, build_help_bar_line, centered_rect, modal_footer_esc_rect};
+use crate::{
+    ModalFrame, ModalFrameSpec, Theme, build_help_bar_line, modal_footer_esc_rect,
+    render_modal_frame_with_padding,
+};
 
 /// A single titled section inside [`render_help_modal`] (e.g. `KEYBINDINGS` or `SLASH COMMANDS`).
 #[derive(Debug, Clone)]
@@ -28,6 +32,43 @@ pub struct HelpModalLabels<'a> {
     pub scroll: &'a str,
     /// Close hint label (`Esc` / `↵`).
     pub close: &'a str,
+}
+
+/// Action outcome produced by [`handle_help_modal_key`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HelpModalOutcome {
+    /// Updated vertical scroll offset (clamped to `max_scroll`).
+    Scroll(u16),
+    /// User dismissed the modal (`Esc`, `Enter`, or `q`).
+    Close,
+    /// Key was not handled by the help modal.
+    Unhandled,
+}
+
+/// Processes a keyboard event for the `/help` modal.
+#[must_use]
+pub fn handle_help_modal_key(scroll: u16, max_scroll: u16, key: KeyEvent) -> HelpModalOutcome {
+    match key.code {
+        KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') => HelpModalOutcome::Close,
+        KeyCode::Up | KeyCode::Char('k') => HelpModalOutcome::Scroll(scroll.saturating_sub(1)),
+        KeyCode::Down | KeyCode::Char('j') => {
+            HelpModalOutcome::Scroll(scroll.saturating_add(1).min(max_scroll))
+        }
+        KeyCode::PageUp => HelpModalOutcome::Scroll(scroll.saturating_sub(6)),
+        KeyCode::PageDown => HelpModalOutcome::Scroll(scroll.saturating_add(6).min(max_scroll)),
+        _ => HelpModalOutcome::Unhandled,
+    }
+}
+
+/// Computes the next vertical scroll offset for a mouse wheel step (`3` lines, clamped to `max_scroll`).
+#[must_use]
+pub const fn scroll_help_modal(scroll: u16, max_scroll: u16, up: bool) -> u16 {
+    if up {
+        scroll.saturating_sub(3)
+    } else {
+        let next = scroll.saturating_add(3);
+        if next < max_scroll { next } else { max_scroll }
+    }
 }
 
 /// Recorded layout geometry returned by [`render_help_modal`].
@@ -50,19 +91,16 @@ pub fn render_help_modal(
     theme: &Theme,
 ) -> HelpModalLayout {
     let (sections, scroll) = content;
-    let outer = centered_rect(area, 76, 22);
-    frame.render_widget(Clear, outer);
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(theme.border_style(true))
-        .padding(Padding::new(2, 2, 0, 0))
-        .title(Span::styled(
-            format!(" {} ", labels.title),
-            theme.title_style(true),
-        ));
-    let inner = block.inner(outer);
-    frame.render_widget(block, outer);
+    let ModalFrame { outer, inner } = render_modal_frame_with_padding(
+        frame,
+        area,
+        ModalFrameSpec {
+            size: (76, 22),
+            padding: Padding::new(2, 2, 0, 0),
+            title: labels.title,
+        },
+        theme,
+    );
 
     let chunks = Layout::default()
         .direction(Direction::Vertical)
@@ -122,4 +160,66 @@ fn build_help_lines(sections: &[HelpSection<'_>], theme: &Theme) -> Vec<Line<'st
         }
     }
     lines
+}
+
+#[cfg(test)]
+mod tests {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    use super::{HelpModalOutcome, handle_help_modal_key, scroll_help_modal};
+
+    const fn key(code: KeyCode) -> KeyEvent {
+        KeyEvent::new(code, KeyModifiers::NONE)
+    }
+
+    #[test]
+    fn close_keys_return_close() {
+        for code in [KeyCode::Esc, KeyCode::Enter, KeyCode::Char('q')] {
+            assert_eq!(
+                handle_help_modal_key(4, 10, key(code)),
+                HelpModalOutcome::Close
+            );
+        }
+    }
+
+    #[test]
+    fn line_and_page_scroll_clamp_to_bounds() {
+        assert_eq!(
+            handle_help_modal_key(0, 10, key(KeyCode::Up)),
+            HelpModalOutcome::Scroll(0)
+        );
+        assert_eq!(
+            handle_help_modal_key(3, 10, key(KeyCode::Char('k'))),
+            HelpModalOutcome::Scroll(2)
+        );
+        assert_eq!(
+            handle_help_modal_key(9, 10, key(KeyCode::Down)),
+            HelpModalOutcome::Scroll(10)
+        );
+        assert_eq!(
+            handle_help_modal_key(10, 10, key(KeyCode::Char('j'))),
+            HelpModalOutcome::Scroll(10)
+        );
+        assert_eq!(
+            handle_help_modal_key(4, 10, key(KeyCode::PageUp)),
+            HelpModalOutcome::Scroll(0)
+        );
+        assert_eq!(
+            handle_help_modal_key(7, 10, key(KeyCode::PageDown)),
+            HelpModalOutcome::Scroll(10)
+        );
+        assert_eq!(
+            handle_help_modal_key(4, 10, key(KeyCode::Char('x'))),
+            HelpModalOutcome::Unhandled
+        );
+    }
+
+    #[test]
+    fn wheel_scroll_steps_by_three_and_clamps() {
+        assert_eq!(scroll_help_modal(2, 10, true), 0);
+        assert_eq!(scroll_help_modal(5, 10, true), 2);
+        assert_eq!(scroll_help_modal(5, 10, false), 8);
+        assert_eq!(scroll_help_modal(9, 10, false), 10);
+        assert_eq!(scroll_help_modal(u16::MAX, 10, false), 10);
+    }
 }

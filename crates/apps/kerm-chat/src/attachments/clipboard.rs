@@ -11,7 +11,7 @@ use std::{
 use rust_i18n::t;
 use time::OffsetDateTime;
 
-use super::{MAX_ATTACHMENT_BYTES, PendingAttachment};
+use super::{PendingAttachment, validate_attachment_size};
 
 /// PNG file signature (`\x89PNG\r\n\x1a\n`).
 const PNG_MAGIC: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
@@ -28,9 +28,7 @@ pub(crate) fn read_clipboard_image() -> Result<Option<PendingAttachment>, String
     let Some(bytes) = capture_png_bytes()? else {
         return Ok(None);
     };
-    if bytes.len() as u64 > MAX_ATTACHMENT_BYTES {
-        return Err(t!("attach.too_large").into_owned());
-    }
+    validate_attachment_size(bytes.len() as u64)?;
     let filename = clipboard_filename();
     Ok(Some(PendingAttachment::from_bytes(filename, bytes)))
 }

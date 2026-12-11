@@ -9,14 +9,13 @@ use std::{
 use tokio::sync::mpsc::{self, error::TrySendError};
 use tracing::{debug, info, warn};
 
-use super::{DecodedVideoFrame, EncodedVideoFrame, VideoTrackOutput, Vp8VideoTrack};
+use super::{
+    DecodedVideoFrame, EncodedVideoFrame, MAX_VIDEO_TRACKS, VideoTrackOutput, Vp8VideoTrack,
+};
 use crate::types::VoiceEvent;
 
 /// Bounded queue capacity for pending reassembled VP8 frames (excess frames drop without blocking audio).
 const DECODE_QUEUE_CAPACITY: usize = 8;
-
-/// Maximum concurrent per-SSRC VP8 decoder instances retained by the worker.
-const MAX_DECODER_TRACKS: usize = 16;
 
 /// Non-blocking handle to the background VP8 decoding task.
 pub(crate) struct VideoDecodeWorker {
@@ -52,7 +51,7 @@ impl VideoDecodeWorker {
     /// Evicts the decoder state for a removed remote video SSRC.
     ///
     /// Queues into a dedicated removal list so evictions are never lost when the bounded frame
-    /// queue is full (preventing decoder slot leaks up to [`MAX_DECODER_TRACKS`]).
+    /// queue is full (preventing decoder slot leaks up to [`MAX_VIDEO_TRACKS`]).
     pub(crate) fn remove_ssrc(&self, ssrc: u32) {
         match self.pending_removals.lock() {
             Ok(mut list) => list.push(ssrc),
@@ -114,7 +113,7 @@ fn process_encoded_frame(
     event_tx: &mpsc::Sender<VoiceEvent>,
     pli_tx: &mpsc::UnboundedSender<u32>,
 ) -> bool {
-    if !decoders.contains_key(&enc.ssrc) && decoders.len() >= MAX_DECODER_TRACKS {
+    if !decoders.contains_key(&enc.ssrc) && decoders.len() >= MAX_VIDEO_TRACKS {
         return true;
     }
     let track = decoders.entry(enc.ssrc).or_default();

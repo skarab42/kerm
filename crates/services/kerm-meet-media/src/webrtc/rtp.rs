@@ -10,13 +10,11 @@ use str0m::{
 };
 use tracing::{debug, warn};
 
-use super::{PeerOutput, VU_FLOOR, VoicePeer};
+use super::{PeerOutput, VoicePeer};
 use crate::{
-    codec::{OpusDecoder, rfc6464_level_to_vu, rms_vu_level, vu_to_rfc6464_dbov},
-    types::OPUS_FRAME_SAMPLES,
+    codec::{OpusDecoder, VU_FLOOR, rfc6464_level_to_vu, rms_vu_level, vu_to_rfc6464_dbov},
+    types::{OPUS_FRAME_SAMPLES, OPUS_FRAME_SAMPLES_U32},
 };
-
-const OPUS_FRAME_SAMPLES_U32: u32 = 960;
 
 impl VoicePeer {
     /// Encodes and writes one 20 ms mono 48 kHz frame to the negotiated Opus audio track.
@@ -82,21 +80,16 @@ impl VoicePeer {
         let Some(mid) = self.audio_mid else {
             return;
         };
-        if let Some(media) = self.rtc.media(mid) {
-            let remote_pts = media.remote_pts();
-            self.opus_pt = self
-                .rtc
-                .codec_config()
-                .params()
-                .iter()
-                .find(|p| remote_pts.contains(&p.pt()) && p.spec().codec == Codec::Opus)
-                .map(str0m::format::PayloadParams::pt);
-            self.sync_expected_rx_streams(mid);
+        if self.rtc.media(mid).is_none() {
+            return;
         }
+        self.opus_pt = self.find_remote_pt(mid, Codec::Opus);
+        let ssrcs: Vec<u32> = self.ssrc_to_endpoint.keys().copied().collect();
+        self.expect_rx_ssrcs(Some(mid), ssrcs);
     }
 
     pub(super) fn handle_rtp_packet(&mut self, packet: &RtpPacket) -> Option<PeerOutput> {
-        if packet.payload.is_empty() || !self.is_opus_pt(packet.header.payload_type) {
+        if packet.payload.is_empty() || !self.is_codec_pt(packet.header.payload_type, Codec::Opus) {
             return None;
         }
         let ssrc: u32 = *packet.header.ssrc;
@@ -119,7 +112,7 @@ impl VoicePeer {
 
     pub(super) fn register_offer_sources(&mut self, offer: &JingleOffer) {
         for content in &offer.contents {
-            if content.media == "audio" || content.name == "audio" {
+            if content.is_media("audio") {
                 for src in &content.sources {
                     self.register_source(src);
                 }
@@ -127,12 +120,45 @@ impl VoicePeer {
         }
     }
 
-    fn sync_expected_rx_streams(&mut self, mid: Mid) {
-        let ssrcs: Vec<u32> = self.ssrc_to_endpoint.keys().copied().collect();
+    pub(super) fn find_remote_pt(&self, mid: Mid, codec: Codec) -> Option<Pt> {
+        let remote_pts = self.rtc.media(mid)?.remote_pts();
+        self.rtc
+            .codec_config()
+            .params()
+            .iter()
+            .find(|p| remote_pts.contains(&p.pt()) && p.spec().codec == codec)
+            .map(str0m::format::PayloadParams::pt)
+    }
+
+    pub(super) fn is_codec_pt(&self, pt: Pt, codec: Codec) -> bool {
+        self.rtc
+            .codec_config()
+            .params()
+            .iter()
+            .any(|p| p.pt() == pt && p.spec().codec == codec)
+    }
+
+    pub(super) fn expect_rx_ssrcs(
+        &mut self,
+        mid: Option<Mid>,
+        ssrcs: impl IntoIterator<Item = u32>,
+    ) {
+        let Some(mid) = mid else {
+            return;
+        };
+        if self.rtc.media(mid).is_none() {
+            return;
+        }
         let mut direct = self.rtc.direct_api();
         for ssrc in ssrcs {
             direct.expect_stream_rx(ssrc.into(), None, mid, None);
         }
+    }
+
+    pub(super) fn resolve_source_endpoint(src: &JingleSource) -> Option<String> {
+        src.endpoint_id
+            .clone()
+            .or_else(|| src.msid.as_deref().and_then(endpoint_from_msid))
     }
 
     fn decode_audio_packet(
@@ -166,14 +192,6 @@ impl VoicePeer {
         Some(PeerOutput::DecodedAudio { ssrc, pcm })
     }
 
-    fn is_opus_pt(&self, pt: Pt) -> bool {
-        self.rtc
-            .codec_config()
-            .params()
-            .iter()
-            .any(|p| p.pt() == pt && p.spec().codec == Codec::Opus)
-    }
-
     fn resolve_ssrc_sender_key(&self, ssrc: u32) -> String {
         self.ssrc_to_endpoint
             .get(&ssrc)
@@ -182,20 +200,19 @@ impl VoicePeer {
     }
 
     fn register_source(&mut self, src: &JingleSource) {
-        let ep = src.endpoint_id.clone().or_else(|| {
-            src.msid
-                .as_deref()
-                .and_then(super::video::endpoint_from_msid)
-        });
-        if let Some(endpoint) = ep {
+        if let Some(endpoint) = Self::resolve_source_endpoint(src) {
             self.ssrc_to_endpoint.insert(src.ssrc, endpoint);
-            if let Some(mid) = self.audio_mid
-                && self.rtc.media(mid).is_some()
-            {
-                self.rtc
-                    .direct_api()
-                    .expect_stream_rx(src.ssrc.into(), None, mid, None);
-            }
+            self.expect_rx_ssrcs(self.audio_mid, [src.ssrc]);
         }
     }
+}
+
+/// Extracts the Jitsi MUC endpoint ID from a `msid` attribute (e.g. `"c4f6b7e3-video-0-1 ..."` -> `"c4f6b7e3"`).
+fn endpoint_from_msid(msid: &str) -> Option<String> {
+    let stream_id = msid.split_whitespace().next()?;
+    let ep = stream_id
+        .split_once("-video")
+        .or_else(|| stream_id.split_once("-audio"))
+        .map_or(stream_id, |(prefix, _)| prefix);
+    (!ep.is_empty()).then(|| ep.to_owned())
 }

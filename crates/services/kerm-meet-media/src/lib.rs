@@ -17,7 +17,7 @@ pub mod webrtc;
 
 pub use audio::{AudioPipeline, list_audio_devices};
 pub use camera::{
-    CameraPipeline, RawVideoFrame, TARGET_CAM_FPS, TARGET_CAM_MAX_HEIGHT, TARGET_CAM_MAX_WIDTH,
+    CameraPipeline, RawVideoFrame, TARGET_CAM_MAX_HEIGHT, TARGET_CAM_MAX_WIDTH,
     downscale_rgba_even, list_camera_devices,
 };
 pub use codec::{
@@ -38,7 +38,7 @@ pub use types::{
     VoiceEvent, VoiceSessionConfig, VoiceState,
 };
 pub use video::{
-    DEFAULT_ENCODE_BITRATE_BPS, DEFAULT_ENCODE_FPS, DecodedVideoFrame, EncodedVideoFrame,
+    DEFAULT_ENCODE_BITRATE_BPS, DEFAULT_VIDEO_FPS, DecodedVideoFrame, EncodedVideoFrame,
     MAX_VIDEO_HEIGHT, MAX_VIDEO_WIDTH, MAX_VP8_RTP_PAYLOAD, Vp8RtpPacket, Vp8VideoEncoder,
     i420_to_rgba, packetize_vp8_frame, rgba_to_i420,
 };

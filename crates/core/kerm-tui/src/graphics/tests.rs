@@ -1,8 +1,9 @@
-use ratatui::layout::Rect;
+use ratatui::{Terminal, backend::TestBackend, layout::Rect};
 
 use super::{
-    GraphicsProtocol, RgbaFrame, clear_hd_sequence, encode_hd_image, hd::encode_base64,
-    render_frame_halfblocks,
+    EncodedHdImage, GraphicsProtocol, RgbaFrame, clear_hd_graphics, clear_hd_on_deactivate,
+    clear_hd_sequence, encode_hd_image, render_frame_halfblocks, render_halfblocks_centered,
+    write_hd_image,
 };
 
 #[test]
@@ -35,7 +36,6 @@ fn encodes_valid_sixel_and_kitty_streams() {
     );
     assert_eq!(clear_hd_sequence(GraphicsProtocol::Sixel), "");
     assert_eq!(clear_hd_sequence(GraphicsProtocol::Halfblocks), "");
-    assert_eq!(encode_base64(b"kerm"), "a2VybQ==");
 }
 
 #[test]
@@ -80,6 +80,32 @@ fn parses_graphics_protocol_overrides_and_monochrome() {
     assert!(GraphicsProtocol::Kitty.is_hd());
     assert!(GraphicsProtocol::Sixel.is_hd());
     assert!(!GraphicsProtocol::Halfblocks.is_hd());
+    assert_eq!(GraphicsProtocol::Kitty.display_label(), "HD · Kitty");
+    assert_eq!(GraphicsProtocol::Sixel.display_label(), "HD · Sixel");
+    assert_eq!(GraphicsProtocol::Halfblocks.display_label(), "Halfblocks");
+}
+
+#[test]
+fn renders_halfblocks_vertically_centered_in_area() {
+    let img = RgbaFrame {
+        width: 16,
+        height: 4,
+        rgba: [100, 150, 200, 255].repeat(16 * 4),
+    };
+    let backend = TestBackend::new(16, 8);
+    let Ok(mut terminal) = Terminal::new(backend);
+    let Ok(_) = terminal.draw(|f| render_halfblocks_centered(f, Rect::new(0, 0, 16, 8), &img));
+
+    // 16×4 fits into 16×2 halfblock rows; inside an 8-row area pad_top = (8 - 2) / 2 = 3.
+    let buf = terminal.backend().buffer();
+    for y in 0..8 {
+        let row: String = (0..16).map(|x| buf[(x, y)].symbol()).collect();
+        if (3..5).contains(&y) {
+            assert!(row.contains('▀'), "expected halfblocks on row {y}: {row:?}");
+        } else {
+            assert!(!row.contains('▀'), "expected padding on row {y}: {row:?}");
+        }
+    }
 }
 
 #[test]
@@ -126,4 +152,91 @@ fn handles_odd_heights_large_bounds_and_malformed_rgba_without_overflow() {
     };
     assert_eq!(render_frame_halfblocks(&malformed, 8, 4).len(), 4);
     assert!(encode_hd_image(GraphicsProtocol::Kitty, &malformed, Rect::new(0, 0, 8, 4)).is_some());
+}
+
+#[test]
+fn writes_hd_image_and_clear_sequences_for_kitty_sixel_and_halfblocks() -> std::io::Result<()> {
+    let img = EncodedHdImage {
+        col: 4,
+        row: 2,
+        payload: "PAYLOAD".to_owned(),
+    };
+
+    // Kitty: clear sequence + MoveTo(col=4, row=2) -> 1-based CSI 3;5H + payload.
+    let mut kitty_buf = Vec::new();
+    write_hd_image(&mut kitty_buf, GraphicsProtocol::Kitty, &img)?;
+    assert_eq!(kitty_buf, b"\x1b_Ga=d,d=A,q=2\x1b\\\x1b[3;5HPAYLOAD");
+
+    let mut kitty_clear = Vec::new();
+    clear_hd_graphics(&mut kitty_clear, GraphicsProtocol::Kitty)?;
+    assert_eq!(kitty_clear, b"\x1b_Ga=d,d=A,q=2\x1b\\");
+
+    // Sixel: no clear sequence + MoveTo(col=4, row=2) -> 1-based CSI 3;5H + payload.
+    let mut sixel_buf = Vec::new();
+    write_hd_image(&mut sixel_buf, GraphicsProtocol::Sixel, &img)?;
+    assert_eq!(sixel_buf, b"\x1b[3;5HPAYLOAD");
+
+    let mut sixel_clear = Vec::new();
+    clear_hd_graphics(&mut sixel_clear, GraphicsProtocol::Sixel)?;
+    assert_eq!(sixel_clear, b"");
+
+    // Halfblocks: no-op for both write and clear.
+    let mut hb_buf = Vec::new();
+    write_hd_image(&mut hb_buf, GraphicsProtocol::Halfblocks, &img)?;
+    assert_eq!(hb_buf, b"");
+
+    let mut hb_clear = Vec::new();
+    clear_hd_graphics(&mut hb_clear, GraphicsProtocol::Halfblocks)?;
+    assert_eq!(hb_clear, b"");
+
+    Ok(())
+}
+
+#[test]
+fn clears_hd_graphics_only_on_active_to_inactive_transition() {
+    let mut buf = Vec::new();
+    let mut was_active = false;
+
+    // Inactive -> inactive: no-op.
+    assert!(!clear_hd_on_deactivate(
+        &mut buf,
+        GraphicsProtocol::Kitty,
+        &mut was_active,
+        false
+    ));
+    assert!(!was_active);
+    assert_eq!(buf, b"");
+
+    // Active -> active: no-op, preserves flag.
+    was_active = true;
+    assert!(!clear_hd_on_deactivate(
+        &mut buf,
+        GraphicsProtocol::Kitty,
+        &mut was_active,
+        true
+    ));
+    assert!(was_active);
+    assert_eq!(buf, b"");
+
+    // Active -> inactive (Kitty): clears flag and emits Kitty delete sequence.
+    assert!(clear_hd_on_deactivate(
+        &mut buf,
+        GraphicsProtocol::Kitty,
+        &mut was_active,
+        false
+    ));
+    assert!(!was_active);
+    assert_eq!(buf, b"\x1b_Ga=d,d=A,q=2\x1b\\");
+
+    // Active -> inactive (Sixel): clears flag and signals repaint with no escape bytes.
+    buf.clear();
+    was_active = true;
+    assert!(clear_hd_on_deactivate(
+        &mut buf,
+        GraphicsProtocol::Sixel,
+        &mut was_active,
+        false
+    ));
+    assert!(!was_active);
+    assert_eq!(buf, b"");
 }

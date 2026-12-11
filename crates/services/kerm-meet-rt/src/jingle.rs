@@ -127,6 +127,28 @@ pub struct JingleContent {
 }
 
 impl JingleContent {
+    /// Returns the effective media kind (`media` if non-empty, otherwise `name`).
+    #[must_use]
+    pub fn effective_media(&self) -> &str {
+        if self.media.is_empty() {
+            &self.name
+        } else {
+            &self.media
+        }
+    }
+
+    /// Returns `true` if this content's effective media kind matches `kind`.
+    #[must_use]
+    pub fn is_media(&self, kind: &str) -> bool {
+        self.effective_media() == kind
+    }
+
+    /// Returns `true` if this content represents an SCTP data channel rather than an RTP media section.
+    #[must_use]
+    pub fn is_data(&self) -> bool {
+        self.transport.sctpmap.is_some() || matches!(self.effective_media(), "application" | "data")
+    }
+
     /// Returns compact `"name/clockrate"` labels for UI/diagnostics.
     #[must_use]
     pub fn codec_labels(&self) -> Vec<String> {
@@ -161,6 +183,12 @@ impl JingleOffer {
         self.contents
             .iter()
             .find_map(|c| c.transport.colibri_ws_url.as_deref())
+    }
+
+    /// Returns `true` if any offered content advertises an SCTP `<sctpmap/>` transport.
+    #[must_use]
+    pub fn has_sctp(&self) -> bool {
+        self.contents.iter().any(|c| c.transport.sctpmap.is_some())
     }
 }
 

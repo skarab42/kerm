@@ -3,8 +3,15 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use uuid::Uuid;
 
-use super::{Effect, commands::attach_local_path};
-use crate::{attachments::parse_dropped_file_path, state::AppState};
+use super::{
+    Effect, ThreadReplyParams,
+    commands::{attach_local_path, submit_post_edit},
+};
+use crate::{
+    attachments::parse_dropped_file_path,
+    loader::SendAttachmentsParams,
+    state::{AppState, MessageStreamState},
+};
 
 /// Handles keyboard input when `FocusPane::ThreadComposer` is active.
 pub(super) fn handle_thread_composer_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
@@ -16,21 +23,19 @@ pub(super) fn handle_thread_composer_key(state: &mut AppState, key: KeyEvent) ->
         KeyCode::Char('v') if key.modifiers == KeyModifiers::CONTROL => {
             vec![Effect::ReadClipboardImage { in_thread: true }]
         }
-        KeyCode::Enter if is_newline_shortcut(key) => {
-            insert_thread_newline(state);
-            Vec::new()
-        }
-        KeyCode::Char('j') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+        _ if kerm_tui::is_composer_newline_key(key) => {
             insert_thread_newline(state);
             Vec::new()
         }
         KeyCode::Enter => submit_thread_composer(state),
         KeyCode::PageUp => {
-            state.scroll_thread_up(10);
-            Vec::new()
+            let page = MessageStreamState::page_step(state.layout.get().thread_stream.height);
+            state.scroll_thread_up(page);
+            super::thread::maybe_prefetch_older_thread_posts(state)
         }
         KeyCode::PageDown => {
-            state.scroll_thread_down(10);
+            let page = MessageStreamState::page_step(state.layout.get().thread_stream.height);
+            state.scroll_thread_down(page);
             Vec::new()
         }
         _ => {
@@ -49,7 +54,7 @@ pub(super) fn handle_thread_paste(state: &mut AppState, text: &str) {
         return;
     }
     if let Some(thread) = state.thread.as_deref_mut() {
-        thread.composer.insert_str(text);
+        kerm_tui::apply_composer_paste(&mut thread.composer, text);
     }
 }
 
@@ -97,7 +102,7 @@ fn submit_thread_composer(state: &mut AppState) -> Vec<Effect> {
     }
     let generation = state.workspace_generation;
     if let Some(editing) = state.editing_post.filter(|e| e.in_thread) {
-        return submit_thread_edit(state, subdomain, editing.post_id, message);
+        return submit_post_edit(state, editing, &message);
     }
     if let Some(path) = parse_dropped_file_path(&message) {
         state.clear_thread_composer();
@@ -110,22 +115,22 @@ fn submit_thread_composer(state: &mut AppState) -> Vec<Effect> {
         .map_or_default(|t| std::mem::take(&mut t.pending_attachments));
     state.clear_thread_composer();
     vec![if attachments.is_empty() {
-        Effect::SendThreadReply {
+        Effect::SendThreadReply(ThreadReplyParams {
             generation,
             subdomain,
             channel_id,
             root_post_id,
             message,
-        }
+        })
     } else {
-        Effect::SendMessageWithAttachments {
+        Effect::SendMessageWithAttachments(SendAttachmentsParams {
             generation,
             subdomain,
             channel_id,
             root_post_id: Some(root_post_id),
             message,
             attachments,
-        }
+        })
     }]
 }
 
@@ -138,27 +143,4 @@ fn read_thread_draft(state: &AppState) -> Option<(Uuid, Uuid, String, bool)> {
             !t.pending_attachments.is_empty(),
         )
     })
-}
-
-fn submit_thread_edit(
-    state: &mut AppState,
-    subdomain: kerm_chat_api::Subdomain,
-    post_id: Uuid,
-    message: String,
-) -> Vec<Effect> {
-    if message.is_empty() {
-        return Vec::new();
-    }
-    state.editing_post = None;
-    state.clear_thread_composer();
-    vec![Effect::EditPost {
-        generation: state.workspace_generation,
-        subdomain,
-        post_id,
-        message,
-    }]
-}
-
-const fn is_newline_shortcut(key: KeyEvent) -> bool {
-    key.modifiers.contains(KeyModifiers::SHIFT) || key.modifiers.contains(KeyModifiers::ALT)
 }

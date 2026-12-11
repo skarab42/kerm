@@ -1,48 +1,38 @@
 //! Asynchronous attachment upload/download, clipboard image, and OS URL opener tasks.
 
-use kerm_chat_api::Subdomain;
 use rust_i18n::t;
 
 use super::{RuntimeContext, load_error_to_action, send_action};
 use crate::{
-    action::Action,
+    action::{Action, DownloadAttachmentParams},
     attachments::{
         open_target_in_os, read_clipboard_image, save_bytes_to_downloads, save_bytes_to_temp_open,
     },
     loader::{SendAttachmentsParams, download_file, send_post_with_attachments},
 };
 
-pub(super) struct DownloadAttachmentParams {
-    pub(super) generation: u64,
-    pub(super) subdomain: Subdomain,
-    pub(super) file_id: String,
-    pub(super) filename: String,
-    pub(super) open_after: bool,
-}
-
 pub(super) fn spawn_send_message_with_attachments(
     ctx: &RuntimeContext,
     params: SendAttachmentsParams,
 ) {
-    let Some(api) = ctx.api.clone() else {
-        return;
-    };
-    let tx = ctx.tx.clone();
-    let env_display = ctx.store.env_path().display().to_string();
     let generation = params.generation;
     let channel_id = params.channel_id;
     let is_thread = params.root_post_id.is_some();
-    tokio::spawn(async move {
-        let action = match send_post_with_attachments(&api, params).await {
-            Ok(post) if is_thread => Action::ThreadReplySent {
-                generation,
-                post: Box::new(post),
-            },
-            Ok(post) => Action::PostSent(Box::new(post)),
-            Err(err) => load_error_to_action(err, env_display, generation, Some(channel_id), None),
-        };
-        send_action(&tx, action).await;
-    });
+    ctx.spawn_api_result(
+        generation,
+        Some(channel_id),
+        move |api| async move { send_post_with_attachments(&api, params).await },
+        move |post| {
+            if is_thread {
+                Action::ThreadReplySent {
+                    generation,
+                    post: Box::new(post),
+                }
+            } else {
+                Action::PostSent(Box::new(post))
+            }
+        },
+    );
 }
 
 pub(super) fn spawn_read_clipboard_image(ctx: &RuntimeContext, in_thread: bool) {
@@ -59,21 +49,16 @@ pub(super) fn spawn_read_clipboard_image(ctx: &RuntimeContext, in_thread: bool) 
 }
 
 pub(super) fn spawn_download_attachment(ctx: &RuntimeContext, params: DownloadAttachmentParams) {
-    let Some(api) = ctx.api.clone() else {
-        return;
-    };
-    let tx = ctx.tx.clone();
-    let env_display = ctx.store.env_path().display().to_string();
-    tokio::spawn(async move {
+    ctx.spawn_api_action(move |api, env_display| async move {
         let action = match download_file(&api, &params.subdomain, &params.file_id).await {
             Ok(bytes) => {
                 finish_attachment_transfer(params.filename, bytes, params.open_after).await
             }
             Err(load_err) => {
-                load_error_to_action(load_err, env_display, params.generation, None, None)
+                load_error_to_action(load_err, &env_display, params.generation, None, None)
             }
         };
-        send_action(&tx, action).await;
+        Some(action)
     });
 }
 

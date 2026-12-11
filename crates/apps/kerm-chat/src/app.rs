@@ -2,13 +2,10 @@
 
 use clap::Parser;
 use color_eyre::Result;
-use tracing::{info, warn};
+use kerm_tui::cli::save_if_overridden;
+use tracing::info;
 
-use crate::{
-    cli::Cli,
-    config::{ConfigStore, UserConfig},
-    format, i18n, runtime,
-};
+use crate::{cli::Cli, config::ConfigStore, format, i18n, runtime};
 
 /// Parses CLI arguments and launches the interactive `kerm-chat` TUI.
 ///
@@ -20,18 +17,28 @@ pub fn run_cli() -> Result<()> {
     format::init_local_offset();
 
     let args = Cli::parse();
-    let (_log_guard, log_path) =
-        kerm_tui::logging::init("kerm-chat", args.log_file.as_deref(), &args.log_level)?;
+    let (_log_guard, log_path) = kerm_tui::logging::init(
+        "kerm-chat",
+        args.common.log_file.as_deref(),
+        &args.common.log_level,
+    )?;
 
     let store = ConfigStore::new();
-    let user_config = merge_config(&store, &args);
-    let locale = i18n::init(user_config.lang.as_deref());
+    let mut user_config = store.load_config();
+    let ui_changed = user_config.ui.apply_cli_overrides(&args.common);
+    if let Some(workspace) = &args.workspace {
+        user_config.workspace = Some(workspace.clone());
+    }
+    save_if_overridden(ui_changed || args.workspace.is_some(), || {
+        store.save_config(&user_config)
+    });
+    let locale = i18n::init(user_config.ui.lang.as_deref());
 
     let initial_token = store.resolve_token();
     info!(
         version = env!("CARGO_PKG_VERSION"),
         locale,
-        theme = ?user_config.theme,
+        theme = ?user_config.ui.theme,
         has_initial_token = initial_token.is_some(),
         log_path = %log_path.display(),
         "starting kerm-chat"
@@ -39,25 +46,4 @@ pub fn run_cli() -> Result<()> {
 
     let rt = tokio::runtime::Runtime::new()?;
     rt.block_on(runtime::run(store, user_config, initial_token))
-}
-
-fn merge_config(store: &ConfigStore, args: &Cli) -> UserConfig {
-    let mut cfg = store.load_config();
-    let has_override = args.theme.is_some() || args.lang.is_some() || args.workspace.is_some();
-
-    if let Some(theme) = args.theme {
-        cfg.theme = theme;
-    }
-    if let Some(lang) = &args.lang {
-        cfg.lang = Some(lang.clone());
-    }
-    if let Some(workspace) = &args.workspace {
-        cfg.workspace = Some(workspace.clone());
-    }
-
-    if has_override && let Err(err) = store.save_config(&cfg) {
-        warn!(error = %err, "failed to persist CLI overrides to config.toml");
-    }
-
-    cfg
 }

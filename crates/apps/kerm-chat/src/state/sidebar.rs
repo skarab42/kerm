@@ -12,7 +12,7 @@ use super::{
     AppState, ChannelEntry, SidebarRow,
     sidebar_sections::{
         SECTION_CHANNELS, SECTION_DIRECT_MESSAGES, SECTION_FAVORITES, SECTION_UNREAD_THREADS,
-        push_channel_section, push_threads_section,
+        classify_channel_section, push_channel_section, push_threads_section,
     },
 };
 
@@ -74,16 +74,11 @@ impl AppState {
     }
 
     fn step_sidebar_indices(&mut self, indices: &[usize], delta: isize) {
-        if indices.is_empty() {
-            return;
-        }
         let current_pos = indices
             .iter()
             .position(|&idx| idx == self.selected_row)
             .unwrap_or(0);
-        let len = indices.len().cast_signed();
-        let next_pos = (current_pos.cast_signed() + delta).rem_euclid(len);
-        if let Ok(pos) = usize::try_from(next_pos) {
+        if let Some(pos) = kerm_tui::wrap_index(current_pos, delta, indices.len()) {
             self.selected_row = indices[pos];
         }
     }
@@ -170,12 +165,10 @@ impl AppState {
         let (mut favorites, mut channels, mut dms) = (Vec::new(), Vec::new(), Vec::new());
         for channel in &self.channels {
             let entry = self.build_channel_entry(channel);
-            if fav_ids.contains(&channel.id) {
-                favorites.push(entry);
-            } else if matches!(channel.kind, ChannelType::Direct | ChannelType::Group) {
-                dms.push(entry);
-            } else {
-                channels.push(entry);
+            match classify_channel_section(channel, &fav_ids) {
+                SECTION_FAVORITES => favorites.push(entry),
+                SECTION_DIRECT_MESSAGES => dms.push(entry),
+                _ => channels.push(entry),
             }
         }
         favorites.sort_by_key(|entry| entry.label.to_lowercase());

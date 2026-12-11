@@ -31,14 +31,13 @@ use crate::{
     error::MeetMediaError,
     turn::TurnRelay,
     types::{
-        AudioLevelSnapshot, CameraDeviceStatus, VoiceCommand, VoiceEvent, VoiceSessionConfig,
-        VoiceState,
+        AudioLevelSnapshot, CameraDeviceStatus, OPUS_FRAME_MS, VoiceCommand, VoiceEvent,
+        VoiceSessionConfig, VoiceState,
     },
     video::worker::VideoDecodeWorker,
     webrtc::{PeerOutput, VoicePeer, bounded_wait},
 };
 
-const AUDIO_TICK_MS: u64 = 20;
 const UDP_BUF_BYTES: usize = 2048;
 const MAX_RTC_SLEEP: Duration = Duration::from_millis(25);
 
@@ -168,7 +167,7 @@ struct LoopCtx<'a> {
 
 async fn pump_voice_loop(ctx: &mut LoopCtx<'_>, cmd_rx: &mut mpsc::Receiver<VoiceCommand>) {
     let mut udp_buf = vec![0_u8; UDP_BUF_BYTES];
-    let mut tick = interval(Duration::from_millis(AUDIO_TICK_MS));
+    let mut tick = interval(Duration::from_millis(u64::from(OPUS_FRAME_MS)));
     let mut tick_count: u8 = 0;
     let mut last_levels = AudioLevelSnapshot::default();
 

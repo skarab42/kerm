@@ -2,35 +2,18 @@
 
 mod iq;
 mod jingle;
+mod presence;
 
 use quick_xml::{
     Reader, XmlVersion,
     events::{BytesRef, BytesStart, Event},
 };
 
+pub use self::presence::PresenceStanza;
 use crate::{
     event::ExtDiscoService,
     jingle::{JingleOffer, JingleSourceUpdate},
 };
-
-/// Parsed MUC `<presence>` stanza fields.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PresenceStanza {
-    /// Sender's full MUC JID (`room@muc.../endpoint_id`).
-    pub from: String,
-    /// Optional presence `type` attribute (`"unavailable"`, `"error"`, etc.).
-    pub presence_type: Option<String>,
-    /// Display name from `<nick>`.
-    pub nick: Option<String>,
-    /// Microphone mute state from `<audiomuted>`.
-    pub audio_muted: Option<bool>,
-    /// Camera mute state from `<videomuted>`.
-    pub video_muted: Option<bool>,
-    /// Raised-hand state from `<jitsi_participant_raisedHand>`.
-    pub raised_hand: Option<bool>,
-    /// Optional MUC role from `<item role="..."/>`.
-    pub role: Option<String>,
-}
 
 /// Decoded inbound XMPP stanza.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -147,7 +130,7 @@ fn dispatch_root(root: &BytesStart<'_>, raw: &str) -> IncomingStanza {
         b"features" => parse_features(raw),
         b"success" => IncomingStanza::SaslSuccess,
         b"failure" => IncomingStanza::SaslFailure,
-        b"presence" => parse_presence(root, raw),
+        b"presence" => presence::parse_presence(root, raw),
         b"message" => parse_message(root, raw),
         b"iq" => iq::parse_iq(root, raw),
         b"error" => IncomingStanza::Error(raw.chars().take(180).collect()),
@@ -198,105 +181,6 @@ fn parse_features(raw: &str) -> IncomingStanza {
     IncomingStanza::StreamFeatures {
         has_anonymous,
         has_bind,
-    }
-}
-
-fn parse_presence(root: &BytesStart<'_>, raw: &str) -> IncomingStanza {
-    let mut stanza = PresenceStanza {
-        from: attr(root, b"from").unwrap_or_default(),
-        presence_type: attr(root, b"type"),
-        nick: None,
-        audio_muted: None,
-        video_muted: None,
-        raised_hand: None,
-        role: None,
-    };
-
-    let mut reader = Reader::from_str(raw);
-    let mut buf = Vec::new();
-    let mut current_tag = Vec::new();
-    let mut current_text = String::new();
-
-    loop {
-        match reader.read_event_into(&mut buf) {
-            Ok(Event::Start(ref e)) => {
-                current_tag = local_name(e.name().as_ref()).to_vec();
-                current_text.clear();
-                if current_tag == b"item" {
-                    stanza.role = attr(e, b"role");
-                }
-            }
-            Ok(Event::Empty(ref e)) => {
-                if local_name(e.name().as_ref()) == b"item" {
-                    stanza.role = attr(e, b"role");
-                }
-            }
-            Ok(ref ev @ (Event::Text(_) | Event::CData(_) | Event::GeneralRef(_)))
-                if !current_tag.is_empty() =>
-            {
-                append_text_event(&mut current_text, ev);
-            }
-            Ok(Event::End(_)) => {
-                apply_presence_text(&current_tag, &current_text, &mut stanza);
-                current_tag.clear();
-                current_text.clear();
-            }
-            Ok(Event::Eof) => break,
-            Err(err) => {
-                tracing::debug!(error = %err, "malformed XMPP presence XML");
-                break;
-            }
-            _ => {}
-        }
-        buf.clear();
-    }
-
-    IncomingStanza::Presence(stanza)
-}
-
-fn apply_presence_text(tag: &[u8], text: &str, stanza: &mut PresenceStanza) {
-    let val = text.trim();
-    match tag {
-        b"nick" if !val.is_empty() => stanza.nick = Some(val.to_owned()),
-        b"audiomuted" if !val.is_empty() => stanza.audio_muted = Some(val == "true"),
-        b"videomuted" if !val.is_empty() => stanza.video_muted = Some(val == "true"),
-        b"SourceInfo" | b"sourceinfo" if !val.is_empty() => apply_source_info(val, stanza),
-        b"jitsi_participant_raisedHand" if !val.is_empty() => {
-            stanza.raised_hand = Some(val != "0" && val != "false");
-        }
-        _ => {}
-    }
-}
-
-/// Parses Jitsi `<SourceInfo>` JSON (`{"<ep>-v0":{"muted":false,"videoType":"camera"},...}`).
-fn apply_source_info(raw_json: &str, stanza: &mut PresenceStanza) {
-    let map = match serde_json::from_str::<serde_json::Value>(raw_json) {
-        Ok(serde_json::Value::Object(map)) => map,
-        Ok(_) => return,
-        Err(err) => {
-            tracing::debug!(error = %err, "malformed Jitsi <SourceInfo> JSON");
-            return;
-        }
-    };
-    let mut any_video_seen = false;
-    let mut any_video_unmuted = false;
-    for (name, val) in &map {
-        let Some(muted) = val.get("muted").and_then(serde_json::Value::as_bool) else {
-            continue;
-        };
-        let is_video =
-            val.get("videoType").is_some() || name.contains("-v") || name.contains("-video");
-        if is_video {
-            any_video_seen = true;
-            if !muted {
-                any_video_unmuted = true;
-            }
-        } else if (name.contains("-a") || name.contains("-audio")) && stanza.audio_muted.is_none() {
-            stanza.audio_muted = Some(muted);
-        }
-    }
-    if any_video_seen {
-        stanza.video_muted = Some(!any_video_unmuted);
     }
 }
 

@@ -133,8 +133,8 @@ fn render_recent_rooms(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     ))];
 
     let max_rows = usize::from(area.height.saturating_sub(1));
-    let scroll_offset =
-        super::list_scroll_offset(state.recent_selected, state.recent_rooms.len(), max_rows);
+    let (scroll_offset, _) =
+        kerm_tui::list_window(state.recent_selected, state.recent_rooms.len(), max_rows);
 
     let mut regions = state.layout.get();
     regions.lobby_recent = Rect::new(

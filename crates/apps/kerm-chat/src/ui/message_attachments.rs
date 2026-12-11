@@ -8,7 +8,11 @@ use ratatui::{
 use rust_i18n::t;
 
 use super::{message_item::Gutter, sidebar::truncate_to_width};
-use crate::{format::sanitize_terminal_text, state::AppState};
+use crate::{
+    attachments::{ParsedEmbed, parse_embed},
+    format::{resolve_shortcode_glyph, sanitize_terminal_text},
+    state::AppState,
+};
 
 /// Appends file attachment placeholders and `OpenGraph` embed cards for `post`.
 pub(super) fn append_attachments(
@@ -53,26 +57,21 @@ fn append_embeds(
 ) {
     let card_width = body_width.saturating_sub(2).max(8);
     for embed in embeds {
-        let title = embed
-            .data
-            .get("title")
-            .and_then(serde_json::Value::as_str)
+        let parsed: ParsedEmbed = parse_embed(embed);
+        let title = parsed
+            .title
+            .as_deref()
             .map(sanitize_terminal_text)
             .filter(|s| !s.trim().is_empty());
         let Some(title) = title else {
             continue;
         };
-        let site = embed
-            .data
-            .get("site_name")
-            .and_then(serde_json::Value::as_str)
+        let site = parsed
+            .site_name
+            .as_deref()
             .map(sanitize_terminal_text)
             .filter(|s| !s.trim().is_empty());
-        let has_thumb = embed
-            .data
-            .get("images")
-            .and_then(serde_json::Value::as_array)
-            .is_some_and(|arr| !arr.is_empty());
+        let has_thumb = parsed.thumbnail_url.is_some();
 
         let short_title = truncate_to_width(&title, card_width);
         lines.push(Line::from(vec![
@@ -134,10 +133,7 @@ pub(super) fn append_reactions(
         if idx > 0 {
             spans.push(Span::raw("  "));
         }
-        let glyph = emojis::get_by_shortcode(name).map_or_else(
-            || format!(":{}:", sanitize_terminal_text(name)),
-            |e| sanitize_terminal_text(e.as_str()),
-        );
+        let glyph = resolve_shortcode_glyph(name);
         let style = if is_me {
             Style::default()
                 .fg(state.theme.accent)
@@ -152,13 +148,95 @@ pub(super) fn append_reactions(
 
 fn format_file_placeholder(file: &FileInfo) -> String {
     let safe_name = sanitize_terminal_text(&file.name);
-    let is_image = file
-        .mime_type
-        .as_deref()
-        .is_some_and(|mime| mime.starts_with("image/"));
-    if is_image {
+    if crate::attachments::is_image_file(file) {
         t!("messages.attachment_image", name = safe_name.as_str()).into_owned()
     } else {
         t!("messages.attachment_file", name = safe_name.as_str()).into_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kerm_chat_api::models::post::{FileInfo, Post};
+    use kerm_tui::theme::ThemePreset;
+    use ratatui::{style::Color, text::Line};
+
+    use super::{append_attachments, format_file_placeholder};
+    use crate::{
+        attachments::{extract_embed_thumbnail, post_has_previewable},
+        state::AppState,
+        ui::message_item::Gutter,
+    };
+
+    fn sample_file(name: &str, mime_type: Option<&str>) -> FileInfo {
+        FileInfo {
+            id: "file-1".to_owned(),
+            name: name.to_owned(),
+            extension: None,
+            size: Some(128),
+            mime_type: mime_type.map(str::to_owned),
+            has_preview_image: false,
+        }
+    }
+
+    #[test]
+    fn format_file_placeholder_delegates_image_detection_to_attachments() {
+        let _locale = crate::i18n::TestLocaleGuard::set("en");
+        let ext_only_image = sample_file("screenshot.PNG", None);
+        let mime_image = sample_file("blob", Some("image/jpeg"));
+        let generic_file = sample_file("report.pdf", Some("application/pdf"));
+
+        assert_eq!(
+            format_file_placeholder(&ext_only_image),
+            rust_i18n::t!("messages.attachment_image", name = "screenshot.PNG").into_owned()
+        );
+        assert_eq!(
+            format_file_placeholder(&mime_image),
+            rust_i18n::t!("messages.attachment_image", name = "blob").into_owned()
+        );
+        assert_eq!(
+            format_file_placeholder(&generic_file),
+            rust_i18n::t!("messages.attachment_file", name = "report.pdf").into_owned()
+        );
+    }
+
+    #[test]
+    fn non_http_embed_thumbnail_is_not_previewable_or_badged() -> Result<(), serde_json::Error> {
+        let post: Post = serde_json::from_value(serde_json::json!({
+            "id": uuid::Uuid::from_u128(10),
+            "channel_id": uuid::Uuid::from_u128(20),
+            "user_id": uuid::Uuid::from_u128(30),
+            "message": "https://example.com",
+            "create_at": 1_700_000_000_000_u64,
+            "metadata": {
+                "embeds": [{
+                    "type": "opengraph",
+                    "url": "https://example.com",
+                    "data": {
+                        "title": "Example",
+                        "images": [{ "url": "javascript:alert(1)" }]
+                    }
+                }]
+            }
+        }))?;
+
+        assert_eq!(extract_embed_thumbnail(&post), None);
+        assert!(!post_has_previewable(&post));
+
+        let state = AppState::new(ThemePreset::Charm);
+        let gutter = Gutter {
+            glyph: "  ▎ ",
+            color: Color::White,
+        };
+        let mut lines: Vec<Line<'static>> = Vec::new();
+        append_attachments(&mut lines, &post, gutter, 80, &state);
+
+        let rendered: String = lines
+            .iter()
+            .flat_map(|line| line.spans.iter().map(|span| span.content.as_ref()))
+            .collect();
+        assert!(rendered.contains("Example"));
+        assert!(!rendered.contains('🖼'));
+        Ok(())
     }
 }

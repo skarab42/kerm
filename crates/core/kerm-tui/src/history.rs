@@ -49,11 +49,7 @@ impl InputHistory {
         let mut out = Vec::new();
         for entry in self.entries.iter().rev() {
             let trimmed = entry.trim();
-            if trimmed.starts_with('/')
-                && !trimmed.starts_with("//")
-                && !trimmed.contains('\n')
-                && seen.insert(trimmed)
-            {
+            if kerm_core::is_persistable_slash_command(trimmed) && seen.insert(trimmed) {
                 out.push(trimmed.to_owned());
             }
         }
@@ -171,6 +167,8 @@ mod tests {
             "/theme charm".to_owned(),
             "plain message".to_owned(),
             "//escaped".to_owned(),
+            "/cmd\nline2".to_owned(),
+            "/cmd\rline2".to_owned(),
             "/help".to_owned(),
             "/theme charm".to_owned(),
         ]);

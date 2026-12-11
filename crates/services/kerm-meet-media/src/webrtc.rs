@@ -17,6 +17,8 @@ use str0m::{
     net::{Protocol, Receive},
 };
 
+#[cfg(test)]
+pub(crate) use self::video::DEFAULT_VIDEO_TS_STEP;
 use self::video::{ColibriChannel, VideoTxState};
 use crate::{
     codec::{OpusDecoder, OpusEncoder, decay_vu},
@@ -26,8 +28,6 @@ use crate::{
     types::{AudioLevelSnapshot, VoiceState},
     video::{EncodedVideoFrame, Vp8RtpTrack},
 };
-
-const VU_FLOOR: f32 = 0.02;
 
 /// Pure Sans-IO `WebRTC` audio session wrapping `str0m::Rtc`, Opus codec, and per-peer VU state.
 pub struct VoicePeer {
@@ -125,7 +125,7 @@ impl VoicePeer {
         }
 
         let sdp_offer = jingle_offer_to_sdp(offer)?;
-        if offer.contents.iter().any(|c| c.transport.sctpmap.is_some()) {
+        if offer.has_sctp() {
             // JVB runs as DTLS client (when we answer passive) AND SCTP server, so start SCTP as client.
             rtc.direct_api().start_sctp(true);
         }
@@ -138,7 +138,7 @@ impl VoicePeer {
         let mut peer = Self::from_rtc(rtc, None, initial_muted)?;
         peer.relay_addr = relay_addr;
         peer.last_now = now;
-        if offer.contents.iter().any(|c| c.transport.sctpmap.is_some()) {
+        if offer.has_sctp() {
             peer.colibri_channel = ColibriChannel::PendingOpen;
         }
         peer.register_offer_sources(offer);

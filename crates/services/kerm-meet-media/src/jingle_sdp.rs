@@ -120,7 +120,7 @@ fn validate_sources(sources: &[JingleSource]) -> Result<(), MeetMediaError> {
 }
 
 fn write_sdp_media_section(sdp: &mut String, c: &JingleContent) {
-    if c.media.is_empty() || c.media == "application" {
+    if c.is_data() {
         write_sdp_data_section(sdp, c);
         return;
     }
@@ -132,7 +132,10 @@ fn write_sdp_media_section(sdp: &mut String, c: &JingleContent) {
     };
     push_fmt(
         sdp,
-        format_args!("m={} 9 UDP/TLS/RTP/SAVPF {pt_list}\r\n", c.media),
+        format_args!(
+            "m={} 9 UDP/TLS/RTP/SAVPF {pt_list}\r\n",
+            c.effective_media()
+        ),
     );
     sdp.push_str("c=IN IP4 0.0.0.0\r\n");
     push_fmt(sdp, format_args!("a=mid:{}\r\n", c.name));

@@ -107,3 +107,33 @@ pub(crate) struct QuickSwitcherState {
     pub(crate) query: String,
     pub(crate) selected: usize,
 }
+
+impl super::AppState {
+    /// Opens a modal overlay, resetting transient scroll state and syncing composer focus.
+    pub(crate) fn open_overlay(&mut self, overlay: Overlay) {
+        if matches!(overlay, Overlay::Help) {
+            self.help_scroll = 0;
+        }
+        self.overlay = overlay;
+        self.sync_composer_focus();
+    }
+
+    /// Dismisses the active modal overlay, reverting live theme previews, resetting transient
+    /// scroll state, and syncing composer focus.
+    pub(crate) fn dismiss_overlay(&mut self) {
+        if let Overlay::ThemePicker(picker) = self.take_overlay() {
+            self.apply_theme(picker.original);
+        }
+    }
+
+    /// Consumes and clears the active modal overlay without reverting live theme previews,
+    /// resetting transient scroll state and syncing composer focus.
+    pub(crate) fn take_overlay(&mut self) -> Overlay {
+        let previous = std::mem::take(&mut self.overlay);
+        if matches!(previous, Overlay::Help) {
+            self.help_scroll = 0;
+        }
+        self.sync_composer_focus();
+        previous
+    }
+}

@@ -10,10 +10,13 @@ use crate::{colibri::VideoConstraints, video::DecodedVideoFrame};
 pub const OPUS_SAMPLE_RATE: u32 = 48_000;
 
 /// Standard `WebRTC` Opus frame duration in milliseconds (20 ms).
-pub const OPUS_FRAME_MS: usize = 20;
+pub const OPUS_FRAME_MS: u32 = 20;
+
+/// Number of mono samples in one 20 ms 48 kHz Opus frame (`960`) as `u32` for RTP timestamps.
+pub(crate) const OPUS_FRAME_SAMPLES_U32: u32 = (OPUS_SAMPLE_RATE * OPUS_FRAME_MS) / 1_000;
 
 /// Number of mono samples in one 20 ms 48 kHz Opus frame (`960`).
-pub const OPUS_FRAME_SAMPLES: usize = (OPUS_SAMPLE_RATE as usize * OPUS_FRAME_MS) / 1000;
+pub const OPUS_FRAME_SAMPLES: usize = OPUS_FRAME_SAMPLES_U32 as usize;
 
 /// Single discovered audio input or output device.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -155,7 +158,7 @@ pub enum VoiceEvent {
     DominantSpeakerChanged(String),
     /// Decoded remote VP8 video frame (throttled <= 20 FPS, best-effort).
     VideoFrame(DecodedVideoFrame),
-    /// Captured local webcam RGBA frame for local preview (throttled <= 15 FPS, best-effort).
+    /// Captured local webcam RGBA frame for local preview (throttled <= 20 FPS, best-effort).
     LocalVideoFrame(DecodedVideoFrame),
     /// Non-fatal voice engine warning or error.
     Error(String),

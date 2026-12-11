@@ -13,15 +13,28 @@ pub(crate) use self::{
     clipboard::read_clipboard_image,
     decoder::decode_image_frames,
     open_save::{
-        extract_embed_thumbnail, extract_post_url, first_post_file, is_image_file, is_text_file,
-        open_target_in_os, post_has_openable, post_has_previewable, save_bytes_to_downloads,
-        save_bytes_to_temp_open,
+        ParsedEmbed, extract_embed_thumbnail, extract_post_url, first_post_file, is_image_file,
+        is_text_file, open_target_in_os, parse_embed, post_has_openable, post_has_previewable,
+        save_bytes_to_downloads, save_bytes_to_temp_open,
     },
     path_complete::{complete_attach_candidates, expand_tilde_path},
 };
 
 /// Maximum uploadable file size (100 `MiB`, matching Infomaniak kChat's `MaxFileSize`).
 pub(crate) const MAX_ATTACHMENT_BYTES: u64 = 100 * 1024 * 1024;
+
+/// Validates that an attachment byte length is non-empty and within [`MAX_ATTACHMENT_BYTES`].
+///
+/// Returns a localized user-facing error message when `size == 0` or `size > MAX_ATTACHMENT_BYTES`.
+pub(crate) fn validate_attachment_size(size: u64) -> Result<(), String> {
+    if size == 0 {
+        return Err(t!("attach.empty_file").into_owned());
+    }
+    if size > MAX_ATTACHMENT_BYTES {
+        return Err(t!("attach.too_large").into_owned());
+    }
+    Ok(())
+}
 
 /// Backing data source for a [`PendingAttachment`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,12 +68,7 @@ impl PendingAttachment {
             return Err(t!("attach.not_a_file", path = path.display().to_string()).into_owned());
         }
         let size = meta.len();
-        if size == 0 {
-            return Err(t!("attach.empty_file").into_owned());
-        }
-        if size > MAX_ATTACHMENT_BYTES {
-            return Err(t!("attach.too_large").into_owned());
-        }
+        validate_attachment_size(size)?;
         let filename = path
             .file_name()
             .and_then(|name| name.to_str())
@@ -227,5 +235,38 @@ mod tests {
     #[test]
     fn percent_decode_decodes_spaces() {
         assert_eq!(percent_decode_utf8("my%20photo%201.png"), "my photo 1.png");
+    }
+
+    #[test]
+    fn validate_attachment_size_distinguishes_empty_from_too_large() {
+        let _locale = crate::i18n::TestLocaleGuard::set("en");
+        let empty_msg = t!("attach.empty_file").into_owned();
+        let too_large_msg = t!("attach.too_large").into_owned();
+        assert_ne!(empty_msg, too_large_msg);
+
+        assert_eq!(validate_attachment_size(0), Err(empty_msg));
+        assert_eq!(validate_attachment_size(1), Ok(()));
+        assert_eq!(validate_attachment_size(MAX_ATTACHMENT_BYTES), Ok(()));
+        assert_eq!(
+            validate_attachment_size(MAX_ATTACHMENT_BYTES + 1),
+            Err(too_large_msg)
+        );
+    }
+
+    #[test]
+    fn from_path_rejects_empty_file_with_empty_file_message() {
+        let _locale = crate::i18n::TestLocaleGuard::set("en");
+        let file_path = std::env::temp_dir().join(format!(
+            "kerm-chat-empty-attach-test-{}.txt",
+            std::process::id()
+        ));
+        assert!(std::fs::write(&file_path, b"").is_ok());
+
+        let result = PendingAttachment::from_path(file_path.clone());
+        assert!(std::fs::remove_file(&file_path).is_ok());
+
+        let err = result.err();
+        assert_eq!(err.as_deref(), Some(t!("attach.empty_file").as_ref()));
+        assert_ne!(err.as_deref(), Some(t!("attach.too_large").as_ref()));
     }
 }

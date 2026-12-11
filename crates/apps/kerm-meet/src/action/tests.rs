@@ -5,7 +5,7 @@ use kerm_meet_rt::{ConnectionState, MeetCommand, MeetEvent};
 use kerm_tui::ThemePreset;
 
 use super::{Action, Effect, reduce};
-use crate::state::{AppState, Overlay, RoomFocus, Screen};
+use crate::state::{AppState, Overlay, RoomFocus, Screen, VideoStageSource};
 
 #[test]
 fn stale_generation_meet_events_are_ignored() {
@@ -555,13 +555,19 @@ fn video_frame_and_speaker_pinning_emit_colibri_constraints() {
         },
     );
     assert!(state.video_frames.contains_key("ep-bob"));
-    assert_eq!(state.active_video_endpoint().as_deref(), Some("ep-bob"));
+    assert_eq!(
+        state.active_video_source(),
+        Some(VideoStageSource::Remote("ep-bob".to_owned()))
+    );
 
     let pin_fx = reduce(
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::Char('n'), KeyModifiers::NONE)),
     );
-    assert_eq!(state.pinned_video_endpoint.as_deref(), Some("ep-bob"));
+    assert_eq!(
+        state.pinned_video_source,
+        Some(VideoStageSource::Remote("ep-bob".to_owned()))
+    );
     assert_eq!(
         pin_fx,
         vec![Effect::SendVoiceCommand(VoiceCommand::SetVideoConstraints(
@@ -580,7 +586,7 @@ fn video_toggle_and_slash_command_pause_and_resume_video() {
         Action::Key(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::NONE)),
     );
     assert!(!state.video_enabled);
-    assert_eq!(state.active_video_endpoint(), None);
+    assert_eq!(state.active_video_source(), None);
     assert_eq!(
         off_fx,
         vec![Effect::SendVoiceCommand(VoiceCommand::SetVideoConstraints(
@@ -615,7 +621,7 @@ fn video_frame_evicted_on_camera_mute_and_rejected_after_participant_leaves() {
     use kerm_meet_rt::{MediaFlags, Participant};
 
     let mut state = sample_video_room_state();
-    state.pinned_video_endpoint = Some("ep-bob".to_owned());
+    state.pinned_video_source = Some(VideoStageSource::Remote("ep-bob".to_owned()));
     let bob_frame = || Action::Voice {
         generation: 2,
         event: VoiceEvent::VideoFrame(DecodedVideoFrame {
@@ -644,8 +650,8 @@ fn video_frame_evicted_on_camera_mute_and_rejected_after_participant_leaves() {
         }),
     );
     assert!(!state.video_frames.contains_key("ep-bob"));
-    assert_eq!(state.pinned_video_endpoint, None);
-    assert_eq!(state.active_video_endpoint(), None);
+    assert_eq!(state.pinned_video_source, None);
+    assert_eq!(state.active_video_source(), None);
     assert_eq!(
         mute_fx,
         vec![Effect::SendVoiceCommand(VoiceCommand::SetVideoConstraints(
@@ -666,7 +672,7 @@ fn video_frame_evicted_on_camera_mute_and_rejected_after_participant_leaves() {
     );
     let _ = reduce(&mut state, bob_frame());
     assert!(!state.video_frames.contains_key("ep-bob"));
-    assert_eq!(state.active_video_endpoint(), None);
+    assert_eq!(state.active_video_source(), None);
 }
 
 #[test]
@@ -684,8 +690,8 @@ fn local_camera_toggle_slash_cam_and_preview_lifecycle() {
     );
     assert!(!state.local_media.video_muted);
     assert_eq!(
-        state.active_video_endpoint().as_deref(),
-        Some(crate::state::LOCAL_PREVIEW_ENDPOINT)
+        state.active_video_source(),
+        Some(VideoStageSource::LocalPreview)
     );
     assert!(state.needs_tick());
     assert_eq!(
@@ -711,7 +717,7 @@ fn local_camera_toggle_slash_cam_and_preview_lifecycle() {
     assert!(state.local_video_frame.is_some());
     assert!(!state.needs_tick());
 
-    state.pinned_video_endpoint = Some(crate::state::LOCAL_PREVIEW_ENDPOINT.to_owned());
+    state.pinned_video_source = Some(VideoStageSource::LocalPreview);
     assert_eq!(
         state.desired_video_constraints().on_stage_endpoints.len(),
         0
@@ -724,7 +730,7 @@ fn local_camera_toggle_slash_cam_and_preview_lifecycle() {
         Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
     );
     assert!(state.local_media.video_muted && state.local_video_frame.is_none());
-    assert_eq!(state.pinned_video_endpoint, None);
+    assert_eq!(state.pinned_video_source, None);
     assert_eq!(off_fx.len(), 2);
 }
 
@@ -1016,7 +1022,7 @@ fn jingle_terminated_clears_local_video_and_stops_preview_ticks() {
     assert_eq!(state.camera_status, CameraDeviceStatus::Idle);
     assert_eq!(state.active_video_frame_seq(), 0);
     assert!(!state.local_media.video_muted);
-    assert_eq!(state.active_video_endpoint(), None);
+    assert_eq!(state.active_video_source(), None);
     assert!(!state.needs_tick());
 }
 
@@ -1060,7 +1066,7 @@ fn voice_disconnected_clears_local_video_and_stops_preview_ticks() {
     assert_eq!(state.camera_status, CameraDeviceStatus::Idle);
     assert_eq!(state.active_video_frame_seq(), 0);
     assert!(!state.local_media.video_muted);
-    assert_eq!(state.active_video_endpoint(), None);
+    assert_eq!(state.active_video_source(), None);
     assert!(!state.needs_tick());
 }
 
@@ -1163,12 +1169,14 @@ fn non_active_video_frames_do_not_bump_active_video_frame_seq() {
         rgba: vec![128; 16 * 16 * 4],
     };
 
+    let bob = VideoStageSource::Remote("ep-bob".to_owned());
+    let carol = VideoStageSource::Remote("ep-carol".to_owned());
     let _ = send_voice(&mut state, 2, VoiceEvent::VideoFrame(frame("ep-bob")));
     let _ = send_voice(&mut state, 2, VoiceEvent::VideoFrame(frame("ep-carol")));
     let _ = send_voice(&mut state, 2, VoiceEvent::LocalVideoFrame(frame("")));
     state.dominant_speaker = Some("ep-bob".to_owned());
     let bob_seq = state.active_video_frame_seq();
-    assert_eq!(state.active_video_endpoint().as_deref(), Some("ep-bob"));
+    assert_eq!(state.active_video_source(), Some(bob));
     assert_ne!(bob_seq, 0);
 
     // Local preview and non-active remote speaker frames leave active seq untouched.
@@ -1182,14 +1190,14 @@ fn non_active_video_frames_do_not_bump_active_video_frame_seq() {
     assert!(bob_seq_next > bob_seq);
 
     // Pinning another endpoint switches to that endpoint's distinct sequence number.
-    state.pinned_video_endpoint = Some("ep-carol".to_owned());
+    state.pinned_video_source = Some(carol.clone());
     let carol_seq = state.active_video_frame_seq();
-    assert_eq!(state.active_video_endpoint().as_deref(), Some("ep-carol"));
+    assert_eq!(state.active_video_source(), Some(carol));
     assert_ne!(carol_seq, 0);
     assert_ne!(carol_seq, bob_seq_next);
 
     // Pinning local preview switches again and ignores remote speaker frames.
-    state.pinned_video_endpoint = Some(crate::state::LOCAL_PREVIEW_ENDPOINT.to_owned());
+    state.pinned_video_source = Some(VideoStageSource::LocalPreview);
     let local_seq = state.active_video_frame_seq();
     assert_ne!(local_seq, 0);
     assert_ne!(local_seq, carol_seq);
@@ -1207,12 +1215,12 @@ fn local_preview_remains_visible_when_remote_video_is_paused() {
     state.video_enabled = false;
 
     assert_eq!(
-        state.video_stage_endpoints(),
-        vec![crate::state::LOCAL_PREVIEW_ENDPOINT.to_owned()]
+        state.video_stage_sources(),
+        vec![VideoStageSource::LocalPreview]
     );
     assert_eq!(
-        state.active_video_endpoint().as_deref(),
-        Some(crate::state::LOCAL_PREVIEW_ENDPOINT)
+        state.active_video_source(),
+        Some(VideoStageSource::LocalPreview)
     );
 }
 
@@ -1231,9 +1239,8 @@ fn pinning_local_preview_while_remote_video_paused_does_not_resume_remote_video(
         endpoint_id: "me".to_owned(),
         nick: "Alice".to_owned(),
         media: MediaFlags {
-            audio_muted: true,
             video_muted: false,
-            raised_hand: false,
+            ..MediaFlags::default()
         },
         role: None,
         is_self: true,
@@ -1254,21 +1261,22 @@ fn pinning_local_preview_while_remote_video_paused_does_not_resume_remote_video(
     // Row 0 is self (sorted first): pinning local preview keeps remote video paused.
     let pin_local_fx = reduce(&mut state, click_row(0));
     assert_eq!(
-        state.pinned_video_endpoint.as_deref(),
-        Some(crate::state::LOCAL_PREVIEW_ENDPOINT)
+        state.pinned_video_source,
+        Some(VideoStageSource::LocalPreview)
     );
-    assert!(!state.video_enabled);
-    assert_eq!(pin_local_fx, Vec::new());
+    assert!(!state.video_enabled && pin_local_fx.is_empty());
 
     // Clicking self again unpins without resuming remote video.
     let unpin_local_fx = reduce(&mut state, click_row(0));
-    assert_eq!(state.pinned_video_endpoint, None);
-    assert!(!state.video_enabled);
-    assert_eq!(unpin_local_fx, Vec::new());
+    assert_eq!(state.pinned_video_source, None);
+    assert!(!state.video_enabled && unpin_local_fx.is_empty());
 
     // Row 1 is remote Bob: pinning a remote speaker explicitly resumes remote video reception.
     let pin_remote_fx = reduce(&mut state, click_row(1));
-    assert_eq!(state.pinned_video_endpoint.as_deref(), Some("ep-bob"));
+    assert_eq!(
+        state.pinned_video_source,
+        Some(VideoStageSource::Remote("ep-bob".to_owned()))
+    );
     assert!(state.video_enabled);
     assert_eq!(
         pin_remote_fx,
@@ -1315,23 +1323,23 @@ fn sidebar_self_click_pins_only_when_local_camera_unmuted() {
     // Clicking self while local camera is muted is a no-op for pinning.
     let muted_fx = reduce(&mut state, click_self());
     assert_eq!(state.room_focus, RoomFocus::Controls);
-    assert_eq!(state.pinned_video_endpoint, None);
+    assert_eq!(state.pinned_video_source, None);
     assert_eq!(muted_fx, Vec::new());
 
-    // Once unmuted, clicking self toggles pin on LOCAL_PREVIEW_ENDPOINT.
+    // Once unmuted, clicking self toggles pin on LocalPreview.
     let expected_fx = vec![Effect::SendVoiceCommand(VoiceCommand::SetVideoConstraints(
         VideoConstraints::active(180, None),
     ))];
     state.local_media.video_muted = false;
     let pin_fx = reduce(&mut state, click_self());
     assert_eq!(
-        state.pinned_video_endpoint.as_deref(),
-        Some(crate::state::LOCAL_PREVIEW_ENDPOINT)
+        state.pinned_video_source,
+        Some(VideoStageSource::LocalPreview)
     );
     assert_eq!(pin_fx, expected_fx);
 
     let unpin_fx = reduce(&mut state, click_self());
-    assert_eq!(state.pinned_video_endpoint, None);
+    assert_eq!(state.pinned_video_source, None);
     assert_eq!(unpin_fx, expected_fx);
 }
 
@@ -1405,4 +1413,286 @@ fn lobby_input_handles_alt_del_and_rejects_alt_or_control_chars() {
         Action::Key(KeyEvent::new(KeyCode::Char('\x01'), KeyModifiers::NONE)),
     );
     assert_eq!(state.nick_input, "Alice Marie ");
+}
+
+fn populated_active_room_state() -> AppState {
+    use kerm_meet_media::{CameraDeviceStatus, VoiceState};
+    use kerm_meet_rt::MediaFlags;
+    use kerm_tui::RgbaFrame;
+
+    let mut state = sample_video_room_state();
+    state.session_generation = 2;
+    state.voice_generation = 5;
+    state.active_room = Some("old-room".to_owned());
+    state.room_focus = RoomFocus::Chat;
+    state.overlay = Overlay::Help { scroll: 2 };
+    state.banner = Some("stale banner".to_owned());
+    state.connection = ConnectionState::Connected;
+    state.local_media = MediaFlags {
+        audio_muted: false,
+        video_muted: false,
+        raised_hand: true,
+    };
+    state.replace_composer_text("draft message");
+    state.chat_scroll_offset = 4;
+    state.unread_below = 3;
+    state.jingle_offer = Some(sample_jingle_offer("sid-old"));
+    state.voice_state = VoiceState::Connected { relayed: false };
+    state.camera_status = CameraDeviceStatus::Active {
+        name: "USB Cam".to_owned(),
+    };
+    state.audio_levels.local_level = 0.6;
+    state
+        .audio_levels
+        .remote_levels
+        .insert("ep-bob".to_owned(), 0.9);
+    state.dominant_speaker = Some("ep-bob".to_owned());
+    state.video_enabled = false;
+    state.pinned_video_source = Some(VideoStageSource::Remote("ep-bob".to_owned()));
+    state.set_remote_video_frame(
+        "ep-bob".to_owned(),
+        RgbaFrame {
+            width: 4,
+            height: 4,
+            rgba: vec![255; 4 * 4 * 4],
+        },
+    );
+    state.set_local_video_frame(RgbaFrame {
+        width: 4,
+        height: 4,
+        rgba: vec![128; 4 * 4 * 4],
+    });
+    state
+}
+
+#[test]
+fn join_requested_from_active_room_resets_all_room_and_voice_state() {
+    use kerm_meet_media::{CameraDeviceStatus, VoiceState};
+    use kerm_meet_rt::MediaFlags;
+
+    let mut state = populated_active_room_state();
+    let fx = reduce(&mut state, Action::JoinRequested("new-room".to_owned()));
+
+    assert_eq!(state.session_generation, 3);
+    assert_eq!(state.voice_generation, 6);
+    assert!(matches!(
+        fx.as_slice(),
+        [Effect::Connect { generation: 3, room, nick }]
+            if room.as_str() == "new-room" && nick.as_str() == "Alice"
+    ));
+    assert_eq!(state.screen, Screen::Room);
+    assert_eq!(state.active_room.as_deref(), Some("new-room"));
+    assert_eq!(state.banner, None);
+    assert_eq!(state.overlay, Overlay::None);
+    assert_eq!(state.room_focus, RoomFocus::Controls);
+    assert_eq!(state.connection, ConnectionState::Disconnected);
+    assert_eq!(state.local_media, MediaFlags::default());
+    assert!(state.participants.is_empty() && state.messages.is_empty());
+    assert_eq!(state.composer_text(), "");
+    assert_eq!((state.chat_scroll_offset, state.unread_below), (0, 0));
+    assert!(state.jingle_offer.is_none() && state.extdisco.is_empty());
+    assert_eq!(state.voice_state, VoiceState::Idle);
+    assert_eq!(state.camera_status, CameraDeviceStatus::Idle);
+    assert_eq!(state.audio_levels.local_level.to_bits(), 0.0_f32.to_bits());
+    assert!(state.audio_levels.remote_levels.is_empty());
+    assert_eq!(state.dominant_speaker, None);
+    assert!(state.video_enabled && state.pinned_video_source.is_none());
+    assert!(state.video_frames.is_empty() && state.local_video_frame.is_none());
+}
+
+#[test]
+fn joined_room_events_cap_recent_rooms_at_eight_evicting_oldest() {
+    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+
+    for idx in 1..=10 {
+        let _ = send_meet(
+            &mut state,
+            MeetEvent::JoinedRoom {
+                room: format!("room-{idx}"),
+                local_endpoint_id: format!("ep-{idx}"),
+            },
+        );
+    }
+
+    assert_eq!(state.recent_rooms.len(), 8);
+    assert_eq!(
+        state.recent_rooms,
+        vec![
+            "room-10", "room-9", "room-8", "room-7", "room-6", "room-5", "room-4", "room-3"
+        ]
+    );
+}
+
+#[test]
+fn paste_is_ignored_behind_open_overlays_in_lobby_and_room() {
+    use kerm_tui::CompletionVisibility;
+
+    let mut lobby = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    lobby.room_input = "standup".to_owned();
+    lobby.open_theme_picker();
+    let _ = reduce(&mut lobby, Action::Paste("hello".to_owned()));
+    assert_eq!(lobby.room_input, "standup");
+
+    let mut room = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    room.screen = Screen::Room;
+    room.room_focus = RoomFocus::Chat;
+    room.overlay = Overlay::Help { scroll: 0 };
+    let _ = reduce(&mut room, Action::Paste("hello".to_owned()));
+    assert_eq!(room.composer_text(), "");
+
+    room.open_theme_picker();
+    let _ = reduce(&mut room, Action::Paste("hello".to_owned()));
+    assert_eq!(room.composer_text(), "");
+
+    // Closing overlay allows paste and resets completion visibility & history navigation.
+    room.overlay = Overlay::None;
+    room.completion_visibility = CompletionVisibility::Dismissed;
+    room.input_history.push("prev".to_owned());
+    let _ = room.input_history.older("");
+    let _ = reduce(&mut room, Action::Paste("hello".to_owned()));
+    assert_eq!(room.composer_text(), "hello");
+    assert_eq!(room.completion_visibility, CompletionVisibility::Visible);
+    assert_eq!(room.input_history.newer(), None);
+}
+
+#[test]
+fn mouse_wheel_moves_theme_audio_and_camera_picker_selection() {
+    use crate::state::{AudioPickerState, CameraPickerState};
+
+    let wheel = |kind| {
+        Action::Mouse(MouseEvent {
+            kind,
+            column: 40,
+            row: 12,
+            modifiers: KeyModifiers::NONE,
+        })
+    };
+
+    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    state.screen = Screen::Room;
+    state.open_theme_picker();
+    let _ = reduce(&mut state, wheel(MouseEventKind::ScrollDown));
+    assert_eq!(state.theme_preset, ThemePreset::Tokyo);
+    let _ = reduce(&mut state, wheel(MouseEventKind::ScrollUp));
+    assert_eq!(state.theme_preset, ThemePreset::Charm);
+
+    state.overlay =
+        Overlay::AudioPicker(AudioPickerState::open(sample_audio_devices(), None, None));
+    let _ = reduce(&mut state, wheel(MouseEventKind::ScrollDown));
+    assert!(matches!(
+        &state.overlay,
+        Overlay::AudioPicker(p) if p.input_selected == 1
+    ));
+
+    state.overlay = Overlay::CameraPicker(CameraPickerState::open(sample_camera_devices(), None));
+    let _ = reduce(&mut state, wheel(MouseEventKind::ScrollDown));
+    assert!(matches!(
+        &state.overlay,
+        Overlay::CameraPicker(p) if p.selected == 1
+    ));
+}
+
+#[test]
+fn device_pickers_support_ctrl_n_ctrl_p_and_q_cancel() {
+    use crate::state::{AudioPickerSection, AudioPickerState, CameraPickerState};
+
+    let press = |state: &mut AppState, code: KeyCode, mods: KeyModifiers| {
+        let _ = reduce(state, Action::Key(KeyEvent::new(code, mods)));
+    };
+    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    state.screen = Screen::Room;
+
+    state.overlay =
+        Overlay::AudioPicker(AudioPickerState::open(sample_audio_devices(), None, None));
+    press(&mut state, KeyCode::Char('n'), KeyModifiers::CONTROL);
+    assert!(matches!(&state.overlay, Overlay::AudioPicker(p) if p.input_selected == 1));
+    press(&mut state, KeyCode::Char('p'), KeyModifiers::CONTROL);
+    assert!(matches!(&state.overlay, Overlay::AudioPicker(p) if p.input_selected == 0));
+    press(&mut state, KeyCode::Tab, KeyModifiers::NONE);
+    assert!(
+        matches!(&state.overlay, Overlay::AudioPicker(p) if p.section == AudioPickerSection::Output)
+    );
+    press(&mut state, KeyCode::Char('q'), KeyModifiers::NONE);
+    assert_eq!(state.overlay, Overlay::None);
+
+    state.overlay = Overlay::CameraPicker(CameraPickerState::open(sample_camera_devices(), None));
+    press(&mut state, KeyCode::Char('n'), KeyModifiers::CONTROL);
+    assert!(matches!(&state.overlay, Overlay::CameraPicker(p) if p.selected == 1));
+    press(&mut state, KeyCode::Char('p'), KeyModifiers::CONTROL);
+    assert!(matches!(&state.overlay, Overlay::CameraPicker(p) if p.selected == 0));
+    press(&mut state, KeyCode::Char('q'), KeyModifiers::NONE);
+    assert_eq!(state.overlay, Overlay::None);
+}
+
+#[test]
+fn slash_commands_match_case_insensitively_and_report_bare_slash_and_toggle_usage() {
+    let submit = |state: &mut AppState, input: &str| {
+        state.replace_composer_text(input);
+        reduce(
+            state,
+            Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        )
+    };
+
+    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    state.screen = Screen::Room;
+    state.room_focus = RoomFocus::Chat;
+
+    let effects = submit(&mut state, "/HELP");
+    assert_eq!(effects, Vec::new());
+    assert_eq!(state.overlay, Overlay::Help { scroll: 0 });
+    assert_eq!(state.banner, None);
+    state.overlay = Overlay::None;
+    state.sync_composer_focus();
+
+    let effects = submit(&mut state, "/Theme tokyo");
+    assert_eq!(state.theme_preset, ThemePreset::Tokyo);
+    assert_eq!(effects, vec![Effect::SaveTheme(ThemePreset::Tokyo)]);
+
+    let effects = submit(&mut state, "/");
+    assert_eq!(effects, Vec::new());
+    assert_eq!(
+        state.banner.as_deref(),
+        Some(rust_i18n::t!("error.unknown_command").as_ref())
+    );
+
+    let effects = submit(&mut state, "/cam maybe");
+    assert_eq!(effects, Vec::new());
+    assert_eq!(
+        state.banner.as_deref(),
+        Some(rust_i18n::t!("error.invalid_toggle_arg", usage = "/cam [on|off]").as_ref())
+    );
+
+    let effects = submit(&mut state, "/video maybe");
+    assert_eq!(effects, Vec::new());
+    assert_eq!(
+        state.banner.as_deref(),
+        Some(rust_i18n::t!("error.invalid_toggle_arg", usage = "/video [on|off]").as_ref())
+    );
+
+    let effects = submit(&mut state, "/Quit");
+    assert!(state.should_quit);
+    assert_eq!(effects, vec![Effect::DisconnectSession]);
+}
+
+#[test]
+fn room_composer_paste_preserves_newlines_and_strips_ansi_csi() {
+    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    state.screen = Screen::Room;
+    state.room_focus = RoomFocus::Chat;
+
+    let effects = reduce(
+        &mut state,
+        Action::Paste("\x1b[31mline1\x1b[0m\nline2\r\n\x1b[1;34mline3\x1b[0m".to_owned()),
+    );
+    assert_eq!(effects, Vec::new());
+    assert_eq!(state.composer_text(), "line1\nline2\nline3");
+
+    // Lobby single-line paste strips ANSI CSI sequences completely without leaving parameter bodies.
+    let mut lobby = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let _ = reduce(
+        &mut lobby,
+        Action::Paste("\x1b[31mstandup-room\x1b[0m".to_owned()),
+    );
+    assert_eq!(lobby.room_input, "standup-room");
 }

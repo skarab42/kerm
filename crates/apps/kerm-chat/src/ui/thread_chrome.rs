@@ -122,27 +122,5 @@ pub(super) fn render_composer(
     thread: &ThreadState,
     focused: bool,
 ) {
-    let inner = Rect::new(
-        area.x,
-        area.y.saturating_add(1),
-        area.width,
-        area.height.saturating_sub(2).max(1),
-    );
-    let cols = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Length(4), Constraint::Min(10)])
-        .split(inner);
-    let prompt_color = if focused {
-        state.theme.accent
-    } else {
-        state.theme.text_muted
-    };
-    let prompt = Line::from(Span::styled(
-        "  ❯ ",
-        Style::default()
-            .fg(prompt_color)
-            .add_modifier(Modifier::BOLD),
-    ));
-    frame.render_widget(Paragraph::new(prompt), cols[0]);
-    frame.render_widget(&thread.composer, cols[1]);
+    kerm_tui::render_open_composer(frame, area, focused, &thread.composer, &state.theme);
 }

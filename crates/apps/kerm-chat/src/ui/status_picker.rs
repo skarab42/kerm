@@ -12,6 +12,7 @@ use ratatui::{
 use rust_i18n::t;
 
 use crate::{
+    format::presence_label,
     state::{AppState, StatusPickerState},
     ui::{presence_dot, render_modal_footer},
 };
@@ -134,14 +135,4 @@ fn status_row_line(
         ));
     }
     Line::from(spans)
-}
-
-fn presence_label(status: &PresenceState) -> String {
-    match status {
-        PresenceState::Online => t!("status.presence_online").into_owned(),
-        PresenceState::Away => t!("status.presence_away").into_owned(),
-        PresenceState::Dnd => t!("status.presence_dnd").into_owned(),
-        PresenceState::Offline => t!("status.presence_offline").into_owned(),
-        PresenceState::Other(raw) => raw.clone(),
-    }
 }

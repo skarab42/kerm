@@ -8,30 +8,26 @@ use uuid::Uuid;
 use super::{
     RuntimeContext,
     api_tasks::{
-        OlderPostsParams, PostLoadParams, RefreshChannelsParams, spawn_load_older_posts,
-        spawn_load_posts, spawn_mark_viewed, spawn_refresh_channels, spawn_refresh_statuses,
-        spawn_send_message,
+        RefreshChannelsParams, spawn_load_older_posts, spawn_load_posts, spawn_mark_viewed,
+        spawn_refresh_channels, spawn_refresh_statuses, spawn_send_message,
     },
     media_tasks::spawn_load_media_preview,
     mutation_tasks::{
-        ReactionParams, spawn_add_reaction, spawn_clear_custom_status, spawn_delete_post,
-        spawn_edit_post, spawn_remove_reaction, spawn_set_custom_status, spawn_update_status,
+        spawn_add_reaction, spawn_clear_custom_status, spawn_delete_post, spawn_edit_post,
+        spawn_remove_reaction, spawn_set_custom_status, spawn_update_status,
     },
     session_effects::{
         handle_connect_effect, handle_save_collapsed_sections, handle_save_command_history,
         handle_save_theme, handle_switch_workspace, send_realtime_cmd, start_realtime_session,
         stop_realtime_session,
     },
-    thread_tasks::{
-        ThreadLoadParams, ThreadReplyParams, spawn_load_thread, spawn_mark_thread_read,
-        spawn_send_thread_reply,
-    },
+    thread_tasks::{spawn_load_thread, spawn_mark_thread_read, spawn_send_thread_reply},
     transfer_tasks::{
-        DownloadAttachmentParams, spawn_download_attachment, spawn_open_url,
-        spawn_read_clipboard_image, spawn_send_message_with_attachments,
+        spawn_download_attachment, spawn_open_url, spawn_read_clipboard_image,
+        spawn_send_message_with_attachments,
     },
 };
-use crate::{action::Effect, loader::SendAttachmentsParams, state::AppState};
+use crate::{action::Effect, state::AppState};
 
 pub(super) fn dispatch_effects(ctx: &mut RuntimeContext, state: &AppState, effects: Vec<Effect>) {
     if effects.is_empty() {
@@ -40,9 +36,9 @@ pub(super) fn dispatch_effects(ctx: &mut RuntimeContext, state: &AppState, effec
     let needs_users = effects.iter().any(|e| {
         matches!(
             e,
-            Effect::LoadChannelPosts { .. }
-                | Effect::LoadOlderPosts { .. }
-                | Effect::LoadPostThread { .. }
+            Effect::LoadChannelPosts(_)
+                | Effect::LoadOlderPosts(_)
+                | Effect::LoadPostThread(_)
                 | Effect::RefreshChannels { .. }
         )
     });
@@ -57,10 +53,6 @@ pub(super) fn dispatch_effects(ctx: &mut RuntimeContext, state: &AppState, effec
     }
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "single exhaustive match on Effect guarantees compile-time coverage of every variant"
-)]
 fn dispatch_one_effect(
     ctx: &mut RuntimeContext,
     effect: Effect,
@@ -105,181 +97,29 @@ fn dispatch_one_effect(
         Effect::SaveTheme(preset) => handle_save_theme(ctx, preset),
         Effect::SaveCommandHistory(commands) => handle_save_command_history(ctx, &commands),
         Effect::SaveCollapsedSections(sections) => handle_save_collapsed_sections(ctx, sections),
-        Effect::UpdateStatus {
-            generation,
-            subdomain,
-            user_id,
-            status,
-        } => spawn_update_status(ctx, generation, subdomain, user_id, status),
-        Effect::SetCustomStatus {
-            generation,
-            subdomain,
-            status,
-        } => spawn_set_custom_status(ctx, generation, subdomain, status),
-        Effect::ClearCustomStatus {
-            generation,
-            subdomain,
-        } => spawn_clear_custom_status(ctx, generation, subdomain),
-        Effect::LoadChannelPosts {
-            generation,
-            subdomain,
-            channel_id,
-            request_id,
-            reset_scroll,
-        } => spawn_load_posts(
-            ctx,
-            PostLoadParams {
-                generation,
-                subdomain,
-                channel_id,
-                request_id,
-                reset_scroll,
-            },
-            known_users,
-        ),
-        Effect::LoadOlderPosts {
-            generation,
-            subdomain,
-            channel_id,
-            before,
-            request_id,
-        } => spawn_load_older_posts(
-            ctx,
-            OlderPostsParams {
-                generation,
-                subdomain,
-                channel_id,
-                before,
-                request_id,
-            },
-            known_users,
-        ),
-        Effect::LoadPostThread {
-            generation,
-            subdomain,
-            channel_id,
-            root_post_id,
-            from_post,
-            request_id,
-        } => spawn_load_thread(
-            ctx,
-            ThreadLoadParams {
-                generation,
-                subdomain,
-                channel_id,
-                root_post_id,
-                from_post,
-                request_id,
-            },
-            known_users,
-        ),
-        Effect::SendThreadReply {
-            generation,
-            subdomain,
-            channel_id,
-            root_post_id,
-            message,
-        } => spawn_send_thread_reply(
-            ctx,
-            ThreadReplyParams {
-                generation,
-                subdomain,
-                channel_id,
-                root_post_id,
-                message,
-            },
-        ),
-        Effect::MarkThreadRead {
-            subdomain,
-            team_id,
-            thread_id,
-            timestamp_ms,
-        } => spawn_mark_thread_read(ctx, subdomain, team_id, thread_id, timestamp_ms),
-        Effect::EditPost {
-            generation,
-            subdomain,
-            post_id,
-            message,
-        } => spawn_edit_post(ctx, generation, subdomain, post_id, message),
-        Effect::DeletePost {
-            generation,
-            subdomain,
-            channel_id,
-            post_id,
-        } => spawn_delete_post(ctx, generation, subdomain, channel_id, post_id),
-        Effect::AddReaction {
-            generation,
-            subdomain,
-            user_id,
-            post_id,
-            emoji_name,
-        } => spawn_add_reaction(
-            ctx,
-            ReactionParams {
-                generation,
-                subdomain,
-                user_id,
-                post_id,
-                emoji_name,
-            },
-        ),
-        Effect::RemoveReaction {
-            generation,
-            subdomain,
-            user_id,
-            post_id,
-            emoji_name,
-        } => spawn_remove_reaction(
-            ctx,
-            ReactionParams {
-                generation,
-                subdomain,
-                user_id,
-                post_id,
-                emoji_name,
-            },
-        ),
-        Effect::SendMessage {
-            generation,
-            subdomain,
-            channel_id,
-            message,
-        } => spawn_send_message(ctx, generation, subdomain, channel_id, message),
-        Effect::SendMessageWithAttachments {
-            generation,
-            subdomain,
-            channel_id,
-            root_post_id,
-            message,
-            attachments,
-        } => spawn_send_message_with_attachments(
-            ctx,
-            SendAttachmentsParams {
-                generation,
-                subdomain,
-                channel_id,
-                root_post_id,
-                message,
-                attachments,
-            },
-        ),
+        other => dispatch_api_effect(ctx, other, me_id, known_users),
+    }
+}
+
+fn dispatch_api_effect(
+    ctx: &RuntimeContext,
+    effect: Effect,
+    me_id: Option<Uuid>,
+    known_users: &HashSet<Uuid>,
+) {
+    match effect {
+        Effect::LoadChannelPosts(params) => spawn_load_posts(ctx, params, known_users),
+        Effect::LoadOlderPosts(params) => spawn_load_older_posts(ctx, params, known_users),
+        Effect::LoadPostThread(params) => spawn_load_thread(ctx, params, known_users),
+        Effect::SendThreadReply(params) => spawn_send_thread_reply(ctx, params),
+        Effect::MarkThreadRead(params) => spawn_mark_thread_read(ctx, params),
+        Effect::AddReaction(params) => spawn_add_reaction(ctx, params),
+        Effect::RemoveReaction(params) => spawn_remove_reaction(ctx, params),
+        Effect::SendMessageWithAttachments(params) => {
+            spawn_send_message_with_attachments(ctx, params);
+        }
+        Effect::DownloadAttachment(params) => spawn_download_attachment(ctx, params),
         Effect::ReadClipboardImage { in_thread } => spawn_read_clipboard_image(ctx, in_thread),
-        Effect::DownloadAttachment {
-            generation,
-            subdomain,
-            file_id,
-            filename,
-            open_after,
-        } => spawn_download_attachment(
-            ctx,
-            DownloadAttachmentParams {
-                generation,
-                subdomain,
-                file_id,
-                filename,
-                open_after,
-            },
-        ),
         Effect::OpenUrl(url) => spawn_open_url(ctx, url),
         Effect::LoadMediaPreview {
             generation,
@@ -306,11 +146,51 @@ fn dispatch_one_effect(
             subdomain,
             user_ids,
         } => spawn_refresh_statuses(ctx, generation, subdomain, user_ids),
+        other => dispatch_mutation_effect(ctx, other),
+    }
+}
+
+fn dispatch_mutation_effect(ctx: &RuntimeContext, effect: Effect) {
+    match effect {
+        Effect::SendMessage {
+            generation,
+            subdomain,
+            channel_id,
+            message,
+        } => spawn_send_message(ctx, generation, subdomain, channel_id, message),
+        Effect::EditPost {
+            generation,
+            subdomain,
+            post_id,
+            message,
+        } => spawn_edit_post(ctx, generation, subdomain, post_id, message),
+        Effect::DeletePost {
+            generation,
+            subdomain,
+            channel_id,
+            post_id,
+        } => spawn_delete_post(ctx, generation, subdomain, channel_id, post_id),
         Effect::MarkChannelViewed {
             generation,
             subdomain,
             channel_id,
             post_id,
         } => spawn_mark_viewed(ctx, generation, subdomain, channel_id, post_id),
+        Effect::UpdateStatus {
+            generation,
+            subdomain,
+            user_id,
+            status,
+        } => spawn_update_status(ctx, generation, subdomain, user_id, status),
+        Effect::SetCustomStatus {
+            generation,
+            subdomain,
+            status,
+        } => spawn_set_custom_status(ctx, generation, subdomain, status),
+        Effect::ClearCustomStatus {
+            generation,
+            subdomain,
+        } => spawn_clear_custom_status(ctx, generation, subdomain),
+        other => tracing::error!(effect = ?other, "unhandled effect variant"),
     }
 }

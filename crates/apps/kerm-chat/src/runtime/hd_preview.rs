@@ -1,12 +1,8 @@
 //! Off-thread HD graphics (Kitty / Sixel) encoder and bounded multi-frame GIF cache.
 
-use std::{
-    collections::HashMap,
-    io::{Write, stdout},
-};
+use std::collections::HashMap;
 
-use crossterm::execute;
-use kerm_tui::{EncodedHdImage, GraphicsProtocol, RgbaFrame, clear_hd_sequence, encode_hd_image};
+use kerm_tui::{EncodedHdImage, GraphicsProtocol, RgbaFrame, encode_hd_image, write_hd_image};
 use ratatui::layout::Rect;
 use tokio::sync::mpsc;
 
@@ -118,42 +114,6 @@ pub(super) fn is_hd_preview_active(state: &AppState) -> bool {
         )
 }
 
-pub(super) fn clear_closed_hd_preview(
-    state: &AppState,
-    cache: &mut HdPreviewCache,
-    hd_now: bool,
-) -> bool {
-    if !cache.was_active || hd_now {
-        return false;
-    }
-    cache.clear();
-    let seq = clear_hd_sequence(state.graphics_protocol);
-    if !seq.is_empty()
-        && let Err(err) = write_and_flush(&mut stdout(), seq.as_bytes())
-    {
-        tracing::warn!(error = %err, "failed to clear closed HD preview graphics");
-    }
-    true
-}
-
-fn write_and_flush(out: &mut std::io::Stdout, bytes: &[u8]) -> std::io::Result<()> {
-    out.write_all(bytes)?;
-    out.flush()
-}
-
-fn write_hd_image(
-    out: &mut std::io::Stdout,
-    clear: &str,
-    img: &EncodedHdImage,
-) -> std::io::Result<()> {
-    if !clear.is_empty() {
-        out.write_all(clear.as_bytes())?;
-    }
-    execute!(out, crossterm::cursor::MoveTo(img.col, img.row))?;
-    out.write_all(img.payload.as_bytes())?;
-    out.flush()
-}
-
 pub(super) fn flush_hd_preview(
     state: &AppState,
     cache: &mut HdPreviewCache,
@@ -183,11 +143,10 @@ pub(super) fn flush_hd_preview(
         cache.request_encode(state.graphics_protocol, *frame_idx, frame);
     }
 
-    if let Some(img) = cache.frames.get(frame_idx) {
-        let clear = clear_hd_sequence(state.graphics_protocol);
-        if let Err(err) = write_hd_image(out, clear, img) {
-            tracing::warn!(error = %err, "failed to flush HD preview image");
-        }
+    if let Some(img) = cache.frames.get(frame_idx)
+        && let Err(err) = write_hd_image(out, state.graphics_protocol, img)
+    {
+        tracing::warn!(error = %err, "failed to flush HD preview image");
     }
 }
 

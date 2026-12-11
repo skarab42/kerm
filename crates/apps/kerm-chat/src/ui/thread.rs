@@ -5,19 +5,17 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Clear, Paragraph, Wrap},
 };
 use rust_i18n::t;
 use uuid::Uuid;
 
 use super::{
     composer::{render_attachments_line, render_banner_if_present, render_editing_line},
-    message_item::{PostRenderOptions, append_post_lines},
-    messages::{
-        StreamBuilder, borrow_lines, cumulative_line_offsets, is_same_author_group,
-        visible_line_window,
-    },
+    message_item::PostRenderOptions,
     render_horizontal_divider, spinner_glyph,
+    stream::{
+        StreamBuilder, StreamViewport, centered_divider, is_same_author_group, render_cached_stream,
+    },
     thread_chrome::{format_replies_label, render_composer, render_header},
 };
 use crate::state::{AppState, FocusPane, PaginationState, PostSpan, ThreadState};
@@ -31,8 +29,7 @@ pub(crate) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState, is_nar
         return;
     };
 
-    let composer_lines = u16::try_from(thread.composer.lines().len().clamp(1, 4)).unwrap_or(1);
-    let composer_height = composer_lines.saturating_add(2);
+    let composer_height = kerm_tui::composer_height(&thread.composer);
     let is_editing = state.editing_post.is_some_and(|e| e.in_thread);
 
     // Fixed 1-line transient slot mirrors the main chat column so both composer dividers stay
@@ -67,7 +64,7 @@ pub(crate) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState, is_nar
         render_banner_if_present(frame, sections[1], sections[2], overlay_bottom, state);
     }
 
-    let composer_focused = state.focus == FocusPane::ThreadComposer;
+    let composer_focused = state.is_thread_composer_focused();
     render_horizontal_divider(frame, sections[3], &state.theme, composer_focused);
     render_composer(frame, sections[4], state, thread, composer_focused);
 }
@@ -81,81 +78,21 @@ fn record_thread_regions(state: &AppState, area: Rect, stream: Rect, composer: R
 }
 
 fn render_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState, thread: &ThreadState) {
-    refresh_thread_cache(state, thread, area.width);
-    let cache = thread.stream.render_cache.borrow();
-    let max_scroll = cache.total_lines.saturating_sub(area.height);
-    thread.stream.last_max_scroll.set(max_scroll);
-
-    let clamped_offset = thread.stream.scroll_from_bottom.min(max_scroll);
-    let top_line = max_scroll.saturating_sub(clamped_offset);
-
+    let focused = state.focus == FocusPane::ThreadMessages;
+    let force_refresh = thread.loading || thread.pagination == PaginationState::Loading;
+    let top_line = render_cached_stream(
+        frame,
+        &thread.stream,
+        StreamViewport {
+            area,
+            focused,
+            force_refresh,
+        },
+        |width| build_thread_lines(state, thread, width, focused),
+    );
     let mut regions = state.layout.get();
     regions.thread_stream_top_line = top_line;
     state.layout.set(regions);
-
-    frame.render_widget(Clear, area);
-    let window = visible_line_window(&cache.line_offsets, top_line, area.height);
-    let slice = cache
-        .lines
-        .get(window.start..window.end)
-        .unwrap_or_default();
-    let borrowed = borrow_lines(slice);
-    let wrapped = Paragraph::new(borrowed)
-        .wrap(Wrap { trim: false })
-        .scroll((window.intra, 0));
-    frame.render_widget(wrapped, area);
-}
-
-fn refresh_thread_cache(state: &AppState, thread: &ThreadState, width: u16) {
-    let mut cache = thread.stream.render_cache.borrow_mut();
-    let focused = state.focus == FocusPane::ThreadMessages;
-    let dirty = cache.revision != thread.stream.posts_revision
-        || cache.width != width
-        || cache.selected_post_id != thread.stream.selected_post_id
-        || cache.messages_focused != focused
-        || thread.loading
-        || thread.pagination == PaginationState::Loading;
-    if dirty {
-        let (lines, heights, spans) = build_thread_lines(state, thread, width, focused);
-        let line_offsets = cumulative_line_offsets(&heights);
-        cache.lines = lines;
-        cache.total_lines =
-            u16::try_from(line_offsets.last().copied().unwrap_or(0)).unwrap_or(u16::MAX);
-        cache.line_offsets = line_offsets;
-        cache.post_spans = spans;
-        cache.revision = thread.stream.posts_revision;
-        cache.width = width;
-        cache.selected_post_id = thread.stream.selected_post_id;
-        cache.messages_focused = focused;
-    }
-}
-
-fn push_thread_post(
-    builder: &mut StreamBuilder,
-    post: &kerm_chat_api::models::post::Post,
-    grouped: bool,
-    selected: bool,
-    state: &AppState,
-) {
-    let start_line = builder.visual_y;
-    let mut post_lines = Vec::new();
-    let opts = PostRenderOptions {
-        grouped,
-        selected,
-        max_width: builder.width,
-        show_reply_badge: false,
-    };
-    append_post_lines(&mut post_lines, post, opts, state);
-    for line in post_lines {
-        builder.push(line);
-    }
-    if !post.is_system() {
-        builder.spans.push(PostSpan {
-            post_id: post.id,
-            start_line,
-            end_line: builder.visual_y,
-        });
-    }
 }
 
 fn build_thread_lines(
@@ -168,7 +105,13 @@ fn build_thread_lines(
 
     if let Some(root) = thread.root_post() {
         let selected = show_selection && thread.stream.selected_post_id == Some(root.id);
-        push_thread_post(&mut builder, root, false, selected, state);
+        let opts = PostRenderOptions {
+            grouped: false,
+            selected,
+            max_width: builder.width,
+            show_reply_badge: false,
+        };
+        builder.push_post(root, opts, state);
     }
 
     builder.push(Line::raw(""));
@@ -200,12 +143,13 @@ fn push_thread_replies(
     }
 
     let label = format_replies_label(replies.len());
-    builder.push(thread_divider(&label, builder.width, state));
+    builder.push(centered_divider(&label, builder.width, 14, &state.theme));
     if thread.pagination == PaginationState::Loading {
-        builder.push(thread_divider(
+        builder.push(centered_divider(
             &t!("messages.loading_older"),
             builder.width,
-            state,
+            14,
+            &state.theme,
         ));
     }
     let mut last_author: Option<(Uuid, u64)> = None;
@@ -215,7 +159,13 @@ fn push_thread_replies(
             builder.push(Line::raw(""));
         }
         let selected = show_selection && thread.stream.selected_post_id == Some(reply.id);
-        push_thread_post(builder, reply, same_group, selected, state);
+        let opts = PostRenderOptions {
+            grouped: same_group,
+            selected,
+            max_width: builder.width,
+            show_reply_badge: false,
+        };
+        builder.push_post(reply, opts, state);
         last_author = (!reply.is_system()).then_some((reply.user_id, reply.create_at));
     }
 }
@@ -242,15 +192,4 @@ fn push_thread_notice(builder: &mut StreamBuilder, loading: bool, state: &AppSta
         ))
     };
     builder.push(line);
-}
-
-fn thread_divider(label: &str, width: u16, state: &AppState) -> Line<'static> {
-    let usable = usize::from(width.saturating_sub(4));
-    let text = format!(" {label} ");
-    let side = usable.saturating_sub(Span::raw(&text).width()) / 2;
-    let bar = "─".repeat(side.min(14));
-    Line::from(Span::styled(
-        format!("  {bar}{text}{bar}"),
-        Style::default().fg(state.theme.text_muted),
-    ))
 }

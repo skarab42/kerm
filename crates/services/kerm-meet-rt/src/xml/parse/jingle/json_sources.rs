@@ -61,10 +61,7 @@ fn append_sources(contents: &mut Vec<JingleContent>, media: &str, sources: Vec<J
     if sources.is_empty() {
         return;
     }
-    if let Some(content) = contents
-        .iter_mut()
-        .find(|c| c.media == media || c.name == media)
-    {
+    if let Some(content) = contents.iter_mut().find(|c| c.is_media(media)) {
         content.sources.extend(sources);
         return;
     }

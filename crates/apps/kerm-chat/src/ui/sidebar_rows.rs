@@ -12,7 +12,7 @@ use rust_i18n::t;
 use super::sidebar::{UnreadBadge, resolve_unread_badge, truncate_to_width};
 use crate::{
     format::sanitize_terminal_text,
-    state::{AppState, ChannelEntry, SidebarHeader, SidebarRow},
+    state::{AppState, ChannelEntry, SidebarHeader, SidebarRow, channel_kind_glyph},
 };
 
 /// Builds a rendered Ratatui [`ListItem`] for a single [`SidebarRow`].
@@ -232,10 +232,10 @@ fn build_sidebar_badge(badge: UnreadBadge, theme: &Theme) -> Span<'static> {
 }
 
 const fn channel_prefix(entry: &ChannelEntry, theme: &Theme) -> (&'static str, Color) {
-    match entry.channel.kind {
-        ChannelType::Public => ("#", theme.text_muted),
-        ChannelType::Private => ("🔒", theme.accent_secondary),
-        ChannelType::Group => ("@", theme.accent_secondary),
-        ChannelType::Direct => crate::ui::presence_dot(entry.peer_status.as_ref(), theme),
-    }
+    let color = match entry.channel.kind {
+        ChannelType::Public => theme.text_muted,
+        ChannelType::Private | ChannelType::Group => theme.accent_secondary,
+        ChannelType::Direct => return crate::ui::presence_dot(entry.peer_status.as_ref(), theme),
+    };
+    (channel_kind_glyph(entry.channel.kind), color)
 }

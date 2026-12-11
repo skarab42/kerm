@@ -39,17 +39,6 @@ pub(crate) fn draw(frame: &mut Frame<'_>, state: &mut AppState) {
     overlays::render(frame, area, state);
 }
 
-/// Computes the top scroll offset that keeps `selected` visible within `max_rows`.
-pub(super) fn list_scroll_offset(selected: usize, total: usize, max_rows: usize) -> usize {
-    if max_rows == 0 || selected < max_rows {
-        0
-    } else {
-        selected
-            .saturating_sub(max_rows.saturating_sub(1))
-            .min(total.saturating_sub(max_rows))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use kerm_meet_rt::{ConnectionState, MediaFlags, Participant, RoomMessage};
@@ -299,6 +288,7 @@ mod tests {
         use kerm_meet_rt::{ConnectionState, MediaFlags, Participant};
         use kerm_tui::{GraphicsProtocol, RgbaFrame};
 
+        let _locale = crate::i18n::TestLocaleGuard::set("en");
         let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
         state.graphics_protocol = GraphicsProtocol::Halfblocks;
         state.screen = Screen::Room;
@@ -323,7 +313,8 @@ mod tests {
         assert!(state.layout.get().video_stage_area.height > 0);
 
         // Live Halfblocks video frame at 120x36 with pinned badge
-        state.pinned_video_endpoint = Some("ep-bob".to_owned());
+        state.pinned_video_source =
+            Some(crate::state::VideoStageSource::Remote("ep-bob".to_owned()));
         state.set_remote_video_frame(
             "ep-bob".to_owned(),
             RgbaFrame {

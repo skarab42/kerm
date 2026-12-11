@@ -2,47 +2,23 @@
 
 use std::collections::HashSet;
 
-use kerm_chat_api::Subdomain;
-use tracing::warn;
 use uuid::Uuid;
 
-use super::{RuntimeContext, load_error_to_action, send_action};
+use super::{RuntimeContext, load_error_to_action_with};
 use crate::{
-    action::Action,
+    action::{Action, MarkThreadReadParams, ThreadLoadParams, ThreadReplyParams},
     loader::{load_post_thread, mark_thread_read, send_thread_reply},
     state::LoadedThreadPage,
 };
-
-pub(super) struct ThreadLoadParams {
-    pub(super) generation: u64,
-    pub(super) subdomain: Subdomain,
-    pub(super) channel_id: Uuid,
-    pub(super) root_post_id: Uuid,
-    pub(super) from_post: Option<Uuid>,
-    pub(super) request_id: u64,
-}
-
-pub(super) struct ThreadReplyParams {
-    pub(super) generation: u64,
-    pub(super) subdomain: Subdomain,
-    pub(super) channel_id: Uuid,
-    pub(super) root_post_id: Uuid,
-    pub(super) message: String,
-}
 
 pub(super) fn spawn_load_thread(
     ctx: &RuntimeContext,
     params: ThreadLoadParams,
     known_users: &HashSet<Uuid>,
 ) {
-    let Some(api) = ctx.api.clone() else {
-        return;
-    };
-    let tx = ctx.tx.clone();
     let known = known_users.clone();
-    let env_display = ctx.store.env_path().display().to_string();
     let is_older_page = params.from_post.is_some();
-    tokio::spawn(async move {
+    ctx.spawn_api_action(move |api, env_display| async move {
         let action = match load_post_thread(
             &api,
             &params.subdomain,
@@ -60,70 +36,58 @@ pub(super) fn spawn_load_thread(
                 posts,
                 users,
             })),
-            Err(err) if err.is_unauthorized => Action::AuthFailed {
-                generation: params.generation,
-                reason: err.message,
-                env_path_display: env_display,
-            },
-            Err(err) => Action::ThreadLoadFailed {
-                generation: params.generation,
-                channel_id: params.channel_id,
-                root_post_id: params.root_post_id,
-                request_id: params.request_id,
-                is_older_page,
-                message: err.message,
-            },
+            Err(err) => {
+                load_error_to_action_with(err, &env_display, params.generation, |message| {
+                    Action::ThreadLoadFailed {
+                        generation: params.generation,
+                        channel_id: params.channel_id,
+                        root_post_id: params.root_post_id,
+                        request_id: params.request_id,
+                        is_older_page,
+                        message,
+                    }
+                })
+            }
         };
-        send_action(&tx, action).await;
+        Some(action)
     });
 }
 
 pub(super) fn spawn_send_thread_reply(ctx: &RuntimeContext, params: ThreadReplyParams) {
-    let Some(api) = ctx.api.clone() else {
-        return;
-    };
-    let tx = ctx.tx.clone();
-    let env_display = ctx.store.env_path().display().to_string();
-    tokio::spawn(async move {
-        let action = match send_thread_reply(
-            &api,
-            &params.subdomain,
-            params.channel_id,
-            params.root_post_id,
-            params.message,
-        )
-        .await
-        {
-            Ok(post) => Action::ThreadReplySent {
-                generation: params.generation,
-                post: Box::new(post),
-            },
-            Err(err) => load_error_to_action(
-                err,
-                env_display,
-                params.generation,
-                Some(params.channel_id),
-                None,
-            ),
-        };
-        send_action(&tx, action).await;
-    });
+    let generation = params.generation;
+    ctx.spawn_api_result(
+        generation,
+        Some(params.channel_id),
+        move |api| async move {
+            send_thread_reply(
+                &api,
+                &params.subdomain,
+                params.channel_id,
+                params.root_post_id,
+                params.message,
+            )
+            .await
+        },
+        move |post| Action::ThreadReplySent {
+            generation,
+            post: Box::new(post),
+        },
+    );
 }
 
-pub(super) fn spawn_mark_thread_read(
-    ctx: &RuntimeContext,
-    subdomain: Subdomain,
-    team_id: Uuid,
-    thread_id: Uuid,
-    timestamp_ms: u64,
-) {
-    let Some(api) = ctx.api.clone() else {
-        return;
-    };
-    tokio::spawn(async move {
-        if let Err(err) = mark_thread_read(&api, &subdomain, team_id, thread_id, timestamp_ms).await
-        {
-            warn!(%thread_id, error = %err.message, "failed to mark thread read");
-        }
-    });
+pub(super) fn spawn_mark_thread_read(ctx: &RuntimeContext, params: MarkThreadReadParams) {
+    ctx.spawn_api_unit_with_auth_check(
+        params.generation,
+        "failed to mark thread read",
+        move |api| async move {
+            mark_thread_read(
+                &api,
+                &params.subdomain,
+                params.team_id,
+                params.thread_id,
+                params.timestamp_ms,
+            )
+            .await
+        },
+    );
 }

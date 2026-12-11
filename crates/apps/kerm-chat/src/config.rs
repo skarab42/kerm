@@ -1,26 +1,23 @@
 //! Persistent `kerm-chat` configuration (backed by `<config_dir>/kerm/config.toml`) and secrets.
 
-use std::{fs, io, path::PathBuf};
+use std::path::PathBuf;
 
 use color_eyre::Result;
 pub(crate) use kerm_core::shorten_path_display;
 use kerm_core::{
-    AuthConfig, BearerToken, KermPaths, SecretStore, UiConfig,
-    fs_security::{restrict_dir_permissions, write_secret_file},
+    AuthConfig, BearerToken, KermPaths, SECTION_AUTH, SecretStore, parse_toml_section,
+    write_toml_section,
 };
-use kerm_tui::ThemePreset;
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use tracing::warn;
+use kerm_tui::UiPreferences;
+use serde::{Deserialize, Serialize};
 
 const SERVICE_ID: &str = "chat";
 
 /// Persistent user preferences for `kerm-chat` (merged across `[ui]`, `[auth]`, and `[chat]`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct UserConfig {
-    /// Selected built-in UI theme (stored under `[ui]`).
-    pub(crate) theme: ThemePreset,
-    /// Optional preferred UI locale (`en` or `fr`, stored under `[ui]`).
-    pub(crate) lang: Option<String>,
+    /// Shared `[ui]` preferences (theme and locale).
+    pub(crate) ui: UiPreferences,
     /// Shared authentication backend configuration (stored under `[auth]`).
     pub(crate) auth: AuthConfig,
     /// Optional preferred default workspace subdomain (stored under `[chat]`).
@@ -61,67 +58,25 @@ impl ConfigStore {
     /// Loads persisted slash commands from `<config_dir>/kerm/chat-history`.
     #[must_use]
     pub(crate) fn load_command_history(&self) -> Vec<String> {
-        let path = self.paths.history_path(SERVICE_ID);
-        let raw = match fs::read_to_string(&path) {
-            Ok(raw) => raw,
-            Err(err) if err.kind() == io::ErrorKind::NotFound => return Vec::new(),
-            Err(err) => {
-                warn!(
-                    path = %path.display(),
-                    error = %err,
-                    "failed to read command history; starting empty"
-                );
-                return Vec::new();
-            }
-        };
-        raw.lines()
-            .map(str::trim)
-            .filter(|line| line.starts_with('/') && !line.starts_with("//"))
-            .map(str::to_owned)
-            .collect()
+        self.paths.load_command_history(SERVICE_ID)
     }
 
     /// Persists slash-command history to `<config_dir>/kerm/chat-history` (`0600` on Unix).
     pub(crate) fn save_command_history(&self, commands: &[String]) -> Result<()> {
-        if !self.paths.allow_secret_persistence() {
-            return Ok(());
-        }
-        fs::create_dir_all(self.paths.config_dir())?;
-        restrict_dir_permissions(self.paths.config_dir())?;
-        let content = if commands.is_empty() {
-            String::new()
-        } else {
-            format!("{}\n", commands.join("\n"))
-        };
-        write_secret_file(&self.paths.history_path(SERVICE_ID), &content)?;
+        self.paths.save_command_history(SERVICE_ID, commands)?;
         Ok(())
     }
 
     /// Loads `[ui]`, `[auth]`, and `[chat]` from `<config_dir>/kerm/config.toml`.
     #[must_use]
     pub(crate) fn load_config(&self) -> UserConfig {
-        let table = match self.paths.load_toml_table() {
-            Ok(table) => table,
-            Err(err) => {
-                warn!(
-                    path = %self.paths.config_path().display(),
-                    error = %err,
-                    "failed to load config.toml; using defaults"
-                );
-                toml::Table::new()
-            }
-        };
-        let ui: UiConfig = parse_section(&table, "ui");
-        let auth: AuthConfig = parse_section(&table, "auth");
-        let chat: ChatSection = parse_section(&table, SERVICE_ID);
+        let table = self.paths.load_config_table_or_default();
+        let ui = UiPreferences::load_from_table(&table);
+        let auth: AuthConfig = parse_toml_section(&table, SECTION_AUTH);
+        let chat: ChatSection = parse_toml_section(&table, SERVICE_ID);
 
         UserConfig {
-            theme: ui
-                .theme
-                .as_deref()
-                .and_then(ThemePreset::parse_name)
-                .unwrap_or_default(),
-            lang: ui.lang,
+            ui,
             auth,
             workspace: chat.workspace,
             collapsed_sections: chat.collapsed_sections,
@@ -132,18 +87,14 @@ impl ConfigStore {
     /// preserving any other service sections (e.g. `[meet]`, `[drive]`).
     pub(crate) fn save_config(&self, config: &UserConfig) -> Result<()> {
         let mut table = self.paths.load_toml_table()?;
-        let ui = UiConfig {
-            theme: Some(config.theme.as_str().to_owned()),
-            lang: config.lang.clone(),
-        };
         let chat = ChatSection {
             workspace: config.workspace.clone(),
             collapsed_sections: config.collapsed_sections.clone(),
         };
 
-        table.insert("ui".to_owned(), toml::Value::try_from(ui)?);
-        table.insert("auth".to_owned(), toml::Value::try_from(&config.auth)?);
-        table.insert(SERVICE_ID.to_owned(), toml::Value::try_from(chat)?);
+        config.ui.write_to_table(&mut table)?;
+        write_toml_section(&mut table, SECTION_AUTH, &config.auth)?;
+        write_toml_section(&mut table, SERVICE_ID, &chat)?;
 
         self.paths.save_toml_table(&table)?;
         Ok(())
@@ -166,27 +117,10 @@ impl ConfigStore {
     }
 }
 
-fn parse_section<T: DeserializeOwned + Default>(table: &toml::Table, section: &str) -> T {
-    let Some(value) = table.get(section).cloned() else {
-        return T::default();
-    };
-    match value.try_into() {
-        Ok(parsed) => parsed,
-        Err(err) => {
-            warn!(
-                section,
-                error = %err,
-                "invalid config.toml section; using defaults"
-            );
-            T::default()
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use kerm_core::{AuthBackend, AuthConfig, KermPaths};
-    use kerm_tui::ThemePreset;
+    use kerm_tui::{ThemePreset, UiPreferences};
 
     use super::{ConfigStore, UserConfig};
 
@@ -206,8 +140,10 @@ mod tests {
             paths: paths.clone(),
         };
         let cfg = UserConfig {
-            theme: ThemePreset::Laurent,
-            lang: Some("fr".to_owned()),
+            ui: UiPreferences {
+                theme: ThemePreset::Laurent,
+                lang: Some("fr".to_owned()),
+            },
             auth: AuthConfig {
                 backend: AuthBackend::Env,
             },

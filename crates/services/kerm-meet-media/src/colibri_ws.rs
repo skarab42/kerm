@@ -30,8 +30,8 @@ impl ColibriWsHandle {
         initial_constraints: VideoConstraints,
         event_tx: mpsc::Sender<VoiceEvent>,
     ) -> Option<Self> {
-        if !is_allowed_colibri_url(&url) {
-            warn!("ignoring disallowed Colibri WebSocket URL scheme");
+        if !kerm_meet_rt::is_allowed_colibri_ws_url(&url) {
+            warn!("ignoring disallowed Colibri WebSocket URL");
             return None;
         }
         let (cmd_tx, cmd_rx) = mpsc::channel(CMD_CAPACITY);
@@ -47,12 +47,6 @@ impl ColibriWsHandle {
     }
 }
 
-fn is_allowed_colibri_url(url: &str) -> bool {
-    url.starts_with("wss://")
-        || url.starts_with("ws://127.0.0.1:")
-        || url.starts_with("ws://localhost:")
-}
-
 type ColibriWs =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
@@ -62,12 +56,7 @@ async fn run_colibri_ws(
     mut cmd_rx: mpsc::Receiver<VideoConstraints>,
     event_tx: mpsc::Sender<VoiceEvent>,
 ) {
-    #[expect(
-        deprecated,
-        clippy::let_underscore_must_use,
-        reason = "ring provider avoids aws-lc-rs C/NASM build requirements on Windows MSVC; install_default returns Err if already installed"
-    )]
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    kerm_meet_rt::ensure_rustls_provider();
 
     let Ok((mut ws, _)) = connect_async(&url)
         .await
@@ -157,17 +146,29 @@ async fn handle_inbound_ws_msg(
 
 #[cfg(test)]
 mod tests {
-    use super::is_allowed_colibri_url;
+    use tokio::sync::mpsc;
+
+    use super::ColibriWsHandle;
+    use crate::colibri::VideoConstraints;
 
     #[test]
-    fn allows_only_wss_or_loopback_ws_colibri_urls() {
-        assert!(is_allowed_colibri_url(
-            "wss://kmeet.infomaniak.com/colibri-ws/abc/xyz"
-        ));
-        assert!(is_allowed_colibri_url("ws://127.0.0.1:45678/colibri-ws"));
-        assert!(!is_allowed_colibri_url("ws://evil.example.com/colibri-ws"));
-        assert!(!is_allowed_colibri_url(
-            "https://kmeet.infomaniak.com/colibri-ws"
-        ));
+    fn spawn_rejects_disallowed_colibri_urls() {
+        let (event_tx, _event_rx) = mpsc::channel(4);
+        assert!(
+            ColibriWsHandle::spawn(
+                "ws://localhost:80@evil.example/colibri-ws".to_owned(),
+                VideoConstraints::default(),
+                event_tx.clone(),
+            )
+            .is_none()
+        );
+        assert!(
+            ColibriWsHandle::spawn(
+                "https://kmeet.infomaniak.com/colibri-ws".to_owned(),
+                VideoConstraints::default(),
+                event_tx,
+            )
+            .is_none()
+        );
     }
 }

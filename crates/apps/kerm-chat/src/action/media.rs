@@ -1,10 +1,9 @@
 //! Message media actions: preview (`v`), open attachment/link (`o`), and save (`s`).
 
 use crossterm::event::{KeyCode, KeyEvent};
-use kerm_chat_api::models::post::Post;
 use rust_i18n::t;
 
-use super::Effect;
+use super::{DownloadAttachmentParams, Effect};
 use crate::{
     attachments::{
         extract_embed_thumbnail, extract_post_url, first_post_file, format_byte_size,
@@ -16,7 +15,7 @@ use crate::{
 /// Opens the centered in-TUI media preview modal (`v`) for the selected post's attachment
 /// (image, GIF, text/Markdown) or `OpenGraph` thumbnail.
 pub(super) fn preview_selected_media(state: &mut AppState, in_thread: bool) -> Vec<Effect> {
-    let Some(post) = selected_post(state, in_thread).cloned() else {
+    let Some(post) = state.selected_post(in_thread).cloned() else {
         return Vec::new();
     };
     let Some(subdomain) = state.active_server().map(|s| s.name.clone()) else {
@@ -52,8 +51,7 @@ fn open_file_preview(
         open_file: Some((file.id.clone(), file.name.clone())),
         open_url: None,
     };
-    state.overlay = Overlay::MediaPreview(Box::new(preview));
-    state.sync_composer_focus();
+    state.open_overlay(Overlay::MediaPreview(Box::new(preview)));
     vec![Effect::LoadMediaPreview {
         generation: state.workspace_generation,
         request_id,
@@ -83,8 +81,7 @@ fn open_embed_preview(
         open_file: None,
         open_url: page_url.or_else(|| Some(img_url.clone())),
     };
-    state.overlay = Overlay::MediaPreview(Box::new(preview));
-    state.sync_composer_focus();
+    state.open_overlay(Overlay::MediaPreview(Box::new(preview)));
     vec![Effect::LoadMediaPreview {
         generation: state.workspace_generation,
         request_id,
@@ -97,8 +94,7 @@ fn open_embed_preview(
 pub(super) fn handle_media_preview_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     match key.code {
         KeyCode::Esc | KeyCode::Char('q' | 'v') => {
-            state.overlay = Overlay::None;
-            state.sync_composer_focus();
+            state.dismiss_overlay();
             Vec::new()
         }
         KeyCode::Up | KeyCode::Char('k') => {
@@ -138,6 +134,30 @@ pub(super) fn scroll_media_preview(state: &mut AppState, delta: i16) {
     }
 }
 
+fn emit_download_attachment(
+    state: &mut AppState,
+    file_id: String,
+    filename: String,
+    open_after: bool,
+) -> Vec<Effect> {
+    let Some(subdomain) = state.active_server().map(|s| s.name.clone()) else {
+        return Vec::new();
+    };
+    let key = if open_after {
+        "media.opening"
+    } else {
+        "media.saving"
+    };
+    state.set_info(t!(key, name = filename.as_str()).into_owned());
+    vec![Effect::DownloadAttachment(DownloadAttachmentParams {
+        generation: state.workspace_generation,
+        subdomain,
+        file_id,
+        filename,
+        open_after,
+    })]
+}
+
 fn trigger_preview_open(state: &mut AppState, open_after: bool) -> Vec<Effect> {
     let Overlay::MediaPreview(preview) = &state.overlay else {
         return Vec::new();
@@ -145,22 +165,7 @@ fn trigger_preview_open(state: &mut AppState, open_after: bool) -> Vec<Effect> {
     let open_file = preview.open_file.clone();
     let open_url = preview.open_url.clone();
     if let Some((file_id, filename)) = open_file {
-        let Some(subdomain) = state.active_server().map(|s| s.name.clone()) else {
-            return Vec::new();
-        };
-        let key = if open_after {
-            "media.opening"
-        } else {
-            "media.saving"
-        };
-        state.set_info(t!(key, name = filename.as_str()).into_owned());
-        return vec![Effect::DownloadAttachment {
-            generation: state.workspace_generation,
-            subdomain,
-            file_id,
-            filename,
-            open_after,
-        }];
+        return emit_download_attachment(state, file_id, filename, open_after);
     }
     if open_after && let Some(url) = open_url {
         state.set_info(t!("media.opening", name = url.as_str()).into_owned());
@@ -171,23 +176,11 @@ fn trigger_preview_open(state: &mut AppState, open_after: bool) -> Vec<Effect> {
 
 /// Opens the first attachment (via authenticated download) or HTTP link on the selected post.
 pub(super) fn open_selected_media(state: &mut AppState, in_thread: bool) -> Vec<Effect> {
-    let Some(post) = selected_post(state, in_thread).cloned() else {
+    let Some(post) = state.selected_post(in_thread).cloned() else {
         return Vec::new();
     };
     if let Some(file) = first_post_file(&post) {
-        let Some(subdomain) = state.active_server().map(|s| s.name.clone()) else {
-            return Vec::new();
-        };
-        let filename = file.name.clone();
-        let file_id = file.id.clone();
-        state.set_info(t!("media.opening", name = filename.as_str()).into_owned());
-        return vec![Effect::DownloadAttachment {
-            generation: state.workspace_generation,
-            subdomain,
-            file_id,
-            filename,
-            open_after: true,
-        }];
+        return emit_download_attachment(state, file.id.clone(), file.name.clone(), true);
     }
     if let Some(url) = extract_post_url(&post) {
         state.set_info(t!("media.opening", name = url.as_str()).into_owned());
@@ -199,38 +192,12 @@ pub(super) fn open_selected_media(state: &mut AppState, in_thread: bool) -> Vec<
 
 /// Downloads the first file attachment on the selected post into the user's Downloads folder.
 pub(super) fn save_selected_media(state: &mut AppState, in_thread: bool) -> Vec<Effect> {
-    let Some(post) = selected_post(state, in_thread).cloned() else {
+    let Some(post) = state.selected_post(in_thread).cloned() else {
         return Vec::new();
     };
     let Some(file) = first_post_file(&post) else {
         state.set_info(t!("media.no_file_to_save").into_owned());
         return Vec::new();
     };
-    let Some(subdomain) = state.active_server().map(|s| s.name.clone()) else {
-        return Vec::new();
-    };
-    let filename = file.name.clone();
-    let file_id = file.id.clone();
-    state.set_info(t!("media.saving", name = filename.as_str()).into_owned());
-    vec![Effect::DownloadAttachment {
-        generation: state.workspace_generation,
-        subdomain,
-        file_id,
-        filename,
-        open_after: false,
-    }]
-}
-
-fn selected_post(state: &AppState, in_thread: bool) -> Option<&Post> {
-    if in_thread {
-        state.thread.as_deref().and_then(|t| {
-            t.stream
-                .selected_post_id
-                .and_then(|id| t.stream.posts.iter().find(|p| p.id == id))
-        })
-    } else {
-        state
-            .selected_post_id
-            .and_then(|id| state.posts.iter().find(|p| p.id == id))
-    }
+    emit_download_attachment(state, file.id.clone(), file.name.clone(), false)
 }

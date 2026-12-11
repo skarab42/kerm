@@ -12,9 +12,15 @@ use vp8_decoder::{DecodeError, Decoder, Picture};
 
 use self::depacketizer::{AssemblerOutput, Vp8RtpAssembler};
 pub use self::{
-    encode::{DEFAULT_ENCODE_BITRATE_BPS, DEFAULT_ENCODE_FPS, Vp8VideoEncoder, rgba_to_i420},
+    encode::{DEFAULT_ENCODE_BITRATE_BPS, Vp8VideoEncoder, rgba_to_i420},
     packetizer::{MAX_VP8_RTP_PAYLOAD, Vp8RtpPacket, packetize_vp8_frame},
 };
+
+/// Default video frame rate (20 FPS) shared across capture, encoding, receive pacing, and RTP timestamps.
+pub const DEFAULT_VIDEO_FPS: u32 = 20;
+
+/// Standard RTP video clock rate in Hz (90 kHz, RFC 7741).
+pub(crate) const VIDEO_RTP_CLOCK_HZ: u32 = 90_000;
 
 /// Maximum decoded video width accepted by `kerm-meet-media`.
 pub const MAX_VIDEO_WIDTH: u32 = 1280;
@@ -22,8 +28,11 @@ pub const MAX_VIDEO_WIDTH: u32 = 1280;
 /// Maximum decoded video height accepted by `kerm-meet-media`.
 pub const MAX_VIDEO_HEIGHT: u32 = 720;
 
-/// Minimum interval between emitted RGBA frames per track (50 ms = 20 FPS cap).
-const MIN_FRAME_INTERVAL: Duration = Duration::from_millis(50);
+/// Maximum concurrent remote video tracks (RTP depacketizers and VP8 decoders).
+pub(crate) const MAX_VIDEO_TRACKS: usize = 16;
+
+/// Minimum interval between emitted RGBA frames per track (derived from [`DEFAULT_VIDEO_FPS`]).
+const MIN_FRAME_INTERVAL: Duration = Duration::from_millis(1_000 / DEFAULT_VIDEO_FPS as u64);
 
 /// Minimum interval between RTCP PLI keyframe requests per track (1 second).
 const PLI_MIN_INTERVAL: Duration = Duration::from_millis(1000);
@@ -93,11 +102,29 @@ pub(crate) enum RtpTrackOutput {
     RequestKeyframe,
 }
 
+/// Rate limiter for RTCP PLI keyframe requests (at most once per [`PLI_MIN_INTERVAL`]).
+#[derive(Debug, Default)]
+struct PliThrottle {
+    last_pli_at: Option<Instant>,
+}
+
+impl PliThrottle {
+    fn allow(&mut self, now: Instant) -> bool {
+        let allowed = self
+            .last_pli_at
+            .is_none_or(|prev| now.saturating_duration_since(prev) >= PLI_MIN_INTERVAL);
+        if allowed {
+            self.last_pli_at = Some(now);
+        }
+        allowed
+    }
+}
+
 /// Lightweight per-SSRC VP8 RTP depacketizer + PLI rate-limiter (zero decode CPU on `WebRTC` loop).
 #[derive(Debug, Default)]
 pub(crate) struct Vp8RtpTrack {
     assembler: Vp8RtpAssembler,
-    last_pli_at: Option<Instant>,
+    pli_throttle: PliThrottle,
 }
 
 impl Vp8RtpTrack {
@@ -121,13 +148,7 @@ impl Vp8RtpTrack {
 
     /// Returns `true` and updates the throttle timestamp if a PLI request is allowed at `now`.
     pub(crate) fn allow_pli(&mut self, now: Instant) -> bool {
-        let allowed = self
-            .last_pli_at
-            .is_none_or(|prev| now.saturating_duration_since(prev) >= PLI_MIN_INTERVAL);
-        if allowed {
-            self.last_pli_at = Some(now);
-        }
-        allowed
+        self.pli_throttle.allow(now)
     }
 }
 
@@ -149,14 +170,14 @@ pub(crate) enum VideoTrackOutput {
 /// Per-SSRC RFC 6386 VP8 decoder with rate-limited PLI and 20 FPS cap.
 pub(crate) struct Vp8VideoTrack {
     decoder: Decoder,
-    last_pli_at: Option<Instant>,
+    pli_throttle: PliThrottle,
     last_emit_at: Option<Instant>,
 }
 
 impl std::fmt::Debug for Vp8VideoTrack {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Vp8VideoTrack")
-            .field("last_pli_at", &self.last_pli_at)
+            .field("pli_throttle", &self.pli_throttle)
             .field("last_emit_at", &self.last_emit_at)
             .finish_non_exhaustive()
     }
@@ -177,7 +198,7 @@ impl Vp8VideoTrack {
         decoder.set_max_pixels(max_pixels);
         Self {
             decoder,
-            last_pli_at: None,
+            pli_throttle: PliThrottle::default(),
             last_emit_at: None,
         }
     }
@@ -207,25 +228,19 @@ impl Vp8VideoTrack {
                 }
             }
             Ok(None) => VideoTrackOutput::None,
-            Err(DecodeError::NeedKeyframe | _) => self.maybe_request_pli(now),
+            Err(DecodeError::NeedKeyframe | _) => {
+                if self.pli_throttle.allow(now) {
+                    VideoTrackOutput::RequestKeyframe
+                } else {
+                    VideoTrackOutput::None
+                }
+            }
         }
     }
 
     fn should_emit(&self, now: Instant) -> bool {
         self.last_emit_at
             .is_none_or(|prev| now.saturating_duration_since(prev) >= MIN_FRAME_INTERVAL)
-    }
-
-    fn maybe_request_pli(&mut self, now: Instant) -> VideoTrackOutput {
-        let allowed = self
-            .last_pli_at
-            .is_none_or(|prev| now.saturating_duration_since(prev) >= PLI_MIN_INTERVAL);
-        if allowed {
-            self.last_pli_at = Some(now);
-            VideoTrackOutput::RequestKeyframe
-        } else {
-            VideoTrackOutput::None
-        }
     }
 }
 
@@ -406,5 +421,25 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn video_fps_derived_constants_stay_in_sync() {
+        use super::{
+            DEFAULT_VIDEO_FPS, MIN_FRAME_INTERVAL, VIDEO_RTP_CLOCK_HZ,
+            encode::DEFAULT_KEYFRAME_INTERVAL_FRAMES,
+        };
+        use crate::{camera::FRAME_PACING, webrtc::DEFAULT_VIDEO_TS_STEP};
+
+        assert_eq!(
+            DEFAULT_VIDEO_TS_STEP * DEFAULT_VIDEO_FPS,
+            VIDEO_RTP_CLOCK_HZ
+        );
+        assert_eq!(
+            FRAME_PACING.as_millis(),
+            1_000 / u128::from(DEFAULT_VIDEO_FPS)
+        );
+        assert_eq!(MIN_FRAME_INTERVAL, FRAME_PACING);
+        assert_eq!(DEFAULT_KEYFRAME_INTERVAL_FRAMES, DEFAULT_VIDEO_FPS * 10);
     }
 }

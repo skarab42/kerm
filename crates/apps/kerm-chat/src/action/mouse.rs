@@ -2,22 +2,22 @@
 
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use kerm_chat_api::models::user::PresenceState;
-use kerm_tui::ThemePreset;
-use ratatui::layout::{Position, Rect};
+use kerm_tui::{ThemePreset, hit_list_row};
+use ratatui::layout::Position;
 
 use super::{
     Effect,
     input::maybe_prefetch_older_posts,
     overlays::{
-        cancel_theme_picker, confirm_delete_post, confirm_status_picker, confirm_theme_picker,
-        confirm_workspace_picker, move_status_picker, move_switcher_selection, move_theme_picker,
-        move_workspace_picker,
+        confirm_delete_post, confirm_status_picker, confirm_switcher_selection,
+        confirm_theme_picker, confirm_workspace_picker, move_status_picker,
+        move_switcher_selection, move_theme_picker, move_workspace_picker,
     },
     reactions::{confirm_reaction_picker, move_reaction_picker},
     thread::maybe_prefetch_older_thread_posts,
     workspace::{maybe_emit_read_receipt, open_selected_channel, open_thread_from_summary},
 };
-use crate::state::{AppState, FocusPane, Overlay, Screen, SidebarRow};
+use crate::state::{AppState, FocusPane, Overlay, Screen, SidebarRow, filtered_reactions_for_post};
 
 /// Number of rendered lines scrolled per mouse wheel notch over the message stream.
 const MOUSE_SCROLL_LINES: u16 = 3;
@@ -44,16 +44,11 @@ fn handle_overlay_mouse(state: &mut AppState, kind: MouseEventKind, pos: Positio
     let regions = state.layout.get();
     match kind {
         MouseEventKind::Down(MouseButton::Left) => {
-            if !contains(regions.overlay_modal, pos) || contains(regions.modal_cancel_btn, pos) {
-                if matches!(state.overlay, Overlay::ThemePicker(_)) {
-                    cancel_theme_picker(state);
-                } else {
-                    state.overlay = Overlay::None;
-                    state.sync_composer_focus();
-                }
+            if !regions.overlay_modal.contains(pos) || regions.modal_cancel_btn.contains(pos) {
+                state.dismiss_overlay();
                 return Vec::new();
             }
-            if contains(regions.modal_confirm_btn, pos) {
+            if regions.modal_confirm_btn.contains(pos) {
                 return confirm_delete_post(state);
             }
             match state.overlay {
@@ -92,11 +87,7 @@ fn scroll_overlay(state: &mut AppState, dir: isize) {
         }
         Overlay::Help => {
             let max_scroll = state.layout.get().help_max_scroll;
-            if dir < 0 {
-                state.help_scroll = state.help_scroll.saturating_sub(3);
-            } else {
-                state.help_scroll = state.help_scroll.saturating_add(3).min(max_scroll);
-            }
+            state.help_scroll = kerm_tui::scroll_help_modal(state.help_scroll, max_scroll, dir < 0);
         }
         Overlay::DeleteConfirm(_) | Overlay::None => {}
     }
@@ -104,10 +95,14 @@ fn scroll_overlay(state: &mut AppState, dir: isize) {
 
 fn handle_reaction_picker_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
     let regions = state.layout.get();
-    if !contains(regions.reaction_list, pos) {
+    let Overlay::ReactionPicker(rp) = &state.overlay else {
         return Vec::new();
-    }
-    let idx = regions.reaction_offset + usize::from(pos.y.saturating_sub(regions.reaction_list.y));
+    };
+    let active = state.my_reaction_names(rp.post_id);
+    let len = filtered_reactions_for_post(&rp.query, &active, &state.custom_emojis).len();
+    let Some(idx) = hit_list_row(regions.reaction_list, regions.reaction_offset, len, pos) else {
+        return Vec::new();
+    };
     if let Overlay::ReactionPicker(rp) = &mut state.overlay {
         rp.selected = idx;
         return confirm_reaction_picker(state);
@@ -117,17 +112,16 @@ fn handle_reaction_picker_click(state: &mut AppState, pos: Position) -> Vec<Effe
 
 fn handle_workspace_picker_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
     let regions = state.layout.get();
-    if !contains(regions.workspace_list, pos) {
+    let Some(idx) = hit_list_row(
+        regions.workspace_list,
+        regions.workspace_offset,
+        state.servers.len(),
+        pos,
+    ) else {
         return Vec::new();
-    }
-    let idx =
-        regions.workspace_offset + usize::from(pos.y.saturating_sub(regions.workspace_list.y));
-    if idx >= state.servers.len() {
-        return Vec::new();
-    }
-    if let Overlay::WorkspacePicker(mut picker) = state.overlay {
+    };
+    if let Overlay::WorkspacePicker(picker) = &mut state.overlay {
         picker.selected = idx;
-        state.overlay = Overlay::WorkspacePicker(picker);
         return confirm_workspace_picker(state);
     }
     Vec::new()
@@ -135,16 +129,11 @@ fn handle_workspace_picker_click(state: &mut AppState, pos: Position) -> Vec<Eff
 
 fn handle_status_picker_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
     let regions = state.layout.get();
-    if !contains(regions.status_list, pos) {
+    let Some(idx) = hit_list_row(regions.status_list, 0, PresenceState::STANDARD.len(), pos) else {
         return Vec::new();
-    }
-    let idx = usize::from(pos.y.saturating_sub(regions.status_list.y));
-    if idx >= PresenceState::STANDARD.len() {
-        return Vec::new();
-    }
-    if let Overlay::StatusPicker(mut picker) = state.overlay {
+    };
+    if let Overlay::StatusPicker(picker) = &mut state.overlay {
         picker.selected = idx;
-        state.overlay = Overlay::StatusPicker(picker);
         return confirm_status_picker(state);
     }
     Vec::new()
@@ -152,16 +141,11 @@ fn handle_status_picker_click(state: &mut AppState, pos: Position) -> Vec<Effect
 
 fn handle_theme_picker_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
     let regions = state.layout.get();
-    if !contains(regions.theme_list, pos) {
+    let Some(idx) = hit_list_row(regions.theme_list, 0, ThemePreset::ALL.len(), pos) else {
         return Vec::new();
-    }
-    let idx = usize::from(pos.y.saturating_sub(regions.theme_list.y));
-    if idx >= ThemePreset::ALL.len() {
-        return Vec::new();
-    }
-    if let Overlay::ThemePicker(mut picker) = state.overlay {
+    };
+    if let Overlay::ThemePicker(picker) = &mut state.overlay {
         picker.selected = idx;
-        state.overlay = Overlay::ThemePicker(picker);
         return confirm_theme_picker(state);
     }
     Vec::new()
@@ -169,57 +153,43 @@ fn handle_theme_picker_click(state: &mut AppState, pos: Position) -> Vec<Effect>
 
 fn handle_switcher_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
     let regions = state.layout.get();
-    if !contains(regions.switcher_list, pos) {
+    let Overlay::QuickSwitcher(sw) = &state.overlay else {
         return Vec::new();
+    };
+    let len = state.filtered_switcher_entries(&sw.query).len();
+    let Some(idx) = hit_list_row(regions.switcher_list, regions.switcher_offset, len, pos) else {
+        return Vec::new();
+    };
+    if let Overlay::QuickSwitcher(sw) = &mut state.overlay {
+        sw.selected = idx;
+        return confirm_switcher_selection(state);
     }
-    let idx = regions.switcher_offset + usize::from(pos.y.saturating_sub(regions.switcher_list.y));
-    let target_id = match &state.overlay {
-        Overlay::QuickSwitcher(sw) => state
-            .filtered_switcher_entries(&sw.query)
-            .get(idx)
-            .map(|entry| entry.channel.id),
-        Overlay::Help
-        | Overlay::ThemePicker(_)
-        | Overlay::StatusPicker(_)
-        | Overlay::WorkspacePicker(_)
-        | Overlay::DeleteConfirm(_)
-        | Overlay::ReactionPicker(_)
-        | Overlay::MediaPreview(_)
-        | Overlay::None => None,
-    };
-    let Some(channel_id) = target_id else {
-        return Vec::new();
-    };
-    state.overlay = Overlay::None;
-    state.select_channel_by_id(channel_id);
-    state.focus = FocusPane::Composer;
-    state.sync_composer_focus();
-    open_selected_channel(state)
+    Vec::new()
 }
 
 fn handle_chat_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
     let regions = state.layout.get();
-    if contains(regions.thread_close_btn, pos) {
+    if regions.thread_close_btn.contains(pos) {
         state.close_thread();
         return Vec::new();
     }
-    if contains(regions.sidebar_list, pos) {
+    if regions.sidebar_list.contains(pos) {
         return handle_sidebar_click(state, pos);
     }
-    if contains(regions.sidebar, pos) {
+    if regions.sidebar.contains(pos) {
         set_focus(state, FocusPane::Sidebar);
-    } else if contains(regions.messages, pos) {
+    } else if regions.messages.contains(pos) {
         set_focus(state, FocusPane::Messages);
-        if contains(regions.messages_stream, pos) {
+        if regions.messages_stream.contains(pos) {
             state.select_post_at_screen_row(pos.y);
         }
-    } else if contains(regions.composer, pos) {
+    } else if regions.composer.contains(pos) {
         set_focus(state, FocusPane::Composer);
-    } else if contains(regions.thread_composer, pos) {
+    } else if regions.thread_composer.contains(pos) {
         set_focus(state, FocusPane::ThreadComposer);
-    } else if contains(regions.thread_area, pos) {
+    } else if regions.thread_area.contains(pos) {
         set_focus(state, FocusPane::ThreadMessages);
-        if contains(regions.thread_stream, pos) {
+        if regions.thread_stream.contains(pos) {
             state.select_thread_post_at_screen_row(pos.y);
         }
     }
@@ -228,24 +198,29 @@ fn handle_chat_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
 
 fn handle_sidebar_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
     let regions = state.layout.get();
-    let row_idx =
-        regions.sidebar_offset + usize::from(pos.y.saturating_sub(regions.sidebar_list.y));
-    match state.sidebar_rows.get(row_idx).cloned() {
-        Some(SidebarRow::Header(header)) => {
-            set_focus(state, FocusPane::Sidebar);
-            let saved = state.toggle_sidebar_section(&header.id);
-            return vec![Effect::SaveCollapsedSections(saved)];
+    if let Some(row_idx) = hit_list_row(
+        regions.sidebar_list,
+        regions.sidebar_offset,
+        state.sidebar_rows.len(),
+        pos,
+    ) {
+        match state.sidebar_rows.get(row_idx).cloned() {
+            Some(SidebarRow::Header(header)) => {
+                set_focus(state, FocusPane::Sidebar);
+                let saved = state.toggle_sidebar_section(&header.id);
+                return vec![Effect::SaveCollapsedSections(saved)];
+            }
+            Some(SidebarRow::Channel(entry)) => {
+                state.select_channel_by_id(entry.channel.id);
+                set_focus(state, FocusPane::Composer);
+                return open_selected_channel(state);
+            }
+            Some(SidebarRow::Thread(summary)) => {
+                state.selected_row = row_idx;
+                return open_thread_from_summary(state, &summary);
+            }
+            Some(SidebarRow::Spacer) | None => {}
         }
-        Some(SidebarRow::Channel(entry)) => {
-            state.select_channel_by_id(entry.channel.id);
-            set_focus(state, FocusPane::Composer);
-            return open_selected_channel(state);
-        }
-        Some(SidebarRow::Thread(summary)) => {
-            state.selected_row = row_idx;
-            return open_thread_from_summary(state, &summary);
-        }
-        _ => {}
     }
     set_focus(state, FocusPane::Sidebar);
     Vec::new()
@@ -253,22 +228,15 @@ fn handle_sidebar_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
 
 fn handle_chat_scroll(state: &mut AppState, pos: Position, scroll_up: bool) -> Vec<Effect> {
     let regions = state.layout.get();
-    if contains(regions.messages, pos) {
-        let max_scroll = state.last_max_scroll.get();
+    if regions.messages.contains(pos) {
         if scroll_up {
-            state.scroll_from_bottom = state
-                .scroll_from_bottom
-                .saturating_add(MOUSE_SCROLL_LINES)
-                .min(max_scroll);
+            state.stream.scroll_up(MOUSE_SCROLL_LINES);
             return maybe_prefetch_older_posts(state);
         }
-        state.scroll_from_bottom = state
-            .scroll_from_bottom
-            .min(max_scroll)
-            .saturating_sub(MOUSE_SCROLL_LINES);
+        state.stream.scroll_down(MOUSE_SCROLL_LINES);
         return maybe_emit_read_receipt(state);
     }
-    if contains(regions.thread_stream, pos) {
+    if regions.thread_stream.contains(pos) {
         if scroll_up {
             state.scroll_thread_up(MOUSE_SCROLL_LINES);
             return maybe_prefetch_older_thread_posts(state);
@@ -276,7 +244,7 @@ fn handle_chat_scroll(state: &mut AppState, pos: Position, scroll_up: bool) -> V
         state.scroll_thread_down(MOUSE_SCROLL_LINES);
         return Vec::new();
     }
-    if contains(regions.sidebar, pos) {
+    if regions.sidebar.contains(pos) {
         state.move_sidebar(if scroll_up { -1 } else { 1 });
     }
     Vec::new()
@@ -285,13 +253,4 @@ fn handle_chat_scroll(state: &mut AppState, pos: Position, scroll_up: bool) -> V
 fn set_focus(state: &mut AppState, pane: FocusPane) {
     state.focus = pane;
     state.sync_composer_focus();
-}
-
-const fn contains(rect: Rect, pos: Position) -> bool {
-    rect.width > 0
-        && rect.height > 0
-        && pos.x >= rect.x
-        && pos.x < rect.x.saturating_add(rect.width)
-        && pos.y >= rect.y
-        && pos.y < rect.y.saturating_add(rect.height)
 }

@@ -2,52 +2,82 @@
 
 use std::time::Duration;
 
-use kerm_meet_media::{VoiceCommand, VoiceEvent, VoiceSessionConfig, run_voice_session};
-use kerm_meet_rt::{MeetCommand, MeetEvent, MeetSessionConfig, run_session};
+use kerm_meet_media::{VoiceCommand, VoiceSessionConfig, run_voice_session};
+use kerm_meet_rt::{MeetCommand, MeetSessionConfig, run_session};
 use tokio::{sync::mpsc, task::JoinHandle};
 
 use crate::action::Action;
 
 const GRACEFUL_DISCONNECT_TIMEOUT: Duration = Duration::from_millis(500);
+const EVENT_CHANNEL_CAPACITY: usize = 64;
+const COMMAND_CHANNEL_CAPACITY: usize = 32;
 
-pub(super) struct SessionHandle {
-    session: JoinHandle<()>,
+pub(super) struct ManagedHandle<C> {
+    pub(super) cmd_tx: mpsc::Sender<C>,
+    task: JoinHandle<()>,
     forwarder: JoinHandle<()>,
-    pub(super) cmd_tx: mpsc::Sender<MeetCommand>,
 }
 
-pub(super) struct VoiceHandle {
-    session: JoinHandle<()>,
-    forwarder: JoinHandle<()>,
-    pub(super) cmd_tx: mpsc::Sender<VoiceCommand>,
+impl<C: Send + 'static> ManagedHandle<C> {
+    pub(super) fn spawn<E, Fut, F, Map>(ui_tx: mpsc::Sender<Action>, run: F, map_event: Map) -> Self
+    where
+        E: Send + 'static,
+        Fut: Future<Output = ()> + Send + 'static,
+        F: FnOnce(mpsc::Sender<E>, mpsc::Receiver<C>) -> Fut,
+        Map: Fn(E) -> Action + Send + 'static,
+    {
+        let (ev_tx, mut ev_rx) = mpsc::channel::<E>(EVENT_CHANNEL_CAPACITY);
+        let (cmd_tx, cmd_rx) = mpsc::channel::<C>(COMMAND_CHANNEL_CAPACITY);
+        let task = tokio::spawn(run(ev_tx, cmd_rx));
+
+        let forwarder = tokio::spawn(async move {
+            while let Some(event) = ev_rx.recv().await {
+                if ui_tx.send(map_event(event)).await.is_err() {
+                    break;
+                }
+            }
+        });
+
+        Self {
+            cmd_tx,
+            task,
+            forwarder,
+        }
+    }
+
+    pub(super) async fn shutdown_gracefully(self, stop_cmd: C, label: &'static str) {
+        let Self {
+            cmd_tx,
+            mut task,
+            forwarder,
+        } = self;
+        if let Err(err) = cmd_tx.try_send(stop_cmd) {
+            tracing::debug!(error = %err, session = label, "failed to enqueue graceful shutdown");
+        }
+        drop(cmd_tx);
+        if tokio::time::timeout(GRACEFUL_DISCONNECT_TIMEOUT, &mut task)
+            .await
+            .is_err()
+        {
+            task.abort();
+        }
+        forwarder.abort();
+    }
 }
+
+pub(super) type SessionHandle = ManagedHandle<MeetCommand>;
+pub(super) type VoiceHandle = ManagedHandle<VoiceCommand>;
 
 pub(super) fn spawn_session_handle(
     session_cfg: MeetSessionConfig,
     generation: u64,
     ui_tx: mpsc::Sender<Action>,
 ) -> SessionHandle {
-    let (ev_tx, mut ev_rx) = mpsc::channel::<MeetEvent>(64);
-    let (cmd_tx, cmd_rx) = mpsc::channel::<MeetCommand>(32);
-    let session = tokio::spawn(run_session(session_cfg, ev_tx, cmd_rx));
-
-    let forwarder = tokio::spawn(async move {
-        while let Some(event) = ev_rx.recv().await {
-            if ui_tx
-                .send(Action::Meet { generation, event })
-                .await
-                .is_err()
-            {
-                break;
-            }
-        }
-    });
-
-    SessionHandle {
-        session,
-        forwarder,
-        cmd_tx,
-    }
+    ManagedHandle::spawn(
+        ui_tx,
+        move |ev_tx, cmd_rx| run_session(session_cfg, ev_tx, cmd_rx),
+        move |event| Action::Meet { generation, event },
+    )
 }
 
 pub(super) fn spawn_voice_handle(
@@ -55,63 +85,21 @@ pub(super) fn spawn_voice_handle(
     generation: u64,
     ui_tx: mpsc::Sender<Action>,
 ) -> VoiceHandle {
-    let (ev_tx, mut ev_rx) = mpsc::channel::<VoiceEvent>(64);
-    let (cmd_tx, cmd_rx) = mpsc::channel::<VoiceCommand>(32);
-    let session = tokio::spawn(run_voice_session(voice_cfg, ev_tx, cmd_rx));
-
-    let forwarder = tokio::spawn(async move {
-        while let Some(event) = ev_rx.recv().await {
-            if ui_tx
-                .send(Action::Voice { generation, event })
-                .await
-                .is_err()
-            {
-                break;
-            }
-        }
-    });
-
-    VoiceHandle {
-        session,
-        forwarder,
-        cmd_tx,
-    }
+    ManagedHandle::spawn(
+        ui_tx,
+        move |ev_tx, cmd_rx| run_voice_session(voice_cfg, ev_tx, cmd_rx),
+        move |event| Action::Voice { generation, event },
+    )
 }
 
 pub(super) async fn disconnect_gracefully(handle: SessionHandle) {
-    let SessionHandle {
-        mut session,
-        forwarder,
-        cmd_tx,
-    } = handle;
-    if let Err(err) = cmd_tx.try_send(MeetCommand::Disconnect) {
-        tracing::debug!(error = %err, "failed to enqueue graceful Meet disconnect");
-    }
-    drop(cmd_tx);
-    if tokio::time::timeout(GRACEFUL_DISCONNECT_TIMEOUT, &mut session)
-        .await
-        .is_err()
-    {
-        session.abort();
-    }
-    forwarder.abort();
+    handle
+        .shutdown_gracefully(MeetCommand::Disconnect, "meet session")
+        .await;
 }
 
 pub(super) async fn stop_voice_gracefully(handle: VoiceHandle) {
-    let VoiceHandle {
-        mut session,
-        forwarder,
-        cmd_tx,
-    } = handle;
-    if let Err(err) = cmd_tx.try_send(VoiceCommand::Stop) {
-        tracing::debug!(error = %err, "failed to enqueue graceful voice stop");
-    }
-    drop(cmd_tx);
-    if tokio::time::timeout(GRACEFUL_DISCONNECT_TIMEOUT, &mut session)
-        .await
-        .is_err()
-    {
-        session.abort();
-    }
-    forwarder.abort();
+    handle
+        .shutdown_gracefully(VoiceCommand::Stop, "voice engine")
+        .await;
 }

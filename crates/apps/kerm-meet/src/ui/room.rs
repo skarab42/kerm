@@ -2,9 +2,10 @@
 
 use kerm_meet_media::{AudioDeviceStatus, VoiceState};
 use kerm_tui::{
-    BannerKind, CompletionVisibility, SlashCompletion, format_hhmm, render_app_shell,
-    render_banner_toast, render_completion_strip, render_ghost_text, render_horizontal_divider,
-    render_open_composer, sanitize_multiline_text, sanitize_terminal_text, truncate_to_width,
+    BannerKind, CompletionVisibility, SlashCompletion, composer_height, format_hhmm,
+    render_app_shell, render_banner_toast, render_completion_slot, render_ghost_text,
+    render_horizontal_divider, render_open_composer, sanitize_multiline_text,
+    sanitize_terminal_text, truncate_to_width,
 };
 use ratatui::{
     Frame,
@@ -15,7 +16,7 @@ use ratatui::{
 };
 use rust_i18n::t;
 
-use crate::state::{AppState, Overlay, RoomFocus};
+use crate::state::{AppState, Overlay};
 
 /// Maximum gap (5 minutes) for grouping consecutive messages from the same sender.
 const AUTHOR_GROUP_WINDOW_MS: i64 = 5 * 60 * 1000;
@@ -43,9 +44,8 @@ struct WorkspaceAreas {
 }
 
 fn render_workspace(frame: &mut Frame<'_>, area: Rect, state: &mut AppState) {
-    let composer_lines = u16::try_from(state.composer.lines().len().clamp(1, 4)).unwrap_or(1);
-    let composer_height = composer_lines.saturating_add(2);
-    let active_video = state.active_video_endpoint();
+    let composer_height = composer_height(&state.composer);
+    let active_video = state.active_video_source();
 
     let areas = split_workspace(area, composer_height, active_video.is_some());
 
@@ -54,8 +54,8 @@ fn render_workspace(frame: &mut Frame<'_>, area: Rect, state: &mut AppState) {
     regions.composer = areas.composer;
     state.layout.set(regions);
 
-    if let (Some(ep), Some((stage_area, div_area))) = (active_video.as_deref(), areas.video) {
-        super::room_video::render(frame, stage_area, state, ep);
+    if let (Some(source), Some((stage_area, div_area))) = (active_video.as_ref(), areas.video) {
+        super::room_video::render(frame, stage_area, state, source);
         render_horizontal_divider(frame, div_area, &state.theme, false);
     }
     render_chat_stream(frame, areas.chat, state);
@@ -65,7 +65,7 @@ fn render_workspace(frame: &mut Frame<'_>, area: Rect, state: &mut AppState) {
         frame,
         areas.comp_div,
         &state.theme,
-        state.room_focus == RoomFocus::Chat,
+        state.is_composer_focused(),
     );
     render_composer(frame, areas.composer, state);
 }
@@ -165,12 +165,11 @@ fn format_jingle_info(state: &AppState) -> String {
         (_, Some(AudioDeviceStatus::Unavailable { .. })) => {
             t!("room.stage_unavailable").into_owned()
         }
-        (VoiceState::Connected { relayed }, Some(AudioDeviceStatus::ListenOnly { .. })) => {
-            if *relayed {
-                format!("{} (TURN)", t!("room.stage_listen_only"))
-            } else {
-                t!("room.stage_listen_only").into_owned()
-            }
+        (VoiceState::Connected { relayed: true }, Some(AudioDeviceStatus::ListenOnly { .. })) => {
+            t!("room.stage_listen_only_relayed").into_owned()
+        }
+        (VoiceState::Connected { relayed: false }, Some(AudioDeviceStatus::ListenOnly { .. })) => {
+            t!("room.stage_listen_only").into_owned()
         }
         (VoiceState::Connected { relayed: true }, _) => t!("room.stage_live_relayed").into_owned(),
         (VoiceState::Connected { relayed: false }, _) => t!("room.stage_live").into_owned(),
@@ -194,8 +193,7 @@ fn render_chat_stream(frame: &mut Frame<'_>, area: Rect, state: &mut AppState) {
         let mut regions = state.layout.get();
         regions.chat_max_scroll = 0;
         state.layout.set(regions);
-        state.chat_scroll_offset = 0;
-        state.unread_below = 0;
+        state.scroll_chat_to_bottom();
 
         let empty = Paragraph::new(vec![
             Line::raw(""),
@@ -217,10 +215,7 @@ fn render_chat_stream(frame: &mut Frame<'_>, area: Rect, state: &mut AppState) {
     regions.chat_max_scroll = max_scroll;
     state.layout.set(regions);
 
-    state.chat_scroll_offset = state.chat_scroll_offset.min(max_scroll);
-    if state.chat_scroll_offset == 0 {
-        state.unread_below = 0;
-    }
+    state.clamp_chat_scroll(max_scroll);
 
     let scroll_y = max_scroll.saturating_sub(state.chat_scroll_offset);
     frame.render_widget(para.scroll((scroll_y, 0)), area);
@@ -271,14 +266,13 @@ fn render_transient_overlays(
     state: &AppState,
 ) {
     let completions = active_completions(state);
-    let overlay_bottom = if completions.is_empty() {
-        slot_area.y.saturating_add(slot_area.height)
-    } else {
-        let strip_area = Rect::new(slot_area.x, slot_area.y, slot_area.width, 1);
-        let current = state.composer.lines().first().map_or("", String::as_str);
-        render_completion_strip(frame, strip_area, current, &completions, &state.theme);
-        strip_area.y
-    };
+    let overlay_bottom = render_completion_slot(
+        frame,
+        slot_area,
+        &state.composer,
+        &completions,
+        &state.theme,
+    );
 
     if let Some(banner) = &state.banner
         && state.overlay == Overlay::None
@@ -295,10 +289,7 @@ fn render_transient_overlays(
 }
 
 fn active_completions(state: &AppState) -> Vec<SlashCompletion> {
-    if state.room_focus == RoomFocus::Chat
-        && state.overlay == Overlay::None
-        && state.completion_visibility == CompletionVisibility::Visible
-    {
+    if state.is_composer_focused() && state.completion_visibility == CompletionVisibility::Visible {
         state.slash_completions()
     } else {
         Vec::new()
@@ -306,8 +297,13 @@ fn active_completions(state: &AppState) -> Vec<SlashCompletion> {
 }
 
 fn render_composer(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let focused = state.room_focus == RoomFocus::Chat && state.overlay == Overlay::None;
-    let textarea_area = render_open_composer(frame, area, focused, &state.composer, &state.theme);
+    let textarea_area = render_open_composer(
+        frame,
+        area,
+        state.is_composer_focused(),
+        &state.composer,
+        &state.theme,
+    );
     let completions = active_completions(state);
     render_ghost_text(
         frame,

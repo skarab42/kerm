@@ -9,9 +9,10 @@ use tracing::{error, info};
 use uuid::Uuid;
 
 use super::{LoadError, log_and_format_error};
-use crate::attachments::{AttachmentSource, MAX_ATTACHMENT_BYTES, PendingAttachment};
+use crate::attachments::{AttachmentSource, PendingAttachment, validate_attachment_size};
 
 /// Bundled parameters for [`send_post_with_attachments`].
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) struct SendAttachmentsParams {
     pub(crate) generation: u64,
     pub(crate) subdomain: Subdomain,
@@ -87,12 +88,10 @@ async fn upload_one(
             read_bounded_local_file(&path, &attachment.filename).await?
         }
     };
-    if bytes.is_empty() || bytes.len() as u64 > MAX_ATTACHMENT_BYTES {
-        return Err(LoadError {
-            is_unauthorized: false,
-            message: t!("attach.too_large").into_owned(),
-        });
-    }
+    validate_attachment_size(bytes.len() as u64).map_err(|message| LoadError {
+        is_unauthorized: false,
+        message,
+    })?;
     let resp = api
         .upload_file(subdomain, channel_id, &attachment.filename, bytes)
         .await
@@ -118,12 +117,10 @@ async fn read_bounded_local_file(
             message: t!("attach.upload_failed", name = filename).into_owned(),
         }
     })?;
-    if meta.len() == 0 || meta.len() > MAX_ATTACHMENT_BYTES {
-        return Err(LoadError {
-            is_unauthorized: false,
-            message: t!("attach.too_large").into_owned(),
-        });
-    }
+    validate_attachment_size(meta.len()).map_err(|message| LoadError {
+        is_unauthorized: false,
+        message,
+    })?;
     tokio::fs::read(path).await.map_err(|err| {
         error!(path = %path.display(), error = %err, "failed to read local attachment");
         LoadError {
@@ -131,4 +128,59 @@ async fn read_bounded_local_file(
             message: t!("attach.upload_failed", name = filename).into_owned(),
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use kerm_chat_api::{BearerToken, ChatClient, HostResolver, Subdomain, Url};
+    use rust_i18n::t;
+    use uuid::Uuid;
+
+    use super::{read_bounded_local_file, upload_one};
+    use crate::attachments::PendingAttachment;
+
+    #[tokio::test]
+    async fn read_bounded_local_file_rejects_empty_file_with_empty_file_message() {
+        let file_path = std::env::temp_dir().join(format!(
+            "kerm-chat-loader-empty-test-{}.txt",
+            std::process::id()
+        ));
+        assert!(std::fs::write(&file_path, b"").is_ok());
+
+        let result = read_bounded_local_file(&file_path, "empty.txt").await;
+        assert!(std::fs::remove_file(&file_path).is_ok());
+
+        let err = result.err();
+        assert_eq!(
+            err.as_ref().map(|e| e.message.as_str()),
+            Some(t!("attach.empty_file").as_ref())
+        );
+        assert_ne!(
+            err.as_ref().map(|e| e.message.as_str()),
+            Some(t!("attach.too_large").as_ref())
+        );
+    }
+
+    #[tokio::test]
+    async fn upload_one_rejects_empty_bytes_with_empty_file_message()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let url = Url::parse("http://127.0.0.1:9")?;
+        let token = BearerToken::parse("ik_files_test_token")?;
+        let api =
+            ChatClient::with_resolver(&token, HostResolver::with_overrides(url.clone(), url))?;
+        let sub = Subdomain::parse("acme")?;
+        let empty = PendingAttachment::from_bytes("empty.png".to_owned(), Vec::new());
+
+        let result = upload_one(&api, &sub, Uuid::from_u128(1), empty).await;
+        let err = result.err();
+        assert_eq!(
+            err.as_ref().map(|e| e.message.as_str()),
+            Some(t!("attach.empty_file").as_ref())
+        );
+        assert_ne!(
+            err.as_ref().map(|e| e.message.as_str()),
+            Some(t!("attach.too_large").as_ref())
+        );
+        Ok(())
+    }
 }

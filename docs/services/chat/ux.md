@@ -102,6 +102,7 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
 | Messages | `Esc` | Dismiss active banner or clear message selection |
 | Composer | `Enter` | Send message, save active edit, or execute `/command` |
 | Composer | `Ctrl+E` | Edit your latest message in the active channel |
+| Composer | `Ctrl+U` | Clear composer input and reset history navigation |
 | Composer | `Ctrl+V` / Drag & Drop | Paste an image from the OS clipboard or drop a local file to queue an attachment (`Esc` removes, `Enter` uploads & sends) |
 | Composer | `Shift+Enter` / `Alt+Enter` / `Ctrl+J` | Insert newline (`Ctrl+J` universal fallback) |
 | Composer | `Alt+Backspace` (`Option+Backspace`) / `Ctrl+Backspace` | Delete previous word (`Alt+Delete` / `Ctrl+Delete` deletes next word) |

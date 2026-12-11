@@ -1,112 +1,140 @@
 //! Single-source-of-truth slash command registry and fuzzy autocomplete for `kerm-meet`.
 
 use kerm_tui::{
-    CommandDef, SlashCompletion, ThemePreset, complete_command_names, complete_from_list,
+    CommandDef, SlashCompletion, complete_from_list, complete_theme_arg, dispatch_slash_completion,
 };
 
-/// Declarative specification of a `kerm-meet` slash command (used by `/help` and autocomplete).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct CommandSpec {
-    /// Primary slash-command name without leading `/`.
-    pub(crate) name: &'static str,
-    /// Usage signature rendered in the `/help` modal.
-    pub(crate) usage: &'static str,
-    /// Whether `Tab` completion appends a trailing space for arguments.
-    pub(crate) takes_arg: bool,
-    /// Localization key for the command description in `help.*`.
-    pub(crate) help_key: &'static str,
-}
-
 /// Canonical registry of all `kerm-meet` slash commands in display order.
-pub(crate) const COMMAND_SPECS: &[CommandSpec] = &[
-    CommandSpec {
+pub(crate) const COMMAND_SPECS: &[CommandDef] = &[
+    CommandDef {
         name: "audio",
+        aliases: &[],
         usage: "/audio",
         takes_arg: false,
-        help_key: "help.cmd_audio",
+        description_key: "help.cmd_audio",
     },
-    CommandSpec {
+    CommandDef {
         name: "camera",
+        aliases: &[],
         usage: "/camera",
         takes_arg: false,
-        help_key: "help.cmd_camera",
+        description_key: "help.cmd_camera",
     },
-    CommandSpec {
+    CommandDef {
         name: "cam",
+        aliases: &[],
         usage: "/cam [on|off]",
         takes_arg: true,
-        help_key: "help.cmd_cam",
+        description_key: "help.cmd_cam",
     },
-    CommandSpec {
+    CommandDef {
         name: "video",
+        aliases: &[],
         usage: "/video [on|off]",
         takes_arg: true,
-        help_key: "help.cmd_video",
+        description_key: "help.cmd_video",
     },
-    CommandSpec {
+    CommandDef {
         name: "theme",
+        aliases: &[],
         usage: "/theme [name]",
         takes_arg: true,
-        help_key: "help.cmd_theme",
+        description_key: "help.cmd_theme",
     },
-    CommandSpec {
+    CommandDef {
         name: "leave",
+        aliases: &[],
         usage: "/leave",
         takes_arg: false,
-        help_key: "help.cmd_leave",
+        description_key: "help.cmd_leave",
     },
-    CommandSpec {
+    CommandDef {
         name: "help",
+        aliases: &["?"],
         usage: "/help · /?",
         takes_arg: false,
-        help_key: "help.cmd_help",
+        description_key: "help.cmd_help",
     },
-    CommandSpec {
+    CommandDef {
         name: "quit",
+        aliases: &["q"],
         usage: "/quit · /q",
         takes_arg: false,
-        help_key: "help.cmd_quit",
+        description_key: "help.cmd_quit",
     },
 ];
+
+/// Looks up the usage signature for a canonical command name in [`COMMAND_SPECS`].
+#[must_use]
+pub(crate) fn command_usage(canonical: &str) -> &'static str {
+    COMMAND_SPECS
+        .iter()
+        .find(|spec| spec.name == canonical)
+        .map_or("", |spec| spec.usage)
+}
 
 /// Computes fuzzy inline autocomplete suggestions for a single-line `/...` composer buffer.
 #[must_use]
 pub(crate) fn complete_slash(input: &str) -> Vec<SlashCompletion> {
-    if !input.starts_with('/') || input.starts_with("//") || input.contains('\n') {
-        return Vec::new();
-    }
-
-    match input.find(char::is_whitespace) {
-        None => {
-            let defs: Vec<CommandDef> = COMMAND_SPECS
-                .iter()
-                .map(|spec| CommandDef {
-                    name: spec.name,
-                    takes_arg: spec.takes_arg,
-                })
-                .collect();
-            complete_command_names(input, &defs)
+    dispatch_slash_completion(input, COMMAND_SPECS, |cmd, arg| {
+        if arg.contains(char::is_whitespace) {
+            return Vec::new();
         }
-        Some(idx) => {
-            let cmd = input[..idx].to_ascii_lowercase();
-            let arg = input[idx..].trim_start();
-            if arg.contains(char::is_whitespace) {
-                return Vec::new();
+        match cmd {
+            "/theme" => complete_theme_arg(arg),
+            "/cam" => {
+                complete_from_list(["on", "off"].into_iter(), arg, "", |v| format!("/cam {v}"))
             }
-            match cmd.as_str() {
-                "/theme" => {
-                    complete_from_list(ThemePreset::ALL.iter().map(|p| p.as_str()), arg, "", |v| {
-                        format!("/theme {v}")
-                    })
-                }
-                "/cam" => {
-                    complete_from_list(["on", "off"].into_iter(), arg, "", |v| format!("/cam {v}"))
-                }
-                "/video" => complete_from_list(["on", "off"].into_iter(), arg, "", |v| {
-                    format!("/video {v}")
-                }),
-                _ => Vec::new(),
+            "/video" => complete_from_list(["on", "off"].into_iter(), arg, "", |v| {
+                format!("/video {v}")
+            }),
+            _ => Vec::new(),
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use kerm_tui::{SlashInput, parse_slash_input};
+
+    use super::{COMMAND_SPECS, complete_slash};
+
+    #[test]
+    fn every_registered_command_is_parseable_and_completable() {
+        for spec in COMMAND_SPECS {
+            let slash = format!("/{}", spec.name);
+            assert_eq!(
+                parse_slash_input(&slash, COMMAND_SPECS),
+                SlashInput::Command {
+                    canonical: spec.name,
+                    args: "",
+                },
+                "command {slash} failed to parse"
+            );
+            assert_eq!(
+                parse_slash_input(&slash.to_ascii_uppercase(), COMMAND_SPECS),
+                SlashInput::Command {
+                    canonical: spec.name,
+                    args: "",
+                },
+                "uppercase command {slash} failed to parse"
+            );
+            for alias in spec.aliases {
+                assert_eq!(
+                    parse_slash_input(&format!("/{alias}"), COMMAND_SPECS),
+                    SlashInput::Command {
+                        canonical: spec.name,
+                        args: "",
+                    },
+                    "alias /{alias} failed to parse"
+                );
             }
+
+            let completions = complete_slash(&slash);
+            assert!(
+                completions.iter().any(|item| item.label == slash),
+                "command {slash} missing from autocomplete"
+            );
         }
     }
 }
