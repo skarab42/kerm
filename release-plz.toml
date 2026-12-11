@@ -1,5 +1,6 @@
 [workspace]
 # Internal workspace crates are distributed as GitHub release binaries, not published to crates.io.
+git_only = true
 publish = false
 release = false
 git_tag_enable = false
