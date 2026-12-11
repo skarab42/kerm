@@ -58,6 +58,13 @@ pub(crate) const COMMAND_SPECS: &[CommandDef] = &[
         description_key: "help_modal.cmd_theme",
     },
     CommandDef {
+        name: "mouse",
+        aliases: &[],
+        usage: "/mouse [on|off]",
+        takes_arg: true,
+        description_key: "help_modal.cmd_mouse",
+    },
+    CommandDef {
         name: "clear",
         aliases: &[],
         usage: "/clear",
@@ -109,6 +116,8 @@ pub(crate) enum SlashCommand {
     Workspace(Option<String>),
     /// `/theme [preset]` — open the live-preview theme picker or switch directly.
     Theme(Option<String>),
+    /// `/mouse [on|off]` — toggle or set terminal mouse capture.
+    Mouse(Option<String>),
     /// `/status [state]` — open the status picker or set presence directly.
     Status(Option<String>),
     /// `/clear` — clear the local message view for the active channel.
@@ -136,6 +145,7 @@ pub(crate) fn parse_input(raw: &str) -> ParsedInput {
                 "attach" => SlashCommand::Attach(opt_arg),
                 "ws" => SlashCommand::Workspace(opt_arg),
                 "theme" => SlashCommand::Theme(opt_arg),
+                "mouse" => SlashCommand::Mouse(opt_arg),
                 "status" => SlashCommand::Status(opt_arg),
                 "clear" => SlashCommand::Clear,
                 "help" => SlashCommand::Help,

@@ -27,6 +27,9 @@ pub(crate) fn complete_slash(input: &str, ctx: &CompletionContext<'_>) -> Vec<Sl
 fn complete_command_arg(cmd: &str, arg: &str, ctx: &CompletionContext<'_>) -> Vec<SlashCompletion> {
     match cmd {
         "/theme" => complete_theme_arg(arg),
+        "/mouse" => complete_from_list(["on", "off"].into_iter(), arg, "", |v| {
+            format!("/mouse {v}")
+        }),
         "/status" => complete_from_list(
             PresenceState::STANDARD
                 .iter()

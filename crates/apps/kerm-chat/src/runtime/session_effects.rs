@@ -2,7 +2,7 @@
 
 use kerm_chat_api::{BearerToken, ChatClient, Subdomain};
 use kerm_chat_rt::{PusherConfig, RealtimeCommand, WorkspaceSubscription, run_session};
-use kerm_tui::ThemePreset;
+use kerm_tui::{TerminalSession, ThemePreset};
 use rust_i18n::t;
 use tokio::sync::mpsc;
 use tracing::{info, warn};
@@ -120,6 +120,22 @@ pub(super) fn handle_save_theme(ctx: &mut RuntimeContext, preset: ThemePreset) {
     ctx.user_config.ui.theme = preset;
     if let Err(err) = ctx.store.save_config(&ctx.user_config) {
         warn!(error = %err, "failed to persist theme change to config.toml");
+    }
+}
+
+pub(super) fn handle_set_mouse_capture(
+    session: Option<&mut TerminalSession>,
+    ctx: &mut RuntimeContext,
+    enabled: bool,
+) {
+    if let Some(session) = session
+        && let Err(err) = session.set_mouse_capture(enabled)
+    {
+        warn!(enabled, error = %err, "failed to toggle terminal mouse capture");
+    }
+    ctx.user_config.ui.mouse_capture = enabled;
+    if let Err(err) = ctx.store.save_config(&ctx.user_config) {
+        warn!(error = %err, "failed to persist mouse capture setting to config.toml");
     }
 }
 

@@ -156,11 +156,10 @@ fn render_help_modal(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
 
 fn help_keybinding_rows() -> Vec<(String, String)> {
     [
-        ("Ctrl+K", t!("help_modal.key_switcher")),
+        ("Ctrl+K · Alt+↑/↓", t!("help_modal.key_switcher")),
         ("Tab · h/l", t!("help_modal.key_focus")),
-        ("Alt+↑ / Alt+↓", t!("help_modal.key_channels")),
         ("Shift+↵ / Ctrl+J", t!("help_modal.key_newline")),
-        ("↵/t · e/d/r/g", t!("help_modal.key_messages")),
+        ("↵/t · e/d/r/y/g", t!("help_modal.key_messages")),
         ("Esc / Ctrl+C", t!("help_modal.key_esc")),
     ]
     .into_iter()

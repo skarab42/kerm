@@ -3720,3 +3720,128 @@ fn around_jump_missing_target_shows_deleted_toast() -> Result<(), Box<dyn std::e
     assert_eq!(state.stream.selected_post_id, None);
     Ok(())
 }
+
+fn make_copy_test_post(
+    id: u128,
+    channel_id: Uuid,
+    message: &str,
+    attachment_title: Option<&str>,
+) -> Result<kerm_chat_api::models::post::Post, serde_json::Error> {
+    let mut val = serde_json::json!({
+        "id": Uuid::from_u128(id),
+        "channel_id": channel_id,
+        "user_id": Uuid::from_u128(20),
+        "message": message,
+        "create_at": 1_700_000_000_000_u64 + u64::try_from(id).unwrap_or(0),
+    });
+    if let Some(title) = attachment_title {
+        val["props"] = serde_json::json!({
+            "attachments": [{ "title": title, "text": "Build green" }]
+        });
+    }
+    serde_json::from_value(val)
+}
+
+#[test]
+fn yank_copies_selected_post_in_messages_and_thread_with_attachment_fallback()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let plain = make_copy_test_post(910, gen_id, "Hello 🚀", None)?;
+    let webhook = make_copy_test_post(911, gen_id, "   ", Some("Deploy #42"))?;
+    let empty = make_copy_test_post(912, gen_id, "   ", None)?;
+
+    state.stream.posts = vec![plain.clone(), webhook.clone(), empty.clone()];
+    state.focus = FocusPane::Messages;
+    let press_y = |s: &mut AppState| {
+        reduce(
+            s,
+            Action::Key(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE)),
+        )
+    };
+
+    state.stream.selected_post_id = Some(plain.id);
+    assert_eq!(
+        press_y(&mut state),
+        vec![Effect::Media(MediaEffect::CopyToClipboard(
+            "Hello 🚀".to_owned()
+        ))]
+    );
+
+    state.stream.selected_post_id = Some(webhook.id);
+    let summary = webhook.attachment_summary().unwrap_or_default();
+    assert_ne!(summary, "");
+    assert_eq!(
+        press_y(&mut state),
+        vec![Effect::Media(MediaEffect::CopyToClipboard(summary))]
+    );
+
+    state.stream.selected_post_id = Some(empty.id);
+    assert_eq!(press_y(&mut state), Vec::new());
+    assert_eq!(
+        state.banner.as_ref().map(|b| b.kind),
+        Some(BannerKind::Info)
+    );
+
+    let _ = state.open_thread(gen_id, plain.clone());
+    if let Some(thread) = state.thread.as_deref_mut() {
+        thread.stream.selected_post_id = Some(plain.id);
+    }
+    state.focus = FocusPane::ThreadMessages;
+    assert_eq!(
+        press_y(&mut state),
+        vec![Effect::Media(MediaEffect::CopyToClipboard(
+            "Hello 🚀".to_owned()
+        ))]
+    );
+    Ok(())
+}
+
+#[test]
+fn mouse_command_toggles_sets_autocompletes_and_rejects_invalid_args()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ..) = seeded_chat_state()?;
+    state.focus = FocusPane::Composer;
+    assert!(state.mouse_capture.is_enabled());
+
+    let fx_toggle_off = type_and_enter(&mut state, "/mouse");
+    assert!(!state.mouse_capture.is_enabled());
+    assert!(fx_toggle_off.contains(&Effect::Session(SessionEffect::SetMouseCapture(false))));
+    assert_eq!(
+        state.banner.as_ref().map(|b| b.kind),
+        Some(BannerKind::Info)
+    );
+
+    let fx_toggle_on = type_and_enter(&mut state, "/mouse");
+    assert!(state.mouse_capture.is_enabled());
+    assert!(fx_toggle_on.contains(&Effect::Session(SessionEffect::SetMouseCapture(true))));
+
+    let fx_off = type_and_enter(&mut state, "/mouse off");
+    assert!(!state.mouse_capture.is_enabled());
+    assert!(fx_off.contains(&Effect::Session(SessionEffect::SetMouseCapture(false))));
+
+    let fx_on = type_and_enter(&mut state, "/mouse ON");
+    assert!(state.mouse_capture.is_enabled());
+    assert!(fx_on.contains(&Effect::Session(SessionEffect::SetMouseCapture(true))));
+
+    let fx_bad = type_and_enter(&mut state, "/mouse maybe");
+    assert!(state.mouse_capture.is_enabled());
+    assert!(
+        !fx_bad
+            .iter()
+            .any(|e| matches!(e, Effect::Session(SessionEffect::SetMouseCapture(_))))
+    );
+    assert_eq!(
+        state.banner.as_ref().map(|b| b.kind),
+        Some(BannerKind::Error)
+    );
+
+    let ctx = crate::command::CompletionContext {
+        channels: &[],
+        dm_users: &[],
+        workspaces: &[],
+    };
+    let completions = crate::command::complete_slash("/mouse ", &ctx);
+    let labels: Vec<&str> = completions.iter().map(|c| c.label.as_str()).collect();
+    assert_eq!(labels, vec!["on", "off"]);
+    Ok(())
+}

@@ -27,6 +27,30 @@ pub(crate) enum FocusPane {
     ThreadComposer,
 }
 
+/// Terminal mouse capture state controlled via `/mouse [on|off]` and `[ui] mouse`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum MouseCapture {
+    #[default]
+    Enabled,
+    Disabled,
+}
+
+impl MouseCapture {
+    #[must_use]
+    pub(crate) const fn from_bool(enabled: bool) -> Self {
+        if enabled {
+            Self::Enabled
+        } else {
+            Self::Disabled
+        }
+    }
+
+    #[must_use]
+    pub(crate) const fn is_enabled(self) -> bool {
+        matches!(self, Self::Enabled)
+    }
+}
+
 /// Returns the visual prefix glyph (`#`, `🔒`, or `@`) for a channel kind.
 #[must_use]
 pub(crate) const fn channel_kind_glyph(kind: ChannelType) -> &'static str {

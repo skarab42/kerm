@@ -129,6 +129,7 @@ pub(crate) enum SessionEffect {
         generation: u64,
     },
     SaveTheme(ThemePreset),
+    SetMouseCapture(bool),
     SaveCommandHistory(Vec<String>),
     SaveCollapsedSections(Vec<String>),
 }
@@ -210,6 +211,7 @@ pub(crate) enum StatusEffect {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum MediaEffect {
     ReadClipboardImage(ClipboardTarget),
+    CopyToClipboard(String),
     DownloadAttachment(DownloadAttachmentParams),
     OpenUrl(String),
     LoadPreview {

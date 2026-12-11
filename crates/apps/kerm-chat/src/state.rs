@@ -48,8 +48,8 @@ pub(crate) use self::{
     types::{
         Banner, BannerKind, ChannelEntry, CompletionVisibility, EditingPost, FocusPane,
         LayoutRegions, LoadStatus, LoadedPostPage, MAX_CHANNEL_POSTS_BUFFER, MessageRenderCache,
-        OnboardingState, POSTS_PAGE_SIZE, PaginationState, PostSpan, Screen, SidebarHeader,
-        SidebarRow, channel_kind_glyph,
+        MouseCapture, OnboardingState, POSTS_PAGE_SIZE, PaginationState, PostSpan, Screen,
+        SidebarHeader, SidebarRow, channel_kind_glyph,
     },
 };
 use crate::attachments::PendingAttachment;
@@ -59,6 +59,7 @@ use crate::attachments::PendingAttachment;
 pub(crate) struct AppState {
     pub(crate) theme_preset: ThemePreset,
     pub(crate) theme: Theme,
+    pub(crate) mouse_capture: MouseCapture,
     pub(crate) graphics_protocol: GraphicsProtocol,
     pub(crate) spinner_frame: usize,
     pub(crate) screen: Screen,
@@ -146,6 +147,7 @@ impl AppState {
             composer: new_configured_composer(&theme),
             theme_preset: preset,
             theme,
+            mouse_capture: MouseCapture::Enabled,
             graphics_protocol,
             spinner_frame: 0,
             screen,

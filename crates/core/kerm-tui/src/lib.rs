@@ -3,6 +3,7 @@
 //! Strictly locale-agnostic: each binary crate owns its own `locales/{en,fr}.toml` translations.
 
 pub mod cli;
+pub mod clipboard;
 pub mod completion;
 pub mod components;
 pub mod graphics;
@@ -15,6 +16,7 @@ pub mod text_wrap;
 pub mod theme;
 
 pub use cli::{CommonCliArgs, UiPreferences};
+pub use clipboard::{encode_osc52_sequence, write_os_clipboard, write_osc52_clipboard};
 pub use completion::{
     CommandDef, CompletionVisibility, SlashCompletion, SlashInput, complete_command_names,
     complete_from_list, complete_theme_arg, dispatch_slash_completion, fuzzy_rank, ghost_suffix,

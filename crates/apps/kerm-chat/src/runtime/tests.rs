@@ -405,7 +405,7 @@ async fn dispatch_effects_routes_thread_media_and_watch_channel()
             },
         }),
     ];
-    super::effects::dispatch_effects(&mut ctx, &AppState::new(ThemePreset::Charm), effects);
+    super::effects::dispatch_effects(None, &mut ctx, &AppState::new(ThemePreset::Charm), effects);
 
     let cmd = timeout(Duration::from_secs(2), rt_cmd_rx.recv()).await?;
     assert!(matches!(
