@@ -18,9 +18,11 @@ mod status_picker;
 mod stream;
 #[cfg(test)]
 mod tests;
+mod text_wrap;
 mod theme_picker;
 mod thread;
 mod thread_chrome;
+mod webhook_attachments;
 mod workspace_picker;
 
 pub(crate) use kerm_tui::spinner_glyph;

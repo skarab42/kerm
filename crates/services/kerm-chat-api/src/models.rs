@@ -1,5 +1,6 @@
 //! Domain models for Infomaniak kChat API responses and requests.
 
+pub mod attachment;
 pub mod broadcast;
 pub mod channel;
 pub mod emoji;

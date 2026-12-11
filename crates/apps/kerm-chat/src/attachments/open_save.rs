@@ -1,4 +1,4 @@
-//! Safe OS launcher, Downloads file saving, and post URL/media extraction helpers.
+//! Safe OS launcher and Downloads/temp-cache file saving helpers.
 
 use std::{
     fs::OpenOptions,
@@ -7,7 +7,6 @@ use std::{
     process::{Command, Stdio},
 };
 
-use kerm_chat_api::models::post::{FileInfo, Post, PostEmbed};
 use kerm_core::{KermPaths, fs_security::restrict_dir_permissions};
 use rust_i18n::t;
 
@@ -29,139 +28,6 @@ pub(crate) fn is_blocked_executable_extension(filename: &str) -> bool {
                 .iter()
                 .any(|blocked| ext.eq_ignore_ascii_case(blocked))
         })
-}
-
-/// Returns the first attached [`FileInfo`] on `post`, if any.
-#[must_use]
-pub(crate) fn first_post_file(post: &Post) -> Option<&FileInfo> {
-    post.metadata.as_ref().and_then(|meta| meta.files.first())
-}
-
-/// Extracts the first `http://` or `https://` URL from `post`'s embeds or message text.
-#[must_use]
-pub(crate) fn extract_post_url(post: &Post) -> Option<String> {
-    if let Some(meta) = &post.metadata {
-        for embed in &meta.embeds {
-            if let Some(url) = embed.url.as_deref().filter(|u| is_http_url(u)) {
-                return Some(url.to_owned());
-            }
-        }
-    }
-    extract_first_http_url(&post.message)
-}
-
-/// Returns `true` if `post` has at least one downloadable file attachment or openable HTTP link.
-#[must_use]
-pub(crate) fn post_has_openable(post: &Post) -> bool {
-    first_post_file(post).is_some() || extract_post_url(post).is_some()
-}
-
-/// Parsed `OpenGraph` embed metadata extracted from a [`PostEmbed`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ParsedEmbed {
-    /// Non-empty embed title (`data.title`), if present.
-    pub(crate) title: Option<String>,
-    /// Non-empty site name (`data.site_name`), if present.
-    pub(crate) site_name: Option<String>,
-    /// Validated `http(s)://` thumbnail URL (`data.images[0].url`), if present.
-    pub(crate) thumbnail_url: Option<String>,
-    /// Validated `http(s)://` embed page URL (`embed.url`), if present.
-    pub(crate) page_url: Option<String>,
-}
-
-/// Extracts structured fields and validated HTTP(S) URLs from a [`PostEmbed`].
-#[must_use]
-pub(crate) fn parse_embed(embed: &PostEmbed) -> ParsedEmbed {
-    let title = embed
-        .data
-        .get("title")
-        .and_then(serde_json::Value::as_str)
-        .filter(|s| !s.trim().is_empty())
-        .map(str::to_owned);
-    let site_name = embed
-        .data
-        .get("site_name")
-        .and_then(serde_json::Value::as_str)
-        .filter(|s| !s.trim().is_empty())
-        .map(str::to_owned);
-    let thumbnail_url = embed
-        .data
-        .get("images")
-        .and_then(serde_json::Value::as_array)
-        .and_then(|arr| arr.first())
-        .and_then(|v| v.get("url"))
-        .and_then(serde_json::Value::as_str)
-        .filter(|u| is_http_url(u))
-        .map(str::to_owned);
-    let page_url = embed.url.clone().filter(|u| is_http_url(u));
-    ParsedEmbed {
-        title,
-        site_name,
-        thumbnail_url,
-        page_url,
-    }
-}
-
-/// Returns `(title, image_url, page_url)` for the first `OpenGraph` embed with a thumbnail image.
-#[must_use]
-pub(crate) fn extract_embed_thumbnail(post: &Post) -> Option<(String, String, Option<String>)> {
-    let meta = post.metadata.as_ref()?;
-    for embed in &meta.embeds {
-        let parsed = parse_embed(embed);
-        let Some(img_url) = parsed.thumbnail_url else {
-            continue;
-        };
-        let title = parsed
-            .title
-            .unwrap_or_else(|| t!("media.embed_fallback_title").into_owned());
-        return Some((title, img_url, parsed.page_url));
-    }
-    None
-}
-
-/// Returns `true` if `file` is a supported raster image (PNG, JPEG, or GIF).
-#[must_use]
-pub(crate) fn is_image_file(file: &FileInfo) -> bool {
-    let mime = file.mime_type.as_deref().unwrap_or_default();
-    if matches!(mime, "image/png" | "image/jpeg" | "image/jpg" | "image/gif") {
-        return true;
-    }
-    Path::new(&file.name).extension().is_some_and(|ext| {
-        ext.eq_ignore_ascii_case("png")
-            || ext.eq_ignore_ascii_case("jpg")
-            || ext.eq_ignore_ascii_case("jpeg")
-            || ext.eq_ignore_ascii_case("gif")
-    })
-}
-
-/// Returns `true` if `file` is a UTF-8 text or Markdown document suitable for in-TUI text preview.
-#[must_use]
-pub(crate) fn is_text_file(file: &FileInfo) -> bool {
-    let mime = file.mime_type.as_deref().unwrap_or_default();
-    if mime.starts_with("text/") || mime == "application/json" || mime == "application/toml" {
-        return true;
-    }
-    Path::new(&file.name).extension().is_some_and(|ext| {
-        [
-            "md", "txt", "json", "toml", "yaml", "yml", "log", "rs", "py", "js", "ts",
-        ]
-        .iter()
-        .any(|wanted| ext.eq_ignore_ascii_case(wanted))
-    })
-}
-
-/// Returns `true` if `post` has a previewable file (image/GIF/text) or `OpenGraph` thumbnail.
-#[must_use]
-pub(crate) fn post_has_previewable(post: &Post) -> bool {
-    first_post_file(post).is_some_and(|f| is_image_file(f) || is_text_file(f))
-        || extract_embed_thumbnail(post).is_some()
-}
-
-/// Returns `true` if `url` starts with `http://` or `https://` and has no control characters.
-#[must_use]
-pub(crate) fn is_http_url(url: &str) -> bool {
-    (url.starts_with("https://") || url.starts_with("http://"))
-        && !url.chars().any(char::is_control)
 }
 
 /// Sanitizes a remote filename to a safe single-segment basename across Windows/macOS/Linux.
@@ -314,17 +180,6 @@ fn unique_dest_path(dir: &Path, filename: &str) -> PathBuf {
     first
 }
 
-fn extract_first_http_url(text: &str) -> Option<String> {
-    for token in text.split_whitespace() {
-        let cleaned = token.trim_matches(['<', '>', '(', ')', '[', ']']);
-        let url = cleaned.trim_end_matches(['.', ',', ';', ':', '!', '?']);
-        if is_http_url(url) {
-            return Some(url.to_owned());
-        }
-    }
-    None
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -333,15 +188,6 @@ mod tests {
     fn sanitize_filename_strips_paths_and_reserved_chars() {
         assert_eq!(sanitize_filename("../../evil/foo:bar*.png"), "foobar.png");
         assert_eq!(sanitize_filename("..."), "attachment");
-    }
-
-    #[test]
-    fn extract_first_http_url_trims_punctuation() {
-        assert_eq!(
-            extract_first_http_url("Check https://github.com/ratatui/ratatui, cool!"),
-            Some("https://github.com/ratatui/ratatui".to_owned())
-        );
-        assert_eq!(extract_first_http_url("no links here"), None);
     }
 
     #[test]
@@ -384,38 +230,6 @@ mod tests {
             );
         }
         std::fs::remove_dir_all(&dir)?;
-        Ok(())
-    }
-
-    #[test]
-    fn extract_embed_thumbnail_uses_localized_fallback_title_in_french()
-    -> Result<(), serde_json::Error> {
-        let _guard = crate::i18n::TestLocaleGuard::set("fr");
-        let post: Post = serde_json::from_value(serde_json::json!({
-            "id": uuid::Uuid::from_u128(1),
-            "channel_id": uuid::Uuid::from_u128(2),
-            "user_id": uuid::Uuid::from_u128(3),
-            "message": "https://example.com",
-            "create_at": 1_700_000_000_000_u64,
-            "metadata": {
-                "embeds": [{
-                    "type": "opengraph",
-                    "url": "https://example.com",
-                    "data": {
-                        "images": [{ "url": "https://example.com/thumb.png" }]
-                    }
-                }]
-            }
-        }))?;
-        let extracted = extract_embed_thumbnail(&post);
-        assert_eq!(
-            extracted,
-            Some((
-                "Aperçu".to_owned(),
-                "https://example.com/thumb.png".to_owned(),
-                Some("https://example.com".to_owned()),
-            ))
-        );
         Ok(())
     }
 }

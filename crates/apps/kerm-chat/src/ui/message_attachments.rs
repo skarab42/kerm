@@ -7,14 +7,17 @@ use ratatui::{
 };
 use rust_i18n::t;
 
-use super::{message_item::Gutter, sidebar::truncate_to_width};
+use super::{
+    message_item::Gutter, sidebar::truncate_to_width,
+    webhook_attachments::append_webhook_attachments,
+};
 use crate::{
     attachments::{ParsedEmbed, parse_embed},
     format::{resolve_shortcode_glyph, sanitize_terminal_text},
     state::AppState,
 };
 
-/// Appends file attachment placeholders and `OpenGraph` embed cards for `post`.
+/// Appends webhook attachment cards, file attachment placeholders, and `OpenGraph` embed cards.
 pub(super) fn append_attachments(
     lines: &mut Vec<Line<'static>>,
     post: &Post,
@@ -22,6 +25,8 @@ pub(super) fn append_attachments(
     body_width: usize,
     state: &AppState,
 ) {
+    let webhook_attachments = post.message_attachments();
+    append_webhook_attachments(lines, &webhook_attachments, gutter, body_width, state);
     let Some(metadata) = &post.metadata else {
         return;
     };

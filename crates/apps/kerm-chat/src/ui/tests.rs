@@ -916,6 +916,7 @@ fn narrow_thread_focus_skips_hidden_panes_and_theme_invalidates_thread_cache()
 #[test]
 fn thread_loading_older_invalidates_render_cache_and_shows_divider()
 -> Result<(), Box<dyn std::error::Error>> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
     let mut state = AppState::new(ThemePreset::Charm);
     state.load_status = LoadStatus::Ready;
     let ch_id = Uuid::from_u128(1);
@@ -1084,5 +1085,74 @@ fn thread_composer_unhighlights_prompt_when_modal_overlay_is_open()
     assert_eq!(dimmed_cell.symbol(), "❯");
     assert_eq!(dimmed_cell.fg, state.theme.text_muted);
     assert_ne!(dimmed_cell.fg, state.theme.accent);
+    Ok(())
+}
+
+fn sample_webhook_post(ch_id: Uuid) -> Result<Post, serde_json::Error> {
+    serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(740),
+        "channel_id": ch_id,
+        "user_id": Uuid::from_u128(99),
+        "message": "",
+        "create_at": 1_765_026_000_000_u64,
+        "props": {
+            "attachments": [
+                {
+                    "fallback": "Fallback alert summary",
+                    "color": "#D63232",
+                    "pretext": "Alerting notification",
+                    "author_name": "Alertmanager",
+                    "title": "[FIRING:1] HighCPUUsage",
+                    "title_link": "https://grafana.example.com/alerting/list",
+                    "text": "CPU usage exceeded 95% on prod-web-01",
+                    "fields": [
+                        { "title": "Severity", "value": "critical", "short": true },
+                        { "title": "Instance", "value": "prod-web-01", "short": true },
+                        { "title": "Summary", "value": "Load average above threshold for 5m", "short": false }
+                    ],
+                    "footer": "Grafana v11.2"
+                },
+                { "fallback": "Legacy webhook fallback text" }
+            ]
+        }
+    }))
+}
+
+#[test]
+fn webhook_post_with_props_attachments_renders_attachment_content()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
+    let ch: Channel = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"alerts","name":"alerts"}"#,
+    )?;
+    let ch_id = ch.id;
+    state.channels = vec![ch];
+    state.active_channel_id = Some(ch_id);
+    state.load_status = LoadStatus::Ready;
+    state.rebuild_sidebar();
+    state.stream.posts = vec![sample_webhook_post(ch_id)?];
+    state.stream.posts_revision = 2;
+
+    let out = render_to_string(&state, 120, 32)?;
+    for expected in [
+        "Alerting notification",
+        "Alertmanager",
+        "[FIRING:1] HighCPUUsage",
+        "CPU usage exceeded 95% on prod-web-01",
+        "Severity",
+        "critical",
+        "Instance",
+        "prod-web-01",
+        "Summary",
+        "Load average above threshold for 5m",
+        "Grafana v11.2",
+        "Legacy webhook fallback text",
+    ] {
+        assert!(
+            out.contains(expected),
+            "expected {expected:?} in rendered stream:\n{out}"
+        );
+    }
     Ok(())
 }

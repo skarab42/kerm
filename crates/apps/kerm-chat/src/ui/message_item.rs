@@ -7,7 +7,10 @@ use ratatui::{
 };
 use rust_i18n::t;
 
-use super::message_attachments::{append_attachments, append_reactions};
+use super::{
+    message_attachments::{append_attachments, append_reactions},
+    text_wrap::wrap_styled_spans,
+};
 use crate::{
     format::{
         format_hhmm, pad_inline_emojis, replace_shortcodes, sanitize_multiline_text,
@@ -83,17 +86,12 @@ pub(super) fn append_post_lines(
         ));
     }
 
-    let body = pad_inline_emojis(&sanitize_multiline_text(&replace_shortcodes(&post.message)));
-    let rendered = tui_markdown::from_str(&body);
-    let edited_tag = (opts.grouped && is_edited).then(|| t!("messages.edited").into_owned());
-    append_markdown_body(
+    append_post_body(
         lines,
-        gutter.glyph,
-        gutter.color,
-        edited_tag.as_deref(),
-        state.theme.text_muted,
-        body_width,
-        rendered.lines,
+        post,
+        gutter,
+        (opts.grouped && is_edited, body_width),
+        state,
     );
     append_post_footer(
         lines,
@@ -102,6 +100,48 @@ pub(super) fn append_post_lines(
         (opts.show_reply_badge, body_width),
         state,
     );
+}
+
+fn append_post_body(
+    lines: &mut Vec<Line<'static>>,
+    post: &Post,
+    gutter: Gutter,
+    body_opts: (bool, usize),
+    state: &AppState,
+) {
+    let (show_grouped_edited, body_width) = body_opts;
+    let gutter_span = Span::styled(gutter.glyph, Style::default().fg(gutter.color));
+    let edited_tag = show_grouped_edited.then(|| t!("messages.edited").into_owned());
+    if post.message.trim().is_empty() && post_has_renderable_extras(post) {
+        if let Some(tag) = edited_tag {
+            lines.push(Line::from(vec![
+                gutter_span,
+                Span::styled(tag, Style::default().fg(state.theme.text_muted)),
+            ]));
+        }
+        return;
+    }
+    let suffix = edited_tag.map(|tag| {
+        Span::styled(
+            format!("  {tag}"),
+            Style::default().fg(state.theme.text_muted),
+        )
+    });
+    append_markdown_with_suffix(
+        lines,
+        &[gutter_span],
+        &post.message,
+        suffix.as_ref(),
+        body_width,
+    );
+}
+
+fn post_has_renderable_extras(post: &Post) -> bool {
+    !post.message_attachments().is_empty()
+        || post
+            .metadata
+            .as_ref()
+            .is_some_and(|meta| !meta.files.is_empty() || !meta.embeds.is_empty())
 }
 
 fn append_system_post(
@@ -195,123 +235,44 @@ fn append_reply_badge(
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "private body builder grouping pre-computed bar, width, and optional edited suffix"
-)]
-fn append_markdown_body(
+/// Renders Markdown text (`raw`) with shortcodes, sanitization, emoji padding, and word wrapping,
+/// prefixing every output line with `prefix`.
+pub(super) fn append_prefixed_markdown(
     out: &mut Vec<Line<'static>>,
-    bar_glyph: &'static str,
-    bar_color: Color,
-    edited_suffix: Option<&str>,
-    muted_color: Color,
-    body_width: usize,
-    md_lines: Vec<Line<'_>>,
+    prefix: &[Span<'static>],
+    raw: &str,
+    max_width: usize,
 ) {
-    let last_idx = md_lines.len().saturating_sub(1);
-    for (idx, line) in md_lines.into_iter().enumerate() {
+    append_markdown_with_suffix(out, prefix, raw, None, max_width);
+}
+
+fn append_markdown_with_suffix(
+    out: &mut Vec<Line<'static>>,
+    prefix: &[Span<'static>],
+    raw: &str,
+    suffix: Option<&Span<'static>>,
+    max_width: usize,
+) {
+    let body = pad_inline_emojis(&sanitize_multiline_text(&replace_shortcodes(raw)));
+    let rendered = tui_markdown::from_str(&body);
+    let last_idx = rendered.lines.len().saturating_sub(1);
+    for (idx, line) in rendered.lines.into_iter().enumerate() {
         let mut raw_spans: Vec<Span<'static>> = line
             .spans
             .into_iter()
             .map(|span| Span::styled(span.content.into_owned(), span.style))
             .collect();
         if idx == last_idx
-            && let Some(tag) = edited_suffix
+            && let Some(tag) = suffix
         {
-            raw_spans.push(Span::styled(
-                format!("  {tag}"),
-                Style::default().fg(muted_color),
-            ));
+            raw_spans.push(tag.clone());
         }
-        for wrapped in wrap_styled_spans(raw_spans, body_width) {
-            let mut spans = vec![Span::styled(bar_glyph, Style::default().fg(bar_color))];
+        for wrapped in wrap_styled_spans(raw_spans, max_width) {
+            let mut spans = prefix.to_vec();
             spans.extend(wrapped);
             out.push(Line::from(spans));
         }
     }
-}
-
-/// Wraps a sequence of styled spans to `max_w` display columns on word boundaries while preserving
-/// each span's style, so continuation lines keep the left gutter (`  ▎ ` / `  ┃ `).
-fn wrap_styled_spans(spans: Vec<Span<'static>>, max_w: usize) -> Vec<Vec<Span<'static>>> {
-    if spans.is_empty() {
-        return vec![Vec::new()];
-    }
-    let mut rows: Vec<Vec<Span<'static>>> = vec![Vec::new()];
-    let mut col = 0_usize;
-
-    for span in spans {
-        let style = span.style;
-        for token in split_words_preserving_spaces(span.content.as_ref()) {
-            let token_w = Span::raw(token).width();
-            let is_space = token.chars().all(char::is_whitespace);
-            if col > 0 && col + token_w > max_w {
-                if is_space {
-                    continue;
-                }
-                rows.push(Vec::new());
-                col = 0;
-            }
-            if token_w > max_w && !is_space {
-                push_hard_wrapped(&mut rows, &mut col, token, style, max_w);
-            } else if let Some(row) = rows.last_mut() {
-                row.push(Span::styled(token.to_owned(), style));
-                col += token_w;
-            }
-        }
-    }
-    rows
-}
-
-fn push_hard_wrapped(
-    rows: &mut Vec<Vec<Span<'static>>>,
-    col: &mut usize,
-    token: &str,
-    style: Style,
-    max_w: usize,
-) {
-    let mut chunk = String::new();
-    let mut chunk_w = 0_usize;
-    for ch in token.chars() {
-        let mut utf8 = [0_u8; 4];
-        let ch_w = Span::raw(&*ch.encode_utf8(&mut utf8)).width();
-        if *col + chunk_w + ch_w > max_w && (!chunk.is_empty() || *col > 0) {
-            if !chunk.is_empty()
-                && let Some(row) = rows.last_mut()
-            {
-                row.push(Span::styled(std::mem::take(&mut chunk), style));
-            }
-            rows.push(Vec::new());
-            *col = 0;
-            chunk_w = 0;
-        }
-        chunk.push(ch);
-        chunk_w += ch_w;
-    }
-    if !chunk.is_empty()
-        && let Some(row) = rows.last_mut()
-    {
-        row.push(Span::styled(chunk, style));
-        *col += chunk_w;
-    }
-}
-
-fn split_words_preserving_spaces(text: &str) -> Vec<&str> {
-    let mut out = Vec::new();
-    let mut start = 0;
-    let mut in_space = false;
-    for (idx, ch) in text.char_indices() {
-        let sp = ch.is_whitespace();
-        if idx > start && sp != in_space {
-            out.push(&text[start..idx]);
-            start = idx;
-        }
-        in_space = sp;
-    }
-    if start < text.len() {
-        out.push(&text[start..]);
-    }
-    out
 }
 
 fn resolve_author(post: &Post, state: &AppState) -> String {

@@ -4,6 +4,7 @@ mod clipboard;
 pub(crate) mod decoder;
 mod open_save;
 mod path_complete;
+mod post_media;
 
 use std::path::{Path, PathBuf};
 
@@ -12,12 +13,13 @@ use rust_i18n::t;
 pub(crate) use self::{
     clipboard::read_clipboard_image,
     decoder::decode_image_frames,
-    open_save::{
-        ParsedEmbed, extract_embed_thumbnail, extract_post_url, first_post_file, is_image_file,
-        is_text_file, open_target_in_os, parse_embed, post_has_openable, post_has_previewable,
-        save_bytes_to_downloads, save_bytes_to_temp_open,
-    },
+    open_save::{open_target_in_os, save_bytes_to_downloads, save_bytes_to_temp_open},
     path_complete::{complete_attach_candidates, expand_tilde_path},
+    post_media::{
+        ParsedEmbed, attachment_image_url, extract_embed_thumbnail, extract_post_url,
+        first_post_file, is_image_file, is_text_file, parse_embed, post_has_openable,
+        post_has_previewable,
+    },
 };
 
 /// Maximum uploadable file size (100 `MiB`, matching Infomaniak kChat's `MaxFileSize`).

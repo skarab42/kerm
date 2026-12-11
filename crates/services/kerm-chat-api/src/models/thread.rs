@@ -1,9 +1,13 @@
 //! Collapsed Reply Threads (CRT) summary models for `GET /api/v4/users/me/teams/:teamId/threads`.
 
+use std::collections::BTreeMap;
+
 use serde::Deserialize;
+use serde_json::Value;
 use uuid::Uuid;
 
-use crate::quirks::null_or_default;
+use super::attachment::attachment_summary_from_props;
+use crate::quirks::{empty_array_or_map, null_or_default};
 
 /// Minimal root-post payload embedded in a [`ThreadSummary`].
 ///
@@ -23,6 +27,17 @@ pub struct ThreadRootPost {
     /// Creation timestamp in Unix milliseconds.
     #[serde(default, deserialize_with = "null_or_default")]
     pub create_at: u64,
+    /// Arbitrary post properties (handles PHP `[]`).
+    #[serde(default, deserialize_with = "empty_array_or_map")]
+    pub props: BTreeMap<String, Value>,
+}
+
+impl ThreadRootPost {
+    /// Returns the first non-empty attachment summary (`title`, `pretext`, `text`, or `fallback`).
+    #[must_use]
+    pub fn attachment_summary(&self) -> Option<String> {
+        attachment_summary_from_props(&self.props)
+    }
 }
 
 /// Summary of a followed thread returned by the CRT threads list endpoint.

@@ -115,7 +115,12 @@ pub(super) fn open_delete_confirm_for_selected_post(state: &mut AppState, in_thr
         state.set_error(rust_i18n::t!("messages.delete_not_owner").into_owned());
         return;
     };
-    let preview = crate::format::sanitize_terminal_text(&post.message);
+    let raw_preview = if post.message.trim().is_empty() {
+        post.attachment_summary().unwrap_or_default()
+    } else {
+        post.message.clone()
+    };
+    let preview = crate::format::sanitize_terminal_text(&raw_preview);
     state.open_overlay(Overlay::DeleteConfirm(DeleteConfirmState {
         post_id: post.id,
         channel_id: post.channel_id,
