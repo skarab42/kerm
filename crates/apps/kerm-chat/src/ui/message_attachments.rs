@@ -8,7 +8,7 @@ use ratatui::{
 use rust_i18n::t;
 
 use super::{
-    message_item::Gutter, sidebar::truncate_to_width,
+    message_item::Gutter, permalink_card::append_permalink_embeds, sidebar::truncate_to_width,
     webhook_attachments::append_webhook_attachments,
 };
 use crate::{
@@ -27,6 +27,8 @@ pub(super) fn append_attachments(
 ) {
     let webhook_attachments = post.message_attachments();
     append_webhook_attachments(lines, &webhook_attachments, gutter, body_width, state);
+    let permalinks = post.permalink_embeds();
+    append_permalink_embeds(lines, &permalinks, gutter, body_width, state);
     let Some(metadata) = &post.metadata else {
         return;
     };
@@ -62,6 +64,9 @@ fn append_embeds(
 ) {
     let card_width = body_width.saturating_sub(2).max(8);
     for embed in embeds {
+        if embed.kind == "permalink" {
+            continue;
+        }
         let parsed: ParsedEmbed = parse_embed(embed);
         let title = parsed
             .title

@@ -6,8 +6,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-pub use super::attachment::{AttachmentField, MessageAttachment};
-use super::attachment::{attachment_summary_from_props, parse_message_attachments};
+pub use super::{
+    attachment::{AttachmentField, MessageAttachment},
+    permalink::PermalinkEmbed,
+};
+use super::{
+    attachment::{attachment_summary_from_props, parse_message_attachments},
+    permalink::parse_permalink_embeds,
+};
 use crate::quirks::{empty_array_or_map, has_limitation, null_or_default, optional_uuid};
 
 /// Attachment metadata inside [`PostMetadata`].
@@ -182,6 +188,14 @@ impl Post {
     #[must_use]
     pub fn attachment_summary(&self) -> Option<String> {
         attachment_summary_from_props(&self.props)
+    }
+
+    /// Parses internal kChat permalink preview embeds from `metadata.embeds` (`type == "permalink"`).
+    #[must_use]
+    pub fn permalink_embeds(&self) -> Vec<PermalinkEmbed> {
+        self.metadata
+            .as_ref()
+            .map_or_default(|meta| parse_permalink_embeds(&meta.embeds))
     }
 }
 

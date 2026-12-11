@@ -11,6 +11,7 @@ mod messages;
 mod messages_header;
 mod onboarding;
 mod overlays;
+mod permalink_card;
 mod reaction_picker;
 mod sidebar;
 mod sidebar_rows;
