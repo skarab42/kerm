@@ -6,16 +6,16 @@ use tracing::{debug, info, warn};
 use super::{WsStream, emit_event, send_text, state::SessionState};
 use crate::{
     JingleOffer, JingleSourceUpdate, MeetEvent, MeetRtError,
-    xml::{IncomingStanza, build_disco_info_result, build_iq_result, parse_stanza},
+    xml::{IncomingStanza, build_disco_info_result, build_iq_result},
 };
 
 pub(super) async fn handle_stanza(
     ws: &mut WsStream,
     event_tx: &mpsc::Sender<MeetEvent>,
     state: &mut SessionState,
-    raw: &str,
+    stanza: IncomingStanza,
 ) -> Result<(), MeetRtError> {
-    match parse_stanza(raw) {
+    match stanza {
         IncomingStanza::DiscoInfoQuery { from, id } => {
             debug!(from = %from, "replying to Jicofo disco#info query");
             send_text(ws, &build_disco_info_result(&from, &id)).await?;

@@ -20,8 +20,8 @@ use crate::{
     event::ConnectionState,
     validation::build_xmpp_ws_url,
     xml::{
-        build_groupchat_message, build_jingle_session_accept, build_muc_leave, build_muc_presence,
-        build_ping_iq, build_stream_close,
+        IncomingStanza, build_groupchat_message, build_jingle_session_accept, build_muc_leave,
+        build_muc_presence, build_ping_iq, build_stream_close, parse_stanza,
     },
 };
 
@@ -50,7 +50,11 @@ pub async fn run_session(
         ),
         Err(err) => {
             warn!(room = config.room.as_str(), error = %err, "kerm-meet-rt session failed");
-            let _ = emit_event(&event_tx, MeetEvent::Error(err.to_string())).await;
+            let event = match err {
+                MeetRtError::RoomJoin(failure) => MeetEvent::RoomJoinFailed(failure),
+                other => MeetEvent::Error(other.to_string()),
+            };
+            let _ = emit_event(&event_tx, event).await;
         }
     }
 
@@ -98,29 +102,39 @@ async fn connect_and_run(
         })?;
 
     let mut state = SessionState::new(config);
-    handshake::perform_handshake(&mut ws, config, event_tx, &mut state).await?;
+    let Some(pending_commands) =
+        handshake::perform_handshake(&mut ws, config, event_tx, cmd_rx, &mut state).await?
+    else {
+        return Ok(());
+    };
 
-    if !emit_event(
+    if !emit_room_joined(event_tx, config).await {
+        return Ok(());
+    }
+
+    if state.local_presence != MediaFlags::default() {
+        send_local_presence(&mut ws, config, state.local_presence).await?;
+    }
+    for command in pending_commands {
+        handle_command(&mut ws, config, &mut state, command).await?;
+    }
+    pump_loop(&mut ws, config, event_tx, cmd_rx, &mut state).await
+}
+
+async fn emit_room_joined(event_tx: &mpsc::Sender<MeetEvent>, config: &MeetSessionConfig) -> bool {
+    emit_event(
         event_tx,
         MeetEvent::ConnectionChanged(ConnectionState::Connected),
     )
     .await
-    {
-        return Ok(());
-    }
-    if !emit_event(
-        event_tx,
-        MeetEvent::JoinedRoom {
-            room: config.room.as_str().to_owned(),
-            local_endpoint_id: config.endpoint_id.as_str().to_owned(),
-        },
-    )
-    .await
-    {
-        return Ok(());
-    }
-
-    pump_loop(&mut ws, config, event_tx, cmd_rx, &mut state).await
+        && emit_event(
+            event_tx,
+            MeetEvent::JoinedRoom {
+                room: config.room.as_str().to_owned(),
+                local_endpoint_id: config.endpoint_id.as_str().to_owned(),
+            },
+        )
+        .await
 }
 
 enum PumpSignal {
@@ -201,10 +215,14 @@ async fn handle_cmd_or_disconnect(
 }
 
 async fn send_graceful_disconnect(ws: &mut WsStream, config: &MeetSessionConfig) {
-    let leave = build_muc_leave(&config.room_jid(), config.endpoint_id.as_str());
+    let leave = build_muc_leave(&config.occupant_jid());
     if let Err(err) = send_text(ws, &leave).await {
         debug!(error = %err, "failed to send MUC leave during disconnect");
     }
+    close_xmpp_transport(ws).await;
+}
+
+async fn close_xmpp_transport(ws: &mut WsStream) {
     if let Err(err) = send_text(ws, &build_stream_close()).await {
         debug!(error = %err, "failed to send XMPP stream close during disconnect");
     }
@@ -220,7 +238,14 @@ async fn handle_ws_message(
     maybe_msg: Option<Result<Message, tokio_tungstenite::tungstenite::Error>>,
 ) -> Result<bool, MeetRtError> {
     match maybe_msg {
-        Some(Ok(Message::Text(text))) => handle_stanza(ws, event_tx, state, &text).await?,
+        Some(Ok(Message::Text(text))) => {
+            let stanza = parse_stanza(&text);
+            if matches!(stanza, IncomingStanza::StreamClose) {
+                close_xmpp_transport(ws).await;
+                return Ok(false);
+            }
+            handle_stanza(ws, event_tx, state, stanza).await?;
+        }
         Some(Ok(Message::Ping(payload))) => {
             ws.send(Message::Pong(payload))
                 .await
@@ -247,16 +272,10 @@ async fn handle_command(
                 send_text(ws, &build_groupchat_message(&room_jid, trimmed)).await?;
             }
         }
-        MeetCommand::SetAudioMuted(muted) => {
-            state.local_presence.audio_muted = muted;
-            send_local_presence(ws, config, state.local_presence).await?;
-        }
-        MeetCommand::SetVideoMuted(muted) => {
-            state.local_presence.video_muted = muted;
-            send_local_presence(ws, config, state.local_presence).await?;
-        }
-        MeetCommand::SetRaisedHand(raised) => {
-            state.local_presence.raised_hand = raised;
+        MeetCommand::SetAudioMuted(_)
+        | MeetCommand::SetVideoMuted(_)
+        | MeetCommand::SetRaisedHand(_) => {
+            state.apply_media_command(&cmd);
             send_local_presence(ws, config, state.local_presence).await?;
         }
         MeetCommand::SendJingleAccept(mut answer) => {
@@ -280,8 +299,7 @@ async fn send_local_presence(
     flags: MediaFlags,
 ) -> Result<(), MeetRtError> {
     let stanza = build_muc_presence(
-        &config.room_jid(),
-        config.endpoint_id.as_str(),
+        &config.occupant_jid(),
         config.display_name.as_str(),
         flags,
         false,

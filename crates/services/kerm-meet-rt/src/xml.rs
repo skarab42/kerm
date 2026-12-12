@@ -117,14 +117,12 @@ pub fn build_conference_iq(id: &str, focus_jid: &str, room_jid: &str) -> String 
 /// Builds a MUC `<presence>` stanza (initial join when `include_muc_x` is `true`, or update).
 #[must_use]
 pub fn build_muc_presence(
-    room_jid: &str,
-    endpoint_id: &str,
+    occupant_jid: &str,
     nick: &str,
     flags: MediaFlags,
     include_muc_x: bool,
 ) -> String {
-    let to_raw = format!("{room_jid}/{endpoint_id}");
-    let to = escape(&to_raw);
+    let to = escape(occupant_jid);
     let nick_esc = escape(nick);
     let muc_x = if include_muc_x {
         format!(r#"<x xmlns="{}"/>"#, ns::MUC)
@@ -148,12 +146,11 @@ pub fn build_muc_presence(
 
 /// Builds a MUC leave `<presence type="unavailable"/>` stanza.
 #[must_use]
-pub fn build_muc_leave(room_jid: &str, endpoint_id: &str) -> String {
-    let to_raw = format!("{room_jid}/{endpoint_id}");
-    let to = escape(&to_raw);
+pub fn build_muc_leave(occupant_jid: &str) -> String {
     format!(
-        r#"<presence to="{to}" type="unavailable" xmlns="{}"/>"#,
-        ns::JABBER_CLIENT
+        r#"<presence to="{occupant}" type="unavailable" xmlns="{namespace}"/>"#,
+        occupant = escape(occupant_jid),
+        namespace = ns::JABBER_CLIENT,
     )
 }
 

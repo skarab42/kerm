@@ -83,6 +83,11 @@ impl MeetSessionConfig {
     pub fn room_focus_jid(&self) -> String {
         format!("{}/focus", self.room_jid())
     }
+
+    /// Returns the full MUC JID of the session's own occupant.
+    pub(super) fn occupant_jid(&self) -> String {
+        format!("{}/{}", self.room_jid(), self.endpoint_id.as_str())
+    }
 }
 
 pub(super) fn sanitize_connect_error(raw: &str, jwt: Option<&str>) -> String {

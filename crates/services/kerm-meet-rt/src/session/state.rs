@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use super::MeetSessionConfig;
-use crate::{MediaFlags, MeetEvent, Participant, RoomMessage, xml::PresenceStanza};
+use crate::{MediaFlags, MeetCommand, MeetEvent, Participant, RoomMessage, xml::PresenceStanza};
 
 pub(super) struct SessionState {
     local_endpoint_id: String,
@@ -26,6 +26,16 @@ impl SessionState {
             local_presence: MediaFlags::default(),
             participants: HashMap::new(),
         }
+    }
+
+    pub(super) const fn apply_media_command(&mut self, command: &MeetCommand) -> bool {
+        match command {
+            MeetCommand::SetAudioMuted(muted) => self.local_presence.audio_muted = *muted,
+            MeetCommand::SetVideoMuted(muted) => self.local_presence.video_muted = *muted,
+            MeetCommand::SetRaisedHand(raised) => self.local_presence.raised_hand = *raised,
+            _ => return false,
+        }
+        true
     }
 
     pub(super) fn accept_jingle_offer(&mut self, from: &str, sid: &str) -> bool {

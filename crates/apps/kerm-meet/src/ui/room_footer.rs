@@ -44,20 +44,17 @@ pub(super) fn render_status_strip(frame: &mut Frame<'_>, area: Rect, state: &App
 fn build_suffix_spans(state: &AppState, dot_color: Color) -> Vec<Span<'static>> {
     let theme = &state.theme;
     let sep = Span::styled("  •  ", Style::default().fg(theme.text_muted));
-    let (mic_text, mic_color) = format_mic_status(state);
-    let (cam, cam_color) = if state.local_media.video_muted {
-        (t!("status.cam_off"), theme.text_muted)
-    } else {
-        (t!("status.cam_on"), theme.status_online)
-    };
+    let media = state.effective_local_media();
+    let (mic_text, mic_color) = format_mic_status(state, media.audio_muted);
+    let (cam_text, cam_color) = format_camera_status(state, media.video_muted);
 
     let mut out = vec![
         sep.clone(),
         Span::styled(mic_text, Style::default().fg(mic_color)),
         sep.clone(),
-        Span::styled(cam.into_owned(), Style::default().fg(cam_color)),
+        Span::styled(cam_text, Style::default().fg(cam_color)),
     ];
-    if state.local_media.raised_hand {
+    if media.raised_hand {
         out.push(sep.clone());
         out.push(Span::styled(
             t!("status.hand_up").into_owned(),
@@ -80,8 +77,16 @@ fn build_suffix_spans(state: &AppState, dot_color: Color) -> Vec<Span<'static>> 
     out
 }
 
-fn format_mic_status(state: &AppState) -> (String, Color) {
-    if state.local_media.audio_muted {
+fn format_camera_status(state: &AppState, muted: bool) -> (String, Color) {
+    if muted {
+        (t!("status.cam_off").into_owned(), state.theme.text_muted)
+    } else {
+        (t!("status.cam_on").into_owned(), state.theme.status_online)
+    }
+}
+
+fn format_mic_status(state: &AppState, muted: bool) -> (String, Color) {
+    if muted {
         return (t!("status.mic_muted").into_owned(), state.theme.text_muted);
     }
     let vu = super::room_sidebar::vu_meter_glyphs(state.audio_levels.local_level);

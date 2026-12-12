@@ -104,6 +104,8 @@ scroll = "Scroll"
 close = "Close"
 
 [error]
+room_join_rejected = "The room rejected the join request."
+room_join_timed_out = "The room did not confirm entry in time."
 invalid_room = "Invalid room name or URL"
 invalid_nick = "Display name must be 1..=64 printable characters"
 unknown_theme = "Unknown theme — available: %{themes}"
