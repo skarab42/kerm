@@ -1,12 +1,12 @@
 //! Unit tests for `kerm_tui::terminal` key normalization and wheel-burst coalescing.
 
-use std::collections::VecDeque;
+use std::{collections::VecDeque, io};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 
 use super::{
-    MAX_COALESCE_POLLS, MAX_WHEEL_STEPS_PER_FRAME, TerminalEvent, drain_wheel_burst,
-    normalize_altgr_key, wheel_scroll_direction,
+    ACTIVE_UI_THREAD, MAX_COALESCE_POLLS, MAX_WHEEL_STEPS_PER_FRAME, TerminalEvent,
+    TerminalSession, drain_wheel_burst, normalize_altgr_key, wheel_scroll_direction,
 };
 
 fn wheel_event(kind: MouseEventKind) -> MouseEvent {
@@ -131,4 +131,25 @@ fn wheel_scroll_direction_recognizes_vertical_scroll_only() {
         None
     );
     assert_eq!(wheel_scroll_direction(MouseEventKind::Moved), None);
+}
+
+#[test]
+fn enter_with_init_error_propagates_and_attempts_restore() {
+    let mut restored = false;
+    let result = TerminalSession::enter_with_init(
+        || Err(io::Error::new(io::ErrorKind::Unsupported, "no tty")),
+        || {
+            restored = true;
+            Err(io::Error::other("restore failed"))
+        },
+        true,
+    );
+
+    assert!(restored, "expected restore cleanup to run on init failure");
+    assert_eq!(
+        result.err().map(|err| err.kind()),
+        Some(io::ErrorKind::Unsupported)
+    );
+    let active = ACTIVE_UI_THREAD.lock().ok().and_then(|g| *g);
+    assert!(active.is_none());
 }
