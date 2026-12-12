@@ -50,7 +50,7 @@ The target video-conferencing backend is a **Jitsi Meet** stack (Prosody XMPP + 
 </iq>
 ```
 
-Server replies with temporary `turns` relay credentials (`host`, `port`, `transport="tcp"`, `username`, `password`, `expires`). Never log or persist TURN credentials.
+Server replies with temporary `turns` relay credentials (`host`, `port`, `transport="tcp"`, `username`, `password`, `expires`). Never log or persist TURN credentials. Discovery is optional: after conference allocation, the client waits up to a bounded discovery timeout (`extdisco_timeout`, default 1.5 s) for `ext_1` before joining the MUC, and continues without a relay if the server rejects `ext_1` with an IQ error or does not reply in time.
 
 ### 2.3 Conference Allocation (Jicofo)
 

@@ -14,7 +14,8 @@ pub(super) fn parse_iq(root: &BytesStart<'_>, raw: &str) -> IncomingStanza {
     let from = attr(root, b"from").unwrap_or_default();
 
     if iq_type == "error" {
-        return IncomingStanza::Error(format!("IQ error (id={id})"));
+        let message = format!("IQ error (id={id})");
+        return IncomingStanza::IqError { id, message };
     }
     if iq_type == "get" {
         return parse_iq_get(raw, from, id);

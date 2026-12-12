@@ -28,6 +28,10 @@ use crate::{
 type WsStream =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
+const BIND_IQ_ID: &str = "bind_1";
+const EXTDISCO_IQ_ID: &str = "ext_1";
+const CONF_IQ_ID: &str = "conf_1";
+
 /// Connects to a room via RFC 7395 XMPP-over-WebSocket and pumps events until disconnected.
 pub async fn run_session(
     config: MeetSessionConfig,

@@ -69,6 +69,15 @@ fn parses_extdisco_and_redacts_turn_password_in_debug() {
         assert!(dbg.contains("[REDACTED]"));
         assert!(!dbg.contains("super-secret-password"));
     }
+
+    let iq_err = r"<iq from='kmeet.infomaniak.com' id='ext_1' type='error' xmlns='jabber:client'><error type='cancel'><service-unavailable xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></iq>";
+    assert_eq!(
+        parse_stanza(iq_err),
+        IncomingStanza::IqError {
+            id: "ext_1".to_owned(),
+            message: "IQ error (id=ext_1)".to_owned(),
+        }
+    );
 }
 
 #[test]

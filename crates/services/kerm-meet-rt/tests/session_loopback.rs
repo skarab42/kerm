@@ -60,7 +60,7 @@ const HANDSHAKE_EXCHANGES: &[(&str, &[&str])] = &[
             "<iq type='result' id='bind_1' xmlns='jabber:client'><bind xmlns='urn:ietf:params:xml:ns:xmpp-bind'><jid>u1@test.local/res</jid></bind></iq>",
         ],
     ),
-    ("extdisco:2", &[]),
+    ("extdisco:2", &[EXTDISCO_EMPTY]),
     (
         "<conference",
         &[
@@ -722,5 +722,188 @@ async fn sends_periodic_xep0199_keepalive_ping() -> Result<(), Box<dyn std::erro
 
     let _ = cmd_tx.send(MeetCommand::Disconnect).await;
     let _ = timeout(Duration::from_secs(2), client).await?;
+    Ok(())
+}
+
+const EXTDISCO_EMPTY: &str = "<iq from='test.local' id='ext_1' type='result' xmlns='jabber:client'><services xmlns='urn:xmpp:extdisco:2'/></iq>";
+const EXTDISCO_ERROR: &str = "<iq from='test.local' id='ext_1' type='error' xmlns='jabber:client'><error type='cancel'><service-unavailable xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></iq>";
+const EXTDISCO_RELAY: &str = "<iq from='test.local' id='ext_1' type='result' xmlns='jabber:client'><services xmlns='urn:xmpp:extdisco:2'><service type='turns' host='turn.test.local' port='443' transport='tcp' username='u1' password='p1'/></services></iq>";
+
+async fn replay_before_conference(
+    ws: &mut tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>,
+) -> Result<(), String> {
+    let Some((_, before_join)) = HANDSHAKE_EXCHANGES.split_last() else {
+        return Err("missing handshake fixture".to_owned());
+    };
+    let Some((_, before_conf)) = before_join.split_last() else {
+        return Err("missing conference fixture".to_owned());
+    };
+    let Some((_, before_extdisco)) = before_conf.split_last() else {
+        return Err("missing extdisco fixture".to_owned());
+    };
+    replay_mock_handshake(ws, before_extdisco).await?;
+    replay_mock_handshake(ws, &[("extdisco:2", &[])]).await
+}
+
+#[tokio::test]
+async fn extdisco_rejection_does_not_abort_conference_allocation_or_room_entry()
+-> Result<(), Box<dyn std::error::Error>> {
+    init_test_tracing();
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let cfg = admission_config(listener.local_addr()?, Duration::from_secs(5))?;
+
+    let server = tokio::spawn(async move {
+        let mut ws = accept_mock_ws(listener).await?;
+        replay_before_conference(&mut ws).await?;
+        replay_mock_handshake(
+            &mut ws,
+            &[
+                (
+                    "<conference",
+                    &[
+                        EXTDISCO_ERROR,
+                        "<iq type='result' id='conf_1' xmlns='jabber:client'><conference ready='true' xmlns='http://jitsi.org/protocol/focus'/></iq>",
+                    ],
+                ),
+                ("<presence", &[SELF_PRESENCE]),
+            ],
+        )
+        .await?;
+        assert_close_stanzas(&mut ws, true).await
+    });
+
+    let (ev_tx, mut ev_rx) = mpsc::channel(16);
+    let (cmd_tx, cmd_rx) = mpsc::channel(4);
+    let client = tokio::spawn(run_session(cfg, ev_tx, cmd_rx));
+
+    timeout(
+        Duration::from_secs(2),
+        assert_admission_result(&mut ev_rx, None),
+    )
+    .await??;
+
+    cmd_tx.send(MeetCommand::Disconnect).await?;
+    timeout(Duration::from_secs(2), client).await??;
+    timeout(Duration::from_secs(2), server).await???;
+    Ok(())
+}
+
+async fn assert_relay_before_join(ev_rx: &mut mpsc::Receiver<MeetEvent>) -> Result<(), String> {
+    let mut saw_relay = false;
+    while let Some(event) = ev_rx.recv().await {
+        match event {
+            MeetEvent::ExtDiscoServices(services) => {
+                assert_eq!(services.len(), 1);
+                assert_eq!(services[0].host, "turn.test.local");
+                assert_eq!(services[0].port, 443);
+                assert_eq!(services[0].service_type, "turns");
+                saw_relay = true;
+            }
+            MeetEvent::ConnectionChanged(ConnectionState::Connected) => {
+                assert!(saw_relay, "connected before delayed extdisco arrived");
+            }
+            MeetEvent::JoinedRoom { .. } => {
+                assert!(saw_relay, "joined room before delayed extdisco arrived");
+                return Ok(());
+            }
+            MeetEvent::Error(err) => return Err(err),
+            MeetEvent::RoomJoinFailed(err) => return Err(err.to_string()),
+            _ => {}
+        }
+    }
+    Err("session ended before joining room".to_owned())
+}
+
+#[tokio::test]
+async fn delayed_extdisco_arrives_before_room_entry_and_connected()
+-> Result<(), Box<dyn std::error::Error>> {
+    init_test_tracing();
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let mut cfg = admission_config(listener.local_addr()?, Duration::from_secs(5))?;
+    cfg.extdisco_timeout = Duration::from_millis(500);
+
+    let server = tokio::spawn(async move {
+        let mut ws = accept_mock_ws(listener).await?;
+        replay_before_conference(&mut ws).await?;
+        replay_mock_handshake(
+            &mut ws,
+            &[(
+                "<conference",
+                &[
+                    "<iq type='result' id='conf_1' xmlns='jabber:client'><conference ready='true' xmlns='http://jitsi.org/protocol/focus'/></iq>",
+                ],
+            )],
+        )
+        .await?;
+        if let Ok(frame) = timeout(Duration::from_millis(40), ws.next()).await {
+            return Err(format!(
+                "client sent stanza before delayed extdisco arrived: {frame:?}"
+            ));
+        }
+        ws.send(Message::Text(EXTDISCO_RELAY.into()))
+            .await
+            .map_err(|err| err.to_string())?;
+        replay_mock_handshake(&mut ws, &[("<presence", &[SELF_PRESENCE])]).await?;
+        assert_close_stanzas(&mut ws, true).await
+    });
+
+    let (ev_tx, mut ev_rx) = mpsc::channel(16);
+    let (cmd_tx, cmd_rx) = mpsc::channel(4);
+    let client = tokio::spawn(run_session(cfg, ev_tx, cmd_rx));
+
+    timeout(Duration::from_secs(2), assert_relay_before_join(&mut ev_rx)).await??;
+
+    cmd_tx.send(MeetCommand::Disconnect).await?;
+    timeout(Duration::from_secs(2), client).await??;
+    timeout(Duration::from_secs(2), server).await???;
+    Ok(())
+}
+
+#[tokio::test]
+async fn silent_extdisco_times_out_promptly_and_still_joins_room()
+-> Result<(), Box<dyn std::error::Error>> {
+    init_test_tracing();
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let mut cfg = admission_config(listener.local_addr()?, Duration::from_secs(5))?;
+    cfg.extdisco_timeout = Duration::from_millis(100);
+
+    let server = tokio::spawn(async move {
+        let mut ws = accept_mock_ws(listener).await?;
+        replay_before_conference(&mut ws).await?;
+        replay_mock_handshake(
+            &mut ws,
+            &[
+                (
+                    "<conference",
+                    &[
+                        "<iq type='result' id='conf_1' xmlns='jabber:client'><conference ready='true' xmlns='http://jitsi.org/protocol/focus'/></iq>",
+                    ],
+                ),
+                ("<presence", &[SELF_PRESENCE]),
+            ],
+        )
+        .await?;
+        assert_close_stanzas(&mut ws, true).await
+    });
+
+    let (ev_tx, mut ev_rx) = mpsc::channel(16);
+    let (cmd_tx, cmd_rx) = mpsc::channel(4);
+    let started = std::time::Instant::now();
+    let client = tokio::spawn(run_session(cfg, ev_tx, cmd_rx));
+
+    timeout(
+        Duration::from_secs(1),
+        assert_admission_result(&mut ev_rx, None),
+    )
+    .await??;
+    assert!(
+        started.elapsed() < Duration::from_millis(750),
+        "silent extdisco waited too long: {:?}",
+        started.elapsed()
+    );
+
+    cmd_tx.send(MeetCommand::Disconnect).await?;
+    timeout(Duration::from_secs(2), client).await??;
+    timeout(Duration::from_secs(2), server).await???;
     Ok(())
 }
