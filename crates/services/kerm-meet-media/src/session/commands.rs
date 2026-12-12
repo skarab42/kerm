@@ -19,6 +19,7 @@ pub(super) async fn on_audio_tick(
     tick_count: &mut u8,
     last_levels: &mut AudioLevelSnapshot,
 ) {
+    poll_audio_device_status(ctx).await;
     if let Some(mixed) = ctx.mixer.pop_mixed_frame() {
         ctx.audio.push_playback_samples(&mixed);
     }
@@ -38,6 +39,15 @@ pub(super) async fn on_audio_tick(
             ctx.turn_relay = None;
         }
         publish_levels_if_changed(ctx.peer, last_levels, ctx.event_tx).await;
+    }
+}
+
+async fn poll_audio_device_status(ctx: &mut LoopCtx<'_>) {
+    if let Some(status) = ctx.audio.poll_status_change() {
+        if !status.has_input() {
+            ctx.peer.set_muted(true);
+        }
+        let _ = emit_voice_event(ctx.event_tx, VoiceEvent::DeviceStatusChanged(status)).await;
     }
 }
 

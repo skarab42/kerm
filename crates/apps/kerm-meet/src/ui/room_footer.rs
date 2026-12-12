@@ -1,5 +1,6 @@
 //! Room footer chrome matching `kerm-chat/src/ui/footer.rs` priority-aware status strip & help bar.
 
+use kerm_meet_media::AudioDeviceStatus;
 use kerm_meet_rt::ConnectionState;
 use kerm_tui::{
     build_responsive_help_bar, sanitize_terminal_text, spinner_glyph, truncate_to_width,
@@ -86,6 +87,23 @@ fn format_camera_status(state: &AppState, muted: bool) -> (String, Color) {
 }
 
 fn format_mic_status(state: &AppState, muted: bool) -> (String, Color) {
+    if state.connection == ConnectionState::Connected {
+        match state.audio_status {
+            Some(AudioDeviceStatus::Unavailable { .. }) => {
+                return (
+                    t!("status.audio_unavailable").into_owned(),
+                    state.theme.error,
+                );
+            }
+            Some(AudioDeviceStatus::ListenOnly { .. }) => {
+                return (
+                    t!("status.listen_only").into_owned(),
+                    state.theme.status_away,
+                );
+            }
+            Some(AudioDeviceStatus::Ready { .. }) | None => {}
+        }
+    }
     if muted {
         return (t!("status.mic_muted").into_owned(), state.theme.text_muted);
     }
