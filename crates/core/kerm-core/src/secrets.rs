@@ -150,6 +150,32 @@ impl SecretStore {
     }
 }
 
+fn is_simple_bare_dotenv_value(value: &str) -> bool {
+    !value.is_empty()
+        && value
+            .chars()
+            .all(|c| c.is_ascii_graphic() && !matches!(c, '#' | '\'' | '"' | '\\' | '$'))
+}
+
+fn push_dotenv_value(out: &mut String, value: &str) {
+    if is_simple_bare_dotenv_value(value) {
+        out.push_str(value);
+        return;
+    }
+
+    out.push('"');
+    for ch in value.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '$' => out.push_str("\\$"),
+            '\n' => out.push_str("\\n"),
+            _ => out.push(ch),
+        }
+    }
+    out.push('"');
+}
+
 fn write_dotenv_map(
     env_path: &std::path::Path,
     entries: &BTreeMap<String, String>,
@@ -158,7 +184,7 @@ fn write_dotenv_map(
     for (key, value) in entries {
         content.push_str(key);
         content.push('=');
-        content.push_str(value);
+        push_dotenv_value(&mut content, value);
         content.push('\n');
     }
     write_secret_file(env_path, &content)?;
@@ -205,214 +231,20 @@ fn read_dotenv_map(path: &std::path::Path) -> Result<BTreeMap<String, String>, C
     let mut map = BTreeMap::new();
     for item in iter {
         let (key, value) = item.map_err(map_dotenv_error)?;
-        let trimmed = value.trim().to_owned();
-        if !trimmed.is_empty() {
-            map.insert(key, trimmed);
-        }
+        map.insert(key, value);
     }
     Ok(map)
 }
 
 fn lookup_precedence(map: &BTreeMap<String, String>, svc_key: &str) -> Option<String> {
-    map.get(svc_key)
-        .or_else(|| map.get(ENV_TOKEN_GLOBAL))
-        .or_else(|| map.get(ENV_TOKEN_LEGACY))
-        .cloned()
+    [svc_key, ENV_TOKEN_GLOBAL, ENV_TOKEN_LEGACY]
+        .into_iter()
+        .find_map(|key| {
+            map.get(key)
+                .map(|v| v.trim().to_owned())
+                .filter(|v| !v.is_empty())
+        })
 }
 
 #[cfg(test)]
-mod tests {
-    use std::collections::BTreeMap;
-
-    use super::{
-        ENV_TOKEN_GLOBAL, ENV_TOKEN_LEGACY, TokenScope, lookup_precedence, service_token_env_var,
-    };
-
-    #[test]
-    fn service_env_var_uppercases_service_name() {
-        assert_eq!(service_token_env_var("chat"), "KERM_CHAT_API_TOKEN");
-        assert_eq!(service_token_env_var("meet"), "KERM_MEET_API_TOKEN");
-    }
-
-    #[test]
-    fn precedence_prefers_service_over_global_over_legacy() {
-        let mut map = BTreeMap::new();
-        map.insert(ENV_TOKEN_LEGACY.to_owned(), "legacy-tok".to_owned());
-        assert_eq!(
-            lookup_precedence(&map, "KERM_MEET_API_TOKEN").as_deref(),
-            Some("legacy-tok")
-        );
-
-        map.insert(ENV_TOKEN_GLOBAL.to_owned(), "global-tok".to_owned());
-        assert_eq!(
-            lookup_precedence(&map, "KERM_MEET_API_TOKEN").as_deref(),
-            Some("global-tok")
-        );
-
-        map.insert("KERM_MEET_API_TOKEN".to_owned(), "meet-tok".to_owned());
-        assert_eq!(
-            lookup_precedence(&map, "KERM_MEET_API_TOKEN").as_deref(),
-            Some("meet-tok")
-        );
-    }
-
-    #[test]
-    fn token_scope_maps_to_expected_env_key() {
-        assert_eq!(TokenScope::Shared.env_key(), ENV_TOKEN_GLOBAL);
-        assert_eq!(
-            TokenScope::Service("drive".to_owned()).env_key(),
-            "KERM_DRIVE_API_TOKEN"
-        );
-    }
-
-    fn temp_test_dir(tag: &str) -> std::io::Result<std::path::PathBuf> {
-        let dir = std::env::temp_dir().join(format!("kerm-secrets-{tag}-{}", std::process::id()));
-        if dir.exists() {
-            std::fs::remove_dir_all(&dir)?;
-        }
-        Ok(dir)
-    }
-
-    #[test]
-    fn save_token_refuses_when_persistence_disallowed_or_keyring_forced()
-    -> Result<(), crate::CoreError> {
-        let token = crate::BearerToken::parse("valid-token")?;
-        let dir = temp_test_dir("refuse")?;
-
-        let disallowed = super::SecretStore::new(
-            crate::KermPaths::from_dir(dir.clone(), false),
-            crate::AuthBackend::Env,
-        );
-        assert!(matches!(
-            disallowed.save_token(&TokenScope::Shared, &token),
-            Err(crate::CoreError::SecretPersistenceRefused)
-        ));
-
-        let keyring = super::SecretStore::new(
-            crate::KermPaths::from_dir(dir.clone(), true),
-            crate::AuthBackend::Keyring,
-        );
-        assert!(matches!(
-            keyring.save_token(&TokenScope::Shared, &token),
-            Err(crate::CoreError::SecretBackendUnavailable {
-                backend: "keyring",
-                ..
-            })
-        ));
-
-        if dir.exists() {
-            std::fs::remove_dir_all(dir)?;
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn save_token_preserves_sibling_keys_and_updates_shadowing_service_key()
-    -> Result<(), crate::CoreError> {
-        let dir = temp_test_dir("shadow")?;
-        let paths = crate::KermPaths::from_dir(dir.clone(), true);
-        let store = super::SecretStore::new(paths.clone(), crate::AuthBackend::Env);
-
-        let meet_tok = crate::BearerToken::parse("meet-secret")?;
-        let stale_chat_tok = crate::BearerToken::parse("stale-chat-secret")?;
-        let fresh_chat_tok = crate::BearerToken::parse("fresh-chat-secret")?;
-
-        store.save_token(&TokenScope::Service("meet".to_owned()), &meet_tok)?;
-        store.save_token(&TokenScope::Service("chat".to_owned()), &stale_chat_tok)?;
-
-        // Onboarding save for `chat` must replace stale `KERM_CHAT_API_TOKEN` so it is not shadowed.
-        store.save_token_for_service("chat", &fresh_chat_tok)?;
-
-        let map = super::read_dotenv_map(&paths.env_path())?;
-        assert_eq!(
-            lookup_precedence(&map, "KERM_CHAT_API_TOKEN").as_deref(),
-            Some("fresh-chat-secret")
-        );
-        assert_eq!(
-            lookup_precedence(&map, "KERM_MEET_API_TOKEN").as_deref(),
-            Some("meet-secret")
-        );
-
-        std::fs::remove_dir_all(dir)?;
-        Ok(())
-    }
-
-    #[test]
-    fn save_token_for_service_uses_shared_scope_when_no_service_override_exists()
-    -> Result<(), crate::CoreError> {
-        let dir = temp_test_dir("shared")?;
-        let paths = crate::KermPaths::from_dir(dir.clone(), true);
-        let store = super::SecretStore::new(paths.clone(), crate::AuthBackend::Env);
-
-        let tok = crate::BearerToken::parse("shared-secret")?;
-        store.save_token_for_service("chat", &tok)?;
-
-        let map = super::read_dotenv_map(&paths.env_path())?;
-        assert_eq!(
-            map.get(ENV_TOKEN_GLOBAL).map(String::as_str),
-            Some("shared-secret")
-        );
-        assert!(!map.contains_key("KERM_CHAT_API_TOKEN"));
-
-        std::fs::remove_dir_all(dir)?;
-        Ok(())
-    }
-
-    #[test]
-    fn save_token_refuses_to_clobber_malformed_dotenv_and_redacts_secret_content()
-    -> Result<(), crate::CoreError> {
-        let dir = temp_test_dir("malformed")?;
-        std::fs::create_dir_all(&dir)?;
-        let paths = crate::KermPaths::from_dir(dir.clone(), true);
-        let original = "KERM_MEET_API_TOKEN=super-secret-value\nINVALID LINE WITHOUT EQUALS\n";
-        std::fs::write(paths.env_path(), original)?;
-
-        let store = super::SecretStore::new(paths.clone(), crate::AuthBackend::Env);
-        let tok = crate::BearerToken::parse("new-chat-token")?;
-        let err = store.save_token(&TokenScope::Shared, &tok);
-        assert!(matches!(err, Err(crate::CoreError::DotenvParse { .. })));
-        if let Err(ref e) = err {
-            assert!(!e.to_string().contains("super-secret-value"));
-            assert!(!e.to_string().contains("INVALID LINE"));
-        }
-        assert_eq!(std::fs::read_to_string(paths.env_path())?, original);
-
-        std::fs::remove_dir_all(dir)?;
-        Ok(())
-    }
-
-    #[test]
-    fn save_token_for_service_validates_backend_and_persistence_before_reading_malformed_dotenv()
-    -> Result<(), crate::CoreError> {
-        let dir = temp_test_dir("service-refuse-malformed")?;
-        std::fs::create_dir_all(&dir)?;
-        let paths_allowed = crate::KermPaths::from_dir(dir.clone(), true);
-        let original = "INVALID LINE WITHOUT EQUALS\n";
-        std::fs::write(paths_allowed.env_path(), original)?;
-
-        let token = crate::BearerToken::parse("valid-token")?;
-
-        let keyring = super::SecretStore::new(paths_allowed.clone(), crate::AuthBackend::Keyring);
-        assert!(matches!(
-            keyring.save_token_for_service("chat", &token),
-            Err(crate::CoreError::SecretBackendUnavailable {
-                backend: "keyring",
-                ..
-            })
-        ));
-
-        let disallowed = super::SecretStore::new(
-            crate::KermPaths::from_dir(dir.clone(), false),
-            crate::AuthBackend::Env,
-        );
-        assert!(matches!(
-            disallowed.save_token_for_service("chat", &token),
-            Err(crate::CoreError::SecretPersistenceRefused)
-        ));
-
-        assert_eq!(std::fs::read_to_string(paths_allowed.env_path())?, original);
-
-        std::fs::remove_dir_all(dir)?;
-        Ok(())
-    }
-}
+mod tests;
