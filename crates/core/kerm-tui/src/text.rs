@@ -43,13 +43,20 @@ fn offset_datetime(timestamp_ms: i64) -> Option<OffsetDateTime> {
 /// Strips ANSI/OSC escape sequences and all C0/C1 control characters for single-line UI labels.
 #[must_use]
 pub fn sanitize_terminal_text(input: &str) -> String {
-    sanitize_inner(input, false)
+    sanitize_inner(input, false, SanitizeMode::Display)
 }
 
 /// Strips ANSI/OSC escape sequences and C0/C1 control characters while preserving `\n`.
 #[must_use]
 pub fn sanitize_multiline_text(input: &str) -> String {
-    sanitize_inner(input, true)
+    sanitize_inner(input, true, SanitizeMode::Display)
+}
+
+/// Strips ANSI/OSC escape sequences and C0/C1 control characters from pasted user input while
+/// preserving legitimate Unicode (combining marks, ZWNJ/ZWJ, variation selectors, Unicode spaces).
+#[must_use]
+pub fn sanitize_pasted_text(input: &str, allow_newlines: bool) -> String {
+    sanitize_inner(input, allow_newlines, SanitizeMode::Paste)
 }
 
 /// Truncates `text` to fit within `max_width` display cells, appending `…` when clipped.
@@ -140,7 +147,13 @@ fn take_width_suffix(graphemes: &[(&str, usize)], budget: usize) -> String {
     graphemes[start..].iter().map(|&(g, _)| g).collect()
 }
 
-fn sanitize_inner(input: &str, allow_newlines: bool) -> String {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SanitizeMode {
+    Display,
+    Paste,
+}
+
+fn sanitize_inner(input: &str, allow_newlines: bool, mode: SanitizeMode) -> String {
     let mut out = String::with_capacity(input.len());
     let mut chars = input.chars().peekable();
 
@@ -150,17 +163,24 @@ fn sanitize_inner(input: &str, allow_newlines: bool) -> String {
             '\u{009b}' => skip_csi_sequence(&mut chars),
             '\n' if allow_newlines => out.push('\n'),
             '\t' | '\n' | '\r' => out.push(' '),
-            c if is_unicode_space(c) => out.push(' '),
-            c if ('\u{0300}'..='\u{036f}').contains(&c) => {
-                if let Some(prev) = out.pop() {
-                    out.push(compose_latin_nfd(prev, c).unwrap_or(prev));
-                }
-            }
-            c if c.is_control() || is_width_hazard(c) => {}
+            c if c.is_control() => {}
+            c if mode == SanitizeMode::Display => push_display_char(&mut out, c),
             c => out.push(c),
         }
     }
     out
+}
+
+fn push_display_char(out: &mut String, ch: char) {
+    if is_unicode_space(ch) {
+        out.push(' ');
+    } else if ('\u{0300}'..='\u{036f}').contains(&ch) {
+        if let Some(prev) = out.pop() {
+            out.push(compose_latin_nfd(prev, ch).unwrap_or(prev));
+        }
+    } else if !is_width_hazard(ch) {
+        out.push(ch);
+    }
 }
 
 fn skip_esc_sequence(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
@@ -247,7 +267,10 @@ const fn is_width_hazard(ch: char) -> bool {
 mod tests {
     use ratatui::text::Span;
 
-    use super::{sanitize_terminal_text, shorten_path_display, truncate_middle, truncate_to_width};
+    use super::{
+        sanitize_pasted_text, sanitize_terminal_text, shorten_path_display, truncate_middle,
+        truncate_to_width,
+    };
 
     #[test]
     fn strips_ansi_and_osc_escape_sequences() {
@@ -362,5 +385,18 @@ mod tests {
         assert_eq!(sanitize_terminal_text("❤️ ⚠️ 🖼️"), "❤️ ⚠️ 🖼️");
         let dirty = "\x1b[31m❤️\x1b[0m \u{202e}spoof\u{200b}\u{feff}\x07 👩‍💻";
         assert_eq!(sanitize_terminal_text(dirty), "❤️ spoof 👩‍💻");
+    }
+
+    #[test]
+    fn sanitize_pasted_text_preserves_unicode_and_strips_terminal_controls() {
+        let input = "\x1b[31mn\u{0303} o\u{0301} a\u{030a}\x1b[0m\tمی\u{200c}خواهم\n👨‍👩‍👧‍👦\u{fe0f}\u{fe0e}\u{00a0}\x00\x07\x7f\u{009b}1m\x1b]0;evil\x07end";
+        assert_eq!(
+            sanitize_pasted_text(input, true),
+            "n\u{0303} o\u{0301} a\u{030a} می\u{200c}خواهم\n👨‍👩‍👧‍👦\u{fe0f}\u{fe0e}\u{00a0}end"
+        );
+        assert_eq!(
+            sanitize_pasted_text(input, false),
+            "n\u{0303} o\u{0301} a\u{030a} می\u{200c}خواهم 👨‍👩‍👧‍👦\u{fe0f}\u{fe0e}\u{00a0}end"
+        );
     }
 }

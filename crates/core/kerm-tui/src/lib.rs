@@ -83,8 +83,8 @@ pub use terminal::{
     map_terminal_event, normalize_altgr_key, poll_ready_terminal_event, wheel_scroll_direction,
 };
 pub use text::{
-    format_date, format_hhmm, init_local_offset, sanitize_multiline_text, sanitize_terminal_text,
-    shorten_path_display, truncate_to_width,
+    format_date, format_hhmm, init_local_offset, sanitize_multiline_text, sanitize_pasted_text,
+    sanitize_terminal_text, shorten_path_display, truncate_to_width,
 };
 pub use text_wrap::wrap_styled_spans;
 pub use theme::{Theme, ThemePreset};

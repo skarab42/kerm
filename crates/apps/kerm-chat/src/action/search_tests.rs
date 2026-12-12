@@ -802,3 +802,18 @@ fn multiline_search_command_flattens_query_and_loading_blocks_overlay_click()
     assert!(matches!(&state.overlay, Overlay::Search(m) if m.loading));
     Ok(())
 }
+
+#[test]
+fn search_paste_preserves_unicode_and_strips_controls() -> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ..) = seeded_state()?;
+    let _ = submit_command(&mut state, "/search");
+    let _ = reduce(
+        &mut state,
+        Action::Paste("\x1b[31mn\u{0303}\x1b[0m\nمی\u{200c}خواهم\x07".to_owned()),
+    );
+    assert!(matches!(
+        &state.overlay,
+        Overlay::Search(m) if m.query() == "n\u{0303} می\u{200c}خواهم" && m.input.lines().len() == 1
+    ));
+    Ok(())
+}

@@ -482,6 +482,28 @@ fn apply_composer_paste_strips_ansi_osc_and_normalizes_line_endings() {
 }
 
 #[test]
+fn paste_preserves_legitimate_unicode_while_stripping_escapes_and_controls() {
+    let nfd = "espana: n\u{0303}, o\u{0301}, a\u{030a}";
+    let persian_zwnj = "می\u{200c}خواهم";
+    let emoji_zwj = "👨‍👩‍👧‍👦 ❤️\u{00a0}ok";
+    let payload = format!(
+        "\x1b[31m{nfd}\x1b[0m\r\n\x1b]0;title\x07{persian_zwnj}\x00\x07\x7f\n\u{009b}32m{emoji_zwj}"
+    );
+
+    let mut ta = TextArea::default();
+    apply_composer_paste(&mut ta, &payload);
+    assert_eq!(ta.lines(), &[nfd, persian_zwnj, emoji_zwj]);
+
+    let mut line = String::new();
+    apply_line_paste(
+        &mut line,
+        &format!("\x1b[31m{nfd}\x1b[0m {persian_zwnj}\x00\x07\x7f {emoji_zwj}"),
+        false,
+    );
+    assert_eq!(line, format!("{nfd} {persian_zwnj} {emoji_zwj}"));
+}
+
+#[test]
 fn composer_height_clamps_to_one_through_four_plus_padding() {
     let mut ta = TextArea::default();
     assert_eq!(composer_height(&ta), 3);
