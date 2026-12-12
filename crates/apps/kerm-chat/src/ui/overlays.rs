@@ -116,6 +116,9 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         Overlay::MediaPreview(preview) => {
             super::media_preview::render(frame, area, state, preview);
         }
+        Overlay::Search(search) => {
+            super::search_modal::render(frame, area, state, search);
+        }
     }
 }
 
@@ -156,10 +159,9 @@ fn render_help_modal(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
 
 fn help_keybinding_rows() -> Vec<(String, String)> {
     [
-        ("Ctrl+K · Alt+↑/↓", t!("help_modal.key_switcher")),
-        ("Tab · h/l · m", t!("help_modal.key_focus")),
-        ("↵/t · e/d/r/y/g", t!("help_modal.key_messages")),
-        ("Shift+↵ · Esc · ^C", t!("help_modal.key_esc")),
+        ("Ctrl+K · Ctrl+F · Alt+↑/↓", t!("help_modal.key_switcher")),
+        ("Tab · m · Shift+↵ · Esc", t!("help_modal.key_focus")),
+        ("↵/t · e/d/r/y/b/g", t!("help_modal.key_messages")),
     ]
     .into_iter()
     .map(|(k, v)| (k.to_owned(), v.into_owned()))
@@ -170,17 +172,16 @@ fn help_command_rows() -> Vec<(String, String)> {
     let available = ThemePreset::available_names();
     COMMAND_SPECS
         .iter()
-        .filter(|spec| spec.name != "unmute")
+        .filter(|spec| !matches!(spec.name, "unmute" | "saved"))
         .map(|spec| {
-            let (usage, desc) = if spec.name == "mute" {
-                ("/mute | /unmute", t!(spec.description_key))
-            } else if spec.name == "theme" {
-                (
+            let (usage, desc) = match spec.name {
+                "mute" => ("/mute | /unmute", t!(spec.description_key)),
+                "search" => ("/search | /saved", t!(spec.description_key)),
+                "theme" => (
                     spec.usage,
                     t!(spec.description_key, available = available.as_str()),
-                )
-            } else {
-                (spec.usage, t!(spec.description_key))
+                ),
+                _ => (spec.usage, t!(spec.description_key)),
             };
             (usage.to_owned(), desc.into_owned())
         })

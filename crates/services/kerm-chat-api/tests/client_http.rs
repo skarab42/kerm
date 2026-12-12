@@ -1030,3 +1030,129 @@ async fn upsert_and_delete_drafts_encode_expected_requests()
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn search_posts_encodes_request_and_validates_inputs()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kerm_chat_api::SearchPostsPage;
+
+    let sub = Subdomain::parse("acme")?;
+    let team_id = Uuid::from_u128(400);
+    let empty_php_list = r#"{"order":[],"posts":[],"has_limitation":true}"#;
+    let (url, rx) = spawn_single_response_server(json_ok_response(empty_php_list))?;
+    let search_list = make_client(url)?
+        .search_posts(
+            &sub,
+            team_id,
+            "deploy",
+            SearchPostsPage {
+                page: 1,
+                per_page: 50,
+            },
+        )
+        .await?;
+    assert_eq!(search_list.order, Vec::<Uuid>::new());
+    assert!(search_list.posts.is_empty());
+    assert!(search_list.has_limitation);
+    let req = rx.recv()?;
+    assert_eq!(
+        req.request_line,
+        format!("POST /api/v4/teams/{team_id}/posts/search HTTP/1.1")
+    );
+    let body: serde_json::Value = serde_json::from_str(&req.body)?;
+    assert_eq!(
+        body,
+        serde_json::json!({
+            "terms": "deploy",
+            "is_or_search": false,
+            "page": 1,
+            "per_page": 50
+        })
+    );
+
+    let offline = make_client(Url::parse("http://127.0.0.1:9")?)?;
+    assert!(matches!(
+        offline
+            .search_posts(
+                &sub,
+                team_id,
+                "   ",
+                SearchPostsPage {
+                    page: 0,
+                    per_page: 50,
+                },
+            )
+            .await,
+        Err(ApiError::InvalidInput { field: "terms", .. })
+    ));
+    Ok(())
+}
+
+#[tokio::test]
+async fn list_flagged_posts_encodes_query_and_validates_per_page()
+-> Result<(), Box<dyn std::error::Error>> {
+    let sub = Subdomain::parse("acme")?;
+    let team_id = Uuid::from_u128(400);
+
+    let offline = make_client(Url::parse("http://127.0.0.1:9")?)?;
+    assert!(matches!(
+        offline.list_flagged_posts(&sub, team_id, 0, 0).await,
+        Err(ApiError::InvalidInput {
+            field: "per_page",
+            ..
+        })
+    ));
+
+    let empty_php_list = r#"{"order":[],"posts":[],"has_limitation":false}"#;
+    let (url, rx) = spawn_single_response_server(json_ok_response(empty_php_list))?;
+    let flagged = make_client(url)?
+        .list_flagged_posts(&sub, team_id, 0, 60)
+        .await?;
+    assert!(flagged.posts.is_empty());
+    assert_eq!(
+        rx.recv()?.request_line,
+        format!("GET /api/v4/users/me/posts/flagged?team_id={team_id}&page=0&per_page=60 HTTP/1.1")
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn flag_and_unflag_post_encode_preference_requests() -> Result<(), Box<dyn std::error::Error>>
+{
+    let sub = Subdomain::parse("acme")?;
+    let user_id = Uuid::from_u128(401);
+    let post_id = Uuid::from_u128(402);
+    let expected_pref = serde_json::json!([{
+        "user_id": user_id,
+        "category": "flagged_post",
+        "name": post_id.to_string(),
+        "value": "true"
+    }]);
+
+    let (url, rx) = spawn_single_response_server(json_ok_response(r#"{"status":"OK"}"#))?;
+    make_client(url)?.flag_post(&sub, user_id, post_id).await?;
+    let req = rx.recv()?;
+    assert_eq!(
+        req.request_line,
+        "PUT /api/v4/users/me/preferences HTTP/1.1"
+    );
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&req.body)?,
+        expected_pref
+    );
+
+    let (url, rx) = spawn_single_response_server(json_ok_response(r#"{"status":"OK"}"#))?;
+    make_client(url)?
+        .unflag_post(&sub, user_id, post_id)
+        .await?;
+    let req = rx.recv()?;
+    assert_eq!(
+        req.request_line,
+        "POST /api/v4/users/me/preferences/delete HTTP/1.1"
+    );
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&req.body)?,
+        expected_pref
+    );
+    Ok(())
+}

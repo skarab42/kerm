@@ -7,6 +7,7 @@ mod hd_preview;
 mod media_tasks;
 mod mutation_tasks;
 mod render_fix;
+mod search_tasks;
 mod session_effects;
 #[cfg(test)]
 mod tests;
@@ -20,21 +21,21 @@ use crossterm::event::{Event, EventStream, MouseEventKind};
 use futures_util::StreamExt;
 use kerm_chat_api::{BearerToken, ChatClient};
 use kerm_tui::{
-    TerminalEvent, TerminalSession, ThemePreset, UI_TICK_INTERVAL, clear_hd_on_deactivate,
-    drain_wheel_burst, poll_ready_terminal_event, wheel_scroll_direction,
+    TerminalEvent, TerminalSession, ThemePreset, clear_hd_on_deactivate, drain_wheel_burst,
+    poll_ready_terminal_event, wheel_scroll_direction,
 };
 use rust_i18n::t;
-use tokio::{sync::mpsc, time::interval};
+use tokio::sync::mpsc;
 use tracing::{info, warn};
 use uuid::Uuid;
 
 #[cfg(test)]
 use self::{context::RefreshCoalescer, render_fix::collect_chat_line_tails};
 use self::{
-    context::{RealtimeHandle, RuntimeContext},
+    context::{RealtimeHandle, RuntimeContext, UiTickTimer},
     effects::dispatch_effects,
     hd_preview::{HdPreviewCache, flush_hd_preview, is_hd_preview_active},
-    render_fix::{collect_frame_fixes, flush_line_tails, flush_split_reanchors},
+    render_fix::collect_frame_fixes,
     session_effects::spawn_workspace_load,
 };
 use crate::{
@@ -73,7 +74,7 @@ async fn run_loop(
     mut rx: mpsc::Receiver<Action>,
 ) -> Result<()> {
     let mut events = EventStream::new();
-    let mut tick = interval(UI_TICK_INTERVAL);
+    let mut tick = UiTickTimer::with_period(kerm_tui::UI_TICK_INTERVAL);
     let mut needs_redraw = true;
     let mut force_full_repaint = false;
     let mut hd_cache = HdPreviewCache::default();
@@ -93,9 +94,11 @@ async fn run_loop(
             force_full_repaint = false;
             needs_redraw = false;
         }
-        let next = match pending_event.take() {
-            Some(ev) => ev,
-            None => next_ui_event(&mut rx, &mut events, &mut tick, &mut state, &mut hd_cache).await,
+        let next = if let Some(ev) = pending_event.take() {
+            ev
+        } else {
+            let interval = tick.sync(state.needs_tick());
+            next_ui_event(&mut rx, &mut events, interval, &mut state, &mut hd_cache).await
         };
         match next {
             LoopEvent::Action(action) => {
@@ -151,15 +154,11 @@ fn draw_frame(
     session.draw_synchronized(
         full_repaint,
         |frame| {
-            let mut tails = Vec::new();
-            let mut reanchors = Vec::new();
             ui::draw(frame, state);
-            collect_frame_fixes(frame.buffer_mut(), state, &mut tails, &mut reanchors);
-            (tails, reanchors)
+            collect_frame_fixes(frame.buffer_mut(), state)
         },
-        |(tails, reanchors), terminal, out| {
-            flush_split_reanchors(&reanchors, terminal.backend_mut(), out);
-            flush_line_tails(&tails, out);
+        |fixes, terminal, out| {
+            fixes.flush(terminal.backend_mut(), out);
             flush_hd_preview(state, hd_cache, out);
         },
     )?;

@@ -11,6 +11,7 @@ use super::{
     commands::switch_to_workspace,
     media::handle_media_preview_key,
     reactions::handle_reaction_picker_key,
+    search::handle_search_modal_key,
     status_cmd::{emit_clear_custom_status, emit_status_update},
     switcher::handle_switcher_key,
 };
@@ -26,6 +27,7 @@ pub(super) fn handle_overlay_key(state: &mut AppState, key: KeyEvent) -> Vec<Eff
         Overlay::DeleteConfirm(_) => handle_delete_confirm_key(state, key),
         Overlay::ReactionPicker(_) => handle_reaction_picker_key(state, key),
         Overlay::MediaPreview(_) => handle_media_preview_key(state, key),
+        Overlay::Search(_) => handle_search_modal_key(state, key),
         Overlay::None => Vec::new(),
     }
 }

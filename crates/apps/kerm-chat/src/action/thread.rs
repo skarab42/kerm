@@ -13,6 +13,7 @@ use super::{
         begin_edit_selected_post, copy_selected_post_text, open_delete_confirm_for_selected_post,
         open_reaction_picker_for_selected_post,
     },
+    search::toggle_bookmark_selected_post,
 };
 use crate::state::{AppState, FocusPane, LoadedThreadPage, MessageStreamState, PaginationState};
 
@@ -170,6 +171,7 @@ pub(super) fn handle_thread_messages_key(state: &mut AppState, key: KeyEvent) ->
         KeyCode::Char('e') => begin_edit_selected_post(state, true),
         KeyCode::Char('g') => jump_to_selected_permalink(state, true),
         KeyCode::Char('y') => copy_selected_post_text(state, true),
+        KeyCode::Char('b') => toggle_bookmark_selected_post(state, true),
         KeyCode::Char('v') => preview_selected_media(state, true),
         KeyCode::Char('o') => open_selected_media(state, true),
         KeyCode::Char('s') => save_selected_media(state, true),

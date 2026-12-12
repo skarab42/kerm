@@ -16,6 +16,7 @@ use super::{
         move_switcher_selection, move_theme_picker, move_workspace_picker,
     },
     reactions::{confirm_reaction_picker, move_reaction_picker},
+    search::{jump_to_selected_search_post, move_search_selection},
     thread::maybe_prefetch_older_thread_posts,
     workspace::{open_channel_by_id, open_thread_from_summary},
 };
@@ -74,6 +75,7 @@ fn scroll_overlay(state: &mut AppState, dir: isize) {
         Overlay::StatusPicker(_) => move_status_picker(state, dir),
         Overlay::WorkspacePicker(_) => move_workspace_picker(state, dir),
         Overlay::ReactionPicker(_) => move_reaction_picker(state, dir),
+        Overlay::Search(_) => move_search_selection(state, dir),
         Overlay::MediaPreview(_) => {
             super::media::scroll_media_preview(state, if dir < 0 { -3 } else { 3 });
         }
@@ -95,6 +97,9 @@ fn overlay_list_len(state: &AppState) -> Option<usize> {
             let active = state.my_reaction_names(rp.post_id);
             Some(filtered_reactions_for_post(&rp.query, &active, &state.custom_emojis).len())
         }
+        Overlay::Search(modal) => {
+            (!modal.loading).then(|| state.search_modal_visible_posts(modal).len())
+        }
         Overlay::Help | Overlay::DeleteConfirm(_) | Overlay::MediaPreview(_) | Overlay::None => {
             None
         }
@@ -106,6 +111,20 @@ fn handle_overlay_list_click(state: &mut AppState, pos: Position) -> Vec<Effect>
         return Vec::new();
     };
     let regions = state.layout.get();
+    if matches!(state.overlay, Overlay::Search(_)) {
+        if !regions.overlay_list.contains(pos) {
+            return Vec::new();
+        }
+        let idx = regions.overlay_list_offset
+            + usize::from(pos.y.saturating_sub(regions.overlay_list.y)) / 2;
+        if idx >= len {
+            return Vec::new();
+        }
+        if let Overlay::Search(modal) = &mut state.overlay {
+            modal.selected = idx;
+        }
+        return jump_to_selected_search_post(state);
+    }
     let Some(idx) = hit_list_row(regions.overlay_list, regions.overlay_list_offset, len, pos)
     else {
         return Vec::new();
@@ -131,9 +150,11 @@ fn handle_overlay_list_click(state: &mut AppState, pos: Position) -> Vec<Effect>
             rp.selected = idx;
             confirm_reaction_picker(state)
         }
-        Overlay::Help | Overlay::DeleteConfirm(_) | Overlay::MediaPreview(_) | Overlay::None => {
-            Vec::new()
-        }
+        Overlay::Search(_)
+        | Overlay::Help
+        | Overlay::DeleteConfirm(_)
+        | Overlay::MediaPreview(_)
+        | Overlay::None => Vec::new(),
     }
 }
 

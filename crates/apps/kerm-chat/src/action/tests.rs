@@ -916,6 +916,7 @@ fn empty_workspace_snapshot(
         statuses: std::collections::HashMap::new(),
         unread_threads: Vec::new(),
         drafts: Vec::new(),
+        flagged_post_ids: std::collections::HashSet::new(),
         custom_emojis: Vec::new(),
     })
 }

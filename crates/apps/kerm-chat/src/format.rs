@@ -89,6 +89,13 @@ pub(crate) fn format_date(unix_ms: u64) -> String {
     i64::try_from(unix_ms).map_or_else(|_| "----/--/--".to_owned(), kerm_tui::format_date)
 }
 
+/// Formats single-line chat text by resolving `:shortcode:` emojis, sanitizing control/ANSI
+/// sequences, and padding wide emojis so terminals do not glue them onto following words.
+#[must_use]
+pub(crate) fn format_chat_inline(raw: &str) -> String {
+    pad_inline_emojis(&sanitize_terminal_text(&replace_shortcodes(raw)))
+}
+
 /// Prepares a raw chat message for Markdown rendering by resolving `:shortcode:` emojis,
 /// sanitizing control/ANSI sequences (normalizing newlines to `\n`), padding wide emojis,
 /// and preserving single newlines as `CommonMark` hard line breaks.
@@ -246,8 +253,8 @@ mod tests {
     use kerm_chat_api::models::user::PresenceState;
 
     use super::{
-        format_date, format_hhmm, pad_inline_emojis, prepare_chat_markdown, presence_label,
-        preserve_chat_newlines, replace_shortcodes, resolve_shortcode_glyph,
+        format_chat_inline, format_date, format_hhmm, pad_inline_emojis, prepare_chat_markdown,
+        presence_label, preserve_chat_newlines, replace_shortcodes, resolve_shortcode_glyph,
         sanitize_multiline_text, sanitize_terminal_text,
     };
 
@@ -305,6 +312,19 @@ mod tests {
         assert_eq!(pad_inline_emojis("🤩 hahaha"), "🤩  hahaha");
         assert_eq!(pad_inline_emojis("🤩hahaha"), "🤩  hahaha");
         assert_eq!(pad_inline_emojis("Hello 🚀!"), "Hello 🚀!");
+    }
+
+    #[test]
+    fn format_chat_inline_resolves_shortcodes_sanitizes_and_pads_wide_emojis() {
+        assert_eq!(format_chat_inline("✅ Release"), "✅  Release");
+        assert_eq!(
+            format_chat_inline("Coucou ! 👋 Comment"),
+            "Coucou ! 👋  Comment"
+        );
+        assert_eq!(
+            format_chat_inline("deploy :rocket: \x1b[31mprod\x1b[0m"),
+            "deploy 🚀  prod"
+        );
     }
 
     #[test]

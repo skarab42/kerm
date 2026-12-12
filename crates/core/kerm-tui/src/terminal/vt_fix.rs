@@ -12,7 +12,19 @@ use ratatui::{
     buffer::{Buffer, Cell},
     layout::Rect,
     style::Color,
+    text::Span,
 };
+
+/// Single-row interior clear (`CSI <count> X`) erasing trailing cells without touching borders.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RectRowClear {
+    /// Starting column (0-indexed) past the last non-blank cell on the row.
+    pub x: u16,
+    /// Row index (0-indexed).
+    pub y: u16,
+    /// Number of interior cells to erase up to the right edge of the interior rect.
+    pub count: u16,
+}
 
 /// Captured right-pane row cells to re-anchor with an explicit `MoveTo` after clearing any
 /// stranded or emoji-drifted characters between a left column and a split divider.
@@ -25,13 +37,28 @@ pub struct SplitRowReanchor {
 
 /// Computes `(tail_x, y)` past the last non-blank cell on each row of `rect`.
 pub fn collect_rect_line_tails(buf: &Buffer, rect: Rect, tails: &mut Vec<(u16, u16)>) {
+    for_each_row_tail(buf, rect, |tail_x, y| tails.push((tail_x, y)));
+}
+
+/// Computes interior trailing-cell clears (`x..rect.right()`) on each row of `rect`.
+pub fn collect_rect_interior_clears(buf: &Buffer, rect: Rect, clears: &mut Vec<RectRowClear>) {
+    for_each_row_tail(buf, rect, |x, y| {
+        clears.push(RectRowClear {
+            x,
+            y,
+            count: rect.right() - x,
+        });
+    });
+}
+
+fn for_each_row_tail(buf: &Buffer, rect: Rect, mut on_tail: impl FnMut(u16, u16)) {
     if rect.width == 0 || rect.height == 0 {
         return;
     }
     for y in rect.y..rect.bottom() {
         let tail_x = row_tail_start(buf, rect, y);
         if tail_x < rect.right() {
-            tails.push((tail_x, y));
+            on_tail(tail_x, y);
         }
     }
 }
@@ -123,14 +150,67 @@ pub fn flush_line_tails(tails: &[(u16, u16)], out: &mut impl Write) {
     }
 }
 
+/// Emits ECMA-48 `ECH` (`CSI <n> X`) for each row clear so modal interiors wipe ghost characters
+/// without disturbing surrounding borders.
+pub fn flush_interior_clears(clears: &[RectRowClear], out: &mut impl Write) {
+    if clears.is_empty() {
+        return;
+    }
+    for clear in clears.iter().filter(|c| c.count > 0) {
+        if let Err(err) = queue!(out, MoveTo(clear.x, clear.y))
+            .and_then(|()| write!(out, "\x1b[{}X", clear.count))
+        {
+            tracing::warn!(error = %err, row = clear.y, "failed to write interior clear");
+        }
+    }
+    if let Err(err) = out.flush() {
+        tracing::warn!(error = %err, "failed to flush interior clears");
+    }
+}
+
 fn row_tail_start(buf: &Buffer, rect: Rect, y: u16) -> u16 {
-    let mut last_non_blank: Option<u16> = None;
+    let mut tail_x = rect.x;
     for x in rect.x..rect.right() {
         let cell = &buf[(x, y)];
         let is_blank = cell.symbol() == " " && cell.bg == Color::Reset && cell.modifier.is_empty();
         if !is_blank {
-            last_non_blank = Some(x);
+            let cell_width = u16::try_from(Span::raw(cell.symbol()).width())
+                .unwrap_or(1)
+                .max(1);
+            tail_x = tail_x.max(x.saturating_add(cell_width));
         }
     }
-    last_non_blank.map_or(rect.x, |x| x.saturating_add(1))
+    tail_x.min(rect.right())
+}
+
+#[cfg(test)]
+mod tests {
+    use ratatui::{buffer::Buffer, layout::Rect, style::Style};
+
+    use super::{RectRowClear, collect_rect_interior_clears, flush_interior_clears};
+
+    #[test]
+    fn interior_clears_skip_trailing_wide_emoji_and_emit_ech_only() {
+        let mut buf = Buffer::empty(Rect::new(0, 0, 12, 1));
+        // Interior is cols 1..10, right border '│' at col 10
+        buf.set_string(2, 0, "👍", Style::default());
+        buf.set_string(10, 0, "│", Style::default());
+
+        let mut clears = Vec::new();
+        collect_rect_interior_clears(&buf, Rect::new(1, 0, 9, 1), &mut clears);
+        assert_eq!(
+            clears,
+            vec![RectRowClear {
+                x: 4,
+                y: 0,
+                count: 6
+            }]
+        );
+
+        let mut out = Vec::new();
+        flush_interior_clears(&clears, &mut out);
+        let emitted = String::from_utf8_lossy(&out);
+        assert!(emitted.contains("\x1b[6X"), "expected ECH in {emitted:?}");
+        assert!(!emitted.contains("\x1b[K"), "unexpected EL in {emitted:?}");
+    }
 }

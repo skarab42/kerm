@@ -9,6 +9,7 @@ use super::{
     drafts::{clear_draft_and_emit, flush_active_drafts, sync_thread_draft},
     messages_input::jump_to_live_bottom,
     mute::cmd_mute,
+    search::{open_saved_modal, open_search_modal},
     status_cmd::{cmd_mouse, cmd_status, cmd_theme},
     workspace::open_channel_by_id,
 };
@@ -129,6 +130,8 @@ fn execute_slash_command(state: &mut AppState, cmd: SlashCommand) -> Vec<Effect>
         SlashCommand::Me(arg) => cmd_me(state, arg),
         SlashCommand::Mute(arg) => cmd_mute(state, arg, true),
         SlashCommand::Unmute(arg) => cmd_mute(state, arg, false),
+        SlashCommand::Search(arg) => open_search_modal(state, arg),
+        SlashCommand::Saved => open_saved_modal(state),
         SlashCommand::Attach(arg) => cmd_attach(state, arg),
         SlashCommand::Workspace(arg) => cmd_workspace(state, arg),
         SlashCommand::Theme(arg) => cmd_theme(state, arg),

@@ -176,6 +176,7 @@ pub(super) fn apply_workspace(
     state.category_order = snapshot.category_order;
     state.unread_threads = snapshot.unread_threads;
     state.set_drafts(snapshot.drafts);
+    state.flagged_post_ids = snapshot.flagged_post_ids;
     state.custom_emojis = snapshot.custom_emojis;
     state.users = snapshot.users.into_iter().map(|u| (u.id, u)).collect();
     state.statuses = snapshot.statuses;
@@ -198,13 +199,10 @@ pub(super) fn apply_workspace(
 }
 
 fn decode_custom_status(me: &kerm_chat_api::models::user::CurrentUser) -> Option<CustomStatus> {
-    match me.custom_status() {
-        Ok(status) => status,
-        Err(err) => {
-            tracing::warn!(error = %err, "failed to decode user customStatus payload");
-            None
-        }
-    }
+    me.custom_status().unwrap_or_else(|err| {
+        tracing::warn!(error = %err, "failed to decode user customStatus payload");
+        None
+    })
 }
 
 fn reset_workspace_channel_state(state: &mut AppState) {
@@ -212,6 +210,7 @@ fn reset_workspace_channel_state(state: &mut AppState) {
     state.my_custom_status = None;
     state.unread_threads.clear();
     state.drafts.clear();
+    state.flagged_post_ids.clear();
     state.custom_emojis.clear();
     state.selected_row = 0;
     state.reset_active_channel_state();

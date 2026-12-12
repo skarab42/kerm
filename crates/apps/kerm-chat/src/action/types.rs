@@ -1,6 +1,6 @@
 //! TEA action and workspace snapshot type definitions.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crossterm::event::{KeyEvent, MouseEvent};
 use kerm_chat_api::models::{
@@ -43,6 +43,7 @@ pub(crate) struct WorkspaceSnapshot {
     pub(crate) statuses: HashMap<Uuid, PresenceState>,
     pub(crate) unread_threads: Vec<ThreadSummary>,
     pub(crate) drafts: Vec<Draft>,
+    pub(crate) flagged_post_ids: HashSet<Uuid>,
     pub(crate) custom_emojis: Vec<CustomEmoji>,
 }
 
@@ -61,6 +62,7 @@ pub(crate) enum Action {
     Post(PostAction),
     Thread(ThreadAction),
     Media(MediaAction),
+    Search(SearchAction),
 }
 
 /// Workspace, session, presence, and top-level API/auth result actions.
@@ -191,5 +193,38 @@ pub(crate) enum MediaAction {
     PreviewLoaded {
         request_id: u64,
         content: MediaPreviewContent,
+    },
+}
+
+/// Global search, saved/flagged posts, and bookmark mutation result actions.
+#[derive(Debug)]
+pub(crate) enum SearchAction {
+    SearchLoaded {
+        generation: u64,
+        request_id: u64,
+        posts: PostList,
+        users: Vec<User>,
+    },
+    SearchFailed {
+        generation: u64,
+        request_id: u64,
+        message: String,
+    },
+    FlaggedLoaded {
+        generation: u64,
+        request_id: u64,
+        posts: PostList,
+        users: Vec<User>,
+    },
+    FlaggedFailed {
+        generation: u64,
+        request_id: u64,
+        message: String,
+    },
+    SetFlaggedFailed {
+        generation: u64,
+        post_id: Uuid,
+        attempted_flagged: bool,
+        message: String,
     },
 }

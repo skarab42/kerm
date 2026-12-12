@@ -1972,3 +1972,153 @@ fn unread_divider_omitted_when_none_or_all_posts_read_on_80x24()
     );
     Ok(())
 }
+
+#[test]
+fn search_modal_empty_search_tab_shows_search_footer_on_80x24()
+-> Result<(), Box<dyn std::error::Error>> {
+    let _guard = crate::i18n::TestLocaleGuard::set("en");
+    let (mut state, ..) = setup_channel_with_alice()?;
+    state.overlay = Overlay::Search(Box::new(crate::state::SearchModalState::open_search(
+        "",
+        &state.theme,
+    )));
+    let out = render_to_string(&state, 80, 24)?;
+    assert!(
+        out.contains("[↵] Search") && !out.contains("[↵] Jump"),
+        "empty Search tab should show [↵] Search:\n{out}"
+    );
+    Ok(())
+}
+
+#[test]
+fn search_modal_renders_search_loading_results_and_saved_tabs_on_80x24()
+-> Result<(), Box<dyn std::error::Error>> {
+    let _guard = crate::i18n::TestLocaleGuard::set("en");
+    let (mut state, ch_id, alice_id) = setup_channel_with_alice()?;
+
+    // Loading state on Search tab
+    let mut modal = crate::state::SearchModalState::open_search("deploy", &state.theme);
+    modal.submitted_query = "deploy".to_owned();
+    modal.loading = true;
+    state.overlay = Overlay::Search(Box::new(modal.clone()));
+    let loading_out = render_to_string(&state, 80, 24)?;
+    assert!(
+        loading_out.contains("Search & Saved") && loading_out.contains("Loading..."),
+        "expected loading spinner state:\n{loading_out}"
+    );
+
+    // Search results with ANSI payload, thread cue, and has_limitation
+    let mut reply: Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(960),
+        "channel_id": ch_id,
+        "user_id": alice_id,
+        "root_id": Uuid::from_u128(959),
+        "message": "deploy :rocket: \x1b[31mprod\x1b[0m now",
+        "create_at": 1_700_000_000_000_u64
+    }))?;
+    modal.loading = false;
+    modal.limitations.search = true;
+    modal.results = vec![reply.clone()];
+    state.overlay = Overlay::Search(Box::new(modal));
+    let results_out = render_to_string(&state, 80, 24)?;
+    assert!(
+        results_out.contains("#alerts") && results_out.contains("↳"),
+        "expected channel label and thread cue:\n{results_out}"
+    );
+    assert!(
+        results_out.contains("deploy 🚀")
+            && results_out.contains("prod now")
+            && !results_out.contains("\x1b["),
+        "expected sanitized preview with resolved emoji and no ANSI escapes:\n{results_out}"
+    );
+    assert!(
+        results_out.contains("History limited"),
+        "expected has_limitation notice:\n{results_out}"
+    );
+
+    // Saved tab renders [Ctrl+D] Unsave footer
+    reply.root_id = None;
+    let mut saved_modal = crate::state::SearchModalState::open_saved(&state.theme);
+    saved_modal.saved_loaded = true;
+    saved_modal.saved_posts = vec![reply];
+    state.overlay = Overlay::Search(Box::new(saved_modal));
+    let saved_out = render_to_string(&state, 80, 24)?;
+    assert!(
+        saved_out.contains("Ctrl+D") && saved_out.contains("Unsave"),
+        "expected Ctrl+D Unsave hint on Saved tab:\n{saved_out}"
+    );
+    Ok(())
+}
+
+#[test]
+fn search_modal_french_saved_tab_fits_footer_and_empty_state_on_80x24()
+-> Result<(), Box<dyn std::error::Error>> {
+    let _guard = crate::i18n::TestLocaleGuard::set("fr");
+    let (mut state, ..) = setup_channel_with_alice()?;
+
+    let mut saved_modal = crate::state::SearchModalState::open_saved(&state.theme);
+    saved_modal.saved_loaded = true;
+    saved_modal.limitations.search = true; // must NOT leak onto Saved tab
+    state.overlay = Overlay::Search(Box::new(saved_modal));
+
+    let out = render_to_string(&state, 80, 24)?;
+    assert!(
+        out.contains("[Esc] Fermer"),
+        "French Saved footer clipped [Esc] Fermer on 80x24:\n{out}"
+    );
+    assert!(
+        out.contains("[Ctrl+D] Retirer"),
+        "French Saved footer missing [Ctrl+D] Retirer on 80x24:\n{out}"
+    );
+    assert!(
+        out.contains("Aucun message sauvé") && out.contains("enregistrer."),
+        "French Saved empty state should render cleanly without clipping:\n{out}"
+    );
+    assert!(
+        !out.contains("Historique limité"),
+        "search_has_limitation must not leak onto Saved tab:\n{out}"
+    );
+    Ok(())
+}
+
+#[test]
+fn search_modal_trailing_blank_row_on_odd_height_does_not_jump_on_click()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+
+    let _guard = crate::i18n::TestLocaleGuard::set("en");
+    let (mut state, ch_id, alice_id) = setup_channel_with_alice()?;
+    let posts: Vec<Post> = (0_u128..8)
+        .map(|i| {
+            serde_json::from_value(serde_json::json!({
+                "id": Uuid::from_u128(970 + i),
+                "channel_id": ch_id,
+                "user_id": alice_id,
+                "message": format!("result {i}"),
+                "create_at": 1_700_000_000_000_u64 + u64::try_from(i).unwrap_or(0)
+            }))
+        })
+        .collect::<Result<_, _>>()?;
+    let mut modal = crate::state::SearchModalState::open_search("result", &state.theme);
+    modal.submitted_query = "result".to_owned();
+    modal.results = posts;
+    state.overlay = Overlay::Search(Box::new(modal));
+
+    // Render at 80x23 so the modal results area has odd height (11 rows -> 5 visible 2-line items + 1 blank row)
+    let _ = render_to_string(&state, 80, 23)?;
+    let regions = state.layout.get();
+    assert_eq!(regions.overlay_list.height % 2, 0);
+    let trailing_blank_y = regions.overlay_list.y + regions.overlay_list.height;
+    assert!(trailing_blank_y < regions.overlay_modal.y + regions.overlay_modal.height);
+
+    let click = MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: regions.overlay_list.x + 1,
+        row: trailing_blank_y,
+        modifiers: KeyModifiers::NONE,
+    };
+    let effects = crate::action::reduce(&mut state, crate::action::Action::Mouse(click));
+    assert_eq!(effects, Vec::new());
+    assert!(matches!(&state.overlay, Overlay::Search(m) if m.selected == 0));
+    Ok(())
+}
