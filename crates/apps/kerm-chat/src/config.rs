@@ -7,7 +7,7 @@ use kerm_core::{
     AuthConfig, BearerToken, KermPaths, SECTION_AUTH, SecretStore, parse_toml_section,
     write_toml_section,
 };
-use kerm_tui::UiPreferences;
+use kerm_tui::{UiConfigStore, UiPreferences};
 use serde::{Deserialize, Serialize};
 
 const SERVICE_ID: &str = "chat";
@@ -95,9 +95,9 @@ impl ConfigStore {
         }
     }
 
-    /// Persists `[ui]`, `[auth]`, and `[chat]` to `<config_dir>/kerm/config.toml`,
-    /// preserving any other service sections (e.g. `[meet]`, `[drive]`).
-    pub(crate) fn save_config(&self, config: &UserConfig) -> Result<()> {
+    /// Persists `[chat]` settings to `<config_dir>/kerm/config.toml`, leaving `[ui]`, `[auth]`,
+    /// and any other service sections (e.g. `[meet]`, `[drive]`) untouched.
+    pub(crate) fn save_service_config(&self, config: &UserConfig) -> Result<()> {
         let mut table = self.paths.load_toml_table()?;
         let chat = ChatSection {
             workspace: config.workspace.clone(),
@@ -105,8 +105,6 @@ impl ConfigStore {
             hide_muted: config.hide_muted,
         };
 
-        config.ui.write_to_table(&mut table)?;
-        write_toml_section(&mut table, SECTION_AUTH, &config.auth)?;
         write_toml_section(&mut table, SERVICE_ID, &chat)?;
 
         self.paths.save_toml_table(&table)?;
@@ -130,6 +128,12 @@ impl ConfigStore {
     }
 }
 
+impl UiConfigStore for ConfigStore {
+    fn kerm_paths(&self) -> &KermPaths {
+        &self.paths
+    }
+}
+
 #[cfg(test)]
 impl ConfigStore {
     pub(crate) fn in_test_directory(dir: PathBuf) -> Self {
@@ -141,8 +145,8 @@ impl ConfigStore {
 
 #[cfg(test)]
 mod tests {
-    use kerm_core::{AuthBackend, AuthConfig, KermPaths};
-    use kerm_tui::{ThemePreset, UiPreferences};
+    use kerm_core::{AuthBackend, AuthConfig, KermPaths, SECTION_AUTH, write_toml_section};
+    use kerm_tui::{ThemePreset, UiConfigStore, UiPreferences};
 
     use super::{ConfigStore, UserConfig};
 
@@ -150,23 +154,36 @@ mod tests {
     fn hierarchical_config_roundtrips_and_preserves_other_services()
     -> Result<(), Box<dyn std::error::Error>> {
         let dir = std::env::temp_dir().join(format!("kerm-chat-cfg-test-{}", std::process::id()));
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir)?;
+        }
         let paths = KermPaths::from_dir(dir.clone(), false);
 
         let mut initial = toml::Table::new();
         let mut meet = toml::Table::new();
         meet.insert("default_calendar_id".to_owned(), toml::Value::Integer(42));
         initial.insert("meet".to_owned(), toml::Value::Table(meet));
+        write_toml_section(
+            &mut initial,
+            SECTION_AUTH,
+            &AuthConfig {
+                backend: AuthBackend::Env,
+            },
+        )?;
         paths.save_toml_table(&initial)?;
 
         let store = ConfigStore {
             paths: paths.clone(),
         };
+        let expected_ui = UiPreferences {
+            theme: ThemePreset::Laurent,
+            lang: Some("fr".to_owned()),
+            mouse_capture: false,
+        };
+        store.update_ui_preferences(|ui| *ui = expected_ui.clone())?;
+
         let cfg = UserConfig {
-            ui: UiPreferences {
-                theme: ThemePreset::Laurent,
-                lang: Some("fr".to_owned()),
-                mouse_capture: false,
-            },
+            ui: expected_ui,
             auth: AuthConfig {
                 backend: AuthBackend::Env,
             },
@@ -174,7 +191,7 @@ mod tests {
             collapsed_sections: vec!["channels".to_owned()],
             hide_muted: true,
         };
-        store.save_config(&cfg)?;
+        store.save_service_config(&cfg)?;
 
         let decoded = store.load_config();
         assert_eq!(decoded, cfg);
@@ -187,7 +204,7 @@ mod tests {
     }
 
     #[test]
-    fn save_config_refuses_to_clobber_malformed_toml() -> Result<(), Box<dyn std::error::Error>> {
+    fn config_writes_refuse_to_clobber_malformed_toml() -> Result<(), Box<dyn std::error::Error>> {
         let dir =
             std::env::temp_dir().join(format!("kerm-chat-cfg-bad-test-{}", std::process::id()));
         if dir.exists() {
@@ -201,10 +218,79 @@ mod tests {
         let store = ConfigStore {
             paths: paths.clone(),
         };
-        assert!(store.save_config(&UserConfig::default()).is_err());
+        assert!(store.save_service_config(&UserConfig::default()).is_err());
+        assert!(
+            store
+                .update_ui_preferences(|ui| ui.theme = ThemePreset::Tokyo)
+                .is_err()
+        );
         assert_eq!(std::fs::read_to_string(paths.config_path())?, original);
 
         std::fs::remove_dir_all(dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn saving_chat_settings_preserves_concurrent_ui_theme_change()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = std::env::temp_dir().join(format!(
+            "kerm-chat-cfg-shared-ui-test-{}",
+            std::process::id()
+        ));
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir)?;
+        }
+        let paths = KermPaths::from_dir(dir.clone(), false);
+        let store = ConfigStore {
+            paths: paths.clone(),
+        };
+
+        // 1. Chat loads initial config (default theme = Charm).
+        let mut chat_cfg = store.load_config();
+        assert_eq!(chat_cfg.ui.theme, ThemePreset::Charm);
+
+        // 2. Another app (e.g. kerm-meet) persists a theme change to [ui] in the same config.toml.
+        UiPreferences::update_in_config(&paths, |ui| ui.theme = ThemePreset::Tokyo)?;
+
+        // 3. Chat saves a service-only sidebar setting from its earlier loaded UserConfig.
+        chat_cfg.collapsed_sections = vec!["DRAFTS".to_owned()];
+        store.save_service_config(&chat_cfg)?;
+
+        // 4. Reloading config.toml must preserve both the external theme change and Chat's setting.
+        let reloaded = store.load_config();
+        std::fs::remove_dir_all(dir)?;
+        assert_eq!(reloaded.ui.theme, ThemePreset::Tokyo);
+        assert_eq!(reloaded.collapsed_sections, vec!["DRAFTS".to_owned()]);
+        Ok(())
+    }
+
+    #[test]
+    fn updating_mouse_capture_preserves_concurrent_ui_theme_change()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = std::env::temp_dir().join(format!(
+            "kerm-chat-cfg-shared-mouse-test-{}",
+            std::process::id()
+        ));
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir)?;
+        }
+        let paths = KermPaths::from_dir(dir.clone(), false);
+        let store = ConfigStore {
+            paths: paths.clone(),
+        };
+
+        // Meet persists theme = "tokyo".
+        UiPreferences::update_in_config(&paths, |ui| ui.theme = ThemePreset::Tokyo)?;
+
+        // Chat toggles mouse_capture = false via update_ui_preferences.
+        let updated = store.update_ui_preferences(|ui| ui.mouse_capture = false)?;
+        assert_eq!(updated.theme, ThemePreset::Tokyo);
+        assert!(!updated.mouse_capture);
+
+        let reloaded = store.load_config();
+        std::fs::remove_dir_all(dir)?;
+        assert_eq!(reloaded.ui.theme, ThemePreset::Tokyo);
+        assert!(!reloaded.ui.mouse_capture);
         Ok(())
     }
 }

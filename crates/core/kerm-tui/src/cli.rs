@@ -2,7 +2,9 @@
 
 use std::{fmt::Display, path::PathBuf};
 
-use kerm_core::{CoreError, SECTION_UI, UiConfig, parse_toml_section, write_toml_section};
+use kerm_core::{
+    CoreError, KermPaths, SECTION_UI, UiConfig, parse_toml_section, write_toml_section,
+};
 use tracing::warn;
 
 use crate::ThemePreset;
@@ -79,6 +81,25 @@ impl UiPreferences {
         write_toml_section(table, SECTION_UI, &ui)
     }
 
+    /// Loads the current `[ui]` section from `paths`, applies `mutate`, and persists only `[ui]`
+    /// back to `config.toml`, leaving all unrelated sections untouched.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CoreError`] if reading, parsing, serializing, or writing `config.toml` fails
+    /// (including refusing to overwrite malformed TOML).
+    pub fn update_in_config(
+        paths: &KermPaths,
+        mutate: impl FnOnce(&mut Self),
+    ) -> Result<Self, CoreError> {
+        let mut table = paths.load_toml_table()?;
+        let mut ui = Self::load_from_table(&table);
+        mutate(&mut ui);
+        ui.write_to_table(&mut table)?;
+        paths.save_toml_table(&table)?;
+        Ok(ui)
+    }
+
     /// Applies CLI `--theme` and `--lang` overrides in place, returning `true` if any override
     /// was provided.
     pub fn apply_cli_overrides(&mut self, cli: &CommonCliArgs) -> bool {
@@ -94,16 +115,45 @@ impl UiPreferences {
     }
 }
 
+/// Shared `[ui]` preference persistence for any service config store backed by [`KermPaths`].
+pub trait UiConfigStore {
+    /// Returns the underlying `kerm` configuration paths.
+    fn kerm_paths(&self) -> &KermPaths;
+
+    /// Loads the current `[ui]` section from disk, applies `mutate`, and persists only `[ui]`,
+    /// leaving all unrelated `[ui]` fields and service sections untouched.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CoreError`] if reading, parsing, serializing, or writing `config.toml` fails.
+    fn update_ui_preferences(
+        &self,
+        mutate: impl FnOnce(&mut UiPreferences),
+    ) -> Result<UiPreferences, CoreError> {
+        UiPreferences::update_in_config(self.kerm_paths(), mutate)
+    }
+}
+
 /// Persists CLI config overrides via `save` when `changed` is `true`, logging a warning on error.
-pub fn save_if_overridden<E: Display>(changed: bool, save: impl FnOnce() -> Result<(), E>) {
-    if changed && let Err(err) = save() {
-        warn!(error = %err, "failed to persist CLI overrides to config.toml");
+pub fn save_if_overridden<T, E: Display>(
+    changed: bool,
+    save: impl FnOnce() -> Result<T, E>,
+) -> Option<T> {
+    if !changed {
+        return None;
+    }
+    match save() {
+        Ok(value) => Some(value),
+        Err(err) => {
+            warn!(error = %err, "failed to persist CLI overrides to config.toml");
+            None
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use kerm_core::{CoreError, SECTION_UI};
+    use kerm_core::{CoreError, KermPaths, SECTION_UI};
 
     use super::{CommonCliArgs, UiPreferences};
     use crate::ThemePreset;
@@ -200,5 +250,55 @@ mod tests {
         assert!(prefs.apply_cli_overrides(&both));
         assert_eq!(prefs.theme, ThemePreset::Light);
         assert_eq!(prefs.lang.as_deref(), Some("en"));
+    }
+
+    #[test]
+    fn update_in_config_preserves_other_ui_fields_and_sections_and_refuses_malformed_toml()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir =
+            std::env::temp_dir().join(format!("kerm-tui-ui-update-test-{}", std::process::id()));
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir)?;
+        }
+        let paths = KermPaths::from_dir(dir.clone(), false);
+
+        let mut initial = toml::Table::new();
+        let mut chat = toml::Table::new();
+        chat.insert(
+            "workspace".to_owned(),
+            toml::Value::String("acme".to_owned()),
+        );
+        initial.insert("chat".to_owned(), toml::Value::Table(chat));
+        UiPreferences {
+            theme: ThemePreset::Tokyo,
+            lang: Some("fr".to_owned()),
+            mouse_capture: true,
+        }
+        .write_to_table(&mut initial)?;
+        paths.save_toml_table(&initial)?;
+
+        let updated = UiPreferences::update_in_config(&paths, |ui| ui.mouse_capture = false)?;
+        assert_eq!(
+            updated,
+            UiPreferences {
+                theme: ThemePreset::Tokyo,
+                lang: Some("fr".to_owned()),
+                mouse_capture: false,
+            }
+        );
+
+        let raw = paths.load_toml_table()?;
+        assert_eq!(UiPreferences::load_from_table(&raw), updated);
+        assert!(raw.contains_key("chat"));
+
+        let broken = "[chat]\nworkspace = \"acme\"\n[ui\ntheme = \"tokyo\"\n";
+        std::fs::write(paths.config_path(), broken)?;
+        assert!(
+            UiPreferences::update_in_config(&paths, |ui| ui.theme = ThemePreset::Light).is_err()
+        );
+        assert_eq!(std::fs::read_to_string(paths.config_path())?, broken);
+
+        std::fs::remove_dir_all(dir)?;
+        Ok(())
     }
 }

@@ -140,7 +140,7 @@ impl WorkspaceFailureFixture {
             std::env::temp_dir().join(format!("kerm-chat-switch-{}-{status}", std::process::id()));
         ctx.store = ConfigStore::in_test_directory(dir.clone());
         ctx.user_config.workspace = Some("acme".to_owned());
-        ctx.store.save_config(&ctx.user_config)?;
+        ctx.store.save_service_config(&ctx.user_config)?;
         ctx.realtime_cmd_tx = Some(rt_tx);
         ctx.realtime = Some(super::context::RealtimeHandle {
             session: tokio::spawn(std::future::pending()),
