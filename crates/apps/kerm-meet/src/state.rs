@@ -1,10 +1,15 @@
 //! Pure TEA application state, composer helpers, and video stage resolution for `kerm-meet`.
 
+mod chat;
 mod media;
 mod overlays;
+mod transcript;
 mod video;
 
-use std::{cell::Cell, collections::HashMap};
+use std::{
+    cell::{Cell, RefCell},
+    collections::{HashMap, VecDeque},
+};
 
 use kerm_meet_media::{AudioDeviceStatus, AudioLevelSnapshot, CameraDeviceStatus, VoiceState};
 use kerm_meet_rt::{ConnectionState, ExtDiscoService, MediaFlags, Participant, RoomMessage};
@@ -16,6 +21,7 @@ use ratatui_textarea::TextArea;
 
 pub(crate) use self::{
     overlays::{AudioPickerSection, AudioPickerState, CameraPickerState, LayoutRegions, Overlay},
+    transcript::{ChatTranscriptCache, TranscriptViewRequest},
     video::{SequencedFrame, VideoStageSource},
 };
 
@@ -74,7 +80,10 @@ pub(crate) struct AppState {
     pub(crate) connection: ConnectionState,
     pub(crate) local_media: MediaFlags,
     pub(crate) participants: Vec<Participant>,
-    pub(crate) messages: Vec<RoomMessage>,
+    pub(crate) messages: VecDeque<RoomMessage>,
+    pub(crate) messages_revision: u64,
+    pub(crate) first_message_seq: u64,
+    pub(crate) transcript_cache: RefCell<ChatTranscriptCache>,
     pub(crate) composer: TextArea<'static>,
     pub(crate) input_history: InputHistory,
     pub(crate) completion_visibility: CompletionVisibility,
@@ -106,16 +115,13 @@ impl AppState {
     #[must_use]
     pub(crate) fn new(preset: ThemePreset, nick: String, recent_rooms: Vec<String>) -> Self {
         let theme = Theme::resolve(preset, Theme::env_no_color());
-        let graphics_protocol = GraphicsProtocol::detect(theme.monochrome);
-        let placeholder = Self::composer_placeholder();
-        let composer =
-            kerm_tui::new_composer_textarea(ComposerStyle::new(&theme, &placeholder, false));
+        let composer = Self::new_composer(&theme, false);
         Self {
             screen: Screen::Lobby,
             overlay: Overlay::None,
             theme_preset: preset,
+            graphics_protocol: GraphicsProtocol::detect(theme.monochrome),
             theme,
-            graphics_protocol,
             should_quit: false,
             session_generation: 0,
             voice_generation: 0,
@@ -130,7 +136,10 @@ impl AppState {
             connection: ConnectionState::Disconnected,
             local_media: MediaFlags::default(),
             participants: Vec::new(),
-            messages: Vec::new(),
+            messages: VecDeque::new(),
+            messages_revision: 0,
+            first_message_seq: 0,
+            transcript_cache: RefCell::new(ChatTranscriptCache::default()),
             composer,
             input_history: InputHistory::default(),
             completion_visibility: CompletionVisibility::Visible,
@@ -209,10 +218,13 @@ impl AppState {
 
     /// Replaces the composer with a fresh empty [`TextArea`].
     pub(crate) fn clear_composer(&mut self) {
-        let placeholder = Self::composer_placeholder();
-        let style = ComposerStyle::new(&self.theme, &placeholder, self.is_composer_focused());
-        self.composer = kerm_tui::new_composer_textarea(style);
+        self.composer = Self::new_composer(&self.theme, self.is_composer_focused());
         self.completion_visibility = CompletionVisibility::Visible;
+    }
+
+    fn new_composer(theme: &Theme, focused: bool) -> TextArea<'static> {
+        let placeholder = Self::composer_placeholder();
+        kerm_tui::new_composer_textarea(ComposerStyle::new(theme, &placeholder, focused))
     }
 
     /// Replaces the composer contents and moves the cursor to the end of the text.
@@ -228,36 +240,6 @@ impl AppState {
     pub(crate) fn slash_completions(&self) -> Vec<SlashCompletion> {
         let input = self.composer_text();
         crate::command::complete_slash(&input)
-    }
-
-    /// Scrolls the chat stream upward by `lines`, clamped to the recorded `chat_max_scroll`.
-    pub(crate) fn scroll_chat_up(&mut self, lines: u16) {
-        self.chat_scroll_offset = self.chat_scroll_offset.saturating_add(lines);
-        self.clamp_chat_scroll(self.layout.get().chat_max_scroll);
-    }
-
-    /// Scrolls the chat stream downward by `lines`, clamping to `chat_max_scroll` first.
-    pub(crate) fn scroll_chat_down(&mut self, lines: u16) {
-        let max_scroll = self.layout.get().chat_max_scroll;
-        self.chat_scroll_offset = self
-            .chat_scroll_offset
-            .min(max_scroll)
-            .saturating_sub(lines);
-        self.clamp_chat_scroll(max_scroll);
-    }
-
-    /// Resets the chat scroll position to the newest messages and clears `unread_below`.
-    pub(crate) const fn scroll_chat_to_bottom(&mut self) {
-        self.chat_scroll_offset = 0;
-        self.unread_below = 0;
-    }
-
-    /// Clamps `chat_scroll_offset` to `max_scroll` and clears `unread_below` when at the bottom.
-    pub(crate) fn clamp_chat_scroll(&mut self, max_scroll: u16) {
-        self.chat_scroll_offset = self.chat_scroll_offset.min(max_scroll);
-        if self.chat_scroll_offset == 0 {
-            self.unread_below = 0;
-        }
     }
 
     /// Inserts or updates a participant, keeping self first and others sorted by nick.
@@ -300,7 +282,7 @@ impl AppState {
         self.connection = ConnectionState::Disconnected;
         self.local_media = MediaFlags::default();
         self.participants.clear();
-        self.messages.clear();
+        self.clear_messages();
         self.clear_composer();
         self.input_history.reset_navigation();
         self.scroll_chat_to_bottom();
