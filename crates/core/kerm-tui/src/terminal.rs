@@ -27,8 +27,9 @@ use crossterm::{
 use ratatui::{DefaultTerminal, Frame};
 
 pub use self::vt_fix::{
-    RectRowClear, SplitRowReanchor, collect_rect_interior_clears, collect_rect_line_tails,
-    collect_split_reanchors, flush_interior_clears, flush_line_tails, flush_split_reanchors,
+    RectRowClear, SplitRowReanchor, Vs16RowRedraw, collect_rect_interior_clears,
+    collect_rect_line_tails, collect_split_reanchors, collect_vs16_rows, flush_interior_clears,
+    flush_line_tails, flush_split_reanchors, flush_vs16_rows,
 };
 
 static ACTIVE_UI_THREAD: Mutex<Option<ThreadId>> = Mutex::new(None);

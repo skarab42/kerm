@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- *(tui)* re-emit rows that mix a VS16 emoji with a later wide glyph so vertical scroll drops no emoji ([#51](https://github.com/skarab42/kerm/issues/51))
+
 ## [0.1.1](https://github.com/skarab42/kerm/compare/v0.1.0...v0.1.1) - 2026-12-11
 
 ### Fixed

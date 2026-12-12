@@ -73,10 +73,10 @@ pub use i18n::{
 };
 pub use terminal::{
     MAX_COALESCE_POLLS, MAX_WHEEL_STEPS_PER_FRAME, RectRowClear, SplitRowReanchor, TerminalEvent,
-    TerminalSession, UI_TICK_INTERVAL, collect_rect_interior_clears, collect_rect_line_tails,
-    collect_split_reanchors, drain_wheel_burst, flush_interior_clears, flush_line_tails,
-    flush_split_reanchors, map_terminal_event, normalize_altgr_key, poll_ready_terminal_event,
-    wheel_scroll_direction,
+    TerminalSession, UI_TICK_INTERVAL, Vs16RowRedraw, collect_rect_interior_clears,
+    collect_rect_line_tails, collect_split_reanchors, collect_vs16_rows, drain_wheel_burst,
+    flush_interior_clears, flush_line_tails, flush_split_reanchors, flush_vs16_rows,
+    map_terminal_event, normalize_altgr_key, poll_ready_terminal_event, wheel_scroll_direction,
 };
 pub use text::{
     format_date, format_hhmm, init_local_offset, sanitize_multiline_text, sanitize_terminal_text,

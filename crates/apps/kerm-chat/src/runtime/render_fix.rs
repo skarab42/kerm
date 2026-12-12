@@ -4,7 +4,8 @@
 use std::io::Write;
 
 use kerm_tui::{
-    RectRowClear, SplitRowReanchor, flush_interior_clears, flush_line_tails, flush_split_reanchors,
+    RectRowClear, SplitRowReanchor, Vs16RowRedraw, flush_interior_clears, flush_line_tails,
+    flush_split_reanchors, flush_vs16_rows,
 };
 use ratatui::{backend::Backend, buffer::Buffer, layout::Rect};
 
@@ -16,6 +17,7 @@ pub(super) struct FrameFixes {
     pub(super) tails: Vec<(u16, u16)>,
     pub(super) reanchors: Vec<SplitRowReanchor>,
     pub(super) interior_clears: Vec<RectRowClear>,
+    pub(super) vs16_rows: Vec<Vs16RowRedraw>,
 }
 
 impl FrameFixes {
@@ -27,6 +29,7 @@ impl FrameFixes {
         flush_split_reanchors(&self.reanchors, backend, out);
         flush_line_tails(&self.tails, out);
         flush_interior_clears(&self.interior_clears, out);
+        flush_vs16_rows(&self.vs16_rows, backend, out);
     }
 }
 
@@ -45,16 +48,17 @@ pub(super) fn collect_frame_fixes(buf: &Buffer, state: &AppState) -> FrameFixes 
         }
         return fixes;
     }
-    if state.thread.is_some() {
-        let regions = state.layout.get();
-        if kerm_tui::collect_split_reanchors(
+    let regions = state.layout.get();
+    kerm_tui::collect_vs16_rows(buf, regions.messages, &mut fixes.vs16_rows);
+    if state.thread.is_some()
+        && kerm_tui::collect_split_reanchors(
             buf,
             regions.messages,
             regions.thread_area,
             &mut fixes.reanchors,
-        ) {
-            return fixes;
-        }
+        )
+    {
+        return fixes;
     }
     collect_chat_line_tails(buf, state, &mut fixes.tails);
     fixes

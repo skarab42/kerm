@@ -168,6 +168,88 @@ pub fn flush_interior_clears(clears: &[RectRowClear], out: &mut impl Write) {
     }
 }
 
+/// Captured row cells to re-emit when a row mixes a VS16 (`U+FE0F`) emoji with a later wide glyph.
+///
+/// `ratatui::buffer::Buffer::diff` can skip cells that follow a VS16 trailing cell when the
+/// previous frame held blank cells at those coordinates, so scrolling drops the next wide emoji
+/// (upstream `ratatui#2357`, issue #51). Re-emitting the row bypasses the diff.
+#[derive(Debug, Clone)]
+pub struct Vs16RowRedraw {
+    /// Row index (0-indexed).
+    pub y: u16,
+    /// First column to re-emit (the VS16 cell).
+    pub x: u16,
+    cells: Vec<(u16, Cell)>,
+}
+
+/// Captures rows of `rect` that hold a VS16 emoji followed by a wide glyph.
+///
+/// Returns `true` when at least one row was captured.
+pub fn collect_vs16_rows(buf: &Buffer, rect: Rect, rows: &mut Vec<Vs16RowRedraw>) -> bool {
+    if rect.width == 0 || rect.height == 0 {
+        return false;
+    }
+    let before = rows.len();
+    for y in rect.y..rect.bottom() {
+        if let Some(x) = vs16_row_start(buf, rect, y) {
+            let end_x = row_tail_start(buf, rect, y).max(x.saturating_add(1));
+            let cells = (x..end_x).map(|cx| (cx, buf[(cx, y)].clone())).collect();
+            rows.push(Vs16RowRedraw { y, x, cells });
+        }
+    }
+    rows.len() > before
+}
+
+/// Re-emits captured VS16 rows with explicit `MoveTo` so the following wide glyph cannot be dropped.
+pub fn flush_vs16_rows<B: Backend>(rows: &[Vs16RowRedraw], backend: &mut B, out: &mut impl Write)
+where
+    B::Error: std::fmt::Display,
+{
+    if rows.is_empty() {
+        return;
+    }
+    if let Err(err) = clear_vs16_rows(rows, out) {
+        tracing::warn!(error = %err, "failed to clear VS16 rows");
+    }
+    if let Err(err) = redraw_vs16_rows(rows, backend) {
+        tracing::warn!(error = %err, "failed to redraw VS16 rows");
+    }
+}
+
+fn clear_vs16_rows(rows: &[Vs16RowRedraw], out: &mut impl Write) -> std::io::Result<()> {
+    for row in rows {
+        queue!(out, MoveTo(row.x, row.y), Clear(ClearType::UntilNewLine))?;
+    }
+    out.flush()
+}
+
+fn redraw_vs16_rows<B: Backend>(rows: &[Vs16RowRedraw], backend: &mut B) -> Result<(), B::Error> {
+    for row in rows {
+        let iter = row.cells.iter().map(|(x, cell)| (*x, row.y, cell));
+        backend.draw(iter)?;
+    }
+    backend.flush()
+}
+
+/// Returns the column of the first VS16 cell on `y` when a wide glyph follows it on that row.
+fn vs16_row_start(buf: &Buffer, rect: Rect, y: u16) -> Option<u16> {
+    let mut vs16_x = None;
+    for x in rect.x..rect.right() {
+        let cell = &buf[(x, y)];
+        let width = u16::try_from(Span::raw(cell.symbol()).width())
+            .unwrap_or(1)
+            .max(1);
+        if cell.symbol().contains('\u{fe0f}') {
+            vs16_x = Some(x);
+            continue;
+        }
+        if width > 1 && vs16_x.is_some() {
+            return vs16_x;
+        }
+    }
+    None
+}
+
 fn row_tail_start(buf: &Buffer, rect: Rect, y: u16) -> u16 {
     let mut tail_x = rect.x;
     for x in rect.x..rect.right() {
@@ -187,7 +269,9 @@ fn row_tail_start(buf: &Buffer, rect: Rect, y: u16) -> u16 {
 mod tests {
     use ratatui::{buffer::Buffer, layout::Rect, style::Style};
 
-    use super::{RectRowClear, collect_rect_interior_clears, flush_interior_clears};
+    use super::{
+        RectRowClear, collect_rect_interior_clears, collect_vs16_rows, flush_interior_clears,
+    };
 
     #[test]
     fn interior_clears_skip_trailing_wide_emoji_and_emit_ech_only() {
@@ -212,5 +296,27 @@ mod tests {
         let emitted = String::from_utf8_lossy(&out);
         assert!(emitted.contains("\x1b[6X"), "expected ECH in {emitted:?}");
         assert!(!emitted.contains("\x1b[K"), "unexpected EL in {emitted:?}");
+    }
+
+    #[test]
+    fn vs16_row_followed_by_wide_emoji_is_redrawn() {
+        let mut buf = Buffer::empty(Rect::new(0, 0, 12, 2));
+        buf.set_string(0, 0, "\u{2764}\u{fe0f} 1  \u{1f4af} 1", Style::default());
+
+        let mut rows = Vec::new();
+        assert!(collect_vs16_rows(&buf, Rect::new(0, 0, 12, 2), &mut rows));
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].y, 0);
+        assert_eq!(rows[0].x, 0);
+    }
+
+    #[test]
+    fn wide_emoji_without_vs16_is_not_redrawn() {
+        let mut buf = Buffer::empty(Rect::new(0, 0, 12, 1));
+        buf.set_string(0, 0, "\u{1f44d} 1  \u{1f4af} 1", Style::default());
+
+        let mut rows = Vec::new();
+        assert!(!collect_vs16_rows(&buf, Rect::new(0, 0, 12, 1), &mut rows));
+        assert!(rows.is_empty());
     }
 }
