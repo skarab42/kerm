@@ -3,11 +3,11 @@
 use futures_util::StreamExt;
 use tokio::{sync::mpsc, time::timeout};
 use tokio_tungstenite::tungstenite::{self, Message};
-use tracing::warn;
+use tracing::{debug, warn};
 
 use super::{
-    MeetSessionConfig, SessionState, WsStream, close_xmpp_transport, handle_stanza,
-    send_graceful_disconnect, send_text,
+    BIND_IQ_ID, CONF_IQ_ID, EXTDISCO_IQ_ID, MeetSessionConfig, SessionState, WsStream,
+    close_xmpp_transport, handle_stanza, send_graceful_disconnect, send_text,
 };
 use crate::{
     MediaFlags, MeetCommand, MeetEvent, MeetRtError, RoomJoinFailure,
@@ -16,6 +16,106 @@ use crate::{
         build_sasl_anonymous, build_stream_open, parse_stanza,
     },
 };
+
+struct HandshakeSession<'a> {
+    ws: &'a mut WsStream,
+    config: &'a MeetSessionConfig,
+    event_tx: &'a mpsc::Sender<MeetEvent>,
+    cmd_rx: &'a mut mpsc::Receiver<MeetCommand>,
+    state: &'a mut SessionState,
+    pending_commands: Vec<MeetCommand>,
+}
+
+impl HandshakeSession<'_> {
+    async fn await_extdisco(&mut self) -> Result<bool, MeetRtError> {
+        if self.state.extdisco_settled {
+            return Ok(true);
+        }
+        let limit = self
+            .config
+            .extdisco_timeout
+            .min(self.config.handshake_timeout);
+        if limit.is_zero() {
+            debug!("optional TURN/STUN discovery timed out; continuing room join");
+            return Ok(true);
+        }
+        timeout(limit, self.wait_extdisco_loop())
+            .await
+            .unwrap_or_else(|_| {
+                debug!("optional TURN/STUN discovery timed out; continuing room join");
+                Ok(true)
+            })
+    }
+
+    async fn wait_extdisco_loop(&mut self) -> Result<bool, MeetRtError> {
+        while !self.state.extdisco_settled {
+            let Some(stanza) = self.next_stanza(false).await? else {
+                return Ok(false);
+            };
+            if let IncomingStanza::Error(msg) = stanza {
+                return Err(MeetRtError::Protocol(msg));
+            }
+            handle_stanza(self.ws, self.event_tx, self.state, stanza).await?;
+        }
+        Ok(true)
+    }
+
+    async fn await_room_entry(&mut self) -> Result<bool, MeetRtError> {
+        let room = self.config.room_jid();
+        let occupant = self.config.occupant_jid();
+        while let Some(stanza) = self.next_stanza(true).await? {
+            let confirmed = confirms_room_entry(&stanza, &room, &occupant)?;
+            handle_stanza(self.ws, self.event_tx, self.state, stanza).await?;
+            if confirmed {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    async fn next_stanza(
+        &mut self,
+        leave_muc_on_disconnect: bool,
+    ) -> Result<Option<IncomingStanza>, MeetRtError> {
+        loop {
+            let stanza = tokio::select! {
+                biased;
+                () = self.event_tx.closed() => return Ok(None),
+                command = self.cmd_rx.recv() => {
+                    if !self.handle_pending_command(command, leave_muc_on_disconnect).await {
+                        return Ok(None);
+                    }
+                    continue;
+                }
+                frame = self.ws.next() => handle_handshake_frame(self.ws, frame).await?,
+            };
+            return Ok(stanza);
+        }
+    }
+
+    async fn handle_pending_command(
+        &mut self,
+        command: Option<MeetCommand>,
+        leave_muc: bool,
+    ) -> bool {
+        match command {
+            Some(MeetCommand::Disconnect) | None => {
+                if leave_muc {
+                    send_graceful_disconnect(self.ws, self.config).await;
+                } else {
+                    close_xmpp_transport(self.ws).await;
+                }
+                return false;
+            }
+            Some(cmd) if self.state.apply_media_command(&cmd) => {}
+            Some(cmd) if self.pending_commands.len() < self.cmd_rx.max_capacity() => {
+                self.pending_commands.push(cmd);
+            }
+            Some(_) => warn!("Meet command queue is full while waiting for room admission"),
+        }
+        true
+    }
+}
 
 pub(super) async fn perform_handshake(
     ws: &mut WsStream,
@@ -32,68 +132,37 @@ pub(super) async fn perform_handshake(
     };
     state.local_full_jid = jid;
 
-    // Request TURN/STUN services asynchronously (response handled in main pump).
-    send_text(ws, &build_extdisco_iq("ext_1", &config.xmpp_domain)).await?;
+    // Request TURN/STUN services asynchronously; bounded wait runs after conference allocation.
+    send_text(ws, &build_extdisco_iq(EXTDISCO_IQ_ID, &config.xmpp_domain)).await?;
 
     if !allocate_conference(ws, config, event_tx, state).await? {
         return Ok(None);
     }
 
-    let occupant = config.occupant_jid();
+    let mut session = HandshakeSession {
+        ws,
+        config,
+        event_tx,
+        cmd_rx,
+        state,
+        pending_commands: Vec::new(),
+    };
+    if !session.await_extdisco().await? {
+        return Ok(None);
+    }
+
+    let occupant = session.config.occupant_jid();
     let join = build_muc_presence(
         &occupant,
-        config.display_name.as_str(),
+        session.config.display_name.as_str(),
         MediaFlags::default(),
         true,
     );
-    send_text(ws, &join).await?;
-    timeout(
-        config.handshake_timeout,
-        await_room_entry(ws, config, event_tx, cmd_rx, state),
-    )
-    .await
-    .map_err(|_| RoomJoinFailure::TimedOut)?
-}
-
-async fn await_room_entry(
-    ws: &mut WsStream,
-    config: &MeetSessionConfig,
-    event_tx: &mpsc::Sender<MeetEvent>,
-    cmd_rx: &mut mpsc::Receiver<MeetCommand>,
-    state: &mut SessionState,
-) -> Result<Option<Vec<MeetCommand>>, MeetRtError> {
-    let room = config.room_jid();
-    let occupant = config.occupant_jid();
-    let mut pending_commands = Vec::new();
-    loop {
-        let stanza = tokio::select! {
-            biased;
-            () = event_tx.closed() => return Ok(None),
-            command = cmd_rx.recv() => {
-                match command {
-                    Some(MeetCommand::Disconnect) | None => {
-                        send_graceful_disconnect(ws, config).await;
-                        return Ok(None);
-                    }
-                    Some(cmd) if state.apply_media_command(&cmd) => {}
-                    Some(cmd) if pending_commands.len() < cmd_rx.max_capacity() => {
-                        pending_commands.push(cmd);
-                    }
-                    Some(_) => warn!("Meet command queue is full while waiting for room admission"),
-                }
-                continue;
-            }
-            frame = ws.next() => handle_handshake_frame(ws, frame).await?,
-        };
-        let Some(stanza) = stanza else {
-            return Ok(None);
-        };
-        let confirmed = confirms_room_entry(&stanza, &room, &occupant)?;
-        handle_stanza(ws, event_tx, state, stanza).await?;
-        if confirmed {
-            return Ok(Some(pending_commands));
-        }
-    }
+    send_text(session.ws, &join).await?;
+    let entered = timeout(session.config.handshake_timeout, session.await_room_entry())
+        .await
+        .map_err(|_| RoomJoinFailure::TimedOut)??;
+    Ok(entered.then_some(session.pending_commands))
 }
 
 fn confirms_room_entry(
@@ -151,10 +220,13 @@ async fn bind_resource(
     while let Some(stanza) = recv_stanza(ws, config.handshake_timeout).await? {
         match stanza {
             IncomingStanza::StreamFeatures { has_bind: true, .. } => {
-                send_text(ws, &build_bind_iq("bind_1")).await?;
+                send_text(ws, &build_bind_iq(BIND_IQ_ID)).await?;
             }
             IncomingStanza::BindResult { jid } => return Ok(Some(jid)),
             IncomingStanza::Error(msg) => return Err(MeetRtError::Protocol(msg)),
+            IncomingStanza::IqError { id, message } if id == BIND_IQ_ID => {
+                return Err(MeetRtError::Protocol(message));
+            }
             _ => {}
         }
     }
@@ -167,7 +239,7 @@ async fn allocate_conference(
     event_tx: &mpsc::Sender<MeetEvent>,
     state: &mut SessionState,
 ) -> Result<bool, MeetRtError> {
-    let iq = build_conference_iq("conf_1", &config.focus_jid, &config.room_jid());
+    let iq = build_conference_iq(CONF_IQ_ID, &config.focus_jid, &config.room_jid());
     send_text(ws, &iq).await?;
     while let Some(stanza) = recv_stanza(ws, config.handshake_timeout).await? {
         match stanza {
@@ -178,6 +250,9 @@ async fn allocate_conference(
                 ));
             }
             IncomingStanza::Error(msg) => return Err(MeetRtError::Protocol(msg)),
+            IncomingStanza::IqError { id, message } if id == CONF_IQ_ID => {
+                return Err(MeetRtError::Protocol(message));
+            }
             stanza => handle_stanza(ws, event_tx, state, stanza).await?,
         }
     }

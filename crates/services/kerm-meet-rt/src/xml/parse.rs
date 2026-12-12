@@ -99,7 +99,14 @@ pub enum IncomingStanza {
         /// Terminated Jingle session ID.
         sid: String,
     },
-    /// IQ or stream error stanza.
+    /// IQ error stanza carrying its originating IQ identifier.
+    IqError {
+        /// Originating IQ identifier (empty when omitted by peer).
+        id: String,
+        /// Human-readable error summary.
+        message: String,
+    },
+    /// Stream error stanza.
     Error(String),
     /// Unhandled or informational stanza safely ignored.
     Unknown,

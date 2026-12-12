@@ -41,7 +41,9 @@ const HANDSHAKE_REPLIES: &[&[&str]] = &[
     &[
         "<iq type='result' id='bind_1' xmlns='jabber:client'><bind xmlns='urn:ietf:params:xml:ns:xmpp-bind'><jid>u1@test.local/res</jid></bind></iq>",
     ],
-    &[],
+    &[
+        "<iq from='test.local' id='ext_1' type='result' xmlns='jabber:client'><services xmlns='urn:xmpp:extdisco:2'/></iq>",
+    ],
     &[
         "<iq type='result' id='conf_1' xmlns='jabber:client'><conference ready='true' xmlns='http://jitsi.org/protocol/focus'/></iq>",
     ],

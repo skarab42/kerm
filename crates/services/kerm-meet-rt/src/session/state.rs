@@ -12,6 +12,7 @@ pub(super) struct SessionState {
     pub(super) jingle_iq_seq: u64,
     active_jingle_sid: Option<String>,
     pub(super) local_presence: MediaFlags,
+    pub(super) extdisco_settled: bool,
     participants: HashMap<String, Participant>,
 }
 
@@ -24,6 +25,7 @@ impl SessionState {
             jingle_iq_seq: 0,
             active_jingle_sid: None,
             local_presence: MediaFlags::default(),
+            extdisco_settled: false,
             participants: HashMap::new(),
         }
     }

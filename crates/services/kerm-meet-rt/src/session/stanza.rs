@@ -3,7 +3,7 @@
 use tokio::sync::mpsc;
 use tracing::{debug, info, warn};
 
-use super::{WsStream, emit_event, send_text, state::SessionState};
+use super::{EXTDISCO_IQ_ID, WsStream, emit_event, send_text, state::SessionState};
 use crate::{
     JingleOffer, JingleSourceUpdate, MeetEvent, MeetRtError,
     xml::{IncomingStanza, build_disco_info_result, build_iq_result},
@@ -165,12 +165,26 @@ async fn ack_jingle_iq(ws: &mut WsStream, from: &str, iq_id: &str) -> Result<(),
 
 fn stanza_to_event(state: &mut SessionState, stanza: IncomingStanza) -> Option<MeetEvent> {
     match stanza {
-        IncomingStanza::ExtDiscoResult(services) => Some(MeetEvent::ExtDiscoServices(services)),
+        IncomingStanza::ExtDiscoResult(services) => {
+            state.extdisco_settled = true;
+            Some(MeetEvent::ExtDiscoServices(services))
+        }
+        IncomingStanza::IqError { id, message } if id == EXTDISCO_IQ_ID => {
+            state.extdisco_settled = true;
+            debug!(
+                iq_id = %id,
+                error = %message,
+                "optional TURN/STUN discovery rejected; continuing without relay"
+            );
+            None
+        }
+        IncomingStanza::IqError { message, .. } | IncomingStanza::Error(message) => {
+            Some(MeetEvent::Error(message))
+        }
         IncomingStanza::Presence(p) => state.apply_presence(p),
         IncomingStanza::GroupChatMessage { from, body } => {
             Some(state.build_chat_event(&from, body))
         }
-        IncomingStanza::Error(msg) => Some(MeetEvent::Error(msg)),
         _ => None,
     }
 }
