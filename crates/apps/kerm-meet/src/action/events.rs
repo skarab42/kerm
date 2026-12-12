@@ -1,7 +1,7 @@
 //! Generation-fenced `kerm-meet-rt` signaling and `kerm-meet-media` event handlers.
 
 use kerm_meet_media::{
-    CameraDeviceStatus, VoiceCommand, VoiceEvent, VoiceSessionConfig, VoiceState,
+    AudioDeviceStatus, CameraDeviceStatus, VoiceCommand, VoiceEvent, VoiceSessionConfig, VoiceState,
 };
 use kerm_meet_rt::{
     ConnectionState, JingleOffer, MeetCommand, MeetEvent, Participant, RoomJoinFailure,
@@ -148,17 +148,7 @@ pub(super) fn handle_voice_event(state: &mut AppState, event: VoiceEvent) -> Vec
                 state.clear_voice_media_state();
             }
         }
-        VoiceEvent::DeviceStatusChanged(status) => {
-            let no_input = !status.has_input();
-            state.audio_status = Some(status);
-            if no_input && !state.local_media.audio_muted {
-                state.apply_local_audio_muted(true);
-                return vec![
-                    Effect::SendMeetCommand(MeetCommand::SetAudioMuted(true)),
-                    Effect::SendVoiceCommand(VoiceCommand::SetMuted(true)),
-                ];
-            }
-        }
+        VoiceEvent::DeviceStatusChanged(status) => return handle_device_status(state, status),
         VoiceEvent::LevelsUpdated(levels) => state.audio_levels = levels,
         VoiceEvent::DominantSpeakerChanged(endpoint_id) => {
             state.dominant_speaker = Some(endpoint_id);
@@ -169,6 +159,51 @@ pub(super) fn handle_voice_event(state: &mut AppState, event: VoiceEvent) -> Vec
         VoiceEvent::Error(err) => state.banner = Some(err),
     }
     Vec::new()
+}
+
+fn handle_device_status(state: &mut AppState, status: AudioDeviceStatus) -> Vec<Effect> {
+    let was_unmuted = !state.local_media.audio_muted;
+    let no_input = !status.has_input();
+    if let Some(banner) =
+        audio_degradation_banner(state.audio_status.as_ref(), &status, was_unmuted)
+    {
+        state.banner = Some(banner);
+    }
+    state.audio_status = Some(status);
+    if no_input && was_unmuted {
+        state.apply_local_audio_muted(true);
+        return vec![
+            Effect::SendMeetCommand(MeetCommand::SetAudioMuted(true)),
+            Effect::SendVoiceCommand(VoiceCommand::SetMuted(true)),
+        ];
+    }
+    Vec::new()
+}
+
+fn audio_degradation_banner(
+    prev: Option<&AudioDeviceStatus>,
+    next: &AudioDeviceStatus,
+    was_unmuted: bool,
+) -> Option<String> {
+    match next {
+        AudioDeviceStatus::Unavailable { .. } => {
+            let degraded = matches!(
+                prev,
+                Some(AudioDeviceStatus::Ready { .. } | AudioDeviceStatus::ListenOnly { .. })
+            );
+            (degraded || was_unmuted).then(|| t!("error.audio_lost").into_owned())
+        }
+        AudioDeviceStatus::ListenOnly { .. } => {
+            if matches!(prev, Some(AudioDeviceStatus::Ready { .. })) {
+                Some(t!("error.mic_lost").into_owned())
+            } else if was_unmuted {
+                Some(t!("error.no_mic").into_owned())
+            } else {
+                None
+            }
+        }
+        AudioDeviceStatus::Ready { .. } => None,
+    }
 }
 
 fn handle_camera_status(state: &mut AppState, status: CameraDeviceStatus) -> Vec<Effect> {

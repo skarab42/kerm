@@ -11,7 +11,7 @@ mod video;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent};
 use kerm_meet_media::{
-    AudioDevices, CameraDeviceInfo, VoiceCommand, VoiceEvent, VoiceSessionConfig,
+    AudioDeviceStatus, AudioDevices, CameraDeviceInfo, VoiceCommand, VoiceEvent, VoiceSessionConfig,
 };
 use kerm_meet_rt::{DisplayName, MeetCommand, MeetEvent, RoomName};
 use kerm_tui::{CompletionVisibility, ComposerContext, ComposerStyle, ThemePreset};
@@ -254,15 +254,18 @@ fn handle_room_controls_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> 
 }
 
 fn toggle_local_mic(state: &mut AppState) -> Vec<Effect> {
-    let wants_unmute = state.local_media.audio_muted;
-    if wants_unmute
-        && state
-            .audio_status
-            .as_ref()
-            .is_some_and(|st| !st.has_input())
-    {
-        state.banner = Some(t!("error.no_mic").into_owned());
-        return Vec::new();
+    if state.local_media.audio_muted {
+        match state.audio_status {
+            Some(AudioDeviceStatus::ListenOnly { .. }) => {
+                state.banner = Some(t!("error.no_mic").into_owned());
+                return Vec::new();
+            }
+            Some(AudioDeviceStatus::Unavailable { .. }) => {
+                state.banner = Some(t!("error.audio_lost").into_owned());
+                return Vec::new();
+            }
+            Some(AudioDeviceStatus::Ready { .. }) | None => {}
+        }
     }
     let muted = !state.local_media.audio_muted;
     state.apply_local_audio_muted(muted);

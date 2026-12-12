@@ -1,67 +1,154 @@
 //! `cpal` capture and playback stream builders and audio callback resampling.
 
 use cpal::{
-    Device, SampleFormat, Stream, StreamConfig,
+    Device, SampleFormat, Stream, StreamConfig, SupportedStreamConfig,
     traits::{DeviceTrait, HostTrait, StreamTrait},
 };
 use tracing::warn;
 
-use super::{MAX_RING_SAMPLES, SampleQueue, device_name, lock_queue, select_device};
+use super::{
+    MAX_RING_SAMPLES, SampleQueue, StreamErrorHandle, device_name, lock_queue, select_device,
+};
 use crate::{
     codec::{downmix_to_mono, resample_mono},
     types::OPUS_SAMPLE_RATE,
 };
 
-pub(super) fn open_input_stream(
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum StreamKind {
+    Input,
+    Output,
+}
+
+impl StreamKind {
+    const fn label(self) -> &'static str {
+        if matches!(self, Self::Input) {
+            "input"
+        } else {
+            "output"
+        }
+    }
+}
+
+pub(super) fn open_stream(
     host: &cpal::Host,
+    kind: StreamKind,
     preferred: Option<&str>,
     queue: SampleQueue,
+    errors: StreamErrorHandle,
 ) -> Result<(Stream, String), String> {
-    let device = select_device(host.input_devices(), preferred, host.default_input_device())
-        .ok_or_else(|| "no microphone found".to_owned())?;
+    let (device, supported) = resolve_device_and_config(host, kind, preferred)?;
     let name = device_name(&device).unwrap_or_else(|| "default".to_owned());
-    let supported = device
-        .default_input_config()
-        .map_err(|err| format!("input config failed: {err}"))?;
     let format = supported.sample_format();
     let cfg: StreamConfig = supported.into();
-    let stream = build_input_for_format(&device, &cfg, format, queue)?;
+    let stream = build_stream_for_format(
+        StreamSpec {
+            device: &device,
+            cfg,
+            format,
+            queue,
+            errors,
+        },
+        kind,
+    )?;
+    let label = kind.label();
     stream
         .play()
-        .map_err(|err| format!("input start failed: {err}"))?;
+        .map_err(|err| format!("{label} start failed: {err}"))?;
     Ok((stream, name))
 }
 
-fn build_input_for_format(
-    device: &Device,
-    cfg: &StreamConfig,
+fn resolve_device_and_config(
+    host: &cpal::Host,
+    kind: StreamKind,
+    preferred: Option<&str>,
+) -> Result<(Device, SupportedStreamConfig), String> {
+    match kind {
+        StreamKind::Input => {
+            let device =
+                select_device(host.input_devices(), preferred, host.default_input_device())
+                    .ok_or_else(|| "no microphone found".to_owned())?;
+            let cfg = device
+                .default_input_config()
+                .map_err(|err| format!("input config failed: {err}"))?;
+            Ok((device, cfg))
+        }
+        StreamKind::Output => {
+            let device = select_device(
+                host.output_devices(),
+                preferred,
+                host.default_output_device(),
+            )
+            .ok_or_else(|| "no speaker/output found".to_owned())?;
+            let cfg = device
+                .default_output_config()
+                .map_err(|err| format!("output config failed: {err}"))?;
+            Ok((device, cfg))
+        }
+    }
+}
+
+struct StreamSpec<'a> {
+    device: &'a Device,
+    cfg: StreamConfig,
     format: SampleFormat,
     queue: SampleQueue,
-) -> Result<Stream, String> {
-    let (channels, rate) = (usize::from(cfg.channels), cfg.sample_rate);
-    let err_cb = |err| warn!(error = %err, "cpal input stream error");
-    match format {
-        SampleFormat::F32 => device
+    errors: StreamErrorHandle,
+}
+
+fn build_stream_for_format(spec: StreamSpec<'_>, kind: StreamKind) -> Result<Stream, String> {
+    let (channels, rate) = (usize::from(spec.cfg.channels), spec.cfg.sample_rate);
+    let label = kind.label();
+    let errors = spec.errors;
+    let err_cb = move |err| {
+        warn!(kind = label, error = %err, "cpal audio stream error");
+        errors.record(kind, format!("{err}"));
+    };
+    let queue = spec.queue;
+    match (kind, spec.format) {
+        (StreamKind::Input, SampleFormat::F32) => spec
+            .device
             .build_input_stream(
-                *cfg,
+                spec.cfg,
                 move |data: &[f32], _| push_captured(&queue, data, channels, rate),
                 err_cb,
                 None,
             )
             .map_err(|e| format!("f32 input stream failed: {e}")),
-        SampleFormat::I16 => device
+        (StreamKind::Input, SampleFormat::I16) => spec
+            .device
             .build_input_stream(
-                *cfg,
-                move |data: &[i16], _| {
-                    let f32s: Vec<f32> = data.iter().map(|&s| f32::from(s) / 32_768.0).collect();
-                    push_captured(&queue, &f32s, channels, rate);
-                },
+                spec.cfg,
+                move |data: &[i16], _| push_captured_i16(&queue, data, channels, rate),
                 err_cb,
                 None,
             )
             .map_err(|e| format!("i16 input stream failed: {e}")),
-        other => Err(format!("unsupported input sample format: {other:?}")),
+        (StreamKind::Output, SampleFormat::F32) => spec
+            .device
+            .build_output_stream(
+                spec.cfg,
+                move |out: &mut [f32], _| fill_output_f32(&queue, out, channels, rate),
+                err_cb,
+                None,
+            )
+            .map_err(|e| format!("f32 output stream failed: {e}")),
+        (StreamKind::Output, SampleFormat::I16) => spec
+            .device
+            .build_output_stream(
+                spec.cfg,
+                move |out: &mut [i16], _| fill_output_i16(&queue, out, channels, rate),
+                err_cb,
+                None,
+            )
+            .map_err(|e| format!("i16 output stream failed: {e}")),
+        (_, other) => Err(format!("unsupported {label} sample format: {other:?}")),
     }
+}
+
+fn push_captured_i16(queue: &SampleQueue, data: &[i16], channels: usize, rate: u32) {
+    let f32s: Vec<f32> = data.iter().map(|&s| f32::from(s) / 32_768.0).collect();
+    push_captured(queue, &f32s, channels, rate);
 }
 
 fn push_captured(queue: &SampleQueue, data: &[f32], channels: usize, rate: u32) {
@@ -73,59 +160,6 @@ fn push_captured(queue: &SampleQueue, data: &[f32], channels: usize, rate: u32) 
             q.pop_front();
         }
         q.push_back(sample);
-    }
-}
-
-pub(super) fn open_output_stream(
-    host: &cpal::Host,
-    preferred: Option<&str>,
-    queue: SampleQueue,
-) -> Result<(Stream, String), String> {
-    let device = select_device(
-        host.output_devices(),
-        preferred,
-        host.default_output_device(),
-    )
-    .ok_or_else(|| "no speaker/output found".to_owned())?;
-    let name = device_name(&device).unwrap_or_else(|| "default".to_owned());
-    let supported = device
-        .default_output_config()
-        .map_err(|err| format!("output config failed: {err}"))?;
-    let format = supported.sample_format();
-    let cfg: StreamConfig = supported.into();
-    let stream = build_output_for_format(&device, &cfg, format, queue)?;
-    stream
-        .play()
-        .map_err(|err| format!("output start failed: {err}"))?;
-    Ok((stream, name))
-}
-
-fn build_output_for_format(
-    device: &Device,
-    cfg: &StreamConfig,
-    format: SampleFormat,
-    queue: SampleQueue,
-) -> Result<Stream, String> {
-    let (channels, rate) = (usize::from(cfg.channels), cfg.sample_rate);
-    let err_cb = |err| warn!(error = %err, "cpal output stream error");
-    match format {
-        SampleFormat::F32 => device
-            .build_output_stream(
-                *cfg,
-                move |out: &mut [f32], _| fill_output_f32(&queue, out, channels, rate),
-                err_cb,
-                None,
-            )
-            .map_err(|e| format!("f32 output stream failed: {e}")),
-        SampleFormat::I16 => device
-            .build_output_stream(
-                *cfg,
-                move |out: &mut [i16], _| fill_output_i16(&queue, out, channels, rate),
-                err_cb,
-                None,
-            )
-            .map_err(|e| format!("i16 output stream failed: {e}")),
-        other => Err(format!("unsupported output sample format: {other:?}")),
     }
 }
 

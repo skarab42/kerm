@@ -1946,3 +1946,55 @@ fn audio_picker_confirm_with_empty_outputs_preserves_saved_output_preference() {
         ]
     );
 }
+
+#[test]
+fn mid_call_audio_degradation_mutes_and_surfaces_banner() {
+    use kerm_meet_media::{AudioDeviceStatus, VoiceCommand, VoiceEvent};
+    use rust_i18n::t;
+
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    state.screen = Screen::Room;
+    state.room_focus = RoomFocus::Controls;
+    state.voice_generation = 4;
+    state.local_media.audio_muted = false;
+    state.audio_status = Some(AudioDeviceStatus::Ready {
+        input_name: "USB Mic".to_owned(),
+        output_name: "Headphones".to_owned(),
+    });
+    let status_action = |st| Action::Voice {
+        generation: 4,
+        event: VoiceEvent::DeviceStatusChanged(st),
+    };
+
+    let listen_effects = reduce(
+        &mut state,
+        status_action(AudioDeviceStatus::ListenOnly {
+            output_name: "Headphones".to_owned(),
+            reason: "mic unplugged".to_owned(),
+        }),
+    );
+    assert_eq!(
+        listen_effects,
+        vec![
+            Effect::SendMeetCommand(MeetCommand::SetAudioMuted(true)),
+            Effect::SendVoiceCommand(VoiceCommand::SetMuted(true)),
+        ]
+    );
+    assert!(state.local_media.audio_muted);
+    assert_eq!(state.banner, Some(t!("error.mic_lost").into_owned()));
+
+    state.banner = None;
+    let unavail = AudioDeviceStatus::Unavailable {
+        reason: "speakers disconnected".to_owned(),
+    };
+    assert_eq!(reduce(&mut state, status_action(unavail)), Vec::new());
+    assert!(state.local_media.audio_muted);
+    assert_eq!(state.banner, Some(t!("error.audio_lost").into_owned()));
+
+    state.banner = None;
+    let m_key = Action::Key(KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE));
+    assert_eq!(reduce(&mut state, m_key), Vec::new());
+    assert!(state.local_media.audio_muted);
+    assert_eq!(state.banner, Some(t!("error.audio_lost").into_owned()));
+}

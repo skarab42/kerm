@@ -506,4 +506,44 @@ mod tests {
         let rendered_large = render_to_string(&state, 120, 36);
         assert!(rendered_large.contains("WEBCAM"));
     }
+
+    #[test]
+    fn footer_reflects_listen_only_and_unavailable_audio_status() {
+        use kerm_meet_media::{AudioDeviceStatus, VoiceState};
+
+        let _locale = crate::i18n::TestLocaleGuard::set("en");
+        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+        state.begin_room_join("standup-dev".to_owned());
+        state.connection = ConnectionState::Connected;
+        state.voice_state = VoiceState::Connected { relayed: false };
+        state.audio_status = Some(AudioDeviceStatus::ListenOnly {
+            output_name: "Headphones".to_owned(),
+            reason: "mic unplugged".to_owned(),
+        });
+
+        let listen_only = render_to_string(&state, 80, 24);
+        assert!(
+            listen_only.contains("Listen-only") && !listen_only.contains("Mic on"),
+            "{listen_only}"
+        );
+
+        state.audio_status = Some(AudioDeviceStatus::Unavailable {
+            reason: "speakers disconnected".to_owned(),
+        });
+        let unavailable = render_to_string(&state, 80, 24);
+        assert!(
+            unavailable.contains("No audio") && !unavailable.contains("Mic on"),
+            "{unavailable}"
+        );
+
+        state.connection = ConnectionState::Disconnected;
+        let disconnected = render_to_string(&state, 80, 24);
+        assert!(
+            disconnected.contains("Mic off")
+                && disconnected.contains("Disconnected")
+                && !disconnected.contains("No audio")
+                && !disconnected.contains("Listen-only"),
+            "{disconnected}"
+        );
+    }
 }
