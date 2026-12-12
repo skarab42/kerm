@@ -80,6 +80,7 @@ pub(crate) struct AppState {
     pub(crate) connection: ConnectionState,
     pub(crate) local_media: MediaFlags,
     pub(crate) participants: Vec<Participant>,
+    pub(crate) participants_scroll: usize,
     pub(crate) messages: VecDeque<RoomMessage>,
     pub(crate) messages_revision: u64,
     pub(crate) first_message_seq: u64,
@@ -116,12 +117,12 @@ impl AppState {
     #[must_use]
     pub(crate) fn new(preset: ThemePreset, nick: String, recent_rooms: Vec<String>) -> Self {
         let theme = Theme::resolve(preset, Theme::env_no_color());
-        let composer = Self::new_composer(&theme, false);
         Self {
             screen: Screen::Lobby,
             overlay: Overlay::None,
             theme_preset: preset,
             graphics_protocol: GraphicsProtocol::detect(theme.monochrome),
+            composer: Self::new_composer(&theme, false),
             theme,
             should_quit: false,
             session_generation: 0,
@@ -137,12 +138,12 @@ impl AppState {
             connection: ConnectionState::Disconnected,
             local_media: MediaFlags::default(),
             participants: Vec::new(),
+            participants_scroll: 0,
             messages: VecDeque::new(),
             messages_revision: 0,
             first_message_seq: 0,
             transcript_cache: RefCell::new(ChatTranscriptCache::default()),
             pending_outgoing_chat: None,
-            composer,
             input_history: InputHistory::default(),
             completion_visibility: CompletionVisibility::Visible,
             chat_scroll_offset: 0,
@@ -261,9 +262,35 @@ impl AppState {
         });
     }
 
-    /// Removes a departed participant by endpoint ID.
+    /// Removes a departed participant by endpoint ID and clamps sidebar scroll.
     pub(crate) fn remove_participant(&mut self, endpoint_id: &str) {
         self.participants.retain(|p| p.endpoint_id != endpoint_id);
+        let visible = usize::from(self.layout.get().participants_list.height);
+        let max_scroll = if visible > 0 {
+            self.participants.len().saturating_sub(visible)
+        } else {
+            self.participants.len().saturating_sub(1)
+        };
+        self.participants_scroll = self.participants_scroll.min(max_scroll);
+    }
+
+    /// Scrolls the participant sidebar upward by `lines`, clamped to the recorded max scroll.
+    pub(crate) fn scroll_participants_up(&mut self, lines: usize) {
+        let max_scroll = self.layout.get().participants_max_scroll;
+        self.participants_scroll = self
+            .participants_scroll
+            .min(max_scroll)
+            .saturating_sub(lines);
+    }
+
+    /// Scrolls the participant sidebar downward by `lines`, clamped to the recorded max scroll.
+    pub(crate) fn scroll_participants_down(&mut self, lines: usize) {
+        let max_scroll = self.layout.get().participants_max_scroll;
+        self.participants_scroll = self
+            .participants_scroll
+            .min(max_scroll)
+            .saturating_add(lines)
+            .min(max_scroll);
     }
 
     /// Returns `true` when `sid` matches the currently active Jingle session.
@@ -283,6 +310,7 @@ impl AppState {
         self.connection = ConnectionState::Disconnected;
         self.local_media = MediaFlags::default();
         self.participants.clear();
+        self.participants_scroll = 0;
         self.clear_messages();
         self.pending_outgoing_chat = None;
         self.clear_composer();

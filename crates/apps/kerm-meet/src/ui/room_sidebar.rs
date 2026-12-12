@@ -41,24 +41,23 @@ fn render_participants(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         area.width,
         area.height.saturating_sub(2),
     );
+    let visible_rows = usize::from(regions.participants_list.height);
+    let max_scroll = state.participants.len().saturating_sub(visible_rows);
+    let offset = state.participants_scroll.min(max_scroll);
+    regions.participants_max_scroll = max_scroll;
+    regions.participants_scroll_offset = offset;
     state.layout.set(regions);
 
     let mut lines = vec![
         Line::raw(""),
-        Line::from(vec![
-            Span::raw("  "),
-            Span::styled("▾ ", Style::default().fg(theme.text_muted)),
-            Span::styled(
-                format!("{} ({})", t!("room.participants"), state.participants.len()),
-                Style::default()
-                    .fg(theme.text_muted)
-                    .add_modifier(Modifier::BOLD),
-            ),
-        ]),
+        participants_header_line(state.participants.len(), offset, max_scroll, width, theme),
     ];
 
     let local_media = state.effective_local_media();
-    for p in &state.participants {
+    let end = offset
+        .saturating_add(visible_rows)
+        .min(state.participants.len());
+    for p in &state.participants[offset..end] {
         let media = if p.is_self { local_media } else { p.media };
         let indicators = ParticipantIndicators {
             media,
@@ -75,6 +74,38 @@ fn render_participants(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     }
 
     frame.render_widget(Paragraph::new(lines), area);
+}
+
+fn participants_header_line(
+    count: usize,
+    offset: usize,
+    max_scroll: usize,
+    width: usize,
+    theme: &Theme,
+) -> Line<'static> {
+    let cue = match (offset > 0, offset < max_scroll) {
+        (true, true) => " ↑↓",
+        (true, false) => " ↑",
+        (false, true) => " ↓",
+        (false, false) => "",
+    };
+    let muted = Style::default().fg(theme.text_muted);
+    let prefix_w = 4; // "  ▾ "
+    let cue_w = Span::raw(cue).width();
+    let label_budget = width.saturating_sub(prefix_w + cue_w);
+    let label = truncate_to_width(
+        &format!("{} ({count})", t!("room.participants")),
+        label_budget,
+    );
+    let mut spans = vec![
+        Span::raw("  "),
+        Span::styled("▾ ", muted),
+        Span::styled(label, muted.add_modifier(Modifier::BOLD)),
+    ];
+    if !cue.is_empty() && width >= prefix_w + cue_w {
+        spans.push(Span::styled(cue, muted));
+    }
+    Line::from(spans)
 }
 
 struct ParticipantIndicators {

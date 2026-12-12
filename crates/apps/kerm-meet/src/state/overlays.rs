@@ -122,6 +122,8 @@ pub(crate) enum Overlay {
 pub(crate) struct LayoutRegions {
     pub(crate) sidebar: Rect,
     pub(crate) participants_list: Rect,
+    pub(crate) participants_max_scroll: usize,
+    pub(crate) participants_scroll_offset: usize,
     pub(crate) video_stage_area: Rect,
     pub(crate) chat_area: Rect,
     pub(crate) chat_max_scroll: u16,

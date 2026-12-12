@@ -15,11 +15,11 @@ pub(super) fn handle_mouse(state: &mut AppState, ev: MouseEvent) -> Vec<Effect> 
 
     match ev.kind {
         MouseEventKind::ScrollUp => {
-            handle_scroll(state, regions, true);
+            handle_scroll(state, pos, regions, true);
             Vec::new()
         }
         MouseEventKind::ScrollDown => {
-            handle_scroll(state, regions, false);
+            handle_scroll(state, pos, regions, false);
             Vec::new()
         }
         MouseEventKind::Down(MouseButton::Left) => handle_left_click(state, pos, regions),
@@ -27,7 +27,7 @@ pub(super) fn handle_mouse(state: &mut AppState, ev: MouseEvent) -> Vec<Effect> 
     }
 }
 
-fn handle_scroll(state: &mut AppState, regions: LayoutRegions, up: bool) {
+fn handle_scroll(state: &mut AppState, pos: Position, regions: LayoutRegions, up: bool) {
     let delta = if up { -1 } else { 1 };
     match &mut state.overlay {
         Overlay::Help { scroll } => {
@@ -36,14 +36,22 @@ fn handle_scroll(state: &mut AppState, regions: LayoutRegions, up: bool) {
         Overlay::ThemePicker(_) => overlays::move_theme_picker(state, delta),
         Overlay::AudioPicker(picker) => overlays::move_audio_selection(picker, delta),
         Overlay::CameraPicker(picker) => overlays::move_camera_selection(picker, delta),
-        Overlay::None if state.screen == Screen::Room => {
-            if up {
-                state.scroll_chat_up(3);
-            } else {
-                state.scroll_chat_down(3);
-            }
-        }
+        Overlay::None if state.screen == Screen::Room => scroll_room_pane(state, pos, regions, up),
         Overlay::None => {}
+    }
+}
+
+fn scroll_room_pane(state: &mut AppState, pos: Position, regions: LayoutRegions, up: bool) {
+    if regions.sidebar.contains(pos) {
+        if up {
+            state.scroll_participants_up(3);
+        } else {
+            state.scroll_participants_down(3);
+        }
+    } else if up {
+        state.scroll_chat_up(3);
+    } else {
+        state.scroll_chat_down(3);
     }
 }
 
@@ -61,9 +69,13 @@ fn handle_left_click(state: &mut AppState, pos: Position, regions: LayoutRegions
             } else if regions.participants_list.contains(pos) {
                 state.room_focus = RoomFocus::Controls;
                 state.sync_composer_focus();
-                if let Some(p) =
-                    hit_list_row(regions.participants_list, 0, state.participants.len(), pos)
-                        .and_then(|row| state.participants.get(row))
+                if let Some(p) = hit_list_row(
+                    regions.participants_list,
+                    regions.participants_scroll_offset,
+                    state.participants.len(),
+                    pos,
+                )
+                .and_then(|row| state.participants.get(row))
                 {
                     if p.is_self && !state.local_media.video_muted {
                         return video::toggle_pin_source(state, VideoStageSource::LocalPreview);

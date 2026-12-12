@@ -765,4 +765,175 @@ mod tests {
         let _ = render_to_string(&state, 100, 24);
         assert_eq!(state.transcript_cache.borrow().rebuilds, 4);
     }
+
+    fn room_with_participants(count: usize) -> AppState {
+        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+        state.screen = Screen::Room;
+        state.room_focus = crate::state::RoomFocus::Controls;
+        state.active_room = Some("standup-dev".to_owned());
+        state.connection = ConnectionState::Connected;
+        state.upsert_participant(Participant {
+            endpoint_id: "me".to_owned(),
+            nick: "Alice".to_owned(),
+            media: MediaFlags {
+                audio_muted: true,
+                video_muted: true,
+                raised_hand: false,
+            },
+            role: None,
+            is_self: true,
+        });
+        for idx in 1..count {
+            state.upsert_participant(Participant {
+                endpoint_id: format!("peer-{idx:02}"),
+                nick: format!("Peer{idx:02}"),
+                media: MediaFlags {
+                    audio_muted: false,
+                    video_muted: false,
+                    raised_hand: false,
+                },
+                role: None,
+                is_self: false,
+            });
+        }
+        state
+    }
+
+    #[test]
+    fn sidebar_keyboard_scroll_reveals_25th_attendee_with_scroll_cues() {
+        use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+        use crate::action::{Action, reduce};
+
+        let mut state = room_with_participants(25);
+        for idx in 0..12 {
+            state.push_message(make_wrapped_message(idx, "CHAT"));
+        }
+        let key = |code| Action::Key(KeyEvent::new(code, KeyModifiers::NONE));
+
+        let initial = render_to_string(&state, 80, 24);
+        assert!(initial.contains("Alice") && !initial.contains("Peer24"));
+        assert!(initial.contains("PARTICIPANTS (25) ↓"));
+
+        let _ = reduce(&mut state, key(KeyCode::Char('j')));
+        assert!(render_to_string(&state, 80, 24).contains("PARTICIPANTS (25) ↑↓"));
+
+        for _ in 0..24 {
+            let _ = reduce(&mut state, key(KeyCode::Down));
+        }
+        let bottom = render_to_string(&state, 80, 24);
+        assert!(bottom.contains("Peer24") && bottom.contains("PARTICIPANTS (25) ↑"));
+        assert!(!bottom.contains("PARTICIPANTS (25) ↑↓"));
+
+        let before_up = state.participants_scroll;
+        let _ = reduce(&mut state, key(KeyCode::Char('k')));
+        let _ = reduce(&mut state, key(KeyCode::Up));
+        assert_eq!(state.participants_scroll, before_up.saturating_sub(2));
+
+        let _ = reduce(&mut state, key(KeyCode::PageUp));
+        assert!(state.chat_scroll_offset > 0);
+        let _ = reduce(&mut state, key(KeyCode::PageDown));
+        assert_eq!(state.chat_scroll_offset, 0);
+    }
+
+    #[test]
+    fn sidebar_left_click_after_scroll_pins_visible_attendee() {
+        use crossterm::event::{
+            KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+        };
+
+        use crate::{
+            action::{Action, reduce},
+            state::VideoStageSource,
+        };
+
+        let mut state = room_with_participants(25);
+        let _ = render_to_string(&state, 80, 24);
+        for _ in 0..25 {
+            let _ = reduce(
+                &mut state,
+                Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)),
+            );
+        }
+        let scrolled = render_to_string(&state, 80, 24);
+        assert!(scrolled.contains("Peer24"));
+
+        let list = state.layout.get().participants_list;
+        let last_row_y = list.y + list.height.saturating_sub(1);
+        let _ = reduce(
+            &mut state,
+            Action::Mouse(MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column: list.x + 2,
+                row: last_row_y,
+                modifiers: KeyModifiers::NONE,
+            }),
+        );
+        assert_eq!(
+            state.pinned_video_source,
+            Some(VideoStageSource::Remote("peer-24".to_owned()))
+        );
+    }
+
+    #[test]
+    fn sidebar_mouse_wheel_routes_by_pane_and_clamps_on_participant_removal() {
+        use crossterm::event::{KeyModifiers, MouseEvent, MouseEventKind};
+
+        use crate::action::{Action, reduce};
+
+        let mut state = room_with_participants(25);
+        for idx in 0..12 {
+            state.push_message(make_wrapped_message(idx, "CHAT"));
+        }
+        let _ = render_to_string(&state, 80, 24);
+        let regions = state.layout.get();
+        assert!(regions.participants_max_scroll > 0);
+        assert!(regions.chat_max_scroll > 0);
+
+        // Mouse wheel over sidebar scrolls participants, not chat.
+        let _ = reduce(
+            &mut state,
+            Action::Mouse(MouseEvent {
+                kind: MouseEventKind::ScrollDown,
+                column: regions.sidebar.x + 2,
+                row: regions.sidebar.y + 3,
+                modifiers: KeyModifiers::NONE,
+            }),
+        );
+        assert_eq!(state.participants_scroll, 3);
+        assert_eq!(state.chat_scroll_offset, 0);
+
+        // Mouse wheel over chat_area scrolls chat, not participants.
+        let _ = reduce(
+            &mut state,
+            Action::Mouse(MouseEvent {
+                kind: MouseEventKind::ScrollUp,
+                column: regions.chat_area.x + 2,
+                row: regions.chat_area.y + 1,
+                modifiers: KeyModifiers::NONE,
+            }),
+        );
+        assert_eq!(state.participants_scroll, 3);
+        assert_eq!(state.chat_scroll_offset, 3);
+
+        // Scroll to the bottom, then remove participants so the list fits without scrolling.
+        state.scroll_participants_down(100);
+        let _ = render_to_string(&state, 80, 24);
+        assert_eq!(
+            state.participants_scroll,
+            state.layout.get().participants_max_scroll
+        );
+        for idx in 10..25 {
+            state.remove_participant(&format!("peer-{idx:02}"));
+        }
+        assert_eq!(state.participants_scroll, 0);
+
+        let after_removal = render_to_string(&state, 80, 24);
+        assert!(after_removal.contains("Alice"));
+        assert!(after_removal.contains("Peer09"));
+        assert_eq!(state.layout.get().participants_max_scroll, 0);
+        assert_eq!(state.layout.get().participants_scroll_offset, 0);
+        assert!(!after_removal.contains("PARTICIPANTS (10) ↑"));
+        assert!(!after_removal.contains("PARTICIPANTS (10) ↓"));
+    }
 }
