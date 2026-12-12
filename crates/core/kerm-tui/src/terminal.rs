@@ -61,16 +61,42 @@ pub struct TerminalSession {
 
 impl TerminalSession {
     /// Enters raw mode, alternate screen, bracketed paste, and mouse capture.
-    #[must_use]
-    pub fn enter() -> Self {
+    ///
+    /// # Errors
+    ///
+    /// Returns any I/O error raised while initializing raw mode or the alternate screen.
+    pub fn enter() -> std::io::Result<Self> {
         Self::enter_with_mouse(true)
     }
 
     /// Enters raw mode, alternate screen, bracketed paste, and optional mouse capture.
-    #[must_use]
-    pub fn enter_with_mouse(mouse_capture: bool) -> Self {
+    ///
+    /// # Errors
+    ///
+    /// Returns any I/O error raised while initializing raw mode or the alternate screen.
+    pub fn enter_with_mouse(mouse_capture: bool) -> std::io::Result<Self> {
+        Self::enter_with_init(ratatui::try_init, ratatui::try_restore, mouse_capture)
+    }
+
+    fn enter_with_init(
+        init: impl FnOnce() -> std::io::Result<DefaultTerminal>,
+        restore: impl FnOnce() -> std::io::Result<()>,
+        mouse_capture: bool,
+    ) -> std::io::Result<Self> {
         let prev_hook = std::panic::take_hook();
-        let terminal = ratatui::init();
+        let terminal = match init() {
+            Ok(terminal) => terminal,
+            Err(err) => {
+                std::panic::set_hook(prev_hook);
+                if let Err(restore_err) = restore() {
+                    tracing::debug!(
+                        error = %restore_err,
+                        "terminal restore after failed init returned error"
+                    );
+                }
+                return Err(err);
+            }
+        };
         if let Ok(mut guard) = ACTIVE_UI_THREAD.lock() {
             *guard = Some(std::thread::current().id());
         }
@@ -89,7 +115,7 @@ impl TerminalSession {
             }
         }));
         enable_terminal_modes(mouse_capture);
-        Self { terminal }
+        Ok(Self { terminal })
     }
 
     /// Dynamically enables or disables terminal mouse capture while the TUI session is active.

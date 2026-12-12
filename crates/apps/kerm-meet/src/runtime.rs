@@ -56,7 +56,7 @@ pub(crate) async fn run(
     config: MeetConfig,
     initial_room: Option<String>,
 ) -> Result<()> {
-    let mut session = TerminalSession::enter_with_mouse(config.ui.mouse_capture);
+    let mut session = TerminalSession::enter_with_mouse(config.ui.mouse_capture)?;
     run_loop(&mut session, store, config, initial_room).await
 }
 

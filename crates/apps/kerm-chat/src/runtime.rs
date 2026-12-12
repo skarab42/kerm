@@ -65,7 +65,7 @@ pub(crate) async fn run(
     user_config: UserConfig,
     initial_token: Option<String>,
 ) -> Result<()> {
-    let mut session = TerminalSession::enter_with_mouse(user_config.ui.mouse_capture);
+    let mut session = TerminalSession::enter_with_mouse(user_config.ui.mouse_capture)?;
     let (state, ctx, rx) = init_runtime_session(store, user_config, initial_token.as_deref());
     run_loop(&mut session, state, ctx, rx).await
 }
