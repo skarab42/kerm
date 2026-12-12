@@ -2,7 +2,10 @@
 
 use std::fmt;
 
-use crate::jingle::{JingleAnswer, JingleOffer, JingleSourceUpdate};
+use crate::{
+    error::RoomJoinFailure,
+    jingle::{JingleAnswer, JingleOffer, JingleSourceUpdate},
+};
 
 /// High-level signaling connection lifecycle state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -132,6 +135,8 @@ pub enum MeetEvent {
         /// Terminated Jingle session ID.
         sid: String,
     },
+    /// The room rejected entry or failed to confirm it.
+    RoomJoinFailed(RoomJoinFailure),
     /// Non-fatal or terminal signaling error message.
     Error(String),
 }

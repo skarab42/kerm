@@ -39,8 +39,7 @@ fn validates_rooms_urls_display_names_and_endpoint_ids() {
 #[test]
 fn escapes_xml_special_characters_in_presence_and_chat() {
     let presence = build_muc_presence(
-        "room@muc.kmeet.infomaniak.com",
-        "kerm1234",
+        "room@muc.kmeet.infomaniak.com/kerm1234",
         "Alice <dev> & \"friends\"",
         MediaFlags {
             audio_muted: false,
@@ -283,8 +282,7 @@ fn round_trips_escaped_groupchat_and_presence_stanzas() {
     );
 
     let built_presence = build_muc_presence(
-        "room@muc.kmeet.infomaniak.com",
-        "kerm1234",
+        "room@muc.kmeet.infomaniak.com/kerm1234",
         "Alice <dev> & \"friends\" 'ok'",
         MediaFlags {
             audio_muted: false,

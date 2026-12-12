@@ -3,7 +3,9 @@
 use kerm_meet_media::{
     CameraDeviceStatus, VoiceCommand, VoiceEvent, VoiceSessionConfig, VoiceState,
 };
-use kerm_meet_rt::{JingleOffer, MeetCommand, MeetEvent, Participant};
+use kerm_meet_rt::{
+    ConnectionState, JingleOffer, MeetCommand, MeetEvent, Participant, RoomJoinFailure,
+};
 use kerm_tui::RgbaFrame;
 use rust_i18n::t;
 
@@ -12,7 +14,12 @@ use crate::state::AppState;
 
 pub(super) fn handle_meet_event(state: &mut AppState, event: MeetEvent) -> Vec<Effect> {
     match event {
-        MeetEvent::ConnectionChanged(conn) => state.connection = conn,
+        MeetEvent::ConnectionChanged(conn) => {
+            state.connection = conn;
+            if conn == ConnectionState::Disconnected && state.active_jingle_sid.is_some() {
+                return stop_room_voice(state);
+            }
+        }
         MeetEvent::JoinedRoom { room, .. } => return handle_joined_room(state, room),
         MeetEvent::ExtDiscoServices(services) => state.extdisco = services,
         MeetEvent::ParticipantUpserted(p) => return handle_participant_upserted(state, p),
@@ -40,16 +47,29 @@ pub(super) fn handle_meet_event(state: &mut AppState, event: MeetEvent) -> Vec<E
         }
         MeetEvent::JingleTerminated { sid } => {
             if state.is_active_jingle_sid(&sid) {
-                state.voice_generation = state.voice_generation.wrapping_add(1);
-                state.active_jingle_sid = None;
-                state.voice_state = VoiceState::Disconnected;
-                state.clear_voice_media_state();
-                return vec![Effect::StopVoice];
+                return stop_room_voice(state);
             }
         }
+        MeetEvent::RoomJoinFailed(failure) => state.banner = Some(room_join_message(failure)),
         MeetEvent::Error(err) => state.banner = Some(err),
     }
     Vec::new()
+}
+
+fn room_join_message(failure: RoomJoinFailure) -> String {
+    match failure {
+        RoomJoinFailure::Rejected => t!("error.room_join_rejected"),
+        RoomJoinFailure::TimedOut => t!("error.room_join_timed_out"),
+    }
+    .into_owned()
+}
+
+fn stop_room_voice(state: &mut AppState) -> Vec<Effect> {
+    state.voice_generation = state.voice_generation.wrapping_add(1);
+    state.active_jingle_sid = None;
+    state.voice_state = VoiceState::Disconnected;
+    state.clear_voice_media_state();
+    vec![Effect::StopVoice]
 }
 
 fn handle_joined_room(state: &mut AppState, room: String) -> Vec<Effect> {

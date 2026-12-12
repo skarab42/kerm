@@ -1,6 +1,6 @@
 //! Left sidebar for `kerm-meet`: brand pill header and live participants.
 
-use kerm_meet_rt::Participant;
+use kerm_meet_rt::{MediaFlags, Participant};
 use kerm_tui::{Theme, render_brand_header, sanitize_terminal_text, truncate_to_width};
 use ratatui::{
     Frame,
@@ -57,28 +57,35 @@ fn render_participants(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         ]),
     ];
 
+    let local_media = state.effective_local_media();
     for p in &state.participants {
-        let level = participant_level(state, p);
-        let is_dominant = state.dominant_speaker.as_deref() == Some(p.endpoint_id.as_str());
-        let is_pinned = match &state.pinned_video_source {
-            Some(VideoStageSource::LocalPreview) => p.is_self,
-            Some(VideoStageSource::Remote(ep)) => !p.is_self && ep == &p.endpoint_id,
-            None => false,
+        let media = if p.is_self { local_media } else { p.media };
+        let indicators = ParticipantIndicators {
+            media,
+            level: participant_level(state, p, media),
+            is_dominant: state.dominant_speaker.as_deref() == Some(p.endpoint_id.as_str())
+                && (!p.is_self || !media.audio_muted),
+            is_pinned: match &state.pinned_video_source {
+                Some(VideoStageSource::LocalPreview) => p.is_self,
+                Some(VideoStageSource::Remote(ep)) => !p.is_self && ep == &p.endpoint_id,
+                None => false,
+            },
         };
-        lines.push(format_participant_row(
-            p,
-            level,
-            (is_dominant, is_pinned),
-            width,
-            theme,
-        ));
+        lines.push(format_participant_row(p, &indicators, width, theme));
     }
 
     frame.render_widget(Paragraph::new(lines), area);
 }
 
-fn participant_level(state: &AppState, p: &Participant) -> f32 {
-    if p.media.audio_muted {
+struct ParticipantIndicators {
+    media: MediaFlags,
+    level: f32,
+    is_dominant: bool,
+    is_pinned: bool,
+}
+
+fn participant_level(state: &AppState, p: &Participant, media: MediaFlags) -> f32 {
+    if media.audio_muted {
         return 0.0;
     }
     if p.is_self {
@@ -95,21 +102,19 @@ fn participant_level(state: &AppState, p: &Participant) -> f32 {
 
 fn format_participant_row(
     p: &Participant,
-    level: f32,
-    flags: (bool, bool),
+    indicators: &ParticipantIndicators,
     max_width: usize,
     theme: &Theme,
 ) -> Line<'static> {
-    let (is_dominant, is_pinned) = flags;
-    let (dot, dot_color) = if is_dominant {
+    let (dot, dot_color) = if indicators.is_dominant {
         ("★", theme.accent)
-    } else if p.media.audio_muted {
+    } else if indicators.media.audio_muted {
         ("○", theme.status_offline)
     } else {
         ("●", theme.status_online)
     };
-    let vu = vu_meter_glyphs(level);
-    let badges = participant_badges(p, is_pinned);
+    let vu = vu_meter_glyphs(indicators.level);
+    let badges = participant_badges(p, indicators.media, indicators.is_pinned);
     let clean_nick = sanitize_terminal_text(&p.nick);
     let suffix = if p.is_self {
         format!(" {}", t!("room.you_tag"))
@@ -168,16 +173,16 @@ pub(crate) fn vu_meter_glyphs(level: f32) -> &'static str {
     }
 }
 
-fn participant_badges(p: &Participant, is_pinned: bool) -> String {
+fn participant_badges(p: &Participant, media: MediaFlags, is_pinned: bool) -> String {
     let mut badges = String::new();
     if is_pinned {
         badges.push('[');
         badges.push_str(&t!("room.pin_tag"));
         badges.push(']');
-    } else if !p.media.video_muted {
+    } else if !media.video_muted {
         badges.push_str("[V]");
     }
-    if p.media.raised_hand {
+    if media.raised_hand {
         if !badges.is_empty() {
             badges.push(' ');
         }

@@ -8,7 +8,7 @@ pub mod tls;
 pub mod validation;
 pub mod xml;
 
-pub use error::MeetRtError;
+pub use error::{MeetRtError, RoomJoinFailure};
 pub use event::{
     ConnectionState, ExtDiscoService, MediaFlags, MeetCommand, MeetEvent, Participant, RoomMessage,
 };

@@ -5,11 +5,13 @@ mod jingle;
 mod presence;
 
 use quick_xml::{
-    Reader, XmlVersion,
+    NsReader, Reader, XmlVersion,
     events::{BytesRef, BytesStart, Event},
+    name::{Namespace, ResolveResult},
 };
 
 pub use self::presence::PresenceStanza;
+use super::ns;
 use crate::{
     event::ExtDiscoService,
     jingle::{JingleOffer, JingleSourceUpdate},
@@ -20,6 +22,8 @@ use crate::{
 pub enum IncomingStanza {
     /// `<open .../>` framing response.
     StreamOpen,
+    /// XMPP framing close request.
+    StreamClose,
     /// `<stream:features>` advertising SASL or resource bind.
     StreamFeatures {
         /// True when `ANONYMOUS` SASL mechanism is advertised.
@@ -104,16 +108,16 @@ pub enum IncomingStanza {
 /// Parses a single XMPP-over-WebSocket XML stanza into an [`IncomingStanza`].
 #[must_use]
 pub fn parse_stanza(raw: &str) -> IncomingStanza {
-    let mut reader = Reader::from_str(raw);
+    let mut reader = NsReader::from_str(raw);
     reader.config_mut().trim_text(true);
     let mut buf = Vec::new();
 
     loop {
-        match reader.read_event_into(&mut buf) {
-            Ok(Event::Start(ref e) | Event::Empty(ref e)) => {
-                return dispatch_root(e, raw);
+        match reader.read_resolved_event_into(&mut buf) {
+            Ok((namespace, Event::Start(ref e) | Event::Empty(ref e))) => {
+                return dispatch_root(e, &namespace, raw);
             }
-            Ok(Event::Eof) => return IncomingStanza::Unknown,
+            Ok((_, Event::Eof)) => return IncomingStanza::Unknown,
             Err(err) => {
                 tracing::debug!(error = %err, "malformed XMPP stanza XML");
                 return IncomingStanza::Unknown;
@@ -124,9 +128,16 @@ pub fn parse_stanza(raw: &str) -> IncomingStanza {
     }
 }
 
-fn dispatch_root(root: &BytesStart<'_>, raw: &str) -> IncomingStanza {
+fn dispatch_root(
+    root: &BytesStart<'_>,
+    namespace: &ResolveResult<'_>,
+    raw: &str,
+) -> IncomingStanza {
     match local_name(root.name().as_ref()) {
         b"open" => IncomingStanza::StreamOpen,
+        b"close" if *namespace == ResolveResult::Bound(Namespace(ns::XMPP_FRAMING.as_bytes())) => {
+            IncomingStanza::StreamClose
+        }
         b"features" => parse_features(raw),
         b"success" => IncomingStanza::SaslSuccess,
         b"failure" => IncomingStanza::SaslFailure,

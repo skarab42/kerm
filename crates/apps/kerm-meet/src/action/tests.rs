@@ -1027,6 +1027,49 @@ fn jingle_terminated_clears_local_video_and_stops_preview_ticks() {
 }
 
 #[test]
+fn signaling_disconnect_stops_media_and_fences_late_voice_events() {
+    use kerm_meet_media::{CameraDeviceStatus, DecodedVideoFrame, VoiceEvent, VoiceState};
+
+    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let generation = state.begin_room_join("demo".to_owned());
+    state.connection = ConnectionState::Connected;
+    state.active_jingle_sid = Some("sid-active".to_owned());
+    state.voice_state = VoiceState::Connected { relayed: false };
+    state.local_media.video_muted = false;
+    state.camera_status = CameraDeviceStatus::Active {
+        name: "USB Cam".to_owned(),
+    };
+    let voice_generation = state.voice_generation;
+    let video_frame = || Action::Voice {
+        generation: voice_generation,
+        event: VoiceEvent::LocalVideoFrame(DecodedVideoFrame {
+            endpoint_id: String::new(),
+            width: 2,
+            height: 2,
+            rgba: vec![200; 2 * 2 * 4],
+        }),
+    };
+    let _ = reduce(&mut state, video_frame());
+    assert!(state.local_video_frame.is_some());
+
+    let disconnected = || Action::Meet {
+        generation,
+        event: MeetEvent::ConnectionChanged(ConnectionState::Disconnected),
+    };
+    assert_eq!(reduce(&mut state, disconnected()), vec![Effect::StopVoice]);
+    assert_eq!(state.connection, ConnectionState::Disconnected);
+    assert_eq!(state.voice_state, VoiceState::Disconnected);
+    assert!(state.active_jingle_sid.is_none());
+    assert_eq!(state.camera_status, CameraDeviceStatus::Idle);
+    assert_ne!(state.voice_generation, voice_generation);
+    assert!(state.local_video_frame.is_none());
+
+    assert_eq!(reduce(&mut state, video_frame()), Vec::new());
+    assert!(state.local_video_frame.is_none());
+    assert_eq!(reduce(&mut state, disconnected()), Vec::new());
+}
+
+#[test]
 fn voice_disconnected_clears_local_video_and_stops_preview_ticks() {
     use kerm_meet_media::{CameraDeviceStatus, DecodedVideoFrame, VoiceEvent, VoiceState};
 

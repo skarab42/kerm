@@ -104,6 +104,8 @@ scroll = "Défiler"
 close = "Fermer"
 
 [error]
+room_join_rejected = "La salle a refusé la demande de connexion."
+room_join_timed_out = "La salle n'a pas confirmé l'entrée à temps."
 invalid_room = "Nom de salle ou URL invalide"
 invalid_nick = "Le nom affiché doit contenir 1..=64 caractères imprimables"
 unknown_theme = "Thème inconnu — disponibles : %{themes}"

@@ -4,14 +4,19 @@
     reason = "loopback XMPP test servers ignore expected peer disconnects during teardown"
 )]
 
-use std::{sync::Once, time::Duration};
+use std::{net::SocketAddr, sync::Once, time::Duration};
 
 use futures_util::{SinkExt, StreamExt};
 use kerm_meet_rt::{
-    ConnectionState, DisplayName, EndpointId, MeetCommand, MeetEvent, MeetSessionConfig, RoomName,
-    run_session,
+    ConnectionState, DisplayName, EndpointId, MeetCommand, MeetEvent, MeetRtError,
+    MeetSessionConfig, RoomJoinFailure, RoomName, run_session, xml::build_stream_close,
 };
-use tokio::{net::TcpListener, sync::mpsc, task::JoinHandle, time::timeout};
+use tokio::{
+    net::TcpListener,
+    sync::{mpsc, oneshot},
+    task::JoinHandle,
+    time::timeout,
+};
 use tokio_tungstenite::{accept_hdr_async, tungstenite::Message};
 use tracing_subscriber::EnvFilter;
 
@@ -66,6 +71,7 @@ const HANDSHAKE_EXCHANGES: &[(&str, &[&str])] = &[
         "<presence",
         &[
             "<presence from='demo@muc.test.local/peer1' xmlns='jabber:client'><nick xmlns='http://jabber.org/protocol/nick'>Alice</nick><audiomuted>false</audiomuted><videomuted>false</videomuted></presence>",
+            SELF_PRESENCE,
             "<iq from='demo@muc.test.local/focus' id='disco_1' type='get' xmlns='jabber:client'><query xmlns='http://jabber.org/protocol/disco#info'/></iq>",
             "<iq from='test.local' id='ping_1' type='get' xmlns='jabber:client'><ping xmlns='urn:xmpp:ping'/></iq>",
             "<presence from='demo@muc.test.local/peer1' xmlns='jabber:client'><nick xmlns='http://jabber.org/protocol/nick'>Alice</nick><audiomuted>false</audiomuted><videomuted>false</videomuted><jitsi_participant_raisedHand>1</jitsi_participant_raisedHand></presence>",
@@ -74,22 +80,30 @@ const HANDSHAKE_EXCHANGES: &[(&str, &[&str])] = &[
     ),
 ];
 
+async fn replay_mock_handshake(
+    ws: &mut tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>,
+    exchanges: &[(&str, &[&str])],
+) -> Result<(), String> {
+    for (expected, replies) in exchanges {
+        let Some(Ok(Message::Text(txt))) = ws.next().await else {
+            return Err(format!("missing client stanza for {expected}"));
+        };
+        if !txt.contains(expected) {
+            return Err(format!("expected {expected}, got: {txt}"));
+        }
+        for reply in *replies {
+            ws.send(Message::Text((*reply).into()))
+                .await
+                .map_err(|err| format!("send reply failed: {err}"))?;
+        }
+    }
+    Ok(())
+}
+
 fn spawn_mock_xmpp_server(listener: TcpListener) -> JoinHandle<Result<(), String>> {
     tokio::spawn(async move {
         let mut ws = accept_mock_ws(listener).await?;
-        for (expected, replies) in HANDSHAKE_EXCHANGES {
-            let Some(Ok(Message::Text(txt))) = ws.next().await else {
-                return Err(format!("missing client stanza for {expected}"));
-            };
-            if !txt.contains(expected) {
-                return Err(format!("expected {expected}, got: {txt}"));
-            }
-            for reply in *replies {
-                ws.send(Message::Text((*reply).into()))
-                    .await
-                    .map_err(|e| format!("send reply failed: {e}"))?;
-            }
-        }
+        replay_mock_handshake(&mut ws, HANDSHAKE_EXCHANGES).await?;
         pump_mock_server(&mut ws).await
     })
 }
@@ -206,6 +220,325 @@ async fn completes_xmpp_handshake_tracks_participants_and_relays_chat()
     Ok(())
 }
 
+const SELF_PRESENCE: &str = "<presence from='demo@muc.test.local/kerm1234' xmlns='jabber:client'><x xmlns='http://jabber.org/protocol/muc#user'><status code='110'/></x></presence>";
+const REJECT_JOIN: &str = "<presence from='demo@muc.test.local/kerm1234' type='error' xmlns='jabber:client'><error type='cancel'><not-authorized xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></presence>";
+const PEER_PRESENCE: &str = "<presence from='demo@muc.test.local/peer1' xmlns='jabber:client'><nick xmlns='http://jabber.org/protocol/nick'>Alice</nick></presence>";
+
+fn spawn_gated_room(
+    listener: TcpListener,
+    reply: oneshot::Receiver<Option<&'static str>>,
+) -> JoinHandle<Result<(), String>> {
+    tokio::spawn(async move {
+        let mut ws = accept_mock_ws(listener).await?;
+        replay_until_admission(&mut ws).await?;
+        if let Some(stanza) = reply.await.map_err(|err| err.to_string())? {
+            ws.send(Message::Text(stanza.into()))
+                .await
+                .map_err(|err| err.to_string())?;
+        }
+        while let Some(Ok(frame)) = ws.next().await {
+            if frame.is_close() {
+                break;
+            }
+        }
+        Ok(())
+    })
+}
+
+async fn wait_for_peer_without_join(ev_rx: &mut mpsc::Receiver<MeetEvent>) -> Result<(), String> {
+    while let Some(event) = ev_rx.recv().await {
+        match event {
+            MeetEvent::ConnectionChanged(ConnectionState::Connected)
+            | MeetEvent::JoinedRoom { .. } => {
+                return Err("announced room entry before self-presence".to_owned());
+            }
+            MeetEvent::ParticipantUpserted(participant) if participant.endpoint_id == "peer1" => {
+                return Ok(());
+            }
+            MeetEvent::Error(err) => return Err(err),
+            _ => {}
+        }
+    }
+    Err("session closed before reporting existing occupant".to_owned())
+}
+
+async fn replay_until_admission(
+    ws: &mut tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>,
+) -> Result<(), String> {
+    let Some((_, before_join)) = HANDSHAKE_EXCHANGES.split_last() else {
+        return Err("missing handshake fixture".to_owned());
+    };
+    replay_mock_handshake(ws, before_join).await?;
+    replay_mock_handshake(ws, &[("<presence", &[PEER_PRESENCE])]).await
+}
+
+fn admission_config(
+    addr: SocketAddr,
+    handshake_timeout: Duration,
+) -> Result<MeetSessionConfig, MeetRtError> {
+    Ok(MeetSessionConfig {
+        ws_base: format!("ws://{addr}/xmpp-websocket"),
+        xmpp_domain: "test.local".to_owned(),
+        muc_domain: "muc.test.local".to_owned(),
+        focus_jid: "focus.test.local".to_owned(),
+        endpoint_id: EndpointId::parse("kerm1234")?,
+        handshake_timeout,
+        ..MeetSessionConfig::production(RoomName::parse("demo")?, DisplayName::parse("Me")?)
+    })
+}
+
+async fn assert_close_stanzas(
+    ws: &mut tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>,
+    expect_muc_leave: bool,
+) -> Result<(), String> {
+    let mut left_room = false;
+    while let Some(Ok(frame)) = ws.next().await {
+        match frame {
+            Message::Text(text) if text == build_stream_close() => {
+                assert_eq!(left_room, expect_muc_leave);
+                return Ok(());
+            }
+            Message::Text(text) if text.contains(r#"type="unavailable""#) => {
+                assert!(text.contains(r#"to="demo@muc.test.local/kerm1234""#));
+                left_room = true;
+            }
+            Message::Text(text) if expect_muc_leave && text.starts_with("<presence ") => {
+                return Err("sent a room presence update before admission".to_owned());
+            }
+            Message::Close(_) => break,
+            _ => {}
+        }
+    }
+    Err("missing XMPP close frame from client".to_owned())
+}
+
+async fn assert_clean_disconnect(
+    ev_rx: &mut mpsc::Receiver<MeetEvent>,
+    expected_join: bool,
+) -> Result<(), String> {
+    let mut joined = false;
+    while let Some(event) = ev_rx.recv().await {
+        match event {
+            MeetEvent::ConnectionChanged(ConnectionState::Connected) => {
+                assert!(expected_join, "connection opened before cancellation");
+            }
+            MeetEvent::JoinedRoom { .. } => joined = true,
+            MeetEvent::ConnectionChanged(ConnectionState::Disconnected) => {
+                assert_eq!(joined, expected_join);
+                return Ok(());
+            }
+            MeetEvent::Error(err) => return Err(err),
+            MeetEvent::RoomJoinFailed(err) => return Err(err.to_string()),
+            _ => {}
+        }
+    }
+    Err("missing disconnected event".to_owned())
+}
+
+#[tokio::test]
+async fn server_framed_close_ends_session_while_websocket_remains_open()
+-> Result<(), Box<dyn std::error::Error>> {
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let cfg = admission_config(listener.local_addr()?, Duration::from_secs(5))?;
+    let (release, hold_open) = oneshot::channel();
+    let server = tokio::spawn(async move {
+        let mut ws = accept_mock_ws(listener).await?;
+        replay_mock_handshake(&mut ws, HANDSHAKE_EXCHANGES).await?;
+        ws.send(Message::Text(
+            "<f:close xmlns:f='urn:ietf:params:xml:ns:xmpp-framing'/>".into(),
+        ))
+        .await
+        .map_err(|err| err.to_string())?;
+        assert_close_stanzas(&mut ws, false).await?;
+        hold_open.await.map_err(|err| err.to_string())
+    });
+
+    let (events, mut ev_rx) = mpsc::channel(16);
+    let (_cmd_tx, cmds) = mpsc::channel(4);
+    let client = tokio::spawn(run_session(cfg, events, cmds));
+
+    timeout(
+        Duration::from_secs(2),
+        assert_clean_disconnect(&mut ev_rx, true),
+    )
+    .await??;
+    release
+        .send(())
+        .map_err(|()| "server did not hold socket open")?;
+    timeout(Duration::from_secs(2), server).await???;
+    timeout(Duration::from_secs(2), client).await??;
+    Ok(())
+}
+
+#[tokio::test]
+async fn disconnect_during_pending_room_entry_leaves_and_closes_without_joining()
+-> Result<(), Box<dyn std::error::Error>> {
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let cfg = admission_config(listener.local_addr()?, Duration::from_secs(5))?;
+    let server = tokio::spawn(async move {
+        let mut ws = accept_mock_ws(listener).await?;
+        replay_until_admission(&mut ws).await?;
+        assert_close_stanzas(&mut ws, true).await
+    });
+    let (events, mut ev_rx) = mpsc::channel(16);
+    let (cmd_tx, cmds) = mpsc::channel(4);
+    let client = tokio::spawn(run_session(cfg, events, cmds));
+
+    timeout(
+        Duration::from_secs(2),
+        wait_for_peer_without_join(&mut ev_rx),
+    )
+    .await??;
+    cmd_tx.send(MeetCommand::SetAudioMuted(false)).await?;
+    cmd_tx.send(MeetCommand::Disconnect).await?;
+    timeout(
+        Duration::from_secs(2),
+        assert_clean_disconnect(&mut ev_rx, false),
+    )
+    .await??;
+    timeout(Duration::from_secs(2), server).await???;
+    timeout(Duration::from_secs(2), client).await??;
+    Ok(())
+}
+
+#[tokio::test]
+async fn room_entry_advertises_latest_media_preferences_after_many_updates()
+-> Result<(), Box<dyn std::error::Error>> {
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let cfg = admission_config(listener.local_addr()?, Duration::from_secs(5))?;
+    let (admit, admission) = oneshot::channel();
+    let server = tokio::spawn(async move {
+        let mut ws = accept_mock_ws(listener).await?;
+        replay_until_admission(&mut ws).await?;
+        admission.await.map_err(|err| err.to_string())?;
+        ws.send(Message::Text(SELF_PRESENCE.into()))
+            .await
+            .map_err(|err| err.to_string())?;
+        while let Some(Ok(Message::Text(text))) = ws.next().await {
+            if text.contains("<audiomuted>false</audiomuted>")
+                && text.contains("<videomuted>false</videomuted>")
+                && text.contains("<jitsi_participant_raisedHand>1</jitsi_participant_raisedHand>")
+            {
+                return Ok(());
+            }
+        }
+        Err("missing the latest media preferences after room admission".to_owned())
+    });
+
+    let (events, mut ev_rx) = mpsc::channel(16);
+    let (cmd_tx, cmds) = mpsc::channel(4);
+    let client = tokio::spawn(run_session(cfg, events, cmds));
+    timeout(Duration::from_secs(2), async {
+        wait_for_peer_without_join(&mut ev_rx).await?;
+        for _ in 0..10 {
+            cmd_tx
+                .send(MeetCommand::SetAudioMuted(true))
+                .await
+                .map_err(|err| err.to_string())?;
+        }
+        for command in [
+            MeetCommand::SetAudioMuted(false),
+            MeetCommand::SetVideoMuted(false),
+            MeetCommand::SetRaisedHand(true),
+        ] {
+            cmd_tx.send(command).await.map_err(|err| err.to_string())?;
+        }
+        admit
+            .send(())
+            .map_err(|()| "server closed before admission".to_owned())
+    })
+    .await??;
+    timeout(Duration::from_secs(2), server).await???;
+    drop(cmd_tx);
+    timeout(Duration::from_secs(2), client).await??;
+    Ok(())
+}
+
+async fn verify_room_admission(
+    reply: Option<&'static str>,
+    expected_error: Option<RoomJoinFailure>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+    let (reply_tx, reply_rx) = oneshot::channel();
+    let server = spawn_gated_room(listener, reply_rx);
+    let cfg = admission_config(addr, Duration::from_millis(500))?;
+    let (ev_tx, mut ev_rx) = mpsc::channel(16);
+    let (cmd_tx, cmd_rx) = mpsc::channel(4);
+    let client = tokio::spawn(run_session(cfg, ev_tx, cmd_rx));
+
+    timeout(
+        Duration::from_secs(2),
+        wait_for_peer_without_join(&mut ev_rx),
+    )
+    .await??;
+    reply_tx
+        .send(reply)
+        .map_err(|_| "fixture closed before reply")?;
+    timeout(
+        Duration::from_secs(2),
+        assert_admission_result(&mut ev_rx, expected_error),
+    )
+    .await??;
+
+    if expected_error.is_none() {
+        cmd_tx.send(MeetCommand::Disconnect).await?;
+    }
+    timeout(Duration::from_secs(2), client).await??;
+    timeout(Duration::from_secs(2), server).await???;
+    Ok(())
+}
+
+async fn assert_admission_result(
+    ev_rx: &mut mpsc::Receiver<MeetEvent>,
+    expected_error: Option<RoomJoinFailure>,
+) -> Result<(), String> {
+    let mut connected = false;
+    let mut saw_error = false;
+    while let Some(event) = ev_rx.recv().await {
+        match event {
+            MeetEvent::ConnectionChanged(ConnectionState::Connected) => {
+                assert!(expected_error.is_none(), "joined a rejected or silent room");
+                connected = true;
+            }
+            MeetEvent::JoinedRoom {
+                room,
+                local_endpoint_id,
+            } => {
+                assert!(expected_error.is_none() && connected);
+                assert_eq!(room, "demo");
+                assert_eq!(local_endpoint_id, "kerm1234");
+                return Ok(());
+            }
+            MeetEvent::RoomJoinFailed(failure) => {
+                assert_eq!(Some(failure), expected_error);
+                saw_error = true;
+            }
+            MeetEvent::Error(err) => return Err(err),
+            MeetEvent::ConnectionChanged(ConnectionState::Disconnected) if saw_error => {
+                return Ok(());
+            }
+            _ => {}
+        }
+    }
+    Err("room did not report the expected admission result".to_owned())
+}
+
+#[tokio::test]
+async fn room_entry_waits_for_own_presence() -> Result<(), Box<dyn std::error::Error>> {
+    verify_room_admission(Some(SELF_PRESENCE), None).await
+}
+
+#[tokio::test]
+async fn room_entry_reports_rejected_presence() -> Result<(), Box<dyn std::error::Error>> {
+    verify_room_admission(Some(REJECT_JOIN), Some(RoomJoinFailure::Rejected)).await
+}
+
+#[tokio::test]
+async fn room_entry_times_out_without_own_presence() -> Result<(), Box<dyn std::error::Error>> {
+    verify_room_admission(None, Some(RoomJoinFailure::TimedOut)).await
+}
+
 #[tokio::test]
 async fn connect_async_times_out_on_silent_tcp_listener() -> Result<(), Box<dyn std::error::Error>>
 {
@@ -264,19 +597,7 @@ const JINGLE_AUTH_STANZAS: &[&str] = &[
 fn spawn_jingle_auth_server(listener: TcpListener) -> JoinHandle<Result<Vec<String>, String>> {
     tokio::spawn(async move {
         let mut ws = accept_mock_ws(listener).await?;
-        for (expected, replies) in HANDSHAKE_EXCHANGES {
-            let Some(Ok(Message::Text(txt))) = ws.next().await else {
-                return Err(format!("missing client stanza for {expected}"));
-            };
-            if !txt.contains(expected) {
-                return Err(format!("expected {expected}, got: {txt}"));
-            }
-            for reply in *replies {
-                ws.send(Message::Text((*reply).into()))
-                    .await
-                    .map_err(|e| format!("send reply failed: {e}"))?;
-            }
-        }
+        replay_mock_handshake(&mut ws, HANDSHAKE_EXCHANGES).await?;
         for stanza in JINGLE_AUTH_STANZAS {
             ws.send(Message::Text((*stanza).into()))
                 .await
@@ -373,19 +694,7 @@ async fn sends_periodic_xep0199_keepalive_ping() -> Result<(), Box<dyn std::erro
 
     let server = tokio::spawn(async move {
         let mut ws = accept_mock_ws(listener).await?;
-        for (expected, replies) in HANDSHAKE_EXCHANGES {
-            let Some(Ok(Message::Text(txt))) = ws.next().await else {
-                return Err(format!("missing client stanza for {expected}"));
-            };
-            if !txt.contains(expected) {
-                return Err(format!("expected {expected}, got: {txt}"));
-            }
-            for reply in *replies {
-                ws.send(Message::Text((*reply).into()))
-                    .await
-                    .map_err(|e| format!("send reply failed: {e}"))?;
-            }
-        }
+        replay_mock_handshake(&mut ws, HANDSHAKE_EXCHANGES).await?;
         while let Some(Ok(Message::Text(txt))) = ws.next().await {
             if txt.contains("urn:xmpp:ping") {
                 return Ok::<String, String>(txt.to_string());
@@ -400,6 +709,7 @@ async fn sends_periodic_xep0199_keepalive_ping() -> Result<(), Box<dyn std::erro
     cfg.xmpp_domain = "kmeet.test.local".to_owned();
     cfg.muc_domain = "muc.test.local".to_owned();
     cfg.focus_jid = "focus.test.local".to_owned();
+    cfg.endpoint_id = EndpointId::parse("kerm1234")?;
     cfg.keepalive_interval = Duration::from_millis(40);
 
     let (ev_tx, _ev_rx) = mpsc::channel(16);

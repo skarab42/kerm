@@ -2,6 +2,17 @@
 
 use thiserror::Error;
 
+/// A room entry request that did not receive self-presence confirmation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum RoomJoinFailure {
+    /// The room rejected the join request.
+    #[error("room rejected the join request")]
+    Rejected,
+    /// The room did not confirm entry before the deadline.
+    #[error("room join timed out")]
+    TimedOut,
+}
+
 /// Error returned by `kerm-meet-rt` signaling operations.
 #[derive(Debug, Error)]
 pub enum MeetRtError {
@@ -29,6 +40,10 @@ pub enum MeetRtError {
     /// XMPP handshake or conference allocation timed out.
     #[error("signaling handshake timed out")]
     HandshakeTimeout,
+
+    /// The MUC room did not admit the local occupant.
+    #[error(transparent)]
+    RoomJoin(#[from] RoomJoinFailure),
 }
 
 impl MeetRtError {

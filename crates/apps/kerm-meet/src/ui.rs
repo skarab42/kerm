@@ -241,7 +241,7 @@ mod tests {
 
     #[test]
     fn renders_vu_meters_and_voice_status_at_80x24() {
-        use kerm_meet_media::VoiceState;
+        use kerm_meet_media::{AudioDeviceStatus, VoiceState};
         use kerm_meet_rt::{ConnectionState, MediaFlags, Participant};
 
         let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
@@ -250,6 +250,10 @@ mod tests {
         state.connection = ConnectionState::Connected;
         state.voice_state = VoiceState::Connected { relayed: true };
         state.local_media.audio_muted = false;
+        state.audio_status = Some(AudioDeviceStatus::Ready {
+            input_name: "USB Mic".to_owned(),
+            output_name: "Headphones".to_owned(),
+        });
         state.audio_levels.local_level = 0.85;
         state
             .audio_levels
@@ -281,6 +285,53 @@ mod tests {
         assert!(rendered.contains("▁▃▅▇"));
         assert!(rendered.contains("▁▃▅·"));
         assert!(rendered.contains("★ Bob"));
+    }
+
+    #[test]
+    fn disconnected_room_shows_local_media_off_without_changing_mute_preferences() {
+        use kerm_meet_media::{AudioDeviceStatus, CameraDeviceStatus, VoiceState};
+
+        let _locale = crate::i18n::TestLocaleGuard::set("en");
+        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+        state.begin_room_join("standup-dev".to_owned());
+        state.connection = ConnectionState::Connected;
+        state.voice_state = VoiceState::Connected { relayed: false };
+        state.local_media.audio_muted = false;
+        state.local_media.video_muted = false;
+        state.audio_status = Some(AudioDeviceStatus::Ready {
+            input_name: "USB Mic".to_owned(),
+            output_name: "Headphones".to_owned(),
+        });
+        state.camera_status = CameraDeviceStatus::Active {
+            name: "USB Cam".to_owned(),
+        };
+        state.upsert_participant(Participant {
+            endpoint_id: "me".to_owned(),
+            nick: "Alice".to_owned(),
+            media: state.local_media,
+            role: None,
+            is_self: true,
+        });
+        let connected = render_to_string(&state, 80, 24);
+        assert!(connected.contains("Mic on") && connected.contains("Cam on"));
+        assert!(
+            connected.contains("● Alice") && connected.contains("[V]"),
+            "{connected}"
+        );
+
+        state.connection = ConnectionState::Disconnected;
+        let disconnected = render_to_string(&state, 80, 24);
+        assert!(
+            disconnected.contains("Mic off")
+                && disconnected.contains("Cam off")
+                && disconnected.contains("Disconnected"),
+            "{disconnected}"
+        );
+        assert!(
+            disconnected.contains("○ Alice") && !disconnected.contains("[V]"),
+            "{disconnected}"
+        );
+        assert!(!state.local_media.audio_muted && !state.local_media.video_muted);
     }
 
     #[test]
