@@ -245,6 +245,10 @@ fn handle_room_controls_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> 
             state.sync_composer_focus();
             Vec::new()
         }
+        KeyCode::End => {
+            state.scroll_chat_to_bottom();
+            Vec::new()
+        }
         KeyCode::Esc => {
             state.banner = None;
             Vec::new()

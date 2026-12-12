@@ -2,24 +2,20 @@
 
 use kerm_meet_media::{AudioDeviceStatus, VoiceState};
 use kerm_tui::{
-    BannerKind, CompletionVisibility, SlashCompletion, composer_height, format_hhmm,
-    format_multiline_text, render_app_shell, render_banner_toast, render_completion_slot,
-    render_ghost_text, render_horizontal_divider, render_open_composer, sanitize_terminal_text,
-    truncate_to_width,
+    BannerKind, CompletionVisibility, SlashCompletion, composer_height, render_app_shell,
+    render_banner_toast, render_completion_slot, render_ghost_text, render_horizontal_divider,
+    render_open_composer, sanitize_terminal_text, truncate_to_width,
 };
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Clear, Paragraph, Wrap},
+    widgets::{Clear, Paragraph},
 };
 use rust_i18n::t;
 
-use crate::state::{AppState, Overlay};
-
-/// Maximum gap (5 minutes) for grouping consecutive messages from the same sender.
-const AUTHOR_GROUP_WINDOW_MS: i64 = 5 * 60 * 1000;
+use crate::state::{AppState, Overlay, TranscriptViewRequest};
 
 /// Renders the room view into `area` using the shared `kerm-tui` shell.
 pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
@@ -190,6 +186,7 @@ fn format_scroll_badge(effective_scroll: u16, unread_below: usize) -> String {
 
 fn render_chat_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState) -> u16 {
     if state.messages.is_empty() {
+        state.transcript_cache.borrow_mut().clear_anchor();
         let mut regions = state.layout.get();
         regions.chat_max_scroll = 0;
         state.layout.set(regions);
@@ -205,57 +202,25 @@ fn render_chat_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState) -> u1
         return 0;
     }
 
-    let lines = build_grouped_chat_lines(state);
-    let para = Paragraph::new(lines).wrap(Wrap { trim: false });
-    let total = u16::try_from(para.line_count(area.width)).unwrap_or(u16::MAX);
-    let max_scroll = total.saturating_sub(area.height);
+    let mut cache = state.transcript_cache.borrow_mut();
+    let viewport = cache.prepare_viewport(TranscriptViewRequest {
+        messages: &state.messages,
+        messages_revision: state.messages_revision,
+        first_message_seq: state.first_message_seq,
+        theme_preset: state.theme_preset,
+        theme: &state.theme,
+        width: area.width,
+        height: area.height,
+        scroll_offset: state.chat_scroll_offset,
+    });
 
     let mut regions = state.layout.get();
-    regions.chat_max_scroll = max_scroll;
+    regions.chat_max_scroll = viewport.max_scroll;
     state.layout.set(regions);
 
-    let effective_scroll = state.chat_scroll_offset.min(max_scroll);
-    let scroll_y = max_scroll.saturating_sub(effective_scroll);
-    frame.render_widget(para.scroll((scroll_y, 0)), area);
-    effective_scroll
-}
-
-fn build_grouped_chat_lines(state: &AppState) -> Vec<Line<'static>> {
-    let theme = &state.theme;
-    let mut lines = Vec::new();
-    let mut prev_sender: Option<(&str, i64)> = None;
-
-    for msg in &state.messages {
-        let grouped = prev_sender.is_some_and(|(id, ts)| {
-            id == msg.sender_id && msg.timestamp_ms.saturating_sub(ts) <= AUTHOR_GROUP_WINDOW_MS
-        });
-        if !grouped {
-            if prev_sender.is_some() {
-                lines.push(Line::default());
-            }
-            let nick = sanitize_terminal_text(&msg.sender_nick);
-            let ts = format_hhmm(msg.timestamp_ms);
-            lines.push(Line::from(vec![
-                Span::styled("  ▎ ", Style::default().fg(theme.divider)),
-                Span::styled(
-                    nick.clone(),
-                    Style::default()
-                        .fg(theme.nick_color(&nick))
-                        .add_modifier(Modifier::BOLD),
-                ),
-                Span::styled(format!("  {ts}"), Style::default().fg(theme.text_muted)),
-            ]));
-        }
-        let body = format_multiline_text(&msg.body);
-        for body_line in body.lines() {
-            lines.push(Line::from(vec![
-                Span::styled("  ▎ ", Style::default().fg(theme.divider)),
-                Span::styled(body_line.to_owned(), Style::default().fg(theme.text)),
-            ]));
-        }
-        prev_sender = Some((msg.sender_id.as_str(), msg.timestamp_ms));
-    }
-    lines
+    let visible = cache.visible_lines(viewport.scroll_y, usize::from(area.height));
+    frame.render_widget(Paragraph::new(visible), area);
+    viewport.effective_scroll
 }
 
 fn render_transient_overlays(

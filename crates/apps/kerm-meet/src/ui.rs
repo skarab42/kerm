@@ -88,7 +88,7 @@ mod tests {
             role: Some("moderator".to_owned()),
             is_self: true,
         });
-        state.messages.push(RoomMessage {
+        state.push_message(RoomMessage {
             sender_id: "me1234".to_owned(),
             sender_nick: "\x1b[31mAlice\x1b[0m".to_owned(),
             body: "\x1b[1mHello live room!\x1b[0m".to_owned(),
@@ -159,7 +159,7 @@ mod tests {
         state.active_room = Some("standup-dev".to_owned());
         state.connection = ConnectionState::Connected;
         for idx in 0..8 {
-            state.messages.push(RoomMessage {
+            state.push_message(RoomMessage {
                 sender_id: format!("peer{idx}"),
                 sender_nick: format!("Peer{idx}"),
                 body: format!(
@@ -192,7 +192,7 @@ mod tests {
         assert!(!empty.contains('↓'));
 
         // Unscrollable single message: effective scroll clamps to 0, hiding badge without mutation.
-        state.messages.push(RoomMessage {
+        state.push_message(RoomMessage {
             sender_id: "peer0".to_owned(),
             sender_nick: "Peer0".to_owned(),
             body: "SHORT_MSG_0".to_owned(),
@@ -209,7 +209,7 @@ mod tests {
 
         // Overflowing messages with oversized scroll offset: clamps locally to top & keeps badge.
         for idx in 1..10 {
-            state.messages.push(RoomMessage {
+            state.push_message(RoomMessage {
                 sender_id: format!("peer{idx}"),
                 sender_nick: format!("Peer{idx}"),
                 body: format!("Message {idx}: {}", "wrapping-word ".repeat(12)),
@@ -545,5 +545,224 @@ mod tests {
                 && !disconnected.contains("Listen-only"),
             "{disconnected}"
         );
+    }
+
+    fn chat_viewport_rows(state: &AppState, width: u16, height: u16) -> Vec<String> {
+        let backend = TestBackend::new(width, height);
+        let mut terminal = Terminal::new(backend).unwrap_or_else(|_| unreachable!());
+        let _ = terminal.draw(|f| draw(f, state));
+        let buf = terminal.backend().buffer();
+        let chat = state.layout.get().chat_area;
+        (chat.y..chat.y.saturating_add(chat.height))
+            .map(|y| {
+                (chat.x..chat.x.saturating_add(chat.width))
+                    .map(|x| buf[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect()
+    }
+
+    fn room_with_wrapped_messages(count: usize) -> AppState {
+        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+        state.screen = Screen::Room;
+        state.active_room = Some("standup-dev".to_owned());
+        state.connection = ConnectionState::Connected;
+        state.session_generation = 1;
+        for idx in 0..count {
+            state.push_message(make_wrapped_message(idx, "MSG"));
+        }
+        state
+    }
+
+    fn make_wrapped_message(idx: usize, tag: &str) -> RoomMessage {
+        let idx_i64 = i64::try_from(idx).unwrap_or(i64::MAX);
+        RoomMessage {
+            sender_id: format!("peer{idx}"),
+            sender_nick: format!("Peer{idx}"),
+            body: format!(
+                "{tag}_{idx:02} {}TAIL_{idx:02}",
+                "wrapping-segment ".repeat(8)
+            ),
+            timestamp_ms: 1_765_026_000_000 + idx_i64 * 1_000,
+            is_self: false,
+        }
+    }
+
+    #[test]
+    fn scrolled_up_chat_viewport_stays_anchored_when_wrapped_messages_arrive() {
+        use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        use kerm_meet_rt::MeetEvent;
+
+        use crate::action::{Action, reduce};
+
+        let mut state = room_with_wrapped_messages(12);
+
+        // Initial render at bottom establishes layout & max_scroll.
+        let _ = chat_viewport_rows(&state, 80, 24);
+        assert!(state.layout.get().chat_max_scroll > 10);
+
+        // Page up twice (10 lines) and capture the top visible line.
+        for _ in 0..2 {
+            let _ = reduce(
+                &mut state,
+                Action::Key(KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE)),
+            );
+        }
+        assert!(state.chat_scroll_offset > 0);
+        let before_rows = chat_viewport_rows(&state, 80, 24);
+        let anchored_top = before_rows[0].clone();
+
+        // Append multiple wrapped incoming messages while scrolled up.
+        for idx in 12..15 {
+            let _ = reduce(
+                &mut state,
+                Action::Meet {
+                    generation: 1,
+                    event: MeetEvent::MessageReceived(make_wrapped_message(idx, "NEW")),
+                },
+            );
+        }
+
+        let after_rows = chat_viewport_rows(&state, 80, 24);
+        assert_eq!(
+            after_rows[0], anchored_top,
+            "viewport top line shifted when new wrapped messages arrived"
+        );
+        assert_eq!(state.unread_below, 3);
+
+        // Jumping to bottom via End clears unread badge and resumes bottom-follow.
+        let _ = reduce(
+            &mut state,
+            Action::Key(KeyEvent::new(KeyCode::End, KeyModifiers::NONE)),
+        );
+        assert_eq!((state.chat_scroll_offset, state.unread_below), (0, 0));
+
+        let _ = reduce(
+            &mut state,
+            Action::Meet {
+                generation: 1,
+                event: MeetEvent::MessageReceived(make_wrapped_message(15, "LATEST")),
+            },
+        );
+        let bottom_rows = chat_viewport_rows(&state, 80, 24).join("\n");
+        assert!(bottom_rows.contains("TAIL_15"));
+        assert_eq!(state.unread_below, 0);
+    }
+
+    #[test]
+    fn retention_eviction_while_scrolled_up_preserves_anchor_and_clamps_when_evicted() {
+        let mut state = room_with_wrapped_messages(10);
+        let _ = chat_viewport_rows(&state, 80, 24);
+
+        // Scroll up to anchor on a middle message, then push messages with cap = 10
+        // so the oldest entries (0, 1) are evicted while the anchored message remains.
+        state.scroll_chat_up(12);
+        let anchored_top = chat_viewport_rows(&state, 80, 24)[0].clone();
+
+        for idx in 10..12 {
+            state.push_message_with_cap(make_wrapped_message(idx, "CAP"), 10);
+        }
+        assert_eq!(state.messages.len(), 10);
+        assert_eq!(state.first_message_seq, 2);
+
+        let after_evict_top = chat_viewport_rows(&state, 80, 24)[0].clone();
+        assert_eq!(after_evict_top, anchored_top);
+
+        // Evict past the anchored message itself: viewport clamps cleanly to the new top.
+        for idx in 12..25 {
+            state.push_message_with_cap(make_wrapped_message(idx, "CAP"), 10);
+        }
+        assert_eq!(state.messages.len(), 10);
+        assert_eq!(state.first_message_seq, 15);
+        let clamped_rows = chat_viewport_rows(&state, 80, 24);
+        assert!(
+            clamped_rows[0].contains("Peer15"),
+            "expected clamped top to show oldest retained message Peer15, got: {}",
+            clamped_rows[0]
+        );
+    }
+
+    #[test]
+    fn video_only_redraws_reuse_cached_transcript_layout_without_rebuilding() {
+        use kerm_tui::{GraphicsProtocol, RgbaFrame};
+
+        let mut state = room_with_wrapped_messages(15);
+        state.graphics_protocol = GraphicsProtocol::Halfblocks;
+        state.local_media.video_muted = false;
+        state.upsert_participant(Participant {
+            endpoint_id: "me".to_owned(),
+            nick: "Alice".to_owned(),
+            media: MediaFlags {
+                audio_muted: true,
+                video_muted: false,
+                raised_hand: false,
+            },
+            role: None,
+            is_self: true,
+        });
+        state.upsert_participant(Participant {
+            endpoint_id: "ep-bob".to_owned(),
+            nick: "Bob".to_owned(),
+            media: MediaFlags {
+                audio_muted: false,
+                video_muted: false,
+                raised_hand: false,
+            },
+            role: None,
+            is_self: false,
+        });
+
+        let _ = render_to_string(&state, 120, 36);
+        assert_eq!(state.transcript_cache.borrow().rebuilds, 1);
+
+        // 10 consecutive video-only redraws (remote + local frames) must perform zero rebuilds.
+        for frame_idx in 0_u8..10 {
+            let color = frame_idx.saturating_mul(20);
+            state.set_remote_video_frame(
+                "ep-bob".to_owned(),
+                RgbaFrame {
+                    width: 8,
+                    height: 8,
+                    rgba: [color, 120, 200, 255].repeat(8 * 8),
+                },
+            );
+            state.set_local_video_frame(RgbaFrame {
+                width: 8,
+                height: 8,
+                rgba: [40, color, 160, 255].repeat(8 * 8),
+            });
+            let _ = render_to_string(&state, 120, 36);
+        }
+        assert_eq!(state.transcript_cache.borrow().rebuilds, 1);
+    }
+
+    #[test]
+    fn transcript_cache_invalidates_on_new_message_theme_change_and_width_resize() {
+        let mut state = room_with_wrapped_messages(8);
+
+        let _ = render_to_string(&state, 80, 24);
+        assert_eq!(state.transcript_cache.borrow().rebuilds, 1);
+
+        // Identical redraw reuses the cache.
+        let _ = render_to_string(&state, 80, 24);
+        assert_eq!(state.transcript_cache.borrow().rebuilds, 1);
+
+        // New message invalidates cache.
+        state.push_message(make_wrapped_message(8, "NEW"));
+        let _ = render_to_string(&state, 80, 24);
+        assert_eq!(state.transcript_cache.borrow().rebuilds, 2);
+
+        // Theme change invalidates cache.
+        state.set_theme(ThemePreset::Tokyo);
+        let _ = render_to_string(&state, 80, 24);
+        assert_eq!(state.transcript_cache.borrow().rebuilds, 3);
+
+        // Width resize invalidates cache (while staying anchored if scrolled up).
+        state.scroll_chat_up(4);
+        let _ = render_to_string(&state, 80, 24);
+        assert_eq!(state.transcript_cache.borrow().rebuilds, 3);
+
+        let _ = render_to_string(&state, 100, 24);
+        assert_eq!(state.transcript_cache.borrow().rebuilds, 4);
     }
 }

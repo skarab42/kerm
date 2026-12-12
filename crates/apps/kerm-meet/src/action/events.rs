@@ -30,7 +30,7 @@ pub(super) fn handle_meet_event(state: &mut AppState, event: MeetEvent) -> Vec<E
             if state.chat_scroll_offset > 0 {
                 state.unread_below = state.unread_below.saturating_add(1);
             }
-            state.messages.push(msg);
+            state.push_message(msg);
         }
         MeetEvent::JingleOfferReceived(offer) => return handle_jingle_offer(state, offer),
         MeetEvent::JingleSourcesAdded(update) => {
