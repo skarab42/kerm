@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use crate::{
     attachments::PendingAttachment,
-    loader::ChannelsRefreshSnapshot,
+    loader::{ChannelsRefreshSnapshot, LoadError},
     state::{LoadedThreadPage, MediaPreviewContent},
 };
 
@@ -47,6 +47,14 @@ pub(crate) struct WorkspaceSnapshot {
     pub(crate) custom_emojis: Vec<CustomEmoji>,
 }
 
+/// Outcome of one provisional workspace request.
+#[derive(Debug)]
+pub(crate) struct WorkspaceSwitchOutcome {
+    pub(crate) request_id: u64,
+    pub(crate) result: Result<Box<WorkspaceSnapshot>, LoadError>,
+    pub(crate) env_path_display: String,
+}
+
 /// Input events processed by [`super::reduce`].
 #[derive(Debug)]
 pub(crate) enum Action {
@@ -72,6 +80,7 @@ pub(crate) enum WorkspaceAction {
         generation: u64,
         snapshot: Box<WorkspaceSnapshot>,
     },
+    SwitchCompleted(WorkspaceSwitchOutcome),
     ChannelsRefreshed {
         generation: u64,
         snapshot: Box<ChannelsRefreshSnapshot>,

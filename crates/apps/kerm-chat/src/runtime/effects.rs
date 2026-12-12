@@ -22,8 +22,9 @@ use super::{
     search_tasks::{spawn_search_effect, spawn_set_post_flagged},
     session_effects::{
         handle_connect_effect, handle_save_collapsed_sections, handle_save_command_history,
-        handle_save_theme, handle_set_mouse_capture, handle_switch_workspace, send_realtime_cmd,
-        start_realtime_session, stop_realtime_session,
+        handle_save_theme, handle_set_mouse_capture, handle_switch_workspace,
+        save_workspace_preference, send_realtime_cmd, start_realtime_session,
+        stop_realtime_session,
     },
     thread_tasks::{spawn_load_thread, spawn_mark_thread_read, spawn_send_thread_reply},
     transfer_tasks::{
@@ -124,8 +125,11 @@ fn dispatch_session_effect(
         ),
         SessionEffect::SwitchWorkspace {
             subdomain,
-            generation,
-        } => handle_switch_workspace(ctx, &subdomain, generation),
+            request_id,
+        } => handle_switch_workspace(ctx, subdomain, request_id),
+        SessionEffect::SaveWorkspacePreference(subdomain) => {
+            save_workspace_preference(ctx, &subdomain);
+        }
         SessionEffect::SaveTheme(preset) => handle_save_theme(ctx, preset),
         SessionEffect::SetMouseCapture(enabled) => {
             handle_set_mouse_capture(session, ctx, enabled);

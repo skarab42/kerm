@@ -37,13 +37,14 @@ use crate::{
 };
 
 fn spawn_counting_http_server(
-    response: &'static str,
+    response: &str,
     delay: Duration,
 ) -> Result<(Url, Arc<AtomicUsize>), std::io::Error> {
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let addr = listener.local_addr()?;
     let hits = Arc::new(AtomicUsize::new(0));
     let hits_bg = Arc::clone(&hits);
+    let response = response.as_bytes().to_vec();
 
     thread::spawn(move || {
         while let Ok((mut stream, _)) = listener.accept() {
@@ -55,7 +56,7 @@ fn spawn_counting_http_server(
             if !delay.is_zero() {
                 thread::sleep(delay);
             }
-            if stream.write_all(response.as_bytes()).is_ok() {
+            if stream.write_all(&response).is_ok() {
                 drop(stream.flush());
             }
         }
@@ -85,6 +86,203 @@ fn make_api(url: Url) -> Result<ChatClient, kerm_chat_api::ApiError> {
     let token = BearerToken::parse("ik_runtime_test_token")?;
     let resolver = HostResolver::with_overrides(url.clone(), url);
     ChatClient::with_resolver(&token, resolver)
+}
+
+const SWITCH_SERVERS: &str = r#"[{"id":"550e8400-e29b-41d4-a716-446655440000","name":"acme","display_name":"Acme"},{"id":"550e8400-e29b-41d4-a716-446655440099","name":"beta","display_name":"Beta"}]"#;
+
+#[tokio::test]
+async fn declined_workspace_switch_keeps_active_session() -> Result<(), Box<dyn std::error::Error>>
+{
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    assert_workspace_switch_failure(
+        "503 Service Unavailable",
+        "Could not load workspace 'beta'. Unable to complete request — see kerm-chat.log for details.",
+    )
+    .await?;
+    assert_workspace_switch_failure("401 Unauthorized", "Access denied to workspace 'beta'.").await
+}
+
+#[tokio::test]
+async fn forbidden_workspace_switch_names_the_target_in_french()
+-> Result<(), Box<dyn std::error::Error>> {
+    let _locale = crate::i18n::TestLocaleGuard::set("fr");
+    assert_workspace_switch_failure("403 Forbidden", "Accès refusé à l’espace « beta ».").await
+}
+
+const SWITCH_CHANNEL: Uuid = Uuid::from_u128(55);
+const SWITCH_TYPING_USER: Uuid = Uuid::from_u128(58);
+
+struct WorkspaceFailureFixture {
+    ctx: RuntimeContext,
+    state: AppState,
+    rx: mpsc::Receiver<Action>,
+    rt_rx: mpsc::Receiver<kerm_chat_rt::RealtimeCommand>,
+    dir: std::path::PathBuf,
+    root_hits: Arc<AtomicUsize>,
+    target_hits: Arc<AtomicUsize>,
+}
+
+impl WorkspaceFailureFixture {
+    fn new(status: &str) -> Result<Self, Box<dyn std::error::Error>> {
+        let discovery = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{SWITCH_SERVERS}",
+            SWITCH_SERVERS.len()
+        );
+        let denied = format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        let (root, root_hits) = spawn_counting_http_server(&discovery, Duration::ZERO)?;
+        let (target, target_hits) = spawn_counting_http_server(&denied, Duration::ZERO)?;
+        let token = BearerToken::parse("fixture-token")?;
+        let api = ChatClient::with_resolver(&token, HostResolver::with_overrides(root, target))?;
+        let (tx, rx) = mpsc::channel(8);
+        let (rt_tx, rt_rx) = mpsc::channel(4);
+        let mut ctx = test_runtime_context(api, tx);
+        let dir =
+            std::env::temp_dir().join(format!("kerm-chat-switch-{}-{status}", std::process::id()));
+        ctx.store = ConfigStore::in_test_directory(dir.clone());
+        ctx.user_config.workspace = Some("acme".to_owned());
+        ctx.store.save_config(&ctx.user_config)?;
+        ctx.realtime_cmd_tx = Some(rt_tx);
+        ctx.realtime = Some(super::context::RealtimeHandle {
+            session: tokio::spawn(std::future::pending()),
+            forwarder: tokio::spawn(std::future::pending()),
+        });
+        let mut state = AppState::new(ThemePreset::Charm);
+        state.servers = serde_json::from_str(SWITCH_SERVERS)?;
+        state.load_status = crate::state::LoadStatus::Ready;
+        state.active_channel_id = Some(SWITCH_CHANNEL);
+        state.connection_state = kerm_chat_rt::ConnectionState::Connected;
+        state.stream.posts = serde_json::from_value(serde_json::json!([{
+            "id": Uuid::from_u128(56), "channel_id": SWITCH_CHANNEL, "user_id": Uuid::from_u128(57),
+            "message": "Acme history", "create_at": 100_u64
+        }]))?;
+        Ok(Self {
+            ctx,
+            state,
+            rx,
+            rt_rx,
+            dir,
+            root_hits,
+            target_hits,
+        })
+    }
+
+    fn dispatch(&mut self, action: Action) {
+        let effects = crate::action::reduce(&mut self.state, action);
+        super::effects::dispatch_effects(None, &mut self.ctx, &self.state, effects);
+    }
+
+    fn verify_active_workspace(&self, generation: u64) {
+        assert_eq!(self.ctx.user_config.workspace.as_deref(), Some("acme"));
+        assert_eq!(
+            self.state
+                .active_server()
+                .map(|server| server.name.as_str()),
+            Some("acme")
+        );
+        assert_eq!(self.state.active_channel_id, Some(SWITCH_CHANNEL));
+        assert_eq!(self.state.workspace_generation, generation);
+        assert_eq!(
+            self.state
+                .stream
+                .posts
+                .first()
+                .map(|post| post.message.as_str()),
+            Some("Acme history")
+        );
+        assert!(matches!(self.state.screen, crate::state::Screen::Chat));
+        assert!(self.state.typing_users.contains_key(&SWITCH_TYPING_USER));
+        assert!(self.ctx.realtime.is_some());
+    }
+
+    fn verify_failure(&self, expected_banner: &str) -> Result<(), Box<dyn std::error::Error>> {
+        assert_eq!(self.root_hits.load(Ordering::SeqCst), 1);
+        assert!(self.target_hits.load(Ordering::SeqCst) > 0);
+        let banner = self
+            .state
+            .banner
+            .as_ref()
+            .ok_or("workspace failure banner")?;
+        assert_eq!(banner.kind, crate::state::BannerKind::Error);
+        assert_eq!(banner.text, expected_banner);
+        Ok(())
+    }
+}
+
+async fn assert_workspace_switch_failure(
+    status: &str,
+    expected_banner: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut fixture = WorkspaceFailureFixture::new(status)?;
+    let generation = fixture.state.workspace_generation;
+    fixture.state.composer.insert_str("/ws beta");
+    fixture.dispatch(Action::Key(KeyEvent::new(
+        KeyCode::Enter,
+        KeyModifiers::NONE,
+    )));
+    let pending_preference = fixture.ctx.store.load_config().workspace;
+
+    let typing = |user_id| Action::Realtime {
+        generation,
+        event: kerm_chat_rt::RealtimeEvent::Typing {
+            channel_id: SWITCH_CHANNEL,
+            user_id,
+        },
+    };
+    fixture.dispatch(typing(SWITCH_TYPING_USER));
+    let failure = timeout(Duration::from_secs(2), fixture.rx.recv())
+        .await?
+        .ok_or("switch outcome")?;
+    fixture.dispatch(failure);
+    let later_user = Uuid::from_u128(59);
+    fixture.dispatch(typing(later_user));
+    assert!(fixture.state.typing_users.contains_key(&later_user));
+    let preference = fixture.ctx.store.load_config().workspace;
+    super::session_effects::send_realtime_cmd(
+        &fixture.ctx,
+        kerm_chat_rt::RealtimeCommand::WatchChannel {
+            subdomain: Subdomain::parse("acme")?,
+            channel_id: SWITCH_CHANNEL,
+        },
+    );
+    let watch = fixture.rt_rx.try_recv();
+    std::fs::remove_dir_all(&fixture.dir)?;
+
+    assert_eq!(pending_preference.as_deref(), Some("acme"));
+    assert_eq!(preference.as_deref(), Some("acme"));
+    assert!(matches!(
+        watch,
+        Ok(kerm_chat_rt::RealtimeCommand::WatchChannel {
+            channel_id: SWITCH_CHANNEL,
+            ..
+        })
+    ));
+    fixture.verify_active_workspace(generation);
+    fixture.verify_failure(expected_banner)
+}
+
+#[tokio::test]
+async fn workspace_switch_account_discovery_unauthorized_opens_onboarding()
+-> Result<(), Box<dyn std::error::Error>> {
+    let response = "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+    let (root, hits) = spawn_counting_http_server(response, Duration::ZERO)?;
+    let (tx, mut rx) = mpsc::channel(4);
+    let ctx = test_runtime_context(make_api(root)?, tx);
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.servers = serde_json::from_str(SWITCH_SERVERS)?;
+    state.workspace_switch_request_id = 1;
+
+    super::session_effects::handle_switch_workspace(&ctx, Subdomain::parse("beta")?, 1);
+    let failure = timeout(Duration::from_secs(2), rx.recv())
+        .await?
+        .ok_or("switch outcome")?;
+    let effects = crate::action::reduce(&mut state, failure);
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        effects,
+        [crate::action::Effect::Session(SessionEffect::StopRealtime)]
+    );
+    assert!(matches!(state.screen, crate::state::Screen::Onboarding(_)));
+    Ok(())
 }
 
 #[test]

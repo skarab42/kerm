@@ -7,6 +7,7 @@ mod posts;
 mod search;
 mod status;
 mod threads;
+mod workspace_target;
 
 use std::collections::{HashMap, HashSet};
 
@@ -37,6 +38,7 @@ pub(crate) use self::{
     search::{load_flagged_post_ids, load_flagged_posts, load_search_posts, set_post_flagged},
     status::{clear_my_custom_status, set_my_custom_status},
     threads::{load_post_thread, load_unread_threads, mark_thread_read, send_thread_reply},
+    workspace_target::WorkspaceTarget,
 };
 use crate::{action::WorkspaceSnapshot, format::sanitize_terminal_text, state::dm_peer_id};
 
@@ -62,9 +64,9 @@ pub(crate) struct ChannelsRefreshSnapshot {
 /// Loads the accessible workspaces and initial metadata for the selected workspace.
 pub(crate) async fn load_workspace(
     api: &ChatClient,
-    preferred_subdomain: Option<&str>,
+    target: WorkspaceTarget<'_>,
 ) -> Result<WorkspaceSnapshot, LoadError> {
-    info!(?preferred_subdomain, "discovering kChat workspaces");
+    info!(?target, "discovering kChat workspaces");
     let servers = api
         .list_servers()
         .await
@@ -77,14 +79,15 @@ pub(crate) async fn load_workspace(
         });
     }
 
-    let active_server_idx = pick_server_index(&servers, preferred_subdomain);
-    load_workspace_details(api, servers, active_server_idx).await
+    let active_server_idx = target.select(&servers)?;
+    load_workspace_details(api, servers, active_server_idx, target).await
 }
 
 async fn load_workspace_details(
     api: &ChatClient,
     servers: Vec<Server>,
     active_server_idx: usize,
+    target: WorkspaceTarget<'_>,
 ) -> Result<WorkspaceSnapshot, LoadError> {
     let subdomain = &servers[active_server_idx].name;
     let team_id = servers[active_server_idx].effective_team_id();
@@ -96,7 +99,7 @@ async fn load_workspace_details(
         api.list_channel_members(subdomain, team_id),
         api.list_channel_categories(subdomain, team_id),
     )
-    .map_err(|err| log_and_format_error("workspace_bootstrap", &err))?;
+    .map_err(|err| target.format_error("workspace_bootstrap", &err))?;
 
     let dm_peers = collect_dm_peer_ids(&channels, me.id);
     let mut status_ids = dm_peers.clone();
@@ -107,7 +110,7 @@ async fn load_workspace_details(
         api.get_users_by_ids(subdomain, &dm_peers),
         api.get_user_statuses_by_ids(subdomain, &status_ids),
     )
-    .map_err(|err| log_and_format_error("dm_peers_lookup", &err))?;
+    .map_err(|err| target.format_error("dm_peers_lookup", &err))?;
     let (unread_threads, drafts, flagged_post_ids, custom_emojis) = tokio::join!(
         load_unread_threads(api, subdomain, team_id),
         load_drafts(api, subdomain, team_id),
@@ -227,16 +230,6 @@ pub(crate) async fn update_my_status(
         .map_err(|err| log_and_format_error("update_my_status", &err))?;
     info!(status = updated.status.as_str(), "user presence updated");
     Ok(updated)
-}
-
-fn pick_server_index(servers: &[Server], preferred: Option<&str>) -> usize {
-    preferred
-        .and_then(|wanted| {
-            servers
-                .iter()
-                .position(|server| server.name.as_str().eq_ignore_ascii_case(wanted))
-        })
-        .unwrap_or(0)
 }
 
 fn collect_dm_peer_ids(channels: &[Channel], me_id: Uuid) -> Vec<Uuid> {

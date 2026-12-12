@@ -197,8 +197,9 @@ pub(crate) enum SessionEffect {
     },
     SwitchWorkspace {
         subdomain: Subdomain,
-        generation: u64,
+        request_id: u64,
     },
+    SaveWorkspacePreference(Subdomain),
     SaveTheme(ThemePreset),
     SetMouseCapture(bool),
     SaveCommandHistory(Vec<String>),

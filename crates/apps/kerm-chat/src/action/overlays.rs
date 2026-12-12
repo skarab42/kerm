@@ -8,12 +8,12 @@ use rust_i18n::t;
 pub(super) use super::switcher::{confirm_switcher_selection, move_switcher_selection};
 use super::{
     Effect, PostEffect, SessionEffect,
-    commands::switch_to_workspace,
     media::handle_media_preview_key,
     reactions::handle_reaction_picker_key,
     search::handle_search_modal_key,
     status_cmd::{emit_clear_custom_status, emit_status_update},
     switcher::handle_switcher_key,
+    workspace::switch_to_workspace,
 };
 use crate::state::{AppState, Overlay};
 

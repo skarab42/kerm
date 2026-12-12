@@ -73,6 +73,7 @@ pub(crate) struct AppState {
     pub(crate) resync_on_reconnect: bool,
     pub(crate) should_quit: bool,
     pub(crate) workspace_generation: u64,
+    pub(crate) workspace_switch_request_id: u64,
     pub(crate) servers: Vec<Server>,
     pub(crate) active_server_idx: usize,
     pub(crate) me: Option<CurrentUser>,
@@ -167,6 +168,7 @@ impl AppState {
             resync_on_reconnect: false,
             should_quit: false,
             workspace_generation: 1,
+            workspace_switch_request_id: 0,
             servers: Vec::new(),
             active_server_idx: 0,
             me: None,
@@ -287,6 +289,7 @@ impl AppState {
     /// Allocates a new monotonic workspace generation ID to fence stale async tasks.
     pub(crate) const fn next_workspace_generation(&mut self) -> u64 {
         self.workspace_generation = self.workspace_generation.wrapping_add(1);
+        self.workspace_switch_request_id = self.workspace_switch_request_id.wrapping_add(1);
         self.workspace_generation
     }
 

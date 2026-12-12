@@ -131,6 +131,15 @@ impl ConfigStore {
 }
 
 #[cfg(test)]
+impl ConfigStore {
+    pub(crate) fn in_test_directory(dir: PathBuf) -> Self {
+        Self {
+            paths: KermPaths::from_dir(dir, false),
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use kerm_core::{AuthBackend, AuthConfig, KermPaths};
     use kerm_tui::{ThemePreset, UiPreferences};

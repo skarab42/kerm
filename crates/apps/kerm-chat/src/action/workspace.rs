@@ -1,5 +1,7 @@
 //! Workspace bootstrap, channel switching, read receipts, and async error transitions.
 
+mod switching;
+
 use std::collections::HashMap;
 
 use kerm_chat_api::{
@@ -12,6 +14,7 @@ use kerm_chat_api::{
 };
 use kerm_chat_rt::{ConnectionState, WorkspaceSubscription};
 use rust_i18n::t;
+pub(super) use switching::{handle_workspace_switch, switch_to_workspace};
 use uuid::Uuid;
 
 use super::{
