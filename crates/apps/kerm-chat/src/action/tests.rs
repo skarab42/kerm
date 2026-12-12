@@ -847,25 +847,25 @@ fn workspace_generation_fences_stale_refreshes_and_zero_channel_workspace_resets
     state.connection_state = kerm_chat_rt::ConnectionState::Connected;
     state.record_typing(old_channel, Uuid::from_u128(777));
 
-    // Switch workspace bumps generation
-    let effects = type_and_enter(&mut state, "/ws beta");
-    let new_gen = effects
-        .iter()
-        .find_map(|e| match e {
-            Effect::Session(SessionEffect::SwitchWorkspace { generation, .. }) => Some(*generation),
-            _ => None,
-        })
-        .ok_or("missing SwitchWorkspace")?;
-    assert_ne!(old_gen, new_gen);
+    let first = type_and_enter(&mut state, "/ws beta");
+    let latest = type_and_enter(&mut state, "/ws beta");
+    let first_request = workspace_switch_request(&first)?;
+    let latest_request = workspace_switch_request(&latest)?;
+    assert_ne!(first_request, latest_request);
+    assert_eq!(state.workspace_generation, old_gen);
+    assert_eq!(state.active_channel_id, Some(old_channel));
 
-    let servers = state.servers.clone();
-    reduce(
-        &mut state,
-        Action::Workspace(WorkspaceAction::Loaded {
-            generation: new_gen,
-            snapshot: Box::new(empty_workspace_snapshot(servers, 1)?),
-        }),
-    );
+    assert_eq!(complete_workspace_switch(&mut state, first_request)?, []);
+    assert_eq!(state.workspace_generation, old_gen);
+    assert_eq!(state.active_channel_id, Some(old_channel));
+
+    let effects = complete_workspace_switch(&mut state, latest_request)?;
+    assert_ne!(state.workspace_generation, old_gen);
+    assert!(effects.iter().any(|effect| matches!(
+        effect,
+        Effect::Session(SessionEffect::SaveWorkspacePreference(target)) if target.as_str() == "beta"
+    )));
+    assert_eq!(complete_workspace_switch(&mut state, latest_request)?, []);
 
     assert!(state.active_channel_id.is_none());
     assert!(state.stream.posts.is_empty());
@@ -895,6 +895,33 @@ fn workspace_generation_fences_stale_refreshes_and_zero_channel_workspace_resets
     );
     assert!(state.channels.is_empty());
     Ok(())
+}
+
+fn workspace_switch_request(effects: &[Effect]) -> Result<u64, &'static str> {
+    effects
+        .iter()
+        .find_map(|effect| match effect {
+            Effect::Session(SessionEffect::SwitchWorkspace { request_id, .. }) => Some(*request_id),
+            _ => None,
+        })
+        .ok_or("missing workspace switch request")
+}
+
+fn complete_workspace_switch(
+    state: &mut AppState,
+    request_id: u64,
+) -> Result<Vec<Effect>, serde_json::Error> {
+    let snapshot = empty_workspace_snapshot(state.servers.clone(), 1)?;
+    Ok(reduce(
+        state,
+        Action::Workspace(WorkspaceAction::SwitchCompleted(
+            super::WorkspaceSwitchOutcome {
+                request_id,
+                result: Ok(Box::new(snapshot)),
+                env_path_display: String::new(),
+            },
+        )),
+    ))
 }
 
 fn empty_workspace_snapshot(
@@ -4571,11 +4598,57 @@ fn workspace_switch_and_clear_command_flush_open_drafts() -> Result<(), Box<dyn 
         "message": "root", "create_at": 100_u64
     }))?;
 
+    assert_clear_flushes_open_thread_draft(&mut state, &root, gen_id);
+
+    // Workspace switch flushes both channel and thread drafts with pre-switch generation.
+    let pre_gen = state.workspace_generation;
+    let _ = state.open_thread(gen_id, root.clone());
+    state.replace_thread_composer_text("thread draft before ws");
+    state.replace_composer_text("channel draft before ws");
+    let switch = super::workspace::switch_to_workspace(
+        &mut state,
+        kerm_chat_api::Subdomain::parse("beta")?,
+        "Beta",
+    );
+    assert!(
+        !switch
+            .iter()
+            .any(|effect| matches!(effect, Effect::Post(_)))
+    );
+    assert_eq!(state.workspace_generation, pre_gen);
+    state.replace_composer_text("channel draft edited while loading");
+    state.replace_thread_composer_text("thread draft edited while loading");
+    let fx_ws = complete_workspace_switch(&mut state, workspace_switch_request(&switch)?)?;
+    assert!(state.composer.lines().iter().all(String::is_empty));
+    assert!(fx_ws.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::UpsertDraft(p))
+            if p.generation == pre_gen
+                && p.channel_id == gen_id
+                && p.root_id.is_none()
+                && p.message == "channel draft edited while loading"
+    )));
+    assert!(fx_ws.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::UpsertDraft(p))
+            if p.generation == pre_gen
+                && p.channel_id == gen_id
+                && p.root_id == Some(root.id)
+                && p.message == "thread draft edited while loading"
+    )));
+    Ok(())
+}
+
+fn assert_clear_flushes_open_thread_draft(
+    state: &mut AppState,
+    root: &kerm_chat_api::models::post::Post,
+    gen_id: Uuid,
+) {
     // /clear flushes open thread draft before reset_active_channel_state().
     let _ = state.open_thread(gen_id, root.clone());
     state.replace_thread_composer_text("thread draft before clear");
     state.focus = FocusPane::Composer;
-    let fx_clear = type_and_enter(&mut state, "/clear");
+    let fx_clear = type_and_enter(state, "/clear");
     assert!(fx_clear.iter().any(|e| matches!(
         e,
         Effect::Post(PostEffect::UpsertDraft(p))
@@ -4583,34 +4656,6 @@ fn workspace_switch_and_clear_command_flush_open_drafts() -> Result<(), Box<dyn 
                 && p.root_id == Some(root.id)
                 && p.message == "thread draft before clear"
     )));
-
-    // Workspace switch flushes both channel and thread drafts with pre-switch generation.
-    let pre_gen = state.workspace_generation;
-    let _ = state.open_thread(gen_id, root.clone());
-    state.replace_thread_composer_text("thread draft before ws");
-    state.replace_composer_text("channel draft before ws");
-    let fx_ws = super::commands::switch_to_workspace(
-        &mut state,
-        kerm_chat_api::Subdomain::parse("beta")?,
-        "Beta",
-    );
-    assert!(fx_ws.iter().any(|e| matches!(
-        e,
-        Effect::Post(PostEffect::UpsertDraft(p))
-            if p.generation == pre_gen
-                && p.channel_id == gen_id
-                && p.root_id.is_none()
-                && p.message == "channel draft before ws"
-    )));
-    assert!(fx_ws.iter().any(|e| matches!(
-        e,
-        Effect::Post(PostEffect::UpsertDraft(p))
-            if p.generation == pre_gen
-                && p.channel_id == gen_id
-                && p.root_id == Some(root.id)
-                && p.message == "thread draft before ws"
-    )));
-    Ok(())
 }
 
 #[test]

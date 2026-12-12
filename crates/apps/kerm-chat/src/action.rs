@@ -36,7 +36,7 @@ pub(crate) use self::{
     },
     types::{
         Action, ClipboardTarget, MediaAction, PostAction, SearchAction, ThreadAction,
-        WorkspaceAction, WorkspaceSnapshot,
+        WorkspaceAction, WorkspaceSnapshot, WorkspaceSwitchOutcome,
     },
 };
 use crate::state::{AppState, LoadedPostPage, MediaPreviewContent};
@@ -81,6 +81,9 @@ fn reduce_workspace(state: &mut AppState, action: WorkspaceAction) -> Vec<Effect
             generation,
             snapshot,
         } => workspace::apply_workspace(state, generation, *snapshot),
+        WorkspaceAction::SwitchCompleted(outcome) => {
+            workspace::handle_workspace_switch(state, outcome)
+        }
         WorkspaceAction::ChannelsRefreshed {
             generation,
             snapshot,

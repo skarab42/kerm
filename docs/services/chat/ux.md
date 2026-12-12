@@ -70,7 +70,7 @@ Typed directly in the bottom composer:
 | `/search [query]` | Open the Search & Saved modal on the `Search` tab (immediately submits `[query]` when provided). |
 | `/saved` | Alias `/flagged`. Open the Search & Saved modal on the `Saved` tab with live client-side fuzzy filtering. |
 | `/attach <path\|clipboard>` | Alias `/upload`. Queue a local file or OS clipboard PNG image on the composer (drag & drop onto the terminal also attaches automatically). |
-| `/ws [name]` | Open the interactive workspace picker or switch directly to workspace `<name>` (persisted to `config.toml`). |
+| `/ws [name]` | Open the workspace picker or switch directly to workspace `<name>`. The current workspace stays active while the target loads or refuses access. If the target fails to load, its name appears in the banner. Only a successful switch saves the new workspace to `config.toml`. |
 | `/status [online\|away\|dnd\|offline\|:emoji: text\|custom text\|clear]` | Open the interactive status picker (with `[x]` to clear custom status), set presence, or set/clear a custom emoji + text status. |
 | `/theme [charm\|tokyo\|laurent\|light]` | Open the live-preview theme picker (revert on `Esc`) or switch theme directly (persisted to `config.toml`). |
 | `/mouse [on\|off]` | Toggle or set terminal mouse capture (persisted as `[ui] mouse` in `config.toml`) to allow free native terminal text selection. |

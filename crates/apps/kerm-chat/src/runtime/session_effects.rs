@@ -12,9 +12,9 @@ use super::{
     load_error_to_action, send_action,
 };
 use crate::{
-    action::{Action, WorkspaceAction},
+    action::{Action, WorkspaceAction, WorkspaceSwitchOutcome},
     config::{ConfigStore, UserConfig},
-    loader::load_workspace,
+    loader::{LoadError, WorkspaceTarget, load_workspace},
 };
 
 pub(super) fn handle_connect_effect(
@@ -52,7 +52,12 @@ pub(super) fn handle_connect_effect(
     let tx = ctx.tx.clone();
 
     tokio::spawn(async move {
-        let action = match load_workspace(&client, cfg.workspace.as_deref()).await {
+        let action = match load_workspace(
+            &client,
+            WorkspaceTarget::Preferred(cfg.workspace.as_deref()),
+        )
+        .await
+        {
             Ok(snapshot) => {
                 persist_connected_config(&store, &cfg, &token, save_token);
                 Action::Workspace(WorkspaceAction::Loaded {
@@ -88,38 +93,48 @@ pub(super) fn handle_save_command_history(ctx: &RuntimeContext, commands: &[Stri
 
 pub(super) fn handle_save_collapsed_sections(ctx: &mut RuntimeContext, sections: Vec<String>) {
     ctx.user_config.collapsed_sections = sections;
-    if let Err(err) = ctx.store.save_config(&ctx.user_config) {
-        warn!(error = %err, "failed to persist collapsed sidebar sections to config.toml");
-    }
+    persist_preferences(ctx, "collapsed sidebar sections");
 }
 
-pub(super) fn handle_switch_workspace(
-    ctx: &mut RuntimeContext,
-    subdomain: &Subdomain,
-    generation: u64,
-) {
-    stop_realtime_session(ctx);
-    ctx.reset_in_flight_guards();
+pub(super) fn handle_switch_workspace(ctx: &RuntimeContext, subdomain: Subdomain, request_id: u64) {
+    let api = ctx.api.clone();
+    let env_path_display = ctx.env_display();
+    let tx = ctx.tx.clone();
+    tokio::spawn(async move {
+        let result = match api {
+            Some(api) => load_workspace(&api, WorkspaceTarget::Switch(&subdomain))
+                .await
+                .map(Box::new),
+            None => Err(LoadError {
+                is_unauthorized: true,
+                message: t!("error.invalid_token").into_owned(),
+            }),
+        };
+        send_action(
+            &tx,
+            Action::Workspace(WorkspaceAction::SwitchCompleted(WorkspaceSwitchOutcome {
+                request_id,
+                result,
+                env_path_display,
+            })),
+        )
+        .await;
+    });
+}
+
+pub(super) fn save_workspace_preference(ctx: &mut RuntimeContext, subdomain: &Subdomain) {
     ctx.user_config.workspace = Some(subdomain.as_str().to_owned());
-    if let Err(err) = ctx.store.save_config(&ctx.user_config) {
-        warn!(error = %err, "failed to persist workspace switch to config.toml");
-    }
-    let Some(api) = ctx.api.clone() else {
-        return;
-    };
-    spawn_workspace_load(
-        api,
-        ctx.user_config.workspace.clone(),
-        ctx.env_display(),
-        generation,
-        ctx.tx.clone(),
-    );
+    persist_preferences(ctx, "workspace");
 }
 
 pub(super) fn handle_save_theme(ctx: &mut RuntimeContext, preset: ThemePreset) {
     ctx.user_config.ui.theme = preset;
+    persist_preferences(ctx, "theme");
+}
+
+fn persist_preferences(ctx: &RuntimeContext, preference: &'static str) {
     if let Err(err) = ctx.store.save_config(&ctx.user_config) {
-        warn!(error = %err, "failed to persist theme change to config.toml");
+        warn!(preference, error = %err, "failed to persist chat preferences");
     }
 }
 
@@ -145,6 +160,7 @@ pub(super) fn start_realtime_session(
     sub: WorkspaceSubscription,
 ) {
     stop_realtime_session(ctx);
+    ctx.reset_in_flight_guards();
     let Some(api) = ctx.api.clone() else {
         return;
     };
@@ -193,7 +209,12 @@ pub(super) fn spawn_workspace_load(
     tx: mpsc::Sender<Action>,
 ) {
     tokio::spawn(async move {
-        let action = match load_workspace(&api, preferred_workspace.as_deref()).await {
+        let action = match load_workspace(
+            &api,
+            WorkspaceTarget::Preferred(preferred_workspace.as_deref()),
+        )
+        .await
+        {
             Ok(snapshot) => Action::Workspace(WorkspaceAction::Loaded {
                 generation,
                 snapshot: Box::new(snapshot),

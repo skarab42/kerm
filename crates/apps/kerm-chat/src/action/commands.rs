@@ -6,12 +6,12 @@ use rust_i18n::t;
 
 use super::{
     ClipboardTarget, Effect, MediaEffect, PostEffect, SessionEffect,
-    drafts::{clear_draft_and_emit, flush_active_drafts, sync_thread_draft},
+    drafts::{clear_draft_and_emit, sync_thread_draft},
     messages_input::jump_to_live_bottom,
     mute::cmd_mute,
     search::{open_saved_modal, open_search_modal},
     status_cmd::{cmd_mouse, cmd_status, cmd_theme},
-    workspace::open_channel_by_id,
+    workspace::{open_channel_by_id, switch_to_workspace},
 };
 use crate::{
     attachments::{
@@ -20,7 +20,7 @@ use crate::{
     },
     command::{ParsedInput, SlashCommand, parse_input},
     loader::SendAttachmentsParams,
-    state::{AppState, FocusPane, LoadStatus, Overlay, WorkspacePickerState},
+    state::{AppState, FocusPane, Overlay, WorkspacePickerState},
 };
 
 pub(super) fn submit_composer_message(state: &mut AppState) -> Vec<Effect> {
@@ -318,29 +318,4 @@ fn cmd_workspace(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {
     let subdomain = target.name.clone();
     let display_name = target.display_name.clone();
     switch_to_workspace(state, subdomain, &display_name)
-}
-
-pub(super) fn switch_to_workspace(
-    state: &mut AppState,
-    subdomain: kerm_chat_api::Subdomain,
-    display_name: &str,
-) -> Vec<Effect> {
-    if state
-        .active_server()
-        .is_some_and(|active| active.name == subdomain)
-    {
-        state.set_info(t!("cmd.ws_already_active", name = display_name).into_owned());
-        return Vec::new();
-    }
-
-    let mut effects = flush_active_drafts(state);
-    let generation = state.next_workspace_generation();
-    state.load_status = LoadStatus::LoadingWorkspace;
-    state.reset_active_channel_state();
-    state.set_info(t!("cmd.ws_switching", name = display_name).into_owned());
-    effects.push(Effect::Session(SessionEffect::SwitchWorkspace {
-        subdomain,
-        generation,
-    }));
-    effects
 }
