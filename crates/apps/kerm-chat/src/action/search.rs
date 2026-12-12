@@ -91,7 +91,7 @@ pub(super) fn handle_search_modal_key(state: &mut AppState, key: KeyEvent) -> Ve
 
 /// Inserts sanitized single-line pasted text at the Search/Saved input cursor.
 pub(super) fn paste_search_input(state: &mut AppState, text: &str) {
-    let clean = crate::format::sanitize_terminal_text(&text.replace(['\r', '\n'], " "));
+    let clean = kerm_tui::sanitize_pasted_text(text, false);
     if !clean.is_empty() {
         let _ = edit_search_input(state, |m, _| {
             kerm_tui::apply_composer_paste(&mut m.input, &clean);

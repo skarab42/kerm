@@ -3,10 +3,11 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui_textarea::TextArea;
 
-/// Sanitizes pasted `text` for a single-line input buffer (stripping ANSI/OSC escape sequences
-/// and control characters) and appends it to `buf`, optionally trimming surrounding whitespace.
+/// Sanitizes pasted `text` for a single-line buffer, preserving Unicode while stripping escapes.
+///
+/// Optionally trims surrounding whitespace before appending to `buf`.
 pub fn apply_line_paste(buf: &mut String, text: &str, trim: bool) {
-    let cleaned = crate::sanitize_terminal_text(text);
+    let cleaned = crate::sanitize_pasted_text(text, false);
     let slice = if trim {
         cleaned.trim()
     } else {
@@ -15,11 +16,13 @@ pub fn apply_line_paste(buf: &mut String, text: &str, trim: bool) {
     buf.push_str(slice);
 }
 
-/// Normalizes `\r\n` and `\r` line endings to `\n`, strips ANSI/OSC escape sequences and
-/// control characters while preserving newlines, and inserts the result into `textarea`.
+/// Sanitizes pasted `text` for a multi-line composer and inserts it into `textarea`.
+///
+/// Normalizes `\r\n` and `\r` to `\n`, strips ANSI/OSC escapes and control characters, and
+/// preserves legitimate Unicode.
 pub fn apply_composer_paste(textarea: &mut TextArea<'_>, text: &str) {
     let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
-    let cleaned = crate::sanitize_multiline_text(&normalized);
+    let cleaned = crate::sanitize_pasted_text(&normalized, true);
     textarea.insert_str(&cleaned);
 }
 
