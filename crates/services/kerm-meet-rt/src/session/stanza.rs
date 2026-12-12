@@ -185,6 +185,9 @@ fn stanza_to_event(state: &mut SessionState, stanza: IncomingStanza) -> Option<M
         IncomingStanza::GroupChatMessage { from, body } => {
             Some(state.build_chat_event(&from, body))
         }
+        IncomingStanza::MessageError { body, reason } => {
+            Some(MeetEvent::MessageSendFailed { body, reason })
+        }
         _ => None,
     }
 }

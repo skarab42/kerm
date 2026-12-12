@@ -2,6 +2,7 @@
 
 mod iq;
 mod jingle;
+mod message;
 mod presence;
 
 use quick_xml::{
@@ -55,6 +56,13 @@ pub enum IncomingStanza {
         from: String,
         /// Message body text.
         body: String,
+    },
+    /// Rejected `<message type="error">` stanza carrying optional echoed body and reason.
+    MessageError {
+        /// Echoed message body text when included by the server.
+        body: Option<String>,
+        /// Human-readable error text or XMPP stanza error condition.
+        reason: String,
     },
     /// Incoming `disco#info` capability query from Jicofo.
     DiscoInfoQuery {
@@ -149,7 +157,7 @@ fn dispatch_root(
         b"success" => IncomingStanza::SaslSuccess,
         b"failure" => IncomingStanza::SaslFailure,
         b"presence" => presence::parse_presence(root, raw),
-        b"message" => parse_message(root, raw),
+        b"message" => message::parse_message(root, raw),
         b"iq" => iq::parse_iq(root, raw),
         b"error" => IncomingStanza::Error(raw.chars().take(180).collect()),
         _ => IncomingStanza::Unknown,
@@ -199,40 +207,6 @@ fn parse_features(raw: &str) -> IncomingStanza {
     IncomingStanza::StreamFeatures {
         has_anonymous,
         has_bind,
-    }
-}
-
-fn parse_message(root: &BytesStart<'_>, raw: &str) -> IncomingStanza {
-    if attr(root, b"type").as_deref() != Some("groupchat") {
-        return IncomingStanza::Unknown;
-    }
-    let from = attr(root, b"from").unwrap_or_default();
-    let mut reader = Reader::from_str(raw);
-    let mut buf = Vec::new();
-    let mut in_body = false;
-    let mut body = String::new();
-
-    loop {
-        match reader.read_event_into(&mut buf) {
-            Ok(Event::Start(ref e)) if local_name(e.name().as_ref()) == b"body" => in_body = true,
-            Ok(ref ev @ (Event::Text(_) | Event::CData(_) | Event::GeneralRef(_))) if in_body => {
-                append_text_event(&mut body, ev);
-            }
-            Ok(Event::End(ref e)) if local_name(e.name().as_ref()) == b"body" => in_body = false,
-            Ok(Event::Eof) => break,
-            Err(err) => {
-                tracing::debug!(error = %err, "malformed XMPP groupchat message XML");
-                break;
-            }
-            _ => {}
-        }
-        buf.clear();
-    }
-
-    if body.is_empty() {
-        IncomingStanza::Unknown
-    } else {
-        IncomingStanza::GroupChatMessage { from, body }
     }
 }
 

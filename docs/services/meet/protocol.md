@@ -79,7 +79,7 @@ Server replies with `type="result"` and `ready="true"` (plus conference properti
      <c xmlns="http://jabber.org/protocol/caps" hash="sha-1" node="http://jitsi.org/jitsimeet" ver="kerm1"/>
    </presence>
    ```
-2. Room presence stanzas deliver participant list, `<nick>`, `<audiomuted>`, `<videomuted>`, `<jitsi_participant_raisedHand>`, and `<message type="groupchat">` delivers in-room text chat.
+2. Room presence stanzas deliver participant list, `<nick>`, `<audiomuted>`, `<videomuted>`, `<jitsi_participant_raisedHand>`, and `<message type="groupchat">` delivers in-room text chat. Rejected `<message type="error">` stanzas (as well as local command-queue send failures) emit `MeetEvent::MessageSendFailed`, surfacing a localized error banner and restoring the failed message into an empty composer for immediate retry.
 3. The client reports a successful join and records the room in recents after the room echoes the local occupant's presence with MUC user status 110. A rejected join or missing confirmation produces a typed signaling event that the app presents in the selected language. After confirmation, the client advertises any microphone, camera, or hand preference changes made while waiting. [XEP-0045](https://xmpp.org/extensions/xep-0045.html#enter-pres)
 4. Jicofo queries `<query xmlns="http://jabber.org/protocol/disco#info"/>`. Reply with supported Jingle/WebRTC features (`urn:xmpp:jingle:1`, `urn:xmpp:jingle:apps:rtp:1`, `urn:xmpp:jingle:apps:rtp:audio`, `urn:xmpp:jingle:apps:rtp:video`, `urn:xmpp:jingle:transports:ice-udp:1`, `urn:xmpp:jingle:apps:dtls:0`, `urn:ietf:rfc:5888`, `urn:ietf:rfc:5761`, `http://jitsi.org/tcc`, `http://jitsi.org/protocol/colibri`, `urn:xmpp:jingle:transports:dtls-sctp:1`).
 

@@ -1998,3 +1998,112 @@ fn mid_call_audio_degradation_mutes_and_surfaces_banner() {
     assert!(state.local_media.audio_muted);
     assert_eq!(state.banner, Some(t!("error.audio_lost").into_owned()));
 }
+
+#[test]
+fn message_send_failed_restores_empty_composer_without_clobbering_new_input() {
+    use rust_i18n::t;
+
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    state.begin_room_join("standup-dev".to_owned());
+    state.room_focus = RoomFocus::Chat;
+    let enter = || Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    let fail = |body: Option<&str>, reason: &str| MeetEvent::MessageSendFailed {
+        body: body.map(str::to_owned),
+        reason: reason.to_owned(),
+    };
+
+    // 1. Echoed body + sanitized server reason restores empty composer for one-key retry.
+    state.replace_composer_text("first attempt");
+    let _ = reduce(&mut state, enter());
+    assert_eq!(state.composer_text(), "");
+    assert_eq!(
+        state.pending_outgoing_chat.as_deref(),
+        Some("first attempt")
+    );
+    assert_eq!(
+        send_meet(
+            &mut state,
+            fail(Some("first attempt"), "\x1b[31mnot-acceptable\x1b[0m")
+        ),
+        Vec::new()
+    );
+    assert_eq!(
+        state.banner,
+        Some(t!("error.message_send_failed", reason = "not-acceptable").into_owned())
+    );
+    assert_eq!(state.composer_text(), "first attempt");
+    assert_eq!(state.pending_outgoing_chat, None);
+
+    // 2. Server error without echoed `<body>` falls back to `pending_outgoing_chat`.
+    let _ = reduce(&mut state, enter());
+    assert_eq!(send_meet(&mut state, fail(None, "forbidden")), Vec::new());
+    assert_eq!(
+        state.banner,
+        Some(t!("error.message_send_failed", reason = "forbidden").into_owned())
+    );
+    assert_eq!(state.composer_text(), "first attempt");
+
+    // 3. Existing draft in composer is never overwritten by a late send failure.
+    let _ = reduce(&mut state, enter());
+    state.replace_composer_text("new draft");
+    assert_eq!(
+        send_meet(&mut state, fail(Some("first attempt"), "forbidden")),
+        Vec::new()
+    );
+    assert_eq!(state.composer_text(), "new draft");
+}
+
+#[test]
+fn message_send_failed_sanitizes_body_and_reescapes_leading_slash_for_retry() {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    state.begin_room_join("standup-dev".to_owned());
+    state.room_focus = RoomFocus::Chat;
+    let enter = || Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+
+    // 1. ANSI/OSC escape sequences and C0/C1 controls in echoed body are stripped on restore.
+    assert_eq!(
+        send_meet(
+            &mut state,
+            MeetEvent::MessageSendFailed {
+                body: Some("\x1b]52;c;abc\x07\x1b[31mhello\x1b[0m\r\nworld\u{0007}".to_owned()),
+                reason: "rejected".to_owned(),
+            }
+        ),
+        Vec::new()
+    );
+    assert_eq!(state.composer_text(), "hello\nworld");
+    assert!(!state.composer_text().contains('\x1b'));
+
+    // 2. Escaped `//leave` message re-escapes leading `/` on restore so Enter retries chat, not `/leave`.
+    state.replace_composer_text("//leave");
+    let sent = reduce(&mut state, enter());
+    assert_eq!(
+        sent,
+        vec![Effect::SendMeetCommand(MeetCommand::SendChat(
+            "/leave".to_owned()
+        ))]
+    );
+    assert_eq!(state.banner, None);
+    assert_eq!(
+        send_meet(
+            &mut state,
+            MeetEvent::MessageSendFailed {
+                body: Some("/leave".to_owned()),
+                reason: "not-acceptable".to_owned(),
+            }
+        ),
+        Vec::new()
+    );
+    assert_eq!(state.composer_text(), "//leave");
+    let retried = reduce(&mut state, enter());
+    assert_eq!(
+        retried,
+        vec![Effect::SendMeetCommand(MeetCommand::SendChat(
+            "/leave".to_owned()
+        ))]
+    );
+    assert_eq!(state.screen, Screen::Room);
+    assert_eq!(state.banner, None);
+}

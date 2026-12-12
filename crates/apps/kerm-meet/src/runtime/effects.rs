@@ -1,7 +1,9 @@
 //! Effect dispatch and Meet/WebRTC session lifecycle helpers for `kerm-meet`.
 
 use kerm_meet_media::VoiceSessionConfig;
-use kerm_meet_rt::{DisplayName, MeetSessionConfig, RoomName};
+use kerm_meet_rt::{DisplayName, MeetCommand, MeetEvent, MeetSessionConfig, RoomName};
+use rust_i18n::t;
+use tokio::sync::mpsc::error::TrySendError;
 use tracing::warn;
 
 use super::{
@@ -14,7 +16,7 @@ use super::{
         disconnect_gracefully, spawn_session_handle, spawn_voice_handle, stop_voice_gracefully,
     },
 };
-use crate::action::Effect;
+use crate::action::{Action, Effect};
 
 pub(super) async fn shutdown_sessions(ctx: &mut RuntimeContext) {
     if let Some(voice) = ctx.active_voice.take() {
@@ -68,18 +70,48 @@ async fn stop_active_voice(ctx: &mut RuntimeContext) {
     }
 }
 
-fn send_meet_cmd(ctx: &RuntimeContext, cmd: kerm_meet_rt::MeetCommand) {
-    if let Some(handle) = &ctx.active_session
-        && let Err(err) = handle.cmd_tx.try_send(cmd)
-    {
+fn send_meet_cmd(ctx: &RuntimeContext, cmd: MeetCommand) {
+    let Some(handle) = &ctx.active_session else {
+        if let MeetCommand::SendChat(body) = cmd {
+            warn!("cannot send Meet chat message without an active session");
+            report_chat_send_failure(
+                ctx,
+                body,
+                t!("error.message_send_disconnected").into_owned(),
+            );
+        }
+        return;
+    };
+    if let Err(err) = handle.cmd_tx.try_send(cmd) {
         warn!(error = %err, "failed to enqueue Meet signaling command");
+        let (body, reason) = match err {
+            TrySendError::Full(MeetCommand::SendChat(body)) => {
+                (body, t!("error.message_send_queue_full").into_owned())
+            }
+            TrySendError::Closed(MeetCommand::SendChat(body)) => {
+                (body, t!("error.message_send_disconnected").into_owned())
+            }
+            TrySendError::Full(_) | TrySendError::Closed(_) => return,
+        };
+        report_chat_send_failure(ctx, body, reason);
+    }
+}
+
+fn report_chat_send_failure(ctx: &RuntimeContext, body: String, reason: String) {
+    let action = Action::Meet {
+        generation: ctx.session_generation,
+        event: MeetEvent::MessageSendFailed {
+            body: Some(body),
+            reason,
+        },
+    };
+    if let Err(err) = ctx.tx.try_send(action) {
+        warn!(error = %err, "failed to forward Meet chat send failure to UI");
     }
 }
 
 fn send_voice_cmd(ctx: &RuntimeContext, cmd: kerm_meet_media::VoiceCommand) {
-    if let Some(voice) = &ctx.active_voice
-        && let Err(err) = voice.cmd_tx.try_send(cmd)
-    {
+    if let Some(Err(err)) = ctx.active_voice.as_ref().map(|v| v.cmd_tx.try_send(cmd)) {
         warn!(error = %err, "failed to enqueue Meet voice command");
     }
 }
@@ -103,6 +135,7 @@ async fn start_meet_session(
 ) {
     shutdown_sessions(ctx).await;
 
+    ctx.session_generation = generation;
     let session_cfg = MeetSessionConfig::production(room, nick);
     ctx.active_session = Some(spawn_session_handle(
         session_cfg,
