@@ -7,7 +7,7 @@ members = [
 resolver = "3"
 
 [workspace.package]
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT OR Apache-2.0"
@@ -72,12 +72,12 @@ redundant_pub_crate = { level = "allow", priority = 1 }
 
 [workspace.dependencies]
 # Internal workspace crates
-kerm-core = { path = "crates/core/kerm-core", version = "0.1.1" }
-kerm-tui = { path = "crates/core/kerm-tui", version = "0.1.1" }
-kerm-chat-api = { path = "crates/services/kerm-chat-api", version = "0.1.1" }
-kerm-chat-rt = { path = "crates/services/kerm-chat-rt", version = "0.1.1" }
-kerm-meet-rt = { path = "crates/services/kerm-meet-rt", version = "0.1.1" }
-kerm-meet-media = { path = "crates/services/kerm-meet-media", version = "0.1.1" }
+kerm-core = { path = "crates/core/kerm-core", version = "0.1.2" }
+kerm-tui = { path = "crates/core/kerm-tui", version = "0.1.2" }
+kerm-chat-api = { path = "crates/services/kerm-chat-api", version = "0.1.2" }
+kerm-chat-rt = { path = "crates/services/kerm-chat-rt", version = "0.1.2" }
+kerm-meet-rt = { path = "crates/services/kerm-meet-rt", version = "0.1.2" }
+kerm-meet-media = { path = "crates/services/kerm-meet-media", version = "0.1.2" }
 
 # Error handling
 color-eyre = "0.6"
