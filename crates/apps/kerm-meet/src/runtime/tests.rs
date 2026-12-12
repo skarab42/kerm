@@ -139,6 +139,7 @@ async fn session_effects_use_the_same_occupant_for_join_updates_and_leave()
         store: ConfigStore::new(),
         config: MeetConfig::default(),
         tx,
+        session_generation: 1,
         active_session: Some(handle),
         active_voice: None,
     };
@@ -349,4 +350,73 @@ async fn rejected_room_admission_uses_the_french_banner() -> Result<(), Box<dyn 
     assert_eq!(state.recent_rooms, Vec::<String>::new());
     assert!(!timeout(Duration::from_secs(2), server).await??);
     Ok(())
+}
+
+async fn assert_chat_send_failed_and_restored(
+    state: &mut AppState,
+    ctx: &mut RuntimeContext,
+    rx: &mut mpsc::Receiver<Action>,
+    effects: Vec<Effect>,
+    expected_banner: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    dispatch_effects(ctx, effects).await;
+    let failure = timeout(Duration::from_secs(1), rx.recv())
+        .await?
+        .ok_or("missing chat send failure action")?;
+    assert_eq!(reduce(state, failure), Vec::new());
+    assert_eq!(state.banner.as_deref(), Some(expected_banner));
+    assert_eq!(state.composer_text(), "retry me");
+    Ok(())
+}
+
+#[tokio::test]
+async fn send_chat_without_active_or_open_session_reports_error_and_restores_composer_for_retry()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use rust_i18n::t;
+
+    let _locale = TestLocaleGuard::set("en");
+    let (mut state, mut ctx, mut rx) =
+        init_runtime_session(ConfigStore::new(), MeetConfig::default(), None).await;
+    let generation = state.begin_room_join("demo".to_owned());
+    ctx.session_generation = generation;
+    state.room_focus = crate::state::RoomFocus::Chat;
+    let expected_banner = t!(
+        "error.message_send_failed",
+        reason = t!("error.message_send_disconnected")
+    )
+    .into_owned();
+    let enter = || Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    let expected_effect = vec![Effect::SendMeetCommand(MeetCommand::SendChat(
+        "retry me".to_owned(),
+    ))];
+
+    // Case 1: missing active session (`active_session == None`).
+    state.replace_composer_text("retry me");
+    let effects = reduce(&mut state, enter());
+    assert_eq!(effects, expected_effect);
+    assert_eq!(state.composer_text(), "");
+    assert_chat_send_failed_and_restored(&mut state, &mut ctx, &mut rx, effects, &expected_banner)
+        .await?;
+
+    // Pressing Enter immediately clears the stale banner and retries sending the restored message.
+    let retry_effects = reduce(&mut state, enter());
+    assert_eq!(retry_effects, expected_effect);
+    assert!(state.banner.is_none());
+
+    // Case 2: active session exists, but its command receiver has already closed.
+    ctx.active_session = Some(super::handles::SessionHandle::spawn(
+        ctx.tx.clone(),
+        |_ev_tx, cmd_rx| async move { drop(cmd_rx) },
+        move |event| Action::Meet { generation, event },
+    ));
+    tokio::task::yield_now().await;
+    assert_chat_send_failed_and_restored(
+        &mut state,
+        &mut ctx,
+        &mut rx,
+        retry_effects,
+        &expected_banner,
+    )
+    .await
 }

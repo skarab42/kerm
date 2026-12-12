@@ -84,6 +84,7 @@ pub(crate) struct AppState {
     pub(crate) messages_revision: u64,
     pub(crate) first_message_seq: u64,
     pub(crate) transcript_cache: RefCell<ChatTranscriptCache>,
+    pub(crate) pending_outgoing_chat: Option<String>,
     pub(crate) composer: TextArea<'static>,
     pub(crate) input_history: InputHistory,
     pub(crate) completion_visibility: CompletionVisibility,
@@ -140,6 +141,7 @@ impl AppState {
             messages_revision: 0,
             first_message_seq: 0,
             transcript_cache: RefCell::new(ChatTranscriptCache::default()),
+            pending_outgoing_chat: None,
             composer,
             input_history: InputHistory::default(),
             completion_visibility: CompletionVisibility::Visible,
@@ -228,7 +230,6 @@ impl AppState {
     }
 
     /// Replaces the composer contents and moves the cursor to the end of the text.
-    #[cfg(test)]
     pub(crate) fn replace_composer_text(&mut self, text: &str) {
         let placeholder = Self::composer_placeholder();
         let style = ComposerStyle::new(&self.theme, &placeholder, self.is_composer_focused());
@@ -283,6 +284,7 @@ impl AppState {
         self.local_media = MediaFlags::default();
         self.participants.clear();
         self.clear_messages();
+        self.pending_outgoing_chat = None;
         self.clear_composer();
         self.input_history.reset_navigation();
         self.scroll_chat_to_bottom();

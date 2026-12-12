@@ -6,7 +6,7 @@ use kerm_meet_media::{
 use kerm_meet_rt::{
     ConnectionState, JingleOffer, MeetCommand, MeetEvent, Participant, RoomJoinFailure,
 };
-use kerm_tui::RgbaFrame;
+use kerm_tui::{RgbaFrame, sanitize_pasted_text, sanitize_terminal_text};
 use rust_i18n::t;
 
 use super::Effect;
@@ -27,10 +27,16 @@ pub(super) fn handle_meet_event(state: &mut AppState, event: MeetEvent) -> Vec<E
             return handle_participant_left(state, &endpoint_id);
         }
         MeetEvent::MessageReceived(msg) => {
+            if msg.is_self && state.pending_outgoing_chat.as_deref() == Some(msg.body.as_str()) {
+                state.pending_outgoing_chat = None;
+            }
             if state.chat_scroll_offset > 0 {
                 state.unread_below = state.unread_below.saturating_add(1);
             }
             state.push_message(msg);
+        }
+        MeetEvent::MessageSendFailed { body, reason } => {
+            handle_message_send_failed(state, body, &reason);
         }
         MeetEvent::JingleOfferReceived(offer) => return handle_jingle_offer(state, offer),
         MeetEvent::JingleSourcesAdded(update) => {
@@ -62,6 +68,40 @@ fn room_join_message(failure: RoomJoinFailure) -> String {
         RoomJoinFailure::TimedOut => t!("error.room_join_timed_out"),
     }
     .into_owned()
+}
+
+fn handle_message_send_failed(state: &mut AppState, body: Option<String>, reason: &str) {
+    let clean_reason = sanitize_terminal_text(reason);
+    state.banner = Some(t!("error.message_send_failed", reason = clean_reason).into_owned());
+    let failed_body = match body {
+        Some(text) => {
+            if state.pending_outgoing_chat.as_deref() == Some(text.as_str()) {
+                state.pending_outgoing_chat = None;
+            }
+            Some(text)
+        }
+        None => state.pending_outgoing_chat.take(),
+    };
+    if let Some(text) = failed_body
+        && state.composer_text().trim().is_empty()
+        && let Some(restorable) = sanitize_restorable_chat_body(&text)
+    {
+        state.replace_composer_text(&restorable);
+    }
+}
+
+fn sanitize_restorable_chat_body(raw: &str) -> Option<String> {
+    let normalized = raw.replace("\r\n", "\n").replace('\r', "\n");
+    let clean = sanitize_pasted_text(&normalized, true);
+    let trimmed_start = clean.trim_start();
+    if trimmed_start.trim().is_empty() {
+        return None;
+    }
+    if trimmed_start.starts_with('/') {
+        Some(format!("/{trimmed_start}"))
+    } else {
+        Some(clean)
+    }
 }
 
 fn stop_room_voice(state: &mut AppState) -> Vec<Effect> {

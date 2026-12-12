@@ -907,3 +907,72 @@ async fn silent_extdisco_times_out_promptly_and_still_joins_room()
     timeout(Duration::from_secs(2), server).await???;
     Ok(())
 }
+
+fn spawn_chat_reject_server(listener: TcpListener) -> JoinHandle<Result<(), String>> {
+    tokio::spawn(async move {
+        let mut ws = accept_mock_ws(listener).await?;
+        replay_mock_handshake(&mut ws, HANDSHAKE_EXCHANGES).await?;
+        while let Some(Ok(Message::Text(txt))) = ws.next().await {
+            if txt.contains("<body>blocked chat</body>") {
+                ws.send(Message::Text(
+                    concat!(
+                        "<message from='demo@muc.test.local' type='error' xmlns='jabber:client'>",
+                        "<body>blocked chat</body>",
+                        "<error type='modify'>",
+                        "<not-acceptable xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/>",
+                        "<text xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'>messages not allowed</text>",
+                        "</error></message>"
+                    )
+                    .into(),
+                ))
+                .await
+                .map_err(|err| err.to_string())?;
+            }
+            if txt.contains("type=\"unavailable\"") {
+                break;
+            }
+        }
+        Ok(())
+    })
+}
+
+#[tokio::test]
+async fn rejected_groupchat_message_emits_message_send_failed()
+-> Result<(), Box<dyn std::error::Error>> {
+    init_test_tracing();
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let cfg = admission_config(listener.local_addr()?, Duration::from_secs(5))?;
+    let server = spawn_chat_reject_server(listener);
+
+    let (ev_tx, mut ev_rx) = mpsc::channel(32);
+    let (cmd_tx, cmd_rx) = mpsc::channel(16);
+    let client = tokio::spawn(run_session(cfg, ev_tx, cmd_rx));
+
+    let mut failed_event = None;
+    while failed_event.is_none() {
+        match timeout(Duration::from_secs(3), ev_rx.recv()).await? {
+            Some(MeetEvent::ConnectionChanged(ConnectionState::Connected)) => {
+                cmd_tx
+                    .send(MeetCommand::SendChat("blocked chat".to_owned()))
+                    .await?;
+            }
+            Some(MeetEvent::MessageSendFailed { body, reason }) => {
+                failed_event = Some((body, reason));
+            }
+            Some(_) => {}
+            None => break,
+        }
+    }
+
+    assert_eq!(
+        failed_event,
+        Some((
+            Some("blocked chat".to_owned()),
+            "messages not allowed".to_owned()
+        ))
+    );
+    cmd_tx.send(MeetCommand::Disconnect).await?;
+    timeout(Duration::from_secs(2), client).await??;
+    timeout(Duration::from_secs(2), server).await???;
+    Ok(())
+}

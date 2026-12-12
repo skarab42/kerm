@@ -54,6 +54,8 @@ fn submit_chat_input(state: &mut AppState) -> Vec<Effect> {
     state.input_history.push(text.clone());
     match parse_slash_input(&text, crate::command::COMMAND_SPECS) {
         SlashInput::Message(body) => {
+            state.banner = None;
+            state.pending_outgoing_chat = Some(body.clone());
             state.scroll_chat_to_bottom();
             vec![Effect::SendMeetCommand(MeetCommand::SendChat(body))]
         }

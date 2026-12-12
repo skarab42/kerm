@@ -124,6 +124,13 @@ pub enum MeetEvent {
     },
     /// An in-room text chat message arrived.
     MessageReceived(RoomMessage),
+    /// Sending an in-room text chat message failed or was rejected by the server.
+    MessageSendFailed {
+        /// Original or echoed message body when available.
+        body: Option<String>,
+        /// Human-readable rejection or transport failure reason.
+        reason: String,
+    },
     /// Jicofo sent a Jingle `session-initiate` offer.
     JingleOfferReceived(JingleOffer),
     /// Jicofo announced new remote media SSRCs (`source-add`).

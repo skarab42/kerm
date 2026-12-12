@@ -39,6 +39,7 @@ struct RuntimeContext {
     store: ConfigStore,
     config: MeetConfig,
     tx: mpsc::Sender<Action>,
+    session_generation: u64,
     active_session: Option<SessionHandle>,
     active_voice: Option<VoiceHandle>,
 }
@@ -78,6 +79,7 @@ async fn init_runtime_session(
         store,
         config,
         tx,
+        session_generation: state.session_generation,
         active_session: None,
         active_voice: None,
     };

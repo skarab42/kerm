@@ -472,3 +472,51 @@ fn jingle_content_is_data_and_offer_has_sctp_classify_consistently() {
         .has_sctp()
     );
 }
+
+#[test]
+fn parses_message_error_stanzas() {
+    let with_text = concat!(
+        "<message from='room@muc.kmeet.infomaniak.com' type='error' xmlns='jabber:client'>",
+        "<body>hello</body>",
+        "<error type='modify'>",
+        "<not-acceptable xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/>",
+        "<text xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'>messages not allowed</text>",
+        "</error></message>"
+    );
+    assert_eq!(
+        parse_stanza(with_text),
+        IncomingStanza::MessageError {
+            body: Some("hello".to_owned()),
+            reason: "messages not allowed".to_owned(),
+        }
+    );
+
+    let condition_only = concat!(
+        "<message from='room@muc.kmeet.infomaniak.com' type='error' xmlns='jabber:client'>",
+        "<body>retry &amp; test</body>",
+        "<error type='auth'>",
+        "<forbidden xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/>",
+        "</error></message>"
+    );
+    assert_eq!(
+        parse_stanza(condition_only),
+        IncomingStanza::MessageError {
+            body: Some("retry & test".to_owned()),
+            reason: "forbidden".to_owned(),
+        }
+    );
+
+    let without_body = concat!(
+        "<message from='room@muc.kmeet.infomaniak.com' type='error' xmlns='jabber:client'>",
+        "<error type='cancel'>",
+        "<not-acceptable xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/>",
+        "</error></message>"
+    );
+    assert_eq!(
+        parse_stanza(without_body),
+        IncomingStanza::MessageError {
+            body: None,
+            reason: "not-acceptable".to_owned(),
+        }
+    );
+}
