@@ -2,6 +2,9 @@
 
 mod api_tasks;
 mod context;
+mod draft_tasks;
+#[cfg(test)]
+mod draft_tests;
 mod effects;
 mod hd_preview;
 mod media_tasks;
@@ -116,7 +119,7 @@ async fn run_loop(
 
     let proto = state.graphics_protocol;
     clear_hd_on_deactivate(&mut stdout(), proto, &mut hd_cache.was_active, false);
-    effects::flush_and_drain_drafts(&mut ctx, &mut state).await;
+    effects::flush_and_drain_drafts(&mut ctx, &mut state, rx).await;
     info!("kerm-chat TUI exited cleanly");
     Ok(())
 }

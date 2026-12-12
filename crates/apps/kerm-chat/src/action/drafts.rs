@@ -63,12 +63,13 @@ pub(super) fn clear_draft_and_emit(
     if !state.remove_local_draft(channel_id, root_id) {
         return Vec::new();
     }
-    let Some(server) = state.active_server() else {
+    let (Some(server), Some(me)) = (state.active_server(), state.me.as_ref()) else {
         return Vec::new();
     };
     vec![Effect::Post(PostEffect::DeleteDraft(DeleteDraftParams {
         generation: state.workspace_generation,
         subdomain: server.name.clone(),
+        user_id: me.id,
         channel_id,
         root_id,
     }))]

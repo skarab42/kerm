@@ -65,6 +65,7 @@ pub(crate) struct ChannelsRefreshSnapshot {
 pub(crate) async fn load_workspace(
     api: &ChatClient,
     target: WorkspaceTarget<'_>,
+    before_drafts: impl AsyncFnOnce(&Subdomain, Uuid),
 ) -> Result<WorkspaceSnapshot, LoadError> {
     info!(?target, "discovering kChat workspaces");
     let servers = api
@@ -80,7 +81,7 @@ pub(crate) async fn load_workspace(
     }
 
     let active_server_idx = target.select(&servers)?;
-    load_workspace_details(api, servers, active_server_idx, target).await
+    load_workspace_details(api, servers, active_server_idx, target, before_drafts).await
 }
 
 async fn load_workspace_details(
@@ -88,6 +89,7 @@ async fn load_workspace_details(
     servers: Vec<Server>,
     active_server_idx: usize,
     target: WorkspaceTarget<'_>,
+    before_drafts: impl AsyncFnOnce(&Subdomain, Uuid),
 ) -> Result<WorkspaceSnapshot, LoadError> {
     let subdomain = &servers[active_server_idx].name;
     let team_id = servers[active_server_idx].effective_team_id();
@@ -113,7 +115,10 @@ async fn load_workspace_details(
     .map_err(|err| target.format_error("dm_peers_lookup", &err))?;
     let (unread_threads, drafts, flagged_post_ids, custom_emojis) = tokio::join!(
         load_unread_threads(api, subdomain, team_id),
-        load_drafts(api, subdomain, team_id),
+        async {
+            before_drafts(subdomain, me.id).await;
+            load_drafts(api, subdomain, team_id).await
+        },
         load_flagged_post_ids(api, subdomain, team_id),
         load_custom_emojis(api, subdomain),
     );

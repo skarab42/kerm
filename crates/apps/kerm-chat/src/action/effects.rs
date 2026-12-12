@@ -121,6 +121,7 @@ pub(crate) struct UpsertDraftParams {
 pub(crate) struct DeleteDraftParams {
     pub(crate) generation: u64,
     pub(crate) subdomain: Subdomain,
+    pub(crate) user_id: Uuid,
     pub(crate) channel_id: Uuid,
     pub(crate) root_id: Option<Uuid>,
 }

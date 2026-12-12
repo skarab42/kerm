@@ -9,10 +9,10 @@ use tracing::{info, warn};
 
 use super::{
     REALTIME_CHANNEL_CAPACITY, RealtimeHandle, RuntimeContext, auth_failed_action,
-    load_error_to_action, send_action,
+    draft_tasks::PendingDraftWrites, load_error_to_action, send_action,
 };
 use crate::{
-    action::{Action, WorkspaceAction, WorkspaceSwitchOutcome},
+    action::{Action, WorkspaceAction, WorkspaceSnapshot, WorkspaceSwitchOutcome},
     config::{ConfigStore, UserConfig},
     loader::{LoadError, WorkspaceTarget, load_workspace},
 };
@@ -50,11 +50,13 @@ pub(super) fn handle_connect_effect(
     let store = ctx.store.clone();
     let cfg = ctx.user_config.clone();
     let tx = ctx.tx.clone();
+    let draft_writes = ctx.pending_draft_writes();
 
     tokio::spawn(async move {
-        let action = match load_workspace(
+        let action = match load_workspace_after_pending_drafts(
             &client,
             WorkspaceTarget::Preferred(cfg.workspace.as_deref()),
+            draft_writes,
         )
         .await
         {
@@ -100,11 +102,16 @@ pub(super) fn handle_switch_workspace(ctx: &RuntimeContext, subdomain: Subdomain
     let api = ctx.api.clone();
     let env_path_display = ctx.env_display();
     let tx = ctx.tx.clone();
+    let draft_writes = ctx.pending_draft_writes();
     tokio::spawn(async move {
         let result = match api {
-            Some(api) => load_workspace(&api, WorkspaceTarget::Switch(&subdomain))
-                .await
-                .map(Box::new),
+            Some(api) => load_workspace_after_pending_drafts(
+                &api,
+                WorkspaceTarget::Switch(&subdomain),
+                draft_writes,
+            )
+            .await
+            .map(Box::new),
             None => Err(LoadError {
                 is_unauthorized: true,
                 message: t!("error.invalid_token").into_owned(),
@@ -201,6 +208,17 @@ pub(super) fn send_realtime_cmd(ctx: &RuntimeContext, cmd: RealtimeCommand) {
     }
 }
 
+async fn load_workspace_after_pending_drafts(
+    api: &ChatClient,
+    target: WorkspaceTarget<'_>,
+    draft_writes: PendingDraftWrites,
+) -> Result<WorkspaceSnapshot, LoadError> {
+    load_workspace(api, target, async move |workspace, user_id| {
+        draft_writes.wait_for_workspace(workspace, user_id).await;
+    })
+    .await
+}
+
 pub(super) fn spawn_workspace_load(
     api: ChatClient,
     preferred_workspace: Option<String>,
@@ -209,9 +227,10 @@ pub(super) fn spawn_workspace_load(
     tx: mpsc::Sender<Action>,
 ) {
     tokio::spawn(async move {
-        let action = match load_workspace(
+        let action = match load_workspace_after_pending_drafts(
             &api,
             WorkspaceTarget::Preferred(preferred_workspace.as_deref()),
+            PendingDraftWrites::default(),
         )
         .await
         {

@@ -78,11 +78,11 @@ fn test_runtime_context(api: ChatClient, tx: mpsc::Sender<Action>) -> RuntimeCon
         channels_refresh: RefreshCoalescer::default(),
         statuses_refresh: RefreshCoalescer::default(),
         posts_refresh: RefreshCoalescer::default(),
-        draft_tasks: Vec::new(),
+        draft_tasks: std::collections::HashMap::new(),
     }
 }
 
-fn make_api(url: Url) -> Result<ChatClient, kerm_chat_api::ApiError> {
+pub(super) fn make_api(url: Url) -> Result<ChatClient, kerm_chat_api::ApiError> {
     let token = BearerToken::parse("ik_runtime_test_token")?;
     let resolver = HostResolver::with_overrides(url.clone(), url);
     ChatClient::with_resolver(&token, resolver)
