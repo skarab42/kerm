@@ -115,7 +115,7 @@ Never jump straight into code on an unvetted external issue.
    - Check every contract doc matching touched layers: `services/*` → `api.md` / `protocol.md`, `apps/*/ui` → `ux.md`, `core/*` → `architecture.md`, plus `README.md` and `roadmap.md` (and `AGENTS.md` / skills only when genuinely warranted).
    - Adding needed clarity and pruning obsolete/dispersed details are equally valued: keep every doc concise, accurate, and single-source.
 2. **Final Verification Gates (must pass after the last edit, before `VERDICT: APPROVED`):**
-   - `prek run --all-files` (`cargo fmt`, `cargo clippy`, `cargo dry4rust`, `jscpd`)
+   - `prek run --all-files` (`cargo fmt`, `cargo clippy`, `cargo doc`, `cargo dry4rust`, `jscpd`)
    - `cargo test --workspace --locked`
    - `cargo deny check`
    - If `.dry4rust-baseline.json` changed, regenerate cleanly via `cargo dry4rust baseline` (never hand-edit) and verify zero test leaks and zero false negatives.

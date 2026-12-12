@@ -36,11 +36,12 @@ Operational standards and architectural guardrails for developers and AI coding 
 Every change must:
 
 1. Synchronize and prune affected documentation in `README.md` and `docs/` so docs stay 100% aligned with the code.
-2. Pass all four automated checks:
+2. Pass all five automated checks:
 
 ```powershell
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+$env:RUSTDOCFLAGS="-D warnings"; cargo doc --workspace --no-deps --all-features --locked
 cargo test --workspace --locked
 cargo deny check
 ```
