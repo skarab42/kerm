@@ -13,18 +13,24 @@ End-to-end delivery workflow for `kerm`. Strictly obeys `AGENTS.md` and composes
 
 ## Hard Rules (Non-Negotiable)
 
-1. **Strict role separation — Orchestrator NEVER edits repository files:**
-   - **Orchestrator (main agent):** Only orchestrates, frames factual context, enforces human gates, mediates Implementer ↔ Auditor loops, and writes the final summary. **NEVER** edits or creates repository files (code, tests, or docs) and **NEVER** self-audits.
-   - **Implementer (delegated subagent):** Performs all repository edits (code, tests, docs) from the approved spec/repro or audit findings, and runs automated verification gates.
-   - **Independent Auditor (delegated adversarial subagent, unprimed):** Runs `.agents/skills/code-audit/SKILL.md` in **Slice / diff review** mode (reporting directly to the Orchestrator; never mutating `docs/issues.md`), extended to affected callers, siblings, and whole-app integration—plus `.agents/skills/tui-design/SKILL.md` whenever UI/UX is touched.
+1. **Strict role separation & automated-gate handoff — Orchestrator NEVER edits repository files:**
+   - **Orchestrator (main agent):** Only orchestrates, frames factual context, verifies Implementer automated gates passed before spawning an Auditor, enforces human gates, mediates Implementer ↔ Auditor loops, and writes the final summary. **NEVER** edits or creates repository files (code, tests, or docs) and **NEVER** self-audits.
+   - **Implementer (delegated subagent):** Performs all repository edits (code, tests, docs) from the approved spec/repro or audit findings, and **MUST run and pass all automated verification gates** (`prek run --all-files`, `cargo test --workspace --locked`, `cargo deny check`) **before handing off to the Orchestrator**.
+   - **Independent Auditor (delegated adversarial subagent, unprimed):** Runs `.agents/skills/code-audit/SKILL.md` in **Slice / diff review** mode (obeying its blocking vs. `DEFERRED`, YAGNI, and non-abort-on-mechanical-failure rules; reporting directly to the Orchestrator; never mutating `docs/issues.md`), extended to affected callers, siblings, and whole-app integration—plus `.agents/skills/tui-design/SKILL.md` whenever UI/UX is touched.
 2. **Fail-stop on delegation failure:** If a subagent fails, terminates, or cannot be relaunched cleanly, **STOP immediately and report the block to the user**. Never fall back to self-verification or direct edits.
-3. **Exclusive Auditor verdict (`VERDICT: APPROVED` | `VERDICT: NEEDS_FIX`):**
+3. **Exclusive Auditor verdict, `DEFERRED` separation & 3-round convergence cap:**
    - **Only the Independent Auditor can approve.** Every audit MUST end with an explicit binary verdict: `VERDICT: APPROVED` or `VERDICT: NEEDS_FIX`.
-   - On `VERDICT: NEEDS_FIX` (or after any follow-up refactor): send fixes to the Implementer, then spawn a **fresh** unprimed Independent Auditor. Repeat until a fresh Auditor returns `VERDICT: APPROVED`.
+   - Any in-scope defect, regression, `AGENTS.md` violation, or genuine clean-code/maintainability defect (even `Low` severity) is **blocking** (`VERDICT: NEEDS_FIX`). Out-of-scope, pre-existing, or follow-up **`DEFERRED`** findings (reported in a separate `Follow-up Candidates` section) **NEVER** block `VERDICT: APPROVED`; open a follow-up GitHub issue only after checking existing issues and obtaining explicit user approval.
+   - On `VERDICT: NEEDS_FIX` (or after any follow-up refactor): send fixes to the Implementer, then spawn a **fresh** unprimed Independent Auditor. **Cap the loop at 3 rounds:** if Round 3 still returns `NEEDS_FIX`, **STOP** and escalate to the Human Gate with the diff, remaining findings, and trade-offs.
    - Never propose or perform commit, push, or PR without `VERDICT: APPROVED`.
-4. **Zero bias to the Auditor:** Pass **only factual scope** (issue, approved spec/repro, changed file list, `git diff`). **NEVER** suggest suspected bugs, hints, or a directed checklist of files/issues to look for.
-5. **Assume you are never up to date & enforce reuse/layering:** Search the web as of the current date for crates, protocols, algorithms, tooling, or OS/terminal quirks (cite sources). Both Implementer and Auditor MUST explicitly verify: no reinvented wheel (existing `kerm-core`/`kerm-tui` primitives or mature ecosystem crates), proper layer placement (`core` vs `services` vs `apps`), and shared helpers mutualized where appropriate.
-6. **Human gates are mandatory:** Never code from an ambiguous spec, never post public GitHub comments without user approval, and never stage/commit/push/merge without explicit user instruction.
+4. **Zero bias & Round 2+ Accepted Deferrals Ledger:**
+   - Pass **only factual scope** (issue, approved spec/repro + Non-Goals, changed file list, `git diff`). **NEVER** tell a fresh Auditor what bugs were fixed, which files are suspect, or what to re-verify—it must re-audit blindly from scratch.
+   - Starting at Round 2+, also pass a compact factual **Accepted Deferrals / No-Go Ledger** listing items already triaged as `DEFERRED` or `NO-GO` in prior rounds, instructing the fresh Auditor to skip them by default unless the latest diff introduces a new regression on them.
+5. **Assume you are never up to date, enforce reuse/layering & Anti-Overengineering / YAGNI:**
+   - Search the web as of the current date for crates, protocols, algorithms, tooling, or OS/terminal quirks (cite sources). Both Implementer and Auditor MUST verify: no reinvented wheel (existing `kerm-core`/`kerm-tui` primitives or mature ecosystem crates), proper layer placement (`core` vs `services` vs `apps`), and shared helpers mutualized where appropriate.
+   - **Anti-Overengineering / YAGNI (Implementer & Auditor):** Do not add or demand speculative abstractions, defensive scaffolding, or hundreds of lines of code for theoretical `<1%` edge cases without concrete reproduction or user impact. Prefer the simplest clean idiomatic solution for real invariants; handle exotic edge cases when they actually occur or are required by the spec.
+6. **Issue-scoped PRs & release hygiene:** Keep changes strictly scoped to the approved issue and direct supporting refactors; expanding scope requires explicit user approval. **NEVER manually edit `CHANGELOG.md`** (managed by `release-plz`).
+7. **Human gates are mandatory:** Never code from an ambiguous spec, never post public GitHub comments without user approval, and never stage/commit/push/merge without explicit user instruction.
 
 ---
 
@@ -56,7 +62,7 @@ Never jump straight into code on an unvetted external issue.
 2. Challenge objectively: usage question or already supported? Missing repro/version/OS/terminal? Overlaps an existing issue? Out of scope / no-go? Or valid for Flow 2 / Flow 3?
 3. **Standardize user issues:** If the user did not follow the repo's issue format (e.g. non-English or vague title, missing structured problem/repro/acceptance summary, missing labels), prepare:
    - A normalized, clear English title (preserving the user's intent).
-   - Orthogonal labels (`bug`/`enhancement`, `area:*`, `priority:*`, `status:ready` or `status:triage`, plus `good first issue` when appropriate).
+   - Orthogonal labels (`bug`/`enhancement`, `area:*`, `priority:*`, `status:ready` or `status:triage`).
    - A concise structured triage/spec comment (never silently overwrite or erase the author's original message).
 4. **Human Gate:** Present the factual assessment, proposed normalized title/labels, and drafted GitHub reply/triage comment (if warranted). Wait for the user's decision before editing the issue, commenting, closing, or starting work.
 
@@ -66,8 +72,8 @@ Never jump straight into code on an unvetted external issue.
 
 1. **Scope Escalation Check:** If fixing the bug introduces a new UI/UX component, a new wire/domain model, or spans multiple workspace layers (`core`/`services`/`apps`), run **Flow 3 Phase 1** (mini-Spec + Pre-shot reuse/layering + `tui-design` if UI + Human Gate) before Step 3 (still keeping the Red test in Step 2).
 2. **Branch & Reproduce First (Red):** Create `fix/<N>-<short-slug>` from an up-to-date `main` and mark `#<N>` as `status:in-progress` (removing `status:ready`/`status:triage`). Delegate to an Implementer subagent to add the smallest discriminating regression test at the real boundary and confirm it **fails** before any production edit.
-3. **Fix Cleanly (Green):** Implementer fixes the root cause (respecting `AGENTS.md` reuse, layering, and file/function guardrails) and passes all automated gates (`prek run --all-files`, `cargo test --workspace --locked`, `cargo deny check`).
-4. **Independent Audit Loop:** Spawn an unprimed Independent Auditor (Hard Rules #3–#5) and loop with Implementer + fresh Auditor until `VERDICT: APPROVED`.
+3. **Fix Cleanly (Green):** Implementer fixes the root cause (respecting `AGENTS.md` reuse, layering, YAGNI, and file/function guardrails) and passes all automated gates (`prek run --all-files`, `cargo test --workspace --locked`, `cargo deny check`) before handing off to the Orchestrator.
+4. **Independent Audit Loop:** After verifying gates passed, Orchestrator spawns an unprimed Independent Auditor (Hard Rules #3–#5) and loops with Implementer + fresh Auditor (passing the Round 2+ Accepted Deferrals Ledger) until `VERDICT: APPROVED` (max 3 rounds before Human Gate escalation).
 5. **Finalize:** Run Synchronization & Delivery below.
 
 ---
@@ -93,13 +99,13 @@ Never jump straight into code on an unvetted external issue.
 
 - Delegate slice-by-slice (or cohesive group) to an Implementer subagent with the approved spec and factual codebase pointers.
 - No Pass 1 TDD ceremony: implement cleanly with solid unit/integration tests within `AGENTS.md` guardrails, verifying reuse and correct layer placement.
-- Pass all automated gates (`prek run --all-files`, `cargo test --workspace --locked`, `cargo deny check`).
+- Pass all automated gates (`prek run --all-files`, `cargo test --workspace --locked`, `cargo deny check`) before handing off to the Orchestrator.
 
 ### Phase 3 — Independent Adversarial Integration Audit ("Make it right")
 
-- Spawn an unprimed Independent Auditor with **factual context only** (Hard Rules #3–#5).
-- Auditor checks whole-app integration (DRY, SRP, reuse/no reinvented wheel, layer placement, glue, exhaustiveness, error handling, i18n parity, `tui-design` if UI, scaling) and returns `VERDICT: APPROVED` or `VERDICT: NEEDS_FIX`.
-- On `VERDICT: NEEDS_FIX`: Orchestrator mediates fixes with the Implementer (escalating architectural trade-offs or scope splits to the user) and spawns a **fresh** Independent Auditor until `VERDICT: APPROVED`.
+- After verifying Implementer gates passed, spawn an unprimed Independent Auditor with **factual context only** (Hard Rules #3–#5).
+- Auditor checks whole-app integration (DRY, SRP, reuse/no reinvented wheel, layer placement, glue, exhaustiveness, error handling, i18n parity, `tui-design` if UI, scaling, YAGNI) and returns `VERDICT: APPROVED` or `VERDICT: NEEDS_FIX` (plus optional `Follow-up Candidates` for `DEFERRED` items).
+- On `VERDICT: NEEDS_FIX`: Orchestrator mediates fixes with the Implementer (escalating architectural trade-offs or scope splits to the user) and spawns a **fresh** Independent Auditor (with the Round 2+ Accepted Deferrals Ledger) up to 3 rounds before escalating to the Human Gate.
 
 ---
 

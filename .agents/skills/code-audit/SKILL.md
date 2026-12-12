@@ -5,7 +5,11 @@ description: Coordinate domain specialists and an independent adversarial challe
 
 # Code audit
 
-Review actual source, tests, config, and contracts across `crates/core/*`, `crates/services/*`, and `crates/apps/*`. Keep Clean Code mandatory on every review (features, fixes, refactors, and docs) so repairs never degrade codebase quality—without inventing nitpicks on sound diffs.
+Review actual source, tests, config, and contracts across `crates/core/*`, `crates/services/*`, and `crates/apps/*`.
+
+**Core principles:**
+- **Strict Clean Code:** Keep Clean Code mandatory on every review (features, fixes, refactors, and docs). Any in-scope defect, regression, `AGENTS.md` violation, or genuine maintainability defect (e.g., misleading function/type naming, messy abstraction, duplication, unclear error handling) — even `Low` severity — is actionable, without inventing nitpicks on sound diffs.
+- **Anti-Overengineering / YAGNI:** Never demand speculative abstractions, defensive scaffolding, or hundreds of lines of code for theoretical `<1%` edge cases without concrete reproduction or user impact. Prefer the simplest clean idiomatic solution for real invariants; handle exotic edge cases only when they actually occur or are required by the spec.
 
 ## Entry modes
 
@@ -18,7 +22,10 @@ Before launching any specialist or reading the whole repository, determine the m
 
 Modes:
 
-- **Slice / diff review.** Single-pass independent audit of `git diff` (staged and/or unstaged as chosen), affected callers, and tests covering **Clean Code + applicable domains** for a vertical slice before commit (reports in chat; never writes `docs/issues.md`).
+- **Slice / diff review.** Single-pass independent audit of `git diff` (staged and/or unstaged as chosen), affected callers, and tests covering **Clean Code + applicable domains** for a vertical slice before commit (reports in chat / to Orchestrator; never writes `docs/issues.md`).
+  - **Non-abort on mechanical failures:** If formatting, lint, or test checks fail during audit, do **not** abort early — still complete the full code and architecture audit so all issues return in a single pass.
+  - **Blocking vs. `DEFERRED`:** All in-scope defects, regressions, `AGENTS.md` violations, and genuine clean-code/maintainability defects (even `Low` severity) are **blocking**. Valid observations that are pre-existing, out of scope for the approved issue/spec, or belong in a dedicated follow-up PR are classified as **`DEFERRED`** and reported in a separate **`Follow-up Candidates`** section (never blocking).
+  - **Accepted Deferrals Ledger:** When provided an `Accepted Deferrals / No-Go Ledger`, skip listed items by default unless the latest diff introduces a new regression on them.
 - **Standalone audit (focused or broad).** Two-pass pipeline: **Pass 1 (Detection)** by domain specialists → **Pass 2 (Adversarial Challenger)** by an independent subagent → coordinator writes only `CONFIRMED` findings to `docs/issues.md` (or reports in chat for report-only requests).
 - **Revalidation.** Recheck the original claim, counter-evidence, owner fix, and discriminating test on the current revision.
 
@@ -53,7 +60,7 @@ Before any standalone audit finding is reported as actionable, dispatch an **ind
 
 1. **Challenge reachability & threat model.** Verify whether a real user, live server response, or ordinary maintainer can actually trigger the fault in `kerm`'s real runtime (local single-user desktop TUI talking to REST + Pusher v7 endpoints). Reject hypothetical uncalled APIs, unrealistic stress extremes, and multi-tenant server claims that do not apply to a local TUI.
 2. **Challenge upstream controls.** Check Rust's type system, `[workspace.lints]` (`unsafe_code`, `unwrap_used`, `expect_used`, `panic`, `allow_attributes`), `clippy.toml`, `cargo-deny`, pre-transport validators (`BearerToken`, `Subdomain`, `Uuid`), `quirks.rs` deserializers, and existing tests that already prevent the failure.
-3. **Challenge Clean Code / DRY proportionality.** A shared protocol constant, `serde` quirk, validation rule, theme token, or i18n contract that can silently diverge is **`CONFIRMED`** even at 2 sites. A valid minor cleanup with low risk is still **`CONFIRMED`** (tagged **`Low`** impact so the user decides whether to fix it). A cosmetic nit or over-abstraction that adds more indirection than value is **`REJECTED`**.
+3. **Challenge Clean Code / DRY proportionality & YAGNI.** A shared protocol constant, `serde` quirk, validation rule, theme token, or i18n contract that can silently diverge is **`CONFIRMED`** even at 2 sites. A valid minor cleanup with low risk is still **`CONFIRMED`** (tagged **`Low`** impact so the user decides whether to fix it). A cosmetic nit, speculative `<1%` edge-case scaffolding, or over-abstraction that adds more indirection than value is **`REJECTED`**.
 4. **Issue one binary verdict per candidate:**
    - **`CONFIRMED`** — Valid finding (tagged **`High`**, **`Medium`**, or **`Low`** impact). Always recorded in `docs/issues.md` (unless report-only).
    - **`REJECTED`** — Invalid finding: false positive, already guarded by Rust/clippy/validators/tests, or counter-productive over-engineering. Dropped completely (never listed in `docs/issues.md` or as a separate limbo bucket).
