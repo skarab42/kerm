@@ -8,7 +8,7 @@ use tracing::warn;
 use crate::{
     colibri_ws::ColibriWsHandle,
     error::MeetMediaError,
-    turn::TurnRelay,
+    turn::{TurnIoEvent, TurnRelay},
     types::{VoiceEvent, VoiceSessionConfig},
     webrtc::VoicePeer,
 };
@@ -43,6 +43,7 @@ pub(super) type TurnRecvResult = Result<Option<(SocketAddr, Vec<u8>)>, MeetMedia
 pub(super) enum NetPacket {
     Udp(std::io::Result<(usize, SocketAddr)>),
     Turn(TurnRecvResult),
+    TurnWrite(Result<(), MeetMediaError>),
 }
 
 pub(super) async fn recv_net_packet(
@@ -52,11 +53,14 @@ pub(super) async fn recv_net_packet(
 ) -> NetPacket {
     tokio::select! {
         res = udp.recv_from(udp_buf) => NetPacket::Udp(res),
-        res = recv_turn_packet(turn_relay) => NetPacket::Turn(res),
+        ev = poll_turn_io(turn_relay) => match ev {
+            TurnIoEvent::Packet(res) => NetPacket::Turn(res),
+            TurnIoEvent::WriteFlushed(res) => NetPacket::TurnWrite(res),
+        },
     }
 }
 
-pub(super) async fn handle_turn_result(
+pub(super) fn handle_turn_result(
     res: TurnRecvResult,
     turn_relay: &mut Option<TurnRelay>,
     peer: &mut VoicePeer,
@@ -75,9 +79,19 @@ pub(super) async fn handle_turn_result(
         }
     }
     if let Some(relay) = turn_relay.as_mut()
-        && let Err(err) = relay.flush_transmits().await
+        && let Err(err) = relay.try_flush_transmits()
     {
         warn!(error = %err, "TURN relay flush failed; falling back to direct UDP");
+        *turn_relay = None;
+    }
+}
+
+pub(super) fn handle_turn_write_result(
+    res: Result<(), MeetMediaError>,
+    turn_relay: &mut Option<TurnRelay>,
+) {
+    if let Err(err) = res {
+        warn!(error = %err, "TURN relay write failed; falling back to direct UDP");
         *turn_relay = None;
     }
 }
@@ -98,9 +112,9 @@ pub(super) async fn bind_local_udp() -> Result<UdpSocket, MeetMediaError> {
     Ok(UdpSocket::bind(bind_addr).await?)
 }
 
-async fn recv_turn_packet(turn_relay: &mut Option<TurnRelay>) -> TurnRecvResult {
+async fn poll_turn_io(turn_relay: &mut Option<TurnRelay>) -> TurnIoEvent {
     if let Some(relay) = turn_relay.as_mut() {
-        relay.recv_peer_packet().await
+        relay.poll_io().await
     } else {
         std::future::pending().await
     }

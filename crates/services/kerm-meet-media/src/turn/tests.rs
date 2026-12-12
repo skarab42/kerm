@@ -23,7 +23,7 @@ use rustls_pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime, pem:
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
-    sync::mpsc,
+    sync::{mpsc, watch},
     time::timeout,
 };
 use turn_client_rustls::{
@@ -43,7 +43,7 @@ use turn_client_rustls::{
     },
 };
 
-use super::TurnRelay;
+use super::{MAX_PENDING_WRITE_BYTES, TurnIoEvent, TurnRecvResult, TurnRelay};
 
 const TEST_CERT_PEM: &str = "\
 -----BEGIN CERTIFICATE-----
@@ -152,6 +152,7 @@ struct MockServerState {
     challenged: bool,
     stale_nonce_once: Option<(SocketAddr, Vec<u8>)>,
     perm_count: Arc<AtomicUsize>,
+    read_gate: Option<watch::Receiver<bool>>,
 }
 
 fn build_data_indication(peer: SocketAddr, payload: &[u8]) -> Vec<u8> {
@@ -226,6 +227,13 @@ async fn run_mock_turn_server(
     let mut plain_buf = Vec::new();
 
     loop {
+        if let Some(gate) = state.read_gate.as_mut() {
+            while !*gate.borrow() {
+                if gate.changed().await.is_err() {
+                    return Ok(());
+                }
+            }
+        }
         let n = stream.read(&mut net_buf).await?;
         if n == 0 {
             return Ok(());
@@ -299,6 +307,7 @@ async fn send_to_peer_writes_encrypted_turn_send_indications_in_order()
         challenged: false,
         stale_nonce_once: None,
         perm_count: Arc::new(AtomicUsize::new(0)),
+        read_gate: None,
     };
     let server_task = tokio::spawn(run_mock_turn_server(listener, state, sent_tx));
 
@@ -310,16 +319,18 @@ async fn send_to_peer_writes_encrypted_turn_send_indications_in_order()
 
     // Wait past TURN MIN_STUN_REQUEST_CADENCE (50 ms) after allocation before CreatePermission.
     tokio::time::sleep(Duration::from_millis(60)).await;
-    relay.send_to_peer(target_peer, b"bootstrap").await?;
-    let _ = timeout(Duration::from_secs(2), relay.recv_peer_packet()).await??;
+    relay.send_to_peer(target_peer, b"bootstrap")?;
+    while relay.has_pending_write() {
+        relay.flush_ready().await?;
+    }
+    let _ = timeout(Duration::from_secs(2), poll_next_packet(&mut relay)).await??;
 
     // Subsequent calls must write encrypted TURN Send Indications over TLS without corrupting MAC.
-    relay
-        .send_to_peer(target_peer, b"first-srtp-packet")
-        .await?;
-    relay
-        .send_to_peer(target_peer, b"second-srtp-packet")
-        .await?;
+    relay.send_to_peer(target_peer, b"first-srtp-packet")?;
+    relay.send_to_peer(target_peer, b"second-srtp-packet")?;
+    while relay.has_pending_write() {
+        relay.flush_ready().await?;
+    }
 
     let first = timeout(Duration::from_secs(2), sent_rx.recv())
         .await?
@@ -356,6 +367,7 @@ async fn spawn_mock_relay(
         challenged: false,
         stale_nonce_once,
         perm_count: Arc::clone(&perm_count),
+        read_gate: None,
     };
     let server_task = tokio::spawn(run_mock_turn_server(listener, state, sent_tx));
     let server_name = ServerName::try_from("localhost".to_owned())?;
@@ -365,11 +377,20 @@ async fn spawn_mock_relay(
     Ok((relay, sent_rx, perm_count, server_task))
 }
 
+async fn poll_next_packet(relay: &mut TurnRelay) -> TurnRecvResult {
+    loop {
+        match relay.poll_io().await {
+            TurnIoEvent::Packet(res) => return res,
+            TurnIoEvent::WriteFlushed(res) => res?,
+        }
+    }
+}
+
 async fn recv_until_peer_data(
     relay: &mut TurnRelay,
 ) -> Result<Option<(SocketAddr, Vec<u8>)>, Box<dyn std::error::Error + Send + Sync>> {
     for _ in 0..4 {
-        if let Some(pkt) = timeout(Duration::from_millis(500), relay.recv_peer_packet()).await?? {
+        if let Some(pkt) = timeout(Duration::from_millis(500), poll_next_packet(relay)).await?? {
             return Ok(Some(pkt));
         }
     }
@@ -377,7 +398,7 @@ async fn recv_until_peer_data(
 }
 
 #[tokio::test]
-async fn recv_peer_packet_is_cancel_safe_and_defers_outbound_flush()
+async fn poll_io_is_cancel_safe_and_defers_outbound_flush()
 -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let expected_relayed: SocketAddr = "203.0.113.55:49152".parse()?;
     let target_peer: SocketAddr = "198.51.100.7:10000".parse()?;
@@ -390,22 +411,22 @@ async fn recv_peer_packet_is_cancel_safe_and_defers_outbound_flush()
 
     // Establish permission for target_peer first so Data Indications from it are accepted.
     tokio::time::sleep(Duration::from_millis(60)).await;
-    relay.send_to_peer(target_peer, b"bootstrap-1").await?;
-    let _ = timeout(Duration::from_secs(2), relay.recv_peer_packet()).await??;
+    relay.send_to_peer(target_peer, b"bootstrap-1")?;
+    let _ = timeout(Duration::from_secs(2), poll_next_packet(&mut relay)).await??;
     assert_eq!(perm_count.load(Ordering::SeqCst), 1);
 
-    // Cancel recv_peer_packet repeatedly inside tokio::select! while idle.
+    // Cancel poll_io repeatedly inside tokio::select! while idle.
     for _ in 0..3 {
         let cancelled = tokio::select! {
-            _ = relay.recv_peer_packet() => false,
+            _ = relay.poll_io() => false,
             () = tokio::time::sleep(Duration::from_millis(5)) => true,
         };
-        assert!(cancelled, "idle recv_peer_packet should be cancelled");
+        assert!(cancelled, "idle poll_io should be cancelled");
     }
 
     // Trigger second CreatePermission; server responds with 438 Stale Nonce + Data Indication.
     tokio::time::sleep(Duration::from_millis(60)).await;
-    relay.send_to_peer(second_peer, b"bootstrap-2").await?;
+    relay.send_to_peer(second_peer, b"bootstrap-2")?;
     assert_eq!(
         recv_until_peer_data(&mut relay).await?,
         Some((target_peer, b"inbound-peer-packet".to_vec()))
@@ -416,11 +437,14 @@ async fn recv_peer_packet_is_cancel_safe_and_defers_outbound_flush()
     assert_eq!(perm_count.load(Ordering::SeqCst), 2);
 
     // Flushing outside select! sends the retried CreatePermission cleanly without TLS corruption.
-    relay.flush_transmits().await?;
-    let _ = timeout(Duration::from_secs(2), relay.recv_peer_packet()).await??;
+    relay.try_flush_transmits()?;
+    while relay.has_pending_write() {
+        relay.flush_ready().await?;
+    }
+    let _ = timeout(Duration::from_secs(2), poll_next_packet(&mut relay)).await??;
     assert_eq!(perm_count.load(Ordering::SeqCst), 3);
 
-    relay.send_to_peer(second_peer, b"after-retry").await?;
+    relay.send_to_peer(second_peer, b"after-retry")?;
     let delivered = timeout(Duration::from_secs(2), sent_rx.recv())
         .await?
         .ok_or("TURN server never received post-retry Send Indication")?;
@@ -439,8 +463,8 @@ async fn flush_transmits_resumes_from_cursor_without_corrupting_tls()
     let (mut relay, mut sent_rx, _, server_task) = spawn_mock_relay(expected_relayed, None).await?;
 
     tokio::time::sleep(Duration::from_millis(60)).await;
-    relay.send_to_peer(target_peer, b"bootstrap").await?;
-    let _ = timeout(Duration::from_secs(2), relay.recv_peer_packet()).await??;
+    relay.send_to_peer(target_peer, b"bootstrap")?;
+    let _ = timeout(Duration::from_secs(2), poll_next_packet(&mut relay)).await??;
 
     // Enqueue two encrypted Send Indication TLS records into pending_write.
     let now = relay.turn_now();
@@ -461,8 +485,11 @@ async fn flush_transmits_resumes_from_cursor_without_corrupting_tls()
     relay.stream.write_all(&relay.pending_write[..17]).await?;
     relay.pending_write_offset = 17;
 
-    // Resuming flush_transmits must finish the partial TLS record and the second record intact.
-    relay.flush_transmits().await?;
+    // Resuming try_flush_transmits must finish the partial TLS record and the second record intact.
+    relay.try_flush_transmits()?;
+    while relay.has_pending_write() {
+        relay.flush_ready().await?;
+    }
 
     let first = timeout(Duration::from_secs(2), sent_rx.recv())
         .await?
@@ -472,6 +499,196 @@ async fn flush_transmits_resumes_from_cursor_without_corrupting_tls()
         .ok_or("TURN server never received second resumed Send Indication")?;
     assert_eq!(first, (target_peer, b"partial-first".to_vec()));
     assert_eq!(second, (target_peer, b"partial-second".to_vec()));
+
+    drop(relay);
+    let _ = timeout(Duration::from_secs(2), server_task).await;
+    Ok(())
+}
+
+type GatedMockHandle = (
+    TurnRelay,
+    mpsc::Receiver<(SocketAddr, Vec<u8>)>,
+    watch::Sender<bool>,
+    tokio::task::JoinHandle<Result<(), Box<dyn std::error::Error + Send + Sync>>>,
+);
+
+async fn spawn_gated_mock_relay(
+    target_peer: SocketAddr,
+) -> Result<GatedMockHandle, Box<dyn std::error::Error + Send + Sync>> {
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let server_addr = listener.local_addr()?;
+    let expected_relayed: SocketAddr = "203.0.113.55:49152".parse()?;
+    let (sent_tx, sent_rx) = mpsc::channel(8192);
+    let (gate_tx, gate_rx) = watch::channel(true);
+
+    let state = MockServerState {
+        relayed: expected_relayed,
+        challenged: false,
+        stale_nonce_once: None,
+        perm_count: Arc::new(AtomicUsize::new(0)),
+        read_gate: Some(gate_rx),
+    };
+    let server_task = tokio::spawn(run_mock_turn_server(listener, state, sent_tx));
+
+    let server_name = ServerName::try_from("localhost".to_owned())?;
+    let creds = TurnCredentials::new(TEST_USER, TEST_PASS);
+    let client_cfg = test_client_config().map_err(|e| e.to_string())?;
+    let mut relay = TurnRelay::connect_addr(server_addr, server_name, creds, client_cfg).await?;
+
+    // Establish TURN permission while the mock server is actively reading, then pause reads.
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    relay.send_to_peer(target_peer, b"bootstrap")?;
+    let _ = timeout(Duration::from_secs(2), poll_next_packet(&mut relay)).await??;
+    gate_tx.send(false)?;
+    tokio::time::sleep(Duration::from_millis(20)).await;
+
+    Ok((relay, sent_rx, gate_tx, server_task))
+}
+
+async fn drain_all_pending(
+    relay: &mut TurnRelay,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    timeout(Duration::from_secs(3), async {
+        while relay.has_pending_write() {
+            relay.flush_ready().await?;
+        }
+        Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
+    })
+    .await?
+}
+
+async fn expect_sentinel_after_filler(
+    sent_rx: &mut mpsc::Receiver<(SocketAddr, Vec<u8>)>,
+    target_peer: SocketAddr,
+    filler: &[u8],
+    sentinel: &[u8],
+    forbidden: Option<&[u8]>,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let mut saw_sentinel = false;
+    timeout(Duration::from_secs(3), async {
+        while let Some((peer, data)) = sent_rx.recv().await {
+            assert_eq!(peer, target_peer);
+            if let Some(dropped) = forbidden {
+                assert_ne!(data, dropped, "dropped packet must never be sent");
+            }
+            if data == sentinel {
+                saw_sentinel = true;
+                break;
+            }
+            assert_eq!(data, filler);
+        }
+    })
+    .await?;
+    assert!(saw_sentinel, "post-recovery sentinel must arrive intact");
+    Ok(())
+}
+
+async fn induce_backpressure(
+    relay: &mut TurnRelay,
+    target_peer: SocketAddr,
+    payload: &[u8],
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    timeout(Duration::from_millis(150), async {
+        for _ in 0..8192 {
+            relay.send_to_peer(target_peer, payload)?;
+            if relay.has_pending_write() {
+                break;
+            }
+        }
+        Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
+    })
+    .await??;
+    assert!(relay.has_pending_write());
+    Ok(())
+}
+
+#[tokio::test]
+async fn backpressure_does_not_stall_media_command_loop_and_recovers_cleanly()
+-> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let target_peer: SocketAddr = "198.51.100.7:10000".parse()?;
+    let (mut relay, mut sent_rx, gate_tx, server_task) =
+        spawn_gated_mock_relay(target_peer).await?;
+    let (cmd_tx, mut cmd_rx) = mpsc::channel::<&'static str>(4);
+    let payload = vec![0xAB_u8; 1200];
+
+    induce_backpressure(&mut relay, target_peer, &payload).await?;
+
+    let cmd_sender = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(25)).await;
+        let _ = cmd_tx.send("mute").await;
+    });
+
+    let (cmd_handled, ticks_seen) = timeout(Duration::from_millis(150), async {
+        let mut tick = tokio::time::interval(Duration::from_millis(10));
+        let (mut cmd_handled, mut ticks_seen) = (false, 0_usize);
+        while !(cmd_handled && ticks_seen >= 2) {
+            relay.send_to_peer(target_peer, &payload)?;
+            tokio::select! {
+                biased;
+                Some(cmd) = cmd_rx.recv() => { assert_eq!(cmd, "mute"); cmd_handled = true; }
+                TurnIoEvent::WriteFlushed(res) = relay.poll_io() => res?,
+                _ = tick.tick() => { ticks_seen += 1; assert!(relay.poll_timers()); }
+            }
+        }
+        Ok::<(bool, usize), Box<dyn std::error::Error + Send + Sync>>((cmd_handled, ticks_seen))
+    })
+    .await??;
+
+    cmd_sender.abort();
+    assert!(cmd_handled && ticks_seen >= 2);
+    assert!(relay.pending_write_len() <= MAX_PENDING_WRITE_BYTES + 4096);
+
+    gate_tx.send(true)?;
+    drain_all_pending(&mut relay).await?;
+    relay.send_to_peer(target_peer, b"after-backpressure")?;
+    drain_all_pending(&mut relay).await?;
+    expect_sentinel_after_filler(
+        &mut sent_rx,
+        target_peer,
+        &payload,
+        b"after-backpressure",
+        None,
+    )
+    .await?;
+
+    drop(relay);
+    let _ = timeout(Duration::from_secs(2), server_task).await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn pending_write_cap_drops_new_media_without_corrupting_queued_tls()
+-> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let target_peer: SocketAddr = "198.51.100.7:10000".parse()?;
+    let (mut relay, mut sent_rx, gate_tx, server_task) =
+        spawn_gated_mock_relay(target_peer).await?;
+
+    let filler = vec![0xCD_u8; 1200];
+    for _ in 0..8192 {
+        relay.send_to_peer(target_peer, &filler)?;
+        if relay.pending_write_len() >= MAX_PENDING_WRITE_BYTES {
+            break;
+        }
+    }
+    let queued_at_cap = relay.pending_write_len();
+    assert!(queued_at_cap >= MAX_PENDING_WRITE_BYTES);
+
+    // Packets sent while at cap must be dropped before TLS framing.
+    relay.send_to_peer(target_peer, b"must-be-dropped")?;
+    assert_eq!(relay.pending_write_len(), queued_at_cap);
+
+    gate_tx.send(true)?;
+    drain_all_pending(&mut relay).await?;
+    relay.send_to_peer(target_peer, b"post-cap-recovery")?;
+    drain_all_pending(&mut relay).await?;
+    expect_sentinel_after_filler(
+        &mut sent_rx,
+        target_peer,
+        &filler,
+        b"post-cap-recovery",
+        Some(b"must-be-dropped"),
+    )
+    .await?;
 
     drop(relay);
     let _ = timeout(Duration::from_secs(2), server_task).await;
