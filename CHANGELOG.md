@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.3](https://github.com/skarab42/kerm/compare/v0.1.2...v0.1.3) - 2026-12-12
+
+### Fixed
+
+- *(core)* install rustls crypto provider across chat and meet ([#95](https://github.com/skarab42/kerm/pull/95))
+- *(chat)* persist draft writes in order ([#88](https://github.com/skarab42/kerm/pull/88))
+- *(chat)* preserve the active workspace when switching fails ([#86](https://github.com/skarab42/kerm/pull/86))
+
 ## [0.1.2](https://github.com/skarab42/kerm/compare/v0.1.1...v0.1.2) - 2026-12-12
 
 ### Added
