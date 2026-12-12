@@ -16,7 +16,7 @@ use tracing::{debug, info, warn};
 pub use self::config::MeetSessionConfig;
 use self::{config::sanitize_connect_error, stanza::handle_stanza, state::SessionState};
 use crate::{
-    MediaFlags, MeetCommand, MeetEvent, MeetRtError, ensure_rustls_provider,
+    MediaFlags, MeetCommand, MeetEvent, MeetRtError,
     event::ConnectionState,
     validation::build_xmpp_ws_url,
     xml::{
@@ -78,7 +78,7 @@ async fn connect_and_run(
     event_tx: &mpsc::Sender<MeetEvent>,
     cmd_rx: &mut mpsc::Receiver<MeetCommand>,
 ) -> Result<(), MeetRtError> {
-    ensure_rustls_provider();
+    kerm_core::ensure_rustls_provider();
     let url = build_xmpp_ws_url(&config.ws_base, &config.room, config.jwt.as_deref())?;
     let uri = url
         .as_str()

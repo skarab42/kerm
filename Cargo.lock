@@ -2335,6 +2335,7 @@ version = "0.1.2"
 dependencies = [
  "futures-util",
  "kerm-chat-api",
+ "kerm-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -2353,6 +2354,7 @@ dependencies = [
  "directories",
  "dotenvy",
  "reqwest",
+ "rustls",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -2389,6 +2391,7 @@ dependencies = [
  "cpal",
  "fast_image_resize",
  "futures-util",
+ "kerm-core",
  "kerm-meet-rt",
  "nokhwa",
  "opus1",
@@ -2414,8 +2417,8 @@ name = "kerm-meet-rt"
 version = "0.1.2"
 dependencies = [
  "futures-util",
+ "kerm-core",
  "quick-xml",
- "rustls",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",

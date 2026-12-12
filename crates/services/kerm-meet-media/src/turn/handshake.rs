@@ -88,7 +88,7 @@ pub(super) fn build_tls_config() -> Result<ClientConfig, MeetMediaError> {
     let roots = RootCertStore {
         roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
     };
-    let provider = kerm_meet_rt::default_crypto_provider();
+    let provider = kerm_core::default_crypto_provider();
     Ok(ClientConfig::builder_with_provider(Arc::new(provider))
         .with_safe_default_protocol_versions()
         .map_err(|err| MeetMediaError::Turn(format!("TLS config failed: {err}")))?

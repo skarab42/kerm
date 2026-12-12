@@ -56,7 +56,7 @@ async fn run_colibri_ws(
     mut cmd_rx: mpsc::Receiver<VideoConstraints>,
     event_tx: mpsc::Sender<VoiceEvent>,
 ) {
-    kerm_meet_rt::ensure_rustls_provider();
+    kerm_core::ensure_rustls_provider();
 
     let Ok((mut ws, _)) = connect_async(&url)
         .await

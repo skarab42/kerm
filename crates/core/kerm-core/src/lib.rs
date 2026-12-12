@@ -1,4 +1,4 @@
-//! Shared authentication, secret storage, configuration, and HTTP primitives for the `kerm` suite.
+//! Shared authentication, secret storage, configuration, HTTP, and TLS primitives for the `kerm` suite.
 
 pub mod auth;
 pub mod config;
@@ -6,6 +6,7 @@ pub mod error;
 pub mod fs_security;
 pub mod http;
 pub mod secrets;
+pub mod tls;
 
 pub use auth::BearerToken;
 pub use config::{
@@ -17,3 +18,4 @@ pub use http::{ApiEnvelopeError, build_http_client, http_client_builder, parse_r
 pub use secrets::{
     ENV_TOKEN_GLOBAL, ENV_TOKEN_LEGACY, SecretStore, TokenScope, service_token_env_var,
 };
+pub use tls::{default_crypto_provider, ensure_rustls_provider};

@@ -19,7 +19,7 @@ kerm/
 ├── rustfmt.toml                    # formatting rules
 └── crates/
     ├── core/                       # Shared across ALL services & TUIs (locale-agnostic)
-    │   ├── kerm-core/              # BearerToken, SecretStore, hierarchical config paths, HTTP helpers
+    │   ├── kerm-core/              # BearerToken, SecretStore, hierarchical config paths, HTTP helpers, rustls CryptoProvider policy
     │   └── kerm-tui/               # Semantic themes, NO_COLOR, shared UI & graphics (Halfblocks/Kitty/Sixel), nucleo-matcher fuzzy search, TerminalSession, OSC 52/OS clipboard, emoji/text/time & unified VT100 FrameFixes helpers
     ├── services/                   # Pure domain clients (0 UI, 0 i18n) — 1–2 crates per service
     │   ├── kerm-chat-api/          # Pure HTTP client, domain types, PHP quirk deserializers
@@ -35,10 +35,10 @@ kerm/
 
 ```text
 crates/apps/kerm-chat (binary + lib)
- ├── kerm-core        (auth, secrets, config paths, HTTP helpers — no UI)
+ ├── kerm-core        (auth, secrets, config paths, HTTP helpers, rustls CryptoProvider policy — no UI)
  ├── kerm-tui         (semantic themes, shared UI components, terminal/event/text/time helpers — locale-agnostic)
  ├── kerm-chat-api    (pure REST client; depends on kerm-core)
- └── kerm-chat-rt     (Pusher v7 WebSocket; depends on kerm-chat-api)
+ └── kerm-chat-rt     (Pusher v7 WebSocket; depends on kerm-core, kerm-chat-api)
 ```
 
 - `kerm-core` and `crates/services/*` have zero awareness of Ratatui, terminals, or locales.
