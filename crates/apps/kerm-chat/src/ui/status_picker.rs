@@ -75,7 +75,7 @@ fn render_custom_status_row(frame: &mut Frame<'_>, area: Rect, state: &AppState)
         |custom| {
             let preview = super::footer::format_custom_status_preview(
                 custom,
-                usize::from(area.width).saturating_sub(4),
+                usize::from(area.width).saturating_sub(2),
             );
             Line::from(Span::styled(
                 format!("  {preview}"),

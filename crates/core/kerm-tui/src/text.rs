@@ -234,11 +234,11 @@ const fn compose_latin_nfd(base: char, mark: char) -> Option<char> {
 const fn is_width_hazard(ch: char) -> bool {
     matches!(
         ch,
-        '\u{200b}'..='\u{200f}'
+        '\u{200b}'..='\u{200c}'
+            | '\u{200e}'..='\u{200f}'
             | '\u{202a}'..='\u{202e}'
             | '\u{2060}'
             | '\u{2066}'..='\u{2069}'
-            | '\u{fe0e}'..='\u{fe0f}'
             | '\u{feff}'
     )
 }
@@ -354,5 +354,13 @@ mod tests {
         }
         assert_eq!(shorten_path_display("/some/long/path", 0), "");
         assert_eq!(shorten_path_display("/some/long/path", 1), "…");
+    }
+
+    #[test]
+    fn preserves_zwj_and_vs16_emojis_while_stripping_bidi_and_escapes() {
+        assert_eq!(sanitize_terminal_text("👨‍👩‍👧‍👦 👩‍💻"), "👨‍👩‍👧‍👦 👩‍💻");
+        assert_eq!(sanitize_terminal_text("❤️ ⚠️ 🖼️"), "❤️ ⚠️ 🖼️");
+        let dirty = "\x1b[31m❤️\x1b[0m \u{202e}spoof\u{200b}\u{feff}\x07 👩‍💻";
+        assert_eq!(sanitize_terminal_text(dirty), "❤️ spoof 👩‍💻");
     }
 }

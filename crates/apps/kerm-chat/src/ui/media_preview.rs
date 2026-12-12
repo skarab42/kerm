@@ -1,18 +1,16 @@
 //! Centered in-TUI media preview modal (`v` on a selected message).
 
-use kerm_tui::render_halfblocks_centered;
+use kerm_tui::{ModalFrameSpec, render_halfblocks_centered, render_modal_frame_with_padding};
 use ratatui::{
     Frame,
     layout::{Alignment, Constraint, Direction, Layout, Rect},
     style::Style,
     text::{Line, Span},
-    widgets::{Block, BorderType, Borders, Clear, Padding, Paragraph, Wrap},
+    widgets::{Padding, Paragraph, Wrap},
 };
 use rust_i18n::t;
 
-use super::{
-    overlays::centered_rect, render_modal_footer, sidebar::truncate_to_width, spinner_glyph,
-};
+use super::{render_modal_footer, sidebar::truncate_to_width, spinner_glyph};
 use crate::{
     format::{sanitize_multiline_text, sanitize_terminal_text},
     state::{AppState, MediaPreviewContent, MediaPreviewState},
@@ -27,28 +25,28 @@ pub(super) fn render(
 ) {
     let max_w = area.width.saturating_sub(4).clamp(40, 96);
     let max_h = area.height.saturating_sub(2).clamp(14, 34);
-    let modal = centered_rect(area, max_w, max_h);
-    let mut regions = state.layout.get();
-    regions.overlay_modal = modal;
-    state.layout.set(regions);
-    frame.render_widget(Clear, modal);
-
     let icon = if matches!(preview.content, MediaPreviewContent::Text { .. }) {
         "📄"
     } else {
-        "🖼"
+        "🖼️"
     };
     let clean_title = sanitize_terminal_text(&preview.title);
-    let title_w = usize::from(modal.width).saturating_sub(8);
-    let title = format!(" {icon} {} ", truncate_to_width(&clean_title, title_w));
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(state.theme.border_style(true))
-        .padding(Padding::new(1, 1, 0, 0))
-        .title(Span::styled(title, state.theme.title_style(true)));
-    let inner = block.inner(modal);
-    frame.render_widget(block, modal);
+    let title_w = usize::from(area.width.min(max_w)).saturating_sub(8);
+    let title = format!("{icon} {}", truncate_to_width(&clean_title, title_w));
+    let modal = render_modal_frame_with_padding(
+        frame,
+        area,
+        ModalFrameSpec {
+            size: (max_w, max_h),
+            padding: Padding::new(1, 1, 0, 0),
+            title: &title,
+            border_style: None,
+        },
+        &state.theme,
+    );
+    let mut regions = state.layout.get();
+    regions.overlay_modal = modal.outer;
+    state.layout.set(regions);
 
     let chunks = Layout::default()
         .direction(Direction::Vertical)
@@ -57,7 +55,7 @@ pub(super) fn render(
             Constraint::Length(1), // metadata / dimensions subtitle
             Constraint::Length(1), // footer shortcuts
         ])
-        .split(inner);
+        .split(modal.inner);
 
     render_body(frame, chunks[0], state, preview);
     render_subtitle(frame, chunks[1], state, preview);

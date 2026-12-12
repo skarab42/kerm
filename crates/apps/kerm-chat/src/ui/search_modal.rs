@@ -1,7 +1,9 @@
 //! Centered global workspace Search & Saved (flagged) posts modal (`Ctrl+F`, `/search`, `/saved`).
 
 use kerm_chat_api::models::post::Post;
-use kerm_tui::{Theme, format_date, list_window, render_modal_frame, truncate_to_width};
+use kerm_tui::{
+    Theme, format_date, format_inline_text, list_window, render_modal_frame, truncate_to_width,
+};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -13,7 +15,7 @@ use rust_i18n::t;
 
 use super::{message_item::resolve_author, render_modal_footer, spinner_glyph};
 use crate::{
-    format::{format_chat_inline, sanitize_terminal_text},
+    format::sanitize_terminal_text,
     state::{AppState, SearchModalState, SearchTab},
 };
 
@@ -204,7 +206,7 @@ fn append_result_item(
     };
     let single_line = raw_body.split_whitespace().collect::<Vec<_>>().join(" ");
     let preview_text =
-        truncate_to_width(&format_chat_inline(&single_line), width.saturating_sub(4));
+        truncate_to_width(&format_inline_text(&single_line), width.saturating_sub(4));
 
     if selected {
         let sel = theme.selection_style();

@@ -1,7 +1,7 @@
 //! Single-post block rendering (author header, `(edited)`, Markdown body, attachments, reactions).
 
 use kerm_chat_api::models::post::Post;
-use kerm_tui::wrap_styled_spans;
+use kerm_tui::{format_inline_text, wrap_styled_spans};
 use ratatui::{
     style::{Color, Modifier, Style},
     text::{Line, Span},
@@ -10,7 +10,7 @@ use rust_i18n::t;
 
 use super::message_attachments::{append_attachments, append_reactions};
 use crate::{
-    format::{format_hhmm, prepare_chat_markdown, replace_shortcodes, sanitize_terminal_text},
+    format::{format_hhmm, prepare_chat_markdown, sanitize_terminal_text},
     state::AppState,
 };
 
@@ -154,7 +154,7 @@ fn append_system_post(
     body_width: usize,
     state: &AppState,
 ) {
-    let body = sanitize_terminal_text(&replace_shortcodes(&post.message));
+    let body = format_inline_text(&post.message);
     let muted = Style::default().fg(state.theme.text_muted);
     let text = Span::styled(format!("{body}  ({time_str})"), muted);
     for (idx, row) in wrap_styled_spans(vec![text], body_width)

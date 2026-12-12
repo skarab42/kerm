@@ -1,6 +1,7 @@
 //! Post extras rendering: file attachment placeholders, `OpenGraph` embed cards, and reaction pills.
 
 use kerm_chat_api::models::post::{FileInfo, Post, PostEmbed};
+use kerm_tui::{format_inline_text, resolve_shortcode_glyph};
 use ratatui::{
     style::{Color, Modifier, Style},
     text::{Line, Span},
@@ -13,7 +14,7 @@ use super::{
 };
 use crate::{
     attachments::{ParsedEmbed, parse_embed},
-    format::{resolve_shortcode_glyph, sanitize_terminal_text},
+    format::sanitize_terminal_text,
     state::AppState,
 };
 
@@ -71,7 +72,7 @@ fn append_embeds(
         let title = parsed
             .title
             .as_deref()
-            .map(sanitize_terminal_text)
+            .map(format_inline_text)
             .filter(|s| !s.trim().is_empty());
         let Some(title) = title else {
             continue;
@@ -79,7 +80,7 @@ fn append_embeds(
         let site = parsed
             .site_name
             .as_deref()
-            .map(sanitize_terminal_text)
+            .map(format_inline_text)
             .filter(|s| !s.trim().is_empty());
         let has_thumb = parsed.thumbnail_url.is_some();
 
@@ -100,7 +101,7 @@ fn append_embeds(
                 meta_parts.push(site_name);
             }
             if has_thumb {
-                meta_parts.push("🖼".to_owned());
+                meta_parts.push("🖼️".to_owned());
             }
             let meta = truncate_to_width(&meta_parts.join(" · "), card_width);
             lines.push(Line::from(vec![
@@ -151,7 +152,7 @@ pub(super) fn append_reactions(
         } else {
             Style::default().fg(state.theme.text_muted)
         };
-        spans.push(Span::styled(format!("{glyph}  {count}"), style));
+        spans.push(Span::styled(format!("{glyph} {count}"), style));
     }
     lines.push(Line::from(spans));
 }

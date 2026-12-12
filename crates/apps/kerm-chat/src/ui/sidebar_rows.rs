@@ -1,7 +1,7 @@
 //! Sidebar list item builders for section headers, unread threads, and channels/DMs.
 
 use kerm_chat_api::models::{channel::ChannelType, thread::ThreadSummary};
-use kerm_tui::Theme;
+use kerm_tui::{Theme, format_inline_text};
 use ratatui::{
     style::{Color, Modifier, Style},
     text::{Line, Span},
@@ -145,7 +145,7 @@ fn build_draft_item<'a>(
         .iter()
         .find(|ch| ch.channel.id == entry.channel_id)
         .map(ChannelEntry::display_target);
-    let preview = sanitize_terminal_text(&entry.message);
+    let preview = format_inline_text(&entry.message);
     let raw = target.map_or_else(
         || preview.trim().to_owned(),
         |ch| format!("{}: {}", sanitize_terminal_text(&ch), preview.trim()),
@@ -219,7 +219,7 @@ fn thread_preview_label(summary: &ThreadSummary, max_width: usize) -> String {
     } else {
         summary.post.message.clone()
     };
-    let raw_preview = sanitize_terminal_text(&raw_text);
+    let raw_preview = format_inline_text(&raw_text);
     if raw_preview.trim().is_empty() {
         t!("thread.title").into_owned()
     } else {

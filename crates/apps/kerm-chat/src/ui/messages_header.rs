@@ -1,7 +1,7 @@
 //! Channel header rendering with topic truncation and scroll-position badge.
 
 use kerm_chat_api::models::channel::ChannelType;
-use kerm_tui::{Theme, render_horizontal_divider};
+use kerm_tui::{Theme, format_inline_text, render_horizontal_divider};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -117,7 +117,7 @@ fn extract_channel_topic(entry: &ChannelEntry) -> Option<String> {
         .header
         .as_deref()
         .or(entry.channel.purpose.as_deref())
-        .map(sanitize_terminal_text)
+        .map(format_inline_text)
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())
 }

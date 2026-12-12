@@ -141,7 +141,7 @@ pub(super) fn open_delete_confirm_for_selected_post(state: &mut AppState, in_thr
     } else {
         post.message.clone()
     };
-    let preview = crate::format::sanitize_terminal_text(&raw_preview);
+    let preview = kerm_tui::format_inline_text(&raw_preview);
     state.open_overlay(Overlay::DeleteConfirm(DeleteConfirmState {
         post_id: post.id,
         channel_id: post.channel_id,

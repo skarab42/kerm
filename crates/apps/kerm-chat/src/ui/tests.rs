@@ -542,7 +542,7 @@ fn grouped_edited_post_keeps_edited_tag_without_layout_shift_or_header_artifacts
         .collect::<Vec<_>>()
         .join("\n");
     assert!(full.contains("(edited)") || full.contains("(édité)"));
-    assert!(!full.contains('\u{fe0f}'));
+    assert!(full.contains("❤️"));
     Ok(())
 }
 

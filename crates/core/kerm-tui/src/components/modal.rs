@@ -3,6 +3,7 @@
 use ratatui::{
     Frame,
     layout::Rect,
+    style::Style,
     text::Span,
     widgets::{Block, BorderType, Borders, Clear, Padding},
 };
@@ -19,7 +20,7 @@ pub struct ModalFrame {
     pub inner: Rect,
 }
 
-/// Geometry, padding, and title parameters for [`render_modal_frame_with_padding`].
+/// Geometry, padding, title, and optional border style for [`render_modal_frame_with_padding`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ModalFrameSpec<'a> {
     /// Maximum `(width, height)` of the centered modal frame.
@@ -28,6 +29,8 @@ pub struct ModalFrameSpec<'a> {
     pub padding: Padding,
     /// Modal header title (rendered with surrounding spaces).
     pub title: &'a str,
+    /// Optional custom border style; defaults to `theme.border_style(true)`.
+    pub border_style: Option<Style>,
 }
 
 /// Computes a centered rectangle inside `area` clamped to `(max_width, max_height)`.
@@ -52,10 +55,13 @@ pub fn render_modal_frame_with_padding(
     let outer = centered_rect(area, spec.size.0, spec.size.1);
     frame.render_widget(Clear, outer);
 
+    let border_style = spec
+        .border_style
+        .unwrap_or_else(|| theme.border_style(true));
     let block = Block::default()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(theme.border_style(true))
+        .border_style(border_style)
         .padding(spec.padding)
         .title(Span::styled(
             format!(" {} ", spec.title),
@@ -83,6 +89,7 @@ pub fn render_modal_frame(
             size,
             padding: Padding::new(2, 2, 1, 0),
             title,
+            border_style: None,
         },
         theme,
     )
@@ -121,6 +128,7 @@ mod tests {
                     size: (40, 10),
                     padding: Padding::new(2, 2, 0, 0),
                     title: "Custom",
+                    border_style: None,
                 },
                 &theme,
             );

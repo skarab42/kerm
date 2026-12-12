@@ -1,15 +1,16 @@
 //! Centered confirmation modal for deleting an own post (`d`).
 
+use kerm_tui::{ModalFrameSpec, render_modal_frame_with_padding};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, BorderType, Borders, Clear, Padding, Paragraph, Wrap},
+    widgets::{Padding, Paragraph, Wrap},
 };
 use rust_i18n::t;
 
-use super::{overlays::centered_rect, sidebar::truncate_to_width};
+use super::sidebar::truncate_to_width;
 use crate::state::{AppState, DeleteConfirmState};
 
 /// Renders the delete-post confirmation modal centered over `area`.
@@ -20,27 +21,22 @@ pub(super) fn render(
     confirm: &DeleteConfirmState,
 ) {
     let theme = &state.theme;
-    let modal = centered_rect(area, 56, 9);
+    let title = t!("delete_confirm.title");
+    let modal = render_modal_frame_with_padding(
+        frame,
+        area,
+        ModalFrameSpec {
+            size: (56, 9),
+            padding: Padding::new(2, 2, 1, 0),
+            title: &title,
+            border_style: Some(Style::default().fg(theme.error)),
+        },
+        theme,
+    );
     let mut regions = state.layout.get();
-    regions.overlay_modal = modal;
+    regions.overlay_modal = modal.outer;
     state.layout.set(regions);
-    frame.render_widget(Clear, modal);
-
-    let title = format!(" {} ", t!("delete_confirm.title"));
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(theme.error))
-        .padding(Padding::new(2, 2, 1, 0))
-        .title(Span::styled(
-            title,
-            Style::default()
-                .fg(theme.error)
-                .add_modifier(Modifier::BOLD),
-        ));
-    let inner = block.inner(modal);
-    frame.render_widget(block, modal);
-    render_modal_body(frame, inner, state, confirm);
+    render_modal_body(frame, modal.inner, state, confirm);
 }
 
 fn render_modal_body(

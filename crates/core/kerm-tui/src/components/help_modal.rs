@@ -98,6 +98,7 @@ pub fn render_help_modal(
             size: (76, 22),
             padding: Padding::new(2, 2, 0, 0),
             title: labels.title,
+            border_style: None,
         },
         theme,
     );

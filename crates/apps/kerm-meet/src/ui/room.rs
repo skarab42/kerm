@@ -3,9 +3,9 @@
 use kerm_meet_media::{AudioDeviceStatus, VoiceState};
 use kerm_tui::{
     BannerKind, CompletionVisibility, SlashCompletion, composer_height, format_hhmm,
-    render_app_shell, render_banner_toast, render_completion_slot, render_ghost_text,
-    render_horizontal_divider, render_open_composer, sanitize_multiline_text,
-    sanitize_terminal_text, truncate_to_width,
+    format_multiline_text, render_app_shell, render_banner_toast, render_completion_slot,
+    render_ghost_text, render_horizontal_divider, render_open_composer, sanitize_terminal_text,
+    truncate_to_width,
 };
 use ratatui::{
     Frame,
@@ -246,7 +246,7 @@ fn build_grouped_chat_lines(state: &AppState) -> Vec<Line<'static>> {
                 Span::styled(format!("  {ts}"), Style::default().fg(theme.text_muted)),
             ]));
         }
-        let body = sanitize_multiline_text(&msg.body);
+        let body = format_multiline_text(&msg.body);
         for body_line in body.lines() {
             lines.push(Line::from(vec![
                 Span::styled("  ▎ ", Style::default().fg(theme.divider)),
