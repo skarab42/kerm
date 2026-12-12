@@ -20,7 +20,7 @@ kerm/
 └── crates/
     ├── core/                       # Shared across ALL services & TUIs (locale-agnostic)
     │   ├── kerm-core/              # BearerToken, SecretStore, hierarchical config paths, HTTP helpers
-    │   └── kerm-tui/               # Semantic themes, NO_COLOR, shared UI & graphics (Halfblocks/Kitty/Sixel), nucleo-matcher fuzzy search, TerminalSession, OSC 52/OS clipboard, text/time & VT100 helpers
+    │   └── kerm-tui/               # Semantic themes, NO_COLOR, shared UI & graphics (Halfblocks/Kitty/Sixel), nucleo-matcher fuzzy search, TerminalSession, OSC 52/OS clipboard, emoji/text/time & unified VT100 FrameFixes helpers
     ├── services/                   # Pure domain clients (0 UI, 0 i18n) — 1–2 crates per service
     │   ├── kerm-chat-api/          # Pure HTTP client, domain types, PHP quirk deserializers
     │   ├── kerm-chat-rt/           # Pusher v7 WebSocket client & event decoder
@@ -85,7 +85,7 @@ Each TUI follows **The Elm Architecture (TEA)** over `tokio`:
    - Mutates `AppState` synchronously without blocking on I/O.
    - Returns declarative `Effect` values; fully unit-testable without a terminal or network.
 3. **Effect Runner:** Spawns async tasks for each `Effect` and sends resulting `Action`s back into the `mpsc` channel.
-4. **Renderer (`draw(frame, &state)`):** Pure projection into Ratatui widgets wrapped in DEC Mode 2026 synchronized output, using `kerm-tui`'s `TerminalSession` and VT100 `EL` / split-pane re-anchor post-passes. Message and thread streams keep a measured line cache (`MessageRenderCache.line_offsets`) and render only the viewport slice of logical lines, so deep scrolling in long history never re-wraps off-screen lines per frame.
+4. **Renderer (`draw(frame, &state)`):** Pure projection into Ratatui widgets wrapped in DEC Mode 2026 synchronized output, using `kerm-tui`'s `TerminalSession` and unified `FrameFixes` VT100 post-passes (line-tail `EL`, split-pane re-anchors, and modal interior `ECH` + right-border re-anchors). Message and thread streams keep a measured line cache (`MessageRenderCache.line_offsets`) and render only the viewport slice of logical lines, so deep scrolling in long history never re-wraps off-screen lines per frame.
 
 ---
 
@@ -95,7 +95,7 @@ To add a new service `<svc>` (e.g. `meet`, `drive`, `mail`):
 
 1. **Specify protocol & UX:** Add `docs/services/<svc>/api.md` and `docs/services/<svc>/ux.md`.
 2. **Service crate:** Create `crates/services/kerm-<svc>-api/` depending on `kerm-core` (zero UI, zero i18n, full unit + wire-fixture + HTTP tests).
-3. **App crate:** Create `crates/apps/kerm-<svc>/` (`lib.rs` + `app.rs` + thin `main.rs` + `locales/{en,fr}.toml`) depending on `kerm-core`, `kerm-tui`, and `kerm-<svc>-api`. Reuse `kerm-tui`'s shared UI components (`render_app_shell`, `render_horizontal_divider`, `render_vertical_divider`, `render_open_composer`, `render_completion_slot`, `render_ghost_text`, `render_input_box`, `render_modal_frame`, `render_help_modal`, `ThemePickerState`/`render_theme_picker_modal`, `render_banner_toast`, `build_responsive_help_bar`, `build_help_bar_line`, `InputHistory`, fuzzy slash-command completion, `map_terminal_event`, and text/time helpers) rather than duplicating chrome.
+3. **App crate:** Create `crates/apps/kerm-<svc>/` (`lib.rs` + `app.rs` + thin `main.rs` + `locales/{en,fr}.toml`) depending on `kerm-core`, `kerm-tui`, and `kerm-<svc>-api`. Reuse `kerm-tui`'s shared UI components (`render_app_shell`, `render_horizontal_divider`, `render_vertical_divider`, `render_open_composer`, `render_completion_slot`, `render_ghost_text`, `render_input_box`, `render_modal_frame`, `render_modal_frame_with_padding`, `render_help_modal`, `ThemePickerState`/`render_theme_picker_modal`, `render_banner_toast`, `build_responsive_help_bar`, `build_help_bar_line`, `InputHistory`, fuzzy slash-command completion, `map_terminal_event`, `FrameFixes`, and emoji/text/time helpers) rather than duplicating chrome.
 4. **Register internal deps:** Add `kerm-<svc>-api` to `[workspace.dependencies]` in root `Cargo.toml` (workspace members already glob `crates/{core,services,apps}/*`).
 5. **Verify:** Pass `cargo fmt`, `cargo clippy`, `cargo test`, and `cargo deny check`.
 

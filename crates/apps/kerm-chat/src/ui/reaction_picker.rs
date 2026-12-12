@@ -82,13 +82,14 @@ fn render_results(
     regions.overlay_list_offset = start;
     state.layout.set(regions);
 
+    let max_width = usize::from(area.width);
     let lines: Vec<Line<'static>> = entries[start..end]
         .iter()
         .enumerate()
         .map(|(offset, item)| {
             let is_selected = start + offset == selected;
             let is_active = active_codes.iter().any(|c| c == &item.shortcode);
-            reaction_row_line(item, is_selected, is_active, &state.theme)
+            reaction_row_line(item, is_selected, is_active, max_width, &state.theme)
         })
         .collect();
     frame.render_widget(Paragraph::new(lines), area);
@@ -98,6 +99,7 @@ fn reaction_row_line(
     item: &ReactionCandidate,
     selected: bool,
     active: bool,
+    max_width: usize,
     theme: &Theme,
 ) -> Line<'static> {
     let marker = if selected { "▸ " } else { "  " };
@@ -107,19 +109,30 @@ fn reaction_row_line(
         Style::default().fg(theme.text)
     };
     let raw_code = format!(":{}:", sanitize_terminal_text(&item.shortcode));
-    let trimmed = truncate_to_width(&raw_code, 20);
-    let pad = 20_usize.saturating_sub(Span::raw(&trimmed).width());
+    let code_col_w = max_width.saturating_sub(6).min(20);
+    let trimmed = truncate_to_width(&raw_code, code_col_w);
+    let pad = code_col_w.saturating_sub(Span::raw(&trimmed).width());
+    let mut used = 2 + Span::raw(&trimmed).width() + pad;
     let mut spans = vec![
         Span::styled(marker.to_owned(), label_style),
         Span::styled(format!("{trimmed}{}", " ".repeat(pad)), label_style),
-        Span::raw("  "),
-        Span::raw(item.glyph.clone()),
     ];
-    if active {
-        spans.push(Span::styled(
-            format!("   ({})", t!("reaction_picker.active")),
-            Style::default().fg(theme.accent_secondary),
-        ));
+    if used + 2 < max_width {
+        let glyph_budget = max_width.saturating_sub(used + 2);
+        let glyph = truncate_to_width(&item.glyph, glyph_budget);
+        used += 2 + Span::raw(&glyph).width();
+        spans.push(Span::raw("  "));
+        spans.push(Span::raw(glyph));
+    }
+    if active && used < max_width {
+        let badge = format!("   ({})", t!("reaction_picker.active"));
+        let remaining = max_width.saturating_sub(used);
+        if remaining >= 4 {
+            spans.push(Span::styled(
+                truncate_to_width(&badge, remaining),
+                Style::default().fg(theme.accent_secondary),
+            ));
+        }
     }
     Line::from(spans)
 }
@@ -139,7 +152,7 @@ mod tests {
             shortcode: "\x1b]52;c;ZGF0YQ==\x07evil".to_owned(),
             glyph: "✦".to_owned(),
         };
-        let line = reaction_row_line(&item, true, false, &theme);
+        let line = reaction_row_line(&item, true, false, 48, &theme);
         let rendered: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
         assert!(!rendered.contains('\x1b'));
         assert!(!rendered.contains('\x07'));

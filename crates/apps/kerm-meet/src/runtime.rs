@@ -13,9 +13,8 @@ use color_eyre::Result;
 use crossterm::event::{Event, EventStream};
 use futures_util::StreamExt;
 use kerm_tui::{
-    TerminalEvent, TerminalSession, UI_TICK_INTERVAL, clear_hd_on_deactivate,
-    collect_rect_line_tails, drain_wheel_burst, flush_line_tails, poll_ready_terminal_event,
-    wheel_scroll_direction,
+    FrameFixes, TerminalEvent, TerminalSession, UI_TICK_INTERVAL, clear_hd_on_deactivate,
+    drain_wheel_burst, poll_ready_terminal_event, wheel_scroll_direction,
 };
 use tokio::{sync::mpsc, time::interval};
 use tracing::info;
@@ -194,19 +193,17 @@ fn draw_frame(
     session.draw_synchronized(
         full_repaint,
         |frame| {
-            let mut tails = Vec::new();
+            let mut fixes = FrameFixes::default();
             ui::draw(frame, state);
-            if state.screen == Screen::Room && state.overlay == Overlay::None {
-                collect_rect_line_tails(
-                    frame.buffer_mut(),
-                    state.layout.get().chat_area,
-                    &mut tails,
-                );
+            if state.overlay != Overlay::None {
+                fixes.collect_modal_fixes(frame.buffer_mut(), state.layout.get().overlay_modal);
+            } else if state.screen == Screen::Room {
+                fixes.collect_line_tails(frame.buffer_mut(), state.layout.get().chat_area);
             }
-            tails
+            fixes
         },
-        |tails, _terminal, out| {
-            flush_line_tails(&tails, out);
+        |fixes, terminal, out| {
+            fixes.flush(terminal.backend_mut(), out);
             flush_hd_video(state, hd_video, out, full_repaint);
         },
     )?;

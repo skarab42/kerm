@@ -1,7 +1,7 @@
 //! Footer chrome: priority-aware status strip and custom status formatting.
 
 use kerm_chat_rt::ConnectionState;
-use kerm_tui::Theme;
+use kerm_tui::{Theme, format_inline_text, resolve_shortcode_glyph};
 use ratatui::{
     Frame,
     layout::Rect,
@@ -12,10 +12,7 @@ use ratatui::{
 use rust_i18n::t;
 
 use super::{presence_dot, sidebar::truncate_to_width};
-use crate::{
-    format::{resolve_shortcode_glyph, sanitize_terminal_text},
-    state::AppState,
-};
+use crate::{format::sanitize_terminal_text, state::AppState};
 
 /// Renders the bottom status strip with priority-based truncation so connection state
 /// and own presence remain visible on 80-column terminals.
@@ -131,7 +128,7 @@ fn build_me_presence_spans(state: &AppState) -> Vec<Span<'static>> {
 
 pub(crate) fn format_custom_status_preview(
     custom: &kerm_chat_api::models::user::CustomStatus,
-    max_text_w: usize,
+    max_width: usize,
 ) -> String {
     let trimmed_emoji = custom.emoji.trim();
     let glyph = if trimmed_emoji.is_empty() {
@@ -139,13 +136,18 @@ pub(crate) fn format_custom_status_preview(
     } else {
         resolve_shortcode_glyph(trimmed_emoji)
     };
-    let clean_text = sanitize_terminal_text(custom.text.trim());
-    let short_text = truncate_to_width(&clean_text, max_text_w);
+    let clean_text = format_inline_text(custom.text.trim());
+    let text_budget = if glyph.is_empty() {
+        max_width
+    } else {
+        max_width.saturating_sub(Span::raw(&glyph).width() + 1)
+    };
+    let short_text = truncate_to_width(&clean_text, text_budget);
     match (glyph.is_empty(), short_text.is_empty()) {
         (true, true) => String::new(),
-        (false, true) => glyph,
+        (false, true) => truncate_to_width(&glyph, max_width),
         (true, false) => short_text,
-        (false, false) => format!("{glyph}  {short_text}"),
+        (false, false) => format!("{glyph} {short_text}"),
     }
 }
 

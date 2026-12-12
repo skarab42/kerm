@@ -554,8 +554,8 @@ fn collect_frame_fixes_clears_search_modal_interior_without_touching_right_borde
 
     let buf = Buffer::empty(Rect::new(0, 0, 80, 24));
     let fixes = super::collect_frame_fixes(&buf, &state);
-    assert_eq!(fixes.tails, Vec::new());
-    assert!(fixes.reanchors.is_empty());
+    assert_eq!(fixes.line_tails, Vec::new());
+    assert!(fixes.split_reanchors.is_empty());
     assert_eq!(fixes.interior_clears.len(), 18);
     assert!(
         fixes
@@ -563,4 +563,6 @@ fn collect_frame_fixes_clears_search_modal_interior_without_touching_right_borde
             .iter()
             .all(|c| c.x + c.count == modal.right() - 1)
     );
+    assert_eq!(fixes.modal_borders.len(), 18);
+    assert!(fixes.modal_borders.iter().all(|b| b.x == modal.right() - 1));
 }

@@ -1,9 +1,7 @@
 //! Emoji reaction candidate lookup and ranking for the reaction picker modal.
 
 use kerm_chat_api::models::emoji::CustomEmoji;
-use kerm_tui::{FuzzyMatcher, FuzzyQuery};
-
-use crate::format::{resolve_shortcode_glyph, sanitize_terminal_text};
+use kerm_tui::{FuzzyMatcher, FuzzyQuery, resolve_shortcode_glyph, sanitize_terminal_text};
 
 /// Default quick-access reaction shortcodes shown when the filter input is empty.
 const QUICK_REACTIONS: &[&str] = &[
@@ -148,10 +146,10 @@ fn quick_reaction_candidates(active_codes: &[String]) -> Vec<ReactionCandidate> 
         if out.iter().any(|c| c.shortcode == code) {
             continue;
         }
-        if let Some(e) = emojis::get_by_shortcode(code) {
+        if emojis::get_by_shortcode(code).is_some() {
             out.push(ReactionCandidate {
                 shortcode: code.to_owned(),
-                glyph: sanitize_terminal_text(e.as_str()),
+                glyph: resolve_shortcode_glyph(code),
             });
         }
     }

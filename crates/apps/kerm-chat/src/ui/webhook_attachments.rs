@@ -1,18 +1,14 @@
 //! Mattermost/Slack-style webhook attachment card rendering (`Post.props["attachments"]`).
 
 use kerm_chat_api::models::post::{AttachmentField, MessageAttachment};
-use kerm_tui::{Theme, wrap_styled_spans};
+use kerm_tui::{Theme, format_inline_text, wrap_styled_spans};
 use ratatui::{
     style::{Color, Modifier, Style},
     text::{Line, Span},
 };
 
 use super::message_item::{Gutter, append_prefixed_markdown};
-use crate::{
-    attachments::attachment_image_url,
-    format::{format_chat_inline, sanitize_terminal_text},
-    state::AppState,
-};
+use crate::{attachments::attachment_image_url, format::sanitize_terminal_text, state::AppState};
 
 /// Minimum card width required to render two `short: true` fields side-by-side.
 const SHORT_FIELD_PAIR_MIN_WIDTH: usize = 32;
@@ -61,7 +57,7 @@ fn append_single_attachment(
         }
         if has_image {
             let style = Style::default().fg(state.theme.text_muted);
-            append_wrapped_text(lines, &card_prefix, "🖼", style, card_width);
+            append_wrapped_text(lines, &card_prefix, "🖼️", style, card_width);
         }
         return;
     }
@@ -75,7 +71,7 @@ fn append_single_attachment(
         append_wrapped_text(lines, &card_prefix, &clean, style, card_width);
     }
     if let Some(title) = non_empty(attachment.title.as_deref()) {
-        let clean = format_chat_inline(title);
+        let clean = format_inline_text(title);
         let style = Style::default()
             .fg(state.theme.text)
             .add_modifier(Modifier::BOLD);
@@ -99,11 +95,11 @@ fn append_single_attachment(
 }
 
 fn build_footer_text(footer: Option<&str>, has_image: bool) -> Option<String> {
-    let clean = footer.map(format_chat_inline);
+    let clean = footer.map(format_inline_text);
     match (clean, has_image) {
-        (Some(text), true) => Some(format!("{text} · 🖼")),
+        (Some(text), true) => Some(format!("{text} · 🖼️")),
         (Some(text), false) => Some(text),
-        (None, true) => Some("🖼".to_owned()),
+        (None, true) => Some("🖼️".to_owned()),
         (None, false) => None,
     }
 }
@@ -225,7 +221,7 @@ fn append_single_field(
         return;
     }
     if let Some(title) = non_empty(field.title.as_deref()) {
-        let clean = format_chat_inline(title);
+        let clean = format_inline_text(title);
         let style = Style::default().fg(theme.text).add_modifier(Modifier::BOLD);
         append_wrapped_text(out, prefix, &clean, style, card_width);
     }
@@ -235,8 +231,8 @@ fn append_single_field(
 }
 
 fn format_inline_field(field: &AttachmentField, theme: &Theme) -> Vec<Span<'static>> {
-    let title = non_empty(field.title.as_deref()).map(format_chat_inline);
-    let value = non_empty(field.value.as_deref()).map(format_chat_inline);
+    let title = non_empty(field.title.as_deref()).map(format_inline_text);
+    let value = non_empty(field.value.as_deref()).map(format_inline_text);
     let bold = Style::default().fg(theme.text).add_modifier(Modifier::BOLD);
     let normal = Style::default().fg(theme.text);
     match (title, value) {
@@ -506,7 +502,7 @@ mod tests {
             .iter()
             .flat_map(|line| line.spans.iter().map(|s| s.content.as_ref()))
             .collect();
-        assert!(rendered.contains('🖼'));
+        assert!(rendered.contains("🖼️"));
 
         let with_footer = MessageAttachment {
             footer: Some("Grafana".to_owned()),
@@ -519,7 +515,7 @@ mod tests {
             .iter()
             .flat_map(|line| line.spans.iter().map(|s| s.content.as_ref()))
             .collect();
-        assert!(footer_text.contains("Grafana · 🖼"));
+        assert!(footer_text.contains("Grafana · 🖼️"));
 
         let invalid_image = MessageAttachment {
             image_url: Some("javascript:alert(1)".to_owned()),

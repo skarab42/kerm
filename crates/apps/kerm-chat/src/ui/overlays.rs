@@ -299,5 +299,3 @@ fn build_switcher_badge(badge: UnreadBadge, theme: &Theme) -> Span<'static> {
     };
     Span::styled(label, theme.badge_style(bg))
 }
-
-pub(super) use kerm_tui::centered_rect;

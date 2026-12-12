@@ -6,6 +6,7 @@ pub mod cli;
 pub mod clipboard;
 pub mod completion;
 pub mod components;
+pub mod emoji;
 pub mod fuzzy;
 pub mod graphics;
 pub mod history;
@@ -61,6 +62,9 @@ pub use components::{
     },
     toast::{BannerKind, render_banner_toast},
 };
+pub use emoji::{
+    format_inline_text, format_multiline_text, replace_shortcodes, resolve_shortcode_glyph,
+};
 pub use fuzzy::{FuzzyMatcher, FuzzyQuery};
 pub use graphics::{
     EncodedHdImage, GraphicsProtocol, RgbaFrame, clear_hd_graphics, clear_hd_on_deactivate,
@@ -72,11 +76,11 @@ pub use i18n::{
     FALLBACK_LOCALE, SUPPORTED_LOCALES, detect_locale, extract_toml_keys, normalize_locale,
 };
 pub use terminal::{
-    MAX_COALESCE_POLLS, MAX_WHEEL_STEPS_PER_FRAME, RectRowClear, SplitRowReanchor, TerminalEvent,
-    TerminalSession, UI_TICK_INTERVAL, collect_rect_interior_clears, collect_rect_line_tails,
-    collect_split_reanchors, drain_wheel_burst, flush_interior_clears, flush_line_tails,
-    flush_split_reanchors, map_terminal_event, normalize_altgr_key, poll_ready_terminal_event,
-    wheel_scroll_direction,
+    BorderCell, FrameFixes, MAX_COALESCE_POLLS, MAX_WHEEL_STEPS_PER_FRAME, RectRowClear,
+    SplitRowReanchor, TerminalEvent, TerminalSession, UI_TICK_INTERVAL,
+    collect_rect_interior_clears, collect_rect_line_tails, collect_split_reanchors,
+    drain_wheel_burst, flush_interior_clears, flush_line_tails, flush_split_reanchors,
+    map_terminal_event, normalize_altgr_key, poll_ready_terminal_event, wheel_scroll_direction,
 };
 pub use text::{
     format_date, format_hhmm, init_local_offset, sanitize_multiline_text, sanitize_terminal_text,
