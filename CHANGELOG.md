@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.4](https://github.com/skarab42/kerm/compare/v0.1.3...v0.1.4) - 2026-12-12
+
+### Fixed
+
+- *(tui)* return fallible error when terminal initialization fails ([#103](https://github.com/skarab42/kerm/pull/103))
+- *(config)* preserve shared UI preferences when saving service settings ([#102](https://github.com/skarab42/kerm/pull/102))
+- *(tui)* preserve legitimate Unicode when pasting into Chat and Meet ([#99](https://github.com/skarab42/kerm/pull/99))
+
 ## [0.1.3](https://github.com/skarab42/kerm/compare/v0.1.2...v0.1.3) - 2026-12-12
 
 ### Fixed
