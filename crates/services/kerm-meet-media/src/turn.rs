@@ -81,7 +81,7 @@ impl TurnRelay {
     /// Ensures a TURN permission exists for `peer` and queues `payload` for non-blocking send.
     ///
     /// Drops the new media packet before TLS framing when queued outbound bytes already reach
-    /// [`MAX_PENDING_WRITE_BYTES`], preserving framing of already-buffered records.
+    /// `MAX_PENDING_WRITE_BYTES`, preserving framing of already-buffered records.
     ///
     /// # Errors
     /// Returns [`MeetMediaError::Turn`] if writing to the TLS socket fails fatally.
