@@ -20,8 +20,8 @@ use self::{
     camera::{CameraTxEvent, CameraTxState},
     commands::{handle_voice_command, on_audio_tick, send_peer_packet},
     net::{
-        NetPacket, bind_local_udp, connect_turn_or_direct, handle_turn_result, recv_net_packet,
-        spawn_colibri_ws,
+        NetPacket, bind_local_udp, connect_turn_or_direct, handle_turn_result,
+        handle_turn_write_result, recv_net_packet, spawn_colibri_ws,
     },
 };
 use crate::{
@@ -246,7 +246,11 @@ async fn handle_step_event(
             true
         }
         StepEvent::Net(NetPacket::Turn(res)) => {
-            handle_turn_result(res, &mut ctx.turn_relay, ctx.peer).await;
+            handle_turn_result(res, &mut ctx.turn_relay, ctx.peer);
+            true
+        }
+        StepEvent::Net(NetPacket::TurnWrite(res)) => {
+            handle_turn_write_result(res, &mut ctx.turn_relay);
             true
         }
         StepEvent::Camera(cam_ev) => handle_camera_event(cam_ev, ctx).await,

@@ -3,7 +3,7 @@
 use std::{net::SocketAddr, time::Instant};
 
 use tokio::sync::mpsc;
-use tracing::debug;
+use tracing::{debug, warn};
 
 use super::{LoopCtx, emit_voice_event};
 use crate::{
@@ -33,7 +33,7 @@ pub(super) async fn on_audio_tick(
     *tick_count = tick_count.wrapping_add(1);
     if (*tick_count).is_multiple_of(VU_TICKS_PER_PUBLISH) {
         if let Some(relay) = ctx.turn_relay.as_mut()
-            && !relay.poll_timers().await
+            && !relay.poll_timers()
         {
             ctx.turn_relay = None;
         }
@@ -51,8 +51,9 @@ pub(super) async fn send_peer_packet(
     if relay_addr == Some(source)
         && let Some(relay) = ctx.turn_relay.as_mut()
     {
-        if let Err(err) = relay.send_to_peer(destination, contents).await {
-            debug!(error = %err, "TURN relay send failed");
+        if let Err(err) = relay.send_to_peer(destination, contents) {
+            warn!(error = %err, "TURN relay send failed; falling back to direct UDP");
+            ctx.turn_relay = None;
         }
     } else if let Err(err) = ctx.udp.send_to(contents, destination).await {
         debug!(error = %err, %destination, "UDP socket send failed");
