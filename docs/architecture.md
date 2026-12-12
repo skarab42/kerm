@@ -97,7 +97,7 @@ To add a new service `<svc>` (e.g. `meet`, `drive`, `mail`):
 2. **Service crate:** Create `crates/services/kerm-<svc>-api/` depending on `kerm-core` (zero UI, zero i18n, full unit + wire-fixture + HTTP tests).
 3. **App crate:** Create `crates/apps/kerm-<svc>/` (`lib.rs` + `app.rs` + thin `main.rs` + `locales/{en,fr}.toml`) depending on `kerm-core`, `kerm-tui`, and `kerm-<svc>-api`. Reuse `kerm-tui`'s shared UI components (`render_app_shell`, `render_horizontal_divider`, `render_vertical_divider`, `render_open_composer`, `render_completion_slot`, `render_ghost_text`, `render_input_box`, `render_modal_frame`, `render_modal_frame_with_padding`, `render_help_modal`, `ThemePickerState`/`render_theme_picker_modal`, `render_banner_toast`, `build_responsive_help_bar`, `build_help_bar_line`, `InputHistory`, fuzzy slash-command completion, `map_terminal_event`, `FrameFixes`, and emoji/text/time helpers) rather than duplicating chrome.
 4. **Register internal deps:** Add `kerm-<svc>-api` to `[workspace.dependencies]` in root `Cargo.toml` (workspace members already glob `crates/{core,services,apps}/*`).
-5. **Verify:** Pass `cargo fmt`, `cargo clippy`, `cargo test`, and `cargo deny check`.
+5. **Verify:** Pass `cargo fmt`, `cargo clippy`, `cargo doc` (`RUSTDOCFLAGS="-D warnings"`), `cargo test`, and `cargo deny check`.
 
 ---
 

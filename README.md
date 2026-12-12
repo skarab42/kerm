@@ -137,7 +137,7 @@ cargo run -p kerm-meet -- my-room --nick Alice
 
 ### Pre-commit Hooks
 
-Git hooks are not installed automatically on `git clone`. Activate [`prek`](https://github.com/j178/prek) once to run `cargo fmt`, `cargo clippy`, `cargo-dry4rust`, and `jscpd` before every commit:
+Git hooks are not installed automatically on `git clone`. Activate [`prek`](https://github.com/j178/prek) once to run `cargo fmt`, `cargo clippy`, `cargo doc`, `cargo-dry4rust`, and `jscpd` before every commit:
 
 ```powershell
 cargo install prek cargo-dry4rust --locked

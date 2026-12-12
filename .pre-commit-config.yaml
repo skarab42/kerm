@@ -19,6 +19,13 @@ repos:
         types: [rust]
         pass_filenames: false
 
+      - id: cargo-doc
+        name: cargo doc
+        entry: cargo --config 'build.rustdocflags=["-D","warnings"]' doc --workspace --no-deps --all-features --locked
+        language: system
+        types: [rust]
+        pass_filenames: false
+
       - id: cargo-dry4rust
         name: cargo dry4rust (AST duplication gate)
         entry: cargo dry4rust check --path . --exclude target --exclude tests --exclude tests.rs --exclude-tests --min-lines 6 --threshold 0.80 --baseline .dry4rust-baseline.json --max-exact 0 --max-near 0
