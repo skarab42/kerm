@@ -17,7 +17,7 @@ pub mod text;
 pub mod text_wrap;
 pub mod theme;
 
-pub use cli::{CommonCliArgs, UiPreferences};
+pub use cli::{CommonCliArgs, UiConfigStore, UiPreferences};
 pub use clipboard::{encode_osc52_sequence, write_os_clipboard, write_osc52_clipboard};
 pub use completion::{
     CommandDef, CompletionVisibility, SlashCompletion, SlashInput, complete_command_names,

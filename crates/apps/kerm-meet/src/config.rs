@@ -2,7 +2,7 @@
 
 use color_eyre::Result;
 use kerm_core::{KermPaths, parse_toml_section, write_toml_section};
-use kerm_tui::UiPreferences;
+use kerm_tui::{UiConfigStore, UiPreferences};
 use serde::{Deserialize, Serialize};
 
 const SERVICE_ID: &str = "meet";
@@ -87,8 +87,9 @@ impl ConfigStore {
         }
     }
 
-    /// Persists `[ui]` and `[meet]` to `<config_dir>/kerm/config.toml`, preserving other sections.
-    pub(crate) fn save_config(&self, config: &MeetConfig) -> Result<()> {
+    /// Persists `[meet]` settings to `<config_dir>/kerm/config.toml`, leaving `[ui]`, `[auth]`,
+    /// and any other service sections (e.g. `[chat]`) untouched.
+    pub(crate) fn save_service_config(&self, config: &MeetConfig) -> Result<()> {
         let mut table = self.paths.load_toml_table()?;
         let meet = MeetSection {
             nick: Some(config.nick.clone()),
@@ -98,17 +99,22 @@ impl ConfigStore {
             camera_device: config.camera_device.clone(),
         };
 
-        config.ui.write_to_table(&mut table)?;
         write_toml_section(&mut table, SERVICE_ID, &meet)?;
 
         self.paths.save_toml_table(&table)?;
         Ok(())
     }
 
-    /// Prepends `room` to `recent_rooms` (deduplicated, capped at 8) and saves.
+    /// Prepends `room` to `recent_rooms` (deduplicated, capped at 8) and saves `[meet]`.
     pub(crate) fn record_recent_room(&self, config: &mut MeetConfig, room: &str) -> Result<()> {
         push_recent_room(&mut config.recent_rooms, room);
-        self.save_config(config)
+        self.save_service_config(config)
+    }
+}
+
+impl UiConfigStore for ConfigStore {
+    fn kerm_paths(&self) -> &KermPaths {
+        &self.paths
     }
 }
 
@@ -131,7 +137,7 @@ fn default_nick() -> String {
 #[cfg(test)]
 mod tests {
     use kerm_core::KermPaths;
-    use kerm_tui::{ThemePreset, UiPreferences};
+    use kerm_tui::{ThemePreset, UiConfigStore, UiPreferences};
 
     use super::{ConfigStore, MeetConfig};
 
@@ -139,6 +145,9 @@ mod tests {
     fn meet_config_roundtrips_and_preserves_chat_section() -> Result<(), Box<dyn std::error::Error>>
     {
         let dir = std::env::temp_dir().join(format!("kerm-meet-cfg-test-{}", std::process::id()));
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir)?;
+        }
         let paths = KermPaths::from_dir(dir.clone(), false);
 
         let mut initial = toml::Table::new();
@@ -153,12 +162,15 @@ mod tests {
         let store = ConfigStore {
             paths: paths.clone(),
         };
+        let expected_ui = UiPreferences {
+            theme: ThemePreset::Tokyo,
+            lang: Some("fr".to_owned()),
+            mouse_capture: true,
+        };
+        store.update_ui_preferences(|ui| *ui = expected_ui.clone())?;
+
         let mut cfg = MeetConfig {
-            ui: UiPreferences {
-                theme: ThemePreset::Tokyo,
-                lang: Some("fr".to_owned()),
-                mouse_capture: true,
-            },
+            ui: expected_ui,
             nick: "Alice".to_owned(),
             recent_rooms: Vec::new(),
             audio_input: Some("USB Mic".to_owned()),
@@ -176,7 +188,7 @@ mod tests {
     }
 
     #[test]
-    fn save_config_refuses_to_clobber_malformed_toml() -> Result<(), Box<dyn std::error::Error>> {
+    fn config_writes_refuse_to_clobber_malformed_toml() -> Result<(), Box<dyn std::error::Error>> {
         let dir =
             std::env::temp_dir().join(format!("kerm-meet-cfg-bad-test-{}", std::process::id()));
         if dir.exists() {
@@ -190,10 +202,50 @@ mod tests {
         let store = ConfigStore {
             paths: paths.clone(),
         };
-        assert!(store.save_config(&MeetConfig::default()).is_err());
+        assert!(store.save_service_config(&MeetConfig::default()).is_err());
+        assert!(
+            store
+                .update_ui_preferences(|ui| ui.theme = ThemePreset::Laurent)
+                .is_err()
+        );
         assert_eq!(std::fs::read_to_string(paths.config_path())?, original);
 
         std::fs::remove_dir_all(dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn saving_meet_settings_preserves_concurrent_ui_theme_change()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = std::env::temp_dir().join(format!(
+            "kerm-meet-cfg-shared-ui-test-{}",
+            std::process::id()
+        ));
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir)?;
+        }
+        let paths = KermPaths::from_dir(dir.clone(), false);
+        let store = ConfigStore {
+            paths: paths.clone(),
+        };
+
+        // 1. Meet loads initial config (default theme = Charm).
+        let mut meet_cfg = store.load_config();
+        assert_eq!(meet_cfg.ui.theme, ThemePreset::Charm);
+
+        // 2. Chat persists a theme change in [ui] of the same config.toml.
+        UiPreferences::update_in_config(&paths, |ui| ui.theme = ThemePreset::Laurent)?;
+
+        // 3. Meet saves recent_rooms and audio_input from its earlier loaded MeetConfig.
+        meet_cfg.audio_input = Some("USB Mic".to_owned());
+        store.record_recent_room(&mut meet_cfg, "standup-dev")?;
+
+        // 4. Reloading config.toml must preserve Chat's theme along with Meet's settings.
+        let reloaded = store.load_config();
+        std::fs::remove_dir_all(dir)?;
+        assert_eq!(reloaded.ui.theme, ThemePreset::Laurent);
+        assert_eq!(reloaded.recent_rooms, vec!["standup-dev".to_owned()]);
+        assert_eq!(reloaded.audio_input.as_deref(), Some("USB Mic"));
         Ok(())
     }
 }

@@ -1,7 +1,7 @@
 //! Off-thread audio/camera device enumeration and config persistence helpers for `runtime`.
 
 use kerm_meet_media::{list_audio_devices, list_camera_devices};
-use kerm_tui::ThemePreset;
+use kerm_tui::{ThemePreset, UiConfigStore};
 use tokio::sync::mpsc;
 use tracing::warn;
 
@@ -32,7 +32,7 @@ pub(super) fn save_audio_devices(
 ) {
     config.audio_input = input;
     config.audio_output = output;
-    if let Err(err) = store.save_config(config) {
+    if let Err(err) = store.save_service_config(config) {
         warn!(error = %err, "failed to persist audio device selection");
     }
 }
@@ -43,15 +43,16 @@ pub(super) fn save_camera_device(
     camera: Option<String>,
 ) {
     config.camera_device = camera;
-    if let Err(err) = store.save_config(config) {
+    if let Err(err) = store.save_service_config(config) {
         warn!(error = %err, "failed to persist camera device selection");
     }
 }
 
 pub(super) fn save_theme_preset(store: &ConfigStore, config: &mut MeetConfig, preset: ThemePreset) {
     config.ui.theme = preset;
-    if let Err(err) = store.save_config(config) {
-        warn!(error = %err, "failed to persist theme preset");
+    match store.update_ui_preferences(|ui| ui.theme = preset) {
+        Ok(ui) => config.ui = ui,
+        Err(err) => warn!(error = %err, "failed to persist theme preset"),
     }
 }
 

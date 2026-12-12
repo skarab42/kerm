@@ -2,7 +2,7 @@
 
 use clap::Parser;
 use color_eyre::Result;
-use kerm_tui::cli::save_if_overridden;
+use kerm_tui::{UiConfigStore, cli::save_if_overridden};
 use tracing::info;
 
 use crate::{cli::Cli, config::ConfigStore, format, i18n, runtime};
@@ -26,12 +26,17 @@ pub fn run_cli() -> Result<()> {
     let store = ConfigStore::new();
     let mut user_config = store.load_config();
     let ui_changed = user_config.ui.apply_cli_overrides(&args.common);
+    if let Some(ui) = save_if_overridden(ui_changed, || {
+        store.update_ui_preferences(|ui| {
+            ui.apply_cli_overrides(&args.common);
+        })
+    }) {
+        user_config.ui = ui;
+    }
     if let Some(workspace) = &args.workspace {
         user_config.workspace = Some(workspace.clone());
+        save_if_overridden(true, || store.save_service_config(&user_config));
     }
-    save_if_overridden(ui_changed || args.workspace.is_some(), || {
-        store.save_config(&user_config)
-    });
     let locale = i18n::init(user_config.ui.lang.as_deref());
 
     let initial_token = store.resolve_token();

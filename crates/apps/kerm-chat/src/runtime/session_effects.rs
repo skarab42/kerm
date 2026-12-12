@@ -2,7 +2,7 @@
 
 use kerm_chat_api::{BearerToken, ChatClient, Subdomain};
 use kerm_chat_rt::{PusherConfig, RealtimeCommand, WorkspaceSubscription, run_session};
-use kerm_tui::{TerminalSession, ThemePreset};
+use kerm_tui::{TerminalSession, ThemePreset, UiConfigStore, UiPreferences};
 use rust_i18n::t;
 use tokio::sync::mpsc;
 use tracing::{info, warn};
@@ -82,7 +82,7 @@ fn persist_connected_config(
     if save_token && let Err(err) = store.save_token(token) {
         warn!(error = %err, "failed to save token to config .env");
     }
-    if let Err(err) = store.save_config(cfg) {
+    if let Err(err) = store.save_service_config(cfg) {
         warn!(error = %err, "failed to save config.toml");
     }
 }
@@ -95,7 +95,7 @@ pub(super) fn handle_save_command_history(ctx: &RuntimeContext, commands: &[Stri
 
 pub(super) fn handle_save_collapsed_sections(ctx: &mut RuntimeContext, sections: Vec<String>) {
     ctx.user_config.collapsed_sections = sections;
-    persist_preferences(ctx, "collapsed sidebar sections");
+    persist_service_preferences(ctx, "collapsed sidebar sections");
 }
 
 pub(super) fn handle_switch_workspace(ctx: &RuntimeContext, subdomain: Subdomain, request_id: u64) {
@@ -131,17 +131,28 @@ pub(super) fn handle_switch_workspace(ctx: &RuntimeContext, subdomain: Subdomain
 
 pub(super) fn save_workspace_preference(ctx: &mut RuntimeContext, subdomain: &Subdomain) {
     ctx.user_config.workspace = Some(subdomain.as_str().to_owned());
-    persist_preferences(ctx, "workspace");
+    persist_service_preferences(ctx, "workspace");
 }
 
 pub(super) fn handle_save_theme(ctx: &mut RuntimeContext, preset: ThemePreset) {
     ctx.user_config.ui.theme = preset;
-    persist_preferences(ctx, "theme");
+    persist_ui_preference(ctx, "theme", |ui| ui.theme = preset);
 }
 
-fn persist_preferences(ctx: &RuntimeContext, preference: &'static str) {
-    if let Err(err) = ctx.store.save_config(&ctx.user_config) {
+fn persist_service_preferences(ctx: &RuntimeContext, preference: &'static str) {
+    if let Err(err) = ctx.store.save_service_config(&ctx.user_config) {
         warn!(preference, error = %err, "failed to persist chat preferences");
+    }
+}
+
+fn persist_ui_preference(
+    ctx: &mut RuntimeContext,
+    preference: &'static str,
+    mutate: impl FnOnce(&mut UiPreferences),
+) {
+    match ctx.store.update_ui_preferences(mutate) {
+        Ok(ui) => ctx.user_config.ui = ui,
+        Err(err) => warn!(preference, error = %err, "failed to persist UI preference"),
     }
 }
 
@@ -156,9 +167,7 @@ pub(super) fn handle_set_mouse_capture(
         warn!(enabled, error = %err, "failed to toggle terminal mouse capture");
     }
     ctx.user_config.ui.mouse_capture = enabled;
-    if let Err(err) = ctx.store.save_config(&ctx.user_config) {
-        warn!(error = %err, "failed to persist mouse capture setting to config.toml");
-    }
+    persist_ui_preference(ctx, "mouse capture", |ui| ui.mouse_capture = enabled);
 }
 
 pub(super) fn start_realtime_session(
