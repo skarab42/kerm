@@ -10,7 +10,7 @@ use ratatui::{
 use super::message_item::{Gutter, append_prefixed_markdown};
 use crate::{
     attachments::attachment_image_url,
-    format::{pad_inline_emojis, replace_shortcodes, sanitize_terminal_text},
+    format::{format_chat_inline, sanitize_terminal_text},
     state::AppState,
 };
 
@@ -75,7 +75,7 @@ fn append_single_attachment(
         append_wrapped_text(lines, &card_prefix, &clean, style, card_width);
     }
     if let Some(title) = non_empty(attachment.title.as_deref()) {
-        let clean = pad_inline_emojis(&sanitize_terminal_text(&replace_shortcodes(title)));
+        let clean = format_chat_inline(title);
         let style = Style::default()
             .fg(state.theme.text)
             .add_modifier(Modifier::BOLD);
@@ -99,8 +99,7 @@ fn append_single_attachment(
 }
 
 fn build_footer_text(footer: Option<&str>, has_image: bool) -> Option<String> {
-    let clean =
-        footer.map(|raw| pad_inline_emojis(&sanitize_terminal_text(&replace_shortcodes(raw))));
+    let clean = footer.map(format_chat_inline);
     match (clean, has_image) {
         (Some(text), true) => Some(format!("{text} · 🖼")),
         (Some(text), false) => Some(text),
@@ -226,7 +225,7 @@ fn append_single_field(
         return;
     }
     if let Some(title) = non_empty(field.title.as_deref()) {
-        let clean = pad_inline_emojis(&sanitize_terminal_text(&replace_shortcodes(title)));
+        let clean = format_chat_inline(title);
         let style = Style::default().fg(theme.text).add_modifier(Modifier::BOLD);
         append_wrapped_text(out, prefix, &clean, style, card_width);
     }
@@ -236,10 +235,8 @@ fn append_single_field(
 }
 
 fn format_inline_field(field: &AttachmentField, theme: &Theme) -> Vec<Span<'static>> {
-    let title = non_empty(field.title.as_deref())
-        .map(|t| pad_inline_emojis(&sanitize_terminal_text(&replace_shortcodes(t))));
-    let value = non_empty(field.value.as_deref())
-        .map(|v| pad_inline_emojis(&sanitize_terminal_text(&replace_shortcodes(v))));
+    let title = non_empty(field.title.as_deref()).map(format_chat_inline);
+    let value = non_empty(field.value.as_deref()).map(format_chat_inline);
     let bold = Style::default().fg(theme.text).add_modifier(Modifier::BOLD);
     let normal = Style::default().fg(theme.text);
     match (title, value) {

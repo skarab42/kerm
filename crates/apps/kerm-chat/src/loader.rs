@@ -4,6 +4,7 @@ mod channels;
 mod drafts;
 mod files;
 mod posts;
+mod search;
 mod status;
 mod threads;
 
@@ -33,6 +34,7 @@ pub(crate) use self::{
         add_reaction, delete_post, edit_post, load_channel_posts, mark_channel_viewed,
         remove_reaction, send_post,
     },
+    search::{load_flagged_post_ids, load_flagged_posts, load_search_posts, set_post_flagged},
     status::{clear_my_custom_status, set_my_custom_status},
     threads::{load_post_thread, load_unread_threads, mark_thread_read, send_thread_reply},
 };
@@ -84,9 +86,8 @@ async fn load_workspace_details(
     servers: Vec<Server>,
     active_server_idx: usize,
 ) -> Result<WorkspaceSnapshot, LoadError> {
-    let server = &servers[active_server_idx];
-    let subdomain = &server.name;
-    let team_id = server.effective_team_id();
+    let subdomain = &servers[active_server_idx].name;
+    let team_id = servers[active_server_idx].effective_team_id();
     info!(subdomain = %subdomain, %team_id, total_servers = servers.len(), "loading workspace data");
 
     let (me, channels, members, categories) = tokio::try_join!(
@@ -107,22 +108,13 @@ async fn load_workspace_details(
         api.get_user_statuses_by_ids(subdomain, &status_ids),
     )
     .map_err(|err| log_and_format_error("dm_peers_lookup", &err))?;
-    let unread_threads = load_unread_threads(api, subdomain, team_id).await;
-    let drafts = load_drafts(api, subdomain, team_id).await;
-    let custom_emojis = load_custom_emojis(api, subdomain).await;
-
-    info!(
-        subdomain = %subdomain,
-        channels = channels.len(),
-        users = users.len(),
-        "workspace loaded"
+    let (unread_threads, drafts, flagged_post_ids, custom_emojis) = tokio::join!(
+        load_unread_threads(api, subdomain, team_id),
+        load_drafts(api, subdomain, team_id),
+        load_flagged_post_ids(api, subdomain, team_id),
+        load_custom_emojis(api, subdomain),
     );
-
-    let statuses = status_list
-        .into_iter()
-        .map(|entry| (entry.user_id, entry.status))
-        .collect();
-
+    info!(subdomain = %subdomain, channels = channels.len(), users = users.len(), "workspace loaded");
     Ok(WorkspaceSnapshot {
         servers,
         active_server_idx,
@@ -132,9 +124,13 @@ async fn load_workspace_details(
         categories: categories.categories,
         category_order: categories.order,
         users,
-        statuses,
+        statuses: status_list
+            .into_iter()
+            .map(|e| (e.user_id, e.status))
+            .collect(),
         unread_threads,
         drafts,
+        flagged_post_ids,
         custom_emojis,
     })
 }

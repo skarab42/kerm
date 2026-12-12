@@ -135,6 +135,35 @@ pub(crate) struct DownloadAttachmentParams {
     pub(crate) open_after: bool,
 }
 
+/// Parameters for searching posts across a workspace team.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct SearchPostsParams {
+    pub(crate) generation: u64,
+    pub(crate) request_id: u64,
+    pub(crate) subdomain: Subdomain,
+    pub(crate) team_id: Uuid,
+    pub(crate) terms: String,
+}
+
+/// Parameters for loading the authenticated user's flagged/saved posts in a team.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct FlaggedPostsParams {
+    pub(crate) generation: u64,
+    pub(crate) request_id: u64,
+    pub(crate) subdomain: Subdomain,
+    pub(crate) team_id: Uuid,
+}
+
+/// Parameters for flagging or unflagging a post.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct SetPostFlaggedParams {
+    pub(crate) generation: u64,
+    pub(crate) subdomain: Subdomain,
+    pub(crate) user_id: Uuid,
+    pub(crate) post_id: Uuid,
+    pub(crate) flagged: bool,
+}
+
 /// Side effects requested by [`super::reduce`] and executed by the async runtime.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Effect {
@@ -193,6 +222,8 @@ pub(crate) enum QueryEffect {
         subdomain: Subdomain,
         user_ids: Vec<Uuid>,
     },
+    SearchPosts(SearchPostsParams),
+    LoadFlaggedPosts(FlaggedPostsParams),
 }
 
 /// Post, thread, reaction, and read-receipt mutation effects.
@@ -231,6 +262,7 @@ pub(crate) enum PostEffect {
     UpdateCategoryMute(CategoryMuteParams),
     UpsertDraft(UpsertDraftParams),
     DeleteDraft(DeleteDraftParams),
+    SetPostFlagged(SetPostFlaggedParams),
 }
 
 /// User presence and custom status mutation effects.

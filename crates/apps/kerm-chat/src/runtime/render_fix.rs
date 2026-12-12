@@ -1,30 +1,63 @@
-//! Terminal rendering post-passes delegating VT100 line-tail clearing and split-pane
-//! re-anchoring to `kerm-tui`.
+//! Terminal rendering post-passes delegating VT100 line-tail clearing, split-pane
+//! re-anchoring, and modal interior `ECH` clearing to `kerm-tui`.
 
-pub(super) use kerm_tui::{SplitRowReanchor, flush_line_tails, flush_split_reanchors};
-use ratatui::buffer::Buffer;
+use std::io::Write;
+
+use kerm_tui::{
+    RectRowClear, SplitRowReanchor, flush_interior_clears, flush_line_tails, flush_split_reanchors,
+};
+use ratatui::{backend::Backend, buffer::Buffer, layout::Rect};
 
 use crate::state::{AppState, Overlay, Screen};
 
-/// Captures `(tail_x, y)` line tails for `EL` (`\x1b[K`) and split-pane re-anchor rows from the
+/// Collected VT100 post-draw fixes for a single rendered frame.
+#[derive(Debug, Default)]
+pub(super) struct FrameFixes {
+    pub(super) tails: Vec<(u16, u16)>,
+    pub(super) reanchors: Vec<SplitRowReanchor>,
+    pub(super) interior_clears: Vec<RectRowClear>,
+}
+
+impl FrameFixes {
+    /// Flushes all collected post-draw terminal fixes inside the active synchronized frame.
+    pub(super) fn flush<B: Backend>(&self, backend: &mut B, out: &mut impl Write)
+    where
+        B::Error: std::fmt::Display,
+    {
+        flush_split_reanchors(&self.reanchors, backend, out);
+        flush_line_tails(&self.tails, out);
+        flush_interior_clears(&self.interior_clears, out);
+    }
+}
+
+/// Captures line tails (`EL`), split-pane re-anchors, or modal interior `ECH` clears from the
 /// active frame buffer (must run inside `terminal.draw` before Ratatui swaps buffers).
-pub(super) fn collect_frame_fixes(
-    buf: &Buffer,
-    state: &AppState,
-    tails: &mut Vec<(u16, u16)>,
-    reanchors: &mut Vec<SplitRowReanchor>,
-) {
-    if !matches!(state.screen, Screen::Chat) || state.overlay != Overlay::None {
-        return;
+pub(super) fn collect_frame_fixes(buf: &Buffer, state: &AppState) -> FrameFixes {
+    let mut fixes = FrameFixes::default();
+    if !matches!(state.screen, Screen::Chat) {
+        return fixes;
+    }
+    if state.overlay != Overlay::None {
+        let modal = state.layout.get().overlay_modal;
+        if modal.width > 2 && modal.height > 2 {
+            let interior = Rect::new(modal.x + 1, modal.y + 1, modal.width - 2, modal.height - 2);
+            kerm_tui::collect_rect_interior_clears(buf, interior, &mut fixes.interior_clears);
+        }
+        return fixes;
     }
     if state.thread.is_some() {
         let regions = state.layout.get();
-        if kerm_tui::collect_split_reanchors(buf, regions.messages, regions.thread_area, reanchors)
-        {
-            return;
+        if kerm_tui::collect_split_reanchors(
+            buf,
+            regions.messages,
+            regions.thread_area,
+            &mut fixes.reanchors,
+        ) {
+            return fixes;
         }
     }
-    collect_chat_line_tails(buf, state, tails);
+    collect_chat_line_tails(buf, state, &mut fixes.tails);
+    fixes
 }
 
 /// Computes `(tail_x, y)` past the last non-blank cell on each rightmost chat/thread row.

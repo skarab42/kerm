@@ -14,6 +14,9 @@ mod onboarding;
 mod overlays;
 mod reactions;
 mod realtime;
+mod search;
+#[cfg(test)]
+mod search_tests;
 mod status_cmd;
 mod switcher;
 #[cfg(test)]
@@ -27,13 +30,13 @@ pub(crate) use self::{
     drafts::flush_active_drafts,
     effects::{
         CategoryMuteParams, ChannelMuteParams, DeleteDraftParams, DownloadAttachmentParams, Effect,
-        MarkThreadReadParams, MediaEffect, NewerPostsParams, OlderPostsParams, PostEffect,
-        PostLoadParams, QueryEffect, ReactionParams, SessionEffect, StatusEffect, ThreadLoadParams,
-        ThreadReplyParams, UpsertDraftParams,
+        FlaggedPostsParams, MarkThreadReadParams, MediaEffect, NewerPostsParams, OlderPostsParams,
+        PostEffect, PostLoadParams, QueryEffect, ReactionParams, SearchPostsParams, SessionEffect,
+        SetPostFlaggedParams, StatusEffect, ThreadLoadParams, ThreadReplyParams, UpsertDraftParams,
     },
     types::{
-        Action, ClipboardTarget, MediaAction, PostAction, ThreadAction, WorkspaceAction,
-        WorkspaceSnapshot,
+        Action, ClipboardTarget, MediaAction, PostAction, SearchAction, ThreadAction,
+        WorkspaceAction, WorkspaceSnapshot,
     },
 };
 use crate::state::{AppState, LoadedPostPage, MediaPreviewContent};
@@ -52,6 +55,7 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
         Action::Post(action) => reduce_post(state, action),
         Action::Thread(action) => reduce_thread(state, action),
         Action::Media(action) => reduce_media(state, action),
+        Action::Search(action) => search::reduce_search(state, action),
     }
 }
 
@@ -68,7 +72,7 @@ fn handle_tick(state: &mut AppState) -> Vec<Effect> {
     {
         *frame_idx = (*frame_idx + 1) % frames.len();
     }
-    Vec::new()
+    search::tick_search_debounce(state)
 }
 
 fn reduce_workspace(state: &mut AppState, action: WorkspaceAction) -> Vec<Effect> {

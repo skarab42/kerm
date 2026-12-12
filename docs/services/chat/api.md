@@ -80,8 +80,8 @@ Authorization: Bearer <KERM_API_TOKEN>
 | Unread threads | `GET /api/v4/users/me/teams/:teamId/threads?extended=true&unread=true` | Required for CRT unread thread badges. |
 | Team drafts | `GET /api/v4/users/me/teams/:teamId/drafts` | Lists channel and thread drafts (and scheduled messages); filter `delete_at == 0` and `scheduled_at == null`. |
 | Custom emojis | `GET /api/v4/emoji?page=<n>&per_page=200` | Workspace custom emoji definitions. |
-| Search posts | `POST /api/v4/teams/:teamId/posts/search` | Global workspace search. |
-| Flagged posts | `GET /api/v4/users/me/posts/flagged` | Saved messages. |
+| Search posts | `POST /api/v4/teams/:teamId/posts/search` | JSON body `{ terms, is_or_search: false, page, per_page }` → `PostList` (handles PHP `posts: []` and `has_limitation`). |
+| Flagged posts | `GET /api/v4/users/me/posts/flagged?team_id=:teamId&page=<n>&per_page=<n>` | Saved/flagged messages → `PostList` (handles PHP `posts: []`). |
 | Client config | `GET /api/v4/config/client?format=old` | Optional workspace feature flags (`WebsocketURL`, `CollapsedThreads`, `EnableCustomUserStatuses`, emoji/GIF flags). |
 | User preferences | `GET /api/v4/users/me/preferences` | Includes recent custom statuses under `category: "custom_status"`, `name: "recent_custom_statuses"`. |
 
@@ -104,6 +104,8 @@ Authorization: Bearer <KERM_API_TOKEN>
 | Update sidebar category | `PUT /api/v4/users/me/teams/:teamId/channels/categories/:categoryId` | `{ id, user_id, team_id, type, display_name, collapsed, muted, channel_ids }` → returns updated `ChannelCategory` (Laravel requires both `collapsed` and `muted`) | M4 |
 | Upsert draft | `POST /api/v4/drafts` | `{ user_id, channel_id, root_id, message, file_ids, props }` (`user_id` required by kChat; `root_id` is `""` for channel drafts) → `201 Created` `Draft` | M4 |
 | Delete draft | `DELETE /api/v4/users/me/channels/:channelId/drafts[?root_id=:rootPostId]` | Returns `{ status: "OK" }` | M4 |
+| Flag/save post | `PUT /api/v4/users/me/preferences` | `[{ user_id, category: "flagged_post", name: "<postId>", value: "true" }]` → `{ status: "OK" }` | M4 |
+| Unflag/unsave post | `POST /api/v4/users/me/preferences/delete` | `[{ user_id, category: "flagged_post", name: "<postId>", value: "true" }]` → `{ status: "OK" }` | M4 |
 
 ---
 

@@ -16,6 +16,7 @@ use super::{
     mute::toggle_selected_sidebar_mute,
     onboarding::handle_onboarding_key,
     overlays::handle_overlay_key,
+    search::{open_search_modal, paste_search_input},
     thread::handle_thread_messages_key,
     thread_composer::{handle_thread_composer_key, handle_thread_paste},
     workspace::{open_selected_channel, open_thread_from_summary},
@@ -47,6 +48,7 @@ fn handle_chat_paste(state: &mut AppState, text: &str) {
             kerm_tui::apply_line_paste(&mut rp.query, text, true);
             rp.selected = 0;
         }
+        Overlay::Search(_) => paste_search_input(state, text),
         Overlay::None if state.focus == FocusPane::Composer => {
             if let Some(path) = parse_dropped_file_path(text) {
                 let current = state.composer.lines().join("\n");
@@ -102,6 +104,9 @@ pub(super) fn handle_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('k') {
         state.open_overlay(Overlay::QuickSwitcher(QuickSwitcherState::default()));
         return Vec::new();
+    }
+    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('f') {
+        return open_search_modal(state, None);
     }
 
     if key.modifiers.contains(KeyModifiers::ALT) && matches!(key.code, KeyCode::Up | KeyCode::Down)

@@ -7,7 +7,7 @@ use rust_i18n::t;
 
 use crate::state::{AppState, FocusPane, SidebarMuteTarget};
 
-const HELP_DROP_PRIORITY: &[&str] = &["Tab", "Ctrl+C", "Ctrl+K"];
+const HELP_DROP_PRIORITY: &[&str] = &["Tab", "Ctrl+C", "Ctrl+F", "Ctrl+K"];
 
 /// Renders the bottom help bar, adapting spacing and optional items to `area.width`.
 pub(super) fn render_help_bar(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
@@ -20,6 +20,7 @@ pub(super) fn render_help_bar(frame: &mut Frame<'_>, area: Rect, state: &AppStat
 fn help_bar_entries(state: &AppState) -> Vec<(&'static str, String)> {
     let mut items = pane_help_entries(state);
     items.push(("Ctrl+K", t!("help.quick_switcher").into_owned()));
+    items.push(("Ctrl+F", t!("help.search").into_owned()));
     items.push(("Tab", t!("help.focus").into_owned()));
     items.push(("Ctrl+C", t!("help.quit").into_owned()));
     // Always keep `/?` last and pinned as the discovery escape hatch on narrow terminals.
@@ -39,6 +40,7 @@ fn pane_help_entries(state: &AppState) -> Vec<(&'static str, String)> {
                 ("d", "help.delete"),
                 ("r", "help.react"),
                 ("y", "help.copy"),
+                ("b", "help.bookmark"),
             ];
             append_media_help_keys(&mut items, selected_post);
             items
@@ -54,6 +56,7 @@ fn pane_help_entries(state: &AppState) -> Vec<(&'static str, String)> {
                 ("d", "help.delete"),
                 ("r", "help.react"),
                 ("y", "help.copy"),
+                ("b", "help.bookmark"),
             ];
             append_media_help_keys(&mut items, selected_post);
             items.push(("Esc", "help.close"));

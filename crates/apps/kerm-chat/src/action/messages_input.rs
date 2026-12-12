@@ -10,6 +10,7 @@ use super::{
     composer_input::enter_edit_mode,
     jump::jump_to_selected_permalink,
     media::{open_selected_media, preview_selected_media, save_selected_media},
+    search::toggle_bookmark_selected_post,
     thread::open_selected_post_thread,
     workspace::maybe_emit_read_receipt,
 };
@@ -44,6 +45,7 @@ pub(super) fn handle_messages_key(state: &mut AppState, code: KeyCode) -> Vec<Ef
         KeyCode::Char('e') => begin_edit_selected_post(state, false),
         KeyCode::Char('g') => jump_to_selected_permalink(state, false),
         KeyCode::Char('y') => copy_selected_post_text(state, false),
+        KeyCode::Char('b') => toggle_bookmark_selected_post(state, false),
         KeyCode::Char('v') => preview_selected_media(state, false),
         KeyCode::Char('o') => open_selected_media(state, false),
         KeyCode::Char('s') => save_selected_media(state, false),

@@ -7,6 +7,7 @@ mod overlays;
 mod post_nav;
 mod posts;
 mod reactions;
+mod search;
 mod sidebar;
 mod sidebar_sections;
 mod stream;
@@ -33,14 +34,12 @@ use ratatui_textarea::TextArea;
 use uuid::Uuid;
 
 use self::composer::new_configured_composer;
-#[cfg(test)]
-pub(crate) use self::stream::PREFETCH_THRESHOLD_LINES;
 pub(crate) use self::{
     drafts::{DraftEntry, DraftKey},
     overlays::{
         DeleteConfirmState, MediaPreviewContent, MediaPreviewState, Overlay, PreviewSource,
-        QuickSwitcherState, ReactionPickerState, StatusPickerState, ThemePickerState,
-        WorkspacePickerState,
+        QuickSwitcherState, ReactionPickerState, SearchModalState, SearchTab, StatusPickerState,
+        ThemePickerState, WorkspacePickerState,
     },
     reactions::{ReactionCandidate, filtered_reactions_for_post},
     sidebar::dm_peer_id,
@@ -54,6 +53,8 @@ pub(crate) use self::{
         Screen, SidebarHeader, SidebarMuteTarget, SidebarRow, channel_kind_glyph,
     },
 };
+#[cfg(test)]
+pub(crate) use self::{overlays::SEARCH_DEBOUNCE_TICKS, stream::PREFETCH_THRESHOLD_LINES};
 use crate::attachments::PendingAttachment;
 
 /// Complete mutable TUI state owned by the single UI event loop.
@@ -82,6 +83,7 @@ pub(crate) struct AppState {
     pub(crate) category_order: Vec<String>,
     pub(crate) unread_threads: Vec<ThreadSummary>,
     pub(crate) drafts: HashMap<DraftKey, DraftEntry>,
+    pub(crate) flagged_post_ids: HashSet<Uuid>,
     pub(crate) custom_emojis: Vec<CustomEmoji>,
     pub(crate) users: HashMap<Uuid, User>,
     pub(crate) statuses: HashMap<Uuid, PresenceState>,
@@ -115,6 +117,7 @@ pub(crate) struct AppState {
     pub(crate) thread: Option<Box<ThreadState>>,
     pub(crate) thread_request_id: u64,
     pub(crate) preview_request_id: u64,
+    pub(crate) search_request_id: u64,
     pub(crate) help_scroll: u16,
 }
 
@@ -174,6 +177,7 @@ impl AppState {
             category_order: Vec::new(),
             unread_threads: Vec::new(),
             drafts: HashMap::new(),
+            flagged_post_ids: HashSet::new(),
             custom_emojis: Vec::new(),
             users: HashMap::new(),
             statuses: HashMap::new(),
@@ -206,6 +210,7 @@ impl AppState {
             thread: None,
             thread_request_id: 0,
             preview_request_id: 0,
+            search_request_id: 0,
             help_scroll: 0,
         }
     }
@@ -265,13 +270,8 @@ impl AppState {
         !self.typing_users.is_empty()
             || self.is_loading()
             || self.is_thread_loading()
+            || self.is_search_loading()
             || preview_animating
-    }
-
-    /// Allocates a new monotonic request ID for media preview loads.
-    pub(crate) const fn next_preview_request_id(&mut self) -> u64 {
-        self.preview_request_id = self.preview_request_id.wrapping_add(1);
-        self.preview_request_id
     }
 
     /// Seeds session history with persisted slash commands loaded from disk.

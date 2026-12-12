@@ -19,6 +19,7 @@ use super::{
         spawn_remove_reaction, spawn_set_custom_status, spawn_update_category_mute,
         spawn_update_channel_mute, spawn_update_status,
     },
+    search_tasks::{spawn_search_effect, spawn_set_post_flagged},
     session_effects::{
         handle_connect_effect, handle_save_collapsed_sections, handle_save_command_history,
         handle_save_theme, handle_set_mouse_capture, handle_switch_workspace, send_realtime_cmd,
@@ -53,6 +54,8 @@ pub(super) fn dispatch_effects(
                     | QueryEffect::LoadNewerPosts(_)
                     | QueryEffect::LoadPostThread(_)
                     | QueryEffect::RefreshChannels { .. }
+                    | QueryEffect::SearchPosts(_)
+                    | QueryEffect::LoadFlaggedPosts(_)
             )
         )
     });
@@ -184,6 +187,9 @@ fn dispatch_query_effect(
             subdomain,
             user_ids,
         } => spawn_refresh_statuses(ctx, generation, subdomain, user_ids),
+        other @ (QueryEffect::SearchPosts(_) | QueryEffect::LoadFlaggedPosts(_)) => {
+            spawn_search_effect(ctx, other, known_users);
+        }
     }
 }
 
@@ -256,6 +262,7 @@ fn dispatch_post_effect(ctx: &mut RuntimeContext, effect: PostEffect) {
             "failed to delete draft",
             move |api| async move { crate::loader::delete_draft(&api, &params).await },
         ),
+        PostEffect::SetPostFlagged(params) => spawn_set_post_flagged(ctx, params),
     }
 }
 

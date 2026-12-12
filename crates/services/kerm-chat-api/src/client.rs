@@ -4,6 +4,7 @@ mod channels;
 mod drafts;
 mod endpoints;
 mod files;
+mod search;
 mod status;
 mod threads;
 
@@ -17,7 +18,7 @@ use reqwest::{
 use serde::{Deserialize, de::DeserializeOwned};
 use uuid::Uuid;
 
-pub use self::threads::ThreadPostsQuery;
+pub use self::{search::SearchPostsPage, threads::ThreadPostsQuery};
 use crate::{ApiError, BearerToken, HostResolver};
 
 /// Default request timeout for kChat HTTP calls.

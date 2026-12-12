@@ -67,6 +67,8 @@ Typed directly in the bottom composer:
 | `/me <action>` | Send an IRC-style action message (`_<action>_`). |
 | `/mute [target]` | Mute the active channel (no argument), a named channel/DM, or a custom sidebar category. |
 | `/unmute [target]` | Unmute the active channel (no argument), a named channel/DM, or a custom sidebar category. |
+| `/search [query]` | Open the Search & Saved modal on the `Search` tab (immediately submits `[query]` when provided). |
+| `/saved` | Alias `/flagged`. Open the Search & Saved modal on the `Saved` tab with live client-side fuzzy filtering. |
 | `/attach <path\|clipboard>` | Alias `/upload`. Queue a local file or OS clipboard PNG image on the composer (drag & drop onto the terminal also attaches automatically). |
 | `/ws [name]` | Open the interactive workspace picker or switch directly to workspace `<name>` (persisted to `config.toml`). |
 | `/status [online\|away\|dnd\|offline\|:emoji: text\|custom text\|clear]` | Open the interactive status picker (with `[x]` to clear custom status), set presence, or set/clear a custom emoji + text status. |
@@ -88,6 +90,7 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
 | Global | `Tab` / `Shift+Tab` | Cycle focus (Composer ↔ Sidebar ↔ Messages, plus Thread panes when open) |
 | Global | `Alt+Up` / `Alt+Down` | Previous / next channel (IRC-style fast switch) |
 | Global | `Ctrl+K` | Quick channel/DM switcher filter |
+| Global | `Ctrl+F` | Open Search & Saved modal (live 300ms debounced search-as-you-type on `Search`, fuzzy filter on `Saved`, full cursor editing, `Tab` switches tabs, `Enter` searches immediately or jumps to post, `Ctrl+D` unsaves on `Saved`, `Esc` closes) |
 | Sidebar | `Up`/`Down` or `j`/`k` | Move selection across section headers, channels, DMs, drafts, and unread threads |
 | Sidebar | `Enter` / Left-click | Collapse/expand a section header, open a channel/DM, open a draft (focusing its composer), or open an unread thread |
 | Sidebar | `d` | Delete selected draft from `DRAFTS` (clears matching open composer and deletes on server) |
@@ -105,6 +108,7 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
 | Messages | `d` | Delete selected own message (with confirmation modal) |
 | Messages | `r` | Open filterable emoji reaction picker to toggle reactions on the selected message |
 | Messages | `y` | Copy selected message text (or webhook attachment summary) to clipboard via OSC 52 + native OS clipboard |
+| Messages | `b` | Save/unsave (bookmark/flag) the selected message |
 | Messages | `Shift+drag` / `Option+drag` | Bypass mouse capture in most terminals for native partial text selection (or run `/mouse off`) |
 | Messages | `v` / `o` / `s` | Preview media/text/OpenGraph or webhook image in-TUI (`v`), open non-executable file or link in OS app (`o`), or save file to Downloads (`s`) |
 | Messages | `Esc` | Dismiss active banner or clear message selection |
@@ -119,7 +123,7 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
 | Composer | `Right` (at end of line) | Accept inline ghost-text completion |
 | Thread | `Enter` (in composer) | Send reply in thread (`root_id`) or save active in-thread edit; `Shift+Enter` / `Alt+Enter` / `Ctrl+J` inserts newline |
 | Thread | `Up`/`Down` or `j`/`k`, Left-click | Select previous / next post in thread (auto-paginates older replies via `fromPost` + `direction=up`) |
-| Thread | `e` / `d` / `r` / `y` / `g` / `v` / `o` / `s` | Edit own post, delete own post, toggle reactions, copy text (`y`), jump to linked permalink (`g`), preview media (`v`), open (`o`), or save (`s`) |
+| Thread | `e` / `d` / `r` / `y` / `b` / `g` / `v` / `o` / `s` | Edit own post, delete own post, toggle reactions, copy text (`y`), save/unsave (`b`), jump to linked permalink (`g`), preview media (`v`), open (`o`), or save (`s`) |
 | Thread | `PageUp`/`PageDown`, `End`/`G`, wheel | Scroll thread replies |
 | Thread | `Esc` | Dismiss active banner, cancel edit, clear selection/input, or close Thread panel and return to Messages |
 | Composer / Modals | `Esc` / Outside click | Dismiss banner, hide completion strip, clear input, or close/revert active modal |

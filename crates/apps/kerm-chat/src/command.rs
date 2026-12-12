@@ -44,6 +44,20 @@ pub(crate) const COMMAND_SPECS: &[CommandDef] = &[
         description_key: "help_modal.cmd_unmute",
     },
     CommandDef {
+        name: "search",
+        aliases: &[],
+        usage: "/search [query]",
+        takes_arg: true,
+        description_key: "help_modal.cmd_search",
+    },
+    CommandDef {
+        name: "saved",
+        aliases: &["flagged"],
+        usage: "/saved",
+        takes_arg: false,
+        description_key: "help_modal.cmd_saved",
+    },
+    CommandDef {
         name: "attach",
         aliases: &["upload"],
         usage: "/attach <path>",
@@ -128,6 +142,10 @@ pub(crate) enum SlashCommand {
     Mute(Option<String>),
     /// `/unmute [channel|category]` — unmute the active channel, a named channel, or a custom category.
     Unmute(Option<String>),
+    /// `/search [query]` — open global workspace search (submitting `query` if provided).
+    Search(Option<String>),
+    /// `/saved` (alias `/flagged`) — open saved/flagged posts.
+    Saved,
     /// `/attach <path | clipboard>` (alias `/upload`) — queue a file or clipboard image.
     Attach(Option<String>),
     /// `/ws [name]` — open the workspace picker or switch to `name`.
@@ -162,6 +180,8 @@ pub(crate) fn parse_input(raw: &str) -> ParsedInput {
                 "me" => SlashCommand::Me(opt_arg),
                 "mute" => SlashCommand::Mute(opt_arg),
                 "unmute" => SlashCommand::Unmute(opt_arg),
+                "search" => SlashCommand::Search(opt_arg),
+                "saved" => SlashCommand::Saved,
                 "attach" => SlashCommand::Attach(opt_arg),
                 "ws" => SlashCommand::Workspace(opt_arg),
                 "theme" => SlashCommand::Theme(opt_arg),

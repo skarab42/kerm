@@ -321,3 +321,28 @@ impl RuntimeContext {
         }))
     }
 }
+
+/// Periodic UI tick timer with `Delay` missed-tick policy and idle-to-active reset.
+pub(super) struct UiTickTimer {
+    interval: tokio::time::Interval,
+    was_armed: bool,
+}
+
+impl UiTickTimer {
+    pub(super) fn with_period(period: Duration) -> Self {
+        let mut interval = tokio::time::interval(period);
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        Self {
+            interval,
+            was_armed: false,
+        }
+    }
+
+    pub(super) fn sync(&mut self, needs_tick: bool) -> &mut tokio::time::Interval {
+        if needs_tick && !self.was_armed {
+            self.interval.reset();
+        }
+        self.was_armed = needs_tick;
+        &mut self.interval
+    }
+}
