@@ -5,6 +5,7 @@ use std::{collections::HashSet, time::Duration};
 use kerm_chat_api::PostPageCursor;
 use kerm_chat_rt::RealtimeCommand;
 use kerm_tui::TerminalSession;
+use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use super::{
@@ -13,6 +14,7 @@ use super::{
         PagedPostsJob, RefreshChannelsParams, spawn_load_paged_posts, spawn_load_posts,
         spawn_mark_viewed, spawn_refresh_channels, spawn_refresh_statuses, spawn_send_message,
     },
+    draft_tasks::DraftWrite,
     media_tasks::spawn_load_media_preview,
     mutation_tasks::{
         spawn_add_reaction, spawn_clear_custom_status, spawn_delete_post, spawn_edit_post,
@@ -33,7 +35,7 @@ use super::{
     },
 };
 use crate::{
-    action::{Effect, MediaEffect, PostEffect, QueryEffect, SessionEffect, StatusEffect},
+    action::{Action, Effect, MediaEffect, PostEffect, QueryEffect, SessionEffect, StatusEffect},
     state::AppState,
 };
 
@@ -197,9 +199,13 @@ fn dispatch_query_effect(
     }
 }
 
-/// Flushes any unsaved active drafts on shutdown and awaits in-flight draft HTTP syncs
-/// with a bounded timeout so exiting never hangs offline.
-pub(super) async fn flush_and_drain_drafts(ctx: &mut RuntimeContext, state: &mut AppState) {
+/// Closes the UI action queue and gives draft writes a bounded time to finish on shutdown.
+pub(super) async fn flush_and_drain_drafts(
+    ctx: &mut RuntimeContext,
+    state: &mut AppState,
+    receiver: mpsc::Receiver<Action>,
+) {
+    drop(receiver);
     let effects = crate::action::flush_active_drafts(state);
     dispatch_effects(None, ctx, state, effects);
     let handles = std::mem::take(&mut ctx.draft_tasks);
@@ -207,8 +213,8 @@ pub(super) async fn flush_and_drain_drafts(ctx: &mut RuntimeContext, state: &mut
         return;
     }
     let drain = async {
-        for handle in handles {
-            if let Err(err) = handle.await {
+        for task in handles.into_values() {
+            if let Err(err) = task.handle.await {
                 tracing::warn!(error = %err, "draft sync task failed during shutdown");
             }
         }
@@ -256,16 +262,8 @@ fn dispatch_post_effect(ctx: &mut RuntimeContext, effect: PostEffect) {
         } => spawn_mark_viewed(ctx, generation, subdomain, channel_id, post_id),
         PostEffect::UpdateChannelMute(params) => spawn_update_channel_mute(ctx, params),
         PostEffect::UpdateCategoryMute(params) => spawn_update_category_mute(ctx, params),
-        PostEffect::UpsertDraft(params) => ctx.spawn_draft_task(
-            params.generation,
-            "failed to save draft",
-            move |api| async move { crate::loader::upsert_draft(&api, &params).await },
-        ),
-        PostEffect::DeleteDraft(params) => ctx.spawn_draft_task(
-            params.generation,
-            "failed to delete draft",
-            move |api| async move { crate::loader::delete_draft(&api, &params).await },
-        ),
+        PostEffect::UpsertDraft(params) => ctx.spawn_draft_task(DraftWrite::Save(params)),
+        PostEffect::DeleteDraft(params) => ctx.spawn_draft_task(DraftWrite::Delete(params)),
         PostEffect::SetPostFlagged(params) => spawn_set_post_flagged(ctx, params),
     }
 }

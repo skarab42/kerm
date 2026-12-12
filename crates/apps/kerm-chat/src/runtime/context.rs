@@ -1,6 +1,7 @@
 //! Runtime execution context, realtime task handles, and request coalescing guards.
 
 use std::{
+    collections::HashMap,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -12,6 +13,7 @@ use uuid::Uuid;
 
 use super::{
     api_tasks::{RefreshChannelsJob, RefreshStatusesParams},
+    draft_tasks::{DraftTask, DraftTaskKey},
     load_error_to_action, send_action, unauthorized_action,
 };
 use crate::{
@@ -142,7 +144,7 @@ pub(super) struct RuntimeContext {
     pub(super) channels_refresh: RefreshCoalescer<RefreshChannelsJob>,
     pub(super) statuses_refresh: RefreshCoalescer<RefreshStatusesParams>,
     pub(super) posts_refresh: RefreshCoalescer<PostLoadParams>,
-    pub(super) draft_tasks: Vec<JoinHandle<()>>,
+    pub(super) draft_tasks: HashMap<DraftTaskKey, DraftTask>,
 }
 
 impl RuntimeContext {
@@ -176,7 +178,7 @@ impl RuntimeContext {
             channels_refresh: RefreshCoalescer::default(),
             statuses_refresh: RefreshCoalescer::default(),
             posts_refresh: RefreshCoalescer::default(),
-            draft_tasks: Vec::new(),
+            draft_tasks: HashMap::new(),
         }
     }
 
@@ -278,23 +280,7 @@ impl RuntimeContext {
         drop(self.spawn_api_unit_handle(generation, context, run));
     }
 
-    /// Spawns a tracked draft sync API task whose handle is retained for bounded shutdown drain.
-    pub(super) fn spawn_draft_task<F, Fut>(
-        &mut self,
-        generation: u64,
-        context: &'static str,
-        run: F,
-    ) where
-        F: FnOnce(ChatClient) -> Fut + Send + 'static,
-        Fut: Future<Output = Result<(), LoadError>> + Send,
-    {
-        self.draft_tasks.retain(|h| !h.is_finished());
-        if let Some(handle) = self.spawn_api_unit_handle(generation, context, run) {
-            self.draft_tasks.push(handle);
-        }
-    }
-
-    fn spawn_api_unit_handle<F, Fut>(
+    pub(super) fn spawn_api_unit_handle<F, Fut>(
         &self,
         generation: u64,
         context: &'static str,

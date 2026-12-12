@@ -1,0 +1,486 @@
+//! HTTP checks for ordered draft writes through the runtime.
+
+use std::time::Duration;
+
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use kerm_chat_api::{Subdomain, Url};
+use kerm_tui::ThemePreset;
+use serde_json::{Value, json};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+    net::{TcpListener, TcpStream},
+    sync::mpsc,
+    time::timeout,
+};
+use uuid::Uuid;
+
+use super::{
+    RuntimeContext,
+    effects::{dispatch_effects, flush_and_drain_drafts},
+    tests::make_api,
+};
+use crate::{
+    action::{
+        Action, DeleteDraftParams, Effect, PostEffect, SessionEffect, UpsertDraftParams,
+        WorkspaceAction, reduce,
+    },
+    config::{ConfigStore, UserConfig},
+    state::{AppState, LoadStatus},
+};
+
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
+const WAIT: Duration = Duration::from_secs(3);
+const ACME: Uuid = Uuid::from_u128(504);
+const BETA: Uuid = Uuid::from_u128(510);
+const CHANNEL: Uuid = Uuid::from_u128(501);
+const ROOT: Uuid = Uuid::from_u128(502);
+const USER: Uuid = Uuid::from_u128(503);
+
+struct Request {
+    line: String,
+    body: Vec<u8>,
+    stream: TcpStream,
+}
+
+impl Request {
+    async fn read(listener: &TcpListener) -> TestResult<Self> {
+        let (stream, _) = listener.accept().await?;
+        let mut reader = BufReader::new(stream);
+        let mut line = String::new();
+        reader.read_line(&mut line).await?;
+        let mut content_length = 0;
+        loop {
+            let mut head = String::new();
+            if reader.read_line(&mut head).await? == 0 {
+                return Err("request ended before headers".into());
+            }
+            if head == "\r\n" {
+                break;
+            }
+            if let Some((name, length)) = head.split_once(':')
+                && name.eq_ignore_ascii_case("content-length")
+            {
+                content_length = length.trim().parse()?;
+            }
+        }
+        let mut body = vec![0; content_length];
+        reader.read_exact(&mut body).await?;
+        Ok(Self {
+            line,
+            body,
+            stream: reader.into_inner(),
+        })
+    }
+
+    async fn respond(mut self, status: &str, body: Value) -> TestResult {
+        let body = body.to_string();
+        let response = format!(
+            "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len(),
+        );
+        self.stream.write_all(response.as_bytes()).await?;
+        Ok(())
+    }
+}
+
+async fn request(listener: &TcpListener) -> TestResult<Request> {
+    timeout(WAIT, Request::read(listener)).await?
+}
+
+#[derive(Default)]
+struct DraftStore {
+    draft: Option<Value>,
+}
+
+impl DraftStore {
+    async fn apply(&mut self, request: Request) -> TestResult {
+        if request.line.starts_with("DELETE ") {
+            assert!(
+                request
+                    .line
+                    .contains(&format!("channels/{CHANNEL}/drafts?root_id={ROOT}"))
+            );
+            self.draft = None;
+            return request.respond("200 OK", json!({})).await;
+        }
+        assert!(request.line.starts_with("POST /api/v4/drafts "));
+        let input: Value = serde_json::from_slice(&request.body)?;
+        let text = input["message"].as_str().ok_or("missing draft message")?;
+        assert_eq!(input["channel_id"], CHANNEL.to_string());
+        assert_eq!(input["root_id"], ROOT.to_string());
+        assert_eq!(input["user_id"], USER.to_string());
+        let draft = draft_payload(text);
+        self.draft = Some(draft.clone());
+        request.respond("201 Created", draft).await
+    }
+
+    async fn serve_drafts(&self, request: Request, team: Uuid) -> TestResult {
+        assert!(
+            request
+                .line
+                .starts_with(&format!("GET /api/v4/users/me/teams/{team}/drafts "))
+        );
+        request
+            .respond("200 OK", json!(self.draft.as_slice()))
+            .await
+    }
+}
+
+fn draft_payload(text: &str) -> Value {
+    json!({"channel_id": CHANNEL, "root_id": ROOT, "user_id": USER, "message": text})
+}
+
+async fn context() -> TestResult<(TcpListener, RuntimeContext, mpsc::Receiver<Action>)> {
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let url = Url::parse(&format!("http://{}", listener.local_addr()?))?;
+    let (tx, rx) = mpsc::channel(8);
+    let ctx = RuntimeContext::new(
+        Some(make_api(url)?),
+        ConfigStore::new(),
+        UserConfig::default(),
+        tx,
+    );
+    Ok((listener, ctx, rx))
+}
+
+fn draft_save(subdomain: Subdomain, text: &str) -> Effect {
+    Effect::Post(PostEffect::UpsertDraft(UpsertDraftParams {
+        generation: 0,
+        subdomain,
+        user_id: USER,
+        channel_id: CHANNEL,
+        root_id: Some(ROOT),
+        message: text.to_owned(),
+    }))
+}
+
+fn draft_delete(subdomain: Subdomain) -> Effect {
+    Effect::Post(PostEffect::DeleteDraft(DeleteDraftParams {
+        generation: 0,
+        subdomain,
+        user_id: USER,
+        channel_id: CHANNEL,
+        root_id: Some(ROOT),
+    }))
+}
+
+async fn assert_no_next_request(listener: &TcpListener, message: &str) {
+    assert!(
+        timeout(Duration::from_millis(100), listener.accept())
+            .await
+            .is_err(),
+        "{message}"
+    );
+}
+
+#[tokio::test]
+async fn same_draft_writes_persist_latest_intent() -> TestResult {
+    let subdomain = Subdomain::parse("acme")?;
+    assert_latest_write(draft_save(subdomain.clone(), "new"), Some("new")).await?;
+    assert_latest_write(draft_delete(subdomain), None).await
+}
+
+async fn assert_latest_write(next: Effect, expected: Option<&str>) -> TestResult {
+    let (listener, mut ctx, _rx) = context().await?;
+    let state = AppState::new(ThemePreset::Charm);
+    let mut store = DraftStore::default();
+    let subdomain = Subdomain::parse("acme")?;
+    dispatch_effects(
+        None,
+        &mut ctx,
+        &state,
+        vec![draft_save(subdomain.clone(), "old")],
+    );
+    let old = request(&listener).await?;
+    dispatch_effects(None, &mut ctx, &state, vec![next]);
+    assert_no_next_request(
+        &listener,
+        "later write reached HTTP before the first completed",
+    )
+    .await;
+
+    store.apply(old).await?;
+    let latest = request(&listener).await?;
+    store.apply(latest).await?;
+    let api = ctx.api.as_ref().ok_or("missing client")?;
+    let ((), drafts) = tokio::try_join!(
+        async {
+            let read = request(&listener).await?;
+            store.serve_drafts(read, ACME).await
+        },
+        async {
+            Ok::<_, Box<dyn std::error::Error + Send + Sync>>(
+                api.list_drafts(&subdomain, ACME).await?,
+            )
+        },
+    )?;
+    assert_eq!(drafts.first().map(|draft| draft.message.as_str()), expected);
+    assert_eq!(drafts.len(), usize::from(expected.is_some()));
+    Ok(())
+}
+
+#[tokio::test]
+async fn unrelated_draft_can_write_during_a_held_request() -> TestResult {
+    let (listener, mut ctx, _rx) = context().await?;
+    let state = AppState::new(ThemePreset::Charm);
+    let acme = Subdomain::parse("acme")?;
+    dispatch_effects(
+        None,
+        &mut ctx,
+        &state,
+        vec![draft_save(acme.clone(), "held")],
+    );
+    let first = request(&listener).await?;
+    let Effect::Post(PostEffect::UpsertDraft(mut other)) = draft_save(acme, "unrelated") else {
+        return Err("expected another save".into());
+    };
+    other.root_id = None;
+    dispatch_effects(
+        None,
+        &mut ctx,
+        &state,
+        vec![Effect::Post(PostEffect::UpsertDraft(other))],
+    );
+    let independent = request(&listener).await?;
+    let body: Value = serde_json::from_slice(&independent.body)?;
+    assert_eq!(body["root_id"], "");
+    independent
+        .respond(
+            "201 Created",
+            json!({
+                "channel_id": CHANNEL, "user_id": USER, "message": "unrelated",
+            }),
+        )
+        .await?;
+    first.respond("201 Created", draft_payload("held")).await
+}
+
+#[tokio::test]
+async fn quitting_with_saturated_ui_queue_finishes_latest_write() -> TestResult {
+    let (listener, mut ctx, rx) = context().await?;
+    let mut state = AppState::new(ThemePreset::Charm);
+    let acme = Subdomain::parse("acme")?;
+    dispatch_effects(
+        None,
+        &mut ctx,
+        &state,
+        vec![draft_save(acme.clone(), "held")],
+    );
+    let first = request(&listener).await?;
+    for _ in 0..rx.max_capacity() {
+        ctx.tx.try_send(Action::Tick)?;
+    }
+    dispatch_effects(None, &mut ctx, &state, vec![draft_save(acme, "latest")]);
+    assert_no_next_request(
+        &listener,
+        "a newer save bypassed the held write before exit",
+    )
+    .await;
+    let effects = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)),
+    );
+    dispatch_effects(None, &mut ctx, &state, effects);
+    assert!(state.should_quit);
+    let shutdown = flush_and_drain_drafts(&mut ctx, &mut state, rx);
+    let saved = finish_writes_after_quit(&listener, first, shutdown).await?;
+    assert_eq!(saved, Some(draft_payload("latest")));
+    Ok(())
+}
+
+async fn finish_writes_after_quit(
+    listener: &TcpListener,
+    first: Request,
+    shutdown: impl Future<Output = ()> + Send,
+) -> TestResult<Option<Value>> {
+    tokio::pin!(shutdown);
+    let latest = tokio::select! {
+        biased;
+        () = &mut shutdown => return Err("shutdown finished before the latest write reached HTTP".into()),
+        latest = async {
+            first.respond("401 Unauthorized", json!({})).await?;
+            request(listener).await
+        } => latest?,
+    };
+    assert!(
+        futures_util::poll!(&mut shutdown).is_pending(),
+        "shutdown finished while the latest draft response was still held"
+    );
+
+    let mut drafts = DraftStore::default();
+    drafts.apply(latest).await?;
+    timeout(WAIT, shutdown).await?;
+    Ok(drafts.draft)
+}
+
+fn switch_workspace(ctx: &mut RuntimeContext, state: &mut AppState, name: &str) {
+    state.focus = crate::state::FocusPane::Composer;
+    state.composer.insert_str(format!("/ws {name}"));
+    let generation = state.workspace_generation;
+    let effects = reduce(
+        state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert!(effects.iter().any(|effect| matches!(
+        effect,
+        Effect::Session(SessionEffect::SwitchWorkspace { subdomain, .. })
+            if subdomain.as_str() == name
+    )));
+    assert_eq!(state.workspace_generation, generation);
+    dispatch_effects(None, ctx, state, effects);
+}
+
+fn workspace_servers() -> Value {
+    json!([
+        {"id":ACME, "name":"acme", "display_name":"Acme"},
+        {"id":BETA, "name":"beta", "display_name":"Beta"}
+    ])
+}
+
+fn workspace_metadata(request: &Request) -> TestResult<Value> {
+    let path = request
+        .line
+        .split_whitespace()
+        .nth(1)
+        .ok_or("missing request path")?;
+    if path.starts_with("/api/v4/users/me/servers?") {
+        return Ok(workspace_servers());
+    }
+    if path == "/api/v4/users/me" {
+        return Ok(json!({"id":USER, "user_id":55, "username":"me"}));
+    }
+    if path.ends_with("/channels") {
+        return Ok(json!([{"id":CHANNEL,"type":"O","name":"general","display_name":"General"}]));
+    }
+    if path.ends_with("/channels/categories")
+        || path.contains("/threads?")
+        || path.contains("/posts/flagged?")
+    {
+        return Ok(json!({}));
+    }
+    if path.ends_with("/channels/members")
+        || path.contains("/emoji?")
+        || path == "/api/v4/users/status/ids"
+    {
+        return Ok(json!([]));
+    }
+    Err(format!("unexpected workspace request {path}").into())
+}
+
+async fn serve_workspace(
+    listener: &TcpListener,
+    drafts: Option<(&DraftStore, Uuid)>,
+) -> TestResult {
+    for _ in 0..(9 + usize::from(drafts.is_some())) {
+        let req = request(listener).await?;
+        if req.line.contains("/drafts ") {
+            let (store, team) = drafts.ok_or("workspace read drafts before its write finished")?;
+            store.serve_drafts(req, team).await?;
+        } else {
+            let body = workspace_metadata(&req)?;
+            req.respond("200 OK", body).await?;
+        }
+    }
+    Ok(())
+}
+
+async fn apply_workspace_result(
+    ctx: &mut RuntimeContext,
+    state: &mut AppState,
+    rx: &mut mpsc::Receiver<Action>,
+    expected: &str,
+) -> TestResult {
+    let action = timeout(WAIT, rx.recv())
+        .await?
+        .ok_or("missing workspace result")?;
+    if !matches!(&action, Action::Workspace(WorkspaceAction::SwitchCompleted(outcome)) if outcome.result.is_ok())
+    {
+        return Err(format!("unexpected workspace result {action:?}").into());
+    }
+    let effects = reduce(state, action);
+    assert_eq!(
+        state.active_server().map(|server| server.name.as_str()),
+        Some(expected)
+    );
+    assert!(effects.iter().any(|effect| matches!(
+        effect,
+        Effect::Session(SessionEffect::StartRealtime { subscription, .. })
+            if subscription.subdomain.as_str() == expected
+    )));
+    let local_effects = effects
+        .into_iter()
+        .filter(|effect| {
+            matches!(
+                effect,
+                Effect::Post(PostEffect::UpsertDraft(_) | PostEffect::DeleteDraft(_))
+                    | Effect::Session(SessionEffect::SaveWorkspacePreference(_))
+            )
+        })
+        .collect();
+    dispatch_effects(None, ctx, state, local_effects);
+    assert_eq!(ctx.user_config.workspace.as_deref(), Some(expected));
+    Ok(())
+}
+
+#[tokio::test]
+async fn workspace_snapshot_waits_for_earlier_saves_and_deletions() -> TestResult {
+    let acme = Subdomain::parse("acme")?;
+    check_workspace_reload(draft_save(acme.clone(), "latest"), Some("latest")).await?;
+    check_workspace_reload(draft_delete(acme), None).await
+}
+
+async fn check_workspace_reload(effect: Effect, expected: Option<&str>) -> TestResult {
+    let (listener, mut ctx, mut rx) = context().await?;
+    let config_dir = std::env::temp_dir().join(format!(
+        "kerm-chat-draft-{}-{}",
+        std::process::id(),
+        listener.local_addr()?.port(),
+    ));
+    ctx.store = ConfigStore::in_test_directory(config_dir.clone());
+    let result = reload_during_held_write(&listener, &mut ctx, &mut rx, effect, expected).await;
+    if config_dir.exists() {
+        std::fs::remove_file(config_dir.join("config.toml"))?;
+        std::fs::remove_dir(config_dir)?;
+    }
+    result
+}
+
+async fn reload_during_held_write(
+    listener: &TcpListener,
+    ctx: &mut RuntimeContext,
+    rx: &mut mpsc::Receiver<Action>,
+    effect: Effect,
+    expected: Option<&str>,
+) -> TestResult {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.servers = serde_json::from_value(workspace_servers())?;
+    state.load_status = LoadStatus::Ready;
+    let mut store = DraftStore {
+        draft: Some(draft_payload("old")),
+    };
+    dispatch_effects(None, ctx, &state, vec![effect]);
+    let held = request(listener).await?;
+    return_to_origin(listener, ctx, &mut state, rx).await?;
+    serve_workspace(listener, None).await?;
+    assert_no_next_request(listener, "workspace read drafts before its write finished").await;
+    store.apply(held).await?;
+    let read = request(listener).await?;
+    store.serve_drafts(read, ACME).await?;
+    apply_workspace_result(ctx, &mut state, rx, "acme").await?;
+    assert_eq!(state.draft_message(CHANNEL, Some(ROOT)), expected);
+    Ok(())
+}
+
+async fn return_to_origin(
+    listener: &TcpListener,
+    ctx: &mut RuntimeContext,
+    state: &mut AppState,
+    rx: &mut mpsc::Receiver<Action>,
+) -> TestResult {
+    switch_workspace(ctx, state, "beta");
+    serve_workspace(listener, Some((&DraftStore::default(), BETA))).await?;
+    apply_workspace_result(ctx, state, rx, "beta").await?;
+    switch_workspace(ctx, state, "acme");
+    Ok(())
+}
