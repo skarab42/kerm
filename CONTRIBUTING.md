@@ -22,17 +22,18 @@ Nix users can run `nix develop` for a preconfigured dev shell.
 
 ## Workflow & Conventions
 
-1. **Branch from `main`** using a short descriptive name (`feat/<topic>`, `fix/<topic>`, `refactor/<topic>`, `docs/<topic>`).
-2. **Use [Conventional Commits](https://www.conventionalcommits.org/)** in your PR title (PRs are squash-merged into `main`, and `release-plz` generates `CHANGELOG.md` and `v0.1.x` releases from those titles):
+1. **Coordinate first (pre-1.0):** before opening a PR, comment on the issue and wait to be assigned (or aligned on scope) so rapid pre-1.0 refactors do not collide. Uncoordinated PRs or PRs that do not follow [AGENTS.md](AGENTS.md) may be closed without review.
+2. **Branch from `main`** using a short descriptive name (`feat/<topic>`, `fix/<topic>`, `refactor/<topic>`, `docs/<topic>`).
+3. **Use [Conventional Commits](https://www.conventionalcommits.org/)** in your PR title and do not edit `CHANGELOG.md` by hand (PRs are squash-merged into `main`, and `release-plz` manages `CHANGELOG.md` and `v0.1.x` releases automatically from those titles):
    - `feat(chat): ...`, `fix(meet): ...`, `refactor(tui): ...`, `perf(meet): ...`, `docs: ...`, `chore(ci): ...`
-3. **Run all verification gates locally before pushing:**
+4. **Run all verification gates locally before pushing:**
    ```powershell
    prek run --all-files
    cargo test --workspace --locked
    cargo deny check
    ```
-4. **Keep docs synchronized:** update and prune affected sections in `README.md` or `docs/` in the same PR.
-5. **Never commit secrets:** never paste or commit `KERM_API_TOKEN`, `KERM_*_API_TOKEN`, `IK_API_TOKEN`, or `.env.agent`.
+5. **Keep docs synchronized:** update and prune affected sections in `README.md` or `docs/` in the same PR.
+6. **Never commit secrets:** never paste or commit `KERM_API_TOKEN`, `KERM_*_API_TOKEN`, `IK_API_TOKEN`, or `.env.agent`.
 
 ## Releases (Maintainers)
 
