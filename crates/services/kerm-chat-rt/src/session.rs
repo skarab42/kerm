@@ -177,6 +177,7 @@ async fn run_single_connection(
     cmd_rx: &mut mpsc::Receiver<RealtimeCommand>,
     backoff: &mut ReconnectBackoff,
 ) -> Result<(), RealtimeError> {
+    kerm_core::ensure_rustls_provider();
     let url = build_pusher_url(session.config.ws_url_override.as_ref())?;
     let Some(mut ws) = connect_bounded(&url, session.config.handshake_timeout, session.tx).await?
     else {

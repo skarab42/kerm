@@ -117,7 +117,7 @@ impl ServerCertVerifier for AcceptAnyCert {
 }
 
 fn test_client_config() -> Result<Arc<ClientConfig>, Box<dyn std::error::Error>> {
-    let provider = kerm_meet_rt::default_crypto_provider();
+    let provider = kerm_core::default_crypto_provider();
     let verifier = Arc::new(AcceptAnyCert(provider.clone()));
     let cfg = ClientConfig::builder_with_provider(Arc::new(provider))
         .with_safe_default_protocol_versions()?
@@ -131,7 +131,7 @@ fn test_server_config() -> Result<Arc<ServerConfig>, Box<dyn std::error::Error>>
     let cert = CertificateDer::from_pem_slice(TEST_CERT_PEM.as_bytes())?;
     let key = PrivateKeyDer::from_pem_slice(TEST_KEY_PEM.as_bytes())?;
     let mut cfg =
-        ServerConfig::builder_with_provider(Arc::new(kerm_meet_rt::default_crypto_provider()))
+        ServerConfig::builder_with_provider(Arc::new(kerm_core::default_crypto_provider()))
             .with_safe_default_protocol_versions()?
             .with_no_client_auth()
             .with_single_cert(vec![cert], key)?;

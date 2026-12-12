@@ -1,4 +1,4 @@
-//! Canonical `rustls` `CryptoProvider` policy for `kerm-meet` crates.
+//! Canonical `rustls` `CryptoProvider` policy for the `kerm` workspace.
 
 /// Returns the workspace-standard `rustls` `CryptoProvider` (`ring`).
 #[must_use]
