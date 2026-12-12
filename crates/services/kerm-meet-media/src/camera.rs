@@ -1,6 +1,9 @@
 //! Cross-platform webcam discovery and capture pipeline (`nokhwa`) with graceful headless fallback.
 
+mod discovery;
 mod pixel;
+#[cfg(test)]
+mod tests;
 
 use std::{
     sync::{
@@ -15,15 +18,19 @@ use fast_image_resize::Resizer;
 use nokhwa::{
     Camera,
     utils::{
-        ApiBackend, CameraFormat, CameraInfo, FrameFormat, RequestedFormat, RequestedFormatType,
-        Resolution,
+        ApiBackend, CameraFormat, FrameFormat, RequestedFormat, RequestedFormatType, Resolution,
     },
 };
 use tokio::sync::mpsc;
 use tracing::{debug, info, warn};
 
 pub use self::pixel::downscale_rgba_even;
-use self::pixel::{decode_buffer_to_rgba, downscale_rgba_even_with};
+use self::{
+    discovery::{
+        CameraCandidate, format_camera_entries, open_first_working_camera, order_camera_candidates,
+    },
+    pixel::{decode_buffer_to_rgba, downscale_rgba_even_with},
+};
 use crate::{
     types::{CameraDeviceInfo, CameraDeviceStatus},
     video::DEFAULT_VIDEO_FPS,
@@ -63,11 +70,11 @@ impl std::fmt::Debug for RawVideoFrame {
 #[must_use]
 pub fn list_camera_devices() -> Vec<CameraDeviceInfo> {
     match nokhwa::query(ApiBackend::Auto) {
-        Ok(infos) => infos
+        Ok(infos) => format_camera_entries(infos)
             .into_iter()
             .enumerate()
-            .map(|(idx, info)| CameraDeviceInfo {
-                name: info.human_name(),
+            .map(|(idx, candidate)| CameraDeviceInfo {
+                name: candidate.display_name,
                 is_default: idx == 0,
             })
             .collect(),
@@ -114,25 +121,22 @@ impl CameraPipeline {
             }
         };
 
-        let selected = select_camera_info(&infos, preferred_name);
-        let cam_name = selected.human_name();
-        let index = selected.index().clone();
+        let candidates = order_camera_candidates(format_camera_entries(infos), preferred_name);
 
         // Validate opening the camera synchronously so callers get immediate status feedback,
         // then move the capture loop onto a dedicated OS thread.
-        let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel::<Result<(), String>>(1);
+        let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel::<Result<String, String>>(1);
         let stop_bg = Arc::clone(&stop);
-        let name_bg = cam_name.clone();
         let spawned = thread::Builder::new()
             .name("kerm-meet-camera".to_owned())
-            .spawn(move || run_capture_thread(&index, &name_bg, &stop_bg, &ready_tx, &tx));
+            .spawn(move || run_capture_thread(&candidates, &stop_bg, &ready_tx, &tx));
 
         let Ok(handle) = spawned else {
             return Self::unavailable("failed to spawn camera thread".to_owned(), stop, rx);
         };
 
         match ready_rx.recv_timeout(Duration::from_secs(3)) {
-            Ok(Ok(())) => {
+            Ok(Ok(cam_name)) => {
                 info!(camera = %cam_name, "local webcam capture started");
                 Self {
                     status: CameraDeviceStatus::Active { name: cam_name },
@@ -209,15 +213,6 @@ impl Drop for CameraPipeline {
     }
 }
 
-fn select_camera_info<'a>(infos: &'a [CameraInfo], preferred: Option<&str>) -> &'a CameraInfo {
-    if let Some(name) = preferred
-        && let Some(found) = infos.iter().find(|c| c.human_name() == name)
-    {
-        return found;
-    }
-    &infos[0]
-}
-
 fn open_nokhwa_camera(index: &nokhwa::utils::CameraIndex) -> Result<Camera, String> {
     let preferred_fmt = RequestedFormat::new::<nokhwa::pixel_format::RgbFormat>(
         RequestedFormatType::Closest(CameraFormat::new(
@@ -240,22 +235,26 @@ fn open_nokhwa_camera(index: &nokhwa::utils::CameraIndex) -> Result<Camera, Stri
 }
 
 fn run_capture_thread(
-    index: &nokhwa::utils::CameraIndex,
-    cam_name: &str,
+    candidates: &[CameraCandidate],
     stop: &AtomicBool,
-    ready_tx: &std::sync::mpsc::SyncSender<Result<(), String>>,
+    ready_tx: &std::sync::mpsc::SyncSender<Result<String, String>>,
     frame_tx: &mpsc::Sender<RawVideoFrame>,
 ) {
-    let mut cam = match open_nokhwa_camera(index) {
-        Ok(cam) => {
-            if ready_tx.send(Ok(())).is_err() {
+    let (cam_name, mut cam) = match open_first_working_camera(candidates, stop, open_nokhwa_camera)
+    {
+        Ok((name, cam)) => {
+            if ready_tx.send(Ok(name.clone())).is_err() {
                 debug!("camera open caller dropped before ready signal");
                 return;
             }
-            cam
+            (name, cam)
         }
         Err(reason) => {
-            warn!(camera = %cam_name, error = %reason, "failed to start webcam");
+            warn!(
+                candidates = candidates.len(),
+                error = %reason,
+                "failed to start webcam"
+            );
             if ready_tx.send(Err(reason)).is_err() {
                 debug!("camera open caller dropped before error signal");
             }
