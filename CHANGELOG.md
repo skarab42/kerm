@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.5](https://github.com/skarab42/kerm/compare/v0.1.4...v0.1.5) - 2026-12-13
+
+### Added
+
+- *(theme)* load custom user .toml themes from <config_dir>/kerm/themes/ ([#140](https://github.com/skarab42/kerm/pull/140))
+- *(keymap)* offload keymap I/O to spawn_blocking and render dynamic picker footers ([#138](https://github.com/skarab42/kerm/pull/138))
+- *(keymap)* configurable keybindings, presets (default/vim/vscode), and /keymap command ([#137](https://github.com/skarab42/kerm/pull/137))
+- *(chat)* new DM creation, user search, and /msg picker ([#134](https://github.com/skarab42/kerm/pull/134))
+- *(chat)* inline @mention and :emoji: autocomplete in composer ([#133](https://github.com/skarab42/kerm/pull/133))
+- *(meet)* terminal & OS notifications, focus tracking, and shared /notify modal ([#132](https://github.com/skarab42/kerm/pull/132))
+- *(chat)* terminal & OS notifications, focus tracking, and focus-aware read receipts ([#130](https://github.com/skarab42/kerm/pull/130))
+
 ## [0.1.4](https://github.com/skarab42/kerm/compare/v0.1.3...v0.1.4) - 2026-12-13
 
 ### Fixed
