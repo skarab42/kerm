@@ -329,6 +329,7 @@ impl super::AppState {
         if matches!(previous, Overlay::DmPicker(_)) {
             self.next_dm_search_request_id();
         }
+        self.keymap.reset_pending();
         self.sync_composer_focus();
         previous
     }

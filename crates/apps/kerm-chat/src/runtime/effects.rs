@@ -165,7 +165,8 @@ fn dispatch_preference_or_notify_effect(
             bell,
         } => dispatch_notification(ctx.notify_caps, &title, &body, desktop, bell),
         SessionEffect::SetWindowTitle(title) => apply_window_title(&title),
-        SessionEffect::ConnectWithToken { .. }
+        SessionEffect::Redraw
+        | SessionEffect::ConnectWithToken { .. }
         | SessionEffect::StartRealtime { .. }
         | SessionEffect::StopRealtime
         | SessionEffect::WatchChannel { .. }

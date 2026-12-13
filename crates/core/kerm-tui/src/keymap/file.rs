@@ -10,7 +10,7 @@ use std::{
 use serde::Deserialize;
 use tracing::warn;
 
-use super::{CommonComposerAction, CommonGlobalAction, CommonNavAction};
+use super::{CommonComposerAction, CommonGlobalAction, CommonModalAction, CommonNavAction};
 
 /// Concise starter template written by [`ensure_keymap_file`] when `keymap.toml` does not exist.
 const STARTER_KEYMAP_TEMPLATE: &str = "\
@@ -168,6 +168,12 @@ impl KeymapFile {
     #[must_use]
     pub fn common_composer_overrides(&self) -> BTreeMap<CommonComposerAction, Vec<String>> {
         self.typed_section_overrides("common", "composer", CommonComposerAction::parse_name)
+    }
+
+    /// Returns typed overrides from `[common.modal]`.
+    #[must_use]
+    pub fn common_modal_overrides(&self) -> BTreeMap<CommonModalAction, Vec<String>> {
+        self.typed_section_overrides("common", "modal", CommonModalAction::parse_name)
     }
 }
 

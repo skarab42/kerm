@@ -1,9 +1,12 @@
 //! Top-level keyboard dispatch and room controls routing driven by [`crate::keymap::MeetKeymap`].
 
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::KeyEvent;
 use kerm_meet_media::{AudioDeviceStatus, VoiceCommand};
 use kerm_meet_rt::MeetCommand;
-use kerm_tui::{CommonGlobalAction, ComposerContext, ComposerStyle, DispatchOutcome};
+use kerm_tui::{
+    CommonGlobalAction, CommonNavAction, ComposerContext, ComposerStyle, DispatchOutcome,
+    is_bare_printable_char,
+};
 use rust_i18n::t;
 
 use super::{Effect, composer, leave_room, lobby, overlays, video};
@@ -14,16 +17,19 @@ use crate::{
 
 pub(super) fn handle_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     let common_outcome = state.keymap.common.global.dispatch(key);
-    if matches!(
-        common_outcome,
-        DispatchOutcome::Matched(CommonGlobalAction::Quit)
-    ) {
-        state.should_quit = true;
-        return vec![Effect::DisconnectSession];
+    match common_outcome {
+        DispatchOutcome::Matched(CommonGlobalAction::Quit) => {
+            state.should_quit = true;
+            return vec![Effect::DisconnectSession];
+        }
+        DispatchOutcome::Matched(CommonGlobalAction::Redraw) => {
+            return vec![Effect::Redraw];
+        }
+        _ => {}
     }
 
     if state.overlay != Overlay::None {
-        return overlays::handle_overlay_key(state, key);
+        return overlays::handle_overlay_key(state, key, &common_outcome);
     }
 
     if state.screen == Screen::Room && active_room_is_pending(state) {
@@ -43,7 +49,9 @@ pub(super) fn handle_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
 fn active_room_is_pending(state: &AppState) -> bool {
     match state.room_focus {
         RoomFocus::Controls => state.keymap.controls.is_pending(),
-        RoomFocus::Chat => state.keymap.composer.is_pending(),
+        RoomFocus::Chat => {
+            state.keymap.composer.is_pending() || state.keymap.common.nav.is_pending()
+        }
     }
 }
 
@@ -65,23 +73,24 @@ fn handle_lobby_dispatch(
 ) -> Vec<Effect> {
     match common_outcome {
         DispatchOutcome::Matched(CommonGlobalAction::Dismiss) => {
+            state.keymap.reset_pending();
             state.clear_banner();
             Vec::new()
         }
         DispatchOutcome::Matched(CommonGlobalAction::FocusNext) => {
+            state.keymap.reset_pending();
             lobby::cycle_lobby_field(state, false);
             Vec::new()
         }
         DispatchOutcome::Matched(CommonGlobalAction::FocusPrev) => {
+            state.keymap.reset_pending();
             lobby::cycle_lobby_field(state, true);
             Vec::new()
         }
         DispatchOutcome::Pending(_) => Vec::new(),
-        DispatchOutcome::Unmatched | DispatchOutcome::Matched(CommonGlobalAction::Quit) => {
-            if let Some(effects) = dispatch_meet_global(state, key) {
-                return effects;
-            }
-            lobby::handle_lobby_key(state, key)
+        DispatchOutcome::Unmatched
+        | DispatchOutcome::Matched(CommonGlobalAction::Quit | CommonGlobalAction::Redraw) => {
+            dispatch_meet_global(state, key).unwrap_or_else(|| lobby::handle_lobby_key(state, key))
         }
     }
 }
@@ -107,11 +116,10 @@ fn handle_room_dispatch(
             Vec::new()
         }
         DispatchOutcome::Pending(_) => Vec::new(),
-        DispatchOutcome::Unmatched | DispatchOutcome::Matched(CommonGlobalAction::Quit) => {
-            if let Some(effects) = dispatch_meet_global(state, key) {
-                return effects;
-            }
-            dispatch_active_room_pane(state, key)
+        DispatchOutcome::Unmatched
+        | DispatchOutcome::Matched(CommonGlobalAction::Quit | CommonGlobalAction::Redraw) => {
+            dispatch_meet_global(state, key)
+                .unwrap_or_else(|| dispatch_active_room_pane(state, key))
         }
     }
 }
@@ -144,13 +152,19 @@ fn dispatch_active_room_pane(state: &mut AppState, key: KeyEvent) -> Vec<Effect>
     match state.room_focus {
         RoomFocus::Controls => handle_room_controls_key(state, key),
         RoomFocus::Chat => {
-            if key.code == KeyCode::PageUp {
-                state.scroll_chat_up(5);
-                return Vec::new();
-            }
-            if key.code == KeyCode::PageDown {
-                state.scroll_chat_down(5);
-                return Vec::new();
+            if state.keymap.common.nav.is_pending() || !is_bare_printable_char(key) {
+                match state.keymap.common.nav.dispatch(key) {
+                    DispatchOutcome::Matched(CommonNavAction::PageUp) => {
+                        state.scroll_chat_up(5);
+                        return Vec::new();
+                    }
+                    DispatchOutcome::Matched(CommonNavAction::PageDown) => {
+                        state.scroll_chat_down(5);
+                        return Vec::new();
+                    }
+                    DispatchOutcome::Pending(_) => return Vec::new(),
+                    _ => {}
+                }
             }
             composer::handle_room_chat_key(state, key)
         }

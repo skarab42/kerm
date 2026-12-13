@@ -2,13 +2,13 @@
 
 use crossterm::event::KeyEvent;
 use kerm_chat_api::models::{channel::Channel, user::User};
-use kerm_tui::{ListPickerAction, handle_filterable_picker_key, wrap_index};
+use kerm_tui::{handle_filterable_picker_key, wrap_index};
 use rust_i18n::t;
 use uuid::Uuid;
 
 use super::{
     CreateDirectChannelParams, DmAction, DraftClearPolicy, Effect, PostEffect, QueryEffect,
-    SearchUsersParams, workspace::open_channel_by_id,
+    SearchUsersParams, overlays::apply_filterable_picker_outcome, workspace::open_channel_by_id,
 };
 use crate::state::{AppState, DmPickerState, FocusPane, Overlay};
 
@@ -93,19 +93,14 @@ pub(super) fn handle_dm_picker_key(state: &mut AppState, key: KeyEvent) -> Vec<E
     let Overlay::DmPicker(picker) = &mut state.overlay else {
         return Vec::new();
     };
-    match handle_filterable_picker_key(&mut picker.query, key) {
-        ListPickerAction::Cancel => {
-            state.dismiss_overlay();
-            Vec::new()
-        }
-        ListPickerAction::Confirm => confirm_dm_picker(state),
-        ListPickerAction::Move(delta) => {
-            move_dm_picker_selection(state, delta);
-            Vec::new()
-        }
-        ListPickerAction::QueryChanged => handle_dm_query_changed(state),
-        ListPickerAction::Unhandled => Vec::new(),
-    }
+    let action = handle_filterable_picker_key(&mut state.keymap.common, &mut picker.query, key);
+    apply_filterable_picker_outcome(
+        state,
+        action,
+        confirm_dm_picker,
+        move_dm_picker_selection,
+        handle_dm_query_changed,
+    )
 }
 
 fn handle_dm_query_changed(state: &mut AppState) -> Vec<Effect> {

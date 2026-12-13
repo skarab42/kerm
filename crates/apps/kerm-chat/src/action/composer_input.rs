@@ -1,7 +1,7 @@
 //! Composer keyboard handling: slash completion, history navigation, editing, and typing.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use kerm_tui::{ComposerContext, ComposerStyle, DispatchOutcome};
+use crossterm::event::KeyEvent;
+use kerm_tui::{ComposerContext, ComposerStyle, DispatchOutcome, is_bare_printable_char};
 use uuid::Uuid;
 
 use super::{
@@ -129,9 +129,7 @@ fn maybe_emit_typing(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
         .first()
         .is_some_and(|line| line.trim_start().starts_with('/'));
     if !is_command
-        && matches!(key.code, KeyCode::Char(ch) if !ch.is_control())
-        && !key.modifiers.contains(KeyModifiers::CONTROL)
-        && !key.modifiers.contains(KeyModifiers::ALT)
+        && is_bare_printable_char(key)
         && let (Some(channel_id), Some(me)) = (state.active_channel_id, state.me.as_ref())
     {
         let user_id = me.id;

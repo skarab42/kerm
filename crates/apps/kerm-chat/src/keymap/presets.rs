@@ -7,7 +7,9 @@ use kerm_tui::{
     keymap::{common_composer_defaults, common_nav_defaults},
 };
 
-use super::{ChatComposerAction, ChatGlobalAction, ChatMessagesAction, ChatSidebarAction};
+use super::{
+    ChatComposerAction, ChatGlobalAction, ChatMessagesAction, ChatModalAction, ChatSidebarAction,
+};
 
 pub(super) const fn chat_global_defaults(
     preset: KeymapPreset,
@@ -61,7 +63,7 @@ pub(super) fn build_sidebar_defaults(preset: KeymapPreset) -> Keymap<ChatSidebar
 }
 
 const MESSAGES_SHARED: &[(ChatMessagesAction, &[&str])] = &[
-    (ChatMessagesAction::OpenThread, &["Enter", "t"]),
+    (ChatMessagesAction::OpenThread, &["t"]),
     (ChatMessagesAction::React, &["r"]),
     (ChatMessagesAction::Bookmark, &["b"]),
     (ChatMessagesAction::PreviewMedia, &["v"]),
@@ -108,6 +110,14 @@ pub(super) fn build_composer_defaults(preset: KeymapPreset) -> Keymap<ChatCompos
         (ChatComposerAction::PasteAttachment, &["Ctrl+V"]),
     ]);
     Keymap::from_defaults(&entries)
+}
+
+pub(super) const fn chat_modals_defaults() -> &'static [(ChatModalAction, &'static [&'static str])]
+{
+    &[
+        (ChatModalAction::ClearCustomStatus, &["x", "Delete"]),
+        (ChatModalAction::UnsavePost, &["Ctrl+D"]),
+    ]
 }
 
 fn inherit_defaults<S: Copy, D>(
@@ -159,7 +169,8 @@ pub(super) const fn nav_to_messages(action: CommonNavAction) -> Option<ChatMessa
         CommonNavAction::HalfPageDown => Some(ChatMessagesAction::HalfPageDown),
         CommonNavAction::JumpTop => Some(ChatMessagesAction::JumpTop),
         CommonNavAction::JumpBottom => Some(ChatMessagesAction::JumpBottom),
-        CommonNavAction::Confirm | CommonNavAction::Cancel => None,
+        CommonNavAction::Confirm => Some(ChatMessagesAction::Confirm),
+        CommonNavAction::Cancel => None,
     }
 }
 

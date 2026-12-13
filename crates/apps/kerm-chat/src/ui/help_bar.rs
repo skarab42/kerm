@@ -149,7 +149,9 @@ fn messages_idle_help_entries(km: &ChatKeymap) -> Vec<(String, String)> {
     );
     push_key(
         &mut items,
-        km.messages.primary_key(ChatMessagesAction::OpenThread),
+        km.messages
+            .primary_key(ChatMessagesAction::Confirm)
+            .or_else(|| km.messages.primary_key(ChatMessagesAction::OpenThread)),
         "help.thread",
     );
     push_key(
@@ -175,7 +177,7 @@ fn thread_idle_help_entries(km: &ChatKeymap) -> Vec<(String, String)> {
     );
     push_key(
         &mut items,
-        km.messages.primary_key(ChatMessagesAction::OpenThread),
+        km.messages.primary_key(ChatMessagesAction::Confirm),
         "help.reply",
     );
     push_key(

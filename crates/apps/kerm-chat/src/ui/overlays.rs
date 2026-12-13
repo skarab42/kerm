@@ -193,8 +193,10 @@ fn help_keybinding_rows(km: &ChatKeymap) -> Vec<(String, String)> {
     push_help_group(
         &mut rows,
         &[
-            km.messages
-                .formatted_keys(ChatMessagesAction::OpenThread, "/"),
+            join_slash(&[
+                km.messages.primary_key(ChatMessagesAction::Confirm),
+                km.messages.primary_key(ChatMessagesAction::OpenThread),
+            ]),
             join_slash(&[
                 km.messages.primary_key(ChatMessagesAction::Edit),
                 km.messages.primary_key(ChatMessagesAction::Delete),

@@ -13,7 +13,8 @@ use std::str::FromStr;
 pub use file::{KeySpec, KeymapFile, ensure_keymap_file, open_file_in_os, open_target_in_os};
 pub use format::{format_key_input, format_key_inputs, format_key_seq};
 pub use preset::{
-    KeymapPreset, common_composer_defaults, common_global_defaults, common_nav_defaults,
+    KeymapPreset, common_composer_defaults, common_global_defaults, common_modal_defaults,
+    common_nav_defaults,
 };
 pub use table::{DispatchOutcome, Keymap, parse_key_seq};
 
@@ -56,6 +57,8 @@ pub enum CommonGlobalAction {
     FocusPrev,
     /// Dismiss the active modal, overlay, or transient UI state.
     Dismiss,
+    /// Clear and fully repaint the terminal screen.
+    Redraw,
 }
 
 impl_action_names!(
@@ -65,6 +68,7 @@ impl_action_names!(
         (FocusNext, "focus_next"),
         (FocusPrev, "focus_prev"),
         (Dismiss, "dismiss"),
+        (Redraw, "redraw"),
     ]
 );
 
@@ -141,6 +145,29 @@ impl_action_names!(
     ]
 );
 
+/// Shared modal control actions (`[common.modal]`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum CommonModalAction {
+    /// Toggle a checkbox, radio option, or boolean control.
+    Toggle,
+    /// Send a test notification from the `/notify` settings modal.
+    TestNotification,
+    /// Confirm a yes/no modal dialog.
+    ConfirmYes,
+    /// Decline or cancel a yes/no modal dialog.
+    ConfirmNo,
+}
+
+impl_action_names!(
+    CommonModalAction,
+    [
+        (Toggle, "toggle"),
+        (TestNotification, "test_notification"),
+        (ConfirmYes, "confirm_yes"),
+        (ConfirmNo, "confirm_no"),
+    ]
+);
+
 fn lookup_action_name<A: Copy + Eq>(table: &[(A, &'static str)], target: A) -> &'static str {
     table
         .iter()
@@ -155,7 +182,7 @@ fn parse_action_name<A: Copy>(table: &[(A, &'static str)], raw: &str) -> Option<
         .find_map(|&(action, name)| (name == needle).then_some(action))
 }
 
-/// Resolved shared keymaps (`global`, `nav`, `composer`) for a [`KeymapPreset`] + [`KeymapFile`].
+/// Resolved shared keymaps (`global`, `nav`, `composer`, `modal`) for a [`KeymapPreset`] + [`KeymapFile`].
 #[derive(Debug, Clone)]
 pub struct CommonKeymap {
     /// Active built-in keybinding preset.
@@ -166,6 +193,8 @@ pub struct CommonKeymap {
     pub nav: Keymap<CommonNavAction>,
     /// Resolved `[common.composer]` bindings.
     pub composer: Keymap<CommonComposerAction>,
+    /// Resolved `[common.modal]` bindings.
+    pub modal: Keymap<CommonModalAction>,
 }
 
 impl Default for CommonKeymap {
@@ -193,11 +222,15 @@ impl CommonKeymap {
         let mut composer = Keymap::from_defaults(common_composer_defaults(preset));
         composer.apply_overrides(&file.common_composer_overrides());
 
+        let mut modal = Keymap::from_defaults(common_modal_defaults(preset));
+        modal.apply_overrides(&file.common_modal_overrides());
+
         Self {
             preset,
             global,
             nav,
             composer,
+            modal,
         }
     }
 
@@ -206,5 +239,6 @@ impl CommonKeymap {
         self.global.reset_pending();
         self.nav.reset_pending();
         self.composer.reset_pending();
+        self.modal.reset_pending();
     }
 }

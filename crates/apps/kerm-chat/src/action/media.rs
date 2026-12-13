@@ -1,6 +1,7 @@
 //! Message media actions: preview (`v`), open attachment/link (`o`), and save (`s`).
 
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::KeyEvent;
+use kerm_tui::{CommonNavAction, DispatchOutcome};
 use rust_i18n::t;
 
 use super::{DownloadAttachmentParams, Effect, MediaEffect};
@@ -9,6 +10,7 @@ use crate::{
         extract_embed_thumbnail, extract_post_url, first_post_file, format_byte_size,
         is_image_file, is_text_file,
     },
+    keymap::ChatMessagesAction,
     state::{AppState, MediaPreviewContent, MediaPreviewState, Overlay, PreviewSource},
 };
 
@@ -92,30 +94,53 @@ fn open_embed_preview(
 
 /// Handles keyboard input inside the centered media preview modal (`v`).
 pub(super) fn handle_media_preview_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    match key.code {
-        KeyCode::Esc | KeyCode::Char('q' | 'v') => {
+    match state.keymap.common.nav.dispatch(key) {
+        DispatchOutcome::Matched(CommonNavAction::Cancel) => {
+            state.dismiss_overlay();
+            return Vec::new();
+        }
+        DispatchOutcome::Matched(nav) => {
+            apply_media_preview_nav(state, nav);
+            return Vec::new();
+        }
+        DispatchOutcome::Pending(_) => return Vec::new(),
+        DispatchOutcome::Unmatched => {}
+    }
+    match state.keymap.messages.dispatch(key) {
+        DispatchOutcome::Matched(ChatMessagesAction::PreviewMedia) => {
             state.dismiss_overlay();
             Vec::new()
         }
-        KeyCode::Up | KeyCode::Char('k') => {
-            scroll_media_preview(state, -1);
-            Vec::new()
+        DispatchOutcome::Matched(ChatMessagesAction::OpenMedia) => {
+            trigger_preview_open(state, true)
         }
-        KeyCode::Down | KeyCode::Char('j') => {
-            scroll_media_preview(state, 1);
-            Vec::new()
+        DispatchOutcome::Matched(ChatMessagesAction::SaveMedia) => {
+            trigger_preview_open(state, false)
         }
-        KeyCode::PageUp => {
-            scroll_media_preview(state, -10);
-            Vec::new()
-        }
-        KeyCode::PageDown => {
-            scroll_media_preview(state, 10);
-            Vec::new()
-        }
-        KeyCode::Char('o') => trigger_preview_open(state, true),
-        KeyCode::Char('s') => trigger_preview_open(state, false),
         _ => Vec::new(),
+    }
+}
+
+fn apply_media_preview_nav(state: &mut AppState, nav: CommonNavAction) {
+    match nav {
+        CommonNavAction::MoveUp => scroll_media_preview(state, -1),
+        CommonNavAction::MoveDown => scroll_media_preview(state, 1),
+        CommonNavAction::PageUp => scroll_media_preview(state, -10),
+        CommonNavAction::PageDown => scroll_media_preview(state, 10),
+        CommonNavAction::HalfPageUp => scroll_media_preview(state, -5),
+        CommonNavAction::HalfPageDown => scroll_media_preview(state, 5),
+        CommonNavAction::JumpTop => set_media_preview_scroll(state, 0),
+        CommonNavAction::JumpBottom => set_media_preview_scroll(state, u16::MAX),
+        _ => {}
+    }
+}
+
+fn set_media_preview_scroll(state: &mut AppState, target: u16) {
+    let max_scroll = state.layout.get().overlay_max_scroll;
+    if let Overlay::MediaPreview(preview) = &mut state.overlay
+        && let MediaPreviewContent::Text { scroll, .. } = &mut preview.content
+    {
+        *scroll = target.min(max_scroll);
     }
 }
 

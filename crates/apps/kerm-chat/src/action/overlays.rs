@@ -1,8 +1,11 @@
 //! Keyboard handlers for modal overlays (Help, Delete Confirm, Workspace/Status/Theme pickers).
 
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::KeyEvent;
 use kerm_chat_api::models::user::PresenceState;
-use kerm_tui::{ListPickerAction, handle_list_picker_key, wrap_index};
+use kerm_tui::{
+    CommonGlobalAction, CommonModalAction, CommonNavAction, DispatchOutcome, ListPickerAction,
+    handle_list_picker_key, wrap_index,
+};
 
 pub(super) use super::switcher::{confirm_switcher_selection, move_switcher_selection};
 use super::{
@@ -10,28 +13,107 @@ use super::{
     dm::handle_dm_picker_key,
     media::handle_media_preview_key,
     notify::handle_notify_settings_key,
-    reactions::handle_reaction_picker_key,
+    reactions::{confirm_reaction_picker, move_reaction_picker},
     search::handle_search_modal_key,
     status_cmd::{
         apply_keymap_preset, apply_theme_preset, emit_clear_custom_status, emit_status_update,
     },
-    switcher::handle_switcher_key,
     workspace::switch_to_workspace,
 };
-use crate::state::{AppState, Overlay};
+use crate::{
+    keymap::ChatModalAction,
+    state::{AppState, Overlay},
+};
 
-pub(super) fn handle_overlay_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+type PickerConfirmFn = fn(&mut AppState) -> Vec<Effect>;
+type PickerMoveFn = fn(&mut AppState, isize);
+
+/// Dispatches a filterable list picker action (`Cancel`, `Confirm`, `Move`, `QueryChanged`)
+/// for modals backed by a `(query, selected)` pair.
+pub(super) fn apply_filterable_picker_outcome(
+    state: &mut AppState,
+    action: ListPickerAction,
+    confirm: PickerConfirmFn,
+    move_sel: PickerMoveFn,
+    on_query_changed: PickerConfirmFn,
+) -> Vec<Effect> {
+    match action {
+        ListPickerAction::Cancel => {
+            state.dismiss_overlay();
+            Vec::new()
+        }
+        ListPickerAction::Confirm => confirm(state),
+        ListPickerAction::Move(delta) => {
+            move_sel(state, delta);
+            Vec::new()
+        }
+        ListPickerAction::QueryChanged => on_query_changed(state),
+        ListPickerAction::Unhandled => Vec::new(),
+    }
+}
+
+/// Dispatches keyboard input for a filterable modal (`QuickSwitcher` / `ReactionPicker`) whose
+/// query change simply resets `selected = 0`.
+fn handle_simple_filterable_picker_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    let (query, selected, confirm, move_sel): (_, _, PickerConfirmFn, PickerMoveFn) =
+        match &mut state.overlay {
+            Overlay::QuickSwitcher(sw) => (
+                &mut sw.query,
+                &mut sw.selected,
+                confirm_switcher_selection,
+                move_switcher_selection,
+            ),
+            Overlay::ReactionPicker(rp) => (
+                &mut rp.query,
+                &mut rp.selected,
+                confirm_reaction_picker,
+                move_reaction_picker,
+            ),
+            _ => return Vec::new(),
+        };
+    let action = kerm_tui::handle_filterable_picker_key(&mut state.keymap.common, query, key);
+    if action == ListPickerAction::QueryChanged {
+        *selected = 0;
+        return Vec::new();
+    }
+    apply_filterable_picker_outcome(state, action, confirm, move_sel, |_| Vec::new())
+}
+
+pub(super) fn handle_overlay_key(
+    state: &mut AppState,
+    key: KeyEvent,
+    common_outcome: &DispatchOutcome<CommonGlobalAction>,
+) -> Vec<Effect> {
+    match common_outcome {
+        DispatchOutcome::Pending(_) => return Vec::new(),
+        DispatchOutcome::Matched(CommonGlobalAction::Dismiss) => {
+            if state.keymap.pending_prefix().is_some() {
+                state.keymap.reset_pending();
+            } else {
+                state.dismiss_overlay();
+            }
+            return Vec::new();
+        }
+        DispatchOutcome::Unmatched
+        | DispatchOutcome::Matched(
+            CommonGlobalAction::FocusNext
+            | CommonGlobalAction::FocusPrev
+            | CommonGlobalAction::Quit
+            | CommonGlobalAction::Redraw,
+        ) => {}
+    }
     match state.overlay {
         Overlay::Help => handle_help_modal_key(state, key),
-        Overlay::QuickSwitcher(_) => handle_switcher_key(state, key),
-        Overlay::ThemePicker(_) => handle_theme_picker_key(state, key),
-        Overlay::KeymapPicker(_) => handle_keymap_picker_key(state, key),
-        Overlay::StatusPicker(_) => handle_status_picker_key(state, key),
-        Overlay::WorkspacePicker(_) => handle_workspace_picker_key(state, key),
+        Overlay::QuickSwitcher(_) | Overlay::ReactionPicker(_) => {
+            handle_simple_filterable_picker_key(state, key)
+        }
+        Overlay::ThemePicker(_) => handle_theme_picker_key(state, key, common_outcome),
+        Overlay::KeymapPicker(_) => handle_keymap_picker_key(state, key, common_outcome),
+        Overlay::StatusPicker(_) => handle_status_picker_key(state, key, common_outcome),
+        Overlay::WorkspacePicker(_) => handle_workspace_picker_key(state, key, common_outcome),
         Overlay::DeleteConfirm(_) => handle_delete_confirm_key(state, key),
-        Overlay::ReactionPicker(_) => handle_reaction_picker_key(state, key),
         Overlay::MediaPreview(_) => handle_media_preview_key(state, key),
-        Overlay::Search(_) => handle_search_modal_key(state, key),
+        Overlay::Search(_) => handle_search_modal_key(state, key, common_outcome),
         Overlay::NotifySettings(_) => handle_notify_settings_key(state, key),
         Overlay::DmPicker(_) => handle_dm_picker_key(state, key),
         Overlay::None => Vec::new(),
@@ -58,13 +140,24 @@ fn handle_help_modal_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
 }
 
 fn handle_delete_confirm_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    match key.code {
-        KeyCode::Enter | KeyCode::Char('y' | 'Y') => confirm_delete_post(state),
-        KeyCode::Esc | KeyCode::Char('n' | 'N' | 'q') => {
+    match state.keymap.common.nav.dispatch(key) {
+        DispatchOutcome::Matched(CommonNavAction::Confirm) => return confirm_delete_post(state),
+        DispatchOutcome::Matched(CommonNavAction::Cancel) => {
+            state.dismiss_overlay();
+            return Vec::new();
+        }
+        DispatchOutcome::Pending(_) => return Vec::new(),
+        _ => {}
+    }
+    match state.keymap.common.modal.dispatch(key) {
+        DispatchOutcome::Matched(CommonModalAction::ConfirmYes) => confirm_delete_post(state),
+        DispatchOutcome::Matched(CommonModalAction::ConfirmNo) => {
             state.dismiss_overlay();
             Vec::new()
         }
-        _ => Vec::new(),
+        DispatchOutcome::Pending(_) | DispatchOutcome::Unmatched | DispatchOutcome::Matched(_) => {
+            Vec::new()
+        }
     }
 }
 
@@ -83,8 +176,12 @@ pub(super) fn confirm_delete_post(state: &mut AppState) -> Vec<Effect> {
     })]
 }
 
-fn handle_workspace_picker_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    match handle_list_picker_key(&mut state.keymap.common.nav, key) {
+fn handle_workspace_picker_key(
+    state: &mut AppState,
+    key: KeyEvent,
+    common_outcome: &DispatchOutcome<CommonGlobalAction>,
+) -> Vec<Effect> {
+    match handle_list_picker_key(&mut state.keymap.common.nav, common_outcome, key) {
         ListPickerAction::Cancel => {
             state.dismiss_overlay();
             Vec::new()
@@ -119,13 +216,22 @@ pub(super) fn confirm_workspace_picker(state: &mut AppState) -> Vec<Effect> {
     switch_to_workspace(state, subdomain, &display_name)
 }
 
-fn handle_status_picker_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if matches!(key.code, KeyCode::Char('x') | KeyCode::Delete) && state.my_custom_status.is_some()
-    {
-        state.dismiss_overlay();
-        return emit_clear_custom_status(state);
+fn handle_status_picker_key(
+    state: &mut AppState,
+    key: KeyEvent,
+    common_outcome: &DispatchOutcome<CommonGlobalAction>,
+) -> Vec<Effect> {
+    if state.my_custom_status.is_some() {
+        match state.keymap.modals.dispatch(key) {
+            DispatchOutcome::Matched(ChatModalAction::ClearCustomStatus) => {
+                state.dismiss_overlay();
+                return emit_clear_custom_status(state);
+            }
+            DispatchOutcome::Pending(_) => return Vec::new(),
+            DispatchOutcome::Unmatched | DispatchOutcome::Matched(_) => {}
+        }
     }
-    match handle_list_picker_key(&mut state.keymap.common.nav, key) {
+    match handle_list_picker_key(&mut state.keymap.common.nav, common_outcome, key) {
         ListPickerAction::Cancel => {
             state.dismiss_overlay();
             Vec::new()
@@ -157,11 +263,15 @@ pub(super) fn confirm_status_picker(state: &mut AppState) -> Vec<Effect> {
     emit_status_update(state, status)
 }
 
-fn handle_theme_picker_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+fn handle_theme_picker_key(
+    state: &mut AppState,
+    key: KeyEvent,
+    common_outcome: &DispatchOutcome<CommonGlobalAction>,
+) -> Vec<Effect> {
     let Overlay::ThemePicker(picker) = &mut state.overlay else {
         return Vec::new();
     };
-    match picker.handle_key(&mut state.keymap.common.nav, key) {
+    match picker.handle_key(&mut state.keymap.common.nav, common_outcome, key) {
         kerm_tui::ThemePickerOutcome::Preview(preset) => {
             state.apply_theme(preset);
             Vec::new()
@@ -175,11 +285,15 @@ fn handle_theme_picker_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     }
 }
 
-fn handle_keymap_picker_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+fn handle_keymap_picker_key(
+    state: &mut AppState,
+    key: KeyEvent,
+    common_outcome: &DispatchOutcome<CommonGlobalAction>,
+) -> Vec<Effect> {
     let Overlay::KeymapPicker(picker) = &mut state.overlay else {
         return Vec::new();
     };
-    match picker.handle_key(&mut state.keymap.common.nav, key) {
+    match picker.handle_key(&mut state.keymap.common.nav, common_outcome, key) {
         kerm_tui::KeymapPickerOutcome::Moved(_) | kerm_tui::KeymapPickerOutcome::Unhandled => {
             Vec::new()
         }

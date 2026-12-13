@@ -299,3 +299,153 @@ fn reducer_routes_vim_gg_chord_esc_cancel_and_renders_pending_and_dynamic_help()
     let help_frame = render_to_string(&state, 80, 24);
     assert!(help_frame.contains("Space / v / h") && help_frame.contains("/keymap"));
 }
+
+#[test]
+fn normalized_redraw_and_lobby_actions_respect_keymap_overrides() {
+    let mut state = AppState::new(
+        ThemePreset::default(),
+        "Alice".to_owned(),
+        vec!["alpha".to_owned(), "beta".to_owned()],
+    );
+    assert_eq!(
+        reduce(&mut state, Action::Key(key(KeyCode::F(5)))),
+        vec![Effect::Redraw]
+    );
+    assert_eq!(
+        reduce(&mut state, Action::Key(ctrl('l'))),
+        vec![Effect::Redraw]
+    );
+
+    state.reload_keymap_file(KeymapFile::parse_toml(
+        "[common.global]\nredraw = \"F6\"\n[meet.lobby]\nrandom_room = \"Ctrl+R\"\n",
+    ));
+    assert_eq!(
+        reduce(&mut state, Action::Key(key(KeyCode::F(5)))),
+        Vec::new()
+    );
+    assert_eq!(
+        reduce(&mut state, Action::Key(key(KeyCode::F(6)))),
+        vec![Effect::Redraw]
+    );
+
+    let _ = reduce(&mut state, Action::Key(ctrl('n')));
+    assert_eq!(state.room_input, "");
+    let _ = reduce(&mut state, Action::Key(ctrl('r')));
+    assert!(state.room_input.starts_with("kerm-"));
+}
+
+#[test]
+fn common_global_multi_key_chord_dispatches_once_in_theme_and_audio_pickers() {
+    let mut state = connected_room_state();
+    state.reload_keymap_file(KeymapFile::parse_toml(
+        "[common.global]\nfocus_next = [\"g n\", \"g g\"]\n",
+    ));
+
+    // ThemePicker: `g` once stays pending without moving; second key completes `g g` and `g n`.
+    state.open_theme_picker();
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('g'))));
+    assert_eq!(state.keymap.pending_prefix().as_deref(), Some("g"));
+    assert!(matches!(state.overlay, Overlay::ThemePicker(p) if p.selected == 0));
+
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('g'))));
+    assert_eq!(state.keymap.pending_prefix(), None);
+    assert!(matches!(state.overlay, Overlay::ThemePicker(p) if p.selected == 1));
+
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('g'))));
+    assert_eq!(state.keymap.pending_prefix().as_deref(), Some("g"));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('n'))));
+    assert_eq!(state.keymap.pending_prefix(), None);
+    assert!(matches!(state.overlay, Overlay::ThemePicker(p) if p.selected == 2));
+
+    // AudioPicker: `g` once stays pending without switching section; `n` / `g` toggles section.
+    state.overlay = Overlay::AudioPicker(crate::state::AudioPickerState {
+        devices: kerm_meet_media::AudioDevices::default(),
+        section: crate::state::AudioPickerSection::Input,
+        input_selected: 0,
+        output_selected: 0,
+    });
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('g'))));
+    assert_eq!(state.keymap.pending_prefix().as_deref(), Some("g"));
+    assert!(matches!(
+        &state.overlay,
+        Overlay::AudioPicker(p) if p.section == crate::state::AudioPickerSection::Input
+    ));
+
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('n'))));
+    assert_eq!(state.keymap.pending_prefix(), None);
+    assert!(matches!(
+        &state.overlay,
+        Overlay::AudioPicker(p) if p.section == crate::state::AudioPickerSection::Output
+    ));
+
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('g'))));
+    assert_eq!(state.keymap.pending_prefix().as_deref(), Some("g"));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('g'))));
+    assert_eq!(state.keymap.pending_prefix(), None);
+    assert!(matches!(
+        &state.overlay,
+        Overlay::AudioPicker(p) if p.section == crate::state::AudioPickerSection::Input
+    ));
+}
+
+#[test]
+fn custom_common_global_dismiss_closes_overlays_and_reverts_theme_preview() {
+    let mut state = connected_room_state();
+    state.reload_keymap_file(KeymapFile::parse_toml(
+        "[common.global]\ndismiss = \"Ctrl+G\"\n",
+    ));
+
+    state.overlay = Overlay::Help { scroll: 0 };
+    let _ = reduce(&mut state, Action::Key(ctrl('g')));
+    assert_eq!(state.overlay, Overlay::None);
+
+    state.overlay = Overlay::NotifySettings(kerm_tui::NotifySettingsState::open(0));
+    let _ = reduce(&mut state, Action::Key(ctrl('g')));
+    assert_eq!(state.overlay, Overlay::None);
+
+    // ThemePicker: move selection to preview a different theme, then Ctrl+G closes & reverts.
+    let original_theme = state.theme_preset;
+    state.open_theme_picker();
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Down)));
+    assert_ne!(state.theme_preset, original_theme);
+    let _ = reduce(&mut state, Action::Key(ctrl('g')));
+    assert_eq!(state.overlay, Overlay::None);
+    assert_eq!(state.theme_preset, original_theme);
+}
+
+#[test]
+fn lobby_random_room_chord_holds_pending_without_typing_and_triggers_on_second_key() {
+    let mut state = AppState::new(ThemePreset::default(), "Alice".to_owned(), Vec::new());
+    state.reload_keymap_file(KeymapFile::parse_toml(
+        "[meet.lobby]\nrandom_room = \"Ctrl+X r\"\n",
+    ));
+
+    // First key of chord (`Ctrl+X`): holds pending without mutating room_input.
+    let effects = reduce(&mut state, Action::Key(ctrl('x')));
+    assert_eq!(effects, Vec::new());
+    assert_eq!(state.keymap.pending_prefix().as_deref(), Some("Ctrl+X"));
+    assert_eq!(state.room_input, "");
+
+    // Second key (`r`): completes RandomRoom without inserting `'r'` as literal text.
+    let effects = reduce(&mut state, Action::Key(key(KeyCode::Char('r'))));
+    assert_eq!(effects, Vec::new());
+    assert_eq!(state.keymap.pending_prefix(), None);
+    assert!(state.room_input.starts_with("kerm-"));
+}
+
+#[test]
+fn lobby_dismiss_clears_pending_lobby_chord_so_next_key_types_literally() {
+    let mut state = AppState::new(ThemePreset::default(), "Alice".to_owned(), Vec::new());
+    state.reload_keymap_file(KeymapFile::parse_toml(
+        "[meet.lobby]\nrandom_room = \"Ctrl+X r\"\n",
+    ));
+
+    let _ = reduce(&mut state, Action::Key(ctrl('x')));
+    assert_eq!(state.keymap.pending_prefix().as_deref(), Some("Ctrl+X"));
+
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Esc)));
+    assert_eq!(state.keymap.pending_prefix(), None);
+
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('r'))));
+    assert_eq!(state.room_input, "r");
+}

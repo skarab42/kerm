@@ -56,7 +56,7 @@ pub use components::{
     },
     list::{
         ListPickerAction, PickerPreset, PresetPickerState, handle_filterable_picker_key,
-        handle_list_picker_key, hit_list_row, list_window, wrap_index,
+        handle_list_picker_key, hit_list_row, is_bare_printable_char, list_window, wrap_index,
     },
     modal::{
         ModalFrame, ModalFrameSpec, centered_rect, render_modal_frame,
@@ -92,9 +92,10 @@ pub use i18n::{
     FALLBACK_LOCALE, SUPPORTED_LOCALES, detect_locale, extract_toml_keys, normalize_locale,
 };
 pub use keymap::{
-    CommonComposerAction, CommonGlobalAction, CommonKeymap, CommonNavAction, DispatchOutcome,
-    KeySpec, Keymap, KeymapFile, KeymapPreset, ensure_keymap_file, format_key_input,
-    format_key_inputs, format_key_seq, open_file_in_os, open_target_in_os, parse_key_seq,
+    CommonComposerAction, CommonGlobalAction, CommonKeymap, CommonModalAction, CommonNavAction,
+    DispatchOutcome, KeySpec, Keymap, KeymapFile, KeymapPreset, ensure_keymap_file,
+    format_key_input, format_key_inputs, format_key_seq, open_file_in_os, open_target_in_os,
+    parse_key_seq,
 };
 pub use notify::{
     BEL, NotifyCapabilities, NotifyTerminalHint, NotifyTransport, apply_window_title,

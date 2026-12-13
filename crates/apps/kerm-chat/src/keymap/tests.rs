@@ -405,3 +405,222 @@ fn renders_keymap_picker_help_modal_and_pending_indicator_at_80x24()
     );
     Ok(())
 }
+
+#[test]
+fn normalized_redraw_and_modal_actions_respect_keymap_overrides() {
+    let mut state = AppState::new(ThemePreset::default());
+    let effects = reduce(&mut state, Action::Key(key(KeyCode::F(5))));
+    assert_eq!(effects, vec![Effect::Session(SessionEffect::Redraw)]);
+
+    let effects = reduce(&mut state, Action::Key(ctrl('l')));
+    assert_eq!(effects, vec![Effect::Session(SessionEffect::Redraw)]);
+
+    state.reload_keymap(KeymapFile::parse_toml(
+        "[common.global]\nredraw = \"F6\"\n\
+         [common.modal]\nconfirm_no = \"x\"\n\
+         [chat.modals]\nclear_custom_status = \"c\"\nunsave_post = \"Ctrl+X\"\n",
+    ));
+    assert_eq!(
+        reduce(&mut state, Action::Key(key(KeyCode::F(5)))),
+        Vec::new()
+    );
+    assert_eq!(
+        reduce(&mut state, Action::Key(key(KeyCode::F(6)))),
+        vec![Effect::Session(SessionEffect::Redraw)]
+    );
+
+    state.open_overlay(Overlay::DeleteConfirm(crate::state::DeleteConfirmState {
+        post_id: Uuid::from_u128(1),
+        channel_id: Uuid::from_u128(2),
+        preview: "hi".to_owned(),
+    }));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('n'))));
+    assert!(matches!(state.overlay, Overlay::DeleteConfirm(_)));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('x'))));
+    assert_eq!(state.overlay, Overlay::None);
+}
+
+#[test]
+fn common_global_multi_key_chord_dispatches_once_in_theme_picker_and_search() {
+    let mut state = AppState::new(ThemePreset::default());
+    state.reload_keymap(KeymapFile::parse_toml(
+        "[common.global]\nfocus_next = [\"g n\", \"g g\"]\n",
+    ));
+
+    // ThemePicker: pressing `g` once stays pending and does not move; second key completes.
+    state.open_overlay(Overlay::ThemePicker(kerm_tui::ThemePickerState::open(
+        ThemePreset::default(),
+    )));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('g'))));
+    assert_eq!(state.keymap.pending_prefix().as_deref(), Some("g"));
+    assert!(matches!(state.overlay, Overlay::ThemePicker(p) if p.selected == 0));
+
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('g'))));
+    assert_eq!(state.keymap.pending_prefix(), None);
+    assert!(matches!(state.overlay, Overlay::ThemePicker(p) if p.selected == 1));
+
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('g'))));
+    assert_eq!(state.keymap.pending_prefix().as_deref(), Some("g"));
+    assert!(matches!(state.overlay, Overlay::ThemePicker(p) if p.selected == 1));
+
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('n'))));
+    assert_eq!(state.keymap.pending_prefix(), None);
+    assert!(matches!(state.overlay, Overlay::ThemePicker(p) if p.selected == 2));
+
+    // Search modal: `g` stays pending without typing into input; `n` switches tab.
+    state.dismiss_overlay();
+    let _ = reduce(&mut state, Action::Key(ctrl('f')));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('g'))));
+    assert_eq!(state.keymap.pending_prefix().as_deref(), Some("g"));
+    assert!(matches!(
+        &state.overlay,
+        Overlay::Search(m) if m.tab == crate::state::SearchTab::Search && m.query().is_empty()
+    ));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('n'))));
+    assert_eq!(state.keymap.pending_prefix(), None);
+    assert!(matches!(
+        &state.overlay,
+        Overlay::Search(m) if m.tab == crate::state::SearchTab::Saved && m.query().is_empty()
+    ));
+}
+
+#[test]
+fn common_global_multi_key_chord_dispatches_once_in_onboarding() {
+    let mut onboarding = AppState::onboarding(ThemePreset::default(), ".env".to_owned(), None);
+    onboarding.reload_keymap(KeymapFile::parse_toml(
+        "[common.global]\nfocus_next = [\"g n\", \"g g\"]\n",
+    ));
+    let initial_save = match &onboarding.screen {
+        crate::state::Screen::Onboarding(o) => o.save_token,
+        crate::state::Screen::Chat => unreachable!("expected onboarding screen"),
+    };
+    let _ = reduce(&mut onboarding, Action::Key(key(KeyCode::Char('g'))));
+    assert_eq!(onboarding.keymap.pending_prefix().as_deref(), Some("g"));
+    assert!(matches!(
+        &onboarding.screen,
+        crate::state::Screen::Onboarding(o) if o.save_token == initial_save && o.token_input.is_empty()
+    ));
+    let _ = reduce(&mut onboarding, Action::Key(key(KeyCode::Char('g'))));
+    assert_eq!(onboarding.keymap.pending_prefix(), None);
+    assert!(matches!(
+        &onboarding.screen,
+        crate::state::Screen::Onboarding(o) if o.save_token != initial_save && o.token_input.is_empty()
+    ));
+}
+
+#[test]
+fn custom_common_global_dismiss_closes_all_overlays_and_reverts_theme_preview() {
+    let mut state = AppState::new(ThemePreset::default());
+    state.reload_keymap(KeymapFile::parse_toml(
+        "[common.global]\ndismiss = \"Ctrl+G\"\n",
+    ));
+
+    let overlays = [
+        Overlay::Help,
+        Overlay::QuickSwitcher(crate::state::QuickSwitcherState::default()),
+        Overlay::DeleteConfirm(crate::state::DeleteConfirmState {
+            post_id: Uuid::from_u128(1),
+            channel_id: Uuid::from_u128(2),
+            preview: "bye".to_owned(),
+        }),
+        Overlay::MediaPreview(Box::new(crate::state::MediaPreviewState {
+            request_id: 1,
+            title: "pic.png".to_owned(),
+            subtitle: String::new(),
+            content: crate::state::MediaPreviewContent::Loading,
+            open_file: None,
+            open_url: None,
+        })),
+        Overlay::NotifySettings(crate::state::NotifySettingsState::open(0)),
+        Overlay::DmPicker(Box::new(crate::state::DmPickerState {
+            query: String::new(),
+            selected: 0,
+            loading: false,
+            request_id: 1,
+            results: Vec::new(),
+            pending_message: None,
+        })),
+        Overlay::ReactionPicker(crate::state::ReactionPickerState {
+            post_id: Uuid::from_u128(3),
+            query: String::new(),
+            selected: 0,
+        }),
+    ];
+    for overlay in overlays {
+        state.open_overlay(overlay);
+        assert_ne!(state.overlay, Overlay::None);
+        let _ = reduce(&mut state, Action::Key(ctrl('g')));
+        assert_eq!(state.overlay, Overlay::None);
+    }
+
+    // ThemePicker: move to preview a different theme, then Ctrl+G closes & reverts preview.
+    let original_theme = state.theme_preset;
+    state.open_overlay(Overlay::ThemePicker(kerm_tui::ThemePickerState::open(
+        original_theme,
+    )));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Down)));
+    assert_ne!(state.theme_preset, original_theme);
+    let _ = reduce(&mut state, Action::Key(ctrl('g')));
+    assert_eq!(state.overlay, Overlay::None);
+    assert_eq!(state.theme_preset, original_theme);
+}
+
+#[test]
+fn search_modal_unsave_post_chord_holds_pending_without_typing_and_triggers_on_second_key() {
+    let mut state = AppState::new(ThemePreset::default());
+    state.reload_keymap(KeymapFile::parse_toml(
+        "[chat.modals]\nunsave_post = \"Ctrl+X d\"\n",
+    ));
+    state.me = Some(
+        serde_json::from_value(json!({
+            "id": Uuid::from_u128(99),
+            "user_id": 42,
+            "username": "alice",
+            "email": "alice@acme.test",
+        }))
+        .unwrap_or_else(|err| unreachable!("valid CurrentUser fixture: {err}")),
+    );
+    state.servers = vec![
+        serde_json::from_value(json!({
+            "id": Uuid::from_u128(1),
+            "name": "acme",
+            "display_name": "Acme",
+            "team_id": Uuid::from_u128(2),
+        }))
+        .unwrap_or_else(|err| unreachable!("valid Server fixture: {err}")),
+    ];
+    let ch_id = Uuid::from_u128(10);
+    let post = make_post(20, ch_id, "saved note", 1_000);
+    state.flagged_post_ids.insert(post.id);
+
+    let mut modal = crate::state::SearchModalState::open_saved(&state.theme);
+    modal.saved_loaded = true;
+    modal.saved_posts = vec![post.clone()];
+    state.open_overlay(Overlay::Search(Box::new(modal)));
+
+    // First key of chord (`Ctrl+X`): holds pending without typing or emitting effects.
+    let effects = reduce(&mut state, Action::Key(ctrl('x')));
+    assert_eq!(effects, Vec::new());
+    assert_eq!(state.keymap.pending_prefix().as_deref(), Some("Ctrl+X"));
+    assert!(state.flagged_post_ids.contains(&post.id));
+    assert!(matches!(&state.overlay, Overlay::Search(m) if m.query().is_empty()));
+
+    // Pressing `Esc` while chord is pending cancels the chord without closing Search.
+    let effects = reduce(&mut state, Action::Key(key(KeyCode::Esc)));
+    assert_eq!(effects, Vec::new());
+    assert_eq!(state.keymap.pending_prefix(), None);
+    assert!(matches!(&state.overlay, Overlay::Search(_)));
+
+    // Re-enter chord (`Ctrl+X` then `d`): completes UnsavePost without typing `d`.
+    let _ = reduce(&mut state, Action::Key(ctrl('x')));
+    assert_eq!(state.keymap.pending_prefix().as_deref(), Some("Ctrl+X"));
+    let effects = reduce(&mut state, Action::Key(key(KeyCode::Char('d'))));
+    assert_eq!(state.keymap.pending_prefix(), None);
+    assert!(matches!(&state.overlay, Overlay::Search(m) if m.query().is_empty()));
+    assert!(!state.flagged_post_ids.contains(&post.id));
+    assert!(effects.iter().any(|e| matches!(
+        e,
+        Effect::Post(crate::action::PostEffect::SetPostFlagged(p))
+            if p.post_id == post.id && !p.flagged
+    )));
+}

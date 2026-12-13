@@ -61,6 +61,7 @@ async fn dispatch_one_effect(ctx: &mut RuntimeContext, effect: Effect) {
             bell,
         } => dispatch_notification(ctx.notify_caps, &title, &body, desktop, bell),
         Effect::SetWindowTitle(title) => apply_window_title(&title),
+        Effect::Redraw => {}
         other => dispatch_config_effect(ctx, other),
     }
 }

@@ -1,6 +1,6 @@
 //! Keyboard input handling for `FocusPane::ThreadMessages`.
 
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::KeyEvent;
 use kerm_tui::DispatchOutcome;
 
 use super::maybe_prefetch_older_thread_posts;
@@ -69,7 +69,7 @@ pub(in crate::action) fn handle_thread_messages_key(
             state.scroll_thread_to_bottom();
             Vec::new()
         }
-        ChatMessagesAction::OpenThread if key.code == KeyCode::Enter => {
+        ChatMessagesAction::Confirm => {
             state.focus = FocusPane::ThreadComposer;
             state.sync_composer_focus();
             Vec::new()

@@ -105,20 +105,23 @@ fn handle_pane_paste(state: &mut AppState, text: &str) {
 
 pub(super) fn handle_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     let common_outcome = state.keymap.common.global.dispatch(key);
-    if matches!(
-        common_outcome,
-        DispatchOutcome::Matched(CommonGlobalAction::Quit)
-    ) {
-        state.should_quit = true;
-        return flush_active_drafts(state);
+    match common_outcome {
+        DispatchOutcome::Matched(CommonGlobalAction::Quit) => {
+            state.should_quit = true;
+            return flush_active_drafts(state);
+        }
+        DispatchOutcome::Matched(CommonGlobalAction::Redraw) => {
+            return vec![Effect::Session(SessionEffect::Redraw)];
+        }
+        _ => {}
     }
 
     if matches!(state.screen, Screen::Onboarding(_)) {
-        return handle_onboarding_key(state, key);
+        return handle_onboarding_key(state, key, &common_outcome);
     }
 
     if state.overlay != Overlay::None {
-        return handle_overlay_key(state, key);
+        return handle_overlay_key(state, key, &common_outcome);
     }
 
     if active_pane_is_pending(state) {
@@ -134,7 +137,8 @@ pub(super) fn handle_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
         DispatchOutcome::Matched(CommonGlobalAction::FocusNext) => handle_focus_cycle(state, false),
         DispatchOutcome::Matched(CommonGlobalAction::FocusPrev) => handle_focus_cycle(state, true),
         DispatchOutcome::Pending(_) => Vec::new(),
-        DispatchOutcome::Unmatched | DispatchOutcome::Matched(CommonGlobalAction::Quit) => {
+        DispatchOutcome::Unmatched
+        | DispatchOutcome::Matched(CommonGlobalAction::Quit | CommonGlobalAction::Redraw) => {
             if let Some(effects) = dispatch_chat_global(state, key) {
                 return effects;
             }
@@ -147,7 +151,10 @@ fn active_pane_is_pending(state: &AppState) -> bool {
     match state.focus {
         FocusPane::Sidebar => state.keymap.sidebar.is_pending(),
         FocusPane::Messages | FocusPane::ThreadMessages => state.keymap.messages.is_pending(),
-        FocusPane::Composer | FocusPane::ThreadComposer => state.keymap.composer.is_pending(),
+        FocusPane::Composer => state.keymap.composer.is_pending(),
+        FocusPane::ThreadComposer => {
+            state.keymap.composer.is_pending() || state.keymap.common.nav.is_pending()
+        }
     }
 }
 

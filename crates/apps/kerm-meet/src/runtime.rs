@@ -180,6 +180,12 @@ async fn apply_loop_event(
                 })
                 .map(|ev| terminal_event_to_loop(ev, state))
             });
+            if effects
+                .iter()
+                .any(|e| matches!(e, crate::action::Effect::Redraw))
+            {
+                *force_full_repaint = true;
+            }
             dispatch_effects(ctx, effects).await;
             *needs_redraw = true;
             pending

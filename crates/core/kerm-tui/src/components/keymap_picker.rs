@@ -192,20 +192,23 @@ mod tests {
         assert_eq!(picker.selected, 0);
         assert_eq!(picker.current_selection(), KeymapPreset::Default);
 
-        let mut nav = CommonKeymap::from_preset(KeymapPreset::Vim).nav;
+        let mut common = CommonKeymap::from_preset(KeymapPreset::Vim);
+        let j = KeyEvent::new(KeyCode::Char('j'), KeyModifiers::NONE);
+        let j_global = common.global.dispatch(j);
         assert_eq!(
-            picker.handle_key(
-                &mut nav,
-                KeyEvent::new(KeyCode::Char('j'), KeyModifiers::NONE)
-            ),
+            picker.handle_key(&mut common.nav, &j_global, j),
             KeymapPickerOutcome::Moved(KeymapPreset::Vim)
         );
+        let enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
+        let enter_global = common.global.dispatch(enter);
         assert_eq!(
-            picker.handle_key(&mut nav, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+            picker.handle_key(&mut common.nav, &enter_global, enter),
             KeymapPickerOutcome::Apply(KeymapPreset::Vim)
         );
+        let esc = KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE);
+        let esc_global = common.global.dispatch(esc);
         assert_eq!(
-            picker.handle_key(&mut nav, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+            picker.handle_key(&mut common.nav, &esc_global, esc),
             KeymapPickerOutcome::Cancel(KeymapPreset::Default)
         );
     }

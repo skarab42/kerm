@@ -49,7 +49,9 @@ pub(super) fn handle_messages_key(state: &mut AppState, key: KeyEvent) -> Vec<Ef
             maybe_prefetch_older_posts(state)
         }
         ChatMessagesAction::JumpBottom => jump_to_live_bottom(state),
-        ChatMessagesAction::OpenThread => open_selected_post_thread(state),
+        ChatMessagesAction::Confirm | ChatMessagesAction::OpenThread => {
+            open_selected_post_thread(state)
+        }
         ChatMessagesAction::SearchLocal => open_search_modal(state, None),
         other => handle_messages_post_action(state, other),
     }

@@ -233,7 +233,7 @@ pub(super) fn handle_notify_settings_key(
     mut modal: NotifySettingsState,
     key: KeyEvent,
 ) -> Vec<Effect> {
-    match kerm_tui::handle_notify_settings_key(&mut modal, key) {
+    match kerm_tui::handle_notify_settings_key(&mut state.keymap.common, &mut modal, key) {
         NotifySettingsOutcome::Close => Vec::new(),
         NotifySettingsOutcome::Activate(idx) => {
             state.overlay = Overlay::NotifySettings(modal);

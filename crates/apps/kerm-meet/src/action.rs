@@ -118,6 +118,8 @@ pub(crate) enum Effect {
     },
     /// Update the terminal window/tab title (`OSC 0`); empty string resets it.
     SetWindowTitle(String),
+    /// Clear and force a full terminal repaint on the next frame.
+    Redraw,
 }
 
 /// Pure TEA reducer: updates `state` and returns declarative [`Effect`]s.

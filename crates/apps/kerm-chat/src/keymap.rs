@@ -10,7 +10,7 @@ use kerm_tui::{CommonKeymap, Keymap, KeymapFile, KeymapPreset};
 
 use self::presets::{
     build_composer_defaults, build_messages_defaults, build_sidebar_defaults, chat_global_defaults,
-    common_to_chat_composer, map_overrides, nav_to_messages, nav_to_sidebar,
+    chat_modals_defaults, common_to_chat_composer, map_overrides, nav_to_messages, nav_to_sidebar,
 };
 
 macro_rules! impl_chat_action_names {
@@ -128,7 +128,9 @@ pub(crate) enum ChatMessagesAction {
     JumpTop,
     /// Jump to the latest message at the bottom of the stream.
     JumpBottom,
-    /// Open the thread for the selected message (or focus/close in thread pane).
+    /// Open the thread for the selected message, or focus the thread composer when inside a thread.
+    Confirm,
+    /// Toggle (open or close) the thread pane for the selected message.
     OpenThread,
     /// Jump to the referenced permalink target on the selected message.
     JumpPermalink,
@@ -165,6 +167,7 @@ impl_chat_action_names!(
         (HalfPageDown, "half_page_down"),
         (JumpTop, "jump_top"),
         (JumpBottom, "jump_bottom"),
+        (Confirm, "confirm"),
         (OpenThread, "open_thread"),
         (JumpPermalink, "jump_permalink"),
         (Edit, "edit"),
@@ -211,6 +214,23 @@ impl_chat_action_names!(
     ]
 );
 
+/// Chat-specific modal actions (`[chat.modals]`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) enum ChatModalAction {
+    /// Clear the active custom status inside the status picker modal.
+    ClearCustomStatus,
+    /// Unsave (unbookmark) the highlighted post on the Search modal's Saved tab.
+    UnsavePost,
+}
+
+impl_chat_action_names!(
+    ChatModalAction,
+    [
+        (ClearCustomStatus, "clear_custom_status"),
+        (UnsavePost, "unsave_post"),
+    ]
+);
+
 /// Resolved keybinding tables for `kerm-chat` across all 3 cascade layers:
 /// 1. Built-in [`KeymapPreset`] (`default`, `vim`, `vscode`)
 /// 2. Shared `[common.*]` overrides from `keymap.toml`
@@ -223,6 +243,7 @@ pub(crate) struct ChatKeymap {
     pub(crate) sidebar: Keymap<ChatSidebarAction>,
     pub(crate) messages: Keymap<ChatMessagesAction>,
     pub(crate) composer: Keymap<ChatComposerAction>,
+    pub(crate) modals: Keymap<ChatModalAction>,
 }
 
 impl Default for ChatKeymap {
@@ -278,6 +299,13 @@ impl ChatKeymap {
             ChatComposerAction::parse_name,
         ));
 
+        let mut modals = Keymap::from_defaults(chat_modals_defaults());
+        modals.apply_overrides(&file.typed_section_overrides(
+            "chat",
+            "modals",
+            ChatModalAction::parse_name,
+        ));
+
         Self {
             preset,
             common,
@@ -285,6 +313,7 @@ impl ChatKeymap {
             sidebar,
             messages,
             composer,
+            modals,
         }
     }
 
@@ -295,18 +324,23 @@ impl ChatKeymap {
             .pending_prefix()
             .or_else(|| self.sidebar.pending_prefix())
             .or_else(|| self.composer.pending_prefix())
+            .or_else(|| self.modals.pending_prefix())
             .or_else(|| self.global.pending_prefix())
             .or_else(|| self.common.nav.pending_prefix())
             .or_else(|| self.common.global.pending_prefix())
             .or_else(|| self.common.composer.pending_prefix())
+            .or_else(|| self.common.modal.pending_prefix())
     }
 
     /// Clears any in-progress multi-key chord state across all chat and common keymaps.
     pub(crate) fn reset_pending(&mut self) {
-        self.common.reset_pending();
-        self.global.reset_pending();
-        self.sidebar.reset_pending();
-        self.messages.reset_pending();
-        self.composer.reset_pending();
+        if self.pending_prefix().is_some() {
+            self.common.reset_pending();
+            self.global.reset_pending();
+            self.sidebar.reset_pending();
+            self.messages.reset_pending();
+            self.composer.reset_pending();
+            self.modals.reset_pending();
+        }
     }
 }

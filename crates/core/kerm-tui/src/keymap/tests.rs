@@ -3,9 +3,9 @@ use std::{collections::BTreeMap, str::FromStr};
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyEventState, KeyModifiers};
 
 use super::{
-    CommonComposerAction, CommonGlobalAction, CommonKeymap, CommonNavAction, DispatchOutcome,
-    Keymap, KeymapFile, KeymapPreset, ensure_keymap_file, format_key_seq, open_target_in_os,
-    parse_key_seq,
+    CommonComposerAction, CommonGlobalAction, CommonKeymap, CommonModalAction, CommonNavAction,
+    DispatchOutcome, Keymap, KeymapFile, KeymapPreset, ensure_keymap_file, format_key_seq,
+    open_target_in_os, parse_key_seq,
 };
 
 const fn key(code: KeyCode) -> KeyEvent {
@@ -41,6 +41,7 @@ fn semantic_actions_roundtrip_as_str_and_from_str() {
         CommonGlobalAction::FocusNext,
         CommonGlobalAction::FocusPrev,
         CommonGlobalAction::Dismiss,
+        CommonGlobalAction::Redraw,
     ] {
         assert_eq!(CommonGlobalAction::from_str(action.as_str()), Ok(action));
     }
@@ -68,6 +69,14 @@ fn semantic_actions_roundtrip_as_str_and_from_str() {
         CommonComposerAction::HistoryNext,
     ] {
         assert_eq!(CommonComposerAction::from_str(action.as_str()), Ok(action));
+    }
+    for action in [
+        CommonModalAction::Toggle,
+        CommonModalAction::TestNotification,
+        CommonModalAction::ConfirmYes,
+        CommonModalAction::ConfirmNo,
+    ] {
+        assert_eq!(CommonModalAction::from_str(action.as_str()), Ok(action));
     }
     assert!(CommonNavAction::from_str("unknown_action").is_err());
 }

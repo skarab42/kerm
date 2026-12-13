@@ -1,9 +1,11 @@
 //! TEA handlers for global workspace search, saved/flagged posts, and bookmark toggling.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+mod input;
+
 use kerm_tui::wrap_index;
 use rust_i18n::t;
 
+pub(super) use self::input::{handle_search_modal_key, paste_search_input};
 use super::{
     Effect, FlaggedPostsParams, PostEffect, QueryEffect, SearchAction, SearchPostsParams,
     SetPostFlaggedParams, jump::jump_to_post,
@@ -63,40 +65,6 @@ fn emit_set_flagged(state: &mut AppState, post_id: uuid::Uuid, flagged: bool) ->
         flagged,
     };
     vec![Effect::Post(PostEffect::SetPostFlagged(params))]
-}
-
-/// Handles keyboard events while `Overlay::Search` is active.
-pub(super) fn handle_search_modal_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-    match key.code {
-        KeyCode::Esc => {
-            state.dismiss_overlay();
-            Vec::new()
-        }
-        KeyCode::Tab | KeyCode::BackTab => switch_search_tab(state),
-        KeyCode::Up | KeyCode::Down => {
-            move_search_selection(state, if key.code == KeyCode::Up { -1 } else { 1 });
-            Vec::new()
-        }
-        KeyCode::Enter if key.modifiers.is_empty() => confirm_search_modal(state),
-        KeyCode::Enter | KeyCode::Char('\n' | '\r') => Vec::new(),
-        KeyCode::Char('j' | 'm') if ctrl => Vec::new(),
-        KeyCode::Char('d') if ctrl => unsave_selected_post(state),
-        KeyCode::Char('u') if ctrl => edit_search_input(state, SearchModalState::clear_input),
-        _ => edit_search_input(state, |m, _| {
-            kerm_tui::apply_composer_key(&mut m.input, key);
-        }),
-    }
-}
-
-/// Inserts sanitized single-line pasted text at the Search/Saved input cursor.
-pub(super) fn paste_search_input(state: &mut AppState, text: &str) {
-    let clean = kerm_tui::sanitize_pasted_text(text, false);
-    if !clean.is_empty() {
-        let _ = edit_search_input(state, |m, _| {
-            kerm_tui::apply_composer_paste(&mut m.input, &clean);
-        });
-    }
 }
 
 fn edit_search_input(

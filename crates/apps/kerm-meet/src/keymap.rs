@@ -21,14 +21,34 @@ impl MeetGlobalAction {
     /// Parses a `snake_case` action name from `[meet.global]` in `keymap.toml`.
     #[must_use]
     pub(crate) fn parse_name(raw: &str) -> Option<Self> {
-        match raw.trim() {
-            "open_theme_picker" => Some(Self::OpenThemePicker),
-            _ => None,
-        }
+        (raw.trim() == "open_theme_picker").then_some(Self::OpenThemePicker)
     }
 }
 
 impl FromStr for MeetGlobalAction {
+    type Err = ();
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::parse_name(s).ok_or(())
+    }
+}
+
+/// Lobby-specific actions (`[meet.lobby]`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) enum MeetLobbyAction {
+    /// Generate a random room name and focus the room input field.
+    RandomRoom,
+}
+
+impl MeetLobbyAction {
+    /// Parses a `snake_case` action name from `[meet.lobby]` in `keymap.toml`.
+    #[must_use]
+    pub(crate) fn parse_name(raw: &str) -> Option<Self> {
+        (raw.trim() == "random_room").then_some(Self::RandomRoom)
+    }
+}
+
+impl FromStr for MeetLobbyAction {
     type Err = ();
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
@@ -123,6 +143,7 @@ pub(crate) struct MeetKeymap {
     pub(crate) preset: KeymapPreset,
     pub(crate) common: CommonKeymap,
     pub(crate) global: Keymap<MeetGlobalAction>,
+    pub(crate) lobby: Keymap<MeetLobbyAction>,
     pub(crate) controls: Keymap<MeetControlsAction>,
     pub(crate) composer: Keymap<CommonComposerAction>,
 }
@@ -152,6 +173,13 @@ impl MeetKeymap {
             MeetGlobalAction::parse_name,
         ));
 
+        let mut lobby = Keymap::from_defaults(&[(MeetLobbyAction::RandomRoom, &["Ctrl+N"])]);
+        lobby.apply_overrides(&file.typed_section_overrides(
+            "meet",
+            "lobby",
+            MeetLobbyAction::parse_name,
+        ));
+
         let mut controls = build_controls_defaults(preset);
         let nav_overrides: BTreeMap<MeetControlsAction, Vec<String>> = file
             .common_nav_overrides()
@@ -176,6 +204,7 @@ impl MeetKeymap {
             preset,
             common,
             global,
+            lobby,
             controls,
             composer,
         }
@@ -187,10 +216,12 @@ impl MeetKeymap {
         self.controls
             .pending_prefix()
             .or_else(|| self.composer.pending_prefix())
+            .or_else(|| self.lobby.pending_prefix())
             .or_else(|| self.global.pending_prefix())
             .or_else(|| self.common.nav.pending_prefix())
             .or_else(|| self.common.global.pending_prefix())
             .or_else(|| self.common.composer.pending_prefix())
+            .or_else(|| self.common.modal.pending_prefix())
     }
 
     /// Clears any in-progress multi-key chord state across all meet and common keymaps.
@@ -200,6 +231,7 @@ impl MeetKeymap {
         }
         self.controls.reset_pending();
         self.composer.reset_pending();
+        self.lobby.reset_pending();
         self.global.reset_pending();
         self.common.reset_pending();
     }

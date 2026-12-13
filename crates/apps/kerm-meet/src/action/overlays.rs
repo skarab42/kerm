@@ -1,24 +1,43 @@
 //! Overlay modal key handlers for `/help`, `/theme`, `/keymap`, `/audio`, and `/camera`.
 
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::KeyEvent;
 use kerm_meet_media::{CameraDeviceStatus, VoiceCommand};
 use kerm_tui::{
-    HelpModalOutcome, KeymapPickerOutcome, KeymapPreset, ListPickerAction, ThemePickerOutcome,
-    ThemePreset, handle_help_modal_key, handle_list_picker_key, wrap_index,
+    CommonGlobalAction, DispatchOutcome, HelpModalOutcome, KeymapPickerOutcome, KeymapPreset,
+    ListPickerAction, ThemePickerOutcome, ThemePreset, handle_help_modal_key,
+    handle_list_picker_key, wrap_index,
 };
 
 use super::{Effect, composer, notify};
 use crate::state::{AppState, AudioPickerSection, AudioPickerState, CameraPickerState, Overlay};
 
-pub(super) fn handle_overlay_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+pub(super) fn handle_overlay_key(
+    state: &mut AppState,
+    key: KeyEvent,
+    common_outcome: &DispatchOutcome<CommonGlobalAction>,
+) -> Vec<Effect> {
+    if matches!(common_outcome, DispatchOutcome::Pending(_)) {
+        return Vec::new();
+    }
+    if matches!(
+        common_outcome,
+        DispatchOutcome::Matched(CommonGlobalAction::Dismiss)
+    ) {
+        dismiss_or_cancel_pending(state);
+        return Vec::new();
+    }
     let overlay = std::mem::replace(&mut state.overlay, Overlay::None);
     let effects = match overlay {
         Overlay::None => Vec::new(),
         Overlay::Help { scroll } => handle_help_key(state, scroll, key),
-        Overlay::ThemePicker(picker) => handle_theme_picker_key(state, picker, key),
-        Overlay::KeymapPicker(picker) => handle_keymap_picker_key(state, picker, key),
-        Overlay::AudioPicker(picker) => handle_audio_picker_key(state, picker, key),
-        Overlay::CameraPicker(picker) => handle_camera_picker_key(state, picker, key),
+        Overlay::ThemePicker(picker) => handle_theme_picker_key(state, picker, key, common_outcome),
+        Overlay::KeymapPicker(picker) => {
+            handle_keymap_picker_key(state, picker, key, common_outcome)
+        }
+        Overlay::AudioPicker(picker) => handle_audio_picker_key(state, picker, key, common_outcome),
+        Overlay::CameraPicker(picker) => {
+            handle_camera_picker_key(state, picker, key, common_outcome)
+        }
         Overlay::NotifySettings(modal) => notify::handle_notify_settings_key(state, modal, key),
     };
     if state.overlay == Overlay::None {
@@ -26,6 +45,18 @@ pub(super) fn handle_overlay_key(state: &mut AppState, key: KeyEvent) -> Vec<Eff
     }
     state.sync_composer_focus();
     effects
+}
+
+fn dismiss_or_cancel_pending(state: &mut AppState) {
+    if state.keymap.pending_prefix().is_some() {
+        state.keymap.reset_pending();
+        return;
+    }
+    if let Overlay::ThemePicker(picker) = std::mem::replace(&mut state.overlay, Overlay::None) {
+        state.set_theme(picker.original);
+    }
+    state.keymap.reset_pending();
+    state.sync_composer_focus();
 }
 
 fn handle_help_key(state: &mut AppState, scroll: u16, key: KeyEvent) -> Vec<Effect> {
@@ -46,8 +77,9 @@ fn handle_theme_picker_key(
     state: &mut AppState,
     mut picker: kerm_tui::ThemePickerState,
     key: KeyEvent,
+    common_outcome: &DispatchOutcome<CommonGlobalAction>,
 ) -> Vec<Effect> {
-    match picker.handle_key(&mut state.keymap.common.nav, key) {
+    match picker.handle_key(&mut state.keymap.common.nav, common_outcome, key) {
         ThemePickerOutcome::Cancel(original) => {
             cancel_theme_picker(state, original);
             return Vec::new();
@@ -64,8 +96,9 @@ fn handle_keymap_picker_key(
     state: &mut AppState,
     mut picker: kerm_tui::KeymapPickerState,
     key: KeyEvent,
+    common_outcome: &DispatchOutcome<CommonGlobalAction>,
 ) -> Vec<Effect> {
-    match picker.handle_key(&mut state.keymap.common.nav, key) {
+    match picker.handle_key(&mut state.keymap.common.nav, common_outcome, key) {
         KeymapPickerOutcome::Apply(preset) => apply_keymap_picker(state, preset),
         KeymapPickerOutcome::Cancel(_) => Vec::new(),
         KeymapPickerOutcome::Moved(_) | KeymapPickerOutcome::Unhandled => {
@@ -79,8 +112,12 @@ fn handle_audio_picker_key(
     state: &mut AppState,
     mut picker: AudioPickerState,
     key: KeyEvent,
+    common_outcome: &DispatchOutcome<CommonGlobalAction>,
 ) -> Vec<Effect> {
-    if matches!(key.code, KeyCode::Tab | KeyCode::BackTab) {
+    if matches!(
+        common_outcome,
+        DispatchOutcome::Matched(CommonGlobalAction::FocusNext | CommonGlobalAction::FocusPrev)
+    ) {
         picker.section = match picker.section {
             AudioPickerSection::Input => AudioPickerSection::Output,
             AudioPickerSection::Output => AudioPickerSection::Input,
@@ -88,7 +125,7 @@ fn handle_audio_picker_key(
         state.overlay = Overlay::AudioPicker(picker);
         return Vec::new();
     }
-    match handle_list_picker_key(&mut state.keymap.common.nav, key) {
+    match handle_list_picker_key(&mut state.keymap.common.nav, common_outcome, key) {
         ListPickerAction::Cancel => return Vec::new(),
         ListPickerAction::Move(delta) => move_audio_selection(&mut picker, delta),
         ListPickerAction::Confirm => {
@@ -174,8 +211,9 @@ fn handle_camera_picker_key(
     state: &mut AppState,
     mut picker: CameraPickerState,
     key: KeyEvent,
+    common_outcome: &DispatchOutcome<CommonGlobalAction>,
 ) -> Vec<Effect> {
-    match handle_list_picker_key(&mut state.keymap.common.nav, key) {
+    match handle_list_picker_key(&mut state.keymap.common.nav, common_outcome, key) {
         ListPickerAction::Cancel => return Vec::new(),
         ListPickerAction::Move(delta) => move_camera_selection(&mut picker, delta),
         ListPickerAction::Confirm => {

@@ -3,7 +3,7 @@
 use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 
-use super::{CommonComposerAction, CommonGlobalAction, CommonNavAction};
+use super::{CommonComposerAction, CommonGlobalAction, CommonModalAction, CommonNavAction};
 
 /// Built-in keybinding presets selectable via `--keymap`, `/keymap`, or `config.toml`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, ValueEnum, Serialize, Deserialize)]
@@ -85,12 +85,14 @@ pub const fn common_global_defaults(
             (CommonGlobalAction::FocusNext, &["Tab"]),
             (CommonGlobalAction::FocusPrev, &["Shift+Tab"]),
             (CommonGlobalAction::Dismiss, &["Esc"]),
+            (CommonGlobalAction::Redraw, &["F5", "Ctrl+L"]),
         ],
         KeymapPreset::Vscode => &[
             (CommonGlobalAction::Quit, &["Ctrl+C", "Ctrl+Q"]),
             (CommonGlobalAction::FocusNext, &["Tab"]),
             (CommonGlobalAction::FocusPrev, &["Shift+Tab"]),
             (CommonGlobalAction::Dismiss, &["Esc"]),
+            (CommonGlobalAction::Redraw, &["F5", "Ctrl+L"]),
         ],
     }
 }
@@ -102,8 +104,8 @@ pub const fn common_nav_defaults(
 ) -> &'static [(CommonNavAction, &'static [&'static str])] {
     match preset {
         KeymapPreset::Default => &[
-            (CommonNavAction::MoveUp, &["Up", "k"]),
-            (CommonNavAction::MoveDown, &["Down", "j"]),
+            (CommonNavAction::MoveUp, &["Up", "k", "Ctrl+P"]),
+            (CommonNavAction::MoveDown, &["Down", "j", "Ctrl+N"]),
             (CommonNavAction::MoveLeft, &["Left", "h"]),
             (CommonNavAction::MoveRight, &["Right", "l"]),
             (CommonNavAction::PageUp, &["PageUp"]),
@@ -116,8 +118,8 @@ pub const fn common_nav_defaults(
             (CommonNavAction::Cancel, &["Esc", "q"]),
         ],
         KeymapPreset::Vim => &[
-            (CommonNavAction::MoveUp, &["k", "Up"]),
-            (CommonNavAction::MoveDown, &["j", "Down"]),
+            (CommonNavAction::MoveUp, &["k", "Up", "Ctrl+P"]),
+            (CommonNavAction::MoveDown, &["j", "Down", "Ctrl+N"]),
             (CommonNavAction::MoveLeft, &["h", "Left"]),
             (CommonNavAction::MoveRight, &["l", "Right"]),
             (CommonNavAction::PageUp, &["PageUp", "Ctrl+B"]),
@@ -130,8 +132,8 @@ pub const fn common_nav_defaults(
             (CommonNavAction::Cancel, &["Esc", "q"]),
         ],
         KeymapPreset::Vscode => &[
-            (CommonNavAction::MoveUp, &["Up"]),
-            (CommonNavAction::MoveDown, &["Down"]),
+            (CommonNavAction::MoveUp, &["Up", "Ctrl+P"]),
+            (CommonNavAction::MoveDown, &["Down", "Ctrl+N"]),
             (CommonNavAction::MoveLeft, &["Left"]),
             (CommonNavAction::MoveRight, &["Right"]),
             (CommonNavAction::PageUp, &["PageUp"]),
@@ -161,4 +163,19 @@ pub const fn common_composer_defaults(
         (CommonComposerAction::HistoryPrev, &["Up"]),
         (CommonComposerAction::HistoryNext, &["Down"]),
     ]
+}
+
+const COMMON_MODAL_DEFAULTS: &[(CommonModalAction, &[&str])] = &[
+    (CommonModalAction::Toggle, &["Space"]),
+    (CommonModalAction::TestNotification, &["t", "T"]),
+    (CommonModalAction::ConfirmYes, &["y", "Y"]),
+    (CommonModalAction::ConfirmNo, &["n", "N"]),
+];
+
+/// Returns the default `[common.modal]` bindings for `preset`.
+#[must_use]
+pub const fn common_modal_defaults(
+    _preset: KeymapPreset,
+) -> &'static [(CommonModalAction, &'static [&'static str])] {
+    COMMON_MODAL_DEFAULTS
 }
