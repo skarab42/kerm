@@ -5711,3 +5711,375 @@ fn switching_accounts_in_app_isolates_composer_input_history()
     assert_eq!(state.composer.lines(), &["/status away"]);
     Ok(())
 }
+
+fn dispatch_realtime_post_event(
+    state: &mut AppState,
+    event_name: &str,
+    post_payload: &serde_json::Value,
+    double_encoded: bool,
+) -> Result<Vec<Effect>, serde_json::Error> {
+    let post_field = if double_encoded {
+        serde_json::Value::String(serde_json::to_string(post_payload)?)
+    } else {
+        post_payload.clone()
+    };
+    let generation = state.workspace_generation;
+    Ok(reduce(
+        state,
+        Action::Realtime {
+            generation,
+            event: kerm_chat_rt::RealtimeEvent::Domain {
+                scope: kerm_chat_rt::EventScope::Posts,
+                event_name: event_name.to_owned(),
+                channel: None,
+                data: Some(serde_json::json!({ "post": post_field })),
+            },
+        },
+    ))
+}
+
+fn reply_latest_channel_refresh(
+    state: &mut AppState,
+    channel_id: Uuid,
+    effects: &[Effect],
+) -> Result<(), serde_json::Error> {
+    let Some(refresh_req) = effects.iter().find_map(|e| match e {
+        Effect::Query(QueryEffect::LoadChannelPosts(p)) => Some(p.request_id),
+        _ => None,
+    }) else {
+        return Ok(());
+    };
+    let latest_again = make_post_list(
+        channel_id,
+        &[(200, 2_000), (199, 1_900)],
+        Some(Uuid::from_u128(198)),
+        false,
+    )?;
+    reduce(
+        state,
+        Action::Post(PostAction::ChannelLoaded {
+            channel_id,
+            request_id: refresh_req,
+            posts: latest_again,
+            users: Vec::new(),
+            reset_scroll: false,
+            is_around: false,
+        }),
+    );
+    Ok(())
+}
+
+fn load_thread_page(
+    state: &mut AppState,
+    (channel_id, root_post_id): (Uuid, Uuid),
+    (request_id, is_older_page, has_next): (u64, bool, bool),
+    posts: &[kerm_chat_api::models::post::Post],
+) {
+    let order = posts.iter().rev().map(|p| p.id).collect();
+    let map = posts.iter().cloned().map(|p| (p.id, p)).collect();
+    reduce(
+        state,
+        Action::Thread(ThreadAction::Loaded(Box::new(
+            crate::state::LoadedThreadPage {
+                channel_id,
+                root_post_id,
+                request_id,
+                is_older_page,
+                posts: kerm_chat_api::models::post::PostList {
+                    order,
+                    posts: map,
+                    next_post_id: None,
+                    prev_post_id: None,
+                    has_next,
+                    has_limitation: false,
+                },
+                users: Vec::new(),
+            },
+        ))),
+    );
+}
+
+fn seed_paginated_channel_posts(
+    state: &mut AppState,
+    channel_id: Uuid,
+) -> Result<(), serde_json::Error> {
+    let req_id = state.next_posts_request_id();
+    let latest = make_post_list(
+        channel_id,
+        &[(200, 2_000), (199, 1_900)],
+        Some(Uuid::from_u128(198)),
+        false,
+    )?;
+    reduce(
+        state,
+        Action::Post(PostAction::ChannelLoaded {
+            channel_id,
+            request_id: req_id,
+            posts: latest,
+            users: Vec::new(),
+            reset_scroll: true,
+            is_around: false,
+        }),
+    );
+    let older_req = state.next_older_posts_request_id();
+    let older = make_post_list(channel_id, &[(198, 1_800), (197, 1_700)], None, false)?;
+    reduce(
+        state,
+        Action::Post(PostAction::OlderLoaded {
+            channel_id,
+            request_id: older_req,
+            posts: older,
+            users: Vec::new(),
+        }),
+    );
+    state.stream.scroll_from_bottom.set(14);
+    state.stream.selected_post_id = Some(Uuid::from_u128(198));
+    Ok(())
+}
+
+#[test]
+fn realtime_edit_and_delete_update_older_paginated_channel_posts_preserving_scroll()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    seed_paginated_channel_posts(&mut state, gen_id)?;
+
+    let edited_payload = serde_json::json!({
+        "id": Uuid::from_u128(198), "channel_id": gen_id, "user_id": Uuid::from_u128(99),
+        "message": "edited older post", "create_at": 1_800_u64, "edit_at": 2_500_u64,
+    });
+    let edit_fx = dispatch_realtime_post_event(&mut state, "post_edited", &edited_payload, true)?;
+    reply_latest_channel_refresh(&mut state, gen_id, &edit_fx)?;
+    let edited = state
+        .stream
+        .posts
+        .iter()
+        .find(|p| p.id == Uuid::from_u128(198))
+        .ok_or("older post 198 missing")?;
+    assert_eq!(edited.message, "edited older post");
+    assert_eq!(edited.edit_at, Some(2_500));
+    assert_eq!(state.stream.scroll_from_bottom.get(), 14);
+
+    let deleted_payload = serde_json::json!({
+        "id": Uuid::from_u128(197), "channel_id": gen_id, "user_id": Uuid::from_u128(99),
+        "message": "msg-197", "create_at": 1_700_u64, "delete_at": 2_600_u64,
+    });
+    let del_fx = dispatch_realtime_post_event(&mut state, "post_deleted", &deleted_payload, true)?;
+    reply_latest_channel_refresh(&mut state, gen_id, &del_fx)?;
+    assert!(
+        !state
+            .stream
+            .posts
+            .iter()
+            .any(|p| p.id == Uuid::from_u128(197))
+    );
+    assert_eq!(state.stream.scroll_from_bottom.get(), 14);
+    Ok(())
+}
+
+#[test]
+fn realtime_edit_and_delete_update_detached_channel_posts_preserving_scroll()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    seed_detached_around_window(&mut state, gen_id)?;
+    state.stream.scroll_from_bottom.set(7);
+
+    let edited_payload = serde_json::json!({
+        "id": Uuid::from_u128(851), "channel_id": gen_id, "user_id": Uuid::from_u128(99),
+        "message": "edited in detached view", "create_at": 1_000_u64, "edit_at": 3_000_u64,
+    });
+    let _ = dispatch_realtime_post_event(&mut state, "post_edited", &edited_payload, false)?;
+    let edited = state
+        .stream
+        .posts
+        .iter()
+        .find(|p| p.id == Uuid::from_u128(851))
+        .ok_or("detached post 851 missing")?;
+    assert_eq!(edited.message, "edited in detached view");
+    assert!(state.is_detached_from_live_tail());
+    assert_eq!(state.stream.scroll_from_bottom.get(), 7);
+
+    let deleted_payload = serde_json::json!({
+        "id": Uuid::from_u128(852), "channel_id": gen_id, "user_id": Uuid::from_u128(99),
+        "message": "msg-852", "create_at": 2_000_u64, "delete_at": 3_100_u64,
+    });
+    let _ = dispatch_realtime_post_event(&mut state, "post_deleted", &deleted_payload, false)?;
+    assert!(
+        !state
+            .stream
+            .posts
+            .iter()
+            .any(|p| p.id == Uuid::from_u128(852))
+    );
+    assert!(state.is_detached_from_live_tail());
+    assert_eq!(state.stream.scroll_from_bottom.get(), 7);
+    Ok(())
+}
+
+fn seed_paginated_thread(
+    state: &mut AppState,
+    channel_id: Uuid,
+) -> Result<[kerm_chat_api::models::post::Post; 4], serde_json::Error> {
+    let root = make_thread_post(901, channel_id, None, "root topic", 1_000)?;
+    let reply_old_a = make_thread_post(902, channel_id, Some(root.id), "older reply A", 2_000)?;
+    let reply_old_b = make_thread_post(903, channel_id, Some(root.id), "older reply B", 3_000)?;
+    let reply_latest = make_thread_post(904, channel_id, Some(root.id), "latest reply", 4_000)?;
+
+    state.stream.posts = vec![root.clone()];
+    let initial_req = state.open_thread(channel_id, root.clone());
+    load_thread_page(
+        state,
+        (channel_id, root.id),
+        (initial_req, false, true),
+        &[root.clone(), reply_latest.clone()],
+    );
+    let older_req = state.next_thread_request_id();
+    if let Some(thread) = state.thread.as_deref_mut() {
+        thread.older_request_id = older_req;
+    }
+    load_thread_page(
+        state,
+        (channel_id, root.id),
+        (older_req, true, false),
+        &[reply_old_a.clone(), reply_old_b.clone()],
+    );
+    if let Some(thread) = state.thread.as_deref_mut() {
+        thread.stream.scroll_from_bottom.set(11);
+    }
+    Ok([root, reply_old_a, reply_old_b, reply_latest])
+}
+
+#[test]
+fn realtime_edit_and_delete_update_older_paginated_thread_replies_preserving_scroll()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let [root, reply_old_a, reply_old_b, reply_latest] = seed_paginated_thread(&mut state, gen_id)?;
+    let newest_slice = [root.clone(), reply_latest];
+
+    let edited_reply = serde_json::json!({
+        "id": reply_old_a.id, "channel_id": gen_id, "user_id": Uuid::from_u128(999),
+        "root_id": root.id, "message": "edited older reply A", "create_at": 2_000_u64, "edit_at": 4_500_u64,
+    });
+    let edit_fx = dispatch_realtime_post_event(&mut state, "post_edited", &edited_reply, true)?;
+    if let Some(req) = find_thread_load_req(&edit_fx, false) {
+        load_thread_page(
+            &mut state,
+            (gen_id, root.id),
+            (req, false, true),
+            &newest_slice,
+        );
+    }
+    let thread = state.thread.as_deref().ok_or("thread should stay open")?;
+    let edited = thread
+        .stream
+        .posts
+        .iter()
+        .find(|p| p.id == reply_old_a.id)
+        .ok_or("older reply A missing")?;
+    assert_eq!(edited.message, "edited older reply A");
+    assert_eq!(edited.edit_at, Some(4_500));
+    assert_eq!(thread.stream.scroll_from_bottom.get(), 11);
+
+    let deleted_reply = serde_json::json!({
+        "id": reply_old_b.id, "channel_id": gen_id, "user_id": Uuid::from_u128(999),
+        "root_id": root.id, "message": "older reply B", "create_at": 3_000_u64, "delete_at": 4_600_u64,
+    });
+    let del_fx = dispatch_realtime_post_event(&mut state, "post_deleted", &deleted_reply, true)?;
+    if let Some(req) = find_thread_load_req(&del_fx, false) {
+        load_thread_page(
+            &mut state,
+            (gen_id, root.id),
+            (req, false, true),
+            &newest_slice,
+        );
+    }
+    let thread = state.thread.as_deref().ok_or("thread should stay open")?;
+    assert!(!thread.stream.posts.iter().any(|p| p.id == reply_old_b.id));
+    assert_eq!(thread.stream.scroll_from_bottom.get(), 11);
+    assert_eq!(state.stream.posts[0].reply_count, 2);
+    Ok(())
+}
+
+#[test]
+fn realtime_delete_of_open_thread_root_closes_thread_cleanly()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let root = make_thread_post(910, gen_id, None, "root to delete", 1_000)?;
+    let reply = make_thread_post(911, gen_id, Some(root.id), "reply", 2_000)?;
+    state.stream.posts = vec![root.clone()];
+    let _ = state.open_thread(gen_id, root.clone());
+    if let Some(thread) = state.thread.as_deref_mut() {
+        thread.stream.posts.push(reply);
+    }
+
+    let generation = state.workspace_generation;
+    let deleted_root = serde_json::json!({
+        "id": root.id,
+        "channel_id": gen_id,
+        "user_id": Uuid::from_u128(999),
+        "message": "root to delete",
+        "create_at": 1_000_u64,
+        "delete_at": 3_000_u64,
+    });
+    let effects = reduce(
+        &mut state,
+        Action::Realtime {
+            generation,
+            event: kerm_chat_rt::RealtimeEvent::Domain {
+                scope: kerm_chat_rt::EventScope::Posts,
+                event_name: "post_deleted".to_owned(),
+                channel: None,
+                data: Some(serde_json::json!({
+                    "post": serde_json::to_string(&deleted_root)?,
+                })),
+            },
+        },
+    );
+
+    assert!(state.thread.is_none(), "thread should close on root delete");
+    assert_eq!(state.focus, FocusPane::Messages);
+    assert!(state.stream.posts.is_empty());
+    assert!(
+        !effects
+            .iter()
+            .any(|e| matches!(e, Effect::Query(QueryEffect::LoadPostThread(_)))),
+        "closed thread must not emit LoadPostThread refresh"
+    );
+    Ok(())
+}
+
+#[test]
+fn realtime_edit_outside_detached_window_does_not_inject_post()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    seed_detached_around_window(&mut state, gen_id)?;
+    state.stream.scroll_from_bottom.set(5);
+    let before_ids: Vec<Uuid> = state.stream.posts.iter().map(|p| p.id).collect();
+
+    let generation = state.workspace_generation;
+    let outside_post = serde_json::json!({
+        "id": Uuid::from_u128(999),
+        "channel_id": gen_id,
+        "user_id": Uuid::from_u128(99),
+        "message": "edited outside window",
+        "create_at": 9_000_u64,
+        "edit_at": 9_500_u64,
+    });
+    reduce(
+        &mut state,
+        Action::Realtime {
+            generation,
+            event: kerm_chat_rt::RealtimeEvent::Domain {
+                scope: kerm_chat_rt::EventScope::Posts,
+                event_name: "post_edited".to_owned(),
+                channel: None,
+                data: Some(serde_json::json!({ "post": outside_post })),
+            },
+        },
+    );
+
+    let after_ids: Vec<Uuid> = state.stream.posts.iter().map(|p| p.id).collect();
+    assert_eq!(after_ids, before_ids);
+    assert!(state.is_detached_from_live_tail());
+    assert_eq!(state.stream.scroll_from_bottom.get(), 5);
+    Ok(())
+}
