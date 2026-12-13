@@ -124,6 +124,7 @@ fn send_chat_message(state: &mut AppState, message: String, clears_draft: bool) 
         PostEffect::SendMessageWithAttachments(SendAttachmentsParams {
             generation,
             subdomain,
+            sender_user_id: state.me.as_ref().map(|m| m.id),
             channel_id,
             root_post_id: None,
             message,

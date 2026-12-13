@@ -6,11 +6,11 @@ pub(super) use input::handle_thread_messages_key;
 use uuid::Uuid;
 
 use super::{
-    Effect, MarkThreadReadParams, PostEffect, QueryEffect, SentPost, ThreadAction,
+    Effect, MarkThreadReadParams, PostEffect, QueryEffect, ReplyOrigin, SentPost, ThreadAction,
     ThreadLoadParams,
     drafts::{clear_sent_draft_if_unchanged, sync_thread_draft},
 };
-use crate::state::{AppState, LoadedThreadPage, PaginationState};
+use crate::state::{AppState, LoadedThreadPage, PaginationState, Screen};
 
 /// Reduces thread loading and reply result actions.
 pub(super) fn reduce_thread(state: &mut AppState, action: ThreadAction) -> Vec<Effect> {
@@ -37,9 +37,7 @@ pub(super) fn reduce_thread(state: &mut AppState, action: ThreadAction) -> Vec<E
             );
             Vec::new()
         }
-        ThreadAction::ReplySent { generation, sent } => {
-            handle_thread_reply_sent(state, generation, *sent)
-        }
+        ThreadAction::ReplySent { origin, sent } => handle_thread_reply_sent(state, &origin, *sent),
         ThreadAction::ReplyFailed {
             generation,
             channel_id,
@@ -176,21 +174,34 @@ pub(super) struct ThreadReplyFailure {
     pub(super) message: String,
 }
 
+fn matches_reply_origin(state: &AppState, origin: &ReplyOrigin) -> bool {
+    matches!(state.screen, Screen::Chat)
+        && state
+            .active_server()
+            .is_some_and(|s| s.name == origin.subdomain)
+        && state
+            .me
+            .as_ref()
+            .is_some_and(|m| m.id == origin.sender_user_id)
+}
+
 /// Inserts a freshly sent reply into the open thread, clears its submission and draft,
 /// and marks the thread as read.
 pub(super) fn handle_thread_reply_sent(
     state: &mut AppState,
-    generation: u64,
+    origin: &ReplyOrigin,
     sent: SentPost,
 ) -> Vec<Effect> {
-    if generation != state.workspace_generation {
+    if !matches_reply_origin(state, origin) {
         return Vec::new();
     }
     let channel_id = sent.post.channel_id;
     let root_id = sent.post.root_id.unwrap_or(sent.post.id);
     let timestamp_ms = sent.post.create_at;
     let sent_message = sent.post.message.clone();
-    clear_sent_thread_submission(state, channel_id, root_id);
+    if origin.generation == state.workspace_generation {
+        clear_sent_thread_submission(state, channel_id, root_id);
+    }
     let mut effects = clear_sent_draft_if_unchanged(
         state,
         channel_id,

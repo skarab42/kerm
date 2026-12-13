@@ -61,6 +61,7 @@ pub(crate) struct ThreadLoadParams {
 pub(crate) struct ThreadReplyParams {
     pub(crate) generation: u64,
     pub(crate) subdomain: Subdomain,
+    pub(crate) sender_user_id: Uuid,
     pub(crate) channel_id: Uuid,
     pub(crate) root_post_id: Uuid,
     pub(crate) message: String,

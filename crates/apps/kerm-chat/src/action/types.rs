@@ -36,6 +36,14 @@ pub(crate) struct DraftDeleteFailure {
     pub(crate) update_at: u64,
 }
 
+/// Originating workspace, generation, and account identity for a confirmed thread reply.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ReplyOrigin {
+    pub(crate) generation: u64,
+    pub(crate) subdomain: Subdomain,
+    pub(crate) sender_user_id: Uuid,
+}
+
 /// Sent post payload paired with the draft-clear policy captured at submission time.
 #[derive(Debug)]
 pub(crate) struct SentPost {
@@ -219,7 +227,7 @@ pub(crate) enum ThreadAction {
         message: String,
     },
     ReplySent {
-        generation: u64,
+        origin: ReplyOrigin,
         sent: Box<SentPost>,
     },
     ReplyFailed {
