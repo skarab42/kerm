@@ -16,7 +16,10 @@ use kerm_tui::{
     FrameFixes, TerminalEvent, TerminalSession, UI_TICK_INTERVAL, clear_hd_on_deactivate,
     drain_wheel_burst, poll_ready_terminal_event, wheel_scroll_direction,
 };
-use tokio::{sync::mpsc, time::interval};
+use tokio::{
+    sync::mpsc,
+    time::{MissedTickBehavior, interval},
+};
 use tracing::info;
 
 #[cfg(test)]
@@ -97,8 +100,8 @@ async fn run_loop(
     initial_room: Option<String>,
 ) -> Result<()> {
     let (mut state, mut ctx, mut rx) = init_runtime_session(store, config, initial_room).await;
-    let mut events = EventStream::new();
-    let mut tick = interval(UI_TICK_INTERVAL);
+    let mut events = UiEventStream::Terminal(EventStream::new());
+    let mut tick = UiTickTimer::new();
     let mut hd_video = HdVideoRenderer::default();
     let mut needs_redraw = true;
     let mut force_full_repaint = false;
@@ -123,7 +126,7 @@ async fn run_loop(
         }
         let event = match pending_event.take() {
             Some(ev) => ev,
-            None => next_ui_event(&mut rx, &mut events, &mut tick, &mut hd_video, &mut state).await,
+            None => poll_ui_event(&mut rx, &mut events, &mut tick, &mut hd_video, &mut state).await,
         };
         pending_event = apply_loop_event(
             event,
@@ -212,9 +215,59 @@ fn draw_frame(
     Ok(())
 }
 
+enum UiEventStream {
+    Terminal(EventStream),
+    #[cfg(test)]
+    Pending,
+}
+
+impl UiEventStream {
+    async fn next(&mut self) -> Option<std::io::Result<Event>> {
+        match self {
+            Self::Terminal(stream) => stream.next().await,
+            #[cfg(test)]
+            Self::Pending => std::future::pending().await,
+        }
+    }
+}
+
+struct UiTickTimer {
+    interval: tokio::time::Interval,
+    armed: bool,
+}
+
+impl UiTickTimer {
+    fn new() -> Self {
+        let mut interval = interval(UI_TICK_INTERVAL);
+        interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        Self {
+            interval,
+            armed: false,
+        }
+    }
+
+    fn sync(&mut self, needs_tick: bool) -> &mut tokio::time::Interval {
+        if !std::mem::replace(&mut self.armed, needs_tick) && needs_tick {
+            self.interval.reset();
+        }
+        &mut self.interval
+    }
+}
+
+async fn poll_ui_event(
+    rx: &mut mpsc::Receiver<Action>,
+    events: &mut UiEventStream,
+    tick: &mut UiTickTimer,
+    hd_video: &mut HdVideoRenderer,
+    state: &mut AppState,
+) -> LoopEvent {
+    let interval = tick.sync(state.needs_tick());
+    next_ui_event(rx, events, interval, hd_video, state).await
+}
+
 async fn next_ui_event(
     rx: &mut mpsc::Receiver<Action>,
-    events: &mut EventStream,
+    events: &mut UiEventStream,
     tick: &mut tokio::time::Interval,
     hd_video: &mut HdVideoRenderer,
     state: &mut AppState,
