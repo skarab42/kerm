@@ -93,10 +93,22 @@ fn dispatch_config_effect(ctx: &mut RuntimeContext, effect: Effect) {
             });
         }
         Effect::EditKeymap => {
-            spawn_keymap_task(&ctx.store, ctx.tx.clone(), "edit", edit_keymap_file);
+            spawn_keymap_task(
+                &ctx.store,
+                ctx.tx.clone(),
+                "edit",
+                edit_keymap_file,
+                |err| Some(Action::KeymapEditResult(Err(err))),
+            );
         }
         Effect::ReloadKeymap => {
-            spawn_keymap_task(&ctx.store, ctx.tx.clone(), "reload", reload_keymap_file);
+            spawn_keymap_task(
+                &ctx.store,
+                ctx.tx.clone(),
+                "reload",
+                reload_keymap_file,
+                |_| None,
+            );
         }
         Effect::SaveNotifications(notifications) => {
             persist_meet_config(&ctx.store, &mut ctx.config, "notifications", |cfg| {

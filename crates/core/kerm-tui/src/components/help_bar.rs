@@ -81,6 +81,17 @@ pub fn build_help_bar_line(bindings: &[(&str, &str)], theme: &Theme) -> Line<'st
 /// Computes the hit-test rectangle of the `"Esc"` binding rendered by [`build_help_bar_line`].
 #[must_use]
 pub fn modal_footer_esc_rect(area: Rect, bindings: &[(&str, &str)]) -> Option<Rect> {
+    modal_footer_key_rect(area, bindings, "Esc")
+}
+
+/// Computes the hit-test rectangle of the binding matching `target_key` rendered by
+/// [`build_help_bar_line`].
+#[must_use]
+pub fn modal_footer_key_rect(
+    area: Rect,
+    bindings: &[(&str, &str)],
+    target_key: &str,
+) -> Option<Rect> {
     let mut x_offset = Span::raw(BRACKET_LEAD).width();
     let gap_w = Span::raw(BRACKET_GAP).width();
     for (idx, &(key, action)) in bindings.iter().enumerate() {
@@ -88,7 +99,7 @@ pub fn modal_footer_esc_rect(area: Rect, bindings: &[(&str, &str)]) -> Option<Re
             x_offset += gap_w;
         }
         let item_w = bracket_item_width(key, action);
-        if key == "Esc" {
+        if key == target_key {
             let x = area
                 .x
                 .saturating_add(u16::try_from(x_offset).unwrap_or(u16::MAX));

@@ -54,10 +54,20 @@ pub(super) fn spawn_keymap_task(
     ui_tx: mpsc::Sender<Action>,
     label: &'static str,
     run: impl FnOnce(&std::path::Path) -> Action + Send + 'static,
+    on_join_error: impl FnOnce(String) -> Option<Action> + Send + 'static,
 ) {
     let path = store.keymap_path();
     tokio::spawn(async move {
-        if ui_tx.send(run(&path)).await.is_err() {
+        let action = match tokio::task::spawn_blocking(move || run(&path)).await {
+            Ok(action) => Some(action),
+            Err(err) => {
+                warn!(kind = label, error = %err, "blocking keymap task failed");
+                on_join_error(err.to_string())
+            }
+        };
+        if let Some(action) = action
+            && ui_tx.send(action).await.is_err()
+        {
             tracing::debug!(kind = label, "UI channel closed before keymap task result");
         }
     });

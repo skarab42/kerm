@@ -8,7 +8,10 @@ use ratatui::{
     widgets::{Block, BorderType, Borders, Clear, Padding, Paragraph},
 };
 
-use crate::{Theme, build_help_bar_line, modal_footer_esc_rect};
+use crate::{
+    CommonGlobalAction, CommonKeymap, CommonNavAction, Theme, build_help_bar_line,
+    modal_footer_key_rect,
+};
 
 /// Outer and inner rectangles returned by [`render_modal_frame`] and
 /// [`render_modal_frame_with_padding`].
@@ -104,12 +107,20 @@ pub(crate) struct PickerShellLayout {
     pub(crate) cancel_btn: Option<Rect>,
 }
 
+/// Localized footer action labels for [`render_picker_modal_shell`].
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct PickerFooterLabels<'a> {
+    pub(crate) navigate: &'a str,
+    pub(crate) confirm: &'a str,
+    pub(crate) cancel: &'a str,
+}
+
 /// Content specification for [`render_picker_modal_shell`].
 pub(crate) struct PickerShellSpec<'a> {
     pub(crate) size: (u16, u16),
     pub(crate) title: &'a str,
     pub(crate) lines: Vec<Line<'static>>,
-    pub(crate) bindings: &'a [(&'a str, &'a str)],
+    pub(crate) footer: PickerFooterLabels<'a>,
 }
 
 /// Shared modal shell for simple list pickers (`/theme`, `/keymap`).
@@ -117,9 +128,19 @@ pub(crate) fn render_picker_modal_shell(
     frame: &mut Frame<'_>,
     area: Rect,
     spec: PickerShellSpec<'_>,
-    theme: &Theme,
+    (theme, common): (&Theme, &CommonKeymap),
 ) -> PickerShellLayout {
-    let modal = render_modal_frame(frame, area, spec.size, spec.title, theme);
+    let (owned_bindings, cancel_key) = picker_footer_bindings(common, spec.footer);
+    let bindings: Vec<(&str, &str)> = owned_bindings
+        .iter()
+        .map(|(k, v)| (k.as_str(), *v))
+        .collect();
+    let footer_line = build_help_bar_line(&bindings, theme);
+    let min_width = u16::try_from(footer_line.width())
+        .unwrap_or(u16::MAX)
+        .saturating_add(6);
+    let modal_size = (spec.size.0.max(min_width).min(area.width), spec.size.1);
+    let modal = render_modal_frame(frame, area, modal_size, spec.title, theme);
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -130,9 +151,10 @@ pub(crate) fn render_picker_modal_shell(
         .split(modal.inner);
 
     frame.render_widget(Paragraph::new(spec.lines), chunks[0]);
-    let cancel_btn = modal_footer_esc_rect(chunks[2], spec.bindings);
-    let footer = build_help_bar_line(spec.bindings, theme);
-    frame.render_widget(Paragraph::new(footer), chunks[2]);
+    let cancel_btn = cancel_key
+        .as_deref()
+        .and_then(|key| modal_footer_key_rect(chunks[2], &bindings, key));
+    frame.render_widget(Paragraph::new(footer_line), chunks[2]);
 
     PickerShellLayout {
         modal: modal.outer,
@@ -142,12 +164,139 @@ pub(crate) fn render_picker_modal_shell(
     }
 }
 
+fn picker_nav_cue(common: &CommonKeymap) -> Option<String> {
+    let up = common.nav.primary_key(CommonNavAction::MoveUp);
+    let down = common.nav.primary_key(CommonNavAction::MoveDown);
+    let move_cue = match (up, down) {
+        (Some(u), Some(d)) if u == "↑" && d == "↓" => Some("↑↓".to_owned()),
+        (Some(u), Some(d)) => Some(format!("{u}/{d}")),
+        (Some(u), None) => Some(u),
+        (None, Some(d)) => Some(d),
+        (None, None) => None,
+    };
+    let focus = common.global.primary_key(CommonGlobalAction::FocusNext);
+    match (focus, move_cue) {
+        (Some(f), Some(m)) => Some(format!("{f}/{m}")),
+        (Some(f), None) => Some(f),
+        (None, Some(m)) => Some(m),
+        (None, None) => None,
+    }
+}
+
+fn picker_footer_bindings<'a>(
+    common: &CommonKeymap,
+    labels: PickerFooterLabels<'a>,
+) -> (Vec<(String, &'a str)>, Option<String>) {
+    let mut bindings = Vec::with_capacity(3);
+    if let Some(nav) = picker_nav_cue(common) {
+        bindings.push((nav, labels.navigate));
+    }
+    if let Some(confirm) = common.nav.primary_key(CommonNavAction::Confirm) {
+        bindings.push((confirm, labels.confirm));
+    }
+    let cancel_key = common
+        .global
+        .primary_key(CommonGlobalAction::Dismiss)
+        .or_else(|| common.nav.primary_key(CommonNavAction::Cancel));
+    if let Some(cancel) = &cancel_key {
+        bindings.push((cancel.clone(), labels.cancel));
+    }
+    (bindings, cancel_key)
+}
+
 #[cfg(test)]
-mod tests {
-    use ratatui::{Terminal, backend::TestBackend, layout::Rect, widgets::Padding};
+pub(crate) mod tests {
+    use ratatui::{Frame, Terminal, backend::TestBackend, layout::Rect, widgets::Padding};
 
     use super::{ModalFrame, ModalFrameSpec, render_modal_frame, render_modal_frame_with_padding};
-    use crate::{Theme, ThemePreset};
+    use crate::{CommonKeymap, Theme, ThemePreset};
+
+    pub(crate) fn assert_picker_footer_overrides_and_unbinding(
+        nav_label: &str,
+        confirm_label: &str,
+        cancel_label: &str,
+        render: impl Fn(&CommonKeymap) -> Result<(String, Option<String>), std::convert::Infallible>,
+    ) -> Result<(), std::convert::Infallible> {
+        assert_picker_footer_custom(confirm_label, cancel_label, &render)?;
+        assert_picker_footer_unbound(nav_label, confirm_label, cancel_label, &render)
+    }
+
+    fn assert_picker_footer_custom(
+        confirm_label: &str,
+        cancel_label: &str,
+        render: &impl Fn(&CommonKeymap) -> Result<(String, Option<String>), std::convert::Infallible>,
+    ) -> Result<(), std::convert::Infallible> {
+        let custom_file = crate::KeymapFile::parse_toml(
+            "[common.global]\ndismiss = \"Ctrl+G\"\n\
+             [common.nav]\nconfirm = \"Ctrl+Y\"\ncancel = []\n",
+        );
+        let custom = CommonKeymap::load(crate::KeymapPreset::Default, &custom_file);
+        let (rendered, cancel_slice) = render(&custom)?;
+        assert!(rendered.contains(&format!("[Ctrl+Y] {confirm_label}")));
+        assert!(rendered.contains(&format!("[Ctrl+G] {cancel_label}")));
+        assert!(!rendered.contains("[Esc]"));
+        assert!(!rendered.contains("[↵]"));
+        assert_eq!(
+            cancel_slice.as_deref(),
+            Some(format!("[Ctrl+G] {cancel_label}").as_str())
+        );
+
+        let fallback_file = crate::KeymapFile::parse_toml(
+            "[common.global]\ndismiss = []\n\
+             [common.nav]\ncancel = \"q\"\n",
+        );
+        let fallback = CommonKeymap::load(crate::KeymapPreset::Default, &fallback_file);
+        let (_, fallback_cancel) = render(&fallback)?;
+        assert_eq!(
+            fallback_cancel.as_deref(),
+            Some(format!("[q] {cancel_label}").as_str())
+        );
+        Ok(())
+    }
+
+    fn assert_picker_footer_unbound(
+        nav_label: &str,
+        confirm_label: &str,
+        cancel_label: &str,
+        render: &impl Fn(&CommonKeymap) -> Result<(String, Option<String>), std::convert::Infallible>,
+    ) -> Result<(), std::convert::Infallible> {
+        let unbound_file = crate::KeymapFile::parse_toml(
+            "[common.global]\ndismiss = []\nfocus_next = []\n\
+             [common.nav]\nmove_up = []\nmove_down = []\nconfirm = []\ncancel = []\n",
+        );
+        let unbound = CommonKeymap::load(crate::KeymapPreset::Default, &unbound_file);
+        let (rendered, cancel_slice) = render(&unbound)?;
+        assert_eq!(cancel_slice, None);
+        assert!(!rendered.contains(nav_label));
+        assert!(!rendered.contains(confirm_label));
+        assert!(!rendered.contains(cancel_label));
+        Ok(())
+    }
+
+    pub(crate) fn render_modal_test<T>(
+        render: impl FnOnce(&mut Frame<'_>, Rect) -> (T, Option<Rect>),
+    ) -> Result<(String, T, Option<String>), std::convert::Infallible> {
+        let mut terminal = Terminal::new(TestBackend::new(80, 24))?;
+        let mut out = None;
+        let _frame = terminal.draw(|frame| {
+            out = Some(render(frame, frame.area()));
+        })?;
+        let (layout, cancel_btn) = out.unwrap_or_else(|| unreachable!("draw closure always runs"));
+        let buf = terminal.backend().buffer();
+        let mut rendered = String::new();
+        for y in 0..buf.area.height {
+            for x in 0..buf.area.width {
+                rendered.push_str(buf[(x, y)].symbol());
+            }
+            rendered.push('\n');
+        }
+        let cancel_slice = cancel_btn.map(|rect| {
+            (rect.x..rect.right())
+                .map(|x| buf[(x, rect.y)].symbol())
+                .collect::<String>()
+        });
+        Ok((rendered, layout, cancel_slice))
+    }
 
     #[test]
     fn default_and_custom_padding_compute_expected_inner_rects()

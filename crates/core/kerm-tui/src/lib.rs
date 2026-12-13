@@ -44,7 +44,10 @@ pub use components::{
         render_open_composer, replace_composer_text, set_composer_cursor, step_composer_history,
     },
     dividers::{render_horizontal_divider, render_vertical_divider, spinner_glyph},
-    help_bar::{build_help_bar_line, build_responsive_help_bar, modal_footer_esc_rect},
+    help_bar::{
+        build_help_bar_line, build_responsive_help_bar, modal_footer_esc_rect,
+        modal_footer_key_rect,
+    },
     help_modal::{
         HelpModalLabels, HelpModalLayout, HelpModalOutcome, HelpSection, handle_help_modal_key,
         render_help_modal, scroll_help_modal,
@@ -74,7 +77,7 @@ pub use components::{
     },
     theme_picker::{
         ThemePickerLabels, ThemePickerLayout, ThemePickerOutcome, ThemePickerState,
-        render_theme_picker_modal,
+        render_theme_picker_modal, render_theme_picker_modal_with,
     },
     toast::{BannerKind, render_banner_toast},
 };

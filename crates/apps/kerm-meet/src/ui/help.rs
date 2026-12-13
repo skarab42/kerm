@@ -35,7 +35,13 @@ pub(super) fn render_keymap_picker(
         apply: &apply,
         cancel: &cancel,
     };
-    let layout = render_keymap_picker_modal(frame, area, picker, &labels, &state.theme);
+    let layout = render_keymap_picker_modal(
+        frame,
+        area,
+        picker,
+        &labels,
+        (&state.theme, &state.keymap.common),
+    );
 
     let mut regions = state.layout.get();
     regions.overlay_modal = layout.modal;
