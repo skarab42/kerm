@@ -67,6 +67,12 @@ impl ConfigStore {
         }
     }
 
+    #[cfg(test)]
+    #[must_use]
+    pub(crate) const fn from_paths(paths: KermPaths) -> Self {
+        Self { paths }
+    }
+
     /// Loads `[ui]` and `[meet]` from `<config_dir>/kerm/config.toml`.
     #[must_use]
     pub(crate) fn load_config(&self) -> MeetConfig {

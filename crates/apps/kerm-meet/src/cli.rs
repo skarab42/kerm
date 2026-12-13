@@ -1,6 +1,7 @@
 //! Command-line arguments for `kerm-meet`.
 
 use clap::Parser;
+use kerm_meet_rt::DisplayName;
 use kerm_tui::CommonCliArgs;
 
 /// Terminal user interface for live conferencing in the `kerm` suite.
@@ -11,8 +12,8 @@ pub(crate) struct Cli {
     pub(crate) room: Option<String>,
 
     /// Display name shown to other participants (persisted in `config.toml`).
-    #[arg(long)]
-    pub(crate) nick: Option<String>,
+    #[arg(long, value_parser = DisplayName::parse)]
+    pub(crate) nick: Option<DisplayName>,
 
     /// Shared UI and logging options.
     #[command(flatten)]
