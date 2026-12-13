@@ -1,6 +1,6 @@
 # kerm Keybindings
 
-Single source of truth for keyboard presets, `keymap.toml` customization, and action bindings across all `kerm` TUI applications (`kerm-chat`, `kerm-meet`, and shared modals/lists).
+Single source of truth for keyboard presets, `keymap.toml` customization, and action bindings across all `kerm` TUI applications (`kerm-chat`, `kerm-meet`, and shared modals/lists). See [ADR 0001](adr/0001-keymap-architecture-and-boundaries.md) for the keymap architecture and the boundary between configurable actions and inline text-editor primitives.
 
 ---
 
@@ -46,7 +46,7 @@ User overrides live in `<config_dir>/kerm/keymap.toml`, shared across all `kerm`
 Keybindings resolve in three layers (later layers override earlier ones):
 
 1. **Built-in preset** (`default`, `vim`, or `vscode`).
-2. **Suite-wide overrides** (`[common.global]`, `[common.nav]`, `[common.composer]`) — automatically inherited by app panes that map those common actions.
+2. **Suite-wide overrides** (`[common.global]`, `[common.nav]`, `[common.composer]`, `[common.modal]`) — automatically inherited by app panes and shared modals/pickers that map those common actions.
 3. **App-specific overrides** (`[chat.*]`, `[meet.*]`) — override only that app's section without affecting other apps.
 
 ### Action → Keys Syntax
@@ -84,13 +84,14 @@ Each entry maps a `snake_case` action name to a single key sequence string or an
 | `focus_next` | `Tab` | `Tab` | `Tab` | Cycle focus to the next pane/control |
 | `focus_prev` | `Shift+Tab` | `Shift+Tab` | `Shift+Tab` | Cycle focus to the previous pane/control |
 | `dismiss` | `Esc` | `Esc` | `Esc` | Dismiss active modal, banner, or transient UI |
+| `redraw` | `F5`, `Ctrl+L` | `F5`, `Ctrl+L` | `F5`, `Ctrl+L` | Clear and force a full terminal repaint |
 
 #### `[common.nav]`
 
 | Action | `default` | `vim` | `vscode` | Description |
 | --- | --- | --- | --- | --- |
-| `move_up` | `Up`, `k` | `k`, `Up` | `Up` | Move selection or scroll up one row |
-| `move_down` | `Down`, `j` | `j`, `Down` | `Down` | Move selection or scroll down one row |
+| `move_up` | `Up`, `k`, `Ctrl+P` | `k`, `Up`, `Ctrl+P` | `Up`, `Ctrl+P` | Move selection or scroll up one row |
+| `move_down` | `Down`, `j`, `Ctrl+N` | `j`, `Down`, `Ctrl+N` | `Down`, `Ctrl+N` | Move selection or scroll down one row |
 | `move_left` | `Left`, `h` | `h`, `Left` | `Left` | Move selection or focus left |
 | `move_right` | `Right`, `l` | `l`, `Right` | `Right` | Move selection or focus right |
 | `page_up` | `PageUp` | `PageUp`, `Ctrl+B` | `PageUp` | Scroll up by one viewport page |
@@ -111,6 +112,15 @@ Each entry maps a `snake_case` action name to a single key sequence string or an
 | `clear_input` | `Ctrl+U` | `Ctrl+U` | `Ctrl+U` | Clear composer buffer and reset history navigation |
 | `history_prev` | `Up` | `Up` | `Up` | Recall previous prefix-filtered input history entry |
 | `history_next` | `Down` | `Down` | `Down` | Recall next prefix-filtered input history entry |
+
+#### `[common.modal]`
+
+| Action | `default` | `vim` | `vscode` | Description |
+| --- | --- | --- | --- | --- |
+| `toggle` | `Space` | `Space` | `Space` | Toggle a checkbox, radio option, or onboarding save-token toggle |
+| `test_notification` | `t`, `T` | `t`, `T` | `t`, `T` | Send a test notification from `/notify` |
+| `confirm_yes` | `y`, `Y` | `y`, `Y` | `y`, `Y` | Confirm a yes/no dialog (e.g. delete confirmation) |
+| `confirm_no` | `n`, `N` | `n`, `N` | `n`, `N` | Decline/cancel a yes/no dialog |
 
 ---
 
@@ -138,11 +148,11 @@ Inherits `move_up`, `move_down`, `move_left`, `move_right`, `jump_top`, `jump_bo
 
 #### `[chat.messages]` *(Main Stream & Thread Stream)*
 
-Inherits `move_up`, `move_down`, `move_left`, `move_right`, `page_up`, `page_down`, `half_page_up`, `half_page_down`, `jump_top`, and `jump_bottom` from `[common.nav]`, plus:
+Inherits `move_up`, `move_down`, `move_left`, `move_right`, `page_up`, `page_down`, `half_page_up`, `half_page_down`, `jump_top`, `jump_bottom`, and `confirm` (`Enter`: open thread in main stream, focus thread composer inside thread) from `[common.nav]`, plus:
 
 | Action | `default` | `vim` | `vscode` | Description |
 | --- | --- | --- | --- | --- |
-| `open_thread` | `Enter`, `t` | `Enter`, `t` | `Enter`, `t` | Open thread for selected message and focus thread composer |
+| `open_thread` | `t` | `t` | `t` | Open thread for selected message (or close active thread) |
 | `jump_permalink` | `g` | `g f` | `g` | Jump in-app to the original message of a same-workspace permalink embed |
 | `edit` | `e` | `e` | `F2`, `e` | Edit selected own message in the composer |
 | `delete` | `d` | `d` | `Delete`, `d` | Delete selected own message (with confirmation modal) |
@@ -165,6 +175,13 @@ Inherits all `[common.composer]` actions (`send`, `newline`, `clear_input`, `his
 
 *(Inline completion in composers: `Tab` / `Shift+Tab` cycles `/command`, `@mention`, and `:emoji:` suggestions; `Right` at end of line accepts inline ghost text.)*
 
+#### `[chat.modals]`
+
+| Action | `default` | `vim` | `vscode` | Description |
+| --- | --- | --- | --- | --- |
+| `clear_custom_status` | `x`, `Delete` | `x`, `Delete` | `x`, `Delete` | Clear active custom status inside the status picker modal |
+| `unsave_post` | `Ctrl+D` | `Ctrl+D` | `Ctrl+D` | Unsave (unbookmark) the highlighted post on the Search modal's Saved tab |
+
 ---
 
 ### `kerm-meet` (`[meet.*]`)
@@ -174,6 +191,12 @@ Inherits all `[common.composer]` actions (`send`, `newline`, `clear_input`, `his
 | Action | `default` | `vim` | `vscode` | Description |
 | --- | --- | --- | --- | --- |
 | `open_theme_picker` | `Ctrl+T` | `Ctrl+T` | `Ctrl+T` | Open interactive live-preview theme picker modal |
+
+#### `[meet.lobby]`
+
+| Action | `default` | `vim` | `vscode` | Description |
+| --- | --- | --- | --- | --- |
+| `random_room` | `Ctrl+N` | `Ctrl+N` | `Ctrl+N` | Generate a random room name and focus the room input field |
 
 #### `[meet.controls]`
 

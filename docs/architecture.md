@@ -65,7 +65,7 @@ backend = "env" # future: "auto" | "keyring" | "env"
 workspace = "my-team"
 ```
 
-Custom user keybinding overrides live in `<config_dir>/kerm/keymap.toml` (3-layer cascade: preset → `[common.*]` → `[<svc>.*]`; see [`docs/keybindings.md`](keybindings.md)).
+Custom user keybinding overrides live in `<config_dir>/kerm/keymap.toml` (3-layer cascade: preset → `[common.*]` → `[<svc>.*]`; see [`docs/keybindings.md`](keybindings.md) and [ADR 0001](adr/0001-keymap-architecture-and-boundaries.md)).
 
 Token resolution for any service `<svc>` (e.g. `chat`, `meet`) follows strict precedence:
 1. `KERM_<SVC>_API_TOKEN` environment variable (service-specific override).
