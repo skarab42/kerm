@@ -112,10 +112,9 @@ pub(super) fn handle_switch_workspace(ctx: &RuntimeContext, subdomain: Subdomain
             )
             .await
             .map(Box::new),
-            None => Err(LoadError {
-                is_unauthorized: true,
-                message: t!("error.invalid_token").into_owned(),
-            }),
+            None => Err(LoadError::unauthorized(
+                t!("error.invalid_token").into_owned(),
+            )),
         };
         send_action(
             &tx,
@@ -247,6 +246,9 @@ pub(super) fn spawn_workspace_load(
                 generation,
                 snapshot: Box::new(snapshot),
             }),
+            Err(err) if err.is_auth_or_scope_failure() => {
+                auth_failed_action(generation, err.message, env_path_display)
+            }
             Err(err) => load_error_to_action(err, &env_path_display, generation, None, None),
         };
         send_action(&tx, action).await;

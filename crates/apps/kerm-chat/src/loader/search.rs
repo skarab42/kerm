@@ -108,9 +108,6 @@ pub(crate) async fn set_post_flagged(
             error = ?err,
             "failed to update flagged post preference"
         );
-        LoadError {
-            is_unauthorized: matches!(err, kerm_chat_api::ApiError::Unauthorized { .. }),
-            message: super::format_api_error(&err),
-        }
+        LoadError::from_api_error(&err, super::format_api_error(&err))
     })
 }

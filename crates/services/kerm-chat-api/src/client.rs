@@ -109,14 +109,16 @@ impl ChatClient {
         let mut response = request.send().await?;
         let status = response.status();
 
-        if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
+        if status == StatusCode::UNAUTHORIZED {
             let bytes = response.bytes().await.unwrap_or_default();
             let (code, reason) = extract_error_details(&bytes);
-            return Err(ApiError::Unauthorized {
-                status: status.as_u16(),
-                code,
-                reason,
-            });
+            return Err(ApiError::Unauthorized { code, reason });
+        }
+
+        if status == StatusCode::FORBIDDEN {
+            let bytes = response.bytes().await.unwrap_or_default();
+            let (code, reason) = extract_error_details(&bytes);
+            return Err(ApiError::Forbidden { code, reason });
         }
 
         if status == StatusCode::TOO_MANY_REQUESTS {

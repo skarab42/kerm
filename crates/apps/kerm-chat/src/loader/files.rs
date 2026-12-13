@@ -92,10 +92,7 @@ async fn upload_one(
             read_bounded_local_file(&path, &attachment.filename).await?
         }
     };
-    validate_attachment_size(bytes.len() as u64).map_err(|message| LoadError {
-        is_unauthorized: false,
-        message,
-    })?;
+    validate_attachment_size(bytes.len() as u64).map_err(LoadError::other)?;
     let resp = api
         .upload_file(subdomain, channel_id, &attachment.filename, bytes)
         .await
@@ -104,9 +101,10 @@ async fn upload_one(
         .into_iter()
         .next()
         .map(|info| info.id)
-        .ok_or_else(|| LoadError {
-            is_unauthorized: false,
-            message: t!("attach.upload_failed", name = attachment.filename.as_str()).into_owned(),
+        .ok_or_else(|| {
+            LoadError::other(
+                t!("attach.upload_failed", name = attachment.filename.as_str()).into_owned(),
+            )
         })
 }
 
@@ -116,21 +114,12 @@ async fn read_bounded_local_file(
 ) -> Result<Vec<u8>, LoadError> {
     let meta = tokio::fs::metadata(path).await.map_err(|err| {
         error!(path = %path.display(), error = %err, "failed to stat local attachment");
-        LoadError {
-            is_unauthorized: false,
-            message: t!("attach.upload_failed", name = filename).into_owned(),
-        }
+        LoadError::other(t!("attach.upload_failed", name = filename).into_owned())
     })?;
-    validate_attachment_size(meta.len()).map_err(|message| LoadError {
-        is_unauthorized: false,
-        message,
-    })?;
+    validate_attachment_size(meta.len()).map_err(LoadError::other)?;
     tokio::fs::read(path).await.map_err(|err| {
         error!(path = %path.display(), error = %err, "failed to read local attachment");
-        LoadError {
-            is_unauthorized: false,
-            message: t!("attach.upload_failed", name = filename).into_owned(),
-        }
+        LoadError::other(t!("attach.upload_failed", name = filename).into_owned())
     })
 }
 

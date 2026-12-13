@@ -29,12 +29,19 @@ pub enum ApiError {
         retry_after_secs: Option<u64>,
     },
 
-    /// Server returned an authentication or authorization failure (`401` / `403`).
-    #[error("authentication failed with HTTP {status}")]
+    /// Server rejected the credentials (`401 Unauthorized`).
+    #[error("authentication failed with HTTP 401")]
     Unauthorized {
-        /// HTTP status code (`401` or `403`).
-        status: u16,
         /// Optional machine-readable error code (`invalid_token`, `expired_token`, `not_authorized`, etc.).
+        code: Option<String>,
+        /// Optional server diagnostic description (never contains credentials).
+        reason: Option<String>,
+    },
+
+    /// Server refused permission for the requested resource or action (`403 Forbidden`).
+    #[error("access forbidden with HTTP 403")]
+    Forbidden {
+        /// Optional machine-readable error code (`not_authorized`, `api.context.permissions.app_error`, etc.).
         code: Option<String>,
         /// Optional server diagnostic description (never contains credentials).
         reason: Option<String>,

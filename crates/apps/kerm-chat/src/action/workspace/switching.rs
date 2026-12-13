@@ -56,7 +56,7 @@ pub(in crate::action) fn handle_workspace_switch(
             }
             effects
         }
-        Err(err) if err.is_unauthorized => handle_auth_failed(
+        Err(err) if err.is_auth_or_scope_failure() => handle_auth_failed(
             state,
             state.workspace_generation,
             err.message,

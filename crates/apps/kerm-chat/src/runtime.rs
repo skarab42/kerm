@@ -308,7 +308,7 @@ fn auth_failed_action(
 }
 
 fn unauthorized_action(err: &LoadError, env_path_display: &str, generation: u64) -> Option<Action> {
-    err.is_unauthorized
+    err.is_unauthorized()
         .then(|| auth_failed_action(generation, err.message.clone(), env_path_display))
 }
 
@@ -318,7 +318,7 @@ fn load_error_to_action_with(
     generation: u64,
     on_other: impl FnOnce(String) -> Action,
 ) -> Action {
-    if err.is_unauthorized {
+    if err.is_unauthorized() {
         auth_failed_action(generation, err.message, env_path_display)
     } else {
         on_other(err.message)

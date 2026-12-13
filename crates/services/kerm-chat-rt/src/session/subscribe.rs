@@ -20,7 +20,7 @@ pub(super) enum SubscribeOutcome {
 }
 
 const fn is_forbidden_auth_error(err: &ApiError) -> bool {
-    matches!(err, ApiError::Unauthorized { status: 403, .. })
+    matches!(err, ApiError::Forbidden { .. })
 }
 
 pub(super) fn auth_warning(channel: &str, err: &ApiError) -> RealtimeEvent {
