@@ -20,7 +20,7 @@ kerm/
 └── crates/
     ├── core/                       # Shared across ALL services & TUIs (locale-agnostic)
     │   ├── kerm-core/              # BearerToken, SecretStore, hierarchical config paths, HTTP helpers, rustls CryptoProvider policy
-    │   └── kerm-tui/               # Semantic themes, NO_COLOR, shared UI & graphics (Halfblocks/Kitty/Sixel), nucleo-matcher fuzzy search, TerminalSession (focus tracking), OSC 52/OS clipboard, hybrid OSC/OS notifications (`notify`), emoji/text/time & unified VT100 FrameFixes helpers
+    │   └── kerm-tui/               # Semantic themes, NO_COLOR, configurable Keymap presets & keymap.toml overrides, shared UI & graphics (Halfblocks/Kitty/Sixel), nucleo-matcher fuzzy search, TerminalSession (focus tracking), OSC 52/OS clipboard, hybrid OSC/OS notifications (`notify`), emoji/text/time & unified VT100 FrameFixes helpers
     ├── services/                   # Pure domain clients (0 UI, 0 i18n) — 1–2 crates per service
     │   ├── kerm-chat-api/          # Pure HTTP client, domain types, PHP quirk deserializers
     │   ├── kerm-chat-rt/           # Pusher v7 WebSocket client & event decoder
@@ -54,6 +54,7 @@ All `kerm` TUIs share `<config_dir>/kerm/config.toml` with common `[ui]` and `[a
 ```toml
 [ui]
 theme = "charm"
+keymap = "default" # "default" | "vim" | "vscode"
 lang = "fr"
 mouse = true
 
@@ -63,6 +64,8 @@ backend = "env" # future: "auto" | "keyring" | "env"
 [chat]
 workspace = "my-team"
 ```
+
+Custom user keybinding overrides live in `<config_dir>/kerm/keymap.toml` (3-layer cascade: preset → `[common.*]` → `[<svc>.*]`; see [`docs/keybindings.md`](keybindings.md)).
 
 Token resolution for any service `<svc>` (e.g. `chat`, `meet`) follows strict precedence:
 1. `KERM_<SVC>_API_TOKEN` environment variable (service-specific override).
@@ -95,7 +98,7 @@ To add a new service `<svc>` (e.g. `meet`, `drive`, `mail`):
 
 1. **Specify protocol & UX:** Add `docs/services/<svc>/api.md` and `docs/services/<svc>/ux.md`.
 2. **Service crate:** Create `crates/services/kerm-<svc>-api/` depending on `kerm-core` (zero UI, zero i18n, full unit + wire-fixture + HTTP tests).
-3. **App crate:** Create `crates/apps/kerm-<svc>/` (`lib.rs` + `app.rs` + thin `main.rs` + `locales/{en,fr}.toml`) depending on `kerm-core`, `kerm-tui`, and `kerm-<svc>-api`. Reuse `kerm-tui`'s shared UI components (`render_app_shell`, `render_horizontal_divider`, `render_vertical_divider`, `render_open_composer`, `render_completion_slot`, `render_ghost_text`, `render_input_box`, `render_modal_frame`, `render_modal_frame_with_padding`, `render_help_modal`, `ThemePickerState`/`render_theme_picker_modal`, `NotifySettingsState`/`render_notify_settings_modal`, `render_banner_toast`, `build_responsive_help_bar`, `build_help_bar_line`, `InputHistory`, fuzzy slash-command and inline `@mention`/`:emoji:` token completion (`detect_inline_token`, `replace_inline_token`, `InlineCycleState`), `map_terminal_event`, `FrameFixes`, and emoji/text/time helpers) rather than duplicating chrome.
+3. **App crate:** Create `crates/apps/kerm-<svc>/` (`lib.rs` + `app.rs` + thin `main.rs` + `locales/{en,fr}.toml`) depending on `kerm-core`, `kerm-tui`, and `kerm-<svc>-api`. Reuse `kerm-tui`'s shared UI components (`render_app_shell`, `render_horizontal_divider`, `render_vertical_divider`, `render_open_composer`, `render_completion_slot`, `render_ghost_text`, `render_input_box`, `render_modal_frame`, `render_modal_frame_with_padding`, `render_help_modal`, `Keymap`/`CommonKeymap`/`KeymapFile`, `KeymapPickerState`/`render_keymap_picker_modal`, `ThemePickerState`/`render_theme_picker_modal`, `NotifySettingsState`/`render_notify_settings_modal`, `render_banner_toast`, `build_responsive_help_bar`, `build_help_bar_line`, `InputHistory`, fuzzy slash-command and inline `@mention`/`:emoji:` token completion (`detect_inline_token`, `replace_inline_token`, `InlineCycleState`), `map_terminal_event`, `FrameFixes`, and emoji/text/time helpers) rather than duplicating chrome.
 4. **Register internal deps:** Add `kerm-<svc>-api` to `[workspace.dependencies]` in root `Cargo.toml` (workspace members already glob `crates/{core,services,apps}/*`).
 5. **Verify:** Pass `cargo fmt`, `cargo clippy`, `cargo doc` (`RUSTDOCFLAGS="-D warnings"`), `cargo test`, and `cargo deny check`.
 
@@ -106,6 +109,7 @@ To add a new service `<svc>` (e.g. `meet`, `drive`, `mail`):
 | Responsibility | Crate | Notes |
 | --- | --- | --- |
 | TUI framework & backend | `ratatui` + `crossterm` | Cross-platform (Windows, Linux, macOS). |
+| Keybinding dispatch & chords | `keybinds` | Multi-key chord matching and key-sequence parsing powering `kerm-tui::keymap`. |
 | Clipboard text copy | `arboard` + OSC 52 | Native OS clipboard (`arboard` w/ Wayland data-control) paired with OSC 52 (`tmux` passthrough). |
 | Terminal & OS notifications | `notify-rust` + OSC 99/777/9/0 | Hybrid `kerm-tui::notify` engine (OSC 99/777/9 w/ `tmux` passthrough, native OS via `notify-rust` on a dedicated thread, `BEL`, and `OSC 0` tab title). |
 | Markdown rendering | `tui-markdown` | Converts Markdown directly to `ratatui::text::Text`. |

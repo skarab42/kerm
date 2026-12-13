@@ -73,6 +73,7 @@ Typed directly in the bottom composer:
 | `/ws [name]` | Open the workspace picker or switch directly to workspace `<name>`. The current workspace stays active while the target loads or refuses access. If the target fails to load, its name appears in the banner. Only a successful switch saves the new workspace to `config.toml`. |
 | `/status [online\|away\|dnd\|offline\|:emoji: text\|custom text\|clear]` | Open the interactive status picker (with `[x]` to clear custom status), set presence, or set/clear a custom emoji + text status. |
 | `/theme [charm\|tokyo\|laurent\|light]` | Open the live-preview theme picker (revert on `Esc`) or switch theme directly (persisted to `config.toml`). |
+| `/keymap [default\|vim\|vscode\|edit\|reload]` | Open the interactive preset picker (`Enter` applies & saves to `config.toml`, `Esc` cancels), switch presets directly, create/open `keymap.toml` in your OS editor (`edit`), or reload `keymap.toml` live (`reload`). |
 | `/mouse [on\|off]` | Toggle or set terminal mouse capture (persisted as `[ui] mouse` in `config.toml`) to allow free native terminal text selection. |
 | `/notify [off\|mentions\|all\|test]` | Open the interactive notification settings modal (radio mode + checkboxes + backend diagnostics + `t` to test), set trigger mode directly, or send a test notification. |
 | `/clear` | Clear local scrollback view (does not delete server messages). |
@@ -85,50 +86,18 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
 
 ## 4. Keybindings & Mouse
 
+All keyboard presets (`default`, `vim`, `vscode`), `keymap.toml` customization, multi-key chords, and complete action tables for `kerm-chat` (`[common.*]` and `[chat.*]`) are documented in **[`docs/keybindings.md`](../../keybindings.md)**.
+
+### `kerm-chat` Mouse & Pointer Interactions
+
 | Context | Input | Action |
 | --- | --- | --- |
-| Global | `Ctrl+C` | Quit cleanly |
-| Global | `Tab` / `Shift+Tab` | Cycle focus (Composer ↔ Sidebar ↔ Messages, plus Thread panes when open) |
-| Global | `Alt+Up` / `Alt+Down` | Previous / next channel (IRC-style fast switch) |
-| Global | `Ctrl+K` | Quick channel/DM switcher filter (also lists cached workspace users with a `New DM` tag to start a 1-on-1 DM directly) |
-| Global | `Ctrl+F` | Open Search & Saved modal (live 300ms debounced search-as-you-type on `Search`, fuzzy filter on `Saved`, full cursor editing, `Tab` switches tabs, `Enter` searches immediately or jumps to post, `Ctrl+D` unsaves on `Saved`, `Esc` closes) |
-| Sidebar | `Up`/`Down` or `j`/`k` | Move selection across section headers, channels, DMs, drafts, and unread threads |
-| Sidebar | `Enter` / Left-click | Collapse/expand a section header, open a channel/DM, open a draft (focusing its composer), or open an unread thread |
-| Sidebar | `d` | Delete selected draft from `DRAFTS` (clears matching open composer for active drafts and deletes/retries deletion on server) |
-| Sidebar | `Space` | Collapse/expand a section header |
-| Sidebar | `Left`/`h` or `Right`/`l` | Collapse/expand section header, jump to parent header (`h`), or jump to Messages (`l`) |
-| Sidebar | `m` | Toggle mute state on the selected channel, DM, or custom category header |
-| Messages | `Up`/`Down` or `j`/`k`, Left-click | Select previous / next message (auto-scrolls to keep selection visible) |
-| Messages | `PageUp`/`PageDown` | Scroll by full viewport page (auto-prefetches older posts via `before` near top, or newer posts via `after` when detached) |
-| Messages | Mouse wheel | Scroll history line-by-line (3 lines per notch) |
-| Messages | `End` / `G` | Jump to latest message and clear selection (reloads live tail if viewing a historical `around` window) |
-| Messages | `Left`/`h` or `Right`/`l` | Jump focus directly to Sidebar (`Left`/`h`) or an already-open Thread (`Right`/`l`) |
-| Messages | `Enter` / `t` | Open thread for selected message (adaptive split `>= 110` cols or dedicated view `< 110` cols) and focus thread composer |
-| Messages | `g` | Jump in-app to the original message of a same-workspace kChat permalink embed (switches channel / opens thread if needed) |
-| Messages | `e` | Edit selected own message in the composer (`PUT /api/v4/posts/:id/patch`) |
-| Messages | `d` | Delete selected own message (with confirmation modal) |
-| Messages | `r` | Open filterable emoji reaction picker to toggle reactions on the selected message |
-| Messages | `y` | Copy selected message text (or webhook attachment summary) to clipboard via OSC 52 + native OS clipboard |
-| Messages | `b` | Save/unsave (bookmark/flag) the selected message |
-| Messages | `Shift+drag` / `Option+drag` | Bypass mouse capture in most terminals for native partial text selection (or run `/mouse off`) |
-| Messages | `v` / `o` / `s` | Preview media/text/OpenGraph or webhook image in-TUI (`v`), open non-executable file or link in OS app (`o`), or save file to Downloads (`s`) |
-| Messages | `Esc` | Dismiss active banner or clear message selection |
-| Composer | `Enter` | Send message, save active edit, or execute `/command` |
-| Composer | `Ctrl+E` | Edit your latest message in the active channel |
-| Composer | `Ctrl+U` | Clear composer input and reset history navigation |
-| Composer | `Ctrl+V` / Drag & Drop | Paste an image from the OS clipboard or drop a local file to queue an attachment (`Esc` removes, `Enter` uploads & sends) |
-| Composer | `Shift+Enter` / `Alt+Enter` / `Ctrl+J` | Insert newline (`Ctrl+J` universal fallback) |
-| Composer | `Alt+Backspace` (`Option+Backspace`) / `Ctrl+Backspace` | Delete previous word (`Alt+Delete` / `Ctrl+Delete` deletes next word) |
-| Composer | `Up` / `Down` | Browse prefix-filtered input/command history (preserves unsent draft; non-message slash commands persisted to `<config_dir>/kerm/chat-history`; messages and message-bearing commands isolated across account switches) |
-| Composer | `Tab` / `Shift+Tab` | Fuzzy autocomplete `/command` + arguments (single-line) or inline `@mention` (0+ chars) and `:emoji:` (2+ chars, Unicode + custom) forward/backward — works multi-line and in post-edit mode (or cycles focus when not completing) |
-| Composer | `Right` (at end of line) | Accept inline ghost-text completion (`/command`, `@mention`, or `:emoji:`) |
-| Thread | `Enter` (in composer) | Send reply in thread (`root_id`) or save active in-thread edit; `Shift+Enter` / `Alt+Enter` / `Ctrl+J` inserts newline |
-| Thread | `Tab` / `Shift+Tab`, `Right` (in composer) | Fuzzy autocomplete inline `@mention` and `:emoji:` tokens forward/backward or accept ghost text (or cycle focus when not completing) |
-| Thread | `Up`/`Down` or `j`/`k`, Left-click | Select previous / next post in thread (auto-paginates older replies via `fromPost` + `direction=up`) |
-| Thread | `e` / `d` / `r` / `y` / `b` / `g` / `v` / `o` / `s` | Edit own post, delete own post, toggle reactions, copy text (`y`), save/unsave (`b`), jump to linked permalink (`g`), preview media (`v`), open (`o`), or save (`s`) |
-| Thread | `PageUp`/`PageDown`, `End`/`G`, wheel | Scroll thread replies |
-| Thread | `Esc` | Dismiss active banner or completion strip, cancel edit, clear selection/input, or close Thread panel and return to Messages |
-| Composer / Modals | `Esc` / Outside click | Dismiss banner, hide completion strip, clear input, or close/revert active modal |
+| Sidebar | Left-click | Collapse/expand a section header, open a channel/DM, open a draft (focusing its composer), or open an unread thread |
+| Messages / Thread | Left-click | Select message (auto-scrolls to keep selection visible) |
+| Messages / Thread | Mouse wheel | Scroll history line-by-line (3 lines per notch) |
+| Messages / Thread | `Shift+drag` / `Option+drag` | Bypass mouse capture in most terminals for native partial text selection (or run `/mouse off`) |
+| Composer | Drag & Drop | Drop a local file onto the terminal to queue an attachment (`Esc` removes, `Enter` uploads & sends) |
+| Modals | Outside click | Close or revert the active modal |
 
 ---
 
@@ -140,11 +109,12 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
   2. `KERM_API_TOKEN` environment variable (shared default; falls back to legacy `IK_API_TOKEN`).
   3. Local `.env` file (`dotenvy`, same key precedence).
   4. `<config_dir>/kerm/.env` (written when saving from onboarding; `0700` dir / `0600` file on Unix).
-- **Persistent user preferences (`<config_dir>/kerm/config.toml`):** Saves shared `[ui]` (`theme`, `lang`, `mouse`), `[auth]` (`backend`), and `[chat]` (`workspace`, `collapsed_sections`, `hide_muted`, plus `[chat.notifications]` with `mode`, `desktop`, `bell`, `title_badge`, `preview`) across restarts while preserving other service sections.
+- **Persistent user preferences (`<config_dir>/kerm/config.toml`):** Saves shared `[ui]` (`theme`, `keymap`, `lang`, `mouse`), `[auth]` (`backend`), and `[chat]` (`workspace`, `collapsed_sections`, `hide_muted`, plus `[chat.notifications]` with `mode`, `desktop`, `bell`, `title_badge`, `preview`) across restarts while preserving other service sections. Custom keybinding overrides live in `<config_dir>/kerm/keymap.toml` (see [`docs/keybindings.md`](../../keybindings.md)).
 - **Optional CLI flags (`clap`):**
   - *Override & persist into `config.toml`:*
     - `--workspace <subdomain>`: Pre-select initial workspace.
     - `--theme <charm|tokyo|laurent|light>`: Select built-in UI theme (default `charm`).
+    - `--keymap <default|vim|vscode>`: Select built-in keybinding preset (default `default`).
     - `--lang <en|fr>`: Override auto-detected OS UI language (defaults to OS locale via `sys-locale`, fallback `en`).
   - *Session-only (not persisted):*
     - `--log-file <path>`: Override debug log path (defaults to `<data_dir>/kerm-chat.log` in the OS local data directory).
