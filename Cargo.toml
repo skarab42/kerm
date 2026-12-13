@@ -100,10 +100,10 @@ directories = "6"
 dotenvy = "0.15"
 emojis = "0.9"
 gif = "0.14"
+jiff = { version = "0.2", features = ["tzdb-bundle-always"] }
 nucleo-matcher = "0.3.1"
 ratatui = { version = "0.30", features = ["unstable-rendered-line-info"] }
 ratatui-textarea = "0.9"
-time = { version = "0.3", features = ["formatting", "local-offset", "macros"] }
 toml = "0.8"
 tui-markdown = { version = "0.3", default-features = false }
 unicode-segmentation = "1.13"

@@ -2358,3 +2358,58 @@ fn colored_theme_markdown_warning_alert_uses_theme_warning_color()
     }
     Ok(())
 }
+
+#[test]
+fn dst_transition_midnight_messages_render_correct_times_and_date_separators()
+-> Result<(), Box<dyn std::error::Error>> {
+    let _guard = crate::i18n::TestLocaleGuard::set("en");
+    let (mut state, ch_id, _) = setup_channel_with_alice()?;
+
+    // Europe/Zurich 2026 DST transitions around 22:30 UTC:
+    // Spring forward (2026-03-29): CET +01:00 -> 2026-03-28 23:30; CEST +02:00 -> 2026-03-30 00:30
+    // Fall back      (2026-10-25): CEST +02:00 -> 2026-10-25 00:30; CET +01:00 -> 2026-10-25 23:30
+    state.stream.posts = vec![
+        make_post(990, ch_id, "before spring dst", 1_774_737_000_000)?,
+        make_post(991, ch_id, "after spring dst", 1_774_823_400_000)?,
+        make_post(992, ch_id, "before fall dst", 1_792_881_000_000)?,
+        make_post(993, ch_id, "after fall dst", 1_792_967_400_000)?,
+    ];
+    state.stream.bump_revision();
+
+    let out =
+        kerm_tui::with_timezone_override("Europe/Zurich", || render_to_string(&state, 100, 40))
+            .map_err(std::io::Error::other)??;
+
+    let d_mar28 = out.find("2026-03-28").ok_or("missing 2026-03-28 divider")?;
+    let d_mar30 = out.find("2026-03-30").ok_or("missing 2026-03-30 divider")?;
+    let d_oct25 = out.find("2026-10-25").ok_or("missing 2026-10-25 divider")?;
+    assert!(d_mar28 < d_mar30 && d_mar30 < d_oct25, "{out}");
+    assert!(!out.contains("2026-03-29"), "unexpected 2026-03-29:\n{out}");
+    assert!(!out.contains("2026-10-24"), "unexpected 2026-10-24:\n{out}");
+    assert_eq!(out.matches("2026-10-25").count(), 1, "{out}");
+
+    let pre_spring = &out[d_mar28..d_mar30];
+    let post_spring = &out[d_mar30..d_oct25];
+    let oct25_block = &out[d_oct25..];
+    assert!(
+        pre_spring.contains("23:30") && pre_spring.contains("before spring dst"),
+        "{pre_spring}"
+    );
+    assert!(
+        post_spring.contains("00:30") && post_spring.contains("after spring dst"),
+        "{post_spring}"
+    );
+    let fall_0030 = oct25_block
+        .find("00:30")
+        .ok_or("missing 00:30 before fall-back")?;
+    let fall_2330 = oct25_block
+        .find("23:30")
+        .ok_or("missing 23:30 after fall-back")?;
+    assert!(
+        fall_0030 < fall_2330
+            && oct25_block.contains("before fall dst")
+            && oct25_block.contains("after fall dst"),
+        "{oct25_block}"
+    );
+    Ok(())
+}

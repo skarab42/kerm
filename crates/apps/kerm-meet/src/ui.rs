@@ -936,4 +936,40 @@ mod tests {
         assert!(!after_removal.contains("PARTICIPANTS (10) ↑"));
         assert!(!after_removal.contains("PARTICIPANTS (10) ↓"));
     }
+
+    #[test]
+    fn room_chat_dst_transition_midnight_messages_render_correct_local_times() -> Result<(), String>
+    {
+        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+        state.screen = Screen::Room;
+        state.active_room = Some("standup-dev".to_owned());
+        state.connection = ConnectionState::Connected;
+        // Europe/Zurich spring-forward boundary around 22:30 UTC:
+        // 2026-03-28T22:30:00Z -> 23:30 (CET +01:00)
+        // 2026-03-29T22:30:00Z -> 00:30 (CEST +02:00)
+        state.push_message(RoomMessage {
+            sender_id: "alice".to_owned(),
+            sender_nick: "Alice".to_owned(),
+            body: "before dst shift".to_owned(),
+            timestamp_ms: 1_774_737_000_000,
+            is_self: true,
+        });
+        state.push_message(RoomMessage {
+            sender_id: "bob".to_owned(),
+            sender_nick: "Bob".to_owned(),
+            body: "after dst shift".to_owned(),
+            timestamp_ms: 1_774_823_400_000,
+            is_self: false,
+        });
+
+        let rendered =
+            kerm_tui::with_timezone_override("Europe/Zurich", || render_to_string(&state, 80, 24))?;
+        let alice_pos = rendered.find("Alice  23:30");
+        let bob_pos = rendered.find("Bob  00:30");
+        assert!(
+            alice_pos.is_some() && bob_pos.is_some() && alice_pos < bob_pos,
+            "expected DST-adjusted timestamps 23:30 and 00:30 in room transcript:\n{rendered}"
+        );
+        Ok(())
+    }
 }

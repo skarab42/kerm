@@ -8,8 +8,8 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
+use jiff::Zoned;
 use rust_i18n::t;
-use time::OffsetDateTime;
 
 use super::{PendingAttachment, validate_attachment_size};
 
@@ -34,11 +34,11 @@ pub(crate) fn read_clipboard_image() -> Result<Option<PendingAttachment>, String
 }
 
 fn clipboard_filename() -> String {
-    let now = OffsetDateTime::now_local().unwrap_or_else(|_| OffsetDateTime::now_utc());
+    let now = Zoned::now();
     format!(
         "clipboard-{:04}{:02}{:02}-{:02}{:02}{:02}.png",
         now.year(),
-        u8::from(now.month()),
+        now.month(),
         now.day(),
         now.hour(),
         now.minute(),
