@@ -3547,6 +3547,138 @@ fn jump_to_permalink_case_3_thread_reply_opens_thread_and_selects_reply()
     Ok(())
 }
 
+fn dispatch_loaded_thread(
+    state: &mut AppState,
+    root_id: Uuid,
+    (req_id, is_older, has_next): (u64, bool, bool),
+    posts: Vec<kerm_chat_api::models::post::Post>,
+) -> Vec<Effect> {
+    reduce(
+        state,
+        Action::Thread(ThreadAction::Loaded(Box::new(make_loaded_thread_page(
+            root_id, req_id, is_older, posts, has_next,
+        )))),
+    )
+}
+
+#[test]
+fn jump_to_permalink_older_thread_reply_paginates_until_selected_and_scrolled()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, dev_id, _dm_id) = seeded_chat_state()?;
+    let (root_id, older_id, latest_id) = (
+        Uuid::from_u128(825),
+        Uuid::from_u128(826),
+        Uuid::from_u128(827),
+    );
+    let linker = make_permalink_post(
+        828,
+        gen_id,
+        PermalinkTarget {
+            post_id: older_id,
+            channel_id: dev_id,
+            root_id: Some(root_id),
+            delete_at: 0,
+        },
+    )?;
+    state.stream.selected_post_id = Some(linker.id);
+    state.stream.posts = vec![linker];
+    state.focus = FocusPane::Messages;
+
+    let effects = press_g(&mut state);
+    let req1 = find_thread_load_req(&effects, false).ok_or("expected initial LoadPostThread")?;
+    let root = make_thread_post(825, dev_id, None, "Thread root", 1_000)?;
+    let latest = make_thread_post(827, dev_id, Some(root_id), "Latest reply", 3_000)?;
+    let page1_fx =
+        dispatch_loaded_thread(&mut state, root_id, (req1, false, true), vec![latest, root]);
+    let req2 = page1_fx
+        .iter()
+        .find_map(|e| match e {
+            Effect::Query(QueryEffect::LoadPostThread(p))
+                if p.root_post_id == root_id && p.from_post == Some(latest_id) =>
+            {
+                Some(p.request_id)
+            }
+            _ => None,
+        })
+        .ok_or("expected automatic older LoadPostThread")?;
+
+    let older = make_thread_post(826, dev_id, Some(root_id), "Older target reply", 2_000)?;
+    let _ = dispatch_loaded_thread(&mut state, root_id, (req2, true, false), vec![older]);
+    let thread = state.thread.as_deref().ok_or("thread should stay open")?;
+    assert_eq!(thread.stream.selected_post_id, Some(older_id));
+    assert!(thread.stream.pending_scroll_to_selected.get());
+    assert_eq!(thread.pending_select_post_id, None);
+    Ok(())
+}
+
+#[test]
+fn jump_to_missing_thread_reply_clears_pending_when_exhausted_and_reuses_open_thread()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, _, dev_id, _) = seeded_chat_state()?;
+    let (root_id, missing_id, latest_id) = (
+        Uuid::from_u128(835),
+        Uuid::from_u128(836),
+        Uuid::from_u128(837),
+    );
+
+    let fx = super::jump::jump_to_post(&mut state, dev_id, missing_id, Some(root_id));
+    let req1 = find_thread_load_req(&fx, false).ok_or("expected initial LoadPostThread")?;
+    let root = make_thread_post(835, dev_id, None, "Root", 1_000)?;
+    let latest = make_thread_post(837, dev_id, Some(root_id), "Latest", 2_000)?;
+    state.stream.posts = vec![root.clone()];
+    let exhausted_fx = dispatch_loaded_thread(
+        &mut state,
+        root_id,
+        (req1, false, false),
+        vec![latest, root],
+    );
+    assert!(find_thread_load_req(&exhausted_fx, true).is_none());
+    let thread = state.thread.as_deref().ok_or("thread open")?;
+    assert_eq!(thread.pending_select_post_id, None);
+    assert_eq!(thread.stream.selected_post_id, None);
+
+    // Jumping to an already-loaded reply in the open thread selects it with zero effects
+    assert_eq!(
+        super::jump::jump_to_post(&mut state, dev_id, latest_id, Some(root_id)),
+        Vec::new()
+    );
+    let thread = state.thread.as_deref().ok_or("thread open")?;
+    assert_eq!(thread.stream.selected_post_id, Some(latest_id));
+    assert!(thread.stream.pending_scroll_to_selected.get());
+    Ok(())
+}
+
+#[test]
+fn jump_to_older_thread_reply_clears_pending_on_older_page_failure()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, _, dev_id, _) = seeded_chat_state()?;
+    let generation = state.workspace_generation;
+    let (root_id, missing_id) = (Uuid::from_u128(835), Uuid::from_u128(836));
+
+    let fx = super::jump::jump_to_post(&mut state, dev_id, missing_id, Some(root_id));
+    let req1 = find_thread_load_req(&fx, false).ok_or("expected initial LoadPostThread")?;
+    let root = make_thread_post(835, dev_id, None, "Root", 1_000)?;
+    let latest = make_thread_post(837, dev_id, Some(root_id), "Latest", 2_000)?;
+    let page_fx =
+        dispatch_loaded_thread(&mut state, root_id, (req1, false, true), vec![latest, root]);
+    let older_req = find_thread_load_req(&page_fx, true).ok_or("expected older LoadPostThread")?;
+    reduce(
+        &mut state,
+        Action::Thread(ThreadAction::LoadFailed {
+            generation,
+            channel_id: dev_id,
+            root_post_id: root_id,
+            request_id: older_req,
+            is_older_page: true,
+            message: "timeout".to_owned(),
+        }),
+    );
+    let thread = state.thread.as_deref().ok_or("thread open")?;
+    assert_eq!(thread.pending_select_post_id, None);
+    assert_eq!(thread.pagination, PaginationState::HasMore);
+    Ok(())
+}
+
 #[test]
 fn jump_to_permalink_case_4_deleted_and_inaccessible_show_localized_toasts()
 -> Result<(), Box<dyn std::error::Error>> {

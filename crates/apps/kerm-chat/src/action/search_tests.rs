@@ -826,3 +826,86 @@ fn search_paste_preserves_unicode_and_strips_controls() -> Result<(), Box<dyn st
     ));
     Ok(())
 }
+
+fn dispatch_thread_page(
+    state: &mut AppState,
+    channel_id: Uuid,
+    root_post_id: Uuid,
+    (request_id, is_older_page, has_next): (u64, bool, bool),
+    posts: Vec<Post>,
+) -> Vec<Effect> {
+    let mut list = post_list(posts, false);
+    list.has_next = has_next;
+    reduce(
+        state,
+        Action::Thread(super::ThreadAction::Loaded(Box::new(
+            crate::state::LoadedThreadPage {
+                channel_id,
+                root_post_id,
+                request_id,
+                is_older_page,
+                posts: list,
+                users: Vec::new(),
+            },
+        ))),
+    )
+}
+
+fn find_thread_req(effects: &[Effect], root_id: Uuid, from_post: Option<Uuid>) -> Option<u64> {
+    effects.iter().find_map(|e| match e {
+        Effect::Query(QueryEffect::LoadPostThread(p))
+            if p.root_post_id == root_id && p.from_post == from_post =>
+        {
+            Some(p.request_id)
+        }
+        _ => None,
+    })
+}
+
+#[test]
+fn search_jump_to_older_thread_reply_paginates_until_selected_and_scrolled()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, _ch_gen, ch_ops, alice_id) = seeded_state()?;
+    let root_id = Uuid::from_u128(900);
+    let mut root = make_post(900, ch_ops, alice_id, "thread root");
+    root.create_at = 1_700_000_000_000;
+    let mut target_reply = make_post(901, ch_ops, alice_id, "older reply match");
+    target_reply.root_id = Some(root_id);
+    target_reply.create_at = 1_700_000_001_000;
+    let mut latest_reply = make_post(902, ch_ops, alice_id, "newer reply");
+    latest_reply.root_id = Some(root_id);
+    latest_reply.create_at = 1_700_000_002_000;
+    let (target_id, latest_reply_id) = (target_reply.id, latest_reply.id);
+
+    let _ = submit_command(&mut state, "/search older reply");
+    let Overlay::Search(modal) = &state.overlay else {
+        return Err("expected Search overlay".into());
+    };
+    let search_req = modal.request_id;
+    dispatch_search_loaded(&mut state, search_req, vec![target_reply.clone()], false);
+
+    let jump_fx = reduce(&mut state, Action::Key(key(KeyCode::Enter)));
+    let req1 = find_thread_req(&jump_fx, root_id, None).ok_or("expected initial LoadPostThread")?;
+    let page1_fx = dispatch_thread_page(
+        &mut state,
+        ch_ops,
+        root_id,
+        (req1, false, true),
+        vec![latest_reply, root],
+    );
+    let req2 = find_thread_req(&page1_fx, root_id, Some(latest_reply_id))
+        .ok_or("expected automatic older LoadPostThread")?;
+    let _ = dispatch_thread_page(
+        &mut state,
+        ch_ops,
+        root_id,
+        (req2, true, false),
+        vec![target_reply],
+    );
+
+    let thread = state.thread.as_deref().ok_or("thread should stay open")?;
+    assert_eq!(thread.stream.selected_post_id, Some(target_id));
+    assert!(thread.stream.pending_scroll_to_selected.get());
+    assert_eq!(thread.pending_select_post_id, None);
+    Ok(())
+}
