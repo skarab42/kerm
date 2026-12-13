@@ -264,21 +264,27 @@ impl AppState {
         )
     }
 
-    /// Returns `true` when the runtime loop should wake periodically for typing expiry, spinners,
-    /// or animated GIF playback.
+    /// Returns `true` when the runtime loop should wake periodically for typing expiry or spinners.
     #[must_use]
     pub(crate) fn needs_tick(&self) -> bool {
-        let preview_animating = matches!(
+        let preview_loading = matches!(
             &self.overlay,
-            Overlay::MediaPreview(p)
-                if matches!(p.content, MediaPreviewContent::Loading)
-                    || matches!(&p.content, MediaPreviewContent::Image { frames, .. } if frames.len() > 1)
+            Overlay::MediaPreview(p) if matches!(p.content, MediaPreviewContent::Loading)
         );
         !self.typing_users.is_empty()
             || self.is_loading()
             || self.is_thread_loading()
             || self.is_search_loading()
-            || preview_animating
+            || preview_loading
+    }
+
+    /// Returns `(request_id, frame_idx, delay)` for the active animated media preview frame, if any.
+    #[must_use]
+    pub(crate) fn animated_preview_frame(&self) -> Option<(u64, usize, std::time::Duration)> {
+        match &self.overlay {
+            Overlay::MediaPreview(p) => p.animated_frame_delay(),
+            _ => None,
+        }
     }
 
     /// Seeds collapsed sidebar section IDs loaded from `config.toml`.

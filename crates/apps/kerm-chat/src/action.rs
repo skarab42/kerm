@@ -65,14 +65,6 @@ fn handle_tick(state: &mut AppState) -> Vec<Effect> {
     if state.is_loading() || state.is_thread_loading() || state.needs_tick() {
         state.spinner_frame = state.spinner_frame.wrapping_add(1);
     }
-    if let crate::state::Overlay::MediaPreview(preview) = &mut state.overlay
-        && let MediaPreviewContent::Image {
-            frames, frame_idx, ..
-        } = &mut preview.content
-        && frames.len() > 1
-    {
-        *frame_idx = (*frame_idx + 1) % frames.len();
-    }
     search::tick_search_debounce(state)
 }
 
@@ -310,6 +302,17 @@ fn reduce_media(state: &mut AppState, action: MediaAction) -> Vec<Effect> {
                 && preview.request_id == request_id
             {
                 preview.content = content;
+            }
+            Vec::new()
+        }
+        MediaAction::AdvancePreviewFrame => {
+            if let crate::state::Overlay::MediaPreview(preview) = &mut state.overlay
+                && let MediaPreviewContent::Image {
+                    frames, frame_idx, ..
+                } = &mut preview.content
+                && frames.len() > 1
+            {
+                *frame_idx = (*frame_idx + 1) % frames.len();
             }
             Vec::new()
         }

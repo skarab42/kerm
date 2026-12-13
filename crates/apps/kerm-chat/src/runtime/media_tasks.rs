@@ -1,5 +1,7 @@
 //! Asynchronous in-TUI media preview download & decoding tasks.
 
+use std::{pin::Pin, time::Duration};
+
 use kerm_chat_api::{ChatClient, Subdomain};
 use rust_i18n::t;
 
@@ -10,6 +12,55 @@ use crate::{
     loader::{LoadError, download_file, download_file_prefix},
     state::{MediaPreviewContent, PreviewSource},
 };
+
+/// Per-frame deadline timer for animated GIF media previews.
+///
+/// Tracks the active `(request_id, frame_idx)` key and arms a single `tokio::time::Sleep`
+/// for that frame's exact display duration instead of quantizing to the 150ms UI tick.
+#[derive(Default)]
+pub(super) struct PreviewFrameTimer {
+    armed: Option<(u64, usize)>,
+    sleep: Option<Pin<Box<tokio::time::Sleep>>>,
+}
+
+impl PreviewFrameTimer {
+    /// Synchronizes the timer with the active animated preview frame, resetting the deadline
+    /// only when `(request_id, frame_idx)` changes.
+    pub(super) fn sync(&mut self, active: Option<(u64, usize, Duration)>) {
+        if let Some((request_id, frame_idx, delay)) = active {
+            let key = (request_id, frame_idx);
+            if self.armed != Some(key) {
+                self.armed = Some(key);
+                let deadline = tokio::time::Instant::now() + delay;
+                if let Some(sleep) = &mut self.sleep {
+                    sleep.as_mut().reset(deadline);
+                } else {
+                    self.sleep = Some(Box::pin(tokio::time::sleep_until(deadline)));
+                }
+            }
+        } else {
+            self.armed = None;
+        }
+    }
+
+    #[cfg(test)]
+    fn deadline(&self) -> Option<tokio::time::Instant> {
+        self.armed
+            .and_then(|_| self.sleep.as_ref().map(|s| s.deadline()))
+    }
+
+    /// Waits until the currently armed frame deadline elapses, or pends forever when disarmed.
+    pub(super) async fn wait(&mut self) {
+        if self.armed.is_none() {
+            std::future::pending::<()>().await;
+        }
+        if let Some(sleep) = &mut self.sleep {
+            sleep.as_mut().await;
+        } else {
+            std::future::pending::<()>().await;
+        }
+    }
+}
 
 /// Maximum bytes decoded for in-TUI text/Markdown preview (64 `KiB`).
 const MAX_TEXT_PREVIEW_BYTES: usize = 64 * 1024;
@@ -104,7 +155,9 @@ async fn decode_preview_image(bytes: Vec<u8>) -> MediaPreviewContent {
         });
     match decoded {
         Ok(frames) => {
-            let (width, height) = frames.first().map_or((0, 0), |f| (f.width, f.height));
+            let (width, height) = frames
+                .first()
+                .map_or((0, 0), |f| (f.frame.width, f.frame.height));
             MediaPreviewContent::Image {
                 frames,
                 frame_idx: 0,
@@ -199,6 +252,100 @@ mod tests {
         let res = fetch_external_image_bytes(&client, &format!("http://{addr}/img"), 8192).await;
         assert!(res.is_err());
         server.abort();
+        Ok(())
+    }
+
+    fn encode_unequal_delay_gif() -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+        // 2x1 transparent GIF whose cycle (50ms + 100ms = 150ms) divides UI_TICK_INTERVAL.
+        let palette: &[u8] = &[0, 0, 0, 255, 0, 0, 0, 0, 255];
+        let mut gif_bytes = Vec::new();
+        let mut encoder = gif::Encoder::new(&mut gif_bytes, 2, 1, palette)?;
+        encoder.set_repeat(gif::Repeat::Infinite)?;
+
+        let mut f0 = gif::Frame::from_indexed_pixels(2, 1, vec![1, 0], Some(0));
+        f0.dispose = gif::DisposalMethod::Background;
+        f0.delay = 5;
+        encoder.write_frame(&f0)?;
+
+        let mut f1 = gif::Frame::from_indexed_pixels(2, 1, vec![0, 2], Some(0));
+        f1.dispose = gif::DisposalMethod::Keep;
+        f1.delay = 10;
+        encoder.write_frame(&f1)?;
+        drop(encoder);
+        Ok(gif_bytes)
+    }
+
+    fn preview_frame_idx(state: &crate::state::AppState) -> Option<usize> {
+        match &state.overlay {
+            crate::state::Overlay::MediaPreview(p) => match &p.content {
+                crate::state::MediaPreviewContent::Image { frame_idx, .. } => Some(*frame_idx),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    async fn wait_frame_step(
+        timer: &mut super::PreviewFrameTimer,
+        state: &mut crate::state::AppState,
+        expected_key: (u64, usize, Duration),
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::action::{Action, MediaAction, reduce};
+
+        assert_eq!(state.animated_preview_frame(), Some(expected_key));
+        let start = tokio::time::Instant::now();
+        timer.sync(state.animated_preview_frame());
+        let after_sync = tokio::time::Instant::now();
+        let deadline = timer.deadline().ok_or("armed deadline")?;
+        assert!(deadline >= start + expected_key.2);
+        assert!(deadline <= after_sync + expected_key.2);
+        // Redundant sync on same (request_id, frame_idx) must NOT reset the deadline.
+        timer.sync(state.animated_preview_frame());
+        assert_eq!(timer.deadline(), Some(deadline));
+        timer.wait().await;
+        assert!(tokio::time::Instant::now() >= deadline);
+        reduce(state, Action::Media(MediaAction::AdvancePreviewFrame));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn gif_preview_playback_honors_unequal_frame_durations()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use kerm_tui::ThemePreset;
+
+        use super::{PreviewFrameTimer, decode_preview_image};
+        use crate::{
+            action::{Action, MediaAction, reduce},
+            state::{AppState, LoadStatus, MediaPreviewContent, MediaPreviewState, Overlay},
+        };
+
+        let content = decode_preview_image(encode_unequal_delay_gif()?).await;
+        let mut state = AppState::new(ThemePreset::default());
+        state.load_status = LoadStatus::Ready;
+        state.overlay = Overlay::MediaPreview(Box::new(MediaPreviewState {
+            request_id: 1,
+            title: "anim.gif".to_owned(),
+            subtitle: String::new(),
+            content: MediaPreviewContent::Loading,
+            open_file: None,
+            open_url: None,
+        }));
+        reduce(
+            &mut state,
+            Action::Media(MediaAction::PreviewLoaded {
+                request_id: 1,
+                content,
+            }),
+        );
+        assert!(!state.needs_tick());
+        assert_eq!(preview_frame_idx(&state), Some(0));
+
+        let mut timer = PreviewFrameTimer::default();
+        // Frame 0 (50ms) advances to frame 1; Frame 1 (100ms) wraps back to frame 0.
+        wait_frame_step(&mut timer, &mut state, (1, 0, Duration::from_millis(50))).await?;
+        assert_eq!(preview_frame_idx(&state), Some(1));
+        wait_frame_step(&mut timer, &mut state, (1, 1, Duration::from_millis(100))).await?;
+        assert_eq!(preview_frame_idx(&state), Some(0));
         Ok(())
     }
 }

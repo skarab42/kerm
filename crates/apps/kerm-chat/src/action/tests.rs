@@ -2038,8 +2038,25 @@ fn open_and_save_keys_on_selected_post_emit_download_and_open_url_effects()
     Ok(())
 }
 
+fn sample_animated_preview_image() -> crate::state::MediaPreviewContent {
+    let f1 = crate::attachments::DecodedImageFrame {
+        frame: kerm_tui::RgbaFrame {
+            width: 2,
+            height: 2,
+            rgba: vec![255; 16],
+        },
+        delay: kerm_tui::UI_TICK_INTERVAL,
+    };
+    crate::state::MediaPreviewContent::Image {
+        frames: vec![f1.clone(), f1],
+        frame_idx: 0,
+        width: 2,
+        height: 2,
+    }
+}
+
 #[test]
-fn media_preview_key_loads_animates_gif_on_tick_and_closes_on_esc()
+fn media_preview_key_loads_animates_gif_on_frame_advance_and_closes_on_esc()
 -> Result<(), Box<dyn std::error::Error>> {
     let (mut state, ..) = seeded_chat_state()?;
     let ch_id = state.active_channel_id.ok_or("active channel")?;
@@ -2048,6 +2065,7 @@ fn media_preview_key_loads_animates_gif_on_tick_and_closes_on_esc()
         "message": "anim", "create_at": 100_u64,
         "metadata": { "files": [{ "id": "f-gif", "name": "anim.gif", "size": 128, "mime_type": "image/gif" }] }
     }))?;
+    state.load_status = crate::state::LoadStatus::Ready;
     state.stream.posts = vec![post.clone()];
     state.focus = FocusPane::Messages;
     state.stream.selected_post_id = Some(post.id);
@@ -2063,25 +2081,24 @@ fn media_preview_key_loads_animates_gif_on_tick_and_closes_on_esc()
     ));
     assert!(matches!(state.overlay, Overlay::MediaPreview(_)));
 
-    let f1 = kerm_tui::RgbaFrame {
-        width: 2,
-        height: 2,
-        rgba: vec![255; 16],
-    };
     reduce(
         &mut state,
         Action::Media(MediaAction::PreviewLoaded {
             request_id: req_id,
-            content: crate::state::MediaPreviewContent::Image {
-                frames: vec![f1.clone(), f1],
-                frame_idx: 0,
-                width: 2,
-                height: 2,
-            },
+            content: sample_animated_preview_image(),
         }),
     );
-    assert!(state.needs_tick());
+    assert!(!state.needs_tick());
+    assert_eq!(
+        state.animated_preview_frame(),
+        Some((req_id, 0, kerm_tui::UI_TICK_INTERVAL))
+    );
     reduce(&mut state, Action::Tick);
+    assert_eq!(
+        state.animated_preview_frame(),
+        Some((req_id, 0, kerm_tui::UI_TICK_INTERVAL))
+    );
+    reduce(&mut state, Action::Media(MediaAction::AdvancePreviewFrame));
     assert!(matches!(
         &state.overlay,
         Overlay::MediaPreview(p)

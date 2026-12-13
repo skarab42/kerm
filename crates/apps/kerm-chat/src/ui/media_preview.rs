@@ -74,7 +74,7 @@ fn render_body(frame: &mut Frame<'_>, area: Rect, state: &AppState, preview: &Me
             if !state.graphics_protocol.is_hd()
                 && let Some(img) = frames.get(*frame_idx).or_else(|| frames.first())
             {
-                render_halfblocks_centered(frame, area, img);
+                render_halfblocks_centered(frame, area, &img.frame);
             }
         }
         MediaPreviewContent::Text { .. } => render_text_body(frame, area, state, &preview.content),

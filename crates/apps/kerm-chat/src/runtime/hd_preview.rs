@@ -51,6 +51,19 @@ impl HdPreviewCache {
         self.in_flight = None;
     }
 
+    pub(super) fn clear_if_deactivated(
+        &mut self,
+        out: &mut std::io::Stdout,
+        proto: GraphicsProtocol,
+        hd_now: bool,
+    ) -> bool {
+        if kerm_tui::clear_hd_on_deactivate(out, proto, &mut self.was_active, hd_now) {
+            self.clear();
+            return true;
+        }
+        false
+    }
+
     pub(super) async fn recv_encoded(&mut self) -> Option<EncodedHdResult> {
         self.rx.recv().await
     }
@@ -140,7 +153,7 @@ pub(super) fn flush_hd_preview(
     if !cache.frames.contains_key(frame_idx)
         && let Some(frame) = frames.get(*frame_idx).or_else(|| frames.first())
     {
-        cache.request_encode(state.graphics_protocol, *frame_idx, frame);
+        cache.request_encode(state.graphics_protocol, *frame_idx, &frame.frame);
     }
 
     if let Some(img) = cache.frames.get(frame_idx)

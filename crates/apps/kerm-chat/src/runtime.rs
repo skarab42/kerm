@@ -26,8 +26,8 @@ use crossterm::event::{Event, EventStream, MouseEventKind};
 use futures_util::StreamExt;
 use kerm_chat_api::{BearerToken, ChatClient};
 use kerm_tui::{
-    TerminalEvent, TerminalSession, ThemePreset, clear_hd_on_deactivate, drain_wheel_burst,
-    poll_ready_terminal_event, wheel_scroll_direction,
+    TerminalEvent, TerminalSession, ThemePreset, drain_wheel_burst, poll_ready_terminal_event,
+    wheel_scroll_direction,
 };
 use rust_i18n::t;
 use tokio::sync::mpsc;
@@ -40,11 +40,12 @@ use self::{
     context::{RealtimeHandle, RuntimeContext, UiTickTimer},
     effects::dispatch_effects,
     hd_preview::{HdPreviewCache, flush_hd_preview, is_hd_preview_active},
+    media_tasks::PreviewFrameTimer,
     render_fix::collect_frame_fixes,
     session_effects::spawn_workspace_load,
 };
 use crate::{
-    action::{Action, Effect, WorkspaceAction, reduce},
+    action::{Action, Effect, MediaAction, WorkspaceAction, reduce},
     config::{ConfigStore, UserConfig},
     loader::LoadError,
     state::{AppState, MouseCapture, MutedVisibility},
@@ -80,47 +81,44 @@ async fn run_loop(
 ) -> Result<()> {
     let mut events = EventStream::new();
     let mut tick = UiTickTimer::with_period(kerm_tui::UI_TICK_INTERVAL);
-    let mut needs_redraw = true;
-    let mut force_full_repaint = false;
-    let mut hd_cache = HdPreviewCache::default();
+    let (mut needs_redraw, mut force_full_repaint) = (true, false);
+    let mut preview = PreviewLoop::default();
     let mut pending_event: Option<LoopEvent> = None;
 
     while !state.should_quit {
         let hd_now = is_hd_preview_active(&state);
-        let proto = state.graphics_protocol;
-        if clear_hd_on_deactivate(&mut stdout(), proto, &mut hd_cache.was_active, hd_now) {
-            hd_cache.clear();
-            force_full_repaint = true;
-            needs_redraw = true;
+        if preview
+            .hd
+            .clear_if_deactivated(&mut stdout(), state.graphics_protocol, hd_now)
+        {
+            (force_full_repaint, needs_redraw) = (true, true);
         }
         if needs_redraw {
-            draw_frame(session, &state, force_full_repaint, &mut hd_cache)?;
-            hd_cache.was_active = hd_now;
-            force_full_repaint = false;
-            needs_redraw = false;
+            draw_frame(session, &state, force_full_repaint, &mut preview.hd)?;
+            preview.hd.was_active = hd_now;
+            (force_full_repaint, needs_redraw) = (false, false);
         }
         let next = if let Some(ev) = pending_event.take() {
             ev
         } else {
             let interval = tick.sync(state.needs_tick());
-            next_ui_event(&mut rx, &mut events, interval, &mut state, &mut hd_cache).await
+            preview.frame_timer.sync(state.animated_preview_frame());
+            next_ui_event(&mut rx, &mut events, interval, &mut state, &mut preview).await
         };
         match next {
             LoopEvent::Action(action) => {
                 pending_event = handle_action(session, &mut state, &mut ctx, action);
                 needs_redraw = true;
             }
-            LoopEvent::Redraw => {
-                force_full_repaint = true;
-                needs_redraw = true;
-            }
+            LoopEvent::Redraw => (force_full_repaint, needs_redraw) = (true, true),
             LoopEvent::HdFrameReady => needs_redraw = true,
             LoopEvent::Ignore => {}
         }
     }
 
-    let proto = state.graphics_protocol;
-    clear_hd_on_deactivate(&mut stdout(), proto, &mut hd_cache.was_active, false);
+    preview
+        .hd
+        .clear_if_deactivated(&mut stdout(), state.graphics_protocol, false);
     effects::flush_and_drain_drafts(&mut ctx, &mut state, rx).await;
     info!("kerm-chat TUI exited cleanly");
     Ok(())
@@ -204,23 +202,28 @@ fn coalesce_wheel_burst(
     leftover.map(|ev| terminal_event_to_loop(ev, state))
 }
 
+#[derive(Default)]
+struct PreviewLoop {
+    hd: HdPreviewCache,
+    frame_timer: PreviewFrameTimer,
+}
+
 async fn next_ui_event(
     rx: &mut mpsc::Receiver<Action>,
     events: &mut EventStream,
     tick: &mut tokio::time::Interval,
     state: &mut AppState,
-    hd_cache: &mut HdPreviewCache,
+    preview: &mut PreviewLoop,
 ) -> LoopEvent {
     tokio::select! {
         maybe_action = rx.recv() => maybe_action.map_or(LoopEvent::Ignore, LoopEvent::Action),
-        Some(encoded) = hd_cache.recv_encoded() => {
-            if hd_cache.apply_encoded(encoded) {
-                LoopEvent::HdFrameReady
-            } else {
-                LoopEvent::Ignore
-            }
+        Some(encoded) = preview.hd.recv_encoded() => {
+            if preview.hd.apply_encoded(encoded) { LoopEvent::HdFrameReady } else { LoopEvent::Ignore }
         }
         _ = tick.tick(), if state.needs_tick() => LoopEvent::Action(Action::Tick),
+        () = preview.frame_timer.wait() => {
+            LoopEvent::Action(Action::Media(MediaAction::AdvancePreviewFrame))
+        }
         maybe_event = events.next() => map_terminal_event(maybe_event, state),
     }
 }
@@ -297,15 +300,11 @@ pub(super) async fn send_action(tx: &mpsc::Sender<Action>, action: Action) {
     }
 }
 
-fn auth_failed_action(
-    generation: u64,
-    reason: String,
-    env_path_display: impl Into<String>,
-) -> Action {
+fn auth_failed_action(generation: u64, reason: String, env_path: impl Into<String>) -> Action {
     Action::Workspace(WorkspaceAction::AuthFailed {
         generation,
         reason,
-        env_path_display: env_path_display.into(),
+        env_path_display: env_path.into(),
     })
 }
 
