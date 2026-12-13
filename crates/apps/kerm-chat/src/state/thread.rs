@@ -6,7 +6,7 @@ use kerm_chat_api::models::{
     post::{Post, PostList},
     user::User,
 };
-use kerm_tui::ComposerStyle;
+use kerm_tui::{CompletionVisibility, ComposerStyle, InlineCycleState};
 use ratatui_textarea::TextArea;
 use rust_i18n::t;
 use uuid::Uuid;
@@ -50,6 +50,8 @@ pub(crate) struct ThreadState {
     pub(crate) pending_select_post_id: Option<Uuid>,
     pub(crate) pending_select_pages: u8,
     pub(crate) composer: TextArea<'static>,
+    pub(crate) completion_visibility: CompletionVisibility,
+    pub(crate) inline_cycle: InlineCycleState,
     pub(crate) pending_attachments: Vec<PendingAttachment>,
     pub(crate) in_flight_reply: Option<InFlightThreadReply>,
 }
@@ -95,24 +97,14 @@ impl ThreadState {
         request_id: u64,
         is_older_page: bool,
     ) -> bool {
-        let expected_req = if is_older_page {
+        let expected = if is_older_page {
             self.older_request_id
         } else {
             self.request_id
         };
         self.channel_id.as_u128() == channel_id.as_u128()
             && self.root_post_id.as_u128() == root_post_id.as_u128()
-            && expected_req == request_id
-    }
-
-    /// Returns `true` if `page` targets this thread and matches the expected request ID.
-    pub(super) const fn matches_page(&self, page: &LoadedThreadPage) -> bool {
-        self.matches_request(
-            page.channel_id,
-            page.root_post_id,
-            page.request_id,
-            page.is_older_page,
-        )
+            && expected == request_id
     }
 
     fn apply_page(&mut self, posts: PostList, is_older_page: bool) {
@@ -252,6 +244,8 @@ impl AppState {
             pending_select_post_id: None,
             pending_select_pages: 0,
             composer,
+            completion_visibility: CompletionVisibility::Visible,
+            inline_cycle: InlineCycleState::default(),
             pending_attachments: Vec::new(),
             in_flight_reply: None,
         }));
@@ -281,7 +275,12 @@ impl AppState {
         let Some(thread) = self.thread.as_deref_mut() else {
             return false;
         };
-        if !thread.matches_page(&page) {
+        if !thread.matches_request(
+            page.channel_id,
+            page.root_post_id,
+            page.request_id,
+            page.is_older_page,
+        ) {
             return false;
         }
         thread.apply_page(page.posts, page.is_older_page);

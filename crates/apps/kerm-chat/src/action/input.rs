@@ -1,13 +1,12 @@
 //! Keyboard and bracketed-paste input handlers across onboarding, overlays, and chat panes.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use kerm_tui::{ComposerContext, ComposerStyle};
 
 pub(super) use super::messages_input::maybe_prefetch_older_posts;
 use super::{
     Effect, SessionEffect,
     commands::attach_local_path,
-    composer_input::handle_composer_key,
+    composer_input::{handle_composer_key, try_composer_tab_completion},
     drafts::{
         close_thread_with_draft_sync, delete_selected_draft, flush_active_drafts, open_draft_entry,
         sync_channel_draft,
@@ -18,7 +17,7 @@ use super::{
     overlays::handle_overlay_key,
     search::{open_search_modal, paste_search_input},
     thread::handle_thread_messages_key,
-    thread_composer::{handle_thread_composer_key, handle_thread_paste},
+    thread_composer::{handle_thread_composer_key, handle_thread_paste, try_thread_tab_completion},
     workspace::{open_selected_channel, open_thread_from_summary},
 };
 use crate::{
@@ -60,6 +59,7 @@ fn handle_chat_paste(state: &mut AppState, text: &str) {
                 return;
             }
             state.completion_visibility = CompletionVisibility::Visible;
+            state.inline_cycle.clear();
             state.input_history.reset_navigation();
             kerm_tui::apply_composer_paste(&mut state.composer, text);
         }
@@ -134,19 +134,13 @@ fn handle_chat_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
         }
         KeyCode::Tab | KeyCode::BackTab => {
             let reverse = key.code == KeyCode::BackTab;
-            if state.focus == FocusPane::Composer {
-                let completions = state.slash_completions();
-                let placeholder = state.composer_placeholder();
-                let focused = state.is_composer_focused();
-                let mut ctx = ComposerContext {
-                    textarea: &mut state.composer,
-                    history: &mut state.input_history,
-                    visibility: &mut state.completion_visibility,
-                    style: ComposerStyle::new(&state.theme, &placeholder, focused),
-                };
-                if kerm_tui::handle_composer_tab_key(&mut ctx, &completions, reverse) {
-                    return Vec::new();
-                }
+            let completed = match state.focus {
+                FocusPane::Composer => try_composer_tab_completion(state, reverse),
+                FocusPane::ThreadComposer => try_thread_tab_completion(state, reverse),
+                _ => false,
+            };
+            if completed {
+                return Vec::new();
             }
             if reverse {
                 state.cycle_focus_reverse();
@@ -171,14 +165,15 @@ fn handle_chat_escape(state: &mut AppState) -> Vec<Effect> {
         return Vec::new();
     }
     if state.focus == FocusPane::Composer {
-        if state.editing_post.is_some_and(|e| !e.in_thread) {
-            state.exit_edit_mode(false);
-            return Vec::new();
-        }
         if state.completion_visibility == CompletionVisibility::Visible
-            && !state.slash_completions().is_empty()
+            && !state.composer_completions().is_empty()
         {
             state.completion_visibility = CompletionVisibility::Dismissed;
+            state.inline_cycle.clear();
+            return Vec::new();
+        }
+        if state.editing_post.is_some_and(|e| !e.in_thread) {
+            state.exit_edit_mode(false);
             return Vec::new();
         }
         if !state.pending_attachments.is_empty() {

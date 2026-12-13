@@ -1,12 +1,13 @@
 //! Fuzzy channel/DM/workspace lookup, Quick Switcher filtering, and slash completions.
 
-use std::cmp::Reverse;
+use std::{cmp::Reverse, collections::HashSet};
 
 use kerm_chat_api::models::{
     channel::{ChannelCategory, ChannelType},
     server::Server,
 };
-use kerm_tui::{FuzzyMatcher, FuzzyQuery};
+use kerm_tui::{FuzzyMatcher, FuzzyQuery, InlineCycleState};
+use ratatui_textarea::TextArea;
 use uuid::Uuid;
 
 use super::{AppState, ChannelEntry, dm_peer_id};
@@ -172,6 +173,62 @@ impl AppState {
             workspaces: &workspaces,
         };
         crate::command::complete_slash(&lines[0], &ctx)
+    }
+
+    /// Returns `true` when the main composer is in single-line `/command` completion mode
+    /// (not editing an existing post and not escaped with `//`).
+    #[must_use]
+    pub(crate) fn is_slash_completion_mode(&self) -> bool {
+        self.editing_post.is_none()
+            && self.composer.lines().len() == 1
+            && self
+                .composer
+                .lines()
+                .first()
+                .is_some_and(|line| line.starts_with('/') && !line.starts_with("//"))
+    }
+
+    /// Computes active slash-command or inline `@mention`/`:emoji:` completions for the main
+    /// composer (including multi-line buffers and post-edit mode).
+    #[must_use]
+    pub(crate) fn composer_completions(&self) -> Vec<crate::command::SlashCompletion> {
+        if self.is_slash_completion_mode() {
+            self.slash_completions()
+        } else {
+            self.inline_completions_for(&self.composer, &self.inline_cycle, false)
+        }
+    }
+
+    /// Computes active inline `@mention`/`:emoji:` completions for the open thread composer.
+    #[must_use]
+    pub(crate) fn thread_completions(&self) -> Vec<crate::command::SlashCompletion> {
+        let Some(thread) = self.thread.as_deref() else {
+            return Vec::new();
+        };
+        self.inline_completions_for(&thread.composer, &thread.inline_cycle, true)
+    }
+
+    fn inline_completions_for(
+        &self,
+        textarea: &TextArea<'_>,
+        cycle: &InlineCycleState,
+        in_thread: bool,
+    ) -> Vec<crate::command::SlashCompletion> {
+        let Some(token) = kerm_tui::active_inline_token(textarea, cycle) else {
+            return Vec::new();
+        };
+        let mut author_ids: HashSet<Uuid> =
+            self.stream.posts.iter().map(|post| post.user_id).collect();
+        if in_thread && let Some(thread) = self.thread.as_deref() {
+            author_ids.extend(thread.stream.posts.iter().map(|post| post.user_id));
+        }
+        if let Some(entry) = self.active_channel()
+            && entry.channel.kind == ChannelType::Direct
+            && let Some(peer_id) = dm_peer_id(&entry.channel.name, self.me.as_ref().map(|m| m.id))
+        {
+            author_ids.insert(peer_id);
+        }
+        crate::command::complete_inline_token(token, &self.users, &author_ids, &self.custom_emojis)
     }
 }
 

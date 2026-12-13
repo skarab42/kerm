@@ -35,6 +35,7 @@ impl AppState {
         let style = ComposerStyle::new(&self.theme, &placeholder, self.is_composer_focused());
         self.composer = kerm_tui::new_composer_textarea(style);
         self.completion_visibility = CompletionVisibility::Visible;
+        self.inline_cycle.clear();
         self.input_history.reset_navigation();
     }
 
@@ -72,6 +73,7 @@ impl AppState {
     pub(crate) fn replace_composer_text(&mut self, text: &str) {
         let placeholder = self.composer_placeholder();
         let style = ComposerStyle::new(&self.theme, &placeholder, self.is_composer_focused());
+        self.inline_cycle.clear();
         kerm_tui::replace_composer_text(&mut self.composer, style, text, false);
     }
 
@@ -106,12 +108,15 @@ impl AppState {
     pub(crate) fn clear_thread_composer(&mut self) {
         self.with_thread_composer(|thread, style| {
             thread.composer = kerm_tui::new_composer_textarea(style);
+            thread.completion_visibility = CompletionVisibility::Visible;
+            thread.inline_cycle.clear();
         });
     }
 
     /// Replaces the thread composer text with `text` (used when entering in-thread edit mode).
     pub(crate) fn replace_thread_composer_text(&mut self, text: &str) {
         self.with_thread_composer(|thread, style| {
+            thread.inline_cycle.clear();
             kerm_tui::replace_composer_text(&mut thread.composer, style, text, false);
         });
     }

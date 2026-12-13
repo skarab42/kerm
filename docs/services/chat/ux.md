@@ -120,13 +120,14 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
 | Composer | `Shift+Enter` / `Alt+Enter` / `Ctrl+J` | Insert newline (`Ctrl+J` universal fallback) |
 | Composer | `Alt+Backspace` (`Option+Backspace`) / `Ctrl+Backspace` | Delete previous word (`Alt+Delete` / `Ctrl+Delete` deletes next word) |
 | Composer | `Up` / `Down` | Browse prefix-filtered input/command history (preserves unsent draft; non-message slash commands persisted to `<config_dir>/kerm/chat-history`; messages and message-bearing commands isolated across account switches) |
-| Composer | `Tab` / `Shift+Tab` | Fuzzy autocomplete `/command` and arguments forward/backward (or cycle focus when not completing) |
-| Composer | `Right` (at end of line) | Accept inline ghost-text completion |
+| Composer | `Tab` / `Shift+Tab` | Fuzzy autocomplete `/command` + arguments (single-line) or inline `@mention` (0+ chars) and `:emoji:` (2+ chars, Unicode + custom) forward/backward — works multi-line and in post-edit mode (or cycles focus when not completing) |
+| Composer | `Right` (at end of line) | Accept inline ghost-text completion (`/command`, `@mention`, or `:emoji:`) |
 | Thread | `Enter` (in composer) | Send reply in thread (`root_id`) or save active in-thread edit; `Shift+Enter` / `Alt+Enter` / `Ctrl+J` inserts newline |
+| Thread | `Tab` / `Shift+Tab`, `Right` (in composer) | Fuzzy autocomplete inline `@mention` and `:emoji:` tokens forward/backward or accept ghost text (or cycle focus when not completing) |
 | Thread | `Up`/`Down` or `j`/`k`, Left-click | Select previous / next post in thread (auto-paginates older replies via `fromPost` + `direction=up`) |
 | Thread | `e` / `d` / `r` / `y` / `b` / `g` / `v` / `o` / `s` | Edit own post, delete own post, toggle reactions, copy text (`y`), save/unsave (`b`), jump to linked permalink (`g`), preview media (`v`), open (`o`), or save (`s`) |
 | Thread | `PageUp`/`PageDown`, `End`/`G`, wheel | Scroll thread replies |
-| Thread | `Esc` | Dismiss active banner, cancel edit, clear selection/input, or close Thread panel and return to Messages |
+| Thread | `Esc` | Dismiss active banner or completion strip, cancel edit, clear selection/input, or close Thread panel and return to Messages |
 | Composer / Modals | `Esc` / Outside click | Dismiss banner, hide completion strip, clear input, or close/revert active modal |
 
 ---

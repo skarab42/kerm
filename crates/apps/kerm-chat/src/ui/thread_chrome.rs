@@ -110,13 +110,22 @@ pub(super) fn format_replies_label(count: usize) -> String {
     }
 }
 
-/// Renders the dedicated thread reply composer input.
+/// Renders the dedicated thread reply composer input with inline ghost completion.
 pub(super) fn render_composer(
     frame: &mut Frame<'_>,
     area: Rect,
     state: &AppState,
     thread: &ThreadState,
-    focused: bool,
+    completions: &[crate::command::SlashCompletion],
 ) {
-    kerm_tui::render_open_composer(frame, area, focused, &thread.composer, &state.theme);
+    let focused = state.is_thread_composer_focused();
+    let textarea_area =
+        kerm_tui::render_open_composer(frame, area, focused, &thread.composer, &state.theme);
+    kerm_tui::render_ghost_text(
+        frame,
+        textarea_area,
+        &thread.composer,
+        completions,
+        &state.theme,
+    );
 }

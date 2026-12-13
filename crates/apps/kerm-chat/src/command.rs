@@ -1,10 +1,14 @@
 //! Single-source-of-truth slash command registry, parser, and fuzzy autocomplete engine.
 
 mod complete;
+mod inline_complete;
 
 use kerm_tui::{CommandDef, SlashInput, parse_slash_input};
 
-pub(crate) use self::complete::{CompletionContext, SlashCompletion, complete_slash};
+pub(crate) use self::{
+    complete::{CompletionContext, SlashCompletion, complete_slash},
+    inline_complete::complete_inline_token,
+};
 
 /// Canonical registry of all supported `kerm-chat` slash commands in display order.
 pub(crate) const COMMAND_SPECS: &[CommandDef] = &[

@@ -132,16 +132,13 @@ fn render_typing_line(frame: &mut Frame<'_>, area: Rect, typing: &str, theme: &T
     frame.render_widget(Paragraph::new(line), area);
 }
 
-/// Computes active slash completions for the current frame when the composer is focused.
+/// Computes active slash-command or inline `@mention`/`:emoji:` completions for the current frame.
 pub(super) fn active_completions(state: &AppState) -> Vec<SlashCompletion> {
-    if state.is_composer_focused()
-        && state.editing_post.is_none()
-        && state.completion_visibility == CompletionVisibility::Visible
+    if !state.is_composer_focused() || state.completion_visibility != CompletionVisibility::Visible
     {
-        state.slash_completions()
-    } else {
-        Vec::new()
+        return Vec::new();
     }
+    state.composer_completions()
 }
 
 /// Renders the open channel message composer with inline ghost completion.

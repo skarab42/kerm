@@ -4,6 +4,8 @@ mod composer;
 mod delete_confirm;
 mod footer;
 mod help_bar;
+#[cfg(test)]
+mod inline_complete_tests;
 mod markdown;
 mod media_preview;
 mod message_attachments;

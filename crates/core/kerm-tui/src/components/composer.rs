@@ -14,7 +14,7 @@ mod line_edit;
 
 pub use line_edit::{apply_composer_paste, apply_line_key, apply_line_paste};
 
-use super::completion::active_ghost_completion;
+use super::completion::accept_ghost_completion;
 use crate::{
     CompletionVisibility, InputHistory, SlashCompletion, Theme, next_completion, prev_completion,
 };
@@ -170,7 +170,7 @@ pub fn handle_composer_tab_key(
 }
 
 /// Accepts the active inline ghost-text completion if visible and eligible, replacing the
-/// composer text and resetting history navigation.
+/// active command or inline token and resetting history navigation.
 fn try_accept_ghost_completion(
     textarea: &mut TextArea<'static>,
     history: &mut InputHistory,
@@ -178,16 +178,10 @@ fn try_accept_ghost_completion(
     completions: &[SlashCompletion],
     visibility: CompletionVisibility,
 ) -> bool {
-    if visibility != CompletionVisibility::Visible {
+    if !accept_ghost_completion(textarea, style, completions, visibility) {
         return false;
     }
-    let Some(insert) =
-        active_ghost_completion(textarea, completions).map(|ghost| ghost.insert.to_owned())
-    else {
-        return false;
-    };
     history.reset_navigation();
-    replace_composer_text(textarea, style, &insert, false);
     true
 }
 

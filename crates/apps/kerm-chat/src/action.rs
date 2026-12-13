@@ -4,6 +4,8 @@ mod commands;
 mod composer_input;
 mod drafts;
 mod effects;
+#[cfg(test)]
+mod inline_complete_tests;
 mod input;
 mod jump;
 mod media;

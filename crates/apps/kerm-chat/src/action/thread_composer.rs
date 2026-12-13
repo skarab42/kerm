@@ -1,6 +1,8 @@
 //! Thread composer keyboard, paste, and reply/edit submission handlers.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use kerm_tui::{CompletionVisibility, ComposerStyle};
+use rust_i18n::t;
 use uuid::Uuid;
 
 use super::{
@@ -29,7 +31,22 @@ pub(super) fn handle_thread_composer_key(state: &mut AppState, key: KeyEvent) ->
             insert_thread_newline(state);
             Vec::new()
         }
-        KeyCode::Enter => submit_thread_composer(state),
+        KeyCode::Enter => {
+            if let Some(thread) = state.thread.as_deref_mut() {
+                thread.inline_cycle.clear();
+            }
+            submit_thread_composer(state)
+        }
+        KeyCode::Right if key.modifiers == KeyModifiers::NONE => {
+            if !try_accept_thread_ghost(state)
+                && let Some(thread) = state.thread.as_deref_mut()
+            {
+                thread.inline_cycle.clear();
+                thread.completion_visibility = CompletionVisibility::Visible;
+                kerm_tui::apply_composer_key(&mut thread.composer, key);
+            }
+            Vec::new()
+        }
         KeyCode::PageUp => {
             let page = MessageStreamState::page_step(state.layout.get().thread_stream.height);
             state.scroll_thread_up(page);
@@ -42,11 +59,67 @@ pub(super) fn handle_thread_composer_key(state: &mut AppState, key: KeyEvent) ->
         }
         _ => {
             if let Some(thread) = state.thread.as_deref_mut() {
+                thread.inline_cycle.clear();
+                thread.completion_visibility = CompletionVisibility::Visible;
                 kerm_tui::apply_composer_key(&mut thread.composer, key);
             }
             Vec::new()
         }
     }
+}
+
+/// Applies `Tab` / `Shift+Tab` inline completion on the open thread composer, returning `true`
+/// when the key was consumed.
+pub(super) fn try_thread_tab_completion(state: &mut AppState, reverse: bool) -> bool {
+    let completions = state.thread_completions();
+    if completions.is_empty() {
+        return false;
+    }
+    let focused = state.is_thread_composer_focused();
+    let placeholder = t!("thread.reply_placeholder").into_owned();
+    let theme = &state.theme;
+    let Some(thread) = state.thread.as_deref_mut() else {
+        return false;
+    };
+    if reverse && thread.completion_visibility != CompletionVisibility::Visible {
+        return false;
+    }
+    let style = ComposerStyle::new(theme, &placeholder, focused);
+    let applied = kerm_tui::apply_inline_tab_completion(
+        &mut thread.composer,
+        style,
+        &mut thread.inline_cycle,
+        &completions,
+        reverse,
+    );
+    if applied {
+        thread.completion_visibility = CompletionVisibility::Visible;
+    }
+    applied
+}
+
+fn try_accept_thread_ghost(state: &mut AppState) -> bool {
+    let completions = state.thread_completions();
+    if completions.is_empty() {
+        return false;
+    }
+    let focused = state.is_thread_composer_focused();
+    let placeholder = t!("thread.reply_placeholder").into_owned();
+    let theme = &state.theme;
+    let Some(thread) = state.thread.as_deref_mut() else {
+        return false;
+    };
+    let style = ComposerStyle::new(theme, &placeholder, focused);
+    let accepted = kerm_tui::accept_ghost_completion(
+        &mut thread.composer,
+        style,
+        &completions,
+        thread.completion_visibility,
+    );
+    if accepted {
+        thread.inline_cycle.clear();
+    }
+    accepted
 }
 
 /// Inserts pasted text into the thread composer (or attaches a dropped local file).
@@ -56,11 +129,25 @@ pub(super) fn handle_thread_paste(state: &mut AppState, text: &str) {
         return;
     }
     if let Some(thread) = state.thread.as_deref_mut() {
+        thread.inline_cycle.clear();
+        thread.completion_visibility = CompletionVisibility::Visible;
         kerm_tui::apply_composer_paste(&mut thread.composer, text);
     }
 }
 
 fn handle_thread_composer_escape(state: &mut AppState) -> Vec<Effect> {
+    let has_visible_completions = state
+        .thread
+        .as_deref()
+        .is_some_and(|t| t.completion_visibility == CompletionVisibility::Visible)
+        && !state.thread_completions().is_empty();
+    if has_visible_completions {
+        if let Some(thread) = state.thread.as_deref_mut() {
+            thread.completion_visibility = CompletionVisibility::Dismissed;
+            thread.inline_cycle.clear();
+        }
+        return Vec::new();
+    }
     if state.editing_post.is_some_and(|e| e.in_thread) {
         state.exit_edit_mode(true);
         return Vec::new();
@@ -87,6 +174,8 @@ fn handle_thread_composer_escape(state: &mut AppState) -> Vec<Effect> {
 
 fn insert_thread_newline(state: &mut AppState) {
     if let Some(thread) = state.thread.as_deref_mut() {
+        thread.inline_cycle.clear();
+        thread.completion_visibility = CompletionVisibility::Visible;
         thread.composer.insert_newline();
     }
 }

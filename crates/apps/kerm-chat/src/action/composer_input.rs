@@ -23,7 +23,8 @@ pub(super) fn handle_composer_key(state: &mut AppState, key: KeyEvent) -> Vec<Ef
         return clipboard_read_effect(state, false);
     }
 
-    let completions = state.slash_completions();
+    let completions = state.composer_completions();
+    state.inline_cycle.clear();
     let placeholder = state.composer_placeholder();
     let focused = state.is_composer_focused();
     let mut ctx = ComposerContext {
@@ -43,6 +44,42 @@ pub(super) fn handle_composer_key(state: &mut AppState, key: KeyEvent) -> Vec<Ef
         ComposerKeyOutcome::Handled => Vec::new(),
         ComposerKeyOutcome::Edited => maybe_emit_typing(state, key),
     }
+}
+
+/// Applies `Tab` / `Shift+Tab` completion (slash or inline `@mention`/`:emoji:`) on the main
+/// composer, returning `true` when the key was consumed.
+pub(super) fn try_composer_tab_completion(state: &mut AppState, reverse: bool) -> bool {
+    let completions = state.composer_completions();
+    if completions.is_empty() {
+        return false;
+    }
+    let placeholder = state.composer_placeholder();
+    let focused = state.is_composer_focused();
+    let style = ComposerStyle::new(&state.theme, &placeholder, focused);
+    if state.is_slash_completion_mode() {
+        let mut ctx = ComposerContext {
+            textarea: &mut state.composer,
+            history: &mut state.input_history,
+            visibility: &mut state.completion_visibility,
+            style,
+        };
+        return kerm_tui::handle_composer_tab_key(&mut ctx, &completions, reverse);
+    }
+    if reverse && state.completion_visibility != crate::state::CompletionVisibility::Visible {
+        return false;
+    }
+    let applied = kerm_tui::apply_inline_tab_completion(
+        &mut state.composer,
+        style,
+        &mut state.inline_cycle,
+        &completions,
+        reverse,
+    );
+    if applied {
+        state.input_history.reset_navigation();
+        state.completion_visibility = crate::state::CompletionVisibility::Visible;
+    }
+    applied
 }
 
 fn maybe_emit_typing(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
