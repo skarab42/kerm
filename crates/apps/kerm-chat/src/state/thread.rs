@@ -48,6 +48,7 @@ pub(crate) struct ThreadState {
     pub(crate) request_id: u64,
     pub(crate) older_request_id: u64,
     pub(crate) pending_select_post_id: Option<Uuid>,
+    pub(crate) pending_select_pages: u8,
     pub(crate) composer: TextArea<'static>,
     pub(crate) pending_attachments: Vec<PendingAttachment>,
     pub(crate) in_flight_reply: Option<InFlightThreadReply>,
@@ -136,7 +137,8 @@ impl ThreadState {
         if is_older_page
             || (was_loading || prev_oldest.is_none()) && self.pagination != PaginationState::Loading
         {
-            self.pagination = if posts.has_next && self.oldest_reply_id.is_some() {
+            let advanced = !is_older_page || self.oldest_reply_id != prev_oldest;
+            self.pagination = if posts.has_next && self.oldest_reply_id.is_some() && advanced {
                 PaginationState::HasMore
             } else {
                 PaginationState::Exhausted
@@ -144,14 +146,25 @@ impl ThreadState {
         }
         if !is_older_page {
             self.loading = false;
-            if let Some(target_id) = self.pending_select_post_id.take()
-                && self.stream.posts.iter().any(|p| p.id == target_id)
-            {
-                self.stream.selected_post_id = Some(target_id);
-                self.stream.pending_scroll_to_selected.set(true);
-            }
         }
+        self.resolve_pending_select();
         self.stream.bump_revision();
+    }
+
+    /// Selects `pending_select_post_id` once loaded, or clears it when pagination is exhausted.
+    fn resolve_pending_select(&mut self) {
+        let Some(target_id) = self.pending_select_post_id else {
+            return;
+        };
+        if self.stream.posts.iter().any(|p| p.id == target_id) {
+            self.pending_select_post_id = None;
+            self.pending_select_pages = 0;
+            self.stream.selected_post_id = Some(target_id);
+            self.stream.pending_scroll_to_selected.set(true);
+        } else if self.pagination == PaginationState::Exhausted {
+            self.pending_select_post_id = None;
+            self.pending_select_pages = 0;
+        }
     }
 
     /// Sorts thread posts root-first, then chronologically by `create_at`.
@@ -237,6 +250,7 @@ impl AppState {
             request_id,
             older_request_id: 0,
             pending_select_post_id: None,
+            pending_select_pages: 0,
             composer,
             pending_attachments: Vec::new(),
             in_flight_reply: None,

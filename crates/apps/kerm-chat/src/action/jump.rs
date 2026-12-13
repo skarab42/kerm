@@ -7,8 +7,9 @@ use uuid::Uuid;
 use super::{
     Effect, PostLoadParams, QueryEffect, SessionEffect, ThreadLoadParams,
     drafts::{close_thread_with_draft_sync, flush_active_drafts, sync_thread_draft},
+    thread::maybe_paginate_pending_thread_select,
 };
-use crate::state::{AppState, FocusPane, LoadStatus};
+use crate::state::{AppState, FocusPane, LoadStatus, PaginationState};
 
 /// Jumps to the first permalink embed attached to the currently selected post.
 pub(super) fn jump_to_selected_permalink(state: &mut AppState, in_thread: bool) -> Vec<Effect> {
@@ -107,12 +108,51 @@ fn navigate_channel_to_post(
     effects
 }
 
+fn select_or_paginate_open_thread(
+    state: &mut AppState,
+    channel_id: Uuid,
+    root_post_id: Uuid,
+    reply_post_id: Uuid,
+) -> Option<Vec<Effect>> {
+    let thread = state.thread.as_deref_mut()?;
+    if thread.channel_id != channel_id || thread.root_post_id != root_post_id {
+        return None;
+    }
+    let already_loaded = thread.stream.posts.iter().any(|p| p.id == reply_post_id);
+    let can_wait_or_paginate = thread.loading || thread.pagination != PaginationState::Exhausted;
+    if !already_loaded && !can_wait_or_paginate {
+        return None;
+    }
+    if already_loaded {
+        thread.pending_select_post_id = None;
+        thread.pending_select_pages = 0;
+        thread.stream.selected_post_id = Some(reply_post_id);
+        thread.stream.pending_scroll_to_selected.set(true);
+        thread.stream.bump_revision();
+    } else {
+        thread.pending_select_post_id = Some(reply_post_id);
+        thread.pending_select_pages = 0;
+    }
+    state.focus = FocusPane::ThreadMessages;
+    state.sync_composer_focus();
+    Some(if already_loaded {
+        Vec::new()
+    } else {
+        maybe_paginate_pending_thread_select(state)
+    })
+}
+
 fn open_thread_at_reply(
     state: &mut AppState,
     channel_id: Uuid,
     root_post_id: Uuid,
     reply_post_id: Uuid,
 ) -> Vec<Effect> {
+    if let Some(effects) =
+        select_or_paginate_open_thread(state, channel_id, root_post_id, reply_post_id)
+    {
+        return effects;
+    }
     let Some(server) = state.active_server() else {
         return Vec::new();
     };
