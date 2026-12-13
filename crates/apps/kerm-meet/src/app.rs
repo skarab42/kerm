@@ -45,6 +45,7 @@ pub fn run_cli() -> Result<()> {
         version = env!("CARGO_PKG_VERSION"),
         locale,
         theme = ?cfg.ui.theme,
+        keymap = ?cfg.ui.keymap,
         has_initial_room = args.room.is_some(),
         log_path = %log_path.display(),
         "starting kerm-meet"

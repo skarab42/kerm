@@ -97,27 +97,34 @@ impl AppState {
 
     /// Moves sidebar highlight to the next/previous selectable row (header, channel, or thread).
     pub(crate) fn move_sidebar(&mut self, delta: isize) {
-        let indices: Vec<usize> = self
-            .sidebar_rows
-            .iter()
-            .enumerate()
-            .filter_map(|(idx, row)| (!matches!(row, SidebarRow::Spacer)).then_some(idx))
-            .collect();
-        self.step_sidebar_indices(&indices, delta);
+        self.step_sidebar_where(delta, |row| !matches!(row, SidebarRow::Spacer));
+    }
+
+    /// Jumps sidebar highlight to the first (`top = true`) or last (`top = false`) selectable row.
+    pub(crate) fn jump_sidebar_edge(&mut self, top: bool) {
+        let is_selectable = |row: &SidebarRow| !matches!(row, SidebarRow::Spacer);
+        let target = if top {
+            self.sidebar_rows.iter().position(is_selectable)
+        } else {
+            self.sidebar_rows.iter().rposition(is_selectable)
+        };
+        if let Some(idx) = target {
+            self.selected_row = idx;
+        }
     }
 
     /// Moves sidebar highlight to the next/previous visible channel row (used by `Alt+Up/Down`).
     pub(crate) fn move_sidebar_channel(&mut self, delta: isize) {
+        self.step_sidebar_where(delta, |row| matches!(row, SidebarRow::Channel(_)));
+    }
+
+    fn step_sidebar_where(&mut self, delta: isize, pred: impl Fn(&SidebarRow) -> bool) {
         let indices: Vec<usize> = self
             .sidebar_rows
             .iter()
             .enumerate()
-            .filter_map(|(idx, row)| matches!(row, SidebarRow::Channel(_)).then_some(idx))
+            .filter_map(|(idx, row)| pred(row).then_some(idx))
             .collect();
-        self.step_sidebar_indices(&indices, delta);
-    }
-
-    fn step_sidebar_indices(&mut self, indices: &[usize], delta: isize) {
         let current_pos = indices
             .iter()
             .position(|&idx| idx == self.selected_row)
@@ -133,24 +140,19 @@ impl AppState {
     /// collapsed section was auto-expanded and needs persistence via `Effect::SaveCollapsedSections`.
     #[must_use]
     pub(crate) fn select_channel_by_id(&mut self, channel_id: Uuid) -> ChannelSelection {
+        let unchanged = |selected| ChannelSelection {
+            selected,
+            collapsed_sections_to_save: None,
+        };
         if let Some(pos) = self.sidebar_channel_row(channel_id) {
             self.selected_row = pos;
-            return ChannelSelection {
-                selected: true,
-                collapsed_sections_to_save: None,
-            };
+            return unchanged(true);
         }
         let Some(section_id) = self.section_for_channel(channel_id) else {
-            return ChannelSelection {
-                selected: false,
-                collapsed_sections_to_save: None,
-            };
+            return unchanged(false);
         };
         if section_id == SECTION_MUTED && self.muted_visibility == MutedVisibility::Hidden {
-            return ChannelSelection {
-                selected: false,
-                collapsed_sections_to_save: None,
-            };
+            return unchanged(false);
         }
         let saved = self.set_sidebar_section_collapsed(&section_id, false);
         let selected = self

@@ -8,7 +8,7 @@ use kerm_chat_api::{
     },
 };
 use kerm_chat_rt::WorkspaceSubscription;
-use kerm_tui::ThemePreset;
+use kerm_tui::{KeymapPreset, ThemePreset};
 use uuid::Uuid;
 
 use super::types::{ClipboardTarget, DraftClearPolicy};
@@ -229,6 +229,9 @@ pub(crate) enum SessionEffect {
     },
     SaveWorkspacePreference(Subdomain),
     SaveTheme(ThemePreset),
+    SaveKeymap(KeymapPreset),
+    EditKeymap,
+    ReloadKeymap,
     SetMouseCapture(bool),
     SaveCommandHistory(Vec<String>),
     SaveCollapsedSections(Vec<String>),

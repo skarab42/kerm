@@ -90,6 +90,13 @@ pub(crate) const COMMAND_SPECS: &[CommandDef] = &[
         description_key: "help_modal.cmd_theme",
     },
     CommandDef {
+        name: "keymap",
+        aliases: &[],
+        usage: "/keymap [preset|edit|reload]",
+        takes_arg: true,
+        description_key: "help_modal.cmd_keymap",
+    },
+    CommandDef {
         name: "mouse",
         aliases: &[],
         usage: "/mouse [on|off]",
@@ -163,6 +170,8 @@ pub(crate) enum SlashCommand {
     Workspace(Option<String>),
     /// `/theme [preset]` — open the live-preview theme picker or switch directly.
     Theme(Option<String>),
+    /// `/keymap [preset|edit|reload]` — open the keymap picker, switch preset, edit, or reload.
+    Keymap(Option<String>),
     /// `/mouse [on|off]` — toggle or set terminal mouse capture.
     Mouse(Option<String>),
     /// `/notify [off|mentions|all|test]` — configure or test terminal & OS notifications.
@@ -216,6 +225,7 @@ pub(crate) fn parse_input(raw: &str) -> ParsedInput {
                 "attach" => SlashCommand::Attach(opt_arg),
                 "ws" => SlashCommand::Workspace(opt_arg),
                 "theme" => SlashCommand::Theme(opt_arg),
+                "keymap" => SlashCommand::Keymap(opt_arg),
                 "mouse" => SlashCommand::Mouse(opt_arg),
                 "notify" => SlashCommand::Notify(opt_arg),
                 "status" => SlashCommand::Status(opt_arg),

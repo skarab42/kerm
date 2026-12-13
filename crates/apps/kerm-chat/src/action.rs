@@ -122,6 +122,12 @@ fn reduce_workspace(state: &mut AppState, action: WorkspaceAction) -> Vec<Effect
         WorkspaceAction::CustomStatusUpdated { generation, status } => {
             workspace::apply_custom_status_updated(state, generation, status)
         }
+        other => reduce_workspace_updates(state, other),
+    }
+}
+
+fn reduce_workspace_updates(state: &mut AppState, action: WorkspaceAction) -> Vec<Effect> {
+    match action {
         WorkspaceAction::ChannelMuteUpdated {
             generation,
             channel_id,
@@ -149,6 +155,15 @@ fn reduce_workspace(state: &mut AppState, action: WorkspaceAction) -> Vec<Effect
             request_id,
             message,
         } => workspace::handle_api_error(state, generation, channel_id, request_id, message),
+        WorkspaceAction::KeymapReloaded(file) => {
+            state.reload_keymap(file);
+            state.set_info(rust_i18n::t!("cmd.keymap_reloaded").into_owned());
+            Vec::new()
+        }
+        WorkspaceAction::KeymapEditResult(result) => {
+            status_cmd::apply_keymap_edit_result(state, result)
+        }
+        _ => Vec::new(),
     }
 }
 

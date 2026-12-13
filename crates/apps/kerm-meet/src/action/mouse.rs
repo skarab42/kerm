@@ -1,7 +1,7 @@
 //! Mouse click and scroll hit-testing using recorded [`crate::state::LayoutRegions`].
 
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
-use kerm_tui::{ThemePreset, hit_list_row, notify_item_at_row, scroll_help_modal};
+use kerm_tui::{KeymapPreset, ThemePreset, hit_list_row, notify_item_at_row, scroll_help_modal};
 use ratatui::layout::Position;
 
 use super::{Effect, lobby::try_join_room, notify, overlays, video};
@@ -34,6 +34,9 @@ fn handle_scroll(state: &mut AppState, pos: Position, regions: LayoutRegions, up
             *scroll = scroll_help_modal(*scroll, regions.help_max_scroll, up);
         }
         Overlay::ThemePicker(_) => overlays::move_theme_picker(state, delta),
+        Overlay::KeymapPicker(picker) => {
+            let _ = picker.move_by(delta);
+        }
         Overlay::AudioPicker(picker) => overlays::move_audio_selection(picker, delta),
         Overlay::CameraPicker(picker) => overlays::move_camera_selection(picker, delta),
         Overlay::NotifySettings(modal) => modal.move_by(delta),
@@ -65,9 +68,11 @@ fn handle_left_click(state: &mut AppState, pos: Position, regions: LayoutRegions
         Screen::Lobby => handle_lobby_click(state, pos, regions),
         Screen::Room => {
             if regions.composer.contains(pos) || regions.chat_area.contains(pos) {
+                state.keymap.reset_pending();
                 state.room_focus = RoomFocus::Chat;
                 state.sync_composer_focus();
             } else if regions.participants_list.contains(pos) {
+                state.keymap.reset_pending();
                 state.room_focus = RoomFocus::Controls;
                 state.sync_composer_focus();
                 if let Some(p) = hit_list_row(
@@ -87,6 +92,7 @@ fn handle_left_click(state: &mut AppState, pos: Position, regions: LayoutRegions
                     }
                 }
             } else if regions.sidebar.contains(pos) {
+                state.keymap.reset_pending();
                 state.room_focus = RoomFocus::Controls;
                 state.sync_composer_focus();
             }
@@ -106,6 +112,7 @@ fn handle_overlay_click(
             overlays::cancel_theme_picker(state, orig);
         } else {
             state.overlay = Overlay::None;
+            state.keymap.reset_pending();
             state.sync_composer_focus();
         }
         return Vec::new();
@@ -115,6 +122,12 @@ fn handle_overlay_click(
             .and_then(|idx| ThemePreset::ALL.get(idx))
     {
         return overlays::apply_theme_picker(state, preset);
+    }
+    if matches!(state.overlay, Overlay::KeymapPicker(_))
+        && let Some(&preset) = hit_list_row(regions.keymap_list, 0, KeymapPreset::ALL.len(), pos)
+            .and_then(|idx| KeymapPreset::ALL.get(idx))
+    {
+        return overlays::apply_keymap_picker(state, preset);
     }
     if matches!(state.overlay, Overlay::NotifySettings(_))
         && regions.notify_list.contains(pos)

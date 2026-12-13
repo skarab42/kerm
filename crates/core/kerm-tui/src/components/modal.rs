@@ -2,13 +2,13 @@
 
 use ratatui::{
     Frame,
-    layout::Rect,
+    layout::{Constraint, Direction, Layout, Rect},
     style::Style,
-    text::Span,
-    widgets::{Block, BorderType, Borders, Clear, Padding},
+    text::{Line, Span},
+    widgets::{Block, BorderType, Borders, Clear, Padding, Paragraph},
 };
 
-use crate::Theme;
+use crate::{Theme, build_help_bar_line, modal_footer_esc_rect};
 
 /// Outer and inner rectangles returned by [`render_modal_frame`] and
 /// [`render_modal_frame_with_padding`].
@@ -93,6 +93,53 @@ pub fn render_modal_frame(
         },
         theme,
     )
+}
+
+/// Geometry returned by [`render_picker_modal_shell`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PickerShellLayout {
+    pub(crate) modal: Rect,
+    pub(crate) list: Rect,
+    pub(crate) footer: Rect,
+    pub(crate) cancel_btn: Option<Rect>,
+}
+
+/// Content specification for [`render_picker_modal_shell`].
+pub(crate) struct PickerShellSpec<'a> {
+    pub(crate) size: (u16, u16),
+    pub(crate) title: &'a str,
+    pub(crate) lines: Vec<Line<'static>>,
+    pub(crate) bindings: &'a [(&'a str, &'a str)],
+}
+
+/// Shared modal shell for simple list pickers (`/theme`, `/keymap`).
+pub(crate) fn render_picker_modal_shell(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    spec: PickerShellSpec<'_>,
+    theme: &Theme,
+) -> PickerShellLayout {
+    let modal = render_modal_frame(frame, area, spec.size, spec.title, theme);
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Min(3),
+            Constraint::Length(1),
+            Constraint::Length(1),
+        ])
+        .split(modal.inner);
+
+    frame.render_widget(Paragraph::new(spec.lines), chunks[0]);
+    let cancel_btn = modal_footer_esc_rect(chunks[2], spec.bindings);
+    let footer = build_help_bar_line(spec.bindings, theme);
+    frame.render_widget(Paragraph::new(footer), chunks[2]);
+
+    PickerShellLayout {
+        modal: modal.outer,
+        list: chunks[0],
+        footer: chunks[2],
+        cancel_btn,
+    }
 }
 
 #[cfg(test)]

@@ -11,6 +11,7 @@ pub mod fuzzy;
 pub mod graphics;
 pub mod history;
 pub mod i18n;
+pub mod keymap;
 pub mod logging;
 pub mod notify;
 pub mod terminal;
@@ -23,9 +24,9 @@ pub use clipboard::{encode_osc52_sequence, write_os_clipboard, write_osc52_clipb
 pub use completion::{
     CommandDef, CompletionVisibility, InlineCycleState, InlineToken, InlineTriggerKind,
     MIN_EMOJI_QUERY_LEN, SlashCompletion, SlashInput, active_inline_token,
-    apply_inline_tab_completion, complete_command_names, complete_from_list, complete_theme_arg,
-    detect_inline_token, dispatch_slash_completion, ghost_suffix, next_completion,
-    parse_slash_input, prev_completion, replace_inline_token,
+    apply_inline_tab_completion, complete_command_names, complete_from_list, complete_keymap_arg,
+    complete_theme_arg, detect_inline_token, dispatch_slash_completion, ghost_suffix,
+    next_completion, parse_slash_input, prev_completion, replace_inline_token,
 };
 pub use components::{
     brand::{
@@ -37,11 +38,10 @@ pub use components::{
         render_ghost_text,
     },
     composer::{
-        ComposerContext, ComposerKeyOutcome, ComposerStyle, apply_composer_key,
+        ComposerContext, ComposerStyle, apply_composer_fallback_key, apply_composer_key,
         apply_composer_paste, apply_line_key, apply_line_paste, composer_height,
-        configure_composer_textarea, handle_composer_edit_key, handle_composer_tab_key,
-        is_composer_newline_key, new_composer_textarea, render_open_composer,
-        replace_composer_text, set_composer_cursor,
+        configure_composer_textarea, handle_composer_tab_key, new_composer_textarea,
+        render_open_composer, replace_composer_text, set_composer_cursor, step_composer_history,
     },
     dividers::{render_horizontal_divider, render_vertical_divider, spinner_glyph},
     help_bar::{build_help_bar_line, build_responsive_help_bar, modal_footer_esc_rect},
@@ -50,9 +50,13 @@ pub use components::{
         render_help_modal, scroll_help_modal,
     },
     input_box::{InputBoxProps, render_input_box},
+    keymap_picker::{
+        KeymapPickerLabels, KeymapPickerLayout, KeymapPickerOutcome, KeymapPickerState,
+        render_keymap_picker_modal,
+    },
     list::{
-        ListPickerAction, handle_filterable_picker_key, handle_list_picker_key, hit_list_row,
-        list_window, wrap_index,
+        ListPickerAction, PickerPreset, PresetPickerState, handle_filterable_picker_key,
+        handle_list_picker_key, hit_list_row, list_window, wrap_index,
     },
     modal::{
         ModalFrame, ModalFrameSpec, centered_rect, render_modal_frame,
@@ -86,6 +90,11 @@ pub use graphics::{
 pub use history::InputHistory;
 pub use i18n::{
     FALLBACK_LOCALE, SUPPORTED_LOCALES, detect_locale, extract_toml_keys, normalize_locale,
+};
+pub use keymap::{
+    CommonComposerAction, CommonGlobalAction, CommonKeymap, CommonNavAction, DispatchOutcome,
+    KeySpec, Keymap, KeymapFile, KeymapPreset, ensure_keymap_file, format_key_input,
+    format_key_inputs, format_key_seq, open_file_in_os, open_target_in_os, parse_key_seq,
 };
 pub use notify::{
     BEL, NotifyCapabilities, NotifyTerminalHint, NotifyTransport, apply_window_title,

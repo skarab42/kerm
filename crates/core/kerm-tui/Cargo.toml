@@ -19,6 +19,7 @@ crossterm.workspace = true
 emojis.workspace = true
 jiff.workspace = true
 kerm-core.workspace = true
+keybinds.workspace = true
 notify-rust.workspace = true
 nucleo-matcher.workspace = true
 ratatui.workspace = true

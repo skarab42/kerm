@@ -13,7 +13,7 @@ use color_eyre::Result;
 use crossterm::event::{Event, EventStream};
 use futures_util::StreamExt;
 use kerm_tui::{
-    FrameFixes, NotifyCapabilities, TerminalEvent, TerminalSession, UI_TICK_INTERVAL,
+    FrameFixes, KeymapFile, NotifyCapabilities, TerminalEvent, TerminalSession, UI_TICK_INTERVAL,
     clear_hd_on_deactivate, drain_wheel_burst, poll_ready_terminal_event, wheel_scroll_direction,
 };
 use tokio::{
@@ -77,6 +77,8 @@ async fn init_runtime_session(
         config.nick.clone(),
         config.recent_rooms.clone(),
     );
+    state.keymap_file = KeymapFile::load(&store.keymap_path());
+    state.apply_keymap(config.ui.keymap);
     state.notify_caps = notify_caps;
     state.notifications = config.notifications;
     state.preferred_input.clone_from(&config.audio_input);

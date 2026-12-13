@@ -1,6 +1,6 @@
 //! Centered modal overlays and shared filterable modal shell.
 
-use kerm_tui::{HelpModalLabels, HelpSection, Theme, ThemePreset, render_modal_frame};
+use kerm_tui::{CommonGlobalAction, HelpModalLabels, HelpSection, Theme, render_modal_frame};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -13,8 +13,11 @@ use rust_i18n::t;
 use crate::{
     command::COMMAND_SPECS,
     format::sanitize_terminal_text,
+    keymap::{
+        ChatComposerAction, ChatGlobalAction, ChatKeymap, ChatMessagesAction, ChatSidebarAction,
+    },
     state::{AppState, Overlay},
-    ui::render_modal_footer,
+    ui::{help_bar::pair_key, render_modal_footer},
 };
 
 /// Sub-areas returned by [`render_filterable_modal_shell`].
@@ -102,6 +105,7 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         Overlay::Help => render_help_modal(frame, area, state),
         Overlay::QuickSwitcher(sw) => super::switcher::render(frame, area, state, sw),
         Overlay::ThemePicker(picker) => super::theme_picker::render(frame, area, state, *picker),
+        Overlay::KeymapPicker(picker) => super::keymap_picker::render(frame, area, state, *picker),
         Overlay::StatusPicker(picker) => super::status_picker::render(frame, area, state, *picker),
         Overlay::WorkspacePicker(picker) => {
             super::workspace_picker::render(frame, area, state, *picker);
@@ -133,7 +137,7 @@ fn render_help_modal(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let sections = [
         HelpSection {
             heading: &keys_heading,
-            rows: help_keybinding_rows(),
+            rows: help_keybinding_rows(&state.keymap),
         },
         HelpSection {
             heading: &cmds_heading,
@@ -162,31 +166,71 @@ fn render_help_modal(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     state.layout.set(regions);
 }
 
-fn help_keybinding_rows() -> Vec<(String, String)> {
-    [
-        ("Ctrl+K · Ctrl+F · Alt+↑/↓", t!("help_modal.key_switcher")),
-        ("Tab · m · Shift+↵ · Esc", t!("help_modal.key_focus")),
-        ("↵/t · e/d/r/y/b/g", t!("help_modal.key_messages")),
-    ]
-    .into_iter()
-    .map(|(k, v)| (k.to_owned(), v.into_owned()))
-    .collect()
+fn help_keybinding_rows(km: &ChatKeymap) -> Vec<(String, String)> {
+    let mut rows = Vec::new();
+    push_help_group(
+        &mut rows,
+        &[
+            km.global.primary_key(ChatGlobalAction::QuickSwitcher),
+            km.global.primary_key(ChatGlobalAction::Search),
+            pair_key(
+                km.global.primary_key(ChatGlobalAction::PrevChannel),
+                km.global.primary_key(ChatGlobalAction::NextChannel),
+            ),
+        ],
+        "help_modal.key_switcher",
+    );
+    push_help_group(
+        &mut rows,
+        &[
+            km.common.global.primary_key(CommonGlobalAction::FocusNext),
+            km.sidebar.primary_key(ChatSidebarAction::Mute),
+            km.composer.primary_key(ChatComposerAction::Newline),
+            km.common.global.primary_key(CommonGlobalAction::Dismiss),
+        ],
+        "help_modal.key_focus",
+    );
+    push_help_group(
+        &mut rows,
+        &[
+            km.messages
+                .formatted_keys(ChatMessagesAction::OpenThread, "/"),
+            join_slash(&[
+                km.messages.primary_key(ChatMessagesAction::Edit),
+                km.messages.primary_key(ChatMessagesAction::Delete),
+                km.messages.primary_key(ChatMessagesAction::React),
+                km.messages.primary_key(ChatMessagesAction::Copy),
+                km.messages.primary_key(ChatMessagesAction::Bookmark),
+                km.messages.primary_key(ChatMessagesAction::JumpPermalink),
+            ]),
+        ],
+        "help_modal.key_messages",
+    );
+    rows
+}
+
+fn push_help_group(rows: &mut Vec<(String, String)>, parts: &[Option<String>], i18n_key: &str) {
+    let joined: Vec<&str> = parts.iter().flatten().map(String::as_str).collect();
+    if !joined.is_empty() {
+        rows.push((joined.join(" · "), t!(i18n_key).into_owned()));
+    }
+}
+
+fn join_slash(parts: &[Option<String>]) -> Option<String> {
+    let joined: Vec<&str> = parts.iter().flatten().map(String::as_str).collect();
+    (!joined.is_empty()).then(|| joined.join("/"))
 }
 
 fn help_command_rows() -> Vec<(String, String)> {
-    let available = ThemePreset::available_names();
     COMMAND_SPECS
         .iter()
-        .filter(|spec| !matches!(spec.name, "unmute" | "saved" | "notify"))
+        .filter(|spec| !matches!(spec.name, "unmute" | "saved" | "notify" | "keymap"))
         .map(|spec| {
             let (usage, desc) = match spec.name {
                 "mute" => ("/mute | /unmute", t!(spec.description_key)),
                 "search" => ("/search | /saved", t!(spec.description_key)),
+                "theme" => ("/theme | /keymap", t!("help_modal.cmd_theme_keymap")),
                 "mouse" => ("/mouse | /notify", t!("help_modal.cmd_mouse_notify")),
-                "theme" => (
-                    spec.usage,
-                    t!(spec.description_key, available = available.as_str()),
-                ),
                 _ => (spec.usage, t!(spec.description_key)),
             };
             (usage.to_owned(), desc.into_owned())

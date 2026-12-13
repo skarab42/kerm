@@ -63,13 +63,11 @@ impl MessageStreamState {
 
     /// Clears posts, selection, and scroll offsets and invalidates the render cache.
     pub(crate) fn reset(&mut self) {
-        self.posts.clear();
-        self.selected_post_id = None;
-        self.scroll_from_bottom.set(0);
-        self.pending_scroll_to_selected.set(false);
-        self.pending_anchor.set(None);
-        self.last_max_scroll.set(0);
-        self.bump_revision();
+        let next_rev = self.posts_revision.wrapping_add(1);
+        *self = Self {
+            posts_revision: next_rev,
+            ..Self::default()
+        };
     }
 
     /// Scrolls up (older) by `lines`, clamped to `last_max_scroll`.
@@ -83,32 +81,43 @@ impl MessageStreamState {
     }
 
     fn scroll_by(&self, lines: u16, up: bool) {
-        let max_scroll = self.last_max_scroll.get();
-        let current = self.scroll_from_bottom.get();
-        let next = if up {
-            current.saturating_add(lines).min(max_scroll)
+        let (max, cur) = (self.last_max_scroll.get(), self.scroll_from_bottom.get());
+        self.scroll_from_bottom.set(if up {
+            cur.saturating_add(lines).min(max)
         } else {
-            current.min(max_scroll).saturating_sub(lines)
-        };
-        self.scroll_from_bottom.set(next);
+            cur.min(max).saturating_sub(lines)
+        });
+    }
+
+    /// Jumps to the top (oldest loaded posts) and selects the oldest non-system post if present.
+    pub(crate) fn scroll_to_top(&mut self) {
+        let oldest = self
+            .posts
+            .iter()
+            .find(|post| !post.is_system())
+            .map(|post| post.id);
+        self.jump_scroll(self.last_max_scroll.get(), oldest);
     }
 
     /// Jumps to the bottom (newest posts) and clears post selection.
     pub(crate) fn scroll_to_bottom(&mut self) {
-        self.scroll_from_bottom.set(0);
+        self.jump_scroll(0, None);
+    }
+
+    fn jump_scroll(&mut self, scroll: u16, selected: Option<Uuid>) {
+        self.scroll_from_bottom.set(scroll);
         self.pending_scroll_to_selected.set(false);
         self.pending_anchor.set(None);
-        self.selected_post_id = None;
+        self.selected_post_id = selected;
     }
 
     /// Returns the page-scroll step for a stream viewport of `viewport_height` rows.
     #[must_use]
     pub(crate) const fn page_step(viewport_height: u16) -> u16 {
-        if viewport_height == 0 {
-            10
-        } else {
-            let reduced = viewport_height.saturating_sub(2);
-            if reduced == 0 { 1 } else { reduced }
+        match viewport_height {
+            0 => 10,
+            1..=3 => 1,
+            h => h - 2,
         }
     }
 
@@ -139,19 +148,15 @@ impl MessageStreamState {
     /// Merges newer paginated posts chronologically, deduplicating by ID and trimming oldest
     /// posts from the top when exceeding `max_buffer`. Returns the number of inserted posts.
     pub(crate) fn merge_newer_posts(&mut self, incoming: Vec<Post>, max_buffer: usize) -> usize {
-        let existing_ids: HashSet<Uuid> = self.posts.iter().map(|p| p.id).collect();
-        let added: Vec<Post> = incoming
-            .into_iter()
-            .filter(|p| !existing_ids.contains(&p.id))
-            .collect();
-        let count = added.len();
+        let existing: HashSet<Uuid> = self.posts.iter().map(|p| p.id).collect();
+        let before = self.posts.len();
+        self.posts
+            .extend(incoming.into_iter().filter(|p| !existing.contains(&p.id)));
+        let count = self.posts.len() - before;
         if count > 0 {
-            self.posts.extend(added);
             self.posts.sort_by_key(|p| p.create_at);
-            if self.posts.len() > max_buffer {
-                let excess = self.posts.len() - max_buffer;
-                self.posts.drain(..excess);
-            }
+            self.posts
+                .drain(..self.posts.len().saturating_sub(max_buffer));
         }
         count
     }
@@ -242,12 +247,8 @@ impl MessageStreamState {
             .iter()
             .find(|span| line >= span.start_line && line < span.end_line)
             .map(|span| span.post_id);
-        if let Some(post_id) = hit {
-            self.selected_post_id = Some(post_id);
-            true
-        } else {
-            false
-        }
+        hit.inspect(|&id| self.selected_post_id = Some(id))
+            .is_some()
     }
 
     /// Returns the currently selected non-system post, if any.
@@ -279,11 +280,9 @@ impl MessageStreamState {
     pub(crate) fn my_reaction_names(&self, post_id: Uuid, me_id: Uuid) -> Option<Vec<String>> {
         let post = self.posts.iter().find(|p| p.id == post_id)?;
         let mut names = Vec::new();
-        if let Some(meta) = &post.metadata {
-            for react in &meta.reactions {
-                if react.user_id == me_id && !names.contains(&react.emoji_name) {
-                    names.push(react.emoji_name.clone());
-                }
+        for react in post.metadata.iter().flat_map(|m| &m.reactions) {
+            if react.user_id == me_id && !names.contains(&react.emoji_name) {
+                names.push(react.emoji_name.clone());
             }
         }
         Some(names)
@@ -309,11 +308,11 @@ impl MessageStreamState {
             return false;
         };
         let meta = post.metadata.get_or_insert_with(PostMetadata::default);
-        let exists = meta
+        if meta
             .reactions
             .iter()
-            .any(|r| r.user_id == reaction.user_id && r.emoji_name == reaction.emoji_name);
-        if exists {
+            .any(|r| r.user_id == reaction.user_id && r.emoji_name == reaction.emoji_name)
+        {
             return false;
         }
         meta.reactions.push(reaction.clone());
@@ -328,10 +327,12 @@ impl MessageStreamState {
         user_id: Uuid,
         emoji_name: &str,
     ) -> bool {
-        let Some(post) = self.posts.iter_mut().find(|p| p.id == post_id) else {
-            return false;
-        };
-        let Some(meta) = post.metadata.as_mut() else {
+        let Some(meta) = self
+            .posts
+            .iter_mut()
+            .find(|p| p.id == post_id)
+            .and_then(|p| p.metadata.as_mut())
+        else {
             return false;
         };
         let before = meta.reactions.len();

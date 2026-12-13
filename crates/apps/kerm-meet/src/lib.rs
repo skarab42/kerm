@@ -6,6 +6,7 @@ mod cli;
 mod command;
 mod config;
 mod i18n;
+mod keymap;
 mod runtime;
 mod state;
 mod ui;

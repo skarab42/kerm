@@ -1,10 +1,12 @@
 //! Room composer keyboard handling: slash completion, history recall, editing, and commands.
 
-use crossterm::event::{KeyCode, KeyEvent};
+use std::path::PathBuf;
+
+use crossterm::event::KeyEvent;
 use kerm_meet_rt::MeetCommand;
 use kerm_tui::{
-    CompletionVisibility, ComposerContext, ComposerKeyOutcome, ComposerStyle, SlashInput,
-    ThemePreset, parse_slash_input,
+    CommonComposerAction, CompletionVisibility, ComposerContext, ComposerStyle, DispatchOutcome,
+    KeymapPreset, SlashInput, ThemePreset, parse_slash_input,
 };
 use rust_i18n::t;
 
@@ -12,26 +14,60 @@ use super::{Effect, leave_room, notify, video};
 use crate::state::{AppState, Overlay};
 
 pub(super) fn handle_room_chat_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if key.code == KeyCode::Esc {
-        handle_composer_esc(state);
-        return Vec::new();
-    }
-    let completions = state.slash_completions();
-    let placeholder = AppState::composer_placeholder();
-    let focused = state.is_composer_focused();
-    let mut ctx = ComposerContext {
-        textarea: &mut state.composer,
-        history: &mut state.input_history,
-        visibility: &mut state.completion_visibility,
-        style: ComposerStyle::new(&state.theme, &placeholder, focused),
-    };
-    match kerm_tui::handle_composer_edit_key(&mut ctx, &completions, key) {
-        ComposerKeyOutcome::Submit => submit_chat_input(state),
-        ComposerKeyOutcome::Handled | ComposerKeyOutcome::Edited => Vec::new(),
+    let outcome = state.keymap.composer.dispatch(key);
+    match outcome {
+        DispatchOutcome::Pending(_) => Vec::new(),
+        DispatchOutcome::Unmatched => apply_composer_edit(state, key),
+        DispatchOutcome::Matched(CommonComposerAction::Send) => submit_chat_input(state),
+        DispatchOutcome::Matched(CommonComposerAction::Newline) => {
+            state.input_history.reset_navigation();
+            state.composer.insert_newline();
+            Vec::new()
+        }
+        DispatchOutcome::Matched(CommonComposerAction::ClearInput) => {
+            state.input_history.reset_navigation();
+            state.clear_composer();
+            Vec::new()
+        }
+        DispatchOutcome::Matched(CommonComposerAction::HistoryPrev) => {
+            step_composer_history(state, true, key)
+        }
+        DispatchOutcome::Matched(CommonComposerAction::HistoryNext) => {
+            step_composer_history(state, false, key)
+        }
     }
 }
 
-fn handle_composer_esc(state: &mut AppState) {
+fn step_composer_history(state: &mut AppState, older: bool, key: KeyEvent) -> Vec<Effect> {
+    let placeholder = AppState::composer_placeholder();
+    let style = ComposerStyle::new(&state.theme, &placeholder, state.is_composer_focused());
+    let mut ctx = ComposerContext::new(
+        &mut state.composer,
+        &mut state.input_history,
+        &mut state.completion_visibility,
+        style,
+    );
+    if kerm_tui::step_composer_history(&mut ctx, older) {
+        return Vec::new();
+    }
+    apply_composer_edit(state, key)
+}
+
+fn apply_composer_edit(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    let completions = state.slash_completions();
+    let placeholder = AppState::composer_placeholder();
+    let style = ComposerStyle::new(&state.theme, &placeholder, state.is_composer_focused());
+    let mut ctx = ComposerContext::new(
+        &mut state.composer,
+        &mut state.input_history,
+        &mut state.completion_visibility,
+        style,
+    );
+    kerm_tui::apply_composer_fallback_key(&mut ctx, &completions, key);
+    Vec::new()
+}
+
+pub(super) fn handle_composer_esc(state: &mut AppState) {
     if state.completion_visibility == CompletionVisibility::Visible
         && !state.slash_completions().is_empty()
     {
@@ -75,6 +111,7 @@ fn handle_slash_command(state: &mut AppState, canonical: &str, args: &str) -> Ve
         }
         "leave" => leave_room(state),
         "help" => {
+            state.keymap.reset_pending();
             state.overlay = Overlay::Help { scroll: 0 };
             state.sync_composer_focus();
             Vec::new()
@@ -89,6 +126,7 @@ fn handle_slash_command(state: &mut AppState, canonical: &str, args: &str) -> Ve
         "video" => handle_video_command(state, args),
         "notify" => notify::cmd_notify(state, args),
         "theme" => handle_theme_command(state, args),
+        "keymap" => handle_keymap_command(state, args),
         _ => {
             state.set_error_banner(t!("error.unknown_command").into_owned());
             Vec::new()
@@ -144,4 +182,53 @@ fn handle_theme_command(state: &mut AppState, arg: &str) -> Vec<Effect> {
         );
         Vec::new()
     }
+}
+
+fn handle_keymap_command(state: &mut AppState, arg: &str) -> Vec<Effect> {
+    let trimmed = arg.trim();
+    if trimmed.is_empty() {
+        state.open_keymap_picker();
+        return Vec::new();
+    }
+    if trimmed.eq_ignore_ascii_case("edit") {
+        return vec![Effect::EditKeymap];
+    }
+    if trimmed.eq_ignore_ascii_case("reload") {
+        return vec![Effect::ReloadKeymap];
+    }
+    if let Some(preset) = KeymapPreset::parse_name(trimmed) {
+        return apply_keymap_preset(state, preset);
+    }
+    let avail = KeymapPreset::available_names();
+    state.set_error_banner(
+        t!(
+            "keymap.unknown",
+            keymap = trimmed,
+            available = avail.as_str()
+        )
+        .into_owned(),
+    );
+    Vec::new()
+}
+
+pub(super) fn apply_keymap_preset(state: &mut AppState, preset: KeymapPreset) -> Vec<Effect> {
+    state.apply_keymap(preset);
+    state.set_info_banner(t!("keymap.switched", keymap = preset.as_str()).into_owned());
+    vec![Effect::SaveKeymap(preset)]
+}
+
+pub(super) fn apply_keymap_edit_result(
+    state: &mut AppState,
+    result: Result<PathBuf, String>,
+) -> Vec<Effect> {
+    match result {
+        Ok(path) => {
+            let short = kerm_tui::shorten_path_display(&path.display().to_string(), 48);
+            state.set_info_banner(t!("keymap.opened", path = short.as_str()).into_owned());
+        }
+        Err(detail) => {
+            state.set_error_banner(t!("keymap.open_failed", detail = detail.as_str()).into_owned());
+        }
+    }
+    Vec::new()
 }

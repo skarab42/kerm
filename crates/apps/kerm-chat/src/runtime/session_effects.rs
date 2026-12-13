@@ -2,7 +2,10 @@
 
 use kerm_chat_api::{BearerToken, ChatClient, Subdomain};
 use kerm_chat_rt::{PusherConfig, RealtimeCommand, WorkspaceSubscription, run_session};
-use kerm_tui::{TerminalSession, ThemePreset, UiConfigStore, UiPreferences};
+use kerm_tui::{
+    KeymapFile, KeymapPreset, TerminalSession, ThemePreset, UiConfigStore, UiPreferences,
+    ensure_keymap_file, open_file_in_os,
+};
 use rust_i18n::t;
 use tokio::sync::mpsc;
 use tracing::{info, warn};
@@ -144,6 +147,38 @@ pub(super) fn save_workspace_preference(ctx: &mut RuntimeContext, subdomain: &Su
 pub(super) fn handle_save_theme(ctx: &mut RuntimeContext, preset: ThemePreset) {
     ctx.user_config.ui.theme = preset;
     persist_ui_preference(ctx, "theme", |ui| ui.theme = preset);
+}
+
+pub(super) fn handle_save_keymap(ctx: &mut RuntimeContext, preset: KeymapPreset) {
+    ctx.user_config.ui.keymap = preset;
+    persist_ui_preference(ctx, "keymap", |ui| ui.keymap = preset);
+}
+
+pub(super) fn handle_edit_keymap(ctx: &RuntimeContext) {
+    spawn_keymap_task(ctx, |path| {
+        let result = ensure_keymap_file(&path)
+            .and_then(|_| open_file_in_os(&path))
+            .map(|()| path)
+            .map_err(|err| err.to_string());
+        WorkspaceAction::KeymapEditResult(result)
+    });
+}
+
+pub(super) fn handle_reload_keymap(ctx: &RuntimeContext) {
+    spawn_keymap_task(ctx, |path| {
+        WorkspaceAction::KeymapReloaded(KeymapFile::load(&path))
+    });
+}
+
+fn spawn_keymap_task(
+    ctx: &RuntimeContext,
+    task: impl FnOnce(std::path::PathBuf) -> WorkspaceAction + Send + 'static,
+) {
+    let path = ctx.store.keymap_path();
+    let tx = ctx.tx.clone();
+    tokio::spawn(async move {
+        send_action(&tx, Action::Workspace(task(path))).await;
+    });
 }
 
 fn persist_service_preferences(ctx: &RuntimeContext, preference: &'static str) {

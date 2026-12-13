@@ -7,6 +7,15 @@ use rust_i18n::t;
 use super::Effect;
 use crate::state::{AppState, LobbyField};
 
+pub(super) const fn cycle_lobby_field(state: &mut AppState, reverse: bool) {
+    let has_recent = !state.recent_rooms.is_empty();
+    state.lobby_field = if reverse {
+        prev_lobby_field(state.lobby_field, has_recent)
+    } else {
+        next_lobby_field(state.lobby_field, has_recent)
+    };
+}
+
 pub(super) fn handle_lobby_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     if key.code == KeyCode::Esc {
         state.clear_banner();

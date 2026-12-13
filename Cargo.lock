@@ -2529,6 +2529,7 @@ dependencies = [
  "emojis",
  "jiff",
  "kerm-core",
+ "keybinds",
  "notify-rust",
  "nucleo-matcher",
  "ratatui",
@@ -2540,6 +2541,18 @@ dependencies = [
  "tracing-appender",
  "tracing-subscriber",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "keybinds"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a039c6f55b34108f8ec8caa617cbaa17232ff08ccc9e3d656a41ec974e09d322"
+dependencies = [
+ "bitflags 2.13.2",
+ "crossterm",
+ "serde",
+ "smallvec",
 ]
 
 [[package]]
@@ -4656,6 +4669,9 @@ name = "smallvec"
 version = "1.16.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "socket2"

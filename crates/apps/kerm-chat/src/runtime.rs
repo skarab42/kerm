@@ -140,6 +140,8 @@ fn init_runtime_session(
         &tx,
     );
     state.mouse_capture = MouseCapture::from_bool(user_config.ui.mouse_capture);
+    state.keymap_file = kerm_tui::KeymapFile::load(&store.keymap_path());
+    state.apply_keymap(user_config.ui.keymap);
     state.notifications = user_config.notifications;
     state.notify_caps = kerm_tui::NotifyCapabilities::from_env();
     if user_config.hide_muted {

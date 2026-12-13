@@ -28,21 +28,13 @@ impl ThemePreset {
     /// Parses a preset name case-insensitively (`charm`, `tokyo`, `laurent`, `light`).
     #[must_use]
     pub fn parse_name(raw: &str) -> Option<Self> {
-        let needle = raw.trim();
-        Self::ALL
-            .iter()
-            .copied()
-            .find(|preset| preset.as_str().eq_ignore_ascii_case(needle))
+        crate::keymap::preset::parse_preset_name(Self::ALL, Self::as_str, raw)
     }
 
     /// Returns a comma-separated list of all built-in preset names.
     #[must_use]
     pub fn available_names() -> String {
-        Self::ALL
-            .iter()
-            .map(|preset| preset.as_str())
-            .collect::<Vec<_>>()
-            .join(", ")
+        crate::keymap::preset::join_preset_names(Self::ALL, Self::as_str)
     }
 
     /// Returns the canonical lowercase identifier for this preset.

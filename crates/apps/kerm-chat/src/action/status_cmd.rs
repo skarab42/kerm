@@ -1,11 +1,13 @@
 //! `/status` slash command execution and presence / custom-status effect builders.
 
 use kerm_chat_api::models::user::{CustomStatus, PresenceState};
-use kerm_tui::ThemePreset;
+use kerm_tui::{KeymapPreset, ThemePreset};
 use rust_i18n::t;
 
 use super::{Effect, SessionEffect, StatusEffect};
-use crate::state::{AppState, MouseCapture, Overlay, StatusPickerState, ThemePickerState};
+use crate::state::{
+    AppState, KeymapPickerState, MouseCapture, Overlay, StatusPickerState, ThemePickerState,
+};
 
 pub(super) fn cmd_status(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {
     let Some(raw) = arg else {
@@ -110,9 +112,63 @@ pub(super) fn cmd_theme(state: &mut AppState, arg: Option<String>) -> Vec<Effect
         state.set_error(msg.into_owned());
         return Vec::new();
     };
+    apply_theme_preset(state, preset)
+}
+
+pub(super) fn apply_theme_preset(state: &mut AppState, preset: ThemePreset) -> Vec<Effect> {
     state.apply_theme(preset);
     state.set_info(t!("cmd.theme_switched", theme = preset.as_str()).into_owned());
     vec![Effect::Session(SessionEffect::SaveTheme(preset))]
+}
+
+pub(super) fn cmd_keymap(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {
+    let Some(raw) = arg else {
+        state.open_overlay(Overlay::KeymapPicker(KeymapPickerState::open(
+            state.keymap.preset,
+        )));
+        return Vec::new();
+    };
+    let trimmed = raw.trim();
+    if trimmed.eq_ignore_ascii_case("edit") {
+        return vec![Effect::Session(SessionEffect::EditKeymap)];
+    }
+    if trimmed.eq_ignore_ascii_case("reload") {
+        return vec![Effect::Session(SessionEffect::ReloadKeymap)];
+    }
+    let avail = KeymapPreset::available_names();
+    let Some(preset) = KeymapPreset::parse_name(trimmed) else {
+        let msg = t!(
+            "cmd.keymap_unknown",
+            keymap = trimmed,
+            available = avail.as_str()
+        );
+        state.set_error(msg.into_owned());
+        return Vec::new();
+    };
+    apply_keymap_preset(state, preset)
+}
+
+pub(super) fn apply_keymap_preset(state: &mut AppState, preset: KeymapPreset) -> Vec<Effect> {
+    state.apply_keymap(preset);
+    state.set_info(t!("cmd.keymap_switched", keymap = preset.as_str()).into_owned());
+    vec![Effect::Session(SessionEffect::SaveKeymap(preset))]
+}
+
+pub(super) fn apply_keymap_edit_result(
+    state: &mut AppState,
+    result: Result<std::path::PathBuf, String>,
+) -> Vec<Effect> {
+    match result {
+        Ok(path) => {
+            let raw = path.display().to_string();
+            let display = kerm_tui::shorten_path_display(&raw, 48);
+            state.set_info(t!("cmd.keymap_opened", path = display.as_str()).into_owned());
+        }
+        Err(detail) => {
+            state.set_error(t!("cmd.keymap_open_failed", detail = detail.as_str()).into_owned());
+        }
+    }
+    Vec::new()
 }
 
 pub(super) fn cmd_mouse(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> {

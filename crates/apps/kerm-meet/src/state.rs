@@ -15,8 +15,8 @@ use std::{
 use kerm_meet_media::{AudioDeviceStatus, AudioLevelSnapshot, CameraDeviceStatus, VoiceState};
 use kerm_meet_rt::{ConnectionState, ExtDiscoService, MediaFlags, Participant, RoomMessage};
 use kerm_tui::{
-    BannerKind, CompletionVisibility, ComposerStyle, GraphicsProtocol, InputHistory,
-    NotifyCapabilities, SlashCompletion, Theme, ThemePickerState, ThemePreset,
+    BannerKind, CompletionVisibility, ComposerStyle, GraphicsProtocol, InputHistory, KeymapFile,
+    NotifyCapabilities, SlashCompletion, Theme, ThemePreset,
 };
 use ratatui_textarea::TextArea;
 
@@ -25,7 +25,7 @@ pub(crate) use self::{
     transcript::{ChatTranscriptCache, TranscriptViewRequest},
     video::{SequencedFrame, VideoStageSource},
 };
-use crate::config::MeetNotificationConfig;
+use crate::{config::MeetNotificationConfig, keymap::MeetKeymap};
 
 /// Notification category used for independent per-kind rate limiting in `kerm-meet`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -72,6 +72,8 @@ pub(crate) struct AppState {
     pub(crate) overlay: Overlay,
     pub(crate) theme_preset: ThemePreset,
     pub(crate) theme: Theme,
+    pub(crate) keymap: MeetKeymap,
+    pub(crate) keymap_file: KeymapFile,
     pub(crate) graphics_protocol: GraphicsProtocol,
     pub(crate) should_quit: bool,
     pub(crate) session_generation: u64,
@@ -149,6 +151,8 @@ impl AppState {
             graphics_protocol: GraphicsProtocol::detect(theme.monochrome),
             composer: Self::new_composer(&theme, false),
             theme,
+            keymap: MeetKeymap::default(),
+            keymap_file: KeymapFile::default(),
             should_quit: false,
             session_generation: 0,
             voice_generation: 0,
@@ -240,12 +244,6 @@ impl AppState {
         kerm_tui::configure_composer_textarea(&mut self.composer, style);
     }
 
-    /// Opens the interactive `/theme` live-preview picker modal.
-    pub(crate) fn open_theme_picker(&mut self) {
-        self.overlay = Overlay::ThemePicker(ThemePickerState::open(self.theme_preset));
-        self.sync_composer_focus();
-    }
-
     /// Returns the composer's current text joined with newlines.
     #[must_use]
     pub(crate) fn composer_text(&self) -> String {
@@ -289,6 +287,7 @@ impl AppState {
         self.voice_generation = self.voice_generation.wrapping_add(1);
         self.screen = Screen::Lobby;
         self.overlay = Overlay::None;
+        self.keymap.reset_pending();
         self.room_focus = RoomFocus::Controls;
         self.active_room = None;
         self.connection = ConnectionState::Disconnected;

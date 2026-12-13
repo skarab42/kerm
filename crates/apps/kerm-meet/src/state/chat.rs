@@ -59,6 +59,13 @@ impl AppState {
         self.clamp_chat_scroll(max_scroll);
     }
 
+    /// Scrolls the chat stream to the oldest retained message at the top of the transcript.
+    pub(crate) fn scroll_chat_to_top(&mut self) {
+        let max_scroll = self.layout.get().chat_max_scroll;
+        self.chat_scroll_offset = max_scroll;
+        self.transcript_cache.borrow_mut().clear_anchor();
+    }
+
     /// Resets the chat scroll position to the newest messages and clears `unread_below`.
     pub(crate) fn scroll_chat_to_bottom(&mut self) {
         self.chat_scroll_offset = 0;

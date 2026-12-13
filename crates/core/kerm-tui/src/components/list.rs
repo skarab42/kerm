@@ -3,7 +3,10 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Position, Rect};
 
-use crate::apply_line_key;
+use crate::{
+    apply_line_key,
+    keymap::{CommonNavAction, DispatchOutcome, Keymap},
+};
 
 /// Normalized keyboard intent for modal list pickers (filterable and non-filterable).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,6 +31,69 @@ pub fn wrap_index(current: usize, delta: isize, len: usize) -> Option<usize> {
     }
     let next = (current.cast_signed() + delta).rem_euclid(len.cast_signed());
     usize::try_from(next).ok()
+}
+
+/// Trait implemented by finite preset enums used with [`PresetPickerState`].
+pub trait PickerPreset: Copy + PartialEq + Sized + 'static {
+    /// Complete ordered list of selectable presets.
+    const ALL: &'static [Self];
+    /// Domain-specific outcome returned by [`PresetPickerState::handle_key`].
+    type Outcome;
+
+    /// Outcome when the highlight moves to `item`.
+    fn outcome_moved(item: Self) -> Self::Outcome;
+    /// Outcome when the user confirms `item`.
+    fn outcome_apply(item: Self) -> Self::Outcome;
+    /// Outcome when the user cancels and restores `original`.
+    fn outcome_cancel(original: Self) -> Self::Outcome;
+    /// Outcome when a key event is not handled by the picker.
+    fn outcome_unhandled() -> Self::Outcome;
+}
+
+/// Shared modal picker state for any finite [`PickerPreset`] enum.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PresetPickerState<T> {
+    /// Preset active before opening the picker (restored on cancel).
+    pub original: T,
+    /// Highlighted row index into `T::ALL`.
+    pub selected: usize,
+}
+
+impl<T: PickerPreset> PresetPickerState<T> {
+    /// Creates a picker initialized at `current`.
+    #[must_use]
+    pub fn open(current: T) -> Self {
+        Self {
+            original: current,
+            selected: T::ALL.iter().position(|item| item == &current).unwrap_or(0),
+        }
+    }
+
+    /// Moves selection by `delta` (wrapping around) and returns the newly highlighted preset.
+    pub fn move_by(&mut self, delta: isize) -> Option<T> {
+        let idx = wrap_index(self.selected, delta, T::ALL.len())?;
+        let &item = T::ALL.get(idx)?;
+        self.selected = idx;
+        Some(item)
+    }
+
+    /// Returns the currently highlighted preset (falling back to `original`).
+    #[must_use]
+    pub fn current_selection(&self) -> T {
+        T::ALL.get(self.selected).copied().unwrap_or(self.original)
+    }
+
+    /// Processes a keyboard event using the active [`CommonNavAction`] keymap.
+    pub fn handle_key(&mut self, nav: &mut Keymap<CommonNavAction>, key: KeyEvent) -> T::Outcome {
+        match handle_list_picker_key(nav, key) {
+            ListPickerAction::Cancel => T::outcome_cancel(self.original),
+            ListPickerAction::Confirm => T::outcome_apply(self.current_selection()),
+            ListPickerAction::Move(delta) => self
+                .move_by(delta)
+                .map_or_else(T::outcome_unhandled, T::outcome_moved),
+            ListPickerAction::QueryChanged | ListPickerAction::Unhandled => T::outcome_unhandled(),
+        }
+    }
 }
 
 /// Computes the `(start, end)` slice window for a scrollable list keeping `selected` visible.
@@ -55,19 +121,30 @@ pub fn hit_list_row(rect: Rect, offset: usize, len: usize, pos: Position) -> Opt
     (idx < len).then_some(idx)
 }
 
-/// Maps a key event for a non-filterable list picker
-/// (`Esc`/`q`, `Enter`, `Tab`/`Down`/`j`/`Ctrl+N`, `BackTab`/`Up`/`k`/`Ctrl+P`).
-#[must_use]
-pub const fn handle_list_picker_key(key: KeyEvent) -> ListPickerAction {
-    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-    match key.code {
-        KeyCode::Esc | KeyCode::Char('q') => ListPickerAction::Cancel,
-        KeyCode::Enter => ListPickerAction::Confirm,
-        KeyCode::Tab | KeyCode::Down | KeyCode::Char('j') => ListPickerAction::Move(1),
-        KeyCode::BackTab | KeyCode::Up | KeyCode::Char('k') => ListPickerAction::Move(-1),
-        KeyCode::Char('n') if ctrl => ListPickerAction::Move(1),
-        KeyCode::Char('p') if ctrl => ListPickerAction::Move(-1),
-        _ => ListPickerAction::Unhandled,
+/// Maps a key event for a non-filterable list picker using the active [`CommonNavAction`] keymap.
+///
+/// In addition to the configured navigation bindings (`Cancel`, `Confirm`, `MoveUp`, `MoveDown`),
+/// `Tab`/`BackTab` and `Ctrl+N`/`Ctrl+P` remain available for ergonomic picker cycling.
+pub fn handle_list_picker_key(
+    nav: &mut Keymap<CommonNavAction>,
+    key: KeyEvent,
+) -> ListPickerAction {
+    match nav.dispatch(key) {
+        DispatchOutcome::Matched(CommonNavAction::Cancel) => ListPickerAction::Cancel,
+        DispatchOutcome::Matched(CommonNavAction::Confirm) => ListPickerAction::Confirm,
+        DispatchOutcome::Matched(CommonNavAction::MoveDown) => ListPickerAction::Move(1),
+        DispatchOutcome::Matched(CommonNavAction::MoveUp) => ListPickerAction::Move(-1),
+        DispatchOutcome::Matched(_) | DispatchOutcome::Pending(_) => ListPickerAction::Unhandled,
+        DispatchOutcome::Unmatched => {
+            let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+            match key.code {
+                KeyCode::Tab => ListPickerAction::Move(1),
+                KeyCode::BackTab => ListPickerAction::Move(-1),
+                KeyCode::Char('n') if ctrl => ListPickerAction::Move(1),
+                KeyCode::Char('p') if ctrl => ListPickerAction::Move(-1),
+                _ => ListPickerAction::Unhandled,
+            }
+        }
     }
 }
 
@@ -97,6 +174,7 @@ mod tests {
         ListPickerAction, handle_filterable_picker_key, handle_list_picker_key, hit_list_row,
         list_window, wrap_index,
     };
+    use crate::keymap::{CommonKeymap, KeymapPreset};
 
     #[test]
     fn wrap_index_handles_empty_forward_and_backward_wrapping() {
@@ -160,17 +238,18 @@ mod tests {
     fn handle_list_picker_key_maps_navigation_confirm_and_cancel() {
         let none = KeyModifiers::NONE;
         let ctrl = KeyModifiers::CONTROL;
+        let mut nav = CommonKeymap::from_preset(KeymapPreset::Default).nav;
 
         assert_eq!(
-            handle_list_picker_key(KeyEvent::new(KeyCode::Esc, none)),
+            handle_list_picker_key(&mut nav, KeyEvent::new(KeyCode::Esc, none)),
             ListPickerAction::Cancel
         );
         assert_eq!(
-            handle_list_picker_key(KeyEvent::new(KeyCode::Char('q'), none)),
+            handle_list_picker_key(&mut nav, KeyEvent::new(KeyCode::Char('q'), none)),
             ListPickerAction::Cancel
         );
         assert_eq!(
-            handle_list_picker_key(KeyEvent::new(KeyCode::Enter, none)),
+            handle_list_picker_key(&mut nav, KeyEvent::new(KeyCode::Enter, none)),
             ListPickerAction::Confirm
         );
         for key in [
@@ -179,7 +258,10 @@ mod tests {
             KeyEvent::new(KeyCode::Char('j'), none),
             KeyEvent::new(KeyCode::Char('n'), ctrl),
         ] {
-            assert_eq!(handle_list_picker_key(key), ListPickerAction::Move(1));
+            assert_eq!(
+                handle_list_picker_key(&mut nav, key),
+                ListPickerAction::Move(1)
+            );
         }
         for key in [
             KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT),
@@ -187,10 +269,13 @@ mod tests {
             KeyEvent::new(KeyCode::Char('k'), none),
             KeyEvent::new(KeyCode::Char('p'), ctrl),
         ] {
-            assert_eq!(handle_list_picker_key(key), ListPickerAction::Move(-1));
+            assert_eq!(
+                handle_list_picker_key(&mut nav, key),
+                ListPickerAction::Move(-1)
+            );
         }
         assert_eq!(
-            handle_list_picker_key(KeyEvent::new(KeyCode::Char('x'), none)),
+            handle_list_picker_key(&mut nav, KeyEvent::new(KeyCode::Char('x'), none)),
             ListPickerAction::Unhandled
         );
     }
@@ -246,6 +331,32 @@ mod tests {
         assert_eq!(
             handle_filterable_picker_key(&mut query, KeyEvent::new(KeyCode::F(1), none)),
             ListPickerAction::Unhandled
+        );
+    }
+
+    #[test]
+    fn handle_list_picker_key_respects_preset_nav_keymap() {
+        let none = KeyModifiers::NONE;
+        let mut vscode = CommonKeymap::from_preset(KeymapPreset::Vscode);
+        assert_eq!(
+            handle_list_picker_key(&mut vscode.nav, KeyEvent::new(KeyCode::Char('j'), none)),
+            ListPickerAction::Unhandled
+        );
+        assert_eq!(
+            handle_list_picker_key(&mut vscode.nav, KeyEvent::new(KeyCode::Char('q'), none)),
+            ListPickerAction::Unhandled
+        );
+        assert_eq!(
+            handle_list_picker_key(&mut vscode.nav, KeyEvent::new(KeyCode::Down, none)),
+            ListPickerAction::Move(1)
+        );
+        assert_eq!(
+            handle_list_picker_key(&mut vscode.nav, KeyEvent::new(KeyCode::Esc, none)),
+            ListPickerAction::Cancel
+        );
+        assert_eq!(
+            handle_list_picker_key(&mut vscode.nav, KeyEvent::new(KeyCode::Tab, none)),
+            ListPickerAction::Move(1)
         );
     }
 }

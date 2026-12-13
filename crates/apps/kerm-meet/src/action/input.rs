@@ -1,0 +1,233 @@
+//! Top-level keyboard dispatch and room controls routing driven by [`crate::keymap::MeetKeymap`].
+
+use crossterm::event::{KeyCode, KeyEvent};
+use kerm_meet_media::{AudioDeviceStatus, VoiceCommand};
+use kerm_meet_rt::MeetCommand;
+use kerm_tui::{CommonGlobalAction, ComposerContext, ComposerStyle, DispatchOutcome};
+use rust_i18n::t;
+
+use super::{Effect, composer, leave_room, lobby, overlays, video};
+use crate::{
+    keymap::{MeetControlsAction, MeetGlobalAction},
+    state::{AppState, Overlay, RoomFocus, Screen},
+};
+
+pub(super) fn handle_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    let common_outcome = state.keymap.common.global.dispatch(key);
+    if matches!(
+        common_outcome,
+        DispatchOutcome::Matched(CommonGlobalAction::Quit)
+    ) {
+        state.should_quit = true;
+        return vec![Effect::DisconnectSession];
+    }
+
+    if state.overlay != Overlay::None {
+        return overlays::handle_overlay_key(state, key);
+    }
+
+    if state.screen == Screen::Room && active_room_is_pending(state) {
+        return dispatch_active_room_pane(state, key);
+    }
+
+    if state.keymap.global.is_pending() {
+        return dispatch_meet_global(state, key).unwrap_or_default();
+    }
+
+    match state.screen {
+        Screen::Lobby => handle_lobby_dispatch(state, key, &common_outcome),
+        Screen::Room => handle_room_dispatch(state, key, &common_outcome),
+    }
+}
+
+fn active_room_is_pending(state: &AppState) -> bool {
+    match state.room_focus {
+        RoomFocus::Controls => state.keymap.controls.is_pending(),
+        RoomFocus::Chat => state.keymap.composer.is_pending(),
+    }
+}
+
+fn dispatch_meet_global(state: &mut AppState, key: KeyEvent) -> Option<Vec<Effect>> {
+    match state.keymap.global.dispatch(key) {
+        DispatchOutcome::Matched(MeetGlobalAction::OpenThemePicker) => {
+            state.open_theme_picker();
+            Some(Vec::new())
+        }
+        DispatchOutcome::Pending(_) => Some(Vec::new()),
+        DispatchOutcome::Unmatched => None,
+    }
+}
+
+fn handle_lobby_dispatch(
+    state: &mut AppState,
+    key: KeyEvent,
+    common_outcome: &DispatchOutcome<CommonGlobalAction>,
+) -> Vec<Effect> {
+    match common_outcome {
+        DispatchOutcome::Matched(CommonGlobalAction::Dismiss) => {
+            state.clear_banner();
+            Vec::new()
+        }
+        DispatchOutcome::Matched(CommonGlobalAction::FocusNext) => {
+            lobby::cycle_lobby_field(state, false);
+            Vec::new()
+        }
+        DispatchOutcome::Matched(CommonGlobalAction::FocusPrev) => {
+            lobby::cycle_lobby_field(state, true);
+            Vec::new()
+        }
+        DispatchOutcome::Pending(_) => Vec::new(),
+        DispatchOutcome::Unmatched | DispatchOutcome::Matched(CommonGlobalAction::Quit) => {
+            if let Some(effects) = dispatch_meet_global(state, key) {
+                return effects;
+            }
+            lobby::handle_lobby_key(state, key)
+        }
+    }
+}
+
+fn handle_room_dispatch(
+    state: &mut AppState,
+    key: KeyEvent,
+    common_outcome: &DispatchOutcome<CommonGlobalAction>,
+) -> Vec<Effect> {
+    match common_outcome {
+        DispatchOutcome::Matched(CommonGlobalAction::FocusNext) => {
+            handle_room_focus_cycle(state, false)
+        }
+        DispatchOutcome::Matched(CommonGlobalAction::FocusPrev) => {
+            handle_room_focus_cycle(state, true)
+        }
+        DispatchOutcome::Matched(CommonGlobalAction::Dismiss) => {
+            state.keymap.reset_pending();
+            match state.room_focus {
+                RoomFocus::Controls => state.clear_banner(),
+                RoomFocus::Chat => composer::handle_composer_esc(state),
+            }
+            Vec::new()
+        }
+        DispatchOutcome::Pending(_) => Vec::new(),
+        DispatchOutcome::Unmatched | DispatchOutcome::Matched(CommonGlobalAction::Quit) => {
+            if let Some(effects) = dispatch_meet_global(state, key) {
+                return effects;
+            }
+            dispatch_active_room_pane(state, key)
+        }
+    }
+}
+
+fn handle_room_focus_cycle(state: &mut AppState, reverse: bool) -> Vec<Effect> {
+    if state.room_focus == RoomFocus::Chat {
+        let completions = state.slash_completions();
+        let placeholder = AppState::composer_placeholder();
+        let focused = state.is_composer_focused();
+        let mut ctx = ComposerContext {
+            textarea: &mut state.composer,
+            history: &mut state.input_history,
+            visibility: &mut state.completion_visibility,
+            style: ComposerStyle::new(&state.theme, &placeholder, focused),
+        };
+        if kerm_tui::handle_composer_tab_key(&mut ctx, &completions, reverse) {
+            return Vec::new();
+        }
+    }
+    state.keymap.reset_pending();
+    state.room_focus = match state.room_focus {
+        RoomFocus::Controls => RoomFocus::Chat,
+        RoomFocus::Chat => RoomFocus::Controls,
+    };
+    state.sync_composer_focus();
+    Vec::new()
+}
+
+fn dispatch_active_room_pane(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    match state.room_focus {
+        RoomFocus::Controls => handle_room_controls_key(state, key),
+        RoomFocus::Chat => {
+            if key.code == KeyCode::PageUp {
+                state.scroll_chat_up(5);
+                return Vec::new();
+            }
+            if key.code == KeyCode::PageDown {
+                state.scroll_chat_down(5);
+                return Vec::new();
+            }
+            composer::handle_room_chat_key(state, key)
+        }
+    }
+}
+
+fn handle_room_controls_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    let DispatchOutcome::Matched(action) = state.keymap.controls.dispatch(key) else {
+        return Vec::new();
+    };
+    match action {
+        MeetControlsAction::ToggleMic => toggle_local_mic(state),
+        MeetControlsAction::ToggleCamera => {
+            video::set_local_camera_muted(state, !state.local_media.video_muted)
+        }
+        MeetControlsAction::ToggleHand => {
+            state.local_media.raised_hand = !state.local_media.raised_hand;
+            vec![Effect::SendMeetCommand(MeetCommand::SetRaisedHand(
+                state.local_media.raised_hand,
+            ))]
+        }
+        MeetControlsAction::ToggleVideoStage => {
+            video::set_video_enabled(state, !state.video_enabled)
+        }
+        MeetControlsAction::NextSpeaker => video::cycle_pinned_speaker(state, true),
+        MeetControlsAction::PrevSpeaker => video::cycle_pinned_speaker(state, false),
+        MeetControlsAction::OpenAudioPicker => vec![Effect::LoadAudioDevices {
+            generation: state.session_generation,
+        }],
+        MeetControlsAction::OpenCameraPicker => vec![Effect::LoadCameraDevices {
+            generation: state.session_generation,
+        }],
+        MeetControlsAction::LeaveRoom => leave_room(state),
+        MeetControlsAction::OpenHelp => {
+            state.keymap.reset_pending();
+            state.overlay = Overlay::Help { scroll: 0 };
+            state.sync_composer_focus();
+            Vec::new()
+        }
+        nav => apply_controls_nav(state, nav),
+    }
+}
+
+fn apply_controls_nav(state: &mut AppState, action: MeetControlsAction) -> Vec<Effect> {
+    let half_page = (state.layout.get().chat_area.height / 2).max(3);
+    match action {
+        MeetControlsAction::MoveUp => state.scroll_participants_up(1),
+        MeetControlsAction::MoveDown => state.scroll_participants_down(1),
+        MeetControlsAction::PageUp => state.scroll_chat_up(5),
+        MeetControlsAction::PageDown => state.scroll_chat_down(5),
+        MeetControlsAction::HalfPageUp => state.scroll_chat_up(half_page),
+        MeetControlsAction::HalfPageDown => state.scroll_chat_down(half_page),
+        MeetControlsAction::JumpTop => state.scroll_chat_to_top(),
+        MeetControlsAction::JumpBottom => state.scroll_chat_to_bottom(),
+        _ => {}
+    }
+    Vec::new()
+}
+
+fn toggle_local_mic(state: &mut AppState) -> Vec<Effect> {
+    if state.local_media.audio_muted {
+        match state.audio_status {
+            Some(AudioDeviceStatus::ListenOnly { .. }) => {
+                state.set_error_banner(t!("error.no_mic").into_owned());
+                return Vec::new();
+            }
+            Some(AudioDeviceStatus::Unavailable { .. }) => {
+                state.set_error_banner(t!("error.audio_lost").into_owned());
+                return Vec::new();
+            }
+            Some(AudioDeviceStatus::Ready { .. }) | None => {}
+        }
+    }
+    let muted = !state.local_media.audio_muted;
+    state.apply_local_audio_muted(muted);
+    vec![
+        Effect::SendMeetCommand(MeetCommand::SetAudioMuted(muted)),
+        Effect::SendVoiceCommand(VoiceCommand::SetMuted(muted)),
+    ]
+}

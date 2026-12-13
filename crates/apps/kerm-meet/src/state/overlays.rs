@@ -1,8 +1,14 @@
-//! Modal overlay states (`Help`, `ThemePicker`, `AudioPicker`, `CameraPicker`) and mouse hit-test [`LayoutRegions`].
+//! Modal overlay states (`Help`, `ThemePicker`, `KeymapPicker`, `AudioPicker`, `CameraPicker`)
+//! and mouse hit-test [`LayoutRegions`].
 
 use kerm_meet_media::{AudioDevices, CameraDeviceInfo};
-use kerm_tui::{NotifySettingsState, ThemePickerState};
+use kerm_tui::{
+    KeymapFile, KeymapPickerState, KeymapPreset, NotifySettingsState, ThemePickerState,
+};
 use ratatui::layout::Rect;
+
+use super::AppState;
+use crate::keymap::MeetKeymap;
 
 /// Active list inside the `/audio` device picker modal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,6 +117,8 @@ pub(crate) enum Overlay {
     Help { scroll: u16 },
     /// Interactive `/theme` live-preview modal (reverts to `original` on `Esc`).
     ThemePicker(ThemePickerState),
+    /// Interactive `/keymap` preset picker modal.
+    KeymapPicker(KeymapPickerState),
     /// Interactive `/audio` input/output device picker modal.
     AudioPicker(AudioPickerState),
     /// Interactive `/camera` webcam device picker modal.
@@ -134,7 +142,35 @@ pub(crate) struct LayoutRegions {
     pub(crate) help_max_scroll: u16,
     pub(crate) modal_cancel_btn: Rect,
     pub(crate) theme_list: Rect,
+    pub(crate) keymap_list: Rect,
     pub(crate) notify_list: Rect,
     pub(crate) lobby_recent: Rect,
     pub(crate) lobby_recent_offset: usize,
+}
+
+impl AppState {
+    /// Opens the interactive `/theme` live-preview picker modal.
+    pub(crate) fn open_theme_picker(&mut self) {
+        self.keymap.reset_pending();
+        self.overlay = Overlay::ThemePicker(ThemePickerState::open(self.theme_preset));
+        self.sync_composer_focus();
+    }
+
+    /// Opens the interactive `/keymap` preset picker modal.
+    pub(crate) fn open_keymap_picker(&mut self) {
+        self.keymap.reset_pending();
+        self.overlay = Overlay::KeymapPicker(KeymapPickerState::open(self.keymap.preset));
+        self.sync_composer_focus();
+    }
+
+    /// Switches the active keymap preset while preserving loaded `keymap.toml` overrides.
+    pub(crate) fn apply_keymap(&mut self, preset: KeymapPreset) {
+        self.keymap = MeetKeymap::load(preset, &self.keymap_file);
+    }
+
+    /// Replaces the loaded `keymap.toml` override file and rebuilds [`MeetKeymap`].
+    pub(crate) fn reload_keymap_file(&mut self, file: KeymapFile) {
+        self.keymap_file = file;
+        self.keymap = MeetKeymap::load(self.keymap.preset, &self.keymap_file);
+    }
 }

@@ -173,6 +173,12 @@ impl ConfigStore {
         self.paths.env_path()
     }
 
+    /// Returns the path to `<config_dir>/kerm/keymap.toml`.
+    #[must_use]
+    pub(crate) fn keymap_path(&self) -> PathBuf {
+        self.paths.keymap_path()
+    }
+
     /// Loads persisted non-message slash commands from `<config_dir>/kerm/chat-history`.
     #[must_use]
     pub(crate) fn load_command_history(&self) -> Vec<String> {
@@ -295,6 +301,7 @@ mod tests {
         };
         let expected_ui = UiPreferences {
             theme: ThemePreset::Laurent,
+            keymap: kerm_tui::KeymapPreset::Default,
             lang: Some("fr".to_owned()),
             mouse_capture: false,
         };

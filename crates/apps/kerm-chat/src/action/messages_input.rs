@@ -1,7 +1,8 @@
 //! Message stream keyboard navigation, post actions (edit/delete/react), and pagination prefetch.
 
-use crossterm::event::KeyCode;
+use crossterm::event::KeyEvent;
 use kerm_chat_api::PostPageCursor;
+use kerm_tui::DispatchOutcome;
 use tracing::info;
 use uuid::Uuid;
 
@@ -10,65 +11,88 @@ use super::{
     composer_input::enter_edit_mode,
     jump::jump_to_selected_permalink,
     media::{open_selected_media, preview_selected_media, save_selected_media},
-    search::toggle_bookmark_selected_post,
+    search::{open_search_modal, toggle_bookmark_selected_post},
     thread::open_selected_post_thread,
     workspace::maybe_emit_read_receipt,
 };
-use crate::state::{
-    AppState, DeleteConfirmState, FocusPane, LoadStatus, MAX_CHANNEL_POSTS_BUFFER,
-    MessageStreamState, Overlay, PaginationState, ReactionPickerState,
+use crate::{
+    keymap::ChatMessagesAction,
+    state::{
+        AppState, DeleteConfirmState, FocusPane, LoadStatus, MAX_CHANNEL_POSTS_BUFFER,
+        MessageStreamState, Overlay, PaginationState, ReactionPickerState,
+    },
 };
 
-pub(super) fn handle_messages_key(state: &mut AppState, code: KeyCode) -> Vec<Effect> {
+pub(super) fn handle_messages_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    let DispatchOutcome::Matched(action) = state.keymap.messages.dispatch(key) else {
+        return Vec::new();
+    };
     let page_step = MessageStreamState::page_step(state.layout.get().messages_stream.height);
-    match code {
-        KeyCode::Up | KeyCode::Char('k') => {
+    let half_step = (page_step / 2).max(1);
+    match action {
+        ChatMessagesAction::MoveUp => {
             state.move_selected_post(-1);
             state.ensure_selected_post_visible();
             maybe_prefetch_older_posts(state)
         }
-        KeyCode::Down | KeyCode::Char('j') => {
+        ChatMessagesAction::MoveDown => {
             state.move_selected_post(1);
             state.ensure_selected_post_visible();
             after_scroll_down(state)
         }
-        KeyCode::PageUp => {
-            state.stream.scroll_up(page_step);
+        ChatMessagesAction::PageUp => scroll_messages_up(state, page_step),
+        ChatMessagesAction::PageDown => scroll_messages_down(state, page_step),
+        ChatMessagesAction::HalfPageUp => scroll_messages_up(state, half_step),
+        ChatMessagesAction::HalfPageDown => scroll_messages_down(state, half_step),
+        ChatMessagesAction::JumpTop => {
+            state.stream.scroll_to_top();
             maybe_prefetch_older_posts(state)
         }
-        KeyCode::PageDown => {
-            state.stream.scroll_down(page_step);
-            after_scroll_down(state)
-        }
-        KeyCode::End | KeyCode::Char('G') => jump_to_live_bottom(state),
-        KeyCode::Enter | KeyCode::Char('t') => open_selected_post_thread(state),
-        KeyCode::Char('e') => begin_edit_selected_post(state, false),
-        KeyCode::Char('g') => jump_to_selected_permalink(state, false),
-        KeyCode::Char('y') => copy_selected_post_text(state, false),
-        KeyCode::Char('b') => toggle_bookmark_selected_post(state, false),
-        KeyCode::Char('v') => preview_selected_media(state, false),
-        KeyCode::Char('o') => open_selected_media(state, false),
-        KeyCode::Char('s') => save_selected_media(state, false),
-        other => {
-            handle_messages_local_key(state, other);
-            Vec::new()
-        }
+        ChatMessagesAction::JumpBottom => jump_to_live_bottom(state),
+        ChatMessagesAction::OpenThread => open_selected_post_thread(state),
+        ChatMessagesAction::SearchLocal => open_search_modal(state, None),
+        other => handle_messages_post_action(state, other),
     }
 }
 
-fn handle_messages_local_key(state: &mut AppState, code: KeyCode) {
-    match code {
-        KeyCode::Left | KeyCode::Char('h') => {
+fn scroll_messages_up(state: &mut AppState, lines: u16) -> Vec<Effect> {
+    state.stream.scroll_up(lines);
+    maybe_prefetch_older_posts(state)
+}
+
+fn scroll_messages_down(state: &mut AppState, lines: u16) -> Vec<Effect> {
+    state.stream.scroll_down(lines);
+    after_scroll_down(state)
+}
+
+fn handle_messages_post_action(state: &mut AppState, action: ChatMessagesAction) -> Vec<Effect> {
+    match action {
+        ChatMessagesAction::Edit => begin_edit_selected_post(state, false),
+        ChatMessagesAction::JumpPermalink => jump_to_selected_permalink(state, false),
+        ChatMessagesAction::Copy => copy_selected_post_text(state, false),
+        ChatMessagesAction::Bookmark => toggle_bookmark_selected_post(state, false),
+        ChatMessagesAction::PreviewMedia => preview_selected_media(state, false),
+        ChatMessagesAction::OpenMedia => open_selected_media(state, false),
+        ChatMessagesAction::SaveMedia => save_selected_media(state, false),
+        ChatMessagesAction::MoveLeft => {
             state.focus = FocusPane::Sidebar;
             state.sync_composer_focus();
+            Vec::new()
         }
-        KeyCode::Right | KeyCode::Char('l') if state.thread.is_some() => {
+        ChatMessagesAction::MoveRight if state.thread.is_some() => {
             state.focus = FocusPane::ThreadMessages;
             state.sync_composer_focus();
+            Vec::new()
         }
-        KeyCode::Char('d') => open_delete_confirm_for_selected_post(state, false),
-        KeyCode::Char('r') => open_reaction_picker_for_selected_post(state, false),
-        _ => {}
+        ChatMessagesAction::Delete => {
+            open_delete_confirm_for_selected_post(state, false);
+            Vec::new()
+        }
+        ChatMessagesAction::React => {
+            open_reaction_picker_for_selected_post(state, false);
+            Vec::new()
+        }
+        _ => Vec::new(),
     }
 }
 

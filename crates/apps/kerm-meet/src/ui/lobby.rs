@@ -1,9 +1,9 @@
 //! Centered lobby screen (mirrors `kerm-chat/src/ui/onboarding.rs` geometry & layout).
 
 use kerm_tui::{
-    BrandIcon, InputBoxProps, build_help_bar_line, centered_rect, render_brand_card_header,
-    render_input_box as render_shared_input_box, sanitize_terminal_text, split_brand_card,
-    truncate_to_width,
+    BrandIcon, CommonGlobalAction, InputBoxProps, build_help_bar_line, centered_rect,
+    render_brand_card_header, render_input_box as render_shared_input_box, sanitize_terminal_text,
+    split_brand_card, truncate_to_width,
 };
 use ratatui::{
     Frame,
@@ -14,7 +14,10 @@ use ratatui::{
 };
 use rust_i18n::t;
 
-use crate::state::{AppState, LobbyField};
+use crate::{
+    keymap::MeetGlobalAction,
+    state::{AppState, LobbyField},
+};
 
 /// Renders the centered lobby screen into `area`.
 pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
@@ -29,21 +32,23 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let stage_area = centered_rect(vertical[0], 82, stage_height);
     render_card(frame, stage_area, state);
 
-    let join = t!("lobby.help_join");
-    let next = t!("lobby.help_next");
-    let random = t!("lobby.help_random");
-    let theme = t!("lobby.help_theme");
-    let quit = t!("lobby.help_quit");
-    let help = build_help_bar_line(
-        &[
-            ("↵", &join),
-            ("Tab", &next),
-            ("Ctrl+N", &random),
-            ("Ctrl+T", &theme),
-            ("Ctrl+C", &quit),
-        ],
-        &state.theme,
-    );
+    let km = &state.keymap;
+    let mut entries = vec![("↵".to_owned(), t!("lobby.help_join").into_owned())];
+    if let Some(k) = km.common.global.primary_key(CommonGlobalAction::FocusNext) {
+        entries.push((k, t!("lobby.help_next").into_owned()));
+    }
+    entries.push(("Ctrl+N".to_owned(), t!("lobby.help_random").into_owned()));
+    if let Some(k) = km.global.primary_key(MeetGlobalAction::OpenThemePicker) {
+        entries.push((k, t!("lobby.help_theme").into_owned()));
+    }
+    if let Some(k) = km.common.global.primary_key(CommonGlobalAction::Quit) {
+        entries.push((k, t!("lobby.help_quit").into_owned()));
+    }
+    let pairs: Vec<(&str, &str)> = entries
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    let help = build_help_bar_line(&pairs, &state.theme);
     frame.render_widget(Paragraph::new(help), vertical[1]);
 }
 

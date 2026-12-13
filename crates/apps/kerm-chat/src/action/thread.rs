@@ -2,7 +2,7 @@
 
 mod input;
 
-pub(super) use input::handle_thread_messages_key;
+pub(super) use input::{handle_thread_messages_dismiss, handle_thread_messages_key};
 use uuid::Uuid;
 
 use super::{

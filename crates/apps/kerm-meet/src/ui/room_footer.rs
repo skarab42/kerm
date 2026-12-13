@@ -3,18 +3,22 @@
 use kerm_meet_media::AudioDeviceStatus;
 use kerm_meet_rt::ConnectionState;
 use kerm_tui::{
-    build_responsive_help_bar, sanitize_terminal_text, spinner_glyph, truncate_to_width,
+    CommonComposerAction, CommonGlobalAction, build_responsive_help_bar, sanitize_terminal_text,
+    spinner_glyph, truncate_to_width,
 };
 use ratatui::{
     Frame,
     layout::Rect,
-    style::{Color, Style},
+    style::{Color, Modifier, Style},
     text::{Line, Span},
     widgets::Paragraph,
 };
 use rust_i18n::t;
 
-use crate::state::{AppState, RoomFocus};
+use crate::{
+    keymap::{MeetControlsAction, MeetKeymap},
+    state::{AppState, RoomFocus},
+};
 
 /// Renders the bottom status strip (leading connection dot only when connected, matching `kerm-chat`).
 pub(super) fn render_status_strip(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
@@ -73,6 +77,14 @@ fn build_suffix_spans(state: &AppState, dot_color: Color) -> Vec<Span<'static>> 
         out.push(Span::styled(
             format!("  •  {label}"),
             Style::default().fg(dot_color),
+        ));
+    }
+    if let Some(seq) = state.keymap.pending_prefix() {
+        out.push(Span::styled(
+            format!("  •  {}", t!("status.pending_keys", seq = seq.as_str())),
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD),
         ));
     }
     out
@@ -134,34 +146,116 @@ fn connection_label(conn: ConnectionState) -> Option<String> {
     }
 }
 
-const HELP_DROP_PRIORITY: &[&str] = &["a", "w", "h", "Shift+↵", "Tab", "l"];
-
 pub(super) fn render_help_bar(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let pairs: &[(&str, &str)] = match state.room_focus {
-        RoomFocus::Controls => &[
-            ("m", "room.help_mic"),
-            ("v", "room.help_cam"),
-            ("h", "room.help_hand"),
-            ("w", "room.help_video"),
-            ("a", "room.help_audio"),
-            ("Tab", "room.help_chat"),
-            ("l", "room.help_leave"),
-            ("?", "room.help_help"),
-            ("Ctrl+C", "room.help_quit"),
-        ],
-        RoomFocus::Chat => &[
-            ("↵", "room.help_send"),
-            ("Shift+↵", "room.help_newline"),
-            ("Tab", "room.help_controls"),
-            ("/?", "room.help_help"),
-            ("Ctrl+C", "room.help_quit"),
-        ],
+    let km = &state.keymap;
+    let resolved = match state.room_focus {
+        RoomFocus::Controls => controls_help_entries(km),
+        RoomFocus::Chat => chat_help_entries(km),
     };
-    let resolved: Vec<(&str, String)> = pairs
+    let drop_keys = drop_priority_keys(km);
+    let drop_refs: Vec<&str> = drop_keys.iter().map(String::as_str).collect();
+    let bindings: Vec<(&str, &str)> = resolved
         .iter()
-        .map(|&(k, i18n_key)| (k, t!(i18n_key).into_owned()))
+        .map(|(k, v)| (k.as_str(), v.as_str()))
         .collect();
-    let bindings: Vec<(&str, &str)> = resolved.iter().map(|(k, v)| (*k, v.as_str())).collect();
-    let line = build_responsive_help_bar(&bindings, area.width, HELP_DROP_PRIORITY, &state.theme);
+    let line = build_responsive_help_bar(&bindings, area.width, &drop_refs, &state.theme);
     frame.render_widget(Paragraph::new(line), area);
+}
+
+fn push_key(items: &mut Vec<(String, String)>, key: Option<String>, i18n_key: &str) {
+    if let Some(key) = key {
+        items.push((key, t!(i18n_key).into_owned()));
+    }
+}
+
+fn controls_help_entries(km: &MeetKeymap) -> Vec<(String, String)> {
+    let mut items = Vec::new();
+    push_key(
+        &mut items,
+        km.controls.primary_key(MeetControlsAction::ToggleMic),
+        "room.help_mic",
+    );
+    push_key(
+        &mut items,
+        km.controls.primary_key(MeetControlsAction::ToggleCamera),
+        "room.help_cam",
+    );
+    push_key(
+        &mut items,
+        km.controls.primary_key(MeetControlsAction::ToggleHand),
+        "room.help_hand",
+    );
+    push_key(
+        &mut items,
+        km.controls
+            .primary_key(MeetControlsAction::ToggleVideoStage),
+        "room.help_video",
+    );
+    push_key(
+        &mut items,
+        km.controls.primary_key(MeetControlsAction::OpenAudioPicker),
+        "room.help_audio",
+    );
+    push_key(
+        &mut items,
+        km.common.global.primary_key(CommonGlobalAction::FocusNext),
+        "room.help_chat",
+    );
+    push_key(
+        &mut items,
+        km.controls.primary_key(MeetControlsAction::LeaveRoom),
+        "room.help_leave",
+    );
+    push_key(
+        &mut items,
+        km.controls.primary_key(MeetControlsAction::OpenHelp),
+        "room.help_help",
+    );
+    push_key(
+        &mut items,
+        km.common.global.primary_key(CommonGlobalAction::Quit),
+        "room.help_quit",
+    );
+    items
+}
+
+fn chat_help_entries(km: &MeetKeymap) -> Vec<(String, String)> {
+    let mut items = Vec::new();
+    push_key(
+        &mut items,
+        km.composer.primary_key(CommonComposerAction::Send),
+        "room.help_send",
+    );
+    push_key(
+        &mut items,
+        km.composer.primary_key(CommonComposerAction::Newline),
+        "room.help_newline",
+    );
+    push_key(
+        &mut items,
+        km.common.global.primary_key(CommonGlobalAction::FocusNext),
+        "room.help_controls",
+    );
+    items.push(("/?".to_owned(), t!("room.help_help").into_owned()));
+    push_key(
+        &mut items,
+        km.common.global.primary_key(CommonGlobalAction::Quit),
+        "room.help_quit",
+    );
+    items
+}
+
+fn drop_priority_keys(km: &MeetKeymap) -> Vec<String> {
+    [
+        km.controls.primary_key(MeetControlsAction::OpenAudioPicker),
+        km.controls
+            .primary_key(MeetControlsAction::ToggleVideoStage),
+        km.controls.primary_key(MeetControlsAction::ToggleHand),
+        km.composer.primary_key(CommonComposerAction::Newline),
+        km.common.global.primary_key(CommonGlobalAction::FocusNext),
+        km.controls.primary_key(MeetControlsAction::LeaveRoom),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }

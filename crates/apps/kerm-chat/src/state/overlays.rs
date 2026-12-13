@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use kerm_chat_api::models::{post::Post, user::PresenceState};
 use kerm_tui::{ComposerStyle, Theme, configure_composer_textarea, new_composer_textarea};
-pub(crate) use kerm_tui::{NotifySettingsState, ThemePickerState};
+pub(crate) use kerm_tui::{KeymapPickerState, NotifySettingsState, ThemePickerState};
 use ratatui_textarea::{CursorMove, TextArea};
 use rust_i18n::t;
 use uuid::Uuid;
@@ -254,6 +254,7 @@ pub(crate) enum Overlay {
     Help,
     QuickSwitcher(QuickSwitcherState),
     ThemePicker(ThemePickerState),
+    KeymapPicker(KeymapPickerState),
     StatusPicker(StatusPickerState),
     WorkspacePicker(WorkspacePickerState),
     DeleteConfirm(DeleteConfirmState),

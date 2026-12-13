@@ -1,6 +1,6 @@
 //! Scrollable 2-column `/help` modal shared across all `kerm` TUI applications.
 
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::KeyEvent;
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -10,8 +10,9 @@ use ratatui::{
 };
 
 use crate::{
-    ModalFrame, ModalFrameSpec, Theme, build_help_bar_line, modal_footer_esc_rect,
-    render_modal_frame_with_padding,
+    ModalFrame, ModalFrameSpec, Theme, build_help_bar_line,
+    keymap::{CommonNavAction, DispatchOutcome, Keymap},
+    modal_footer_esc_rect, render_modal_frame_with_padding,
 };
 
 /// A single titled section inside [`render_help_modal`] (e.g. `KEYBINDINGS` or `SLASH COMMANDS`).
@@ -45,18 +46,42 @@ pub enum HelpModalOutcome {
     Unhandled,
 }
 
-/// Processes a keyboard event for the `/help` modal.
-#[must_use]
-pub fn handle_help_modal_key(scroll: u16, max_scroll: u16, key: KeyEvent) -> HelpModalOutcome {
-    match key.code {
-        KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') => HelpModalOutcome::Close,
-        KeyCode::Up | KeyCode::Char('k') => HelpModalOutcome::Scroll(scroll.saturating_sub(1)),
-        KeyCode::Down | KeyCode::Char('j') => {
+/// Processes a keyboard event for the `/help` modal using the active [`CommonNavAction`] keymap.
+pub fn handle_help_modal_key(
+    nav: &mut Keymap<CommonNavAction>,
+    scroll: u16,
+    max_scroll: u16,
+    key: KeyEvent,
+) -> HelpModalOutcome {
+    match nav.dispatch(key) {
+        DispatchOutcome::Matched(CommonNavAction::Cancel | CommonNavAction::Confirm) => {
+            HelpModalOutcome::Close
+        }
+        DispatchOutcome::Matched(CommonNavAction::MoveUp) => {
+            HelpModalOutcome::Scroll(scroll.saturating_sub(1))
+        }
+        DispatchOutcome::Matched(CommonNavAction::MoveDown) => {
             HelpModalOutcome::Scroll(scroll.saturating_add(1).min(max_scroll))
         }
-        KeyCode::PageUp => HelpModalOutcome::Scroll(scroll.saturating_sub(6)),
-        KeyCode::PageDown => HelpModalOutcome::Scroll(scroll.saturating_add(6).min(max_scroll)),
-        _ => HelpModalOutcome::Unhandled,
+        DispatchOutcome::Matched(CommonNavAction::PageUp) => {
+            HelpModalOutcome::Scroll(scroll.saturating_sub(6))
+        }
+        DispatchOutcome::Matched(CommonNavAction::PageDown) => {
+            HelpModalOutcome::Scroll(scroll.saturating_add(6).min(max_scroll))
+        }
+        DispatchOutcome::Matched(CommonNavAction::HalfPageUp) => {
+            HelpModalOutcome::Scroll(scroll.saturating_sub(3))
+        }
+        DispatchOutcome::Matched(CommonNavAction::HalfPageDown) => {
+            HelpModalOutcome::Scroll(scroll.saturating_add(3).min(max_scroll))
+        }
+        DispatchOutcome::Matched(CommonNavAction::JumpTop) => HelpModalOutcome::Scroll(0),
+        DispatchOutcome::Matched(CommonNavAction::JumpBottom) => {
+            HelpModalOutcome::Scroll(max_scroll)
+        }
+        DispatchOutcome::Matched(_) | DispatchOutcome::Pending(_) | DispatchOutcome::Unmatched => {
+            HelpModalOutcome::Unhandled
+        }
     }
 }
 
@@ -137,6 +162,9 @@ pub fn render_help_modal(
 }
 
 fn build_help_lines(sections: &[HelpSection<'_>], theme: &Theme) -> Vec<Line<'static>> {
+    const MIN_LHS_WIDTH: usize = 19;
+    const MIN_COL_GAP: usize = 2;
+
     let mut lines = Vec::new();
     for (idx, section) in sections.iter().enumerate() {
         if idx > 0 {
@@ -149,9 +177,12 @@ fn build_help_lines(sections: &[HelpSection<'_>], theme: &Theme) -> Vec<Line<'st
                 .add_modifier(Modifier::BOLD),
         )));
         for (lhs, rhs) in &section.rows {
+            let pad = MIN_LHS_WIDTH
+                .saturating_sub(Span::raw(lhs.as_str()).width())
+                .max(MIN_COL_GAP);
             lines.push(Line::from(vec![
                 Span::styled(
-                    format!("{lhs:<19}"),
+                    format!("{lhs}{}", " ".repeat(pad)),
                     Style::default()
                         .fg(theme.accent_secondary)
                         .add_modifier(Modifier::BOLD),
@@ -166,8 +197,16 @@ fn build_help_lines(sections: &[HelpSection<'_>], theme: &Theme) -> Vec<Line<'st
 #[cfg(test)]
 mod tests {
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use ratatui::{Terminal, backend::TestBackend};
 
-    use super::{HelpModalOutcome, handle_help_modal_key, scroll_help_modal};
+    use super::{
+        HelpModalLabels, HelpModalOutcome, HelpSection, handle_help_modal_key, render_help_modal,
+        scroll_help_modal,
+    };
+    use crate::{
+        Theme, ThemePreset,
+        keymap::{CommonKeymap, KeymapPreset},
+    };
 
     const fn key(code: KeyCode) -> KeyEvent {
         KeyEvent::new(code, KeyModifiers::NONE)
@@ -175,9 +214,10 @@ mod tests {
 
     #[test]
     fn close_keys_return_close() {
+        let mut nav = CommonKeymap::from_preset(KeymapPreset::Default).nav;
         for code in [KeyCode::Esc, KeyCode::Enter, KeyCode::Char('q')] {
             assert_eq!(
-                handle_help_modal_key(4, 10, key(code)),
+                handle_help_modal_key(&mut nav, 4, 10, key(code)),
                 HelpModalOutcome::Close
             );
         }
@@ -185,32 +225,33 @@ mod tests {
 
     #[test]
     fn line_and_page_scroll_clamp_to_bounds() {
+        let mut nav = CommonKeymap::from_preset(KeymapPreset::Default).nav;
         assert_eq!(
-            handle_help_modal_key(0, 10, key(KeyCode::Up)),
+            handle_help_modal_key(&mut nav, 0, 10, key(KeyCode::Up)),
             HelpModalOutcome::Scroll(0)
         );
         assert_eq!(
-            handle_help_modal_key(3, 10, key(KeyCode::Char('k'))),
+            handle_help_modal_key(&mut nav, 3, 10, key(KeyCode::Char('k'))),
             HelpModalOutcome::Scroll(2)
         );
         assert_eq!(
-            handle_help_modal_key(9, 10, key(KeyCode::Down)),
+            handle_help_modal_key(&mut nav, 9, 10, key(KeyCode::Down)),
             HelpModalOutcome::Scroll(10)
         );
         assert_eq!(
-            handle_help_modal_key(10, 10, key(KeyCode::Char('j'))),
+            handle_help_modal_key(&mut nav, 10, 10, key(KeyCode::Char('j'))),
             HelpModalOutcome::Scroll(10)
         );
         assert_eq!(
-            handle_help_modal_key(4, 10, key(KeyCode::PageUp)),
+            handle_help_modal_key(&mut nav, 4, 10, key(KeyCode::PageUp)),
             HelpModalOutcome::Scroll(0)
         );
         assert_eq!(
-            handle_help_modal_key(7, 10, key(KeyCode::PageDown)),
+            handle_help_modal_key(&mut nav, 7, 10, key(KeyCode::PageDown)),
             HelpModalOutcome::Scroll(10)
         );
         assert_eq!(
-            handle_help_modal_key(4, 10, key(KeyCode::Char('x'))),
+            handle_help_modal_key(&mut nav, 4, 10, key(KeyCode::Char('x'))),
             HelpModalOutcome::Unhandled
         );
     }
@@ -222,5 +263,95 @@ mod tests {
         assert_eq!(scroll_help_modal(5, 10, false), 8);
         assert_eq!(scroll_help_modal(9, 10, false), 10);
         assert_eq!(scroll_help_modal(u16::MAX, 10, false), 10);
+    }
+
+    #[test]
+    fn handle_help_modal_key_supports_vim_chords_and_half_page() {
+        let mut vim = CommonKeymap::from_preset(KeymapPreset::Vim);
+        assert_eq!(
+            handle_help_modal_key(
+                &mut vim.nav,
+                5,
+                20,
+                KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL)
+            ),
+            HelpModalOutcome::Scroll(8)
+        );
+        assert_eq!(
+            handle_help_modal_key(
+                &mut vim.nav,
+                5,
+                20,
+                KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL)
+            ),
+            HelpModalOutcome::Scroll(2)
+        );
+        assert_eq!(
+            handle_help_modal_key(&mut vim.nav, 5, 20, key(KeyCode::Char('g'))),
+            HelpModalOutcome::Unhandled
+        );
+        assert_eq!(
+            handle_help_modal_key(&mut vim.nav, 5, 20, key(KeyCode::Char('g'))),
+            HelpModalOutcome::Scroll(0)
+        );
+        assert_eq!(
+            handle_help_modal_key(&mut vim.nav, 5, 20, key(KeyCode::Char('G'))),
+            HelpModalOutcome::Scroll(20)
+        );
+    }
+
+    #[test]
+    fn render_help_modal_separates_wide_lhs_and_rhs_by_at_least_two_spaces()
+    -> Result<(), std::convert::Infallible> {
+        let wide_keys_lhs = "↵/t · F2/Delete/r/Ctrl+Shift+C/b/g";
+        let wide_keys_rhs = "Message actions";
+        let wide_cmd_lhs = "/keymap [preset|edit|reload]";
+        let wide_cmd_rhs = "Switch keymap preset";
+        let sections = [
+            HelpSection {
+                heading: "KEYBINDINGS",
+                rows: vec![(wide_keys_lhs.to_owned(), wide_keys_rhs.to_owned())],
+            },
+            HelpSection {
+                heading: "SLASH COMMANDS",
+                rows: vec![
+                    (wide_cmd_lhs.to_owned(), wide_cmd_rhs.to_owned()),
+                    ("/help".to_owned(), "Show help".to_owned()),
+                ],
+            },
+        ];
+        let labels = HelpModalLabels {
+            title: "Help",
+            scroll: "scroll",
+            close: "close",
+        };
+        let theme = Theme::from_preset(ThemePreset::default());
+        let mut terminal = Terminal::new(TestBackend::new(80, 24))?;
+        let _frame = terminal.draw(|frame| {
+            let _ = render_help_modal(frame, frame.area(), (&sections, 0), &labels, &theme);
+        })?;
+        let buf = terminal.backend().buffer();
+        let rows: Vec<String> = (0..buf.area.height)
+            .map(|y| (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect())
+            .collect();
+        assert!(
+            rows.iter()
+                .any(|row| row.contains(&format!("{wide_keys_lhs}  {wide_keys_rhs}"))),
+            "expected >= 2 spaces between wide keybinding lhs and rhs, got:\n{}",
+            rows.join("\n")
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row.contains(&format!("{wide_cmd_lhs}  {wide_cmd_rhs}"))),
+            "expected >= 2 spaces between wide slash command lhs and rhs, got:\n{}",
+            rows.join("\n")
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row.contains("/help              Show help")),
+            "expected short lhs padded to 19 cells, got:\n{}",
+            rows.join("\n")
+        );
+        Ok(())
     }
 }

@@ -1,7 +1,8 @@
 //! Single-source-of-truth slash command registry and fuzzy autocomplete for `kerm-meet`.
 
 use kerm_tui::{
-    CommandDef, SlashCompletion, complete_from_list, complete_theme_arg, dispatch_slash_completion,
+    CommandDef, SlashCompletion, complete_from_list, complete_keymap_arg, complete_theme_arg,
+    dispatch_slash_completion,
 };
 
 /// Canonical registry of all `kerm-meet` slash commands in display order.
@@ -49,6 +50,13 @@ pub(crate) const COMMAND_SPECS: &[CommandDef] = &[
         description_key: "help.cmd_theme",
     },
     CommandDef {
+        name: "keymap",
+        aliases: &[],
+        usage: "/keymap [preset|edit|reload]",
+        takes_arg: true,
+        description_key: "help.cmd_keymap",
+    },
+    CommandDef {
         name: "leave",
         aliases: &[],
         usage: "/leave",
@@ -89,6 +97,7 @@ pub(crate) fn complete_slash(input: &str) -> Vec<SlashCompletion> {
         }
         match cmd {
             "/theme" => complete_theme_arg(arg),
+            "/keymap" => complete_keymap_arg(arg),
             "/cam" => {
                 complete_from_list(["on", "off"].into_iter(), arg, "", |v| format!("/cam {v}"))
             }

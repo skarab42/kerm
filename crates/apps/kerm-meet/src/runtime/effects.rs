@@ -10,8 +10,8 @@ use tracing::warn;
 use super::{
     RuntimeContext,
     devices::{
-        persist_meet_config, save_recent_room, save_theme_preset, spawn_camera_enumeration,
-        spawn_device_enumeration,
+        edit_keymap_file, persist_meet_config, persist_ui_preference, reload_keymap_file,
+        save_recent_room, spawn_camera_enumeration, spawn_device_enumeration, spawn_keymap_task,
     },
     handles::{
         disconnect_gracefully, spawn_session_handle, spawn_voice_handle, stop_voice_gracefully,
@@ -54,6 +54,19 @@ async fn dispatch_one_effect(ctx: &mut RuntimeContext, effect: Effect) {
         Effect::LoadCameraDevices { generation } => {
             spawn_camera_enumeration(generation, ctx.tx.clone());
         }
+        Effect::Notify {
+            title,
+            body,
+            desktop,
+            bell,
+        } => dispatch_notification(ctx.notify_caps, &title, &body, desktop, bell),
+        Effect::SetWindowTitle(title) => apply_window_title(&title),
+        other => dispatch_config_effect(ctx, other),
+    }
+}
+
+fn dispatch_config_effect(ctx: &mut RuntimeContext, effect: Effect) {
+    match effect {
         Effect::RecordRecentRoom { room, nick } => {
             save_recent_room(&ctx.store, &mut ctx.config, &room, nick);
         }
@@ -68,19 +81,28 @@ async fn dispatch_one_effect(ctx: &mut RuntimeContext, effect: Effect) {
                 cfg.camera_device = camera;
             });
         }
-        Effect::SaveTheme(preset) => save_theme_preset(&ctx.store, &mut ctx.config, preset),
+        Effect::SaveTheme(preset) => {
+            persist_ui_preference(&ctx.store, &mut ctx.config, "theme", |ui| {
+                ui.theme = preset;
+            });
+        }
+        Effect::SaveKeymap(preset) => {
+            persist_ui_preference(&ctx.store, &mut ctx.config, "keymap", |ui| {
+                ui.keymap = preset;
+            });
+        }
+        Effect::EditKeymap => {
+            spawn_keymap_task(&ctx.store, ctx.tx.clone(), "edit", edit_keymap_file);
+        }
+        Effect::ReloadKeymap => {
+            spawn_keymap_task(&ctx.store, ctx.tx.clone(), "reload", reload_keymap_file);
+        }
         Effect::SaveNotifications(notifications) => {
             persist_meet_config(&ctx.store, &mut ctx.config, "notifications", |cfg| {
                 cfg.notifications = notifications;
             });
         }
-        Effect::Notify {
-            title,
-            body,
-            desktop,
-            bell,
-        } => dispatch_notification(ctx.notify_caps, &title, &body, desktop, bell),
-        Effect::SetWindowTitle(title) => apply_window_title(&title),
+        _ => {}
     }
 }
 

@@ -2,7 +2,7 @@
 
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use kerm_chat_api::models::user::PresenceState;
-use kerm_tui::{ThemePreset, hit_list_row};
+use kerm_tui::{KeymapPreset, ThemePreset, hit_list_row};
 use ratatui::layout::Position;
 
 use super::{
@@ -13,9 +13,9 @@ use super::{
     messages_input::after_scroll_down,
     notify::{activate_notify_settings_item, move_notify_settings},
     overlays::{
-        confirm_delete_post, confirm_status_picker, confirm_switcher_selection,
-        confirm_theme_picker, confirm_workspace_picker, move_status_picker,
-        move_switcher_selection, move_theme_picker, move_workspace_picker,
+        confirm_delete_post, confirm_preset_picker, confirm_status_picker,
+        confirm_switcher_selection, confirm_workspace_picker, move_keymap_picker,
+        move_status_picker, move_switcher_selection, move_theme_picker, move_workspace_picker,
     },
     reactions::{confirm_reaction_picker, move_reaction_picker},
     search::{jump_to_selected_search_post, move_search_selection},
@@ -74,6 +74,7 @@ fn scroll_overlay(state: &mut AppState, dir: isize) {
     match state.overlay {
         Overlay::QuickSwitcher(_) => move_switcher_selection(state, dir),
         Overlay::ThemePicker(_) => move_theme_picker(state, dir),
+        Overlay::KeymapPicker(_) => move_keymap_picker(state, dir),
         Overlay::StatusPicker(_) => move_status_picker(state, dir),
         Overlay::WorkspacePicker(_) => move_workspace_picker(state, dir),
         Overlay::ReactionPicker(_) => move_reaction_picker(state, dir),
@@ -95,6 +96,7 @@ fn overlay_list_len(state: &AppState) -> Option<usize> {
     match &state.overlay {
         Overlay::QuickSwitcher(sw) => Some(state.filtered_switcher_items(&sw.query).len()),
         Overlay::ThemePicker(_) => Some(ThemePreset::ALL.len()),
+        Overlay::KeymapPicker(_) => Some(KeymapPreset::ALL.len()),
         Overlay::StatusPicker(_) => Some(PresenceState::STANDARD.len()),
         Overlay::WorkspacePicker(_) => Some(state.servers.len()),
         Overlay::ReactionPicker(rp) => {
@@ -144,7 +146,11 @@ fn activate_overlay_list_row(state: &mut AppState, idx: usize) -> Vec<Effect> {
         }
         Overlay::ThemePicker(picker) => {
             picker.selected = idx;
-            confirm_theme_picker(state)
+            confirm_preset_picker(state)
+        }
+        Overlay::KeymapPicker(picker) => {
+            picker.selected = idx;
+            confirm_preset_picker(state)
         }
         Overlay::StatusPicker(picker) => {
             picker.selected = idx;

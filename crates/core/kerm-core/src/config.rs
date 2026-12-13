@@ -50,6 +50,9 @@ pub struct UiConfig {
     /// Selected UI theme preset name (e.g. `"charm"`, `"tokyo"`, `"laurent"`, `"light"`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme: Option<String>,
+    /// Selected keybinding preset name (e.g. `"default"`, `"vim"`, `"vscode"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keymap: Option<String>,
     /// Optional preferred UI locale (`"en"` or `"fr"`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lang: Option<String>,
@@ -137,6 +140,12 @@ impl KermPaths {
     #[must_use]
     pub fn config_path(&self) -> PathBuf {
         self.config_dir.join("config.toml")
+    }
+
+    /// Returns `<config_dir>/keymap.toml`.
+    #[must_use]
+    pub fn keymap_path(&self) -> PathBuf {
+        self.config_dir.join("keymap.toml")
     }
 
     /// Returns `<config_dir>/.env`.
@@ -328,6 +337,7 @@ backend = "auto"
 
         let ui = UiConfig {
             theme: Some("laurent".to_owned()),
+            keymap: Some("vim".to_owned()),
             lang: Some("fr".to_owned()),
             mouse: Some(false),
         };
@@ -337,6 +347,12 @@ backend = "auto"
         let decoded: UiConfig = toml::from_str(&encoded)?;
         assert_eq!(decoded, ui);
         assert!(!decoded.mouse_enabled());
+
+        let paths = KermPaths::from_dir(std::path::PathBuf::from("/tmp/kerm-test"), false);
+        assert_eq!(
+            paths.keymap_path(),
+            std::path::PathBuf::from("/tmp/kerm-test/keymap.toml")
+        );
         Ok(())
     }
 
@@ -379,6 +395,7 @@ backend = "auto"
             parsed_ui,
             UiConfig {
                 theme: Some("tokyo".to_owned()),
+                keymap: None,
                 lang: Some("fr".to_owned()),
                 mouse: None,
             }
@@ -431,6 +448,7 @@ backend = "auto"
         initial.insert("other".to_owned(), toml::Value::Table(unrelated));
         let initial_ui = UiConfig {
             theme: Some("charm".to_owned()),
+            keymap: None,
             lang: Some("en".to_owned()),
             mouse: None,
         };
@@ -440,6 +458,7 @@ backend = "auto"
         let mut table = paths.load_toml_table()?;
         let updated_ui = UiConfig {
             theme: Some("tokyo".to_owned()),
+            keymap: Some("vscode".to_owned()),
             lang: None,
             mouse: Some(false),
         };

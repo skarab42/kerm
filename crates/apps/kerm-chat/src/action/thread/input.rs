@@ -1,6 +1,7 @@
 //! Keyboard input handling for `FocusPane::ThreadMessages`.
 
 use crossterm::event::{KeyCode, KeyEvent};
+use kerm_tui::DispatchOutcome;
 
 use super::maybe_prefetch_older_thread_posts;
 use crate::{
@@ -13,70 +14,103 @@ use crate::{
             begin_edit_selected_post, copy_selected_post_text,
             open_delete_confirm_for_selected_post, open_reaction_picker_for_selected_post,
         },
-        search::toggle_bookmark_selected_post,
+        search::{open_search_modal, toggle_bookmark_selected_post},
     },
+    keymap::ChatMessagesAction,
     state::{AppState, FocusPane, MessageStreamState},
 };
+
+/// Dismisses thread selection or closes the open thread when `Dismiss` (`Esc`) is pressed.
+pub(in crate::action) fn handle_thread_messages_dismiss(state: &mut AppState) -> Vec<Effect> {
+    if state
+        .thread
+        .as_deref_mut()
+        .is_none_or(|t| t.stream.selected_post_id.take().is_none())
+    {
+        return close_thread_with_draft_sync(state);
+    }
+    Vec::new()
+}
 
 /// Handles keyboard input when `FocusPane::ThreadMessages` is active.
 pub(in crate::action) fn handle_thread_messages_key(
     state: &mut AppState,
     key: KeyEvent,
 ) -> Vec<Effect> {
+    let DispatchOutcome::Matched(action) = state.keymap.messages.dispatch(key) else {
+        return Vec::new();
+    };
     let page = MessageStreamState::page_step(state.layout.get().thread_stream.height);
-    match key.code {
-        KeyCode::Esc => {
-            if state
-                .thread
-                .as_deref_mut()
-                .is_none_or(|t| t.stream.selected_post_id.take().is_none())
-            {
-                return close_thread_with_draft_sync(state);
-            }
-            Vec::new()
-        }
-        KeyCode::Char('t') => close_thread_with_draft_sync(state),
-        KeyCode::Up | KeyCode::Char('k') => {
+    let half = (page / 2).max(1);
+    match action {
+        ChatMessagesAction::MoveUp => {
             state.move_selected_thread_post(-1);
             maybe_prefetch_older_thread_posts(state)
         }
-        KeyCode::PageUp => {
-            state.scroll_thread_up(page);
-            maybe_prefetch_older_thread_posts(state)
-        }
-        KeyCode::Char('e') => begin_edit_selected_post(state, true),
-        KeyCode::Char('g') => jump_to_selected_permalink(state, true),
-        KeyCode::Char('y') => copy_selected_post_text(state, true),
-        KeyCode::Char('b') => toggle_bookmark_selected_post(state, true),
-        KeyCode::Char('v') => preview_selected_media(state, true),
-        KeyCode::Char('o') => open_selected_media(state, true),
-        KeyCode::Char('s') => save_selected_media(state, true),
-        other => {
-            handle_thread_post_action(state, other, page);
+        ChatMessagesAction::MoveDown => {
+            state.move_selected_thread_post(1);
             Vec::new()
         }
+        ChatMessagesAction::PageUp => scroll_thread_up_and_prefetch(state, page),
+        ChatMessagesAction::PageDown => {
+            state.scroll_thread_down(page);
+            Vec::new()
+        }
+        ChatMessagesAction::HalfPageUp => scroll_thread_up_and_prefetch(state, half),
+        ChatMessagesAction::HalfPageDown => {
+            state.scroll_thread_down(half);
+            Vec::new()
+        }
+        ChatMessagesAction::JumpTop => {
+            state.scroll_thread_to_top();
+            maybe_prefetch_older_thread_posts(state)
+        }
+        ChatMessagesAction::JumpBottom => {
+            state.scroll_thread_to_bottom();
+            Vec::new()
+        }
+        ChatMessagesAction::OpenThread if key.code == KeyCode::Enter => {
+            state.focus = FocusPane::ThreadComposer;
+            state.sync_composer_focus();
+            Vec::new()
+        }
+        ChatMessagesAction::OpenThread => close_thread_with_draft_sync(state),
+        ChatMessagesAction::SearchLocal => open_search_modal(state, None),
+        other => handle_thread_post_action(state, other),
     }
 }
 
-fn handle_thread_post_action(state: &mut AppState, code: KeyCode, page: u16) {
-    match code {
-        KeyCode::Left | KeyCode::Char('h') => {
+fn scroll_thread_up_and_prefetch(state: &mut AppState, lines: u16) -> Vec<Effect> {
+    state.scroll_thread_up(lines);
+    maybe_prefetch_older_thread_posts(state)
+}
+
+fn handle_thread_post_action(state: &mut AppState, action: ChatMessagesAction) -> Vec<Effect> {
+    match action {
+        ChatMessagesAction::MoveLeft => {
             state.focus = if state.is_narrow_thread_only() {
                 FocusPane::Sidebar
             } else {
                 FocusPane::Messages
             };
             state.sync_composer_focus();
+            Vec::new()
         }
-        KeyCode::Enter => {
-            state.focus = FocusPane::ThreadComposer;
-            state.sync_composer_focus();
+        ChatMessagesAction::Edit => begin_edit_selected_post(state, true),
+        ChatMessagesAction::JumpPermalink => jump_to_selected_permalink(state, true),
+        ChatMessagesAction::Copy => copy_selected_post_text(state, true),
+        ChatMessagesAction::Bookmark => toggle_bookmark_selected_post(state, true),
+        ChatMessagesAction::PreviewMedia => preview_selected_media(state, true),
+        ChatMessagesAction::OpenMedia => open_selected_media(state, true),
+        ChatMessagesAction::SaveMedia => save_selected_media(state, true),
+        ChatMessagesAction::Delete => {
+            open_delete_confirm_for_selected_post(state, true);
+            Vec::new()
         }
-        KeyCode::Down | KeyCode::Char('j') => state.move_selected_thread_post(1),
-        KeyCode::PageDown => state.scroll_thread_down(page),
-        KeyCode::End | KeyCode::Char('G') => state.scroll_thread_to_bottom(),
-        KeyCode::Char('d') => open_delete_confirm_for_selected_post(state, true),
-        KeyCode::Char('r') => open_reaction_picker_for_selected_post(state, true),
-        _ => {}
+        ChatMessagesAction::React => {
+            open_reaction_picker_for_selected_post(state, true);
+            Vec::new()
+        }
+        _ => Vec::new(),
     }
 }
