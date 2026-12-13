@@ -43,13 +43,14 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
             let layout = render_theme_picker_modal_with(
                 frame,
                 area,
-                *picker,
+                (picker, &state.theme_registry),
                 (&MEET_THEME_KEYS, |k| t!(k).into_owned()),
                 (&state.theme, &state.keymap.common),
             );
             let mut regions = state.layout.get();
             regions.overlay_modal = layout.modal;
             regions.theme_list = layout.list;
+            regions.theme_list_offset = layout.offset;
             regions.modal_cancel_btn = layout.cancel_btn.unwrap_or_default();
             state.layout.set(regions);
         }
@@ -87,6 +88,7 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
 const MEET_THEME_KEYS: ThemePickerLabels<'static> = ThemePickerLabels {
     title: "theme_picker.title",
     current: "theme_picker.current",
+    custom: "theme_picker.custom",
     preview: "theme_picker.preview",
     apply: "theme_picker.apply",
     cancel: "theme_picker.cancel",

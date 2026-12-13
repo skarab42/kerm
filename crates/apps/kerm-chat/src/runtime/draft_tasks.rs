@@ -1,5 +1,7 @@
 //! Ordering and completion tracking for draft writes through the existing API tasks.
 
+use std::time::Duration;
+
 use kerm_chat_api::{ChatClient, Subdomain};
 use tokio::{
     sync::{mpsc, watch},
@@ -7,11 +9,11 @@ use tokio::{
 };
 use uuid::Uuid;
 
-use super::{RuntimeContext, send_action, unauthorized_action};
+use super::{RuntimeContext, effects::dispatch_effects, send_action, unauthorized_action};
 use crate::{
     action::{Action, DeleteDraftParams, DraftDeleteFailure, PostAction, UpsertDraftParams},
     loader::{LoadError, delete_draft, upsert_draft},
-    state::DraftKey,
+    state::{AppState, DraftKey},
 };
 
 /// Workspace, authenticated member, and channel/thread draft.
@@ -151,5 +153,33 @@ impl RuntimeContext {
             }
         });
         self.draft_tasks.insert(key, DraftTask { handle, written });
+    }
+}
+
+/// Closes the UI action queue and gives draft writes a bounded time to finish on shutdown.
+pub(super) async fn flush_and_drain_drafts(
+    ctx: &mut RuntimeContext,
+    state: &mut AppState,
+    receiver: mpsc::Receiver<Action>,
+) {
+    drop(receiver);
+    let effects = crate::action::flush_active_drafts(state);
+    dispatch_effects(None, ctx, state, effects);
+    let handles = std::mem::take(&mut ctx.draft_tasks);
+    if handles.is_empty() {
+        return;
+    }
+    let drain = async {
+        for task in handles.into_values() {
+            if let Err(err) = task.handle.await {
+                tracing::warn!(error = %err, "draft sync task failed during shutdown");
+            }
+        }
+    };
+    if tokio::time::timeout(Duration::from_secs(2), drain)
+        .await
+        .is_err()
+    {
+        tracing::warn!("timed out waiting for pending draft sync tasks on exit");
     }
 }

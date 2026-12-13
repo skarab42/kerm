@@ -2,7 +2,7 @@
 
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use kerm_chat_api::models::user::PresenceState;
-use kerm_tui::{KeymapPreset, ThemePreset, hit_list_row};
+use kerm_tui::{KeymapPreset, hit_list_row};
 use ratatui::layout::Position;
 
 use super::{
@@ -95,7 +95,7 @@ fn scroll_overlay(state: &mut AppState, dir: isize) {
 fn overlay_list_len(state: &AppState) -> Option<usize> {
     match &state.overlay {
         Overlay::QuickSwitcher(sw) => Some(state.filtered_switcher_items(&sw.query).len()),
-        Overlay::ThemePicker(_) => Some(ThemePreset::ALL.len()),
+        Overlay::ThemePicker(_) => Some(state.theme_registry.entries().len()),
         Overlay::KeymapPicker(_) => Some(KeymapPreset::ALL.len()),
         Overlay::StatusPicker(_) => Some(PresenceState::STANDARD.len()),
         Overlay::WorkspacePicker(_) => Some(state.servers.len()),

@@ -10,8 +10,8 @@ use tracing::warn;
 use super::{
     RuntimeContext,
     devices::{
-        edit_keymap_file, persist_meet_config, persist_ui_preference, reload_keymap_file,
-        save_recent_room, spawn_camera_enumeration, spawn_device_enumeration, spawn_keymap_task,
+        ConfigTaskKind, persist_meet_config, persist_ui_preference, save_recent_room,
+        spawn_camera_enumeration, spawn_config_task, spawn_device_enumeration,
     },
     handles::{
         disconnect_gracefully, spawn_session_handle, spawn_voice_handle, stop_voice_gracefully,
@@ -82,34 +82,23 @@ fn dispatch_config_effect(ctx: &mut RuntimeContext, effect: Effect) {
                 cfg.camera_device = camera;
             });
         }
-        Effect::SaveTheme(preset) => {
+        Effect::SaveTheme(name) => {
             persist_ui_preference(&ctx.store, &mut ctx.config, "theme", |ui| {
-                ui.theme = preset;
+                ui.theme.clone_from(&name);
             });
         }
+        Effect::CreateTheme { name, source } => {
+            spawn_config(ctx, ConfigTaskKind::CreateTheme { name, source });
+        }
+        Effect::EditTheme { name } => spawn_config(ctx, ConfigTaskKind::EditTheme { name }),
+        Effect::ReloadThemes => spawn_config(ctx, ConfigTaskKind::ReloadThemes),
         Effect::SaveKeymap(preset) => {
             persist_ui_preference(&ctx.store, &mut ctx.config, "keymap", |ui| {
                 ui.keymap = preset;
             });
         }
-        Effect::EditKeymap => {
-            spawn_keymap_task(
-                &ctx.store,
-                ctx.tx.clone(),
-                "edit",
-                edit_keymap_file,
-                |err| Some(Action::KeymapEditResult(Err(err))),
-            );
-        }
-        Effect::ReloadKeymap => {
-            spawn_keymap_task(
-                &ctx.store,
-                ctx.tx.clone(),
-                "reload",
-                reload_keymap_file,
-                |_| None,
-            );
-        }
+        Effect::EditKeymap => spawn_config(ctx, ConfigTaskKind::EditKeymap),
+        Effect::ReloadKeymap => spawn_config(ctx, ConfigTaskKind::ReloadKeymap),
         Effect::SaveNotifications(notifications) => {
             persist_meet_config(&ctx.store, &mut ctx.config, "notifications", |cfg| {
                 cfg.notifications = notifications;
@@ -117,6 +106,10 @@ fn dispatch_config_effect(ctx: &mut RuntimeContext, effect: Effect) {
         }
         _ => {}
     }
+}
+
+fn spawn_config(ctx: &RuntimeContext, kind: ConfigTaskKind) {
+    spawn_config_task(&ctx.store, ctx.tx.clone(), kind);
 }
 
 async fn stop_active_voice(ctx: &mut RuntimeContext) {

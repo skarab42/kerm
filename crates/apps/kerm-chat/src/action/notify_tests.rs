@@ -410,11 +410,13 @@ fn slash_notify_command_and_autocomplete_work() {
         CompletionContext, ParsedInput, SlashCommand, complete_slash, parse_input,
     };
 
+    let themes = kerm_tui::ThemeRegistry::builtin();
     let ctx = CompletionContext {
         channels: &[],
         dm_users: &[],
         categories: &[],
         workspaces: &[],
+        themes: &themes,
     };
     let completions = complete_slash("/notify ", &ctx);
     let labels: Vec<&str> = completions.iter().map(|c| c.label.as_str()).collect();

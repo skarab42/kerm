@@ -171,6 +171,7 @@ impl AppState {
             dm_users: &dm_users,
             categories: &categories,
             workspaces: &workspaces,
+            themes: &self.theme_registry,
         };
         crate::command::complete_slash(&lines[0], &ctx)
     }

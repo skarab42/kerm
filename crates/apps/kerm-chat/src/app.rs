@@ -2,7 +2,7 @@
 
 use clap::Parser;
 use color_eyre::Result;
-use kerm_tui::{UiConfigStore, cli::save_if_overridden};
+use kerm_tui::{ThemeRegistry, UiConfigStore, cli::save_if_overridden};
 use tracing::info;
 
 use crate::{cli::Cli, config::ConfigStore, format, i18n, runtime};
@@ -16,7 +16,7 @@ pub fn run_cli() -> Result<()> {
     color_eyre::install()?;
     format::init_local_offset();
 
-    let args = Cli::parse();
+    let mut args = Cli::parse();
     let (_log_guard, log_path) = kerm_tui::logging::init(
         "kerm-chat",
         args.common.log_file.as_deref(),
@@ -24,6 +24,8 @@ pub fn run_cli() -> Result<()> {
     )?;
 
     let store = ConfigStore::new();
+    let theme_registry = ThemeRegistry::load_from_dir(&store.themes_dir());
+    theme_registry.validate_cli_theme(&mut args.common.theme);
     let mut user_config = store.load_config();
     let ui_changed = user_config.ui.apply_cli_overrides(&args.common);
     if let Some(ui) = save_if_overridden(ui_changed, || {
@@ -51,5 +53,10 @@ pub fn run_cli() -> Result<()> {
     );
 
     let rt = tokio::runtime::Runtime::new()?;
-    rt.block_on(runtime::run(store, user_config, initial_token))
+    rt.block_on(runtime::run(
+        store,
+        user_config,
+        theme_registry,
+        initial_token,
+    ))
 }

@@ -168,6 +168,8 @@ pub(crate) enum WorkspaceAction {
     },
     KeymapReloaded(kerm_tui::KeymapFile),
     KeymapEditResult(Result<PathBuf, String>),
+    ThemesReloaded(kerm_tui::ThemeRegistry),
+    ThemeFileResult(kerm_tui::ThemeFileOutcome),
 }
 
 /// Channel timeline, post mutation, and reaction result actions.

@@ -118,4 +118,9 @@ pub use text::{
     sanitize_terminal_text, shorten_path_display, truncate_to_width, with_timezone_override,
 };
 pub use text_wrap::wrap_styled_spans;
-pub use theme::{Theme, ThemePreset};
+pub use theme::{
+    Theme, ThemeCommandArg, ThemeEditTargetError, ThemeEntry, ThemeFileOutcome, ThemePreset,
+    ThemeRegistry, create_and_open_theme_file, create_theme_file, normalize_custom_theme_name,
+    open_existing_theme_file, parse_theme_command_arg, resolve_existing_theme_file,
+    resolve_theme_edit_target,
+};

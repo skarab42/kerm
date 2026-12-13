@@ -85,7 +85,7 @@ pub(crate) const COMMAND_SPECS: &[CommandDef] = &[
     CommandDef {
         name: "theme",
         aliases: &[],
-        usage: "/theme [preset]",
+        usage: "/theme [name|new|edit|reload]",
         takes_arg: true,
         description_key: "help_modal.cmd_theme",
     },
@@ -168,7 +168,7 @@ pub(crate) enum SlashCommand {
     Attach(Option<String>),
     /// `/ws [name]` — open the workspace picker or switch to `name`.
     Workspace(Option<String>),
-    /// `/theme [preset]` — open the live-preview theme picker or switch directly.
+    /// `/theme [name|new <name>|edit [name]|reload]` — open theme picker, switch, create, edit, or reload.
     Theme(Option<String>),
     /// `/keymap [preset|edit|reload]` — open the keymap picker, switch preset, edit, or reload.
     Keymap(Option<String>),
@@ -329,11 +329,13 @@ mod tests {
 
     #[test]
     fn fuzzy_autocomplete_ghost_text_and_reverse_cycle_work() {
+        let themes_reg = kerm_tui::ThemeRegistry::builtin();
         let ctx = CompletionContext {
             channels: &["general".to_owned(), "engineering".to_owned()],
             dm_users: &[],
             categories: &[],
             workspaces: &[],
+            themes: &themes_reg,
         };
         let fuzzy = complete_slash("/tm", &ctx);
         assert_eq!(fuzzy.first().map(|c| c.label.as_str()), Some("/theme"));
@@ -345,7 +347,7 @@ mod tests {
         );
 
         let themes = complete_slash("/theme ", &ctx);
-        assert_eq!(themes.len(), kerm_tui::ThemePreset::ALL.len());
+        assert_eq!(themes.len(), kerm_tui::ThemePreset::ALL.len() + 3);
         let last = kerm_tui::prev_completion(&themes[0].insert, &themes);
         assert_eq!(last, themes.last().map(|c| c.insert.as_str()));
 

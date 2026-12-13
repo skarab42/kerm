@@ -149,7 +149,7 @@ fn execute_slash_command(state: &mut AppState, cmd: SlashCommand) -> Vec<Effect>
         SlashCommand::Saved => open_saved_modal(state),
         SlashCommand::Attach(arg) => cmd_attach(state, arg),
         SlashCommand::Workspace(arg) => cmd_workspace(state, arg),
-        SlashCommand::Theme(arg) => cmd_theme(state, arg),
+        SlashCommand::Theme(arg) => cmd_theme(state, arg.as_deref()),
         SlashCommand::Keymap(arg) => cmd_keymap(state, arg),
         SlashCommand::Mouse(arg) => cmd_mouse(state, arg.as_deref()),
         SlashCommand::Notify(arg) => cmd_notify(state, arg.as_deref()),

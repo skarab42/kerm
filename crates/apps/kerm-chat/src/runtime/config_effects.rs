@@ -1,0 +1,161 @@
+//! Config persistence, UI preference updates, and blocking theme/keymap file tasks.
+
+use kerm_chat_api::Subdomain;
+use kerm_tui::{
+    KeymapFile, KeymapPreset, TerminalSession, Theme, ThemeFileOutcome, ThemeRegistry,
+    UiConfigStore, UiPreferences, create_and_open_theme_file, ensure_keymap_file,
+    open_existing_theme_file, open_file_in_os,
+};
+use tracing::warn;
+
+use super::{RuntimeContext, send_action};
+use crate::{
+    action::{Action, WorkspaceAction},
+    config::NotificationConfig,
+};
+
+pub(super) fn handle_save_command_history(ctx: &RuntimeContext, commands: &[String]) {
+    if let Err(err) = ctx.store.save_command_history(commands) {
+        warn!("failed to persist command history: {err}");
+    }
+}
+
+pub(super) fn handle_save_collapsed_sections(ctx: &mut RuntimeContext, sections: Vec<String>) {
+    ctx.user_config.collapsed_sections = sections;
+    persist_service_preferences(ctx, "collapsed sidebar sections");
+}
+
+pub(super) fn handle_save_notifications(
+    ctx: &mut RuntimeContext,
+    notifications: NotificationConfig,
+) {
+    ctx.user_config.notifications = notifications;
+    persist_service_preferences(ctx, "notifications");
+}
+
+pub(super) fn save_workspace_preference(ctx: &mut RuntimeContext, subdomain: &Subdomain) {
+    ctx.user_config.workspace = Some(subdomain.as_str().to_owned());
+    persist_service_preferences(ctx, "workspace");
+}
+
+pub(super) fn handle_save_theme(ctx: &mut RuntimeContext, name: String) {
+    ctx.user_config.ui.theme.clone_from(&name);
+    persist_ui_preference(ctx, "theme", |ui| ui.theme = name);
+}
+
+pub(super) fn handle_theme_file(ctx: &RuntimeContext, name: String, source: Option<Theme>) {
+    let label = source.map_or("theme edit", |_| "theme new");
+    spawn_config_task(
+        ctx,
+        ctx.store.themes_dir(),
+        label,
+        move |dir| {
+            let outcome = source.map_or_else(
+                || open_existing_theme_file(&dir, &name),
+                |theme| create_and_open_theme_file(&dir, &name, theme),
+            );
+            WorkspaceAction::ThemeFileResult(outcome)
+        },
+        |err| {
+            Some(WorkspaceAction::ThemeFileResult(ThemeFileOutcome::Failed(
+                err,
+            )))
+        },
+    );
+}
+
+pub(super) fn handle_reload_config(ctx: &RuntimeContext, reload_themes: bool) {
+    let (path, label) = if reload_themes {
+        (ctx.store.themes_dir(), "theme reload")
+    } else {
+        (ctx.store.keymap_path(), "keymap reload")
+    };
+    spawn_config_task(
+        ctx,
+        path,
+        label,
+        move |path| {
+            if reload_themes {
+                WorkspaceAction::ThemesReloaded(ThemeRegistry::load_from_dir(&path))
+            } else {
+                WorkspaceAction::KeymapReloaded(KeymapFile::load(&path))
+            }
+        },
+        |_| None,
+    );
+}
+
+pub(super) fn handle_save_keymap(ctx: &mut RuntimeContext, preset: KeymapPreset) {
+    ctx.user_config.ui.keymap = preset;
+    persist_ui_preference(ctx, "keymap", |ui| ui.keymap = preset);
+}
+
+pub(super) fn handle_edit_keymap(ctx: &RuntimeContext) {
+    let path = ctx.store.keymap_path();
+    spawn_config_task(
+        ctx,
+        path,
+        "keymap edit",
+        |path| {
+            let result = ensure_keymap_file(&path)
+                .and_then(|_| open_file_in_os(&path))
+                .map(|()| path)
+                .map_err(|err| err.to_string());
+            WorkspaceAction::KeymapEditResult(result)
+        },
+        |err| Some(WorkspaceAction::KeymapEditResult(Err(err))),
+    );
+}
+
+pub(super) fn handle_set_mouse_capture(
+    session: Option<&mut TerminalSession>,
+    ctx: &mut RuntimeContext,
+    enabled: bool,
+) {
+    if let Some(session) = session
+        && let Err(err) = session.set_mouse_capture(enabled)
+    {
+        warn!(enabled, error = %err, "failed to toggle terminal mouse capture");
+    }
+    ctx.user_config.ui.mouse_capture = enabled;
+    persist_ui_preference(ctx, "mouse capture", |ui| ui.mouse_capture = enabled);
+}
+
+fn spawn_config_task(
+    ctx: &RuntimeContext,
+    path: std::path::PathBuf,
+    label: &'static str,
+    task: impl FnOnce(std::path::PathBuf) -> WorkspaceAction + Send + 'static,
+    on_join_error: impl FnOnce(String) -> Option<WorkspaceAction> + Send + 'static,
+) {
+    let tx = ctx.tx.clone();
+    tokio::spawn(async move {
+        let action = match tokio::task::spawn_blocking(move || task(path)).await {
+            Ok(action) => Some(action),
+            Err(err) => {
+                warn!(kind = label, error = %err, "blocking config task failed");
+                on_join_error(err.to_string())
+            }
+        };
+        if let Some(action) = action {
+            send_action(&tx, Action::Workspace(action)).await;
+        }
+    });
+}
+
+fn persist_service_preferences(ctx: &RuntimeContext, preference: &'static str) {
+    if let Err(err) = ctx.store.save_service_config(&ctx.user_config) {
+        warn!(preference, error = %err, "failed to persist chat preferences");
+    }
+}
+
+fn persist_ui_preference(
+    ctx: &mut RuntimeContext,
+    preference: &'static str,
+    mutate: impl FnOnce(&mut UiPreferences),
+) {
+    match ctx.store.update_ui_preferences(mutate) {
+        Ok(ui) => ctx.user_config.ui = ui,
+        Err(err) => warn!(preference, error = %err, "failed to persist UI preference"),
+    }
+}

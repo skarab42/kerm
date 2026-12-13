@@ -12,9 +12,9 @@ use crate::{KeymapPreset, ThemePreset};
 /// Shared command-line options common to all `kerm` TUI applications.
 #[derive(Debug, Clone, PartialEq, Eq, clap::Args)]
 pub struct CommonCliArgs {
-    /// Built-in UI color theme (overrides saved `config.toml`).
-    #[arg(long, value_enum)]
-    pub theme: Option<ThemePreset>,
+    /// UI color theme name — built-in or custom `.toml` stem (overrides saved `config.toml`).
+    #[arg(long)]
+    pub theme: Option<String>,
 
     /// Built-in keybinding preset (overrides saved `config.toml`).
     #[arg(long, value_enum)]
@@ -36,8 +36,8 @@ pub struct CommonCliArgs {
 /// Resolved `[ui]` preferences shared across all `kerm` TUI applications.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UiPreferences {
-    /// Selected built-in UI theme.
-    pub theme: ThemePreset,
+    /// Selected UI theme name (built-in preset or custom `.toml` stem).
+    pub theme: String,
     /// Selected built-in keybinding preset.
     pub keymap: KeymapPreset,
     /// Optional preferred UI locale (`en` or `fr`).
@@ -49,12 +49,17 @@ pub struct UiPreferences {
 impl Default for UiPreferences {
     fn default() -> Self {
         Self {
-            theme: ThemePreset::default(),
+            theme: ThemePreset::default().as_str().to_owned(),
             keymap: KeymapPreset::default(),
             lang: None,
             mouse_capture: true,
         }
     }
+}
+
+fn normalize_theme_pref(raw: &str) -> Option<String> {
+    let normalized = raw.trim().to_ascii_lowercase();
+    (!normalized.is_empty()).then_some(normalized)
 }
 
 impl UiPreferences {
@@ -67,8 +72,8 @@ impl UiPreferences {
             theme: ui
                 .theme
                 .as_deref()
-                .and_then(ThemePreset::parse_name)
-                .unwrap_or_default(),
+                .and_then(normalize_theme_pref)
+                .unwrap_or_else(|| ThemePreset::default().as_str().to_owned()),
             keymap: ui
                 .keymap
                 .as_deref()
@@ -86,7 +91,7 @@ impl UiPreferences {
     /// Returns [`CoreError::TomlSerialize`] if serialization fails.
     pub fn write_to_table(&self, table: &mut toml::Table) -> Result<(), CoreError> {
         let ui = UiConfig {
-            theme: Some(self.theme.as_str().to_owned()),
+            theme: Some(self.theme.clone()),
             keymap: Some(self.keymap.as_str().to_owned()),
             lang: self.lang.clone(),
             mouse: Some(self.mouse_capture),
@@ -116,8 +121,9 @@ impl UiPreferences {
     /// Applies CLI `--theme`, `--keymap`, and `--lang` overrides in place, returning `true` if any
     /// override was provided.
     pub fn apply_cli_overrides(&mut self, cli: &CommonCliArgs) -> bool {
-        let mut changed = cli.theme.is_some();
-        if let Some(theme) = cli.theme {
+        let theme_override = cli.theme.as_deref().and_then(normalize_theme_pref);
+        let mut changed = theme_override.is_some();
+        if let Some(theme) = theme_override {
             self.theme = theme;
         }
         if let Some(keymap) = cli.keymap {
@@ -173,7 +179,7 @@ mod tests {
     use kerm_core::{CoreError, KermPaths, SECTION_UI};
 
     use super::{CommonCliArgs, UiPreferences};
-    use crate::{KeymapPreset, ThemePreset};
+    use crate::KeymapPreset;
 
     fn empty_cli() -> CommonCliArgs {
         CommonCliArgs {
@@ -203,7 +209,7 @@ mod tests {
         );
 
         let prefs = UiPreferences {
-            theme: ThemePreset::Laurent,
+            theme: "laurent".to_owned(),
             keymap: KeymapPreset::Vim,
             lang: Some("fr".to_owned()),
             mouse_capture: false,
@@ -213,27 +219,33 @@ mod tests {
         assert_eq!(UiPreferences::load_from_table(&table), prefs);
         assert!(table.contains_key("chat"));
 
-        // Unknown theme/keymap names fall back to defaults while keeping lang and default mouse.
-        let mut bad_ui = toml::Table::new();
-        bad_ui.insert(
+        // Custom theme names are preserved (normalized lowercase); unknown keymap falls back.
+        let mut custom_ui = toml::Table::new();
+        custom_ui.insert(
             "theme".to_owned(),
-            toml::Value::String("nonexistent".to_owned()),
+            toml::Value::String("  My-Custom  ".to_owned()),
         );
-        bad_ui.insert(
+        custom_ui.insert(
             "keymap".to_owned(),
             toml::Value::String("nonexistent".to_owned()),
         );
-        bad_ui.insert("lang".to_owned(), toml::Value::String("en".to_owned()));
-        table.insert(SECTION_UI.to_owned(), toml::Value::Table(bad_ui));
+        custom_ui.insert("lang".to_owned(), toml::Value::String("en".to_owned()));
+        table.insert(SECTION_UI.to_owned(), toml::Value::Table(custom_ui));
         assert_eq!(
             UiPreferences::load_from_table(&table),
             UiPreferences {
-                theme: ThemePreset::default(),
+                theme: "my-custom".to_owned(),
                 keymap: KeymapPreset::default(),
                 lang: Some("en".to_owned()),
                 mouse_capture: true,
             }
         );
+
+        // Blank theme falls back to default "charm".
+        let mut blank_ui = toml::Table::new();
+        blank_ui.insert("theme".to_owned(), toml::Value::String("   ".to_owned()));
+        table.insert(SECTION_UI.to_owned(), toml::Value::Table(blank_ui));
+        assert_eq!(UiPreferences::load_from_table(&table).theme, "charm");
 
         Ok(())
     }
@@ -241,23 +253,23 @@ mod tests {
     #[test]
     fn apply_cli_overrides_updates_only_specified_fields() {
         let mut prefs = UiPreferences {
-            theme: ThemePreset::Charm,
+            theme: "charm".to_owned(),
             keymap: KeymapPreset::Default,
             lang: Some("en".to_owned()),
             mouse_capture: true,
         };
 
         assert!(!prefs.apply_cli_overrides(&empty_cli()));
-        assert_eq!(prefs.theme, ThemePreset::Charm);
+        assert_eq!(prefs.theme, "charm");
         assert_eq!(prefs.keymap, KeymapPreset::Default);
         assert_eq!(prefs.lang.as_deref(), Some("en"));
 
         let theme_only = CommonCliArgs {
-            theme: Some(ThemePreset::Tokyo),
+            theme: Some("  Nord-Dark  ".to_owned()),
             ..empty_cli()
         };
         assert!(prefs.apply_cli_overrides(&theme_only));
-        assert_eq!(prefs.theme, ThemePreset::Tokyo);
+        assert_eq!(prefs.theme, "nord-dark");
         assert_eq!(prefs.keymap, KeymapPreset::Default);
         assert_eq!(prefs.lang.as_deref(), Some("en"));
 
@@ -266,7 +278,7 @@ mod tests {
             ..empty_cli()
         };
         assert!(prefs.apply_cli_overrides(&keymap_only));
-        assert_eq!(prefs.theme, ThemePreset::Tokyo);
+        assert_eq!(prefs.theme, "nord-dark");
         assert_eq!(prefs.keymap, KeymapPreset::Vim);
         assert_eq!(prefs.lang.as_deref(), Some("en"));
 
@@ -275,18 +287,18 @@ mod tests {
             ..empty_cli()
         };
         assert!(prefs.apply_cli_overrides(&lang_only));
-        assert_eq!(prefs.theme, ThemePreset::Tokyo);
+        assert_eq!(prefs.theme, "nord-dark");
         assert_eq!(prefs.keymap, KeymapPreset::Vim);
         assert_eq!(prefs.lang.as_deref(), Some("fr"));
 
         let all = CommonCliArgs {
-            theme: Some(ThemePreset::Light),
+            theme: Some("light".to_owned()),
             keymap: Some(KeymapPreset::Vscode),
             lang: Some("en".to_owned()),
             ..empty_cli()
         };
         assert!(prefs.apply_cli_overrides(&all));
-        assert_eq!(prefs.theme, ThemePreset::Light);
+        assert_eq!(prefs.theme, "light");
         assert_eq!(prefs.keymap, KeymapPreset::Vscode);
         assert_eq!(prefs.lang.as_deref(), Some("en"));
     }
@@ -309,7 +321,7 @@ mod tests {
         );
         initial.insert("chat".to_owned(), toml::Value::Table(chat));
         UiPreferences {
-            theme: ThemePreset::Tokyo,
+            theme: "tokyo".to_owned(),
             keymap: KeymapPreset::Vim,
             lang: Some("fr".to_owned()),
             mouse_capture: true,
@@ -321,7 +333,7 @@ mod tests {
         assert_eq!(
             updated,
             UiPreferences {
-                theme: ThemePreset::Tokyo,
+                theme: "tokyo".to_owned(),
                 keymap: KeymapPreset::Vim,
                 lang: Some("fr".to_owned()),
                 mouse_capture: false,
@@ -335,7 +347,7 @@ mod tests {
         let broken = "[chat]\nworkspace = \"acme\"\n[ui\ntheme = \"tokyo\"\n";
         std::fs::write(paths.config_path(), broken)?;
         assert!(
-            UiPreferences::update_in_config(&paths, |ui| ui.theme = ThemePreset::Light).is_err()
+            UiPreferences::update_in_config(&paths, |ui| ui.theme = "light".to_owned()).is_err()
         );
         assert_eq!(std::fs::read_to_string(paths.config_path())?, broken);
 

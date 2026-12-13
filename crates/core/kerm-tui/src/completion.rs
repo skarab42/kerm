@@ -11,7 +11,7 @@ pub use self::inline::{
 use crate::{
     fuzzy::{FuzzyMatcher, FuzzyQuery},
     keymap::KeymapPreset,
-    theme::ThemePreset,
+    theme::ThemeRegistry,
 };
 
 /// A single autocomplete suggestion for the composer slash-command strip.
@@ -131,15 +131,15 @@ where
     )
 }
 
-/// Fuzzy-completes a `/theme <preset>` argument against [`ThemePreset::ALL`].
+/// Fuzzy-completes a `/theme <arg>` argument against all registered themes plus `new`, `edit`, and `reload`.
 #[must_use]
-pub fn complete_theme_arg(arg: &str) -> Vec<SlashCompletion> {
-    complete_from_list(
-        ThemePreset::ALL.iter().map(|p| p.as_str()),
-        arg,
-        "",
-        |preset| format!("/theme {preset}"),
-    )
+pub fn complete_theme_arg(arg: &str, registry: &ThemeRegistry) -> Vec<SlashCompletion> {
+    let candidates = registry
+        .entries()
+        .iter()
+        .map(|entry| entry.name.as_str())
+        .chain(["new", "edit", "reload"]);
+    complete_from_list(candidates, arg, "", |item| format!("/theme {item}"))
 }
 
 /// Fuzzy-completes a `/keymap <arg>` argument against built-in presets plus `edit` and `reload`.
@@ -274,7 +274,10 @@ mod tests {
         complete_theme_arg, dispatch_slash_completion, ghost_suffix, next_completion,
         parse_slash_input, prev_completion,
     };
-    use crate::{keymap::KeymapPreset, theme::ThemePreset};
+    use crate::{
+        keymap::KeymapPreset,
+        theme::{ThemePreset, ThemeRegistry},
+    };
 
     const TEST_COMMANDS: &[CommandDef] = &[
         CommandDef {
@@ -361,14 +364,28 @@ mod tests {
     }
 
     #[test]
-    fn complete_theme_arg_matches_presets() {
-        let all = complete_theme_arg("");
-        assert_eq!(all.len(), ThemePreset::ALL.len());
+    fn complete_theme_arg_matches_registered_themes_and_subcommands() {
+        let registry = ThemeRegistry::builtin();
+        let all = complete_theme_arg("", &registry);
+        assert_eq!(all.len(), ThemePreset::ALL.len() + 3);
 
-        let tokyo = complete_theme_arg("tk");
+        let tokyo = complete_theme_arg("tk", &registry);
         assert_eq!(tokyo.len(), 1);
         assert_eq!(tokyo[0].label, "tokyo");
         assert_eq!(tokyo[0].insert, "/theme tokyo");
+
+        let new_cmd = complete_theme_arg("ne", &registry);
+        assert_eq!(
+            new_cmd.first().map(|c| c.insert.as_str()),
+            Some("/theme new")
+        );
+
+        let edit = complete_theme_arg("ed", &registry);
+        assert_eq!(edit.first().map(|c| c.insert.as_str()), Some("/theme edit"));
+
+        let reload = complete_theme_arg("rel", &registry);
+        assert_eq!(reload.len(), 1);
+        assert_eq!(reload[0].insert, "/theme reload");
     }
 
     #[test]

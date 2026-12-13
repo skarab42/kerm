@@ -179,6 +179,12 @@ impl ConfigStore {
         self.paths.keymap_path()
     }
 
+    /// Returns the path to `<config_dir>/kerm/themes`.
+    #[must_use]
+    pub(crate) fn themes_dir(&self) -> PathBuf {
+        self.paths.themes_dir()
+    }
+
     /// Loads persisted non-message slash commands from `<config_dir>/kerm/chat-history`.
     #[must_use]
     pub(crate) fn load_command_history(&self) -> Vec<String> {
@@ -270,7 +276,7 @@ impl ConfigStore {
 #[cfg(test)]
 mod tests {
     use kerm_core::{AuthBackend, AuthConfig, KermPaths, SECTION_AUTH, write_toml_section};
-    use kerm_tui::{ThemePreset, UiConfigStore, UiPreferences};
+    use kerm_tui::{UiConfigStore, UiPreferences};
 
     use super::{ConfigStore, NotificationConfig, NotifyMode, UserConfig};
 
@@ -300,7 +306,7 @@ mod tests {
             paths: paths.clone(),
         };
         let expected_ui = UiPreferences {
-            theme: ThemePreset::Laurent,
+            theme: "laurent".to_owned(),
             keymap: kerm_tui::KeymapPreset::Default,
             lang: Some("fr".to_owned()),
             mouse_capture: false,
@@ -353,7 +359,7 @@ mod tests {
         assert!(store.save_service_config(&UserConfig::default()).is_err());
         assert!(
             store
-                .update_ui_preferences(|ui| ui.theme = ThemePreset::Tokyo)
+                .update_ui_preferences(|ui| ui.theme = "tokyo".to_owned())
                 .is_err()
         );
         assert_eq!(std::fs::read_to_string(paths.config_path())?, original);
@@ -379,10 +385,10 @@ mod tests {
 
         // 1. Chat loads initial config (default theme = Charm).
         let mut chat_cfg = store.load_config();
-        assert_eq!(chat_cfg.ui.theme, ThemePreset::Charm);
+        assert_eq!(chat_cfg.ui.theme, "charm");
 
         // 2. Another app (e.g. kerm-meet) persists a theme change to [ui] in the same config.toml.
-        UiPreferences::update_in_config(&paths, |ui| ui.theme = ThemePreset::Tokyo)?;
+        UiPreferences::update_in_config(&paths, |ui| ui.theme = "tokyo".to_owned())?;
 
         // 3. Chat saves a service-only sidebar setting from its earlier loaded UserConfig.
         chat_cfg.collapsed_sections = vec!["DRAFTS".to_owned()];
@@ -391,7 +397,7 @@ mod tests {
         // 4. Reloading config.toml must preserve both the external theme change and Chat's setting.
         let reloaded = store.load_config();
         std::fs::remove_dir_all(dir)?;
-        assert_eq!(reloaded.ui.theme, ThemePreset::Tokyo);
+        assert_eq!(reloaded.ui.theme, "tokyo");
         assert_eq!(reloaded.collapsed_sections, vec!["DRAFTS".to_owned()]);
         Ok(())
     }
@@ -412,16 +418,16 @@ mod tests {
         };
 
         // Meet persists theme = "tokyo".
-        UiPreferences::update_in_config(&paths, |ui| ui.theme = ThemePreset::Tokyo)?;
+        UiPreferences::update_in_config(&paths, |ui| ui.theme = "tokyo".to_owned())?;
 
         // Chat toggles mouse_capture = false via update_ui_preferences.
         let updated = store.update_ui_preferences(|ui| ui.mouse_capture = false)?;
-        assert_eq!(updated.theme, ThemePreset::Tokyo);
+        assert_eq!(updated.theme, "tokyo");
         assert!(!updated.mouse_capture);
 
         let reloaded = store.load_config();
         std::fs::remove_dir_all(dir)?;
-        assert_eq!(reloaded.ui.theme, ThemePreset::Tokyo);
+        assert_eq!(reloaded.ui.theme, "tokyo");
         assert!(!reloaded.ui.mouse_capture);
         Ok(())
     }

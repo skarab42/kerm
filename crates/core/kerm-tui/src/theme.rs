@@ -1,53 +1,26 @@
-//! Semantic UI theme definitions (`charm`, `tokyo`, `laurent`, `light`) and `NO_COLOR` support.
+//! Semantic UI theme definitions (`charm`, `tokyo`, `laurent`, `light`), custom `.toml`
+//! theme loading, and `NO_COLOR` support.
 //!
 //! Widgets must consume [`Theme`] tokens rather than hardcoding terminal colors.
 
-use clap::ValueEnum;
+mod custom;
+mod file;
+mod parser;
+mod preset;
+#[cfg(test)]
+mod tests;
+
 use ratatui::style::{Color, Modifier, Style};
-use serde::{Deserialize, Serialize};
 
-/// Built-in UI theme presets selectable via `--theme` or `/theme`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum ThemePreset {
-    /// Charmbracelet-inspired palette with soft lavender, cyan, mint, and coral accents.
-    #[default]
-    Charm,
-    /// Tokyo Night-inspired palette (indigo, cyan, peach, soft rose).
-    Tokyo,
-    /// Warm vintage palette (cream, beige, taupe, burgundy, olive).
-    Laurent,
-    /// High-contrast daylight palette tuned for light terminal backgrounds.
-    Light,
-}
-
-impl ThemePreset {
-    /// Canonical list of all built-in theme presets.
-    pub const ALL: &[Self] = &[Self::Charm, Self::Tokyo, Self::Laurent, Self::Light];
-
-    /// Parses a preset name case-insensitively (`charm`, `tokyo`, `laurent`, `light`).
-    #[must_use]
-    pub fn parse_name(raw: &str) -> Option<Self> {
-        crate::keymap::preset::parse_preset_name(Self::ALL, Self::as_str, raw)
-    }
-
-    /// Returns a comma-separated list of all built-in preset names.
-    #[must_use]
-    pub fn available_names() -> String {
-        crate::keymap::preset::join_preset_names(Self::ALL, Self::as_str)
-    }
-
-    /// Returns the canonical lowercase identifier for this preset.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Charm => "charm",
-            Self::Tokyo => "tokyo",
-            Self::Laurent => "laurent",
-            Self::Light => "light",
-        }
-    }
-}
+pub use self::{
+    custom::{ThemeEntry, ThemeRegistry},
+    file::{
+        ThemeCommandArg, ThemeEditTargetError, ThemeFileOutcome, create_and_open_theme_file,
+        create_theme_file, normalize_custom_theme_name, open_existing_theme_file,
+        parse_theme_command_arg, resolve_existing_theme_file, resolve_theme_edit_target,
+    },
+    preset::ThemePreset,
+};
 
 /// Semantic color tokens used across all `kerm` TUI widgets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -333,55 +306,5 @@ impl Theme {
         } else {
             Style::default().bg(self.selection_bg).fg(self.selection_fg)
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{Theme, ThemePreset};
-
-    #[test]
-    fn nick_color_is_deterministic_across_calls() {
-        let theme = Theme::from_preset(ThemePreset::Charm);
-        assert_eq!(theme.nick_color("alice"), theme.nick_color("alice"));
-    }
-
-    #[test]
-    fn all_presets_construct_distinct_accents_and_adaptive_text() {
-        let charm = Theme::from_preset(ThemePreset::Charm);
-        let tokyo = Theme::from_preset(ThemePreset::Tokyo);
-        let laurent = Theme::from_preset(ThemePreset::Laurent);
-        let light = Theme::from_preset(ThemePreset::Light);
-        assert_ne!(charm.accent, tokyo.accent);
-        assert_ne!(tokyo.accent, laurent.accent);
-        assert_ne!(laurent.accent, light.accent);
-        assert_ne!(charm.accent, light.accent);
-        for preset in ThemePreset::ALL {
-            let theme = Theme::from_preset(*preset);
-            assert_eq!(theme.text, ratatui::style::Color::Reset);
-            assert!(
-                !theme.nick_palette.contains(&theme.accent),
-                "preset {} nick_palette must not collide with primary accent",
-                preset.as_str()
-            );
-        }
-    }
-
-    #[test]
-    fn monochrome_theme_uses_reset_colors_and_reversed_selection() {
-        let mono = Theme::resolve(ThemePreset::Charm, true);
-        assert!(mono.monochrome);
-        assert_eq!(mono.accent, ratatui::style::Color::Reset);
-        assert_eq!(mono.selection_bg, ratatui::style::Color::Reset);
-        assert!(
-            mono.selection_style()
-                .add_modifier
-                .contains(ratatui::style::Modifier::REVERSED)
-        );
-        assert!(
-            mono.pill_style()
-                .add_modifier
-                .contains(ratatui::style::Modifier::REVERSED)
-        );
     }
 }

@@ -359,9 +359,9 @@ fn slash_commands_join_msg_me_theme_ws_clear_help_quit_and_escape()
     ));
 
     let effects = type_and_enter(&mut state, "/theme tokyo");
-    assert_eq!(state.theme_preset, ThemePreset::Tokyo);
+    assert_eq!(state.theme_name, "tokyo");
     assert!(effects.contains(&Effect::Session(SessionEffect::SaveTheme(
-        ThemePreset::Tokyo
+        "tokyo".to_owned()
     ))));
     assert!(
         effects
@@ -904,7 +904,7 @@ fn theme_picker_previews_live_reverts_on_cancel_and_persists_on_apply()
     use ratatui::layout::Rect;
 
     let (mut state, _gen_id, _dev_id, _dm_id) = seeded_chat_state()?;
-    assert_eq!(state.theme_preset, ThemePreset::Charm);
+    assert_eq!(state.theme_name, "charm");
 
     // /theme without args opens modal (and saves command history)
     let effects = type_and_enter(&mut state, "/theme");
@@ -920,7 +920,7 @@ fn theme_picker_previews_live_reverts_on_cancel_and_persists_on_apply()
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
     );
-    assert_eq!(state.theme_preset, ThemePreset::Tokyo);
+    assert_eq!(state.theme_name, "tokyo");
 
     // Esc reverts back to Charm without emitting SaveTheme
     let effects = reduce(
@@ -929,7 +929,7 @@ fn theme_picker_previews_live_reverts_on_cancel_and_persists_on_apply()
     );
     assert_eq!(effects, []);
     assert_eq!(state.overlay, Overlay::None);
-    assert_eq!(state.theme_preset, ThemePreset::Charm);
+    assert_eq!(state.theme_name, "charm");
 
     // Reopen, click directly on Laurent (row index 2), applies & persists
     type_and_enter(&mut state, "/theme");
@@ -948,13 +948,198 @@ fn theme_picker_previews_live_reverts_on_cancel_and_persists_on_apply()
         }),
     );
     assert_eq!(state.overlay, Overlay::None);
-    assert_eq!(state.theme_preset, ThemePreset::Laurent);
+    assert_eq!(state.theme_name, "laurent");
     assert_eq!(
         effects,
         vec![Effect::Session(SessionEffect::SaveTheme(
-            ThemePreset::Laurent
+            "laurent".to_owned()
         ))]
     );
+    Ok(())
+}
+
+#[test]
+fn custom_theme_new_and_builtin_edit_validation_work() -> Result<(), Box<dyn std::error::Error>> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let (mut state, _, _, _) = seeded_chat_state()?;
+
+    assert_eq!(state.theme_name, "charm");
+    for cmd in [
+        "/theme edit",
+        "/theme edit charm",
+        "/theme new",
+        "/theme new new",
+    ] {
+        let fx = type_and_enter(&mut state, cmd);
+        assert!(
+            !fx.iter().any(|e| matches!(
+                e,
+                Effect::Session(
+                    SessionEffect::CreateTheme { .. } | SessionEffect::EditTheme { .. }
+                )
+            )),
+            "expected no theme file effect for {cmd:?}"
+        );
+        assert_eq!(
+            state.banner.as_ref().map(|b| b.kind),
+            Some(BannerKind::Error)
+        );
+    }
+
+    assert!(
+        type_and_enter(&mut state, "/theme new gruvbox").contains(&Effect::Session(
+            SessionEffect::CreateTheme {
+                name: "gruvbox".to_owned(),
+                source: kerm_tui::Theme::from_preset(ThemePreset::Charm),
+            }
+        ))
+    );
+    Ok(())
+}
+
+#[test]
+fn custom_theme_commands_reload_and_edit_work() -> Result<(), Box<dyn std::error::Error>> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let dir = std::env::temp_dir().join(format!("kerm-chat-theme-cmd-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(dir.join("nord.toml"), "accent = \"#88c0d0\"\n")?;
+
+    let (mut state, _, _, _) = seeded_chat_state()?;
+    let reg = kerm_tui::ThemeRegistry::load_from_dir(&dir);
+    let reload_fx = type_and_enter(&mut state, "/theme reload");
+    assert!(reload_fx.contains(&Effect::Session(SessionEffect::ReloadThemes)));
+    let _ = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::ThemesReloaded(reg)),
+    );
+    assert_eq!(state.theme_registry.custom_count(), 1);
+
+    let sw_fx = type_and_enter(&mut state, "/theme NORD");
+    assert_eq!(state.theme_name, "nord");
+    assert_eq!(
+        state.theme.accent,
+        ratatui::style::Color::Rgb(0x88, 0xc0, 0xd0)
+    );
+    assert!(sw_fx.contains(&Effect::Session(SessionEffect::SaveTheme(
+        "nord".to_owned()
+    ))));
+
+    let edit = |n: &str| Effect::Session(SessionEffect::EditTheme { name: n.to_owned() });
+    assert!(type_and_enter(&mut state, "/theme edit").contains(&edit("nord")));
+    assert!(type_and_enter(&mut state, "/theme edit gruvbox").contains(&edit("gruvbox")));
+
+    for (outcome, expected) in [
+        (
+            kerm_tui::ThemeFileOutcome::AlreadyExists("nord".to_owned()),
+            BannerKind::Error,
+        ),
+        (
+            kerm_tui::ThemeFileOutcome::NotFound("ghost".to_owned()),
+            BannerKind::Error,
+        ),
+    ] {
+        let fx = reduce(
+            &mut state,
+            Action::Workspace(WorkspaceAction::ThemeFileResult(outcome)),
+        );
+        assert_eq!(fx, Vec::new());
+        assert_eq!(state.banner.as_ref().map(|b| b.kind), Some(expected));
+    }
+
+    std::fs::remove_dir_all(&dir)?;
+    Ok(())
+}
+
+#[test]
+fn theme_new_created_outcome_registers_activates_and_persists()
+-> Result<(), Box<dyn std::error::Error>> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let dir = std::env::temp_dir().join(format!("kerm-chat-theme-new-test-{}", std::process::id()));
+    if dir.exists() {
+        std::fs::remove_dir_all(&dir)?;
+    }
+    let (mut state, _, _, _) = seeded_chat_state()?;
+    state.apply_theme_name("tokyo");
+
+    let gruvbox_path = kerm_tui::create_theme_file(
+        &dir,
+        "gruvbox",
+        state.theme_registry.active_source_theme(&state.theme_name),
+    )?;
+    let reloaded = kerm_tui::ThemeRegistry::load_from_dir(&dir);
+    let fx = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::ThemeFileResult(
+            kerm_tui::ThemeFileOutcome::Created {
+                name: "gruvbox".to_owned(),
+                path: gruvbox_path,
+                registry: reloaded,
+            },
+        )),
+    );
+    assert_eq!(state.theme_name, "gruvbox");
+    assert!(state.theme_registry.find("gruvbox").is_some());
+    assert_eq!(
+        state.theme.accent,
+        kerm_tui::Theme::from_preset(ThemePreset::Tokyo).accent
+    );
+    assert_eq!(
+        fx,
+        vec![Effect::Session(SessionEffect::SaveTheme(
+            "gruvbox".to_owned()
+        ))]
+    );
+    assert_eq!(
+        state.banner.as_ref().map(|b| b.kind),
+        Some(BannerKind::Info)
+    );
+
+    std::fs::remove_dir_all(&dir)?;
+    Ok(())
+}
+
+#[test]
+fn custom_theme_scrolled_picker_click_applies_entry() -> Result<(), Box<dyn std::error::Error>> {
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    use ratatui::layout::Rect;
+
+    let dir =
+        std::env::temp_dir().join(format!("kerm-chat-theme-click-test-{}", std::process::id()));
+    if dir.exists() {
+        std::fs::remove_dir_all(&dir)?;
+    }
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(dir.join("nord.toml"), "accent = \"#88c0d0\"\n")?;
+    std::fs::write(dir.join("solar.toml"), "accent = \"#b58900\"\n")?;
+
+    let (mut state, _, _, _) = seeded_chat_state()?;
+    state.reload_themes(kerm_tui::ThemeRegistry::load_from_dir(&dir));
+    type_and_enter(&mut state, "/theme");
+    state.layout.set(crate::state::LayoutRegions {
+        overlay_modal: Rect::new(10, 4, 56, 10),
+        overlay_list: Rect::new(12, 6, 52, 4),
+        overlay_list_offset: 4,
+        ..crate::state::LayoutRegions::default()
+    });
+    let effects = reduce(
+        &mut state,
+        Action::Mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 15,
+            row: 7,
+            modifiers: KeyModifiers::NONE,
+        }),
+    );
+    assert_eq!(state.overlay, Overlay::None);
+    assert_eq!(state.theme_name, "solar");
+    assert_eq!(
+        effects,
+        vec![Effect::Session(SessionEffect::SaveTheme(
+            "solar".to_owned()
+        ))]
+    );
+
+    std::fs::remove_dir_all(&dir)?;
     Ok(())
 }
 
@@ -4248,11 +4433,13 @@ fn mouse_command_toggles_sets_autocompletes_and_rejects_invalid_args()
         Some(BannerKind::Error)
     );
 
+    let themes = kerm_tui::ThemeRegistry::builtin();
     let ctx = crate::command::CompletionContext {
         channels: &[],
         dm_users: &[],
         categories: &[],
         workspaces: &[],
+        themes: &themes,
     };
     let completions = crate::command::complete_slash("/mouse ", &ctx);
     let labels: Vec<&str> = completions.iter().map(|c| c.label.as_str()).collect();

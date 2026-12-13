@@ -1,8 +1,8 @@
 //! Single-source-of-truth slash command registry and fuzzy autocomplete for `kerm-meet`.
 
 use kerm_tui::{
-    CommandDef, SlashCompletion, complete_from_list, complete_keymap_arg, complete_theme_arg,
-    dispatch_slash_completion,
+    CommandDef, SlashCompletion, ThemeRegistry, complete_from_list, complete_keymap_arg,
+    complete_theme_arg, dispatch_slash_completion,
 };
 
 /// Canonical registry of all `kerm-meet` slash commands in display order.
@@ -45,7 +45,7 @@ pub(crate) const COMMAND_SPECS: &[CommandDef] = &[
     CommandDef {
         name: "theme",
         aliases: &[],
-        usage: "/theme [name]",
+        usage: "/theme [name|new|edit|reload]",
         takes_arg: true,
         description_key: "help.cmd_theme",
     },
@@ -90,13 +90,13 @@ pub(crate) fn command_usage(canonical: &str) -> &'static str {
 
 /// Computes fuzzy inline autocomplete suggestions for a single-line `/...` composer buffer.
 #[must_use]
-pub(crate) fn complete_slash(input: &str) -> Vec<SlashCompletion> {
+pub(crate) fn complete_slash(input: &str, themes: &ThemeRegistry) -> Vec<SlashCompletion> {
     dispatch_slash_completion(input, COMMAND_SPECS, |cmd, arg| {
         if arg.contains(char::is_whitespace) {
             return Vec::new();
         }
         match cmd {
-            "/theme" => complete_theme_arg(arg),
+            "/theme" => complete_theme_arg(arg, themes),
             "/keymap" => complete_keymap_arg(arg),
             "/cam" => {
                 complete_from_list(["on", "off"].into_iter(), arg, "", |v| format!("/cam {v}"))
@@ -156,7 +156,7 @@ mod tests {
                 );
             }
 
-            let completions = complete_slash(&slash);
+            let completions = complete_slash(&slash, &kerm_tui::ThemeRegistry::builtin());
             assert!(
                 completions.iter().any(|item| item.label == slash),
                 "command {slash} missing from autocomplete"

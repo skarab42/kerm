@@ -4,8 +4,7 @@ use std::collections::VecDeque;
 
 use kerm_meet_rt::RoomMessage;
 use kerm_tui::{
-    Theme, ThemePreset, format_hhmm, format_multiline_text, sanitize_terminal_text,
-    wrap_styled_spans,
+    Theme, format_hhmm, format_multiline_text, sanitize_terminal_text, wrap_styled_spans,
 };
 use ratatui::{
     style::{Modifier, Style},
@@ -27,8 +26,7 @@ struct TranscriptCacheKey {
     messages_revision: u64,
     first_message_seq: u64,
     message_count: usize,
-    theme_preset: ThemePreset,
-    monochrome: bool,
+    theme: Theme,
     width: u16,
 }
 
@@ -46,7 +44,6 @@ pub(crate) struct TranscriptViewRequest<'a> {
     pub(crate) messages: &'a VecDeque<RoomMessage>,
     pub(crate) messages_revision: u64,
     pub(crate) first_message_seq: u64,
-    pub(crate) theme_preset: ThemePreset,
     pub(crate) theme: &'a Theme,
     pub(crate) width: u16,
     pub(crate) height: u16,
@@ -139,8 +136,7 @@ impl ChatTranscriptCache {
             messages_revision: req.messages_revision,
             first_message_seq: req.first_message_seq,
             message_count: req.messages.len(),
-            theme_preset: req.theme_preset,
-            monochrome: req.theme.monochrome,
+            theme: *req.theme,
             width: req.width,
         };
         if self.key == Some(next_key) {

@@ -7,7 +7,7 @@ use kerm_chat_api::{
     models::user::{CustomStatus, PresenceState},
 };
 use kerm_chat_rt::WorkspaceSubscription;
-use kerm_tui::{KeymapPreset, ThemePreset};
+use kerm_tui::{KeymapPreset, Theme};
 use uuid::Uuid;
 
 pub(crate) use self::params::{
@@ -55,7 +55,15 @@ pub(crate) enum SessionEffect {
         request_id: u64,
     },
     SaveWorkspacePreference(Subdomain),
-    SaveTheme(ThemePreset),
+    SaveTheme(String),
+    CreateTheme {
+        name: String,
+        source: Theme,
+    },
+    EditTheme {
+        name: String,
+    },
+    ReloadThemes,
     SaveKeymap(KeymapPreset),
     EditKeymap,
     ReloadKeymap,

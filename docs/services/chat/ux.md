@@ -14,8 +14,19 @@
     - `tokyo`: Tokyo Night-inspired palette (indigo, ice cyan, sage, rose).
     - `laurent`: Warm vintage palette (warm cream/beige/taupe + burgundy and olive).
     - `light`: High-contrast daylight palette tuned for light terminal backgrounds.
-  - **`NO_COLOR` support:** Honors a non-empty `NO_COLOR` environment variable (`https://no-color.org/`) with a monochrome theme (`Color::Reset` + `REVERSED`/`BOLD`/`DIM` modifiers).
-  - Custom `.toml` user theme files planned in M4.
+  - **`NO_COLOR` support:** Honors a non-empty `NO_COLOR` environment variable (`https://no-color.org/`) with a monochrome theme (`Color::Reset` + `REVERSED`/`BOLD`/`DIM` modifiers). `NO_COLOR` always takes precedence over both built-in and custom themes.
+  - **Custom `.toml` user themes (`<config_dir>/kerm/themes/<name>.toml`):**
+    - Any `.toml` file placed in `<config_dir>/kerm/themes/` is registered by its lowercase filename stem (cannot shadow built-in presets or reserved subcommands `new`/`edit`/`reload`; unreadable or invalid files are logged and skipped).
+    - Custom `.toml` themes are self-contained and define the 17 color tokens (`accent`, `accent_secondary`, `badge_fg`, `border_active`, `border_inactive`, `divider`, `text`, `text_muted`, `selection_bg`, `selection_fg`, `badge_unread`, `badge_mention`, `status_online`, `status_away`, `status_dnd`, `status_offline`, `error`) plus `nick_palette` (array of colors cycled across 6 author slots). Any omitted token falls back to the internal default with a warning logged.
+    - Color values accept `#RRGGBB`, `#RRGGBBAA` (2-digit alpha suffix ignored), `#RGB`, named ANSI colors (`"cyan"`, `"light-magenta"`), 256-color indices (`"0"`–`"255"`), or `"reset"`.
+    - Run `/theme new <name>` to create a self-contained `.toml` file cloned from the currently active theme (all 18 tokens written uncommented), immediately register & activate it, and open it in your OS editor; `/theme edit [name]` to reopen an existing custom theme (or the active custom theme when `[name]` is omitted); and `/theme reload` to apply edits live:
+
+      ```toml
+      accent = "#cba6f7"
+      border_active = "141"
+      text = "reset"
+      nick_palette = ["#f38ba8", "#a6e3a1", "#89b4fa", "#f9e2af"]
+      ```
 
 ---
 
@@ -72,7 +83,7 @@ Typed directly in the bottom composer:
 | `/attach <path\|clipboard>` | Alias `/upload`. Queue a local file or OS clipboard PNG image on the composer (drag & drop onto the terminal also attaches automatically). |
 | `/ws [name]` | Open the workspace picker or switch directly to workspace `<name>`. The current workspace stays active while the target loads or refuses access. If the target fails to load, its name appears in the banner. Only a successful switch saves the new workspace to `config.toml`. |
 | `/status [online\|away\|dnd\|offline\|:emoji: text\|custom text\|clear]` | Open the interactive status picker (with `[x]` to clear custom status), set presence, or set/clear a custom emoji + text status. |
-| `/theme [charm\|tokyo\|laurent\|light]` | Open the live-preview theme picker (revert on `Esc`) or switch theme directly (persisted to `config.toml`). |
+| `/theme [name\|new <name>\|edit [name]\|reload]` | Open the live-preview scrollable theme picker (built-in + custom themes, revert on `Esc`), switch directly to `<name>` (persisted to `config.toml`), create & activate a self-contained custom `.toml` cloned from the active theme in your OS editor (`new <name>`), reopen an existing custom theme (`edit [name]`), or reload custom themes live (`reload`). |
 | `/keymap [default\|vim\|vscode\|edit\|reload]` | Open the interactive preset picker (`Enter` applies & saves to `config.toml`, `Esc` cancels), switch presets directly, create/open `keymap.toml` in your OS editor (`edit`), or reload `keymap.toml` live (`reload`). |
 | `/mouse [on\|off]` | Toggle or set terminal mouse capture (persisted as `[ui] mouse` in `config.toml`) to allow free native terminal text selection. |
 | `/notify [off\|mentions\|all\|test]` | Open the interactive notification settings modal (radio mode + checkboxes + backend diagnostics + `t` to test), set trigger mode directly, or send a test notification. |
@@ -113,7 +124,7 @@ All keyboard presets (`default`, `vim`, `vscode`), `keymap.toml` customization, 
 - **Optional CLI flags (`clap`):**
   - *Override & persist into `config.toml`:*
     - `--workspace <subdomain>`: Pre-select initial workspace.
-    - `--theme <charm|tokyo|laurent|light>`: Select built-in UI theme (default `charm`).
+    - `--theme <name>`: Select a built-in (`charm`, `tokyo`, `laurent`, `light`) or custom `.toml` theme from `<config_dir>/kerm/themes/` (default `charm`).
     - `--keymap <default|vim|vscode>`: Select built-in keybinding preset (default `default`).
     - `--lang <en|fr>`: Override auto-detected OS UI language (defaults to OS locale via `sys-locale`, fallback `en`).
   - *Session-only (not persisted):*

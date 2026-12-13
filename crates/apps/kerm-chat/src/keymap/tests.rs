@@ -449,23 +449,24 @@ fn common_global_multi_key_chord_dispatches_once_in_theme_picker_and_search() {
 
     // ThemePicker: pressing `g` once stays pending and does not move; second key completes.
     state.open_overlay(Overlay::ThemePicker(kerm_tui::ThemePickerState::open(
-        ThemePreset::default(),
+        "charm",
+        &state.theme_registry,
     )));
     let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('g'))));
     assert_eq!(state.keymap.pending_prefix().as_deref(), Some("g"));
-    assert!(matches!(state.overlay, Overlay::ThemePicker(p) if p.selected == 0));
+    assert!(matches!(&state.overlay, Overlay::ThemePicker(p) if p.selected == 0));
 
     let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('g'))));
     assert_eq!(state.keymap.pending_prefix(), None);
-    assert!(matches!(state.overlay, Overlay::ThemePicker(p) if p.selected == 1));
+    assert!(matches!(&state.overlay, Overlay::ThemePicker(p) if p.selected == 1));
 
     let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('g'))));
     assert_eq!(state.keymap.pending_prefix().as_deref(), Some("g"));
-    assert!(matches!(state.overlay, Overlay::ThemePicker(p) if p.selected == 1));
+    assert!(matches!(&state.overlay, Overlay::ThemePicker(p) if p.selected == 1));
 
     let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('n'))));
     assert_eq!(state.keymap.pending_prefix(), None);
-    assert!(matches!(state.overlay, Overlay::ThemePicker(p) if p.selected == 2));
+    assert!(matches!(&state.overlay, Overlay::ThemePicker(p) if p.selected == 2));
 
     // Search modal: `g` stays pending without typing into input; `n` switches tab.
     state.dismiss_overlay();
@@ -554,15 +555,14 @@ fn custom_common_global_dismiss_closes_all_overlays_and_reverts_theme_preview() 
     }
 
     // ThemePicker: move to preview a different theme, then Ctrl+G closes & reverts preview.
-    let original_theme = state.theme_preset;
-    state.open_overlay(Overlay::ThemePicker(kerm_tui::ThemePickerState::open(
-        original_theme,
-    )));
+    let original_theme = state.theme_name.clone();
+    let picker = kerm_tui::ThemePickerState::open(&original_theme, &state.theme_registry);
+    state.open_overlay(Overlay::ThemePicker(picker));
     let _ = reduce(&mut state, Action::Key(key(KeyCode::Down)));
-    assert_ne!(state.theme_preset, original_theme);
+    assert_ne!(state.theme_name, original_theme);
     let _ = reduce(&mut state, Action::Key(ctrl('g')));
     assert_eq!(state.overlay, Overlay::None);
-    assert_eq!(state.theme_preset, original_theme);
+    assert_eq!(state.theme_name, original_theme);
 }
 
 #[test]

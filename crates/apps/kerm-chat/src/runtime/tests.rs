@@ -1160,6 +1160,7 @@ fn restart_excludes_message_bearing_commands_from_existing_history_file()
     let (mut state, _ctx, _rx) = super::init_runtime_session(
         ConfigStore::in_test_directory(dir.clone()),
         UserConfig::default(),
+        kerm_tui::ThemeRegistry::builtin(),
         None,
     );
     std::fs::remove_dir_all(&dir)?;

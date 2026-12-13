@@ -121,7 +121,10 @@ fn help_and_quick_switcher_modals_render_cleanly_on_80x24() -> Result<(), Box<dy
     assert!(sw_out.contains("Quick Switcher"));
     assert!(sw_out.contains("General"));
 
-    state.overlay = Overlay::ThemePicker(crate::state::ThemePickerState::open(ThemePreset::Charm));
+    state.overlay = Overlay::ThemePicker(crate::state::ThemePickerState::open(
+        "charm",
+        &state.theme_registry,
+    ));
     let theme_out = render_to_string(&state, 80, 24)?;
     assert!(theme_out.contains("charm"));
     assert!(theme_out.contains("tokyo"));
@@ -425,7 +428,10 @@ fn sidebar_inserts_spacer_between_sections_and_supports_light_theme_picker()
             .any(|row| matches!(row, crate::state::SidebarRow::Spacer))
     );
 
-    state.overlay = Overlay::ThemePicker(crate::state::ThemePickerState::open(ThemePreset::Light));
+    state.overlay = Overlay::ThemePicker(crate::state::ThemePickerState::open(
+        "light",
+        &state.theme_registry,
+    ));
     let out = render_to_string(&state, 80, 24)?;
     assert!(out.contains("light"));
     Ok(())
@@ -914,7 +920,7 @@ fn narrow_thread_focus_skips_hidden_panes_and_theme_invalidates_thread_cache()
 
     // Theme change must bump thread.stream.posts_revision.
     let rev_before = state.thread.as_ref().map_or(0, |t| t.stream.posts_revision);
-    state.apply_theme(ThemePreset::Light);
+    state.apply_theme_name("light");
     let rev_after = state.thread.as_ref().map_or(0, |t| t.stream.posts_revision);
     assert!(rev_after > rev_before);
     Ok(())

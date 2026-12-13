@@ -59,24 +59,28 @@ enum LoopEvent {
 pub(crate) async fn run(
     store: ConfigStore,
     config: MeetConfig,
+    theme_registry: kerm_tui::ThemeRegistry,
     initial_room: Option<String>,
 ) -> Result<()> {
     let mut session = TerminalSession::enter_with_mouse(config.ui.mouse_capture)?;
-    run_loop(&mut session, store, config, initial_room).await
+    run_loop(&mut session, store, config, theme_registry, initial_room).await
 }
 
 async fn init_runtime_session(
     store: ConfigStore,
     config: MeetConfig,
+    theme_registry: kerm_tui::ThemeRegistry,
     initial_room: Option<String>,
 ) -> (AppState, RuntimeContext, mpsc::Receiver<Action>) {
     let (tx, rx) = mpsc::channel::<Action>(ACTION_CHANNEL_CAPACITY);
     let notify_caps = NotifyCapabilities::from_env();
     let mut state = AppState::new(
-        config.ui.theme,
+        kerm_tui::ThemePreset::default(),
         config.nick.clone(),
         config.recent_rooms.clone(),
     );
+    state.theme_registry = theme_registry;
+    state.apply_theme_name(&config.ui.theme);
     state.keymap_file = KeymapFile::load(&store.keymap_path());
     state.apply_keymap(config.ui.keymap);
     state.notify_caps = notify_caps;
@@ -107,9 +111,11 @@ async fn run_loop(
     session: &mut TerminalSession,
     store: ConfigStore,
     config: MeetConfig,
+    theme_registry: kerm_tui::ThemeRegistry,
     initial_room: Option<String>,
 ) -> Result<()> {
-    let (mut state, mut ctx, mut rx) = init_runtime_session(store, config, initial_room).await;
+    let (mut state, mut ctx, mut rx) =
+        init_runtime_session(store, config, theme_registry, initial_room).await;
     let mut events = UiEventStream::Terminal(EventStream::new());
     let mut tick = UiTickTimer::new();
     let mut hd_video = HdVideoRenderer::default();
