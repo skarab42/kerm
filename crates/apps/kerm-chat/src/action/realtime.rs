@@ -1,9 +1,9 @@
 //! Pusher v7 real-time event handling and post-disconnect resynchronization.
 
-use kerm_chat_api::{PostPageCursor, Subdomain};
+use kerm_chat_api::{PostPageCursor, Subdomain, models::post::Post};
 use kerm_chat_rt::{ConnectionState, EventScope, RealtimeEvent};
 use serde_json::Value;
-use tracing::warn;
+use tracing::{debug, warn};
 use uuid::Uuid;
 
 use super::{Effect, PostLoadParams, QueryEffect, SessionEffect, ThreadLoadParams};
@@ -26,9 +26,12 @@ pub(super) fn handle_realtime(
             state.record_typing(channel_id, user_id);
             Vec::new()
         }
-        RealtimeEvent::Domain { scope, data, .. } => {
-            handle_realtime_scope(state, scope, data.as_ref())
-        }
+        RealtimeEvent::Domain {
+            scope,
+            event_name,
+            data,
+            ..
+        } => handle_realtime_scope(state, scope, &event_name, data.as_ref()),
         RealtimeEvent::Lagged { dropped } => {
             warn!(
                 dropped,
@@ -183,6 +186,7 @@ fn push_open_thread_refresh(
 fn handle_realtime_scope(
     state: &mut AppState,
     scope: EventScope,
+    event_name: &str,
     data: Option<&Value>,
 ) -> Vec<Effect> {
     let Some(server) = state.active_server() else {
@@ -199,6 +203,9 @@ fn handle_realtime_scope(
                 subdomain: subdomain.clone(),
                 team_id,
             })];
+            if let Some(payload) = data {
+                apply_realtime_post_mutation(state, event_name, payload);
+            }
             let event_channel = data.and_then(extract_event_channel_id);
             if let Some(channel_id) = state.active_channel_id
                 && event_channel.is_none_or(|id| id == channel_id)
@@ -220,27 +227,67 @@ fn handle_realtime_scope(
     }
 }
 
-fn extract_event_channel_id(data: &Value) -> Option<Uuid> {
-    if let Some(id) = data
-        .get("channel_id")
-        .and_then(Value::as_str)
-        .and_then(|s| Uuid::parse_str(s).ok())
-    {
-        return Some(id);
+fn apply_realtime_post_mutation(state: &mut AppState, event_name: &str, data: &Value) {
+    match event_name {
+        "post_edited" => {
+            if let Some(post) = extract_event_post(data) {
+                state.apply_realtime_post_edit(&post);
+            }
+        }
+        "post_deleted" => {
+            if let Some((channel_id, post_id)) = extract_deleted_post_target(data)
+                && state.active_channel_id == Some(channel_id)
+            {
+                state.remove_post_by_id(post_id);
+            }
+        }
+        _ => {}
     }
+}
+
+fn parse_uuid_field(obj: &Value, key: &str) -> Option<Uuid> {
+    let raw = obj.get(key).and_then(Value::as_str)?;
+    Uuid::parse_str(raw)
+        .inspect_err(|err| debug!(key, error = %err, "ignoring invalid realtime UUID field"))
+        .ok()
+}
+
+fn parse_post_json(data: &Value) -> Option<Value> {
     let post = data.get("post")?;
-    if let Some(id) = post
-        .get("channel_id")
-        .and_then(Value::as_str)
-        .and_then(|s| Uuid::parse_str(s).ok())
-    {
+    match post {
+        Value::Object(_) => Some(post.clone()),
+        Value::String(raw) => serde_json::from_str::<Value>(raw)
+            .inspect_err(|err| debug!(error = %err, "ignoring malformed realtime post string"))
+            .ok(),
+        _ => None,
+    }
+}
+
+fn extract_event_post(data: &Value) -> Option<Post> {
+    let post_value = parse_post_json(data)?;
+    serde_json::from_value::<Post>(post_value)
+        .inspect_err(|err| debug!(error = %err, "ignoring non-post realtime payload"))
+        .ok()
+}
+
+fn extract_deleted_post_target(data: &Value) -> Option<(Uuid, Uuid)> {
+    let post_value = parse_post_json(data);
+    let channel_id = parse_uuid_field(data, "channel_id").or_else(|| {
+        post_value
+            .as_ref()
+            .and_then(|v| parse_uuid_field(v, "channel_id"))
+    })?;
+    let post_id = post_value
+        .as_ref()
+        .and_then(|v| parse_uuid_field(v, "id"))
+        .or_else(|| parse_uuid_field(data, "post_id"))?;
+    Some((channel_id, post_id))
+}
+
+fn extract_event_channel_id(data: &Value) -> Option<Uuid> {
+    if let Some(id) = parse_uuid_field(data, "channel_id") {
         return Some(id);
     }
-    post.as_str()
-        .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
-        .and_then(|val| {
-            val.get("channel_id")
-                .and_then(Value::as_str)
-                .and_then(|s| Uuid::parse_str(s).ok())
-        })
+    let post = parse_post_json(data)?;
+    parse_uuid_field(&post, "channel_id")
 }

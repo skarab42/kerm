@@ -3,7 +3,7 @@
 use kerm_chat_api::models::post::{Post, Reaction};
 use uuid::Uuid;
 
-use super::{AppState, MessageRenderCache, MessageStreamState};
+use super::{AppState, MessageRenderCache, MessageStreamState, posts::is_deleted_post};
 
 impl AppState {
     /// Returns the active channel or open thread [`MessageStreamState`].
@@ -92,23 +92,74 @@ impl AppState {
         self.stream.latest_own_post(me_id)
     }
 
+    /// Updates an already-loaded post in-place in the active channel and/or open thread
+    /// without injecting out-of-window posts or shifting viewport scroll positions.
+    pub(crate) fn apply_realtime_post_edit(&mut self, post: &Post) {
+        if self.active_channel_id != Some(post.channel_id) {
+            return;
+        }
+        if is_deleted_post(post) {
+            self.remove_post_by_id(post.id);
+            return;
+        }
+        if let Some(existing) = self.stream.posts.iter_mut().find(|p| p.id == post.id) {
+            merge_edited_post(existing, post.clone());
+            self.stream.bump_revision();
+        }
+        if let Some(thread) = self.thread.as_deref_mut()
+            && thread.channel_id == post.channel_id
+            && let Some(existing) = thread.stream.posts.iter_mut().find(|p| p.id == post.id)
+        {
+            merge_edited_post(existing, post.clone());
+            thread.stream.bump_revision();
+        }
+    }
+
     /// Removes `post_id` from the active channel and open thread, clearing dangling selection/edit.
     pub(crate) fn remove_post_by_id(&mut self, post_id: Uuid) {
         let removed_channel = self.stream.remove_post(post_id);
+        if removed_channel {
+            self.sync_channel_post_cursors(post_id);
+        }
         if let Some(editing) = self.editing_post
             && editing.post_id == post_id
         {
             self.exit_edit_mode(editing.in_thread);
         }
-        if let Some(thread) = self.thread.as_deref_mut() {
-            if thread.root_post_id == post_id {
-                self.close_thread();
-            } else if thread.stream.remove_post(post_id) {
-                self.sync_open_thread_reply_count();
-            }
-        }
+        self.remove_open_thread_post(post_id);
         if !removed_channel {
             self.stream.bump_revision();
+        }
+    }
+
+    fn sync_channel_post_cursors(&mut self, removed_id: Uuid) {
+        if self.oldest_post_id == Some(removed_id) {
+            self.oldest_post_id = self.stream.posts.first().map(|p| p.id);
+        }
+        if self.newest_post_id == Some(removed_id) {
+            self.newest_post_id = self.stream.posts.last().map(|p| p.id);
+        }
+    }
+
+    fn remove_open_thread_post(&mut self, post_id: Uuid) {
+        let Some(thread) = self.thread.as_deref_mut() else {
+            return;
+        };
+        if thread.root_post_id == post_id {
+            self.close_thread();
+            return;
+        }
+        if thread.stream.remove_post(post_id) {
+            if thread.oldest_reply_id == Some(post_id) {
+                let root_id = thread.root_post_id;
+                thread.oldest_reply_id = thread
+                    .stream
+                    .posts
+                    .iter()
+                    .find(|p| p.id != root_id)
+                    .map(|p| p.id);
+            }
+            self.sync_open_thread_reply_count();
         }
     }
 
@@ -229,4 +280,30 @@ pub(super) fn compute_center_scroll_for_selection(
     let pad = view_h.saturating_sub(span_h) / 2;
     let new_top = span.start_line.saturating_sub(pad).min(max_scroll);
     Some(max_scroll.saturating_sub(new_top))
+}
+
+fn merge_edited_post(existing: &mut Post, mut incoming: Post) {
+    if incoming.reply_count == 0 {
+        incoming.reply_count = existing.reply_count;
+    }
+    if incoming.last_reply_at.is_none() {
+        incoming.last_reply_at = existing.last_reply_at;
+    }
+    preserve_missing_metadata(existing, &mut incoming);
+    *existing = incoming;
+}
+
+fn preserve_missing_metadata(existing: &mut Post, incoming: &mut Post) {
+    match (&mut incoming.metadata, &mut existing.metadata) {
+        (None, Some(_)) => incoming.metadata = existing.metadata.take(),
+        (Some(in_meta), Some(ex_meta)) => {
+            if in_meta.reactions.is_empty() && !ex_meta.reactions.is_empty() {
+                in_meta.reactions = std::mem::take(&mut ex_meta.reactions);
+            }
+            if in_meta.files.is_empty() && !ex_meta.files.is_empty() {
+                in_meta.files = std::mem::take(&mut ex_meta.files);
+            }
+        }
+        _ => {}
+    }
 }
