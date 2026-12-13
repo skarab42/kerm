@@ -45,7 +45,7 @@ pub(crate) const COMMAND_SPECS: &[CommandDef] = &[
     CommandDef {
         name: "theme",
         aliases: &[],
-        usage: "/theme [name|edit|reload]",
+        usage: "/theme [name|new|edit|reload]",
         takes_arg: true,
         description_key: "help.cmd_theme",
     },

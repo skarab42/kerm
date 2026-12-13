@@ -20,7 +20,7 @@ use kerm_meet_media::{
     AudioDevices, CameraDeviceInfo, VoiceCommand, VoiceEvent, VoiceSessionConfig,
 };
 use kerm_meet_rt::{DisplayName, MeetCommand, MeetEvent, RoomName};
-use kerm_tui::{CompletionVisibility, KeymapFile, KeymapPreset, ThemePreset};
+use kerm_tui::{CompletionVisibility, KeymapFile, KeymapPreset, Theme, ThemeFileOutcome};
 use rust_i18n::t;
 
 pub(crate) use self::notify::sync_window_title;
@@ -64,8 +64,8 @@ pub(crate) enum Action {
     KeymapEditResult(Result<PathBuf, String>),
     /// Reloaded custom `.toml` themes registry from disk.
     ThemesReloaded(kerm_tui::ThemeRegistry),
-    /// Result of creating/opening a custom theme `.toml` in the OS default editor.
-    ThemeEditResult(Result<PathBuf, String>),
+    /// Result of creating or opening a custom theme `.toml` in the OS default editor.
+    ThemeFileResult(ThemeFileOutcome),
 }
 
 /// Declarative side effects executed by `runtime.rs` outside the pure reducer.
@@ -105,8 +105,10 @@ pub(crate) enum Effect {
     SaveCameraDevice(Option<String>),
     /// Persist a newly chosen theme name to shared `config.toml`.
     SaveTheme(String),
-    /// Ensure `<themes_dir>/<name>.toml` exists and open it in the OS default editor.
-    EditTheme { name: String, base: ThemePreset },
+    /// Create a brand-new `<themes_dir>/<name>.toml` file cloned from `source` and open it in the OS editor.
+    CreateTheme { name: String, source: Theme },
+    /// Open an existing `<themes_dir>/<name>.toml` file in the OS editor.
+    EditTheme { name: String },
     /// Reload custom `.toml` themes from `<themes_dir>`.
     ReloadThemes,
     /// Persist a newly chosen keymap preset to shared `config.toml`.
@@ -188,8 +190,29 @@ fn reduce_config_action(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.set_info_banner(t!("theme.reloaded", count = count).into_owned());
             Vec::new()
         }
-        Action::ThemeEditResult(result) => {
-            composer::apply_file_edit_result(state, result, "theme.opened", "theme.open_failed")
+        Action::ThemeFileResult(mut outcome) => {
+            let activated = if let ThemeFileOutcome::Created { name, registry, .. } = &mut outcome {
+                state.theme_registry = std::mem::take(registry);
+                state.apply_theme_name(name);
+                Some(state.theme_name.clone())
+            } else {
+                None
+            };
+            let (kind, suffix, val) = outcome.into_banner_parts();
+            let key = format!("theme.{suffix}");
+            let msg = t!(
+                &key,
+                path = val.as_str(),
+                name = val.as_str(),
+                detail = val.as_str()
+            )
+            .into_owned();
+            if kind == kerm_tui::BannerKind::Info {
+                state.set_info_banner(msg);
+            } else {
+                state.set_error_banner(msg);
+            }
+            activated.map_or_else(Vec::new, |name| vec![Effect::SaveTheme(name)])
         }
         _ => Vec::new(),
     }

@@ -87,27 +87,18 @@ fn dispatch_config_effect(ctx: &mut RuntimeContext, effect: Effect) {
                 ui.theme.clone_from(&name);
             });
         }
-        Effect::EditTheme { name, base } => {
-            spawn_config_task(
-                &ctx.store,
-                ctx.tx.clone(),
-                ConfigTaskKind::EditTheme { name, base },
-            );
+        Effect::CreateTheme { name, source } => {
+            spawn_config(ctx, ConfigTaskKind::CreateTheme { name, source });
         }
-        Effect::ReloadThemes => {
-            spawn_config_task(&ctx.store, ctx.tx.clone(), ConfigTaskKind::ReloadThemes);
-        }
+        Effect::EditTheme { name } => spawn_config(ctx, ConfigTaskKind::EditTheme { name }),
+        Effect::ReloadThemes => spawn_config(ctx, ConfigTaskKind::ReloadThemes),
         Effect::SaveKeymap(preset) => {
             persist_ui_preference(&ctx.store, &mut ctx.config, "keymap", |ui| {
                 ui.keymap = preset;
             });
         }
-        Effect::EditKeymap => {
-            spawn_config_task(&ctx.store, ctx.tx.clone(), ConfigTaskKind::EditKeymap);
-        }
-        Effect::ReloadKeymap => {
-            spawn_config_task(&ctx.store, ctx.tx.clone(), ConfigTaskKind::ReloadKeymap);
-        }
+        Effect::EditKeymap => spawn_config(ctx, ConfigTaskKind::EditKeymap),
+        Effect::ReloadKeymap => spawn_config(ctx, ConfigTaskKind::ReloadKeymap),
         Effect::SaveNotifications(notifications) => {
             persist_meet_config(&ctx.store, &mut ctx.config, "notifications", |cfg| {
                 cfg.notifications = notifications;
@@ -115,6 +106,10 @@ fn dispatch_config_effect(ctx: &mut RuntimeContext, effect: Effect) {
         }
         _ => {}
     }
+}
+
+fn spawn_config(ctx: &RuntimeContext, kind: ConfigTaskKind) {
+    spawn_config_task(&ctx.store, ctx.tx.clone(), kind);
 }
 
 async fn stop_active_voice(ctx: &mut RuntimeContext) {

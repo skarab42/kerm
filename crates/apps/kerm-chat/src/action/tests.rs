@@ -959,14 +959,50 @@ fn theme_picker_previews_live_reverts_on_cancel_and_persists_on_apply()
 }
 
 #[test]
+fn custom_theme_new_and_builtin_edit_validation_work() -> Result<(), Box<dyn std::error::Error>> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let (mut state, _, _, _) = seeded_chat_state()?;
+
+    assert_eq!(state.theme_name, "charm");
+    for cmd in [
+        "/theme edit",
+        "/theme edit charm",
+        "/theme new",
+        "/theme new new",
+    ] {
+        let fx = type_and_enter(&mut state, cmd);
+        assert!(
+            !fx.iter().any(|e| matches!(
+                e,
+                Effect::Session(
+                    SessionEffect::CreateTheme { .. } | SessionEffect::EditTheme { .. }
+                )
+            )),
+            "expected no theme file effect for {cmd:?}"
+        );
+        assert_eq!(
+            state.banner.as_ref().map(|b| b.kind),
+            Some(BannerKind::Error)
+        );
+    }
+
+    assert!(
+        type_and_enter(&mut state, "/theme new gruvbox").contains(&Effect::Session(
+            SessionEffect::CreateTheme {
+                name: "gruvbox".to_owned(),
+                source: kerm_tui::Theme::from_preset(ThemePreset::Charm),
+            }
+        ))
+    );
+    Ok(())
+}
+
+#[test]
 fn custom_theme_commands_reload_and_edit_work() -> Result<(), Box<dyn std::error::Error>> {
     let _locale = crate::i18n::TestLocaleGuard::set("en");
     let dir = std::env::temp_dir().join(format!("kerm-chat-theme-cmd-test-{}", std::process::id()));
     std::fs::create_dir_all(&dir)?;
-    std::fs::write(
-        dir.join("nord.toml"),
-        "base = \"tokyo\"\naccent = \"#88c0d0\"\n",
-    )?;
+    std::fs::write(dir.join("nord.toml"), "accent = \"#88c0d0\"\n")?;
 
     let (mut state, _, _, _) = seeded_chat_state()?;
     let reg = kerm_tui::ThemeRegistry::load_from_dir(&dir);
@@ -988,22 +1024,74 @@ fn custom_theme_commands_reload_and_edit_work() -> Result<(), Box<dyn std::error
         "nord".to_owned()
     ))));
 
-    let edit = |n: &str| {
-        Effect::Session(SessionEffect::EditTheme {
-            name: n.to_owned(),
-            base: ThemePreset::Charm,
-        })
-    };
+    let edit = |n: &str| Effect::Session(SessionEffect::EditTheme { name: n.to_owned() });
     assert!(type_and_enter(&mut state, "/theme edit").contains(&edit("nord")));
     assert!(type_and_enter(&mut state, "/theme edit gruvbox").contains(&edit("gruvbox")));
-    let bad = type_and_enter(&mut state, "/theme edit charm");
-    assert!(
-        !bad.iter()
-            .any(|e| matches!(e, Effect::Session(SessionEffect::EditTheme { .. })))
+
+    for (outcome, expected) in [
+        (
+            kerm_tui::ThemeFileOutcome::AlreadyExists("nord".to_owned()),
+            BannerKind::Error,
+        ),
+        (
+            kerm_tui::ThemeFileOutcome::NotFound("ghost".to_owned()),
+            BannerKind::Error,
+        ),
+    ] {
+        let fx = reduce(
+            &mut state,
+            Action::Workspace(WorkspaceAction::ThemeFileResult(outcome)),
+        );
+        assert_eq!(fx, Vec::new());
+        assert_eq!(state.banner.as_ref().map(|b| b.kind), Some(expected));
+    }
+
+    std::fs::remove_dir_all(&dir)?;
+    Ok(())
+}
+
+#[test]
+fn theme_new_created_outcome_registers_activates_and_persists()
+-> Result<(), Box<dyn std::error::Error>> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let dir = std::env::temp_dir().join(format!("kerm-chat-theme-new-test-{}", std::process::id()));
+    if dir.exists() {
+        std::fs::remove_dir_all(&dir)?;
+    }
+    let (mut state, _, _, _) = seeded_chat_state()?;
+    state.apply_theme_name("tokyo");
+
+    let gruvbox_path = kerm_tui::create_theme_file(
+        &dir,
+        "gruvbox",
+        state.theme_registry.active_source_theme(&state.theme_name),
+    )?;
+    let reloaded = kerm_tui::ThemeRegistry::load_from_dir(&dir);
+    let fx = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::ThemeFileResult(
+            kerm_tui::ThemeFileOutcome::Created {
+                name: "gruvbox".to_owned(),
+                path: gruvbox_path,
+                registry: reloaded,
+            },
+        )),
+    );
+    assert_eq!(state.theme_name, "gruvbox");
+    assert!(state.theme_registry.find("gruvbox").is_some());
+    assert_eq!(
+        state.theme.accent,
+        kerm_tui::Theme::from_preset(ThemePreset::Tokyo).accent
+    );
+    assert_eq!(
+        fx,
+        vec![Effect::Session(SessionEffect::SaveTheme(
+            "gruvbox".to_owned()
+        ))]
     );
     assert_eq!(
         state.banner.as_ref().map(|b| b.kind),
-        Some(BannerKind::Error)
+        Some(BannerKind::Info)
     );
 
     std::fs::remove_dir_all(&dir)?;

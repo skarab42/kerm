@@ -4,7 +4,7 @@
 use kerm_meet_media::{AudioDevices, CameraDeviceInfo};
 use kerm_tui::{
     ComposerStyle, KeymapFile, KeymapPickerState, KeymapPreset, NotifySettingsState,
-    ThemePickerState, ThemePreset, ThemeRegistry,
+    ThemePickerState, ThemeRegistry,
 };
 use ratatui::layout::Rect;
 
@@ -177,12 +177,6 @@ impl AppState {
     pub(crate) fn reload_keymap_file(&mut self, file: KeymapFile) {
         self.keymap_file = file;
         self.keymap = MeetKeymap::load(self.keymap.preset, &self.keymap_file);
-    }
-
-    /// Returns the built-in base preset corresponding to the active theme (or `Charm` for custom).
-    #[must_use]
-    pub(crate) fn current_theme_base(&self) -> ThemePreset {
-        ThemePreset::parse_name(&self.theme_name).unwrap_or_default()
     }
 
     /// Applies a theme by name from [`Self::theme_registry`] while preserving `NO_COLOR`.

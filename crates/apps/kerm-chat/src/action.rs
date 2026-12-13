@@ -155,10 +155,7 @@ fn reduce_workspace_updates(state: &mut AppState, action: WorkspaceAction) -> Ve
             request_id,
             message,
         } => workspace::handle_api_error(state, generation, channel_id, request_id, message),
-        other => {
-            status_cmd::apply_config_workspace_action(state, other);
-            Vec::new()
-        }
+        other => status_cmd::apply_config_workspace_action(state, other),
     }
 }
 

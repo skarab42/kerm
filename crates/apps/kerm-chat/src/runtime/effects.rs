@@ -13,6 +13,11 @@ use super::{
         PagedPostsJob, RefreshChannelsParams, spawn_load_paged_posts, spawn_load_posts,
         spawn_mark_viewed, spawn_refresh_channels, spawn_refresh_statuses, spawn_send_message,
     },
+    config_effects::{
+        handle_edit_keymap, handle_reload_config, handle_save_collapsed_sections,
+        handle_save_command_history, handle_save_keymap, handle_save_notifications,
+        handle_save_theme, handle_set_mouse_capture, handle_theme_file, save_workspace_preference,
+    },
     dm_tasks::spawn_dm_effect,
     draft_tasks::DraftWrite,
     media_tasks::spawn_load_media_preview,
@@ -23,11 +28,8 @@ use super::{
     },
     search_tasks::{spawn_search_effect, spawn_set_post_flagged},
     session_effects::{
-        handle_connect_effect, handle_edit_keymap, handle_edit_theme, handle_reload_config,
-        handle_save_collapsed_sections, handle_save_command_history, handle_save_keymap,
-        handle_save_notifications, handle_save_theme, handle_set_mouse_capture,
-        handle_switch_workspace, save_workspace_preference, send_realtime_cmd,
-        start_realtime_session, stop_realtime_session,
+        handle_connect_effect, handle_switch_workspace, send_realtime_cmd, start_realtime_session,
+        stop_realtime_session,
     },
     thread_tasks::{spawn_load_thread, spawn_mark_thread_read, spawn_send_thread_reply},
     transfer_tasks::{
@@ -144,7 +146,8 @@ fn dispatch_preference_or_notify_effect(
             save_workspace_preference(ctx, &subdomain);
         }
         SessionEffect::SaveTheme(name) => handle_save_theme(ctx, name),
-        SessionEffect::EditTheme { name, base } => handle_edit_theme(ctx, name, base),
+        SessionEffect::CreateTheme { name, source } => handle_theme_file(ctx, name, Some(source)),
+        SessionEffect::EditTheme { name } => handle_theme_file(ctx, name, None),
         SessionEffect::ReloadThemes => handle_reload_config(ctx, true),
         SessionEffect::SaveKeymap(preset) => handle_save_keymap(ctx, preset),
         SessionEffect::EditKeymap => handle_edit_keymap(ctx),

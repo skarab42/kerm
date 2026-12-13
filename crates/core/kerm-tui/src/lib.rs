@@ -119,6 +119,8 @@ pub use text::{
 };
 pub use text_wrap::wrap_styled_spans;
 pub use theme::{
-    Theme, ThemeCommandArg, ThemeEntry, ThemePreset, ThemeRegistry, ensure_theme_file,
-    normalize_custom_theme_name, parse_theme_command_arg,
+    Theme, ThemeCommandArg, ThemeEditTargetError, ThemeEntry, ThemeFileOutcome, ThemePreset,
+    ThemeRegistry, create_and_open_theme_file, create_theme_file, normalize_custom_theme_name,
+    open_existing_theme_file, parse_theme_command_arg, resolve_existing_theme_file,
+    resolve_theme_edit_target,
 };

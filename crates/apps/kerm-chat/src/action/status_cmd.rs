@@ -2,7 +2,8 @@
 
 use kerm_chat_api::models::user::{CustomStatus, PresenceState};
 use kerm_tui::{
-    KeymapPreset, ThemeCommandArg, normalize_custom_theme_name, parse_theme_command_arg,
+    BannerKind, KeymapPreset, ThemeCommandArg, ThemeEditTargetError, ThemeFileOutcome,
+    normalize_custom_theme_name, parse_theme_command_arg, resolve_theme_edit_target,
 };
 use rust_i18n::t;
 
@@ -108,13 +109,8 @@ pub(super) fn cmd_theme(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> 
             Vec::new()
         }
         ThemeCommandArg::Reload => vec![Effect::Session(SessionEffect::ReloadThemes)],
-        ThemeCommandArg::Edit(explicit) => {
-            let target = explicit.map_or_else(
-                || state.theme_registry.default_edit_name(&state.theme_name),
-                str::to_owned,
-            );
-            handle_theme_edit_cmd(state, &target)
-        }
+        ThemeCommandArg::New(raw_name) => handle_theme_new_cmd(state, raw_name),
+        ThemeCommandArg::Edit(explicit) => handle_theme_edit_cmd(state, explicit),
         ThemeCommandArg::Select(name) => {
             let Some(entry) = state.theme_registry.find(name) else {
                 let avail = state.theme_registry.available_names();
@@ -132,15 +128,34 @@ pub(super) fn cmd_theme(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> 
     }
 }
 
-fn handle_theme_edit_cmd(state: &mut AppState, raw_name: &str) -> Vec<Effect> {
+fn handle_theme_new_cmd(state: &mut AppState, raw_name: Option<&str>) -> Vec<Effect> {
+    let Some(raw_name) = raw_name else {
+        state.set_error(t!("cmd.theme_new_usage").into_owned());
+        return Vec::new();
+    };
     let Some(name) = normalize_custom_theme_name(raw_name) else {
         state.set_error(t!("cmd.theme_edit_invalid", name = raw_name).into_owned());
         return Vec::new();
     };
-    vec![Effect::Session(SessionEffect::EditTheme {
+    vec![Effect::Session(SessionEffect::CreateTheme {
         name,
-        base: state.current_theme_base(),
+        source: state.theme_registry.active_source_theme(&state.theme_name),
     })]
+}
+
+fn handle_theme_edit_cmd(state: &mut AppState, explicit: Option<&str>) -> Vec<Effect> {
+    match resolve_theme_edit_target(&state.theme_registry, &state.theme_name, explicit) {
+        Ok(name) => vec![Effect::Session(SessionEffect::EditTheme { name })],
+        Err(ThemeEditTargetError::BuiltInActive) => {
+            let active = state.theme_name.as_str();
+            state.set_error(t!("cmd.theme_edit_builtin", name = active).into_owned());
+            Vec::new()
+        }
+        Err(ThemeEditTargetError::InvalidName(raw_name)) => {
+            state.set_error(t!("cmd.theme_edit_invalid", name = raw_name).into_owned());
+            Vec::new()
+        }
+    }
 }
 
 pub(super) fn apply_theme_name_cmd(state: &mut AppState, name: &str) -> Vec<Effect> {
@@ -183,24 +198,53 @@ pub(super) fn apply_keymap_preset(state: &mut AppState, preset: KeymapPreset) ->
     vec![Effect::Session(SessionEffect::SaveKeymap(preset))]
 }
 
-pub(super) fn apply_config_workspace_action(state: &mut AppState, action: WorkspaceAction) {
+pub(super) fn apply_config_workspace_action(
+    state: &mut AppState,
+    action: WorkspaceAction,
+) -> Vec<Effect> {
     match action {
         WorkspaceAction::KeymapReloaded(file) => {
             state.reload_keymap(file);
             state.set_info(t!("cmd.keymap_reloaded").into_owned());
+            Vec::new()
         }
         WorkspaceAction::KeymapEditResult(result) => {
             apply_file_edit_result(state, result, "cmd.keymap_opened", "cmd.keymap_open_failed");
+            Vec::new()
         }
         WorkspaceAction::ThemesReloaded(registry) => {
             let count = registry.custom_count();
             state.reload_themes(registry);
             state.set_info(t!("cmd.theme_reloaded", count = count).into_owned());
+            Vec::new()
         }
-        WorkspaceAction::ThemeEditResult(result) => {
-            apply_file_edit_result(state, result, "cmd.theme_opened", "cmd.theme_open_failed");
+        WorkspaceAction::ThemeFileResult(mut outcome) => {
+            let activated = if let ThemeFileOutcome::Created { name, registry, .. } = &mut outcome {
+                state.theme_registry = std::mem::take(registry);
+                state.apply_theme_name(name);
+                Some(state.theme_name.clone())
+            } else {
+                None
+            };
+            let (kind, suffix, val) = outcome.into_banner_parts();
+            let key = format!("cmd.theme_{suffix}");
+            let msg = t!(
+                &key,
+                path = val.as_str(),
+                name = val.as_str(),
+                detail = val.as_str()
+            )
+            .into_owned();
+            if kind == BannerKind::Info {
+                state.set_info(msg);
+            } else {
+                state.set_error(msg);
+            }
+            activated.map_or_else(Vec::new, |name| {
+                vec![Effect::Session(SessionEffect::SaveTheme(name))]
+            })
         }
-        _ => {}
+        _ => Vec::new(),
     }
 }
 

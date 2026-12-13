@@ -1,20 +1,14 @@
-//! Custom `.toml` user theme registry and starter-file generation.
+//! Custom `.toml` user theme registry.
 
 use std::{
     collections::BTreeMap,
     fs, io,
-    path::{Component, Path, PathBuf},
+    path::{Path, PathBuf},
 };
 
 use tracing::warn;
 
 use super::{Theme, ThemePreset, parser::load_custom_theme_file};
-
-/// Reserved subcommand names that custom `.toml` themes cannot shadow.
-const RESERVED_THEME_SUBCOMMANDS: &[&str] = &["edit", "reload"];
-
-/// Path separators and Windows-illegal filename characters (including `:` for drive prefixes / NTFS ADS).
-const FORBIDDEN_THEME_CHARS: [char; 9] = ['/', '\\', ':', '*', '?', '"', '<', '>', '|'];
 
 /// A single selectable UI theme entry (either built-in or loaded from a user `.toml` file).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -132,6 +126,16 @@ impl ThemeRegistry {
         )
     }
 
+    /// Returns the unmasked [`Theme`] for `active_name` (unaffected by `NO_COLOR`),
+    /// falling back to the internal `charm` default when `active_name` is unknown.
+    #[must_use]
+    pub fn active_source_theme(&self, active_name: &str) -> Theme {
+        self.find(active_name).map_or_else(
+            || Theme::from_preset(ThemePreset::Charm),
+            |entry| entry.theme,
+        )
+    }
+
     /// Returns a comma-separated list of all registered theme names.
     #[must_use]
     pub fn available_names(&self) -> String {
@@ -151,15 +155,6 @@ impl ThemeRegistry {
             .collect()
     }
 
-    /// Returns the target custom theme name for a bare `/theme edit`: the active theme when it is
-    /// already custom, or `"custom"` when a built-in preset is active.
-    #[must_use]
-    pub fn default_edit_name(&self, active_name: &str) -> String {
-        self.find(active_name)
-            .filter(|entry| entry.is_custom)
-            .map_or_else(|| "custom".to_owned(), |entry| entry.name.clone())
-    }
-
     /// Canonicalizes a CLI `--theme` override against this registry, or warns and clears it if unknown.
     pub fn validate_cli_theme(&self, cli_theme: &mut Option<String>) {
         if let Some(raw) = cli_theme.as_deref() {
@@ -175,142 +170,6 @@ impl ThemeRegistry {
             }
         }
     }
-}
-
-/// Parsed intent of a `/theme [arg]` slash-command argument.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ThemeCommandArg<'a> {
-    /// No argument: open the interactive theme picker.
-    Picker,
-    /// `reload`: reload custom `.toml` themes from disk.
-    Reload,
-    /// `edit [name]`: open (creating if needed) a custom theme `.toml` file.
-    Edit(Option<&'a str>),
-    /// `<name>`: switch to a built-in or custom theme by name.
-    Select(&'a str),
-}
-
-/// Parses the trimmed argument tail of a `/theme` slash command.
-#[must_use]
-pub fn parse_theme_command_arg(raw: &str) -> ThemeCommandArg<'_> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return ThemeCommandArg::Picker;
-    }
-    if trimmed.eq_ignore_ascii_case("reload") {
-        return ThemeCommandArg::Reload;
-    }
-    if trimmed.eq_ignore_ascii_case("edit") {
-        return ThemeCommandArg::Edit(None);
-    }
-    if let Some(prefix) = trimmed.get(..4)
-        && prefix.eq_ignore_ascii_case("edit")
-        && let Some(rest) = trimmed.get(4..)
-        && rest.starts_with(char::is_whitespace)
-    {
-        return ThemeCommandArg::Edit(Some(rest.trim()));
-    }
-    ThemeCommandArg::Select(trimmed)
-}
-
-/// Validates and normalizes a custom theme file stem to lowercase.
-///
-/// Rejects empty names, leading dots, path traversal, forbidden filename characters,
-/// whitespace/control characters, non-single-component paths, and reserved built-in/subcommand
-/// names.
-#[must_use]
-pub fn normalize_custom_theme_name(raw: &str) -> Option<String> {
-    let lower = raw.trim().to_ascii_lowercase();
-    if lower.is_empty()
-        || lower.starts_with('.')
-        || lower.contains("..")
-        || lower.contains(FORBIDDEN_THEME_CHARS)
-        || lower
-            .chars()
-            .any(|ch| ch.is_whitespace() || ch.is_control())
-        || ThemePreset::parse_name(&lower).is_some()
-        || RESERVED_THEME_SUBCOMMANDS.contains(&lower.as_str())
-        || !is_single_normal_filename(&lower)
-    {
-        return None;
-    }
-    Some(lower)
-}
-
-fn is_single_normal_filename(stem: &str) -> bool {
-    let filename = format!("{stem}.toml");
-    let mut components = Path::new(&filename).components();
-    matches!(components.next(), Some(Component::Normal(_))) && components.next().is_none()
-}
-
-/// Ensures `<dir>/<name>.toml` exists, creating `dir` and writing a commented starter template
-/// inheriting from `base` when absent.
-///
-/// Returns `Ok((path, true))` if created, or `Ok((path, false))` if it already existed.
-///
-/// # Errors
-///
-/// Returns [`io::Error`] with [`io::ErrorKind::InvalidInput`] if `raw_name` is invalid or reserved,
-/// or an I/O error if creating directories or writing the file fails.
-pub fn ensure_theme_file(
-    dir: &Path,
-    raw_name: &str,
-    base: ThemePreset,
-) -> io::Result<(PathBuf, bool)> {
-    let name = normalize_custom_theme_name(raw_name).ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!("invalid or reserved custom theme name: {raw_name:?}"),
-        )
-    })?;
-    let path = dir.join(format!("{name}.toml"));
-    if path.exists() {
-        return Ok((path, false));
-    }
-    fs::create_dir_all(dir)?;
-    match fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&path)
-    {
-        Ok(mut file) => {
-            let content = starter_theme_template(&name, base);
-            io::Write::write_all(&mut file, content.as_bytes())?;
-            Ok((path, true))
-        }
-        Err(err) if err.kind() == io::ErrorKind::AlreadyExists => Ok((path, false)),
-        Err(err) => Err(err),
-    }
-}
-
-fn starter_theme_template(name: &str, base: ThemePreset) -> String {
-    let base_name = base.as_str();
-    format!(
-        "# kerm custom theme: {name}\n\
-         # Save and run `/theme reload` inside kerm to apply changes.\n\
-         # Colors accept `#RRGGBB`, named ANSI colors (\"cyan\"), or 256-color indices (\"141\").\n\
-         \n\
-         base = \"{base_name}\"\n\
-         \n\
-         # accent = \"#b19cff\"\n\
-         # accent_secondary = \"#66d9ef\"\n\
-         # badge_fg = \"#181825\"\n\
-         # border_active = \"#b19cff\"\n\
-         # border_inactive = \"#4e5266\"\n\
-         # divider = \"#3e4154\"\n\
-         # text = \"reset\"\n\
-         # text_muted = \"#8a8fa8\"\n\
-         # selection_bg = \"#312f44\"\n\
-         # selection_fg = \"#f5f5ff\"\n\
-         # badge_unread = \"#74e0b3\"\n\
-         # badge_mention = \"#ff79a8\"\n\
-         # status_online = \"#74e0b3\"\n\
-         # status_away = \"#f9d67a\"\n\
-         # status_dnd = \"#ff79a8\"\n\
-         # status_offline = \"#6c7086\"\n\
-         # error = \"#ff7084\"\n\
-         # nick_palette = [\"#ffb27a\", \"#66d9ef\", \"#74e0b3\", \"#f9d67a\", \"#ff9eb5\", \"#89b4fa\"]\n"
-    )
 }
 
 fn collect_toml_paths(read_dir: fs::ReadDir, dir: &Path) -> Vec<PathBuf> {

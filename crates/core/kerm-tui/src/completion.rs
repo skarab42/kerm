@@ -131,14 +131,14 @@ where
     )
 }
 
-/// Fuzzy-completes a `/theme <arg>` argument against all registered themes plus `edit` and `reload`.
+/// Fuzzy-completes a `/theme <arg>` argument against all registered themes plus `new`, `edit`, and `reload`.
 #[must_use]
 pub fn complete_theme_arg(arg: &str, registry: &ThemeRegistry) -> Vec<SlashCompletion> {
     let candidates = registry
         .entries()
         .iter()
         .map(|entry| entry.name.as_str())
-        .chain(["edit", "reload"]);
+        .chain(["new", "edit", "reload"]);
     complete_from_list(candidates, arg, "", |item| format!("/theme {item}"))
 }
 
@@ -367,12 +367,18 @@ mod tests {
     fn complete_theme_arg_matches_registered_themes_and_subcommands() {
         let registry = ThemeRegistry::builtin();
         let all = complete_theme_arg("", &registry);
-        assert_eq!(all.len(), ThemePreset::ALL.len() + 2);
+        assert_eq!(all.len(), ThemePreset::ALL.len() + 3);
 
         let tokyo = complete_theme_arg("tk", &registry);
         assert_eq!(tokyo.len(), 1);
         assert_eq!(tokyo[0].label, "tokyo");
         assert_eq!(tokyo[0].insert, "/theme tokyo");
+
+        let new_cmd = complete_theme_arg("ne", &registry);
+        assert_eq!(
+            new_cmd.first().map(|c| c.insert.as_str()),
+            Some("/theme new")
+        );
 
         let edit = complete_theme_arg("ed", &registry);
         assert_eq!(edit.first().map(|c| c.insert.as_str()), Some("/theme edit"));

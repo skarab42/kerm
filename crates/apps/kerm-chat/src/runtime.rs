@@ -3,6 +3,7 @@
 mod api_tasks;
 #[cfg(test)]
 mod bookmark_tests;
+mod config_effects;
 mod context;
 mod dm_tasks;
 mod draft_tasks;
