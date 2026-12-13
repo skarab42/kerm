@@ -21,16 +21,21 @@ pub mod theme;
 pub use cli::{CommonCliArgs, UiConfigStore, UiPreferences};
 pub use clipboard::{encode_osc52_sequence, write_os_clipboard, write_osc52_clipboard};
 pub use completion::{
-    CommandDef, CompletionVisibility, SlashCompletion, SlashInput, complete_command_names,
-    complete_from_list, complete_theme_arg, dispatch_slash_completion, ghost_suffix,
-    next_completion, parse_slash_input, prev_completion,
+    CommandDef, CompletionVisibility, InlineCycleState, InlineToken, InlineTriggerKind,
+    MIN_EMOJI_QUERY_LEN, SlashCompletion, SlashInput, active_inline_token,
+    apply_inline_tab_completion, complete_command_names, complete_from_list, complete_theme_arg,
+    detect_inline_token, dispatch_slash_completion, ghost_suffix, next_completion,
+    parse_slash_input, prev_completion, replace_inline_token,
 };
 pub use components::{
     brand::{
         BRAND_GLYPH_HEIGHT, BRAND_GLYPH_WIDTH, BRAND_PANEL_HEIGHT, BrandIcon, brand_glyph_lines,
         render_brand_card_header, render_brand_panel, split_brand_card,
     },
-    completion::{ActiveGhost, active_ghost_completion, render_completion_slot, render_ghost_text},
+    completion::{
+        ActiveGhost, accept_ghost_completion, active_ghost_completion, render_completion_slot,
+        render_ghost_text,
+    },
     composer::{
         ComposerContext, ComposerKeyOutcome, ComposerStyle, apply_composer_key,
         apply_composer_paste, apply_line_key, apply_line_paste, composer_height,

@@ -1,7 +1,13 @@
-//! Locale-agnostic fuzzy slash-command completion engine shared across all `kerm` TUIs.
+//! Locale-agnostic fuzzy slash-command and inline token completion engine shared across `kerm` TUIs.
+
+pub(crate) mod inline;
 
 use std::cmp::Reverse;
 
+pub use self::inline::{
+    InlineCycleState, InlineToken, InlineTriggerKind, MIN_EMOJI_QUERY_LEN, active_inline_token,
+    apply_inline_tab_completion, detect_inline_token, replace_inline_token,
+};
 use crate::{
     fuzzy::{FuzzyMatcher, FuzzyQuery},
     theme::ThemePreset,
