@@ -7,8 +7,8 @@ use uuid::Uuid;
 
 use super::{
     Action, ClipboardTarget, DraftClearPolicy, Effect, MediaAction, MediaEffect, PostAction,
-    PostEffect, QueryEffect, SentPost, SessionEffect, StatusEffect, ThreadAction, WorkspaceAction,
-    reduce,
+    PostEffect, QueryEffect, ReplyOrigin, SentPost, SessionEffect, StatusEffect, ThreadAction,
+    WorkspaceAction, reduce,
 };
 use crate::state::{
     AppState, BannerKind, FocusPane, Overlay, PaginationState, RealtimeSyncState, Screen,
@@ -38,8 +38,19 @@ fn post_sent(state: &mut AppState, post: kerm_chat_api::models::post::Post) -> V
     )
 }
 
+fn active_reply_origin(state: &AppState) -> ReplyOrigin {
+    ReplyOrigin {
+        generation: state.workspace_generation,
+        subdomain: state.active_server().map_or_else(
+            || kerm_chat_api::Subdomain::parse("acme").unwrap_or_else(|_| unreachable!()),
+            |s| s.name.clone(),
+        ),
+        sender_user_id: state.me.as_ref().map_or(Uuid::nil(), |m| m.id),
+    }
+}
+
 fn reply_sent(state: &mut AppState, post: kerm_chat_api::models::post::Post) -> Vec<Effect> {
-    let generation = state.workspace_generation;
+    let origin = active_reply_origin(state);
     let draft_policy = DraftClearPolicy::IfUnchanged(
         state
             .draft_message(post.channel_id, post.root_id)
@@ -48,7 +59,7 @@ fn reply_sent(state: &mut AppState, post: kerm_chat_api::models::post::Post) -> 
     reduce(
         state,
         Action::Thread(ThreadAction::ReplySent {
-            generation,
+            origin,
             sent: Box::new(SentPost { post, draft_policy }),
         }),
     )
@@ -2182,7 +2193,11 @@ fn stale_generation_auth_failed_and_thread_reply_sent_are_ignored()
     let reply_fx = reduce(
         &mut state,
         Action::Thread(ThreadAction::ReplySent {
-            generation: stale_gen,
+            origin: ReplyOrigin {
+                generation: stale_gen,
+                subdomain: kerm_chat_api::Subdomain::parse("beta")?,
+                sender_user_id: Uuid::from_u128(10),
+            },
             sent: Box::new(SentPost {
                 post: reply,
                 draft_policy: DraftClearPolicy::IfUnchanged(None),
@@ -5715,11 +5730,12 @@ fn newer_channel_and_thread_drafts_survive_earlier_in_flight_send_completion()
     let _ = reduce(&mut state, enter());
     state.replace_thread_composer_text("second");
     let _ = super::flush_active_drafts(&mut state);
+    let reply_origin = active_reply_origin(&state);
     let reply = make_thread_post(942, gen_id, Some(root.id), "first", 3_000)?;
     let th_fx = reduce(
         &mut state,
         Action::Thread(ThreadAction::ReplySent {
-            generation,
+            origin: reply_origin,
             sent: Box::new(SentPost {
                 post: reply,
                 draft_policy: policy(),
@@ -5761,12 +5777,12 @@ fn reply_sent_during_thread_edit_preserves_edit_composer_text()
     );
     assert!(state.editing_post.is_some_and(|e| e.in_thread));
 
-    let generation = state.workspace_generation;
+    let reply_origin = active_reply_origin(&state);
     let sent = make_thread_post(951, gen_id, Some(own_root.id), "ok", 2_000)?;
     let _ = reduce(
         &mut state,
         Action::Thread(ThreadAction::ReplySent {
-            generation,
+            origin: reply_origin,
             sent: Box::new(SentPost {
                 post: sent,
                 draft_policy: DraftClearPolicy::IfUnchanged(None),
@@ -6387,5 +6403,241 @@ fn stale_thread_load_request_id_keeps_reopened_thread_unread_until_active_respon
         [Effect::Post(PostEffect::MarkThreadRead(p))]
             if p.thread_id == root.id && p.timestamp_ms == 2_000
     ));
+    Ok(())
+}
+
+fn apply_workspace_switch_snapshot(state: &mut AppState, snapshot: super::WorkspaceSnapshot) {
+    let request_id = state.workspace_switch_request_id.wrapping_add(1);
+    state.workspace_switch_request_id = request_id;
+    let _ = reduce(
+        state,
+        Action::Workspace(WorkspaceAction::SwitchCompleted(
+            super::WorkspaceSwitchOutcome {
+                request_id,
+                result: Ok(Box::new(snapshot)),
+                env_path_display: "/tmp/.env".to_owned(),
+            },
+        )),
+    );
+}
+
+fn clone_workspace_snapshot(state: &AppState) -> Result<super::WorkspaceSnapshot, &'static str> {
+    Ok(super::WorkspaceSnapshot {
+        servers: state.servers.clone(),
+        active_server_idx: state.active_server_idx,
+        me: state.me.clone().ok_or("missing me")?,
+        channels: state.channels.clone(),
+        members: Vec::new(),
+        categories: Vec::new(),
+        category_order: Vec::new(),
+        users: Vec::new(),
+        statuses: std::collections::HashMap::new(),
+        unread_threads: Vec::new(),
+        drafts: Vec::new(),
+        flagged_post_ids: std::collections::HashSet::new(),
+        custom_emojis: Vec::new(),
+    })
+}
+
+fn dispatch_reply_sent(
+    state: &mut AppState,
+    origin: ReplyOrigin,
+    post: kerm_chat_api::models::post::Post,
+    draft_policy: DraftClearPolicy,
+) -> Vec<Effect> {
+    reduce(
+        state,
+        Action::Thread(ThreadAction::ReplySent {
+            origin,
+            sent: Box::new(SentPost { post, draft_policy }),
+        }),
+    )
+}
+
+fn submit_plain_thread_reply(
+    state: &mut AppState,
+    text: &str,
+) -> Result<super::ThreadReplyParams, &'static str> {
+    state.replace_thread_composer_text(text);
+    reduce(
+        state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    )
+    .into_iter()
+    .find_map(|e| match e {
+        Effect::Post(PostEffect::SendThreadReply(p)) => Some(p),
+        _ => None,
+    })
+    .ok_or("expected SendThreadReply effect")
+}
+
+fn roundtrip_workspace_and_reopen_thread(
+    state: &mut AppState,
+    acme_snapshot: super::WorkspaceSnapshot,
+    gen_id: Uuid,
+    root: &kerm_chat_api::models::post::Post,
+) -> Result<u64, Box<dyn std::error::Error>> {
+    apply_workspace_switch_snapshot(
+        state,
+        beta_workspace_snapshot(Uuid::from_u128(990), Uuid::from_u128(991))?,
+    );
+    assert!(state.thread.is_none());
+    apply_workspace_switch_snapshot(state, acme_snapshot);
+    state.active_channel_id = Some(gen_id);
+    state.stream.posts = vec![root.clone()];
+    Ok(open_thread_and_capture_req(state, root.id)?)
+}
+
+fn reply_origin_from_params(params: &super::ThreadReplyParams) -> ReplyOrigin {
+    ReplyOrigin {
+        generation: params.generation,
+        subdomain: params.subdomain.clone(),
+        sender_user_id: params.sender_user_id,
+    }
+}
+
+#[test]
+fn confirmed_thread_reply_appears_after_returning_to_workspace()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let acme_snapshot = clone_workspace_snapshot(&state)?;
+    let root = make_thread_post(970, gen_id, None, "thread root", 1_000)?;
+    state.stream.posts = vec![root.clone()];
+
+    // Open thread in workspace A and submit a reply, holding its HTTP response.
+    let _req1 = open_thread_and_capture_req(&mut state, root.id)?;
+    let send_params = submit_plain_thread_reply(&mut state, "delayed reply")?;
+    let original_gen = send_params.generation;
+
+    // Switch A -> B -> A and reopen the same thread with a history snapshot predating the reply.
+    let req2 = roundtrip_workspace_and_reopen_thread(&mut state, acme_snapshot, gen_id, &root)?;
+    assert_ne!(state.workspace_generation, original_gen);
+    load_thread_page(
+        &mut state,
+        (gen_id, root.id),
+        (req2, false, false),
+        std::slice::from_ref(&root),
+    );
+
+    // Release the accepted HTTP reply without injecting any realtime event.
+    let reply = make_thread_post(971, gen_id, Some(root.id), &send_params.message, 2_000)?;
+    let origin = reply_origin_from_params(&send_params);
+    let _ = dispatch_reply_sent(&mut state, origin, reply.clone(), send_params.draft_policy);
+
+    let thread = state.thread.as_deref().ok_or("thread should remain open")?;
+    assert_eq!(
+        thread
+            .stream
+            .posts
+            .iter()
+            .filter(|p| p.id == reply.id)
+            .count(),
+        1
+    );
+    Ok(())
+}
+
+#[test]
+fn confirmed_thread_reply_cannot_insert_into_other_workspace_thread_or_account()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let acme_origin = active_reply_origin(&state);
+    let root_a = make_thread_post(980, gen_id, None, "root A", 1_000)?;
+    let root_b = make_thread_post(981, gen_id, None, "root B", 1_100)?;
+    let reply_a = make_thread_post(982, gen_id, Some(root_a.id), "reply for A", 2_000)?;
+    let policy = || DraftClearPolicy::IfUnchanged(None);
+
+    // 1. Unrelated thread open in same workspace & account must not receive reply_a.
+    state.stream.posts = vec![root_a.clone(), root_b.clone()];
+    let _ = state.open_thread(gen_id, root_b);
+    let _ = dispatch_reply_sent(&mut state, acme_origin.clone(), reply_a.clone(), policy());
+    let open_b = state.thread.as_deref().ok_or("thread B should stay open")?;
+    assert!(!open_b.stream.posts.iter().any(|p| p.id == reply_a.id));
+
+    // 2. Different account in same workspace with matching thread open must reject reply_a.
+    let _ = state.open_thread(gen_id, root_a);
+    state.me = Some(serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(9999), "user_id": 9999_u64, "username": "other_account"
+    }))?);
+    assert_eq!(
+        dispatch_reply_sent(&mut state, acme_origin.clone(), reply_a.clone(), policy()),
+        Vec::new()
+    );
+    let open_a = state.thread.as_deref().ok_or("thread A should stay open")?;
+    assert!(!open_a.stream.posts.iter().any(|p| p.id == reply_a.id));
+
+    // 3. Different workspace (beta) with same me.id and matching thread ids must reject reply_a.
+    state.me = Some(serde_json::from_value(serde_json::json!({
+        "id": acme_origin.sender_user_id, "user_id": 10_u64, "username": "me"
+    }))?);
+    state.active_server_idx = 1;
+    assert_eq!(
+        dispatch_reply_sent(&mut state, acme_origin, reply_a.clone(), policy()),
+        Vec::new()
+    );
+    let open_a = state.thread.as_deref().ok_or("thread A should stay open")?;
+    assert!(!open_a.stream.posts.iter().any(|p| p.id == reply_a.id));
+    Ok(())
+}
+
+#[test]
+fn late_reply_from_prior_generation_preserves_new_in_flight_submission()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let acme_snapshot = clone_workspace_snapshot(&state)?;
+    let root = make_thread_post(985, gen_id, None, "thread root", 1_000)?;
+    state.stream.posts = vec![root.clone()];
+
+    // Submit reply 1 in workspace A (G1), then switch A -> B -> A (G3) and reopen the thread.
+    let _req1 = open_thread_and_capture_req(&mut state, root.id)?;
+    let first_params = submit_plain_thread_reply(&mut state, "first")?;
+    let _req2 = roundtrip_workspace_and_reopen_thread(&mut state, acme_snapshot, gen_id, &root)?;
+
+    // Submit reply 2 in G3 with composer text and a pending attachment.
+    let attachment = crate::attachments::PendingAttachment {
+        filename: "note.txt".to_owned(),
+        size: 5,
+        source: crate::attachments::AttachmentSource::Bytes(b"hello".to_vec()),
+    };
+    state
+        .thread
+        .as_deref_mut()
+        .ok_or("thread")?
+        .pending_attachments
+        .push(attachment.clone());
+    state.replace_thread_composer_text("second");
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+
+    // Deliver late reply 1 from G1: it must appear once without clearing G3's submission.
+    let reply1 = make_thread_post(986, gen_id, Some(root.id), "first", 2_000)?;
+    let origin1 = reply_origin_from_params(&first_params);
+    let _ = dispatch_reply_sent(
+        &mut state,
+        origin1,
+        reply1.clone(),
+        first_params.draft_policy,
+    );
+
+    let thread = state.thread.as_deref().ok_or("thread should stay open")?;
+    assert_eq!(
+        thread
+            .stream
+            .posts
+            .iter()
+            .filter(|p| p.id == reply1.id)
+            .count(),
+        1
+    );
+    let in_flight = thread
+        .in_flight_reply
+        .as_ref()
+        .ok_or("G3 in_flight_reply must remain")?;
+    assert_eq!(in_flight.message, "second");
+    assert_eq!(in_flight.attachments, vec![attachment.clone()]);
+    assert_eq!(thread_composer_text(&state).as_deref(), Some("second"));
+    assert_eq!(thread.pending_attachments, vec![attachment]);
     Ok(())
 }

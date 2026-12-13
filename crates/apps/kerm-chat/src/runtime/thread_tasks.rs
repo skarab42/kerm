@@ -7,8 +7,8 @@ use uuid::Uuid;
 use super::{RuntimeContext, load_error_to_action_with, unauthorized_action};
 use crate::{
     action::{
-        Action, DraftClearPolicy, MarkThreadReadParams, PostAction, SentPost, ThreadAction,
-        ThreadLoadParams, ThreadReplyParams,
+        Action, DraftClearPolicy, MarkThreadReadParams, PostAction, ReplyOrigin, SentPost,
+        ThreadAction, ThreadLoadParams, ThreadReplyParams,
     },
     loader::{LoadError, load_post_thread, mark_thread_read, send_thread_reply},
     state::LoadedThreadPage,
@@ -60,15 +60,14 @@ pub(super) fn spawn_load_thread(
 
 pub(super) fn post_or_reply_sent_action(
     generation: u64,
-    is_thread: bool,
+    reply_origin: Option<ReplyOrigin>,
     post: kerm_chat_api::models::post::Post,
     draft_policy: DraftClearPolicy,
 ) -> Action {
     let sent = Box::new(SentPost { post, draft_policy });
-    if is_thread {
-        Action::Thread(ThreadAction::ReplySent { generation, sent })
-    } else {
-        Action::Post(PostAction::Sent { generation, sent })
+    match reply_origin {
+        Some(origin) => Action::Thread(ThreadAction::ReplySent { origin, sent }),
+        None => Action::Post(PostAction::Sent { generation, sent }),
     }
 }
 
@@ -92,6 +91,11 @@ pub(super) fn reply_error_action(
 pub(super) fn spawn_send_thread_reply(ctx: &RuntimeContext, params: ThreadReplyParams) {
     let (generation, channel_id, root_post_id) =
         (params.generation, params.channel_id, params.root_post_id);
+    let origin = ReplyOrigin {
+        generation,
+        subdomain: params.subdomain.clone(),
+        sender_user_id: params.sender_user_id,
+    };
     let draft_policy = params.draft_policy;
     ctx.spawn_api_result_or(
         move |api| async move {
@@ -107,7 +111,7 @@ pub(super) fn spawn_send_thread_reply(ctx: &RuntimeContext, params: ThreadReplyP
         },
         move |sent| {
             Action::Thread(ThreadAction::ReplySent {
-                generation,
+                origin,
                 sent: Box::new(sent),
             })
         },

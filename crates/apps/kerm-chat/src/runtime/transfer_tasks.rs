@@ -7,7 +7,7 @@ use super::{
     thread_tasks::{post_or_reply_sent_action, reply_error_action},
 };
 use crate::{
-    action::{Action, ClipboardTarget, DownloadAttachmentParams, MediaAction},
+    action::{Action, ClipboardTarget, DownloadAttachmentParams, MediaAction, ReplyOrigin},
     attachments::{
         open_target_in_os, read_clipboard_image, save_bytes_to_downloads, save_bytes_to_temp_open,
     },
@@ -20,12 +20,17 @@ pub(super) fn spawn_send_message_with_attachments(
 ) {
     let (generation, channel_id, root_post_id) =
         (params.generation, params.channel_id, params.root_post_id);
+    let reply_origin = root_post_id.and_then(|_| {
+        params.sender_user_id.map(|sender_user_id| ReplyOrigin {
+            generation,
+            subdomain: params.subdomain.clone(),
+            sender_user_id,
+        })
+    });
     let draft_policy = params.draft_policy.clone();
     ctx.spawn_api_result_or(
         move |api| async move { send_post_with_attachments(&api, params).await },
-        move |post| {
-            post_or_reply_sent_action(generation, root_post_id.is_some(), post, draft_policy)
-        },
+        move |post| post_or_reply_sent_action(generation, reply_origin, post, draft_policy),
         move |err, env| match root_post_id {
             Some(root_id) => reply_error_action(err, env, generation, channel_id, root_id),
             None => load_error_to_action(err, env, generation, Some(channel_id), None),

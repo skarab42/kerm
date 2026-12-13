@@ -19,6 +19,7 @@ use crate::{
 pub(crate) struct SendAttachmentsParams {
     pub(crate) generation: u64,
     pub(crate) subdomain: Subdomain,
+    pub(crate) sender_user_id: Option<Uuid>,
     pub(crate) channel_id: Uuid,
     pub(crate) root_post_id: Option<Uuid>,
     pub(crate) message: String,

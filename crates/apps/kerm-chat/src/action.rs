@@ -36,7 +36,7 @@ pub(crate) use self::{
     },
     types::{
         Action, ClipboardTarget, DraftClearPolicy, DraftDeleteFailure, MediaAction, PostAction,
-        SearchAction, SentPost, ThreadAction, WorkspaceAction, WorkspaceSnapshot,
+        ReplyOrigin, SearchAction, SentPost, ThreadAction, WorkspaceAction, WorkspaceSnapshot,
         WorkspaceSwitchOutcome,
     },
 };

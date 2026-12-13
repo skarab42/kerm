@@ -92,7 +92,10 @@ fn insert_thread_newline(state: &mut AppState) {
 }
 
 fn submit_thread_composer(state: &mut AppState) -> Vec<Effect> {
-    let Some(subdomain) = state.active_server().map(|s| s.name.clone()) else {
+    let (Some(subdomain), Some(sender_user_id)) = (
+        state.active_server().map(|s| s.name.clone()),
+        state.me.as_ref().map(|m| m.id),
+    ) else {
         return Vec::new();
     };
     let Some((channel_id, root_post_id, message, has_attachments)) = read_thread_draft(state)
@@ -133,7 +136,7 @@ fn submit_thread_composer(state: &mut AppState) -> Vec<Effect> {
     state.clear_banner();
     vec![build_thread_send_effect(
         generation,
-        subdomain,
+        (subdomain, sender_user_id),
         (channel_id, root_post_id),
         (message, draft_policy),
         attachments,
@@ -142,7 +145,7 @@ fn submit_thread_composer(state: &mut AppState) -> Vec<Effect> {
 
 fn build_thread_send_effect(
     generation: u64,
-    subdomain: kerm_chat_api::Subdomain,
+    (subdomain, sender_user_id): (kerm_chat_api::Subdomain, Uuid),
     (channel_id, root_post_id): (Uuid, Uuid),
     (message, draft_policy): (String, DraftClearPolicy),
     attachments: Vec<crate::attachments::PendingAttachment>,
@@ -151,6 +154,7 @@ fn build_thread_send_effect(
         Effect::Post(PostEffect::SendThreadReply(ThreadReplyParams {
             generation,
             subdomain,
+            sender_user_id,
             channel_id,
             root_post_id,
             message,
@@ -161,6 +165,7 @@ fn build_thread_send_effect(
             SendAttachmentsParams {
                 generation,
                 subdomain,
+                sender_user_id: Some(sender_user_id),
                 channel_id,
                 root_post_id: Some(root_post_id),
                 message,
