@@ -29,7 +29,9 @@ use kerm_chat_api::models::{
     user::{CurrentUser, CustomStatus, PresenceState, User},
 };
 use kerm_chat_rt::ConnectionState;
-use kerm_tui::{GraphicsProtocol, InputHistory, NotifyCapabilities, Theme, ThemePreset};
+use kerm_tui::{
+    GraphicsProtocol, InlineCycleState, InputHistory, NotifyCapabilities, Theme, ThemePreset,
+};
 use ratatui_textarea::TextArea;
 use uuid::Uuid;
 
@@ -118,6 +120,7 @@ pub(crate) struct AppState {
     pub(crate) protected_channel_draft: Option<Uuid>,
     pub(crate) editing_post: Option<EditingPost>,
     pub(crate) completion_visibility: CompletionVisibility,
+    pub(crate) inline_cycle: InlineCycleState,
     pub(crate) input_history: InputHistory,
     pub(crate) last_viewed_post: HashMap<Uuid, Uuid>,
     pub(crate) typing_users: HashMap<Uuid, Instant>,
@@ -219,6 +222,7 @@ impl AppState {
             protected_channel_draft: None,
             editing_post: None,
             completion_visibility: CompletionVisibility::Visible,
+            inline_cycle: InlineCycleState::default(),
             input_history: InputHistory::default(),
             last_viewed_post: HashMap::new(),
             typing_users: HashMap::new(),

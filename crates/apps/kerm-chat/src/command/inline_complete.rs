@@ -1,0 +1,216 @@
+//! Inline `@mention` and `:emoji:` autocomplete candidate providers for `kerm-chat`.
+
+mod emoji;
+#[cfg(test)]
+mod tests;
+
+use std::{
+    cmp::Reverse,
+    collections::{HashMap, HashSet},
+};
+
+use kerm_chat_api::models::{emoji::CustomEmoji, user::User};
+use kerm_tui::{
+    FuzzyMatcher, FuzzyQuery, InlineToken, InlineTriggerKind, SlashCompletion,
+    sanitize_terminal_text,
+};
+use uuid::Uuid;
+
+pub(crate) use self::emoji::complete_emojis;
+
+/// Maximum number of inline autocomplete suggestions returned per query.
+pub(super) const MAX_INLINE_COMPLETIONS: usize = 8;
+
+/// Built-in kChat broadcast mention handles.
+const BUILTIN_MENTIONS: &[&str] = &["all", "here", "channel"];
+
+/// Dispatches inline `@mention` or `:emoji:` candidate lookup for `token`.
+#[must_use]
+pub(crate) fn complete_inline_token(
+    token: InlineToken<'_>,
+    users: &HashMap<Uuid, User>,
+    channel_author_ids: &HashSet<Uuid>,
+    custom_emojis: &[CustomEmoji],
+) -> Vec<SlashCompletion> {
+    match token.kind {
+        InlineTriggerKind::Mention => complete_mentions(token.query, users, channel_author_ids),
+        InlineTriggerKind::Emoji => complete_emojis(token.query, custom_emojis),
+    }
+}
+
+struct RankedMention {
+    exact: bool,
+    prefix: bool,
+    tier: u8,
+    score: u32,
+    username_lower: String,
+    username: String,
+}
+
+/// Returns up to 8 ranked `@mention` completions from workspace users and built-in handles.
+///
+/// Active-channel authors (and active DM peers) rank ahead of built-in `@all`/`@here`/`@channel`
+/// and other workspace users. Fuzzy matching checks `username`, `nickname`, and `first_name` +
+/// `last_name`.
+#[must_use]
+pub(crate) fn complete_mentions(
+    query: &str,
+    users: &HashMap<Uuid, User>,
+    channel_author_ids: &HashSet<Uuid>,
+) -> Vec<SlashCompletion> {
+    let needle_lower = query.to_ascii_lowercase();
+    let fuzzy_query = FuzzyQuery::new(query);
+    let mut matcher = FuzzyMatcher::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut ranked: Vec<RankedMention> = Vec::new();
+
+    collect_user_mentions(
+        users,
+        channel_author_ids,
+        (&needle_lower, &fuzzy_query),
+        (&mut matcher, &mut seen, &mut ranked),
+    );
+    collect_builtin_mentions(
+        (&needle_lower, &fuzzy_query),
+        (&mut matcher, &mut seen, &mut ranked),
+    );
+
+    ranked.sort_by(|a, b| {
+        (
+            Reverse(a.exact),
+            Reverse(a.prefix),
+            a.tier,
+            Reverse(a.score),
+            &a.username_lower,
+        )
+            .cmp(&(
+                Reverse(b.exact),
+                Reverse(b.prefix),
+                b.tier,
+                Reverse(b.score),
+                &b.username_lower,
+            ))
+    });
+
+    ranked
+        .into_iter()
+        .take(MAX_INLINE_COMPLETIONS)
+        .map(|item| SlashCompletion {
+            label: format!("@{}", item.username),
+            insert: format!("@{} ", item.username),
+        })
+        .collect()
+}
+
+fn collect_user_mentions(
+    users: &HashMap<Uuid, User>,
+    channel_author_ids: &HashSet<Uuid>,
+    (needle_lower, fuzzy_query): (&str, &FuzzyQuery),
+    (matcher, seen, ranked): (
+        &mut FuzzyMatcher,
+        &mut HashSet<String>,
+        &mut Vec<RankedMention>,
+    ),
+) {
+    let mut sorted_users: Vec<&User> = users.values().collect();
+    sorted_users.sort_by(|a, b| {
+        let a_in = channel_author_ids.contains(&a.id);
+        let b_in = channel_author_ids.contains(&b.id);
+        b_in.cmp(&a_in)
+            .then_with(|| {
+                a.username
+                    .to_ascii_lowercase()
+                    .cmp(&b.username.to_ascii_lowercase())
+            })
+            .then_with(|| a.nickname.is_none().cmp(&b.nickname.is_none()))
+            .then_with(|| a.first_name.is_none().cmp(&b.first_name.is_none()))
+            .then_with(|| a.username.cmp(&b.username))
+    });
+
+    for user in sorted_users {
+        let username = sanitize_terminal_text(&user.username);
+        if username.is_empty() {
+            continue;
+        }
+        let username_lower = username.to_ascii_lowercase();
+        if !seen.insert(username_lower.clone()) {
+            continue;
+        }
+        let tier = if channel_author_ids.contains(&user.id) {
+            0
+        } else {
+            2
+        };
+        let Some(score) = score_user_mention(user, &username, matcher, fuzzy_query) else {
+            continue;
+        };
+        ranked.push(RankedMention {
+            exact: !needle_lower.is_empty() && username_lower == needle_lower,
+            prefix: !needle_lower.is_empty() && username_lower.starts_with(needle_lower),
+            tier,
+            score,
+            username_lower,
+            username,
+        });
+    }
+}
+
+fn score_user_mention(
+    user: &User,
+    sanitized_username: &str,
+    matcher: &mut FuzzyMatcher,
+    fuzzy_query: &FuzzyQuery,
+) -> Option<u32> {
+    if fuzzy_query.is_empty() {
+        return Some(0);
+    }
+    let nick = user
+        .nickname
+        .as_deref()
+        .map_or_default(sanitize_terminal_text);
+    let first = user
+        .first_name
+        .as_deref()
+        .map_or_default(sanitize_terminal_text);
+    let last = user
+        .last_name
+        .as_deref()
+        .map_or_default(sanitize_terminal_text);
+    let full_name = format!("{first} {last}").trim().to_owned();
+    matcher.score_any(
+        &[sanitized_username, &nick, &first, &last, &full_name],
+        fuzzy_query,
+    )
+}
+
+fn collect_builtin_mentions(
+    (needle_lower, fuzzy_query): (&str, &FuzzyQuery),
+    (matcher, seen, ranked): (
+        &mut FuzzyMatcher,
+        &mut HashSet<String>,
+        &mut Vec<RankedMention>,
+    ),
+) {
+    for &handle in BUILTIN_MENTIONS {
+        let handle_lower = handle.to_owned();
+        if !seen.insert(handle_lower.clone()) {
+            continue;
+        }
+        let score = if fuzzy_query.is_empty() {
+            0
+        } else {
+            let Some(score) = matcher.score(handle, fuzzy_query) else {
+                continue;
+            };
+            score
+        };
+        ranked.push(RankedMention {
+            exact: !needle_lower.is_empty() && handle_lower == needle_lower,
+            prefix: !needle_lower.is_empty() && handle_lower.starts_with(needle_lower),
+            tier: 1,
+            score,
+            username_lower: handle_lower,
+            username: handle.to_owned(),
+        });
+    }
+}

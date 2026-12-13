@@ -35,8 +35,66 @@ pub(super) fn collect_chat_line_tails(buf: &Buffer, state: &AppState, tails: &mu
     let regions = state.layout.get();
     let rect = if state.thread.is_some() {
         regions.thread_area
+    } else if !regions.messages.is_empty() && !regions.composer.is_empty() {
+        regions.messages.union(regions.composer)
     } else {
         regions.messages
     };
     kerm_tui::collect_rect_line_tails(buf, rect, tails);
+}
+
+#[cfg(test)]
+mod tests {
+    use kerm_chat_api::models::channel::Channel;
+    use kerm_tui::ThemePreset;
+    use ratatui::{Terminal, backend::TestBackend};
+    use uuid::Uuid;
+
+    use super::collect_frame_fixes;
+    use crate::state::{AppState, LoadStatus};
+
+    #[test]
+    fn collect_frame_fixes_includes_completion_slot_and_composer_rows_for_el_clearing()
+    -> Result<(), std::convert::Infallible> {
+        let mut state = AppState::new(ThemePreset::Charm);
+        let ch: Channel = serde_json::from_value(serde_json::json!({
+            "id": Uuid::from_u128(10),
+            "team_id": Uuid::from_u128(1),
+            "type": "O",
+            "display_name": "general",
+            "name": "general"
+        }))
+        .unwrap_or_else(|err| unreachable!("valid channel fixture: {err}"));
+        state.active_channel_id = Some(ch.id);
+        state.channels = vec![ch];
+        state.load_status = LoadStatus::Ready;
+        state.rebuild_sidebar();
+
+        // Render with :ro (wide emoji completions in slot), then backspace to :r (slot blank).
+        let mut terminal = Terminal::new(TestBackend::new(80, 24))?;
+        state.replace_composer_text(":ro");
+        terminal.draw(|frame| crate::ui::draw(frame, &state))?;
+
+        state.replace_composer_text(":r");
+        let mut fixes = kerm_tui::FrameFixes::default();
+        terminal.draw(|frame| {
+            crate::ui::draw(frame, &state);
+            fixes = collect_frame_fixes(frame.buffer_mut(), &state);
+        })?;
+
+        let regions = state.layout.get();
+        let slot_y = regions.messages.bottom();
+        let composer_text_y = regions.composer.y.saturating_add(1);
+        assert!(
+            fixes.line_tails.iter().any(|&(_, y)| y == slot_y),
+            "expected EL tail clear on blank completion slot row y={slot_y}, got {:?}",
+            fixes.line_tails
+        );
+        assert!(
+            fixes.line_tails.iter().any(|&(_, y)| y == composer_text_y),
+            "expected EL tail clear on composer row y={composer_text_y}, got {:?}",
+            fixes.line_tails
+        );
+        Ok(())
+    }
 }
