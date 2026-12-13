@@ -12,7 +12,7 @@ use super::{
     mute::cmd_mute,
     notify::cmd_notify,
     search::{open_saved_modal, open_search_modal},
-    status_cmd::{cmd_mouse, cmd_status, cmd_theme},
+    status_cmd::{cmd_keymap, cmd_mouse, cmd_status, cmd_theme},
     workspace::{open_channel_by_id, switch_to_workspace},
 };
 use crate::{
@@ -150,6 +150,7 @@ fn execute_slash_command(state: &mut AppState, cmd: SlashCommand) -> Vec<Effect>
         SlashCommand::Attach(arg) => cmd_attach(state, arg),
         SlashCommand::Workspace(arg) => cmd_workspace(state, arg),
         SlashCommand::Theme(arg) => cmd_theme(state, arg),
+        SlashCommand::Keymap(arg) => cmd_keymap(state, arg),
         SlashCommand::Mouse(arg) => cmd_mouse(state, arg.as_deref()),
         SlashCommand::Notify(arg) => cmd_notify(state, arg.as_deref()),
         SlashCommand::Status(arg) => cmd_status(state, arg),

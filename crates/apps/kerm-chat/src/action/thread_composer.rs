@@ -1,7 +1,9 @@
 //! Thread composer keyboard, paste, and reply/edit submission handlers.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use kerm_tui::{CompletionVisibility, ComposerStyle};
+use kerm_tui::{
+    CommonNavAction, CompletionVisibility, ComposerStyle, DispatchOutcome, is_bare_printable_char,
+};
 use rust_i18n::t;
 use uuid::Uuid;
 
@@ -12,59 +14,72 @@ use super::{
 };
 use crate::{
     attachments::parse_dropped_file_path,
+    keymap::ChatComposerAction,
     loader::SendAttachmentsParams,
     state::{AppState, InFlightThreadReply, MessageStreamState},
 };
 
 /// Handles keyboard input when `FocusPane::ThreadComposer` is active.
 pub(super) fn handle_thread_composer_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    match key.code {
-        KeyCode::Esc => handle_thread_composer_escape(state),
-        KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+    match state.keymap.composer.dispatch(key) {
+        DispatchOutcome::Matched(ChatComposerAction::ClearInput) => {
             state.clear_thread_composer();
             sync_thread_draft(state)
         }
-        KeyCode::Char('v') if key.modifiers == KeyModifiers::CONTROL => {
+        DispatchOutcome::Matched(ChatComposerAction::PasteAttachment) => {
             clipboard_read_effect(state, true)
         }
-        _ if kerm_tui::is_composer_newline_key(key) => {
+        DispatchOutcome::Matched(ChatComposerAction::Newline) => {
             insert_thread_newline(state);
             Vec::new()
         }
-        KeyCode::Enter => {
+        DispatchOutcome::Matched(ChatComposerAction::Send) => {
             if let Some(thread) = state.thread.as_deref_mut() {
                 thread.inline_cycle.clear();
             }
             submit_thread_composer(state)
         }
-        KeyCode::Right if key.modifiers == KeyModifiers::NONE => {
-            if !try_accept_thread_ghost(state)
-                && let Some(thread) = state.thread.as_deref_mut()
-            {
-                thread.inline_cycle.clear();
-                thread.completion_visibility = CompletionVisibility::Visible;
-                kerm_tui::apply_composer_key(&mut thread.composer, key);
+        DispatchOutcome::Matched(ChatComposerAction::EditLastPost)
+        | DispatchOutcome::Pending(_) => Vec::new(),
+        DispatchOutcome::Matched(
+            ChatComposerAction::HistoryPrev | ChatComposerAction::HistoryNext,
+        )
+        | DispatchOutcome::Unmatched => handle_thread_composer_fallback(state, key),
+    }
+}
+
+fn handle_thread_composer_fallback(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    if key.code == KeyCode::Right && key.modifiers == KeyModifiers::NONE {
+        if !try_accept_thread_ghost(state) {
+            apply_thread_composer_edit(state, key);
+        }
+        return Vec::new();
+    }
+    if state.keymap.common.nav.is_pending() || !is_bare_printable_char(key) {
+        match state.keymap.common.nav.dispatch(key) {
+            DispatchOutcome::Matched(CommonNavAction::PageUp) => {
+                let page = MessageStreamState::page_step(state.layout.get().thread_stream.height);
+                state.scroll_thread_up(page);
+                return super::thread::maybe_prefetch_older_thread_posts(state);
             }
-            Vec::new()
-        }
-        KeyCode::PageUp => {
-            let page = MessageStreamState::page_step(state.layout.get().thread_stream.height);
-            state.scroll_thread_up(page);
-            super::thread::maybe_prefetch_older_thread_posts(state)
-        }
-        KeyCode::PageDown => {
-            let page = MessageStreamState::page_step(state.layout.get().thread_stream.height);
-            state.scroll_thread_down(page);
-            Vec::new()
-        }
-        _ => {
-            if let Some(thread) = state.thread.as_deref_mut() {
-                thread.inline_cycle.clear();
-                thread.completion_visibility = CompletionVisibility::Visible;
-                kerm_tui::apply_composer_key(&mut thread.composer, key);
+            DispatchOutcome::Matched(CommonNavAction::PageDown) => {
+                let page = MessageStreamState::page_step(state.layout.get().thread_stream.height);
+                state.scroll_thread_down(page);
+                return Vec::new();
             }
-            Vec::new()
+            DispatchOutcome::Pending(_) => return Vec::new(),
+            _ => {}
         }
+    }
+    apply_thread_composer_edit(state, key);
+    Vec::new()
+}
+
+fn apply_thread_composer_edit(state: &mut AppState, key: KeyEvent) {
+    if let Some(thread) = state.thread.as_deref_mut() {
+        thread.inline_cycle.clear();
+        thread.completion_visibility = CompletionVisibility::Visible;
+        kerm_tui::apply_composer_key(&mut thread.composer, key);
     }
 }
 
@@ -135,7 +150,7 @@ pub(super) fn handle_thread_paste(state: &mut AppState, text: &str) {
     }
 }
 
-fn handle_thread_composer_escape(state: &mut AppState) -> Vec<Effect> {
+pub(super) fn handle_thread_composer_escape(state: &mut AppState) -> Vec<Effect> {
     let has_visible_completions = state
         .thread
         .as_deref()

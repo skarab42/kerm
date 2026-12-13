@@ -7,6 +7,7 @@ pub mod dividers;
 pub mod help_bar;
 pub mod help_modal;
 pub mod input_box;
+pub mod keymap_picker;
 pub mod list;
 pub mod modal;
 pub mod notify_settings;

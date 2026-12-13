@@ -1,6 +1,7 @@
 //! Keyboard and bracketed-paste input handlers across onboarding, overlays, and chat panes.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::KeyEvent;
+use kerm_tui::{CommonGlobalAction, DispatchOutcome};
 
 pub(super) use super::messages_input::maybe_prefetch_older_posts;
 use super::{
@@ -17,12 +18,16 @@ use super::{
     onboarding::handle_onboarding_key,
     overlays::handle_overlay_key,
     search::{open_search_modal, paste_search_input},
-    thread::handle_thread_messages_key,
-    thread_composer::{handle_thread_composer_key, handle_thread_paste, try_thread_tab_completion},
+    thread::{handle_thread_messages_dismiss, handle_thread_messages_key},
+    thread_composer::{
+        handle_thread_composer_escape, handle_thread_composer_key, handle_thread_paste,
+        try_thread_tab_completion,
+    },
     workspace::{open_selected_channel, open_thread_from_summary},
 };
 use crate::{
     attachments::parse_dropped_file_path,
+    keymap::{ChatGlobalAction, ChatSidebarAction},
     state::{AppState, CompletionVisibility, FocusPane, Overlay, QuickSwitcherState, Screen},
 };
 
@@ -50,25 +55,40 @@ fn handle_chat_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
         }
         Overlay::DmPicker(_) => return paste_dm_picker_input(state, text),
         Overlay::Search(_) => paste_search_input(state, text),
-        Overlay::None if state.focus == FocusPane::Composer => {
+        Overlay::None => handle_pane_paste(state, text),
+        Overlay::Help
+        | Overlay::ThemePicker(_)
+        | Overlay::KeymapPicker(_)
+        | Overlay::StatusPicker(_)
+        | Overlay::WorkspacePicker(_)
+        | Overlay::DeleteConfirm(_)
+        | Overlay::MediaPreview(_)
+        | Overlay::NotifySettings(_) => {}
+    }
+    Vec::new()
+}
+
+fn handle_pane_paste(state: &mut AppState, text: &str) {
+    match state.focus {
+        FocusPane::Composer => {
             if let Some(path) = parse_dropped_file_path(text) {
                 let current = state.composer.lines().join("\n");
-                let cmd_only = current.trim().to_ascii_lowercase();
-                if matches!(cmd_only.as_str(), "/attach" | "/upload") {
+                if matches!(
+                    current.trim().to_ascii_lowercase().as_str(),
+                    "/attach" | "/upload"
+                ) {
                     state.clear_composer();
                 }
                 attach_local_path(state, path, false);
-                return Vec::new();
+                return;
             }
             state.completion_visibility = CompletionVisibility::Visible;
             state.inline_cycle.clear();
             state.input_history.reset_navigation();
             kerm_tui::apply_composer_paste(&mut state.composer, text);
         }
-        Overlay::None if state.focus == FocusPane::ThreadComposer => {
-            handle_thread_paste(state, text);
-        }
-        Overlay::None => {
+        FocusPane::ThreadComposer => handle_thread_paste(state, text),
+        _ => {
             if let Some(path) = parse_dropped_file_path(text) {
                 let in_thread = state.focus == FocusPane::ThreadMessages && state.thread.is_some();
                 attach_local_path(state, path, in_thread);
@@ -80,86 +100,129 @@ fn handle_chat_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
                 state.sync_composer_focus();
             }
         }
-        Overlay::Help
-        | Overlay::ThemePicker(_)
-        | Overlay::StatusPicker(_)
-        | Overlay::WorkspacePicker(_)
-        | Overlay::DeleteConfirm(_)
-        | Overlay::MediaPreview(_)
-        | Overlay::NotifySettings(_) => {}
     }
-    Vec::new()
 }
 
 pub(super) fn handle_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
-        state.should_quit = true;
-        return flush_active_drafts(state);
+    let common_outcome = state.keymap.common.global.dispatch(key);
+    match common_outcome {
+        DispatchOutcome::Matched(CommonGlobalAction::Quit) => {
+            state.should_quit = true;
+            return flush_active_drafts(state);
+        }
+        DispatchOutcome::Matched(CommonGlobalAction::Redraw) => {
+            return vec![Effect::Session(SessionEffect::Redraw)];
+        }
+        _ => {}
     }
 
     if matches!(state.screen, Screen::Onboarding(_)) {
-        return handle_onboarding_key(state, key);
+        return handle_onboarding_key(state, key, &common_outcome);
     }
 
     if state.overlay != Overlay::None {
-        return handle_overlay_key(state, key);
+        return handle_overlay_key(state, key, &common_outcome);
     }
 
-    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('k') {
-        state.open_overlay(Overlay::QuickSwitcher(QuickSwitcherState::default()));
-        return Vec::new();
-    }
-    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('f') {
-        return open_search_modal(state, None);
+    if active_pane_is_pending(state) {
+        return dispatch_active_pane(state, key);
     }
 
-    if key.modifiers.contains(KeyModifiers::ALT) && matches!(key.code, KeyCode::Up | KeyCode::Down)
-    {
-        return handle_alt_key(state, key.code);
+    if state.keymap.global.is_pending() {
+        return dispatch_chat_global(state, key).unwrap_or_default();
     }
 
-    handle_chat_key(state, key)
+    match common_outcome {
+        DispatchOutcome::Matched(CommonGlobalAction::Dismiss) => handle_global_dismiss(state),
+        DispatchOutcome::Matched(CommonGlobalAction::FocusNext) => handle_focus_cycle(state, false),
+        DispatchOutcome::Matched(CommonGlobalAction::FocusPrev) => handle_focus_cycle(state, true),
+        DispatchOutcome::Pending(_) => Vec::new(),
+        DispatchOutcome::Unmatched
+        | DispatchOutcome::Matched(CommonGlobalAction::Quit | CommonGlobalAction::Redraw) => {
+            if let Some(effects) = dispatch_chat_global(state, key) {
+                return effects;
+            }
+            dispatch_active_pane(state, key)
+        }
+    }
 }
 
-fn handle_chat_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    match key.code {
-        KeyCode::Esc if state.banner.is_some() => {
-            state.clear_banner();
+fn active_pane_is_pending(state: &AppState) -> bool {
+    match state.focus {
+        FocusPane::Sidebar => state.keymap.sidebar.is_pending(),
+        FocusPane::Messages | FocusPane::ThreadMessages => state.keymap.messages.is_pending(),
+        FocusPane::Composer => state.keymap.composer.is_pending(),
+        FocusPane::ThreadComposer => {
+            state.keymap.composer.is_pending() || state.keymap.common.nav.is_pending()
+        }
+    }
+}
+
+fn dispatch_chat_global(state: &mut AppState, key: KeyEvent) -> Option<Vec<Effect>> {
+    match state.keymap.global.dispatch(key) {
+        DispatchOutcome::Matched(action) => Some(apply_chat_global_action(state, action)),
+        DispatchOutcome::Pending(_) => Some(Vec::new()),
+        DispatchOutcome::Unmatched => None,
+    }
+}
+
+fn apply_chat_global_action(state: &mut AppState, action: ChatGlobalAction) -> Vec<Effect> {
+    state.keymap.reset_pending();
+    match action {
+        ChatGlobalAction::QuickSwitcher => {
+            state.open_overlay(Overlay::QuickSwitcher(QuickSwitcherState::default()));
             Vec::new()
         }
-        KeyCode::Esc
-            if !matches!(
-                state.focus,
-                FocusPane::ThreadMessages | FocusPane::ThreadComposer
-            ) =>
-        {
-            handle_chat_escape(state)
+        ChatGlobalAction::Search => open_search_modal(state, None),
+        ChatGlobalAction::PrevChannel => {
+            state.move_sidebar_channel(-1);
+            open_selected_channel(state)
         }
-        KeyCode::Tab | KeyCode::BackTab => {
-            let reverse = key.code == KeyCode::BackTab;
-            let completed = match state.focus {
-                FocusPane::Composer => try_composer_tab_completion(state, reverse),
-                FocusPane::ThreadComposer => try_thread_tab_completion(state, reverse),
-                _ => false,
-            };
-            if completed {
-                return Vec::new();
-            }
-            if reverse {
-                state.cycle_focus_reverse();
-            } else {
-                state.cycle_focus();
-            }
-            state.sync_composer_focus();
-            Vec::new()
+        ChatGlobalAction::NextChannel => {
+            state.move_sidebar_channel(1);
+            open_selected_channel(state)
         }
-        _ => match state.focus {
-            FocusPane::Composer => handle_composer_key(state, key),
-            FocusPane::Sidebar => handle_sidebar_key(state, key.code),
-            FocusPane::Messages => handle_messages_key(state, key.code),
-            FocusPane::ThreadMessages => handle_thread_messages_key(state, key),
-            FocusPane::ThreadComposer => handle_thread_composer_key(state, key),
-        },
+    }
+}
+
+fn handle_global_dismiss(state: &mut AppState) -> Vec<Effect> {
+    state.keymap.reset_pending();
+    if state.banner.is_some() {
+        state.clear_banner();
+        return Vec::new();
+    }
+    match state.focus {
+        FocusPane::ThreadMessages => handle_thread_messages_dismiss(state),
+        FocusPane::ThreadComposer => handle_thread_composer_escape(state),
+        _ => handle_chat_escape(state),
+    }
+}
+
+fn handle_focus_cycle(state: &mut AppState, reverse: bool) -> Vec<Effect> {
+    let completed = match state.focus {
+        FocusPane::Composer => try_composer_tab_completion(state, reverse),
+        FocusPane::ThreadComposer => try_thread_tab_completion(state, reverse),
+        _ => false,
+    };
+    if completed {
+        return Vec::new();
+    }
+    if reverse {
+        state.cycle_focus_reverse();
+    } else {
+        state.cycle_focus();
+    }
+    state.sync_composer_focus();
+    Vec::new()
+}
+
+fn dispatch_active_pane(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    match state.focus {
+        FocusPane::Composer => handle_composer_key(state, key),
+        FocusPane::Sidebar => handle_sidebar_key(state, key),
+        FocusPane::Messages => handle_messages_key(state, key),
+        FocusPane::ThreadMessages => handle_thread_messages_key(state, key),
+        FocusPane::ThreadComposer => handle_thread_composer_key(state, key),
     }
 }
 
@@ -196,39 +259,37 @@ fn handle_chat_escape(state: &mut AppState) -> Vec<Effect> {
     Vec::new()
 }
 
-fn handle_alt_key(state: &mut AppState, code: KeyCode) -> Vec<Effect> {
-    match code {
-        KeyCode::Up => {
-            state.move_sidebar_channel(-1);
-            open_selected_channel(state)
-        }
-        KeyCode::Down => {
-            state.move_sidebar_channel(1);
-            open_selected_channel(state)
-        }
-        _ => Vec::new(),
-    }
-}
-
-fn handle_sidebar_key(state: &mut AppState, code: KeyCode) -> Vec<Effect> {
-    match code {
-        KeyCode::Up | KeyCode::Char('k') => {
+fn handle_sidebar_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    let DispatchOutcome::Matched(action) = state.keymap.sidebar.dispatch(key) else {
+        return Vec::new();
+    };
+    match action {
+        ChatSidebarAction::MoveUp => {
             state.move_sidebar(-1);
             Vec::new()
         }
-        KeyCode::Down | KeyCode::Char('j') => {
+        ChatSidebarAction::MoveDown => {
             state.move_sidebar(1);
             Vec::new()
         }
-        KeyCode::Left | KeyCode::Char('h') => handle_sidebar_fold(state, true),
-        KeyCode::Right | KeyCode::Char('l') => handle_sidebar_fold(state, false),
-        KeyCode::Char(' ') => toggle_selected_header(state),
-        KeyCode::Char('m') => toggle_selected_sidebar_mute(state),
-        KeyCode::Char('d') if state.selected_draft_entry().is_some() => {
+        ChatSidebarAction::MoveLeft => handle_sidebar_fold(state, true),
+        ChatSidebarAction::MoveRight => handle_sidebar_fold(state, false),
+        ChatSidebarAction::JumpTop => {
+            state.jump_sidebar_edge(true);
+            Vec::new()
+        }
+        ChatSidebarAction::JumpBottom => {
+            state.jump_sidebar_edge(false);
+            Vec::new()
+        }
+        ChatSidebarAction::ToggleSection => toggle_selected_header(state),
+        ChatSidebarAction::Mute => toggle_selected_sidebar_mute(state),
+        ChatSidebarAction::DeleteDraft if state.selected_draft_entry().is_some() => {
             delete_selected_draft(state)
         }
-        KeyCode::Enter => handle_sidebar_enter(state),
-        _ => Vec::new(),
+        ChatSidebarAction::DeleteDraft => Vec::new(),
+        ChatSidebarAction::Confirm => handle_sidebar_enter(state),
+        ChatSidebarAction::SearchLocal => open_search_modal(state, None),
     }
 }
 

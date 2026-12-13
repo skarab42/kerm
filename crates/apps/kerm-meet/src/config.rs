@@ -195,6 +195,12 @@ impl ConfigStore {
         Self { paths }
     }
 
+    /// Returns the path to the shared `keymap.toml` override file.
+    #[must_use]
+    pub(crate) fn keymap_path(&self) -> std::path::PathBuf {
+        self.paths.keymap_path()
+    }
+
     /// Loads `[ui]` and `[meet]` from `<config_dir>/kerm/config.toml`.
     #[must_use]
     pub(crate) fn load_config(&self) -> MeetConfig {
@@ -294,6 +300,7 @@ mod tests {
         };
         let expected_ui = UiPreferences {
             theme: ThemePreset::Tokyo,
+            keymap: kerm_tui::KeymapPreset::Default,
             lang: Some("fr".to_owned()),
             mouse_capture: true,
         };

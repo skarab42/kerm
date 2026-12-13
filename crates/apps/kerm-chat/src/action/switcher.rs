@@ -1,32 +1,9 @@
-//! Keyboard and selection handlers for the `Ctrl+K` quick-switcher modal.
+//! Selection handlers for the `Ctrl+K` quick-switcher modal.
 
-use crossterm::event::KeyEvent;
-use kerm_tui::{ListPickerAction, handle_filterable_picker_key, wrap_index};
+use kerm_tui::wrap_index;
 
 use super::{Effect, dm::create_dm_with_user, workspace::open_channel_by_id};
 use crate::state::{AppState, FocusPane, Overlay, SwitcherItem};
-
-pub(super) fn handle_switcher_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    let Overlay::QuickSwitcher(sw) = &mut state.overlay else {
-        return Vec::new();
-    };
-    match handle_filterable_picker_key(&mut sw.query, key) {
-        ListPickerAction::Cancel => {
-            state.dismiss_overlay();
-            Vec::new()
-        }
-        ListPickerAction::Confirm => confirm_switcher_selection(state),
-        ListPickerAction::Move(delta) => {
-            move_switcher_selection(state, delta);
-            Vec::new()
-        }
-        ListPickerAction::QueryChanged => {
-            sw.selected = 0;
-            Vec::new()
-        }
-        ListPickerAction::Unhandled => Vec::new(),
-    }
-}
 
 pub(super) fn move_switcher_selection(state: &mut AppState, delta: isize) {
     let Overlay::QuickSwitcher(sw) = &state.overlay else {

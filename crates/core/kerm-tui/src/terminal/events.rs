@@ -30,7 +30,7 @@ pub enum TerminalEvent {
     FocusGained,
     /// Terminal window or pane lost focus (`CSI O`).
     FocusLost,
-    /// Full terminal repaint requested (`F5`, `Ctrl+L`, or `Resize`).
+    /// Full terminal repaint requested (`Resize`).
     Redraw,
     /// Input stream closed or errored; caller should exit cleanly.
     Quit,
@@ -42,14 +42,6 @@ pub enum TerminalEvent {
 #[must_use]
 pub fn map_terminal_event(maybe_event: Option<std::io::Result<Event>>) -> TerminalEvent {
     match maybe_event {
-        Some(Ok(Event::Key(key)))
-            if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat)
-                && (key.code == KeyCode::F(5)
-                    || (key.code == KeyCode::Char('l')
-                        && key.modifiers.contains(KeyModifiers::CONTROL))) =>
-        {
-            TerminalEvent::Redraw
-        }
         Some(Ok(Event::Key(key)))
             if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) =>
         {

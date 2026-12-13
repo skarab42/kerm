@@ -145,7 +145,7 @@ pub(super) fn handle_notify_settings_key(state: &mut AppState, key: KeyEvent) ->
     let Overlay::NotifySettings(modal) = &mut state.overlay else {
         return Vec::new();
     };
-    match kerm_tui::handle_notify_settings_key(modal, key) {
+    match kerm_tui::handle_notify_settings_key(&mut state.keymap.common, modal, key) {
         NotifySettingsOutcome::Close => {
             state.dismiss_overlay();
             Vec::new()

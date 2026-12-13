@@ -1,0 +1,261 @@
+# kerm Keybindings
+
+Single source of truth for keyboard presets, `keymap.toml` customization, and action bindings across all `kerm` TUI applications (`kerm-chat`, `kerm-meet`, and shared modals/lists). See [ADR 0001](adr/0001-keymap-architecture-and-boundaries.md) for the keymap architecture and the boundary between configurable actions and inline text-editor primitives.
+
+---
+
+## 1. Selecting a Preset
+
+`kerm` ships with three built-in keybinding presets:
+
+| Preset | Description |
+| --- | --- |
+| `default` | Balanced bindings: arrow keys + Vim `h`/`j`/`k`/`l` navigation, `Ctrl+C` quit. |
+| `vim` | Vim-first navigation (`Ctrl+U`/`Ctrl+D`, `Ctrl+B`, `g g`/`{`, `G`/`}`, `/` search, `g f` permalink, `z a` section fold, `Alt+j`/`Alt+k` channel switching). |
+| `vscode` | IDE-style bindings (`Ctrl+P` quick switcher, `F2` edit, `Delete` delete, `Ctrl+Shift+C` copy, `Ctrl+Q` quit, `F1` help, no single-letter list navigation). |
+
+You can switch presets in three ways:
+
+1. **CLI flag** *(overrides & persists to `config.toml`)*:
+   ```sh
+   kerm-chat --keymap vim
+   kerm-meet my-room --nick Alice --keymap vscode
+   ```
+2. **Configuration file** (`<config_dir>/kerm/config.toml`):
+   ```toml
+   [ui]
+   keymap = "vim" # "default" | "vim" | "vscode"
+   ```
+3. **Interactive command** *(inside `kerm-chat` or `kerm-meet`)*:
+   - `/keymap` opens the interactive preset picker (`Enter` applies & saves to `config.toml`, `Esc` cancels).
+   - `/keymap <default|vim|vscode>` switches and persists immediately.
+
+---
+
+## 2. Customizing with `keymap.toml`
+
+User overrides live in `<config_dir>/kerm/keymap.toml`, shared across all `kerm` apps:
+
+- `/keymap edit` creates a starter `keymap.toml` if it does not yet exist and opens it in your OS default editor.
+- `/keymap reload` reloads `keymap.toml` live without restarting the app.
+
+---
+
+## 3. 3-Layer Cascade & Syntax
+
+Keybindings resolve in three layers (later layers override earlier ones):
+
+1. **Built-in preset** (`default`, `vim`, or `vscode`).
+2. **Suite-wide overrides** (`[common.global]`, `[common.nav]`, `[common.composer]`, `[common.modal]`) — automatically inherited by app panes and shared modals/pickers that map those common actions.
+3. **App-specific overrides** (`[chat.*]`, `[meet.*]`) — override only that app's section without affecting other apps.
+
+### Action → Keys Syntax
+
+Each entry maps a `snake_case` action name to a single key sequence string or an array of key sequence strings (the first binding is displayed in help bars and modals):
+
+- **Single key:** `jump_bottom = "}"`
+- **Multiple bindings:** `jump_bottom = ["End", "G", "}"]`
+- **Unbind an action:** `delete_draft = []`
+- **Multi-key chords:** space-separated key inputs, e.g. `"g g"`, `"g f"`, `"z a"`. While a chord prefix is waiting for the next key, the status strip displays the pending prefix (e.g. `g …`); press `Esc` to cancel it.
+
+### Conflict Eviction & Resilient Loading
+
+- **Automatic conflict eviction:** Assigning a key sequence (or a prefix/extension of an existing chord) to an action automatically evicts the conflicting binding from any other action in the same table, so user overrides always win cleanly.
+- **Resilient warnings:** Missing `keymap.toml` files are ignored. Malformed TOML, unknown action names, or invalid key specs log a warning to the app's log file and fall back to the previous/preset binding without crashing.
+
+### Key Notation Guide
+
+- **Modifiers:** `Ctrl+K`, `Shift+Enter`, `Alt+Up`, `Ctrl+Shift+C` (`Ctrl+<UPPER>` ASCII letters are normalized so `"Ctrl+C"` matches standard terminal events; `BackTab` is normalized to `Shift+Tab`).
+- **Named keys:** `Enter`, `Esc`, `Tab`, `Shift+Tab`, `Space`, `Backspace`, `Delete`, `Up`, `Down`, `Left`, `Right`, `Home`, `End`, `PageUp`, `PageDown`, `F1`–`F12`.
+- **Characters:** Single printable characters like `"j"`, `"G"`, `"/"`, `"?"`, `"{"`, `"}"`.
+- **Composer editing note:** Standard typing, cursor movement, selection, undo/redo, and word deletion (`Alt+Backspace`/`Ctrl+Backspace`, `Alt+Delete`/`Ctrl+Delete`) in text composers remain handled by `ratatui-textarea`.
+
+---
+
+## 4. Complete Preset Reference Tables
+
+### Shared Suite (`[common.*]`)
+
+#### `[common.global]`
+
+| Action | `default` | `vim` | `vscode` | Description |
+| --- | --- | --- | --- | --- |
+| `quit` | `Ctrl+C` | `Ctrl+C` | `Ctrl+C`, `Ctrl+Q` | Exit the application cleanly |
+| `focus_next` | `Tab` | `Tab` | `Tab` | Cycle focus to the next pane/control |
+| `focus_prev` | `Shift+Tab` | `Shift+Tab` | `Shift+Tab` | Cycle focus to the previous pane/control |
+| `dismiss` | `Esc` | `Esc` | `Esc` | Dismiss active modal, banner, or transient UI |
+| `redraw` | `F5`, `Ctrl+L` | `F5`, `Ctrl+L` | `F5`, `Ctrl+L` | Clear and force a full terminal repaint |
+
+#### `[common.nav]`
+
+| Action | `default` | `vim` | `vscode` | Description |
+| --- | --- | --- | --- | --- |
+| `move_up` | `Up`, `k`, `Ctrl+P` | `k`, `Up`, `Ctrl+P` | `Up`, `Ctrl+P` | Move selection or scroll up one row |
+| `move_down` | `Down`, `j`, `Ctrl+N` | `j`, `Down`, `Ctrl+N` | `Down`, `Ctrl+N` | Move selection or scroll down one row |
+| `move_left` | `Left`, `h` | `h`, `Left` | `Left` | Move selection or focus left |
+| `move_right` | `Right`, `l` | `l`, `Right` | `Right` | Move selection or focus right |
+| `page_up` | `PageUp` | `PageUp`, `Ctrl+B` | `PageUp` | Scroll up by one viewport page |
+| `page_down` | `PageDown` | `PageDown` | `PageDown` | Scroll down by one viewport page |
+| `half_page_up` | *(unbound)* | `Ctrl+U` | *(unbound)* | Scroll up by half a viewport page |
+| `half_page_down` | *(unbound)* | `Ctrl+D` | *(unbound)* | Scroll down by half a viewport page |
+| `jump_top` | `Home` | `g g`, `{`, `Home` | `Home` | Jump to the first item or top of stream |
+| `jump_bottom` | `End`, `G` | `G`, `}`, `End` | `End` | Jump to the last item or bottom of stream |
+| `confirm` | `Enter` | `Enter` | `Enter` | Confirm highlighted selection |
+| `cancel` | `Esc`, `q` | `Esc`, `q` | `Esc` | Cancel or close picker/modal |
+
+#### `[common.composer]`
+
+| Action | `default` | `vim` | `vscode` | Description |
+| --- | --- | --- | --- | --- |
+| `send` | `Enter` | `Enter` | `Enter` | Submit message, edit, or `/command` |
+| `newline` | `Shift+Enter`, `Alt+Enter`, `Ctrl+J` | `Shift+Enter`, `Alt+Enter`, `Ctrl+J` | `Shift+Enter`, `Alt+Enter`, `Ctrl+J` | Insert a literal newline (`Ctrl+J` universal fallback) |
+| `clear_input` | `Ctrl+U` | `Ctrl+U` | `Ctrl+U` | Clear composer buffer and reset history navigation |
+| `history_prev` | `Up` | `Up` | `Up` | Recall previous prefix-filtered input history entry |
+| `history_next` | `Down` | `Down` | `Down` | Recall next prefix-filtered input history entry |
+
+#### `[common.modal]`
+
+| Action | `default` | `vim` | `vscode` | Description |
+| --- | --- | --- | --- | --- |
+| `toggle` | `Space` | `Space` | `Space` | Toggle a checkbox, radio option, or onboarding save-token toggle |
+| `test_notification` | `t`, `T` | `t`, `T` | `t`, `T` | Send a test notification from `/notify` |
+| `confirm_yes` | `y`, `Y` | `y`, `Y` | `y`, `Y` | Confirm a yes/no dialog (e.g. delete confirmation) |
+| `confirm_no` | `n`, `N` | `n`, `N` | `n`, `N` | Decline/cancel a yes/no dialog |
+
+---
+
+### `kerm-chat` (`[chat.*]`)
+
+#### `[chat.global]`
+
+| Action | `default` | `vim` | `vscode` | Description |
+| --- | --- | --- | --- | --- |
+| `quick_switcher` | `Ctrl+K` | `Ctrl+K` | `Ctrl+P`, `Ctrl+K` | Open quick channel/DM/user switcher |
+| `search` | `Ctrl+F` | `Ctrl+F` | `Ctrl+F` | Open Search & Saved modal (`Tab` switches tabs, `Ctrl+D` unsaves on `Saved`) |
+| `prev_channel` | `Alt+Up` | `Alt+k`, `Alt+Up` | `Alt+Up` | Switch to previous channel in sidebar |
+| `next_channel` | `Alt+Down` | `Alt+j`, `Alt+Down` | `Alt+Down` | Switch to next channel in sidebar |
+
+#### `[chat.sidebar]`
+
+Inherits `move_up`, `move_down`, `move_left`, `move_right`, `jump_top`, `jump_bottom`, and `confirm` from `[common.nav]`, plus:
+
+| Action | `default` | `vim` | `vscode` | Description |
+| --- | --- | --- | --- | --- |
+| `toggle_section` | `Space` | `Space`, `z a` | `Space` | Collapse/expand selected section header |
+| `mute` | `m` | `m` | `m` | Toggle mute on selected channel, DM, or custom category |
+| `delete_draft` | `d` | `d` | `Delete` | Delete selected draft from `DRAFTS` (or retry failed deletion) |
+| `search_local` | *(unbound)* | `/` | *(unbound)* | Open Search & Saved modal from sidebar |
+
+#### `[chat.messages]` *(Main Stream & Thread Stream)*
+
+Inherits `move_up`, `move_down`, `move_left`, `move_right`, `page_up`, `page_down`, `half_page_up`, `half_page_down`, `jump_top`, `jump_bottom`, and `confirm` (`Enter`: open thread in main stream, focus thread composer inside thread) from `[common.nav]`, plus:
+
+| Action | `default` | `vim` | `vscode` | Description |
+| --- | --- | --- | --- | --- |
+| `open_thread` | `t` | `t` | `t` | Open thread for selected message (or close active thread) |
+| `jump_permalink` | `g` | `g f` | `g` | Jump in-app to the original message of a same-workspace permalink embed |
+| `edit` | `e` | `e` | `F2`, `e` | Edit selected own message in the composer |
+| `delete` | `d` | `d` | `Delete`, `d` | Delete selected own message (with confirmation modal) |
+| `react` | `r` | `r` | `r` | Open filterable emoji reaction picker for selected message |
+| `copy` | `y` | `y` | `Ctrl+Shift+C`, `y` | Copy selected message text (or attachment summary) via OSC 52 + OS clipboard |
+| `bookmark` | `b` | `b` | `b` | Save/unsave (bookmark/flag) selected message |
+| `preview_media` | `v` | `v` | `v` | Preview attached media/text/OpenGraph or webhook image in-TUI |
+| `open_media` | `o` | `o` | `o` | Open attached non-executable file or link in OS default app |
+| `save_media` | `s` | `s` | `s` | Save attached file to Downloads |
+| `search_local` | *(unbound)* | `/` | *(unbound)* | Open Search & Saved modal from message stream |
+
+#### `[chat.composer]` *(Main Composer & Thread Composer)*
+
+Inherits all `[common.composer]` actions (`send`, `newline`, `clear_input`, `history_prev`, `history_next`), plus:
+
+| Action | `default` | `vim` | `vscode` | Description |
+| --- | --- | --- | --- | --- |
+| `edit_last_post` | `Ctrl+E` | `Ctrl+E` | `Ctrl+E` | Edit your latest message in the active channel |
+| `paste_attachment` | `Ctrl+V` | `Ctrl+V` | `Ctrl+V` | Paste an image from the OS clipboard as a queued attachment |
+
+*(Inline completion in composers: `Tab` / `Shift+Tab` cycles `/command`, `@mention`, and `:emoji:` suggestions; `Right` at end of line accepts inline ghost text.)*
+
+#### `[chat.modals]`
+
+| Action | `default` | `vim` | `vscode` | Description |
+| --- | --- | --- | --- | --- |
+| `clear_custom_status` | `x`, `Delete` | `x`, `Delete` | `x`, `Delete` | Clear active custom status inside the status picker modal |
+| `unsave_post` | `Ctrl+D` | `Ctrl+D` | `Ctrl+D` | Unsave (unbookmark) the highlighted post on the Search modal's Saved tab |
+
+---
+
+### `kerm-meet` (`[meet.*]`)
+
+#### `[meet.global]`
+
+| Action | `default` | `vim` | `vscode` | Description |
+| --- | --- | --- | --- | --- |
+| `open_theme_picker` | `Ctrl+T` | `Ctrl+T` | `Ctrl+T` | Open interactive live-preview theme picker modal |
+
+#### `[meet.lobby]`
+
+| Action | `default` | `vim` | `vscode` | Description |
+| --- | --- | --- | --- | --- |
+| `random_room` | `Ctrl+N` | `Ctrl+N` | `Ctrl+N` | Generate a random room name and focus the room input field |
+
+#### `[meet.controls]`
+
+Inherits `move_up`, `move_down`, `page_up`, `page_down`, `half_page_up`, `half_page_down`, `jump_top`, and `jump_bottom` from `[common.nav]` (`move_left`/`move_right` are intentionally omitted so `h`/`l` stay dedicated to Raise Hand and Leave Room), plus:
+
+| Action | `default` | `vim` | `vscode` | Description |
+| --- | --- | --- | --- | --- |
+| `toggle_mic` | `m` | `m` | `m` | Toggle local microphone mute |
+| `toggle_camera` | `v` | `v` | `v` | Toggle local camera mute |
+| `toggle_hand` | `h` | `h` | `h` | Toggle local raised-hand state |
+| `toggle_video_stage` | `w` | `w` | `w` | Toggle remote video stage rendering |
+| `next_speaker` | `n` | `n` | `n` | Pin next video speaker |
+| `prev_speaker` | `p` | `p` | `p` | Pin previous video speaker |
+| `open_audio_picker` | `a` | `a` | `a` | Open audio device picker modal |
+| `open_camera_picker` | `c` | `c` | `c` | Open webcam device picker modal |
+| `leave_room` | `l` | `l` | `l` | Leave active room and return to lobby |
+| `open_help` | `?` | `?` | `F1`, `?` | Open scrollable `/help` modal |
+
+#### `[meet.composer]`
+
+Inherits all `[common.composer]` actions (`send`, `newline`, `clear_input`, `history_prev`, `history_next`) and can override any of them specifically for `kerm-meet`.
+
+---
+
+## 5. Complete Example `keymap.toml`
+
+Place at `<config_dir>/kerm/keymap.toml` (or run `/keymap edit`), then run `/keymap reload` to apply immediately:
+
+```toml
+# Layer 2: Suite-wide overrides (apply to kerm-chat, kerm-meet, and shared modals)
+[common.global]
+quit = ["Ctrl+C", "Ctrl+Q"]
+
+[common.nav]
+jump_top = ["g g", "Home"]
+jump_bottom = ["G", "}", "End"]
+half_page_up = "Ctrl+U"
+half_page_down = "Ctrl+D"
+
+[common.composer]
+newline = ["Shift+Enter", "Alt+Enter", "Ctrl+J"]
+
+# Layer 3: kerm-chat overrides
+[chat.global]
+quick_switcher = ["Ctrl+P", "Ctrl+K"]
+
+[chat.sidebar]
+toggle_section = ["Space", "z a"]
+delete_draft = [] # unbind quick draft deletion
+
+[chat.messages]
+jump_permalink = "g f"
+search_local = "/"
+
+[chat.composer]
+edit_last_post = "Ctrl+E"
+
+# Layer 3: kerm-meet overrides
+[meet.controls]
+toggle_mic = ["m", "Space"]
+open_help = ["F1", "?"]
+```

@@ -24,7 +24,8 @@ use super::{
     },
     search_tasks::{spawn_search_effect, spawn_set_post_flagged},
     session_effects::{
-        handle_connect_effect, handle_save_collapsed_sections, handle_save_command_history,
+        handle_connect_effect, handle_edit_keymap, handle_reload_keymap,
+        handle_save_collapsed_sections, handle_save_command_history, handle_save_keymap,
         handle_save_notifications, handle_save_theme, handle_set_mouse_capture,
         handle_switch_workspace, save_workspace_preference, send_realtime_cmd,
         start_realtime_session, stop_realtime_session,
@@ -144,6 +145,9 @@ fn dispatch_preference_or_notify_effect(
             save_workspace_preference(ctx, &subdomain);
         }
         SessionEffect::SaveTheme(preset) => handle_save_theme(ctx, preset),
+        SessionEffect::SaveKeymap(preset) => handle_save_keymap(ctx, preset),
+        SessionEffect::EditKeymap => handle_edit_keymap(ctx),
+        SessionEffect::ReloadKeymap => handle_reload_keymap(ctx),
         SessionEffect::SetMouseCapture(enabled) => {
             handle_set_mouse_capture(session, ctx, enabled);
         }
@@ -161,7 +165,8 @@ fn dispatch_preference_or_notify_effect(
             bell,
         } => dispatch_notification(ctx.notify_caps, &title, &body, desktop, bell),
         SessionEffect::SetWindowTitle(title) => apply_window_title(&title),
-        SessionEffect::ConnectWithToken { .. }
+        SessionEffect::Redraw
+        | SessionEffect::ConnectWithToken { .. }
         | SessionEffect::StartRealtime { .. }
         | SessionEffect::StopRealtime
         | SessionEffect::WatchChannel { .. }

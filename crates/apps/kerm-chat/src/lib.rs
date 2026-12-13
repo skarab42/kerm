@@ -8,6 +8,7 @@ mod command;
 mod config;
 mod format;
 mod i18n;
+mod keymap;
 mod loader;
 mod runtime;
 mod state;

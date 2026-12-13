@@ -1,0 +1,185 @@
+//! Built-in `kerm-chat` preset binding matrices (`default`, `vim`, `vscode`) and inheritance helpers.
+
+use std::collections::BTreeMap;
+
+use kerm_tui::{
+    CommonComposerAction, CommonNavAction, Keymap, KeymapPreset,
+    keymap::{common_composer_defaults, common_nav_defaults},
+};
+
+use super::{
+    ChatComposerAction, ChatGlobalAction, ChatMessagesAction, ChatModalAction, ChatSidebarAction,
+};
+
+pub(super) const fn chat_global_defaults(
+    preset: KeymapPreset,
+) -> &'static [(ChatGlobalAction, &'static [&'static str])] {
+    match preset {
+        KeymapPreset::Default => &[
+            (ChatGlobalAction::QuickSwitcher, &["Ctrl+K"]),
+            (ChatGlobalAction::Search, &["Ctrl+F"]),
+            (ChatGlobalAction::PrevChannel, &["Alt+Up"]),
+            (ChatGlobalAction::NextChannel, &["Alt+Down"]),
+        ],
+        KeymapPreset::Vim => &[
+            (ChatGlobalAction::QuickSwitcher, &["Ctrl+K"]),
+            (ChatGlobalAction::Search, &["Ctrl+F"]),
+            (ChatGlobalAction::PrevChannel, &["Alt+k", "Alt+Up"]),
+            (ChatGlobalAction::NextChannel, &["Alt+j", "Alt+Down"]),
+        ],
+        KeymapPreset::Vscode => &[
+            (ChatGlobalAction::QuickSwitcher, &["Ctrl+P", "Ctrl+K"]),
+            (ChatGlobalAction::Search, &["Ctrl+F"]),
+            (ChatGlobalAction::PrevChannel, &["Alt+Up"]),
+            (ChatGlobalAction::NextChannel, &["Alt+Down"]),
+        ],
+    }
+}
+
+pub(super) fn build_sidebar_defaults(preset: KeymapPreset) -> Keymap<ChatSidebarAction> {
+    let mut entries = inherit_defaults(common_nav_defaults(preset), nav_to_sidebar);
+    let extra: &[(ChatSidebarAction, &[&str])] = match preset {
+        KeymapPreset::Default => &[
+            (ChatSidebarAction::ToggleSection, &["Space"]),
+            (ChatSidebarAction::Mute, &["m"]),
+            (ChatSidebarAction::DeleteDraft, &["d"]),
+            (ChatSidebarAction::SearchLocal, &[]),
+        ],
+        KeymapPreset::Vim => &[
+            (ChatSidebarAction::ToggleSection, &["Space", "z a"]),
+            (ChatSidebarAction::Mute, &["m"]),
+            (ChatSidebarAction::DeleteDraft, &["d"]),
+            (ChatSidebarAction::SearchLocal, &["/"]),
+        ],
+        KeymapPreset::Vscode => &[
+            (ChatSidebarAction::ToggleSection, &["Space"]),
+            (ChatSidebarAction::Mute, &["m"]),
+            (ChatSidebarAction::DeleteDraft, &["Delete"]),
+            (ChatSidebarAction::SearchLocal, &[]),
+        ],
+    };
+    entries.extend_from_slice(extra);
+    Keymap::from_defaults(&entries)
+}
+
+const MESSAGES_SHARED: &[(ChatMessagesAction, &[&str])] = &[
+    (ChatMessagesAction::OpenThread, &["t"]),
+    (ChatMessagesAction::React, &["r"]),
+    (ChatMessagesAction::Bookmark, &["b"]),
+    (ChatMessagesAction::PreviewMedia, &["v"]),
+    (ChatMessagesAction::OpenMedia, &["o"]),
+    (ChatMessagesAction::SaveMedia, &["s"]),
+];
+
+pub(super) fn build_messages_defaults(preset: KeymapPreset) -> Keymap<ChatMessagesAction> {
+    let mut entries = inherit_defaults(common_nav_defaults(preset), nav_to_messages);
+    entries.extend_from_slice(MESSAGES_SHARED);
+    let variant: &[(ChatMessagesAction, &[&str])] = match preset {
+        KeymapPreset::Default => &[
+            (ChatMessagesAction::JumpPermalink, &["g"]),
+            (ChatMessagesAction::Edit, &["e"]),
+            (ChatMessagesAction::Delete, &["d"]),
+            (ChatMessagesAction::Copy, &["y"]),
+            (ChatMessagesAction::SearchLocal, &[]),
+        ],
+        KeymapPreset::Vim => &[
+            (ChatMessagesAction::JumpPermalink, &["g f"]),
+            (ChatMessagesAction::Edit, &["e"]),
+            (ChatMessagesAction::Delete, &["d"]),
+            (ChatMessagesAction::Copy, &["y"]),
+            (ChatMessagesAction::SearchLocal, &["/"]),
+        ],
+        KeymapPreset::Vscode => &[
+            (ChatMessagesAction::JumpPermalink, &["g"]),
+            (ChatMessagesAction::Edit, &["F2", "e"]),
+            (ChatMessagesAction::Delete, &["Delete", "d"]),
+            (ChatMessagesAction::Copy, &["Ctrl+Shift+C", "y"]),
+            (ChatMessagesAction::SearchLocal, &[]),
+        ],
+    };
+    entries.extend_from_slice(variant);
+    Keymap::from_defaults(&entries)
+}
+
+pub(super) fn build_composer_defaults(preset: KeymapPreset) -> Keymap<ChatComposerAction> {
+    let mut entries = inherit_defaults(common_composer_defaults(preset), |a| {
+        Some(common_to_chat_composer(a))
+    });
+    entries.extend_from_slice(&[
+        (ChatComposerAction::EditLastPost, &["Ctrl+E"]),
+        (ChatComposerAction::PasteAttachment, &["Ctrl+V"]),
+    ]);
+    Keymap::from_defaults(&entries)
+}
+
+pub(super) const fn chat_modals_defaults() -> &'static [(ChatModalAction, &'static [&'static str])]
+{
+    &[
+        (ChatModalAction::ClearCustomStatus, &["x", "Delete"]),
+        (ChatModalAction::UnsavePost, &["Ctrl+D"]),
+    ]
+}
+
+fn inherit_defaults<S: Copy, D>(
+    source: &'static [(S, &'static [&'static str])],
+    convert: impl Fn(S) -> Option<D>,
+) -> Vec<(D, &'static [&'static str])> {
+    source
+        .iter()
+        .filter_map(|&(action, specs)| Some((convert(action)?, specs)))
+        .collect()
+}
+
+pub(super) fn map_overrides<S: Copy, D: Ord>(
+    source: &BTreeMap<S, Vec<String>>,
+    convert: impl Fn(S) -> Option<D>,
+) -> BTreeMap<D, Vec<String>> {
+    source
+        .iter()
+        .filter_map(|(&action, specs)| Some((convert(action)?, specs.clone())))
+        .collect()
+}
+
+pub(super) const fn nav_to_sidebar(action: CommonNavAction) -> Option<ChatSidebarAction> {
+    match action {
+        CommonNavAction::MoveUp => Some(ChatSidebarAction::MoveUp),
+        CommonNavAction::MoveDown => Some(ChatSidebarAction::MoveDown),
+        CommonNavAction::MoveLeft => Some(ChatSidebarAction::MoveLeft),
+        CommonNavAction::MoveRight => Some(ChatSidebarAction::MoveRight),
+        CommonNavAction::JumpTop => Some(ChatSidebarAction::JumpTop),
+        CommonNavAction::JumpBottom => Some(ChatSidebarAction::JumpBottom),
+        CommonNavAction::Confirm => Some(ChatSidebarAction::Confirm),
+        CommonNavAction::PageUp
+        | CommonNavAction::PageDown
+        | CommonNavAction::HalfPageUp
+        | CommonNavAction::HalfPageDown
+        | CommonNavAction::Cancel => None,
+    }
+}
+
+pub(super) const fn nav_to_messages(action: CommonNavAction) -> Option<ChatMessagesAction> {
+    match action {
+        CommonNavAction::MoveUp => Some(ChatMessagesAction::MoveUp),
+        CommonNavAction::MoveDown => Some(ChatMessagesAction::MoveDown),
+        CommonNavAction::MoveLeft => Some(ChatMessagesAction::MoveLeft),
+        CommonNavAction::MoveRight => Some(ChatMessagesAction::MoveRight),
+        CommonNavAction::PageUp => Some(ChatMessagesAction::PageUp),
+        CommonNavAction::PageDown => Some(ChatMessagesAction::PageDown),
+        CommonNavAction::HalfPageUp => Some(ChatMessagesAction::HalfPageUp),
+        CommonNavAction::HalfPageDown => Some(ChatMessagesAction::HalfPageDown),
+        CommonNavAction::JumpTop => Some(ChatMessagesAction::JumpTop),
+        CommonNavAction::JumpBottom => Some(ChatMessagesAction::JumpBottom),
+        CommonNavAction::Confirm => Some(ChatMessagesAction::Confirm),
+        CommonNavAction::Cancel => None,
+    }
+}
+
+pub(super) const fn common_to_chat_composer(action: CommonComposerAction) -> ChatComposerAction {
+    match action {
+        CommonComposerAction::Send => ChatComposerAction::Send,
+        CommonComposerAction::Newline => ChatComposerAction::Newline,
+        CommonComposerAction::ClearInput => ChatComposerAction::ClearInput,
+        CommonComposerAction::HistoryPrev => ChatComposerAction::HistoryPrev,
+        CommonComposerAction::HistoryNext => ChatComposerAction::HistoryNext,
+    }
+}

@@ -1,6 +1,6 @@
 //! Composer buffer management, cursor styling, and pane focus cycling on [`AppState`].
 
-use kerm_tui::{ComposerStyle, Theme};
+use kerm_tui::{ComposerStyle, KeymapFile, KeymapPreset, Theme};
 use ratatui_textarea::TextArea;
 use rust_i18n::t;
 
@@ -84,8 +84,10 @@ impl AppState {
         kerm_tui::configure_composer_textarea(&mut self.composer, style);
     }
 
-    /// Updates the composer's cursor visibility to reflect whether the composer is focused.
+    /// Updates the composer's cursor visibility to reflect whether the composer is focused,
+    /// and clears any in-progress multi-key chord across pane or overlay transitions.
     pub(crate) fn sync_composer_focus(&mut self) {
+        self.keymap.reset_pending();
         let focused = self.is_composer_focused();
         kerm_tui::set_composer_cursor(&mut self.composer, &self.theme, focused);
         let thread_focused = self.is_thread_composer_focused();
@@ -93,6 +95,17 @@ impl AppState {
         if let Some(thread) = self.thread.as_deref_mut() {
             kerm_tui::set_composer_cursor(&mut thread.composer, theme, thread_focused);
         }
+    }
+
+    /// Switches the active keymap preset, preserving any loaded `keymap.toml` overrides.
+    pub(crate) fn apply_keymap(&mut self, preset: KeymapPreset) {
+        self.keymap = crate::keymap::ChatKeymap::load(preset, &self.keymap_file);
+    }
+
+    /// Replaces the loaded `keymap.toml` overrides and rebuilds the active keymap.
+    pub(crate) fn reload_keymap(&mut self, file: KeymapFile) {
+        self.keymap_file = file;
+        self.keymap = crate::keymap::ChatKeymap::load(self.keymap.preset, &self.keymap_file);
     }
 
     fn with_thread_composer(&mut self, f: impl FnOnce(&mut ThreadState, ComposerStyle<'_>)) {

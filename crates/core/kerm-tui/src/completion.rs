@@ -10,6 +10,7 @@ pub use self::inline::{
 };
 use crate::{
     fuzzy::{FuzzyMatcher, FuzzyQuery},
+    keymap::KeymapPreset,
     theme::ThemePreset,
 };
 
@@ -141,6 +142,16 @@ pub fn complete_theme_arg(arg: &str) -> Vec<SlashCompletion> {
     )
 }
 
+/// Fuzzy-completes a `/keymap <arg>` argument against built-in presets plus `edit` and `reload`.
+#[must_use]
+pub fn complete_keymap_arg(arg: &str) -> Vec<SlashCompletion> {
+    let candidates = KeymapPreset::ALL
+        .iter()
+        .map(|preset| preset.as_str())
+        .chain(["edit", "reload"]);
+    complete_from_list(candidates, arg, "", |item| format!("/keymap {item}"))
+}
+
 /// Returns fuzzy-matched slash-command name suggestions for a `/...` prefix.
 #[must_use]
 pub fn complete_command_names(prefix: &str, commands: &[CommandDef]) -> Vec<SlashCompletion> {
@@ -259,11 +270,11 @@ fn cycle_completion<'a>(
 #[cfg(test)]
 mod tests {
     use super::{
-        CommandDef, SlashInput, complete_command_names, complete_from_list, complete_theme_arg,
-        dispatch_slash_completion, ghost_suffix, next_completion, parse_slash_input,
-        prev_completion,
+        CommandDef, SlashInput, complete_command_names, complete_from_list, complete_keymap_arg,
+        complete_theme_arg, dispatch_slash_completion, ghost_suffix, next_completion,
+        parse_slash_input, prev_completion,
     };
-    use crate::theme::ThemePreset;
+    use crate::{keymap::KeymapPreset, theme::ThemePreset};
 
     const TEST_COMMANDS: &[CommandDef] = &[
         CommandDef {
@@ -358,6 +369,27 @@ mod tests {
         assert_eq!(tokyo.len(), 1);
         assert_eq!(tokyo[0].label, "tokyo");
         assert_eq!(tokyo[0].insert, "/theme tokyo");
+    }
+
+    #[test]
+    fn complete_keymap_arg_matches_presets_and_subcommands() {
+        let all = complete_keymap_arg("");
+        assert_eq!(all.len(), KeymapPreset::ALL.len() + 2);
+
+        let vim = complete_keymap_arg("vm");
+        assert_eq!(vim.len(), 1);
+        assert_eq!(vim[0].label, "vim");
+        assert_eq!(vim[0].insert, "/keymap vim");
+
+        let edit = complete_keymap_arg("ed");
+        assert_eq!(
+            edit.first().map(|c| c.insert.as_str()),
+            Some("/keymap edit")
+        );
+
+        let reload = complete_keymap_arg("rel");
+        assert_eq!(reload.len(), 1);
+        assert_eq!(reload[0].insert, "/keymap reload");
     }
 
     #[test]

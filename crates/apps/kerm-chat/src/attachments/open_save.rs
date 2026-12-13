@@ -4,7 +4,6 @@ use std::{
     fs::OpenOptions,
     io::Write,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
 };
 
 use kerm_core::{KermPaths, fs_security::restrict_dir_permissions};
@@ -145,49 +144,8 @@ fn create_new_options(_private_mode: bool) -> OpenOptions {
 
 /// Launches a local file path or `http(s)://` URL in the OS default application without shell parsing.
 pub(crate) fn open_target_in_os(target: &str) -> Result<(), String> {
-    if target.trim().is_empty() || target.chars().any(char::is_control) {
-        return Err(t!("media.open_failed", name = target).into_owned());
-    }
-    spawn_os_open(target).map_err(|_| t!("media.open_failed", name = target).into_owned())
-}
-
-#[cfg(target_os = "windows")]
-fn spawn_os_open(target: &str) -> std::io::Result<()> {
-    Command::new("powershell.exe")
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            "Start-Process -FilePath $env:KERM_OPEN_TARGET",
-        ])
-        .env("KERM_OPEN_TARGET", target)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map(|_| ())
-}
-
-#[cfg(target_os = "macos")]
-fn spawn_os_open(target: &str) -> std::io::Result<()> {
-    Command::new("open")
-        .arg(target)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map(|_| ())
-}
-
-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
-fn spawn_os_open(target: &str) -> std::io::Result<()> {
-    Command::new("xdg-open")
-        .arg(target)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map(|_| ())
+    kerm_tui::open_target_in_os(target)
+        .map_err(|_| t!("media.open_failed", name = target).into_owned())
 }
 
 fn resolve_downloads_dir() -> PathBuf {

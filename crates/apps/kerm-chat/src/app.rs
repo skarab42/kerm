@@ -44,6 +44,7 @@ pub fn run_cli() -> Result<()> {
         version = env!("CARGO_PKG_VERSION"),
         locale,
         theme = ?user_config.ui.theme,
+        keymap = ?user_config.ui.keymap,
         has_initial_token = initial_token.is_some(),
         log_path = %log_path.display(),
         "starting kerm-chat"

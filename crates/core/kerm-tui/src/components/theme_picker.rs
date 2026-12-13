@@ -1,27 +1,20 @@
 //! Shared `/theme` live-preview modal picker state, key reducer, and renderer (`● ● ● ●`).
 
-use crossterm::event::KeyEvent;
 use ratatui::{
     Frame,
-    layout::{Constraint, Direction, Layout, Rect},
+    layout::Rect,
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::Paragraph,
 };
 
-use crate::{
-    ListPickerAction, Theme, ThemePreset, build_help_bar_line, handle_list_picker_key,
-    modal_footer_esc_rect, render_modal_frame, wrap_index,
+use super::{
+    list::{PickerPreset, PresetPickerState},
+    modal::{PickerShellLayout, PickerShellSpec, render_picker_modal_shell},
 };
+use crate::{Theme, ThemePreset};
 
 /// Live-preview `/theme` modal state shared across all `kerm` TUI applications.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ThemePickerState {
-    /// Theme preset active before opening the picker (restored on `Esc` / cancel).
-    pub original: ThemePreset,
-    /// Highlighted row index into [`ThemePreset::ALL`].
-    pub selected: usize,
-}
+pub type ThemePickerState = PresetPickerState<ThemePreset>;
 
 /// Action outcome produced by [`ThemePickerState::handle_key`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,49 +29,24 @@ pub enum ThemePickerOutcome {
     Unhandled,
 }
 
-impl ThemePickerState {
-    /// Creates a picker initialized at `current`.
-    #[must_use]
-    pub fn open(current: ThemePreset) -> Self {
-        let selected = ThemePreset::ALL
-            .iter()
-            .position(|&p| p == current)
-            .unwrap_or(0);
-        Self {
-            original: current,
-            selected,
-        }
+impl PickerPreset for ThemePreset {
+    const ALL: &'static [Self] = Self::ALL;
+    type Outcome = ThemePickerOutcome;
+
+    fn outcome_moved(item: Self) -> Self::Outcome {
+        ThemePickerOutcome::Preview(item)
     }
 
-    /// Moves selection by `delta` (wrapping around) and returns the newly highlighted preset.
-    pub fn move_by(&mut self, delta: isize) -> Option<ThemePreset> {
-        let idx = wrap_index(self.selected, delta, ThemePreset::ALL.len())?;
-        let &preset = ThemePreset::ALL.get(idx)?;
-        self.selected = idx;
-        Some(preset)
+    fn outcome_apply(item: Self) -> Self::Outcome {
+        ThemePickerOutcome::Apply(item)
     }
 
-    /// Returns the currently highlighted preset (falling back to `original`).
-    #[must_use]
-    pub fn current_selection(&self) -> ThemePreset {
-        ThemePreset::ALL
-            .get(self.selected)
-            .copied()
-            .unwrap_or(self.original)
+    fn outcome_cancel(original: Self) -> Self::Outcome {
+        ThemePickerOutcome::Cancel(original)
     }
 
-    /// Processes a keyboard event (`Esc`/`q`, `Enter`, `Tab`/`Down`/`j`/`Ctrl+N`, `BackTab`/`Up`/`k`/`Ctrl+P`).
-    pub fn handle_key(&mut self, key: KeyEvent) -> ThemePickerOutcome {
-        match handle_list_picker_key(key) {
-            ListPickerAction::Cancel => ThemePickerOutcome::Cancel(self.original),
-            ListPickerAction::Confirm => ThemePickerOutcome::Apply(self.current_selection()),
-            ListPickerAction::Move(delta) => self
-                .move_by(delta)
-                .map_or(ThemePickerOutcome::Unhandled, ThemePickerOutcome::Preview),
-            ListPickerAction::QueryChanged | ListPickerAction::Unhandled => {
-                ThemePickerOutcome::Unhandled
-            }
-        }
+    fn outcome_unhandled() -> Self::Outcome {
+        ThemePickerOutcome::Unhandled
     }
 }
 
@@ -119,17 +87,6 @@ pub fn render_theme_picker_modal(
     theme: &Theme,
 ) -> ThemePickerLayout {
     let modal_height = u16::try_from(ThemePreset::ALL.len().saturating_add(6)).unwrap_or(10);
-    let modal = render_modal_frame(frame, area, (54, modal_height), labels.title, theme);
-
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Min(3),
-            Constraint::Length(1),
-            Constraint::Length(1),
-        ])
-        .split(modal.inner);
-
     let lines: Vec<Line<'static>> = ThemePreset::ALL
         .iter()
         .enumerate()
@@ -143,21 +100,32 @@ pub fn render_theme_picker_modal(
             )
         })
         .collect();
-    frame.render_widget(Paragraph::new(lines), chunks[0]);
-
     let bindings = [
         ("Tab/↑↓", labels.preview),
         ("↵", labels.apply),
         ("Esc", labels.cancel),
     ];
-    let cancel_btn = modal_footer_esc_rect(chunks[2], &bindings);
-    let footer = build_help_bar_line(&bindings, theme);
-    frame.render_widget(Paragraph::new(footer), chunks[2]);
+    let PickerShellLayout {
+        modal,
+        list,
+        footer,
+        cancel_btn,
+    } = render_picker_modal_shell(
+        frame,
+        area,
+        PickerShellSpec {
+            size: (54, modal_height),
+            title: labels.title,
+            lines,
+            bindings: &bindings,
+        },
+        theme,
+    );
 
     ThemePickerLayout {
-        modal: modal.outer,
-        list: chunks[0],
-        footer: chunks[2],
+        modal,
+        list,
+        footer,
         cancel_btn,
     }
 }

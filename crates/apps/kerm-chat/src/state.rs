@@ -31,7 +31,8 @@ use kerm_chat_api::models::{
 };
 use kerm_chat_rt::ConnectionState;
 use kerm_tui::{
-    GraphicsProtocol, InlineCycleState, InputHistory, NotifyCapabilities, Theme, ThemePreset,
+    GraphicsProtocol, InlineCycleState, InputHistory, KeymapFile, NotifyCapabilities, Theme,
+    ThemePreset,
 };
 use ratatui_textarea::TextArea;
 use uuid::Uuid;
@@ -41,9 +42,9 @@ pub(crate) use self::{
     dm_picker::{DmCandidate, DmPickerState, SwitcherItem},
     drafts::{DraftEntry, DraftKey},
     overlays::{
-        DeleteConfirmState, MediaPreviewContent, MediaPreviewState, NotifySettingsState, Overlay,
-        PreviewSource, QuickSwitcherState, ReactionPickerState, SearchModalState, SearchTab,
-        StatusPickerState, ThemePickerState, WorkspacePickerState,
+        DeleteConfirmState, KeymapPickerState, MediaPreviewContent, MediaPreviewState,
+        NotifySettingsState, Overlay, PreviewSource, QuickSwitcherState, ReactionPickerState,
+        SearchModalState, SearchTab, StatusPickerState, ThemePickerState, WorkspacePickerState,
     },
     reactions::{ReactionCandidate, filtered_reactions_for_post},
     sidebar::dm_peer_id,
@@ -60,13 +61,15 @@ pub(crate) use self::{
 };
 #[cfg(test)]
 pub(crate) use self::{overlays::SEARCH_DEBOUNCE_TICKS, stream::PREFETCH_THRESHOLD_LINES};
-use crate::{attachments::PendingAttachment, config::NotificationConfig};
+use crate::{attachments::PendingAttachment, config::NotificationConfig, keymap::ChatKeymap};
 
 /// Complete mutable TUI state owned by the single UI event loop.
 #[derive(Debug)]
 pub(crate) struct AppState {
     pub(crate) theme_preset: ThemePreset,
     pub(crate) theme: Theme,
+    pub(crate) keymap: ChatKeymap,
+    pub(crate) keymap_file: KeymapFile,
     pub(crate) mouse_capture: MouseCapture,
     pub(crate) graphics_protocol: GraphicsProtocol,
     pub(crate) spinner_frame: usize,
@@ -171,6 +174,8 @@ impl AppState {
             composer: new_configured_composer(&theme),
             theme_preset: preset,
             theme,
+            keymap: ChatKeymap::default(),
+            keymap_file: KeymapFile::default(),
             mouse_capture: MouseCapture::Enabled,
             graphics_protocol,
             spinner_frame: 0,

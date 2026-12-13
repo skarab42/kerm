@@ -1,11 +1,10 @@
-//! Centered modal overlays for `/help`, `/theme` (`kerm-tui`), `/audio`, and `/camera`.
+//! Centered modal overlays for `/help`, `/theme`, `/keymap`, `/audio`, and `/camera`.
 
 use kerm_tui::{
-    HelpModalLabels, HelpSection, NotifySettingsLabels, NotifySettingsValues, Theme,
-    ThemePickerLabels, ThemePickerState, build_help_bar_line, list_window, modal_footer_esc_rect,
-    render_help_modal, render_horizontal_divider, render_modal_frame,
-    render_notify_settings_modal_with, render_theme_picker_modal, sanitize_terminal_text,
-    truncate_to_width,
+    NotifySettingsLabels, NotifySettingsValues, Theme, ThemePickerLabels, ThemePickerState,
+    build_help_bar_line, list_window, modal_footer_esc_rect, render_horizontal_divider,
+    render_modal_frame, render_notify_settings_modal_with, render_theme_picker_modal,
+    sanitize_terminal_text, truncate_to_width,
 };
 use ratatui::{
     Frame,
@@ -39,8 +38,11 @@ const MEET_NOTIFY_KEYS: NotifySettingsLabels<'static> = NotifySettingsLabels {
 pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     match &state.overlay {
         Overlay::None => {}
-        Overlay::Help { scroll } => render_help(frame, area, state, *scroll),
+        Overlay::Help { scroll } => super::help::render_help(frame, area, state, *scroll),
         Overlay::ThemePicker(picker) => render_theme_picker(frame, area, state, *picker),
+        Overlay::KeymapPicker(picker) => {
+            super::help::render_keymap_picker(frame, area, state, *picker);
+        }
         Overlay::AudioPicker(picker) => render_audio_picker(frame, area, state, picker),
         Overlay::CameraPicker(picker) => render_camera_picker(frame, area, state, picker),
         Overlay::NotifySettings(modal) => {
@@ -303,47 +305,4 @@ fn format_device_row(
         Span::raw("  "),
         Span::styled(format!("{marker}{trimmed}"), style),
     ])
-}
-
-fn render_help(frame: &mut Frame<'_>, area: Rect, state: &AppState, scroll: u16) {
-    let shortcuts_heading = t!("help.shortcuts_heading");
-    let commands_heading = t!("help.commands_heading");
-    let sections = [
-        HelpSection {
-            heading: &shortcuts_heading,
-            rows: [
-                ("m / v / h", "help.key_controls"),
-                ("w / n / p", "help.key_video"),
-                ("a / c", "help.key_audio"),
-                ("Tab / Shift+Tab", "help.key_focus"),
-                ("l", "help.key_leave"),
-                ("Ctrl+C", "help.key_quit"),
-            ]
-            .into_iter()
-            .map(|(k, i18n_key)| (k.to_owned(), t!(i18n_key).into_owned()))
-            .collect(),
-        },
-        HelpSection {
-            heading: &commands_heading,
-            rows: crate::command::COMMAND_SPECS
-                .iter()
-                .map(|spec| (spec.usage.to_owned(), t!(spec.description_key).into_owned()))
-                .collect(),
-        },
-    ];
-    let title = t!("help.title");
-    let scroll_lbl = t!("help.scroll");
-    let close = t!("help.close");
-    let labels = HelpModalLabels {
-        title: &title,
-        scroll: &scroll_lbl,
-        close: &close,
-    };
-    let layout = render_help_modal(frame, area, (&sections, scroll), &labels, &state.theme);
-
-    let mut regions = state.layout.get();
-    regions.overlay_modal = layout.modal;
-    regions.help_max_scroll = layout.max_scroll;
-    regions.modal_cancel_btn = layout.cancel_btn.unwrap_or_default();
-    state.layout.set(regions);
 }

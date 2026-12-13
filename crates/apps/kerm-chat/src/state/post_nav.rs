@@ -72,6 +72,13 @@ impl AppState {
         }
     }
 
+    /// Jumps the open thread message stream to the oldest loaded post at the top.
+    pub(crate) fn scroll_thread_to_top(&mut self) {
+        if let Some(thread) = self.thread.as_deref_mut() {
+            thread.stream.scroll_to_top();
+        }
+    }
+
     /// Jumps the open thread message stream to the latest reply at the bottom.
     pub(crate) fn scroll_thread_to_bottom(&mut self) {
         if let Some(thread) = self.thread.as_deref_mut() {

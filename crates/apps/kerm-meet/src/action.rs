@@ -2,6 +2,7 @@
 
 mod composer;
 mod events;
+mod input;
 mod lobby;
 mod mouse;
 mod notify;
@@ -12,12 +13,14 @@ mod overlays;
 mod tests;
 mod video;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent};
+use std::path::PathBuf;
+
+use crossterm::event::{KeyEvent, MouseEvent};
 use kerm_meet_media::{
-    AudioDeviceStatus, AudioDevices, CameraDeviceInfo, VoiceCommand, VoiceEvent, VoiceSessionConfig,
+    AudioDevices, CameraDeviceInfo, VoiceCommand, VoiceEvent, VoiceSessionConfig,
 };
 use kerm_meet_rt::{DisplayName, MeetCommand, MeetEvent, RoomName};
-use kerm_tui::{CompletionVisibility, ComposerContext, ComposerStyle, ThemePreset};
+use kerm_tui::{CompletionVisibility, KeymapFile, KeymapPreset, ThemePreset};
 use rust_i18n::t;
 
 pub(crate) use self::notify::sync_window_title;
@@ -55,6 +58,10 @@ pub(crate) enum Action {
     },
     /// Programmatic auto-join requested via CLI positional room argument.
     JoinRequested(String),
+    /// Reloaded `keymap.toml` overrides from disk.
+    KeymapReloaded(KeymapFile),
+    /// Result of creating/opening `keymap.toml` in the OS default editor.
+    KeymapEditResult(Result<PathBuf, String>),
 }
 
 /// Declarative side effects executed by `runtime.rs` outside the pure reducer.
@@ -94,6 +101,12 @@ pub(crate) enum Effect {
     SaveCameraDevice(Option<String>),
     /// Persist a newly chosen theme preset to shared `config.toml`.
     SaveTheme(ThemePreset),
+    /// Persist a newly chosen keymap preset to shared `config.toml`.
+    SaveKeymap(KeymapPreset),
+    /// Ensure `keymap.toml` exists and open it in the OS default editor.
+    EditKeymap,
+    /// Reload `keymap.toml` overrides from disk.
+    ReloadKeymap,
     /// Persist `[meet.notifications]` settings to `config.toml`.
     SaveNotifications(MeetNotificationConfig),
     /// Emit a desktop/terminal notification and/or terminal bell.
@@ -105,12 +118,14 @@ pub(crate) enum Effect {
     },
     /// Update the terminal window/tab title (`OSC 0`); empty string resets it.
     SetWindowTitle(String),
+    /// Clear and force a full terminal repaint on the next frame.
+    Redraw,
 }
 
 /// Pure TEA reducer: updates `state` and returns declarative [`Effect`]s.
 pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
     match action {
-        Action::Key(key) => notify::with_focus_recovery(state, |s| handle_key(s, key)),
+        Action::Key(key) => notify::with_focus_recovery(state, |s| input::handle_key(s, key)),
         Action::Mouse(ev) => notify::with_focus_recovery(state, |s| mouse::handle_mouse(s, ev)),
         Action::Paste(text) => notify::with_focus_recovery(state, |s| {
             handle_paste(s, &text);
@@ -136,26 +151,21 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
         Action::AudioDevicesLoaded {
             generation,
             devices,
-        } => try_open_room_overlay(state, generation, |st| {
-            Overlay::AudioPicker(AudioPickerState::open(
-                devices,
-                st.preferred_input.as_deref(),
-                st.preferred_output.as_deref(),
-            ))
-        }),
+        } => open_audio_picker_overlay(state, generation, devices),
         Action::CameraDevicesLoaded {
             generation,
             devices,
-        } => try_open_room_overlay(state, generation, |st| {
-            Overlay::CameraPicker(CameraPickerState::open(
-                devices,
-                st.preferred_camera.as_deref(),
-            ))
-        }),
+        } => open_camera_picker_overlay(state, generation, devices),
         Action::JoinRequested(raw) => {
             state.room_input = raw;
             lobby::try_join_room(state)
         }
+        Action::KeymapReloaded(file) => {
+            state.reload_keymap_file(file);
+            state.set_info_banner(t!("keymap.reloaded").into_owned());
+            Vec::new()
+        }
+        Action::KeymapEditResult(result) => composer::apply_keymap_edit_result(state, result),
     }
 }
 
@@ -168,6 +178,33 @@ pub(super) fn leave_room(state: &mut AppState) -> Vec<Effect> {
     effects
 }
 
+fn open_audio_picker_overlay(
+    state: &mut AppState,
+    generation: u64,
+    devices: AudioDevices,
+) -> Vec<Effect> {
+    try_open_room_overlay(state, generation, |st| {
+        Overlay::AudioPicker(AudioPickerState::open(
+            devices,
+            st.preferred_input.as_deref(),
+            st.preferred_output.as_deref(),
+        ))
+    })
+}
+
+fn open_camera_picker_overlay(
+    state: &mut AppState,
+    generation: u64,
+    devices: Vec<CameraDeviceInfo>,
+) -> Vec<Effect> {
+    try_open_room_overlay(state, generation, |st| {
+        Overlay::CameraPicker(CameraPickerState::open(
+            devices,
+            st.preferred_camera.as_deref(),
+        ))
+    })
+}
+
 fn try_open_room_overlay(
     state: &mut AppState,
     generation: u64,
@@ -177,141 +214,11 @@ fn try_open_room_overlay(
         && state.screen == Screen::Room
         && matches!(state.overlay, Overlay::None)
     {
+        state.keymap.reset_pending();
         state.overlay = build(state);
         state.sync_composer_focus();
     }
     Vec::new()
-}
-
-fn handle_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
-        state.should_quit = true;
-        return vec![Effect::DisconnectSession];
-    }
-
-    if state.overlay != Overlay::None {
-        return overlays::handle_overlay_key(state, key);
-    }
-
-    if key.code == KeyCode::Char('t') && key.modifiers.contains(KeyModifiers::CONTROL) {
-        state.open_theme_picker();
-        return Vec::new();
-    }
-
-    match state.screen {
-        Screen::Lobby => lobby::handle_lobby_key(state, key),
-        Screen::Room => handle_room_key(state, key),
-    }
-}
-
-fn handle_room_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if matches!(key.code, KeyCode::Tab | KeyCode::BackTab) {
-        if state.room_focus == RoomFocus::Chat {
-            let completions = state.slash_completions();
-            let placeholder = AppState::composer_placeholder();
-            let focused = state.is_composer_focused();
-            let mut ctx = ComposerContext {
-                textarea: &mut state.composer,
-                history: &mut state.input_history,
-                visibility: &mut state.completion_visibility,
-                style: ComposerStyle::new(&state.theme, &placeholder, focused),
-            };
-            if kerm_tui::handle_composer_tab_key(
-                &mut ctx,
-                &completions,
-                key.code == KeyCode::BackTab,
-            ) {
-                return Vec::new();
-            }
-        }
-        state.room_focus = match state.room_focus {
-            RoomFocus::Controls => RoomFocus::Chat,
-            RoomFocus::Chat => RoomFocus::Controls,
-        };
-        state.sync_composer_focus();
-        return Vec::new();
-    }
-
-    if key.code == KeyCode::PageUp {
-        state.scroll_chat_up(5);
-        return Vec::new();
-    }
-    if key.code == KeyCode::PageDown {
-        state.scroll_chat_down(5);
-        return Vec::new();
-    }
-
-    match state.room_focus {
-        RoomFocus::Controls => handle_room_controls_key(state, key),
-        RoomFocus::Chat => composer::handle_room_chat_key(state, key),
-    }
-}
-
-fn handle_room_controls_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    match key.code {
-        KeyCode::Char('m') => toggle_local_mic(state),
-        KeyCode::Char('v') => video::set_local_camera_muted(state, !state.local_media.video_muted),
-        KeyCode::Char('h') => {
-            state.local_media.raised_hand = !state.local_media.raised_hand;
-            vec![Effect::SendMeetCommand(MeetCommand::SetRaisedHand(
-                state.local_media.raised_hand,
-            ))]
-        }
-        KeyCode::Char('w') => video::set_video_enabled(state, !state.video_enabled),
-        KeyCode::Char('n') => video::cycle_pinned_speaker(state, true),
-        KeyCode::Char('p') => video::cycle_pinned_speaker(state, false),
-        KeyCode::Char('a') => vec![Effect::LoadAudioDevices {
-            generation: state.session_generation,
-        }],
-        KeyCode::Char('c') => vec![Effect::LoadCameraDevices {
-            generation: state.session_generation,
-        }],
-        KeyCode::Char('l') => leave_room(state),
-        KeyCode::Char('?') => {
-            state.overlay = Overlay::Help { scroll: 0 };
-            state.sync_composer_focus();
-            Vec::new()
-        }
-        KeyCode::Up | KeyCode::Char('k') => {
-            state.scroll_participants_up(1);
-            Vec::new()
-        }
-        KeyCode::Down | KeyCode::Char('j') => {
-            state.scroll_participants_down(1);
-            Vec::new()
-        }
-        KeyCode::End => {
-            state.scroll_chat_to_bottom();
-            Vec::new()
-        }
-        KeyCode::Esc => {
-            state.clear_banner();
-            Vec::new()
-        }
-        _ => Vec::new(),
-    }
-}
-
-fn toggle_local_mic(state: &mut AppState) -> Vec<Effect> {
-    if state.local_media.audio_muted {
-        match state.audio_status {
-            Some(AudioDeviceStatus::ListenOnly { .. }) => {
-                state.set_error_banner(t!("error.no_mic").into_owned());
-                return Vec::new();
-            }
-            Some(AudioDeviceStatus::Unavailable { .. }) => {
-                state.set_error_banner(t!("error.audio_lost").into_owned());
-                return Vec::new();
-            }
-            Some(AudioDeviceStatus::Ready { .. }) | None => {}
-        }
-    }
-    let muted = !state.local_media.audio_muted;
-    state.apply_local_audio_muted(muted);
-    vec![
-        Effect::SendMeetCommand(MeetCommand::SetAudioMuted(muted)),
-        Effect::SendVoiceCommand(VoiceCommand::SetMuted(muted)),
-    ]
 }
 
 fn handle_paste(state: &mut AppState, text: &str) {

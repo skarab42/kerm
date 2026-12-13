@@ -1,7 +1,7 @@
 //! Off-thread audio/camera device enumeration and config persistence helpers for `runtime`.
 
 use kerm_meet_media::{list_audio_devices, list_camera_devices};
-use kerm_tui::{ThemePreset, UiConfigStore};
+use kerm_tui::{KeymapFile, UiConfigStore, ensure_keymap_file, open_file_in_os};
 use tokio::sync::mpsc;
 use tracing::warn;
 
@@ -36,12 +36,43 @@ pub(super) fn persist_meet_config(
     }
 }
 
-pub(super) fn save_theme_preset(store: &ConfigStore, config: &mut MeetConfig, preset: ThemePreset) {
-    config.ui.theme = preset;
-    match store.update_ui_preferences(|ui| ui.theme = preset) {
+pub(super) fn persist_ui_preference(
+    store: &ConfigStore,
+    config: &mut MeetConfig,
+    setting: &'static str,
+    mutate: impl Fn(&mut kerm_tui::UiPreferences),
+) {
+    mutate(&mut config.ui);
+    match store.update_ui_preferences(mutate) {
         Ok(ui) => config.ui = ui,
-        Err(err) => warn!(error = %err, "failed to persist theme preset"),
+        Err(err) => warn!(error = %err, setting, "failed to persist UI preference"),
     }
+}
+
+pub(super) fn spawn_keymap_task(
+    store: &ConfigStore,
+    ui_tx: mpsc::Sender<Action>,
+    label: &'static str,
+    run: impl FnOnce(&std::path::Path) -> Action + Send + 'static,
+) {
+    let path = store.keymap_path();
+    tokio::spawn(async move {
+        if ui_tx.send(run(&path)).await.is_err() {
+            tracing::debug!(kind = label, "UI channel closed before keymap task result");
+        }
+    });
+}
+
+pub(super) fn edit_keymap_file(path: &std::path::Path) -> Action {
+    let result = ensure_keymap_file(path)
+        .and_then(|_| open_file_in_os(path))
+        .map(|()| path.to_path_buf())
+        .map_err(|err| err.to_string());
+    Action::KeymapEditResult(result)
+}
+
+pub(super) fn reload_keymap_file(path: &std::path::Path) -> Action {
+    Action::KeymapReloaded(KeymapFile::load(path))
 }
 
 fn spawn_blocking_device_load<T>(

@@ -3,11 +3,11 @@ use ratatui::style::Style;
 use ratatui_textarea::{CursorMove, TextArea};
 
 use super::{
-    ComposerContext, ComposerKeyOutcome, ComposerStyle, apply_composer_key, apply_composer_paste,
-    apply_line_key, apply_line_paste, composer_height, configure_composer_textarea,
-    handle_composer_edit_key, handle_composer_tab_key, is_composer_newline_key,
-    line_edit::delete_prev_word, new_composer_textarea, set_composer_cursor,
-    try_accept_ghost_completion, try_autocomplete_slash, try_navigate_history,
+    ComposerContext, ComposerStyle, apply_composer_fallback_key, apply_composer_key,
+    apply_composer_paste, apply_line_key, apply_line_paste, composer_height,
+    configure_composer_textarea, handle_composer_tab_key, line_edit::delete_prev_word,
+    new_composer_textarea, set_composer_cursor, step_composer_history, try_accept_ghost_completion,
+    try_autocomplete_slash,
 };
 use crate::{CompletionVisibility, InputHistory, SlashCompletion, Theme, ThemePreset};
 
@@ -29,90 +29,45 @@ fn configure_composer_textarea_sets_text_and_focus_cursor_styles() {
 }
 
 #[test]
-fn is_composer_newline_key_matches_shift_alt_enter_and_ctrl_j() {
-    assert!(is_composer_newline_key(KeyEvent::new(
-        KeyCode::Enter,
-        KeyModifiers::SHIFT,
-    )));
-    assert!(is_composer_newline_key(KeyEvent::new(
-        KeyCode::Enter,
-        KeyModifiers::ALT,
-    )));
-    assert!(is_composer_newline_key(KeyEvent::new(
-        KeyCode::Char('j'),
-        KeyModifiers::CONTROL,
-    )));
-    assert!(is_composer_newline_key(KeyEvent::new(
-        KeyCode::Char('j'),
-        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
-    )));
-    assert!(!is_composer_newline_key(KeyEvent::new(
-        KeyCode::Enter,
-        KeyModifiers::NONE,
-    )));
-    assert!(!is_composer_newline_key(KeyEvent::new(
-        KeyCode::Char('j'),
-        KeyModifiers::NONE,
-    )));
-}
-
-#[test]
-fn try_navigate_history_recalls_multiline_entries_and_restores_draft() {
+fn step_composer_history_recalls_multiline_entries_and_restores_draft() {
     let theme = Theme::monochrome();
     let style = ComposerStyle::new(&theme, "msg", true);
     let mut ta = new_composer_textarea(style);
-    ta.insert_str("wip");
+    ta.insert_str("line1\nline2");
     let mut history = InputHistory::default();
     history.push("first".to_owned());
-    history.push("line1\nline2".to_owned());
-
-    // Modified Up is ignored
-    assert!(!try_navigate_history(
-        &mut ta,
-        &mut history,
+    history.push("a\nb".to_owned());
+    let mut visibility = CompletionVisibility::Visible;
+    let mut ctx = ComposerContext {
+        textarea: &mut ta,
+        history: &mut history,
+        visibility: &mut visibility,
         style,
-        KeyEvent::new(KeyCode::Up, KeyModifiers::ALT),
-    ));
-    assert_eq!(ta.lines(), &["wip"]);
+    };
 
-    // Up from empty buffer recalls multi-line entry with cursor on row 0
-    ta = new_composer_textarea(style);
-    assert!(try_navigate_history(
-        &mut ta,
-        &mut history,
-        style,
-        KeyEvent::new(KeyCode::Up, KeyModifiers::NONE),
-    ));
-    assert_eq!(ta.lines(), &["line1", "line2"]);
-    assert_eq!(ta.cursor().0, 0);
+    // Cursor on row 1 of multi-line draft does not trigger older history recall
+    assert_eq!(ctx.textarea.cursor().0, 1);
+    assert!(!step_composer_history(&mut ctx, true));
+    assert_eq!(ctx.textarea.lines(), &["line1", "line2"]);
 
-    // Consecutive Up keeps navigating older because cursor is on row 0
-    assert!(try_navigate_history(
-        &mut ta,
-        &mut history,
-        style,
-        KeyEvent::new(KeyCode::Up, KeyModifiers::NONE),
-    ));
-    assert_eq!(ta.lines(), &["first"]);
+    // Older from empty buffer recalls multi-line entry with cursor on row 0
+    *ctx.textarea = new_composer_textarea(style);
+    assert!(step_composer_history(&mut ctx, true));
+    assert_eq!(ctx.textarea.lines(), &["a", "b"]);
+    assert_eq!(ctx.textarea.cursor().0, 0);
 
-    // Down steps forward and eventually restores the empty draft
-    assert!(try_navigate_history(
-        &mut ta,
-        &mut history,
-        style,
-        KeyEvent::new(KeyCode::Down, KeyModifiers::NONE),
-    ));
-    assert_eq!(ta.lines(), &["line1", "line2"]);
-    assert_eq!(ta.cursor().0, 1);
+    // Consecutive older keeps navigating because cursor is on row 0
+    assert!(step_composer_history(&mut ctx, true));
+    assert_eq!(ctx.textarea.lines(), &["first"]);
 
-    assert!(try_navigate_history(
-        &mut ta,
-        &mut history,
-        style,
-        KeyEvent::new(KeyCode::Down, KeyModifiers::NONE),
-    ));
-    assert_eq!(ta.lines(), &[""]);
-    assert!(!history.is_browsing());
+    // Newer steps forward and eventually restores the empty draft
+    assert!(step_composer_history(&mut ctx, false));
+    assert_eq!(ctx.textarea.lines(), &["a", "b"]);
+    assert_eq!(ctx.textarea.cursor().0, 1);
+
+    assert!(step_composer_history(&mut ctx, false));
+    assert_eq!(ctx.textarea.lines(), &[""]);
+    assert!(!ctx.history.is_browsing());
 }
 
 #[test]
@@ -188,17 +143,8 @@ fn try_autocomplete_slash_cycles_forward_and_backward() {
     assert_eq!(ta.lines(), &["/theme "]);
 }
 
-fn dispatch_key(
-    ctx: &mut ComposerContext<'_, '_>,
-    completions: &[SlashCompletion],
-    code: KeyCode,
-    mods: KeyModifiers,
-) -> ComposerKeyOutcome {
-    handle_composer_edit_key(ctx, completions, KeyEvent::new(code, mods))
-}
-
 #[test]
-fn handle_composer_edit_key_handles_edit_ghost_newline_and_submit() {
+fn apply_composer_fallback_key_handles_edit_and_ghost_acceptance() {
     let theme = Theme::monochrome();
     let completions = vec![SlashCompletion {
         label: "/theme".to_owned(),
@@ -206,55 +152,8 @@ fn handle_composer_edit_key_handles_edit_ghost_newline_and_submit() {
     }];
     let style = ComposerStyle::new(&theme, "msg", true);
     let mut ta = new_composer_textarea(style);
-    let mut history = InputHistory::default();
-    let mut visibility = CompletionVisibility::Dismissed;
-    let mut ctx = ComposerContext {
-        textarea: &mut ta,
-        history: &mut history,
-        visibility: &mut visibility,
-        style,
-    };
-
-    assert_eq!(
-        dispatch_key(
-            &mut ctx,
-            &completions,
-            KeyCode::Char('/'),
-            KeyModifiers::NONE
-        ),
-        ComposerKeyOutcome::Edited,
-    );
-    assert_eq!(ctx.textarea.lines(), &["/"]);
-    assert_eq!(*ctx.visibility, CompletionVisibility::Visible);
-
-    ctx.textarea.insert_str("th");
-    assert_eq!(
-        dispatch_key(&mut ctx, &completions, KeyCode::Right, KeyModifiers::NONE),
-        ComposerKeyOutcome::Handled,
-    );
-    assert_eq!(ctx.textarea.lines(), &["/theme "]);
-
-    assert_eq!(
-        dispatch_key(&mut ctx, &completions, KeyCode::Enter, KeyModifiers::SHIFT),
-        ComposerKeyOutcome::Handled,
-    );
-    assert_eq!(ctx.textarea.lines(), &["/theme ", ""]);
-
-    assert_eq!(
-        dispatch_key(&mut ctx, &completions, KeyCode::Enter, KeyModifiers::NONE),
-        ComposerKeyOutcome::Submit,
-    );
-}
-
-#[test]
-fn handle_composer_edit_key_handles_ctrl_u_clear_and_history_recall() {
-    let theme = Theme::monochrome();
-    let style = ComposerStyle::new(&theme, "msg", true);
-    let mut ta = new_composer_textarea(style);
-    ta.insert_str("draft");
     let mut history = InputHistory::from_entries(vec!["older".to_owned()]);
     let _ = history.older("");
-    assert!(history.is_browsing());
     let mut visibility = CompletionVisibility::Dismissed;
     let mut ctx = ComposerContext {
         textarea: &mut ta,
@@ -263,28 +162,22 @@ fn handle_composer_edit_key_handles_ctrl_u_clear_and_history_recall() {
         style,
     };
 
-    assert_eq!(
-        handle_composer_edit_key(
-            &mut ctx,
-            &[],
-            KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL),
-        ),
-        ComposerKeyOutcome::Handled,
-    );
-    assert_eq!(ctx.textarea.lines(), &[""]);
-    assert!(!ctx.history.is_browsing());
+    assert!(apply_composer_fallback_key(
+        &mut ctx,
+        &completions,
+        KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE),
+    ));
+    assert_eq!(ctx.textarea.lines(), &["/"]);
     assert_eq!(*ctx.visibility, CompletionVisibility::Visible);
+    assert!(!ctx.history.is_browsing());
 
-    assert_eq!(
-        handle_composer_edit_key(
-            &mut ctx,
-            &[],
-            KeyEvent::new(KeyCode::Up, KeyModifiers::NONE)
-        ),
-        ComposerKeyOutcome::Handled,
-    );
-    assert_eq!(ctx.textarea.lines(), &["older"]);
-    assert!(ctx.history.is_browsing());
+    ctx.textarea.insert_str("th");
+    assert!(!apply_composer_fallback_key(
+        &mut ctx,
+        &completions,
+        KeyEvent::new(KeyCode::Right, KeyModifiers::NONE),
+    ));
+    assert_eq!(ctx.textarea.lines(), &["/theme "]);
 }
 
 #[test]

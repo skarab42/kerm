@@ -6,11 +6,14 @@ mod render;
 #[cfg(test)]
 mod tests;
 
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::KeyEvent;
 use ratatui::layout::Rect;
 
 pub use self::render::{render_notify_settings_modal, render_notify_settings_modal_with};
-use crate::{NotifyCapabilities, NotifyTerminalHint, NotifyTransport, wrap_index};
+use crate::{
+    CommonKeymap, CommonModalAction, CommonNavAction, DispatchOutcome, NotifyCapabilities,
+    NotifyTerminalHint, NotifyTransport, wrap_index,
+};
 
 /// Interactive selection state for the shared `/notify` settings modal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -122,21 +125,33 @@ pub enum NotifySettingsOutcome {
 
 /// Processes a keyboard event while the `/notify` settings modal is open.
 pub fn handle_notify_settings_key(
+    common: &mut CommonKeymap,
     state: &mut NotifySettingsState,
     key: KeyEvent,
 ) -> NotifySettingsOutcome {
-    match key.code {
-        KeyCode::Esc | KeyCode::Char('q') => NotifySettingsOutcome::Close,
-        KeyCode::Up | KeyCode::Char('k') => {
+    match common.nav.dispatch(key) {
+        DispatchOutcome::Matched(CommonNavAction::Cancel) => return NotifySettingsOutcome::Close,
+        DispatchOutcome::Matched(CommonNavAction::MoveUp) => {
             state.move_up();
-            NotifySettingsOutcome::Move
+            return NotifySettingsOutcome::Move;
         }
-        KeyCode::Down | KeyCode::Char('j') => {
+        DispatchOutcome::Matched(CommonNavAction::MoveDown) => {
             state.move_down();
-            NotifySettingsOutcome::Move
+            return NotifySettingsOutcome::Move;
         }
-        KeyCode::Char(' ') | KeyCode::Enter => NotifySettingsOutcome::Activate(state.selected),
-        KeyCode::Char('t' | 'T') => NotifySettingsOutcome::Test,
+        DispatchOutcome::Matched(CommonNavAction::Confirm) => {
+            return NotifySettingsOutcome::Activate(state.selected);
+        }
+        DispatchOutcome::Pending(_) => return NotifySettingsOutcome::Ignored,
+        DispatchOutcome::Matched(_) | DispatchOutcome::Unmatched => {}
+    }
+    match common.modal.dispatch(key) {
+        DispatchOutcome::Matched(CommonModalAction::Toggle) => {
+            NotifySettingsOutcome::Activate(state.selected)
+        }
+        DispatchOutcome::Matched(CommonModalAction::TestNotification) => {
+            NotifySettingsOutcome::Test
+        }
         _ => NotifySettingsOutcome::Ignored,
     }
 }

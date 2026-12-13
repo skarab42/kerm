@@ -101,6 +101,7 @@ dotenvy = "0.15"
 emojis = "0.9"
 gif = "0.14"
 jiff = { version = "0.2", features = ["tzdb-bundle-always"] }
+keybinds = { version = "0.2", features = ["crossterm", "serde"] }
 notify-rust = "4"
 nucleo-matcher = "0.3.1"
 ratatui = { version = "0.30", features = ["unstable-rendered-line-info"] }

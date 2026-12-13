@@ -9,6 +9,7 @@ mod draft_tasks;
 #[cfg(test)]
 mod draft_tests;
 mod effects;
+mod error_map;
 mod hd_preview;
 mod media_tasks;
 mod mutation_tasks;
@@ -33,22 +34,23 @@ use kerm_tui::{
 use rust_i18n::t;
 use tokio::sync::mpsc;
 use tracing::{info, warn};
-use uuid::Uuid;
 
 #[cfg(test)]
 use self::{context::RefreshCoalescer, render_fix::collect_chat_line_tails};
 use self::{
     context::{RealtimeHandle, RuntimeContext, UiTickTimer},
     effects::dispatch_effects,
+    error_map::{
+        auth_failed_action, load_error_to_action, load_error_to_action_with, unauthorized_action,
+    },
     hd_preview::{HdPreviewCache, flush_hd_preview, is_hd_preview_active},
     media_tasks::PreviewFrameTimer,
     render_fix::collect_frame_fixes,
     session_effects::spawn_workspace_load,
 };
 use crate::{
-    action::{Action, Effect, MediaAction, WorkspaceAction, reduce},
+    action::{Action, Effect, MediaAction, reduce},
     config::{ConfigStore, UserConfig},
-    loader::LoadError,
     state::{AppState, MouseCapture, MutedVisibility},
     ui,
 };
@@ -108,7 +110,9 @@ async fn run_loop(
         };
         match next {
             LoopEvent::Action(action) => {
-                pending_event = handle_action(session, &mut state, &mut ctx, action);
+                let (pending, redraw) = handle_action(session, &mut state, &mut ctx, action);
+                pending_event = pending;
+                force_full_repaint |= redraw;
                 needs_redraw = true;
             }
             LoopEvent::Redraw => (force_full_repaint, needs_redraw) = (true, true),
@@ -140,6 +144,8 @@ fn init_runtime_session(
         &tx,
     );
     state.mouse_capture = MouseCapture::from_bool(user_config.ui.mouse_capture);
+    state.keymap_file = kerm_tui::KeymapFile::load(&store.keymap_path());
+    state.apply_keymap(user_config.ui.keymap);
     state.notifications = user_config.notifications;
     state.notify_caps = kerm_tui::NotifyCapabilities::from_env();
     if user_config.hide_muted {
@@ -179,15 +185,18 @@ fn handle_action(
     state: &mut AppState,
     ctx: &mut RuntimeContext,
     action: Action,
-) -> Option<LoopEvent> {
+) -> (Option<LoopEvent>, bool) {
     let direction = match &action {
         Action::Mouse(mouse) => wheel_scroll_direction(mouse.kind),
         _ => None,
     };
     let mut effects = reduce(state, action);
     let pending = coalesce_wheel_burst(state, &mut effects, direction, poll_ready_terminal_event);
+    let redraw = effects
+        .iter()
+        .any(|e| matches!(e, Effect::Session(crate::action::SessionEffect::Redraw)));
     dispatch_effects(Some(session), ctx, state, effects);
-    pending
+    (pending, redraw)
 }
 
 /// Applies up to `kerm_tui::MAX_WHEEL_STEPS_PER_FRAME` queued same-direction wheel events after
@@ -303,47 +312,4 @@ pub(super) async fn send_action(tx: &mpsc::Sender<Action>, action: Action) {
     if tx.send(action).await.is_err() {
         tracing::debug!("UI action channel closed; dropping background result");
     }
-}
-
-fn auth_failed_action(generation: u64, reason: String, env_path: impl Into<String>) -> Action {
-    Action::Workspace(WorkspaceAction::AuthFailed {
-        generation,
-        reason,
-        env_path_display: env_path.into(),
-    })
-}
-
-fn unauthorized_action(err: &LoadError, env_path_display: &str, generation: u64) -> Option<Action> {
-    err.is_unauthorized()
-        .then(|| auth_failed_action(generation, err.message.clone(), env_path_display))
-}
-
-fn load_error_to_action_with(
-    err: LoadError,
-    env_path_display: &str,
-    generation: u64,
-    on_other: impl FnOnce(String) -> Action,
-) -> Action {
-    if err.is_unauthorized() {
-        auth_failed_action(generation, err.message, env_path_display)
-    } else {
-        on_other(err.message)
-    }
-}
-
-fn load_error_to_action(
-    err: LoadError,
-    env_path_display: &str,
-    generation: u64,
-    channel_id: Option<Uuid>,
-    request_id: Option<u64>,
-) -> Action {
-    load_error_to_action_with(err, env_path_display, generation, |message| {
-        Action::Workspace(WorkspaceAction::ApiError {
-            generation,
-            channel_id,
-            request_id,
-            message,
-        })
-    })
 }

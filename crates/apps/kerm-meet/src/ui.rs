@@ -1,5 +1,6 @@
 //! Top-level Ratatui rendering for `kerm-meet`.
 
+mod help;
 mod lobby;
 mod overlays;
 mod room;

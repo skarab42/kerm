@@ -6,7 +6,7 @@ use super::{
     format_notify_backend, handle_notify_settings_key, notify_item_at_row,
     render_notify_settings_modal,
 };
-use crate::{NotifyCapabilities, Theme, ThemePreset};
+use crate::{CommonKeymap, KeymapPreset, NotifyCapabilities, Theme, ThemePreset};
 
 const fn key(code: KeyCode) -> KeyEvent {
     KeyEvent::new(code, KeyModifiers::NONE)
@@ -28,39 +28,40 @@ fn state_navigation_wraps_and_select_bounds_checks() {
 
 #[test]
 fn key_handler_maps_navigation_activation_test_and_close() {
+    let mut common = CommonKeymap::from_preset(KeymapPreset::Default);
     let mut state = NotifySettingsState::open(1);
     assert_eq!(
-        handle_notify_settings_key(&mut state, key(KeyCode::Down)),
+        handle_notify_settings_key(&mut common, &mut state, key(KeyCode::Down)),
         NotifySettingsOutcome::Move
     );
     assert_eq!(state.selected, 2);
     assert_eq!(
-        handle_notify_settings_key(&mut state, key(KeyCode::Char('k'))),
+        handle_notify_settings_key(&mut common, &mut state, key(KeyCode::Char('k'))),
         NotifySettingsOutcome::Move
     );
     assert_eq!(state.selected, 1);
     assert_eq!(
-        handle_notify_settings_key(&mut state, key(KeyCode::Char(' '))),
+        handle_notify_settings_key(&mut common, &mut state, key(KeyCode::Char(' '))),
         NotifySettingsOutcome::Activate(1)
     );
     assert_eq!(
-        handle_notify_settings_key(&mut state, key(KeyCode::Enter)),
+        handle_notify_settings_key(&mut common, &mut state, key(KeyCode::Enter)),
         NotifySettingsOutcome::Activate(1)
     );
     assert_eq!(
-        handle_notify_settings_key(&mut state, key(KeyCode::Char('t'))),
+        handle_notify_settings_key(&mut common, &mut state, key(KeyCode::Char('t'))),
         NotifySettingsOutcome::Test
     );
     assert_eq!(
-        handle_notify_settings_key(&mut state, key(KeyCode::Esc)),
+        handle_notify_settings_key(&mut common, &mut state, key(KeyCode::Esc)),
         NotifySettingsOutcome::Close
     );
     assert_eq!(
-        handle_notify_settings_key(&mut state, key(KeyCode::Char('q'))),
+        handle_notify_settings_key(&mut common, &mut state, key(KeyCode::Char('q'))),
         NotifySettingsOutcome::Close
     );
     assert_eq!(
-        handle_notify_settings_key(&mut state, key(KeyCode::Char('x'))),
+        handle_notify_settings_key(&mut common, &mut state, key(KeyCode::Char('x'))),
         NotifySettingsOutcome::Ignored
     );
 }

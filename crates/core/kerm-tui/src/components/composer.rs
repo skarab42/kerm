@@ -42,18 +42,8 @@ impl<'a> ComposerStyle<'a> {
     }
 }
 
-/// Outcome returned by [`handle_composer_edit_key`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ComposerKeyOutcome {
-    /// Unmodified `Enter` pressed — caller should submit the composer contents.
-    Submit,
-    /// Key was consumed by clear (`Ctrl+U`), newline insertion, ghost acceptance, or history.
-    Handled,
-    /// Key was forwarded to [`apply_composer_key`] for regular editing.
-    Edited,
-}
-
-/// Mutable state and styling context passed to [`handle_composer_edit_key`].
+/// Mutable state and styling context shared by composer helpers
+/// ([`handle_composer_tab_key`], [`step_composer_history`], [`apply_composer_fallback_key`]).
 #[derive(Debug)]
 pub struct ComposerContext<'a, 'b> {
     /// Active multi-line composer buffer.
@@ -64,6 +54,24 @@ pub struct ComposerContext<'a, 'b> {
     pub visibility: &'a mut CompletionVisibility,
     /// Visual styling and focus state applied when replacing the textarea buffer.
     pub style: ComposerStyle<'b>,
+}
+
+impl<'a, 'b> ComposerContext<'a, 'b> {
+    /// Creates a [`ComposerContext`] from mutable composer state and styling.
+    #[must_use]
+    pub const fn new(
+        textarea: &'a mut TextArea<'static>,
+        history: &'a mut InputHistory,
+        visibility: &'a mut CompletionVisibility,
+        style: ComposerStyle<'b>,
+    ) -> Self {
+        Self {
+            textarea,
+            history,
+            visibility,
+            style,
+        }
+    }
 }
 
 /// Sets the composer cursor style to reflect whether the composer currently owns focus.
@@ -110,19 +118,6 @@ pub fn replace_composer_text(
         fresh.move_cursor(CursorMove::End);
     }
     *textarea = fresh;
-}
-
-/// Returns `true` when `key` requests a literal newline inside a multi-line composer
-/// (`Shift+Enter`, `Alt+Enter`, or `Ctrl+J`).
-#[must_use]
-pub const fn is_composer_newline_key(key: KeyEvent) -> bool {
-    match key.code {
-        KeyCode::Enter => {
-            key.modifiers.contains(KeyModifiers::SHIFT) || key.modifiers.contains(KeyModifiers::ALT)
-        }
-        KeyCode::Char('j') => key.modifiers.contains(KeyModifiers::CONTROL),
-        _ => false,
-    }
 }
 
 /// Cycles slash-command completions forward (`direction >= 0`) or backward (`direction < 0`)
@@ -185,64 +180,42 @@ fn try_accept_ghost_completion(
     true
 }
 
-/// Navigates composer input history on unmodified `Up` (top row) and `Down` (bottom row while
-/// browsing), replacing the composer text with the recalled entry.
-fn try_navigate_history(
-    textarea: &mut TextArea<'static>,
-    history: &mut InputHistory,
-    style: ComposerStyle<'_>,
-    key: KeyEvent,
-) -> bool {
-    if key.modifiers != KeyModifiers::NONE {
+/// Steps composer input history backward (`older = true`, when cursor is on row 0) or forward
+/// (`older = false`, when browsing on the last row), replacing the buffer with the recalled entry.
+///
+/// Returns `true` if a history entry was recalled, or `false` when the caller should fall back to
+/// regular cursor movement / editing (e.g. moving between lines in a multi-line draft).
+#[must_use]
+pub fn step_composer_history(ctx: &mut ComposerContext<'_, '_>, older: bool) -> bool {
+    let row = ctx.textarea.cursor().0;
+    let recalled = if older && row == 0 {
+        let current = ctx.textarea.lines().join("\n");
+        ctx.history.older(&current).map(|entry| (entry, true))
+    } else if !older
+        && ctx.history.is_browsing()
+        && row.saturating_add(1) >= ctx.textarea.lines().len()
+    {
+        ctx.history.newer().map(|entry| (entry, false))
+    } else {
+        None
+    };
+    let Some((entry, cursor_at_start)) = recalled else {
         return false;
-    }
-    let row = textarea.cursor().0;
-    match key.code {
-        KeyCode::Up if row == 0 => {
-            let current = textarea.lines().join("\n");
-            if let Some(entry) = history.older(&current) {
-                replace_composer_text(textarea, style, &entry, true);
-                return true;
-            }
-            false
-        }
-        KeyCode::Down
-            if history.is_browsing() && row.saturating_add(1) >= textarea.lines().len() =>
-        {
-            if let Some(entry) = history.newer() {
-                replace_composer_text(textarea, style, &entry, false);
-                return true;
-            }
-            false
-        }
-        _ => false,
-    }
+    };
+    replace_composer_text(ctx.textarea, ctx.style, &entry, cursor_at_start);
+    true
 }
 
-/// Dispatches shared multi-line composer editing keys.
+/// Handles an unmatched composer key by accepting an inline ghost completion on unmodified `Right`
+/// or forwarding the event to [`apply_composer_key`].
 ///
-/// Handles `Ctrl+U` clear, newline insertion, `Enter` submit, `Right` ghost-completion acceptance,
-/// `Up`/`Down` history navigation, and fallback editing via [`apply_composer_key`].
-#[must_use]
-pub fn handle_composer_edit_key(
+/// Returns `true` if the key was forwarded for regular editing (so callers may emit typing
+/// indicators), or `false` if a ghost completion was accepted instead.
+pub fn apply_composer_fallback_key(
     ctx: &mut ComposerContext<'_, '_>,
     completions: &[SlashCompletion],
     key: KeyEvent,
-) -> ComposerKeyOutcome {
-    if key.code == KeyCode::Char('u') && key.modifiers.contains(KeyModifiers::CONTROL) {
-        ctx.history.reset_navigation();
-        *ctx.visibility = CompletionVisibility::Visible;
-        replace_composer_text(ctx.textarea, ctx.style, "", false);
-        return ComposerKeyOutcome::Handled;
-    }
-    if is_composer_newline_key(key) {
-        ctx.history.reset_navigation();
-        ctx.textarea.insert_newline();
-        return ComposerKeyOutcome::Handled;
-    }
-    if key.code == KeyCode::Enter {
-        return ComposerKeyOutcome::Submit;
-    }
+) -> bool {
     if key.code == KeyCode::Right
         && key.modifiers == KeyModifiers::NONE
         && try_accept_ghost_completion(
@@ -253,15 +226,12 @@ pub fn handle_composer_edit_key(
             *ctx.visibility,
         )
     {
-        return ComposerKeyOutcome::Handled;
-    }
-    if try_navigate_history(ctx.textarea, ctx.history, ctx.style, key) {
-        return ComposerKeyOutcome::Handled;
+        return false;
     }
     *ctx.visibility = CompletionVisibility::Visible;
     ctx.history.reset_navigation();
     apply_composer_key(ctx.textarea, key);
-    ComposerKeyOutcome::Edited
+    true
 }
 
 /// Applies a [`KeyEvent`] to a [`TextArea`] composer with cross-platform word deletion.

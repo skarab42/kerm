@@ -5,7 +5,7 @@ use kerm_tui::{Theme, format_inline_text, resolve_shortcode_glyph};
 use ratatui::{
     Frame,
     layout::Rect,
-    style::{Color, Style},
+    style::{Color, Modifier, Style},
     text::{Line, Span},
     widgets::Paragraph,
 };
@@ -51,9 +51,8 @@ fn collect_status_suffix_spans(
     max_width: usize,
 ) -> Vec<Span<'static>> {
     // Keep at least 14 cells for `  ● ws / #ch`.
-    let min_left = 14;
-    let budget = max_width.saturating_sub(min_left);
-
+    let budget = max_width.saturating_sub(14);
+    let pending_spans = build_pending_keys_spans(state);
     let conn_spans = connection_label(&state.connection_state).map_or_default(|text| {
         vec![Span::styled(
             format!("  •  {text}"),
@@ -77,14 +76,14 @@ fn collect_status_suffix_spans(
         Style::default().fg(state.theme.text_muted),
     )];
 
-    // Priority order: connection state > mouse: off > own presence > message count.
-    let conn_w = spans_width(&conn_spans);
+    // Priority order: pending chord > connection state > mouse: off > own presence > message count.
+    let base_w = spans_width(&pending_spans) + spans_width(&conn_spans);
     let mouse_w = spans_width(&mouse_spans);
     let me_w = spans_width(&me_spans);
     let count_w = spans_width(&count_spans);
 
-    let include_mouse = !mouse_spans.is_empty() && conn_w + mouse_w <= budget;
-    let used_after_mouse = conn_w + usize::from(include_mouse) * mouse_w;
+    let include_mouse = !mouse_spans.is_empty() && base_w + mouse_w <= budget;
+    let used_after_mouse = base_w + usize::from(include_mouse) * mouse_w;
     let include_me = !me_spans.is_empty() && used_after_mouse + me_w <= budget;
     let include_count = used_after_mouse + usize::from(include_me) * me_w + count_w <= budget;
 
@@ -99,7 +98,19 @@ fn collect_status_suffix_spans(
         out.extend(mouse_spans);
     }
     out.extend(conn_spans);
+    out.extend(pending_spans);
     out
+}
+
+fn build_pending_keys_spans(state: &AppState) -> Vec<Span<'static>> {
+    state.keymap.pending_prefix().map_or_default(|seq| {
+        vec![Span::styled(
+            format!("  •  {}", t!("status.pending_keys", seq = seq.as_str())),
+            Style::default()
+                .fg(state.theme.accent)
+                .add_modifier(Modifier::BOLD),
+        )]
+    })
 }
 
 fn build_me_presence_spans(state: &AppState) -> Vec<Span<'static>> {
