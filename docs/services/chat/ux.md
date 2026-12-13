@@ -63,7 +63,7 @@ Typed directly in the bottom composer:
 | Command | Behavior |
 | --- | --- |
 | `/join <channel>` | Switch to a channel by name (fuzzy/prefix match within current workspace). |
-| `/msg <user> [text]` | Open an existing DM with `<user>` (and optionally send `[text]` immediately). |
+| `/msg [user] [text]` | Without arguments, open the interactive user search & DM picker modal. With `<user>`, open an existing DM or create a new 1-on-1 DM (with disambiguation picker when multiple users match) and optionally send `[text]` immediately. |
 | `/me <action>` | Send an IRC-style action message (`_<action>_`). |
 | `/mute [target]` | Mute the active channel (no argument), a named channel/DM, or a custom sidebar category. |
 | `/unmute [target]` | Unmute the active channel (no argument), a named channel/DM, or a custom sidebar category. |
@@ -90,7 +90,7 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
 | Global | `Ctrl+C` | Quit cleanly |
 | Global | `Tab` / `Shift+Tab` | Cycle focus (Composer ↔ Sidebar ↔ Messages, plus Thread panes when open) |
 | Global | `Alt+Up` / `Alt+Down` | Previous / next channel (IRC-style fast switch) |
-| Global | `Ctrl+K` | Quick channel/DM switcher filter |
+| Global | `Ctrl+K` | Quick channel/DM switcher filter (also lists cached workspace users with a `New DM` tag to start a 1-on-1 DM directly) |
 | Global | `Ctrl+F` | Open Search & Saved modal (live 300ms debounced search-as-you-type on `Search`, fuzzy filter on `Saved`, full cursor editing, `Tab` switches tabs, `Enter` searches immediately or jumps to post, `Ctrl+D` unsaves on `Saved`, `Esc` closes) |
 | Sidebar | `Up`/`Down` or `j`/`k` | Move selection across section headers, channels, DMs, drafts, and unread threads |
 | Sidebar | `Enter` / Left-click | Collapse/expand a section header, open a channel/DM, open a draft (focusing its composer), or open an unread thread |

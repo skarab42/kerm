@@ -14,6 +14,7 @@ use super::{
         PagedPostsJob, RefreshChannelsParams, spawn_load_paged_posts, spawn_load_posts,
         spawn_mark_viewed, spawn_refresh_channels, spawn_refresh_statuses, spawn_send_message,
     },
+    dm_tasks::spawn_dm_effect,
     draft_tasks::DraftWrite,
     media_tasks::spawn_load_media_preview,
     mutation_tasks::{
@@ -177,43 +178,23 @@ fn dispatch_query_effect(
 ) {
     match effect {
         QueryEffect::LoadChannelPosts(params) => spawn_load_posts(ctx, params, known_users),
-        QueryEffect::LoadOlderPosts(p) => spawn_load_paged_posts(
-            ctx,
-            PagedPostsJob {
-                generation: p.generation,
-                subdomain: p.subdomain,
-                channel_id: p.channel_id,
-                cursor: PostPageCursor::Before(p.before),
-                request_id: p.request_id,
-            },
-            known_users,
-        ),
-        QueryEffect::LoadNewerPosts(p) => spawn_load_paged_posts(
-            ctx,
-            PagedPostsJob {
-                generation: p.generation,
-                subdomain: p.subdomain,
-                channel_id: p.channel_id,
-                cursor: PostPageCursor::After(p.after),
-                request_id: p.request_id,
-            },
-            known_users,
-        ),
+        other @ (QueryEffect::LoadOlderPosts(_) | QueryEffect::LoadNewerPosts(_)) => {
+            dispatch_paged_posts_query(ctx, other, known_users);
+        }
         QueryEffect::LoadPostThread(params) => spawn_load_thread(ctx, params, known_users),
         QueryEffect::RefreshChannels {
             generation,
             subdomain,
             team_id,
-        } => spawn_refresh_channels(
-            ctx,
-            RefreshChannelsParams {
+        } => {
+            let params = RefreshChannelsParams {
                 generation,
                 subdomain,
                 team_id,
                 me_id,
-            },
-            known_users,
-        ),
+            };
+            spawn_refresh_channels(ctx, params, known_users);
+        }
         QueryEffect::RefreshStatuses {
             generation,
             subdomain,
@@ -222,7 +203,35 @@ fn dispatch_query_effect(
         other @ (QueryEffect::SearchPosts(_) | QueryEffect::LoadFlaggedPosts(_)) => {
             spawn_search_effect(ctx, other, known_users);
         }
+        other @ (QueryEffect::ListTeamUsers { .. }
+        | QueryEffect::SearchUsers(_)
+        | QueryEffect::CreateDirectChannel(_)) => spawn_dm_effect(ctx, other),
     }
+}
+
+fn dispatch_paged_posts_query(
+    ctx: &RuntimeContext,
+    effect: QueryEffect,
+    known_users: &HashSet<Uuid>,
+) {
+    let job = match effect {
+        QueryEffect::LoadOlderPosts(p) => PagedPostsJob {
+            generation: p.generation,
+            subdomain: p.subdomain,
+            channel_id: p.channel_id,
+            cursor: PostPageCursor::Before(p.before),
+            request_id: p.request_id,
+        },
+        QueryEffect::LoadNewerPosts(p) => PagedPostsJob {
+            generation: p.generation,
+            subdomain: p.subdomain,
+            channel_id: p.channel_id,
+            cursor: PostPageCursor::After(p.after),
+            request_id: p.request_id,
+        },
+        _ => return,
+    };
+    spawn_load_paged_posts(ctx, job, known_users);
 }
 
 /// Closes the UI action queue and gives draft writes a bounded time to finish on shutdown.

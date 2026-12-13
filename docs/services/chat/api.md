@@ -82,6 +82,8 @@ Authorization: Bearer <KERM_API_TOKEN>
 | Custom emojis | `GET /api/v4/emoji?page=<n>&per_page=200` | Workspace custom emoji definitions. |
 | Search posts | `POST /api/v4/teams/:teamId/posts/search` | JSON body `{ terms, is_or_search: false, page, per_page }` → `PostList` (handles PHP `posts: []` and `has_limitation`). |
 | Flagged posts | `GET /api/v4/users/me/posts/flagged?team_id=:teamId&page=<n>&per_page=<n>` | Saved/flagged messages → `PostList` (handles PHP `posts: []`). |
+| List team users | `GET /api/v4/users?in_team=:teamId&page=<n>&per_page=<n>` | Lists workspace members → `Vec<User>`. |
+| Search users | `POST /api/v4/users/search` | JSON body `{ term, team_id, allow_inactive: false }` → `Vec<User>`. Live kChat returns HTTP `422` on an empty `term`; `ChatClient::search_users` short-circuits blank terms locally. |
 | Client config | `GET /api/v4/config/client?format=old` | Optional workspace feature flags (`WebsocketURL`, `CollapsedThreads`, `EnableCustomUserStatuses`, emoji/GIF flags). |
 | User preferences | `GET /api/v4/users/me/preferences` | Includes recent custom statuses under `category: "custom_status"`, `name: "recent_custom_statuses"`. |
 
@@ -106,6 +108,7 @@ Authorization: Bearer <KERM_API_TOKEN>
 | Delete draft | `DELETE /api/v4/users/me/channels/:channelId/drafts[?root_id=:rootPostId]` | Returns `{ status: "OK" }` | M4 |
 | Flag/save post | `PUT /api/v4/users/me/preferences` | `[{ user_id, category: "flagged_post", name: "<postId>", value: "true" }]` → `{ status: "OK" }` | M4 |
 | Unflag/unsave post | `POST /api/v4/users/me/preferences/delete` | `[{ user_id, category: "flagged_post", name: "<postId>", value: "true" }]` → `{ status: "OK" }` | M4 |
+| Create direct channel | `POST /api/v4/channels/direct` | `[userIdA, userIdB]` → `Channel` (`type: "D"`, idempotent if DM already exists) | M4 |
 
 ---
 

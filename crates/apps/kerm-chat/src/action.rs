@@ -2,6 +2,9 @@
 
 mod commands;
 mod composer_input;
+mod dm;
+#[cfg(test)]
+mod dm_tests;
 mod drafts;
 mod effects;
 #[cfg(test)]
@@ -34,15 +37,16 @@ mod workspace;
 pub(crate) use self::{
     drafts::flush_active_drafts,
     effects::{
-        CategoryMuteParams, ChannelMuteParams, DeleteDraftParams, DownloadAttachmentParams, Effect,
-        FlaggedPostsParams, MarkThreadReadParams, MediaEffect, NewerPostsParams, OlderPostsParams,
-        PostEffect, PostLoadParams, QueryEffect, ReactionParams, SearchPostsParams, SessionEffect,
-        SetPostFlaggedParams, StatusEffect, ThreadLoadParams, ThreadReplyParams, UpsertDraftParams,
+        CategoryMuteParams, ChannelMuteParams, CreateDirectChannelParams, DeleteDraftParams,
+        DownloadAttachmentParams, Effect, FlaggedPostsParams, MarkThreadReadParams, MediaEffect,
+        NewerPostsParams, OlderPostsParams, PostEffect, PostLoadParams, QueryEffect,
+        ReactionParams, SearchPostsParams, SearchUsersParams, SessionEffect, SetPostFlaggedParams,
+        StatusEffect, ThreadLoadParams, ThreadReplyParams, UpsertDraftParams,
     },
     types::{
-        Action, ClipboardTarget, DraftClearPolicy, DraftDeleteFailure, MediaAction, PostAction,
-        ReplyOrigin, SearchAction, SentPost, ThreadAction, WorkspaceAction, WorkspaceSnapshot,
-        WorkspaceSwitchOutcome,
+        Action, ClipboardTarget, DmAction, DraftClearPolicy, DraftDeleteFailure, MediaAction,
+        PostAction, ReplyOrigin, SearchAction, SentPost, ThreadAction, WorkspaceAction,
+        WorkspaceSnapshot, WorkspaceSwitchOutcome,
     },
 };
 use crate::state::{AppState, LoadedPostPage, MediaPreviewContent};
@@ -70,6 +74,7 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
         Action::Thread(action) => thread::reduce_thread(state, action),
         Action::Media(action) => reduce_media(state, action),
         Action::Search(action) => search::reduce_search(state, action),
+        Action::Dm(action) => dm::reduce_dm(state, action),
     }
 }
 
@@ -205,12 +210,18 @@ fn reduce_post_mutation_or_failure(state: &mut AppState, action: PostAction) -> 
             channel_id,
             post_id,
         } => reduce_post_deleted(state, channel_id, post_id),
-        PostAction::ReactionAdded(reaction) => reduce_reaction_added(state, &reaction),
+        PostAction::ReactionAdded(reaction) => {
+            state.apply_reaction_added(&reaction);
+            Vec::new()
+        }
         PostAction::ReactionRemoved {
             post_id,
             user_id,
             emoji_name,
-        } => reduce_reaction_removed(state, post_id, user_id, &emoji_name),
+        } => {
+            state.apply_reaction_removed(post_id, user_id, &emoji_name);
+            Vec::new()
+        }
         PostAction::DraftDeleteFailed(failure) => {
             drafts::handle_draft_delete_failed(state, *failure)
         }
@@ -245,24 +256,6 @@ fn reduce_paged_posts_loaded(
         state.prepend_older_posts(page);
         Vec::new()
     }
-}
-
-fn reduce_reaction_added(
-    state: &mut AppState,
-    reaction: &kerm_chat_api::models::post::Reaction,
-) -> Vec<Effect> {
-    state.apply_reaction_added(reaction);
-    Vec::new()
-}
-
-fn reduce_reaction_removed(
-    state: &mut AppState,
-    post_id: uuid::Uuid,
-    user_id: uuid::Uuid,
-    emoji_name: &str,
-) -> Vec<Effect> {
-    state.apply_reaction_removed(post_id, user_id, emoji_name);
-    Vec::new()
 }
 
 fn reduce_post_sent(state: &mut AppState, generation: u64, sent: SentPost) -> Vec<Effect> {

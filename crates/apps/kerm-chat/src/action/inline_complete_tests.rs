@@ -33,6 +33,7 @@ fn make_user(id: u128, username: &str, nick: Option<&str>) -> User {
         last_name: None,
         nickname: nick.map(str::to_owned),
         is_bot: false,
+        delete_at: 0,
         public_picture_url: None,
     }
 }

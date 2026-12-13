@@ -112,6 +112,9 @@ pub struct User {
     /// Whether this account is a bot (handles PHP `bool | 0 | 1 | null`).
     #[serde(default, deserialize_with = "php_bool")]
     pub is_bot: bool,
+    /// Deletion timestamp in Unix milliseconds (`0` when active).
+    #[serde(default, deserialize_with = "null_or_default")]
+    pub delete_at: u64,
     /// Optional public avatar URL.
     #[serde(default)]
     pub public_picture_url: Option<String>,

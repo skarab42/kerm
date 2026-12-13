@@ -261,6 +261,7 @@ pub(crate) enum Overlay {
     MediaPreview(Box<MediaPreviewState>),
     Search(Box<SearchModalState>),
     NotifySettings(NotifySettingsState),
+    DmPicker(Box<super::DmPickerState>),
 }
 
 /// Interactive state for the `/ws` workspace modal picker.
@@ -323,6 +324,9 @@ impl super::AppState {
         let previous = std::mem::take(&mut self.overlay);
         if matches!(previous, Overlay::Help) {
             self.help_scroll = 0;
+        }
+        if matches!(previous, Overlay::DmPicker(_)) {
+            self.next_dm_search_request_id();
         }
         self.sync_composer_focus();
         previous

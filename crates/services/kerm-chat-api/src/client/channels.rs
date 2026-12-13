@@ -6,12 +6,35 @@ use super::ChatClient;
 use crate::{
     ApiError, Subdomain,
     models::channel::{
-        ChannelCategory, UpdateChannelCategoryRequest, UpdateChannelNotifyPropsRequest,
+        Channel, ChannelCategory, UpdateChannelCategoryRequest, UpdateChannelNotifyPropsRequest,
     },
     validation::validate_non_empty,
 };
 
 impl ChatClient {
+    /// Creates or retrieves the 1-on-1 direct message channel between two team users
+    /// (`POST /api/v4/channels/direct`).
+    ///
+    /// Idempotent: if a direct channel between `user_id_a` and `user_id_b` already exists, the
+    /// server returns the existing channel.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError`] on transport, HTTP status, or JSON decoding failure.
+    pub async fn create_direct_channel(
+        &self,
+        subdomain: &Subdomain,
+        user_id_a: Uuid,
+        user_id_b: Uuid,
+    ) -> Result<Channel, ApiError> {
+        self.post_json(
+            subdomain,
+            "/api/v4/channels/direct",
+            &[user_id_a, user_id_b],
+        )
+        .await
+    }
+
     /// Updates per-channel notification properties (including mute state via `mark_unread`)
     /// (`PUT /api/v4/channels/:channelId/members/:userId/notify_props`).
     ///

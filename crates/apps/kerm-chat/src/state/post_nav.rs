@@ -307,3 +307,29 @@ fn preserve_missing_metadata(existing: &mut Post, incoming: &mut Post) {
         _ => {}
     }
 }
+
+impl AppState {
+    /// Allocates a new monotonic request ID for channel post loads.
+    pub(crate) const fn next_posts_request_id(&mut self) -> u64 {
+        self.posts_request_id = self.posts_request_id.wrapping_add(1);
+        self.posts_request_id
+    }
+
+    /// Allocates a new monotonic request ID for upward pagination (`before`) loads.
+    pub(crate) const fn next_older_posts_request_id(&mut self) -> u64 {
+        self.older_posts_request_id = self.older_posts_request_id.wrapping_add(1);
+        self.older_posts_request_id
+    }
+
+    /// Allocates a new monotonic request ID for downward pagination (`after`) loads.
+    pub(crate) const fn next_newer_posts_request_id(&mut self) -> u64 {
+        self.newer_posts_request_id = self.newer_posts_request_id.wrapping_add(1);
+        self.newer_posts_request_id
+    }
+
+    /// Returns `true` while viewing a historical `around` window detached from the live tail.
+    #[must_use]
+    pub(crate) const fn is_detached_from_live_tail(&self) -> bool {
+        !matches!(self.newer_pagination, super::PaginationState::Exhausted)
+    }
+}

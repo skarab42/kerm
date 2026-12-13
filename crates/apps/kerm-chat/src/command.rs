@@ -22,7 +22,7 @@ pub(crate) const COMMAND_SPECS: &[CommandDef] = &[
     CommandDef {
         name: "msg",
         aliases: &[],
-        usage: "/msg <user> [text]",
+        usage: "/msg [user] [text]",
         takes_arg: true,
         description_key: "help_modal.cmd_msg",
     },
@@ -142,7 +142,7 @@ pub(crate) enum ParsedInput {
 pub(crate) enum SlashCommand {
     /// `/join <channel>` — jump to a channel in the active workspace.
     Join(Option<String>),
-    /// `/msg <user> [text]` — open an existing DM and optionally send `text`.
+    /// `/msg [user] [text]` — open the DM user picker or open/create a DM and optionally send `text`.
     Msg {
         target: Option<String>,
         text: Option<String>,

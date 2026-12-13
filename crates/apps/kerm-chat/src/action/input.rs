@@ -7,6 +7,7 @@ use super::{
     Effect, SessionEffect,
     commands::attach_local_path,
     composer_input::{handle_composer_key, try_composer_tab_completion},
+    dm::paste_dm_picker_input,
     drafts::{
         close_thread_with_draft_sync, delete_selected_draft, flush_active_drafts, open_draft_entry,
         sync_channel_draft,
@@ -30,14 +31,14 @@ pub(super) fn handle_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
         Screen::Onboarding(onboarding) if !onboarding.verifying => {
             kerm_tui::apply_line_paste(&mut onboarding.token_input, text, true);
             onboarding.error = None;
+            Vec::new()
         }
         Screen::Chat => handle_chat_paste(state, text),
-        Screen::Onboarding(_) => {}
+        Screen::Onboarding(_) => Vec::new(),
     }
-    Vec::new()
 }
 
-fn handle_chat_paste(state: &mut AppState, text: &str) {
+fn handle_chat_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
     match &mut state.overlay {
         Overlay::QuickSwitcher(sw) => {
             kerm_tui::apply_line_paste(&mut sw.query, text, true);
@@ -47,6 +48,7 @@ fn handle_chat_paste(state: &mut AppState, text: &str) {
             kerm_tui::apply_line_paste(&mut rp.query, text, true);
             rp.selected = 0;
         }
+        Overlay::DmPicker(_) => return paste_dm_picker_input(state, text),
         Overlay::Search(_) => paste_search_input(state, text),
         Overlay::None if state.focus == FocusPane::Composer => {
             if let Some(path) = parse_dropped_file_path(text) {
@@ -56,7 +58,7 @@ fn handle_chat_paste(state: &mut AppState, text: &str) {
                     state.clear_composer();
                 }
                 attach_local_path(state, path, false);
-                return;
+                return Vec::new();
             }
             state.completion_visibility = CompletionVisibility::Visible;
             state.inline_cycle.clear();
@@ -86,6 +88,7 @@ fn handle_chat_paste(state: &mut AppState, text: &str) {
         | Overlay::MediaPreview(_)
         | Overlay::NotifySettings(_) => {}
     }
+    Vec::new()
 }
 
 pub(super) fn handle_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {

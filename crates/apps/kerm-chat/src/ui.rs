@@ -2,6 +2,9 @@
 
 mod composer;
 mod delete_confirm;
+mod dm_picker;
+#[cfg(test)]
+mod dm_picker_tests;
 mod footer;
 mod help_bar;
 #[cfg(test)]
@@ -22,6 +25,7 @@ mod sidebar;
 mod sidebar_rows;
 mod status_picker;
 mod stream;
+mod switcher;
 #[cfg(test)]
 mod tests;
 mod theme_picker;

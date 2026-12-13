@@ -54,6 +54,7 @@ fn state_with_users_and_emojis() -> (AppState, Uuid) {
             last_name: None,
             nickname: None,
             is_bot: false,
+            delete_at: 0,
             public_picture_url: None,
         },
     );
