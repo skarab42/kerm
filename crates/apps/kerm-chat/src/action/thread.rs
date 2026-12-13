@@ -95,7 +95,9 @@ pub(super) fn open_selected_post_thread(state: &mut AppState) -> Vec<Effect> {
 pub(super) fn handle_thread_loaded(state: &mut AppState, page: LoadedThreadPage) -> Vec<Effect> {
     let root_post_id = page.root_post_id;
     let is_older = page.is_older_page;
-    state.apply_thread_posts(page);
+    if !state.apply_thread_posts(page) {
+        return Vec::new();
+    }
     let mut effects = maybe_paginate_pending_thread_select(state);
     if is_older {
         return effects;
