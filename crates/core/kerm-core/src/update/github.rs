@@ -114,6 +114,33 @@ pub fn expected_asset_name(app_name: &str, target: &str) -> String {
     }
 }
 
+/// Strips `cargo-dist` installer boilerplate sections from a `GitHub` release body,
+/// preserving only the human-written release notes.
+///
+/// Stops at the first heading starting with `# kerm-`, `## Install `, or `## Download `.
+/// Falls back to `body.trim()` if stripping would leave an empty string.
+#[must_use]
+pub fn trim_cargo_dist_release_notes(body: &str) -> String {
+    let mut kept = Vec::new();
+    for line in body.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("# kerm-")
+            || trimmed.starts_with("## Install ")
+            || trimmed.starts_with("## Download ")
+        {
+            break;
+        }
+        kept.push(line);
+    }
+    let joined = kept.join("\n");
+    let trimmed = joined.trim();
+    if trimmed.is_empty() {
+        body.trim().to_owned()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
 /// Validates that `raw` is an `https://` URL pointing to an allowlisted `GitHub` host
 /// with no embedded credentials.
 ///
@@ -252,7 +279,7 @@ fn resolve_release_info(
         version: latest.to_string(),
         tag_name: release.tag_name,
         html_url: release.html_url,
-        body: release.body.unwrap_or_default(),
+        body: trim_cargo_dist_release_notes(release.body.as_deref().unwrap_or("")),
         asset_name,
         asset_url,
         checksum_url,

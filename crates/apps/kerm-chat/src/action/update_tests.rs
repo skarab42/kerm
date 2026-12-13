@@ -1,15 +1,18 @@
 //! Unit tests for `/update`, interactive update modal, "What's new" modal, and status badge.
 
+use std::collections::{HashMap, HashSet};
+
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
+use kerm_chat_api::models::{server::Server, user::CurrentUser};
 use kerm_core::{
     InstallOrigin, ReleaseInfo, UpdateCheckFrequency, UpdateCheckOutcome, UpdateEvent,
 };
-use kerm_tui::{ThemePreset, UpdateModalPhase, WhatsNewModalState};
+use kerm_tui::{ThemePreset, UpdateModalPhase, UpdateModalState, WhatsNewModalState};
 use ratatui::{Terminal, backend::TestBackend};
 
-use super::{Action, Effect, SessionEffect, WorkspaceAction, reduce};
+use super::{Action, Effect, SessionEffect, WorkspaceAction, WorkspaceSnapshot, reduce};
 use crate::{
-    state::{AppState, BannerKind, FocusPane, LoadStatus, Overlay, Screen},
+    state::{AppState, BannerKind, FocusPane, LoadStatus, Overlay, QuickSwitcherState, Screen},
     ui,
 };
 
@@ -223,4 +226,74 @@ fn status_strip_renders_update_badge_cleanly_at_80x24() {
         full_text.contains("↑ v0.2.0"),
         "expected update badge in 80x24 footer, got:\n{full_text}"
     );
+}
+
+fn minimal_workspace_snapshot() -> Result<WorkspaceSnapshot, serde_json::Error> {
+    let server: Server = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440000","name":"acme","display_name":"Acme Corp","team_id":"550e8400-e29b-41d4-a716-446655440000"}"#,
+    )?;
+    let me: CurrentUser = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440010","user_id":10,"username":"me"}"#,
+    )?;
+    Ok(WorkspaceSnapshot {
+        servers: vec![server],
+        active_server_idx: 0,
+        me,
+        channels: Vec::new(),
+        members: Vec::new(),
+        categories: Vec::new(),
+        category_order: Vec::new(),
+        users: Vec::new(),
+        statuses: HashMap::new(),
+        unread_threads: Vec::new(),
+        drafts: Vec::new(),
+        flagged_post_ids: HashSet::new(),
+        custom_emojis: Vec::new(),
+    })
+}
+
+#[test]
+fn workspace_loaded_preserves_whats_new_and_update_overlays_but_dismisses_workspace_overlays()
+-> Result<(), serde_json::Error> {
+    // WhatsNew modal survives initial WorkspaceLoaded and keeps composer unfocused
+    let mut state = AppState::new(ThemePreset::Charm);
+    let generation = state.workspace_generation;
+    state.open_overlay(Overlay::WhatsNew(WhatsNewModalState::new(
+        "0.2.0",
+        "## Release Notes\n- Bug fixes",
+    )));
+    let _ = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::Loaded {
+            generation,
+            snapshot: Box::new(minimal_workspace_snapshot()?),
+        }),
+    );
+    assert!(matches!(state.overlay, Overlay::WhatsNew(_)));
+    assert!(!state.is_composer_focused());
+
+    // Update modal also survives WorkspaceLoaded
+    state.open_overlay(Overlay::Update(UpdateModalState::checking()));
+    let _ = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::Loaded {
+            generation,
+            snapshot: Box::new(minimal_workspace_snapshot()?),
+        }),
+    );
+    assert!(matches!(state.overlay, Overlay::Update(_)));
+    assert!(!state.is_composer_focused());
+
+    // Workspace-scoped overlays like QuickSwitcher are still dismissed on WorkspaceLoaded
+    state.open_overlay(Overlay::QuickSwitcher(QuickSwitcherState::default()));
+    let _ = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::Loaded {
+            generation,
+            snapshot: Box::new(minimal_workspace_snapshot()?),
+        }),
+    );
+    assert_eq!(state.overlay, Overlay::None);
+    assert!(state.is_composer_focused());
+    Ok(())
 }

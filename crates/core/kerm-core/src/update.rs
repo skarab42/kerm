@@ -22,7 +22,8 @@ pub use archive::{
 pub use download::{ReleasePayload, build_update_http_client, download_release_payload};
 pub use github::{
     GITHUB_REPO, LATEST_RELEASE_URL, ReleaseInfo, UpdateCheckResult, current_target_triple,
-    expected_asset_name, fetch_latest_release, parse_latest_release_json, validate_download_url,
+    expected_asset_name, fetch_latest_release, parse_latest_release_json,
+    trim_cargo_dist_release_notes, validate_download_url,
 };
 pub use origin::{
     InstallOrigin, detect_current_install_origin, detect_install_origin, detect_install_origin_with,

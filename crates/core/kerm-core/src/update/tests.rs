@@ -8,8 +8,8 @@ use super::{
     UpdateState, archive::sha256_hex, detect_install_origin_with, expected_asset_name,
     extract_binary_from_tar_xz, extract_binary_from_zip, load_update_state,
     origin::crates2_contains_package, parse_latest_release_json, parse_sha256_sum,
-    save_update_state, validate_download_url, verify_and_extract_binary, verify_sha256,
-    workflow::install_payload_and_stage,
+    save_update_state, trim_cargo_dist_release_notes, validate_download_url,
+    verify_and_extract_binary, verify_sha256, workflow::install_payload_and_stage,
 };
 use crate::UpdateCheckFrequency;
 
@@ -488,5 +488,85 @@ async fn stages_pending_changelog_only_after_install_succeeds()
     );
 
     std::fs::remove_dir_all(&dir)?;
+    Ok(())
+}
+
+const CARGO_DIST_RELEASE_BODY: &str = "\
+## Release Notes
+
+### Features
+- Interactive `/update` modal and What's New dialog
+- Pure-Rust self-update engine
+
+# kerm-chat 0.1.5
+
+## Install kerm-chat 0.1.5
+
+### Install prebuilt binaries via shell script
+
+```sh
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/skarab42/kerm/releases/download/v0.1.5/kerm-chat-installer.sh | sh
+```
+
+## Download kerm-chat 0.1.5
+
+| File | Platform | Checksum |
+|------|----------|----------|
+| kerm-chat.tar.xz | x86_64 Linux | checksum |
+
+# kerm-meet 0.1.5
+
+## Install kerm-meet 0.1.5
+";
+
+const EXPECTED_TRIMMED_NOTES: &str = "## Release Notes\n\n### Features\n- Interactive `/update` modal and What's New dialog\n- Pure-Rust self-update engine";
+
+#[test]
+fn trims_cargo_dist_installer_boilerplate_and_preserves_plain_release_notes()
+-> Result<(), UpdateError> {
+    assert_eq!(
+        trim_cargo_dist_release_notes(CARGO_DIST_RELEASE_BODY),
+        EXPECTED_TRIMMED_NOTES
+    );
+
+    // Also verify parse_latest_release_json applies trimming to ReleaseInfo.body
+    let payload = serde_json::json!({
+        "tag_name": "v0.1.5",
+        "html_url": "https://github.com/skarab42/kerm/releases/tag/v0.1.5",
+        "body": CARGO_DIST_RELEASE_BODY,
+        "prerelease": false,
+        "draft": false,
+        "assets": [
+            {
+                "name": "kerm-chat-x86_64-pc-windows-msvc.zip",
+                "browser_download_url": "https://github.com/skarab42/kerm/releases/download/v0.1.5/kerm-chat-x86_64-pc-windows-msvc.zip"
+            },
+            {
+                "name": "kerm-chat-x86_64-pc-windows-msvc.zip.sha256",
+                "browser_download_url": "https://github.com/skarab42/kerm/releases/download/v0.1.5/kerm-chat-x86_64-pc-windows-msvc.zip.sha256"
+            }
+        ]
+    })
+    .to_string();
+    let result =
+        parse_latest_release_json(&payload, "kerm-chat", "0.1.4", "x86_64-pc-windows-msvc")?;
+    let UpdateCheckResult::Available { release, .. } = result else {
+        return Err(UpdateError::Archive("expected Available".to_owned()));
+    };
+    assert_eq!(release.body, EXPECTED_TRIMMED_NOTES);
+
+    // Non-cargo-dist release notes are preserved intact
+    let plain = "### Highlights\n- Fixed a crash on startup\n";
+    assert_eq!(
+        trim_cargo_dist_release_notes(plain),
+        "### Highlights\n- Fixed a crash on startup"
+    );
+
+    // Body containing only cargo-dist boilerplate falls back to full trimmed body
+    let boilerplate_only = "# kerm-chat 0.1.5\n\n## Download kerm-chat 0.1.5\n";
+    assert_eq!(
+        trim_cargo_dist_release_notes(boilerplate_only),
+        "# kerm-chat 0.1.5\n\n## Download kerm-chat 0.1.5"
+    );
     Ok(())
 }
