@@ -38,6 +38,36 @@ impl AppState {
         self.input_history.reset_navigation();
     }
 
+    /// Seeds session history with persisted non-message slash commands loaded from disk.
+    pub(crate) fn seed_command_history(&mut self, entries: Vec<String>) {
+        let filtered = entries
+            .into_iter()
+            .filter(|entry| crate::command::is_persistable_command(entry))
+            .collect();
+        self.input_history = kerm_tui::InputHistory::from_entries(filtered);
+    }
+
+    /// Drops message-bearing entries from composer history, keeping only shared non-message
+    /// slash commands so prior-account message text cannot leak across account switches.
+    pub(crate) fn isolate_input_history(&mut self) {
+        self.input_history
+            .retain(crate::command::is_persistable_command);
+    }
+
+    /// Isolates composer history when the authenticated account identity changes.
+    pub(crate) fn isolate_input_history_for_account(
+        &mut self,
+        next_me: &kerm_chat_api::models::user::CurrentUser,
+    ) {
+        if self
+            .me
+            .as_ref()
+            .is_some_and(|prev| prev.id != next_me.id || prev.user_id != next_me.user_id)
+        {
+            self.isolate_input_history();
+        }
+    }
+
     /// Replaces the composer content with `text` while preserving active history navigation.
     pub(crate) fn replace_composer_text(&mut self, text: &str) {
         let placeholder = self.composer_placeholder();

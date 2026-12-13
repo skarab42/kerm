@@ -1114,3 +1114,74 @@ async fn background_tasks_do_not_emit_auth_failed_on_403_forbidden()
     );
     Ok(())
 }
+
+fn minimal_account_b_snapshot() -> Result<crate::action::WorkspaceSnapshot, serde_json::Error> {
+    let me: kerm_chat_api::models::user::CurrentUser = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440099","user_id":42,"username":"account_b"}"#,
+    )?;
+    let server: kerm_chat_api::models::server::Server = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440000","name":"acme","display_name":"Acme","team_id":"550e8400-e29b-41d4-a716-446655440000"}"#,
+    )?;
+    Ok(crate::action::WorkspaceSnapshot {
+        servers: vec![server],
+        active_server_idx: 0,
+        me,
+        channels: Vec::new(),
+        members: Vec::new(),
+        categories: Vec::new(),
+        category_order: Vec::new(),
+        users: Vec::new(),
+        statuses: std::collections::HashMap::new(),
+        unread_threads: Vec::new(),
+        drafts: Vec::new(),
+        flagged_post_ids: HashSet::new(),
+        custom_emojis: Vec::new(),
+    })
+}
+
+#[test]
+fn restart_excludes_message_bearing_commands_from_existing_history_file()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!(
+        "kerm-chat-history-isolation-{}",
+        std::process::id()
+    ));
+    if dir.exists() {
+        std::fs::remove_dir_all(&dir)?;
+    }
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(
+        dir.join("chat-history"),
+        "/theme tokyo\n/me account-a secret action\n/status away\n/msg @alice account-a private dm\n/join #general\n",
+    )?;
+
+    let (mut state, _ctx, _rx) = super::init_runtime_session(
+        ConfigStore::in_test_directory(dir.clone()),
+        UserConfig::default(),
+        None,
+    );
+    std::fs::remove_dir_all(&dir)?;
+
+    let generation = state.workspace_generation;
+    let _ = crate::action::reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::Loaded {
+            generation,
+            snapshot: Box::new(minimal_account_b_snapshot()?),
+        }),
+    );
+
+    let mut recalled = Vec::new();
+    while let Some(entry) = state.input_history.older("") {
+        recalled.push(entry);
+    }
+    assert_eq!(
+        recalled,
+        vec![
+            "/join #general".to_owned(),
+            "/status away".to_owned(),
+            "/theme tokyo".to_owned(),
+        ]
+    );
+    Ok(())
+}

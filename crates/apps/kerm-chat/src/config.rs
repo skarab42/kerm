@@ -66,15 +66,24 @@ impl ConfigStore {
         self.paths.env_path()
     }
 
-    /// Loads persisted slash commands from `<config_dir>/kerm/chat-history`.
+    /// Loads persisted non-message slash commands from `<config_dir>/kerm/chat-history`.
     #[must_use]
     pub(crate) fn load_command_history(&self) -> Vec<String> {
-        self.paths.load_command_history(SERVICE_ID)
+        self.paths
+            .load_command_history(SERVICE_ID)
+            .into_iter()
+            .filter(|entry| crate::command::is_persistable_command(entry))
+            .collect()
     }
 
-    /// Persists slash-command history to `<config_dir>/kerm/chat-history` (`0600` on Unix).
+    /// Persists non-message slash-command history to `<config_dir>/kerm/chat-history` (`0600` on Unix).
     pub(crate) fn save_command_history(&self, commands: &[String]) -> Result<()> {
-        self.paths.save_command_history(SERVICE_ID, commands)?;
+        let filtered: Vec<String> = commands
+            .iter()
+            .filter(|entry| crate::command::is_persistable_command(entry))
+            .cloned()
+            .collect();
+        self.paths.save_command_history(SERVICE_ID, &filtered)?;
         Ok(())
     }
 
