@@ -43,7 +43,7 @@ pub(super) fn submit_composer_message(state: &mut AppState) -> Vec<Effect> {
         return Vec::new();
     }
     let parsed = parse_input(trimmed);
-    let save_command = matches!(parsed, ParsedInput::Command(_));
+    let save_command = matches!(&parsed, ParsedInput::Command(cmd) if cmd.is_persistable());
     state.input_history.push(trimmed.to_owned());
     state.clear_composer();
     state.clear_banner();
@@ -58,7 +58,9 @@ pub(super) fn submit_composer_message(state: &mut AppState) -> Vec<Effect> {
     };
     if save_command {
         effects.push(Effect::Session(SessionEffect::SaveCommandHistory(
-            state.input_history.persistable_commands(),
+            state
+                .input_history
+                .persistable_commands_matching(crate::command::is_persistable_command),
         )));
     }
     effects

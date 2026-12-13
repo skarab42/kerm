@@ -164,6 +164,24 @@ pub(crate) enum SlashCommand {
     Quit,
 }
 
+impl SlashCommand {
+    /// Returns `true` when this command does not carry chat message text and is safe to store
+    /// in the shared command history file.
+    #[must_use]
+    pub(crate) const fn is_persistable(&self) -> bool {
+        !matches!(self, Self::Me(_) | Self::Msg { text: Some(_), .. })
+    }
+}
+
+/// Returns `true` when `raw` is a single-line, non-message-bearing slash command safe to
+/// persist in or load from the shared command history file.
+#[must_use]
+pub(crate) fn is_persistable_command(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    kerm_core::is_persistable_slash_command(trimmed)
+        && matches!(parse_input(trimmed), ParsedInput::Command(cmd) if cmd.is_persistable())
+}
+
 /// Parses composer input into a chat message, known [`SlashCommand`], or unknown command.
 ///
 /// A doubled leading slash (`//foo`) escapes command parsing and yields a literal message (`/foo`).
@@ -316,5 +334,23 @@ mod tests {
             kerm_tui::ghost_suffix("/join \u{212A}", &unicode_candidates),
             Some("🦀".to_owned())
         );
+    }
+
+    #[test]
+    fn persistable_command_excludes_message_bearing_commands() {
+        assert!(!super::is_persistable_command("/me waves"));
+        assert!(!super::is_persistable_command("  /ME waves  "));
+        assert!(!super::is_persistable_command("/me"));
+        assert!(!super::is_persistable_command("/msg @alice secret dm"));
+        assert!(!super::is_persistable_command("  /MSG @alice secret dm "));
+        assert!(!super::is_persistable_command("plain message"));
+        assert!(!super::is_persistable_command("//theme tokyo"));
+        assert!(!super::is_persistable_command("/theme tokyo\nsecond line"));
+        assert!(!super::is_persistable_command("/unknown arg"));
+
+        assert!(super::is_persistable_command("/msg @alice"));
+        assert!(super::is_persistable_command("/theme tokyo"));
+        assert!(super::is_persistable_command("  /status away  "));
+        assert!(super::is_persistable_command("/join #general"));
     }
 }

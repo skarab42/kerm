@@ -278,11 +278,6 @@ impl AppState {
             || preview_animating
     }
 
-    /// Seeds session history with persisted slash commands loaded from disk.
-    pub(crate) fn seed_command_history(&mut self, entries: Vec<String>) {
-        self.input_history = InputHistory::from_entries(entries);
-    }
-
     /// Seeds collapsed sidebar section IDs loaded from `config.toml`.
     pub(crate) fn seed_collapsed_sections(&mut self, sections: Vec<String>) {
         self.collapsed_sections = sections.into_iter().collect();

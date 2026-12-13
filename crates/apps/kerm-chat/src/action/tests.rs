@@ -5453,3 +5453,80 @@ fn reply_sent_during_thread_edit_preserves_edit_composer_text()
     );
     Ok(())
 }
+
+fn recall_composer_history(state: &mut AppState) -> Vec<String> {
+    let mut recalled = Vec::new();
+    for _ in 0..8 {
+        let before = state.composer.lines().join("\n");
+        let _ = reduce(
+            state,
+            Action::Key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE)),
+        );
+        let after = state.composer.lines().join("\n");
+        if after == before {
+            break;
+        }
+        recalled.push(after);
+    }
+    recalled
+}
+
+#[test]
+fn switching_accounts_in_app_isolates_composer_input_history()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ..) = seeded_chat_state()?;
+    let servers = state.servers.clone();
+
+    let _ = type_and_enter(&mut state, "/theme tokyo");
+    let _ = type_and_enter(&mut state, "account-a secret note");
+    let me_effects = type_and_enter(&mut state, "/me account-a secret action");
+    let msg_effects = type_and_enter(&mut state, "/msg @alice account-a private dm");
+    for effect in me_effects.iter().chain(&msg_effects) {
+        if let Effect::Session(SessionEffect::SaveCommandHistory(commands)) = effect {
+            assert!(
+                commands.iter().all(|cmd| !cmd.contains("account-a")),
+                "message-bearing slash commands must not be persisted: {commands:?}"
+            );
+        }
+    }
+
+    // Switch to account B within the running application via auth failure -> onboarding -> load.
+    let gen_a = state.workspace_generation;
+    let _ = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::AuthFailed {
+            generation: gen_a,
+            reason: "token expired".to_owned(),
+            env_path_display: "/tmp/.env".to_owned(),
+        }),
+    );
+    let _ = reduce(&mut state, Action::Paste("ik_account_b_token".to_owned()));
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    let gen_b = state.workspace_generation;
+    let _ = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::Loaded {
+            generation: gen_b,
+            snapshot: Box::new(empty_workspace_snapshot(servers, 0)?),
+        }),
+    );
+
+    let recalled = recall_composer_history(&mut state);
+    assert!(
+        recalled.iter().all(|entry| !entry.contains("account-a")),
+        "account B must not recall account A's composer history: {recalled:?}"
+    );
+
+    // Ordinary non-message command history should still work for account B.
+    state.clear_composer();
+    let _ = type_and_enter(&mut state, "/status away");
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.composer.lines(), &["/status away"]);
+    Ok(())
+}

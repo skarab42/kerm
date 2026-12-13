@@ -134,6 +134,7 @@ pub(super) fn handle_auth_failed(
             Vec::new()
         }
         Screen::Chat => {
+            state.isolate_input_history();
             state.screen = Screen::Onboarding(Box::new(OnboardingState::new(
                 env_path_display,
                 Some(reason),
@@ -162,6 +163,7 @@ pub(super) fn apply_workspace(
                 ik_user_id: snapshot.me.user_id,
             });
 
+    state.isolate_input_history_for_account(&snapshot.me);
     reset_workspace_channel_state(state);
     state.screen = Screen::Chat;
     state.focus = FocusPane::Composer;

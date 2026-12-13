@@ -45,16 +45,35 @@ impl InputHistory {
     /// Plain chat messages and escaped `//...` messages are intentionally excluded.
     #[must_use]
     pub fn persistable_commands(&self) -> Vec<String> {
+        self.persistable_commands_matching(kerm_core::is_persistable_slash_command)
+    }
+
+    /// Returns deduplicated slash-command entries (oldest → newest) matching `predicate` and
+    /// safe to persist to disk.
+    #[must_use]
+    pub fn persistable_commands_matching(
+        &self,
+        mut predicate: impl FnMut(&str) -> bool,
+    ) -> Vec<String> {
         let mut seen = HashSet::new();
         let mut out = Vec::new();
         for entry in self.entries.iter().rev() {
             let trimmed = entry.trim();
-            if kerm_core::is_persistable_slash_command(trimmed) && seen.insert(trimmed) {
+            if kerm_core::is_persistable_slash_command(trimmed)
+                && predicate(trimmed)
+                && seen.insert(trimmed)
+            {
                 out.push(trimmed.to_owned());
             }
         }
         out.reverse();
         out
+    }
+
+    /// Retains only history entries matching `predicate` and resets any active browsing state.
+    pub fn retain(&mut self, mut predicate: impl FnMut(&str) -> bool) {
+        self.reset_navigation();
+        self.entries.retain(|entry| predicate(entry));
     }
 
     /// Moves one step backward (older) in history, filtering by the prefix typed before browsing.
@@ -176,6 +195,24 @@ mod tests {
             history.persistable_commands(),
             vec!["/help".to_owned(), "/theme charm".to_owned()]
         );
+    }
+
+    #[test]
+    fn retain_filters_entries_and_resets_browsing() {
+        let mut history = InputHistory::from_entries(vec![
+            "/theme charm".to_owned(),
+            "secret message".to_owned(),
+            "/me secret action".to_owned(),
+            "/status away".to_owned(),
+        ]);
+        let _ = history.older("");
+        assert!(history.is_browsing());
+
+        history.retain(|entry| entry.starts_with("/theme") || entry.starts_with("/status"));
+        assert!(!history.is_browsing());
+        assert_eq!(history.older(""), Some("/status away".to_owned()));
+        assert_eq!(history.older(""), Some("/theme charm".to_owned()));
+        assert_eq!(history.older(""), None);
     }
 
     #[test]
