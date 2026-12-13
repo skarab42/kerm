@@ -25,7 +25,7 @@ use super::{
 use crate::{
     format::presence_label,
     loader::ChannelsRefreshSnapshot,
-    state::{AppState, FocusPane, LoadStatus, OnboardingState, Screen},
+    state::{AppState, FocusPane, LoadStatus, OnboardingState, RealtimeSyncState, Screen},
 };
 
 pub(super) fn apply_channels_refresh(
@@ -186,7 +186,6 @@ pub(super) fn apply_workspace(
     state.users = snapshot.users.into_iter().map(|u| (u.id, u)).collect();
     state.statuses = snapshot.statuses;
     state.load_status = LoadStatus::Ready;
-    state.resync_on_reconnect = false;
     state.clear_banner();
     state.dismiss_overlay();
     state.rebuild_sidebar();
@@ -194,6 +193,7 @@ pub(super) fn apply_workspace(
 
     let mut effects = Vec::new();
     if let Some(subscription) = realtime_sub {
+        state.realtime_sync = RealtimeSyncState::PendingInitialCatchup;
         effects.push(Effect::Session(SessionEffect::StartRealtime {
             generation,
             subscription,
@@ -222,6 +222,7 @@ fn reset_workspace_channel_state(state: &mut AppState) {
     state.next_posts_request_id();
     state.last_viewed_post.clear();
     state.connection_state = ConnectionState::Disconnected;
+    state.realtime_sync = RealtimeSyncState::Synced;
 }
 
 pub(super) fn maybe_emit_read_receipt(state: &mut AppState) -> Vec<Effect> {

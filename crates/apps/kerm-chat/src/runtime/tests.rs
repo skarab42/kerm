@@ -1185,3 +1185,285 @@ fn restart_excludes_message_bearing_commands_from_existing_history_file()
     );
     Ok(())
 }
+
+fn format_posts_list_json(posts: &[serde_json::Value]) -> String {
+    let mut order = Vec::with_capacity(posts.len());
+    let mut map = serde_json::Map::new();
+    for post in posts.iter().rev() {
+        if let Some(id) = post.get("id").and_then(serde_json::Value::as_str) {
+            order.push(serde_json::Value::String(id.to_owned()));
+            map.insert(id.to_owned(), post.clone());
+        }
+    }
+    serde_json::json!({
+        "order": order,
+        "posts": map,
+        "next_post_id": "",
+        "prev_post_id": "",
+        "has_next": false
+    })
+    .to_string()
+}
+
+fn spawn_startup_catchup_server(
+    ch_id: Uuid,
+    posts: Arc<std::sync::Mutex<Vec<serde_json::Value>>>,
+    requests: Arc<std::sync::Mutex<Vec<String>>>,
+) -> Result<Url, std::io::Error> {
+    let posts_prefix = format!("/api/v4/channels/{ch_id}/posts");
+    spawn_routed_http_server(move |request_line| {
+        if let Ok(mut log) = requests.lock() {
+            log.push(request_line.to_owned());
+        }
+        let body = if request_line.contains(&posts_prefix) {
+            let snapshot = posts.lock().map_or_default(|guard| guard.clone());
+            format_posts_list_json(&snapshot)
+        } else {
+            "{}".to_owned()
+        };
+        format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+    })
+}
+
+fn startup_catchup_snapshot(
+    team_id: Uuid,
+    ch_id: Uuid,
+    me_id: Uuid,
+    author_id: Uuid,
+) -> Result<crate::action::WorkspaceSnapshot, serde_json::Error> {
+    let server: kerm_chat_api::models::server::Server =
+        serde_json::from_value(serde_json::json!({
+            "id": team_id,
+            "name": "acme",
+            "display_name": "Acme",
+            "team_id": team_id
+        }))?;
+    let me: kerm_chat_api::models::user::CurrentUser = serde_json::from_value(serde_json::json!({
+        "id": me_id,
+        "user_id": 42_u64,
+        "username": "me"
+    }))?;
+    let author: kerm_chat_api::models::user::User = serde_json::from_value(serde_json::json!({
+        "id": author_id,
+        "username": "alice"
+    }))?;
+    let channel: kerm_chat_api::models::channel::Channel =
+        serde_json::from_value(serde_json::json!({
+            "id": ch_id,
+            "team_id": team_id,
+            "type": "O",
+            "display_name": "General",
+            "name": "general"
+        }))?;
+    let mut statuses = std::collections::HashMap::new();
+    statuses.insert(
+        author_id,
+        kerm_chat_api::models::user::PresenceState::Online,
+    );
+    Ok(crate::action::WorkspaceSnapshot {
+        servers: vec![server],
+        active_server_idx: 0,
+        me,
+        channels: vec![channel],
+        members: Vec::new(),
+        categories: Vec::new(),
+        category_order: Vec::new(),
+        unread_threads: Vec::new(),
+        drafts: Vec::new(),
+        flagged_post_ids: HashSet::new(),
+        custom_emojis: Vec::new(),
+        users: vec![author],
+        statuses,
+    })
+}
+
+fn dispatch_without_real_ws(
+    ctx: &mut RuntimeContext,
+    state: &AppState,
+    effects: Vec<crate::action::Effect>,
+) {
+    let filtered = effects
+        .into_iter()
+        .filter(|e| {
+            !matches!(
+                e,
+                crate::action::Effect::Session(SessionEffect::StartRealtime { .. })
+            )
+        })
+        .collect();
+    super::effects::dispatch_effects(None, ctx, state, filtered);
+}
+
+fn startup_post_json(
+    id: Uuid,
+    ch_id: Uuid,
+    author_id: Uuid,
+    msg: &str,
+    ts: u64,
+) -> serde_json::Value {
+    serde_json::json!({
+        "id": id,
+        "channel_id": ch_id,
+        "user_id": author_id,
+        "message": msg,
+        "create_at": ts
+    })
+}
+
+async fn drain_until_post_visible(
+    ctx: &mut RuntimeContext,
+    state: &mut AppState,
+    rx: &mut mpsc::Receiver<Action>,
+    expected_post_id: Uuid,
+) {
+    while let Ok(Some(action)) = timeout(Duration::from_millis(300), rx.recv()).await {
+        let effects = crate::action::reduce(state, action);
+        dispatch_without_real_ws(ctx, state, effects);
+        if state.stream.posts.iter().any(|p| p.id == expected_post_id) {
+            break;
+        }
+    }
+}
+
+fn assert_no_unrelated_startup_traffic(requests: &std::sync::Mutex<Vec<String>>, ch_id: Uuid) {
+    let recorded = requests.lock().map_or_default(|g| g.clone());
+    let posts_path = format!("/api/v4/channels/{ch_id}/posts");
+    let unrelated: Vec<&String> = recorded
+        .iter()
+        .filter(|req| !req.contains(&posts_path) && !req.contains("/channels/members/me/view"))
+        .collect();
+    assert!(
+        unrelated.is_empty(),
+        "unrelated HTTP traffic: {unrelated:?}"
+    );
+}
+
+fn deliver_initial_subscription(
+    ctx: &mut RuntimeContext,
+    state: &mut AppState,
+    generation: u64,
+    team_id: Uuid,
+) {
+    use kerm_chat_rt::{ConnectionState, RealtimeEvent};
+    for event in [
+        RealtimeEvent::Connection(ConnectionState::Connecting),
+        RealtimeEvent::Connection(ConnectionState::Connected),
+        RealtimeEvent::Subscribed {
+            channel: format!("private-team.{team_id}"),
+        },
+    ] {
+        let effects = crate::action::reduce(state, Action::Realtime { generation, event });
+        dispatch_without_real_ws(ctx, state, effects);
+    }
+}
+
+#[tokio::test]
+async fn first_realtime_subscription_catches_up_posts_created_after_initial_history_without_unrelated_traffic()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (team_id, ch_id, me_id, author_id) = (
+        Uuid::from_u128(200),
+        Uuid::from_u128(201),
+        Uuid::from_u128(202),
+        Uuid::from_u128(203),
+    );
+    let (post1_id, post2_id) = (Uuid::from_u128(210), Uuid::from_u128(211));
+    let posts = Arc::new(std::sync::Mutex::new(vec![startup_post_json(
+        post1_id, ch_id, author_id, "Initial", 1_000,
+    )]));
+    let requests = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+
+    let url = spawn_startup_catchup_server(ch_id, Arc::clone(&posts), Arc::clone(&requests))?;
+    let (tx, mut rx) = mpsc::channel(16);
+    let (rt_tx, _rt_rx) = mpsc::channel(8);
+    let mut ctx = test_runtime_context(make_api(url)?, tx);
+    ctx.realtime_cmd_tx = Some(rt_tx);
+
+    let mut state = AppState::new(ThemePreset::Charm);
+    let generation = state.workspace_generation;
+    let init_effects = crate::action::reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::Loaded {
+            generation,
+            snapshot: Box::new(startup_catchup_snapshot(team_id, ch_id, me_id, author_id)?),
+        }),
+    );
+    dispatch_without_real_ws(&mut ctx, &state, init_effects);
+
+    let loaded = recv_action(&mut rx)
+        .await?
+        .ok_or("expected ChannelLoaded")?;
+    let loaded_effects = crate::action::reduce(&mut state, loaded);
+    dispatch_without_real_ws(&mut ctx, &state, loaded_effects);
+    assert_eq!(state.stream.posts.len(), 1);
+
+    if let Ok(mut guard) = posts.lock() {
+        guard.push(startup_post_json(post2_id, ch_id, author_id, "Gap", 2_000));
+    }
+    deliver_initial_subscription(&mut ctx, &mut state, generation, team_id);
+    drain_until_post_visible(&mut ctx, &mut state, &mut rx, post2_id).await;
+
+    let post_ids: Vec<Uuid> = state.stream.posts.iter().map(|p| p.id).collect();
+    assert_eq!(post_ids, vec![post1_id, post2_id]);
+    assert_no_unrelated_startup_traffic(&requests, ch_id);
+    Ok(())
+}
+
+#[tokio::test]
+async fn first_realtime_subscription_before_initial_channel_loaded_still_catches_up_gap_post()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (team_id, ch_id, me_id, author_id) = (
+        Uuid::from_u128(300),
+        Uuid::from_u128(301),
+        Uuid::from_u128(302),
+        Uuid::from_u128(303),
+    );
+    let (post1_id, post2_id) = (Uuid::from_u128(310), Uuid::from_u128(311));
+    let posts = Arc::new(std::sync::Mutex::new(vec![startup_post_json(
+        post1_id, ch_id, author_id, "Initial", 1_000,
+    )]));
+    let requests = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+
+    let url = spawn_startup_catchup_server(ch_id, Arc::clone(&posts), Arc::clone(&requests))?;
+    let (tx, mut rx) = mpsc::channel(16);
+    let (rt_tx, _rt_rx) = mpsc::channel(8);
+    let mut ctx = test_runtime_context(make_api(url)?, tx);
+    ctx.realtime_cmd_tx = Some(rt_tx);
+
+    let mut state = AppState::new(ThemePreset::Charm);
+    let generation = state.workspace_generation;
+    let init_effects = crate::action::reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::Loaded {
+            generation,
+            snapshot: Box::new(startup_catchup_snapshot(team_id, ch_id, me_id, author_id)?),
+        }),
+    );
+    dispatch_without_real_ws(&mut ctx, &state, init_effects);
+
+    // Wait for the initial HTTP GET /posts to snapshot [post1], but do NOT reduce it yet.
+    let stale_loaded = recv_action(&mut rx)
+        .await?
+        .ok_or("expected ChannelLoaded")?;
+    assert_eq!(state.load_status, crate::state::LoadStatus::LoadingMessages);
+
+    // Insert post2, then establish the first subscription while state is still LoadingMessages.
+    if let Ok(mut guard) = posts.lock() {
+        guard.push(startup_post_json(post2_id, ch_id, author_id, "Gap", 2_000));
+    }
+    deliver_initial_subscription(&mut ctx, &mut state, generation, team_id);
+
+    // Reducing the earlier pre-subscription ChannelLoaded must be fenced by the bumped request_id.
+    let stale_effects = crate::action::reduce(&mut state, stale_loaded);
+    dispatch_without_real_ws(&mut ctx, &state, stale_effects);
+    assert!(state.stream.posts.is_empty());
+
+    drain_until_post_visible(&mut ctx, &mut state, &mut rx, post2_id).await;
+    let post_ids: Vec<Uuid> = state.stream.posts.iter().map(|p| p.id).collect();
+    assert_eq!(post_ids, vec![post1_id, post2_id]);
+    assert_eq!(state.load_status, crate::state::LoadStatus::Ready);
+    assert_no_unrelated_startup_traffic(&requests, ch_id);
+    Ok(())
+}

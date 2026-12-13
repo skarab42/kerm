@@ -7,7 +7,7 @@ use tracing::warn;
 use uuid::Uuid;
 
 use super::{Effect, PostLoadParams, QueryEffect, SessionEffect, ThreadLoadParams};
-use crate::state::AppState;
+use crate::state::{AppState, RealtimeSyncState};
 
 pub(super) fn handle_realtime(
     state: &mut AppState,
@@ -40,19 +40,42 @@ pub(super) fn handle_realtime(
             warn!(warning = %msg, "realtime warning from Pusher session");
             Vec::new()
         }
-        RealtimeEvent::Subscribed { .. } => Vec::new(),
+        RealtimeEvent::Subscribed { channel } => handle_subscribed(state, &channel),
     }
+}
+
+fn is_workspace_subscription_channel(channel: &str) -> bool {
+    !channel.starts_with("presence-channel.")
+}
+
+fn handle_subscribed(state: &mut AppState, channel: &str) -> Vec<Effect> {
+    if state.realtime_sync != RealtimeSyncState::PendingInitialCatchup
+        || !is_workspace_subscription_channel(channel)
+    {
+        return Vec::new();
+    }
+    state.realtime_sync = RealtimeSyncState::Synced;
+    let (Some(server), Some(channel_id)) = (state.active_server(), state.active_channel_id) else {
+        return Vec::new();
+    };
+    let subdomain = server.name.clone();
+    let generation = state.workspace_generation;
+    let mut effects = Vec::new();
+    push_active_channel_refresh(state, generation, subdomain, channel_id, &mut effects);
+    effects
 }
 
 fn handle_connection_state(state: &mut AppState, conn: ConnectionState) -> Vec<Effect> {
     let effects = match &conn {
         ConnectionState::Reconnecting { .. } => {
-            state.resync_on_reconnect = true;
+            state.realtime_sync = RealtimeSyncState::PendingReconnectResync;
             state.typing_users.clear();
             Vec::new()
         }
-        ConnectionState::Connected if state.resync_on_reconnect => {
-            state.resync_on_reconnect = false;
+        ConnectionState::Connected
+            if state.realtime_sync == RealtimeSyncState::PendingReconnectResync =>
+        {
+            state.realtime_sync = RealtimeSyncState::Synced;
             build_reconnect_resync_effects(state)
         }
         ConnectionState::Connected
