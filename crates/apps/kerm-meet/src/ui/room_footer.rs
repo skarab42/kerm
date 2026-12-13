@@ -1,5 +1,8 @@
 //! Room footer chrome matching `kerm-chat/src/ui/footer.rs` priority-aware status strip & help bar.
 
+#[cfg(test)]
+mod tests;
+
 use kerm_meet_media::AudioDeviceStatus;
 use kerm_meet_rt::ConnectionState;
 use kerm_tui::{
@@ -20,74 +23,143 @@ use crate::{
     state::{AppState, RoomFocus},
 };
 
-/// Renders the bottom status strip (leading connection dot only when connected, matching `kerm-chat`).
+/// Minimum display columns reserved for `# <room>` before dropping lower-priority suffix badges.
+const MIN_ROOM_WIDTH: usize = 10;
+
+/// Priority rank at or below which critical items (pending chord, connection alert)
+/// may use space beyond the room reservation on very narrow viewports.
+const CRITICAL_PRIORITY: u8 = 1;
+
+struct SuffixSegment {
+    priority: u8,
+    spans: Vec<Span<'static>>,
+}
+
+/// Renders the bottom status strip with priority-based suffix pruning so connection state
+/// and pending key chords remain visible on 80-column and narrower terminals.
 pub(super) fn render_status_strip(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
+    let line = build_status_strip_line(state, usize::from(area.width));
+    frame.render_widget(Paragraph::new(line), area);
+}
+
+fn build_status_strip_line(state: &AppState, max_width: usize) -> Line<'static> {
     let theme = &state.theme;
     let (dot, dot_color) = connection_dot(state);
     let prefix = Span::styled(format!("  {dot} "), Style::default().fg(dot_color));
-
-    let suffix = build_suffix_spans(state, dot_color);
-    let suffix_w: usize = suffix.iter().map(Span::width).sum();
-    let room_budget = usize::from(area.width)
-        .saturating_sub(prefix.width())
-        .saturating_sub(suffix_w);
+    let prefix_w = prefix.width();
 
     let room = state
         .active_room
         .as_deref()
         .map_or_else(|| "—".to_owned(), sanitize_terminal_text);
-    let target = truncate_to_width(&format!("# {room}"), room_budget);
+    let room_full = format!("# {room}");
+    let min_room_w = Span::raw(&room_full).width().min(MIN_ROOM_WIDTH);
+
+    let segments = collect_suffix_segments(state, dot_color);
+    let suffix = select_suffix_spans(
+        segments,
+        max_width.saturating_sub(prefix_w + min_room_w),
+        max_width.saturating_sub(prefix_w),
+    );
+    let room_budget = max_width
+        .saturating_sub(prefix_w)
+        .saturating_sub(spans_width(&suffix));
+    let target = truncate_to_width(&room_full, room_budget);
 
     let mut spans = vec![
         prefix,
         Span::styled(target, Style::default().fg(theme.text)),
     ];
     spans.extend(suffix);
-    frame.render_widget(Paragraph::new(Line::from(spans)), area);
+    Line::from(spans)
 }
 
-fn build_suffix_spans(state: &AppState, dot_color: Color) -> Vec<Span<'static>> {
+fn suffix_badge(sep: &Span<'static>, text: String, style: Style, priority: u8) -> SuffixSegment {
+    SuffixSegment {
+        priority,
+        spans: vec![sep.clone(), Span::styled(text, style)],
+    }
+}
+
+fn collect_suffix_segments(state: &AppState, dot_color: Color) -> Vec<SuffixSegment> {
     let theme = &state.theme;
     let sep = Span::styled("  •  ", Style::default().fg(theme.text_muted));
     let media = state.effective_local_media();
     let (mic_text, mic_color) = format_mic_status(state, media.audio_muted);
     let (cam_text, cam_color) = format_camera_status(state, media.video_muted);
 
-    let mut out = vec![
-        sep.clone(),
-        Span::styled(mic_text, Style::default().fg(mic_color)),
-        sep.clone(),
-        Span::styled(cam_text, Style::default().fg(cam_color)),
+    // Display order (left-to-right); priority rank (lower = kept longer):
+    // 0: pending chord > 1: connection alert > 2: mic > 3: raised hand > 4: camera > 5: video paused.
+    let mut segments = vec![
+        suffix_badge(&sep, mic_text, Style::default().fg(mic_color), 2),
+        suffix_badge(&sep, cam_text, Style::default().fg(cam_color), 4),
     ];
     if media.raised_hand {
-        out.push(sep.clone());
-        out.push(Span::styled(
+        segments.push(suffix_badge(
+            &sep,
             t!("status.hand_up").into_owned(),
             Style::default().fg(theme.accent),
+            3,
         ));
     }
     if !state.video_enabled {
-        out.push(sep);
-        out.push(Span::styled(
+        segments.push(suffix_badge(
+            &sep,
             t!("room.video_paused").into_owned(),
             Style::default().fg(theme.text_muted),
+            5,
         ));
     }
     if let Some(label) = connection_label(state.connection) {
-        out.push(Span::styled(
-            format!("  •  {label}"),
-            Style::default().fg(dot_color),
-        ));
+        segments.push(suffix_badge(&sep, label, Style::default().fg(dot_color), 1));
     }
     if let Some(seq) = state.keymap.pending_prefix() {
-        out.push(Span::styled(
-            format!("  •  {}", t!("status.pending_keys", seq = seq.as_str())),
+        segments.push(suffix_badge(
+            &sep,
+            t!("status.pending_keys", seq = seq.as_str()).into_owned(),
             Style::default()
                 .fg(theme.accent)
                 .add_modifier(Modifier::BOLD),
+            0,
         ));
     }
+    segments
+}
+
+fn select_suffix_spans(
+    segments: Vec<SuffixSegment>,
+    soft_budget: usize,
+    hard_budget: usize,
+) -> Vec<Span<'static>> {
+    let mut order: Vec<usize> = (0..segments.len()).collect();
+    order.sort_by_key(|&idx| segments[idx].priority);
+
+    let mut included = vec![false; segments.len()];
+    let mut used = 0;
+    for idx in order {
+        let width = spans_width(&segments[idx].spans);
+        let limit = if segments[idx].priority <= CRITICAL_PRIORITY {
+            hard_budget
+        } else {
+            soft_budget
+        };
+        if used + width <= limit {
+            included[idx] = true;
+            used += width;
+        }
+    }
+
+    let mut out = Vec::new();
+    for (idx, seg) in segments.into_iter().enumerate() {
+        if included[idx] {
+            out.extend(seg.spans);
+        }
+    }
     out
+}
+
+fn spans_width(spans: &[Span<'_>]) -> usize {
+    spans.iter().map(Span::width).sum()
 }
 
 fn format_camera_status(state: &AppState, muted: bool) -> (String, Color) {

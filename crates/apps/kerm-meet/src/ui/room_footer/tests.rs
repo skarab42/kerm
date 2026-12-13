@@ -1,0 +1,194 @@
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use kerm_meet_rt::ConnectionState;
+use kerm_tui::{DispatchOutcome, KeymapPreset, ThemePreset};
+use ratatui::{Terminal, backend::TestBackend, layout::Rect};
+
+use super::{build_status_strip_line, render_status_strip};
+use crate::{
+    i18n::TestLocaleGuard,
+    keymap::MeetKeymap,
+    state::{AppState, Screen},
+    ui::draw,
+};
+
+fn busy_room_state(room: &str, connection: ConnectionState) -> AppState {
+    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    state.screen = Screen::Room;
+    state.active_room = Some(room.to_owned());
+    state.connection = connection;
+    state.local_media.audio_muted = true;
+    state.local_media.video_muted = true;
+    state.local_media.raised_hand = true;
+    state.video_enabled = false;
+    state.keymap = MeetKeymap::from_preset(KeymapPreset::Vim);
+    // Feed the first key of Vim's `g g` chord so `pending_prefix()` returns `Some("g")`.
+    assert_eq!(
+        state
+            .keymap
+            .controls
+            .dispatch(KeyEvent::new(KeyCode::Char('g'), KeyModifiers::NONE)),
+        DispatchOutcome::Pending("g".to_owned())
+    );
+    assert_eq!(state.keymap.pending_prefix().as_deref(), Some("g"));
+    state
+}
+
+fn render_full_frame_row(state: &AppState, width: u16, height: u16, row: u16) -> String {
+    let backend = TestBackend::new(width, height);
+    let mut terminal = Terminal::new(backend).unwrap_or_else(|_| unreachable!());
+    let _ = terminal.draw(|f| draw(f, state));
+    let buf = terminal.backend().buffer();
+    (0..width).map(|x| buf[(x, row)].symbol()).collect()
+}
+
+fn render_strip_only(state: &AppState, width: u16) -> String {
+    let backend = TestBackend::new(width, 1);
+    let mut terminal = Terminal::new(backend).unwrap_or_else(|_| unreachable!());
+    let _ = terminal.draw(|f| render_status_strip(f, Rect::new(0, 0, width, 1), state));
+    let buf = terminal.backend().buffer();
+    (0..width).map(|x| buf[(x, 0)].symbol()).collect()
+}
+
+fn assert_in_order(row: &str, tokens: &[&str]) {
+    let mut prev_end = 0;
+    for &token in tokens {
+        let found = row[prev_end..].find(token);
+        assert!(
+            found.is_some(),
+            "expected {token:?} after byte offset {prev_end} in {row:?}"
+        );
+        if let Some(rel) = found {
+            prev_end += rel + token.len();
+        }
+    }
+}
+
+#[test]
+fn french_80x24_prunes_low_priority_suffix_and_preserves_pending_chord() {
+    let _locale = TestLocaleGuard::set("fr");
+    let state = busy_room_state(
+        "reunion-hebdomadaire-architecture-plateforme-infomaniak",
+        ConnectionState::Connected,
+    );
+
+    let line = build_status_strip_line(&state, 80);
+    assert!(
+        line.width() <= 80,
+        "status strip width {} exceeded 80 cells: {line}",
+        line.width()
+    );
+
+    // Status strip sits at `height - 3` in the 5-row app shell (above spacer + help bar).
+    let row = render_full_frame_row(&state, 80, 24, 21);
+    assert_in_order(
+        &row,
+        &[
+            "●",
+            "# ",
+            "Micro coupé",
+            "Cam coupée",
+            "Main levée",
+            "Touches : g…",
+        ],
+    );
+    assert!(
+        !row.contains("Vidéo masquée"),
+        "expected lowest-priority video_paused badge to be pruned at 80 cols: {row:?}"
+    );
+}
+
+#[test]
+fn french_narrow_60_and_36_cols_preserve_connection_and_pending_chord() {
+    let _locale = TestLocaleGuard::set("fr");
+    let state = busy_room_state(
+        "reunion-hebdomadaire-architecture-plateforme-infomaniak",
+        ConnectionState::Disconnected,
+    );
+
+    // Minimum supported terminal size (60x16): status strip is at row 13 (`height - 3`).
+    let line_60 = build_status_strip_line(&state, 60);
+    assert!(
+        line_60.width() <= 60,
+        "width {} exceeded 60 cells",
+        line_60.width()
+    );
+    let row_60 = render_full_frame_row(&state, 60, 16, 13);
+    assert!(row_60.contains('○'), "missing disconnected dot: {row_60:?}");
+    assert!(
+        row_60.contains("Déconnecté"),
+        "missing connection label at 60 cols: {row_60:?}"
+    );
+    assert!(
+        row_60.contains("Touches : g…"),
+        "pending chord clipped at 60 cols: {row_60:?}"
+    );
+
+    // Extreme narrow strip (36 cols): critical badges encroach on room reservation without overflow.
+    let line_36 = build_status_strip_line(&state, 36);
+    assert!(
+        line_36.width() <= 36,
+        "width {} exceeded 36 cells",
+        line_36.width()
+    );
+    let strip_36 = render_strip_only(&state, 36);
+    assert!(
+        strip_36.contains("Déconnecté"),
+        "missing connection label at 36 cols: {strip_36:?}"
+    );
+    assert!(
+        strip_36.contains("Touches : g…"),
+        "pending chord clipped at 36 cols: {strip_36:?}"
+    );
+}
+
+#[test]
+fn wide_120_cols_keeps_all_french_badges_visible() {
+    let _locale = TestLocaleGuard::set("fr");
+    let state = busy_room_state(
+        "reunion-hebdomadaire-architecture-plateforme",
+        ConnectionState::Connected,
+    );
+
+    let line = build_status_strip_line(&state, 120);
+    assert!(
+        line.width() <= 120,
+        "width {} exceeded 120 cells",
+        line.width()
+    );
+
+    let row = render_full_frame_row(&state, 120, 36, 33);
+    assert_in_order(
+        &row,
+        &[
+            "●",
+            "# reunion-",
+            "Micro coupé",
+            "Cam coupée",
+            "Main levée",
+            "Vidéo masquée",
+            "Touches : g…",
+        ],
+    );
+}
+
+#[test]
+fn unicode_and_emoji_room_name_respects_display_width_at_80_cols() {
+    let _locale = TestLocaleGuard::set("fr");
+    let state = busy_room_state(
+        "🚀-réunion-équipe-🎉-standup-hebdomadaire-très-long",
+        ConnectionState::Connected,
+    );
+
+    let line = build_status_strip_line(&state, 80);
+    assert!(
+        line.width() <= 80,
+        "emoji room strip width {} exceeded 80 cells",
+        line.width()
+    );
+    let strip = render_strip_only(&state, 80);
+    assert!(
+        strip.contains("Touches : g…"),
+        "pending chord clipped with emoji room name: {strip:?}"
+    );
+    assert!(strip.contains('🚀'), "missing room prefix emoji: {strip:?}");
+}
