@@ -8,6 +8,8 @@ use std::{
 use arboard::Clipboard;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 
+use crate::notify::wrap_tmux_passthrough;
+
 /// Process-wide OS clipboard handle kept alive across copies so Linux X11/Wayland selection
 /// ownership persists after [`write_os_clipboard`] returns and rapid writes serialize cleanly.
 static OS_CLIPBOARD: Mutex<Option<Clipboard>> = Mutex::new(None);
@@ -20,12 +22,7 @@ static OS_CLIPBOARD: Mutex<Option<Clipboard>> = Mutex::new(None);
 pub fn encode_osc52_sequence(text: &str, in_tmux: bool) -> String {
     let encoded = STANDARD.encode(text.as_bytes());
     let osc52 = format!("\x1b]52;c;{encoded}\x1b\\");
-    if in_tmux {
-        let escaped = osc52.replace('\x1b', "\x1b\x1b");
-        format!("\x1bPtmux;{escaped}\x1b\\")
-    } else {
-        osc52
-    }
+    wrap_tmux_passthrough(&osc52, in_tmux)
 }
 
 /// Writes `text` to the terminal clipboard via OSC 52 on `stdout`, auto-detecting `tmux`.

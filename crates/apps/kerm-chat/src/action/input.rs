@@ -83,7 +83,8 @@ fn handle_chat_paste(state: &mut AppState, text: &str) {
         | Overlay::StatusPicker(_)
         | Overlay::WorkspacePicker(_)
         | Overlay::DeleteConfirm(_)
-        | Overlay::MediaPreview(_) => {}
+        | Overlay::MediaPreview(_)
+        | Overlay::NotifySettings(_) => {}
     }
 }
 

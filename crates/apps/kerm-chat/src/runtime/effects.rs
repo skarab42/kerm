@@ -23,8 +23,9 @@ use super::{
     },
     search_tasks::{spawn_search_effect, spawn_set_post_flagged},
     session_effects::{
-        handle_connect_effect, handle_save_collapsed_sections, handle_save_command_history,
-        handle_save_theme, handle_set_mouse_capture, handle_switch_workspace,
+        handle_connect_effect, handle_notify, handle_save_collapsed_sections,
+        handle_save_command_history, handle_save_notifications, handle_save_theme,
+        handle_set_mouse_capture, handle_set_window_title, handle_switch_workspace,
         save_workspace_preference, send_realtime_cmd, start_realtime_session,
         stop_realtime_session,
     },
@@ -129,6 +130,16 @@ fn dispatch_session_effect(
             subdomain,
             request_id,
         } => handle_switch_workspace(ctx, subdomain, request_id),
+        other => dispatch_preference_or_notify_effect(session, ctx, other),
+    }
+}
+
+fn dispatch_preference_or_notify_effect(
+    session: Option<&mut TerminalSession>,
+    ctx: &mut RuntimeContext,
+    effect: SessionEffect,
+) {
+    match effect {
         SessionEffect::SaveWorkspacePreference(subdomain) => {
             save_workspace_preference(ctx, &subdomain);
         }
@@ -140,6 +151,22 @@ fn dispatch_session_effect(
         SessionEffect::SaveCollapsedSections(sections) => {
             handle_save_collapsed_sections(ctx, sections);
         }
+        SessionEffect::SaveNotifications(notifications) => {
+            handle_save_notifications(ctx, notifications);
+        }
+        SessionEffect::Notify {
+            title,
+            body,
+            desktop,
+            bell,
+        } => handle_notify(ctx, &title, &body, desktop, bell),
+        SessionEffect::SetWindowTitle(title) => handle_set_window_title(&title),
+        SessionEffect::ConnectWithToken { .. }
+        | SessionEffect::StartRealtime { .. }
+        | SessionEffect::StopRealtime
+        | SessionEffect::WatchChannel { .. }
+        | SessionEffect::SendTyping { .. }
+        | SessionEffect::SwitchWorkspace { .. } => {}
     }
 }
 

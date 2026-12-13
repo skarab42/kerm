@@ -10,6 +10,9 @@ mod media;
 mod messages_input;
 mod mouse;
 mod mute;
+mod notify;
+#[cfg(test)]
+mod notify_tests;
 mod onboarding;
 mod overlays;
 mod reactions;
@@ -45,9 +48,17 @@ use crate::state::{AppState, LoadedPostPage, MediaPreviewContent};
 /// Pure TEA reducer: updates [`AppState`] and returns declarative [`Effect`]s.
 pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
     match action {
-        Action::Key(key) => input::handle_key(state, key),
-        Action::Mouse(mouse) => mouse::handle_mouse(state, mouse),
-        Action::Paste(text) => input::handle_paste(state, &text),
+        Action::Key(key) => with_focus_recovery(state, |s| input::handle_key(s, key)),
+        Action::Mouse(mouse) => with_focus_recovery(state, |s| mouse::handle_mouse(s, mouse)),
+        Action::Paste(text) => with_focus_recovery(state, |s| input::handle_paste(s, &text)),
+        Action::FocusChanged(focused) => {
+            state.terminal_focused = focused;
+            if focused {
+                workspace::maybe_emit_read_receipt(state)
+            } else {
+                Vec::new()
+            }
+        }
         Action::Realtime { generation, event } => {
             realtime::handle_realtime(state, generation, event)
         }
@@ -58,6 +69,19 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
         Action::Media(action) => reduce_media(state, action),
         Action::Search(action) => search::reduce_search(state, action),
     }
+}
+
+fn with_focus_recovery(
+    state: &mut AppState,
+    run: impl FnOnce(&mut AppState) -> Vec<Effect>,
+) -> Vec<Effect> {
+    let regained_focus = !state.terminal_focused;
+    state.terminal_focused = true;
+    let mut effects = run(state);
+    if regained_focus && !state.should_quit {
+        effects.extend(workspace::maybe_emit_read_receipt(state));
+    }
+    effects
 }
 
 fn handle_tick(state: &mut AppState) -> Vec<Effect> {

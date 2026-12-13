@@ -48,7 +48,9 @@ pub(super) fn apply_channels_refresh(
     state.insert_users(snapshot.users);
     state.statuses.extend(snapshot.statuses);
     state.rebuild_sidebar();
-    Vec::new()
+    super::notify::sync_window_title(state)
+        .into_iter()
+        .collect()
 }
 
 pub(super) fn apply_statuses_refresh(
@@ -61,7 +63,9 @@ pub(super) fn apply_statuses_refresh(
     }
     state.statuses.extend(statuses);
     state.rebuild_sidebar();
-    Vec::new()
+    super::notify::sync_window_title(state)
+        .into_iter()
+        .collect()
 }
 
 pub(super) fn apply_status_updated(
@@ -135,11 +139,16 @@ pub(super) fn handle_auth_failed(
         }
         Screen::Chat => {
             state.isolate_input_history();
+            state.channel_entries.clear();
             state.screen = Screen::Onboarding(Box::new(OnboardingState::new(
                 env_path_display,
                 Some(reason),
             )));
-            vec![Effect::Session(SessionEffect::StopRealtime)]
+            let mut effects = vec![Effect::Session(SessionEffect::StopRealtime)];
+            if let Some(title_effect) = super::notify::clear_window_title(state) {
+                effects.push(title_effect);
+            }
+            effects
         }
     }
 }
@@ -165,6 +174,24 @@ pub(super) fn apply_workspace(
 
     state.isolate_input_history_for_account(&snapshot.me);
     reset_workspace_channel_state(state);
+    populate_workspace_snapshot(state, snapshot);
+
+    let mut effects = Vec::new();
+    if let Some(subscription) = realtime_sub {
+        state.realtime_sync = RealtimeSyncState::PendingInitialCatchup;
+        effects.push(Effect::Session(SessionEffect::StartRealtime {
+            generation,
+            subscription,
+        }));
+    }
+    effects.extend(open_selected_channel(state));
+    if let Some(title_effect) = super::notify::sync_window_title(state) {
+        effects.push(title_effect);
+    }
+    effects
+}
+
+fn populate_workspace_snapshot(state: &mut AppState, snapshot: WorkspaceSnapshot) {
     state.screen = Screen::Chat;
     state.focus = FocusPane::Composer;
     state.servers = snapshot.servers;
@@ -190,17 +217,6 @@ pub(super) fn apply_workspace(
     state.dismiss_overlay();
     state.rebuild_sidebar();
     state.sync_composer_placeholder();
-
-    let mut effects = Vec::new();
-    if let Some(subscription) = realtime_sub {
-        state.realtime_sync = RealtimeSyncState::PendingInitialCatchup;
-        effects.push(Effect::Session(SessionEffect::StartRealtime {
-            generation,
-            subscription,
-        }));
-    }
-    effects.extend(open_selected_channel(state));
-    effects
 }
 
 fn decode_custom_status(me: &kerm_chat_api::models::user::CurrentUser) -> Option<CustomStatus> {
@@ -227,6 +243,9 @@ fn reset_workspace_channel_state(state: &mut AppState) {
 }
 
 pub(super) fn maybe_emit_read_receipt(state: &mut AppState) -> Vec<Effect> {
+    if !state.terminal_focused {
+        return Vec::new();
+    }
     let Some((channel_id, post_id)) = state.take_pending_read_receipt() else {
         return Vec::new();
     };

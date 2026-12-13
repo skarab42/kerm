@@ -297,6 +297,8 @@ fn terminal_event_to_loop(event: TerminalEvent, state: &mut AppState) -> LoopEve
             state.should_quit = true;
             LoopEvent::Ignore
         }
-        TerminalEvent::Ignore => LoopEvent::Ignore,
+        TerminalEvent::FocusGained | TerminalEvent::FocusLost | TerminalEvent::Ignore => {
+            LoopEvent::Ignore
+        }
     }
 }

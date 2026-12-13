@@ -8,6 +8,7 @@ use std::{
 
 use kerm_chat_api::ChatClient;
 use kerm_chat_rt::RealtimeCommand;
+use kerm_tui::NotifyCapabilities;
 use tokio::{sync::mpsc, task::JoinHandle};
 use uuid::Uuid;
 
@@ -138,6 +139,7 @@ pub(super) struct RuntimeContext {
     pub(super) external_http: Option<reqwest::Client>,
     pub(super) store: ConfigStore,
     pub(super) user_config: UserConfig,
+    pub(super) notify_caps: NotifyCapabilities,
     pub(super) tx: mpsc::Sender<Action>,
     pub(super) realtime: Option<RealtimeHandle>,
     pub(super) realtime_cmd_tx: Option<mpsc::Sender<RealtimeCommand>>,
@@ -154,6 +156,7 @@ impl RuntimeContext {
         store: ConfigStore,
         user_config: UserConfig,
         tx: mpsc::Sender<Action>,
+        notify_caps: NotifyCapabilities,
     ) -> Self {
         let external_http = match kerm_core::build_http_client(
             concat!("kerm-chat/", env!("CARGO_PKG_VERSION")),
@@ -173,6 +176,7 @@ impl RuntimeContext {
             external_http,
             store,
             user_config,
+            notify_caps,
             tx,
             realtime: None,
             realtime_cmd_tx: None,

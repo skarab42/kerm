@@ -20,7 +20,7 @@ kerm/
 └── crates/
     ├── core/                       # Shared across ALL services & TUIs (locale-agnostic)
     │   ├── kerm-core/              # BearerToken, SecretStore, hierarchical config paths, HTTP helpers, rustls CryptoProvider policy
-    │   └── kerm-tui/               # Semantic themes, NO_COLOR, shared UI & graphics (Halfblocks/Kitty/Sixel), nucleo-matcher fuzzy search, TerminalSession, OSC 52/OS clipboard, emoji/text/time & unified VT100 FrameFixes helpers
+    │   └── kerm-tui/               # Semantic themes, NO_COLOR, shared UI & graphics (Halfblocks/Kitty/Sixel), nucleo-matcher fuzzy search, TerminalSession (focus tracking), OSC 52/OS clipboard, hybrid OSC/OS notifications (`notify`), emoji/text/time & unified VT100 FrameFixes helpers
     ├── services/                   # Pure domain clients (0 UI, 0 i18n) — 1–2 crates per service
     │   ├── kerm-chat-api/          # Pure HTTP client, domain types, PHP quirk deserializers
     │   ├── kerm-chat-rt/           # Pusher v7 WebSocket client & event decoder
@@ -77,7 +77,7 @@ Token resolution for any service `<svc>` (e.g. `chat`, `meet`) follows strict pr
 Each TUI follows **The Elm Architecture (TEA)** over `tokio`:
 
 1. **Event Loop (single UI task):** Receives `Action` values from a bounded `tokio::sync::mpsc` channel:
-   - Terminal keyboard, mouse, paste, and resize events (`crossterm::event::EventStream`).
+   - Terminal keyboard, mouse, paste, focus (`FocusGained`/`FocusLost`), and resize events (`crossterm::event::EventStream`).
    - Completed HTTP responses, fenced by generation and request IDs.
    - Live real-time events (when applicable, e.g. `kerm-chat-rt`).
    - Periodic tick (`150ms`) gated by `state.needs_tick()` (zero idle wakeups).
@@ -107,6 +107,7 @@ To add a new service `<svc>` (e.g. `meet`, `drive`, `mail`):
 | --- | --- | --- |
 | TUI framework & backend | `ratatui` + `crossterm` | Cross-platform (Windows, Linux, macOS). |
 | Clipboard text copy | `arboard` + OSC 52 | Native OS clipboard (`arboard` w/ Wayland data-control) paired with OSC 52 (`tmux` passthrough). |
+| Terminal & OS notifications | `notify-rust` + OSC 99/777/9/0 | Hybrid `kerm-tui::notify` engine (OSC 99/777/9 w/ `tmux` passthrough, native OS via `notify-rust` on a dedicated thread, `BEL`, and `OSC 0` tab title). |
 | Markdown rendering | `tui-markdown` | Converts Markdown directly to `ratatui::text::Text`. |
 | Multi-line composer | `ratatui-textarea` | Cursor, editing shortcuts, undo/redo, multi-line input. |
 | Emoji `:shortcode:` lookup | `emojis` | Complete Unicode table + shortcode resolution. |

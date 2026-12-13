@@ -33,6 +33,12 @@ fn complete_command_arg(cmd: &str, arg: &str, ctx: &CompletionContext<'_>) -> Ve
         "/mouse" => complete_from_list(["on", "off"].into_iter(), arg, "", |v| {
             format!("/mouse {v}")
         }),
+        "/notify" => complete_from_list(
+            ["off", "mentions", "all", "test"].into_iter(),
+            arg,
+            "",
+            |v| format!("/notify {v}"),
+        ),
         "/status" => complete_from_list(
             PresenceState::STANDARD
                 .iter()

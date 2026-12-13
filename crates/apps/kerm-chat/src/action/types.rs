@@ -101,6 +101,7 @@ pub(crate) enum Action {
     Key(KeyEvent),
     Mouse(MouseEvent),
     Paste(String),
+    FocusChanged(bool),
     Realtime {
         generation: u64,
         event: RealtimeEvent,

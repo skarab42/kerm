@@ -119,6 +119,9 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         Overlay::Search(search) => {
             super::search_modal::render(frame, area, state, search);
         }
+        Overlay::NotifySettings(modal) => {
+            super::notify_settings::render(frame, area, state, *modal);
+        }
     }
 }
 
@@ -172,11 +175,12 @@ fn help_command_rows() -> Vec<(String, String)> {
     let available = ThemePreset::available_names();
     COMMAND_SPECS
         .iter()
-        .filter(|spec| !matches!(spec.name, "unmute" | "saved"))
+        .filter(|spec| !matches!(spec.name, "unmute" | "saved" | "notify"))
         .map(|spec| {
             let (usage, desc) = match spec.name {
                 "mute" => ("/mute | /unmute", t!(spec.description_key)),
                 "search" => ("/search | /saved", t!(spec.description_key)),
+                "mouse" => ("/mouse | /notify", t!("help_modal.cmd_mouse_notify")),
                 "theme" => (
                     spec.usage,
                     t!(spec.description_key, available = available.as_str()),

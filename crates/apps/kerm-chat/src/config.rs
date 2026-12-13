@@ -12,6 +12,102 @@ use serde::{Deserialize, Serialize};
 
 const SERVICE_ID: &str = "chat";
 
+/// Notification trigger level persisted under `[chat.notifications]` in `config.toml`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum NotifyMode {
+    /// Never emit desktop/terminal notifications or bell alerts.
+    #[default]
+    Off,
+    /// Notify on DMs, group messages, and direct/channel mentions (`@user`, `@all`, `@here`, `@channel`).
+    Mentions,
+    /// Notify on every incoming message in non-muted channels.
+    All,
+}
+
+impl NotifyMode {
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde skip_serializing_if requires &T signature"
+    )]
+    const fn is_default(&self) -> bool {
+        matches!(self, Self::Off)
+    }
+
+    /// Parses a CLI/slash-command argument (`off`, `mentions`, `all`) case-insensitively.
+    #[must_use]
+    pub(crate) fn parse_arg(raw: &str) -> Option<Self> {
+        let trimmed = raw.trim();
+        if trimmed.eq_ignore_ascii_case("off") {
+            Some(Self::Off)
+        } else if trimmed.eq_ignore_ascii_case("mentions") {
+            Some(Self::Mentions)
+        } else if trimmed.eq_ignore_ascii_case("all") {
+            Some(Self::All)
+        } else {
+            None
+        }
+    }
+}
+
+/// Persistent notification preferences stored under `[chat.notifications]` in `config.toml`.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "TOML notification preference flags persisted in config.toml"
+)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct NotificationConfig {
+    /// Trigger level (`off` by default).
+    #[serde(default, skip_serializing_if = "NotifyMode::is_default")]
+    pub(crate) mode: NotifyMode,
+    /// Emit desktop or terminal OSC notifications when `mode != Off` (default `true`).
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub(crate) desktop: bool,
+    /// Ring the terminal bell (`\x07`) when `mode != Off` (default `false`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub(crate) bell: bool,
+    /// Show `(N) kerm-chat` unread badge in the terminal tab/window title (`OSC 0`, default `true`).
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub(crate) title_badge: bool,
+    /// Include author and truncated message snippet in desktop/terminal alerts (default `true`).
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub(crate) preview: bool,
+}
+
+impl Default for NotificationConfig {
+    fn default() -> Self {
+        Self {
+            mode: NotifyMode::Off,
+            desktop: true,
+            bell: false,
+            title_badge: true,
+            preview: true,
+        }
+    }
+}
+
+impl NotificationConfig {
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde skip_serializing_if requires &T signature"
+    )]
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+const fn default_true() -> bool {
+    true
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if requires &T signature"
+)]
+const fn is_true(value: &bool) -> bool {
+    *value
+}
+
 /// Persistent user preferences for `kerm-chat` (merged across `[ui]`, `[auth]`, and `[chat]`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct UserConfig {
@@ -25,6 +121,8 @@ pub(crate) struct UserConfig {
     pub(crate) collapsed_sections: Vec<String>,
     /// Whether the `MUTED` sidebar section is hidden entirely (stored under `[chat]`).
     pub(crate) hide_muted: bool,
+    /// Notification and tab-title badge settings (stored under `[chat.notifications]`).
+    pub(crate) notifications: NotificationConfig,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -35,6 +133,8 @@ struct ChatSection {
     collapsed_sections: Vec<String>,
     #[serde(default, skip_serializing_if = "is_false")]
     hide_muted: bool,
+    #[serde(default, skip_serializing_if = "NotificationConfig::is_default")]
+    notifications: NotificationConfig,
 }
 
 #[expect(
@@ -101,6 +201,7 @@ impl ConfigStore {
             workspace: chat.workspace,
             collapsed_sections: chat.collapsed_sections,
             hide_muted: chat.hide_muted,
+            notifications: chat.notifications,
         }
     }
 
@@ -112,6 +213,7 @@ impl ConfigStore {
             workspace: config.workspace.clone(),
             collapsed_sections: config.collapsed_sections.clone(),
             hide_muted: config.hide_muted,
+            notifications: config.notifications,
         };
 
         write_toml_section(&mut table, SERVICE_ID, &chat)?;
@@ -157,7 +259,7 @@ mod tests {
     use kerm_core::{AuthBackend, AuthConfig, KermPaths, SECTION_AUTH, write_toml_section};
     use kerm_tui::{ThemePreset, UiConfigStore, UiPreferences};
 
-    use super::{ConfigStore, UserConfig};
+    use super::{ConfigStore, NotificationConfig, NotifyMode, UserConfig};
 
     #[test]
     fn hierarchical_config_roundtrips_and_preserves_other_services()
@@ -199,6 +301,13 @@ mod tests {
             workspace: Some("acme".to_owned()),
             collapsed_sections: vec!["channels".to_owned()],
             hide_muted: true,
+            notifications: NotificationConfig {
+                mode: NotifyMode::Mentions,
+                desktop: true,
+                bell: true,
+                title_badge: false,
+                preview: false,
+            },
         };
         store.save_service_config(&cfg)?;
 
@@ -300,6 +409,31 @@ mod tests {
         std::fs::remove_dir_all(dir)?;
         assert_eq!(reloaded.ui.theme, ThemePreset::Tokyo);
         assert!(!reloaded.ui.mouse_capture);
+        Ok(())
+    }
+
+    #[test]
+    fn default_notifications_are_omitted_from_serialized_config()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = std::env::temp_dir().join(format!(
+            "kerm-chat-cfg-notify-default-test-{}",
+            std::process::id()
+        ));
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir)?;
+        }
+        let paths = KermPaths::from_dir(dir.clone(), false);
+        let store = ConfigStore {
+            paths: paths.clone(),
+        };
+        store.save_service_config(&UserConfig::default())?;
+        let raw = std::fs::read_to_string(paths.config_path())?;
+        assert!(!raw.contains("notifications"));
+        assert_eq!(
+            store.load_config().notifications,
+            NotificationConfig::default()
+        );
+        std::fs::remove_dir_all(dir)?;
         Ok(())
     }
 }

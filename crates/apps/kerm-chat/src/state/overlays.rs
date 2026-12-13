@@ -9,7 +9,7 @@ use ratatui_textarea::{CursorMove, TextArea};
 use rust_i18n::t;
 use uuid::Uuid;
 
-use crate::attachments::DecodedImageFrame;
+use crate::{attachments::DecodedImageFrame, config::NotifyMode};
 
 /// Number of 150ms UI ticks to wait after typing before issuing a live workspace search (300ms).
 pub(crate) const SEARCH_DEBOUNCE_TICKS: u8 = 2;
@@ -260,6 +260,29 @@ pub(crate) enum Overlay {
     ReactionPicker(ReactionPickerState),
     MediaPreview(Box<MediaPreviewState>),
     Search(Box<SearchModalState>),
+    NotifySettings(NotifySettingsState),
+}
+
+/// Interactive state for the `/notify` notification settings modal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct NotifySettingsState {
+    pub(crate) selected: usize,
+}
+
+impl NotifySettingsState {
+    /// Total number of selectable rows (3 mode radios + 4 option checkboxes).
+    pub(crate) const ITEM_COUNT: usize = 7;
+
+    /// Opens the modal highlighting the currently active [`NotifyMode`].
+    #[must_use]
+    pub(crate) const fn open(mode: NotifyMode) -> Self {
+        let selected = match mode {
+            NotifyMode::Off => 0,
+            NotifyMode::Mentions => 1,
+            NotifyMode::All => 2,
+        };
+        Self { selected }
+    }
 }
 
 /// Interactive state for the `/ws` workspace modal picker.

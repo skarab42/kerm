@@ -74,6 +74,7 @@ Typed directly in the bottom composer:
 | `/status [online\|away\|dnd\|offline\|:emoji: text\|custom text\|clear]` | Open the interactive status picker (with `[x]` to clear custom status), set presence, or set/clear a custom emoji + text status. |
 | `/theme [charm\|tokyo\|laurent\|light]` | Open the live-preview theme picker (revert on `Esc`) or switch theme directly (persisted to `config.toml`). |
 | `/mouse [on\|off]` | Toggle or set terminal mouse capture (persisted as `[ui] mouse` in `config.toml`) to allow free native terminal text selection. |
+| `/notify [off\|mentions\|all\|test]` | Open the interactive notification settings modal (radio mode + checkboxes + backend diagnostics + `t` to test), set trigger mode directly, or send a test notification. |
 | `/clear` | Clear local scrollback view (does not delete server messages). |
 | `/help` / `/?` | Show keybindings and available commands in a centered modal overlay. |
 | `/quit` / `/q` | Cleanly disconnect Pusher, restore terminal, and exit. |
@@ -138,7 +139,7 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
   2. `KERM_API_TOKEN` environment variable (shared default; falls back to legacy `IK_API_TOKEN`).
   3. Local `.env` file (`dotenvy`, same key precedence).
   4. `<config_dir>/kerm/.env` (written when saving from onboarding; `0700` dir / `0600` file on Unix).
-- **Persistent user preferences (`<config_dir>/kerm/config.toml`):** Saves shared `[ui]` (`theme`, `lang`, `mouse`), `[auth]` (`backend`), and `[chat]` (`workspace`, `collapsed_sections`, `hide_muted`) across restarts while preserving other service sections.
+- **Persistent user preferences (`<config_dir>/kerm/config.toml`):** Saves shared `[ui]` (`theme`, `lang`, `mouse`), `[auth]` (`backend`), and `[chat]` (`workspace`, `collapsed_sections`, `hide_muted`, plus `[chat.notifications]` with `mode`, `desktop`, `bell`, `title_badge`, `preview`) across restarts while preserving other service sections.
 - **Optional CLI flags (`clap`):**
   - *Override & persist into `config.toml`:*
     - `--workspace <subdomain>`: Pre-select initial workspace.
@@ -148,4 +149,5 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
     - `--log-file <path>`: Override debug log path (defaults to `<data_dir>/kerm-chat.log` in the OS local data directory).
     - `--log-level <level>`: `error` | `warn` | `info` | `debug` (default `info`).
 - **Graphics protocol override (`KERM_GRAPHICS`):** Auto-detects Kitty / Sixel / half-block rendering for in-TUI image previews; override with `KERM_GRAPHICS=kitty|sixel|halfblocks|off|none`.
-- **Read receipts:** Send `POST /api/v4/channels/members/me/view` when opening a channel or receiving a new message while scrolled to the bottom of the active channel (deduplicated per channel/latest post).
+- **Read receipts (focus-aware):** Send `POST /api/v4/channels/members/me/view` when opening a channel or receiving a new message while the terminal window is focused and scrolled to the bottom of the active channel (deduplicated per channel/latest post). While unfocused (`FocusLost`), receipts are deferred and flushed immediately on `FocusGained`.
+- **Notifications & tab title badge:** Hybrid delivery auto-detected from environment (`OSC 99` on Kitty, `OSC 777` on Ghostty/WezTerm/VTE/foot, `OSC 9` on iTerm2/Warp/SSH, native OS via `notify-rust` on local terminals such as Windows Terminal/Alacritty/Apple Terminal), optional terminal bell (`BEL`), per-channel 3-second cooldown, automatic suppression while focused/DND/muted/self-authored, and dynamic `(N) kerm-chat` `OSC 0` tab title badge (reset cleanly on exit or panic). Inside `tmux`, enable `set -g focus-events on` and `set -g allow-passthrough on` for focus tracking and OSC notifications.

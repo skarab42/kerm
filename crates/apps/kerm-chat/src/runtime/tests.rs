@@ -72,6 +72,7 @@ fn test_runtime_context(api: ChatClient, tx: mpsc::Sender<Action>) -> RuntimeCon
         external_http: None,
         store: ConfigStore::new(),
         user_config: UserConfig::default(),
+        notify_caps: kerm_tui::NotifyCapabilities::detect_from_env(|_| None),
         tx,
         realtime: None,
         realtime_cmd_tx: None,
