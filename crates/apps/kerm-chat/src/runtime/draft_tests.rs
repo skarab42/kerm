@@ -484,3 +484,243 @@ async fn return_to_origin(
     switch_workspace(ctx, state, "acme");
     Ok(())
 }
+
+fn seeded_send_state() -> TestResult<AppState> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.servers = serde_json::from_value(workspace_servers())?;
+    state.me = Some(serde_json::from_value(
+        json!({"id": USER, "user_id": 55, "username": "me"}),
+    )?);
+    state.channels = serde_json::from_value(json!([
+        {"id": CHANNEL, "team_id": ACME, "type": "O", "name": "general", "display_name": "General"}
+    ]))?;
+    state.active_channel_id = Some(CHANNEL);
+    state.load_status = LoadStatus::Ready;
+    state.rebuild_sidebar();
+    Ok(state)
+}
+
+async fn recv_and_dispatch(
+    ctx: &mut RuntimeContext,
+    state: &mut AppState,
+    rx: &mut mpsc::Receiver<Action>,
+) -> TestResult {
+    let action = timeout(WAIT, rx.recv()).await?.ok_or("missing action")?;
+    let effects = reduce(state, action);
+    dispatch_effects(None, ctx, state, effects);
+    Ok(())
+}
+
+async fn expect_draft_delete(listener: &TcpListener, expected_path_fragment: &str) -> TestResult {
+    for _ in 0..3 {
+        let req = request(listener).await?;
+        if req.line.starts_with("DELETE ") && req.line.contains(expected_path_fragment) {
+            req.respond("200 OK", json!({})).await?;
+            return Ok(());
+        }
+        // Ignore concurrent read-receipt requests (MarkThreadRead / MarkChannelViewed).
+        if req.line.contains("/read/") || req.line.contains("/members/me/view") {
+            req.respond("200 OK", json!({"status": "OK"})).await?;
+            continue;
+        }
+        return Err(format!(
+            "unexpected request while awaiting draft delete: {}",
+            req.line
+        )
+        .into());
+    }
+    Err("did not receive expected draft DELETE request".into())
+}
+
+async fn serve_file_upload(listener: &TcpListener, file_id: &str) -> TestResult {
+    let upload_req = request(listener).await?;
+    assert!(
+        upload_req.line.starts_with("POST /api/v4/files"),
+        "expected file upload first, got: {}",
+        upload_req.line
+    );
+    upload_req
+        .respond(
+            "201 Created",
+            json!({"file_infos": [{"id": file_id, "name": "report.txt"}]}),
+        )
+        .await
+}
+
+async fn serve_attachment_reply(
+    listener: &TcpListener,
+    file_id: &str,
+    succeed: bool,
+) -> TestResult {
+    serve_file_upload(listener, file_id).await?;
+    let post_req = request(listener).await?;
+    assert!(post_req.line.starts_with("POST /api/v4/posts "));
+    if !succeed {
+        return post_req
+            .respond(
+                "500 Internal Server Error",
+                json!({"id": "err", "message": "rejected", "status_code": 500}),
+            )
+            .await;
+    }
+    let body: Value = serde_json::from_slice(&post_req.body)?;
+    assert_eq!(
+        (
+            &body["channel_id"],
+            &body["root_id"],
+            &body["message"],
+            &body["file_ids"]
+        ),
+        (
+            &json!(CHANNEL),
+            &json!(ROOT),
+            &json!("reply body"),
+            &json!([file_id])
+        )
+    );
+    post_req
+        .respond(
+            "201 Created",
+            json!({
+                "id": Uuid::from_u128(601),
+                "channel_id": CHANNEL,
+                "root_id": ROOT,
+                "user_id": USER,
+                "message": "reply body",
+                "file_ids": [file_id],
+                "create_at": 200_u64,
+            }),
+        )
+        .await
+}
+
+fn submit_enter_without_early_delete(
+    ctx: &mut RuntimeContext,
+    state: &mut AppState,
+    context_label: &str,
+) {
+    let effects = reduce(
+        state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert!(
+        !effects
+            .iter()
+            .any(|e| matches!(e, Effect::Post(PostEffect::DeleteDraft(_)))),
+        "submitting {context_label} must not emit DeleteDraft before the send succeeds"
+    );
+    dispatch_effects(None, ctx, state, effects);
+}
+
+#[tokio::test]
+async fn rejected_thread_reply_preserves_text_attachments_and_draft_until_retry_succeeds()
+-> TestResult {
+    let (listener, mut ctx, mut rx) = context().await?;
+    let mut state = seeded_send_state()?;
+    let root_post: kerm_chat_api::models::post::Post = serde_json::from_value(json!({
+        "id": ROOT, "channel_id": CHANNEL, "user_id": USER, "message": "root", "create_at": 100_u64
+    }))?;
+    let _ = state.open_thread(CHANNEL, root_post);
+    state.upsert_local_draft(CHANNEL, Some(ROOT), "reply body".to_owned());
+    state.replace_thread_composer_text("reply body");
+    let attachment = crate::attachments::PendingAttachment::from_bytes(
+        "report.txt".to_owned(),
+        b"data".to_vec(),
+    );
+    state
+        .thread
+        .as_deref_mut()
+        .ok_or("missing open thread")?
+        .pending_attachments
+        .push(attachment.clone());
+    state.focus = crate::state::FocusPane::ThreadComposer;
+
+    // 1. Rejected send keeps text, attachments, and server/local draft intact.
+    submit_enter_without_early_delete(&mut ctx, &mut state, "a thread reply");
+    serve_attachment_reply(&listener, "file-1", false).await?;
+    recv_and_dispatch(&mut ctx, &mut state, &mut rx).await?;
+    assert_no_next_request(
+        &listener,
+        "rejected thread reply must not delete server draft",
+    )
+    .await;
+    assert_eq!(state.draft_message(CHANNEL, Some(ROOT)), Some("reply body"));
+    let thread = state.thread.as_deref().ok_or("missing open thread")?;
+    assert_eq!(thread.composer.lines().join("\n"), "reply body");
+    assert_eq!(thread.pending_attachments, vec![attachment]);
+
+    // 2. Retrying via Enter succeeds, deletes the draft, and clears the submission.
+    submit_enter_without_early_delete(&mut ctx, &mut state, "a retried thread reply");
+    serve_attachment_reply(&listener, "file-2", true).await?;
+    recv_and_dispatch(&mut ctx, &mut state, &mut rx).await?;
+    expect_draft_delete(
+        &listener,
+        &format!("channels/{CHANNEL}/drafts?root_id={ROOT}"),
+    )
+    .await?;
+    assert_eq!(state.draft_message(CHANNEL, Some(ROOT)), None);
+    let thread = state.thread.as_deref().ok_or("missing open thread")?;
+    assert_eq!(thread.composer.lines().join("\n"), "");
+    assert_eq!(thread.pending_attachments, Vec::new());
+    Ok(())
+}
+
+async fn serve_channel_post(listener: &TcpListener, succeed: bool) -> TestResult {
+    let post_req = request(listener).await?;
+    assert!(post_req.line.starts_with("POST /api/v4/posts "));
+    assert_no_next_request(
+        listener,
+        "draft DELETE must not fire while channel send is still in flight",
+    )
+    .await;
+    if succeed {
+        post_req
+            .respond(
+                "201 Created",
+                json!({
+                    "id": Uuid::from_u128(602),
+                    "channel_id": CHANNEL,
+                    "user_id": USER,
+                    "message": "channel msg",
+                    "create_at": 201_u64,
+                }),
+            )
+            .await
+    } else {
+        post_req
+            .respond(
+                "500 Internal Server Error",
+                json!({"id": "err", "message": "rejected", "status_code": 500}),
+            )
+            .await
+    }
+}
+
+#[tokio::test]
+async fn channel_send_keeps_draft_until_send_succeeds() -> TestResult {
+    let (listener, mut ctx, mut rx) = context().await?;
+    let mut state = seeded_send_state()?;
+    state.upsert_local_draft(CHANNEL, None, "channel msg".to_owned());
+    state.replace_composer_text("channel msg");
+    state.focus = crate::state::FocusPane::Composer;
+
+    // 1. Failed channel send must not delete the draft.
+    submit_enter_without_early_delete(&mut ctx, &mut state, "a channel message");
+    serve_channel_post(&listener, false).await?;
+    recv_and_dispatch(&mut ctx, &mut state, &mut rx).await?;
+    assert_eq!(state.draft_message(CHANNEL, None), Some("channel msg"));
+    assert_no_next_request(
+        &listener,
+        "failed channel send must not delete server draft",
+    )
+    .await;
+
+    // 2. Successful channel send deletes the draft only after the server accepts the post.
+    state.replace_composer_text("channel msg");
+    submit_enter_without_early_delete(&mut ctx, &mut state, "a retried channel message");
+    serve_channel_post(&listener, true).await?;
+    recv_and_dispatch(&mut ctx, &mut state, &mut rx).await?;
+    expect_draft_delete(&listener, &format!("channels/{CHANNEL}/drafts ")).await?;
+    assert_eq!(state.draft_message(CHANNEL, None), None);
+    Ok(())
+}

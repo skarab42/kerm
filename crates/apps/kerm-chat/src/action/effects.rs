@@ -11,7 +11,7 @@ use kerm_chat_rt::WorkspaceSubscription;
 use kerm_tui::ThemePreset;
 use uuid::Uuid;
 
-use super::types::ClipboardTarget;
+use super::types::{ClipboardTarget, DraftClearPolicy};
 use crate::{loader::SendAttachmentsParams, state::PreviewSource};
 
 /// Parameters for loading a channel's posts (`Latest` or `Around(post_id)`).
@@ -64,6 +64,7 @@ pub(crate) struct ThreadReplyParams {
     pub(crate) channel_id: Uuid,
     pub(crate) root_post_id: Uuid,
     pub(crate) message: String,
+    pub(crate) draft_policy: DraftClearPolicy,
 }
 
 /// Parameters for marking a thread as read up to `timestamp_ms`.
@@ -236,6 +237,7 @@ pub(crate) enum PostEffect {
         subdomain: Subdomain,
         channel_id: Uuid,
         message: String,
+        draft_policy: DraftClearPolicy,
     },
     SendMessageWithAttachments(SendAttachmentsParams),
     SendThreadReply(ThreadReplyParams),

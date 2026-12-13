@@ -45,7 +45,7 @@ pub(crate) use self::{
     sidebar::dm_peer_id,
     sidebar_sections::effective_mention_count,
     stream::MessageStreamState,
-    thread::{LoadedThreadPage, ThreadState},
+    thread::{InFlightThreadReply, LoadedThreadPage, ThreadState},
     types::{
         Banner, BannerKind, ChannelEntry, CompletionVisibility, EditingPost, FocusPane,
         LayoutRegions, LoadStatus, LoadedPostPage, MAX_CHANNEL_POSTS_BUFFER, MessageRenderCache,
@@ -108,6 +108,7 @@ pub(crate) struct AppState {
     pub(crate) layout: Cell<LayoutRegions>,
     pub(crate) composer: TextArea<'static>,
     pub(crate) pending_attachments: Vec<PendingAttachment>,
+    pub(crate) protected_channel_draft: Option<Uuid>,
     pub(crate) editing_post: Option<EditingPost>,
     pub(crate) completion_visibility: CompletionVisibility,
     pub(crate) input_history: InputHistory,
@@ -202,6 +203,7 @@ impl AppState {
             has_limitation: false,
             layout: Cell::new(LayoutRegions::default()),
             pending_attachments: Vec::new(),
+            protected_channel_draft: None,
             editing_post: None,
             completion_visibility: CompletionVisibility::Visible,
             input_history: InputHistory::default(),
@@ -336,15 +338,5 @@ impl AppState {
     #[must_use]
     pub(crate) fn active_server(&self) -> Option<&Server> {
         self.servers.get(self.active_server_idx)
-    }
-
-    /// Returns the active channel or open thread [`MessageStreamState`].
-    #[must_use]
-    pub(crate) fn stream_ref(&self, in_thread: bool) -> Option<&MessageStreamState> {
-        if in_thread {
-            self.thread.as_deref().map(|t| &t.stream)
-        } else {
-            Some(&self.stream)
-        }
     }
 }

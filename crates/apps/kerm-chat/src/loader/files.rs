@@ -9,7 +9,10 @@ use tracing::{error, info};
 use uuid::Uuid;
 
 use super::{LoadError, log_and_format_error};
-use crate::attachments::{AttachmentSource, PendingAttachment, validate_attachment_size};
+use crate::{
+    action::DraftClearPolicy,
+    attachments::{AttachmentSource, PendingAttachment, validate_attachment_size},
+};
 
 /// Bundled parameters for [`send_post_with_attachments`].
 #[derive(Debug, PartialEq, Eq)]
@@ -20,6 +23,7 @@ pub(crate) struct SendAttachmentsParams {
     pub(crate) root_post_id: Option<Uuid>,
     pub(crate) message: String,
     pub(crate) attachments: Vec<PendingAttachment>,
+    pub(crate) draft_policy: DraftClearPolicy,
 }
 
 /// Uploads every attachment in `params.attachments` (`POST /api/v4/files`), then creates

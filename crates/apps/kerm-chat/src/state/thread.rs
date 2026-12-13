@@ -28,6 +28,14 @@ pub(crate) struct LoadedThreadPage {
     pub(crate) users: Vec<User>,
 }
 
+/// Snapshot of an in-flight thread reply so success clears only the sent submission
+/// and failure leaves the composer and attachments intact for retry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct InFlightThreadReply {
+    pub(crate) message: String,
+    pub(crate) attachments: Vec<PendingAttachment>,
+}
+
 /// State for an open thread panel (root post, chronological replies, and dedicated composer).
 #[derive(Debug)]
 pub(crate) struct ThreadState {
@@ -42,6 +50,7 @@ pub(crate) struct ThreadState {
     pub(crate) pending_select_post_id: Option<Uuid>,
     pub(crate) composer: TextArea<'static>,
     pub(crate) pending_attachments: Vec<PendingAttachment>,
+    pub(crate) in_flight_reply: Option<InFlightThreadReply>,
 }
 
 impl ThreadState {
@@ -230,6 +239,7 @@ impl AppState {
             pending_select_post_id: None,
             composer,
             pending_attachments: Vec::new(),
+            in_flight_reply: None,
         }));
         self.focus = FocusPane::ThreadComposer;
         self.restore_thread_draft(channel_id, root_post_id);

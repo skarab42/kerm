@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use rust_i18n::t;
 
 use super::{
-    ClipboardTarget, Effect, MediaEffect, PostEffect, SessionEffect,
-    drafts::{clear_draft_and_emit, sync_thread_draft},
+    ClipboardTarget, DraftClearPolicy, Effect, MediaEffect, PostEffect, SessionEffect,
+    drafts::sync_thread_draft,
     messages_input::jump_to_live_bottom,
     mute::cmd_mute,
     search::{open_saved_modal, open_search_modal},
@@ -35,7 +35,7 @@ pub(super) fn submit_composer_message(state: &mut AppState) -> Vec<Effect> {
     if trimmed.is_empty() {
         state.clear_composer();
         state.clear_banner();
-        return send_chat_message(state, String::new());
+        return send_chat_message(state, String::new(), true);
     }
     if let Some(path) = parse_dropped_file_path(trimmed) {
         state.clear_composer();
@@ -49,7 +49,7 @@ pub(super) fn submit_composer_message(state: &mut AppState) -> Vec<Effect> {
     state.clear_banner();
 
     let mut effects = match parsed {
-        ParsedInput::Message(message) => send_chat_message(state, message),
+        ParsedInput::Message(message) => send_chat_message(state, message, true),
         ParsedInput::Command(cmd) => execute_slash_command(state, cmd),
         ParsedInput::UnknownCommand(cmd) => {
             state.set_error(t!("cmd.unknown", cmd = cmd.as_str()).into_owned());
@@ -86,7 +86,7 @@ pub(super) fn submit_post_edit(
     })]
 }
 
-fn send_chat_message(state: &mut AppState, message: String) -> Vec<Effect> {
+fn send_chat_message(state: &mut AppState, message: String, clears_draft: bool) -> Vec<Effect> {
     let (Some(channel_id), Some(server)) = (state.active_channel_id, state.active_server()) else {
         return Vec::new();
     };
@@ -99,6 +99,15 @@ fn send_chat_message(state: &mut AppState, message: String) -> Vec<Effect> {
         Vec::new()
     };
 
+    let draft_policy = if clears_draft {
+        let snapshot = state.draft_message(channel_id, None).map(str::to_owned);
+        if snapshot.is_some() {
+            state.protected_channel_draft = Some(channel_id);
+        }
+        DraftClearPolicy::IfUnchanged(snapshot)
+    } else {
+        DraftClearPolicy::Keep
+    };
     let attachments = std::mem::take(&mut state.pending_attachments);
     let generation = state.workspace_generation;
     let send = if attachments.is_empty() {
@@ -107,6 +116,7 @@ fn send_chat_message(state: &mut AppState, message: String) -> Vec<Effect> {
             subdomain,
             channel_id,
             message,
+            draft_policy,
         }
     } else {
         PostEffect::SendMessageWithAttachments(SendAttachmentsParams {
@@ -116,9 +126,9 @@ fn send_chat_message(state: &mut AppState, message: String) -> Vec<Effect> {
             root_post_id: None,
             message,
             attachments,
+            draft_policy,
         })
     };
-    effects.extend(clear_draft_and_emit(state, channel_id, None));
     effects.push(Effect::Post(send));
     effects
 }
@@ -190,6 +200,7 @@ fn cmd_msg(state: &mut AppState, target: Option<String>, text: Option<String>) -
             subdomain,
             channel_id: dm_id,
             message,
+            draft_policy: DraftClearPolicy::Keep,
         }));
     }
     effects
@@ -199,7 +210,7 @@ fn cmd_me(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {
     let Some(action) = arg else {
         return err_empty(state, t!("cmd.me_usage").into_owned());
     };
-    send_chat_message(state, format!("_{action}_"))
+    send_chat_message(state, format!("_{action}_"), false)
 }
 
 fn cmd_attach(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {

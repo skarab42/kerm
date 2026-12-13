@@ -23,6 +23,7 @@ impl AppState {
             self.clear_composer();
         }
         self.pending_attachments.clear();
+        self.protected_channel_draft = None;
         self.stream.reset();
         self.oldest_post_id = None;
         self.newest_post_id = None;

@@ -4,14 +4,14 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use uuid::Uuid;
 
 use super::{
-    Effect, PostEffect, ThreadReplyParams,
+    DraftClearPolicy, Effect, PostEffect, ThreadReplyParams,
     commands::{attach_local_path, clipboard_read_effect, submit_post_edit},
-    drafts::{clear_draft_and_emit, close_thread_with_draft_sync, sync_thread_draft},
+    drafts::{close_thread_with_draft_sync, sync_thread_draft},
 };
 use crate::{
     attachments::parse_dropped_file_path,
     loader::SendAttachmentsParams,
-    state::{AppState, MessageStreamState},
+    state::{AppState, InFlightThreadReply, MessageStreamState},
 };
 
 /// Handles keyboard input when `FocusPane::ThreadComposer` is active.
@@ -111,19 +111,50 @@ fn submit_thread_composer(state: &mut AppState) -> Vec<Effect> {
         attach_local_path(state, path, true);
         return Vec::new();
     }
-    let attachments = state
+    if state
         .thread
-        .as_deref_mut()
-        .map_or_default(|t| std::mem::take(&mut t.pending_attachments));
-    state.clear_thread_composer();
-    let mut effects = clear_draft_and_emit(state, channel_id, Some(root_post_id));
-    effects.push(if attachments.is_empty() {
+        .as_deref()
+        .is_some_and(|t| t.in_flight_reply.is_some())
+    {
+        return Vec::new();
+    }
+    let attachments = state.thread.as_deref_mut().map_or_default(|t| {
+        t.in_flight_reply = Some(InFlightThreadReply {
+            message: message.clone(),
+            attachments: t.pending_attachments.clone(),
+        });
+        t.pending_attachments.clone()
+    });
+    let draft_policy = DraftClearPolicy::IfUnchanged(
+        state
+            .draft_message(channel_id, Some(root_post_id))
+            .map(str::to_owned),
+    );
+    state.clear_banner();
+    vec![build_thread_send_effect(
+        generation,
+        subdomain,
+        (channel_id, root_post_id),
+        (message, draft_policy),
+        attachments,
+    )]
+}
+
+fn build_thread_send_effect(
+    generation: u64,
+    subdomain: kerm_chat_api::Subdomain,
+    (channel_id, root_post_id): (Uuid, Uuid),
+    (message, draft_policy): (String, DraftClearPolicy),
+    attachments: Vec<crate::attachments::PendingAttachment>,
+) -> Effect {
+    if attachments.is_empty() {
         Effect::Post(PostEffect::SendThreadReply(ThreadReplyParams {
             generation,
             subdomain,
             channel_id,
             root_post_id,
             message,
+            draft_policy,
         }))
     } else {
         Effect::Post(PostEffect::SendMessageWithAttachments(
@@ -134,10 +165,10 @@ fn submit_thread_composer(state: &mut AppState) -> Vec<Effect> {
                 root_post_id: Some(root_post_id),
                 message,
                 attachments,
+                draft_policy,
             },
         ))
-    });
-    effects
+    }
 }
 
 fn read_thread_draft(state: &AppState) -> Option<(Uuid, Uuid, String, bool)> {

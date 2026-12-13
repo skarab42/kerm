@@ -234,7 +234,13 @@ fn dispatch_post_effect(ctx: &mut RuntimeContext, effect: PostEffect) {
             subdomain,
             channel_id,
             message,
-        } => spawn_send_message(ctx, generation, subdomain, channel_id, message),
+            draft_policy,
+        } => spawn_send_message(
+            ctx,
+            (generation, subdomain, channel_id),
+            message,
+            draft_policy,
+        ),
         PostEffect::SendMessageWithAttachments(params) => {
             spawn_send_message_with_attachments(ctx, params);
         }
