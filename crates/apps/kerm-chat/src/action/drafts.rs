@@ -4,8 +4,8 @@ use rust_i18n::t;
 use uuid::Uuid;
 
 use super::{
-    DeleteDraftParams, DraftClearPolicy, Effect, PostEffect, UpsertDraftParams, jump::jump_to_post,
-    workspace::open_channel_by_id,
+    DeleteDraftParams, DraftClearPolicy, DraftDeleteFailure, Effect, PostEffect, UpsertDraftParams,
+    jump::jump_to_post, workspace::open_channel_by_id,
 };
 use crate::state::{AppState, DraftEntry, FocusPane};
 
@@ -86,9 +86,9 @@ pub(super) fn clear_draft_and_emit(
     channel_id: Uuid,
     root_id: Option<Uuid>,
 ) -> Vec<Effect> {
-    if !state.remove_local_draft(channel_id, root_id) {
+    let Some(removed) = state.take_local_draft(channel_id, root_id) else {
         return Vec::new();
-    }
+    };
     let (Some(server), Some(me)) = (state.active_server(), state.me.as_ref()) else {
         return Vec::new();
     };
@@ -98,7 +98,38 @@ pub(super) fn clear_draft_and_emit(
         user_id: me.id,
         channel_id,
         root_id,
+        message: removed.message,
+        update_at: removed.update_at,
     }))]
+}
+
+/// Restores a draft whose server `DELETE` failed (scoped to the active generation, workspace,
+/// and authenticated user) and surfaces a visible error banner without repopulating any composer.
+pub(super) fn handle_draft_delete_failed(
+    state: &mut AppState,
+    failure: DraftDeleteFailure,
+) -> Vec<Effect> {
+    if failure.generation != state.workspace_generation {
+        return Vec::new();
+    }
+    let same_workspace = state
+        .active_server()
+        .is_some_and(|server| server.name == failure.subdomain);
+    let same_user = state.me.as_ref().is_some_and(|me| me.id == failure.user_id);
+    if !same_workspace || !same_user {
+        return Vec::new();
+    }
+    let entry = DraftEntry {
+        channel_id: failure.channel_id,
+        root_id: failure.root_id,
+        message: failure.message,
+        update_at: failure.update_at,
+        delete_failed: true,
+    };
+    if state.restore_failed_delete_draft(entry) {
+        state.set_error(t!("error.draft_delete_failed").into_owned());
+    }
+    Vec::new()
 }
 
 /// Opens a sidebar draft row, restoring its channel or thread and focusing the composer.
@@ -125,6 +156,14 @@ pub(super) fn delete_selected_draft(state: &mut AppState) -> Vec<Effect> {
         return Vec::new();
     };
     let effects = clear_draft_and_emit(state, draft.channel_id, draft.root_id);
+    if !draft.delete_failed {
+        clear_matching_composer(state, &draft);
+    }
+    state.set_info(t!("sidebar.draft_deleted").into_owned());
+    effects
+}
+
+fn clear_matching_composer(state: &mut AppState, draft: &DraftEntry) {
     match draft.root_id {
         None => {
             if state.active_channel_id == Some(draft.channel_id)
@@ -144,8 +183,6 @@ pub(super) fn delete_selected_draft(state: &mut AppState) -> Vec<Effect> {
             }
         }
     }
-    state.set_info(t!("sidebar.draft_deleted").into_owned());
-    effects
 }
 
 fn sync_draft_value(
@@ -155,6 +192,9 @@ fn sync_draft_value(
     text: &str,
 ) -> Vec<Effect> {
     if text.trim().is_empty() {
+        if state.is_failed_delete_draft(channel_id, root_id) {
+            return Vec::new();
+        }
         return clear_draft_and_emit(state, channel_id, root_id);
     }
     if !state.upsert_local_draft(channel_id, root_id, text.to_owned()) {

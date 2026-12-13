@@ -267,3 +267,4 @@ token_missing_scope = "Access denied (HTTP 403): token is missing required kChat
 forbidden = "Access denied (HTTP 403): you do not have permission for this action."
 rate_limited = "Rate limited by Infomaniak API — wait a moment and retry."
 network = "Network error: unable to reach kchat.infomaniak.com."
+draft_delete_failed = "Failed to delete draft on server — press [d] in DRAFTS to retry."

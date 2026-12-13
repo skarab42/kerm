@@ -35,8 +35,9 @@ pub(crate) use self::{
         SetPostFlaggedParams, StatusEffect, ThreadLoadParams, ThreadReplyParams, UpsertDraftParams,
     },
     types::{
-        Action, ClipboardTarget, DraftClearPolicy, MediaAction, PostAction, SearchAction, SentPost,
-        ThreadAction, WorkspaceAction, WorkspaceSnapshot, WorkspaceSwitchOutcome,
+        Action, ClipboardTarget, DraftClearPolicy, DraftDeleteFailure, MediaAction, PostAction,
+        SearchAction, SentPost, ThreadAction, WorkspaceAction, WorkspaceSnapshot,
+        WorkspaceSwitchOutcome,
     },
 };
 use crate::state::{AppState, LoadedPostPage, MediaPreviewContent};
@@ -192,6 +193,9 @@ fn reduce_post_mutation_or_failure(state: &mut AppState, action: PostAction) -> 
             user_id,
             emoji_name,
         } => reduce_reaction_removed(state, post_id, user_id, &emoji_name),
+        PostAction::DraftDeleteFailed(failure) => {
+            drafts::handle_draft_delete_failed(state, *failure)
+        }
         PostAction::ChannelLoaded { .. }
         | PostAction::OlderLoaded { .. }
         | PostAction::NewerLoaded { .. } => Vec::new(),

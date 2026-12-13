@@ -23,6 +23,8 @@ pub(crate) struct DraftEntry {
     pub(crate) root_id: Option<Uuid>,
     pub(crate) message: String,
     pub(crate) update_at: u64,
+    /// `true` when this entry was restored after a failed server `DELETE` and is awaiting retry.
+    pub(crate) delete_failed: bool,
 }
 
 impl DraftEntry {
@@ -34,6 +36,7 @@ impl DraftEntry {
             root_id: draft.root_id,
             message: draft.message,
             update_at: draft.update_at.max(draft.create_at),
+            delete_failed: false,
         }
     }
 
@@ -92,7 +95,7 @@ impl AppState {
         if self
             .drafts
             .get(&key)
-            .is_some_and(|existing| existing.message == message)
+            .is_some_and(|existing| !existing.delete_failed && existing.message == message)
         {
             return false;
         }
@@ -103,20 +106,43 @@ impl AppState {
                 root_id,
                 message,
                 update_at: current_unix_ms(),
+                delete_failed: false,
             },
         );
         self.rebuild_sidebar();
         true
     }
 
-    /// Removes a local draft if present and rebuilds the sidebar, returning `true` when removed.
-    pub(crate) fn remove_local_draft(&mut self, channel_id: Uuid, root_id: Option<Uuid>) -> bool {
-        if self.drafts.remove(&(channel_id, root_id)).is_some() {
-            self.rebuild_sidebar();
-            true
-        } else {
-            false
+    /// Removes and returns a local draft if present, rebuilding the sidebar.
+    pub(crate) fn take_local_draft(
+        &mut self,
+        channel_id: Uuid,
+        root_id: Option<Uuid>,
+    ) -> Option<DraftEntry> {
+        let removed = self.drafts.remove(&(channel_id, root_id))?;
+        self.rebuild_sidebar();
+        Some(removed)
+    }
+
+    /// Restores a draft entry whose server deletion failed unless a newer draft already exists.
+    ///
+    /// Returns `true` when the entry was restored and the sidebar was rebuilt.
+    pub(crate) fn restore_failed_delete_draft(&mut self, entry: DraftEntry) -> bool {
+        let key = entry.key();
+        if self.drafts.contains_key(&key) {
+            return false;
         }
+        self.drafts.insert(key, entry);
+        self.rebuild_sidebar();
+        true
+    }
+
+    /// Returns `true` when `(channel_id, root_id)` is a restored draft pending retryable deletion.
+    #[must_use]
+    pub(crate) fn is_failed_delete_draft(&self, channel_id: Uuid, root_id: Option<Uuid>) -> bool {
+        self.drafts
+            .get(&(channel_id, root_id))
+            .is_some_and(|entry| entry.delete_failed)
     }
 
     /// Clears active edit mode and restores any saved draft for that composer (or clears it).
@@ -139,27 +165,32 @@ impl AppState {
         }
     }
 
-    /// Restores the saved channel draft into the main composer (or clears it if none exists).
+    /// Restores the saved channel draft into the main composer (or clears it if none exists
+    /// or the stored entry is a failed-delete draft awaiting retry).
     pub(crate) fn restore_channel_draft(&mut self, channel_id: Uuid) {
         if self.editing_post.is_some_and(|e| !e.in_thread) {
             return;
         }
-        if let Some(message) = self.draft_message(channel_id, None).map(str::to_owned) {
+        if let Some(entry) = self.drafts.get(&(channel_id, None))
+            && !entry.delete_failed
+        {
+            let message = entry.message.clone();
             self.replace_composer_text(&message);
         } else {
             self.clear_composer();
         }
     }
 
-    /// Restores the saved thread draft into the thread composer (or clears it if none exists).
+    /// Restores the saved thread draft into the thread composer (or clears it if none exists
+    /// or the stored entry is a failed-delete draft awaiting retry).
     pub(crate) fn restore_thread_draft(&mut self, channel_id: Uuid, root_post_id: Uuid) {
         if self.editing_post.is_some_and(|e| e.in_thread) {
             return;
         }
-        if let Some(message) = self
-            .draft_message(channel_id, Some(root_post_id))
-            .map(str::to_owned)
+        if let Some(entry) = self.drafts.get(&(channel_id, Some(root_post_id)))
+            && !entry.delete_failed
         {
+            let message = entry.message.clone();
             self.replace_thread_composer_text(&message);
         } else {
             self.clear_thread_composer();

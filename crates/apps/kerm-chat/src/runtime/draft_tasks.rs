@@ -1,12 +1,15 @@
 //! Ordering and completion tracking for draft writes through the existing API tasks.
 
 use kerm_chat_api::{ChatClient, Subdomain};
-use tokio::{sync::watch, task::JoinHandle};
+use tokio::{
+    sync::{mpsc, watch},
+    task::JoinHandle,
+};
 use uuid::Uuid;
 
-use super::RuntimeContext;
+use super::{RuntimeContext, send_action, unauthorized_action};
 use crate::{
-    action::{DeleteDraftParams, UpsertDraftParams},
+    action::{Action, DeleteDraftParams, DraftDeleteFailure, PostAction, UpsertDraftParams},
     loader::{LoadError, delete_draft, upsert_draft},
     state::DraftKey,
 };
@@ -46,10 +49,26 @@ impl DraftWrite {
         )
     }
 
-    async fn run(self, api: ChatClient) -> Result<(), LoadError> {
+    async fn run(self, api: ChatClient) -> (Result<(), LoadError>, Option<Action>) {
         match self {
-            Self::Save(params) => upsert_draft(&api, &params).await,
-            Self::Delete(params) => delete_draft(&api, &params).await,
+            Self::Save(params) => (upsert_draft(&api, &params).await, None),
+            Self::Delete(params) => {
+                let result = delete_draft(&api, &params).await;
+                let failure = result.is_err().then(|| {
+                    Action::Post(PostAction::DraftDeleteFailed(Box::new(
+                        DraftDeleteFailure {
+                            generation: params.generation,
+                            subdomain: params.subdomain,
+                            user_id: params.user_id,
+                            channel_id: params.channel_id,
+                            root_id: params.root_id,
+                            message: params.message,
+                            update_at: params.update_at,
+                        },
+                    )))
+                });
+                (result, failure)
+            }
         }
     }
 }
@@ -73,6 +92,22 @@ impl PendingDraftWrites {
     }
 }
 
+async fn publish_draft_error(
+    tx: &mpsc::Sender<Action>,
+    err: &LoadError,
+    (env_display, generation, context): (&str, u64, &'static str),
+    failure_action: Option<Action>,
+) {
+    if let Some(action) = unauthorized_action(err, env_display, generation) {
+        send_action(tx, action).await;
+        return;
+    }
+    tracing::warn!(error = %err.message, "{context}");
+    if let Some(action) = failure_action {
+        send_action(tx, action).await;
+    }
+}
+
 impl RuntimeContext {
     pub(super) fn pending_draft_writes(&self) -> PendingDraftWrites {
         PendingDraftWrites(
@@ -88,22 +123,33 @@ impl RuntimeContext {
 
     /// Each write waits on the previous HTTP result for its own draft.
     pub(super) fn spawn_draft_task(&mut self, write: DraftWrite) {
+        let Some(api) = self.api.clone() else {
+            return;
+        };
         let (key, generation, context) = write.route();
         self.draft_tasks
             .retain(|_, task| !task.handle.is_finished());
         let previous = self.draft_tasks.get(&key).map(|task| task.written.clone());
         let (finished, written) = watch::channel(());
-        let handle = self.spawn_api_unit_handle(generation, context, move |api| async move {
+        let tx = self.tx.clone();
+        let env_display = self.env_display();
+        let handle = tokio::spawn(async move {
             if let Some(mut previous) = previous {
                 drop(previous.changed().await);
             }
-            let result = write.run(api).await;
-            // Publishing an auth error to the UI cannot hold up another HTTP write.
+            let (result, failure_action) = write.run(api).await;
+            // Publishing a UI action cannot hold up another HTTP write.
             drop(finished);
-            result
+            if let Err(err) = result {
+                publish_draft_error(
+                    &tx,
+                    &err,
+                    (&env_display, generation, context),
+                    failure_action,
+                )
+                .await;
+            }
         });
-        if let Some(handle) = handle {
-            self.draft_tasks.insert(key, DraftTask { handle, written });
-        }
+        self.draft_tasks.insert(key, DraftTask { handle, written });
     }
 }
