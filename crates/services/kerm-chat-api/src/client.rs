@@ -7,6 +7,7 @@ mod files;
 mod search;
 mod status;
 mod threads;
+mod users;
 
 use std::time::Duration;
 
@@ -142,6 +143,16 @@ impl ChatClient {
     async fn send_json<T: DeserializeOwned>(&self, request: RequestBuilder) -> Result<T, ApiError> {
         let bytes = self.send_bytes(request).await?;
         Ok(serde_json::from_slice(&bytes)?)
+    }
+
+    pub(super) async fn post_json<B: serde::Serialize + Sync + ?Sized, T: DeserializeOwned>(
+        &self,
+        subdomain: &crate::Subdomain,
+        path: &str,
+        body: &B,
+    ) -> Result<T, ApiError> {
+        let url = self.resolver.workspace_url(subdomain, path)?;
+        self.send_json(self.http.post(url).json(body)).await
     }
 }
 

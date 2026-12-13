@@ -55,7 +55,7 @@ impl LoadError {
     }
 }
 
-pub(super) fn log_and_format_error(stage: &'static str, error: &ApiError) -> LoadError {
+pub(crate) fn log_and_format_error(stage: &'static str, error: &ApiError) -> LoadError {
     error!(stage, error = ?error, "kChat API request failed");
     LoadError::from_api_error(error, format_api_error(error))
 }

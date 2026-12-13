@@ -112,6 +112,7 @@ pub(crate) enum Action {
     Thread(ThreadAction),
     Media(MediaAction),
     Search(SearchAction),
+    Dm(DmAction),
 }
 
 /// Workspace, session, presence, and top-level API/auth result actions.
@@ -289,4 +290,29 @@ pub(crate) enum SearchAction {
         attempted_flagged: bool,
         message: String,
     },
+}
+
+/// Team user search, listing, and direct-message channel creation result actions.
+#[derive(Debug)]
+pub(crate) enum DmAction {
+    TeamUsersLoaded {
+        generation: u64,
+        request_id: u64,
+        users: Vec<User>,
+    },
+    UsersSearched {
+        generation: u64,
+        request_id: u64,
+        query: String,
+        users: Vec<User>,
+        direct_command: bool,
+        pending_message: Option<String>,
+    },
+    DirectChannelCreated {
+        generation: u64,
+        channel: Box<Channel>,
+        pending_message: Option<String>,
+    },
+    /// `(generation, request_id, localized_error_message)`.
+    Failed(u64, Option<u64>, String),
 }

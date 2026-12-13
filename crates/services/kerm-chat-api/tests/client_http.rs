@@ -1154,3 +1154,116 @@ async fn flag_and_unflag_post_encode_preference_requests() -> Result<(), Box<dyn
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn list_team_users_encodes_query_and_decodes_delete_at()
+-> Result<(), Box<dyn std::error::Error>> {
+    let sub = Subdomain::parse("acme")?;
+    let team_id = Uuid::from_u128(501);
+    let body = serde_json::json!([
+        {
+            "id": Uuid::from_u128(502),
+            "username": "alice",
+            "nickname": "Alice",
+            "delete_at": 0
+        },
+        {
+            "id": Uuid::from_u128(503),
+            "username": "former",
+            "delete_at": 1_700_000_000_000_u64
+        }
+    ])
+    .to_string();
+
+    let (url, rx) = spawn_single_response_server(json_ok_response(&body))?;
+    let users = make_client(url)?
+        .list_team_users(&sub, team_id, 0, 100)
+        .await?;
+    assert_eq!(users.len(), 2);
+    assert_eq!(users[0].username, "alice");
+    assert_eq!(users[0].delete_at, 0);
+    assert_eq!(users[1].delete_at, 1_700_000_000_000);
+    assert_eq!(
+        rx.recv()?.request_line,
+        format!("GET /api/v4/users?in_team={team_id}&page=0&per_page=100 HTTP/1.1")
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn search_users_short_circuits_empty_term_and_sends_trimmed_body()
+-> Result<(), Box<dyn std::error::Error>> {
+    let sub = Subdomain::parse("acme")?;
+    let team_id = Uuid::from_u128(601);
+
+    // Blank term must short-circuit locally without making a network request.
+    let unreachable = Url::parse("http://127.0.0.1:9")?;
+    let empty = make_client(unreachable)?
+        .search_users(&sub, team_id, "   \t ")
+        .await?;
+    assert!(empty.is_empty());
+
+    let response_body = serde_json::json!([{
+        "id": Uuid::from_u128(602),
+        "username": "bob",
+        "nickname": "Bob"
+    }])
+    .to_string();
+    let (url, rx) = spawn_single_response_server(json_ok_response(&response_body))?;
+    let found = make_client(url)?
+        .search_users(&sub, team_id, "  bob  ")
+        .await?;
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].username, "bob");
+    let req = rx.recv()?;
+    assert_eq!(req.request_line, "POST /api/v4/users/search HTTP/1.1");
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&req.body)?,
+        serde_json::json!({
+            "term": "bob",
+            "team_id": team_id,
+            "allow_inactive": false
+        })
+    );
+
+    let err_resp =
+        "HTTP/1.1 422 Unprocessable Entity\r\nContent-Length: 16\r\n\r\n{\"message\":\"no\"}";
+    let (url, _rx) = spawn_single_response_server(err_resp)?;
+    let err = make_client(url)?.search_users(&sub, team_id, "x").await;
+    assert!(matches!(err, Err(ApiError::HttpStatus { status: 422, .. })));
+    Ok(())
+}
+
+#[tokio::test]
+async fn create_direct_channel_posts_uuid_pair_and_decodes_channel()
+-> Result<(), Box<dyn std::error::Error>> {
+    let sub = Subdomain::parse("acme")?;
+    let user_a = Uuid::from_u128(701);
+    let user_b = Uuid::from_u128(702);
+    let dm_id = Uuid::from_u128(703);
+    let response_body = serde_json::json!({
+        "id": dm_id,
+        "team_id": "",
+        "type": "D",
+        "display_name": "",
+        "name": format!("{user_a}__{user_b}")
+    })
+    .to_string();
+
+    let (url, rx) = spawn_single_response_server(json_ok_response(&response_body))?;
+    let channel = make_client(url)?
+        .create_direct_channel(&sub, user_a, user_b)
+        .await?;
+    assert_eq!(channel.id, dm_id);
+    assert_eq!(
+        channel.kind,
+        kerm_chat_api::models::channel::ChannelType::Direct
+    );
+    let req = rx.recv()?;
+    assert_eq!(req.request_line, "POST /api/v4/channels/direct HTTP/1.1");
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&req.body)?,
+        serde_json::json!([user_a, user_b])
+    );
+    Ok(())
+}

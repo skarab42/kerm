@@ -26,11 +26,11 @@ use rust_i18n::t;
 use tracing::{error, info};
 use uuid::Uuid;
 
-use self::errors::{log_and_format_error, log_and_format_sign_in_error};
+use self::errors::log_and_format_sign_in_error;
 pub(crate) use self::{
     channels::{update_category_mute, update_channel_mute},
     drafts::{delete_draft, load_drafts, upsert_draft},
-    errors::{LoadError, format_api_error},
+    errors::{LoadError, format_api_error, log_and_format_error},
     files::{
         SendAttachmentsParams, download_file, download_file_prefix, send_post_with_attachments,
     },

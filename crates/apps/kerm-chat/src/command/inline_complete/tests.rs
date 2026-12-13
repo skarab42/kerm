@@ -20,6 +20,7 @@ fn make_user(
         last_name: last.map(str::to_owned),
         nickname: nick.map(str::to_owned),
         is_bot: false,
+        delete_at: 0,
         public_picture_url: None,
     }
 }

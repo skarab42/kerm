@@ -4,6 +4,7 @@ mod api_tasks;
 #[cfg(test)]
 mod bookmark_tests;
 mod context;
+mod dm_tasks;
 mod draft_tasks;
 #[cfg(test)]
 mod draft_tests;

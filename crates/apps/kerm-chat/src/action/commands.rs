@@ -6,6 +6,7 @@ use rust_i18n::t;
 
 use super::{
     ClipboardTarget, DraftClearPolicy, Effect, MediaEffect, PostEffect, SessionEffect,
+    dm::cmd_msg,
     drafts::sync_thread_draft,
     messages_input::jump_to_live_bottom,
     mute::cmd_mute,
@@ -140,7 +141,7 @@ fn send_chat_message(state: &mut AppState, message: String, clears_draft: bool) 
 fn execute_slash_command(state: &mut AppState, cmd: SlashCommand) -> Vec<Effect> {
     match cmd {
         SlashCommand::Join(arg) => cmd_join(state, arg),
-        SlashCommand::Msg { target, text } => cmd_msg(state, target, text),
+        SlashCommand::Msg { target, text } => cmd_msg(state, target.as_deref(), text),
         SlashCommand::Me(arg) => cmd_me(state, arg),
         SlashCommand::Mute(arg) => cmd_mute(state, arg, true),
         SlashCommand::Unmute(arg) => cmd_mute(state, arg, false),
@@ -182,33 +183,6 @@ fn cmd_join(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {
     state.focus = FocusPane::Composer;
     state.sync_composer_focus();
     open_channel_by_id(state, channel_id)
-}
-
-fn cmd_msg(state: &mut AppState, target: Option<String>, text: Option<String>) -> Vec<Effect> {
-    let Some(user) = target else {
-        return err_empty(state, t!("cmd.msg_usage").into_owned());
-    };
-    let Some(dm_id) = state.find_dm_by_user(&user) else {
-        return err_empty(
-            state,
-            t!("cmd.msg_not_found", user = user.as_str()).into_owned(),
-        );
-    };
-    state.focus = FocusPane::Composer;
-    state.sync_composer_focus();
-    let mut effects = open_channel_by_id(state, dm_id);
-    if let (Some(message), Some(server)) = (text, state.active_server()) {
-        let subdomain = server.name.clone();
-        state.clear_unread_divider();
-        effects.push(Effect::Post(PostEffect::SendMessage {
-            generation: state.workspace_generation,
-            subdomain,
-            channel_id: dm_id,
-            message,
-            draft_policy: DraftClearPolicy::Keep,
-        }));
-    }
-    effects
 }
 
 fn cmd_me(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {

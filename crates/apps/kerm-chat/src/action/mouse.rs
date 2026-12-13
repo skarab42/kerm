@@ -7,6 +7,7 @@ use ratatui::layout::Position;
 
 use super::{
     Effect, SessionEffect,
+    dm::{confirm_dm_picker, move_dm_picker_selection},
     drafts::{close_thread_with_draft_sync, open_draft_entry},
     input::maybe_prefetch_older_posts,
     messages_input::after_scroll_down,
@@ -78,6 +79,7 @@ fn scroll_overlay(state: &mut AppState, dir: isize) {
         Overlay::ReactionPicker(_) => move_reaction_picker(state, dir),
         Overlay::Search(_) => move_search_selection(state, dir),
         Overlay::NotifySettings(_) => move_notify_settings(state, dir),
+        Overlay::DmPicker(_) => move_dm_picker_selection(state, dir),
         Overlay::MediaPreview(_) => {
             super::media::scroll_media_preview(state, if dir < 0 { -3 } else { 3 });
         }
@@ -91,7 +93,7 @@ fn scroll_overlay(state: &mut AppState, dir: isize) {
 
 fn overlay_list_len(state: &AppState) -> Option<usize> {
     match &state.overlay {
-        Overlay::QuickSwitcher(sw) => Some(state.filtered_switcher_entries(&sw.query).len()),
+        Overlay::QuickSwitcher(sw) => Some(state.filtered_switcher_items(&sw.query).len()),
         Overlay::ThemePicker(_) => Some(ThemePreset::ALL.len()),
         Overlay::StatusPicker(_) => Some(PresenceState::STANDARD.len()),
         Overlay::WorkspacePicker(_) => Some(state.servers.len()),
@@ -103,6 +105,7 @@ fn overlay_list_len(state: &AppState) -> Option<usize> {
             (!modal.loading).then(|| state.search_modal_visible_posts(modal).len())
         }
         Overlay::NotifySettings(_) => Some(crate::state::NotifySettingsState::ITEM_COUNT),
+        Overlay::DmPicker(picker) => Some(state.dm_picker_candidates(picker).len()),
         Overlay::Help | Overlay::DeleteConfirm(_) | Overlay::MediaPreview(_) | Overlay::None => {
             None
         }
@@ -130,6 +133,10 @@ fn handle_overlay_list_click(state: &mut AppState, pos: Position) -> Vec<Effect>
     else {
         return Vec::new();
     };
+    activate_overlay_list_row(state, idx)
+}
+
+fn activate_overlay_list_row(state: &mut AppState, idx: usize) -> Vec<Effect> {
     match &mut state.overlay {
         Overlay::QuickSwitcher(sw) => {
             sw.selected = idx;
@@ -150,6 +157,10 @@ fn handle_overlay_list_click(state: &mut AppState, pos: Position) -> Vec<Effect>
         Overlay::ReactionPicker(rp) => {
             rp.selected = idx;
             confirm_reaction_picker(state)
+        }
+        Overlay::DmPicker(picker) => {
+            picker.selected = idx;
+            confirm_dm_picker(state)
         }
         Overlay::Search(_)
         | Overlay::NotifySettings(_)

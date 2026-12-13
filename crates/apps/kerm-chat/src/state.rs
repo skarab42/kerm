@@ -1,6 +1,7 @@
 //! TEA application state container and core helpers for `kerm-chat`.
 
 mod composer;
+mod dm_picker;
 mod drafts;
 mod lookup;
 mod overlays;
@@ -37,6 +38,7 @@ use uuid::Uuid;
 
 use self::composer::new_configured_composer;
 pub(crate) use self::{
+    dm_picker::{DmCandidate, DmPickerState, SwitcherItem},
     drafts::{DraftEntry, DraftKey},
     overlays::{
         DeleteConfirmState, MediaPreviewContent, MediaPreviewState, NotifySettingsState, Overlay,
@@ -130,6 +132,7 @@ pub(crate) struct AppState {
     pub(crate) thread_request_id: u64,
     pub(crate) preview_request_id: u64,
     pub(crate) search_request_id: u64,
+    pub(crate) dm_search_request_id: u64,
     pub(crate) help_scroll: u16,
 }
 
@@ -232,6 +235,7 @@ impl AppState {
             thread_request_id: 0,
             preview_request_id: 0,
             search_request_id: 0,
+            dm_search_request_id: 0,
             help_scroll: 0,
         }
     }
@@ -289,6 +293,7 @@ impl AppState {
             || self.is_loading()
             || self.is_thread_loading()
             || self.is_search_loading()
+            || self.is_dm_picker_loading()
             || preview_loading
     }
 
@@ -326,30 +331,6 @@ impl AppState {
                 thread.stream.bump_revision();
             }
         }
-    }
-
-    /// Allocates a new monotonic request ID for channel post loads.
-    pub(crate) const fn next_posts_request_id(&mut self) -> u64 {
-        self.posts_request_id = self.posts_request_id.wrapping_add(1);
-        self.posts_request_id
-    }
-
-    /// Allocates a new monotonic request ID for upward pagination (`before`) loads.
-    pub(crate) const fn next_older_posts_request_id(&mut self) -> u64 {
-        self.older_posts_request_id = self.older_posts_request_id.wrapping_add(1);
-        self.older_posts_request_id
-    }
-
-    /// Allocates a new monotonic request ID for downward pagination (`after`) loads.
-    pub(crate) const fn next_newer_posts_request_id(&mut self) -> u64 {
-        self.newer_posts_request_id = self.newer_posts_request_id.wrapping_add(1);
-        self.newer_posts_request_id
-    }
-
-    /// Returns `true` while viewing a historical `around` window detached from the live tail.
-    #[must_use]
-    pub(crate) const fn is_detached_from_live_tail(&self) -> bool {
-        !matches!(self.newer_pagination, PaginationState::Exhausted)
     }
 
     /// Returns the currently active workspace server, if loaded.

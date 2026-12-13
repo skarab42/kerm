@@ -170,6 +170,28 @@ pub(crate) struct SetPostFlaggedParams {
     pub(crate) flagged: bool,
 }
 
+/// Parameters for searching workspace users (`POST /api/v4/users/search`).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct SearchUsersParams {
+    pub(crate) generation: u64,
+    pub(crate) request_id: u64,
+    pub(crate) subdomain: Subdomain,
+    pub(crate) team_id: Uuid,
+    pub(crate) term: String,
+    pub(crate) direct_command: bool,
+    pub(crate) pending_message: Option<String>,
+}
+
+/// Parameters for creating or retrieving a 1-on-1 direct message channel.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct CreateDirectChannelParams {
+    pub(crate) generation: u64,
+    pub(crate) subdomain: Subdomain,
+    pub(crate) my_user_id: Uuid,
+    pub(crate) target_user_id: Uuid,
+    pub(crate) pending_message: Option<String>,
+}
+
 /// Side effects requested by [`super::reduce`] and executed by the async runtime.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Effect {
@@ -239,6 +261,14 @@ pub(crate) enum QueryEffect {
     },
     SearchPosts(SearchPostsParams),
     LoadFlaggedPosts(FlaggedPostsParams),
+    ListTeamUsers {
+        generation: u64,
+        subdomain: Subdomain,
+        team_id: Uuid,
+        request_id: u64,
+    },
+    SearchUsers(SearchUsersParams),
+    CreateDirectChannel(CreateDirectChannelParams),
 }
 
 /// Post, thread, reaction, and read-receipt mutation effects.
