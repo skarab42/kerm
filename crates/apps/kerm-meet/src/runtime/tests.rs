@@ -420,3 +420,132 @@ async fn send_chat_without_active_or_open_session_reports_error_and_restores_com
     )
     .await
 }
+
+async fn assert_clean_spinner_restart(
+    rx: &mut mpsc::Receiver<Action>,
+    events: &mut super::UiEventStream,
+    tick: &mut super::UiTickTimer,
+    hd_video: &mut super::HdVideoRenderer,
+    state: &mut AppState,
+) {
+    assert!(state.needs_tick());
+
+    // Polling right away must NOT immediately fire an overdue tick.
+    let early = timeout(
+        kerm_tui::UI_TICK_INTERVAL / 2,
+        super::poll_ui_event(rx, events, tick, hd_video, state),
+    )
+    .await;
+    assert!(
+        early.is_err(),
+        "spinner tick fired immediately after idle instead of waiting a full period"
+    );
+
+    // After completing the first full period, exactly one tick fires.
+    let first = timeout(
+        kerm_tui::UI_TICK_INTERVAL,
+        super::poll_ui_event(rx, events, tick, hd_video, state),
+    )
+    .await;
+    assert!(
+        matches!(first, Ok(super::LoopEvent::Action(Action::Tick))),
+        "expected first spinner tick after one period"
+    );
+
+    // Immediately after the first tick, no overdue burst tick may fire.
+    let burst = timeout(
+        kerm_tui::UI_TICK_INTERVAL / 2,
+        super::poll_ui_event(rx, events, tick, hd_video, state),
+    )
+    .await;
+    assert!(
+        burst.is_err(),
+        "overdue spinner tick burst immediately after first tick"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn spinner_timer_waits_full_period_without_burst_after_idle() {
+    let mut state = AppState::new(ThemePreset::default(), "Me".to_owned(), Vec::new());
+    assert!(!state.needs_tick());
+
+    let (_tx, mut rx) = mpsc::channel(4);
+    let mut events = super::UiEventStream::Pending;
+    let mut hd_video = super::HdVideoRenderer::default();
+    let mut tick = super::UiTickTimer::new();
+
+    // Advance through a long initial idle while `!state.needs_tick()`.
+    let idle = timeout(
+        kerm_tui::UI_TICK_INTERVAL * 10,
+        super::poll_ui_event(&mut rx, &mut events, &mut tick, &mut hd_video, &mut state),
+    )
+    .await;
+    assert!(idle.is_err());
+
+    // Begin a join so the spinner becomes active (`state.needs_tick() == true`).
+    let generation = state.begin_room_join("demo".to_owned());
+    let _ = reduce(
+        &mut state,
+        Action::Meet {
+            generation,
+            event: MeetEvent::ConnectionChanged(ConnectionState::Connecting),
+        },
+    );
+    assert_clean_spinner_restart(&mut rx, &mut events, &mut tick, &mut hd_video, &mut state).await;
+
+    // Transition back to idle (`Connected`), sit idle across many periods, then re-arm spinner.
+    let _ = reduce(
+        &mut state,
+        Action::Meet {
+            generation,
+            event: MeetEvent::ConnectionChanged(ConnectionState::Connected),
+        },
+    );
+    assert!(!state.needs_tick());
+    let second_idle = timeout(
+        kerm_tui::UI_TICK_INTERVAL * 10,
+        super::poll_ui_event(&mut rx, &mut events, &mut tick, &mut hd_video, &mut state),
+    )
+    .await;
+    assert!(second_idle.is_err());
+    assert!(!tick.armed);
+
+    // Start connecting voice to re-activate the spinner; it must wait a full period again.
+    state.voice_state = VoiceState::Connecting;
+    assert_clean_spinner_restart(&mut rx, &mut events, &mut tick, &mut hd_video, &mut state).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn spinner_timer_does_not_burst_after_active_stall() {
+    let mut state = AppState::new(ThemePreset::default(), "Me".to_owned(), Vec::new());
+    state.voice_state = VoiceState::Connecting;
+
+    let (_tx, mut rx) = mpsc::channel(4);
+    let mut events = super::UiEventStream::Pending;
+    let mut hd_video = super::HdVideoRenderer::default();
+    let mut tick = super::UiTickTimer::new();
+
+    // Arm the timer, then stall for 10 periods without polling.
+    assert_clean_spinner_restart(&mut rx, &mut events, &mut tick, &mut hd_video, &mut state).await;
+    tokio::time::advance(kerm_tui::UI_TICK_INTERVAL * 10).await;
+
+    // At most one overdue tick fires, and the next tick waits a full period without bursting.
+    let overdue = timeout(
+        Duration::from_millis(1),
+        super::poll_ui_event(&mut rx, &mut events, &mut tick, &mut hd_video, &mut state),
+    )
+    .await;
+    assert!(matches!(
+        overdue,
+        Ok(super::LoopEvent::Action(Action::Tick))
+    ));
+    let burst = timeout(
+        kerm_tui::UI_TICK_INTERVAL / 2,
+        super::poll_ui_event(&mut rx, &mut events, &mut tick, &mut hd_video, &mut state),
+    )
+    .await;
+    assert!(
+        burst.is_err(),
+        "overdue spinner ticks burst after an active stall"
+    );
+}
