@@ -35,6 +35,13 @@ pub(crate) const COMMAND_SPECS: &[CommandDef] = &[
         description_key: "help.cmd_video",
     },
     CommandDef {
+        name: "notify",
+        aliases: &[],
+        usage: "/notify [off|chat|all|test]",
+        takes_arg: true,
+        description_key: "help.cmd_notify",
+    },
+    CommandDef {
         name: "theme",
         aliases: &[],
         usage: "/theme [name]",
@@ -88,6 +95,16 @@ pub(crate) fn complete_slash(input: &str) -> Vec<SlashCompletion> {
             "/video" => complete_from_list(["on", "off"].into_iter(), arg, "", |v| {
                 format!("/video {v}")
             }),
+            "/notify" => {
+                use crate::config::MeetNotifyMode;
+                let opts = [
+                    MeetNotifyMode::Off.as_str(),
+                    MeetNotifyMode::Chat.as_str(),
+                    MeetNotifyMode::All.as_str(),
+                    "test",
+                ];
+                complete_from_list(opts.into_iter(), arg, "", |v| format!("/notify {v}"))
+            }
             _ => Vec::new(),
         }
     })

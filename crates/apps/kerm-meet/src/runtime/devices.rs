@@ -24,27 +24,15 @@ pub(super) fn save_recent_room(
     }
 }
 
-pub(super) fn save_audio_devices(
+pub(super) fn persist_meet_config(
     store: &ConfigStore,
     config: &mut MeetConfig,
-    input: Option<String>,
-    output: Option<String>,
+    setting: &'static str,
+    mutate: impl FnOnce(&mut MeetConfig),
 ) {
-    config.audio_input = input;
-    config.audio_output = output;
+    mutate(config);
     if let Err(err) = store.save_service_config(config) {
-        warn!(error = %err, "failed to persist audio device selection");
-    }
-}
-
-pub(super) fn save_camera_device(
-    store: &ConfigStore,
-    config: &mut MeetConfig,
-    camera: Option<String>,
-) {
-    config.camera_device = camera;
-    if let Err(err) = store.save_service_config(config) {
-        warn!(error = %err, "failed to persist camera device selection");
+        warn!(error = %err, setting, "failed to persist meet setting");
     }
 }
 

@@ -1,7 +1,7 @@
 //! Modal overlay states (`Help`, `ThemePicker`, `AudioPicker`, `CameraPicker`) and mouse hit-test [`LayoutRegions`].
 
 use kerm_meet_media::{AudioDevices, CameraDeviceInfo};
-use kerm_tui::ThemePickerState;
+use kerm_tui::{NotifySettingsState, ThemePickerState};
 use ratatui::layout::Rect;
 
 /// Active list inside the `/audio` device picker modal.
@@ -115,6 +115,8 @@ pub(crate) enum Overlay {
     AudioPicker(AudioPickerState),
     /// Interactive `/camera` webcam device picker modal.
     CameraPicker(CameraPickerState),
+    /// Interactive `/notify` notification settings modal.
+    NotifySettings(NotifySettingsState),
 }
 
 /// Recorded screen regions updated during `ui::draw` for mouse hit-testing and VT100 tail-clearing.
@@ -132,6 +134,7 @@ pub(crate) struct LayoutRegions {
     pub(crate) help_max_scroll: u16,
     pub(crate) modal_cancel_btn: Rect,
     pub(crate) theme_list: Rect,
+    pub(crate) notify_list: Rect,
     pub(crate) lobby_recent: Rect,
     pub(crate) lobby_recent_offset: usize,
 }

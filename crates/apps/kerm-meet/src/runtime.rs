@@ -13,8 +13,8 @@ use color_eyre::Result;
 use crossterm::event::{Event, EventStream};
 use futures_util::StreamExt;
 use kerm_tui::{
-    FrameFixes, TerminalEvent, TerminalSession, UI_TICK_INTERVAL, clear_hd_on_deactivate,
-    drain_wheel_burst, poll_ready_terminal_event, wheel_scroll_direction,
+    FrameFixes, NotifyCapabilities, TerminalEvent, TerminalSession, UI_TICK_INTERVAL,
+    clear_hd_on_deactivate, drain_wheel_burst, poll_ready_terminal_event, wheel_scroll_direction,
 };
 use tokio::{
     sync::mpsc,
@@ -41,6 +41,7 @@ const ACTION_CHANNEL_CAPACITY: usize = 64;
 struct RuntimeContext {
     store: ConfigStore,
     config: MeetConfig,
+    notify_caps: NotifyCapabilities,
     tx: mpsc::Sender<Action>,
     session_generation: u64,
     active_session: Option<SessionHandle>,
@@ -70,17 +71,21 @@ async fn init_runtime_session(
     initial_room: Option<String>,
 ) -> (AppState, RuntimeContext, mpsc::Receiver<Action>) {
     let (tx, rx) = mpsc::channel::<Action>(ACTION_CHANNEL_CAPACITY);
+    let notify_caps = NotifyCapabilities::from_env();
     let mut state = AppState::new(
         config.ui.theme,
         config.nick.clone(),
         config.recent_rooms.clone(),
     );
+    state.notify_caps = notify_caps;
+    state.notifications = config.notifications;
     state.preferred_input.clone_from(&config.audio_input);
     state.preferred_output.clone_from(&config.audio_output);
     state.preferred_camera.clone_from(&config.camera_device);
     let mut ctx = RuntimeContext {
         store,
         config,
+        notify_caps,
         tx,
         session_generation: state.session_generation,
         active_session: None,
@@ -89,6 +94,9 @@ async fn init_runtime_session(
     if let Some(room) = initial_room {
         let effects = reduce(&mut state, Action::JoinRequested(room));
         dispatch_effects(&mut ctx, effects).await;
+    }
+    if let Some(title_effect) = crate::action::sync_window_title(&mut state) {
+        dispatch_effects(&mut ctx, vec![title_effect]).await;
     }
     (state, ctx, rx)
 }
@@ -297,8 +305,8 @@ fn terminal_event_to_loop(event: TerminalEvent, state: &mut AppState) -> LoopEve
             state.should_quit = true;
             LoopEvent::Ignore
         }
-        TerminalEvent::FocusGained | TerminalEvent::FocusLost | TerminalEvent::Ignore => {
-            LoopEvent::Ignore
-        }
+        TerminalEvent::FocusGained => LoopEvent::Action(Action::FocusChanged(true)),
+        TerminalEvent::FocusLost => LoopEvent::Action(Action::FocusChanged(false)),
+        TerminalEvent::Ignore => LoopEvent::Ignore,
     }
 }

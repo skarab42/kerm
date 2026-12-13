@@ -188,11 +188,11 @@ fn handle_notify_settings_click(
     if !list_area.contains(pos) {
         return Vec::new();
     }
-    let Some(idx) = crate::ui::notify_item_at_row(pos.y.saturating_sub(list_area.y)) else {
+    let Some(idx) = kerm_tui::notify_item_at_row(pos.y.saturating_sub(list_area.y)) else {
         return Vec::new();
     };
     if let Overlay::NotifySettings(modal) = &mut state.overlay {
-        modal.selected = idx;
+        modal.select(idx);
     }
     activate_notify_settings_item(state, idx)
 }

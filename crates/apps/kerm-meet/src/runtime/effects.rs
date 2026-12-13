@@ -2,6 +2,7 @@
 
 use kerm_meet_media::VoiceSessionConfig;
 use kerm_meet_rt::{DisplayName, MeetCommand, MeetEvent, MeetSessionConfig, RoomName};
+use kerm_tui::{apply_window_title, dispatch_notification};
 use rust_i18n::t;
 use tokio::sync::mpsc::error::TrySendError;
 use tracing::warn;
@@ -9,8 +10,8 @@ use tracing::warn;
 use super::{
     RuntimeContext,
     devices::{
-        save_audio_devices, save_camera_device, save_recent_room, save_theme_preset,
-        spawn_camera_enumeration, spawn_device_enumeration,
+        persist_meet_config, save_recent_room, save_theme_preset, spawn_camera_enumeration,
+        spawn_device_enumeration,
     },
     handles::{
         disconnect_gracefully, spawn_session_handle, spawn_voice_handle, stop_voice_gracefully,
@@ -57,10 +58,29 @@ async fn dispatch_one_effect(ctx: &mut RuntimeContext, effect: Effect) {
             save_recent_room(&ctx.store, &mut ctx.config, &room, nick);
         }
         Effect::SaveAudioDevices { input, output } => {
-            save_audio_devices(&ctx.store, &mut ctx.config, input, output);
+            persist_meet_config(&ctx.store, &mut ctx.config, "audio devices", |cfg| {
+                cfg.audio_input = input;
+                cfg.audio_output = output;
+            });
         }
-        Effect::SaveCameraDevice(camera) => save_camera_device(&ctx.store, &mut ctx.config, camera),
+        Effect::SaveCameraDevice(camera) => {
+            persist_meet_config(&ctx.store, &mut ctx.config, "camera device", |cfg| {
+                cfg.camera_device = camera;
+            });
+        }
         Effect::SaveTheme(preset) => save_theme_preset(&ctx.store, &mut ctx.config, preset),
+        Effect::SaveNotifications(notifications) => {
+            persist_meet_config(&ctx.store, &mut ctx.config, "notifications", |cfg| {
+                cfg.notifications = notifications;
+            });
+        }
+        Effect::Notify {
+            title,
+            body,
+            desktop,
+            bell,
+        } => dispatch_notification(ctx.notify_caps, &title, &body, desktop, bell),
+        Effect::SetWindowTitle(title) => apply_window_title(&title),
     }
 }
 

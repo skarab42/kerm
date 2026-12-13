@@ -1,10 +1,10 @@
 //! Mouse click and scroll hit-testing using recorded [`crate::state::LayoutRegions`].
 
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
-use kerm_tui::{ThemePreset, hit_list_row, scroll_help_modal};
+use kerm_tui::{ThemePreset, hit_list_row, notify_item_at_row, scroll_help_modal};
 use ratatui::layout::Position;
 
-use super::{Effect, lobby::try_join_room, overlays, video};
+use super::{Effect, lobby::try_join_room, notify, overlays, video};
 use crate::state::{
     AppState, LayoutRegions, LobbyField, Overlay, RoomFocus, Screen, VideoStageSource,
 };
@@ -36,6 +36,7 @@ fn handle_scroll(state: &mut AppState, pos: Position, regions: LayoutRegions, up
         Overlay::ThemePicker(_) => overlays::move_theme_picker(state, delta),
         Overlay::AudioPicker(picker) => overlays::move_audio_selection(picker, delta),
         Overlay::CameraPicker(picker) => overlays::move_camera_selection(picker, delta),
+        Overlay::NotifySettings(modal) => modal.move_by(delta),
         Overlay::None if state.screen == Screen::Room => scroll_room_pane(state, pos, regions, up),
         Overlay::None => {}
     }
@@ -114,6 +115,15 @@ fn handle_overlay_click(
             .and_then(|idx| ThemePreset::ALL.get(idx))
     {
         return overlays::apply_theme_picker(state, preset);
+    }
+    if matches!(state.overlay, Overlay::NotifySettings(_))
+        && regions.notify_list.contains(pos)
+        && let Some(idx) = notify_item_at_row(pos.y.saturating_sub(regions.notify_list.y))
+    {
+        if let Overlay::NotifySettings(modal) = &mut state.overlay {
+            modal.select(idx);
+        }
+        return notify::activate_notify_settings_item(state, idx);
     }
     Vec::new()
 }

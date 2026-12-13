@@ -8,7 +8,7 @@ use kerm_tui::{
 };
 use rust_i18n::t;
 
-use super::{Effect, video};
+use super::{Effect, leave_room, notify, video};
 use crate::state::{AppState, Overlay};
 
 pub(super) fn handle_room_chat_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
@@ -54,14 +54,14 @@ fn submit_chat_input(state: &mut AppState) -> Vec<Effect> {
     state.input_history.push(text.clone());
     match parse_slash_input(&text, crate::command::COMMAND_SPECS) {
         SlashInput::Message(body) => {
-            state.banner = None;
+            state.clear_banner();
             state.pending_outgoing_chat = Some(body.clone());
             state.scroll_chat_to_bottom();
             vec![Effect::SendMeetCommand(MeetCommand::SendChat(body))]
         }
         SlashInput::Command { canonical, args } => handle_slash_command(state, canonical, args),
         SlashInput::Unknown(_) => {
-            state.banner = Some(t!("error.unknown_command").into_owned());
+            state.set_error_banner(t!("error.unknown_command").into_owned());
             Vec::new()
         }
     }
@@ -73,10 +73,7 @@ fn handle_slash_command(state: &mut AppState, canonical: &str, args: &str) -> Ve
             state.should_quit = true;
             vec![Effect::DisconnectSession]
         }
-        "leave" => {
-            state.reset_room();
-            vec![Effect::DisconnectSession]
-        }
+        "leave" => leave_room(state),
         "help" => {
             state.overlay = Overlay::Help { scroll: 0 };
             state.sync_composer_focus();
@@ -90,9 +87,10 @@ fn handle_slash_command(state: &mut AppState, canonical: &str, args: &str) -> Ve
         }],
         "cam" => handle_cam_command(state, args),
         "video" => handle_video_command(state, args),
+        "notify" => notify::cmd_notify(state, args),
         "theme" => handle_theme_command(state, args),
         _ => {
-            state.banner = Some(t!("error.unknown_command").into_owned());
+            state.set_error_banner(t!("error.unknown_command").into_owned());
             Vec::new()
         }
     }
@@ -112,7 +110,7 @@ fn parse_toggle_arg(arg: &str, current_enabled: bool) -> Option<bool> {
 fn handle_cam_command(state: &mut AppState, arg: &str) -> Vec<Effect> {
     let Some(enabled) = parse_toggle_arg(arg, !state.local_media.video_muted) else {
         let usage = crate::command::command_usage("cam");
-        state.banner = Some(t!("error.invalid_toggle_arg", usage = usage).into_owned());
+        state.set_error_banner(t!("error.invalid_toggle_arg", usage = usage).into_owned());
         return Vec::new();
     };
     video::set_local_camera_muted(state, !enabled)
@@ -121,7 +119,7 @@ fn handle_cam_command(state: &mut AppState, arg: &str) -> Vec<Effect> {
 fn handle_video_command(state: &mut AppState, arg: &str) -> Vec<Effect> {
     let Some(enabled) = parse_toggle_arg(arg, state.video_enabled) else {
         let usage = crate::command::command_usage("video");
-        state.banner = Some(t!("error.invalid_toggle_arg", usage = usage).into_owned());
+        state.set_error_banner(t!("error.invalid_toggle_arg", usage = usage).into_owned());
         return Vec::new();
     };
     video::set_video_enabled(state, enabled)
@@ -134,10 +132,10 @@ fn handle_theme_command(state: &mut AppState, arg: &str) -> Vec<Effect> {
     }
     if let Some(preset) = ThemePreset::parse_name(arg) {
         state.set_theme(preset);
-        state.banner = None;
+        state.clear_banner();
         vec![Effect::SaveTheme(preset)]
     } else {
-        state.banner = Some(
+        state.set_error_banner(
             t!(
                 "error.unknown_theme",
                 themes = ThemePreset::available_names()

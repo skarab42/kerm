@@ -1,0 +1,189 @@
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::{Terminal, backend::TestBackend};
+
+use super::{
+    NotifySettingsLabels, NotifySettingsOutcome, NotifySettingsState, NotifySettingsValues,
+    format_notify_backend, handle_notify_settings_key, notify_item_at_row,
+    render_notify_settings_modal,
+};
+use crate::{NotifyCapabilities, Theme, ThemePreset};
+
+const fn key(code: KeyCode) -> KeyEvent {
+    KeyEvent::new(code, KeyModifiers::NONE)
+}
+
+#[test]
+fn state_navigation_wraps_and_select_bounds_checks() {
+    let mut state = NotifySettingsState::open(0);
+    state.move_up();
+    assert_eq!(state.selected, 6);
+    state.move_down();
+    assert_eq!(state.selected, 0);
+    state.select(4);
+    assert_eq!(state.selected, 4);
+    state.select(99);
+    assert_eq!(state.selected, 4);
+    assert_eq!(NotifySettingsState::open(99).selected, 0);
+}
+
+#[test]
+fn key_handler_maps_navigation_activation_test_and_close() {
+    let mut state = NotifySettingsState::open(1);
+    assert_eq!(
+        handle_notify_settings_key(&mut state, key(KeyCode::Down)),
+        NotifySettingsOutcome::Move
+    );
+    assert_eq!(state.selected, 2);
+    assert_eq!(
+        handle_notify_settings_key(&mut state, key(KeyCode::Char('k'))),
+        NotifySettingsOutcome::Move
+    );
+    assert_eq!(state.selected, 1);
+    assert_eq!(
+        handle_notify_settings_key(&mut state, key(KeyCode::Char(' '))),
+        NotifySettingsOutcome::Activate(1)
+    );
+    assert_eq!(
+        handle_notify_settings_key(&mut state, key(KeyCode::Enter)),
+        NotifySettingsOutcome::Activate(1)
+    );
+    assert_eq!(
+        handle_notify_settings_key(&mut state, key(KeyCode::Char('t'))),
+        NotifySettingsOutcome::Test
+    );
+    assert_eq!(
+        handle_notify_settings_key(&mut state, key(KeyCode::Esc)),
+        NotifySettingsOutcome::Close
+    );
+    assert_eq!(
+        handle_notify_settings_key(&mut state, key(KeyCode::Char('q'))),
+        NotifySettingsOutcome::Close
+    );
+    assert_eq!(
+        handle_notify_settings_key(&mut state, key(KeyCode::Char('x'))),
+        NotifySettingsOutcome::Ignored
+    );
+}
+
+#[test]
+fn row_hit_testing_maps_radios_and_checkboxes_and_skips_headings_and_divider() {
+    assert_eq!(notify_item_at_row(0), None);
+    assert_eq!(notify_item_at_row(1), Some(0));
+    assert_eq!(notify_item_at_row(2), Some(1));
+    assert_eq!(notify_item_at_row(3), Some(2));
+    assert_eq!(notify_item_at_row(4), None);
+    assert_eq!(notify_item_at_row(5), None);
+    assert_eq!(notify_item_at_row(6), Some(3));
+    assert_eq!(notify_item_at_row(7), Some(4));
+    assert_eq!(notify_item_at_row(8), Some(5));
+    assert_eq!(notify_item_at_row(9), Some(6));
+    assert_eq!(notify_item_at_row(10), None);
+}
+
+#[test]
+fn formats_backend_labels_for_osc_native_ssh_and_tmux() {
+    let ghostty_tmux = NotifyCapabilities::detect_from_env(|k| match k {
+        "TERM_PROGRAM" => Some("ghostty".to_owned()),
+        "TMUX" => Some("/tmp/tmux".to_owned()),
+        _ => None,
+    });
+    assert_eq!(
+        format_notify_backend(ghostty_tmux, "Native OS", "SSH"),
+        "OSC 777 (Ghostty) (tmux)"
+    );
+
+    let ssh = NotifyCapabilities::detect_from_env(|k| match k {
+        "SSH_TTY" => Some("/dev/pts/1".to_owned()),
+        _ => None,
+    });
+    assert_eq!(
+        format_notify_backend(ssh, "Native OS", "SSH"),
+        "OSC 9 (SSH)"
+    );
+
+    let native = NotifyCapabilities::detect_from_env(|_| None);
+    assert_eq!(
+        format_notify_backend(native, "Native OS", "SSH"),
+        "Native OS"
+    );
+}
+
+fn render_modal_to_string(
+    size: (u16, u16),
+    view: (NotifySettingsState, NotifySettingsValues),
+    labels: &NotifySettingsLabels<'_>,
+    theme: &Theme,
+) -> (String, super::NotifySettingsLayout) {
+    let (w, h) = size;
+    let mut terminal = Terminal::new(TestBackend::new(w, h))
+        .unwrap_or_else(|err| unreachable!("test terminal: {err}"));
+    let mut layout = None;
+    terminal
+        .draw(|frame| {
+            layout = Some(render_notify_settings_modal(
+                frame,
+                frame.area(),
+                view,
+                labels,
+                theme,
+            ));
+        })
+        .unwrap_or_else(|err| unreachable!("draw frame: {err}"));
+    let buf = terminal.backend().buffer();
+    let mut rendered = String::new();
+    for y in 0..h {
+        for x in 0..w {
+            rendered.push_str(buf[(x, y)].symbol());
+        }
+        rendered.push('\n');
+    }
+    let Some(layout) = layout else {
+        unreachable!("layout must be recorded");
+    };
+    (rendered, layout)
+}
+
+#[test]
+fn renders_cleanly_at_80x24_and_120x36() {
+    let theme = Theme::resolve(ThemePreset::Charm, false);
+    let view = (
+        NotifySettingsState::open(1),
+        NotifySettingsValues {
+            selected_mode: 1,
+            options: [true, true, true, false],
+        },
+    );
+    let labels = NotifySettingsLabels {
+        title: "Notifications",
+        section_mode: "MODE",
+        modes: ["Off", "Room chat", "All events"],
+        section_options: "OPTIONS",
+        options: [
+            "Desktop / terminal alert",
+            "Terminal bell",
+            "Tab title badge",
+            "Show message preview",
+        ],
+        backend_line: "Backend: OSC 777 (Ghostty) (tmux)",
+        hint_toggle: "Toggle",
+        hint_test: "Test",
+        hint_close: "Close",
+    };
+
+    for (w, h) in [(80, 24), (120, 36)] {
+        let (rendered, layout) = render_modal_to_string((w, h), view, &labels, &theme);
+        for needle in [
+            "Notifications",
+            "MODE",
+            "OPTIONS",
+            "(●) Room chat",
+            "[✓] Terminal bell",
+            "[ ] Show message preview",
+            "Backend: OSC 777 (Ghostty) (tmux)",
+        ] {
+            assert!(rendered.contains(needle), "missing {needle:?} at {w}x{h}");
+        }
+        assert_eq!(layout.list.height, 10);
+        assert!(layout.modal.width > 0 && layout.footer.width > 0 && layout.cancel_btn.is_some());
+    }
+}

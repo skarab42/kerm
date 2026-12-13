@@ -1,5 +1,7 @@
 //! Generation-fenced `kerm-meet-rt` signaling and `kerm-meet-media` event handlers.
 
+use std::time::Instant;
+
 use kerm_meet_media::{
     AudioDeviceStatus, CameraDeviceStatus, VoiceCommand, VoiceEvent, VoiceSessionConfig, VoiceState,
 };
@@ -9,10 +11,18 @@ use kerm_meet_rt::{
 use kerm_tui::{RgbaFrame, sanitize_pasted_text, sanitize_terminal_text};
 use rust_i18n::t;
 
-use super::Effect;
+use super::{Effect, notify};
 use crate::state::AppState;
 
 pub(super) fn handle_meet_event(state: &mut AppState, event: MeetEvent) -> Vec<Effect> {
+    handle_meet_event_at(state, event, Instant::now())
+}
+
+pub(super) fn handle_meet_event_at(
+    state: &mut AppState,
+    event: MeetEvent,
+    now: Instant,
+) -> Vec<Effect> {
     match event {
         MeetEvent::ConnectionChanged(conn) => {
             state.connection = conn;
@@ -20,9 +30,9 @@ pub(super) fn handle_meet_event(state: &mut AppState, event: MeetEvent) -> Vec<E
                 return stop_room_voice(state);
             }
         }
-        MeetEvent::JoinedRoom { room, .. } => return handle_joined_room(state, room),
+        MeetEvent::JoinedRoom { room, .. } => return handle_joined_room(state, room, now),
         MeetEvent::ExtDiscoServices(services) => state.extdisco = services,
-        MeetEvent::ParticipantUpserted(p) => return handle_participant_upserted(state, p),
+        MeetEvent::ParticipantUpserted(p) => return handle_participant_upserted(state, p, now),
         MeetEvent::ParticipantLeft { endpoint_id } => {
             return handle_participant_left(state, &endpoint_id);
         }
@@ -33,7 +43,9 @@ pub(super) fn handle_meet_event(state: &mut AppState, event: MeetEvent) -> Vec<E
             if state.chat_scroll_offset > 0 {
                 state.unread_below = state.unread_below.saturating_add(1);
             }
+            let effects = notify::maybe_notify_chat_message(state, &msg, now);
             state.push_message(msg);
+            return effects;
         }
         MeetEvent::MessageSendFailed { body, reason } => {
             handle_message_send_failed(state, body, &reason);
@@ -56,8 +68,8 @@ pub(super) fn handle_meet_event(state: &mut AppState, event: MeetEvent) -> Vec<E
                 return stop_room_voice(state);
             }
         }
-        MeetEvent::RoomJoinFailed(failure) => state.banner = Some(room_join_message(failure)),
-        MeetEvent::Error(err) => state.banner = Some(err),
+        MeetEvent::RoomJoinFailed(failure) => state.set_error_banner(room_join_message(failure)),
+        MeetEvent::Error(err) => state.set_error_banner(err),
     }
     Vec::new()
 }
@@ -72,7 +84,7 @@ fn room_join_message(failure: RoomJoinFailure) -> String {
 
 fn handle_message_send_failed(state: &mut AppState, body: Option<String>, reason: &str) {
     let clean_reason = sanitize_terminal_text(reason);
-    state.banner = Some(t!("error.message_send_failed", reason = clean_reason).into_owned());
+    state.set_error_banner(t!("error.message_send_failed", reason = clean_reason).into_owned());
     let failed_body = match body {
         Some(text) => {
             if state.pending_outgoing_chat.as_deref() == Some(text.as_str()) {
@@ -112,13 +124,19 @@ fn stop_room_voice(state: &mut AppState) -> Vec<Effect> {
     vec![Effect::StopVoice]
 }
 
-fn handle_joined_room(state: &mut AppState, room: String) -> Vec<Effect> {
+fn handle_joined_room(state: &mut AppState, room: String, now: Instant) -> Vec<Effect> {
     crate::config::push_recent_room(&mut state.recent_rooms, &room);
     state.active_room = Some(room.clone());
-    vec![Effect::RecordRecentRoom {
+    state.room_joined_at = Some(now);
+    state.unread_unfocused_chat = 0;
+    let mut effects = vec![Effect::RecordRecentRoom {
         room,
         nick: state.nick_input.trim().to_owned(),
-    }]
+    }];
+    if let Some(title_effect) = notify::sync_window_title(state) {
+        effects.push(title_effect);
+    }
+    effects
 }
 
 fn unpin_if_matching(state: &mut AppState, endpoint_id: &str) -> Vec<Effect> {
@@ -135,15 +153,27 @@ fn unpin_if_matching(state: &mut AppState, endpoint_id: &str) -> Vec<Effect> {
     Vec::new()
 }
 
-fn handle_participant_upserted(state: &mut AppState, participant: Participant) -> Vec<Effect> {
+fn handle_participant_upserted(
+    state: &mut AppState,
+    participant: Participant,
+    now: Instant,
+) -> Vec<Effect> {
     let endpoint_id = participant.endpoint_id.clone();
     let video_muted = participant.media.video_muted;
+    let existed = state
+        .participants
+        .iter()
+        .any(|p| p.endpoint_id == endpoint_id);
+    let mut effects = notify::maybe_notify_participant_joined(state, &participant, existed, now)
+        .into_iter()
+        .collect::<Vec<_>>();
     state.upsert_participant(participant);
     if !video_muted {
-        return Vec::new();
+        return effects;
     }
     state.video_frames.remove(&endpoint_id);
-    unpin_if_matching(state, &endpoint_id)
+    effects.extend(unpin_if_matching(state, &endpoint_id));
+    effects
 }
 
 fn handle_participant_left(state: &mut AppState, endpoint_id: &str) -> Vec<Effect> {
@@ -196,7 +226,7 @@ pub(super) fn handle_voice_event(state: &mut AppState, event: VoiceEvent) -> Vec
         VoiceEvent::VideoFrame(frame) => handle_remote_video_frame(state, frame),
         VoiceEvent::CameraStatusChanged(status) => return handle_camera_status(state, status),
         VoiceEvent::LocalVideoFrame(frame) => handle_local_video_frame(state, frame),
-        VoiceEvent::Error(err) => state.banner = Some(err),
+        VoiceEvent::Error(err) => state.set_error_banner(err),
     }
     Vec::new()
 }
@@ -207,7 +237,7 @@ fn handle_device_status(state: &mut AppState, status: AudioDeviceStatus) -> Vec<
     if let Some(banner) =
         audio_degradation_banner(state.audio_status.as_ref(), &status, was_unmuted)
     {
-        state.banner = Some(banner);
+        state.set_error_banner(banner);
     }
     state.audio_status = Some(status);
     if no_input && was_unmuted {
@@ -251,7 +281,7 @@ fn handle_camera_status(state: &mut AppState, status: CameraDeviceStatus) -> Vec
     state.camera_status = status;
     if unavailable && !state.local_media.video_muted {
         state.apply_local_camera_muted(true);
-        state.banner = Some(t!("error.no_camera").into_owned());
+        state.set_error_banner(t!("error.no_camera").into_owned());
         return vec![Effect::SendMeetCommand(MeetCommand::SetVideoMuted(true))];
     }
     Vec::new()

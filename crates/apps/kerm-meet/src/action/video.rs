@@ -10,7 +10,7 @@ use crate::state::{AppState, VideoStageSource};
 /// Enables (`muted = false`) or disables (`muted = true`) the local webcam and MUC `<videomuted>`.
 pub(super) fn set_local_camera_muted(state: &mut AppState, muted: bool) -> Vec<Effect> {
     if !muted && matches!(state.camera_status, CameraDeviceStatus::Unavailable { .. }) {
-        state.banner = Some(t!("error.no_camera").into_owned());
+        state.set_error_banner(t!("error.no_camera").into_owned());
         return Vec::new();
     }
     state.apply_local_camera_muted(muted);

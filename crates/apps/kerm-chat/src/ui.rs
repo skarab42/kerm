@@ -40,10 +40,7 @@ use ratatui::{
 };
 use rust_i18n::t;
 
-pub(crate) use self::{
-    help_bar::{build_help_bar_line, render_modal_footer},
-    notify_settings::notify_item_at_row,
-};
+pub(crate) use self::help_bar::{build_help_bar_line, render_modal_footer};
 use crate::state::{AppState, LayoutRegions, Screen};
 
 /// Renders the entire `kerm-chat` TUI frame from [`AppState`].
