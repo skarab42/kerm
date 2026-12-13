@@ -53,6 +53,12 @@ pub use components::{
         ModalFrame, ModalFrameSpec, centered_rect, render_modal_frame,
         render_modal_frame_with_padding,
     },
+    notify_settings::{
+        NotifySettingsLabels, NotifySettingsLayout, NotifySettingsOutcome, NotifySettingsState,
+        NotifySettingsValues, apply_notify_settings_item, format_notify_backend,
+        handle_notify_settings_key, notify_item_at_row, render_notify_settings_modal,
+        render_notify_settings_modal_with,
+    },
     shell::{
         MIN_TERMINAL_HEIGHT, MIN_TERMINAL_WIDTH, ShellLayout, render_app_shell,
         render_brand_header, render_too_small,
@@ -77,9 +83,10 @@ pub use i18n::{
     FALLBACK_LOCALE, SUPPORTED_LOCALES, detect_locale, extract_toml_keys, normalize_locale,
 };
 pub use notify::{
-    BEL, NotifyCapabilities, NotifyTerminalHint, NotifyTransport, encode_osc0_title, encode_osc9,
-    encode_osc99, encode_osc777, reset_window_title, reset_window_title_if_modified, ring_bell,
-    send_desktop_notification, set_window_title, wrap_tmux_passthrough,
+    BEL, NotifyCapabilities, NotifyTerminalHint, NotifyTransport, apply_window_title,
+    dispatch_notification, encode_osc0_title, encode_osc9, encode_osc99, encode_osc777,
+    reset_window_title, reset_window_title_if_modified, ring_bell, send_desktop_notification,
+    set_window_title, wrap_tmux_passthrough,
 };
 pub use terminal::{
     BorderCell, FrameFixes, MAX_COALESCE_POLLS, MAX_WHEEL_STEPS_PER_FRAME, RectRowClear,

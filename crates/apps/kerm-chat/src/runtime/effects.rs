@@ -4,7 +4,7 @@ use std::{collections::HashSet, time::Duration};
 
 use kerm_chat_api::PostPageCursor;
 use kerm_chat_rt::RealtimeCommand;
-use kerm_tui::TerminalSession;
+use kerm_tui::{TerminalSession, apply_window_title, dispatch_notification};
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
@@ -23,11 +23,10 @@ use super::{
     },
     search_tasks::{spawn_search_effect, spawn_set_post_flagged},
     session_effects::{
-        handle_connect_effect, handle_notify, handle_save_collapsed_sections,
-        handle_save_command_history, handle_save_notifications, handle_save_theme,
-        handle_set_mouse_capture, handle_set_window_title, handle_switch_workspace,
-        save_workspace_preference, send_realtime_cmd, start_realtime_session,
-        stop_realtime_session,
+        handle_connect_effect, handle_save_collapsed_sections, handle_save_command_history,
+        handle_save_notifications, handle_save_theme, handle_set_mouse_capture,
+        handle_switch_workspace, save_workspace_preference, send_realtime_cmd,
+        start_realtime_session, stop_realtime_session,
     },
     thread_tasks::{spawn_load_thread, spawn_mark_thread_read, spawn_send_thread_reply},
     transfer_tasks::{
@@ -159,8 +158,8 @@ fn dispatch_preference_or_notify_effect(
             body,
             desktop,
             bell,
-        } => handle_notify(ctx, &title, &body, desktop, bell),
-        SessionEffect::SetWindowTitle(title) => handle_set_window_title(&title),
+        } => dispatch_notification(ctx.notify_caps, &title, &body, desktop, bell),
+        SessionEffect::SetWindowTitle(title) => apply_window_title(&title),
         SessionEffect::ConnectWithToken { .. }
         | SessionEffect::StartRealtime { .. }
         | SessionEffect::StopRealtime

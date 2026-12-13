@@ -93,27 +93,15 @@ impl NotifyCapabilities {
         let in_tmux = is_non_empty(&lookup, "TMUX");
         let over_ssh = is_non_empty(&lookup, "SSH_TTY") || is_non_empty(&lookup, "SSH_CONNECTION");
 
-        if let Some((transport, hint)) = detect_osc_terminal(&lookup) {
-            return Self {
-                transport,
-                hint,
-                in_tmux,
-                over_ssh,
-            };
-        }
-
-        if over_ssh {
-            return Self {
-                transport: NotifyTransport::Osc9,
-                hint: NotifyTerminalHint::Ssh,
-                in_tmux,
-                over_ssh,
-            };
-        }
-
+        let fallback = if over_ssh {
+            (NotifyTransport::Osc9, NotifyTerminalHint::Ssh)
+        } else {
+            (NotifyTransport::NativeOs, NotifyTerminalHint::NativeOs)
+        };
+        let (transport, hint) = detect_osc_terminal(&lookup).unwrap_or(fallback);
         Self {
-            transport: NotifyTransport::NativeOs,
-            hint: NotifyTerminalHint::NativeOs,
+            transport,
+            hint,
             in_tmux,
             over_ssh,
         }
@@ -276,6 +264,31 @@ fn spawn_native_notification(title: &str, body: &str) {
         });
     if let Err(err) = spawn {
         tracing::warn!(error = %err, "failed to spawn native notification thread");
+    }
+}
+
+/// Dispatches a desktop/terminal notification and/or terminal bell based on `desktop` and `bell`.
+pub fn dispatch_notification(
+    caps: NotifyCapabilities,
+    title: &str,
+    body: &str,
+    desktop: bool,
+    bell: bool,
+) {
+    if desktop {
+        send_desktop_notification(caps, title, body);
+    }
+    if bell {
+        ring_bell();
+    }
+}
+
+/// Applies `title` via `OSC 0`, or resets the window title when `title` is empty.
+pub fn apply_window_title(title: &str) {
+    if title.is_empty() {
+        reset_window_title();
+    } else {
+        set_window_title(title);
     }
 }
 

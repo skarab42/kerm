@@ -501,7 +501,7 @@ fn notify_settings_modal_handles_mouse() {
 
     let (mut state, _, _, _, _) = setup_notify_state(NotifyMode::All);
     state.open_overlay(Overlay::NotifySettings(NotifySettingsState::open(
-        state.notifications.mode,
+        state.notifications.mode.as_index(),
     )));
     let backend = TestBackend::new(100, 30);
     let mut terminal =

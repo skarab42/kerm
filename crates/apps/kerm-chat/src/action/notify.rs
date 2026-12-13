@@ -2,13 +2,13 @@
 
 use std::time::{Duration, Instant};
 
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::KeyEvent;
 use kerm_chat_api::models::{
     channel::{ChannelMember, ChannelType},
     post::Post,
     user::PresenceState,
 };
-use kerm_tui::{sanitize_terminal_text, wrap_index};
+use kerm_tui::{NotifySettingsOutcome, sanitize_terminal_text};
 use rust_i18n::t;
 
 use super::{Effect, SessionEffect};
@@ -112,7 +112,7 @@ pub(crate) fn maybe_notify_incoming_post(
 pub(super) fn cmd_notify(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> {
     let Some(raw) = arg else {
         state.open_overlay(Overlay::NotifySettings(NotifySettingsState::open(
-            state.notifications.mode,
+            state.notifications.mode.as_index(),
         )));
         return Vec::new();
     };
@@ -142,52 +142,45 @@ pub(super) fn cmd_notify(state: &mut AppState, arg: Option<&str>) -> Vec<Effect>
 
 /// Handles keyboard input while [`Overlay::NotifySettings`] is open.
 pub(super) fn handle_notify_settings_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    match key.code {
-        KeyCode::Esc | KeyCode::Char('q') => {
+    let Overlay::NotifySettings(modal) = &mut state.overlay else {
+        return Vec::new();
+    };
+    match kerm_tui::handle_notify_settings_key(modal, key) {
+        NotifySettingsOutcome::Close => {
             state.dismiss_overlay();
             Vec::new()
         }
-        KeyCode::Up | KeyCode::Char('k') => {
-            move_notify_settings(state, -1);
-            Vec::new()
-        }
-        KeyCode::Down | KeyCode::Char('j') => {
-            move_notify_settings(state, 1);
-            Vec::new()
-        }
-        KeyCode::Char(' ') | KeyCode::Enter => {
-            let Overlay::NotifySettings(modal) = state.overlay else {
-                return Vec::new();
-            };
-            activate_notify_settings_item(state, modal.selected)
-        }
-        KeyCode::Char('t' | 'T') => {
+        NotifySettingsOutcome::Activate(idx) => activate_notify_settings_item(state, idx),
+        NotifySettingsOutcome::Test => {
             state.set_info(t!("notify.test_sent").into_owned());
             vec![build_test_notification_effect(state)]
         }
-        _ => Vec::new(),
+        NotifySettingsOutcome::Move | NotifySettingsOutcome::Ignored => Vec::new(),
     }
 }
 
 /// Moves the selection highlight inside [`Overlay::NotifySettings`].
 pub(super) fn move_notify_settings(state: &mut AppState, delta: isize) {
     if let Overlay::NotifySettings(modal) = &mut state.overlay {
-        modal.selected = wrap_index(modal.selected, delta, NotifySettingsState::ITEM_COUNT)
-            .unwrap_or(modal.selected);
+        modal.move_by(delta);
     }
 }
 
 /// Applies the radio selection or checkbox toggle at `idx` and persists immediately.
 pub(super) fn activate_notify_settings_item(state: &mut AppState, idx: usize) -> Vec<Effect> {
-    match idx {
-        0 => state.notifications.mode = NotifyMode::Off,
-        1 => state.notifications.mode = NotifyMode::Mentions,
-        2 => state.notifications.mode = NotifyMode::All,
-        3 => state.notifications.desktop = !state.notifications.desktop,
-        4 => state.notifications.bell = !state.notifications.bell,
-        5 => state.notifications.title_badge = !state.notifications.title_badge,
-        6 => state.notifications.preview = !state.notifications.preview,
-        _ => return Vec::new(),
+    let cfg = &mut state.notifications;
+    if !kerm_tui::apply_notify_settings_item(
+        idx,
+        [NotifyMode::Off, NotifyMode::Mentions, NotifyMode::All],
+        &mut cfg.mode,
+        [
+            &mut cfg.desktop,
+            &mut cfg.bell,
+            &mut cfg.title_badge,
+            &mut cfg.preview,
+        ],
+    ) {
+        return Vec::new();
     }
     let mut effects = vec![Effect::Session(SessionEffect::SaveNotifications(
         state.notifications,

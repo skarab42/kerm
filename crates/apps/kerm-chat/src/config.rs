@@ -15,14 +15,15 @@ const SERVICE_ID: &str = "chat";
 /// Notification trigger level persisted under `[chat.notifications]` in `config.toml`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[repr(u8)]
 pub(crate) enum NotifyMode {
     /// Never emit desktop/terminal notifications or bell alerts.
     #[default]
-    Off,
+    Off = 0,
     /// Notify on DMs, group messages, and direct/channel mentions (`@user`, `@all`, `@here`, `@channel`).
-    Mentions,
+    Mentions = 1,
     /// Notify on every incoming message in non-muted channels.
-    All,
+    All = 2,
 }
 
 impl NotifyMode {
@@ -32,6 +33,12 @@ impl NotifyMode {
     )]
     const fn is_default(&self) -> bool {
         matches!(self, Self::Off)
+    }
+
+    /// Returns the 0-based radio index (`0..=2`) for the `/notify` modal.
+    #[must_use]
+    pub(crate) const fn as_index(self) -> usize {
+        self as usize
     }
 
     /// Parses a CLI/slash-command argument (`off`, `mentions`, `all`) case-insensitively.
