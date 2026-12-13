@@ -276,21 +276,18 @@ impl AppState {
         self.sync_composer_focus();
     }
 
-    /// Applies a loaded thread `PostList` if it matches the currently open thread and request ID.
-    pub(crate) fn apply_thread_posts(&mut self, page: LoadedThreadPage) {
-        if !self
-            .thread
-            .as_deref()
-            .is_some_and(|t| t.matches_page(&page))
-        {
-            return;
-        }
-        self.insert_users(page.users);
+    /// Applies a loaded thread `PostList` if it matches the open thread and request ID.
+    pub(crate) fn apply_thread_posts(&mut self, page: LoadedThreadPage) -> bool {
         let Some(thread) = self.thread.as_deref_mut() else {
-            return;
+            return false;
         };
+        if !thread.matches_page(&page) {
+            return false;
+        }
         thread.apply_page(page.posts, page.is_older_page);
+        self.insert_users(page.users);
         self.sync_open_thread_reply_count();
+        true
     }
 
     /// Inserts or updates a post in the open thread (reply or root) and syncs the root reply count.

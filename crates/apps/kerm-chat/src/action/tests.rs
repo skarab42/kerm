@@ -6232,3 +6232,160 @@ fn realtime_edit_outside_detached_window_does_not_inject_post()
     assert_eq!(state.stream.scroll_from_bottom.get(), 5);
     Ok(())
 }
+
+struct UnreadThreadFixture {
+    state: AppState,
+    channel_id: Uuid,
+    root: kerm_chat_api::models::post::Post,
+    reply: kerm_chat_api::models::post::Post,
+}
+
+fn seed_unread_thread_fixture(
+    root_num: u128,
+    reply_num: u128,
+) -> Result<UnreadThreadFixture, Box<dyn std::error::Error>> {
+    let (mut state, channel_id, ..) = seeded_chat_state()?;
+    let root = make_thread_post(root_num, channel_id, None, "unread root", 1_000)?;
+    let reply = make_thread_post(reply_num, channel_id, Some(root.id), "first reply", 2_000)?;
+    state.stream.posts = vec![root.clone()];
+    state.unread_threads = vec![serde_json::from_value(serde_json::json!({
+        "id": root.id, "reply_count": 1, "last_reply_at": 2_000, "last_viewed_at": 1_000,
+        "unread_replies": 1, "unread_mentions": 0,
+        "post": { "id": root.id, "channel_id": channel_id, "user_id": root.user_id, "message": "unread root", "create_at": 1_000 }
+    }))?];
+    state.rebuild_sidebar();
+    Ok(UnreadThreadFixture {
+        state,
+        channel_id,
+        root,
+        reply,
+    })
+}
+
+fn open_thread_and_capture_req(state: &mut AppState, root_id: Uuid) -> Result<u64, &'static str> {
+    state.focus = FocusPane::Messages;
+    state.stream.selected_post_id = Some(root_id);
+    let fx = reduce(
+        state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    fx.iter()
+        .find_map(|e| match e {
+            Effect::Query(QueryEffect::LoadPostThread(p)) if p.root_post_id == root_id => {
+                Some(p.request_id)
+            }
+            _ => None,
+        })
+        .ok_or("expected LoadPostThread")
+}
+
+fn unread_thread_page(
+    channel_id: Uuid,
+    root: &kerm_chat_api::models::post::Post,
+    reply: &kerm_chat_api::models::post::Post,
+    request_id: u64,
+) -> crate::state::LoadedThreadPage {
+    crate::state::LoadedThreadPage {
+        channel_id,
+        root_post_id: root.id,
+        request_id,
+        is_older_page: false,
+        posts: kerm_chat_api::models::post::PostList {
+            order: vec![reply.id, root.id],
+            posts: std::collections::BTreeMap::from([
+                (root.id, root.clone()),
+                (reply.id, reply.clone()),
+            ]),
+            next_post_id: None,
+            prev_post_id: None,
+            has_next: false,
+            has_limitation: false,
+        },
+        users: Vec::new(),
+    }
+}
+
+#[test]
+fn late_initial_thread_load_after_close_keeps_thread_unread()
+-> Result<(), Box<dyn std::error::Error>> {
+    let UnreadThreadFixture {
+        mut state,
+        channel_id,
+        root,
+        reply,
+    } = seed_unread_thread_fixture(961, 962)?;
+    let req_id = open_thread_and_capture_req(&mut state, root.id)?;
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+    );
+    assert!(state.thread.is_none());
+
+    let page = unread_thread_page(channel_id, &root, &reply, req_id);
+    let load_fx = reduce(
+        &mut state,
+        Action::Thread(ThreadAction::Loaded(Box::new(page))),
+    );
+
+    assert!(
+        state.unread_threads.iter().any(|t| t.id == root.id),
+        "closing a thread before its first load arrives must keep the unread entry"
+    );
+    assert!(
+        state
+            .sidebar_rows
+            .iter()
+            .any(|r| matches!(r, crate::state::SidebarRow::Thread(t) if t.id == root.id)),
+        "closing a thread before its first load arrives must keep the sidebar THREADS entry"
+    );
+    assert!(
+        !load_fx
+            .iter()
+            .any(|fx| matches!(fx, Effect::Post(PostEffect::MarkThreadRead(_)))),
+        "late thread load after close must not emit MarkThreadRead"
+    );
+    Ok(())
+}
+
+#[test]
+fn stale_thread_load_request_id_keeps_reopened_thread_unread_until_active_response()
+-> Result<(), Box<dyn std::error::Error>> {
+    let UnreadThreadFixture {
+        mut state,
+        channel_id,
+        root,
+        reply,
+    } = seed_unread_thread_fixture(963, 964)?;
+    let req1 = open_thread_and_capture_req(&mut state, root.id)?;
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+    );
+    let req2 = open_thread_and_capture_req(&mut state, root.id)?;
+    assert_ne!(req1, req2);
+
+    let stale_page = unread_thread_page(channel_id, &root, &reply, req1);
+    let stale_fx = reduce(
+        &mut state,
+        Action::Thread(ThreadAction::Loaded(Box::new(stale_page))),
+    );
+    assert!(state.unread_threads.iter().any(|t| t.id == root.id));
+    assert!(
+        !stale_fx
+            .iter()
+            .any(|fx| matches!(fx, Effect::Post(PostEffect::MarkThreadRead(_))))
+    );
+
+    let active_page = unread_thread_page(channel_id, &root, &reply, req2);
+    let active_fx = reduce(
+        &mut state,
+        Action::Thread(ThreadAction::Loaded(Box::new(active_page))),
+    );
+    assert!(!state.unread_threads.iter().any(|t| t.id == root.id));
+    assert!(matches!(
+        active_fx.as_slice(),
+        [Effect::Post(PostEffect::MarkThreadRead(p))]
+            if p.thread_id == root.id && p.timestamp_ms == 2_000
+    ));
+    Ok(())
+}
