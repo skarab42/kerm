@@ -1,9 +1,11 @@
 //! Centered modal overlays for `/help`, `/theme` (`kerm-tui`), `/audio`, and `/camera`.
 
 use kerm_tui::{
-    HelpModalLabels, HelpSection, Theme, ThemePickerLabels, ThemePickerState, build_help_bar_line,
-    list_window, modal_footer_esc_rect, render_help_modal, render_horizontal_divider,
-    render_modal_frame, render_theme_picker_modal, sanitize_terminal_text, truncate_to_width,
+    HelpModalLabels, HelpSection, NotifySettingsLabels, NotifySettingsValues, Theme,
+    ThemePickerLabels, ThemePickerState, build_help_bar_line, list_window, modal_footer_esc_rect,
+    render_help_modal, render_horizontal_divider, render_modal_frame,
+    render_notify_settings_modal_with, render_theme_picker_modal, sanitize_terminal_text,
+    truncate_to_width,
 };
 use ratatui::{
     Frame,
@@ -16,6 +18,23 @@ use rust_i18n::t;
 
 use crate::state::{AppState, AudioPickerSection, AudioPickerState, CameraPickerState, Overlay};
 
+const MEET_NOTIFY_KEYS: NotifySettingsLabels<'static> = NotifySettingsLabels {
+    title: "notify.title",
+    section_mode: "notify.section_mode",
+    modes: ["notify.mode_off", "notify.mode_chat", "notify.mode_all"],
+    section_options: "notify.section_options",
+    options: [
+        "notify.opt_desktop",
+        "notify.opt_bell",
+        "notify.opt_title_badge",
+        "notify.opt_preview",
+    ],
+    backend_line: "notify.backend",
+    hint_toggle: "notify.action_toggle",
+    hint_test: "notify.action_test",
+    hint_close: "help.close",
+};
+
 /// Renders active centered modal overlays above `area`.
 pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     match &state.overlay {
@@ -24,6 +43,29 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         Overlay::ThemePicker(picker) => render_theme_picker(frame, area, state, *picker),
         Overlay::AudioPicker(picker) => render_audio_picker(frame, area, state, picker),
         Overlay::CameraPicker(picker) => render_camera_picker(frame, area, state, picker),
+        Overlay::NotifySettings(modal) => {
+            let cfg = state.notifications;
+            let values = NotifySettingsValues {
+                selected_mode: cfg.mode.as_index(),
+                options: [cfg.desktop, cfg.bell, cfg.title_badge, cfg.preview],
+            };
+            let layout = render_notify_settings_modal_with(
+                frame,
+                area,
+                (*modal, values, state.notify_caps),
+                (
+                    &MEET_NOTIFY_KEYS,
+                    ("notify.backend_native", "notify.backend_ssh"),
+                    |k| t!(k).into_owned(),
+                ),
+                &state.theme,
+            );
+            let mut regions = state.layout.get();
+            regions.overlay_modal = layout.modal;
+            regions.notify_list = layout.list;
+            regions.modal_cancel_btn = layout.cancel_btn.unwrap_or_default();
+            state.layout.set(regions);
+        }
     }
 }
 

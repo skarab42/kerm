@@ -4,6 +4,9 @@ mod composer;
 mod events;
 mod lobby;
 mod mouse;
+mod notify;
+#[cfg(test)]
+mod notify_tests;
 mod overlays;
 #[cfg(test)]
 mod tests;
@@ -17,7 +20,11 @@ use kerm_meet_rt::{DisplayName, MeetCommand, MeetEvent, RoomName};
 use kerm_tui::{CompletionVisibility, ComposerContext, ComposerStyle, ThemePreset};
 use rust_i18n::t;
 
-use crate::state::{AppState, AudioPickerState, CameraPickerState, Overlay, RoomFocus, Screen};
+pub(crate) use self::notify::sync_window_title;
+use crate::{
+    config::MeetNotificationConfig,
+    state::{AppState, AudioPickerState, CameraPickerState, Overlay, RoomFocus, Screen},
+};
 
 /// Inbound TEA action processed synchronously by [`reduce`].
 #[derive(Debug)]
@@ -28,6 +35,8 @@ pub(crate) enum Action {
     Mouse(MouseEvent),
     /// Bracketed paste text.
     Paste(String),
+    /// Terminal window focus changed (`FocusGained` = `true`, `FocusLost` = `false`).
+    FocusChanged(bool),
     /// Periodic tick while connecting.
     Tick,
     /// Generation-fenced signaling event emitted by `kerm-meet-rt`.
@@ -85,17 +94,29 @@ pub(crate) enum Effect {
     SaveCameraDevice(Option<String>),
     /// Persist a newly chosen theme preset to shared `config.toml`.
     SaveTheme(ThemePreset),
+    /// Persist `[meet.notifications]` settings to `config.toml`.
+    SaveNotifications(MeetNotificationConfig),
+    /// Emit a desktop/terminal notification and/or terminal bell.
+    Notify {
+        title: String,
+        body: String,
+        desktop: bool,
+        bell: bool,
+    },
+    /// Update the terminal window/tab title (`OSC 0`); empty string resets it.
+    SetWindowTitle(String),
 }
 
 /// Pure TEA reducer: updates `state` and returns declarative [`Effect`]s.
 pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
     match action {
-        Action::Key(key) => handle_key(state, key),
-        Action::Mouse(ev) => mouse::handle_mouse(state, ev),
-        Action::Paste(text) => {
-            handle_paste(state, &text);
+        Action::Key(key) => notify::with_focus_recovery(state, |s| handle_key(s, key)),
+        Action::Mouse(ev) => notify::with_focus_recovery(state, |s| mouse::handle_mouse(s, ev)),
+        Action::Paste(text) => notify::with_focus_recovery(state, |s| {
+            handle_paste(s, &text);
             Vec::new()
-        }
+        }),
+        Action::FocusChanged(focused) => notify::handle_focus_changed(state, focused),
         Action::Tick => {
             state.spinner_frame = state.spinner_frame.wrapping_add(1);
             Vec::new()
@@ -136,6 +157,15 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             lobby::try_join_room(state)
         }
     }
+}
+
+pub(super) fn leave_room(state: &mut AppState) -> Vec<Effect> {
+    state.reset_room();
+    let mut effects = vec![Effect::DisconnectSession];
+    if let Some(title_effect) = sync_window_title(state) {
+        effects.push(title_effect);
+    }
+    effects
 }
 
 fn try_open_room_overlay(
@@ -236,10 +266,7 @@ fn handle_room_controls_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> 
         KeyCode::Char('c') => vec![Effect::LoadCameraDevices {
             generation: state.session_generation,
         }],
-        KeyCode::Char('l') => {
-            state.reset_room();
-            vec![Effect::DisconnectSession]
-        }
+        KeyCode::Char('l') => leave_room(state),
         KeyCode::Char('?') => {
             state.overlay = Overlay::Help { scroll: 0 };
             state.sync_composer_focus();
@@ -258,7 +285,7 @@ fn handle_room_controls_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> 
             Vec::new()
         }
         KeyCode::Esc => {
-            state.banner = None;
+            state.clear_banner();
             Vec::new()
         }
         _ => Vec::new(),
@@ -269,11 +296,11 @@ fn toggle_local_mic(state: &mut AppState) -> Vec<Effect> {
     if state.local_media.audio_muted {
         match state.audio_status {
             Some(AudioDeviceStatus::ListenOnly { .. }) => {
-                state.banner = Some(t!("error.no_mic").into_owned());
+                state.set_error_banner(t!("error.no_mic").into_owned());
                 return Vec::new();
             }
             Some(AudioDeviceStatus::Unavailable { .. }) => {
-                state.banner = Some(t!("error.audio_lost").into_owned());
+                state.set_error_banner(t!("error.audio_lost").into_owned());
                 return Vec::new();
             }
             Some(AudioDeviceStatus::Ready { .. }) | None => {}

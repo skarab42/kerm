@@ -75,16 +75,18 @@ fn render_card(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     render_input_box(frame, chunks[4], LobbyField::Room, state);
     render_input_box(frame, chunks[5], LobbyField::Nick, state);
     render_recent_rooms(frame, chunks[7], state);
-    if let Some(err) = &state.banner {
-        let safe = sanitize_terminal_text(err);
+    if let Some(banner) = &state.banner {
+        let safe = sanitize_terminal_text(banner);
+        let (glyph, color) = match state.banner_kind {
+            kerm_tui::BannerKind::Info => ("• ", theme.accent_secondary),
+            kerm_tui::BannerKind::Error => ("! ", theme.error),
+        };
         let line = Line::from(vec![
             Span::styled(
-                "! ",
-                Style::default()
-                    .fg(theme.error)
-                    .add_modifier(Modifier::BOLD),
+                glyph,
+                Style::default().fg(color).add_modifier(Modifier::BOLD),
             ),
-            Span::styled(safe, Style::default().fg(theme.error)),
+            Span::styled(safe, Style::default().fg(color)),
         ]);
         frame.render_widget(Paragraph::new(line), chunks[9]);
     }

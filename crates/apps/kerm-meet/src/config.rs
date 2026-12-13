@@ -8,6 +8,123 @@ use serde::{Deserialize, Serialize};
 const SERVICE_ID: &str = "meet";
 const MAX_RECENT_ROOMS: usize = 8;
 
+/// Notification trigger level persisted under `[meet.notifications]` in `config.toml`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+#[repr(u8)]
+pub(crate) enum MeetNotifyMode {
+    /// Never emit desktop/terminal notifications or bell alerts.
+    #[default]
+    Off = 0,
+    /// Notify on incoming room chat messages while the terminal is unfocused.
+    Chat = 1,
+    /// Notify on incoming room chat messages and participant joins while unfocused.
+    All = 2,
+}
+
+impl MeetNotifyMode {
+    const ALL: [Self; 3] = [Self::Off, Self::Chat, Self::All];
+    const NAMES: [&str; 3] = ["off", "chat", "all"];
+
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde skip_serializing_if requires &T signature"
+    )]
+    const fn is_default(&self) -> bool {
+        matches!(self, Self::Off)
+    }
+
+    /// Returns the canonical lowercase config/CLI string for this mode.
+    #[must_use]
+    pub(crate) const fn as_str(self) -> &'static str {
+        Self::NAMES[self as usize]
+    }
+
+    /// Returns the 0-based radio index (`0..=2`) for the `/notify` settings modal.
+    #[must_use]
+    pub(crate) const fn as_index(self) -> usize {
+        self as usize
+    }
+
+    /// Parses a `/notify` argument (`off`, `chat`, `all`) case-insensitively.
+    #[must_use]
+    pub(crate) fn parse_arg(raw: &str) -> Option<Self> {
+        let trimmed = raw.trim();
+        Self::ALL
+            .into_iter()
+            .find(|mode| mode.as_str().eq_ignore_ascii_case(trimmed))
+    }
+}
+
+/// Persistent notification preferences stored under `[meet.notifications]` in `config.toml`.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "TOML notification preference flags persisted in config.toml"
+)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct MeetNotificationConfig {
+    /// Trigger level (`off` by default).
+    #[serde(default, skip_serializing_if = "MeetNotifyMode::is_default")]
+    pub(crate) mode: MeetNotifyMode,
+    /// Emit desktop or terminal OSC notifications when `mode != Off` (default `true`).
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub(crate) desktop: bool,
+    /// Ring the terminal bell (`\x07`) when `mode != Off` (default `false`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub(crate) bell: bool,
+    /// Show dynamic `OSC 0` room & unread badge in the terminal tab title (default `true`).
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub(crate) title_badge: bool,
+    /// Include sender/nick snippet in desktop/terminal alerts (default `true`).
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub(crate) preview: bool,
+}
+
+impl Default for MeetNotificationConfig {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+impl MeetNotificationConfig {
+    /// Default opt-in notification preferences (`mode = Off`, `title_badge = true`).
+    pub(crate) const DEFAULT: Self = Self {
+        mode: MeetNotifyMode::Off,
+        desktop: true,
+        bell: false,
+        title_badge: true,
+        preview: true,
+    };
+
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde skip_serializing_if requires &T signature"
+    )]
+    fn is_default(&self) -> bool {
+        *self == Self::DEFAULT
+    }
+}
+
+const fn default_true() -> bool {
+    true
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if requires &T signature"
+)]
+const fn is_true(value: &bool) -> bool {
+    *value
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if requires &T signature"
+)]
+const fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 /// Persistent user preferences for `kerm-meet` (`[ui]` + `[meet]` sections).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct MeetConfig {
@@ -23,6 +140,8 @@ pub(crate) struct MeetConfig {
     pub(crate) audio_output: Option<String>,
     /// Preferred local webcam device name (`None` = OS default).
     pub(crate) camera_device: Option<String>,
+    /// Notification preferences persisted under `[meet.notifications]`.
+    pub(crate) notifications: MeetNotificationConfig,
 }
 
 impl Default for MeetConfig {
@@ -34,6 +153,7 @@ impl Default for MeetConfig {
             audio_input: None,
             audio_output: None,
             camera_device: None,
+            notifications: MeetNotificationConfig::default(),
         }
     }
 }
@@ -50,6 +170,8 @@ struct MeetSection {
     audio_output: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     camera_device: Option<String>,
+    #[serde(default, skip_serializing_if = "MeetNotificationConfig::is_default")]
+    notifications: MeetNotificationConfig,
 }
 
 /// Manages `<config_dir>/kerm/config.toml` while preserving unrelated service sections (`[chat]`, etc.).
@@ -90,6 +212,7 @@ impl ConfigStore {
             audio_input: meet.audio_input.filter(|s| !s.trim().is_empty()),
             audio_output: meet.audio_output.filter(|s| !s.trim().is_empty()),
             camera_device: meet.camera_device.filter(|s| !s.trim().is_empty()),
+            notifications: meet.notifications,
         }
     }
 
@@ -103,6 +226,7 @@ impl ConfigStore {
             audio_input: config.audio_input.clone(),
             audio_output: config.audio_output.clone(),
             camera_device: config.camera_device.clone(),
+            notifications: config.notifications,
         };
 
         write_toml_section(&mut table, SERVICE_ID, &meet)?;
@@ -145,7 +269,7 @@ mod tests {
     use kerm_core::KermPaths;
     use kerm_tui::{ThemePreset, UiConfigStore, UiPreferences};
 
-    use super::{ConfigStore, MeetConfig};
+    use super::{ConfigStore, MeetConfig, MeetNotificationConfig, MeetNotifyMode};
 
     #[test]
     fn meet_config_roundtrips_and_preserves_chat_section() -> Result<(), Box<dyn std::error::Error>>
@@ -182,6 +306,13 @@ mod tests {
             audio_input: Some("USB Mic".to_owned()),
             audio_output: Some("Studio Headphones".to_owned()),
             camera_device: Some("HD Webcam".to_owned()),
+            notifications: MeetNotificationConfig {
+                mode: MeetNotifyMode::All,
+                desktop: true,
+                bell: true,
+                title_badge: false,
+                preview: false,
+            },
         };
         store.record_recent_room(&mut cfg, "standup-dev")?;
 
@@ -252,6 +383,54 @@ mod tests {
         assert_eq!(reloaded.ui.theme, ThemePreset::Laurent);
         assert_eq!(reloaded.recent_rooms, vec!["standup-dev".to_owned()]);
         assert_eq!(reloaded.audio_input.as_deref(), Some("USB Mic"));
+        Ok(())
+    }
+
+    #[test]
+    fn default_notifications_are_omitted_from_serialized_toml()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = std::env::temp_dir().join(format!(
+            "kerm-meet-cfg-notify-default-test-{}",
+            std::process::id()
+        ));
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir)?;
+        }
+        let paths = KermPaths::from_dir(dir.clone(), false);
+        let store = ConfigStore {
+            paths: paths.clone(),
+        };
+
+        let mut cfg = MeetConfig::default();
+        store.save_service_config(&cfg)?;
+        let raw_default = std::fs::read_to_string(paths.config_path())?;
+        assert!(
+            !raw_default.contains("notifications"),
+            "default notifications must be omitted, got:\n{raw_default}"
+        );
+
+        cfg.notifications = MeetNotificationConfig {
+            mode: MeetNotifyMode::Chat,
+            desktop: true,
+            bell: true,
+            title_badge: true,
+            preview: false,
+        };
+        store.save_service_config(&cfg)?;
+        let raw_custom = std::fs::read_to_string(paths.config_path())?;
+        assert!(raw_custom.contains("[meet.notifications]"));
+        assert!(raw_custom.contains("mode = \"chat\""));
+        assert!(raw_custom.contains("bell = true"));
+        assert!(raw_custom.contains("preview = false"));
+        assert_eq!(store.load_config().notifications, cfg.notifications);
+        assert_eq!(
+            MeetNotifyMode::parse_arg("CHAT"),
+            Some(MeetNotifyMode::Chat)
+        );
+        assert_eq!(MeetNotifyMode::Chat.as_str(), "chat");
+        assert_eq!(MeetNotifyMode::parse_arg("invalid"), None);
+
+        std::fs::remove_dir_all(dir)?;
         Ok(())
     }
 }

@@ -138,6 +138,7 @@ async fn session_effects_use_the_same_occupant_for_join_updates_and_leave()
     let mut ctx = RuntimeContext {
         store: ConfigStore::new(),
         config: MeetConfig::default(),
+        notify_caps: kerm_tui::NotifyCapabilities::detect_from_env(|_| None),
         tx,
         session_generation: 1,
         active_session: Some(handle),

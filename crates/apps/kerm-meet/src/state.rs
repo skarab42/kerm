@@ -9,13 +9,14 @@ mod video;
 use std::{
     cell::{Cell, RefCell},
     collections::{HashMap, VecDeque},
+    time::Instant,
 };
 
 use kerm_meet_media::{AudioDeviceStatus, AudioLevelSnapshot, CameraDeviceStatus, VoiceState};
 use kerm_meet_rt::{ConnectionState, ExtDiscoService, MediaFlags, Participant, RoomMessage};
 use kerm_tui::{
-    CompletionVisibility, ComposerStyle, GraphicsProtocol, InputHistory, SlashCompletion, Theme,
-    ThemePickerState, ThemePreset,
+    BannerKind, CompletionVisibility, ComposerStyle, GraphicsProtocol, InputHistory,
+    NotifyCapabilities, SlashCompletion, Theme, ThemePickerState, ThemePreset,
 };
 use ratatui_textarea::TextArea;
 
@@ -24,6 +25,16 @@ pub(crate) use self::{
     transcript::{ChatTranscriptCache, TranscriptViewRequest},
     video::{SequencedFrame, VideoStageSource},
 };
+use crate::config::MeetNotificationConfig;
+
+/// Notification category used for independent per-kind rate limiting in `kerm-meet`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum MeetNotifyKind {
+    /// Incoming room chat message from a remote participant.
+    Chat,
+    /// New remote participant joined the room.
+    ParticipantJoined,
+}
 
 /// Active top-level screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,13 +118,27 @@ pub(crate) struct AppState {
     pub(crate) preferred_output: Option<String>,
     pub(crate) preferred_camera: Option<String>,
 
-    // Transient error toast & spinner
+    // Notifications & terminal focus tracking
+    pub(crate) notify_caps: NotifyCapabilities,
+    pub(crate) terminal_focused: bool,
+    pub(crate) notifications: MeetNotificationConfig,
+    pub(crate) unread_unfocused_chat: usize,
+    pub(crate) last_window_title: Option<String>,
+    pub(crate) room_joined_at: Option<Instant>,
+    pub(crate) last_notify_at: HashMap<MeetNotifyKind, Instant>,
+
+    // Transient toast banner & spinner
     pub(crate) banner: Option<String>,
+    pub(crate) banner_kind: BannerKind,
     pub(crate) spinner_frame: usize,
 }
 
 impl AppState {
     /// Creates an initial Lobby state seeded from persisted config.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "single struct literal initializing all AppState fields"
+    )]
     #[must_use]
     pub(crate) fn new(preset: ThemePreset, nick: String, recent_rooms: Vec<String>) -> Self {
         let theme = Theme::resolve(preset, Theme::env_no_color());
@@ -163,7 +188,15 @@ impl AppState {
             preferred_input: None,
             preferred_output: None,
             preferred_camera: None,
+            notify_caps: NotifyCapabilities::detect_from_env(|_| None),
+            terminal_focused: true,
+            notifications: MeetNotificationConfig::default(),
+            unread_unfocused_chat: 0,
+            last_window_title: None,
+            room_joined_at: None,
+            last_notify_at: HashMap::new(),
             banner: None,
+            banner_kind: BannerKind::Error,
             spinner_frame: 0,
         }
     }
@@ -244,55 +277,6 @@ impl AppState {
         crate::command::complete_slash(&input)
     }
 
-    /// Inserts or updates a participant, keeping self first and others sorted by nick.
-    pub(crate) fn upsert_participant(&mut self, participant: Participant) {
-        if let Some(existing) = self
-            .participants
-            .iter_mut()
-            .find(|p| p.endpoint_id == participant.endpoint_id)
-        {
-            *existing = participant;
-        } else {
-            self.participants.push(participant);
-        }
-        self.participants.sort_by(|a, b| {
-            b.is_self
-                .cmp(&a.is_self)
-                .then_with(|| a.nick.to_lowercase().cmp(&b.nick.to_lowercase()))
-        });
-    }
-
-    /// Removes a departed participant by endpoint ID and clamps sidebar scroll.
-    pub(crate) fn remove_participant(&mut self, endpoint_id: &str) {
-        self.participants.retain(|p| p.endpoint_id != endpoint_id);
-        let visible = usize::from(self.layout.get().participants_list.height);
-        let max_scroll = if visible > 0 {
-            self.participants.len().saturating_sub(visible)
-        } else {
-            self.participants.len().saturating_sub(1)
-        };
-        self.participants_scroll = self.participants_scroll.min(max_scroll);
-    }
-
-    /// Scrolls the participant sidebar upward by `lines`, clamped to the recorded max scroll.
-    pub(crate) fn scroll_participants_up(&mut self, lines: usize) {
-        let max_scroll = self.layout.get().participants_max_scroll;
-        self.participants_scroll = self
-            .participants_scroll
-            .min(max_scroll)
-            .saturating_sub(lines);
-    }
-
-    /// Scrolls the participant sidebar downward by `lines`, clamped to the recorded max scroll.
-    pub(crate) fn scroll_participants_down(&mut self, lines: usize) {
-        let max_scroll = self.layout.get().participants_max_scroll;
-        self.participants_scroll = self
-            .participants_scroll
-            .min(max_scroll)
-            .saturating_add(lines)
-            .min(max_scroll);
-    }
-
     /// Returns `true` when `sid` matches the currently active Jingle session.
     #[must_use]
     pub(crate) fn is_active_jingle_sid(&self, sid: &str) -> bool {
@@ -322,7 +306,28 @@ impl AppState {
         self.audio_status = None;
         self.video_enabled = true;
         self.pinned_video_source = None;
+        self.room_joined_at = None;
+        self.unread_unfocused_chat = 0;
+        self.last_notify_at.clear();
         self.clear_voice_media_state();
+    }
+
+    /// Sets an informational toast banner (`•`).
+    pub(crate) fn set_info_banner(&mut self, message: String) {
+        self.banner = Some(message);
+        self.banner_kind = BannerKind::Info;
+    }
+
+    /// Sets an error toast banner (`!`).
+    pub(crate) fn set_error_banner(&mut self, message: String) {
+        self.banner = Some(message);
+        self.banner_kind = BannerKind::Error;
+    }
+
+    /// Clears any active toast banner and resets its severity to [`BannerKind::Error`].
+    pub(crate) fn clear_banner(&mut self) {
+        self.banner = None;
+        self.banner_kind = BannerKind::Error;
     }
 
     /// Resets room-scoped state and transitions into `room`, returning the new session generation.
@@ -330,7 +335,7 @@ impl AppState {
         self.reset_room();
         self.screen = Screen::Room;
         self.active_room = Some(room);
-        self.banner = None;
+        self.clear_banner();
         self.session_generation
     }
 }

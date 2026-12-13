@@ -9,13 +9,13 @@ use crate::state::{AppState, LobbyField};
 
 pub(super) fn handle_lobby_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     if key.code == KeyCode::Esc {
-        state.banner = None;
+        state.clear_banner();
         return Vec::new();
     }
     if key.code == KeyCode::Char('n') && key.modifiers.contains(KeyModifiers::CONTROL) {
         state.room_input = format!("kerm-{}", EndpointId::generate().as_str());
         state.lobby_field = LobbyField::Room;
-        state.banner = None;
+        state.clear_banner();
         return Vec::new();
     }
     handle_lobby_navigation(state, key)
@@ -59,11 +59,11 @@ fn handle_lobby_navigation(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
 
 pub(super) fn try_join_room(state: &mut AppState) -> Vec<Effect> {
     let Ok(room) = extract_room_from_input(&state.room_input) else {
-        state.banner = Some(t!("error.invalid_room").into_owned());
+        state.set_error_banner(t!("error.invalid_room").into_owned());
         return Vec::new();
     };
     let Ok(nick) = DisplayName::parse(&state.nick_input) else {
-        state.banner = Some(t!("error.invalid_nick").into_owned());
+        state.set_error_banner(t!("error.invalid_nick").into_owned());
         return Vec::new();
     };
 

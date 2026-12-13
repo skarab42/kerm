@@ -1773,7 +1773,13 @@ fn failed_and_aborted_joins_do_not_record_recent_rooms() {
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::Char('l'), KeyModifiers::NONE)),
     );
-    assert_eq!(leave_fx, vec![Effect::DisconnectSession]);
+    assert_eq!(
+        leave_fx,
+        vec![
+            Effect::DisconnectSession,
+            Effect::SetWindowTitle("kerm-meet".to_owned()),
+        ]
+    );
     assert_eq!(
         reduce(
             &mut state,
@@ -1812,10 +1818,13 @@ fn joined_room_updates_recent_rooms_and_emits_record_recent_room() {
     assert_eq!(state.active_room.as_deref(), Some("standup-dev"));
     assert_eq!(
         joined_fx,
-        vec![Effect::RecordRecentRoom {
-            room: "standup-dev".to_owned(),
-            nick: "Alice".to_owned(),
-        }]
+        vec![
+            Effect::RecordRecentRoom {
+                room: "standup-dev".to_owned(),
+                nick: "Alice".to_owned(),
+            },
+            Effect::SetWindowTitle("kerm-meet · standup-dev".to_owned()),
+        ]
     );
 }
 

@@ -7,7 +7,7 @@ use kerm_tui::{
     handle_list_picker_key, wrap_index,
 };
 
-use super::Effect;
+use super::{Effect, notify};
 use crate::state::{AppState, AudioPickerSection, AudioPickerState, CameraPickerState, Overlay};
 
 pub(super) fn handle_overlay_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
@@ -33,6 +33,7 @@ pub(super) fn handle_overlay_key(state: &mut AppState, key: KeyEvent) -> Vec<Eff
         },
         Overlay::AudioPicker(picker) => handle_audio_picker_key(state, picker, key),
         Overlay::CameraPicker(picker) => handle_camera_picker_key(state, picker, key),
+        Overlay::NotifySettings(modal) => notify::handle_notify_settings_key(state, modal, key),
     };
     state.sync_composer_focus();
     effects

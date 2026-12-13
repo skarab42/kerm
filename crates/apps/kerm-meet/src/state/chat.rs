@@ -1,6 +1,6 @@
 //! Room chat message retention and scroll-offset helpers on [`AppState`].
 
-use kerm_meet_rt::RoomMessage;
+use kerm_meet_rt::{Participant, RoomMessage};
 
 use super::{AppState, transcript::MAX_CHAT_MESSAGES};
 
@@ -72,5 +72,54 @@ impl AppState {
         if self.chat_scroll_offset == 0 {
             self.unread_below = 0;
         }
+    }
+
+    /// Inserts or updates a participant, keeping self first and others sorted by nick.
+    pub(crate) fn upsert_participant(&mut self, participant: Participant) {
+        if let Some(existing) = self
+            .participants
+            .iter_mut()
+            .find(|p| p.endpoint_id == participant.endpoint_id)
+        {
+            *existing = participant;
+        } else {
+            self.participants.push(participant);
+        }
+        self.participants.sort_by(|a, b| {
+            b.is_self
+                .cmp(&a.is_self)
+                .then_with(|| a.nick.to_lowercase().cmp(&b.nick.to_lowercase()))
+        });
+    }
+
+    /// Removes a departed participant by endpoint ID and clamps sidebar scroll.
+    pub(crate) fn remove_participant(&mut self, endpoint_id: &str) {
+        self.participants.retain(|p| p.endpoint_id != endpoint_id);
+        let visible = usize::from(self.layout.get().participants_list.height);
+        let max_scroll = if visible > 0 {
+            self.participants.len().saturating_sub(visible)
+        } else {
+            self.participants.len().saturating_sub(1)
+        };
+        self.participants_scroll = self.participants_scroll.min(max_scroll);
+    }
+
+    /// Scrolls the participant sidebar upward by `lines`, clamped to the recorded max scroll.
+    pub(crate) fn scroll_participants_up(&mut self, lines: usize) {
+        let max_scroll = self.layout.get().participants_max_scroll;
+        self.participants_scroll = self
+            .participants_scroll
+            .min(max_scroll)
+            .saturating_sub(lines);
+    }
+
+    /// Scrolls the participant sidebar downward by `lines`, clamped to the recorded max scroll.
+    pub(crate) fn scroll_participants_down(&mut self, lines: usize) {
+        let max_scroll = self.layout.get().participants_max_scroll;
+        self.participants_scroll = self
+            .participants_scroll
+            .min(max_scroll)
+            .saturating_add(lines)
+            .min(max_scroll);
     }
 }

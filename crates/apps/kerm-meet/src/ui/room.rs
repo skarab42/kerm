@@ -2,9 +2,9 @@
 
 use kerm_meet_media::{AudioDeviceStatus, VoiceState};
 use kerm_tui::{
-    BannerKind, CompletionVisibility, SlashCompletion, composer_height, render_app_shell,
-    render_banner_toast, render_completion_slot, render_ghost_text, render_horizontal_divider,
-    render_open_composer, sanitize_terminal_text, truncate_to_width,
+    CompletionVisibility, SlashCompletion, composer_height, render_app_shell, render_banner_toast,
+    render_completion_slot, render_ghost_text, render_horizontal_divider, render_open_composer,
+    sanitize_terminal_text, truncate_to_width,
 };
 use ratatui::{
     Frame,
@@ -245,7 +245,7 @@ fn render_transient_overlays(
         render_banner_toast(
             frame,
             (stream_area, slot_area, overlay_bottom),
-            BannerKind::Error,
+            state.banner_kind,
             (banner, &dismiss),
             &state.theme,
         );
