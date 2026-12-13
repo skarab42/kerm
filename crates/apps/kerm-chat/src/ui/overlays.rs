@@ -1,6 +1,9 @@
 //! Centered modal overlays and shared filterable modal shell.
 
-use kerm_tui::{CommonGlobalAction, HelpModalLabels, HelpSection, Theme, render_modal_frame};
+use kerm_tui::{
+    CommonGlobalAction, HelpModalLabels, HelpSection, Theme, UpdateOverlayRef, render_modal_frame,
+    render_update_overlay_with,
+};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -128,7 +131,38 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         Overlay::DmPicker(picker) => {
             super::dm_picker::render(frame, area, state, picker);
         }
+        Overlay::Update(m) => render_update_or_whats_new(
+            frame,
+            area,
+            state,
+            UpdateOverlayRef::Update(m, state.spinner_frame),
+        ),
+        Overlay::WhatsNew(m) => {
+            render_update_or_whats_new(frame, area, state, UpdateOverlayRef::WhatsNew(m));
+        }
     }
+}
+
+fn render_update_or_whats_new(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &AppState,
+    overlay: UpdateOverlayRef<'_>,
+) {
+    let layout = render_update_overlay_with(
+        frame,
+        area,
+        overlay,
+        ("kerm-chat", "help.scroll", "help_modal.close", |k| {
+            t!(k).into_owned()
+        }),
+        (&state.theme, &state.keymap.common),
+    );
+    let mut regions = state.layout.get();
+    regions.overlay_modal = layout.modal;
+    regions.overlay_max_scroll = layout.max_scroll;
+    regions.modal_cancel_btn = layout.cancel_btn.unwrap_or_default();
+    state.layout.set(regions);
 }
 
 fn render_help_modal(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
@@ -226,13 +260,21 @@ fn join_slash(parts: &[Option<String>]) -> Option<String> {
 fn help_command_rows() -> Vec<(String, String)> {
     COMMAND_SPECS
         .iter()
-        .filter(|spec| !matches!(spec.name, "unmute" | "saved" | "notify" | "keymap"))
+        .filter(|spec| {
+            !matches!(
+                spec.name,
+                "unmute" | "saved" | "notify" | "keymap" | "update"
+            )
+        })
         .map(|spec| {
             let (usage, desc) = match spec.name {
                 "mute" => ("/mute | /unmute", t!(spec.description_key)),
                 "search" => ("/search | /saved", t!(spec.description_key)),
                 "theme" => ("/theme | /keymap", t!("help_modal.cmd_theme_keymap")),
-                "mouse" => ("/mouse | /notify", t!("help_modal.cmd_mouse_notify")),
+                "mouse" => (
+                    "/mouse | /notify | /update",
+                    t!("help_modal.cmd_mouse_notify"),
+                ),
                 _ => (spec.usage, t!(spec.description_key)),
             };
             (usage.to_owned(), desc.into_owned())

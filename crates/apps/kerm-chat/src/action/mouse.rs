@@ -88,6 +88,14 @@ fn scroll_overlay(state: &mut AppState, dir: isize) {
             let max_scroll = state.layout.get().overlay_max_scroll;
             state.help_scroll = kerm_tui::scroll_help_modal(state.help_scroll, max_scroll, dir < 0);
         }
+        Overlay::Update(ref mut modal) => {
+            let max_scroll = state.layout.get().overlay_max_scroll;
+            modal.scroll_by(if dir < 0 { -3 } else { 3 }, max_scroll);
+        }
+        Overlay::WhatsNew(ref mut modal) => {
+            let max_scroll = state.layout.get().overlay_max_scroll;
+            modal.scroll_by(if dir < 0 { -3 } else { 3 }, max_scroll);
+        }
         Overlay::DeleteConfirm(_) | Overlay::None => {}
     }
 }
@@ -108,9 +116,12 @@ fn overlay_list_len(state: &AppState) -> Option<usize> {
         }
         Overlay::NotifySettings(_) => Some(crate::state::NotifySettingsState::ITEM_COUNT),
         Overlay::DmPicker(picker) => Some(state.dm_picker_candidates(picker).len()),
-        Overlay::Help | Overlay::DeleteConfirm(_) | Overlay::MediaPreview(_) | Overlay::None => {
-            None
-        }
+        Overlay::Help
+        | Overlay::DeleteConfirm(_)
+        | Overlay::MediaPreview(_)
+        | Overlay::Update(_)
+        | Overlay::WhatsNew(_)
+        | Overlay::None => None,
     }
 }
 
@@ -173,6 +184,8 @@ fn activate_overlay_list_row(state: &mut AppState, idx: usize) -> Vec<Effect> {
         | Overlay::Help
         | Overlay::DeleteConfirm(_)
         | Overlay::MediaPreview(_)
+        | Overlay::Update(_)
+        | Overlay::WhatsNew(_)
         | Overlay::None => Vec::new(),
     }
 }

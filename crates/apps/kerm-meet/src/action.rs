@@ -11,11 +11,15 @@ mod notify_tests;
 mod overlays;
 #[cfg(test)]
 mod tests;
+mod update;
+#[cfg(test)]
+mod update_tests;
 mod video;
 
 use std::path::PathBuf;
 
 use crossterm::event::{KeyEvent, MouseEvent};
+use kerm_core::{ReleaseInfo, UpdateCheckFrequency, UpdateEvent};
 use kerm_meet_media::{
     AudioDevices, CameraDeviceInfo, VoiceCommand, VoiceEvent, VoiceSessionConfig,
 };
@@ -66,6 +70,8 @@ pub(crate) enum Action {
     ThemesReloaded(kerm_tui::ThemeRegistry),
     /// Result of creating or opening a custom theme `.toml` in the OS default editor.
     ThemeFileResult(ThemeFileOutcome),
+    /// Async update check or install lifecycle event.
+    Update(UpdateEvent),
 }
 
 /// Declarative side effects executed by `runtime.rs` outside the pure reducer.
@@ -119,6 +125,12 @@ pub(crate) enum Effect {
     ReloadKeymap,
     /// Persist `[meet.notifications]` settings to `config.toml`.
     SaveNotifications(MeetNotificationConfig),
+    /// Persist `[ui] update_check` frequency to shared `config.toml`.
+    SaveUpdateCheck(UpdateCheckFrequency),
+    /// Run an explicit `GitHub` Releases check for `/update`.
+    CheckForUpdate,
+    /// Download, stage changelog, and install `ReleaseInfo` in place.
+    InstallUpdate(Box<ReleaseInfo>),
     /// Emit a desktop/terminal notification and/or terminal bell.
     Notify {
         title: String,
@@ -170,6 +182,7 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.room_input = raw;
             lobby::try_join_room(state)
         }
+        Action::Update(event) => update::apply_event(state, event),
         other => reduce_config_action(state, other),
     }
 }

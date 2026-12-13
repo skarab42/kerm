@@ -32,6 +32,9 @@ mod tests;
 mod thread;
 mod thread_composer;
 mod types;
+mod update;
+#[cfg(test)]
+mod update_tests;
 mod workspace;
 
 pub(crate) use self::{

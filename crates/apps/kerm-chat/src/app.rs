@@ -40,6 +40,15 @@ pub fn run_cli() -> Result<()> {
         save_if_overridden(true, || store.save_service_config(&user_config));
     }
     let locale = i18n::init(user_config.ui.lang.as_deref());
+    let rt = tokio::runtime::Runtime::new()?;
+    if args.common.update {
+        rt.block_on(kerm_core::update::run_cli_update_printed(
+            ("kerm-chat", env!("CARGO_PKG_VERSION")),
+            &store.kerm_paths().update_state_path(),
+            |k| rust_i18n::t!(k).into_owned(),
+        ))?;
+        return Ok(());
+    }
 
     let initial_token = store.resolve_token();
     info!(
@@ -52,7 +61,6 @@ pub fn run_cli() -> Result<()> {
         "starting kerm-chat"
     );
 
-    let rt = tokio::runtime::Runtime::new()?;
     rt.block_on(runtime::run(
         store,
         user_config,

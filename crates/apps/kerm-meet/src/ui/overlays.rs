@@ -1,10 +1,10 @@
 //! Centered modal overlays for `/help`, `/theme`, `/keymap`, `/audio`, and `/camera`.
 
 use kerm_tui::{
-    NotifySettingsLabels, NotifySettingsValues, Theme, ThemePickerLabels, build_help_bar_line,
-    list_window, modal_footer_esc_rect, render_horizontal_divider, render_modal_frame,
-    render_notify_settings_modal_with, render_theme_picker_modal_with, sanitize_terminal_text,
-    truncate_to_width,
+    NotifySettingsLabels, NotifySettingsValues, Theme, ThemePickerLabels, UpdateOverlayRef,
+    build_help_bar_line, list_window, modal_footer_esc_rect, render_horizontal_divider,
+    render_modal_frame, render_notify_settings_modal_with, render_theme_picker_modal_with,
+    render_update_overlay_with, sanitize_terminal_text, truncate_to_width,
 };
 use ratatui::{
     Frame,
@@ -59,30 +59,70 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         }
         Overlay::AudioPicker(picker) => render_audio_picker(frame, area, state, picker),
         Overlay::CameraPicker(picker) => render_camera_picker(frame, area, state, picker),
-        Overlay::NotifySettings(modal) => {
-            let cfg = state.notifications;
-            let values = NotifySettingsValues {
-                selected_mode: cfg.mode.as_index(),
-                options: [cfg.desktop, cfg.bell, cfg.title_badge, cfg.preview],
-            };
-            let layout = render_notify_settings_modal_with(
-                frame,
-                area,
-                (*modal, values, state.notify_caps),
-                (
-                    &MEET_NOTIFY_KEYS,
-                    ("notify.backend_native", "notify.backend_ssh"),
-                    |k| t!(k).into_owned(),
-                ),
-                &state.theme,
-            );
-            let mut regions = state.layout.get();
-            regions.overlay_modal = layout.modal;
-            regions.notify_list = layout.list;
-            regions.modal_cancel_btn = layout.cancel_btn.unwrap_or_default();
-            state.layout.set(regions);
+        Overlay::NotifySettings(modal) => render_notify_settings(frame, area, state, *modal),
+        Overlay::Update(m) => render_meet_update_overlay(
+            frame,
+            area,
+            state,
+            UpdateOverlayRef::Update(m, state.spinner_frame),
+        ),
+        Overlay::WhatsNew(m) => {
+            render_meet_update_overlay(frame, area, state, UpdateOverlayRef::WhatsNew(m));
         }
     }
+}
+
+fn render_notify_settings(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &AppState,
+    modal: kerm_tui::NotifySettingsState,
+) {
+    let cfg = state.notifications;
+    let values = NotifySettingsValues {
+        selected_mode: cfg.mode.as_index(),
+        options: [cfg.desktop, cfg.bell, cfg.title_badge, cfg.preview],
+    };
+    let layout = render_notify_settings_modal_with(
+        frame,
+        area,
+        (modal, values, state.notify_caps),
+        (
+            &MEET_NOTIFY_KEYS,
+            ("notify.backend_native", "notify.backend_ssh"),
+            |k| t!(k).into_owned(),
+        ),
+        &state.theme,
+    );
+    state.layout.set(crate::state::LayoutRegions {
+        overlay_modal: layout.modal,
+        notify_list: layout.list,
+        modal_cancel_btn: layout.cancel_btn.unwrap_or_default(),
+        ..state.layout.get()
+    });
+}
+
+fn render_meet_update_overlay(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &AppState,
+    overlay: UpdateOverlayRef<'_>,
+) {
+    let layout = render_update_overlay_with(
+        frame,
+        area,
+        overlay,
+        ("kerm-meet", "help.scroll", "help.close", |k| {
+            t!(k).into_owned()
+        }),
+        (&state.theme, &state.keymap.common),
+    );
+    state.layout.set(crate::state::LayoutRegions {
+        overlay_modal: layout.modal,
+        overlay_max_scroll: layout.max_scroll,
+        modal_cancel_btn: layout.cancel_btn.unwrap_or_default(),
+        ..state.layout.get()
+    });
 }
 
 const MEET_THEME_KEYS: ThemePickerLabels<'static> = ThemePickerLabels {

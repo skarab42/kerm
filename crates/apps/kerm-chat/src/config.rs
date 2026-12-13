@@ -307,9 +307,9 @@ mod tests {
         };
         let expected_ui = UiPreferences {
             theme: "laurent".to_owned(),
-            keymap: kerm_tui::KeymapPreset::Default,
             lang: Some("fr".to_owned()),
             mouse_capture: false,
+            ..UiPreferences::default()
         };
         store.update_ui_preferences(|ui| *ui = expected_ui.clone())?;
 

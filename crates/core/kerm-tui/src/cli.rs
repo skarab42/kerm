@@ -3,7 +3,8 @@
 use std::{fmt::Display, path::PathBuf};
 
 use kerm_core::{
-    CoreError, KermPaths, SECTION_UI, UiConfig, parse_toml_section, write_toml_section,
+    CoreError, KermPaths, SECTION_UI, UiConfig, UpdateCheckFrequency, parse_toml_section,
+    write_toml_section,
 };
 use tracing::warn;
 
@@ -31,6 +32,10 @@ pub struct CommonCliArgs {
     /// Tracing log level (`error`, `warn`, `info`, `debug`).
     #[arg(long, default_value = "info")]
     pub log_level: String,
+
+    /// Check for updates and install the latest release if available, then exit.
+    #[arg(long)]
+    pub update: bool,
 }
 
 /// Resolved `[ui]` preferences shared across all `kerm` TUI applications.
@@ -44,6 +49,8 @@ pub struct UiPreferences {
     pub lang: Option<String>,
     /// Whether terminal mouse capture is enabled on startup (defaults to `true`).
     pub mouse_capture: bool,
+    /// Automatic background update check cadence (defaults to [`UpdateCheckFrequency::Daily`]).
+    pub update_check: UpdateCheckFrequency,
 }
 
 impl Default for UiPreferences {
@@ -53,6 +60,7 @@ impl Default for UiPreferences {
             keymap: KeymapPreset::default(),
             lang: None,
             mouse_capture: true,
+            update_check: UpdateCheckFrequency::Daily,
         }
     }
 }
@@ -68,6 +76,7 @@ impl UiPreferences {
     pub fn load_from_table(table: &toml::Table) -> Self {
         let ui: UiConfig = parse_toml_section(table, SECTION_UI);
         let mouse_capture = ui.mouse_enabled();
+        let update_check = ui.update_check_frequency();
         Self {
             theme: ui
                 .theme
@@ -81,6 +90,7 @@ impl UiPreferences {
                 .unwrap_or_default(),
             lang: ui.lang,
             mouse_capture,
+            update_check,
         }
     }
 
@@ -95,6 +105,7 @@ impl UiPreferences {
             keymap: Some(self.keymap.as_str().to_owned()),
             lang: self.lang.clone(),
             mouse: Some(self.mouse_capture),
+            update_check: Some(self.update_check),
         };
         write_toml_section(table, SECTION_UI, &ui)
     }
@@ -176,7 +187,7 @@ pub fn save_if_overridden<T, E: Display>(
 
 #[cfg(test)]
 mod tests {
-    use kerm_core::{CoreError, KermPaths, SECTION_UI};
+    use kerm_core::{CoreError, KermPaths, SECTION_UI, UpdateCheckFrequency};
 
     use super::{CommonCliArgs, UiPreferences};
     use crate::KeymapPreset;
@@ -188,6 +199,7 @@ mod tests {
             lang: None,
             log_file: None,
             log_level: "info".to_owned(),
+            update: false,
         }
     }
 
@@ -213,6 +225,7 @@ mod tests {
             keymap: KeymapPreset::Vim,
             lang: Some("fr".to_owned()),
             mouse_capture: false,
+            update_check: UpdateCheckFrequency::Weekly,
         };
         prefs.write_to_table(&mut table)?;
 
@@ -238,6 +251,7 @@ mod tests {
                 keymap: KeymapPreset::default(),
                 lang: Some("en".to_owned()),
                 mouse_capture: true,
+                update_check: UpdateCheckFrequency::Daily,
             }
         );
 
@@ -257,6 +271,7 @@ mod tests {
             keymap: KeymapPreset::Default,
             lang: Some("en".to_owned()),
             mouse_capture: true,
+            update_check: UpdateCheckFrequency::Daily,
         };
 
         assert!(!prefs.apply_cli_overrides(&empty_cli()));
@@ -325,6 +340,7 @@ mod tests {
             keymap: KeymapPreset::Vim,
             lang: Some("fr".to_owned()),
             mouse_capture: true,
+            update_check: UpdateCheckFrequency::Startup,
         }
         .write_to_table(&mut initial)?;
         paths.save_toml_table(&initial)?;
@@ -337,6 +353,7 @@ mod tests {
                 keymap: KeymapPreset::Vim,
                 lang: Some("fr".to_owned()),
                 mouse_capture: false,
+                update_check: UpdateCheckFrequency::Startup,
             }
         );
 

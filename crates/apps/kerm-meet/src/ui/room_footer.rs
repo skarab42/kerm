@@ -110,6 +110,14 @@ fn collect_suffix_segments(state: &AppState, dot_color: Color) -> Vec<SuffixSegm
             5,
         ));
     }
+    if let Some(ver) = state.available_update_version.as_deref() {
+        segments.push(suffix_badge(
+            &sep,
+            kerm_tui::format_update_badge(ver),
+            Style::default().fg(theme.accent),
+            6,
+        ));
+    }
     if let Some(label) = connection_label(state.connection) {
         segments.push(suffix_badge(&sep, label, Style::default().fg(dot_color), 1));
     }

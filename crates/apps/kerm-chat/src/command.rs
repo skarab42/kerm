@@ -111,6 +111,13 @@ pub(crate) const COMMAND_SPECS: &[CommandDef] = &[
         description_key: "help_modal.cmd_notify",
     },
     CommandDef {
+        name: "update",
+        aliases: &[],
+        usage: "/update [daily|weekly|startup|off]",
+        takes_arg: true,
+        description_key: "help_modal.cmd_update",
+    },
+    CommandDef {
         name: "clear",
         aliases: &[],
         usage: "/clear",
@@ -176,6 +183,8 @@ pub(crate) enum SlashCommand {
     Mouse(Option<String>),
     /// `/notify [off|mentions|all|test]` — configure or test terminal & OS notifications.
     Notify(Option<String>),
+    /// `/update [daily|weekly|startup|off]` — check for updates or set automatic check cadence.
+    Update(Option<String>),
     /// `/status [state]` — open the status picker or set presence directly.
     Status(Option<String>),
     /// `/clear` — clear the local message view for the active channel.
@@ -228,6 +237,7 @@ pub(crate) fn parse_input(raw: &str) -> ParsedInput {
                 "keymap" => SlashCommand::Keymap(opt_arg),
                 "mouse" => SlashCommand::Mouse(opt_arg),
                 "notify" => SlashCommand::Notify(opt_arg),
+                "update" => SlashCommand::Update(opt_arg),
                 "status" => SlashCommand::Status(opt_arg),
                 "clear" => SlashCommand::Clear,
                 "help" => SlashCommand::Help,

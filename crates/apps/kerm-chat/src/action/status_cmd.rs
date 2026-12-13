@@ -218,34 +218,49 @@ pub(super) fn apply_config_workspace_action(
             state.set_info(t!("cmd.theme_reloaded", count = count).into_owned());
             Vec::new()
         }
-        WorkspaceAction::ThemeFileResult(mut outcome) => {
-            let activated = if let ThemeFileOutcome::Created { name, registry, .. } = &mut outcome {
-                state.theme_registry = std::mem::take(registry);
-                state.apply_theme_name(name);
-                Some(state.theme_name.clone())
-            } else {
-                None
+        WorkspaceAction::ThemeFileResult(outcome) => apply_theme_file_result(state, outcome),
+        WorkspaceAction::Update(event) => {
+            let modal = match &mut state.overlay {
+                Overlay::Update(m) => Some(m),
+                _ => None,
             };
-            let (kind, suffix, val) = outcome.into_banner_parts();
-            let key = format!("cmd.theme_{suffix}");
-            let msg = t!(
-                &key,
-                path = val.as_str(),
-                name = val.as_str(),
-                detail = val.as_str()
-            )
-            .into_owned();
-            if kind == BannerKind::Info {
-                state.set_info(msg);
-            } else {
-                state.set_error(msg);
-            }
-            activated.map_or_else(Vec::new, |name| {
-                vec![Effect::Session(SessionEffect::SaveTheme(name))]
-            })
+            kerm_tui::apply_update_event(
+                state.update_check,
+                &mut state.available_update_version,
+                modal,
+                event,
+            );
+            Vec::new()
         }
         _ => Vec::new(),
     }
+}
+
+fn apply_theme_file_result(state: &mut AppState, mut outcome: ThemeFileOutcome) -> Vec<Effect> {
+    let activated = if let ThemeFileOutcome::Created { name, registry, .. } = &mut outcome {
+        state.theme_registry = std::mem::take(registry);
+        state.apply_theme_name(name);
+        Some(state.theme_name.clone())
+    } else {
+        None
+    };
+    let (kind, suffix, val) = outcome.into_banner_parts();
+    let key = format!("cmd.theme_{suffix}");
+    let msg = t!(
+        &key,
+        path = val.as_str(),
+        name = val.as_str(),
+        detail = val.as_str()
+    )
+    .into_owned();
+    if kind == BannerKind::Info {
+        state.set_info(msg);
+    } else {
+        state.set_error(msg);
+    }
+    activated.map_or_else(Vec::new, |name| {
+        vec![Effect::Session(SessionEffect::SaveTheme(name))]
+    })
 }
 
 fn apply_file_edit_result(

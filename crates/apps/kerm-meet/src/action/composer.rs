@@ -127,6 +127,7 @@ fn handle_slash_command(state: &mut AppState, canonical: &str, args: &str) -> Ve
         "notify" => notify::cmd_notify(state, args),
         "theme" => handle_theme_command(state, args),
         "keymap" => handle_keymap_command(state, args),
+        "update" => super::update::cmd_update(state, args),
         _ => {
             state.set_error_banner(t!("error.unknown_command").into_owned());
             Vec::new()

@@ -42,6 +42,15 @@ pub fn run_cli() -> Result<()> {
     }
     apply_cli_nick_override(&store, &mut cfg, args.nick.as_ref());
     let locale = i18n::init(cfg.ui.lang.as_deref());
+    let rt = tokio::runtime::Runtime::new()?;
+    if args.common.update {
+        rt.block_on(kerm_core::update::run_cli_update_printed(
+            ("kerm-meet", env!("CARGO_PKG_VERSION")),
+            &store.kerm_paths().update_state_path(),
+            |k| rust_i18n::t!(k).into_owned(),
+        ))?;
+        return Ok(());
+    }
 
     info!(
         version = env!("CARGO_PKG_VERSION"),
@@ -53,7 +62,6 @@ pub fn run_cli() -> Result<()> {
         "starting kerm-meet"
     );
 
-    let rt = tokio::runtime::Runtime::new()?;
     rt.block_on(runtime::run(store, cfg, theme_registry, args.room))
 }
 

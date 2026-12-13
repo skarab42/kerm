@@ -25,8 +25,8 @@ pub use completion::{
     CommandDef, CompletionVisibility, InlineCycleState, InlineToken, InlineTriggerKind,
     MIN_EMOJI_QUERY_LEN, SlashCompletion, SlashInput, active_inline_token,
     apply_inline_tab_completion, complete_command_names, complete_from_list, complete_keymap_arg,
-    complete_theme_arg, detect_inline_token, dispatch_slash_completion, ghost_suffix,
-    next_completion, parse_slash_input, prev_completion, replace_inline_token,
+    complete_theme_arg, complete_update_arg, detect_inline_token, dispatch_slash_completion,
+    ghost_suffix, next_completion, parse_slash_input, prev_completion, replace_inline_token,
 };
 pub use components::{
     brand::{
@@ -80,6 +80,15 @@ pub use components::{
         render_theme_picker_modal, render_theme_picker_modal_with,
     },
     toast::{BannerKind, render_banner_toast},
+    update_modal::{
+        UpdateModalLabels, UpdateModalLayout, UpdateModalOutcome, UpdateModalPhase,
+        UpdateModalState, UpdateOverlayRef, WhatsNewModalLabels, WhatsNewModalOutcome,
+        WhatsNewModalState, apply_update_check_outcome, apply_update_event,
+        apply_update_install_outcome, begin_update_modal_install, format_update_badge,
+        handle_update_modal_key, handle_whats_new_modal_key, render_markdown_body,
+        render_update_modal, render_update_modal_with, render_update_overlay_with,
+        render_whats_new_modal, render_whats_new_modal_with,
+    },
 };
 pub use emoji::{
     format_inline_text, format_multiline_text, replace_shortcodes, resolve_shortcode_glyph,

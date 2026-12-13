@@ -153,6 +153,7 @@ fn execute_slash_command(state: &mut AppState, cmd: SlashCommand) -> Vec<Effect>
         SlashCommand::Keymap(arg) => cmd_keymap(state, arg),
         SlashCommand::Mouse(arg) => cmd_mouse(state, arg.as_deref()),
         SlashCommand::Notify(arg) => cmd_notify(state, arg.as_deref()),
+        SlashCommand::Update(arg) => super::update::cmd_update(state, arg.as_deref()),
         SlashCommand::Status(arg) => cmd_status(state, arg),
         SlashCommand::Clear => {
             let effects = sync_thread_draft(state);

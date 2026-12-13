@@ -19,6 +19,7 @@ use kerm_chat_api::{
     },
 };
 use kerm_chat_rt::RealtimeEvent;
+use kerm_core::UpdateEvent;
 use uuid::Uuid;
 
 use crate::{
@@ -170,6 +171,7 @@ pub(crate) enum WorkspaceAction {
     KeymapEditResult(Result<PathBuf, String>),
     ThemesReloaded(kerm_tui::ThemeRegistry),
     ThemeFileResult(kerm_tui::ThemeFileOutcome),
+    Update(UpdateEvent),
 }
 
 /// Channel timeline, post mutation, and reaction result actions.

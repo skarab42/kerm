@@ -4,7 +4,9 @@ use std::time::Duration;
 
 use kerm_chat_api::models::{post::Post, user::PresenceState};
 use kerm_tui::{ComposerStyle, Theme, configure_composer_textarea, new_composer_textarea};
-pub(crate) use kerm_tui::{KeymapPickerState, NotifySettingsState, ThemePickerState};
+pub(crate) use kerm_tui::{
+    KeymapPickerState, NotifySettingsState, ThemePickerState, UpdateModalState, WhatsNewModalState,
+};
 use ratatui_textarea::{CursorMove, TextArea};
 use rust_i18n::t;
 use uuid::Uuid;
@@ -263,6 +265,8 @@ pub(crate) enum Overlay {
     Search(Box<SearchModalState>),
     NotifySettings(NotifySettingsState),
     DmPicker(Box<super::DmPickerState>),
+    Update(UpdateModalState),
+    WhatsNew(WhatsNewModalState),
 }
 
 /// Interactive state for the `/ws` workspace modal picker.

@@ -39,6 +39,12 @@ pub(super) fn handle_overlay_key(
             handle_camera_picker_key(state, picker, key, common_outcome)
         }
         Overlay::NotifySettings(modal) => notify::handle_notify_settings_key(state, modal, key),
+        Overlay::Update(modal) => {
+            super::update::handle_update_key(state, modal, key, common_outcome)
+        }
+        Overlay::WhatsNew(modal) => {
+            super::update::handle_whats_new_key(state, modal, key, common_outcome)
+        }
     };
     if state.overlay == Overlay::None {
         state.keymap.reset_pending();

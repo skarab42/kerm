@@ -4,7 +4,7 @@ use kerm_chat_api::models::user::PresenceState;
 pub(crate) use kerm_tui::SlashCompletion;
 use kerm_tui::{
     ThemeRegistry, complete_from_list, complete_keymap_arg, complete_theme_arg,
-    dispatch_slash_completion,
+    complete_update_arg, dispatch_slash_completion,
 };
 
 use super::COMMAND_SPECS;
@@ -35,6 +35,7 @@ fn complete_command_arg(cmd: &str, arg: &str, ctx: &CompletionContext<'_>) -> Ve
     match cmd {
         "/theme" => complete_theme_arg(arg, ctx.themes),
         "/keymap" => complete_keymap_arg(arg),
+        "/update" => complete_update_arg(arg),
         "/mouse" => complete_from_list(["on", "off"].into_iter(), arg, "", |v| {
             format!("/mouse {v}")
         }),

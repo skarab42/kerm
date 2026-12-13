@@ -7,11 +7,13 @@ pub mod fs_security;
 pub mod http;
 pub mod secrets;
 pub mod tls;
+pub mod update;
 
 pub use auth::BearerToken;
 pub use config::{
-    AuthBackend, AuthConfig, KermPaths, SECTION_AUTH, SECTION_UI, UiConfig,
-    is_persistable_slash_command, parse_toml_section, write_toml_section,
+    AuthBackend, AuthConfig, ENV_NO_UPDATE_CHECK, KermPaths, SECTION_AUTH, SECTION_UI, UiConfig,
+    UpdateCheckFrequency, env_disable_update_check, is_persistable_slash_command,
+    parse_toml_section, write_toml_section,
 };
 pub use error::CoreError;
 pub use http::{ApiEnvelopeError, build_http_client, http_client_builder, parse_retry_after};
@@ -19,3 +21,7 @@ pub use secrets::{
     ENV_TOKEN_GLOBAL, ENV_TOKEN_LEGACY, SecretStore, TokenScope, service_token_env_var,
 };
 pub use tls::{default_crypto_provider, ensure_rustls_provider};
+pub use update::{
+    CliUpdateResult, InstallOrigin, PendingChangelog, ReleaseInfo, ReleasePayload,
+    UpdateCheckOutcome, UpdateCheckResult, UpdateError, UpdateEvent, UpdateState,
+};

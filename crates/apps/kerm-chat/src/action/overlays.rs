@@ -116,6 +116,10 @@ pub(super) fn handle_overlay_key(
         Overlay::Search(_) => handle_search_modal_key(state, key, common_outcome),
         Overlay::NotifySettings(_) => handle_notify_settings_key(state, key),
         Overlay::DmPicker(_) => handle_dm_picker_key(state, key),
+        Overlay::Update(_) => super::update::handle_update_modal_key(state, key, common_outcome),
+        Overlay::WhatsNew(_) => {
+            super::update::handle_whats_new_modal_key(state, key, common_outcome)
+        }
         Overlay::None => Vec::new(),
     }
 }
