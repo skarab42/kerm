@@ -118,7 +118,7 @@ To add a new service `<svc>` (e.g. `meet`, `drive`, `mail`):
 | Audio I/O & Opus codec | `cpal` + `opus1` | Cross-platform audio capture/playback and pure-Rust 48 kHz Opus VoIP codec. |
 | Video codec (VP8) & capture | `vp8-decoder`, `vp8-encoder`, `nokhwa` | Pure-Rust RFC 6386 VP8 decode/encode (zero C deps) + cross-platform native webcam capture (MSMF/V4L2/AVFoundation) with `zune-jpeg` MJPEG decoding. |
 | Serialization | `serde` + `serde_json` | Paired with small custom deserializers where needed. |
-| Dates & timestamps | `time` | Formatting `HH:MM` and date separators cleanly. |
+| Dates & timestamps | `jiff` | IANA timezone & DST-aware formatting for `HH:MM`, date separators, and local timestamps. |
 | CLI parsing | `clap` (`derive`) | CLI flags and help output. |
 | Internationalization | `rust-i18n` + `sys-locale` | Compile-time TOML translations (`en`, `fr`) in app crates only. |
 | Error handling | `thiserror` (libs) / `color-eyre` (apps) | Typed library errors, clean panic/error reports in binaries. |

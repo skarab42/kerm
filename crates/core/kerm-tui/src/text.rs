@@ -1,43 +1,82 @@
 //! Terminal text sanitization, Unicode-width truncation, and local `HH:MM` timestamp formatting.
 
-use std::sync::OnceLock;
+use std::cell::RefCell;
 
+use jiff::{Timestamp, Zoned, tz::TimeZone};
 use ratatui::text::Span;
-use time::{OffsetDateTime, UtcOffset, macros::format_description};
 use unicode_segmentation::UnicodeSegmentation;
 
-static LOCAL_OFFSET: OnceLock<UtcOffset> = OnceLock::new();
+thread_local! {
+    static TEST_TIMEZONE: RefCell<Option<TimeZone>> = const { RefCell::new(None) };
+}
 
-/// Captures the process's local UTC offset before multi-threaded runtimes start.
+/// Warms the process's system IANA timezone before multi-threaded runtimes start.
 pub fn init_local_offset() {
-    let _ =
-        LOCAL_OFFSET.get_or_init(|| UtcOffset::current_local_offset().unwrap_or(UtcOffset::UTC));
+    let _ = TimeZone::system();
+}
+
+/// Runs `f` with the current thread's local formatting timezone temporarily overridden to the
+/// named IANA timezone (e.g. `"Europe/Zurich"`).
+///
+/// Restores the previous thread-local override even if `f` panics.
+///
+/// # Errors
+///
+/// Returns an error description if `iana_name` is not a recognized IANA timezone identifier.
+pub fn with_timezone_override<R>(iana_name: &str, f: impl FnOnce() -> R) -> Result<R, String> {
+    struct ResetGuard(Option<TimeZone>);
+    impl Drop for ResetGuard {
+        fn drop(&mut self) {
+            TEST_TIMEZONE.with(|slot| {
+                slot.replace(self.0.take());
+            });
+        }
+    }
+
+    let tz = TimeZone::get(iana_name).map_err(|err| err.to_string())?;
+    let prev = TEST_TIMEZONE.with(|slot| slot.replace(Some(tz)));
+    let _guard = ResetGuard(prev);
+    Ok(f())
 }
 
 /// Formats a Unix millisecond timestamp as local `HH:MM` (or `--:--` if out of range).
 #[must_use]
 pub fn format_hhmm(timestamp_ms: i64) -> String {
-    let fmt = format_description!("[hour]:[minute]");
-    offset_datetime(timestamp_ms)
-        .and_then(|dt| dt.format(&fmt).ok())
-        .unwrap_or_else(|| "--:--".to_owned())
+    format_local(timestamp_ms, "--:--", |dt| {
+        format!("{:02}:{:02}", dt.hour(), dt.minute())
+    })
 }
 
 /// Formats a Unix millisecond timestamp as local `YYYY-MM-DD` (or `----/--/--` if out of range).
 #[must_use]
 pub fn format_date(timestamp_ms: i64) -> String {
-    let fmt = format_description!("[year]-[month]-[day]");
-    offset_datetime(timestamp_ms)
-        .and_then(|dt| dt.format(&fmt).ok())
-        .unwrap_or_else(|| "----/--/--".to_owned())
+    format_local(timestamp_ms, "----/--/--", |dt| {
+        format!("{:04}-{:02}-{:02}", dt.year(), dt.month(), dt.day())
+    })
 }
 
-fn offset_datetime(timestamp_ms: i64) -> Option<OffsetDateTime> {
-    let nanos = i128::from(timestamp_ms).checked_mul(1_000_000)?;
-    let utc = OffsetDateTime::from_unix_timestamp_nanos(nanos).ok()?;
-    let offset =
-        *LOCAL_OFFSET.get_or_init(|| UtcOffset::current_local_offset().unwrap_or(UtcOffset::UTC));
-    Some(utc.to_offset(offset))
+fn format_local(
+    timestamp_ms: i64,
+    fallback: &str,
+    format: impl FnOnce(&Zoned) -> String,
+) -> String {
+    zoned_datetime(timestamp_ms).map_or_else(|| fallback.to_owned(), |dt| format(&dt))
+}
+
+fn zoned_datetime(timestamp_ms: i64) -> Option<Zoned> {
+    match Timestamp::from_millisecond(timestamp_ms) {
+        Ok(ts) => Some(ts.to_zoned(active_timezone())),
+        Err(err) => {
+            tracing::debug!(timestamp_ms, error = %err, "timestamp out of supported range");
+            None
+        }
+    }
+}
+
+fn active_timezone() -> TimeZone {
+    TEST_TIMEZONE
+        .with(|slot| slot.borrow().clone())
+        .unwrap_or_else(TimeZone::system)
 }
 
 /// Strips ANSI/OSC escape sequences and all C0/C1 control characters for single-line UI labels.
@@ -268,8 +307,8 @@ mod tests {
     use ratatui::text::Span;
 
     use super::{
-        sanitize_pasted_text, sanitize_terminal_text, shorten_path_display, truncate_middle,
-        truncate_to_width,
+        format_date, format_hhmm, sanitize_pasted_text, sanitize_terminal_text,
+        shorten_path_display, truncate_middle, truncate_to_width, with_timezone_override,
     };
 
     #[test]
@@ -398,5 +437,27 @@ mod tests {
             sanitize_pasted_text(input, false),
             "n\u{0303} o\u{0301} a\u{030a} می\u{200c}خواهم 👨‍👩‍👧‍👦\u{fe0f}\u{fe0e}\u{00a0}end"
         );
+    }
+
+    #[test]
+    fn historical_timestamps_use_dst_offset_for_instant() -> Result<(), String> {
+        // Winter vs summer and spring-forward / fall-back midnight boundaries in Europe/Zurich.
+        // CET (+01:00) vs CEST (+02:00) changes both HH:MM and calendar date around 22:30 UTC.
+        let cases = [
+            (1_768_516_200_000, "2026-01-15", "23:30"), // 2026-01-15T22:30:00Z (winter CET)
+            (1_784_154_600_000, "2026-07-16", "00:30"), // 2026-07-15T22:30:00Z (summer CEST)
+            (1_774_737_000_000, "2026-03-28", "23:30"), // 2026-03-28T22:30:00Z (pre spring-forward)
+            (1_774_823_400_000, "2026-03-30", "00:30"), // 2026-03-29T22:30:00Z (post spring-forward)
+            (1_792_881_000_000, "2026-10-25", "00:30"), // 2026-10-24T22:30:00Z (pre fall-back)
+            (1_792_967_400_000, "2026-10-25", "23:30"), // 2026-10-25T22:30:00Z (post fall-back)
+            (i64::MAX, "----/--/--", "--:--"),          // out-of-range fallback
+        ];
+
+        with_timezone_override("Europe/Zurich", || {
+            for (ts_ms, expected_date, expected_hhmm) in cases {
+                assert_eq!(format_date(ts_ms), expected_date, "ts_ms={ts_ms}");
+                assert_eq!(format_hhmm(ts_ms), expected_hhmm, "ts_ms={ts_ms}");
+            }
+        })
     }
 }
