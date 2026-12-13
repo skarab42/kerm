@@ -315,7 +315,7 @@ impl super::AppState {
     /// scroll state, and syncing composer focus.
     pub(crate) fn dismiss_overlay(&mut self) {
         if let Overlay::ThemePicker(picker) = self.take_overlay() {
-            self.apply_theme(picker.original);
+            self.apply_theme_name(&picker.original);
         }
     }
 

@@ -55,7 +55,12 @@ pub(crate) enum SessionEffect {
         request_id: u64,
     },
     SaveWorkspacePreference(Subdomain),
-    SaveTheme(ThemePreset),
+    SaveTheme(String),
+    EditTheme {
+        name: String,
+        base: ThemePreset,
+    },
+    ReloadThemes,
     SaveKeymap(KeymapPreset),
     EditKeymap,
     ReloadKeymap,

@@ -104,7 +104,7 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         Overlay::None => {}
         Overlay::Help => render_help_modal(frame, area, state),
         Overlay::QuickSwitcher(sw) => super::switcher::render(frame, area, state, sw),
-        Overlay::ThemePicker(picker) => super::theme_picker::render(frame, area, state, *picker),
+        Overlay::ThemePicker(picker) => super::theme_picker::render(frame, area, state, picker),
         Overlay::KeymapPicker(picker) => super::keymap_picker::render(frame, area, state, *picker),
         Overlay::StatusPicker(picker) => super::status_picker::render(frame, area, state, *picker),
         Overlay::WorkspacePicker(picker) => {

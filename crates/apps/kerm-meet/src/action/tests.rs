@@ -41,14 +41,14 @@ fn theme_picker_previews_live_and_reverts_on_esc() {
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)),
     );
-    assert_eq!(state.theme_preset, ThemePreset::Tokyo);
+    assert_eq!(state.theme_name, "tokyo");
 
     let _ = reduce(
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
     );
     assert_eq!(state.overlay, Overlay::None);
-    assert_eq!(state.theme_preset, ThemePreset::Charm);
+    assert_eq!(state.theme_name, "charm");
 }
 
 #[test]
@@ -464,7 +464,7 @@ fn audio_devices_loaded_does_not_overwrite_theme_picker() {
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)),
     );
-    assert_eq!(state.theme_preset, ThemePreset::Tokyo);
+    assert_eq!(state.theme_name, "tokyo");
 
     let _ = reduce(
         &mut state,
@@ -481,7 +481,7 @@ fn audio_devices_loaded_does_not_overwrite_theme_picker() {
         Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
     );
     assert_eq!(state.overlay, Overlay::None);
-    assert_eq!(state.theme_preset, ThemePreset::Charm);
+    assert_eq!(state.theme_name, "charm");
 }
 
 #[test]
@@ -919,7 +919,7 @@ fn camera_devices_loaded_ignored_on_lobby_or_active_overlay() {
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)),
     );
-    assert_eq!(state.theme_preset, ThemePreset::Tokyo);
+    assert_eq!(state.theme_name, "tokyo");
 
     let _ = reduce(
         &mut state,
@@ -936,7 +936,7 @@ fn camera_devices_loaded_ignored_on_lobby_or_active_overlay() {
         Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
     );
     assert_eq!(state.overlay, Overlay::None);
-    assert_eq!(state.theme_preset, ThemePreset::Charm);
+    assert_eq!(state.theme_name, "charm");
 }
 
 #[test]
@@ -1615,9 +1615,9 @@ fn mouse_wheel_moves_theme_audio_and_camera_picker_selection() {
     state.screen = Screen::Room;
     state.open_theme_picker();
     let _ = reduce(&mut state, wheel(MouseEventKind::ScrollDown));
-    assert_eq!(state.theme_preset, ThemePreset::Tokyo);
+    assert_eq!(state.theme_name, "tokyo");
     let _ = reduce(&mut state, wheel(MouseEventKind::ScrollUp));
-    assert_eq!(state.theme_preset, ThemePreset::Charm);
+    assert_eq!(state.theme_name, "charm");
 
     state.overlay =
         Overlay::AudioPicker(AudioPickerState::open(sample_audio_devices(), None, None));
@@ -1689,8 +1689,8 @@ fn slash_commands_match_case_insensitively_and_report_bare_slash_and_toggle_usag
     state.sync_composer_focus();
 
     let effects = submit(&mut state, "/Theme tokyo");
-    assert_eq!(state.theme_preset, ThemePreset::Tokyo);
-    assert_eq!(effects, vec![Effect::SaveTheme(ThemePreset::Tokyo)]);
+    assert_eq!(state.theme_name, "tokyo");
+    assert_eq!(effects, vec![Effect::SaveTheme("tokyo".to_owned())]);
 
     let effects = submit(&mut state, "/");
     assert_eq!(effects, Vec::new());
@@ -2115,4 +2115,102 @@ fn message_send_failed_sanitizes_body_and_reescapes_leading_slash_for_retry() {
     );
     assert_eq!(state.screen, Screen::Room);
     assert_eq!(state.banner, None);
+}
+
+#[test]
+fn custom_theme_commands_reload_and_edit_work() -> Result<(), Box<dyn std::error::Error>> {
+    let submit = |state: &mut AppState, input: &str| {
+        state.replace_composer_text(input);
+        reduce(
+            state,
+            Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        )
+    };
+    let dir = std::env::temp_dir().join(format!("kerm-meet-theme-cmd-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(
+        dir.join("nord.toml"),
+        "base = \"tokyo\"\naccent = \"#88c0d0\"\n",
+    )?;
+
+    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    state.screen = Screen::Room;
+    state.room_focus = RoomFocus::Chat;
+
+    let reg = kerm_tui::ThemeRegistry::load_from_dir(&dir);
+    assert_eq!(
+        submit(&mut state, "/theme reload"),
+        vec![Effect::ReloadThemes]
+    );
+    let _ = reduce(&mut state, Action::ThemesReloaded(reg));
+    assert_eq!(state.theme_registry.custom_count(), 1);
+    assert_eq!(
+        submit(&mut state, "/theme NORD"),
+        vec![Effect::SaveTheme("nord".to_owned())]
+    );
+    assert_eq!(state.theme_name, "nord");
+    assert_eq!(
+        state.theme.accent,
+        ratatui::style::Color::Rgb(0x88, 0xc0, 0xd0)
+    );
+    let edit = |n: &str| Effect::EditTheme {
+        name: n.to_owned(),
+        base: ThemePreset::Charm,
+    };
+    assert_eq!(submit(&mut state, "/theme edit"), vec![edit("nord")]);
+    assert_eq!(
+        submit(&mut state, "/theme edit gruvbox"),
+        vec![edit("gruvbox")]
+    );
+    assert_eq!(submit(&mut state, "/theme edit charm"), Vec::new());
+    assert_eq!(state.banner_kind, kerm_tui::BannerKind::Error);
+    let _ = reduce(
+        &mut state,
+        Action::ThemeEditResult(Ok(dir.join("nord.toml"))),
+    );
+    assert_eq!(state.banner_kind, kerm_tui::BannerKind::Info);
+
+    std::fs::remove_dir_all(&dir)?;
+    Ok(())
+}
+
+#[test]
+fn custom_theme_scrolled_picker_click_applies_entry() -> Result<(), Box<dyn std::error::Error>> {
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    use ratatui::layout::Rect;
+
+    let dir =
+        std::env::temp_dir().join(format!("kerm-meet-theme-click-test-{}", std::process::id()));
+    if dir.exists() {
+        std::fs::remove_dir_all(&dir)?;
+    }
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(dir.join("nord.toml"), "accent = \"#88c0d0\"\n")?;
+    std::fs::write(dir.join("solar.toml"), "accent = \"#b58900\"\n")?;
+
+    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    state.screen = Screen::Room;
+    state.reload_themes(kerm_tui::ThemeRegistry::load_from_dir(&dir));
+    state.open_theme_picker();
+    state.layout.set(crate::state::LayoutRegions {
+        overlay_modal: Rect::new(10, 4, 56, 10),
+        theme_list: Rect::new(12, 6, 52, 4),
+        theme_list_offset: 4,
+        ..crate::state::LayoutRegions::default()
+    });
+    let effects = reduce(
+        &mut state,
+        Action::Mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 15,
+            row: 7,
+            modifiers: KeyModifiers::NONE,
+        }),
+    );
+    assert_eq!(state.overlay, Overlay::None);
+    assert_eq!(state.theme_name, "solar");
+    assert_eq!(effects, vec![Effect::SaveTheme("solar".to_owned())]);
+
+    std::fs::remove_dir_all(&dir)?;
+    Ok(())
 }

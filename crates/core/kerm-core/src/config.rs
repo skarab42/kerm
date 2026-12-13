@@ -148,6 +148,12 @@ impl KermPaths {
         self.config_dir.join("keymap.toml")
     }
 
+    /// Returns `<config_dir>/themes`.
+    #[must_use]
+    pub fn themes_dir(&self) -> PathBuf {
+        self.config_dir.join("themes")
+    }
+
     /// Returns `<config_dir>/.env`.
     #[must_use]
     pub fn env_path(&self) -> PathBuf {
@@ -352,6 +358,10 @@ backend = "auto"
         assert_eq!(
             paths.keymap_path(),
             std::path::PathBuf::from("/tmp/kerm-test/keymap.toml")
+        );
+        assert_eq!(
+            paths.themes_dir(),
+            std::path::PathBuf::from("/tmp/kerm-test/themes")
         );
         Ok(())
     }

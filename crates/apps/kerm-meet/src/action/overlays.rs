@@ -4,8 +4,8 @@ use crossterm::event::KeyEvent;
 use kerm_meet_media::{CameraDeviceStatus, VoiceCommand};
 use kerm_tui::{
     CommonGlobalAction, DispatchOutcome, HelpModalOutcome, KeymapPickerOutcome, KeymapPreset,
-    ListPickerAction, ThemePickerOutcome, ThemePreset, handle_help_modal_key,
-    handle_list_picker_key, wrap_index,
+    ListPickerAction, ThemePickerOutcome, handle_help_modal_key, handle_list_picker_key,
+    wrap_index,
 };
 
 use super::{Effect, composer, notify};
@@ -53,7 +53,7 @@ fn dismiss_or_cancel_pending(state: &mut AppState) {
         return;
     }
     if let Overlay::ThemePicker(picker) = std::mem::replace(&mut state.overlay, Overlay::None) {
-        state.set_theme(picker.original);
+        state.apply_theme_name(&picker.original);
     }
     state.keymap.reset_pending();
     state.sync_composer_focus();
@@ -79,13 +79,18 @@ fn handle_theme_picker_key(
     key: KeyEvent,
     common_outcome: &DispatchOutcome<CommonGlobalAction>,
 ) -> Vec<Effect> {
-    match picker.handle_key(&mut state.keymap.common.nav, common_outcome, key) {
+    match picker.handle_key(
+        &mut state.keymap.common.nav,
+        common_outcome,
+        key,
+        &state.theme_registry,
+    ) {
         ThemePickerOutcome::Cancel(original) => {
-            cancel_theme_picker(state, original);
+            cancel_theme_picker(state, &original);
             return Vec::new();
         }
-        ThemePickerOutcome::Apply(preset) => return apply_theme_picker(state, preset),
-        ThemePickerOutcome::Preview(preset) => state.set_theme(preset),
+        ThemePickerOutcome::Apply(name) => return apply_theme_picker(state, &name),
+        ThemePickerOutcome::Preview(name) => state.apply_theme_name(&name),
         ThemePickerOutcome::Unhandled => {}
     }
     state.overlay = Overlay::ThemePicker(picker);
@@ -161,9 +166,9 @@ fn confirm_audio_picker(state: &mut AppState, picker: &AudioPickerState) -> Opti
     ])
 }
 
-pub(super) fn apply_theme_picker(state: &mut AppState, preset: ThemePreset) -> Vec<Effect> {
-    finish_theme_picker(state, preset);
-    vec![Effect::SaveTheme(preset)]
+pub(super) fn apply_theme_picker(state: &mut AppState, name: &str) -> Vec<Effect> {
+    finish_theme_picker(state, name);
+    vec![Effect::SaveTheme(state.theme_name.clone())]
 }
 
 pub(super) fn apply_keymap_picker(state: &mut AppState, preset: KeymapPreset) -> Vec<Effect> {
@@ -172,22 +177,22 @@ pub(super) fn apply_keymap_picker(state: &mut AppState, preset: KeymapPreset) ->
     composer::apply_keymap_preset(state, preset)
 }
 
-pub(super) fn cancel_theme_picker(state: &mut AppState, original: ThemePreset) {
+pub(super) fn cancel_theme_picker(state: &mut AppState, original: &str) {
     finish_theme_picker(state, original);
 }
 
-fn finish_theme_picker(state: &mut AppState, preset: ThemePreset) {
+fn finish_theme_picker(state: &mut AppState, name: &str) {
     state.overlay = Overlay::None;
     state.keymap.reset_pending();
-    state.set_theme(preset);
+    state.apply_theme_name(name);
     state.sync_composer_focus();
 }
 
 pub(super) fn move_theme_picker(state: &mut AppState, delta: isize) {
     if let Overlay::ThemePicker(picker) = &mut state.overlay
-        && let Some(preset) = picker.move_by(delta)
+        && let Some(name) = picker.move_by(delta, &state.theme_registry)
     {
-        state.set_theme(preset);
+        state.apply_theme_name(&name);
     }
 }
 

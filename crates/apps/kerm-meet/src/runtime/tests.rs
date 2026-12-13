@@ -267,6 +267,16 @@ async fn reduce_late_voice_result(
     Ok(())
 }
 
+async fn default_runtime_session() -> (AppState, RuntimeContext, mpsc::Receiver<Action>) {
+    init_runtime_session(
+        ConfigStore::new(),
+        MeetConfig::default(),
+        kerm_tui::ThemeRegistry::builtin(),
+        None,
+    )
+    .await
+}
+
 #[tokio::test]
 async fn signaling_eof_stops_managed_media_and_ignores_its_late_result()
 -> Result<(), Box<dyn std::error::Error>> {
@@ -274,8 +284,7 @@ async fn signaling_eof_stops_managed_media_and_ignores_its_late_result()
     let cfg = room_probe_config(listener.local_addr()?)?;
     let (drop_signaling, close) = oneshot::channel();
     let server = spawn_disconnect_probe(listener, close);
-    let (mut state, mut ctx, mut rx) =
-        init_runtime_session(ConfigStore::new(), MeetConfig::default(), None).await;
+    let (mut state, mut ctx, mut rx) = default_runtime_session().await;
     let generation = state.begin_room_join("demo".to_owned());
     ctx.active_session = Some(spawn_session_handle(cfg, generation, ctx.tx.clone()));
     timeout(
@@ -377,8 +386,13 @@ async fn send_chat_without_active_or_open_session_reports_error_and_restores_com
     use rust_i18n::t;
 
     let _locale = TestLocaleGuard::set("en");
-    let (mut state, mut ctx, mut rx) =
-        init_runtime_session(ConfigStore::new(), MeetConfig::default(), None).await;
+    let (mut state, mut ctx, mut rx) = init_runtime_session(
+        ConfigStore::new(),
+        MeetConfig::default(),
+        kerm_tui::ThemeRegistry::builtin(),
+        None,
+    )
+    .await;
     let generation = state.begin_room_join("demo".to_owned());
     ctx.session_generation = generation;
     state.room_focus = crate::state::RoomFocus::Chat;

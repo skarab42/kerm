@@ -345,17 +345,17 @@ fn common_global_multi_key_chord_dispatches_once_in_theme_and_audio_pickers() {
     state.open_theme_picker();
     let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('g'))));
     assert_eq!(state.keymap.pending_prefix().as_deref(), Some("g"));
-    assert!(matches!(state.overlay, Overlay::ThemePicker(p) if p.selected == 0));
+    assert!(matches!(&state.overlay, Overlay::ThemePicker(p) if p.selected == 0));
 
     let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('g'))));
     assert_eq!(state.keymap.pending_prefix(), None);
-    assert!(matches!(state.overlay, Overlay::ThemePicker(p) if p.selected == 1));
+    assert!(matches!(&state.overlay, Overlay::ThemePicker(p) if p.selected == 1));
 
     let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('g'))));
     assert_eq!(state.keymap.pending_prefix().as_deref(), Some("g"));
     let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('n'))));
     assert_eq!(state.keymap.pending_prefix(), None);
-    assert!(matches!(state.overlay, Overlay::ThemePicker(p) if p.selected == 2));
+    assert!(matches!(&state.overlay, Overlay::ThemePicker(p) if p.selected == 2));
 
     // AudioPicker: `g` once stays pending without switching section; `n` / `g` toggles section.
     state.overlay = Overlay::AudioPicker(crate::state::AudioPickerState {
@@ -404,13 +404,13 @@ fn custom_common_global_dismiss_closes_overlays_and_reverts_theme_preview() {
     assert_eq!(state.overlay, Overlay::None);
 
     // ThemePicker: move selection to preview a different theme, then Ctrl+G closes & reverts.
-    let original_theme = state.theme_preset;
+    let original_theme = state.theme_name.clone();
     state.open_theme_picker();
     let _ = reduce(&mut state, Action::Key(key(KeyCode::Down)));
-    assert_ne!(state.theme_preset, original_theme);
+    assert_ne!(state.theme_name, original_theme);
     let _ = reduce(&mut state, Action::Key(ctrl('g')));
     assert_eq!(state.overlay, Overlay::None);
-    assert_eq!(state.theme_preset, original_theme);
+    assert_eq!(state.theme_name, original_theme);
 }
 
 #[test]

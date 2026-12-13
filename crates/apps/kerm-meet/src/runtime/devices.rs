@@ -1,7 +1,10 @@
 //! Off-thread audio/camera device enumeration and config persistence helpers for `runtime`.
 
 use kerm_meet_media::{list_audio_devices, list_camera_devices};
-use kerm_tui::{KeymapFile, UiConfigStore, ensure_keymap_file, open_file_in_os};
+use kerm_tui::{
+    KeymapFile, ThemePreset, ThemeRegistry, UiConfigStore, ensure_keymap_file, ensure_theme_file,
+    open_file_in_os,
+};
 use tokio::sync::mpsc;
 use tracing::warn;
 
@@ -49,40 +52,64 @@ pub(super) fn persist_ui_preference(
     }
 }
 
-pub(super) fn spawn_keymap_task(
+pub(super) enum ConfigTaskKind {
+    EditKeymap,
+    ReloadKeymap,
+    EditTheme { name: String, base: ThemePreset },
+    ReloadThemes,
+}
+
+pub(super) fn spawn_config_task(
     store: &ConfigStore,
     ui_tx: mpsc::Sender<Action>,
-    label: &'static str,
-    run: impl FnOnce(&std::path::Path) -> Action + Send + 'static,
-    on_join_error: impl FnOnce(String) -> Option<Action> + Send + 'static,
+    kind: ConfigTaskKind,
 ) {
-    let path = store.keymap_path();
+    let path = match &kind {
+        ConfigTaskKind::EditKeymap | ConfigTaskKind::ReloadKeymap => store.keymap_path(),
+        ConfigTaskKind::EditTheme { .. } | ConfigTaskKind::ReloadThemes => store.themes_dir(),
+    };
+    let is_edit_theme = matches!(kind, ConfigTaskKind::EditTheme { .. });
+    let is_edit_keymap = matches!(kind, ConfigTaskKind::EditKeymap);
     tokio::spawn(async move {
-        let action = match tokio::task::spawn_blocking(move || run(&path)).await {
+        let action = match tokio::task::spawn_blocking(move || run_config_task(&path, kind)).await {
             Ok(action) => Some(action),
             Err(err) => {
-                warn!(kind = label, error = %err, "blocking keymap task failed");
-                on_join_error(err.to_string())
+                warn!(error = %err, "blocking config task failed");
+                if is_edit_theme {
+                    Some(Action::ThemeEditResult(Err(err.to_string())))
+                } else if is_edit_keymap {
+                    Some(Action::KeymapEditResult(Err(err.to_string())))
+                } else {
+                    None
+                }
             }
         };
         if let Some(action) = action
             && ui_tx.send(action).await.is_err()
         {
-            tracing::debug!(kind = label, "UI channel closed before keymap task result");
+            tracing::debug!("UI channel closed before config task result");
         }
     });
 }
 
-pub(super) fn edit_keymap_file(path: &std::path::Path) -> Action {
-    let result = ensure_keymap_file(path)
-        .and_then(|_| open_file_in_os(path))
-        .map(|()| path.to_path_buf())
-        .map_err(|err| err.to_string());
-    Action::KeymapEditResult(result)
-}
-
-pub(super) fn reload_keymap_file(path: &std::path::Path) -> Action {
-    Action::KeymapReloaded(KeymapFile::load(path))
+fn run_config_task(path: &std::path::Path, kind: ConfigTaskKind) -> Action {
+    match kind {
+        ConfigTaskKind::EditKeymap => {
+            let result = ensure_keymap_file(path)
+                .and_then(|_| open_file_in_os(path))
+                .map(|()| path.to_path_buf())
+                .map_err(|err| err.to_string());
+            Action::KeymapEditResult(result)
+        }
+        ConfigTaskKind::ReloadKeymap => Action::KeymapReloaded(KeymapFile::load(path)),
+        ConfigTaskKind::EditTheme { name, base } => {
+            let result = ensure_theme_file(path, &name, base)
+                .and_then(|(file, _)| open_file_in_os(&file).map(|()| file))
+                .map_err(|err| err.to_string());
+            Action::ThemeEditResult(result)
+        }
+        ConfigTaskKind::ReloadThemes => Action::ThemesReloaded(ThemeRegistry::load_from_dir(path)),
+    }
 }
 
 fn spawn_blocking_device_load<T>(

@@ -16,7 +16,7 @@ use super::{
     reactions::{confirm_reaction_picker, move_reaction_picker},
     search::handle_search_modal_key,
     status_cmd::{
-        apply_keymap_preset, apply_theme_preset, emit_clear_custom_status, emit_status_update,
+        apply_keymap_preset, apply_theme_name_cmd, emit_clear_custom_status, emit_status_update,
     },
     workspace::switch_to_workspace,
 };
@@ -271,9 +271,14 @@ fn handle_theme_picker_key(
     let Overlay::ThemePicker(picker) = &mut state.overlay else {
         return Vec::new();
     };
-    match picker.handle_key(&mut state.keymap.common.nav, common_outcome, key) {
-        kerm_tui::ThemePickerOutcome::Preview(preset) => {
-            state.apply_theme(preset);
+    match picker.handle_key(
+        &mut state.keymap.common.nav,
+        common_outcome,
+        key,
+        &state.theme_registry,
+    ) {
+        kerm_tui::ThemePickerOutcome::Preview(name) => {
+            state.apply_theme_name(&name);
             Vec::new()
         }
         kerm_tui::ThemePickerOutcome::Apply(_) => confirm_preset_picker(state),
@@ -315,14 +320,17 @@ pub(super) fn move_theme_picker(state: &mut AppState, delta: isize) {
     let Overlay::ThemePicker(picker) = &mut state.overlay else {
         return;
     };
-    if let Some(preset) = picker.move_by(delta) {
-        state.apply_theme(preset);
+    if let Some(name) = picker.move_by(delta, &state.theme_registry) {
+        state.apply_theme_name(&name);
     }
 }
 
 pub(super) fn confirm_preset_picker(state: &mut AppState) -> Vec<Effect> {
     match state.take_overlay() {
-        Overlay::ThemePicker(picker) => apply_theme_preset(state, picker.current_selection()),
+        Overlay::ThemePicker(picker) => {
+            let selected = picker.current_selection(&state.theme_registry);
+            apply_theme_name_cmd(state, &selected)
+        }
         Overlay::KeymapPicker(picker) => apply_keymap_preset(state, picker.current_selection()),
         _ => Vec::new(),
     }

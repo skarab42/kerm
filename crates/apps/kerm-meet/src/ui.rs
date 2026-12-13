@@ -754,7 +754,7 @@ mod tests {
         assert_eq!(state.transcript_cache.borrow().rebuilds, 2);
 
         // Theme change invalidates cache.
-        state.set_theme(ThemePreset::Tokyo);
+        state.apply_theme_name("tokyo");
         let _ = render_to_string(&state, 80, 24);
         assert_eq!(state.transcript_cache.borrow().rebuilds, 3);
 

@@ -1,5 +1,6 @@
 //! TEA application state container and core helpers for `kerm-chat`.
 
+mod appearance;
 mod composer;
 mod dm_picker;
 mod drafts;
@@ -32,7 +33,7 @@ use kerm_chat_api::models::{
 use kerm_chat_rt::ConnectionState;
 use kerm_tui::{
     GraphicsProtocol, InlineCycleState, InputHistory, KeymapFile, NotifyCapabilities, Theme,
-    ThemePreset,
+    ThemePreset, ThemeRegistry,
 };
 use ratatui_textarea::TextArea;
 use uuid::Uuid;
@@ -66,7 +67,8 @@ use crate::{attachments::PendingAttachment, config::NotificationConfig, keymap::
 /// Complete mutable TUI state owned by the single UI event loop.
 #[derive(Debug)]
 pub(crate) struct AppState {
-    pub(crate) theme_preset: ThemePreset,
+    pub(crate) theme_registry: ThemeRegistry,
+    pub(crate) theme_name: String,
     pub(crate) theme: Theme,
     pub(crate) keymap: ChatKeymap,
     pub(crate) keymap_file: KeymapFile,
@@ -172,7 +174,8 @@ impl AppState {
         let graphics_protocol = GraphicsProtocol::detect(theme.monochrome);
         Self {
             composer: new_configured_composer(&theme),
-            theme_preset: preset,
+            theme_registry: ThemeRegistry::builtin(),
+            theme_name: preset.as_str().to_owned(),
             theme,
             keymap: ChatKeymap::default(),
             keymap_file: KeymapFile::default(),
@@ -264,18 +267,6 @@ impl AppState {
     /// Clears any active toast banner.
     pub(crate) fn clear_banner(&mut self) {
         self.banner = None;
-    }
-
-    /// Hot-swaps the active UI theme and invalidates cached message & thread lines.
-    pub(crate) fn apply_theme(&mut self, preset: ThemePreset) {
-        self.theme_preset = preset;
-        self.theme = Theme::resolve(preset, self.theme.monochrome);
-        self.stream.bump_revision();
-        if let Some(thread) = self.thread.as_deref_mut() {
-            thread.stream.bump_revision();
-        }
-        self.sync_composer_placeholder();
-        self.sync_thread_composer();
     }
 
     /// Returns `true` when the workspace or active channel messages are currently loading.

@@ -1,11 +1,10 @@
 //! Exhaustive TEA effect dispatcher routing each [`Effect`] to its async task or session handler.
 
-use std::{collections::HashSet, time::Duration};
+use std::collections::HashSet;
 
 use kerm_chat_api::PostPageCursor;
 use kerm_chat_rt::RealtimeCommand;
 use kerm_tui::{TerminalSession, apply_window_title, dispatch_notification};
-use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use super::{
@@ -24,7 +23,7 @@ use super::{
     },
     search_tasks::{spawn_search_effect, spawn_set_post_flagged},
     session_effects::{
-        handle_connect_effect, handle_edit_keymap, handle_reload_keymap,
+        handle_connect_effect, handle_edit_keymap, handle_edit_theme, handle_reload_config,
         handle_save_collapsed_sections, handle_save_command_history, handle_save_keymap,
         handle_save_notifications, handle_save_theme, handle_set_mouse_capture,
         handle_switch_workspace, save_workspace_preference, send_realtime_cmd,
@@ -37,7 +36,7 @@ use super::{
     },
 };
 use crate::{
-    action::{Action, Effect, MediaEffect, PostEffect, QueryEffect, SessionEffect, StatusEffect},
+    action::{Effect, MediaEffect, PostEffect, QueryEffect, SessionEffect, StatusEffect},
     state::AppState,
 };
 
@@ -144,10 +143,12 @@ fn dispatch_preference_or_notify_effect(
         SessionEffect::SaveWorkspacePreference(subdomain) => {
             save_workspace_preference(ctx, &subdomain);
         }
-        SessionEffect::SaveTheme(preset) => handle_save_theme(ctx, preset),
+        SessionEffect::SaveTheme(name) => handle_save_theme(ctx, name),
+        SessionEffect::EditTheme { name, base } => handle_edit_theme(ctx, name, base),
+        SessionEffect::ReloadThemes => handle_reload_config(ctx, true),
         SessionEffect::SaveKeymap(preset) => handle_save_keymap(ctx, preset),
         SessionEffect::EditKeymap => handle_edit_keymap(ctx),
-        SessionEffect::ReloadKeymap => handle_reload_keymap(ctx),
+        SessionEffect::ReloadKeymap => handle_reload_config(ctx, false),
         SessionEffect::SetMouseCapture(enabled) => {
             handle_set_mouse_capture(session, ctx, enabled);
         }
@@ -237,34 +238,6 @@ fn dispatch_paged_posts_query(
         _ => return,
     };
     spawn_load_paged_posts(ctx, job, known_users);
-}
-
-/// Closes the UI action queue and gives draft writes a bounded time to finish on shutdown.
-pub(super) async fn flush_and_drain_drafts(
-    ctx: &mut RuntimeContext,
-    state: &mut AppState,
-    receiver: mpsc::Receiver<Action>,
-) {
-    drop(receiver);
-    let effects = crate::action::flush_active_drafts(state);
-    dispatch_effects(None, ctx, state, effects);
-    let handles = std::mem::take(&mut ctx.draft_tasks);
-    if handles.is_empty() {
-        return;
-    }
-    let drain = async {
-        for task in handles.into_values() {
-            if let Err(err) = task.handle.await {
-                tracing::warn!(error = %err, "draft sync task failed during shutdown");
-            }
-        }
-    };
-    if tokio::time::timeout(Duration::from_secs(2), drain)
-        .await
-        .is_err()
-    {
-        tracing::warn!("timed out waiting for pending draft sync tasks on exit");
-    }
 }
 
 fn dispatch_post_effect(ctx: &mut RuntimeContext, effect: PostEffect) {

@@ -201,6 +201,12 @@ impl ConfigStore {
         self.paths.keymap_path()
     }
 
+    /// Returns the path to the shared custom themes directory (`<config_dir>/kerm/themes`).
+    #[must_use]
+    pub(crate) fn themes_dir(&self) -> std::path::PathBuf {
+        self.paths.themes_dir()
+    }
+
     /// Loads `[ui]` and `[meet]` from `<config_dir>/kerm/config.toml`.
     #[must_use]
     pub(crate) fn load_config(&self) -> MeetConfig {
@@ -273,7 +279,7 @@ fn default_nick() -> String {
 #[cfg(test)]
 mod tests {
     use kerm_core::KermPaths;
-    use kerm_tui::{ThemePreset, UiConfigStore, UiPreferences};
+    use kerm_tui::{UiConfigStore, UiPreferences};
 
     use super::{ConfigStore, MeetConfig, MeetNotificationConfig, MeetNotifyMode};
 
@@ -299,7 +305,7 @@ mod tests {
             paths: paths.clone(),
         };
         let expected_ui = UiPreferences {
-            theme: ThemePreset::Tokyo,
+            theme: "tokyo".to_owned(),
             keymap: kerm_tui::KeymapPreset::Default,
             lang: Some("fr".to_owned()),
             mouse_capture: true,
@@ -349,7 +355,7 @@ mod tests {
         assert!(store.save_service_config(&MeetConfig::default()).is_err());
         assert!(
             store
-                .update_ui_preferences(|ui| ui.theme = ThemePreset::Laurent)
+                .update_ui_preferences(|ui| ui.theme = "laurent".to_owned())
                 .is_err()
         );
         assert_eq!(std::fs::read_to_string(paths.config_path())?, original);
@@ -375,10 +381,10 @@ mod tests {
 
         // 1. Meet loads initial config (default theme = Charm).
         let mut meet_cfg = store.load_config();
-        assert_eq!(meet_cfg.ui.theme, ThemePreset::Charm);
+        assert_eq!(meet_cfg.ui.theme, "charm");
 
         // 2. Chat persists a theme change in [ui] of the same config.toml.
-        UiPreferences::update_in_config(&paths, |ui| ui.theme = ThemePreset::Laurent)?;
+        UiPreferences::update_in_config(&paths, |ui| ui.theme = "laurent".to_owned())?;
 
         // 3. Meet saves recent_rooms and audio_input from its earlier loaded MeetConfig.
         meet_cfg.audio_input = Some("USB Mic".to_owned());
@@ -387,7 +393,7 @@ mod tests {
         // 4. Reloading config.toml must preserve Chat's theme along with Meet's settings.
         let reloaded = store.load_config();
         std::fs::remove_dir_all(dir)?;
-        assert_eq!(reloaded.ui.theme, ThemePreset::Laurent);
+        assert_eq!(reloaded.ui.theme, "laurent");
         assert_eq!(reloaded.recent_rooms, vec!["standup-dev".to_owned()]);
         assert_eq!(reloaded.audio_input.as_deref(), Some("USB Mic"));
         Ok(())

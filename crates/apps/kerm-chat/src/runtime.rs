@@ -28,8 +28,8 @@ use crossterm::event::{Event, EventStream, MouseEventKind};
 use futures_util::StreamExt;
 use kerm_chat_api::{BearerToken, ChatClient};
 use kerm_tui::{
-    TerminalEvent, TerminalSession, ThemePreset, drain_wheel_burst, poll_ready_terminal_event,
-    wheel_scroll_direction,
+    TerminalEvent, TerminalSession, ThemePreset, ThemeRegistry, drain_wheel_burst,
+    poll_ready_terminal_event, wheel_scroll_direction,
 };
 use rust_i18n::t;
 use tokio::sync::mpsc;
@@ -69,10 +69,12 @@ enum LoopEvent {
 pub(crate) async fn run(
     store: ConfigStore,
     user_config: UserConfig,
+    theme_registry: ThemeRegistry,
     initial_token: Option<String>,
 ) -> Result<()> {
     let mut session = TerminalSession::enter_with_mouse(user_config.ui.mouse_capture)?;
-    let (state, ctx, rx) = init_runtime_session(store, user_config, initial_token.as_deref());
+    let (state, ctx, rx) =
+        init_runtime_session(store, user_config, theme_registry, initial_token.as_deref());
     run_loop(&mut session, state, ctx, rx).await
 }
 
@@ -124,7 +126,7 @@ async fn run_loop(
     preview
         .hd
         .clear_if_deactivated(&mut stdout(), state.graphics_protocol, false);
-    effects::flush_and_drain_drafts(&mut ctx, &mut state, rx).await;
+    draft_tasks::flush_and_drain_drafts(&mut ctx, &mut state, rx).await;
     info!("kerm-chat TUI exited cleanly");
     Ok(())
 }
@@ -132,17 +134,19 @@ async fn run_loop(
 fn init_runtime_session(
     store: ConfigStore,
     user_config: UserConfig,
+    theme_registry: ThemeRegistry,
     initial_token: Option<&str>,
 ) -> (AppState, RuntimeContext, mpsc::Receiver<Action>) {
     let env_display = store.env_path().display().to_string();
     let (tx, rx) = mpsc::channel::<Action>(ACTION_CHANNEL_CAPACITY);
     let (mut state, api) = build_initial_state(
-        user_config.ui.theme,
         &env_display,
         initial_token,
         user_config.workspace.clone(),
         &tx,
     );
+    state.theme_registry = theme_registry;
+    state.apply_theme_name(&user_config.ui.theme);
     state.mouse_capture = MouseCapture::from_bool(user_config.ui.mouse_capture);
     state.keymap_file = kerm_tui::KeymapFile::load(&store.keymap_path());
     state.apply_keymap(user_config.ui.keymap);
@@ -264,15 +268,15 @@ fn terminal_event_to_loop(event: TerminalEvent, state: &mut AppState) -> LoopEve
 }
 
 fn build_initial_state(
-    preset: ThemePreset,
     env_display: &str,
     initial_token: Option<&str>,
     preferred_workspace: Option<String>,
     tx: &mpsc::Sender<Action>,
 ) -> (AppState, Option<ChatClient>) {
+    let default_preset = ThemePreset::default();
     let Some(raw) = initial_token else {
         return (
-            AppState::onboarding(preset, env_display.to_owned(), None),
+            AppState::onboarding(default_preset, env_display.to_owned(), None),
             None,
         );
     };
@@ -290,12 +294,12 @@ fn build_initial_state(
                     other => other.to_string(),
                 };
                 (
-                    AppState::onboarding(preset, env_display.to_owned(), Some(msg)),
+                    AppState::onboarding(default_preset, env_display.to_owned(), Some(msg)),
                     None,
                 )
             },
             |api| {
-                let state = AppState::new(preset);
+                let state = AppState::new(default_preset);
                 spawn_workspace_load(
                     api.clone(),
                     preferred_workspace,

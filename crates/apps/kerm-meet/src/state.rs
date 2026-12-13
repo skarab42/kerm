@@ -16,7 +16,7 @@ use kerm_meet_media::{AudioDeviceStatus, AudioLevelSnapshot, CameraDeviceStatus,
 use kerm_meet_rt::{ConnectionState, ExtDiscoService, MediaFlags, Participant, RoomMessage};
 use kerm_tui::{
     BannerKind, CompletionVisibility, ComposerStyle, GraphicsProtocol, InputHistory, KeymapFile,
-    NotifyCapabilities, SlashCompletion, Theme, ThemePreset,
+    NotifyCapabilities, SlashCompletion, Theme, ThemePreset, ThemeRegistry,
 };
 use ratatui_textarea::TextArea;
 
@@ -70,7 +70,8 @@ pub(crate) enum RoomFocus {
 pub(crate) struct AppState {
     pub(crate) screen: Screen,
     pub(crate) overlay: Overlay,
-    pub(crate) theme_preset: ThemePreset,
+    pub(crate) theme_registry: ThemeRegistry,
+    pub(crate) theme_name: String,
     pub(crate) theme: Theme,
     pub(crate) keymap: MeetKeymap,
     pub(crate) keymap_file: KeymapFile,
@@ -147,7 +148,8 @@ impl AppState {
         Self {
             screen: Screen::Lobby,
             overlay: Overlay::None,
-            theme_preset: preset,
+            theme_registry: ThemeRegistry::builtin(),
+            theme_name: preset.as_str().to_owned(),
             graphics_protocol: GraphicsProtocol::detect(theme.monochrome),
             composer: Self::new_composer(&theme, false),
             theme,
@@ -235,15 +237,6 @@ impl AppState {
         kerm_tui::set_composer_cursor(&mut self.composer, &self.theme, focused);
     }
 
-    /// Applies a theme preset while preserving `NO_COLOR`.
-    pub(crate) fn set_theme(&mut self, preset: ThemePreset) {
-        self.theme_preset = preset;
-        self.theme = Theme::resolve(preset, self.theme.monochrome);
-        let placeholder = Self::composer_placeholder();
-        let style = ComposerStyle::new(&self.theme, &placeholder, self.is_composer_focused());
-        kerm_tui::configure_composer_textarea(&mut self.composer, style);
-    }
-
     /// Returns the composer's current text joined with newlines.
     #[must_use]
     pub(crate) fn composer_text(&self) -> String {
@@ -272,7 +265,7 @@ impl AppState {
     #[must_use]
     pub(crate) fn slash_completions(&self) -> Vec<SlashCompletion> {
         let input = self.composer_text();
-        crate::command::complete_slash(&input)
+        crate::command::complete_slash(&input, &self.theme_registry)
     }
 
     /// Returns `true` when `sid` matches the currently active Jingle session.

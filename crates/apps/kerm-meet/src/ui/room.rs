@@ -207,7 +207,6 @@ fn render_chat_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState) -> u1
         messages: &state.messages,
         messages_revision: state.messages_revision,
         first_message_seq: state.first_message_seq,
-        theme_preset: state.theme_preset,
         theme: &state.theme,
         width: area.width,
         height: area.height,

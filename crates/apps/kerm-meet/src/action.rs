@@ -62,6 +62,10 @@ pub(crate) enum Action {
     KeymapReloaded(KeymapFile),
     /// Result of creating/opening `keymap.toml` in the OS default editor.
     KeymapEditResult(Result<PathBuf, String>),
+    /// Reloaded custom `.toml` themes registry from disk.
+    ThemesReloaded(kerm_tui::ThemeRegistry),
+    /// Result of creating/opening a custom theme `.toml` in the OS default editor.
+    ThemeEditResult(Result<PathBuf, String>),
 }
 
 /// Declarative side effects executed by `runtime.rs` outside the pure reducer.
@@ -99,8 +103,12 @@ pub(crate) enum Effect {
     },
     /// Persist preferred local webcam device name to `config.toml`.
     SaveCameraDevice(Option<String>),
-    /// Persist a newly chosen theme preset to shared `config.toml`.
-    SaveTheme(ThemePreset),
+    /// Persist a newly chosen theme name to shared `config.toml`.
+    SaveTheme(String),
+    /// Ensure `<themes_dir>/<name>.toml` exists and open it in the OS default editor.
+    EditTheme { name: String, base: ThemePreset },
+    /// Reload custom `.toml` themes from `<themes_dir>`.
+    ReloadThemes,
     /// Persist a newly chosen keymap preset to shared `config.toml`.
     SaveKeymap(KeymapPreset),
     /// Ensure `keymap.toml` exists and open it in the OS default editor.
@@ -160,12 +168,30 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             state.room_input = raw;
             lobby::try_join_room(state)
         }
+        other => reduce_config_action(state, other),
+    }
+}
+
+fn reduce_config_action(state: &mut AppState, action: Action) -> Vec<Effect> {
+    match action {
         Action::KeymapReloaded(file) => {
             state.reload_keymap_file(file);
             state.set_info_banner(t!("keymap.reloaded").into_owned());
             Vec::new()
         }
-        Action::KeymapEditResult(result) => composer::apply_keymap_edit_result(state, result),
+        Action::KeymapEditResult(result) => {
+            composer::apply_file_edit_result(state, result, "keymap.opened", "keymap.open_failed")
+        }
+        Action::ThemesReloaded(registry) => {
+            let count = registry.custom_count();
+            state.reload_themes(registry);
+            state.set_info_banner(t!("theme.reloaded", count = count).into_owned());
+            Vec::new()
+        }
+        Action::ThemeEditResult(result) => {
+            composer::apply_file_edit_result(state, result, "theme.opened", "theme.open_failed")
+        }
+        _ => Vec::new(),
     }
 }
 

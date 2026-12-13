@@ -1,10 +1,21 @@
-//! Semantic UI theme definitions (`charm`, `tokyo`, `laurent`, `light`) and `NO_COLOR` support.
+//! Semantic UI theme definitions (`charm`, `tokyo`, `laurent`, `light`), custom `.toml`
+//! theme loading, and `NO_COLOR` support.
 //!
 //! Widgets must consume [`Theme`] tokens rather than hardcoding terminal colors.
+
+mod custom;
+mod parser;
+#[cfg(test)]
+mod tests;
 
 use clap::ValueEnum;
 use ratatui::style::{Color, Modifier, Style};
 use serde::{Deserialize, Serialize};
+
+pub use self::custom::{
+    ThemeCommandArg, ThemeEntry, ThemeRegistry, ensure_theme_file, normalize_custom_theme_name,
+    parse_theme_command_arg,
+};
 
 /// Built-in UI theme presets selectable via `--theme` or `/theme`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
@@ -333,55 +344,5 @@ impl Theme {
         } else {
             Style::default().bg(self.selection_bg).fg(self.selection_fg)
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{Theme, ThemePreset};
-
-    #[test]
-    fn nick_color_is_deterministic_across_calls() {
-        let theme = Theme::from_preset(ThemePreset::Charm);
-        assert_eq!(theme.nick_color("alice"), theme.nick_color("alice"));
-    }
-
-    #[test]
-    fn all_presets_construct_distinct_accents_and_adaptive_text() {
-        let charm = Theme::from_preset(ThemePreset::Charm);
-        let tokyo = Theme::from_preset(ThemePreset::Tokyo);
-        let laurent = Theme::from_preset(ThemePreset::Laurent);
-        let light = Theme::from_preset(ThemePreset::Light);
-        assert_ne!(charm.accent, tokyo.accent);
-        assert_ne!(tokyo.accent, laurent.accent);
-        assert_ne!(laurent.accent, light.accent);
-        assert_ne!(charm.accent, light.accent);
-        for preset in ThemePreset::ALL {
-            let theme = Theme::from_preset(*preset);
-            assert_eq!(theme.text, ratatui::style::Color::Reset);
-            assert!(
-                !theme.nick_palette.contains(&theme.accent),
-                "preset {} nick_palette must not collide with primary accent",
-                preset.as_str()
-            );
-        }
-    }
-
-    #[test]
-    fn monochrome_theme_uses_reset_colors_and_reversed_selection() {
-        let mono = Theme::resolve(ThemePreset::Charm, true);
-        assert!(mono.monochrome);
-        assert_eq!(mono.accent, ratatui::style::Color::Reset);
-        assert_eq!(mono.selection_bg, ratatui::style::Color::Reset);
-        assert!(
-            mono.selection_style()
-                .add_modifier
-                .contains(ratatui::style::Modifier::REVERSED)
-        );
-        assert!(
-            mono.pill_style()
-                .add_modifier
-                .contains(ratatui::style::Modifier::REVERSED)
-        );
     }
 }

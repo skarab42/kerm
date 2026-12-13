@@ -3,7 +3,7 @@
 use clap::Parser;
 use color_eyre::Result;
 use kerm_meet_rt::DisplayName;
-use kerm_tui::{UiConfigStore, cli::save_if_overridden};
+use kerm_tui::{ThemeRegistry, UiConfigStore, cli::save_if_overridden};
 use tracing::info;
 
 use crate::{
@@ -21,7 +21,7 @@ pub fn run_cli() -> Result<()> {
     color_eyre::install()?;
     kerm_tui::init_local_offset();
 
-    let args = Cli::parse();
+    let mut args = Cli::parse();
     let (_log_guard, log_path) = kerm_tui::logging::init(
         "kerm-meet",
         args.common.log_file.as_deref(),
@@ -29,6 +29,8 @@ pub fn run_cli() -> Result<()> {
     )?;
 
     let store = ConfigStore::new();
+    let theme_registry = ThemeRegistry::load_from_dir(&store.themes_dir());
+    theme_registry.validate_cli_theme(&mut args.common.theme);
     let mut cfg = store.load_config();
     let ui_changed = cfg.ui.apply_cli_overrides(&args.common);
     if let Some(ui) = save_if_overridden(ui_changed, || {
@@ -52,7 +54,7 @@ pub fn run_cli() -> Result<()> {
     );
 
     let rt = tokio::runtime::Runtime::new()?;
-    rt.block_on(runtime::run(store, cfg, args.room))
+    rt.block_on(runtime::run(store, cfg, theme_registry, args.room))
 }
 
 /// Persists a validated CLI `--nick` override into `cfg` and `config.toml`.
@@ -110,7 +112,11 @@ mod tests {
         std::fs::remove_dir_all(&dir)?;
 
         assert_eq!(reloaded.nick, "Alice");
-        let mut state = AppState::new(reloaded.ui.theme, reloaded.nick, reloaded.recent_rooms);
+        let mut state = AppState::new(
+            kerm_tui::ThemePreset::default(),
+            reloaded.nick,
+            reloaded.recent_rooms,
+        );
         let effects = reduce(&mut state, Action::JoinRequested("standup-dev".to_owned()));
         assert_eq!(
             effects,

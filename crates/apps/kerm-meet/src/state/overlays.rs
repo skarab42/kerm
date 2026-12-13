@@ -3,7 +3,8 @@
 
 use kerm_meet_media::{AudioDevices, CameraDeviceInfo};
 use kerm_tui::{
-    KeymapFile, KeymapPickerState, KeymapPreset, NotifySettingsState, ThemePickerState,
+    ComposerStyle, KeymapFile, KeymapPickerState, KeymapPreset, NotifySettingsState,
+    ThemePickerState, ThemePreset, ThemeRegistry,
 };
 use ratatui::layout::Rect;
 
@@ -142,6 +143,7 @@ pub(crate) struct LayoutRegions {
     pub(crate) help_max_scroll: u16,
     pub(crate) modal_cancel_btn: Rect,
     pub(crate) theme_list: Rect,
+    pub(crate) theme_list_offset: usize,
     pub(crate) keymap_list: Rect,
     pub(crate) notify_list: Rect,
     pub(crate) lobby_recent: Rect,
@@ -152,7 +154,10 @@ impl AppState {
     /// Opens the interactive `/theme` live-preview picker modal.
     pub(crate) fn open_theme_picker(&mut self) {
         self.keymap.reset_pending();
-        self.overlay = Overlay::ThemePicker(ThemePickerState::open(self.theme_preset));
+        self.overlay = Overlay::ThemePicker(ThemePickerState::open(
+            &self.theme_name,
+            &self.theme_registry,
+        ));
         self.sync_composer_focus();
     }
 
@@ -172,5 +177,28 @@ impl AppState {
     pub(crate) fn reload_keymap_file(&mut self, file: KeymapFile) {
         self.keymap_file = file;
         self.keymap = MeetKeymap::load(self.keymap.preset, &self.keymap_file);
+    }
+
+    /// Returns the built-in base preset corresponding to the active theme (or `Charm` for custom).
+    #[must_use]
+    pub(crate) fn current_theme_base(&self) -> ThemePreset {
+        ThemePreset::parse_name(&self.theme_name).unwrap_or_default()
+    }
+
+    /// Applies a theme by name from [`Self::theme_registry`] while preserving `NO_COLOR`.
+    pub(crate) fn apply_theme_name(&mut self, name: &str) {
+        let (canonical, resolved) = self.theme_registry.resolve(name, self.theme.monochrome);
+        self.theme_name = canonical;
+        self.theme = resolved;
+        let placeholder = Self::composer_placeholder();
+        let style = ComposerStyle::new(&self.theme, &placeholder, self.is_composer_focused());
+        kerm_tui::configure_composer_textarea(&mut self.composer, style);
+    }
+
+    /// Replaces the custom theme registry and re-resolves the active theme.
+    pub(crate) fn reload_themes(&mut self, registry: ThemeRegistry) {
+        self.theme_registry = registry;
+        let current = self.theme_name.clone();
+        self.apply_theme_name(&current);
     }
 }

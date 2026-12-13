@@ -1,7 +1,7 @@
 //! Mouse click and scroll hit-testing using recorded [`crate::state::LayoutRegions`].
 
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
-use kerm_tui::{KeymapPreset, ThemePreset, hit_list_row, notify_item_at_row, scroll_help_modal};
+use kerm_tui::{KeymapPreset, hit_list_row, notify_item_at_row, scroll_help_modal};
 use ratatui::layout::Position;
 
 use super::{Effect, lobby::try_join_room, notify, overlays, video};
@@ -108,8 +108,8 @@ fn handle_overlay_click(
 ) -> Vec<Effect> {
     if !regions.overlay_modal.contains(pos) || regions.modal_cancel_btn.contains(pos) {
         if let Overlay::ThemePicker(picker) = &state.overlay {
-            let orig = picker.original;
-            overlays::cancel_theme_picker(state, orig);
+            let orig = picker.original.clone();
+            overlays::cancel_theme_picker(state, &orig);
         } else {
             state.overlay = Overlay::None;
             state.keymap.reset_pending();
@@ -118,10 +118,16 @@ fn handle_overlay_click(
         return Vec::new();
     }
     if matches!(state.overlay, Overlay::ThemePicker(_))
-        && let Some(&preset) = hit_list_row(regions.theme_list, 0, ThemePreset::ALL.len(), pos)
-            .and_then(|idx| ThemePreset::ALL.get(idx))
+        && let Some(name) = hit_list_row(
+            regions.theme_list,
+            regions.theme_list_offset,
+            state.theme_registry.entries().len(),
+            pos,
+        )
+        .and_then(|idx| state.theme_registry.entries().get(idx))
+        .map(|entry| entry.name.clone())
     {
-        return overlays::apply_theme_picker(state, preset);
+        return overlays::apply_theme_picker(state, &name);
     }
     if matches!(state.overlay, Overlay::KeymapPicker(_))
         && let Some(&preset) = hit_list_row(regions.keymap_list, 0, KeymapPreset::ALL.len(), pos)

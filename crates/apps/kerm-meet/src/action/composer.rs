@@ -6,7 +6,7 @@ use crossterm::event::KeyEvent;
 use kerm_meet_rt::MeetCommand;
 use kerm_tui::{
     CommonComposerAction, CompletionVisibility, ComposerContext, ComposerStyle, DispatchOutcome,
-    KeymapPreset, SlashInput, ThemePreset, parse_slash_input,
+    KeymapPreset, SlashInput, parse_slash_input,
 };
 use rust_i18n::t;
 
@@ -164,23 +164,46 @@ fn handle_video_command(state: &mut AppState, arg: &str) -> Vec<Effect> {
 }
 
 fn handle_theme_command(state: &mut AppState, arg: &str) -> Vec<Effect> {
-    if arg.is_empty() {
-        state.open_theme_picker();
-        return Vec::new();
-    }
-    if let Some(preset) = ThemePreset::parse_name(arg) {
-        state.set_theme(preset);
-        state.clear_banner();
-        vec![Effect::SaveTheme(preset)]
-    } else {
-        state.set_error_banner(
-            t!(
-                "error.unknown_theme",
-                themes = ThemePreset::available_names()
-            )
-            .into_owned(),
-        );
-        Vec::new()
+    match kerm_tui::parse_theme_command_arg(arg) {
+        kerm_tui::ThemeCommandArg::Picker => {
+            state.open_theme_picker();
+            Vec::new()
+        }
+        kerm_tui::ThemeCommandArg::Reload => vec![Effect::ReloadThemes],
+        kerm_tui::ThemeCommandArg::Edit(explicit) => {
+            let target = explicit.map_or_else(
+                || state.theme_registry.default_edit_name(&state.theme_name),
+                str::to_owned,
+            );
+            let Some(name) = kerm_tui::normalize_custom_theme_name(&target) else {
+                state.set_error_banner(
+                    t!("theme.edit_invalid", name = target.as_str()).into_owned(),
+                );
+                return Vec::new();
+            };
+            vec![Effect::EditTheme {
+                name,
+                base: state.current_theme_base(),
+            }]
+        }
+        kerm_tui::ThemeCommandArg::Select(name) => {
+            if let Some(entry) = state.theme_registry.find(name) {
+                let canonical = entry.name.clone();
+                state.apply_theme_name(&canonical);
+                state
+                    .set_info_banner(t!("theme.switched", theme = canonical.as_str()).into_owned());
+                vec![Effect::SaveTheme(canonical)]
+            } else {
+                state.set_error_banner(
+                    t!(
+                        "error.unknown_theme",
+                        themes = state.theme_registry.available_names()
+                    )
+                    .into_owned(),
+                );
+                Vec::new()
+            }
+        }
     }
 }
 
@@ -217,17 +240,19 @@ pub(super) fn apply_keymap_preset(state: &mut AppState, preset: KeymapPreset) ->
     vec![Effect::SaveKeymap(preset)]
 }
 
-pub(super) fn apply_keymap_edit_result(
+pub(super) fn apply_file_edit_result(
     state: &mut AppState,
     result: Result<PathBuf, String>,
+    opened_key: &str,
+    failed_key: &str,
 ) -> Vec<Effect> {
     match result {
         Ok(path) => {
             let short = kerm_tui::shorten_path_display(&path.display().to_string(), 48);
-            state.set_info_banner(t!("keymap.opened", path = short.as_str()).into_owned());
+            state.set_info_banner(t!(opened_key, path = short.as_str()).into_owned());
         }
         Err(detail) => {
-            state.set_error_banner(t!("keymap.open_failed", detail = detail.as_str()).into_owned());
+            state.set_error_banner(t!(failed_key, detail = detail.as_str()).into_owned());
         }
     }
     Vec::new()
