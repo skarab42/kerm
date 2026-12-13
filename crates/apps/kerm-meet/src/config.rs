@@ -309,6 +309,7 @@ mod tests {
             keymap: kerm_tui::KeymapPreset::Default,
             lang: Some("fr".to_owned()),
             mouse_capture: true,
+            update_check: kerm_core::UpdateCheckFrequency::Daily,
         };
         store.update_ui_preferences(|ui| *ui = expected_ui.clone())?;
 

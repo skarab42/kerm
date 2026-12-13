@@ -7,6 +7,7 @@ use kerm_chat_api::{
     models::user::{CustomStatus, PresenceState},
 };
 use kerm_chat_rt::WorkspaceSubscription;
+use kerm_core::{ReleaseInfo, UpdateCheckFrequency};
 use kerm_tui::{KeymapPreset, Theme};
 use uuid::Uuid;
 
@@ -71,6 +72,9 @@ pub(crate) enum SessionEffect {
     SaveCommandHistory(Vec<String>),
     SaveCollapsedSections(Vec<String>),
     SaveNotifications(NotificationConfig),
+    SaveUpdateCheck(UpdateCheckFrequency),
+    CheckForUpdate,
+    InstallUpdate(Box<ReleaseInfo>),
     Notify {
         title: String,
         body: String,

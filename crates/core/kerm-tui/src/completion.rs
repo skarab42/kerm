@@ -4,6 +4,8 @@ pub(crate) mod inline;
 
 use std::cmp::Reverse;
 
+use kerm_core::UpdateCheckFrequency;
+
 pub use self::inline::{
     InlineCycleState, InlineToken, InlineTriggerKind, MIN_EMOJI_QUERY_LEN, active_inline_token,
     apply_inline_tab_completion, detect_inline_token, replace_inline_token,
@@ -152,6 +154,13 @@ pub fn complete_keymap_arg(arg: &str) -> Vec<SlashCompletion> {
     complete_from_list(candidates, arg, "", |item| format!("/keymap {item}"))
 }
 
+/// Fuzzy-completes an `/update <arg>` argument against supported automatic check frequencies.
+#[must_use]
+pub fn complete_update_arg(arg: &str) -> Vec<SlashCompletion> {
+    let candidates = UpdateCheckFrequency::ALL.iter().map(|freq| freq.as_str());
+    complete_from_list(candidates, arg, "", |item| format!("/update {item}"))
+}
+
 /// Returns fuzzy-matched slash-command name suggestions for a `/...` prefix.
 #[must_use]
 pub fn complete_command_names(prefix: &str, commands: &[CommandDef]) -> Vec<SlashCompletion> {
@@ -269,10 +278,12 @@ fn cycle_completion<'a>(
 
 #[cfg(test)]
 mod tests {
+    use kerm_core::UpdateCheckFrequency;
+
     use super::{
         CommandDef, SlashInput, complete_command_names, complete_from_list, complete_keymap_arg,
-        complete_theme_arg, dispatch_slash_completion, ghost_suffix, next_completion,
-        parse_slash_input, prev_completion,
+        complete_theme_arg, complete_update_arg, dispatch_slash_completion, ghost_suffix,
+        next_completion, parse_slash_input, prev_completion,
     };
     use crate::{
         keymap::KeymapPreset,
@@ -407,6 +418,25 @@ mod tests {
         let reload = complete_keymap_arg("rel");
         assert_eq!(reload.len(), 1);
         assert_eq!(reload[0].insert, "/keymap reload");
+    }
+
+    #[test]
+    fn complete_update_arg_matches_frequencies() {
+        let all = complete_update_arg("");
+        assert_eq!(all.len(), UpdateCheckFrequency::ALL.len());
+        assert_eq!(
+            all.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(),
+            vec!["startup", "daily", "weekly", "off"]
+        );
+
+        let weekly = complete_update_arg("wk");
+        assert_eq!(weekly.len(), 1);
+        assert_eq!(weekly[0].label, "weekly");
+        assert_eq!(weekly[0].insert, "/update weekly");
+
+        let off = complete_update_arg("of");
+        assert_eq!(off.len(), 1);
+        assert_eq!(off[0].insert, "/update off");
     }
 
     #[test]

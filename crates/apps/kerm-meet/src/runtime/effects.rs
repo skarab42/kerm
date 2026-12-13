@@ -4,7 +4,7 @@ use kerm_meet_media::VoiceSessionConfig;
 use kerm_meet_rt::{DisplayName, MeetCommand, MeetEvent, MeetSessionConfig, RoomName};
 use kerm_tui::{apply_window_title, dispatch_notification};
 use rust_i18n::t;
-use tokio::sync::mpsc::error::TrySendError;
+use tokio::sync::mpsc::{self, error::TrySendError};
 use tracing::warn;
 
 use super::{
@@ -17,7 +17,36 @@ use super::{
         disconnect_gracefully, spawn_session_handle, spawn_voice_handle, stop_voice_gracefully,
     },
 };
-use crate::action::{Action, Effect};
+use crate::{
+    action::{Action, Effect},
+    config::ConfigStore,
+    state::{AppState, Overlay},
+};
+
+pub(super) fn init_meet_updates(
+    state: &mut AppState,
+    store: &ConfigStore,
+    freq: kerm_core::UpdateCheckFrequency,
+    tx: &mpsc::Sender<Action>,
+) {
+    state.update_check = freq;
+    let path = kerm_tui::UiConfigStore::kerm_paths(store).update_state_path();
+    if let Some(changelog) =
+        kerm_core::update::take_startup_changelog(&path, env!("CARGO_PKG_VERSION"))
+    {
+        state.overlay = Overlay::WhatsNew(kerm_tui::WhatsNewModalState::new(
+            changelog.version,
+            changelog.body,
+        ));
+    }
+    kerm_core::update::spawn_passive_update_check(
+        ("kerm-meet", env!("CARGO_PKG_VERSION")),
+        path,
+        freq,
+        tx.clone(),
+        Action::Update,
+    );
+}
 
 pub(super) async fn shutdown_sessions(ctx: &mut RuntimeContext) {
     if let Some(voice) = ctx.active_voice.take() {
@@ -103,6 +132,36 @@ fn dispatch_config_effect(ctx: &mut RuntimeContext, effect: Effect) {
             persist_meet_config(&ctx.store, &mut ctx.config, "notifications", |cfg| {
                 cfg.notifications = notifications;
             });
+        }
+        other => dispatch_update_effect(ctx, other),
+    }
+}
+
+fn dispatch_update_effect(ctx: &mut RuntimeContext, effect: Effect) {
+    match effect {
+        Effect::SaveUpdateCheck(freq) => {
+            persist_ui_preference(&ctx.store, &mut ctx.config, "update_check", |ui| {
+                ui.update_check = freq;
+            });
+        }
+        Effect::CheckForUpdate => {
+            let path = kerm_tui::UiConfigStore::kerm_paths(&ctx.store).update_state_path();
+            kerm_core::update::spawn_manual_update_check(
+                ("kerm-meet", env!("CARGO_PKG_VERSION")),
+                path,
+                ctx.tx.clone(),
+                Action::Update,
+            );
+        }
+        Effect::InstallUpdate(release) => {
+            let path = kerm_tui::UiConfigStore::kerm_paths(&ctx.store).update_state_path();
+            kerm_core::update::spawn_install_update(
+                ("kerm-meet", env!("CARGO_PKG_VERSION")),
+                path,
+                release,
+                ctx.tx.clone(),
+                Action::Update,
+            );
         }
         _ => {}
     }

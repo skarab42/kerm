@@ -40,6 +40,12 @@ fn handle_scroll(state: &mut AppState, pos: Position, regions: LayoutRegions, up
         Overlay::AudioPicker(picker) => overlays::move_audio_selection(picker, delta),
         Overlay::CameraPicker(picker) => overlays::move_camera_selection(picker, delta),
         Overlay::NotifySettings(modal) => modal.move_by(delta),
+        Overlay::Update(modal) => {
+            modal.scroll_by(if up { -3 } else { 3 }, regions.overlay_max_scroll);
+        }
+        Overlay::WhatsNew(modal) => {
+            modal.scroll_by(if up { -3 } else { 3 }, regions.overlay_max_scroll);
+        }
         Overlay::None if state.screen == Screen::Room => scroll_room_pane(state, pos, regions, up),
         Overlay::None => {}
     }

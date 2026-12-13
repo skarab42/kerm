@@ -33,6 +33,14 @@ pub(super) fn handle_save_notifications(
     persist_service_preferences(ctx, "notifications");
 }
 
+pub(super) fn handle_save_update_check(
+    ctx: &mut RuntimeContext,
+    freq: kerm_core::UpdateCheckFrequency,
+) {
+    ctx.user_config.ui.update_check = freq;
+    persist_ui_preference(ctx, "update_check", |ui| ui.update_check = freq);
+}
+
 pub(super) fn save_workspace_preference(ctx: &mut RuntimeContext, subdomain: &Subdomain) {
     ctx.user_config.workspace = Some(subdomain.as_str().to_owned());
     persist_service_preferences(ctx, "workspace");

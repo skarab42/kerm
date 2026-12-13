@@ -1,13 +1,18 @@
 //! Shared suite configuration (`<config_dir>/kerm/config.toml`) and OS directory resolution.
 
+mod sections;
+mod update_check;
+
 use std::{
     fs, io,
     path::{Path, PathBuf},
 };
 
 use directories::{BaseDirs, ProjectDirs};
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+pub use sections::{AuthBackend, AuthConfig, UiConfig};
+use serde::{Serialize, de::DeserializeOwned};
 use tracing::warn;
+pub use update_check::{ENV_NO_UPDATE_CHECK, UpdateCheckFrequency, env_disable_update_check};
 
 use crate::{
     CoreError,
@@ -22,55 +27,6 @@ pub const SECTION_UI: &str = "ui";
 
 /// Shared `[auth]` section key in `<config_dir>/kerm/config.toml`.
 pub const SECTION_AUTH: &str = "auth";
-
-/// Secret storage backend preference under `[auth]` in `config.toml`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum AuthBackend {
-    /// Persist tokens in `<config_dir>/kerm/.env` (`0600` on Unix).
-    #[default]
-    Env,
-    /// Prefer the OS keyring when available, falling back to `.env`.
-    Auto,
-    /// Require the OS keyring (fails explicitly if unavailable).
-    Keyring,
-}
-
-/// Shared `[auth]` section in `<config_dir>/kerm/config.toml`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AuthConfig {
-    /// Preferred secret storage backend (`env`, `auto`, or `keyring`).
-    #[serde(default)]
-    pub backend: AuthBackend,
-}
-
-/// Shared `[ui]` section in `<config_dir>/kerm/config.toml`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct UiConfig {
-    /// Selected UI theme preset name (e.g. `"charm"`, `"tokyo"`, `"laurent"`, `"light"`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub theme: Option<String>,
-    /// Selected keybinding preset name (e.g. `"default"`, `"vim"`, `"vscode"`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub keymap: Option<String>,
-    /// Optional preferred UI locale (`"en"` or `"fr"`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub lang: Option<String>,
-    /// Whether terminal mouse capture is enabled on startup (defaults to `true` when omitted).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mouse: Option<bool>,
-}
-
-impl UiConfig {
-    /// Returns whether terminal mouse capture is enabled (`true` when `mouse` is omitted).
-    #[must_use]
-    pub const fn mouse_enabled(&self) -> bool {
-        match self.mouse {
-            Some(enabled) => enabled,
-            None => true,
-        }
-    }
-}
 
 /// Resolved OS-appropriate directories for the `kerm` suite.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -174,6 +130,12 @@ impl KermPaths {
     #[must_use]
     pub fn log_path(&self, app_name: &str) -> PathBuf {
         self.data_dir.join(format!("{app_name}.log"))
+    }
+
+    /// Returns `<data_dir>/update-state.json`.
+    #[must_use]
+    pub fn update_state_path(&self) -> PathBuf {
+        self.data_dir.join("update-state.json")
     }
 
     /// Loads `<config_dir>/config.toml` as a generic TOML table, returning an empty table if absent.
@@ -330,7 +292,8 @@ pub fn home_dir() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::{
-        AuthBackend, AuthConfig, KermPaths, UiConfig, parse_toml_section, write_toml_section,
+        AuthBackend, AuthConfig, KermPaths, UiConfig, UpdateCheckFrequency, parse_toml_section,
+        write_toml_section,
     };
 
     #[test]
@@ -346,9 +309,15 @@ backend = "auto"
             keymap: Some("vim".to_owned()),
             lang: Some("fr".to_owned()),
             mouse: Some(false),
+            update_check: Some(UpdateCheckFrequency::Weekly),
         };
         assert!(!ui.mouse_enabled());
         assert!(UiConfig::default().mouse_enabled());
+        assert_eq!(ui.update_check_frequency(), UpdateCheckFrequency::Weekly);
+        assert_eq!(
+            UiConfig::default().update_check_frequency(),
+            UpdateCheckFrequency::Daily
+        );
         let encoded = toml::to_string_pretty(&ui).unwrap_or_default();
         let decoded: UiConfig = toml::from_str(&encoded)?;
         assert_eq!(decoded, ui);
@@ -362,6 +331,10 @@ backend = "auto"
         assert_eq!(
             paths.themes_dir(),
             std::path::PathBuf::from("/tmp/kerm-test/themes")
+        );
+        assert_eq!(
+            paths.update_state_path(),
+            std::path::PathBuf::from("/tmp/kerm-test/update-state.json")
         );
         Ok(())
     }
@@ -408,6 +381,7 @@ backend = "auto"
                 keymap: None,
                 lang: Some("fr".to_owned()),
                 mouse: None,
+                update_check: None,
             }
         );
 
@@ -461,6 +435,7 @@ backend = "auto"
             keymap: None,
             lang: Some("en".to_owned()),
             mouse: None,
+            update_check: None,
         };
         write_toml_section(&mut initial, "ui", &initial_ui)?;
         paths.save_toml_table(&initial)?;
@@ -471,6 +446,7 @@ backend = "auto"
             keymap: Some("vscode".to_owned()),
             lang: None,
             mouse: Some(false),
+            update_check: Some(UpdateCheckFrequency::Off),
         };
         let auth_cfg = AuthConfig {
             backend: AuthBackend::Auto,

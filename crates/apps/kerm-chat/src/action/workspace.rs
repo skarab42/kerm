@@ -25,7 +25,7 @@ use super::{
 use crate::{
     format::presence_label,
     loader::ChannelsRefreshSnapshot,
-    state::{AppState, FocusPane, LoadStatus, OnboardingState, RealtimeSyncState, Screen},
+    state::{AppState, FocusPane, LoadStatus, OnboardingState, Overlay, RealtimeSyncState, Screen},
 };
 
 pub(super) fn apply_channels_refresh(
@@ -214,9 +214,12 @@ fn populate_workspace_snapshot(state: &mut AppState, snapshot: WorkspaceSnapshot
     state.statuses = snapshot.statuses;
     state.load_status = LoadStatus::Ready;
     state.clear_banner();
-    state.dismiss_overlay();
+    if !matches!(state.overlay, Overlay::WhatsNew(_) | Overlay::Update(_)) {
+        state.dismiss_overlay();
+    }
     state.rebuild_sidebar();
     state.sync_composer_placeholder();
+    state.sync_composer_focus();
 }
 
 fn decode_custom_status(me: &kerm_chat_api::models::user::CurrentUser) -> Option<CustomStatus> {

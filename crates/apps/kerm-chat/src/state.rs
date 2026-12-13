@@ -31,6 +31,7 @@ use kerm_chat_api::models::{
     user::{CurrentUser, CustomStatus, PresenceState, User},
 };
 use kerm_chat_rt::ConnectionState;
+use kerm_core::UpdateCheckFrequency;
 use kerm_tui::{
     GraphicsProtocol, InlineCycleState, InputHistory, KeymapFile, NotifyCapabilities, Theme,
     ThemePreset, ThemeRegistry,
@@ -87,6 +88,8 @@ pub(crate) struct AppState {
     pub(crate) notify_caps: NotifyCapabilities,
     pub(crate) last_notify_at: HashMap<Uuid, Instant>,
     pub(crate) last_window_title: Option<String>,
+    pub(crate) update_check: UpdateCheckFrequency,
+    pub(crate) available_update_version: Option<String>,
     pub(crate) workspace_generation: u64,
     pub(crate) workspace_switch_request_id: u64,
     pub(crate) servers: Vec<Server>,
@@ -194,6 +197,8 @@ impl AppState {
             notify_caps: NotifyCapabilities::detect_from_env(|_| None),
             last_notify_at: HashMap::new(),
             last_window_title: None,
+            update_check: UpdateCheckFrequency::default(),
+            available_update_version: None,
             workspace_generation: 1,
             workspace_switch_request_id: 0,
             servers: Vec::new(),
@@ -285,12 +290,14 @@ impl AppState {
             &self.overlay,
             Overlay::MediaPreview(p) if matches!(p.content, MediaPreviewContent::Loading)
         );
+        let update_busy = matches!(&self.overlay, Overlay::Update(u) if u.is_busy());
         !self.typing_users.is_empty()
             || self.is_loading()
             || self.is_thread_loading()
             || self.is_search_loading()
             || self.is_dm_picker_loading()
             || preview_loading
+            || update_busy
     }
 
     /// Returns `(request_id, frame_idx, delay)` for the active animated media preview frame, if any.

@@ -59,14 +59,7 @@ fn collect_status_suffix_spans(
             Style::default().fg(dot_color),
         )]
     });
-    let mouse_spans = if state.mouse_capture.is_enabled() {
-        Vec::new()
-    } else {
-        vec![Span::styled(
-            format!("  •  {}", t!("status.mouse_off")),
-            Style::default().fg(state.theme.accent_secondary),
-        )]
-    };
+    let mouse_spans = build_mouse_off_spans(state);
     let me_spans = build_me_presence_spans(state);
     let count_spans = vec![Span::styled(
         format!(
@@ -75,17 +68,22 @@ fn collect_status_suffix_spans(
         ),
         Style::default().fg(state.theme.text_muted),
     )];
+    let update_spans = build_update_badge_spans(state);
 
-    // Priority order: pending chord > connection state > mouse: off > own presence > message count.
+    // Priority order: pending chord > connection state > mouse: off > own presence > message count > update badge.
     let base_w = spans_width(&pending_spans) + spans_width(&conn_spans);
     let mouse_w = spans_width(&mouse_spans);
     let me_w = spans_width(&me_spans);
     let count_w = spans_width(&count_spans);
+    let update_w = spans_width(&update_spans);
 
     let include_mouse = !mouse_spans.is_empty() && base_w + mouse_w <= budget;
     let used_after_mouse = base_w + usize::from(include_mouse) * mouse_w;
     let include_me = !me_spans.is_empty() && used_after_mouse + me_w <= budget;
-    let include_count = used_after_mouse + usize::from(include_me) * me_w + count_w <= budget;
+    let used_after_me = used_after_mouse + usize::from(include_me) * me_w;
+    let include_count = used_after_me + count_w <= budget;
+    let used_after_count = used_after_me + usize::from(include_count) * count_w;
+    let include_update = !update_spans.is_empty() && used_after_count + update_w <= budget;
 
     let mut out = Vec::new();
     if include_count {
@@ -94,12 +92,41 @@ fn collect_status_suffix_spans(
     if include_me {
         out.extend(me_spans);
     }
+    if include_update {
+        out.extend(update_spans);
+    }
     if include_mouse {
         out.extend(mouse_spans);
     }
     out.extend(conn_spans);
     out.extend(pending_spans);
     out
+}
+
+fn build_mouse_off_spans(state: &AppState) -> Vec<Span<'static>> {
+    if state.mouse_capture.is_enabled() {
+        Vec::new()
+    } else {
+        vec![Span::styled(
+            format!("  •  {}", t!("status.mouse_off")),
+            Style::default().fg(state.theme.accent_secondary),
+        )]
+    }
+}
+
+fn build_update_badge_spans(state: &AppState) -> Vec<Span<'static>> {
+    state
+        .available_update_version
+        .as_deref()
+        .map_or_default(|ver| {
+            vec![
+                Span::styled("  •  ", Style::default().fg(state.theme.text_muted)),
+                Span::styled(
+                    kerm_tui::format_update_badge(ver),
+                    Style::default().fg(state.theme.accent),
+                ),
+            ]
+        })
 }
 
 fn build_pending_keys_spans(state: &AppState) -> Vec<Span<'static>> {

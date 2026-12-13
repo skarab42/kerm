@@ -12,6 +12,7 @@ use std::{
     time::Instant,
 };
 
+use kerm_core::UpdateCheckFrequency;
 use kerm_meet_media::{AudioDeviceStatus, AudioLevelSnapshot, CameraDeviceStatus, VoiceState};
 use kerm_meet_rt::{ConnectionState, ExtDiscoService, MediaFlags, Participant, RoomMessage};
 use kerm_tui::{
@@ -134,6 +135,8 @@ pub(crate) struct AppState {
     pub(crate) banner: Option<String>,
     pub(crate) banner_kind: BannerKind,
     pub(crate) spinner_frame: usize,
+    pub(crate) update_check: UpdateCheckFrequency,
+    pub(crate) available_update_version: Option<String>,
 }
 
 impl AppState {
@@ -204,17 +207,21 @@ impl AppState {
             banner: None,
             banner_kind: BannerKind::Error,
             spinner_frame: 0,
+            update_check: UpdateCheckFrequency::default(),
+            available_update_version: None,
         }
     }
 
-    /// Returns `true` only while a connecting or video-waiting spinner needs periodic ticks.
+    /// Returns `true` only while a connecting, video-waiting, or update spinner needs periodic ticks.
     #[must_use]
     pub(crate) fn needs_tick(&self) -> bool {
+        let update_busy = matches!(&self.overlay, Overlay::Update(u) if u.is_busy());
         matches!(self.connection, ConnectionState::Connecting)
             || matches!(self.voice_state, VoiceState::Connecting)
             || self
                 .active_video_source()
                 .is_some_and(|src| self.active_video_frame(&src).is_none())
+            || update_busy
     }
 
     /// Returns `true` when the in-room chat composer currently owns keyboard focus.

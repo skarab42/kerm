@@ -2,7 +2,7 @@
 
 use kerm_tui::{
     CommandDef, SlashCompletion, ThemeRegistry, complete_from_list, complete_keymap_arg,
-    complete_theme_arg, dispatch_slash_completion,
+    complete_theme_arg, complete_update_arg, dispatch_slash_completion,
 };
 
 /// Canonical registry of all `kerm-meet` slash commands in display order.
@@ -57,6 +57,13 @@ pub(crate) const COMMAND_SPECS: &[CommandDef] = &[
         description_key: "help.cmd_keymap",
     },
     CommandDef {
+        name: "update",
+        aliases: &[],
+        usage: "/update [daily|weekly|startup|off]",
+        takes_arg: true,
+        description_key: "help.cmd_update",
+    },
+    CommandDef {
         name: "leave",
         aliases: &[],
         usage: "/leave",
@@ -98,6 +105,7 @@ pub(crate) fn complete_slash(input: &str, themes: &ThemeRegistry) -> Vec<SlashCo
         match cmd {
             "/theme" => complete_theme_arg(arg, themes),
             "/keymap" => complete_keymap_arg(arg),
+            "/update" => complete_update_arg(arg),
             "/cam" => {
                 complete_from_list(["on", "off"].into_iter(), arg, "", |v| format!("/cam {v}"))
             }

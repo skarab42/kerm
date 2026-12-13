@@ -4,7 +4,7 @@
 use kerm_meet_media::{AudioDevices, CameraDeviceInfo};
 use kerm_tui::{
     ComposerStyle, KeymapFile, KeymapPickerState, KeymapPreset, NotifySettingsState,
-    ThemePickerState, ThemeRegistry,
+    ThemePickerState, ThemeRegistry, UpdateModalState, WhatsNewModalState,
 };
 use ratatui::layout::Rect;
 
@@ -126,6 +126,10 @@ pub(crate) enum Overlay {
     CameraPicker(CameraPickerState),
     /// Interactive `/notify` notification settings modal.
     NotifySettings(NotifySettingsState),
+    /// Interactive `/update` check & install modal.
+    Update(UpdateModalState),
+    /// Post-update one-time "What's new" changelog modal.
+    WhatsNew(WhatsNewModalState),
 }
 
 /// Recorded screen regions updated during `ui::draw` for mouse hit-testing and VT100 tail-clearing.
@@ -141,6 +145,7 @@ pub(crate) struct LayoutRegions {
     pub(crate) composer: Rect,
     pub(crate) overlay_modal: Rect,
     pub(crate) help_max_scroll: u16,
+    pub(crate) overlay_max_scroll: u16,
     pub(crate) modal_cancel_btn: Rect,
     pub(crate) theme_list: Rect,
     pub(crate) theme_list_offset: usize,

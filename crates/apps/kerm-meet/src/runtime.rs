@@ -25,7 +25,7 @@ use tracing::info;
 #[cfg(test)]
 use self::handles::spawn_session_handle;
 use self::{
-    effects::{dispatch_effects, shutdown_sessions},
+    effects::{dispatch_effects, init_meet_updates, shutdown_sessions},
     handles::{SessionHandle, VoiceHandle},
     hd_video::{EncodedVideoResult, HdVideoRenderer, flush_hd_video, is_hd_video_active},
 };
@@ -88,6 +88,7 @@ async fn init_runtime_session(
     state.preferred_input.clone_from(&config.audio_input);
     state.preferred_output.clone_from(&config.audio_output);
     state.preferred_camera.clone_from(&config.camera_device);
+    init_meet_updates(&mut state, &store, config.ui.update_check, &tx);
     let mut ctx = RuntimeContext {
         store,
         config,

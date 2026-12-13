@@ -14,3 +14,4 @@ pub mod notify_settings;
 pub mod shell;
 pub mod theme_picker;
 pub mod toast;
+pub mod update_modal;

@@ -158,6 +158,22 @@ fn init_runtime_session(
     }
     state.seed_command_history(store.load_command_history());
     state.seed_collapsed_sections(user_config.collapsed_sections.clone());
+    state.update_check = user_config.ui.update_check;
+    let update_state_path = kerm_tui::UiConfigStore::kerm_paths(&store).update_state_path();
+    if let Some(changelog) =
+        kerm_core::update::take_startup_changelog(&update_state_path, env!("CARGO_PKG_VERSION"))
+    {
+        state.open_overlay(crate::state::Overlay::WhatsNew(
+            kerm_tui::WhatsNewModalState::new(changelog.version, changelog.body),
+        ));
+    }
+    kerm_core::update::spawn_passive_update_check(
+        ("kerm-chat", env!("CARGO_PKG_VERSION")),
+        update_state_path,
+        user_config.ui.update_check,
+        tx.clone(),
+        |ev| Action::Workspace(crate::action::WorkspaceAction::Update(ev)),
+    );
     let ctx = RuntimeContext::new(api, store, user_config, tx, state.notify_caps);
     (state, ctx, rx)
 }

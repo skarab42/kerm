@@ -108,6 +108,7 @@ kerm-meet my-room --nick Alice
 - **macOS (`aarch64`):** binaries are unsigned — on first launch run `xattr -d com.apple.quarantine $(which kerm-chat kerm-meet)`.
 - **Windows (`x86_64`):** binaries are unsigned — click *More info → Run anyway* if SmartScreen prompts.
 - Manual `.tar.xz` / `.zip` archives and SHA-256 checksums are also available on the [Releases](https://github.com/skarab42/kerm/releases/latest) page.
+- **Self-update:** Run `kerm-chat --update` / `kerm-meet --update` (or `/update` inside the TUI) for SHA-256-verified in-place updates with release notes (or a package-manager upgrade hint on Nix/Cargo/Homebrew). Passive background checks default to daily and can be disabled with `KERM_NO_UPDATE_CHECK=1` or `/update off`.
 
 ### Nix (Linux & macOS)
 

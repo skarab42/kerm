@@ -16,7 +16,8 @@ use super::{
     config_effects::{
         handle_edit_keymap, handle_reload_config, handle_save_collapsed_sections,
         handle_save_command_history, handle_save_keymap, handle_save_notifications,
-        handle_save_theme, handle_set_mouse_capture, handle_theme_file, save_workspace_preference,
+        handle_save_theme, handle_save_update_check, handle_set_mouse_capture, handle_theme_file,
+        save_workspace_preference,
     },
     dm_tasks::spawn_dm_effect,
     draft_tasks::DraftWrite,
@@ -162,6 +163,9 @@ fn dispatch_preference_or_notify_effect(
         SessionEffect::SaveNotifications(notifications) => {
             handle_save_notifications(ctx, notifications);
         }
+        SessionEffect::SaveUpdateCheck(_)
+        | SessionEffect::CheckForUpdate
+        | SessionEffect::InstallUpdate(_) => dispatch_update_effect(ctx, effect),
         SessionEffect::Notify {
             title,
             body,
@@ -176,6 +180,22 @@ fn dispatch_preference_or_notify_effect(
         | SessionEffect::WatchChannel { .. }
         | SessionEffect::SendTyping { .. }
         | SessionEffect::SwitchWorkspace { .. } => {}
+    }
+}
+
+fn dispatch_update_effect(ctx: &mut RuntimeContext, effect: SessionEffect) {
+    let path = kerm_tui::UiConfigStore::kerm_paths(&ctx.store).update_state_path();
+    let app = ("kerm-chat", env!("CARGO_PKG_VERSION"));
+    let wrap = |ev| crate::action::Action::Workspace(crate::action::WorkspaceAction::Update(ev));
+    match effect {
+        SessionEffect::SaveUpdateCheck(freq) => handle_save_update_check(ctx, freq),
+        SessionEffect::CheckForUpdate => {
+            kerm_core::update::spawn_manual_update_check(app, path, ctx.tx.clone(), wrap);
+        }
+        SessionEffect::InstallUpdate(release) => {
+            kerm_core::update::spawn_install_update(app, path, release, ctx.tx.clone(), wrap);
+        }
+        _ => {}
     }
 }
 
