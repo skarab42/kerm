@@ -1,10 +1,10 @@
 //! Centered modal overlays for `/help`, `/theme`, `/keymap`, `/audio`, and `/camera`.
 
 use kerm_tui::{
-    NotifySettingsLabels, NotifySettingsValues, Theme, ThemePickerLabels, ThemePickerState,
-    build_help_bar_line, list_window, modal_footer_esc_rect, render_horizontal_divider,
-    render_modal_frame, render_notify_settings_modal_with, render_theme_picker_modal,
-    sanitize_terminal_text, truncate_to_width,
+    NotifySettingsLabels, NotifySettingsValues, Theme, ThemePickerLabels, build_help_bar_line,
+    list_window, modal_footer_esc_rect, render_horizontal_divider, render_modal_frame,
+    render_notify_settings_modal_with, render_theme_picker_modal_with, sanitize_terminal_text,
+    truncate_to_width,
 };
 use ratatui::{
     Frame,
@@ -39,7 +39,20 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     match &state.overlay {
         Overlay::None => {}
         Overlay::Help { scroll } => super::help::render_help(frame, area, state, *scroll),
-        Overlay::ThemePicker(picker) => render_theme_picker(frame, area, state, *picker),
+        Overlay::ThemePicker(picker) => {
+            let layout = render_theme_picker_modal_with(
+                frame,
+                area,
+                *picker,
+                (&MEET_THEME_KEYS, |k| t!(k).into_owned()),
+                (&state.theme, &state.keymap.common),
+            );
+            let mut regions = state.layout.get();
+            regions.overlay_modal = layout.modal;
+            regions.theme_list = layout.list;
+            regions.modal_cancel_btn = layout.cancel_btn.unwrap_or_default();
+            state.layout.set(regions);
+        }
         Overlay::KeymapPicker(picker) => {
             super::help::render_keymap_picker(frame, area, state, *picker);
         }
@@ -71,34 +84,13 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     }
 }
 
-fn render_theme_picker(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    state: &AppState,
-    picker: ThemePickerState,
-) {
-    let (title, current, preview, apply, cancel) = (
-        t!("theme_picker.title"),
-        t!("theme_picker.current"),
-        t!("theme_picker.preview"),
-        t!("theme_picker.apply"),
-        t!("theme_picker.cancel"),
-    );
-    let labels = ThemePickerLabels {
-        title: &title,
-        current: &current,
-        preview: &preview,
-        apply: &apply,
-        cancel: &cancel,
-    };
-    let layout = render_theme_picker_modal(frame, area, picker, &labels, &state.theme);
-
-    let mut regions = state.layout.get();
-    regions.overlay_modal = layout.modal;
-    regions.theme_list = layout.list;
-    regions.modal_cancel_btn = layout.cancel_btn.unwrap_or_default();
-    state.layout.set(regions);
-}
+const MEET_THEME_KEYS: ThemePickerLabels<'static> = ThemePickerLabels {
+    title: "theme_picker.title",
+    current: "theme_picker.current",
+    preview: "theme_picker.preview",
+    apply: "theme_picker.apply",
+    cancel: "theme_picker.cancel",
+};
 
 fn render_audio_picker(
     frame: &mut Frame<'_>,

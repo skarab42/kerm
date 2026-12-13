@@ -9,9 +9,9 @@ use ratatui::{
 
 use super::{
     list::{PickerPreset, PresetPickerState},
-    modal::{PickerShellLayout, PickerShellSpec, render_picker_modal_shell},
+    modal::{PickerFooterLabels, PickerShellLayout, PickerShellSpec, render_picker_modal_shell},
 };
-use crate::{Theme, ThemePreset};
+use crate::{CommonKeymap, Theme, ThemePreset};
 
 /// Live-preview `/theme` modal state shared across all `kerm` TUI applications.
 pub type ThemePickerState = PresetPickerState<ThemePreset>;
@@ -74,8 +74,34 @@ pub struct ThemePickerLayout {
     pub list: Rect,
     /// Footer help-bar bounds.
     pub footer: Rect,
-    /// Hit-rect of the `[Esc]` cancel cue in the footer.
+    /// Hit-rect of the cancel cue in the footer, or `None` when cancel/dismiss is unbound.
     pub cancel_btn: Option<Rect>,
+}
+
+/// Translates key-based [`ThemePickerLabels`] via `translate` and renders the `/theme` modal.
+pub fn render_theme_picker_modal_with(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    picker: ThemePickerState,
+    keys: (&ThemePickerLabels<'_>, impl Fn(&str) -> String),
+    style: (&Theme, &CommonKeymap),
+) -> ThemePickerLayout {
+    let (key_labels, tr) = keys;
+    let (title, current, preview, apply, cancel) = (
+        tr(key_labels.title),
+        tr(key_labels.current),
+        tr(key_labels.preview),
+        tr(key_labels.apply),
+        tr(key_labels.cancel),
+    );
+    let labels = ThemePickerLabels {
+        title: &title,
+        current: &current,
+        preview: &preview,
+        apply: &apply,
+        cancel: &cancel,
+    };
+    render_theme_picker_modal(frame, area, picker, &labels, style)
 }
 
 /// Renders the canonical `/theme` live-preview picker modal shared across all `kerm` apps.
@@ -84,7 +110,7 @@ pub fn render_theme_picker_modal(
     area: Rect,
     picker: ThemePickerState,
     labels: &ThemePickerLabels<'_>,
-    theme: &Theme,
+    (theme, common): (&Theme, &CommonKeymap),
 ) -> ThemePickerLayout {
     let modal_height = u16::try_from(ThemePreset::ALL.len().saturating_add(6)).unwrap_or(10);
     let lines: Vec<Line<'static>> = ThemePreset::ALL
@@ -100,11 +126,6 @@ pub fn render_theme_picker_modal(
             )
         })
         .collect();
-    let bindings = [
-        ("Tab/↑↓", labels.preview),
-        ("↵", labels.apply),
-        ("Esc", labels.cancel),
-    ];
     let PickerShellLayout {
         modal,
         list,
@@ -117,9 +138,13 @@ pub fn render_theme_picker_modal(
             size: (54, modal_height),
             title: labels.title,
             lines,
-            bindings: &bindings,
+            footer: PickerFooterLabels {
+                navigate: labels.preview,
+                confirm: labels.apply,
+                cancel: labels.cancel,
+            },
         },
-        theme,
+        (theme, common),
     );
 
     ThemePickerLayout {
@@ -162,4 +187,63 @@ fn theme_picker_row_line(
         ));
     }
     Line::from(spans)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        ThemePickerLabels, ThemePickerLayout, ThemePickerState, render_theme_picker_modal,
+    };
+    use crate::{
+        Theme, ThemePreset,
+        components::modal::tests::{
+            assert_picker_footer_overrides_and_unbinding, render_modal_test,
+        },
+        keymap::{CommonKeymap, KeymapPreset},
+    };
+
+    const LABELS: ThemePickerLabels<'static> = ThemePickerLabels {
+        title: "Choose theme",
+        current: "current",
+        preview: "Preview",
+        apply: "Apply",
+        cancel: "Cancel",
+    };
+
+    fn render_theme_with_keymap(
+        common: &CommonKeymap,
+    ) -> Result<(String, ThemePickerLayout, Option<String>), std::convert::Infallible> {
+        let theme = Theme::from_preset(ThemePreset::default());
+        let picker = ThemePickerState::open(ThemePreset::default());
+        render_modal_test(|frame, area| {
+            let layout = render_theme_picker_modal(frame, area, picker, &LABELS, (&theme, common));
+            (layout, layout.cancel_btn)
+        })
+    }
+
+    #[test]
+    fn theme_picker_footer_renders_default_and_vim_presets() -> Result<(), std::convert::Infallible>
+    {
+        let default = CommonKeymap::from_preset(KeymapPreset::Default);
+        let (rendered, layout, cancel_slice) = render_theme_with_keymap(&default)?;
+        assert!(rendered.contains("[Tab/↑↓] Preview"));
+        assert!(rendered.contains("[↵] Apply"));
+        assert!(layout.cancel_btn.is_some());
+        assert_eq!(cancel_slice.as_deref(), Some("[Esc] Cancel"));
+
+        let vim = CommonKeymap::from_preset(KeymapPreset::Vim);
+        let (vim_rendered, _, _) = render_theme_with_keymap(&vim)?;
+        assert!(vim_rendered.contains("[Tab/k/j] Preview"));
+        Ok(())
+    }
+
+    #[test]
+    fn theme_picker_footer_reflects_custom_overrides_and_unbinding()
+    -> Result<(), std::convert::Infallible> {
+        assert_picker_footer_overrides_and_unbinding("Preview", "Apply", "Cancel", |common| {
+            let (rendered, layout, cancel_slice) = render_theme_with_keymap(common)?;
+            assert_eq!(layout.cancel_btn.is_some(), cancel_slice.is_some());
+            Ok((rendered, cancel_slice))
+        })
+    }
 }

@@ -8,10 +8,12 @@ use ratatui::{
 };
 
 use crate::{
-    Theme,
+    CommonKeymap, Theme,
     components::{
         list::{PickerPreset, PresetPickerState},
-        modal::{PickerShellLayout, PickerShellSpec, render_picker_modal_shell},
+        modal::{
+            PickerFooterLabels, PickerShellLayout, PickerShellSpec, render_picker_modal_shell,
+        },
     },
     keymap::KeymapPreset,
 };
@@ -79,7 +81,7 @@ pub struct KeymapPickerLayout {
     pub list: Rect,
     /// Footer help-bar bounds.
     pub footer: Rect,
-    /// Hit-rect of the `[Esc]` cancel cue in the footer.
+    /// Hit-rect of the cancel cue in the footer, or `None` when cancel/dismiss is unbound.
     pub cancel_btn: Option<Rect>,
 }
 
@@ -93,7 +95,7 @@ pub fn render_keymap_picker_modal(
     area: Rect,
     picker: KeymapPickerState,
     labels: &KeymapPickerLabels<'_>,
-    theme: &Theme,
+    (theme, common): (&Theme, &CommonKeymap),
 ) -> KeymapPickerLayout {
     let modal_width = area.width.min(KEYMAP_MODAL_MAX_WIDTH);
     let inner_width = usize::from(modal_width.saturating_sub(KEYMAP_MODAL_CHROME_WIDTH));
@@ -112,11 +114,6 @@ pub fn render_keymap_picker_modal(
             )
         })
         .collect();
-    let bindings = [
-        ("↑↓", labels.select),
-        ("↵", labels.apply),
-        ("Esc", labels.cancel),
-    ];
     let PickerShellLayout {
         modal,
         list,
@@ -129,9 +126,13 @@ pub fn render_keymap_picker_modal(
             size: (modal_width, modal_height),
             title: labels.title,
             lines,
-            bindings: &bindings,
+            footer: PickerFooterLabels {
+                navigate: labels.select,
+                confirm: labels.apply,
+                cancel: labels.cancel,
+            },
         },
-        theme,
+        (theme, common),
     );
 
     KeymapPickerLayout {
@@ -176,13 +177,15 @@ fn keymap_picker_row_line(
 #[cfg(test)]
 mod tests {
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-    use ratatui::{Terminal, backend::TestBackend};
 
     use super::{
         KeymapPickerLabels, KeymapPickerOutcome, KeymapPickerState, render_keymap_picker_modal,
     };
     use crate::{
         Theme, ThemePreset,
+        components::modal::tests::{
+            assert_picker_footer_overrides_and_unbinding, render_modal_test,
+        },
         keymap::{CommonKeymap, KeymapPreset},
     };
 
@@ -216,52 +219,51 @@ mod tests {
     #[test]
     fn render_keymap_picker_modal_produces_non_empty_layout() -> Result<(), std::convert::Infallible>
     {
-        let theme = Theme::from_preset(ThemePreset::default());
-        let mut terminal = Terminal::new(TestBackend::new(80, 24))?;
-        let picker = KeymapPickerState::open(KeymapPreset::Vim);
-        let labels = KeymapPickerLabels {
+        let common = CommonKeymap::from_preset(KeymapPreset::Default);
+        let (rendered, layout, cancel_slice) =
+            render_picker_with_keymap(KeymapPreset::Vim, &default_labels(), &common)?;
+        assert!(layout.list.height >= 3);
+        assert!(layout.cancel_btn.is_some());
+        assert!(rendered.contains("[Tab/↑↓] select"));
+        assert!(rendered.contains("[↵] apply"));
+        assert_eq!(cancel_slice.as_deref(), Some("[Esc] cancel"));
+        Ok(())
+    }
+
+    #[test]
+    fn render_keymap_picker_modal_reflects_custom_overrides_and_unbinding()
+    -> Result<(), std::convert::Infallible> {
+        let labels = default_labels();
+        assert_picker_footer_overrides_and_unbinding("select", "apply", "cancel", |common| {
+            let (rendered, layout, cancel_slice) =
+                render_picker_with_keymap(KeymapPreset::Default, &labels, common)?;
+            assert_eq!(layout.cancel_btn.is_some(), cancel_slice.is_some());
+            Ok((rendered, cancel_slice))
+        })
+    }
+
+    fn default_labels() -> KeymapPickerLabels<'static> {
+        KeymapPickerLabels {
             title: "Choose keymap",
             current: "current",
             descriptions: ["Balanced defaults", "Vim motions", "VS Code / arrows"],
             select: "select",
             apply: "apply",
             cancel: "cancel",
-        };
-        let mut layout = None;
-        let _frame = terminal.draw(|frame| {
-            layout = Some(render_keymap_picker_modal(
-                frame,
-                frame.area(),
-                picker,
-                &labels,
-                &theme,
-            ));
-        })?;
-        let layout = layout.unwrap_or_else(|| unreachable!("draw closure always runs"));
-        assert!(layout.list.height >= 3);
-        assert!(layout.cancel_btn.is_some());
-        Ok(())
+        }
     }
 
-    fn render_picker_at_80x24(
+    fn render_picker_with_keymap(
         preset: KeymapPreset,
         labels: &KeymapPickerLabels<'_>,
-    ) -> Result<String, std::convert::Infallible> {
+        common: &CommonKeymap,
+    ) -> Result<(String, super::KeymapPickerLayout, Option<String>), std::convert::Infallible> {
         let theme = Theme::from_preset(ThemePreset::default());
-        let mut terminal = Terminal::new(TestBackend::new(80, 24))?;
         let picker = KeymapPickerState::open(preset);
-        let _frame = terminal.draw(|frame| {
-            let _ = render_keymap_picker_modal(frame, frame.area(), picker, labels, &theme);
-        })?;
-        let buf = terminal.backend().buffer();
-        let mut rendered = String::new();
-        for y in 0..buf.area.height {
-            for x in 0..buf.area.width {
-                rendered.push_str(buf[(x, y)].symbol());
-            }
-            rendered.push('\n');
-        }
-        Ok(rendered)
+        render_modal_test(|frame, area| {
+            let layout = render_keymap_picker_modal(frame, area, picker, labels, (&theme, common));
+            (layout, layout.cancel_btn)
+        })
     }
 
     #[test]
@@ -291,9 +293,10 @@ mod tests {
             apply: "Appliquer",
             cancel: "Annuler",
         };
+        let common = CommonKeymap::from_preset(KeymapPreset::Vim);
 
         for (labels, expected_tag) in [(&en, "(current)"), (&fr, "(actuel)")] {
-            let rendered = render_picker_at_80x24(KeymapPreset::Vim, labels)?;
+            let (rendered, _, _) = render_picker_with_keymap(KeymapPreset::Vim, labels, &common)?;
             assert!(
                 rendered.contains(expected_tag),
                 "expected {expected_tag} to remain visible without clipping at 80x24:\n{rendered}"

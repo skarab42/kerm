@@ -155,29 +155,48 @@ pub(super) fn handle_save_keymap(ctx: &mut RuntimeContext, preset: KeymapPreset)
 }
 
 pub(super) fn handle_edit_keymap(ctx: &RuntimeContext) {
-    spawn_keymap_task(ctx, |path| {
-        let result = ensure_keymap_file(&path)
-            .and_then(|_| open_file_in_os(&path))
-            .map(|()| path)
-            .map_err(|err| err.to_string());
-        WorkspaceAction::KeymapEditResult(result)
-    });
+    spawn_keymap_task(
+        ctx,
+        "edit",
+        |path| {
+            let result = ensure_keymap_file(&path)
+                .and_then(|_| open_file_in_os(&path))
+                .map(|()| path)
+                .map_err(|err| err.to_string());
+            WorkspaceAction::KeymapEditResult(result)
+        },
+        |err| Some(WorkspaceAction::KeymapEditResult(Err(err))),
+    );
 }
 
 pub(super) fn handle_reload_keymap(ctx: &RuntimeContext) {
-    spawn_keymap_task(ctx, |path| {
-        WorkspaceAction::KeymapReloaded(KeymapFile::load(&path))
-    });
+    spawn_keymap_task(
+        ctx,
+        "reload",
+        |path| WorkspaceAction::KeymapReloaded(KeymapFile::load(&path)),
+        |_| None,
+    );
 }
 
 fn spawn_keymap_task(
     ctx: &RuntimeContext,
+    label: &'static str,
     task: impl FnOnce(std::path::PathBuf) -> WorkspaceAction + Send + 'static,
+    on_join_error: impl FnOnce(String) -> Option<WorkspaceAction> + Send + 'static,
 ) {
     let path = ctx.store.keymap_path();
     let tx = ctx.tx.clone();
     tokio::spawn(async move {
-        send_action(&tx, Action::Workspace(task(path))).await;
+        let action = match tokio::task::spawn_blocking(move || task(path)).await {
+            Ok(action) => Some(action),
+            Err(err) => {
+                warn!(kind = label, error = %err, "blocking keymap task failed");
+                on_join_error(err.to_string())
+            }
+        };
+        if let Some(action) = action {
+            send_action(&tx, Action::Workspace(action)).await;
+        }
     });
 }
 

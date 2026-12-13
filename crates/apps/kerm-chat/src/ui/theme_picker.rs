@@ -1,10 +1,18 @@
 //! Centered `/theme` modal picker delegating rendering to `kerm-tui`.
 
-use kerm_tui::{ThemePickerLabels, render_theme_picker_modal};
+use kerm_tui::{ThemePickerLabels, render_theme_picker_modal_with};
 use ratatui::{Frame, layout::Rect};
 use rust_i18n::t;
 
 use crate::state::{AppState, ThemePickerState};
+
+const CHAT_THEME_KEYS: ThemePickerLabels<'static> = ThemePickerLabels {
+    title: "theme_picker.title",
+    current: "theme_picker.current",
+    preview: "theme_picker.preview",
+    apply: "theme_picker.apply",
+    cancel: "switcher.cancel",
+};
 
 /// Renders the `/theme` live-preview picker modal centered over `area`.
 pub(super) fn render(
@@ -13,21 +21,13 @@ pub(super) fn render(
     state: &AppState,
     picker: ThemePickerState,
 ) {
-    let (title, current, preview, apply, cancel) = (
-        t!("theme_picker.title"),
-        t!("theme_picker.current"),
-        t!("theme_picker.preview"),
-        t!("theme_picker.apply"),
-        t!("switcher.cancel"),
+    let layout = render_theme_picker_modal_with(
+        frame,
+        area,
+        picker,
+        (&CHAT_THEME_KEYS, |k| t!(k).into_owned()),
+        (&state.theme, &state.keymap.common),
     );
-    let labels = ThemePickerLabels {
-        title: &title,
-        current: &current,
-        preview: &preview,
-        apply: &apply,
-        cancel: &cancel,
-    };
-    let layout = render_theme_picker_modal(frame, area, picker, &labels, &state.theme);
 
     let mut regions = state.layout.get();
     regions.overlay_modal = layout.modal;
