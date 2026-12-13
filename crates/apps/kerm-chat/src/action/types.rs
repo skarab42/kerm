@@ -3,14 +3,17 @@
 use std::collections::{HashMap, HashSet};
 
 use crossterm::event::{KeyEvent, MouseEvent};
-use kerm_chat_api::models::{
-    channel::{Channel, ChannelCategory, ChannelMember},
-    draft::Draft,
-    emoji::CustomEmoji,
-    post::{Post, PostList, Reaction},
-    server::Server,
-    thread::ThreadSummary,
-    user::{CurrentUser, CustomStatus, PresenceState, User, UserStatus},
+use kerm_chat_api::{
+    Subdomain,
+    models::{
+        channel::{Channel, ChannelCategory, ChannelMember},
+        draft::Draft,
+        emoji::CustomEmoji,
+        post::{Post, PostList, Reaction},
+        server::Server,
+        thread::ThreadSummary,
+        user::{CurrentUser, CustomStatus, PresenceState, User, UserStatus},
+    },
 };
 use kerm_chat_rt::RealtimeEvent;
 use uuid::Uuid;
@@ -20,6 +23,18 @@ use crate::{
     loader::{ChannelsRefreshSnapshot, LoadError},
     state::{LoadedThreadPage, MediaPreviewContent},
 };
+
+/// Failure payload for a server-synced draft deletion so the reducer can restore and retry it.
+#[derive(Debug)]
+pub(crate) struct DraftDeleteFailure {
+    pub(crate) generation: u64,
+    pub(crate) subdomain: Subdomain,
+    pub(crate) user_id: Uuid,
+    pub(crate) channel_id: Uuid,
+    pub(crate) root_id: Option<Uuid>,
+    pub(crate) message: String,
+    pub(crate) update_at: u64,
+}
 
 /// Sent post payload paired with the draft-clear policy captured at submission time.
 #[derive(Debug)]
@@ -188,6 +203,7 @@ pub(crate) enum PostAction {
         user_id: Uuid,
         emoji_name: String,
     },
+    DraftDeleteFailed(Box<DraftDeleteFailure>),
 }
 
 /// Thread loading and reply result actions.

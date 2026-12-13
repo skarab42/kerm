@@ -162,6 +162,8 @@ fn draft_delete(subdomain: Subdomain) -> Effect {
         user_id: USER,
         channel_id: CHANNEL,
         root_id: Some(ROOT),
+        message: "old".to_owned(),
+        update_at: 1,
     }))
 }
 
@@ -511,11 +513,16 @@ async fn recv_and_dispatch(
     Ok(())
 }
 
-async fn expect_draft_delete(listener: &TcpListener, expected_path_fragment: &str) -> TestResult {
+async fn serve_draft_delete(
+    listener: &TcpListener,
+    expected_path_fragment: &str,
+    status: &str,
+    body: Value,
+) -> TestResult {
     for _ in 0..3 {
         let req = request(listener).await?;
         if req.line.starts_with("DELETE ") && req.line.contains(expected_path_fragment) {
-            req.respond("200 OK", json!({})).await?;
+            req.respond(status, body).await?;
             return Ok(());
         }
         // Ignore concurrent read-receipt requests (MarkThreadRead / MarkChannelViewed).
@@ -530,6 +537,10 @@ async fn expect_draft_delete(listener: &TcpListener, expected_path_fragment: &st
         .into());
     }
     Err("did not receive expected draft DELETE request".into())
+}
+
+async fn expect_draft_delete(listener: &TcpListener, expected_path_fragment: &str) -> TestResult {
+    serve_draft_delete(listener, expected_path_fragment, "200 OK", json!({})).await
 }
 
 async fn serve_file_upload(listener: &TcpListener, file_id: &str) -> TestResult {
@@ -722,5 +733,188 @@ async fn channel_send_keeps_draft_until_send_succeeds() -> TestResult {
     recv_and_dispatch(&mut ctx, &mut state, &mut rx).await?;
     expect_draft_delete(&listener, &format!("channels/{CHANNEL}/drafts ")).await?;
     assert_eq!(state.draft_message(CHANNEL, None), None);
+    Ok(())
+}
+
+fn retry_draft_delete_from_sidebar(
+    ctx: &mut RuntimeContext,
+    state: &mut AppState,
+    channel_id: Uuid,
+    root_id: Option<Uuid>,
+) -> TestResult {
+    let draft_row = state
+        .sidebar_rows
+        .iter()
+        .position(|row| {
+            matches!(
+                row,
+                crate::state::SidebarRow::Draft(entry)
+                    if entry.channel_id == channel_id && entry.root_id == root_id
+            )
+        })
+        .ok_or("restored draft missing from DRAFTS sidebar")?;
+    state.focus = crate::state::FocusPane::Sidebar;
+    state.selected_row = draft_row;
+    let effects = reduce(
+        state,
+        Action::Key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE)),
+    );
+    dispatch_effects(None, ctx, state, effects);
+    Ok(())
+}
+
+fn assert_error_banner_visible(state: &AppState) {
+    assert!(
+        matches!(
+            state.banner.as_ref(),
+            Some(banner) if banner.kind == crate::state::BannerKind::Error && !banner.text.is_empty()
+        ),
+        "expected visible error banner after failed draft deletion, got: {:?}",
+        state.banner
+    );
+}
+
+#[tokio::test]
+async fn failed_draft_delete_after_send_surfaces_error_and_is_retryable_from_sidebar() -> TestResult
+{
+    let (listener, mut ctx, mut rx) = context().await?;
+    let mut state = seeded_send_state()?;
+    state.upsert_local_draft(CHANNEL, None, "channel msg".to_owned());
+    state.replace_composer_text("channel msg");
+    state.focus = crate::state::FocusPane::Composer;
+
+    // 1. Send succeeds (201), but the follow-up draft DELETE fails (500).
+    submit_enter_without_early_delete(&mut ctx, &mut state, "a channel message");
+    serve_channel_post(&listener, true).await?;
+    recv_and_dispatch(&mut ctx, &mut state, &mut rx).await?;
+    serve_draft_delete(
+        &listener,
+        &format!("channels/{CHANNEL}/drafts "),
+        "500 Internal Server Error",
+        json!({"id": "err", "message": "delete failed", "status_code": 500}),
+    )
+    .await?;
+    recv_and_dispatch(&mut ctx, &mut state, &mut rx).await?;
+
+    // 2. Error banner is visible, composer stays empty, and draft stays actionable even across flushes.
+    assert_error_banner_visible(&state);
+    assert_eq!(state.composer.lines().join("\n"), "");
+    assert_eq!(state.draft_message(CHANNEL, None), Some("channel msg"));
+    assert_eq!(crate::action::flush_active_drafts(&mut state), Vec::new());
+    state.restore_channel_draft(CHANNEL);
+    assert_eq!(state.composer.lines().join("\n"), "");
+
+    // 3. Retrying deletion via `d` in DRAFTS sends only one DELETE and zero additional POSTs.
+    retry_draft_delete_from_sidebar(&mut ctx, &mut state, CHANNEL, None)?;
+    expect_draft_delete(&listener, &format!("channels/{CHANNEL}/drafts ")).await?;
+    assert_no_next_request(
+        &listener,
+        "retrying draft deletion must not send additional POST or DELETE requests",
+    )
+    .await;
+    assert_eq!(state.draft_message(CHANNEL, None), None);
+    Ok(())
+}
+
+#[tokio::test]
+async fn failed_thread_draft_delete_is_retryable_without_resending_reply() -> TestResult {
+    let (listener, mut ctx, mut rx) = context().await?;
+    let mut state = seeded_send_state()?;
+    let root_post: kerm_chat_api::models::post::Post = serde_json::from_value(json!({
+        "id": ROOT, "channel_id": CHANNEL, "user_id": USER, "message": "root", "create_at": 100_u64
+    }))?;
+    let _ = state.open_thread(CHANNEL, root_post);
+    state.upsert_local_draft(CHANNEL, Some(ROOT), "thread msg".to_owned());
+    state.replace_thread_composer_text("thread msg");
+    state.focus = crate::state::FocusPane::ThreadComposer;
+
+    submit_enter_without_early_delete(&mut ctx, &mut state, "a thread reply");
+    let post_req = request(&listener).await?;
+    assert!(post_req.line.starts_with("POST /api/v4/posts "));
+    post_req
+        .respond(
+            "201 Created",
+            json!({
+                "id": Uuid::from_u128(603),
+                "channel_id": CHANNEL,
+                "root_id": ROOT,
+                "user_id": USER,
+                "message": "thread msg",
+                "create_at": 202_u64,
+            }),
+        )
+        .await?;
+    recv_and_dispatch(&mut ctx, &mut state, &mut rx).await?;
+
+    let path = format!("channels/{CHANNEL}/drafts?root_id={ROOT}");
+    serve_draft_delete(
+        &listener,
+        &path,
+        "500 Internal Server Error",
+        json!({"id": "err", "message": "delete failed", "status_code": 500}),
+    )
+    .await?;
+    recv_and_dispatch(&mut ctx, &mut state, &mut rx).await?;
+
+    assert_error_banner_visible(&state);
+    assert_eq!(state.draft_message(CHANNEL, Some(ROOT)), Some("thread msg"));
+    let thread = state.thread.as_deref().ok_or("missing open thread")?;
+    assert_eq!(thread.composer.lines().join("\n"), "");
+
+    retry_draft_delete_from_sidebar(&mut ctx, &mut state, CHANNEL, Some(ROOT))?;
+    expect_draft_delete(&listener, &path).await?;
+    assert_no_next_request(
+        &listener,
+        "retrying thread draft deletion must not resend the thread reply",
+    )
+    .await;
+    assert_eq!(state.draft_message(CHANNEL, Some(ROOT)), None);
+    Ok(())
+}
+
+#[test]
+fn draft_delete_failure_ignores_stale_scope_and_preserves_newer_draft() -> TestResult {
+    let mut state = seeded_send_state()?;
+    let acme = Subdomain::parse("acme")?;
+    let beta = Subdomain::parse("beta")?;
+    let base = |generation, subdomain, user_id, message: &str| {
+        Action::Post(crate::action::PostAction::DraftDeleteFailed(Box::new(
+            crate::action::DraftDeleteFailure {
+                generation,
+                subdomain,
+                user_id,
+                channel_id: CHANNEL,
+                root_id: None,
+                message: message.to_owned(),
+                update_at: 10,
+            },
+        )))
+    };
+
+    // Wrong generation, wrong workspace, and wrong authenticated user are ignored.
+    for action in [
+        base(state.workspace_generation + 1, acme.clone(), USER, "old"),
+        base(state.workspace_generation, beta, USER, "old"),
+        base(
+            state.workspace_generation,
+            acme.clone(),
+            Uuid::from_u128(999),
+            "old",
+        ),
+    ] {
+        assert_eq!(reduce(&mut state, action), Vec::new());
+        assert_eq!(state.draft_message(CHANNEL, None), None);
+        assert!(state.banner.is_none());
+    }
+
+    // Newer local draft written for the same key is not overwritten by a stale delete failure.
+    state.upsert_local_draft(CHANNEL, None, "newer draft".to_owned());
+    let generation = state.workspace_generation;
+    assert_eq!(
+        reduce(&mut state, base(generation, acme, USER, "stale old")),
+        Vec::new()
+    );
+    assert_eq!(state.draft_message(CHANNEL, None), Some("newer draft"));
+    assert!(state.banner.is_none());
     Ok(())
 }

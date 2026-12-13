@@ -125,6 +125,8 @@ pub(crate) struct DeleteDraftParams {
     pub(crate) user_id: Uuid,
     pub(crate) channel_id: Uuid,
     pub(crate) root_id: Option<Uuid>,
+    pub(crate) message: String,
+    pub(crate) update_at: u64,
 }
 
 /// Parameters for downloading (and optionally opening) a file attachment.

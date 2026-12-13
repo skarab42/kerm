@@ -267,3 +267,4 @@ token_missing_scope = "Accès refusé (HTTP 403) : le scope/droit kChat manque s
 forbidden = "Accès refusé (HTTP 403) : vous n’avez pas la permission pour cette action."
 rate_limited = "Limite de requêtes Infomaniak atteinte — réessaie dans un instant."
 network = "Erreur réseau : impossible de joindre kchat.infomaniak.com."
+draft_delete_failed = "Échec de la suppression du brouillon sur le serveur — appuie sur [d] dans BROUILLONS pour réessayer."
