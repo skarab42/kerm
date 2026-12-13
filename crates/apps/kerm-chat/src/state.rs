@@ -29,7 +29,7 @@ use kerm_chat_api::models::{
     user::{CurrentUser, CustomStatus, PresenceState, User},
 };
 use kerm_chat_rt::ConnectionState;
-use kerm_tui::{GraphicsProtocol, InputHistory, Theme, ThemePreset};
+use kerm_tui::{GraphicsProtocol, InputHistory, NotifyCapabilities, Theme, ThemePreset};
 use ratatui_textarea::TextArea;
 use uuid::Uuid;
 
@@ -37,9 +37,9 @@ use self::composer::new_configured_composer;
 pub(crate) use self::{
     drafts::{DraftEntry, DraftKey},
     overlays::{
-        DeleteConfirmState, MediaPreviewContent, MediaPreviewState, Overlay, PreviewSource,
-        QuickSwitcherState, ReactionPickerState, SearchModalState, SearchTab, StatusPickerState,
-        ThemePickerState, WorkspacePickerState,
+        DeleteConfirmState, MediaPreviewContent, MediaPreviewState, NotifySettingsState, Overlay,
+        PreviewSource, QuickSwitcherState, ReactionPickerState, SearchModalState, SearchTab,
+        StatusPickerState, ThemePickerState, WorkspacePickerState,
     },
     reactions::{ReactionCandidate, filtered_reactions_for_post},
     sidebar::dm_peer_id,
@@ -56,7 +56,7 @@ pub(crate) use self::{
 };
 #[cfg(test)]
 pub(crate) use self::{overlays::SEARCH_DEBOUNCE_TICKS, stream::PREFETCH_THRESHOLD_LINES};
-use crate::attachments::PendingAttachment;
+use crate::{attachments::PendingAttachment, config::NotificationConfig};
 
 /// Complete mutable TUI state owned by the single UI event loop.
 #[derive(Debug)]
@@ -73,6 +73,11 @@ pub(crate) struct AppState {
     pub(crate) connection_state: ConnectionState,
     pub(crate) realtime_sync: RealtimeSyncState,
     pub(crate) should_quit: bool,
+    pub(crate) terminal_focused: bool,
+    pub(crate) notifications: NotificationConfig,
+    pub(crate) notify_caps: NotifyCapabilities,
+    pub(crate) last_notify_at: HashMap<Uuid, Instant>,
+    pub(crate) last_window_title: Option<String>,
     pub(crate) workspace_generation: u64,
     pub(crate) workspace_switch_request_id: u64,
     pub(crate) servers: Vec<Server>,
@@ -170,6 +175,11 @@ impl AppState {
             connection_state: ConnectionState::Disconnected,
             realtime_sync: RealtimeSyncState::Synced,
             should_quit: false,
+            terminal_focused: true,
+            notifications: NotificationConfig::default(),
+            notify_caps: NotifyCapabilities::detect_from_env(|_| None),
+            last_notify_at: HashMap::new(),
+            last_window_title: None,
             workspace_generation: 1,
             workspace_switch_request_id: 0,
             servers: Vec::new(),

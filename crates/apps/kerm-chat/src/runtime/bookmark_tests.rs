@@ -104,6 +104,7 @@ impl Harness {
             ConfigStore::new(),
             UserConfig::default(),
             tx,
+            kerm_tui::NotifyCapabilities::detect_from_env(|_| None),
         );
         let mut state = AppState::new(ThemePreset::Charm);
         state.servers = serde_json::from_value(json!([

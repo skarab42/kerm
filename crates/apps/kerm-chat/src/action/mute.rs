@@ -203,7 +203,9 @@ pub(super) fn apply_channel_mute_updated(
         t!("cmd.channel_unmuted", channel = label.as_str()).into_owned()
     };
     state.set_info(msg);
-    Vec::new()
+    super::notify::sync_window_title(state)
+        .into_iter()
+        .collect()
 }
 
 /// Applies a confirmed custom category mute update and rebuilds the sidebar.
@@ -231,7 +233,9 @@ pub(super) fn apply_category_mute_updated(
         t!("cmd.category_unmuted", category = label.as_str()).into_owned()
     };
     state.set_info(msg);
-    Vec::new()
+    super::notify::sync_window_title(state)
+        .into_iter()
+        .collect()
 }
 
 fn channel_display_label(state: &AppState, channel_id: Uuid) -> String {

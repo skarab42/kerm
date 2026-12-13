@@ -10,6 +10,7 @@ use super::{
     drafts::{close_thread_with_draft_sync, open_draft_entry},
     input::maybe_prefetch_older_posts,
     messages_input::after_scroll_down,
+    notify::{activate_notify_settings_item, move_notify_settings},
     overlays::{
         confirm_delete_post, confirm_status_picker, confirm_switcher_selection,
         confirm_theme_picker, confirm_workspace_picker, move_status_picker,
@@ -76,6 +77,7 @@ fn scroll_overlay(state: &mut AppState, dir: isize) {
         Overlay::WorkspacePicker(_) => move_workspace_picker(state, dir),
         Overlay::ReactionPicker(_) => move_reaction_picker(state, dir),
         Overlay::Search(_) => move_search_selection(state, dir),
+        Overlay::NotifySettings(_) => move_notify_settings(state, dir),
         Overlay::MediaPreview(_) => {
             super::media::scroll_media_preview(state, if dir < 0 { -3 } else { 3 });
         }
@@ -100,6 +102,7 @@ fn overlay_list_len(state: &AppState) -> Option<usize> {
         Overlay::Search(modal) => {
             (!modal.loading).then(|| state.search_modal_visible_posts(modal).len())
         }
+        Overlay::NotifySettings(_) => Some(crate::state::NotifySettingsState::ITEM_COUNT),
         Overlay::Help | Overlay::DeleteConfirm(_) | Overlay::MediaPreview(_) | Overlay::None => {
             None
         }
@@ -112,18 +115,16 @@ fn handle_overlay_list_click(state: &mut AppState, pos: Position) -> Vec<Effect>
     };
     let regions = state.layout.get();
     if matches!(state.overlay, Overlay::Search(_)) {
-        if !regions.overlay_list.contains(pos) {
-            return Vec::new();
-        }
-        let idx = regions.overlay_list_offset
-            + usize::from(pos.y.saturating_sub(regions.overlay_list.y)) / 2;
-        if idx >= len {
-            return Vec::new();
-        }
-        if let Overlay::Search(modal) = &mut state.overlay {
-            modal.selected = idx;
-        }
-        return jump_to_selected_search_post(state);
+        return handle_search_modal_click(
+            state,
+            regions.overlay_list,
+            regions.overlay_list_offset,
+            len,
+            pos,
+        );
+    }
+    if matches!(state.overlay, Overlay::NotifySettings(_)) {
+        return handle_notify_settings_click(state, regions.overlay_list, pos);
     }
     let Some(idx) = hit_list_row(regions.overlay_list, regions.overlay_list_offset, len, pos)
     else {
@@ -151,11 +152,49 @@ fn handle_overlay_list_click(state: &mut AppState, pos: Position) -> Vec<Effect>
             confirm_reaction_picker(state)
         }
         Overlay::Search(_)
+        | Overlay::NotifySettings(_)
         | Overlay::Help
         | Overlay::DeleteConfirm(_)
         | Overlay::MediaPreview(_)
         | Overlay::None => Vec::new(),
     }
+}
+
+fn handle_search_modal_click(
+    state: &mut AppState,
+    list_area: ratatui::layout::Rect,
+    offset: usize,
+    len: usize,
+    pos: Position,
+) -> Vec<Effect> {
+    if !list_area.contains(pos) {
+        return Vec::new();
+    }
+    let idx = offset + usize::from(pos.y.saturating_sub(list_area.y)) / 2;
+    if idx >= len {
+        return Vec::new();
+    }
+    if let Overlay::Search(modal) = &mut state.overlay {
+        modal.selected = idx;
+    }
+    jump_to_selected_search_post(state)
+}
+
+fn handle_notify_settings_click(
+    state: &mut AppState,
+    list_area: ratatui::layout::Rect,
+    pos: Position,
+) -> Vec<Effect> {
+    if !list_area.contains(pos) {
+        return Vec::new();
+    }
+    let Some(idx) = crate::ui::notify_item_at_row(pos.y.saturating_sub(list_area.y)) else {
+        return Vec::new();
+    };
+    if let Overlay::NotifySettings(modal) = &mut state.overlay {
+        modal.selected = idx;
+    }
+    activate_notify_settings_item(state, idx)
 }
 
 fn handle_chat_click(state: &mut AppState, pos: Position) -> Vec<Effect> {

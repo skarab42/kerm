@@ -12,6 +12,7 @@ pub mod graphics;
 pub mod history;
 pub mod i18n;
 pub mod logging;
+pub mod notify;
 pub mod terminal;
 pub mod text;
 pub mod text_wrap;
@@ -74,6 +75,11 @@ pub use graphics::{
 pub use history::InputHistory;
 pub use i18n::{
     FALLBACK_LOCALE, SUPPORTED_LOCALES, detect_locale, extract_toml_keys, normalize_locale,
+};
+pub use notify::{
+    BEL, NotifyCapabilities, NotifyTerminalHint, NotifyTransport, encode_osc0_title, encode_osc9,
+    encode_osc99, encode_osc777, reset_window_title, reset_window_title_if_modified, ring_bell,
+    send_desktop_notification, set_window_title, wrap_tmux_passthrough,
 };
 pub use terminal::{
     BorderCell, FrameFixes, MAX_COALESCE_POLLS, MAX_WHEEL_STEPS_PER_FRAME, RectRowClear,

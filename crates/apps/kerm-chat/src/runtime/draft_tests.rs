@@ -140,6 +140,7 @@ async fn context() -> TestResult<(TcpListener, RuntimeContext, mpsc::Receiver<Ac
         ConfigStore::new(),
         UserConfig::default(),
         tx,
+        kerm_tui::NotifyCapabilities::detect_from_env(|_| None),
     );
     Ok((listener, ctx, rx))
 }

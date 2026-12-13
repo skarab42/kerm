@@ -2,7 +2,10 @@
 
 use kerm_chat_api::{BearerToken, ChatClient, Subdomain};
 use kerm_chat_rt::{PusherConfig, RealtimeCommand, WorkspaceSubscription, run_session};
-use kerm_tui::{TerminalSession, ThemePreset, UiConfigStore, UiPreferences};
+use kerm_tui::{
+    TerminalSession, ThemePreset, UiConfigStore, UiPreferences, reset_window_title, ring_bell,
+    send_desktop_notification, set_window_title,
+};
 use rust_i18n::t;
 use tokio::sync::mpsc;
 use tracing::{info, warn};
@@ -13,7 +16,7 @@ use super::{
 };
 use crate::{
     action::{Action, WorkspaceAction, WorkspaceSnapshot, WorkspaceSwitchOutcome},
-    config::{ConfigStore, UserConfig},
+    config::{ConfigStore, NotificationConfig, UserConfig},
     loader::{LoadError, WorkspaceTarget, load_workspace},
 };
 
@@ -96,6 +99,37 @@ pub(super) fn handle_save_command_history(ctx: &RuntimeContext, commands: &[Stri
 pub(super) fn handle_save_collapsed_sections(ctx: &mut RuntimeContext, sections: Vec<String>) {
     ctx.user_config.collapsed_sections = sections;
     persist_service_preferences(ctx, "collapsed sidebar sections");
+}
+
+pub(super) fn handle_save_notifications(
+    ctx: &mut RuntimeContext,
+    notifications: NotificationConfig,
+) {
+    ctx.user_config.notifications = notifications;
+    persist_service_preferences(ctx, "notifications");
+}
+
+pub(super) fn handle_notify(
+    ctx: &RuntimeContext,
+    title: &str,
+    body: &str,
+    desktop: bool,
+    bell: bool,
+) {
+    if desktop {
+        send_desktop_notification(ctx.notify_caps, title, body);
+    }
+    if bell {
+        ring_bell();
+    }
+}
+
+pub(super) fn handle_set_window_title(title: &str) {
+    if title.is_empty() {
+        reset_window_title();
+    } else {
+        set_window_title(title);
+    }
 }
 
 pub(super) fn handle_switch_workspace(ctx: &RuntimeContext, subdomain: Subdomain, request_id: u64) {

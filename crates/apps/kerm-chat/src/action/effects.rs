@@ -12,7 +12,7 @@ use kerm_tui::ThemePreset;
 use uuid::Uuid;
 
 use super::types::{ClipboardTarget, DraftClearPolicy};
-use crate::{loader::SendAttachmentsParams, state::PreviewSource};
+use crate::{config::NotificationConfig, loader::SendAttachmentsParams, state::PreviewSource};
 
 /// Parameters for loading a channel's posts (`Latest` or `Around(post_id)`).
 #[derive(Debug, PartialEq, Eq)]
@@ -210,6 +210,14 @@ pub(crate) enum SessionEffect {
     SetMouseCapture(bool),
     SaveCommandHistory(Vec<String>),
     SaveCollapsedSections(Vec<String>),
+    SaveNotifications(NotificationConfig),
+    Notify {
+        title: String,
+        body: String,
+        desktop: bool,
+        bell: bool,
+    },
+    SetWindowTitle(String),
 }
 
 /// Asynchronous read/query effects against the chat API.

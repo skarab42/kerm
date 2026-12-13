@@ -1,5 +1,7 @@
 //! Pusher v7 real-time event handling and post-disconnect resynchronization.
 
+use std::time::Instant;
+
 use kerm_chat_api::{PostPageCursor, Subdomain, models::post::Post};
 use kerm_chat_rt::{ConnectionState, EventScope, RealtimeEvent};
 use serde_json::Value;
@@ -205,6 +207,13 @@ fn handle_realtime_scope(
             })];
             if let Some(payload) = data {
                 apply_realtime_post_mutation(state, event_name, payload);
+                if event_name == "posted"
+                    && let Some(post) = extract_event_post(payload)
+                    && let Some(effect) =
+                        super::notify::maybe_notify_incoming_post(state, &post, Instant::now())
+                {
+                    effects.push(effect);
+                }
             }
             let event_channel = data.and_then(extract_event_channel_id);
             if let Some(channel_id) = state.active_channel_id

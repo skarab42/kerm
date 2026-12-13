@@ -139,12 +139,14 @@ fn init_runtime_session(
         &tx,
     );
     state.mouse_capture = MouseCapture::from_bool(user_config.ui.mouse_capture);
+    state.notifications = user_config.notifications;
+    state.notify_caps = kerm_tui::NotifyCapabilities::from_env();
     if user_config.hide_muted {
         state.muted_visibility = MutedVisibility::Hidden;
     }
     state.seed_command_history(store.load_command_history());
     state.seed_collapsed_sections(user_config.collapsed_sections.clone());
-    let ctx = RuntimeContext::new(api, store, user_config, tx);
+    let ctx = RuntimeContext::new(api, store, user_config, tx, state.notify_caps);
     (state, ctx, rx)
 }
 
@@ -240,6 +242,8 @@ fn terminal_event_to_loop(event: TerminalEvent, state: &mut AppState) -> LoopEve
         TerminalEvent::Key(key) => LoopEvent::Action(Action::Key(key)),
         TerminalEvent::Mouse(mouse) => LoopEvent::Action(Action::Mouse(mouse)),
         TerminalEvent::Paste(text) => LoopEvent::Action(Action::Paste(text)),
+        TerminalEvent::FocusGained => LoopEvent::Action(Action::FocusChanged(true)),
+        TerminalEvent::FocusLost => LoopEvent::Action(Action::FocusChanged(false)),
         TerminalEvent::Redraw => LoopEvent::Redraw,
         TerminalEvent::Quit => {
             state.should_quit = true;

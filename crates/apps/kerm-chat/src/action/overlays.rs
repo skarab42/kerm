@@ -9,6 +9,7 @@ pub(super) use super::switcher::{confirm_switcher_selection, move_switcher_selec
 use super::{
     Effect, PostEffect, SessionEffect,
     media::handle_media_preview_key,
+    notify::handle_notify_settings_key,
     reactions::handle_reaction_picker_key,
     search::handle_search_modal_key,
     status_cmd::{emit_clear_custom_status, emit_status_update},
@@ -28,6 +29,7 @@ pub(super) fn handle_overlay_key(state: &mut AppState, key: KeyEvent) -> Vec<Eff
         Overlay::ReactionPicker(_) => handle_reaction_picker_key(state, key),
         Overlay::MediaPreview(_) => handle_media_preview_key(state, key),
         Overlay::Search(_) => handle_search_modal_key(state, key),
+        Overlay::NotifySettings(_) => handle_notify_settings_key(state, key),
         Overlay::None => Vec::new(),
     }
 }

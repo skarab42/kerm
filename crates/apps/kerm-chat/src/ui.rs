@@ -10,6 +10,7 @@ mod message_attachments;
 mod message_item;
 mod messages;
 mod messages_header;
+mod notify_settings;
 mod onboarding;
 mod overlays;
 mod permalink_card;
@@ -39,7 +40,10 @@ use ratatui::{
 };
 use rust_i18n::t;
 
-pub(crate) use self::help_bar::{build_help_bar_line, render_modal_footer};
+pub(crate) use self::{
+    help_bar::{build_help_bar_line, render_modal_footer},
+    notify_settings::notify_item_at_row,
+};
 use crate::state::{AppState, LayoutRegions, Screen};
 
 /// Renders the entire `kerm-chat` TUI frame from [`AppState`].

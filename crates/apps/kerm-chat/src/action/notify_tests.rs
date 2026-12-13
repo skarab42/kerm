@@ -1,0 +1,539 @@
+//! Unit tests for focus-aware read receipts, notification filtering/cooldowns, and tab title badges.
+
+use std::{
+    collections::BTreeMap,
+    time::{Duration, Instant},
+};
+
+use kerm_chat_api::models::{
+    channel::{Channel, ChannelMember, ChannelUnreadSummary},
+    post::{Post, PostList},
+    server::Server,
+    user::{CurrentUser, PresenceState, User},
+};
+use kerm_tui::ThemePreset;
+use uuid::Uuid;
+
+use super::{
+    Action, Effect, PostAction, PostEffect, SessionEffect,
+    notify::{
+        CHANNEL_NOTIFY_COOLDOWN, maybe_notify_incoming_post, post_mentions_user, sync_window_title,
+    },
+    reduce,
+};
+use crate::{
+    config::{NotificationConfig, NotifyMode},
+    state::{AppState, ChannelEntry},
+};
+
+fn test_server() -> Server {
+    serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(1),
+        "name": "acme",
+        "display_name": "Acme",
+        "team_id": Uuid::from_u128(2)
+    }))
+    .unwrap_or_else(|err| unreachable!("valid server fixture: {err}"))
+}
+
+fn test_me(id: Uuid, username: &str) -> CurrentUser {
+    serde_json::from_value(serde_json::json!({
+        "id": id,
+        "user_id": 42,
+        "username": username,
+        "nickname": username
+    }))
+    .unwrap_or_else(|err| unreachable!("valid user fixture: {err}"))
+}
+
+fn test_user(id: Uuid, username: &str) -> User {
+    serde_json::from_value(serde_json::json!({
+        "id": id,
+        "username": username,
+        "nickname": username
+    }))
+    .unwrap_or_else(|err| unreachable!("valid peer fixture: {err}"))
+}
+
+fn test_channel(id: Uuid, kind: &str, name: &str) -> Channel {
+    serde_json::from_value(serde_json::json!({
+        "id": id,
+        "team_id": Uuid::from_u128(2),
+        "type": kind,
+        "display_name": name,
+        "name": name
+    }))
+    .unwrap_or_else(|err| unreachable!("valid channel fixture: {err}"))
+}
+
+fn test_post(id: Uuid, channel_id: Uuid, user_id: Uuid, message: &str) -> Post {
+    Post {
+        id,
+        channel_id,
+        user_id,
+        root_id: None,
+        message: message.to_owned(),
+        kind: None,
+        create_at: 1_700_000_000_000,
+        update_at: None,
+        edit_at: None,
+        delete_at: None,
+        is_pinned: false,
+        reply_count: 0,
+        last_reply_at: None,
+        file_ids: Vec::new(),
+        props: BTreeMap::new(),
+        metadata: None,
+    }
+}
+
+fn setup_notify_state(mode: NotifyMode) -> (AppState, Uuid, Uuid, Uuid, Uuid) {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.servers = vec![test_server()];
+    let me_id = Uuid::from_u128(100);
+    let bob_id = Uuid::from_u128(200);
+    let pub_ch_id = Uuid::from_u128(300);
+    let dm_ch_id = Uuid::from_u128(301);
+
+    state.me = Some(test_me(me_id, "alice"));
+    state.users.insert(bob_id, test_user(bob_id, "Bob"));
+    let pub_ch = test_channel(pub_ch_id, "O", "general");
+    let dm_ch = test_channel(dm_ch_id, "D", "Bob");
+    state.channels = vec![pub_ch.clone(), dm_ch.clone()];
+    state.channel_entries = vec![
+        ChannelEntry {
+            channel: pub_ch,
+            unread: ChannelUnreadSummary::default(),
+            label: "general".to_owned(),
+            peer_status: None,
+            muted: false,
+        },
+        ChannelEntry {
+            channel: dm_ch,
+            unread: ChannelUnreadSummary::default(),
+            label: "Bob".to_owned(),
+            peer_status: None,
+            muted: false,
+        },
+    ];
+    state.terminal_focused = false;
+    state.notifications = NotificationConfig {
+        mode,
+        desktop: true,
+        bell: false,
+        title_badge: true,
+        preview: true,
+    };
+    (state, me_id, bob_id, pub_ch_id, dm_ch_id)
+}
+
+#[test]
+fn unfocused_channel_load_defers_read_receipt_until_focus_gained() {
+    let (mut state, _me_id, bob_id, pub_ch_id, _dm_ch_id) = setup_notify_state(NotifyMode::Off);
+    state.active_channel_id = Some(pub_ch_id);
+    let post_id = Uuid::from_u128(900);
+    let post = test_post(post_id, pub_ch_id, bob_id, "hello");
+    let mut posts_map = BTreeMap::new();
+    posts_map.insert(post_id, post);
+    let list = PostList {
+        order: vec![post_id],
+        posts: posts_map,
+        next_post_id: None,
+        prev_post_id: None,
+        has_next: false,
+        has_limitation: false,
+    };
+
+    // Lose focus, then receive channel posts: must NOT emit MarkChannelViewed.
+    let effects = reduce(&mut state, Action::FocusChanged(false));
+    assert_eq!(effects, Vec::new());
+    assert!(!state.terminal_focused);
+
+    let request_id = state.posts_request_id;
+    let effects = reduce(
+        &mut state,
+        Action::Post(PostAction::ChannelLoaded {
+            channel_id: pub_ch_id,
+            request_id,
+            posts: list,
+            users: Vec::new(),
+            reset_scroll: true,
+            is_around: false,
+        }),
+    );
+    assert!(
+        !effects
+            .iter()
+            .any(|e| matches!(e, Effect::Post(PostEffect::MarkChannelViewed { .. }))),
+        "unfocused terminal must not mark channel viewed"
+    );
+
+    // Regaining focus flushes MarkChannelViewed for the latest post.
+    let effects = reduce(&mut state, Action::FocusChanged(true));
+    assert!(state.terminal_focused);
+    assert!(effects.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::MarkChannelViewed {
+            channel_id,
+            post_id: pid,
+            ..
+        }) if *channel_id == pub_ch_id && *pid == post_id
+    )));
+}
+
+#[test]
+fn key_input_while_unfocused_recovers_focus_and_flushes_read_receipt() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    let (mut state, _me_id, bob_id, pub_ch_id, _dm_ch_id) = setup_notify_state(NotifyMode::Off);
+    state.active_channel_id = Some(pub_ch_id);
+    let post_id = Uuid::from_u128(901);
+    let mut posts_map = BTreeMap::new();
+    posts_map.insert(post_id, test_post(post_id, pub_ch_id, bob_id, "ping"));
+    let list = PostList {
+        order: vec![post_id],
+        posts: posts_map,
+        next_post_id: None,
+        prev_post_id: None,
+        has_next: false,
+        has_limitation: false,
+    };
+
+    let _ = reduce(&mut state, Action::FocusChanged(false));
+    let request_id = state.posts_request_id;
+    let effects = reduce(
+        &mut state,
+        Action::Post(PostAction::ChannelLoaded {
+            channel_id: pub_ch_id,
+            request_id,
+            posts: list,
+            users: Vec::new(),
+            reset_scroll: true,
+            is_around: false,
+        }),
+    );
+    assert!(
+        !effects
+            .iter()
+            .any(|e| matches!(e, Effect::Post(PostEffect::MarkChannelViewed { .. })))
+    );
+
+    let effects = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE)),
+    );
+    assert!(state.terminal_focused);
+    assert!(effects.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::MarkChannelViewed {
+            channel_id,
+            post_id: pid,
+            ..
+        }) if *channel_id == pub_ch_id && *pid == post_id
+    )));
+}
+
+#[test]
+fn mention_matching_respects_word_boundaries_and_case() {
+    assert!(post_mentions_user("hey @alice check this", "alice"));
+    assert!(post_mentions_user("PING @ALICE!", "alice"));
+    assert!(post_mentions_user("thanks @alice.", "alice"));
+    assert!(post_mentions_user("@here please review", "alice"));
+    assert!(post_mentions_user("cc @all", "alice"));
+    assert!(post_mentions_user("@channel standup", "alice"));
+
+    assert!(!post_mentions_user("hello @alicia", "alice"));
+    assert!(!post_mentions_user("hello @alice_smith", "alice"));
+    assert!(!post_mentions_user("hello @alice.smith", "alice"));
+    assert!(!post_mentions_user("send to bob@all.com", "alice"));
+    assert!(!post_mentions_user("just a plain message", "alice"));
+}
+
+#[test]
+fn notification_mentions_mode_triggers_on_mentions_and_dms_only() {
+    let now = Instant::now();
+    let (mut state, _me_id, bob_id, pub_ch_id, dm_ch_id) = setup_notify_state(NotifyMode::Mentions);
+
+    let plain = test_post(Uuid::from_u128(10), pub_ch_id, bob_id, "plain chat");
+    assert!(maybe_notify_incoming_post(&mut state, &plain, now).is_none());
+
+    let mention = test_post(Uuid::from_u128(11), pub_ch_id, bob_id, "hi @alice!");
+    assert_eq!(
+        maybe_notify_incoming_post(&mut state, &mention, now),
+        Some(Effect::Session(SessionEffect::Notify {
+            title: "#general".to_owned(),
+            body: "Bob: hi @alice!".to_owned(),
+            desktop: true,
+            bell: false,
+        }))
+    );
+
+    let dm_post = test_post(Uuid::from_u128(12), dm_ch_id, bob_id, "secret ping");
+    assert_eq!(
+        maybe_notify_incoming_post(&mut state, &dm_post, now),
+        Some(Effect::Session(SessionEffect::Notify {
+            title: "Bob".to_owned(),
+            body: "Bob: secret ping".to_owned(),
+            desktop: true,
+            bell: false,
+        }))
+    );
+}
+
+#[test]
+fn notification_suppressed_for_focus_self_dnd_muted_and_preview_off() {
+    let now = Instant::now();
+    let (mut state, me_id, bob_id, pub_ch_id, _dm_ch_id) = setup_notify_state(NotifyMode::All);
+    let plain = test_post(Uuid::from_u128(10), pub_ch_id, bob_id, "plain chat");
+
+    state.terminal_focused = true;
+    assert!(maybe_notify_incoming_post(&mut state, &plain, now).is_none());
+    state.terminal_focused = false;
+
+    let self_post = test_post(Uuid::from_u128(13), pub_ch_id, me_id, "my own msg");
+    assert!(maybe_notify_incoming_post(&mut state, &self_post, now).is_none());
+
+    state.statuses.insert(me_id, PresenceState::Dnd);
+    assert!(maybe_notify_incoming_post(&mut state, &plain, now).is_none());
+    state.statuses.insert(me_id, PresenceState::Online);
+
+    state.members.insert(
+        pub_ch_id,
+        ChannelMember {
+            channel_id: pub_ch_id,
+            user_id: me_id,
+            last_viewed_at: 0,
+            msg_count: 0,
+            mention_count: 0,
+            msg_count_root: 0,
+            mention_count_root: 0,
+            urgent_mention_count: 0,
+            notify_props: BTreeMap::from([(
+                "mark_unread".to_owned(),
+                serde_json::Value::String("mention".to_owned()),
+            )]),
+        },
+    );
+    assert!(maybe_notify_incoming_post(&mut state, &plain, now).is_none());
+    state.members.clear();
+
+    state.notifications.preview = false;
+    let res = maybe_notify_incoming_post(&mut state, &plain, now);
+    assert!(matches!(
+        res,
+        Some(Effect::Session(SessionEffect::Notify { body, .. })) if !body.contains("plain chat")
+    ));
+}
+
+#[test]
+fn notification_cooldown_throttles_per_channel_only() {
+    let t0 = Instant::now();
+    let (mut state, _me_id, bob_id, pub_ch_id, dm_ch_id) = setup_notify_state(NotifyMode::All);
+
+    let p1 = test_post(Uuid::from_u128(1), pub_ch_id, bob_id, "one");
+    let p2 = test_post(Uuid::from_u128(2), pub_ch_id, bob_id, "two");
+    let dm = test_post(Uuid::from_u128(3), dm_ch_id, bob_id, "dm");
+
+    assert!(maybe_notify_incoming_post(&mut state, &p1, t0).is_some());
+    assert!(
+        maybe_notify_incoming_post(&mut state, &p2, t0 + Duration::from_secs(1)).is_none(),
+        "same channel within cooldown must be throttled"
+    );
+    assert!(
+        maybe_notify_incoming_post(&mut state, &dm, t0 + Duration::from_secs(1)).is_some(),
+        "different channel must not be throttled"
+    );
+    assert!(
+        maybe_notify_incoming_post(&mut state, &p2, t0 + CHANNEL_NOTIFY_COOLDOWN).is_some(),
+        "same channel after cooldown must fire again"
+    );
+}
+
+#[test]
+fn window_title_deduplicates_and_respects_muted_and_toggle() {
+    let (mut state, _me_id, _bob_id, _pub_ch_id, _dm_ch_id) = setup_notify_state(NotifyMode::Off);
+    // Initial sync with title_badge=true and 0 unreads emits base title once, then deduplicates.
+    assert_eq!(
+        sync_window_title(&mut state),
+        Some(Effect::Session(SessionEffect::SetWindowTitle(
+            "kerm-chat".to_owned()
+        )))
+    );
+    assert!(sync_window_title(&mut state).is_none());
+
+    // 3 unreads in non-muted channel + 5 plain unreads (0 mentions) in muted channel -> (3).
+    state.channel_entries[0].unread = ChannelUnreadSummary {
+        unread_count: 3,
+        unread_root_count: 3,
+        has_unread: true,
+        ..ChannelUnreadSummary::default()
+    };
+    state.channel_entries[1].muted = true;
+    state.channel_entries[1].unread = ChannelUnreadSummary {
+        unread_count: 5,
+        unread_root_count: 5,
+        has_unread: true,
+        ..ChannelUnreadSummary::default()
+    };
+
+    assert_eq!(
+        sync_window_title(&mut state),
+        Some(Effect::Session(SessionEffect::SetWindowTitle(
+            "(3) kerm-chat".to_owned()
+        )))
+    );
+    assert!(sync_window_title(&mut state).is_none());
+
+    // Toggling title_badge true -> false clears the title once, then stays silent.
+    state.notifications.title_badge = false;
+    assert_eq!(
+        sync_window_title(&mut state),
+        Some(Effect::Session(
+            SessionEffect::SetWindowTitle(String::new())
+        ))
+    );
+    assert!(sync_window_title(&mut state).is_none());
+}
+
+#[test]
+fn window_title_never_emits_when_title_badge_starts_disabled() {
+    let (mut state, ..) = setup_notify_state(NotifyMode::Off);
+    state.notifications.title_badge = false;
+    assert!(sync_window_title(&mut state).is_none());
+}
+
+#[test]
+fn slash_notify_command_and_autocomplete_work() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    use crate::command::{
+        CompletionContext, ParsedInput, SlashCommand, complete_slash, parse_input,
+    };
+
+    let ctx = CompletionContext {
+        channels: &[],
+        dm_users: &[],
+        categories: &[],
+        workspaces: &[],
+    };
+    let completions = complete_slash("/notify ", &ctx);
+    let labels: Vec<&str> = completions.iter().map(|c| c.label.as_str()).collect();
+    assert_eq!(labels, vec!["off", "mentions", "all", "test"]);
+    assert_eq!(
+        parse_input("/notify mentions"),
+        ParsedInput::Command(SlashCommand::Notify(Some("mentions".to_owned())))
+    );
+
+    let (mut state, _, _, _, _) = setup_notify_state(NotifyMode::Off);
+    state.composer.insert_str("/notify mentions");
+    let effects = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.notifications.mode, NotifyMode::Mentions);
+    assert!(effects.iter().any(|e| matches!(
+        e,
+        Effect::Session(SessionEffect::SaveNotifications(cfg)) if cfg.mode == NotifyMode::Mentions
+    )));
+
+    state.composer.insert_str("/notify test");
+    let effects = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert!(effects.iter().any(|e| matches!(
+        e,
+        Effect::Session(SessionEffect::Notify { desktop: true, .. })
+    )));
+}
+
+#[test]
+fn notify_settings_modal_handles_keyboard() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    use crate::state::{NotifySettingsState, Overlay};
+
+    let (mut state, _, _, _, _) = setup_notify_state(NotifyMode::Mentions);
+    state.composer.insert_str("/notify");
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert_eq!(
+        state.overlay,
+        Overlay::NotifySettings(NotifySettingsState { selected: 1 })
+    );
+
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)),
+    );
+    let effects = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE)),
+    );
+    assert_eq!(state.notifications.mode, NotifyMode::All);
+    assert!(effects.iter().any(|e| matches!(
+        e,
+        Effect::Session(SessionEffect::SaveNotifications(cfg)) if cfg.mode == NotifyMode::All
+    )));
+
+    let effects = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::NONE)),
+    );
+    assert!(
+        effects
+            .iter()
+            .any(|e| matches!(e, Effect::Session(SessionEffect::Notify { .. })))
+    );
+}
+
+#[test]
+fn notify_settings_modal_handles_mouse() {
+    use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+    use ratatui::{Terminal, backend::TestBackend};
+
+    use crate::{
+        state::{NotifySettingsState, Overlay},
+        ui,
+    };
+
+    let (mut state, _, _, _, _) = setup_notify_state(NotifyMode::All);
+    state.open_overlay(Overlay::NotifySettings(NotifySettingsState::open(
+        state.notifications.mode,
+    )));
+    let backend = TestBackend::new(100, 30);
+    let mut terminal =
+        Terminal::new(backend).unwrap_or_else(|err| unreachable!("test terminal: {err}"));
+    terminal
+        .draw(|frame| ui::draw(frame, &state))
+        .unwrap_or_else(|err| unreachable!("draw frame: {err}"));
+    let regions = state.layout.get();
+    let effects = reduce(
+        &mut state,
+        Action::Mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: regions.overlay_list.x + 4,
+            row: regions.overlay_list.y + 7,
+            modifiers: KeyModifiers::NONE,
+        }),
+    );
+    assert!(state.notifications.bell);
+    assert!(effects.iter().any(|e| matches!(
+        e,
+        Effect::Session(SessionEffect::SaveNotifications(cfg)) if cfg.bell
+    )));
+
+    let esc = regions.modal_cancel_btn;
+    let _ = reduce(
+        &mut state,
+        Action::Mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: esc.x,
+            row: esc.y,
+            modifiers: KeyModifiers::NONE,
+        }),
+    );
+    assert_eq!(state.overlay, Overlay::None);
+}

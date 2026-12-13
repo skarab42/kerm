@@ -2,11 +2,14 @@
 
 use std::{collections::VecDeque, io};
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use crossterm::event::{
+    Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
 
 use super::{
     ACTIVE_UI_THREAD, MAX_COALESCE_POLLS, MAX_WHEEL_STEPS_PER_FRAME, TerminalEvent,
-    TerminalSession, drain_wheel_burst, normalize_altgr_key, wheel_scroll_direction,
+    TerminalSession, drain_wheel_burst, map_terminal_event, normalize_altgr_key,
+    wheel_scroll_direction,
 };
 
 fn wheel_event(kind: MouseEventKind) -> MouseEvent {
@@ -152,4 +155,16 @@ fn enter_with_init_error_propagates_and_attempts_restore() {
     );
     let active = ACTIVE_UI_THREAD.lock().ok().and_then(|g| *g);
     assert!(active.is_none());
+}
+
+#[test]
+fn maps_focus_gained_and_focus_lost_events() {
+    assert_eq!(
+        map_terminal_event(Some(Ok(Event::FocusGained))),
+        TerminalEvent::FocusGained
+    );
+    assert_eq!(
+        map_terminal_event(Some(Ok(Event::FocusLost))),
+        TerminalEvent::FocusLost
+    );
 }
