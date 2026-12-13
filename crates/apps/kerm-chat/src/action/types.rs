@@ -245,6 +245,7 @@ pub(crate) enum MediaAction {
         request_id: u64,
         content: MediaPreviewContent,
     },
+    AdvancePreviewFrame,
 }
 
 /// Global search, saved/flagged posts, and bookmark mutation result actions.

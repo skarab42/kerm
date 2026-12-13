@@ -1,11 +1,15 @@
 //! Modal overlay, picker, confirmation, and media preview state types.
 
+use std::time::Duration;
+
 use kerm_chat_api::models::{post::Post, user::PresenceState};
+pub(crate) use kerm_tui::ThemePickerState;
 use kerm_tui::{ComposerStyle, Theme, configure_composer_textarea, new_composer_textarea};
-pub(crate) use kerm_tui::{RgbaFrame, ThemePickerState};
 use ratatui_textarea::{CursorMove, TextArea};
 use rust_i18n::t;
 use uuid::Uuid;
+
+use crate::attachments::DecodedImageFrame;
 
 /// Number of 150ms UI ticks to wait after typing before issuing a live workspace search (300ms).
 pub(crate) const SEARCH_DEBOUNCE_TICKS: u8 = 2;
@@ -200,7 +204,7 @@ pub(crate) enum PreviewSource {
 pub(crate) enum MediaPreviewContent {
     Loading,
     Image {
-        frames: Vec<RgbaFrame>,
+        frames: Vec<DecodedImageFrame>,
         frame_idx: usize,
         width: u32,
         height: u32,
@@ -222,6 +226,24 @@ pub(crate) struct MediaPreviewState {
     pub(crate) content: MediaPreviewContent,
     pub(crate) open_file: Option<(String, String)>,
     pub(crate) open_url: Option<String>,
+}
+
+impl MediaPreviewState {
+    /// Returns `(request_id, frame_idx, delay)` when displaying a multi-frame animation.
+    #[must_use]
+    pub(crate) fn animated_frame_delay(&self) -> Option<(u64, usize, Duration)> {
+        let MediaPreviewContent::Image {
+            frames, frame_idx, ..
+        } = &self.content
+        else {
+            return None;
+        };
+        if frames.len() <= 1 {
+            return None;
+        }
+        let delay = frames.get(*frame_idx)?.delay;
+        Some((self.request_id, *frame_idx, delay))
+    }
 }
 
 /// Active modal overlay rendered above the main chat workspace.

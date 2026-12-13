@@ -792,10 +792,13 @@ fn media_preview_modal_and_custom_emoji_search_render_cleanly()
     let found = crate::state::filtered_reactions_for_post("party", &[], &state.custom_emojis);
     assert!(found.iter().any(|c| c.shortcode == "partyparrot"));
 
-    let frame = kerm_tui::RgbaFrame {
-        width: 4,
-        height: 4,
-        rgba: vec![200; 64],
+    let frame = crate::attachments::DecodedImageFrame {
+        frame: kerm_tui::RgbaFrame {
+            width: 4,
+            height: 4,
+            rgba: vec![200; 64],
+        },
+        delay: kerm_tui::UI_TICK_INTERVAL,
     };
     state.overlay = Overlay::MediaPreview(Box::new(crate::state::MediaPreviewState {
         request_id: 1,

@@ -12,7 +12,7 @@ use rust_i18n::t;
 
 pub(crate) use self::{
     clipboard::read_clipboard_image,
-    decoder::decode_image_frames,
+    decoder::{DecodedImageFrame, decode_image_frames},
     open_save::{open_target_in_os, save_bytes_to_downloads, save_bytes_to_temp_open},
     path_complete::{complete_attach_candidates, expand_tilde_path},
     post_media::{
