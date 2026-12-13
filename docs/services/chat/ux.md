@@ -87,6 +87,7 @@ Typed directly in the bottom composer:
 | `/keymap [default\|vim\|vscode\|edit\|reload]` | Open the interactive preset picker (`Enter` applies & saves to `config.toml`, `Esc` cancels), switch presets directly, create/open `keymap.toml` in your OS editor (`edit`), or reload `keymap.toml` live (`reload`). |
 | `/mouse [on\|off]` | Toggle or set terminal mouse capture (persisted as `[ui] mouse` in `config.toml`) to allow free native terminal text selection. |
 | `/notify [off\|mentions\|all\|test]` | Open the interactive notification settings modal (radio mode + checkboxes + backend diagnostics + `t` to test), set trigger mode directly, or send a test notification. |
+| `/update [daily\|weekly\|startup\|off]` | Check for updates and open the interactive update modal (scrollable release notes + SHA-256 verified self-update or package-manager upgrade hint), or set the passive background check cadence (persisted as `[ui] update_check`). After a self-update, a "What's New" modal is shown once on next launch. |
 | `/clear` | Clear local scrollback view (does not delete server messages). |
 | `/help` / `/?` | Show keybindings and available commands in a centered modal overlay. |
 | `/quit` / `/q` | Cleanly disconnect Pusher, restore terminal, and exit. |
@@ -120,7 +121,7 @@ All keyboard presets (`default`, `vim`, `vscode`), `keymap.toml` customization, 
   2. `KERM_API_TOKEN` environment variable (shared default; falls back to legacy `IK_API_TOKEN`).
   3. Local `.env` file (`dotenvy`, same key precedence).
   4. `<config_dir>/kerm/.env` (written when saving from onboarding; `0700` dir / `0600` file on Unix).
-- **Persistent user preferences (`<config_dir>/kerm/config.toml`):** Saves shared `[ui]` (`theme`, `keymap`, `lang`, `mouse`), `[auth]` (`backend`), and `[chat]` (`workspace`, `collapsed_sections`, `hide_muted`, plus `[chat.notifications]` with `mode`, `desktop`, `bell`, `title_badge`, `preview`) across restarts while preserving other service sections. Custom keybinding overrides live in `<config_dir>/kerm/keymap.toml` (see [`docs/keybindings.md`](../../keybindings.md)).
+- **Persistent user preferences (`<config_dir>/kerm/config.toml`):** Saves shared `[ui]` (`theme`, `keymap`, `lang`, `mouse`, `update_check` — `daily` default | `weekly` | `startup` | `off`), `[auth]` (`backend`), and `[chat]` (`workspace`, `collapsed_sections`, `hide_muted`, plus `[chat.notifications]` with `mode`, `desktop`, `bell`, `title_badge`, `preview`) across restarts while preserving other service sections. Custom keybinding overrides live in `<config_dir>/kerm/keymap.toml` (see [`docs/keybindings.md`](../../keybindings.md)).
 - **Optional CLI flags (`clap`):**
   - *Override & persist into `config.toml`:*
     - `--workspace <subdomain>`: Pre-select initial workspace.
@@ -128,8 +129,10 @@ All keyboard presets (`default`, `vim`, `vscode`), `keymap.toml` customization, 
     - `--keymap <default|vim|vscode>`: Select built-in keybinding preset (default `default`).
     - `--lang <en|fr>`: Override auto-detected OS UI language (defaults to OS locale via `sys-locale`, fallback `en`).
   - *Session-only (not persisted):*
+    - `--update`: Run a CLI update check & SHA-256-verified self-update (or print the package-manager upgrade hint) and exit.
     - `--log-file <path>`: Override debug log path (defaults to `<data_dir>/kerm-chat.log` in the OS local data directory).
     - `--log-level <level>`: `error` | `warn` | `info` | `debug` (default `info`).
+- **Disable passive update checks (`KERM_NO_UPDATE_CHECK`):** Set any non-empty value (e.g. `KERM_NO_UPDATE_CHECK=1`) to suppress passive background update checks without modifying `config.toml`.
 - **Graphics protocol override (`KERM_GRAPHICS`):** Auto-detects Kitty / Sixel / half-block rendering for in-TUI image previews; override with `KERM_GRAPHICS=kitty|sixel|halfblocks|off|none`.
 - **Read receipts (focus-aware):** Send `POST /api/v4/channels/members/me/view` when opening a channel or receiving a new message while the terminal window is focused and scrolled to the bottom of the active channel (deduplicated per channel/latest post). While unfocused (`FocusLost`), receipts are deferred and flushed immediately on `FocusGained`.
 - **Notifications & tab title badge:** Hybrid delivery auto-detected from environment (`OSC 99` on Kitty, `OSC 777` on Ghostty/WezTerm/VTE/foot, `OSC 9` on iTerm2/Warp/SSH, native OS via `notify-rust` on local terminals such as Windows Terminal/Alacritty/Apple Terminal), optional terminal bell (`BEL`), per-channel 3-second cooldown, automatic suppression while focused/DND/muted/self-authored, and dynamic `(N) kerm-chat` `OSC 0` tab title badge (reset cleanly on exit or panic). Inside `tmux`, enable `set -g focus-events on` and `set -g allow-passthrough on` for focus tracking and OSC notifications.
