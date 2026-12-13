@@ -318,17 +318,20 @@ pub fn render_open_composer(
         .constraints([Constraint::Length(4), Constraint::Min(10)])
         .split(inner);
 
-    let prompt_color = if focused {
-        theme.accent
-    } else {
-        theme.text_muted
-    };
-    let prompt = Line::from(Span::styled(
-        "  ❯ ",
+    let prompt_style = if focused {
         Style::default()
-            .fg(prompt_color)
-            .add_modifier(Modifier::BOLD),
-    ));
+            .fg(theme.accent)
+            .add_modifier(Modifier::BOLD)
+    } else if theme.monochrome {
+        Style::default()
+            .fg(theme.text_muted)
+            .add_modifier(Modifier::DIM)
+    } else {
+        Style::default()
+            .fg(theme.text_muted)
+            .add_modifier(Modifier::BOLD)
+    };
+    let prompt = Line::from(Span::styled("  ❯ ", prompt_style));
     frame.render_widget(Paragraph::new(prompt), cols[0]);
     frame.render_widget(textarea, cols[1]);
     cols[1]

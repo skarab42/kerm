@@ -1067,7 +1067,11 @@ fn cumulative_line_offsets_and_visible_window_match_wrapped_rows() {
 #[test]
 fn thread_composer_unhighlights_prompt_when_modal_overlay_is_open()
 -> Result<(), Box<dyn std::error::Error>> {
+    use kerm_tui::Theme;
+    use ratatui::style::{Color, Modifier};
+
     let mut state = AppState::new(ThemePreset::Charm);
+    state.theme = Theme::from_preset(ThemePreset::Charm);
     state.load_status = LoadStatus::Ready;
     let ch_id = Uuid::from_u128(1);
     let root = make_post(730, ch_id, "root post", 1_700_000_000_000)?;
@@ -1092,6 +1096,27 @@ fn thread_composer_unhighlights_prompt_when_modal_overlay_is_open()
     assert_eq!(dimmed_cell.symbol(), "❯");
     assert_eq!(dimmed_cell.fg, state.theme.text_muted);
     assert_ne!(dimmed_cell.fg, state.theme.accent);
+
+    // Monochrome / NO_COLOR mode distinguishes focus via BOLD vs DIM modifiers.
+    state.theme = Theme::monochrome();
+    state.overlay = Overlay::None;
+    assert!(state.is_thread_composer_focused());
+    terminal.draw(|frame| draw(frame, &state))?;
+    let mono_focused = terminal.backend().buffer()[prompt_pos].clone();
+    assert_eq!(mono_focused.symbol(), "❯");
+    assert_eq!(mono_focused.fg, Color::Reset);
+    assert!(mono_focused.modifier.contains(Modifier::BOLD));
+    assert!(!mono_focused.modifier.contains(Modifier::DIM));
+
+    state.overlay = Overlay::Help;
+    assert!(!state.is_thread_composer_focused());
+    terminal.draw(|frame| draw(frame, &state))?;
+    let mono_dimmed = &terminal.backend().buffer()[prompt_pos];
+    assert_eq!(mono_dimmed.symbol(), "❯");
+    assert_eq!(mono_dimmed.fg, Color::Reset);
+    assert!(mono_dimmed.modifier.contains(Modifier::DIM));
+    assert!(!mono_dimmed.modifier.contains(Modifier::BOLD));
+    assert_ne!(mono_dimmed.modifier, mono_focused.modifier);
     Ok(())
 }
 
