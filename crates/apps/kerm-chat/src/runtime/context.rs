@@ -14,7 +14,9 @@ use uuid::Uuid;
 use super::{
     api_tasks::{RefreshChannelsJob, RefreshStatusesParams},
     draft_tasks::{DraftTask, DraftTaskKey},
-    load_error_to_action, send_action, unauthorized_action,
+    load_error_to_action,
+    search_tasks::{BookmarkTask, BookmarkTaskKey},
+    send_action, unauthorized_action,
 };
 use crate::{
     action::{Action, PostLoadParams, WorkspaceAction},
@@ -89,13 +91,11 @@ impl<T> RefreshCoalescer<T> {
 
     pub(super) fn take_pending_or_finish(&self) -> Option<T> {
         let mut guard = self.lock_state();
-        guard.pending.take().map_or_else(
-            || {
-                guard.in_flight = false;
-                None
-            },
-            Some,
-        )
+        let next = guard.pending.take();
+        if next.is_none() {
+            guard.in_flight = false;
+        }
+        next
     }
 
     pub(super) fn clear_pending(&self) {
@@ -145,6 +145,7 @@ pub(super) struct RuntimeContext {
     pub(super) statuses_refresh: RefreshCoalescer<RefreshStatusesParams>,
     pub(super) posts_refresh: RefreshCoalescer<PostLoadParams>,
     pub(super) draft_tasks: HashMap<DraftTaskKey, DraftTask>,
+    pub(super) bookmark_tasks: HashMap<BookmarkTaskKey, BookmarkTask>,
 }
 
 impl RuntimeContext {
@@ -179,6 +180,7 @@ impl RuntimeContext {
             statuses_refresh: RefreshCoalescer::default(),
             posts_refresh: RefreshCoalescer::default(),
             draft_tasks: HashMap::new(),
+            bookmark_tasks: HashMap::new(),
         }
     }
 

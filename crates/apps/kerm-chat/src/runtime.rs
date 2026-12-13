@@ -1,6 +1,8 @@
 //! Async TEA runtime loop connecting terminal events, `kchat-api`, `kchat-realtime`, and Ratatui.
 
 mod api_tasks;
+#[cfg(test)]
+mod bookmark_tests;
 mod context;
 mod draft_tasks;
 #[cfg(test)]

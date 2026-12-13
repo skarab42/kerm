@@ -274,6 +274,7 @@ pub(crate) enum SearchAction {
     },
     SetFlaggedFailed {
         generation: u64,
+        request_id: u64,
         post_id: Uuid,
         attempted_flagged: bool,
         message: String,
