@@ -213,15 +213,20 @@ impl AppState {
     }
 
     /// Rolls back an optimistic bookmark/flag toggle on API failure and surfaces an error banner.
+    ///
+    /// Returns `false` and leaves state untouched if the failure belongs to an older workspace
+    /// generation or was superseded by a newer toggle for the same post.
     pub(crate) fn apply_set_flagged_failed(
         &mut self,
-        generation: u64,
+        (generation, request_id): (u64, u64),
         post_id: Uuid,
         attempted_flagged: bool,
         message: String,
-    ) {
-        if generation != self.workspace_generation {
-            return;
+    ) -> bool {
+        if generation != self.workspace_generation
+            || self.bookmark_request_ids.get(&post_id) != Some(&request_id)
+        {
+            return false;
         }
         if attempted_flagged {
             self.flagged_post_ids.remove(&post_id);
@@ -232,5 +237,6 @@ impl AppState {
             }
         }
         self.set_error(message);
+        true
     }
 }

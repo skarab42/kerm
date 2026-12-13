@@ -216,6 +216,7 @@ fn reset_workspace_channel_state(state: &mut AppState) {
     state.unread_threads.clear();
     state.drafts.clear();
     state.flagged_post_ids.clear();
+    state.bookmark_request_ids.clear();
     state.custom_emojis.clear();
     state.selected_row = 0;
     state.reset_active_channel_state();

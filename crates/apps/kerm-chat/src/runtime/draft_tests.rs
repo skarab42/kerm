@@ -37,14 +37,14 @@ const CHANNEL: Uuid = Uuid::from_u128(501);
 const ROOT: Uuid = Uuid::from_u128(502);
 const USER: Uuid = Uuid::from_u128(503);
 
-struct Request {
-    line: String,
-    body: Vec<u8>,
+pub(super) struct Request {
+    pub(super) line: String,
+    pub(super) body: Vec<u8>,
     stream: TcpStream,
 }
 
 impl Request {
-    async fn read(listener: &TcpListener) -> TestResult<Self> {
+    pub(super) async fn read(listener: &TcpListener) -> TestResult<Self> {
         let (stream, _) = listener.accept().await?;
         let mut reader = BufReader::new(stream);
         let mut line = String::new();
@@ -73,7 +73,7 @@ impl Request {
         })
     }
 
-    async fn respond(mut self, status: &str, body: Value) -> TestResult {
+    pub(super) async fn respond(mut self, status: &str, body: Value) -> TestResult {
         let body = body.to_string();
         let response = format!(
             "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -84,7 +84,7 @@ impl Request {
     }
 }
 
-async fn request(listener: &TcpListener) -> TestResult<Request> {
+pub(super) async fn request(listener: &TcpListener) -> TestResult<Request> {
     timeout(WAIT, Request::read(listener)).await?
 }
 
@@ -167,7 +167,7 @@ fn draft_delete(subdomain: Subdomain) -> Effect {
     }))
 }
 
-async fn assert_no_next_request(listener: &TcpListener, message: &str) {
+pub(super) async fn assert_no_next_request(listener: &TcpListener, message: &str) {
     assert!(
         timeout(Duration::from_millis(100), listener.accept())
             .await

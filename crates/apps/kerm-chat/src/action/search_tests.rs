@@ -271,10 +271,12 @@ fn bookmark_key_toggles_and_rolls_back_on_error_and_guards_unavailable_channel()
     // Press 'b' to flag
     let effects = reduce(&mut state, Action::Key(key(KeyCode::Char('b'))));
     assert!(state.flagged_post_ids.contains(&post.id));
-    assert!(effects.iter().any(|e| matches!(
-        e,
-        Effect::Post(PostEffect::SetPostFlagged(p)) if p.post_id == post.id && p.flagged
-    )));
+    let Some(Effect::Post(PostEffect::SetPostFlagged(p))) = effects.first() else {
+        return Err(format!("expected SetPostFlagged, got {effects:?}").into());
+    };
+    assert_eq!(p.post_id, post.id);
+    assert!(p.flagged);
+    let flag_req_id = p.request_id;
 
     // Failure rolls back optimistic flag and sets error banner
     let generation = state.workspace_generation;
@@ -282,6 +284,7 @@ fn bookmark_key_toggles_and_rolls_back_on_error_and_guards_unavailable_channel()
         &mut state,
         Action::Search(SearchAction::SetFlaggedFailed {
             generation,
+            request_id: flag_req_id,
             post_id: post.id,
             attempted_flagged: true,
             message: "boom".to_owned(),
@@ -398,7 +401,12 @@ fn stale_flagged_response_is_fenced_and_unsave_rollback_reloads_saved_tab()
         let _ = reduce(&mut state, Action::Key(key(KeyCode::Char(ch))));
     }
     let _ = reduce(&mut state, Action::Key(key(KeyCode::Down)));
-    let _ = reduce(&mut state, Action::Key(ctrl('d')));
+    let unsave_effects = reduce(&mut state, Action::Key(ctrl('d')));
+    let Some(Effect::Post(PostEffect::SetPostFlagged(unsave_params))) = unsave_effects.first()
+    else {
+        return Err(format!("expected SetPostFlagged, got {unsave_effects:?}").into());
+    };
+    let unsave_req_id = unsave_params.request_id;
     assert!(matches!(&state.overlay, Overlay::Search(m) if m.selected == 0));
 
     // SetFlaggedFailed rollback while Saved tab is open restores ID and reloads saved posts
@@ -406,6 +414,7 @@ fn stale_flagged_response_is_fenced_and_unsave_rollback_reloads_saved_tab()
         &mut state,
         Action::Search(SearchAction::SetFlaggedFailed {
             generation,
+            request_id: unsave_req_id,
             post_id: p2_id,
             attempted_flagged: false,
             message: "server err".to_owned(),

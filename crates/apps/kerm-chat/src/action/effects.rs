@@ -162,6 +162,7 @@ pub(crate) struct FlaggedPostsParams {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct SetPostFlaggedParams {
     pub(crate) generation: u64,
+    pub(crate) request_id: u64,
     pub(crate) subdomain: Subdomain,
     pub(crate) user_id: Uuid,
     pub(crate) post_id: Uuid,
