@@ -178,7 +178,6 @@ async fn parses_infomaniak_and_mattermost_unauthorized_bodies()
     assert!(matches!(
         err,
         Some(ApiError::Unauthorized {
-            status: 401,
             code: Some(ref c),
             reason: Some(ref r),
         }) if c == "not_authorized" && r == "Token expired"
@@ -196,8 +195,7 @@ async fn parses_infomaniak_and_mattermost_unauthorized_bodies()
     let err = make_client(url)?.list_servers().await.err();
     assert!(matches!(
         err,
-        Some(ApiError::Unauthorized {
-            status: 403,
+        Some(ApiError::Forbidden {
             code: Some(ref c),
             reason: Some(ref r),
         }) if c == "api.context.permissions.app_error" && r == "Missing scope"

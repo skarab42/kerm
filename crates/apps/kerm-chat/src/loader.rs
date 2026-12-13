@@ -2,6 +2,7 @@
 
 mod channels;
 mod drafts;
+mod errors;
 mod files;
 mod posts;
 mod search;
@@ -25,9 +26,11 @@ use rust_i18n::t;
 use tracing::{error, info};
 use uuid::Uuid;
 
+use self::errors::{log_and_format_error, log_and_format_sign_in_error};
 pub(crate) use self::{
     channels::{update_category_mute, update_channel_mute},
     drafts::{delete_draft, load_drafts, upsert_draft},
+    errors::{LoadError, format_api_error},
     files::{
         SendAttachmentsParams, download_file, download_file_prefix, send_post_with_attachments,
     },
@@ -40,14 +43,7 @@ pub(crate) use self::{
     threads::{load_post_thread, load_unread_threads, mark_thread_read, send_thread_reply},
     workspace_target::WorkspaceTarget,
 };
-use crate::{action::WorkspaceSnapshot, format::sanitize_terminal_text, state::dm_peer_id};
-
-/// Typed loader failure preserving auth vs transient classification for runtime routing.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct LoadError {
-    pub(crate) is_unauthorized: bool,
-    pub(crate) message: String,
-}
+use crate::{action::WorkspaceSnapshot, state::dm_peer_id};
 
 /// Refreshed sidebar metadata returned after a realtime channel or post event.
 #[derive(Debug)]
@@ -71,13 +67,10 @@ pub(crate) async fn load_workspace(
     let servers = api
         .list_servers()
         .await
-        .map_err(|err| log_and_format_error("list_servers", &err))?;
+        .map_err(|err| log_and_format_sign_in_error("list_servers", &err))?;
     if servers.is_empty() {
         error!("kChat list_servers returned 0 workspaces");
-        return Err(LoadError {
-            is_unauthorized: false,
-            message: t!("app.no_workspace").into_owned(),
-        });
+        return Err(LoadError::other(t!("app.no_workspace").into_owned()));
     }
 
     let active_server_idx = target.select(&servers)?;
@@ -281,57 +274,6 @@ pub(super) async fn resolve_missing_authors(
         .map_err(|err| log_and_format_error(stage, &err))
 }
 
-pub(super) fn log_and_format_error(
-    stage: &'static str,
-    error: &kerm_chat_api::ApiError,
-) -> LoadError {
-    error!(stage, error = ?error, "kChat API request failed");
-    LoadError {
-        is_unauthorized: matches!(error, kerm_chat_api::ApiError::Unauthorized { .. }),
-        message: format_api_error(error),
-    }
-}
-
-pub(crate) fn format_api_error(error: &kerm_chat_api::ApiError) -> String {
-    match error {
-        kerm_chat_api::ApiError::Unauthorized {
-            status,
-            code,
-            reason,
-        } => format_unauthorized_error(*status, code.as_deref(), reason.as_deref()),
-        kerm_chat_api::ApiError::RateLimited { .. } => t!("error.rate_limited").into_owned(),
-        kerm_chat_api::ApiError::Transport(_) => t!("error.network").into_owned(),
-        kerm_chat_api::ApiError::Decode(_) => t!("error.decode").into_owned(),
-        _ => t!("error.unexpected").into_owned(),
-    }
-}
-
-fn format_unauthorized_error(status: u16, code: Option<&str>, reason: Option<&str>) -> String {
-    let combined = format!(
-        "{} {}",
-        code.unwrap_or_default(),
-        reason.unwrap_or_default()
-    )
-    .to_ascii_lowercase();
-
-    let base = if combined.contains("expired") {
-        t!("error.token_expired").into_owned()
-    } else if status == 403 || combined.contains("scope") || combined.contains("permission") {
-        t!("error.token_missing_scope").into_owned()
-    } else {
-        t!("error.token_invalid").into_owned()
-    };
-
-    match reason
-        .map(sanitize_terminal_text)
-        .map(|s| s.trim().to_owned())
-        .filter(|s| !s.is_empty())
-    {
-        Some(detail) => format!("{base} ({detail})"),
-        None => base,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::{
@@ -406,7 +348,6 @@ mod tests {
     #[test]
     fn formats_and_sanitizes_unauthorized_rate_limit_decode_and_http_errors() {
         let err = ApiError::Unauthorized {
-            status: 401,
             code: Some("not_authorized".to_owned()),
             reason: Some("Token expired\x1b[2J".to_owned()),
         };
@@ -415,8 +356,7 @@ mod tests {
         assert!(msg.contains("Token expired"));
         assert!(!msg.contains('\x1b'));
 
-        let forbidden = ApiError::Unauthorized {
-            status: 403,
+        let forbidden = ApiError::Forbidden {
             code: None,
             reason: None,
         };

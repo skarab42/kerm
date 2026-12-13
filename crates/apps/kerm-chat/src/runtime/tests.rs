@@ -764,3 +764,353 @@ fn collect_frame_fixes_clears_search_modal_interior_without_touching_right_borde
     assert_eq!(fixes.modal_borders.len(), 18);
     assert!(fixes.modal_borders.iter().all(|b| b.x == modal.right() - 1));
 }
+
+fn spawn_routed_http_server(
+    handler: impl Fn(&str) -> String + Send + Sync + 'static,
+) -> Result<Url, std::io::Error> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let addr = listener.local_addr()?;
+    thread::spawn(move || {
+        while let Ok((mut stream, _)) = listener.accept() {
+            let mut buf = [0_u8; 4096];
+            let Ok(n) = stream.read(&mut buf) else {
+                continue;
+            };
+            let req = String::from_utf8_lossy(&buf[..n]);
+            let first_line = req.lines().next().unwrap_or_default();
+            let response = handler(first_line);
+            if stream.write_all(response.as_bytes()).is_ok() {
+                drop(stream.flush());
+            }
+        }
+    });
+    Url::parse(&format!("http://{addr}")).map_err(std::io::Error::other)
+}
+
+struct Operation403Fixture {
+    ctx: RuntimeContext,
+    state: AppState,
+    rx: mpsc::Receiver<Action>,
+    rt_rx: mpsc::Receiver<kerm_chat_rt::RealtimeCommand>,
+    ch_id: Uuid,
+}
+
+fn spawn_operation_403_server(ch_id: Uuid, author_id: Uuid) -> Result<Url, std::io::Error> {
+    let post_id = Uuid::from_u128(102);
+    let posts_body = serde_json::json!({
+        "order": [post_id],
+        "posts": {
+            post_id.to_string(): {
+                "id": post_id, "channel_id": ch_id, "user_id": author_id,
+                "message": "Still working after 403", "create_at": 200_u64
+            }
+        },
+        "next_post_id": "", "prev_post_id": "", "has_next": false
+    })
+    .to_string();
+    let forbidden_body = r#"{"id":"api.post.create_post.permissions.app_error","message":"You do not have the appropriate permissions."}"#;
+    spawn_routed_http_server(move |request_line| {
+        if request_line.starts_with("POST ") || request_line.contains("/files/") {
+            format!(
+                "HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{forbidden_body}",
+                forbidden_body.len()
+            )
+        } else {
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{posts_body}",
+                posts_body.len()
+            )
+        }
+    })
+}
+
+fn setup_operation_403_fixture() -> Result<Operation403Fixture, Box<dyn std::error::Error>> {
+    let (ch_id, author_id) = (Uuid::from_u128(101), Uuid::from_u128(103));
+    let url = spawn_operation_403_server(ch_id, author_id)?;
+    let (tx, rx) = mpsc::channel(16);
+    let (rt_tx, rt_rx) = mpsc::channel(4);
+    let mut ctx = test_runtime_context(make_api(url)?, tx);
+    ctx.realtime_cmd_tx = Some(rt_tx);
+    ctx.realtime = Some(super::context::RealtimeHandle {
+        session: tokio::spawn(std::future::pending()),
+        forwarder: tokio::spawn(std::future::pending()),
+    });
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.servers = serde_json::from_str(SWITCH_SERVERS)?;
+    state.load_status = crate::state::LoadStatus::Ready;
+    state.active_channel_id = Some(ch_id);
+    state.posts_request_id = 1;
+    state.connection_state = kerm_chat_rt::ConnectionState::Connected;
+    state.users.insert(
+        author_id,
+        serde_json::from_value(serde_json::json!({"id": author_id, "username": "alice"}))?,
+    );
+    Ok(Operation403Fixture {
+        ctx,
+        state,
+        rx,
+        rt_rx,
+        ch_id,
+    })
+}
+
+fn assert_403_banner(state: &AppState) -> Result<(), Box<dyn std::error::Error>> {
+    let banner = state.banner.as_ref().ok_or("expected 403 banner")?;
+    assert_eq!(banner.kind, crate::state::BannerKind::Error);
+    assert!(banner.text.contains("HTTP 403"));
+    assert!(
+        banner
+            .text
+            .contains("You do not have the appropriate permissions.")
+    );
+    assert!(!banner.text.contains("scope"));
+    Ok(())
+}
+
+async fn assert_403_effect_keeps_session(
+    fixture: &mut Operation403Fixture,
+    effect: crate::action::Effect,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let generation = fixture.state.workspace_generation;
+    fixture.state.banner = None;
+    super::effects::dispatch_effects(None, &mut fixture.ctx, &fixture.state, vec![effect]);
+    let action = recv_action(&mut fixture.rx)
+        .await?
+        .ok_or("expected action for 403 operation")?;
+    assert!(!matches!(
+        action,
+        Action::Workspace(WorkspaceAction::AuthFailed { .. })
+    ));
+    let effects = crate::action::reduce(&mut fixture.state, action);
+    assert!(!effects.contains(&crate::action::Effect::Session(SessionEffect::StopRealtime)));
+    super::effects::dispatch_effects(None, &mut fixture.ctx, &fixture.state, effects);
+    assert!(matches!(fixture.state.screen, crate::state::Screen::Chat));
+    assert_eq!(fixture.state.workspace_generation, generation);
+    assert!(fixture.ctx.realtime.is_some());
+    assert_403_banner(&fixture.state)
+}
+
+async fn assert_session_still_works(
+    fixture: &mut Operation403Fixture,
+    subdomain: Subdomain,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (generation, ch_id, typing_user) = (
+        fixture.state.workspace_generation,
+        fixture.ch_id,
+        Uuid::from_u128(104),
+    );
+    let rt_action = Action::Realtime {
+        generation,
+        event: kerm_chat_rt::RealtimeEvent::Typing {
+            channel_id: ch_id,
+            user_id: typing_user,
+        },
+    };
+    let rt_effects = crate::action::reduce(&mut fixture.state, rt_action);
+    super::effects::dispatch_effects(None, &mut fixture.ctx, &fixture.state, rt_effects);
+    assert!(fixture.state.typing_users.contains_key(&typing_user));
+    assert!(fixture.rt_rx.try_recv().is_err());
+
+    let load = crate::action::Effect::Query(crate::action::QueryEffect::LoadChannelPosts(
+        PostLoadParams {
+            generation,
+            subdomain,
+            channel_id: ch_id,
+            cursor: kerm_chat_api::PostPageCursor::Latest,
+            request_id: 1,
+            reset_scroll: true,
+        },
+    ));
+    super::effects::dispatch_effects(None, &mut fixture.ctx, &fixture.state, vec![load]);
+    let load_action = recv_action(&mut fixture.rx)
+        .await?
+        .ok_or("expected ChannelLoaded")?;
+    let load_effects = crate::action::reduce(&mut fixture.state, load_action);
+    super::effects::dispatch_effects(None, &mut fixture.ctx, &fixture.state, load_effects);
+    let first_msg = fixture
+        .state
+        .stream
+        .posts
+        .first()
+        .map(|p| p.message.as_str());
+    assert_eq!(first_msg, Some("Still working after 403"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn operation_403_keeps_chat_session_and_realtime_active()
+-> Result<(), Box<dyn std::error::Error>> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let mut fixture = setup_operation_403_fixture()?;
+    let (generation, ch_id) = (fixture.state.workspace_generation, fixture.ch_id);
+    let subdomain = Subdomain::parse("acme")?;
+
+    let send_effect = crate::action::Effect::Post(crate::action::PostEffect::SendMessage {
+        generation,
+        subdomain: subdomain.clone(),
+        channel_id: ch_id,
+        message: "hello".to_owned(),
+        draft_policy: crate::action::DraftClearPolicy::Keep,
+    });
+    assert_403_effect_keeps_session(&mut fixture, send_effect).await?;
+    let file_effect = crate::action::Effect::Media(MediaEffect::DownloadAttachment(
+        crate::action::DownloadAttachmentParams {
+            generation,
+            subdomain: subdomain.clone(),
+            file_id: "file-403".to_owned(),
+            filename: "secret.pdf".to_owned(),
+            open_after: false,
+        },
+    ));
+    assert_403_effect_keeps_session(&mut fixture, file_effect).await?;
+    assert_session_still_works(&mut fixture, subdomain).await
+}
+
+#[tokio::test]
+async fn active_session_401_routes_to_onboarding_and_stops_realtime()
+-> Result<(), Box<dyn std::error::Error>> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let (mut ctx, mut rx) = spawn_401_test_context()?;
+    let (rt_tx, _rt_rx) = mpsc::channel(4);
+    ctx.realtime_cmd_tx = Some(rt_tx);
+    ctx.realtime = Some(super::context::RealtimeHandle {
+        session: tokio::spawn(std::future::pending()),
+        forwarder: tokio::spawn(std::future::pending()),
+    });
+    let mut state = AppState::new(ThemePreset::Charm);
+    let generation = state.workspace_generation;
+
+    super::effects::dispatch_effects(
+        None,
+        &mut ctx,
+        &state,
+        vec![crate::action::Effect::Post(
+            crate::action::PostEffect::SendMessage {
+                generation,
+                subdomain: Subdomain::parse("acme")?,
+                channel_id: Uuid::from_u128(101),
+                message: "hello".to_owned(),
+                draft_policy: crate::action::DraftClearPolicy::Keep,
+            },
+        )],
+    );
+    let action = recv_action(&mut rx)
+        .await?
+        .ok_or("expected AuthFailed action for 401")?;
+    assert!(matches!(
+        action,
+        Action::Workspace(WorkspaceAction::AuthFailed { .. })
+    ));
+    let effects = crate::action::reduce(&mut state, action);
+    assert_eq!(
+        effects,
+        [crate::action::Effect::Session(SessionEffect::StopRealtime)]
+    );
+    assert!(matches!(state.screen, crate::state::Screen::Onboarding(_)));
+    Ok(())
+}
+
+#[tokio::test]
+async fn initial_workspace_load_401_and_403_route_to_onboarding_with_token_diagnostics()
+-> Result<(), Box<dyn std::error::Error>> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let cases = [
+        (
+            "401 Unauthorized",
+            r#"{"result":"error","error":{"code":"not_authorized","description":"Invalid token"}}"#,
+            "Token rejected (HTTP 401)",
+        ),
+        (
+            "403 Forbidden",
+            r#"{"result":"error","error":{"code":"not_authorized","description":"Missing kchat scope"}}"#,
+            "missing required kChat scope",
+        ),
+    ];
+
+    for (status, body, expected_snippet) in cases {
+        let resp = format!(
+            "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let (url, _) = spawn_counting_http_server(&resp, Duration::ZERO)?;
+        let (tx, mut rx) = mpsc::channel(4);
+        let mut state = AppState::new(ThemePreset::Charm);
+        let generation = state.workspace_generation;
+
+        super::session_effects::spawn_workspace_load(
+            make_api(url)?,
+            None,
+            "/tmp/.env".to_owned(),
+            generation,
+            tx,
+        );
+        let action = recv_action(&mut rx)
+            .await?
+            .ok_or("expected startup auth outcome")?;
+        assert!(
+            matches!(
+                &action,
+                Action::Workspace(WorkspaceAction::AuthFailed { reason, .. })
+                    if reason.contains(expected_snippet)
+            ),
+            "expected AuthFailed containing {expected_snippet:?}, got {action:?}"
+        );
+        let _effects = crate::action::reduce(&mut state, action);
+        assert!(matches!(state.screen, crate::state::Screen::Onboarding(_)));
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn background_tasks_do_not_emit_auth_failed_on_403_forbidden()
+-> Result<(), Box<dyn std::error::Error>> {
+    let body = r#"{"id":"api.context.permissions.app_error","message":"Permission denied"}"#;
+    let resp = format!(
+        "HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let (url, _) = spawn_counting_http_server(&resp, Duration::ZERO)?;
+    let (tx, mut rx) = mpsc::channel(16);
+    let ctx = test_runtime_context(make_api(url)?, tx);
+    let sub = Subdomain::parse("acme")?;
+    let (team_id, ch_id, post_id) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
+
+    spawn_refresh_channels(
+        &ctx,
+        RefreshChannelsParams {
+            generation: 1,
+            subdomain: sub.clone(),
+            team_id,
+            me_id: None,
+        },
+        &HashSet::new(),
+    );
+    spawn_refresh_statuses(&ctx, 1, sub.clone(), vec![Uuid::from_u128(9)]);
+    spawn_mark_viewed(&ctx, 1, sub.clone(), ch_id, post_id);
+    spawn_mark_thread_read(
+        &ctx,
+        MarkThreadReadParams {
+            generation: 1,
+            subdomain: sub,
+            team_id,
+            thread_id: post_id,
+            timestamp_ms: 1_700_000_000_000,
+        },
+    );
+
+    // `spawn_mark_viewed` emits `MarkViewedFailed`, while none of the tasks may emit `AuthFailed`.
+    let action = recv_action(&mut rx)
+        .await?
+        .ok_or("expected MarkViewedFailed")?;
+    assert!(matches!(
+        action,
+        Action::Workspace(WorkspaceAction::MarkViewedFailed { .. })
+    ));
+    assert!(
+        timeout(Duration::from_millis(150), rx.recv())
+            .await
+            .is_err(),
+        "background tasks must not emit AuthFailed on HTTP 403"
+    );
+    Ok(())
+}
