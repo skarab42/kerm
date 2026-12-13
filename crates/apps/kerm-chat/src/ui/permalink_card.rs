@@ -100,12 +100,12 @@ fn append_permalink_body(
     }
 
     if !post.message.trim().is_empty() {
-        append_capped_markdown(lines, prefix, &post.message, card_width);
+        append_capped_markdown(lines, prefix, &post.message, card_width, &state.theme);
         return;
     }
 
     if let Some(summary) = post.attachment_summary() {
-        append_capped_markdown(lines, prefix, &summary, card_width);
+        append_capped_markdown(lines, prefix, &summary, card_width, &state.theme);
         return;
     }
 
@@ -138,9 +138,10 @@ fn append_capped_markdown(
     prefix: &[Span<'static>],
     raw: &str,
     card_width: usize,
+    theme: &kerm_tui::Theme,
 ) {
     let body = prepare_chat_markdown(raw);
-    let rendered = tui_markdown::from_str(&body);
+    let rendered = super::markdown::render_markdown(&body, theme);
     let mut wrapped_rows: Vec<Vec<Span<'static>>> = Vec::new();
     let mut truncated = false;
 

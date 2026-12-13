@@ -53,7 +53,7 @@ fn append_single_attachment(
 
     if !attachment.has_rich_content() {
         if let Some(fallback) = non_empty(attachment.fallback.as_deref()) {
-            append_prefixed_markdown(lines, &card_prefix, fallback, card_width);
+            append_prefixed_markdown(lines, &card_prefix, fallback, card_width, &state.theme);
         }
         if has_image {
             let style = Style::default().fg(state.theme.text_muted);
@@ -63,7 +63,7 @@ fn append_single_attachment(
     }
 
     if let Some(pretext) = non_empty(attachment.pretext.as_deref()) {
-        append_prefixed_markdown(lines, &[gutter_span], pretext, body_width);
+        append_prefixed_markdown(lines, &[gutter_span], pretext, body_width, &state.theme);
     }
     if let Some(author) = non_empty(attachment.author_name.as_deref()) {
         let clean = sanitize_terminal_text(author);
@@ -78,7 +78,7 @@ fn append_single_attachment(
         append_wrapped_text(lines, &card_prefix, &clean, style, card_width);
     }
     if let Some(text) = non_empty(attachment.text.as_deref()) {
-        append_prefixed_markdown(lines, &card_prefix, text, card_width);
+        append_prefixed_markdown(lines, &card_prefix, text, card_width, &state.theme);
     }
     append_fields(
         lines,
@@ -226,7 +226,7 @@ fn append_single_field(
         append_wrapped_text(out, prefix, &clean, style, card_width);
     }
     if let Some(value) = non_empty(field.value.as_deref()) {
-        append_prefixed_markdown(out, prefix, value, card_width);
+        append_prefixed_markdown(out, prefix, value, card_width, theme);
     }
 }
 

@@ -130,7 +130,7 @@ fn render_text_body(
     };
     let safe = sanitize_multiline_text(raw);
     let para = if *is_markdown {
-        Paragraph::new(tui_markdown::from_str(&safe))
+        Paragraph::new(super::markdown::render_markdown(&safe, &state.theme))
     } else {
         Paragraph::new(safe)
     }

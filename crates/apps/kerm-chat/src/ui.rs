@@ -4,6 +4,7 @@ mod composer;
 mod delete_confirm;
 mod footer;
 mod help_bar;
+mod markdown;
 mod media_preview;
 mod message_attachments;
 mod message_item;

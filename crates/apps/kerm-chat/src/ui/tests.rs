@@ -2125,3 +2125,211 @@ fn search_modal_trailing_blank_row_on_odd_height_does_not_jump_on_click()
     assert!(matches!(&state.overlay, Overlay::Search(m) if m.selected == 0));
     Ok(())
 }
+
+fn render_to_buffer(
+    state: &AppState,
+    width: u16,
+    height: u16,
+) -> Result<ratatui::buffer::Buffer, std::convert::Infallible> {
+    let backend = TestBackend::new(width, height);
+    let mut terminal = Terminal::new(backend)?;
+    terminal.draw(|frame| draw(frame, state))?;
+    Ok(terminal.backend().buffer().clone())
+}
+
+fn find_ascii_columns(
+    buf: &ratatui::buffer::Buffer,
+    y: u16,
+    needle: &str,
+) -> Option<std::ops::Range<u16>> {
+    let width = buf.area.width;
+    let len = u16::try_from(needle.len()).ok()?;
+    for start in 0..=width.saturating_sub(len) {
+        let matches = needle.as_bytes().iter().enumerate().all(|(i, &byte)| {
+            let x = start + u16::try_from(i).unwrap_or(0);
+            let sym = buf[(x, y)].symbol().as_bytes();
+            sym.len() == 1 && sym[0].eq_ignore_ascii_case(&byte)
+        });
+        if matches {
+            return Some(start..(start + len));
+        }
+    }
+    None
+}
+
+fn assert_monochrome_warning_alert(
+    buf: &ratatui::buffer::Buffer,
+    context: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use ratatui::style::{Color, Modifier};
+
+    let area = buf.area;
+    let rows: Vec<String> = (0..area.height)
+        .map(|y| {
+            (0..area.width)
+                .map(|x| buf[(x, y)].symbol())
+                .collect::<String>()
+        })
+        .collect();
+    let full = rows.join("\n");
+
+    let header_y = rows
+        .iter()
+        .position(|row| row.to_ascii_lowercase().contains("warning"))
+        .ok_or_else(|| format!("{context}: missing Warning header row:\n{full}"))?;
+    let body_y = rows
+        .iter()
+        .position(|row| row.contains("Watch out"))
+        .ok_or_else(|| format!("{context}: missing Watch out body row:\n{full}"))?;
+
+    for (label, y) in [("header", header_y), ("body", body_y)] {
+        let y_u16 = u16::try_from(y).unwrap_or(0);
+        for x in 0..area.width {
+            let cell = &buf[(x, y_u16)];
+            assert_eq!(
+                cell.fg,
+                Color::Reset,
+                "{context}: {label} cell ({x}, {y}) symbol={:?} should use Color::Reset fg, got {:?}\n{full}",
+                cell.symbol(),
+                cell.fg,
+            );
+        }
+    }
+
+    let header_y_u16 = u16::try_from(header_y).unwrap_or(0);
+    let warning_cols = find_ascii_columns(buf, header_y_u16, "Warning")
+        .ok_or_else(|| format!("{context}: missing exact Warning columns:\n{full}"))?;
+    for x in warning_cols {
+        let cell = &buf[(x, header_y_u16)];
+        assert_eq!(
+            cell.fg,
+            Color::Reset,
+            "{context}: Warning cell ({x}, {header_y}) should use Color::Reset fg\n{full}",
+        );
+        assert!(
+            cell.modifier.contains(Modifier::BOLD),
+            "{context}: Warning cell ({x}, {header_y}) symbol={:?} should be BOLD, got {:?}\n{full}",
+            cell.symbol(),
+            cell.modifier,
+        );
+    }
+    Ok(())
+}
+
+const GFM_WARNING_ALERT_MD: &str = "> [!WARNING]\n> Watch out";
+
+#[test]
+fn monochrome_markdown_warning_alert_in_post_uses_default_fg()
+-> Result<(), Box<dyn std::error::Error>> {
+    let _guard = crate::i18n::TestLocaleGuard::set("en");
+    let (mut state, ch_id, _) = setup_channel_with_alice()?;
+    state.theme = kerm_tui::Theme::monochrome();
+    state.stream.posts = vec![make_post(
+        980,
+        ch_id,
+        GFM_WARNING_ALERT_MD,
+        1_765_026_000_000,
+    )?];
+    state.stream.bump_revision();
+
+    let buf = render_to_buffer(&state, 100, 24)?;
+    assert_monochrome_warning_alert(&buf, "post")
+}
+
+#[test]
+fn monochrome_markdown_warning_alert_in_permalink_quote_uses_default_fg()
+-> Result<(), Box<dyn std::error::Error>> {
+    let _guard = crate::i18n::TestLocaleGuard::set("en");
+    let (mut state, ch_id, alice_id) = setup_channel_with_alice()?;
+    state.theme = kerm_tui::Theme::monochrome();
+    let quoted_id = Uuid::from_u128(981);
+    let permalink_post: Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(982),
+        "channel_id": ch_id,
+        "user_id": alice_id,
+        "message": format!("See https://acme.kchat.infomaniak.com/acme/pl/{quoted_id}"),
+        "create_at": 1_765_026_010_000_u64,
+        "metadata": {
+            "embeds": [{
+                "type": "permalink",
+                "data": {
+                    "post_id": quoted_id,
+                    "channel_id": ch_id,
+                    "channel_display_name": "alerts",
+                    "channel_type": "O",
+                    "post": {
+                        "id": quoted_id,
+                        "channel_id": ch_id,
+                        "user_id": alice_id,
+                        "message": GFM_WARNING_ALERT_MD,
+                        "create_at": 1_765_025_000_000_u64
+                    }
+                }
+            }]
+        }
+    }))?;
+    state.stream.posts = vec![permalink_post];
+    state.stream.bump_revision();
+
+    let buf = render_to_buffer(&state, 100, 24)?;
+    assert_monochrome_warning_alert(&buf, "permalink quote")
+}
+
+#[test]
+fn monochrome_markdown_warning_alert_in_markdown_preview_uses_default_fg()
+-> Result<(), Box<dyn std::error::Error>> {
+    let _guard = crate::i18n::TestLocaleGuard::set("en");
+    let (mut state, ..) = setup_channel_with_alice()?;
+    state.theme = kerm_tui::Theme::monochrome();
+    state.overlay = Overlay::MediaPreview(Box::new(crate::state::MediaPreviewState {
+        request_id: 983,
+        title: "alert.md".to_owned(),
+        subtitle: "24 B".to_owned(),
+        content: crate::state::MediaPreviewContent::Text {
+            raw: GFM_WARNING_ALERT_MD.to_owned(),
+            scroll: 0,
+            is_markdown: true,
+        },
+        open_file: None,
+        open_url: None,
+    }));
+
+    let buf = render_to_buffer(&state, 100, 24)?;
+    assert_monochrome_warning_alert(&buf, "markdown preview")
+}
+
+#[test]
+fn colored_theme_markdown_warning_alert_uses_theme_warning_color()
+-> Result<(), Box<dyn std::error::Error>> {
+    let _guard = crate::i18n::TestLocaleGuard::set("en");
+    let (mut state, ch_id, _) = setup_channel_with_alice()?;
+    let expected_fg = state.theme.status_away;
+    assert_ne!(expected_fg, ratatui::style::Color::Reset);
+    state.stream.posts = vec![make_post(
+        984,
+        ch_id,
+        GFM_WARNING_ALERT_MD,
+        1_765_026_000_000,
+    )?];
+    state.stream.bump_revision();
+
+    let buf = render_to_buffer(&state, 100, 24)?;
+    let (header_y, warning_cols) = (0..buf.area.height)
+        .find_map(|y| find_ascii_columns(&buf, y, "Warning").map(|cols| (y, cols)))
+        .ok_or("missing Warning header columns")?;
+    for x in warning_cols {
+        let cell = &buf[(x, header_y)];
+        assert_eq!(
+            cell.fg,
+            expected_fg,
+            "colored theme Warning cell ({x}, {header_y}) symbol={:?} should use theme.status_away ({expected_fg:?})",
+            cell.symbol(),
+        );
+        assert!(
+            cell.modifier.contains(ratatui::style::Modifier::BOLD),
+            "colored theme Warning cell ({x}, {header_y}) symbol={:?} should be BOLD",
+            cell.symbol(),
+        );
+    }
+    Ok(())
+}

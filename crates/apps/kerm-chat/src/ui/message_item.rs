@@ -128,8 +128,11 @@ fn append_post_body(
         lines,
         &[gutter_span],
         &post.message,
-        suffix.as_ref(),
-        body_width,
+        MarkdownSuffixOpts {
+            suffix: suffix.as_ref(),
+            max_width: body_width,
+            theme: &state.theme,
+        },
     );
 }
 
@@ -248,6 +251,13 @@ fn append_reply_badge(
     }
 }
 
+#[derive(Clone, Copy)]
+struct MarkdownSuffixOpts<'a> {
+    suffix: Option<&'a Span<'static>>,
+    max_width: usize,
+    theme: &'a kerm_tui::Theme,
+}
+
 /// Renders Markdown text (`raw`) with shortcodes, sanitization, emoji padding, and word wrapping,
 /// prefixing every output line with `prefix`.
 pub(super) fn append_prefixed_markdown(
@@ -255,19 +265,28 @@ pub(super) fn append_prefixed_markdown(
     prefix: &[Span<'static>],
     raw: &str,
     max_width: usize,
+    theme: &kerm_tui::Theme,
 ) {
-    append_markdown_with_suffix(out, prefix, raw, None, max_width);
+    append_markdown_with_suffix(
+        out,
+        prefix,
+        raw,
+        MarkdownSuffixOpts {
+            suffix: None,
+            max_width,
+            theme,
+        },
+    );
 }
 
 fn append_markdown_with_suffix(
     out: &mut Vec<Line<'static>>,
     prefix: &[Span<'static>],
     raw: &str,
-    suffix: Option<&Span<'static>>,
-    max_width: usize,
+    opts: MarkdownSuffixOpts<'_>,
 ) {
     let body = prepare_chat_markdown(raw);
-    let rendered = tui_markdown::from_str(&body);
+    let rendered = super::markdown::render_markdown(&body, opts.theme);
     let last_idx = rendered.lines.len().saturating_sub(1);
     for (idx, line) in rendered.lines.into_iter().enumerate() {
         let mut raw_spans: Vec<Span<'static>> = line
@@ -276,11 +295,11 @@ fn append_markdown_with_suffix(
             .map(|span| Span::styled(span.content.into_owned(), span.style))
             .collect();
         if idx == last_idx
-            && let Some(tag) = suffix
+            && let Some(tag) = opts.suffix
         {
             raw_spans.push(tag.clone());
         }
-        for wrapped in wrap_styled_spans(raw_spans, max_width) {
+        for wrapped in wrap_styled_spans(raw_spans, opts.max_width) {
             let mut spans = prefix.to_vec();
             spans.extend(wrapped);
             out.push(Line::from(spans));
