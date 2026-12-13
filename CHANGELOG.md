@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.4](https://github.com/skarab42/kerm/compare/v0.1.3...v0.1.4) - 2026-12-13
+
+### Fixed
+
+- *(tui)* use per-instant IANA local timezone offsets via jiff ([#128](https://github.com/skarab42/kerm/pull/128))
+- *(chat)* show confirmed thread reply after returning to its workspace ([#127](https://github.com/skarab42/kerm/pull/127))
+- *(chat)* make thread-composer focus test independent of NO_COLOR ([#126](https://github.com/skarab42/kerm/pull/126))
+- *(chat)* keep French locale register consistent (tu vs vous) ([#125](https://github.com/skarab42/kerm/pull/125))
+- *(chat)* render Markdown alerts in the selected monochrome theme ([#123](https://github.com/skarab42/kerm/pull/123))
+- *(chat)* keep closed thread unread when first load arrives late ([#122](https://github.com/skarab42/kerm/pull/122))
+- *(chat)* honor GIF frame disposal and per-frame durations in previews ([#120](https://github.com/skarab42/kerm/pull/120))
+- *(chat)* paginate older thread pages when jumping to replies outside latest page ([#119](https://github.com/skarab42/kerm/pull/119))
+- *(chat)* apply realtime post edits and deletions to older loaded history ([#118](https://github.com/skarab42/kerm/pull/118))
+- *(chat)* prevent download saves from overwriting existing files ([#117](https://github.com/skarab42/kerm/pull/117))
+- *(chat)* serialize bookmark toggles and fence stale rollback failures ([#116](https://github.com/skarab42/kerm/pull/116))
+- *(chat)* catch up active channel posts after first realtime subscription ([#115](https://github.com/skarab42/kerm/pull/115))
+- *(chat)* make failed draft deletions retryable from sidebar ([#114](https://github.com/skarab42/kerm/pull/114))
+- *(chat)* isolate composer input history between accounts ([#113](https://github.com/skarab42/kerm/pull/113))
+- *(chat)* keep session signed in after operation-specific HTTP 403 ([#111](https://github.com/skarab42/kerm/pull/111))
+- *(chat)* preserve thread replies, attachments, and drafts until send succeeds ([#110](https://github.com/skarab42/kerm/pull/110))
+- *(tui)* return fallible error when terminal initialization fails ([#103](https://github.com/skarab42/kerm/pull/103))
+- *(config)* preserve shared UI preferences when saving service settings ([#102](https://github.com/skarab42/kerm/pull/102))
+- *(tui)* preserve legitimate Unicode when pasting into Chat and Meet ([#99](https://github.com/skarab42/kerm/pull/99))
+
 ## [0.1.3](https://github.com/skarab42/kerm/compare/v0.1.2...v0.1.3) - 2026-12-12
 
 ### Fixed
