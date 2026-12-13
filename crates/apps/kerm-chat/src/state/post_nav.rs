@@ -3,9 +3,19 @@
 use kerm_chat_api::models::post::{Post, Reaction};
 use uuid::Uuid;
 
-use super::{AppState, MessageRenderCache};
+use super::{AppState, MessageRenderCache, MessageStreamState};
 
 impl AppState {
+    /// Returns the active channel or open thread [`MessageStreamState`].
+    #[must_use]
+    pub(crate) fn stream_ref(&self, in_thread: bool) -> Option<&MessageStreamState> {
+        if in_thread {
+            self.thread.as_deref().map(|t| &t.stream)
+        } else {
+            Some(&self.stream)
+        }
+    }
+
     /// Moves message selection by `delta` (`-1` older, `+1` newer) across non-system posts.
     pub(crate) fn move_selected_post(&mut self, delta: isize) {
         self.stream.move_selection(delta);

@@ -6,8 +6,9 @@ use kerm_tui::ThemePreset;
 use uuid::Uuid;
 
 use super::{
-    Action, ClipboardTarget, Effect, MediaAction, MediaEffect, PostAction, PostEffect, QueryEffect,
-    SessionEffect, StatusEffect, ThreadAction, WorkspaceAction, reduce,
+    Action, ClipboardTarget, DraftClearPolicy, Effect, MediaAction, MediaEffect, PostAction,
+    PostEffect, QueryEffect, SentPost, SessionEffect, StatusEffect, ThreadAction, WorkspaceAction,
+    reduce,
 };
 use crate::state::{AppState, BannerKind, FocusPane, Overlay, PaginationState, Screen};
 
@@ -17,6 +18,45 @@ fn type_and_enter(state: &mut AppState, text: &str) -> Vec<Effect> {
         state,
         Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
     )
+}
+
+fn post_sent(state: &mut AppState, post: kerm_chat_api::models::post::Post) -> Vec<Effect> {
+    let generation = state.workspace_generation;
+    let draft_policy = DraftClearPolicy::IfUnchanged(
+        state
+            .draft_message(post.channel_id, None)
+            .map(str::to_owned),
+    );
+    reduce(
+        state,
+        Action::Post(PostAction::Sent {
+            generation,
+            sent: Box::new(SentPost { post, draft_policy }),
+        }),
+    )
+}
+
+fn reply_sent(state: &mut AppState, post: kerm_chat_api::models::post::Post) -> Vec<Effect> {
+    let generation = state.workspace_generation;
+    let draft_policy = DraftClearPolicy::IfUnchanged(
+        state
+            .draft_message(post.channel_id, post.root_id)
+            .map(str::to_owned),
+    );
+    reduce(
+        state,
+        Action::Thread(ThreadAction::ReplySent {
+            generation,
+            sent: Box::new(SentPost { post, draft_policy }),
+        }),
+    )
+}
+
+fn thread_composer_text(state: &AppState) -> Option<String> {
+    state
+        .thread
+        .as_deref()
+        .map(|t| t.composer.lines().join("\n"))
 }
 
 fn seeded_chat_state() -> Result<(AppState, Uuid, Uuid, Uuid), serde_json::Error> {
@@ -807,10 +847,7 @@ fn msg_command_post_sent_before_channel_load_does_not_stick_loading_messages()
             "id": Uuid::from_u128(499), "channel_id": dm_id, "user_id": Uuid::from_u128(20),
             "message": "earlier", "create_at": 1_000_u64,
         }))?;
-    reduce(
-        &mut state,
-        Action::Post(PostAction::Sent(Box::new(sent_post.clone()))),
-    );
+    post_sent(&mut state, sent_post.clone());
     let posts = kerm_chat_api::models::post::PostList {
         order: vec![history_post.id],
         posts: std::collections::BTreeMap::from([(history_post.id, history_post.clone())]),
@@ -1121,28 +1158,16 @@ fn typing_suppression_and_read_receipt_gating_work_as_expected()
         "message": "ping", "create_at": 500_u64,
     }))?;
     state.stream.scroll_from_bottom.set(5);
-    assert_eq!(
-        reduce(
-            &mut state,
-            Action::Post(PostAction::Sent(Box::new(post.clone())))
-        ),
-        Vec::new()
-    );
+    assert_eq!(post_sent(&mut state, post.clone()), Vec::new());
 
     state.stream.scroll_from_bottom.set(0);
-    let receipt = reduce(
-        &mut state,
-        Action::Post(PostAction::Sent(Box::new(post.clone()))),
-    );
+    let receipt = post_sent(&mut state, post.clone());
     assert!(
         receipt
             .iter()
             .any(|e| matches!(e, Effect::Post(PostEffect::MarkChannelViewed { post_id, .. }) if *post_id == post.id))
     );
-    assert_eq!(
-        reduce(&mut state, Action::Post(PostAction::Sent(Box::new(post)))),
-        Vec::new()
-    );
+    assert_eq!(post_sent(&mut state, post), Vec::new());
     Ok(())
 }
 
@@ -1487,6 +1512,8 @@ fn thread_reply_realtime_refresh_and_esc_close() -> Result<(), Box<dyn std::erro
             if p.root_post_id == root.id && p.message == "hello thread"
     ));
 
+    let reply = make_thread_post(902, gen_id, Some(root.id), "hello thread", 2_000)?;
+    reply_sent(&mut state, reply);
     let generation = state.workspace_generation;
     let rt_fx = reduce(
         &mut state,
@@ -1958,7 +1985,10 @@ fn stale_generation_auth_failed_and_thread_reply_sent_are_ignored()
         &mut state,
         Action::Thread(ThreadAction::ReplySent {
             generation: stale_gen,
-            post: Box::new(reply),
+            sent: Box::new(SentPost {
+                post: reply,
+                draft_policy: DraftClearPolicy::IfUnchanged(None),
+            }),
         }),
     );
     assert_eq!(reply_fx, Vec::new());
@@ -3641,10 +3671,7 @@ fn sending_message_while_detached_reloads_live_tail_and_shows_sent_post()
     )));
 
     let sent = make_thread_post(880, gen_id, None, "hello live", 9_000)?;
-    reduce(
-        &mut state,
-        Action::Post(PostAction::Sent(Box::new(sent.clone()))),
-    );
+    post_sent(&mut state, sent.clone());
     assert!(state.stream.posts.iter().any(|p| p.id == sent.id));
     Ok(())
 }
@@ -4368,21 +4395,27 @@ fn thread_drafts_autosave_on_close_restore_and_clear_on_send()
 
     let _ = state.open_thread(gen_id, own_post.clone());
     assert_eq!(
-        state
-            .thread
-            .as_deref()
-            .map(|t| t.composer.lines().join("\n")),
-        Some("wip thread reply".to_owned())
+        thread_composer_text(&state).as_deref(),
+        Some("wip thread reply")
     );
     let fx_send = reduce(
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
     );
+    assert!(
+        !fx_send
+            .iter()
+            .any(|e| matches!(e, Effect::Post(PostEffect::DeleteDraft(_))))
+    );
+    assert_eq!(
+        state.draft_message(gen_id, Some(own_post.id)),
+        Some("wip thread reply")
+    );
+    let reply = make_thread_post(603, gen_id, Some(own_post.id), "wip thread reply", 200)?;
+    let fx_after = reply_sent(&mut state, reply);
     assert!(state.draft_message(gen_id, Some(own_post.id)).is_none());
-    assert!(fx_send.iter().any(|e| matches!(
-        e,
-        Effect::Post(PostEffect::DeleteDraft(p))
-            if p.channel_id == gen_id && p.root_id == Some(own_post.id)
+    assert!(fx_after.iter().any(|e| matches!(
+        e, Effect::Post(PostEffect::DeleteDraft(p)) if p.channel_id == gen_id && p.root_id == Some(own_post.id)
     )));
     Ok(())
 }
@@ -5122,5 +5155,301 @@ fn unread_divider_clears_on_send_clear_and_channel_switch() -> Result<(), Box<dy
     seed_channel_unread(&mut state, gen_id, 5, 5, watermark)?;
     let _ = type_and_enter(&mut state, "/join general");
     assert_eq!(state.unread_divider_at, None);
+    Ok(())
+}
+
+#[test]
+fn text_only_thread_reply_blocks_duplicate_send_and_retries_after_failure()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let root = make_thread_post(910, gen_id, None, "root topic", 1_000)?;
+    state.upsert_local_draft(gen_id, Some(root.id), "plain reply".to_owned());
+    let _ = state.open_thread(gen_id, root.clone());
+    let press_enter = |s: &mut AppState| {
+        reduce(
+            s,
+            Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        )
+    };
+
+    let first = press_enter(&mut state);
+    assert!(matches!(
+        first.as_slice(),
+        [Effect::Post(PostEffect::SendThreadReply(p))]
+            if p.channel_id == gen_id && p.root_post_id == root.id && p.message == "plain reply"
+    ));
+    assert_eq!(press_enter(&mut state), Vec::new());
+
+    let generation = state.workspace_generation;
+    reduce(
+        &mut state,
+        Action::Thread(ThreadAction::ReplyFailed {
+            generation,
+            channel_id: gen_id,
+            root_post_id: root.id,
+            message: "server rejected".to_owned(),
+        }),
+    );
+    assert_eq!(
+        state.banner.as_ref().map(|b| b.kind),
+        Some(BannerKind::Error)
+    );
+    assert_eq!(
+        state.draft_message(gen_id, Some(root.id)),
+        Some("plain reply")
+    );
+
+    let retry = press_enter(&mut state);
+    assert!(matches!(
+        retry.as_slice(),
+        [Effect::Post(PostEffect::SendThreadReply(p))] if p.message == "plain reply"
+    ));
+    let sent = make_thread_post(911, gen_id, Some(root.id), "plain reply", 2_000)?;
+    let fx = reply_sent(&mut state, sent);
+    assert!(fx.iter().any(|e| matches!(
+        e, Effect::Post(PostEffect::DeleteDraft(p)) if p.channel_id == gen_id && p.root_id == Some(root.id)
+    )));
+    assert_eq!(state.draft_message(gen_id, Some(root.id)), None);
+    assert_eq!(thread_composer_text(&state).as_deref(), Some(""));
+    Ok(())
+}
+
+#[test]
+fn stale_generation_post_sent_and_reply_failed_do_not_mutate_active_workspace()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let root = make_thread_post(920, gen_id, None, "root", 1_000)?;
+    state.upsert_local_draft(gen_id, None, "keep channel draft".to_owned());
+    state.upsert_local_draft(gen_id, Some(root.id), "keep thread draft".to_owned());
+    let _ = state.open_thread(gen_id, root.clone());
+    let stale_gen = state.workspace_generation.wrapping_add(99);
+
+    let stale_post = make_thread_post(921, gen_id, None, "stale", 2_000)?;
+    let fx = reduce(
+        &mut state,
+        Action::Post(PostAction::Sent {
+            generation: stale_gen,
+            sent: Box::new(SentPost {
+                post: stale_post,
+                draft_policy: DraftClearPolicy::IfUnchanged(Some("keep channel draft".to_owned())),
+            }),
+        }),
+    );
+    assert_eq!(fx, Vec::new());
+    assert_eq!(
+        state.draft_message(gen_id, None),
+        Some("keep channel draft")
+    );
+
+    reduce(
+        &mut state,
+        Action::Thread(ThreadAction::ReplyFailed {
+            generation: stale_gen,
+            channel_id: gen_id,
+            root_post_id: root.id,
+            message: "stale failure".to_owned(),
+        }),
+    );
+    assert!(state.banner.is_none());
+    assert_eq!(
+        state.draft_message(gen_id, Some(root.id)),
+        Some("keep thread draft")
+    );
+    Ok(())
+}
+
+#[test]
+fn in_flight_and_failed_channel_send_preserves_draft_across_flush_and_switch()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, _, dm_id) = seeded_chat_state()?;
+    state.upsert_local_draft(gen_id, None, "channel draft".to_owned());
+    state.replace_composer_text("channel draft");
+
+    // Submit channel message: while in flight, flushing drafts must not delete it.
+    let send_fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert!(
+        send_fx
+            .iter()
+            .any(|e| matches!(e, Effect::Post(PostEffect::SendMessage { .. })))
+    );
+    let flush_in_flight = super::flush_active_drafts(&mut state);
+    assert!(
+        !flush_in_flight
+            .iter()
+            .any(|e| matches!(e, Effect::Post(PostEffect::DeleteDraft(_))))
+    );
+    assert_eq!(state.draft_message(gen_id, None), Some("channel draft"));
+
+    // After send fails, switching channels must still preserve the saved draft.
+    let generation = state.workspace_generation;
+    reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::ApiError {
+            generation,
+            channel_id: Some(gen_id),
+            request_id: None,
+            message: "rejected".to_owned(),
+        }),
+    );
+    let switch_fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::ALT)),
+    );
+    assert!(
+        !switch_fx
+            .iter()
+            .any(|e| matches!(e, Effect::Post(PostEffect::DeleteDraft(_))))
+    );
+    assert_eq!(state.draft_message(gen_id, None), Some("channel draft"));
+    assert_eq!(state.active_channel_id, Some(dm_id));
+    Ok(())
+}
+
+#[test]
+fn slash_msg_sent_preserves_target_dm_draft() -> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, _, _, dm_id) = seeded_chat_state()?;
+    state.upsert_local_draft(dm_id, None, "hi".to_owned());
+
+    let fx = type_and_enter(&mut state, "/msg @alice hi");
+    let policy = fx
+        .iter()
+        .find_map(|e| match e {
+            Effect::Post(PostEffect::SendMessage {
+                channel_id,
+                draft_policy,
+                ..
+            }) if *channel_id == dm_id => Some(draft_policy.clone()),
+            _ => None,
+        })
+        .ok_or("missing /msg SendMessage effect")?;
+    assert_eq!(policy, DraftClearPolicy::Keep);
+
+    let generation = state.workspace_generation;
+    let sent = make_thread_post(930, dm_id, None, "hi", 3_000)?;
+    let after = reduce(
+        &mut state,
+        Action::Post(PostAction::Sent {
+            generation,
+            sent: Box::new(SentPost {
+                post: sent,
+                draft_policy: policy,
+            }),
+        }),
+    );
+    assert!(
+        !after
+            .iter()
+            .any(|e| matches!(e, Effect::Post(PostEffect::DeleteDraft(_))))
+    );
+    assert_eq!(state.draft_message(dm_id, None), Some("hi"));
+    Ok(())
+}
+
+#[test]
+fn newer_channel_and_thread_drafts_survive_earlier_in_flight_send_completion()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let root = make_thread_post(940, gen_id, None, "root", 1_000)?;
+    let enter = || Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    let policy = || DraftClearPolicy::IfUnchanged(Some("first".to_owned()));
+    let no_delete = |fx: &[Effect]| {
+        !fx.iter()
+            .any(|e| matches!(e, Effect::Post(PostEffect::DeleteDraft(_))))
+    };
+
+    state.upsert_local_draft(gen_id, None, "first".to_owned());
+    state.replace_composer_text("first");
+    let _ = reduce(&mut state, enter());
+    state.replace_composer_text("second");
+    let _ = super::flush_active_drafts(&mut state);
+    let generation = state.workspace_generation;
+    let ch_post = make_thread_post(941, gen_id, None, "first", 2_000)?;
+    let ch_fx = reduce(
+        &mut state,
+        Action::Post(PostAction::Sent {
+            generation,
+            sent: Box::new(SentPost {
+                post: ch_post,
+                draft_policy: policy(),
+            }),
+        }),
+    );
+    assert!(no_delete(&ch_fx));
+    assert_eq!(state.draft_message(gen_id, None), Some("second"));
+
+    state.upsert_local_draft(gen_id, Some(root.id), "first".to_owned());
+    let _ = state.open_thread(gen_id, root.clone());
+    let _ = reduce(&mut state, enter());
+    state.replace_thread_composer_text("second");
+    let _ = super::flush_active_drafts(&mut state);
+    let reply = make_thread_post(942, gen_id, Some(root.id), "first", 3_000)?;
+    let th_fx = reduce(
+        &mut state,
+        Action::Thread(ThreadAction::ReplySent {
+            generation,
+            sent: Box::new(SentPost {
+                post: reply,
+                draft_policy: policy(),
+            }),
+        }),
+    );
+    assert!(no_delete(&th_fx));
+    assert_eq!(state.draft_message(gen_id, Some(root.id)), Some("second"));
+    Ok(())
+}
+
+#[test]
+fn reply_sent_during_thread_edit_preserves_edit_composer_text()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let me_id = state.me.as_ref().ok_or("me")?.id;
+    let own_root: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(950), "channel_id": gen_id, "user_id": me_id,
+        "message": "ok", "create_at": 1_000_u64
+    }))?;
+    let _ = state.open_thread(gen_id, own_root.clone());
+    state.replace_thread_composer_text("ok");
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+
+    // Enter thread edit mode on own root post whose body also equals "ok".
+    state.focus = FocusPane::ThreadMessages;
+    state
+        .thread
+        .as_deref_mut()
+        .ok_or("thread")?
+        .stream
+        .selected_post_id = Some(own_root.id);
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::NONE)),
+    );
+    assert!(state.editing_post.is_some_and(|e| e.in_thread));
+
+    let generation = state.workspace_generation;
+    let sent = make_thread_post(951, gen_id, Some(own_root.id), "ok", 2_000)?;
+    let _ = reduce(
+        &mut state,
+        Action::Thread(ThreadAction::ReplySent {
+            generation,
+            sent: Box::new(SentPost {
+                post: sent,
+                draft_policy: DraftClearPolicy::IfUnchanged(None),
+            }),
+        }),
+    );
+    assert!(state.editing_post.is_some_and(|e| e.in_thread));
+    assert_eq!(thread_composer_text(&state).as_deref(), Some("ok"));
+    assert!(
+        state
+            .thread
+            .as_deref()
+            .is_some_and(|t| t.in_flight_reply.is_none())
+    );
     Ok(())
 }

@@ -37,6 +37,7 @@ pub(super) fn handle_composer_key(state: &mut AppState, key: KeyEvent) -> Vec<Ef
         ComposerKeyOutcome::Handled
             if key.code == KeyCode::Char('u') && key.modifiers.contains(KeyModifiers::CONTROL) =>
         {
+            state.protected_channel_draft = None;
             sync_channel_draft(state)
         }
         ComposerKeyOutcome::Handled => Vec::new(),

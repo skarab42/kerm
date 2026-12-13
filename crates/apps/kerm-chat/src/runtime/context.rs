@@ -244,8 +244,6 @@ impl RuntimeContext {
         });
     }
 
-    /// Spawns an API task that maps `Ok(value)` with `map_ok` and routes `Err(err)` through
-    /// [`load_error_to_action`].
     pub(super) fn spawn_api_result<T, F, Fut, MapOk>(
         &self,
         generation: u64,
@@ -257,12 +255,27 @@ impl RuntimeContext {
         Fut: Future<Output = Result<T, LoadError>> + Send,
         MapOk: FnOnce(T) -> Action + Send + 'static,
     {
-        self.spawn_api_action(move |api, env_display| async move {
-            let action = match run(api).await {
+        self.spawn_api_result_or(run, map_ok, move |err, env| {
+            load_error_to_action(err, env, generation, channel_id, None)
+        });
+    }
+
+    pub(super) fn spawn_api_result_or<T, F, Fut, MapOk, MapErr>(
+        &self,
+        run: F,
+        map_ok: MapOk,
+        map_err: MapErr,
+    ) where
+        F: FnOnce(ChatClient) -> Fut + Send + 'static,
+        Fut: Future<Output = Result<T, LoadError>> + Send,
+        MapOk: FnOnce(T) -> Action + Send + 'static,
+        MapErr: FnOnce(LoadError, &str) -> Action + Send + 'static,
+    {
+        self.spawn_api_action(move |api, env| async move {
+            Some(match run(api).await {
                 Ok(value) => map_ok(value),
-                Err(err) => load_error_to_action(err, &env_display, generation, channel_id, None),
-            };
-            Some(action)
+                Err(err) => map_err(err, &env),
+            })
         });
     }
 

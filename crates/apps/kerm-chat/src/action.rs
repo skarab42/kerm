@@ -35,8 +35,8 @@ pub(crate) use self::{
         SetPostFlaggedParams, StatusEffect, ThreadLoadParams, ThreadReplyParams, UpsertDraftParams,
     },
     types::{
-        Action, ClipboardTarget, MediaAction, PostAction, SearchAction, ThreadAction,
-        WorkspaceAction, WorkspaceSnapshot, WorkspaceSwitchOutcome,
+        Action, ClipboardTarget, DraftClearPolicy, MediaAction, PostAction, SearchAction, SentPost,
+        ThreadAction, WorkspaceAction, WorkspaceSnapshot, WorkspaceSwitchOutcome,
     },
 };
 use crate::state::{AppState, LoadedPostPage, MediaPreviewContent};
@@ -53,7 +53,7 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
         Action::Tick => handle_tick(state),
         Action::Workspace(action) => reduce_workspace(state, action),
         Action::Post(action) => reduce_post(state, action),
-        Action::Thread(action) => reduce_thread(state, action),
+        Action::Thread(action) => thread::reduce_thread(state, action),
         Action::Media(action) => reduce_media(state, action),
         Action::Search(action) => search::reduce_search(state, action),
     }
@@ -180,7 +180,7 @@ fn reduce_post_mutation_or_failure(state: &mut AppState, action: PostAction) -> 
         } => {
             messages_input::handle_paged_posts_failed(state, channel_id, request_id, message, true)
         }
-        PostAction::Sent(post) => reduce_post_sent(state, *post),
+        PostAction::Sent { generation, sent } => reduce_post_sent(state, generation, *sent),
         PostAction::Updated(post) => reduce_post_updated(state, *post),
         PostAction::Deleted {
             channel_id,
@@ -243,9 +243,25 @@ fn reduce_reaction_removed(
     Vec::new()
 }
 
-fn reduce_post_sent(state: &mut AppState, post: kerm_chat_api::models::post::Post) -> Vec<Effect> {
-    state.upsert_post(post);
-    workspace::maybe_emit_read_receipt(state)
+fn reduce_post_sent(state: &mut AppState, generation: u64, sent: SentPost) -> Vec<Effect> {
+    if generation != state.workspace_generation {
+        return Vec::new();
+    }
+    let channel_id = sent.post.channel_id;
+    let sent_message = sent.post.message.clone();
+    if state.protected_channel_draft == Some(channel_id) {
+        state.protected_channel_draft = None;
+    }
+    state.upsert_post(sent.post);
+    let mut effects = drafts::clear_sent_draft_if_unchanged(
+        state,
+        channel_id,
+        None,
+        &sent.draft_policy,
+        &sent_message,
+    );
+    effects.extend(workspace::maybe_emit_read_receipt(state));
+    effects
 }
 
 fn reduce_post_updated(
@@ -267,36 +283,6 @@ fn reduce_post_deleted(
     }
     state.set_info(rust_i18n::t!("messages.deleted").into_owned());
     Vec::new()
-}
-
-fn reduce_thread(state: &mut AppState, action: ThreadAction) -> Vec<Effect> {
-    match action {
-        ThreadAction::Loaded(page) => thread::handle_thread_loaded(state, *page),
-        ThreadAction::LoadFailed {
-            generation,
-            channel_id,
-            root_post_id,
-            request_id,
-            is_older_page,
-            message,
-        } => {
-            thread::handle_thread_load_failed(
-                state,
-                thread::ThreadLoadFailure {
-                    generation,
-                    channel_id,
-                    root_post_id,
-                    request_id,
-                    is_older_page,
-                    message,
-                },
-            );
-            Vec::new()
-        }
-        ThreadAction::ReplySent { generation, post } => {
-            thread::handle_thread_reply_sent(state, generation, *post)
-        }
-    }
 }
 
 fn reduce_media(state: &mut AppState, action: MediaAction) -> Vec<Effect> {

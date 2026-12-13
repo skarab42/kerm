@@ -4,7 +4,7 @@ use rust_i18n::t;
 use uuid::Uuid;
 
 use super::{
-    DeleteDraftParams, Effect, PostEffect, UpsertDraftParams, jump::jump_to_post,
+    DeleteDraftParams, DraftClearPolicy, Effect, PostEffect, UpsertDraftParams, jump::jump_to_post,
     workspace::open_channel_by_id,
 };
 use crate::state::{AppState, DraftEntry, FocusPane};
@@ -20,6 +20,10 @@ pub(super) fn sync_channel_draft(state: &mut AppState) -> Vec<Effect> {
         return Vec::new();
     };
     let text = state.composer.lines().join("\n");
+    if text.trim().is_empty() && state.protected_channel_draft == Some(channel_id) {
+        return Vec::new();
+    }
+    state.protected_channel_draft = None;
     sync_draft_value(state, channel_id, None, &text)
 }
 
@@ -52,6 +56,28 @@ pub(super) fn close_thread_with_draft_sync(state: &mut AppState) -> Vec<Effect> 
     let effects = sync_thread_draft(state);
     state.close_thread();
     effects
+}
+
+/// Deletes `(channel_id, root_id)`'s saved draft after a successful send only when `policy`
+/// permits it and no newer unrelated draft has replaced the submitted content.
+pub(super) fn clear_sent_draft_if_unchanged(
+    state: &mut AppState,
+    channel_id: Uuid,
+    root_id: Option<Uuid>,
+    policy: &DraftClearPolicy,
+    sent_message: &str,
+) -> Vec<Effect> {
+    let DraftClearPolicy::IfUnchanged(snapshot) = policy else {
+        return Vec::new();
+    };
+    let Some(current) = state.draft_message(channel_id, root_id) else {
+        return Vec::new();
+    };
+    if snapshot.as_deref() == Some(current) || current.trim() == sent_message.trim() {
+        clear_draft_and_emit(state, channel_id, root_id)
+    } else {
+        Vec::new()
+    }
 }
 
 /// Removes any saved draft for `(channel_id, root_id)` locally and emits `DeleteDraft` if present.

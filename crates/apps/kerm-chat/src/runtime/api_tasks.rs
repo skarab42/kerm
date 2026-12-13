@@ -7,10 +7,10 @@ use uuid::Uuid;
 
 use super::{
     RuntimeContext, load_error_to_action, load_error_to_action_with, send_action,
-    unauthorized_action,
+    thread_tasks::post_or_reply_sent_action, unauthorized_action,
 };
 use crate::{
-    action::{Action, PostAction, PostLoadParams, WorkspaceAction},
+    action::{Action, DraftClearPolicy, PostAction, PostLoadParams, WorkspaceAction},
     loader::{
         load_channel_posts, mark_channel_viewed, refresh_channels, refresh_statuses, send_post,
     },
@@ -153,16 +153,15 @@ pub(super) fn spawn_load_paged_posts(
 
 pub(super) fn spawn_send_message(
     ctx: &RuntimeContext,
-    generation: u64,
-    subdomain: Subdomain,
-    channel_id: Uuid,
+    (generation, subdomain, channel_id): (u64, Subdomain, Uuid),
     message: String,
+    draft_policy: DraftClearPolicy,
 ) {
     ctx.spawn_api_result(
         generation,
         Some(channel_id),
         move |api| async move { send_post(&api, &subdomain, channel_id, message).await },
-        |post| Action::Post(PostAction::Sent(Box::new(post))),
+        move |post| post_or_reply_sent_action(generation, false, post, draft_policy),
     );
 }
 

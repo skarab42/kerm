@@ -1,12 +1,12 @@
 //! Thread panel actions: opening threads, reading/selecting replies, and edit/delete/react/reply.
 
 use crossterm::event::{KeyCode, KeyEvent};
-use kerm_chat_api::models::post::Post;
 use uuid::Uuid;
 
 use super::{
-    Effect, MarkThreadReadParams, PostEffect, QueryEffect, ThreadLoadParams,
-    drafts::{close_thread_with_draft_sync, sync_thread_draft},
+    Effect, MarkThreadReadParams, PostEffect, QueryEffect, SentPost, ThreadAction,
+    ThreadLoadParams,
+    drafts::{clear_sent_draft_if_unchanged, close_thread_with_draft_sync, sync_thread_draft},
     jump::jump_to_selected_permalink,
     media::{open_selected_media, preview_selected_media, save_selected_media},
     messages_input::{
@@ -16,6 +16,54 @@ use super::{
     search::toggle_bookmark_selected_post,
 };
 use crate::state::{AppState, FocusPane, LoadedThreadPage, MessageStreamState, PaginationState};
+
+/// Reduces thread loading and reply result actions.
+pub(super) fn reduce_thread(state: &mut AppState, action: ThreadAction) -> Vec<Effect> {
+    match action {
+        ThreadAction::Loaded(page) => handle_thread_loaded(state, *page),
+        ThreadAction::LoadFailed {
+            generation,
+            channel_id,
+            root_post_id,
+            request_id,
+            is_older_page,
+            message,
+        } => {
+            handle_thread_load_failed(
+                state,
+                ThreadLoadFailure {
+                    generation,
+                    channel_id,
+                    root_post_id,
+                    request_id,
+                    is_older_page,
+                    message,
+                },
+            );
+            Vec::new()
+        }
+        ThreadAction::ReplySent { generation, sent } => {
+            handle_thread_reply_sent(state, generation, *sent)
+        }
+        ThreadAction::ReplyFailed {
+            generation,
+            channel_id,
+            root_post_id,
+            message,
+        } => {
+            handle_thread_reply_failed(
+                state,
+                ThreadReplyFailure {
+                    generation,
+                    channel_id,
+                    root_post_id,
+                    message,
+                },
+            );
+            Vec::new()
+        }
+    }
+}
 
 /// Opens the thread for the currently selected post in `Messages` and focuses `ThreadComposer`.
 pub(super) fn open_selected_post_thread(state: &mut AppState) -> Vec<Effect> {
@@ -116,33 +164,87 @@ pub(super) fn handle_thread_load_failed(state: &mut AppState, failure: ThreadLoa
     state.set_error(failure.message);
 }
 
-/// Inserts a freshly sent reply into the open thread and marks the thread as read.
+/// Fenced failure payload for [`handle_thread_reply_failed`].
+pub(super) struct ThreadReplyFailure {
+    pub(super) generation: u64,
+    pub(super) channel_id: Uuid,
+    pub(super) root_post_id: Uuid,
+    pub(super) message: String,
+}
+
+/// Inserts a freshly sent reply into the open thread, clears its submission and draft,
+/// and marks the thread as read.
 pub(super) fn handle_thread_reply_sent(
     state: &mut AppState,
     generation: u64,
-    post: Post,
+    sent: SentPost,
 ) -> Vec<Effect> {
     if generation != state.workspace_generation {
         return Vec::new();
     }
-    let root_id = post.root_id.unwrap_or(post.id);
-    let timestamp_ms = post.create_at;
-    state.upsert_thread_reply(post);
-    let Some(server) = state.active_server() else {
-        return Vec::new();
-    };
-    if timestamp_ms == 0 {
-        return Vec::new();
+    let channel_id = sent.post.channel_id;
+    let root_id = sent.post.root_id.unwrap_or(sent.post.id);
+    let timestamp_ms = sent.post.create_at;
+    let sent_message = sent.post.message.clone();
+    clear_sent_thread_submission(state, channel_id, root_id);
+    let mut effects = clear_sent_draft_if_unchanged(
+        state,
+        channel_id,
+        Some(root_id),
+        &sent.draft_policy,
+        &sent_message,
+    );
+    state.upsert_thread_reply(sent.post);
+    if timestamp_ms != 0
+        && let Some(server) = state.active_server()
+    {
+        effects.push(Effect::Post(PostEffect::MarkThreadRead(
+            MarkThreadReadParams {
+                generation: state.workspace_generation,
+                subdomain: server.name.clone(),
+                team_id: server.effective_team_id(),
+                thread_id: root_id,
+                timestamp_ms,
+            },
+        )));
     }
-    vec![Effect::Post(PostEffect::MarkThreadRead(
-        MarkThreadReadParams {
-            generation: state.workspace_generation,
-            subdomain: server.name.clone(),
-            team_id: server.effective_team_id(),
-            thread_id: root_id,
-            timestamp_ms,
-        },
-    ))]
+    effects
+}
+
+/// Releases the in-flight guard for a failed thread reply and surfaces the error banner,
+/// leaving composer text, pending attachments, and any saved draft intact for retry.
+pub(super) fn handle_thread_reply_failed(state: &mut AppState, failure: ThreadReplyFailure) {
+    if failure.generation != state.workspace_generation {
+        return;
+    }
+    if let Some(thread) = state.thread.as_deref_mut()
+        && thread.channel_id == failure.channel_id
+        && thread.root_post_id == failure.root_post_id
+    {
+        thread.in_flight_reply = None;
+    }
+    if state.active_channel_id == Some(failure.channel_id) {
+        state.set_error(failure.message);
+    }
+}
+
+fn clear_sent_thread_submission(state: &mut AppState, channel_id: Uuid, root_id: Uuid) {
+    let editing_in_thread = state.editing_post.is_some_and(|e| e.in_thread);
+    let Some(thread) = state.thread.as_deref_mut() else {
+        return;
+    };
+    if thread.channel_id != channel_id || thread.root_post_id != root_id {
+        return;
+    }
+    let Some(sent) = thread.in_flight_reply.take() else {
+        return;
+    };
+    if thread.pending_attachments == sent.attachments {
+        thread.pending_attachments.clear();
+    }
+    if !editing_in_thread && thread.composer.lines().join("\n").trim() == sent.message {
+        state.clear_thread_composer();
+    }
 }
 
 /// Handles keyboard input when `FocusPane::ThreadMessages` is active.

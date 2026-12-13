@@ -21,6 +21,23 @@ use crate::{
     state::{LoadedThreadPage, MediaPreviewContent},
 };
 
+/// Sent post payload paired with the draft-clear policy captured at submission time.
+#[derive(Debug)]
+pub(crate) struct SentPost {
+    pub(crate) post: Post,
+    pub(crate) draft_policy: DraftClearPolicy,
+}
+
+/// Controls whether a successful post send should delete the target's saved draft.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum DraftClearPolicy {
+    /// Never delete a saved draft (e.g. `/msg` or `/me`).
+    Keep,
+    /// Delete the draft only if it still matches the snapshot captured at submit time
+    /// or the sent message itself (e.g. flushed while in flight).
+    IfUnchanged(Option<String>),
+}
+
 /// Fencing target for an asynchronous clipboard image read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ClipboardTarget {
@@ -156,7 +173,10 @@ pub(crate) enum PostAction {
         request_id: u64,
         message: String,
     },
-    Sent(Box<Post>),
+    Sent {
+        generation: u64,
+        sent: Box<SentPost>,
+    },
     Updated(Box<Post>),
     Deleted {
         channel_id: Uuid,
@@ -184,7 +204,13 @@ pub(crate) enum ThreadAction {
     },
     ReplySent {
         generation: u64,
-        post: Box<Post>,
+        sent: Box<SentPost>,
+    },
+    ReplyFailed {
+        generation: u64,
+        channel_id: Uuid,
+        root_post_id: Uuid,
+        message: String,
     },
 }
 
