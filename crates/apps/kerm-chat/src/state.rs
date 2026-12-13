@@ -50,7 +50,8 @@ pub(crate) use self::{
         Banner, BannerKind, ChannelEntry, CompletionVisibility, EditingPost, FocusPane,
         LayoutRegions, LoadStatus, LoadedPostPage, MAX_CHANNEL_POSTS_BUFFER, MessageRenderCache,
         MouseCapture, MutedVisibility, OnboardingState, POSTS_PAGE_SIZE, PaginationState, PostSpan,
-        Screen, SidebarHeader, SidebarMuteTarget, SidebarRow, channel_kind_glyph,
+        RealtimeSyncState, Screen, SidebarHeader, SidebarMuteTarget, SidebarRow,
+        channel_kind_glyph,
     },
 };
 #[cfg(test)]
@@ -70,7 +71,7 @@ pub(crate) struct AppState {
     pub(crate) overlay: Overlay,
     pub(crate) load_status: LoadStatus,
     pub(crate) connection_state: ConnectionState,
-    pub(crate) resync_on_reconnect: bool,
+    pub(crate) realtime_sync: RealtimeSyncState,
     pub(crate) should_quit: bool,
     pub(crate) workspace_generation: u64,
     pub(crate) workspace_switch_request_id: u64,
@@ -166,7 +167,7 @@ impl AppState {
             overlay: Overlay::None,
             load_status,
             connection_state: ConnectionState::Disconnected,
-            resync_on_reconnect: false,
+            realtime_sync: RealtimeSyncState::Synced,
             should_quit: false,
             workspace_generation: 1,
             workspace_switch_request_id: 0,

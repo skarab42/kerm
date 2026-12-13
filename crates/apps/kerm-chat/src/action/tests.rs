@@ -10,7 +10,9 @@ use super::{
     PostEffect, QueryEffect, SentPost, SessionEffect, StatusEffect, ThreadAction, WorkspaceAction,
     reduce,
 };
-use crate::state::{AppState, BannerKind, FocusPane, Overlay, PaginationState, Screen};
+use crate::state::{
+    AppState, BannerKind, FocusPane, Overlay, PaginationState, RealtimeSyncState, Screen,
+};
 
 fn type_and_enter(state: &mut AppState, text: &str) -> Vec<Effect> {
     state.composer.insert_str(text);
@@ -571,6 +573,8 @@ fn conn_action(generation: u64, conn: kerm_chat_rt::ConnectionState) -> Action {
 #[test]
 fn reconnect_to_connected_triggers_resync_without_initial_connect_churn()
 -> Result<(), Box<dyn std::error::Error>> {
+    use kerm_chat_rt::ConnectionState;
+
     let (mut state, gen_id, _dev_id, _dm_id) = seeded_chat_state()?;
     let peer_id = Uuid::from_u128(20);
     state
@@ -579,10 +583,7 @@ fn reconnect_to_connected_triggers_resync_without_initial_connect_churn()
     let ws_gen = state.workspace_generation;
 
     assert_eq!(
-        reduce(
-            &mut state,
-            conn_action(ws_gen, kerm_chat_rt::ConnectionState::Connected)
-        ),
+        reduce(&mut state, conn_action(ws_gen, ConnectionState::Connected)),
         []
     );
 
@@ -591,20 +592,20 @@ fn reconnect_to_connected_triggers_resync_without_initial_connect_churn()
         &mut state,
         conn_action(
             ws_gen,
-            kerm_chat_rt::ConnectionState::Reconnecting {
+            ConnectionState::Reconnecting {
                 attempt: 1,
                 delay_secs: 2,
             },
         ),
     );
-    assert!(state.resync_on_reconnect);
+    assert_eq!(
+        state.realtime_sync,
+        RealtimeSyncState::PendingReconnectResync
+    );
     assert!(state.typing_users.is_empty());
 
-    let effects = reduce(
-        &mut state,
-        conn_action(ws_gen, kerm_chat_rt::ConnectionState::Connected),
-    );
-    assert!(!state.resync_on_reconnect);
+    let effects = reduce(&mut state, conn_action(ws_gen, ConnectionState::Connected));
+    assert_eq!(state.realtime_sync, RealtimeSyncState::Synced);
     assert!(
         effects
             .iter()
@@ -615,13 +616,193 @@ fn reconnect_to_connected_triggers_resync_without_initial_connect_churn()
             .iter()
             .any(|e| matches!(e, Effect::Query(QueryEffect::RefreshStatuses { .. })))
     );
-    assert!(
-        effects
-            .iter()
-            .any(|e| matches!(e, Effect::Session(SessionEffect::WatchChannel { channel_id, .. }) if *channel_id == gen_id))
-    );
+    assert!(effects.iter().any(
+        |e| matches!(e, Effect::Session(SessionEffect::WatchChannel { channel_id, .. }) if *channel_id == gen_id)
+    ));
     assert!(effects.iter().any(
         |e| matches!(e, Effect::Query(QueryEffect::LoadChannelPosts(p)) if p.channel_id == gen_id && !p.reset_scroll)
+    ));
+    Ok(())
+}
+
+fn subscribed_action(generation: u64, channel: &str) -> Action {
+    Action::Realtime {
+        generation,
+        event: kerm_chat_rt::RealtimeEvent::Subscribed {
+            channel: channel.to_owned(),
+        },
+    }
+}
+
+#[test]
+fn first_workspace_subscription_catches_up_once_and_skips_presence_and_subsequent_channels()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, _dev_id, _dm_id) = seeded_chat_state()?;
+    state.load_status = crate::state::LoadStatus::Ready;
+    state.realtime_sync = RealtimeSyncState::PendingInitialCatchup;
+    let ws_gen = state.workspace_generation;
+
+    // Presence channel confirmation must not consume the initial workspace catch-up.
+    let presence = reduce(
+        &mut state,
+        subscribed_action(ws_gen, &format!("presence-channel.{gen_id}")),
+    );
+    assert_eq!(presence, []);
+    assert_eq!(
+        state.realtime_sync,
+        RealtimeSyncState::PendingInitialCatchup
+    );
+
+    // First workspace subscription triggers only the active channel post refresh (no unrelated traffic).
+    let first = reduce(&mut state, subscribed_action(ws_gen, "private-team.1"));
+    assert_eq!(state.realtime_sync, RealtimeSyncState::Synced);
+    assert!(matches!(
+        first.as_slice(),
+        [Effect::Query(QueryEffect::LoadChannelPosts(p))]
+            if p.channel_id == gen_id && !p.reset_scroll
+    ));
+
+    // Subsequent workspace channel subscriptions must not trigger duplicate catch-up requests.
+    assert_eq!(
+        reduce(&mut state, subscribed_action(ws_gen, "presence-teamUser.1")),
+        []
+    );
+    assert_eq!(
+        reduce(&mut state, subscribed_action(ws_gen, "presence-user.10")),
+        []
+    );
+    Ok(())
+}
+
+#[test]
+fn first_workspace_subscription_catches_up_while_loading_and_skips_when_detached_or_jumping()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, _dev_id, _dm_id) = seeded_chat_state()?;
+    let ws_gen = state.workspace_generation;
+
+    // Even if initial history is still in flight, first subscription must catch up and bump request_id
+    // to fence any pre-subscription snapshot that missed posts created before subscription succeeded.
+    state.load_status = crate::state::LoadStatus::LoadingMessages;
+    let prev_req = state.next_posts_request_id();
+    state.realtime_sync = RealtimeSyncState::PendingInitialCatchup;
+    let loading_effects = reduce(&mut state, subscribed_action(ws_gen, "private-team.1"));
+    assert_eq!(state.realtime_sync, RealtimeSyncState::Synced);
+    assert_eq!(state.posts_request_id, prev_req + 1);
+    assert!(matches!(
+        loading_effects.as_slice(),
+        [Effect::Query(QueryEffect::LoadChannelPosts(p))]
+            if p.channel_id == gen_id && !p.reset_scroll && p.request_id == prev_req + 1
+    ));
+
+    // When detached from live tail (viewing historical around window), must not hijack scroll with Latest.
+    state.load_status = crate::state::LoadStatus::Ready;
+    state.newer_pagination = PaginationState::HasMore;
+    state.realtime_sync = RealtimeSyncState::PendingInitialCatchup;
+    assert_eq!(
+        reduce(&mut state, subscribed_action(ws_gen, "private-team.1")),
+        []
+    );
+    assert_eq!(state.realtime_sync, RealtimeSyncState::Synced);
+
+    // When a jump-to-post request is pending, must not overwrite it with Latest.
+    state.newer_pagination = PaginationState::Exhausted;
+    state.pending_jump_post_id = Some(Uuid::from_u128(500));
+    state.realtime_sync = RealtimeSyncState::PendingInitialCatchup;
+    assert_eq!(
+        reduce(&mut state, subscribed_action(ws_gen, "private-team.1")),
+        []
+    );
+    assert_eq!(state.realtime_sync, RealtimeSyncState::Synced);
+    Ok(())
+}
+
+fn beta_workspace_snapshot(
+    beta_team: Uuid,
+    beta_ch: Uuid,
+) -> Result<super::WorkspaceSnapshot, serde_json::Error> {
+    let server: Server = serde_json::from_value(serde_json::json!({
+        "id": beta_team,
+        "name": "beta",
+        "display_name": "Beta",
+        "team_id": beta_team
+    }))?;
+    let me: kerm_chat_api::models::user::CurrentUser = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(992),
+        "user_id": 99_u64,
+        "username": "me"
+    }))?;
+    let channel: Channel = serde_json::from_value(serde_json::json!({
+        "id": beta_ch,
+        "team_id": beta_team,
+        "type": "O",
+        "display_name": "Beta General",
+        "name": "general"
+    }))?;
+    Ok(super::WorkspaceSnapshot {
+        servers: vec![server],
+        active_server_idx: 0,
+        me,
+        channels: vec![channel],
+        members: Vec::new(),
+        categories: Vec::new(),
+        category_order: Vec::new(),
+        unread_threads: Vec::new(),
+        drafts: Vec::new(),
+        flagged_post_ids: std::collections::HashSet::new(),
+        custom_emojis: Vec::new(),
+        users: Vec::new(),
+        statuses: std::collections::HashMap::new(),
+    })
+}
+
+#[test]
+fn workspace_switch_rearms_initial_post_catchup_for_new_generation()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, _gen_id, _dev_id, _dm_id) = seeded_chat_state()?;
+    let old_gen = state.workspace_generation;
+    state.load_status = crate::state::LoadStatus::Ready;
+    state.realtime_sync = RealtimeSyncState::Synced;
+
+    let (beta_team, beta_ch) = (Uuid::from_u128(990), Uuid::from_u128(991));
+    let switch_req = state.workspace_switch_request_id.wrapping_add(1);
+    state.workspace_switch_request_id = switch_req;
+    let _switch_effects = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::SwitchCompleted(
+            super::WorkspaceSwitchOutcome {
+                request_id: switch_req,
+                result: Ok(Box::new(beta_workspace_snapshot(beta_team, beta_ch)?)),
+                env_path_display: "/tmp/.env".to_owned(),
+            },
+        )),
+    );
+    let new_gen = state.workspace_generation;
+    assert_ne!(new_gen, old_gen);
+    assert_eq!(
+        state.realtime_sync,
+        RealtimeSyncState::PendingInitialCatchup
+    );
+
+    state.active_channel_id = Some(beta_ch);
+    state.load_status = crate::state::LoadStatus::Ready;
+    assert_eq!(
+        reduce(&mut state, subscribed_action(old_gen, "private-team.old")),
+        []
+    );
+    assert_eq!(
+        state.realtime_sync,
+        RealtimeSyncState::PendingInitialCatchup
+    );
+
+    let effects = reduce(
+        &mut state,
+        subscribed_action(new_gen, &format!("private-team.{beta_team}")),
+    );
+    assert_eq!(state.realtime_sync, RealtimeSyncState::Synced);
+    assert!(matches!(
+        effects.as_slice(),
+        [Effect::Query(QueryEffect::LoadChannelPosts(p))]
+            if p.channel_id == beta_ch && !p.reset_scroll
     ));
     Ok(())
 }
