@@ -6,10 +6,8 @@ mod events;
 mod tests;
 mod vt_fix;
 
-#[cfg(not(windows))]
-use std::io::Write;
 use std::{
-    io::{Stdout, stdout},
+    io::{Stdout, Write, stdout},
     sync::Mutex,
     thread::ThreadId,
     time::Duration,
@@ -18,9 +16,13 @@ use std::{
 #[cfg(windows)]
 use crossterm::event::{DisableMouseCapture, EnableMouseCapture};
 use crossterm::{
+    cursor::{Hide, Show},
     event::{DisableBracketedPaste, DisableFocusChange, EnableBracketedPaste, EnableFocusChange},
     execute,
-    terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate},
+    terminal::{
+        BeginSynchronizedUpdate, EndSynchronizedUpdate, EnterAlternateScreen, LeaveAlternateScreen,
+        disable_raw_mode, enable_raw_mode,
+    },
 };
 use ratatui::{DefaultTerminal, Frame};
 
@@ -52,6 +54,8 @@ pub const UI_TICK_INTERVAL: Duration = Duration::from_millis(150);
 )]
 pub struct TerminalSession {
     terminal: DefaultTerminal,
+    mouse_capture: bool,
+    suspended: bool,
 }
 
 impl TerminalSession {
@@ -110,7 +114,11 @@ impl TerminalSession {
             }
         }));
         enable_terminal_modes(mouse_capture);
-        Ok(Self { terminal })
+        Ok(Self {
+            terminal,
+            mouse_capture,
+            suspended: false,
+        })
     }
 
     /// Dynamically enables or disables terminal mouse capture while the TUI session is active.
@@ -119,11 +127,54 @@ impl TerminalSession {
     ///
     /// Returns any I/O error raised when toggling mouse tracking on stdout/console.
     pub fn set_mouse_capture(&mut self, enabled: bool) -> std::io::Result<()> {
+        self.mouse_capture = enabled;
         if enabled {
             enable_mouse_tracking()
         } else {
             disable_mouse_tracking()
         }
+    }
+
+    /// Temporarily suspends the TUI session so an interactive child process (e.g. `kerm-meet`)
+    /// can own the terminal cleanly.
+    ///
+    /// Disables mouse capture, focus reporting, and bracketed paste, leaves the alternate screen,
+    /// restores cursor visibility, disables raw mode, and flushes stdout.
+    ///
+    /// # Errors
+    ///
+    /// Returns any I/O error raised while restoring terminal modes.
+    pub fn suspend(&mut self) -> std::io::Result<()> {
+        if self.suspended {
+            return Ok(());
+        }
+        disable_terminal_modes();
+        let mut out = stdout();
+        execute!(out, Show, LeaveAlternateScreen)?;
+        disable_raw_mode()?;
+        out.flush()?;
+        self.suspended = true;
+        Ok(())
+    }
+
+    /// Resumes a previously suspended TUI session, re-entering raw mode and the alternate screen,
+    /// restoring configured input modes, and clearing the terminal buffer for a full repaint.
+    ///
+    /// # Errors
+    ///
+    /// Returns any I/O error raised while re-initializing terminal modes or clearing the screen.
+    pub fn resume(&mut self) -> std::io::Result<()> {
+        if !self.suspended {
+            return Ok(());
+        }
+        enable_raw_mode()?;
+        let mut out = stdout();
+        execute!(out, EnterAlternateScreen, Hide)?;
+        out.flush()?;
+        enable_terminal_modes(self.mouse_capture);
+        self.terminal.clear()?;
+        self.suspended = false;
+        Ok(())
     }
 
     /// Renders a frame inside a synchronized terminal update (`BSU`/`ESU`), optionally clearing
@@ -169,8 +220,10 @@ impl Drop for TerminalSession {
         if let Ok(mut guard) = ACTIVE_UI_THREAD.lock() {
             *guard = None;
         }
-        disable_terminal_modes();
-        ratatui::restore();
+        if !self.suspended {
+            disable_terminal_modes();
+            ratatui::restore();
+        }
     }
 }
 

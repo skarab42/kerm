@@ -22,6 +22,7 @@ use super::{
     dm_tasks::spawn_dm_effect,
     draft_tasks::DraftWrite,
     media_tasks::spawn_load_media_preview,
+    meet_tasks::spawn_meet_effect,
     mutation_tasks::{
         spawn_add_reaction, spawn_clear_custom_status, spawn_delete_post, spawn_edit_post,
         spawn_remove_reaction, spawn_set_custom_status, spawn_update_category_mute,
@@ -90,6 +91,7 @@ fn dispatch_one_effect(
         Effect::Post(effect) => dispatch_post_effect(ctx, effect),
         Effect::Status(effect) => dispatch_status_effect(ctx, effect),
         Effect::Media(effect) => dispatch_media_effect(ctx, effect),
+        Effect::Meet(effect) => spawn_meet_effect(ctx, effect),
     }
 }
 

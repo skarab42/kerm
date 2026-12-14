@@ -2,15 +2,20 @@
 
 use clap::Parser;
 use color_eyre::Result;
+use kerm_core::BearerToken;
 use kerm_meet_rt::DisplayName;
-use kerm_tui::{ThemeRegistry, UiConfigStore, cli::save_if_overridden};
+use kerm_tui::{ThemeRegistry, UiConfigStore, cli::save_if_overridden, sanitize_terminal_text};
 use tracing::info;
 
 use crate::{
     cli::Cli,
     config::{ConfigStore, MeetConfig},
-    i18n, runtime,
+    i18n,
+    runtime::{self, LaunchOptions},
 };
+
+/// Environment variable carrying an ephemeral kMeet JWT (e.g. from `kerm-chat /meet`).
+pub(crate) const ENV_MEET_JWT: &str = "KERM_MEET_JWT";
 
 /// Parses CLI arguments and launches the interactive `kerm-meet` TUI.
 ///
@@ -40,6 +45,7 @@ pub fn run_cli() -> Result<()> {
     }) {
         cfg.ui = ui;
     }
+    let has_persisted_nick = store.has_persisted_nick();
     apply_cli_nick_override(&store, &mut cfg, args.nick.as_ref());
     let locale = i18n::init(cfg.ui.lang.as_deref());
     let rt = tokio::runtime::Runtime::new()?;
@@ -52,17 +58,38 @@ pub fn run_cli() -> Result<()> {
         return Ok(());
     }
 
+    let launch = build_launch_options(&args, has_persisted_nick);
     info!(
         version = env!("CARGO_PKG_VERSION"),
         locale,
         theme = ?cfg.ui.theme,
         keymap = ?cfg.ui.keymap,
-        has_initial_room = args.room.is_some(),
+        has_initial_room = launch.initial_room.is_some(),
+        from_chat = launch.from_chat,
         log_path = %log_path.display(),
         "starting kerm-meet"
     );
 
-    rt.block_on(runtime::run(store, cfg, theme_registry, args.room))
+    rt.block_on(runtime::run(store, cfg, theme_registry, launch))
+}
+
+fn build_launch_options(args: &Cli, has_persisted_nick: bool) -> LaunchOptions {
+    let initial_jwt = std::env::var(ENV_MEET_JWT)
+        .ok()
+        .and_then(|raw| BearerToken::parse(&raw).ok());
+    let subject = args
+        .subject
+        .as_deref()
+        .map(sanitize_terminal_text)
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty());
+    LaunchOptions {
+        initial_room: args.room.clone(),
+        subject,
+        from_chat: args.from_chat,
+        initial_jwt,
+        auto_nick_eligible: args.nick.is_none() && !has_persisted_nick,
+    }
 }
 
 /// Persists a validated CLI `--nick` override into `cfg` and `config.toml`.
@@ -165,6 +192,22 @@ mod tests {
         let reloaded = store.load_config();
         std::fs::remove_dir_all(&dir)?;
         assert_eq!(reloaded.nick, "Bob");
+        Ok(())
+    }
+
+    #[test]
+    fn cli_parses_leading_hyphen_subject_and_positional_room_after_double_dash()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let args = Cli::try_parse_from([
+            "kerm-meet",
+            "--from-chat",
+            "--subject=-ops",
+            "--",
+            "-1234567890",
+        ])?;
+        assert!(args.from_chat);
+        assert_eq!(args.subject.as_deref(), Some("-ops"));
+        assert_eq!(args.room.as_deref(), Some("-1234567890"));
         Ok(())
     }
 }

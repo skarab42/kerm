@@ -192,3 +192,44 @@ fn unicode_and_emoji_room_name_respects_display_width_at_80_cols() {
     );
     assert!(strip.contains('🚀'), "missing room prefix emoji: {strip:?}");
 }
+
+#[test]
+fn subject_and_from_chat_render_cleanly_at_80x24() -> Result<(), Box<dyn std::error::Error>> {
+    use ratatui::{Terminal, backend::TestBackend};
+
+    let _locale = TestLocaleGuard::set("en");
+    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    state.launch.initial_subject = Some("#equipe".to_owned());
+    state.launch.from_chat = true;
+    state.begin_room_join("opaque-room-slug-123".to_owned());
+    state.connection = ConnectionState::Connected;
+
+    let mut terminal = Terminal::new(TestBackend::new(80, 24))?;
+    terminal.draw(|frame| crate::ui::room::render(frame, frame.area(), &state))?;
+    let buf = terminal.backend().buffer();
+    let mut rendered = String::new();
+    for y in 0..24 {
+        for x in 0..80 {
+            rendered.push_str(buf[(x, y)].symbol());
+        }
+        rendered.push('\n');
+    }
+    assert!(
+        rendered.contains("#equipe"),
+        "expected --subject title in room header/footer:\n{rendered}"
+    );
+    assert!(
+        !rendered.contains("# #equipe"),
+        "must not double-prefix # on subject:\n{rendered}"
+    );
+    assert!(
+        rendered.contains("← kerm-chat"),
+        "expected --from-chat badge at 80x24:\n{rendered}"
+    );
+
+    // Leaving the room clears the one-shot subject for subsequent joins.
+    state.reset_room();
+    state.begin_room_join("standup-dev".to_owned());
+    assert_eq!(state.room_display_title("—"), "standup-dev");
+    Ok(())
+}

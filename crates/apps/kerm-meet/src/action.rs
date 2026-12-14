@@ -62,6 +62,13 @@ pub(crate) enum Action {
     },
     /// Programmatic auto-join requested via CLI positional room argument.
     JoinRequested(String),
+    /// Generation-fenced result of resolving a 10-digit meeting code.
+    MeetingCodeResolved {
+        generation: u64,
+        result: Result<RoomName, String>,
+    },
+    /// Optional Infomaniak `/2/profile` display name loaded asynchronously on lobby startup.
+    ProfileNickLoaded(DisplayName),
     /// Reloaded `keymap.toml` overrides from disk.
     KeymapReloaded(KeymapFile),
     /// Result of creating/opening `keymap.toml` in the OS default editor.
@@ -83,6 +90,10 @@ pub(crate) enum Effect {
         room: RoomName,
         nick: DisplayName,
     },
+    /// Resolve a 10-digit kMeet conference code asynchronously.
+    ResolveMeetingCode { generation: u64, digits: String },
+    /// Discard any unconsumed one-shot initial JWT after a failed initial join.
+    ClearPendingJwt,
     /// Send a command to the active signaling session.
     SendMeetCommand(MeetCommand),
     /// Disconnect and abort any active signaling and voice sessions.
@@ -181,6 +192,15 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
         Action::JoinRequested(raw) => {
             state.room_input = raw;
             lobby::try_join_room(state)
+        }
+        Action::MeetingCodeResolved { generation, result } => {
+            lobby::handle_meeting_code_resolved(state, generation, result)
+        }
+        Action::ProfileNickLoaded(nick) => {
+            if state.screen == Screen::Lobby && !state.launch.nick_edited {
+                nick.as_str().clone_into(&mut state.nick_input);
+            }
+            Vec::new()
         }
         Action::Update(event) => update::apply_event(state, event),
         other => reduce_config_action(state, other),
@@ -289,6 +309,9 @@ fn handle_paste(state: &mut AppState, text: &str) {
     }
     match state.screen {
         Screen::Lobby => {
+            if state.lobby_field == crate::state::LobbyField::Nick {
+                state.launch.nick_edited = true;
+            }
             if let Some(buf) = lobby::active_lobby_buf(state) {
                 kerm_tui::apply_line_paste(buf, text, false);
             }

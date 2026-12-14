@@ -22,7 +22,10 @@ use kerm_tui::{
 use ratatui_textarea::TextArea;
 
 pub(crate) use self::{
-    overlays::{AudioPickerSection, AudioPickerState, CameraPickerState, LayoutRegions, Overlay},
+    overlays::{
+        AudioPickerSection, AudioPickerState, CameraPickerState, LaunchContext, LayoutRegions,
+        Overlay,
+    },
     transcript::{ChatTranscriptCache, TranscriptViewRequest},
     video::{SequencedFrame, VideoStageSource},
 };
@@ -137,6 +140,7 @@ pub(crate) struct AppState {
     pub(crate) spinner_frame: usize,
     pub(crate) update_check: UpdateCheckFrequency,
     pub(crate) available_update_version: Option<String>,
+    pub(crate) launch: LaunchContext,
 }
 
 impl AppState {
@@ -209,6 +213,7 @@ impl AppState {
             spinner_frame: 0,
             update_check: UpdateCheckFrequency::default(),
             available_update_version: None,
+            launch: LaunchContext::default(),
         }
     }
 
@@ -216,7 +221,8 @@ impl AppState {
     #[must_use]
     pub(crate) fn needs_tick(&self) -> bool {
         let update_busy = matches!(&self.overlay, Overlay::Update(u) if u.is_busy());
-        matches!(self.connection, ConnectionState::Connecting)
+        self.launch.resolving_code
+            || matches!(self.connection, ConnectionState::Connecting)
             || matches!(self.voice_state, VoiceState::Connecting)
             || self
                 .active_video_source()
@@ -290,6 +296,9 @@ impl AppState {
         self.keymap.reset_pending();
         self.room_focus = RoomFocus::Controls;
         self.active_room = None;
+        self.launch.room_subject = None;
+        self.launch.resolving_code = false;
+        self.launch.code_resolve_generation = self.launch.code_resolve_generation.wrapping_add(1);
         self.connection = ConnectionState::Disconnected;
         self.local_media = MediaFlags::default();
         self.participants.clear();
@@ -334,6 +343,7 @@ impl AppState {
         self.reset_room();
         self.screen = Screen::Room;
         self.active_room = Some(room);
+        self.launch.room_subject = self.launch.initial_subject.take();
         self.clear_banner();
         self.session_generation
     }

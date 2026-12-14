@@ -117,6 +117,7 @@ pub(crate) enum Action {
     Media(MediaAction),
     Search(SearchAction),
     Dm(DmAction),
+    Meet(super::meet::MeetAction),
 }
 
 /// Workspace, session, presence, and top-level API/auth result actions.

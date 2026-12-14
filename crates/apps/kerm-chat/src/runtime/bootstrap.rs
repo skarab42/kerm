@@ -1,0 +1,112 @@
+//! Runtime session bootstrap: initial auth token check, preferences hydration, and update check.
+
+use kerm_chat_api::{BearerToken, ChatClient};
+use kerm_tui::{ThemePreset, ThemeRegistry};
+use rust_i18n::t;
+use tokio::sync::mpsc;
+use tracing::warn;
+
+use super::{
+    ACTION_CHANNEL_CAPACITY, context::RuntimeContext, session_effects::spawn_workspace_load,
+};
+use crate::{
+    action::Action,
+    config::{ConfigStore, UserConfig},
+    state::{AppState, MouseCapture, MutedVisibility},
+};
+
+pub(super) fn init_runtime_session(
+    store: ConfigStore,
+    user_config: UserConfig,
+    theme_registry: ThemeRegistry,
+    initial_token: Option<&str>,
+) -> (AppState, RuntimeContext, mpsc::Receiver<Action>) {
+    let env_display = store.env_path().display().to_string();
+    let (tx, rx) = mpsc::channel::<Action>(ACTION_CHANNEL_CAPACITY);
+    let (mut state, api) = build_initial_state(
+        &env_display,
+        initial_token,
+        user_config.workspace.clone(),
+        &tx,
+    );
+    state.auth_backend = user_config.auth.backend;
+    if let crate::state::Screen::Onboarding(onboarding) = &mut state.screen {
+        onboarding.storage =
+            crate::state::OnboardingStorage::from_backend(user_config.auth.backend);
+    }
+    state.theme_registry = theme_registry;
+    state.apply_theme_name(&user_config.ui.theme);
+    state.mouse_capture = MouseCapture::from_bool(user_config.ui.mouse_capture);
+    state.keymap_file = kerm_tui::KeymapFile::load(&store.keymap_path());
+    state.apply_keymap(user_config.ui.keymap);
+    state.notifications = user_config.notifications;
+    state.notify_caps = kerm_tui::NotifyCapabilities::from_env();
+    if user_config.hide_muted {
+        state.muted_visibility = MutedVisibility::Hidden;
+    }
+    state.seed_command_history(store.load_command_history());
+    state.seed_collapsed_sections(user_config.collapsed_sections.clone());
+    state.update_check = user_config.ui.update_check;
+    let update_state_path = kerm_tui::UiConfigStore::kerm_paths(&store).update_state_path();
+    if let Some(changelog) =
+        kerm_core::update::take_startup_changelog(&update_state_path, env!("CARGO_PKG_VERSION"))
+    {
+        state.open_overlay(crate::state::Overlay::WhatsNew(
+            kerm_tui::WhatsNewModalState::new(changelog.version, changelog.body),
+        ));
+    }
+    kerm_core::update::spawn_passive_update_check(
+        ("kerm-chat", env!("CARGO_PKG_VERSION")),
+        update_state_path,
+        user_config.ui.update_check,
+        tx.clone(),
+        |ev| Action::Workspace(crate::action::WorkspaceAction::Update(ev)),
+    );
+    let ctx = RuntimeContext::new(api, store, user_config, tx, state.notify_caps);
+    (state, ctx, rx)
+}
+
+fn build_initial_state(
+    env_display: &str,
+    initial_token: Option<&str>,
+    preferred_workspace: Option<String>,
+    tx: &mpsc::Sender<Action>,
+) -> (AppState, Option<ChatClient>) {
+    let default_preset = ThemePreset::default();
+    let Some(raw) = initial_token else {
+        return (
+            AppState::onboarding(default_preset, env_display.to_owned(), None),
+            None,
+        );
+    };
+
+    BearerToken::parse(raw)
+        .map_err(kerm_chat_api::ApiError::from)
+        .and_then(|token| ChatClient::new(&token))
+        .map_or_else(
+            |err| {
+                warn!(error = ?err, "failed to initialize kChat client from stored token");
+                let msg = match err {
+                    kerm_chat_api::ApiError::InvalidInput { .. } => {
+                        t!("error.invalid_token").into_owned()
+                    }
+                    other => other.to_string(),
+                };
+                (
+                    AppState::onboarding(default_preset, env_display.to_owned(), Some(msg)),
+                    None,
+                )
+            },
+            |api| {
+                let state = AppState::new(default_preset);
+                spawn_workspace_load(
+                    api.clone(),
+                    preferred_workspace,
+                    env_display.to_owned(),
+                    state.workspace_generation,
+                    tx.clone(),
+                );
+                (state, Some(api))
+            },
+        )
+}

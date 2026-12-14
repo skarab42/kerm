@@ -17,7 +17,10 @@ pub(crate) use self::params::{
     OlderPostsParams, PostLoadParams, ReactionParams, SearchPostsParams, SearchUsersParams,
     SetPostFlaggedParams, ThreadLoadParams, ThreadReplyParams, UpsertDraftParams,
 };
-use super::types::{ClipboardTarget, DraftClearPolicy};
+use super::{
+    meet::MeetEffect,
+    types::{ClipboardTarget, DraftClearPolicy},
+};
 use crate::{config::NotificationConfig, loader::SendAttachmentsParams, state::PreviewSource};
 
 /// Side effects requested by [`super::reduce`] and executed by the async runtime.
@@ -28,6 +31,7 @@ pub(crate) enum Effect {
     Post(PostEffect),
     Status(StatusEffect),
     Media(MediaEffect),
+    Meet(MeetEffect),
 }
 
 /// Session lifecycle, realtime subscription, and local preference persistence effects.

@@ -1267,3 +1267,92 @@ async fn create_direct_channel_posts_uuid_pair_and_decodes_channel()
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn conference_endpoints_encode_paths_and_bodies() -> Result<(), Box<dyn std::error::Error>> {
+    let sub = Subdomain::parse("acme")?;
+    let list_body = serde_json::json!([{
+        "id": "call-42", "channel_id": "chan-7", "url": "https://kmeet.infomaniak.com/room-42",
+        "user_id": "user-1", "create_at": 1_700_000_000_000_i64, "participants": ["user-1"]
+    }])
+    .to_string();
+    let (url, rx) = spawn_single_response_server(json_ok_response(&list_body))?;
+    let list = make_client(url)?.list_conferences(&sub).await?;
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].id, "call-42");
+    assert_eq!(rx.recv()?.request_line, "GET /api/v4/conferences HTTP/1.1");
+
+    let join_body = serde_json::json!({
+        "id": "call-42", "channel_id": "chan-7", "url": "https://kmeet.infomaniak.com/room-42",
+        "jwt": "jwt-token-value", "name": "General"
+    })
+    .to_string();
+    let (url, rx) = spawn_single_response_server(json_ok_response(&join_body))?;
+    let started = make_client(url)?.start_conference(&sub, "chan-7").await?;
+    assert_eq!(started.jwt.expose_secret(), "jwt-token-value");
+    let req = rx.recv()?;
+    assert_eq!(req.request_line, "POST /api/v4/conferences HTTP/1.1");
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&req.body)?,
+        serde_json::json!({ "channel_id": "chan-7" })
+    );
+
+    let (url, rx) = spawn_single_response_server(json_ok_response(&join_body))?;
+    let ans = make_client(url)?.answer_conference(&sub, "call-42").await?;
+    assert_eq!(ans.id, "call-42");
+    assert_eq!(
+        rx.recv()?.request_line,
+        "POST /api/v4/conferences/call-42/answer HTTP/1.1"
+    );
+
+    for action in ["cancel", "decline"] {
+        let (url, rx) = spawn_single_response_server(json_ok_response("{}"))?;
+        let client = make_client(url)?;
+        if action == "cancel" {
+            client.cancel_conference(&sub, "call-42").await?;
+        } else {
+            client.decline_conference(&sub, "call-42").await?;
+        }
+        assert_eq!(
+            rx.recv()?.request_line,
+            format!("POST /api/v4/conferences/call-42/{action} HTTP/1.1")
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn conference_endpoints_reject_invalid_path_segments()
+-> Result<(), Box<dyn std::error::Error>> {
+    let sub = Subdomain::parse("acme")?;
+    let client = make_client(Url::parse("http://127.0.0.1:9")?)?;
+    assert!(matches!(
+        client.start_conference(&sub, "../escape").await,
+        Err(ApiError::InvalidInput {
+            field: "channel_id",
+            ..
+        })
+    ));
+    assert!(matches!(
+        client.answer_conference(&sub, "bad/id").await,
+        Err(ApiError::InvalidInput {
+            field: "call_id",
+            ..
+        })
+    ));
+    assert!(matches!(
+        client.cancel_conference(&sub, "   ").await,
+        Err(ApiError::InvalidInput {
+            field: "call_id",
+            ..
+        })
+    ));
+    assert!(matches!(
+        client.decline_conference(&sub, "bad?x=1").await,
+        Err(ApiError::InvalidInput {
+            field: "call_id",
+            ..
+        })
+    ));
+    Ok(())
+}

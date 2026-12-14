@@ -69,17 +69,38 @@ fn complete_command_arg(cmd: &str, arg: &str, ctx: &CompletionContext<'_>) -> Ve
             "@",
             |v| format!("/msg {v} "),
         ),
-        "/mute" | "/unmute" => complete_from_list(
-            ctx.channels
-                .iter()
-                .chain(ctx.dm_users.iter())
-                .chain(ctx.categories.iter())
-                .map(String::as_str),
-            arg.trim_start_matches(['#', '@']),
-            "",
-            |v| format!("{cmd} {v}"),
-        ),
+        "/meet" => complete_meet_arg(arg, ctx.dm_users),
+        "/mute" | "/unmute" => complete_mute_arg(cmd, arg, ctx),
         "/attach" | "/upload" => crate::attachments::complete_attach_candidates(cmd, arg),
         _ => Vec::new(),
     }
+}
+
+fn complete_mute_arg(cmd: &str, arg: &str, ctx: &CompletionContext<'_>) -> Vec<SlashCompletion> {
+    complete_from_list(
+        ctx.channels
+            .iter()
+            .chain(ctx.dm_users.iter())
+            .chain(ctx.categories.iter())
+            .map(String::as_str),
+        arg.trim_start_matches(['#', '@']),
+        "",
+        |v| format!("{cmd} {v}"),
+    )
+}
+
+fn complete_meet_arg(arg: &str, dm_users: &[String]) -> Vec<SlashCompletion> {
+    if let Some(user_query) = arg.strip_prefix('@') {
+        return complete_from_list(dm_users.iter().map(String::as_str), user_query, "@", |v| {
+            format!("/meet @{v}")
+        });
+    }
+    let candidates: Vec<String> = ["web", "decline", "cancel"]
+        .into_iter()
+        .map(str::to_owned)
+        .chain(dm_users.iter().map(|u| format!("@{u}")))
+        .collect();
+    complete_from_list(candidates.iter().map(String::as_str), arg, "", |v| {
+        format!("/meet {v}")
+    })
 }

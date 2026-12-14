@@ -1,14 +1,12 @@
 //! Room footer chrome matching `kerm-chat/src/ui/footer.rs` priority-aware status strip & help bar.
 
+mod help_bar;
 #[cfg(test)]
 mod tests;
 
 use kerm_meet_media::AudioDeviceStatus;
 use kerm_meet_rt::ConnectionState;
-use kerm_tui::{
-    CommonComposerAction, CommonGlobalAction, build_responsive_help_bar, sanitize_terminal_text,
-    spinner_glyph, truncate_to_width,
-};
+use kerm_tui::{spinner_glyph, truncate_to_width};
 use ratatui::{
     Frame,
     layout::Rect,
@@ -18,10 +16,8 @@ use ratatui::{
 };
 use rust_i18n::t;
 
-use crate::{
-    keymap::{MeetControlsAction, MeetKeymap},
-    state::{AppState, RoomFocus},
-};
+pub(super) use self::help_bar::render_help_bar;
+use crate::state::AppState;
 
 /// Minimum display columns reserved for `# <room>` before dropping lower-priority suffix badges.
 const MIN_ROOM_WIDTH: usize = 10;
@@ -48,11 +44,12 @@ fn build_status_strip_line(state: &AppState, max_width: usize) -> Line<'static> 
     let prefix = Span::styled(format!("  {dot} "), Style::default().fg(dot_color));
     let prefix_w = prefix.width();
 
-    let room = state
-        .active_room
-        .as_deref()
-        .map_or_else(|| "—".to_owned(), sanitize_terminal_text);
-    let room_full = format!("# {room}");
+    let room = state.room_display_title("—");
+    let room_full = if room.starts_with('#') || room.starts_with('@') {
+        room
+    } else {
+        format!("# {room}")
+    };
     let min_room_w = Span::raw(&room_full).width().min(MIN_ROOM_WIDTH);
 
     let segments = collect_suffix_segments(state, dot_color);
@@ -81,6 +78,38 @@ fn suffix_badge(sep: &Span<'static>, text: String, style: Style, priority: u8) -
     }
 }
 
+fn push_optional_status_badges(
+    segments: &mut Vec<SuffixSegment>,
+    state: &AppState,
+    sep: &Span<'static>,
+) {
+    let theme = &state.theme;
+    if !state.video_enabled {
+        segments.push(suffix_badge(
+            sep,
+            t!("room.video_paused").into_owned(),
+            Style::default().fg(theme.text_muted),
+            5,
+        ));
+    }
+    if state.launch.from_chat {
+        segments.push(suffix_badge(
+            sep,
+            t!("status.from_chat").into_owned(),
+            Style::default().fg(theme.accent_secondary),
+            5,
+        ));
+    }
+    if let Some(ver) = state.available_update_version.as_deref() {
+        segments.push(suffix_badge(
+            sep,
+            kerm_tui::format_update_badge(ver),
+            Style::default().fg(theme.accent),
+            6,
+        ));
+    }
+}
+
 fn collect_suffix_segments(state: &AppState, dot_color: Color) -> Vec<SuffixSegment> {
     let theme = &state.theme;
     let sep = Span::styled("  •  ", Style::default().fg(theme.text_muted));
@@ -102,22 +131,7 @@ fn collect_suffix_segments(state: &AppState, dot_color: Color) -> Vec<SuffixSegm
             3,
         ));
     }
-    if !state.video_enabled {
-        segments.push(suffix_badge(
-            &sep,
-            t!("room.video_paused").into_owned(),
-            Style::default().fg(theme.text_muted),
-            5,
-        ));
-    }
-    if let Some(ver) = state.available_update_version.as_deref() {
-        segments.push(suffix_badge(
-            &sep,
-            kerm_tui::format_update_badge(ver),
-            Style::default().fg(theme.accent),
-            6,
-        ));
-    }
+    push_optional_status_badges(&mut segments, state, &sep);
     if let Some(label) = connection_label(state.connection) {
         segments.push(suffix_badge(&sep, label, Style::default().fg(dot_color), 1));
     }
@@ -224,118 +238,4 @@ fn connection_label(conn: ConnectionState) -> Option<String> {
         ConnectionState::Connecting => Some(t!("status.connecting").into_owned()),
         ConnectionState::Disconnected => Some(t!("status.disconnected").into_owned()),
     }
-}
-
-pub(super) fn render_help_bar(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let km = &state.keymap;
-    let resolved = match state.room_focus {
-        RoomFocus::Controls => controls_help_entries(km),
-        RoomFocus::Chat => chat_help_entries(km),
-    };
-    let drop_keys = drop_priority_keys(km);
-    let drop_refs: Vec<&str> = drop_keys.iter().map(String::as_str).collect();
-    let bindings: Vec<(&str, &str)> = resolved
-        .iter()
-        .map(|(k, v)| (k.as_str(), v.as_str()))
-        .collect();
-    let line = build_responsive_help_bar(&bindings, area.width, &drop_refs, &state.theme);
-    frame.render_widget(Paragraph::new(line), area);
-}
-
-fn push_key(items: &mut Vec<(String, String)>, key: Option<String>, i18n_key: &str) {
-    if let Some(key) = key {
-        items.push((key, t!(i18n_key).into_owned()));
-    }
-}
-
-fn controls_help_entries(km: &MeetKeymap) -> Vec<(String, String)> {
-    let mut items = Vec::new();
-    push_key(
-        &mut items,
-        km.controls.primary_key(MeetControlsAction::ToggleMic),
-        "room.help_mic",
-    );
-    push_key(
-        &mut items,
-        km.controls.primary_key(MeetControlsAction::ToggleCamera),
-        "room.help_cam",
-    );
-    push_key(
-        &mut items,
-        km.controls.primary_key(MeetControlsAction::ToggleHand),
-        "room.help_hand",
-    );
-    push_key(
-        &mut items,
-        km.controls
-            .primary_key(MeetControlsAction::ToggleVideoStage),
-        "room.help_video",
-    );
-    push_key(
-        &mut items,
-        km.controls.primary_key(MeetControlsAction::OpenAudioPicker),
-        "room.help_audio",
-    );
-    push_key(
-        &mut items,
-        km.common.global.primary_key(CommonGlobalAction::FocusNext),
-        "room.help_chat",
-    );
-    push_key(
-        &mut items,
-        km.controls.primary_key(MeetControlsAction::LeaveRoom),
-        "room.help_leave",
-    );
-    push_key(
-        &mut items,
-        km.controls.primary_key(MeetControlsAction::OpenHelp),
-        "room.help_help",
-    );
-    push_key(
-        &mut items,
-        km.common.global.primary_key(CommonGlobalAction::Quit),
-        "room.help_quit",
-    );
-    items
-}
-
-fn chat_help_entries(km: &MeetKeymap) -> Vec<(String, String)> {
-    let mut items = Vec::new();
-    push_key(
-        &mut items,
-        km.composer.primary_key(CommonComposerAction::Send),
-        "room.help_send",
-    );
-    push_key(
-        &mut items,
-        km.composer.primary_key(CommonComposerAction::Newline),
-        "room.help_newline",
-    );
-    push_key(
-        &mut items,
-        km.common.global.primary_key(CommonGlobalAction::FocusNext),
-        "room.help_controls",
-    );
-    items.push(("/?".to_owned(), t!("room.help_help").into_owned()));
-    push_key(
-        &mut items,
-        km.common.global.primary_key(CommonGlobalAction::Quit),
-        "room.help_quit",
-    );
-    items
-}
-
-fn drop_priority_keys(km: &MeetKeymap) -> Vec<String> {
-    [
-        km.controls.primary_key(MeetControlsAction::OpenAudioPicker),
-        km.controls
-            .primary_key(MeetControlsAction::ToggleVideoStage),
-        km.controls.primary_key(MeetControlsAction::ToggleHand),
-        km.composer.primary_key(CommonComposerAction::Newline),
-        km.common.global.primary_key(CommonGlobalAction::FocusNext),
-        km.controls.primary_key(MeetControlsAction::LeaveRoom),
-    ]
-    .into_iter()
-    .flatten()
-    .collect()
 }

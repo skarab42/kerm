@@ -117,6 +117,29 @@ pub fn validate_non_empty<'a>(field: &'static str, value: &'a str) -> Result<&'a
     Ok(trimmed)
 }
 
+/// Validates a single URL path segment identifier (non-empty, no slashes, query/fragment
+/// delimiters, traversal dots, whitespace, or control characters).
+///
+/// # Errors
+///
+/// Returns [`ApiError::InvalidInput`] if `value` is empty or contains disallowed characters.
+pub fn validate_path_segment<'a>(field: &'static str, value: &'a str) -> Result<&'a str, ApiError> {
+    let trimmed = validate_non_empty(field, value)?;
+    if trimmed == "."
+        || trimmed == ".."
+        || trimmed.contains("..")
+        || trimmed
+            .bytes()
+            .any(|b| !b.is_ascii_graphic() || matches!(b, b'/' | b'\\' | b'?' | b'#'))
+    {
+        return Err(ApiError::invalid_input(
+            field,
+            "must be a valid path segment without slashes or control characters",
+        ));
+    }
+    Ok(trimmed)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{MAX_PER_PAGE, Subdomain, validate_non_empty, validate_per_page};

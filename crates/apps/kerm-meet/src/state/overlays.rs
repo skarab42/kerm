@@ -200,4 +200,31 @@ impl AppState {
         let current = self.theme_name.clone();
         self.apply_theme_name(&current);
     }
+
+    /// Returns the sanitized display title for the active room (`--subject` if set, else room slug).
+    #[must_use]
+    pub(crate) fn room_display_title(&self, fallback: &str) -> String {
+        self.launch
+            .room_subject
+            .as_deref()
+            .or(self.active_room.as_deref())
+            .map_or_else(|| fallback.to_owned(), kerm_tui::sanitize_terminal_text)
+    }
+}
+
+/// Launch-time context and transient lobby resolution state.
+#[derive(Debug, Default)]
+pub(crate) struct LaunchContext {
+    /// Human-readable title for the active room (from `--subject`, cleared when leaving).
+    pub(crate) room_subject: Option<String>,
+    /// One-shot subject passed via `--subject`, consumed on the initial room join.
+    pub(crate) initial_subject: Option<String>,
+    /// Whether `kerm-meet` was launched from `kerm-chat --from-chat`.
+    pub(crate) from_chat: bool,
+    /// Set once the user manually edits the lobby nickname field (prevents `/2/profile` overwrite).
+    pub(crate) nick_edited: bool,
+    /// True while an async 10-digit meeting code lookup is in flight.
+    pub(crate) resolving_code: bool,
+    /// Generation counter fencing stale 10-digit code resolution responses.
+    pub(crate) code_resolve_generation: u64,
 }

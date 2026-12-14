@@ -15,6 +15,7 @@ pub use hosts::HostResolver;
 pub use kerm_core::BearerToken;
 pub use models::{
     channel::ChannelMarkUnread,
+    conference::{Conference, ConferenceJoin},
     draft::{Draft, UpsertDraftRequest},
 };
 pub use url::Url;

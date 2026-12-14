@@ -8,6 +8,7 @@ use super::{
     ClipboardTarget, DraftClearPolicy, Effect, MediaEffect, PostEffect, SessionEffect,
     dm::cmd_msg,
     drafts::sync_thread_draft,
+    meet::cmd_meet,
     messages_input::jump_to_live_bottom,
     mute::cmd_mute,
     notify::cmd_notify,
@@ -142,6 +143,7 @@ fn execute_slash_command(state: &mut AppState, cmd: SlashCommand) -> Vec<Effect>
     match cmd {
         SlashCommand::Join(arg) => cmd_join(state, arg),
         SlashCommand::Msg { target, text } => cmd_msg(state, target.as_deref(), text),
+        SlashCommand::Meet(arg) => cmd_meet(state, arg.as_deref()),
         SlashCommand::Me(arg) => cmd_me(state, arg),
         SlashCommand::Mute(arg) => cmd_mute(state, arg, true),
         SlashCommand::Unmute(arg) => cmd_mute(state, arg, false),

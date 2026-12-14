@@ -207,6 +207,14 @@ impl ConfigStore {
         self.paths.themes_dir()
     }
 
+    /// Returns `true` when `[meet] nick` is explicitly persisted and non-empty in `config.toml`.
+    #[must_use]
+    pub(crate) fn has_persisted_nick(&self) -> bool {
+        let table = self.paths.load_config_table_or_default();
+        let meet: MeetSection = parse_toml_section(&table, SERVICE_ID);
+        meet.nick.is_some_and(|n| !n.trim().is_empty())
+    }
+
     /// Loads `[ui]` and `[meet]` from `<config_dir>/kerm/config.toml`.
     #[must_use]
     pub(crate) fn load_config(&self) -> MeetConfig {

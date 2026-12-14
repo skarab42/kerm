@@ -4,7 +4,7 @@ use kerm_meet_media::{AudioDeviceStatus, VoiceState};
 use kerm_tui::{
     CompletionVisibility, SlashCompletion, composer_height, render_app_shell, render_banner_toast,
     render_completion_slot, render_ghost_text, render_horizontal_divider, render_open_composer,
-    sanitize_terminal_text, truncate_to_width,
+    truncate_to_width,
 };
 use ratatui::{
     Frame,
@@ -121,14 +121,15 @@ fn render_room_header(frame: &mut Frame<'_>, area: Rect, state: &AppState, effec
         .split(area);
     let theme = &state.theme;
 
-    let room_name = state
-        .active_room
-        .as_deref()
-        .map_or_else(|| "…".to_owned(), sanitize_terminal_text);
+    let room_name = state.room_display_title("…");
     let jingle_info = format_jingle_info(state);
     let scroll_badge = format_scroll_badge(effective_scroll, state.unread_below);
 
-    let left = format!("  # {room_name}");
+    let left = if room_name.starts_with('#') || room_name.starts_with('@') {
+        format!("  {room_name}")
+    } else {
+        format!("  # {room_name}")
+    };
     let reserved = Span::raw(&left).width() + Span::raw(&scroll_badge).width() + 5;
     let trimmed_info = truncate_to_width(
         &jingle_info,

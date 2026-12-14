@@ -8,12 +8,20 @@ use kerm_tui::CommonCliArgs;
 #[derive(Debug, Clone, Parser)]
 #[command(name = "kerm-meet", version, about)]
 pub(crate) struct Cli {
-    /// Optional room slug or full meeting URL to join immediately.
+    /// Optional room slug, 10-digit meeting code, or full meeting URL to join immediately.
     pub(crate) room: Option<String>,
 
     /// Display name shown to other participants (persisted in `config.toml`).
     #[arg(long, value_parser = DisplayName::parse)]
     pub(crate) nick: Option<DisplayName>,
+
+    /// Human-readable room title displayed in the room header (e.g. `#equipe` or `@alice`).
+    #[arg(long)]
+    pub(crate) subject: Option<String>,
+
+    /// Mark session as launched from `kerm-chat` (shows a subtle return badge).
+    #[arg(long)]
+    pub(crate) from_chat: bool,
 
     /// Shared UI and logging options.
     #[command(flatten)]

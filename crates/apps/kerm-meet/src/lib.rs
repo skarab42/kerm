@@ -7,6 +7,7 @@ mod command;
 mod config;
 mod i18n;
 mod keymap;
+mod meet_api;
 mod runtime;
 mod state;
 mod ui;

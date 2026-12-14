@@ -11,6 +11,8 @@ The target video-conferencing backend is a **Jitsi Meet** stack (Prosody XMPP + 
 | Resource | Endpoint | Notes |
 | --- | --- | --- |
 | Client config | `GET https://kmeet.infomaniak.com/config.js` | Exposes XMPP domain, MUC host, WebSocket URL, codec order, and simulcast bounds. |
+| 10-digit code lookup | `GET https://welcome.infomaniak.com/api/components/meet/conference/code/{digits}` | Public endpoint resolving a 10-digit kMeet code (e.g. `123-4567-890`) to `{ result: "success", data: { hostname, name } }`. |
+| Profile auto-nick | `GET https://api.infomaniak.com/2/profile` | Optional lobby prefill (`data.display_name`, fallback `first_name` + `last_name`) when `--nick` and `[meet] nick` are unset and `SecretStore::resolve_token("meet")` finds a token (non-blocking 3 s timeout, never overwrites user input). |
 | XMPP WebSocket | `wss://kmeet.infomaniak.com/xmpp-websocket?room=<room>` | RFC 7395 XMPP-over-WebSocket (`Sec-WebSocket-Protocol: xmpp`). |
 | XMPP Domain | `kmeet.infomaniak.com` | Target `to` attribute in `<open>`. |
 | MUC Domain | `muc.kmeet.infomaniak.com` | Room JID: `<room>@muc.kmeet.infomaniak.com`. |
@@ -28,7 +30,7 @@ The target video-conferencing backend is a **Jitsi Meet** stack (Prosody XMPP + 
    ```xml
    <open to="kmeet.infomaniak.com" version="1.0" xmlns="urn:ietf:params:xml:ns:xmpp-framing"/>
    ```
-3. Server responds with `<open>` and `<stream:features>` advertising `<mechanism>ANONYMOUS</mechanism>` (for open/ad-hoc rooms; authenticated rooms pass a JWT via `?token=<jwt>` over `wss://` only, redacted from logs and `Debug` output).
+3. Server responds with `<open>` and `<stream:features>` advertising `<mechanism>ANONYMOUS</mechanism>` (for open/ad-hoc rooms; authenticated rooms read an ephemeral `KERM_MEET_JWT` environment variable once at startup into `BearerToken`, pass it as `?token=<jwt>` over `wss://` only for the initial room join, clear it on leave, and redact it from logs and `Debug` output). `kerm-meet` also accepts `--subject <title>` (human-readable header/footer room title) and `--from-chat` (subtle `← kerm-chat` return badge).
 4. Authenticate via SASL:
    ```xml
    <auth mechanism="ANONYMOUS" xmlns="urn:ietf:params:xml:ns:xmpp-sasl"/>
@@ -104,5 +106,5 @@ Server replies with `type="result"` and `ready="true"` (plus conference properti
 
 ## 4. Known Scope Boundaries (v1)
 
-- **In scope:** Open/ad-hoc rooms (SASL `ANONYMOUS`), participant presence & in-room chat, live bidirectional Opus audio (`str0m` + `cpal`), live VP8 video receive (Halfblocks + Kitty/Sixel) and webcam send (`nokhwa`).
+- **In scope:** Open/ad-hoc rooms (SASL `ANONYMOUS`), authenticated kChat-bridged rooms (`KERM_MEET_JWT`), 10-digit meeting code resolution (CLI + lobby), optional `/2/profile` lobby auto-nick, participant presence & in-room chat, live bidirectional Opus audio (`str0m` + `cpal`), live VP8 video receive (Halfblocks + Kitty/Sixel) and webcam send (`nokhwa`).
 - **Out of scope for v1:** Jitsi E2EE (SFrame / Olm Insertable Streams), local screen-sharing capture, acoustic echo cancellation (AEC — headphones recommended initially).

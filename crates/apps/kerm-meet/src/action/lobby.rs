@@ -1,14 +1,15 @@
 //! Lobby keyboard navigation, input editing, and room-join validation.
 
 use crossterm::event::KeyEvent;
-use kerm_meet_rt::{DisplayName, EndpointId, extract_room_from_input};
+use kerm_meet_rt::{DisplayName, EndpointId, RoomName, extract_room_from_input};
 use kerm_tui::{CommonNavAction, DispatchOutcome, is_bare_printable_char};
 use rust_i18n::t;
 
 use super::Effect;
 use crate::{
     keymap::MeetLobbyAction,
-    state::{AppState, LobbyField},
+    meet_api::parse_meeting_code,
+    state::{AppState, LobbyField, Screen},
 };
 
 pub(super) const fn cycle_lobby_field(state: &mut AppState, reverse: bool) {
@@ -41,8 +42,13 @@ pub(super) fn handle_lobby_key(state: &mut AppState, key: KeyEvent) -> Vec<Effec
             _ => {}
         }
     }
+    let is_nick = state.lobby_field == LobbyField::Nick;
     if let Some(buf) = active_lobby_buf(state) {
+        let before = buf.clone();
         kerm_tui::apply_line_key(buf, key);
+        if is_nick && *buf != before {
+            state.launch.nick_edited = true;
+        }
     }
     Vec::new()
 }
@@ -69,12 +75,21 @@ fn handle_recent_list_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
 }
 
 pub(super) fn try_join_room(state: &mut AppState) -> Vec<Effect> {
-    let Ok(room) = extract_room_from_input(&state.room_input) else {
-        state.set_error_banner(t!("error.invalid_room").into_owned());
-        return Vec::new();
-    };
     let Ok(nick) = DisplayName::parse(&state.nick_input) else {
         state.set_error_banner(t!("error.invalid_nick").into_owned());
+        return Vec::new();
+    };
+    if let Some(digits) = parse_meeting_code(&state.room_input) {
+        state.launch.code_resolve_generation = state.launch.code_resolve_generation.wrapping_add(1);
+        state.launch.resolving_code = true;
+        state.set_info_banner(t!("lobby.resolving_code", code = &digits).into_owned());
+        return vec![Effect::ResolveMeetingCode {
+            generation: state.launch.code_resolve_generation,
+            digits,
+        }];
+    }
+    let Ok(room) = extract_room_from_input(&state.room_input) else {
+        state.set_error_banner(t!("error.invalid_room").into_owned());
         return Vec::new();
     };
 
@@ -84,6 +99,37 @@ pub(super) fn try_join_room(state: &mut AppState) -> Vec<Effect> {
         room,
         nick,
     }]
+}
+
+pub(super) fn handle_meeting_code_resolved(
+    state: &mut AppState,
+    generation: u64,
+    result: Result<RoomName, String>,
+) -> Vec<Effect> {
+    if state.screen != Screen::Lobby || generation != state.launch.code_resolve_generation {
+        return Vec::new();
+    }
+    state.launch.resolving_code = false;
+    match result {
+        Ok(room) => {
+            let Ok(nick) = DisplayName::parse(&state.nick_input) else {
+                state.launch.initial_subject = None;
+                state.set_error_banner(t!("error.invalid_nick").into_owned());
+                return vec![Effect::ClearPendingJwt];
+            };
+            let session_gen = state.begin_room_join(room.as_str().to_owned());
+            vec![Effect::Connect {
+                generation: session_gen,
+                room,
+                nick,
+            }]
+        }
+        Err(msg) => {
+            state.launch.initial_subject = None;
+            state.set_error_banner(msg);
+            vec![Effect::ClearPendingJwt]
+        }
+    }
 }
 
 pub(super) const fn active_lobby_buf(state: &mut AppState) -> Option<&mut String> {

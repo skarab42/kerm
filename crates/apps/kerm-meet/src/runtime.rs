@@ -1,5 +1,6 @@
 //! Async TEA runtime loop connecting terminal events, `kerm-meet-rt`, and Ratatui.
 
+mod bootstrap;
 mod devices;
 mod effects;
 mod handles;
@@ -12,8 +13,9 @@ use std::io::stdout;
 use color_eyre::Result;
 use crossterm::event::{Event, EventStream};
 use futures_util::StreamExt;
+use kerm_core::BearerToken;
 use kerm_tui::{
-    FrameFixes, KeymapFile, NotifyCapabilities, TerminalEvent, TerminalSession, UI_TICK_INTERVAL,
+    FrameFixes, NotifyCapabilities, TerminalEvent, TerminalSession, UI_TICK_INTERVAL,
     clear_hd_on_deactivate, drain_wheel_burst, poll_ready_terminal_event, wheel_scroll_direction,
 };
 use tokio::{
@@ -22,10 +24,12 @@ use tokio::{
 };
 use tracing::info;
 
+pub(crate) use self::bootstrap::LaunchOptions;
 #[cfg(test)]
 use self::handles::spawn_session_handle;
 use self::{
-    effects::{dispatch_effects, init_meet_updates, shutdown_sessions},
+    bootstrap::init_runtime_session,
+    effects::{dispatch_effects, shutdown_sessions},
     handles::{SessionHandle, VoiceHandle},
     hd_video::{EncodedVideoResult, HdVideoRenderer, flush_hd_video, is_hd_video_active},
 };
@@ -46,6 +50,7 @@ struct RuntimeContext {
     session_generation: u64,
     active_session: Option<SessionHandle>,
     active_voice: Option<VoiceHandle>,
+    pending_initial_jwt: Option<BearerToken>,
 }
 
 enum LoopEvent {
@@ -60,52 +65,10 @@ pub(crate) async fn run(
     store: ConfigStore,
     config: MeetConfig,
     theme_registry: kerm_tui::ThemeRegistry,
-    initial_room: Option<String>,
+    launch: LaunchOptions,
 ) -> Result<()> {
     let mut session = TerminalSession::enter_with_mouse(config.ui.mouse_capture)?;
-    run_loop(&mut session, store, config, theme_registry, initial_room).await
-}
-
-async fn init_runtime_session(
-    store: ConfigStore,
-    config: MeetConfig,
-    theme_registry: kerm_tui::ThemeRegistry,
-    initial_room: Option<String>,
-) -> (AppState, RuntimeContext, mpsc::Receiver<Action>) {
-    let (tx, rx) = mpsc::channel::<Action>(ACTION_CHANNEL_CAPACITY);
-    let notify_caps = NotifyCapabilities::from_env();
-    let mut state = AppState::new(
-        kerm_tui::ThemePreset::default(),
-        config.nick.clone(),
-        config.recent_rooms.clone(),
-    );
-    state.theme_registry = theme_registry;
-    state.apply_theme_name(&config.ui.theme);
-    state.keymap_file = KeymapFile::load(&store.keymap_path());
-    state.apply_keymap(config.ui.keymap);
-    state.notify_caps = notify_caps;
-    state.notifications = config.notifications;
-    state.preferred_input.clone_from(&config.audio_input);
-    state.preferred_output.clone_from(&config.audio_output);
-    state.preferred_camera.clone_from(&config.camera_device);
-    init_meet_updates(&mut state, &store, config.ui.update_check, &tx);
-    let mut ctx = RuntimeContext {
-        store,
-        config,
-        notify_caps,
-        tx,
-        session_generation: state.session_generation,
-        active_session: None,
-        active_voice: None,
-    };
-    if let Some(room) = initial_room {
-        let effects = reduce(&mut state, Action::JoinRequested(room));
-        dispatch_effects(&mut ctx, effects).await;
-    }
-    if let Some(title_effect) = crate::action::sync_window_title(&mut state) {
-        dispatch_effects(&mut ctx, vec![title_effect]).await;
-    }
-    (state, ctx, rx)
+    run_loop(&mut session, store, config, theme_registry, launch).await
 }
 
 async fn run_loop(
@@ -113,10 +76,10 @@ async fn run_loop(
     store: ConfigStore,
     config: MeetConfig,
     theme_registry: kerm_tui::ThemeRegistry,
-    initial_room: Option<String>,
+    launch: LaunchOptions,
 ) -> Result<()> {
     let (mut state, mut ctx, mut rx) =
-        init_runtime_session(store, config, theme_registry, initial_room).await;
+        init_runtime_session(store, config, theme_registry, launch).await;
     let mut events = UiEventStream::Terminal(EventStream::new());
     let mut tick = UiTickTimer::new();
     let mut hd_video = HdVideoRenderer::default();

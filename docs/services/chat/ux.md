@@ -75,6 +75,7 @@ Typed directly in the bottom composer:
 | --- | --- |
 | `/join <channel>` | Switch to a channel by name (fuzzy/prefix match within current workspace). |
 | `/msg [user] [text]` | Without arguments, open the interactive user search & DM picker modal. With `<user>`, open an existing DM or create a new 1-on-1 DM (with disambiguation picker when multiple users match) and optionally send `[text]` immediately. |
+| `/meet [target\|web\|decline\|cancel]` | Start or join a kMeet conference in the active channel (no args), in a 1-on-1 DM (`@user`), or directly by 10-digit code / `https://` URL. Suspends `kerm-chat` cleanly to hand the terminal to `kerm-meet` (passing the ephemeral JWT via `KERM_MEET_JWT`, `--from-chat`, `--subject`, and `--nick`), then restores the TUI and refreshes channels/messages on exit. Use `/meet web` (or automatic fallback when `kerm-meet` is not installed) to open the clean `https://` room URL (never containing `?jwt=`) in your browser; `/meet decline` and `/meet cancel` manage active channel calls. |
 | `/me <action>` | Send an IRC-style action message (`_<action>_`). |
 | `/mute [target]` | Mute the active channel (no argument), a named channel/DM, or a custom sidebar category. |
 | `/unmute [target]` | Unmute the active channel (no argument), a named channel/DM, or a custom sidebar category. |
