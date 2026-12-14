@@ -103,7 +103,8 @@
             };
           };
 
-          # The repo's verification gates (AGENTS.md) exposed as flake checks.
+          # Offline subset of the repo's verification gates (AGENTS.md) exposed as flake checks.
+          # Omits cargo doc, online cargo-deny advisories, and DRY checks (see CONTRIBUTING.md).
           checks = {
             fmt = pkgs.stdenv.mkDerivation {
               name = "kerm-fmt-check";

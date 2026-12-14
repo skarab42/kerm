@@ -32,6 +32,7 @@ Nix users can run `nix develop` for a preconfigured dev shell.
    cargo test --workspace --locked
    cargo deny check
    ```
+   - **Nix users:** `nix flake check` runs only the offline sandbox subset (`fmt`, `clippy`, `test`, and `cargo deny --offline check bans licenses sources`). It omits `cargo doc`, online `cargo deny` advisories, and the DRY checks (`cargo-dry4rust`, `jscpd`) — run `prek run --all-files` and `cargo deny check` outside the Nix sandbox (see [AGENTS.md](AGENTS.md) for the individual commands) to cover all remaining gates.
 5. **Keep docs synchronized:** update and prune affected sections in `README.md` or `docs/` in the same PR.
 6. **Never commit secrets:** never paste or commit `KERM_API_TOKEN`, `KERM_*_API_TOKEN`, `IK_API_TOKEN`, or `.env.agent`.
 
