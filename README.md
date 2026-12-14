@@ -135,7 +135,7 @@ cargo run -p kerm-meet -- my-room --nick Alice
 ```
 
 - **Linux:** install ALSA and `libclang` headers (`sudo apt-get install libasound2-dev libclang-dev pkg-config`).
-- **Nix:** `nix develop` opens a preconfigured dev shell; `nix flake check` runs all verification gates.
+- **Nix:** `nix develop` opens a preconfigured dev shell; `nix flake check` runs an offline subset of the verification gates (`fmt`, `clippy`, `test`, and offline `cargo deny` for `bans`/`licenses`/`sources`) — see [CONTRIBUTING.md](CONTRIBUTING.md) for the full gate list.
 
 ### Pre-commit Hooks
 
