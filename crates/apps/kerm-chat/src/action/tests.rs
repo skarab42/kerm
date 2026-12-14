@@ -2962,12 +2962,14 @@ fn single_line_inputs_handle_alt_del_and_reject_alt_or_control_chars()
         AppState::onboarding(ThemePreset::Charm, "/tmp/.env".to_owned(), None);
     if let Screen::Onboarding(ob) = &mut onboarding_state.screen {
         ob.token_input = "alpha beta gamma".to_owned();
-        ob.error = Some("invalid".to_owned());
+        ob.feedback = Some(crate::state::OnboardingFeedback::Error(
+            "invalid".to_owned(),
+        ));
     }
     send_alt_del_and_guarded_chars(&mut onboarding_state);
     assert!(matches!(
         &onboarding_state.screen,
-        Screen::Onboarding(ob) if ob.token_input == "alpha " && ob.error.is_none()
+        Screen::Onboarding(ob) if ob.token_input == "alpha " && ob.feedback.is_none()
     ));
 
     let (mut state, ..) = seeded_chat_state()?;

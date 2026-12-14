@@ -138,7 +138,7 @@ fn init_runtime_session(
     theme_registry: ThemeRegistry,
     initial_token: Option<&str>,
 ) -> (AppState, RuntimeContext, mpsc::Receiver<Action>) {
-    let env_display = store.env_path().display().to_string();
+    let env_display = store.token_storage_display(user_config.auth.backend);
     let (tx, rx) = mpsc::channel::<Action>(ACTION_CHANNEL_CAPACITY);
     let (mut state, api) = build_initial_state(
         &env_display,

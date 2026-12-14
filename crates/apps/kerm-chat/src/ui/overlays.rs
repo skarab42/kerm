@@ -263,7 +263,7 @@ fn help_command_rows() -> Vec<(String, String)> {
         .filter(|spec| {
             !matches!(
                 spec.name,
-                "unmute" | "saved" | "notify" | "keymap" | "update"
+                "unmute" | "saved" | "notify" | "keymap" | "update" | "quit"
             )
         })
         .map(|spec| {
@@ -275,6 +275,7 @@ fn help_command_rows() -> Vec<(String, String)> {
                     "/mouse | /notify | /update",
                     t!("help_modal.cmd_mouse_notify"),
                 ),
+                "logout" => ("/logout | /quit | /q", t!("help_modal.cmd_logout_quit")),
                 _ => (spec.usage, t!(spec.description_key)),
             };
             (usage.to_owned(), desc.into_owned())

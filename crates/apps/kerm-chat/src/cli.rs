@@ -11,6 +11,10 @@ pub(crate) struct Cli {
     #[arg(long)]
     pub(crate) workspace: Option<String>,
 
+    /// Clear stored API tokens (OS keyring and .env) and exit.
+    #[arg(long)]
+    pub(crate) logout: bool,
+
     /// Shared UI and logging options.
     #[command(flatten)]
     pub(crate) common: CommonCliArgs,

@@ -1,9 +1,11 @@
 //! Workspace bootstrap, channel switching, read receipts, and async error transitions.
 
+mod auth;
 mod switching;
 
 use std::collections::HashMap;
 
+pub(super) use auth::{handle_auth_failed, handle_logged_out};
 use kerm_chat_api::{
     PostPageCursor,
     models::{
@@ -25,7 +27,7 @@ use super::{
 use crate::{
     format::presence_label,
     loader::ChannelsRefreshSnapshot,
-    state::{AppState, FocusPane, LoadStatus, OnboardingState, Overlay, RealtimeSyncState, Screen},
+    state::{AppState, FocusPane, LoadStatus, Overlay, RealtimeSyncState, Screen},
 };
 
 pub(super) fn apply_channels_refresh(
@@ -118,39 +120,6 @@ pub(super) fn handle_api_error(
     state.pending_jump_post_id = None;
     state.set_error(message);
     Vec::new()
-}
-
-pub(super) fn handle_auth_failed(
-    state: &mut AppState,
-    generation: u64,
-    reason: String,
-    env_path_display: String,
-) -> Vec<Effect> {
-    if generation != state.workspace_generation {
-        return Vec::new();
-    }
-    state.load_status = LoadStatus::Ready;
-    state.next_workspace_generation();
-    match &mut state.screen {
-        Screen::Onboarding(onboarding) => {
-            onboarding.verifying = false;
-            onboarding.error = Some(reason);
-            Vec::new()
-        }
-        Screen::Chat => {
-            state.isolate_input_history();
-            state.channel_entries.clear();
-            state.screen = Screen::Onboarding(Box::new(OnboardingState::new(
-                env_path_display,
-                Some(reason),
-            )));
-            let mut effects = vec![Effect::Session(SessionEffect::StopRealtime)];
-            if let Some(title_effect) = super::notify::clear_window_title(state) {
-                effects.push(title_effect);
-            }
-            effects
-        }
-    }
 }
 
 pub(super) fn apply_workspace(

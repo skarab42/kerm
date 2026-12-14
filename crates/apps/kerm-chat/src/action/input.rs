@@ -35,7 +35,7 @@ pub(super) fn handle_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
     match &mut state.screen {
         Screen::Onboarding(onboarding) if !onboarding.verifying => {
             kerm_tui::apply_line_paste(&mut onboarding.token_input, text, true);
-            onboarding.error = None;
+            onboarding.clear_feedback();
             Vec::new()
         }
         Screen::Chat => handle_chat_paste(state, text),

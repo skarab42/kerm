@@ -12,7 +12,7 @@ use super::{
 };
 use crate::{
     action::{Action, WorkspaceAction, WorkspaceSnapshot, WorkspaceSwitchOutcome},
-    config::{ConfigStore, UserConfig},
+    config::{ConfigStore, UserConfig, format_logout_message},
     loader::{LoadError, WorkspaceTarget, load_workspace},
 };
 
@@ -60,7 +60,7 @@ pub(super) fn handle_connect_effect(
         .await
         {
             Ok(snapshot) => {
-                persist_connected_config(&store, &cfg, &token, save_token);
+                persist_connected_config_async(store, cfg, token, save_token).await;
                 Action::Workspace(WorkspaceAction::Loaded {
                     generation,
                     snapshot: Box::new(snapshot),
@@ -72,18 +72,63 @@ pub(super) fn handle_connect_effect(
     });
 }
 
-fn persist_connected_config(
-    store: &ConfigStore,
-    cfg: &UserConfig,
-    token: &BearerToken,
+async fn persist_connected_config_async(
+    store: ConfigStore,
+    cfg: UserConfig,
+    token: BearerToken,
     save_token: bool,
 ) {
-    if save_token && let Err(err) = store.save_token(token) {
-        warn!(error = %err, "failed to save token to config .env");
+    if let Err(err) = tokio::task::spawn_blocking(move || {
+        if save_token && let Err(err) = store.save_token(&token) {
+            warn!(error = %err, "failed to save token to secret store");
+        }
+        if let Err(err) = store.save_service_config(&cfg) {
+            warn!(error = %err, "failed to save config.toml");
+        }
+    })
+    .await
+    {
+        warn!(error = %err, "token persistence worker task failed");
     }
-    if let Err(err) = store.save_service_config(cfg) {
-        warn!(error = %err, "failed to save config.toml");
-    }
+}
+
+pub(super) fn handle_logout_effect(ctx: &mut RuntimeContext, generation: u64) {
+    stop_realtime_session(ctx);
+    ctx.reset_in_flight_guards();
+    ctx.api = None;
+    let store = ctx.store.clone();
+    let env_path_display = ctx.env_display();
+    let tx = ctx.tx.clone();
+    tokio::spawn(async move {
+        let (message, is_error) =
+            match tokio::task::spawn_blocking(move || store.clear_token()).await {
+                Ok(Ok(report)) => (format_logout_message(report), false),
+                Ok(Err(err)) => {
+                    warn!(error = %err, "failed to clear stored token during /logout");
+                    (
+                        t!("cmd.logout_failed", detail = err.to_string()).into_owned(),
+                        true,
+                    )
+                }
+                Err(err) => {
+                    warn!(error = %err, "logout worker task failed");
+                    (
+                        t!("cmd.logout_failed", detail = err.to_string()).into_owned(),
+                        true,
+                    )
+                }
+            };
+        send_action(
+            &tx,
+            Action::Workspace(WorkspaceAction::LoggedOut {
+                generation,
+                message,
+                is_error,
+                env_path_display,
+            }),
+        )
+        .await;
+    });
 }
 
 pub(super) fn handle_switch_workspace(ctx: &RuntimeContext, subdomain: Subdomain, request_id: u64) {

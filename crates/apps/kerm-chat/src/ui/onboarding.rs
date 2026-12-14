@@ -12,7 +12,11 @@ use ratatui::{
 };
 use rust_i18n::t;
 
-use crate::{format::sanitize_terminal_text, state::OnboardingState, ui::build_help_bar_line};
+use crate::{
+    format::sanitize_terminal_text,
+    state::{OnboardingFeedback, OnboardingState},
+    ui::build_help_bar_line,
+};
 
 /// Renders the centered onboarding screen into `area`.
 pub(crate) fn render(
@@ -26,7 +30,7 @@ pub(crate) fn render(
         .constraints([Constraint::Min(14), Constraint::Length(1)])
         .split(area);
 
-    let has_feedback = onboarding.verifying || onboarding.error.is_some();
+    let has_feedback = onboarding.verifying || onboarding.feedback.is_some();
     let stage_height = if has_feedback { 15 } else { 12 };
     let stage_area = kerm_tui::centered_rect(vertical[0], 82, stage_height);
     render_card(frame, stage_area, onboarding, theme);
@@ -49,7 +53,7 @@ pub(crate) fn render(
 
 fn render_card(frame: &mut Frame<'_>, area: Rect, onboarding: &OnboardingState, theme: &Theme) {
     let form_area = split_brand_card(frame, area, BrandIcon::Chat, theme);
-    let has_feedback = onboarding.verifying || onboarding.error.is_some();
+    let has_feedback = onboarding.verifying || onboarding.feedback.is_some();
 
     let chunks = Layout::default()
         .direction(Direction::Vertical)
@@ -153,15 +157,26 @@ fn render_feedback(frame: &mut Frame<'_>, area: Rect, onboarding: &OnboardingSta
         return;
     }
 
-    if let Some(err) = &onboarding.error {
-        let safe = sanitize_terminal_text(err);
-        let line = Line::from(Span::styled(
-            format!("! {safe}"),
-            Style::default()
-                .fg(theme.error)
-                .add_modifier(Modifier::BOLD),
-        ));
-        frame.render_widget(Paragraph::new(line).wrap(Wrap { trim: false }), area);
+    match &onboarding.feedback {
+        Some(OnboardingFeedback::Error(err)) => {
+            let safe = sanitize_terminal_text(err);
+            let line = Line::from(Span::styled(
+                format!("! {safe}"),
+                Style::default()
+                    .fg(theme.error)
+                    .add_modifier(Modifier::BOLD),
+            ));
+            frame.render_widget(Paragraph::new(line).wrap(Wrap { trim: false }), area);
+        }
+        Some(OnboardingFeedback::Info(notice)) => {
+            let safe = sanitize_terminal_text(notice);
+            let line = Line::from(Span::styled(
+                safe,
+                Style::default().fg(theme.accent_secondary),
+            ));
+            frame.render_widget(Paragraph::new(line).wrap(Wrap { trim: false }), area);
+        }
+        None => {}
     }
 }
 
@@ -204,6 +219,41 @@ mod tests {
         assert!(rendered.contains(".env"));
         assert!(rendered.contains("HTTP 401"));
         assert!(rendered.contains("[Ctrl+C] Quitter"));
+        Ok(())
+    }
+
+    #[test]
+    fn renders_post_logout_notice_without_error_styling() -> Result<(), std::convert::Infallible> {
+        let _locale = TestLocaleGuard::set("en");
+        let backend = TestBackend::new(80, 24);
+        let mut terminal = Terminal::new(backend)?;
+        let theme = Theme::from_preset(ThemePreset::Charm);
+        let state = OnboardingState::with_notice(
+            "OS keyring".to_owned(),
+            "Signed out — stored token removed.".to_owned(),
+        );
+
+        terminal.draw(|frame| render(frame, frame.area(), &state, &theme))?;
+
+        let buffer = terminal.backend().buffer();
+        let mut found_row = None;
+        for y in 0..24 {
+            let row: String = (0..80).map(|x| buffer[(x, y)].symbol()).collect();
+            if row.contains("Signed out") {
+                assert!(!row.contains("! Signed out"));
+                found_row = Some((y, row));
+                break;
+            }
+        }
+        let Some((y, row)) = found_row else {
+            assert!(found_row.is_some(), "expected logout notice row");
+            return Ok(());
+        };
+        let x = u16::try_from(row.find("Signed out").unwrap_or(0)).unwrap_or(0);
+        let cell = &buffer[(x, y)];
+        assert_eq!(cell.fg, theme.accent_secondary);
+        assert_ne!(cell.fg, theme.error);
+        assert!(!cell.modifier.contains(ratatui::style::Modifier::BOLD));
         Ok(())
     }
 }

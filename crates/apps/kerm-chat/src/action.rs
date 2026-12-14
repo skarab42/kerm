@@ -152,6 +152,12 @@ fn reduce_workspace_updates(state: &mut AppState, action: WorkspaceAction) -> Ve
             reason,
             env_path_display,
         } => workspace::handle_auth_failed(state, generation, reason, env_path_display),
+        WorkspaceAction::LoggedOut {
+            generation,
+            message,
+            is_error,
+            env_path_display,
+        } => workspace::handle_logged_out(state, generation, message, is_error, env_path_display),
         WorkspaceAction::ApiError {
             generation,
             channel_id,

@@ -43,6 +43,9 @@ pub(crate) enum SessionEffect {
         subscription: WorkspaceSubscription,
     },
     StopRealtime,
+    Logout {
+        generation: u64,
+    },
     WatchChannel {
         subdomain: Subdomain,
         channel_id: Uuid,

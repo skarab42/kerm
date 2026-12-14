@@ -56,9 +56,9 @@ pub(crate) use self::{
     types::{
         Banner, BannerKind, ChannelEntry, CompletionVisibility, EditingPost, FocusPane,
         LayoutRegions, LoadStatus, LoadedPostPage, MAX_CHANNEL_POSTS_BUFFER, MessageRenderCache,
-        MouseCapture, MutedVisibility, OnboardingState, POSTS_PAGE_SIZE, PaginationState, PostSpan,
-        RealtimeSyncState, Screen, SidebarHeader, SidebarMuteTarget, SidebarRow,
-        channel_kind_glyph,
+        MouseCapture, MutedVisibility, OnboardingFeedback, OnboardingState, POSTS_PAGE_SIZE,
+        PaginationState, PostSpan, RealtimeSyncState, Screen, SidebarHeader, SidebarMuteTarget,
+        SidebarRow, channel_kind_glyph,
     },
 };
 #[cfg(test)]

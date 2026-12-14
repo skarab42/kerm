@@ -195,7 +195,8 @@ impl RuntimeContext {
     }
 
     pub(super) fn env_display(&self) -> String {
-        self.store.env_path().display().to_string()
+        self.store
+            .token_storage_display(self.user_config.auth.backend)
     }
 
     /// Spawns an API task when a client is configured and forwards any returned [`Action`].

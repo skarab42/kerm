@@ -8,7 +8,7 @@ use kerm_tui::{
 use rust_i18n::t;
 
 use super::{Effect, SessionEffect};
-use crate::state::{AppState, OnboardingState, Screen};
+use crate::state::{AppState, OnboardingFeedback, OnboardingState, Screen};
 
 pub(super) fn handle_onboarding_key(
     state: &mut AppState,
@@ -26,7 +26,7 @@ pub(super) fn handle_onboarding_key(
     if let Screen::Onboarding(onboarding) = &mut state.screen
         && kerm_tui::apply_line_key(&mut onboarding.token_input, key)
     {
-        onboarding.error = None;
+        onboarding.clear_feedback();
     }
     Vec::new()
 }
@@ -81,12 +81,14 @@ fn submit_onboarding(state: &mut AppState) -> Vec<Effect> {
 
 fn submit_onboarding_token(onboarding: &mut OnboardingState, generation: u64) -> Vec<Effect> {
     let Ok(token) = BearerToken::parse(&onboarding.token_input) else {
-        onboarding.error = Some(t!("error.invalid_token").into_owned());
+        onboarding.feedback = Some(OnboardingFeedback::Error(
+            t!("error.invalid_token").into_owned(),
+        ));
         return Vec::new();
     };
 
     onboarding.verifying = true;
-    onboarding.error = None;
+    onboarding.clear_feedback();
     vec![Effect::Session(SessionEffect::ConnectWithToken {
         token,
         save_token: onboarding.save_token,

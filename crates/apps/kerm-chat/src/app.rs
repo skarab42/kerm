@@ -5,7 +5,11 @@ use color_eyre::Result;
 use kerm_tui::{ThemeRegistry, UiConfigStore, cli::save_if_overridden};
 use tracing::info;
 
-use crate::{cli::Cli, config::ConfigStore, format, i18n, runtime};
+use crate::{
+    cli::Cli,
+    config::{ConfigStore, format_logout_message},
+    format, i18n, runtime,
+};
 
 /// Parses CLI arguments and launches the interactive `kerm-chat` TUI.
 ///
@@ -26,20 +30,13 @@ pub fn run_cli() -> Result<()> {
     let store = ConfigStore::new();
     let theme_registry = ThemeRegistry::load_from_dir(&store.themes_dir());
     theme_registry.validate_cli_theme(&mut args.common.theme);
-    let mut user_config = store.load_config();
-    let ui_changed = user_config.ui.apply_cli_overrides(&args.common);
-    if let Some(ui) = save_if_overridden(ui_changed, || {
-        store.update_ui_preferences(|ui| {
-            ui.apply_cli_overrides(&args.common);
-        })
-    }) {
-        user_config.ui = ui;
-    }
-    if let Some(workspace) = &args.workspace {
-        user_config.workspace = Some(workspace.clone());
-        save_if_overridden(true, || store.save_service_config(&user_config));
-    }
+    let user_config = load_effective_config(&store, &args);
     let locale = i18n::init(user_config.ui.lang.as_deref());
+    if args.logout {
+        let report = store.clear_token()?;
+        println!("{}", format_logout_message(report));
+        return Ok(());
+    }
     let rt = tokio::runtime::Runtime::new()?;
     if args.common.update {
         rt.block_on(kerm_core::update::run_cli_update_printed(
@@ -67,4 +64,21 @@ pub fn run_cli() -> Result<()> {
         theme_registry,
         initial_token,
     ))
+}
+
+fn load_effective_config(store: &ConfigStore, args: &Cli) -> crate::config::UserConfig {
+    let mut user_config = store.load_config();
+    let ui_changed = user_config.ui.apply_cli_overrides(&args.common);
+    if let Some(ui) = save_if_overridden(ui_changed, || {
+        store.update_ui_preferences(|ui| {
+            ui.apply_cli_overrides(&args.common);
+        })
+    }) {
+        user_config.ui = ui;
+    }
+    if let Some(workspace) = &args.workspace {
+        user_config.workspace = Some(workspace.clone());
+        save_if_overridden(true, || store.save_service_config(&user_config));
+    }
+    user_config
 }

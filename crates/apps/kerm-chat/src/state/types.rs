@@ -154,13 +154,22 @@ pub(crate) enum Screen {
     Chat,
 }
 
+/// Status feedback displayed below the onboarding form.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum OnboardingFeedback {
+    /// Informational notice (e.g. post-logout confirmation).
+    Info(String),
+    /// Actionable error message (e.g. invalid token or auth failure).
+    Error(String),
+}
+
 /// Interactive onboarding state when no valid token is configured yet.
 #[derive(Clone)]
 pub(crate) struct OnboardingState {
     pub(crate) token_input: String,
     pub(crate) save_token: bool,
     pub(crate) verifying: bool,
-    pub(crate) error: Option<String>,
+    pub(crate) feedback: Option<OnboardingFeedback>,
     pub(crate) env_path_display: String,
 }
 
@@ -170,23 +179,36 @@ impl fmt::Debug for OnboardingState {
             .field("token_input", &"[REDACTED]")
             .field("save_token", &self.save_token)
             .field("verifying", &self.verifying)
-            .field("error", &self.error)
+            .field("feedback", &self.feedback)
             .field("env_path_display", &self.env_path_display)
             .finish()
     }
 }
 
 impl OnboardingState {
-    /// Creates an initial onboarding screen displaying the target `.env` path.
+    /// Creates an initial onboarding screen displaying the target storage destination.
     #[must_use]
-    pub(crate) const fn new(env_path_display: String, initial_error: Option<String>) -> Self {
+    pub(crate) fn new(env_path_display: String, initial_error: Option<String>) -> Self {
         Self {
             token_input: String::new(),
             save_token: true,
             verifying: false,
-            error: initial_error,
+            feedback: initial_error.map(OnboardingFeedback::Error),
             env_path_display,
         }
+    }
+
+    /// Creates an onboarding screen with an informational notice (e.g. post-logout confirmation).
+    #[must_use]
+    pub(crate) fn with_notice(env_path_display: String, notice: String) -> Self {
+        let mut state = Self::new(env_path_display, None);
+        state.feedback = Some(OnboardingFeedback::Info(notice));
+        state
+    }
+
+    /// Clears any displayed error or informational feedback banner.
+    pub(crate) fn clear_feedback(&mut self) {
+        self.feedback = None;
     }
 }
 

@@ -132,6 +132,13 @@ pub(crate) const COMMAND_SPECS: &[CommandDef] = &[
         description_key: "help_modal.cmd_help",
     },
     CommandDef {
+        name: "logout",
+        aliases: &[],
+        usage: "/logout",
+        takes_arg: false,
+        description_key: "help_modal.cmd_logout",
+    },
+    CommandDef {
         name: "quit",
         aliases: &["q"],
         usage: "/quit | /q",
@@ -191,6 +198,8 @@ pub(crate) enum SlashCommand {
     Clear,
     /// `/help` or `/?` — open the interactive help modal.
     Help,
+    /// `/logout` — sign out, clear stored API tokens, and return to onboarding.
+    Logout,
     /// `/quit` or `/q` — exit cleanly.
     Quit,
 }
@@ -241,6 +250,7 @@ pub(crate) fn parse_input(raw: &str) -> ParsedInput {
                 "status" => SlashCommand::Status(opt_arg),
                 "clear" => SlashCommand::Clear,
                 "help" => SlashCommand::Help,
+                "logout" => SlashCommand::Logout,
                 "quit" => SlashCommand::Quit,
                 _ => return ParsedInput::UnknownCommand(format!("/{canonical}")),
             };

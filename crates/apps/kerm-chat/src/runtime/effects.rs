@@ -29,8 +29,8 @@ use super::{
     },
     search_tasks::{spawn_search_effect, spawn_set_post_flagged},
     session_effects::{
-        handle_connect_effect, handle_switch_workspace, send_realtime_cmd, start_realtime_session,
-        stop_realtime_session,
+        handle_connect_effect, handle_logout_effect, handle_switch_workspace, send_realtime_cmd,
+        start_realtime_session, stop_realtime_session,
     },
     thread_tasks::{spawn_load_thread, spawn_mark_thread_read, spawn_send_thread_reply},
     transfer_tasks::{
@@ -109,6 +109,7 @@ fn dispatch_session_effect(
             subscription,
         } => start_realtime_session(ctx, generation, subscription),
         SessionEffect::StopRealtime => stop_realtime_session(ctx),
+        SessionEffect::Logout { generation } => handle_logout_effect(ctx, generation),
         SessionEffect::WatchChannel {
             subdomain,
             channel_id,
@@ -177,6 +178,7 @@ fn dispatch_preference_or_notify_effect(
         | SessionEffect::ConnectWithToken { .. }
         | SessionEffect::StartRealtime { .. }
         | SessionEffect::StopRealtime
+        | SessionEffect::Logout { .. }
         | SessionEffect::WatchChannel { .. }
         | SessionEffect::SendTyping { .. }
         | SessionEffect::SwitchWorkspace { .. } => {}

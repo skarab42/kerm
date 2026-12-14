@@ -4,10 +4,11 @@ use std::path::PathBuf;
 
 use color_eyre::Result;
 use kerm_core::{
-    AuthConfig, BearerToken, KermPaths, SECTION_AUTH, SecretStore, parse_toml_section,
-    write_toml_section,
+    AuthBackend, AuthConfig, BearerToken, ClearTokenReport, KermPaths, SECTION_AUTH, SecretStore,
+    parse_toml_section, write_toml_section,
 };
-use kerm_tui::{UiConfigStore, UiPreferences};
+use kerm_tui::{UiConfigStore, UiPreferences, shorten_path_display};
+use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 
 const SERVICE_ID: &str = "chat";
@@ -256,6 +257,39 @@ impl ConfigStore {
             .save_token_for_service(SERVICE_ID, token)?;
         Ok(())
     }
+
+    /// Removes stored tokens for `chat` from the OS keyring and `<config_dir>/kerm/.env`.
+    pub(crate) fn clear_token(&self) -> Result<ClearTokenReport> {
+        let auth = self.load_config().auth;
+        let report = SecretStore::new(self.paths.clone(), auth.backend)
+            .clear_token_for_service(SERVICE_ID)?;
+        Ok(report)
+    }
+
+    /// Formats a user-facing description of where tokens are saved for `backend`.
+    #[must_use]
+    pub(crate) fn token_storage_display(&self, backend: AuthBackend) -> String {
+        let env_path = self.env_path().display().to_string();
+        match backend {
+            AuthBackend::Env => env_path,
+            AuthBackend::Keyring => t!("onboarding.storage_keyring").into_owned(),
+            AuthBackend::Auto => {
+                let compact_path = shorten_path_display(&env_path, usize::MAX);
+                t!("onboarding.storage_auto", path = compact_path.as_str()).into_owned()
+            }
+        }
+    }
+}
+
+/// Formats a localized user-facing confirmation for a [`ClearTokenReport`].
+#[must_use]
+pub(crate) fn format_logout_message(report: ClearTokenReport) -> String {
+    match (report.cleared_any(), report.process_env_still_set) {
+        (true, false) => t!("cmd.logout_cleared").into_owned(),
+        (true, true) => t!("cmd.logout_cleared_env_set").into_owned(),
+        (false, false) => t!("cmd.logout_none").into_owned(),
+        (false, true) => t!("cmd.logout_none_env_set").into_owned(),
+    }
 }
 
 impl UiConfigStore for ConfigStore {
@@ -455,5 +489,53 @@ mod tests {
         );
         std::fs::remove_dir_all(dir)?;
         Ok(())
+    }
+
+    #[test]
+    fn token_storage_display_reflects_auth_backend() {
+        let _locale = crate::i18n::TestLocaleGuard::set("en");
+        let store = ConfigStore::in_test_directory(std::path::PathBuf::from("/tmp/kerm-cfg"));
+
+        let env_label = store.token_storage_display(AuthBackend::Env);
+        assert_eq!(env_label, store.env_path().display().to_string());
+        assert!(!env_label.contains("OS keyring"));
+
+        let auto_label = store.token_storage_display(AuthBackend::Auto);
+        assert!(auto_label.starts_with("OS keyring (fallback:"));
+        assert!(auto_label.contains(".env"));
+
+        let keyring_label = store.token_storage_display(AuthBackend::Keyring);
+        assert_eq!(keyring_label, "OS keyring");
+    }
+
+    #[test]
+    fn format_logout_message_covers_all_report_states() {
+        let _locale = crate::i18n::TestLocaleGuard::set("en");
+        let cleared = super::format_logout_message(kerm_core::ClearTokenReport {
+            cleared_keyring: true,
+            cleared_env_file: false,
+            process_env_still_set: false,
+        });
+        assert!(cleared.contains("stored token removed"));
+        assert!(!cleared.contains("KERM_API_TOKEN"));
+
+        let cleared_with_env = super::format_logout_message(kerm_core::ClearTokenReport {
+            cleared_keyring: false,
+            cleared_env_file: true,
+            process_env_still_set: true,
+        });
+        assert!(cleared_with_env.contains("stored token removed"));
+        assert!(cleared_with_env.contains("KERM_API_TOKEN"));
+
+        let none = super::format_logout_message(kerm_core::ClearTokenReport::default());
+        assert!(none.contains("no stored token"));
+
+        let none_with_env = super::format_logout_message(kerm_core::ClearTokenReport {
+            cleared_keyring: false,
+            cleared_env_file: false,
+            process_env_still_set: true,
+        });
+        assert!(none_with_env.contains("No stored token"));
+        assert!(none_with_env.contains("KERM_API_TOKEN"));
     }
 }

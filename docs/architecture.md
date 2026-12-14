@@ -60,7 +60,7 @@ mouse = true
 update_check = "daily" # "daily" | "weekly" | "startup" | "off"
 
 [auth]
-backend = "env" # future: "auto" | "keyring" | "env"
+backend = "auto" # "auto" (default) | "keyring" | "env"
 
 [chat]
 workspace = "my-team"
@@ -68,11 +68,12 @@ workspace = "my-team"
 
 Custom user keybinding overrides live in `<config_dir>/kerm/keymap.toml` (3-layer cascade: preset → `[common.*]` → `[<svc>.*]`; see [`docs/keybindings.md`](keybindings.md) and [ADR 0001](adr/0001-keymap-architecture-and-boundaries.md)). Custom user themes live in `<config_dir>/kerm/themes/*.toml` (loaded by `ThemeRegistry` alongside built-in presets; see [`docs/services/chat/ux.md`](services/chat/ux.md#1-design-direction--themes)). Update check cadence timestamps and pending post-update "What's New" release notes are stored in `<data_dir>/update-state.json`.
 
-Token resolution for any service `<svc>` (e.g. `chat`, `meet`) follows strict precedence:
+Token resolution for any service `<svc>` (e.g. `chat`, `meet`) follows strict precedence according to `[auth] backend`:
 1. `KERM_<SVC>_API_TOKEN` environment variable (service-specific override).
 2. `KERM_API_TOKEN` environment variable (shared default; falls back to legacy `IK_API_TOKEN`).
 3. Local `.env` file (service-specific, then shared, then legacy).
-4. User `<config_dir>/kerm/.env` (`0700` dir / `0600` file on Unix, service-specific then shared).
+4. OS keyring (`auto` / `keyring` backends: Windows Credential Manager, macOS Keychain, Linux Secret Service via D-Bus; service-specific key `KERM_<SVC>_API_TOKEN`, then shared `KERM_API_TOKEN` under service `"kerm"`).
+5. User `<config_dir>/kerm/.env` (`0700` dir / `0600` file on Unix; read in `auto` and `env` modes, ignored in strict `keyring` mode). Saving to the OS keyring automatically removes the migrated key from `<config_dir>/kerm/.env` (deleting `.env` if empty while preserving unrelated keys).
 
 ---
 
@@ -128,6 +129,7 @@ To add a new service `<svc>` (e.g. `meet`, `drive`, `mail`):
 | CLI parsing | `clap` (`derive`) | CLI flags and help output. |
 | Internationalization | `rust-i18n` + `sys-locale` | Compile-time TOML translations (`en`, `fr`) in app crates only. |
 | Error handling | `thiserror` (libs) / `color-eyre` (apps) | Typed library errors, clean panic/error reports in binaries. |
+| OS keyring storage | `keyring-core` + native stores | Windows Credential Manager (`windows-native-keyring-store`), macOS Keychain (`apple-native-keyring-store`), and pure-Rust Linux Secret Service (`secret-service` 6.0 over `zbus` 6). |
 | Self-update & archives | `self-replace`, `sha2`, `semver`, `tar`, `lzma-rust2`, `zip` | Pure-Rust SHA-256-verified self-updater (`kerm-core::update`). |
 | Logging | `tracing` + `tracing-appender` | Writes structured logs to file via `kerm-tui::logging`. |
 
