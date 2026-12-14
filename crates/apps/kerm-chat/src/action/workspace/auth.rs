@@ -19,12 +19,12 @@ pub(crate) fn handle_auth_failed(
     state.next_workspace_generation();
     match &mut state.screen {
         Screen::Onboarding(onboarding) => {
-            onboarding.verifying = false;
             onboarding.feedback = Some(OnboardingFeedback::Error(reason));
             Vec::new()
         }
         Screen::Chat => {
-            let onboarding = OnboardingState::new(env_path_display, Some(reason));
+            let onboarding =
+                OnboardingState::with_backend(env_path_display, state.auth_backend, Some(reason));
             transition_to_onboarding(state, onboarding)
         }
     }
@@ -50,9 +50,9 @@ pub(crate) fn handle_logged_out(
     reset_workspace_channel_state(state);
     state.dismiss_overlay();
     let onboarding = if is_error {
-        OnboardingState::new(env_path_display, Some(message))
+        OnboardingState::with_backend(env_path_display, state.auth_backend, Some(message))
     } else {
-        OnboardingState::with_notice(env_path_display, message)
+        OnboardingState::with_notice(env_path_display, state.auth_backend, message)
     };
     transition_to_onboarding(state, onboarding)
 }
@@ -70,11 +70,12 @@ fn transition_to_onboarding(state: &mut AppState, onboarding: OnboardingState) -
 
 #[cfg(test)]
 mod tests {
+    use kerm_core::AuthBackend;
     use kerm_tui::ThemePreset;
     use uuid::Uuid;
 
-    use super::{Effect, SessionEffect, handle_logged_out};
-    use crate::state::{AppState, Screen};
+    use super::{Effect, OnboardingFeedback, SessionEffect, handle_auth_failed, handle_logged_out};
+    use crate::state::{AppState, OnboardingSaveMode, OnboardingState, Screen};
 
     #[test]
     fn handle_logged_out_clears_session_and_sets_info_notice_on_success() {
@@ -87,7 +88,7 @@ mod tests {
             generation,
             "Signed out — stored token removed.".to_owned(),
             false,
-            "OS keyring".to_owned(),
+            "/tmp/.env".to_owned(),
         );
 
         assert!(effects.contains(&Effect::Session(SessionEffect::StopRealtime)));
@@ -98,10 +99,10 @@ mod tests {
         assert!(state.me.is_none());
         assert!(matches!(state.screen, Screen::Onboarding(_)));
         if let Screen::Onboarding(onboarding) = &state.screen {
-            assert_eq!(onboarding.env_path_display, "OS keyring");
+            assert_eq!(onboarding.env_path_display, "/tmp/.env");
             assert_eq!(
                 onboarding.feedback,
-                Some(super::OnboardingFeedback::Info(
+                Some(OnboardingFeedback::Info(
                     "Signed out — stored token removed.".to_owned()
                 ))
             );
@@ -118,16 +119,95 @@ mod tests {
             generation,
             "Unable to clear stored token: locked".to_owned(),
             true,
-            "OS keyring".to_owned(),
+            "/tmp/.env".to_owned(),
         );
 
         if let Screen::Onboarding(onboarding) = &state.screen {
             assert_eq!(
                 onboarding.feedback,
-                Some(super::OnboardingFeedback::Error(
+                Some(OnboardingFeedback::Error(
                     "Unable to clear stored token: locked".to_owned()
                 ))
             );
         }
+    }
+
+    fn empty_snapshot() -> Result<crate::action::WorkspaceSnapshot, serde_json::Error> {
+        Ok(crate::action::WorkspaceSnapshot {
+            servers: Vec::new(),
+            active_server_idx: 0,
+            me: serde_json::from_value(serde_json::json!({
+                "id": Uuid::from_u128(1),
+                "user_id": 1,
+                "username": "alice",
+                "first_name": "Alice",
+                "last_name": "Doe"
+            }))?,
+            channels: Vec::new(),
+            members: Vec::new(),
+            categories: Vec::new(),
+            category_order: Vec::new(),
+            users: Vec::new(),
+            statuses: std::collections::HashMap::new(),
+            unread_threads: Vec::new(),
+            drafts: Vec::new(),
+            flagged_post_ids: std::collections::HashSet::new(),
+            custom_emojis: Vec::new(),
+        })
+    }
+
+    #[test]
+    fn auth_backend_propagates_across_login_and_return_to_onboarding()
+    -> Result<(), serde_json::Error> {
+        // 1. Onboarding(EnvFile) -> Loaded updates auth_backend to Env; LoggedOut still defaults
+        // onboarding to KeyringAuto so users migrating from .env get secure storage by default.
+        let mut state = AppState::onboarding(ThemePreset::Charm, "/tmp/.env".to_owned(), None);
+        let mut env_ob = OnboardingState::new("/tmp/.env".to_owned(), None);
+        env_ob.storage.mode = OnboardingSaveMode::EnvFile;
+        state.screen = Screen::Onboarding(Box::new(env_ob));
+        let generation = state.workspace_generation;
+        let _ = super::super::apply_workspace(&mut state, generation, empty_snapshot()?);
+        assert_eq!(state.auth_backend, AuthBackend::Env);
+        let generation = state.workspace_generation;
+        let _ = handle_logged_out(
+            &mut state,
+            generation,
+            "Signed out".to_owned(),
+            false,
+            "/tmp/.env".to_owned(),
+        );
+        assert!(matches!(
+            &state.screen,
+            Screen::Onboarding(o)
+                if o.storage.mode == OnboardingSaveMode::Keyring
+                    && !o.storage.strict_keyring
+                    && o.target_backend() == Some(AuthBackend::Auto)
+        ));
+
+        // 2. Onboarding(SessionOnly) with prior Keyring -> Loaded -> AuthFailed keeps KeyringStrict.
+        let mut state2 = AppState::onboarding(ThemePreset::Charm, "/tmp/.env".to_owned(), None);
+        state2.auth_backend = AuthBackend::Keyring;
+        let mut ob =
+            OnboardingState::with_backend("/tmp/.env".to_owned(), AuthBackend::Keyring, None);
+        ob.storage.mode = OnboardingSaveMode::SessionOnly;
+        state2.screen = Screen::Onboarding(Box::new(ob));
+        let generation = state2.workspace_generation;
+        let _ = super::super::apply_workspace(&mut state2, generation, empty_snapshot()?);
+        assert_eq!(state2.auth_backend, AuthBackend::Keyring);
+        let generation = state2.workspace_generation;
+        let _ = handle_auth_failed(
+            &mut state2,
+            generation,
+            "HTTP 401".to_owned(),
+            "/tmp/.env".to_owned(),
+        );
+        assert!(matches!(
+            &state2.screen,
+            Screen::Onboarding(o)
+                if o.storage.mode == OnboardingSaveMode::Keyring
+                    && o.storage.strict_keyring
+                    && o.target_backend() == Some(AuthBackend::Keyring)
+        ));
+        Ok(())
     }
 }

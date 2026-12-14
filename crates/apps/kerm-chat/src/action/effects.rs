@@ -7,7 +7,7 @@ use kerm_chat_api::{
     models::user::{CustomStatus, PresenceState},
 };
 use kerm_chat_rt::WorkspaceSubscription;
-use kerm_core::{ReleaseInfo, UpdateCheckFrequency};
+use kerm_core::{AuthBackend, ReleaseInfo, UpdateCheckFrequency};
 use kerm_tui::{KeymapPreset, Theme};
 use uuid::Uuid;
 
@@ -35,7 +35,7 @@ pub(crate) enum Effect {
 pub(crate) enum SessionEffect {
     ConnectWithToken {
         token: BearerToken,
-        save_token: bool,
+        save_backend: Option<AuthBackend>,
         generation: u64,
     },
     StartRealtime {

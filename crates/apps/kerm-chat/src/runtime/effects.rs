@@ -101,9 +101,9 @@ fn dispatch_session_effect(
     match effect {
         SessionEffect::ConnectWithToken {
             token,
-            save_token,
+            save_backend,
             generation,
-        } => handle_connect_effect(ctx, token, save_token, generation),
+        } => handle_connect_effect(ctx, token, save_backend, generation),
         SessionEffect::StartRealtime {
             generation,
             subscription,

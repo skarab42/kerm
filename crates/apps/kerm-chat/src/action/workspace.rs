@@ -161,6 +161,11 @@ pub(super) fn apply_workspace(
 }
 
 fn populate_workspace_snapshot(state: &mut AppState, snapshot: WorkspaceSnapshot) {
+    if let Screen::Onboarding(onboarding) = &state.screen
+        && let Some(backend) = onboarding.target_backend()
+    {
+        state.auth_backend = backend;
+    }
     state.screen = Screen::Chat;
     state.focus = FocusPane::Composer;
     state.servers = snapshot.servers;

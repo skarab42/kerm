@@ -14,7 +14,7 @@ use rust_i18n::t;
 
 use crate::{
     format::sanitize_terminal_text,
-    state::{OnboardingFeedback, OnboardingState},
+    state::{OnboardingFeedback, OnboardingFocus, OnboardingSaveMode, OnboardingState},
     ui::build_help_bar_line,
 };
 
@@ -30,19 +30,19 @@ pub(crate) fn render(
         .constraints([Constraint::Min(14), Constraint::Length(1)])
         .split(area);
 
-    let has_feedback = onboarding.verifying || onboarding.feedback.is_some();
-    let stage_height = if has_feedback { 15 } else { 12 };
+    let has_feedback = onboarding.feedback.is_some();
+    let stage_height = if has_feedback { 17 } else { 14 };
     let stage_area = kerm_tui::centered_rect(vertical[0], 82, stage_height);
     render_card(frame, stage_area, onboarding, theme);
 
     let connect = t!("onboarding.help_connect");
-    let remember = t!("onboarding.help_remember");
+    let focus = t!("onboarding.help_focus");
     let clear = t!("onboarding.help_clear");
     let quit = t!("onboarding.help_quit");
     let help = build_help_bar_line(
         &[
             ("↵", &connect),
-            ("Tab", &remember),
+            ("Tab", &focus),
             ("Ctrl+U", &clear),
             ("Ctrl+C", &quit),
         ],
@@ -53,7 +53,7 @@ pub(crate) fn render(
 
 fn render_card(frame: &mut Frame<'_>, area: Rect, onboarding: &OnboardingState, theme: &Theme) {
     let form_area = split_brand_card(frame, area, BrandIcon::Chat, theme);
-    let has_feedback = onboarding.verifying || onboarding.feedback.is_some();
+    let has_feedback = onboarding.feedback.is_some();
 
     let chunks = Layout::default()
         .direction(Direction::Vertical)
@@ -64,7 +64,7 @@ fn render_card(frame: &mut Frame<'_>, area: Rect, onboarding: &OnboardingState, 
             Constraint::Length(1),                       // breathing space
             Constraint::Length(3),                       // masked token input box
             Constraint::Length(1),                       // breathing space
-            Constraint::Length(2),                       // save checkbox + path
+            Constraint::Length(4),                       // storage radio group (header + 3 modes)
             Constraint::Length(u16::from(has_feedback)), // breathing space before feedback
             Constraint::Min(if has_feedback { 2 } else { 0 }), // verifying / error feedback
         ])
@@ -75,7 +75,7 @@ fn render_card(frame: &mut Frame<'_>, area: Rect, onboarding: &OnboardingState, 
     render_brand_card_header(frame, chunks[0], &brand, &title, theme);
     render_intro(frame, chunks[2], theme);
     render_token_input(frame, chunks[4], onboarding, theme);
-    render_save_toggle(frame, chunks[6], onboarding, theme);
+    render_storage_radio_group(frame, chunks[6], onboarding, theme);
     if has_feedback {
         render_feedback(frame, chunks[8], onboarding, theme);
     }
@@ -109,55 +109,132 @@ fn render_token_input(
         label: &label,
         value: &onboarding.token_input,
         placeholder: &placeholder,
-        focused: !onboarding.verifying,
+        focused: !onboarding.is_verifying() && onboarding.focus == OnboardingFocus::TokenInput,
         masked: true,
     };
     kerm_tui::render_input_box(frame, area, &props, theme);
 }
 
-fn render_save_toggle(
+fn radio_option_line(
+    selected: bool,
+    focused: bool,
+    label: &str,
+    hint: &str,
+    theme: &Theme,
+) -> Line<'static> {
+    let (bullet, bullet_style, label_style) = if selected && focused {
+        (
+            "  (•) ",
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD),
+            Style::default().fg(theme.text).add_modifier(Modifier::BOLD),
+        )
+    } else if selected {
+        (
+            "  (•) ",
+            Style::default().fg(theme.accent),
+            Style::default().fg(theme.text),
+        )
+    } else {
+        (
+            "  ( ) ",
+            Style::default().fg(theme.text_muted),
+            Style::default().fg(theme.text_muted),
+        )
+    };
+    let mut spans = vec![
+        Span::styled(bullet, bullet_style),
+        Span::styled(label.to_owned(), label_style),
+    ];
+    if !hint.is_empty() {
+        spans.push(Span::styled(
+            format!(" {hint}"),
+            Style::default().fg(theme.text_muted),
+        ));
+    }
+    Line::from(spans)
+}
+
+fn keyring_option_line(
+    onboarding: &OnboardingState,
+    focused: bool,
+    theme: &Theme,
+) -> Line<'static> {
+    let is_keyring = onboarding.storage.mode == OnboardingSaveMode::Keyring;
+    let (label, hint) = if onboarding.storage.strict_keyring {
+        (
+            t!("onboarding.save_mode_keyring_strict"),
+            t!("onboarding.save_mode_keyring_strict_hint"),
+        )
+    } else {
+        (
+            t!("onboarding.save_mode_keyring_auto"),
+            t!("onboarding.save_mode_keyring_auto_hint"),
+        )
+    };
+    radio_option_line(is_keyring, focused, label.as_ref(), hint.as_ref(), theme)
+}
+
+fn render_storage_radio_group(
     frame: &mut Frame<'_>,
     area: Rect,
     onboarding: &OnboardingState,
     theme: &Theme,
 ) {
-    let checkbox = if onboarding.save_token { "[x]" } else { "[ ]" };
-    let max_path_width = usize::from(area.width.saturating_sub(4));
-    let short_path = shorten_path_display(&onboarding.env_path_display, max_path_width);
+    let focused = !onboarding.is_verifying() && onboarding.focus == OnboardingFocus::StorageMode;
+    let mode = onboarding.storage.mode;
+    let env_label = t!("onboarding.save_mode_env");
+    let env_prefix_width = Span::raw(format!("  ( ) {env_label} ()")).width();
+    let short_env = shorten_path_display(
+        &onboarding.env_path_display,
+        usize::from(area.width).saturating_sub(env_prefix_width),
+    );
+    let env_hint = format!("({short_env})");
+    let (header_style, hint_key) = if focused {
+        (
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD),
+            "  [↑/↓]",
+        )
+    } else {
+        (Style::default().fg(theme.text_muted), "  [Tab]")
+    };
 
     let lines = vec![
         Line::from(vec![
-            Span::styled(
-                format!("{checkbox} "),
-                Style::default()
-                    .fg(theme.accent)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(
-                t!("onboarding.save_checkbox").into_owned(),
-                Style::default().fg(theme.text),
-            ),
-            Span::styled("  [Tab]", Style::default().fg(theme.text_muted)),
+            Span::styled(t!("onboarding.storage_heading").into_owned(), header_style),
+            Span::styled(hint_key, Style::default().fg(theme.text_muted)),
         ]),
-        Line::from(Span::styled(
-            format!("    {short_path}"),
-            Style::default().fg(theme.text_muted),
-        )),
+        keyring_option_line(onboarding, focused, theme),
+        radio_option_line(
+            mode == OnboardingSaveMode::EnvFile,
+            focused,
+            env_label.as_ref(),
+            &env_hint,
+            theme,
+        ),
+        radio_option_line(
+            mode == OnboardingSaveMode::SessionOnly,
+            focused,
+            t!("onboarding.save_mode_session").as_ref(),
+            t!("onboarding.save_mode_session_hint").as_ref(),
+            theme,
+        ),
     ];
     frame.render_widget(Paragraph::new(lines), area);
 }
 
 fn render_feedback(frame: &mut Frame<'_>, area: Rect, onboarding: &OnboardingState, theme: &Theme) {
-    if onboarding.verifying {
-        let line = Line::from(Span::styled(
-            t!("onboarding.verifying").into_owned(),
-            Style::default().fg(theme.accent_secondary),
-        ));
-        frame.render_widget(Paragraph::new(line).wrap(Wrap { trim: false }), area);
-        return;
-    }
-
     match &onboarding.feedback {
+        Some(OnboardingFeedback::Verifying) => {
+            let line = Line::from(Span::styled(
+                t!("onboarding.verifying").into_owned(),
+                Style::default().fg(theme.accent_secondary),
+            ));
+            frame.render_widget(Paragraph::new(line).wrap(Wrap { trim: false }), area);
+        }
         Some(OnboardingFeedback::Error(err)) => {
             let safe = sanitize_terminal_text(err);
             let line = Line::from(Span::styled(
@@ -188,28 +265,32 @@ mod tests {
     use super::render;
     use crate::{i18n::TestLocaleGuard, state::OnboardingState};
 
-    #[test]
-    fn renders_onboarding_card_without_clipping_long_paths_or_errors()
-    -> Result<(), std::convert::Infallible> {
-        let _locale = TestLocaleGuard::set("fr");
-        let backend = TestBackend::new(80, 24);
-        let mut terminal = Terminal::new(backend)?;
-        let theme = Theme::from_preset(ThemePreset::Charm);
-        let state = OnboardingState::new(
-            r"C:\Users\skara\AppData\Roaming\kerm\config\.env".to_owned(),
-            Some("Token refusé (HTTP 401) : token invalide ou révoqué.".to_owned()),
-        );
-
-        terminal.draw(|frame| render(frame, frame.area(), &state, &theme))?;
-
-        let rendered: String = (0..24)
+    fn render_onboarding_text(
+        state: &OnboardingState,
+        theme: &Theme,
+    ) -> Result<String, std::convert::Infallible> {
+        let mut terminal = Terminal::new(TestBackend::new(80, 24))?;
+        terminal.draw(|frame| render(frame, frame.area(), state, theme))?;
+        Ok((0..24)
             .map(|y| {
                 (0..80)
                     .map(|x| terminal.backend().buffer()[(x, y)].symbol())
                     .collect::<String>()
             })
             .collect::<Vec<_>>()
-            .join("\n");
+            .join("\n"))
+    }
+
+    #[test]
+    fn renders_onboarding_card_without_clipping_long_paths_or_errors()
+    -> Result<(), std::convert::Infallible> {
+        let _locale = TestLocaleGuard::set("fr");
+        let theme = Theme::from_preset(ThemePreset::Charm);
+        let state = OnboardingState::new(
+            r"C:\Users\skara\AppData\Roaming\kerm\config\.env".to_owned(),
+            Some("Token refusé (HTTP 401) : token invalide ou révoqué.".to_owned()),
+        );
+        let rendered = render_onboarding_text(&state, &theme)?;
 
         assert!(rendered.contains("Connexion à ton espace kChat"));
         assert!(rendered.contains("KRM-01"));
@@ -229,7 +310,8 @@ mod tests {
         let mut terminal = Terminal::new(backend)?;
         let theme = Theme::from_preset(ThemePreset::Charm);
         let state = OnboardingState::with_notice(
-            "OS keyring".to_owned(),
+            r"C:\Users\skara\AppData\Roaming\kerm\config\.env".to_owned(),
+            kerm_core::AuthBackend::Keyring,
             "Signed out — stored token removed.".to_owned(),
         );
 
@@ -254,6 +336,110 @@ mod tests {
         assert_eq!(cell.fg, theme.accent_secondary);
         assert_ne!(cell.fg, theme.error);
         assert!(!cell.modifier.contains(ratatui::style::Modifier::BOLD));
+        Ok(())
+    }
+
+    #[test]
+    fn renders_all_onboarding_storage_modes_clearly_at_80x24()
+    -> Result<(), std::convert::Infallible> {
+        let _locale = TestLocaleGuard::set("en");
+        let theme = Theme::from_preset(ThemePreset::Charm);
+        let env_path = "/home/alice/.config/kerm/.env";
+
+        let cases = [
+            (
+                super::OnboardingSaveMode::Keyring,
+                false,
+                "(•) OS keyring (recommended)",
+            ),
+            (
+                super::OnboardingSaveMode::Keyring,
+                true,
+                "(•) OS keyring (strict)",
+            ),
+            (super::OnboardingSaveMode::EnvFile, false, "(•) .env file ("),
+            (
+                super::OnboardingSaveMode::EnvFile,
+                true,
+                "( ) OS keyring (strict)",
+            ),
+            (
+                super::OnboardingSaveMode::SessionOnly,
+                false,
+                "(•) Do not save (this session only)",
+            ),
+        ];
+
+        for (mode, strict, expected) in cases {
+            let mut state = OnboardingState::new(env_path.to_owned(), None);
+            state.storage.mode = mode;
+            state.storage.strict_keyring = strict;
+            let rendered = render_onboarding_text(&state, &theme)?;
+            assert!(rendered.contains("Token storage"));
+            assert!(rendered.contains("OS keyring"));
+            assert!(rendered.contains(".env file ("));
+            assert!(!rendered.contains(".env file  ("));
+            assert!(rendered.contains("Do not save"));
+            assert!(!rendered.contains("Fallback:"));
+            assert!(
+                rendered.contains(expected),
+                "mode {mode:?} (strict={strict}) missing {expected}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn renders_long_env_path_in_radio_group_with_single_ellipsis_at_80x24()
+    -> Result<(), std::convert::Infallible> {
+        let _locale = TestLocaleGuard::set("en");
+        let theme = Theme::from_preset(ThemePreset::Charm);
+        let long_path = "/Users/example-developer/Library/Application Support/very/deep/nested/kerm/config/.env";
+        let state = OnboardingState::new(long_path.to_owned(), None);
+        let rendered = render_onboarding_text(&state, &theme)?;
+        let env_row = rendered.lines().find(|line| line.contains(".env file"));
+        assert!(env_row.is_some(), "expected .env file row");
+        if let Some(row) = env_row {
+            assert!(row.contains(".env)"), "expected .env) suffix in {row:?}");
+            assert!(
+                row.matches('…').count() <= 1,
+                "expected at most one ellipsis in {row:?}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn renders_distinct_focus_between_token_input_and_storage_radio_group()
+    -> Result<(), std::convert::Infallible> {
+        let _locale = TestLocaleGuard::set("en");
+        let theme = Theme::from_preset(ThemePreset::Charm);
+        let mut state = OnboardingState::new("/home/alice/.config/kerm/.env".to_owned(), None);
+
+        // TokenInput focused: header shows [Tab] in muted style.
+        let unfocused_text = render_onboarding_text(&state, &theme)?;
+        assert!(unfocused_text.contains("Token storage  [Tab]"));
+
+        // StorageMode focused: header shows [↑/↓] in bold accent (without redundant · Tab).
+        state.focus = super::OnboardingFocus::StorageMode;
+        let mut terminal = Terminal::new(TestBackend::new(80, 24))?;
+        terminal.draw(|frame| render(frame, frame.area(), &state, &theme))?;
+        let buffer = terminal.backend().buffer();
+        let mut header_pos = None;
+        for y in 0..24 {
+            let row: String = (0..80).map(|x| buffer[(x, y)].symbol()).collect();
+            assert!(!row.contains("[↑/↓ · Tab]"));
+            if let Some(idx) = row.find("Token storage  [↑/↓]") {
+                header_pos = Some((u16::try_from(idx).unwrap_or(0), y));
+                break;
+            }
+        }
+        assert!(header_pos.is_some(), "expected focused storage header");
+        if let Some((x, y)) = header_pos {
+            let cell = &buffer[(x, y)];
+            assert_eq!(cell.fg, theme.accent);
+            assert!(cell.modifier.contains(ratatui::style::Modifier::BOLD));
+        }
         Ok(())
     }
 }

@@ -138,7 +138,7 @@ fn init_runtime_session(
     theme_registry: ThemeRegistry,
     initial_token: Option<&str>,
 ) -> (AppState, RuntimeContext, mpsc::Receiver<Action>) {
-    let env_display = store.token_storage_display(user_config.auth.backend);
+    let env_display = store.env_path().display().to_string();
     let (tx, rx) = mpsc::channel::<Action>(ACTION_CHANNEL_CAPACITY);
     let (mut state, api) = build_initial_state(
         &env_display,
@@ -146,6 +146,11 @@ fn init_runtime_session(
         user_config.workspace.clone(),
         &tx,
     );
+    state.auth_backend = user_config.auth.backend;
+    if let crate::state::Screen::Onboarding(onboarding) = &mut state.screen {
+        onboarding.storage =
+            crate::state::OnboardingStorage::from_backend(user_config.auth.backend);
+    }
     state.theme_registry = theme_registry;
     state.apply_theme_name(&user_config.ui.theme);
     state.mouse_capture = MouseCapture::from_bool(user_config.ui.mouse_capture);

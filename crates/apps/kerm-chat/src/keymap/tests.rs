@@ -491,21 +491,21 @@ fn common_global_multi_key_chord_dispatches_once_in_onboarding() {
     onboarding.reload_keymap(KeymapFile::parse_toml(
         "[common.global]\nfocus_next = [\"g n\", \"g g\"]\n",
     ));
-    let initial_save = match &onboarding.screen {
-        crate::state::Screen::Onboarding(o) => o.save_token,
+    let initial_focus = match &onboarding.screen {
+        crate::state::Screen::Onboarding(o) => o.focus,
         crate::state::Screen::Chat => unreachable!("expected onboarding screen"),
     };
     let _ = reduce(&mut onboarding, Action::Key(key(KeyCode::Char('g'))));
     assert_eq!(onboarding.keymap.pending_prefix().as_deref(), Some("g"));
     assert!(matches!(
         &onboarding.screen,
-        crate::state::Screen::Onboarding(o) if o.save_token == initial_save && o.token_input.is_empty()
+        crate::state::Screen::Onboarding(o) if o.focus == initial_focus && o.token_input.is_empty()
     ));
     let _ = reduce(&mut onboarding, Action::Key(key(KeyCode::Char('g'))));
     assert_eq!(onboarding.keymap.pending_prefix(), None);
     assert!(matches!(
         &onboarding.screen,
-        crate::state::Screen::Onboarding(o) if o.save_token != initial_save && o.token_input.is_empty()
+        crate::state::Screen::Onboarding(o) if o.focus != initial_focus && o.token_input.is_empty()
     ));
 }
 
