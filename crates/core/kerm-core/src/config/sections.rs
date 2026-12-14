@@ -9,9 +9,9 @@ use super::UpdateCheckFrequency;
 #[serde(rename_all = "lowercase")]
 pub enum AuthBackend {
     /// Persist tokens in `<config_dir>/kerm/.env` (`0600` on Unix).
-    #[default]
     Env,
     /// Prefer the OS keyring when available, falling back to `.env`.
+    #[default]
     Auto,
     /// Require the OS keyring (fails explicitly if unavailable).
     Keyring,

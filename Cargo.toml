@@ -92,6 +92,7 @@ tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 # TUI & CLI
+apple-native-keyring-store = { version = "1.0", features = ["keychain"] }
 arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
 base64 = "0.23"
 clap = { version = "4", features = ["derive"] }
@@ -102,13 +103,16 @@ emojis = "0.9"
 gif = "0.14"
 jiff = { version = "0.2", features = ["tzdb-bundle-always"] }
 keybinds = { version = "0.2", features = ["crossterm", "serde"] }
+keyring-core = "1.1"
 notify-rust = "4"
 nucleo-matcher = "0.3.1"
 ratatui = { version = "0.30", features = ["unstable-rendered-line-info"] }
 ratatui-textarea = "0.9"
+secret-service = { version = "6", default-features = false, features = ["rt-tokio", "crypto-rust"] }
 toml = "0.8"
 tui-markdown = { version = "0.3", default-features = false }
 unicode-segmentation = "1.13"
+windows-native-keyring-store = { version = "1.1", default-features = false }
 zune-jpeg = "0.5"
 zune-png = "0.5"
 

@@ -1,9 +1,36 @@
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
+
+use keyring_core::CredentialStore;
 
 use super::{
-    ENV_TOKEN_GLOBAL, ENV_TOKEN_LEGACY, SecretStore, TokenScope, lookup_dotenv_with_warn,
-    lookup_precedence, read_dotenv_map, service_token_env_var, write_dotenv_map,
+    ClearTokenReport, ENV_TOKEN_GLOBAL, ENV_TOKEN_LEGACY, SecretStore, TokenScope,
+    dotenv::{lookup_dotenv_with_warn, lookup_precedence, read_dotenv_map, write_dotenv_map},
+    keyring::{KEYRING_SERVICE, get_password},
+    service_token_env_var,
 };
+use crate::{AuthBackend, BearerToken, CoreError, KermPaths};
+
+fn mock_keyring() -> Result<Arc<CredentialStore>, CoreError> {
+    let store: Arc<CredentialStore> =
+        keyring_core::mock::Store::new().map_err(|err| CoreError::SecretBackendUnavailable {
+            backend: "keyring",
+            reason: err.to_string(),
+        })?;
+    Ok(store)
+}
+
+fn temp_test_dir(tag: &str) -> std::io::Result<std::path::PathBuf> {
+    let dir = std::env::temp_dir().join(format!("kerm-secrets-{tag}-{}", std::process::id()));
+    if dir.exists() {
+        std::fs::remove_dir_all(&dir)?;
+    }
+    Ok(dir)
+}
+
+#[test]
+fn auth_backend_defaults_to_auto() {
+    assert_eq!(AuthBackend::default(), AuthBackend::Auto);
+}
 
 #[test]
 fn service_env_var_uppercases_service_name() {
@@ -55,36 +82,26 @@ fn token_scope_maps_to_expected_env_key() {
     );
 }
 
-fn temp_test_dir(tag: &str) -> std::io::Result<std::path::PathBuf> {
-    let dir = std::env::temp_dir().join(format!("kerm-secrets-{tag}-{}", std::process::id()));
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir)?;
-    }
-    Ok(dir)
-}
-
 #[test]
-fn save_token_refuses_when_persistence_disallowed_or_keyring_forced() -> Result<(), crate::CoreError>
+fn save_token_refuses_when_persistence_disallowed_or_keyring_unavailable() -> Result<(), CoreError>
 {
-    let token = crate::BearerToken::parse("valid-token")?;
+    let token = BearerToken::parse("valid-token")?;
     let dir = temp_test_dir("refuse")?;
 
-    let disallowed = SecretStore::new(
-        crate::KermPaths::from_dir(dir.clone(), false),
-        crate::AuthBackend::Env,
-    );
+    let disallowed = SecretStore::new(KermPaths::from_dir(dir.clone(), false), AuthBackend::Env);
     assert!(matches!(
         disallowed.save_token(&TokenScope::Shared, &token),
-        Err(crate::CoreError::SecretPersistenceRefused)
+        Err(CoreError::SecretPersistenceRefused)
     ));
 
-    let keyring = SecretStore::new(
-        crate::KermPaths::from_dir(dir.clone(), true),
-        crate::AuthBackend::Keyring,
+    let keyring = SecretStore::with_unavailable_keyring(
+        KermPaths::from_dir(dir.clone(), true),
+        AuthBackend::Keyring,
+        "no desktop keyring daemon",
     );
     assert!(matches!(
         keyring.save_token(&TokenScope::Shared, &token),
-        Err(crate::CoreError::SecretBackendUnavailable {
+        Err(CoreError::SecretBackendUnavailable {
             backend: "keyring",
             ..
         })
@@ -97,20 +114,18 @@ fn save_token_refuses_when_persistence_disallowed_or_keyring_forced() -> Result<
 }
 
 #[test]
-fn save_token_preserves_sibling_keys_and_updates_shadowing_service_key()
--> Result<(), crate::CoreError> {
+fn save_token_preserves_sibling_keys_and_updates_shadowing_service_key() -> Result<(), CoreError> {
     let dir = temp_test_dir("shadow")?;
-    let paths = crate::KermPaths::from_dir(dir.clone(), true);
-    let store = SecretStore::new(paths.clone(), crate::AuthBackend::Env);
+    let paths = KermPaths::from_dir(dir.clone(), true);
+    let store = SecretStore::new(paths.clone(), AuthBackend::Env);
 
-    let meet_tok = crate::BearerToken::parse("meet-secret")?;
-    let stale_chat_tok = crate::BearerToken::parse("stale-chat-secret")?;
-    let fresh_chat_tok = crate::BearerToken::parse("fresh-chat-secret")?;
+    let meet_tok = BearerToken::parse("meet-secret")?;
+    let stale_chat_tok = BearerToken::parse("stale-chat-secret")?;
+    let fresh_chat_tok = BearerToken::parse("fresh-chat-secret")?;
 
     store.save_token(&TokenScope::Service("meet".to_owned()), &meet_tok)?;
     store.save_token(&TokenScope::Service("chat".to_owned()), &stale_chat_tok)?;
 
-    // Onboarding save for `chat` must replace stale `KERM_CHAT_API_TOKEN` so it is not shadowed.
     store.save_token_for_service("chat", &fresh_chat_tok)?;
 
     let map = read_dotenv_map(&paths.env_path())?;
@@ -129,12 +144,12 @@ fn save_token_preserves_sibling_keys_and_updates_shadowing_service_key()
 
 #[test]
 fn save_token_for_service_uses_shared_scope_when_no_service_override_exists()
--> Result<(), crate::CoreError> {
+-> Result<(), CoreError> {
     let dir = temp_test_dir("shared")?;
-    let paths = crate::KermPaths::from_dir(dir.clone(), true);
-    let store = SecretStore::new(paths.clone(), crate::AuthBackend::Env);
+    let paths = KermPaths::from_dir(dir.clone(), true);
+    let store = SecretStore::new(paths.clone(), AuthBackend::Env);
 
-    let tok = crate::BearerToken::parse("shared-secret")?;
+    let tok = BearerToken::parse("shared-secret")?;
     store.save_token_for_service("chat", &tok)?;
 
     let map = read_dotenv_map(&paths.env_path())?;
@@ -150,17 +165,17 @@ fn save_token_for_service_uses_shared_scope_when_no_service_override_exists()
 
 #[test]
 fn save_token_refuses_to_clobber_malformed_dotenv_and_redacts_secret_content()
--> Result<(), crate::CoreError> {
+-> Result<(), CoreError> {
     let dir = temp_test_dir("malformed")?;
     std::fs::create_dir_all(&dir)?;
-    let paths = crate::KermPaths::from_dir(dir.clone(), true);
+    let paths = KermPaths::from_dir(dir.clone(), true);
     let original = "KERM_MEET_API_TOKEN=super-secret-value\nINVALID LINE WITHOUT EQUALS\n";
     std::fs::write(paths.env_path(), original)?;
 
-    let store = SecretStore::new(paths.clone(), crate::AuthBackend::Env);
-    let tok = crate::BearerToken::parse("new-chat-token")?;
+    let store = SecretStore::new(paths.clone(), AuthBackend::Env);
+    let tok = BearerToken::parse("new-chat-token")?;
     let err = store.save_token(&TokenScope::Shared, &tok);
-    assert!(matches!(err, Err(crate::CoreError::DotenvParse { .. })));
+    assert!(matches!(err, Err(CoreError::DotenvParse { .. })));
     if let Err(ref e) = err {
         assert!(!e.to_string().contains("super-secret-value"));
         assert!(!e.to_string().contains("INVALID LINE"));
@@ -173,31 +188,32 @@ fn save_token_refuses_to_clobber_malformed_dotenv_and_redacts_secret_content()
 
 #[test]
 fn save_token_for_service_validates_backend_and_persistence_before_reading_malformed_dotenv()
--> Result<(), crate::CoreError> {
+-> Result<(), CoreError> {
     let dir = temp_test_dir("service-refuse-malformed")?;
     std::fs::create_dir_all(&dir)?;
-    let paths_allowed = crate::KermPaths::from_dir(dir.clone(), true);
+    let paths_allowed = KermPaths::from_dir(dir.clone(), true);
     let original = "INVALID LINE WITHOUT EQUALS\n";
     std::fs::write(paths_allowed.env_path(), original)?;
 
-    let token = crate::BearerToken::parse("valid-token")?;
+    let token = BearerToken::parse("valid-token")?;
 
-    let keyring = SecretStore::new(paths_allowed.clone(), crate::AuthBackend::Keyring);
+    let keyring = SecretStore::with_unavailable_keyring(
+        paths_allowed.clone(),
+        AuthBackend::Keyring,
+        "keyring daemon unavailable",
+    );
     assert!(matches!(
         keyring.save_token_for_service("chat", &token),
-        Err(crate::CoreError::SecretBackendUnavailable {
+        Err(CoreError::SecretBackendUnavailable {
             backend: "keyring",
             ..
         })
     ));
 
-    let disallowed = SecretStore::new(
-        crate::KermPaths::from_dir(dir.clone(), false),
-        crate::AuthBackend::Env,
-    );
+    let disallowed = SecretStore::new(KermPaths::from_dir(dir.clone(), false), AuthBackend::Env);
     assert!(matches!(
         disallowed.save_token_for_service("chat", &token),
-        Err(crate::CoreError::SecretPersistenceRefused)
+        Err(CoreError::SecretPersistenceRefused)
     ));
 
     assert_eq!(std::fs::read_to_string(paths_allowed.env_path())?, original);
@@ -207,14 +223,14 @@ fn save_token_for_service_validates_backend_and_persistence_before_reading_malfo
 }
 
 #[test]
-fn save_token_preserves_quoted_value_with_spaces_for_reopen() -> Result<(), crate::CoreError> {
+fn save_token_preserves_quoted_value_with_spaces_for_reopen() -> Result<(), CoreError> {
     let dir = temp_test_dir("quoted-spaces")?;
     std::fs::create_dir_all(&dir)?;
-    let paths = crate::KermPaths::from_dir(dir.clone(), true);
+    let paths = KermPaths::from_dir(dir.clone(), true);
     std::fs::write(paths.env_path(), "APP_LABEL=\"hello world\"\n")?;
 
-    let store = SecretStore::new(paths.clone(), crate::AuthBackend::Env);
-    let token = crate::BearerToken::parse("synthetic-token-value")?;
+    let store = SecretStore::new(paths.clone(), AuthBackend::Env);
+    let token = BearerToken::parse("synthetic-token-value")?;
     store.save_token(&TokenScope::Service("dotenv_test".to_owned()), &token)?;
 
     let map = read_dotenv_map(&paths.env_path())?;
@@ -222,23 +238,20 @@ fn save_token_preserves_quoted_value_with_spaces_for_reopen() -> Result<(), crat
         map.get("APP_LABEL").map(String::as_str),
         Some("hello world")
     );
-    assert!(
-        map.get("KERM_DOTENV_TEST_API_TOKEN").map(String::as_str) == Some("synthetic-token-value"),
-        "saved token entry did not round-trip in dotenv map"
+    assert_eq!(
+        map.get("KERM_DOTENV_TEST_API_TOKEN").map(String::as_str),
+        Some("synthetic-token-value")
     );
     let resolved = lookup_dotenv_with_warn(&paths.env_path(), "KERM_DOTENV_TEST_API_TOKEN");
-    assert!(
-        resolved.as_deref() == Some("synthetic-token-value"),
-        "saved token did not round-trip via dotenv resolver"
-    );
+    assert_eq!(resolved.as_deref(), Some("synthetic-token-value"));
 
     std::fs::remove_dir_all(dir)?;
     Ok(())
 }
 
 #[test]
-fn write_and_read_dotenv_roundtrips_special_characters_without_corruption()
--> Result<(), crate::CoreError> {
+fn write_and_read_dotenv_roundtrips_special_characters_without_corruption() -> Result<(), CoreError>
+{
     let dir = temp_test_dir("special-chars")?;
     std::fs::create_dir_all(&dir)?;
     let env_path = dir.join(".env");
@@ -270,7 +283,6 @@ fn write_and_read_dotenv_roundtrips_special_characters_without_corruption()
 
     write_dotenv_map(&env_path, &entries)?;
 
-    // Simple tokens must remain unquoted in the serialized .env file.
     let raw = std::fs::read_to_string(&env_path)?;
     assert!(raw.contains("H_SIMPLE_TOKEN=tok_abc-123.xyz/456+789=\n"));
     assert!(!raw.contains("H_SIMPLE_TOKEN=\""));
@@ -279,5 +291,267 @@ fn write_and_read_dotenv_roundtrips_special_characters_without_corruption()
     assert_eq!(reread, entries);
 
     std::fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[test]
+fn auto_save_uses_keyring_and_cleans_up_dotenv_file() -> Result<(), CoreError> {
+    let dir = temp_test_dir("auto-cleanup")?;
+    std::fs::create_dir_all(&dir)?;
+    let paths = KermPaths::from_dir(dir.clone(), true);
+    let keyring = mock_keyring()?;
+
+    // Case 1: `.env` only has KERM_API_TOKEN -> file is deleted after keyring save.
+    std::fs::write(paths.env_path(), "KERM_API_TOKEN=old-dotenv-token\n")?;
+    let store =
+        SecretStore::with_keyring_store(paths.clone(), AuthBackend::Auto, Arc::clone(&keyring));
+    let new_tok = BearerToken::parse("fresh-keyring-token")?;
+    store.save_token(&TokenScope::Shared, &new_tok)?;
+
+    assert_eq!(
+        get_password(keyring.as_ref(), ENV_TOKEN_GLOBAL)?.as_deref(),
+        Some("fresh-keyring-token")
+    );
+    assert!(!paths.env_path().exists());
+
+    // Case 2: `.env` also has an unrelated key -> unrelated key is preserved.
+    std::fs::write(
+        paths.env_path(),
+        "KERM_API_TOKEN=stale\nOTHER_SETTING=keep-me\n",
+    )?;
+    store.save_token(&TokenScope::Shared, &new_tok)?;
+    let map = read_dotenv_map(&paths.env_path())?;
+    assert!(!map.contains_key(ENV_TOKEN_GLOBAL));
+    assert_eq!(
+        map.get("OTHER_SETTING").map(String::as_str),
+        Some("keep-me")
+    );
+
+    std::fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[test]
+fn auto_falls_back_to_dotenv_when_keyring_unavailable() -> Result<(), CoreError> {
+    let dir = temp_test_dir("auto-fallback")?;
+    let paths = KermPaths::from_dir(dir.clone(), true);
+    let store = SecretStore::with_unavailable_keyring(
+        paths.clone(),
+        AuthBackend::Auto,
+        "headless linux without secret service",
+    );
+
+    let tok = BearerToken::parse("fallback-token")?;
+    store.save_token_for_service("chat", &tok)?;
+
+    let map = read_dotenv_map(&paths.env_path())?;
+    assert_eq!(
+        map.get(ENV_TOKEN_GLOBAL).map(String::as_str),
+        Some("fallback-token")
+    );
+    assert_eq!(
+        store.resolve_token("chat").as_deref(),
+        Some("fallback-token")
+    );
+
+    std::fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[test]
+fn resolve_precedence_respects_auto_keyring_and_env_backends() -> Result<(), CoreError> {
+    let dir = temp_test_dir("resolve-backends")?;
+    std::fs::create_dir_all(&dir)?;
+    let paths = KermPaths::from_dir(dir.clone(), true);
+    let keyring = mock_keyring()?;
+
+    std::fs::write(paths.env_path(), "KERM_API_TOKEN=dotenv-token\n")?;
+
+    // Auto falls back to `.env` when keyring has no entry.
+    let auto_store =
+        SecretStore::with_keyring_store(paths.clone(), AuthBackend::Auto, Arc::clone(&keyring));
+    assert_eq!(
+        auto_store.resolve_token("resolve_test").as_deref(),
+        Some("dotenv-token")
+    );
+
+    // Keyring strict mode ignores `<config_dir>/kerm/.env`.
+    let keyring_store =
+        SecretStore::with_keyring_store(paths.clone(), AuthBackend::Keyring, Arc::clone(&keyring));
+    assert_eq!(keyring_store.resolve_token("resolve_test"), None);
+
+    // Once keyring has an entry, Auto and Keyring prefer it over `.env`, while Env ignores it.
+    let kr_tok = BearerToken::parse("keyring-token")?;
+    keyring_store.save_token(&TokenScope::Service("resolve_test".to_owned()), &kr_tok)?;
+    assert_eq!(
+        auto_store.resolve_token("resolve_test").as_deref(),
+        Some("keyring-token")
+    );
+    assert_eq!(
+        keyring_store.resolve_token("resolve_test").as_deref(),
+        Some("keyring-token")
+    );
+
+    let env_store = SecretStore::with_keyring_store(paths, AuthBackend::Env, keyring);
+    assert_eq!(
+        env_store.resolve_token("resolve_test").as_deref(),
+        Some("dotenv-token")
+    );
+
+    std::fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[test]
+fn save_token_for_service_in_auto_updates_existing_service_key_and_cleans_dotenv()
+-> Result<(), CoreError> {
+    let dir = temp_test_dir("auto-service-key")?;
+    std::fs::create_dir_all(&dir)?;
+    let paths = KermPaths::from_dir(dir.clone(), true);
+    let keyring = mock_keyring()?;
+
+    std::fs::write(
+        paths.env_path(),
+        "KERM_CHAT_API_TOKEN=stale-chat\nKERM_API_TOKEN=shared-keep\n",
+    )?;
+
+    let store =
+        SecretStore::with_keyring_store(paths.clone(), AuthBackend::Auto, Arc::clone(&keyring));
+    let fresh = BearerToken::parse("fresh-chat-kr")?;
+    store.save_token_for_service("chat", &fresh)?;
+
+    assert_eq!(
+        get_password(keyring.as_ref(), "KERM_CHAT_API_TOKEN")?.as_deref(),
+        Some("fresh-chat-kr")
+    );
+    assert_eq!(get_password(keyring.as_ref(), ENV_TOKEN_GLOBAL)?, None);
+
+    // Stale service key removed from `.env`, shared key preserved.
+    let map = read_dotenv_map(&paths.env_path())?;
+    assert!(!map.contains_key("KERM_CHAT_API_TOKEN"));
+    assert_eq!(
+        map.get(ENV_TOKEN_GLOBAL).map(String::as_str),
+        Some("shared-keep")
+    );
+
+    std::fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[test]
+fn clear_token_for_service_clears_keyring_and_dotenv_preserving_unrelated_keys()
+-> Result<(), CoreError> {
+    let dir = temp_test_dir("clear-both")?;
+    std::fs::create_dir_all(&dir)?;
+    let paths = KermPaths::from_dir(dir.clone(), true);
+    let keyring = mock_keyring()?;
+
+    let store =
+        SecretStore::with_keyring_store(paths.clone(), AuthBackend::Auto, Arc::clone(&keyring));
+    let tok = BearerToken::parse("secret-to-clear")?;
+    store.save_token(&TokenScope::Shared, &tok)?;
+    store.save_token(&TokenScope::Service("clear_svc".to_owned()), &tok)?;
+    std::fs::write(
+        paths.env_path(),
+        "KERM_API_TOKEN=old\nIK_API_TOKEN=legacy\nUNRELATED_KEY=keep\n",
+    )?;
+
+    let report = store.clear_token_for_service("clear_svc")?;
+    assert_eq!(
+        report,
+        ClearTokenReport {
+            cleared_keyring: true,
+            cleared_env_file: true,
+            process_env_still_set: false,
+        }
+    );
+    assert!(report.cleared_any());
+    assert_eq!(get_password(keyring.as_ref(), ENV_TOKEN_GLOBAL)?, None);
+    assert_eq!(
+        get_password(keyring.as_ref(), "KERM_CLEAR_SVC_API_TOKEN")?,
+        None
+    );
+
+    let map = read_dotenv_map(&paths.env_path())?;
+    assert!(!map.contains_key(ENV_TOKEN_GLOBAL));
+    assert!(!map.contains_key(ENV_TOKEN_LEGACY));
+    assert_eq!(map.get("UNRELATED_KEY").map(String::as_str), Some("keep"));
+
+    // Deleting when `.env` only has token entries deletes the file completely.
+    std::fs::write(paths.env_path(), "KERM_CLEAR_SVC_API_TOKEN=only-entry\n")?;
+    let second = store.clear_token_for_service("clear_svc")?;
+    assert!(!second.cleared_keyring);
+    assert!(second.cleared_env_file);
+    assert!(!paths.env_path().exists());
+
+    std::fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[test]
+fn clear_token_for_service_handles_unavailable_keyring_per_backend() -> Result<(), CoreError> {
+    let dir = temp_test_dir("clear-unavail")?;
+    std::fs::create_dir_all(&dir)?;
+    let paths = KermPaths::from_dir(dir.clone(), true);
+    std::fs::write(paths.env_path(), "KERM_API_TOKEN=file-token\n")?;
+
+    let strict = SecretStore::with_unavailable_keyring(
+        paths.clone(),
+        AuthBackend::Keyring,
+        "no keyring daemon",
+    );
+    assert!(matches!(
+        strict.clear_token_for_service("clear_unavail"),
+        Err(CoreError::SecretBackendUnavailable {
+            backend: "keyring",
+            ..
+        })
+    ));
+
+    let auto = SecretStore::with_unavailable_keyring(
+        paths.clone(),
+        AuthBackend::Auto,
+        "no keyring daemon",
+    );
+    let report = auto.clear_token_for_service("clear_unavail")?;
+    assert!(!report.cleared_keyring);
+    assert!(report.cleared_env_file);
+    assert!(!paths.env_path().exists());
+
+    std::fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[test]
+fn keyring_error_mapping_never_leaks_secret_bytes() -> Result<(), CoreError> {
+    let keyring = mock_keyring()?;
+    let entry = keyring
+        .build(KEYRING_SERVICE, "KERM_LEAK_TEST_API_TOKEN", None)
+        .map_err(|err| CoreError::SecretBackendUnavailable {
+            backend: "keyring",
+            reason: err.to_string(),
+        })?;
+    let secret_bytes = b"SUPER_SECRET_RAW_BYTES_\xff\xfe";
+    entry
+        .set_secret(secret_bytes)
+        .map_err(|err| CoreError::SecretBackendUnavailable {
+            backend: "keyring",
+            reason: err.to_string(),
+        })?;
+
+    let err = get_password(keyring.as_ref(), "KERM_LEAK_TEST_API_TOKEN");
+    assert!(matches!(
+        err,
+        Err(CoreError::SecretBackendUnavailable {
+            backend: "keyring",
+            ..
+        })
+    ));
+    if let Err(err) = err {
+        let display = err.to_string();
+        let debug = format!("{err:?}");
+        assert!(!display.contains("SUPER_SECRET_RAW_BYTES"));
+        assert!(!debug.contains("SUPER_SECRET_RAW_BYTES"));
+    }
     Ok(())
 }

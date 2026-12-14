@@ -18,7 +18,8 @@ pub use config::{
 pub use error::CoreError;
 pub use http::{ApiEnvelopeError, build_http_client, http_client_builder, parse_retry_after};
 pub use secrets::{
-    ENV_TOKEN_GLOBAL, ENV_TOKEN_LEGACY, SecretStore, TokenScope, service_token_env_var,
+    ClearTokenReport, ENV_TOKEN_GLOBAL, ENV_TOKEN_LEGACY, SecretStore, TokenScope,
+    service_token_env_var,
 };
 pub use tls::{default_crypto_provider, ensure_rustls_provider};
 pub use update::{
