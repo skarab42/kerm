@@ -5,6 +5,7 @@ mod composer;
 mod dm_picker;
 mod drafts;
 mod lookup;
+mod onboarding;
 mod overlays;
 mod post_nav;
 mod posts;
@@ -31,7 +32,7 @@ use kerm_chat_api::models::{
     user::{CurrentUser, CustomStatus, PresenceState, User},
 };
 use kerm_chat_rt::ConnectionState;
-use kerm_core::UpdateCheckFrequency;
+use kerm_core::{AuthBackend, UpdateCheckFrequency};
 use kerm_tui::{
     GraphicsProtocol, InlineCycleState, InputHistory, KeymapFile, NotifyCapabilities, Theme,
     ThemePreset, ThemeRegistry,
@@ -43,6 +44,9 @@ use self::composer::new_configured_composer;
 pub(crate) use self::{
     dm_picker::{DmCandidate, DmPickerState, SwitcherItem},
     drafts::{DraftEntry, DraftKey},
+    onboarding::{
+        OnboardingFeedback, OnboardingFocus, OnboardingSaveMode, OnboardingState, OnboardingStorage,
+    },
     overlays::{
         DeleteConfirmState, KeymapPickerState, MediaPreviewContent, MediaPreviewState,
         NotifySettingsState, Overlay, PreviewSource, QuickSwitcherState, ReactionPickerState,
@@ -56,7 +60,7 @@ pub(crate) use self::{
     types::{
         Banner, BannerKind, ChannelEntry, CompletionVisibility, EditingPost, FocusPane,
         LayoutRegions, LoadStatus, LoadedPostPage, MAX_CHANNEL_POSTS_BUFFER, MessageRenderCache,
-        MouseCapture, MutedVisibility, OnboardingState, POSTS_PAGE_SIZE, PaginationState, PostSpan,
+        MouseCapture, MutedVisibility, POSTS_PAGE_SIZE, PaginationState, PostSpan,
         RealtimeSyncState, Screen, SidebarHeader, SidebarMuteTarget, SidebarRow,
         channel_kind_glyph,
     },
@@ -141,6 +145,7 @@ pub(crate) struct AppState {
     pub(crate) preview_request_id: u64,
     pub(crate) search_request_id: u64,
     pub(crate) dm_search_request_id: u64,
+    pub(crate) auth_backend: AuthBackend,
     pub(crate) help_scroll: u16,
 }
 
@@ -249,6 +254,7 @@ impl AppState {
             preview_request_id: 0,
             search_request_id: 0,
             dm_search_request_id: 0,
+            auth_backend: AuthBackend::Auto,
             help_scroll: 0,
         }
     }

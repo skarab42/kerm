@@ -165,6 +165,11 @@ fn execute_slash_command(state: &mut AppState, cmd: SlashCommand) -> Vec<Effect>
             state.open_overlay(Overlay::Help);
             Vec::new()
         }
+        SlashCommand::Logout => {
+            vec![Effect::Session(SessionEffect::Logout {
+                generation: state.workspace_generation,
+            })]
+        }
         SlashCommand::Quit => {
             state.should_quit = true;
             sync_thread_draft(state)

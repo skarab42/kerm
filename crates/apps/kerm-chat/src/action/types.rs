@@ -161,6 +161,12 @@ pub(crate) enum WorkspaceAction {
         reason: String,
         env_path_display: String,
     },
+    LoggedOut {
+        generation: u64,
+        message: String,
+        is_error: bool,
+        env_path_display: String,
+    },
     ApiError {
         generation: u64,
         channel_id: Option<Uuid>,

@@ -158,11 +158,11 @@ fn onboarding_paste_and_enter_emits_connect_effect() -> Result<(), kerm_chat_api
         effects,
         vec![Effect::Session(SessionEffect::ConnectWithToken {
             token: expected_token,
-            save_token: true,
+            save_backend: Some(kerm_core::AuthBackend::Auto),
             generation: state.workspace_generation,
         })]
     );
-    assert!(matches!(state.screen, Screen::Onboarding(ref s) if s.verifying));
+    assert!(matches!(state.screen, Screen::Onboarding(ref s) if s.is_verifying()));
     Ok(())
 }
 
@@ -203,12 +203,67 @@ fn onboarding_and_connect_effect_redact_debug_tokens() -> Result<(), kerm_chat_a
 
     let effect = Effect::Session(SessionEffect::ConnectWithToken {
         token: kerm_chat_api::BearerToken::parse("super_secret_ik_token")?,
-        save_token: true,
+        save_backend: Some(kerm_core::AuthBackend::Auto),
         generation: 1,
     });
     let effect_dbg = format!("{effect:?}");
     assert!(!effect_dbg.contains("super_secret_ik_token"));
     assert!(effect_dbg.contains("REDACTED"));
+    Ok(())
+}
+
+#[test]
+fn onboarding_tab_switches_focus_and_arrows_cycle_storage_preserving_strict_keyring()
+-> Result<(), kerm_chat_api::ApiError> {
+    use kerm_core::AuthBackend;
+
+    use crate::state::{OnboardingFocus as Focus, OnboardingSaveMode as Mode, OnboardingState};
+
+    let mut state = AppState::onboarding(ThemePreset::Charm, "/tmp/.env".to_owned(), None);
+    state.screen = Screen::Onboarding(Box::new(OnboardingState::with_backend(
+        "/tmp/.env".to_owned(),
+        AuthBackend::Keyring,
+        None,
+    )));
+    let snap = |s: &AppState| match &s.screen {
+        Screen::Onboarding(o) => Some((o.focus, o.storage.mode, o.target_backend())),
+        Screen::Chat => None,
+    };
+    let send =
+        |s: &mut AppState, code| reduce(s, Action::Key(KeyEvent::new(code, KeyModifiers::NONE)));
+
+    assert_eq!(
+        snap(&state),
+        Some((Focus::TokenInput, Mode::Keyring, Some(AuthBackend::Keyring)))
+    );
+    let _ = reduce(&mut state, Action::Paste("ik_session_token".to_owned()));
+    let _ = send(&mut state, KeyCode::Tab);
+    let _ = send(&mut state, KeyCode::Char('x'));
+    assert!(matches!(&state.screen, Screen::Onboarding(o) if o.token_input == "ik_session_token"));
+
+    for (code, mode, backend) in [
+        (KeyCode::Down, Mode::EnvFile, Some(AuthBackend::Env)),
+        (KeyCode::Up, Mode::Keyring, Some(AuthBackend::Keyring)),
+        (KeyCode::Char(' '), Mode::EnvFile, Some(AuthBackend::Env)),
+        (KeyCode::Down, Mode::SessionOnly, None),
+    ] {
+        let _ = send(&mut state, code);
+        assert_eq!(snap(&state), Some((Focus::StorageMode, mode, backend)));
+    }
+    let _ = send(&mut state, KeyCode::Tab);
+    assert_eq!(
+        snap(&state),
+        Some((Focus::TokenInput, Mode::SessionOnly, None))
+    );
+    let _ = send(&mut state, KeyCode::Tab);
+    assert_eq!(
+        send(&mut state, KeyCode::Enter),
+        vec![Effect::Session(SessionEffect::ConnectWithToken {
+            token: kerm_chat_api::BearerToken::parse("ik_session_token")?,
+            save_backend: None,
+            generation: state.workspace_generation,
+        })]
+    );
     Ok(())
 }
 
@@ -2962,12 +3017,14 @@ fn single_line_inputs_handle_alt_del_and_reject_alt_or_control_chars()
         AppState::onboarding(ThemePreset::Charm, "/tmp/.env".to_owned(), None);
     if let Screen::Onboarding(ob) = &mut onboarding_state.screen {
         ob.token_input = "alpha beta gamma".to_owned();
-        ob.error = Some("invalid".to_owned());
+        ob.feedback = Some(crate::state::OnboardingFeedback::Error(
+            "invalid".to_owned(),
+        ));
     }
     send_alt_del_and_guarded_chars(&mut onboarding_state);
     assert!(matches!(
         &onboarding_state.screen,
-        Screen::Onboarding(ob) if ob.token_input == "alpha " && ob.error.is_none()
+        Screen::Onboarding(ob) if ob.token_input == "alpha " && ob.feedback.is_none()
     ));
 
     let (mut state, ..) = seeded_chat_state()?;

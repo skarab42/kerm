@@ -1,7 +1,5 @@
 //! Value types, enums, and UI state containers shared across `state` submodules.
 
-use std::fmt;
-
 use kerm_chat_api::models::{
     channel::{Channel, ChannelType, ChannelUnreadSummary},
     post::PostList,
@@ -16,6 +14,8 @@ pub(crate) const MAX_CHANNEL_POSTS_BUFFER: usize = 500;
 
 /// Page size requested when fetching initial or older channel posts.
 pub(crate) const POSTS_PAGE_SIZE: u16 = 50;
+
+use super::OnboardingState;
 
 /// Currently focused UI pane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -152,42 +152,6 @@ pub(crate) enum LoadStatus {
 pub(crate) enum Screen {
     Onboarding(Box<OnboardingState>),
     Chat,
-}
-
-/// Interactive onboarding state when no valid token is configured yet.
-#[derive(Clone)]
-pub(crate) struct OnboardingState {
-    pub(crate) token_input: String,
-    pub(crate) save_token: bool,
-    pub(crate) verifying: bool,
-    pub(crate) error: Option<String>,
-    pub(crate) env_path_display: String,
-}
-
-impl fmt::Debug for OnboardingState {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("OnboardingState")
-            .field("token_input", &"[REDACTED]")
-            .field("save_token", &self.save_token)
-            .field("verifying", &self.verifying)
-            .field("error", &self.error)
-            .field("env_path_display", &self.env_path_display)
-            .finish()
-    }
-}
-
-impl OnboardingState {
-    /// Creates an initial onboarding screen displaying the target `.env` path.
-    #[must_use]
-    pub(crate) const fn new(env_path_display: String, initial_error: Option<String>) -> Self {
-        Self {
-            token_input: String::new(),
-            save_token: true,
-            verifying: false,
-            error: initial_error,
-            env_path_display,
-        }
-    }
 }
 
 /// Loaded channel post page bundled for [`super::AppState::apply_post_list`].

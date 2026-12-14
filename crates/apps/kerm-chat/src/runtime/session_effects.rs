@@ -2,6 +2,7 @@
 
 use kerm_chat_api::{BearerToken, ChatClient, Subdomain};
 use kerm_chat_rt::{PusherConfig, RealtimeCommand, WorkspaceSubscription, run_session};
+use kerm_core::AuthBackend;
 use rust_i18n::t;
 use tokio::sync::mpsc;
 use tracing::{info, warn};
@@ -12,19 +13,19 @@ use super::{
 };
 use crate::{
     action::{Action, WorkspaceAction, WorkspaceSnapshot, WorkspaceSwitchOutcome},
-    config::{ConfigStore, UserConfig},
+    config::{ConfigStore, UserConfig, format_logout_message},
     loader::{LoadError, WorkspaceTarget, load_workspace},
 };
 
 pub(super) fn handle_connect_effect(
     ctx: &mut RuntimeContext,
     token: BearerToken,
-    save_token: bool,
+    save_backend: Option<AuthBackend>,
     generation: u64,
 ) {
     let env_display = ctx.env_display();
     info!(
-        save_token,
+        save_backend = ?save_backend,
         "attempting kChat connection with user-provided token"
     );
     let Ok(client) = ChatClient::new(&token) else {
@@ -60,7 +61,7 @@ pub(super) fn handle_connect_effect(
         .await
         {
             Ok(snapshot) => {
-                persist_connected_config(&store, &cfg, &token, save_token);
+                persist_connected_config_async(store, cfg, token, save_backend).await;
                 Action::Workspace(WorkspaceAction::Loaded {
                     generation,
                     snapshot: Box::new(snapshot),
@@ -76,14 +77,77 @@ fn persist_connected_config(
     store: &ConfigStore,
     cfg: &UserConfig,
     token: &BearerToken,
-    save_token: bool,
+    save_backend: Option<AuthBackend>,
 ) {
-    if save_token && let Err(err) = store.save_token(token) {
-        warn!(error = %err, "failed to save token to config .env");
+    if let Some(backend) = save_backend {
+        match store.save_token_with_backend(backend, token) {
+            Ok(()) => {
+                if let Err(err) = store.save_auth_backend(backend) {
+                    warn!(error = %err, "failed to save [auth] backend to config.toml");
+                }
+            }
+            Err(err) => {
+                warn!(error = %err, "failed to save token to secret store");
+            }
+        }
     }
     if let Err(err) = store.save_service_config(cfg) {
         warn!(error = %err, "failed to save config.toml");
     }
+}
+
+async fn persist_connected_config_async(
+    store: ConfigStore,
+    cfg: UserConfig,
+    token: BearerToken,
+    save_backend: Option<AuthBackend>,
+) {
+    if let Err(err) = tokio::task::spawn_blocking(move || {
+        persist_connected_config(&store, &cfg, &token, save_backend);
+    })
+    .await
+    {
+        warn!(error = %err, "token persistence worker task failed");
+    }
+}
+
+pub(super) fn handle_logout_effect(ctx: &mut RuntimeContext, generation: u64) {
+    stop_realtime_session(ctx);
+    ctx.reset_in_flight_guards();
+    ctx.api = None;
+    let store = ctx.store.clone();
+    let env_path_display = ctx.env_display();
+    let tx = ctx.tx.clone();
+    tokio::spawn(async move {
+        let (message, is_error) =
+            match tokio::task::spawn_blocking(move || store.clear_token()).await {
+                Ok(Ok(report)) => (format_logout_message(report), false),
+                Ok(Err(err)) => {
+                    warn!(error = %err, "failed to clear stored token during /logout");
+                    (
+                        t!("cmd.logout_failed", detail = err.to_string()).into_owned(),
+                        true,
+                    )
+                }
+                Err(err) => {
+                    warn!(error = %err, "logout worker task failed");
+                    (
+                        t!("cmd.logout_failed", detail = err.to_string()).into_owned(),
+                        true,
+                    )
+                }
+            };
+        send_action(
+            &tx,
+            Action::Workspace(WorkspaceAction::LoggedOut {
+                generation,
+                message,
+                is_error,
+                env_path_display,
+            }),
+        )
+        .await;
+    });
 }
 
 pub(super) fn handle_switch_workspace(ctx: &RuntimeContext, subdomain: Subdomain, request_id: u64) {
@@ -200,4 +264,47 @@ pub(super) fn spawn_workspace_load(
         };
         send_action(&tx, action).await;
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use kerm_chat_api::BearerToken;
+    use kerm_core::AuthBackend;
+
+    use super::persist_connected_config;
+    use crate::config::{ConfigStore, UserConfig};
+
+    #[test]
+    fn persist_connected_config_only_updates_auth_backend_after_token_save_succeeds()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = std::env::temp_dir().join(format!(
+            "kerm-chat-persist-order-test-{}",
+            std::process::id()
+        ));
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir)?;
+        }
+        std::fs::create_dir_all(&dir)?;
+
+        let store = ConfigStore::in_test_directory_with_secrets(dir.clone());
+        store.save_auth_backend(AuthBackend::Auto)?;
+        let token = BearerToken::parse("test-token-value")?;
+        let cfg = UserConfig::default();
+
+        // Malformed `.env` makes `save_token_with_backend(Env)` fail -> `[auth] backend` stays Auto.
+        std::fs::write(store.env_path(), "MALFORMED LINE WITHOUT EQUALS\n")?;
+        persist_connected_config(&store, &cfg, &token, Some(AuthBackend::Env));
+        assert_eq!(store.load_config().auth.backend, AuthBackend::Auto);
+
+        // Once `.env` is valid, saving succeeds and `[auth] backend` is updated to Env.
+        std::fs::remove_file(store.env_path())?;
+        persist_connected_config(&store, &cfg, &token, Some(AuthBackend::Env));
+        assert_eq!(store.load_config().auth.backend, AuthBackend::Env);
+        assert!(
+            std::fs::read_to_string(store.env_path())?.contains("KERM_API_TOKEN=test-token-value")
+        );
+
+        std::fs::remove_dir_all(dir)?;
+        Ok(())
+    }
 }

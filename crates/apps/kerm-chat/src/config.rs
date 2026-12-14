@@ -4,10 +4,11 @@ use std::path::PathBuf;
 
 use color_eyre::Result;
 use kerm_core::{
-    AuthConfig, BearerToken, KermPaths, SECTION_AUTH, SecretStore, parse_toml_section,
-    write_toml_section,
+    AuthBackend, AuthConfig, BearerToken, ClearTokenReport, KermPaths, SECTION_AUTH, SecretStore,
+    parse_toml_section, write_toml_section,
 };
 use kerm_tui::{UiConfigStore, UiPreferences};
+use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 
 const SERVICE_ID: &str = "chat";
@@ -248,13 +249,43 @@ impl ConfigStore {
         SecretStore::new(self.paths.clone(), auth.backend).resolve_token(SERVICE_ID)
     }
 
-    /// Saves the API token using the configured [`SecretStore`] backend without leaving a stale
-    /// `KERM_CHAT_API_TOKEN` shadowing it on restart.
-    pub(crate) fn save_token(&self, token: &BearerToken) -> Result<()> {
-        let auth = self.load_config().auth;
-        SecretStore::new(self.paths.clone(), auth.backend)
-            .save_token_for_service(SERVICE_ID, token)?;
+    /// Persists `[auth] backend` into `<config_dir>/kerm/config.toml` while preserving
+    /// unrelated sections (`[ui]`, `[chat]`, `[meet]`, …).
+    pub(crate) fn save_auth_backend(&self, backend: AuthBackend) -> Result<()> {
+        let mut table = self.paths.load_toml_table()?;
+        write_toml_section(&mut table, SECTION_AUTH, &AuthConfig { backend })?;
+        self.paths.save_toml_table(&table)?;
         Ok(())
+    }
+
+    /// Saves the API token using `backend` without leaving a stale `KERM_CHAT_API_TOKEN`
+    /// shadowing it on restart.
+    pub(crate) fn save_token_with_backend(
+        &self,
+        backend: AuthBackend,
+        token: &BearerToken,
+    ) -> Result<()> {
+        SecretStore::new(self.paths.clone(), backend).save_token_for_service(SERVICE_ID, token)?;
+        Ok(())
+    }
+
+    /// Removes stored tokens for `chat` from the OS keyring and `<config_dir>/kerm/.env`.
+    pub(crate) fn clear_token(&self) -> Result<ClearTokenReport> {
+        let auth = self.load_config().auth;
+        let report = SecretStore::new(self.paths.clone(), auth.backend)
+            .clear_token_for_service(SERVICE_ID)?;
+        Ok(report)
+    }
+}
+
+/// Formats a localized user-facing confirmation for a [`ClearTokenReport`].
+#[must_use]
+pub(crate) fn format_logout_message(report: ClearTokenReport) -> String {
+    match (report.cleared_any(), report.process_env_still_set) {
+        (true, false) => t!("cmd.logout_cleared").into_owned(),
+        (true, true) => t!("cmd.logout_cleared_env_set").into_owned(),
+        (false, false) => t!("cmd.logout_none").into_owned(),
+        (false, true) => t!("cmd.logout_none_env_set").into_owned(),
     }
 }
 
@@ -269,6 +300,12 @@ impl ConfigStore {
     pub(crate) fn in_test_directory(dir: PathBuf) -> Self {
         Self {
             paths: KermPaths::from_dir(dir, false),
+        }
+    }
+
+    pub(crate) fn in_test_directory_with_secrets(dir: PathBuf) -> Self {
+        Self {
+            paths: KermPaths::from_dir(dir, true),
         }
     }
 }
@@ -455,5 +492,64 @@ mod tests {
         );
         std::fs::remove_dir_all(dir)?;
         Ok(())
+    }
+
+    #[test]
+    fn save_auth_backend_updates_auth_section_preserving_other_sections()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = std::env::temp_dir().join(format!(
+            "kerm-chat-cfg-auth-backend-test-{}",
+            std::process::id()
+        ));
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir)?;
+        }
+        let paths = KermPaths::from_dir(dir.clone(), false);
+        let store = ConfigStore { paths };
+        let cfg = UserConfig {
+            workspace: Some("acme".to_owned()),
+            ..UserConfig::default()
+        };
+        store.save_service_config(&cfg)?;
+        store.save_auth_backend(AuthBackend::Env)?;
+        assert_eq!(store.load_config().auth.backend, AuthBackend::Env);
+
+        store.save_auth_backend(AuthBackend::Auto)?;
+        let reloaded = store.load_config();
+        std::fs::remove_dir_all(dir)?;
+        assert_eq!(reloaded.auth.backend, AuthBackend::Auto);
+        assert_eq!(reloaded.workspace.as_deref(), Some("acme"));
+        Ok(())
+    }
+
+    #[test]
+    fn format_logout_message_covers_all_report_states() {
+        let _locale = crate::i18n::TestLocaleGuard::set("en");
+        let cleared = super::format_logout_message(kerm_core::ClearTokenReport {
+            cleared_keyring: true,
+            cleared_env_file: false,
+            process_env_still_set: false,
+        });
+        assert!(cleared.contains("stored token removed"));
+        assert!(!cleared.contains("KERM_API_TOKEN"));
+
+        let cleared_with_env = super::format_logout_message(kerm_core::ClearTokenReport {
+            cleared_keyring: false,
+            cleared_env_file: true,
+            process_env_still_set: true,
+        });
+        assert!(cleared_with_env.contains("stored token removed"));
+        assert!(cleared_with_env.contains("KERM_API_TOKEN"));
+
+        let none = super::format_logout_message(kerm_core::ClearTokenReport::default());
+        assert!(none.contains("no stored token"));
+
+        let none_with_env = super::format_logout_message(kerm_core::ClearTokenReport {
+            cleared_keyring: false,
+            cleared_env_file: false,
+            process_env_still_set: true,
+        });
+        assert!(none_with_env.contains("No stored token"));
+        assert!(none_with_env.contains("KERM_API_TOKEN"));
     }
 }

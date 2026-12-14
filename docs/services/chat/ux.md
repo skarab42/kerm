@@ -90,6 +90,7 @@ Typed directly in the bottom composer:
 | `/update [daily\|weekly\|startup\|off]` | Check for updates and open the interactive update modal (scrollable release notes + SHA-256 verified self-update or package-manager upgrade hint), or set the passive background check cadence (persisted as `[ui] update_check`). After a self-update, a "What's New" modal is shown once on next launch. |
 | `/clear` | Clear local scrollback view (does not delete server messages). |
 | `/help` / `/?` | Show keybindings and available commands in a centered modal overlay. |
+| `/logout` | Disconnect real-time session, remove stored API tokens (OS keyring and `<config_dir>/kerm/.env`), and return to the onboarding screen. |
 | `/quit` / `/q` | Cleanly disconnect Pusher, restore terminal, and exit. |
 
 Prefixing with `//` escapes slash-command parsing and sends a literal leading `/` message. Unknown `/command` inputs are blocked locally with an error notice.
@@ -115,13 +116,9 @@ All keyboard presets (`default`, `vim`, `vscode`), `keymap.toml` customization, 
 
 ## 5. Configuration, Onboarding & Credentials
 
-- **Interactive onboarding:** Launching `kerm-chat` without a token (or with an invalid/expired token) opens a centered in-TUI setup view with a direct link to the token manager (`https://manager.infomaniak.com/v3/ng/profile/user/token/list`, scope `kchat`), masked token input with bracketed paste, live verification with actionable diagnostics (`401` invalid/expired vs `403` missing scope vs network), and an optional save checkbox.
-- **Token resolution precedence (via `kerm-core` `SecretStore`):**
-  1. `KERM_CHAT_API_TOKEN` environment variable (service-specific override).
-  2. `KERM_API_TOKEN` environment variable (shared default; falls back to legacy `IK_API_TOKEN`).
-  3. Local `.env` file (`dotenvy`, same key precedence).
-  4. `<config_dir>/kerm/.env` (written when saving from onboarding; `0700` dir / `0600` file on Unix).
-- **Persistent user preferences (`<config_dir>/kerm/config.toml`):** Saves shared `[ui]` (`theme`, `keymap`, `lang`, `mouse`, `update_check` — `daily` default | `weekly` | `startup` | `off`), `[auth]` (`backend`), and `[chat]` (`workspace`, `collapsed_sections`, `hide_muted`, plus `[chat.notifications]` with `mode`, `desktop`, `bell`, `title_badge`, `preview`) across restarts while preserving other service sections. Custom keybinding overrides live in `<config_dir>/kerm/keymap.toml` (see [`docs/keybindings.md`](../../keybindings.md)).
+- **Interactive onboarding:** Launching `kerm-chat` without a token (or with an invalid/expired token, or after `/logout`) opens a centered in-TUI setup view with a direct link to the token manager (`https://manager.infomaniak.com/v3/ng/profile/user/token/list`, scope `kchat`), masked token input with bracketed paste, live verification with actionable diagnostics (`401` invalid/expired vs `403` missing scope vs network), and a 2-field form (`Tab` / `Shift+Tab` switches focus between the API token input and the 3-option token storage radio group, where `↑`/`↓`/`Space` selects **OS keyring (recommended)** — always pre-selected by default, or **OS keyring (strict)** when `[auth] backend = "keyring"` is configured — **`.env` file** (`<path>`), or **Do not save (this session only)**; `Enter` submits from either field). Choosing a persistent option saves both the token and `[auth] backend` in `config.toml` on successful login; choosing session-only leaves `[auth]` untouched.
+- **Token resolution & storage (via `kerm-core` `SecretStore`):** Configured via `[auth] backend = "auto" | "keyring" | "env"` (default `auto`; see [`docs/architecture.md`](../../architecture.md#2-shared-configuration--token-resolution-kerm-core) for full precedence and post-save `.env` cleanup).
+- **Persistent user preferences (`<config_dir>/kerm/config.toml`):** Saves shared `[ui]` (`theme`, `keymap`, `lang`, `mouse`, `update_check` — `daily` default | `weekly` | `startup` | `off`), `[auth]` (`backend` — `auto` default | `keyring` | `env`), and `[chat]` (`workspace`, `collapsed_sections`, `hide_muted`, plus `[chat.notifications]` with `mode`, `desktop`, `bell`, `title_badge`, `preview`) across restarts while preserving other service sections. Custom keybinding overrides live in `<config_dir>/kerm/keymap.toml` (see [`docs/keybindings.md`](../../keybindings.md)).
 - **Optional CLI flags (`clap`):**
   - *Override & persist into `config.toml`:*
     - `--workspace <subdomain>`: Pre-select initial workspace.
@@ -129,6 +126,7 @@ All keyboard presets (`default`, `vim`, `vscode`), `keymap.toml` customization, 
     - `--keymap <default|vim|vscode>`: Select built-in keybinding preset (default `default`).
     - `--lang <en|fr>`: Override auto-detected OS UI language (defaults to OS locale via `sys-locale`, fallback `en`).
   - *Session-only (not persisted):*
+    - `--logout`: Clear stored API tokens from the OS keyring and `<config_dir>/kerm/.env`, print a confirmation (noting if a shell env var is still set), and exit.
     - `--update`: Run a CLI update check & SHA-256-verified self-update (or print the package-manager upgrade hint) and exit.
     - `--log-file <path>`: Override debug log path (defaults to `<data_dir>/kerm-chat.log` in the OS local data directory).
     - `--log-level <level>`: `error` | `warn` | `info` | `debug` (default `info`).

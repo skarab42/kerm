@@ -146,6 +146,11 @@ fn init_runtime_session(
         user_config.workspace.clone(),
         &tx,
     );
+    state.auth_backend = user_config.auth.backend;
+    if let crate::state::Screen::Onboarding(onboarding) = &mut state.screen {
+        onboarding.storage =
+            crate::state::OnboardingStorage::from_backend(user_config.auth.backend);
+    }
     state.theme_registry = theme_registry;
     state.apply_theme_name(&user_config.ui.theme);
     state.mouse_capture = MouseCapture::from_bool(user_config.ui.mouse_capture);

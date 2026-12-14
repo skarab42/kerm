@@ -1,13 +1,19 @@
-//! Hierarchical token resolution and secret storage (`env` file now, OS `keyring` ready).
+//! Hierarchical token resolution and secret storage (OS `keyring` with `.env` fallback).
 
-use std::{collections::BTreeMap, fs, io};
+mod dotenv;
+mod keyring;
+#[cfg(target_os = "linux")]
+mod linux_store;
+
+use std::path::Path;
 
 use tracing::warn;
 
-use crate::{
-    AuthBackend, BearerToken, CoreError, KermPaths,
-    fs_security::{restrict_dir_permissions, write_secret_file},
+use self::{
+    dotenv::{lookup_dotenv_with_warn, read_dotenv_map, remove_dotenv_keys, save_dotenv_token},
+    keyring::{KeyringProvider, get_password, set_password},
 };
+use crate::{AuthBackend, BearerToken, CoreError, KermPaths};
 
 /// Primary shared environment variable holding the API token across all `kerm` apps.
 pub const ENV_TOKEN_GLOBAL: &str = "KERM_API_TOKEN";
@@ -39,18 +45,71 @@ impl TokenScope {
     }
 }
 
-/// Manages token resolution and persistence for `kerm` applications.
+/// Summary of where stored credentials were removed during [`SecretStore::clear_token_for_service`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ClearTokenReport {
+    /// Whether at least one token entry was removed from the OS keyring.
+    pub cleared_keyring: bool,
+    /// Whether at least one token entry was removed from `<config_dir>/kerm/.env`.
+    pub cleared_env_file: bool,
+    /// Whether a token environment variable is still set in the current process environment.
+    pub process_env_still_set: bool,
+}
+
+impl ClearTokenReport {
+    /// Returns `true` if any persisted token was removed from the keyring or `.env` file.
+    #[must_use]
+    pub const fn cleared_any(&self) -> bool {
+        self.cleared_keyring || self.cleared_env_file
+    }
+}
+
+/// Manages token resolution, persistence, and clearing for `kerm` applications.
 #[derive(Debug, Clone)]
 pub struct SecretStore {
     paths: KermPaths,
     backend: AuthBackend,
+    keyring: KeyringProvider,
 }
 
 impl SecretStore {
     /// Creates a [`SecretStore`] using the given suite paths and backend preference.
     #[must_use]
     pub const fn new(paths: KermPaths, backend: AuthBackend) -> Self {
-        Self { paths, backend }
+        let keyring = KeyringProvider::Native;
+        Self {
+            paths,
+            backend,
+            keyring,
+        }
+    }
+
+    /// Creates a [`SecretStore`] backed by an injected `keyring-core` credential store.
+    #[cfg(test)]
+    pub(crate) const fn with_keyring_store(
+        paths: KermPaths,
+        backend: AuthBackend,
+        store: std::sync::Arc<keyring_core::CredentialStore>,
+    ) -> Self {
+        Self {
+            paths,
+            backend,
+            keyring: KeyringProvider::Custom(store),
+        }
+    }
+
+    /// Creates a [`SecretStore`] whose OS keyring backend always reports unavailable.
+    #[cfg(test)]
+    pub(crate) fn with_unavailable_keyring(
+        paths: KermPaths,
+        backend: AuthBackend,
+        reason: impl Into<String>,
+    ) -> Self {
+        Self {
+            paths,
+            backend,
+            keyring: KeyringProvider::Unavailable(reason.into()),
+        }
     }
 
     /// Returns the path to `<config_dir>/kerm/.env`.
@@ -59,136 +118,215 @@ impl SecretStore {
         self.paths.env_path()
     }
 
-    /// Resolves an API token for `service` using strict precedence:
-    /// 1. Process env `KERM_<SERVICE>_API_TOKEN`
-    /// 2. Process env `KERM_API_TOKEN` / `IK_API_TOKEN`
-    /// 3. Local `.env` file (`KERM_<SERVICE>_API_TOKEN`, then `KERM_API_TOKEN`, then `IK_API_TOKEN`)
-    /// 4. User `<config_dir>/kerm/.env` (service-specific key, then shared key)
+    /// Resolves an API token for `service` according to the configured [`AuthBackend`]:
+    ///
+    /// - `Env`: process env -> `./.env` -> `<config_dir>/kerm/.env`.
+    /// - `Auto`: process env -> `./.env` -> OS keyring -> `<config_dir>/kerm/.env`.
+    /// - `Keyring`: process env -> `./.env` -> OS keyring only.
     #[must_use]
     pub fn resolve_token(&self, service: &str) -> Option<String> {
         let svc_key = service_token_env_var(service);
-        if let Some(val) = read_env_var(&svc_key) {
+        if let Some(val) = resolve_process_env(&svc_key) {
             return Some(val);
         }
-        if let Some(val) = read_env_var(ENV_TOKEN_GLOBAL).or_else(|| read_env_var(ENV_TOKEN_LEGACY))
+        if let Some(val) = lookup_dotenv_with_warn(Path::new(".env"), &svc_key) {
+            return Some(val);
+        }
+        if self.backend != AuthBackend::Env
+            && let Some(val) = self.keyring.resolve_token(&svc_key)
         {
             return Some(val);
         }
-
-        if let Some(val) = lookup_dotenv_with_warn(std::path::Path::new(".env"), &svc_key) {
-            return Some(val);
+        if self.backend == AuthBackend::Keyring {
+            return None;
         }
-
         lookup_dotenv_with_warn(&self.paths.env_path(), &svc_key)
     }
 
     /// Persists `token` under `scope` using the configured backend.
     ///
-    /// Preserves other keys already present in `<config_dir>/kerm/.env` so saving a service token
-    /// never clobbers the shared token (and vice versa).
+    /// When saved to the OS keyring (`Auto` or `Keyring`), any stale entry for the same key
+    /// is removed from `<config_dir>/kerm/.env` (deleting `.env` if empty while preserving
+    /// unrelated keys).
     ///
     /// # Errors
     ///
-    /// Returns [`CoreError::SecretPersistenceRefused`] when writing into a shared temporary dir,
-    /// [`CoreError::SecretBackendUnavailable`] when `AuthBackend::Keyring` is explicitly forced
-    /// before keyring support is enabled, or [`CoreError::Io`] on filesystem failure.
+    /// Returns [`CoreError::SecretPersistenceRefused`] when writing `.env` into a shared
+    /// temporary dir, [`CoreError::SecretBackendUnavailable`] when `AuthBackend::Keyring` is
+    /// required and unavailable, or [`CoreError::Io`] / [`CoreError::DotenvParse`] on `.env`
+    /// failure.
     pub fn save_token(&self, scope: &TokenScope, token: &BearerToken) -> Result<(), CoreError> {
-        self.save_token_with_key(token, |_| scope.env_key())
+        let key = scope.env_key();
+        match self.backend {
+            AuthBackend::Env => save_dotenv_token(&self.paths, token, |_| key),
+            AuthBackend::Keyring => self.save_to_keyring_strict(&key, token),
+            AuthBackend::Auto => self.save_auto_with_key(&key, token),
+        }
     }
 
     /// Persists `token` for `service` without allowing a stale `KERM_<SERVICE>_API_TOKEN` entry
-    /// in `<config_dir>/kerm/.env` to shadow the newly saved token on restart.
+    /// to shadow the newly saved token on restart.
     ///
-    /// If `<config_dir>/kerm/.env` already defines `KERM_<SERVICE>_API_TOKEN`, that key is updated
-    /// in place (preserving any shared `KERM_API_TOKEN` for other services); otherwise the token
-    /// is saved under the shared [`ENV_TOKEN_GLOBAL`] key.
+    /// If the active keyring or `<config_dir>/kerm/.env` already defines
+    /// `KERM_<SERVICE>_API_TOKEN`, that key is updated in place (preserving any shared
+    /// `KERM_API_TOKEN` for other services); otherwise the token is saved under
+    /// [`ENV_TOKEN_GLOBAL`].
     ///
     /// # Errors
     ///
     /// Returns [`CoreError::SecretPersistenceRefused`], [`CoreError::SecretBackendUnavailable`],
-    /// or [`CoreError::Io`] under the same conditions as [`Self::save_token`].
+    /// [`CoreError::DotenvParse`], or [`CoreError::Io`] under the same conditions as
+    /// [`Self::save_token`].
     pub fn save_token_for_service(
         &self,
         service: &str,
         token: &BearerToken,
     ) -> Result<(), CoreError> {
         let svc_key = service_token_env_var(service);
-        self.save_token_with_key(token, |existing| {
-            if existing.contains_key(&svc_key) {
-                svc_key
+        match self.backend {
+            AuthBackend::Env => save_dotenv_token(&self.paths, token, |existing| {
+                if existing.contains_key(&svc_key) {
+                    svc_key
+                } else {
+                    ENV_TOKEN_GLOBAL.to_owned()
+                }
+            }),
+            AuthBackend::Keyring => {
+                let store = self.keyring.open()?;
+                let key = self.resolve_service_save_key(store.as_ref(), &svc_key);
+                set_password(store.as_ref(), &key, token)?;
+                self.cleanup_dotenv_after_keyring_save(&key);
+                Ok(())
+            }
+            AuthBackend::Auto => self.save_auto_for_service(&svc_key, token),
+        }
+    }
+
+    /// Removes stored tokens for `service` (both `KERM_<SERVICE>_API_TOKEN` and
+    /// `KERM_API_TOKEN`, plus legacy `IK_API_TOKEN` in `.env`) from the OS keyring and
+    /// `<config_dir>/kerm/.env`.
+    ///
+    /// Deletes `<config_dir>/kerm/.env` if no entries remain after removal, while preserving
+    /// unrelated keys.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CoreError::SecretBackendUnavailable`] when `AuthBackend::Keyring` is forced
+    /// and the OS keyring is unavailable, or [`CoreError::Io`] / [`CoreError::DotenvParse`] if
+    /// `<config_dir>/kerm/.env` cannot be updated.
+    pub fn clear_token_for_service(&self, service: &str) -> Result<ClearTokenReport, CoreError> {
+        let svc_key = service_token_env_var(service);
+        let cleared_keyring = self.keyring.clear_tokens(self.backend, &svc_key)?;
+        let cleared_env_file = remove_dotenv_keys(
+            &self.paths.env_path(),
+            &[svc_key.as_str(), ENV_TOKEN_GLOBAL, ENV_TOKEN_LEGACY],
+        )?;
+        let process_env_still_set = resolve_process_env(&svc_key).is_some();
+
+        Ok(ClearTokenReport {
+            cleared_keyring,
+            cleared_env_file,
+            process_env_still_set,
+        })
+    }
+
+    fn save_to_keyring_strict(&self, key: &str, token: &BearerToken) -> Result<(), CoreError> {
+        let store = self.keyring.open()?;
+        set_password(store.as_ref(), key, token)?;
+        self.cleanup_dotenv_after_keyring_save(key);
+        Ok(())
+    }
+
+    fn save_auto_with_key(&self, key: &str, token: &BearerToken) -> Result<(), CoreError> {
+        match self.save_to_keyring_strict(key, token) {
+            Ok(()) => Ok(()),
+            Err(err) => {
+                warn!(
+                    error = %err,
+                    "OS keyring unavailable while saving token; falling back to .env"
+                );
+                save_dotenv_token(&self.paths, token, |_| key.to_owned())
+            }
+        }
+    }
+
+    fn save_auto_for_service(&self, svc_key: &str, token: &BearerToken) -> Result<(), CoreError> {
+        match self.keyring.open() {
+            Ok(store) => {
+                let key = self.resolve_service_save_key(store.as_ref(), svc_key);
+                match set_password(store.as_ref(), &key, token) {
+                    Ok(()) => {
+                        self.cleanup_dotenv_after_keyring_save(&key);
+                        return Ok(());
+                    }
+                    Err(err) => {
+                        warn!(
+                            error = %err,
+                            "OS keyring write failed while saving token; falling back to .env"
+                        );
+                    }
+                }
+            }
+            Err(err) => {
+                warn!(
+                    error = %err,
+                    "OS keyring unavailable while saving token; falling back to .env"
+                );
+            }
+        }
+        save_dotenv_token(&self.paths, token, |existing| {
+            if existing.contains_key(svc_key) {
+                svc_key.to_owned()
             } else {
                 ENV_TOKEN_GLOBAL.to_owned()
             }
         })
     }
 
-    fn save_token_with_key(
+    fn resolve_service_save_key(
         &self,
-        token: &BearerToken,
-        resolve_key: impl FnOnce(&BTreeMap<String, String>) -> String,
-    ) -> Result<(), CoreError> {
-        if self.backend == AuthBackend::Keyring {
-            return Err(CoreError::SecretBackendUnavailable {
-                backend: "keyring",
-                reason: "OS keyring backend is not yet enabled; set [auth] backend = \"env\""
-                    .to_owned(),
-            });
-        }
-        if !self.paths.allow_secret_persistence() {
-            return Err(CoreError::SecretPersistenceRefused);
-        }
-
-        fs::create_dir_all(self.paths.config_dir())?;
-        restrict_dir_permissions(self.paths.config_dir())?;
-
-        let env_path = self.paths.env_path();
-        let mut entries = read_dotenv_map(&env_path)?;
-        let key = resolve_key(&entries);
-        entries.insert(key, token.expose_secret().to_owned());
-
-        write_dotenv_map(&env_path, &entries)
-    }
-}
-
-fn is_simple_bare_dotenv_value(value: &str) -> bool {
-    !value.is_empty()
-        && value
-            .chars()
-            .all(|c| c.is_ascii_graphic() && !matches!(c, '#' | '\'' | '"' | '\\' | '$'))
-}
-
-fn push_dotenv_value(out: &mut String, value: &str) {
-    if is_simple_bare_dotenv_value(value) {
-        out.push_str(value);
-        return;
-    }
-
-    out.push('"');
-    for ch in value.chars() {
-        match ch {
-            '\\' => out.push_str("\\\\"),
-            '"' => out.push_str("\\\""),
-            '$' => out.push_str("\\$"),
-            '\n' => out.push_str("\\n"),
-            _ => out.push(ch),
+        store: &keyring_core::CredentialStore,
+        svc_key: &str,
+    ) -> String {
+        let in_keyring = match get_password(store, svc_key) {
+            Ok(Some(_)) => true,
+            Ok(None) => false,
+            Err(err) => {
+                warn!(
+                    key = svc_key,
+                    error = %err,
+                    "failed to inspect OS keyring while selecting save key"
+                );
+                false
+            }
+        };
+        let in_dotenv = match read_dotenv_map(&self.paths.env_path()) {
+            Ok(map) => map.contains_key(svc_key),
+            Err(err) => {
+                warn!(
+                    path = %self.paths.env_path().display(),
+                    error = %err,
+                    "failed to inspect .env while selecting keyring key"
+                );
+                false
+            }
+        };
+        if in_keyring || in_dotenv {
+            svc_key.to_owned()
+        } else {
+            ENV_TOKEN_GLOBAL.to_owned()
         }
     }
-    out.push('"');
-}
 
-fn write_dotenv_map(
-    env_path: &std::path::Path,
-    entries: &BTreeMap<String, String>,
-) -> Result<(), CoreError> {
-    let mut content = String::new();
-    for (key, value) in entries {
-        content.push_str(key);
-        content.push('=');
-        push_dotenv_value(&mut content, value);
-        content.push('\n');
+    fn cleanup_dotenv_after_keyring_save(&self, key: &str) {
+        if let Err(err) = remove_dotenv_keys(&self.paths.env_path(), &[key]) {
+            warn!(
+                path = %self.paths.env_path().display(),
+                error = %err,
+                "token saved to OS keyring, but failed to clean up stale .env entry"
+            );
+        }
     }
-    write_secret_file(env_path, &content)?;
-    Ok(())
 }
 
 fn read_env_var(name: &str) -> Option<String> {
@@ -198,52 +336,10 @@ fn read_env_var(name: &str) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
-fn lookup_dotenv_with_warn(path: &std::path::Path, svc_key: &str) -> Option<String> {
-    match read_dotenv_map(path) {
-        Ok(map) => lookup_precedence(&map, svc_key),
-        Err(err) => {
-            warn!(
-                path = %path.display(),
-                error = %err,
-                "failed to read .env file while resolving token"
-            );
-            None
-        }
-    }
-}
-
-fn map_dotenv_error(err: dotenvy::Error) -> CoreError {
-    match err {
-        dotenvy::Error::Io(io_err) => CoreError::Io(io_err),
-        dotenvy::Error::LineParse(_, column) => CoreError::DotenvParse { column },
-        _ => CoreError::DotenvParse { column: 0 },
-    }
-}
-
-fn read_dotenv_map(path: &std::path::Path) -> Result<BTreeMap<String, String>, CoreError> {
-    let iter = match dotenvy::from_path_iter(path) {
-        Ok(iter) => iter,
-        Err(dotenvy::Error::Io(io_err)) if io_err.kind() == io::ErrorKind::NotFound => {
-            return Ok(BTreeMap::new());
-        }
-        Err(err) => return Err(map_dotenv_error(err)),
-    };
-    let mut map = BTreeMap::new();
-    for item in iter {
-        let (key, value) = item.map_err(map_dotenv_error)?;
-        map.insert(key, value);
-    }
-    Ok(map)
-}
-
-fn lookup_precedence(map: &BTreeMap<String, String>, svc_key: &str) -> Option<String> {
-    [svc_key, ENV_TOKEN_GLOBAL, ENV_TOKEN_LEGACY]
-        .into_iter()
-        .find_map(|key| {
-            map.get(key)
-                .map(|v| v.trim().to_owned())
-                .filter(|v| !v.is_empty())
-        })
+fn resolve_process_env(svc_key: &str) -> Option<String> {
+    read_env_var(svc_key)
+        .or_else(|| read_env_var(ENV_TOKEN_GLOBAL))
+        .or_else(|| read_env_var(ENV_TOKEN_LEGACY))
 }
 
 #[cfg(test)]
