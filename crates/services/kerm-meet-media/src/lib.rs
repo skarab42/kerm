@@ -17,7 +17,7 @@ pub mod webrtc;
 
 pub use audio::{AudioPipeline, list_audio_devices};
 pub use camera::{
-    CameraPipeline, RawVideoFrame, TARGET_CAM_MAX_HEIGHT, TARGET_CAM_MAX_WIDTH,
+    CameraPipeline, LocalCameraPreview, RawVideoFrame, TARGET_CAM_MAX_HEIGHT, TARGET_CAM_MAX_WIDTH,
     downscale_rgba_even, list_camera_devices,
 };
 pub use codec::{

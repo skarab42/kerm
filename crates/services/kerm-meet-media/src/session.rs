@@ -63,7 +63,10 @@ pub async fn run_voice_session(
     .await;
 }
 
-async fn emit_voice_event(event_tx: &mpsc::Sender<VoiceEvent>, event: VoiceEvent) -> bool {
+pub(crate) async fn emit_voice_event(
+    event_tx: &mpsc::Sender<VoiceEvent>,
+    event: VoiceEvent,
+) -> bool {
     if event_tx.send(event).await.is_err() {
         debug!("voice event receiver closed");
         return false;

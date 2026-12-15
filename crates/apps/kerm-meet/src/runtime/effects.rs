@@ -1,6 +1,5 @@
 //! Effect dispatch and Meet/WebRTC session lifecycle helpers for `kerm-meet`.
 
-use kerm_meet_media::VoiceSessionConfig;
 use kerm_meet_rt::{DisplayName, MeetCommand, MeetEvent, MeetSessionConfig, RoomName};
 use kerm_tui::{apply_window_title, dispatch_notification};
 use rust_i18n::t;
@@ -13,9 +12,8 @@ use super::{
         ConfigTaskKind, persist_meet_config, persist_ui_preference, save_recent_room,
         spawn_camera_enumeration, spawn_config_task, spawn_device_enumeration,
     },
-    handles::{
-        disconnect_gracefully, spawn_session_handle, spawn_voice_handle, stop_voice_gracefully,
-    },
+    handles::{disconnect_gracefully, spawn_session_handle, stop_voice_gracefully},
+    media::{send_voice_cmd, start_voice_session, stop_active_voice, stop_local_preview},
 };
 use crate::{
     action::{Action, Effect},
@@ -50,6 +48,7 @@ pub(super) fn init_meet_updates(
 
 pub(super) async fn shutdown_sessions(ctx: &mut RuntimeContext) {
     ctx.pending_initial_jwt = None;
+    stop_local_preview(ctx).await;
     if let Some(voice) = ctx.active_voice.take() {
         stop_voice_gracefully(voice).await;
     }
@@ -121,7 +120,7 @@ async fn dispatch_one_effect(ctx: &mut RuntimeContext, effect: Effect) {
         Effect::StartVoice { generation, config } => {
             start_voice_session(ctx, generation, *config).await;
         }
-        Effect::SendVoiceCommand(cmd) => send_voice_cmd(ctx, cmd),
+        Effect::SendVoiceCommand(cmd) => send_voice_cmd(ctx, cmd).await,
         Effect::StopVoice => stop_active_voice(ctx).await,
         Effect::LoadAudioDevices { generation } => {
             spawn_device_enumeration(generation, ctx.tx.clone());
@@ -217,12 +216,6 @@ fn spawn_config(ctx: &RuntimeContext, kind: ConfigTaskKind) {
     spawn_config_task(&ctx.store, ctx.tx.clone(), kind);
 }
 
-async fn stop_active_voice(ctx: &mut RuntimeContext) {
-    if let Some(voice) = ctx.active_voice.take() {
-        stop_voice_gracefully(voice).await;
-    }
-}
-
 fn send_meet_cmd(ctx: &RuntimeContext, cmd: MeetCommand) {
     let Some(handle) = &ctx.active_session else {
         if let MeetCommand::SendChat(body) = cmd {
@@ -261,23 +254,6 @@ fn report_chat_send_failure(ctx: &RuntimeContext, body: String, reason: String) 
     if let Err(err) = ctx.tx.try_send(action) {
         warn!(error = %err, "failed to forward Meet chat send failure to UI");
     }
-}
-
-fn send_voice_cmd(ctx: &RuntimeContext, cmd: kerm_meet_media::VoiceCommand) {
-    if let Some(Err(err)) = ctx.active_voice.as_ref().map(|v| v.cmd_tx.try_send(cmd)) {
-        warn!(error = %err, "failed to enqueue Meet voice command");
-    }
-}
-
-async fn start_voice_session(
-    ctx: &mut RuntimeContext,
-    generation: u64,
-    voice_cfg: VoiceSessionConfig,
-) {
-    if let Some(prev) = ctx.active_voice.take() {
-        stop_voice_gracefully(prev).await;
-    }
-    ctx.active_voice = Some(spawn_voice_handle(voice_cfg, generation, ctx.tx.clone()));
 }
 
 async fn start_meet_session(

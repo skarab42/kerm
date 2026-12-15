@@ -24,12 +24,7 @@ pub(super) fn handle_meet_event_at(
     now: Instant,
 ) -> Vec<Effect> {
     match event {
-        MeetEvent::ConnectionChanged(conn) => {
-            state.connection = conn;
-            if conn == ConnectionState::Disconnected && state.active_jingle_sid.is_some() {
-                return stop_room_voice(state);
-            }
-        }
+        MeetEvent::ConnectionChanged(conn) => return handle_connection_changed(state, conn),
         MeetEvent::JoinedRoom { room, .. } => return handle_joined_room(state, room, now),
         MeetEvent::ExtDiscoServices(services) => state.extdisco = services,
         MeetEvent::ParticipantUpserted(p) => return handle_participant_upserted(state, p, now),
@@ -70,6 +65,19 @@ pub(super) fn handle_meet_event_at(
         }
         MeetEvent::RoomJoinFailed(failure) => state.set_error_banner(room_join_message(failure)),
         MeetEvent::Error(err) => state.set_error_banner(err),
+    }
+    Vec::new()
+}
+
+fn handle_connection_changed(state: &mut AppState, conn: ConnectionState) -> Vec<Effect> {
+    let was_disconnected = state.connection == ConnectionState::Disconnected;
+    state.connection = conn;
+    let has_solo_preview =
+        !was_disconnected && (!state.local_media.video_muted || state.local_video_frame.is_some());
+    if conn == ConnectionState::Disconnected
+        && (state.active_jingle_sid.is_some() || has_solo_preview)
+    {
+        return stop_room_voice(state);
     }
     Vec::new()
 }
@@ -277,6 +285,9 @@ fn audio_degradation_banner(
 }
 
 fn handle_camera_status(state: &mut AppState, status: CameraDeviceStatus) -> Vec<Effect> {
+    if matches!(status, CameraDeviceStatus::Active { .. }) && state.local_media.video_muted {
+        return Vec::new();
+    }
     let unavailable = matches!(status, CameraDeviceStatus::Unavailable { .. });
     state.camera_status = status;
     if unavailable && !state.local_media.video_muted {

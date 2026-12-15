@@ -56,8 +56,11 @@ pub(super) async fn init_runtime_session(
         notify_caps,
         tx,
         session_generation: state.session_generation,
+        voice_generation: state.voice_generation,
+        video_muted: state.local_media.video_muted,
         active_session: None,
         active_voice: None,
+        local_preview: None,
         pending_initial_jwt,
     };
     if launch.auto_nick_eligible {
@@ -84,5 +87,7 @@ async fn dispatch_initial_room(state: &mut AppState, ctx: &mut RuntimeContext, r
         ctx.pending_initial_jwt = None;
         state.launch.initial_subject = None;
     }
+    ctx.voice_generation = state.voice_generation;
+    ctx.video_muted = state.local_media.video_muted;
     dispatch_effects(ctx, effects).await;
 }

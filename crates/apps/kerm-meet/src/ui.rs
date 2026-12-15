@@ -336,6 +336,39 @@ mod tests {
     }
 
     #[test]
+    fn solo_active_camera_shows_cam_on_and_video_badge_until_disconnected() {
+        use kerm_meet_media::{CameraDeviceStatus, VoiceState};
+
+        let _locale = crate::i18n::TestLocaleGuard::set("en");
+        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+        state.begin_room_join("standup-dev".to_owned());
+        state.connection = ConnectionState::Connected;
+        state.voice_state = VoiceState::Idle;
+        state.local_media.video_muted = false;
+        state.camera_status = CameraDeviceStatus::Active {
+            name: "USB Cam".to_owned(),
+        };
+        state.upsert_participant(Participant {
+            endpoint_id: "me".to_owned(),
+            nick: "Alice".to_owned(),
+            media: state.local_media,
+            role: None,
+            is_self: true,
+        });
+        assert!(!state.effective_local_media().video_muted);
+        let solo = render_to_string(&state, 80, 24);
+        assert!(solo.contains("Cam on") && solo.contains("[V]"), "{solo}");
+
+        state.connection = ConnectionState::Disconnected;
+        assert!(state.effective_local_media().video_muted);
+        let disconnected = render_to_string(&state, 80, 24);
+        assert!(
+            disconnected.contains("Cam off") && !disconnected.contains("[V]"),
+            "{disconnected}"
+        );
+    }
+
+    #[test]
     fn renders_audio_picker_modal_at_80x24() {
         use kerm_meet_media::{AudioDeviceInfo, AudioDevices};
 

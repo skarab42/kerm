@@ -5,6 +5,7 @@ mod devices;
 mod effects;
 mod handles;
 mod hd_video;
+mod media;
 #[cfg(test)]
 mod tests;
 
@@ -30,7 +31,7 @@ use self::handles::spawn_session_handle;
 use self::{
     bootstrap::init_runtime_session,
     effects::{dispatch_effects, shutdown_sessions},
-    handles::{SessionHandle, VoiceHandle},
+    handles::{LocalPreviewHandle, SessionHandle, VoiceHandle},
     hd_video::{EncodedVideoResult, HdVideoRenderer, flush_hd_video, is_hd_video_active},
 };
 use crate::{
@@ -48,8 +49,11 @@ struct RuntimeContext {
     notify_caps: NotifyCapabilities,
     tx: mpsc::Sender<Action>,
     session_generation: u64,
+    voice_generation: u64,
+    video_muted: bool,
     active_session: Option<SessionHandle>,
     active_voice: Option<VoiceHandle>,
+    local_preview: Option<LocalPreviewHandle>,
     pending_initial_jwt: Option<BearerToken>,
 }
 
@@ -156,6 +160,8 @@ async fn apply_loop_event(
             {
                 *force_full_repaint = true;
             }
+            ctx.voice_generation = state.voice_generation;
+            ctx.video_muted = state.local_media.video_muted;
             dispatch_effects(ctx, effects).await;
             *needs_redraw = true;
             pending

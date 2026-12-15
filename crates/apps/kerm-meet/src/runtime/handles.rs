@@ -2,7 +2,9 @@
 
 use std::time::Duration;
 
-use kerm_meet_media::{VoiceCommand, VoiceSessionConfig, run_voice_session};
+use kerm_meet_media::{
+    LocalCameraPreview, VoiceCommand, VoiceEvent, VoiceSessionConfig, run_voice_session,
+};
 use kerm_meet_rt::{MeetCommand, MeetSessionConfig, run_session};
 use tokio::{sync::mpsc, task::JoinHandle};
 
@@ -102,4 +104,38 @@ pub(super) async fn stop_voice_gracefully(handle: VoiceHandle) {
     handle
         .shutdown_gracefully(VoiceCommand::Stop, "voice engine")
         .await;
+}
+
+/// Handle for a solo local webcam preview running before `WebRTC` media starts.
+pub(super) struct LocalPreviewHandle {
+    preview: LocalCameraPreview,
+    forwarder: JoinHandle<()>,
+}
+
+impl LocalPreviewHandle {
+    pub(super) fn spawn(
+        preferred_device: Option<String>,
+        generation: u64,
+        ui_tx: mpsc::Sender<Action>,
+    ) -> Self {
+        let (ev_tx, mut ev_rx) = mpsc::channel::<VoiceEvent>(EVENT_CHANNEL_CAPACITY);
+        let preview = LocalCameraPreview::start(preferred_device, ev_tx);
+        let forwarder = tokio::spawn(async move {
+            while let Some(event) = ev_rx.recv().await {
+                if ui_tx
+                    .send(Action::Voice { generation, event })
+                    .await
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
+        Self { preview, forwarder }
+    }
+
+    pub(super) async fn stop(self) {
+        self.forwarder.abort();
+        self.preview.stop().await;
+    }
 }
