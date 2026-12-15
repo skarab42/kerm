@@ -12,8 +12,8 @@ use crate::{
 pub(in crate::ui) fn render_help_bar(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let km = &state.keymap;
     let resolved = match state.room_focus {
-        RoomFocus::Controls => controls_help_entries(km),
-        RoomFocus::Chat => chat_help_entries(km),
+        RoomFocus::Controls => controls_help_entries(km, state.launch.from_chat),
+        RoomFocus::Chat => chat_help_entries(km, state.launch.from_chat),
     };
     let drop_keys = drop_priority_keys(km);
     let drop_refs: Vec<&str> = drop_keys.iter().map(String::as_str).collect();
@@ -31,7 +31,15 @@ fn push_key(items: &mut Vec<(String, String)>, key: Option<String>, i18n_key: &s
     }
 }
 
-fn controls_help_entries(km: &MeetKeymap) -> Vec<(String, String)> {
+const fn quit_help_i18n_key(from_chat: bool) -> &'static str {
+    if from_chat {
+        "room.help_back_to_chat"
+    } else {
+        "room.help_quit"
+    }
+}
+
+fn controls_help_entries(km: &MeetKeymap, from_chat: bool) -> Vec<(String, String)> {
     let mut items = Vec::new();
     push_key(
         &mut items,
@@ -77,12 +85,12 @@ fn controls_help_entries(km: &MeetKeymap) -> Vec<(String, String)> {
     push_key(
         &mut items,
         km.common.global.primary_key(CommonGlobalAction::Quit),
-        "room.help_quit",
+        quit_help_i18n_key(from_chat),
     );
     items
 }
 
-fn chat_help_entries(km: &MeetKeymap) -> Vec<(String, String)> {
+fn chat_help_entries(km: &MeetKeymap, from_chat: bool) -> Vec<(String, String)> {
     let mut items = Vec::new();
     push_key(
         &mut items,
@@ -103,7 +111,7 @@ fn chat_help_entries(km: &MeetKeymap) -> Vec<(String, String)> {
     push_key(
         &mut items,
         km.common.global.primary_key(CommonGlobalAction::Quit),
-        "room.help_quit",
+        quit_help_i18n_key(from_chat),
     );
     items
 }

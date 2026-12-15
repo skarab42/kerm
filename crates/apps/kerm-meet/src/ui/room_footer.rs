@@ -44,12 +44,7 @@ fn build_status_strip_line(state: &AppState, max_width: usize) -> Line<'static> 
     let prefix = Span::styled(format!("  {dot} "), Style::default().fg(dot_color));
     let prefix_w = prefix.width();
 
-    let room = state.room_display_title("—");
-    let room_full = if room.starts_with('#') || room.starts_with('@') {
-        room
-    } else {
-        format!("# {room}")
-    };
+    let room_full = state.room_header_label("—");
     let min_room_w = Span::raw(&room_full).width().min(MIN_ROOM_WIDTH);
 
     let segments = collect_suffix_segments(state, dot_color);

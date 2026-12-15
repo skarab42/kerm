@@ -1,7 +1,10 @@
 //! Left sidebar for `kerm-meet`: brand pill header and live participants.
 
 use kerm_meet_rt::{MediaFlags, Participant};
-use kerm_tui::{Theme, render_brand_header, sanitize_terminal_text, truncate_to_width};
+use kerm_tui::{
+    Theme, render_brand_header, render_horizontal_divider, sanitize_terminal_text,
+    truncate_to_width,
+};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -19,16 +22,41 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         .constraints([Constraint::Length(2), Constraint::Min(4)])
         .split(area);
 
-    let brand = t!("app.brand");
-    let room = state.active_room.as_deref().unwrap_or("…");
-    render_brand_header(
-        frame,
-        sections[0],
-        (&brand, room),
-        state.room_focus == RoomFocus::Controls,
-        &state.theme,
-    );
+    render_sidebar_header(frame, sections[0], state);
     render_participants(frame, sections[1], state);
+}
+
+fn render_sidebar_header(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
+    let brand = t!("app.brand");
+    let focused = state.room_focus == RoomFocus::Controls;
+    if !state.launch.from_chat {
+        let subtitle = state.room_display_title("…");
+        render_brand_header(frame, area, (&brand, &subtitle), focused, &state.theme);
+        return;
+    }
+
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(1), Constraint::Length(1)])
+        .split(area);
+    let theme = &state.theme;
+    let pill = Span::styled(format!(" {brand} "), theme.pill_style());
+    let badge = t!("status.from_chat");
+    let budget = usize::from(rows[0].width).saturating_sub(2 + pill.width() + 2 + 1);
+    let trimmed = truncate_to_width(&badge, budget);
+
+    let line = Line::from(vec![
+        Span::raw("  "),
+        pill,
+        Span::styled(
+            format!("  {trimmed}"),
+            Style::default()
+                .fg(theme.accent_secondary)
+                .add_modifier(Modifier::BOLD),
+        ),
+    ]);
+    frame.render_widget(Paragraph::new(line), rows[0]);
+    render_horizontal_divider(frame, rows[1], theme, focused);
 }
 
 fn render_participants(frame: &mut Frame<'_>, area: Rect, state: &AppState) {

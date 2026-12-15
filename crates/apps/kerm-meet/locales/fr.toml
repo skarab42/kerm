@@ -50,6 +50,9 @@ help_newline = "Nouvelle ligne"
 help_leave = "Quitter salle"
 help_help = "Aide"
 help_quit = "Quitter"
+help_back_to_chat = "Retour kerm-chat"
+return_hint = "← Retour kerm-chat (%{key})"
+return_hint_short = "← kerm-chat (%{key})"
 
 [status]
 disconnected = "Déconnecté"

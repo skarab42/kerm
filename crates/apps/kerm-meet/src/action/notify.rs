@@ -79,10 +79,9 @@ pub(crate) fn sync_window_title(state: &mut AppState) -> Option<Effect> {
 }
 
 fn compute_window_title(state: &AppState) -> String {
-    let Some(room) = state.active_room.as_deref() else {
+    let Some(clean_room) = state.active_room_display_title() else {
         return BASE_WINDOW_TITLE.to_owned();
     };
-    let clean_room = sanitize_terminal_text(room);
     if state.unread_unfocused_chat > 0 {
         format!(
             "({}) {BASE_WINDOW_TITLE} · {clean_room}",
@@ -176,10 +175,7 @@ fn is_throttled(state: &AppState, kind: MeetNotifyKind, now: Instant) -> bool {
 
 fn room_notification_title(state: &AppState) -> String {
     state
-        .active_room
-        .as_deref()
-        .map(sanitize_terminal_text)
-        .filter(|room| !room.is_empty())
+        .active_room_display_title()
         .unwrap_or_else(|| BASE_WINDOW_TITLE.to_owned())
 }
 

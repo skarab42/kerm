@@ -201,14 +201,49 @@ impl AppState {
         self.apply_theme_name(&current);
     }
 
+    /// Returns the sanitized display title for the active room (`--subject` if set, else room slug),
+    /// or `None` when not in a room or when the sanitized title is empty.
+    #[must_use]
+    pub(crate) fn active_room_display_title(&self) -> Option<String> {
+        let fallback = self.active_room.as_deref()?;
+        let raw = self.launch.room_subject.as_deref().unwrap_or(fallback);
+        let clean = kerm_tui::sanitize_terminal_text(raw);
+        if clean.is_empty() {
+            let clean_fallback = kerm_tui::sanitize_terminal_text(fallback);
+            (!clean_fallback.is_empty()).then_some(clean_fallback)
+        } else {
+            Some(clean)
+        }
+    }
+
     /// Returns the sanitized display title for the active room (`--subject` if set, else room slug).
     #[must_use]
     pub(crate) fn room_display_title(&self, fallback: &str) -> String {
-        self.launch
-            .room_subject
+        self.active_room_display_title()
+            .unwrap_or_else(|| fallback.to_owned())
+    }
+
+    /// Formats the room label for headers and status strips: displays `--subject` verbatim
+    /// (sanitized) when present, and prepends `# ` only when falling back to a raw room slug.
+    #[must_use]
+    pub(crate) fn room_header_label(&self, fallback: &str) -> String {
+        if let Some(subject) = self.launch.room_subject.as_deref() {
+            let clean = kerm_tui::sanitize_terminal_text(subject);
+            if !clean.is_empty() {
+                return clean;
+            }
+        }
+        let slug = self
+            .active_room
             .as_deref()
-            .or(self.active_room.as_deref())
-            .map_or_else(|| fallback.to_owned(), kerm_tui::sanitize_terminal_text)
+            .map(kerm_tui::sanitize_terminal_text)
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| fallback.to_owned());
+        if slug.starts_with('#') || slug.starts_with('@') {
+            slug
+        } else {
+            format!("# {slug}")
+        }
     }
 }
 
