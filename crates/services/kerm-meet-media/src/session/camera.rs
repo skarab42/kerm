@@ -8,7 +8,7 @@ use tracing::debug;
 use crate::{
     camera::{CameraPipeline, RawVideoFrame},
     types::{CameraDeviceStatus, VoiceEvent},
-    video::{DecodedVideoFrame, encode_worker::VideoEncodeWorker},
+    video::encode_worker::VideoEncodeWorker,
 };
 
 struct PendingCameraOpen {
@@ -130,12 +130,9 @@ impl CameraTxState {
     ) {
         // UI preview is best-effort; reserve first so we avoid cloning `frame.rgba` when full/closed.
         if let Ok(permit) = event_tx.try_reserve() {
-            permit.send(VoiceEvent::LocalVideoFrame(DecodedVideoFrame {
-                endpoint_id: String::new(),
-                width: frame.width,
-                height: frame.height,
-                rgba: frame.rgba.clone(),
-            }));
+            permit.send(VoiceEvent::LocalVideoFrame(
+                frame.clone().into_local_preview(),
+            ));
         }
         if let Some(enc) = self.encoder.as_ref() {
             enc.submit(frame);

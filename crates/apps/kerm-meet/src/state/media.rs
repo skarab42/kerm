@@ -8,16 +8,17 @@ use super::AppState;
 impl AppState {
     /// Applies connection and device availability to the user's media preferences.
     pub(crate) fn effective_local_media(&self) -> MediaFlags {
-        let connected = self.connection == ConnectionState::Connected
-            && matches!(self.voice_state, VoiceState::Connected { .. });
+        let room_connected = self.connection == ConnectionState::Connected;
+        let voice_connected =
+            room_connected && matches!(self.voice_state, VoiceState::Connected { .. });
         MediaFlags {
-            audio_muted: !connected
+            audio_muted: !voice_connected
                 || self.local_media.audio_muted
                 || !self
                     .audio_status
                     .as_ref()
                     .is_some_and(AudioDeviceStatus::has_input),
-            video_muted: !connected
+            video_muted: !room_connected
                 || self.local_media.video_muted
                 || !matches!(self.camera_status, CameraDeviceStatus::Active { .. }),
             raised_hand: self.local_media.raised_hand,

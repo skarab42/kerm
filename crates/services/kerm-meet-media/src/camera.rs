@@ -2,6 +2,7 @@
 
 mod discovery;
 mod pixel;
+mod preview;
 #[cfg(test)]
 mod tests;
 
@@ -24,16 +25,16 @@ use nokhwa::{
 use tokio::sync::mpsc;
 use tracing::{debug, info, warn};
 
-pub use self::pixel::downscale_rgba_even;
 use self::{
     discovery::{
         CameraCandidate, format_camera_entries, open_first_working_camera, order_camera_candidates,
     },
     pixel::{decode_buffer_to_rgba, downscale_rgba_even_with},
 };
+pub use self::{pixel::downscale_rgba_even, preview::LocalCameraPreview};
 use crate::{
     types::{CameraDeviceInfo, CameraDeviceStatus},
-    video::DEFAULT_VIDEO_FPS,
+    video::{DEFAULT_VIDEO_FPS, DecodedVideoFrame},
 };
 
 /// Maximum encoded/preview width for local webcam capture (540p 16:9).
@@ -54,6 +55,19 @@ pub struct RawVideoFrame {
     pub height: u32,
     /// Packed row-major RGBA8 bytes (`width * height * 4`).
     pub rgba: Vec<u8>,
+}
+
+impl RawVideoFrame {
+    /// Consumes this captured RGBA frame as a local-preview [`DecodedVideoFrame`].
+    #[must_use]
+    pub fn into_local_preview(self) -> DecodedVideoFrame {
+        DecodedVideoFrame {
+            endpoint_id: String::new(),
+            width: self.width,
+            height: self.height,
+            rgba: self.rgba,
+        }
+    }
 }
 
 impl std::fmt::Debug for RawVideoFrame {
@@ -190,6 +204,29 @@ impl CameraPipeline {
             status: CameraDeviceStatus::Active { name },
             stop: Arc::new(AtomicBool::new(false)),
             handle: None,
+            rx,
+        };
+        (pipeline, tx)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn active_with_release_flag_for_test(
+        name: String,
+        released: Arc<AtomicBool>,
+    ) -> (Self, mpsc::Sender<RawVideoFrame>) {
+        let (tx, rx) = mpsc::channel(CAPTURE_QUEUE_CAP);
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_bg = Arc::clone(&stop);
+        let handle = thread::spawn(move || {
+            while !stop_bg.load(Ordering::Relaxed) {
+                thread::sleep(Duration::from_millis(5));
+            }
+            released.store(true, Ordering::Release);
+        });
+        let pipeline = Self {
+            status: CameraDeviceStatus::Active { name },
+            stop,
+            handle: Some(handle),
             rx,
         };
         (pipeline, tx)

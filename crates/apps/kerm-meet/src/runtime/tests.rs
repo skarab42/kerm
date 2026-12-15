@@ -141,8 +141,11 @@ async fn session_effects_use_the_same_occupant_for_join_updates_and_leave()
         notify_caps: kerm_tui::NotifyCapabilities::detect_from_env(|_| None),
         tx,
         session_generation: 1,
+        voice_generation: 1,
+        video_muted: true,
         active_session: Some(handle),
         active_voice: None,
+        local_preview: None,
         pending_initial_jwt: None,
     };
 
@@ -646,5 +649,279 @@ async fn failed_initial_room_or_code_clears_pending_jwt_and_initial_subject()
     dispatch_effects(&mut ctx, fx).await;
     assert!(ctx.pending_initial_jwt.is_none());
     assert!(state.launch.initial_subject.is_none());
+    Ok(())
+}
+
+async fn recv_camera_status(
+    rx: &mut mpsc::Receiver<Action>,
+    limit: Duration,
+) -> Result<(u64, kerm_meet_media::CameraDeviceStatus), Box<dyn std::error::Error>> {
+    let found = timeout(limit, async {
+        while let Some(action) = rx.recv().await {
+            if let Action::Voice {
+                generation,
+                event: VoiceEvent::CameraStatusChanged(status),
+            } = action
+            {
+                return Some((generation, status));
+            }
+        }
+        None
+    })
+    .await?
+    .ok_or("voice channel closed before camera status arrived")?;
+    Ok(found)
+}
+
+fn minimal_voice_config(state: &AppState) -> kerm_meet_media::VoiceSessionConfig {
+    kerm_meet_media::VoiceSessionConfig {
+        offer: kerm_meet_rt::JingleOffer {
+            sid: "sid-1".to_owned(),
+            from: "focus@test.local".to_owned(),
+            iq_id: "iq-1".to_owned(),
+            initiator: "focus@test.local".to_owned(),
+            bundle_group: Vec::new(),
+            contents: Vec::new(),
+        },
+        extdisco: Vec::new(),
+        input_device: None,
+        output_device: None,
+        camera_device: None,
+        initial_muted: true,
+        initial_video_muted: false,
+        initial_video_constraints: state.desired_video_constraints(),
+    }
+}
+
+#[tokio::test]
+async fn solo_camera_toggle_emits_camera_status_and_does_not_hang_without_active_voice()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use kerm_meet_media::CameraDeviceStatus;
+
+    let (mut state, mut ctx, mut rx) = default_runtime_session().await;
+    let _generation = state.begin_room_join("solo-cam".to_owned());
+    ctx.voice_generation = state.voice_generation;
+    state.room_focus = crate::state::RoomFocus::Controls;
+    assert!(ctx.active_voice.is_none() && ctx.local_preview.is_none());
+
+    let toggle_cam = || Action::Key(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE));
+    let on_fx = reduce(&mut state, toggle_cam());
+    assert!(!state.local_media.video_muted);
+    dispatch_effects(&mut ctx, on_fx).await;
+    assert!(ctx.local_preview.is_some());
+
+    let (gen_id, status) = recv_camera_status(&mut rx, Duration::from_secs(4)).await?;
+    assert_eq!(gen_id, state.voice_generation);
+    assert!(matches!(
+        status,
+        CameraDeviceStatus::Active { .. } | CameraDeviceStatus::Unavailable { .. }
+    ));
+
+    let _ = reduce(
+        &mut state,
+        Action::Voice {
+            generation: gen_id,
+            event: VoiceEvent::CameraStatusChanged(status),
+        },
+    );
+    if !state.local_media.video_muted {
+        let off_fx = reduce(&mut state, toggle_cam());
+        dispatch_effects(&mut ctx, off_fx).await;
+        let idle = recv_camera_status(&mut rx, Duration::from_secs(2)).await?;
+        assert_eq!(idle, (state.voice_generation, CameraDeviceStatus::Idle));
+    }
+
+    super::effects::shutdown_sessions(&mut ctx).await;
+    assert!(ctx.local_preview.is_none());
+    Ok(())
+}
+
+#[tokio::test]
+async fn solo_camera_preview_stops_on_disconnect_stop_voice_and_voice_handoff()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kerm_meet_media::CameraDeviceStatus;
+
+    let (mut state, mut ctx, _rx) = default_runtime_session().await;
+    let _generation = state.begin_room_join("solo-handoff".to_owned());
+    ctx.voice_generation = state.voice_generation;
+
+    let select_cam = Effect::SendVoiceCommand(VoiceCommand::SelectCamera(Some("USB".to_owned())));
+    dispatch_effects(&mut ctx, vec![select_cam]).await;
+    assert!(ctx.local_preview.is_none());
+
+    let unmute = Effect::SendVoiceCommand(VoiceCommand::SetVideoMuted(false));
+    let switch = Effect::SendVoiceCommand(VoiceCommand::SelectCamera(Some("USB".to_owned())));
+    dispatch_effects(&mut ctx, vec![unmute, switch]).await;
+    assert!(ctx.local_preview.is_some());
+
+    dispatch_effects(&mut ctx, vec![Effect::StopVoice]).await;
+    assert!(ctx.local_preview.is_none());
+
+    dispatch_effects(
+        &mut ctx,
+        vec![Effect::SendVoiceCommand(VoiceCommand::SetVideoMuted(false))],
+    )
+    .await;
+    assert!(ctx.local_preview.is_some());
+
+    let next_gen = state.voice_generation.wrapping_add(1);
+    let start_voice = Effect::StartVoice {
+        generation: next_gen,
+        config: Box::new(minimal_voice_config(&state)),
+    };
+    dispatch_effects(&mut ctx, vec![start_voice]).await;
+    assert!(ctx.local_preview.is_none() && ctx.active_voice.is_some());
+    assert_eq!(ctx.voice_generation, next_gen);
+
+    state.local_media.video_muted = true;
+    state.camera_status = CameraDeviceStatus::Idle;
+    let voice_gen = state.voice_generation;
+    let late = Action::Voice {
+        generation: voice_gen,
+        event: VoiceEvent::CameraStatusChanged(CameraDeviceStatus::Active {
+            name: "Late Cam".to_owned(),
+        }),
+    };
+    let _ = reduce(&mut state, late);
+    assert_eq!(state.camera_status, CameraDeviceStatus::Idle);
+
+    dispatch_effects(&mut ctx, vec![Effect::DisconnectSession]).await;
+    assert!(ctx.local_preview.is_none() && ctx.active_voice.is_none());
+    Ok(())
+}
+
+#[tokio::test]
+async fn select_camera_after_unavailable_auto_mute_does_not_restart_solo_preview()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kerm_meet_media::CameraDeviceStatus;
+
+    let (mut state, mut ctx, _rx) = default_runtime_session().await;
+    let _generation = state.begin_room_join("solo-unavail".to_owned());
+    ctx.voice_generation = state.voice_generation;
+
+    // Start solo preview while unmuted.
+    state.apply_local_camera_muted(false);
+    ctx.video_muted = state.local_media.video_muted;
+    dispatch_effects(
+        &mut ctx,
+        vec![Effect::SendVoiceCommand(VoiceCommand::SetVideoMuted(false))],
+    )
+    .await;
+    assert!(ctx.local_preview.is_some());
+
+    // Camera emits Unavailable -> reducer auto-mutes `local_media.video_muted = true`.
+    let voice_gen = state.voice_generation;
+    let _ = reduce(
+        &mut state,
+        Action::Voice {
+            generation: voice_gen,
+            event: VoiceEvent::CameraStatusChanged(CameraDeviceStatus::Unavailable {
+                reason: "busy".to_owned(),
+            }),
+        },
+    );
+    assert!(state.local_media.video_muted);
+
+    // Sync video_muted (as `apply_loop_event` does) and select a camera via `/camera`.
+    ctx.video_muted = state.local_media.video_muted;
+    dispatch_effects(
+        &mut ctx,
+        vec![Effect::SendVoiceCommand(VoiceCommand::SelectCamera(Some(
+            "USB".to_owned(),
+        )))],
+    )
+    .await;
+    assert!(
+        ctx.local_preview.is_none(),
+        "SelectCamera while auto-muted must clear stale preview without reopening webcam"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn signaling_disconnect_while_solo_with_camera_stops_preview_and_bumps_generation()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kerm_meet_media::CameraDeviceStatus;
+
+    let (mut state, mut ctx, _rx) = default_runtime_session().await;
+    let session_gen = state.begin_room_join("solo-disc".to_owned());
+    let initial_voice_gen = state.voice_generation;
+    ctx.voice_generation = initial_voice_gen;
+    state.connection = ConnectionState::Connected;
+    state.apply_local_camera_muted(false);
+    state.camera_status = CameraDeviceStatus::Active {
+        name: "Solo Cam".to_owned(),
+    };
+    state.set_local_video_frame(kerm_tui::RgbaFrame {
+        width: 2,
+        height: 2,
+        rgba: vec![255; 16],
+    });
+    dispatch_effects(
+        &mut ctx,
+        vec![Effect::SendVoiceCommand(VoiceCommand::SetVideoMuted(false))],
+    )
+    .await;
+    assert!(ctx.local_preview.is_some());
+
+    let effects = reduce(
+        &mut state,
+        Action::Meet {
+            generation: session_gen,
+            event: MeetEvent::ConnectionChanged(ConnectionState::Disconnected),
+        },
+    );
+    assert_eq!(effects, vec![Effect::StopVoice]);
+    assert!(state.local_video_frame.is_none());
+    assert_eq!(state.camera_status, CameraDeviceStatus::Idle);
+    assert_ne!(state.voice_generation, initial_voice_gen);
+
+    dispatch_effects(&mut ctx, effects).await;
+    assert!(ctx.local_preview.is_none());
+    Ok(())
+}
+
+#[tokio::test]
+async fn signaling_disconnect_after_jingle_terminated_still_stops_solo_preview()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kerm_meet_media::CameraDeviceStatus;
+
+    let (mut state, mut ctx, _rx) = default_runtime_session().await;
+    let session_gen = state.begin_room_join("solo-post-jingle".to_owned());
+    state.connection = ConnectionState::Connected;
+    state.voice_state = VoiceState::Disconnected;
+    state.apply_local_camera_muted(false);
+    state.camera_status = CameraDeviceStatus::Active {
+        name: "Solo Cam".to_owned(),
+    };
+    state.set_local_video_frame(kerm_tui::RgbaFrame {
+        width: 2,
+        height: 2,
+        rgba: vec![255; 16],
+    });
+    let initial_voice_gen = state.voice_generation;
+    ctx.voice_generation = initial_voice_gen;
+    dispatch_effects(
+        &mut ctx,
+        vec![Effect::SendVoiceCommand(VoiceCommand::SetVideoMuted(false))],
+    )
+    .await;
+    assert!(ctx.local_preview.is_some());
+
+    let effects = reduce(
+        &mut state,
+        Action::Meet {
+            generation: session_gen,
+            event: MeetEvent::ConnectionChanged(ConnectionState::Disconnected),
+        },
+    );
+    assert_eq!(effects, vec![Effect::StopVoice]);
+    assert!(state.local_video_frame.is_none());
+    assert_eq!(state.camera_status, CameraDeviceStatus::Idle);
+    assert_ne!(state.voice_generation, initial_voice_gen);
+
+    dispatch_effects(&mut ctx, effects).await;
+    assert!(ctx.local_preview.is_none());
     Ok(())
 }
