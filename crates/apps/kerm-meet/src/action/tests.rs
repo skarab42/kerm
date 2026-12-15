@@ -2292,3 +2292,138 @@ fn custom_theme_scrolled_picker_click_applies_entry() -> Result<(), Box<dyn std:
     std::fs::remove_dir_all(&dir)?;
     Ok(())
 }
+
+#[test]
+fn lobby_ten_digit_code_fences_stale_and_handles_errors_without_exiting()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kerm_meet_rt::RoomName;
+
+    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let effects = reduce(&mut state, Action::JoinRequested("123-4567-890".to_owned()));
+    assert_eq!(state.screen, Screen::Lobby);
+    assert!(state.launch.resolving_code && state.needs_tick());
+    assert_eq!(
+        effects,
+        vec![Effect::ResolveMeetingCode {
+            generation: 1,
+            digits: "1234567890".to_owned(),
+        }]
+    );
+
+    let ignored = reduce(
+        &mut state,
+        Action::MeetingCodeResolved {
+            generation: 99,
+            result: Ok(RoomName::parse("wrong-room")?),
+        },
+    );
+    assert_eq!(ignored, Vec::new());
+    assert_eq!(state.screen, Screen::Lobby);
+
+    let err_fx = reduce(
+        &mut state,
+        Action::MeetingCodeResolved {
+            generation: 1,
+            result: Err("Meeting code not found".to_owned()),
+        },
+    );
+    assert_eq!(err_fx, vec![Effect::ClearPendingJwt]);
+    assert!(!state.should_quit && !state.launch.resolving_code);
+    assert_eq!(state.screen, Screen::Lobby);
+    assert_eq!(state.banner.as_deref(), Some("Meeting code not found"));
+    Ok(())
+}
+
+#[test]
+fn in_flight_code_resolution_cannot_hijack_subsequent_room_join()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kerm_meet_rt::RoomName;
+
+    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let first_fx = reduce(&mut state, Action::JoinRequested("123-4567-890".to_owned()));
+    assert_eq!(
+        first_fx,
+        vec![Effect::ResolveMeetingCode {
+            generation: 1,
+            digits: "1234567890".to_owned(),
+        }]
+    );
+
+    let join_fx = reduce(&mut state, Action::JoinRequested("standup-dev".to_owned()));
+    assert_eq!(state.screen, Screen::Room);
+    assert_eq!(state.active_room.as_deref(), Some("standup-dev"));
+    assert_eq!(join_fx.len(), 1);
+
+    let late_fx = reduce(
+        &mut state,
+        Action::MeetingCodeResolved {
+            generation: 1,
+            result: Ok(RoomName::parse("old-room")?),
+        },
+    );
+    assert_eq!(late_fx, Vec::new());
+    assert_eq!(state.active_room.as_deref(), Some("standup-dev"));
+    Ok(())
+}
+
+#[test]
+fn lobby_ten_digit_code_resolves_and_connects() -> Result<(), Box<dyn std::error::Error>> {
+    use kerm_meet_rt::{DisplayName, RoomName};
+
+    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let effects = reduce(&mut state, Action::JoinRequested("1234567890".to_owned()));
+    assert_eq!(
+        effects,
+        vec![Effect::ResolveMeetingCode {
+            generation: 1,
+            digits: "1234567890".to_owned(),
+        }]
+    );
+    let ok_fx = reduce(
+        &mut state,
+        Action::MeetingCodeResolved {
+            generation: 1,
+            result: Ok(RoomName::parse("resolved-slug")?),
+        },
+    );
+    assert_eq!(state.screen, Screen::Room);
+    assert_eq!(state.active_room.as_deref(), Some("resolved-slug"));
+    assert_eq!(
+        ok_fx,
+        vec![Effect::Connect {
+            generation: state.session_generation,
+            room: RoomName::parse("resolved-slug")?,
+            nick: DisplayName::parse("Alice")?,
+        }]
+    );
+    Ok(())
+}
+
+#[test]
+fn profile_auto_nick_prefills_unmodified_lobby_and_never_overwrites_user_input()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kerm_meet_rt::DisplayName;
+
+    let mut state = AppState::new(ThemePreset::Charm, "os-user".to_owned(), Vec::new());
+    let _ = reduce(
+        &mut state,
+        Action::ProfileNickLoaded(DisplayName::parse("Alice Martin")?),
+    );
+    assert_eq!(state.nick_input, "Alice Martin");
+
+    // Once user types in Nick field, late profile responses must not overwrite it.
+    state.lobby_field = crate::state::LobbyField::Nick;
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('!'), KeyModifiers::NONE)),
+    );
+    assert!(state.launch.nick_edited);
+    assert_eq!(state.nick_input, "Alice Martin!");
+
+    let _ = reduce(
+        &mut state,
+        Action::ProfileNickLoaded(DisplayName::parse("Stale Name")?),
+    );
+    assert_eq!(state.nick_input, "Alice Martin!");
+    Ok(())
+}

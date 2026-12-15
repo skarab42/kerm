@@ -143,6 +143,7 @@ async fn session_effects_use_the_same_occupant_for_join_updates_and_leave()
         session_generation: 1,
         active_session: Some(handle),
         active_voice: None,
+        pending_initial_jwt: None,
     };
 
     timeout(Duration::from_secs(3), async {
@@ -272,7 +273,7 @@ async fn default_runtime_session() -> (AppState, RuntimeContext, mpsc::Receiver<
         ConfigStore::new(),
         MeetConfig::default(),
         kerm_tui::ThemeRegistry::builtin(),
-        None,
+        super::LaunchOptions::default(),
     )
     .await
 }
@@ -390,7 +391,7 @@ async fn send_chat_without_active_or_open_session_reports_error_and_restores_com
         ConfigStore::new(),
         MeetConfig::default(),
         kerm_tui::ThemeRegistry::builtin(),
-        None,
+        super::LaunchOptions::default(),
     )
     .await;
     let generation = state.begin_room_join("demo".to_owned());
@@ -563,4 +564,87 @@ async fn spinner_timer_does_not_burst_after_active_stall() {
         burst.is_err(),
         "overdue spinner ticks burst after an active stall"
     );
+}
+
+#[tokio::test]
+async fn initial_jwt_is_one_shot_and_ignored_without_initial_room()
+-> Result<(), Box<dyn std::error::Error>> {
+    let jwt = kerm_core::BearerToken::parse("eyJhbGciOiJIUzI1NiJ9.payload.sig")?;
+
+    // Without initial_room, pending_initial_jwt must not be retained for later manual joins.
+    let (_state, ctx, _rx) = init_runtime_session(
+        ConfigStore::new(),
+        MeetConfig::default(),
+        kerm_tui::ThemeRegistry::builtin(),
+        super::LaunchOptions {
+            initial_room: None,
+            initial_jwt: Some(jwt.clone()),
+            ..super::LaunchOptions::default()
+        },
+    )
+    .await;
+    assert!(ctx.pending_initial_jwt.is_none());
+
+    // With initial_room, the JWT is consumed by the initial Connect dispatch and never reused.
+    let (_state, mut ctx, _rx) = init_runtime_session(
+        ConfigStore::new(),
+        MeetConfig::default(),
+        kerm_tui::ThemeRegistry::builtin(),
+        super::LaunchOptions {
+            initial_room: Some("standup-dev".to_owned()),
+            initial_jwt: Some(jwt),
+            ..super::LaunchOptions::default()
+        },
+    )
+    .await;
+    assert!(ctx.pending_initial_jwt.is_none());
+    super::effects::shutdown_sessions(&mut ctx).await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn failed_initial_room_or_code_clears_pending_jwt_and_initial_subject()
+-> Result<(), Box<dyn std::error::Error>> {
+    let jwt = kerm_core::BearerToken::parse("eyJhbGciOiJIUzI1NiJ9.payload.sig")?;
+
+    // Invalid initial room fails local validation immediately -> must clear JWT and subject.
+    let (state, ctx, _rx) = init_runtime_session(
+        ConfigStore::new(),
+        MeetConfig::default(),
+        kerm_tui::ThemeRegistry::builtin(),
+        super::LaunchOptions {
+            initial_room: Some("!!!invalid!!!".to_owned()),
+            subject: Some("#ops".to_owned()),
+            initial_jwt: Some(jwt.clone()),
+            ..super::LaunchOptions::default()
+        },
+    )
+    .await;
+    assert!(ctx.pending_initial_jwt.is_none());
+    assert!(state.launch.initial_subject.is_none());
+
+    // Failing 10-digit code lookup -> must also clear JWT and subject.
+    let (mut state, mut ctx, _rx) = init_runtime_session(
+        ConfigStore::new(),
+        MeetConfig::default(),
+        kerm_tui::ThemeRegistry::builtin(),
+        super::LaunchOptions {
+            initial_room: Some("123-4567-890".to_owned()),
+            subject: Some("#ops".to_owned()),
+            initial_jwt: Some(jwt),
+            ..super::LaunchOptions::default()
+        },
+    )
+    .await;
+    let fx = reduce(
+        &mut state,
+        Action::MeetingCodeResolved {
+            generation: 1,
+            result: Err("Meeting code not found".to_owned()),
+        },
+    );
+    dispatch_effects(&mut ctx, fx).await;
+    assert!(ctx.pending_initial_jwt.is_none());
+    assert!(state.launch.initial_subject.is_none());
+    Ok(())
 }

@@ -49,12 +49,54 @@ pub(super) fn init_meet_updates(
 }
 
 pub(super) async fn shutdown_sessions(ctx: &mut RuntimeContext) {
+    ctx.pending_initial_jwt = None;
     if let Some(voice) = ctx.active_voice.take() {
         stop_voice_gracefully(voice).await;
     }
     if let Some(handle) = ctx.active_session.take() {
         disconnect_gracefully(handle).await;
     }
+}
+
+pub(super) fn spawn_profile_nick_lookup(store: ConfigStore, tx: mpsc::Sender<Action>) {
+    tokio::spawn(async move {
+        let token =
+            tokio::task::spawn_blocking(move || crate::meet_api::load_profile_token(&store))
+                .await
+                .inspect_err(|err| {
+                    tracing::debug!(error = %err, "profile token lookup task failed");
+                })
+                .ok()
+                .flatten();
+        let Some(token) = token else {
+            return;
+        };
+        if let Some(nick) = crate::meet_api::fetch_profile_display_name(&token).await
+            && let Err(err) = tx.send(Action::ProfileNickLoaded(nick)).await
+        {
+            tracing::debug!(error = %err, "failed to deliver profile auto-nick to UI");
+        }
+    });
+}
+
+fn spawn_code_resolution(generation: u64, digits: String, tx: mpsc::Sender<Action>) {
+    tokio::spawn(async move {
+        let result = match crate::meet_api::resolve_meeting_code(&digits).await {
+            Ok(room) => Ok(room),
+            Err(crate::meet_api::CodeResolveError::NotFound) => {
+                Err(t!("error.code_not_found").into_owned())
+            }
+            Err(crate::meet_api::CodeResolveError::Transport(detail)) => {
+                Err(t!("error.code_resolve_failed", detail = detail).into_owned())
+            }
+        };
+        if let Err(err) = tx
+            .send(Action::MeetingCodeResolved { generation, result })
+            .await
+        {
+            tracing::debug!(error = %err, "failed to deliver meeting code resolution to UI");
+        }
+    });
 }
 
 pub(super) async fn dispatch_effects(ctx: &mut RuntimeContext, effects: Vec<Effect>) {
@@ -70,6 +112,10 @@ async fn dispatch_one_effect(ctx: &mut RuntimeContext, effect: Effect) {
             room,
             nick,
         } => start_meet_session(ctx, generation, room, nick).await,
+        Effect::ResolveMeetingCode { generation, digits } => {
+            spawn_code_resolution(generation, digits, ctx.tx.clone());
+        }
+        Effect::ClearPendingJwt => ctx.pending_initial_jwt = None,
         Effect::SendMeetCommand(cmd) => send_meet_cmd(ctx, cmd),
         Effect::DisconnectSession => shutdown_sessions(ctx).await,
         Effect::StartVoice { generation, config } => {
@@ -240,10 +286,12 @@ async fn start_meet_session(
     room: RoomName,
     nick: DisplayName,
 ) {
+    let jwt = ctx.pending_initial_jwt.take();
     shutdown_sessions(ctx).await;
 
     ctx.session_generation = generation;
-    let session_cfg = MeetSessionConfig::production(room, nick);
+    let mut session_cfg = MeetSessionConfig::production(room, nick);
+    session_cfg.jwt = jwt.map(|t| t.expose_secret().to_owned());
     ctx.active_session = Some(spawn_session_handle(
         session_cfg,
         generation,

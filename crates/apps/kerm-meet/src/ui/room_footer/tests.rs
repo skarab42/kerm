@@ -192,3 +192,117 @@ fn unicode_and_emoji_room_name_respects_display_width_at_80_cols() {
     );
     assert!(strip.contains('🚀'), "missing room prefix emoji: {strip:?}");
 }
+
+#[test]
+fn subject_and_from_chat_render_cleanly_at_80x24() -> Result<(), Box<dyn std::error::Error>> {
+    use ratatui::{Terminal, backend::TestBackend};
+
+    let _locale = TestLocaleGuard::set("en");
+    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    state.launch.initial_subject = Some("#equipe".to_owned());
+    state.launch.from_chat = true;
+    state.begin_room_join("opaque-room-slug-123".to_owned());
+    state.connection = ConnectionState::Connected;
+
+    let mut terminal = Terminal::new(TestBackend::new(80, 24))?;
+    terminal.draw(|frame| crate::ui::room::render(frame, frame.area(), &state))?;
+    let buf = terminal.backend().buffer();
+    let mut rendered = String::new();
+    for y in 0..24 {
+        for x in 0..80 {
+            rendered.push_str(buf[(x, y)].symbol());
+        }
+        rendered.push('\n');
+    }
+    assert!(
+        rendered.contains("#equipe"),
+        "expected --subject title in room header/footer:\n{rendered}"
+    );
+    assert!(
+        !rendered.contains("# #equipe"),
+        "must not double-prefix # on subject:\n{rendered}"
+    );
+    assert!(
+        rendered.contains("← kerm-chat"),
+        "expected --from-chat badge at 80x24:\n{rendered}"
+    );
+
+    // Leaving the room clears the one-shot subject for subsequent joins.
+    state.reset_room();
+    state.begin_room_join("standup-dev".to_owned());
+    assert_eq!(state.room_display_title("—"), "standup-dev");
+    assert_eq!(state.room_header_label("—"), "# standup-dev");
+    Ok(())
+}
+
+fn assert_from_chat_frame(
+    state: &AppState,
+    size: (u16, u16),
+    locale: &str,
+    expected: (&str, &str, &str),
+) {
+    let (width, height) = size;
+    let (expected_hint, expected_help, unexpected_quit) = expected;
+    let top_row = render_full_frame_row(state, width, height, 0);
+    let status_row = render_full_frame_row(state, width, height, height - 3);
+    let help_row = render_full_frame_row(state, width, height, height - 1);
+
+    assert!(
+        top_row.contains("← kerm-chat"),
+        "[{locale} {width}x{height}] expected ← kerm-chat in top-left header: {top_row:?}"
+    );
+    assert!(
+        !top_row.contains("01a24c51") && !status_row.contains("01a24c51"),
+        "[{locale} {width}x{height}] raw UUID leaked: {top_row:?} | {status_row:?}"
+    );
+    assert!(
+        top_row.contains("Sébastien Mischler"),
+        "[{locale} {width}x{height}] expected subject in room header: {top_row:?}"
+    );
+    assert!(
+        !top_row.contains("# Sébastien") && !status_row.contains("# Sébastien"),
+        "[{locale} {width}x{height}] must not prepend `# ` to --subject: {top_row:?} | {status_row:?}"
+    );
+    assert!(
+        top_row.contains(expected_hint),
+        "[{locale} {width}x{height}] expected return hint {expected_hint:?}: {top_row:?}"
+    );
+    assert!(
+        help_row.contains(expected_help) && !help_row.contains(unexpected_quit),
+        "[{locale} {width}x{height}] expected {expected_help:?} (not {unexpected_quit:?}): {help_row:?}"
+    );
+}
+
+#[test]
+fn from_chat_dm_subject_hides_uuid_and_shows_return_hints_at_80x24_and_120x36() {
+    const UUID_ROOM: &str = "01a24c51-8001-717c-9d46-f1514a028b70";
+
+    for (locale, expected) in [
+        (
+            "en",
+            (
+                "← Back to kerm-chat (Ctrl+C)",
+                "Ctrl+C Back to kerm-chat",
+                "Ctrl+C Quit",
+            ),
+        ),
+        (
+            "fr",
+            (
+                "← Retour kerm-chat (Ctrl+C)",
+                "Ctrl+C Retour kerm-chat",
+                "Ctrl+C Quitter",
+            ),
+        ),
+    ] {
+        let _locale = TestLocaleGuard::set(locale);
+        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+        state.launch.initial_subject = Some("Sébastien Mischler".to_owned());
+        state.launch.from_chat = true;
+        let _ = state.begin_room_join(UUID_ROOM.to_owned());
+        state.connection = ConnectionState::Connected;
+
+        assert_from_chat_frame(&state, (80, 24), locale, expected);
+        assert_from_chat_frame(&state, (120, 36), locale, expected);
+    }
+}

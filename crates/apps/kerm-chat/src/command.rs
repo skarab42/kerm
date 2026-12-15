@@ -27,6 +27,13 @@ pub(crate) const COMMAND_SPECS: &[CommandDef] = &[
         description_key: "help_modal.cmd_msg",
     },
     CommandDef {
+        name: "meet",
+        aliases: &[],
+        usage: "/meet [target|web|decline|cancel]",
+        takes_arg: true,
+        description_key: "help_modal.cmd_meet",
+    },
+    CommandDef {
         name: "me",
         aliases: &[],
         usage: "/me <action>",
@@ -168,6 +175,8 @@ pub(crate) enum SlashCommand {
         target: Option<String>,
         text: Option<String>,
     },
+    /// `/meet [target|web|decline|cancel]` — start/join/manage a kMeet call from kerm-chat.
+    Meet(Option<String>),
     /// `/me <action>` — send `_<action>_` in the active channel.
     Me(Option<String>),
     /// `/mute [channel|category]` — mute the active channel, a named channel, or a custom category.
@@ -235,6 +244,7 @@ pub(crate) fn parse_input(raw: &str) -> ParsedInput {
             let command = match canonical {
                 "join" => SlashCommand::Join(opt_arg),
                 "msg" => parse_msg_args(args),
+                "meet" => SlashCommand::Meet(opt_arg),
                 "me" => SlashCommand::Me(opt_arg),
                 "mute" => SlashCommand::Mute(opt_arg),
                 "unmute" => SlashCommand::Unmute(opt_arg),

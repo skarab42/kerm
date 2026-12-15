@@ -1,6 +1,7 @@
 //! Async HTTP client for Infomaniak kChat v4 REST and `/broadcasting/auth` endpoints.
 
 mod channels;
+mod conferences;
 mod drafts;
 mod endpoints;
 mod files;
@@ -20,7 +21,7 @@ use serde::{Deserialize, de::DeserializeOwned};
 use uuid::Uuid;
 
 pub use self::{search::SearchPostsPage, threads::ThreadPostsQuery};
-use crate::{ApiError, BearerToken, HostResolver};
+use crate::{ApiError, BearerToken, HostResolver, Subdomain};
 
 /// Default request timeout for kChat HTTP calls.
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -147,7 +148,7 @@ impl ChatClient {
 
     pub(super) async fn post_json<B: serde::Serialize + Sync + ?Sized, T: DeserializeOwned>(
         &self,
-        subdomain: &crate::Subdomain,
+        subdomain: &Subdomain,
         path: &str,
         body: &B,
     ) -> Result<T, ApiError> {

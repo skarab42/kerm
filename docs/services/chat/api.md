@@ -86,6 +86,7 @@ Authorization: Bearer <KERM_API_TOKEN>
 | Search users | `POST /api/v4/users/search` | JSON body `{ term, team_id, allow_inactive: false }` → `Vec<User>`. Live kChat returns HTTP `422` on an empty `term`; `ChatClient::search_users` short-circuits blank terms locally. |
 | Client config | `GET /api/v4/config/client?format=old` | Optional workspace feature flags (`WebsocketURL`, `CollapsedThreads`, `EnableCustomUserStatuses`, emoji/GIF flags). |
 | User preferences | `GET /api/v4/users/me/preferences` | Includes recent custom statuses under `category: "custom_status"`, `name: "recent_custom_statuses"`. |
+| Active conferences | `GET /api/v4/conferences` | Lists active kMeet conferences visible to the user (`id`, `channel_id`, `url`, `user_id`, `create_at`, tolerant `participants` array/map/null). |
 
 ### 4.3 Writes
 
@@ -109,6 +110,9 @@ Authorization: Bearer <KERM_API_TOKEN>
 | Flag/save post | `PUT /api/v4/users/me/preferences` | `[{ user_id, category: "flagged_post", name: "<postId>", value: "true" }]` → `{ status: "OK" }` | M4 |
 | Unflag/unsave post | `POST /api/v4/users/me/preferences/delete` | `[{ user_id, category: "flagged_post", name: "<postId>", value: "true" }]` → `{ status: "OK" }` | M4 |
 | Create direct channel | `POST /api/v4/channels/direct` | `[userIdA, userIdB]` → `Channel` (`type: "D"`, idempotent if DM already exists) | M4 |
+| Start conference | `POST /api/v4/conferences` | `{ channel_id }` → `ConferenceJoin` (`id`, `channel_id`, `url`, redacted `BearerToken` `jwt`, optional `name`) | M4 |
+| Answer conference | `POST /api/v4/conferences/:callId/answer` | Joins an active call → `ConferenceJoin` (`jwt` redacted in `Debug`) | M4 |
+| Cancel / decline conference | `POST /api/v4/conferences/:callId/{cancel,decline}` | Cancels or declines an active call (empty/ignored JSON body) | M4 |
 
 ---
 

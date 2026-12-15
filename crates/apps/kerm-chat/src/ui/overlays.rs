@@ -263,11 +263,13 @@ fn help_command_rows() -> Vec<(String, String)> {
         .filter(|spec| {
             !matches!(
                 spec.name,
-                "unmute" | "saved" | "notify" | "keymap" | "update" | "quit"
+                "ws" | "unmute" | "saved" | "notify" | "keymap" | "update" | "quit"
             )
         })
         .map(|spec| {
             let (usage, desc) = match spec.name {
+                "join" => ("/join | /ws", t!("help_modal.cmd_join_ws")),
+                "meet" => ("/meet [target|web|…]", t!(spec.description_key)),
                 "mute" => ("/mute | /unmute", t!(spec.description_key)),
                 "search" => ("/search | /saved", t!(spec.description_key)),
                 "theme" => ("/theme | /keymap", t!("help_modal.cmd_theme_keymap")),

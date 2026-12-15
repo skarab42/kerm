@@ -3,6 +3,7 @@
 mod api_tasks;
 #[cfg(test)]
 mod bookmark_tests;
+mod bootstrap;
 mod config_effects;
 mod context;
 mod dm_tasks;
@@ -13,6 +14,8 @@ mod effects;
 mod error_map;
 mod hd_preview;
 mod media_tasks;
+mod meet_launch;
+mod meet_tasks;
 mod mutation_tasks;
 mod render_fix;
 mod search_tasks;
@@ -25,20 +28,17 @@ mod transfer_tasks;
 use std::io::stdout;
 
 use color_eyre::Result;
-use crossterm::event::{Event, EventStream, MouseEventKind};
+use crossterm::event::{EventStream, MouseEventKind};
 use futures_util::StreamExt;
-use kerm_chat_api::{BearerToken, ChatClient};
 use kerm_tui::{
-    TerminalEvent, TerminalSession, ThemePreset, ThemeRegistry, drain_wheel_burst,
-    poll_ready_terminal_event, wheel_scroll_direction,
+    TerminalEvent, TerminalSession, ThemeRegistry, drain_wheel_burst, poll_ready_terminal_event,
+    wheel_scroll_direction,
 };
-use rust_i18n::t;
 use tokio::sync::mpsc;
-use tracing::{info, warn};
+use tracing::info;
 
-#[cfg(test)]
-use self::{context::RefreshCoalescer, render_fix::collect_chat_line_tails};
 use self::{
+    bootstrap::init_runtime_session,
     context::{RealtimeHandle, RuntimeContext, UiTickTimer},
     effects::dispatch_effects,
     error_map::{
@@ -47,12 +47,13 @@ use self::{
     hd_preview::{HdPreviewCache, flush_hd_preview, is_hd_preview_active},
     media_tasks::PreviewFrameTimer,
     render_fix::collect_frame_fixes,
-    session_effects::spawn_workspace_load,
 };
+#[cfg(test)]
+use self::{context::RefreshCoalescer, render_fix::collect_chat_line_tails};
 use crate::{
-    action::{Action, Effect, MediaAction, reduce},
+    action::{Action, Effect, MediaAction, MeetLaunchRequest, reduce},
     config::{ConfigStore, UserConfig},
-    state::{AppState, MouseCapture, MutedVisibility},
+    state::AppState,
     ui,
 };
 
@@ -85,7 +86,7 @@ async fn run_loop(
     mut ctx: RuntimeContext,
     mut rx: mpsc::Receiver<Action>,
 ) -> Result<()> {
-    let mut events = EventStream::new();
+    let mut events = Some(EventStream::new());
     let mut tick = UiTickTimer::with_period(kerm_tui::UI_TICK_INTERVAL);
     let (mut needs_redraw, mut force_full_repaint) = (true, false);
     let mut preview = PreviewLoop::default();
@@ -109,19 +110,20 @@ async fn run_loop(
         } else {
             let interval = tick.sync(state.needs_tick());
             preview.frame_timer.sync(state.animated_preview_frame());
-            next_ui_event(&mut rx, &mut events, interval, &mut state, &mut preview).await
+            let ev_stream = events.get_or_insert_with(EventStream::new);
+            next_ui_event(&mut rx, ev_stream, interval, &mut state, &mut preview).await
         };
-        match next {
-            LoopEvent::Action(action) => {
-                let (pending, redraw) = handle_action(session, &mut state, &mut ctx, action);
-                pending_event = pending;
-                force_full_repaint |= redraw;
-                needs_redraw = true;
-            }
-            LoopEvent::Redraw => (force_full_repaint, needs_redraw) = (true, true),
-            LoopEvent::HdFrameReady => needs_redraw = true,
-            LoopEvent::Ignore => {}
-        }
+        let (next_pending, next_full, next_draw) = apply_loop_event(
+            session,
+            &mut events,
+            &mut state,
+            (&mut ctx, &mut preview),
+            next,
+        )
+        .await;
+        pending_event = next_pending;
+        force_full_repaint |= next_full;
+        needs_redraw |= next_draw;
     }
 
     preview
@@ -132,55 +134,35 @@ async fn run_loop(
     Ok(())
 }
 
-fn init_runtime_session(
-    store: ConfigStore,
-    user_config: UserConfig,
-    theme_registry: ThemeRegistry,
-    initial_token: Option<&str>,
-) -> (AppState, RuntimeContext, mpsc::Receiver<Action>) {
-    let env_display = store.env_path().display().to_string();
-    let (tx, rx) = mpsc::channel::<Action>(ACTION_CHANNEL_CAPACITY);
-    let (mut state, api) = build_initial_state(
-        &env_display,
-        initial_token,
-        user_config.workspace.clone(),
-        &tx,
-    );
-    state.auth_backend = user_config.auth.backend;
-    if let crate::state::Screen::Onboarding(onboarding) = &mut state.screen {
-        onboarding.storage =
-            crate::state::OnboardingStorage::from_backend(user_config.auth.backend);
+async fn apply_loop_event(
+    session: &mut TerminalSession,
+    events: &mut Option<EventStream>,
+    state: &mut AppState,
+    rt: (&mut RuntimeContext, &mut PreviewLoop),
+    event: LoopEvent,
+) -> (Option<LoopEvent>, bool, bool) {
+    let (ctx, preview) = rt;
+    match event {
+        LoopEvent::Action(action) => {
+            let (pending, redraw, meet_launch) = handle_action(session, state, ctx, action);
+            if let Some(req) = meet_launch {
+                let done = meet_launch::launch_from_loop(
+                    session,
+                    events,
+                    &mut preview.hd,
+                    (state.graphics_protocol, state.workspace_generation),
+                    req,
+                )
+                .await;
+                (Some(LoopEvent::Action(done)), true, true)
+            } else {
+                (pending, redraw, true)
+            }
+        }
+        LoopEvent::Redraw => (None, true, true),
+        LoopEvent::HdFrameReady => (None, false, true),
+        LoopEvent::Ignore => (None, false, false),
     }
-    state.theme_registry = theme_registry;
-    state.apply_theme_name(&user_config.ui.theme);
-    state.mouse_capture = MouseCapture::from_bool(user_config.ui.mouse_capture);
-    state.keymap_file = kerm_tui::KeymapFile::load(&store.keymap_path());
-    state.apply_keymap(user_config.ui.keymap);
-    state.notifications = user_config.notifications;
-    state.notify_caps = kerm_tui::NotifyCapabilities::from_env();
-    if user_config.hide_muted {
-        state.muted_visibility = MutedVisibility::Hidden;
-    }
-    state.seed_command_history(store.load_command_history());
-    state.seed_collapsed_sections(user_config.collapsed_sections.clone());
-    state.update_check = user_config.ui.update_check;
-    let update_state_path = kerm_tui::UiConfigStore::kerm_paths(&store).update_state_path();
-    if let Some(changelog) =
-        kerm_core::update::take_startup_changelog(&update_state_path, env!("CARGO_PKG_VERSION"))
-    {
-        state.open_overlay(crate::state::Overlay::WhatsNew(
-            kerm_tui::WhatsNewModalState::new(changelog.version, changelog.body),
-        ));
-    }
-    kerm_core::update::spawn_passive_update_check(
-        ("kerm-chat", env!("CARGO_PKG_VERSION")),
-        update_state_path,
-        user_config.ui.update_check,
-        tx.clone(),
-        |ev| Action::Workspace(crate::action::WorkspaceAction::Update(ev)),
-    );
-    let ctx = RuntimeContext::new(api, store, user_config, tx, state.notify_caps);
-    (state, ctx, rx)
 }
 
 fn draw_frame(
@@ -211,7 +193,7 @@ fn handle_action(
     state: &mut AppState,
     ctx: &mut RuntimeContext,
     action: Action,
-) -> (Option<LoopEvent>, bool) {
+) -> (Option<LoopEvent>, bool, Option<MeetLaunchRequest>) {
     let direction = match &action {
         Action::Mouse(mouse) => wheel_scroll_direction(mouse.kind),
         _ => None,
@@ -221,8 +203,9 @@ fn handle_action(
     let redraw = effects
         .iter()
         .any(|e| matches!(e, Effect::Session(crate::action::SessionEffect::Redraw)));
-    dispatch_effects(Some(session), ctx, state, effects);
-    (pending, redraw)
+    let (remaining, meet_launch) = meet_launch::extract_meet_launch(effects);
+    dispatch_effects(Some(session), ctx, state, remaining);
+    (pending, redraw, meet_launch)
 }
 
 /// Applies up to `kerm_tui::MAX_WHEEL_STEPS_PER_FRAME` queued same-direction wheel events after
@@ -262,12 +245,15 @@ async fn next_ui_event(
         () = preview.frame_timer.wait() => {
             LoopEvent::Action(Action::Media(MediaAction::AdvancePreviewFrame))
         }
-        maybe_event = events.next() => map_terminal_event(maybe_event, state),
+        maybe_event = events.next() => {
+            terminal_event_to_loop(kerm_tui::map_terminal_event(maybe_event), state)
+        }
     }
 }
 
+#[cfg(test)]
 fn map_terminal_event(
-    maybe_event: Option<std::io::Result<Event>>,
+    maybe_event: Option<std::io::Result<crossterm::event::Event>>,
     state: &mut AppState,
 ) -> LoopEvent {
     terminal_event_to_loop(kerm_tui::map_terminal_event(maybe_event), state)
@@ -287,51 +273,6 @@ fn terminal_event_to_loop(event: TerminalEvent, state: &mut AppState) -> LoopEve
         }
         TerminalEvent::Ignore => LoopEvent::Ignore,
     }
-}
-
-fn build_initial_state(
-    env_display: &str,
-    initial_token: Option<&str>,
-    preferred_workspace: Option<String>,
-    tx: &mpsc::Sender<Action>,
-) -> (AppState, Option<ChatClient>) {
-    let default_preset = ThemePreset::default();
-    let Some(raw) = initial_token else {
-        return (
-            AppState::onboarding(default_preset, env_display.to_owned(), None),
-            None,
-        );
-    };
-
-    BearerToken::parse(raw)
-        .map_err(kerm_chat_api::ApiError::from)
-        .and_then(|token| ChatClient::new(&token))
-        .map_or_else(
-            |err| {
-                warn!(error = ?err, "failed to initialize kChat client from stored token");
-                let msg = match err {
-                    kerm_chat_api::ApiError::InvalidInput { .. } => {
-                        t!("error.invalid_token").into_owned()
-                    }
-                    other => other.to_string(),
-                };
-                (
-                    AppState::onboarding(default_preset, env_display.to_owned(), Some(msg)),
-                    None,
-                )
-            },
-            |api| {
-                let state = AppState::new(default_preset);
-                spawn_workspace_load(
-                    api.clone(),
-                    preferred_workspace,
-                    env_display.to_owned(),
-                    state.workspace_generation,
-                    tx.clone(),
-                );
-                (state, Some(api))
-            },
-        )
 }
 
 pub(super) async fn send_action(tx: &mpsc::Sender<Action>, action: Action) {

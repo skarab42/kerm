@@ -116,6 +116,36 @@ fn window_title_tracks_lobby_room_unread_dedup_leave_and_toggle_off() {
 }
 
 #[test]
+fn window_title_prefers_subject_over_raw_uuid() {
+    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    state.launch.from_chat = true;
+    state.launch.initial_subject = Some("Sébastien Mischler".to_owned());
+    let _ = state.begin_room_join("01a24c51-8001-717c-9d46-f1514a028b70".to_owned());
+
+    let title = sync_window_title(&mut state);
+    assert_eq!(
+        title,
+        Some(Effect::SetWindowTitle(
+            "kerm-meet · Sébastien Mischler".to_owned()
+        ))
+    );
+
+    let t0 = Instant::now();
+    let _ = reduce(&mut state, Action::FocusChanged(false));
+    let msg_effects = handle_meet_event_at(
+        &mut state,
+        MeetEvent::MessageReceived(chat_msg("Sébastien", "bonjour", false)),
+        t0 + Duration::from_secs(1),
+    );
+    assert_eq!(
+        msg_effects,
+        vec![Effect::SetWindowTitle(
+            "(1) kerm-meet · Sébastien Mischler".to_owned()
+        )]
+    );
+}
+
+#[test]
 fn title_badge_disabled_from_start_never_emits_title_effects() {
     let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
     state.notifications.title_badge = false;

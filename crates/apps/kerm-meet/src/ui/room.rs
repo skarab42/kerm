@@ -2,9 +2,9 @@
 
 use kerm_meet_media::{AudioDeviceStatus, VoiceState};
 use kerm_tui::{
-    CompletionVisibility, SlashCompletion, composer_height, render_app_shell, render_banner_toast,
-    render_completion_slot, render_ghost_text, render_horizontal_divider, render_open_composer,
-    sanitize_terminal_text, truncate_to_width,
+    CommonGlobalAction, CompletionVisibility, SlashCompletion, Theme, composer_height,
+    render_app_shell, render_banner_toast, render_completion_slot, render_ghost_text,
+    render_horizontal_divider, render_open_composer, truncate_to_width,
 };
 use ratatui::{
     Frame,
@@ -114,6 +114,17 @@ fn split_workspace(area: Rect, composer_height: u16, has_video: bool) -> Workspa
     }
 }
 
+/// Minimum display columns for the secondary Jingle status label when a `--from-chat`
+/// return hint is also shown on the right of the room header.
+const MIN_HEADER_INFO_WIDTH: usize = 8;
+
+struct HeaderTrailing<'a> {
+    jingle_info: &'a str,
+    scroll_badge: &'a str,
+    return_hint: Option<&'a str>,
+    remaining: usize,
+}
+
 fn render_room_header(frame: &mut Frame<'_>, area: Rect, state: &AppState, effective_scroll: u16) {
     let rows = Layout::default()
         .direction(Direction::Vertical)
@@ -121,39 +132,96 @@ fn render_room_header(frame: &mut Frame<'_>, area: Rect, state: &AppState, effec
         .split(area);
     let theme = &state.theme;
 
-    let room_name = state
-        .active_room
-        .as_deref()
-        .map_or_else(|| "…".to_owned(), sanitize_terminal_text);
+    let left = format!("  {}", state.room_header_label("…"));
     let jingle_info = format_jingle_info(state);
     let scroll_badge = format_scroll_badge(effective_scroll, state.unread_below);
+    let total_w = usize::from(rows[0].width);
+    let left_w = Span::raw(&left).width();
+    let scroll_w = Span::raw(&scroll_badge).width();
 
-    let left = format!("  # {room_name}");
-    let reserved = Span::raw(&left).width() + Span::raw(&scroll_badge).width() + 5;
-    let trimmed_info = truncate_to_width(
-        &jingle_info,
-        usize::from(rows[0].width).saturating_sub(reserved),
+    let mut spans = vec![Span::styled(
+        left,
+        Style::default().fg(theme.text).add_modifier(Modifier::BOLD),
+    )];
+    let return_hint = select_return_hint(state, total_w.saturating_sub(left_w + scroll_w + 1));
+    push_header_middle_and_right(
+        &mut spans,
+        &HeaderTrailing {
+            jingle_info: &jingle_info,
+            scroll_badge: &scroll_badge,
+            return_hint: return_hint.as_deref(),
+            remaining: total_w.saturating_sub(left_w),
+        },
+        theme,
     );
 
-    let mut spans = vec![
-        Span::styled(
-            left,
-            Style::default().fg(theme.text).add_modifier(Modifier::BOLD),
-        ),
-        Span::raw("   "),
-        Span::styled(trimmed_info, Style::default().fg(theme.text_muted)),
-    ];
-    if !scroll_badge.is_empty() {
-        spans.push(Span::styled(
-            scroll_badge,
-            Style::default()
-                .fg(theme.accent_secondary)
-                .add_modifier(Modifier::BOLD),
-        ));
-    }
     frame.render_widget(Clear, area);
     frame.render_widget(Paragraph::new(Line::from(spans)), rows[0]);
     render_horizontal_divider(frame, rows[1], theme, false);
+}
+
+fn select_return_hint(state: &AppState, avail: usize) -> Option<String> {
+    if !state.launch.from_chat {
+        return None;
+    }
+    let key = state
+        .keymap
+        .common
+        .global
+        .primary_key(CommonGlobalAction::Quit)
+        .unwrap_or_else(|| "Ctrl+C".to_owned());
+    let full = t!("room.return_hint", key = key.as_str()).into_owned();
+    if avail >= Span::raw(&full).width() + 2 {
+        return Some(full);
+    }
+    let short = t!("room.return_hint_short", key = key.as_str()).into_owned();
+    (avail >= Span::raw(&short).width() + 2).then_some(short)
+}
+
+fn push_header_middle_and_right(
+    spans: &mut Vec<Span<'static>>,
+    trailing: &HeaderTrailing<'_>,
+    theme: &Theme,
+) {
+    let scroll_w = Span::raw(trailing.scroll_badge).width();
+    let Some(hint) = trailing.return_hint else {
+        let trimmed = truncate_to_width(
+            trailing.jingle_info,
+            trailing.remaining.saturating_sub(scroll_w + 5),
+        );
+        spans.push(Span::raw("   "));
+        spans.push(Span::styled(trimmed, Style::default().fg(theme.text_muted)));
+        push_accent_badge(spans, trailing.scroll_badge, theme);
+        return;
+    };
+
+    let hint_w = Span::raw(hint).width();
+    let info_budget = trailing
+        .remaining
+        .saturating_sub(3 + scroll_w + 2 + hint_w + 1);
+    let mut used = 0;
+    if info_budget >= MIN_HEADER_INFO_WIDTH {
+        let trimmed = truncate_to_width(trailing.jingle_info, info_budget);
+        used += 3 + Span::raw(&trimmed).width();
+        spans.push(Span::raw("   "));
+        spans.push(Span::styled(trimmed, Style::default().fg(theme.text_muted)));
+    }
+    if !trailing.scroll_badge.is_empty() {
+        used += scroll_w;
+        push_accent_badge(spans, trailing.scroll_badge, theme);
+    }
+    let pad = trailing.remaining.saturating_sub(used + hint_w + 1).max(2);
+    spans.push(Span::raw(" ".repeat(pad)));
+    push_accent_badge(spans, hint, theme);
+}
+
+fn push_accent_badge(spans: &mut Vec<Span<'static>>, text: &str, theme: &Theme) {
+    if !text.is_empty() {
+        let style = Style::default()
+            .fg(theme.accent_secondary)
+            .add_modifier(Modifier::BOLD);
+        spans.push(Span::styled(text.to_owned(), style));
+    }
 }
 
 fn format_jingle_info(state: &AppState) -> String {

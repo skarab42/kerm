@@ -12,6 +12,7 @@ mod inline_complete_tests;
 mod input;
 mod jump;
 mod media;
+mod meet;
 mod messages_input;
 mod mouse;
 mod mute;
@@ -46,6 +47,7 @@ pub(crate) use self::{
         ReactionParams, SearchPostsParams, SearchUsersParams, SessionEffect, SetPostFlaggedParams,
         StatusEffect, ThreadLoadParams, ThreadReplyParams, UpsertDraftParams,
     },
+    meet::{MeetAction, MeetEffect, MeetLaunchRequest},
     types::{
         Action, ClipboardTarget, DmAction, DraftClearPolicy, DraftDeleteFailure, MediaAction,
         PostAction, ReplyOrigin, SearchAction, SentPost, ThreadAction, WorkspaceAction,
@@ -78,6 +80,7 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
         Action::Media(action) => reduce_media(state, action),
         Action::Search(action) => search::reduce_search(state, action),
         Action::Dm(action) => dm::reduce_dm(state, action),
+        Action::Meet(action) => meet::reduce_meet(state, action),
     }
 }
 
