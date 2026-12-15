@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.7](https://github.com/skarab42/kerm/compare/v0.1.6...v0.1.7) - 2026-12-15
+
+### Added
+
+- *(chat)* add dedicated Threads view (All / Unread) ([#29](https://github.com/skarab42/kerm/pull/29)) ([#153](https://github.com/skarab42/kerm/pull/153))
+- *(chat,meet)* add authenticated /meet bridge, 10-digit meeting codes, and profile auto-nick ([#148](https://github.com/skarab42/kerm/pull/148))
+- *(core,chat)* add OS keyring backend for SecretStore and /logout ([#144](https://github.com/skarab42/kerm/pull/144))
+
+### Fixed
+
+- *(chat)* count only root messages and mentions for CRT channel unreads ([#151](https://github.com/skarab42/kerm/pull/151))
+
 ## [0.1.6](https://github.com/skarab42/kerm/compare/v0.1.5...v0.1.6) - 2026-12-13
 
 ### Added
