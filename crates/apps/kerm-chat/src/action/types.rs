@@ -14,7 +14,7 @@ use kerm_chat_api::{
         emoji::CustomEmoji,
         post::{Post, PostList, Reaction},
         server::Server,
-        thread::ThreadSummary,
+        thread::UserThreadsResponse,
         user::{CurrentUser, CustomStatus, PresenceState, User, UserStatus},
     },
 };
@@ -22,23 +22,12 @@ use kerm_chat_rt::RealtimeEvent;
 use kerm_core::UpdateEvent;
 use uuid::Uuid;
 
+use super::drafts::{DraftClearPolicy, DraftDeleteFailure};
 use crate::{
     attachments::PendingAttachment,
-    loader::{ChannelsRefreshSnapshot, LoadError},
-    state::{LoadedThreadPage, MediaPreviewContent},
+    loader::{ChannelsRefreshSnapshot, LoadError, UnreadThreadsTotals},
+    state::{LoadedThreadPage, MediaPreviewContent, ThreadsFilter},
 };
-
-/// Failure payload for a server-synced draft deletion so the reducer can restore and retry it.
-#[derive(Debug)]
-pub(crate) struct DraftDeleteFailure {
-    pub(crate) generation: u64,
-    pub(crate) subdomain: Subdomain,
-    pub(crate) user_id: Uuid,
-    pub(crate) channel_id: Uuid,
-    pub(crate) root_id: Option<Uuid>,
-    pub(crate) message: String,
-    pub(crate) update_at: u64,
-}
 
 /// Originating workspace, generation, and account identity for a confirmed thread reply.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,16 +42,6 @@ pub(crate) struct ReplyOrigin {
 pub(crate) struct SentPost {
     pub(crate) post: Post,
     pub(crate) draft_policy: DraftClearPolicy,
-}
-
-/// Controls whether a successful post send should delete the target's saved draft.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum DraftClearPolicy {
-    /// Never delete a saved draft (e.g. `/msg` or `/me`).
-    Keep,
-    /// Delete the draft only if it still matches the snapshot captured at submit time
-    /// or the sent message itself (e.g. flushed while in flight).
-    IfUnchanged(Option<String>),
 }
 
 /// Fencing target for an asynchronous clipboard image read.
@@ -85,7 +64,7 @@ pub(crate) struct WorkspaceSnapshot {
     pub(crate) category_order: Vec<String>,
     pub(crate) users: Vec<User>,
     pub(crate) statuses: HashMap<Uuid, PresenceState>,
-    pub(crate) unread_threads: Vec<ThreadSummary>,
+    pub(crate) unread_threads_totals: UnreadThreadsTotals,
     pub(crate) drafts: Vec<Draft>,
     pub(crate) flagged_post_ids: HashSet<Uuid>,
     pub(crate) custom_emojis: Vec<CustomEmoji>,
@@ -252,6 +231,24 @@ pub(crate) enum ThreadAction {
         generation: u64,
         channel_id: Uuid,
         root_post_id: Uuid,
+        message: String,
+    },
+    ListLoaded {
+        generation: u64,
+        request_id: u64,
+        filter: ThreadsFilter,
+        append: bool,
+        response: Box<UserThreadsResponse>,
+        users: Vec<User>,
+    },
+    ListLoadFailed {
+        generation: u64,
+        request_id: u64,
+        message: String,
+    },
+    /// `(generation, localized_error_message)` for failed optimistic thread mutations.
+    MutationFailed {
+        generation: u64,
         message: String,
     },
 }

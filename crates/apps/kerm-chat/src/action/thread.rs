@@ -55,6 +55,11 @@ pub(super) fn reduce_thread(state: &mut AppState, action: ThreadAction) -> Vec<E
             );
             Vec::new()
         }
+        ThreadAction::ListLoaded { .. }
+        | ThreadAction::ListLoadFailed { .. }
+        | ThreadAction::MutationFailed { .. } => {
+            super::threads_view::reduce_threads_list_action(state, action)
+        }
     }
 }
 
@@ -100,17 +105,22 @@ pub(super) fn handle_thread_loaded(state: &mut AppState, page: LoadedThreadPage)
     if is_older {
         return effects;
     }
-    state.mark_unread_thread_read(root_post_id);
-    let Some(thread) = state.thread.as_deref() else {
+    if state.mark_thread_read_local(root_post_id)
+        && let Some(title) = super::notify::sync_window_title(state)
+    {
+        effects.push(title);
+    }
+    let Some(thread) = state.thread.as_deref_mut() else {
         return effects;
     };
     if thread.root_post_id != root_post_id || thread.reply_count() == 0 {
         return effects;
     }
     let timestamp_ms = thread.latest_timestamp_ms();
-    if timestamp_ms == 0 {
+    if timestamp_ms == 0 || timestamp_ms <= thread.last_marked_read_at.unwrap_or(0) {
         return effects;
     }
+    thread.last_marked_read_at = Some(timestamp_ms);
     if let Some(server) = state.active_server() {
         effects.push(Effect::Post(PostEffect::MarkThreadRead(
             MarkThreadReadParams {
@@ -119,6 +129,7 @@ pub(super) fn handle_thread_loaded(state: &mut AppState, page: LoadedThreadPage)
                 team_id: server.effective_team_id(),
                 thread_id: root_post_id,
                 timestamp_ms,
+                surface_errors: false,
             },
         )));
     }
@@ -211,15 +222,25 @@ pub(super) fn handle_thread_reply_sent(
     );
     state.upsert_thread_reply(sent.post);
     if timestamp_ms != 0
-        && let Some(server) = state.active_server()
+        && let Some((subdomain, team_id)) = state
+            .active_server()
+            .map(|s| (s.name.clone(), s.effective_team_id()))
     {
+        if let Some(thread) = state.thread.as_deref_mut()
+            && thread.channel_id == channel_id
+            && thread.root_post_id == root_id
+            && timestamp_ms > thread.last_marked_read_at.unwrap_or(0)
+        {
+            thread.last_marked_read_at = Some(timestamp_ms);
+        }
         effects.push(Effect::Post(PostEffect::MarkThreadRead(
             MarkThreadReadParams {
                 generation: state.workspace_generation,
-                subdomain: server.name.clone(),
-                team_id: server.effective_team_id(),
+                subdomain,
+                team_id,
                 thread_id: root_id,
                 timestamp_ms,
+                surface_errors: false,
             },
         )));
     }
@@ -232,13 +253,15 @@ pub(super) fn handle_thread_reply_failed(state: &mut AppState, failure: ThreadRe
     if failure.generation != state.workspace_generation {
         return;
     }
-    if let Some(thread) = state.thread.as_deref_mut()
-        && thread.channel_id == failure.channel_id
-        && thread.root_post_id == failure.root_post_id
-    {
-        thread.in_flight_reply = None;
-    }
-    if state.active_channel_id == Some(failure.channel_id) {
+    let matches_open_thread = state.thread.as_deref_mut().is_some_and(|thread| {
+        if thread.channel_id == failure.channel_id && thread.root_post_id == failure.root_post_id {
+            thread.in_flight_reply = None;
+            true
+        } else {
+            false
+        }
+    });
+    if state.active_channel_id == Some(failure.channel_id) || matches_open_thread {
         state.set_error(failure.message);
     }
 }

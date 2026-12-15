@@ -1,10 +1,9 @@
-//! Collapsible sidebar section helpers and unread-thread row builders on [`AppState`].
+//! Collapsible sidebar section helpers on [`AppState`].
 
 use std::collections::{HashMap, HashSet};
 
-use kerm_chat_api::models::{
-    channel::{ChannelCategory, ChannelMember, ChannelType, ChannelUnreadSummary},
-    thread::ThreadSummary,
+use kerm_chat_api::models::channel::{
+    ChannelCategory, ChannelMember, ChannelType, ChannelUnreadSummary,
 };
 use rust_i18n::t;
 use uuid::Uuid;
@@ -18,8 +17,6 @@ pub(super) const SECTION_FAVORITES: &str = "favorites";
 pub(super) const SECTION_CHANNELS: &str = "channels";
 /// Stable section identifier for Direct Messages.
 pub(super) const SECTION_DIRECT_MESSAGES: &str = "direct_messages";
-/// Stable section identifier for Unread Threads.
-pub(super) const SECTION_UNREAD_THREADS: &str = "unread_threads";
 /// Stable section identifier for Muted channels.
 pub(super) const SECTION_MUTED: &str = "muted";
 
@@ -133,15 +130,6 @@ pub(super) fn sort_standard_sections(sections: &mut [ChannelSection]) {
 }
 
 impl AppState {
-    /// Removes `thread_id` from the unread threads list and refreshes the sidebar if present.
-    pub(crate) fn mark_unread_thread_read(&mut self, thread_id: Uuid) {
-        let before = self.unread_threads.len();
-        self.unread_threads.retain(|t| t.id != thread_id);
-        if self.unread_threads.len() != before {
-            self.rebuild_sidebar();
-        }
-    }
-
     /// Returns `true` when `section_id` is currently collapsed (`MUTED` starts collapsed by default).
     #[must_use]
     pub(super) fn is_section_collapsed(&self, section_id: &str) -> bool {
@@ -266,6 +254,19 @@ impl AppState {
     }
 }
 
+/// Extracts the other user's UUID from a kChat DM channel slug (`<uuid_a>__<uuid_b>`).
+#[must_use]
+pub(crate) fn dm_peer_id(channel_name: &str, me_id: Option<Uuid>) -> Option<Uuid> {
+    let (left, right) = channel_name.split_once("__")?;
+    let a = Uuid::parse_str(left).ok()?;
+    let b = Uuid::parse_str(right).ok()?;
+    match me_id {
+        Some(me) if a == me => Some(b),
+        Some(me) if b == me => Some(a),
+        _ => Some(a),
+    }
+}
+
 /// Returns the effective CRT root/urgent unread mention count for a channel.
 #[must_use]
 pub(crate) fn effective_mention_count(unread: &ChannelUnreadSummary) -> u64 {
@@ -306,39 +307,6 @@ pub(super) fn push_channel_section(
             items
                 .into_iter()
                 .map(|entry| SidebarRow::Channel(Box::new(entry))),
-        );
-    }
-}
-
-pub(super) fn push_threads_section(
-    rows: &mut Vec<SidebarRow>,
-    id: &str,
-    title: &str,
-    items: &[ThreadSummary],
-    collapsed: bool,
-) {
-    if items.is_empty() {
-        return;
-    }
-    if !rows.is_empty() {
-        rows.push(SidebarRow::Spacer);
-    }
-    let unread_mentions: u64 = items.iter().map(|t| t.unread_mentions).sum();
-    rows.push(SidebarRow::Header(SidebarHeader {
-        id: id.to_owned(),
-        title: title.to_owned(),
-        collapsed,
-        item_count: items.len(),
-        unread_mentions,
-        unread_count: items.len(),
-    }));
-    if !collapsed {
-        let mut sorted: Vec<ThreadSummary> = items.to_vec();
-        sorted.sort_by_key(|t| std::cmp::Reverse(t.last_reply_at));
-        rows.extend(
-            sorted
-                .into_iter()
-                .map(|summary| SidebarRow::Thread(Box::new(summary))),
         );
     }
 }

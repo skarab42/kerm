@@ -39,6 +39,9 @@ fn complete_command_arg(cmd: &str, arg: &str, ctx: &CompletionContext<'_>) -> Ve
         "/mouse" => complete_from_list(["on", "off"].into_iter(), arg, "", |v| {
             format!("/mouse {v}")
         }),
+        "/threads" => complete_from_list(["all", "unread"].into_iter(), arg, "", |v| {
+            format!("/threads {v}")
+        }),
         "/notify" => complete_from_list(
             ["off", "mentions", "all", "test"].into_iter(),
             arg,

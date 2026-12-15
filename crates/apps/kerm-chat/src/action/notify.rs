@@ -23,10 +23,11 @@ pub(crate) const CHANNEL_NOTIFY_COOLDOWN: Duration = Duration::from_secs(3);
 /// Default terminal window/tab title when unread count is zero or title badges are disabled.
 pub(crate) const BASE_WINDOW_TITLE: &str = "kerm-chat";
 
-/// Computes total unread count across non-muted channels plus mentions in muted channels.
+/// Computes total unread count across non-muted channels, mentions in muted channels,
+/// and unread followed threads.
 #[must_use]
 pub(crate) fn total_unread_badge_count(state: &AppState) -> u64 {
-    state
+    let channel_unreads: u64 = state
         .channel_entries
         .iter()
         .map(|entry| {
@@ -37,7 +38,11 @@ pub(crate) fn total_unread_badge_count(state: &AppState) -> u64 {
                 entry.unread.unread_root_count.max(mentions)
             }
         })
-        .sum()
+        .sum();
+    let thread_unreads = state
+        .unread_threads_count
+        .max(state.unread_threads_mentions);
+    channel_unreads.saturating_add(thread_unreads)
 }
 
 /// Clears any previously emitted window title (e.g. when toggling badges off or leaving chat).

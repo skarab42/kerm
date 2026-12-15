@@ -3,7 +3,7 @@
 use kerm_chat_api::{PostPageCursor, Subdomain, models::channel::UpdateChannelCategoryRequest};
 use uuid::Uuid;
 
-use crate::action::types::DraftClearPolicy;
+use crate::{action::DraftClearPolicy, state::ThreadsFilter};
 
 /// Parameters for loading a channel's posts (`Latest` or `Around(post_id)`).
 #[derive(Debug, PartialEq, Eq)]
@@ -67,6 +67,38 @@ pub(crate) struct MarkThreadReadParams {
     pub(crate) team_id: Uuid,
     pub(crate) thread_id: Uuid,
     pub(crate) timestamp_ms: u64,
+    pub(crate) surface_errors: bool,
+}
+
+/// Parameters for loading a page of followed threads in the dedicated Threads view.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct ThreadsListLoadParams {
+    pub(crate) generation: u64,
+    pub(crate) subdomain: Subdomain,
+    pub(crate) team_id: Uuid,
+    pub(crate) filter: ThreadsFilter,
+    pub(crate) before: Option<Uuid>,
+    pub(crate) request_id: u64,
+}
+
+/// Parameters for marking a thread as unread starting from `post_id`.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct MarkThreadUnreadParams {
+    pub(crate) generation: u64,
+    pub(crate) subdomain: Subdomain,
+    pub(crate) team_id: Uuid,
+    pub(crate) thread_id: Uuid,
+    pub(crate) post_id: Uuid,
+}
+
+/// Parameters for following or unfollowing a thread.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct SetThreadFollowingParams {
+    pub(crate) generation: u64,
+    pub(crate) subdomain: Subdomain,
+    pub(crate) team_id: Uuid,
+    pub(crate) thread_id: Uuid,
+    pub(crate) following: bool,
 }
 
 /// Parameters for adding or removing an emoji reaction on a post.

@@ -15,6 +15,7 @@ mod sidebar;
 mod sidebar_sections;
 mod stream;
 mod thread;
+mod threads_view;
 mod types;
 mod typing;
 
@@ -28,7 +29,6 @@ use kerm_chat_api::models::{
     channel::{Channel, ChannelCategory, ChannelMember},
     emoji::CustomEmoji,
     server::Server,
-    thread::ThreadSummary,
     user::{CurrentUser, CustomStatus, PresenceState, User},
 };
 use kerm_chat_rt::ConnectionState;
@@ -53,10 +53,10 @@ pub(crate) use self::{
         SearchModalState, SearchTab, StatusPickerState, ThemePickerState, WorkspacePickerState,
     },
     reactions::{ReactionCandidate, filtered_reactions_for_post},
-    sidebar::dm_peer_id,
-    sidebar_sections::effective_mention_count,
+    sidebar_sections::{dm_peer_id, effective_mention_count},
     stream::MessageStreamState,
     thread::{InFlightThreadReply, LoadedThreadPage, ThreadState},
+    threads_view::{MainView, THREADS_PAGE_SIZE, ThreadsFilter, ThreadsViewState},
     types::{
         Banner, BannerKind, ChannelEntry, CompletionVisibility, EditingPost, FocusPane,
         LayoutRegions, LoadStatus, LoadedPostPage, MAX_CHANNEL_POSTS_BUFFER, MessageRenderCache,
@@ -66,7 +66,10 @@ pub(crate) use self::{
     },
 };
 #[cfg(test)]
-pub(crate) use self::{overlays::SEARCH_DEBOUNCE_TICKS, stream::PREFETCH_THRESHOLD_LINES};
+pub(crate) use self::{
+    overlays::SEARCH_DEBOUNCE_TICKS, stream::PREFETCH_THRESHOLD_LINES,
+    threads_view::ThreadsLoadPhase,
+};
 use crate::{attachments::PendingAttachment, config::NotificationConfig, keymap::ChatKeymap};
 
 /// Complete mutable TUI state owned by the single UI event loop.
@@ -81,6 +84,7 @@ pub(crate) struct AppState {
     pub(crate) graphics_protocol: GraphicsProtocol,
     pub(crate) spinner_frame: usize,
     pub(crate) screen: Screen,
+    pub(crate) main_view: MainView,
     pub(crate) focus: FocusPane,
     pub(crate) overlay: Overlay,
     pub(crate) load_status: LoadStatus,
@@ -104,7 +108,9 @@ pub(crate) struct AppState {
     pub(crate) members: HashMap<Uuid, ChannelMember>,
     pub(crate) categories: Vec<ChannelCategory>,
     pub(crate) category_order: Vec<String>,
-    pub(crate) unread_threads: Vec<ThreadSummary>,
+    pub(crate) threads_view: ThreadsViewState,
+    pub(crate) unread_threads_count: u64,
+    pub(crate) unread_threads_mentions: u64,
     pub(crate) drafts: HashMap<DraftKey, DraftEntry>,
     pub(crate) flagged_post_ids: HashSet<Uuid>,
     pub(crate) bookmark_request_ids: HashMap<Uuid, u64>,
@@ -191,6 +197,7 @@ impl AppState {
             graphics_protocol,
             spinner_frame: 0,
             screen,
+            main_view: MainView::Channel,
             focus: FocusPane::Composer,
             overlay: Overlay::None,
             load_status,
@@ -214,7 +221,9 @@ impl AppState {
             members: HashMap::new(),
             categories: Vec::new(),
             category_order: Vec::new(),
-            unread_threads: Vec::new(),
+            threads_view: ThreadsViewState::default(),
+            unread_threads_count: 0,
+            unread_threads_mentions: 0,
             drafts: HashMap::new(),
             flagged_post_ids: HashSet::new(),
             bookmark_request_ids: HashMap::new(),
@@ -278,41 +287,6 @@ impl AppState {
     /// Clears any active toast banner.
     pub(crate) fn clear_banner(&mut self) {
         self.banner = None;
-    }
-
-    /// Returns `true` when the workspace or active channel messages are currently loading.
-    #[must_use]
-    pub(crate) const fn is_loading(&self) -> bool {
-        matches!(
-            self.load_status,
-            LoadStatus::LoadingWorkspace | LoadStatus::LoadingMessages
-        )
-    }
-
-    /// Returns `true` when the runtime loop should wake periodically for typing expiry or spinners.
-    #[must_use]
-    pub(crate) fn needs_tick(&self) -> bool {
-        let preview_loading = matches!(
-            &self.overlay,
-            Overlay::MediaPreview(p) if matches!(p.content, MediaPreviewContent::Loading)
-        );
-        let update_busy = matches!(&self.overlay, Overlay::Update(u) if u.is_busy());
-        !self.typing_users.is_empty()
-            || self.is_loading()
-            || self.is_thread_loading()
-            || self.is_search_loading()
-            || self.is_dm_picker_loading()
-            || preview_loading
-            || update_busy
-    }
-
-    /// Returns `(request_id, frame_idx, delay)` for the active animated media preview frame, if any.
-    #[must_use]
-    pub(crate) fn animated_preview_frame(&self) -> Option<(u64, usize, std::time::Duration)> {
-        match &self.overlay {
-            Overlay::MediaPreview(p) => p.animated_frame_delay(),
-            _ => None,
-        }
     }
 
     /// Seeds collapsed sidebar section IDs loaded from `config.toml`.

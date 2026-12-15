@@ -442,6 +442,7 @@ async fn background_tasks_route_401_unauthorized_to_auth_failed()
             team_id,
             thread_id: post_id,
             timestamp_ms: 1_700_000_000_000,
+            surface_errors: false,
         },
     );
     assert!(matches!(
@@ -1097,6 +1098,7 @@ async fn background_tasks_do_not_emit_auth_failed_on_403_forbidden()
             team_id,
             thread_id: post_id,
             timestamp_ms: 1_700_000_000_000,
+            surface_errors: false,
         },
     );
 
@@ -1134,7 +1136,7 @@ fn minimal_account_b_snapshot() -> Result<crate::action::WorkspaceSnapshot, serd
         category_order: Vec::new(),
         users: Vec::new(),
         statuses: std::collections::HashMap::new(),
-        unread_threads: Vec::new(),
+        unread_threads_totals: crate::loader::UnreadThreadsTotals::default(),
         drafts: Vec::new(),
         flagged_post_ids: HashSet::new(),
         custom_emojis: Vec::new(),
@@ -1274,7 +1276,7 @@ fn startup_catchup_snapshot(
         members: Vec::new(),
         categories: Vec::new(),
         category_order: Vec::new(),
-        unread_threads: Vec::new(),
+        unread_threads_totals: crate::loader::UnreadThreadsTotals::default(),
         drafts: Vec::new(),
         flagged_post_ids: HashSet::new(),
         custom_emojis: Vec::new(),

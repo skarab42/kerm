@@ -149,7 +149,7 @@ mod tests {
             category_order: Vec::new(),
             users: Vec::new(),
             statuses: std::collections::HashMap::new(),
-            unread_threads: Vec::new(),
+            unread_threads_totals: crate::loader::UnreadThreadsTotals::default(),
             drafts: Vec::new(),
             flagged_post_ids: std::collections::HashSet::new(),
             custom_emojis: Vec::new(),

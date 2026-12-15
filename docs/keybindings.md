@@ -132,8 +132,22 @@ Each entry maps a `snake_case` action name to a single key sequence string or an
 | --- | --- | --- | --- | --- |
 | `quick_switcher` | `Ctrl+K` | `Ctrl+K` | `Ctrl+P`, `Ctrl+K` | Open quick channel/DM/user switcher |
 | `search` | `Ctrl+F` | `Ctrl+F` | `Ctrl+F` | Open Search & Saved modal (`Tab` switches tabs, `Ctrl+D` unsaves on `Saved`) |
+| `open_threads` | `Ctrl+T` | `Ctrl+T` | `Ctrl+T` | Open the dedicated Threads view (`All` / `Unread`) |
 | `prev_channel` | `Alt+Up` | `Alt+k`, `Alt+Up` | `Alt+Up` | Switch to previous channel in sidebar |
 | `next_channel` | `Alt+Down` | `Alt+j`, `Alt+Down` | `Alt+Down` | Switch to next channel in sidebar |
+
+#### Dedicated Threads View (`ThreadsList` pane)
+
+| Keys | Action |
+| --- | --- |
+| `Up`/`Down` (`k`/`j`), `Home`/`End` (`g`/`G`) | Navigate followed threads (automatically paginates older threads near the bottom) |
+| `Left`/`Right` (`h`/`l`) | Switch between `All` and `Unread` tabs |
+| `Enter` | Open the selected thread in the detail pane without switching channels |
+| `o` | Open the selected thread in its parent channel |
+| `m` | Toggle read/unread status on the selected thread |
+| `a` | Mark all followed threads as read |
+| `f` | Unfollow the selected thread |
+| `Esc` | Return to the active channel composer (or close the open thread pane first) |
 
 #### `[chat.sidebar]`
 

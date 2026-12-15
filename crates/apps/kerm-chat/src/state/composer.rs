@@ -4,9 +4,48 @@ use kerm_tui::{ComposerStyle, KeymapFile, KeymapPreset, Theme};
 use ratatui_textarea::TextArea;
 use rust_i18n::t;
 
-use super::{AppState, ChannelEntry, CompletionVisibility, FocusPane, Overlay, ThreadState};
+use super::{
+    AppState, ChannelEntry, CompletionVisibility, FocusPane, LoadStatus, MainView,
+    MediaPreviewContent, Overlay, ThreadState,
+};
 
 impl AppState {
+    /// Returns `true` when the workspace or active channel messages are currently loading.
+    #[must_use]
+    pub(crate) const fn is_loading(&self) -> bool {
+        matches!(
+            self.load_status,
+            LoadStatus::LoadingWorkspace | LoadStatus::LoadingMessages
+        )
+    }
+
+    /// Returns `true` when the runtime loop should wake periodically for typing expiry or spinners.
+    #[must_use]
+    pub(crate) fn needs_tick(&self) -> bool {
+        let preview_loading = matches!(
+            &self.overlay,
+            Overlay::MediaPreview(p) if matches!(p.content, MediaPreviewContent::Loading)
+        );
+        let update_busy = matches!(&self.overlay, Overlay::Update(u) if u.is_busy());
+        !self.typing_users.is_empty()
+            || self.is_loading()
+            || self.is_thread_loading()
+            || self.is_threads_view_loading()
+            || self.is_search_loading()
+            || self.is_dm_picker_loading()
+            || preview_loading
+            || update_busy
+    }
+
+    /// Returns `(request_id, frame_idx, delay)` for the active animated media preview frame, if any.
+    #[must_use]
+    pub(crate) fn animated_preview_frame(&self) -> Option<(u64, usize, std::time::Duration)> {
+        match &self.overlay {
+            Overlay::MediaPreview(p) => p.animated_frame_delay(),
+            _ => None,
+        }
+    }
+
     /// Returns the localized placeholder text for the main channel composer.
     #[must_use]
     pub(crate) fn composer_placeholder(&self) -> String {
@@ -154,21 +193,36 @@ impl AppState {
             self.focus = match self.focus {
                 FocusPane::Sidebar => FocusPane::ThreadMessages,
                 FocusPane::ThreadMessages => FocusPane::ThreadComposer,
-                FocusPane::Composer | FocusPane::Messages | FocusPane::ThreadComposer => {
-                    FocusPane::Sidebar
-                }
+                FocusPane::Composer
+                | FocusPane::Messages
+                | FocusPane::ThreadsList
+                | FocusPane::ThreadComposer => FocusPane::Sidebar,
             };
             return;
         }
         let has_thread = self.thread.is_some();
+        if matches!(self.main_view, MainView::Threads) {
+            self.focus = match self.focus {
+                FocusPane::Sidebar => FocusPane::ThreadsList,
+                FocusPane::ThreadsList if has_thread => FocusPane::ThreadMessages,
+                FocusPane::ThreadMessages if has_thread => FocusPane::ThreadComposer,
+                FocusPane::ThreadsList
+                | FocusPane::ThreadMessages
+                | FocusPane::ThreadComposer
+                | FocusPane::Composer
+                | FocusPane::Messages => FocusPane::Sidebar,
+            };
+            return;
+        }
         self.focus = match self.focus {
             FocusPane::Composer => FocusPane::Sidebar,
             FocusPane::Sidebar => FocusPane::Messages,
             FocusPane::Messages if has_thread => FocusPane::ThreadMessages,
             FocusPane::ThreadMessages if has_thread => FocusPane::ThreadComposer,
-            FocusPane::Messages | FocusPane::ThreadMessages | FocusPane::ThreadComposer => {
-                FocusPane::Composer
-            }
+            FocusPane::Messages
+            | FocusPane::ThreadsList
+            | FocusPane::ThreadMessages
+            | FocusPane::ThreadComposer => FocusPane::Composer,
         };
     }
 
@@ -178,19 +232,34 @@ impl AppState {
             self.focus = match self.focus {
                 FocusPane::Sidebar => FocusPane::ThreadComposer,
                 FocusPane::ThreadComposer => FocusPane::ThreadMessages,
-                FocusPane::Composer | FocusPane::Messages | FocusPane::ThreadMessages => {
+                FocusPane::Composer
+                | FocusPane::Messages
+                | FocusPane::ThreadsList
+                | FocusPane::ThreadMessages => FocusPane::Sidebar,
+            };
+            return;
+        }
+        let has_thread = self.thread.is_some();
+        if matches!(self.main_view, MainView::Threads) {
+            self.focus = match self.focus {
+                FocusPane::Sidebar if has_thread => FocusPane::ThreadComposer,
+                FocusPane::ThreadComposer if has_thread => FocusPane::ThreadMessages,
+                FocusPane::Sidebar | FocusPane::ThreadComposer | FocusPane::ThreadMessages => {
+                    FocusPane::ThreadsList
+                }
+                FocusPane::ThreadsList | FocusPane::Composer | FocusPane::Messages => {
                     FocusPane::Sidebar
                 }
             };
             return;
         }
-        let has_thread = self.thread.is_some();
         self.focus = match self.focus {
             FocusPane::Composer if has_thread => FocusPane::ThreadComposer,
             FocusPane::ThreadComposer if has_thread => FocusPane::ThreadMessages,
-            FocusPane::Composer | FocusPane::ThreadComposer | FocusPane::ThreadMessages => {
-                FocusPane::Messages
-            }
+            FocusPane::Composer
+            | FocusPane::ThreadsList
+            | FocusPane::ThreadComposer
+            | FocusPane::ThreadMessages => FocusPane::Messages,
             FocusPane::Messages => FocusPane::Sidebar,
             FocusPane::Sidebar => FocusPane::Composer,
         };

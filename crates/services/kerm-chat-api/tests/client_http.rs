@@ -639,6 +639,94 @@ async fn list_unread_threads_encodes_query_and_tolerates_php_metadata()
 }
 
 #[tokio::test]
+async fn list_threads_encodes_all_unread_per_page_and_before_cursor()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kerm_chat_api::ThreadListQuery;
+
+    let sub = Subdomain::parse("acme")?;
+    let team_id = Uuid::from_u128(20);
+    let before_id = Uuid::from_u128(99);
+    let empty_resp =
+        r#"{"total":0,"total_unread_threads":0,"total_unread_mentions":0,"threads":[]}"#;
+
+    let (url, rx) = spawn_single_response_server(json_ok_response(empty_resp))?;
+    let query = ThreadListQuery::all().per_page(30).before(before_id);
+    let res = make_client(url)?
+        .list_threads(&sub, team_id, &query)
+        .await?;
+    assert_eq!(res.threads, Vec::new());
+    assert_eq!(
+        rx.recv()?.request_line,
+        format!(
+            "GET /api/v4/users/me/teams/{team_id}/threads?extended=true&per_page=30&before={before_id} HTTP/1.1"
+        )
+    );
+
+    let (url, rx) = spawn_single_response_server(json_ok_response(empty_resp))?;
+    let query = ThreadListQuery::unread().per_page(15);
+    make_client(url)?
+        .list_threads(&sub, team_id, &query)
+        .await?;
+    assert_eq!(
+        rx.recv()?.request_line,
+        format!(
+            "GET /api/v4/users/me/teams/{team_id}/threads?extended=true&unread=true&per_page=15 HTTP/1.1"
+        )
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn thread_mutations_encode_expected_requests_and_tolerate_php_quirks()
+-> Result<(), Box<dyn std::error::Error>> {
+    let sub = Subdomain::parse("acme")?;
+    let team_id = Uuid::from_u128(20);
+    let thread_id = Uuid::from_u128(21);
+    let post_id = Uuid::from_u128(22);
+
+    let (url, rx) = spawn_single_response_server(json_ok_response(r#"{"status":"OK"}"#))?;
+    make_client(url)?
+        .mark_all_threads_read(&sub, team_id)
+        .await?;
+    assert_eq!(
+        rx.recv()?.request_line,
+        format!("PUT /api/v4/users/me/teams/{team_id}/threads/read HTTP/1.1")
+    );
+
+    let php_quirk_body =
+        format!(r#"{{"id":"{thread_id}","post":{{"id":"{post_id}","metadata":{{"embeds":""}}}}}}"#);
+    let (url, rx) = spawn_single_response_server(json_ok_response(&php_quirk_body))?;
+    make_client(url)?
+        .mark_thread_unread(&sub, team_id, thread_id, post_id)
+        .await?;
+    assert_eq!(
+        rx.recv()?.request_line,
+        format!(
+            "POST /api/v4/users/me/teams/{team_id}/threads/{thread_id}/set_unread/{post_id} HTTP/1.1"
+        )
+    );
+
+    let (url, rx) = spawn_single_response_server(json_ok_response(r#"{"status":"OK"}"#))?;
+    make_client(url)?
+        .set_thread_following(&sub, team_id, thread_id, true)
+        .await?;
+    assert_eq!(
+        rx.recv()?.request_line,
+        format!("PUT /api/v4/users/me/teams/{team_id}/threads/{thread_id}/following HTTP/1.1")
+    );
+
+    let (url, rx) = spawn_single_response_server(json_ok_response(r#"{"status":"OK"}"#))?;
+    make_client(url)?
+        .set_thread_following(&sub, team_id, thread_id, false)
+        .await?;
+    assert_eq!(
+        rx.recv()?.request_line,
+        format!("DELETE /api/v4/users/me/teams/{team_id}/threads/{thread_id}/following HTTP/1.1")
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn set_and_clear_custom_status_encode_expected_requests()
 -> Result<(), Box<dyn std::error::Error>> {
     use kerm_chat_api::models::user::CustomStatus;

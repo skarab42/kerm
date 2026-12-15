@@ -16,9 +16,7 @@ use rust_i18n::t;
 use crate::{
     command::COMMAND_SPECS,
     format::sanitize_terminal_text,
-    keymap::{
-        ChatComposerAction, ChatGlobalAction, ChatKeymap, ChatMessagesAction, ChatSidebarAction,
-    },
+    keymap::{ChatGlobalAction, ChatKeymap, ChatMessagesAction, ChatSidebarAction},
     state::{AppState, Overlay},
     ui::{help_bar::pair_key, render_modal_footer},
 };
@@ -207,10 +205,7 @@ fn help_keybinding_rows(km: &ChatKeymap) -> Vec<(String, String)> {
         &[
             km.global.primary_key(ChatGlobalAction::QuickSwitcher),
             km.global.primary_key(ChatGlobalAction::Search),
-            pair_key(
-                km.global.primary_key(ChatGlobalAction::PrevChannel),
-                km.global.primary_key(ChatGlobalAction::NextChannel),
-            ),
+            km.global.primary_key(ChatGlobalAction::OpenThreads),
         ],
         "help_modal.key_switcher",
     );
@@ -218,8 +213,11 @@ fn help_keybinding_rows(km: &ChatKeymap) -> Vec<(String, String)> {
         &mut rows,
         &[
             km.common.global.primary_key(CommonGlobalAction::FocusNext),
+            pair_key(
+                km.global.primary_key(ChatGlobalAction::PrevChannel),
+                km.global.primary_key(ChatGlobalAction::NextChannel),
+            ),
             km.sidebar.primary_key(ChatSidebarAction::Mute),
-            km.composer.primary_key(ChatComposerAction::Newline),
             km.common.global.primary_key(CommonGlobalAction::Dismiss),
         ],
         "help_modal.key_focus",
@@ -263,7 +261,7 @@ fn help_command_rows() -> Vec<(String, String)> {
         .filter(|spec| {
             !matches!(
                 spec.name,
-                "ws" | "unmute" | "saved" | "notify" | "keymap" | "update" | "quit"
+                "ws" | "unmute" | "saved" | "threads" | "notify" | "keymap" | "update" | "quit"
             )
         })
         .map(|spec| {

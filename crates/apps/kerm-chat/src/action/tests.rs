@@ -341,7 +341,7 @@ fn sidebar_selection_survives_dm_reordering_on_channels_refreshed()
                 category_order: Vec::new(),
                 users: Vec::new(),
                 statuses: std::collections::HashMap::new(),
-                unread_threads: Vec::new(),
+                unread_threads_totals: crate::loader::UnreadThreadsTotals::default(),
             }),
         }),
     );
@@ -812,7 +812,7 @@ fn beta_workspace_snapshot(
         members: Vec::new(),
         categories: Vec::new(),
         category_order: Vec::new(),
-        unread_threads: Vec::new(),
+        unread_threads_totals: crate::loader::UnreadThreadsTotals::default(),
         drafts: Vec::new(),
         flagged_post_ids: std::collections::HashSet::new(),
         custom_emojis: Vec::new(),
@@ -924,8 +924,8 @@ fn mouse_click_focuses_panes_opens_sidebar_channel_and_dismisses_modal()
     assert_eq!(state.stream.scroll_from_bottom.get(), 3);
 
     // Click on Dev Ops row in sidebar opens it and focuses Composer
-    // Row 0 = CHANNELS header, Row 1 = Dev Ops, Row 2 = General
-    let effects = reduce(&mut state, click(5, 3));
+    // Row 0 = Threads, Row 1 = Spacer, Row 2 = CHANNELS header, Row 3 = Dev Ops, Row 4 = General
+    let effects = reduce(&mut state, click(5, 5));
     assert_eq!(state.active_channel_id, Some(dev_id));
     assert_eq!(state.focus, FocusPane::Composer);
     assert!(effects.iter().any(
@@ -1358,7 +1358,7 @@ fn workspace_generation_fences_stale_refreshes_and_zero_channel_workspace_resets
                 category_order: Vec::new(),
                 users: Vec::new(),
                 statuses: std::collections::HashMap::new(),
-                unread_threads: Vec::new(),
+                unread_threads_totals: crate::loader::UnreadThreadsTotals::default(),
             }),
         }),
     );
@@ -1410,7 +1410,7 @@ fn empty_workspace_snapshot(
         category_order: Vec::new(),
         users: Vec::new(),
         statuses: std::collections::HashMap::new(),
-        unread_threads: Vec::new(),
+        unread_threads_totals: crate::loader::UnreadThreadsTotals::default(),
         drafts: Vec::new(),
         flagged_post_ids: std::collections::HashSet::new(),
         custom_emojis: Vec::new(),
@@ -1983,18 +1983,12 @@ fn thread_messages_support_edit_delete_react_and_unread_sidebar_open()
         "id": Uuid::from_u128(950), "channel_id": gen_id, "user_id": me_id,
         "message": "my root", "create_at": 1_000_u64,
     }))?;
-    state.unread_threads = vec![serde_json::from_value(serde_json::json!({
-        "id": root.id, "reply_count": 2, "last_reply_at": 3_000, "last_viewed_at": 1_000,
-        "unread_replies": 1, "unread_mentions": 0,
-        "post": { "id": root.id, "channel_id": gen_id, "user_id": me_id, "message": "my root", "create_at": 1_000 }
-    }))?];
+    state.unread_threads_count = 1;
     state.rebuild_sidebar();
-    assert!(
-        state
-            .sidebar_rows
-            .iter()
-            .any(|r| matches!(r, crate::state::SidebarRow::Thread(t) if t.id == root.id))
-    );
+    assert!(matches!(
+        state.sidebar_rows.first(),
+        Some(crate::state::SidebarRow::ThreadsView)
+    ));
 
     // Open thread and select own post in ThreadMessages -> edit (`e`) enters in-thread edit mode.
     state.open_thread(gen_id, root.clone());
@@ -5679,7 +5673,7 @@ fn opening_unread_channel_captures_divider_and_survives_channels_refresh()
         members: vec![refreshed_member],
         categories: state.categories.clone(),
         category_order: state.category_order.clone(),
-        unread_threads: Vec::new(),
+        unread_threads_totals: crate::loader::UnreadThreadsTotals::default(),
         users: Vec::new(),
         statuses: std::collections::HashMap::new(),
     };
@@ -6508,11 +6502,13 @@ fn seed_unread_thread_fixture(
     let root = make_thread_post(root_num, channel_id, None, "unread root", 1_000)?;
     let reply = make_thread_post(reply_num, channel_id, Some(root.id), "first reply", 2_000)?;
     state.stream.posts = vec![root.clone()];
-    state.unread_threads = vec![serde_json::from_value(serde_json::json!({
+    state.threads_view.filter = crate::state::ThreadsFilter::Unread;
+    state.threads_view.threads = vec![serde_json::from_value(serde_json::json!({
         "id": root.id, "reply_count": 1, "last_reply_at": 2_000, "last_viewed_at": 1_000,
         "unread_replies": 1, "unread_mentions": 0,
         "post": { "id": root.id, "channel_id": channel_id, "user_id": root.user_id, "message": "unread root", "create_at": 1_000 }
     }))?];
+    state.unread_threads_count = 1;
     state.rebuild_sidebar();
     Ok(UnreadThreadFixture {
         state,
@@ -6588,15 +6584,12 @@ fn late_initial_thread_load_after_close_keeps_thread_unread()
     );
 
     assert!(
-        state.unread_threads.iter().any(|t| t.id == root.id),
+        state.threads_view.threads.iter().any(|t| t.id == root.id),
         "closing a thread before its first load arrives must keep the unread entry"
     );
-    assert!(
-        state
-            .sidebar_rows
-            .iter()
-            .any(|r| matches!(r, crate::state::SidebarRow::Thread(t) if t.id == root.id)),
-        "closing a thread before its first load arrives must keep the sidebar THREADS entry"
+    assert_eq!(
+        state.unread_threads_count, 1,
+        "closing a thread before its first load arrives must keep unread_threads_count"
     );
     assert!(
         !load_fx
@@ -6629,7 +6622,7 @@ fn stale_thread_load_request_id_keeps_reopened_thread_unread_until_active_respon
         &mut state,
         Action::Thread(ThreadAction::Loaded(Box::new(stale_page))),
     );
-    assert!(state.unread_threads.iter().any(|t| t.id == root.id));
+    assert!(state.threads_view.threads.iter().any(|t| t.id == root.id));
     assert!(
         !stale_fx
             .iter()
@@ -6641,12 +6634,13 @@ fn stale_thread_load_request_id_keeps_reopened_thread_unread_until_active_respon
         &mut state,
         Action::Thread(ThreadAction::Loaded(Box::new(active_page))),
     );
-    assert!(!state.unread_threads.iter().any(|t| t.id == root.id));
-    assert!(matches!(
-        active_fx.as_slice(),
-        [Effect::Post(PostEffect::MarkThreadRead(p))]
+    assert!(!state.threads_view.threads.iter().any(|t| t.id == root.id));
+    assert_eq!(state.unread_threads_count, 0);
+    assert!(active_fx.iter().any(|fx| matches!(
+        fx,
+        Effect::Post(PostEffect::MarkThreadRead(p))
             if p.thread_id == root.id && p.timestamp_ms == 2_000
-    ));
+    )));
     Ok(())
 }
 
@@ -6676,7 +6670,7 @@ fn clone_workspace_snapshot(state: &AppState) -> Result<super::WorkspaceSnapshot
         category_order: Vec::new(),
         users: Vec::new(),
         statuses: std::collections::HashMap::new(),
-        unread_threads: Vec::new(),
+        unread_threads_totals: crate::loader::UnreadThreadsTotals::default(),
         drafts: Vec::new(),
         flagged_post_ids: std::collections::HashSet::new(),
         custom_emojis: Vec::new(),

@@ -32,6 +32,9 @@ mod switcher;
 mod tests;
 mod thread;
 mod thread_composer;
+mod threads_view;
+#[cfg(test)]
+mod threads_view_tests;
 mod types;
 mod update;
 #[cfg(test)]
@@ -39,22 +42,22 @@ mod update_tests;
 mod workspace;
 
 pub(crate) use self::{
-    drafts::flush_active_drafts,
+    drafts::{DraftClearPolicy, DraftDeleteFailure, flush_active_drafts},
     effects::{
         CategoryMuteParams, ChannelMuteParams, CreateDirectChannelParams, DeleteDraftParams,
-        DownloadAttachmentParams, Effect, FlaggedPostsParams, MarkThreadReadParams, MediaEffect,
-        NewerPostsParams, OlderPostsParams, PostEffect, PostLoadParams, QueryEffect,
-        ReactionParams, SearchPostsParams, SearchUsersParams, SessionEffect, SetPostFlaggedParams,
-        StatusEffect, ThreadLoadParams, ThreadReplyParams, UpsertDraftParams,
+        DownloadAttachmentParams, Effect, FlaggedPostsParams, MarkThreadReadParams,
+        MarkThreadUnreadParams, MediaEffect, NewerPostsParams, OlderPostsParams, PostEffect,
+        PostLoadParams, QueryEffect, ReactionParams, SearchPostsParams, SearchUsersParams,
+        SessionEffect, SetPostFlaggedParams, SetThreadFollowingParams, StatusEffect,
+        ThreadLoadParams, ThreadReplyParams, ThreadsListLoadParams, UpsertDraftParams,
     },
     meet::{MeetAction, MeetEffect, MeetLaunchRequest},
     types::{
-        Action, ClipboardTarget, DmAction, DraftClearPolicy, DraftDeleteFailure, MediaAction,
-        PostAction, ReplyOrigin, SearchAction, SentPost, ThreadAction, WorkspaceAction,
-        WorkspaceSnapshot, WorkspaceSwitchOutcome,
+        Action, ClipboardTarget, DmAction, MediaAction, PostAction, ReplyOrigin, SearchAction,
+        SentPost, ThreadAction, WorkspaceAction, WorkspaceSnapshot, WorkspaceSwitchOutcome,
     },
 };
-use crate::state::{AppState, LoadedPostPage, MediaPreviewContent};
+use crate::state::{AppState, LoadedPostPage};
 
 /// Pure TEA reducer: updates [`AppState`] and returns declarative [`Effect`]s.
 pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
@@ -77,7 +80,7 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
         Action::Workspace(action) => reduce_workspace(state, action),
         Action::Post(action) => reduce_post(state, action),
         Action::Thread(action) => thread::reduce_thread(state, action),
-        Action::Media(action) => reduce_media(state, action),
+        Action::Media(action) => media::reduce_media(state, action),
         Action::Search(action) => search::reduce_search(state, action),
         Action::Dm(action) => dm::reduce_dm(state, action),
         Action::Meet(action) => meet::reduce_meet(state, action),
@@ -317,42 +320,4 @@ fn reduce_post_deleted(
     }
     state.set_info(rust_i18n::t!("messages.deleted").into_owned());
     Vec::new()
-}
-
-fn reduce_media(state: &mut AppState, action: MediaAction) -> Vec<Effect> {
-    match action {
-        MediaAction::ClipboardImageRead { target, result } => {
-            commands::handle_clipboard_image_read(state, target, result)
-        }
-        MediaAction::Notice { is_error, message } => {
-            if is_error {
-                state.set_error(message);
-            } else {
-                state.set_info(message);
-            }
-            Vec::new()
-        }
-        MediaAction::PreviewLoaded {
-            request_id,
-            content,
-        } => {
-            if let crate::state::Overlay::MediaPreview(preview) = &mut state.overlay
-                && preview.request_id == request_id
-            {
-                preview.content = content;
-            }
-            Vec::new()
-        }
-        MediaAction::AdvancePreviewFrame => {
-            if let crate::state::Overlay::MediaPreview(preview) = &mut state.overlay
-                && let MediaPreviewContent::Image {
-                    frames, frame_idx, ..
-                } = &mut preview.content
-                && frames.len() > 1
-            {
-                *frame_idx = (*frame_idx + 1) % frames.len();
-            }
-            Vec::new()
-        }
-    }
 }

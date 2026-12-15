@@ -1,6 +1,6 @@
-//! Sidebar list item builders for section headers, unread threads, and channels/DMs.
+//! Sidebar list item builders for pinned Threads entry, section headers, drafts, and channels/DMs.
 
-use kerm_chat_api::models::{channel::ChannelType, thread::ThreadSummary};
+use kerm_chat_api::models::channel::ChannelType;
 use kerm_tui::{Theme, format_inline_text};
 use ratatui::{
     style::{Color, Modifier, Style},
@@ -12,7 +12,9 @@ use rust_i18n::t;
 use super::sidebar::{UnreadBadge, resolve_unread_badge, truncate_to_width};
 use crate::{
     format::sanitize_terminal_text,
-    state::{AppState, ChannelEntry, DraftEntry, SidebarHeader, SidebarRow, channel_kind_glyph},
+    state::{
+        AppState, ChannelEntry, DraftEntry, MainView, SidebarHeader, SidebarRow, channel_kind_glyph,
+    },
 };
 
 /// Builds a rendered Ratatui [`ListItem`] for a single [`SidebarRow`].
@@ -25,14 +27,14 @@ pub(super) fn build_row_item<'a>(
 ) -> ListItem<'a> {
     match row {
         SidebarRow::Spacer => ListItem::new(Line::raw("")),
+        SidebarRow::ThreadsView => {
+            build_threads_view_item(is_selected, sidebar_focused, width, state)
+        }
         SidebarRow::Header(header) => {
             build_header_item(header, is_selected, sidebar_focused, width, state)
         }
         SidebarRow::Draft(entry) => {
             build_draft_item(entry, is_selected, sidebar_focused, width, state)
-        }
-        SidebarRow::Thread(summary) => {
-            build_thread_item(summary, is_selected, sidebar_focused, width, state)
         }
         SidebarRow::Channel(entry) => {
             build_channel_item(entry, is_selected, sidebar_focused, width, state)
@@ -163,68 +165,63 @@ fn build_draft_item<'a>(
     ]))
 }
 
-fn build_thread_item<'a>(
-    summary: &'a ThreadSummary,
+fn build_threads_view_item<'a>(
     is_selected: bool,
     sidebar_focused: bool,
     width: usize,
     state: &AppState,
 ) -> ListItem<'a> {
-    let is_active = state
-        .thread
-        .as_deref()
-        .is_some_and(|t| t.root_post_id == summary.id);
+    let is_active = state.main_view == MainView::Threads;
     let bar = if is_active || (is_selected && sidebar_focused) {
         Span::styled("▎ ", Style::default().fg(state.theme.accent))
     } else {
         Span::raw("  ")
     };
+    let badge = if state.unread_threads_mentions > 0 {
+        Some(UnreadBadge::Mention(state.unread_threads_mentions))
+    } else if state.unread_threads_count > 0 {
+        Some(UnreadBadge::Unread(state.unread_threads_count))
+    } else {
+        None
+    };
+    let badge_span = badge.map(|b| build_sidebar_badge(b, &state.theme));
+    let prefix = "↳ ";
+    let left_prefix_w = 2 + Span::raw(prefix).width();
+    let badge_w = badge_span.as_ref().map_or(0, Span::width);
+    let trailing_pad = usize::from(badge_w > 0);
+    let min_gap = usize::from(badge_w > 0);
+    let max_label_w = width.saturating_sub(left_prefix_w + badge_w + min_gap + trailing_pad);
+    let label = truncate_to_width(&t!("sidebar.threads"), max_label_w);
+    let label_w = Span::raw(&label).width();
 
-    let badge_span = Span::styled(
-        if summary.unread_mentions > 0 {
-            format!("@{}", summary.unread_mentions)
-        } else {
-            summary.unread_replies.max(1).to_string()
-        },
-        Style::default()
-            .fg(state.theme.accent)
-            .add_modifier(Modifier::BOLD),
-    );
-    let left_prefix_w = 2 + Span::raw("↳ ").width();
-    let badge_w = badge_span.width();
-    let preview = thread_preview_label(summary, width.saturating_sub(left_prefix_w + badge_w + 2));
-    let pad = width
-        .saturating_sub(left_prefix_w + Span::raw(&preview).width() + badge_w + 1)
-        .max(1);
     let fg = if is_active {
         state.theme.accent
     } else {
         state.theme.text
     };
-    ListItem::new(Line::from(vec![
-        bar,
-        Span::styled("↳ ", Style::default().fg(state.theme.accent_secondary)),
-        Span::styled(
-            preview,
-            Style::default().fg(fg).add_modifier(Modifier::BOLD),
-        ),
-        Span::raw(" ".repeat(pad)),
-        badge_span,
-    ]))
-}
-
-fn thread_preview_label(summary: &ThreadSummary, max_width: usize) -> String {
-    let raw_text = if summary.post.message.trim().is_empty() {
-        summary.post.attachment_summary().unwrap_or_default()
-    } else {
-        summary.post.message.clone()
-    };
-    let raw_preview = format_inline_text(&raw_text);
-    if raw_preview.trim().is_empty() {
-        t!("thread.title").into_owned()
-    } else {
-        truncate_to_width(raw_preview.trim(), max_width)
+    let mut name_style = Style::default().fg(fg);
+    if is_active || badge.is_some() {
+        name_style = name_style.add_modifier(Modifier::BOLD);
     }
+    let prefix_fg = if is_active {
+        state.theme.accent
+    } else {
+        state.theme.accent_secondary
+    };
+
+    let mut spans = vec![
+        bar,
+        Span::styled(prefix, Style::default().fg(prefix_fg)),
+        Span::styled(label, name_style),
+    ];
+    if let Some(span) = badge_span {
+        let gap = width
+            .saturating_sub(left_prefix_w + label_w + badge_w + trailing_pad)
+            .max(1);
+        spans.push(Span::raw(" ".repeat(gap)));
+        spans.push(span);
+    }
+    ListItem::new(Line::from(spans))
 }
 
 fn build_channel_item<'a>(
@@ -234,7 +231,8 @@ fn build_channel_item<'a>(
     width: usize,
     state: &AppState,
 ) -> ListItem<'a> {
-    let is_active = state.active_channel_id == Some(entry.channel.id);
+    let is_active =
+        state.main_view == MainView::Channel && state.active_channel_id == Some(entry.channel.id);
     let (prefix, prefix_color) = channel_prefix(entry, &state.theme);
 
     let bar = if is_active || (is_selected && sidebar_focused) {

@@ -9,7 +9,7 @@ use tracing::{debug, warn};
 use uuid::Uuid;
 
 use super::{Effect, PostLoadParams, QueryEffect, SessionEffect, ThreadLoadParams};
-use crate::state::{AppState, RealtimeSyncState};
+use crate::state::{AppState, MainView, RealtimeSyncState};
 
 pub(super) fn handle_realtime(
     state: &mut AppState,
@@ -110,7 +110,21 @@ fn build_reconnect_resync_effects(state: &mut AppState) -> Vec<Effect> {
             subdomain: subdomain.clone(),
             channel_id,
         }));
-        push_active_channel_refresh(state, generation, subdomain, channel_id, &mut effects);
+        push_active_channel_refresh(
+            state,
+            generation,
+            subdomain.clone(),
+            channel_id,
+            &mut effects,
+        );
+    }
+    if state.main_view == MainView::Threads {
+        effects.extend(super::threads_view::refresh_threads_view(state));
+        if let Some(thread_ch) = state.thread.as_deref().map(|t| t.channel_id)
+            && state.active_channel_id != Some(thread_ch)
+        {
+            push_open_thread_refresh(state, generation, subdomain, thread_ch, &mut effects);
+        }
     }
     effects
 }
@@ -200,28 +214,7 @@ fn handle_realtime_scope(
     let generation = state.workspace_generation;
     match scope {
         EventScope::Posts => {
-            let mut effects = vec![Effect::Query(QueryEffect::RefreshChannels {
-                generation,
-                subdomain: subdomain.clone(),
-                team_id,
-            })];
-            if let Some(payload) = data {
-                apply_realtime_post_mutation(state, event_name, payload);
-                if event_name == "posted"
-                    && let Some(post) = extract_event_post(payload)
-                    && let Some(effect) =
-                        super::notify::maybe_notify_incoming_post(state, &post, Instant::now())
-                {
-                    effects.push(effect);
-                }
-            }
-            let event_channel = data.and_then(extract_event_channel_id);
-            if let Some(channel_id) = state.active_channel_id
-                && event_channel.is_none_or(|id| id == channel_id)
-            {
-                push_active_channel_refresh(state, generation, subdomain, channel_id, &mut effects);
-            }
-            effects
+            handle_realtime_posts_event(state, generation, subdomain, team_id, (event_name, data))
         }
         EventScope::Channels => vec![Effect::Query(QueryEffect::RefreshChannels {
             generation,
@@ -234,6 +227,56 @@ fn handle_realtime_scope(
             effects
         }
     }
+}
+
+fn handle_realtime_posts_event(
+    state: &mut AppState,
+    generation: u64,
+    subdomain: Subdomain,
+    team_id: Uuid,
+    (event_name, data): (&str, Option<&Value>),
+) -> Vec<Effect> {
+    let mut effects = vec![Effect::Query(QueryEffect::RefreshChannels {
+        generation,
+        subdomain: subdomain.clone(),
+        team_id,
+    })];
+    if let Some(payload) = data {
+        apply_realtime_post_mutation(state, event_name, payload);
+        if event_name == "posted"
+            && let Some(post) = extract_event_post(payload)
+            && let Some(effect) =
+                super::notify::maybe_notify_incoming_post(state, &post, Instant::now())
+        {
+            effects.push(effect);
+        }
+    }
+    let is_thread_meta_event =
+        matches!(event_name, "thread_read_changed" | "thread_follow_changed");
+    let event_channel = data.and_then(extract_event_channel_id);
+    if !is_thread_meta_event
+        && let Some(channel_id) = state.active_channel_id
+        && event_channel.is_none_or(|id| id == channel_id)
+    {
+        push_active_channel_refresh(
+            state,
+            generation,
+            subdomain.clone(),
+            channel_id,
+            &mut effects,
+        );
+    }
+    if !is_thread_meta_event
+        && let Some(thread_ch) = state.thread.as_deref().map(|t| t.channel_id)
+        && state.active_channel_id != Some(thread_ch)
+        && event_channel.is_none_or(|id| id == thread_ch)
+    {
+        push_open_thread_refresh(state, generation, subdomain, thread_ch, &mut effects);
+    }
+    if state.main_view == MainView::Threads {
+        effects.extend(super::threads_view::refresh_threads_view(state));
+    }
+    effects
 }
 
 fn apply_realtime_post_mutation(state: &mut AppState, event_name: &str, data: &Value) {

@@ -32,6 +32,9 @@ mod tests;
 mod theme_picker;
 mod thread;
 mod thread_chrome;
+mod threads_view;
+#[cfg(test)]
+mod threads_view_tests;
 mod webhook_attachments;
 mod workspace_picker;
 
@@ -48,7 +51,7 @@ use ratatui::{
 use rust_i18n::t;
 
 pub(crate) use self::help_bar::{build_help_bar_line, render_modal_footer};
-use crate::state::{AppState, LayoutRegions, Screen};
+use crate::state::{AppState, LayoutRegions, MainView, Screen};
 
 /// Renders the entire `kerm-chat` TUI frame from [`AppState`].
 pub(crate) fn draw(frame: &mut Frame<'_>, state: &AppState) {
@@ -91,6 +94,11 @@ fn render_main_workspace(frame: &mut Frame<'_>, area: Rect, total_width: u16, st
     regions.narrow_thread_only = narrow_thread;
     state.layout.set(regions);
 
+    if state.main_view == MainView::Threads {
+        render_threads_workspace(frame, area, total_width, narrow_thread, state);
+        return;
+    }
+
     if state.thread.is_none() {
         render_chat_column(frame, area, state);
         return;
@@ -111,6 +119,39 @@ fn render_main_workspace(frame: &mut Frame<'_>, area: Rect, total_width: u16, st
     render_chat_column(frame, split[0], state);
     render_vertical_divider(frame, split[1], &state.theme);
     thread::render(frame, split[2], state, false);
+}
+
+fn render_threads_workspace(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    total_width: u16,
+    narrow_thread: bool,
+    state: &AppState,
+) {
+    if narrow_thread {
+        thread::render(frame, area, state, true);
+        return;
+    }
+    if total_width < thread::THREAD_SPLIT_MIN_WIDTH {
+        threads_view::render_list(frame, area, state);
+        return;
+    }
+    let split = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Percentage(45),
+            Constraint::Length(1),
+            Constraint::Percentage(55),
+        ])
+        .split(area);
+
+    threads_view::render_list(frame, split[0], state);
+    render_vertical_divider(frame, split[1], &state.theme);
+    if state.thread.is_some() {
+        thread::render(frame, split[2], state, false);
+    } else {
+        threads_view::render_empty_detail(frame, split[2], state);
+    }
 }
 
 fn render_chat_column(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
