@@ -18,6 +18,7 @@ use super::{
     Action, Effect, PostAction, PostEffect, SessionEffect,
     notify::{
         CHANNEL_NOTIFY_COOLDOWN, maybe_notify_incoming_post, post_mentions_user, sync_window_title,
+        total_unread_badge_count,
     },
     reduce,
 };
@@ -400,6 +401,99 @@ fn window_title_never_emits_when_title_badge_starts_disabled() {
     let (mut state, ..) = setup_notify_state(NotifyMode::Off);
     state.notifications.title_badge = false;
     assert!(sync_window_title(&mut state).is_none());
+}
+
+#[test]
+fn window_title_ignores_thread_reply_only_channel_unreads() {
+    let (mut state, ..) = setup_notify_state(NotifyMode::Off);
+    state.channel_entries[0].unread = ChannelUnreadSummary {
+        unread_count: 5,
+        unread_root_count: 0,
+        mention_count: 2,
+        mention_root_count: 0,
+        urgent_mention_count: 0,
+        has_unread: false,
+    };
+    assert_eq!(total_unread_badge_count(&state), 0);
+}
+
+fn thread_only_refresh_snapshot(
+    state: &AppState,
+    channel_id: Uuid,
+    user_id: Uuid,
+) -> crate::loader::ChannelsRefreshSnapshot {
+    let (mut refreshed_ch, dm_ch) = (state.channels[0].clone(), state.channels[1].clone());
+    refreshed_ch.total_msg_count = 15;
+    refreshed_ch.total_msg_count_root = 10;
+    let member = ChannelMember {
+        channel_id,
+        user_id,
+        last_viewed_at: 1_700_000_000_000,
+        msg_count: 10,
+        mention_count: 2,
+        msg_count_root: 10,
+        mention_count_root: 0,
+        urgent_mention_count: 0,
+        notify_props: BTreeMap::new(),
+    };
+    crate::loader::ChannelsRefreshSnapshot {
+        channels: vec![refreshed_ch, dm_ch],
+        members: vec![member],
+        categories: Vec::new(),
+        category_order: Vec::new(),
+        unread_threads: Vec::new(),
+        users: Vec::new(),
+        statuses: std::collections::HashMap::new(),
+    }
+}
+
+#[test]
+fn realtime_thread_reply_in_inactive_channel_does_not_mark_channel_unread() {
+    let (mut state, me_id, bob_id, pub_ch_id, dm_ch_id) = setup_notify_state(NotifyMode::Off);
+    state.active_channel_id = Some(dm_ch_id);
+    let generation = state.workspace_generation;
+
+    let payload = serde_json::json!({
+        "channel_id": pub_ch_id,
+        "post": {
+            "id": Uuid::from_u128(901),
+            "channel_id": pub_ch_id,
+            "user_id": bob_id,
+            "root_id": Uuid::from_u128(900),
+            "message": "thread reply",
+            "create_at": 1_700_000_050_000_u64
+        }
+    });
+    let _ = reduce(
+        &mut state,
+        Action::Realtime {
+            generation,
+            event: kerm_chat_rt::RealtimeEvent::Domain {
+                scope: kerm_chat_rt::EventScope::Posts,
+                channel: Some("private-team.test".to_owned()),
+                event_name: "posted".to_owned(),
+                data: Some(payload),
+            },
+        },
+    );
+
+    let snapshot = thread_only_refresh_snapshot(&state, pub_ch_id, me_id);
+    let _ = reduce(
+        &mut state,
+        Action::Workspace(super::WorkspaceAction::ChannelsRefreshed {
+            generation,
+            snapshot: Box::new(snapshot),
+        }),
+    );
+
+    let pub_entry = state
+        .channel_entries
+        .iter()
+        .find(|e| e.channel.id == pub_ch_id);
+    assert!(pub_entry.is_some_and(|e| !e.unread.has_unread && e.unread.unread_root_count == 0));
+    assert_eq!(total_unread_badge_count(&state), 0);
+    state.capture_unread_divider(pub_ch_id);
+    assert_eq!(state.unread_divider_at, None);
 }
 
 #[test]

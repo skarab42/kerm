@@ -114,14 +114,16 @@ pub struct ChannelUnreadSummary {
     pub mention_root_count: u64,
     /// Urgent unread mentions.
     pub urgent_mention_count: u64,
-    /// Convenience flag indicating any unread activity.
+    /// Convenience flag indicating unread CRT root activity (root messages or root/urgent mentions).
     pub has_unread: bool,
 }
 
 /// Computes per-channel unread and mention counts from [`Channel`] and [`ChannelMember`].
 ///
 /// Infomaniak kChat returns `404` on `/users/me/channels/:id/unread`, so unreads must be
-/// derived from the channel totals and membership snapshot.
+/// derived from the channel totals and membership snapshot. Under Collapsed Reply Threads
+/// (CRT, enabled by default on kChat), `has_unread` reflects unread **root** messages and
+/// root/urgent mentions only; thread replies are tracked separately in the Threads view.
 #[must_use]
 pub const fn compute_channel_unread(
     channel: &Channel,
@@ -131,11 +133,8 @@ pub const fn compute_channel_unread(
     let unread_root_count = channel
         .total_msg_count_root
         .saturating_sub(member.msg_count_root);
-    let has_unread = unread_root_count > 0
-        || unread_count > 0
-        || member.mention_count_root > 0
-        || member.mention_count > 0
-        || member.urgent_mention_count > 0;
+    let has_unread =
+        unread_root_count > 0 || member.mention_count_root > 0 || member.urgent_mention_count > 0;
 
     ChannelUnreadSummary {
         unread_count,
