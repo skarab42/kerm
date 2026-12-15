@@ -100,10 +100,7 @@ pub(super) fn resolve_unread_badge(entry: &ChannelEntry) -> Option<UnreadBadge> 
     if entry.muted {
         return None;
     }
-    let unreads = entry
-        .unread
-        .unread_root_count
-        .max(entry.unread.unread_count);
+    let unreads = entry.unread.unread_root_count;
     if unreads > 0 {
         return Some(UnreadBadge::Unread(unreads));
     }

@@ -44,7 +44,7 @@ Authorization: Bearer <KERM_API_TOKEN>
 5. **Channel unreads (`/unread` is `404`):** `GET /api/v4/users/me/channels/:id/unread` returns `404`. Derive unread & mention counts by combining:
    - `GET /api/v4/users/me/teams/:teamId/channels` (`total_msg_count`, `total_msg_count_root`)
    - `GET /api/v4/users/me/teams/:teamId/channels/members` (`msg_count`, `msg_count_root`, `mention_count_root`, `urgent_mention_count`, `last_viewed_at`)
-   - Optionally `GET /api/v4/users/me/teams/unread` (team totals) and `GET /api/v4/users/me/teams/:teamId/threads?extended=true&unread=true` (unread threads under Collapsed Reply Threads, which is `default_on` on kChat).
+   - Under Collapsed Reply Threads (`default_on` on kChat), channel unread state and badges reflect **root** activity only (`total_msg_count_root - msg_count_root > 0`, `mention_count_root > 0`, or `urgent_mention_count > 0`); unread thread replies belong in `GET /api/v4/users/me/teams/:teamId/threads?extended=true&unread=true` (and optionally `GET /api/v4/users/me/teams/unread` for team totals).
 6. **Public avatars:** `public_picture_url` points to `https://avatar.storage.infomaniak.com/...` (no authenticated proxy needed).
 7. **Built-in Infomaniak system emojis (11):** `:kchat:`, `:kmeet:`, `:calendar:`, `:chk:`, `:contacts:`, `:kdrive:`, `:ksuite:`, `:mail:`, `:kpaste:`, `:swisstransfer:`, `:tasks:` (served at `/static/emoji/:name.png`).
 8. **Rate limiting:** Parse `Retry-After` on HTTP `429` into typed `ApiError::RateLimited { retry_after_secs }` and coalesce real-time REST refreshes in the client runtime.

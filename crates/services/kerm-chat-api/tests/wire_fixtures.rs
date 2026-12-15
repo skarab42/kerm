@@ -105,6 +105,40 @@ fn computes_channel_unreads_and_handles_php_empty_notify_props() -> Result<(), s
 }
 
 #[test]
+fn thread_replies_only_do_not_mark_channel_unread() -> Result<(), serde_json::Error> {
+    let channel: Channel = serde_json::from_str(
+        r#"{
+            "id": "550e8400-e29b-41d4-a716-446655440021",
+            "team_id": "550e8400-e29b-41d4-a716-446655440000",
+            "type": "O",
+            "display_name": "Threads",
+            "name": "threads",
+            "total_msg_count": 15,
+            "total_msg_count_root": 10
+        }"#,
+    )?;
+    let member: ChannelMember = serde_json::from_str(
+        r#"{
+            "channel_id": "550e8400-e29b-41d4-a716-446655440021",
+            "user_id": "550e8400-e29b-41d4-a716-446655440010",
+            "msg_count": 10,
+            "msg_count_root": 10,
+            "mention_count": 2,
+            "mention_count_root": 0,
+            "urgent_mention_count": 0
+        }"#,
+    )?;
+
+    let summary = compute_channel_unread(&channel, &member);
+    assert_eq!(summary.unread_count, 5);
+    assert_eq!(summary.unread_root_count, 0);
+    assert_eq!(summary.mention_count, 2);
+    assert_eq!(summary.mention_root_count, 0);
+    assert!(!summary.has_unread);
+    Ok(())
+}
+
+#[test]
 fn deserializes_post_list_with_php_quirks_and_has_limitation() -> Result<(), serde_json::Error> {
     let empty_list_json = r#"{
         "order": [],

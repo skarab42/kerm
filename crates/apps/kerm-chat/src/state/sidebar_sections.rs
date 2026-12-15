@@ -266,13 +266,10 @@ impl AppState {
     }
 }
 
-/// Returns the effective unread mention count for a channel across CRT root, legacy, and urgent counters.
+/// Returns the effective CRT root/urgent unread mention count for a channel.
 #[must_use]
 pub(crate) fn effective_mention_count(unread: &ChannelUnreadSummary) -> u64 {
-    unread
-        .mention_root_count
-        .max(unread.mention_count)
-        .max(unread.urgent_mention_count)
+    unread.mention_root_count.max(unread.urgent_mention_count)
 }
 
 pub(super) fn push_channel_section(

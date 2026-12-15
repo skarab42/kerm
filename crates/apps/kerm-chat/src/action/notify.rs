@@ -33,12 +33,8 @@ pub(crate) fn total_unread_badge_count(state: &AppState) -> u64 {
             let mentions = effective_mention_count(&entry.unread);
             if entry.muted {
                 mentions
-            } else if entry.unread.unread_root_count > 0 {
-                entry.unread.unread_root_count.max(mentions)
-            } else if entry.unread.has_unread {
-                entry.unread.unread_count.max(mentions).max(1)
             } else {
-                mentions
+                entry.unread.unread_root_count.max(mentions)
             }
         })
         .sum()

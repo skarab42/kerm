@@ -264,6 +264,49 @@ fn sidebar_and_quick_switcher_preserve_badges_on_long_names_and_root_counts()
 }
 
 #[test]
+fn sidebar_and_switcher_ignore_thread_reply_only_unreads() -> Result<(), Box<dyn std::error::Error>>
+{
+    let mut state = AppState::new(ThemePreset::Charm);
+    let ch: Channel = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"Threads","name":"threads","total_msg_count":15,"total_msg_count_root":10}"#,
+    )?;
+    let member: kerm_chat_api::models::channel::ChannelMember = serde_json::from_str(
+        r#"{"channel_id":"550e8400-e29b-41d4-a716-446655440001","user_id":"550e8400-e29b-41d4-a716-446655440099","last_viewed_at":1700000000000,"msg_count":10,"mention_count":2,"msg_count_root":10,"mention_count_root":0,"urgent_mention_count":0}"#,
+    )?;
+    state.members.insert(ch.id, member);
+    state.channels = vec![ch];
+    state.load_status = LoadStatus::Ready;
+    state.rebuild_sidebar();
+
+    assert!(!state.channel_entries[0].unread.has_unread);
+    let sidebar_out = render_to_string(&state, 80, 24)?;
+    assert!(
+        !sidebar_out.contains("@2"),
+        "unexpected mention badge: {sidebar_out}"
+    );
+    assert!(
+        !sidebar_out
+            .lines()
+            .any(|line| line.contains("Threads") && line.contains('5')),
+        "unexpected unread count badge on Threads row: {sidebar_out}"
+    );
+
+    state.overlay = Overlay::QuickSwitcher(QuickSwitcherState::default());
+    let switcher_out = render_to_string(&state, 80, 24)?;
+    assert!(
+        !switcher_out.contains("@2"),
+        "unexpected switcher mention badge: {switcher_out}"
+    );
+    assert!(
+        !switcher_out
+            .lines()
+            .any(|line| line.contains("Threads") && line.contains('5')),
+        "unexpected switcher unread count badge: {switcher_out}"
+    );
+    Ok(())
+}
+
+#[test]
 fn connection_status_uses_distinct_glyph_and_localized_label_when_offline_or_reconnecting()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut state = AppState::new(ThemePreset::Charm);
