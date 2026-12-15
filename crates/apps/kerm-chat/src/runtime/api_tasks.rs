@@ -266,3 +266,28 @@ pub(super) fn spawn_mark_viewed(
         unauthorized_action(&err, &env_display, generation)
     });
 }
+
+pub(super) fn spawn_paged_posts_query(
+    ctx: &RuntimeContext,
+    effect: crate::action::QueryEffect,
+    known_users: &HashSet<Uuid>,
+) {
+    let job = match effect {
+        crate::action::QueryEffect::LoadOlderPosts(p) => PagedPostsJob {
+            generation: p.generation,
+            subdomain: p.subdomain,
+            channel_id: p.channel_id,
+            cursor: PostPageCursor::Before(p.before),
+            request_id: p.request_id,
+        },
+        crate::action::QueryEffect::LoadNewerPosts(p) => PagedPostsJob {
+            generation: p.generation,
+            subdomain: p.subdomain,
+            channel_id: p.channel_id,
+            cursor: PostPageCursor::After(p.after),
+            request_id: p.request_id,
+        },
+        _ => return,
+    };
+    spawn_load_paged_posts(ctx, job, known_users);
+}

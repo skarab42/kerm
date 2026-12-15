@@ -77,7 +77,7 @@ Authorization: Bearer <KERM_API_TOKEN>
 | --- | --- | --- |
 | Post thread | `GET /api/v4/posts/:postId/thread` | Query: `perPage=<n>`, optional `fromPost=<postId>`, `direction=up\|down`. |
 | Download file | `GET /api/v4/files/:fileId` | Returns raw binary file bytes (`HTTP 200`, no redirect) with `Authorization: Bearer`. |
-| Unread threads | `GET /api/v4/users/me/teams/:teamId/threads?extended=true&unread=true` | Required for CRT unread thread badges. |
+| Followed threads | `GET /api/v4/users/me/teams/:teamId/threads?extended=true[&unread=true][&per_page=N][&before=:threadId]` | Lists all or unread followed threads (`total_unread_threads`, `total_unread_mentions`, cursor pagination via `before`). |
 | Team drafts | `GET /api/v4/users/me/teams/:teamId/drafts` | Lists channel and thread drafts (and scheduled messages); filter `delete_at == 0` and `scheduled_at == null`. |
 | Custom emojis | `GET /api/v4/emoji?page=<n>&per_page=200` | Workspace custom emoji definitions. |
 | Search posts | `POST /api/v4/teams/:teamId/posts/search` | JSON body `{ terms, is_or_search: false, page, per_page }` → `PostList` (handles PHP `posts: []` and `has_limitation`). |
@@ -99,7 +99,10 @@ Authorization: Bearer <KERM_API_TOKEN>
 | Delete post | `DELETE /api/v4/posts/:postId` | Returns `{ status: "OK" }` | M4 |
 | Add reaction | `POST /api/v4/reactions` | `{ user_id, post_id, emoji_name }` | M4 |
 | Remove reaction | `DELETE /api/v4/users/me/posts/:postId/reactions/:emojiName` | URL-encode `emojiName` | M4 |
-| Mark thread read | `PUT /api/v4/users/me/teams/:teamId/threads/:threadId/read/:timestampMs` | Returns full thread JSON whose nested `post.metadata` may contain PHP `""` placeholders instead of arrays; decode generically as JSON | M4 |
+| Mark thread read | `PUT /api/v4/users/me/teams/:teamId/threads/:threadId/read/:timestampMs` | Discards raw response body after verifying HTTP 2xx (tolerates PHP `post.metadata` `""` quirks and empty `204` bodies) | M4 |
+| Mark all threads read | `PUT /api/v4/users/me/teams/:teamId/threads/read` | Marks all followed threads in `teamId` as read; discards raw response body after verifying HTTP 2xx | M4 |
+| Mark thread unread | `POST /api/v4/users/me/teams/:teamId/threads/:threadId/set_unread/:postId` | Marks a thread unread starting from `postId`; discards raw response body after verifying HTTP 2xx (tolerates PHP `post.metadata` quirks and empty `204` bodies) | M4 |
+| Follow / unfollow thread | `PUT` / `DELETE /api/v4/users/me/teams/:teamId/threads/:threadId/following` | Follows (`PUT`) or unfollows (`DELETE`) a thread | M4 |
 | Update own status | `PUT /api/v4/users/me/status` | `{ user_id, status: "online"\|"away"\|"dnd"\|"offline" }` → returns `UserStatus` | M4 |
 | Set custom status | `PUT /api/v4/users/me/status/custom` | `{ emoji, text, duration?, expires_at? }` → `{ status: "OK" }` | M4 |
 | Clear custom status | `DELETE /api/v4/users/me/status/custom` | Returns `{ status: "OK" }` | M4 |

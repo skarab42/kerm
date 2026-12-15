@@ -1,12 +1,12 @@
-//! Asynchronous kChat API loaders for thread reading, replying, unread lists, and read receipts.
+//! Asynchronous kChat API loaders for thread reading, listing, replying, and mutations.
 
 use std::collections::HashSet;
 
 use kerm_chat_api::{
-    ChatClient, Subdomain, ThreadPostsQuery,
+    ChatClient, Subdomain, ThreadListQuery, ThreadPostsQuery,
     models::{
         post::{CreatePostRequest, Post, PostList},
-        thread::ThreadSummary,
+        thread::UserThreadsResponse,
         user::User,
     },
 };
@@ -16,8 +16,12 @@ use uuid::Uuid;
 use super::{LoadError, log_and_format_error, resolve_missing_authors};
 use crate::state::POSTS_PAGE_SIZE;
 
-/// Maximum number of unread threads fetched for the sidebar.
-const UNREAD_THREADS_LIMIT: u16 = 25;
+/// Workspace-wide unread followed-thread totals returned by kChat CRT endpoints.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct UnreadThreadsTotals {
+    pub(crate) unread_threads: u64,
+    pub(crate) unread_mentions: u64,
+}
 
 /// Fetches a post and its thread replies (optionally paginated upward from `from_post`)
 /// and resolves any unknown reply authors.
@@ -58,26 +62,64 @@ pub(crate) async fn load_post_thread(
     Ok((post_list, users))
 }
 
-/// Fetches unread followed threads for the sidebar; degrades gracefully to empty on error.
-pub(crate) async fn load_unread_threads(
+/// Fetches workspace-wide unread followed-thread totals; degrades gracefully to zeros on error.
+pub(crate) async fn load_unread_threads_totals(
     api: &ChatClient,
     subdomain: &Subdomain,
     team_id: Uuid,
-) -> Vec<ThreadSummary> {
-    match api
-        .list_unread_threads(subdomain, team_id, Some(UNREAD_THREADS_LIMIT))
-        .await
-    {
-        Ok(resp) => resp
-            .threads
-            .into_iter()
-            .filter(|t| t.unread_replies > 0 || t.unread_mentions > 0)
-            .collect(),
+) -> UnreadThreadsTotals {
+    let query = ThreadListQuery::unread().per_page(1);
+    match api.list_threads(subdomain, team_id, &query).await {
+        Ok(resp) => UnreadThreadsTotals {
+            unread_threads: resp.total_unread_threads,
+            unread_mentions: resp.total_unread_mentions,
+        },
         Err(err) => {
-            warn!(%team_id, error = ?err, "failed to list unread threads; continuing without CRT list");
-            Vec::new()
+            warn!(
+                %team_id,
+                error = ?err,
+                "failed to list unread threads; continuing with zero unread thread counts"
+            );
+            UnreadThreadsTotals::default()
         }
     }
+}
+
+/// Fetches a page of followed threads (`All` or `Unread`) and resolves missing root-post authors.
+pub(crate) async fn load_threads_list(
+    api: &ChatClient,
+    subdomain: &Subdomain,
+    team_id: Uuid,
+    query: &ThreadListQuery,
+    known_users: &HashSet<Uuid>,
+) -> Result<(UserThreadsResponse, Vec<User>), LoadError> {
+    let resp = api
+        .list_threads(subdomain, team_id, query)
+        .await
+        .map_err(|err| log_and_format_error("list_threads", &err))?;
+
+    let missing_authors: Vec<Uuid> = resp
+        .threads
+        .iter()
+        .map(|t| t.post.user_id)
+        .filter(|id| !known_users.contains(id))
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+    let users = api
+        .get_users_by_ids(subdomain, &missing_authors)
+        .await
+        .map_err(|err| log_and_format_error("threads_list_authors_lookup", &err))?;
+
+    info!(
+        %team_id,
+        unread_only = query.unread,
+        before = ?query.before,
+        count = resp.threads.len(),
+        resolved_authors = users.len(),
+        "threads list page loaded"
+    );
+    Ok((resp, users))
 }
 
 /// Sends a reply inside a thread (`POST /api/v4/posts` with `root_id`).
@@ -114,5 +156,53 @@ pub(crate) async fn mark_thread_read(
         .await
         .map_err(|err| log_and_format_error("mark_thread_read", &err))?;
     info!(%team_id, %thread_id, timestamp_ms, "thread marked read");
+    Ok(())
+}
+
+/// Thread state mutation dispatched via [`apply_thread_mutation`].
+#[derive(Debug)]
+pub(crate) enum ThreadMutation {
+    MarkRead { thread_id: Uuid, timestamp_ms: u64 },
+    MarkAllRead,
+    MarkUnread { thread_id: Uuid, post_id: Uuid },
+    SetFollowing { thread_id: Uuid, following: bool },
+}
+
+/// Applies a thread read/unread/following mutation against kChat REST endpoints.
+pub(crate) async fn apply_thread_mutation(
+    api: &ChatClient,
+    subdomain: &Subdomain,
+    team_id: Uuid,
+    mutation: ThreadMutation,
+) -> Result<(), LoadError> {
+    if let ThreadMutation::MarkRead {
+        thread_id,
+        timestamp_ms,
+    } = mutation
+    {
+        return mark_thread_read(api, subdomain, team_id, thread_id, timestamp_ms).await;
+    }
+    let (stage, result) = match mutation {
+        ThreadMutation::MarkAllRead => (
+            "mark_all_threads_read",
+            api.mark_all_threads_read(subdomain, team_id).await,
+        ),
+        ThreadMutation::MarkUnread { thread_id, post_id } => (
+            "mark_thread_unread",
+            api.mark_thread_unread(subdomain, team_id, thread_id, post_id)
+                .await,
+        ),
+        ThreadMutation::SetFollowing {
+            thread_id,
+            following,
+        } => (
+            "set_thread_following",
+            api.set_thread_following(subdomain, team_id, thread_id, following)
+                .await,
+        ),
+        ThreadMutation::MarkRead { .. } => return Ok(()),
+    };
+    result.map_err(|err| log_and_format_error(stage, &err))?;
+    info!(%team_id, stage, "thread mutation applied");
     Ok(())
 }

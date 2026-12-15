@@ -441,7 +441,7 @@ fn thread_only_refresh_snapshot(
         members: vec![member],
         categories: Vec::new(),
         category_order: Vec::new(),
-        unread_threads: Vec::new(),
+        unread_threads_totals: crate::loader::UnreadThreadsTotals::default(),
         users: Vec::new(),
         statuses: std::collections::HashMap::new(),
     }

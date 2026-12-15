@@ -2,16 +2,20 @@
 
 use std::collections::HashSet;
 
+use kerm_chat_api::ThreadListQuery;
 use uuid::Uuid;
 
 use super::{RuntimeContext, load_error_to_action_with, unauthorized_action};
 use crate::{
     action::{
-        Action, DraftClearPolicy, MarkThreadReadParams, PostAction, ReplyOrigin, SentPost,
-        ThreadAction, ThreadLoadParams, ThreadReplyParams,
+        Action, DraftClearPolicy, PostAction, PostEffect, ReplyOrigin, SentPost, ThreadAction,
+        ThreadLoadParams, ThreadReplyParams, ThreadsListLoadParams,
     },
-    loader::{LoadError, load_post_thread, mark_thread_read, send_thread_reply},
-    state::LoadedThreadPage,
+    loader::{
+        LoadError, ThreadMutation, apply_thread_mutation, load_post_thread, load_threads_list,
+        send_thread_reply,
+    },
+    state::{LoadedThreadPage, THREADS_PAGE_SIZE},
 };
 
 pub(super) fn spawn_load_thread(
@@ -88,7 +92,107 @@ pub(super) fn reply_error_action(
     ))
 }
 
-pub(super) fn spawn_send_thread_reply(ctx: &RuntimeContext, params: ThreadReplyParams) {
+struct ThreadMutationTask {
+    generation: u64,
+    subdomain: kerm_chat_api::Subdomain,
+    team_id: Uuid,
+    label: &'static str,
+    surface_errors: bool,
+    mutation: ThreadMutation,
+}
+
+pub(super) fn spawn_thread_post_effect(ctx: &RuntimeContext, effect: PostEffect) {
+    if let PostEffect::SendThreadReply(params) = effect {
+        spawn_send_thread_reply(ctx, params);
+        return;
+    }
+    let Some(task) = thread_mutation_from_effect(effect) else {
+        return;
+    };
+    if !task.surface_errors {
+        ctx.spawn_api_unit_with_auth_check(task.generation, task.label, move |api| async move {
+            apply_thread_mutation(&api, &task.subdomain, task.team_id, task.mutation).await
+        });
+        return;
+    }
+    let generation = task.generation;
+    ctx.spawn_api_action(move |api, env_display| async move {
+        let Err(err) =
+            apply_thread_mutation(&api, &task.subdomain, task.team_id, task.mutation).await
+        else {
+            return None;
+        };
+        Some(
+            unauthorized_action(&err, &env_display, generation).unwrap_or(Action::Thread(
+                ThreadAction::MutationFailed {
+                    generation,
+                    message: err.message,
+                },
+            )),
+        )
+    });
+}
+
+fn thread_mutation_from_effect(effect: PostEffect) -> Option<ThreadMutationTask> {
+    match effect {
+        PostEffect::MarkThreadRead(p) => Some(ThreadMutationTask {
+            generation: p.generation,
+            subdomain: p.subdomain,
+            team_id: p.team_id,
+            label: "failed to mark thread read",
+            surface_errors: p.surface_errors,
+            mutation: ThreadMutation::MarkRead {
+                thread_id: p.thread_id,
+                timestamp_ms: p.timestamp_ms,
+            },
+        }),
+        PostEffect::MarkAllThreadsRead {
+            generation,
+            subdomain,
+            team_id,
+        } => Some(ThreadMutationTask {
+            generation,
+            subdomain,
+            team_id,
+            label: "failed to mark all threads read",
+            surface_errors: true,
+            mutation: ThreadMutation::MarkAllRead,
+        }),
+        PostEffect::MarkThreadUnread(p) => Some(ThreadMutationTask {
+            generation: p.generation,
+            subdomain: p.subdomain,
+            team_id: p.team_id,
+            label: "failed to mark thread unread",
+            surface_errors: true,
+            mutation: ThreadMutation::MarkUnread {
+                thread_id: p.thread_id,
+                post_id: p.post_id,
+            },
+        }),
+        PostEffect::SetThreadFollowing(p) => Some(ThreadMutationTask {
+            generation: p.generation,
+            subdomain: p.subdomain,
+            team_id: p.team_id,
+            label: "failed to update thread following state",
+            surface_errors: true,
+            mutation: ThreadMutation::SetFollowing {
+                thread_id: p.thread_id,
+                following: p.following,
+            },
+        }),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+pub(super) fn spawn_mark_thread_read(
+    ctx: &RuntimeContext,
+    params: crate::action::MarkThreadReadParams,
+) {
+    spawn_thread_post_effect(ctx, PostEffect::MarkThreadRead(params));
+}
+
+fn spawn_send_thread_reply(ctx: &RuntimeContext, params: ThreadReplyParams) {
     let (generation, channel_id, root_post_id) =
         (params.generation, params.channel_id, params.root_post_id);
     let origin = ReplyOrigin {
@@ -119,19 +223,43 @@ pub(super) fn spawn_send_thread_reply(ctx: &RuntimeContext, params: ThreadReplyP
     );
 }
 
-pub(super) fn spawn_mark_thread_read(ctx: &RuntimeContext, params: MarkThreadReadParams) {
-    ctx.spawn_api_unit_with_auth_check(
-        params.generation,
-        "failed to mark thread read",
+pub(super) fn spawn_load_threads_list(
+    ctx: &RuntimeContext,
+    params: ThreadsListLoadParams,
+    known_users: &HashSet<Uuid>,
+) {
+    let known = known_users.clone();
+    let append = params.before.is_some();
+    let (generation, request_id, filter) = (params.generation, params.request_id, params.filter);
+    let query = ThreadListQuery {
+        unread: filter.is_unread(),
+        per_page: Some(THREADS_PAGE_SIZE),
+        before: params.before,
+    };
+    ctx.spawn_api_result_or(
         move |api| async move {
-            mark_thread_read(
-                &api,
-                &params.subdomain,
-                params.team_id,
-                params.thread_id,
-                params.timestamp_ms,
-            )
-            .await
+            load_threads_list(&api, &params.subdomain, params.team_id, &query, &known).await
         },
+        move |(response, users)| {
+            Action::Thread(ThreadAction::ListLoaded {
+                generation,
+                request_id,
+                filter,
+                append,
+                response: Box::new(response),
+                users,
+            })
+        },
+        move |err, env| list_load_error_action(err, env, generation, request_id),
     );
+}
+
+fn list_load_error_action(err: LoadError, env: &str, generation: u64, request_id: u64) -> Action {
+    unauthorized_action(&err, env, generation).unwrap_or(Action::Thread(
+        ThreadAction::ListLoadFailed {
+            generation,
+            request_id,
+            message: err.message,
+        },
+    ))
 }

@@ -9,7 +9,7 @@ use super::{
     drafts::{close_thread_with_draft_sync, flush_active_drafts, sync_thread_draft},
     thread::maybe_paginate_pending_thread_select,
 };
-use crate::state::{AppState, FocusPane, LoadStatus, PaginationState};
+use crate::state::{AppState, FocusPane, LoadStatus, MainView, PaginationState};
 
 /// Jumps to the first permalink embed attached to the currently selected post.
 pub(super) fn jump_to_selected_permalink(state: &mut AppState, in_thread: bool) -> Vec<Effect> {
@@ -59,14 +59,12 @@ fn navigate_channel_to_post(
     channel_id: Uuid,
     target_post_id: Uuid,
 ) -> Vec<Effect> {
+    let was_threads_view = state.main_view == MainView::Threads;
+    state.main_view = MainView::Channel;
     if state.active_channel_id == Some(channel_id)
         && state.stream.posts.iter().any(|p| p.id == target_post_id)
     {
-        state.stream.selected_post_id = Some(target_post_id);
-        state.stream.pending_scroll_to_selected.set(true);
-        state.ensure_selected_post_visible();
-        state.stream.bump_revision();
-        return Vec::new();
+        return select_loaded_channel_post(state, channel_id, target_post_id, was_threads_view);
     }
 
     let mut effects = flush_active_drafts(state);
@@ -105,6 +103,29 @@ fn navigate_channel_to_post(
             reset_scroll: true,
         },
     )));
+    effects
+}
+
+fn select_loaded_channel_post(
+    state: &mut AppState,
+    channel_id: Uuid,
+    target_post_id: Uuid,
+    sync_sidebar: bool,
+) -> Vec<Effect> {
+    let mut effects = Vec::new();
+    if sync_sidebar {
+        if let Some(saved) = state
+            .select_channel_by_id(channel_id)
+            .collapsed_sections_to_save
+        {
+            effects.push(Effect::Session(SessionEffect::SaveCollapsedSections(saved)));
+        }
+        effects.extend(super::workspace::maybe_emit_read_receipt(state));
+    }
+    state.stream.selected_post_id = Some(target_post_id);
+    state.stream.pending_scroll_to_selected.set(true);
+    state.ensure_selected_post_visible();
+    state.stream.bump_revision();
     effects
 }
 

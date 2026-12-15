@@ -18,7 +18,6 @@ use kerm_chat_api::{
         channel::{Channel, ChannelCategory, ChannelMember, ChannelType},
         post::PostList,
         server::Server,
-        thread::ThreadSummary,
         user::{PresenceState, UpdateUserStatusRequest, User, UserStatus},
     },
 };
@@ -40,7 +39,10 @@ pub(crate) use self::{
     },
     search::{load_flagged_post_ids, load_flagged_posts, load_search_posts, set_post_flagged},
     status::{clear_my_custom_status, set_my_custom_status},
-    threads::{load_post_thread, load_unread_threads, mark_thread_read, send_thread_reply},
+    threads::{
+        ThreadMutation, UnreadThreadsTotals, apply_thread_mutation, load_post_thread,
+        load_threads_list, load_unread_threads_totals, send_thread_reply,
+    },
     workspace_target::WorkspaceTarget,
 };
 use crate::{action::WorkspaceSnapshot, state::dm_peer_id};
@@ -54,7 +56,7 @@ pub(crate) struct ChannelsRefreshSnapshot {
     pub(crate) category_order: Vec<String>,
     pub(crate) users: Vec<User>,
     pub(crate) statuses: HashMap<Uuid, PresenceState>,
-    pub(crate) unread_threads: Vec<ThreadSummary>,
+    pub(crate) unread_threads_totals: UnreadThreadsTotals,
 }
 
 /// Loads the accessible workspaces and initial metadata for the selected workspace.
@@ -106,8 +108,8 @@ async fn load_workspace_details(
         api.get_user_statuses_by_ids(subdomain, &status_ids),
     )
     .map_err(|err| target.format_error("dm_peers_lookup", &err))?;
-    let (unread_threads, drafts, flagged_post_ids, custom_emojis) = tokio::join!(
-        load_unread_threads(api, subdomain, team_id),
+    let (unread_threads_totals, drafts, flagged_post_ids, custom_emojis) = tokio::join!(
+        load_unread_threads_totals(api, subdomain, team_id),
         async {
             before_drafts(subdomain, me.id).await;
             load_drafts(api, subdomain, team_id).await
@@ -129,7 +131,7 @@ async fn load_workspace_details(
             .into_iter()
             .map(|e| (e.user_id, e.status))
             .collect(),
-        unread_threads,
+        unread_threads_totals,
         drafts,
         flagged_post_ids,
         custom_emojis,
@@ -180,7 +182,7 @@ pub(crate) async fn refresh_channels(
         api.get_user_statuses_by_ids(subdomain, &missing_peers),
     )
     .map_err(|err| log_and_format_error("refresh_dm_peers", &err))?;
-    let unread_threads = load_unread_threads(api, subdomain, team_id).await;
+    let unread_threads_totals = load_unread_threads_totals(api, subdomain, team_id).await;
 
     let statuses = status_list
         .into_iter()
@@ -194,7 +196,7 @@ pub(crate) async fn refresh_channels(
         category_order: categories.order,
         users,
         statuses,
-        unread_threads,
+        unread_threads_totals,
     })
 }
 

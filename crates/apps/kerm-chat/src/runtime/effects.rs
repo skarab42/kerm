@@ -2,7 +2,6 @@
 
 use std::collections::HashSet;
 
-use kerm_chat_api::PostPageCursor;
 use kerm_chat_rt::RealtimeCommand;
 use kerm_tui::{TerminalSession, apply_window_title, dispatch_notification};
 use uuid::Uuid;
@@ -10,8 +9,8 @@ use uuid::Uuid;
 use super::{
     RuntimeContext,
     api_tasks::{
-        PagedPostsJob, RefreshChannelsParams, spawn_load_paged_posts, spawn_load_posts,
-        spawn_mark_viewed, spawn_refresh_channels, spawn_refresh_statuses, spawn_send_message,
+        RefreshChannelsParams, spawn_load_posts, spawn_mark_viewed, spawn_paged_posts_query,
+        spawn_refresh_channels, spawn_refresh_statuses, spawn_send_message,
     },
     config_effects::{
         handle_edit_keymap, handle_reload_config, handle_save_collapsed_sections,
@@ -33,7 +32,7 @@ use super::{
         handle_connect_effect, handle_logout_effect, handle_switch_workspace, send_realtime_cmd,
         start_realtime_session, stop_realtime_session,
     },
-    thread_tasks::{spawn_load_thread, spawn_mark_thread_read, spawn_send_thread_reply},
+    thread_tasks::{spawn_load_thread, spawn_load_threads_list, spawn_thread_post_effect},
     transfer_tasks::{
         spawn_copy_to_clipboard, spawn_download_attachment, spawn_open_url,
         spawn_read_clipboard_image, spawn_send_message_with_attachments,
@@ -61,6 +60,7 @@ pub(super) fn dispatch_effects(
                     | QueryEffect::LoadOlderPosts(_)
                     | QueryEffect::LoadNewerPosts(_)
                     | QueryEffect::LoadPostThread(_)
+                    | QueryEffect::LoadThreadsList(_)
                     | QueryEffect::RefreshChannels { .. }
                     | QueryEffect::SearchPosts(_)
                     | QueryEffect::LoadFlaggedPosts(_)
@@ -212,9 +212,10 @@ fn dispatch_query_effect(
     match effect {
         QueryEffect::LoadChannelPosts(params) => spawn_load_posts(ctx, params, known_users),
         other @ (QueryEffect::LoadOlderPosts(_) | QueryEffect::LoadNewerPosts(_)) => {
-            dispatch_paged_posts_query(ctx, other, known_users);
+            spawn_paged_posts_query(ctx, other, known_users);
         }
         QueryEffect::LoadPostThread(params) => spawn_load_thread(ctx, params, known_users),
+        QueryEffect::LoadThreadsList(params) => spawn_load_threads_list(ctx, params, known_users),
         QueryEffect::RefreshChannels {
             generation,
             subdomain,
@@ -242,31 +243,6 @@ fn dispatch_query_effect(
     }
 }
 
-fn dispatch_paged_posts_query(
-    ctx: &RuntimeContext,
-    effect: QueryEffect,
-    known_users: &HashSet<Uuid>,
-) {
-    let job = match effect {
-        QueryEffect::LoadOlderPosts(p) => PagedPostsJob {
-            generation: p.generation,
-            subdomain: p.subdomain,
-            channel_id: p.channel_id,
-            cursor: PostPageCursor::Before(p.before),
-            request_id: p.request_id,
-        },
-        QueryEffect::LoadNewerPosts(p) => PagedPostsJob {
-            generation: p.generation,
-            subdomain: p.subdomain,
-            channel_id: p.channel_id,
-            cursor: PostPageCursor::After(p.after),
-            request_id: p.request_id,
-        },
-        _ => return,
-    };
-    spawn_load_paged_posts(ctx, job, known_users);
-}
-
 fn dispatch_post_effect(ctx: &mut RuntimeContext, effect: PostEffect) {
     match effect {
         PostEffect::SendMessage {
@@ -284,8 +260,11 @@ fn dispatch_post_effect(ctx: &mut RuntimeContext, effect: PostEffect) {
         PostEffect::SendMessageWithAttachments(params) => {
             spawn_send_message_with_attachments(ctx, params);
         }
-        PostEffect::SendThreadReply(params) => spawn_send_thread_reply(ctx, params),
-        PostEffect::MarkThreadRead(params) => spawn_mark_thread_read(ctx, params),
+        other @ (PostEffect::SendThreadReply(_)
+        | PostEffect::MarkThreadRead(_)
+        | PostEffect::MarkAllThreadsRead { .. }
+        | PostEffect::MarkThreadUnread(_)
+        | PostEffect::SetThreadFollowing(_)) => spawn_thread_post_effect(ctx, other),
         PostEffect::EditPost {
             generation,
             subdomain,

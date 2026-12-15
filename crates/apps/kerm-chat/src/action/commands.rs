@@ -149,6 +149,7 @@ fn execute_slash_command(state: &mut AppState, cmd: SlashCommand) -> Vec<Effect>
         SlashCommand::Unmute(arg) => cmd_mute(state, arg, false),
         SlashCommand::Search(arg) => open_search_modal(state, arg),
         SlashCommand::Saved => open_saved_modal(state),
+        SlashCommand::Threads(arg) => super::threads_view::cmd_threads(state, arg.as_deref()),
         SlashCommand::Attach(arg) => cmd_attach(state, arg),
         SlashCommand::Workspace(arg) => cmd_workspace(state, arg),
         SlashCommand::Theme(arg) => cmd_theme(state, arg.as_deref()),
@@ -247,17 +248,16 @@ pub(super) fn clipboard_read_effect(state: &AppState, in_thread: bool) -> Vec<Ef
 }
 
 fn is_clipboard_target_active(state: &AppState, target: ClipboardTarget) -> bool {
-    if target.generation != state.workspace_generation
-        || state.active_channel_id != Some(target.channel_id)
-    {
+    if target.generation != state.workspace_generation {
         return false;
     }
-    target.root_post_id.is_none_or(|root_post_id| {
-        state
+    if let Some(root_post_id) = target.root_post_id {
+        return state
             .thread
             .as_deref()
-            .is_some_and(|t| t.channel_id == target.channel_id && t.root_post_id == root_post_id)
-    })
+            .is_some_and(|t| t.channel_id == target.channel_id && t.root_post_id == root_post_id);
+    }
+    state.active_channel_id == Some(target.channel_id)
 }
 
 pub(super) fn handle_clipboard_image_read(

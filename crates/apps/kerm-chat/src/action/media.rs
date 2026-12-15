@@ -228,3 +228,41 @@ pub(super) fn save_selected_media(state: &mut AppState, in_thread: bool) -> Vec<
     };
     emit_download_attachment(state, file.id.clone(), file.name.clone(), false)
 }
+
+pub(super) fn reduce_media(state: &mut AppState, action: super::MediaAction) -> Vec<Effect> {
+    match action {
+        super::MediaAction::ClipboardImageRead { target, result } => {
+            super::commands::handle_clipboard_image_read(state, target, result)
+        }
+        super::MediaAction::Notice { is_error, message } => {
+            if is_error {
+                state.set_error(message);
+            } else {
+                state.set_info(message);
+            }
+            Vec::new()
+        }
+        super::MediaAction::PreviewLoaded {
+            request_id,
+            content,
+        } => {
+            if let Overlay::MediaPreview(preview) = &mut state.overlay
+                && preview.request_id == request_id
+            {
+                preview.content = content;
+            }
+            Vec::new()
+        }
+        super::MediaAction::AdvancePreviewFrame => {
+            if let Overlay::MediaPreview(preview) = &mut state.overlay
+                && let MediaPreviewContent::Image {
+                    frames, frame_idx, ..
+                } = &mut preview.content
+                && frames.len() > 1
+            {
+                *frame_idx = (*frame_idx + 1) % frames.len();
+            }
+            Vec::new()
+        }
+    }
+}

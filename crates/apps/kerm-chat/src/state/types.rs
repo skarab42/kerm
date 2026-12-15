@@ -3,7 +3,6 @@
 use kerm_chat_api::models::{
     channel::{Channel, ChannelType, ChannelUnreadSummary},
     post::PostList,
-    thread::ThreadSummary,
     user::{PresenceState, User},
 };
 use ratatui::{layout::Rect, text::Line};
@@ -23,6 +22,7 @@ pub(crate) enum FocusPane {
     Composer,
     Sidebar,
     Messages,
+    ThreadsList,
     ThreadMessages,
     ThreadComposer,
 }
@@ -133,9 +133,9 @@ pub(crate) struct SidebarHeader {
 #[derive(Debug, Clone)]
 pub(crate) enum SidebarRow {
     Spacer,
+    ThreadsView,
     Header(SidebarHeader),
     Draft(Box<super::DraftEntry>),
-    Thread(Box<ThreadSummary>),
     Channel(Box<ChannelEntry>),
 }
 
@@ -181,6 +181,10 @@ pub(crate) struct LayoutRegions {
     pub(crate) thread_composer: Rect,
     pub(crate) thread_close_btn: Rect,
     pub(crate) narrow_thread_only: bool,
+    pub(crate) threads_list: Rect,
+    pub(crate) threads_tab_all: Rect,
+    pub(crate) threads_tab_unread: Rect,
+    pub(crate) threads_list_offset: usize,
     pub(crate) overlay_modal: Rect,
     pub(crate) overlay_list: Rect,
     pub(crate) overlay_list_offset: usize,

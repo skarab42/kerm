@@ -8,11 +8,7 @@ use std::collections::HashMap;
 pub(super) use auth::{handle_auth_failed, handle_logged_out};
 use kerm_chat_api::{
     PostPageCursor,
-    models::{
-        post::Post,
-        thread::ThreadSummary,
-        user::{CustomStatus, PresenceState, UserStatus},
-    },
+    models::user::{CustomStatus, PresenceState, UserStatus},
 };
 use kerm_chat_rt::{ConnectionState, WorkspaceSubscription};
 use rust_i18n::t;
@@ -20,14 +16,13 @@ pub(super) use switching::{handle_workspace_switch, switch_to_workspace};
 use uuid::Uuid;
 
 use super::{
-    Effect, PostEffect, PostLoadParams, QueryEffect, SessionEffect, ThreadLoadParams,
-    WorkspaceSnapshot,
-    drafts::{flush_active_drafts, sync_thread_draft},
+    Effect, PostEffect, PostLoadParams, QueryEffect, SessionEffect, WorkspaceSnapshot,
+    drafts::flush_active_drafts,
 };
 use crate::{
     format::presence_label,
     loader::ChannelsRefreshSnapshot,
-    state::{AppState, FocusPane, LoadStatus, Overlay, RealtimeSyncState, Screen},
+    state::{AppState, FocusPane, LoadStatus, MainView, Overlay, RealtimeSyncState, Screen},
 };
 
 pub(super) fn apply_channels_refresh(
@@ -46,7 +41,10 @@ pub(super) fn apply_channels_refresh(
         .collect();
     state.categories = snapshot.categories;
     state.category_order = snapshot.category_order;
-    state.unread_threads = snapshot.unread_threads;
+    state.apply_unread_threads_totals(
+        snapshot.unread_threads_totals.unread_threads,
+        snapshot.unread_threads_totals.unread_mentions,
+    );
     state.insert_users(snapshot.users);
     state.statuses.extend(snapshot.statuses);
     state.rebuild_sidebar();
@@ -180,7 +178,10 @@ fn populate_workspace_snapshot(state: &mut AppState, snapshot: WorkspaceSnapshot
         .collect();
     state.categories = snapshot.categories;
     state.category_order = snapshot.category_order;
-    state.unread_threads = snapshot.unread_threads;
+    state.apply_unread_threads_totals(
+        snapshot.unread_threads_totals.unread_threads,
+        snapshot.unread_threads_totals.unread_mentions,
+    );
     state.set_drafts(snapshot.drafts);
     state.flagged_post_ids = snapshot.flagged_post_ids;
     state.custom_emojis = snapshot.custom_emojis;
@@ -205,12 +206,20 @@ fn decode_custom_status(me: &kerm_chat_api::models::user::CurrentUser) -> Option
 
 fn reset_workspace_channel_state(state: &mut AppState) {
     state.active_channel_id = None;
+    state.main_view = MainView::Channel;
+    if state.focus == FocusPane::ThreadsList {
+        state.focus = FocusPane::Composer;
+        state.sync_composer_focus();
+    }
     state.my_custom_status = None;
-    state.unread_threads.clear();
+    state.threads_view.reset();
+    state.unread_threads_count = 0;
+    state.unread_threads_mentions = 0;
     state.drafts.clear();
     state.flagged_post_ids.clear();
     state.bookmark_request_ids.clear();
     state.custom_emojis.clear();
+    state.sidebar_rows.clear();
     state.selected_row = 0;
     state.reset_active_channel_state();
     state.next_posts_request_id();
@@ -220,7 +229,7 @@ fn reset_workspace_channel_state(state: &mut AppState) {
 }
 
 pub(super) fn maybe_emit_read_receipt(state: &mut AppState) -> Vec<Effect> {
-    if !state.terminal_focused {
+    if !state.terminal_focused || state.main_view != MainView::Channel {
         return Vec::new();
     }
     let Some((channel_id, post_id)) = state.take_pending_read_receipt() else {
@@ -264,6 +273,11 @@ fn open_channel(state: &mut AppState, channel_id: Uuid) -> Vec<Effect> {
     let subdomain = server.name.clone();
 
     let mut effects = flush_active_drafts(state);
+    state.main_view = MainView::Channel;
+    if state.focus == FocusPane::ThreadsList {
+        state.focus = FocusPane::Composer;
+        state.sync_composer_focus();
+    }
     state.active_channel_id = Some(channel_id);
     state.reset_active_channel_state();
     state.capture_unread_divider(channel_id);
@@ -288,110 +302,4 @@ fn open_channel(state: &mut AppState, channel_id: Uuid) -> Vec<Effect> {
         },
     )));
     effects
-}
-
-/// Opens a thread selected from the sidebar's `UNREAD THREADS` section, switching channels if needed.
-pub(super) fn open_thread_from_summary(
-    state: &mut AppState,
-    summary: &ThreadSummary,
-) -> Vec<Effect> {
-    let channel_id = summary.post.channel_id;
-    let mut effects = Vec::new();
-    if state.active_channel_id != Some(channel_id) {
-        effects.extend(open_channel_by_id(state, channel_id));
-    }
-    let Some(server) = state.active_server() else {
-        return effects;
-    };
-    let subdomain = server.name.clone();
-    let generation = state.workspace_generation;
-    let root_post = state
-        .stream
-        .posts
-        .iter()
-        .find(|p| p.id == summary.id)
-        .cloned()
-        .unwrap_or_else(|| Post {
-            id: summary.post.id,
-            channel_id,
-            user_id: summary.post.user_id,
-            root_id: None,
-            message: summary.post.message.clone(),
-            kind: None,
-            create_at: summary.post.create_at,
-            update_at: None,
-            edit_at: None,
-            delete_at: None,
-            is_pinned: false,
-            reply_count: summary.reply_count,
-            last_reply_at: Some(summary.last_reply_at),
-            file_ids: Vec::new(),
-            props: summary.post.props.clone(),
-            metadata: None,
-        });
-    effects.extend(sync_thread_draft(state));
-    let request_id = state.open_thread(channel_id, root_post);
-    effects.push(Effect::Query(QueryEffect::LoadPostThread(
-        ThreadLoadParams {
-            generation,
-            subdomain,
-            channel_id,
-            root_post_id: summary.id,
-            from_post: None,
-            request_id,
-        },
-    )));
-    effects
-}
-
-#[cfg(test)]
-mod tests {
-    use kerm_chat_api::models::{server::Server, thread::ThreadSummary};
-    use kerm_tui::ThemePreset;
-    use uuid::Uuid;
-
-    use super::open_thread_from_summary;
-    use crate::state::AppState;
-
-    #[test]
-    fn open_thread_from_summary_preserves_webhook_props_on_fallback_root_post()
-    -> Result<(), serde_json::Error> {
-        let mut state = AppState::new(ThemePreset::Charm);
-        let server: Server = serde_json::from_value(serde_json::json!({
-            "id": Uuid::from_u128(1),
-            "name": "acme",
-            "display_name": "Acme",
-            "team_id": Uuid::from_u128(2)
-        }))?;
-        state.servers = vec![server];
-        let ch_id = Uuid::from_u128(10);
-        let root_id = Uuid::from_u128(20);
-        state.active_channel_id = Some(ch_id);
-
-        let summary: ThreadSummary = serde_json::from_value(serde_json::json!({
-            "id": root_id,
-            "reply_count": 3,
-            "last_reply_at": 1_700_000_050_000_u64,
-            "unread_replies": 1,
-            "post": {
-                "id": root_id,
-                "channel_id": ch_id,
-                "user_id": Uuid::from_u128(30),
-                "message": "",
-                "create_at": 1_700_000_000_000_u64,
-                "props": {
-                    "attachments": [{ "title": "[FIRING:1] DiskFull" }]
-                }
-            }
-        }))?;
-
-        let _effects = open_thread_from_summary(&mut state, &summary);
-        let root_summary = state
-            .thread
-            .as_deref()
-            .and_then(|panel| panel.root_post())
-            .and_then(kerm_chat_api::models::post::Post::attachment_summary);
-        assert_eq!(root_summary.as_deref(), Some("[FIRING:1] DiskFull"));
-        Ok(())
-    }
 }

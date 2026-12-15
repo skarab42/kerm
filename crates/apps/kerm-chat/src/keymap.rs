@@ -45,6 +45,8 @@ pub(crate) enum ChatGlobalAction {
     QuickSwitcher,
     /// Open the global search & saved posts modal.
     Search,
+    /// Open the dedicated Threads view (`All` / `Unread`).
+    OpenThreads,
     /// Switch to the previous channel in the sidebar.
     PrevChannel,
     /// Switch to the next channel in the sidebar.
@@ -56,6 +58,7 @@ impl_chat_action_names!(
     [
         (QuickSwitcher, "quick_switcher"),
         (Search, "search"),
+        (OpenThreads, "open_threads"),
         (PrevChannel, "prev_channel"),
         (NextChannel, "next_channel"),
     ]

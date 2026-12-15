@@ -4,7 +4,6 @@ use std::collections::HashMap;
 
 use kerm_chat_api::models::{
     channel::{Channel, ChannelType, ChannelUnreadSummary, compute_channel_unread},
-    thread::ThreadSummary,
     user::PresenceState,
 };
 use rust_i18n::t;
@@ -14,9 +13,9 @@ use super::{
     AppState, ChannelEntry, DraftKey, MutedVisibility, SidebarMuteTarget, SidebarRow,
     drafts::{SECTION_DRAFTS, push_drafts_section, resolve_sidebar_selection},
     sidebar_sections::{
-        CUSTOM_SECTION_PREFIX, ChannelSection, SECTION_MUTED, SECTION_UNREAD_THREADS,
-        append_uncategorized_channels, category_section_meta, effective_mention_count,
-        merge_or_push_section, push_channel_section, push_threads_section, sort_standard_sections,
+        CUSTOM_SECTION_PREFIX, ChannelSection, SECTION_MUTED, append_uncategorized_channels,
+        category_section_meta, dm_peer_id, effective_mention_count, merge_or_push_section,
+        push_channel_section, sort_standard_sections,
     },
 };
 
@@ -54,12 +53,23 @@ impl AppState {
         }
     }
 
-    /// Returns the unread thread summary currently highlighted in the sidebar, if any.
+    /// Returns `true` when the pinned `Threads` view entry is highlighted in the sidebar.
     #[must_use]
-    pub(crate) fn selected_thread_summary(&self) -> Option<&ThreadSummary> {
-        match self.sidebar_rows.get(self.selected_row) {
-            Some(SidebarRow::Thread(summary)) => Some(summary.as_ref()),
-            _ => None,
+    pub(crate) fn is_threads_view_selected(&self) -> bool {
+        matches!(
+            self.sidebar_rows.get(self.selected_row),
+            Some(SidebarRow::ThreadsView)
+        )
+    }
+
+    /// Moves sidebar highlight to the pinned `Threads` view row if present.
+    pub(crate) fn select_threads_view_row(&mut self) {
+        if let Some(pos) = self
+            .sidebar_rows
+            .iter()
+            .position(|row| matches!(row, SidebarRow::ThreadsView))
+        {
+            self.selected_row = pos;
         }
     }
 
@@ -91,7 +101,7 @@ impl AppState {
                     muted: cat.muted,
                 })
             }
-            SidebarRow::Draft(_) | SidebarRow::Thread(_) | SidebarRow::Spacer => None,
+            SidebarRow::Draft(_) | SidebarRow::ThreadsView | SidebarRow::Spacer => None,
         }
     }
 
@@ -178,6 +188,7 @@ impl AppState {
 
     /// Rebuilds the grouped, collapsible sidebar rows while preserving highlight stability.
     pub(crate) fn rebuild_sidebar(&mut self) {
+        let prev_threads_view = self.is_threads_view_selected();
         let prev_channel = self.selected_channel_id();
         let prev_draft = self
             .selected_draft_entry()
@@ -192,7 +203,7 @@ impl AppState {
             .cloned()
             .collect();
 
-        let mut rows = Vec::new();
+        let mut rows = vec![SidebarRow::ThreadsView];
         for section in sections {
             let collapsed = self.is_section_collapsed(&section.id);
             push_channel_section(
@@ -210,13 +221,6 @@ impl AppState {
             &self.drafts,
             self.is_section_collapsed(SECTION_DRAFTS),
         );
-        push_threads_section(
-            &mut rows,
-            SECTION_UNREAD_THREADS,
-            &t!("sidebar.threads"),
-            &self.unread_threads,
-            self.is_section_collapsed(SECTION_UNREAD_THREADS),
-        );
         if self.muted_visibility != MutedVisibility::Hidden {
             push_channel_section(
                 &mut rows,
@@ -228,7 +232,11 @@ impl AppState {
         }
 
         self.sidebar_rows = rows;
-        self.restore_selection(prev_channel, prev_draft, prev_header.as_deref());
+        if prev_threads_view {
+            self.select_threads_view_row();
+        } else {
+            self.restore_selection(prev_channel, prev_draft, prev_header.as_deref());
+        }
     }
 
     fn partition_sidebar_channels(&self) -> (Vec<ChannelSection>, Vec<ChannelEntry>) {
@@ -330,18 +338,5 @@ impl AppState {
         ) {
             self.selected_row = pos;
         }
-    }
-}
-
-/// Extracts the other user's UUID from a kChat DM channel slug (`<uuid_a>__<uuid_b>`).
-#[must_use]
-pub(crate) fn dm_peer_id(channel_name: &str, me_id: Option<Uuid>) -> Option<Uuid> {
-    let (left, right) = channel_name.split_once("__")?;
-    let a = Uuid::parse_str(left).ok()?;
-    let b = Uuid::parse_str(right).ok()?;
-    match me_id {
-        Some(me) if a == me => Some(b),
-        Some(me) if b == me => Some(a),
-        _ => Some(a),
     }
 }

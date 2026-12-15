@@ -18,18 +18,21 @@ pub(super) const fn chat_global_defaults(
         KeymapPreset::Default => &[
             (ChatGlobalAction::QuickSwitcher, &["Ctrl+K"]),
             (ChatGlobalAction::Search, &["Ctrl+F"]),
+            (ChatGlobalAction::OpenThreads, &["Ctrl+T"]),
             (ChatGlobalAction::PrevChannel, &["Alt+Up"]),
             (ChatGlobalAction::NextChannel, &["Alt+Down"]),
         ],
         KeymapPreset::Vim => &[
             (ChatGlobalAction::QuickSwitcher, &["Ctrl+K"]),
             (ChatGlobalAction::Search, &["Ctrl+F"]),
+            (ChatGlobalAction::OpenThreads, &["Ctrl+T"]),
             (ChatGlobalAction::PrevChannel, &["Alt+k", "Alt+Up"]),
             (ChatGlobalAction::NextChannel, &["Alt+j", "Alt+Down"]),
         ],
         KeymapPreset::Vscode => &[
             (ChatGlobalAction::QuickSwitcher, &["Ctrl+P", "Ctrl+K"]),
             (ChatGlobalAction::Search, &["Ctrl+F"]),
+            (ChatGlobalAction::OpenThreads, &["Ctrl+T"]),
             (ChatGlobalAction::PrevChannel, &["Alt+Up"]),
             (ChatGlobalAction::NextChannel, &["Alt+Down"]),
         ],

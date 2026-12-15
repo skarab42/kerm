@@ -75,6 +75,7 @@ fn pane_help_entries(state: &AppState) -> Vec<(String, String)> {
             selected_message_help_entries(km, selected_post, false)
         }
         FocusPane::Messages => messages_idle_help_entries(km),
+        FocusPane::ThreadsList => threads_list_help_entries(),
         FocusPane::ThreadMessages if selected_post.is_some() => {
             selected_message_help_entries(km, selected_post, true)
         }
@@ -163,6 +164,17 @@ fn messages_idle_help_entries(km: &ChatKeymap) -> Vec<(String, String)> {
         "help.switch",
     );
     items
+}
+
+fn threads_list_help_entries() -> Vec<(String, String)> {
+    vec![
+        ("↵".to_owned(), t!("help.open").into_owned()),
+        ("←/→".to_owned(), t!("threads.help_filter").into_owned()),
+        ("m".to_owned(), t!("threads.help_read").into_owned()),
+        ("a".to_owned(), t!("threads.help_mark_all").into_owned()),
+        ("f".to_owned(), t!("threads.help_unfollow").into_owned()),
+        ("o".to_owned(), t!("threads.help_channel").into_owned()),
+    ]
 }
 
 fn thread_idle_help_entries(km: &ChatKeymap) -> Vec<(String, String)> {

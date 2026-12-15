@@ -8,7 +8,8 @@ pub mod quirks;
 pub mod validation;
 
 pub use client::{
-    ChannelPostsQuery, ChatClient, PostPageCursor, SearchPostsPage, ThreadPostsQuery,
+    ChannelPostsQuery, ChatClient, PostPageCursor, SearchPostsPage, ThreadListQuery,
+    ThreadPostsQuery,
 };
 pub use error::ApiError;
 pub use hosts::HostResolver;

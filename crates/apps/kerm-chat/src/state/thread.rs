@@ -12,7 +12,7 @@ use rust_i18n::t;
 use uuid::Uuid;
 
 use super::{
-    AppState, FocusPane, Overlay, PaginationState, posts::is_deleted_post,
+    AppState, FocusPane, MainView, Overlay, PaginationState, posts::is_deleted_post,
     stream::MessageStreamState,
 };
 use crate::attachments::PendingAttachment;
@@ -28,8 +28,7 @@ pub(crate) struct LoadedThreadPage {
     pub(crate) users: Vec<User>,
 }
 
-/// Snapshot of an in-flight thread reply so success clears only the sent submission
-/// and failure leaves the composer and attachments intact for retry.
+/// Snapshot of an in-flight thread reply so failure preserves the composer for retry.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct InFlightThreadReply {
     pub(crate) message: String,
@@ -54,6 +53,7 @@ pub(crate) struct ThreadState {
     pub(crate) inline_cycle: InlineCycleState,
     pub(crate) pending_attachments: Vec<PendingAttachment>,
     pub(crate) in_flight_reply: Option<InFlightThreadReply>,
+    pub(crate) last_marked_read_at: Option<u64>,
 }
 
 impl ThreadState {
@@ -248,6 +248,7 @@ impl AppState {
             inline_cycle: InlineCycleState::default(),
             pending_attachments: Vec::new(),
             in_flight_reply: None,
+            last_marked_read_at: None,
         }));
         self.focus = FocusPane::ThreadComposer;
         self.restore_thread_draft(channel_id, root_post_id);
@@ -265,7 +266,11 @@ impl AppState {
             self.focus,
             FocusPane::ThreadMessages | FocusPane::ThreadComposer
         ) {
-            self.focus = FocusPane::Messages;
+            self.focus = if self.main_view == MainView::Threads {
+                FocusPane::ThreadsList
+            } else {
+                FocusPane::Messages
+            };
         }
         self.sync_composer_focus();
     }
@@ -294,11 +299,9 @@ impl AppState {
         let Some(thread) = self.thread.as_deref_mut() else {
             return;
         };
-        if thread.channel_id != post.channel_id {
-            return;
-        }
-        let target_root = post.root_id.unwrap_or(post.id);
-        if thread.root_post_id != target_root {
+        if thread.channel_id != post.channel_id
+            || thread.root_post_id != post.root_id.unwrap_or(post.id)
+        {
             return;
         }
 

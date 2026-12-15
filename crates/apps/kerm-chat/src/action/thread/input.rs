@@ -17,7 +17,7 @@ use crate::{
         search::{open_search_modal, toggle_bookmark_selected_post},
     },
     keymap::ChatMessagesAction,
-    state::{AppState, FocusPane, MessageStreamState},
+    state::{AppState, FocusPane, MainView, MessageStreamState},
 };
 
 /// Dismisses thread selection or closes the open thread when `Dismiss` (`Esc`) is pressed.
@@ -90,6 +90,8 @@ fn handle_thread_post_action(state: &mut AppState, action: ChatMessagesAction) -
         ChatMessagesAction::MoveLeft => {
             state.focus = if state.is_narrow_thread_only() {
                 FocusPane::Sidebar
+            } else if state.main_view == MainView::Threads {
+                FocusPane::ThreadsList
             } else {
                 FocusPane::Messages
             };

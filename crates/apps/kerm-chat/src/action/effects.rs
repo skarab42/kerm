@@ -13,14 +13,12 @@ use uuid::Uuid;
 
 pub(crate) use self::params::{
     CategoryMuteParams, ChannelMuteParams, CreateDirectChannelParams, DeleteDraftParams,
-    DownloadAttachmentParams, FlaggedPostsParams, MarkThreadReadParams, NewerPostsParams,
-    OlderPostsParams, PostLoadParams, ReactionParams, SearchPostsParams, SearchUsersParams,
-    SetPostFlaggedParams, ThreadLoadParams, ThreadReplyParams, UpsertDraftParams,
+    DownloadAttachmentParams, FlaggedPostsParams, MarkThreadReadParams, MarkThreadUnreadParams,
+    NewerPostsParams, OlderPostsParams, PostLoadParams, ReactionParams, SearchPostsParams,
+    SearchUsersParams, SetPostFlaggedParams, SetThreadFollowingParams, ThreadLoadParams,
+    ThreadReplyParams, ThreadsListLoadParams, UpsertDraftParams,
 };
-use super::{
-    meet::MeetEffect,
-    types::{ClipboardTarget, DraftClearPolicy},
-};
+use super::{drafts::DraftClearPolicy, meet::MeetEffect, types::ClipboardTarget};
 use crate::{config::NotificationConfig, loader::SendAttachmentsParams, state::PreviewSource};
 
 /// Side effects requested by [`super::reduce`] and executed by the async runtime.
@@ -99,6 +97,7 @@ pub(crate) enum QueryEffect {
     LoadOlderPosts(OlderPostsParams),
     LoadNewerPosts(NewerPostsParams),
     LoadPostThread(ThreadLoadParams),
+    LoadThreadsList(ThreadsListLoadParams),
     RefreshChannels {
         generation: u64,
         subdomain: Subdomain,
@@ -134,6 +133,13 @@ pub(crate) enum PostEffect {
     SendMessageWithAttachments(SendAttachmentsParams),
     SendThreadReply(ThreadReplyParams),
     MarkThreadRead(MarkThreadReadParams),
+    MarkAllThreadsRead {
+        generation: u64,
+        subdomain: Subdomain,
+        team_id: Uuid,
+    },
+    MarkThreadUnread(MarkThreadUnreadParams),
+    SetThreadFollowing(SetThreadFollowingParams),
     EditPost {
         generation: u64,
         subdomain: Subdomain,
