@@ -22,8 +22,10 @@ changelog_update = true
 changelog_path = "CHANGELOG.md"
 changelog_include = [
   "kerm-core",
+  "kerm-app",
   "kerm-tui",
   "kerm-chat-api",
+  "kerm-chat-core",
   "kerm-chat-rt",
   "kerm-meet-rt",
   "kerm-meet-media",
@@ -40,12 +42,22 @@ name = "kerm-core"
 version_group = "kerm"
 
 [[package]]
+name = "kerm-app"
+version_group = "kerm"
+git_tag_name = "{{ package }}-v{{ version }}"
+
+[[package]]
 name = "kerm-tui"
 version_group = "kerm"
 
 [[package]]
 name = "kerm-chat-api"
 version_group = "kerm"
+
+[[package]]
+name = "kerm-chat-core"
+version_group = "kerm"
+git_tag_name = "{{ package }}-v{{ version }}"
 
 [[package]]
 name = "kerm-chat-rt"
