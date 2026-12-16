@@ -1,0 +1,196 @@
+//! Scrollable `/help` modal rendering keybindings and slash commands for `kerm-chat`.
+
+use kerm_tui::{CommonGlobalAction, HelpModalLabels, HelpSection};
+use ratatui::{Frame, layout::Rect};
+use rust_i18n::t;
+
+use crate::{
+    command::COMMAND_SPECS,
+    keymap::{ChatGlobalAction, ChatKeymap, ChatMessagesAction, ChatSidebarAction},
+    state::AppState,
+    ui::help_bar::pair_key,
+};
+
+const HELP_CMD_OVERRIDES: &[(&str, &str, Option<&str>)] = &[
+    ("join", "/join | /ws", Some("help_modal.cmd_join_ws")),
+    ("meet", "/meet [target|web|…]", None),
+    ("mute", "/mute | /unmute", None),
+    ("search", "/search | /saved", None),
+    (
+        "theme",
+        "/theme | /keymap",
+        Some("help_modal.cmd_theme_keymap"),
+    ),
+    (
+        "mouse",
+        "/mouse | /notify | /update",
+        Some("help_modal.cmd_mouse_notify"),
+    ),
+    (
+        "help",
+        "/clear | /help | /?",
+        Some("help_modal.cmd_clear_help"),
+    ),
+    (
+        "logout",
+        "/logout | /quit | /q",
+        Some("help_modal.cmd_logout_quit"),
+    ),
+];
+
+/// Renders the centered `/help` modal with dynamic keymap bindings and slash commands.
+pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
+    let keys_heading = t!("help_modal.keys_section");
+    let cmds_heading = t!("help_modal.commands_section");
+    let sections = [
+        HelpSection {
+            heading: &keys_heading,
+            rows: help_keybinding_rows(&state.keymap),
+        },
+        HelpSection {
+            heading: &cmds_heading,
+            rows: help_command_rows(),
+        },
+    ];
+    let title = t!("help_modal.title");
+    let scroll = t!("help.scroll");
+    let close = t!("help_modal.close");
+    let labels = HelpModalLabels {
+        title: &title,
+        scroll: &scroll,
+        close: &close,
+    };
+    let layout = kerm_tui::render_help_modal(
+        frame,
+        area,
+        (&sections, state.help_scroll),
+        &labels,
+        &state.theme,
+    );
+    let mut regions = state.layout.get();
+    regions.overlay_modal = layout.modal;
+    regions.overlay_max_scroll = layout.max_scroll;
+    regions.modal_cancel_btn = layout.cancel_btn.unwrap_or_default();
+    state.layout.set(regions);
+}
+
+fn help_keybinding_rows(km: &ChatKeymap) -> Vec<(String, String)> {
+    let mut rows = Vec::new();
+    push_help_group(
+        &mut rows,
+        &[
+            km.global.primary_key(ChatGlobalAction::QuickSwitcher),
+            km.global.primary_key(ChatGlobalAction::Search),
+            km.global.primary_key(ChatGlobalAction::OpenThreads),
+        ],
+        "help_modal.key_switcher",
+    );
+    push_help_group(
+        &mut rows,
+        &[
+            km.common.global.primary_key(CommonGlobalAction::FocusNext),
+            pair_key(
+                km.global.primary_key(ChatGlobalAction::PrevChannel),
+                km.global.primary_key(ChatGlobalAction::NextChannel),
+            ),
+            km.sidebar.primary_key(ChatSidebarAction::Mute),
+            km.common.global.primary_key(CommonGlobalAction::Dismiss),
+        ],
+        "help_modal.key_focus",
+    );
+    push_help_group(
+        &mut rows,
+        &[
+            direct_focus_keys(km),
+            km.messages
+                .primary_key(ChatMessagesAction::FocusComposer)
+                .or_else(|| km.sidebar.primary_key(ChatSidebarAction::FocusComposer)),
+        ],
+        "help_modal.key_direct_focus",
+    );
+    push_help_group(
+        &mut rows,
+        &help_message_key_parts(km),
+        "help_modal.key_messages",
+    );
+    rows
+}
+
+fn help_message_key_parts(km: &ChatKeymap) -> [Option<String>; 2] {
+    [
+        join_slash(&[
+            km.messages.primary_key(ChatMessagesAction::Confirm),
+            km.messages.primary_key(ChatMessagesAction::OpenThread),
+        ]),
+        join_slash(&[
+            km.messages.primary_key(ChatMessagesAction::Edit),
+            km.messages.primary_key(ChatMessagesAction::Delete),
+            km.messages.primary_key(ChatMessagesAction::React),
+            km.messages.primary_key(ChatMessagesAction::Copy),
+            km.messages.primary_key(ChatMessagesAction::Bookmark),
+            km.messages.primary_key(ChatMessagesAction::JumpPermalink),
+        ]),
+    ]
+}
+
+fn direct_focus_keys(km: &ChatKeymap) -> Option<String> {
+    let keys = [
+        km.global.primary_key(ChatGlobalAction::FocusSidebar),
+        km.global.primary_key(ChatGlobalAction::FocusMessages),
+        km.global.primary_key(ChatGlobalAction::FocusComposer),
+        km.global.primary_key(ChatGlobalAction::FocusThreadMessages),
+        km.global.primary_key(ChatGlobalAction::FocusThreadComposer),
+    ];
+    if keys
+        .iter()
+        .zip(["Alt+1", "Alt+2", "Alt+3", "Alt+4", "Alt+5"])
+        .all(|(k, expected)| k.as_deref() == Some(expected))
+    {
+        return Some("Alt+1..5".to_owned());
+    }
+    join_slash(&keys)
+}
+
+fn push_help_group(rows: &mut Vec<(String, String)>, parts: &[Option<String>], i18n_key: &str) {
+    let joined: Vec<&str> = parts.iter().flatten().map(String::as_str).collect();
+    if !joined.is_empty() {
+        rows.push((joined.join(" · "), t!(i18n_key).into_owned()));
+    }
+}
+
+fn join_slash(parts: &[Option<String>]) -> Option<String> {
+    let joined: Vec<&str> = parts.iter().flatten().map(String::as_str).collect();
+    (!joined.is_empty()).then(|| joined.join("/"))
+}
+
+fn help_command_rows() -> Vec<(String, String)> {
+    COMMAND_SPECS
+        .iter()
+        .filter(|spec| {
+            !matches!(
+                spec.name,
+                "ws" | "unmute"
+                    | "saved"
+                    | "threads"
+                    | "notify"
+                    | "keymap"
+                    | "update"
+                    | "clear"
+                    | "quit"
+            )
+        })
+        .map(|spec| {
+            if let Some(&(_, usage, desc_key)) = HELP_CMD_OVERRIDES
+                .iter()
+                .find(|&&(name, _, _)| name == spec.name)
+            {
+                (
+                    usage.to_owned(),
+                    t!(desc_key.unwrap_or(spec.description_key)).into_owned(),
+                )
+            } else {
+                (spec.usage.to_owned(), t!(spec.description_key).into_owned())
+            }
+        })
+        .collect()
+}

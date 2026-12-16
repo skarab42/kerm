@@ -624,3 +624,97 @@ fn search_modal_unsave_post_chord_holds_pending_without_typing_and_triggers_on_s
             if p.post_id == post.id && !p.flagged
     )));
 }
+
+#[test]
+fn direct_focus_and_contextual_composer_defaults_work_across_all_presets_without_conflicts() {
+    for preset in [
+        KeymapPreset::Default,
+        KeymapPreset::Vim,
+        KeymapPreset::Vscode,
+    ] {
+        let mut km = ChatKeymap::from_preset(preset);
+
+        for (digit, expected) in [
+            ('1', ChatGlobalAction::FocusSidebar),
+            ('2', ChatGlobalAction::FocusMessages),
+            ('3', ChatGlobalAction::FocusComposer),
+            ('4', ChatGlobalAction::FocusThreadMessages),
+            ('5', ChatGlobalAction::FocusThreadComposer),
+        ] {
+            assert_eq!(
+                km.global.dispatch(alt(KeyCode::Char(digit))),
+                DispatchOutcome::Matched(expected),
+                "preset {preset:?} Alt+{digit}"
+            );
+            assert_eq!(
+                km.global.primary_key(expected).as_deref(),
+                Some(format!("Alt+{digit}").as_str())
+            );
+        }
+
+        // Verify existing global bindings remain intact (zero conflict eviction).
+        assert_eq!(
+            km.global.dispatch(ctrl('f')),
+            DispatchOutcome::Matched(ChatGlobalAction::Search)
+        );
+        assert_eq!(
+            km.global.dispatch(ctrl('t')),
+            DispatchOutcome::Matched(ChatGlobalAction::OpenThreads)
+        );
+
+        // Contextual `i` works in both sidebar and messages across all 3 presets.
+        assert_eq!(
+            km.sidebar.dispatch(key(KeyCode::Char('i'))),
+            DispatchOutcome::Matched(ChatSidebarAction::FocusComposer),
+            "preset {preset:?} sidebar i"
+        );
+        assert_eq!(
+            km.messages.dispatch(key(KeyCode::Char('i'))),
+            DispatchOutcome::Matched(ChatMessagesAction::FocusComposer),
+            "preset {preset:?} messages i"
+        );
+    }
+}
+
+#[test]
+fn direct_focus_and_contextual_composer_support_keymap_toml_override_and_unbind() {
+    let file = KeymapFile::parse_toml(
+        r#"
+[chat.global]
+focus_sidebar = "Alt+s"
+focus_thread_composer = []
+
+[chat.sidebar]
+focus_composer = []
+
+[chat.messages]
+focus_composer = "c"
+"#,
+    );
+    let mut km = ChatKeymap::load(KeymapPreset::Default, &file);
+
+    assert_eq!(
+        km.global.dispatch(alt(KeyCode::Char('1'))),
+        DispatchOutcome::Unmatched
+    );
+    assert_eq!(
+        km.global.dispatch(alt(KeyCode::Char('s'))),
+        DispatchOutcome::Matched(ChatGlobalAction::FocusSidebar)
+    );
+    assert_eq!(
+        km.global.primary_key(ChatGlobalAction::FocusThreadComposer),
+        None
+    );
+    assert_eq!(
+        km.sidebar.dispatch(key(KeyCode::Char('i'))),
+        DispatchOutcome::Unmatched
+    );
+    assert_eq!(
+        km.messages.dispatch(key(KeyCode::Char('i'))),
+        DispatchOutcome::Unmatched
+    );
+    assert_eq!(
+        km.messages.dispatch(key(KeyCode::Char('c'))),
+        DispatchOutcome::Matched(ChatMessagesAction::FocusComposer)
+    );
+}

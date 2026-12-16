@@ -7,6 +7,9 @@ mod dm;
 mod dm_tests;
 mod drafts;
 mod effects;
+mod focus;
+#[cfg(test)]
+mod focus_tests;
 #[cfg(test)]
 mod inline_complete_tests;
 mod input;

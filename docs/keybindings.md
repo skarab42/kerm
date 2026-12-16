@@ -65,7 +65,7 @@ Each entry maps a `snake_case` action name to a single key sequence string or an
 
 ### Key Notation Guide
 
-- **Modifiers:** `Ctrl+K`, `Shift+Enter`, `Alt+Up`, `Ctrl+Shift+C` (`Ctrl+<UPPER>` ASCII letters are normalized so `"Ctrl+C"` matches standard terminal events; `BackTab` is normalized to `Shift+Tab`).
+- **Modifiers:** `Ctrl+K`, `Shift+Enter`, `Alt+Up`, `Ctrl+Shift+C` (`Ctrl+<UPPER>` ASCII letters are normalized so `"Ctrl+C"` matches standard terminal events; `BackTab` is normalized to `Shift+Tab`). On macOS, configure your terminal to send `Option` as `Meta`/`Esc+` for `Alt+*` shortcuts (or rebind them in `keymap.toml`).
 - **Named keys:** `Enter`, `Esc`, `Tab`, `Shift+Tab`, `Space`, `Backspace`, `Delete`, `Up`, `Down`, `Left`, `Right`, `Home`, `End`, `PageUp`, `PageDown`, `F1`–`F12`.
 - **Characters:** Single printable characters like `"j"`, `"G"`, `"/"`, `"?"`, `"{"`, `"}"`.
 - **Composer editing note:** Standard typing, cursor movement, selection, undo/redo, and word deletion (`Alt+Backspace`/`Ctrl+Backspace`, `Alt+Delete`/`Ctrl+Delete`) in text composers remain handled by `ratatui-textarea`.
@@ -135,6 +135,11 @@ Each entry maps a `snake_case` action name to a single key sequence string or an
 | `open_threads` | `Ctrl+T` | `Ctrl+T` | `Ctrl+T` | Open the dedicated Threads view (`All` / `Unread`) |
 | `prev_channel` | `Alt+Up` | `Alt+k`, `Alt+Up` | `Alt+Up` | Switch to previous channel in sidebar |
 | `next_channel` | `Alt+Down` | `Alt+j`, `Alt+Down` | `Alt+Down` | Switch to next channel in sidebar |
+| `focus_sidebar` | `Alt+1` | `Alt+1` | `Alt+1` | Directly focus the channel sidebar pane |
+| `focus_messages` | `Alt+2` | `Alt+2` | `Alt+2` | Directly focus the messages pane (or Threads list / narrow thread messages) |
+| `focus_composer` | `Alt+3` | `Alt+3` | `Alt+3` | Directly focus the main message composer (or narrow thread composer) |
+| `focus_thread_messages` | `Alt+4` | `Alt+4` | `Alt+4` | Directly focus the open thread messages pane (no-op if no thread is open) |
+| `focus_thread_composer` | `Alt+5` | `Alt+5` | `Alt+5` | Directly focus the open thread composer (no-op if no thread is open) |
 
 #### Dedicated Threads View (`ThreadsList` pane)
 
@@ -147,6 +152,7 @@ Each entry maps a `snake_case` action name to a single key sequence string or an
 | `m` | Toggle read/unread status on the selected thread |
 | `a` | Mark all followed threads as read |
 | `f` | Unfollow the selected thread |
+| `i` | Focus the open thread composer (or return to the active channel composer if no thread is open) |
 | `Esc` | Return to the active channel composer (or close the open thread pane first) |
 
 #### `[chat.sidebar]`
@@ -159,6 +165,7 @@ Inherits `move_up`, `move_down`, `move_left`, `move_right`, `jump_top`, `jump_bo
 | `mute` | `m` | `m` | `m` | Toggle mute on selected channel, DM, or custom category |
 | `delete_draft` | `d` | `d` | `Delete` | Delete selected draft from `DRAFTS` (or retry failed deletion) |
 | `search_local` | *(unbound)* | `/` | *(unbound)* | Open Search & Saved modal from sidebar |
+| `focus_composer` | `i` | `i` | `i` | Jump directly to the active message composer |
 
 #### `[chat.messages]` *(Main Stream & Thread Stream)*
 
@@ -177,6 +184,7 @@ Inherits `move_up`, `move_down`, `move_left`, `move_right`, `page_up`, `page_dow
 | `open_media` | `o` | `o` | `o` | Open attached non-executable file or link in OS default app |
 | `save_media` | `s` | `s` | `s` | Save attached file to Downloads |
 | `search_local` | *(unbound)* | `/` | *(unbound)* | Open Search & Saved modal from message stream |
+| `focus_composer` | `i` | `i` | `i` | Jump directly to the message composer (or thread composer inside a thread) |
 
 #### `[chat.composer]` *(Main Composer & Thread Composer)*
 

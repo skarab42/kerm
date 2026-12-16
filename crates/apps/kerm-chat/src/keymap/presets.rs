@@ -11,7 +11,21 @@ use super::{
     ChatComposerAction, ChatGlobalAction, ChatMessagesAction, ChatModalAction, ChatSidebarAction,
 };
 
-pub(super) const fn chat_global_defaults(
+const GLOBAL_FOCUS_SHARED: &[(ChatGlobalAction, &[&str])] = &[
+    (ChatGlobalAction::FocusSidebar, &["Alt+1"]),
+    (ChatGlobalAction::FocusMessages, &["Alt+2"]),
+    (ChatGlobalAction::FocusComposer, &["Alt+3"]),
+    (ChatGlobalAction::FocusThreadMessages, &["Alt+4"]),
+    (ChatGlobalAction::FocusThreadComposer, &["Alt+5"]),
+];
+
+pub(super) fn build_global_defaults(preset: KeymapPreset) -> Keymap<ChatGlobalAction> {
+    let mut entries = chat_global_defaults(preset).to_vec();
+    entries.extend_from_slice(GLOBAL_FOCUS_SHARED);
+    Keymap::from_defaults(&entries)
+}
+
+const fn chat_global_defaults(
     preset: KeymapPreset,
 ) -> &'static [(ChatGlobalAction, &'static [&'static str])] {
     match preset {
@@ -62,6 +76,7 @@ pub(super) fn build_sidebar_defaults(preset: KeymapPreset) -> Keymap<ChatSidebar
         ],
     };
     entries.extend_from_slice(extra);
+    entries.push((ChatSidebarAction::FocusComposer, &["i"]));
     Keymap::from_defaults(&entries)
 }
 
@@ -72,6 +87,7 @@ const MESSAGES_SHARED: &[(ChatMessagesAction, &[&str])] = &[
     (ChatMessagesAction::PreviewMedia, &["v"]),
     (ChatMessagesAction::OpenMedia, &["o"]),
     (ChatMessagesAction::SaveMedia, &["s"]),
+    (ChatMessagesAction::FocusComposer, &["i"]),
 ];
 
 pub(super) fn build_messages_defaults(preset: KeymapPreset) -> Keymap<ChatMessagesAction> {

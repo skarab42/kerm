@@ -7,6 +7,7 @@ mod dm_picker;
 mod dm_picker_tests;
 mod footer;
 mod help_bar;
+mod help_modal;
 #[cfg(test)]
 mod inline_complete_tests;
 mod keymap_picker;

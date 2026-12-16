@@ -8,6 +8,7 @@ use crate::{
     action::{
         Effect,
         drafts::close_thread_with_draft_sync,
+        focus::focus_pane,
         jump::jump_to_selected_permalink,
         media::{open_selected_media, preview_selected_media, save_selected_media},
         messages_input::{
@@ -69,10 +70,8 @@ pub(in crate::action) fn handle_thread_messages_key(
             state.scroll_thread_to_bottom();
             Vec::new()
         }
-        ChatMessagesAction::Confirm => {
-            state.focus = FocusPane::ThreadComposer;
-            state.sync_composer_focus();
-            Vec::new()
+        ChatMessagesAction::Confirm | ChatMessagesAction::FocusComposer => {
+            focus_pane(state, FocusPane::ThreadComposer)
         }
         ChatMessagesAction::OpenThread => close_thread_with_draft_sync(state),
         ChatMessagesAction::SearchLocal => open_search_modal(state, None),

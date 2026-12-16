@@ -8,11 +8,15 @@ pub(super) use super::messages_input::maybe_prefetch_older_posts;
 use super::{
     Effect, SessionEffect,
     commands::attach_local_path,
-    composer_input::{handle_composer_key, try_composer_tab_completion},
+    composer_input::handle_composer_key,
     dm::paste_dm_picker_input,
     drafts::{
         close_thread_with_draft_sync, delete_selected_draft, flush_active_drafts, open_draft_entry,
         sync_channel_draft,
+    },
+    focus::{
+        focus_contextual_composer, focus_main_composer, focus_messages_pane, focus_pane,
+        focus_thread_pane, handle_focus_cycle,
     },
     messages_input::handle_messages_key,
     mute::toggle_selected_sidebar_mute,
@@ -22,7 +26,6 @@ use super::{
     thread::{handle_thread_messages_dismiss, handle_thread_messages_key},
     thread_composer::{
         handle_thread_composer_escape, handle_thread_composer_key, handle_thread_paste,
-        try_thread_tab_completion,
     },
     threads_view::{handle_threads_list_escape, handle_threads_list_key, open_threads_view},
     workspace::open_selected_channel,
@@ -188,6 +191,15 @@ fn apply_chat_global_action(state: &mut AppState, action: ChatGlobalAction) -> V
             state.move_sidebar_channel(1);
             open_selected_channel(state)
         }
+        ChatGlobalAction::FocusSidebar => focus_pane(state, FocusPane::Sidebar),
+        ChatGlobalAction::FocusMessages => focus_messages_pane(state),
+        ChatGlobalAction::FocusComposer => focus_main_composer(state),
+        ChatGlobalAction::FocusThreadMessages => {
+            focus_thread_pane(state, FocusPane::ThreadMessages)
+        }
+        ChatGlobalAction::FocusThreadComposer => {
+            focus_thread_pane(state, FocusPane::ThreadComposer)
+        }
     }
 }
 
@@ -203,24 +215,6 @@ fn handle_global_dismiss(state: &mut AppState) -> Vec<Effect> {
         FocusPane::ThreadsList => handle_threads_list_escape(state),
         _ => handle_chat_escape(state),
     }
-}
-
-fn handle_focus_cycle(state: &mut AppState, reverse: bool) -> Vec<Effect> {
-    let completed = match state.focus {
-        FocusPane::Composer => try_composer_tab_completion(state, reverse),
-        FocusPane::ThreadComposer => try_thread_tab_completion(state, reverse),
-        _ => false,
-    };
-    if completed {
-        return Vec::new();
-    }
-    if reverse {
-        state.cycle_focus_reverse();
-    } else {
-        state.cycle_focus();
-    }
-    state.sync_composer_focus();
-    Vec::new()
 }
 
 fn dispatch_active_pane(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
@@ -298,6 +292,7 @@ fn handle_sidebar_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
         ChatSidebarAction::DeleteDraft => Vec::new(),
         ChatSidebarAction::Confirm => handle_sidebar_enter(state),
         ChatSidebarAction::SearchLocal => open_search_modal(state, None),
+        ChatSidebarAction::FocusComposer => focus_contextual_composer(state),
     }
 }
 
@@ -311,17 +306,10 @@ fn handle_sidebar_fold(state: &mut AppState, collapse: bool) -> Vec<Effect> {
     }
     if collapse {
         state.select_parent_sidebar_header();
+        Vec::new()
     } else {
-        state.focus = if state.is_narrow_thread_only() {
-            FocusPane::ThreadMessages
-        } else if state.main_view == crate::state::MainView::Threads {
-            FocusPane::ThreadsList
-        } else {
-            FocusPane::Messages
-        };
-        state.sync_composer_focus();
+        focus_messages_pane(state)
     }
-    Vec::new()
 }
 
 fn toggle_selected_header(state: &mut AppState) -> Vec<Effect> {

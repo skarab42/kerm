@@ -2516,3 +2516,42 @@ fn markdown_post_uses_theme_tokens_and_omits_gutter_on_hard_wrapped_url_continua
     assert_eq!(prefix_slice, "    ", "got {prefix_slice:?} in:\n{full}");
     Ok(())
 }
+
+#[test]
+fn help_modal_and_help_bar_render_direct_focus_and_write_hints_at_80x24_and_120x36()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.load_status = LoadStatus::Ready;
+
+    // Sidebar and Messages help bars show the write hint and never clip `/?` on 80x24 or 120x36.
+    for (locale, label) in [("en", "Write"), ("fr", "Écrire")] {
+        let _guard = crate::i18n::TestLocaleGuard::set(locale);
+        let compact = format!("i {label}");
+        let bracketed = format!("[i] {label}");
+        for (width, height) in [(80, 24), (120, 36)] {
+            for pane in [FocusPane::Sidebar, FocusPane::Messages] {
+                state.focus = pane;
+                let out = render_to_string(&state, width, height)?;
+                let last_line = out.lines().last().unwrap_or_default();
+                assert!(
+                    last_line.contains(&compact) || last_line.contains(&bracketed),
+                    "expected write hint in {pane:?} help bar ({locale}) at {width}x{height}:\n{last_line}"
+                );
+                assert!(
+                    last_line.contains("/?"),
+                    "expected pinned /? in {pane:?} help bar ({locale}) at {width}x{height}:\n{last_line}"
+                );
+            }
+
+            // `/help` modal renders compact `Alt+1..5 · i` direct focus row cleanly.
+            state.open_overlay(Overlay::Help);
+            let help_out = render_to_string(&state, width, height)?;
+            assert!(
+                help_out.contains("Alt+1..5") && help_out.contains("· i"),
+                "expected direct focus row in /help ({locale}) at {width}x{height}:\n{help_out}"
+            );
+            state.dismiss_overlay();
+        }
+    }
+    Ok(())
+}
