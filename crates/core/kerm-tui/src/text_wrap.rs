@@ -1,7 +1,38 @@
 //! Styled-span word and grapheme-safe hard wrapping preserving Ratatui styles across lines.
 
-use ratatui::{style::Style, text::Span};
+use ratatui::{
+    style::Style,
+    text::{Line, Span},
+};
 use unicode_segmentation::UnicodeSegmentation;
+
+/// A single wrapped visual row produced by [`wrap_styled_spans_detailed`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WrappedRow {
+    /// Styled spans on this visual row.
+    pub spans: Vec<Span<'static>>,
+    /// `true` when this row is a mid-token hard-wrapped continuation of the previous row.
+    pub hard_continuation: bool,
+}
+
+impl WrappedRow {
+    /// Converts this row into a [`Line`], prepending `prefix` on normal/soft-wrapped rows or
+    /// `continuation_indent` (plain spaces) on hard-wrapped mid-token continuations.
+    #[must_use]
+    pub fn into_prefixed_line(
+        self,
+        prefix: &[Span<'static>],
+        continuation_indent: &str,
+    ) -> Line<'static> {
+        let mut spans = if self.hard_continuation {
+            vec![Span::raw(continuation_indent.to_owned())]
+        } else {
+            prefix.to_vec()
+        };
+        spans.extend(self.spans);
+        Line::from(spans)
+    }
+}
 
 /// Wraps a sequence of styled spans to `max_w` display columns on word boundaries while preserving
 /// each span's style, so continuation lines keep their left gutter prefix.
@@ -10,93 +41,155 @@ use unicode_segmentation::UnicodeSegmentation;
 /// marks and multi-codepoint emojis (`👍🏽`, `🇫🇷`, ZWJ sequences) are never split mid-cluster.
 #[must_use]
 pub fn wrap_styled_spans(spans: Vec<Span<'static>>, max_w: usize) -> Vec<Vec<Span<'static>>> {
+    wrap_styled_spans_detailed(spans, max_w)
+        .into_iter()
+        .map(|row| row.spans)
+        .collect()
+}
+
+/// Wraps a sequence of styled spans to `max_w` display columns with continuation metadata.
+///
+/// Groups adjacent non-whitespace tokens across span boundaries (e.g. `(` + styled URL + `)`) and
+/// flags mid-token hard-wrapped continuation rows via [`WrappedRow::hard_continuation`].
+#[must_use]
+pub fn wrap_styled_spans_detailed(spans: Vec<Span<'static>>, max_w: usize) -> Vec<WrappedRow> {
     if spans.is_empty() || max_w == 0 {
-        return vec![Vec::new()];
+        return vec![WrappedRow {
+            spans: Vec::new(),
+            hard_continuation: false,
+        }];
     }
     let mut cursor = WrapCursor {
-        rows: vec![Vec::new()],
+        rows: vec![WrappedRow {
+            spans: Vec::new(),
+            hard_continuation: false,
+        }],
         col: 0,
         pending_break: false,
         max_w,
     };
-    for span in spans {
-        for token in split_words_preserving_spaces(span.content.as_ref()) {
-            cursor.push_token(token, span.style);
-        }
+    for unit in group_wrap_units(spans) {
+        cursor.push_unit(unit);
     }
     cursor.rows
 }
 
+enum WrapUnit {
+    Whitespace(Vec<(String, Style)>),
+    Word(Vec<(String, Style)>),
+}
+
+impl WrapUnit {
+    fn width(&self) -> usize {
+        let pieces = match self {
+            Self::Whitespace(p) | Self::Word(p) => p,
+        };
+        pieces.iter().map(|(text, _)| Span::raw(text).width()).sum()
+    }
+
+    const fn is_whitespace(&self) -> bool {
+        matches!(self, Self::Whitespace(_))
+    }
+
+    fn into_pieces(self) -> Vec<(String, Style)> {
+        match self {
+            Self::Whitespace(p) | Self::Word(p) => p,
+        }
+    }
+}
+
+fn group_wrap_units(spans: Vec<Span<'static>>) -> Vec<WrapUnit> {
+    let mut units: Vec<WrapUnit> = Vec::new();
+    for span in spans {
+        for token in split_words_preserving_spaces(span.content.as_ref()) {
+            let is_space = token.chars().all(char::is_whitespace);
+            let piece = (token.to_owned(), span.style);
+            match (units.last_mut(), is_space) {
+                (Some(WrapUnit::Whitespace(pieces)), true)
+                | (Some(WrapUnit::Word(pieces)), false) => {
+                    pieces.push(piece);
+                }
+                (_, true) => units.push(WrapUnit::Whitespace(vec![piece])),
+                (_, false) => units.push(WrapUnit::Word(vec![piece])),
+            }
+        }
+    }
+    units
+}
+
 struct WrapCursor {
-    rows: Vec<Vec<Span<'static>>>,
+    rows: Vec<WrappedRow>,
     col: usize,
     pending_break: bool,
     max_w: usize,
 }
 
 impl WrapCursor {
-    fn start_new_row(&mut self) {
-        self.rows.push(Vec::new());
+    fn start_new_row(&mut self, hard_continuation: bool) {
+        self.rows.push(WrappedRow {
+            spans: Vec::new(),
+            hard_continuation,
+        });
         self.col = 0;
         self.pending_break = false;
     }
 
-    fn push_token(&mut self, token: &str, style: Style) {
-        let token_w = Span::raw(token).width();
-        let is_space = token.chars().all(char::is_whitespace);
+    fn push_unit(&mut self, unit: WrapUnit) {
+        let unit_w = unit.width();
+        let is_space = unit.is_whitespace();
         if self.pending_break {
             if is_space {
                 return;
             }
-            self.start_new_row();
+            self.start_new_row(false);
         }
-        if self.col > 0 && self.col + token_w > self.max_w {
+        if self.col > 0 && self.col + unit_w > self.max_w {
             if is_space {
                 self.pending_break = true;
                 return;
             }
-            self.start_new_row();
+            self.start_new_row(false);
         }
-        if token_w > self.max_w {
+        if unit_w > self.max_w {
             if !is_space {
-                push_hard_wrapped(&mut self.rows, &mut self.col, token, style, self.max_w);
+                self.push_hard_wrapped_pieces(unit.into_pieces());
             }
         } else if let Some(row) = self.rows.last_mut() {
-            row.push(Span::styled(token.to_owned(), style));
-            self.col += token_w;
-        }
-    }
-}
-
-fn push_hard_wrapped(
-    rows: &mut Vec<Vec<Span<'static>>>,
-    col: &mut usize,
-    token: &str,
-    style: Style,
-    max_w: usize,
-) {
-    let mut chunk = String::new();
-    let mut chunk_w = 0_usize;
-    for grapheme in token.graphemes(true) {
-        let grapheme_w = Span::raw(grapheme).width();
-        if *col + chunk_w + grapheme_w > max_w && (!chunk.is_empty() || *col > 0) {
-            if !chunk.is_empty()
-                && let Some(row) = rows.last_mut()
-            {
-                row.push(Span::styled(std::mem::take(&mut chunk), style));
+            for (text, style) in unit.into_pieces() {
+                row.spans.push(Span::styled(text, style));
             }
-            rows.push(Vec::new());
-            *col = 0;
-            chunk_w = 0;
+            self.col += unit_w;
         }
-        chunk.push_str(grapheme);
-        chunk_w += grapheme_w;
     }
-    if !chunk.is_empty()
-        && let Some(row) = rows.last_mut()
-    {
-        row.push(Span::styled(chunk, style));
-        *col += chunk_w;
+
+    fn push_hard_wrapped_pieces(&mut self, pieces: Vec<(String, Style)>) {
+        for (text, style) in pieces {
+            let mut chunk = String::new();
+            let mut chunk_w = 0_usize;
+            for grapheme in text.graphemes(true) {
+                let grapheme_w = Span::raw(grapheme).width();
+                if self.col + chunk_w + grapheme_w > self.max_w
+                    && (!chunk.is_empty() || self.col > 0)
+                {
+                    if !chunk.is_empty()
+                        && let Some(row) = self.rows.last_mut()
+                    {
+                        row.spans
+                            .push(Span::styled(std::mem::take(&mut chunk), style));
+                    }
+                    self.start_new_row(true);
+                    chunk_w = 0;
+                }
+                chunk.push_str(grapheme);
+                chunk_w += grapheme_w;
+            }
+            if !chunk.is_empty()
+                && let Some(row) = self.rows.last_mut()
+            {
+                row.spans.push(Span::styled(chunk, style));
+                self.col += chunk_w;
+            }
+        }
     }
 }
 
@@ -125,7 +218,7 @@ mod tests {
         text::Span,
     };
 
-    use super::wrap_styled_spans;
+    use super::{wrap_styled_spans, wrap_styled_spans_detailed};
 
     fn row_text(row: &[Span<'static>]) -> String {
         row.iter().map(|s| s.content.as_ref()).collect()
@@ -211,5 +304,25 @@ mod tests {
             vec!["word"]
         );
         assert!(indented.iter().all(|r| row_width(r) <= 6));
+    }
+
+    #[test]
+    fn groups_adjacent_non_whitespace_spans_and_flags_hard_continuations() {
+        let link = Style::default().add_modifier(Modifier::UNDERLINED);
+        let rows = wrap_styled_spans_detailed(
+            vec![
+                Span::raw("See ("),
+                Span::styled("https://example.com/long/path", link),
+                Span::raw(")"),
+            ],
+            20,
+        );
+        assert_eq!(rows.len(), 3);
+        assert_eq!(row_text(&rows[0].spans), "See ");
+        assert!(!rows[0].hard_continuation);
+        assert_eq!(row_text(&rows[1].spans), "(https://example.com");
+        assert!(!rows[1].hard_continuation);
+        assert_eq!(row_text(&rows[2].spans), "/long/path)");
+        assert!(rows[2].hard_continuation);
     }
 }

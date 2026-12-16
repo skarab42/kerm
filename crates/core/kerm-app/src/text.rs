@@ -105,30 +105,55 @@ enum SanitizeMode {
 fn sanitize_inner(input: &str, allow_newlines: bool, mode: SanitizeMode) -> String {
     let mut out = String::with_capacity(input.len());
     let mut chars = input.chars().peekable();
+    let mut col = 0_usize;
+    let expand_tabs = allow_newlines && mode == SanitizeMode::Display;
 
     while let Some(ch) = chars.next() {
         match ch {
             '\x1b' => skip_esc_sequence(&mut chars),
             '\u{009b}' => skip_csi_sequence(&mut chars),
-            '\n' if allow_newlines => out.push('\n'),
-            '\t' | '\n' | '\r' => out.push(' '),
+            '\r' if expand_tabs && chars.peek() == Some(&'\n') => {
+                chars.next();
+                out.push('\n');
+                col = 0;
+            }
+            '\n' if allow_newlines => {
+                out.push('\n');
+                col = 0;
+            }
+            '\t' if expand_tabs => {
+                let spaces = 4 - (col % 4);
+                for _ in 0..spaces {
+                    out.push(' ');
+                }
+                col += spaces;
+            }
+            '\t' | '\n' | '\r' => {
+                out.push(' ');
+                col += 1;
+            }
             c if c.is_control() => {}
-            c if mode == SanitizeMode::Display => push_display_char(&mut out, c),
-            c => out.push(c),
+            c if mode == SanitizeMode::Display => push_display_char(&mut out, c, &mut col),
+            c => {
+                out.push(c);
+                col += 1;
+            }
         }
     }
     out
 }
 
-fn push_display_char(out: &mut String, ch: char) {
+fn push_display_char(out: &mut String, ch: char, col: &mut usize) {
     if is_unicode_space(ch) {
         out.push(' ');
+        *col += 1;
     } else if ('\u{0300}'..='\u{036f}').contains(&ch) {
         if let Some(prev) = out.pop() {
             out.push(compose_latin_nfd(prev, ch).unwrap_or(prev));
         }
     } else if !is_width_hazard(ch) {
         out.push(ch);
+        *col += 1;
     }
 }
 
@@ -215,9 +240,18 @@ const fn is_width_hazard(ch: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        format_date, format_hhmm, sanitize_pasted_text, sanitize_terminal_text,
-        with_timezone_override,
+        format_date, format_hhmm, sanitize_multiline_text, sanitize_pasted_text,
+        sanitize_terminal_text, with_timezone_override,
     };
+
+    #[test]
+    fn sanitize_multiline_expands_tabs_to_four_col_stops_and_normalizes_crlf() {
+        assert_eq!(sanitize_multiline_text("\ta"), "    a");
+        assert_eq!(sanitize_multiline_text("a\tb"), "a   b");
+        assert_eq!(sanitize_multiline_text("ab\tc"), "ab  c");
+        assert_eq!(sanitize_multiline_text("abcd\te"), "abcd    e");
+        assert_eq!(sanitize_multiline_text("a\tb\r\n\tc\rd"), "a   b\n    c d");
+    }
 
     #[test]
     fn strips_ansi_and_osc_escape_sequences() {

@@ -1,6 +1,8 @@
 //! Centered in-TUI media preview modal (`v` on a selected message).
 
-use kerm_tui::{ModalFrameSpec, render_halfblocks_centered, render_modal_frame_with_padding};
+use kerm_tui::{
+    ModalFrameSpec, render_halfblocks_centered, render_markdown, render_modal_frame_with_padding,
+};
 use ratatui::{
     Frame,
     layout::{Alignment, Constraint, Direction, Layout, Rect},
@@ -130,7 +132,7 @@ fn render_text_body(
     };
     let safe = sanitize_multiline_text(raw);
     let para = if *is_markdown {
-        Paragraph::new(super::markdown::render_markdown(&safe, &state.theme))
+        Paragraph::new(render_markdown(&safe, &state.theme))
     } else {
         Paragraph::new(safe)
     }

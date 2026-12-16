@@ -2,7 +2,9 @@
 
 use kerm_chat_api::models::post::Post;
 use kerm_chat_core::attachments::parse_embed;
-use kerm_tui::{format_inline_text, wrap_styled_spans};
+use kerm_tui::{
+    format_inline_text, render_markdown, wrap_styled_spans, wrap_styled_spans_detailed,
+};
 use ratatui::{
     style::{Color, Modifier, Style},
     text::{Line, Span},
@@ -35,17 +37,12 @@ pub(super) struct Gutter {
 
 impl Gutter {
     const fn for_post(selected: bool, nick_color: Color, accent: Color) -> Self {
-        if selected {
-            Self {
-                glyph: "  ┃ ",
-                color: accent,
-            }
+        let (glyph, color) = if selected {
+            ("  ┃ ", accent)
         } else {
-            Self {
-                glyph: "  ▎ ",
-                color: nick_color,
-            }
-        }
+            ("  ▎ ", nick_color)
+        };
+        Self { glyph, color }
     }
 }
 
@@ -286,24 +283,18 @@ fn append_markdown_with_suffix(
     raw: &str,
     opts: MarkdownSuffixOpts<'_>,
 ) {
-    let body = prepare_chat_markdown(raw);
-    let rendered = super::markdown::render_markdown(&body, opts.theme);
+    let rendered = render_markdown(&prepare_chat_markdown(raw), opts.theme);
     let last_idx = rendered.lines.len().saturating_sub(1);
+    let continuation_indent = " ".repeat(prefix.iter().map(Span::width).sum());
     for (idx, line) in rendered.lines.into_iter().enumerate() {
-        let mut raw_spans: Vec<Span<'static>> = line
-            .spans
-            .into_iter()
-            .map(|span| Span::styled(span.content.into_owned(), span.style))
-            .collect();
+        let mut raw_spans = line.spans;
         if idx == last_idx
             && let Some(tag) = opts.suffix
         {
             raw_spans.push(tag.clone());
         }
-        for wrapped in wrap_styled_spans(raw_spans, opts.max_width) {
-            let mut spans = prefix.to_vec();
-            spans.extend(wrapped);
-            out.push(Line::from(spans));
+        for wrapped in wrap_styled_spans_detailed(raw_spans, opts.max_width) {
+            out.push(wrapped.into_prefixed_line(prefix, &continuation_indent));
         }
     }
 }

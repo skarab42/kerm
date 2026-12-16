@@ -10,7 +10,6 @@ mod help_bar;
 #[cfg(test)]
 mod inline_complete_tests;
 mod keymap_picker;
-mod markdown;
 mod media_preview;
 mod message_attachments;
 mod message_item;

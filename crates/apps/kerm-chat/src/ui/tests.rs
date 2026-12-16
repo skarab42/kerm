@@ -2462,3 +2462,57 @@ fn dst_transition_midnight_messages_render_correct_times_and_date_separators()
     );
     Ok(())
 }
+
+#[test]
+fn markdown_post_uses_theme_tokens_and_omits_gutter_on_hard_wrapped_url_continuation()
+-> Result<(), Box<dyn std::error::Error>> {
+    use ratatui::style::{Color, Modifier};
+
+    let _guard = crate::i18n::TestLocaleGuard::set("en");
+    let (mut state, ch_id, _) = setup_channel_with_alice()?;
+    let long_url =
+        "https://example.com/very/long/path/segment/that/must/hard/wrap/cleanly/without/gutter";
+    state.stream.posts = vec![make_post(
+        995,
+        ch_id,
+        &format!("# Heading\nInline `code` and {long_url}"),
+        1_765_026_000_000,
+    )?];
+    state.stream.bump_revision();
+
+    let buf = render_to_buffer(&state, 80, 24)?;
+    let rows: Vec<String> = (0..buf.area.height)
+        .map(|y| (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect())
+        .collect();
+    let full = rows.join("\n");
+    let find_cells = |needle: &str| {
+        (0..buf.area.height)
+            .find_map(|y| find_ascii_columns(&buf, y, needle).map(|cols| (y, cols)))
+            .ok_or_else(|| format!("missing {needle}:\n{full}"))
+    };
+
+    let (h_y, h_cols) = find_cells("Heading")?;
+    assert!(
+        h_cols
+            .into_iter()
+            .all(|x| buf[(x, h_y)].bg != Color::Cyan && buf[(x, h_y)].fg == state.theme.accent)
+    );
+    let (c_y, c_cols) = find_cells("code")?;
+    assert!(c_cols.into_iter().all(|x| {
+        buf[(x, c_y)].bg != Color::Black && buf[(x, c_y)].fg == state.theme.accent_secondary
+    }));
+    let (u_y, u_cols) = find_cells("https://example.com")?;
+    assert!(u_cols.into_iter().all(|x| {
+        buf[(x, u_y)].fg == state.theme.accent_secondary
+            && buf[(x, u_y)].modifier.contains(Modifier::UNDERLINED)
+    }));
+
+    let cont_row = rows
+        .iter()
+        .find(|row| row.contains("without/gutter"))
+        .ok_or_else(|| format!("missing URL continuation row:\n{full}"))?;
+    let main_x = usize::from(state.layout.get().messages.x);
+    let prefix_slice: String = cont_row.chars().skip(main_x).take(4).collect();
+    assert_eq!(prefix_slice, "    ", "got {prefix_slice:?} in:\n{full}");
+    Ok(())
+}

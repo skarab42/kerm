@@ -4,7 +4,10 @@
 //! representation (including ZWJ sequences and VS15/VS16 selectors) while control/ANSI escapes
 //! and spoofing width hazards are stripped.
 
-use crate::text::{sanitize_multiline_text, sanitize_terminal_text};
+use crate::{
+    markdown_scan::{CodeBlockTracker, LineCodeKind, excluded_inline_ranges},
+    text::{sanitize_multiline_text, sanitize_terminal_text},
+};
 
 /// Resolves a single emoji shortcode (without surrounding colons) to its sanitized Unicode glyph,
 /// falling back to a sanitized `:shortcode:` literal for custom or unknown shortcodes.
@@ -16,34 +19,26 @@ pub fn resolve_shortcode_glyph(shortcode: &str) -> String {
     )
 }
 
-/// Replaces standard `:shortcode:` tokens with Unicode emojis via [`emojis`].
+/// Replaces standard `:shortcode:` tokens with Unicode emojis via [`emojis`], skipping inline
+/// code spans, URLs, and tokens embedded inside word/path identifiers (e.g. `pkg:fr:v1`).
 ///
 /// Unknown or workspace-custom shortcodes (such as `:kchat:`) are preserved verbatim.
 #[must_use]
 pub fn replace_shortcodes(input: &str) -> String {
+    let excluded = excluded_inline_ranges(input);
     let mut output = String::with_capacity(input.len());
-    let mut rest = input;
+    let mut cursor = 0_usize;
 
-    while let Some(start) = rest.find(':') {
-        output.push_str(&rest[..start]);
-        let after_start = &rest[start + 1..];
-
-        if let Some(end) = after_start.find(':') {
-            let candidate = &after_start[..end];
-            if is_valid_shortcode(candidate)
-                && let Some(emoji) = emojis::get_by_shortcode(candidate)
-            {
-                output.push_str(emoji.as_str());
-                rest = &after_start[end + 1..];
-                continue;
-            }
+    for range in excluded {
+        if cursor < range.start {
+            replace_shortcodes_in_slice(input, cursor, range.start, &mut output);
         }
-
-        output.push(':');
-        rest = after_start;
+        output.push_str(&input[range.clone()]);
+        cursor = range.end;
     }
-
-    output.push_str(rest);
+    if cursor < input.len() {
+        replace_shortcodes_in_slice(input, cursor, input.len(), &mut output);
+    }
     output
 }
 
@@ -54,11 +49,77 @@ pub fn format_inline_text(raw: &str) -> String {
     sanitize_terminal_text(&replace_shortcodes(raw))
 }
 
-/// Formats multiline TUI text by resolving `:shortcode:` emojis and sanitizing terminal
-/// control/ANSI sequences (preserving `\n`) without inserting artificial spacing.
+/// Formats multiline TUI text by sanitizing control/ANSI sequences and resolving `:shortcode:`
+/// emojis outside code blocks, inline code spans, and URLs.
+///
+/// Expands `\t` to 4-column tab stops and normalizes `\r\n` to `\n`.
 #[must_use]
 pub fn format_multiline_text(raw: &str) -> String {
-    sanitize_multiline_text(&replace_shortcodes(raw))
+    let sanitized = sanitize_multiline_text(raw);
+    let mut out = String::with_capacity(sanitized.len());
+    let mut tracker = CodeBlockTracker::default();
+
+    for (idx, line) in sanitized.split('\n').enumerate() {
+        if idx > 0 {
+            out.push('\n');
+        }
+        if tracker.step_line(line) == LineCodeKind::Normal {
+            out.push_str(&replace_shortcodes(line));
+        } else {
+            out.push_str(line);
+        }
+    }
+    out
+}
+
+fn replace_shortcodes_in_slice(full: &str, start: usize, end: usize, output: &mut String) {
+    let mut pos = start;
+    let mut prev_was_emoji = false;
+    while pos < end {
+        let Some(rel_colon) = full[pos..end].find(':') else {
+            output.push_str(&full[pos..end]);
+            return;
+        };
+        let open = pos + rel_colon;
+        if pos < open {
+            output.push_str(&full[pos..open]);
+            prev_was_emoji = false;
+        }
+        if let Some((glyph, next_pos)) = try_match_shortcode(full, open, end, prev_was_emoji) {
+            output.push_str(glyph);
+            pos = next_pos;
+            prev_was_emoji = true;
+        } else {
+            output.push(':');
+            pos = open + 1;
+            prev_was_emoji = false;
+        }
+    }
+}
+
+fn try_match_shortcode(
+    full: &str,
+    open: usize,
+    end: usize,
+    prev_was_emoji: bool,
+) -> Option<(&'static str, usize)> {
+    let before = full[..open].chars().next_back();
+    if !is_allowed_boundary(before) || (before == Some(':') && !prev_was_emoji) {
+        return None;
+    }
+    let after_open = open + 1;
+    let rel_close = full[after_open..end].find(':')?;
+    let close = after_open + rel_close;
+    let candidate = &full[after_open..close];
+    if !is_valid_shortcode(candidate) || !is_allowed_boundary(full[close + 1..].chars().next()) {
+        return None;
+    }
+    let emoji = emojis::get_by_shortcode(candidate)?;
+    Some((emoji.as_str(), close + 1))
+}
+
+fn is_allowed_boundary(ch: Option<char>) -> bool {
+    ch.is_none_or(|c| !(c.is_alphanumeric() || matches!(c, '_' | '/')))
 }
 
 fn is_valid_shortcode(candidate: &str) -> bool {
@@ -94,6 +155,51 @@ mod tests {
             "Keep :kchat: and 👍"
         );
         assert_eq!(replace_shortcodes("14:23:00"), "14:23:00");
+    }
+
+    #[test]
+    fn replace_shortcodes_skips_code_spans_urls_and_enforces_word_boundaries() {
+        // Inline code spans (single and multi-backtick).
+        assert_eq!(
+            replace_shortcodes("Use `:rocket:` here"),
+            "Use `:rocket:` here"
+        );
+        assert_eq!(
+            replace_shortcodes("Double `` :rocket: `` and :fire:"),
+            "Double `` :rocket: `` and 🔥"
+        );
+        // URLs are never mutated.
+        assert_eq!(
+            replace_shortcodes("See https://example.com/:fr:/:id: now"),
+            "See https://example.com/:fr:/:id: now"
+        );
+        // Word/path/namespace boundaries prevent slug/ARN/package/Rust-path corruption.
+        assert_eq!(replace_shortcodes("pkg:fr:v1"), "pkg:fr:v1");
+        assert_eq!(replace_shortcodes("arn:id:foo"), "arn:id:foo");
+        assert_eq!(replace_shortcodes("path/:id:/x"), "path/:id:/x");
+        assert_eq!(
+            replace_shortcodes("crate::new::init foo::id::bar Result::ok::x café:id:1"),
+            "crate::new::init foo::id::bar Result::ok::x café:id:1"
+        );
+        // Valid punctuation/adjacent boundaries still resolve.
+        assert_eq!(replace_shortcodes("(:+1:)"), "(👍)");
+        assert_eq!(replace_shortcodes(":rocket::fire:"), "🚀🔥");
+    }
+
+    #[test]
+    fn format_multiline_skips_fenced_and_indented_code_blocks() {
+        let fenced = "hi :rocket:\n```\n:rocket: :fr:\n```\nbye :fire:";
+        assert_eq!(
+            format_multiline_text(fenced),
+            "hi 🚀\n```\n:rocket: :fr:\n```\nbye 🔥"
+        );
+        let tilde = "~~~\n:rocket:\n~~~\n:fire:";
+        assert_eq!(format_multiline_text(tilde), "~~~\n:rocket:\n~~~\n🔥");
+        let indented_spaces = "intro :rocket:\n\n    :rocket:\n\tout :fire:";
+        assert_eq!(
+            format_multiline_text(indented_spaces),
+            "intro 🚀\n\n    :rocket:\n    out :fire:"
+        );
     }
 
     #[test]
