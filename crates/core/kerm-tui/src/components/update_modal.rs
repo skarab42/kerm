@@ -10,11 +10,7 @@ mod tests;
 
 use crossterm::event::KeyEvent;
 use kerm_core::{InstallOrigin, ReleaseInfo};
-use ratatui::{
-    layout::Rect,
-    style::Style,
-    text::{Line, Span, Text},
-};
+use ratatui::{layout::Rect, text::Text};
 
 pub use self::{
     localized::{
@@ -181,36 +177,11 @@ pub fn format_update_badge(version: &str) -> String {
     format!("↑ v{}", sanitize_terminal_text(version))
 }
 
-/// Sanitizes and renders Markdown text via `tui-markdown`, stripping color styling in monochrome
-/// (`NO_COLOR`) mode while preserving text modifiers.
+/// Sanitizes and renders Markdown text via [`crate::render_markdown`], using [`Theme`] semantic
+/// tokens and monochrome modifiers when `NO_COLOR` is active.
 #[must_use]
 pub fn render_markdown_body(raw: &str, theme: &Theme) -> Text<'static> {
-    let sanitized = sanitize_multiline_text(raw);
-    let parsed = tui_markdown::from_str(&sanitized);
-    let lines = parsed
-        .lines
-        .into_iter()
-        .map(|line| {
-            let spans = line
-                .spans
-                .into_iter()
-                .map(|span| {
-                    let style = if theme.monochrome {
-                        strip_style_colors(span.style)
-                    } else {
-                        span.style
-                    };
-                    Span::styled(span.content.into_owned(), style)
-                })
-                .collect::<Vec<_>>();
-            Line::from(spans).style(if theme.monochrome {
-                strip_style_colors(line.style)
-            } else {
-                line.style
-            })
-        })
-        .collect::<Vec<_>>();
-    Text::from(lines)
+    crate::render_markdown(&sanitize_multiline_text(raw), theme)
 }
 
 /// Processes a keyboard event for [`UpdateModalState`] using `[common.nav]` and a pre-dispatched
@@ -308,10 +279,4 @@ fn apply_scroll_nav_action(
     };
     *scroll = next;
     Some(next)
-}
-
-fn strip_style_colors(style: Style) -> Style {
-    Style::default()
-        .add_modifier(style.add_modifier)
-        .remove_modifier(style.sub_modifier)
 }

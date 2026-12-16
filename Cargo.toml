@@ -106,6 +106,7 @@ gif = "0.14"
 jiff = { version = "0.2", features = ["tzdb-bundle-always"] }
 keybinds = { version = "0.2", features = ["crossterm", "serde"] }
 keyring-core = "1.1"
+linkify = "0.12"
 notify-rust = "4"
 nucleo-matcher = "0.3.1"
 ratatui = { version = "0.30", features = ["unstable-rendered-line-info"] }

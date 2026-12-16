@@ -7,6 +7,7 @@ pub mod completion;
 pub mod components;
 pub mod graphics;
 pub mod keymap;
+pub mod markdown;
 pub mod notify;
 pub mod terminal;
 pub mod text;
@@ -97,12 +98,13 @@ pub use history::InputHistory;
 pub use i18n::{
     FALLBACK_LOCALE, SUPPORTED_LOCALES, detect_locale, extract_toml_keys, normalize_locale,
 };
-pub use kerm_app::{cli, emoji, fuzzy, history, i18n, logging, os, presets};
+pub use kerm_app::{cli, emoji, fuzzy, history, i18n, logging, markdown_scan, os, presets, url};
 pub use keymap::{
     CommonComposerAction, CommonGlobalAction, CommonKeymap, CommonModalAction, CommonNavAction,
     DispatchOutcome, KeySpec, Keymap, KeymapFile, KeymapPreset, ensure_keymap_file,
     format_key_input, format_key_inputs, format_key_seq, parse_key_seq,
 };
+pub use markdown::render_markdown;
 pub use notify::{
     BEL, NotifyCapabilities, NotifyTerminalHint, NotifyTransport, apply_window_title,
     dispatch_notification, encode_osc0_title, encode_osc9, encode_osc99, encode_osc777,
@@ -121,7 +123,7 @@ pub use text::{
     format_date, format_hhmm, init_local_offset, sanitize_multiline_text, sanitize_pasted_text,
     sanitize_terminal_text, shorten_path_display, truncate_to_width, with_timezone_override,
 };
-pub use text_wrap::wrap_styled_spans;
+pub use text_wrap::{WrappedRow, wrap_styled_spans, wrap_styled_spans_detailed};
 pub use theme::{
     Theme, ThemeCommandArg, ThemeEditTargetError, ThemeEntry, ThemeFileOutcome, ThemePreset,
     ThemeRegistry, create_and_open_theme_file, create_theme_file, normalize_custom_theme_name,

@@ -183,8 +183,7 @@ pub fn post_has_previewable(post: &Post) -> bool {
 /// Returns `true` if `url` starts with `http://` or `https://` and has no control characters.
 #[must_use]
 pub(super) fn is_http_url(url: &str) -> bool {
-    (url.starts_with("https://") || url.starts_with("http://"))
-        && !url.chars().any(char::is_control)
+    kerm_app::is_http_url(url)
 }
 
 fn valid_http_url(raw: Option<&str>) -> Option<&str> {
@@ -192,14 +191,7 @@ fn valid_http_url(raw: Option<&str>) -> Option<&str> {
 }
 
 fn extract_first_http_url(text: &str) -> Option<String> {
-    for token in text.split_whitespace() {
-        let cleaned = token.trim_matches(['<', '>', '(', ')', '[', ']']);
-        let url = cleaned.trim_end_matches(['.', ',', ';', ':', '!', '?']);
-        if is_http_url(url) {
-            return Some(url.to_owned());
-        }
-    }
-    None
+    kerm_app::first_http_url(text).map(str::to_owned)
 }
 
 #[cfg(test)]
@@ -230,6 +222,24 @@ mod tests {
             Some("https://github.com/ratatui/ratatui".to_owned())
         );
         assert_eq!(extract_first_http_url("no links here"), None);
+    }
+
+    #[test]
+    fn extract_first_http_url_handles_markdown_links_balanced_parens_and_autolinks() {
+        assert_eq!(
+            extract_first_http_url("See [label](https://example.com/docs) for details"),
+            Some("https://example.com/docs".to_owned())
+        );
+        assert_eq!(
+            extract_first_http_url(
+                "Read [wiki](https://en.wikipedia.org/wiki/Rust_(programming_language))!"
+            ),
+            Some("https://en.wikipedia.org/wiki/Rust_(programming_language)".to_owned())
+        );
+        assert_eq!(
+            extract_first_http_url("Autolink <https://example.com/a?b=1> works"),
+            Some("https://example.com/a?b=1".to_owned())
+        );
     }
 
     #[test]

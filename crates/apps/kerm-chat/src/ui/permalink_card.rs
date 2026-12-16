@@ -1,7 +1,7 @@
 //! Compact quote-card rendering for internal kChat permalink embeds (`type == "permalink"`).
 
 use kerm_chat_api::models::post::{PermalinkEmbed, Post};
-use kerm_tui::{truncate_to_width, wrap_styled_spans};
+use kerm_tui::{WrappedRow, render_markdown, truncate_to_width, wrap_styled_spans_detailed};
 use ratatui::{
     style::{Color, Modifier, Style},
     text::{Line, Span},
@@ -141,17 +141,12 @@ fn append_capped_markdown(
     theme: &kerm_tui::Theme,
 ) {
     let body = prepare_chat_markdown(raw);
-    let rendered = super::markdown::render_markdown(&body, theme);
-    let mut wrapped_rows: Vec<Vec<Span<'static>>> = Vec::new();
+    let rendered = render_markdown(&body, theme);
+    let mut wrapped_rows: Vec<WrappedRow> = Vec::new();
     let mut truncated = false;
 
     for line in rendered.lines {
-        let raw_spans: Vec<Span<'static>> = line
-            .spans
-            .into_iter()
-            .map(|span| Span::styled(span.content.into_owned(), span.style))
-            .collect();
-        for row in wrap_styled_spans(raw_spans, card_width) {
+        for row in wrap_styled_spans_detailed(line.spans, card_width) {
             if wrapped_rows.len() == MAX_BODY_LINES {
                 truncated = true;
                 break;
@@ -164,13 +159,13 @@ fn append_capped_markdown(
     }
 
     if truncated && let Some(last_row) = wrapped_rows.last_mut() {
-        *last_row = append_ellipsis_within_width(std::mem::take(last_row), card_width);
+        last_row.spans =
+            append_ellipsis_within_width(std::mem::take(&mut last_row.spans), card_width);
     }
 
+    let continuation_indent = " ".repeat(prefix.iter().map(Span::width).sum());
     for row in wrapped_rows {
-        let mut spans = prefix.to_vec();
-        spans.extend(row);
-        out.push(Line::from(spans));
+        out.push(row.into_prefixed_line(prefix, &continuation_indent));
     }
 }
 
@@ -665,6 +660,47 @@ mod tests {
         assert!(quote_rows[0].contains("QUOTE_A"));
         assert!(quote_rows[1].contains("QUOTE_B"));
         assert!(quote_rows[2].contains("QUOTE_C"));
+        Ok(())
+    }
+
+    #[test]
+    fn permalink_card_omits_gutter_glyphs_on_hard_wrapped_url_continuation()
+    -> Result<(), serde_json::Error> {
+        let state = AppState::new(ThemePreset::Charm);
+        let long_url = "https://example.com/very/long/quoted/path/exceeding/card/width/cleanly";
+        let embed = quoted_post_embed(
+            60,
+            Some(("dev", "O")),
+            &json!({
+                "id": Uuid::from_u128(60),
+                "channel_id": Uuid::from_u128(2),
+                "user_id": Uuid::from_u128(3),
+                "message": long_url,
+                "create_at": 1_765_026_000_000_u64,
+            }),
+        );
+        let post = post_with_embeds(Uuid::from_u128(3), "see link", &json!([embed]))?;
+        let mut lines = Vec::new();
+        let gutter = Gutter {
+            glyph: "  ▎ ",
+            color: Color::White,
+        };
+        append_permalink_embeds(&mut lines, &post.permalink_embeds(), gutter, 36, &state);
+        let row_texts: Vec<String> = lines
+            .iter()
+            .map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect())
+            .collect();
+        // Header + 2 URL rows (first with gutter+bar, second hard continuation with 6 spaces) + footer.
+        assert!(
+            row_texts[1].starts_with("  ▎ ┃ https://example.com"),
+            "unexpected first URL row: {row_texts:?}"
+        );
+        assert!(
+            row_texts[2].starts_with("      ")
+                && !row_texts[2].contains('▎')
+                && !row_texts[2].contains('┃'),
+            "hard-wrapped URL continuation in permalink card must use plain spaces: {row_texts:?}"
+        );
         Ok(())
     }
 }

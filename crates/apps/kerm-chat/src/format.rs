@@ -2,6 +2,10 @@
 //! plus `kerm-tui` text helpers.
 
 use kerm_chat_api::models::user::PresenceState;
+use kerm_tui::markdown_scan::{
+    CodeBlockTracker, LineCodeKind, excluded_inline_ranges, parse_opening_fence,
+    strip_up_to_three_spaces,
+};
 pub(crate) use kerm_tui::{init_local_offset, sanitize_multiline_text, sanitize_terminal_text};
 use rust_i18n::t;
 
@@ -18,11 +22,101 @@ pub(crate) fn format_date(unix_ms: u64) -> String {
 }
 
 /// Prepares a raw chat message for Markdown rendering by resolving `:shortcode:` emojis,
-/// sanitizing control/ANSI sequences (preserving `\n`), and converting single newlines into
+/// sanitizing control/ANSI sequences (preserving `\n`), escaping non-chat Markdown extensions
+/// (`$`, standalone `~`, `^`, leading `---` front-matter), and converting single newlines into
 /// `CommonMark` hard line breaks.
 #[must_use]
 pub(crate) fn prepare_chat_markdown(raw: &str) -> String {
-    preserve_chat_newlines(&kerm_tui::format_multiline_text(raw))
+    let formatted = kerm_tui::format_multiline_text(raw);
+    let escaped = escape_chat_markdown_extensions(&formatted);
+    preserve_chat_newlines(&escaped)
+}
+
+/// Escapes `pulldown-cmark` extensions that misfire on everyday chat messages (`$50 to $100`,
+/// `~10ms to ~20ms`, `HEAD^1`, leading `---` YAML front-matter) outside code blocks, inline code
+/// spans, and URLs.
+fn escape_chat_markdown_extensions(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut tracker = CodeBlockTracker::default();
+
+    for (idx, line) in input.split('\n').enumerate() {
+        if idx > 0 {
+            out.push('\n');
+        }
+        if idx == 0 && is_yaml_frontmatter_delimiter(line) {
+            out.push(' ');
+            out.push_str(line);
+            tracker.step_line(line);
+            continue;
+        }
+        if tracker.step_line(line) == LineCodeKind::Normal {
+            escape_inline_markdown_line(line, &mut out);
+        } else {
+            out.push_str(line);
+        }
+    }
+    out
+}
+
+fn is_yaml_frontmatter_delimiter(line: &str) -> bool {
+    line.starts_with("---") && line[3..].trim().is_empty()
+}
+
+fn escape_inline_markdown_line(line: &str, out: &mut String) {
+    let excluded = excluded_inline_ranges(line);
+    let mut cursor = 0_usize;
+    for range in excluded {
+        if cursor < range.start {
+            escape_inline_slice(line, cursor, range.start, out);
+        }
+        out.push_str(&line[range.clone()]);
+        cursor = range.end;
+    }
+    if cursor < line.len() {
+        escape_inline_slice(line, cursor, line.len(), out);
+    }
+}
+
+fn escape_inline_slice(line: &str, start: usize, end: usize, out: &mut String) {
+    let bytes = line.as_bytes();
+    let mut idx = start;
+    while idx < end {
+        match bytes[idx] {
+            b'$' | b'^' => {
+                if !is_escaped_at(bytes, idx) {
+                    out.push('\\');
+                }
+                out.push(char::from(bytes[idx]));
+                idx += 1;
+            }
+            b'~' => {
+                let run = bytes[idx..end].iter().take_while(|&&b| b == b'~').count();
+                if run == 1 && !is_escaped_at(bytes, idx) {
+                    out.push_str(r"\~");
+                } else {
+                    out.push_str(&line[idx..idx + run]);
+                }
+                idx += run;
+            }
+            _ => {
+                let Some(ch) = line[idx..end].chars().next() else {
+                    break;
+                };
+                out.push(ch);
+                idx += ch.len_utf8();
+            }
+        }
+    }
+}
+
+fn is_escaped_at(bytes: &[u8], idx: usize) -> bool {
+    bytes[..idx]
+        .iter()
+        .rev()
+        .take_while(|&&b| b == b'\\')
+        .count()
+        % 2
+        == 1
 }
 
 /// Converts single newlines (`\n`) outside fenced/indented code blocks into `CommonMark` hard
@@ -31,9 +125,8 @@ pub(crate) fn prepare_chat_markdown(raw: &str) -> String {
 pub(crate) fn preserve_chat_newlines(sanitized: &str) -> String {
     let lines: Vec<&str> = sanitized.split('\n').collect();
     let mut out = String::with_capacity(sanitized.len() + lines.len() * 2);
-    let mut active_fence: Option<(char, usize)> = None;
-    let mut prev_was_blank = true;
-    let mut in_indented_code = false;
+    let mut tracker = CodeBlockTracker::default();
+    let mut in_table = false;
 
     for (idx, line) in lines.iter().enumerate() {
         if idx > 0 {
@@ -41,73 +134,24 @@ pub(crate) fn preserve_chat_newlines(sanitized: &str) -> String {
         }
         out.push_str(line);
 
-        if let Some((fence_char, fence_len)) = active_fence {
-            if is_closing_fence(line, fence_char, fence_len) {
-                active_fence = None;
-                prev_was_blank = false;
-            }
+        if tracker.step_line(line) != LineCodeKind::Normal {
+            in_table = false;
             continue;
         }
-        if let Some(fence) = parse_opening_fence(line) {
-            active_fence = Some(fence);
-            prev_was_blank = false;
-            in_indented_code = false;
-            continue;
-        }
-        if line.trim().is_empty() {
-            prev_was_blank = true;
-            in_indented_code = false;
-            continue;
-        }
-        if (prev_was_blank || in_indented_code) && is_indented_code_line(line) {
-            in_indented_code = true;
-            prev_was_blank = false;
-            continue;
+        if is_table_delimiter_row(line) {
+            in_table = true;
+        } else if in_table && !line.contains('|') {
+            in_table = false;
         }
 
-        prev_was_blank = false;
-        in_indented_code = false;
         if let Some(next) = lines.get(idx + 1)
-            && should_append_hard_break(line, next)
+            && should_append_hard_break(line, next, in_table)
         {
             out.push_str("  ");
         }
     }
 
     out
-}
-
-fn strip_up_to_three_spaces(line: &str) -> Option<&str> {
-    let spaces = line.bytes().take_while(|&b| b == b' ').count();
-    (spaces <= 3).then(|| &line[spaces..])
-}
-
-fn parse_opening_fence(line: &str) -> Option<(char, usize)> {
-    let rest = strip_up_to_three_spaces(line)?;
-    let fence_char = rest.chars().next()?;
-    if !matches!(fence_char, '`' | '~') {
-        return None;
-    }
-    let fence_len = rest.bytes().take_while(|&b| b == fence_char as u8).count();
-    if fence_len < 3 {
-        return None;
-    }
-    if fence_char == '`' && rest[fence_len..].contains('`') {
-        return None;
-    }
-    Some((fence_char, fence_len))
-}
-
-fn is_closing_fence(line: &str, fence_char: char, min_len: usize) -> bool {
-    let Some(rest) = strip_up_to_three_spaces(line) else {
-        return false;
-    };
-    let fence_len = rest.bytes().take_while(|&b| b == fence_char as u8).count();
-    fence_len >= min_len && rest[fence_len..].trim().is_empty()
-}
-
-fn is_indented_code_line(line: &str) -> bool {
-    line.starts_with("    ") || line.starts_with('\t')
 }
 
 fn is_atx_heading(line: &str) -> bool {
@@ -139,18 +183,54 @@ fn is_thematic_break(line: &str) -> bool {
     count >= 3
 }
 
+fn is_setext_heading_underline(line: &str) -> bool {
+    let Some(rest) = strip_up_to_three_spaces(line) else {
+        return false;
+    };
+    let Some(marker) = rest.bytes().next().filter(|&b| b == b'=' || b == b'-') else {
+        return false;
+    };
+    let run = rest.bytes().take_while(|&b| b == marker).count();
+    run >= 1 && rest[run..].trim().is_empty()
+}
+
+fn is_table_delimiter_row(line: &str) -> bool {
+    if !line.contains('|') {
+        return false;
+    }
+    let trimmed = line.trim();
+    let inner = trimmed.strip_prefix('|').unwrap_or(trimmed);
+    let inner = inner.strip_suffix('|').unwrap_or(inner);
+    let mut saw_cell = false;
+    for cell in inner.split('|') {
+        let cell = cell.trim();
+        let core = cell.strip_prefix(':').unwrap_or(cell);
+        let core = core.strip_suffix(':').unwrap_or(core);
+        if core.is_empty() || !core.bytes().all(|b| b == b'-') {
+            return false;
+        }
+        saw_cell = true;
+    }
+    saw_cell
+}
+
 fn ends_with_unescaped_backslash(line: &str) -> bool {
     line.bytes().rev().take_while(|&b| b == b'\\').count() % 2 == 1
 }
 
-fn should_append_hard_break(line: &str, next: &str) -> bool {
-    if next.trim().is_empty() || parse_opening_fence(next).is_some() {
+fn should_append_hard_break(line: &str, next: &str, in_table: bool) -> bool {
+    if in_table || next.trim().is_empty() || parse_opening_fence(next).is_some() {
         return false;
     }
     if line.ends_with("  ") || ends_with_unescaped_backslash(line) {
         return false;
     }
-    if line.trim_start().starts_with('|') || is_atx_heading(line) || is_thematic_break(line) {
+    if line.trim_start().starts_with('|')
+        || (line.contains('|') && is_table_delimiter_row(next))
+        || is_atx_heading(line)
+        || is_thematic_break(line)
+        || is_setext_heading_underline(next)
+    {
         return false;
     }
     true
@@ -269,29 +349,71 @@ mod tests {
     }
 
     #[test]
+    fn preserve_chat_newlines_skips_borderless_pipe_tables_and_setext_headings() {
+        let borderless = "col1 | col2\n--- | ---\nval1 | val2";
+        assert_eq!(preserve_chat_newlines(borderless), borderless);
+        assert_eq!(preserve_chat_newlines("Title\n==="), "Title\n===");
+        assert_eq!(preserve_chat_newlines("Subtitle\n---"), "Subtitle\n---");
+    }
+
+    #[test]
+    fn prepare_chat_markdown_neutralizes_frontmatter_and_escapes_math_sub_sup() {
+        // Leading --- must not be parsed as YAML front-matter swallowing the body.
+        let fm = prepare_chat_markdown("---\nkey: value\n---");
+        assert!(
+            fm.starts_with(" ---"),
+            "expected leading space before ---: {fm:?}"
+        );
+        let theme = kerm_tui::Theme::from_preset(kerm_tui::ThemePreset::Charm);
+        let rendered_fm: String = kerm_tui::render_markdown(&fm, &theme)
+            .lines
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            rendered_fm.contains("key: value"),
+            "leading --- must not swallow body as YAML front-matter:\n{rendered_fm}"
+        );
+        // Dollar, single tilde, and caret escaped outside code/URLs; strikethrough preserved.
+        let escaped = prepare_chat_markdown(
+            "Cost $50 to $100, ~10ms to ~20ms, HEAD^1 and HEAD^2, ~~old~~, `$HOME`, https://ex.com/$a~b^c",
+        );
+        assert!(escaped.contains(r"\$50 to \$100"), "got: {escaped}");
+        assert!(escaped.contains(r"\~10ms to \~20ms"), "got: {escaped}");
+        assert!(escaped.contains(r"HEAD\^1 and HEAD\^2"), "got: {escaped}");
+        assert!(escaped.contains("~~old~~"), "got: {escaped}");
+        assert!(escaped.contains("`$HOME`"), "got: {escaped}");
+        assert!(escaped.contains("https://ex.com/$a~b^c"), "got: {escaped}");
+        // No double-escaping of already escaped characters.
+        assert_eq!(prepare_chat_markdown(r"\$10 \~2 \^3"), r"\$10 \~2 \^3");
+    }
+
+    #[test]
     fn prepare_chat_markdown_renders_inline_lists_blockquotes_and_fences_cleanly() {
+        let theme = kerm_tui::Theme::from_preset(kerm_tui::ThemePreset::Charm);
         let inline_md = prepare_chat_markdown("**a**\n`b`");
-        let rendered_inline = tui_markdown::from_str(&inline_md);
+        let rendered_inline = kerm_tui::render_markdown(&inline_md, &theme);
         assert_eq!(rendered_inline.lines.len(), 2);
 
         let escaped_bs_md = prepare_chat_markdown("a\\\\\nb");
-        let rendered_escaped_bs = tui_markdown::from_str(&escaped_bs_md);
+        let rendered_escaped_bs = kerm_tui::render_markdown(&escaped_bs_md, &theme);
         assert_eq!(rendered_escaped_bs.lines.len(), 2);
 
         let hard_bs_md = prepare_chat_markdown("a\\\nb");
-        let rendered_hard_bs = tui_markdown::from_str(&hard_bs_md);
+        let rendered_hard_bs = kerm_tui::render_markdown(&hard_bs_md, &theme);
         assert_eq!(rendered_hard_bs.lines.len(), 2);
 
         let quote_md = prepare_chat_markdown("> a\n> b");
-        let rendered_quote = tui_markdown::from_str(&quote_md);
+        let rendered_quote = kerm_tui::render_markdown(&quote_md, &theme);
         assert_eq!(rendered_quote.lines.len(), 2);
 
         let list_md = prepare_chat_markdown("- a\n- b");
-        let rendered_list = tui_markdown::from_str(&list_md);
+        let rendered_list = kerm_tui::render_markdown(&list_md, &theme);
         assert_eq!(rendered_list.lines.len(), 2);
 
         let code_md = prepare_chat_markdown("```rs\nlet x = 1;\nlet y = 2;\n```");
-        let rendered_code = tui_markdown::from_str(&code_md);
+        let rendered_code = kerm_tui::render_markdown(&code_md, &theme);
         let code_lines: Vec<String> = rendered_code
             .lines
             .iter()
