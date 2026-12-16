@@ -22,6 +22,12 @@ use crate::{
 /// Suite directory identifier used under OS config/data roots (`<config_dir>/kerm`).
 pub const SUITE_DIR_NAME: &str = "kerm";
 
+/// Optional environment variable overriding the suite configuration directory.
+pub const ENV_CONFIG_DIR: &str = "KERM_CONFIG_DIR";
+
+/// Optional environment variable overriding the suite local data directory.
+pub const ENV_DATA_DIR: &str = "KERM_DATA_DIR";
+
 /// Shared `[ui]` section key in `<config_dir>/kerm/config.toml`.
 pub const SECTION_UI: &str = "ui";
 
@@ -37,10 +43,27 @@ pub struct KermPaths {
 }
 
 impl KermPaths {
-    /// Resolves OS-appropriate config and data directories for `kerm`, falling back to
-    /// `~/.kerm` or a non-secret temporary directory.
+    /// Resolves OS-appropriate config and data directories for `kerm`, honoring optional
+    /// non-empty [`ENV_CONFIG_DIR`] and [`ENV_DATA_DIR`] overrides before falling back to
+    /// OS directories, `~/.kerm`, or a non-secret temporary directory.
     #[must_use]
     pub fn resolve() -> Self {
+        Self::resolve_with_env(|key| std::env::var(key).ok())
+    }
+
+    fn resolve_with_env(get_env: impl Fn(&str) -> Option<String>) -> Self {
+        let mut resolved = Self::resolve_os_defaults();
+        if let Some(dir) = non_empty_env(&get_env, ENV_CONFIG_DIR) {
+            resolved.config_dir = PathBuf::from(dir);
+            resolved.allow_secret_persistence = true;
+        }
+        if let Some(dir) = non_empty_env(&get_env, ENV_DATA_DIR) {
+            resolved.data_dir = PathBuf::from(dir);
+        }
+        resolved
+    }
+
+    fn resolve_os_defaults() -> Self {
         if let Some(dirs) = ProjectDirs::from("", "", SUITE_DIR_NAME) {
             return Self {
                 config_dir: dirs.config_dir().to_path_buf(),
@@ -281,6 +304,12 @@ pub fn write_toml_section<T: Serialize>(
 ) -> Result<(), CoreError> {
     table.insert(section.to_owned(), toml::Value::try_from(value)?);
     Ok(())
+}
+
+fn non_empty_env(get_env: &impl Fn(&str) -> Option<String>, key: &str) -> Option<String> {
+    get_env(key)
+        .map(|v| v.trim().to_owned())
+        .filter(|v| !v.is_empty())
 }
 
 /// Returns the current user's home directory, if the OS reports one.
@@ -551,5 +580,38 @@ backend = "auto"
 
         std::fs::remove_dir_all(&dir)?;
         Ok(())
+    }
+
+    #[test]
+    fn resolve_honors_non_empty_config_and_data_dir_env_overrides() {
+        let base = std::env::temp_dir();
+        let cfg = base.join("kerm-env-cfg");
+        let data = base.join("kerm-env-data");
+        let cfg_str = cfg.to_string_lossy().into_owned();
+        let data_str = data.to_string_lossy().into_owned();
+
+        let both = KermPaths::resolve_with_env(|key| match key {
+            super::ENV_CONFIG_DIR => Some(format!("  {cfg_str}  ")),
+            super::ENV_DATA_DIR => Some(data_str.clone()),
+            _ => None,
+        });
+        assert_eq!(both.config_dir(), cfg.as_path());
+        assert_eq!(both.data_dir(), data.as_path());
+        assert!(both.allow_secret_persistence());
+
+        let defaults = KermPaths::resolve_with_env(|_| None);
+        let blank = KermPaths::resolve_with_env(|key| match key {
+            super::ENV_CONFIG_DIR => Some("   ".to_owned()),
+            super::ENV_DATA_DIR => Some(String::new()),
+            _ => None,
+        });
+        assert_eq!(blank, defaults);
+
+        let config_only = KermPaths::resolve_with_env(|key| match key {
+            super::ENV_CONFIG_DIR => Some(cfg_str.clone()),
+            _ => None,
+        });
+        assert_eq!(config_only.config_dir(), cfg.as_path());
+        assert_eq!(config_only.data_dir(), defaults.data_dir());
     }
 }

@@ -21,6 +21,7 @@ use kerm_chat_core::{
 };
 use kerm_core::KermPaths;
 use kerm_tui::ThemePreset;
+use tempfile::TempDir;
 use tokio::{sync::mpsc, time::timeout};
 use uuid::Uuid;
 
@@ -68,11 +69,21 @@ fn spawn_counting_http_server(
     Ok((url, hits))
 }
 
-fn test_runtime_context(api: ChatClient, tx: mpsc::Sender<Action>) -> RuntimeContext {
-    RuntimeContext {
+pub(super) fn isolated_config_store() -> std::io::Result<(TempDir, ConfigStore)> {
+    let dir = tempfile::tempdir()?;
+    let store = ConfigStore::from_paths(KermPaths::from_dir(dir.path().to_path_buf(), false));
+    Ok((dir, store))
+}
+
+fn test_runtime_context(
+    api: ChatClient,
+    tx: mpsc::Sender<Action>,
+) -> std::io::Result<(TempDir, RuntimeContext)> {
+    let (dir, store) = isolated_config_store()?;
+    let ctx = RuntimeContext {
         api: Some(api),
         external_http: None,
-        store: ConfigStore::new(),
+        store,
         user_config: UserConfig::default(),
         notify_caps: kerm_tui::NotifyCapabilities::detect_from_env(|_| None),
         tx,
@@ -83,7 +94,8 @@ fn test_runtime_context(api: ChatClient, tx: mpsc::Sender<Action>) -> RuntimeCon
         posts_refresh: RefreshCoalescer::default(),
         draft_tasks: std::collections::HashMap::new(),
         bookmark_tasks: std::collections::HashMap::new(),
-    }
+    };
+    Ok((dir, ctx))
 }
 
 pub(super) fn make_api(url: Url) -> Result<ChatClient, kerm_chat_api::ApiError> {
@@ -117,11 +129,11 @@ const SWITCH_CHANNEL: Uuid = Uuid::from_u128(55);
 const SWITCH_TYPING_USER: Uuid = Uuid::from_u128(58);
 
 struct WorkspaceFailureFixture {
+    _dir: TempDir,
     ctx: RuntimeContext,
     state: AppState,
     rx: mpsc::Receiver<Action>,
     rt_rx: mpsc::Receiver<kerm_chat_rt::RealtimeCommand>,
-    dir: std::path::PathBuf,
     root_hits: Arc<AtomicUsize>,
     target_hits: Arc<AtomicUsize>,
 }
@@ -139,10 +151,7 @@ impl WorkspaceFailureFixture {
         let api = ChatClient::with_resolver(&token, HostResolver::with_overrides(root, target))?;
         let (tx, rx) = mpsc::channel(8);
         let (rt_tx, rt_rx) = mpsc::channel(4);
-        let mut ctx = test_runtime_context(api, tx);
-        let dir =
-            std::env::temp_dir().join(format!("kerm-chat-switch-{}-{status}", std::process::id()));
-        ctx.store = ConfigStore::from_paths(KermPaths::from_dir(dir.clone(), false));
+        let (dir, mut ctx) = test_runtime_context(api, tx)?;
         ctx.user_config.workspace = Some("acme".to_owned());
         ctx.store.save_service_config(&ctx.user_config)?;
         ctx.realtime_cmd_tx = Some(rt_tx);
@@ -160,11 +169,11 @@ impl WorkspaceFailureFixture {
             "message": "Acme history", "create_at": 100_u64
         }]))?;
         Ok(Self {
+            _dir: dir,
             ctx,
             state,
             rx,
             rt_rx,
-            dir,
             root_hits,
             target_hits,
         })
@@ -249,7 +258,6 @@ async fn assert_workspace_switch_failure(
         },
     );
     let watch = fixture.rt_rx.try_recv();
-    std::fs::remove_dir_all(&fixture.dir)?;
 
     assert_eq!(pending_preference.as_deref(), Some("acme"));
     assert_eq!(preference.as_deref(), Some("acme"));
@@ -270,7 +278,7 @@ async fn workspace_switch_account_discovery_unauthorized_opens_onboarding()
     let response = "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
     let (root, hits) = spawn_counting_http_server(response, Duration::ZERO)?;
     let (tx, mut rx) = mpsc::channel(4);
-    let ctx = test_runtime_context(make_api(root)?, tx);
+    let (_dir, ctx) = test_runtime_context(make_api(root)?, tx)?;
     let mut state = AppState::new(ThemePreset::Charm);
     state.servers = serde_json::from_str(SWITCH_SERVERS)?;
     state.workspace_switch_request_id = 1;
@@ -377,7 +385,7 @@ fn map_terminal_event_ignores_key_release_and_forwards_press_and_repeat() {
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
-fn spawn_401_test_context() -> TestResult<(RuntimeContext, mpsc::Receiver<Action>)> {
+fn spawn_401_test_context() -> TestResult<(TempDir, RuntimeContext, mpsc::Receiver<Action>)> {
     let body = r#"{"result":"error","error":{"code":"not_authorized","description":"Expired"}}"#;
     let resp: &'static str = Box::leak(
         format!(
@@ -389,7 +397,8 @@ fn spawn_401_test_context() -> TestResult<(RuntimeContext, mpsc::Receiver<Action
     let (url, _) = spawn_counting_http_server(resp, Duration::ZERO)?;
     let api = make_api(url)?;
     let (tx, rx) = mpsc::channel(16);
-    Ok((test_runtime_context(api, tx), rx))
+    let (dir, ctx) = test_runtime_context(api, tx)?;
+    Ok((dir, ctx, rx))
 }
 
 async fn recv_action(
@@ -401,7 +410,7 @@ async fn recv_action(
 #[tokio::test]
 async fn background_tasks_route_401_unauthorized_to_auth_failed()
 -> Result<(), Box<dyn std::error::Error>> {
-    let (ctx, mut rx) = spawn_401_test_context()?;
+    let (_dir, ctx, mut rx) = spawn_401_test_context()?;
     let sub = Subdomain::parse("acme")?;
     let (team_id, ch_id, post_id) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
 
@@ -471,7 +480,7 @@ async fn rapid_post_refresh_burst_coalesces_to_at_most_two_requests()
     let (url, hits) = spawn_counting_http_server(resp, Duration::from_millis(40))?;
     let api = make_api(url)?;
     let (tx, mut rx) = mpsc::channel(32);
-    let ctx = test_runtime_context(api, tx);
+    let (_dir, ctx) = test_runtime_context(api, tx)?;
     let sub = Subdomain::parse("acme")?;
     let ch_id = Uuid::from_u128(42);
     let known = HashSet::new();
@@ -523,7 +532,7 @@ async fn overlapping_status_refreshes_run_trailing_second_request()
     let (url, hits) = spawn_counting_http_server(resp, Duration::from_millis(50))?;
     let api = make_api(url)?;
     let (tx, mut rx) = mpsc::channel(16);
-    let ctx = test_runtime_context(api, tx);
+    let (_dir, ctx) = test_runtime_context(api, tx)?;
     let sub = Subdomain::parse("acme")?;
     let uid = Uuid::from_u128(77);
 
@@ -589,7 +598,7 @@ async fn dispatch_effects_routes_thread_media_and_watch_channel()
     let (url, _hits) = spawn_counting_http_server(resp, Duration::from_millis(0))?;
     let (tx, mut rx) = mpsc::channel(16);
     let (rt_cmd_tx, mut rt_cmd_rx) = mpsc::channel(4);
-    let mut ctx = test_runtime_context(make_api(url)?, tx);
+    let (_dir, mut ctx) = test_runtime_context(make_api(url)?, tx)?;
     ctx.realtime_cmd_tx = Some(rt_cmd_tx);
     let (sub, ch_id) = (Subdomain::parse("acme")?, Uuid::from_u128(55));
     let effects = vec![
@@ -793,6 +802,7 @@ fn spawn_routed_http_server(
 }
 
 struct Operation403Fixture {
+    _dir: TempDir,
     ctx: RuntimeContext,
     state: AppState,
     rx: mpsc::Receiver<Action>,
@@ -834,7 +844,7 @@ fn setup_operation_403_fixture() -> Result<Operation403Fixture, Box<dyn std::err
     let url = spawn_operation_403_server(ch_id, author_id)?;
     let (tx, rx) = mpsc::channel(16);
     let (rt_tx, rt_rx) = mpsc::channel(4);
-    let mut ctx = test_runtime_context(make_api(url)?, tx);
+    let (dir, mut ctx) = test_runtime_context(make_api(url)?, tx)?;
     ctx.realtime_cmd_tx = Some(rt_tx);
     ctx.realtime = Some(super::context::RealtimeHandle {
         session: tokio::spawn(std::future::pending()),
@@ -851,6 +861,7 @@ fn setup_operation_403_fixture() -> Result<Operation403Fixture, Box<dyn std::err
         serde_json::from_value(serde_json::json!({"id": author_id, "username": "alice"}))?,
     );
     Ok(Operation403Fixture {
+        _dir: dir,
         ctx,
         state,
         rx,
@@ -974,7 +985,7 @@ async fn operation_403_keeps_chat_session_and_realtime_active()
 async fn active_session_401_routes_to_onboarding_and_stops_realtime()
 -> Result<(), Box<dyn std::error::Error>> {
     let _locale = crate::i18n::TestLocaleGuard::set("en");
-    let (mut ctx, mut rx) = spawn_401_test_context()?;
+    let (_dir, mut ctx, mut rx) = spawn_401_test_context()?;
     let (rt_tx, _rt_rx) = mpsc::channel(4);
     ctx.realtime_cmd_tx = Some(rt_tx);
     ctx.realtime = Some(super::context::RealtimeHandle {
@@ -1075,7 +1086,7 @@ async fn background_tasks_do_not_emit_auth_failed_on_403_forbidden()
     );
     let (url, _) = spawn_counting_http_server(&resp, Duration::ZERO)?;
     let (tx, mut rx) = mpsc::channel(16);
-    let ctx = test_runtime_context(make_api(url)?, tx);
+    let (_dir, ctx) = test_runtime_context(make_api(url)?, tx)?;
     let sub = Subdomain::parse("acme")?;
     let (team_id, ch_id, post_id) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
 
@@ -1147,26 +1158,18 @@ fn minimal_account_b_snapshot() -> Result<crate::action::WorkspaceSnapshot, serd
 #[test]
 fn restart_excludes_message_bearing_commands_from_existing_history_file()
 -> Result<(), Box<dyn std::error::Error>> {
-    let dir = std::env::temp_dir().join(format!(
-        "kerm-chat-history-isolation-{}",
-        std::process::id()
-    ));
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir)?;
-    }
-    std::fs::create_dir_all(&dir)?;
+    let (dir, store) = isolated_config_store()?;
     std::fs::write(
-        dir.join("chat-history"),
+        dir.path().join("chat-history"),
         "/theme tokyo\n/me account-a secret action\n/status away\n/msg @alice account-a private dm\n/join #general\n",
     )?;
 
     let (mut state, _ctx, _rx) = super::init_runtime_session(
-        ConfigStore::from_paths(KermPaths::from_dir(dir.clone(), false)),
+        store,
         UserConfig::default(),
         kerm_tui::ThemeRegistry::builtin(),
         None,
     );
-    std::fs::remove_dir_all(&dir)?;
 
     let generation = state.workspace_generation;
     let _ = crate::action::reduce(
@@ -1384,7 +1387,7 @@ async fn first_realtime_subscription_catches_up_posts_created_after_initial_hist
     let url = spawn_startup_catchup_server(ch_id, Arc::clone(&posts), Arc::clone(&requests))?;
     let (tx, mut rx) = mpsc::channel(16);
     let (rt_tx, _rt_rx) = mpsc::channel(8);
-    let mut ctx = test_runtime_context(make_api(url)?, tx);
+    let (_dir, mut ctx) = test_runtime_context(make_api(url)?, tx)?;
     ctx.realtime_cmd_tx = Some(rt_tx);
 
     let mut state = AppState::new(ThemePreset::Charm);
@@ -1435,7 +1438,7 @@ async fn first_realtime_subscription_before_initial_channel_loaded_still_catches
     let url = spawn_startup_catchup_server(ch_id, Arc::clone(&posts), Arc::clone(&requests))?;
     let (tx, mut rx) = mpsc::channel(16);
     let (rt_tx, _rt_rx) = mpsc::channel(8);
-    let mut ctx = test_runtime_context(make_api(url)?, tx);
+    let (_dir, mut ctx) = test_runtime_context(make_api(url)?, tx)?;
     ctx.realtime_cmd_tx = Some(rt_tx);
 
     let mut state = AppState::new(ThemePreset::Charm);

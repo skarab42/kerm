@@ -3,12 +3,14 @@
 use std::{net::SocketAddr, time::Duration};
 
 use futures_util::{SinkExt, StreamExt};
+use kerm_core::{KermPaths, UpdateCheckFrequency};
 use kerm_meet_media::{VoiceCommand, VoiceEvent, VoiceState};
 use kerm_meet_rt::{
     ConnectionState, DisplayName, EndpointId, MeetCommand, MeetEvent, MeetRtError,
     MeetSessionConfig, RoomName,
 };
 use kerm_tui::ThemePreset;
+use tempfile::TempDir;
 use tokio::{
     net::TcpListener,
     sync::{mpsc, oneshot},
@@ -126,6 +128,18 @@ async fn observe_room_presence(ws: &mut RoomSocket) -> bool {
     false
 }
 
+fn isolated_config_store() -> std::io::Result<(TempDir, ConfigStore)> {
+    let dir = tempfile::tempdir()?;
+    let store = ConfigStore::from_paths(KermPaths::from_dir(dir.path().to_path_buf(), false));
+    Ok((dir, store))
+}
+
+fn test_meet_config() -> MeetConfig {
+    let mut cfg = MeetConfig::default();
+    cfg.ui.update_check = UpdateCheckFrequency::Off;
+    cfg
+}
+
 #[tokio::test]
 async fn session_effects_use_the_same_occupant_for_join_updates_and_leave()
 -> Result<(), Box<dyn std::error::Error>> {
@@ -133,11 +147,12 @@ async fn session_effects_use_the_same_occupant_for_join_updates_and_leave()
     let cfg = room_probe_config(listener.local_addr()?)?;
     let server = spawn_room_probe_server(listener, CONFIRM_JOIN);
 
+    let (_dir, store) = isolated_config_store()?;
     let (tx, mut rx) = mpsc::channel(32);
     let handle = spawn_session_handle(cfg, 1, tx.clone());
     let mut ctx = RuntimeContext {
-        store: ConfigStore::new(),
-        config: MeetConfig::default(),
+        store,
+        config: test_meet_config(),
         notify_caps: kerm_tui::NotifyCapabilities::detect_from_env(|_| None),
         tx,
         session_generation: 1,
@@ -147,6 +162,8 @@ async fn session_effects_use_the_same_occupant_for_join_updates_and_leave()
         active_voice: None,
         local_preview: None,
         pending_initial_jwt: None,
+        fake_io: true,
+        last_connect_jwt: None,
     };
 
     timeout(Duration::from_secs(3), async {
@@ -271,14 +288,22 @@ async fn reduce_late_voice_result(
     Ok(())
 }
 
-async fn default_runtime_session() -> (AppState, RuntimeContext, mpsc::Receiver<Action>) {
-    init_runtime_session(
-        ConfigStore::new(),
-        MeetConfig::default(),
+type RuntimeSession = (TempDir, AppState, RuntimeContext, mpsc::Receiver<Action>);
+
+async fn test_runtime_session(launch: super::LaunchOptions) -> std::io::Result<RuntimeSession> {
+    let (dir, store) = isolated_config_store()?;
+    let (state, ctx, rx) = init_runtime_session(
+        store,
+        test_meet_config(),
         kerm_tui::ThemeRegistry::builtin(),
-        super::LaunchOptions::default(),
+        launch,
     )
-    .await
+    .await;
+    Ok((dir, state, ctx, rx))
+}
+
+async fn default_runtime_session() -> std::io::Result<RuntimeSession> {
+    test_runtime_session(super::LaunchOptions::default()).await
 }
 
 #[tokio::test]
@@ -288,7 +313,7 @@ async fn signaling_eof_stops_managed_media_and_ignores_its_late_result()
     let cfg = room_probe_config(listener.local_addr()?)?;
     let (drop_signaling, close) = oneshot::channel();
     let server = spawn_disconnect_probe(listener, close);
-    let (mut state, mut ctx, mut rx) = default_runtime_session().await;
+    let (_dir, mut state, mut ctx, mut rx) = default_runtime_session().await?;
     let generation = state.begin_room_join("demo".to_owned());
     ctx.active_session = Some(spawn_session_handle(cfg, generation, ctx.tx.clone()));
     timeout(
@@ -390,13 +415,7 @@ async fn send_chat_without_active_or_open_session_reports_error_and_restores_com
     use rust_i18n::t;
 
     let _locale = TestLocaleGuard::set("en");
-    let (mut state, mut ctx, mut rx) = init_runtime_session(
-        ConfigStore::new(),
-        MeetConfig::default(),
-        kerm_tui::ThemeRegistry::builtin(),
-        super::LaunchOptions::default(),
-    )
-    .await;
+    let (_dir, mut state, mut ctx, mut rx) = default_runtime_session().await?;
     let generation = state.begin_room_join("demo".to_owned());
     ctx.session_generation = generation;
     state.room_focus = crate::state::RoomFocus::Chat;
@@ -575,32 +594,27 @@ async fn initial_jwt_is_one_shot_and_ignored_without_initial_room()
     let jwt = kerm_core::BearerToken::parse("eyJhbGciOiJIUzI1NiJ9.payload.sig")?;
 
     // Without initial_room, pending_initial_jwt must not be retained for later manual joins.
-    let (_state, ctx, _rx) = init_runtime_session(
-        ConfigStore::new(),
-        MeetConfig::default(),
-        kerm_tui::ThemeRegistry::builtin(),
-        super::LaunchOptions {
-            initial_room: None,
-            initial_jwt: Some(jwt.clone()),
-            ..super::LaunchOptions::default()
-        },
-    )
-    .await;
+    let (_dir1, _state, ctx, _rx) = test_runtime_session(super::LaunchOptions {
+        initial_room: None,
+        initial_jwt: Some(jwt.clone()),
+        ..super::LaunchOptions::default()
+    })
+    .await?;
     assert!(ctx.pending_initial_jwt.is_none());
+    assert!(ctx.last_connect_jwt.is_none());
 
     // With initial_room, the JWT is consumed by the initial Connect dispatch and never reused.
-    let (_state, mut ctx, _rx) = init_runtime_session(
-        ConfigStore::new(),
-        MeetConfig::default(),
-        kerm_tui::ThemeRegistry::builtin(),
-        super::LaunchOptions {
-            initial_room: Some("standup-dev".to_owned()),
-            initial_jwt: Some(jwt),
-            ..super::LaunchOptions::default()
-        },
-    )
-    .await;
+    let (_dir2, _state, mut ctx, _rx) = test_runtime_session(super::LaunchOptions {
+        initial_room: Some("standup-dev".to_owned()),
+        initial_jwt: Some(jwt),
+        ..super::LaunchOptions::default()
+    })
+    .await?;
     assert!(ctx.pending_initial_jwt.is_none());
+    assert_eq!(
+        ctx.last_connect_jwt.as_deref(),
+        Some("eyJhbGciOiJIUzI1NiJ9.payload.sig")
+    );
     super::effects::shutdown_sessions(&mut ctx).await;
     Ok(())
 }
@@ -611,34 +625,24 @@ async fn failed_initial_room_or_code_clears_pending_jwt_and_initial_subject()
     let jwt = kerm_core::BearerToken::parse("eyJhbGciOiJIUzI1NiJ9.payload.sig")?;
 
     // Invalid initial room fails local validation immediately -> must clear JWT and subject.
-    let (state, ctx, _rx) = init_runtime_session(
-        ConfigStore::new(),
-        MeetConfig::default(),
-        kerm_tui::ThemeRegistry::builtin(),
-        super::LaunchOptions {
-            initial_room: Some("!!!invalid!!!".to_owned()),
-            subject: Some("#ops".to_owned()),
-            initial_jwt: Some(jwt.clone()),
-            ..super::LaunchOptions::default()
-        },
-    )
-    .await;
+    let (_dir1, state, ctx, _rx) = test_runtime_session(super::LaunchOptions {
+        initial_room: Some("!!!invalid!!!".to_owned()),
+        subject: Some("#ops".to_owned()),
+        initial_jwt: Some(jwt.clone()),
+        ..super::LaunchOptions::default()
+    })
+    .await?;
     assert!(ctx.pending_initial_jwt.is_none());
     assert!(state.launch.initial_subject.is_none());
 
     // Failing 10-digit code lookup -> must also clear JWT and subject.
-    let (mut state, mut ctx, _rx) = init_runtime_session(
-        ConfigStore::new(),
-        MeetConfig::default(),
-        kerm_tui::ThemeRegistry::builtin(),
-        super::LaunchOptions {
-            initial_room: Some("123-4567-890".to_owned()),
-            subject: Some("#ops".to_owned()),
-            initial_jwt: Some(jwt),
-            ..super::LaunchOptions::default()
-        },
-    )
-    .await;
+    let (_dir2, mut state, mut ctx, _rx) = test_runtime_session(super::LaunchOptions {
+        initial_room: Some("123-4567-890".to_owned()),
+        subject: Some("#ops".to_owned()),
+        initial_jwt: Some(jwt),
+        ..super::LaunchOptions::default()
+    })
+    .await?;
     let fx = reduce(
         &mut state,
         Action::MeetingCodeResolved {
@@ -699,7 +703,7 @@ async fn solo_camera_toggle_emits_camera_status_and_does_not_hang_without_active
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use kerm_meet_media::CameraDeviceStatus;
 
-    let (mut state, mut ctx, mut rx) = default_runtime_session().await;
+    let (_dir, mut state, mut ctx, mut rx) = default_runtime_session().await?;
     let _generation = state.begin_room_join("solo-cam".to_owned());
     ctx.voice_generation = state.voice_generation;
     state.room_focus = crate::state::RoomFocus::Controls;
@@ -713,10 +717,7 @@ async fn solo_camera_toggle_emits_camera_status_and_does_not_hang_without_active
 
     let (gen_id, status) = recv_camera_status(&mut rx, Duration::from_secs(4)).await?;
     assert_eq!(gen_id, state.voice_generation);
-    assert!(matches!(
-        status,
-        CameraDeviceStatus::Active { .. } | CameraDeviceStatus::Unavailable { .. }
-    ));
+    assert!(matches!(status, CameraDeviceStatus::Active { .. }));
 
     let _ = reduce(
         &mut state,
@@ -725,12 +726,11 @@ async fn solo_camera_toggle_emits_camera_status_and_does_not_hang_without_active
             event: VoiceEvent::CameraStatusChanged(status),
         },
     );
-    if !state.local_media.video_muted {
-        let off_fx = reduce(&mut state, toggle_cam());
-        dispatch_effects(&mut ctx, off_fx).await;
-        let idle = recv_camera_status(&mut rx, Duration::from_secs(2)).await?;
-        assert_eq!(idle, (state.voice_generation, CameraDeviceStatus::Idle));
-    }
+    assert!(!state.local_media.video_muted);
+    let off_fx = reduce(&mut state, toggle_cam());
+    dispatch_effects(&mut ctx, off_fx).await;
+    let idle = recv_camera_status(&mut rx, Duration::from_secs(2)).await?;
+    assert_eq!(idle, (state.voice_generation, CameraDeviceStatus::Idle));
 
     super::effects::shutdown_sessions(&mut ctx).await;
     assert!(ctx.local_preview.is_none());
@@ -742,7 +742,7 @@ async fn solo_camera_preview_stops_on_disconnect_stop_voice_and_voice_handoff()
 -> Result<(), Box<dyn std::error::Error>> {
     use kerm_meet_media::CameraDeviceStatus;
 
-    let (mut state, mut ctx, _rx) = default_runtime_session().await;
+    let (_dir, mut state, mut ctx, _rx) = default_runtime_session().await?;
     let _generation = state.begin_room_join("solo-handoff".to_owned());
     ctx.voice_generation = state.voice_generation;
 
@@ -796,7 +796,7 @@ async fn select_camera_after_unavailable_auto_mute_does_not_restart_solo_preview
 -> Result<(), Box<dyn std::error::Error>> {
     use kerm_meet_media::CameraDeviceStatus;
 
-    let (mut state, mut ctx, _rx) = default_runtime_session().await;
+    let (_dir, mut state, mut ctx, _rx) = default_runtime_session().await?;
     let _generation = state.begin_room_join("solo-unavail".to_owned());
     ctx.voice_generation = state.voice_generation;
 
@@ -844,7 +844,7 @@ async fn signaling_disconnect_while_solo_with_camera_stops_preview_and_bumps_gen
 -> Result<(), Box<dyn std::error::Error>> {
     use kerm_meet_media::CameraDeviceStatus;
 
-    let (mut state, mut ctx, _rx) = default_runtime_session().await;
+    let (_dir, mut state, mut ctx, _rx) = default_runtime_session().await?;
     let session_gen = state.begin_room_join("solo-disc".to_owned());
     let initial_voice_gen = state.voice_generation;
     ctx.voice_generation = initial_voice_gen;
@@ -887,7 +887,7 @@ async fn signaling_disconnect_after_jingle_terminated_still_stops_solo_preview()
 -> Result<(), Box<dyn std::error::Error>> {
     use kerm_meet_media::CameraDeviceStatus;
 
-    let (mut state, mut ctx, _rx) = default_runtime_session().await;
+    let (_dir, mut state, mut ctx, _rx) = default_runtime_session().await?;
     let session_gen = state.begin_room_join("solo-post-jingle".to_owned());
     state.connection = ConnectionState::Connected;
     state.voice_state = VoiceState::Disconnected;

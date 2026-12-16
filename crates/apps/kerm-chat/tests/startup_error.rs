@@ -3,24 +3,8 @@
 
 use std::{
     fs, io,
-    path::PathBuf,
     process::{Command, Stdio},
 };
-
-struct TempFileGuard(PathBuf);
-
-impl Drop for TempFileGuard {
-    fn drop(&mut self) {
-        if self.0.exists()
-            && let Err(err) = fs::remove_file(&self.0)
-        {
-            eprintln!(
-                "failed to clean up temp log file {}: {err}",
-                self.0.display()
-            );
-        }
-    }
-}
 
 fn detached_command(bin: &str) -> Command {
     #[cfg(target_os = "linux")]
@@ -57,13 +41,33 @@ fn detached_command(bin: &str) -> Command {
 
 #[test]
 fn non_tty_startup_returns_error_without_panicking() -> io::Result<()> {
-    let log_path = std::env::temp_dir().join(format!(
-        "kerm-chat-startup-error-{}.log",
-        std::process::id()
-    ));
-    let _guard = TempFileGuard(log_path.clone());
+    let temp = tempfile::tempdir()?;
+    let log_path = temp.path().join("kerm-chat.log");
+    let config_dir = temp.path().join("config");
+    let data_dir = temp.path().join("data");
+    let home_dir = temp.path().join("home");
+    fs::create_dir_all(&config_dir)?;
+    fs::create_dir_all(&data_dir)?;
+    fs::create_dir_all(&home_dir)?;
+    fs::write(
+        config_dir.join("config.toml"),
+        "[auth]\nbackend = \"env\"\n",
+    )?;
 
     let output = detached_command(env!("CARGO_BIN_EXE_kerm-chat"))
+        .current_dir(temp.path())
+        .env("KERM_CONFIG_DIR", &config_dir)
+        .env("KERM_DATA_DIR", &data_dir)
+        .env("XDG_CONFIG_HOME", &config_dir)
+        .env("XDG_DATA_HOME", &data_dir)
+        .env("HOME", &home_dir)
+        .env("APPDATA", &config_dir)
+        .env("LOCALAPPDATA", &data_dir)
+        .env("USERPROFILE", &home_dir)
+        .env("KERM_NO_UPDATE_CHECK", "1")
+        .env("KERM_API_TOKEN", "kerm-startup-error-test-token")
+        .env_remove("KERM_CHAT_API_TOKEN")
+        .env_remove("IK_API_TOKEN")
         .arg("--log-file")
         .arg(&log_path)
         .stdin(Stdio::null())

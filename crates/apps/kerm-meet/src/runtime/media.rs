@@ -24,6 +24,15 @@ pub(super) async fn stop_local_preview(ctx: &mut RuntimeContext) {
 
 async fn start_local_preview(ctx: &mut RuntimeContext, preferred_device: Option<String>) {
     stop_local_preview(ctx).await;
+    #[cfg(test)]
+    if ctx.fake_io {
+        ctx.local_preview = Some(LocalPreviewHandle::spawn_fake(
+            preferred_device,
+            ctx.voice_generation,
+            ctx.tx.clone(),
+        ));
+        return;
+    }
     ctx.local_preview = Some(LocalPreviewHandle::spawn(
         preferred_device,
         ctx.voice_generation,
@@ -85,5 +94,13 @@ pub(super) async fn start_voice_session(
     }
     ctx.voice_generation = generation;
     ctx.video_muted = voice_cfg.initial_video_muted;
+    #[cfg(test)]
+    if ctx.fake_io {
+        ctx.active_voice = Some(super::handles::spawn_fake_voice_handle(
+            generation,
+            ctx.tx.clone(),
+        ));
+        return;
+    }
     ctx.active_voice = Some(spawn_voice_handle(voice_cfg, generation, ctx.tx.clone()));
 }

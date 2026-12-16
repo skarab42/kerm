@@ -55,6 +55,10 @@ struct RuntimeContext {
     active_voice: Option<VoiceHandle>,
     local_preview: Option<LocalPreviewHandle>,
     pending_initial_jwt: Option<BearerToken>,
+    #[cfg(test)]
+    fake_io: bool,
+    #[cfg(test)]
+    last_connect_jwt: Option<String>,
 }
 
 enum LoopEvent {

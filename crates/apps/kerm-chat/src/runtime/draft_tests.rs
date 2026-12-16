@@ -5,12 +5,12 @@ use std::time::Duration;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::{Subdomain, Url};
 use kerm_chat_core::{
-    config::{ConfigStore, UserConfig},
+    config::UserConfig,
     params::{DeleteDraftParams, UpsertDraftParams},
 };
-use kerm_core::KermPaths;
 use kerm_tui::ThemePreset;
 use serde_json::{Value, json};
+use tempfile::TempDir;
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::{TcpListener, TcpStream},
@@ -20,7 +20,10 @@ use tokio::{
 use uuid::Uuid;
 
 use super::{
-    RuntimeContext, draft_tasks::flush_and_drain_drafts, effects::dispatch_effects, tests::make_api,
+    RuntimeContext,
+    draft_tasks::flush_and_drain_drafts,
+    effects::dispatch_effects,
+    tests::{isolated_config_store, make_api},
 };
 use crate::{
     action::{Action, Effect, PostEffect, SessionEffect, WorkspaceAction, reduce},
@@ -130,18 +133,19 @@ fn draft_payload(text: &str) -> Value {
     json!({"channel_id": CHANNEL, "root_id": ROOT, "user_id": USER, "message": text})
 }
 
-async fn context() -> TestResult<(TcpListener, RuntimeContext, mpsc::Receiver<Action>)> {
+async fn context() -> TestResult<(TempDir, TcpListener, RuntimeContext, mpsc::Receiver<Action>)> {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let url = Url::parse(&format!("http://{}", listener.local_addr()?))?;
     let (tx, rx) = mpsc::channel(8);
+    let (dir, store) = isolated_config_store()?;
     let ctx = RuntimeContext::new(
         Some(make_api(url)?),
-        ConfigStore::new(),
+        store,
         UserConfig::default(),
         tx,
         kerm_tui::NotifyCapabilities::detect_from_env(|_| None),
     );
-    Ok((listener, ctx, rx))
+    Ok((dir, listener, ctx, rx))
 }
 
 fn draft_save(subdomain: Subdomain, text: &str) -> Effect {
@@ -184,7 +188,7 @@ async fn same_draft_writes_persist_latest_intent() -> TestResult {
 }
 
 async fn assert_latest_write(next: Effect, expected: Option<&str>) -> TestResult {
-    let (listener, mut ctx, _rx) = context().await?;
+    let (_dir, listener, mut ctx, _rx) = context().await?;
     let state = AppState::new(ThemePreset::Charm);
     let mut store = DraftStore::default();
     let subdomain = Subdomain::parse("acme")?;
@@ -224,7 +228,7 @@ async fn assert_latest_write(next: Effect, expected: Option<&str>) -> TestResult
 
 #[tokio::test]
 async fn unrelated_draft_can_write_during_a_held_request() -> TestResult {
-    let (listener, mut ctx, _rx) = context().await?;
+    let (_dir, listener, mut ctx, _rx) = context().await?;
     let state = AppState::new(ThemePreset::Charm);
     let acme = Subdomain::parse("acme")?;
     dispatch_effects(
@@ -260,7 +264,7 @@ async fn unrelated_draft_can_write_during_a_held_request() -> TestResult {
 
 #[tokio::test]
 async fn quitting_with_saturated_ui_queue_finishes_latest_write() -> TestResult {
-    let (listener, mut ctx, rx) = context().await?;
+    let (_dir, listener, mut ctx, rx) = context().await?;
     let mut state = AppState::new(ThemePreset::Charm);
     let acme = Subdomain::parse("acme")?;
     dispatch_effects(
@@ -433,19 +437,8 @@ async fn workspace_snapshot_waits_for_earlier_saves_and_deletions() -> TestResul
 }
 
 async fn check_workspace_reload(effect: Effect, expected: Option<&str>) -> TestResult {
-    let (listener, mut ctx, mut rx) = context().await?;
-    let config_dir = std::env::temp_dir().join(format!(
-        "kerm-chat-draft-{}-{}",
-        std::process::id(),
-        listener.local_addr()?.port(),
-    ));
-    ctx.store = ConfigStore::from_paths(KermPaths::from_dir(config_dir.clone(), false));
-    let result = reload_during_held_write(&listener, &mut ctx, &mut rx, effect, expected).await;
-    if config_dir.exists() {
-        std::fs::remove_file(config_dir.join("config.toml"))?;
-        std::fs::remove_dir(config_dir)?;
-    }
-    result
+    let (_dir, listener, mut ctx, mut rx) = context().await?;
+    reload_during_held_write(&listener, &mut ctx, &mut rx, effect, expected).await
 }
 
 async fn reload_during_held_write(
@@ -626,7 +619,7 @@ fn submit_enter_without_early_delete(
 #[tokio::test]
 async fn rejected_thread_reply_preserves_text_attachments_and_draft_until_retry_succeeds()
 -> TestResult {
-    let (listener, mut ctx, mut rx) = context().await?;
+    let (_dir, listener, mut ctx, mut rx) = context().await?;
     let mut state = seeded_send_state()?;
     let root_post: kerm_chat_api::models::post::Post = serde_json::from_value(json!({
         "id": ROOT, "channel_id": CHANNEL, "user_id": USER, "message": "root", "create_at": 100_u64
@@ -709,7 +702,7 @@ async fn serve_channel_post(listener: &TcpListener, succeed: bool) -> TestResult
 
 #[tokio::test]
 async fn channel_send_keeps_draft_until_send_succeeds() -> TestResult {
-    let (listener, mut ctx, mut rx) = context().await?;
+    let (_dir, listener, mut ctx, mut rx) = context().await?;
     let mut state = seeded_send_state()?;
     state.upsert_local_draft(CHANNEL, None, "channel msg".to_owned());
     state.replace_composer_text("channel msg");
@@ -777,7 +770,7 @@ fn assert_error_banner_visible(state: &AppState) {
 #[tokio::test]
 async fn failed_draft_delete_after_send_surfaces_error_and_is_retryable_from_sidebar() -> TestResult
 {
-    let (listener, mut ctx, mut rx) = context().await?;
+    let (_dir, listener, mut ctx, mut rx) = context().await?;
     let mut state = seeded_send_state()?;
     state.upsert_local_draft(CHANNEL, None, "channel msg".to_owned());
     state.replace_composer_text("channel msg");
@@ -818,7 +811,7 @@ async fn failed_draft_delete_after_send_surfaces_error_and_is_retryable_from_sid
 
 #[tokio::test]
 async fn failed_thread_draft_delete_is_retryable_without_resending_reply() -> TestResult {
-    let (listener, mut ctx, mut rx) = context().await?;
+    let (_dir, listener, mut ctx, mut rx) = context().await?;
     let mut state = seeded_send_state()?;
     let root_post: kerm_chat_api::models::post::Post = serde_json::from_value(json!({
         "id": ROOT, "channel_id": CHANNEL, "user_id": USER, "message": "root", "create_at": 100_u64

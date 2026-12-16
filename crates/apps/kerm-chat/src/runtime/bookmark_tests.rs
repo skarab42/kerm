@@ -4,9 +4,10 @@ use std::{collections::HashSet, time::Duration};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::{Url, models::post::Post};
-use kerm_chat_core::config::{ConfigStore, UserConfig};
+use kerm_chat_core::config::UserConfig;
 use kerm_tui::ThemePreset;
 use serde_json::{Value, json};
+use tempfile::TempDir;
 use tokio::{net::TcpListener, sync::mpsc, time::timeout};
 use uuid::Uuid;
 
@@ -14,7 +15,7 @@ use super::{
     RuntimeContext,
     draft_tests::{Request, assert_no_next_request, request as next_request},
     effects::dispatch_effects,
-    tests::make_api,
+    tests::{isolated_config_store, make_api},
 };
 use crate::{
     action::{Action, SearchAction, reduce},
@@ -88,6 +89,7 @@ impl BookmarkStore {
 }
 
 struct Harness {
+    _temp_dir: TempDir,
     listener: TcpListener,
     ctx: RuntimeContext,
     rx: mpsc::Receiver<Action>,
@@ -99,9 +101,10 @@ impl Harness {
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let url = Url::parse(&format!("http://{}", listener.local_addr()?))?;
         let (tx, rx) = mpsc::channel(16);
+        let (temp_dir, store) = isolated_config_store()?;
         let ctx = RuntimeContext::new(
             Some(make_api(url)?),
-            ConfigStore::new(),
+            store,
             UserConfig::default(),
             tx,
             kerm_tui::NotifyCapabilities::detect_from_env(|_| None),
@@ -130,6 +133,7 @@ impl Harness {
         state.load_status = LoadStatus::Ready;
         state.rebuild_sidebar();
         Ok(Self {
+            _temp_dir: temp_dir,
             listener,
             ctx,
             rx,

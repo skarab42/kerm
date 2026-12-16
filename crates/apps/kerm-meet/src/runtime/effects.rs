@@ -112,6 +112,10 @@ async fn dispatch_one_effect(ctx: &mut RuntimeContext, effect: Effect) {
             nick,
         } => start_meet_session(ctx, generation, room, nick).await,
         Effect::ResolveMeetingCode { generation, digits } => {
+            #[cfg(test)]
+            if ctx.fake_io {
+                return;
+            }
             spawn_code_resolution(generation, digits, ctx.tx.clone());
         }
         Effect::ClearPendingJwt => ctx.pending_initial_jwt = None,
@@ -123,9 +127,17 @@ async fn dispatch_one_effect(ctx: &mut RuntimeContext, effect: Effect) {
         Effect::SendVoiceCommand(cmd) => send_voice_cmd(ctx, cmd).await,
         Effect::StopVoice => stop_active_voice(ctx).await,
         Effect::LoadAudioDevices { generation } => {
+            #[cfg(test)]
+            if ctx.fake_io {
+                return;
+            }
             spawn_device_enumeration(generation, ctx.tx.clone());
         }
         Effect::LoadCameraDevices { generation } => {
+            #[cfg(test)]
+            if ctx.fake_io {
+                return;
+            }
             spawn_camera_enumeration(generation, ctx.tx.clone());
         }
         Effect::Notify {
@@ -190,6 +202,10 @@ fn dispatch_update_effect(ctx: &mut RuntimeContext, effect: Effect) {
             });
         }
         Effect::CheckForUpdate => {
+            #[cfg(test)]
+            if ctx.fake_io {
+                return;
+            }
             let path = kerm_tui::UiConfigStore::kerm_paths(&ctx.store).update_state_path();
             kerm_core::update::spawn_manual_update_check(
                 ("kerm-meet", env!("CARGO_PKG_VERSION")),
@@ -199,6 +215,10 @@ fn dispatch_update_effect(ctx: &mut RuntimeContext, effect: Effect) {
             );
         }
         Effect::InstallUpdate(release) => {
+            #[cfg(test)]
+            if ctx.fake_io {
+                return;
+            }
             let path = kerm_tui::UiConfigStore::kerm_paths(&ctx.store).update_state_path();
             kerm_core::update::spawn_install_update(
                 ("kerm-meet", env!("CARGO_PKG_VERSION")),
@@ -268,6 +288,15 @@ async fn start_meet_session(
     ctx.session_generation = generation;
     let mut session_cfg = MeetSessionConfig::production(room, nick);
     session_cfg.jwt = jwt.map(|t| t.expose_secret().to_owned());
+    #[cfg(test)]
+    if ctx.fake_io {
+        ctx.last_connect_jwt.clone_from(&session_cfg.jwt);
+        ctx.active_session = Some(super::handles::spawn_fake_session_handle(
+            generation,
+            ctx.tx.clone(),
+        ));
+        return;
+    }
     ctx.active_session = Some(spawn_session_handle(
         session_cfg,
         generation,

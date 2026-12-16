@@ -108,8 +108,32 @@ pub(super) async fn stop_voice_gracefully(handle: VoiceHandle) {
 
 /// Handle for a solo local webcam preview running before `WebRTC` media starts.
 pub(super) struct LocalPreviewHandle {
-    preview: LocalCameraPreview,
+    preview: LocalPreviewInner,
     forwarder: JoinHandle<()>,
+}
+
+enum LocalPreviewInner {
+    Real(LocalCameraPreview),
+    #[cfg(test)]
+    Fake(JoinHandle<()>),
+}
+
+fn spawn_voice_forwarder(
+    mut ev_rx: mpsc::Receiver<VoiceEvent>,
+    generation: u64,
+    ui_tx: mpsc::Sender<Action>,
+) -> JoinHandle<()> {
+    tokio::spawn(async move {
+        while let Some(event) = ev_rx.recv().await {
+            if ui_tx
+                .send(Action::Voice { generation, event })
+                .await
+                .is_err()
+            {
+                break;
+            }
+        }
+    })
 }
 
 impl LocalPreviewHandle {
@@ -118,24 +142,77 @@ impl LocalPreviewHandle {
         generation: u64,
         ui_tx: mpsc::Sender<Action>,
     ) -> Self {
-        let (ev_tx, mut ev_rx) = mpsc::channel::<VoiceEvent>(EVENT_CHANNEL_CAPACITY);
-        let preview = LocalCameraPreview::start(preferred_device, ev_tx);
-        let forwarder = tokio::spawn(async move {
-            while let Some(event) = ev_rx.recv().await {
-                if ui_tx
-                    .send(Action::Voice { generation, event })
-                    .await
-                    .is_err()
-                {
-                    break;
-                }
+        let (ev_tx, ev_rx) = mpsc::channel::<VoiceEvent>(EVENT_CHANNEL_CAPACITY);
+        let preview = LocalPreviewInner::Real(LocalCameraPreview::start(preferred_device, ev_tx));
+        let forwarder = spawn_voice_forwarder(ev_rx, generation, ui_tx);
+        Self { preview, forwarder }
+    }
+
+    #[cfg(test)]
+    pub(super) fn spawn_fake(
+        preferred_device: Option<String>,
+        generation: u64,
+        ui_tx: mpsc::Sender<Action>,
+    ) -> Self {
+        let (ev_tx, ev_rx) = mpsc::channel::<VoiceEvent>(EVENT_CHANNEL_CAPACITY);
+        let name = preferred_device.unwrap_or_else(|| "Fake Camera".to_owned());
+        let task = tokio::spawn(async move {
+            if ev_tx
+                .send(VoiceEvent::CameraStatusChanged(
+                    kerm_meet_media::CameraDeviceStatus::Active { name },
+                ))
+                .await
+                .is_ok()
+            {
+                std::future::pending::<()>().await;
             }
         });
-        Self { preview, forwarder }
+        let forwarder = spawn_voice_forwarder(ev_rx, generation, ui_tx);
+        Self {
+            preview: LocalPreviewInner::Fake(task),
+            forwarder,
+        }
     }
 
     pub(super) async fn stop(self) {
         self.forwarder.abort();
-        self.preview.stop().await;
+        match self.preview {
+            LocalPreviewInner::Real(preview) => preview.stop().await,
+            #[cfg(test)]
+            LocalPreviewInner::Fake(task) => task.abort(),
+        }
     }
+}
+
+#[cfg(test)]
+pub(super) fn spawn_fake_session_handle(
+    generation: u64,
+    ui_tx: mpsc::Sender<Action>,
+) -> SessionHandle {
+    ManagedHandle::spawn(
+        ui_tx,
+        |_ev_tx, mut cmd_rx| async move {
+            while let Some(cmd) = cmd_rx.recv().await {
+                if matches!(cmd, MeetCommand::Disconnect) {
+                    break;
+                }
+            }
+        },
+        move |event| Action::Meet { generation, event },
+    )
+}
+
+#[cfg(test)]
+pub(super) fn spawn_fake_voice_handle(generation: u64, ui_tx: mpsc::Sender<Action>) -> VoiceHandle {
+    ManagedHandle::spawn(
+        ui_tx,
+        |_ev_tx, mut cmd_rx| async move {
+            while let Some(cmd) = cmd_rx.recv().await {
+                if matches!(cmd, VoiceCommand::Stop) {
+                    break;
+                }
+            }
+        },
+        move |event| Action::Voice { generation, event },
+    )
 }

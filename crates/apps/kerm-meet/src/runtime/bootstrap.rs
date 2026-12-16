@@ -62,10 +62,12 @@ pub(super) async fn init_runtime_session(
         active_voice: None,
         local_preview: None,
         pending_initial_jwt,
+        #[cfg(test)]
+        fake_io: true,
+        #[cfg(test)]
+        last_connect_jwt: None,
     };
-    if launch.auto_nick_eligible {
-        spawn_profile_nick_lookup(ctx.store.clone(), ctx.tx.clone());
-    }
+    maybe_spawn_profile_nick_lookup(&ctx, launch.auto_nick_eligible);
     if let Some(room) = launch.initial_room {
         dispatch_initial_room(&mut state, &mut ctx, room).await;
     }
@@ -73,6 +75,17 @@ pub(super) async fn init_runtime_session(
         dispatch_effects(&mut ctx, vec![title_effect]).await;
     }
     (state, ctx, rx)
+}
+
+fn maybe_spawn_profile_nick_lookup(ctx: &RuntimeContext, auto_nick_eligible: bool) {
+    if !auto_nick_eligible {
+        return;
+    }
+    #[cfg(test)]
+    if ctx.fake_io {
+        return;
+    }
+    spawn_profile_nick_lookup(ctx.store.clone(), ctx.tx.clone());
 }
 
 async fn dispatch_initial_room(state: &mut AppState, ctx: &mut RuntimeContext, room: String) {

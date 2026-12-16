@@ -137,6 +137,7 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 # Internationalization
 rust-i18n = "4"
 sys-locale = "0.3"
+tempfile = "3.27.0"
 
 # WebRTC, TURN & Audio (kerm-meet-media)
 cpal = "0.18"
