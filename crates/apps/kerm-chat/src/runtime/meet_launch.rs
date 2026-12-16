@@ -7,14 +7,12 @@ use std::{
 
 use crossterm::event::EventStream;
 use kerm_chat_api::Url;
+use kerm_chat_core::attachments::open_target_in_os;
 use kerm_tui::TerminalSession;
 use rust_i18n::t;
 use tracing::{info, warn};
 
-use crate::{
-    action::{Action, Effect, MeetAction, MeetEffect, MeetLaunchRequest},
-    attachments::open_target_in_os,
-};
+use crate::action::{Action, Effect, MeetAction, MeetEffect, MeetLaunchRequest};
 
 const ENV_MEET_JWT: &str = "KERM_MEET_JWT";
 
@@ -205,10 +203,10 @@ fn open_clean_url_in_browser(generation: u64, raw_url: &str, is_fallback: bool) 
                 t!("meet.opened_web").into_owned()
             },
         }),
-        Err(message) => Action::Meet(MeetAction::Notice {
+        Err(err) => Action::Meet(MeetAction::Notice {
             generation,
             is_error: true,
-            message,
+            message: crate::i18n::format_file_save_error(&err),
         }),
     }
 }

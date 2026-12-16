@@ -6,6 +6,7 @@ use kerm_chat_api::models::{
     post::{Post, PostList},
     user::User,
 };
+use kerm_chat_core::attachments::PendingAttachment;
 use kerm_tui::{CompletionVisibility, ComposerStyle, InlineCycleState};
 use ratatui_textarea::TextArea;
 use rust_i18n::t;
@@ -15,7 +16,6 @@ use super::{
     AppState, FocusPane, MainView, Overlay, PaginationState, posts::is_deleted_post,
     stream::MessageStreamState,
 };
-use crate::attachments::PendingAttachment;
 
 /// Loaded thread post page bundled for [`AppState::apply_thread_posts`].
 #[derive(Debug)]

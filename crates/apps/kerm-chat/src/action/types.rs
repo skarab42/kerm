@@ -1,33 +1,27 @@
 //! TEA action and workspace snapshot type definitions.
 
-use std::{
-    collections::{HashMap, HashSet},
-    path::PathBuf,
-};
+use std::{collections::HashMap, path::PathBuf};
 
 use crossterm::event::{KeyEvent, MouseEvent};
 use kerm_chat_api::{
     Subdomain,
     models::{
-        channel::{Channel, ChannelCategory, ChannelMember},
-        draft::Draft,
-        emoji::CustomEmoji,
+        channel::{Channel, ChannelCategory},
         post::{Post, PostList, Reaction},
-        server::Server,
         thread::UserThreadsResponse,
-        user::{CurrentUser, CustomStatus, PresenceState, User, UserStatus},
+        user::{CustomStatus, PresenceState, User, UserStatus},
     },
+};
+use kerm_chat_core::{
+    attachments::PendingAttachment,
+    loader::{ChannelsRefreshSnapshot, LoadError},
 };
 use kerm_chat_rt::RealtimeEvent;
 use kerm_core::UpdateEvent;
 use uuid::Uuid;
 
 use super::drafts::{DraftClearPolicy, DraftDeleteFailure};
-use crate::{
-    attachments::PendingAttachment,
-    loader::{ChannelsRefreshSnapshot, LoadError, UnreadThreadsTotals},
-    state::{LoadedThreadPage, MediaPreviewContent, ThreadsFilter},
-};
+use crate::state::{LoadedThreadPage, MediaPreviewContent, ThreadsFilter};
 
 /// Originating workspace, generation, and account identity for a confirmed thread reply.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,23 +46,7 @@ pub(crate) struct ClipboardTarget {
     pub(crate) root_post_id: Option<Uuid>,
 }
 
-/// Initial workspace data loaded asynchronously on startup.
-#[derive(Debug)]
-pub(crate) struct WorkspaceSnapshot {
-    pub(crate) servers: Vec<Server>,
-    pub(crate) active_server_idx: usize,
-    pub(crate) me: CurrentUser,
-    pub(crate) channels: Vec<Channel>,
-    pub(crate) members: Vec<ChannelMember>,
-    pub(crate) categories: Vec<ChannelCategory>,
-    pub(crate) category_order: Vec<String>,
-    pub(crate) users: Vec<User>,
-    pub(crate) statuses: HashMap<Uuid, PresenceState>,
-    pub(crate) unread_threads_totals: UnreadThreadsTotals,
-    pub(crate) drafts: Vec<Draft>,
-    pub(crate) flagged_post_ids: HashSet<Uuid>,
-    pub(crate) custom_emojis: Vec<CustomEmoji>,
-}
+pub(crate) use kerm_chat_core::model::WorkspaceSnapshot;
 
 /// Outcome of one provisional workspace request.
 #[derive(Debug)]

@@ -56,11 +56,11 @@ pub(super) fn render(
 
 #[cfg(test)]
 mod tests {
+    use kerm_chat_core::config::NotifyMode;
     use kerm_tui::{NotifyCapabilities, ThemePreset};
     use ratatui::{Terminal, backend::TestBackend};
 
     use crate::{
-        config::NotifyMode,
         state::{AppState, NotifySettingsState, Overlay},
         ui,
     };

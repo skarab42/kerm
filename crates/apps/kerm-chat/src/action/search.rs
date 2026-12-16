@@ -2,14 +2,12 @@
 
 mod input;
 
+use kerm_chat_core::params::{FlaggedPostsParams, SearchPostsParams, SetPostFlaggedParams};
 use kerm_tui::wrap_index;
 use rust_i18n::t;
 
 pub(super) use self::input::{handle_search_modal_key, paste_search_input};
-use super::{
-    Effect, FlaggedPostsParams, PostEffect, QueryEffect, SearchAction, SearchPostsParams,
-    SetPostFlaggedParams, jump::jump_to_post,
-};
+use super::{Effect, PostEffect, QueryEffect, SearchAction, jump::jump_to_post};
 use crate::state::{AppState, Overlay, SearchModalState, SearchTab};
 
 /// Opens the global Search & Saved modal on the Search tab, submitting `initial` if non-empty.

@@ -7,6 +7,11 @@ use std::{
 };
 
 use kerm_chat_api::ChatClient;
+use kerm_chat_core::{
+    config::{ConfigStore, UserConfig},
+    loader::LoadError,
+    params::PostLoadParams,
+};
 use kerm_chat_rt::RealtimeCommand;
 use kerm_tui::NotifyCapabilities;
 use tokio::{sync::mpsc, task::JoinHandle};
@@ -19,11 +24,7 @@ use super::{
     search_tasks::{BookmarkTask, BookmarkTaskKey},
     send_action, unauthorized_action,
 };
-use crate::{
-    action::{Action, PostLoadParams, WorkspaceAction},
-    config::{ConfigStore, UserConfig},
-    loader::LoadError,
-};
+use crate::action::{Action, WorkspaceAction};
 
 /// Owns both the Pusher session task and its event-forwarding task, aborting both on drop.
 pub(super) struct RealtimeHandle {
@@ -43,15 +44,6 @@ struct CoalescerState<T> {
     pending: Option<T>,
 }
 
-impl<T> Default for CoalescerState<T> {
-    fn default() -> Self {
-        Self {
-            in_flight: false,
-            pending: None,
-        }
-    }
-}
-
 /// Coalesces rapid refresh requests to at most 1 in-flight + 1 trailing fetch.
 pub(super) struct RefreshCoalescer<T>(Arc<Mutex<CoalescerState<T>>>);
 
@@ -63,7 +55,10 @@ impl<T> Clone for RefreshCoalescer<T> {
 
 impl<T> Default for RefreshCoalescer<T> {
     fn default() -> Self {
-        Self(Arc::new(Mutex::new(CoalescerState::default())))
+        Self(Arc::new(Mutex::new(CoalescerState {
+            in_flight: false,
+            pending: None,
+        })))
     }
 }
 
@@ -262,7 +257,7 @@ impl RuntimeContext {
         MapOk: FnOnce(T) -> Action + Send + 'static,
     {
         self.spawn_api_result_or(run, map_ok, move |err, env| {
-            load_error_to_action(err, env, generation, channel_id, None)
+            load_error_to_action(&err, env, generation, channel_id, None)
         });
     }
 
@@ -313,14 +308,11 @@ impl RuntimeContext {
         let tx = self.tx.clone();
         let env_display = self.env_display();
         Some(tokio::spawn(async move {
-            match run(api).await {
-                Ok(()) => {}
-                Err(err) => {
-                    if let Some(action) = unauthorized_action(&err, &env_display, generation) {
-                        send_action(&tx, action).await;
-                    } else {
-                        tracing::warn!(error = %err.message, "{context}");
-                    }
+            if let Err(err) = run(api).await {
+                if let Some(action) = unauthorized_action(&err, &env_display, generation) {
+                    send_action(&tx, action).await;
+                } else {
+                    tracing::warn!(error = ?err.reason, "{context}");
                 }
             }
         }))

@@ -166,12 +166,13 @@ impl AppState {
             .map(|cat| crate::format::sanitize_terminal_text(&cat.display_name))
             .filter(|name| !name.trim().is_empty())
             .collect();
+        let themes = self.theme_registry.theme_names();
         let ctx = crate::command::CompletionContext {
             channels: &channels,
             dm_users: &dm_users,
             categories: &categories,
             workspaces: &workspaces,
-            themes: &self.theme_registry,
+            themes: &themes,
         };
         crate::command::complete_slash(&lines[0], &ctx)
     }

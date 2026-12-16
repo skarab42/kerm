@@ -11,6 +11,10 @@ use kerm_chat_api::models::{
     server::Server,
     user::{CurrentUser, PresenceState, User},
 };
+use kerm_chat_core::{
+    config::{NotificationConfig, NotifyMode},
+    loader::{ChannelsRefreshSnapshot, UnreadThreadsTotals},
+};
 use kerm_tui::ThemePreset;
 use uuid::Uuid;
 
@@ -22,10 +26,7 @@ use super::{
     },
     reduce,
 };
-use crate::{
-    config::{NotificationConfig, NotifyMode},
-    state::{AppState, ChannelEntry},
-};
+use crate::state::{AppState, ChannelEntry};
 
 fn test_server() -> Server {
     serde_json::from_value(serde_json::json!({
@@ -421,7 +422,7 @@ fn thread_only_refresh_snapshot(
     state: &AppState,
     channel_id: Uuid,
     user_id: Uuid,
-) -> crate::loader::ChannelsRefreshSnapshot {
+) -> ChannelsRefreshSnapshot {
     let (mut refreshed_ch, dm_ch) = (state.channels[0].clone(), state.channels[1].clone());
     refreshed_ch.total_msg_count = 15;
     refreshed_ch.total_msg_count_root = 10;
@@ -436,12 +437,12 @@ fn thread_only_refresh_snapshot(
         urgent_mention_count: 0,
         notify_props: BTreeMap::new(),
     };
-    crate::loader::ChannelsRefreshSnapshot {
+    ChannelsRefreshSnapshot {
         channels: vec![refreshed_ch, dm_ch],
         members: vec![member],
         categories: Vec::new(),
         category_order: Vec::new(),
-        unread_threads_totals: crate::loader::UnreadThreadsTotals::default(),
+        unread_threads_totals: UnreadThreadsTotals::default(),
         users: Vec::new(),
         statuses: std::collections::HashMap::new(),
     }
@@ -504,13 +505,12 @@ fn slash_notify_command_and_autocomplete_work() {
         CompletionContext, ParsedInput, SlashCommand, complete_slash, parse_input,
     };
 
-    let themes = kerm_tui::ThemeRegistry::builtin();
     let ctx = CompletionContext {
         channels: &[],
         dm_users: &[],
         categories: &[],
         workspaces: &[],
-        themes: &themes,
+        themes: &[],
     };
     let completions = complete_slash("/notify ", &ctx);
     let labels: Vec<&str> = completions.iter().map(|c| c.label.as_str()).collect();

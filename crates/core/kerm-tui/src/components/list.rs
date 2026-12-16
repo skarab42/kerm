@@ -26,15 +26,7 @@ pub enum ListPickerAction {
     Unhandled,
 }
 
-/// Wraps `current + delta` modulo `len` using Euclidean remainder, returning `None` if `len == 0`.
-#[must_use]
-pub fn wrap_index(current: usize, delta: isize, len: usize) -> Option<usize> {
-    if len == 0 {
-        return None;
-    }
-    let next = (current.cast_signed() + delta).rem_euclid(len.cast_signed());
-    usize::try_from(next).ok()
-}
+pub use kerm_app::presets::wrap_index;
 
 /// Trait implemented by finite preset enums used with [`PresetPickerState`].
 pub trait PickerPreset: Copy + PartialEq + Sized + 'static {

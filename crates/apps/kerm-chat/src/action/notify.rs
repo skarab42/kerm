@@ -8,14 +8,12 @@ use kerm_chat_api::models::{
     post::Post,
     user::PresenceState,
 };
+use kerm_chat_core::config::NotifyMode;
 use kerm_tui::{NotifySettingsOutcome, sanitize_terminal_text};
 use rust_i18n::t;
 
 use super::{Effect, SessionEffect};
-use crate::{
-    config::NotifyMode,
-    state::{AppState, NotifySettingsState, Overlay, effective_mention_count},
-};
+use crate::state::{AppState, NotifySettingsState, Overlay, effective_mention_count};
 
 /// Minimum interval between notifications for the same channel to prevent alert storms.
 pub(crate) const CHANNEL_NOTIFY_COOLDOWN: Duration = Duration::from_secs(3);

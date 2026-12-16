@@ -1,6 +1,11 @@
 //! Thread composer keyboard, paste, and reply/edit submission handlers.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use kerm_chat_core::{
+    attachments::{PendingAttachment, parse_dropped_file_path},
+    loader::SendAttachmentsParams,
+    params::ThreadReplyParams,
+};
 use kerm_tui::{
     CommonNavAction, CompletionVisibility, ComposerStyle, DispatchOutcome, is_bare_printable_char,
 };
@@ -8,14 +13,12 @@ use rust_i18n::t;
 use uuid::Uuid;
 
 use super::{
-    DraftClearPolicy, Effect, PostEffect, ThreadReplyParams,
+    DraftClearPolicy, Effect, PostEffect,
     commands::{attach_local_path, clipboard_read_effect, submit_post_edit},
     drafts::{close_thread_with_draft_sync, sync_thread_draft},
 };
 use crate::{
-    attachments::parse_dropped_file_path,
     keymap::ChatComposerAction,
-    loader::SendAttachmentsParams,
     state::{AppState, InFlightThreadReply, MessageStreamState},
 };
 
@@ -252,7 +255,7 @@ fn build_thread_send_effect(
     (subdomain, sender_user_id): (kerm_chat_api::Subdomain, Uuid),
     (channel_id, root_post_id): (Uuid, Uuid),
     (message, draft_policy): (String, DraftClearPolicy),
-    attachments: Vec<crate::attachments::PendingAttachment>,
+    attachments: Vec<PendingAttachment>,
 ) -> Effect {
     if attachments.is_empty() {
         Effect::Post(PostEffect::SendThreadReply(ThreadReplyParams {

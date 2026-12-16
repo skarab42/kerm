@@ -6,11 +6,11 @@ use kerm_chat_api::models::{
     channel::{Channel, ChannelType, ChannelUnreadSummary, compute_channel_unread},
     user::PresenceState,
 };
-use rust_i18n::t;
 use uuid::Uuid;
 
 use super::{
     AppState, ChannelEntry, DraftKey, MutedVisibility, SidebarMuteTarget, SidebarRow,
+    SidebarSectionTitle,
     drafts::{SECTION_DRAFTS, push_drafts_section, resolve_sidebar_selection},
     sidebar_sections::{
         CUSTOM_SECTION_PREFIX, ChannelSection, SECTION_MUTED, append_uncategorized_channels,
@@ -209,7 +209,7 @@ impl AppState {
             push_channel_section(
                 &mut rows,
                 &section.id,
-                &section.title,
+                section.title,
                 section.items,
                 collapsed,
             );
@@ -217,7 +217,7 @@ impl AppState {
         push_drafts_section(
             &mut rows,
             SECTION_DRAFTS,
-            &t!("sidebar.drafts"),
+            SidebarSectionTitle::Drafts,
             &self.drafts,
             self.is_section_collapsed(SECTION_DRAFTS),
         );
@@ -225,7 +225,7 @@ impl AppState {
             push_channel_section(
                 &mut rows,
                 SECTION_MUTED,
-                &t!("sidebar.muted"),
+                SidebarSectionTitle::Muted,
                 muted,
                 self.is_section_collapsed(SECTION_MUTED),
             );

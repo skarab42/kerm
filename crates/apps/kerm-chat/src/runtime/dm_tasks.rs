@@ -1,13 +1,14 @@
 //! Asynchronous team user listing, user search, and DM channel creation task spawner.
 
 use kerm_chat_api::ChatClient;
+use kerm_chat_core::{
+    loader::{LoadError, log_and_format_error},
+    params::{CreateDirectChannelParams, SearchUsersParams},
+};
 use tracing::info;
 
 use super::{RuntimeContext, load_error_to_action_with};
-use crate::{
-    action::{Action, CreateDirectChannelParams, DmAction, QueryEffect, SearchUsersParams},
-    loader::{LoadError, log_and_format_error},
-};
+use crate::action::{Action, DmAction, QueryEffect};
 
 pub(super) fn spawn_dm_effect(ctx: &RuntimeContext, effect: QueryEffect) {
     ctx.spawn_api_action(move |api, env_display| async move {
@@ -50,7 +51,7 @@ async fn execute_dm_query(
     };
     Some(match result {
         Ok(dm_action) => Action::Dm(dm_action),
-        Err(err) => load_error_to_action_with(err, env_display, generation, |msg| {
+        Err(err) => load_error_to_action_with(&err, env_display, generation, |msg| {
             Action::Dm(DmAction::Failed(generation, request_id, msg))
         }),
     })

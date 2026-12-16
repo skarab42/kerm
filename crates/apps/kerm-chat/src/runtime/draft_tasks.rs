@@ -3,6 +3,10 @@
 use std::time::Duration;
 
 use kerm_chat_api::{ChatClient, Subdomain};
+use kerm_chat_core::{
+    loader::{LoadError, delete_draft, upsert_draft},
+    params::{DeleteDraftParams, UpsertDraftParams},
+};
 use tokio::{
     sync::{mpsc, watch},
     task::JoinHandle,
@@ -11,8 +15,7 @@ use uuid::Uuid;
 
 use super::{RuntimeContext, effects::dispatch_effects, send_action, unauthorized_action};
 use crate::{
-    action::{Action, DeleteDraftParams, DraftDeleteFailure, PostAction, UpsertDraftParams},
-    loader::{LoadError, delete_draft, upsert_draft},
+    action::{Action, DraftDeleteFailure, PostAction},
     state::{AppState, DraftKey},
 };
 
@@ -104,7 +107,7 @@ async fn publish_draft_error(
         send_action(tx, action).await;
         return;
     }
-    tracing::warn!(error = %err.message, "{context}");
+    tracing::warn!(error = ?err.reason, "{context}");
     if let Some(action) = failure_action {
         send_action(tx, action).await;
     }

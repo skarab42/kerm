@@ -3,18 +3,19 @@
 use std::{collections::HashSet, sync::Arc};
 
 use kerm_chat_api::{ChatClient, PostPageCursor, Subdomain};
+use kerm_chat_core::{
+    loader::{
+        load_channel_posts, mark_channel_viewed, refresh_channels, refresh_statuses, send_post,
+    },
+    params::PostLoadParams,
+};
 use uuid::Uuid;
 
 use super::{
     RuntimeContext, load_error_to_action, load_error_to_action_with, send_action,
     thread_tasks::post_or_reply_sent_action, unauthorized_action,
 };
-use crate::{
-    action::{Action, DraftClearPolicy, PostAction, PostLoadParams, WorkspaceAction},
-    loader::{
-        load_channel_posts, mark_channel_viewed, refresh_channels, refresh_statuses, send_post,
-    },
-};
+use crate::action::{Action, DraftClearPolicy, PostAction, WorkspaceAction};
 
 pub(super) struct RefreshChannelsParams {
     pub(super) generation: u64,
@@ -85,7 +86,7 @@ async fn fetch_channel_posts_action(
             is_around,
         }),
         Err(err) => load_error_to_action(
-            err,
+            &err,
             env_display,
             params.generation,
             Some(params.channel_id),
@@ -131,7 +132,7 @@ pub(super) fn spawn_load_paged_posts(
                 posts,
                 users,
             }),
-            Err(err) => load_error_to_action_with(err, &env_display, job.generation, |message| {
+            Err(err) => load_error_to_action_with(&err, &env_display, job.generation, |message| {
                 if is_newer {
                     Action::Post(PostAction::NewerFailed {
                         channel_id: job.channel_id,

@@ -10,18 +10,17 @@ use kerm_chat_api::{
     PostPageCursor,
     models::user::{CustomStatus, PresenceState, UserStatus},
 };
+use kerm_chat_core::{loader::ChannelsRefreshSnapshot, params::PostLoadParams};
 use kerm_chat_rt::{ConnectionState, WorkspaceSubscription};
 use rust_i18n::t;
 pub(super) use switching::{handle_workspace_switch, switch_to_workspace};
 use uuid::Uuid;
 
 use super::{
-    Effect, PostEffect, PostLoadParams, QueryEffect, SessionEffect, WorkspaceSnapshot,
-    drafts::flush_active_drafts,
+    Effect, PostEffect, QueryEffect, SessionEffect, WorkspaceSnapshot, drafts::flush_active_drafts,
 };
 use crate::{
     format::presence_label,
-    loader::ChannelsRefreshSnapshot,
     state::{AppState, FocusPane, LoadStatus, MainView, Overlay, RealtimeSyncState, Screen},
 };
 

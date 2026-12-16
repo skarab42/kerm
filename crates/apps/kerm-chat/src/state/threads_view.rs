@@ -3,53 +3,13 @@
 use std::cell::Cell;
 
 use kerm_chat_api::models::thread::ThreadSummary;
+pub(crate) use kerm_chat_core::domain::{MainView, THREADS_PAGE_SIZE, ThreadsFilter};
 use uuid::Uuid;
 
 use super::AppState;
 
-/// Number of threads requested per page in the dedicated Threads view.
-pub(crate) const THREADS_PAGE_SIZE: u16 = 30;
-
 /// Prefetch next page when selection is within this many rows of the end.
 const THREADS_PREFETCH_THRESHOLD: usize = 5;
-
-/// Active primary workspace view shown to the right of the sidebar.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum MainView {
-    /// Standard channel/DM message stream and composer.
-    #[default]
-    Channel,
-    /// Dedicated followed-threads inbox (`All` / `Unread`).
-    Threads,
-}
-
-/// Active tab filter inside the dedicated Threads view.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum ThreadsFilter {
-    /// All followed threads.
-    #[default]
-    All,
-    /// Only followed threads with unread replies or mentions.
-    Unread,
-}
-
-impl ThreadsFilter {
-    /// Returns the opposite filter tab (`All` ↔ `Unread`).
-    #[must_use]
-    pub(crate) const fn toggled(self) -> Self {
-        if self.is_unread() {
-            Self::All
-        } else {
-            Self::Unread
-        }
-    }
-
-    /// Returns `true` when restricting queries to unread threads.
-    #[must_use]
-    pub(crate) const fn is_unread(self) -> bool {
-        matches!(self, Self::Unread)
-    }
-}
 
 /// Foreground loading lifecycle of the dedicated Threads view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

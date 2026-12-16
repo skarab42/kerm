@@ -4,18 +4,17 @@ use kerm_chat_api::{
     Subdomain,
     models::user::{CustomStatus, PresenceState},
 };
-use uuid::Uuid;
-
-use super::RuntimeContext;
-use crate::{
-    action::{
-        Action, CategoryMuteParams, ChannelMuteParams, PostAction, ReactionParams, WorkspaceAction,
-    },
+use kerm_chat_core::{
     loader::{
         add_reaction, clear_my_custom_status, delete_post, edit_post, remove_reaction,
         set_my_custom_status, update_category_mute, update_channel_mute, update_my_status,
     },
+    params::{CategoryMuteParams, ChannelMuteParams, ReactionParams},
 };
+use uuid::Uuid;
+
+use super::RuntimeContext;
+use crate::action::{Action, PostAction, WorkspaceAction};
 
 pub(super) fn spawn_update_status(
     ctx: &RuntimeContext,

@@ -1,6 +1,7 @@
 //! Post extras rendering: file attachment placeholders, `OpenGraph` embed cards, and reaction pills.
 
 use kerm_chat_api::models::post::{FileInfo, Post, PostEmbed};
+use kerm_chat_core::attachments::{ParsedEmbed, is_image_file, parse_embed};
 use kerm_tui::{format_inline_text, resolve_shortcode_glyph};
 use ratatui::{
     style::{Color, Modifier, Style},
@@ -12,11 +13,7 @@ use super::{
     message_item::Gutter, permalink_card::append_permalink_embeds, sidebar::truncate_to_width,
     webhook_attachments::append_webhook_attachments,
 };
-use crate::{
-    attachments::{ParsedEmbed, parse_embed},
-    format::sanitize_terminal_text,
-    state::AppState,
-};
+use crate::{format::sanitize_terminal_text, state::AppState};
 
 /// Appends webhook attachment cards, file attachment placeholders, and `OpenGraph` embed cards.
 pub(super) fn append_attachments(
@@ -37,7 +34,7 @@ pub(super) fn append_attachments(
         let size_suffix = file
             .size
             .filter(|&s| s > 0)
-            .map(|s| format!(" · {}", crate::attachments::format_byte_size(s)));
+            .map(|s| format!(" · {}", crate::i18n::format_byte_size(s)));
         let suffix_w = size_suffix.as_deref().map_or(0, |s| Span::raw(s).width());
         let label_max = body_width.saturating_sub(suffix_w).max(8);
         let label = truncate_to_width(&format_file_placeholder(file), label_max);
@@ -159,7 +156,7 @@ pub(super) fn append_reactions(
 
 fn format_file_placeholder(file: &FileInfo) -> String {
     let safe_name = sanitize_terminal_text(&file.name);
-    if crate::attachments::is_image_file(file) {
+    if is_image_file(file) {
         t!("messages.attachment_image", name = safe_name.as_str()).into_owned()
     } else {
         t!("messages.attachment_file", name = safe_name.as_str()).into_owned()
@@ -169,15 +166,12 @@ fn format_file_placeholder(file: &FileInfo) -> String {
 #[cfg(test)]
 mod tests {
     use kerm_chat_api::models::post::{FileInfo, Post};
+    use kerm_chat_core::attachments::{extract_embed_thumbnail, post_has_previewable};
     use kerm_tui::theme::ThemePreset;
     use ratatui::{style::Color, text::Line};
 
     use super::{append_attachments, format_file_placeholder};
-    use crate::{
-        attachments::{extract_embed_thumbnail, post_has_previewable},
-        state::AppState,
-        ui::message_item::Gutter,
-    };
+    use crate::{state::AppState, ui::message_item::Gutter};
 
     fn sample_file(name: &str, mime_type: Option<&str>) -> FileInfo {
         FileInfo {

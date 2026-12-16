@@ -1,0 +1,26 @@
+[package]
+name = "kerm-app"
+description = "UI-agnostic application utilities (fuzzy search, emoji, completion, history, i18n, logging, OS clipboard/notifications/launcher, shared CLI/UI preferences) for kerm"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+arboard.workspace = true
+clap.workspace = true
+emojis.workspace = true
+jiff.workspace = true
+kerm-core.workspace = true
+notify-rust.workspace = true
+nucleo-matcher.workspace = true
+serde.workspace = true
+sys-locale.workspace = true
+toml.workspace = true
+tracing.workspace = true
+tracing-appender.workspace = true
+tracing-subscriber.workspace = true

@@ -5,7 +5,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyEventState, KeyModifi
 use super::{
     CommonComposerAction, CommonGlobalAction, CommonKeymap, CommonModalAction, CommonNavAction,
     DispatchOutcome, Keymap, KeymapFile, KeymapPreset, ensure_keymap_file, format_key_seq,
-    open_target_in_os, parse_key_seq,
+    parse_key_seq,
 };
 
 const fn key(code: KeyCode) -> KeyEvent {
@@ -379,8 +379,7 @@ quick_switcher = "Ctrl+P"
 }
 
 #[test]
-fn ensure_keymap_file_creates_starter_once_and_rejects_empty_os_open_target()
--> Result<(), std::io::Error> {
+fn ensure_keymap_file_creates_starter_once() -> Result<(), std::io::Error> {
     let dir = std::env::temp_dir().join(format!("kerm-keymap-test-{}", std::process::id()));
     if dir.exists() {
         std::fs::remove_dir_all(&dir)?;
@@ -392,9 +391,6 @@ fn ensure_keymap_file_creates_starter_once_and_rejects_empty_os_open_target()
     let content = std::fs::read_to_string(&path)?;
     assert!(content.contains("[common.global]"));
     assert!(KeymapFile::load(&path).is_empty());
-
-    assert!(open_target_in_os("   ").is_err());
-    assert!(open_target_in_os("bad\npath").is_err());
 
     std::fs::remove_dir_all(&dir)?;
     Ok(())

@@ -1,6 +1,7 @@
 //! Single-post block rendering (author header, `(edited)`, Markdown body, attachments, reactions).
 
 use kerm_chat_api::models::post::Post;
+use kerm_chat_core::attachments::parse_embed;
 use kerm_tui::{format_inline_text, wrap_styled_spans};
 use ratatui::{
     style::{Color, Modifier, Style},
@@ -143,10 +144,10 @@ pub(super) fn post_has_renderable_extras(post: &Post) -> bool {
         || !post.permalink_embeds().is_empty()
         || post.metadata.as_ref().is_some_and(|meta| {
             !meta.files.is_empty()
-                || meta.embeds.iter().any(|embed| {
-                    embed.kind != "permalink"
-                        && crate::attachments::parse_embed(embed).title.is_some()
-                })
+                || meta
+                    .embeds
+                    .iter()
+                    .any(|embed| embed.kind != "permalink" && parse_embed(embed).title.is_some())
         })
 }
 

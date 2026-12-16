@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use kerm_chat_api::models::{post::Post, user::PresenceState};
+use kerm_chat_core::attachments::DecodedImageFrame;
 use kerm_tui::{ComposerStyle, Theme, configure_composer_textarea, new_composer_textarea};
 pub(crate) use kerm_tui::{
     KeymapPickerState, NotifySettingsState, ThemePickerState, UpdateModalState, WhatsNewModalState,
@@ -10,8 +11,6 @@ pub(crate) use kerm_tui::{
 use ratatui_textarea::{CursorMove, TextArea};
 use rust_i18n::t;
 use uuid::Uuid;
-
-use crate::attachments::DecodedImageFrame;
 
 /// Number of 150ms UI ticks to wait after typing before issuing a live workspace search (300ms).
 pub(crate) const SEARCH_DEBOUNCE_TICKS: u8 = 2;

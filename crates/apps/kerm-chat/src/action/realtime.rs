@@ -3,12 +3,13 @@
 use std::time::Instant;
 
 use kerm_chat_api::{PostPageCursor, Subdomain, models::post::Post};
+use kerm_chat_core::params::{PostLoadParams, ThreadLoadParams};
 use kerm_chat_rt::{ConnectionState, EventScope, RealtimeEvent};
 use serde_json::Value;
 use tracing::{debug, warn};
 use uuid::Uuid;
 
-use super::{Effect, PostLoadParams, QueryEffect, SessionEffect, ThreadLoadParams};
+use super::{Effect, QueryEffect, SessionEffect};
 use crate::state::{AppState, MainView, RealtimeSyncState};
 
 pub(super) fn handle_realtime(

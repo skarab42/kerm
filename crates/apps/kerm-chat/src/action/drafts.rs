@@ -1,13 +1,11 @@
 //! Server-synced composer draft flush, restore, open, and delete action helpers.
 
 use kerm_chat_api::Subdomain;
+use kerm_chat_core::params::{DeleteDraftParams, UpsertDraftParams};
 use rust_i18n::t;
 use uuid::Uuid;
 
-use super::{
-    DeleteDraftParams, Effect, PostEffect, UpsertDraftParams, jump::jump_to_post,
-    workspace::open_channel_by_id,
-};
+use super::{Effect, PostEffect, jump::jump_to_post, workspace::open_channel_by_id};
 use crate::state::{AppState, DraftEntry, FocusPane};
 
 /// Failure payload for a server-synced draft deletion so the reducer can restore and retry it.
@@ -22,15 +20,7 @@ pub(crate) struct DraftDeleteFailure {
     pub(crate) update_at: u64,
 }
 
-/// Controls whether a successful post send should delete the target's saved draft.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum DraftClearPolicy {
-    /// Never delete a saved draft (e.g. `/msg` or `/me`).
-    Keep,
-    /// Delete the draft only if it still matches the snapshot captured at submit time
-    /// or the sent message itself (e.g. flushed while in flight).
-    IfUnchanged(Option<String>),
-}
+pub(crate) use kerm_chat_core::model::DraftClearPolicy;
 
 /// Flushes the active channel's composer text into local + remote draft state.
 ///

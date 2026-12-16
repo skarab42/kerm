@@ -10,7 +10,7 @@ mod tests;
 
 use std::str::FromStr;
 
-pub use file::{KeySpec, KeymapFile, ensure_keymap_file, open_file_in_os, open_target_in_os};
+pub use file::{KeySpec, KeymapFile, ensure_keymap_file};
 pub use format::{format_key_input, format_key_inputs, format_key_seq};
 pub use preset::{
     KeymapPreset, common_composer_defaults, common_global_defaults, common_modal_defaults,

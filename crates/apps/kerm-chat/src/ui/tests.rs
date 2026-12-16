@@ -782,7 +782,7 @@ fn pending_attachment_chip_renders_in_transient_slot_without_shifting_layout()
     state.load_status = LoadStatus::Ready;
     state
         .pending_attachments
-        .push(crate::attachments::PendingAttachment::from_bytes(
+        .push(kerm_chat_core::attachments::PendingAttachment::from_bytes(
             "capture.png".to_owned(),
             vec![0_u8; 2048],
         ));
@@ -841,7 +841,7 @@ fn media_preview_modal_and_custom_emoji_search_render_cleanly()
     let found = crate::state::filtered_reactions_for_post("party", &[], &state.custom_emojis);
     assert!(found.iter().any(|c| c.shortcode == "partyparrot"));
 
-    let frame = crate::attachments::DecodedImageFrame {
+    let frame = kerm_chat_core::attachments::DecodedImageFrame {
         frame: kerm_tui::RgbaFrame {
             width: 4,
             height: 4,

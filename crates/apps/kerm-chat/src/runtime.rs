@@ -30,6 +30,7 @@ use std::io::stdout;
 use color_eyre::Result;
 use crossterm::event::{EventStream, MouseEventKind};
 use futures_util::StreamExt;
+use kerm_chat_core::config::{ConfigStore, UserConfig};
 use kerm_tui::{
     TerminalEvent, TerminalSession, ThemeRegistry, drain_wheel_burst, poll_ready_terminal_event,
     wheel_scroll_direction,
@@ -52,7 +53,6 @@ use self::{
 use self::{context::RefreshCoalescer, render_fix::collect_chat_line_tails};
 use crate::{
     action::{Action, Effect, MediaAction, MeetLaunchRequest, reduce},
-    config::{ConfigStore, UserConfig},
     state::AppState,
     ui,
 };

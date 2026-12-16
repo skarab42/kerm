@@ -1,20 +1,17 @@
-//! Value types, enums, and UI state containers shared across `state` submodules.
+//! TUI-specific value types paired with UI-agnostic domain types re-exported from
+//! [`kerm_chat_core::domain`] and [`kerm_chat_core::model`].
 
-use kerm_chat_api::models::{
-    channel::{Channel, ChannelType, ChannelUnreadSummary},
-    post::PostList,
-    user::{PresenceState, User},
+pub(crate) use kerm_chat_core::{
+    domain::{
+        ChannelEntry, EditingPost, LoadStatus, LoadedPostPage, MutedVisibility, PaginationState,
+        RealtimeSyncState, Screen, SidebarHeader, SidebarMuteTarget, SidebarRow,
+        SidebarSectionTitle, channel_kind_glyph,
+    },
+    model::{MAX_CHANNEL_POSTS_BUFFER, POSTS_PAGE_SIZE},
 };
+pub(crate) use kerm_tui::{BannerKind, CompletionVisibility};
 use ratatui::{layout::Rect, text::Line};
 use uuid::Uuid;
-
-/// Maximum number of root posts kept in memory for the active channel buffer.
-pub(crate) const MAX_CHANNEL_POSTS_BUFFER: usize = 500;
-
-/// Page size requested when fetching initial or older channel posts.
-pub(crate) const POSTS_PAGE_SIZE: u16 = 50;
-
-use super::OnboardingState;
 
 /// Currently focused UI pane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,120 +46,6 @@ impl MouseCapture {
     pub(crate) const fn is_enabled(self) -> bool {
         matches!(self, Self::Enabled)
     }
-}
-
-/// Sidebar display state for the `MUTED` channels section.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum MutedVisibility {
-    /// Shown collapsed at the bottom of the sidebar (startup default).
-    #[default]
-    Collapsed,
-    /// Expanded by the user for the current session.
-    Expanded,
-    /// Omitted from the sidebar (`[chat] hide_muted = true` in `config.toml`).
-    Hidden,
-}
-
-impl MutedVisibility {
-    /// Updates collapse state unless hidden, returning `true` if the state changed.
-    pub(crate) const fn set_collapsed(&mut self, collapsed: bool) -> bool {
-        let next = if collapsed {
-            Self::Collapsed
-        } else {
-            Self::Expanded
-        };
-        if matches!(*self, Self::Hidden)
-            || matches!(
-                (*self, next),
-                (Self::Collapsed, Self::Collapsed) | (Self::Expanded, Self::Expanded)
-            )
-        {
-            false
-        } else {
-            *self = next;
-            true
-        }
-    }
-}
-
-/// Returns the visual prefix glyph (`#`, `🔒`, or `@`) for a channel kind.
-#[must_use]
-pub(crate) const fn channel_kind_glyph(kind: ChannelType) -> &'static str {
-    match kind {
-        ChannelType::Public => "#",
-        ChannelType::Private => "🔒",
-        ChannelType::Direct | ChannelType::Group => "@",
-    }
-}
-
-/// Pre-resolved sidebar channel row.
-#[derive(Debug, Clone)]
-pub(crate) struct ChannelEntry {
-    pub(crate) channel: Channel,
-    pub(crate) unread: ChannelUnreadSummary,
-    pub(crate) label: String,
-    pub(crate) peer_status: Option<PresenceState>,
-    pub(crate) muted: bool,
-}
-
-impl ChannelEntry {
-    /// Returns a formatted target string (`#channel`, `🔒 channel`, or `@user`) for UI display.
-    #[must_use]
-    pub(crate) fn display_target(&self) -> String {
-        let glyph = channel_kind_glyph(self.channel.kind);
-        if self.channel.kind == ChannelType::Private {
-            format!("{glyph} {}", self.label)
-        } else {
-            format!("{glyph}{}", self.label)
-        }
-    }
-}
-
-/// Collapsible sidebar section header metadata.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct SidebarHeader {
-    pub(crate) id: String,
-    pub(crate) title: String,
-    pub(crate) collapsed: bool,
-    pub(crate) item_count: usize,
-    pub(crate) unread_mentions: u64,
-    pub(crate) unread_count: usize,
-}
-
-/// Single visual row in the left sidebar.
-#[derive(Debug, Clone)]
-pub(crate) enum SidebarRow {
-    Spacer,
-    ThreadsView,
-    Header(SidebarHeader),
-    Draft(Box<super::DraftEntry>),
-    Channel(Box<ChannelEntry>),
-}
-
-/// Asynchronous loading phase of the TUI.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum LoadStatus {
-    LoadingWorkspace,
-    LoadingMessages,
-    Ready,
-}
-
-/// Active screen in the TUI.
-#[derive(Debug, Clone)]
-pub(crate) enum Screen {
-    Onboarding(Box<OnboardingState>),
-    Chat,
-}
-
-/// Loaded channel post page bundled for [`super::AppState::apply_post_list`].
-#[derive(Debug)]
-pub(crate) struct LoadedPostPage {
-    pub(crate) channel_id: Uuid,
-    pub(crate) request_id: u64,
-    pub(crate) posts: PostList,
-    pub(crate) users: Vec<User>,
-    pub(crate) reset_scroll: bool,
-    pub(crate) is_around: bool,
 }
 
 /// Screen rectangles recorded during the latest render frame for mouse hit-testing.
@@ -216,52 +99,9 @@ pub(crate) struct MessageRenderCache {
     pub(crate) lines: Vec<Line<'static>>,
 }
 
-pub(crate) use kerm_tui::CompletionVisibility;
-
-/// Active composer edit session targeting an existing own post.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct EditingPost {
-    pub(crate) post_id: Uuid,
-    pub(crate) channel_id: Uuid,
-    pub(crate) in_thread: bool,
-}
-
-pub(crate) use kerm_tui::BannerKind;
-
 /// Dismissible notification toast rendered above the composer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Banner {
     pub(crate) kind: BannerKind,
     pub(crate) text: String,
-}
-
-/// State machine for upward history pagination (`before` cursor) in the active channel.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum PaginationState {
-    /// More older pages may exist and no fetch is currently in flight.
-    HasMore,
-    /// An older-posts page fetch is currently in flight.
-    Loading,
-    /// All available older posts (or the local buffer cap) have been reached.
-    #[default]
-    Exhausted,
-}
-
-/// Mutable sidebar target resolved from the currently highlighted sidebar row.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum SidebarMuteTarget {
-    Channel { id: Uuid, muted: bool },
-    Category { id: String, muted: bool },
-}
-
-/// Synchronization state between initial HTTP snapshots and the Pusher real-time stream.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum RealtimeSyncState {
-    /// No initial catch-up or post-disconnect resync is pending.
-    #[default]
-    Synced,
-    /// Waiting for the first workspace subscription in this generation to catch up active posts.
-    PendingInitialCatchup,
-    /// Reconnecting after an interruption; a full resync is required on the next `Connected`.
-    PendingReconnectResync,
 }

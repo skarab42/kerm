@@ -1,10 +1,11 @@
 //! Helpers mapping API/loader failures into TEA [`Action`] values.
 
+use kerm_chat_core::loader::LoadError;
 use uuid::Uuid;
 
 use crate::{
     action::{Action, WorkspaceAction},
-    loader::LoadError,
+    i18n::format_load_error,
 };
 
 pub(super) fn auth_failed_action(
@@ -25,24 +26,25 @@ pub(super) fn unauthorized_action(
     generation: u64,
 ) -> Option<Action> {
     err.is_unauthorized()
-        .then(|| auth_failed_action(generation, err.message.clone(), env_path_display))
+        .then(|| auth_failed_action(generation, format_load_error(err), env_path_display))
 }
 
 pub(super) fn load_error_to_action_with(
-    err: LoadError,
+    err: &LoadError,
     env_path_display: &str,
     generation: u64,
     on_other: impl FnOnce(String) -> Action,
 ) -> Action {
+    let message = format_load_error(err);
     if err.is_unauthorized() {
-        auth_failed_action(generation, err.message, env_path_display)
+        auth_failed_action(generation, message, env_path_display)
     } else {
-        on_other(err.message)
+        on_other(message)
     }
 }
 
 pub(super) fn load_error_to_action(
-    err: LoadError,
+    err: &LoadError,
     env_path_display: &str,
     generation: u64,
     channel_id: Option<Uuid>,

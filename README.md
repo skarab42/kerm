@@ -66,9 +66,11 @@ Each document has a single responsibility:
 | --- | --- |
 | [docs/roadmap.md](docs/roadmap.md) | Suite status, shipped highlights, and GitHub Issues backlog filters |
 | [docs/architecture.md](docs/architecture.md) | 3-layer Cargo workspace (`core` / `services` / `apps`), TEA model, and guide to adding new TUIs |
+| [docs/adr/README.md](docs/adr/README.md) | Architecture Decision Records (keymap boundaries & headless chat core) |
 | [docs/keybindings.md](docs/keybindings.md) | Configurable keybinding presets (`default`, `vim`, `vscode`), `keymap.toml` overrides, and action reference |
 | [docs/brand.md](docs/brand.md) | 7×7 dot-matrix brand system, SVG assets, module codes, and TUI glyph conventions |
 | [docs/services/chat/api.md](docs/services/chat/api.md) | Standalone team-chat HTTP API & Pusher v7 real-time protocol specification |
+| [docs/services/chat/headless-core.md](docs/services/chat/headless-core.md) | Headless chat core (`kerm-chat-core`) & workspace boundaries specification |
 | [docs/services/chat/ux.md](docs/services/chat/ux.md) | `kerm-chat` TUI layout, themes, mouse interactions, slash commands, and configuration |
 | [docs/services/meet/protocol.md](docs/services/meet/protocol.md) | `kerm-meet` XMPP-over-WebSocket, MUC, Jicofo & Jingle signaling protocol specification |
 | [AGENTS.md](AGENTS.md) | Engineering standards, lint guardrails, and verification workflow |

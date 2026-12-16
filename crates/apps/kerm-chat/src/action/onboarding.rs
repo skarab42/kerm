@@ -2,13 +2,14 @@
 
 use crossterm::event::{KeyCode, KeyEvent};
 use kerm_chat_api::BearerToken;
+use kerm_chat_core::onboarding::{OnboardingFeedback, OnboardingFocus, OnboardingState};
 use kerm_tui::{
     CommonGlobalAction, CommonModalAction, CommonNavAction, DispatchOutcome, is_bare_printable_char,
 };
 use rust_i18n::t;
 
 use super::{Effect, SessionEffect};
-use crate::state::{AppState, OnboardingFeedback, OnboardingFocus, OnboardingState, Screen};
+use crate::state::{AppState, Screen};
 
 pub(super) fn handle_onboarding_key(
     state: &mut AppState,

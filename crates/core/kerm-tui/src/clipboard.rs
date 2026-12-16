@@ -1,18 +1,11 @@
 //! Cross-platform clipboard text copy via OSC 52 (with `tmux` passthrough) and `arboard`.
 
-use std::{
-    io::{self, Write, stdout},
-    sync::{Mutex, PoisonError},
-};
+use std::io::{self, Write, stdout};
 
-use arboard::Clipboard;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+pub use kerm_app::clipboard::write_os_clipboard;
 
 use crate::notify::wrap_tmux_passthrough;
-
-/// Process-wide OS clipboard handle kept alive across copies so Linux X11/Wayland selection
-/// ownership persists after [`write_os_clipboard`] returns and rapid writes serialize cleanly.
-static OS_CLIPBOARD: Mutex<Option<Clipboard>> = Mutex::new(None);
 
 /// Encodes `text` as an OSC 52 clipboard escape sequence targeting the system clipboard (`c`).
 ///
@@ -36,31 +29,6 @@ pub fn write_osc52_clipboard(text: &str) -> io::Result<()> {
     let mut out = stdout().lock();
     out.write_all(seq.as_bytes())?;
     out.flush()
-}
-
-/// Copies UTF-8 `text` to the native OS clipboard via a persistent [`arboard::Clipboard`].
-///
-/// Reuses a process-wide clipboard handle so X11/Wayland selection ownership stays alive after
-/// returning, and recreates the handle once if a stale display connection fails. Never logs or
-/// exposes clipboard contents in error messages.
-///
-/// # Errors
-///
-/// Returns an [`io::Error`] if the OS clipboard is unavailable (e.g. headless SSH session) or
-/// setting text fails.
-pub fn write_os_clipboard(text: &str) -> io::Result<()> {
-    let mut guard = OS_CLIPBOARD.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(clipboard) = guard.as_mut()
-        && clipboard.set_text(text).is_ok()
-    {
-        return Ok(());
-    }
-    *guard = None;
-    let mut clipboard = Clipboard::new().map_err(io::Error::other)?;
-    clipboard.set_text(text).map_err(io::Error::other)?;
-    *guard = Some(clipboard);
-    drop(guard);
-    Ok(())
 }
 
 #[cfg(test)]

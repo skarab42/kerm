@@ -6,11 +6,12 @@ use kerm_chat_api::{
     ChannelMarkUnread,
     models::channel::{ChannelCategory, ChannelMember, UpdateChannelCategoryRequest},
 };
+use kerm_chat_core::params::{CategoryMuteParams, ChannelMuteParams};
 use rust_i18n::t;
 use serde_json::Value;
 use uuid::Uuid;
 
-use super::{CategoryMuteParams, ChannelMuteParams, Effect, PostEffect};
+use super::{Effect, PostEffect};
 use crate::{
     format::sanitize_terminal_text,
     state::{AppState, SidebarMuteTarget},

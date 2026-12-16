@@ -2,6 +2,12 @@
 
 use std::path::PathBuf;
 
+use kerm_chat_core::{
+    attachments::{
+        PendingAttachment, expand_tilde_path, parse_dropped_file_path, strip_matching_quotes,
+    },
+    loader::SendAttachmentsParams,
+};
 use rust_i18n::t;
 
 use super::{
@@ -17,12 +23,7 @@ use super::{
     workspace::{open_channel_by_id, switch_to_workspace},
 };
 use crate::{
-    attachments::{
-        PendingAttachment, expand_tilde_path, format_byte_size, parse_dropped_file_path,
-        strip_matching_quotes,
-    },
     command::{ParsedInput, SlashCommand, parse_input},
-    loader::SendAttachmentsParams,
     state::{AppState, FocusPane, Overlay, WorkspacePickerState},
 };
 
@@ -223,7 +224,7 @@ fn err_empty(state: &mut AppState, msg: String) -> Vec<Effect> {
 pub(super) fn attach_local_path(state: &mut AppState, path: PathBuf, in_thread: bool) {
     match PendingAttachment::from_path(path) {
         Ok(attachment) => queue_attachment(state, attachment, in_thread),
-        Err(err) => state.set_error(err),
+        Err(err) => state.set_error(crate::i18n::format_attachment_error(&err)),
     }
 }
 
@@ -279,7 +280,7 @@ pub(super) fn handle_clipboard_image_read(
 
 fn queue_attachment(state: &mut AppState, attachment: PendingAttachment, in_thread: bool) {
     let name = attachment.filename.clone();
-    let size = format_byte_size(attachment.size);
+    let size = crate::i18n::format_byte_size(attachment.size);
     if in_thread {
         let Some(thread) = state.thread.as_deref_mut() else {
             return;

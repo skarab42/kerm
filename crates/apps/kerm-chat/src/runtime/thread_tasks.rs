@@ -3,18 +3,21 @@
 use std::collections::HashSet;
 
 use kerm_chat_api::ThreadListQuery;
+use kerm_chat_core::{
+    loader::{
+        LoadError, ThreadMutation, apply_thread_mutation, load_post_thread, load_threads_list,
+        send_thread_reply,
+    },
+    params::{ThreadLoadParams, ThreadReplyParams, ThreadsListLoadParams},
+};
 use uuid::Uuid;
 
 use super::{RuntimeContext, load_error_to_action_with, unauthorized_action};
 use crate::{
     action::{
         Action, DraftClearPolicy, PostAction, PostEffect, ReplyOrigin, SentPost, ThreadAction,
-        ThreadLoadParams, ThreadReplyParams, ThreadsListLoadParams,
     },
-    loader::{
-        LoadError, ThreadMutation, apply_thread_mutation, load_post_thread, load_threads_list,
-        send_thread_reply,
-    },
+    i18n::format_load_error,
     state::{LoadedThreadPage, THREADS_PAGE_SIZE},
 };
 
@@ -46,7 +49,7 @@ pub(super) fn spawn_load_thread(
                 })))
             }
             Err(err) => {
-                load_error_to_action_with(err, &env_display, params.generation, |message| {
+                load_error_to_action_with(&err, &env_display, params.generation, |message| {
                     Action::Thread(ThreadAction::LoadFailed {
                         generation: params.generation,
                         channel_id: params.channel_id,
@@ -76,18 +79,18 @@ pub(super) fn post_or_reply_sent_action(
 }
 
 pub(super) fn reply_error_action(
-    err: LoadError,
+    err: &LoadError,
     env_display: &str,
     generation: u64,
     channel_id: Uuid,
     root_post_id: Uuid,
 ) -> Action {
-    unauthorized_action(&err, env_display, generation).unwrap_or(Action::Thread(
+    unauthorized_action(err, env_display, generation).unwrap_or(Action::Thread(
         ThreadAction::ReplyFailed {
             generation,
             channel_id,
             root_post_id,
-            message: err.message,
+            message: format_load_error(err),
         },
     ))
 }
@@ -126,7 +129,7 @@ pub(super) fn spawn_thread_post_effect(ctx: &RuntimeContext, effect: PostEffect)
             unauthorized_action(&err, &env_display, generation).unwrap_or(Action::Thread(
                 ThreadAction::MutationFailed {
                     generation,
-                    message: err.message,
+                    message: format_load_error(&err),
                 },
             )),
         )
@@ -187,7 +190,7 @@ fn thread_mutation_from_effect(effect: PostEffect) -> Option<ThreadMutationTask>
 #[cfg(test)]
 pub(super) fn spawn_mark_thread_read(
     ctx: &RuntimeContext,
-    params: crate::action::MarkThreadReadParams,
+    params: kerm_chat_core::params::MarkThreadReadParams,
 ) {
     spawn_thread_post_effect(ctx, PostEffect::MarkThreadRead(params));
 }
@@ -219,7 +222,7 @@ fn spawn_send_thread_reply(ctx: &RuntimeContext, params: ThreadReplyParams) {
                 sent: Box::new(sent),
             })
         },
-        move |err, env| reply_error_action(err, env, generation, channel_id, root_post_id),
+        move |err, env| reply_error_action(&err, env, generation, channel_id, root_post_id),
     );
 }
 
@@ -250,16 +253,16 @@ pub(super) fn spawn_load_threads_list(
                 users,
             })
         },
-        move |err, env| list_load_error_action(err, env, generation, request_id),
+        move |err, env| list_load_error_action(&err, env, generation, request_id),
     );
 }
 
-fn list_load_error_action(err: LoadError, env: &str, generation: u64, request_id: u64) -> Action {
-    unauthorized_action(&err, env, generation).unwrap_or(Action::Thread(
+fn list_load_error_action(err: &LoadError, env: &str, generation: u64, request_id: u64) -> Action {
+    unauthorized_action(err, env, generation).unwrap_or(Action::Thread(
         ThreadAction::ListLoadFailed {
             generation,
             request_id,
-            message: err.message,
+            message: format_load_error(err),
         },
     ))
 }

@@ -1,9 +1,11 @@
 //! Auth failure and `/logout` onboarding transitions.
 
+use kerm_chat_core::onboarding::{OnboardingFeedback, OnboardingState};
+
 use super::reset_workspace_channel_state;
 use crate::{
     action::{Effect, SessionEffect, notify::clear_window_title},
-    state::{AppState, LoadStatus, OnboardingFeedback, OnboardingState, Screen},
+    state::{AppState, LoadStatus, Screen},
 };
 
 pub(crate) fn handle_auth_failed(
@@ -70,12 +72,16 @@ fn transition_to_onboarding(state: &mut AppState, onboarding: OnboardingState) -
 
 #[cfg(test)]
 mod tests {
+    use kerm_chat_core::{
+        loader::UnreadThreadsTotals,
+        onboarding::{OnboardingSaveMode, OnboardingState},
+    };
     use kerm_core::AuthBackend;
     use kerm_tui::ThemePreset;
     use uuid::Uuid;
 
     use super::{Effect, OnboardingFeedback, SessionEffect, handle_auth_failed, handle_logged_out};
-    use crate::state::{AppState, OnboardingSaveMode, OnboardingState, Screen};
+    use crate::state::{AppState, Screen};
 
     #[test]
     fn handle_logged_out_clears_session_and_sets_info_notice_on_success() {
@@ -149,7 +155,7 @@ mod tests {
             category_order: Vec::new(),
             users: Vec::new(),
             statuses: std::collections::HashMap::new(),
-            unread_threads_totals: crate::loader::UnreadThreadsTotals::default(),
+            unread_threads_totals: UnreadThreadsTotals::default(),
             drafts: Vec::new(),
             flagged_post_ids: std::collections::HashSet::new(),
             custom_emojis: Vec::new(),

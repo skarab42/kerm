@@ -1,25 +1,27 @@
 //! Declarative TEA effect and parameter type definitions.
 
-mod params;
-
 use kerm_chat_api::{
     BearerToken, Subdomain,
     models::user::{CustomStatus, PresenceState},
+};
+use kerm_chat_core::{
+    config::NotificationConfig,
+    loader::SendAttachmentsParams,
+    params::{
+        CategoryMuteParams, ChannelMuteParams, CreateDirectChannelParams, DeleteDraftParams,
+        DownloadAttachmentParams, FlaggedPostsParams, MarkThreadReadParams, MarkThreadUnreadParams,
+        NewerPostsParams, OlderPostsParams, PostLoadParams, ReactionParams, SearchPostsParams,
+        SearchUsersParams, SetPostFlaggedParams, SetThreadFollowingParams, ThreadLoadParams,
+        ThreadReplyParams, ThreadsListLoadParams, UpsertDraftParams,
+    },
 };
 use kerm_chat_rt::WorkspaceSubscription;
 use kerm_core::{AuthBackend, ReleaseInfo, UpdateCheckFrequency};
 use kerm_tui::{KeymapPreset, Theme};
 use uuid::Uuid;
 
-pub(crate) use self::params::{
-    CategoryMuteParams, ChannelMuteParams, CreateDirectChannelParams, DeleteDraftParams,
-    DownloadAttachmentParams, FlaggedPostsParams, MarkThreadReadParams, MarkThreadUnreadParams,
-    NewerPostsParams, OlderPostsParams, PostLoadParams, ReactionParams, SearchPostsParams,
-    SearchUsersParams, SetPostFlaggedParams, SetThreadFollowingParams, ThreadLoadParams,
-    ThreadReplyParams, ThreadsListLoadParams, UpsertDraftParams,
-};
 use super::{drafts::DraftClearPolicy, meet::MeetEffect, types::ClipboardTarget};
-use crate::{config::NotificationConfig, loader::SendAttachmentsParams, state::PreviewSource};
+use crate::state::PreviewSource;
 
 /// Side effects requested by [`super::reduce`] and executed by the async runtime.
 #[derive(Debug, PartialEq, Eq)]

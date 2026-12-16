@@ -1,14 +1,12 @@
 //! Async kChat conference API tasks for `/meet`.
 
 use kerm_chat_api::{ChatClient, ConferenceJoin, Subdomain};
+use kerm_chat_core::loader::{LoadError, LoadErrorReason, log_and_format_error};
 use rust_i18n::t;
 use uuid::Uuid;
 
 use super::{RuntimeContext, load_error_to_action_with, meet_launch::clean_https_browser_url};
-use crate::{
-    action::{Action, MeetAction, MeetEffect, MeetLaunchRequest},
-    loader::{LoadError, log_and_format_error},
-};
+use crate::action::{Action, MeetAction, MeetEffect, MeetLaunchRequest};
 
 /// Dispatches an async conference API effect (`StartOrJoin`, `StartOrJoinDm`, `Cancel`, `Decline`).
 pub(super) fn spawn_meet_effect(ctx: &RuntimeContext, effect: MeetEffect) {
@@ -66,7 +64,7 @@ async fn execute_meet_api(
 
     Some(match result {
         Ok(action) => Action::Meet(stamp_generation(action, generation)),
-        Err(err) => load_error_to_action_with(err, env_display, generation, |message| {
+        Err(err) => load_error_to_action_with(&err, env_display, generation, |message| {
             meet_error_action(generation, message)
         }),
     })
@@ -144,9 +142,9 @@ async fn run_start_or_join_dm(
         .into_iter()
         .find(|u| u.username.eq_ignore_ascii_case(username))
     else {
-        return Err(LoadError::other(
-            t!("meet.user_not_found", user = username).into_owned(),
-        ));
+        return Err(LoadError::other(LoadErrorReason::MeetUserNotFound(
+            username.to_owned(),
+        )));
     };
     let dm = api
         .create_direct_channel(subdomain, my_user_id, target_user.id)
@@ -164,7 +162,7 @@ fn build_ready_action(
     web_only: bool,
 ) -> Result<MeetAction, LoadError> {
     let Some(clean_url) = clean_https_browser_url(&join.url) else {
-        return Err(LoadError::other(t!("meet.invalid_url").into_owned()));
+        return Err(LoadError::other(LoadErrorReason::MeetInvalidUrl));
     };
     let subject = if join.name.trim().is_empty() {
         fallback_subject

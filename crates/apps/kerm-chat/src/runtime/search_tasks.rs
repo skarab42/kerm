@@ -3,14 +3,15 @@
 use std::collections::HashSet;
 
 use kerm_chat_api::Subdomain;
+use kerm_chat_core::{
+    loader::{load_flagged_posts, load_search_posts, set_post_flagged},
+    params::SetPostFlaggedParams,
+};
 use tokio::{sync::watch, task::JoinHandle};
 use uuid::Uuid;
 
 use super::{RuntimeContext, load_error_to_action_with, send_action};
-use crate::{
-    action::{Action, QueryEffect, SearchAction, SetPostFlaggedParams},
-    loader::{load_flagged_posts, load_search_posts, set_post_flagged},
-};
+use crate::action::{Action, QueryEffect, SearchAction};
 
 /// Workspace, authenticated member, and target post for serialized bookmark writes.
 pub(super) type BookmarkTaskKey = (Subdomain, Uuid, Uuid);
@@ -97,7 +98,7 @@ fn spawn_post_list_query(ctx: &RuntimeContext, job: PostListQueryJob, known_user
                 posts,
                 users,
             }),
-            Err(err) => load_error_to_action_with(err, &env_display, generation, |message| {
+            Err(err) => load_error_to_action_with(&err, &env_display, generation, |message| {
                 if is_search {
                     Action::Search(SearchAction::SearchFailed {
                         generation,
@@ -162,7 +163,7 @@ pub(super) fn spawn_set_post_flagged(ctx: &mut RuntimeContext, params: SetPostFl
         // Release the next queued bookmark mutation before forwarding any UI error action.
         drop(done_tx);
         if let Err(err) = result {
-            let action = load_error_to_action_with(err, &env_display, generation, |msg| {
+            let action = load_error_to_action_with(&err, &env_display, generation, |msg| {
                 flag_failed(generation, request_id, post_id, flagged, msg)
             });
             send_action(&tx, action).await;

@@ -266,21 +266,21 @@ fn append_media_help_keys(
             "help.goto",
         );
     }
-    if crate::attachments::post_has_previewable(post) {
+    if kerm_chat_core::attachments::post_has_previewable(post) {
         push_key(
             items,
             km.messages.primary_key(ChatMessagesAction::PreviewMedia),
             "help.preview",
         );
     }
-    if crate::attachments::post_has_openable(post) {
+    if kerm_chat_core::attachments::post_has_openable(post) {
         push_key(
             items,
             km.messages.primary_key(ChatMessagesAction::OpenMedia),
             "help.open",
         );
     }
-    if crate::attachments::first_post_file(post).is_some() {
+    if kerm_chat_core::attachments::first_post_file(post).is_some() {
         push_key(
             items,
             km.messages.primary_key(ChatMessagesAction::SaveMedia),

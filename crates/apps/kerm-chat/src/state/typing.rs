@@ -1,14 +1,15 @@
-//! Typing indicator tracking, expiry, throttling, and localized banner formatting on [`AppState`].
+//! Typing indicator tracking, expiry, throttling, and locale-agnostic summary on [`AppState`].
 
 use std::time::{Duration, Instant};
 
-use rust_i18n::t;
 use uuid::Uuid;
 
 use super::AppState;
 
 /// Duration before a received `client-user_typing` indicator expires automatically.
 const TYPING_INDICATOR_TTL: Duration = Duration::from_secs(5);
+
+pub(crate) use kerm_chat_core::domain::TypingIndicator;
 
 /// Minimum interval between outgoing `client-user_typing` broadcasts.
 const TYPING_SEND_THROTTLE: Duration = Duration::from_secs(4);
@@ -44,36 +45,24 @@ impl AppState {
         ready
     }
 
-    /// Returns a formatted localized typing status string if anyone is typing in the active channel.
+    /// Returns a locale-agnostic summary of who is currently typing in the active channel.
     #[must_use]
-    pub(crate) fn typing_banner(&self) -> Option<String> {
+    pub(crate) fn typing_indicator(&self) -> Option<TypingIndicator> {
         let now = Instant::now();
-        let mut names: Vec<String> = self
+        let mut names: Vec<Option<String>> = self
             .typing_users
             .iter()
             .filter(|(_, seen_at)| now.saturating_duration_since(**seen_at) < TYPING_INDICATOR_TTL)
-            .map(|(uid, _)| {
-                self.users.get(uid).map_or_else(
-                    || t!("messages.unknown_author").into_owned(),
-                    |user| user.display_label().to_owned(),
-                )
-            })
+            .map(|(uid, _)| self.users.get(uid).map(|u| u.display_label().to_owned()))
             .collect();
         names.sort();
         names.dedup();
 
         match names.as_slice() {
             [] => None,
-            [one] => Some(t!("typing.single", name = one.as_str()).into_owned()),
-            [first, second] => Some(
-                t!(
-                    "typing.pair",
-                    first = first.as_str(),
-                    second = second.as_str()
-                )
-                .into_owned(),
-            ),
-            many => Some(t!("typing.many", count = many.len()).into_owned()),
+            [one] => Some(TypingIndicator::Single(one.clone())),
+            [first, second] => Some(TypingIndicator::Pair(first.clone(), second.clone())),
+            many => Some(TypingIndicator::Many(many.len())),
         }
     }
 }

@@ -4,6 +4,7 @@ use std::{collections::HashSet, time::Duration};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::{Url, models::post::Post};
+use kerm_chat_core::config::{ConfigStore, UserConfig};
 use kerm_tui::ThemePreset;
 use serde_json::{Value, json};
 use tokio::{net::TcpListener, sync::mpsc, time::timeout};
@@ -17,7 +18,6 @@ use super::{
 };
 use crate::{
     action::{Action, SearchAction, reduce},
-    config::{ConfigStore, UserConfig},
     state::{AppState, FocusPane, LoadStatus, Overlay, SearchTab},
 };
 

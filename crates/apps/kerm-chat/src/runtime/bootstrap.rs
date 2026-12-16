@@ -1,6 +1,10 @@
 //! Runtime session bootstrap: initial auth token check, preferences hydration, and update check.
 
 use kerm_chat_api::{BearerToken, ChatClient};
+use kerm_chat_core::{
+    config::{ConfigStore, UserConfig},
+    onboarding::OnboardingStorage,
+};
 use kerm_tui::{ThemePreset, ThemeRegistry};
 use rust_i18n::t;
 use tokio::sync::mpsc;
@@ -11,7 +15,6 @@ use super::{
 };
 use crate::{
     action::Action,
-    config::{ConfigStore, UserConfig},
     state::{AppState, MouseCapture, MutedVisibility},
 };
 
@@ -31,8 +34,7 @@ pub(super) fn init_runtime_session(
     );
     state.auth_backend = user_config.auth.backend;
     if let crate::state::Screen::Onboarding(onboarding) = &mut state.screen {
-        onboarding.storage =
-            crate::state::OnboardingStorage::from_backend(user_config.auth.backend);
+        onboarding.storage = OnboardingStorage::from_backend(user_config.auth.backend);
     }
     state.theme_registry = theme_registry;
     state.apply_theme_name(&user_config.ui.theme);
@@ -44,7 +46,7 @@ pub(super) fn init_runtime_session(
     if user_config.hide_muted {
         state.muted_visibility = MutedVisibility::Hidden;
     }
-    state.seed_command_history(store.load_command_history());
+    state.seed_command_history(store.load_command_history(crate::command::is_persistable_command));
     state.seed_collapsed_sections(user_config.collapsed_sections.clone());
     state.update_check = user_config.ui.update_check;
     let update_state_path = kerm_tui::UiConfigStore::kerm_paths(&store).update_state_path();

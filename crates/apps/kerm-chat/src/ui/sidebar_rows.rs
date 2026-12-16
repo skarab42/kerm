@@ -57,10 +57,11 @@ fn build_header_item<'a>(
     let chevron = if header.collapsed { "▸ " } else { "▾ " };
     let badge_span = collapsed_header_badge(header, &state.theme);
 
+    let title = crate::i18n::format_sidebar_section_title(&header.title);
     let raw_label = if header.collapsed {
-        format!("{} ({})", header.title, header.item_count)
+        format!("{title} ({})", header.item_count)
     } else {
-        header.title.clone()
+        title
     };
     let left_prefix_w = 2 + Span::raw(chevron).width();
     let badge_w = badge_span.as_ref().map_or(0, Span::width);

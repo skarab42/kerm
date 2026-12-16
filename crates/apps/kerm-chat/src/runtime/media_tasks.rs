@@ -3,13 +3,15 @@
 use std::{pin::Pin, time::Duration};
 
 use kerm_chat_api::{ChatClient, Subdomain};
+use kerm_chat_core::{
+    attachments::{ImageDecodeError, decode_image_frames},
+    loader::{LoadError, download_file, download_file_prefix},
+};
 use rust_i18n::t;
 
 use super::{RuntimeContext, load_error_to_action_with, send_action};
 use crate::{
     action::{Action, MediaAction},
-    attachments::decode_image_frames,
-    loader::{LoadError, download_file, download_file_prefix},
     state::{MediaPreviewContent, PreviewSource},
 };
 
@@ -88,7 +90,7 @@ pub(super) fn spawn_load_media_preview(
                     request_id,
                     content,
                 }),
-                Err(err) => load_error_to_action_with(err, &env_display, generation, |message| {
+                Err(err) => load_error_to_action_with(&err, &env_display, generation, |message| {
                     Action::Media(MediaAction::PreviewLoaded {
                         request_id,
                         content: MediaPreviewContent::Error(message),
@@ -151,7 +153,7 @@ async fn decode_preview_image(bytes: Vec<u8>) -> MediaPreviewContent {
         .await
         .unwrap_or_else(|err| {
             tracing::warn!(error = %err, "image preview decode task failed");
-            Err(t!("media.preview_decode_failed").into_owned())
+            Err(ImageDecodeError::Failed)
         });
     match decoded {
         Ok(frames) => {
@@ -165,7 +167,7 @@ async fn decode_preview_image(bytes: Vec<u8>) -> MediaPreviewContent {
                 height,
             }
         }
-        Err(msg) => MediaPreviewContent::Error(msg),
+        Err(err) => MediaPreviewContent::Error(crate::i18n::format_image_decode_error(err)),
     }
 }
 

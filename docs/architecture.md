@@ -18,16 +18,18 @@ kerm/
 ├── rust-toolchain.toml             # pinned nightly toolchain (rustfmt + clippy)
 ├── rustfmt.toml                    # formatting rules
 └── crates/
-    ├── core/                       # Shared across ALL services & TUIs (locale-agnostic)
+    ├── core/                       # Shared across ALL services & apps (locale-agnostic)
     │   ├── kerm-core/              # BearerToken, SecretStore, hierarchical config paths, HTTP helpers, rustls CryptoProvider policy, self-updater (`update`)
-    │   └── kerm-tui/               # Semantic themes (built-in + custom .toml), NO_COLOR, configurable Keymap presets & keymap.toml overrides, shared UI & graphics (Halfblocks/Kitty/Sixel), update / What's New modals, nucleo-matcher fuzzy search, TerminalSession (focus tracking), OSC 52/OS clipboard, hybrid OSC/OS notifications (`notify`), emoji/text/time & unified VT100 FrameFixes helpers
-    ├── services/                   # Pure domain clients (0 UI, 0 i18n) — 1–2 crates per service
+    │   ├── kerm-app/               # UI-agnostic app utilities shared across all kerm apps (fuzzy search, emoji, completion, history, i18n helpers, file logging, UiConfigStore, dates/text, OS clipboard/notify/launcher, presets, RgbaFrame)
+    │   └── kerm-tui/               # Terminal-only primitives (Ratatui themes/widgets, Crossterm/keybinds, TerminalSession, OSC 52/99/777/9/0, Halfblocks/Kitty/Sixel, VT100 FrameFixes); re-exports kerm-app
+    ├── services/                   # Pure domain clients & headless engines (0 UI, 0 i18n)
     │   ├── kerm-chat-api/          # Pure HTTP client, domain types, PHP quirk deserializers
+    │   ├── kerm-chat-core/         # Headless chat domain core (config, loaders, typed LoadErrorReason, pure media/RGBA decoder, domain/onboarding models, effect params, slash-command parser & completion)
     │   ├── kerm-chat-rt/           # Pusher v7 WebSocket client & event decoder
     │   ├── kerm-meet-rt/           # Pure-Rust XMPP-over-WebSocket (RFC 7395), MUC & Jingle signaling
     │   └── kerm-meet-media/        # Pure-Rust WebRTC (str0m), TURN (turns TCP:443), Colibri SCTP, Opus 48 kHz, VP8 decode/encode, cpal audio & nokhwa webcam
     └── apps/                       # Dedicated TUI binaries (lib.rs + thin main.rs + locales/{en,fr}.toml)
-        ├── kerm-chat/              # Team-chat TUI (TEA loop, widgets, slash commands)
+        ├── kerm-chat/              # Team-chat TUI (TEA loop, widgets, keymap, i18n)
         └── kerm-meet/              # Live conferencing TUI (Lobby, Participants, VU meters, /audio, /camera, /notify, Video Stage + Local Preview, Room Chat)
 ```
 
@@ -36,12 +38,13 @@ kerm/
 ```text
 crates/apps/kerm-chat (binary + lib)
  ├── kerm-core        (auth, secrets, config paths, HTTP helpers, rustls CryptoProvider policy — no UI)
- ├── kerm-tui         (semantic themes, shared UI components, terminal/event/text/time helpers — locale-agnostic)
+ ├── kerm-tui         (semantic themes, shared TUI components, terminal/event/VT100 helpers — locale-agnostic; depends on kerm-core, kerm-app)
  ├── kerm-chat-api    (pure REST client; depends on kerm-core)
+ ├── kerm-chat-core   (headless chat config, loaders, media decoder, domain models, command parser; depends on kerm-core, kerm-app, kerm-chat-api)
  └── kerm-chat-rt     (Pusher v7 WebSocket; depends on kerm-core, kerm-chat-api)
 ```
 
-- `kerm-core` and `crates/services/*` have zero awareness of Ratatui, terminals, or locales.
+- `kerm-core`, `kerm-app`, and `crates/services/*` have zero awareness of Ratatui, terminals, or locales.
 - `kerm-tui` is strictly locale-agnostic: each binary in `crates/apps/*` owns its own `locales/{en,fr}.toml` and parity test.
 - Each app in `crates/apps/*` exposes its entrypoint from `lib.rs` (via `app.rs`) with a thin `main.rs`, allowing clean integration testing and future composition into a unified multi-service launcher if desired.
 
@@ -117,7 +120,7 @@ To add a new service `<svc>` (e.g. `meet`, `drive`, `mail`):
 | Markdown rendering | `tui-markdown` | Converts Markdown directly to `ratatui::text::Text`. |
 | Multi-line composer | `ratatui-textarea` | Cursor, editing shortcuts, undo/redo, multi-line input. |
 | Emoji `:shortcode:` lookup | `emojis` | Complete Unicode table + shortcode resolution. |
-| Fuzzy search & completion | `nucleo-matcher` | Smart-case, Unicode-normalized fuzzy matching shared via `kerm-tui` (`FuzzyMatcher`/`FuzzyQuery`). |
+| Fuzzy search & completion | `nucleo-matcher` | Smart-case, Unicode-normalized fuzzy matching owned by `kerm-app` (`FuzzyMatcher`/`FuzzyQuery`, re-exported by `kerm-tui`). |
 | Async runtime | `tokio` | `mpsc` channels, timers, async I/O. |
 | HTTP client | `reqwest` (`rustls`) | Zero OpenSSL dependency on Windows. |
 | WebSocket client | `tokio-tungstenite` (`rustls`) | Backing transport for `kerm-chat-rt` and `kerm-meet-rt`. |
@@ -131,7 +134,7 @@ To add a new service `<svc>` (e.g. `meet`, `drive`, `mail`):
 | Error handling | `thiserror` (libs) / `color-eyre` (apps) | Typed library errors, clean panic/error reports in binaries. |
 | OS keyring storage | `keyring-core` + native stores | Windows Credential Manager (`windows-native-keyring-store`), macOS Keychain (`apple-native-keyring-store`), and pure-Rust Linux Secret Service (`secret-service` 6.0 over `zbus` 6). |
 | Self-update & archives | `self-replace`, `sha2`, `semver`, `tar`, `lzma-rust2`, `zip` | Pure-Rust SHA-256-verified self-updater (`kerm-core::update`). |
-| Logging | `tracing` + `tracing-appender` | Writes structured logs to file via `kerm-tui::logging`. |
+| Logging | `tracing` + `tracing-appender` | Writes structured logs to file via `kerm-app::logging` (re-exported by `kerm-tui`). |
 
 ---
 

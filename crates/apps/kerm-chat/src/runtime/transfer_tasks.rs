@@ -1,18 +1,20 @@
 //! Asynchronous attachment upload/download, clipboard image, and OS URL opener tasks.
 
+use kerm_chat_core::{
+    attachments::{
+        ClipboardImageError, open_target_in_os, read_clipboard_image, save_bytes_to_downloads,
+        save_bytes_to_temp_open,
+    },
+    loader::{SendAttachmentsParams, download_file, send_post_with_attachments},
+    params::DownloadAttachmentParams,
+};
 use rust_i18n::t;
 
 use super::{
     RuntimeContext, load_error_to_action, send_action,
     thread_tasks::{post_or_reply_sent_action, reply_error_action},
 };
-use crate::{
-    action::{Action, ClipboardTarget, DownloadAttachmentParams, MediaAction, ReplyOrigin},
-    attachments::{
-        open_target_in_os, read_clipboard_image, save_bytes_to_downloads, save_bytes_to_temp_open,
-    },
-    loader::{SendAttachmentsParams, download_file, send_post_with_attachments},
-};
+use crate::action::{Action, ClipboardTarget, MediaAction, ReplyOrigin};
 
 pub(super) fn spawn_send_message_with_attachments(
     ctx: &RuntimeContext,
@@ -31,9 +33,11 @@ pub(super) fn spawn_send_message_with_attachments(
     ctx.spawn_api_result_or(
         move |api| async move { send_post_with_attachments(&api, params).await },
         move |post| post_or_reply_sent_action(generation, reply_origin, post, draft_policy),
-        move |err, env| match root_post_id {
-            Some(root_id) => reply_error_action(err, env, generation, channel_id, root_id),
-            None => load_error_to_action(err, env, generation, Some(channel_id), None),
+        move |err, env| {
+            root_post_id.map_or_else(
+                || load_error_to_action(&err, env, generation, Some(channel_id), None),
+                |root_id| reply_error_action(&err, env, generation, channel_id, root_id),
+            )
         },
     );
 }
@@ -45,8 +49,9 @@ pub(super) fn spawn_read_clipboard_image(ctx: &RuntimeContext, target: Clipboard
             .await
             .unwrap_or_else(|err| {
                 tracing::warn!(error = %err, "clipboard image read task failed");
-                Err(t!("attach.clipboard_unavailable").into_owned())
-            });
+                Err(ClipboardImageError::Unavailable)
+            })
+            .map_err(crate::i18n::format_clipboard_image_error);
         send_action(
             &tx,
             Action::Media(MediaAction::ClipboardImageRead { target, result }),
@@ -62,7 +67,7 @@ pub(super) fn spawn_download_attachment(ctx: &RuntimeContext, params: DownloadAt
                 finish_attachment_transfer(params.filename, bytes, params.open_after).await
             }
             Err(load_err) => {
-                load_error_to_action(load_err, &env_display, params.generation, None, None)
+                load_error_to_action(&load_err, &env_display, params.generation, None, None)
             }
         };
         Some(action)
@@ -73,11 +78,14 @@ async fn finish_attachment_transfer(filename: String, bytes: Vec<u8>, open_after
     let name_for_err = filename.clone();
     let res = tokio::task::spawn_blocking(move || {
         if open_after {
-            let path = save_bytes_to_temp_open(&filename, &bytes)?;
-            open_target_in_os(&path.to_string_lossy())?;
+            let path = save_bytes_to_temp_open(&filename, &bytes)
+                .map_err(|err| crate::i18n::format_file_save_error(&err))?;
+            open_target_in_os(&path.to_string_lossy())
+                .map_err(|err| crate::i18n::format_file_save_error(&err))?;
             Ok(t!("media.opened", name = filename.as_str()).into_owned())
         } else {
-            let path = save_bytes_to_downloads(&filename, &bytes)?;
+            let path = save_bytes_to_downloads(&filename, &bytes)
+                .map_err(|err| crate::i18n::format_file_save_error(&err))?;
             Ok(t!("media.saved", path = path.display().to_string()).into_owned())
         }
     })
@@ -103,12 +111,14 @@ pub(super) fn spawn_open_url(ctx: &RuntimeContext, url: String) {
     let tx = ctx.tx.clone();
     tokio::spawn(async move {
         let name = url.clone();
-        let res = tokio::task::spawn_blocking(move || open_target_in_os(&url))
-            .await
-            .unwrap_or_else(|err| {
-                tracing::warn!(error = %err, "OS URL open task failed");
-                Err(t!("media.open_failed", name = name.as_str()).into_owned())
-            });
+        let res = tokio::task::spawn_blocking(move || {
+            open_target_in_os(&url).map_err(|err| crate::i18n::format_file_save_error(&err))
+        })
+        .await
+        .unwrap_or_else(|err| {
+            tracing::warn!(error = %err, "OS URL open task failed");
+            Err(t!("media.open_failed", name = name.as_str()).into_owned())
+        });
         let action = match res {
             Ok(()) => Action::Media(MediaAction::Notice {
                 is_error: false,

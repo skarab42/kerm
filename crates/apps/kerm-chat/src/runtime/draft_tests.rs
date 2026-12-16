@@ -4,6 +4,11 @@ use std::time::Duration;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::{Subdomain, Url};
+use kerm_chat_core::{
+    config::{ConfigStore, UserConfig},
+    params::{DeleteDraftParams, UpsertDraftParams},
+};
+use kerm_core::KermPaths;
 use kerm_tui::ThemePreset;
 use serde_json::{Value, json};
 use tokio::{
@@ -18,11 +23,7 @@ use super::{
     RuntimeContext, draft_tasks::flush_and_drain_drafts, effects::dispatch_effects, tests::make_api,
 };
 use crate::{
-    action::{
-        Action, DeleteDraftParams, Effect, PostEffect, SessionEffect, UpsertDraftParams,
-        WorkspaceAction, reduce,
-    },
-    config::{ConfigStore, UserConfig},
+    action::{Action, Effect, PostEffect, SessionEffect, WorkspaceAction, reduce},
     state::{AppState, LoadStatus},
 };
 
@@ -438,7 +439,7 @@ async fn check_workspace_reload(effect: Effect, expected: Option<&str>) -> TestR
         std::process::id(),
         listener.local_addr()?.port(),
     ));
-    ctx.store = ConfigStore::in_test_directory(config_dir.clone());
+    ctx.store = ConfigStore::from_paths(KermPaths::from_dir(config_dir.clone(), false));
     let result = reload_during_held_write(&listener, &mut ctx, &mut rx, effect, expected).await;
     if config_dir.exists() {
         std::fs::remove_file(config_dir.join("config.toml"))?;
@@ -633,7 +634,7 @@ async fn rejected_thread_reply_preserves_text_attachments_and_draft_until_retry_
     let _ = state.open_thread(CHANNEL, root_post);
     state.upsert_local_draft(CHANNEL, Some(ROOT), "reply body".to_owned());
     state.replace_thread_composer_text("reply body");
-    let attachment = crate::attachments::PendingAttachment::from_bytes(
+    let attachment = kerm_chat_core::attachments::PendingAttachment::from_bytes(
         "report.txt".to_owned(),
         b"data".to_vec(),
     );

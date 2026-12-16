@@ -1,11 +1,12 @@
 //! In-app jump-to-post navigation for same-workspace kChat permalink embeds.
 
 use kerm_chat_api::{PostPageCursor, models::post::Post};
+use kerm_chat_core::params::{PostLoadParams, ThreadLoadParams};
 use rust_i18n::t;
 use uuid::Uuid;
 
 use super::{
-    Effect, PostLoadParams, QueryEffect, SessionEffect, ThreadLoadParams,
+    Effect, QueryEffect, SessionEffect,
     drafts::{close_thread_with_draft_sync, flush_active_drafts, sync_thread_draft},
     thread::maybe_paginate_pending_thread_select,
 };

@@ -14,6 +14,12 @@ use std::{
 
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use kerm_chat_api::{BearerToken, ChatClient, HostResolver, Subdomain, Url};
+use kerm_chat_core::{
+    config::{ConfigStore, UserConfig},
+    loader::UnreadThreadsTotals,
+    params::{DownloadAttachmentParams, MarkThreadReadParams, PostLoadParams},
+};
+use kerm_core::KermPaths;
 use kerm_tui::ThemePreset;
 use tokio::{sync::mpsc, time::timeout};
 use uuid::Uuid;
@@ -28,11 +34,7 @@ use super::{
     thread_tasks::spawn_mark_thread_read,
 };
 use crate::{
-    action::{
-        Action, MarkThreadReadParams, MediaAction, MediaEffect, PostAction, PostLoadParams,
-        SessionEffect, WorkspaceAction,
-    },
-    config::{ConfigStore, UserConfig},
+    action::{Action, MediaAction, MediaEffect, PostAction, SessionEffect, WorkspaceAction},
     state::AppState,
 };
 
@@ -140,7 +142,7 @@ impl WorkspaceFailureFixture {
         let mut ctx = test_runtime_context(api, tx);
         let dir =
             std::env::temp_dir().join(format!("kerm-chat-switch-{}-{status}", std::process::id()));
-        ctx.store = ConfigStore::in_test_directory(dir.clone());
+        ctx.store = ConfigStore::from_paths(KermPaths::from_dir(dir.clone(), false));
         ctx.user_config.workspace = Some("acme".to_owned());
         ctx.store.save_service_config(&ctx.user_config)?;
         ctx.realtime_cmd_tx = Some(rt_tx);
@@ -956,15 +958,14 @@ async fn operation_403_keeps_chat_session_and_realtime_active()
         draft_policy: crate::action::DraftClearPolicy::Keep,
     });
     assert_403_effect_keeps_session(&mut fixture, send_effect).await?;
-    let file_effect = crate::action::Effect::Media(MediaEffect::DownloadAttachment(
-        crate::action::DownloadAttachmentParams {
+    let file_effect =
+        crate::action::Effect::Media(MediaEffect::DownloadAttachment(DownloadAttachmentParams {
             generation,
             subdomain: subdomain.clone(),
             file_id: "file-403".to_owned(),
             filename: "secret.pdf".to_owned(),
             open_after: false,
-        },
-    ));
+        }));
     assert_403_effect_keeps_session(&mut fixture, file_effect).await?;
     assert_session_still_works(&mut fixture, subdomain).await
 }
@@ -1136,7 +1137,7 @@ fn minimal_account_b_snapshot() -> Result<crate::action::WorkspaceSnapshot, serd
         category_order: Vec::new(),
         users: Vec::new(),
         statuses: std::collections::HashMap::new(),
-        unread_threads_totals: crate::loader::UnreadThreadsTotals::default(),
+        unread_threads_totals: UnreadThreadsTotals::default(),
         drafts: Vec::new(),
         flagged_post_ids: HashSet::new(),
         custom_emojis: Vec::new(),
@@ -1160,7 +1161,7 @@ fn restart_excludes_message_bearing_commands_from_existing_history_file()
     )?;
 
     let (mut state, _ctx, _rx) = super::init_runtime_session(
-        ConfigStore::in_test_directory(dir.clone()),
+        ConfigStore::from_paths(KermPaths::from_dir(dir.clone(), false)),
         UserConfig::default(),
         kerm_tui::ThemeRegistry::builtin(),
         None,
@@ -1276,7 +1277,7 @@ fn startup_catchup_snapshot(
         members: Vec::new(),
         categories: Vec::new(),
         category_order: Vec::new(),
-        unread_threads_totals: crate::loader::UnreadThreadsTotals::default(),
+        unread_threads_totals: UnreadThreadsTotals::default(),
         drafts: Vec::new(),
         flagged_post_ids: HashSet::new(),
         custom_emojis: Vec::new(),

@@ -30,7 +30,10 @@ pub(super) fn render_transient_overlays(
         render_editing_line(frame, slot_area, &state.theme);
     } else if !state.pending_attachments.is_empty() {
         render_attachments_line(frame, slot_area, &state.pending_attachments, &state.theme);
-    } else if let Some(typing) = state.typing_banner().map(|s| sanitize_terminal_text(&s)) {
+    } else if let Some(typing) = state
+        .typing_indicator()
+        .map(|ind| sanitize_terminal_text(&crate::i18n::format_typing_indicator(&ind)))
+    {
         render_typing_line(frame, slot_area, &typing, &state.theme);
     }
 
@@ -86,11 +89,11 @@ pub(super) fn render_editing_line(frame: &mut Frame<'_>, area: Rect, theme: &The
 pub(super) fn render_attachments_line(
     frame: &mut Frame<'_>,
     area: Rect,
-    attachments: &[crate::attachments::PendingAttachment],
+    attachments: &[kerm_chat_core::attachments::PendingAttachment],
     theme: &Theme,
 ) {
     let total_size: u64 = attachments.iter().map(|a| a.size).sum();
-    let size_label = crate::attachments::format_byte_size(total_size);
+    let size_label = crate::i18n::format_byte_size(total_size);
     let summary = if attachments.len() == 1 {
         let name = sanitize_terminal_text(&attachments[0].filename);
         t!(

@@ -5,6 +5,8 @@ mod hd;
 #[cfg(test)]
 mod tests;
 
+pub use kerm_app::media::RgbaFrame;
+
 pub use self::{
     halfblocks::{render_frame_halfblocks, render_halfblocks_centered},
     hd::{
@@ -12,17 +14,6 @@ pub use self::{
         encode_hd_image, write_hd_image,
     },
 };
-
-/// Single decoded RGBA8 image or video frame.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RgbaFrame {
-    /// Frame width in pixels.
-    pub width: u32,
-    /// Frame height in pixels.
-    pub height: u32,
-    /// Packed row-major RGBA8 bytes (`width * height * 4`).
-    pub rgba: Vec<u8>,
-}
 
 /// Active image/video rendering protocol selected from terminal capabilities.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

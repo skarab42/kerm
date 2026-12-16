@@ -5,7 +5,6 @@ mod composer;
 mod dm_picker;
 mod drafts;
 mod lookup;
-mod onboarding;
 mod overlays;
 mod post_nav;
 mod posts;
@@ -31,6 +30,9 @@ use kerm_chat_api::models::{
     server::Server,
     user::{CurrentUser, CustomStatus, PresenceState, User},
 };
+use kerm_chat_core::{
+    attachments::PendingAttachment, config::NotificationConfig, onboarding::OnboardingState,
+};
 use kerm_chat_rt::ConnectionState;
 use kerm_core::{AuthBackend, UpdateCheckFrequency};
 use kerm_tui::{
@@ -44,9 +46,6 @@ use self::composer::new_configured_composer;
 pub(crate) use self::{
     dm_picker::{DmCandidate, DmPickerState, SwitcherItem},
     drafts::{DraftEntry, DraftKey},
-    onboarding::{
-        OnboardingFeedback, OnboardingFocus, OnboardingSaveMode, OnboardingState, OnboardingStorage,
-    },
     overlays::{
         DeleteConfirmState, KeymapPickerState, MediaPreviewContent, MediaPreviewState,
         NotifySettingsState, Overlay, PreviewSource, QuickSwitcherState, ReactionPickerState,
@@ -62,15 +61,16 @@ pub(crate) use self::{
         LayoutRegions, LoadStatus, LoadedPostPage, MAX_CHANNEL_POSTS_BUFFER, MessageRenderCache,
         MouseCapture, MutedVisibility, POSTS_PAGE_SIZE, PaginationState, PostSpan,
         RealtimeSyncState, Screen, SidebarHeader, SidebarMuteTarget, SidebarRow,
-        channel_kind_glyph,
+        SidebarSectionTitle, channel_kind_glyph,
     },
+    typing::TypingIndicator,
 };
 #[cfg(test)]
 pub(crate) use self::{
     overlays::SEARCH_DEBOUNCE_TICKS, stream::PREFETCH_THRESHOLD_LINES,
     threads_view::ThreadsLoadPhase,
 };
-use crate::{attachments::PendingAttachment, config::NotificationConfig, keymap::ChatKeymap};
+use crate::keymap::ChatKeymap;
 
 /// Complete mutable TUI state owned by the single UI event loop.
 #[derive(Debug)]

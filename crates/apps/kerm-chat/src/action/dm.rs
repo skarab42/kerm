@@ -2,13 +2,14 @@
 
 use crossterm::event::KeyEvent;
 use kerm_chat_api::models::{channel::Channel, user::User};
+use kerm_chat_core::params::{CreateDirectChannelParams, SearchUsersParams};
 use kerm_tui::{handle_filterable_picker_key, wrap_index};
 use rust_i18n::t;
 use uuid::Uuid;
 
 use super::{
-    CreateDirectChannelParams, DmAction, DraftClearPolicy, Effect, PostEffect, QueryEffect,
-    SearchUsersParams, overlays::apply_filterable_picker_outcome, workspace::open_channel_by_id,
+    DmAction, DraftClearPolicy, Effect, PostEffect, QueryEffect,
+    overlays::apply_filterable_picker_outcome, workspace::open_channel_by_id,
 };
 use crate::state::{AppState, DmPickerState, FocusPane, Overlay};
 

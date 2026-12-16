@@ -1,6 +1,7 @@
 //! Keyboard and bracketed-paste input handlers across onboarding, overlays, and chat panes.
 
 use crossterm::event::KeyEvent;
+use kerm_chat_core::attachments::parse_dropped_file_path;
 use kerm_tui::{CommonGlobalAction, DispatchOutcome};
 
 pub(super) use super::messages_input::maybe_prefetch_older_posts;
@@ -27,7 +28,6 @@ use super::{
     workspace::open_selected_channel,
 };
 use crate::{
-    attachments::parse_dropped_file_path,
     keymap::{ChatGlobalAction, ChatSidebarAction},
     state::{AppState, CompletionVisibility, FocusPane, Overlay, QuickSwitcherState, Screen},
 };
@@ -35,7 +35,7 @@ use crate::{
 pub(super) fn handle_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
     match &mut state.screen {
         Screen::Onboarding(onboarding) if !onboarding.is_verifying() => {
-            onboarding.focus = crate::state::OnboardingFocus::TokenInput;
+            onboarding.focus = kerm_chat_core::onboarding::OnboardingFocus::TokenInput;
             kerm_tui::apply_line_paste(&mut onboarding.token_input, text, true);
             onboarding.clear_feedback();
             Vec::new()

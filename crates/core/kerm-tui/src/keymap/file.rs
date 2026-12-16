@@ -1,11 +1,6 @@
-//! Loading, starter-template generation, and OS opening for `<config_dir>/kerm/keymap.toml`.
+//! Loading and starter-template generation for `<config_dir>/kerm/keymap.toml`.
 
-use std::{
-    collections::BTreeMap,
-    fs, io,
-    path::Path,
-    process::{Command, Stdio},
-};
+use std::{collections::BTreeMap, fs, io, path::Path};
 
 use serde::Deserialize;
 use tracing::warn;
@@ -204,65 +199,4 @@ pub fn ensure_keymap_file(path: &Path) -> io::Result<bool> {
         Err(err) if err.kind() == io::ErrorKind::AlreadyExists => Ok(false),
         Err(err) => Err(err),
     }
-}
-
-/// Opens a local file `path` in the OS default application without shell parsing.
-///
-/// # Errors
-///
-/// Returns [`io::Error`] if the path is not valid UTF-8, contains control characters, or the OS
-/// launcher fails to spawn.
-pub fn open_file_in_os(path: &Path) -> io::Result<()> {
-    let target = path
-        .to_str()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "path is not valid UTF-8"))?;
-    open_target_in_os(target)
-}
-
-/// Launches a local file path or `http(s)://` URL in the OS default application without shell
-/// parsing.
-///
-/// # Errors
-///
-/// Returns [`io::Error`] if `target` is empty, contains control characters, or spawning fails.
-pub fn open_target_in_os(target: &str) -> io::Result<()> {
-    if target.trim().is_empty() || target.chars().any(char::is_control) {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "invalid OS open target",
-        ));
-    }
-    spawn_os_open(target)
-}
-
-#[cfg(target_os = "windows")]
-fn spawn_os_open(target: &str) -> io::Result<()> {
-    Command::new("powershell.exe")
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            "Start-Process -FilePath $env:KERM_OPEN_TARGET",
-        ])
-        .env("KERM_OPEN_TARGET", target)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map(|_| ())
-}
-
-#[cfg(not(target_os = "windows"))]
-fn spawn_os_open(target: &str) -> io::Result<()> {
-    #[cfg(target_os = "macos")]
-    let program = "open";
-    #[cfg(not(target_os = "macos"))]
-    let program = "xdg-open";
-    Command::new(program)
-        .arg(target)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map(|_| ())
 }

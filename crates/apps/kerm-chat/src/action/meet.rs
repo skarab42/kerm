@@ -1,10 +1,11 @@
 //! `/meet` slash-command parsing, TEA state transitions, and post-call refresh effects.
 
 use kerm_chat_api::{BearerToken, PostPageCursor, Subdomain};
+use kerm_chat_core::params::PostLoadParams;
 use rust_i18n::t;
 use uuid::Uuid;
 
-use super::{Effect, PostLoadParams, QueryEffect};
+use super::{Effect, QueryEffect};
 use crate::state::{AppState, ChannelEntry};
 
 /// Launch parameters for spawning `kerm-meet` (or falling back to the system browser).
@@ -293,7 +294,6 @@ pub(crate) fn is_https_url(raw: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use kerm_chat_api::Subdomain;
-    use kerm_tui::ThemeRegistry;
     use uuid::Uuid;
 
     use super::{MeetAction, MeetEffect, MeetLaunchRequest, is_https_url, is_ten_digit_code};
@@ -331,13 +331,12 @@ mod tests {
         );
 
         let dm_users = vec!["alice".to_owned(), "bob".to_owned()];
-        let themes = ThemeRegistry::builtin();
         let ctx = CompletionContext {
             channels: &[],
             dm_users: &dm_users,
             categories: &[],
             workspaces: &[],
-            themes: &themes,
+            themes: &[],
         };
         let sub = complete_slash("/meet w", &ctx);
         assert!(sub.iter().any(|c| c.insert == "/meet web"));

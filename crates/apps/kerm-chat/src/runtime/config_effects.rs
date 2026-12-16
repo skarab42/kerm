@@ -1,6 +1,7 @@
 //! Config persistence, UI preference updates, and blocking theme/keymap file tasks.
 
 use kerm_chat_api::Subdomain;
+use kerm_chat_core::config::NotificationConfig;
 use kerm_tui::{
     KeymapFile, KeymapPreset, TerminalSession, Theme, ThemeFileOutcome, ThemeRegistry,
     UiConfigStore, UiPreferences, create_and_open_theme_file, ensure_keymap_file,
@@ -9,13 +10,13 @@ use kerm_tui::{
 use tracing::warn;
 
 use super::{RuntimeContext, send_action};
-use crate::{
-    action::{Action, WorkspaceAction},
-    config::NotificationConfig,
-};
+use crate::action::{Action, WorkspaceAction};
 
 pub(super) fn handle_save_command_history(ctx: &RuntimeContext, commands: &[String]) {
-    if let Err(err) = ctx.store.save_command_history(commands) {
+    if let Err(err) = ctx
+        .store
+        .save_command_history(commands, crate::command::is_persistable_command)
+    {
         warn!("failed to persist command history: {err}");
     }
 }

@@ -245,7 +245,7 @@ fn minimal_workspace_snapshot() -> Result<WorkspaceSnapshot, serde_json::Error> 
         category_order: Vec::new(),
         users: Vec::new(),
         statuses: HashMap::new(),
-        unread_threads_totals: crate::loader::UnreadThreadsTotals::default(),
+        unread_threads_totals: kerm_chat_core::loader::UnreadThreadsTotals::default(),
         drafts: Vec::new(),
         flagged_post_ids: HashSet::new(),
         custom_emojis: Vec::new(),

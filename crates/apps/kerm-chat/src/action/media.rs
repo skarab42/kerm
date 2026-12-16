@@ -1,15 +1,17 @@
 //! Message media actions: preview (`v`), open attachment/link (`o`), and save (`s`).
 
 use crossterm::event::KeyEvent;
+use kerm_chat_core::{
+    attachments::{
+        extract_embed_thumbnail, extract_post_url, first_post_file, is_image_file, is_text_file,
+    },
+    params::DownloadAttachmentParams,
+};
 use kerm_tui::{CommonNavAction, DispatchOutcome};
 use rust_i18n::t;
 
-use super::{DownloadAttachmentParams, Effect, MediaEffect};
+use super::{Effect, MediaEffect};
 use crate::{
-    attachments::{
-        extract_embed_thumbnail, extract_post_url, first_post_file, format_byte_size,
-        is_image_file, is_text_file,
-    },
     keymap::ChatMessagesAction,
     state::{AppState, MediaPreviewContent, MediaPreviewState, Overlay, PreviewSource},
 };
@@ -29,6 +31,7 @@ pub(super) fn preview_selected_media(state: &mut AppState, in_thread: bool) -> V
         return open_file_preview(state, subdomain, file);
     }
     if let Some((title, img_url, page_url)) = extract_embed_thumbnail(&post) {
+        let title = title.unwrap_or_else(|| t!("media.embed_fallback_title").into_owned());
         return open_embed_preview(state, subdomain, title, img_url, page_url);
     }
     state.set_info(t!("media.preview_none").into_owned());
@@ -48,7 +51,7 @@ fn open_file_preview(
     let preview = MediaPreviewState {
         request_id,
         title: file.name.clone(),
-        subtitle: file.size.map_or_default(format_byte_size),
+        subtitle: file.size.map_or_default(crate::i18n::format_byte_size),
         content: MediaPreviewContent::Loading,
         open_file: Some((file.id.clone(), file.name.clone())),
         open_url: None,

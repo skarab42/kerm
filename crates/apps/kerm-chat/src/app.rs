@@ -2,13 +2,15 @@
 
 use clap::Parser;
 use color_eyre::Result;
+use kerm_chat_core::config::{ConfigStore, UserConfig};
 use kerm_tui::{ThemeRegistry, UiConfigStore, cli::save_if_overridden};
 use tracing::info;
 
 use crate::{
     cli::Cli,
-    config::{ConfigStore, format_logout_message},
-    format, i18n, runtime,
+    format,
+    i18n::{self, format_logout_message},
+    runtime,
 };
 
 /// Parses CLI arguments and launches the interactive `kerm-chat` TUI.
@@ -66,7 +68,7 @@ pub fn run_cli() -> Result<()> {
     ))
 }
 
-fn load_effective_config(store: &ConfigStore, args: &Cli) -> crate::config::UserConfig {
+fn load_effective_config(store: &ConfigStore, args: &Cli) -> UserConfig {
     let mut user_config = store.load_config();
     let ui_changed = user_config.ui.apply_cli_overrides(&args.common);
     if let Some(ui) = save_if_overridden(ui_changed, || {

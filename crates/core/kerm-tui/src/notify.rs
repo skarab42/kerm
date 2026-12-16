@@ -250,21 +250,7 @@ pub fn send_desktop_notification(caps: NotifyCapabilities, title: &str, body: &s
 fn spawn_native_notification(title: &str, body: &str) {
     let clean_title = sanitize_osc_field(title, MAX_NOTIFY_TITLE_WIDTH, false);
     let clean_body = sanitize_osc_field(body, MAX_NOTIFY_BODY_WIDTH, false);
-    let spawn = std::thread::Builder::new()
-        .name("kerm-notify".to_owned())
-        .spawn(move || {
-            let mut notification = notify_rust::Notification::new();
-            notification
-                .appname("kerm")
-                .summary(&clean_title)
-                .body(&clean_body);
-            if let Err(err) = notification.show() {
-                tracing::debug!(error = %err, "native OS notification failed");
-            }
-        });
-    if let Err(err) = spawn {
-        tracing::warn!(error = %err, "failed to spawn native notification thread");
-    }
+    kerm_app::notify::send_native_os_notification(clean_title, clean_body);
 }
 
 /// Dispatches a desktop/terminal notification and/or terminal bell based on `desktop` and `bell`.

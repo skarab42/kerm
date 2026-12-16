@@ -195,7 +195,8 @@ fn backtab_cycles_focus_in_reverse_and_esc_clears_composer() {
 
 #[test]
 fn onboarding_and_connect_effect_redact_debug_tokens() -> Result<(), kerm_chat_api::ApiError> {
-    let mut onboarding = crate::state::OnboardingState::new("/tmp/.env".to_owned(), None);
+    let mut onboarding =
+        kerm_chat_core::onboarding::OnboardingState::new("/tmp/.env".to_owned(), None);
     onboarding.token_input = "super_secret_ik_token".to_owned();
     let onboarding_dbg = format!("{onboarding:?}");
     assert!(!onboarding_dbg.contains("super_secret_ik_token"));
@@ -215,9 +216,10 @@ fn onboarding_and_connect_effect_redact_debug_tokens() -> Result<(), kerm_chat_a
 #[test]
 fn onboarding_tab_switches_focus_and_arrows_cycle_storage_preserving_strict_keyring()
 -> Result<(), kerm_chat_api::ApiError> {
+    use kerm_chat_core::onboarding::{
+        OnboardingFocus as Focus, OnboardingSaveMode as Mode, OnboardingState,
+    };
     use kerm_core::AuthBackend;
-
-    use crate::state::{OnboardingFocus as Focus, OnboardingSaveMode as Mode, OnboardingState};
 
     let mut state = AppState::onboarding(ThemePreset::Charm, "/tmp/.env".to_owned(), None);
     state.screen = Screen::Onboarding(Box::new(OnboardingState::with_backend(
@@ -334,14 +336,14 @@ fn sidebar_selection_survives_dm_reordering_on_channels_refreshed()
         &mut state,
         Action::Workspace(WorkspaceAction::ChannelsRefreshed {
             generation: gen_id,
-            snapshot: Box::new(crate::loader::ChannelsRefreshSnapshot {
+            snapshot: Box::new(kerm_chat_core::loader::ChannelsRefreshSnapshot {
                 channels: vec![ch1_bumped, ch2],
                 members: Vec::new(),
                 categories: Vec::new(),
                 category_order: Vec::new(),
                 users: Vec::new(),
                 statuses: std::collections::HashMap::new(),
-                unread_threads_totals: crate::loader::UnreadThreadsTotals::default(),
+                unread_threads_totals: kerm_chat_core::loader::UnreadThreadsTotals::default(),
             }),
         }),
     );
@@ -812,7 +814,7 @@ fn beta_workspace_snapshot(
         members: Vec::new(),
         categories: Vec::new(),
         category_order: Vec::new(),
-        unread_threads_totals: crate::loader::UnreadThreadsTotals::default(),
+        unread_threads_totals: kerm_chat_core::loader::UnreadThreadsTotals::default(),
         drafts: Vec::new(),
         flagged_post_ids: std::collections::HashSet::new(),
         custom_emojis: Vec::new(),
@@ -1351,14 +1353,14 @@ fn workspace_generation_fences_stale_refreshes_and_zero_channel_workspace_resets
         &mut state,
         Action::Workspace(WorkspaceAction::ChannelsRefreshed {
             generation: old_gen,
-            snapshot: Box::new(crate::loader::ChannelsRefreshSnapshot {
+            snapshot: Box::new(kerm_chat_core::loader::ChannelsRefreshSnapshot {
                 channels: vec![stale_ch],
                 members: Vec::new(),
                 categories: Vec::new(),
                 category_order: Vec::new(),
                 users: Vec::new(),
                 statuses: std::collections::HashMap::new(),
-                unread_threads_totals: crate::loader::UnreadThreadsTotals::default(),
+                unread_threads_totals: kerm_chat_core::loader::UnreadThreadsTotals::default(),
             }),
         }),
     );
@@ -1410,7 +1412,7 @@ fn empty_workspace_snapshot(
         category_order: Vec::new(),
         users: Vec::new(),
         statuses: std::collections::HashMap::new(),
-        unread_threads_totals: crate::loader::UnreadThreadsTotals::default(),
+        unread_threads_totals: kerm_chat_core::loader::UnreadThreadsTotals::default(),
         drafts: Vec::new(),
         flagged_post_ids: std::collections::HashSet::new(),
         custom_emojis: Vec::new(),
@@ -2210,7 +2212,7 @@ fn attach_clipboard_and_ctrl_v_queue_and_clear_png() -> Result<(), Box<dyn std::
         ))]
     );
 
-    let png = crate::attachments::PendingAttachment::from_bytes(
+    let png = kerm_chat_core::attachments::PendingAttachment::from_bytes(
         "clipboard-test.png".to_owned(),
         b"\x89PNG\r\n\x1a\n1234".to_vec(),
     );
@@ -2284,7 +2286,7 @@ fn open_and_save_keys_on_selected_post_emit_download_and_open_url_effects()
 }
 
 fn sample_animated_preview_image() -> crate::state::MediaPreviewContent {
-    let f1 = crate::attachments::DecodedImageFrame {
+    let f1 = kerm_chat_core::attachments::DecodedImageFrame {
         frame: kerm_tui::RgbaFrame {
             width: 2,
             height: 2,
@@ -2355,6 +2357,47 @@ fn media_preview_key_loads_animates_gif_on_frame_advance_and_closes_on_esc()
         Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
     );
     assert_eq!(state.overlay, Overlay::None);
+    Ok(())
+}
+
+#[test]
+fn embed_preview_uses_localized_fallback_title_in_french() -> Result<(), Box<dyn std::error::Error>>
+{
+    let _locale = crate::i18n::TestLocaleGuard::set("fr");
+    let (mut state, ..) = seeded_chat_state()?;
+    let ch_id = state.active_channel_id.ok_or("active channel")?;
+    let post: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(702), "channel_id": ch_id, "user_id": Uuid::from_u128(10),
+        "message": "https://example.com", "create_at": 100_u64,
+        "metadata": {
+            "embeds": [{
+                "type": "opengraph",
+                "url": "https://example.com",
+                "data": { "images": [{ "url": "https://example.com/thumb.png" }] }
+            }]
+        }
+    }))?;
+    state.load_status = crate::state::LoadStatus::Ready;
+    state.stream.posts = vec![post.clone()];
+    state.focus = FocusPane::Messages;
+    state.stream.selected_post_id = Some(post.id);
+
+    let fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE)),
+    );
+    assert!(matches!(
+        fx.as_slice(),
+        [Effect::Media(MediaEffect::LoadPreview {
+            source: crate::state::PreviewSource::ExternalImage { url },
+            ..
+        })] if url == "https://example.com/thumb.png"
+    ));
+    assert!(matches!(
+        &state.overlay,
+        Overlay::MediaPreview(preview)
+            if preview.title == "Aperçu" && preview.subtitle == "https://example.com"
+    ));
     Ok(())
 }
 
@@ -3011,7 +3054,7 @@ fn single_line_inputs_handle_alt_del_and_reject_alt_or_control_chars()
         AppState::onboarding(ThemePreset::Charm, "/tmp/.env".to_owned(), None);
     if let Screen::Onboarding(ob) = &mut onboarding_state.screen {
         ob.token_input = "alpha beta gamma".to_owned();
-        ob.feedback = Some(crate::state::OnboardingFeedback::Error(
+        ob.feedback = Some(kerm_chat_core::onboarding::OnboardingFeedback::Error(
             "invalid".to_owned(),
         ));
     }
@@ -3178,8 +3221,8 @@ fn reset_active_channel_state_clears_all_channel_scoped_fields()
     });
     state
         .pending_attachments
-        .push(crate::attachments::PendingAttachment {
-            source: crate::attachments::AttachmentSource::Bytes(vec![1, 2, 3]),
+        .push(kerm_chat_core::attachments::PendingAttachment {
+            source: kerm_chat_core::attachments::AttachmentSource::Bytes(vec![1, 2, 3]),
             filename: "clip.png".to_owned(),
             size: 3,
         });
@@ -3477,8 +3520,8 @@ fn switching_channel_while_editing_post_clears_composer() -> Result<(), Box<dyn 
     Ok(())
 }
 
-fn sample_clipboard_png() -> crate::attachments::PendingAttachment {
-    crate::attachments::PendingAttachment::from_bytes(
+fn sample_clipboard_png() -> kerm_chat_core::attachments::PendingAttachment {
+    kerm_chat_core::attachments::PendingAttachment::from_bytes(
         "shot.png".to_owned(),
         b"\x89PNG\r\n\x1a\n1234".to_vec(),
     )
@@ -4484,13 +4527,12 @@ fn mouse_command_toggles_sets_autocompletes_and_rejects_invalid_args()
         Some(BannerKind::Error)
     );
 
-    let themes = kerm_tui::ThemeRegistry::builtin();
     let ctx = crate::command::CompletionContext {
         channels: &[],
         dm_users: &[],
         categories: &[],
         workspaces: &[],
-        themes: &themes,
+        themes: &[],
     };
     let completions = crate::command::complete_slash("/mouse ", &ctx);
     let labels: Vec<&str> = completions.iter().map(|c| c.label.as_str()).collect();
@@ -4540,6 +4582,7 @@ fn test_member(
 #[test]
 fn custom_categories_respect_order_channel_ids_and_persist_collapse_with_auto_expand()
 -> Result<(), Box<dyn std::error::Error>> {
+    use crate::state::{SidebarRow, SidebarSectionTitle};
     let (mut state, ..) = seeded_chat_state()?;
     let ch_z = test_channel_with_totals(101, "Zeta", "zeta", 0)?;
     let ch_a = test_channel_with_totals(102, "Alpha", "alpha", 0)?;
@@ -4552,23 +4595,25 @@ fn custom_categories_respect_order_channel_ids_and_persist_collapse_with_auto_ex
     state.category_order = vec!["cat-team".to_owned()];
     state.rebuild_sidebar();
 
-    let headers: Vec<(&str, &str)> = state
+    let headers: Vec<(&str, &SidebarSectionTitle)> = state
         .sidebar_rows
         .iter()
         .filter_map(|r| match r {
-            crate::state::SidebarRow::Header(h) => Some((h.id.as_str(), h.title.as_str())),
+            SidebarRow::Header(h) => Some((h.id.as_str(), &h.title)),
             _ => None,
         })
         .collect();
-    assert_eq!(
-        headers,
-        vec![("cat:cat-team", "TEAM CORE"), ("channels", "CHANNELS")]
-    );
+    let team_title = SidebarSectionTitle::Custom("TEAM CORE".to_owned());
+    let expected = [
+        ("cat:cat-team", &team_title),
+        ("channels", &SidebarSectionTitle::Channels),
+    ];
+    assert_eq!(headers, expected);
     let visible_ids: Vec<Uuid> = state
         .sidebar_rows
         .iter()
         .filter_map(|r| match r {
-            crate::state::SidebarRow::Channel(e) => Some(e.channel.id),
+            SidebarRow::Channel(e) => Some(e.channel.id),
             _ => None,
         })
         .collect();
@@ -5668,12 +5713,12 @@ fn opening_unread_channel_captures_divider_and_survives_channels_refresh()
             "msg_count": 10,
             "msg_count_root": 10,
         }))?;
-    let snapshot = crate::loader::ChannelsRefreshSnapshot {
+    let snapshot = kerm_chat_core::loader::ChannelsRefreshSnapshot {
         channels: state.channels.clone(),
         members: vec![refreshed_member],
         categories: state.categories.clone(),
         category_order: state.category_order.clone(),
-        unread_threads_totals: crate::loader::UnreadThreadsTotals::default(),
+        unread_threads_totals: kerm_chat_core::loader::UnreadThreadsTotals::default(),
         users: Vec::new(),
         statuses: std::collections::HashMap::new(),
     };
@@ -6670,7 +6715,7 @@ fn clone_workspace_snapshot(state: &AppState) -> Result<super::WorkspaceSnapshot
         category_order: Vec::new(),
         users: Vec::new(),
         statuses: std::collections::HashMap::new(),
-        unread_threads_totals: crate::loader::UnreadThreadsTotals::default(),
+        unread_threads_totals: kerm_chat_core::loader::UnreadThreadsTotals::default(),
         drafts: Vec::new(),
         flagged_post_ids: std::collections::HashSet::new(),
         custom_emojis: Vec::new(),
@@ -6695,7 +6740,7 @@ fn dispatch_reply_sent(
 fn submit_plain_thread_reply(
     state: &mut AppState,
     text: &str,
-) -> Result<super::ThreadReplyParams, &'static str> {
+) -> Result<kerm_chat_core::params::ThreadReplyParams, &'static str> {
     state.replace_thread_composer_text(text);
     reduce(
         state,
@@ -6726,7 +6771,7 @@ fn roundtrip_workspace_and_reopen_thread(
     Ok(open_thread_and_capture_req(state, root.id)?)
 }
 
-fn reply_origin_from_params(params: &super::ThreadReplyParams) -> ReplyOrigin {
+fn reply_origin_from_params(params: &kerm_chat_core::params::ThreadReplyParams) -> ReplyOrigin {
     ReplyOrigin {
         generation: params.generation,
         subdomain: params.subdomain.clone(),
@@ -6832,10 +6877,10 @@ fn late_reply_from_prior_generation_preserves_new_in_flight_submission()
     let _req2 = roundtrip_workspace_and_reopen_thread(&mut state, acme_snapshot, gen_id, &root)?;
 
     // Submit reply 2 in G3 with composer text and a pending attachment.
-    let attachment = crate::attachments::PendingAttachment {
+    let attachment = kerm_chat_core::attachments::PendingAttachment {
         filename: "note.txt".to_owned(),
         size: 5,
-        source: crate::attachments::AttachmentSource::Bytes(b"hello".to_vec()),
+        source: kerm_chat_core::attachments::AttachmentSource::Bytes(b"hello".to_vec()),
     };
     state
         .thread

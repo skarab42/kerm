@@ -6,10 +6,10 @@
 mod custom;
 mod file;
 mod parser;
-mod preset;
 #[cfg(test)]
 mod tests;
 
+pub use kerm_app::presets::ThemePreset;
 use ratatui::style::{Color, Modifier, Style};
 
 pub use self::{
@@ -19,7 +19,6 @@ pub use self::{
         create_theme_file, normalize_custom_theme_name, open_existing_theme_file,
         parse_theme_command_arg, resolve_existing_theme_file, resolve_theme_edit_target,
     },
-    preset::ThemePreset,
 };
 
 /// Semantic color tokens used across all `kerm` TUI widgets.

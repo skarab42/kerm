@@ -1,0 +1,30 @@
+[package]
+name = "kerm-chat-core"
+description = "Headless, UI-agnostic and locale-agnostic domain models, loaders, config, and media helpers for kerm-chat"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+directories.workspace = true
+gif.workspace = true
+jiff.workspace = true
+kerm-app.workspace = true
+kerm-chat-api.workspace = true
+kerm-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+zune-jpeg.workspace = true
+zune-png.workspace = true
+
+[dev-dependencies]
+toml.workspace = true

@@ -2,17 +2,11 @@
 //!
 //! Strictly locale-agnostic: each binary crate owns its own `locales/{en,fr}.toml` translations.
 
-pub mod cli;
 pub mod clipboard;
 pub mod completion;
 pub mod components;
-pub mod emoji;
-pub mod fuzzy;
 pub mod graphics;
-pub mod history;
-pub mod i18n;
 pub mod keymap;
-pub mod logging;
 pub mod notify;
 pub mod terminal;
 pub mod text;
@@ -103,11 +97,11 @@ pub use history::InputHistory;
 pub use i18n::{
     FALLBACK_LOCALE, SUPPORTED_LOCALES, detect_locale, extract_toml_keys, normalize_locale,
 };
+pub use kerm_app::{cli, emoji, fuzzy, history, i18n, logging, os, presets};
 pub use keymap::{
     CommonComposerAction, CommonGlobalAction, CommonKeymap, CommonModalAction, CommonNavAction,
     DispatchOutcome, KeySpec, Keymap, KeymapFile, KeymapPreset, ensure_keymap_file,
-    format_key_input, format_key_inputs, format_key_seq, open_file_in_os, open_target_in_os,
-    parse_key_seq,
+    format_key_input, format_key_inputs, format_key_seq, parse_key_seq,
 };
 pub use notify::{
     BEL, NotifyCapabilities, NotifyTerminalHint, NotifyTransport, apply_window_title,
@@ -115,6 +109,7 @@ pub use notify::{
     reset_window_title, reset_window_title_if_modified, ring_bell, send_desktop_notification,
     set_window_title, wrap_tmux_passthrough,
 };
+pub use os::{open_file_in_os, open_target_in_os};
 pub use terminal::{
     BorderCell, FrameFixes, MAX_COALESCE_POLLS, MAX_WHEEL_STEPS_PER_FRAME, RectRowClear,
     SplitRowReanchor, TerminalEvent, TerminalSession, UI_TICK_INTERVAL,

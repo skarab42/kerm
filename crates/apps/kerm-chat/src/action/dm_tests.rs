@@ -6,13 +6,11 @@ use kerm_chat_api::models::{
     server::Server,
     user::{CurrentUser, User},
 };
+use kerm_chat_core::params::{CreateDirectChannelParams, SearchUsersParams};
 use kerm_tui::ThemePreset;
 use uuid::Uuid;
 
-use super::{
-    Action, CreateDirectChannelParams, DmAction, DraftClearPolicy, Effect, PostEffect, QueryEffect,
-    SearchUsersParams, reduce,
-};
+use super::{Action, DmAction, DraftClearPolicy, Effect, PostEffect, QueryEffect, reduce};
 use crate::state::{AppState, BannerKind, DmPickerState, FocusPane, Overlay, QuickSwitcherState};
 
 fn key(code: KeyCode) -> Action {

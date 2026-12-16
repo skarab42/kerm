@@ -6,46 +6,13 @@ use std::{
 };
 
 use kerm_chat_api::models::draft::Draft;
+pub(crate) use kerm_chat_core::domain::{DraftEntry, DraftKey};
 use uuid::Uuid;
 
-use super::{AppState, SidebarHeader, SidebarRow};
+use super::{AppState, SidebarHeader, SidebarRow, SidebarSectionTitle};
 
 /// Stable sidebar section identifier for Drafts.
 pub(super) const SECTION_DRAFTS: &str = "drafts";
-
-/// Composite key matching kChat's draft primary key `(channel_id, root_id)`.
-pub(crate) type DraftKey = (Uuid, Option<Uuid>);
-
-/// Local representation of an active channel or thread composer draft.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct DraftEntry {
-    pub(crate) channel_id: Uuid,
-    pub(crate) root_id: Option<Uuid>,
-    pub(crate) message: String,
-    pub(crate) update_at: u64,
-    /// `true` when this entry was restored after a failed server `DELETE` and is awaiting retry.
-    pub(crate) delete_failed: bool,
-}
-
-impl DraftEntry {
-    /// Builds a [`DraftEntry`] from a server [`Draft`] payload.
-    #[must_use]
-    pub(crate) fn from_api(draft: Draft) -> Self {
-        Self {
-            channel_id: draft.channel_id,
-            root_id: draft.root_id,
-            message: draft.message,
-            update_at: draft.update_at.max(draft.create_at),
-            delete_failed: false,
-        }
-    }
-
-    /// Returns the composite `(channel_id, root_id)` key for this draft.
-    #[must_use]
-    pub(crate) const fn key(&self) -> DraftKey {
-        (self.channel_id, self.root_id)
-    }
-}
 
 impl AppState {
     /// Replaces all workspace drafts with active entries from `drafts`.
@@ -256,7 +223,7 @@ pub(super) fn resolve_draft_row(
 pub(super) fn push_drafts_section(
     rows: &mut Vec<SidebarRow>,
     id: &str,
-    title: &str,
+    title: SidebarSectionTitle,
     drafts: &HashMap<DraftKey, DraftEntry>,
     collapsed: bool,
 ) {
@@ -268,7 +235,7 @@ pub(super) fn push_drafts_section(
     }
     rows.push(SidebarRow::Header(SidebarHeader {
         id: id.to_owned(),
-        title: title.to_owned(),
+        title,
         collapsed,
         item_count: drafts.len(),
         unread_mentions: 0,

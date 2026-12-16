@@ -1,6 +1,10 @@
 //! Pusher real-time session lifecycle, workspace switching, and auth connect effects.
 
 use kerm_chat_api::{BearerToken, ChatClient, Subdomain};
+use kerm_chat_core::{
+    config::{ConfigStore, UserConfig},
+    loader::{LoadError, LoadErrorReason, WorkspaceTarget, load_workspace},
+};
 use kerm_chat_rt::{PusherConfig, RealtimeCommand, WorkspaceSubscription, run_session};
 use kerm_core::AuthBackend;
 use rust_i18n::t;
@@ -13,8 +17,7 @@ use super::{
 };
 use crate::{
     action::{Action, WorkspaceAction, WorkspaceSnapshot, WorkspaceSwitchOutcome},
-    config::{ConfigStore, UserConfig, format_logout_message},
-    loader::{LoadError, WorkspaceTarget, load_workspace},
+    i18n::{format_load_error, format_logout_message},
 };
 
 pub(super) fn handle_connect_effect(
@@ -67,7 +70,7 @@ pub(super) fn handle_connect_effect(
                     snapshot: Box::new(snapshot),
                 })
             }
-            Err(err) => auth_failed_action(generation, err.message, env_display),
+            Err(err) => auth_failed_action(generation, format_load_error(&err), env_display),
         };
         send_action(&tx, action).await;
     });
@@ -164,9 +167,7 @@ pub(super) fn handle_switch_workspace(ctx: &RuntimeContext, subdomain: Subdomain
             )
             .await
             .map(Box::new),
-            None => Err(LoadError::unauthorized(
-                t!("error.invalid_token").into_owned(),
-            )),
+            None => Err(LoadError::unauthorized(LoadErrorReason::TokenInvalid(None))),
         };
         send_action(
             &tx,
@@ -258,9 +259,9 @@ pub(super) fn spawn_workspace_load(
                 snapshot: Box::new(snapshot),
             }),
             Err(err) if err.is_auth_or_scope_failure() => {
-                auth_failed_action(generation, err.message, env_path_display)
+                auth_failed_action(generation, format_load_error(&err), env_path_display)
             }
-            Err(err) => load_error_to_action(err, &env_path_display, generation, None, None),
+            Err(err) => load_error_to_action(&err, &env_path_display, generation, None, None),
         };
         send_action(&tx, action).await;
     });
@@ -269,10 +270,10 @@ pub(super) fn spawn_workspace_load(
 #[cfg(test)]
 mod tests {
     use kerm_chat_api::BearerToken;
-    use kerm_core::AuthBackend;
+    use kerm_chat_core::config::{ConfigStore, UserConfig};
+    use kerm_core::{AuthBackend, KermPaths};
 
     use super::persist_connected_config;
-    use crate::config::{ConfigStore, UserConfig};
 
     #[test]
     fn persist_connected_config_only_updates_auth_backend_after_token_save_succeeds()
@@ -286,7 +287,7 @@ mod tests {
         }
         std::fs::create_dir_all(&dir)?;
 
-        let store = ConfigStore::in_test_directory_with_secrets(dir.clone());
+        let store = ConfigStore::from_paths(KermPaths::from_dir(dir.clone(), true));
         store.save_auth_backend(AuthBackend::Auto)?;
         let token = BearerToken::parse("test-token-value")?;
         let cfg = UserConfig::default();

@@ -1,6 +1,7 @@
 //! Mattermost/Slack-style webhook attachment card rendering (`Post.props["attachments"]`).
 
 use kerm_chat_api::models::post::{AttachmentField, MessageAttachment};
+use kerm_chat_core::attachments::attachment_image_url;
 use kerm_tui::{Theme, format_inline_text, wrap_styled_spans};
 use ratatui::{
     style::{Color, Modifier, Style},
@@ -8,7 +9,7 @@ use ratatui::{
 };
 
 use super::message_item::{Gutter, append_prefixed_markdown};
-use crate::{attachments::attachment_image_url, format::sanitize_terminal_text, state::AppState};
+use crate::{format::sanitize_terminal_text, state::AppState};
 
 /// Minimum card width required to render two `short: true` fields side-by-side.
 const SHORT_FIELD_PAIR_MIN_WIDTH: usize = 32;

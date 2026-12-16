@@ -59,12 +59,12 @@ pub(in crate::action) fn handle_workspace_switch(
         Err(err) if err.is_auth_or_scope_failure() => handle_auth_failed(
             state,
             state.workspace_generation,
-            err.message,
+            crate::i18n::format_load_error(&err),
             env_path_display,
         ),
         Err(err) => {
             state.workspace_switch_request_id = request_id.wrapping_add(1);
-            state.set_error(err.message);
+            state.set_error(crate::i18n::format_load_error(&err));
             Vec::new()
         }
     }

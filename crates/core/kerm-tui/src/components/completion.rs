@@ -11,7 +11,7 @@ use ratatui_textarea::TextArea;
 
 use crate::{
     CompletionVisibility, ComposerStyle, SlashCompletion, Theme,
-    completion::inline::{char_col_to_byte, detect_inline_token, replace_inline_token},
+    completion::{char_col_to_byte, detect_inline_token, replace_inline_token},
     ghost_suffix, sanitize_terminal_text, truncate_to_width,
 };
 

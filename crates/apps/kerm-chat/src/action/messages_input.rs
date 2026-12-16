@@ -2,12 +2,13 @@
 
 use crossterm::event::KeyEvent;
 use kerm_chat_api::PostPageCursor;
+use kerm_chat_core::params::{NewerPostsParams, OlderPostsParams, PostLoadParams};
 use kerm_tui::DispatchOutcome;
 use tracing::info;
 use uuid::Uuid;
 
 use super::{
-    Effect, MediaEffect, NewerPostsParams, OlderPostsParams, PostLoadParams, QueryEffect,
+    Effect, MediaEffect, QueryEffect,
     composer_input::enter_edit_mode,
     jump::jump_to_selected_permalink,
     media::{open_selected_media, preview_selected_media, save_selected_media},

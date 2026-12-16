@@ -2,6 +2,7 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use kerm_chat_api::models::thread::{ThreadSummary, UserThreadsResponse};
+use kerm_chat_core::loader::UnreadThreadsTotals;
 use kerm_chat_rt::{EventScope, RealtimeEvent};
 use kerm_tui::{KeymapPreset, ThemePreset};
 use ratatui::layout::Rect;
@@ -11,10 +12,7 @@ use super::{
     Action, Effect, PostEffect, QueryEffect, SessionEffect, ThreadAction, WorkspaceAction,
     WorkspaceSnapshot, reduce,
 };
-use crate::{
-    loader::UnreadThreadsTotals,
-    state::{AppState, FocusPane, MainView, SidebarRow, THREADS_PAGE_SIZE, ThreadsFilter},
-};
+use crate::state::{AppState, FocusPane, MainView, SidebarRow, THREADS_PAGE_SIZE, ThreadsFilter};
 
 struct Seeded {
     state: AppState,

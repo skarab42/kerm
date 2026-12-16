@@ -2,13 +2,12 @@
 
 use std::collections::{HashMap, HashSet};
 
-use kerm_chat_api::models::channel::{
-    ChannelCategory, ChannelMember, ChannelType, ChannelUnreadSummary,
-};
-use rust_i18n::t;
+use kerm_chat_api::models::channel::{ChannelCategory, ChannelMember, ChannelType};
 use uuid::Uuid;
 
-use super::{AppState, ChannelEntry, MutedVisibility, SidebarHeader, SidebarRow};
+use super::{
+    AppState, ChannelEntry, MutedVisibility, SidebarHeader, SidebarRow, SidebarSectionTitle,
+};
 use crate::format::sanitize_terminal_text;
 
 /// Stable section identifier for Favorites.
@@ -23,7 +22,7 @@ pub(super) const SECTION_MUTED: &str = "muted";
 /// Ordered channel group ready to be emitted into sidebar rows.
 pub(super) struct ChannelSection {
     pub(super) id: String,
-    pub(super) title: String,
+    pub(super) title: SidebarSectionTitle,
     pub(super) items: Vec<ChannelEntry>,
 }
 
@@ -47,25 +46,21 @@ pub(super) fn custom_category_title(display_name: &str, fallback_id: &str) -> St
     }
 }
 
-/// Maps a [`ChannelCategory`] to its `(section_id, display_title)` pair when supported.
+/// Maps a [`ChannelCategory`] to its `(section_id, section_title)` pair when supported.
 #[must_use]
-pub(super) fn category_section_meta(cat: &ChannelCategory) -> Option<(String, String)> {
+pub(super) fn category_section_meta(
+    cat: &ChannelCategory,
+) -> Option<(String, SidebarSectionTitle)> {
     match cat.kind.as_str() {
-        "favorites" => Some((
-            SECTION_FAVORITES.to_owned(),
-            t!("sidebar.favorites").into_owned(),
-        )),
+        "favorites" => Some((SECTION_FAVORITES.to_owned(), SidebarSectionTitle::Favorites)),
         "custom" => Some((
             custom_section_id(&cat.id),
-            custom_category_title(&cat.display_name, &cat.id),
+            SidebarSectionTitle::Custom(custom_category_title(&cat.display_name, &cat.id)),
         )),
-        "channels" => Some((
-            SECTION_CHANNELS.to_owned(),
-            t!("sidebar.channels").into_owned(),
-        )),
+        "channels" => Some((SECTION_CHANNELS.to_owned(), SidebarSectionTitle::Channels)),
         "direct_messages" => Some((
             SECTION_DIRECT_MESSAGES.to_owned(),
-            t!("sidebar.direct_messages").into_owned(),
+            SidebarSectionTitle::DirectMessages,
         )),
         _ => None,
     }
@@ -75,7 +70,7 @@ pub(super) fn category_section_meta(cat: &ChannelCategory) -> Option<(String, St
 pub(super) fn merge_or_push_section(
     sections: &mut Vec<ChannelSection>,
     id: &str,
-    title: String,
+    title: SidebarSectionTitle,
     items: Vec<ChannelEntry>,
 ) {
     if let Some(existing) = sections.iter_mut().find(|section| section.id == id) {
@@ -102,12 +97,20 @@ pub(super) fn append_uncategorized_channels(
         }
     }
     if !extra_channels.is_empty() {
-        let title = t!("sidebar.channels").into_owned();
-        merge_or_push_section(sections, SECTION_CHANNELS, title, extra_channels);
+        merge_or_push_section(
+            sections,
+            SECTION_CHANNELS,
+            SidebarSectionTitle::Channels,
+            extra_channels,
+        );
     }
     if !extra_dms.is_empty() {
-        let title = t!("sidebar.direct_messages").into_owned();
-        merge_or_push_section(sections, SECTION_DIRECT_MESSAGES, title, extra_dms);
+        merge_or_push_section(
+            sections,
+            SECTION_DIRECT_MESSAGES,
+            SidebarSectionTitle::DirectMessages,
+            extra_dms,
+        );
     }
 }
 
@@ -254,29 +257,12 @@ impl AppState {
     }
 }
 
-/// Extracts the other user's UUID from a kChat DM channel slug (`<uuid_a>__<uuid_b>`).
-#[must_use]
-pub(crate) fn dm_peer_id(channel_name: &str, me_id: Option<Uuid>) -> Option<Uuid> {
-    let (left, right) = channel_name.split_once("__")?;
-    let a = Uuid::parse_str(left).ok()?;
-    let b = Uuid::parse_str(right).ok()?;
-    match me_id {
-        Some(me) if a == me => Some(b),
-        Some(me) if b == me => Some(a),
-        _ => Some(a),
-    }
-}
-
-/// Returns the effective CRT root/urgent unread mention count for a channel.
-#[must_use]
-pub(crate) fn effective_mention_count(unread: &ChannelUnreadSummary) -> u64 {
-    unread.mention_root_count.max(unread.urgent_mention_count)
-}
+pub(crate) use kerm_chat_core::{domain::effective_mention_count, model::dm_peer_id};
 
 pub(super) fn push_channel_section(
     rows: &mut Vec<SidebarRow>,
     id: &str,
-    title: &str,
+    title: SidebarSectionTitle,
     items: Vec<ChannelEntry>,
     collapsed: bool,
 ) {
@@ -296,7 +282,7 @@ pub(super) fn push_channel_section(
         .count();
     rows.push(SidebarRow::Header(SidebarHeader {
         id: id.to_owned(),
-        title: title.to_owned(),
+        title,
         collapsed,
         item_count: items.len(),
         unread_mentions,
@@ -313,7 +299,7 @@ pub(super) fn push_channel_section(
 
 #[cfg(test)]
 mod tests {
-    use kerm_chat_api::models::channel::Channel;
+    use kerm_chat_api::models::channel::{Channel, ChannelUnreadSummary};
 
     use super::*;
 
@@ -346,7 +332,13 @@ mod tests {
             muted: false,
         };
         let mut rows = Vec::new();
-        push_channel_section(&mut rows, SECTION_CHANNELS, "CHANNELS", vec![entry], true);
+        push_channel_section(
+            &mut rows,
+            SECTION_CHANNELS,
+            SidebarSectionTitle::Channels,
+            vec![entry],
+            true,
+        );
         assert_eq!(rows.len(), 1);
         assert!(matches!(
             &rows[0],
@@ -395,7 +387,8 @@ mod tests {
             },
         ];
         let mut rows = Vec::new();
-        push_channel_section(&mut rows, SECTION_MUTED, "MUTED", entries, true);
+        let muted_title = SidebarSectionTitle::Muted;
+        push_channel_section(&mut rows, SECTION_MUTED, muted_title, entries, true);
         assert!(matches!(
             &rows[0],
             SidebarRow::Header(header)
