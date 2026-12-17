@@ -48,7 +48,8 @@ pub(super) fn render_transient_overlays(
     render_banner_if_present(frame, stream_area, slot_area, overlay_bottom, state);
 }
 
-/// Renders the floating error/info toast banner above `slot_area` if `state.banner` is active.
+/// Renders the floating error/info toast banner above `slot_area` if `state.banner` is active,
+/// pruning any recorded OSC 8 hyperlink regions occluded by the toast.
 pub(super) fn render_banner_if_present(
     frame: &mut Frame<'_>,
     stream_area: Rect,
@@ -58,14 +59,31 @@ pub(super) fn render_banner_if_present(
 ) {
     if let Some(banner) = &state.banner {
         let dismiss = t!("error.dismiss_hint");
-        kerm_tui::render_banner_toast(
+        if let Some(toast_area) = kerm_tui::render_banner_toast(
             frame,
             (stream_area, slot_area, overlay_bottom),
             banner.kind,
             (&banner.text, &dismiss),
             &state.theme,
-        );
+        ) {
+            prune_occluded_hyperlinks(state, toast_area);
+        }
     }
+}
+
+fn prune_occluded_hyperlinks(state: &AppState, occluder: Rect) {
+    state
+        .hyperlink_regions
+        .borrow_mut()
+        .retain(|region| !region_overlaps_rect(region, occluder));
+}
+
+const fn region_overlaps_rect(region: &kerm_tui::HyperlinkRegion, rect: Rect) -> bool {
+    if region.row < rect.y || region.row >= rect.bottom() {
+        return false;
+    }
+    let region_end = region.col.saturating_add(region.width);
+    region.col < rect.right() && region_end > rect.x
 }
 
 /// Renders the editing mode indicator in the transient slot.

@@ -85,18 +85,30 @@ pub(crate) struct PostSpan {
     pub(crate) end_line: u16,
 }
 
-/// Cached rendered message stream lines keyed by `(posts_revision, width, selection, focus)`.
+/// Clickable hyperlink span on a single cached stream line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LineLink {
+    pub(crate) col_offset: u16,
+    pub(crate) width: u16,
+    pub(crate) id: u64,
+    pub(crate) url: String,
+}
+
+/// Cached rendered message stream lines keyed by `(posts_revision, width, selection, focus, osc8)`.
 #[derive(Debug, Default)]
 pub(crate) struct MessageRenderCache {
     pub(crate) revision: u64,
     pub(crate) width: u16,
     pub(crate) selected_post_id: Option<Uuid>,
     pub(crate) messages_focused: bool,
+    pub(crate) osc8_hyperlinks: bool,
     pub(crate) total_lines: u16,
     /// Cumulative wrapped-row offsets (`offsets[i]` = wrapped rows before logical line `i`).
     pub(crate) line_offsets: Vec<u32>,
     pub(crate) post_spans: Vec<PostSpan>,
     pub(crate) lines: Vec<Line<'static>>,
+    /// Per-logical-line clickable hyperlink runs parallel to `lines`.
+    pub(crate) line_links: Vec<Vec<LineLink>>,
 }
 
 /// Dismissible notification toast rendered above the composer.

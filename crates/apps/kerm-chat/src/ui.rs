@@ -11,6 +11,7 @@ mod help_modal;
 #[cfg(test)]
 mod inline_complete_tests;
 mod keymap_picker;
+mod linked_markdown;
 mod media_preview;
 mod message_attachments;
 mod message_item;
@@ -57,6 +58,7 @@ use crate::state::{AppState, LayoutRegions, MainView, Screen};
 /// Renders the entire `kerm-chat` TUI frame from [`AppState`].
 pub(crate) fn draw(frame: &mut Frame<'_>, state: &AppState) {
     state.layout.set(LayoutRegions::default());
+    state.hyperlink_regions.borrow_mut().clear();
     let area = frame.area();
     if area.width < MIN_TERMINAL_WIDTH || area.height < MIN_TERMINAL_HEIGHT {
         let title = t!("app.too_small_title").into_owned();

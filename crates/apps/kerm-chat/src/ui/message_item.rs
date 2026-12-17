@@ -2,18 +2,19 @@
 
 use kerm_chat_api::models::post::Post;
 use kerm_chat_core::attachments::parse_embed;
-use kerm_tui::{
-    format_inline_text, render_markdown, wrap_styled_spans, wrap_styled_spans_detailed,
-};
+use kerm_tui::{format_inline_text, wrap_styled_spans};
 use ratatui::{
     style::{Color, Modifier, Style},
     text::{Line, Span},
 };
 use rust_i18n::t;
 
-use super::message_attachments::{append_attachments, append_reactions};
+use super::{
+    linked_markdown::{LinkedMarkdownOpts, RenderedLines, append_linked_markdown},
+    message_attachments::{append_attachments, append_reactions},
+};
 use crate::{
-    format::{format_hhmm, prepare_chat_markdown, sanitize_terminal_text},
+    format::{format_hhmm, sanitize_terminal_text},
     state::AppState,
 };
 
@@ -48,7 +49,7 @@ impl Gutter {
 
 /// Appends the rendered lines for a single post (`post`) into `lines`.
 pub(super) fn append_post_lines(
-    lines: &mut Vec<Line<'static>>,
+    lines: &mut RenderedLines,
     post: &Post,
     opts: PostRenderOptions,
     state: &AppState,
@@ -98,7 +99,7 @@ pub(super) fn append_post_lines(
 }
 
 fn append_post_body(
-    lines: &mut Vec<Line<'static>>,
+    lines: &mut RenderedLines,
     post: &Post,
     gutter: Gutter,
     body_opts: (bool, usize),
@@ -122,14 +123,15 @@ fn append_post_body(
             Style::default().fg(state.theme.text_muted),
         )
     });
-    append_markdown_with_suffix(
+    append_linked_markdown(
         lines,
         &[gutter_span],
         &post.message,
-        MarkdownSuffixOpts {
+        LinkedMarkdownOpts {
             suffix: suffix.as_ref(),
             max_width: body_width,
             theme: &state.theme,
+            osc8_hyperlinks: state.osc8_hyperlinks,
         },
     );
 }
@@ -149,7 +151,7 @@ pub(super) fn post_has_renderable_extras(post: &Post) -> bool {
 }
 
 fn append_system_post(
-    lines: &mut Vec<Line<'static>>,
+    lines: &mut RenderedLines,
     post: &Post,
     time_str: &str,
     body_width: usize,
@@ -170,7 +172,7 @@ fn append_system_post(
 }
 
 fn append_post_footer(
-    lines: &mut Vec<Line<'static>>,
+    lines: &mut RenderedLines,
     post: &Post,
     gutter: Gutter,
     footer_opts: (bool, usize),
@@ -231,7 +233,7 @@ pub(super) fn build_bot_badge(theme: &kerm_tui::Theme) -> Span<'static> {
 }
 
 fn append_reply_badge(
-    lines: &mut Vec<Line<'static>>,
+    lines: &mut RenderedLines,
     post: &Post,
     bar_glyph: &'static str,
     bar_color: Color,
@@ -249,54 +251,26 @@ fn append_reply_badge(
     }
 }
 
-#[derive(Clone, Copy)]
-struct MarkdownSuffixOpts<'a> {
-    suffix: Option<&'a Span<'static>>,
-    max_width: usize,
-    theme: &'a kerm_tui::Theme,
-}
-
-/// Renders Markdown text (`raw`) with shortcodes, sanitization, emoji padding, and word wrapping,
-/// prefixing every output line with `prefix`.
+/// Renders Markdown text (`raw`) with shortcodes, sanitization, emoji padding, word wrapping,
+/// and OSC 8 link tracking, prefixing every output line with `prefix`.
 pub(super) fn append_prefixed_markdown(
-    out: &mut Vec<Line<'static>>,
+    out: &mut RenderedLines,
     prefix: &[Span<'static>],
     raw: &str,
     max_width: usize,
-    theme: &kerm_tui::Theme,
+    state: &AppState,
 ) {
-    append_markdown_with_suffix(
+    append_linked_markdown(
         out,
         prefix,
         raw,
-        MarkdownSuffixOpts {
+        LinkedMarkdownOpts {
             suffix: None,
             max_width,
-            theme,
+            theme: &state.theme,
+            osc8_hyperlinks: state.osc8_hyperlinks,
         },
     );
-}
-
-fn append_markdown_with_suffix(
-    out: &mut Vec<Line<'static>>,
-    prefix: &[Span<'static>],
-    raw: &str,
-    opts: MarkdownSuffixOpts<'_>,
-) {
-    let rendered = render_markdown(&prepare_chat_markdown(raw), opts.theme);
-    let last_idx = rendered.lines.len().saturating_sub(1);
-    let continuation_indent = " ".repeat(prefix.iter().map(Span::width).sum());
-    for (idx, line) in rendered.lines.into_iter().enumerate() {
-        let mut raw_spans = line.spans;
-        if idx == last_idx
-            && let Some(tag) = opts.suffix
-        {
-            raw_spans.push(tag.clone());
-        }
-        for wrapped in wrap_styled_spans_detailed(raw_spans, opts.max_width) {
-            out.push(wrapped.into_prefixed_line(prefix, &continuation_indent));
-        }
-    }
 }
 
 pub(super) struct ResolvedAuthor {

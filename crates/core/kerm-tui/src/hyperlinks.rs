@@ -17,6 +17,7 @@ use ratatui::{
 const OSC8_ENV_FLAGS: &[&str] = &[
     "WT_SESSION",
     "KITTY_WINDOW_ID",
+    "GHOSTTY_RESOURCES_DIR",
     "WEZTERM_EXECUTABLE",
     "KONSOLE_VERSION",
     "VTE_VERSION",
@@ -31,9 +32,16 @@ const OSC8_TERM_PROGRAMS: &[&str] = &[
     "hyper",
     "rio",
     "alacritty",
+    "warpterminal",
 ];
 
-const OSC8_TERM_PREFIXES: &[&str] = &["xterm-ghostty", "xterm-kitty", "wezterm", "alacritty"];
+const OSC8_TERM_PREFIXES: &[&str] = &[
+    "xterm-ghostty",
+    "xterm-kitty",
+    "wezterm",
+    "alacritty",
+    "foot",
+];
 
 const MODIFIER_ATTRS: &[(Modifier, Attribute)] = &[
     (Modifier::BOLD, Attribute::Bold),
@@ -248,6 +256,16 @@ mod tests {
         assert!(detect_osc8_support(env_map(&[("TERM_PROGRAM", "vscode")])));
         assert!(detect_osc8_support(env_map(&[("TERM", "xterm-ghostty")])));
         assert!(detect_osc8_support(env_map(&[("VTE_VERSION", "7600")])));
+        assert!(detect_osc8_support(env_map(&[(
+            "GHOSTTY_RESOURCES_DIR",
+            "/usr/share/ghostty"
+        )])));
+        assert!(detect_osc8_support(env_map(&[(
+            "TERM_PROGRAM",
+            "WarpTerminal"
+        )])));
+        assert!(detect_osc8_support(env_map(&[("TERM", "foot")])));
+        assert!(detect_osc8_support(env_map(&[("TERM", "foot-extra")])));
     }
 
     #[test]

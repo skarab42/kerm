@@ -1,16 +1,19 @@
 //! Compact quote-card rendering for internal kChat permalink embeds (`type == "permalink"`).
 
 use kerm_chat_api::models::post::{PermalinkEmbed, Post};
-use kerm_tui::{WrappedRow, render_markdown, truncate_to_width, wrap_styled_spans_detailed};
+use kerm_tui::truncate_to_width;
 use ratatui::{
     style::{Color, Modifier, Style},
     text::{Line, Span},
 };
 use rust_i18n::t;
 
-use super::message_item::{Gutter, build_bot_badge, resolve_author};
+use super::{
+    linked_markdown::{LinkedMarkdownOpts, RenderedLines, append_capped_linked_markdown},
+    message_item::{Gutter, build_bot_badge, resolve_author},
+};
 use crate::{
-    format::{format_date, format_hhmm, prepare_chat_markdown, sanitize_terminal_text},
+    format::{format_date, format_hhmm, sanitize_terminal_text},
     state::AppState,
 };
 
@@ -19,7 +22,7 @@ const MAX_BODY_LINES: usize = 3;
 
 /// Appends compact 1-level-deep quote cards for each [`PermalinkEmbed`] into `lines`.
 pub(super) fn append_permalink_embeds(
-    lines: &mut Vec<Line<'static>>,
+    lines: &mut RenderedLines,
     embeds: &[PermalinkEmbed],
     gutter: Gutter,
     body_width: usize,
@@ -43,7 +46,7 @@ pub(super) fn append_permalink_embeds(
 }
 
 fn append_single_permalink(
-    lines: &mut Vec<Line<'static>>,
+    lines: &mut RenderedLines,
     embed: &PermalinkEmbed,
     prefix: &[Span<'static>],
     card_width: usize,
@@ -84,7 +87,7 @@ fn build_permalink_header(
 }
 
 fn append_permalink_body(
-    lines: &mut Vec<Line<'static>>,
+    lines: &mut RenderedLines,
     post: &Post,
     prefix: &[Span<'static>],
     card_width: usize,
@@ -100,12 +103,12 @@ fn append_permalink_body(
     }
 
     if !post.message.trim().is_empty() {
-        append_capped_markdown(lines, prefix, &post.message, card_width, &state.theme);
+        append_capped_markdown(lines, prefix, &post.message, card_width, state);
         return;
     }
 
     if let Some(summary) = post.attachment_summary() {
-        append_capped_markdown(lines, prefix, &summary, card_width, &state.theme);
+        append_capped_markdown(lines, prefix, &summary, card_width, state);
         return;
     }
 
@@ -122,7 +125,7 @@ fn append_permalink_body(
 }
 
 fn append_muted_notice(
-    lines: &mut Vec<Line<'static>>,
+    lines: &mut RenderedLines,
     prefix: &[Span<'static>],
     text: &str,
     style: Style,
@@ -134,70 +137,24 @@ fn append_muted_notice(
 }
 
 fn append_capped_markdown(
-    out: &mut Vec<Line<'static>>,
+    out: &mut RenderedLines,
     prefix: &[Span<'static>],
     raw: &str,
     card_width: usize,
-    theme: &kerm_tui::Theme,
+    state: &AppState,
 ) {
-    let body = prepare_chat_markdown(raw);
-    let rendered = render_markdown(&body, theme);
-    let mut wrapped_rows: Vec<WrappedRow> = Vec::new();
-    let mut truncated = false;
-
-    for line in rendered.lines {
-        for row in wrap_styled_spans_detailed(line.spans, card_width) {
-            if wrapped_rows.len() == MAX_BODY_LINES {
-                truncated = true;
-                break;
-            }
-            wrapped_rows.push(row);
-        }
-        if truncated {
-            break;
-        }
-    }
-
-    if truncated && let Some(last_row) = wrapped_rows.last_mut() {
-        last_row.spans =
-            append_ellipsis_within_width(std::mem::take(&mut last_row.spans), card_width);
-    }
-
-    let continuation_indent = " ".repeat(prefix.iter().map(Span::width).sum());
-    for row in wrapped_rows {
-        out.push(row.into_prefixed_line(prefix, &continuation_indent));
-    }
-}
-
-fn append_ellipsis_within_width(spans: Vec<Span<'static>>, max_width: usize) -> Vec<Span<'static>> {
-    if max_width == 0 {
-        return Vec::new();
-    }
-    let budget = max_width.saturating_sub(1);
-    let mut out = Vec::with_capacity(spans.len() + 1);
-    let mut used = 0_usize;
-    let mut last_style = Style::default();
-
-    for span in spans {
-        last_style = span.style;
-        let width = span.width();
-        if used + width <= budget {
-            out.push(span);
-            used += width;
-            continue;
-        }
-        let remaining = budget.saturating_sub(used);
-        if remaining > 0 {
-            let clipped = truncate_to_width(&format!("{} ", span.content), remaining + 1);
-            out.push(Span::styled(clipped, span.style));
-        } else {
-            out.push(Span::styled("…", span.style));
-        }
-        return out;
-    }
-
-    out.push(Span::styled("…", last_style));
-    out
+    append_capped_linked_markdown(
+        out,
+        prefix,
+        raw,
+        MAX_BODY_LINES,
+        LinkedMarkdownOpts {
+            suffix: None,
+            max_width: card_width,
+            theme: &state.theme,
+            osc8_hyperlinks: state.osc8_hyperlinks,
+        },
+    );
 }
 
 fn build_permalink_footer(
@@ -270,7 +227,10 @@ mod tests {
         format::{format_date, format_hhmm},
         state::{AppState, LoadStatus},
         test_helpers::render_app_to_string as render_screen,
-        ui::message_item::{Gutter, post_has_renderable_extras},
+        ui::{
+            linked_markdown::RenderedLines,
+            message_item::{Gutter, post_has_renderable_extras},
+        },
     };
 
     fn setup_state_with_post(
@@ -319,17 +279,18 @@ mod tests {
         state: &AppState,
         bar_color: Color,
     ) -> (Vec<Line<'static>>, String) {
-        let mut lines = Vec::new();
+        let mut out = RenderedLines::default();
         let gutter = Gutter {
             glyph: "  ▎ ",
             color: bar_color,
         };
-        append_permalink_embeds(&mut lines, &post.permalink_embeds(), gutter, 60, state);
-        let text = lines
+        append_permalink_embeds(&mut out, &post.permalink_embeds(), gutter, 60, state);
+        let text = out
+            .lines
             .iter()
             .flat_map(|l| l.spans.iter().map(|s| s.content.as_ref()))
             .collect();
-        (lines, text)
+        (out.lines, text)
     }
 
     fn quoted_post_embed(
@@ -479,12 +440,13 @@ mod tests {
             }
         }))?;
 
-        let mut lines: Vec<Line<'static>> = Vec::new();
+        let mut out = RenderedLines::default();
         let gutter = Gutter {
             glyph: "  ▎ ",
             color: Color::White,
         };
-        append_permalink_embeds(&mut lines, &post.permalink_embeds(), gutter, 50, &state);
+        append_permalink_embeds(&mut out, &post.permalink_embeds(), gutter, 50, &state);
+        let lines = out.lines;
 
         // 1 header + 3 capped body lines + 1 footer = 5 lines total.
         assert_eq!(lines.len(), 5);
@@ -660,13 +622,14 @@ mod tests {
             }),
         );
         let post = post_with_embeds(Uuid::from_u128(3), "see link", &json!([embed]))?;
-        let mut lines = Vec::new();
+        let mut out = RenderedLines::default();
         let gutter = Gutter {
             glyph: "  ▎ ",
             color: Color::White,
         };
-        append_permalink_embeds(&mut lines, &post.permalink_embeds(), gutter, 36, &state);
-        let row_texts: Vec<String> = lines
+        append_permalink_embeds(&mut out, &post.permalink_embeds(), gutter, 36, &state);
+        let row_texts: Vec<String> = out
+            .lines
             .iter()
             .map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect())
             .collect();
