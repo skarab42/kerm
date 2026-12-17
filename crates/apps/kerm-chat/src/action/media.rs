@@ -3,7 +3,8 @@
 use crossterm::event::KeyEvent;
 use kerm_chat_core::{
     attachments::{
-        PreviewItem, extract_post_url, extract_preview_items, first_post_file, is_image_file,
+        OpenableItem, PreviewItem, extract_openable_items, extract_preview_items, is_image_file,
+        post_files,
     },
     params::DownloadAttachmentParams,
 };
@@ -13,7 +14,10 @@ use rust_i18n::t;
 use super::{Effect, MediaEffect};
 use crate::{
     keymap::ChatMessagesAction,
-    state::{AppState, MediaPreviewContent, MediaPreviewState, Overlay, PreviewSource},
+    state::{
+        AppState, MediaPreviewContent, MediaPreviewState, Overlay, PostItemAction,
+        PostItemsPickerState, PostPickerItem, PreviewSource,
+    },
 };
 
 /// Opens the centered in-TUI media preview modal (`v`) for the selected post's previewable
@@ -202,7 +206,7 @@ pub(super) fn scroll_media_preview(state: &mut AppState, delta: i16) {
     }
 }
 
-fn emit_download_attachment(
+pub(super) fn emit_download_attachment(
     state: &mut AppState,
     file_id: String,
     filename: String,
@@ -228,6 +232,11 @@ fn emit_download_attachment(
     ))]
 }
 
+pub(super) fn emit_open_url(state: &mut AppState, url: String) -> Vec<Effect> {
+    state.set_info(t!("media.opening", name = url.as_str()).into_owned());
+    vec![Effect::Media(MediaEffect::OpenUrl(url))]
+}
+
 fn trigger_preview_open(state: &mut AppState, open_after: bool) -> Vec<Effect> {
     let Overlay::MediaPreview(preview) = &state.overlay else {
         return Vec::new();
@@ -238,38 +247,58 @@ fn trigger_preview_open(state: &mut AppState, open_after: bool) -> Vec<Effect> {
         return emit_download_attachment(state, file_id, filename, open_after);
     }
     if open_after && let Some(url) = open_url {
-        state.set_info(t!("media.opening", name = url.as_str()).into_owned());
-        return vec![Effect::Media(MediaEffect::OpenUrl(url))];
+        return emit_open_url(state, url);
     }
     Vec::new()
 }
 
-/// Opens the first attachment (via authenticated download) or HTTP link on the selected post.
+/// Opens the single attachment/link immediately, or opens the item picker when 2+ items exist.
 pub(super) fn open_selected_media(state: &mut AppState, in_thread: bool) -> Vec<Effect> {
     let Some(post) = state.selected_post(in_thread).cloned() else {
         return Vec::new();
     };
-    if let Some(file) = first_post_file(&post) {
-        return emit_download_attachment(state, file.id.clone(), file.name.clone(), true);
+    let mut items = extract_openable_items(&post);
+    match items.len() {
+        0 => {
+            state.set_info(t!("media.none_selected").into_owned());
+            Vec::new()
+        }
+        1 => match items.remove(0) {
+            OpenableItem::File(file) => emit_download_attachment(state, file.id, file.name, true),
+            OpenableItem::Link { url, .. } => emit_open_url(state, url),
+        },
+        _ => {
+            state.open_overlay(Overlay::PostItemsPicker(Box::new(PostItemsPickerState {
+                action: PostItemAction::Open,
+                items: items.into_iter().map(PostPickerItem::from).collect(),
+                selected: 0,
+            })));
+            Vec::new()
+        }
     }
-    if let Some(url) = extract_post_url(&post) {
-        state.set_info(t!("media.opening", name = url.as_str()).into_owned());
-        return vec![Effect::Media(MediaEffect::OpenUrl(url))];
-    }
-    state.set_info(t!("media.none_selected").into_owned());
-    Vec::new()
 }
 
-/// Downloads the first file attachment on the selected post into the user's Downloads folder.
+/// Saves the single file attachment immediately, or opens the item picker when 2+ files exist.
 pub(super) fn save_selected_media(state: &mut AppState, in_thread: bool) -> Vec<Effect> {
     let Some(post) = state.selected_post(in_thread).cloned() else {
         return Vec::new();
     };
-    let Some(file) = first_post_file(&post) else {
-        state.set_info(t!("media.no_file_to_save").into_owned());
-        return Vec::new();
-    };
-    emit_download_attachment(state, file.id.clone(), file.name.clone(), false)
+    let files = post_files(&post);
+    match files {
+        [] => {
+            state.set_info(t!("media.no_file_to_save").into_owned());
+            Vec::new()
+        }
+        [file] => emit_download_attachment(state, file.id.clone(), file.name.clone(), false),
+        many => {
+            state.open_overlay(Overlay::PostItemsPicker(Box::new(PostItemsPickerState {
+                action: PostItemAction::Save,
+                items: many.iter().cloned().map(PostPickerItem::File).collect(),
+                selected: 0,
+            })));
+            Vec::new()
+        }
+    }
 }
 
 pub(super) fn reduce_media(state: &mut AppState, action: super::MediaAction) -> Vec<Effect> {

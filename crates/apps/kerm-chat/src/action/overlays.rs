@@ -4,7 +4,7 @@ use crossterm::event::KeyEvent;
 use kerm_chat_api::models::user::PresenceState;
 use kerm_tui::{
     CommonGlobalAction, CommonModalAction, CommonNavAction, DispatchOutcome, ListPickerAction,
-    handle_list_picker_key, wrap_index,
+    wrap_index,
 };
 
 pub(super) use super::switcher::{confirm_switcher_selection, move_switcher_selection};
@@ -13,6 +13,9 @@ use super::{
     dm::handle_dm_picker_key,
     media::handle_media_preview_key,
     notify::handle_notify_settings_key,
+    post_items_picker::{
+        confirm_post_items_picker, dispatch_simple_list_picker, move_post_items_picker,
+    },
     reactions::{confirm_reaction_picker, move_reaction_picker},
     search::handle_search_modal_key,
     status_cmd::{
@@ -25,8 +28,8 @@ use crate::{
     state::{AppState, Overlay},
 };
 
-type PickerConfirmFn = fn(&mut AppState) -> Vec<Effect>;
-type PickerMoveFn = fn(&mut AppState, isize);
+pub(super) type PickerConfirmFn = fn(&mut AppState) -> Vec<Effect>;
+pub(super) type PickerMoveFn = fn(&mut AppState, isize);
 
 /// Dispatches a filterable list picker action (`Cancel`, `Confirm`, `Move`, `QueryChanged`)
 /// for modals backed by a `(query, selected)` pair.
@@ -84,23 +87,8 @@ pub(super) fn handle_overlay_key(
     key: KeyEvent,
     common_outcome: &DispatchOutcome<CommonGlobalAction>,
 ) -> Vec<Effect> {
-    match common_outcome {
-        DispatchOutcome::Pending(_) => return Vec::new(),
-        DispatchOutcome::Matched(CommonGlobalAction::Dismiss) => {
-            if state.keymap.pending_prefix().is_some() {
-                state.keymap.reset_pending();
-            } else {
-                state.dismiss_overlay();
-            }
-            return Vec::new();
-        }
-        DispatchOutcome::Unmatched
-        | DispatchOutcome::Matched(
-            CommonGlobalAction::FocusNext
-            | CommonGlobalAction::FocusPrev
-            | CommonGlobalAction::Quit
-            | CommonGlobalAction::Redraw,
-        ) => {}
+    if handle_overlay_global_dismiss(state, common_outcome) {
+        return Vec::new();
     }
     match state.overlay {
         Overlay::Help => handle_help_modal_key(state, key),
@@ -110,9 +98,22 @@ pub(super) fn handle_overlay_key(
         Overlay::ThemePicker(_) => handle_theme_picker_key(state, key, common_outcome),
         Overlay::KeymapPicker(_) => handle_keymap_picker_key(state, key, common_outcome),
         Overlay::StatusPicker(_) => handle_status_picker_key(state, key, common_outcome),
-        Overlay::WorkspacePicker(_) => handle_workspace_picker_key(state, key, common_outcome),
+        Overlay::WorkspacePicker(_) => dispatch_simple_list_picker(
+            state,
+            key,
+            common_outcome,
+            confirm_workspace_picker,
+            move_workspace_picker,
+        ),
         Overlay::DeleteConfirm(_) => handle_delete_confirm_key(state, key),
         Overlay::MediaPreview(_) => handle_media_preview_key(state, key),
+        Overlay::PostItemsPicker(_) => dispatch_simple_list_picker(
+            state,
+            key,
+            common_outcome,
+            confirm_post_items_picker,
+            move_post_items_picker,
+        ),
         Overlay::Search(_) => handle_search_modal_key(state, key, common_outcome),
         Overlay::NotifySettings(_) => handle_notify_settings_key(state, key),
         Overlay::DmPicker(_) => handle_dm_picker_key(state, key),
@@ -121,6 +122,24 @@ pub(super) fn handle_overlay_key(
             super::update::handle_whats_new_modal_key(state, key, common_outcome)
         }
         Overlay::None => Vec::new(),
+    }
+}
+
+fn handle_overlay_global_dismiss(
+    state: &mut AppState,
+    common_outcome: &DispatchOutcome<CommonGlobalAction>,
+) -> bool {
+    match common_outcome {
+        DispatchOutcome::Pending(_) => true,
+        DispatchOutcome::Matched(CommonGlobalAction::Dismiss) => {
+            if state.keymap.pending_prefix().is_some() {
+                state.keymap.reset_pending();
+            } else {
+                state.dismiss_overlay();
+            }
+            true
+        }
+        DispatchOutcome::Unmatched | DispatchOutcome::Matched(_) => false,
     }
 }
 
@@ -180,25 +199,6 @@ pub(super) fn confirm_delete_post(state: &mut AppState) -> Vec<Effect> {
     })]
 }
 
-fn handle_workspace_picker_key(
-    state: &mut AppState,
-    key: KeyEvent,
-    common_outcome: &DispatchOutcome<CommonGlobalAction>,
-) -> Vec<Effect> {
-    match handle_list_picker_key(&mut state.keymap.common.nav, common_outcome, key) {
-        ListPickerAction::Cancel => {
-            state.dismiss_overlay();
-            Vec::new()
-        }
-        ListPickerAction::Confirm => confirm_workspace_picker(state),
-        ListPickerAction::Move(delta) => {
-            move_workspace_picker(state, delta);
-            Vec::new()
-        }
-        ListPickerAction::QueryChanged | ListPickerAction::Unhandled => Vec::new(),
-    }
-}
-
 pub(super) fn move_workspace_picker(state: &mut AppState, delta: isize) {
     let len = state.servers.len();
     if let Overlay::WorkspacePicker(picker) = &mut state.overlay
@@ -235,18 +235,13 @@ fn handle_status_picker_key(
             DispatchOutcome::Unmatched | DispatchOutcome::Matched(_) => {}
         }
     }
-    match handle_list_picker_key(&mut state.keymap.common.nav, common_outcome, key) {
-        ListPickerAction::Cancel => {
-            state.dismiss_overlay();
-            Vec::new()
-        }
-        ListPickerAction::Confirm => confirm_status_picker(state),
-        ListPickerAction::Move(delta) => {
-            move_status_picker(state, delta);
-            Vec::new()
-        }
-        ListPickerAction::QueryChanged | ListPickerAction::Unhandled => Vec::new(),
-    }
+    dispatch_simple_list_picker(
+        state,
+        key,
+        common_outcome,
+        confirm_status_picker,
+        move_status_picker,
+    )
 }
 
 pub(super) fn move_status_picker(state: &mut AppState, delta: isize) {

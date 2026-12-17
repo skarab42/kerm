@@ -2478,6 +2478,17 @@ fn media_preview_gallery_steps_wraps_and_fences_stale_loads()
         &state.overlay,
         Overlay::MediaPreview(p) if p.gallery_index == 0 && p.title == "img1.png"
     ));
+
+    // Explicit wrap-around from index 0 -> Left -> last index (1).
+    let fx_wrap = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Left, KeyModifiers::NONE)),
+    );
+    assert_load_attachment(&fx_wrap, state.preview_request_id, "f-md", true);
+    assert!(matches!(
+        &state.overlay,
+        Overlay::MediaPreview(p) if p.gallery_index == 1 && p.title == "notes.md"
+    ));
     Ok(())
 }
 

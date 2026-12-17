@@ -6,6 +6,7 @@ mod dm_picker;
 mod drafts;
 mod lookup;
 mod overlays;
+mod post_items_picker;
 mod post_nav;
 mod posts;
 mod reactions;
@@ -51,6 +52,7 @@ pub(crate) use self::{
         NotifySettingsState, Overlay, PreviewSource, QuickSwitcherState, ReactionPickerState,
         SearchModalState, SearchTab, StatusPickerState, ThemePickerState, WorkspacePickerState,
     },
+    post_items_picker::{PostItemAction, PostItemsPickerState, PostPickerItem},
     reactions::{ReactionCandidate, filtered_reactions_for_post},
     sidebar_sections::{dm_peer_id, effective_mention_count},
     stream::MessageStreamState,

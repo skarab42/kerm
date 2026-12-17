@@ -16,6 +16,7 @@ use crate::{
             confirm_switcher_selection, confirm_workspace_picker, move_keymap_picker,
             move_status_picker, move_switcher_selection, move_theme_picker, move_workspace_picker,
         },
+        post_items_picker::{confirm_post_items_picker, move_post_items_picker},
         reactions::{confirm_reaction_picker, move_reaction_picker},
         search::{jump_to_selected_search_post, move_search_selection},
     },
@@ -58,6 +59,7 @@ fn scroll_overlay(state: &mut AppState, dir: isize) {
         Overlay::KeymapPicker(_) => move_keymap_picker(state, dir),
         Overlay::StatusPicker(_) => move_status_picker(state, dir),
         Overlay::WorkspacePicker(_) => move_workspace_picker(state, dir),
+        Overlay::PostItemsPicker(_) => move_post_items_picker(state, dir),
         Overlay::ReactionPicker(_) => move_reaction_picker(state, dir),
         Overlay::Search(_) => move_search_selection(state, dir),
         Overlay::NotifySettings(_) => move_notify_settings(state, dir),
@@ -86,6 +88,7 @@ fn overlay_list_len(state: &AppState) -> Option<usize> {
         Overlay::KeymapPicker(_) => Some(KeymapPreset::ALL.len()),
         Overlay::StatusPicker(_) => Some(PresenceState::STANDARD.len()),
         Overlay::WorkspacePicker(_) => Some(state.servers.len()),
+        Overlay::PostItemsPicker(picker) => Some(picker.items.len()),
         Overlay::ReactionPicker(rp) => {
             let active = state.my_reaction_names(rp.post_id);
             Some(filtered_reactions_for_post(&rp.query, &active, &state.custom_emojis).len())
@@ -149,6 +152,10 @@ fn activate_overlay_list_row(state: &mut AppState, idx: usize) -> Vec<Effect> {
         Overlay::WorkspacePicker(picker) => {
             picker.selected = idx;
             confirm_workspace_picker(state)
+        }
+        Overlay::PostItemsPicker(picker) => {
+            picker.selected = idx;
+            confirm_post_items_picker(state)
         }
         Overlay::ReactionPicker(rp) => {
             rp.selected = idx;

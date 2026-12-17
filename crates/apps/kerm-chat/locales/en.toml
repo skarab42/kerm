@@ -238,6 +238,11 @@ hint_custom = "Tip: /status :rocket: <text>"
 [workspace_picker]
 title = "Workspace"
 
+[post_items_picker]
+title_open = "Open item (%{count})"
+title_save = "Save file (%{count})"
+title_jump = "Jump to message (%{count})"
+
 [delete_confirm]
 title = "Delete message"
 prompt = "Permanently delete this message?"

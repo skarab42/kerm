@@ -1141,6 +1141,137 @@ fn media_preview_gallery_counter_and_footer_hint_render_in_en_and_fr()
             assert!(!single.contains("←/→") && !single.contains(expected_hint));
         }
     }
+
+    // Long (>80-char) title must truncate cleanly without ever dropping the `(1/2)` counter at 80×24.
+    let mut long_state = AppState::new(ThemePreset::Charm);
+    long_state.load_status = LoadStatus::Ready;
+    let mut overlay = gallery_preview_state(12, vec![item_a, item_b])?;
+    if let Overlay::MediaPreview(ref mut preview) = overlay {
+        preview.title = "very_long_attachment_filename_exceeding_eighty_columns_with_extra_suffix_for_truncation_test.png".to_owned();
+    }
+    long_state.overlay = overlay;
+    let rendered = render_to_string(&long_state, 80, 24)?;
+    assert!(
+        rendered.contains("(1/2)"),
+        "gallery counter truncated on long title:\n{rendered}"
+    );
+    Ok(())
+}
+
+struct PickerFixtures {
+    bob: kerm_chat_api::models::user::User,
+    mixed: Vec<crate::state::PostPickerItem>,
+    permalinks: Vec<crate::state::PostPickerItem>,
+}
+
+fn sample_picker_fixtures() -> Result<PickerFixtures, serde_json::Error> {
+    use kerm_chat_api::models::post::{FileInfo, Post};
+
+    use crate::state::PostPickerItem;
+
+    let bob_id = Uuid::from_u128(42);
+    let bob = serde_json::from_value(serde_json::json!({
+        "id": bob_id, "user_id": 42, "username": "bob"
+    }))?;
+    let file_img: FileInfo = serde_json::from_value(serde_json::json!({
+        "id": "f-img", "name": "architecture_diagram.png", "size": 2048, "mime_type": "image/png"
+    }))?;
+    let file_doc: FileInfo = serde_json::from_value(serde_json::json!({
+        "id": "f-doc", "name": "release_notes.md", "size": 512, "mime_type": "text/markdown"
+    }))?;
+    let mk_embed = |pid: u128, ch: &str, kind: &str, msg: &str, del: Option<u64>| {
+        serde_json::json!({
+            "type": "permalink",
+            "data": {
+                "post_id": Uuid::from_u128(pid), "channel_display_name": ch, "channel_type": kind,
+                "post": {
+                    "id": Uuid::from_u128(pid), "channel_id": Uuid::from_u128(2),
+                    "user_id": bob_id, "message": msg, "create_at": 1_765_026_000_000_u64,
+                    "delete_at": del
+                }
+            }
+        })
+    };
+    let quote_post: Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(1), "channel_id": Uuid::from_u128(2), "user_id": bob_id,
+        "message": "quotes", "create_at": 1_765_026_100_000_u64,
+        "metadata": { "embeds": [
+            mk_embed(3, "releases", "O", "Ship v0.5.0 today", None),
+            mk_embed(4, "ops", "P", "gone", Some(1_765_026_050_000_u64))
+        ]}
+    }))?;
+    Ok(PickerFixtures {
+        bob,
+        mixed: vec![
+            PostPickerItem::File(file_img),
+            PostPickerItem::File(file_doc),
+            PostPickerItem::Link {
+                label: Some("Rust Release Notes".to_owned()),
+                url: "https://blog.rust-lang.org/releases".to_owned(),
+            },
+        ],
+        permalinks: quote_post
+            .permalink_embeds()
+            .into_iter()
+            .map(|e| PostPickerItem::Permalink(Box::new(e)))
+            .collect(),
+    })
+}
+
+#[test]
+fn post_items_picker_renders_mixed_items_and_permalinks_in_en_and_fr()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::state::{PostItemAction, PostItemsPickerState};
+
+    let fixtures = sample_picker_fixtures()?;
+    for (locale, open_title, jump_title, deleted_marker) in [
+        (
+            "en",
+            "Open item (3)",
+            "Jump to message (2)",
+            "(Original message deleted)",
+        ),
+        (
+            "fr",
+            "Ouvrir un élément (3)",
+            "Aller au message (2)",
+            "(Message d'origine supprimé)",
+        ),
+    ] {
+        let _guard = crate::i18n::TestLocaleGuard::set(locale);
+        for (w, h) in [(80, 24), (120, 36)] {
+            let mut state = AppState::new(ThemePreset::Charm);
+            state.load_status = LoadStatus::Ready;
+            state.users.insert(fixtures.bob.id, fixtures.bob.clone());
+            state.overlay = Overlay::PostItemsPicker(Box::new(PostItemsPickerState {
+                action: PostItemAction::Open,
+                items: fixtures.mixed.clone(),
+                selected: 0,
+            }));
+            let open_out = render_to_string(&state, w, h)?;
+            assert!(
+                open_out.contains(open_title),
+                "missing title {locale} {w}x{h}"
+            );
+            assert!(open_out.contains("architecture_diagram.png"));
+            assert!(open_out.contains("Rust Release Notes"));
+            assert!(open_out.contains("blog.rust-lang.org"));
+
+            state.overlay = Overlay::PostItemsPicker(Box::new(PostItemsPickerState {
+                action: PostItemAction::JumpPermalink,
+                items: fixtures.permalinks.clone(),
+                selected: 1,
+            }));
+            let jump_out = render_to_string(&state, w, h)?;
+            assert!(
+                jump_out.contains(jump_title),
+                "missing jump {locale} {w}x{h}"
+            );
+            assert!(jump_out.contains("bob: Ship v0.5.0 today"));
+            assert!(jump_out.contains("#releases"));
+            assert!(jump_out.contains(deleted_marker));
+        }
+    }
     Ok(())
 }
 

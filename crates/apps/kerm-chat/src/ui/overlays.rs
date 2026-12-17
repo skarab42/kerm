@@ -115,6 +115,9 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         Overlay::MediaPreview(preview) => {
             super::media_preview::render(frame, area, state, preview);
         }
+        Overlay::PostItemsPicker(picker) => {
+            super::post_items_picker::render(frame, area, state, picker);
+        }
         Overlay::Search(search) => {
             super::search_modal::render(frame, area, state, search);
         }

@@ -238,6 +238,11 @@ hint_custom = "Astuce : /status :rocket: <texte>"
 [workspace_picker]
 title = "Espace"
 
+[post_items_picker]
+title_open = "Ouvrir un élément (%{count})"
+title_save = "Enregistrer un fichier (%{count})"
+title_jump = "Aller au message (%{count})"
+
 [delete_confirm]
 title = "Supprimer le message"
 prompt = "Supprimer définitivement ce message ?"

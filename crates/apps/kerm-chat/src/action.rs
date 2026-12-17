@@ -24,6 +24,9 @@ mod notify;
 mod notify_tests;
 mod onboarding;
 mod overlays;
+mod post_items_picker;
+#[cfg(test)]
+mod post_items_picker_tests;
 mod reactions;
 mod realtime;
 mod search;

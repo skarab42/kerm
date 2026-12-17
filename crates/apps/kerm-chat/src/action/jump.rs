@@ -1,6 +1,9 @@
 //! In-app jump-to-post navigation for same-workspace kChat permalink embeds.
 
-use kerm_chat_api::{PostPageCursor, models::post::Post};
+use kerm_chat_api::{
+    PostPageCursor,
+    models::post::{PermalinkEmbed, Post},
+};
 use kerm_chat_core::params::{PostLoadParams, ThreadLoadParams};
 use rust_i18n::t;
 use uuid::Uuid;
@@ -10,17 +13,35 @@ use super::{
     drafts::{close_thread_with_draft_sync, flush_active_drafts, sync_thread_draft},
     thread::maybe_paginate_pending_thread_select,
 };
-use crate::state::{AppState, FocusPane, LoadStatus, MainView, PaginationState};
+use crate::state::{
+    AppState, FocusPane, LoadStatus, MainView, Overlay, PaginationState, PostItemAction,
+    PostItemsPickerState, PostPickerItem,
+};
 
-/// Jumps to the first permalink embed attached to the currently selected post.
+/// Jumps immediately when the selected post has one permalink embed, or opens the picker for 2+.
 pub(super) fn jump_to_selected_permalink(state: &mut AppState, in_thread: bool) -> Vec<Effect> {
-    let Some(embed) = state
+    let embeds = state
         .selected_post(in_thread)
-        .and_then(|post| post.permalink_embeds().into_iter().next())
-    else {
-        return Vec::new();
-    };
+        .map_or_default(Post::permalink_embeds);
+    match embeds.as_slice() {
+        [] => Vec::new(),
+        [single] => jump_to_permalink_embed(state, single),
+        _ => {
+            state.open_overlay(Overlay::PostItemsPicker(Box::new(PostItemsPickerState {
+                action: PostItemAction::JumpPermalink,
+                items: embeds
+                    .into_iter()
+                    .map(|embed| PostPickerItem::Permalink(Box::new(embed)))
+                    .collect(),
+                selected: 0,
+            })));
+            Vec::new()
+        }
+    }
+}
 
+/// Jumps in-app to the target message referenced by `embed`.
+pub(super) fn jump_to_permalink_embed(state: &mut AppState, embed: &PermalinkEmbed) -> Vec<Effect> {
     if embed.post.delete_at.is_some_and(|ts| ts > 0) {
         state.set_info(t!("messages.jump_post_deleted").into_owned());
         return Vec::new();
