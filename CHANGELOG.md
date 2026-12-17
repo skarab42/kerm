@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.8](https://github.com/skarab42/kerm/compare/v0.1.7...v0.1.8) - 2026-12-17
+
+### Added
+
+- *(chat)* add direct pane and composer focus shortcuts ([#163](https://github.com/skarab42/kerm/pull/163))
+
+### Fixed
+
+- *(chat)* fix Markdown rendering quirks, link/slug corruption & theme styling ([#160](https://github.com/skarab42/kerm/pull/160))
+
+### Other
+
+- isolate runtime and startup tests from host hardware, files, and network
+- *(workspace)* extract kerm-app and kerm-chat-core crates
+
 ## [0.1.7](https://github.com/skarab42/kerm/compare/v0.1.6...v0.1.7) - 2026-12-15
 
 ### Added
