@@ -2,7 +2,7 @@
 
 use kerm_chat_api::models::post::{FileInfo, PermalinkEmbed};
 use kerm_chat_core::attachments::{PermalinkTarget, is_image_file, is_text_file};
-use kerm_tui::{Theme, list_window, render_modal_frame};
+use kerm_tui::{Theme, list_window, render_modal_frame, shorten_url_display, truncate_middle};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -30,7 +30,7 @@ pub(super) fn render(
     picker: &PostItemsPickerState,
 ) {
     let rows = picker.items.len().clamp(1, 10);
-    let modal_width = area.width.saturating_sub(4).clamp(44, 72);
+    let modal_width = area.width.saturating_sub(4).clamp(44, 88);
     let modal_height = u16::try_from(rows.saturating_add(6)).unwrap_or(10);
     let title = modal_title(picker.action, picker.items.len());
     let modal = render_modal_frame(
@@ -108,10 +108,19 @@ fn build_item_lines(
         .collect()
 }
 
+#[derive(Clone, Copy)]
+enum TruncationMode {
+    End,
+    Middle,
+    Url,
+}
+
 struct ItemRow {
     icon: &'static str,
     primary: String,
     meta: Option<String>,
+    truncation: TruncationMode,
+    meta_as_url: bool,
 }
 
 fn item_row_line(
@@ -120,23 +129,11 @@ fn item_row_line(
     width: usize,
     state: &AppState,
 ) -> Line<'static> {
-    let (icon, primary, meta) = describe_item(item, state);
-    format_picker_row(
-        &ItemRow {
-            icon,
-            primary,
-            meta,
-        },
-        selected,
-        width,
-        &state.theme,
-    )
+    let row = describe_item(item, state);
+    format_picker_row(&row, selected, width, &state.theme)
 }
 
-fn describe_item(
-    item: &PostPickerItem,
-    state: &AppState,
-) -> (&'static str, String, Option<String>) {
+fn describe_item(item: &PostPickerItem, state: &AppState) -> ItemRow {
     match item {
         PostPickerItem::File(file) => describe_file(file),
         PostPickerItem::Link { label, url } => describe_link(label.as_deref(), url),
@@ -144,7 +141,7 @@ fn describe_item(
     }
 }
 
-fn describe_file(file: &FileInfo) -> (&'static str, String, Option<String>) {
+fn describe_file(file: &FileInfo) -> ItemRow {
     let icon = if is_image_file(file) {
         "🖼️"
     } else if is_text_file(file) {
@@ -152,12 +149,16 @@ fn describe_file(file: &FileInfo) -> (&'static str, String, Option<String>) {
     } else {
         "📎"
     };
-    let primary = sanitize_terminal_text(&file.name);
-    let meta = file.size.map(format_byte_size);
-    (icon, primary, meta)
+    ItemRow {
+        icon,
+        primary: sanitize_terminal_text(&file.name),
+        meta: file.size.map(format_byte_size),
+        truncation: TruncationMode::Middle,
+        meta_as_url: false,
+    }
 }
 
-fn describe_link(label: Option<&str>, url: &str) -> (&'static str, String, Option<String>) {
+fn describe_link(label: Option<&str>, url: &str) -> ItemRow {
     let clean_url = sanitize_terminal_text(url);
     let clean_label = label
         .map(sanitize_terminal_text)
@@ -168,33 +169,43 @@ fn describe_link(label: Option<&str>, url: &str) -> (&'static str, String, Optio
             let meta = extract_url_host(&clean_url)
                 .map(str::to_owned)
                 .unwrap_or(clean_url);
-            ("🔗", title, Some(meta))
+            ItemRow {
+                icon: "🔗",
+                primary: title,
+                meta: Some(meta),
+                truncation: TruncationMode::End,
+                meta_as_url: true,
+            }
         }
-        None => ("🔗", clean_url, None),
+        None => ItemRow {
+            icon: "🔗",
+            primary: clean_url,
+            meta: None,
+            truncation: TruncationMode::Url,
+            meta_as_url: false,
+        },
     }
 }
 
-fn describe_permalink_target(
-    target: &PermalinkTarget,
-    state: &AppState,
-) -> (&'static str, String, Option<String>) {
+fn describe_permalink_target(target: &PermalinkTarget, state: &AppState) -> ItemRow {
     match target {
         PermalinkTarget::Embed(embed) => describe_permalink(embed, state),
         PermalinkTarget::PostId { post_id, url } => {
             let clean_url = sanitize_terminal_text(url);
             let id_str = post_id.to_string();
             let short_id = id_str.split('-').next().unwrap_or(&id_str);
-            let primary = format!("/pl/{short_id}");
-            let meta = extract_url_host(&clean_url).map(str::to_owned);
-            ("💬", primary, meta)
+            ItemRow {
+                icon: "💬",
+                primary: format!("/pl/{short_id}"),
+                meta: extract_url_host(&clean_url).map(str::to_owned),
+                truncation: TruncationMode::End,
+                meta_as_url: true,
+            }
         }
     }
 }
 
-fn describe_permalink(
-    embed: &PermalinkEmbed,
-    state: &AppState,
-) -> (&'static str, String, Option<String>) {
+fn describe_permalink(embed: &PermalinkEmbed, state: &AppState) -> ItemRow {
     let author = resolve_author(&embed.post, state).name;
     let snippet = permalink_snippet(embed);
     let primary = if snippet.is_empty() {
@@ -206,7 +217,13 @@ fn describe_permalink(
         embed.channel_display_name.as_deref(),
         embed.channel_type.as_deref(),
     );
-    ("💬", primary, meta)
+    ItemRow {
+        icon: "💬",
+        primary,
+        meta,
+        truncation: TruncationMode::End,
+        meta_as_url: false,
+    }
 }
 
 fn permalink_snippet(embed: &PermalinkEmbed) -> String {
@@ -255,10 +272,13 @@ fn format_picker_row(row: &ItemRow, selected: bool, width: usize, theme: &Theme)
     let max_suffix_w = width / 3;
     if Span::raw(&suffix).width() > max_suffix_w {
         suffix = if max_suffix_w >= 6 {
-            format!(
-                "  {}",
-                truncate_to_width(row.meta.as_deref().unwrap_or_default(), max_suffix_w - 2)
-            )
+            let raw_meta = row.meta.as_deref().unwrap_or_default();
+            let clipped = if row.meta_as_url {
+                shorten_url_display(raw_meta, max_suffix_w - 2)
+            } else {
+                truncate_to_width(raw_meta, max_suffix_w - 2)
+            };
+            format!("  {clipped}")
         } else {
             String::new()
         };
@@ -266,7 +286,11 @@ fn format_picker_row(row: &ItemRow, selected: bool, width: usize, theme: &Theme)
 
     let suffix_w = Span::raw(&suffix).width();
     let primary_budget = width.saturating_sub(prefix_w + suffix_w);
-    let display = truncate_to_width(&row.primary, primary_budget);
+    let display = match row.truncation {
+        TruncationMode::End => truncate_to_width(&row.primary, primary_budget),
+        TruncationMode::Middle => truncate_middle(&row.primary, primary_budget),
+        TruncationMode::Url => shorten_url_display(&row.primary, primary_budget),
+    };
 
     let mut spans = vec![Span::styled(format!("{prefix}{display}"), label_style)];
     if !suffix.is_empty() {

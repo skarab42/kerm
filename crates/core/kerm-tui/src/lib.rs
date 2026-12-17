@@ -121,7 +121,8 @@ pub use terminal::{
 };
 pub use text::{
     format_date, format_hhmm, init_local_offset, sanitize_multiline_text, sanitize_pasted_text,
-    sanitize_terminal_text, shorten_path_display, truncate_to_width, with_timezone_override,
+    sanitize_terminal_text, shorten_path_display, shorten_url_display, truncate_middle,
+    truncate_to_width, with_timezone_override,
 };
 pub use text_wrap::{WrappedRow, wrap_styled_spans, wrap_styled_spans_detailed};
 pub use theme::{

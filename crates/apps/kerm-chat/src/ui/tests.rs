@@ -1309,6 +1309,49 @@ fn post_items_picker_renders_embed_and_unloaded_post_id_targets()
 }
 
 #[test]
+fn post_items_picker_middle_truncates_same_domain_urls_distinctly_at_80x24()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::state::{PostItemAction, PostItemsPickerState, PostPickerItem};
+
+    let tails = ["000000000001", "000000000002", "000000000003"];
+    let items = tails
+        .iter()
+        .enumerate()
+        .map(|(i, tail)| PostPickerItem::Link {
+            label: None,
+            url: format!(
+                "https://sebastien-mischler.kchat.infomaniak.com/sebastien-mischler/pl/{0}{0}{0}{0}{0}{0}{0}{0}-aaaa-4bbb-8ccc-{tail}",
+                i + 1
+            ),
+        })
+        .collect();
+
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.load_status = LoadStatus::Ready;
+    state.overlay = Overlay::PostItemsPicker(Box::new(PostItemsPickerState {
+        action: PostItemAction::Open,
+        items,
+        selected: 0,
+    }));
+
+    let out = render_to_string(&state, 80, 24)?;
+    let rows: Vec<&str> = out.lines().filter(|line| line.contains("🔗")).collect();
+    assert_eq!(rows.len(), 3, "expected 3 link rows in:\n{out}");
+    for (row, tail) in rows.iter().zip(tails) {
+        assert!(
+            !row.contains("https://"),
+            "scheme should be stripped: {row}"
+        );
+        assert!(row.contains('…'), "expected middle ellipsis in: {row}");
+        assert!(row.contains(tail), "missing UUID tail {tail} in: {row}");
+    }
+    assert_ne!(rows[0], rows[1]);
+    assert_ne!(rows[1], rows[2]);
+    assert_ne!(rows[0], rows[2]);
+    Ok(())
+}
+
+#[test]
 fn cumulative_line_offsets_and_visible_window_match_wrapped_rows() {
     use super::stream::{cumulative_line_offsets, visible_line_window};
 

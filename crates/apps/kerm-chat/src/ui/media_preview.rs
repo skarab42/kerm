@@ -2,6 +2,7 @@
 
 use kerm_tui::{
     ModalFrameSpec, render_halfblocks_centered, render_markdown, render_modal_frame_with_padding,
+    shorten_url_display,
 };
 use ratatui::{
     Frame,
@@ -187,10 +188,20 @@ fn render_subtitle(
             );
         }
     }
+    let total_width = usize::from(area.width);
     if !preview.subtitle.is_empty() {
-        parts.push(sanitize_terminal_text(&preview.subtitle));
+        let prefix_width = if parts.is_empty() {
+            0
+        } else {
+            Span::raw(parts.join(" · ")).width() + 3
+        };
+        let subtitle =
+            format_subtitle_part(&preview.subtitle, total_width.saturating_sub(prefix_width));
+        if !subtitle.is_empty() {
+            parts.push(subtitle);
+        }
     }
-    let text = truncate_to_width(&parts.join(" · "), usize::from(area.width));
+    let text = truncate_to_width(&parts.join(" · "), total_width);
     frame.render_widget(
         Paragraph::new(Line::from(Span::styled(
             text,
@@ -198,6 +209,23 @@ fn render_subtitle(
         ))),
         area,
     );
+}
+
+fn format_subtitle_part(raw: &str, budget: usize) -> String {
+    let clean = sanitize_terminal_text(raw);
+    if is_http_url(&clean) {
+        shorten_url_display(&clean, budget)
+    } else {
+        clean
+    }
+}
+
+fn is_http_url(text: &str) -> bool {
+    text.get(..8)
+        .is_some_and(|head| head.eq_ignore_ascii_case("https://"))
+        || text
+            .get(..7)
+            .is_some_and(|head| head.eq_ignore_ascii_case("http://"))
 }
 
 fn render_footer(frame: &mut Frame<'_>, area: Rect, state: &AppState, preview: &MediaPreviewState) {
