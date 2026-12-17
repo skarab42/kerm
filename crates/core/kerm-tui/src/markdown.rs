@@ -1,6 +1,9 @@
 //! Shared theme-aware Markdown rendering and bare HTTP(S) URL autolinking.
 
-use kerm_app::find_http_urls;
+#[cfg(test)]
+mod tests;
+
+use kerm_app::{find_http_urls, is_http_url};
 use ratatui::{
     style::{Color, Modifier, Style},
     text::{Line, Span, Text},
@@ -8,6 +11,15 @@ use ratatui::{
 use tui_markdown::{AlertKind, Options, StyleSheet};
 
 use crate::Theme;
+
+/// A styled terminal span with optional clickable HTTP(S) hyperlink metadata.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkedSpan {
+    /// Styled Ratatui span to render.
+    pub span: Span<'static>,
+    /// Target HTTP(S) URL when this span belongs to a Markdown link or autolinked bare URL.
+    pub link_url: Option<String>,
+}
 
 /// Full `tui-markdown` stylesheet mapped exclusively to [`Theme`] semantic tokens.
 ///
@@ -143,178 +155,189 @@ impl StyleSheet for KermMarkdownStyle {
 /// outside code blocks, inline code spans, and existing Markdown links.
 #[must_use]
 pub fn render_markdown(input: &str, theme: &Theme) -> Text<'static> {
+    let lines = render_markdown_with_links(input, theme, false)
+        .into_iter()
+        .map(|row| Line::from(row.into_iter().map(|ls| ls.span).collect::<Vec<_>>()))
+        .collect::<Vec<_>>();
+    Text::from(lines)
+}
+
+/// Renders Markdown into structured [`LinkedSpan`] rows preserving clickable HTTP(S) URLs.
+///
+/// When `compact_links` is `true`, `[label](url)` links drop the trailing ` (url)` text so
+/// OSC 8-capable terminals display only the styled label while remaining clickable.
+#[must_use]
+pub fn render_markdown_with_links(
+    input: &str,
+    theme: &Theme,
+    compact_links: bool,
+) -> Vec<Vec<LinkedSpan>> {
     let styles = KermMarkdownStyle { theme: *theme };
     let parsed = tui_markdown::from_str_with_options(input, &Options::new(styles));
     let code_style = styles.code();
     let link_style = styles.link();
 
-    let lines = parsed
+    parsed
         .lines
         .into_iter()
-        .map(|line| autolink_line(line, code_style, link_style))
-        .collect::<Vec<_>>();
-    Text::from(lines)
+        .map(|line| process_line(line, code_style, link_style, compact_links))
+        .collect()
 }
 
-fn autolink_line(line: Line<'_>, code_style: Style, link_style: Style) -> Line<'static> {
-    let line_is_code_block = line.style == code_style;
-    let mut out_spans = Vec::with_capacity(line.spans.len());
+struct RawSpan {
+    text: String,
+    style: Style,
+    is_code: bool,
+}
 
-    for span in line.spans {
-        let effective_style = line.style.patch(span.style);
-        let skip = line_is_code_block
-            || span.style == code_style
-            || effective_style.add_modifier.contains(Modifier::UNDERLINED);
-        if skip {
-            out_spans.push(Span::styled(span.content.into_owned(), effective_style));
+fn has_link_style(style: Style, link_style: Style) -> bool {
+    style.add_modifier.contains(Modifier::UNDERLINED)
+        && (link_style.fg.is_none() || style.fg == link_style.fg)
+}
+
+fn match_markdown_link_suffix(tail: &[RawSpan], link_style: Style) -> Option<String> {
+    let [open, dest, close, ..] = tail else {
+        return None;
+    };
+    let open_ok = open.text == " (" && !open.is_code && !has_link_style(open.style, link_style);
+    let dest_ok =
+        !dest.is_code && has_link_style(dest.style, link_style) && is_http_url(&dest.text);
+    let close_ok = close.text == ")" && !close.is_code && !has_link_style(close.style, link_style);
+    (open_ok && dest_ok && close_ok).then(|| dest.text.clone())
+}
+
+fn linked_span(text: String, style: Style, link_url: Option<String>) -> LinkedSpan {
+    LinkedSpan {
+        span: Span::styled(text, style),
+        link_url,
+    }
+}
+
+fn process_line(
+    line: Line<'_>,
+    code_style: Style,
+    link_style: Style,
+    compact_links: bool,
+) -> Vec<LinkedSpan> {
+    let line_is_code_block = line.style == code_style;
+    let raw: Vec<RawSpan> = line
+        .spans
+        .into_iter()
+        .map(|span| RawSpan {
+            is_code: line_is_code_block || span.style == code_style,
+            style: line.style.patch(span.style),
+            text: span.content.into_owned(),
+        })
+        .collect();
+
+    let mut out = Vec::with_capacity(raw.len());
+    let mut idx = 0_usize;
+    while idx < raw.len() {
+        if raw[idx].is_code {
+            out.push(linked_span(raw[idx].text.clone(), raw[idx].style, None));
+            idx += 1;
+        } else if has_link_style(raw[idx].style, link_style) {
+            idx = emit_link_run(&raw, idx, link_style, compact_links, &mut out);
         } else {
-            push_autolinked_span(
-                &mut out_spans,
-                span.content.as_ref(),
-                effective_style,
-                link_style,
-            );
+            idx = emit_plain_run(&raw, idx, link_style, &mut out);
         }
     }
-    Line::from(out_spans)
+    out
+}
+
+fn emit_link_run(
+    raw: &[RawSpan],
+    start: usize,
+    link_style: Style,
+    compact_links: bool,
+    out: &mut Vec<LinkedSpan>,
+) -> usize {
+    let mut label_end = start + 1;
+    while label_end < raw.len()
+        && !raw[label_end].is_code
+        && has_link_style(raw[label_end].style, link_style)
+    {
+        label_end += 1;
+    }
+
+    if let Some(dest_url) = match_markdown_link_suffix(&raw[label_end..], link_style) {
+        for item in &raw[start..label_end] {
+            out.push(linked_span(
+                item.text.clone(),
+                item.style,
+                Some(dest_url.clone()),
+            ));
+        }
+        if !compact_links {
+            let (open, dest, close) = (&raw[label_end], &raw[label_end + 1], &raw[label_end + 2]);
+            out.push(linked_span(open.text.clone(), open.style, None));
+            out.push(linked_span(dest.text.clone(), dest.style, Some(dest_url)));
+            out.push(linked_span(close.text.clone(), close.style, None));
+        }
+        return label_end + 3;
+    }
+
+    for item in &raw[start..label_end] {
+        let url = is_http_url(&item.text).then(|| item.text.clone());
+        out.push(linked_span(item.text.clone(), item.style, url));
+    }
+    label_end
+}
+
+fn emit_plain_run(
+    raw: &[RawSpan],
+    start: usize,
+    link_style: Style,
+    out: &mut Vec<LinkedSpan>,
+) -> usize {
+    let style = raw[start].style;
+    let mut merged = raw[start].text.clone();
+    let mut end = start + 1;
+    while end < raw.len()
+        && !raw[end].is_code
+        && !has_link_style(raw[end].style, link_style)
+        && raw[end].style == style
+    {
+        merged.push_str(&raw[end].text);
+        end += 1;
+    }
+    if style.add_modifier.contains(Modifier::UNDERLINED) {
+        out.push(linked_span(merged, style, None));
+    } else {
+        push_autolinked_span(out, &merged, style, link_style);
+    }
+    end
 }
 
 fn push_autolinked_span(
-    out: &mut Vec<Span<'static>>,
+    out: &mut Vec<LinkedSpan>,
     text: &str,
     base_style: Style,
     link_style: Style,
 ) {
     let urls = find_http_urls(text);
     if urls.is_empty() {
-        out.push(Span::styled(text.to_owned(), base_style));
+        out.push(linked_span(text.to_owned(), base_style, None));
         return;
     }
     let patched_link = base_style.patch(link_style);
     let mut cursor = 0_usize;
     for (range, slice) in urls {
         if cursor < range.start {
-            out.push(Span::styled(
+            out.push(linked_span(
                 text[cursor..range.start].to_owned(),
                 base_style,
+                None,
             ));
         }
-        out.push(Span::styled(slice.to_owned(), patched_link));
+        out.push(linked_span(
+            slice.to_owned(),
+            patched_link,
+            Some(slice.to_owned()),
+        ));
         cursor = range.end;
     }
     if cursor < text.len() {
-        out.push(Span::styled(text[cursor..].to_owned(), base_style));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use ratatui::style::{Color, Modifier};
-
-    use super::render_markdown;
-    use crate::{Theme, ThemePreset};
-
-    #[test]
-    fn renders_all_markdown_constructs_with_theme_tokens_and_zero_hardcoded_bg() {
-        let theme = Theme::from_preset(ThemePreset::Light);
-        let md = "\
-# H1
-## H2
-### H3
-#### H4
-
-`inline_code` and https://example.com/bare
-
-```rs
-let url = \"https://inside-code.example\";
-```
-
-> Quoted text
-
-| Col | Val |
-| --- | --- |
-| a | b |
-
-1. First item
-";
-        let rendered = render_markdown(md, &theme);
-        for line in &rendered.lines {
-            assert!(
-                line.style.bg.is_none(),
-                "unexpected line bg: {:?}",
-                line.style
-            );
-            for span in &line.spans {
-                assert!(
-                    span.style.bg.is_none(),
-                    "unexpected span bg: {:?}",
-                    span.style
-                );
-            }
-        }
-        let bare_url_span = rendered
-            .lines
-            .iter()
-            .flat_map(|l| l.spans.iter())
-            .find(|s| s.content.as_ref() == "https://example.com/bare");
-        assert!(bare_url_span.is_some());
-        if let Some(span) = bare_url_span {
-            assert_eq!(span.style.fg, Some(theme.accent_secondary));
-            assert!(span.style.add_modifier.contains(Modifier::UNDERLINED));
-        }
-        let code_url_underlined = rendered.lines.iter().flat_map(|l| l.spans.iter()).any(|s| {
-            s.content.contains("https://inside-code.example")
-                && s.style.add_modifier.contains(Modifier::UNDERLINED)
-        });
-        assert!(
-            !code_url_underlined,
-            "URL inside code block must not be autolinked"
-        );
-    }
-
-    #[test]
-    fn code_block_line_starting_with_gt_is_not_autolinked() {
-        let theme = Theme::from_preset(ThemePreset::Charm);
-        let rendered = render_markdown("```\n> curl https://example.com\n```", &theme);
-        let underlined = rendered.lines.iter().flat_map(|l| l.spans.iter()).any(|s| {
-            s.content.contains("https://example.com")
-                && s.style.add_modifier.contains(Modifier::UNDERLINED)
-        });
-        assert!(
-            !underlined,
-            "code block line starting with `>` must not be autolinked"
-        );
-    }
-
-    #[test]
-    fn monochrome_mode_emits_zero_fg_or_bg_colors() {
-        let mono = Theme::monochrome();
-        let md =
-            "# H1\n## H2\n`code` https://example.com\n> quote\n> [!WARNING]\n> watch out\n1. item";
-        let rendered = render_markdown(md, &mono);
-        for line in &rendered.lines {
-            assert!(
-                line.style.fg.is_none() || line.style.fg == Some(Color::Reset),
-                "unexpected mono line fg: {:?}",
-                line.style
-            );
-            assert!(
-                line.style.bg.is_none() || line.style.bg == Some(Color::Reset),
-                "unexpected mono line bg: {:?}",
-                line.style
-            );
-            for span in &line.spans {
-                assert!(
-                    span.style.fg.is_none() || span.style.fg == Some(Color::Reset),
-                    "unexpected mono span fg: {:?}",
-                    span.style
-                );
-                assert!(
-                    span.style.bg.is_none() || span.style.bg == Some(Color::Reset),
-                    "unexpected mono span bg: {:?}",
-                    span.style
-                );
-            }
-        }
+        out.push(linked_span(text[cursor..].to_owned(), base_style, None));
     }
 }
