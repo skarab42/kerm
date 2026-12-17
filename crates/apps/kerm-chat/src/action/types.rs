@@ -187,6 +187,10 @@ pub(crate) enum PostAction {
         emoji_name: String,
     },
     DraftDeleteFailed(Box<DraftDeleteFailure>),
+    ForJumpLoaded {
+        generation: u64,
+        result: Result<Box<Post>, String>,
+    },
 }
 
 /// Thread loading and reply result actions.

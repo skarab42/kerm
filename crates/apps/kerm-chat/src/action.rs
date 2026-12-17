@@ -246,6 +246,9 @@ fn reduce_post_mutation_or_failure(state: &mut AppState, action: PostAction) -> 
         PostAction::DraftDeleteFailed(failure) => {
             drafts::handle_draft_delete_failed(state, *failure)
         }
+        PostAction::ForJumpLoaded { generation, result } => {
+            jump::apply_post_for_jump_loaded(state, generation, result)
+        }
         PostAction::ChannelLoaded { .. }
         | PostAction::OlderLoaded { .. }
         | PostAction::NewerLoaded { .. } => Vec::new(),

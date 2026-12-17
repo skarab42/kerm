@@ -38,9 +38,7 @@ impl ChatClient {
     }
 
     /// Fetches the current authenticated user for a workspace (`GET /api/v4/users/me`).
-    ///
     /// # Errors
-    ///
     /// Returns [`ApiError`] on transport, HTTP status, or JSON decoding failure.
     pub async fn get_me(&self, subdomain: &Subdomain) -> Result<CurrentUser, ApiError> {
         let url = self.resolver.workspace_url(subdomain, "/api/v4/users/me")?;
@@ -48,9 +46,7 @@ impl ChatClient {
     }
 
     /// Fetches team-level unread counters (`GET /api/v4/users/me/teams/unread`).
-    ///
     /// # Errors
-    ///
     /// Returns [`ApiError`] on transport, HTTP status, or JSON decoding failure.
     pub async fn list_team_unreads(
         &self,
@@ -63,9 +59,7 @@ impl ChatClient {
     }
 
     /// Lists all channels for the authenticated user in `team_id`.
-    ///
     /// # Errors
-    ///
     /// Returns [`ApiError`] on transport, HTTP status, or JSON decoding failure.
     pub async fn list_team_channels(
         &self,
@@ -78,9 +72,7 @@ impl ChatClient {
     }
 
     /// Lists per-channel membership snapshots in `team_id` (required for unread calculation).
-    ///
     /// # Errors
-    ///
     /// Returns [`ApiError`] on transport, HTTP status, or JSON decoding failure.
     pub async fn list_channel_members(
         &self,
@@ -93,9 +85,7 @@ impl ChatClient {
     }
 
     /// Lists sidebar channel categories in `team_id`.
-    ///
     /// # Errors
-    ///
     /// Returns [`ApiError`] on transport, HTTP status, or JSON decoding failure.
     pub async fn list_channel_categories(
         &self,
@@ -164,9 +154,7 @@ impl ChatClient {
     /// Fetches user presence statuses in batch (`POST /api/v4/users/status/ids`).
     ///
     /// Returns an empty vector without hitting the network when `user_ids` is empty.
-    ///
     /// # Errors
-    ///
     /// Returns [`ApiError`] on transport, HTTP status, or JSON decoding failure.
     pub async fn get_user_statuses_by_ids(
         &self,
@@ -183,9 +171,7 @@ impl ChatClient {
     }
 
     /// Fetches the authenticated user's own presence status (`GET /api/v4/users/me/status`).
-    ///
     /// # Errors
-    ///
     /// Returns [`ApiError`] on transport, HTTP status, or JSON decoding failure.
     pub async fn get_my_status(&self, subdomain: &Subdomain) -> Result<UserStatus, ApiError> {
         let url = self
@@ -195,9 +181,7 @@ impl ChatClient {
     }
 
     /// Updates the authenticated user's presence status (`PUT /api/v4/users/me/status`).
-    ///
     /// # Errors
-    ///
     /// Returns [`ApiError`] on transport, HTTP status, or JSON decoding failure.
     pub async fn update_my_status(
         &self,
@@ -210,10 +194,17 @@ impl ChatClient {
         self.send_json(self.http.put(url).json(request)).await
     }
 
-    /// Sends a new post (`POST /api/v4/posts`).
-    ///
+    /// Fetches a single post by UUID (`GET /api/v4/posts/{post_id}`).
     /// # Errors
-    ///
+    /// Returns [`ApiError`] on transport, HTTP status, or JSON decoding failure.
+    pub async fn get_post(&self, subdomain: &Subdomain, post_id: Uuid) -> Result<Post, ApiError> {
+        let path = format!("/api/v4/posts/{post_id}");
+        let url = self.resolver.workspace_url(subdomain, &path)?;
+        self.send_json(self.http.get(url)).await
+    }
+
+    /// Sends a new post (`POST /api/v4/posts`).
+    /// # Errors
     /// Returns [`ApiError::InvalidInput`] if the message is empty and `file_ids` is empty,
     /// or [`ApiError`] on failure.
     pub async fn create_post(
@@ -229,9 +220,7 @@ impl ChatClient {
     }
 
     /// Partially updates an existing post (`PUT /api/v4/posts/:postId/patch`).
-    ///
     /// # Errors
-    ///
     /// Returns [`ApiError::InvalidInput`] if the message is empty, or [`ApiError`] on failure.
     pub async fn patch_post(
         &self,

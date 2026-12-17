@@ -1,8 +1,12 @@
 //! Post URL, file type, `OpenGraph` embed, and webhook attachment media extraction helpers.
 
+mod permalink;
+
 use std::{collections::HashSet, path::Path};
 
 use kerm_chat_api::models::post::{FileInfo, MessageAttachment, Post, PostEmbed};
+
+pub use self::permalink::{PermalinkTarget, extract_permalink_targets};
 
 /// Previewable media item extracted from a [`Post`] for the in-TUI media preview gallery.
 #[derive(Debug, Clone, PartialEq, Eq)]

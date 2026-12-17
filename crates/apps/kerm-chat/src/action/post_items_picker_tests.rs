@@ -1,14 +1,20 @@
 //! Reducer and mouse interaction tests for the multi-item post picker (`o`, `s`, `g`).
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
-use kerm_chat_api::models::{channel::Channel, post::Post, server::Server};
+use kerm_chat_api::{
+    PostPageCursor,
+    models::{channel::Channel, post::Post, server::Server},
+};
+use kerm_chat_core::attachments::PermalinkTarget;
 use kerm_tui::ThemePreset;
 use ratatui::{Terminal, backend::TestBackend};
 use serde_json::json;
 use uuid::Uuid;
 
-use super::{Action, Effect, MediaEffect, reduce};
-use crate::state::{AppState, FocusPane, LoadStatus, Overlay, PostItemAction};
+use super::{Action, Effect, MediaEffect, PostAction, QueryEffect, reduce};
+use crate::state::{
+    AppState, BannerKind, FocusPane, LoadStatus, Overlay, PostItemAction, PostPickerItem,
+};
 
 fn seed_state_with_post(post: Post) -> Result<AppState, Box<dyn std::error::Error>> {
     let mut state = AppState::new(ThemePreset::Charm);
@@ -284,6 +290,193 @@ fn mouse_wheel_and_click_activate_picker_row() -> Result<(), Box<dyn std::error:
     assert!(matches!(
         fx.as_slice(),
         [Effect::Media(MediaEffect::OpenUrl(url))] if url == "https://two.example.com"
+    ));
+    Ok(())
+}
+
+const LOCAL_PERMALINK_ID: Uuid = Uuid::from_u128(301);
+const REMOTE_PERMALINK_ID: Uuid = Uuid::from_u128(302);
+const EMBEDDED_PERMALINK_ID: Uuid = Uuid::from_u128(303);
+
+fn seed_multi_permalink_state() -> Result<AppState, Box<dyn std::error::Error>> {
+    let ch = Uuid::from_u128(10);
+    let local_post: Post = serde_json::from_value(json!({
+        "id": LOCAL_PERMALINK_ID, "channel_id": ch, "user_id": Uuid::from_u128(99),
+        "message": "Cached locally", "create_at": 1_765_026_000_000_u64
+    }))?;
+    let msg = format!(
+        "See https://acme.kchat.infomaniak.com/acme/pl/{LOCAL_PERMALINK_ID} \
+         and https://acme.kchat.infomaniak.com/acme/pl/{REMOTE_PERMALINK_ID} \
+         and https://acme.kchat.infomaniak.com/acme/pl/{EMBEDDED_PERMALINK_ID}"
+    );
+    let host_post: Post = serde_json::from_value(json!({
+        "id": Uuid::from_u128(310), "channel_id": ch, "user_id": Uuid::from_u128(99),
+        "message": msg, "create_at": 1_765_026_100_000_u64,
+        "metadata": { "embeds": [permalink_embed_json(EMBEDDED_PERMALINK_ID, ch, "Server embedded")] }
+    }))?;
+    let mut state = seed_state_with_post(host_post)?;
+    state.stream.posts.insert(0, local_post);
+    Ok(state)
+}
+
+#[test]
+fn jump_multi_permalink_urls_with_single_server_embed_uses_local_cache_and_remote_fetch()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = seed_multi_permalink_state()?;
+
+    let fx = reduce(&mut state, key(KeyCode::Char('g')));
+    assert_eq!(fx.len(), 0);
+    let Overlay::PostItemsPicker(picker) = &state.overlay else {
+        return Err("expected PostItemsPicker overlay".into());
+    };
+    assert_eq!(picker.action, PostItemAction::JumpPermalink);
+    assert_eq!(picker.items.len(), 3);
+    assert!(matches!(
+        &picker.items[0],
+        PostPickerItem::Permalink(PermalinkTarget::Embed(e))
+            if e.post_id == LOCAL_PERMALINK_ID && e.post.message == "Cached locally"
+    ));
+    assert!(matches!(
+        &picker.items[1],
+        PostPickerItem::Permalink(PermalinkTarget::PostId { post_id, .. })
+            if *post_id == REMOTE_PERMALINK_ID
+    ));
+    assert!(matches!(
+        &picker.items[2],
+        PostPickerItem::Permalink(PermalinkTarget::Embed(e)) if e.post_id == EMBEDDED_PERMALINK_ID
+    ));
+
+    let fx_local = reduce(&mut state, key(KeyCode::Enter));
+    assert_eq!(state.overlay, Overlay::None);
+    assert_eq!(fx_local.len(), 0);
+    assert_eq!(state.stream.selected_post_id, Some(LOCAL_PERMALINK_ID));
+
+    state.stream.selected_post_id = Some(Uuid::from_u128(310));
+    let _ = reduce(&mut state, key(KeyCode::Char('g')));
+    let _ = reduce(&mut state, key(KeyCode::Down));
+    let fx_remote = reduce(&mut state, key(KeyCode::Enter));
+    assert_eq!(state.overlay, Overlay::None);
+    assert!(matches!(
+        fx_remote.as_slice(),
+        [Effect::Query(QueryEffect::LoadPostForJump { generation, subdomain, post_id })]
+            if *generation == state.workspace_generation
+                && subdomain.as_str() == "acme"
+                && *post_id == REMOTE_PERMALINK_ID
+    ));
+    Ok(())
+}
+
+fn dispatch_jump_loaded(state: &mut AppState, generation: u64, post: Post) -> Vec<Effect> {
+    reduce(
+        state,
+        Action::Post(PostAction::ForJumpLoaded {
+            generation,
+            result: Ok(Box::new(post)),
+        }),
+    )
+}
+
+#[test]
+fn post_for_jump_loaded_handles_stale_deleted_unavailable_and_valid_targets()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (ch, other_ch) = (Uuid::from_u128(10), Uuid::from_u128(11));
+    let mut state = seed_multi_permalink_state()?;
+    state.channels.push(serde_json::from_value(json!({
+        "id": other_ch, "team_id": Uuid::from_u128(2),
+        "type": "O", "display_name": "releases", "name": "releases"
+    }))?);
+
+    let current_gen = state.workspace_generation;
+    let remote_post: Post = serde_json::from_value(json!({
+        "id": REMOTE_PERMALINK_ID, "channel_id": other_ch, "user_id": Uuid::from_u128(99),
+        "message": "Remote post", "create_at": 1_765_026_050_000_u64
+    }))?;
+    assert_eq!(
+        dispatch_jump_loaded(&mut state, current_gen + 99, remote_post.clone()).len(),
+        0
+    );
+    assert_eq!(state.active_channel_id, Some(ch));
+
+    let mut deleted_post = remote_post.clone();
+    deleted_post.delete_at = Some(1_765_026_090_000);
+    assert_eq!(
+        dispatch_jump_loaded(&mut state, current_gen, deleted_post).len(),
+        0
+    );
+    assert!(state.banner.is_some());
+
+    let mut foreign_post = remote_post.clone();
+    foreign_post.channel_id = Uuid::from_u128(999);
+    assert_eq!(
+        dispatch_jump_loaded(&mut state, current_gen, foreign_post).len(),
+        0
+    );
+    assert!(
+        state
+            .banner
+            .as_ref()
+            .is_some_and(|b| b.kind == BannerKind::Error)
+    );
+
+    let loaded_fx = dispatch_jump_loaded(&mut state, current_gen, remote_post);
+    assert_eq!(state.active_channel_id, Some(other_ch));
+    assert_eq!(state.pending_jump_post_id, Some(REMOTE_PERMALINK_ID));
+    assert!(loaded_fx.iter().any(|e| matches!(
+        e,
+        Effect::Query(QueryEffect::LoadChannelPosts(p))
+            if p.channel_id == other_ch && p.cursor == PostPageCursor::Around(REMOTE_PERMALINK_ID)
+    )));
+    Ok(())
+}
+
+#[test]
+fn cached_dm_permalink_resolves_peer_username_instead_of_raw_slug()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (me_id, peer_id, dm_ch_id) = (
+        Uuid::from_u128(50),
+        Uuid::from_u128(51),
+        Uuid::from_u128(52),
+    );
+    let (dm_post_id, second_id) = (Uuid::from_u128(401), Uuid::from_u128(402));
+    let dm_post: Post = serde_json::from_value(json!({
+        "id": dm_post_id, "channel_id": dm_ch_id, "user_id": peer_id,
+        "message": "DM secret note", "create_at": 1_765_026_000_000_u64
+    }))?;
+    let host_post: Post = serde_json::from_value(json!({
+        "id": Uuid::from_u128(410), "channel_id": dm_ch_id, "user_id": me_id,
+        "message": format!(
+            "See https://acme.kchat.infomaniak.com/acme/pl/{dm_post_id} \
+             and https://acme.kchat.infomaniak.com/acme/pl/{second_id}"
+        ),
+        "create_at": 1_765_026_100_000_u64
+    }))?;
+
+    let mut state = seed_state_with_post(host_post)?;
+    state.me = Some(serde_json::from_value(json!({
+        "id": me_id, "user_id": 50, "username": "me"
+    }))?);
+    state.users.insert(
+        peer_id,
+        serde_json::from_value(json!({ "id": peer_id, "user_id": 51, "username": "alice" }))?,
+    );
+    state.channels = vec![serde_json::from_value(json!({
+        "id": dm_ch_id, "team_id": "", "type": "D",
+        "display_name": "", "name": format!("{me_id}__{peer_id}")
+    }))?];
+    state.stream.posts.insert(0, dm_post);
+    state.rebuild_sidebar();
+
+    let fx = reduce(&mut state, key(KeyCode::Char('g')));
+    assert_eq!(fx.len(), 0);
+    let Overlay::PostItemsPicker(picker) = &state.overlay else {
+        return Err("expected PostItemsPicker overlay".into());
+    };
+    assert!(matches!(
+        &picker.items[0],
+        PostPickerItem::Permalink(PermalinkTarget::Embed(e))
+            if e.post_id == dm_post_id
+                && e.channel_display_name.as_deref() == Some("alice")
+                && e.channel_type.as_deref() == Some("D")
     ));
     Ok(())
 }

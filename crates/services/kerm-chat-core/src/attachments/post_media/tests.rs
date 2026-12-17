@@ -2,8 +2,9 @@ use kerm_chat_api::models::post::Post;
 use uuid::Uuid;
 
 use super::{
-    OpenableItem, PreviewItem, extract_embed_thumbnail, extract_openable_items, extract_post_url,
-    extract_preview_items, post_files, post_has_openable, post_has_previewable,
+    OpenableItem, PermalinkTarget, PreviewItem, extract_embed_thumbnail, extract_openable_items,
+    extract_permalink_targets, extract_post_url, extract_preview_items, post_files,
+    post_has_openable, post_has_previewable,
 };
 
 fn webhook_post(id: u128, attachments: &serde_json::Value) -> Result<Post, serde_json::Error> {
@@ -248,6 +249,99 @@ fn extract_openable_items_collects_files_embeds_markdown_and_webhooks_with_dedup
             (None, "https://docs.example.com/ci"),
             (None, "https://ci.example.com/badge.png"),
         ]
+    );
+    Ok(())
+}
+
+fn permalink_embed_entry(target_id: Uuid, msg: &str) -> serde_json::Value {
+    serde_json::json!({
+        "type": "permalink",
+        "data": {
+            "post_id": target_id,
+            "team_name": "acme",
+            "channel_id": Uuid::from_u128(20),
+            "channel_display_name": "general",
+            "channel_type": "O",
+            "post": {
+                "id": target_id,
+                "channel_id": Uuid::from_u128(20),
+                "user_id": Uuid::from_u128(30),
+                "message": msg,
+                "create_at": 1_700_000_000_000_u64
+            }
+        }
+    })
+}
+
+#[test]
+fn extract_permalink_targets_preserves_order_when_server_embeds_only_last()
+-> Result<(), serde_json::Error> {
+    let first_id = Uuid::from_u128(501);
+    let second_id = Uuid::from_u128(502);
+    let extra_embed_id = Uuid::from_u128(503);
+    let url_first = format!("https://acme.kchat.infomaniak.com/acme/pl/{first_id}");
+    let url_second = format!("https://ACME.kchat.infomaniak.com/acme/pl/{second_id}/?foo=1#top");
+
+    let post: Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(500),
+        "channel_id": Uuid::from_u128(20),
+        "user_id": Uuid::from_u128(30),
+        "message": format!("First {url_first} then {url_second} and dup {url_first}"),
+        "create_at": 1_700_000_000_000_u64,
+        "metadata": {
+            "embeds": [
+                permalink_embed_entry(second_id, "Second target"),
+                permalink_embed_entry(extra_embed_id, "Extra server embed")
+            ]
+        }
+    }))?;
+
+    let targets = extract_permalink_targets(&post, "acme");
+    assert_eq!(targets.len(), 3);
+    assert_eq!(
+        targets[0],
+        PermalinkTarget::PostId {
+            post_id: first_id,
+            url: url_first,
+        }
+    );
+    assert!(matches!(
+        &targets[1],
+        PermalinkTarget::Embed(embed) if embed.post_id == second_id && embed.post.message == "Second target"
+    ));
+    assert!(matches!(
+        &targets[2],
+        PermalinkTarget::Embed(embed) if embed.post_id == extra_embed_id
+    ));
+    Ok(())
+}
+
+#[test]
+fn extract_permalink_targets_ignores_cross_workspace_and_invalid_paths()
+-> Result<(), serde_json::Error> {
+    let valid_id = Uuid::from_u128(601);
+    let other_id = Uuid::from_u128(602);
+    let post: Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(600),
+        "channel_id": Uuid::from_u128(20),
+        "user_id": Uuid::from_u128(30),
+        "message": format!(
+            "Other https://other.kchat.infomaniak.com/other/pl/{other_id} \
+             bad https://acme.kchat.infomaniak.com/acme/pl/not-a-uuid \
+             extra https://acme.kchat.infomaniak.com/acme/pl/{valid_id}/extra \
+             http http://acme.kchat.infomaniak.com/acme/pl/{other_id} \
+             ok https://acme.kchat.infomaniak.com/acme/pl/{valid_id}"
+        ),
+        "create_at": 1_700_000_000_000_u64
+    }))?;
+
+    let targets = extract_permalink_targets(&post, "acme");
+    assert_eq!(
+        targets,
+        vec![PermalinkTarget::PostId {
+            post_id: valid_id,
+            url: format!("https://acme.kchat.infomaniak.com/acme/pl/{valid_id}"),
+        }]
     );
     Ok(())
 }

@@ -99,6 +99,11 @@ pub(crate) enum QueryEffect {
     LoadOlderPosts(OlderPostsParams),
     LoadNewerPosts(NewerPostsParams),
     LoadPostThread(ThreadLoadParams),
+    LoadPostForJump {
+        generation: u64,
+        subdomain: Subdomain,
+        post_id: Uuid,
+    },
     LoadThreadsList(ThreadsListLoadParams),
     RefreshChannels {
         generation: u64,

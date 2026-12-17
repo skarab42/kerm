@@ -1444,3 +1444,30 @@ async fn conference_endpoints_reject_invalid_path_segments()
     ));
     Ok(())
 }
+
+#[tokio::test]
+async fn get_post_fetches_single_post_by_uuid() -> Result<(), Box<dyn std::error::Error>> {
+    let sub = Subdomain::parse("acme")?;
+    let post_id = Uuid::from_u128(901);
+    let channel_id = Uuid::from_u128(902);
+    let response_body = serde_json::json!({
+        "id": post_id,
+        "channel_id": channel_id,
+        "user_id": Uuid::from_u128(903),
+        "message": "Fetched target post",
+        "create_at": 1_700_000_000_000_u64
+    })
+    .to_string();
+
+    let (url, rx) = spawn_single_response_server(json_ok_response(&response_body))?;
+    let post = make_client(url)?.get_post(&sub, post_id).await?;
+    assert_eq!(post.id, post_id);
+    assert_eq!(post.channel_id, channel_id);
+    assert_eq!(post.message, "Fetched target post");
+    let req = rx.recv()?;
+    assert_eq!(
+        req.request_line,
+        format!("GET /api/v4/posts/{post_id} HTTP/1.1")
+    );
+    Ok(())
+}

@@ -95,6 +95,28 @@ impl AppState {
         )
     }
 
+    /// Resolves a plain display label (without `#`/`🔒`/`@` prefix) for `channel_id`, preferring
+    /// resolved sidebar entries so direct messages show the peer name instead of `<uuid>__<uuid>`.
+    #[must_use]
+    pub(crate) fn channel_display_label(&self, channel_id: Uuid) -> Option<String> {
+        if let Some(label) = self
+            .channel_entries
+            .iter()
+            .find(|e| e.channel.id == channel_id)
+            .map(|e| e.label.trim())
+            .filter(|s| !s.is_empty())
+        {
+            return Some(label.to_owned());
+        }
+        let ch = self.channels.iter().find(|c| c.id == channel_id)?;
+        let raw = if ch.display_name.trim().is_empty() {
+            ch.name.trim()
+        } else {
+            ch.display_name.trim()
+        };
+        (!raw.is_empty()).then(|| raw.to_owned())
+    }
+
     /// Resolves a display target (`#channel`, `🔒 private`, `@dm`) for `channel_id`.
     #[must_use]
     pub(crate) fn channel_display_target(&self, channel_id: Uuid) -> String {

@@ -5,7 +5,7 @@ use kerm_tui::{CommonGlobalAction, DispatchOutcome, ListPickerAction, handle_lis
 
 use super::{
     Effect,
-    jump::jump_to_permalink_embed,
+    jump::jump_to_permalink_target,
     media::{emit_download_attachment, emit_open_url},
     overlays::{PickerConfirmFn, PickerMoveFn},
 };
@@ -58,8 +58,8 @@ pub(super) fn confirm_post_items_picker(state: &mut AppState) -> Vec<Effect> {
         (PostItemAction::Save, PostPickerItem::File(file)) => {
             emit_download_attachment(state, file.id.clone(), file.name.clone(), false)
         }
-        (PostItemAction::JumpPermalink, PostPickerItem::Permalink(embed)) => {
-            jump_to_permalink_embed(state, embed)
+        (PostItemAction::JumpPermalink, PostPickerItem::Permalink(target)) => {
+            jump_to_permalink_target(state, target)
         }
         _ => Vec::new(),
     }

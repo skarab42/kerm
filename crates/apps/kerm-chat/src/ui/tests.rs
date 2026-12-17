@@ -1166,6 +1166,7 @@ struct PickerFixtures {
 
 fn sample_picker_fixtures() -> Result<PickerFixtures, serde_json::Error> {
     use kerm_chat_api::models::post::{FileInfo, Post};
+    use kerm_chat_core::attachments::PermalinkTarget;
 
     use crate::state::PostPickerItem;
 
@@ -1213,7 +1214,7 @@ fn sample_picker_fixtures() -> Result<PickerFixtures, serde_json::Error> {
         permalinks: quote_post
             .permalink_embeds()
             .into_iter()
-            .map(|e| PostPickerItem::Permalink(Box::new(e)))
+            .map(|e| PostPickerItem::Permalink(PermalinkTarget::Embed(Box::new(e))))
             .collect(),
     })
 }
@@ -1272,6 +1273,38 @@ fn post_items_picker_renders_mixed_items_and_permalinks_in_en_and_fr()
             assert!(jump_out.contains(deleted_marker));
         }
     }
+    Ok(())
+}
+
+#[test]
+fn post_items_picker_renders_embed_and_unloaded_post_id_targets()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kerm_chat_core::attachments::PermalinkTarget;
+
+    use crate::state::{PostItemAction, PostItemsPickerState, PostPickerItem};
+
+    let fixtures = sample_picker_fixtures()?;
+    let remote_id = Uuid::parse_str("01a264c6-9122-717d-8229-26dcf47fa4be")?;
+    let mut items = vec![PostPickerItem::Permalink(PermalinkTarget::PostId {
+        post_id: remote_id,
+        url: format!("https://acme.kchat.infomaniak.com/acme/pl/{remote_id}"),
+    })];
+    items.push(fixtures.permalinks[0].clone());
+
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.load_status = LoadStatus::Ready;
+    state.users.insert(fixtures.bob.id, fixtures.bob);
+    state.overlay = Overlay::PostItemsPicker(Box::new(PostItemsPickerState {
+        action: PostItemAction::JumpPermalink,
+        items,
+        selected: 0,
+    }));
+
+    let out = render_to_string(&state, 100, 24)?;
+    assert!(out.contains("/pl/01a264c6"), "missing short post id: {out}");
+    assert!(out.contains("acme.kchat"), "missing host hint: {out}");
+    assert!(out.contains("bob: Ship v0.5.0 today"));
+    assert!(out.contains("#releases"));
     Ok(())
 }
 

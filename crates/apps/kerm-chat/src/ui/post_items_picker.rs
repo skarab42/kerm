@@ -1,7 +1,7 @@
 //! Centered modal picker for posts with multiple files, links, or quoted permalinks (`o`, `s`, `g`).
 
 use kerm_chat_api::models::post::{FileInfo, PermalinkEmbed};
-use kerm_chat_core::attachments::{is_image_file, is_text_file};
+use kerm_chat_core::attachments::{PermalinkTarget, is_image_file, is_text_file};
 use kerm_tui::{Theme, list_window, render_modal_frame};
 use ratatui::{
     Frame,
@@ -140,7 +140,7 @@ fn describe_item(
     match item {
         PostPickerItem::File(file) => describe_file(file),
         PostPickerItem::Link { label, url } => describe_link(label.as_deref(), url),
-        PostPickerItem::Permalink(embed) => describe_permalink(embed, state),
+        PostPickerItem::Permalink(target) => describe_permalink_target(target, state),
     }
 }
 
@@ -171,6 +171,23 @@ fn describe_link(label: Option<&str>, url: &str) -> (&'static str, String, Optio
             ("🔗", title, Some(meta))
         }
         None => ("🔗", clean_url, None),
+    }
+}
+
+fn describe_permalink_target(
+    target: &PermalinkTarget,
+    state: &AppState,
+) -> (&'static str, String, Option<String>) {
+    match target {
+        PermalinkTarget::Embed(embed) => describe_permalink(embed, state),
+        PermalinkTarget::PostId { post_id, url } => {
+            let clean_url = sanitize_terminal_text(url);
+            let id_str = post_id.to_string();
+            let short_id = id_str.split('-').next().unwrap_or(&id_str);
+            let primary = format!("/pl/{short_id}");
+            let meta = extract_url_host(&clean_url).map(str::to_owned);
+            ("💬", primary, meta)
+        }
     }
 }
 
