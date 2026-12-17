@@ -13,7 +13,7 @@ use ratatui::{
 };
 use rust_i18n::t;
 
-use super::{render_modal_footer, sidebar::truncate_to_width, spinner_glyph};
+use super::{render_modal_footer, sidebar::truncate_to_width};
 use crate::{
     format::{sanitize_multiline_text, sanitize_terminal_text},
     state::{AppState, MediaPreviewContent, MediaPreviewState},
@@ -107,24 +107,8 @@ fn render_body(frame: &mut Frame<'_>, area: Rect, state: &AppState, preview: &Me
 }
 
 fn render_loading_body(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let spinner = spinner_glyph(state.spinner_frame);
-    let line = Line::from(vec![
-        Span::styled(
-            format!("{spinner} "),
-            Style::default().fg(state.theme.accent),
-        ),
-        Span::styled(
-            t!("media.preview_loading").into_owned(),
-            Style::default().fg(state.theme.text_muted),
-        ),
-    ]);
-    let row = Rect::new(
-        area.x,
-        area.y.saturating_add(area.height / 2),
-        area.width,
-        1,
-    );
-    frame.render_widget(Paragraph::new(line).alignment(Alignment::Center), row);
+    let label = t!("media.preview_loading");
+    kerm_tui::render_centered_spinner(frame, area, state.spinner_frame, &label, &state.theme);
 }
 
 fn render_text_body(

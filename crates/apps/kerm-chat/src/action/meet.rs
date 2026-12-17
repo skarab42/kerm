@@ -248,17 +248,11 @@ fn handle_meet_exited(state: &mut AppState, error: Option<String>) -> Vec<Effect
     } else {
         state.clear_banner();
     }
-    let Some(server) = state.active_server() else {
+    let Some((generation, subdomain, mut effects)) =
+        super::workspace::start_active_server_refresh(state)
+    else {
         return Vec::new();
     };
-    let subdomain = server.name.clone();
-    let team_id = server.effective_team_id();
-    let generation = state.workspace_generation;
-    let mut effects = vec![Effect::Query(QueryEffect::RefreshChannels {
-        generation,
-        subdomain: subdomain.clone(),
-        team_id,
-    })];
     if let Some(channel_id) = state.active_channel_id {
         let request_id = state.next_posts_request_id();
         effects.push(Effect::Query(QueryEffect::LoadChannelPosts(

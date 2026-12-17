@@ -9,6 +9,8 @@ mod i18n;
 mod keymap;
 mod runtime;
 mod state;
+#[cfg(test)]
+mod test_helpers;
 mod ui;
 
 pub use app::run_cli;

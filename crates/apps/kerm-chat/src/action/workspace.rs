@@ -7,10 +7,16 @@ use std::collections::HashMap;
 
 pub(super) use auth::{handle_auth_failed, handle_logged_out};
 use kerm_chat_api::{
-    PostPageCursor,
-    models::user::{CustomStatus, PresenceState, UserStatus},
+    PostPageCursor, Subdomain,
+    models::{
+        channel::{Channel, ChannelCategory, ChannelMember},
+        user::{CustomStatus, PresenceState, UserStatus},
+    },
 };
-use kerm_chat_core::{loader::ChannelsRefreshSnapshot, params::PostLoadParams};
+use kerm_chat_core::{
+    loader::{ChannelsRefreshSnapshot, UnreadThreadsTotals},
+    params::PostLoadParams,
+};
 use kerm_chat_rt::{ConnectionState, WorkspaceSubscription};
 use rust_i18n::t;
 pub(super) use switching::{handle_workspace_switch, switch_to_workspace};
@@ -24,6 +30,44 @@ use crate::{
     state::{AppState, FocusPane, LoadStatus, MainView, Overlay, RealtimeSyncState, Screen},
 };
 
+struct ChannelCatalog {
+    channels: Vec<Channel>,
+    members: Vec<ChannelMember>,
+    categories: Vec<ChannelCategory>,
+    category_order: Vec<String>,
+    unread_threads_totals: UnreadThreadsTotals,
+}
+
+fn apply_channel_catalog(state: &mut AppState, catalog: ChannelCatalog) {
+    state.channels = catalog.channels;
+    state.members = catalog
+        .members
+        .into_iter()
+        .map(|m| (m.channel_id, m))
+        .collect();
+    state.categories = catalog.categories;
+    state.category_order = catalog.category_order;
+    state.apply_unread_threads_totals(
+        catalog.unread_threads_totals.unread_threads,
+        catalog.unread_threads_totals.unread_mentions,
+    );
+}
+
+pub(super) fn start_active_server_refresh(
+    state: &AppState,
+) -> Option<(u64, Subdomain, Vec<Effect>)> {
+    let server = state.active_server()?;
+    let subdomain = server.name.clone();
+    let team_id = server.effective_team_id();
+    let generation = state.workspace_generation;
+    let effects = vec![Effect::Query(QueryEffect::RefreshChannels {
+        generation,
+        subdomain: subdomain.clone(),
+        team_id,
+    })];
+    Some((generation, subdomain, effects))
+}
+
 pub(super) fn apply_channels_refresh(
     state: &mut AppState,
     generation: u64,
@@ -32,17 +76,15 @@ pub(super) fn apply_channels_refresh(
     if generation != state.workspace_generation {
         return Vec::new();
     }
-    state.channels = snapshot.channels;
-    state.members = snapshot
-        .members
-        .into_iter()
-        .map(|m| (m.channel_id, m))
-        .collect();
-    state.categories = snapshot.categories;
-    state.category_order = snapshot.category_order;
-    state.apply_unread_threads_totals(
-        snapshot.unread_threads_totals.unread_threads,
-        snapshot.unread_threads_totals.unread_mentions,
+    apply_channel_catalog(
+        state,
+        ChannelCatalog {
+            channels: snapshot.channels,
+            members: snapshot.members,
+            categories: snapshot.categories,
+            category_order: snapshot.category_order,
+            unread_threads_totals: snapshot.unread_threads_totals,
+        },
     );
     state.insert_users(snapshot.users);
     state.statuses.extend(snapshot.statuses);
@@ -169,17 +211,15 @@ fn populate_workspace_snapshot(state: &mut AppState, snapshot: WorkspaceSnapshot
     state.active_server_idx = snapshot.active_server_idx;
     state.my_custom_status = decode_custom_status(&snapshot.me);
     state.me = Some(snapshot.me);
-    state.channels = snapshot.channels;
-    state.members = snapshot
-        .members
-        .into_iter()
-        .map(|m| (m.channel_id, m))
-        .collect();
-    state.categories = snapshot.categories;
-    state.category_order = snapshot.category_order;
-    state.apply_unread_threads_totals(
-        snapshot.unread_threads_totals.unread_threads,
-        snapshot.unread_threads_totals.unread_mentions,
+    apply_channel_catalog(
+        state,
+        ChannelCatalog {
+            channels: snapshot.channels,
+            members: snapshot.members,
+            categories: snapshot.categories,
+            category_order: snapshot.category_order,
+            unread_threads_totals: snapshot.unread_threads_totals,
+        },
     );
     state.set_drafts(snapshot.drafts);
     state.flagged_post_ids = snapshot.flagged_post_ids;

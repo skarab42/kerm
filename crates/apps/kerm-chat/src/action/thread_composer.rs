@@ -86,58 +86,62 @@ fn apply_thread_composer_edit(state: &mut AppState, key: KeyEvent) {
     }
 }
 
+fn with_thread_completion_ctx(
+    state: &mut AppState,
+    f: impl FnOnce(
+        &mut crate::state::ThreadState,
+        ComposerStyle<'_>,
+        &[kerm_tui::SlashCompletion],
+    ) -> bool,
+) -> bool {
+    let completions = state.thread_completions();
+    if completions.is_empty() {
+        return false;
+    }
+    let focused = state.is_thread_composer_focused();
+    let placeholder = t!("thread.reply_placeholder").into_owned();
+    let theme = &state.theme;
+    let Some(thread) = state.thread.as_deref_mut() else {
+        return false;
+    };
+    let style = ComposerStyle::new(theme, &placeholder, focused);
+    f(thread, style, &completions)
+}
+
 /// Applies `Tab` / `Shift+Tab` inline completion on the open thread composer, returning `true`
 /// when the key was consumed.
 pub(super) fn try_thread_tab_completion(state: &mut AppState, reverse: bool) -> bool {
-    let completions = state.thread_completions();
-    if completions.is_empty() {
-        return false;
-    }
-    let focused = state.is_thread_composer_focused();
-    let placeholder = t!("thread.reply_placeholder").into_owned();
-    let theme = &state.theme;
-    let Some(thread) = state.thread.as_deref_mut() else {
-        return false;
-    };
-    if reverse && thread.completion_visibility != CompletionVisibility::Visible {
-        return false;
-    }
-    let style = ComposerStyle::new(theme, &placeholder, focused);
-    let applied = kerm_tui::apply_inline_tab_completion(
-        &mut thread.composer,
-        style,
-        &mut thread.inline_cycle,
-        &completions,
-        reverse,
-    );
-    if applied {
-        thread.completion_visibility = CompletionVisibility::Visible;
-    }
-    applied
+    with_thread_completion_ctx(state, |thread, style, completions| {
+        if reverse && thread.completion_visibility != CompletionVisibility::Visible {
+            return false;
+        }
+        let applied = kerm_tui::apply_inline_tab_completion(
+            &mut thread.composer,
+            style,
+            &mut thread.inline_cycle,
+            completions,
+            reverse,
+        );
+        if applied {
+            thread.completion_visibility = CompletionVisibility::Visible;
+        }
+        applied
+    })
 }
 
 fn try_accept_thread_ghost(state: &mut AppState) -> bool {
-    let completions = state.thread_completions();
-    if completions.is_empty() {
-        return false;
-    }
-    let focused = state.is_thread_composer_focused();
-    let placeholder = t!("thread.reply_placeholder").into_owned();
-    let theme = &state.theme;
-    let Some(thread) = state.thread.as_deref_mut() else {
-        return false;
-    };
-    let style = ComposerStyle::new(theme, &placeholder, focused);
-    let accepted = kerm_tui::accept_ghost_completion(
-        &mut thread.composer,
-        style,
-        &completions,
-        thread.completion_visibility,
-    );
-    if accepted {
-        thread.inline_cycle.clear();
-    }
-    accepted
+    with_thread_completion_ctx(state, |thread, style, completions| {
+        let accepted = kerm_tui::accept_ghost_completion(
+            &mut thread.composer,
+            style,
+            completions,
+            thread.completion_visibility,
+        );
+        if accepted {
+            thread.inline_cycle.clear();
+        }
+        accepted
+    })
 }
 
 /// Inserts pasted text into the thread composer (or attaches a dropped local file).

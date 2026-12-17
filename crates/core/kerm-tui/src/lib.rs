@@ -38,7 +38,9 @@ pub use components::{
         configure_composer_textarea, handle_composer_tab_key, new_composer_textarea,
         render_open_composer, replace_composer_text, set_composer_cursor, step_composer_history,
     },
-    dividers::{render_horizontal_divider, render_vertical_divider, spinner_glyph},
+    dividers::{
+        render_centered_spinner, render_horizontal_divider, render_vertical_divider, spinner_glyph,
+    },
     help_bar::{
         build_help_bar_line, build_responsive_help_bar, modal_footer_esc_rect,
         modal_footer_key_rect,
@@ -96,7 +98,8 @@ pub use graphics::{
 };
 pub use history::InputHistory;
 pub use i18n::{
-    FALLBACK_LOCALE, SUPPORTED_LOCALES, detect_locale, extract_toml_keys, normalize_locale,
+    FALLBACK_LOCALE, LocaleGuard, SUPPORTED_LOCALES, detect_locale, extract_toml_keys,
+    normalize_locale,
 };
 pub use kerm_app::{cli, emoji, fuzzy, history, i18n, logging, markdown_scan, os, presets, url};
 pub use keymap::{

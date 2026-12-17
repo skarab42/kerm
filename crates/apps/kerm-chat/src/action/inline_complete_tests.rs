@@ -12,7 +12,7 @@ use ratatui_textarea::CursorMove;
 use uuid::Uuid;
 
 use super::{Action, reduce};
-use crate::state::{AppState, CompletionVisibility, EditingPost, FocusPane, LoadStatus};
+use crate::state::{AppState, CompletionVisibility, EditingPost, FocusPane};
 
 fn key(code: KeyCode) -> Action {
     Action::Key(KeyEvent::new(code, KeyModifiers::NONE))
@@ -50,20 +50,7 @@ fn make_post(id: u128, channel_id: Uuid, user_id: Uuid, message: &str) -> Post {
 }
 
 fn ready_state() -> (AppState, Uuid) {
-    let mut state = AppState::new(ThemePreset::Charm);
-    let ch: Channel = serde_json::from_value(serde_json::json!({
-        "id": Uuid::from_u128(10),
-        "team_id": Uuid::from_u128(1),
-        "type": "O",
-        "display_name": "general",
-        "name": "general"
-    }))
-    .unwrap_or_else(|err| unreachable!("valid channel fixture: {err}"));
-    let ch_id = ch.id;
-    state.channels = vec![ch];
-    state.active_channel_id = Some(ch_id);
-    state.load_status = LoadStatus::Ready;
-    state.rebuild_sidebar();
+    let (mut state, ch_id) = crate::test_helpers::ready_general_state();
 
     let alice = make_user(101, "alice", Some("Alice"));
     let alex = make_user(102, "alex", Some("Alex"));

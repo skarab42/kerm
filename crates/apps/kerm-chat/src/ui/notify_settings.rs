@@ -58,29 +58,15 @@ pub(super) fn render(
 mod tests {
     use kerm_chat_core::config::NotifyMode;
     use kerm_tui::{NotifyCapabilities, ThemePreset};
-    use ratatui::{Terminal, backend::TestBackend};
 
     use crate::{
         state::{AppState, NotifySettingsState, Overlay},
-        ui,
+        test_helpers::render_app_to_string,
     };
 
     fn render_notify_modal(width: u16, height: u16, state: &AppState) -> String {
-        let backend = TestBackend::new(width, height);
-        let mut terminal =
-            Terminal::new(backend).unwrap_or_else(|err| unreachable!("test terminal: {err}"));
-        terminal
-            .draw(|frame| ui::draw(frame, state))
-            .unwrap_or_else(|err| unreachable!("draw frame: {err}"));
-        let buf = terminal.backend().buffer();
-        let mut out = String::new();
-        for y in 0..height {
-            for x in 0..width {
-                out.push_str(buf[(x, y)].symbol());
-            }
-            out.push('\n');
-        }
-        out
+        render_app_to_string(state, width, height)
+            .unwrap_or_else(|err| unreachable!("test terminal: {err}"))
     }
 
     #[test]

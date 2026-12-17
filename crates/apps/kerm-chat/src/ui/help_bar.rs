@@ -143,16 +143,20 @@ fn sidebar_help_entries(state: &AppState) -> Vec<(String, String)> {
     items
 }
 
-fn messages_idle_help_entries(km: &ChatKeymap) -> Vec<(String, String)> {
-    let mut items = Vec::new();
+fn push_messages_scroll_key(items: &mut Vec<(String, String)>, km: &ChatKeymap) {
     push_key(
-        &mut items,
+        items,
         pair_key(
             km.messages.primary_key(ChatMessagesAction::MoveUp),
             km.messages.primary_key(ChatMessagesAction::MoveDown),
         ),
         "help.scroll",
     );
+}
+
+fn messages_idle_help_entries(km: &ChatKeymap) -> Vec<(String, String)> {
+    let mut items = Vec::new();
+    push_messages_scroll_key(&mut items, km);
     push_key(
         &mut items,
         km.messages.primary_key(ChatMessagesAction::FocusComposer),
@@ -190,14 +194,7 @@ fn threads_list_help_entries() -> Vec<(String, String)> {
 
 fn thread_idle_help_entries(km: &ChatKeymap) -> Vec<(String, String)> {
     let mut items = Vec::new();
-    push_key(
-        &mut items,
-        pair_key(
-            km.messages.primary_key(ChatMessagesAction::MoveUp),
-            km.messages.primary_key(ChatMessagesAction::MoveDown),
-        ),
-        "help.scroll",
-    );
+    push_messages_scroll_key(&mut items, km);
     push_key(
         &mut items,
         km.messages.primary_key(ChatMessagesAction::Confirm),

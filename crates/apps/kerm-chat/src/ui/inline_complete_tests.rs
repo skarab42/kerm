@@ -1,47 +1,16 @@
 //! `TestBackend` UI render tests for inline `@mention` and `:emoji:` autocomplete in main and
 //! thread composers at 80×24 and 120×36.
 
-use kerm_chat_api::models::{channel::Channel, emoji::CustomEmoji, post::Post, user::User};
-use kerm_tui::ThemePreset;
-use ratatui::{Terminal, backend::TestBackend};
+use kerm_chat_api::models::{emoji::CustomEmoji, post::Post, user::User};
 use uuid::Uuid;
 
-use super::draw;
-use crate::state::{AppState, LoadStatus};
-
-fn render_to_string(
-    state: &AppState,
-    width: u16,
-    height: u16,
-) -> Result<String, std::convert::Infallible> {
-    let backend = TestBackend::new(width, height);
-    let mut terminal = Terminal::new(backend)?;
-    terminal.draw(|frame| draw(frame, state))?;
-    Ok((0..height)
-        .map(|y| {
-            (0..width)
-                .map(|x| terminal.backend().buffer()[(x, y)].symbol())
-                .collect::<String>()
-        })
-        .collect::<Vec<_>>()
-        .join("\n"))
-}
+use crate::{
+    state::AppState,
+    test_helpers::{ready_general_state, render_app_to_string as render_to_string},
+};
 
 fn state_with_users_and_emojis() -> (AppState, Uuid) {
-    let mut state = AppState::new(ThemePreset::Charm);
-    let ch: Channel = serde_json::from_value(serde_json::json!({
-        "id": Uuid::from_u128(10),
-        "team_id": Uuid::from_u128(1),
-        "type": "O",
-        "display_name": "general",
-        "name": "general"
-    }))
-    .unwrap_or_else(|err| unreachable!("valid channel fixture: {err}"));
-    let ch_id = ch.id;
-    state.channels = vec![ch];
-    state.active_channel_id = Some(ch_id);
-    state.load_status = LoadStatus::Ready;
-    state.rebuild_sidebar();
+    let (mut state, ch_id) = ready_general_state();
 
     let alice_id = Uuid::from_u128(101);
     state.users.insert(

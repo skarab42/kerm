@@ -93,18 +93,11 @@ fn handle_connection_state(state: &mut AppState, conn: ConnectionState) -> Vec<E
 }
 
 fn build_reconnect_resync_effects(state: &mut AppState) -> Vec<Effect> {
-    let Some(server) = state.active_server() else {
+    let Some((generation, subdomain, mut effects)) =
+        super::workspace::start_active_server_refresh(state)
+    else {
         return Vec::new();
     };
-    let subdomain = server.name.clone();
-    let team_id = server.effective_team_id();
-
-    let generation = state.workspace_generation;
-    let mut effects = vec![Effect::Query(QueryEffect::RefreshChannels {
-        generation,
-        subdomain: subdomain.clone(),
-        team_id,
-    })];
     push_status_refresh(state, generation, &subdomain, &mut effects);
     if let Some(channel_id) = state.active_channel_id {
         effects.push(Effect::Session(SessionEffect::WatchChannel {

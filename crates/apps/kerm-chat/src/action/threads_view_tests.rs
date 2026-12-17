@@ -794,35 +794,45 @@ fn make_thread_page(
     })
 }
 
+fn open_and_load_single_thread(
+    seeded: &mut Seeded,
+    root_num: u128,
+    reply: (u128, u64),
+    unread: (u64, u64),
+) -> Result<(Uuid, u64), Box<dyn std::error::Error>> {
+    let summary = make_summary(root_num, seeded.ch_b, seeded.user_id, "root", unread)?;
+    open_threads_and_load(&mut seeded.state, vec![summary])?;
+    let _ = reduce(&mut seeded.state, key(KeyCode::Enter));
+    let (root_id, req_id) = seeded
+        .state
+        .thread
+        .as_ref()
+        .map(|t| (t.root_post_id, t.request_id))
+        .ok_or("open thread")?;
+    let page = make_thread_page(seeded.ch_b, root_id, req_id, seeded.user_id, &[reply])?;
+    let fx = reduce(
+        &mut seeded.state,
+        Action::Thread(ThreadAction::Loaded(Box::new(page))),
+    );
+    assert!(fx.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::MarkThreadRead(p))
+            if p.thread_id == root_id && p.timestamp_ms == reply.1
+    )));
+    Ok((root_id, req_id))
+}
+
 #[test]
 fn thread_loaded_deduplicates_mark_thread_read_for_same_timestamp()
 -> Result<(), Box<dyn std::error::Error>> {
+    let mut seeded = seeded_state()?;
+    let (root_id, req_id) = open_and_load_single_thread(&mut seeded, 950, (951, 2_000), (1, 0))?;
     let Seeded {
         mut state,
         ch_b,
         user_id,
         ..
-    } = seeded_state()?;
-    let summary = make_summary(950, ch_b, user_id, "root", (1, 0))?;
-    open_threads_and_load(&mut state, vec![summary])?;
-    let _ = reduce(&mut state, key(KeyCode::Enter));
-    let (root_id, req_id) = state
-        .thread
-        .as_ref()
-        .map(|t| (t.root_post_id, t.request_id))
-        .ok_or("open thread")?;
-
-    // First load at ts = 2_000 emits MarkThreadRead.
-    let page1 = make_thread_page(ch_b, root_id, req_id, user_id, &[(951, 2_000)])?;
-    let fx1 = reduce(
-        &mut state,
-        Action::Thread(ThreadAction::Loaded(Box::new(page1))),
-    );
-    assert!(fx1.iter().any(|e| matches!(
-        e,
-        Effect::Post(PostEffect::MarkThreadRead(p))
-            if p.thread_id == root_id && p.timestamp_ms == 2_000
-    )));
+    } = seeded;
 
     // Second load with the same ts = 2_000 does NOT re-emit MarkThreadRead.
     let page2 = make_thread_page(ch_b, root_id, req_id, user_id, &[(951, 2_000)])?;
@@ -917,32 +927,14 @@ fn thread_read_changed_realtime_does_not_reload_posts_or_flicker_loading()
 #[test]
 fn mark_open_thread_unread_clears_dedup_guard_so_reload_reemits_mark_read()
 -> Result<(), Box<dyn std::error::Error>> {
+    let mut seeded = seeded_state()?;
+    let (root_id, req_id) = open_and_load_single_thread(&mut seeded, 970, (971, 2_000), (0, 0))?;
     let Seeded {
         mut state,
         ch_b,
         user_id,
         ..
-    } = seeded_state()?;
-    let summary = make_summary(970, ch_b, user_id, "root", (0, 0))?;
-    open_threads_and_load(&mut state, vec![summary])?;
-    let _ = reduce(&mut state, key(KeyCode::Enter));
-    let (root_id, req_id) = state
-        .thread
-        .as_ref()
-        .map(|t| (t.root_post_id, t.request_id))
-        .ok_or("open thread")?;
-
-    // First load marks thread read at ts = 2_000.
-    let page1 = make_thread_page(ch_b, root_id, req_id, user_id, &[(971, 2_000)])?;
-    let fx1 = reduce(
-        &mut state,
-        Action::Thread(ThreadAction::Loaded(Box::new(page1))),
-    );
-    assert!(fx1.iter().any(|e| matches!(
-        e,
-        Effect::Post(PostEffect::MarkThreadRead(p))
-            if p.thread_id == root_id && p.timestamp_ms == 2_000
-    )));
+    } = seeded;
 
     // Move focus to ThreadsList and press `m` to mark the open thread unread.
     state.focus = FocusPane::ThreadsList;

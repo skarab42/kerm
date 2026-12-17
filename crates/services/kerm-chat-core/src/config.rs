@@ -320,19 +320,26 @@ impl UiConfigStore for ConfigStore {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use kerm_app::{UiConfigStore, UiPreferences};
     use kerm_core::{AuthBackend, AuthConfig, KermPaths, SECTION_AUTH, write_toml_section};
 
     use super::{ConfigStore, NotificationConfig, NotifyMode, UserConfig};
 
-    #[test]
-    fn hierarchical_config_roundtrips_and_preserves_other_services()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let dir = std::env::temp_dir().join(format!("kerm-chat-cfg-test-{}", std::process::id()));
+    fn test_store(label: &str) -> Result<(PathBuf, KermPaths, ConfigStore), std::io::Error> {
+        let dir = std::env::temp_dir().join(format!("{label}-{}", std::process::id()));
         if dir.exists() {
             std::fs::remove_dir_all(&dir)?;
         }
         let paths = KermPaths::from_dir(dir.clone(), false);
+        Ok((dir, paths.clone(), ConfigStore { paths }))
+    }
+
+    #[test]
+    fn hierarchical_config_roundtrips_and_preserves_other_services()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (dir, paths, store) = test_store("kerm-chat-cfg-test")?;
 
         let mut initial = toml::Table::new();
         let mut meet = toml::Table::new();
@@ -346,10 +353,6 @@ mod tests {
             },
         )?;
         paths.save_toml_table(&initial)?;
-
-        let store = ConfigStore {
-            paths: paths.clone(),
-        };
         let expected_ui = UiPreferences {
             theme: "laurent".to_owned(),
             lang: Some("fr".to_owned()),
@@ -388,19 +391,10 @@ mod tests {
 
     #[test]
     fn config_writes_refuse_to_clobber_malformed_toml() -> Result<(), Box<dyn std::error::Error>> {
-        let dir =
-            std::env::temp_dir().join(format!("kerm-chat-cfg-bad-test-{}", std::process::id()));
-        if dir.exists() {
-            std::fs::remove_dir_all(&dir)?;
-        }
+        let (dir, paths, store) = test_store("kerm-chat-cfg-bad-test")?;
         std::fs::create_dir_all(&dir)?;
-        let paths = KermPaths::from_dir(dir.clone(), false);
         let original = "[meet]\nnick = \"Alice\"\n[chat\nbroken = true\n";
         std::fs::write(paths.config_path(), original)?;
-
-        let store = ConfigStore {
-            paths: paths.clone(),
-        };
         assert!(store.save_service_config(&UserConfig::default()).is_err());
         assert!(
             store
@@ -416,17 +410,7 @@ mod tests {
     #[test]
     fn saving_chat_settings_preserves_concurrent_ui_theme_change()
     -> Result<(), Box<dyn std::error::Error>> {
-        let dir = std::env::temp_dir().join(format!(
-            "kerm-chat-cfg-shared-ui-test-{}",
-            std::process::id()
-        ));
-        if dir.exists() {
-            std::fs::remove_dir_all(&dir)?;
-        }
-        let paths = KermPaths::from_dir(dir.clone(), false);
-        let store = ConfigStore {
-            paths: paths.clone(),
-        };
+        let (dir, paths, store) = test_store("kerm-chat-cfg-shared-ui-test")?;
 
         // 1. Chat loads initial config (default theme = Charm).
         let mut chat_cfg = store.load_config();
@@ -450,17 +434,7 @@ mod tests {
     #[test]
     fn updating_mouse_capture_preserves_concurrent_ui_theme_change()
     -> Result<(), Box<dyn std::error::Error>> {
-        let dir = std::env::temp_dir().join(format!(
-            "kerm-chat-cfg-shared-mouse-test-{}",
-            std::process::id()
-        ));
-        if dir.exists() {
-            std::fs::remove_dir_all(&dir)?;
-        }
-        let paths = KermPaths::from_dir(dir.clone(), false);
-        let store = ConfigStore {
-            paths: paths.clone(),
-        };
+        let (dir, paths, store) = test_store("kerm-chat-cfg-shared-mouse-test")?;
 
         // Meet persists theme = "tokyo".
         UiPreferences::update_in_config(&paths, |ui| ui.theme = "tokyo".to_owned())?;
@@ -480,17 +454,7 @@ mod tests {
     #[test]
     fn default_notifications_are_omitted_from_serialized_config()
     -> Result<(), Box<dyn std::error::Error>> {
-        let dir = std::env::temp_dir().join(format!(
-            "kerm-chat-cfg-notify-default-test-{}",
-            std::process::id()
-        ));
-        if dir.exists() {
-            std::fs::remove_dir_all(&dir)?;
-        }
-        let paths = KermPaths::from_dir(dir.clone(), false);
-        let store = ConfigStore {
-            paths: paths.clone(),
-        };
+        let (dir, paths, store) = test_store("kerm-chat-cfg-notify-default-test")?;
         store.save_service_config(&UserConfig::default())?;
         let raw = std::fs::read_to_string(paths.config_path())?;
         assert!(!raw.contains("notifications"));
@@ -505,15 +469,7 @@ mod tests {
     #[test]
     fn save_auth_backend_updates_auth_section_preserving_other_sections()
     -> Result<(), Box<dyn std::error::Error>> {
-        let dir = std::env::temp_dir().join(format!(
-            "kerm-chat-cfg-auth-backend-test-{}",
-            std::process::id()
-        ));
-        if dir.exists() {
-            std::fs::remove_dir_all(&dir)?;
-        }
-        let paths = KermPaths::from_dir(dir.clone(), false);
-        let store = ConfigStore { paths };
+        let (dir, _paths, store) = test_store("kerm-chat-cfg-auth-backend-test")?;
         let cfg = UserConfig {
             workspace: Some("acme".to_owned()),
             ..UserConfig::default()

@@ -1,13 +1,13 @@
 //! Shared simple-list picker dispatch and multi-item post picker handlers (`o`, `s`, `g`).
 
 use crossterm::event::KeyEvent;
-use kerm_tui::{CommonGlobalAction, DispatchOutcome, ListPickerAction, handle_list_picker_key};
+use kerm_tui::{CommonGlobalAction, DispatchOutcome, handle_list_picker_key};
 
 use super::{
     Effect,
     jump::jump_to_permalink_target,
     media::{emit_download_attachment, emit_open_url},
-    overlays::{PickerConfirmFn, PickerMoveFn},
+    overlays::{PickerConfirmFn, PickerMoveFn, apply_filterable_picker_outcome},
 };
 use crate::state::{AppState, Overlay, PostItemAction, PostPickerItem};
 
@@ -19,18 +19,8 @@ pub(super) fn dispatch_simple_list_picker(
     confirm: PickerConfirmFn,
     move_sel: PickerMoveFn,
 ) -> Vec<Effect> {
-    match handle_list_picker_key(&mut state.keymap.common.nav, common_outcome, key) {
-        ListPickerAction::Cancel => {
-            state.dismiss_overlay();
-            Vec::new()
-        }
-        ListPickerAction::Confirm => confirm(state),
-        ListPickerAction::Move(delta) => {
-            move_sel(state, delta);
-            Vec::new()
-        }
-        ListPickerAction::QueryChanged | ListPickerAction::Unhandled => Vec::new(),
-    }
+    let action = handle_list_picker_key(&mut state.keymap.common.nav, common_outcome, key);
+    apply_filterable_picker_outcome(state, action, confirm, move_sel, |_| Vec::new())
 }
 
 /// Moves the highlighted row in [`Overlay::PostItemsPicker`] with wrap-around.

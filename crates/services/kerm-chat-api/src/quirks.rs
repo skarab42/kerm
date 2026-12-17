@@ -125,13 +125,9 @@ where
         where
             E: de::Error,
         {
-            match value {
-                0 => Ok(false),
-                1 => Ok(true),
-                other => Err(E::custom(format!(
-                    "expected 0 or 1 for boolean, got {other}"
-                ))),
-            }
+            u64::try_from(value)
+                .map_err(|_| E::custom(format!("expected 0 or 1 for boolean, got {value}")))
+                .and_then(|v| self.visit_u64(v))
         }
 
         fn visit_none<E>(self) -> Result<Self::Value, E> {
