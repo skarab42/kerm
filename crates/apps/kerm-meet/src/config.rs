@@ -286,19 +286,29 @@ fn default_nick() -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use kerm_core::KermPaths;
     use kerm_tui::{UiConfigStore, UiPreferences};
 
     use super::{ConfigStore, MeetConfig, MeetNotificationConfig, MeetNotifyMode};
 
-    #[test]
-    fn meet_config_roundtrips_and_preserves_chat_section() -> Result<(), Box<dyn std::error::Error>>
-    {
-        let dir = std::env::temp_dir().join(format!("kerm-meet-cfg-test-{}", std::process::id()));
+    fn test_store(label: &str) -> Result<(PathBuf, KermPaths, ConfigStore), std::io::Error> {
+        let dir = std::env::temp_dir().join(format!("{label}-{}", std::process::id()));
         if dir.exists() {
             std::fs::remove_dir_all(&dir)?;
         }
         let paths = KermPaths::from_dir(dir.clone(), false);
+        let store = ConfigStore {
+            paths: paths.clone(),
+        };
+        Ok((dir, paths, store))
+    }
+
+    #[test]
+    fn meet_config_roundtrips_and_preserves_chat_section() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let (dir, paths, store) = test_store("kerm-meet-cfg-test")?;
 
         let mut initial = toml::Table::new();
         let mut chat = toml::Table::new();
@@ -308,10 +318,6 @@ mod tests {
         );
         initial.insert("chat".to_owned(), toml::Value::Table(chat));
         paths.save_toml_table(&initial)?;
-
-        let store = ConfigStore {
-            paths: paths.clone(),
-        };
         let expected_ui = UiPreferences {
             theme: "tokyo".to_owned(),
             keymap: kerm_tui::KeymapPreset::Default,
@@ -348,19 +354,10 @@ mod tests {
 
     #[test]
     fn config_writes_refuse_to_clobber_malformed_toml() -> Result<(), Box<dyn std::error::Error>> {
-        let dir =
-            std::env::temp_dir().join(format!("kerm-meet-cfg-bad-test-{}", std::process::id()));
-        if dir.exists() {
-            std::fs::remove_dir_all(&dir)?;
-        }
+        let (dir, paths, store) = test_store("kerm-meet-cfg-bad-test")?;
         std::fs::create_dir_all(&dir)?;
-        let paths = KermPaths::from_dir(dir.clone(), false);
         let original = "[chat]\nworkspace = \"acme\"\n[meet\nnick = \"Alice\"\n";
         std::fs::write(paths.config_path(), original)?;
-
-        let store = ConfigStore {
-            paths: paths.clone(),
-        };
         assert!(store.save_service_config(&MeetConfig::default()).is_err());
         assert!(
             store
@@ -376,17 +373,7 @@ mod tests {
     #[test]
     fn saving_meet_settings_preserves_concurrent_ui_theme_change()
     -> Result<(), Box<dyn std::error::Error>> {
-        let dir = std::env::temp_dir().join(format!(
-            "kerm-meet-cfg-shared-ui-test-{}",
-            std::process::id()
-        ));
-        if dir.exists() {
-            std::fs::remove_dir_all(&dir)?;
-        }
-        let paths = KermPaths::from_dir(dir.clone(), false);
-        let store = ConfigStore {
-            paths: paths.clone(),
-        };
+        let (dir, paths, store) = test_store("kerm-meet-cfg-shared-ui-test")?;
 
         // 1. Meet loads initial config (default theme = Charm).
         let mut meet_cfg = store.load_config();
@@ -411,17 +398,7 @@ mod tests {
     #[test]
     fn default_notifications_are_omitted_from_serialized_toml()
     -> Result<(), Box<dyn std::error::Error>> {
-        let dir = std::env::temp_dir().join(format!(
-            "kerm-meet-cfg-notify-default-test-{}",
-            std::process::id()
-        ));
-        if dir.exists() {
-            std::fs::remove_dir_all(&dir)?;
-        }
-        let paths = KermPaths::from_dir(dir.clone(), false);
-        let store = ConfigStore {
-            paths: paths.clone(),
-        };
+        let (dir, paths, store) = test_store("kerm-meet-cfg-notify-default-test")?;
 
         let mut cfg = MeetConfig::default();
         store.save_service_config(&cfg)?;

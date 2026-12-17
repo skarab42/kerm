@@ -253,22 +253,12 @@ fn available_body(
 }
 
 fn installing_body(glyph: &str, target_version: &str, label: &str, theme: &Theme) -> Text<'static> {
-    Text::from(vec![Line::from(vec![
-        Span::styled(
-            format!("{glyph} "),
-            Style::default()
-                .fg(theme.accent)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(
-            sanitize_terminal_text(label),
-            Style::default().fg(theme.text),
-        ),
-        Span::styled(
-            format!(" (v{})", sanitize_terminal_text(target_version)),
-            Style::default().fg(theme.text_muted),
-        ),
-    ])])
+    let mut line = spinner_line(glyph, label, theme);
+    line.spans.push(Span::styled(
+        format!(" (v{})", sanitize_terminal_text(target_version)),
+        Style::default().fg(theme.text_muted),
+    ));
+    Text::from(vec![line])
 }
 
 fn installed_body(version: &str, notice: &str, theme: &Theme) -> Text<'static> {

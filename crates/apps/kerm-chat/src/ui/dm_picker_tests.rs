@@ -67,20 +67,24 @@ fn sample_state() -> AppState {
     state
 }
 
+fn open_dm_picker(state: &mut AppState, query: &str, loading: bool, request_id: u64) {
+    state.open_overlay(Overlay::DmPicker(Box::new(DmPickerState {
+        query: query.to_owned(),
+        selected: 0,
+        loading,
+        request_id,
+        results: Vec::new(),
+        pending_message: None,
+    })));
+}
+
 #[test]
 fn dm_picker_renders_loading_and_empty_states_at_80x24_and_120x36()
 -> Result<(), std::convert::Infallible> {
     let mut state = sample_state();
     state.users.clear();
 
-    state.open_overlay(Overlay::DmPicker(Box::new(DmPickerState {
-        query: String::new(),
-        selected: 0,
-        loading: true,
-        request_id: 1,
-        results: Vec::new(),
-        pending_message: None,
-    })));
+    open_dm_picker(&mut state, "", true, 1);
     for (w, h) in [(80, 24), (120, 36)] {
         let rendered = render_checked_modal(&state, w, h)?;
         assert!(
@@ -89,14 +93,7 @@ fn dm_picker_renders_loading_and_empty_states_at_80x24_and_120x36()
         );
     }
 
-    state.open_overlay(Overlay::DmPicker(Box::new(DmPickerState {
-        query: "zzz".to_owned(),
-        selected: 0,
-        loading: false,
-        request_id: 2,
-        results: Vec::new(),
-        pending_message: None,
-    })));
+    open_dm_picker(&mut state, "zzz", false, 2);
     for (w, h) in [(80, 24), (120, 36)] {
         let rendered = render_checked_modal(&state, w, h)?;
         assert!(
@@ -111,14 +108,7 @@ fn dm_picker_renders_loading_and_empty_states_at_80x24_and_120x36()
 fn dm_picker_renders_populated_sanitized_rows_at_80x24_and_120x36()
 -> Result<(), std::convert::Infallible> {
     let mut state = sample_state();
-    state.open_overlay(Overlay::DmPicker(Box::new(DmPickerState {
-        query: String::new(),
-        selected: 0,
-        loading: false,
-        request_id: 3,
-        results: Vec::new(),
-        pending_message: None,
-    })));
+    open_dm_picker(&mut state, "", false, 3);
     for (w, h) in [(80, 24), (120, 36)] {
         let rendered = render_checked_modal(&state, w, h)?;
         assert!(rendered.contains("Alice"));

@@ -61,6 +61,38 @@ fn collect_table_keys(table: &toml::Table, prefix: &str, keys: &mut BTreeSet<Str
     }
 }
 
+/// RAII guard for serializing and restoring global locale state in tests.
+#[derive(Debug)]
+pub struct LocaleGuard {
+    prev: String,
+    restore: fn(&str),
+    _lock: std::sync::MutexGuard<'static, ()>,
+}
+
+impl LocaleGuard {
+    /// Acquires a process-wide mutex, records the current locale via `current`, applies `locale`
+    /// via `apply`, and restores the previous locale when dropped.
+    pub fn set(locale: &str, current: fn() -> String, apply: fn(&str)) -> Self {
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let lock = LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let prev = current();
+        apply(locale);
+        Self {
+            prev,
+            restore: apply,
+            _lock: lock,
+        }
+    }
+}
+
+impl Drop for LocaleGuard {
+    fn drop(&mut self) {
+        (self.restore)(&self.prev);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{FALLBACK_LOCALE, extract_toml_keys, normalize_locale};

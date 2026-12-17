@@ -45,30 +45,15 @@ pub(super) fn collect_chat_line_tails(buf: &Buffer, state: &AppState, tails: &mu
 
 #[cfg(test)]
 mod tests {
-    use kerm_chat_api::models::channel::Channel;
-    use kerm_tui::ThemePreset;
     use ratatui::{Terminal, backend::TestBackend};
-    use uuid::Uuid;
 
     use super::collect_frame_fixes;
-    use crate::state::{AppState, LoadStatus};
+    use crate::test_helpers::ready_general_state;
 
     #[test]
     fn collect_frame_fixes_includes_completion_slot_and_composer_rows_for_el_clearing()
     -> Result<(), std::convert::Infallible> {
-        let mut state = AppState::new(ThemePreset::Charm);
-        let ch: Channel = serde_json::from_value(serde_json::json!({
-            "id": Uuid::from_u128(10),
-            "team_id": Uuid::from_u128(1),
-            "type": "O",
-            "display_name": "general",
-            "name": "general"
-        }))
-        .unwrap_or_else(|err| unreachable!("valid channel fixture: {err}"));
-        state.active_channel_id = Some(ch.id);
-        state.channels = vec![ch];
-        state.load_status = LoadStatus::Ready;
-        state.rebuild_sidebar();
+        let (mut state, _ch_id) = ready_general_state();
 
         // Render with :ro (wide emoji completions in slot), then backspace to :r (slot blank).
         let mut terminal = Terminal::new(TestBackend::new(80, 24))?;

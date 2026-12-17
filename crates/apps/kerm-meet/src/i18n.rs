@@ -8,28 +8,16 @@ pub(crate) fn init(override_locale: Option<&str>) -> &'static str {
 }
 
 #[cfg(test)]
-pub(crate) struct TestLocaleGuard {
-    prev: String,
-    _lock: std::sync::MutexGuard<'static, ()>,
-}
+pub(crate) struct TestLocaleGuard;
 
 #[cfg(test)]
 impl TestLocaleGuard {
-    pub(crate) fn set(locale: &str) -> Self {
-        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        let lock = LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let prev = rust_i18n::locale().to_string();
-        rust_i18n::set_locale(locale);
-        Self { prev, _lock: lock }
-    }
-}
-
-#[cfg(test)]
-impl Drop for TestLocaleGuard {
-    fn drop(&mut self) {
-        rust_i18n::set_locale(&self.prev);
+    pub(crate) fn set(locale: &str) -> kerm_tui::LocaleGuard {
+        kerm_tui::LocaleGuard::set(
+            locale,
+            || rust_i18n::locale().to_string(),
+            rust_i18n::set_locale,
+        )
     }
 }
 

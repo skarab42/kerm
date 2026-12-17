@@ -1,11 +1,9 @@
 //! Remote video stage (Halfblocks + HD canvas slot + waiting spinner).
 
-use kerm_tui::{
-    render_halfblocks_centered, sanitize_terminal_text, spinner_glyph, truncate_to_width,
-};
+use kerm_tui::{render_halfblocks_centered, sanitize_terminal_text, truncate_to_width};
 use ratatui::{
     Frame,
-    layout::{Alignment, Constraint, Direction, Layout, Rect},
+    layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
     widgets::{Clear, Paragraph},
@@ -143,28 +141,11 @@ fn render_stage_canvas(
         return;
     }
 
-    let spinner = spinner_glyph(state.spinner_frame);
     let wait_label = match source {
         VideoStageSource::LocalPreview => t!("room.cam_starting"),
         VideoStageSource::Remote(_) => t!("room.video_waiting"),
     };
-    let line = Line::from(vec![
-        Span::styled(
-            format!("{spinner} "),
-            Style::default().fg(state.theme.accent),
-        ),
-        Span::styled(
-            wait_label.into_owned(),
-            Style::default().fg(state.theme.text_muted),
-        ),
-    ]);
-    let row = Rect::new(
-        area.x,
-        area.y.saturating_add(area.height / 2),
-        area.width,
-        1,
-    );
-    frame.render_widget(Paragraph::new(line).alignment(Alignment::Center), row);
+    kerm_tui::render_centered_spinner(frame, area, state.spinner_frame, &wait_label, &state.theme);
 }
 
 #[cfg(test)]

@@ -245,6 +245,20 @@ pub(super) fn next_selected_post_id(
     Some(ids[next_idx])
 }
 
+fn selection_scroll_span(
+    selected_post_id: Option<Uuid>,
+    cache: &MessageRenderCache,
+    view_h: u16,
+) -> Option<(u16, u16, u16)> {
+    let target_id = selected_post_id?;
+    if view_h == 0 {
+        return None;
+    }
+    let span = cache.post_spans.iter().find(|s| s.post_id == target_id)?;
+    let max_scroll = cache.total_lines.saturating_sub(view_h);
+    Some((span.start_line, span.end_line, max_scroll))
+}
+
 /// Computes the adjusted `scroll_from_bottom` needed to keep `selected_post_id` inside `view_h`.
 pub(super) fn compute_scroll_for_selection(
     selected_post_id: Option<Uuid>,
@@ -252,19 +266,15 @@ pub(super) fn compute_scroll_for_selection(
     view_h: u16,
     current_scroll: u16,
 ) -> Option<u16> {
-    let target_id = selected_post_id?;
-    if view_h == 0 {
-        return None;
-    }
-    let span = cache.post_spans.iter().find(|s| s.post_id == target_id)?;
-    let max_scroll = cache.total_lines.saturating_sub(view_h);
+    let (start_line, end_line, max_scroll) =
+        selection_scroll_span(selected_post_id, cache, view_h)?;
     let top = max_scroll.saturating_sub(current_scroll.min(max_scroll));
     let bottom = top.saturating_add(view_h);
 
-    let new_top = if span.start_line < top {
-        span.start_line
-    } else if span.end_line > bottom {
-        span.end_line.saturating_sub(view_h)
+    let new_top = if start_line < top {
+        start_line
+    } else if end_line > bottom {
+        end_line.saturating_sub(view_h)
     } else {
         return None;
     };
@@ -277,15 +287,11 @@ pub(super) fn compute_center_scroll_for_selection(
     cache: &MessageRenderCache,
     view_h: u16,
 ) -> Option<u16> {
-    let target_id = selected_post_id?;
-    if view_h == 0 {
-        return None;
-    }
-    let span = cache.post_spans.iter().find(|s| s.post_id == target_id)?;
-    let max_scroll = cache.total_lines.saturating_sub(view_h);
-    let span_h = span.end_line.saturating_sub(span.start_line);
+    let (start_line, end_line, max_scroll) =
+        selection_scroll_span(selected_post_id, cache, view_h)?;
+    let span_h = end_line.saturating_sub(start_line);
     let pad = view_h.saturating_sub(span_h) / 2;
-    let new_top = span.start_line.saturating_sub(pad).min(max_scroll);
+    let new_top = start_line.saturating_sub(pad).min(max_scroll);
     Some(max_scroll.saturating_sub(new_top))
 }
 

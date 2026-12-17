@@ -7,7 +7,7 @@ use std::{
 
 use kerm_chat_api::models::{
     channel::{Channel, ChannelMember, ChannelUnreadSummary},
-    post::{Post, PostList},
+    post::PostList,
     server::Server,
     user::{CurrentUser, PresenceState, User},
 };
@@ -68,26 +68,7 @@ fn test_channel(id: Uuid, kind: &str, name: &str) -> Channel {
     .unwrap_or_else(|err| unreachable!("valid channel fixture: {err}"))
 }
 
-fn test_post(id: Uuid, channel_id: Uuid, user_id: Uuid, message: &str) -> Post {
-    Post {
-        id,
-        channel_id,
-        user_id,
-        root_id: None,
-        message: message.to_owned(),
-        kind: None,
-        create_at: 1_700_000_000_000,
-        update_at: None,
-        edit_at: None,
-        delete_at: None,
-        is_pinned: false,
-        reply_count: 0,
-        last_reply_at: None,
-        file_ids: Vec::new(),
-        props: BTreeMap::new(),
-        metadata: None,
-    }
-}
+use crate::test_helpers::test_post;
 
 fn setup_notify_state(mode: NotifyMode) -> (AppState, Uuid, Uuid, Uuid, Uuid) {
     let mut state = AppState::new(ThemePreset::Charm);
@@ -129,14 +110,11 @@ fn setup_notify_state(mode: NotifyMode) -> (AppState, Uuid, Uuid, Uuid, Uuid) {
     (state, me_id, bob_id, pub_ch_id, dm_ch_id)
 }
 
-#[test]
-fn unfocused_channel_load_defers_read_receipt_until_focus_gained() {
+fn setup_unfocused_single_post(post_id: Uuid, message: &str) -> (AppState, Uuid) {
     let (mut state, _me_id, bob_id, pub_ch_id, _dm_ch_id) = setup_notify_state(NotifyMode::Off);
     state.active_channel_id = Some(pub_ch_id);
-    let post_id = Uuid::from_u128(900);
-    let post = test_post(post_id, pub_ch_id, bob_id, "hello");
     let mut posts_map = BTreeMap::new();
-    posts_map.insert(post_id, post);
+    posts_map.insert(post_id, test_post(post_id, pub_ch_id, bob_id, message));
     let list = PostList {
         order: vec![post_id],
         posts: posts_map,
@@ -146,7 +124,6 @@ fn unfocused_channel_load_defers_read_receipt_until_focus_gained() {
         has_limitation: false,
     };
 
-    // Lose focus, then receive channel posts: must NOT emit MarkChannelViewed.
     let effects = reduce(&mut state, Action::FocusChanged(false));
     assert_eq!(effects, Vec::new());
     assert!(!state.terminal_focused);
@@ -169,70 +146,44 @@ fn unfocused_channel_load_defers_read_receipt_until_focus_gained() {
             .any(|e| matches!(e, Effect::Post(PostEffect::MarkChannelViewed { .. }))),
         "unfocused terminal must not mark channel viewed"
     );
+    (state, pub_ch_id)
+}
+
+fn assert_marks_channel_viewed(effects: &[Effect], channel_id: Uuid, post_id: Uuid) {
+    assert!(effects.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::MarkChannelViewed {
+            channel_id: cid,
+            post_id: pid,
+            ..
+        }) if *cid == channel_id && *pid == post_id
+    )));
+}
+
+#[test]
+fn unfocused_channel_load_defers_read_receipt_until_focus_gained() {
+    let post_id = Uuid::from_u128(900);
+    let (mut state, pub_ch_id) = setup_unfocused_single_post(post_id, "hello");
 
     // Regaining focus flushes MarkChannelViewed for the latest post.
     let effects = reduce(&mut state, Action::FocusChanged(true));
     assert!(state.terminal_focused);
-    assert!(effects.iter().any(|e| matches!(
-        e,
-        Effect::Post(PostEffect::MarkChannelViewed {
-            channel_id,
-            post_id: pid,
-            ..
-        }) if *channel_id == pub_ch_id && *pid == post_id
-    )));
+    assert_marks_channel_viewed(&effects, pub_ch_id, post_id);
 }
 
 #[test]
 fn key_input_while_unfocused_recovers_focus_and_flushes_read_receipt() {
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-    let (mut state, _me_id, bob_id, pub_ch_id, _dm_ch_id) = setup_notify_state(NotifyMode::Off);
-    state.active_channel_id = Some(pub_ch_id);
     let post_id = Uuid::from_u128(901);
-    let mut posts_map = BTreeMap::new();
-    posts_map.insert(post_id, test_post(post_id, pub_ch_id, bob_id, "ping"));
-    let list = PostList {
-        order: vec![post_id],
-        posts: posts_map,
-        next_post_id: None,
-        prev_post_id: None,
-        has_next: false,
-        has_limitation: false,
-    };
-
-    let _ = reduce(&mut state, Action::FocusChanged(false));
-    let request_id = state.posts_request_id;
-    let effects = reduce(
-        &mut state,
-        Action::Post(PostAction::ChannelLoaded {
-            channel_id: pub_ch_id,
-            request_id,
-            posts: list,
-            users: Vec::new(),
-            reset_scroll: true,
-            is_around: false,
-        }),
-    );
-    assert!(
-        !effects
-            .iter()
-            .any(|e| matches!(e, Effect::Post(PostEffect::MarkChannelViewed { .. })))
-    );
+    let (mut state, pub_ch_id) = setup_unfocused_single_post(post_id, "ping");
 
     let effects = reduce(
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE)),
     );
     assert!(state.terminal_focused);
-    assert!(effects.iter().any(|e| matches!(
-        e,
-        Effect::Post(PostEffect::MarkChannelViewed {
-            channel_id,
-            post_id: pid,
-            ..
-        }) if *channel_id == pub_ch_id && *pid == post_id
-    )));
+    assert_marks_channel_viewed(&effects, pub_ch_id, post_id);
 }
 
 #[test]

@@ -10,15 +10,22 @@ use crate::{
     state::AppState,
 };
 
+fn selected_thread_target(
+    state: &AppState,
+) -> Option<(
+    kerm_chat_api::models::thread::ThreadSummary,
+    kerm_chat_api::Subdomain,
+    uuid::Uuid,
+)> {
+    let summary = state.threads_view.selected_thread()?.clone();
+    let server = state.active_server()?;
+    Some((summary, server.name.clone(), server.effective_team_id()))
+}
+
 pub(super) fn toggle_selected_thread_read(state: &mut AppState) -> Vec<Effect> {
-    let Some(summary) = state.threads_view.selected_thread().cloned() else {
+    let Some((summary, subdomain, team_id)) = selected_thread_target(state) else {
         return Vec::new();
     };
-    let Some(server) = state.active_server() else {
-        return Vec::new();
-    };
-    let subdomain = server.name.clone();
-    let team_id = server.effective_team_id();
     let generation = state.workspace_generation;
     let is_unread = summary.unread_replies > 0 || summary.unread_mentions > 0;
 
@@ -74,14 +81,9 @@ pub(super) fn mark_all_threads_read(state: &mut AppState) -> Vec<Effect> {
 }
 
 pub(super) fn unfollow_selected_thread(state: &mut AppState) -> Vec<Effect> {
-    let Some(summary) = state.threads_view.selected_thread().cloned() else {
+    let Some((summary, subdomain, team_id)) = selected_thread_target(state) else {
         return Vec::new();
     };
-    let Some(server) = state.active_server() else {
-        return Vec::new();
-    };
-    let subdomain = server.name.clone();
-    let team_id = server.effective_team_id();
     let mut effects = Vec::new();
     if state
         .thread

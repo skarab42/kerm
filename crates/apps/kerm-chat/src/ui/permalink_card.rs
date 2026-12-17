@@ -261,7 +261,7 @@ pub(super) fn format_channel_label(
 mod tests {
     use kerm_chat_api::models::{channel::Channel, post::Post, user::User};
     use kerm_tui::{Theme, ThemePreset};
-    use ratatui::{Terminal, backend::TestBackend, style::Color, text::Line};
+    use ratatui::{style::Color, text::Line};
     use serde_json::json;
     use uuid::Uuid;
 
@@ -269,29 +269,9 @@ mod tests {
     use crate::{
         format::{format_date, format_hhmm},
         state::{AppState, LoadStatus},
-        ui::{
-            draw,
-            message_item::{Gutter, post_has_renderable_extras},
-        },
+        test_helpers::render_app_to_string as render_screen,
+        ui::message_item::{Gutter, post_has_renderable_extras},
     };
-
-    fn render_screen(
-        state: &AppState,
-        width: u16,
-        height: u16,
-    ) -> Result<String, std::convert::Infallible> {
-        let backend = TestBackend::new(width, height);
-        let mut terminal = Terminal::new(backend)?;
-        terminal.draw(|frame| draw(frame, state))?;
-        Ok((0..height)
-            .map(|y| {
-                (0..width)
-                    .map(|x| terminal.backend().buffer()[(x, y)].symbol())
-                    .collect::<String>()
-            })
-            .collect::<Vec<_>>()
-            .join("\n"))
-    }
 
     fn setup_state_with_post(
         theme: Theme,

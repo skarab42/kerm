@@ -33,7 +33,8 @@ pub use emoji::{
 pub use fuzzy::{FuzzyMatcher, FuzzyQuery};
 pub use history::InputHistory;
 pub use i18n::{
-    FALLBACK_LOCALE, SUPPORTED_LOCALES, detect_locale, extract_toml_keys, normalize_locale,
+    FALLBACK_LOCALE, LocaleGuard, SUPPORTED_LOCALES, detect_locale, extract_toml_keys,
+    normalize_locale,
 };
 pub use media::RgbaFrame;
 pub use notify::send_native_os_notification;

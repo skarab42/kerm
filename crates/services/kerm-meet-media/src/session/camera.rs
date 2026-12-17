@@ -308,17 +308,28 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn superseded_camera_open_is_discarded_when_muted_before_completion() {
+    fn pending_camera_tx(
+        open_generation: u64,
+        pending_generation: u64,
+    ) -> (oneshot::Sender<CameraPipeline>, CameraTxState) {
         let (tx, rx) = oneshot::channel();
-        let mut camera_tx = CameraTxState {
+        let state = CameraTxState {
             preferred_device: None,
             muted: false,
-            open_generation: 1,
-            pending_open: Some(PendingCameraOpen { generation: 1, rx }),
+            open_generation,
+            pending_open: Some(PendingCameraOpen {
+                generation: pending_generation,
+                rx,
+            }),
             camera: None,
             encoder: None,
         };
+        (tx, state)
+    }
+
+    #[tokio::test]
+    async fn superseded_camera_open_is_discarded_when_muted_before_completion() {
+        let (tx, mut camera_tx) = pending_camera_tx(1, 1);
 
         let status = camera_tx.set_muted(true);
         assert_eq!(status, Some(CameraDeviceStatus::Idle));
@@ -335,15 +346,7 @@ mod tests {
 
     #[tokio::test]
     async fn stale_generation_open_in_next_event_is_ignored() {
-        let (tx, rx) = oneshot::channel();
-        let mut camera_tx = CameraTxState {
-            preferred_device: None,
-            muted: false,
-            open_generation: 2,
-            pending_open: Some(PendingCameraOpen { generation: 1, rx }),
-            camera: None,
-            encoder: None,
-        };
+        let (tx, mut camera_tx) = pending_camera_tx(2, 1);
 
         let (pipeline, _frame_tx) = CameraPipeline::active_for_test("Stale Cam".to_owned());
         assert!(tx.send(pipeline).is_ok());
@@ -360,15 +363,7 @@ mod tests {
 
     #[tokio::test]
     async fn matching_generation_active_open_activates_pipeline() {
-        let (tx, rx) = oneshot::channel();
-        let mut camera_tx = CameraTxState {
-            preferred_device: None,
-            muted: false,
-            open_generation: 1,
-            pending_open: Some(PendingCameraOpen { generation: 1, rx }),
-            camera: None,
-            encoder: None,
-        };
+        let (tx, mut camera_tx) = pending_camera_tx(1, 1);
 
         let (pipeline, _frame_tx) = CameraPipeline::active_for_test("Live Cam".to_owned());
         assert!(tx.send(pipeline).is_ok());
@@ -386,15 +381,7 @@ mod tests {
 
     #[tokio::test]
     async fn matching_generation_unavailable_open_mutes_and_reports_unavailable() {
-        let (tx, rx) = oneshot::channel();
-        let mut camera_tx = CameraTxState {
-            preferred_device: None,
-            muted: false,
-            open_generation: 1,
-            pending_open: Some(PendingCameraOpen { generation: 1, rx }),
-            camera: None,
-            encoder: None,
-        };
+        let (tx, mut camera_tx) = pending_camera_tx(1, 1);
 
         let pipeline = CameraPipeline::unavailable_for_test("no camera".to_owned());
         assert!(tx.send(pipeline).is_ok());

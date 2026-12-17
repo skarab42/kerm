@@ -1,7 +1,5 @@
 //! Unit tests for global workspace search, saved/flagged posts, and bookmark toggling.
 
-use std::collections::BTreeMap;
-
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::{
     PostPageCursor,
@@ -27,24 +25,7 @@ fn ctrl(ch: char) -> KeyEvent {
 }
 
 fn make_post(id: u128, channel_id: Uuid, user_id: Uuid, message: &str) -> Post {
-    Post {
-        id: Uuid::from_u128(id),
-        channel_id,
-        user_id,
-        root_id: None,
-        message: message.to_owned(),
-        kind: None,
-        create_at: 1_700_000_000_000,
-        update_at: None,
-        edit_at: None,
-        delete_at: None,
-        is_pinned: false,
-        reply_count: 0,
-        last_reply_at: None,
-        file_ids: Vec::new(),
-        props: BTreeMap::new(),
-        metadata: None,
-    }
+    crate::test_helpers::test_post(Uuid::from_u128(id), channel_id, user_id, message)
 }
 
 fn post_list(posts: Vec<Post>, has_limitation: bool) -> PostList {

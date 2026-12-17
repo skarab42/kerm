@@ -5,7 +5,6 @@ all-features = true
 [advisories]
 ignore = [
     { id = "RUSTSEC-2024-0436", reason = "paste 1.0.15 is archived/unmaintained (no CVE), transitive dep of nokhwa 0.10.11; remove once nokhwa drops paste" },
-    { id = "RUSTSEC-2026-0675", reason = "ecdsa 0.17.0 P-521 prehash bug (kerm uses P-256/P-384 only via dimpl/str0m); remove and run cargo update -p ecdsa once 0.17.1 clears the 7-day publish-age cooldown after 2026-12-16" },
 ]
 
 [licenses]

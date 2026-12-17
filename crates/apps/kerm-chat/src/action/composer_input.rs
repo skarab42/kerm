@@ -53,7 +53,10 @@ fn handle_composer_action(
     }
 }
 
-fn handle_composer_history(state: &mut AppState, older: bool, key: KeyEvent) -> Vec<Effect> {
+fn with_composer_ctx<R>(
+    state: &mut AppState,
+    f: impl FnOnce(&mut ComposerContext<'_, '_>) -> R,
+) -> R {
     let placeholder = state.composer_placeholder();
     let style = ComposerStyle::new(&state.theme, &placeholder, state.is_composer_focused());
     let mut ctx = ComposerContext::new(
@@ -62,7 +65,11 @@ fn handle_composer_history(state: &mut AppState, older: bool, key: KeyEvent) -> 
         &mut state.completion_visibility,
         style,
     );
-    if kerm_tui::step_composer_history(&mut ctx, older) {
+    f(&mut ctx)
+}
+
+fn handle_composer_history(state: &mut AppState, older: bool, key: KeyEvent) -> Vec<Effect> {
+    if with_composer_ctx(state, |ctx| kerm_tui::step_composer_history(ctx, older)) {
         state.inline_cycle.clear();
         return Vec::new();
     }
@@ -72,15 +79,9 @@ fn handle_composer_history(state: &mut AppState, older: bool, key: KeyEvent) -> 
 fn handle_composer_fallback_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     let completions = state.composer_completions();
     state.inline_cycle.clear();
-    let placeholder = state.composer_placeholder();
-    let style = ComposerStyle::new(&state.theme, &placeholder, state.is_composer_focused());
-    let mut ctx = ComposerContext::new(
-        &mut state.composer,
-        &mut state.input_history,
-        &mut state.completion_visibility,
-        style,
-    );
-    if kerm_tui::apply_composer_fallback_key(&mut ctx, &completions, key) {
+    if with_composer_ctx(state, |ctx| {
+        kerm_tui::apply_composer_fallback_key(ctx, &completions, key)
+    }) {
         return maybe_emit_typing(state, key);
     }
     Vec::new()
