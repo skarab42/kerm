@@ -18,8 +18,9 @@ pub use self::{
     },
     path_complete::{complete_attach_candidates, expand_tilde_path},
     post_media::{
-        ParsedEmbed, attachment_image_url, extract_embed_thumbnail, extract_post_url,
-        first_post_file, is_image_file, is_text_file, parse_embed, post_has_openable,
+        OpenableItem, ParsedEmbed, PreviewItem, attachment_image_url, extract_embed_thumbnail,
+        extract_openable_items, extract_post_url, extract_preview_items, first_post_file,
+        is_image_file, is_text_file, parse_embed, post_files, post_has_openable,
         post_has_previewable,
     },
 };

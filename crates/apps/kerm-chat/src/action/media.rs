@@ -3,7 +3,7 @@
 use crossterm::event::KeyEvent;
 use kerm_chat_core::{
     attachments::{
-        extract_embed_thumbnail, extract_post_url, first_post_file, is_image_file, is_text_file,
+        PreviewItem, extract_post_url, extract_preview_items, first_post_file, is_image_file,
     },
     params::DownloadAttachmentParams,
 };
@@ -16,8 +16,8 @@ use crate::{
     state::{AppState, MediaPreviewContent, MediaPreviewState, Overlay, PreviewSource},
 };
 
-/// Opens the centered in-TUI media preview modal (`v`) for the selected post's attachment
-/// (image, GIF, text/Markdown) or `OpenGraph` thumbnail.
+/// Opens the centered in-TUI media preview modal (`v`) for the selected post's previewable
+/// attachments (images, GIFs, text/Markdown) and external `OpenGraph`/webhook thumbnails.
 pub(super) fn preview_selected_media(state: &mut AppState, in_thread: bool) -> Vec<Effect> {
     let Some(post) = state.selected_post(in_thread).cloned() else {
         return Vec::new();
@@ -25,74 +25,80 @@ pub(super) fn preview_selected_media(state: &mut AppState, in_thread: bool) -> V
     let Some(subdomain) = state.active_server().map(|s| s.name.clone()) else {
         return Vec::new();
     };
-    if let Some(file) = first_post_file(&post)
-        && (is_image_file(file) || is_text_file(file))
-    {
-        return open_file_preview(state, subdomain, file);
-    }
-    if let Some((title, img_url, page_url)) = extract_embed_thumbnail(&post) {
-        let title = title.unwrap_or_else(|| t!("media.embed_fallback_title").into_owned());
-        return open_embed_preview(state, subdomain, title, img_url, page_url);
-    }
-    state.set_info(t!("media.preview_none").into_owned());
-    Vec::new()
-}
-
-fn open_file_preview(
-    state: &mut AppState,
-    subdomain: kerm_chat_api::Subdomain,
-    file: &kerm_chat_api::models::post::FileInfo,
-) -> Vec<Effect> {
+    let gallery = extract_preview_items(&post);
+    let Some(first) = gallery.first() else {
+        state.set_info(t!("media.preview_none").into_owned());
+        return Vec::new();
+    };
+    let spec = build_preview_item_spec(first);
     let request_id = state.next_preview_request_id();
-    let is_text = !is_image_file(file);
-    let is_markdown = std::path::Path::new(&file.name)
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("md"));
     let preview = MediaPreviewState {
         request_id,
-        title: file.name.clone(),
-        subtitle: file.size.map_or_default(crate::i18n::format_byte_size),
+        subdomain: subdomain.clone(),
+        gallery,
+        gallery_index: 0,
+        title: spec.title,
+        subtitle: spec.subtitle,
         content: MediaPreviewContent::Loading,
-        open_file: Some((file.id.clone(), file.name.clone())),
-        open_url: None,
+        open_file: spec.open_file,
+        open_url: spec.open_url,
     };
     state.open_overlay(Overlay::MediaPreview(Box::new(preview)));
     vec![Effect::Media(MediaEffect::LoadPreview {
         generation: state.workspace_generation,
         request_id,
         subdomain,
-        source: PreviewSource::Attachment {
-            file_id: file.id.clone(),
-            filename: file.name.clone(),
-            is_text,
-            is_markdown,
-        },
+        source: spec.source,
     })]
 }
 
-fn open_embed_preview(
-    state: &mut AppState,
-    subdomain: kerm_chat_api::Subdomain,
+struct PreviewItemSpec {
     title: String,
-    img_url: String,
-    page_url: Option<String>,
-) -> Vec<Effect> {
-    let request_id = state.next_preview_request_id();
-    let preview = MediaPreviewState {
-        request_id,
-        title,
-        subtitle: page_url.clone().unwrap_or_else(|| img_url.clone()),
-        content: MediaPreviewContent::Loading,
-        open_file: None,
-        open_url: page_url.or_else(|| Some(img_url.clone())),
-    };
-    state.open_overlay(Overlay::MediaPreview(Box::new(preview)));
-    vec![Effect::Media(MediaEffect::LoadPreview {
-        generation: state.workspace_generation,
-        request_id,
-        subdomain,
-        source: PreviewSource::ExternalImage { url: img_url },
-    })]
+    subtitle: String,
+    open_file: Option<(String, String)>,
+    open_url: Option<String>,
+    source: PreviewSource,
+}
+
+fn build_preview_item_spec(item: &PreviewItem) -> PreviewItemSpec {
+    match item {
+        PreviewItem::Attachment(file) => {
+            let is_text = !is_image_file(file);
+            let is_markdown = std::path::Path::new(&file.name)
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("md"));
+            PreviewItemSpec {
+                title: file.name.clone(),
+                subtitle: file.size.map_or_default(crate::i18n::format_byte_size),
+                open_file: Some((file.id.clone(), file.name.clone())),
+                open_url: None,
+                source: PreviewSource::Attachment {
+                    file_id: file.id.clone(),
+                    filename: file.name.clone(),
+                    is_text,
+                    is_markdown,
+                },
+            }
+        }
+        PreviewItem::ExternalImage {
+            title,
+            image_url,
+            page_url,
+        } => {
+            let title = title
+                .clone()
+                .unwrap_or_else(|| t!("media.embed_fallback_title").into_owned());
+            PreviewItemSpec {
+                title,
+                subtitle: page_url.clone().unwrap_or_else(|| image_url.clone()),
+                open_file: None,
+                open_url: page_url.clone().or_else(|| Some(image_url.clone())),
+                source: PreviewSource::ExternalImage {
+                    url: image_url.clone(),
+                },
+            }
+        }
+    }
 }
 
 /// Handles keyboard input inside the centered media preview modal (`v`).
@@ -102,10 +108,7 @@ pub(super) fn handle_media_preview_key(state: &mut AppState, key: KeyEvent) -> V
             state.dismiss_overlay();
             return Vec::new();
         }
-        DispatchOutcome::Matched(nav) => {
-            apply_media_preview_nav(state, nav);
-            return Vec::new();
-        }
+        DispatchOutcome::Matched(nav) => return apply_media_preview_nav(state, nav),
         DispatchOutcome::Pending(_) => return Vec::new(),
         DispatchOutcome::Unmatched => {}
     }
@@ -124,8 +127,10 @@ pub(super) fn handle_media_preview_key(state: &mut AppState, key: KeyEvent) -> V
     }
 }
 
-fn apply_media_preview_nav(state: &mut AppState, nav: CommonNavAction) {
+fn apply_media_preview_nav(state: &mut AppState, nav: CommonNavAction) -> Vec<Effect> {
     match nav {
+        CommonNavAction::MoveLeft => return step_media_preview_gallery(state, -1),
+        CommonNavAction::MoveRight => return step_media_preview_gallery(state, 1),
         CommonNavAction::MoveUp => scroll_media_preview(state, -1),
         CommonNavAction::MoveDown => scroll_media_preview(state, 1),
         CommonNavAction::PageUp => scroll_media_preview(state, -10),
@@ -136,6 +141,41 @@ fn apply_media_preview_nav(state: &mut AppState, nav: CommonNavAction) {
         CommonNavAction::JumpBottom => set_media_preview_scroll(state, u16::MAX),
         _ => {}
     }
+    Vec::new()
+}
+
+fn step_media_preview_gallery(state: &mut AppState, delta: isize) -> Vec<Effect> {
+    let Overlay::MediaPreview(preview) = &state.overlay else {
+        return Vec::new();
+    };
+    if preview.gallery.len() <= 1 {
+        return Vec::new();
+    }
+    let Some(next_idx) = kerm_tui::wrap_index(preview.gallery_index, delta, preview.gallery.len())
+    else {
+        return Vec::new();
+    };
+    let Some(item) = preview.gallery.get(next_idx) else {
+        return Vec::new();
+    };
+    let spec = build_preview_item_spec(item);
+    let subdomain = preview.subdomain.clone();
+    let request_id = state.next_preview_request_id();
+    if let Overlay::MediaPreview(preview) = &mut state.overlay {
+        preview.gallery_index = next_idx;
+        preview.request_id = request_id;
+        preview.title = spec.title;
+        preview.subtitle = spec.subtitle;
+        preview.content = MediaPreviewContent::Loading;
+        preview.open_file = spec.open_file;
+        preview.open_url = spec.open_url;
+    }
+    vec![Effect::Media(MediaEffect::LoadPreview {
+        generation: state.workspace_generation,
+        request_id,
+        subdomain,
+        source: spec.source,
+    })]
 }
 
 fn set_media_preview_scroll(state: &mut AppState, target: u16) {

@@ -851,6 +851,9 @@ fn media_preview_modal_and_custom_emoji_search_render_cleanly()
     };
     state.overlay = Overlay::MediaPreview(Box::new(crate::state::MediaPreviewState {
         request_id: 1,
+        subdomain: kerm_chat_api::Subdomain::parse("acme")?,
+        gallery: Vec::new(),
+        gallery_index: 0,
         title: "anim.gif".to_owned(),
         subtitle: "1 KB".to_owned(),
         content: crate::state::MediaPreviewContent::Image {
@@ -877,6 +880,9 @@ fn text_media_preview_preserves_newlines_and_strips_ansi() -> Result<(), Box<dyn
     state.load_status = LoadStatus::Ready;
     state.overlay = Overlay::MediaPreview(Box::new(crate::state::MediaPreviewState {
         request_id: 2,
+        subdomain: kerm_chat_api::Subdomain::parse("acme")?,
+        gallery: Vec::new(),
+        gallery_index: 0,
         title: "notes.md".to_owned(),
         subtitle: "32 B".to_owned(),
         content: crate::state::MediaPreviewContent::Text {
@@ -1053,6 +1059,9 @@ fn text_media_preview_clamps_scroll_after_page_down() -> Result<(), Box<dyn std:
     state.load_status = LoadStatus::Ready;
     state.overlay = Overlay::MediaPreview(Box::new(crate::state::MediaPreviewState {
         request_id: 3,
+        subdomain: kerm_chat_api::Subdomain::parse("acme")?,
+        gallery: Vec::new(),
+        gallery_index: 0,
         title: "short.txt".to_owned(),
         subtitle: "3 lines".to_owned(),
         content: crate::state::MediaPreviewContent::Text {
@@ -1076,6 +1085,62 @@ fn text_media_preview_clamps_scroll_after_page_down() -> Result<(), Box<dyn std:
     assert!(out.contains("line_alpha"));
     assert!(out.contains("line_beta"));
     assert!(out.contains("line_gamma"));
+    Ok(())
+}
+
+fn gallery_preview_state(
+    request_id: u64,
+    gallery: Vec<kerm_chat_core::attachments::PreviewItem>,
+) -> Result<Overlay, Box<dyn std::error::Error>> {
+    Ok(Overlay::MediaPreview(Box::new(
+        crate::state::MediaPreviewState {
+            request_id,
+            subdomain: kerm_chat_api::Subdomain::parse("acme")?,
+            gallery,
+            gallery_index: 0,
+            title: "first.png".to_owned(),
+            subtitle: String::new(),
+            content: crate::state::MediaPreviewContent::Loading,
+            open_file: None,
+            open_url: Some("https://example.com/1.png".to_owned()),
+        },
+    )))
+}
+
+#[test]
+fn media_preview_gallery_counter_and_footer_hint_render_in_en_and_fr()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kerm_chat_core::attachments::PreviewItem;
+
+    let item_a = PreviewItem::ExternalImage {
+        title: Some("first.png".to_owned()),
+        image_url: "https://example.com/1.png".to_owned(),
+        page_url: None,
+    };
+    let item_b = PreviewItem::ExternalImage {
+        title: Some("second.png".to_owned()),
+        image_url: "https://example.com/2.png".to_owned(),
+        page_url: None,
+    };
+    for (locale, expected_hint) in [("en", "Prev/Next"), ("fr", "Préc/Suiv")] {
+        let _guard = crate::i18n::TestLocaleGuard::set(locale);
+        for (w, h) in [(80, 24), (120, 36)] {
+            let mut state = AppState::new(ThemePreset::Charm);
+            state.load_status = LoadStatus::Ready;
+            state.overlay = gallery_preview_state(10, vec![item_a.clone(), item_b.clone()])?;
+            let multi = render_to_string(&state, w, h)?;
+            assert!(multi.contains("(1/2)"), "missing (1/2) in {locale} {w}x{h}");
+            assert!(
+                multi.contains("←/→") && multi.contains(expected_hint),
+                "missing gallery hint in {locale} {w}x{h}"
+            );
+
+            state.overlay = gallery_preview_state(11, vec![item_a.clone()])?;
+            let single = render_to_string(&state, w, h)?;
+            assert!(!single.contains("(1/1)"));
+            assert!(!single.contains("←/→") && !single.contains(expected_hint));
+        }
+    }
     Ok(())
 }
 
@@ -2357,6 +2422,9 @@ fn monochrome_markdown_warning_alert_in_markdown_preview_uses_default_fg()
     state.theme = kerm_tui::Theme::monochrome();
     state.overlay = Overlay::MediaPreview(Box::new(crate::state::MediaPreviewState {
         request_id: 983,
+        subdomain: kerm_chat_api::Subdomain::parse("acme")?,
+        gallery: Vec::new(),
+        gallery_index: 0,
         title: "alert.md".to_owned(),
         subtitle: "24 B".to_owned(),
         content: crate::state::MediaPreviewContent::Text {

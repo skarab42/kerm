@@ -326,6 +326,9 @@ mod tests {
         state.load_status = LoadStatus::Ready;
         state.overlay = Overlay::MediaPreview(Box::new(MediaPreviewState {
             request_id: 1,
+            subdomain: kerm_chat_api::Subdomain::parse("acme")?,
+            gallery: Vec::new(),
+            gallery_index: 0,
             title: "anim.gif".to_owned(),
             subtitle: String::new(),
             content: MediaPreviewContent::Loading,
