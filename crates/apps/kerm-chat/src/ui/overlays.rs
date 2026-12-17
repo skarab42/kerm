@@ -1,9 +1,6 @@
 //! Centered modal overlays and shared filterable modal shell.
 
-use kerm_tui::{
-    CommonGlobalAction, HelpModalLabels, HelpSection, Theme, UpdateOverlayRef, render_modal_frame,
-    render_update_overlay_with,
-};
+use kerm_tui::{Theme, UpdateOverlayRef, render_modal_frame, render_update_overlay_with};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -14,11 +11,9 @@ use ratatui::{
 use rust_i18n::t;
 
 use crate::{
-    command::COMMAND_SPECS,
     format::sanitize_terminal_text,
-    keymap::{ChatGlobalAction, ChatKeymap, ChatMessagesAction, ChatSidebarAction},
     state::{AppState, Overlay},
-    ui::{help_bar::pair_key, render_modal_footer},
+    ui::render_modal_footer,
 };
 
 /// Sub-areas returned by [`render_filterable_modal_shell`].
@@ -103,7 +98,7 @@ fn render_filter_input(
 pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     match &state.overlay {
         Overlay::None => {}
-        Overlay::Help => render_help_modal(frame, area, state),
+        Overlay::Help => super::help_modal::render(frame, area, state),
         Overlay::QuickSwitcher(sw) => super::switcher::render(frame, area, state, sw),
         Overlay::ThemePicker(picker) => super::theme_picker::render(frame, area, state, picker),
         Overlay::KeymapPicker(picker) => super::keymap_picker::render(frame, area, state, *picker),
@@ -161,126 +156,6 @@ fn render_update_or_whats_new(
     regions.overlay_max_scroll = layout.max_scroll;
     regions.modal_cancel_btn = layout.cancel_btn.unwrap_or_default();
     state.layout.set(regions);
-}
-
-fn render_help_modal(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let keys_heading = t!("help_modal.keys_section");
-    let cmds_heading = t!("help_modal.commands_section");
-    let sections = [
-        HelpSection {
-            heading: &keys_heading,
-            rows: help_keybinding_rows(&state.keymap),
-        },
-        HelpSection {
-            heading: &cmds_heading,
-            rows: help_command_rows(),
-        },
-    ];
-    let title = t!("help_modal.title");
-    let scroll = t!("help.scroll");
-    let close = t!("help_modal.close");
-    let labels = HelpModalLabels {
-        title: &title,
-        scroll: &scroll,
-        close: &close,
-    };
-    let layout = kerm_tui::render_help_modal(
-        frame,
-        area,
-        (&sections, state.help_scroll),
-        &labels,
-        &state.theme,
-    );
-    let mut regions = state.layout.get();
-    regions.overlay_modal = layout.modal;
-    regions.overlay_max_scroll = layout.max_scroll;
-    regions.modal_cancel_btn = layout.cancel_btn.unwrap_or_default();
-    state.layout.set(regions);
-}
-
-fn help_keybinding_rows(km: &ChatKeymap) -> Vec<(String, String)> {
-    let mut rows = Vec::new();
-    push_help_group(
-        &mut rows,
-        &[
-            km.global.primary_key(ChatGlobalAction::QuickSwitcher),
-            km.global.primary_key(ChatGlobalAction::Search),
-            km.global.primary_key(ChatGlobalAction::OpenThreads),
-        ],
-        "help_modal.key_switcher",
-    );
-    push_help_group(
-        &mut rows,
-        &[
-            km.common.global.primary_key(CommonGlobalAction::FocusNext),
-            pair_key(
-                km.global.primary_key(ChatGlobalAction::PrevChannel),
-                km.global.primary_key(ChatGlobalAction::NextChannel),
-            ),
-            km.sidebar.primary_key(ChatSidebarAction::Mute),
-            km.common.global.primary_key(CommonGlobalAction::Dismiss),
-        ],
-        "help_modal.key_focus",
-    );
-    push_help_group(
-        &mut rows,
-        &[
-            join_slash(&[
-                km.messages.primary_key(ChatMessagesAction::Confirm),
-                km.messages.primary_key(ChatMessagesAction::OpenThread),
-            ]),
-            join_slash(&[
-                km.messages.primary_key(ChatMessagesAction::Edit),
-                km.messages.primary_key(ChatMessagesAction::Delete),
-                km.messages.primary_key(ChatMessagesAction::React),
-                km.messages.primary_key(ChatMessagesAction::Copy),
-                km.messages.primary_key(ChatMessagesAction::Bookmark),
-                km.messages.primary_key(ChatMessagesAction::JumpPermalink),
-            ]),
-        ],
-        "help_modal.key_messages",
-    );
-    rows
-}
-
-fn push_help_group(rows: &mut Vec<(String, String)>, parts: &[Option<String>], i18n_key: &str) {
-    let joined: Vec<&str> = parts.iter().flatten().map(String::as_str).collect();
-    if !joined.is_empty() {
-        rows.push((joined.join(" · "), t!(i18n_key).into_owned()));
-    }
-}
-
-fn join_slash(parts: &[Option<String>]) -> Option<String> {
-    let joined: Vec<&str> = parts.iter().flatten().map(String::as_str).collect();
-    (!joined.is_empty()).then(|| joined.join("/"))
-}
-
-fn help_command_rows() -> Vec<(String, String)> {
-    COMMAND_SPECS
-        .iter()
-        .filter(|spec| {
-            !matches!(
-                spec.name,
-                "ws" | "unmute" | "saved" | "threads" | "notify" | "keymap" | "update" | "quit"
-            )
-        })
-        .map(|spec| {
-            let (usage, desc) = match spec.name {
-                "join" => ("/join | /ws", t!("help_modal.cmd_join_ws")),
-                "meet" => ("/meet [target|web|…]", t!(spec.description_key)),
-                "mute" => ("/mute | /unmute", t!(spec.description_key)),
-                "search" => ("/search | /saved", t!(spec.description_key)),
-                "theme" => ("/theme | /keymap", t!("help_modal.cmd_theme_keymap")),
-                "mouse" => (
-                    "/mouse | /notify | /update",
-                    t!("help_modal.cmd_mouse_notify"),
-                ),
-                "logout" => ("/logout | /quit | /q", t!("help_modal.cmd_logout_quit")),
-                _ => (spec.usage, t!(spec.description_key)),
-            };
-            (usage.to_owned(), desc.into_owned())
-        })
-        .collect()
 }
 
 /// Renders a centered rounded filterable picker frame, records its modal rect, renders its

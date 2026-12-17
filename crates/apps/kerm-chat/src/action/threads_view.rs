@@ -156,6 +156,7 @@ pub(super) fn handle_threads_list_key(state: &mut AppState, key: KeyEvent) -> Ve
         KeyCode::Char('m') => toggle_selected_thread_read(state),
         KeyCode::Char('a') => mark_all_threads_read(state),
         KeyCode::Char('f') => unfollow_selected_thread(state),
+        KeyCode::Char('i') => super::focus::focus_contextual_composer(state),
         _ => Vec::new(),
     }
 }

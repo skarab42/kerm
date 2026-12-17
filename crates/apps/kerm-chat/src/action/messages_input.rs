@@ -10,6 +10,7 @@ use uuid::Uuid;
 use super::{
     Effect, MediaEffect, QueryEffect,
     composer_input::enter_edit_mode,
+    focus::{focus_contextual_composer, focus_pane},
     jump::jump_to_selected_permalink,
     media::{open_selected_media, preview_selected_media, save_selected_media},
     search::{open_search_modal, toggle_bookmark_selected_post},
@@ -77,16 +78,11 @@ fn handle_messages_post_action(state: &mut AppState, action: ChatMessagesAction)
         ChatMessagesAction::PreviewMedia => preview_selected_media(state, false),
         ChatMessagesAction::OpenMedia => open_selected_media(state, false),
         ChatMessagesAction::SaveMedia => save_selected_media(state, false),
-        ChatMessagesAction::MoveLeft => {
-            state.focus = FocusPane::Sidebar;
-            state.sync_composer_focus();
-            Vec::new()
-        }
+        ChatMessagesAction::MoveLeft => focus_pane(state, FocusPane::Sidebar),
         ChatMessagesAction::MoveRight if state.thread.is_some() => {
-            state.focus = FocusPane::ThreadMessages;
-            state.sync_composer_focus();
-            Vec::new()
+            focus_pane(state, FocusPane::ThreadMessages)
         }
+        ChatMessagesAction::FocusComposer => focus_contextual_composer(state),
         ChatMessagesAction::Delete => {
             open_delete_confirm_for_selected_post(state, false);
             Vec::new()

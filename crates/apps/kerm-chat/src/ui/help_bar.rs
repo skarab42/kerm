@@ -122,6 +122,11 @@ fn sidebar_help_entries(state: &AppState) -> Vec<(String, String)> {
         km.sidebar.primary_key(ChatSidebarAction::Confirm),
         "help.open",
     );
+    push_key(
+        &mut items,
+        km.sidebar.primary_key(ChatSidebarAction::FocusComposer),
+        "help.write",
+    );
     if state.selected_draft_entry().is_some() {
         push_key(
             &mut items,
@@ -150,6 +155,11 @@ fn messages_idle_help_entries(km: &ChatKeymap) -> Vec<(String, String)> {
     );
     push_key(
         &mut items,
+        km.messages.primary_key(ChatMessagesAction::FocusComposer),
+        "help.write",
+    );
+    push_key(
+        &mut items,
         km.messages
             .primary_key(ChatMessagesAction::Confirm)
             .or_else(|| km.messages.primary_key(ChatMessagesAction::OpenThread)),
@@ -174,6 +184,7 @@ fn threads_list_help_entries() -> Vec<(String, String)> {
         ("a".to_owned(), t!("threads.help_mark_all").into_owned()),
         ("f".to_owned(), t!("threads.help_unfollow").into_owned()),
         ("o".to_owned(), t!("threads.help_channel").into_owned()),
+        ("i".to_owned(), t!("help.write").into_owned()),
     ]
 }
 
