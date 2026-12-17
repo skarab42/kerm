@@ -44,7 +44,6 @@ version_group = "kerm"
 [[package]]
 name = "kerm-app"
 version_group = "kerm"
-git_tag_name = "{{ package }}-v{{ version }}"
 
 [[package]]
 name = "kerm-tui"
@@ -57,7 +56,6 @@ version_group = "kerm"
 [[package]]
 name = "kerm-chat-core"
 version_group = "kerm"
-git_tag_name = "{{ package }}-v{{ version }}"
 
 [[package]]
 name = "kerm-chat-rt"
