@@ -20,6 +20,7 @@ mod notify_settings;
 mod onboarding;
 mod overlays;
 mod permalink_card;
+mod post_items_picker;
 mod reaction_picker;
 mod search_modal;
 mod sidebar;

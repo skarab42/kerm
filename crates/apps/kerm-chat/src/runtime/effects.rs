@@ -9,8 +9,9 @@ use uuid::Uuid;
 use super::{
     RuntimeContext,
     api_tasks::{
-        RefreshChannelsParams, spawn_load_posts, spawn_mark_viewed, spawn_paged_posts_query,
-        spawn_refresh_channels, spawn_refresh_statuses, spawn_send_message,
+        RefreshChannelsParams, spawn_load_post_for_jump, spawn_load_posts, spawn_mark_viewed,
+        spawn_paged_posts_query, spawn_refresh_channels, spawn_refresh_statuses,
+        spawn_send_message,
     },
     config_effects::{
         handle_edit_keymap, handle_reload_config, handle_save_collapsed_sections,
@@ -215,6 +216,11 @@ fn dispatch_query_effect(
             spawn_paged_posts_query(ctx, other, known_users);
         }
         QueryEffect::LoadPostThread(params) => spawn_load_thread(ctx, params, known_users),
+        QueryEffect::LoadPostForJump {
+            generation,
+            subdomain,
+            post_id,
+        } => spawn_load_post_for_jump(ctx, generation, subdomain, post_id),
         QueryEffect::LoadThreadsList(params) => spawn_load_threads_list(ctx, params, known_users),
         QueryEffect::RefreshChannels {
             generation,

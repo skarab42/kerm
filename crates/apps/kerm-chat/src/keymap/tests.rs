@@ -509,6 +509,20 @@ fn common_global_multi_key_chord_dispatches_once_in_onboarding() {
     ));
 }
 
+fn sample_media_preview_state() -> crate::state::MediaPreviewState {
+    crate::state::MediaPreviewState {
+        request_id: 1,
+        subdomain: kerm_chat_api::Subdomain::parse("acme").unwrap_or_else(|_| unreachable!()),
+        gallery: Vec::new(),
+        gallery_index: 0,
+        title: "pic.png".to_owned(),
+        subtitle: String::new(),
+        content: crate::state::MediaPreviewContent::Loading,
+        open_file: None,
+        open_url: None,
+    }
+}
+
 #[test]
 fn custom_common_global_dismiss_closes_all_overlays_and_reverts_theme_preview() {
     let mut state = AppState::new(ThemePreset::default());
@@ -524,14 +538,7 @@ fn custom_common_global_dismiss_closes_all_overlays_and_reverts_theme_preview() 
             channel_id: Uuid::from_u128(2),
             preview: "bye".to_owned(),
         }),
-        Overlay::MediaPreview(Box::new(crate::state::MediaPreviewState {
-            request_id: 1,
-            title: "pic.png".to_owned(),
-            subtitle: String::new(),
-            content: crate::state::MediaPreviewContent::Loading,
-            open_file: None,
-            open_url: None,
-        })),
+        Overlay::MediaPreview(Box::new(sample_media_preview_state())),
         Overlay::NotifySettings(crate::state::NotifySettingsState::open(0)),
         Overlay::DmPicker(Box::new(crate::state::DmPickerState {
             query: String::new(),

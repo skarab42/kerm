@@ -2,6 +2,7 @@
 
 use kerm_tui::{
     ModalFrameSpec, render_halfblocks_centered, render_markdown, render_modal_frame_with_padding,
+    shorten_url_display,
 };
 use ratatui::{
     Frame,
@@ -33,8 +34,18 @@ pub(super) fn render(
         "🖼️"
     };
     let clean_title = sanitize_terminal_text(&preview.title);
-    let title_w = usize::from(area.width.min(max_w)).saturating_sub(8);
-    let title = format!("{icon} {}", truncate_to_width(&clean_title, title_w));
+    let counter = if preview.gallery.len() > 1 {
+        format!(" ({}/{})", preview.gallery_index + 1, preview.gallery.len())
+    } else {
+        String::new()
+    };
+    let title_w = usize::from(area.width.min(max_w))
+        .saturating_sub(8)
+        .saturating_sub(counter.len());
+    let title = format!(
+        "{icon} {}{counter}",
+        truncate_to_width(&clean_title, title_w)
+    );
     let modal = render_modal_frame_with_padding(
         frame,
         area,
@@ -177,10 +188,20 @@ fn render_subtitle(
             );
         }
     }
+    let total_width = usize::from(area.width);
     if !preview.subtitle.is_empty() {
-        parts.push(sanitize_terminal_text(&preview.subtitle));
+        let prefix_width = if parts.is_empty() {
+            0
+        } else {
+            Span::raw(parts.join(" · ")).width() + 3
+        };
+        let subtitle =
+            format_subtitle_part(&preview.subtitle, total_width.saturating_sub(prefix_width));
+        if !subtitle.is_empty() {
+            parts.push(subtitle);
+        }
     }
-    let text = truncate_to_width(&parts.join(" · "), usize::from(area.width));
+    let text = truncate_to_width(&parts.join(" · "), total_width);
     frame.render_widget(
         Paragraph::new(Line::from(Span::styled(
             text,
@@ -190,22 +211,43 @@ fn render_subtitle(
     );
 }
 
-fn render_footer(frame: &mut Frame<'_>, area: Rect, state: &AppState, preview: &MediaPreviewState) {
-    let open_lbl = t!("help.open").into_owned();
-    let save_lbl = t!("help.save").into_owned();
-    let scroll_lbl = t!("help.scroll").into_owned();
-    let close_lbl = t!("help_modal.close").into_owned();
+fn format_subtitle_part(raw: &str, budget: usize) -> String {
+    let clean = sanitize_terminal_text(raw);
+    if is_http_url(&clean) {
+        shorten_url_display(&clean, budget)
+    } else {
+        clean
+    }
+}
 
-    let mut pairs: Vec<(&str, &str)> = Vec::new();
-    if matches!(preview.content, MediaPreviewContent::Text { .. }) {
-        pairs.push(("↑/↓", &scroll_lbl));
-    }
-    if preview.open_file.is_some() || preview.open_url.is_some() {
-        pairs.push(("o", &open_lbl));
-    }
-    if preview.open_file.is_some() {
-        pairs.push(("s", &save_lbl));
-    }
-    pairs.push(("Esc", &close_lbl));
+fn is_http_url(text: &str) -> bool {
+    text.get(..8)
+        .is_some_and(|head| head.eq_ignore_ascii_case("https://"))
+        || text
+            .get(..7)
+            .is_some_and(|head| head.eq_ignore_ascii_case("http://"))
+}
+
+fn render_footer(frame: &mut Frame<'_>, area: Rect, state: &AppState, preview: &MediaPreviewState) {
+    let entries = [
+        (preview.gallery.len() > 1, "←/→", t!("help.gallery_nav")),
+        (
+            matches!(preview.content, MediaPreviewContent::Text { .. }),
+            "↑/↓",
+            t!("help.scroll"),
+        ),
+        (
+            preview.open_file.is_some() || preview.open_url.is_some(),
+            "o",
+            t!("help.open"),
+        ),
+        (preview.open_file.is_some(), "s", t!("help.save")),
+        (true, "Esc", t!("help_modal.close")),
+    ];
+    let pairs: Vec<(&str, &str)> = entries
+        .iter()
+        .filter(|(show, _, _)| *show)
+        .map(|(_, key, label)| (*key, label.as_ref()))
+        .collect();
     render_modal_footer(frame, area, &pairs, state);
 }

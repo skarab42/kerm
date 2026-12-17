@@ -1,7 +1,16 @@
 //! In-app jump-to-post navigation for same-workspace kChat permalink embeds.
 
-use kerm_chat_api::{PostPageCursor, models::post::Post};
-use kerm_chat_core::params::{PostLoadParams, ThreadLoadParams};
+use kerm_chat_api::{
+    PostPageCursor,
+    models::{
+        channel::ChannelType,
+        post::{PermalinkEmbed, Post},
+    },
+};
+use kerm_chat_core::{
+    attachments::{PermalinkTarget, extract_permalink_targets},
+    params::{PostLoadParams, ThreadLoadParams},
+};
 use rust_i18n::t;
 use uuid::Uuid;
 
@@ -10,29 +19,132 @@ use super::{
     drafts::{close_thread_with_draft_sync, flush_active_drafts, sync_thread_draft},
     thread::maybe_paginate_pending_thread_select,
 };
-use crate::state::{AppState, FocusPane, LoadStatus, MainView, PaginationState};
+use crate::state::{
+    AppState, FocusPane, LoadStatus, MainView, Overlay, PaginationState, PostItemAction,
+    PostItemsPickerState, PostPickerItem,
+};
 
-/// Jumps to the first permalink embed attached to the currently selected post.
+/// Collects all same-workspace permalink targets on `post`, upgrading any unembedded `/pl/<uuid>`
+/// target to a [`PermalinkTarget::Embed`] when the referenced post is already cached locally.
+pub(super) fn collect_permalink_targets(state: &AppState, post: &Post) -> Vec<PermalinkTarget> {
+    let subdomain = state.active_server().map_or("", |s| s.name.as_str());
+    extract_permalink_targets(post, subdomain)
+        .into_iter()
+        .map(|target| match target {
+            PermalinkTarget::PostId { post_id, url } => find_local_post(state, post_id)
+                .map_or(PermalinkTarget::PostId { post_id, url }, |local| {
+                    PermalinkTarget::Embed(Box::new(local_post_to_embed(state, local)))
+                }),
+            embed @ PermalinkTarget::Embed(_) => embed,
+        })
+        .collect()
+}
+
+fn find_local_post(state: &AppState, post_id: Uuid) -> Option<&Post> {
+    let thread_posts = state.thread.as_deref().map_or(&[][..], |t| &t.stream.posts);
+    state
+        .stream
+        .posts
+        .iter()
+        .chain(thread_posts)
+        .find(|p| p.id == post_id)
+}
+
+fn local_post_to_embed(state: &AppState, post: &Post) -> PermalinkEmbed {
+    let channel_type = state
+        .channels
+        .iter()
+        .find(|ch| ch.id == post.channel_id)
+        .map(|ch| {
+            match ch.kind {
+                ChannelType::Public => "O",
+                ChannelType::Private => "P",
+                ChannelType::Direct => "D",
+                ChannelType::Group => "G",
+            }
+            .to_owned()
+        });
+    PermalinkEmbed {
+        post_id: post.id,
+        team_name: state.active_server().map(|s| s.name.as_str().to_owned()),
+        channel_id: Some(post.channel_id),
+        channel_display_name: state.channel_display_label(post.channel_id),
+        channel_type,
+        post: post.clone(),
+    }
+}
+
+/// Jumps immediately when the selected post has one permalink target, or opens the picker for 2+.
 pub(super) fn jump_to_selected_permalink(state: &mut AppState, in_thread: bool) -> Vec<Effect> {
-    let Some(embed) = state
+    let targets = state
         .selected_post(in_thread)
-        .and_then(|post| post.permalink_embeds().into_iter().next())
-    else {
-        return Vec::new();
-    };
+        .map_or_default(|post| collect_permalink_targets(state, post));
+    match targets.as_slice() {
+        [] => Vec::new(),
+        [single] => jump_to_permalink_target(state, single),
+        _ => {
+            state.open_overlay(Overlay::PostItemsPicker(Box::new(PostItemsPickerState {
+                action: PostItemAction::JumpPermalink,
+                items: targets.into_iter().map(PostPickerItem::Permalink).collect(),
+                selected: 0,
+            })));
+            Vec::new()
+        }
+    }
+}
 
-    if embed.post.delete_at.is_some_and(|ts| ts > 0) {
+/// Jumps in-app to `target`, emitting [`QueryEffect::LoadPostForJump`] for unembedded post IDs.
+pub(super) fn jump_to_permalink_target(
+    state: &mut AppState,
+    target: &PermalinkTarget,
+) -> Vec<Effect> {
+    match target {
+        PermalinkTarget::Embed(embed) => {
+            let channel_id = embed.channel_id.unwrap_or(embed.post.channel_id);
+            jump_to_resolved_post(state, channel_id, &embed.post)
+        }
+        PermalinkTarget::PostId { post_id, .. } => {
+            let Some(server) = state.active_server() else {
+                return Vec::new();
+            };
+            vec![Effect::Query(QueryEffect::LoadPostForJump {
+                generation: state.workspace_generation,
+                subdomain: server.name.clone(),
+                post_id: *post_id,
+            })]
+        }
+    }
+}
+
+/// Completes a deferred permalink jump once [`QueryEffect::LoadPostForJump`] resolves.
+pub(super) fn apply_post_for_jump_loaded(
+    state: &mut AppState,
+    generation: u64,
+    result: Result<Box<Post>, String>,
+) -> Vec<Effect> {
+    if generation != state.workspace_generation {
+        return Vec::new();
+    }
+    let post = match result {
+        Ok(post) => post,
+        Err(message) => {
+            state.set_error(message);
+            return Vec::new();
+        }
+    };
+    jump_to_resolved_post(state, post.channel_id, &post)
+}
+
+fn jump_to_resolved_post(state: &mut AppState, channel_id: Uuid, post: &Post) -> Vec<Effect> {
+    if post.delete_at.is_some_and(|ts| ts > 0) {
         state.set_info(t!("messages.jump_post_deleted").into_owned());
         return Vec::new();
     }
-
-    let channel_id = embed.channel_id.unwrap_or(embed.post.channel_id);
     if !state.channels.iter().any(|ch| ch.id == channel_id) {
         state.set_error(t!("messages.jump_channel_unavailable").into_owned());
         return Vec::new();
     }
-
-    jump_to_post(state, channel_id, embed.post_id, embed.post.root_id)
+    jump_to_post(state, channel_id, post.id, post.root_id)
 }
 
 /// Navigates to `(channel_id, post_id)`, opening the parent thread panel when `root_id` is set.

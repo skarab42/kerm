@@ -17,7 +17,7 @@ use super::{
 use crate::quirks::{empty_array_or_map, has_limitation, null_or_default, optional_uuid};
 
 /// Attachment metadata inside [`PostMetadata`].
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct FileInfo {
     /// File identifier.
     pub id: String,

@@ -24,6 +24,9 @@ mod notify;
 mod notify_tests;
 mod onboarding;
 mod overlays;
+mod post_items_picker;
+#[cfg(test)]
+mod post_items_picker_tests;
 mod reactions;
 mod realtime;
 mod search;
@@ -242,6 +245,9 @@ fn reduce_post_mutation_or_failure(state: &mut AppState, action: PostAction) -> 
         }
         PostAction::DraftDeleteFailed(failure) => {
             drafts::handle_draft_delete_failed(state, *failure)
+        }
+        PostAction::ForJumpLoaded { generation, result } => {
+            jump::apply_post_for_jump_loaded(state, generation, result)
         }
         PostAction::ChannelLoaded { .. }
         | PostAction::OlderLoaded { .. }

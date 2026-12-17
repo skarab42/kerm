@@ -174,15 +174,15 @@ Inherits `move_up`, `move_down`, `move_left`, `move_right`, `page_up`, `page_dow
 | Action | `default` | `vim` | `vscode` | Description |
 | --- | --- | --- | --- | --- |
 | `open_thread` | `t` | `t` | `t` | Open thread for selected message (or close active thread) |
-| `jump_permalink` | `g` | `g f` | `g` | Jump in-app to the original message of a same-workspace permalink embed |
+| `jump_permalink` | `g` | `g f` | `g` | Jump in-app to a same-workspace permalink embed (opens picker when 2+ exist) |
 | `edit` | `e` | `e` | `F2`, `e` | Edit selected own message in the composer |
 | `delete` | `d` | `d` | `Delete`, `d` | Delete selected own message (with confirmation modal) |
 | `react` | `r` | `r` | `r` | Open filterable emoji reaction picker for selected message |
 | `copy` | `y` | `y` | `Ctrl+Shift+C`, `y` | Copy selected message text (or attachment summary) via OSC 52 + OS clipboard |
 | `bookmark` | `b` | `b` | `b` | Save/unsave (bookmark/flag) selected message |
-| `preview_media` | `v` | `v` | `v` | Preview attached media/text/OpenGraph or webhook image in-TUI |
-| `open_media` | `o` | `o` | `o` | Open attached non-executable file or link in OS default app |
-| `save_media` | `s` | `s` | `s` | Save attached file to Downloads |
+| `preview_media` | `v` | `v` | `v` | Preview attached media/text/OpenGraph or webhook image in-TUI (`←`/`→` gallery nav when 2+) |
+| `open_media` | `o` | `o` | `o` | Open attached non-executable file or link in OS default app (opens picker when 2+ exist) |
+| `save_media` | `s` | `s` | `s` | Save attached file to Downloads (opens picker when 2+ files exist) |
 | `search_local` | *(unbound)* | `/` | *(unbound)* | Open Search & Saved modal from message stream |
 | `focus_composer` | `i` | `i` | `i` | Jump directly to the message composer (or thread composer inside a thread) |
 

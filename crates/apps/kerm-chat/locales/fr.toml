@@ -109,6 +109,7 @@ delete = "Supprimer"
 react = "Réagir"
 copy = "Copier"
 preview = "Aperçu"
+gallery_nav = "Préc/Suiv"
 save = "Sauver"
 goto = "Aller"
 mute = "Muet"
@@ -236,6 +237,11 @@ hint_custom = "Astuce : /status :rocket: <texte>"
 
 [workspace_picker]
 title = "Espace"
+
+[post_items_picker]
+title_open = "Ouvrir un élément (%{count})"
+title_save = "Enregistrer un fichier (%{count})"
+title_jump = "Aller au message (%{count})"
 
 [delete_confirm]
 title = "Supprimer le message"

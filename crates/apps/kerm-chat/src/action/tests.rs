@@ -2401,6 +2401,130 @@ fn embed_preview_uses_localized_fallback_title_in_french() -> Result<(), Box<dyn
     Ok(())
 }
 
+fn seed_gallery_preview_state() -> Result<AppState, Box<dyn std::error::Error>> {
+    let (mut state, ..) = seeded_chat_state()?;
+    let ch_id = state.active_channel_id.ok_or("active channel")?;
+    let post: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(703), "channel_id": ch_id, "user_id": Uuid::from_u128(10),
+        "message": "mixed files", "create_at": 100_u64,
+        "metadata": {
+            "files": [
+                { "id": "f-pdf", "name": "report.pdf", "size": 5000, "mime_type": "application/pdf" },
+                { "id": "f-img", "name": "img1.png", "size": 2048, "mime_type": "image/png" },
+                { "id": "f-md", "name": "notes.md", "size": 256, "mime_type": "text/markdown" }
+            ]
+        }
+    }))?;
+    state.load_status = crate::state::LoadStatus::Ready;
+    state.stream.posts = vec![post.clone()];
+    state.focus = FocusPane::Messages;
+    state.stream.selected_post_id = Some(post.id);
+    Ok(state)
+}
+
+fn assert_load_attachment(fx: &[Effect], expected_req: u64, expected_file_id: &str, is_text: bool) {
+    assert!(matches!(
+        fx,
+        [Effect::Media(MediaEffect::LoadPreview {
+            request_id,
+            source: crate::state::PreviewSource::Attachment { file_id, is_text: text, .. },
+            ..
+        })] if *request_id == expected_req && file_id == expected_file_id && *text == is_text
+    ));
+}
+
+#[test]
+fn media_preview_gallery_steps_wraps_and_fences_stale_loads()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = seed_gallery_preview_state()?;
+    let fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE)),
+    );
+    let first_req = state.preview_request_id;
+    assert_load_attachment(&fx, first_req, "f-img", false);
+    assert!(matches!(
+        &state.overlay,
+        Overlay::MediaPreview(p)
+            if p.gallery.len() == 2 && p.gallery_index == 0 && p.title == "img1.png"
+    ));
+
+    let fx_next = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Right, KeyModifiers::NONE)),
+    );
+    let second_req = state.preview_request_id;
+    assert_ne!(second_req, first_req);
+    assert_load_attachment(&fx_next, second_req, "f-md", true);
+
+    reduce(
+        &mut state,
+        Action::Media(MediaAction::PreviewLoaded {
+            request_id: first_req,
+            content: sample_animated_preview_image(),
+        }),
+    );
+    assert!(matches!(
+        &state.overlay,
+        Overlay::MediaPreview(p) if matches!(p.content, crate::state::MediaPreviewContent::Loading)
+    ));
+
+    let fx_prev = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Left, KeyModifiers::NONE)),
+    );
+    assert_load_attachment(&fx_prev, state.preview_request_id, "f-img", false);
+    assert!(matches!(
+        &state.overlay,
+        Overlay::MediaPreview(p) if p.gallery_index == 0 && p.title == "img1.png"
+    ));
+
+    // Explicit wrap-around from index 0 -> Left -> last index (1).
+    let fx_wrap = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Left, KeyModifiers::NONE)),
+    );
+    assert_load_attachment(&fx_wrap, state.preview_request_id, "f-md", true);
+    assert!(matches!(
+        &state.overlay,
+        Overlay::MediaPreview(p) if p.gallery_index == 1 && p.title == "notes.md"
+    ));
+    Ok(())
+}
+
+#[test]
+fn media_preview_gallery_open_and_save_target_active_item() -> Result<(), Box<dyn std::error::Error>>
+{
+    let mut state = seed_gallery_preview_state()?;
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE)),
+    );
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Right, KeyModifiers::NONE)),
+    );
+    let fx_open = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('o'), KeyModifiers::NONE)),
+    );
+    assert!(matches!(
+        fx_open.as_slice(),
+        [Effect::Media(MediaEffect::DownloadAttachment(params))]
+            if params.file_id == "f-md" && params.filename == "notes.md" && params.open_after
+    ));
+    let fx_save = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::NONE)),
+    );
+    assert!(matches!(
+        fx_save.as_slice(),
+        [Effect::Media(MediaEffect::DownloadAttachment(params))]
+            if params.file_id == "f-md" && params.filename == "notes.md" && !params.open_after
+    ));
+    Ok(())
+}
+
 #[test]
 fn main_composer_enter_preserves_thread_edit_and_channel_switch_clears_edit()
 -> Result<(), Box<dyn std::error::Error>> {

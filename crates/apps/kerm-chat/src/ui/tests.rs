@@ -851,6 +851,9 @@ fn media_preview_modal_and_custom_emoji_search_render_cleanly()
     };
     state.overlay = Overlay::MediaPreview(Box::new(crate::state::MediaPreviewState {
         request_id: 1,
+        subdomain: kerm_chat_api::Subdomain::parse("acme")?,
+        gallery: Vec::new(),
+        gallery_index: 0,
         title: "anim.gif".to_owned(),
         subtitle: "1 KB".to_owned(),
         content: crate::state::MediaPreviewContent::Image {
@@ -877,6 +880,9 @@ fn text_media_preview_preserves_newlines_and_strips_ansi() -> Result<(), Box<dyn
     state.load_status = LoadStatus::Ready;
     state.overlay = Overlay::MediaPreview(Box::new(crate::state::MediaPreviewState {
         request_id: 2,
+        subdomain: kerm_chat_api::Subdomain::parse("acme")?,
+        gallery: Vec::new(),
+        gallery_index: 0,
         title: "notes.md".to_owned(),
         subtitle: "32 B".to_owned(),
         content: crate::state::MediaPreviewContent::Text {
@@ -1053,6 +1059,9 @@ fn text_media_preview_clamps_scroll_after_page_down() -> Result<(), Box<dyn std:
     state.load_status = LoadStatus::Ready;
     state.overlay = Overlay::MediaPreview(Box::new(crate::state::MediaPreviewState {
         request_id: 3,
+        subdomain: kerm_chat_api::Subdomain::parse("acme")?,
+        gallery: Vec::new(),
+        gallery_index: 0,
         title: "short.txt".to_owned(),
         subtitle: "3 lines".to_owned(),
         content: crate::state::MediaPreviewContent::Text {
@@ -1076,6 +1085,269 @@ fn text_media_preview_clamps_scroll_after_page_down() -> Result<(), Box<dyn std:
     assert!(out.contains("line_alpha"));
     assert!(out.contains("line_beta"));
     assert!(out.contains("line_gamma"));
+    Ok(())
+}
+
+fn gallery_preview_state(
+    request_id: u64,
+    gallery: Vec<kerm_chat_core::attachments::PreviewItem>,
+) -> Result<Overlay, Box<dyn std::error::Error>> {
+    Ok(Overlay::MediaPreview(Box::new(
+        crate::state::MediaPreviewState {
+            request_id,
+            subdomain: kerm_chat_api::Subdomain::parse("acme")?,
+            gallery,
+            gallery_index: 0,
+            title: "first.png".to_owned(),
+            subtitle: String::new(),
+            content: crate::state::MediaPreviewContent::Loading,
+            open_file: None,
+            open_url: Some("https://example.com/1.png".to_owned()),
+        },
+    )))
+}
+
+#[test]
+fn media_preview_gallery_counter_and_footer_hint_render_in_en_and_fr()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kerm_chat_core::attachments::PreviewItem;
+
+    let item_a = PreviewItem::ExternalImage {
+        title: Some("first.png".to_owned()),
+        image_url: "https://example.com/1.png".to_owned(),
+        page_url: None,
+    };
+    let item_b = PreviewItem::ExternalImage {
+        title: Some("second.png".to_owned()),
+        image_url: "https://example.com/2.png".to_owned(),
+        page_url: None,
+    };
+    for (locale, expected_hint) in [("en", "Prev/Next"), ("fr", "Préc/Suiv")] {
+        let _guard = crate::i18n::TestLocaleGuard::set(locale);
+        for (w, h) in [(80, 24), (120, 36)] {
+            let mut state = AppState::new(ThemePreset::Charm);
+            state.load_status = LoadStatus::Ready;
+            state.overlay = gallery_preview_state(10, vec![item_a.clone(), item_b.clone()])?;
+            let multi = render_to_string(&state, w, h)?;
+            assert!(multi.contains("(1/2)"), "missing (1/2) in {locale} {w}x{h}");
+            assert!(
+                multi.contains("←/→") && multi.contains(expected_hint),
+                "missing gallery hint in {locale} {w}x{h}"
+            );
+
+            state.overlay = gallery_preview_state(11, vec![item_a.clone()])?;
+            let single = render_to_string(&state, w, h)?;
+            assert!(!single.contains("(1/1)"));
+            assert!(!single.contains("←/→") && !single.contains(expected_hint));
+        }
+    }
+
+    // Long (>80-char) title must truncate cleanly without ever dropping the `(1/2)` counter at 80×24.
+    let mut long_state = AppState::new(ThemePreset::Charm);
+    long_state.load_status = LoadStatus::Ready;
+    let mut overlay = gallery_preview_state(12, vec![item_a, item_b])?;
+    if let Overlay::MediaPreview(ref mut preview) = overlay {
+        preview.title = "very_long_attachment_filename_exceeding_eighty_columns_with_extra_suffix_for_truncation_test.png".to_owned();
+    }
+    long_state.overlay = overlay;
+    let rendered = render_to_string(&long_state, 80, 24)?;
+    assert!(
+        rendered.contains("(1/2)"),
+        "gallery counter truncated on long title:\n{rendered}"
+    );
+    Ok(())
+}
+
+struct PickerFixtures {
+    bob: kerm_chat_api::models::user::User,
+    mixed: Vec<crate::state::PostPickerItem>,
+    permalinks: Vec<crate::state::PostPickerItem>,
+}
+
+fn sample_picker_fixtures() -> Result<PickerFixtures, serde_json::Error> {
+    use kerm_chat_api::models::post::{FileInfo, Post};
+    use kerm_chat_core::attachments::PermalinkTarget;
+
+    use crate::state::PostPickerItem;
+
+    let bob_id = Uuid::from_u128(42);
+    let bob = serde_json::from_value(serde_json::json!({
+        "id": bob_id, "user_id": 42, "username": "bob"
+    }))?;
+    let file_img: FileInfo = serde_json::from_value(serde_json::json!({
+        "id": "f-img", "name": "architecture_diagram.png", "size": 2048, "mime_type": "image/png"
+    }))?;
+    let file_doc: FileInfo = serde_json::from_value(serde_json::json!({
+        "id": "f-doc", "name": "release_notes.md", "size": 512, "mime_type": "text/markdown"
+    }))?;
+    let mk_embed = |pid: u128, ch: &str, kind: &str, msg: &str, del: Option<u64>| {
+        serde_json::json!({
+            "type": "permalink",
+            "data": {
+                "post_id": Uuid::from_u128(pid), "channel_display_name": ch, "channel_type": kind,
+                "post": {
+                    "id": Uuid::from_u128(pid), "channel_id": Uuid::from_u128(2),
+                    "user_id": bob_id, "message": msg, "create_at": 1_765_026_000_000_u64,
+                    "delete_at": del
+                }
+            }
+        })
+    };
+    let quote_post: Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(1), "channel_id": Uuid::from_u128(2), "user_id": bob_id,
+        "message": "quotes", "create_at": 1_765_026_100_000_u64,
+        "metadata": { "embeds": [
+            mk_embed(3, "releases", "O", "Ship v0.5.0 today", None),
+            mk_embed(4, "ops", "P", "gone", Some(1_765_026_050_000_u64))
+        ]}
+    }))?;
+    Ok(PickerFixtures {
+        bob,
+        mixed: vec![
+            PostPickerItem::File(file_img),
+            PostPickerItem::File(file_doc),
+            PostPickerItem::Link {
+                label: Some("Rust Release Notes".to_owned()),
+                url: "https://blog.rust-lang.org/releases".to_owned(),
+            },
+        ],
+        permalinks: quote_post
+            .permalink_embeds()
+            .into_iter()
+            .map(|e| PostPickerItem::Permalink(PermalinkTarget::Embed(Box::new(e))))
+            .collect(),
+    })
+}
+
+#[test]
+fn post_items_picker_renders_mixed_items_and_permalinks_in_en_and_fr()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::state::{PostItemAction, PostItemsPickerState};
+
+    let fixtures = sample_picker_fixtures()?;
+    for (locale, open_title, jump_title, deleted_marker) in [
+        (
+            "en",
+            "Open item (3)",
+            "Jump to message (2)",
+            "(Original message deleted)",
+        ),
+        (
+            "fr",
+            "Ouvrir un élément (3)",
+            "Aller au message (2)",
+            "(Message d'origine supprimé)",
+        ),
+    ] {
+        let _guard = crate::i18n::TestLocaleGuard::set(locale);
+        for (w, h) in [(80, 24), (120, 36)] {
+            let mut state = AppState::new(ThemePreset::Charm);
+            state.load_status = LoadStatus::Ready;
+            state.users.insert(fixtures.bob.id, fixtures.bob.clone());
+            state.overlay = Overlay::PostItemsPicker(Box::new(PostItemsPickerState {
+                action: PostItemAction::Open,
+                items: fixtures.mixed.clone(),
+                selected: 0,
+            }));
+            let open_out = render_to_string(&state, w, h)?;
+            assert!(
+                open_out.contains(open_title),
+                "missing title {locale} {w}x{h}"
+            );
+            assert!(open_out.contains("architecture_diagram.png"));
+            assert!(open_out.contains("Rust Release Notes"));
+            assert!(open_out.contains("blog.rust-lang.org"));
+
+            state.overlay = Overlay::PostItemsPicker(Box::new(PostItemsPickerState {
+                action: PostItemAction::JumpPermalink,
+                items: fixtures.permalinks.clone(),
+                selected: 1,
+            }));
+            let jump_out = render_to_string(&state, w, h)?;
+            assert!(
+                jump_out.contains(jump_title),
+                "missing jump {locale} {w}x{h}"
+            );
+            assert!(jump_out.contains("bob: Ship v0.5.0 today"));
+            assert!(jump_out.contains("#releases"));
+            assert!(jump_out.contains(deleted_marker));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn post_items_picker_renders_embed_and_unloaded_post_id_targets()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kerm_chat_core::attachments::PermalinkTarget;
+
+    use crate::state::{PostItemAction, PostItemsPickerState, PostPickerItem};
+
+    let fixtures = sample_picker_fixtures()?;
+    let remote_id = Uuid::parse_str("01a264c6-9122-717d-8229-26dcf47fa4be")?;
+    let mut items = vec![PostPickerItem::Permalink(PermalinkTarget::PostId {
+        post_id: remote_id,
+        url: format!("https://acme.kchat.infomaniak.com/acme/pl/{remote_id}"),
+    })];
+    items.push(fixtures.permalinks[0].clone());
+
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.load_status = LoadStatus::Ready;
+    state.users.insert(fixtures.bob.id, fixtures.bob);
+    state.overlay = Overlay::PostItemsPicker(Box::new(PostItemsPickerState {
+        action: PostItemAction::JumpPermalink,
+        items,
+        selected: 0,
+    }));
+
+    let out = render_to_string(&state, 100, 24)?;
+    assert!(out.contains("/pl/01a264c6"), "missing short post id: {out}");
+    assert!(out.contains("acme.kchat"), "missing host hint: {out}");
+    assert!(out.contains("bob: Ship v0.5.0 today"));
+    assert!(out.contains("#releases"));
+    Ok(())
+}
+
+#[test]
+fn post_items_picker_middle_truncates_same_domain_urls_distinctly_at_80x24()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::state::{PostItemAction, PostItemsPickerState, PostPickerItem};
+
+    let tails = ["000000000001", "000000000002", "000000000003"];
+    let items = tails
+        .iter()
+        .enumerate()
+        .map(|(i, tail)| PostPickerItem::Link {
+            label: None,
+            url: format!(
+                "https://sebastien-mischler.kchat.infomaniak.com/sebastien-mischler/pl/{0}{0}{0}{0}{0}{0}{0}{0}-aaaa-4bbb-8ccc-{tail}",
+                i + 1
+            ),
+        })
+        .collect();
+
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.load_status = LoadStatus::Ready;
+    state.overlay = Overlay::PostItemsPicker(Box::new(PostItemsPickerState {
+        action: PostItemAction::Open,
+        items,
+        selected: 0,
+    }));
+
+    let out = render_to_string(&state, 80, 24)?;
+    let rows: Vec<&str> = out.lines().filter(|line| line.contains("🔗")).collect();
+    assert_eq!(rows.len(), 3, "expected 3 link rows in:\n{out}");
+    for (row, tail) in rows.iter().zip(tails) {
+        assert!(
+            !row.contains("https://"),
+            "scheme should be stripped: {row}"
+        );
+        assert!(row.contains('…'), "expected middle ellipsis in: {row}");
+        assert!(row.contains(tail), "missing UUID tail {tail} in: {row}");
+    }
+    assert_ne!(rows[0], rows[1]);
+    assert_ne!(rows[1], rows[2]);
+    assert_ne!(rows[0], rows[2]);
     Ok(())
 }
 
@@ -2357,6 +2629,9 @@ fn monochrome_markdown_warning_alert_in_markdown_preview_uses_default_fg()
     state.theme = kerm_tui::Theme::monochrome();
     state.overlay = Overlay::MediaPreview(Box::new(crate::state::MediaPreviewState {
         request_id: 983,
+        subdomain: kerm_chat_api::Subdomain::parse("acme")?,
+        gallery: Vec::new(),
+        gallery_index: 0,
         title: "alert.md".to_owned(),
         subtitle: "24 B".to_owned(),
         content: crate::state::MediaPreviewContent::Text {

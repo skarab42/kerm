@@ -1,13 +1,176 @@
 //! Post URL, file type, `OpenGraph` embed, and webhook attachment media extraction helpers.
 
-use std::path::Path;
+mod permalink;
+
+use std::{collections::HashSet, path::Path};
 
 use kerm_chat_api::models::post::{FileInfo, MessageAttachment, Post, PostEmbed};
+
+pub use self::permalink::{PermalinkTarget, extract_permalink_targets};
+
+/// Previewable media item extracted from a [`Post`] for the in-TUI media preview gallery.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PreviewItem {
+    /// Authenticated kChat image, GIF, or text/Markdown file attachment.
+    Attachment(FileInfo),
+    /// External HTTP(S) image from an `OpenGraph` embed or webhook attachment.
+    ExternalImage {
+        /// Optional human-readable title (embed title or webhook attachment summary).
+        title: Option<String>,
+        /// Validated `http(s)://` image URL to fetch and render.
+        image_url: String,
+        /// Optional validated `http(s)://` page URL to open in the browser.
+        page_url: Option<String>,
+    },
+}
+
+/// Openable file attachment or HTTP(S) link extracted from a [`Post`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OpenableItem {
+    /// Attached kChat file downloadable via the authenticated files API.
+    File(FileInfo),
+    /// Validated `http(s)://` URL extracted from embeds, message text, or webhook attachments.
+    Link {
+        /// Optional display label (e.g. `OpenGraph` title or webhook attachment summary).
+        label: Option<String>,
+        /// Validated `http(s)://` target URL.
+        url: String,
+    },
+}
+
+/// Returns all attached [`FileInfo`] entries on `post`.
+#[must_use]
+pub fn post_files(post: &Post) -> &[FileInfo] {
+    post.metadata
+        .as_ref()
+        .map_or(&[], |meta| meta.files.as_slice())
+}
 
 /// Returns the first attached [`FileInfo`] on `post`, if any.
 #[must_use]
 pub fn first_post_file(post: &Post) -> Option<&FileInfo> {
-    post.metadata.as_ref().and_then(|meta| meta.files.first())
+    post_files(post).first()
+}
+
+/// Extracts all previewable items (image/text attachments, `OpenGraph` thumbnails, and webhook
+/// attachment images) from `post` in display order, deduplicating external images by URL.
+#[must_use]
+pub fn extract_preview_items(post: &Post) -> Vec<PreviewItem> {
+    let mut items: Vec<PreviewItem> = post_files(post)
+        .iter()
+        .filter(|file| is_image_file(file) || is_text_file(file))
+        .cloned()
+        .map(PreviewItem::Attachment)
+        .collect();
+    collect_external_preview_images(post, &mut items);
+    items
+}
+
+fn collect_external_preview_images(post: &Post, out: &mut Vec<PreviewItem>) {
+    let mut seen = HashSet::new();
+    if let Some(meta) = post.metadata.as_ref() {
+        for embed in &meta.embeds {
+            let parsed = parse_embed(embed);
+            if let Some(image_url) = parsed.thumbnail_url
+                && seen.insert(image_url.clone())
+            {
+                out.push(PreviewItem::ExternalImage {
+                    title: parsed.title,
+                    image_url,
+                    page_url: parsed.page_url,
+                });
+            }
+        }
+    }
+    for attachment in post.message_attachments() {
+        if let Some(img_url) = attachment_image_url(&attachment)
+            && seen.insert(img_url.to_owned())
+        {
+            let title = attachment.summary().map(str::to_owned);
+            let page_url = valid_http_url(attachment.title_link.as_deref())
+                .or_else(|| valid_http_url(attachment.author_link.as_deref()))
+                .map(str::to_owned);
+            out.push(PreviewItem::ExternalImage {
+                title,
+                image_url: img_url.to_owned(),
+                page_url,
+            });
+        }
+    }
+}
+
+/// Extracts all openable items (attached files followed by deduplicated HTTP(S) links from
+/// `OpenGraph` embeds, message text, and webhook attachments) from `post`.
+#[must_use]
+pub fn extract_openable_items(post: &Post) -> Vec<OpenableItem> {
+    let mut items: Vec<OpenableItem> = post_files(post)
+        .iter()
+        .cloned()
+        .map(OpenableItem::File)
+        .collect();
+    let mut seen_urls = HashSet::new();
+    if let Some(meta) = post.metadata.as_ref() {
+        for embed in &meta.embeds {
+            let parsed = parse_embed(embed);
+            if let Some(url) = parsed.page_url {
+                push_unique_link(&mut items, &mut seen_urls, parsed.title, url);
+            }
+        }
+    }
+    push_text_urls(&mut items, &mut seen_urls, &post.message);
+    for attachment in &post.message_attachments() {
+        collect_attachment_links(attachment, &mut items, &mut seen_urls);
+    }
+    items
+}
+
+fn push_unique_link(
+    items: &mut Vec<OpenableItem>,
+    seen: &mut HashSet<String>,
+    label: Option<String>,
+    url: String,
+) {
+    if seen.insert(url.clone()) {
+        items.push(OpenableItem::Link { label, url });
+    }
+}
+
+fn push_text_urls(items: &mut Vec<OpenableItem>, seen: &mut HashSet<String>, text: &str) {
+    for (_, url) in kerm_app::find_http_urls(text) {
+        push_unique_link(items, seen, None, url.to_owned());
+    }
+}
+
+fn collect_attachment_links(
+    attachment: &MessageAttachment,
+    items: &mut Vec<OpenableItem>,
+    seen: &mut HashSet<String>,
+) {
+    if let Some(url) = valid_http_url(attachment.title_link.as_deref()) {
+        let label = attachment.summary().map(str::to_owned);
+        push_unique_link(items, seen, label, url.to_owned());
+    }
+    if let Some(url) = valid_http_url(attachment.author_link.as_deref()) {
+        push_unique_link(items, seen, None, url.to_owned());
+    }
+    for text_field in [
+        attachment.text.as_deref(),
+        attachment.pretext.as_deref(),
+        attachment.fallback.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        push_text_urls(items, seen, text_field);
+    }
+    for field in &attachment.fields {
+        if let Some(value) = field.value.as_deref() {
+            push_text_urls(items, seen, value);
+        }
+    }
+    if let Some(url) = attachment_image_url(attachment) {
+        push_unique_link(items, seen, None, url.to_owned());
+    }
 }
 
 /// Extracts the first `http://` or `https://` URL from `post`'s embeds, message text, or webhook
@@ -15,51 +178,18 @@ pub fn first_post_file(post: &Post) -> Option<&FileInfo> {
 /// `image_url`, `thumb_url`).
 #[must_use]
 pub fn extract_post_url(post: &Post) -> Option<String> {
-    if let Some(meta) = &post.metadata {
-        for embed in &meta.embeds {
-            if let Some(url) = embed.url.as_deref().filter(|u| is_http_url(u)) {
-                return Some(url.to_owned());
-            }
-        }
-    }
-    if let Some(url) = extract_first_http_url(&post.message) {
-        return Some(url);
-    }
-    post.message_attachments()
-        .iter()
-        .find_map(extract_attachment_url)
-}
-
-fn extract_attachment_url(attachment: &MessageAttachment) -> Option<String> {
-    for direct in [
-        attachment.title_link.as_deref(),
-        attachment.author_link.as_deref(),
-    ] {
-        if let Some(url) = valid_http_url(direct) {
-            return Some(url.to_owned());
-        }
-    }
-    for text_field in [
-        attachment.text.as_deref(),
-        attachment.pretext.as_deref(),
-        attachment.fallback.as_deref(),
-    ] {
-        if let Some(url) = text_field.and_then(extract_first_http_url) {
-            return Some(url);
-        }
-    }
-    for field in &attachment.fields {
-        if let Some(url) = field.value.as_deref().and_then(extract_first_http_url) {
-            return Some(url);
-        }
-    }
-    attachment_image_url(attachment).map(str::to_owned)
+    extract_openable_items(post)
+        .into_iter()
+        .find_map(|item| match item {
+            OpenableItem::Link { url, .. } => Some(url),
+            OpenableItem::File(_) => None,
+        })
 }
 
 /// Returns `true` if `post` has at least one downloadable file attachment or openable HTTP link.
 #[must_use]
 pub fn post_has_openable(post: &Post) -> bool {
-    first_post_file(post).is_some() || extract_post_url(post).is_some()
+    !extract_openable_items(post).is_empty()
 }
 
 /// Parsed `OpenGraph` embed metadata extracted from a [`PostEmbed`].
@@ -112,26 +242,16 @@ pub fn parse_embed(embed: &PostEmbed) -> ParsedEmbed {
 /// attachment with a validated HTTP(S) image/thumbnail URL.
 #[must_use]
 pub fn extract_embed_thumbnail(post: &Post) -> Option<(Option<String>, String, Option<String>)> {
-    if let Some(meta) = post.metadata.as_ref() {
-        for embed in &meta.embeds {
-            let parsed = parse_embed(embed);
-            let Some(img_url) = parsed.thumbnail_url else {
-                continue;
-            };
-            return Some((parsed.title, img_url, parsed.page_url));
-        }
-    }
-    for attachment in post.message_attachments() {
-        let Some(img_url) = attachment_image_url(&attachment) else {
-            continue;
-        };
-        let title = attachment.summary().map(str::to_owned);
-        let page_url = valid_http_url(attachment.title_link.as_deref())
-            .or_else(|| valid_http_url(attachment.author_link.as_deref()))
-            .map(str::to_owned);
-        return Some((title, img_url.to_owned(), page_url));
-    }
-    None
+    let mut external = Vec::new();
+    collect_external_preview_images(post, &mut external);
+    external.into_iter().find_map(|item| match item {
+        PreviewItem::ExternalImage {
+            title,
+            image_url,
+            page_url,
+        } => Some((title, image_url, page_url)),
+        PreviewItem::Attachment(_) => None,
+    })
 }
 
 /// Returns the first validated HTTP(S) `image_url` or `thumb_url` on `attachment`.
@@ -176,8 +296,7 @@ pub fn is_text_file(file: &FileInfo) -> bool {
 /// webhook attachment image.
 #[must_use]
 pub fn post_has_previewable(post: &Post) -> bool {
-    first_post_file(post).is_some_and(|f| is_image_file(f) || is_text_file(f))
-        || extract_embed_thumbnail(post).is_some()
+    !extract_preview_items(post).is_empty()
 }
 
 /// Returns `true` if `url` starts with `http://` or `https://` and has no control characters.
@@ -190,156 +309,5 @@ fn valid_http_url(raw: Option<&str>) -> Option<&str> {
     raw.map(str::trim).filter(|url| is_http_url(url))
 }
 
-fn extract_first_http_url(text: &str) -> Option<String> {
-    kerm_app::first_http_url(text).map(str::to_owned)
-}
-
 #[cfg(test)]
-mod tests {
-    use kerm_chat_api::models::post::Post;
-    use uuid::Uuid;
-
-    use super::{
-        extract_embed_thumbnail, extract_first_http_url, extract_post_url, post_has_openable,
-        post_has_previewable,
-    };
-
-    fn webhook_post(id: u128, attachments: &serde_json::Value) -> Result<Post, serde_json::Error> {
-        serde_json::from_value(serde_json::json!({
-            "id": Uuid::from_u128(id),
-            "channel_id": Uuid::from_u128(20),
-            "user_id": Uuid::from_u128(30),
-            "message": "",
-            "create_at": 1_700_000_000_000_u64,
-            "props": { "attachments": attachments }
-        }))
-    }
-
-    #[test]
-    fn extract_first_http_url_trims_punctuation() {
-        assert_eq!(
-            extract_first_http_url("Check https://github.com/ratatui/ratatui, cool!"),
-            Some("https://github.com/ratatui/ratatui".to_owned())
-        );
-        assert_eq!(extract_first_http_url("no links here"), None);
-    }
-
-    #[test]
-    fn extract_first_http_url_handles_markdown_links_balanced_parens_and_autolinks() {
-        assert_eq!(
-            extract_first_http_url("See [label](https://example.com/docs) for details"),
-            Some("https://example.com/docs".to_owned())
-        );
-        assert_eq!(
-            extract_first_http_url(
-                "Read [wiki](https://en.wikipedia.org/wiki/Rust_(programming_language))!"
-            ),
-            Some("https://en.wikipedia.org/wiki/Rust_(programming_language)".to_owned())
-        );
-        assert_eq!(
-            extract_first_http_url("Autolink <https://example.com/a?b=1> works"),
-            Some("https://example.com/a?b=1".to_owned())
-        );
-    }
-
-    #[test]
-    fn extract_embed_thumbnail_leaves_missing_title_as_none() -> Result<(), serde_json::Error> {
-        let post: Post = serde_json::from_value(serde_json::json!({
-            "id": Uuid::from_u128(1),
-            "channel_id": Uuid::from_u128(2),
-            "user_id": Uuid::from_u128(3),
-            "message": "https://example.com",
-            "create_at": 1_700_000_000_000_u64,
-            "metadata": {
-                "embeds": [{
-                    "type": "opengraph",
-                    "url": "https://example.com",
-                    "data": { "images": [{ "url": "https://example.com/thumb.png" }] }
-                }]
-            }
-        }))?;
-        assert_eq!(
-            extract_embed_thumbnail(&post),
-            Some((
-                None,
-                "https://example.com/thumb.png".to_owned(),
-                Some("https://example.com".to_owned()),
-            ))
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn extract_post_url_falls_back_to_webhook_links_fields_and_images()
-    -> Result<(), serde_json::Error> {
-        let with_title_link = webhook_post(
-            10,
-            &serde_json::json!([{
-                "title": "Alert",
-                "title_link": "https://grafana.example.com/alert/1",
-                "author_link": "https://alerts.example.com"
-            }]),
-        )?;
-        assert_eq!(
-            extract_post_url(&with_title_link).as_deref(),
-            Some("https://grafana.example.com/alert/1")
-        );
-        assert!(post_has_openable(&with_title_link));
-
-        let with_field_url = webhook_post(
-            11,
-            &serde_json::json!([{
-                "title_link": "javascript:alert(1)",
-                "fields": [{ "title": "Runbook", "value": "See https://docs.example.com/runbook." }]
-            }]),
-        )?;
-        assert_eq!(
-            extract_post_url(&with_field_url).as_deref(),
-            Some("https://docs.example.com/runbook")
-        );
-
-        let image_only = webhook_post(
-            12,
-            &serde_json::json!([{ "image_url": "https://grafana.example.com/panel.png" }]),
-        )?;
-        assert_eq!(
-            extract_post_url(&image_only).as_deref(),
-            Some("https://grafana.example.com/panel.png")
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn webhook_attachment_image_supports_preview_and_rejects_non_http()
-    -> Result<(), serde_json::Error> {
-        let grafana = webhook_post(
-            13,
-            &serde_json::json!([{
-                "title": "CPU Panel",
-                "title_link": "https://grafana.example.com/d/cpu",
-                "image_url": "https://grafana.example.com/render/cpu.png"
-            }]),
-        )?;
-        assert!(post_has_previewable(&grafana));
-        assert_eq!(
-            extract_embed_thumbnail(&grafana),
-            Some((
-                Some("CPU Panel".to_owned()),
-                "https://grafana.example.com/render/cpu.png".to_owned(),
-                Some("https://grafana.example.com/d/cpu".to_owned()),
-            ))
-        );
-
-        let evil = webhook_post(
-            14,
-            &serde_json::json!([{
-                "image_url": "javascript:alert(1)",
-                "thumb_url": "file:///etc/passwd"
-            }]),
-        )?;
-        assert!(!post_has_previewable(&evil));
-        assert_eq!(extract_embed_thumbnail(&evil), None);
-        assert_eq!(extract_post_url(&evil), None);
-        Ok(())
-    }
-}
+mod tests;

@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use kerm_chat_api::models::{post::Post, user::PresenceState};
-use kerm_chat_core::attachments::DecodedImageFrame;
+use kerm_chat_core::attachments::{DecodedImageFrame, PreviewItem};
 use kerm_tui::{ComposerStyle, Theme, configure_composer_textarea, new_composer_textarea};
 pub(crate) use kerm_tui::{
     KeymapPickerState, NotifySettingsState, ThemePickerState, UpdateModalState, WhatsNewModalState,
@@ -222,6 +222,9 @@ pub(crate) enum MediaPreviewContent {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct MediaPreviewState {
     pub(crate) request_id: u64,
+    pub(crate) subdomain: kerm_chat_api::Subdomain,
+    pub(crate) gallery: Vec<PreviewItem>,
+    pub(crate) gallery_index: usize,
     pub(crate) title: String,
     pub(crate) subtitle: String,
     pub(crate) content: MediaPreviewContent,
@@ -261,6 +264,7 @@ pub(crate) enum Overlay {
     DeleteConfirm(DeleteConfirmState),
     ReactionPicker(ReactionPickerState),
     MediaPreview(Box<MediaPreviewState>),
+    PostItemsPicker(Box<super::PostItemsPickerState>),
     Search(Box<SearchModalState>),
     NotifySettings(NotifySettingsState),
     DmPicker(Box<super::DmPickerState>),

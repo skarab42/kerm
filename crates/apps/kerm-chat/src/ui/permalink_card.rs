@@ -242,7 +242,7 @@ fn format_footer_text(channel: Option<String>, timestamp: &str, card_width: usiz
     truncate_to_width(timestamp, card_width)
 }
 
-fn format_channel_label(
+pub(super) fn format_channel_label(
     channel_display_name: Option<&str>,
     channel_type: Option<&str>,
 ) -> Option<String> {

@@ -72,12 +72,12 @@ fn pane_help_entries(state: &AppState) -> Vec<(String, String)> {
         FocusPane::Composer => composer_help_entries(km, false),
         FocusPane::Sidebar => sidebar_help_entries(state),
         FocusPane::Messages if selected_post.is_some() => {
-            selected_message_help_entries(km, selected_post, false)
+            selected_message_help_entries(state, selected_post, false)
         }
         FocusPane::Messages => messages_idle_help_entries(km),
         FocusPane::ThreadsList => threads_list_help_entries(),
         FocusPane::ThreadMessages if selected_post.is_some() => {
-            selected_message_help_entries(km, selected_post, true)
+            selected_message_help_entries(state, selected_post, true)
         }
         FocusPane::ThreadMessages => thread_idle_help_entries(km),
         FocusPane::ThreadComposer => composer_help_entries(km, true),
@@ -212,10 +212,11 @@ fn thread_idle_help_entries(km: &ChatKeymap) -> Vec<(String, String)> {
 }
 
 fn selected_message_help_entries(
-    km: &ChatKeymap,
+    state: &AppState,
     post: Option<&kerm_chat_api::models::post::Post>,
     in_thread: bool,
 ) -> Vec<(String, String)> {
+    let km = &state.keymap;
     let mut items = Vec::new();
     if !in_thread {
         push_key(
@@ -233,7 +234,7 @@ fn selected_message_help_entries(
     ] {
         push_key(&mut items, km.messages.primary_key(action), label);
     }
-    append_media_help_keys(&mut items, km, post);
+    append_media_help_keys(&mut items, state, post);
     if in_thread {
         push_key(
             &mut items,
@@ -264,13 +265,15 @@ fn selected_post_for_help(state: &AppState) -> Option<&kerm_chat_api::models::po
 
 fn append_media_help_keys(
     items: &mut Vec<(String, String)>,
-    km: &ChatKeymap,
+    state: &AppState,
     post: Option<&kerm_chat_api::models::post::Post>,
 ) {
     let Some(post) = post else {
         return;
     };
-    if !post.permalink_embeds().is_empty() {
+    let km = &state.keymap;
+    let subdomain = state.active_server().map_or("", |s| s.name.as_str());
+    if !kerm_chat_core::attachments::extract_permalink_targets(post, subdomain).is_empty() {
         push_key(
             items,
             km.messages.primary_key(ChatMessagesAction::JumpPermalink),

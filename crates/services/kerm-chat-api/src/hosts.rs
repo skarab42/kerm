@@ -8,7 +8,7 @@ use crate::{ApiError, Subdomain};
 pub const KCHAT_ROOT_ORIGIN: &str = "https://kchat.infomaniak.com";
 
 /// Canonical Infomaniak kChat root domain suffix for workspace subdomains.
-const KCHAT_DOMAIN_SUFFIX: &str = "kchat.infomaniak.com";
+pub const KCHAT_DOMAIN_SUFFIX: &str = "kchat.infomaniak.com";
 
 /// Resolves canonical root and workspace-scoped kChat URLs.
 #[derive(Debug, Clone)]
