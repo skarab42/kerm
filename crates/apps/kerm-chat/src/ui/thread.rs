@@ -13,14 +13,17 @@ use super::{
     message_item::PostRenderOptions,
     render_horizontal_divider, spinner_glyph,
     stream::{
-        AuthorGroupKey, StreamBuilder, StreamViewport, centered_divider, is_same_author_group,
-        render_cached_stream,
+        AuthorGroupKey, BuiltStream, StreamBuilder, StreamViewport, centered_divider,
+        is_same_author_group, render_cached_stream,
     },
     thread_chrome::{format_replies_label, render_composer, render_header},
 };
 use crate::state::{
-    AppState, CompletionVisibility, FocusPane, PaginationState, PostSpan, ThreadState,
+    AppState, CompletionVisibility, FocusPane, Overlay, PaginationState, ThreadState,
 };
+
+/// Link ID base for the thread stream so side-by-side split view never collides with channel IDs.
+const THREAD_LINK_ID_BASE: u64 = 1 << 32;
 
 /// Minimum terminal width for rendering the Thread panel side-by-side next to the chat column.
 pub(crate) const THREAD_SPLIT_MIN_WIDTH: u16 = 110;
@@ -98,6 +101,8 @@ fn record_thread_regions(state: &AppState, area: Rect, stream: Rect, composer: R
 fn render_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState, thread: &ThreadState) {
     let focused = state.focus == FocusPane::ThreadMessages;
     let force_refresh = thread.loading || thread.pagination == PaginationState::Loading;
+    let hyperlink_out = (state.osc8_hyperlinks && state.overlay == Overlay::None)
+        .then_some(&state.hyperlink_regions);
     let top_line = render_cached_stream(
         frame,
         &thread.stream,
@@ -105,7 +110,9 @@ fn render_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState, thread: &T
             area,
             focused,
             force_refresh,
+            osc8_hyperlinks: state.osc8_hyperlinks,
         },
+        hyperlink_out,
         |width| build_thread_lines(state, thread, width, focused),
     );
     let mut regions = state.layout.get();
@@ -118,8 +125,8 @@ fn build_thread_lines(
     thread: &ThreadState,
     width: u16,
     show_selection: bool,
-) -> (Vec<Line<'static>>, Vec<u16>, Vec<PostSpan>) {
-    let mut builder = StreamBuilder::new(width);
+) -> BuiltStream {
+    let mut builder = StreamBuilder::with_link_id_base(width, THREAD_LINK_ID_BASE);
 
     if let Some(root) = thread.root_post() {
         let selected = show_selection && thread.stream.selected_post_id == Some(root.id);
@@ -135,7 +142,7 @@ fn build_thread_lines(
     builder.push(Line::raw(""));
     push_thread_replies(&mut builder, state, thread, show_selection);
     builder.push(Line::raw(""));
-    (builder.lines, builder.heights, builder.spans)
+    builder.finish()
 }
 
 fn push_thread_replies(

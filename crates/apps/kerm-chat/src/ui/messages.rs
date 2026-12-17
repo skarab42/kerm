@@ -13,13 +13,13 @@ use rust_i18n::t;
 use super::{
     message_item::PostRenderOptions,
     stream::{
-        AuthorGroupKey, StreamBuilder, StreamViewport, centered_divider, centered_divider_styled,
-        is_same_author_group, render_cached_stream,
+        AuthorGroupKey, BuiltStream, StreamBuilder, StreamViewport, centered_divider,
+        centered_divider_styled, is_same_author_group, render_cached_stream,
     },
 };
 use crate::{
     format::format_date,
-    state::{AppState, FocusPane, LoadStatus, PaginationState, PostSpan},
+    state::{AppState, FocusPane, LoadStatus, Overlay, PaginationState},
 };
 
 /// Renders the author-grouped message stream into `area`.
@@ -41,6 +41,8 @@ pub(crate) fn render_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState)
         return;
     }
 
+    let hyperlink_out = (state.osc8_hyperlinks && state.overlay == Overlay::None)
+        .then_some(&state.hyperlink_regions);
     let top_line = render_cached_stream(
         frame,
         &state.stream,
@@ -48,7 +50,9 @@ pub(crate) fn render_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState)
             area,
             focused: state.focus == FocusPane::Messages,
             force_refresh: false,
+            osc8_hyperlinks: state.osc8_hyperlinks,
         },
+        hyperlink_out,
         |width| build_stream_lines(state, width),
     );
     let mut regions = state.layout.get();
@@ -100,10 +104,7 @@ fn render_notice(
     frame.render_widget(Paragraph::new(lines), area);
 }
 
-fn build_stream_lines(
-    state: &AppState,
-    width: u16,
-) -> (Vec<Line<'static>>, Vec<u16>, Vec<PostSpan>) {
+fn build_stream_lines(state: &AppState, width: u16) -> BuiltStream {
     let mut builder = StreamBuilder::new(width);
     push_top_divider(&mut builder, state);
 
@@ -147,7 +148,7 @@ fn build_stream_lines(
         );
     }
     builder.push(Line::raw(""));
-    (builder.lines, builder.heights, builder.spans)
+    builder.finish()
 }
 
 fn push_divider_with_gap(builder: &mut StreamBuilder, divider: Line<'static>) {

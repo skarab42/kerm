@@ -6,6 +6,7 @@ pub mod clipboard;
 pub mod completion;
 pub mod components;
 pub mod graphics;
+pub mod hyperlinks;
 pub mod keymap;
 pub mod markdown;
 pub mod notify;
@@ -97,6 +98,9 @@ pub use graphics::{
     write_hd_image,
 };
 pub use history::InputHistory;
+pub use hyperlinks::{
+    HyperlinkRegion, detect_osc8_support, supports_osc8_hyperlinks, write_osc8_overlays,
+};
 pub use i18n::{
     FALLBACK_LOCALE, LocaleGuard, SUPPORTED_LOCALES, detect_locale, extract_toml_keys,
     normalize_locale,
@@ -107,7 +111,7 @@ pub use keymap::{
     DispatchOutcome, KeySpec, Keymap, KeymapFile, KeymapPreset, ensure_keymap_file,
     format_key_input, format_key_inputs, format_key_seq, parse_key_seq,
 };
-pub use markdown::render_markdown;
+pub use markdown::{LinkedSpan, render_markdown, render_markdown_with_links};
 pub use notify::{
     BEL, NotifyCapabilities, NotifyTerminalHint, NotifyTransport, apply_window_title,
     dispatch_notification, encode_osc0_title, encode_osc9, encode_osc99, encode_osc777,
@@ -127,7 +131,10 @@ pub use text::{
     sanitize_terminal_text, shorten_path_display, shorten_url_display, truncate_middle,
     truncate_to_width, with_timezone_override,
 };
-pub use text_wrap::{WrappedRow, wrap_styled_spans, wrap_styled_spans_detailed};
+pub use text_wrap::{
+    WrappedLinkedRow, WrappedRow, wrap_linked_spans_detailed, wrap_styled_spans,
+    wrap_styled_spans_detailed,
+};
 pub use theme::{
     Theme, ThemeCommandArg, ThemeEditTargetError, ThemeEntry, ThemeFileOutcome, ThemePreset,
     ThemeRegistry, create_and_open_theme_file, create_theme_file, normalize_custom_theme_name,

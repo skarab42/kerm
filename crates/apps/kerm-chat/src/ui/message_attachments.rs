@@ -10,14 +10,14 @@ use ratatui::{
 use rust_i18n::t;
 
 use super::{
-    message_item::Gutter, permalink_card::append_permalink_embeds, sidebar::truncate_to_width,
-    webhook_attachments::append_webhook_attachments,
+    linked_markdown::RenderedLines, message_item::Gutter, permalink_card::append_permalink_embeds,
+    sidebar::truncate_to_width, webhook_attachments::append_webhook_attachments,
 };
 use crate::{format::sanitize_terminal_text, state::AppState};
 
 /// Appends webhook attachment cards, file attachment placeholders, and `OpenGraph` embed cards.
 pub(super) fn append_attachments(
-    lines: &mut Vec<Line<'static>>,
+    lines: &mut RenderedLines,
     post: &Post,
     gutter: Gutter,
     body_width: usize,
@@ -54,7 +54,7 @@ pub(super) fn append_attachments(
 }
 
 fn append_embeds(
-    lines: &mut Vec<Line<'static>>,
+    lines: &mut RenderedLines,
     embeds: &[PostEmbed],
     gutter: Gutter,
     body_width: usize,
@@ -112,7 +112,7 @@ fn append_embeds(
 
 /// Appends grouped emoji reaction pills for `post`.
 pub(super) fn append_reactions(
-    lines: &mut Vec<Line<'static>>,
+    lines: &mut RenderedLines,
     post: &Post,
     bar_glyph: &'static str,
     bar_color: Color,
@@ -168,10 +168,13 @@ mod tests {
     use kerm_chat_api::models::post::{FileInfo, Post};
     use kerm_chat_core::attachments::{extract_embed_thumbnail, post_has_previewable};
     use kerm_tui::theme::ThemePreset;
-    use ratatui::{style::Color, text::Line};
+    use ratatui::style::Color;
 
     use super::{append_attachments, format_file_placeholder};
-    use crate::{state::AppState, ui::message_item::Gutter};
+    use crate::{
+        state::AppState,
+        ui::{linked_markdown::RenderedLines, message_item::Gutter},
+    };
 
     fn sample_file(name: &str, mime_type: Option<&str>) -> FileInfo {
         FileInfo {
@@ -233,10 +236,11 @@ mod tests {
             glyph: "  ▎ ",
             color: Color::White,
         };
-        let mut lines: Vec<Line<'static>> = Vec::new();
-        append_attachments(&mut lines, &post, gutter, 80, &state);
+        let mut rendered_lines = RenderedLines::default();
+        append_attachments(&mut rendered_lines, &post, gutter, 80, &state);
 
-        let rendered: String = lines
+        let rendered: String = rendered_lines
+            .lines
             .iter()
             .flat_map(|line| line.spans.iter().map(|span| span.content.as_ref()))
             .collect();

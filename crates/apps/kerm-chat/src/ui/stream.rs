@@ -1,8 +1,10 @@
 //! Shared cached stream rendering, viewport windowing, and line-builder helpers
 //! used by both the main channel message stream and the thread reply panel.
 
+use std::cell::RefCell;
+
 use kerm_chat_api::models::post::Post;
-use kerm_tui::Theme;
+use kerm_tui::{HyperlinkRegion, Theme};
 use ratatui::{
     Frame,
     layout::Rect,
@@ -12,8 +14,11 @@ use ratatui::{
 };
 use uuid::Uuid;
 
-use super::message_item::{PostRenderOptions, append_post_lines, post_is_bot};
-use crate::state::{AppState, MessageStreamState, PostSpan};
+use super::{
+    linked_markdown::{RenderedLines, collect_visible_hyperlinks},
+    message_item::{PostRenderOptions, append_post_lines, post_is_bot},
+};
+use crate::state::{AppState, LineLink, MessageStreamState, PostSpan};
 
 /// Maximum gap (5 minutes) to group consecutive messages from the same author under one header.
 const AUTHOR_GROUP_WINDOW_MS: u64 = 5 * 60 * 1_000;
@@ -24,6 +29,15 @@ pub(super) struct StreamViewport {
     pub(super) area: Rect,
     pub(super) focused: bool,
     pub(super) force_refresh: bool,
+    pub(super) osc8_hyperlinks: bool,
+}
+
+/// Output produced by [`StreamBuilder`] for [`MessageRenderCache`].
+pub(super) struct BuiltStream {
+    pub(super) lines: Vec<Line<'static>>,
+    pub(super) line_links: Vec<Vec<LineLink>>,
+    pub(super) heights: Vec<u16>,
+    pub(super) spans: Vec<PostSpan>,
 }
 
 /// Visible logical-line slice covering a wrapped-row window.
@@ -34,27 +48,39 @@ pub(super) struct LineWindow {
     pub(super) intra: u16,
 }
 
-/// Incremental builder that tracks wrapped visual heights and clickable post spans.
+/// Incremental builder that tracks wrapped visual heights, clickable links, and post spans.
 pub(super) struct StreamBuilder {
     pub(super) lines: Vec<Line<'static>>,
+    pub(super) line_links: Vec<Vec<LineLink>>,
     pub(super) heights: Vec<u16>,
     pub(super) spans: Vec<PostSpan>,
     pub(super) visual_y: u16,
     pub(super) width: u16,
+    next_link_id: u64,
 }
 
 impl StreamBuilder {
     pub(super) const fn new(width: u16) -> Self {
+        Self::with_link_id_base(width, 0)
+    }
+
+    pub(super) const fn with_link_id_base(width: u16, link_id_base: u64) -> Self {
         Self {
             lines: Vec::new(),
+            line_links: Vec::new(),
             heights: Vec::new(),
             spans: Vec::new(),
             visual_y: 0,
             width,
+            next_link_id: link_id_base,
         }
     }
 
     pub(super) fn push(&mut self, line: Line<'static>) {
+        self.push_with_links(line, Vec::new());
+    }
+
+    fn push_with_links(&mut self, line: Line<'static>, links: Vec<LineLink>) {
         let wrapped_h = if self.width == 0 {
             1
         } else {
@@ -69,14 +95,16 @@ impl StreamBuilder {
         self.visual_y = self.visual_y.saturating_add(wrapped_h);
         self.heights.push(wrapped_h);
         self.lines.push(line);
+        self.line_links.push(links);
     }
 
     pub(super) fn push_post(&mut self, post: &Post, opts: PostRenderOptions, state: &AppState) {
         let start_line = self.visual_y;
-        let mut post_lines = Vec::new();
-        append_post_lines(&mut post_lines, post, opts, state);
-        for line in post_lines {
-            self.push(line);
+        let mut rendered = RenderedLines::with_next_link_id(self.next_link_id);
+        append_post_lines(&mut rendered, post, opts, state);
+        self.next_link_id = rendered.next_link_id();
+        for (line, links) in rendered.lines.into_iter().zip(rendered.links) {
+            self.push_with_links(line, links);
         }
         if !post.is_system() {
             self.spans.push(PostSpan {
@@ -86,15 +114,26 @@ impl StreamBuilder {
             });
         }
     }
+
+    pub(super) fn finish(self) -> BuiltStream {
+        BuiltStream {
+            lines: self.lines,
+            line_links: self.line_links,
+            heights: self.heights,
+            spans: self.spans,
+        }
+    }
 }
 
 /// Refreshes `stream`'s render cache when dirty, renders the visible wrapped-line viewport into
-/// `viewport.area`, updates `stream.last_max_scroll`, and returns the computed `top_line`.
+/// `viewport.area`, projects visible OSC 8 hyperlink regions, updates `stream.last_max_scroll`,
+/// and returns the computed `top_line`.
 pub(super) fn render_cached_stream(
     frame: &mut Frame<'_>,
     stream: &MessageStreamState,
     viewport: StreamViewport,
-    build: impl FnOnce(u16) -> (Vec<Line<'static>>, Vec<u16>, Vec<PostSpan>),
+    hyperlink_out: Option<&RefCell<Vec<HyperlinkRegion>>>,
+    build: impl FnOnce(u16) -> BuiltStream,
 ) -> u16 {
     refresh_stream_cache(stream, viewport, build);
     {
@@ -121,13 +160,24 @@ pub(super) fn render_cached_stream(
         .wrap(Wrap { trim: false })
         .scroll((window.intra, 0));
     frame.render_widget(wrapped, viewport.area);
+    if viewport.osc8_hyperlinks
+        && let Some(regions_cell) = hyperlink_out
+    {
+        collect_visible_hyperlinks(
+            &cache,
+            window,
+            top_line,
+            viewport.area,
+            &mut regions_cell.borrow_mut(),
+        );
+    }
     top_line
 }
 
 fn refresh_stream_cache(
     stream: &MessageStreamState,
     viewport: StreamViewport,
-    build: impl FnOnce(u16) -> (Vec<Line<'static>>, Vec<u16>, Vec<PostSpan>),
+    build: impl FnOnce(u16) -> BuiltStream,
 ) {
     let mut cache = stream.render_cache.borrow_mut();
     let width = viewport.area.width;
@@ -135,20 +185,23 @@ fn refresh_stream_cache(
         || cache.width != width
         || cache.selected_post_id != stream.selected_post_id
         || cache.messages_focused != viewport.focused
+        || cache.osc8_hyperlinks != viewport.osc8_hyperlinks
         || viewport.force_refresh;
     if dirty {
-        let (lines, heights, post_spans) = build(width);
-        let line_offsets = cumulative_line_offsets(&heights);
+        let rendered = build(width);
+        let line_offsets = cumulative_line_offsets(&rendered.heights);
         let total_lines =
             u16::try_from(line_offsets.last().copied().unwrap_or(0)).unwrap_or(u16::MAX);
-        cache.lines = lines;
+        cache.lines = rendered.lines;
+        cache.line_links = rendered.line_links;
         cache.total_lines = total_lines;
         cache.line_offsets = line_offsets;
-        cache.post_spans = post_spans;
+        cache.post_spans = rendered.spans;
         cache.revision = stream.posts_revision;
         cache.width = width;
         cache.selected_post_id = stream.selected_post_id;
         cache.messages_focused = viewport.focused;
+        cache.osc8_hyperlinks = viewport.osc8_hyperlinks;
     }
 }
 

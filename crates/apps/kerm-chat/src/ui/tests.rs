@@ -2830,3 +2830,238 @@ fn help_modal_and_help_bar_render_direct_focus_and_write_hints_at_80x24_and_120x
     }
     Ok(())
 }
+
+fn setup_osc8_state(
+    message: &str,
+    osc8_hyperlinks: bool,
+) -> Result<AppState, Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.osc8_hyperlinks = osc8_hyperlinks;
+    let ch: Channel = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"general","name":"general"}"#,
+    )?;
+    let ch_id = ch.id;
+    state.channels = vec![ch];
+    state.active_channel_id = Some(ch_id);
+    state.load_status = LoadStatus::Ready;
+    state.rebuild_sidebar();
+    state.stream.posts = vec![make_post(1, ch_id, message, 1_765_026_000_000)?];
+    state.stream.bump_revision();
+    Ok(state)
+}
+
+fn render_buffer(
+    state: &AppState,
+    width: u16,
+    height: u16,
+) -> Result<ratatui::buffer::Buffer, std::convert::Infallible> {
+    let mut terminal = Terminal::new(TestBackend::new(width, height))?;
+    terminal.draw(|frame| draw(frame, state))?;
+    Ok(terminal.backend().buffer().clone())
+}
+
+fn buffer_region_text(buf: &ratatui::buffer::Buffer, region: &kerm_tui::HyperlinkRegion) -> String {
+    (region.col..region.col.saturating_add(region.width))
+        .map(|x| buf[(x, region.row)].symbol())
+        .collect()
+}
+
+#[test]
+fn osc8_compact_markdown_link_records_exact_cells_and_emits_osc8_overlay()
+-> Result<(), Box<dyn std::error::Error>> {
+    let state = setup_osc8_state("Check [Ratatui](https://ratatui.rs/) docs", true)?;
+    let buf = render_buffer(&state, 100, 24)?;
+    let screen: String = (0..buf.area.height)
+        .map(|y| {
+            (0..buf.area.width)
+                .map(|x| buf[(x, y)].symbol())
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(screen.contains("Check Ratatui docs"), "screen:\n{screen}");
+    assert!(
+        !screen.contains("(https://ratatui.rs/)"),
+        "compact link must omit URL suffix:\n{screen}"
+    );
+
+    let regions = state.hyperlink_regions.borrow();
+    assert_eq!(regions.len(), 1, "expected 1 region, got {regions:?}");
+    let region = &regions[0];
+    assert_eq!(region.url, "https://ratatui.rs/");
+    assert_eq!(buffer_region_text(&buf, region), "Ratatui");
+
+    let mut out = Vec::new();
+    kerm_tui::write_osc8_overlays(&mut out, &buf, &regions)?;
+    let emitted = String::from_utf8_lossy(&out);
+    let open = format!("\x1b]8;id=kerm-{};https://ratatui.rs/\x1b\\", region.id);
+    assert!(emitted.contains(&open), "missing OSC 8 open in {emitted:?}");
+    assert!(emitted.contains("Ratatui"), "missing label in {emitted:?}");
+    assert!(
+        emitted.contains("\x1b]8;;\x1b\\"),
+        "missing OSC 8 close in {emitted:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn osc8_disabled_renders_fallback_label_and_url_without_regions()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = setup_osc8_state("Check [Ratatui](https://ratatui.rs/) docs", false)?;
+    let out = render_to_string(&state, 100, 24)?;
+    assert!(
+        out.contains("Ratatui (https://ratatui.rs/)"),
+        "expected fallback label (url):\n{out}"
+    );
+    assert!(state.hyperlink_regions.borrow().is_empty());
+
+    // Toggling osc8_hyperlinks invalidates the stream render cache cleanly.
+    state.osc8_hyperlinks = true;
+    let compact = render_to_string(&state, 100, 24)?;
+    assert!(!compact.contains("(https://ratatui.rs/)"));
+    assert_eq!(state.hyperlink_regions.borrow().len(), 1);
+    Ok(())
+}
+
+#[test]
+fn osc8_overlay_suppresses_hyperlink_regions() -> Result<(), Box<dyn std::error::Error>> {
+    let mut state = setup_osc8_state("Check [Ratatui](https://ratatui.rs/) docs", true)?;
+    state.overlay = Overlay::Help;
+    let _ = render_buffer(&state, 100, 24)?;
+    assert!(state.hyperlink_regions.borrow().is_empty());
+    Ok(())
+}
+
+#[test]
+fn osc8_wrapped_long_url_shares_id_across_rows() -> Result<(), Box<dyn std::error::Error>> {
+    let long_url = "https://example.com/very/long/path/wrapping/cleanly/across/two/terminal/rows";
+    let state = setup_osc8_state(long_url, true)?;
+    let buf = render_buffer(&state, 80, 24)?;
+    let regions = state.hyperlink_regions.borrow();
+    assert_eq!(
+        regions.len(),
+        2,
+        "expected 2 wrapped regions, got {regions:?}"
+    );
+    assert_eq!(regions[0].id, regions[1].id);
+    assert_eq!(regions[0].url, long_url);
+    assert_eq!(regions[1].url, long_url);
+    assert_eq!(regions[1].row, regions[0].row + 1);
+    let reassembled = format!(
+        "{}{}",
+        buffer_region_text(&buf, &regions[0]),
+        buffer_region_text(&buf, &regions[1])
+    );
+    assert_eq!(reassembled, long_url);
+    Ok(())
+}
+
+#[test]
+fn osc8_bare_url_with_underscores_records_single_full_region()
+-> Result<(), Box<dyn std::error::Error>> {
+    let wiki = "https://en.wikipedia.org/wiki/Rust_(programming_language)";
+    let state = setup_osc8_state(&format!("See {wiki}"), true)?;
+    let buf = render_buffer(&state, 120, 24)?;
+    let regions = state.hyperlink_regions.borrow();
+    assert_eq!(regions.len(), 1, "expected 1 region, got {regions:?}");
+    assert_eq!(regions[0].url, wiki);
+    assert_eq!(buffer_region_text(&buf, &regions[0]), wiki);
+    Ok(())
+}
+
+#[test]
+fn osc8_split_view_records_channel_and_thread_links_with_disjoint_ids()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = setup_osc8_state("Channel [Docs](https://docs.example/)", true)?;
+    let ch_id = state.active_channel_id.ok_or("missing active channel")?;
+    let root = make_post(
+        10,
+        ch_id,
+        "Root [Spec](https://spec.example/)",
+        1_765_026_000_000,
+    )?;
+    let reply = make_post(
+        11,
+        ch_id,
+        "Reply [Guide](https://guide.example/)",
+        1_765_026_060_000,
+    )?;
+    let _ = state.open_thread(ch_id, root.clone());
+    if let Some(thread) = state.thread.as_deref_mut() {
+        thread.loading = false;
+        thread.stream.posts = vec![root, reply];
+        thread.stream.bump_revision();
+    }
+
+    let buf = render_buffer(&state, 120, 24)?;
+    let regions = state.hyperlink_regions.borrow();
+    let docs = regions
+        .iter()
+        .find(|r| r.url == "https://docs.example/")
+        .ok_or("missing channel link region")?;
+    let spec = regions
+        .iter()
+        .find(|r| r.url == "https://spec.example/")
+        .ok_or("missing thread root link region")?;
+    let guide = regions
+        .iter()
+        .find(|r| r.url == "https://guide.example/")
+        .ok_or("missing thread reply link region")?;
+
+    assert_eq!(buffer_region_text(&buf, docs), "Docs");
+    assert_eq!(buffer_region_text(&buf, spec), "Spec");
+    assert_eq!(buffer_region_text(&buf, guide), "Guide");
+    assert_ne!(docs.id, spec.id);
+    assert_ne!(docs.id, guide.id);
+    assert_ne!(spec.id, guide.id);
+    Ok(())
+}
+
+fn has_hyperlink_url(state: &AppState, url: &str) -> bool {
+    state
+        .hyperlink_regions
+        .borrow()
+        .iter()
+        .any(|r| r.url == url)
+}
+
+#[test]
+fn osc8_banner_toast_prunes_occluded_hyperlinks_without_affecting_thread_pane()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = setup_osc8_state("Older filler", true)?;
+    let ch_id = state.active_channel_id.ok_or("missing active channel")?;
+    let mut posts: Vec<Post> = (1_u128..=12)
+        .map(|i| {
+            let ts = 1_765_026_000_000 + u64::try_from(i).unwrap_or(0) * 60_000;
+            make_post(i, ch_id, &format!("Filler message {i}"), ts)
+        })
+        .collect::<Result<_, _>>()?;
+    posts.push(make_post(
+        99,
+        ch_id,
+        "Bottom [Hidden](https://hidden.example/)",
+        1_765_027_000_000,
+    )?);
+    state.stream.posts = posts;
+    state.stream.bump_revision();
+
+    let root = make_post(200, ch_id, "Thread [Visible](https://visible.example/)", 1)?;
+    let _ = state.open_thread(ch_id, root);
+    if let Some(thread) = state.thread.as_deref_mut() {
+        thread.loading = false;
+        thread.stream.bump_revision();
+    }
+
+    let _ = render_buffer(&state, 120, 24)?;
+    assert!(has_hyperlink_url(&state, "https://hidden.example/"));
+    assert!(has_hyperlink_url(&state, "https://visible.example/"));
+
+    state.set_error(format!(
+        "Network error while sending message: {}",
+        "retrying connection ".repeat(8)
+    ));
+    let _ = render_buffer(&state, 120, 24)?;
+    assert!(!has_hyperlink_url(&state, "https://hidden.example/"));
+    assert!(has_hyperlink_url(&state, "https://visible.example/"));
+    Ok(())
+}

@@ -20,7 +20,7 @@ mod types;
 mod typing;
 
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     collections::{HashMap, HashSet},
     time::Instant,
 };
@@ -37,8 +37,8 @@ use kerm_chat_core::{
 use kerm_chat_rt::ConnectionState;
 use kerm_core::{AuthBackend, UpdateCheckFrequency};
 use kerm_tui::{
-    GraphicsProtocol, InlineCycleState, InputHistory, KeymapFile, NotifyCapabilities, Theme,
-    ThemePreset, ThemeRegistry,
+    GraphicsProtocol, HyperlinkRegion, InlineCycleState, InputHistory, KeymapFile,
+    NotifyCapabilities, Theme, ThemePreset, ThemeRegistry,
 };
 use ratatui_textarea::TextArea;
 use uuid::Uuid;
@@ -60,9 +60,9 @@ pub(crate) use self::{
     threads_view::{MainView, THREADS_PAGE_SIZE, ThreadsFilter, ThreadsViewState},
     types::{
         Banner, BannerKind, ChannelEntry, CompletionVisibility, EditingPost, FocusPane,
-        LayoutRegions, LoadStatus, LoadedPostPage, MAX_CHANNEL_POSTS_BUFFER, MessageRenderCache,
-        MouseCapture, MutedVisibility, POSTS_PAGE_SIZE, PaginationState, PostSpan,
-        RealtimeSyncState, Screen, SidebarHeader, SidebarMuteTarget, SidebarRow,
+        LayoutRegions, LineLink, LoadStatus, LoadedPostPage, MAX_CHANNEL_POSTS_BUFFER,
+        MessageRenderCache, MouseCapture, MutedVisibility, POSTS_PAGE_SIZE, PaginationState,
+        PostSpan, RealtimeSyncState, Screen, SidebarHeader, SidebarMuteTarget, SidebarRow,
         SidebarSectionTitle, channel_kind_glyph,
     },
     typing::TypingIndicator,
@@ -75,6 +75,10 @@ pub(crate) use self::{
 use crate::keymap::ChatKeymap;
 
 /// Complete mutable TUI state owned by the single UI event loop.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "top-level TEA AppState holds orthogonal runtime and capability flags"
+)]
 #[derive(Debug)]
 pub(crate) struct AppState {
     pub(crate) theme_registry: ThemeRegistry,
@@ -84,6 +88,8 @@ pub(crate) struct AppState {
     pub(crate) keymap_file: KeymapFile,
     pub(crate) mouse_capture: MouseCapture,
     pub(crate) graphics_protocol: GraphicsProtocol,
+    pub(crate) osc8_hyperlinks: bool,
+    pub(crate) hyperlink_regions: RefCell<Vec<HyperlinkRegion>>,
     pub(crate) spinner_frame: usize,
     pub(crate) screen: Screen,
     pub(crate) main_view: MainView,
@@ -197,6 +203,8 @@ impl AppState {
             keymap_file: KeymapFile::default(),
             mouse_capture: MouseCapture::Enabled,
             graphics_protocol,
+            osc8_hyperlinks: kerm_tui::supports_osc8_hyperlinks(),
+            hyperlink_regions: RefCell::new(Vec::new()),
             spinner_frame: 0,
             screen,
             main_view: MainView::Channel,

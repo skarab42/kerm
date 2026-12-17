@@ -19,18 +19,19 @@ pub enum BannerKind {
     Info,
 }
 
-/// Renders an accent-bar toast (`  ┃ ! <text>  [Esc]`) anchored above a composer.
+/// Renders an accent-bar toast (`  ┃ ! <text>  [Esc]`) anchored above a composer, returning the
+/// painted rectangle when non-empty.
 pub fn render_banner_toast(
     frame: &mut Frame<'_>,
     bounds: (Rect, Rect, u16),
     kind: BannerKind,
     copy: (&str, &str),
     theme: &Theme,
-) {
+) -> Option<Rect> {
     let (stream_area, slot_area, overlay_bottom) = bounds;
     let max_h = stream_area.height.saturating_add(slot_area.height).min(3);
     if max_h == 0 {
-        return;
+        return None;
     }
     let (text, dismiss_hint) = copy;
     let safe = sanitize_terminal_text(text);
@@ -57,6 +58,7 @@ pub fn render_banner_toast(
     let toast_area = Rect::new(slot_area.x, top_y, slot_area.width, toast_h);
     frame.render_widget(Clear, toast_area);
     frame.render_widget(toast, toast_area);
+    Some(toast_area)
 }
 
 #[cfg(test)]
@@ -71,13 +73,14 @@ mod tests {
         let mut terminal = Terminal::new(TestBackend::new(40, 10))?;
         let theme = Theme::monochrome();
         terminal.draw(|frame| {
-            render_banner_toast(
+            let area = render_banner_toast(
                 frame,
                 (Rect::default(), Rect::default(), 0),
                 BannerKind::Error,
                 ("network error", "[Esc]"),
                 &theme,
             );
+            assert_eq!(area, None);
         })?;
         Ok(())
     }

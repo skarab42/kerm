@@ -1,6 +1,8 @@
 //! Terminal rendering post-passes delegating VT100 line-tail clearing, split-pane
 //! re-anchoring, and modal interior/border fixes to `kerm-tui`.
 
+use std::io::Write;
+
 use kerm_tui::FrameFixes;
 use ratatui::buffer::Buffer;
 
@@ -41,6 +43,33 @@ pub(super) fn collect_chat_line_tails(buf: &Buffer, state: &AppState, tails: &mu
         regions.messages
     };
     kerm_tui::collect_rect_line_tails(buf, rect, tails);
+}
+
+/// Encodes post-render OSC 8 hyperlink overlays from the active frame buffer before buffer swap.
+pub(super) fn encode_osc8_overlays(buf: &Buffer, state: &AppState) -> Vec<u8> {
+    if !state.osc8_hyperlinks || state.overlay != Overlay::None {
+        return Vec::new();
+    }
+    let regions = state.hyperlink_regions.borrow();
+    if regions.is_empty() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    if let Err(err) = kerm_tui::write_osc8_overlays(&mut out, buf, &regions) {
+        tracing::warn!(error = %err, "failed to encode OSC 8 hyperlink overlays");
+        return Vec::new();
+    }
+    out
+}
+
+/// Writes pre-encoded OSC 8 hyperlink overlay bytes to `out` and flushes.
+pub(super) fn flush_osc8_overlays(bytes: &[u8], out: &mut impl Write) {
+    if bytes.is_empty() {
+        return;
+    }
+    if let Err(err) = out.write_all(bytes).and_then(|()| out.flush()) {
+        tracing::warn!(error = %err, "failed to flush OSC 8 hyperlink overlays");
+    }
 }
 
 #[cfg(test)]

@@ -47,7 +47,7 @@ use self::{
     },
     hd_preview::{HdPreviewCache, flush_hd_preview, is_hd_preview_active},
     media_tasks::PreviewFrameTimer,
-    render_fix::collect_frame_fixes,
+    render_fix::{collect_frame_fixes, encode_osc8_overlays, flush_osc8_overlays},
 };
 #[cfg(test)]
 use self::{context::RefreshCoalescer, render_fix::collect_chat_line_tails};
@@ -175,10 +175,15 @@ fn draw_frame(
         full_repaint,
         |frame| {
             ui::draw(frame, state);
-            collect_frame_fixes(frame.buffer_mut(), state)
+            let buf = frame.buffer_mut();
+            (
+                collect_frame_fixes(buf, state),
+                encode_osc8_overlays(buf, state),
+            )
         },
-        |fixes, terminal, out| {
+        |(fixes, osc8_bytes), terminal, out| {
             fixes.flush(terminal.backend_mut(), out);
+            flush_osc8_overlays(&osc8_bytes, out);
             flush_hd_preview(state, hd_cache, out);
         },
     )?;

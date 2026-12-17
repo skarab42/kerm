@@ -6,11 +6,23 @@ use ratatui::{
 };
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::markdown::LinkedSpan;
+
 /// A single wrapped visual row produced by [`wrap_styled_spans_detailed`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WrappedRow {
     /// Styled spans on this visual row.
     pub spans: Vec<Span<'static>>,
+    /// `true` when this row is a mid-token hard-wrapped continuation of the previous row.
+    pub hard_continuation: bool,
+}
+
+/// A single wrapped visual row produced by [`wrap_linked_spans_detailed`], preserving
+/// per-span hyperlink metadata across word and hard-wrap boundaries.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WrappedLinkedRow {
+    /// Styled spans with optional hyperlink URLs on this visual row.
+    pub spans: Vec<LinkedSpan>,
     /// `true` when this row is a mid-token hard-wrapped continuation of the previous row.
     pub hard_continuation: bool,
 }
@@ -53,14 +65,34 @@ pub fn wrap_styled_spans(spans: Vec<Span<'static>>, max_w: usize) -> Vec<Vec<Spa
 /// flags mid-token hard-wrapped continuation rows via [`WrappedRow::hard_continuation`].
 #[must_use]
 pub fn wrap_styled_spans_detailed(spans: Vec<Span<'static>>, max_w: usize) -> Vec<WrappedRow> {
+    let linked = spans
+        .into_iter()
+        .map(|span| LinkedSpan {
+            span,
+            link_url: None,
+        })
+        .collect();
+    wrap_linked_spans_detailed(linked, max_w)
+        .into_iter()
+        .map(|row| WrappedRow {
+            spans: row.spans.into_iter().map(|ls| ls.span).collect(),
+            hard_continuation: row.hard_continuation,
+        })
+        .collect()
+}
+
+/// Wraps a sequence of [`LinkedSpan`]s to `max_w` display columns while preserving each span's
+/// style, optional hyperlink URL, and [`WrappedLinkedRow::hard_continuation`] metadata.
+#[must_use]
+pub fn wrap_linked_spans_detailed(spans: Vec<LinkedSpan>, max_w: usize) -> Vec<WrappedLinkedRow> {
     if spans.is_empty() || max_w == 0 {
-        return vec![WrappedRow {
+        return vec![WrappedLinkedRow {
             spans: Vec::new(),
             hard_continuation: false,
         }];
     }
     let mut cursor = WrapCursor {
-        rows: vec![WrappedRow {
+        rows: vec![WrappedLinkedRow {
             spans: Vec::new(),
             hard_continuation: false,
         }],
@@ -74,9 +106,15 @@ pub fn wrap_styled_spans_detailed(spans: Vec<Span<'static>>, max_w: usize) -> Ve
     cursor.rows
 }
 
+struct WrapPiece {
+    text: String,
+    style: Style,
+    link_url: Option<String>,
+}
+
 enum WrapUnit {
-    Whitespace(Vec<(String, Style)>),
-    Word(Vec<(String, Style)>),
+    Whitespace(Vec<WrapPiece>),
+    Word(Vec<WrapPiece>),
 }
 
 impl WrapUnit {
@@ -84,26 +122,30 @@ impl WrapUnit {
         let pieces = match self {
             Self::Whitespace(p) | Self::Word(p) => p,
         };
-        pieces.iter().map(|(text, _)| Span::raw(text).width()).sum()
+        pieces.iter().map(|p| Span::raw(&p.text).width()).sum()
     }
 
     const fn is_whitespace(&self) -> bool {
         matches!(self, Self::Whitespace(_))
     }
 
-    fn into_pieces(self) -> Vec<(String, Style)> {
+    fn into_pieces(self) -> Vec<WrapPiece> {
         match self {
             Self::Whitespace(p) | Self::Word(p) => p,
         }
     }
 }
 
-fn group_wrap_units(spans: Vec<Span<'static>>) -> Vec<WrapUnit> {
+fn group_wrap_units(spans: Vec<LinkedSpan>) -> Vec<WrapUnit> {
     let mut units: Vec<WrapUnit> = Vec::new();
-    for span in spans {
-        for token in split_words_preserving_spaces(span.content.as_ref()) {
+    for linked in spans {
+        for token in split_words_preserving_spaces(linked.span.content.as_ref()) {
             let is_space = token.chars().all(char::is_whitespace);
-            let piece = (token.to_owned(), span.style);
+            let piece = WrapPiece {
+                text: token.to_owned(),
+                style: linked.span.style,
+                link_url: linked.link_url.clone(),
+            };
             match (units.last_mut(), is_space) {
                 (Some(WrapUnit::Whitespace(pieces)), true)
                 | (Some(WrapUnit::Word(pieces)), false) => {
@@ -118,7 +160,7 @@ fn group_wrap_units(spans: Vec<Span<'static>>) -> Vec<WrapUnit> {
 }
 
 struct WrapCursor {
-    rows: Vec<WrappedRow>,
+    rows: Vec<WrappedLinkedRow>,
     col: usize,
     pending_break: bool,
     max_w: usize,
@@ -126,7 +168,7 @@ struct WrapCursor {
 
 impl WrapCursor {
     fn start_new_row(&mut self, hard_continuation: bool) {
-        self.rows.push(WrappedRow {
+        self.rows.push(WrappedLinkedRow {
             spans: Vec::new(),
             hard_continuation,
         });
@@ -155,18 +197,21 @@ impl WrapCursor {
                 self.push_hard_wrapped_pieces(unit.into_pieces());
             }
         } else if let Some(row) = self.rows.last_mut() {
-            for (text, style) in unit.into_pieces() {
-                row.spans.push(Span::styled(text, style));
+            for piece in unit.into_pieces() {
+                row.spans.push(LinkedSpan {
+                    span: Span::styled(piece.text, piece.style),
+                    link_url: piece.link_url,
+                });
             }
             self.col += unit_w;
         }
     }
 
-    fn push_hard_wrapped_pieces(&mut self, pieces: Vec<(String, Style)>) {
-        for (text, style) in pieces {
+    fn push_hard_wrapped_pieces(&mut self, pieces: Vec<WrapPiece>) {
+        for piece in pieces {
             let mut chunk = String::new();
             let mut chunk_w = 0_usize;
-            for grapheme in text.graphemes(true) {
+            for grapheme in piece.text.graphemes(true) {
                 let grapheme_w = Span::raw(grapheme).width();
                 if self.col + chunk_w + grapheme_w > self.max_w
                     && (!chunk.is_empty() || self.col > 0)
@@ -174,8 +219,10 @@ impl WrapCursor {
                     if !chunk.is_empty()
                         && let Some(row) = self.rows.last_mut()
                     {
-                        row.spans
-                            .push(Span::styled(std::mem::take(&mut chunk), style));
+                        row.spans.push(LinkedSpan {
+                            span: Span::styled(std::mem::take(&mut chunk), piece.style),
+                            link_url: piece.link_url.clone(),
+                        });
                     }
                     self.start_new_row(true);
                     chunk_w = 0;
@@ -186,7 +233,10 @@ impl WrapCursor {
             if !chunk.is_empty()
                 && let Some(row) = self.rows.last_mut()
             {
-                row.spans.push(Span::styled(chunk, style));
+                row.spans.push(LinkedSpan {
+                    span: Span::styled(chunk, piece.style),
+                    link_url: piece.link_url,
+                });
                 self.col += chunk_w;
             }
         }
@@ -324,5 +374,42 @@ mod tests {
         assert!(!rows[1].hard_continuation);
         assert_eq!(row_text(&rows[2].spans), "/long/path)");
         assert!(rows[2].hard_continuation);
+    }
+
+    #[test]
+    fn wrap_linked_spans_preserves_link_url_and_hard_continuation_across_rows() {
+        use super::wrap_linked_spans_detailed;
+        use crate::markdown::LinkedSpan;
+
+        let link = Style::default().add_modifier(Modifier::UNDERLINED);
+        let url = "https://example.com/very/long/path";
+        let rows = wrap_linked_spans_detailed(
+            vec![
+                LinkedSpan {
+                    span: Span::raw("Go "),
+                    link_url: None,
+                },
+                LinkedSpan {
+                    span: Span::styled(url, link),
+                    link_url: Some(url.to_owned()),
+                },
+            ],
+            16,
+        );
+        assert_eq!(rows.len(), 4);
+        assert!(!rows[0].hard_continuation);
+        assert_eq!(rows[0].spans[0].link_url, None);
+        assert!(!rows[1].hard_continuation);
+        assert_eq!(rows[1].spans[0].link_url.as_deref(), Some(url));
+        assert!(rows[2].hard_continuation);
+        assert_eq!(rows[2].spans[0].link_url.as_deref(), Some(url));
+        assert!(rows[3].hard_continuation);
+        assert_eq!(rows[3].spans[0].link_url.as_deref(), Some(url));
+        let reassembled: String = rows[1..]
+            .iter()
+            .flat_map(|r| r.spans.iter())
+            .map(|ls| ls.span.content.as_ref())
+            .collect();
+        assert_eq!(reassembled, url);
     }
 }

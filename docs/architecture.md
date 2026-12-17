@@ -21,7 +21,7 @@ kerm/
     ├── core/                       # Shared across ALL services & apps (locale-agnostic)
     │   ├── kerm-core/              # BearerToken, SecretStore, hierarchical config paths, HTTP helpers, rustls CryptoProvider policy, self-updater (`update`)
     │   ├── kerm-app/               # UI-agnostic app utilities shared across all kerm apps (fuzzy search, emoji, completion, history, i18n helpers, file logging, UiConfigStore, dates/text, OS clipboard/notify/launcher, presets, RgbaFrame)
-    │   └── kerm-tui/               # Terminal-only primitives (Ratatui themes/widgets, Crossterm/keybinds, TerminalSession, OSC 52/99/777/9/0, Halfblocks/Kitty/Sixel, VT100 FrameFixes); re-exports kerm-app
+    │   └── kerm-tui/               # Terminal-only primitives (Ratatui themes/widgets, Crossterm/keybinds, TerminalSession, OSC 8 hyperlinks, OSC 52/99/777/9/0, Halfblocks/Kitty/Sixel, VT100 FrameFixes); re-exports kerm-app
     ├── services/                   # Pure domain clients & headless engines (0 UI, 0 i18n)
     │   ├── kerm-chat-api/          # Pure HTTP client, domain types, PHP quirk deserializers
     │   ├── kerm-chat-core/         # Headless chat domain core (config, loaders, typed LoadErrorReason, pure media/RGBA decoder, domain/onboarding models, effect params, slash-command parser & completion)

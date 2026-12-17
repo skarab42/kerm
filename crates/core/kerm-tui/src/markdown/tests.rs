@@ -1,0 +1,205 @@
+use ratatui::style::{Color, Modifier};
+
+use super::{render_markdown, render_markdown_with_links};
+use crate::{Theme, ThemePreset};
+
+#[test]
+fn renders_all_markdown_constructs_with_theme_tokens_and_zero_hardcoded_bg() {
+    let theme = Theme::from_preset(ThemePreset::Light);
+    let md = "\
+# H1
+## H2
+### H3
+#### H4
+
+`inline_code` and https://example.com/bare
+
+```rs
+let url = \"https://inside-code.example\";
+```
+
+> Quoted text
+
+| Col | Val |
+| --- | --- |
+| a | b |
+
+1. First item
+";
+    let rendered = render_markdown(md, &theme);
+    for line in &rendered.lines {
+        assert!(
+            line.style.bg.is_none(),
+            "unexpected line bg: {:?}",
+            line.style
+        );
+        for span in &line.spans {
+            assert!(
+                span.style.bg.is_none(),
+                "unexpected span bg: {:?}",
+                span.style
+            );
+        }
+    }
+    let bare_url_span = rendered
+        .lines
+        .iter()
+        .flat_map(|l| l.spans.iter())
+        .find(|s| s.content.as_ref() == "https://example.com/bare");
+    assert!(bare_url_span.is_some());
+    if let Some(span) = bare_url_span {
+        assert_eq!(span.style.fg, Some(theme.accent_secondary));
+        assert!(span.style.add_modifier.contains(Modifier::UNDERLINED));
+    }
+    let code_url_underlined = rendered.lines.iter().flat_map(|l| l.spans.iter()).any(|s| {
+        s.content.contains("https://inside-code.example")
+            && s.style.add_modifier.contains(Modifier::UNDERLINED)
+    });
+    assert!(
+        !code_url_underlined,
+        "URL inside code block must not be autolinked"
+    );
+}
+
+#[test]
+fn code_block_line_starting_with_gt_is_not_autolinked() {
+    let theme = Theme::from_preset(ThemePreset::Charm);
+    let rendered = render_markdown("```\n> curl https://example.com\n```", &theme);
+    let underlined = rendered.lines.iter().flat_map(|l| l.spans.iter()).any(|s| {
+        s.content.contains("https://example.com")
+            && s.style.add_modifier.contains(Modifier::UNDERLINED)
+    });
+    assert!(
+        !underlined,
+        "code block line starting with `>` must not be autolinked"
+    );
+}
+
+#[test]
+fn monochrome_mode_emits_zero_fg_or_bg_colors() {
+    let mono = Theme::monochrome();
+    let md = "# H1\n## H2\n`code` https://example.com\n> quote\n> [!WARNING]\n> watch out\n1. item";
+    let rendered = render_markdown(md, &mono);
+    for line in &rendered.lines {
+        assert!(
+            line.style.fg.is_none() || line.style.fg == Some(Color::Reset),
+            "unexpected mono line fg: {:?}",
+            line.style
+        );
+        assert!(
+            line.style.bg.is_none() || line.style.bg == Some(Color::Reset),
+            "unexpected mono line bg: {:?}",
+            line.style
+        );
+        for span in &line.spans {
+            assert!(
+                span.style.fg.is_none() || span.style.fg == Some(Color::Reset),
+                "unexpected mono span fg: {:?}",
+                span.style
+            );
+            assert!(
+                span.style.bg.is_none() || span.style.bg == Some(Color::Reset),
+                "unexpected mono span bg: {:?}",
+                span.style
+            );
+        }
+    }
+}
+
+#[test]
+fn bare_url_with_underscores_and_balanced_parens_is_single_underlined_linked_span() {
+    let theme = Theme::from_preset(ThemePreset::Charm);
+    let url = "https://en.wikipedia.org/wiki/Rust_(programming_language)";
+    let rows = render_markdown_with_links(&format!("Read {url} today"), &theme, true);
+    assert_eq!(rows.len(), 1);
+    let matched: Vec<_> = rows[0]
+        .iter()
+        .filter(|ls| ls.link_url.as_deref() == Some(url))
+        .collect();
+    assert_eq!(matched.len(), 1, "expected single URL span: {:?}", rows[0]);
+    assert_eq!(matched[0].span.content.as_ref(), url);
+    assert!(
+        matched[0]
+            .span
+            .style
+            .add_modifier
+            .contains(Modifier::UNDERLINED)
+    );
+    assert_eq!(matched[0].span.style.fg, Some(theme.accent_secondary));
+}
+
+#[test]
+fn compact_markdown_link_drops_parenthesized_url_and_attaches_metadata() {
+    let theme = Theme::from_preset(ThemePreset::Charm);
+    let rows = render_markdown_with_links("[Ratatui](https://ratatui.rs/)", &theme, true);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].len(), 1, "unexpected spans: {:?}", rows[0]);
+    assert_eq!(rows[0][0].span.content.as_ref(), "Ratatui");
+    assert_eq!(rows[0][0].link_url.as_deref(), Some("https://ratatui.rs/"));
+    assert!(
+        rows[0][0]
+            .span
+            .style
+            .add_modifier
+            .contains(Modifier::UNDERLINED)
+    );
+}
+
+#[test]
+fn non_compact_markdown_link_preserves_parenthesized_url_with_link_metadata() {
+    let theme = Theme::from_preset(ThemePreset::Charm);
+    let rows = render_markdown_with_links("[Ratatui](https://ratatui.rs/)", &theme, false);
+    assert_eq!(rows.len(), 1);
+    let full_text: String = rows[0].iter().map(|ls| ls.span.content.as_ref()).collect();
+    assert_eq!(full_text, "Ratatui (https://ratatui.rs/)");
+    assert_eq!(rows[0][0].link_url.as_deref(), Some("https://ratatui.rs/"));
+    assert_eq!(rows[0][1].link_url, None);
+    assert_eq!(rows[0][2].link_url.as_deref(), Some("https://ratatui.rs/"));
+    assert_eq!(rows[0][3].link_url, None);
+}
+
+#[test]
+fn compact_autolink_does_not_duplicate_url() {
+    let theme = Theme::from_preset(ThemePreset::Charm);
+    let rows = render_markdown_with_links("<https://ratatui.rs/>", &theme, true);
+    assert_eq!(rows.len(), 1);
+    let full_text: String = rows[0].iter().map(|ls| ls.span.content.as_ref()).collect();
+    assert_eq!(full_text, "https://ratatui.rs/");
+    assert_eq!(rows[0].len(), 1);
+    assert_eq!(rows[0][0].link_url.as_deref(), Some("https://ratatui.rs/"));
+}
+
+#[test]
+fn compact_bold_link_preserves_bold_modifier_and_trailing_text() {
+    let theme = Theme::from_preset(ThemePreset::Charm);
+    let rows = render_markdown_with_links("[**Bold**](https://example.com) rocks", &theme, true);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].len(), 2, "unexpected spans: {:?}", rows[0]);
+    assert_eq!(rows[0][0].span.content.as_ref(), "Bold");
+    assert_eq!(rows[0][0].link_url.as_deref(), Some("https://example.com"));
+    assert!(rows[0][0].span.style.add_modifier.contains(Modifier::BOLD));
+    assert!(
+        rows[0][0]
+            .span
+            .style
+            .add_modifier
+            .contains(Modifier::UNDERLINED)
+    );
+    assert_eq!(rows[0][1].span.content.as_ref(), " rocks");
+    assert_eq!(rows[0][1].link_url, None);
+}
+
+#[test]
+fn inline_code_markdown_link_preserves_link_url_on_http_span() {
+    let theme = Theme::from_preset(ThemePreset::Charm);
+    let rows = render_markdown_with_links("[`code`](https://example.com)", &theme, true);
+    assert_eq!(rows.len(), 1);
+    let has_linked_url = rows[0]
+        .iter()
+        .any(|ls| ls.link_url.as_deref() == Some("https://example.com"));
+    assert!(
+        has_linked_url,
+        "expected link_url on [`code`](https://example.com), got: {:?}",
+        rows[0]
+    );
+}
