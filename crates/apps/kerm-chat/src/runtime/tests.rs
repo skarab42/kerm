@@ -1552,3 +1552,71 @@ async fn focus_gained_while_connected_dispatches_wake_command()
     assert_eq!(cmd_rx.try_recv(), Ok(kerm_chat_rt::RealtimeCommand::Wake));
     Ok(())
 }
+
+async fn run_notify_props_effect(
+    ctx: &mut RuntimeContext,
+    rx: &mut mpsc::Receiver<Action>,
+    generation: u64,
+    request: kerm_chat_api::UpdateChannelNotifyPropsRequest,
+) -> Result<Action, Box<dyn std::error::Error>> {
+    use crate::action::{
+        Effect, PostEffect,
+        params::{ChannelNotifyOrigin, ChannelNotifyPropsParams},
+    };
+    let state = AppState::new(ThemePreset::Charm);
+    let fx = Effect::Post(PostEffect::UpdateChannelNotifyProps(
+        ChannelNotifyPropsParams {
+            generation,
+            subdomain: Subdomain::parse("acme")?,
+            request,
+            origin: ChannelNotifyOrigin::PreferencesModal,
+        },
+    ));
+    super::effects::dispatch_effects(None, ctx, &state, vec![fx]);
+    Ok(recv_action(rx)
+        .await?
+        .ok_or("expected notify_props action")?)
+}
+
+#[tokio::test]
+async fn update_channel_notify_props_effect_emits_updated_and_failed_actions()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kerm_chat_api::{ChannelNotifyProps, UpdateChannelNotifyPropsRequest};
+
+    use crate::action::params::ChannelNotifyOrigin;
+
+    let (ch_id, user_id, fail_ch) = (
+        Uuid::from_u128(501),
+        Uuid::from_u128(502),
+        Uuid::from_u128(999),
+    );
+    let ok_path = format!("/api/v4/channels/{ch_id}/members/{user_id}/notify_props");
+    let url = spawn_routed_http_server(move |request_line| {
+        if request_line.starts_with("PUT ") && request_line.contains(&ok_path) {
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 15\r\nConnection: close\r\n\r\n{\"status\":\"OK\"}".to_owned()
+        } else {
+            "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 4\r\nConnection: close\r\n\r\nboom".to_owned()
+        }
+    })?;
+    let (tx, mut rx) = mpsc::channel(8);
+    let (_dir, mut ctx) = test_runtime_context(make_api(url)?, tx)?;
+
+    let ok_req =
+        UpdateChannelNotifyPropsRequest::from_props(ch_id, user_id, ChannelNotifyProps::default());
+    let ok_action = run_notify_props_effect(&mut ctx, &mut rx, 1, ok_req).await?;
+    assert!(matches!(
+        ok_action,
+        Action::Workspace(WorkspaceAction::ChannelNotifyPropsUpdated {
+            generation: 1, request, origin: ChannelNotifyOrigin::PreferencesModal
+        }) if request == ok_req
+    ));
+
+    let fail_req = UpdateChannelNotifyPropsRequest::for_mute(fail_ch, user_id, true);
+    let fail_action = run_notify_props_effect(&mut ctx, &mut rx, 2, fail_req).await?;
+    assert!(matches!(
+        fail_action,
+        Action::Workspace(WorkspaceAction::ChannelNotifyPropsFailed { generation: 2, channel_id, .. })
+            if channel_id == fail_ch
+    ));
+    Ok(())
+}

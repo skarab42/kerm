@@ -1,10 +1,8 @@
 //! Channel and custom sidebar category mute/unmute command and state transitions.
 
-use std::collections::BTreeMap;
-
 use kerm_chat_api::{
-    ChannelMarkUnread,
-    models::channel::{ChannelCategory, ChannelMember, UpdateChannelCategoryRequest},
+    UpdateChannelNotifyPropsRequest,
+    models::channel::{ChannelCategory, UpdateChannelCategoryRequest},
 };
 use kerm_chat_core::{
     lookup::channel_display_label as core_channel_display_label,
@@ -14,12 +12,11 @@ use kerm_chat_core::{
     },
 };
 use rust_i18n::t;
-use serde_json::Value;
 use uuid::Uuid;
 
 use super::{
     Effect, PostEffect,
-    params::{CategoryMuteParams, ChannelMuteParams},
+    params::{CategoryMuteParams, ChannelNotifyOrigin, ChannelNotifyPropsParams},
 };
 use crate::{
     format::sanitize_terminal_text,
@@ -89,13 +86,12 @@ fn request_channel_mute(state: &mut AppState, channel_id: Uuid, muted: bool) -> 
     let (Some(server), Some(me)) = (state.active_server(), state.me.as_ref()) else {
         return Vec::new();
     };
-    vec![Effect::Post(PostEffect::UpdateChannelMute(
-        ChannelMuteParams {
+    vec![Effect::Post(PostEffect::UpdateChannelNotifyProps(
+        ChannelNotifyPropsParams {
             generation: state.workspace_generation,
             subdomain: server.name.clone(),
-            channel_id,
-            user_id: me.id,
-            muted,
+            request: UpdateChannelNotifyPropsRequest::for_mute(channel_id, me.id, muted),
+            origin: ChannelNotifyOrigin::MuteToggle,
         },
     ))]
 }
@@ -132,55 +128,6 @@ fn request_category_mute(state: &AppState, cat_id: &str, muted: bool) -> Vec<Eff
     ))]
 }
 
-/// Applies a confirmed per-channel mute update and rebuilds the sidebar.
-pub(super) fn apply_channel_mute_updated(
-    state: &mut AppState,
-    generation: u64,
-    channel_id: Uuid,
-    muted: bool,
-) -> Vec<Effect> {
-    if generation != state.workspace_generation {
-        return Vec::new();
-    }
-    let mark_unread = if muted {
-        ChannelMarkUnread::Mention
-    } else {
-        ChannelMarkUnread::All
-    };
-    let value = Value::String(mark_unread.as_str().to_owned());
-    if let Some(member) = state.members.get_mut(&channel_id) {
-        member.notify_props.insert("mark_unread".to_owned(), value);
-    } else if let Some(me) = &state.me {
-        let mut notify_props = BTreeMap::new();
-        notify_props.insert("mark_unread".to_owned(), value);
-        state.members.insert(
-            channel_id,
-            ChannelMember {
-                channel_id,
-                user_id: me.id,
-                last_viewed_at: 0,
-                msg_count: 0,
-                mention_count: 0,
-                msg_count_root: 0,
-                mention_count_root: 0,
-                urgent_mention_count: 0,
-                notify_props,
-            },
-        );
-    }
-    state.rebuild_sidebar();
-    let label = channel_display_label(state, channel_id);
-    let msg = if muted {
-        t!("cmd.channel_muted", channel = label.as_str()).into_owned()
-    } else {
-        t!("cmd.channel_unmuted", channel = label.as_str()).into_owned()
-    };
-    state.set_info(msg);
-    super::notify::sync_window_title(state)
-        .into_iter()
-        .collect()
-}
-
 /// Applies a confirmed custom category mute update and rebuilds the sidebar.
 pub(super) fn apply_category_mute_updated(
     state: &mut AppState,
@@ -211,7 +158,7 @@ pub(super) fn apply_category_mute_updated(
         .collect()
 }
 
-fn channel_display_label(state: &AppState, channel_id: Uuid) -> String {
+pub(super) fn channel_display_label(state: &AppState, channel_id: Uuid) -> String {
     let raw = core_channel_display_label(&state.channel_entries, &state.channels, channel_id)
         .unwrap_or_else(|| t!("cmd.channel_fallback").into_owned());
     sanitize_terminal_text(&raw)

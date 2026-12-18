@@ -6,7 +6,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-use kerm_chat_api::models::{channel::ChannelType, post::Post, user::PresenceState};
+use kerm_chat_api::models::{
+    channel::{
+        ChannelIgnoreMentions, ChannelNotifyLevel, ChannelNotifyProps, ChannelThreadNotify,
+        ChannelType,
+    },
+    post::Post,
+    user::PresenceState,
+};
 use uuid::Uuid;
 
 use crate::{
@@ -34,6 +41,8 @@ pub struct IncomingPostNotifyContext<'a> {
     pub channel_kind: Option<ChannelType>,
     /// Whether the target channel or its parent category is muted.
     pub channel_muted: bool,
+    /// Per-channel notification preferences parsed from `ChannelMember.notify_props`.
+    pub channel_notify: ChannelNotifyProps,
 }
 
 /// Computes total unread count across non-muted channels, mentions in muted channels,
@@ -77,7 +86,7 @@ pub fn should_notify_incoming_post<S: BuildHasher>(
     {
         return false;
     }
-    if ctx.config.mode == NotifyMode::Mentions && !matches_mentions_mode(ctx, post) {
+    if !channel_desktop_allows_post(ctx, post) {
         return false;
     }
     if last_notify_at
@@ -90,19 +99,44 @@ pub fn should_notify_incoming_post<S: BuildHasher>(
     true
 }
 
+fn channel_desktop_allows_post(ctx: &IncomingPostNotifyContext<'_>, post: &Post) -> bool {
+    if post.is_thread_reply() && ctx.channel_notify.desktop_threads == ChannelThreadNotify::None {
+        return false;
+    }
+    match ctx.channel_notify.desktop {
+        ChannelNotifyLevel::None => false,
+        ChannelNotifyLevel::All => true,
+        ChannelNotifyLevel::Mention => matches_mentions_mode(ctx, post),
+        ChannelNotifyLevel::Default => {
+            ctx.config.mode != NotifyMode::Mentions || matches_mentions_mode(ctx, post)
+        }
+    }
+}
+
 fn matches_mentions_mode(ctx: &IncomingPostNotifyContext<'_>, post: &Post) -> bool {
     let is_dm = matches!(
         ctx.channel_kind,
         Some(ChannelType::Direct | ChannelType::Group)
     );
-    is_dm || post_mentions_user(&post.message, ctx.me_username)
+    let include_channel_mentions =
+        ctx.channel_notify.ignore_channel_mentions != ChannelIgnoreMentions::On;
+    is_dm || post_mentions_user_with(&post.message, ctx.me_username, include_channel_mentions)
 }
 
 /// Returns `true` when `message` mentions `@username`, `@all`, `@here`, or `@channel` on Unicode
 /// word boundaries (case-insensitive).
 #[must_use]
 pub fn post_mentions_user(message: &str, username: &str) -> bool {
-    let triggers = [username, "all", "here", "channel"];
+    post_mentions_user_with(message, username, true)
+}
+
+fn post_mentions_user_with(message: &str, username: &str, include_channel_mentions: bool) -> bool {
+    let all_triggers = [username, "all", "here", "channel"];
+    let triggers: &[&str] = if include_channel_mentions {
+        &all_triggers
+    } else {
+        &all_triggers[..1]
+    };
     for (at_idx, _) in message.match_indices('@') {
         let preceded_by_word = message[..at_idx]
             .chars()
@@ -238,6 +272,7 @@ mod tests {
             me_status: Some(&PresenceState::Online),
             channel_kind: Some(ChannelType::Public),
             channel_muted: false,
+            channel_notify: kerm_chat_api::ChannelNotifyProps::default(),
         }
     }
 
@@ -286,5 +321,83 @@ mod tests {
             &mut last,
             t0 + Duration::from_secs(10)
         ));
+    }
+
+    #[test]
+    fn should_notify_incoming_post_respects_per_channel_desktop_levels() {
+        use kerm_chat_api::{ChannelNotifyLevel, ChannelNotifyProps};
+
+        let (me_id, bob_id, ch_id) = (
+            Uuid::from_u128(101),
+            Uuid::from_u128(201),
+            Uuid::from_u128(301),
+        );
+        let (t0, base) = (Instant::now(), base_notify_ctx(me_id));
+        let plain = sample_post(ch_id, bob_id, "plain update");
+        let mention = sample_post(ch_id, bob_id, "hi @alice");
+        let check = |mode: NotifyMode, desktop: ChannelNotifyLevel, post: &Post| {
+            let ctx = IncomingPostNotifyContext {
+                config: NotificationConfig {
+                    mode,
+                    ..base.config
+                },
+                channel_notify: ChannelNotifyProps {
+                    desktop,
+                    ..ChannelNotifyProps::default()
+                },
+                ..base
+            };
+            should_notify_incoming_post(&ctx, post, &mut HashMap::new(), t0)
+        };
+
+        assert!(check(NotifyMode::Mentions, ChannelNotifyLevel::All, &plain));
+        assert!(!check(NotifyMode::Off, ChannelNotifyLevel::All, &plain));
+        assert!(!check(NotifyMode::All, ChannelNotifyLevel::None, &mention));
+        assert!(!check(NotifyMode::All, ChannelNotifyLevel::Mention, &plain));
+        assert!(check(
+            NotifyMode::All,
+            ChannelNotifyLevel::Mention,
+            &mention
+        ));
+    }
+
+    #[test]
+    fn should_notify_incoming_post_respects_ignore_mentions_and_desktop_threads() {
+        use kerm_chat_api::{
+            ChannelIgnoreMentions, ChannelNotifyLevel, ChannelNotifyProps, ChannelThreadNotify,
+        };
+
+        let (me_id, bob_id, ch_id) = (
+            Uuid::from_u128(102),
+            Uuid::from_u128(202),
+            Uuid::from_u128(302),
+        );
+        let (t0, base) = (Instant::now(), base_notify_ctx(me_id));
+        let check = |channel_notify: ChannelNotifyProps, post: &Post| {
+            let ctx = IncomingPostNotifyContext {
+                channel_notify,
+                ..base
+            };
+            should_notify_incoming_post(&ctx, post, &mut HashMap::new(), t0)
+        };
+        let direct = sample_post(ch_id, bob_id, "hi @alice");
+        let ignore_props = ChannelNotifyProps {
+            ignore_channel_mentions: ChannelIgnoreMentions::On,
+            ..ChannelNotifyProps::default()
+        };
+        assert!(check(ignore_props, &direct));
+        for msg in ["ping @channel", "ping @all", "ping @here"] {
+            assert!(!check(ignore_props, &sample_post(ch_id, bob_id, msg)));
+        }
+
+        let mut reply = sample_post(ch_id, bob_id, "hi @alice");
+        reply.root_id = Some(Uuid::from_u128(999));
+        let no_threads = ChannelNotifyProps {
+            desktop: ChannelNotifyLevel::All,
+            desktop_threads: ChannelThreadNotify::None,
+            ..ChannelNotifyProps::default()
+        };
+        assert!(!check(no_threads, &reply));
+        assert!(check(no_threads, &direct));
     }
 }

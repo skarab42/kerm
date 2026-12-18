@@ -3,9 +3,12 @@
 use std::time::Instant;
 
 use crossterm::event::KeyEvent;
-use kerm_chat_api::models::{
-    channel::{ChannelMember, ChannelType},
-    post::Post,
+use kerm_chat_api::{
+    ChannelNotifyProps,
+    models::{
+        channel::{ChannelMember, ChannelType},
+        post::Post,
+    },
 };
 use kerm_chat_core::{
     config::NotifyMode,
@@ -69,6 +72,10 @@ pub(crate) fn maybe_notify_incoming_post(
         .iter()
         .find(|ch| ch.id == post.channel_id)
         .map(|ch| ch.kind);
+    let channel_notify = state.members.get(&post.channel_id).map_or_else(
+        ChannelNotifyProps::default,
+        ChannelMember::parsed_notify_props,
+    );
     let ctx = IncomingPostNotifyContext {
         config: state.notifications,
         client_focused: state.terminal_focused,
@@ -77,6 +84,7 @@ pub(crate) fn maybe_notify_incoming_post(
         me_status: state.statuses.get(&me.id),
         channel_kind,
         channel_muted: is_channel_muted(state, post.channel_id),
+        channel_notify,
     };
     if !should_notify_incoming_post(&ctx, post, &mut state.last_notify_at, now) {
         return None;
@@ -92,7 +100,7 @@ pub(crate) fn maybe_notify_incoming_post(
     }))
 }
 
-/// Executes `/notify [off|mentions|all|test]`.
+/// Executes `/notify [off|mentions|all|test|channel [target]]`.
 pub(super) fn cmd_notify(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> {
     let Some(raw) = arg else {
         state.open_overlay(Overlay::NotifySettings(NotifySettingsState::open(
@@ -100,11 +108,19 @@ pub(super) fn cmd_notify(state: &mut AppState, arg: Option<&str>) -> Vec<Effect>
         )));
         return Vec::new();
     };
-    if raw.trim().eq_ignore_ascii_case("test") {
+    let trimmed = raw.trim();
+    if let Some(ch_arg) = parse_notify_channel_arg(trimmed) {
+        let target = match ch_arg {
+            NotifyChannelArg::Active => None,
+            NotifyChannelArg::Target(t) => Some(t),
+        };
+        return super::channel_notify::cmd_notify_channel(state, target);
+    }
+    if trimmed.eq_ignore_ascii_case("test") {
         state.set_info(t!("notify.test_sent").into_owned());
         return vec![build_test_notification_effect(state)];
     }
-    let Some(mode) = NotifyMode::parse_arg(raw) else {
+    let Some(mode) = NotifyMode::parse_arg(trimmed) else {
         state.set_error(t!("notify.usage").into_owned());
         return Vec::new();
     };
@@ -186,6 +202,26 @@ pub(crate) fn build_test_notification_effect(state: &AppState) -> Effect {
         body: t!("notify.test_body").into_owned(),
         desktop,
         bell: cfg.bell,
+    })
+}
+
+enum NotifyChannelArg<'a> {
+    Active,
+    Target(&'a str),
+}
+
+fn parse_notify_channel_arg(trimmed: &str) -> Option<NotifyChannelArg<'_>> {
+    if trimmed.eq_ignore_ascii_case("channel") {
+        return Some(NotifyChannelArg::Active);
+    }
+    let (head, rest) = trimmed.split_once(char::is_whitespace)?;
+    head.eq_ignore_ascii_case("channel").then(|| {
+        let target = rest.trim();
+        if target.is_empty() {
+            NotifyChannelArg::Active
+        } else {
+            NotifyChannelArg::Target(target)
+        }
     })
 }
 

@@ -70,6 +70,7 @@ fn handle_chat_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
         | Overlay::MediaPreview(_)
         | Overlay::PostItemsPicker(_)
         | Overlay::NotifySettings(_)
+        | Overlay::ChannelNotify(_)
         | Overlay::Update(_)
         | Overlay::WhatsNew(_) => {}
     }
@@ -287,6 +288,9 @@ fn handle_sidebar_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
         }
         ChatSidebarAction::ToggleSection => toggle_selected_header(state),
         ChatSidebarAction::Mute => toggle_selected_sidebar_mute(state),
+        ChatSidebarAction::ChannelNotifications => {
+            super::channel_notify::open_selected_sidebar_channel_notify(state)
+        }
         ChatSidebarAction::DeleteDraft if state.selected_draft_entry().is_some() => {
             delete_selected_draft(state)
         }

@@ -1,5 +1,8 @@
 //! TEA actions, declarative effects, and top-level reducer dispatch.
 
+mod channel_notify;
+#[cfg(test)]
+mod channel_notify_tests;
 mod commands;
 mod composer_input;
 mod dm;
@@ -153,11 +156,18 @@ fn reduce_workspace(state: &mut AppState, action: WorkspaceAction) -> Vec<Effect
 
 fn reduce_workspace_updates(state: &mut AppState, action: WorkspaceAction) -> Vec<Effect> {
     match action {
-        WorkspaceAction::ChannelMuteUpdated {
+        WorkspaceAction::ChannelNotifyPropsUpdated {
+            generation,
+            request,
+            origin,
+        } => channel_notify::apply_channel_notify_props_updated(state, generation, request, origin),
+        WorkspaceAction::ChannelNotifyPropsFailed {
             generation,
             channel_id,
-            muted,
-        } => mute::apply_channel_mute_updated(state, generation, channel_id, muted),
+            message,
+        } => channel_notify::apply_channel_notify_props_failed(
+            state, generation, channel_id, message,
+        ),
         WorkspaceAction::CategoryMuteUpdated {
             generation,
             category,

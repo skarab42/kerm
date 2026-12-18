@@ -136,6 +136,8 @@ pub(crate) enum ChatSidebarAction {
     ToggleSection,
     /// Mute or unmute the selected channel or custom category.
     Mute,
+    /// Open per-channel notification preferences for the selected channel.
+    ChannelNotifications,
     /// Delete the selected draft entry.
     DeleteDraft,
     /// Open the workspace search modal from the sidebar.
@@ -164,6 +166,11 @@ impl_chat_action_names!(
             "Toggle selected section collapse"
         ),
         (Mute, "mute", "Mute or unmute selected channel/category"),
+        (
+            ChannelNotifications,
+            "channel_notifications",
+            "Open channel notification preferences"
+        ),
         (DeleteDraft, "delete_draft", "Delete selected draft"),
         (SearchLocal, "search_local", "Open workspace search"),
         (FocusComposer, "focus_composer", "Focus message composer"),

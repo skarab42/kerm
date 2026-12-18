@@ -34,7 +34,7 @@ pub fn complete_domain_arg(
     arg: &str,
     ctx: &CompletionContext<'_>,
 ) -> Vec<SlashCompletion> {
-    if !matches!(cmd, "/attach" | "/upload" | "/mute" | "/unmute")
+    if !matches!(cmd, "/attach" | "/upload" | "/mute" | "/unmute" | "/notify")
         && arg.contains(char::is_whitespace)
     {
         return Vec::new();
@@ -44,12 +44,7 @@ pub fn complete_domain_arg(
         "/threads" => complete_from_list(["all", "unread"].into_iter(), arg, "", |v| {
             format!("/threads {v}")
         }),
-        "/notify" => complete_from_list(
-            ["off", "mentions", "all", "test"].into_iter(),
-            arg,
-            "",
-            |v| format!("/notify {v}"),
-        ),
+        "/notify" => complete_notify_arg(arg, ctx),
         "/status" => complete_from_list(
             PresenceState::STANDARD
                 .iter()
@@ -79,6 +74,39 @@ pub fn complete_domain_arg(
         "/attach" | "/upload" => crate::attachments::complete_attach_candidates(cmd, arg),
         _ => Vec::new(),
     }
+}
+
+fn complete_notify_arg(arg: &str, ctx: &CompletionContext<'_>) -> Vec<SlashCompletion> {
+    if let Some(target_query) = strip_notify_channel_prefix(arg) {
+        return complete_from_list(
+            ctx.channels
+                .iter()
+                .chain(ctx.dm_users.iter())
+                .map(String::as_str),
+            target_query.trim_start_matches(['#', '@']),
+            "",
+            |v| format!("/notify channel {v}"),
+        );
+    }
+    if arg.contains(char::is_whitespace) {
+        return Vec::new();
+    }
+    complete_from_list(
+        ["channel", "off", "mentions", "all", "test"].into_iter(),
+        arg,
+        "",
+        |v| format!("/notify {v}"),
+    )
+}
+
+fn strip_notify_channel_prefix(arg: &str) -> Option<&str> {
+    let rest = arg.get(.."channel".len())?;
+    if !rest.eq_ignore_ascii_case("channel") {
+        return None;
+    }
+    let after = arg.get("channel".len()..)?;
+    let first = after.chars().next()?;
+    first.is_whitespace().then(|| after.trim_start())
 }
 
 fn complete_mute_arg(cmd: &str, arg: &str, ctx: &CompletionContext<'_>) -> Vec<SlashCompletion> {
@@ -132,7 +160,7 @@ mod tests {
         );
 
         let notify_args = complete_slash("/notify ", &ctx);
-        assert_eq!(notify_args.len(), 4);
+        assert_eq!(notify_args.len(), 5);
         let last = kerm_app::prev_completion(&notify_args[0].insert, &notify_args);
         assert_eq!(last, notify_args.last().map(|c| c.insert.as_str()));
 
@@ -145,5 +173,35 @@ mod tests {
             kerm_app::ghost_suffix("/join \u{212A}", &unicode_candidates),
             Some("🦀".to_owned())
         );
+    }
+
+    #[test]
+    fn notify_channel_completion_matches_channels_and_dms_excluding_categories() {
+        let ctx = CompletionContext {
+            channels: &["general".to_owned(), "engineering".to_owned()],
+            dm_users: &["alice".to_owned()],
+            categories: &["Projects".to_owned()],
+            workspaces: &[],
+        };
+        let sub = complete_slash("/notify ch", &ctx);
+        assert_eq!(
+            sub.first().map(|c| c.insert.as_str()),
+            Some("/notify channel")
+        );
+
+        let all_targets = complete_slash("/notify channel ", &ctx);
+        let labels: Vec<&str> = all_targets.iter().map(|c| c.label.as_str()).collect();
+        assert!(labels.contains(&"general"));
+        assert!(labels.contains(&"engineering"));
+        assert!(labels.contains(&"alice"));
+        assert!(!labels.contains(&"Projects"));
+
+        let filtered = complete_slash("/notify channel #gen", &ctx);
+        assert_eq!(
+            filtered.first().map(|c| c.insert.as_str()),
+            Some("/notify channel general")
+        );
+
+        assert_eq!(complete_slash("/notify off extra", &ctx), Vec::new());
     }
 }

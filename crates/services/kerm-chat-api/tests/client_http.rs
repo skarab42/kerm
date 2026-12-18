@@ -909,27 +909,22 @@ async fn get_and_update_my_status_encode_expected_requests()
 }
 
 #[tokio::test]
-async fn update_channel_notify_props_sends_put_with_mark_unread()
+async fn update_channel_notify_props_for_mute_omits_unset_fields()
 -> Result<(), Box<dyn std::error::Error>> {
-    use kerm_chat_api::{ChannelMarkUnread, models::channel::UpdateChannelNotifyPropsRequest};
+    use kerm_chat_api::UpdateChannelNotifyPropsRequest;
 
     let sub = Subdomain::parse("acme")?;
-    let ch_id = Uuid::from_u128(101);
-    let user_id = Uuid::from_u128(202);
+    let (ch_id, user_id) = (Uuid::from_u128(101), Uuid::from_u128(202));
 
-    for (mark_unread, expected) in [
-        (ChannelMarkUnread::Mention, r#""mark_unread":"mention""#),
-        (ChannelMarkUnread::All, r#""mark_unread":"all""#),
+    for (muted, expected) in [
+        (true, r#""mark_unread":"mention""#),
+        (false, r#""mark_unread":"all""#),
     ] {
         let (url, rx) = spawn_single_response_server(json_ok_response(r#"{"status":"OK"}"#))?;
         make_client(url)?
             .update_channel_notify_props(
                 &sub,
-                &UpdateChannelNotifyPropsRequest {
-                    channel_id: ch_id,
-                    user_id,
-                    mark_unread,
-                },
+                &UpdateChannelNotifyPropsRequest::for_mute(ch_id, user_id, muted),
             )
             .await?;
 
@@ -938,10 +933,47 @@ async fn update_channel_notify_props_sends_put_with_mark_unread()
             req.request_line,
             format!("PUT /api/v4/channels/{ch_id}/members/{user_id}/notify_props HTTP/1.1")
         );
-        assert!(req.body.contains(&ch_id.to_string()));
-        assert!(req.body.contains(&user_id.to_string()));
         assert!(req.body.contains(expected));
+        assert!(!req.body.contains(r#""desktop""#));
+        assert!(!req.body.contains(r#""push""#));
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn update_channel_notify_props_from_props_serializes_all_seven_fields()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kerm_chat_api::{
+        ChannelAutoFollowThreads, ChannelIgnoreMentions, ChannelMarkUnread, ChannelNotifyLevel,
+        ChannelNotifyProps, ChannelThreadNotify, UpdateChannelNotifyPropsRequest,
+    };
+
+    let sub = Subdomain::parse("acme")?;
+    let (ch_id, user_id) = (Uuid::from_u128(101), Uuid::from_u128(202));
+    let props = ChannelNotifyProps {
+        mark_unread: ChannelMarkUnread::Mention,
+        desktop: ChannelNotifyLevel::None,
+        desktop_threads: ChannelThreadNotify::None,
+        push: ChannelNotifyLevel::Mention,
+        push_threads: ChannelThreadNotify::None,
+        ignore_channel_mentions: ChannelIgnoreMentions::On,
+        channel_auto_follow_threads: ChannelAutoFollowThreads::On,
+    };
+    let (url, rx) = spawn_single_response_server(json_ok_response(r#"{"status":"OK"}"#))?;
+    make_client(url)?
+        .update_channel_notify_props(
+            &sub,
+            &UpdateChannelNotifyPropsRequest::from_props(ch_id, user_id, props),
+        )
+        .await?;
+    let req = rx.recv()?;
+    assert!(req.body.contains(r#""mark_unread":"mention""#));
+    assert!(req.body.contains(r#""desktop":"none""#));
+    assert!(req.body.contains(r#""desktop_threads":"none""#));
+    assert!(req.body.contains(r#""push":"mention""#));
+    assert!(req.body.contains(r#""push_threads":"none""#));
+    assert!(req.body.contains(r#""ignore_channel_mentions":"on""#));
+    assert!(req.body.contains(r#""channel_auto_follow_threads":"on""#));
     Ok(())
 }
 

@@ -1,6 +1,9 @@
 //! Parameter payload structs carried by TEA effect variants.
 
-use kerm_chat_api::{PostPageCursor, Subdomain, models::channel::UpdateChannelCategoryRequest};
+use kerm_chat_api::{
+    PostPageCursor, Subdomain,
+    models::channel::{UpdateChannelCategoryRequest, UpdateChannelNotifyPropsRequest},
+};
 use kerm_chat_core::{domain::ThreadsFilter, drafts::DraftClearPolicy};
 use uuid::Uuid;
 
@@ -166,19 +169,26 @@ pub(crate) struct ReactionParams {
     pub(crate) emoji_name: String,
 }
 
-/// Parameters for updating a channel's mute state via `notify_props.mark_unread`.
+/// Source of a per-channel `notify_props` update, controlling confirmation UX.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ChannelNotifyOrigin {
+    /// Quick mute/unmute toggle (`/mute`, `/unmute`, sidebar `m`).
+    MuteToggle,
+    /// Full preferences save from the Channel Notifications modal (`/notify channel`, sidebar `n`).
+    PreferencesModal,
+}
+
+/// Parameters for updating per-channel notification properties via `PUT .../notify_props`.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct ChannelMuteParams {
+pub(crate) struct ChannelNotifyPropsParams {
     /// Workspace generation fencing counter.
     pub(crate) generation: u64,
     /// Target workspace subdomain.
     pub(crate) subdomain: Subdomain,
-    /// Target channel ID.
-    pub(crate) channel_id: Uuid,
-    /// Authenticated user ID.
-    pub(crate) user_id: Uuid,
-    /// Desired mute state (`true` = muted).
-    pub(crate) muted: bool,
+    /// Typed `notify_props` request payload.
+    pub(crate) request: UpdateChannelNotifyPropsRequest,
+    /// Origin used to choose the confirmation banner and modal close behavior.
+    pub(crate) origin: ChannelNotifyOrigin,
 }
 
 /// Parameters for updating a custom sidebar category's mute state.

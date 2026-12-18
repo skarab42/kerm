@@ -6,14 +6,14 @@ use kerm_chat_api::{
 };
 use kerm_chat_core::loader::{
     add_reaction, clear_my_custom_status, delete_post, edit_post, remove_reaction,
-    set_my_custom_status, update_category_mute, update_channel_mute, update_my_status,
+    set_my_custom_status, update_category_mute, update_channel_notify_props, update_my_status,
 };
 use uuid::Uuid;
 
-use super::RuntimeContext;
+use super::{RuntimeContext, unauthorized_action};
 use crate::action::{
     Action, PostAction, WorkspaceAction,
-    params::{CategoryMuteParams, ChannelMuteParams, ReactionParams},
+    params::{CategoryMuteParams, ChannelNotifyPropsParams, ReactionParams},
 };
 
 pub(super) fn spawn_update_status(
@@ -149,21 +149,40 @@ pub(super) fn spawn_remove_reaction(ctx: &RuntimeContext, params: ReactionParams
     );
 }
 
-pub(super) fn spawn_update_channel_mute(ctx: &RuntimeContext, params: ChannelMuteParams) {
-    let (generation, channel_id, muted) = (params.generation, params.channel_id, params.muted);
-    let event = WorkspaceAction::ChannelMuteUpdated {
+pub(super) fn spawn_update_channel_notify_props(
+    ctx: &RuntimeContext,
+    params: ChannelNotifyPropsParams,
+) {
+    let (generation, request, origin) = (params.generation, params.request, params.origin);
+    let channel_id = request.channel_id;
+    let ok_action = Action::Workspace(WorkspaceAction::ChannelNotifyPropsUpdated {
+        generation,
+        request,
+        origin,
+    });
+    ctx.spawn_api_result_or(
+        move |api| async move {
+            update_channel_notify_props(&api, &params.subdomain, &request).await
+        },
+        move |()| ok_action,
+        move |err, env| channel_notify_props_failed_action(&err, env, generation, channel_id),
+    );
+}
+
+fn channel_notify_props_failed_action(
+    err: &kerm_chat_core::loader::LoadError,
+    env: &str,
+    generation: u64,
+    channel_id: Uuid,
+) -> Action {
+    if let Some(auth) = unauthorized_action(err, env, generation) {
+        return auth;
+    }
+    Action::Workspace(WorkspaceAction::ChannelNotifyPropsFailed {
         generation,
         channel_id,
-        muted,
-    };
-    ctx.spawn_api_result(
-        generation,
-        None,
-        move |api| async move {
-            update_channel_mute(&api, &params.subdomain, channel_id, params.user_id, muted).await
-        },
-        move |()| Action::Workspace(event),
-    );
+        message: crate::i18n::format_load_error(err),
+    })
 }
 
 pub(super) fn spawn_update_category_mute(ctx: &RuntimeContext, params: CategoryMuteParams) {

@@ -4914,8 +4914,10 @@ fn slash_mute_and_unmute_resolve_active_and_named_channels()
     let fx = type_and_enter(&mut state, "/mute");
     assert!(fx.iter().any(|e| matches!(
         e,
-        Effect::Post(PostEffect::UpdateChannelMute(p))
-            if p.channel_id == gen_id && p.user_id == me_id && p.muted
+        Effect::Post(PostEffect::UpdateChannelNotifyProps(p))
+            if p.request.channel_id == gen_id
+                && p.request.user_id == me_id
+                && p.request.mark_unread == Some(kerm_chat_api::ChannelMarkUnread::Mention)
     )));
 
     let muted_member: kerm_chat_api::models::channel::ChannelMember =
@@ -4930,8 +4932,9 @@ fn slash_mute_and_unmute_resolve_active_and_named_channels()
     let fx = type_and_enter(&mut state, "/unmute devops");
     assert!(fx.iter().any(|e| matches!(
         e,
-        Effect::Post(PostEffect::UpdateChannelMute(p))
-            if p.channel_id == dev_id && !p.muted
+        Effect::Post(PostEffect::UpdateChannelNotifyProps(p))
+            if p.request.channel_id == dev_id
+                && p.request.mark_unread == Some(kerm_chat_api::ChannelMarkUnread::All)
     )));
     Ok(())
 }
@@ -5644,11 +5647,10 @@ fn sidebar_m_keybinding_toggles_channel_and_custom_category_and_ignores_other_ro
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE)),
     );
-    assert!(fx.iter().any(|e| matches!(
-        e,
-        Effect::Post(PostEffect::UpdateChannelMute(p))
-            if p.channel_id == gen_id && p.user_id == me_id && p.muted
-    )));
+    let exp = kerm_chat_api::UpdateChannelNotifyPropsRequest::for_mute(gen_id, me_id, true);
+    assert!(fx.iter().any(
+        |e| matches!(e, Effect::Post(PostEffect::UpdateChannelNotifyProps(p)) if p.request == exp)
+    ));
 
     // Select custom category header -> m emits category mute
     let cat_row = state
@@ -5690,12 +5692,15 @@ fn channel_mute_updated_rebuilds_sidebar_and_fences_stale_generation()
     let (mut state, gen_id, _, _) = seeded_chat_state()?;
     let active_gen = state.workspace_generation;
     let apply = |state: &mut AppState, generation: u64, muted: bool| {
+        let user_id = state.me.as_ref().map_or_else(Uuid::nil, |m| m.id);
         reduce(
             state,
-            Action::Workspace(WorkspaceAction::ChannelMuteUpdated {
+            Action::Workspace(WorkspaceAction::ChannelNotifyPropsUpdated {
                 generation,
-                channel_id: gen_id,
-                muted,
+                request: kerm_chat_api::UpdateChannelNotifyPropsRequest::for_mute(
+                    gen_id, user_id, muted,
+                ),
+                origin: crate::action::params::ChannelNotifyOrigin::MuteToggle,
             }),
         );
     };

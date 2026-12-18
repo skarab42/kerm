@@ -1,5 +1,6 @@
 //! Top-level Ratatui layout and rendering entry point.
 
+mod channel_notify;
 mod composer;
 mod delete_confirm;
 mod dm_picker;

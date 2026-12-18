@@ -1,11 +1,17 @@
 //! Channel, membership, sidebar category, and unread calculation models.
 
+mod notify_props;
+
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
+pub use self::notify_props::{
+    ChannelAutoFollowThreads, ChannelIgnoreMentions, ChannelMarkUnread, ChannelNotifyLevel,
+    ChannelNotifyProps, ChannelThreadNotify, UpdateChannelNotifyPropsRequest,
+};
 use crate::quirks::{empty_array_or_map, null_or_default, optional_uuid};
 
 /// Mattermost/kChat channel kind (`O`, `P`, `D`, `G`).
@@ -97,7 +103,13 @@ impl ChannelMember {
     /// Returns `true` when the channel is muted (`notify_props.mark_unread == "mention"`).
     #[must_use]
     pub fn is_muted(&self) -> bool {
-        self.notify_props.get("mark_unread").and_then(Value::as_str) == Some("mention")
+        self.parsed_notify_props().is_muted()
+    }
+
+    /// Parses the member's raw `notify_props` map into typed per-channel preferences.
+    #[must_use]
+    pub fn parsed_notify_props(&self) -> ChannelNotifyProps {
+        ChannelNotifyProps::from_map(&self.notify_props)
     }
 }
 
@@ -191,36 +203,6 @@ pub struct ChannelCategory {
     /// Whether the category is collapsed.
     #[serde(default, deserialize_with = "null_or_default")]
     pub collapsed: bool,
-}
-
-/// Per-channel unread/mute preference for `notify_props.mark_unread`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum ChannelMarkUnread {
-    /// Unmuted: mark channel unread on all new messages (`"all"`).
-    All,
-    /// Muted: only surface direct mentions (`"mention"`).
-    Mention,
-}
-
-impl ChannelMarkUnread {
-    /// Returns the wire string representation (`"all"` or `"mention"`).
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        const LABELS: [&str; 2] = ["all", "mention"];
-        LABELS[self as usize]
-    }
-}
-
-/// Request body for `PUT /api/v4/channels/:channelId/members/:userId/notify_props`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub struct UpdateChannelNotifyPropsRequest {
-    /// Target channel UUID.
-    pub channel_id: Uuid,
-    /// Target member user UUID.
-    pub user_id: Uuid,
-    /// Desired `mark_unread` value (`"all"` or `"mention"`).
-    pub mark_unread: ChannelMarkUnread,
 }
 
 /// Request body for `PUT /api/v4/users/me/teams/:teamId/channels/categories/:categoryId`.

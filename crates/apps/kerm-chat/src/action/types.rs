@@ -6,7 +6,7 @@ use crossterm::event::{KeyEvent, MouseEvent};
 use kerm_chat_api::{
     Subdomain,
     models::{
-        channel::{Channel, ChannelCategory},
+        channel::{Channel, ChannelCategory, UpdateChannelNotifyPropsRequest},
         post::{Post, PostList, Reaction},
         thread::UserThreadsResponse,
         user::{CustomStatus, PresenceState, User, UserStatus},
@@ -20,7 +20,10 @@ use kerm_chat_rt::RealtimeEvent;
 use kerm_core::UpdateEvent;
 use uuid::Uuid;
 
-use super::drafts::{DraftClearPolicy, DraftDeleteFailure};
+use super::{
+    drafts::{DraftClearPolicy, DraftDeleteFailure},
+    params::ChannelNotifyOrigin,
+};
 use crate::state::{LoadedThreadPage, MediaPreviewContent, ThreadsFilter};
 
 /// Originating workspace, generation, and account identity for a confirmed thread reply.
@@ -101,10 +104,15 @@ pub(crate) enum WorkspaceAction {
         generation: u64,
         status: Option<CustomStatus>,
     },
-    ChannelMuteUpdated {
+    ChannelNotifyPropsUpdated {
+        generation: u64,
+        request: UpdateChannelNotifyPropsRequest,
+        origin: ChannelNotifyOrigin,
+    },
+    ChannelNotifyPropsFailed {
         generation: u64,
         channel_id: Uuid,
-        muted: bool,
+        message: String,
     },
     CategoryMuteUpdated {
         generation: u64,

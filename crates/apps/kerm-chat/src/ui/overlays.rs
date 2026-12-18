@@ -125,6 +125,9 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         Overlay::NotifySettings(modal) => {
             super::notify_settings::render(frame, area, state, *modal);
         }
+        Overlay::ChannelNotify(modal) => {
+            super::channel_notify::render(frame, area, state, modal);
+        }
         Overlay::DmPicker(picker) => {
             super::dm_picker::render(frame, area, state, picker);
         }

@@ -465,7 +465,7 @@ fn slash_notify_command_and_autocomplete_work() {
     };
     let completions = complete_slash("/notify ", &ctx);
     let labels: Vec<&str> = completions.iter().map(|c| c.label.as_str()).collect();
-    assert_eq!(labels, vec!["off", "mentions", "all", "test"]);
+    assert_eq!(labels, vec!["channel", "off", "mentions", "all", "test"]);
     assert_eq!(
         parse_input("/notify mentions"),
         ParsedInput::Command(SlashCommand::Domain(DomainSlashCommand::Notify(Some(
