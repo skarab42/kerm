@@ -22,6 +22,23 @@ use crate::{
 /// Display width of the left gutter (`"  ▎ "` or `"  ┃ "`).
 const GUTTER_WIDTH: usize = 4;
 
+/// Width and horizontal-scroll context shared across a post body and its webhook attachments.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct BodyLayout {
+    pub(super) width: usize,
+    pub(super) scroll_x: u16,
+    pub(super) active_scrollbar: bool,
+}
+
+impl BodyLayout {
+    pub(super) fn sub_width(self, delta: usize) -> Self {
+        Self {
+            width: self.width.saturating_sub(delta).max(8),
+            ..self
+        }
+    }
+}
+
 /// Rendering options for a single post block inside a channel or thread stream.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct PostRenderOptions {
@@ -29,6 +46,7 @@ pub(super) struct PostRenderOptions {
     pub(super) selected: bool,
     pub(super) max_width: u16,
     pub(super) show_reply_badge: bool,
+    pub(super) scroll_x: u16,
 }
 
 #[derive(Clone, Copy)]
@@ -83,30 +101,29 @@ pub(super) fn append_post_lines(
         ));
     }
 
+    let layout = BodyLayout {
+        width: body_width,
+        scroll_x: opts.scroll_x,
+        active_scrollbar: opts.selected,
+    };
     append_post_body(
         lines,
         post,
         gutter,
-        (opts.grouped && is_edited, body_width),
+        (opts.grouped && is_edited, layout),
         state,
     );
-    append_post_footer(
-        lines,
-        post,
-        gutter,
-        (opts.show_reply_badge, body_width),
-        state,
-    );
+    append_post_footer(lines, post, gutter, (opts.show_reply_badge, layout), state);
 }
 
 fn append_post_body(
     lines: &mut RenderedLines,
     post: &Post,
     gutter: Gutter,
-    body_opts: (bool, usize),
+    body_opts: (bool, BodyLayout),
     state: &AppState,
 ) {
-    let (show_grouped_edited, body_width) = body_opts;
+    let (show_grouped_edited, layout) = body_opts;
     let gutter_span = Span::styled(gutter.glyph, Style::default().fg(gutter.color));
     let edited_tag = show_grouped_edited.then(|| t!("messages.edited").into_owned());
     if post.message.trim().is_empty() && post_has_renderable_extras(post) {
@@ -130,9 +147,11 @@ fn append_post_body(
         &post.message,
         LinkedMarkdownOpts {
             suffix: suffix.as_ref(),
-            max_width: body_width,
+            max_width: layout.width,
             theme: &state.theme,
             osc8_hyperlinks: state.osc8_hyperlinks,
+            scroll_x: layout.scroll_x,
+            active_scrollbar: layout.active_scrollbar,
         },
     );
 }
@@ -162,11 +181,11 @@ fn append_post_footer(
     lines: &mut RenderedLines,
     post: &Post,
     gutter: Gutter,
-    footer_opts: (bool, usize),
+    footer_opts: (bool, BodyLayout),
     state: &AppState,
 ) {
-    let (show_reply_badge, body_width) = footer_opts;
-    append_attachments(lines, post, gutter, body_width, state);
+    let (show_reply_badge, layout) = footer_opts;
+    append_attachments(lines, post, gutter, layout, state);
     append_reactions(lines, post, gutter.glyph, gutter.color, state);
     if show_reply_badge {
         append_reply_badge(lines, post, gutter.glyph, gutter.color, state);
@@ -244,7 +263,7 @@ pub(super) fn append_prefixed_markdown(
     out: &mut RenderedLines,
     prefix: &[Span<'static>],
     raw: &str,
-    max_width: usize,
+    layout: BodyLayout,
     state: &AppState,
 ) {
     append_linked_markdown(
@@ -253,9 +272,11 @@ pub(super) fn append_prefixed_markdown(
         raw,
         LinkedMarkdownOpts {
             suffix: None,
-            max_width,
+            max_width: layout.width,
             theme: &state.theme,
             osc8_hyperlinks: state.osc8_hyperlinks,
+            scroll_x: layout.scroll_x,
+            active_scrollbar: layout.active_scrollbar,
         },
     );
 }

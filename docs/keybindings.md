@@ -177,6 +177,8 @@ Inherits `move_up`, `move_down`, `move_left`, `move_right`, `page_up`, `page_dow
 
 | Action | `default` | `vim` | `vscode` | Description |
 | --- | --- | --- | --- | --- |
+| `scroll_left` | `Shift+Left`, `H` | `H`, `Shift+Left` | `Shift+Left` | Scroll wide tables & code blocks left in the selected message (or media preview) |
+| `scroll_right` | `Shift+Right`, `L` | `L`, `Shift+Right` | `Shift+Right` | Scroll wide tables & code blocks right in the selected message (or media preview) |
 | `open_thread` | `t` | `t` | `t` | Open thread for selected message (or close active thread) |
 | `jump_permalink` | `g` | `g f` | `g` | Jump in-app to a same-workspace permalink embed (opens picker when 2+ exist) |
 | `edit` | `e` | `e` | `F2`, `e` | Edit selected own message in the composer |
@@ -184,7 +186,7 @@ Inherits `move_up`, `move_down`, `move_left`, `move_right`, `page_up`, `page_dow
 | `react` | `r` | `r` | `r` | Open filterable emoji reaction picker for selected message |
 | `copy` | `y` | `y` | `Ctrl+Shift+C`, `y` | Copy selected message text (or attachment summary) via OSC 52 + OS clipboard |
 | `bookmark` | `b` | `b` | `b` | Save/unsave (bookmark/flag) selected message |
-| `preview_media` | `v` | `v` | `v` | Preview attached media/text/OpenGraph or webhook image in-TUI (`←`/`→` gallery nav when 2+) |
+| `preview_media` | `v` | `v` | `v` | Preview attached media/text/OpenGraph or webhook image in-TUI (`←`/`→` gallery nav when 2+, or horizontal pan on single wide text/Markdown) |
 | `open_media` | `o` | `o` | `o` | Open attached non-executable file or link in OS default app (opens picker when 2+ exist) |
 | `save_media` | `s` | `s` | `s` | Save attached file to Downloads (opens picker when 2+ files exist) |
 | `search_local` | *(unbound)* | `/` | *(unbound)* | Open Search & Saved modal from message stream |

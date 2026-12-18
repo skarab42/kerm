@@ -13,7 +13,7 @@ use ratatui::{
 
 use super::{
     linked_markdown::RenderedLines,
-    message_item::{Gutter, append_prefixed_markdown},
+    message_item::{BodyLayout, Gutter, append_prefixed_markdown},
 };
 use crate::{format::sanitize_terminal_text, state::AppState};
 
@@ -27,11 +27,11 @@ pub(super) fn append_webhook_attachments(
     lines: &mut RenderedLines,
     attachments: &[MessageAttachment],
     gutter: Gutter,
-    body_width: usize,
+    layout: BodyLayout,
     state: &AppState,
 ) {
     for attachment in attachments {
-        append_single_attachment(lines, attachment, gutter, body_width, state);
+        append_single_attachment(lines, attachment, gutter, layout, state);
     }
 }
 
@@ -39,7 +39,7 @@ fn append_single_attachment(
     lines: &mut RenderedLines,
     attachment: &MessageAttachment,
     gutter: Gutter,
-    body_width: usize,
+    layout: BodyLayout,
     state: &AppState,
 ) {
     let gutter_span = Span::styled(gutter.glyph, Style::default().fg(gutter.color));
@@ -48,12 +48,13 @@ fn append_single_attachment(
         gutter_span.clone(),
         Span::styled("┃ ", Style::default().fg(bar_color)),
     ];
-    let card_width = body_width.saturating_sub(2).max(8);
+    let card_layout = layout.sub_width(2);
+    let card_width = card_layout.width;
     let has_image = attachment_image_url(attachment).is_some();
 
     if !attachment.has_rich_content() {
         if let Some(fallback) = non_empty(attachment.fallback.as_deref()) {
-            append_prefixed_markdown(lines, &card_prefix, fallback, card_width, state);
+            append_prefixed_markdown(lines, &card_prefix, fallback, card_layout, state);
         }
         if has_image {
             let style = Style::default().fg(state.theme.text_muted);
@@ -63,7 +64,7 @@ fn append_single_attachment(
     }
 
     if let Some(pretext) = non_empty(attachment.pretext.as_deref()) {
-        append_prefixed_markdown(lines, &[gutter_span], pretext, body_width, state);
+        append_prefixed_markdown(lines, &[gutter_span], pretext, layout, state);
     }
     if let Some(author) = non_empty(attachment.author_name.as_deref()) {
         let clean = sanitize_terminal_text(author);
@@ -78,9 +79,9 @@ fn append_single_attachment(
         append_wrapped_text(lines, &card_prefix, &clean, style, card_width);
     }
     if let Some(text) = non_empty(attachment.text.as_deref()) {
-        append_prefixed_markdown(lines, &card_prefix, text, card_width, state);
+        append_prefixed_markdown(lines, &card_prefix, text, card_layout, state);
     }
-    append_fields(lines, &card_prefix, &attachment.fields, card_width, state);
+    append_fields(lines, &card_prefix, &attachment.fields, card_layout, state);
     if let Some(footer_text) = build_footer_text(non_empty(attachment.footer.as_deref()), has_image)
     {
         let style = Style::default().fg(state.theme.text_muted);
@@ -116,10 +117,11 @@ fn append_fields(
     out: &mut RenderedLines,
     prefix: &[Span<'static>],
     fields: &[AttachmentField],
-    card_width: usize,
+    card_layout: BodyLayout,
     state: &AppState,
 ) {
     let theme = &state.theme;
+    let card_width = card_layout.width;
     let visible: Vec<&AttachmentField> = fields.iter().filter(|f| f.has_content()).collect();
     let left_col_w = compute_short_left_col_width(&visible, card_width, theme);
     let mut idx = 0;
@@ -136,7 +138,7 @@ fn append_fields(
             idx += 2;
             continue;
         }
-        append_single_field(out, prefix, field, card_width, state);
+        append_single_field(out, prefix, field, card_layout, state);
         idx += 1;
     }
 }
@@ -204,10 +206,11 @@ fn append_single_field(
     out: &mut RenderedLines,
     prefix: &[Span<'static>],
     field: &AttachmentField,
-    card_width: usize,
+    card_layout: BodyLayout,
     state: &AppState,
 ) {
     let theme = &state.theme;
+    let card_width = card_layout.width;
     if field.short {
         for wrapped in wrap_styled_spans(format_inline_field(field, theme), card_width) {
             let mut spans = prefix.to_vec();
@@ -222,7 +225,7 @@ fn append_single_field(
         append_wrapped_text(out, prefix, &clean, style, card_width);
     }
     if let Some(value) = non_empty(field.value.as_deref()) {
-        append_prefixed_markdown(out, prefix, value, card_width, state);
+        append_prefixed_markdown(out, prefix, value, card_layout, state);
     }
 }
 
@@ -270,8 +273,19 @@ mod tests {
     use super::{append_webhook_attachments, parse_attachment_color};
     use crate::{
         state::AppState,
-        ui::{linked_markdown::RenderedLines, message_item::Gutter},
+        ui::{
+            linked_markdown::RenderedLines,
+            message_item::{BodyLayout, Gutter},
+        },
     };
+
+    const fn test_layout(width: usize) -> BodyLayout {
+        BodyLayout {
+            width,
+            scroll_x: 0,
+            active_scrollbar: false,
+        }
+    }
 
     #[test]
     fn parse_attachment_color_handles_hex_named_invalid_and_monochrome() {
@@ -345,7 +359,7 @@ mod tests {
             ..MessageAttachment::default()
         };
         let mut out = RenderedLines::default();
-        append_webhook_attachments(&mut out, &[rich], gutter, 36, &state);
+        append_webhook_attachments(&mut out, &[rich], gutter, test_layout(36), &state);
         let lines = out.lines;
 
         let rendered: String = lines
@@ -385,7 +399,7 @@ mod tests {
             ..MessageAttachment::default()
         };
         let mut out = RenderedLines::default();
-        append_webhook_attachments(&mut out, &[fallback_only], gutter, 60, &state);
+        append_webhook_attachments(&mut out, &[fallback_only], gutter, test_layout(60), &state);
 
         let rendered: String = out
             .lines
@@ -418,6 +432,7 @@ mod tests {
             selected: false,
             max_width: 80,
             show_reply_badge: false,
+            scroll_x: 0,
         };
 
         let mut ungrouped = RenderedLines::default();
@@ -458,7 +473,7 @@ mod tests {
             ..MessageAttachment::default()
         };
         let mut lines = RenderedLines::default();
-        append_webhook_attachments(&mut lines, &[image_only], gutter, 60, &state);
+        append_webhook_attachments(&mut lines, &[image_only], gutter, test_layout(60), &state);
         let rendered: String = lines
             .lines
             .iter()
@@ -472,7 +487,13 @@ mod tests {
             ..MessageAttachment::default()
         };
         let mut footer_lines = RenderedLines::default();
-        append_webhook_attachments(&mut footer_lines, &[with_footer], gutter, 60, &state);
+        append_webhook_attachments(
+            &mut footer_lines,
+            &[with_footer],
+            gutter,
+            test_layout(60),
+            &state,
+        );
         let footer_text: String = footer_lines
             .lines
             .iter()
@@ -485,7 +506,13 @@ mod tests {
             ..MessageAttachment::default()
         };
         let mut empty_lines = RenderedLines::default();
-        append_webhook_attachments(&mut empty_lines, &[invalid_image], gutter, 60, &state);
+        append_webhook_attachments(
+            &mut empty_lines,
+            &[invalid_image],
+            gutter,
+            test_layout(60),
+            &state,
+        );
         assert_eq!(empty_lines.lines, Vec::<Line<'static>>::new());
     }
 
@@ -511,7 +538,7 @@ mod tests {
             ..MessageAttachment::default()
         };
         let mut out = RenderedLines::default();
-        append_webhook_attachments(&mut out, &[attachment], gutter, 140, &state);
+        append_webhook_attachments(&mut out, &[attachment], gutter, test_layout(140), &state);
         let lines = out.lines;
         assert_eq!(lines.len(), 2);
 

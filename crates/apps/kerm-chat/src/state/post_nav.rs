@@ -28,16 +28,6 @@ impl AppState {
         self.stream.ensure_selection_visible(view_h);
     }
 
-    /// Selects the post rendered at terminal row `screen_y`, returning `true` if one matched.
-    pub(crate) fn select_post_at_screen_row(&mut self, screen_y: u16) -> bool {
-        let regions = self.layout.get();
-        self.stream.select_at_screen_row(
-            screen_y,
-            regions.messages_stream.y,
-            regions.stream_top_line,
-        )
-    }
-
     /// Moves selection in the open thread stream by `delta` and keeps it visible.
     pub(crate) fn move_selected_thread_post(&mut self, delta: isize) {
         let view_h = self.layout.get().thread_stream.height;
@@ -45,18 +35,6 @@ impl AppState {
             thread.stream.move_selection(delta);
             thread.stream.ensure_selection_visible(view_h);
         }
-    }
-
-    /// Selects the thread post rendered at terminal row `screen_y`.
-    pub(crate) fn select_thread_post_at_screen_row(&mut self, screen_y: u16) -> bool {
-        let regions = self.layout.get();
-        self.thread.as_deref_mut().is_some_and(|thread| {
-            thread.stream.select_at_screen_row(
-                screen_y,
-                regions.thread_stream.y,
-                regions.thread_stream_top_line,
-            )
-        })
     }
 
     /// Scrolls the open thread message stream up (older) by `lines`.

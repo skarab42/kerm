@@ -95,6 +95,8 @@ pub(super) fn build_messages_defaults(preset: KeymapPreset) -> Keymap<ChatMessag
     entries.extend_from_slice(MESSAGES_SHARED);
     let variant: &[(ChatMessagesAction, &[&str])] = match preset {
         KeymapPreset::Default => &[
+            (ChatMessagesAction::ScrollLeft, &["Shift+Left", "H"]),
+            (ChatMessagesAction::ScrollRight, &["Shift+Right", "L"]),
             (ChatMessagesAction::JumpPermalink, &["g"]),
             (ChatMessagesAction::Edit, &["e"]),
             (ChatMessagesAction::Delete, &["d"]),
@@ -102,6 +104,8 @@ pub(super) fn build_messages_defaults(preset: KeymapPreset) -> Keymap<ChatMessag
             (ChatMessagesAction::SearchLocal, &[]),
         ],
         KeymapPreset::Vim => &[
+            (ChatMessagesAction::ScrollLeft, &["H", "Shift+Left"]),
+            (ChatMessagesAction::ScrollRight, &["L", "Shift+Right"]),
             (ChatMessagesAction::JumpPermalink, &["g f"]),
             (ChatMessagesAction::Edit, &["e"]),
             (ChatMessagesAction::Delete, &["d"]),
@@ -109,6 +113,8 @@ pub(super) fn build_messages_defaults(preset: KeymapPreset) -> Keymap<ChatMessag
             (ChatMessagesAction::SearchLocal, &["/"]),
         ],
         KeymapPreset::Vscode => &[
+            (ChatMessagesAction::ScrollLeft, &["Shift+Left"]),
+            (ChatMessagesAction::ScrollRight, &["Shift+Right"]),
             (ChatMessagesAction::JumpPermalink, &["g"]),
             (ChatMessagesAction::Edit, &["F2", "e"]),
             (ChatMessagesAction::Delete, &["Delete", "d"]),

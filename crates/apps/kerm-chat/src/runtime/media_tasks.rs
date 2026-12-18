@@ -129,6 +129,7 @@ async fn load_preview_content(
                 return Ok(MediaPreviewContent::Text {
                     raw: String::from_utf8_lossy(&bytes).into_owned(),
                     scroll: 0,
+                    scroll_x: 0,
                     is_markdown,
                 });
             }

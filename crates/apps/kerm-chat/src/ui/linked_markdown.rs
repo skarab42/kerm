@@ -1,15 +1,19 @@
 //! Markdown rendering with OSC 8 hyperlink span tracking across soft and hard wraps.
 
+mod capped;
+mod wide;
+
 use kerm_tui::{
-    HyperlinkRegion, LinkedSpan, Theme, WrappedLinkedRow, render_markdown_with_links,
-    truncate_to_width, wrap_linked_spans_detailed,
+    HyperlinkRegion, LinkedSpan, MarkdownOptions, Theme, WrappedLinkedRow,
+    render_markdown_with_links, wrap_linked_spans_detailed,
 };
 use ratatui::{
     layout::Rect,
-    style::Style,
     text::{Line, Span},
 };
 
+use self::wide::append_non_wrapping_block;
+pub(super) use self::{capped::append_capped_linked_markdown, wide::RenderedScrollbar};
 use super::stream::LineWindow;
 use crate::{
     format::prepare_chat_markdown,
@@ -22,6 +26,8 @@ use crate::{
 pub(super) struct RenderedLines {
     pub(super) lines: Vec<Line<'static>>,
     pub(super) links: Vec<Vec<LineLink>>,
+    pub(super) max_scroll_x: u16,
+    pub(super) scrollbars: Vec<RenderedScrollbar>,
     next_link_id: u64,
 }
 
@@ -30,6 +36,8 @@ impl RenderedLines {
         Self {
             lines: Vec::new(),
             links: Vec::new(),
+            max_scroll_x: 0,
+            scrollbars: Vec::new(),
             next_link_id,
         }
     }
@@ -61,27 +69,52 @@ pub(super) struct LinkedMarkdownOpts<'a> {
     pub(super) max_width: usize,
     pub(super) theme: &'a Theme,
     pub(super) osc8_hyperlinks: bool,
+    pub(super) scroll_x: u16,
+    pub(super) active_scrollbar: bool,
 }
 
-/// Renders Markdown (`raw`) with shortcodes, sanitization, wrapping, and OSC 8 link tracking,
-/// prefixing every output row with `prefix` (or spaces on hard-wrapped continuations).
+fn md_options(opts: LinkedMarkdownOpts<'_>) -> MarkdownOptions {
+    MarkdownOptions {
+        compact_links: opts.osc8_hyperlinks,
+        table_width: Some(u16::try_from(opts.max_width).unwrap_or(u16::MAX)),
+    }
+}
+
+/// Renders Markdown (`raw`) with shortcodes, sanitization, wrapping, horizontal slicing for wide
+/// tables/code blocks, and OSC 8 link tracking, prefixing every output row with `prefix`.
 pub(super) fn append_linked_markdown(
     out: &mut RenderedLines,
     prefix: &[Span<'static>],
     raw: &str,
     opts: LinkedMarkdownOpts<'_>,
 ) {
-    let rendered = render_markdown_with_links(
-        &prepare_chat_markdown(raw),
-        opts.theme,
-        opts.osc8_hyperlinks,
-    );
-    let last_idx = rendered.len().saturating_sub(1);
+    let rendered =
+        render_markdown_with_links(&prepare_chat_markdown(raw), opts.theme, md_options(opts));
     let prefix_width: usize = prefix.iter().map(Span::width).sum();
     let continuation_indent = " ".repeat(prefix_width);
 
-    for (idx, mut raw_spans) in rendered.into_iter().enumerate() {
-        if idx == last_idx
+    let mut idx = 0_usize;
+    while idx < rendered.len() {
+        let kind = rendered[idx].kind;
+        if kind.is_non_wrapping() {
+            let mut end = idx + 1;
+            while end < rendered.len() && rendered[end].kind == kind {
+                end += 1;
+            }
+            append_non_wrapping_block(out, prefix, prefix_width, &rendered[idx..end], opts);
+            if end == rendered.len()
+                && let Some(tag) = opts.suffix
+            {
+                let mut spans = prefix.to_vec();
+                spans.push(tag.clone());
+                out.push(Line::from(spans));
+            }
+            idx = end;
+            continue;
+        }
+
+        let mut raw_spans = rendered[idx].spans.clone();
+        if idx + 1 == rendered.len()
             && let Some(tag) = opts.suffix
         {
             raw_spans.push(LinkedSpan {
@@ -99,66 +132,11 @@ pub(super) fn append_linked_markdown(
                 &mut active_link,
             );
         }
+        idx += 1;
     }
 }
 
-/// Renders Markdown (`raw`) capped to `max_lines` wrapped rows (with trailing `…` if truncated),
-/// preserving OSC 8 link spans across rows.
-pub(super) fn append_capped_linked_markdown(
-    out: &mut RenderedLines,
-    prefix: &[Span<'static>],
-    raw: &str,
-    max_lines: usize,
-    opts: LinkedMarkdownOpts<'_>,
-) {
-    let rendered = render_markdown_with_links(
-        &prepare_chat_markdown(raw),
-        opts.theme,
-        opts.osc8_hyperlinks,
-    );
-    let (mut wrapped_rows, truncated) = collect_capped_rows(rendered, max_lines, opts.max_width);
-    if truncated && let Some((_, last_row)) = wrapped_rows.last_mut() {
-        last_row.spans =
-            append_ellipsis_within_width(std::mem::take(&mut last_row.spans), opts.max_width);
-    }
-
-    let prefix_width: usize = prefix.iter().map(Span::width).sum();
-    let continuation_indent = " ".repeat(prefix_width);
-    let mut prev_line_idx: Option<usize> = None;
-    let mut active_link: Option<(String, u64)> = None;
-    for (line_idx, row) in wrapped_rows {
-        if prev_line_idx != Some(line_idx) {
-            active_link = None;
-            prev_line_idx = Some(line_idx);
-        }
-        push_wrapped_row(
-            out,
-            row,
-            (prefix, &continuation_indent, prefix_width),
-            opts.osc8_hyperlinks,
-            &mut active_link,
-        );
-    }
-}
-
-fn collect_capped_rows(
-    rendered: Vec<Vec<LinkedSpan>>,
-    max_lines: usize,
-    max_width: usize,
-) -> (Vec<(usize, WrappedLinkedRow)>, bool) {
-    let mut wrapped_rows = Vec::new();
-    for (line_idx, raw_spans) in rendered.into_iter().enumerate() {
-        for row in wrap_linked_spans_detailed(raw_spans, max_width) {
-            if wrapped_rows.len() == max_lines {
-                return (wrapped_rows, true);
-            }
-            wrapped_rows.push((line_idx, row));
-        }
-    }
-    (wrapped_rows, false)
-}
-
-fn push_wrapped_row(
+pub(super) fn push_wrapped_row(
     out: &mut RenderedLines,
     row: WrappedLinkedRow,
     prefix_info: (&[Span<'static>], &str, usize),
@@ -230,46 +208,6 @@ fn record_linked_span(
             url,
         });
     }
-}
-
-fn append_ellipsis_within_width(spans: Vec<LinkedSpan>, max_width: usize) -> Vec<LinkedSpan> {
-    if max_width == 0 {
-        return Vec::new();
-    }
-    let budget = max_width.saturating_sub(1);
-    let mut out = Vec::with_capacity(spans.len() + 1);
-    let mut used = 0_usize;
-    let mut last_style = Style::default();
-
-    for linked in spans {
-        last_style = linked.span.style;
-        let width = linked.span.width();
-        if used + width <= budget {
-            out.push(linked);
-            used += width;
-            continue;
-        }
-        let remaining = budget.saturating_sub(used);
-        if remaining > 0 {
-            let clipped = truncate_to_width(&format!("{} ", linked.span.content), remaining + 1);
-            out.push(LinkedSpan {
-                span: Span::styled(clipped, linked.span.style),
-                link_url: linked.link_url,
-            });
-        } else {
-            out.push(LinkedSpan {
-                span: Span::styled("…", linked.span.style),
-                link_url: None,
-            });
-        }
-        return out;
-    }
-
-    out.push(LinkedSpan {
-        span: Span::styled("…", last_style),
-        link_url: None,
-    });
-    out
 }
 
 /// Projects cached [`LineLink`] runs from the visible viewport slice into screen-space

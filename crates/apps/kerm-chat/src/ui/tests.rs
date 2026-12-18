@@ -884,6 +884,7 @@ fn text_media_preview_preserves_newlines_and_strips_ansi() -> Result<(), Box<dyn
         content: crate::state::MediaPreviewContent::Text {
             raw: "first_row_marker\nsecond_row_marker\x1b[31m".to_owned(),
             scroll: 0,
+            scroll_x: 0,
             is_markdown: false,
         },
         open_file: None,
@@ -1063,6 +1064,7 @@ fn text_media_preview_clamps_scroll_after_page_down() -> Result<(), Box<dyn std:
         content: crate::state::MediaPreviewContent::Text {
             raw: "line_alpha\nline_beta\nline_gamma".to_owned(),
             scroll: 0,
+            scroll_x: 0,
             is_markdown: false,
         },
         open_file: None,
@@ -2632,6 +2634,7 @@ fn monochrome_markdown_warning_alert_in_markdown_preview_uses_default_fg()
         content: crate::state::MediaPreviewContent::Text {
             raw: GFM_WARNING_ALERT_MD.to_owned(),
             scroll: 0,
+            scroll_x: 0,
             is_markdown: true,
         },
         open_file: None,

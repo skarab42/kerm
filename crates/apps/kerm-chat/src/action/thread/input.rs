@@ -12,8 +12,9 @@ use crate::{
         jump::jump_to_selected_permalink,
         media::{open_selected_media, preview_selected_media, save_selected_media},
         messages_input::{
-            begin_edit_selected_post, copy_selected_post_text,
+            HORIZONTAL_SCROLL_STEP, begin_edit_selected_post, copy_selected_post_text,
             open_delete_confirm_for_selected_post, open_reaction_picker_for_selected_post,
+            scroll_selected_post_horizontal,
         },
         search::{open_search_modal, toggle_bookmark_selected_post},
     },
@@ -95,6 +96,14 @@ fn handle_thread_post_action(state: &mut AppState, action: ChatMessagesAction) -
                 FocusPane::Messages
             };
             state.sync_composer_focus();
+            Vec::new()
+        }
+        ChatMessagesAction::ScrollLeft => {
+            scroll_selected_post_horizontal(state, true, -HORIZONTAL_SCROLL_STEP);
+            Vec::new()
+        }
+        ChatMessagesAction::ScrollRight => {
+            scroll_selected_post_horizontal(state, true, HORIZONTAL_SCROLL_STEP);
             Vec::new()
         }
         ChatMessagesAction::Edit => begin_edit_selected_post(state, true),

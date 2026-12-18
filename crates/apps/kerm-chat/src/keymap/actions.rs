@@ -181,6 +181,10 @@ pub(crate) enum ChatMessagesAction {
     MoveLeft,
     /// Move focus right (to open thread pane).
     MoveRight,
+    /// Horizontally scroll wide content (tables/code blocks) in the selected message to the left.
+    ScrollLeft,
+    /// Horizontally scroll wide content (tables/code blocks) in the selected message to the right.
+    ScrollRight,
     /// Scroll up by a full viewport page.
     PageUp,
     /// Scroll down by a full viewport page.
@@ -228,6 +232,8 @@ impl_chat_action_names!(
         (MoveDown, "move_down", "Select newer message"),
         (MoveLeft, "move_left", "Focus pane to the left"),
         (MoveRight, "move_right", "Focus open thread pane"),
+        (ScrollLeft, "scroll_left", "Scroll wide content left"),
+        (ScrollRight, "scroll_right", "Scroll wide content right"),
         (PageUp, "page_up", "Scroll up one page"),
         (PageDown, "page_down", "Scroll down one page"),
         (HalfPageUp, "half_page_up", "Scroll up half a page"),

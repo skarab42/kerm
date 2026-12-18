@@ -1,15 +1,21 @@
 //! Shared theme-aware Markdown rendering and bare HTTP(S) URL autolinking.
 
+mod classify;
+mod style;
 #[cfg(test)]
 mod tests;
 
 use kerm_app::{find_http_urls, is_http_url};
 use ratatui::{
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span, Text},
 };
-use tui_markdown::{AlertKind, Options, StyleSheet};
+use tui_markdown::{Options, StyleSheet};
 
+use self::{
+    classify::{classify_line_kind, should_unconstrain_tables},
+    style::KermMarkdownStyle,
+};
 use crate::Theme;
 
 /// A styled terminal span with optional clickable HTTP(S) hyperlink metadata.
@@ -21,173 +27,116 @@ pub struct LinkedSpan {
     pub link_url: Option<String>,
 }
 
-/// Full `tui-markdown` stylesheet mapped exclusively to [`Theme`] semantic tokens.
-///
-/// Never uses hardcoded ANSI colors or opaque dark/light backgrounds; in monochrome (`NO_COLOR`)
-/// mode it emits zero foreground or background colors and relies solely on terminal modifiers.
-#[derive(Clone, Copy, Debug)]
-struct KermMarkdownStyle {
-    theme: Theme,
+/// Configuration options for theme-aware Markdown rendering.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MarkdownOptions {
+    /// When `true`, `[label](url)` links drop the trailing ` (url)` text so OSC 8-capable
+    /// terminals display only the styled label while remaining clickable.
+    pub compact_links: bool,
+    /// Optional target column width for GFM tables (`tui_markdown::Options::table_width`).
+    pub table_width: Option<u16>,
 }
 
-impl KermMarkdownStyle {
-    const fn fg(&self, color: Color) -> Style {
-        if self.theme.monochrome {
-            Style::new()
-        } else {
-            Style::new().fg(color)
-        }
-    }
+/// Structural classification of a rendered Markdown line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MarkdownLineKind {
+    /// Regular wrappable content (paragraphs, headings, lists, blockquotes, alerts).
+    Prose,
+    /// A rendered GFM table row (border or cell row).
+    Table,
+    /// A line inside a fenced or indented code block.
+    CodeBlock,
+}
 
-    const fn fg_or_mod(&self, color: Color, mono_mod: Modifier) -> Style {
-        if self.theme.monochrome {
-            Style::new().add_modifier(mono_mod)
-        } else {
-            Style::new().fg(color)
-        }
+impl MarkdownLineKind {
+    /// Returns `true` when this line belongs to a wide non-wrapping block (`Table` or `CodeBlock`).
+    #[must_use]
+    pub const fn is_non_wrapping(self) -> bool {
+        matches!(self, Self::Table | Self::CodeBlock)
     }
 }
 
-impl StyleSheet for KermMarkdownStyle {
-    fn heading(&self, level: u8) -> Style {
-        match level {
-            1 => self
-                .fg(self.theme.accent)
-                .add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
-            2 => self.fg(self.theme.accent).add_modifier(Modifier::BOLD),
-            3 => self
-                .fg(self.theme.accent_secondary)
-                .add_modifier(Modifier::BOLD),
-            _ => self
-                .fg(self.theme.accent_secondary)
-                .add_modifier(Modifier::ITALIC),
-        }
-    }
-
-    fn code(&self) -> Style {
-        self.fg_or_mod(self.theme.accent_secondary, Modifier::DIM)
-    }
-
-    fn link(&self) -> Style {
-        self.fg(self.theme.accent_secondary)
-            .add_modifier(Modifier::UNDERLINED)
-    }
-
-    fn blockquote(&self) -> Style {
-        self.fg_or_mod(self.theme.text_muted, Modifier::DIM)
-            .add_modifier(Modifier::ITALIC)
-    }
-
-    fn heading_meta(&self) -> Style {
-        self.fg(self.theme.text_muted).add_modifier(Modifier::DIM)
-    }
-
-    fn metadata_block(&self) -> Style {
-        self.fg_or_mod(self.theme.text_muted, Modifier::DIM)
-    }
-
-    fn html(&self) -> Style {
-        self.fg(self.theme.text_muted).add_modifier(Modifier::DIM)
-    }
-
-    fn math_inline(&self) -> Style {
-        Style::default()
-    }
-
-    fn math_display(&self) -> Style {
-        Style::default()
-    }
-
-    fn footnote_ref(&self) -> Style {
-        self.fg(self.theme.text_muted)
-            .add_modifier(Modifier::DIM | Modifier::ITALIC)
-    }
-
-    fn footnote_def(&self) -> Style {
-        self.fg(self.theme.text_muted).add_modifier(Modifier::DIM)
-    }
-
-    fn definition_term(&self) -> Style {
-        Style::default().add_modifier(Modifier::BOLD)
-    }
-
-    fn definition_description(&self) -> Style {
-        Style::default()
-    }
-
-    fn alert(&self, kind: AlertKind) -> Style {
-        if self.theme.monochrome {
-            return Style::default();
-        }
-        let color = match kind {
-            AlertKind::Note => self.theme.accent_secondary,
-            AlertKind::Tip => self.theme.status_online,
-            AlertKind::Important => self.theme.accent,
-            AlertKind::Warning => self.theme.status_away,
-            AlertKind::Caution => self.theme.error,
-        };
-        Style::default().fg(color)
-    }
-
-    fn table_header(&self) -> Style {
-        self.fg(self.theme.accent).add_modifier(Modifier::BOLD)
-    }
-
-    fn table_cell(&self) -> Style {
-        Style::default()
-    }
-
-    fn table_border(&self) -> Style {
-        self.fg_or_mod(self.theme.divider, Modifier::DIM)
-    }
-
-    fn list_marker(&self) -> Style {
-        self.fg_or_mod(self.theme.accent_secondary, Modifier::BOLD)
-    }
-
-    fn image_alt(&self) -> Style {
-        self.fg(self.theme.text_muted)
-            .add_modifier(Modifier::DIM | Modifier::ITALIC)
-    }
+/// A rendered Markdown line carrying its [`LinkedSpan`]s and structural [`MarkdownLineKind`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MarkdownLine {
+    /// Styled spans with optional HTTP(S) hyperlink metadata.
+    pub spans: Vec<LinkedSpan>,
+    /// Structural line classification for wrap vs horizontal-scroll layout decisions.
+    pub kind: MarkdownLineKind,
 }
 
 /// Renders Markdown using the active [`Theme`] stylesheet and autolinks bare `http(s)://` URLs
 /// outside code blocks, inline code spans, and existing Markdown links.
 #[must_use]
 pub fn render_markdown(input: &str, theme: &Theme) -> Text<'static> {
-    let lines = render_markdown_with_links(input, theme, false)
+    render_markdown_with_options(input, theme, MarkdownOptions::default())
+}
+
+/// Renders Markdown to Ratatui [`Text`] using [`MarkdownOptions`] (e.g. `table_width` for modals).
+#[must_use]
+pub fn render_markdown_with_options(
+    input: &str,
+    theme: &Theme,
+    options: MarkdownOptions,
+) -> Text<'static> {
+    let lines = render_markdown_with_links(input, theme, options)
         .into_iter()
-        .map(|row| Line::from(row.into_iter().map(|ls| ls.span).collect::<Vec<_>>()))
+        .map(|row| Line::from(row.spans.into_iter().map(|ls| ls.span).collect::<Vec<_>>()))
         .collect::<Vec<_>>();
     Text::from(lines)
 }
 
-/// Renders Markdown into structured [`LinkedSpan`] rows preserving clickable HTTP(S) URLs.
-///
-/// When `compact_links` is `true`, `[label](url)` links drop the trailing ` (url)` text so
-/// OSC 8-capable terminals display only the styled label while remaining clickable.
+/// Renders Markdown into structured [`MarkdownLine`] rows preserving clickable HTTP(S) URLs
+/// and distinguishing wrappable prose from GFM tables and fenced code blocks.
 #[must_use]
 pub fn render_markdown_with_links(
     input: &str,
     theme: &Theme,
-    compact_links: bool,
-) -> Vec<Vec<LinkedSpan>> {
+    options: MarkdownOptions,
+) -> Vec<MarkdownLine> {
     let styles = KermMarkdownStyle { theme: *theme };
-    let parsed = tui_markdown::from_str_with_options(input, &Options::new(styles));
-    let code_style = styles.code();
-    let link_style = styles.link();
+    let table_border_style = styles.table_border();
+    let parsed = options.table_width.map_or_else(
+        || tui_markdown::from_str_with_options(input, &Options::new(styles)),
+        |width| {
+            let constrained = tui_markdown::from_str_with_options(
+                input,
+                &Options::new(styles).table_width(width),
+            );
+            let budget = usize::from(width);
+            if should_unconstrain_tables(&constrained.lines, table_border_style, budget) {
+                tui_markdown::from_str_with_options(input, &Options::new(styles))
+            } else {
+                constrained
+            }
+        },
+    );
+    let ctx = LineStyleContext {
+        code_style: styles.code(),
+        link_style: styles.link(),
+        table_border_style,
+        compact_links: options.compact_links,
+    };
 
     parsed
         .lines
         .into_iter()
-        .map(|line| process_line(line, code_style, link_style, compact_links))
+        .map(|line| process_line(line, ctx))
         .collect()
 }
 
-struct RawSpan {
-    text: String,
-    style: Style,
-    is_code: bool,
+#[derive(Clone, Copy)]
+struct LineStyleContext {
+    code_style: Style,
+    link_style: Style,
+    table_border_style: Style,
+    compact_links: bool,
+}
+
+pub(super) struct RawSpan {
+    pub(super) text: String,
+    pub(super) style: Style,
+    pub(super) is_code: bool,
 }
 
 fn has_link_style(style: Style, link_style: Style) -> bool {
@@ -213,22 +162,19 @@ fn linked_span(text: String, style: Style, link_url: Option<String>) -> LinkedSp
     }
 }
 
-fn process_line(
-    line: Line<'_>,
-    code_style: Style,
-    link_style: Style,
-    compact_links: bool,
-) -> Vec<LinkedSpan> {
-    let line_is_code_block = line.style == code_style;
+fn process_line(line: Line<'_>, ctx: LineStyleContext) -> MarkdownLine {
+    let line_is_code_block = line.style == ctx.code_style;
     let raw: Vec<RawSpan> = line
         .spans
         .into_iter()
         .map(|span| RawSpan {
-            is_code: line_is_code_block || span.style == code_style,
+            is_code: line_is_code_block || span.style == ctx.code_style,
             style: line.style.patch(span.style),
             text: span.content.into_owned(),
         })
         .collect();
+    let kind = classify_line_kind(line_is_code_block, &raw, ctx.table_border_style);
+    let compact = ctx.compact_links && kind != MarkdownLineKind::Table;
 
     let mut out = Vec::with_capacity(raw.len());
     let mut idx = 0_usize;
@@ -236,13 +182,13 @@ fn process_line(
         if raw[idx].is_code {
             out.push(linked_span(raw[idx].text.clone(), raw[idx].style, None));
             idx += 1;
-        } else if has_link_style(raw[idx].style, link_style) {
-            idx = emit_link_run(&raw, idx, link_style, compact_links, &mut out);
+        } else if has_link_style(raw[idx].style, ctx.link_style) {
+            idx = emit_link_run(&raw, idx, ctx.link_style, compact, &mut out);
         } else {
-            idx = emit_plain_run(&raw, idx, link_style, &mut out);
+            idx = emit_plain_run(&raw, idx, ctx.link_style, &mut out);
         }
     }
-    out
+    MarkdownLine { spans: out, kind }
 }
 
 fn emit_link_run(

@@ -10,8 +10,11 @@ use ratatui::{
 use rust_i18n::t;
 
 use super::{
-    linked_markdown::RenderedLines, message_item::Gutter, permalink_card::append_permalink_embeds,
-    sidebar::truncate_to_width, webhook_attachments::append_webhook_attachments,
+    linked_markdown::RenderedLines,
+    message_item::{BodyLayout, Gutter},
+    permalink_card::append_permalink_embeds,
+    sidebar::truncate_to_width,
+    webhook_attachments::append_webhook_attachments,
 };
 use crate::{format::sanitize_terminal_text, state::AppState};
 
@@ -20,13 +23,13 @@ pub(super) fn append_attachments(
     lines: &mut RenderedLines,
     post: &Post,
     gutter: Gutter,
-    body_width: usize,
+    layout: BodyLayout,
     state: &AppState,
 ) {
     let webhook_attachments = post.message_attachments();
-    append_webhook_attachments(lines, &webhook_attachments, gutter, body_width, state);
+    append_webhook_attachments(lines, &webhook_attachments, gutter, layout, state);
     let permalinks = post.permalink_embeds();
-    append_permalink_embeds(lines, &permalinks, gutter, body_width, state);
+    append_permalink_embeds(lines, &permalinks, gutter, layout.width, state);
     let Some(metadata) = &post.metadata else {
         return;
     };
@@ -36,7 +39,7 @@ pub(super) fn append_attachments(
             .filter(|&s| s > 0)
             .map(|s| format!(" · {}", crate::i18n::format_byte_size(s)));
         let suffix_w = size_suffix.as_deref().map_or(0, |s| Span::raw(s).width());
-        let label_max = body_width.saturating_sub(suffix_w).max(8);
+        let label_max = layout.width.saturating_sub(suffix_w).max(8);
         let label = truncate_to_width(&format_file_placeholder(file), label_max);
         let mut spans = vec![
             Span::styled(gutter.glyph, Style::default().fg(gutter.color)),
@@ -50,7 +53,7 @@ pub(super) fn append_attachments(
         }
         lines.push(Line::from(spans));
     }
-    append_embeds(lines, &metadata.embeds, gutter, body_width, state);
+    append_embeds(lines, &metadata.embeds, gutter, layout.width, state);
 }
 
 fn append_embeds(
@@ -164,7 +167,10 @@ mod tests {
     use super::{append_attachments, format_file_placeholder};
     use crate::{
         state::AppState,
-        ui::{linked_markdown::RenderedLines, message_item::Gutter},
+        ui::{
+            linked_markdown::RenderedLines,
+            message_item::{BodyLayout, Gutter},
+        },
     };
 
     fn sample_file(name: &str, mime_type: Option<&str>) -> FileInfo {
@@ -228,7 +234,12 @@ mod tests {
             color: Color::White,
         };
         let mut rendered_lines = RenderedLines::default();
-        append_attachments(&mut rendered_lines, &post, gutter, 80, &state);
+        let layout = BodyLayout {
+            width: 80,
+            scroll_x: 0,
+            active_scrollbar: false,
+        };
+        append_attachments(&mut rendered_lines, &post, gutter, layout, &state);
 
         let rendered: String = rendered_lines
             .lines

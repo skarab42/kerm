@@ -153,6 +153,8 @@ fn append_capped_markdown(
             max_width: card_width,
             theme: &state.theme,
             osc8_hyperlinks: state.osc8_hyperlinks,
+            scroll_x: 0,
+            active_scrollbar: false,
         },
     );
 }

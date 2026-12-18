@@ -213,6 +213,7 @@ pub(crate) enum MediaPreviewContent {
     Text {
         raw: String,
         scroll: u16,
+        scroll_x: u16,
         is_markdown: bool,
     },
     Error(String),

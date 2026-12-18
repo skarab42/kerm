@@ -1,7 +1,7 @@
 //! Shared cached stream rendering, viewport windowing, and line-builder helpers
 //! used by both the main channel message stream and the thread reply panel.
 
-use std::cell::RefCell;
+use std::{cell::RefCell, collections::HashMap};
 
 use kerm_chat_api::models::post::Post;
 use kerm_tui::{HyperlinkRegion, Theme};
@@ -12,12 +12,13 @@ use ratatui::{
     text::{Line, Span},
     widgets::{Clear, Paragraph, Wrap},
 };
+use uuid::Uuid;
 
 use super::{
     linked_markdown::{RenderedLines, collect_visible_hyperlinks},
     message_item::{PostRenderOptions, append_post_lines},
 };
-use crate::state::{AppState, LineLink, MessageStreamState, PostSpan};
+use crate::state::{AppState, InlineScrollbarHit, LineLink, MessageStreamState, PostSpan};
 
 /// Viewport parameters for [`render_cached_stream`].
 #[derive(Clone, Copy)]
@@ -34,6 +35,8 @@ pub(super) struct BuiltStream {
     pub(super) line_links: Vec<Vec<LineLink>>,
     pub(super) heights: Vec<u16>,
     pub(super) spans: Vec<PostSpan>,
+    pub(super) post_max_scroll_x: HashMap<Uuid, u16>,
+    pub(super) scrollbar_hits: Vec<InlineScrollbarHit>,
 }
 
 /// Visible logical-line slice covering a wrapped-row window.
@@ -50,22 +53,26 @@ pub(super) struct StreamBuilder {
     pub(super) line_links: Vec<Vec<LineLink>>,
     pub(super) heights: Vec<u16>,
     pub(super) spans: Vec<PostSpan>,
+    pub(super) post_max_scroll_x: HashMap<Uuid, u16>,
+    pub(super) scrollbar_hits: Vec<InlineScrollbarHit>,
     pub(super) visual_y: u16,
     pub(super) width: u16,
     next_link_id: u64,
 }
 
 impl StreamBuilder {
-    pub(super) const fn new(width: u16) -> Self {
+    pub(super) fn new(width: u16) -> Self {
         Self::with_link_id_base(width, 0)
     }
 
-    pub(super) const fn with_link_id_base(width: u16, link_id_base: u64) -> Self {
+    pub(super) fn with_link_id_base(width: u16, link_id_base: u64) -> Self {
         Self {
             lines: Vec::new(),
             line_links: Vec::new(),
             heights: Vec::new(),
             spans: Vec::new(),
+            post_max_scroll_x: HashMap::new(),
+            scrollbar_hits: Vec::new(),
             visual_y: 0,
             width,
             next_link_id: link_id_base,
@@ -99,10 +106,28 @@ impl StreamBuilder {
         let mut rendered = RenderedLines::with_next_link_id(self.next_link_id);
         append_post_lines(&mut rendered, post, opts, state);
         self.next_link_id = rendered.next_link_id();
+
+        let mut line_visual_rows = Vec::with_capacity(rendered.lines.len());
         for (line, links) in rendered.lines.into_iter().zip(rendered.links) {
+            line_visual_rows.push(self.visual_y);
             self.push_with_links(line, links);
         }
         if !post.is_system() {
+            if rendered.max_scroll_x > 0 {
+                self.post_max_scroll_x
+                    .insert(post.id, rendered.max_scroll_x);
+            }
+            for bar in rendered.scrollbars {
+                if let Some(&visual_line) = line_visual_rows.get(bar.line_idx) {
+                    self.scrollbar_hits.push(InlineScrollbarHit {
+                        post_id: post.id,
+                        visual_line,
+                        start_col: bar.start_col,
+                        width: bar.width,
+                        max_scroll_x: bar.max_scroll_x,
+                    });
+                }
+            }
             self.spans.push(PostSpan {
                 post_id: post.id,
                 start_line,
@@ -117,6 +142,8 @@ impl StreamBuilder {
             line_links: self.line_links,
             heights: self.heights,
             spans: self.spans,
+            post_max_scroll_x: self.post_max_scroll_x,
+            scrollbar_hits: self.scrollbar_hits,
         }
     }
 }
@@ -193,6 +220,8 @@ fn refresh_stream_cache(
         cache.total_lines = total_lines;
         cache.line_offsets = line_offsets;
         cache.post_spans = rendered.spans;
+        cache.post_max_scroll_x = rendered.post_max_scroll_x;
+        cache.scrollbar_hits = rendered.scrollbar_hits;
         cache.revision = stream.posts_revision;
         cache.width = width;
         cache.selected_post_id = stream.selected_post_id;

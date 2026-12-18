@@ -357,7 +357,7 @@ fn whats_new_modal_renders_scrolls_and_closes_with_custom_keymap()
 #[test]
 fn render_markdown_body_strips_colors_in_monochrome_and_sanitizes_control_chars() {
     let mono = Theme::monochrome();
-    let text = render_markdown_body("# Title\n\n**Bold** \x1b[31mred\x1b[0m `code`", &mono);
+    let text = render_markdown_body("# Title\n\n**Bold** \x1b[31mred\x1b[0m `code`", &mono, None);
     let flattened: String = text
         .lines
         .iter()
