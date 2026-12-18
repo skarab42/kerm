@@ -65,10 +65,10 @@ pub(crate) use self::{
     threads_view::{MainView, THREADS_PAGE_SIZE, ThreadsFilter, ThreadsViewState},
     types::{
         Banner, BannerKind, ChannelEntry, CompletionVisibility, EditingPost, FocusPane,
-        LayoutRegions, LineLink, LoadStatus, LoadedPostPage, MAX_CHANNEL_POSTS_BUFFER,
-        MessageRenderCache, MouseCapture, MutedVisibility, POSTS_PAGE_SIZE, PaginationState,
-        PostSpan, RealtimeSyncState, SidebarHeader, SidebarMuteTarget, SidebarRow,
-        SidebarSectionTitle, channel_kind_glyph,
+        InlineScrollbarHit, LayoutRegions, LineLink, LoadStatus, LoadedPostPage,
+        MAX_CHANNEL_POSTS_BUFFER, MessageRenderCache, MouseCapture, MutedVisibility,
+        POSTS_PAGE_SIZE, PaginationState, PostSpan, RealtimeSyncState, SidebarHeader,
+        SidebarMuteTarget, SidebarRow, SidebarSectionTitle, channel_kind_glyph,
     },
     typing::TypingIndicator,
 };

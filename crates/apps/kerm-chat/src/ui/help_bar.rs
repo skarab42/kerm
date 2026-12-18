@@ -1,10 +1,13 @@
 //! Responsive key-hint help bar and modal footer builder driven by the active [`ChatKeymap`].
 
+mod message_hints;
+
 pub(crate) use kerm_tui::build_help_bar_line;
 use kerm_tui::{CommonGlobalAction, build_responsive_help_bar, modal_footer_esc_rect};
 use ratatui::{Frame, layout::Rect, widgets::Paragraph};
 use rust_i18n::t;
 
+use self::message_hints::{selected_message_help_entries, selected_post_for_help};
 use crate::{
     keymap::{
         ChatComposerAction, ChatGlobalAction, ChatKeymap, ChatMessagesAction, ChatSidebarAction,
@@ -40,26 +43,26 @@ fn global_drop_priority(km: &ChatKeymap) -> Vec<String> {
 fn help_bar_entries(state: &AppState) -> Vec<(String, String)> {
     let km = &state.keymap;
     let mut items = pane_help_entries(state);
-    push_key(
-        &mut items,
-        km.global.primary_key(ChatGlobalAction::QuickSwitcher),
-        "help.quick_switcher",
-    );
-    push_key(
-        &mut items,
-        km.global.primary_key(ChatGlobalAction::Search),
-        "help.search",
-    );
-    push_key(
-        &mut items,
-        km.common.global.primary_key(CommonGlobalAction::FocusNext),
-        "help.focus",
-    );
-    push_key(
-        &mut items,
-        km.common.global.primary_key(CommonGlobalAction::Quit),
-        "help.quit",
-    );
+    for (key, label) in [
+        (
+            km.global.primary_key(ChatGlobalAction::QuickSwitcher),
+            "help.quick_switcher",
+        ),
+        (
+            km.global.primary_key(ChatGlobalAction::Search),
+            "help.search",
+        ),
+        (
+            km.common.global.primary_key(CommonGlobalAction::FocusNext),
+            "help.focus",
+        ),
+        (
+            km.common.global.primary_key(CommonGlobalAction::Quit),
+            "help.quit",
+        ),
+    ] {
+        push_key(&mut items, key, label);
+    }
     // Always keep `/?` last and pinned as the discovery escape hatch on narrow terminals.
     items.push(("/?".to_owned(), t!("help.help_cmd").into_owned()));
     items
@@ -85,11 +88,12 @@ fn pane_help_entries(state: &AppState) -> Vec<(String, String)> {
 }
 
 fn composer_help_entries(km: &ChatKeymap, in_thread: bool) -> Vec<(String, String)> {
+    let send_label = if in_thread { "help.reply" } else { "help.send" };
     let mut items = Vec::new();
     push_key(
         &mut items,
         km.composer.primary_key(ChatComposerAction::Send),
-        if in_thread { "help.reply" } else { "help.send" },
+        send_label,
     );
     push_key(
         &mut items,
@@ -154,12 +158,22 @@ fn push_messages_scroll_key(items: &mut Vec<(String, String)>, km: &ChatKeymap) 
     );
 }
 
+fn push_msg(
+    items: &mut Vec<(String, String)>,
+    km: &ChatKeymap,
+    action: ChatMessagesAction,
+    i18n_key: &str,
+) {
+    push_key(items, km.messages.primary_key(action), i18n_key);
+}
+
 fn messages_idle_help_entries(km: &ChatKeymap) -> Vec<(String, String)> {
     let mut items = Vec::new();
     push_messages_scroll_key(&mut items, km);
-    push_key(
+    push_msg(
         &mut items,
-        km.messages.primary_key(ChatMessagesAction::FocusComposer),
+        km,
+        ChatMessagesAction::FocusComposer,
         "help.write",
     );
     push_key(
@@ -195,50 +209,12 @@ fn threads_list_help_entries() -> Vec<(String, String)> {
 fn thread_idle_help_entries(km: &ChatKeymap) -> Vec<(String, String)> {
     let mut items = Vec::new();
     push_messages_scroll_key(&mut items, km);
-    push_key(
-        &mut items,
-        km.messages.primary_key(ChatMessagesAction::Confirm),
-        "help.reply",
-    );
+    push_msg(&mut items, km, ChatMessagesAction::Confirm, "help.reply");
     push_key(
         &mut items,
         km.common.global.primary_key(CommonGlobalAction::Dismiss),
         "help.close",
     );
-    items
-}
-
-fn selected_message_help_entries(
-    state: &AppState,
-    post: Option<&kerm_chat_api::models::post::Post>,
-    in_thread: bool,
-) -> Vec<(String, String)> {
-    let km = &state.keymap;
-    let mut items = Vec::new();
-    if !in_thread {
-        push_key(
-            &mut items,
-            km.messages.primary_key(ChatMessagesAction::OpenThread),
-            "help.thread",
-        );
-    }
-    for (action, label) in [
-        (ChatMessagesAction::Edit, "help.edit"),
-        (ChatMessagesAction::Delete, "help.delete"),
-        (ChatMessagesAction::React, "help.react"),
-        (ChatMessagesAction::Copy, "help.copy"),
-        (ChatMessagesAction::Bookmark, "help.bookmark"),
-    ] {
-        push_key(&mut items, km.messages.primary_key(action), label);
-    }
-    append_media_help_keys(&mut items, state, post);
-    if in_thread {
-        push_key(
-            &mut items,
-            km.common.global.primary_key(CommonGlobalAction::Dismiss),
-            "help.close",
-        );
-    }
     items
 }
 
@@ -249,55 +225,6 @@ fn selected_sidebar_mute_state(state: &AppState) -> Option<bool> {
             SidebarMuteTarget::Channel { muted, .. }
             | SidebarMuteTarget::Category { muted, .. } => muted,
         })
-}
-
-fn selected_post_for_help(state: &AppState) -> Option<&kerm_chat_api::models::post::Post> {
-    let in_thread = match state.focus {
-        FocusPane::Messages => false,
-        FocusPane::ThreadMessages => true,
-        _ => return None,
-    };
-    state.selected_post(in_thread)
-}
-
-fn append_media_help_keys(
-    items: &mut Vec<(String, String)>,
-    state: &AppState,
-    post: Option<&kerm_chat_api::models::post::Post>,
-) {
-    let Some(post) = post else {
-        return;
-    };
-    let km = &state.keymap;
-    let subdomain = state.active_server().map_or("", |s| s.name.as_str());
-    if !kerm_chat_core::attachments::extract_permalink_targets(post, subdomain).is_empty() {
-        push_key(
-            items,
-            km.messages.primary_key(ChatMessagesAction::JumpPermalink),
-            "help.goto",
-        );
-    }
-    if kerm_chat_core::attachments::post_has_previewable(post) {
-        push_key(
-            items,
-            km.messages.primary_key(ChatMessagesAction::PreviewMedia),
-            "help.preview",
-        );
-    }
-    if kerm_chat_core::attachments::post_has_openable(post) {
-        push_key(
-            items,
-            km.messages.primary_key(ChatMessagesAction::OpenMedia),
-            "help.open",
-        );
-    }
-    if kerm_chat_core::attachments::first_post_file(post).is_some() {
-        push_key(
-            items,
-            km.messages.primary_key(ChatMessagesAction::SaveMedia),
-            "help.save",
-        );
-    }
 }
 
 fn push_key(items: &mut Vec<(String, String)>, key: Option<String>, i18n_key: &str) {

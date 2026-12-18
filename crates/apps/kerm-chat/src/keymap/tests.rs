@@ -867,3 +867,55 @@ focus_composer = "c"
         DispatchOutcome::Matched(ChatMessagesAction::FocusComposer)
     );
 }
+
+#[test]
+fn presets_bind_scroll_left_and_scroll_right_without_conflicting_with_pane_focus() {
+    let shift = |code| KeyEvent::new(code, KeyModifiers::SHIFT);
+    let mut default_km = ChatKeymap::from_preset(KeymapPreset::Default);
+    for (ev, expected) in [
+        (shift(KeyCode::Left), ChatMessagesAction::ScrollLeft),
+        (shift(KeyCode::Right), ChatMessagesAction::ScrollRight),
+        (key(KeyCode::Char('H')), ChatMessagesAction::ScrollLeft),
+        (key(KeyCode::Char('L')), ChatMessagesAction::ScrollRight),
+        (key(KeyCode::Left), ChatMessagesAction::MoveLeft),
+    ] {
+        assert_eq!(
+            default_km.messages.dispatch(ev),
+            DispatchOutcome::Matched(expected)
+        );
+    }
+
+    let mut vim_km = ChatKeymap::from_preset(KeymapPreset::Vim);
+    assert_eq!(
+        vim_km
+            .messages
+            .primary_key(ChatMessagesAction::ScrollLeft)
+            .as_deref(),
+        Some("H")
+    );
+    assert_eq!(
+        vim_km
+            .messages
+            .primary_key(ChatMessagesAction::ScrollRight)
+            .as_deref(),
+        Some("L")
+    );
+    assert_eq!(
+        vim_km.messages.dispatch(shift(KeyCode::Left)),
+        DispatchOutcome::Matched(ChatMessagesAction::ScrollLeft)
+    );
+
+    let mut vscode_km = ChatKeymap::from_preset(KeymapPreset::Vscode);
+    assert_eq!(
+        vscode_km.messages.dispatch(shift(KeyCode::Left)),
+        DispatchOutcome::Matched(ChatMessagesAction::ScrollLeft)
+    );
+    assert_eq!(
+        vscode_km.messages.dispatch(shift(KeyCode::Right)),
+        DispatchOutcome::Matched(ChatMessagesAction::ScrollRight)
+    );
+    assert_eq!(
+        vscode_km.messages.dispatch(key(KeyCode::Char('H'))),
+        DispatchOutcome::Unmatched
+    );
+}

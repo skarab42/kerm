@@ -1,20 +1,20 @@
 //! Message media actions: preview (`v`), open attachment/link (`o`), and save (`s`).
 
-use crossterm::event::KeyEvent;
+mod preview;
+
 use kerm_chat_core::attachments::{
     OpenableItem, PreviewItem, extract_openable_items, extract_preview_items, is_image_file,
     post_files,
 };
-use kerm_tui::{CommonNavAction, DispatchOutcome};
 use rust_i18n::t;
 
+pub(super) use self::preview::{
+    handle_media_preview_key, scroll_media_preview, scroll_media_preview_x,
+};
 use super::{Effect, MediaEffect, params::DownloadAttachmentParams};
-use crate::{
-    keymap::ChatMessagesAction,
-    state::{
-        AppState, MediaPreviewContent, MediaPreviewState, Overlay, PostItemAction,
-        PostItemsPickerState, PostPickerItem, PreviewSource,
-    },
+use crate::state::{
+    AppState, MediaPreviewContent, MediaPreviewState, Overlay, PostItemAction,
+    PostItemsPickerState, PostPickerItem, PreviewSource,
 };
 
 /// Opens the centered in-TUI media preview modal (`v`) for the selected post's previewable
@@ -98,107 +98,6 @@ fn build_preview_item_spec(item: &PreviewItem) -> PreviewItemSpec {
                     url: image_url.clone(),
                 },
             }
-        }
-    }
-}
-
-/// Handles keyboard input inside the centered media preview modal (`v`).
-pub(super) fn handle_media_preview_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    match state.keymap.common.nav.dispatch(key) {
-        DispatchOutcome::Matched(CommonNavAction::Cancel) => {
-            state.dismiss_overlay();
-            return Vec::new();
-        }
-        DispatchOutcome::Matched(nav) => return apply_media_preview_nav(state, nav),
-        DispatchOutcome::Pending(_) => return Vec::new(),
-        DispatchOutcome::Unmatched => {}
-    }
-    match state.keymap.messages.dispatch(key) {
-        DispatchOutcome::Matched(ChatMessagesAction::PreviewMedia) => {
-            state.dismiss_overlay();
-            Vec::new()
-        }
-        DispatchOutcome::Matched(ChatMessagesAction::OpenMedia) => {
-            trigger_preview_open(state, true)
-        }
-        DispatchOutcome::Matched(ChatMessagesAction::SaveMedia) => {
-            trigger_preview_open(state, false)
-        }
-        _ => Vec::new(),
-    }
-}
-
-fn apply_media_preview_nav(state: &mut AppState, nav: CommonNavAction) -> Vec<Effect> {
-    match nav {
-        CommonNavAction::MoveLeft => return step_media_preview_gallery(state, -1),
-        CommonNavAction::MoveRight => return step_media_preview_gallery(state, 1),
-        CommonNavAction::MoveUp => scroll_media_preview(state, -1),
-        CommonNavAction::MoveDown => scroll_media_preview(state, 1),
-        CommonNavAction::PageUp => scroll_media_preview(state, -10),
-        CommonNavAction::PageDown => scroll_media_preview(state, 10),
-        CommonNavAction::HalfPageUp => scroll_media_preview(state, -5),
-        CommonNavAction::HalfPageDown => scroll_media_preview(state, 5),
-        CommonNavAction::JumpTop => set_media_preview_scroll(state, 0),
-        CommonNavAction::JumpBottom => set_media_preview_scroll(state, u16::MAX),
-        _ => {}
-    }
-    Vec::new()
-}
-
-fn step_media_preview_gallery(state: &mut AppState, delta: isize) -> Vec<Effect> {
-    let Overlay::MediaPreview(preview) = &state.overlay else {
-        return Vec::new();
-    };
-    if preview.gallery.len() <= 1 {
-        return Vec::new();
-    }
-    let Some(next_idx) = kerm_tui::wrap_index(preview.gallery_index, delta, preview.gallery.len())
-    else {
-        return Vec::new();
-    };
-    let Some(item) = preview.gallery.get(next_idx) else {
-        return Vec::new();
-    };
-    let spec = build_preview_item_spec(item);
-    let subdomain = preview.subdomain.clone();
-    let request_id = state.next_preview_request_id();
-    if let Overlay::MediaPreview(preview) = &mut state.overlay {
-        preview.gallery_index = next_idx;
-        preview.request_id = request_id;
-        preview.title = spec.title;
-        preview.subtitle = spec.subtitle;
-        preview.content = MediaPreviewContent::Loading;
-        preview.open_file = spec.open_file;
-        preview.open_url = spec.open_url;
-    }
-    vec![Effect::Media(MediaEffect::LoadPreview {
-        generation: state.workspace_generation,
-        request_id,
-        subdomain,
-        source: spec.source,
-    })]
-}
-
-fn set_media_preview_scroll(state: &mut AppState, target: u16) {
-    let max_scroll = state.layout.get().overlay_max_scroll;
-    if let Overlay::MediaPreview(preview) = &mut state.overlay
-        && let MediaPreviewContent::Text { scroll, .. } = &mut preview.content
-    {
-        *scroll = target.min(max_scroll);
-    }
-}
-
-pub(super) fn scroll_media_preview(state: &mut AppState, delta: i16) {
-    let max_scroll = state.layout.get().overlay_max_scroll;
-    if let Overlay::MediaPreview(preview) = &mut state.overlay
-        && let MediaPreviewContent::Text { scroll, .. } = &mut preview.content
-    {
-        if delta < 0 {
-            *scroll = (*scroll)
-                .min(max_scroll)
-                .saturating_sub(delta.unsigned_abs());
-        } else {
-            *scroll = scroll.saturating_add(delta.unsigned_abs()).min(max_scroll);
         }
     }
 }

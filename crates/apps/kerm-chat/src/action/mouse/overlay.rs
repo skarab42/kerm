@@ -1,6 +1,6 @@
 //! Mouse click and wheel handlers for modal overlays (pickers, search, help, update modals).
 
-use crossterm::event::{MouseButton, MouseEventKind};
+use crossterm::event::{KeyModifiers, MouseButton, MouseEventKind};
 use kerm_chat_api::models::user::PresenceState;
 use kerm_tui::hit_list_row;
 use ratatui::layout::{Position, Rect};
@@ -9,7 +9,8 @@ use crate::{
     action::{
         Effect,
         dm::{confirm_dm_picker, move_dm_picker_selection},
-        media::scroll_media_preview,
+        media::{scroll_media_preview, scroll_media_preview_x},
+        messages_input::HORIZONTAL_SCROLL_STEP,
         notify::{activate_notify_settings_item, move_notify_settings},
         overlays::{
             confirm_delete_post, confirm_preset_picker, confirm_status_picker,
@@ -26,9 +27,11 @@ use crate::{
 pub(super) fn handle_overlay_mouse(
     state: &mut AppState,
     kind: MouseEventKind,
+    modifiers: KeyModifiers,
     pos: Position,
 ) -> Vec<Effect> {
     let regions = state.layout.get();
+    let shift = modifiers.contains(KeyModifiers::SHIFT);
     match kind {
         MouseEventKind::Down(MouseButton::Left) => {
             if !regions.overlay_modal.contains(pos) || regions.modal_cancel_btn.contains(pos) {
@@ -39,6 +42,22 @@ pub(super) fn handle_overlay_mouse(
                 return confirm_delete_post(state);
             }
             handle_overlay_list_click(state, pos)
+        }
+        MouseEventKind::ScrollLeft => {
+            scroll_media_preview_x(state, -HORIZONTAL_SCROLL_STEP);
+            Vec::new()
+        }
+        MouseEventKind::ScrollRight => {
+            scroll_media_preview_x(state, HORIZONTAL_SCROLL_STEP);
+            Vec::new()
+        }
+        MouseEventKind::ScrollUp if shift => {
+            scroll_media_preview_x(state, -HORIZONTAL_SCROLL_STEP);
+            Vec::new()
+        }
+        MouseEventKind::ScrollDown if shift => {
+            scroll_media_preview_x(state, HORIZONTAL_SCROLL_STEP);
+            Vec::new()
         }
         MouseEventKind::ScrollUp => {
             scroll_overlay(state, -1);

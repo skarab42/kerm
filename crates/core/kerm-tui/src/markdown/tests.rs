@@ -1,6 +1,9 @@
 use ratatui::style::{Color, Modifier};
 
-use super::{render_markdown, render_markdown_with_links};
+use super::{
+    MarkdownLineKind, MarkdownOptions, render_markdown, render_markdown_with_links,
+    render_markdown_with_options,
+};
 use crate::{Theme, ThemePreset};
 
 #[test]
@@ -110,9 +113,17 @@ fn monochrome_mode_emits_zero_fg_or_bg_colors() {
 fn bare_url_with_underscores_and_balanced_parens_is_single_underlined_linked_span() {
     let theme = Theme::from_preset(ThemePreset::Charm);
     let url = "https://en.wikipedia.org/wiki/Rust_(programming_language)";
-    let rows = render_markdown_with_links(&format!("Read {url} today"), &theme, true);
+    let rows = render_markdown_with_links(
+        &format!("Read {url} today"),
+        &theme,
+        MarkdownOptions {
+            compact_links: true,
+            table_width: None,
+        },
+    );
     assert_eq!(rows.len(), 1);
     let matched: Vec<_> = rows[0]
+        .spans
         .iter()
         .filter(|ls| ls.link_url.as_deref() == Some(url))
         .collect();
@@ -131,13 +142,23 @@ fn bare_url_with_underscores_and_balanced_parens_is_single_underlined_linked_spa
 #[test]
 fn compact_markdown_link_drops_parenthesized_url_and_attaches_metadata() {
     let theme = Theme::from_preset(ThemePreset::Charm);
-    let rows = render_markdown_with_links("[Ratatui](https://ratatui.rs/)", &theme, true);
+    let rows = render_markdown_with_links(
+        "[Ratatui](https://ratatui.rs/)",
+        &theme,
+        MarkdownOptions {
+            compact_links: true,
+            table_width: None,
+        },
+    );
     assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].len(), 1, "unexpected spans: {:?}", rows[0]);
-    assert_eq!(rows[0][0].span.content.as_ref(), "Ratatui");
-    assert_eq!(rows[0][0].link_url.as_deref(), Some("https://ratatui.rs/"));
+    assert_eq!(rows[0].spans.len(), 1, "unexpected spans: {:?}", rows[0]);
+    assert_eq!(rows[0].spans[0].span.content.as_ref(), "Ratatui");
+    assert_eq!(
+        rows[0].spans[0].link_url.as_deref(),
+        Some("https://ratatui.rs/")
+    );
     assert!(
-        rows[0][0]
+        rows[0].spans[0]
             .span
             .style
             .add_modifier
@@ -148,53 +169,105 @@ fn compact_markdown_link_drops_parenthesized_url_and_attaches_metadata() {
 #[test]
 fn non_compact_markdown_link_preserves_parenthesized_url_with_link_metadata() {
     let theme = Theme::from_preset(ThemePreset::Charm);
-    let rows = render_markdown_with_links("[Ratatui](https://ratatui.rs/)", &theme, false);
+    let rows = render_markdown_with_links(
+        "[Ratatui](https://ratatui.rs/)",
+        &theme,
+        MarkdownOptions::default(),
+    );
     assert_eq!(rows.len(), 1);
-    let full_text: String = rows[0].iter().map(|ls| ls.span.content.as_ref()).collect();
+    let full_text: String = rows[0]
+        .spans
+        .iter()
+        .map(|ls| ls.span.content.as_ref())
+        .collect();
     assert_eq!(full_text, "Ratatui (https://ratatui.rs/)");
-    assert_eq!(rows[0][0].link_url.as_deref(), Some("https://ratatui.rs/"));
-    assert_eq!(rows[0][1].link_url, None);
-    assert_eq!(rows[0][2].link_url.as_deref(), Some("https://ratatui.rs/"));
-    assert_eq!(rows[0][3].link_url, None);
+    assert_eq!(
+        rows[0].spans[0].link_url.as_deref(),
+        Some("https://ratatui.rs/")
+    );
+    assert_eq!(rows[0].spans[1].link_url, None);
+    assert_eq!(
+        rows[0].spans[2].link_url.as_deref(),
+        Some("https://ratatui.rs/")
+    );
+    assert_eq!(rows[0].spans[3].link_url, None);
 }
 
 #[test]
 fn compact_autolink_does_not_duplicate_url() {
     let theme = Theme::from_preset(ThemePreset::Charm);
-    let rows = render_markdown_with_links("<https://ratatui.rs/>", &theme, true);
+    let rows = render_markdown_with_links(
+        "<https://ratatui.rs/>",
+        &theme,
+        MarkdownOptions {
+            compact_links: true,
+            table_width: None,
+        },
+    );
     assert_eq!(rows.len(), 1);
-    let full_text: String = rows[0].iter().map(|ls| ls.span.content.as_ref()).collect();
+    let full_text: String = rows[0]
+        .spans
+        .iter()
+        .map(|ls| ls.span.content.as_ref())
+        .collect();
     assert_eq!(full_text, "https://ratatui.rs/");
-    assert_eq!(rows[0].len(), 1);
-    assert_eq!(rows[0][0].link_url.as_deref(), Some("https://ratatui.rs/"));
+    assert_eq!(rows[0].spans.len(), 1);
+    assert_eq!(
+        rows[0].spans[0].link_url.as_deref(),
+        Some("https://ratatui.rs/")
+    );
 }
 
 #[test]
 fn compact_bold_link_preserves_bold_modifier_and_trailing_text() {
     let theme = Theme::from_preset(ThemePreset::Charm);
-    let rows = render_markdown_with_links("[**Bold**](https://example.com) rocks", &theme, true);
+    let rows = render_markdown_with_links(
+        "[**Bold**](https://example.com) rocks",
+        &theme,
+        MarkdownOptions {
+            compact_links: true,
+            table_width: None,
+        },
+    );
     assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].len(), 2, "unexpected spans: {:?}", rows[0]);
-    assert_eq!(rows[0][0].span.content.as_ref(), "Bold");
-    assert_eq!(rows[0][0].link_url.as_deref(), Some("https://example.com"));
-    assert!(rows[0][0].span.style.add_modifier.contains(Modifier::BOLD));
+    assert_eq!(rows[0].spans.len(), 2, "unexpected spans: {:?}", rows[0]);
+    assert_eq!(rows[0].spans[0].span.content.as_ref(), "Bold");
+    assert_eq!(
+        rows[0].spans[0].link_url.as_deref(),
+        Some("https://example.com")
+    );
     assert!(
-        rows[0][0]
+        rows[0].spans[0]
+            .span
+            .style
+            .add_modifier
+            .contains(Modifier::BOLD)
+    );
+    assert!(
+        rows[0].spans[0]
             .span
             .style
             .add_modifier
             .contains(Modifier::UNDERLINED)
     );
-    assert_eq!(rows[0][1].span.content.as_ref(), " rocks");
-    assert_eq!(rows[0][1].link_url, None);
+    assert_eq!(rows[0].spans[1].span.content.as_ref(), " rocks");
+    assert_eq!(rows[0].spans[1].link_url, None);
 }
 
 #[test]
 fn inline_code_markdown_link_preserves_link_url_on_http_span() {
     let theme = Theme::from_preset(ThemePreset::Charm);
-    let rows = render_markdown_with_links("[`code`](https://example.com)", &theme, true);
+    let rows = render_markdown_with_links(
+        "[`code`](https://example.com)",
+        &theme,
+        MarkdownOptions {
+            compact_links: true,
+            table_width: None,
+        },
+    );
     assert_eq!(rows.len(), 1);
     let has_linked_url = rows[0]
+        .spans
         .iter()
         .any(|ls| ls.link_url.as_deref() == Some("https://example.com"));
     assert!(
@@ -202,4 +275,89 @@ fn inline_code_markdown_link_preserves_link_url_on_http_span() {
         "expected link_url on [`code`](https://example.com), got: {:?}",
         rows[0]
     );
+}
+
+#[test]
+fn table_width_wraps_fitting_gfm_table_cells_within_budget() {
+    let theme = Theme::from_preset(ThemePreset::Charm);
+    let md = "\
+| Service | Description |
+| --- | --- |
+| kChat | Real-time team messaging with channels, threads, and Markdown tables |
+";
+    let rendered = render_markdown_with_options(
+        md,
+        &theme,
+        MarkdownOptions {
+            compact_links: false,
+            table_width: Some(40),
+        },
+    );
+    assert!(rendered.lines.len() > 5, "expected wrapped cell rows");
+    for line in &rendered.lines {
+        assert!(
+            line.width() <= 40,
+            "table line exceeded width 40 (got {}): {line:?}",
+            line.width()
+        );
+    }
+}
+
+#[test]
+fn classifies_prose_table_and_code_block_lines_accurately() {
+    let md = "\
+Hello prose
+
+> Blockquote line
+
+> [!WARNING]
+> Alert body
+
+| A | B |
+| --- | --- |
+| 1 | 2 |
+
+```rs
+let box_chars = \"│ fake table │\";
+```
+";
+    for theme in [Theme::from_preset(ThemePreset::Charm), Theme::monochrome()] {
+        let rows = render_markdown_with_links(md, &theme, MarkdownOptions::default());
+        let table_rows: Vec<_> = rows
+            .iter()
+            .filter(|r| r.kind == MarkdownLineKind::Table)
+            .collect();
+        let code_rows: Vec<_> = rows
+            .iter()
+            .filter(|r| r.kind == MarkdownLineKind::CodeBlock)
+            .collect();
+        let prose_rows: Vec<_> = rows
+            .iter()
+            .filter(|r| r.kind == MarkdownLineKind::Prose)
+            .collect();
+
+        assert!(
+            table_rows.len() >= 4,
+            "expected table rows, got: {table_rows:?}"
+        );
+        assert!(
+            code_rows.iter().any(|r| {
+                let s: String = r.spans.iter().map(|ls| ls.span.content.as_ref()).collect();
+                s.contains("fake table")
+            }),
+            "code block with box-drawing chars must be CodeBlock, not Table"
+        );
+        assert!(prose_rows.iter().any(|r| {
+            let s: String = r.spans.iter().map(|ls| ls.span.content.as_ref()).collect();
+            s.contains("Hello prose")
+        }));
+        assert!(prose_rows.iter().any(|r| {
+            let s: String = r.spans.iter().map(|ls| ls.span.content.as_ref()).collect();
+            s.contains("Blockquote line")
+        }));
+        assert!(prose_rows.iter().any(|r| {
+            let s: String = r.spans.iter().map(|ls| ls.span.content.as_ref()).collect();
+            s.contains("Alert body")
+        }));
+    }
 }

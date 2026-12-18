@@ -1,0 +1,106 @@
+//! Contextual help-bar key hints for a selected message in the channel or thread stream.
+
+use kerm_chat_api::models::post::Post;
+use kerm_chat_core::attachments as att;
+use kerm_tui::CommonGlobalAction;
+
+use super::{pair_key, push_key};
+use crate::{
+    keymap::ChatMessagesAction,
+    state::{AppState, FocusPane},
+};
+
+pub(super) fn selected_post_for_help(state: &AppState) -> Option<&Post> {
+    let in_thread = match state.focus {
+        FocusPane::Messages => false,
+        FocusPane::ThreadMessages => true,
+        _ => return None,
+    };
+    state.selected_post(in_thread)
+}
+
+pub(super) fn selected_message_help_entries(
+    state: &AppState,
+    post: Option<&Post>,
+    in_thread: bool,
+) -> Vec<(String, String)> {
+    let km = &state.keymap;
+    let mut items = Vec::new();
+    if !in_thread {
+        push_key(
+            &mut items,
+            km.messages.primary_key(ChatMessagesAction::OpenThread),
+            "help.thread",
+        );
+    }
+    for (action, label) in [
+        (ChatMessagesAction::Edit, "help.edit"),
+        (ChatMessagesAction::Delete, "help.delete"),
+        (ChatMessagesAction::React, "help.react"),
+        (ChatMessagesAction::Copy, "help.copy"),
+        (ChatMessagesAction::Bookmark, "help.bookmark"),
+    ] {
+        push_key(&mut items, km.messages.primary_key(action), label);
+    }
+    append_media_help_keys(&mut items, state, post);
+    if let Some(post) = post
+        && state
+            .stream_ref(in_thread)
+            .is_some_and(|s| s.post_has_horizontal_overflow(post.id))
+    {
+        push_key(
+            &mut items,
+            pair_key(
+                km.messages.primary_key(ChatMessagesAction::ScrollLeft),
+                km.messages.primary_key(ChatMessagesAction::ScrollRight),
+            ),
+            "help.pan",
+        );
+    }
+    if in_thread {
+        push_key(
+            &mut items,
+            km.common.global.primary_key(CommonGlobalAction::Dismiss),
+            "help.close",
+        );
+    }
+    items
+}
+
+fn append_media_help_keys(
+    items: &mut Vec<(String, String)>,
+    state: &AppState,
+    post: Option<&Post>,
+) {
+    let Some(post) = post else {
+        return;
+    };
+    let sub = state.active_server().map_or("", |s| s.name.as_str());
+    let checks = [
+        (
+            !att::extract_permalink_targets(post, sub).is_empty(),
+            ChatMessagesAction::JumpPermalink,
+            "help.goto",
+        ),
+        (
+            att::post_has_previewable(post),
+            ChatMessagesAction::PreviewMedia,
+            "help.preview",
+        ),
+        (
+            att::post_has_openable(post),
+            ChatMessagesAction::OpenMedia,
+            "help.open",
+        ),
+        (
+            att::first_post_file(post).is_some(),
+            ChatMessagesAction::SaveMedia,
+            "help.save",
+        ),
+    ];
+    for (enabled, action, label) in checks {
+        if enabled {
+            push_key(items, state.keymap.messages.primary_key(action), label);
+        }
+    }
+}

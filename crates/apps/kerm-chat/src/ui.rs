@@ -38,6 +38,8 @@ mod threads_view;
 #[cfg(test)]
 mod threads_view_tests;
 mod webhook_attachments;
+#[cfg(test)]
+mod wide_content_tests;
 mod workspace_picker;
 
 pub(crate) use kerm_tui::spinner_glyph;

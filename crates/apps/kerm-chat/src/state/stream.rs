@@ -1,6 +1,13 @@
 //! Reusable message-stream state and selection/reaction/hit-test helpers shared by channel & thread streams.
 
-use std::cell::{Cell, RefCell};
+mod hscroll;
+#[cfg(test)]
+mod tests;
+
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+};
 
 use kerm_chat_api::models::post::{Post, Reaction};
 use kerm_chat_core::messages::{PostBuffer, next_selected_post_id};
@@ -19,6 +26,7 @@ pub(crate) const PREFETCH_THRESHOLD_LINES: u16 = 15;
 pub(crate) struct MessageStreamState {
     pub(crate) buffer: PostBuffer,
     pub(crate) selected_post_id: Option<Uuid>,
+    pub(crate) post_scroll_x: HashMap<Uuid, u16>,
     pub(crate) scroll_from_bottom: Cell<u16>,
     pub(crate) pending_scroll_to_selected: Cell<bool>,
     pub(crate) pending_anchor: Cell<Option<(Uuid, u16)>>,
@@ -32,6 +40,7 @@ impl Default for MessageStreamState {
         Self {
             buffer: PostBuffer::new(),
             selected_post_id: None,
+            post_scroll_x: HashMap::new(),
             scroll_from_bottom: Cell::new(0),
             pending_scroll_to_selected: Cell::new(false),
             pending_anchor: Cell::new(None),
@@ -215,6 +224,23 @@ impl MessageStreamState {
         }
     }
 
+    /// Returns the post rendered at terminal row `screen_y`, if any.
+    #[must_use]
+    pub(crate) fn post_id_at_screen_row(
+        &self,
+        screen_y: u16,
+        stream_y: u16,
+        top_line: u16,
+    ) -> Option<Uuid> {
+        let line = top_line.saturating_add(screen_y.saturating_sub(stream_y));
+        self.render_cache
+            .borrow()
+            .post_spans
+            .iter()
+            .find(|span| line >= span.start_line && line < span.end_line)
+            .map(|span| span.post_id)
+    }
+
     /// Selects the post rendered at terminal row `screen_y`, returning `true` if one matched.
     pub(crate) fn select_at_screen_row(
         &mut self,
@@ -222,15 +248,8 @@ impl MessageStreamState {
         stream_y: u16,
         top_line: u16,
     ) -> bool {
-        let line = top_line.saturating_add(screen_y.saturating_sub(stream_y));
-        let hit = self
-            .render_cache
-            .borrow()
-            .post_spans
-            .iter()
-            .find(|span| line >= span.start_line && line < span.end_line)
-            .map(|span| span.post_id);
-        hit.inspect(|&id| self.selected_post_id = Some(id))
+        self.post_id_at_screen_row(screen_y, stream_y, top_line)
+            .inspect(|&id| self.selected_post_id = Some(id))
             .is_some()
     }
 
@@ -267,6 +286,7 @@ impl MessageStreamState {
         if self.selected_post_id == Some(post_id) {
             self.selected_post_id = None;
         }
+        self.post_scroll_x.remove(&post_id);
         let removed = self.buffer.remove(post_id);
         if removed {
             self.bump_revision();
@@ -297,85 +317,5 @@ impl MessageStreamState {
             self.bump_revision();
         }
         removed
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use kerm_chat_api::models::post::Post;
-    use serde_json::json;
-    use uuid::Uuid;
-
-    use super::MessageStreamState;
-
-    #[test]
-    fn latest_own_post_skips_webhook_posts_carrying_creator_user_id()
-    -> Result<(), serde_json::Error> {
-        let me_id = Uuid::from_u128(99);
-        let ch_id = Uuid::from_u128(1);
-        let human: Post = serde_json::from_value(json!({
-            "id": Uuid::from_u128(10),
-            "channel_id": ch_id,
-            "user_id": me_id,
-            "message": "my own message",
-            "create_at": 1_765_026_000_000_u64,
-        }))?;
-        let webhook: Post = serde_json::from_value(json!({
-            "id": Uuid::from_u128(11),
-            "channel_id": ch_id,
-            "user_id": me_id,
-            "message": "automated alert",
-            "create_at": 1_765_026_010_000_u64,
-            "props": {
-                "from_webhook": "true",
-                "override_username": "Grafana Alerting",
-            }
-        }))?;
-        let bot_post: Post = serde_json::from_value(json!({
-            "id": Uuid::from_u128(12),
-            "channel_id": ch_id,
-            "user_id": me_id,
-            "message": "bot notice",
-            "create_at": 1_765_026_020_000_u64,
-            "props": {
-                "from_bot": "true",
-                "override_username": "Release Bot",
-            }
-        }))?;
-
-        let mut stream =
-            MessageStreamState::with_posts(vec![human.clone(), webhook.clone(), bot_post]);
-        assert_eq!(stream.latest_own_post(me_id).map(|p| p.id), Some(human.id));
-
-        stream.selected_post_id = Some(webhook.id);
-        assert_eq!(
-            stream.selected_own_post(me_id).map(|p| p.id),
-            Some(webhook.id)
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn capture_bottom_anchor_skips_trailing_system_post() -> Result<(), serde_json::Error> {
-        let ch_id = Uuid::from_u128(1);
-        let user_post: Post = serde_json::from_value(json!({
-            "id": Uuid::from_u128(20),
-            "channel_id": ch_id,
-            "user_id": Uuid::from_u128(99),
-            "message": "regular message",
-            "create_at": 1_765_026_000_000_u64,
-        }))?;
-        let system_post: Post = serde_json::from_value(json!({
-            "id": Uuid::from_u128(21),
-            "channel_id": ch_id,
-            "user_id": Uuid::from_u128(99),
-            "type": "system_join_channel",
-            "message": "alice joined the channel",
-            "create_at": 1_765_026_010_000_u64,
-        }))?;
-        let stream = MessageStreamState::with_posts(vec![user_post.clone(), system_post]);
-        stream.capture_bottom_anchor();
-        assert_eq!(stream.pending_anchor.get(), Some((user_post.id, 1)));
-        Ok(())
     }
 }

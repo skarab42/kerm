@@ -25,6 +25,9 @@ use crate::{
     },
 };
 
+/// Number of columns scrolled per horizontal scroll action (`Shift+←/→`, `H/L`, or scrollbar arrow).
+pub(super) const HORIZONTAL_SCROLL_STEP: i16 = 6;
+
 pub(super) fn handle_messages_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     let DispatchOutcome::Matched(action) = state.keymap.messages.dispatch(key) else {
         return Vec::new();
@@ -82,6 +85,14 @@ fn handle_messages_post_action(state: &mut AppState, action: ChatMessagesAction)
         ChatMessagesAction::MoveRight if state.thread.is_some() => {
             focus_pane(state, FocusPane::ThreadMessages)
         }
+        ChatMessagesAction::ScrollLeft => {
+            scroll_selected_post_horizontal(state, false, -HORIZONTAL_SCROLL_STEP);
+            Vec::new()
+        }
+        ChatMessagesAction::ScrollRight => {
+            scroll_selected_post_horizontal(state, false, HORIZONTAL_SCROLL_STEP);
+            Vec::new()
+        }
         ChatMessagesAction::FocusComposer => focus_contextual_composer(state),
         ChatMessagesAction::Delete => {
             open_delete_confirm_for_selected_post(state, false);
@@ -92,6 +103,21 @@ fn handle_messages_post_action(state: &mut AppState, action: ChatMessagesAction)
             Vec::new()
         }
         _ => Vec::new(),
+    }
+}
+
+/// Horizontally scrolls the currently selected post in the channel or thread stream by `delta`.
+pub(super) fn scroll_selected_post_horizontal(state: &mut AppState, in_thread: bool, delta: i16) {
+    let stream = if in_thread {
+        let Some(thread) = state.thread.as_deref_mut() else {
+            return;
+        };
+        &mut thread.stream
+    } else {
+        &mut state.stream
+    };
+    if let Some(post_id) = stream.selected_post_id {
+        stream.scroll_post_horizontal(post_id, delta);
     }
 }
 

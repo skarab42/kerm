@@ -1,6 +1,8 @@
 //! TUI-specific value types paired with UI-agnostic domain types re-exported from
 //! [`kerm_chat_core::domain`] and [`kerm_chat_core::model`].
 
+use std::collections::HashMap;
+
 pub(crate) use kerm_chat_core::{
     domain::{
         ChannelEntry, EditingPost, LoadStatus, LoadedPostPage, MutedVisibility, PaginationState,
@@ -72,6 +74,7 @@ pub(crate) struct LayoutRegions {
     pub(crate) overlay_list: Rect,
     pub(crate) overlay_list_offset: usize,
     pub(crate) overlay_max_scroll: u16,
+    pub(crate) overlay_max_scroll_x: u16,
     pub(crate) modal_cancel_btn: Rect,
     pub(crate) modal_confirm_btn: Rect,
     pub(crate) preview_image_area: Rect,
@@ -94,6 +97,20 @@ pub(crate) struct LineLink {
     pub(crate) url: String,
 }
 
+/// Hit-test metadata for an inline horizontal scrollbar rendered beneath an overflowing block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct InlineScrollbarHit {
+    pub(crate) post_id: Uuid,
+    /// Visual wrapped row index in the cached stream (comparable to `top_line + rel_row`).
+    pub(crate) visual_line: u16,
+    /// Left column offset within the stream `Rect` where `◀ ` begins.
+    pub(crate) start_col: u16,
+    /// Total display width of the inline scrollbar (`◀ ████░░░░ ▶`).
+    pub(crate) width: u16,
+    /// Maximum horizontal scroll offset for this block.
+    pub(crate) max_scroll_x: u16,
+}
+
 /// Cached rendered message stream lines keyed by `(posts_revision, width, selection, focus, osc8)`.
 #[derive(Debug, Default)]
 pub(crate) struct MessageRenderCache {
@@ -106,6 +123,10 @@ pub(crate) struct MessageRenderCache {
     /// Cumulative wrapped-row offsets (`offsets[i]` = wrapped rows before logical line `i`).
     pub(crate) line_offsets: Vec<u32>,
     pub(crate) post_spans: Vec<PostSpan>,
+    /// Maximum horizontal overflow per post (only populated for posts that overflow horizontally).
+    pub(crate) post_max_scroll_x: HashMap<Uuid, u16>,
+    /// Inline horizontal scrollbar hit targets for mouse click handling.
+    pub(crate) scrollbar_hits: Vec<InlineScrollbarHit>,
     pub(crate) lines: Vec<Line<'static>>,
     /// Per-logical-line clickable hyperlink runs parallel to `lines`.
     pub(crate) line_links: Vec<Vec<LineLink>>,

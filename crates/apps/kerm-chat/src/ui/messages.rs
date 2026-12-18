@@ -177,6 +177,7 @@ fn push_stream_post(
         selected,
         max_width: builder.width,
         show_reply_badge: true,
+        scroll_x: state.stream.post_scroll_x(post.id),
     };
     builder.push_post(post, opts, state);
     *last_author = AuthorGroupKey::from_post(post, state.me.as_ref(), &state.users);

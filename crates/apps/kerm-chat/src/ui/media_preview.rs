@@ -1,7 +1,9 @@
 //! Centered in-TUI media preview modal (`v` on a selected message).
 
+mod text_body;
+
 use kerm_tui::{
-    ModalFrameSpec, render_halfblocks_centered, render_markdown, render_modal_frame_with_padding,
+    ModalFrameSpec, render_halfblocks_centered, render_modal_frame_with_padding,
     shorten_url_display,
 };
 use ratatui::{
@@ -13,9 +15,10 @@ use ratatui::{
 };
 use rust_i18n::t;
 
+use self::text_body::render_text_body;
 use super::{render_modal_footer, sidebar::truncate_to_width};
 use crate::{
-    format::{sanitize_multiline_text, sanitize_terminal_text},
+    format::sanitize_terminal_text,
     state::{AppState, MediaPreviewContent, MediaPreviewState},
 };
 
@@ -111,38 +114,6 @@ fn render_loading_body(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     kerm_tui::render_centered_spinner(frame, area, state.spinner_frame, &label, &state.theme);
 }
 
-fn render_text_body(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    state: &AppState,
-    content: &MediaPreviewContent,
-) {
-    let MediaPreviewContent::Text {
-        raw,
-        scroll,
-        is_markdown,
-    } = content
-    else {
-        return;
-    };
-    let safe = sanitize_multiline_text(raw);
-    let para = if *is_markdown {
-        Paragraph::new(render_markdown(&safe, &state.theme))
-    } else {
-        Paragraph::new(safe)
-    }
-    .style(Style::default().fg(state.theme.text))
-    .wrap(Wrap { trim: false });
-    let max_scroll = u16::try_from(para.line_count(area.width))
-        .unwrap_or(u16::MAX)
-        .saturating_sub(area.height);
-    let mut regions = state.layout.get();
-    regions.overlay_max_scroll = max_scroll;
-    state.layout.set(regions);
-    let clamped = (*scroll).min(max_scroll);
-    frame.render_widget(para.scroll((clamped, 0)), area);
-}
-
 fn render_subtitle(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -213,13 +184,17 @@ fn is_http_url(text: &str) -> bool {
 }
 
 fn render_footer(frame: &mut Frame<'_>, area: Rect, state: &AppState, preview: &MediaPreviewState) {
+    let is_text = matches!(preview.content, MediaPreviewContent::Text { .. });
+    let has_hscroll = is_text && state.layout.get().overlay_max_scroll_x > 0;
+    let pan_key = if preview.gallery.len() > 1 {
+        "Shift+←/→"
+    } else {
+        "←/→"
+    };
     let entries = [
         (preview.gallery.len() > 1, "←/→", t!("help.gallery_nav")),
-        (
-            matches!(preview.content, MediaPreviewContent::Text { .. }),
-            "↑/↓",
-            t!("help.scroll"),
-        ),
+        (is_text, "↑/↓", t!("help.scroll")),
+        (has_hscroll, pan_key, t!("help.pan")),
         (
             preview.open_file.is_some() || preview.open_url.is_some(),
             "o",

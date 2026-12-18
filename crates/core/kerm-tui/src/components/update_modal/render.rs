@@ -27,6 +27,12 @@ struct FooterSpec<'a> {
     close: &'a str,
 }
 
+struct ModalShell<'a> {
+    title: &'a str,
+    scroll: u16,
+    footer: FooterSpec<'a>,
+}
+
 /// Renders the centered, scrollable `/update` modal across all workflow phases.
 pub fn render_update_modal(
     frame: &mut Frame<'_>,
@@ -37,19 +43,18 @@ pub fn render_update_modal(
 ) -> UpdateModalLayout {
     let (state, spinner_frame) = content;
     let (theme, common) = ctx;
-    let body = build_update_body(&state.phase, spinner_frame, labels, theme);
-    let footer = FooterSpec {
-        scroll: labels.scroll,
-        install: state.can_install().then_some(labels.install),
-        close: labels.close,
+    let shell = ModalShell {
+        title: labels.title,
+        scroll: state.scroll,
+        footer: FooterSpec {
+            scroll: labels.scroll,
+            install: state.can_install().then_some(labels.install),
+            close: labels.close,
+        },
     };
-    render_scrollable_modal_shell(
-        frame,
-        area,
-        (labels.title, body, state.scroll),
-        &footer,
-        (theme, common),
-    )
+    render_scrollable_modal_shell(frame, area, &shell, (theme, common), |width| {
+        build_update_body(&state.phase, spinner_frame, labels, theme, width)
+    })
 }
 
 /// Renders the centered, scrollable post-update "What's new" Markdown changelog modal.
@@ -61,29 +66,27 @@ pub fn render_whats_new_modal(
     ctx: (&Theme, &CommonKeymap),
 ) -> UpdateModalLayout {
     let (theme, common) = ctx;
-    let body = build_whats_new_body(state, theme);
-    let footer = FooterSpec {
-        scroll: labels.scroll,
-        install: None,
-        close: labels.close,
+    let shell = ModalShell {
+        title: labels.title,
+        scroll: state.scroll,
+        footer: FooterSpec {
+            scroll: labels.scroll,
+            install: None,
+            close: labels.close,
+        },
     };
-    render_scrollable_modal_shell(
-        frame,
-        area,
-        (labels.title, body, state.scroll),
-        &footer,
-        (theme, common),
-    )
+    render_scrollable_modal_shell(frame, area, &shell, (theme, common), |width| {
+        build_whats_new_body(state, theme, width)
+    })
 }
 
 fn render_scrollable_modal_shell(
     frame: &mut Frame<'_>,
     area: Rect,
-    content: (&str, Text<'static>, u16),
-    footer: &FooterSpec<'_>,
+    shell: &ModalShell<'_>,
     ctx: (&Theme, &CommonKeymap),
+    build_body: impl FnOnce(u16) -> Text<'static>,
 ) -> UpdateModalLayout {
-    let (title, body_text, scroll) = content;
     let (theme, common) = ctx;
     let ModalFrame { outer, inner } = render_modal_frame_with_padding(
         frame,
@@ -91,7 +94,7 @@ fn render_scrollable_modal_shell(
         ModalFrameSpec {
             size: MODAL_SIZE,
             padding: Padding::new(2, 2, 1, 0),
-            title,
+            title: shell.title,
             border_style: None,
         },
         theme,
@@ -106,12 +109,16 @@ fn render_scrollable_modal_shell(
         ])
         .split(inner);
 
+    let body_text = build_body(chunks[0].width);
     let paragraph = Paragraph::new(body_text).wrap(Wrap { trim: false });
     let total_rows = u16::try_from(paragraph.line_count(chunks[0].width)).unwrap_or(u16::MAX);
     let max_scroll = total_rows.saturating_sub(chunks[0].height);
-    frame.render_widget(paragraph.scroll((scroll.min(max_scroll), 0)), chunks[0]);
+    frame.render_widget(
+        paragraph.scroll((shell.scroll.min(max_scroll), 0)),
+        chunks[0],
+    );
 
-    let (owned_bindings, close_key) = build_footer_bindings(common, footer, max_scroll > 0);
+    let (owned_bindings, close_key) = build_footer_bindings(common, &shell.footer, max_scroll > 0);
     let bindings: Vec<(&str, &str)> = owned_bindings
         .iter()
         .map(|(k, v)| (k.as_str(), *v))
@@ -136,6 +143,7 @@ fn build_update_body(
     spinner_frame: u8,
     labels: &UpdateModalLabels<'_>,
     theme: &Theme,
+    width: u16,
 ) -> Text<'static> {
     let glyph = spinner_glyph(usize::from(spinner_frame));
     match phase {
@@ -147,7 +155,7 @@ fn build_update_body(
             current,
             release,
             origin,
-        } => available_body(current, release, *origin, labels, theme),
+        } => available_body((current, release, *origin), labels, theme, width),
         UpdateModalPhase::Installing { target_version } => {
             installing_body(glyph, target_version, labels.installing, theme)
         }
@@ -158,7 +166,7 @@ fn build_update_body(
     }
 }
 
-fn build_whats_new_body(state: &WhatsNewModalState, theme: &Theme) -> Text<'static> {
+fn build_whats_new_body(state: &WhatsNewModalState, theme: &Theme, width: u16) -> Text<'static> {
     let mut lines = vec![
         Line::from(Span::styled(
             format!("v{}", sanitize_terminal_text(&state.version)),
@@ -168,7 +176,7 @@ fn build_whats_new_body(state: &WhatsNewModalState, theme: &Theme) -> Text<'stat
         )),
         Line::raw(""),
     ];
-    lines.extend(render_markdown_body(&state.body, theme).lines);
+    lines.extend(render_markdown_body(&state.body, theme, Some(width)).lines);
     Text::from(lines)
 }
 
@@ -207,12 +215,12 @@ fn up_to_date_body(current: &str, label: &str, theme: &Theme) -> Text<'static> {
 }
 
 fn available_body(
-    current: &str,
-    release: &ReleaseInfo,
-    origin: InstallOrigin,
+    info: (&str, &ReleaseInfo, InstallOrigin),
     labels: &UpdateModalLabels<'_>,
     theme: &Theme,
+    width: u16,
 ) -> Text<'static> {
+    let (current, release, origin) = info;
     let mut lines = vec![Line::from(vec![
         Span::styled(
             sanitize_terminal_text(labels.available_header),
@@ -246,7 +254,7 @@ fn available_body(
 
     if !release.body.trim().is_empty() {
         lines.push(Line::raw(""));
-        lines.extend(render_markdown_body(&release.body, theme).lines);
+        lines.extend(render_markdown_body(&release.body, theme, Some(width)).lines);
     }
 
     Text::from(lines)

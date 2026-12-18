@@ -1,0 +1,304 @@
+//! Tests for wide Markdown tables, wide fenced code blocks, inline horizontal scrollbars,
+//! keyboard/mouse horizontal scrolling, and wide `MediaPreview` horizontal scrolling.
+
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use kerm_chat_api::models::{channel::Channel, post::Post};
+use kerm_tui::ThemePreset;
+use ratatui::{Terminal, backend::TestBackend};
+use uuid::Uuid;
+
+use crate::{
+    action::{Action, reduce},
+    state::{AppState, FocusPane, LoadStatus, MediaPreviewContent, MediaPreviewState, Overlay},
+};
+
+fn render_to_string(
+    state: &AppState,
+    width: u16,
+    height: u16,
+) -> Result<String, Box<dyn std::error::Error>> {
+    let backend = TestBackend::new(width, height);
+    let mut terminal = Terminal::new(backend)?;
+    terminal.draw(|frame| super::draw(frame, state))?;
+    let buf = terminal.backend().buffer();
+    let mut out = String::new();
+    for y in 0..height {
+        for x in 0..width {
+            out.push_str(buf[(x, y)].symbol());
+        }
+        out.push('\n');
+    }
+    Ok(out)
+}
+
+fn make_post(id: u128, channel_id: Uuid, message: &str) -> Result<Post, serde_json::Error> {
+    serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(id),
+        "channel_id": channel_id,
+        "user_id": Uuid::from_u128(100),
+        "message": message,
+        "create_at": 1_765_026_000_000_u64,
+    }))
+}
+
+fn setup_channel_state(message: &str) -> Result<(AppState, Uuid), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
+    state.load_status = LoadStatus::Ready;
+    let ch_id = Uuid::from_u128(1);
+    let ch: Channel = serde_json::from_value(serde_json::json!({
+        "id": ch_id,
+        "team_id": Uuid::from_u128(2),
+        "type": "O",
+        "display_name": "General",
+        "name": "general",
+    }))?;
+    state.channels = vec![ch];
+    state.active_channel_id = Some(ch_id);
+    state.rebuild_sidebar();
+    let post = make_post(10, ch_id, message)?;
+    let post_id = post.id;
+    state.stream.buffer.posts = vec![post];
+    state.stream.selected_post_id = Some(post_id);
+    state.stream.bump_revision();
+    state.focus = FocusPane::Messages;
+    Ok((state, post_id))
+}
+
+const FITTING_TABLE_MD: &str = "\
+| Service | Description |
+| --- | --- |
+| kChat | Real-time team messaging with channels and threads |
+";
+
+const WIDE_TABLE_MD: &str = "\
+| C01 | C02 | C03 | C04 | C05 | C06 | C07 | C08 | C09 | C10 | C11 | C12 | C13 | C14 | C15 | C16 | C17 | C18 | C19 | C20 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| v01 | v02 | v03 | v04 | v05 | v06 | v07 | v08 | v09 | v10 | v11 | v12 | v13 | v14 | v15 | v16 | v17 | v18 | v19 | Z99 |
+";
+
+const WIDE_CODE_MD: &str = "\
+```rust
+let long_line = \"START_CODE_0123456789_0123456789_0123456789_0123456789_0123456789_TAIL_CODE\";
+```
+";
+
+#[test]
+fn fitting_gfm_table_wraps_cells_without_inline_scrollbar_at_80x24_and_120x36()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (state, post_id) = setup_channel_state(FITTING_TABLE_MD)?;
+
+    for (w, h) in [(80, 24), (120, 36)] {
+        let out = render_to_string(&state, w, h)?;
+        assert!(
+            out.contains("Service"),
+            "expected header at {w}x{h}:\n{out}"
+        );
+        assert!(out.contains("kChat"), "expected cell at {w}x{h}:\n{out}");
+        assert!(
+            !out.contains('◀') && !out.contains('▶'),
+            "fitting table should not render inline scrollbar at {w}x{h}:\n{out}"
+        );
+        assert!(
+            !state.stream.post_has_horizontal_overflow(post_id),
+            "fitting table should report zero overflow at {w}x{h}"
+        );
+    }
+    Ok(())
+}
+
+fn send_key(state: &mut AppState, code: KeyCode, modifiers: KeyModifiers) {
+    let _ = reduce(state, Action::Key(KeyEvent::new(code, modifiers)));
+}
+
+fn send_mouse(
+    state: &mut AppState,
+    kind: MouseEventKind,
+    pos: (u16, u16),
+    modifiers: KeyModifiers,
+) {
+    let _ = reduce(
+        state,
+        Action::Mouse(MouseEvent {
+            kind,
+            column: pos.0,
+            row: pos.1,
+            modifiers,
+        }),
+    );
+}
+
+#[test]
+fn wide_table_and_code_block_preserve_gutter_and_scroll_via_keyboard_in_channel_and_thread()
+-> Result<(), Box<dyn std::error::Error>> {
+    let combined = format!("{WIDE_TABLE_MD}\n{WIDE_CODE_MD}");
+    let (mut state, post_id) = setup_channel_state(&combined)?;
+
+    let before = render_to_string(&state, 80, 24)?;
+    assert!(before.contains('◀') && before.contains('▶'));
+    assert!(before.contains("START_CODE") && !before.contains("Z99"));
+    assert!(state.stream.post_has_horizontal_overflow(post_id));
+
+    for _ in 0..16 {
+        send_key(&mut state, KeyCode::Right, KeyModifiers::SHIFT);
+    }
+    assert!(state.stream.post_scroll_x(post_id) > 0);
+    let scrolled = render_to_string(&state, 80, 24)?;
+    assert!(scrolled.contains("Z99") && scrolled.contains("TAIL_CODE"));
+    assert!(scrolled.lines().filter(|l| l.contains("  ┃ ")).count() >= 4);
+
+    for _ in 0..16 {
+        send_key(&mut state, KeyCode::Char('H'), KeyModifiers::NONE);
+    }
+    assert_eq!(state.stream.post_scroll_x(post_id), 0);
+
+    let root = state.stream.buffer.posts[0].clone();
+    let _ = state.open_thread(root.channel_id, root);
+    if let Some(thread) = state.thread.as_deref_mut() {
+        thread.stream.selected_post_id = Some(post_id);
+        thread.stream.bump_revision();
+    }
+    state.focus = FocusPane::ThreadMessages;
+    let _ = render_to_string(&state, 120, 36)?;
+    send_key(&mut state, KeyCode::Char('L'), KeyModifiers::NONE);
+    assert!(
+        state
+            .thread
+            .as_deref()
+            .is_some_and(|t| t.stream.post_scroll_x(post_id) > 0)
+    );
+    Ok(())
+}
+
+#[test]
+fn mouse_horizontal_wheel_shift_wheel_and_scrollbar_click_pan_wide_post()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, post_id) = setup_channel_state(WIDE_TABLE_MD)?;
+    let _ = render_to_string(&state, 80, 24)?;
+
+    let regions = state.layout.get();
+    let hit = state
+        .stream
+        .render_cache
+        .borrow()
+        .scrollbar_hits
+        .first()
+        .copied()
+        .ok_or("expected an inline scrollbar hit target")?;
+    let bar_y = regions
+        .messages_stream
+        .y
+        .saturating_add(hit.visual_line.saturating_sub(regions.stream_top_line));
+    let left_x = regions.messages_stream.x.saturating_add(hit.start_col);
+    let right_x = left_x.saturating_add(hit.width.saturating_sub(1));
+    let mid_x = left_x.saturating_add(hit.width / 2);
+
+    let none = KeyModifiers::NONE;
+    let click = MouseEventKind::Down(MouseButton::Left);
+    send_mouse(&mut state, click, (right_x, bar_y), none);
+    assert_eq!(state.stream.post_scroll_x(post_id), 6);
+
+    send_mouse(&mut state, click, (left_x, bar_y), none);
+    assert_eq!(state.stream.post_scroll_x(post_id), 0);
+
+    send_mouse(&mut state, click, (mid_x, bar_y), none);
+    let mid_scroll = state.stream.post_scroll_x(post_id);
+    assert!(mid_scroll > 0 && mid_scroll < hit.max_scroll_x);
+
+    let above = (mid_x, bar_y.saturating_sub(1));
+    send_mouse(&mut state, MouseEventKind::ScrollRight, above, none);
+    let after_right = state.stream.post_scroll_x(post_id);
+    assert!(after_right > mid_scroll);
+
+    send_mouse(
+        &mut state,
+        MouseEventKind::ScrollUp,
+        above,
+        KeyModifiers::SHIFT,
+    );
+    assert!(state.stream.post_scroll_x(post_id) < after_right);
+    Ok(())
+}
+
+#[test]
+fn media_preview_wide_markdown_scrolls_horizontally_and_renders_bottom_scrollbar()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
+    state.load_status = LoadStatus::Ready;
+    state.open_overlay(Overlay::MediaPreview(Box::new(MediaPreviewState {
+        request_id: 1,
+        subdomain: kerm_chat_api::Subdomain::parse("acme")?,
+        gallery: Vec::new(),
+        gallery_index: 0,
+        title: "report.md".to_owned(),
+        subtitle: "256 B".to_owned(),
+        content: MediaPreviewContent::Text {
+            raw: WIDE_TABLE_MD.to_owned(),
+            scroll: 0,
+            scroll_x: 0,
+            is_markdown: true,
+        },
+        open_file: None,
+        open_url: None,
+    })));
+
+    let before = render_to_string(&state, 80, 24)?;
+    assert!(state.layout.get().overlay_max_scroll_x > 0);
+    assert!(before.contains("←/→") && !before.contains("Z99"));
+
+    for _ in 0..16 {
+        send_key(&mut state, KeyCode::Right, KeyModifiers::NONE);
+    }
+    let after = render_to_string(&state, 80, 24)?;
+    assert!(after.contains("Z99"));
+
+    let modal = state.layout.get().overlay_modal;
+    send_mouse(
+        &mut state,
+        MouseEventKind::ScrollUp,
+        (modal.x + 2, modal.y + 2),
+        KeyModifiers::SHIFT,
+    );
+    let Overlay::MediaPreview(preview) = &state.overlay else {
+        return Err("expected MediaPreview overlay".into());
+    };
+    let MediaPreviewContent::Text { scroll_x, .. } = preview.content else {
+        return Err("expected Text preview content".into());
+    };
+    assert!(scroll_x < state.layout.get().overlay_max_scroll_x);
+    Ok(())
+}
+
+#[test]
+fn webhook_attachment_wide_code_block_scrolls_horizontally_and_highlights_when_selected()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, post_id) = setup_channel_state("")?;
+    let ch_id = state.active_channel_id.ok_or("missing active channel")?;
+    let webhook_post: Post = serde_json::from_value(serde_json::json!({
+        "id": post_id,
+        "channel_id": ch_id,
+        "user_id": Uuid::from_u128(100),
+        "message": "",
+        "create_at": 1_765_026_000_000_u64,
+        "props": {
+            "from_webhook": "true",
+            "attachments": [{ "title": "Build log", "text": WIDE_CODE_MD }]
+        }
+    }))?;
+    state.stream.buffer.posts = vec![webhook_post];
+    state.stream.bump_revision();
+
+    let before = render_to_string(&state, 80, 24)?;
+    assert!(before.contains("START_CODE") && !before.contains("TAIL_CODE"));
+    assert!(before.contains('◀') && before.contains('▶'));
+    assert!(state.stream.post_has_horizontal_overflow(post_id));
+
+    for _ in 0..16 {
+        send_key(&mut state, KeyCode::Right, KeyModifiers::SHIFT);
+    }
+    let after = render_to_string(&state, 80, 24)?;
+    assert!(after.contains("TAIL_CODE"));
+    assert!(after.contains("◀ ░") && after.contains("█ ▶"));
+    Ok(())
+}

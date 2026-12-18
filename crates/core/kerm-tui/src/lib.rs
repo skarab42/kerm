@@ -16,6 +16,7 @@ pub mod markdown;
 pub mod notify;
 pub mod terminal;
 pub mod text;
+pub mod text_scroll;
 pub mod text_wrap;
 pub mod theme;
 pub mod update;
@@ -129,7 +130,10 @@ pub use keymap::{
     parse_keymap_command_arg, render_keymap_scaffold, resolve_keymap_custom_target,
     update_keymap_file,
 };
-pub use markdown::{LinkedSpan, render_markdown, render_markdown_with_links};
+pub use markdown::{
+    LinkedSpan, MarkdownLine, MarkdownLineKind, MarkdownOptions, render_markdown,
+    render_markdown_with_links, render_markdown_with_options,
+};
 pub use notify::{
     BEL, NotifyCapabilities, NotifyTerminalHint, NotifyTransport, apply_window_title,
     dispatch_notification, encode_osc0_title, encode_osc9, encode_osc99, encode_osc777,
@@ -149,6 +153,10 @@ pub use text::{
     sanitize_display_text, sanitize_multiline_text, sanitize_pasted_text, sanitize_terminal_text,
     shorten_path_display, shorten_url_display, strip_http_scheme, truncate_middle,
     truncate_to_width, with_timezone_override,
+};
+pub use text_scroll::{
+    linked_spans_width, render_inline_hscrollbar, slice_linked_spans_horizontal,
+    slice_styled_spans_horizontal,
 };
 pub use text_wrap::{
     WrappedLinkedRow, WrappedRow, wrap_linked_spans_detailed, wrap_styled_spans,

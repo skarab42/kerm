@@ -22,7 +22,7 @@ pub const MAX_COALESCE_POLLS: usize = 32;
 pub enum TerminalEvent {
     /// Filtered `Press | Repeat` key event with Windows `AltGr` normalized.
     Key(KeyEvent),
-    /// Filtered left-click or vertical wheel scroll mouse event.
+    /// Filtered left-click or vertical/horizontal wheel scroll mouse event.
     Mouse(MouseEvent),
     /// Bracketed paste payload.
     Paste(String),
@@ -53,6 +53,8 @@ pub fn map_terminal_event(maybe_event: Option<std::io::Result<Event>>) -> Termin
                 MouseEventKind::Down(MouseButton::Left)
                     | MouseEventKind::ScrollUp
                     | MouseEventKind::ScrollDown
+                    | MouseEventKind::ScrollLeft
+                    | MouseEventKind::ScrollRight
             ) =>
         {
             TerminalEvent::Mouse(mouse)
@@ -95,12 +97,15 @@ pub fn poll_ready_terminal_event() -> Option<TerminalEvent> {
     }
 }
 
-/// Returns `Some(kind)` when `kind` is a vertical mouse-wheel scroll (`ScrollUp` or `ScrollDown`),
-/// or `None` for any other mouse event kind.
+/// Returns `Some(kind)` when `kind` is a mouse-wheel scroll (`ScrollUp`, `ScrollDown`,
+/// `ScrollLeft`, or `ScrollRight`), or `None` for any other mouse event kind.
 #[must_use]
 pub const fn wheel_scroll_direction(kind: MouseEventKind) -> Option<MouseEventKind> {
     match kind {
-        MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => Some(kind),
+        MouseEventKind::ScrollUp
+        | MouseEventKind::ScrollDown
+        | MouseEventKind::ScrollLeft
+        | MouseEventKind::ScrollRight => Some(kind),
         _ => None,
     }
 }

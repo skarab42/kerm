@@ -120,20 +120,36 @@ fn drain_wheel_burst_caps_ignored_polls() {
 }
 
 #[test]
-fn wheel_scroll_direction_recognizes_vertical_scroll_only() {
-    assert_eq!(
-        wheel_scroll_direction(MouseEventKind::ScrollUp),
-        Some(MouseEventKind::ScrollUp)
-    );
-    assert_eq!(
-        wheel_scroll_direction(MouseEventKind::ScrollDown),
-        Some(MouseEventKind::ScrollDown)
-    );
+fn wheel_scroll_direction_recognizes_vertical_and_horizontal_scroll() {
+    for kind in [
+        MouseEventKind::ScrollUp,
+        MouseEventKind::ScrollDown,
+        MouseEventKind::ScrollLeft,
+        MouseEventKind::ScrollRight,
+    ] {
+        assert_eq!(wheel_scroll_direction(kind), Some(kind));
+    }
     assert_eq!(
         wheel_scroll_direction(MouseEventKind::Down(MouseButton::Left)),
         None
     );
     assert_eq!(wheel_scroll_direction(MouseEventKind::Moved), None);
+}
+
+#[test]
+fn map_terminal_event_forwards_horizontal_mouse_scroll() {
+    for kind in [MouseEventKind::ScrollLeft, MouseEventKind::ScrollRight] {
+        let mouse = MouseEvent {
+            kind,
+            column: 10,
+            row: 5,
+            modifiers: KeyModifiers::NONE,
+        };
+        assert_eq!(
+            map_terminal_event(Some(Ok(Event::Mouse(mouse)))),
+            TerminalEvent::Mouse(mouse)
+        );
+    }
 }
 
 #[test]

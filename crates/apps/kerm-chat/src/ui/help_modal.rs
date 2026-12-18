@@ -105,6 +105,10 @@ fn help_keybinding_rows(km: &ChatKeymap) -> Vec<(String, String)> {
             km.messages
                 .primary_key(ChatMessagesAction::FocusComposer)
                 .or_else(|| km.sidebar.primary_key(ChatSidebarAction::FocusComposer)),
+            pair_key(
+                km.messages.primary_key(ChatMessagesAction::ScrollLeft),
+                km.messages.primary_key(ChatMessagesAction::ScrollRight),
+            ),
         ],
         "help_modal.key_direct_focus",
     );

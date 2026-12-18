@@ -137,11 +137,19 @@ pub fn format_update_badge(version: &str) -> String {
     format!("↑ v{}", sanitize_terminal_text(version))
 }
 
-/// Sanitizes and renders Markdown text via [`crate::render_markdown`], using [`Theme`] semantic
-/// tokens and monochrome modifiers when `NO_COLOR` is active.
+/// Sanitizes and renders Markdown text via [`crate::render_markdown_with_options`], using
+/// [`Theme`] semantic tokens, optional `table_width`, and monochrome modifiers when `NO_COLOR`
+/// is active.
 #[must_use]
-pub fn render_markdown_body(raw: &str, theme: &Theme) -> Text<'static> {
-    crate::render_markdown(&sanitize_multiline_text(raw), theme)
+pub fn render_markdown_body(raw: &str, theme: &Theme, table_width: Option<u16>) -> Text<'static> {
+    crate::render_markdown_with_options(
+        &sanitize_multiline_text(raw),
+        theme,
+        crate::MarkdownOptions {
+            compact_links: false,
+            table_width,
+        },
+    )
 }
 
 /// Processes a keyboard event for [`UpdateModalState`] using `[common.nav]` and a pre-dispatched

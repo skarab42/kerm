@@ -2,16 +2,16 @@
 
 mod overlay;
 
-use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use kerm_tui::hit_list_row;
-use ratatui::layout::Position;
+use ratatui::layout::{Position, Rect};
 
 use self::overlay::handle_overlay_mouse;
 use super::{
     Effect, SessionEffect,
     drafts::{close_thread_with_draft_sync, open_draft_entry},
     input::maybe_prefetch_older_posts,
-    messages_input::after_scroll_down,
+    messages_input::{HORIZONTAL_SCROLL_STEP, after_scroll_down},
     thread::maybe_prefetch_older_thread_posts,
     threads_view::{
         maybe_prefetch_more_threads, open_selected_thread_in_view, open_threads_view,
@@ -20,7 +20,8 @@ use super::{
     workspace::open_channel_by_id,
 };
 use crate::state::{
-    AppState, FocusPane, LayoutRegions, Overlay, Screen, SidebarRow, ThreadsFilter,
+    AppState, FocusPane, InlineScrollbarHit, LayoutRegions, MessageStreamState, Overlay, Screen,
+    SidebarRow, ThreadsFilter,
 };
 
 /// Number of rendered lines scrolled per mouse wheel notch over the message stream.
@@ -33,11 +34,28 @@ pub(super) fn handle_mouse(state: &mut AppState, event: MouseEvent) -> Vec<Effec
 
     let pos = Position::new(event.column, event.row);
     if state.overlay != Overlay::None {
-        return handle_overlay_mouse(state, event.kind, pos);
+        return handle_overlay_mouse(state, event.kind, event.modifiers, pos);
     }
 
+    let shift = event.modifiers.contains(KeyModifiers::SHIFT);
     match event.kind {
         MouseEventKind::Down(MouseButton::Left) => handle_chat_click(state, pos),
+        MouseEventKind::ScrollLeft => {
+            handle_chat_horizontal_scroll(state, pos, -HORIZONTAL_SCROLL_STEP);
+            Vec::new()
+        }
+        MouseEventKind::ScrollRight => {
+            handle_chat_horizontal_scroll(state, pos, HORIZONTAL_SCROLL_STEP);
+            Vec::new()
+        }
+        MouseEventKind::ScrollUp if shift => {
+            handle_chat_horizontal_scroll(state, pos, -HORIZONTAL_SCROLL_STEP);
+            Vec::new()
+        }
+        MouseEventKind::ScrollDown if shift => {
+            handle_chat_horizontal_scroll(state, pos, HORIZONTAL_SCROLL_STEP);
+            Vec::new()
+        }
         MouseEventKind::ScrollUp => handle_chat_scroll(state, pos, true),
         MouseEventKind::ScrollDown => handle_chat_scroll(state, pos, false),
         _ => Vec::new(),
@@ -60,7 +78,12 @@ fn handle_chat_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
     } else if regions.messages.contains(pos) {
         set_focus(state, FocusPane::Messages);
         if regions.messages_stream.contains(pos) {
-            state.select_post_at_screen_row(pos.y);
+            handle_stream_click(
+                &mut state.stream,
+                pos,
+                regions.messages_stream,
+                regions.stream_top_line,
+            );
         }
     } else if regions.composer.contains(pos) {
         set_focus(state, FocusPane::Composer);
@@ -68,8 +91,15 @@ fn handle_chat_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
         set_focus(state, FocusPane::ThreadComposer);
     } else if regions.thread_area.contains(pos) {
         set_focus(state, FocusPane::ThreadMessages);
-        if regions.thread_stream.contains(pos) {
-            state.select_thread_post_at_screen_row(pos.y);
+        if regions.thread_stream.contains(pos)
+            && let Some(thread) = state.thread.as_deref_mut()
+        {
+            handle_stream_click(
+                &mut thread.stream,
+                pos,
+                regions.thread_stream,
+                regions.thread_stream_top_line,
+            );
         }
     }
     Vec::new()
@@ -173,6 +203,71 @@ fn handle_chat_scroll(state: &mut AppState, pos: Position, scroll_up: bool) -> V
         state.move_sidebar(if scroll_up { -1 } else { 1 });
     }
     Vec::new()
+}
+
+fn handle_stream_click(stream: &mut MessageStreamState, pos: Position, rect: Rect, top_line: u16) {
+    if let Some(hit) = stream.hit_inline_scrollbar(pos.x, pos.y, rect, top_line) {
+        stream.selected_post_id = Some(hit.post_id);
+        let rel_col = pos.x.saturating_sub(rect.x);
+        apply_inline_scrollbar_click(stream, hit, rel_col);
+    } else {
+        stream.select_at_screen_row(pos.y, rect.y, top_line);
+    }
+}
+
+fn apply_inline_scrollbar_click(
+    stream: &mut MessageStreamState,
+    hit: InlineScrollbarHit,
+    rel_col: u16,
+) {
+    let offset = rel_col.saturating_sub(hit.start_col);
+    if offset < 2 {
+        stream.scroll_post_horizontal(hit.post_id, -HORIZONTAL_SCROLL_STEP);
+        return;
+    }
+    if offset >= hit.width.saturating_sub(2) {
+        stream.scroll_post_horizontal(hit.post_id, HORIZONTAL_SCROLL_STEP);
+        return;
+    }
+    let track_w = hit.width.saturating_sub(4);
+    if track_w <= 1 {
+        stream.set_post_scroll_x(hit.post_id, 0);
+        return;
+    }
+    let pos_in_track = offset.saturating_sub(2).min(track_w - 1);
+    let denom = u32::from(track_w - 1);
+    let target = (u32::from(pos_in_track) * u32::from(hit.max_scroll_x) + denom / 2) / denom;
+    stream.set_post_scroll_x(
+        hit.post_id,
+        u16::try_from(target).unwrap_or(hit.max_scroll_x),
+    );
+}
+
+fn handle_chat_horizontal_scroll(state: &mut AppState, pos: Position, delta: i16) {
+    let regions = state.layout.get();
+    if regions.messages_stream.contains(pos) {
+        let post_id = state
+            .stream
+            .post_id_at_screen_row(pos.y, regions.messages_stream.y, regions.stream_top_line)
+            .or(state.stream.selected_post_id);
+        if let Some(post_id) = post_id {
+            state.stream.scroll_post_horizontal(post_id, delta);
+        }
+    } else if regions.thread_stream.contains(pos)
+        && let Some(thread) = state.thread.as_deref_mut()
+    {
+        let post_id = thread
+            .stream
+            .post_id_at_screen_row(
+                pos.y,
+                regions.thread_stream.y,
+                regions.thread_stream_top_line,
+            )
+            .or(thread.stream.selected_post_id);
+        if let Some(post_id) = post_id {
+            thread.stream.scroll_post_horizontal(post_id, delta);
+        }
+    }
 }
 
 fn set_focus(state: &mut AppState, pane: FocusPane) {
