@@ -4,10 +4,10 @@
 pub(crate) use kerm_chat_core::{
     domain::{
         ChannelEntry, EditingPost, LoadStatus, LoadedPostPage, MutedVisibility, PaginationState,
-        RealtimeSyncState, SidebarHeader, SidebarMuteTarget, SidebarRow, SidebarSectionTitle,
-        channel_kind_glyph,
+        SidebarHeader, SidebarMuteTarget, SidebarRow, SidebarSectionTitle, channel_kind_glyph,
     },
     model::{MAX_CHANNEL_POSTS_BUFFER, POSTS_PAGE_SIZE},
+    realtime::RealtimeSyncState,
 };
 pub(crate) use kerm_tui::{BannerKind, CompletionVisibility};
 use ratatui::{layout::Rect, text::Line};

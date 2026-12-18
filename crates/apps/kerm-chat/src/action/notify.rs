@@ -1,22 +1,21 @@
 //! Notification filtering, per-channel cooldowns, mention matching, and tab-title badge sync.
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use crossterm::event::KeyEvent;
 use kerm_chat_api::models::{
     channel::{ChannelMember, ChannelType},
     post::Post,
-    user::PresenceState,
 };
-use kerm_chat_core::config::NotifyMode;
+use kerm_chat_core::{
+    config::NotifyMode,
+    notify::{IncomingPostNotifyContext, should_notify_incoming_post},
+};
 use kerm_tui::{NotifySettingsOutcome, sanitize_terminal_text};
 use rust_i18n::t;
 
 use super::{Effect, SessionEffect};
-use crate::state::{AppState, NotifySettingsState, Overlay, effective_mention_count};
-
-/// Minimum interval between notifications for the same channel to prevent alert storms.
-pub(crate) const CHANNEL_NOTIFY_COOLDOWN: Duration = Duration::from_secs(3);
+use crate::state::{AppState, NotifySettingsState, Overlay};
 
 /// Default terminal window/tab title when unread count is zero or title badges are disabled.
 pub(crate) const BASE_WINDOW_TITLE: &str = "kerm-chat";
@@ -25,24 +24,11 @@ pub(crate) const BASE_WINDOW_TITLE: &str = "kerm-chat";
 /// and unread followed threads.
 #[must_use]
 pub(crate) fn total_unread_badge_count(state: &AppState) -> u64 {
-    let channel_unreads: u64 = state
-        .channel_entries
-        .iter()
-        .map(|entry| {
-            let mentions = effective_mention_count(&entry.unread);
-            if entry.muted {
-                mentions
-            } else {
-                entry.unread.unread_root_count.max(mentions)
-            }
-        })
-        .sum();
-    let thread_unreads = state
-        .threads_view
-        .inbox
-        .unread_threads_count
-        .max(state.threads_view.inbox.unread_threads_mentions);
-    channel_unreads.saturating_add(thread_unreads)
+    kerm_chat_core::notify::total_unread_badge_count(
+        &state.channel_entries,
+        state.threads_view.inbox.unread_threads_count,
+        state.threads_view.inbox.unread_threads_mentions,
+    )
 }
 
 /// Clears any previously emitted window title (e.g. when toggling badges off or leaving chat).
@@ -77,28 +63,25 @@ pub(crate) fn maybe_notify_incoming_post(
     post: &Post,
     now: Instant,
 ) -> Option<Effect> {
-    let cfg = state.notifications;
-    if cfg.mode == NotifyMode::Off || (!cfg.desktop && !cfg.bell) || state.terminal_focused {
-        return None;
-    }
     let me = state.me.as_ref()?;
-    if post.user_id == me.id || state.statuses.get(&me.id) == Some(&PresenceState::Dnd) {
+    let channel_kind = state
+        .channels
+        .iter()
+        .find(|ch| ch.id == post.channel_id)
+        .map(|ch| ch.kind);
+    let ctx = IncomingPostNotifyContext {
+        config: state.notifications,
+        client_focused: state.terminal_focused,
+        me_id: me.id,
+        me_username: &me.username,
+        me_status: state.statuses.get(&me.id),
+        channel_kind,
+        channel_muted: is_channel_muted(state, post.channel_id),
+    };
+    if !should_notify_incoming_post(&ctx, post, &mut state.last_notify_at, now) {
         return None;
     }
-    if is_channel_muted(state, post.channel_id) {
-        return None;
-    }
-    if cfg.mode == NotifyMode::Mentions && !matches_mentions_mode(state, post, &me.username) {
-        return None;
-    }
-    if state
-        .last_notify_at
-        .get(&post.channel_id)
-        .is_some_and(|prev| now.saturating_duration_since(*prev) < CHANNEL_NOTIFY_COOLDOWN)
-    {
-        return None;
-    }
-    state.last_notify_at.insert(post.channel_id, now);
+    let cfg = state.notifications;
     let title = format_notification_title(state, post.channel_id);
     let body = format_notification_body(state, post, cfg.preview);
     Some(Effect::Session(SessionEffect::Notify {
@@ -216,58 +199,6 @@ fn is_channel_muted(state: &AppState, channel_id: uuid::Uuid) -> bool {
             .iter()
             .find(|entry| entry.channel.id == channel_id)
             .is_some_and(|entry| entry.muted)
-}
-
-fn matches_mentions_mode(state: &AppState, post: &Post, my_username: &str) -> bool {
-    let is_dm = state
-        .channels
-        .iter()
-        .find(|ch| ch.id == post.channel_id)
-        .is_some_and(|ch| matches!(ch.kind, ChannelType::Direct | ChannelType::Group));
-    is_dm || post_mentions_user(&post.message, my_username)
-}
-
-/// Returns `true` when `message` mentions `@username`, `@all`, `@here`, or `@channel` on word
-/// boundaries (case-insensitive).
-#[must_use]
-pub(crate) fn post_mentions_user(message: &str, username: &str) -> bool {
-    let triggers = [username, "all", "here", "channel"];
-    for (at_idx, _) in message.match_indices('@') {
-        let preceded_by_word = message[..at_idx]
-            .chars()
-            .next_back()
-            .is_some_and(|ch| ch.is_alphanumeric() || ch == '_');
-        if preceded_by_word {
-            continue;
-        }
-        let after = &message[at_idx + 1..];
-        if triggers
-            .iter()
-            .any(|trigger| !trigger.is_empty() && starts_with_mention_token(after, trigger))
-        {
-            return true;
-        }
-    }
-    false
-}
-
-fn starts_with_mention_token(after_at: &str, trigger: &str) -> bool {
-    let mut after_chars = after_at.chars();
-    for expected in trigger.chars() {
-        let Some(actual) = after_chars.next() else {
-            return false;
-        };
-        if !actual.eq_ignore_ascii_case(&expected)
-            && actual.to_lowercase().to_string() != expected.to_lowercase().to_string()
-        {
-            return false;
-        }
-    }
-    match after_chars.next() {
-        None => true,
-        Some('.') => !after_chars.next().is_some_and(char::is_alphanumeric),
-        Some(next) => !(next.is_alphanumeric() || matches!(next, '_' | '-')),
-    }
 }
 
 fn format_notification_title(state: &AppState, channel_id: uuid::Uuid) -> String {

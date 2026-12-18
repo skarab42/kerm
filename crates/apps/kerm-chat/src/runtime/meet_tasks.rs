@@ -1,11 +1,14 @@
 //! Async kChat conference API tasks for `/meet`.
 
 use kerm_chat_api::{ChatClient, ConferenceJoin, Subdomain};
-use kerm_chat_core::loader::{LoadError, LoadErrorReason, log_and_format_error};
+use kerm_chat_core::loader::{
+    LoadError, LoadErrorReason, cancel_or_decline_conference, clean_https_browser_url,
+    create_direct_channel, search_users, start_or_answer_conference,
+};
 use rust_i18n::t;
 use uuid::Uuid;
 
-use super::{RuntimeContext, load_error_to_action_with, meet_launch::clean_https_browser_url};
+use super::{RuntimeContext, load_error_to_action_with};
 use crate::action::{Action, MeetAction, MeetEffect, MeetLaunchRequest};
 
 /// Dispatches an async conference API effect (`StartOrJoin`, `StartOrJoinDm`, `Cancel`, `Decline`).
@@ -95,26 +98,6 @@ fn stamp_generation(action: MeetAction, generation: u64) -> MeetAction {
     }
 }
 
-async fn start_or_answer_conference(
-    api: &ChatClient,
-    subdomain: &Subdomain,
-    channel_id: &str,
-) -> Result<ConferenceJoin, LoadError> {
-    let existing = api
-        .list_conferences(subdomain)
-        .await
-        .map_err(|err| log_and_format_error("list_conferences", &err))?;
-    if let Some(conf) = existing.into_iter().find(|c| c.channel_id == channel_id) {
-        api.answer_conference(subdomain, &conf.id)
-            .await
-            .map_err(|err| log_and_format_error("answer_conference", &err))
-    } else {
-        api.start_conference(subdomain, channel_id)
-            .await
-            .map_err(|err| log_and_format_error("start_conference", &err))
-    }
-}
-
 async fn run_start_or_join(
     api: &ChatClient,
     target: (&Subdomain, Uuid, bool),
@@ -134,10 +117,7 @@ async fn run_start_or_join_dm(
 ) -> Result<MeetAction, LoadError> {
     let (subdomain, team_id, my_user_id) = scope;
     let (username, nick) = who;
-    let users = api
-        .search_users(subdomain, team_id, username)
-        .await
-        .map_err(|err| log_and_format_error("search_users", &err))?;
+    let users = search_users(api, subdomain, team_id, username).await?;
     let Some(target_user) = users
         .into_iter()
         .find(|u| u.username.eq_ignore_ascii_case(username))
@@ -146,10 +126,7 @@ async fn run_start_or_join_dm(
             username.to_owned(),
         )));
     };
-    let dm = api
-        .create_direct_channel(subdomain, my_user_id, target_user.id)
-        .await
-        .map_err(|err| log_and_format_error("create_direct_channel", &err))?;
+    let dm = create_direct_channel(api, subdomain, my_user_id, target_user.id).await?;
     let join = start_or_answer_conference(api, subdomain, &dm.id.to_string()).await?;
     let fallback_subject = Some(format!("@{}", target_user.username));
     build_ready_action(join, fallback_subject, nick, false)
@@ -188,37 +165,17 @@ async fn run_cancel_or_decline(
     cancel: bool,
 ) -> Result<MeetAction, LoadError> {
     let channel_str = channel_id.to_string();
-    let conferences = api
-        .list_conferences(subdomain)
-        .await
-        .map_err(|err| log_and_format_error("list_conferences", &err))?;
-    let Some(conf) = conferences
-        .into_iter()
-        .find(|c| c.channel_id == channel_str)
-    else {
-        return Ok(MeetAction::Notice {
-            generation: 0,
-            is_error: false,
-            message: t!("meet.no_active_call").into_owned(),
-        });
-    };
-    if cancel {
-        api.cancel_conference(subdomain, &conf.id)
-            .await
-            .map_err(|err| log_and_format_error("cancel_conference", &err))?;
-        Ok(MeetAction::Notice {
-            generation: 0,
-            is_error: false,
-            message: t!("meet.cancelled").into_owned(),
-        })
+    let updated = cancel_or_decline_conference(api, subdomain, &channel_str, cancel).await?;
+    let message = if !updated {
+        t!("meet.no_active_call")
+    } else if cancel {
+        t!("meet.cancelled")
     } else {
-        api.decline_conference(subdomain, &conf.id)
-            .await
-            .map_err(|err| log_and_format_error("decline_conference", &err))?;
-        Ok(MeetAction::Notice {
-            generation: 0,
-            is_error: false,
-            message: t!("meet.declined").into_owned(),
-        })
-    }
+        t!("meet.declined")
+    };
+    Ok(MeetAction::Notice {
+        generation: 0,
+        is_error: false,
+        message: message.into_owned(),
+    })
 }

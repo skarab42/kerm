@@ -1,28 +1,12 @@
 //! `/meet` slash-command parsing, TEA state transitions, and post-call refresh effects.
 
-use kerm_chat_api::{BearerToken, PostPageCursor, Subdomain};
+use kerm_chat_api::{PostPageCursor, Subdomain};
+pub(crate) use kerm_chat_core::loader::MeetLaunchRequest;
 use rust_i18n::t;
 use uuid::Uuid;
 
 use super::{Effect, QueryEffect, params::PostLoadParams};
 use crate::state::{AppState, ChannelEntry};
-
-/// Launch parameters for spawning `kerm-meet` (or falling back to the system browser).
-///
-/// `jwt` is stored as a [`BearerToken`] so [`std::fmt::Debug`] never leaks it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct MeetLaunchRequest {
-    /// Target room URL or 10-digit meeting code passed to `kerm-meet`.
-    pub(crate) target: String,
-    /// Ephemeral kMeet JWT passed strictly via `KERM_MEET_JWT` env var (never in CLI args or URL).
-    pub(crate) jwt: Option<BearerToken>,
-    /// Human-readable room/channel title passed via `--subject`.
-    pub(crate) subject: Option<String>,
-    /// Current user display name passed via `--nick`.
-    pub(crate) nick: Option<String>,
-    /// When `true` (`/meet web`), open the clean `https://` URL directly in the system browser.
-    pub(crate) web_only: bool,
-}
 
 /// Asynchronous conference API and child-process launch effects for `/meet`.
 #[derive(Debug, PartialEq, Eq)]

@@ -12,7 +12,7 @@ use kerm_chat_api::{
 use tracing::info;
 use uuid::Uuid;
 
-use super::{LoadError, log_and_format_error, resolve_missing_authors};
+use super::{LoadError, errors::call_api, log_and_format_error, resolve_missing_authors};
 use crate::model::POSTS_PAGE_SIZE;
 
 /// Fetches a page of posts for `channel_id` at `cursor` and resolves any unknown authors.
@@ -53,6 +53,19 @@ pub async fn load_channel_posts<S: BuildHasher + Sync>(
     );
 
     Ok((post_list, users))
+}
+
+/// Fetches a single post by ID (`GET /api/v4/posts/:postId`).
+///
+/// # Errors
+///
+/// Returns [`LoadError`] if the kChat API request fails.
+pub async fn get_post(
+    api: &ChatClient,
+    subdomain: &Subdomain,
+    post_id: Uuid,
+) -> Result<Post, LoadError> {
+    call_api("get_post", api.get_post(subdomain, post_id)).await
 }
 
 /// Sends a new chat message (`POST /api/v4/posts`).

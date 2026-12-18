@@ -290,15 +290,3 @@ pub enum PaginationState {
     #[default]
     Exhausted,
 }
-
-/// Synchronization state between initial HTTP snapshots and the Pusher real-time stream.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum RealtimeSyncState {
-    /// No initial catch-up or post-disconnect resync is pending.
-    #[default]
-    Synced,
-    /// Waiting for the first workspace subscription in this generation to catch up active posts.
-    PendingInitialCatchup,
-    /// Reconnecting after an interruption; a full resync is required on the next `Connected`.
-    PendingReconnectResync,
-}

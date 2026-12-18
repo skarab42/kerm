@@ -17,6 +17,7 @@ use kerm_chat_api::{BearerToken, ChatClient, HostResolver, Subdomain, Url};
 use kerm_chat_core::{
     config::{ConfigStore, UserConfig},
     loader::UnreadThreadsTotals,
+    sync::{RefreshCoalescer, SerializedWriteQueue},
 };
 use kerm_core::KermPaths;
 use kerm_tui::ThemePreset;
@@ -25,7 +26,7 @@ use tokio::{sync::mpsc, time::timeout};
 use uuid::Uuid;
 
 use super::{
-    LoopEvent, RefreshCoalescer, RuntimeContext,
+    LoopEvent, RuntimeContext,
     api_tasks::{
         RefreshChannelsParams, spawn_load_posts, spawn_mark_viewed, spawn_refresh_channels,
         spawn_refresh_statuses,
@@ -95,8 +96,8 @@ fn test_runtime_context(
         channels_refresh: RefreshCoalescer::default(),
         statuses_refresh: RefreshCoalescer::default(),
         posts_refresh: RefreshCoalescer::default(),
-        draft_tasks: std::collections::HashMap::new(),
-        bookmark_tasks: std::collections::HashMap::new(),
+        draft_tasks: SerializedWriteQueue::new(),
+        bookmark_tasks: SerializedWriteQueue::new(),
     };
     Ok((dir, ctx))
 }

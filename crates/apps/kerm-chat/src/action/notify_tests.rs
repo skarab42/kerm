@@ -14,16 +14,14 @@ use kerm_chat_api::models::{
 use kerm_chat_core::{
     config::{NotificationConfig, NotifyMode},
     loader::{ChannelsRefreshSnapshot, UnreadThreadsTotals},
+    notify::{CHANNEL_NOTIFY_COOLDOWN, post_mentions_user},
 };
 use kerm_tui::ThemePreset;
 use uuid::Uuid;
 
 use super::{
     Action, Effect, PostAction, PostEffect, SessionEffect,
-    notify::{
-        CHANNEL_NOTIFY_COOLDOWN, maybe_notify_incoming_post, post_mentions_user, sync_window_title,
-        total_unread_badge_count,
-    },
+    notify::{maybe_notify_incoming_post, sync_window_title, total_unread_badge_count},
     reduce,
 };
 use crate::state::{AppState, ChannelEntry};

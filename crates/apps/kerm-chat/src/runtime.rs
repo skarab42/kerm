@@ -38,6 +38,8 @@ use kerm_tui::{
 use tokio::sync::mpsc;
 use tracing::info;
 
+#[cfg(test)]
+use self::render_fix::collect_chat_line_tails;
 use self::{
     bootstrap::init_runtime_session,
     context::{RealtimeHandle, RuntimeContext, UiTickTimer},
@@ -49,8 +51,6 @@ use self::{
     media_tasks::PreviewFrameTimer,
     render_fix::{collect_frame_fixes, encode_osc8_overlays, flush_osc8_overlays},
 };
-#[cfg(test)]
-use self::{context::RefreshCoalescer, render_fix::collect_chat_line_tails};
 use crate::{
     action::{Action, Effect, MediaAction, MeetLaunchRequest, reduce},
     state::AppState,

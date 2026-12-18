@@ -145,6 +145,14 @@ pub fn log_and_format_error(stage: &'static str, error: &ApiError) -> LoadError 
     LoadError::from_api_error(error, classify_api_error(error))
 }
 
+/// Awaits a `kerm-chat-api` future and maps any [`ApiError`] into a logged [`LoadError`].
+pub(super) async fn call_api<T>(
+    stage: &'static str,
+    fut: impl Future<Output = Result<T, ApiError>>,
+) -> Result<T, LoadError> {
+    fut.await.map_err(|err| log_and_format_error(stage, &err))
+}
+
 /// Classifies sign-in / account-bootstrap errors where HTTP 403 indicates missing `kchat` scope.
 pub(super) fn log_and_format_sign_in_error(stage: &'static str, error: &ApiError) -> LoadError {
     error!(stage, error = ?error, "kChat API request failed");
