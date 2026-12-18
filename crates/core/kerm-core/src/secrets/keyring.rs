@@ -16,11 +16,11 @@ pub(super) const KEYRING_SERVICE: &str = SUITE_DIR_NAME;
 pub(super) enum KeyringProvider {
     /// Use the host OS native credential store.
     Native,
-    /// Use an injected store (used by unit tests with `keyring_core::mock::Store`).
-    #[cfg(test)]
+    /// Use an injected store (used by tests with `keyring_core::mock::Store`).
+    #[cfg(any(test, feature = "test-utils"))]
     Custom(Arc<CredentialStore>),
-    /// Simulate an unavailable OS keyring (used by unit tests).
-    #[cfg(test)]
+    /// Simulate an unavailable OS keyring (used by tests).
+    #[cfg(any(test, feature = "test-utils"))]
     Unavailable(String),
 }
 
@@ -28,9 +28,9 @@ impl KeyringProvider {
     pub(super) fn open(&self) -> Result<Arc<CredentialStore>, CoreError> {
         match self {
             Self::Native => native_store(),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-utils"))]
             Self::Custom(store) => Ok(Arc::clone(store)),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-utils"))]
             Self::Unavailable(reason) => Err(unavailable(reason.clone())),
         }
     }

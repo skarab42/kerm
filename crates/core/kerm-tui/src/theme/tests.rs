@@ -1,8 +1,4 @@
-use std::{
-    fs, io,
-    path::PathBuf,
-    sync::atomic::{AtomicU64, Ordering},
-};
+use std::{fs, io};
 
 use ratatui::style::{Color, Modifier};
 
@@ -11,16 +7,6 @@ use super::{
     create_theme_file, normalize_custom_theme_name, parse_theme_command_arg,
     resolve_existing_theme_file,
 };
-
-static COUNTER: AtomicU64 = AtomicU64::new(0);
-
-fn temp_themes_dir(label: &str) -> PathBuf {
-    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-    std::env::temp_dir().join(format!(
-        "kerm-tui-theme-test-{label}-{}-{n}",
-        std::process::id()
-    ))
-}
 
 #[test]
 fn nick_color_is_deterministic_across_calls() {
@@ -64,9 +50,9 @@ fn monochrome_theme_uses_reset_colors_and_reversed_selection() {
 }
 
 #[test]
-fn missing_dir_loads_only_builtins() {
-    let dir = temp_themes_dir("missing");
-    let reg = ThemeRegistry::load_from_dir(&dir);
+fn missing_dir_loads_only_builtins() -> Result<(), io::Error> {
+    let tmp = tempfile::tempdir()?;
+    let reg = ThemeRegistry::load_from_dir(&tmp.path().join("missing"));
     assert_eq!(reg.entries().len(), ThemePreset::ALL.len());
     assert_eq!(reg.custom_count(), 0);
     assert_eq!(reg.available_names(), "charm, tokyo, laurent, light");
@@ -74,12 +60,13 @@ fn missing_dir_loads_only_builtins() {
         reg.theme_names(),
         vec!["charm", "tokyo", "laurent", "light"]
     );
+    Ok(())
 }
 
 #[test]
 fn loads_custom_themes_with_color_formats_defaults_and_sorting() -> Result<(), io::Error> {
-    let dir = temp_themes_dir("valid");
-    fs::create_dir_all(&dir)?;
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path();
 
     fs::write(
         dir.join("Zebra.toml"),
@@ -91,7 +78,7 @@ fn loads_custom_themes_with_color_formats_defaults_and_sorting() -> Result<(), i
     )?;
     fs::write(dir.join("notes.txt"), "not a theme")?;
 
-    let reg = ThemeRegistry::load_from_dir(&dir);
+    let reg = ThemeRegistry::load_from_dir(dir);
     assert_eq!(reg.custom_count(), 2);
     assert_eq!(
         reg.theme_names(),
@@ -128,15 +115,14 @@ fn loads_custom_themes_with_color_formats_defaults_and_sorting() -> Result<(), i
         Theme::from_preset(ThemePreset::Charm).divider
     );
 
-    fs::remove_dir_all(&dir)?;
     Ok(())
 }
 
 #[test]
 fn skips_malformed_invalid_color_and_reserved_themes_and_falls_back_bad_nick_palette()
 -> Result<(), io::Error> {
-    let dir = temp_themes_dir("skips");
-    fs::create_dir_all(&dir)?;
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path();
 
     // Reserved names must be skipped.
     for reserved in [
@@ -161,7 +147,7 @@ fn skips_malformed_invalid_color_and_reserved_themes_and_falls_back_bad_nick_pal
         "nick_palette = [\"#111111\", \"bogus\"]\n",
     )?;
 
-    let reg = ThemeRegistry::load_from_dir(&dir);
+    let reg = ThemeRegistry::load_from_dir(dir);
     assert_eq!(reg.custom_count(), 2);
     assert_eq!(
         reg.theme_names(),
@@ -191,17 +177,16 @@ fn skips_malformed_invalid_color_and_reserved_themes_and_falls_back_bad_nick_pal
         Some(Theme::from_preset(ThemePreset::Charm).accent)
     );
 
-    fs::remove_dir_all(&dir)?;
     Ok(())
 }
 
 #[test]
 fn resolve_honors_no_color_and_falls_back_to_charm_when_unknown() -> Result<(), io::Error> {
-    let dir = temp_themes_dir("resolve");
-    fs::create_dir_all(&dir)?;
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path();
     fs::write(dir.join("nord.toml"), "accent = \"#88c0d0\"\n")?;
 
-    let reg = ThemeRegistry::load_from_dir(&dir);
+    let reg = ThemeRegistry::load_from_dir(dir);
     let (name, theme) = reg.resolve("NORD", false);
     assert_eq!(name, "nord");
     assert_eq!(theme.accent, Color::Rgb(0x88, 0xc0, 0xd0));
@@ -215,19 +200,18 @@ fn resolve_honors_no_color_and_falls_back_to_charm_when_unknown() -> Result<(), 
     assert_eq!(fallback_name, "charm");
     assert_eq!(fallback_theme, Theme::from_preset(ThemePreset::Charm));
 
-    fs::remove_dir_all(&dir)?;
     Ok(())
 }
 
 #[test]
 fn parses_three_digit_hex_shorthand_and_rejects_malformed() -> Result<(), io::Error> {
-    let dir = temp_themes_dir("rgb-short");
-    fs::create_dir_all(&dir)?;
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path();
 
     fs::write(dir.join("short.toml"), "accent = \"#f0a\"\n")?;
     fs::write(dir.join("malformed3.toml"), "accent = \"#ggg\"\n")?;
 
-    let reg = ThemeRegistry::load_from_dir(&dir);
+    let reg = ThemeRegistry::load_from_dir(dir);
     assert_eq!(reg.custom_count(), 1);
     assert!(reg.find("malformed3").is_none());
 
@@ -236,14 +220,13 @@ fn parses_three_digit_hex_shorthand_and_rejects_malformed() -> Result<(), io::Er
     };
     assert_eq!(short.theme.accent, Color::Rgb(0xff, 0x00, 0xaa));
 
-    fs::remove_dir_all(&dir)?;
     Ok(())
 }
 
 #[test]
 fn parses_eight_digit_hex_ignoring_alpha_and_rejects_malformed() -> Result<(), io::Error> {
-    let dir = temp_themes_dir("rrggbbaa");
-    fs::create_dir_all(&dir)?;
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path();
 
     fs::write(
         dir.join("neon.toml"),
@@ -253,7 +236,7 @@ fn parses_eight_digit_hex_ignoring_alpha_and_rejects_malformed() -> Result<(), i
     )?;
     fs::write(dir.join("malformed8.toml"), "accent = \"#gggggggg\"\n")?;
 
-    let reg = ThemeRegistry::load_from_dir(&dir);
+    let reg = ThemeRegistry::load_from_dir(dir);
     assert_eq!(reg.custom_count(), 1);
     assert!(reg.find("malformed8").is_none());
 
@@ -265,7 +248,6 @@ fn parses_eight_digit_hex_ignoring_alpha_and_rejects_malformed() -> Result<(), i
     assert_eq!(neon.theme.nick_palette[0], Color::Rgb(0x11, 0x22, 0x33));
     assert_eq!(neon.theme.nick_palette[1], Color::Rgb(0x44, 0x55, 0x66));
 
-    fs::remove_dir_all(&dir)?;
     Ok(())
 }
 
@@ -292,8 +274,9 @@ fn parses_theme_command_subcommands() {
 }
 
 #[test]
-fn rejects_invalid_and_reserved_theme_names() {
-    let dir = temp_themes_dir("invalid-names");
+fn rejects_invalid_and_reserved_theme_names() -> Result<(), io::Error> {
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path();
     for bad in [
         "",
         "   ",
@@ -319,27 +302,29 @@ fn rejects_invalid_and_reserved_theme_names() {
             "expected {bad:?} rejected"
         );
         assert_eq!(
-            create_theme_file(&dir, bad, ThemePalette::from_preset(ThemePreset::Tokyo))
+            create_theme_file(dir, bad, ThemePalette::from_preset(ThemePreset::Tokyo))
                 .err()
                 .map(|e| e.kind()),
             Some(io::ErrorKind::InvalidInput)
         );
         assert_eq!(
-            resolve_existing_theme_file(&dir, bad)
+            resolve_existing_theme_file(dir, bad)
                 .err()
                 .map(|e| e.kind()),
             Some(io::ErrorKind::InvalidInput)
         );
     }
+    Ok(())
 }
 
 #[test]
 fn create_and_resolve_theme_files_clone_uncommented_and_round_trip() -> Result<(), io::Error> {
-    let dir = temp_themes_dir("create-resolve");
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path();
 
     // Missing file returns NotFound and never creates it.
     assert_eq!(
-        resolve_existing_theme_file(&dir, "my-nord")
+        resolve_existing_theme_file(dir, "my-nord")
             .err()
             .map(|e| e.kind()),
         Some(io::ErrorKind::NotFound)
@@ -349,7 +334,7 @@ fn create_and_resolve_theme_files_clone_uncommented_and_round_trip() -> Result<(
     // Creating from a built-in preset writes all tokens uncommented with no `base` key.
     let tokyo_palette = ThemePalette::from_preset(ThemePreset::Tokyo);
     let tokyo = Theme::from_palette(tokyo_palette);
-    let path = create_theme_file(&dir, "My-Nord", tokyo_palette)?;
+    let path = create_theme_file(dir, "My-Nord", tokyo_palette)?;
     assert_eq!(path, dir.join("my-nord.toml"));
     let body = fs::read_to_string(&path)?;
     assert!(!body.contains("base ="));
@@ -361,7 +346,7 @@ fn create_and_resolve_theme_files_clone_uncommented_and_round_trip() -> Result<(
     // Creating again must fail with AlreadyExists (never overwrite or silently succeed).
     assert_eq!(
         create_theme_file(
-            &dir,
+            dir,
             "my-nord",
             ThemePalette::from_preset(ThemePreset::Light)
         )
@@ -371,22 +356,22 @@ fn create_and_resolve_theme_files_clone_uncommented_and_round_trip() -> Result<(
     );
 
     // Resolving an existing theme returns its path.
-    assert_eq!(resolve_existing_theme_file(&dir, "MY-NORD")?, path);
+    assert_eq!(resolve_existing_theme_file(dir, "MY-NORD")?, path);
 
-    let reg = ThemeRegistry::load_from_dir(&dir);
+    let reg = ThemeRegistry::load_from_dir(dir);
     let Some(nord_entry) = reg.find("my-nord") else {
         return Err(io::Error::other("my-nord theme should load cleanly"));
     };
     assert!(nord_entry.is_custom);
     assert_eq!(nord_entry.theme, tokyo);
 
-    fs::remove_dir_all(&dir)?;
     Ok(())
 }
 
 #[test]
 fn create_theme_file_clones_custom_theme_with_all_color_variants() -> Result<(), io::Error> {
-    let dir = temp_themes_dir("clone-mixed");
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path();
     let mixed = ThemePalette {
         is_light: true,
         surface_bg: ThemeColor::rgb(0xfa, 0xf8, 0xf5),
@@ -417,9 +402,9 @@ fn create_theme_file_clones_custom_theme_with_all_color_variants() -> Result<(),
             ThemeColor::Named(NamedColor::LightMagenta),
         ],
     };
-    create_theme_file(&dir, "mixed", mixed)?;
+    create_theme_file(dir, "mixed", mixed)?;
 
-    let reg = ThemeRegistry::load_from_dir(&dir);
+    let reg = ThemeRegistry::load_from_dir(dir);
     let Some(mixed_entry) = reg.find("mixed") else {
         return Err(io::Error::other("mixed theme should load cleanly"));
     };
@@ -427,6 +412,5 @@ fn create_theme_file_clones_custom_theme_with_all_color_variants() -> Result<(),
     assert_eq!(mixed_entry.palette, mixed);
     assert_eq!(mixed_entry.theme, Theme::from_palette(mixed));
 
-    fs::remove_dir_all(&dir)?;
     Ok(())
 }

@@ -300,13 +300,13 @@ pub fn reset_window_title() {
 /// Resets the terminal window/tab title only if [`set_window_title`] was called since startup or
 /// the previous reset.
 pub fn reset_window_title_if_modified() {
-    let _ = reset_window_title_if_modified_with(|seq| {
+    let _ = reset_window_title_if_modified_with(&WINDOW_TITLE_MODIFIED, |seq| {
         write_stdout_sequence(seq, "OSC 0 window title reset");
     });
 }
 
-fn reset_window_title_if_modified_with(emit: impl FnOnce(&str)) -> bool {
-    if WINDOW_TITLE_MODIFIED.swap(false, Ordering::Relaxed) {
+fn reset_window_title_if_modified_with(modified: &AtomicBool, emit: impl FnOnce(&str)) -> bool {
+    if modified.swap(false, Ordering::Relaxed) {
         emit("\x1b]0;\x07");
         true
     } else {

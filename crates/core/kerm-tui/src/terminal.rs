@@ -82,11 +82,9 @@ impl TerminalSession {
         restore: impl FnOnce() -> std::io::Result<()>,
         mouse_capture: bool,
     ) -> std::io::Result<Self> {
-        let prev_hook = std::panic::take_hook();
         let terminal = match init() {
             Ok(terminal) => terminal,
             Err(err) => {
-                std::panic::set_hook(prev_hook);
                 if let Err(restore_err) = restore() {
                     tracing::debug!(
                         error = %restore_err,
@@ -96,6 +94,7 @@ impl TerminalSession {
                 return Err(err);
             }
         };
+        let prev_hook = std::panic::take_hook();
         if let Ok(mut guard) = ACTIVE_UI_THREAD.lock() {
             *guard = Some(std::thread::current().id());
         }

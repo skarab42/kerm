@@ -1055,12 +1055,12 @@ fn custom_theme_new_and_builtin_edit_validation_work() -> Result<(), Box<dyn std
 #[test]
 fn custom_theme_commands_reload_and_edit_work() -> Result<(), Box<dyn std::error::Error>> {
     let _locale = crate::i18n::TestLocaleGuard::set("en");
-    let dir = std::env::temp_dir().join(format!("kerm-chat-theme-cmd-test-{}", std::process::id()));
-    std::fs::create_dir_all(&dir)?;
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path();
     std::fs::write(dir.join("nord.toml"), "accent = \"#88c0d0\"\n")?;
 
     let (mut state, _, _, _) = seeded_chat_state()?;
-    let reg = kerm_tui::ThemeRegistry::load_from_dir(&dir);
+    let reg = kerm_tui::ThemeRegistry::load_from_dir(dir);
     let reload_fx = type_and_enter(&mut state, "/theme reload");
     assert!(reload_fx.contains(&Effect::Session(SessionEffect::ReloadThemes)));
     let _ = reduce(
@@ -1101,7 +1101,6 @@ fn custom_theme_commands_reload_and_edit_work() -> Result<(), Box<dyn std::error
         assert_eq!(state.banner.as_ref().map(|b| b.kind), Some(expected));
     }
 
-    std::fs::remove_dir_all(&dir)?;
     Ok(())
 }
 
@@ -1109,21 +1108,19 @@ fn custom_theme_commands_reload_and_edit_work() -> Result<(), Box<dyn std::error
 fn theme_new_created_outcome_registers_activates_and_persists()
 -> Result<(), Box<dyn std::error::Error>> {
     let _locale = crate::i18n::TestLocaleGuard::set("en");
-    let dir = std::env::temp_dir().join(format!("kerm-chat-theme-new-test-{}", std::process::id()));
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir)?;
-    }
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path();
     let (mut state, _, _, _) = seeded_chat_state()?;
     state.apply_theme_name("tokyo");
 
     let gruvbox_path = kerm_tui::create_theme_file(
-        &dir,
+        dir,
         "gruvbox",
         state
             .theme_registry
             .active_source_palette(&state.theme_name),
     )?;
-    let reloaded = kerm_tui::PaletteRegistry::load_from_dir(&dir);
+    let reloaded = kerm_tui::PaletteRegistry::load_from_dir(dir);
     let fx = reduce(
         &mut state,
         Action::Workspace(WorkspaceAction::ThemeFileResult(
@@ -1151,7 +1148,6 @@ fn theme_new_created_outcome_registers_activates_and_persists()
         Some(BannerKind::Info)
     );
 
-    std::fs::remove_dir_all(&dir)?;
     Ok(())
 }
 
@@ -1160,17 +1156,13 @@ fn custom_theme_scrolled_picker_click_applies_entry() -> Result<(), Box<dyn std:
     use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
     use ratatui::layout::Rect;
 
-    let dir =
-        std::env::temp_dir().join(format!("kerm-chat-theme-click-test-{}", std::process::id()));
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir)?;
-    }
-    std::fs::create_dir_all(&dir)?;
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path();
     std::fs::write(dir.join("nord.toml"), "accent = \"#88c0d0\"\n")?;
     std::fs::write(dir.join("solar.toml"), "accent = \"#b58900\"\n")?;
 
     let (mut state, _, _, _) = seeded_chat_state()?;
-    state.reload_themes(kerm_tui::ThemeRegistry::load_from_dir(&dir));
+    state.reload_themes(kerm_tui::ThemeRegistry::load_from_dir(dir));
     type_and_enter(&mut state, "/theme");
     state.layout.set(crate::state::LayoutRegions {
         overlay_modal: Rect::new(10, 4, 56, 10),
@@ -1196,7 +1188,6 @@ fn custom_theme_scrolled_picker_click_applies_entry() -> Result<(), Box<dyn std:
         ))]
     );
 
-    std::fs::remove_dir_all(&dir)?;
     Ok(())
 }
 
@@ -2163,8 +2154,8 @@ fn custom_status_commands_and_status_picker_clear_emit_expected_effects()
 fn drag_and_drop_and_empty_submit_emit_send_with_attachments()
 -> Result<(), Box<dyn std::error::Error>> {
     let (mut state, ..) = seeded_chat_state()?;
-    let tmp =
-        std::env::temp_dir().join(format!("kerm-chat-attach-test-{}.txt", std::process::id()));
+    let dir = tempfile::tempdir()?;
+    let tmp = dir.path().join("attach-test.txt");
     std::fs::write(&tmp, b"hello attachment")?;
 
     let quoted = format!("\"{}\"", tmp.display());
@@ -2182,7 +2173,6 @@ fn drag_and_drop_and_empty_submit_emit_send_with_attachments()
             if p.message.is_empty() && p.attachments.len() == 1 && p.root_post_id.is_none()
     )));
     assert_eq!(state.pending_attachments.len(), 0);
-    std::fs::remove_file(&tmp)?;
     Ok(())
 }
 

@@ -33,34 +33,35 @@ impl GraphicsProtocol {
     /// [`Self::Halfblocks`] when `monochrome` (`NO_COLOR`) is set or inside VS Code terminals.
     #[must_use]
     pub fn detect(monochrome: bool) -> Self {
+        Self::detect_from_env(monochrome, |name| std::env::var(name).ok())
+    }
+
+    /// Detects the best supported graphics protocol using an injected environment lookup.
+    #[must_use]
+    pub fn detect_from_env(monochrome: bool, lookup: impl Fn(&str) -> Option<String>) -> Self {
         if monochrome {
             return Self::Halfblocks;
         }
-        if let Ok(forced) = std::env::var("KERM_GRAPHICS")
+        if let Some(forced) = lookup("KERM_GRAPHICS")
             && let Some(parsed) = Self::parse_override(&forced)
         {
             return parsed;
         }
-        let term_program = std::env::var("TERM_PROGRAM")
+        let term_program = lookup("TERM_PROGRAM")
             .unwrap_or_default()
             .to_ascii_lowercase();
         if term_program.contains("vscode") {
             return Self::Halfblocks;
         }
-        let term = std::env::var("TERM")
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        if std::env::var_os("KITTY_WINDOW_ID").is_some()
+        let term = lookup("TERM").unwrap_or_default().to_ascii_lowercase();
+        if lookup("KITTY_WINDOW_ID").is_some()
             || term.contains("kitty")
             || term_program.contains("wezterm")
             || term_program.contains("ghostty")
         {
             return Self::Kitty;
         }
-        if std::env::var_os("WT_SESSION").is_some()
-            || term.contains("sixel")
-            || term.contains("foot")
-        {
+        if lookup("WT_SESSION").is_some() || term.contains("sixel") || term.contains("foot") {
             return Self::Sixel;
         }
         Self::Halfblocks

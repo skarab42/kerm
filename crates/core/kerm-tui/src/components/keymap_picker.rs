@@ -356,19 +356,13 @@ mod tests {
     #[test]
     fn render_keymap_picker_modal_handles_many_custom_keymaps_and_scrolls()
     -> Result<(), Box<dyn std::error::Error>> {
-        let dir = std::env::temp_dir().join(format!(
-            "kerm-tui-keymap-picker-scroll-test-{}",
-            std::process::id()
-        ));
-        if dir.exists() {
-            fs::remove_dir_all(&dir)?;
-        }
-        fs::create_dir_all(&dir)?;
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path();
         for idx in 1..=14 {
             let name = format!("custom-{idx:02}");
             fs::write(dir.join(format!("{name}.toml")), "base = \"vim\"\n")?;
         }
-        let registry = KeymapRegistry::load_from_dir(&dir);
+        let registry = KeymapRegistry::load_from_dir(dir);
         assert_eq!(registry.entries().len(), 17);
 
         let common = CommonKeymap::from_preset(KeymapPreset::Default);
@@ -389,7 +383,6 @@ mod tests {
         );
         assert_eq!(hit, Some(16));
 
-        fs::remove_dir_all(&dir)?;
         Ok(())
     }
 }

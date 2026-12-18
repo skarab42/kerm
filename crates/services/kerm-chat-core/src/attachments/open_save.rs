@@ -93,13 +93,20 @@ fn save_bytes_in_dir(dir: &Path, safe_name: &str, bytes: &[u8]) -> std::io::Resu
 /// Returns [`FileSaveError::OpenBlocked`] for executable/script extensions, or
 /// [`FileSaveError::OpenFailed`] if writing the temporary file fails.
 pub fn save_bytes_to_temp_open(filename: &str, bytes: &[u8]) -> Result<PathBuf, FileSaveError> {
+    save_bytes_to_temp_open_in_dir(&resolve_private_open_dir(), filename, bytes)
+}
+
+fn save_bytes_to_temp_open_in_dir(
+    dir: &Path,
+    filename: &str,
+    bytes: &[u8],
+) -> Result<PathBuf, FileSaveError> {
     let safe = sanitize_filename(filename);
     if is_blocked_executable_extension(&safe) {
         return Err(FileSaveError::OpenBlocked(safe));
     }
-    let dir = resolve_private_open_dir();
-    write_temp_open_in_dir(&dir, &safe, bytes).map_err(|err| {
-        log_save_io_error(&dir, &safe, &err, "open-cache");
+    write_temp_open_in_dir(dir, &safe, bytes).map_err(|err| {
+        log_save_io_error(dir, &safe, &err, "open-cache");
         FileSaveError::OpenFailed(filename.to_owned())
     })
 }
@@ -238,7 +245,9 @@ mod tests {
     }
 
     #[test]
-    fn blocks_executable_and_script_extensions_on_open() {
+    fn blocks_executable_and_script_extensions_on_open() -> std::io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let isolated = tmp.path().join("never-created");
         for bad in [
             "invoice.pdf.exe",
             "SCRIPT.PS1",
@@ -249,91 +258,82 @@ mod tests {
             "shell.command",
         ] {
             assert!(is_blocked_executable_extension(bad), "should block {bad}");
-            assert!(save_bytes_to_temp_open(bad, b"payload").is_err());
+            assert!(matches!(
+                save_bytes_to_temp_open_in_dir(&isolated, bad, b"payload"),
+                Err(FileSaveError::OpenBlocked(_))
+            ));
         }
+        assert!(!isolated.exists());
         for ok in ["report.pdf", "photo.png", "notes.md", "archive.zip"] {
             assert!(!is_blocked_executable_extension(ok), "should allow {ok}");
         }
+        Ok(())
     }
 
     #[test]
     fn temp_open_writes_unique_private_files() -> std::io::Result<()> {
-        let dir = std::env::temp_dir().join(format!("kerm-open-test-{}", std::process::id()));
-        if dir.exists() {
-            std::fs::remove_dir_all(&dir)?;
-        }
-        let first = write_temp_open_in_dir(&dir, "report.txt", b"hello")?;
-        let second = write_temp_open_in_dir(&dir, "report.txt", b"world")?;
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path();
+        let first = write_temp_open_in_dir(dir, "report.txt", b"hello")?;
+        let second = write_temp_open_in_dir(dir, "report.txt", b"world")?;
         assert_ne!(first, second);
         assert_eq!(std::fs::read(&first)?, b"hello");
         assert_eq!(std::fs::read(&second)?, b"world");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            assert_eq!(std::fs::metadata(&dir)?.permissions().mode() & 0o777, 0o700);
+            assert_eq!(std::fs::metadata(dir)?.permissions().mode() & 0o777, 0o700);
             assert_eq!(
                 std::fs::metadata(&first)?.permissions().mode() & 0o777,
                 0o600
             );
         }
-        std::fs::remove_dir_all(&dir)?;
         Ok(())
     }
 
-    fn assert_concurrent_saves_preserve_payloads<F>(prefix: &str, save_fn: F) -> std::io::Result<()>
+    fn assert_concurrent_saves_preserve_payloads<F>(save_fn: F) -> std::io::Result<()>
     where
         F: Fn(&Path, &str, &[u8]) -> std::io::Result<PathBuf> + Sync,
     {
-        let dir = std::env::temp_dir().join(format!("{prefix}-{}", std::process::id()));
-        if dir.exists() {
-            std::fs::remove_dir_all(&dir)?;
-        }
-        std::fs::create_dir_all(&dir)?;
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path();
 
-        let result = (|| -> std::io::Result<()> {
-            for round in 0..32_u32 {
-                let name = format!("report-{round}.txt");
-                let barrier = std::sync::Barrier::new(2);
-                let (res_a, res_b) = std::thread::scope(|s| {
-                    let h1 = s.spawn(|| {
-                        barrier.wait();
-                        save_fn(&dir, &name, b"payload-alpha")
-                    });
-                    let h2 = s.spawn(|| {
-                        barrier.wait();
-                        save_fn(&dir, &name, b"payload-beta")
-                    });
-                    (
-                        h1.join()
-                            .map_err(|_| std::io::Error::other("thread A panicked")),
-                        h2.join()
-                            .map_err(|_| std::io::Error::other("thread B panicked")),
-                    )
+        for round in 0..32_u32 {
+            let name = format!("report-{round}.txt");
+            let barrier = std::sync::Barrier::new(2);
+            let (res_a, res_b) = std::thread::scope(|s| {
+                let h1 = s.spawn(|| {
+                    barrier.wait();
+                    save_fn(dir, &name, b"payload-alpha")
                 });
-                let path_a = res_a??;
-                let path_b = res_b??;
-                assert_ne!(path_a, path_b, "round {round}: concurrent saves collided");
-                assert_eq!(std::fs::read(&path_a)?, b"payload-alpha");
-                assert_eq!(std::fs::read(&path_b)?, b"payload-beta");
-            }
-            Ok(())
-        })();
-
-        let cleanup = std::fs::remove_dir_all(&dir);
-        result.and(cleanup)
+                let h2 = s.spawn(|| {
+                    barrier.wait();
+                    save_fn(dir, &name, b"payload-beta")
+                });
+                (
+                    h1.join()
+                        .map_err(|_| std::io::Error::other("thread A panicked")),
+                    h2.join()
+                        .map_err(|_| std::io::Error::other("thread B panicked")),
+                )
+            });
+            let path_a = res_a??;
+            let path_b = res_b??;
+            assert_ne!(path_a, path_b, "round {round}: concurrent saves collided");
+            assert_eq!(std::fs::read(&path_a)?, b"payload-alpha");
+            assert_eq!(std::fs::read(&path_b)?, b"payload-beta");
+        }
+        Ok(())
     }
 
     #[test]
     fn concurrent_download_saves_preserve_both_payloads() -> std::io::Result<()> {
-        assert_concurrent_saves_preserve_payloads("kerm-concurrent-dl-test", save_bytes_in_dir)
+        assert_concurrent_saves_preserve_payloads(save_bytes_in_dir)
     }
 
     #[test]
     fn concurrent_temp_open_saves_preserve_both_payloads() -> std::io::Result<()> {
-        assert_concurrent_saves_preserve_payloads(
-            "kerm-concurrent-open-test",
-            write_temp_open_in_dir,
-        )
+        assert_concurrent_saves_preserve_payloads(write_temp_open_in_dir)
     }
 
     fn assert_already_exists(res: &std::io::Result<PathBuf>, label: &str) {
@@ -345,43 +345,34 @@ mod tests {
 
     #[test]
     fn suffix_exhaustion_preserves_existing_files() -> std::io::Result<()> {
-        let dir =
-            std::env::temp_dir().join(format!("kerm-exhausted-suffix-test-{}", std::process::id()));
-        if dir.exists() {
-            std::fs::remove_dir_all(&dir)?;
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path();
+
+        let base = dir.join("report.txt");
+        std::fs::write(&base, b"original-base")?;
+        for n in 1..=999_u16 {
+            std::fs::write(
+                dir.join(format!("report ({n}).txt")),
+                format!("occupied-{n}"),
+            )?;
         }
-        std::fs::create_dir_all(&dir)?;
 
-        let result = (|| -> std::io::Result<()> {
-            let base = dir.join("report.txt");
-            std::fs::write(&base, b"original-base")?;
-            for n in 1..=999_u16 {
-                std::fs::write(
-                    dir.join(format!("report ({n}).txt")),
-                    format!("occupied-{n}"),
-                )?;
-            }
+        assert_already_exists(
+            &save_bytes_in_dir(dir, "report.txt", b"new-download"),
+            "download suffix exhaustion",
+        );
+        assert_already_exists(
+            &write_temp_open_in_dir(dir, "report.txt", b"new-open"),
+            "temp-open suffix exhaustion",
+        );
 
-            assert_already_exists(
-                &save_bytes_in_dir(&dir, "report.txt", b"new-download"),
-                "download suffix exhaustion",
+        assert_eq!(std::fs::read(&base)?, b"original-base");
+        for n in 1..=999_u16 {
+            assert_eq!(
+                std::fs::read(dir.join(format!("report ({n}).txt")))?,
+                format!("occupied-{n}").as_bytes()
             );
-            assert_already_exists(
-                &write_temp_open_in_dir(&dir, "report.txt", b"new-open"),
-                "temp-open suffix exhaustion",
-            );
-
-            assert_eq!(std::fs::read(&base)?, b"original-base");
-            for n in 1..=999_u16 {
-                assert_eq!(
-                    std::fs::read(dir.join(format!("report ({n}).txt")))?,
-                    format!("occupied-{n}").as_bytes()
-                );
-            }
-            Ok(())
-        })();
-
-        let cleanup = std::fs::remove_dir_all(&dir);
-        result.and(cleanup)
+        }
+        Ok(())
     }
 }

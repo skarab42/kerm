@@ -1,24 +1,10 @@
-use std::{
-    fs, io,
-    path::PathBuf,
-    sync::atomic::{AtomicU64, Ordering},
-};
+use std::{fs, io};
 
 use super::{
     NamedColor, PaletteRegistry, Rgb, ThemeColor, ThemeCommandArg, ThemePalette, ThemePreset,
     create_theme_file, nick_color_index, normalize_custom_theme_name, parse_color,
     parse_theme_command_arg, resolve_existing_theme_file,
 };
-
-static COUNTER: AtomicU64 = AtomicU64::new(0);
-
-fn temp_themes_dir(label: &str) -> PathBuf {
-    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-    std::env::temp_dir().join(format!(
-        "kerm-app-theme-test-{label}-{}-{n}",
-        std::process::id()
-    ))
-}
 
 #[test]
 fn nick_color_index_is_deterministic_and_handles_zero_len() {
@@ -77,7 +63,8 @@ fn parse_color_accepts_hex_named_indexed_and_reset() -> Result<(), Box<dyn std::
 
 #[test]
 fn create_theme_file_preserves_is_light_surface_tokens_and_all_variants() -> Result<(), io::Error> {
-    let dir = temp_themes_dir("roundtrip");
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path();
     let custom = ThemePalette {
         is_light: true,
         surface_bg: ThemeColor::Rgb(Rgb::new(0xfa, 0xf8, 0xf5)),
@@ -108,32 +95,31 @@ fn create_theme_file_preserves_is_light_surface_tokens_and_all_variants() -> Res
             ThemeColor::Named(NamedColor::LightMagenta),
         ],
     };
-    let path = create_theme_file(&dir, "mixed", custom)?;
+    let path = create_theme_file(dir, "mixed", custom)?;
     let raw = fs::read_to_string(&path)?;
     assert!(raw.contains("is_light = true"));
     assert!(raw.contains("surface_bg = \"#faf8f5\""));
     assert!(raw.contains("surface_fg = \"#1e1e2e\""));
 
-    let reg = PaletteRegistry::load_from_dir(&dir);
+    let reg = PaletteRegistry::load_from_dir(dir);
     let Some(entry) = reg.find("mixed") else {
         return Err(io::Error::other("mixed palette should load cleanly"));
     };
     assert!(entry.is_custom);
     assert_eq!(entry.palette, custom);
-    assert_eq!(resolve_existing_theme_file(&dir, "MIXED")?, path);
+    assert_eq!(resolve_existing_theme_file(dir, "MIXED")?, path);
 
-    fs::remove_dir_all(&dir)?;
     Ok(())
 }
 
 #[test]
 fn custom_light_theme_omitting_tokens_inherits_light_defaults() -> Result<(), io::Error> {
-    let dir = temp_themes_dir("light-defaults");
-    fs::create_dir_all(&dir)?;
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path();
     let path = dir.join("daylight.toml");
     fs::write(&path, "is_light = true\naccent = \"#2255aa\"\n")?;
 
-    let reg = PaletteRegistry::load_from_dir(&dir);
+    let reg = PaletteRegistry::load_from_dir(dir);
     let Some(entry) = reg.find("daylight") else {
         return Err(io::Error::other("daylight palette should load cleanly"));
     };
@@ -151,7 +137,6 @@ fn custom_light_theme_omitting_tokens_inherits_light_defaults() -> Result<(), io
         }
     );
 
-    fs::remove_dir_all(&dir)?;
     Ok(())
 }
 

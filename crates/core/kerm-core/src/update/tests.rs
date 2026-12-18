@@ -412,11 +412,8 @@ fn update_state_persistence_cadence_and_pending_changelog() -> Result<(), crate:
     assert!(state.pending_changelog.is_some());
 
     // Persistence round-trip
-    let dir = std::env::temp_dir().join(format!("kerm-update-state-test-{}", std::process::id()));
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir)?;
-    }
-    let path = dir.join("nested").join("update-state.json");
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("nested").join("update-state.json");
     assert_eq!(load_update_state(&path), UpdateState::default());
 
     save_update_state(&path, &state)?;
@@ -432,21 +429,14 @@ fn update_state_persistence_cadence_and_pending_changelog() -> Result<(), crate:
     std::fs::write(&path, "{not-json")?;
     assert_eq!(load_update_state(&path), UpdateState::default());
 
-    std::fs::remove_dir_all(&dir)?;
     Ok(())
 }
 
 #[tokio::test]
 async fn stages_pending_changelog_only_after_install_succeeds()
 -> Result<(), Box<dyn std::error::Error>> {
-    let dir = std::env::temp_dir().join(format!(
-        "kerm-update-stage-order-test-{}",
-        std::process::id()
-    ));
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir)?;
-    }
-    let state_path = dir.join("update-state.json");
+    let tmp = tempfile::tempdir()?;
+    let state_path = tmp.path().join("update-state.json");
     let release = ReleaseInfo {
         tag_name: "v0.2.0".to_owned(),
         version: "0.2.0".to_owned(),
@@ -487,7 +477,6 @@ async fn stages_pending_changelog_only_after_install_succeeds()
         })
     );
 
-    std::fs::remove_dir_all(&dir)?;
     Ok(())
 }
 

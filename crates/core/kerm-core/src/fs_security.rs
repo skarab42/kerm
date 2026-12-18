@@ -149,12 +149,9 @@ mod tests {
 
     #[test]
     fn write_and_append_private_files_and_restrict_dir() -> std::io::Result<()> {
-        let dir = std::env::temp_dir().join(format!("kerm-fs-sec-test-{}", std::process::id()));
-        if dir.exists() {
-            std::fs::remove_dir_all(&dir)?;
-        }
-        std::fs::create_dir_all(&dir)?;
-        restrict_dir_permissions(&dir)?;
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path();
+        restrict_dir_permissions(dir)?;
 
         let secret = dir.join("secret.env");
         write_secret_file(&secret, "KERM_API_TOKEN=abc\n")?;
@@ -174,7 +171,7 @@ mod tests {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            assert_eq!(std::fs::metadata(&dir)?.permissions().mode() & 0o777, 0o700);
+            assert_eq!(std::fs::metadata(dir)?.permissions().mode() & 0o777, 0o700);
             assert_eq!(
                 std::fs::metadata(&secret)?.permissions().mode() & 0o777,
                 0o600
@@ -182,16 +179,13 @@ mod tests {
             assert_eq!(std::fs::metadata(&log)?.permissions().mode() & 0o777, 0o600);
         }
 
-        std::fs::remove_dir_all(&dir)?;
         Ok(())
     }
 
     #[test]
     fn write_file_atomic_creates_overwrites_and_leaves_no_temp_files() -> std::io::Result<()> {
-        let dir = std::env::temp_dir().join(format!("kerm-fs-atomic-test-{}", std::process::id()));
-        if dir.exists() {
-            std::fs::remove_dir_all(&dir)?;
-        }
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path();
         let target = dir.join("nested").join("state.json");
 
         write_file_atomic(&target, b"{\"v\":1}")?;
@@ -204,7 +198,6 @@ mod tests {
             std::fs::read_dir(dir.join("nested"))?.collect::<std::io::Result<Vec<_>>>()?;
         assert_eq!(entries.len(), 1);
 
-        std::fs::remove_dir_all(&dir)?;
         Ok(())
     }
 }

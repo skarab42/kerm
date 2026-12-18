@@ -177,14 +177,9 @@ fn dispatch_preference_or_notify_effect(
         }
         SessionEffect::SaveUpdateCheck(_)
         | SessionEffect::CheckForUpdate
-        | SessionEffect::InstallUpdate(_) => dispatch_update_effect(ctx, effect),
-        SessionEffect::Notify {
-            title,
-            body,
-            desktop,
-            bell,
-        } => dispatch_notification(ctx.notify_caps, &title, &body, desktop, bell),
-        SessionEffect::SetWindowTitle(title) => apply_window_title(&title),
+        | SessionEffect::InstallUpdate(_)
+        | SessionEffect::Notify { .. }
+        | SessionEffect::SetWindowTitle(_) => dispatch_update_or_notify_effect(ctx, effect),
         SessionEffect::Redraw
         | SessionEffect::ConnectWithToken { .. }
         | SessionEffect::StartRealtime { .. }
@@ -197,7 +192,7 @@ fn dispatch_preference_or_notify_effect(
     }
 }
 
-fn dispatch_update_effect(ctx: &mut RuntimeContext, effect: SessionEffect) {
+fn dispatch_update_or_notify_effect(ctx: &mut RuntimeContext, effect: SessionEffect) {
     let path = kerm_tui::UiConfigStore::kerm_paths(&ctx.store).update_state_path();
     let app = ("kerm-chat", env!("CARGO_PKG_VERSION"));
     let wrap = |ev| crate::action::Action::Workspace(crate::action::WorkspaceAction::Update(ev));
@@ -208,6 +203,25 @@ fn dispatch_update_effect(ctx: &mut RuntimeContext, effect: SessionEffect) {
         }
         SessionEffect::InstallUpdate(release) => {
             kerm_core::update::spawn_install_update(app, path, release, ctx.tx.clone(), wrap);
+        }
+        SessionEffect::Notify {
+            title,
+            body,
+            desktop,
+            bell,
+        } => {
+            #[cfg(test)]
+            if ctx.fake_io {
+                return;
+            }
+            dispatch_notification(ctx.notify_caps, &title, &body, desktop, bell);
+        }
+        SessionEffect::SetWindowTitle(title) => {
+            #[cfg(test)]
+            if ctx.fake_io {
+                return;
+            }
+            apply_window_title(&title);
         }
         _ => {}
     }

@@ -1,6 +1,7 @@
 //! Runtime session bootstrap: initial config hydration, auto-nick lookup, and initial room join.
 
 use kerm_core::BearerToken;
+#[cfg(not(test))]
 use kerm_tui::NotifyCapabilities;
 use tokio::sync::mpsc;
 
@@ -31,17 +32,17 @@ pub(super) async fn init_runtime_session(
     launch: LaunchOptions,
 ) -> (AppState, RuntimeContext, mpsc::Receiver<Action>) {
     let (tx, rx) = mpsc::channel::<Action>(ACTION_CHANNEL_CAPACITY);
-    let notify_caps = NotifyCapabilities::from_env();
     let mut state = AppState::new(
         kerm_tui::ThemePreset::default(),
         config.nick.clone(),
         config.recent_rooms.clone(),
     );
     state.theme_registry = theme_registry;
+    hydrate_terminal_capabilities(&mut state);
     state.apply_theme_name(&config.ui.theme);
     state.keymap_registry = keymap_registry;
     state.apply_keymap_name(&config.tui.keymap);
-    state.notify_caps = notify_caps;
+    let notify_caps = state.notify_caps;
     state.notifications = config.notifications;
     state.preferred_input.clone_from(&config.audio_input);
     state.preferred_output.clone_from(&config.audio_output);
@@ -76,6 +77,16 @@ pub(super) async fn init_runtime_session(
     }
     (state, ctx, rx)
 }
+
+#[cfg(not(test))]
+fn hydrate_terminal_capabilities(state: &mut AppState) {
+    state.theme.monochrome = kerm_tui::Theme::env_no_color();
+    state.graphics_protocol = kerm_tui::GraphicsProtocol::detect(state.theme.monochrome);
+    state.notify_caps = NotifyCapabilities::from_env();
+}
+
+#[cfg(test)]
+const fn hydrate_terminal_capabilities(_state: &mut AppState) {}
 
 fn maybe_spawn_profile_nick_lookup(ctx: &RuntimeContext, auto_nick_eligible: bool) {
     if !auto_nick_eligible {

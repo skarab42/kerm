@@ -28,6 +28,21 @@ fn dir_listing_cache() -> &'static Mutex<Option<CachedDirListing>> {
     CACHE.get_or_init(|| Mutex::new(None))
 }
 
+fn read_dir_entries(read_target: &Path) -> Vec<(String, bool)> {
+    let Ok(entries) = std::fs::read_dir(read_target) else {
+        return Vec::new();
+    };
+    entries
+        .take(MAX_DIR_SCAN)
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let name = entry.file_name().to_str()?.to_owned();
+            let is_dir = entry.file_type().is_ok_and(|ft| ft.is_dir());
+            Some((name, is_dir))
+        })
+        .collect()
+}
+
 fn read_dir_entries_cached(read_target: &Path) -> Vec<(String, bool)> {
     if let Ok(guard) = dir_listing_cache().lock()
         && let Some(cached) = guard.as_ref()
@@ -37,19 +52,7 @@ fn read_dir_entries_cached(read_target: &Path) -> Vec<(String, bool)> {
         return cached.entries.clone();
     }
 
-    let Ok(entries) = std::fs::read_dir(read_target) else {
-        return Vec::new();
-    };
-    let listed: Vec<(String, bool)> = entries
-        .take(MAX_DIR_SCAN)
-        .filter_map(Result::ok)
-        .filter_map(|entry| {
-            let name = entry.file_name().to_str()?.to_owned();
-            let is_dir = entry.file_type().is_ok_and(|ft| ft.is_dir());
-            Some((name, is_dir))
-        })
-        .collect();
-
+    let listed = read_dir_entries(read_target);
     if let Ok(mut guard) = dir_listing_cache().lock() {
         *guard = Some(CachedDirListing {
             dir: read_target.to_path_buf(),
@@ -81,6 +84,15 @@ pub fn expand_tilde_path(raw: &str) -> PathBuf {
 /// Computes inline completions for `/attach <arg>` (suggesting `clipboard` and local paths).
 #[must_use]
 pub fn complete_attach_candidates(cmd: &str, arg: &str) -> Vec<SlashCompletion> {
+    complete_attach_candidates_in_dir(cmd, arg, Path::new("."), true)
+}
+
+fn complete_attach_candidates_in_dir(
+    cmd: &str,
+    arg: &str,
+    base_dir: &Path,
+    use_cache: bool,
+) -> Vec<SlashCompletion> {
     let mut results = Vec::new();
     let trimmed = arg.trim_start();
     let has_quote = trimmed.starts_with('"');
@@ -99,20 +111,36 @@ pub fn complete_attach_candidates(cmd: &str, arg: &str) -> Vec<SlashCompletion> 
 
     let remaining = MAX_SUGGESTIONS.saturating_sub(results.len());
     if remaining > 0 {
-        results.extend(complete_fs_paths(cmd, clean, has_quote, remaining));
+        let query = FsCompleteQuery {
+            cmd,
+            clean,
+            has_quote,
+            limit: remaining,
+            base_dir,
+            use_cache,
+        };
+        results.extend(complete_fs_paths(&query));
     }
     results
 }
 
-fn complete_fs_paths(
-    cmd: &str,
-    clean: &str,
+struct FsCompleteQuery<'a> {
+    cmd: &'a str,
+    clean: &'a str,
     has_quote: bool,
     limit: usize,
-) -> Vec<SlashCompletion> {
-    let (dir_prefix, name_prefix, sep) = split_dir_and_name(clean);
-    let read_target = resolve_read_dir(dir_prefix);
-    let entries = read_dir_entries_cached(&read_target);
+    base_dir: &'a Path,
+    use_cache: bool,
+}
+
+fn complete_fs_paths(query: &FsCompleteQuery<'_>) -> Vec<SlashCompletion> {
+    let (dir_prefix, name_prefix, sep) = split_dir_and_name(query.clean);
+    let read_target = resolve_read_dir(dir_prefix, query.base_dir);
+    let entries = if query.use_cache {
+        read_dir_entries_cached(&read_target)
+    } else {
+        read_dir_entries(&read_target)
+    };
 
     let needle = name_prefix.to_lowercase();
     let show_hidden = name_prefix.starts_with('.');
@@ -135,13 +163,13 @@ fn complete_fs_paths(
         .collect();
 
     matched.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
-    matched.truncate(limit);
+    matched.truncate(query.limit);
 
     let fmt = PathFormat {
-        cmd,
+        cmd: query.cmd,
         dir_prefix,
         sep,
-        has_quote,
+        has_quote: query.has_quote,
     };
     matched
         .into_iter()
@@ -166,9 +194,9 @@ fn split_dir_and_name(clean: &str) -> (&str, &str, char) {
     )
 }
 
-fn resolve_read_dir(dir_prefix: &str) -> PathBuf {
+fn resolve_read_dir(dir_prefix: &str, base_dir: &Path) -> PathBuf {
     if dir_prefix.is_empty() {
-        Path::new(".").to_path_buf()
+        base_dir.to_path_buf()
     } else {
         expand_tilde_path(dir_prefix)
     }
@@ -214,25 +242,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn complete_attach_suggests_clipboard_and_local_files() {
-        let base = complete_attach_candidates("/attach", "");
+    fn complete_attach_suggests_clipboard_and_local_files() -> std::io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path();
+        let file = dir.join("demo-pic.png");
+        std::fs::write(&file, b"png")?;
+
+        let base = complete_attach_candidates_in_dir("/attach", "", dir, false);
         assert_eq!(base.first().map(|c| c.label.as_str()), Some("clipboard"));
         assert_eq!(
             base.first().map(|c| c.insert.as_str()),
             Some("/attach clipboard")
         );
-
-        let dir =
-            std::env::temp_dir().join(format!("kerm-chat-path-complete-{}", std::process::id()));
-        assert!(std::fs::create_dir_all(&dir).is_ok());
-        let file = dir.join("demo-pic.png");
-        assert!(std::fs::write(&file, b"png").is_ok());
+        assert!(base.iter().any(|c| c.label == "demo-pic.png"));
 
         let prefix = format!("{}{}demo", dir.display(), std::path::MAIN_SEPARATOR);
-        let matches = complete_attach_candidates("/attach", &prefix);
+        let matches = complete_attach_candidates_in_dir("/attach", &prefix, dir, false);
         assert!(matches.iter().any(|c| c.label == "demo-pic.png"));
 
-        assert!(std::fs::remove_file(&file).is_ok());
-        assert!(std::fs::remove_dir(&dir).is_ok());
+        Ok(())
     }
 }

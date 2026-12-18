@@ -19,14 +19,6 @@ fn mock_keyring() -> Result<Arc<CredentialStore>, CoreError> {
     Ok(store)
 }
 
-fn temp_test_dir(tag: &str) -> std::io::Result<std::path::PathBuf> {
-    let dir = std::env::temp_dir().join(format!("kerm-secrets-{tag}-{}", std::process::id()));
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir)?;
-    }
-    Ok(dir)
-}
-
 #[test]
 fn auth_backend_defaults_to_auto() {
     assert_eq!(AuthBackend::default(), AuthBackend::Auto);
@@ -86,7 +78,8 @@ fn token_scope_maps_to_expected_env_key() {
 fn save_token_refuses_when_persistence_disallowed_or_keyring_unavailable() -> Result<(), CoreError>
 {
     let token = BearerToken::parse("valid-token")?;
-    let dir = temp_test_dir("refuse")?;
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path().to_path_buf();
 
     let disallowed = SecretStore::new(KermPaths::from_dir(dir.clone(), false), AuthBackend::Env);
     assert!(matches!(
@@ -95,7 +88,7 @@ fn save_token_refuses_when_persistence_disallowed_or_keyring_unavailable() -> Re
     ));
 
     let keyring = SecretStore::with_unavailable_keyring(
-        KermPaths::from_dir(dir.clone(), true),
+        KermPaths::from_dir(dir, true),
         AuthBackend::Keyring,
         "no desktop keyring daemon",
     );
@@ -107,16 +100,13 @@ fn save_token_refuses_when_persistence_disallowed_or_keyring_unavailable() -> Re
         })
     ));
 
-    if dir.exists() {
-        std::fs::remove_dir_all(dir)?;
-    }
     Ok(())
 }
 
 #[test]
 fn save_token_preserves_sibling_keys_and_updates_shadowing_service_key() -> Result<(), CoreError> {
-    let dir = temp_test_dir("shadow")?;
-    let paths = KermPaths::from_dir(dir.clone(), true);
+    let tmp = tempfile::tempdir()?;
+    let paths = KermPaths::from_dir(tmp.path().to_path_buf(), true);
     let store = SecretStore::new(paths.clone(), AuthBackend::Env);
 
     let meet_tok = BearerToken::parse("meet-secret")?;
@@ -138,15 +128,14 @@ fn save_token_preserves_sibling_keys_and_updates_shadowing_service_key() -> Resu
         Some("meet-secret")
     );
 
-    std::fs::remove_dir_all(dir)?;
     Ok(())
 }
 
 #[test]
 fn save_token_for_service_uses_shared_scope_when_no_service_override_exists()
 -> Result<(), CoreError> {
-    let dir = temp_test_dir("shared")?;
-    let paths = KermPaths::from_dir(dir.clone(), true);
+    let tmp = tempfile::tempdir()?;
+    let paths = KermPaths::from_dir(tmp.path().to_path_buf(), true);
     let store = SecretStore::new(paths.clone(), AuthBackend::Env);
 
     let tok = BearerToken::parse("shared-secret")?;
@@ -159,16 +148,14 @@ fn save_token_for_service_uses_shared_scope_when_no_service_override_exists()
     );
     assert!(!map.contains_key("KERM_CHAT_API_TOKEN"));
 
-    std::fs::remove_dir_all(dir)?;
     Ok(())
 }
 
 #[test]
 fn save_token_refuses_to_clobber_malformed_dotenv_and_redacts_secret_content()
 -> Result<(), CoreError> {
-    let dir = temp_test_dir("malformed")?;
-    std::fs::create_dir_all(&dir)?;
-    let paths = KermPaths::from_dir(dir.clone(), true);
+    let tmp = tempfile::tempdir()?;
+    let paths = KermPaths::from_dir(tmp.path().to_path_buf(), true);
     let original = "KERM_MEET_API_TOKEN=super-secret-value\nINVALID LINE WITHOUT EQUALS\n";
     std::fs::write(paths.env_path(), original)?;
 
@@ -182,15 +169,14 @@ fn save_token_refuses_to_clobber_malformed_dotenv_and_redacts_secret_content()
     }
     assert_eq!(std::fs::read_to_string(paths.env_path())?, original);
 
-    std::fs::remove_dir_all(dir)?;
     Ok(())
 }
 
 #[test]
 fn save_token_for_service_validates_backend_and_persistence_before_reading_malformed_dotenv()
 -> Result<(), CoreError> {
-    let dir = temp_test_dir("service-refuse-malformed")?;
-    std::fs::create_dir_all(&dir)?;
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path().to_path_buf();
     let paths_allowed = KermPaths::from_dir(dir.clone(), true);
     let original = "INVALID LINE WITHOUT EQUALS\n";
     std::fs::write(paths_allowed.env_path(), original)?;
@@ -210,7 +196,7 @@ fn save_token_for_service_validates_backend_and_persistence_before_reading_malfo
         })
     ));
 
-    let disallowed = SecretStore::new(KermPaths::from_dir(dir.clone(), false), AuthBackend::Env);
+    let disallowed = SecretStore::new(KermPaths::from_dir(dir, false), AuthBackend::Env);
     assert!(matches!(
         disallowed.save_token_for_service("chat", &token),
         Err(CoreError::SecretPersistenceRefused)
@@ -218,15 +204,13 @@ fn save_token_for_service_validates_backend_and_persistence_before_reading_malfo
 
     assert_eq!(std::fs::read_to_string(paths_allowed.env_path())?, original);
 
-    std::fs::remove_dir_all(dir)?;
     Ok(())
 }
 
 #[test]
 fn save_token_preserves_quoted_value_with_spaces_for_reopen() -> Result<(), CoreError> {
-    let dir = temp_test_dir("quoted-spaces")?;
-    std::fs::create_dir_all(&dir)?;
-    let paths = KermPaths::from_dir(dir.clone(), true);
+    let tmp = tempfile::tempdir()?;
+    let paths = KermPaths::from_dir(tmp.path().to_path_buf(), true);
     std::fs::write(paths.env_path(), "APP_LABEL=\"hello world\"\n")?;
 
     let store = SecretStore::new(paths.clone(), AuthBackend::Env);
@@ -245,16 +229,14 @@ fn save_token_preserves_quoted_value_with_spaces_for_reopen() -> Result<(), Core
     let resolved = lookup_dotenv_with_warn(&paths.env_path(), "KERM_DOTENV_TEST_API_TOKEN");
     assert_eq!(resolved.as_deref(), Some("synthetic-token-value"));
 
-    std::fs::remove_dir_all(dir)?;
     Ok(())
 }
 
 #[test]
 fn write_and_read_dotenv_roundtrips_special_characters_without_corruption() -> Result<(), CoreError>
 {
-    let dir = temp_test_dir("special-chars")?;
-    std::fs::create_dir_all(&dir)?;
-    let env_path = dir.join(".env");
+    let tmp = tempfile::tempdir()?;
+    let env_path = tmp.path().join(".env");
 
     let mut entries = BTreeMap::new();
     entries.insert("A_BASE".to_owned(), "expanded_value".to_owned());
@@ -290,15 +272,13 @@ fn write_and_read_dotenv_roundtrips_special_characters_without_corruption() -> R
     let reread = read_dotenv_map(&env_path)?;
     assert_eq!(reread, entries);
 
-    std::fs::remove_dir_all(dir)?;
     Ok(())
 }
 
 #[test]
 fn auto_save_uses_keyring_and_cleans_up_dotenv_file() -> Result<(), CoreError> {
-    let dir = temp_test_dir("auto-cleanup")?;
-    std::fs::create_dir_all(&dir)?;
-    let paths = KermPaths::from_dir(dir.clone(), true);
+    let tmp = tempfile::tempdir()?;
+    let paths = KermPaths::from_dir(tmp.path().to_path_buf(), true);
     let keyring = mock_keyring()?;
 
     // Case 1: `.env` only has KERM_API_TOKEN -> file is deleted after keyring save.
@@ -327,14 +307,13 @@ fn auto_save_uses_keyring_and_cleans_up_dotenv_file() -> Result<(), CoreError> {
         Some("keep-me")
     );
 
-    std::fs::remove_dir_all(dir)?;
     Ok(())
 }
 
 #[test]
 fn auto_falls_back_to_dotenv_when_keyring_unavailable() -> Result<(), CoreError> {
-    let dir = temp_test_dir("auto-fallback")?;
-    let paths = KermPaths::from_dir(dir.clone(), true);
+    let tmp = tempfile::tempdir()?;
+    let paths = KermPaths::from_dir(tmp.path().to_path_buf(), true);
     let store = SecretStore::with_unavailable_keyring(
         paths.clone(),
         AuthBackend::Auto,
@@ -354,15 +333,13 @@ fn auto_falls_back_to_dotenv_when_keyring_unavailable() -> Result<(), CoreError>
         Some("fallback-token")
     );
 
-    std::fs::remove_dir_all(dir)?;
     Ok(())
 }
 
 #[test]
 fn resolve_precedence_respects_auto_keyring_and_env_backends() -> Result<(), CoreError> {
-    let dir = temp_test_dir("resolve-backends")?;
-    std::fs::create_dir_all(&dir)?;
-    let paths = KermPaths::from_dir(dir.clone(), true);
+    let tmp = tempfile::tempdir()?;
+    let paths = KermPaths::from_dir(tmp.path().to_path_buf(), true);
     let keyring = mock_keyring()?;
 
     std::fs::write(paths.env_path(), "KERM_API_TOKEN=dotenv-token\n")?;
@@ -398,16 +375,14 @@ fn resolve_precedence_respects_auto_keyring_and_env_backends() -> Result<(), Cor
         Some("dotenv-token")
     );
 
-    std::fs::remove_dir_all(dir)?;
     Ok(())
 }
 
 #[test]
 fn save_token_for_service_in_auto_updates_existing_service_key_and_cleans_dotenv()
 -> Result<(), CoreError> {
-    let dir = temp_test_dir("auto-service-key")?;
-    std::fs::create_dir_all(&dir)?;
-    let paths = KermPaths::from_dir(dir.clone(), true);
+    let tmp = tempfile::tempdir()?;
+    let paths = KermPaths::from_dir(tmp.path().to_path_buf(), true);
     let keyring = mock_keyring()?;
 
     std::fs::write(
@@ -434,16 +409,14 @@ fn save_token_for_service_in_auto_updates_existing_service_key_and_cleans_dotenv
         Some("shared-keep")
     );
 
-    std::fs::remove_dir_all(dir)?;
     Ok(())
 }
 
 #[test]
 fn clear_token_for_service_clears_keyring_and_dotenv_preserving_unrelated_keys()
 -> Result<(), CoreError> {
-    let dir = temp_test_dir("clear-both")?;
-    std::fs::create_dir_all(&dir)?;
-    let paths = KermPaths::from_dir(dir.clone(), true);
+    let tmp = tempfile::tempdir()?;
+    let paths = KermPaths::from_dir(tmp.path().to_path_buf(), true);
     let keyring = mock_keyring()?;
 
     let store =
@@ -484,15 +457,13 @@ fn clear_token_for_service_clears_keyring_and_dotenv_preserving_unrelated_keys()
     assert!(second.cleared_env_file);
     assert!(!paths.env_path().exists());
 
-    std::fs::remove_dir_all(dir)?;
     Ok(())
 }
 
 #[test]
 fn clear_token_for_service_handles_unavailable_keyring_per_backend() -> Result<(), CoreError> {
-    let dir = temp_test_dir("clear-unavail")?;
-    std::fs::create_dir_all(&dir)?;
-    let paths = KermPaths::from_dir(dir.clone(), true);
+    let tmp = tempfile::tempdir()?;
+    let paths = KermPaths::from_dir(tmp.path().to_path_buf(), true);
     std::fs::write(paths.env_path(), "KERM_API_TOKEN=file-token\n")?;
 
     let strict = SecretStore::with_unavailable_keyring(
@@ -518,7 +489,6 @@ fn clear_token_for_service_handles_unavailable_keyring_per_backend() -> Result<(
     assert!(report.cleared_env_file);
     assert!(!paths.env_path().exists());
 
-    std::fs::remove_dir_all(dir)?;
     Ok(())
 }
 
@@ -553,5 +523,31 @@ fn keyring_error_mapping_never_leaks_secret_bytes() -> Result<(), CoreError> {
         assert!(!display.contains("SUPER_SECRET_RAW_BYTES"));
         assert!(!debug.contains("SUPER_SECRET_RAW_BYTES"));
     }
+    Ok(())
+}
+
+#[test]
+fn injected_env_and_local_dotenv_take_precedence_and_report_process_env() -> Result<(), CoreError> {
+    let tmp = tempfile::tempdir()?;
+    let local_env = tmp.path().join("cwd.env");
+    std::fs::write(&local_env, "KERM_API_TOKEN=local-dotenv-tok\n")?;
+
+    let paths = KermPaths::from_dir(tmp.path().to_path_buf(), true);
+    let store = SecretStore::with_mock_keyring(paths, AuthBackend::Auto)?
+        .with_local_dotenv(Some(local_env));
+    assert_eq!(
+        store.resolve_token("chat").as_deref(),
+        Some("local-dotenv-tok")
+    );
+
+    let with_env = store
+        .with_env_lookup(|name| (name == ENV_TOKEN_GLOBAL).then(|| "injected-env-tok".to_owned()));
+    assert_eq!(
+        with_env.resolve_token("chat").as_deref(),
+        Some("injected-env-tok")
+    );
+    let report = with_env.clear_token_for_service("chat")?;
+    assert!(report.process_env_still_set);
+
     Ok(())
 }

@@ -143,6 +143,20 @@ async fn dispatch_one_effect(ctx: &mut RuntimeContext, effect: Effect) {
             }
             spawn_camera_enumeration(generation, ctx.tx.clone());
         }
+        Effect::Notify { .. } | Effect::SetWindowTitle(_) => {
+            dispatch_notify_or_title_effect(ctx, effect);
+        }
+        Effect::Redraw => {}
+        other => dispatch_config_effect(ctx, other),
+    }
+}
+
+fn dispatch_notify_or_title_effect(ctx: &RuntimeContext, effect: Effect) {
+    #[cfg(test)]
+    if ctx.fake_io {
+        return;
+    }
+    match effect {
         Effect::Notify {
             title,
             body,
@@ -150,8 +164,7 @@ async fn dispatch_one_effect(ctx: &mut RuntimeContext, effect: Effect) {
             bell,
         } => dispatch_notification(ctx.notify_caps, &title, &body, desktop, bell),
         Effect::SetWindowTitle(title) => apply_window_title(&title),
-        Effect::Redraw => {}
-        other => dispatch_config_effect(ctx, other),
+        _ => {}
     }
 }
 

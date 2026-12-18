@@ -125,6 +125,8 @@ pub(super) struct RuntimeContext {
     pub(super) posts_refresh: RefreshCoalescer<PostLoadParams>,
     pub(super) draft_tasks: SerializedWriteQueue<DraftTaskKey>,
     pub(super) bookmark_tasks: SerializedWriteQueue<BookmarkTaskKey>,
+    #[cfg(test)]
+    pub(super) fake_io: bool,
 }
 
 impl RuntimeContext {
@@ -162,6 +164,8 @@ impl RuntimeContext {
             posts_refresh: RefreshCoalescer::default(),
             draft_tasks: SerializedWriteQueue::new(),
             bookmark_tasks: SerializedWriteQueue::new(),
+            #[cfg(test)]
+            fake_io: true,
         }
     }
 

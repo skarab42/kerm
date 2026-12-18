@@ -2,13 +2,11 @@
 
 use std::{
     collections::HashSet,
-    io::{Read, Write},
-    net::TcpListener,
+    net::TcpListener as StdTcpListener,
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
     },
-    thread,
     time::Duration,
 };
 
@@ -22,7 +20,12 @@ use kerm_chat_core::{
 use kerm_core::KermPaths;
 use kerm_tui::ThemePreset;
 use tempfile::TempDir;
-use tokio::{sync::mpsc, time::timeout};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::TcpListener,
+    sync::mpsc,
+    time::timeout,
+};
 use uuid::Uuid;
 
 use super::{
@@ -46,24 +49,26 @@ fn spawn_counting_http_server(
     response: &str,
     delay: Duration,
 ) -> Result<(Url, Arc<AtomicUsize>), std::io::Error> {
-    let listener = TcpListener::bind("127.0.0.1:0")?;
-    let addr = listener.local_addr()?;
+    let std_listener = StdTcpListener::bind("127.0.0.1:0")?;
+    std_listener.set_nonblocking(true)?;
+    let addr = std_listener.local_addr()?;
+    let listener = TcpListener::from_std(std_listener)?;
     let hits = Arc::new(AtomicUsize::new(0));
     let hits_bg = Arc::clone(&hits);
     let response = response.as_bytes().to_vec();
 
-    thread::spawn(move || {
-        while let Ok((mut stream, _)) = listener.accept() {
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
             let mut buf = [0_u8; 2048];
-            if stream.read(&mut buf).is_err() {
+            if stream.read(&mut buf).await.is_err() {
                 continue;
             }
             hits_bg.fetch_add(1, Ordering::SeqCst);
             if !delay.is_zero() {
-                thread::sleep(delay);
+                tokio::time::sleep(delay).await;
             }
-            if stream.write_all(&response).is_ok() {
-                drop(stream.flush());
+            if stream.write_all(&response).await.is_ok() {
+                drop(stream.flush().await);
             }
         }
     });
@@ -97,6 +102,7 @@ fn test_runtime_context(
         posts_refresh: RefreshCoalescer::default(),
         draft_tasks: SerializedWriteQueue::new(),
         bookmark_tasks: SerializedWriteQueue::new(),
+        fake_io: true,
     };
     Ok((dir, ctx))
 }
@@ -782,19 +788,21 @@ fn collect_frame_fixes_clears_search_modal_interior_without_touching_right_borde
 fn spawn_routed_http_server(
     handler: impl Fn(&str) -> String + Send + Sync + 'static,
 ) -> Result<Url, std::io::Error> {
-    let listener = TcpListener::bind("127.0.0.1:0")?;
-    let addr = listener.local_addr()?;
-    thread::spawn(move || {
-        while let Ok((mut stream, _)) = listener.accept() {
+    let std_listener = StdTcpListener::bind("127.0.0.1:0")?;
+    std_listener.set_nonblocking(true)?;
+    let addr = std_listener.local_addr()?;
+    let listener = TcpListener::from_std(std_listener)?;
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
             let mut buf = [0_u8; 4096];
-            let Ok(n) = stream.read(&mut buf) else {
+            let Ok(n) = stream.read(&mut buf).await else {
                 continue;
             };
             let req = String::from_utf8_lossy(&buf[..n]);
             let first_line = req.lines().next().unwrap_or_default();
             let response = handler(first_line);
-            if stream.write_all(response.as_bytes()).is_ok() {
-                drop(stream.flush());
+            if stream.write_all(response.as_bytes()).await.is_ok() {
+                drop(stream.flush().await);
             }
         }
     });
@@ -953,7 +961,6 @@ async fn assert_session_still_works(
 #[tokio::test]
 async fn operation_403_keeps_chat_session_and_realtime_active()
 -> Result<(), Box<dyn std::error::Error>> {
-    let _locale = crate::i18n::TestLocaleGuard::set("en");
     let mut fixture = setup_operation_403_fixture()?;
     let (generation, ch_id) = (fixture.state.workspace_generation, fixture.ch_id);
     let subdomain = Subdomain::parse("acme")?;
@@ -981,7 +988,6 @@ async fn operation_403_keeps_chat_session_and_realtime_active()
 #[tokio::test]
 async fn active_session_401_routes_to_onboarding_and_stops_realtime()
 -> Result<(), Box<dyn std::error::Error>> {
-    let _locale = crate::i18n::TestLocaleGuard::set("en");
     let (_dir, mut ctx, mut rx) = spawn_401_test_context()?;
     let (rt_tx, _rt_rx) = mpsc::channel(4);
     ctx.realtime = Some(super::context::RealtimeHandle::stub(rt_tx));

@@ -4,14 +4,14 @@ mod dotenv;
 mod keyring;
 #[cfg(target_os = "linux")]
 mod linux_store;
-
-use std::path::Path;
+mod sources;
 
 use tracing::warn;
 
 use self::{
     dotenv::{lookup_dotenv_with_warn, read_dotenv_map, remove_dotenv_keys, save_dotenv_token},
     keyring::{KeyringProvider, get_password, set_password},
+    sources::{EnvSource, LocalDotenv},
 };
 use crate::{AuthBackend, BearerToken, CoreError, KermPaths};
 
@@ -70,45 +70,20 @@ pub struct SecretStore {
     paths: KermPaths,
     backend: AuthBackend,
     keyring: KeyringProvider,
+    env: EnvSource,
+    local_dotenv: LocalDotenv,
 }
 
 impl SecretStore {
     /// Creates a [`SecretStore`] using the given suite paths and backend preference.
     #[must_use]
     pub const fn new(paths: KermPaths, backend: AuthBackend) -> Self {
-        let keyring = KeyringProvider::Native;
         Self {
             paths,
             backend,
-            keyring,
-        }
-    }
-
-    /// Creates a [`SecretStore`] backed by an injected `keyring-core` credential store.
-    #[cfg(test)]
-    pub(crate) const fn with_keyring_store(
-        paths: KermPaths,
-        backend: AuthBackend,
-        store: std::sync::Arc<keyring_core::CredentialStore>,
-    ) -> Self {
-        Self {
-            paths,
-            backend,
-            keyring: KeyringProvider::Custom(store),
-        }
-    }
-
-    /// Creates a [`SecretStore`] whose OS keyring backend always reports unavailable.
-    #[cfg(test)]
-    pub(crate) fn with_unavailable_keyring(
-        paths: KermPaths,
-        backend: AuthBackend,
-        reason: impl Into<String>,
-    ) -> Self {
-        Self {
-            paths,
-            backend,
-            keyring: KeyringProvider::Unavailable(reason.into()),
+            keyring: KeyringProvider::Native,
+            env: EnvSource::Process,
+            local_dotenv: LocalDotenv::Cwd,
         }
     }
 
@@ -126,10 +101,12 @@ impl SecretStore {
     #[must_use]
     pub fn resolve_token(&self, service: &str) -> Option<String> {
         let svc_key = service_token_env_var(service);
-        if let Some(val) = resolve_process_env(&svc_key) {
+        if let Some(val) = self.env.resolve_token(&svc_key) {
             return Some(val);
         }
-        if let Some(val) = lookup_dotenv_with_warn(Path::new(".env"), &svc_key) {
+        if let Some(local_path) = self.local_dotenv.path()
+            && let Some(val) = lookup_dotenv_with_warn(local_path, &svc_key)
+        {
             return Some(val);
         }
         if self.backend != AuthBackend::Env
@@ -221,7 +198,7 @@ impl SecretStore {
             &self.paths.env_path(),
             &[svc_key.as_str(), ENV_TOKEN_GLOBAL, ENV_TOKEN_LEGACY],
         )?;
-        let process_env_still_set = resolve_process_env(&svc_key).is_some();
+        let process_env_still_set = self.env.resolve_token(&svc_key).is_some();
 
         Ok(ClearTokenReport {
             cleared_keyring,
@@ -327,19 +304,6 @@ impl SecretStore {
             );
         }
     }
-}
-
-fn read_env_var(name: &str) -> Option<String> {
-    std::env::var(name)
-        .ok()
-        .map(|v| v.trim().to_owned())
-        .filter(|v| !v.is_empty())
-}
-
-fn resolve_process_env(svc_key: &str) -> Option<String> {
-    read_env_var(svc_key)
-        .or_else(|| read_env_var(ENV_TOKEN_GLOBAL))
-        .or_else(|| read_env_var(ENV_TOKEN_LEGACY))
 }
 
 #[cfg(test)]

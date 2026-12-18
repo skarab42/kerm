@@ -76,13 +76,48 @@ fn parses_graphics_protocol_overrides_and_monochrome() {
         Some(GraphicsProtocol::Halfblocks)
     );
     assert_eq!(GraphicsProtocol::parse_override("unknown"), None);
-    assert_eq!(GraphicsProtocol::detect(true), GraphicsProtocol::Halfblocks);
     assert!(GraphicsProtocol::Kitty.is_hd());
     assert!(GraphicsProtocol::Sixel.is_hd());
     assert!(!GraphicsProtocol::Halfblocks.is_hd());
     assert_eq!(GraphicsProtocol::Kitty.display_label(), "HD · Kitty");
     assert_eq!(GraphicsProtocol::Sixel.display_label(), "HD · Sixel");
     assert_eq!(GraphicsProtocol::Halfblocks.display_label(), "Halfblocks");
+}
+
+#[test]
+fn detects_graphics_protocol_from_injected_env() {
+    assert_eq!(
+        GraphicsProtocol::detect_from_env(true, |_| Some("kitty".to_owned())),
+        GraphicsProtocol::Halfblocks
+    );
+    assert_eq!(
+        GraphicsProtocol::detect_from_env(false, |k| {
+            (k == "KERM_GRAPHICS").then(|| "sixel".to_owned())
+        }),
+        GraphicsProtocol::Sixel
+    );
+    assert_eq!(
+        GraphicsProtocol::detect_from_env(false, |k| {
+            (k == "TERM_PROGRAM").then(|| "vscode".to_owned())
+        }),
+        GraphicsProtocol::Halfblocks
+    );
+    assert_eq!(
+        GraphicsProtocol::detect_from_env(false, |k| {
+            (k == "KITTY_WINDOW_ID").then(|| "1".to_owned())
+        }),
+        GraphicsProtocol::Kitty
+    );
+    assert_eq!(
+        GraphicsProtocol::detect_from_env(false, |k| {
+            (k == "WT_SESSION").then(|| "guid".to_owned())
+        }),
+        GraphicsProtocol::Sixel
+    );
+    assert_eq!(
+        GraphicsProtocol::detect_from_env(false, |_| None),
+        GraphicsProtocol::Halfblocks
+    );
 }
 
 #[test]
