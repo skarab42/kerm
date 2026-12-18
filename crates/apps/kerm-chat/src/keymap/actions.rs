@@ -3,17 +3,52 @@
 use std::str::FromStr;
 
 macro_rules! impl_chat_action_names {
-    ($ty:ty, [$(($variant:ident, $name:literal)),+ $(,)?]) => {
+    ($ty:ty, [$(($variant:ident, $name:literal, $desc:literal)),+ $(,)?]) => {
         impl $ty {
+            /// All variants of this action enum in canonical scaffold order.
+            pub(crate) const ALL: &[Self] = &[$( Self::$variant ),+];
+
             const NAMES: &[(Self, &str)] = &[$( (Self::$variant, $name) ),+];
 
-            /// Parses a `snake_case` action name from `keymap.toml`.
+            const DESCRIPTIONS: &[(Self, &str)] = &[$( (Self::$variant, $desc) ),+];
+
+            /// Returns the canonical `snake_case` TOML key name for this action.
+            #[must_use]
+            pub(crate) fn as_str(self) -> &'static str {
+                Self::NAMES
+                    .iter()
+                    .find_map(|&(action, name)| (action == self).then_some(name))
+                    .unwrap_or("")
+            }
+
+            /// Returns a concise English description for custom keymap scaffold comments.
+            #[must_use]
+            pub(crate) fn description(self) -> &'static str {
+                Self::DESCRIPTIONS
+                    .iter()
+                    .find_map(|&(action, desc)| (action == self).then_some(desc))
+                    .unwrap_or("")
+            }
+
+            /// Parses a `snake_case` action name from a custom keymap `.toml` file.
             #[must_use]
             pub(crate) fn parse_name(raw: &str) -> Option<Self> {
                 let needle = raw.trim();
                 Self::NAMES
                     .iter()
                     .find_map(|&(action, name)| (name == needle).then_some(action))
+            }
+        }
+
+        impl kerm_tui::ScaffoldAction for $ty {
+            const ALL: &'static [Self] = Self::ALL;
+
+            fn as_str(self) -> &'static str {
+                Self::as_str(self)
+            }
+
+            fn description(self) -> &'static str {
+                Self::description(self)
             }
         }
 
@@ -55,16 +90,28 @@ pub(crate) enum ChatGlobalAction {
 impl_chat_action_names!(
     ChatGlobalAction,
     [
-        (QuickSwitcher, "quick_switcher"),
-        (Search, "search"),
-        (OpenThreads, "open_threads"),
-        (PrevChannel, "prev_channel"),
-        (NextChannel, "next_channel"),
-        (FocusSidebar, "focus_sidebar"),
-        (FocusMessages, "focus_messages"),
-        (FocusComposer, "focus_composer"),
-        (FocusThreadMessages, "focus_thread_messages"),
-        (FocusThreadComposer, "focus_thread_composer"),
+        (
+            QuickSwitcher,
+            "quick_switcher",
+            "Open quick channel/DM switcher"
+        ),
+        (Search, "search", "Open workspace search & saved posts"),
+        (OpenThreads, "open_threads", "Open dedicated Threads view"),
+        (PrevChannel, "prev_channel", "Switch to previous channel"),
+        (NextChannel, "next_channel", "Switch to next channel"),
+        (FocusSidebar, "focus_sidebar", "Focus sidebar pane"),
+        (FocusMessages, "focus_messages", "Focus messages pane"),
+        (FocusComposer, "focus_composer", "Focus message composer"),
+        (
+            FocusThreadMessages,
+            "focus_thread_messages",
+            "Focus open thread messages pane"
+        ),
+        (
+            FocusThreadComposer,
+            "focus_thread_composer",
+            "Focus open thread reply composer"
+        ),
     ]
 );
 
@@ -100,18 +147,26 @@ pub(crate) enum ChatSidebarAction {
 impl_chat_action_names!(
     ChatSidebarAction,
     [
-        (MoveUp, "move_up"),
-        (MoveDown, "move_down"),
-        (MoveLeft, "move_left"),
-        (MoveRight, "move_right"),
-        (JumpTop, "jump_top"),
-        (JumpBottom, "jump_bottom"),
-        (Confirm, "confirm"),
-        (ToggleSection, "toggle_section"),
-        (Mute, "mute"),
-        (DeleteDraft, "delete_draft"),
-        (SearchLocal, "search_local"),
-        (FocusComposer, "focus_composer"),
+        (MoveUp, "move_up", "Move selection up"),
+        (MoveDown, "move_down", "Move selection down"),
+        (MoveLeft, "move_left", "Collapse section or jump to header"),
+        (MoveRight, "move_right", "Expand section or focus messages"),
+        (JumpTop, "jump_top", "Jump to first sidebar row"),
+        (JumpBottom, "jump_bottom", "Jump to last sidebar row"),
+        (
+            Confirm,
+            "confirm",
+            "Open selected channel or toggle section"
+        ),
+        (
+            ToggleSection,
+            "toggle_section",
+            "Toggle selected section collapse"
+        ),
+        (Mute, "mute", "Mute or unmute selected channel/category"),
+        (DeleteDraft, "delete_draft", "Delete selected draft"),
+        (SearchLocal, "search_local", "Open workspace search"),
+        (FocusComposer, "focus_composer", "Focus message composer"),
     ]
 );
 
@@ -169,29 +224,41 @@ pub(crate) enum ChatMessagesAction {
 impl_chat_action_names!(
     ChatMessagesAction,
     [
-        (MoveUp, "move_up"),
-        (MoveDown, "move_down"),
-        (MoveLeft, "move_left"),
-        (MoveRight, "move_right"),
-        (PageUp, "page_up"),
-        (PageDown, "page_down"),
-        (HalfPageUp, "half_page_up"),
-        (HalfPageDown, "half_page_down"),
-        (JumpTop, "jump_top"),
-        (JumpBottom, "jump_bottom"),
-        (Confirm, "confirm"),
-        (OpenThread, "open_thread"),
-        (JumpPermalink, "jump_permalink"),
-        (Edit, "edit"),
-        (Delete, "delete"),
-        (React, "react"),
-        (Copy, "copy"),
-        (Bookmark, "bookmark"),
-        (PreviewMedia, "preview_media"),
-        (OpenMedia, "open_media"),
-        (SaveMedia, "save_media"),
-        (SearchLocal, "search_local"),
-        (FocusComposer, "focus_composer"),
+        (MoveUp, "move_up", "Select older message"),
+        (MoveDown, "move_down", "Select newer message"),
+        (MoveLeft, "move_left", "Focus pane to the left"),
+        (MoveRight, "move_right", "Focus open thread pane"),
+        (PageUp, "page_up", "Scroll up one page"),
+        (PageDown, "page_down", "Scroll down one page"),
+        (HalfPageUp, "half_page_up", "Scroll up half a page"),
+        (HalfPageDown, "half_page_down", "Scroll down half a page"),
+        (JumpTop, "jump_top", "Jump to oldest loaded message"),
+        (JumpBottom, "jump_bottom", "Jump to latest message"),
+        (Confirm, "confirm", "Open thread or focus thread composer"),
+        (OpenThread, "open_thread", "Toggle thread pane for message"),
+        (
+            JumpPermalink,
+            "jump_permalink",
+            "Jump to referenced permalink"
+        ),
+        (Edit, "edit", "Edit selected own message"),
+        (Delete, "delete", "Delete selected own message"),
+        (React, "react", "Add or toggle emoji reaction"),
+        (Copy, "copy", "Copy selected message text"),
+        (Bookmark, "bookmark", "Save or unsave selected message"),
+        (
+            PreviewMedia,
+            "preview_media",
+            "Preview attached media in-TUI"
+        ),
+        (
+            OpenMedia,
+            "open_media",
+            "Open attachment or link externally"
+        ),
+        (SaveMedia, "save_media", "Save attachment to disk"),
+        (SearchLocal, "search_local", "Open workspace search"),
+        (FocusComposer, "focus_composer", "Focus message composer"),
     ]
 );
 
@@ -217,13 +284,17 @@ pub(crate) enum ChatComposerAction {
 impl_chat_action_names!(
     ChatComposerAction,
     [
-        (Send, "send"),
-        (Newline, "newline"),
-        (ClearInput, "clear_input"),
-        (HistoryPrev, "history_prev"),
-        (HistoryNext, "history_next"),
-        (EditLastPost, "edit_last_post"),
-        (PasteAttachment, "paste_attachment"),
+        (Send, "send", "Submit message or slash command"),
+        (Newline, "newline", "Insert literal newline"),
+        (ClearInput, "clear_input", "Clear composer buffer"),
+        (HistoryPrev, "history_prev", "Previous input history entry"),
+        (HistoryNext, "history_next", "Next input history entry"),
+        (EditLastPost, "edit_last_post", "Edit latest own message"),
+        (
+            PasteAttachment,
+            "paste_attachment",
+            "Paste clipboard image attachment"
+        ),
     ]
 );
 
@@ -239,7 +310,15 @@ pub(crate) enum ChatModalAction {
 impl_chat_action_names!(
     ChatModalAction,
     [
-        (ClearCustomStatus, "clear_custom_status"),
-        (UnsavePost, "unsave_post"),
+        (
+            ClearCustomStatus,
+            "clear_custom_status",
+            "Clear active custom status"
+        ),
+        (
+            UnsavePost,
+            "unsave_post",
+            "Unsave highlighted post in Saved tab"
+        ),
     ]
 );

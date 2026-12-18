@@ -295,7 +295,10 @@ async fn test_runtime_session(launch: super::LaunchOptions) -> std::io::Result<R
     let (state, ctx, rx) = init_runtime_session(
         store,
         test_meet_config(),
-        kerm_tui::ThemeRegistry::builtin(),
+        (
+            kerm_tui::ThemeRegistry::builtin(),
+            kerm_tui::KeymapRegistry::built_in(),
+        ),
         launch,
     )
     .await;

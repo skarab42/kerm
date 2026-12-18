@@ -100,8 +100,9 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         Overlay::None => {}
         Overlay::Help => super::help_modal::render(frame, area, state),
         Overlay::QuickSwitcher(sw) => super::switcher::render(frame, area, state, sw),
-        Overlay::ThemePicker(picker) => super::theme_picker::render(frame, area, state, picker),
-        Overlay::KeymapPicker(picker) => super::keymap_picker::render(frame, area, state, *picker),
+        Overlay::ThemePicker(_) | Overlay::KeymapPicker(_) => {
+            render_named_picker_overlay(frame, area, state);
+        }
         Overlay::StatusPicker(picker) => super::status_picker::render(frame, area, state, *picker),
         Overlay::WorkspacePicker(picker) => {
             super::workspace_picker::render(frame, area, state, *picker);
@@ -137,6 +138,42 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
             render_update_or_whats_new(frame, area, state, UpdateOverlayRef::WhatsNew(m));
         }
     }
+}
+
+fn render_named_picker_overlay(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
+    let (modal, list, offset, cancel_btn) = match &state.overlay {
+        Overlay::ThemePicker(picker) => {
+            let l = kerm_tui::render_theme_picker_modal_with(
+                frame,
+                area,
+                (picker, &state.theme_registry),
+                (&super::theme_picker::CHAT_THEME_KEYS, |k| {
+                    t!(k).into_owned()
+                }),
+                (&state.theme, &state.keymap.common),
+            );
+            (l.modal, l.list, l.offset, l.cancel_btn)
+        }
+        Overlay::KeymapPicker(picker) => {
+            let l = kerm_tui::render_keymap_picker_modal_with(
+                frame,
+                area,
+                (picker, &state.keymap_registry),
+                (&super::keymap_picker::CHAT_KEYMAP_KEYS, |k| {
+                    t!(k).into_owned()
+                }),
+                (&state.theme, &state.keymap.common),
+            );
+            (l.modal, l.list, l.offset, l.cancel_btn)
+        }
+        _ => return,
+    };
+    let mut regions = state.layout.get();
+    regions.overlay_modal = modal;
+    regions.overlay_list = list;
+    regions.overlay_list_offset = offset;
+    regions.modal_cancel_btn = cancel_btn.unwrap_or_default();
+    state.layout.set(regions);
 }
 
 fn render_update_or_whats_new(

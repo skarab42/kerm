@@ -2,8 +2,9 @@
 
 use kerm_meet_media::{list_audio_devices, list_camera_devices};
 use kerm_tui::{
-    KeymapFile, Theme, ThemeFileOutcome, ThemeRegistry, UiConfigStore, create_and_open_theme_file,
-    ensure_keymap_file, open_existing_theme_file, open_file_in_os,
+    KeymapFile, KeymapFileOutcome, KeymapPreset, KeymapRegistry, Theme, ThemeFileOutcome,
+    ThemeRegistry, UiConfigStore, create_and_open_keymap_file, create_and_open_theme_file,
+    open_existing_keymap_file, open_existing_theme_file, update_keymap_file,
 };
 use tokio::sync::mpsc;
 use tracing::warn;
@@ -53,10 +54,25 @@ pub(super) fn persist_ui_preference(
 }
 
 pub(super) enum ConfigTaskKind {
-    EditKeymap,
-    ReloadKeymap,
-    CreateTheme { name: String, source: Theme },
-    EditTheme { name: String },
+    CreateKeymap {
+        name: String,
+        base: KeymapPreset,
+        source_overrides: Option<KeymapFile>,
+    },
+    EditKeymap {
+        name: String,
+    },
+    UpdateKeymap {
+        name: String,
+    },
+    ReloadKeymaps,
+    CreateTheme {
+        name: String,
+        source: Theme,
+    },
+    EditTheme {
+        name: String,
+    },
     ReloadThemes,
 }
 
@@ -66,7 +82,10 @@ pub(super) fn spawn_config_task(
     kind: ConfigTaskKind,
 ) {
     let path = match &kind {
-        ConfigTaskKind::EditKeymap | ConfigTaskKind::ReloadKeymap => store.keymap_path(),
+        ConfigTaskKind::CreateKeymap { .. }
+        | ConfigTaskKind::EditKeymap { .. }
+        | ConfigTaskKind::UpdateKeymap { .. }
+        | ConfigTaskKind::ReloadKeymaps => store.keymaps_dir(),
         ConfigTaskKind::CreateTheme { .. }
         | ConfigTaskKind::EditTheme { .. }
         | ConfigTaskKind::ReloadThemes => store.themes_dir(),
@@ -75,7 +94,12 @@ pub(super) fn spawn_config_task(
         kind,
         ConfigTaskKind::CreateTheme { .. } | ConfigTaskKind::EditTheme { .. }
     );
-    let is_edit_keymap = matches!(kind, ConfigTaskKind::EditKeymap);
+    let is_keymap_file = matches!(
+        kind,
+        ConfigTaskKind::CreateKeymap { .. }
+            | ConfigTaskKind::EditKeymap { .. }
+            | ConfigTaskKind::UpdateKeymap { .. }
+    );
     tokio::spawn(async move {
         let action = match tokio::task::spawn_blocking(move || run_config_task(&path, kind)).await {
             Ok(action) => Some(action),
@@ -85,8 +109,10 @@ pub(super) fn spawn_config_task(
                     Some(Action::ThemeFileResult(ThemeFileOutcome::Failed(
                         err.to_string(),
                     )))
-                } else if is_edit_keymap {
-                    Some(Action::KeymapEditResult(Err(err.to_string())))
+                } else if is_keymap_file {
+                    Some(Action::KeymapFileResult(KeymapFileOutcome::Failed(
+                        err.to_string(),
+                    )))
                 } else {
                     None
                 }
@@ -102,14 +128,31 @@ pub(super) fn spawn_config_task(
 
 fn run_config_task(path: &std::path::Path, kind: ConfigTaskKind) -> Action {
     match kind {
-        ConfigTaskKind::EditKeymap => {
-            let result = ensure_keymap_file(path)
-                .and_then(|_| open_file_in_os(path))
-                .map(|()| path.to_path_buf())
-                .map_err(|err| err.to_string());
-            Action::KeymapEditResult(result)
+        ConfigTaskKind::CreateKeymap {
+            name,
+            base,
+            source_overrides,
+        } => {
+            let sections = crate::keymap::MeetKeymap::scaffold_sections(base);
+            Action::KeymapFileResult(create_and_open_keymap_file(
+                path,
+                &name,
+                base,
+                source_overrides.as_ref(),
+                &sections,
+            ))
         }
-        ConfigTaskKind::ReloadKeymap => Action::KeymapReloaded(KeymapFile::load(path)),
+        ConfigTaskKind::EditKeymap { name } => {
+            Action::KeymapFileResult(open_existing_keymap_file(path, &name))
+        }
+        ConfigTaskKind::UpdateKeymap { name } => Action::KeymapFileResult(update_keymap_file(
+            path,
+            &name,
+            crate::keymap::MeetKeymap::scaffold_sections,
+        )),
+        ConfigTaskKind::ReloadKeymaps => {
+            Action::KeymapsReloaded(KeymapRegistry::load_from_dir(path))
+        }
         ConfigTaskKind::CreateTheme { name, source } => {
             Action::ThemeFileResult(create_and_open_theme_file(path, &name, source))
         }

@@ -5,6 +5,7 @@
 pub mod clipboard;
 pub mod completion;
 pub mod components;
+mod custom_file;
 pub mod graphics;
 pub mod hyperlinks;
 pub mod keymap;
@@ -21,8 +22,9 @@ pub use completion::{
     CommandDef, CompletionVisibility, InlineCycleState, InlineToken, InlineTriggerKind,
     MIN_EMOJI_QUERY_LEN, SlashCompletion, SlashInput, active_inline_token,
     apply_inline_tab_completion, complete_command_names, complete_from_list, complete_keymap_arg,
-    complete_theme_arg, complete_update_arg, detect_inline_token, dispatch_slash_completion,
-    ghost_suffix, next_completion, parse_slash_input, prev_completion, replace_inline_token,
+    complete_keymap_names, complete_theme_arg, complete_theme_names, complete_update_arg,
+    detect_inline_token, dispatch_slash_completion, ghost_suffix, next_completion,
+    parse_slash_input, prev_completion, replace_inline_token,
 };
 pub use components::{
     brand::{
@@ -53,10 +55,10 @@ pub use components::{
     input_box::{InputBoxProps, render_input_box},
     keymap_picker::{
         KeymapPickerLabels, KeymapPickerLayout, KeymapPickerOutcome, KeymapPickerState,
-        render_keymap_picker_modal,
+        render_keymap_picker_modal, render_keymap_picker_modal_with,
     },
     list::{
-        ListPickerAction, PickerPreset, PresetPickerState, handle_filterable_picker_key,
+        ListPickerAction, NamedPickerRegistry, NamedPickerState, handle_filterable_picker_key,
         handle_list_picker_key, hit_list_row, is_bare_printable_char, list_window, wrap_index,
     },
     modal::{
@@ -108,8 +110,14 @@ pub use i18n::{
 pub use kerm_app::{cli, emoji, fuzzy, history, i18n, logging, markdown_scan, os, presets, url};
 pub use keymap::{
     CommonComposerAction, CommonGlobalAction, CommonKeymap, CommonModalAction, CommonNavAction,
-    DispatchOutcome, KeySpec, Keymap, KeymapFile, KeymapPreset, ensure_keymap_file,
-    format_key_input, format_key_inputs, format_key_seq, parse_key_seq,
+    DispatchOutcome, KeySpec, Keymap, KeymapBanner, KeymapCommandArg, KeymapEntry, KeymapFile,
+    KeymapFileOutcome, KeymapPreset, KeymapRegistry, KeymapScaffoldEntry, KeymapScaffoldSection,
+    KeymapTargetError, ScaffoldAction, apply_keymap_file_outcome, build_scaffold_section,
+    common_scaffold_sections, create_and_open_keymap_file, create_keymap_file, format_key_input,
+    format_key_input_toml, format_key_inputs, format_key_seq, format_key_seq_toml,
+    normalize_custom_keymap_name, open_existing_keymap_file, parse_key_seq,
+    parse_keymap_command_arg, render_keymap_scaffold, resolve_keymap_custom_target,
+    update_keymap_file,
 };
 pub use markdown::{LinkedSpan, render_markdown, render_markdown_with_links};
 pub use notify::{

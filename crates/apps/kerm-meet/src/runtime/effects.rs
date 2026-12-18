@@ -178,24 +178,37 @@ fn dispatch_config_effect(ctx: &mut RuntimeContext, effect: Effect) {
         }
         Effect::EditTheme { name } => spawn_config(ctx, ConfigTaskKind::EditTheme { name }),
         Effect::ReloadThemes => spawn_config(ctx, ConfigTaskKind::ReloadThemes),
-        Effect::SaveKeymap(preset) => {
+        Effect::SaveKeymap(name) => {
             persist_ui_preference(&ctx.store, &mut ctx.config, "keymap", |ui| {
-                ui.keymap = preset;
+                ui.keymap.clone_from(&name);
             });
         }
-        Effect::EditKeymap => spawn_config(ctx, ConfigTaskKind::EditKeymap),
-        Effect::ReloadKeymap => spawn_config(ctx, ConfigTaskKind::ReloadKeymap),
-        Effect::SaveNotifications(notifications) => {
-            persist_meet_config(&ctx.store, &mut ctx.config, "notifications", |cfg| {
-                cfg.notifications = notifications;
-            });
-        }
+        Effect::CreateKeymap {
+            name,
+            base,
+            source_overrides,
+        } => spawn_config(
+            ctx,
+            ConfigTaskKind::CreateKeymap {
+                name,
+                base,
+                source_overrides,
+            },
+        ),
+        Effect::EditKeymap { name } => spawn_config(ctx, ConfigTaskKind::EditKeymap { name }),
+        Effect::UpdateKeymap { name } => spawn_config(ctx, ConfigTaskKind::UpdateKeymap { name }),
+        Effect::ReloadKeymaps => spawn_config(ctx, ConfigTaskKind::ReloadKeymaps),
         other => dispatch_update_effect(ctx, other),
     }
 }
 
 fn dispatch_update_effect(ctx: &mut RuntimeContext, effect: Effect) {
     match effect {
+        Effect::SaveNotifications(notifications) => {
+            persist_meet_config(&ctx.store, &mut ctx.config, "notifications", |cfg| {
+                cfg.notifications = notifications;
+            });
+        }
         Effect::SaveUpdateCheck(freq) => {
             persist_ui_preference(&ctx.store, &mut ctx.config, "update_check", |ui| {
                 ui.update_check = freq;

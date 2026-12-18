@@ -2,15 +2,13 @@
 
 use kerm_chat_api::models::user::{CustomStatus, PresenceState};
 use kerm_tui::{
-    BannerKind, KeymapPreset, ThemeCommandArg, ThemeEditTargetError, ThemeFileOutcome,
+    BannerKind, ThemeCommandArg, ThemeEditTargetError, ThemeFileOutcome,
     normalize_custom_theme_name, parse_theme_command_arg, resolve_theme_edit_target,
 };
 use rust_i18n::t;
 
-use super::{Effect, SessionEffect, StatusEffect, WorkspaceAction};
-use crate::state::{
-    AppState, KeymapPickerState, MouseCapture, Overlay, StatusPickerState, ThemePickerState,
-};
+use super::{Effect, SessionEffect, StatusEffect, WorkspaceAction, keymap_cmd};
+use crate::state::{AppState, MouseCapture, Overlay, StatusPickerState, ThemePickerState};
 
 pub(super) fn cmd_status(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {
     let Some(raw) = arg else {
@@ -165,52 +163,19 @@ pub(super) fn apply_theme_name_cmd(state: &mut AppState, name: &str) -> Vec<Effe
     vec![Effect::Session(SessionEffect::SaveTheme(active))]
 }
 
-pub(super) fn cmd_keymap(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {
-    let Some(raw) = arg else {
-        state.open_overlay(Overlay::KeymapPicker(KeymapPickerState::open(
-            state.keymap.preset,
-        )));
-        return Vec::new();
-    };
-    let trimmed = raw.trim();
-    if trimmed.eq_ignore_ascii_case("edit") {
-        return vec![Effect::Session(SessionEffect::EditKeymap)];
-    }
-    if trimmed.eq_ignore_ascii_case("reload") {
-        return vec![Effect::Session(SessionEffect::ReloadKeymap)];
-    }
-    let avail = KeymapPreset::available_names();
-    let Some(preset) = KeymapPreset::parse_name(trimmed) else {
-        let msg = t!(
-            "cmd.keymap_unknown",
-            keymap = trimmed,
-            available = avail.as_str()
-        );
-        state.set_error(msg.into_owned());
-        return Vec::new();
-    };
-    apply_keymap_preset(state, preset)
-}
-
-pub(super) fn apply_keymap_preset(state: &mut AppState, preset: KeymapPreset) -> Vec<Effect> {
-    state.apply_keymap(preset);
-    state.set_info(t!("cmd.keymap_switched", keymap = preset.as_str()).into_owned());
-    vec![Effect::Session(SessionEffect::SaveKeymap(preset))]
-}
-
 pub(super) fn apply_config_workspace_action(
     state: &mut AppState,
     action: WorkspaceAction,
 ) -> Vec<Effect> {
     match action {
-        WorkspaceAction::KeymapReloaded(file) => {
-            state.reload_keymap(file);
-            state.set_info(t!("cmd.keymap_reloaded").into_owned());
+        WorkspaceAction::KeymapsReloaded(registry) => {
+            let count = registry.custom_count();
+            state.reload_keymaps(registry);
+            state.set_info(t!("cmd.keymap_reloaded", count = count).into_owned());
             Vec::new()
         }
-        WorkspaceAction::KeymapEditResult(result) => {
-            apply_file_edit_result(state, result, "cmd.keymap_opened", "cmd.keymap_open_failed");
-            Vec::new()
+        WorkspaceAction::KeymapFileResult(outcome) => {
+            keymap_cmd::apply_keymap_file_result(state, outcome)
         }
         WorkspaceAction::ThemesReloaded(registry) => {
             let count = registry.custom_count();
@@ -261,24 +226,6 @@ fn apply_theme_file_result(state: &mut AppState, mut outcome: ThemeFileOutcome) 
     activated.map_or_else(Vec::new, |name| {
         vec![Effect::Session(SessionEffect::SaveTheme(name))]
     })
-}
-
-fn apply_file_edit_result(
-    state: &mut AppState,
-    result: Result<std::path::PathBuf, String>,
-    opened_key: &str,
-    failed_key: &str,
-) {
-    match result {
-        Ok(path) => {
-            let raw = path.display().to_string();
-            let display = kerm_tui::shorten_path_display(&raw, 48);
-            state.set_info(t!(opened_key, path = display.as_str()).into_owned());
-        }
-        Err(detail) => {
-            state.set_error(t!(failed_key, detail = detail.as_str()).into_owned());
-        }
-    }
 }
 
 pub(super) fn cmd_mouse(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> {

@@ -3,9 +3,10 @@
 use kerm_chat_api::Subdomain;
 use kerm_chat_core::config::NotificationConfig;
 use kerm_tui::{
-    KeymapFile, KeymapPreset, TerminalSession, Theme, ThemeFileOutcome, ThemeRegistry,
-    UiConfigStore, UiPreferences, create_and_open_theme_file, ensure_keymap_file,
-    open_existing_theme_file, open_file_in_os,
+    KeymapFile, KeymapFileOutcome, KeymapPreset, KeymapRegistry, TerminalSession, Theme,
+    ThemeFileOutcome, ThemeRegistry, UiConfigStore, UiPreferences, create_and_open_keymap_file,
+    create_and_open_theme_file, open_existing_keymap_file, open_existing_theme_file,
+    update_keymap_file,
 };
 use tracing::warn;
 
@@ -77,7 +78,7 @@ pub(super) fn handle_reload_config(ctx: &RuntimeContext, reload_themes: bool) {
     let (path, label) = if reload_themes {
         (ctx.store.themes_dir(), "theme reload")
     } else {
-        (ctx.store.keymap_path(), "keymap reload")
+        (ctx.store.keymaps_dir(), "keymap reload")
     };
     spawn_config_task(
         ctx,
@@ -87,32 +88,57 @@ pub(super) fn handle_reload_config(ctx: &RuntimeContext, reload_themes: bool) {
             if reload_themes {
                 WorkspaceAction::ThemesReloaded(ThemeRegistry::load_from_dir(&path))
             } else {
-                WorkspaceAction::KeymapReloaded(KeymapFile::load(&path))
+                WorkspaceAction::KeymapsReloaded(KeymapRegistry::load_from_dir(&path))
             }
         },
         |_| None,
     );
 }
 
-pub(super) fn handle_save_keymap(ctx: &mut RuntimeContext, preset: KeymapPreset) {
-    ctx.user_config.ui.keymap = preset;
-    persist_ui_preference(ctx, "keymap", |ui| ui.keymap = preset);
+pub(super) fn handle_save_keymap(ctx: &mut RuntimeContext, name: String) {
+    ctx.user_config.ui.keymap.clone_from(&name);
+    persist_ui_preference(ctx, "keymap", |ui| ui.keymap = name);
 }
 
-pub(super) fn handle_edit_keymap(ctx: &RuntimeContext) {
-    let path = ctx.store.keymap_path();
+pub(super) fn handle_create_keymap(
+    ctx: &RuntimeContext,
+    name: String,
+    base: KeymapPreset,
+    source_overrides: Option<KeymapFile>,
+) {
+    spawn_keymap_file_task(ctx, "keymap new", move |dir| {
+        let sections = crate::keymap::ChatKeymap::scaffold_sections(base);
+        create_and_open_keymap_file(&dir, &name, base, source_overrides.as_ref(), &sections)
+    });
+}
+
+pub(super) fn handle_edit_keymap(ctx: &RuntimeContext, name: String) {
+    spawn_keymap_file_task(ctx, "keymap edit", move |dir| {
+        open_existing_keymap_file(&dir, &name)
+    });
+}
+
+pub(super) fn handle_update_keymap(ctx: &RuntimeContext, name: String) {
+    spawn_keymap_file_task(ctx, "keymap update", move |dir| {
+        update_keymap_file(&dir, &name, crate::keymap::ChatKeymap::scaffold_sections)
+    });
+}
+
+fn spawn_keymap_file_task(
+    ctx: &RuntimeContext,
+    label: &'static str,
+    task: impl FnOnce(std::path::PathBuf) -> KeymapFileOutcome + Send + 'static,
+) {
     spawn_config_task(
         ctx,
-        path,
-        "keymap edit",
-        |path| {
-            let result = ensure_keymap_file(&path)
-                .and_then(|_| open_file_in_os(&path))
-                .map(|()| path)
-                .map_err(|err| err.to_string());
-            WorkspaceAction::KeymapEditResult(result)
+        ctx.store.keymaps_dir(),
+        label,
+        move |dir| WorkspaceAction::KeymapFileResult(task(dir)),
+        |err| {
+            Some(WorkspaceAction::KeymapFileResult(
+                KeymapFileOutcome::Failed(err),
+            ))
         },
-        |err| Some(WorkspaceAction::KeymapEditResult(Err(err))),
     );
 }
 

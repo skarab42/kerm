@@ -23,7 +23,7 @@ pub use clipboard::write_os_clipboard;
 pub use completion::{
     CommandDef, CompletionVisibility, InlineCycleState, InlineToken, InlineTriggerKind,
     MIN_EMOJI_QUERY_LEN, SlashCompletion, SlashInput, char_col_to_byte, complete_command_names,
-    complete_from_list, complete_keymap_arg, complete_theme_names, complete_update_arg,
+    complete_from_list, complete_keymap_names, complete_theme_names, complete_update_arg,
     detect_inline_token, dispatch_slash_completion, ghost_suffix, next_completion,
     parse_slash_input, prev_completion,
 };

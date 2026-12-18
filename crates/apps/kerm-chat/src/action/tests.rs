@@ -4657,6 +4657,7 @@ fn mouse_command_toggles_sets_autocompletes_and_rejects_invalid_args()
         categories: &[],
         workspaces: &[],
         themes: &[],
+        keymaps: &[],
     };
     let completions = crate::command::complete_slash("/mouse ", &ctx);
     let labels: Vec<&str> = completions.iter().map(|c| c.label.as_str()).collect();

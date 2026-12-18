@@ -28,54 +28,107 @@ pub enum ListPickerAction {
 
 pub use kerm_app::presets::wrap_index;
 
-/// Trait implemented by finite preset enums used with [`PresetPickerState`].
-pub trait PickerPreset: Copy + PartialEq + Sized + 'static {
-    /// Complete ordered list of selectable presets.
-    const ALL: &'static [Self];
-    /// Domain-specific outcome returned by [`PresetPickerState::handle_key`].
+/// Computes the `(start, end, modal_height)` window for a scrollable picker modal with `total` entries.
+#[must_use]
+pub(crate) fn scrollable_picker_window(
+    selected: usize,
+    total: usize,
+    area_height: u16,
+    chrome_rows: usize,
+) -> (usize, usize, u16) {
+    let max_visible = usize::from(area_height.saturating_sub(10).clamp(4, 12));
+    let visible = total.min(max_visible).max(1);
+    let (start, end) = list_window(selected, total, visible);
+    let modal_height = u16::try_from(visible.saturating_add(chrome_rows)).unwrap_or(9);
+    (start, end, modal_height)
+}
+
+/// Trait implemented by named registries (`ThemeRegistry`, `KeymapRegistry`) used with
+/// [`NamedPickerState`].
+pub trait NamedPickerRegistry {
+    /// Domain-specific outcome returned by [`NamedPickerState::handle_key`].
     type Outcome;
 
-    /// Outcome when the highlight moves to `item`.
-    fn outcome_moved(item: Self) -> Self::Outcome;
-    /// Outcome when the user confirms `item`.
-    fn outcome_apply(item: Self) -> Self::Outcome;
-    /// Outcome when the user cancels and restores `original`.
-    fn outcome_cancel(original: Self) -> Self::Outcome;
-    /// Outcome when a key event is not handled by the picker.
+    /// Returns the number of selectable entries in the registry.
+    fn entry_count(&self) -> usize;
+
+    /// Returns the canonical entry name at `idx`, if in bounds.
+    fn entry_name_at(&self, idx: usize) -> Option<&str>;
+
+    /// Builds the move/preview outcome for `name`.
+    fn outcome_moved(name: String) -> Self::Outcome;
+
+    /// Builds the confirm/apply outcome for `name`.
+    fn outcome_apply(name: String) -> Self::Outcome;
+
+    /// Builds the cancel outcome restoring `original`.
+    fn outcome_cancel(original: String) -> Self::Outcome;
+
+    /// Builds the unhandled-key outcome.
     fn outcome_unhandled() -> Self::Outcome;
 }
 
-/// Shared modal picker state for any finite [`PickerPreset`] enum.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PresetPickerState<T> {
-    /// Preset active before opening the picker (restored on cancel).
-    pub original: T,
-    /// Highlighted row index into `T::ALL`.
+/// Shared scrollable modal picker state for any named registry (`ThemeRegistry`, `KeymapRegistry`).
+#[derive(Debug)]
+pub struct NamedPickerState<R> {
+    /// Active item name before opening the picker (restored on cancel).
+    pub original: String,
+    /// Highlighted row index into the registry's entry list.
     pub selected: usize,
+    _marker: std::marker::PhantomData<fn() -> R>,
 }
 
-impl<T: PickerPreset> PresetPickerState<T> {
-    /// Creates a picker initialized at `current`.
-    #[must_use]
-    pub fn open(current: T) -> Self {
+impl<R> Clone for NamedPickerState<R> {
+    fn clone(&self) -> Self {
         Self {
-            original: current,
-            selected: T::ALL.iter().position(|item| item == &current).unwrap_or(0),
+            original: self.original.clone(),
+            selected: self.selected,
+            _marker: std::marker::PhantomData,
+        }
+    }
+}
+
+impl<R> PartialEq for NamedPickerState<R> {
+    fn eq(&self, other: &Self) -> bool {
+        self.original == other.original && self.selected == other.selected
+    }
+}
+
+impl<R> Eq for NamedPickerState<R> {}
+
+impl<R: NamedPickerRegistry> NamedPickerState<R> {
+    /// Creates a picker initialized at `current` inside `registry`.
+    #[must_use]
+    pub fn open(current: &str, registry: &R) -> Self {
+        let needle = current.trim();
+        let selected = (0..registry.entry_count())
+            .find(|&idx| {
+                registry
+                    .entry_name_at(idx)
+                    .is_some_and(|name| name.eq_ignore_ascii_case(needle))
+            })
+            .unwrap_or(0);
+        Self {
+            original: current.to_owned(),
+            selected,
+            _marker: std::marker::PhantomData,
         }
     }
 
-    /// Moves selection by `delta` (wrapping around) and returns the newly highlighted preset.
-    pub fn move_by(&mut self, delta: isize) -> Option<T> {
-        let idx = wrap_index(self.selected, delta, T::ALL.len())?;
-        let &item = T::ALL.get(idx)?;
+    /// Moves selection by `delta` (wrapping around) and returns the newly highlighted name.
+    pub fn move_by(&mut self, delta: isize, registry: &R) -> Option<String> {
+        let idx = wrap_index(self.selected, delta, registry.entry_count())?;
+        let name = registry.entry_name_at(idx)?.to_owned();
         self.selected = idx;
-        Some(item)
+        Some(name)
     }
 
-    /// Returns the currently highlighted preset (falling back to `original`).
+    /// Returns the currently highlighted item name (falling back to `original`).
     #[must_use]
-    pub fn current_selection(&self) -> T {
-        T::ALL.get(self.selected).copied().unwrap_or(self.original)
+    pub fn current_selection(&self, registry: &R) -> String {
+        registry
+            .entry_name_at(self.selected)
+            .map_or_else(|| self.original.clone(), str::to_owned)
     }
 
     /// Processes a keyboard event using `[common.nav]` and a pre-dispatched `[common.global]`
@@ -85,16 +138,36 @@ impl<T: PickerPreset> PresetPickerState<T> {
         nav: &mut Keymap<CommonNavAction>,
         global: &DispatchOutcome<CommonGlobalAction>,
         key: KeyEvent,
-    ) -> T::Outcome {
+        registry: &R,
+    ) -> R::Outcome {
         match handle_list_picker_key(nav, global, key) {
-            ListPickerAction::Cancel => T::outcome_cancel(self.original),
-            ListPickerAction::Confirm => T::outcome_apply(self.current_selection()),
+            ListPickerAction::Cancel => R::outcome_cancel(self.original.clone()),
+            ListPickerAction::Confirm => R::outcome_apply(self.current_selection(registry)),
             ListPickerAction::Move(delta) => self
-                .move_by(delta)
-                .map_or_else(T::outcome_unhandled, T::outcome_moved),
-            ListPickerAction::QueryChanged | ListPickerAction::Unhandled => T::outcome_unhandled(),
+                .move_by(delta, registry)
+                .map_or_else(R::outcome_unhandled, R::outcome_moved),
+            ListPickerAction::QueryChanged | ListPickerAction::Unhandled => R::outcome_unhandled(),
         }
     }
+}
+
+pub(crate) fn map_visible_named_rows<E: crate::custom_file::NamedEntry, R>(
+    entries: &[E],
+    (start, end): (usize, usize),
+    (selected, original): (usize, &str),
+    render_row: impl Fn(&E, bool, bool) -> R,
+) -> Vec<R> {
+    entries[start..end]
+        .iter()
+        .enumerate()
+        .map(|(rel_idx, entry)| {
+            render_row(
+                entry,
+                start + rel_idx == selected,
+                entry.entry_name().eq_ignore_ascii_case(original),
+            )
+        })
+        .collect()
 }
 
 /// Computes the `(start, end)` slice window for a scrollable list keeping `selected` visible.

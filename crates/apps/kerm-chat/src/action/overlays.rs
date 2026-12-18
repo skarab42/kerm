@@ -11,6 +11,7 @@ pub(super) use super::switcher::{confirm_switcher_selection, move_switcher_selec
 use super::{
     Effect, PostEffect,
     dm::handle_dm_picker_key,
+    keymap_cmd::apply_keymap_name_cmd,
     media::handle_media_preview_key,
     notify::handle_notify_settings_key,
     post_items_picker::{
@@ -18,9 +19,7 @@ use super::{
     },
     reactions::{confirm_reaction_picker, move_reaction_picker},
     search::handle_search_modal_key,
-    status_cmd::{
-        apply_keymap_preset, apply_theme_name_cmd, emit_clear_custom_status, emit_status_update,
-    },
+    status_cmd::{apply_theme_name_cmd, emit_clear_custom_status, emit_status_update},
     workspace::switch_to_workspace,
 };
 use crate::{
@@ -297,7 +296,12 @@ fn handle_keymap_picker_key(
     let Overlay::KeymapPicker(picker) = &mut state.overlay else {
         return Vec::new();
     };
-    match picker.handle_key(&mut state.keymap.common.nav, common_outcome, key) {
+    match picker.handle_key(
+        &mut state.keymap.common.nav,
+        common_outcome,
+        key,
+        &state.keymap_registry,
+    ) {
         kerm_tui::KeymapPickerOutcome::Moved(_) | kerm_tui::KeymapPickerOutcome::Unhandled => {
             Vec::new()
         }
@@ -311,7 +315,7 @@ fn handle_keymap_picker_key(
 
 pub(super) fn move_keymap_picker(state: &mut AppState, delta: isize) {
     if let Overlay::KeymapPicker(picker) = &mut state.overlay {
-        let _ = picker.move_by(delta);
+        let _ = picker.move_by(delta, &state.keymap_registry);
     }
 }
 
@@ -330,7 +334,10 @@ pub(super) fn confirm_preset_picker(state: &mut AppState) -> Vec<Effect> {
             let selected = picker.current_selection(&state.theme_registry);
             apply_theme_name_cmd(state, &selected)
         }
-        Overlay::KeymapPicker(picker) => apply_keymap_preset(state, picker.current_selection()),
+        Overlay::KeymapPicker(picker) => {
+            let selected = picker.current_selection(&state.keymap_registry);
+            apply_keymap_name_cmd(state, &selected)
+        }
         _ => Vec::new(),
     }
 }

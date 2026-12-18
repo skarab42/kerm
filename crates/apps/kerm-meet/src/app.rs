@@ -4,7 +4,9 @@ use clap::Parser;
 use color_eyre::Result;
 use kerm_core::BearerToken;
 use kerm_meet_rt::DisplayName;
-use kerm_tui::{ThemeRegistry, UiConfigStore, cli::save_if_overridden, sanitize_terminal_text};
+use kerm_tui::{
+    KeymapRegistry, ThemeRegistry, UiConfigStore, cli::save_if_overridden, sanitize_terminal_text,
+};
 use tracing::info;
 
 use crate::{
@@ -34,8 +36,7 @@ pub fn run_cli() -> Result<()> {
     )?;
 
     let store = ConfigStore::new();
-    let theme_registry = ThemeRegistry::load_from_dir(&store.themes_dir());
-    theme_registry.validate_cli_theme(&mut args.common.theme);
+    let registries = load_and_validate_registries(&store, &mut args);
     let mut cfg = store.load_config();
     let ui_changed = cfg.ui.apply_cli_overrides(&args.common);
     if let Some(ui) = save_if_overridden(ui_changed, || {
@@ -70,7 +71,18 @@ pub fn run_cli() -> Result<()> {
         "starting kerm-meet"
     );
 
-    rt.block_on(runtime::run(store, cfg, theme_registry, launch))
+    rt.block_on(runtime::run(store, cfg, registries, launch))
+}
+
+fn load_and_validate_registries(
+    store: &ConfigStore,
+    args: &mut Cli,
+) -> (ThemeRegistry, KeymapRegistry) {
+    let theme_registry = ThemeRegistry::load_from_dir(&store.themes_dir());
+    theme_registry.validate_cli_theme(&mut args.common.theme);
+    let keymap_registry = KeymapRegistry::load_from_dir(&store.keymaps_dir());
+    keymap_registry.validate_cli_keymap(&mut args.common.keymap);
+    (theme_registry, keymap_registry)
 }
 
 fn build_launch_options(args: &Cli, has_persisted_nick: bool) -> LaunchOptions {

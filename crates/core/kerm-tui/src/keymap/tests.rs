@@ -4,8 +4,11 @@ use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyEventState, KeyModifi
 
 use super::{
     CommonComposerAction, CommonGlobalAction, CommonKeymap, CommonModalAction, CommonNavAction,
-    DispatchOutcome, Keymap, KeymapFile, KeymapPreset, ensure_keymap_file, format_key_seq,
-    parse_key_seq,
+    DispatchOutcome, Keymap, KeymapCommandArg, KeymapFile, KeymapFileOutcome, KeymapPreset,
+    KeymapRegistry, KeymapScaffoldEntry, KeymapScaffoldSection, KeymapTargetError,
+    create_keymap_file, format_key_seq, format_key_seq_toml, normalize_custom_keymap_name,
+    parse_key_seq, parse_keymap_command_arg, render_keymap_scaffold, resolve_keymap_custom_target,
+    update_keymap_file,
 };
 
 const fn key(code: KeyCode) -> KeyEvent {
@@ -379,19 +382,333 @@ quick_switcher = "Ctrl+P"
 }
 
 #[test]
-fn ensure_keymap_file_creates_starter_once() -> Result<(), std::io::Error> {
-    let dir = std::env::temp_dir().join(format!("kerm-keymap-test-{}", std::process::id()));
+fn format_key_seq_toml_roundtrips_special_keys_modifiers_and_chords() -> Result<(), keybinds::Error>
+{
+    let cases = [
+        ("Enter", "Enter"),
+        ("Shift+Enter", "Shift+Enter"),
+        ("Alt+Enter", "Alt+Enter"),
+        ("Up", "Up"),
+        ("Down", "Down"),
+        ("Left", "Left"),
+        ("Right", "Right"),
+        ("PageUp", "PageUp"),
+        ("PageDown", "PageDown"),
+        ("Space", "Space"),
+        ("Tab", "Tab"),
+        ("Shift+Tab", "Shift+Tab"),
+        ("Esc", "Esc"),
+        ("Home", "Home"),
+        ("End", "End"),
+        ("F5", "F5"),
+        ("Ctrl+C", "Ctrl+C"),
+        ("Ctrl+Shift+C", "Ctrl+Shift+C"),
+        ("g g", "g g"),
+        ("Ctrl+X Ctrl+S", "Ctrl+X Ctrl+S"),
+        ("{", "{"),
+        ("G", "G"),
+    ];
+    for (input, expected) in cases {
+        let seq = parse_key_seq(input)?;
+        let formatted = format_key_seq_toml(&seq);
+        assert_eq!(formatted, expected, "input={input}");
+        let reparsed = parse_key_seq(&formatted)?;
+        assert_eq!(reparsed, seq, "roundtrip failed for {formatted}");
+    }
+    Ok(())
+}
+
+#[test]
+fn keymap_command_arg_parses_all_subcommands() {
+    assert_eq!(parse_keymap_command_arg(""), KeymapCommandArg::Picker);
+    assert_eq!(parse_keymap_command_arg("   "), KeymapCommandArg::Picker);
+    assert_eq!(parse_keymap_command_arg("RELOAD"), KeymapCommandArg::Reload);
+    assert_eq!(parse_keymap_command_arg("new"), KeymapCommandArg::New(None));
+    assert_eq!(
+        parse_keymap_command_arg("new my-vim"),
+        KeymapCommandArg::New(Some("my-vim"))
+    );
+    assert_eq!(
+        parse_keymap_command_arg("edit"),
+        KeymapCommandArg::Edit(None)
+    );
+    assert_eq!(
+        parse_keymap_command_arg("edit my-vim"),
+        KeymapCommandArg::Edit(Some("my-vim"))
+    );
+    assert_eq!(
+        parse_keymap_command_arg("update"),
+        KeymapCommandArg::Update(None)
+    );
+    assert_eq!(
+        parse_keymap_command_arg("update my-vim"),
+        KeymapCommandArg::Update(Some("my-vim"))
+    );
+    assert_eq!(
+        parse_keymap_command_arg("vim"),
+        KeymapCommandArg::Select("vim")
+    );
+}
+
+#[test]
+fn keymap_name_validation_and_target_resolution_work() {
+    assert_eq!(
+        normalize_custom_keymap_name("  My-Vim  ").as_deref(),
+        Some("my-vim")
+    );
+    for invalid in [
+        "", "default", "vim", "vscode", "new", "edit", "reload", "update", "../x", ".hidden",
+        "a/b", "a b",
+    ] {
+        assert_eq!(
+            normalize_custom_keymap_name(invalid),
+            None,
+            "expected {invalid:?} to be rejected"
+        );
+    }
+
+    let registry = KeymapRegistry::built_in();
+    assert_eq!(
+        resolve_keymap_custom_target(&registry, "default", None),
+        Err(KeymapTargetError::BuiltInActive)
+    );
+    assert_eq!(
+        resolve_keymap_custom_target(&registry, "default", Some("vim")),
+        Err(KeymapTargetError::BuiltInExplicit("vim"))
+    );
+    assert_eq!(
+        resolve_keymap_custom_target(&registry, "default", Some("update")),
+        Err(KeymapTargetError::InvalidName("update"))
+    );
+    assert_eq!(
+        resolve_keymap_custom_target(&registry, "default", Some("My-Vim")),
+        Ok("my-vim".to_owned())
+    );
+}
+
+#[test]
+fn keymap_registry_loads_builtins_and_valid_custom_files() -> Result<(), std::io::Error> {
+    let dir = std::env::temp_dir().join(format!("kerm-keymap-reg-test-{}", std::process::id()));
     if dir.exists() {
         std::fs::remove_dir_all(&dir)?;
     }
-    let path = dir.join("keymap.toml");
+    std::fs::create_dir_all(&dir)?;
 
-    assert!(ensure_keymap_file(&path)?);
-    assert!(!ensure_keymap_file(&path)?);
-    let content = std::fs::read_to_string(&path)?;
-    assert!(content.contains("[common.global]"));
-    assert!(KeymapFile::load(&path).is_empty());
+    std::fs::write(
+        dir.join("ergo.toml"),
+        "base = \"vim\"\n[common.global]\nquit = \"Ctrl+Q\"\n",
+    )?;
+    std::fs::write(dir.join("vim.toml"), "base = \"default\"\n")?; // shadows built-in -> skipped
+    std::fs::write(dir.join("update.toml"), "base = \"default\"\n")?; // reserved -> skipped
+    std::fs::write(dir.join("broken.toml"), "[common.global\nquit = 1\n")?; // malformed -> skipped
+
+    let registry = KeymapRegistry::load_from_dir(&dir);
+    assert_eq!(registry.custom_count(), 1);
+    assert_eq!(registry.names(), vec!["default", "vim", "vscode", "ergo"]);
+
+    let (base, file) = registry.resolve("ergo");
+    assert_eq!(base, KeymapPreset::Vim);
+    assert!(!file.is_empty());
+    assert_eq!(
+        CommonKeymap::load(base, file)
+            .global
+            .primary_key(CommonGlobalAction::Quit)
+            .as_deref(),
+        Some("Ctrl+Q")
+    );
+
+    // Built-in entries stay pure (empty overrides).
+    let (vim_base, vim_file) = registry.resolve("vim");
+    assert_eq!(vim_base, KeymapPreset::Vim);
+    assert!(vim_file.is_empty());
+
+    // Resolve target succeeds when custom keymap is active.
+    assert_eq!(
+        resolve_keymap_custom_target(&registry, "ergo", None),
+        Ok("ergo".to_owned())
+    );
 
     std::fs::remove_dir_all(&dir)?;
     Ok(())
+}
+
+#[test]
+fn scaffold_roundtrips_all_presets() {
+    for &preset in KeymapPreset::ALL {
+        let scaffold = render_keymap_scaffold("my-map", preset, None, &[]);
+        let parsed = KeymapFile::parse_toml(&scaffold);
+        assert_eq!(parsed.base(), preset);
+        assert!(parsed.is_empty(), "all-commented scaffold must be empty");
+
+        let uncommented: String = scaffold
+            .lines()
+            .map(|line| {
+                if let Some(rest) = line.strip_prefix("# ")
+                    && rest.contains(" = ")
+                    && !rest.starts_with("Syntax:")
+                {
+                    rest
+                } else {
+                    line
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let active_file = KeymapFile::parse_toml(&uncommented);
+        assert!(!active_file.is_empty());
+        let expected = CommonKeymap::from_preset(preset);
+        let actual = CommonKeymap::load(preset, &active_file);
+        for &action in CommonGlobalAction::ALL {
+            assert_eq!(
+                actual.global.toml_keys(action),
+                expected.global.toml_keys(action)
+            );
+        }
+        for &action in CommonNavAction::ALL {
+            assert_eq!(actual.nav.toml_keys(action), expected.nav.toml_keys(action));
+        }
+        for &action in CommonComposerAction::ALL {
+            assert_eq!(
+                actual.composer.toml_keys(action),
+                expected.composer.toml_keys(action)
+            );
+        }
+        for &action in CommonModalAction::ALL {
+            assert_eq!(
+                actual.modal.toml_keys(action),
+                expected.modal.toml_keys(action)
+            );
+        }
+    }
+}
+
+#[test]
+fn scaffold_cloning_preserves_active_overrides_uncommented() {
+    let source = KeymapFile::parse_toml(
+        "base = \"vim\"\n[common.global]\nquit = \"Ctrl+Q\"\n[common.nav]\ncancel = []\n",
+    );
+    let cloned = render_keymap_scaffold("cloned", KeymapPreset::Vim, Some(&source), &[]);
+    let parsed_cloned = KeymapFile::parse_toml(&cloned);
+    assert_eq!(parsed_cloned.base(), KeymapPreset::Vim);
+    assert_eq!(
+        parsed_cloned
+            .section_overrides("common", "global")
+            .get("quit"),
+        Some(&vec!["Ctrl+Q".to_owned()])
+    );
+    assert_eq!(
+        parsed_cloned
+            .section_overrides("common", "nav")
+            .get("cancel"),
+        Some(&Vec::<String>::new())
+    );
+}
+
+fn demo_app_sections(_base: KeymapPreset) -> Vec<KeymapScaffoldSection> {
+    vec![KeymapScaffoldSection {
+        app: "demo",
+        section: "extra",
+        note: Some("Demo section note"),
+        entries: vec![KeymapScaffoldEntry {
+            action: "do_thing",
+            keys: vec!["Ctrl+K".to_owned()],
+            description: "Do a thing",
+        }],
+    }]
+}
+
+#[test]
+fn update_keymap_file_is_non_destructive_and_idempotent() -> Result<(), Box<dyn std::error::Error>>
+{
+    let dir = std::env::temp_dir().join(format!("kerm-keymap-upd-test-{}", std::process::id()));
+    if dir.exists() {
+        std::fs::remove_dir_all(&dir)?;
+    }
+    std::fs::create_dir_all(&dir)?;
+
+    let initial = "# My personal header\nbase = \"vim\"\n\n[common.global]\n# Keep note\nquit = \"Ctrl+Q\"\n\n";
+    let path = dir.join("ergo.toml");
+    std::fs::write(&path, initial)?;
+
+    match update_keymap_file(&dir, "ergo", demo_app_sections) {
+        KeymapFileOutcome::Updated {
+            name,
+            added_actions,
+            added_sections,
+            ..
+        } => {
+            assert_eq!(name, "ergo");
+            assert!(added_actions.iter().any(|a| a == "common.global.redraw"));
+            assert!(!added_actions.iter().any(|a| a == "common.global.quit"));
+            assert!(added_sections.iter().any(|s| s == "[common.nav]"));
+            assert!(added_sections.iter().any(|s| s == "[demo.extra]"));
+        }
+        other => return Err(format!("expected Updated, got {other:?}").into()),
+    }
+
+    let updated = std::fs::read_to_string(&path)?;
+    assert!(updated.contains("# My personal header"));
+    assert!(updated.contains("# Keep note"));
+    assert!(updated.contains("quit = \"Ctrl+Q\""));
+    assert!(updated.contains("# redraw = "));
+    assert!(updated.contains("# do_thing = \"Ctrl+K\"  # Do a thing"));
+    assert!(toml::from_str::<toml::Table>(&updated).is_ok());
+
+    assert_eq!(
+        update_keymap_file(&dir, "ergo", demo_app_sections),
+        KeymapFileOutcome::AlreadyUpToDate("ergo".to_owned())
+    );
+    assert!(create_keymap_file(&dir, "ergo", KeymapPreset::Vim, None, &[]).is_err());
+
+    std::fs::remove_dir_all(&dir)?;
+    Ok(())
+}
+
+#[test]
+fn update_keymap_file_rejects_malformed_and_missing_files() -> Result<(), Box<dyn std::error::Error>>
+{
+    let dir = std::env::temp_dir().join(format!("kerm-keymap-bad-test-{}", std::process::id()));
+    if dir.exists() {
+        std::fs::remove_dir_all(&dir)?;
+    }
+    std::fs::create_dir_all(&dir)?;
+
+    let broken_path = dir.join("broken.toml");
+    let broken_src = "[common.global\nquit = \"Ctrl+Q\"\n";
+    std::fs::write(&broken_path, broken_src)?;
+    assert!(matches!(
+        update_keymap_file(&dir, "broken", demo_app_sections),
+        KeymapFileOutcome::InvalidToml { name, .. } if name == "broken"
+    ));
+    assert_eq!(std::fs::read_to_string(&broken_path)?, broken_src);
+    assert_eq!(
+        update_keymap_file(&dir, "missing", demo_app_sections),
+        KeymapFileOutcome::NotFound("missing".to_owned())
+    );
+
+    std::fs::remove_dir_all(&dir)?;
+    Ok(())
+}
+
+#[test]
+fn updated_banner_includes_both_existing_and_new_sections_when_over_four_actions() {
+    let outcome = KeymapFileOutcome::Updated {
+        name: "ergo".to_owned(),
+        path: std::path::PathBuf::from("/tmp/ergo.toml"),
+        added_actions: vec![
+            "common.global.focus_next".to_owned(),
+            "common.global.redraw".to_owned(),
+            "chat.sidebar.mute".to_owned(),
+            "chat.modals.clear_custom_status".to_owned(),
+            "chat.modals.unsave_post".to_owned(),
+        ],
+        added_sections: vec!["[chat.modals]".to_owned()],
+    };
+    let banner = outcome.into_banner();
+    assert_eq!(banner.suffix, "updated_summary");
+    assert_eq!(banner.count, 5);
+    assert_eq!(
+        banner.detail,
+        "[common.global], [chat.sidebar], [chat.modals]"
+    );
 }

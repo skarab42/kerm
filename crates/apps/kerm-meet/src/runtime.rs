@@ -72,22 +72,22 @@ enum LoopEvent {
 pub(crate) async fn run(
     store: ConfigStore,
     config: MeetConfig,
-    theme_registry: kerm_tui::ThemeRegistry,
+    registries: (kerm_tui::ThemeRegistry, kerm_tui::KeymapRegistry),
     launch: LaunchOptions,
 ) -> Result<()> {
     let mut session = TerminalSession::enter_with_mouse(config.ui.mouse_capture)?;
-    run_loop(&mut session, store, config, theme_registry, launch).await
+    run_loop(&mut session, store, config, registries, launch).await
 }
 
 async fn run_loop(
     session: &mut TerminalSession,
     store: ConfigStore,
     config: MeetConfig,
-    theme_registry: kerm_tui::ThemeRegistry,
+    registries: (kerm_tui::ThemeRegistry, kerm_tui::KeymapRegistry),
     launch: LaunchOptions,
 ) -> Result<()> {
     let (mut state, mut ctx, mut rx) =
-        init_runtime_session(store, config, theme_registry, launch).await;
+        init_runtime_session(store, config, registries, launch).await;
     let mut events = UiEventStream::Terminal(EventStream::new());
     let mut tick = UiTickTimer::new();
     let mut hd_video = HdVideoRenderer::default();

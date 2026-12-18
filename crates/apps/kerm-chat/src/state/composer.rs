@@ -1,6 +1,8 @@
 //! Composer buffer management, cursor styling, and pane focus cycling on [`AppState`].
 
-use kerm_tui::{ComposerStyle, KeymapFile, KeymapPreset, Theme};
+use kerm_tui::{ComposerStyle, Theme};
+#[cfg(test)]
+use kerm_tui::{KeymapFile, KeymapPreset};
 use ratatui_textarea::TextArea;
 use rust_i18n::t;
 
@@ -136,15 +138,30 @@ impl AppState {
         }
     }
 
-    /// Switches the active keymap preset, preserving any loaded `keymap.toml` overrides.
+    /// Switches the active keymap by built-in preset name (convenience helper for tests).
+    #[cfg(test)]
     pub(crate) fn apply_keymap(&mut self, preset: KeymapPreset) {
-        self.keymap = crate::keymap::ChatKeymap::load(preset, &self.keymap_file);
+        self.apply_keymap_name(preset.as_str());
     }
 
-    /// Replaces the loaded `keymap.toml` overrides and rebuilds the active keymap.
-    pub(crate) fn reload_keymap(&mut self, file: KeymapFile) {
-        self.keymap_file = file;
-        self.keymap = crate::keymap::ChatKeymap::load(self.keymap.preset, &self.keymap_file);
+    /// Resolves and activates a built-in or custom keymap by name from `keymap_registry`.
+    pub(crate) fn apply_keymap_name(&mut self, name: &str) {
+        let (canonical, base, file) = self.keymap_registry.resolve_named(name);
+        self.keymap_name = canonical;
+        self.keymap = crate::keymap::ChatKeymap::load(base, file);
+    }
+
+    /// Replaces the loaded [`kerm_tui::KeymapRegistry`] and re-applies the active keymap.
+    pub(crate) fn reload_keymaps(&mut self, registry: kerm_tui::KeymapRegistry) {
+        self.keymap_registry = registry;
+        let current = self.keymap_name.clone();
+        self.apply_keymap_name(&current);
+    }
+
+    /// Applies an ad-hoc [`KeymapFile`] override on top of the active preset (test helper).
+    #[cfg(test)]
+    pub(crate) fn reload_keymap(&mut self, file: &KeymapFile) {
+        self.keymap = crate::keymap::ChatKeymap::load(self.keymap.preset, file);
     }
 
     fn with_thread_composer(&mut self, f: impl FnOnce(&mut ThreadState, ComposerStyle<'_>)) {

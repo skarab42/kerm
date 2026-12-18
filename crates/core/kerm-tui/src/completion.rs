@@ -6,7 +6,7 @@ mod tests;
 pub use kerm_app::completion::{
     CommandDef, CompletionVisibility, InlineCycleState, InlineToken, InlineTriggerKind,
     MIN_EMOJI_QUERY_LEN, SlashCompletion, SlashInput, char_col_to_byte, complete_command_names,
-    complete_from_list, complete_keymap_arg, complete_theme_names, complete_update_arg,
+    complete_from_list, complete_keymap_names, complete_theme_names, complete_update_arg,
     detect_inline_token, dispatch_slash_completion, ghost_suffix, next_completion,
     parse_slash_input, prev_completion,
 };
@@ -14,6 +14,7 @@ use ratatui_textarea::{CursorMove, TextArea};
 
 use crate::{
     components::composer::{ComposerStyle, configure_composer_textarea},
+    keymap::KeymapRegistry,
     theme::ThemeRegistry,
 };
 
@@ -23,6 +24,14 @@ use crate::{
 pub fn complete_theme_arg(arg: &str, registry: &ThemeRegistry) -> Vec<SlashCompletion> {
     let names = registry.entries().iter().map(|entry| entry.name.as_str());
     complete_theme_names(arg, names)
+}
+
+/// Fuzzy-completes a `/keymap <arg>` argument against all registered keymaps plus `new`, `edit`,
+/// `reload`, and `update`.
+#[must_use]
+pub fn complete_keymap_arg(arg: &str, registry: &KeymapRegistry) -> Vec<SlashCompletion> {
+    let names = registry.entries().iter().map(|entry| entry.name.as_str());
+    complete_keymap_names(arg, names)
 }
 
 /// Resolves the active inline token for `textarea`, preferring an active `Tab` cycle session

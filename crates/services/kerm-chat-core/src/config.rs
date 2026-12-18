@@ -178,10 +178,10 @@ impl ConfigStore {
         self.paths.env_path()
     }
 
-    /// Returns the path to `<config_dir>/kerm/keymap.toml`.
+    /// Returns the path to `<config_dir>/kerm/keymaps`.
     #[must_use]
-    pub fn keymap_path(&self) -> PathBuf {
-        self.paths.keymap_path()
+    pub fn keymaps_dir(&self) -> PathBuf {
+        self.paths.keymaps_dir()
     }
 
     /// Returns the path to `<config_dir>/kerm/themes`.

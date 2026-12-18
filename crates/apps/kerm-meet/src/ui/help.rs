@@ -2,7 +2,7 @@
 
 use kerm_tui::{
     CommonGlobalAction, HelpModalLabels, HelpSection, KeymapPickerLabels, KeymapPickerState,
-    KeymapPreset, render_help_modal, render_keymap_picker_modal,
+    KeymapPreset, render_help_modal, render_keymap_picker_modal_with,
 };
 use ratatui::{Frame, layout::Rect};
 use rust_i18n::t;
@@ -12,40 +12,40 @@ use crate::{
     state::AppState,
 };
 
-/// Renders the `/keymap` preset picker modal centered over `area`.
+const MEET_KEYMAP_KEYS: KeymapPickerLabels<'static> = KeymapPickerLabels {
+    title: "keymap_picker.title",
+    current: "keymap_picker.current",
+    custom: "keymap_picker.custom",
+    base: "keymap_picker.base",
+    descriptions: [
+        "keymap_picker.desc_default",
+        "keymap_picker.desc_vim",
+        "keymap_picker.desc_vscode",
+    ],
+    select: "keymap_picker.select",
+    apply: "keymap_picker.apply",
+    cancel: "keymap_picker.cancel",
+};
+
+/// Renders the `/keymap` picker modal centered over `area`.
 pub(super) fn render_keymap_picker(
     frame: &mut Frame<'_>,
     area: Rect,
     state: &AppState,
-    picker: KeymapPickerState,
+    picker: &KeymapPickerState,
 ) {
-    let title = t!("keymap_picker.title");
-    let current = t!("keymap_picker.current");
-    let select = t!("keymap_picker.select");
-    let apply = t!("keymap_picker.apply");
-    let cancel = t!("keymap_picker.cancel");
-    let d0 = t!("keymap_picker.desc_default");
-    let d1 = t!("keymap_picker.desc_vim");
-    let d2 = t!("keymap_picker.desc_vscode");
-    let labels = KeymapPickerLabels {
-        title: &title,
-        current: &current,
-        descriptions: [&d0, &d1, &d2],
-        select: &select,
-        apply: &apply,
-        cancel: &cancel,
-    };
-    let layout = render_keymap_picker_modal(
+    let layout = render_keymap_picker_modal_with(
         frame,
         area,
-        picker,
-        &labels,
+        (picker, &state.keymap_registry),
+        (&MEET_KEYMAP_KEYS, |k| t!(k).into_owned()),
         (&state.theme, &state.keymap.common),
     );
 
     let mut regions = state.layout.get();
     regions.overlay_modal = layout.modal;
     regions.keymap_list = layout.list;
+    regions.keymap_list_offset = layout.offset;
     regions.modal_cancel_btn = layout.cancel_btn.unwrap_or_default();
     state.layout.set(regions);
 }

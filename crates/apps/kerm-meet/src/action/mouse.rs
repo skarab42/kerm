@@ -1,7 +1,7 @@
 //! Mouse click and scroll hit-testing using recorded [`crate::state::LayoutRegions`].
 
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
-use kerm_tui::{KeymapPreset, hit_list_row, notify_item_at_row, scroll_help_modal};
+use kerm_tui::{hit_list_row, notify_item_at_row, scroll_help_modal};
 use ratatui::layout::Position;
 
 use super::{Effect, lobby::try_join_room, notify, overlays, video};
@@ -35,7 +35,7 @@ fn handle_scroll(state: &mut AppState, pos: Position, regions: LayoutRegions, up
         }
         Overlay::ThemePicker(_) => overlays::move_theme_picker(state, delta),
         Overlay::KeymapPicker(picker) => {
-            let _ = picker.move_by(delta);
+            let _ = picker.move_by(delta, &state.keymap_registry);
         }
         Overlay::AudioPicker(picker) => overlays::move_audio_selection(picker, delta),
         Overlay::CameraPicker(picker) => overlays::move_camera_selection(picker, delta),
@@ -136,10 +136,16 @@ fn handle_overlay_click(
         return overlays::apply_theme_picker(state, &name);
     }
     if matches!(state.overlay, Overlay::KeymapPicker(_))
-        && let Some(&preset) = hit_list_row(regions.keymap_list, 0, KeymapPreset::ALL.len(), pos)
-            .and_then(|idx| KeymapPreset::ALL.get(idx))
+        && let Some(name) = hit_list_row(
+            regions.keymap_list,
+            regions.keymap_list_offset,
+            state.keymap_registry.entries().len(),
+            pos,
+        )
+        .and_then(|idx| state.keymap_registry.entries().get(idx))
+        .map(|entry| entry.name.clone())
     {
-        return overlays::apply_keymap_picker(state, preset);
+        return overlays::apply_keymap_picker(state, &name);
     }
     if matches!(state.overlay, Overlay::NotifySettings(_))
         && regions.notify_list.contains(pos)

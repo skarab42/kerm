@@ -103,7 +103,7 @@ pub const COMMAND_SPECS: &[CommandDef] = &[
     CommandDef {
         name: "keymap",
         aliases: &[],
-        usage: "/keymap [preset|edit|reload]",
+        usage: "/keymap [name|new|edit|reload|update]",
         takes_arg: true,
         description_key: "help_modal.cmd_keymap",
     },
@@ -201,7 +201,7 @@ pub enum SlashCommand {
     Workspace(Option<String>),
     /// `/theme [name|new <name>|edit [name]|reload]` — open theme picker, switch, create, edit, or reload.
     Theme(Option<String>),
-    /// `/keymap [preset|edit|reload]` — open the keymap picker, switch preset, edit, or reload.
+    /// `/keymap [name|new|edit|reload|update]` — open the keymap picker, switch, scaffold, edit, update, or reload.
     Keymap(Option<String>),
     /// `/mouse [on|off]` — toggle or set terminal mouse capture.
     Mouse(Option<String>),

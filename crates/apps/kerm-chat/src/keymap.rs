@@ -5,7 +5,7 @@ mod presets;
 #[cfg(test)]
 mod tests;
 
-use kerm_tui::{CommonKeymap, Keymap, KeymapFile, KeymapPreset};
+use kerm_tui::{CommonKeymap, Keymap, KeymapFile, KeymapPreset, define_scaffold_sections};
 
 pub(crate) use self::actions::{
     ChatComposerAction, ChatGlobalAction, ChatMessagesAction, ChatModalAction, ChatSidebarAction,
@@ -18,8 +18,8 @@ use self::presets::{
 
 /// Resolved keybinding tables for `kerm-chat` across all 3 cascade layers:
 /// 1. Built-in [`KeymapPreset`] (`default`, `vim`, `vscode`)
-/// 2. Shared `[common.*]` overrides from `keymap.toml`
-/// 3. App-specific `[chat.*]` overrides from `keymap.toml`
+/// 2. Shared `[common.*]` overrides from a custom keymap file
+/// 3. App-specific `[chat.*]` overrides from a custom keymap file
 #[derive(Debug, Clone)]
 pub(crate) struct ChatKeymap {
     pub(crate) preset: KeymapPreset,
@@ -116,6 +116,31 @@ impl ChatKeymap {
             .or_else(|| self.common.composer.pending_prefix())
             .or_else(|| self.common.modal.pending_prefix())
     }
+
+    define_scaffold_sections!(
+        pub(crate) fn scaffold_sections,
+        "chat",
+        Self::from_preset,
+        [
+            ("global", None, global),
+            (
+                "sidebar",
+                Some("Inherits [common.nav]; overrides here apply only to the sidebar."),
+                sidebar
+            ),
+            (
+                "messages",
+                Some("Inherits [common.nav]; overrides here apply only to message streams."),
+                messages
+            ),
+            (
+                "composer",
+                Some("Inherits [common.composer]; overrides here apply only to chat composers."),
+                composer
+            ),
+            ("modals", None, modals),
+        ]
+    );
 
     /// Clears any in-progress multi-key chord state across all chat and common keymaps.
     pub(crate) fn reset_pending(&mut self) {

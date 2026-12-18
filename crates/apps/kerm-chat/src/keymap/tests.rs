@@ -321,36 +321,130 @@ fn slash_keymap_command_picker_edit_and_reload_flow() {
             .all(|e| matches!(e, Effect::Session(SessionEffect::SaveCommandHistory(_))))
     );
 
-    // Down + Enter applies Vim preset and emits SaveKeymap(Vim).
+    // Down + Enter applies Vim preset and emits SaveKeymap("vim").
     let _ = reduce(&mut state, Action::Key(key(KeyCode::Down)));
     let effects = reduce(&mut state, Action::Key(key(KeyCode::Enter)));
     assert_eq!(state.overlay, Overlay::None);
     assert_eq!(state.keymap.preset, KeymapPreset::Vim);
+    assert_eq!(state.keymap_name, "vim");
     assert!(effects.contains(&Effect::Session(SessionEffect::SaveKeymap(
-        KeymapPreset::Vim
+        "vim".to_owned()
     ))));
 
-    // `/keymap edit` emits EditKeymap; result sets localized info banner.
+    // `/keymap edit` and `/keymap update` on a built-in preset show error banners (no effect).
     state.replace_composer_text("/keymap edit");
     let effects = reduce(&mut state, Action::Key(key(KeyCode::Enter)));
-    assert!(effects.contains(&Effect::Session(SessionEffect::EditKeymap)));
+    assert!(
+        !effects
+            .iter()
+            .any(|e| matches!(e, Effect::Session(SessionEffect::EditKeymap { .. })))
+    );
+    assert_eq!(
+        state.banner.as_ref().map(|b| b.kind),
+        Some(kerm_tui::BannerKind::Error)
+    );
+
+    state.replace_composer_text("/keymap update vim");
+    let effects = reduce(&mut state, Action::Key(key(KeyCode::Enter)));
+    assert!(
+        !effects
+            .iter()
+            .any(|e| matches!(e, Effect::Session(SessionEffect::UpdateKeymap { .. })))
+    );
+    assert_eq!(
+        state.banner.as_ref().map(|b| b.kind),
+        Some(kerm_tui::BannerKind::Error)
+    );
+
+    // `/keymap new ergo` emits CreateKeymap with base = Vim.
+    // `/keymap new ergo` emits CreateKeymap with base = Vim.
+    state.replace_composer_text("/keymap new ergo");
+    let effects = reduce(&mut state, Action::Key(key(KeyCode::Enter)));
+    assert!(
+        effects.contains(&Effect::Session(SessionEffect::CreateKeymap {
+            name: "ergo".to_owned(),
+            base: KeymapPreset::Vim,
+            source_overrides: None,
+        }))
+    );
+}
+
+#[test]
+fn slash_keymap_edit_and_update_flow() {
+    let mut state = AppState::new(ThemePreset::default());
+
+    state.replace_composer_text("/keymap edit ergo");
+    let effects = reduce(&mut state, Action::Key(key(KeyCode::Enter)));
+    assert!(
+        effects.contains(&Effect::Session(SessionEffect::EditKeymap {
+            name: "ergo".to_owned(),
+        }))
+    );
     let _ = reduce(
         &mut state,
-        Action::Workspace(WorkspaceAction::KeymapEditResult(Ok(PathBuf::from(
-            "/tmp/kerm/keymap.toml",
-        )))),
+        Action::Workspace(WorkspaceAction::KeymapFileResult(
+            kerm_tui::KeymapFileOutcome::Opened(PathBuf::from("/tmp/kerm/keymaps/ergo.toml")),
+        )),
     );
-    assert!(state.banner.is_some());
+    assert_eq!(
+        state.banner.as_ref().map(|b| b.kind),
+        Some(kerm_tui::BannerKind::Info)
+    );
 
-    // `/keymap reload` emits ReloadKeymap; KeymapReloaded applies overrides.
+    state.replace_composer_text("/keymap update ergo");
+    let effects = reduce(&mut state, Action::Key(key(KeyCode::Enter)));
+    assert!(
+        effects.contains(&Effect::Session(SessionEffect::UpdateKeymap {
+            name: "ergo".to_owned(),
+        }))
+    );
+    let _ = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::KeymapFileResult(
+            kerm_tui::KeymapFileOutcome::Updated {
+                name: "ergo".to_owned(),
+                path: PathBuf::from("/tmp/kerm/keymaps/ergo.toml"),
+                added_actions: vec!["chat.global.search".to_owned()],
+                added_sections: Vec::new(),
+            },
+        )),
+    );
+    assert!(
+        state
+            .banner
+            .as_ref()
+            .is_some_and(|b| b.text.contains("chat.global.search"))
+    );
+}
+
+#[test]
+fn slash_keymap_reload_and_select_custom_flow() -> Result<(), std::io::Error> {
+    let mut state = AppState::new(ThemePreset::default());
+
     state.replace_composer_text("/keymap reload");
     let effects = reduce(&mut state, Action::Key(key(KeyCode::Enter)));
-    assert!(effects.contains(&Effect::Session(SessionEffect::ReloadKeymap)));
-    let file = KeymapFile::parse_toml("[chat.global]\nquick_switcher = \"Ctrl+G\"\n");
+    assert!(effects.contains(&Effect::Session(SessionEffect::ReloadKeymaps)));
+
+    let dir = std::env::temp_dir().join(format!("kerm-chat-km-cmd-test-{}", std::process::id()));
+    if dir.exists() {
+        std::fs::remove_dir_all(&dir)?;
+    }
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(
+        dir.join("ergo.toml"),
+        "base = \"vim\"\n[chat.global]\nquick_switcher = \"Ctrl+G\"\n",
+    )?;
+    let registry = kerm_tui::KeymapRegistry::load_from_dir(&dir);
     let _ = reduce(
         &mut state,
-        Action::Workspace(WorkspaceAction::KeymapReloaded(file)),
+        Action::Workspace(WorkspaceAction::KeymapsReloaded(registry)),
     );
+    state.replace_composer_text("/keymap ergo");
+    let effects = reduce(&mut state, Action::Key(key(KeyCode::Enter)));
+    assert!(effects.contains(&Effect::Session(SessionEffect::SaveKeymap(
+        "ergo".to_owned()
+    ))));
+    assert_eq!(state.keymap_name, "ergo");
     assert_eq!(
         state
             .keymap
@@ -359,6 +453,53 @@ fn slash_keymap_command_picker_edit_and_reload_flow() {
             .as_deref(),
         Some("Ctrl+G")
     );
+    std::fs::remove_dir_all(&dir)?;
+    Ok(())
+}
+
+#[test]
+fn chat_keymap_scaffold_is_exhaustive_and_roundtrips_all_presets() {
+    for &preset in KeymapPreset::ALL {
+        let sections = ChatKeymap::scaffold_sections(preset);
+        let scaffold = kerm_tui::render_keymap_scaffold("test-chat", preset, None, &sections);
+        let parsed = KeymapFile::parse_toml(&scaffold);
+        assert_eq!(parsed.base(), preset);
+        assert!(parsed.is_empty());
+
+        let uncommented: String = scaffold
+            .lines()
+            .map(|line| {
+                if let Some(rest) = line.strip_prefix("# ")
+                    && rest.contains(" = ")
+                    && !rest.starts_with("Syntax:")
+                {
+                    rest
+                } else {
+                    line
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let active_file = KeymapFile::parse_toml(&uncommented);
+        let expected = ChatKeymap::from_preset(preset);
+        let actual = ChatKeymap::load(preset, &active_file);
+
+        for &a in ChatGlobalAction::ALL {
+            assert_eq!(actual.global.toml_keys(a), expected.global.toml_keys(a));
+        }
+        for &a in ChatSidebarAction::ALL {
+            assert_eq!(actual.sidebar.toml_keys(a), expected.sidebar.toml_keys(a));
+        }
+        for &a in ChatMessagesAction::ALL {
+            assert_eq!(actual.messages.toml_keys(a), expected.messages.toml_keys(a));
+        }
+        for &a in ChatComposerAction::ALL {
+            assert_eq!(actual.composer.toml_keys(a), expected.composer.toml_keys(a));
+        }
+        for &a in super::ChatModalAction::ALL {
+            assert_eq!(actual.modals.toml_keys(a), expected.modals.toml_keys(a));
+        }
+    }
 }
 
 #[test]
@@ -384,7 +525,8 @@ fn renders_keymap_picker_help_modal_and_pending_indicator_at_80x24()
 
     // Keymap picker modal renders cleanly at 80x24.
     state.open_overlay(Overlay::KeymapPicker(kerm_tui::KeymapPickerState::open(
-        KeymapPreset::Vim,
+        "vim",
+        &state.keymap_registry,
     )));
     let _frame = terminal.draw(|frame| ui::draw(frame, &state))?;
     let picker_text = buffer_text(&terminal);
@@ -415,7 +557,7 @@ fn normalized_redraw_and_modal_actions_respect_keymap_overrides() {
     let effects = reduce(&mut state, Action::Key(ctrl('l')));
     assert_eq!(effects, vec![Effect::Session(SessionEffect::Redraw)]);
 
-    state.reload_keymap(KeymapFile::parse_toml(
+    state.reload_keymap(&KeymapFile::parse_toml(
         "[common.global]\nredraw = \"F6\"\n\
          [common.modal]\nconfirm_no = \"x\"\n\
          [chat.modals]\nclear_custom_status = \"c\"\nunsave_post = \"Ctrl+X\"\n",
@@ -443,7 +585,7 @@ fn normalized_redraw_and_modal_actions_respect_keymap_overrides() {
 #[test]
 fn common_global_multi_key_chord_dispatches_once_in_theme_picker_and_search() {
     let mut state = AppState::new(ThemePreset::default());
-    state.reload_keymap(KeymapFile::parse_toml(
+    state.reload_keymap(&KeymapFile::parse_toml(
         "[common.global]\nfocus_next = [\"g n\", \"g g\"]\n",
     ));
 
@@ -488,7 +630,7 @@ fn common_global_multi_key_chord_dispatches_once_in_theme_picker_and_search() {
 #[test]
 fn common_global_multi_key_chord_dispatches_once_in_onboarding() {
     let mut onboarding = AppState::onboarding(ThemePreset::default(), ".env".to_owned(), None);
-    onboarding.reload_keymap(KeymapFile::parse_toml(
+    onboarding.reload_keymap(&KeymapFile::parse_toml(
         "[common.global]\nfocus_next = [\"g n\", \"g g\"]\n",
     ));
     let initial_focus = match &onboarding.screen {
@@ -526,7 +668,7 @@ fn sample_media_preview_state() -> crate::state::MediaPreviewState {
 #[test]
 fn custom_common_global_dismiss_closes_all_overlays_and_reverts_theme_preview() {
     let mut state = AppState::new(ThemePreset::default());
-    state.reload_keymap(KeymapFile::parse_toml(
+    state.reload_keymap(&KeymapFile::parse_toml(
         "[common.global]\ndismiss = \"Ctrl+G\"\n",
     ));
 
@@ -575,7 +717,7 @@ fn custom_common_global_dismiss_closes_all_overlays_and_reverts_theme_preview() 
 #[test]
 fn search_modal_unsave_post_chord_holds_pending_without_typing_and_triggers_on_second_key() {
     let mut state = AppState::new(ThemePreset::default());
-    state.reload_keymap(KeymapFile::parse_toml(
+    state.reload_keymap(&KeymapFile::parse_toml(
         "[chat.modals]\nunsave_post = \"Ctrl+X d\"\n",
     ));
     state.me = Some(

@@ -1,12 +1,13 @@
 //! TOML parsing and color-token resolution for custom user themes.
 
-use std::{collections::BTreeMap, fs, path::Path, str::FromStr};
+use std::{collections::BTreeMap, path::Path, str::FromStr};
 
 use ratatui::style::Color;
 use serde::Deserialize;
 use tracing::warn;
 
 use super::{Theme, ThemePreset, file::normalize_custom_theme_name};
+use crate::custom_file::read_custom_toml_entry;
 
 /// Raw deserialized schema for `<config_dir>/kerm/themes/<name>.toml`.
 #[derive(Debug, Default, Deserialize)]
@@ -33,32 +34,10 @@ struct ThemeFile {
 
 /// Loads and validates a single custom `.toml` theme file into `custom`.
 pub(super) fn load_custom_theme_file(path: &Path, custom: &mut BTreeMap<String, Theme>) {
-    let Some(raw_stem) = path.file_stem().and_then(|s| s.to_str()) else {
-        warn!(path = %path.display(), "skipping custom theme with non-UTF-8 filename");
+    let Some((name, raw)) =
+        read_custom_toml_entry(path, custom, normalize_custom_theme_name, "theme")
+    else {
         return;
-    };
-    let Some(name) = normalize_custom_theme_name(raw_stem) else {
-        warn!(
-            path = %path.display(),
-            stem = raw_stem,
-            "skipping custom theme with reserved or invalid name"
-        );
-        return;
-    };
-    if custom.contains_key(&name) {
-        warn!(
-            path = %path.display(),
-            theme = name.as_str(),
-            "skipping duplicate custom theme name"
-        );
-        return;
-    }
-    let raw = match fs::read_to_string(path) {
-        Ok(raw) => raw,
-        Err(err) => {
-            warn!(path = %path.display(), error = %err, "failed to read custom theme; skipping");
-            return;
-        }
     };
     let parsed: ThemeFile = match toml::from_str(&raw) {
         Ok(file) => file,

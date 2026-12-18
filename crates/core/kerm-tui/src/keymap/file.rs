@@ -1,30 +1,18 @@
-//! Loading and starter-template generation for `<config_dir>/kerm/keymap.toml`.
+//! Loading, command-arg parsing, and name validation for `<config_dir>/kerm/keymaps/<name>.toml`.
 
 use std::{collections::BTreeMap, fs, io, path::Path};
 
 use serde::Deserialize;
 use tracing::warn;
 
-use super::{CommonComposerAction, CommonGlobalAction, CommonModalAction, CommonNavAction};
+use super::{
+    CommonComposerAction, CommonGlobalAction, CommonModalAction, CommonNavAction, KeymapPreset,
+    registry::KeymapRegistry,
+};
+use crate::custom_file::{RawCustomCommandArg, normalize_custom_name, parse_custom_command_arg};
 
-/// Concise starter template written by [`ensure_keymap_file`] when `keymap.toml` does not exist.
-const STARTER_KEYMAP_TEMPLATE: &str = "\
-# kerm keybinding overrides
-#
-# Syntax: single string (\"Ctrl+K\") or array ([\"Up\", \"k\"]).
-# Use an empty list ([]) to unbind an action.
-# Multi-key sequences are space-separated (\"g g\").
-#
-# [common.global]
-# quit = [\"Ctrl+C\", \"Ctrl+Q\"]
-#
-# [common.nav]
-# jump_top = [\"g g\", \"Home\"]
-# jump_bottom = [\"G\", \"End\"]
-#
-# [common.composer]
-# newline = [\"Shift+Enter\", \"Alt+Enter\", \"Ctrl+J\"]
-";
+/// Reserved subcommand names that custom `.toml` keymaps cannot shadow.
+const RESERVED_KEYMAP_SUBCOMMANDS: &[&str] = &["new", "edit", "reload", "update"];
 
 /// TOML value representing either a single key spec string or a list of key spec strings.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -47,14 +35,20 @@ impl KeySpec {
     }
 }
 
-/// Parsed user keybinding override file (`<config_dir>/kerm/keymap.toml`).
+/// Parsed user keybinding override file (`<config_dir>/kerm/keymaps/<name>.toml`).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct KeymapFile {
     table: toml::Table,
 }
 
 impl KeymapFile {
-    /// Loads `keymap.toml` from `path`, returning an empty file if missing or malformed.
+    /// Wraps an already-parsed TOML table into a [`KeymapFile`].
+    #[must_use]
+    pub(crate) const fn from_table(table: toml::Table) -> Self {
+        Self { table }
+    }
+
+    /// Loads a custom keymap `.toml` file from `path`, returning an empty file if missing or malformed.
     #[must_use]
     pub fn load(path: &Path) -> Self {
         let raw = match fs::read_to_string(path) {
@@ -64,7 +58,7 @@ impl KeymapFile {
                 warn!(
                     path = %path.display(),
                     error = %err,
-                    "failed to read keymap.toml; using preset defaults"
+                    "failed to read custom keymap; using preset defaults"
                 );
                 return Self::default();
             }
@@ -78,16 +72,39 @@ impl KeymapFile {
         match toml::from_str::<toml::Table>(raw) {
             Ok(table) => Self { table },
             Err(err) => {
-                warn!(error = %err, "malformed keymap.toml; using preset defaults");
+                warn!(error = %err, "malformed custom keymap TOML; using preset defaults");
                 Self::default()
             }
         }
     }
 
-    /// Returns `true` if no override tables are present.
+    /// Returns the base [`KeymapPreset`] declared by top-level `base = "<preset>"`,
+    /// defaulting to [`KeymapPreset::Default`] (with a warning if an invalid value was specified).
+    #[must_use]
+    pub fn base(&self) -> KeymapPreset {
+        let Some(val) = self.table.get("base") else {
+            return KeymapPreset::Default;
+        };
+        if let Some(preset) = val.as_str().and_then(KeymapPreset::parse_name) {
+            return preset;
+        }
+        warn!(
+            value = %val,
+            "invalid base preset in custom keymap; falling back to default"
+        );
+        KeymapPreset::Default
+    }
+
+    /// Returns `true` if no `[<app>.<section>]` table contains any active action overrides.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.table.is_empty()
+        !self.table.values().any(|app_val| {
+            app_val.as_table().is_some_and(|app_tbl| {
+                app_tbl
+                    .values()
+                    .any(|sec_val| sec_val.as_table().is_some_and(|sec| !sec.is_empty()))
+            })
+        })
     }
 
     /// Extracts raw `(action_name -> key_specs)` overrides from `[<app>.<section>]`.
@@ -115,7 +132,7 @@ impl KeymapFile {
                         section,
                         action = action_name.as_str(),
                         error = %err,
-                        "ignoring invalid keymap.toml entry"
+                        "ignoring invalid custom keymap entry"
                     );
                 }
             }
@@ -140,7 +157,7 @@ impl KeymapFile {
                     app,
                     section,
                     action = name.as_str(),
-                    "ignoring unknown action in keymap.toml"
+                    "ignoring unknown action in custom keymap"
                 );
             }
         }
@@ -172,31 +189,85 @@ impl KeymapFile {
     }
 }
 
-/// Ensures `keymap.toml` exists at `path`, creating parent directories and writing a starter
-/// template when absent.
+/// Parsed intent of a `/keymap [arg]` slash-command argument.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeymapCommandArg<'a> {
+    /// No argument: open the interactive keymap picker.
+    Picker,
+    /// `reload`: reload custom `.toml` keymaps from disk.
+    Reload,
+    /// `new [name]`: scaffold a new custom keymap `.toml` file (`None` when `<name>` was omitted).
+    New(Option<&'a str>),
+    /// `edit [name]`: open an existing custom keymap `.toml` file (`None` targets the active custom keymap).
+    Edit(Option<&'a str>),
+    /// `update [name]`: non-destructively append newly added actions/sections (`None` targets the active custom keymap).
+    Update(Option<&'a str>),
+    /// `<name>`: switch to a built-in or custom keymap by name.
+    Select(&'a str),
+}
+
+/// Error returned when resolving the target custom keymap for `/keymap edit [name]` or `/keymap update [name]`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeymapTargetError<'a> {
+    /// Target name was omitted while a built-in preset is active.
+    BuiltInActive,
+    /// Explicit `[name]` refers to a built-in preset (e.g. `vim`).
+    BuiltInExplicit(&'a str),
+    /// Explicit `[name]` is invalid or reserved.
+    InvalidName(&'a str),
+}
+
+/// Parses the trimmed argument tail of a `/keymap` slash command.
+#[must_use]
+pub fn parse_keymap_command_arg(raw: &str) -> KeymapCommandArg<'_> {
+    match parse_custom_command_arg(raw, true) {
+        RawCustomCommandArg::Picker => KeymapCommandArg::Picker,
+        RawCustomCommandArg::Reload => KeymapCommandArg::Reload,
+        RawCustomCommandArg::New(arg) => KeymapCommandArg::New(arg),
+        RawCustomCommandArg::Edit(arg) => KeymapCommandArg::Edit(arg),
+        RawCustomCommandArg::Update(arg) => KeymapCommandArg::Update(arg),
+        RawCustomCommandArg::Select(name) => KeymapCommandArg::Select(name),
+    }
+}
+
+/// Validates and normalizes a custom keymap file stem to lowercase.
 ///
-/// Returns `Ok(true)` if the file was created, or `Ok(false)` if it already existed.
+/// Rejects empty names, leading dots, path traversal, forbidden filename characters,
+/// whitespace/control characters, non-single-component paths, built-in preset names, and
+/// reserved subcommand names (`new`, `edit`, `reload`, `update`).
+#[must_use]
+pub fn normalize_custom_keymap_name(raw: &str) -> Option<String> {
+    normalize_custom_name(raw, RESERVED_KEYMAP_SUBCOMMANDS, |lower| {
+        KeymapPreset::parse_name(lower).is_some()
+    })
+}
+
+/// Resolves the canonical custom keymap name for `/keymap edit [explicit]` or `/keymap update [explicit]`.
 ///
 /// # Errors
 ///
-/// Returns [`io::Error`] if creating parent directories or writing the template fails.
-pub fn ensure_keymap_file(path: &Path) -> io::Result<bool> {
-    if path.exists() {
-        return Ok(false);
-    }
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    match fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
-    {
-        Ok(mut file) => {
-            io::Write::write_all(&mut file, STARTER_KEYMAP_TEMPLATE.as_bytes())?;
-            Ok(true)
-        }
-        Err(err) if err.kind() == io::ErrorKind::AlreadyExists => Ok(false),
-        Err(err) => Err(err),
-    }
+/// Returns:
+/// - [`KeymapTargetError::BuiltInActive`] when `explicit` is `None` and `active_name` is not a custom keymap,
+/// - [`KeymapTargetError::BuiltInExplicit`] when `explicit` names a built-in preset (e.g. `vim`),
+/// - [`KeymapTargetError::InvalidName`] when `explicit` is invalid or reserved.
+pub fn resolve_keymap_custom_target<'a>(
+    registry: &KeymapRegistry,
+    active_name: &str,
+    explicit: Option<&'a str>,
+) -> Result<String, KeymapTargetError<'a>> {
+    explicit.map_or_else(
+        || {
+            registry
+                .find(active_name)
+                .filter(|entry| entry.is_custom)
+                .map(|entry| entry.name.clone())
+                .ok_or(KeymapTargetError::BuiltInActive)
+        },
+        |raw| {
+            if KeymapPreset::parse_name(raw).is_some() {
+                return Err(KeymapTargetError::BuiltInExplicit(raw));
+            }
+            normalize_custom_keymap_name(raw).ok_or(KeymapTargetError::InvalidName(raw))
+        },
+    )
 }

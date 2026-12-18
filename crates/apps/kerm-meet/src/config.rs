@@ -195,10 +195,10 @@ impl ConfigStore {
         Self { paths }
     }
 
-    /// Returns the path to the shared `keymap.toml` override file.
+    /// Returns the path to the shared `keymaps/` directory.
     #[must_use]
-    pub(crate) fn keymap_path(&self) -> std::path::PathBuf {
-        self.paths.keymap_path()
+    pub(crate) fn keymaps_dir(&self) -> std::path::PathBuf {
+        self.paths.keymaps_dir()
     }
 
     /// Returns the path to the shared custom themes directory (`<config_dir>/kerm/themes`).
@@ -320,7 +320,7 @@ mod tests {
         paths.save_toml_table(&initial)?;
         let expected_ui = UiPreferences {
             theme: "tokyo".to_owned(),
-            keymap: kerm_tui::KeymapPreset::Default,
+            keymap: "default".to_owned(),
             lang: Some("fr".to_owned()),
             mouse_capture: true,
             update_check: kerm_core::UpdateCheckFrequency::Daily,

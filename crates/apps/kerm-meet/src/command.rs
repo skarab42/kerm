@@ -1,8 +1,8 @@
 //! Single-source-of-truth slash command registry and fuzzy autocomplete for `kerm-meet`.
 
 use kerm_tui::{
-    CommandDef, SlashCompletion, ThemeRegistry, complete_from_list, complete_keymap_arg,
-    complete_theme_arg, complete_update_arg, dispatch_slash_completion,
+    CommandDef, KeymapRegistry, SlashCompletion, ThemeRegistry, complete_from_list,
+    complete_keymap_arg, complete_theme_arg, complete_update_arg, dispatch_slash_completion,
 };
 
 /// Canonical registry of all `kerm-meet` slash commands in display order.
@@ -52,7 +52,7 @@ pub(crate) const COMMAND_SPECS: &[CommandDef] = &[
     CommandDef {
         name: "keymap",
         aliases: &[],
-        usage: "/keymap [preset|edit|reload]",
+        usage: "/keymap [name|new|edit|reload|update]",
         takes_arg: true,
         description_key: "help.cmd_keymap",
     },
@@ -97,14 +97,18 @@ pub(crate) fn command_usage(canonical: &str) -> &'static str {
 
 /// Computes fuzzy inline autocomplete suggestions for a single-line `/...` composer buffer.
 #[must_use]
-pub(crate) fn complete_slash(input: &str, themes: &ThemeRegistry) -> Vec<SlashCompletion> {
+pub(crate) fn complete_slash(
+    input: &str,
+    themes: &ThemeRegistry,
+    keymaps: &KeymapRegistry,
+) -> Vec<SlashCompletion> {
     dispatch_slash_completion(input, COMMAND_SPECS, |cmd, arg| {
         if arg.contains(char::is_whitespace) {
             return Vec::new();
         }
         match cmd {
             "/theme" => complete_theme_arg(arg, themes),
-            "/keymap" => complete_keymap_arg(arg),
+            "/keymap" => complete_keymap_arg(arg, keymaps),
             "/update" => complete_update_arg(arg),
             "/cam" => {
                 complete_from_list(["on", "off"].into_iter(), arg, "", |v| format!("/cam {v}"))
@@ -164,7 +168,11 @@ mod tests {
                 );
             }
 
-            let completions = complete_slash(&slash, &kerm_tui::ThemeRegistry::builtin());
+            let completions = complete_slash(
+                &slash,
+                &kerm_tui::ThemeRegistry::builtin(),
+                &kerm_tui::KeymapRegistry::built_in(),
+            );
             assert!(
                 completions.iter().any(|item| item.label == slash),
                 "command {slash} missing from autocomplete"

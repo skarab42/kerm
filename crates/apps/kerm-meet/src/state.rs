@@ -16,7 +16,7 @@ use kerm_core::UpdateCheckFrequency;
 use kerm_meet_media::{AudioDeviceStatus, AudioLevelSnapshot, CameraDeviceStatus, VoiceState};
 use kerm_meet_rt::{ConnectionState, ExtDiscoService, MediaFlags, Participant, RoomMessage};
 use kerm_tui::{
-    BannerKind, CompletionVisibility, ComposerStyle, GraphicsProtocol, InputHistory, KeymapFile,
+    BannerKind, CompletionVisibility, ComposerStyle, GraphicsProtocol, InputHistory,
     NotifyCapabilities, SlashCompletion, Theme, ThemePreset, ThemeRegistry,
 };
 use ratatui_textarea::TextArea;
@@ -77,8 +77,9 @@ pub(crate) struct AppState {
     pub(crate) theme_registry: ThemeRegistry,
     pub(crate) theme_name: String,
     pub(crate) theme: Theme,
+    pub(crate) keymap_registry: kerm_tui::KeymapRegistry,
+    pub(crate) keymap_name: String,
     pub(crate) keymap: MeetKeymap,
-    pub(crate) keymap_file: KeymapFile,
     pub(crate) graphics_protocol: GraphicsProtocol,
     pub(crate) should_quit: bool,
     pub(crate) session_generation: u64,
@@ -160,8 +161,9 @@ impl AppState {
             graphics_protocol: GraphicsProtocol::detect(theme.monochrome),
             composer: Self::new_composer(&theme, false),
             theme,
+            keymap_registry: kerm_tui::KeymapRegistry::built_in(),
+            keymap_name: kerm_tui::KeymapPreset::default().as_str().to_owned(),
             keymap: MeetKeymap::default(),
-            keymap_file: KeymapFile::default(),
             should_quit: false,
             session_generation: 0,
             voice_generation: 0,
@@ -278,7 +280,7 @@ impl AppState {
     #[must_use]
     pub(crate) fn slash_completions(&self) -> Vec<SlashCompletion> {
         let input = self.composer_text();
-        crate::command::complete_slash(&input, &self.theme_registry)
+        crate::command::complete_slash(&input, &self.theme_registry, &self.keymap_registry)
     }
 
     /// Returns `true` when `sid` matches the currently active Jingle session.
@@ -318,24 +320,6 @@ impl AppState {
         self.unread_unfocused_chat = 0;
         self.last_notify_at.clear();
         self.clear_voice_media_state();
-    }
-
-    /// Sets an informational toast banner (`•`).
-    pub(crate) fn set_info_banner(&mut self, message: String) {
-        self.banner = Some(message);
-        self.banner_kind = BannerKind::Info;
-    }
-
-    /// Sets an error toast banner (`!`).
-    pub(crate) fn set_error_banner(&mut self, message: String) {
-        self.banner = Some(message);
-        self.banner_kind = BannerKind::Error;
-    }
-
-    /// Clears any active toast banner and resets its severity to [`BannerKind::Error`].
-    pub(crate) fn clear_banner(&mut self) {
-        self.banner = None;
-        self.banner_kind = BannerKind::Error;
     }
 
     /// Resets room-scoped state and transitions into `room`, returning the new session generation.
