@@ -5,7 +5,7 @@ use kerm_chat_core::{
     config::{ConfigStore, UserConfig},
     loader::{LoadError, LoadErrorReason, WorkspaceTarget, load_workspace},
 };
-use kerm_chat_rt::{PusherConfig, RealtimeCommand, WorkspaceSubscription, run_session};
+use kerm_chat_rt::{RealtimeCommand, WorkspaceSubscription, run_session};
 use kerm_core::AuthBackend;
 use rust_i18n::t;
 use tokio::sync::{mpsc, oneshot};
@@ -31,7 +31,7 @@ pub(super) fn handle_connect_effect(
         save_backend = ?save_backend,
         "attempting kChat connection with user-provided token"
     );
-    let Ok(client) = ChatClient::new(&token) else {
+    let Ok(client) = ctx.endpoints.build_chat_client(&token) else {
         warn!("failed to construct HTTP client for validated token");
         let tx = ctx.tx.clone();
         tokio::spawn(async move {
@@ -188,6 +188,10 @@ pub(super) fn start_realtime_session(
 ) {
     stop_realtime_session(ctx);
     ctx.reset_in_flight_guards();
+    if ctx.endpoints.disables_realtime() {
+        info!("skipping Pusher realtime session: --api-url override is active without --ws-url");
+        return;
+    }
     let Some(api) = ctx.api.clone() else {
         return;
     };
@@ -197,7 +201,7 @@ pub(super) fn start_realtime_session(
     let (rt_tx, mut rt_rx) = mpsc::channel(REALTIME_CHANNEL_CAPACITY);
     let (stop_tx, mut stop_rx) = oneshot::channel::<()>();
 
-    let config = PusherConfig::new(vec![sub]);
+    let config = ctx.endpoints.build_pusher_config(vec![sub]);
     let session = tokio::spawn(async move {
         run_session(&api, &config, &rt_tx, &mut cmd_rx).await;
     });

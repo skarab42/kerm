@@ -149,7 +149,7 @@ async fn context() -> TestResult<(TempDir, TcpListener, RuntimeContext, mpsc::Re
     let (tx, rx) = mpsc::channel(8);
     let (dir, store) = isolated_config_store()?;
     let ctx = RuntimeContext::new(
-        Some(make_api(url)?),
+        (Some(make_api(url)?), super::EndpointOverrides::default()),
         store,
         (UserConfig::default(), kerm_tui::TuiPreferences::default()),
         tx,

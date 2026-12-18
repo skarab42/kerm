@@ -17,6 +17,7 @@ use uuid::Uuid;
 
 pub(super) use self::{realtime_handle::RealtimeHandle, tick_timer::UiTickTimer};
 use super::{
+    EndpointOverrides,
     api_tasks::{RefreshChannelsJob, RefreshStatusesParams},
     category_tasks::CategoryTaskKey,
     draft_tasks::DraftTaskKey,
@@ -35,6 +36,7 @@ use crate::action::{
 
 pub(super) struct RuntimeContext {
     pub(super) api: Option<ChatClient>,
+    pub(super) endpoints: EndpointOverrides,
     pub(super) external_http: Option<ExternalImageClient>,
     pub(super) store: ConfigStore,
     pub(super) user_config: UserConfig,
@@ -64,7 +66,7 @@ pub(super) struct RuntimeContext {
 
 impl RuntimeContext {
     pub(super) fn new(
-        api: Option<ChatClient>,
+        (api, endpoints): (Option<ChatClient>, EndpointOverrides),
         store: ConfigStore,
         (user_config, tui_prefs): (UserConfig, TuiPreferences),
         tx: mpsc::Sender<Action>,
@@ -83,6 +85,7 @@ impl RuntimeContext {
             };
         Self {
             api,
+            endpoints,
             external_http,
             store,
             user_config,

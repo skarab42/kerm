@@ -54,6 +54,8 @@ impl EnvSource {
 pub(super) enum LocalDotenv {
     /// Check `./.env` relative to the current working directory.
     Cwd,
+    /// Never check a local working-directory `.env` file (used by isolated config mode).
+    Disabled,
     /// Check an explicit path (or skip local `.env` lookup when `None`).
     #[cfg(any(test, feature = "test-utils"))]
     Path(Option<std::path::PathBuf>),
@@ -63,6 +65,7 @@ impl LocalDotenv {
     pub(super) fn path(&self) -> Option<&Path> {
         match self {
             Self::Cwd => Some(Path::new(".env")),
+            Self::Disabled => None,
             #[cfg(any(test, feature = "test-utils"))]
             Self::Path(path) => path.as_deref(),
         }

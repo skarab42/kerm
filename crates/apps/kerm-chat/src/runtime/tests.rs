@@ -84,6 +84,7 @@ pub(super) fn test_runtime_context(
     let (dir, store) = isolated_config_store()?;
     let ctx = RuntimeContext {
         api: Some(api),
+        endpoints: super::EndpointOverrides::default(),
         external_http: None,
         store,
         user_config: UserConfig::default(),
@@ -1184,6 +1185,7 @@ fn restart_excludes_message_bearing_commands_from_existing_history_file()
             kerm_tui::KeymapRegistry::built_in(),
         ),
         None,
+        super::EndpointOverrides::default(),
     );
 
     let generation = state.workspace_generation;
@@ -1882,6 +1884,41 @@ async fn refresh_servers_and_conferences_dispatch_happy_path_actions()
     Ok(())
 }
 
+#[test]
+fn endpoint_overrides_skip_startup_whats_new_modal() -> Result<(), Box<dyn std::error::Error>> {
+    for endpoints in [
+        super::EndpointOverrides::from_cli(Some("http://127.0.0.1:8080"), None)?,
+        super::EndpointOverrides::from_cli(None, Some("ws://127.0.0.1:8080/ws"))?,
+    ] {
+        let (_dir, store) = isolated_config_store()?;
+        let state_path = kerm_tui::UiConfigStore::kerm_paths(&store).update_state_path();
+        let seeded = kerm_core::UpdateState {
+            pending_changelog: Some(kerm_core::PendingChangelog {
+                version: env!("CARGO_PKG_VERSION").to_owned(),
+                body: "Offline demo must never show What's New".to_owned(),
+            }),
+            ..kerm_core::UpdateState::default()
+        };
+        std::fs::write(&state_path, serde_json::to_string(&seeded)?)?;
+
+        let (state, _ctx, _rx) = super::init_runtime_session(
+            store,
+            (UserConfig::default(), kerm_tui::TuiPreferences::default()),
+            (
+                kerm_tui::ThemeRegistry::builtin(),
+                kerm_tui::KeymapRegistry::built_in(),
+            ),
+            None,
+            endpoints,
+        );
+        assert!(
+            !matches!(state.overlay, crate::state::Overlay::WhatsNew(_)),
+            "startup What's New modal must be skipped when endpoint overrides are active"
+        );
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn refresh_drafts_servers_and_conferences_route_401_to_auth_failed()
 -> Result<(), Box<dyn std::error::Error>> {
@@ -1988,5 +2025,27 @@ async fn user_updated_burst_batches_into_single_users_ids_request()
     let batches = seen_batches.lock().map_or_default(|g| g.clone());
     assert_eq!(batches.len(), 1, "expected 1 batched /users/ids request");
     assert_eq!(batches[0], expected_ids);
+    Ok(())
+}
+
+#[tokio::test]
+async fn start_realtime_session_skips_pusher_when_api_override_lacks_ws_url()
+-> Result<(), Box<dyn std::error::Error>> {
+    let url = Url::parse("http://127.0.0.1:8080")?;
+    let (tx, _rx) = mpsc::channel(8);
+    let (_dir, mut ctx) = test_runtime_context(make_api(url)?, tx)?;
+    ctx.endpoints = super::EndpointOverrides::from_cli(Some("http://127.0.0.1:8080"), None)?;
+
+    let sub = kerm_chat_rt::WorkspaceSubscription {
+        subdomain: Subdomain::parse("demo")?,
+        team_id: Uuid::nil(),
+        team_user_id: Uuid::nil(),
+        ik_user_id: 1,
+    };
+    super::session_effects::start_realtime_session(&mut ctx, 1, sub);
+    assert!(
+        ctx.realtime.is_none(),
+        "realtime session must not dial production Pusher when --api-url is set without --ws-url"
+    );
     Ok(())
 }
