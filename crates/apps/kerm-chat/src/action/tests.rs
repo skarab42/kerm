@@ -195,8 +195,7 @@ fn backtab_cycles_focus_in_reverse_and_esc_clears_composer() {
 
 #[test]
 fn onboarding_and_connect_effect_redact_debug_tokens() -> Result<(), kerm_chat_api::ApiError> {
-    let mut onboarding =
-        kerm_chat_core::onboarding::OnboardingState::new("/tmp/.env".to_owned(), None);
+    let mut onboarding = crate::state::OnboardingState::new("/tmp/.env".to_owned(), None);
     onboarding.token_input = "super_secret_ik_token".to_owned();
     let onboarding_dbg = format!("{onboarding:?}");
     assert!(!onboarding_dbg.contains("super_secret_ik_token"));
@@ -216,10 +215,9 @@ fn onboarding_and_connect_effect_redact_debug_tokens() -> Result<(), kerm_chat_a
 #[test]
 fn onboarding_tab_switches_focus_and_arrows_cycle_storage_preserving_strict_keyring()
 -> Result<(), kerm_chat_api::ApiError> {
-    use kerm_chat_core::onboarding::{
-        OnboardingFocus as Focus, OnboardingSaveMode as Mode, OnboardingState,
-    };
     use kerm_core::AuthBackend;
+
+    use crate::state::{OnboardingFocus as Focus, OnboardingSaveMode as Mode, OnboardingState};
 
     let mut state = AppState::onboarding(ThemePreset::Charm, "/tmp/.env".to_owned(), None);
     state.screen = Screen::Onboarding(Box::new(OnboardingState::with_backend(
@@ -2807,21 +2805,23 @@ fn stale_post_and_thread_responses_do_not_insert_users_or_bump_revision()
     }))?;
     let rev_before = state.stream.posts_revision;
 
-    state.apply_post_list(crate::state::LoadedPostPage {
-        channel_id: gen_id,
-        request_id: state.posts_request_id.wrapping_add(99),
-        posts: kerm_chat_api::models::post::PostList {
-            order: Vec::new(),
-            posts: std::collections::BTreeMap::new(),
-            next_post_id: None,
-            prev_post_id: None,
-            has_next: false,
-            has_limitation: false,
+    state.apply_post_list(
+        crate::state::LoadedPostPage {
+            channel_id: gen_id,
+            request_id: state.posts_request_id.wrapping_add(99),
+            posts: kerm_chat_api::models::post::PostList {
+                order: Vec::new(),
+                posts: std::collections::BTreeMap::new(),
+                next_post_id: None,
+                prev_post_id: None,
+                has_next: false,
+                has_limitation: false,
+            },
+            users: vec![stale_user.clone()],
+            is_around: false,
         },
-        users: vec![stale_user.clone()],
-        reset_scroll: false,
-        is_around: false,
-    });
+        false,
+    );
     assert!(!state.users.contains_key(&stale_user.id));
     assert_eq!(state.stream.posts_revision, rev_before);
 
@@ -6867,7 +6867,7 @@ fn dispatch_reply_sent(
 fn submit_plain_thread_reply(
     state: &mut AppState,
     text: &str,
-) -> Result<kerm_chat_core::params::ThreadReplyParams, &'static str> {
+) -> Result<crate::action::params::ThreadReplyParams, &'static str> {
     state.replace_thread_composer_text(text);
     reduce(
         state,
@@ -6898,7 +6898,7 @@ fn roundtrip_workspace_and_reopen_thread(
     Ok(open_thread_and_capture_req(state, root.id)?)
 }
 
-fn reply_origin_from_params(params: &kerm_chat_core::params::ThreadReplyParams) -> ReplyOrigin {
+fn reply_origin_from_params(params: &crate::action::params::ThreadReplyParams) -> ReplyOrigin {
     ReplyOrigin {
         generation: params.generation,
         subdomain: params.subdomain.clone(),

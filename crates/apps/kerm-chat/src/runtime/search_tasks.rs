@@ -3,15 +3,12 @@
 use std::collections::HashSet;
 
 use kerm_chat_api::Subdomain;
-use kerm_chat_core::{
-    loader::{load_flagged_posts, load_search_posts, set_post_flagged},
-    params::SetPostFlaggedParams,
-};
+use kerm_chat_core::loader::{load_flagged_posts, load_search_posts, set_post_flagged};
 use tokio::{sync::watch, task::JoinHandle};
 use uuid::Uuid;
 
 use super::{RuntimeContext, load_error_to_action_with, send_action};
-use crate::action::{Action, QueryEffect, SearchAction};
+use crate::action::{Action, QueryEffect, SearchAction, params::SetPostFlaggedParams};
 
 /// Workspace, authenticated member, and target post for serialized bookmark writes.
 pub(super) type BookmarkTaskKey = (Subdomain, Uuid, Uuid);

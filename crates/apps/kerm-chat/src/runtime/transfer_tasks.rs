@@ -5,8 +5,7 @@ use kerm_chat_core::{
         ClipboardImageError, open_target_in_os, read_clipboard_image, save_bytes_to_downloads,
         save_bytes_to_temp_open,
     },
-    loader::{SendAttachmentsParams, download_file, send_post_with_attachments},
-    params::DownloadAttachmentParams,
+    loader::{AttachmentPostRequest, download_file, send_post_with_attachments},
 };
 use rust_i18n::t;
 
@@ -14,7 +13,10 @@ use super::{
     RuntimeContext, load_error_to_action, send_action,
     thread_tasks::{post_or_reply_sent_action, reply_error_action},
 };
-use crate::action::{Action, ClipboardTarget, MediaAction, ReplyOrigin};
+use crate::action::{
+    Action, ClipboardTarget, MediaAction, ReplyOrigin, SendAttachmentsParams,
+    params::DownloadAttachmentParams,
+};
 
 pub(super) fn spawn_send_message_with_attachments(
     ctx: &RuntimeContext,
@@ -29,9 +31,16 @@ pub(super) fn spawn_send_message_with_attachments(
             sender_user_id,
         })
     });
-    let draft_policy = params.draft_policy.clone();
+    let draft_policy = params.draft_policy;
+    let request = AttachmentPostRequest {
+        subdomain: params.subdomain,
+        channel_id: params.channel_id,
+        root_post_id: params.root_post_id,
+        message: params.message,
+        attachments: params.attachments,
+    };
     ctx.spawn_api_result_or(
-        move |api| async move { send_post_with_attachments(&api, params).await },
+        move |api| async move { send_post_with_attachments(&api, request).await },
         move |post| post_or_reply_sent_action(generation, reply_origin, post, draft_policy),
         move |err, env| {
             root_post_id.map_or_else(

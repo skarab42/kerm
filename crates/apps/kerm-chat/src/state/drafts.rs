@@ -230,9 +230,6 @@ pub(super) fn push_drafts_section(
     if drafts.is_empty() {
         return;
     }
-    if !rows.is_empty() {
-        rows.push(SidebarRow::Spacer);
-    }
     rows.push(SidebarRow::Header(SidebarHeader {
         id: id.to_owned(),
         title,

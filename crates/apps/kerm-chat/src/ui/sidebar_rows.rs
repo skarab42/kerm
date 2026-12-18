@@ -26,7 +26,6 @@ pub(super) fn build_row_item<'a>(
     state: &AppState,
 ) -> ListItem<'a> {
     match row {
-        SidebarRow::Spacer => ListItem::new(Line::raw("")),
         SidebarRow::ThreadsView => {
             build_threads_view_item(is_selected, sidebar_focused, width, state)
         }

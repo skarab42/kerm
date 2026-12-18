@@ -7,4 +7,3 @@ pub mod domain;
 pub mod loader;
 pub mod model;
 pub mod onboarding;
-pub mod params;

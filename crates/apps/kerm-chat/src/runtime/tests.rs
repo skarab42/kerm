@@ -17,7 +17,6 @@ use kerm_chat_api::{BearerToken, ChatClient, HostResolver, Subdomain, Url};
 use kerm_chat_core::{
     config::{ConfigStore, UserConfig},
     loader::UnreadThreadsTotals,
-    params::{DownloadAttachmentParams, MarkThreadReadParams, PostLoadParams},
 };
 use kerm_core::KermPaths;
 use kerm_tui::ThemePreset;
@@ -35,7 +34,10 @@ use super::{
     thread_tasks::spawn_mark_thread_read,
 };
 use crate::{
-    action::{Action, MediaAction, MediaEffect, PostAction, SessionEffect, WorkspaceAction},
+    action::{
+        Action, MediaAction, MediaEffect, PostAction, SessionEffect, WorkspaceAction,
+        params::{DownloadAttachmentParams, MarkThreadReadParams, PostLoadParams},
+    },
     state::AppState,
 };
 

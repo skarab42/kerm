@@ -5,6 +5,7 @@ mod composer;
 mod dm_picker;
 mod drafts;
 mod lookup;
+mod onboarding;
 mod overlays;
 mod post_items_picker;
 mod post_nav;
@@ -31,9 +32,7 @@ use kerm_chat_api::models::{
     server::Server,
     user::{CurrentUser, CustomStatus, PresenceState, User},
 };
-use kerm_chat_core::{
-    attachments::PendingAttachment, config::NotificationConfig, onboarding::OnboardingState,
-};
+use kerm_chat_core::{attachments::PendingAttachment, config::NotificationConfig};
 use kerm_chat_rt::ConnectionState;
 use kerm_core::{AuthBackend, UpdateCheckFrequency};
 use kerm_tui::{
@@ -47,6 +46,10 @@ use self::composer::new_configured_composer;
 pub(crate) use self::{
     dm_picker::{DmCandidate, DmPickerState, SwitcherItem},
     drafts::{DraftEntry, DraftKey},
+    onboarding::{
+        OnboardingFeedback, OnboardingFocus, OnboardingSaveMode, OnboardingState, Screen,
+        cycle_onboarding_save_mode,
+    },
     overlays::{
         DeleteConfirmState, KeymapPickerState, MediaPreviewContent, MediaPreviewState,
         NotifySettingsState, Overlay, PreviewSource, QuickSwitcherState, ReactionPickerState,
@@ -62,7 +65,7 @@ pub(crate) use self::{
         Banner, BannerKind, ChannelEntry, CompletionVisibility, EditingPost, FocusPane,
         LayoutRegions, LineLink, LoadStatus, LoadedPostPage, MAX_CHANNEL_POSTS_BUFFER,
         MessageRenderCache, MouseCapture, MutedVisibility, POSTS_PAGE_SIZE, PaginationState,
-        PostSpan, RealtimeSyncState, Screen, SidebarHeader, SidebarMuteTarget, SidebarRow,
+        PostSpan, RealtimeSyncState, SidebarHeader, SidebarMuteTarget, SidebarRow,
         SidebarSectionTitle, channel_kind_glyph,
     },
     typing::TypingIndicator,

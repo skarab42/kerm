@@ -610,12 +610,13 @@ fn channel_switches_from_threads_list_reset_focus_to_composer()
         .iter()
         .position(|r| matches!(r, SidebarRow::Channel(c) if c.channel.id == ch_b))
         .ok_or("channel row")?;
+    let visual_row = crate::ui::sidebar_visual_index(&state.sidebar_rows, ch_row);
     let _ = reduce(
         &mut state,
         Action::Mouse(MouseEvent {
             kind: MouseEventKind::Down(MouseButton::Left),
             column: 4,
-            row: 2 + u16::try_from(ch_row)?,
+            row: 2 + u16::try_from(visual_row)?,
             modifiers: KeyModifiers::NONE,
         }),
     );

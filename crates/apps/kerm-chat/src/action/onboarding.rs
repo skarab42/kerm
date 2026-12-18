@@ -2,14 +2,16 @@
 
 use crossterm::event::{KeyCode, KeyEvent};
 use kerm_chat_api::BearerToken;
-use kerm_chat_core::onboarding::{OnboardingFeedback, OnboardingFocus, OnboardingState};
 use kerm_tui::{
     CommonGlobalAction, CommonModalAction, CommonNavAction, DispatchOutcome, is_bare_printable_char,
 };
 use rust_i18n::t;
 
 use super::{Effect, SessionEffect};
-use crate::state::{AppState, Screen};
+use crate::state::{
+    AppState, OnboardingFeedback, OnboardingFocus, OnboardingState, Screen,
+    cycle_onboarding_save_mode,
+};
 
 pub(super) fn handle_onboarding_key(
     state: &mut AppState,
@@ -88,7 +90,7 @@ fn toggle_focus(state: &mut AppState) {
 
 fn cycle_save_mode(state: &mut AppState, forward: bool) {
     if let Screen::Onboarding(onboarding) = &mut state.screen {
-        onboarding.storage.mode = onboarding.storage.mode.cycle(forward);
+        onboarding.storage.mode = cycle_onboarding_save_mode(onboarding.storage.mode, forward);
     }
 }
 

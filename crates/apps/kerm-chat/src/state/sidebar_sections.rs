@@ -269,9 +269,6 @@ pub(super) fn push_channel_section(
     if items.is_empty() {
         return;
     }
-    if !rows.is_empty() {
-        rows.push(SidebarRow::Spacer);
-    }
     let unread_mentions: u64 = items
         .iter()
         .map(|e| effective_mention_count(&e.unread))

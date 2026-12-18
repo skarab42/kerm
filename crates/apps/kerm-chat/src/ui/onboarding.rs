@@ -1,8 +1,5 @@
 //! Centered onboarding screen for API token setup and live verification.
 
-use kerm_chat_core::onboarding::{
-    OnboardingFeedback, OnboardingFocus, OnboardingSaveMode, OnboardingState,
-};
 use kerm_tui::{
     BrandIcon, Theme, render_brand_card_header, shorten_path_display, split_brand_card,
 };
@@ -15,7 +12,11 @@ use ratatui::{
 };
 use rust_i18n::t;
 
-use crate::{format::sanitize_terminal_text, ui::build_help_bar_line};
+use crate::{
+    format::sanitize_terminal_text,
+    state::{OnboardingFeedback, OnboardingFocus, OnboardingSaveMode, OnboardingState},
+    ui::build_help_bar_line,
+};
 
 /// Renders the centered onboarding screen into `area`.
 pub(crate) fn render(
@@ -258,12 +259,11 @@ fn render_feedback(frame: &mut Frame<'_>, area: Rect, onboarding: &OnboardingSta
 
 #[cfg(test)]
 mod tests {
-    use kerm_chat_core::onboarding::OnboardingState;
     use kerm_tui::{Theme, ThemePreset};
     use ratatui::{Terminal, backend::TestBackend};
 
     use super::render;
-    use crate::i18n::TestLocaleGuard;
+    use crate::{i18n::TestLocaleGuard, state::OnboardingState};
 
     fn render_onboarding_text(
         state: &OnboardingState,

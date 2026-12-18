@@ -1,10 +1,9 @@
 //! Keyboard and toggle handlers for the `r` emoji reaction picker modal.
 
-use kerm_chat_core::params::ReactionParams;
 use kerm_tui::wrap_index;
 use uuid::Uuid;
 
-use super::{Effect, PostEffect};
+use super::{Effect, PostEffect, params::ReactionParams};
 use crate::state::{AppState, Overlay, filtered_reactions_for_post};
 
 pub(super) fn move_reaction_picker(state: &mut AppState, delta: isize) {

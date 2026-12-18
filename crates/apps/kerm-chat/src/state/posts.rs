@@ -59,20 +59,20 @@ impl AppState {
     }
 
     /// Replaces or merges the active channel's posts with a newly fetched [`PostList`] if not stale.
-    pub(crate) fn apply_post_list(&mut self, page: LoadedPostPage) {
+    pub(crate) fn apply_post_list(&mut self, page: LoadedPostPage, reset_scroll: bool) {
         if self.active_channel_id != Some(page.channel_id)
             || page.request_id != self.posts_request_id
         {
             return;
         }
-        if !page.reset_scroll && self.is_detached_from_live_tail() {
+        if !reset_scroll && self.is_detached_from_live_tail() {
             return;
         }
         self.insert_users(page.users);
 
         let fetched = extract_channel_root_posts(&page.posts);
 
-        if page.reset_scroll || self.stream.posts.is_empty() {
+        if reset_scroll || self.stream.posts.is_empty() {
             self.replace_channel_buffer(fetched, &page.posts, page.is_around);
         } else {
             let covers_entire_channel = page.posts.next_post_id.is_none()

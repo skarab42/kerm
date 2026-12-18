@@ -4,7 +4,6 @@ mod mutations;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::models::{post::Post, thread::ThreadSummary};
-use kerm_chat_core::params::{ThreadLoadParams, ThreadsListLoadParams};
 use rust_i18n::t;
 
 use self::mutations::{
@@ -14,6 +13,7 @@ use super::{
     Effect, QueryEffect, SessionEffect, ThreadAction,
     drafts::{close_thread_with_draft_sync, flush_active_drafts, sync_thread_draft},
     notify::sync_window_title,
+    params::{ThreadLoadParams, ThreadsListLoadParams},
     workspace::{maybe_emit_read_receipt, open_channel_by_id},
 };
 use crate::state::{AppState, FocusPane, MainView, ThreadsFilter};

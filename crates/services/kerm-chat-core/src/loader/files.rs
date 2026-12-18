@@ -8,22 +8,15 @@ use tracing::{error, info};
 use uuid::Uuid;
 
 use super::{LoadError, LoadErrorReason, log_and_format_error};
-use crate::{
-    attachments::{
-        AttachmentSizeError, AttachmentSource, PendingAttachment, check_attachment_size,
-    },
-    model::DraftClearPolicy,
+use crate::attachments::{
+    AttachmentSizeError, AttachmentSource, PendingAttachment, check_attachment_size,
 };
 
-/// Bundled parameters for [`send_post_with_attachments`].
+/// Domain request payload for [`send_post_with_attachments`].
 #[derive(Debug, PartialEq, Eq)]
-pub struct SendAttachmentsParams {
-    /// Workspace generation fencing counter.
-    pub generation: u64,
+pub struct AttachmentPostRequest {
     /// Target workspace subdomain.
     pub subdomain: Subdomain,
-    /// Optional authenticated sender user ID.
-    pub sender_user_id: Option<Uuid>,
     /// Target channel ID.
     pub channel_id: Uuid,
     /// Optional root post ID for thread replies.
@@ -32,11 +25,9 @@ pub struct SendAttachmentsParams {
     pub message: String,
     /// Pending attachments to upload before creating the post.
     pub attachments: Vec<PendingAttachment>,
-    /// Draft-clear policy captured at submission time.
-    pub draft_policy: DraftClearPolicy,
 }
 
-/// Uploads every attachment in `params.attachments` (`POST /api/v4/files`), then creates
+/// Uploads every attachment in `request.attachments` (`POST /api/v4/files`), then creates
 /// the post (`POST /api/v4/posts`) referencing their server-assigned `file_ids`.
 ///
 /// # Errors
@@ -45,26 +36,26 @@ pub struct SendAttachmentsParams {
 /// fails.
 pub async fn send_post_with_attachments(
     api: &ChatClient,
-    params: SendAttachmentsParams,
+    request: AttachmentPostRequest,
 ) -> Result<Post, LoadError> {
-    let mut file_ids = Vec::with_capacity(params.attachments.len());
-    for attachment in params.attachments {
-        let id = upload_one(api, &params.subdomain, params.channel_id, attachment).await?;
+    let mut file_ids = Vec::with_capacity(request.attachments.len());
+    for attachment in request.attachments {
+        let id = upload_one(api, &request.subdomain, request.channel_id, attachment).await?;
         file_ids.push(id);
     }
 
-    let request = CreatePostRequest {
-        channel_id: params.channel_id,
-        message: params.message,
-        root_id: params.root_post_id,
+    let body = CreatePostRequest {
+        channel_id: request.channel_id,
+        message: request.message,
+        root_id: request.root_post_id,
         file_ids,
     };
     let post = api
-        .create_post(&params.subdomain, &request)
+        .create_post(&request.subdomain, &body)
         .await
         .map_err(|err| log_and_format_error("create_post_with_files", &err))?;
     info!(
-        channel_id = %params.channel_id,
+        channel_id = %request.channel_id,
         post_id = %post.id,
         files = post.file_ids.len(),
         "post with attachments sent"

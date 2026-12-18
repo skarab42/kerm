@@ -1,15 +1,12 @@
-//! Chat-specific slash-command argument completion built on `kerm-app`'s fuzzy engine.
+//! Domain chat slash-command argument completion built on `kerm-app`'s fuzzy engine.
 
 pub use kerm_app::SlashCompletion;
-use kerm_app::{
-    complete_from_list, complete_named_subcommands, complete_theme_names, complete_update_arg,
-    dispatch_slash_completion,
-};
+use kerm_app::{complete_from_list, complete_update_arg, dispatch_slash_completion};
 use kerm_chat_api::models::user::PresenceState;
 
 use super::COMMAND_SPECS;
 
-/// Dynamic workspace candidates supplied by a chat frontend for argument completion.
+/// Dynamic workspace candidates supplied by a chat frontend for domain argument completion.
 #[derive(Debug)]
 pub struct CompletionContext<'a> {
     /// Channel names in the active workspace.
@@ -20,38 +17,30 @@ pub struct CompletionContext<'a> {
     pub categories: &'a [String],
     /// Accessible workspace subdomains.
     pub workspaces: &'a [String],
-    /// Registered theme names (built-in and custom).
-    pub themes: &'a [&'a str],
-    /// Registered keymap names (built-in and custom).
-    pub keymaps: &'a [&'a str],
 }
 
-/// Computes inline fuzzy autocomplete candidates for a single-line `/...` composer buffer.
+/// Computes inline fuzzy autocomplete candidates for a single-line `/...` domain command buffer.
 #[must_use]
 pub fn complete_slash(input: &str, ctx: &CompletionContext<'_>) -> Vec<SlashCompletion> {
     dispatch_slash_completion(input, COMMAND_SPECS, |cmd, arg| {
-        if !matches!(cmd, "/attach" | "/upload" | "/mute" | "/unmute")
-            && arg.contains(char::is_whitespace)
-        {
-            return Vec::new();
-        }
-        complete_command_arg(cmd, arg, ctx)
+        complete_domain_arg(cmd, arg, ctx)
     })
 }
 
-fn complete_command_arg(cmd: &str, arg: &str, ctx: &CompletionContext<'_>) -> Vec<SlashCompletion> {
+/// Computes argument autocomplete candidates for a recognized domain slash command.
+#[must_use]
+pub fn complete_domain_arg(
+    cmd: &str,
+    arg: &str,
+    ctx: &CompletionContext<'_>,
+) -> Vec<SlashCompletion> {
+    if !matches!(cmd, "/attach" | "/upload" | "/mute" | "/unmute")
+        && arg.contains(char::is_whitespace)
+    {
+        return Vec::new();
+    }
     match cmd {
-        "/theme" => complete_theme_names(arg, ctx.themes.iter().copied()),
-        "/keymap" => complete_named_subcommands(
-            "/keymap",
-            arg,
-            ctx.keymaps.iter().copied(),
-            &["new", "edit", "reload", "update"],
-        ),
         "/update" => complete_update_arg(arg),
-        "/mouse" => complete_from_list(["on", "off"].into_iter(), arg, "", |v| {
-            format!("/mouse {v}")
-        }),
         "/threads" => complete_from_list(["all", "unread"].into_iter(), arg, "", |v| {
             format!("/threads {v}")
         }),
@@ -127,33 +116,25 @@ mod tests {
 
     #[test]
     fn fuzzy_autocomplete_ghost_text_and_reverse_cycle_work() {
-        let theme_names: Vec<&str> = kerm_app::ThemePreset::ALL
-            .iter()
-            .copied()
-            .map(kerm_app::ThemePreset::as_str)
-            .collect();
-        let keymap_names: Vec<&str> = vec!["default", "vim", "vscode"];
         let ctx = CompletionContext {
             channels: &["general".to_owned(), "engineering".to_owned()],
             dm_users: &[],
             categories: &[],
             workspaces: &[],
-            themes: &theme_names,
-            keymaps: &keymap_names,
         };
-        let fuzzy = complete_slash("/tm", &ctx);
-        assert_eq!(fuzzy.first().map(|c| c.label.as_str()), Some("/theme"));
+        let fuzzy = complete_slash("/nt", &ctx);
+        assert_eq!(fuzzy.first().map(|c| c.label.as_str()), Some("/notify"));
 
-        let prefix = complete_slash("/th", &ctx);
+        let prefix = complete_slash("/st", &ctx);
         assert_eq!(
-            kerm_app::ghost_suffix("/th", &prefix),
-            Some("eme".to_owned())
+            kerm_app::ghost_suffix("/st", &prefix),
+            Some("atus".to_owned())
         );
 
-        let themes = complete_slash("/theme ", &ctx);
-        assert_eq!(themes.len(), kerm_app::ThemePreset::ALL.len() + 3);
-        let last = kerm_app::prev_completion(&themes[0].insert, &themes);
-        assert_eq!(last, themes.last().map(|c| c.insert.as_str()));
+        let notify_args = complete_slash("/notify ", &ctx);
+        assert_eq!(notify_args.len(), 4);
+        let last = kerm_app::prev_completion(&notify_args[0].insert, &notify_args);
+        assert_eq!(last, notify_args.last().map(|c| c.insert.as_str()));
 
         // U+212A (3 bytes) folds to 'k' (1 byte); must not panic on multi-byte suffix.
         let unicode_candidates = [SlashCompletion {

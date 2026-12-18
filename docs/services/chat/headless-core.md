@@ -9,7 +9,7 @@
 ### Goals
 
 1. Extract **UI-agnostic shared app utilities** (`crates/core/kerm-app`) from `crates/core/kerm-tui` so domain crates never transitively depend on `clap`, `ratatui`, or `crossterm`.
-2. Extract a **100% UI-agnostic, locale-agnostic chat domain crate** (`crates/services/kerm-chat-core`) from `crates/apps/kerm-chat` owning domain models, loaders, attachments + clipboard capture, slash-command parsing + completion, config, onboarding, and effect params.
+2. Extract a **100% UI-agnostic, locale-agnostic chat domain crate** (`crates/services/kerm-chat-core`) from `crates/apps/kerm-chat` owning domain models, loaders, attachments + clipboard capture, domain slash-command parsing + completion, config, and UI-agnostic onboarding storage/feedback types.
 3. Preserve **100% behavioral parity** in `kerm-chat` with zero regressions.
 4. Keep every workspace layer small, independently testable without a terminal, and green on all verification gates (`fmt`, `clippy`, `doc`, `test`, `deny`, `dry4rust`, `jscpd`).
 
@@ -39,8 +39,8 @@ crates/services/
  ├── kerm-chat-api      (unchanged — depends on kerm-core)
  ├── kerm-chat-rt       (unchanged — depends on kerm-core, kerm-chat-api)
  └── kerm-chat-core     (depends on kerm-core, kerm-app, kerm-chat-api — owns attachments,
-                         command, config, domain, loader, model, onboarding, params;
-                         ZERO ratatui/crossterm/kerm-tui/rust_i18n)
+                         command, config, domain, loader, model, onboarding;
+                         ZERO clap/ratatui/crossterm/kerm-tui/rust_i18n)
 
 crates/apps/
  └── kerm-chat          (TUI shell: ratatui views, TextArea, Keymap, mouse hit-testing,
@@ -50,7 +50,7 @@ crates/apps/
 ### Strict Dependency Invariants
 
 - `cargo tree -p kerm-app` MUST NOT contain `clap`, `ratatui`, `ratatui-textarea`, `crossterm`, `keybinds`, or `tui-markdown`.
-- `cargo tree -p kerm-chat-core` MUST NOT contain `ratatui`, `ratatui-textarea`, `crossterm`, `kerm-tui`, or `rust-i18n`.
+- `cargo tree -p kerm-chat-core` MUST NOT contain `clap`, `ratatui`, `ratatui-textarea`, `crossterm`, `kerm-tui`, or `rust-i18n`.
 - `kerm-core` MUST NOT gain any new dependencies.
 
 ---
@@ -88,12 +88,12 @@ crates/apps/
 
 | Layer | `kerm-chat-core` | `kerm-chat` (TUI) |
 | --- | --- | --- |
-| **Config** | `kerm-chat-core::config` (`UserConfig`, `ConfigStore`, `NotificationConfig`, `NotifyMode`) | CLI flag wiring (`cli.rs`), `app.rs` |
-| **Loaders** | `kerm-chat-core::loader` (all 9 submodules: `channels`, `drafts`, `errors`, `files`, `posts`, `search`, `status`, `threads`, `workspace_target`, plus typed `LoadError` / `LoadErrorKind` / `LoadErrorReason`) | Localized error formatting (`i18n.rs`) |
-| **Domain Models, Onboarding & Params** | `kerm-chat-core::domain` (`ChannelEntry`, `SidebarSectionTitle`, `SidebarHeader`, `SidebarRow`, `SidebarMuteTarget`, `DraftKey`, `DraftEntry`, `TypingIndicator`, `MainView`, `ThreadsFilter`, `LoadStatus`, `Screen`, `LoadedPostPage`, `EditingPost`, `PaginationState`, `RealtimeSyncState`, `MutedVisibility`), `kerm-chat-core::model` (`WorkspaceSnapshot`, `DraftClearPolicy`, `dm_peer_id`), `kerm-chat-core::onboarding`, `kerm-chat-core::params` (20 effect payload structs) | TUI-only view types (`LayoutRegions`, `MessageRenderCache`, `MouseCapture`, `TextArea` buffers, modals) |
-| **Commands & Completion** | `kerm-chat-core::command` (`COMMAND_SPECS`, `SlashCommand`, `ParsedInput`, `is_persistable_command`, `parse_input`, `CompletionContext`, `SlashCompletion`, `complete_slash`) | Inline `TextArea` token replacement (`command/inline_complete.rs`) & ghost-text rendering |
+| **Config** | `kerm-chat-core::config` (`UserConfig`, `ConfigStore`, `NotificationConfig`, `NotifyMode`) | CLI flag wiring (`cli.rs`), `app.rs`, `/notify` modal radio index (`notify_mode_index`) |
+| **Loaders** | `kerm-chat-core::loader` (all 9 submodules: `channels`, `drafts`, `errors`, `files` (`AttachmentPostRequest`), `posts`, `search`, `status`, `threads`, `workspace_target`, plus typed `LoadError` / `LoadErrorKind` / `LoadErrorReason`) | Localized error formatting (`i18n.rs`) |
+| **Domain Models & Onboarding** | `kerm-chat-core::domain` (`ChannelEntry`, `SidebarSectionTitle`, `SidebarHeader`, `SidebarRow` without visual spacers, `SidebarMuteTarget`, `DraftKey`, `DraftEntry`, `TypingIndicator`, `MainView`, `ThreadsFilter`, `LoadStatus`, `LoadedPostPage` without scroll flags, `EditingPost`, `PaginationState`, `RealtimeSyncState`, `MutedVisibility`), `kerm-chat-core::model` (`WorkspaceSnapshot`, `DraftClearPolicy`, `dm_peer_id`), `kerm-chat-core::onboarding` (`OnboardingSaveMode`, `OnboardingStorage`, `OnboardingFeedback`) | TUI-only view/screen/focus types (`Screen`, `OnboardingFocus`, `OnboardingState`, `cycle_onboarding_save_mode`, sidebar visual spacers, `LayoutRegions`, `MessageRenderCache`, `MouseCapture`, `TextArea` buffers, modals) |
+| **Commands & Completion** | `kerm-chat-core::command` (domain `COMMAND_SPECS` without i18n keys, domain `SlashCommand`, `ParsedInput`, `is_persistable_command`, `parse_input`, `CompletionContext`, `SlashCompletion`, `complete_domain_arg`, `complete_slash`) | TUI-only commands (`/theme`, `/keymap`, `/mouse`), `help_modal.cmd_*` i18n key mapping, inline `TextArea` token replacement (`command/inline_complete.rs`), & ghost-text rendering |
 | **Attachments & Media** | `kerm-chat-core::attachments` (`PendingAttachment`, `AttachmentSource`, `AttachmentError`, `AttachmentSizeError`, `parse_dropped_file_path`, `read_clipboard_image`, `ClipboardImageError`, `attachments::decoder` (`decode_image_frames`, `DecodedImageFrame` wrapping `kerm_app::media::RgbaFrame { width, height, rgba }`), plus path-completion, post-media, and open/save helpers) | `runtime/hd_preview.rs` (Kitty/Sixel/Halfblocks terminal encoding) |
-| **TEA State, Actions, Reducers & Async Runtime** | Domain/effect payloads & loaders | `AppState`, `action/*`, and `runtime/*` (Crossterm event loop, `FrameFixes`, `render_fix.rs`, `meet_launch.rs`) |
+| **TEA State, Actions, Reducers & Async Runtime** | Domain loaders & snapshots | `AppState`, `action/*` (including `action/params.rs` TEA effect payload structs & `SendAttachmentsParams`), and `runtime/*` (Crossterm event loop, `FrameFixes`, `render_fix.rs`, `meet_launch.rs`) |
 | **Formatting & i18n** | Locale-agnostic domain values (`TypingIndicator`, `SidebarSectionTitle`, typed errors) | `format.rs`, `i18n.rs`, `locales/{en,fr}.toml`, `ui/*` |
 
 ---

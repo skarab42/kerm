@@ -3,12 +3,9 @@
 use std::{collections::HashSet, sync::Arc};
 
 use kerm_chat_api::{ChatClient, PostPageCursor, Subdomain};
-use kerm_chat_core::{
-    loader::{
-        load_channel_posts, log_and_format_error, mark_channel_viewed, refresh_channels,
-        refresh_statuses, send_post,
-    },
-    params::PostLoadParams,
+use kerm_chat_core::loader::{
+    load_channel_posts, log_and_format_error, mark_channel_viewed, refresh_channels,
+    refresh_statuses, send_post,
 };
 use uuid::Uuid;
 
@@ -16,7 +13,9 @@ use super::{
     RuntimeContext, load_error_to_action, load_error_to_action_with, send_action,
     thread_tasks::post_or_reply_sent_action, unauthorized_action,
 };
-use crate::action::{Action, DraftClearPolicy, PostAction, WorkspaceAction};
+use crate::action::{
+    Action, DraftClearPolicy, PostAction, WorkspaceAction, params::PostLoadParams,
+};
 
 pub(super) struct RefreshChannelsParams {
     pub(super) generation: u64,

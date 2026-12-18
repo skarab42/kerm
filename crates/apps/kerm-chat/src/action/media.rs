@@ -1,17 +1,14 @@
 //! Message media actions: preview (`v`), open attachment/link (`o`), and save (`s`).
 
 use crossterm::event::KeyEvent;
-use kerm_chat_core::{
-    attachments::{
-        OpenableItem, PreviewItem, extract_openable_items, extract_preview_items, is_image_file,
-        post_files,
-    },
-    params::DownloadAttachmentParams,
+use kerm_chat_core::attachments::{
+    OpenableItem, PreviewItem, extract_openable_items, extract_preview_items, is_image_file,
+    post_files,
 };
 use kerm_tui::{CommonNavAction, DispatchOutcome};
 use rust_i18n::t;
 
-use super::{Effect, MediaEffect};
+use super::{Effect, MediaEffect, params::DownloadAttachmentParams};
 use crate::{
     keymap::ChatMessagesAction,
     state::{

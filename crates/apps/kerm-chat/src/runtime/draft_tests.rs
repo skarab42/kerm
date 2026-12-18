@@ -4,10 +4,7 @@ use std::time::Duration;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::{Subdomain, Url};
-use kerm_chat_core::{
-    config::UserConfig,
-    params::{DeleteDraftParams, UpsertDraftParams},
-};
+use kerm_chat_core::config::UserConfig;
 use kerm_tui::ThemePreset;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -26,7 +23,11 @@ use super::{
     tests::{isolated_config_store, make_api},
 };
 use crate::{
-    action::{Action, Effect, PostEffect, SessionEffect, WorkspaceAction, reduce},
+    action::{
+        Action, Effect, PostEffect, SessionEffect, WorkspaceAction,
+        params::{DeleteDraftParams, UpsertDraftParams},
+        reduce,
+    },
     state::{AppState, LoadStatus},
 };
 

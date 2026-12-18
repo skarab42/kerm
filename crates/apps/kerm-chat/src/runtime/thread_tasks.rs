@@ -3,12 +3,9 @@
 use std::collections::HashSet;
 
 use kerm_chat_api::ThreadListQuery;
-use kerm_chat_core::{
-    loader::{
-        LoadError, ThreadMutation, apply_thread_mutation, load_post_thread, load_threads_list,
-        send_thread_reply,
-    },
-    params::{ThreadLoadParams, ThreadReplyParams, ThreadsListLoadParams},
+use kerm_chat_core::loader::{
+    LoadError, ThreadMutation, apply_thread_mutation, load_post_thread, load_threads_list,
+    send_thread_reply,
 };
 use uuid::Uuid;
 
@@ -16,6 +13,7 @@ use super::{RuntimeContext, load_error_to_action_with, unauthorized_action};
 use crate::{
     action::{
         Action, DraftClearPolicy, PostAction, PostEffect, ReplyOrigin, SentPost, ThreadAction,
+        params::{ThreadLoadParams, ThreadReplyParams, ThreadsListLoadParams},
     },
     i18n::format_load_error,
     state::{LoadedThreadPage, THREADS_PAGE_SIZE},
@@ -190,7 +188,7 @@ fn thread_mutation_from_effect(effect: PostEffect) -> Option<ThreadMutationTask>
 #[cfg(test)]
 pub(super) fn spawn_mark_thread_read(
     ctx: &RuntimeContext,
-    params: kerm_chat_core::params::MarkThreadReadParams,
+    params: crate::action::params::MarkThreadReadParams,
 ) {
     spawn_thread_post_effect(ctx, PostEffect::MarkThreadRead(params));
 }

@@ -103,12 +103,17 @@ fn handle_threads_view_click(
 
 fn handle_sidebar_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
     let regions = state.layout.get();
-    if let Some(row_idx) = hit_list_row(
+    if let Some(visual_idx) = hit_list_row(
         regions.sidebar_list,
         regions.sidebar_offset,
-        state.sidebar_rows.len(),
+        crate::ui::sidebar_visual_len(&state.sidebar_rows),
         pos,
     ) {
+        let Some(row_idx) = crate::ui::sidebar_logical_index(&state.sidebar_rows, visual_idx)
+        else {
+            set_focus(state, FocusPane::Sidebar);
+            return Vec::new();
+        };
         match state.sidebar_rows.get(row_idx).cloned() {
             Some(SidebarRow::Header(header)) => {
                 set_focus(state, FocusPane::Sidebar);
@@ -130,7 +135,7 @@ fn handle_sidebar_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
                 state.selected_row = row_idx;
                 return open_threads_view(state, None);
             }
-            Some(SidebarRow::Spacer) | None => {}
+            None => {}
         }
     }
     set_focus(state, FocusPane::Sidebar);

@@ -1,11 +1,15 @@
 //! Server-synced composer draft flush, restore, open, and delete action helpers.
 
 use kerm_chat_api::Subdomain;
-use kerm_chat_core::params::{DeleteDraftParams, UpsertDraftParams};
 use rust_i18n::t;
 use uuid::Uuid;
 
-use super::{Effect, PostEffect, jump::jump_to_post, workspace::open_channel_by_id};
+use super::{
+    Effect, PostEffect,
+    jump::jump_to_post,
+    params::{DeleteDraftParams, UpsertDraftParams},
+    workspace::open_channel_by_id,
+};
 use crate::state::{AppState, DraftEntry, FocusPane};
 
 /// Failure payload for a server-synced draft deletion so the reducer can restore and retry it.

@@ -13,10 +13,7 @@ use kerm_chat_api::{
         user::{CustomStatus, PresenceState, UserStatus},
     },
 };
-use kerm_chat_core::{
-    loader::{ChannelsRefreshSnapshot, UnreadThreadsTotals},
-    params::PostLoadParams,
-};
+use kerm_chat_core::loader::{ChannelsRefreshSnapshot, UnreadThreadsTotals};
 use kerm_chat_rt::{ConnectionState, WorkspaceSubscription};
 use rust_i18n::t;
 pub(super) use switching::{handle_workspace_switch, switch_to_workspace};
@@ -24,6 +21,7 @@ use uuid::Uuid;
 
 use super::{
     Effect, PostEffect, QueryEffect, SessionEffect, WorkspaceSnapshot, drafts::flush_active_drafts,
+    params::PostLoadParams,
 };
 use crate::{
     format::presence_label,

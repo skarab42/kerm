@@ -3,12 +3,12 @@
 mod input;
 
 pub(super) use input::{handle_thread_messages_dismiss, handle_thread_messages_key};
-use kerm_chat_core::params::{MarkThreadReadParams, ThreadLoadParams};
 use uuid::Uuid;
 
 use super::{
     Effect, PostEffect, QueryEffect, ReplyOrigin, SentPost, ThreadAction,
     drafts::{clear_sent_draft_if_unchanged, sync_thread_draft},
+    params::{MarkThreadReadParams, ThreadLoadParams},
 };
 use crate::state::{AppState, LoadedThreadPage, PaginationState, Screen};
 

@@ -33,7 +33,7 @@ pub use self::{
     drafts::{delete_draft, load_drafts, upsert_draft},
     errors::{LoadError, LoadErrorKind, LoadErrorReason, classify_api_error, log_and_format_error},
     files::{
-        SendAttachmentsParams, download_file, download_file_prefix, send_post_with_attachments,
+        AttachmentPostRequest, download_file, download_file_prefix, send_post_with_attachments,
     },
     posts::{
         add_reaction, delete_post, edit_post, load_channel_posts, mark_channel_viewed,

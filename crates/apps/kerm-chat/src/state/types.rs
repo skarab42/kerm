@@ -4,8 +4,8 @@
 pub(crate) use kerm_chat_core::{
     domain::{
         ChannelEntry, EditingPost, LoadStatus, LoadedPostPage, MutedVisibility, PaginationState,
-        RealtimeSyncState, Screen, SidebarHeader, SidebarMuteTarget, SidebarRow,
-        SidebarSectionTitle, channel_kind_glyph,
+        RealtimeSyncState, SidebarHeader, SidebarMuteTarget, SidebarRow, SidebarSectionTitle,
+        channel_kind_glyph,
     },
     model::{MAX_CHANNEL_POSTS_BUFFER, POSTS_PAGE_SIZE},
 };

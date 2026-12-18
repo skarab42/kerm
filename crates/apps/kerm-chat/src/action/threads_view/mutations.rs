@@ -1,12 +1,14 @@
 //! Thread read/unread/unfollow mutation actions for the dedicated Threads view.
 
-use kerm_chat_core::params::{
-    MarkThreadReadParams, MarkThreadUnreadParams, SetThreadFollowingParams,
-};
 use rust_i18n::t;
 
 use crate::{
-    action::{Effect, PostEffect, drafts::close_thread_with_draft_sync, notify::sync_window_title},
+    action::{
+        Effect, PostEffect,
+        drafts::close_thread_with_draft_sync,
+        notify::sync_window_title,
+        params::{MarkThreadReadParams, MarkThreadUnreadParams, SetThreadFollowingParams},
+    },
     state::AppState,
 };
 

@@ -4,9 +4,15 @@ use kerm_chat_api::{
     BearerToken, Subdomain,
     models::user::{CustomStatus, PresenceState},
 };
-use kerm_chat_core::{
-    config::NotificationConfig,
-    loader::SendAttachmentsParams,
+use kerm_chat_core::{attachments::PendingAttachment, config::NotificationConfig};
+use kerm_chat_rt::WorkspaceSubscription;
+use kerm_core::{AuthBackend, ReleaseInfo, UpdateCheckFrequency};
+use kerm_tui::{KeymapPreset, ThemePalette};
+use uuid::Uuid;
+
+use super::{
+    drafts::DraftClearPolicy,
+    meet::MeetEffect,
     params::{
         CategoryMuteParams, ChannelMuteParams, CreateDirectChannelParams, DeleteDraftParams,
         DownloadAttachmentParams, FlaggedPostsParams, MarkThreadReadParams, MarkThreadUnreadParams,
@@ -14,14 +20,30 @@ use kerm_chat_core::{
         SearchUsersParams, SetPostFlaggedParams, SetThreadFollowingParams, ThreadLoadParams,
         ThreadReplyParams, ThreadsListLoadParams, UpsertDraftParams,
     },
+    types::ClipboardTarget,
 };
-use kerm_chat_rt::WorkspaceSubscription;
-use kerm_core::{AuthBackend, ReleaseInfo, UpdateCheckFrequency};
-use kerm_tui::{KeymapPreset, ThemePalette};
-use uuid::Uuid;
-
-use super::{drafts::DraftClearPolicy, meet::MeetEffect, types::ClipboardTarget};
 use crate::state::PreviewSource;
+
+/// Bundled TEA effect parameters for uploading attachments and creating a post.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct SendAttachmentsParams {
+    /// Workspace generation fencing counter.
+    pub(crate) generation: u64,
+    /// Target workspace subdomain.
+    pub(crate) subdomain: Subdomain,
+    /// Optional authenticated sender user ID.
+    pub(crate) sender_user_id: Option<Uuid>,
+    /// Target channel ID.
+    pub(crate) channel_id: Uuid,
+    /// Optional root post ID for thread replies.
+    pub(crate) root_post_id: Option<Uuid>,
+    /// Message text body.
+    pub(crate) message: String,
+    /// Pending attachments to upload before creating the post.
+    pub(crate) attachments: Vec<PendingAttachment>,
+    /// Draft-clear policy captured at submission time.
+    pub(crate) draft_policy: DraftClearPolicy,
+}
 
 /// Side effects requested by [`super::reduce`] and executed by the async runtime.
 #[derive(Debug, PartialEq)]

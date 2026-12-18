@@ -111,7 +111,7 @@ pub(crate) fn maybe_notify_incoming_post(
 pub(super) fn cmd_notify(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> {
     let Some(raw) = arg else {
         state.open_overlay(Overlay::NotifySettings(NotifySettingsState::open(
-            state.notifications.mode.as_index(),
+            crate::ui::notify_mode_index(state.notifications.mode),
         )));
         return Vec::new();
     };

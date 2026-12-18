@@ -10,7 +10,6 @@ use kerm_chat_api::ChatClient;
 use kerm_chat_core::{
     config::{ConfigStore, UserConfig},
     loader::LoadError,
-    params::PostLoadParams,
 };
 use kerm_chat_rt::RealtimeCommand;
 use kerm_tui::{NotifyCapabilities, TuiPreferences};
@@ -24,7 +23,7 @@ use super::{
     search_tasks::{BookmarkTask, BookmarkTaskKey},
     send_action, unauthorized_action,
 };
-use crate::action::{Action, WorkspaceAction};
+use crate::action::{Action, WorkspaceAction, params::PostLoadParams};
 
 /// Owns both the Pusher session task and its event-forwarding task, aborting both on drop.
 pub(super) struct RealtimeHandle {

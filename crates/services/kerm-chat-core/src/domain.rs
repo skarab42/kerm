@@ -8,8 +8,6 @@ use kerm_chat_api::models::{
 };
 use uuid::Uuid;
 
-use crate::onboarding::OnboardingState;
-
 /// Number of threads requested per page in the dedicated Threads view.
 pub const THREADS_PAGE_SIZE: u16 = 30;
 
@@ -163,11 +161,9 @@ pub struct SidebarHeader {
     pub unread_count: usize,
 }
 
-/// Single visual row in the left sidebar.
+/// Single logical row in the left sidebar.
 #[derive(Debug, Clone)]
 pub enum SidebarRow {
-    /// Blank visual separator row between sections.
-    Spacer,
     /// Dedicated Threads view entry row.
     ThreadsView,
     /// Collapsible section header row.
@@ -257,15 +253,6 @@ pub enum LoadStatus {
     Ready,
 }
 
-/// Top-level screen in the chat application.
-#[derive(Debug, Clone)]
-pub enum Screen {
-    /// Token onboarding / sign-in screen.
-    Onboarding(Box<OnboardingState>),
-    /// Main authenticated chat workspace screen.
-    Chat,
-}
-
 /// Loaded channel post page bundled for stream application.
 #[derive(Debug)]
 pub struct LoadedPostPage {
@@ -277,8 +264,6 @@ pub struct LoadedPostPage {
     pub posts: PostList,
     /// Newly resolved author profiles.
     pub users: Vec<User>,
-    /// Whether to reset scroll position to the bottom.
-    pub reset_scroll: bool,
     /// Whether this page came from an `Around(post_id)` jump query.
     pub is_around: bool,
 }

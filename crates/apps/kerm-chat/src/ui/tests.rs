@@ -465,10 +465,8 @@ fn sidebar_inserts_spacer_between_sections_and_supports_light_theme_picker()
     state.rebuild_sidebar();
 
     assert!(
-        state
-            .sidebar_rows
-            .iter()
-            .any(|row| matches!(row, crate::state::SidebarRow::Spacer))
+        crate::ui::sidebar_visual_len(&state.sidebar_rows) > state.sidebar_rows.len(),
+        "visual sidebar layout should include section spacers"
     );
 
     state.overlay = Overlay::ThemePicker(crate::state::ThemePickerState::open(
@@ -1880,7 +1878,6 @@ fn append_newer_posts_anchors_viewport_without_teleporting_to_bottom()
             has_limitation: false,
         },
         users: Vec::new(),
-        reset_scroll: false,
         is_around: false,
     });
 

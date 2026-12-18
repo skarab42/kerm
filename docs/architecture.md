@@ -24,7 +24,7 @@ kerm/
     │   └── kerm-tui/               # Terminal & CLI primitives (`clap` CommonCliArgs, `[tui]` config, Ratatui Theme adapter & widgets, Crossterm/KeymapPreset/keybinds, TerminalSession, terminal text sanitization, CLI update printer, OSC 8 hyperlinks, OSC 52/99/777/9/0, Halfblocks/Kitty/Sixel, VT100 FrameFixes); re-exports kerm-app
     ├── services/                   # Pure domain clients & headless engines (0 UI, 0 i18n)
     │   ├── kerm-chat-api/          # Pure HTTP client, domain types, PHP quirk deserializers
-    │   ├── kerm-chat-core/         # Headless chat domain core (config, loaders, typed LoadErrorReason, pure media/RGBA decoder, domain/onboarding models, effect params, slash-command parser & completion)
+    │   ├── kerm-chat-core/         # Headless chat domain core (config, loaders, typed LoadErrorReason, pure media/RGBA decoder, domain & onboarding storage models, domain slash-command parser & completion)
     │   ├── kerm-chat-rt/           # Pusher v7 WebSocket client & event decoder
     │   ├── kerm-meet-rt/           # Pure-Rust XMPP-over-WebSocket (RFC 7395), MUC & Jingle signaling
     │   └── kerm-meet-media/        # Pure-Rust WebRTC (str0m), TURN (turns TCP:443), Colibri SCTP, Opus 48 kHz, VP8 decode/encode, cpal audio & nokhwa webcam

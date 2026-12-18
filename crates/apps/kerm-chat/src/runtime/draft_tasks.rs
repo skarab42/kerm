@@ -3,10 +3,7 @@
 use std::time::Duration;
 
 use kerm_chat_api::{ChatClient, Subdomain};
-use kerm_chat_core::{
-    loader::{LoadError, delete_draft, upsert_draft},
-    params::{DeleteDraftParams, UpsertDraftParams},
-};
+use kerm_chat_core::loader::{LoadError, delete_draft, upsert_draft};
 use tokio::{
     sync::{mpsc, watch},
     task::JoinHandle,
@@ -15,7 +12,10 @@ use uuid::Uuid;
 
 use super::{RuntimeContext, effects::dispatch_effects, send_action, unauthorized_action};
 use crate::{
-    action::{Action, DraftDeleteFailure, PostAction},
+    action::{
+        Action, DraftDeleteFailure, PostAction,
+        params::{DeleteDraftParams, UpsertDraftParams},
+    },
     state::{AppState, DraftKey},
 };
 
@@ -56,9 +56,21 @@ impl DraftWrite {
 
     async fn run(self, api: ChatClient) -> (Result<(), LoadError>, Option<Action>) {
         match self {
-            Self::Save(params) => (upsert_draft(&api, &params).await, None),
+            Self::Save(params) => (
+                upsert_draft(
+                    &api,
+                    &params.subdomain,
+                    params.user_id,
+                    (params.channel_id, params.root_id),
+                    &params.message,
+                )
+                .await,
+                None,
+            ),
             Self::Delete(params) => {
-                let result = delete_draft(&api, &params).await;
+                let result =
+                    delete_draft(&api, &params.subdomain, (params.channel_id, params.root_id))
+                        .await;
                 let failure = result.is_err().then(|| {
                     Action::Post(PostAction::DraftDeleteFailed(Box::new(
                         DraftDeleteFailure {

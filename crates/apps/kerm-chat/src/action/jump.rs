@@ -7,16 +7,14 @@ use kerm_chat_api::{
         post::{PermalinkEmbed, Post},
     },
 };
-use kerm_chat_core::{
-    attachments::{PermalinkTarget, extract_permalink_targets},
-    params::{PostLoadParams, ThreadLoadParams},
-};
+use kerm_chat_core::attachments::{PermalinkTarget, extract_permalink_targets};
 use rust_i18n::t;
 use uuid::Uuid;
 
 use super::{
     Effect, QueryEffect, SessionEffect,
     drafts::{close_thread_with_draft_sync, flush_active_drafts, sync_thread_draft},
+    params::{PostLoadParams, ThreadLoadParams},
     thread::maybe_paginate_pending_thread_select,
 };
 use crate::state::{

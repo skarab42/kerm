@@ -2,16 +2,14 @@
 
 use std::path::PathBuf;
 
-use kerm_chat_core::{
-    attachments::{
-        PendingAttachment, expand_tilde_path, parse_dropped_file_path, strip_matching_quotes,
-    },
-    loader::SendAttachmentsParams,
+use kerm_chat_core::attachments::{
+    PendingAttachment, expand_tilde_path, parse_dropped_file_path, strip_matching_quotes,
 };
 use rust_i18n::t;
 
 use super::{
-    ClipboardTarget, DraftClearPolicy, Effect, MediaEffect, PostEffect, SessionEffect,
+    ClipboardTarget, DraftClearPolicy, Effect, MediaEffect, PostEffect, SendAttachmentsParams,
+    SessionEffect,
     dm::cmd_msg,
     drafts::sync_thread_draft,
     keymap_cmd::cmd_keymap,
@@ -24,7 +22,7 @@ use super::{
     workspace::{open_channel_by_id, switch_to_workspace},
 };
 use crate::{
-    command::{ParsedInput, SlashCommand, parse_input},
+    command::{DomainSlashCommand, ParsedInput, SlashCommand, parse_input},
     state::{AppState, FocusPane, Overlay, WorkspacePickerState},
 };
 
@@ -143,39 +141,45 @@ fn send_chat_message(state: &mut AppState, message: String, clears_draft: bool) 
 
 fn execute_slash_command(state: &mut AppState, cmd: SlashCommand) -> Vec<Effect> {
     match cmd {
-        SlashCommand::Join(arg) => cmd_join(state, arg),
-        SlashCommand::Msg { target, text } => cmd_msg(state, target.as_deref(), text),
-        SlashCommand::Meet(arg) => cmd_meet(state, arg.as_deref()),
-        SlashCommand::Me(arg) => cmd_me(state, arg),
-        SlashCommand::Mute(arg) => cmd_mute(state, arg, true),
-        SlashCommand::Unmute(arg) => cmd_mute(state, arg, false),
-        SlashCommand::Search(arg) => open_search_modal(state, arg),
-        SlashCommand::Saved => open_saved_modal(state),
-        SlashCommand::Threads(arg) => super::threads_view::cmd_threads(state, arg.as_deref()),
-        SlashCommand::Attach(arg) => cmd_attach(state, arg),
-        SlashCommand::Workspace(arg) => cmd_workspace(state, arg),
         SlashCommand::Theme(arg) => cmd_theme(state, arg.as_deref()),
         SlashCommand::Keymap(arg) => cmd_keymap(state, arg.as_deref()),
         SlashCommand::Mouse(arg) => cmd_mouse(state, arg.as_deref()),
-        SlashCommand::Notify(arg) => cmd_notify(state, arg.as_deref()),
-        SlashCommand::Update(arg) => super::update::cmd_update(state, arg.as_deref()),
-        SlashCommand::Status(arg) => cmd_status(state, arg),
-        SlashCommand::Clear => {
+        SlashCommand::Domain(domain) => execute_domain_command(state, domain),
+    }
+}
+
+fn execute_domain_command(state: &mut AppState, cmd: DomainSlashCommand) -> Vec<Effect> {
+    match cmd {
+        DomainSlashCommand::Join(arg) => cmd_join(state, arg),
+        DomainSlashCommand::Msg { target, text } => cmd_msg(state, target.as_deref(), text),
+        DomainSlashCommand::Meet(arg) => cmd_meet(state, arg.as_deref()),
+        DomainSlashCommand::Me(arg) => cmd_me(state, arg),
+        DomainSlashCommand::Mute(arg) => cmd_mute(state, arg, true),
+        DomainSlashCommand::Unmute(arg) => cmd_mute(state, arg, false),
+        DomainSlashCommand::Search(arg) => open_search_modal(state, arg),
+        DomainSlashCommand::Saved => open_saved_modal(state),
+        DomainSlashCommand::Threads(arg) => super::threads_view::cmd_threads(state, arg.as_deref()),
+        DomainSlashCommand::Attach(arg) => cmd_attach(state, arg),
+        DomainSlashCommand::Workspace(arg) => cmd_workspace(state, arg),
+        DomainSlashCommand::Notify(arg) => cmd_notify(state, arg.as_deref()),
+        DomainSlashCommand::Update(arg) => super::update::cmd_update(state, arg.as_deref()),
+        DomainSlashCommand::Status(arg) => cmd_status(state, arg),
+        DomainSlashCommand::Clear => {
             let effects = sync_thread_draft(state);
             state.reset_active_channel_state();
             state.set_info(t!("cmd.cleared").into_owned());
             effects
         }
-        SlashCommand::Help => {
+        DomainSlashCommand::Help => {
             state.open_overlay(Overlay::Help);
             Vec::new()
         }
-        SlashCommand::Logout => {
+        DomainSlashCommand::Logout => {
             vec![Effect::Session(SessionEffect::Logout {
                 generation: state.workspace_generation,
             })]
         }
-        SlashCommand::Quit => {
+        DomainSlashCommand::Quit => {
             state.should_quit = true;
             sync_thread_draft(state)
         }

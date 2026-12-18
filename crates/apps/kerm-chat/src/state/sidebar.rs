@@ -101,26 +101,24 @@ impl AppState {
                     muted: cat.muted,
                 })
             }
-            SidebarRow::Draft(_) | SidebarRow::ThreadsView | SidebarRow::Spacer => None,
+            SidebarRow::Draft(_) | SidebarRow::ThreadsView => None,
         }
     }
 
     /// Moves sidebar highlight to the next/previous selectable row (header, channel, or thread).
     pub(crate) fn move_sidebar(&mut self, delta: isize) {
-        self.step_sidebar_where(delta, |row| !matches!(row, SidebarRow::Spacer));
+        if let Some(next) = kerm_tui::wrap_index(self.selected_row, delta, self.sidebar_rows.len())
+        {
+            self.selected_row = next;
+        }
     }
 
     /// Jumps sidebar highlight to the first (`top = true`) or last (`top = false`) selectable row.
-    pub(crate) fn jump_sidebar_edge(&mut self, top: bool) {
-        let is_selectable = |row: &SidebarRow| !matches!(row, SidebarRow::Spacer);
-        let target = if top {
-            self.sidebar_rows.iter().position(is_selectable)
-        } else {
-            self.sidebar_rows.iter().rposition(is_selectable)
-        };
-        if let Some(idx) = target {
-            self.selected_row = idx;
+    pub(crate) const fn jump_sidebar_edge(&mut self, top: bool) {
+        if self.sidebar_rows.is_empty() {
+            return;
         }
+        self.selected_row = if top { 0 } else { self.sidebar_rows.len() - 1 };
     }
 
     /// Moves sidebar highlight to the next/previous visible channel row (used by `Alt+Up/Down`).

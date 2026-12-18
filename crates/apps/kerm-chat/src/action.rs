@@ -25,6 +25,7 @@ mod notify;
 mod notify_tests;
 mod onboarding;
 mod overlays;
+pub(crate) mod params;
 mod post_items_picker;
 #[cfg(test)]
 mod post_items_picker_tests;
@@ -50,7 +51,10 @@ mod workspace;
 
 pub(crate) use self::{
     drafts::{DraftClearPolicy, DraftDeleteFailure, flush_active_drafts},
-    effects::{Effect, MediaEffect, PostEffect, QueryEffect, SessionEffect, StatusEffect},
+    effects::{
+        Effect, MediaEffect, PostEffect, QueryEffect, SendAttachmentsParams, SessionEffect,
+        StatusEffect,
+    },
     meet::{MeetAction, MeetEffect, MeetLaunchRequest},
     types::{
         Action, ClipboardTarget, DmAction, MediaAction, PostAction, ReplyOrigin, SearchAction,
@@ -184,14 +188,16 @@ fn reduce_post(state: &mut AppState, action: PostAction) -> Vec<Effect> {
             reset_scroll,
             is_around,
         } => {
-            state.apply_post_list(LoadedPostPage {
-                channel_id,
-                request_id,
-                posts,
-                users,
+            state.apply_post_list(
+                LoadedPostPage {
+                    channel_id,
+                    request_id,
+                    posts,
+                    users,
+                    is_around,
+                },
                 reset_scroll,
-                is_around,
-            });
+            );
             workspace::maybe_emit_read_receipt(state)
         }
         PostAction::OlderLoaded {
@@ -271,7 +277,6 @@ fn reduce_paged_posts_loaded(
         request_id,
         posts,
         users,
-        reset_scroll: false,
         is_around: false,
     };
     if is_newer {
