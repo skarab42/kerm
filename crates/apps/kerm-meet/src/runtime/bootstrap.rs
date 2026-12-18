@@ -40,7 +40,7 @@ pub(super) async fn init_runtime_session(
     state.theme_registry = theme_registry;
     state.apply_theme_name(&config.ui.theme);
     state.keymap_registry = keymap_registry;
-    state.apply_keymap_name(&config.ui.keymap);
+    state.apply_keymap_name(&config.tui.keymap);
     state.notify_caps = notify_caps;
     state.notifications = config.notifications;
     state.preferred_input.clone_from(&config.audio_input);

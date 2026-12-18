@@ -85,6 +85,7 @@ fn test_runtime_context(
         external_http: None,
         store,
         user_config: UserConfig::default(),
+        tui_prefs: kerm_tui::TuiPreferences::default(),
         notify_caps: kerm_tui::NotifyCapabilities::detect_from_env(|_| None),
         tx,
         realtime: None,
@@ -1166,7 +1167,7 @@ fn restart_excludes_message_bearing_commands_from_existing_history_file()
 
     let (mut state, _ctx, _rx) = super::init_runtime_session(
         store,
-        UserConfig::default(),
+        (UserConfig::default(), kerm_tui::TuiPreferences::default()),
         (
             kerm_tui::ThemeRegistry::builtin(),
             kerm_tui::KeymapRegistry::built_in(),

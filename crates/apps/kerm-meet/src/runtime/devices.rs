@@ -3,7 +3,7 @@
 use kerm_meet_media::{list_audio_devices, list_camera_devices};
 use kerm_tui::{
     KeymapFile, KeymapFileOutcome, KeymapPreset, KeymapRegistry, Theme, ThemeFileOutcome,
-    ThemeRegistry, UiConfigStore, create_and_open_keymap_file, create_and_open_theme_file,
+    ThemeRegistry, create_and_open_keymap_file, create_and_open_theme_file,
     open_existing_keymap_file, open_existing_theme_file, update_keymap_file,
 };
 use tokio::sync::mpsc;
@@ -37,19 +37,6 @@ pub(super) fn persist_meet_config(
     mutate(config);
     if let Err(err) = store.save_service_config(config) {
         warn!(error = %err, setting, "failed to persist meet setting");
-    }
-}
-
-pub(super) fn persist_ui_preference(
-    store: &ConfigStore,
-    config: &mut MeetConfig,
-    setting: &'static str,
-    mutate: impl Fn(&mut kerm_tui::UiPreferences),
-) {
-    mutate(&mut config.ui);
-    match store.update_ui_preferences(mutate) {
-        Ok(ui) => config.ui = ui,
-        Err(err) => warn!(error = %err, setting, "failed to persist UI preference"),
     }
 }
 

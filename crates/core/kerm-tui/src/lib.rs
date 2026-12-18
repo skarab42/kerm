@@ -5,6 +5,7 @@
 pub mod clipboard;
 pub mod completion;
 pub mod components;
+pub mod config;
 mod custom_file;
 pub mod graphics;
 pub mod hyperlinks;
@@ -15,6 +16,7 @@ pub mod terminal;
 pub mod text;
 pub mod text_wrap;
 pub mod theme;
+pub mod update;
 
 pub use cli::{CommonCliArgs, UiConfigStore, UiPreferences};
 pub use clipboard::{encode_osc52_sequence, write_os_clipboard, write_osc52_clipboard};
@@ -90,6 +92,10 @@ pub use components::{
         render_whats_new_modal, render_whats_new_modal_with,
     },
 };
+pub use config::{
+    SECTION_TUI, TuiConfig, TuiConfigStore, TuiPreferences, apply_common_cli_overrides,
+    apply_persisted_preference, keymaps_dir,
+};
 pub use emoji::{
     format_inline_text, format_multiline_text, replace_shortcodes, resolve_shortcode_glyph,
 };
@@ -149,3 +155,4 @@ pub use theme::{
     open_existing_theme_file, parse_theme_command_arg, resolve_existing_theme_file,
     resolve_theme_edit_target,
 };
+pub use update::{format_cli_update_line, run_cli_update_printed};

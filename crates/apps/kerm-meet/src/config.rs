@@ -2,7 +2,7 @@
 
 use color_eyre::Result;
 use kerm_core::{KermPaths, parse_toml_section, write_toml_section};
-use kerm_tui::{UiConfigStore, UiPreferences};
+use kerm_tui::{TuiPreferences, UiConfigStore, UiPreferences};
 use serde::{Deserialize, Serialize};
 
 const SERVICE_ID: &str = "meet";
@@ -125,11 +125,13 @@ const fn is_false(value: &bool) -> bool {
     !*value
 }
 
-/// Persistent user preferences for `kerm-meet` (`[ui]` + `[meet]` sections).
+/// Persistent user preferences for `kerm-meet` (`[ui]` + `[tui]` + `[meet]` sections).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct MeetConfig {
-    /// Shared `[ui]` preferences (theme and locale).
+    /// Shared `[ui]` preferences (theme, locale, and update check cadence).
     pub(crate) ui: UiPreferences,
+    /// Shared `[tui]` preferences (keymap and terminal mouse capture).
+    pub(crate) tui: TuiPreferences,
     /// Display name shown in rooms (stored under `[meet]`).
     pub(crate) nick: String,
     /// Most recently joined room slugs (stored under `[meet]`).
@@ -148,6 +150,7 @@ impl Default for MeetConfig {
     fn default() -> Self {
         Self {
             ui: UiPreferences::default(),
+            tui: TuiPreferences::default(),
             nick: default_nick(),
             recent_rooms: Vec::new(),
             audio_input: None,
@@ -198,7 +201,7 @@ impl ConfigStore {
     /// Returns the path to the shared `keymaps/` directory.
     #[must_use]
     pub(crate) fn keymaps_dir(&self) -> std::path::PathBuf {
-        self.paths.keymaps_dir()
+        kerm_tui::keymaps_dir(&self.paths)
     }
 
     /// Returns the path to the shared custom themes directory (`<config_dir>/kerm/themes`).
@@ -215,15 +218,17 @@ impl ConfigStore {
         meet.nick.is_some_and(|n| !n.trim().is_empty())
     }
 
-    /// Loads `[ui]` and `[meet]` from `<config_dir>/kerm/config.toml`.
+    /// Loads `[ui]`, `[tui]`, and `[meet]` from `<config_dir>/kerm/config.toml`.
     #[must_use]
     pub(crate) fn load_config(&self) -> MeetConfig {
         let table = self.paths.load_config_table_or_default();
         let ui = UiPreferences::load_from_table(&table);
+        let tui = TuiPreferences::load_from_table(&table);
         let meet: MeetSection = parse_toml_section(&table, SERVICE_ID);
 
         MeetConfig {
             ui,
+            tui,
             nick: meet
                 .nick
                 .filter(|n| !n.trim().is_empty())
@@ -289,7 +294,7 @@ mod tests {
     use std::path::PathBuf;
 
     use kerm_core::KermPaths;
-    use kerm_tui::{UiConfigStore, UiPreferences};
+    use kerm_tui::{TuiConfigStore, TuiPreferences, UiConfigStore, UiPreferences};
 
     use super::{ConfigStore, MeetConfig, MeetNotificationConfig, MeetNotifyMode};
 
@@ -320,15 +325,19 @@ mod tests {
         paths.save_toml_table(&initial)?;
         let expected_ui = UiPreferences {
             theme: "tokyo".to_owned(),
-            keymap: "default".to_owned(),
             lang: Some("fr".to_owned()),
-            mouse_capture: true,
             update_check: kerm_core::UpdateCheckFrequency::Daily,
         };
         store.update_ui_preferences(|ui| *ui = expected_ui.clone())?;
+        let terminal_prefs = TuiPreferences {
+            keymap: "vim".to_owned(),
+            mouse_capture: false,
+        };
+        store.update_tui_preferences(|tui| *tui = terminal_prefs.clone())?;
 
         let mut cfg = MeetConfig {
             ui: expected_ui,
+            tui: terminal_prefs,
             nick: "Alice".to_owned(),
             recent_rooms: Vec::new(),
             audio_input: Some("USB Mic".to_owned()),

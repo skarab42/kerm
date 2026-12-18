@@ -141,7 +141,7 @@ async fn context() -> TestResult<(TempDir, TcpListener, RuntimeContext, mpsc::Re
     let ctx = RuntimeContext::new(
         Some(make_api(url)?),
         store,
-        UserConfig::default(),
+        (UserConfig::default(), kerm_tui::TuiPreferences::default()),
         tx,
         kerm_tui::NotifyCapabilities::detect_from_env(|_| None),
     );

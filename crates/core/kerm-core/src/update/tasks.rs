@@ -46,60 +46,6 @@ pub async fn run_cli_update_flow(
     .await
 }
 
-/// Runs the non-interactive `--update` CLI workflow and prints localized status lines using `tr`
-/// to resolve `update.cli_*` template strings (`%{version}`, `%{current}`, `%{latest}`, `%{cmd}`).
-///
-/// # Errors
-///
-/// Returns [`UpdateError`] if the update check, download, verification, or replacement fails.
-pub async fn run_cli_update_printed(
-    app: (&'static str, &'static str),
-    state_path: &Path,
-    tr: impl Fn(&str) -> String,
-) -> Result<(), UpdateError> {
-    let result = run_cli_update_flow(app, state_path, |rel| {
-        let msg = subst(&tr("update.cli_downloading"), "version", &rel.version);
-        println!("{msg}");
-    })
-    .await?;
-    let line = format_cli_update_line(&result, app.0, tr);
-    println!("{line}");
-    Ok(())
-}
-
-/// Formats a [`CliUpdateResult`] using localized template strings (`version`, `current`,
-/// `latest`, `cmd`) looked up via `tr`.
-#[must_use]
-pub fn format_cli_update_line(
-    result: &CliUpdateResult,
-    app_name: &str,
-    tr: impl Fn(&str) -> String,
-) -> String {
-    match result {
-        CliUpdateResult::UpToDate { current } => {
-            subst(&tr("update.cli_up_to_date"), "version", current)
-        }
-        CliUpdateResult::Managed {
-            current,
-            latest,
-            origin,
-        } => {
-            let tpl = origin.upgrade_command(app_name).map_or_else(
-                || tr("update.cli_managed_dev"),
-                |cmd| subst(&tr("update.cli_managed_cmd"), "cmd", &cmd),
-            );
-            subst(&subst(&tpl, "current", current), "latest", latest)
-        }
-        CliUpdateResult::Installed { version } => {
-            subst(&tr("update.cli_installed"), "version", version)
-        }
-    }
-}
-
-fn subst(template: &str, key: &str, value: &str) -> String {
-    template.replace(&format!("%{{{key}}}"), value)
-}
-
 /// Spawns a silent non-blocking background update check when enabled and due, delivering the
 /// mapped [`UpdateEvent::PassiveAvailable`] action to `tx` if a newer version is available.
 pub fn spawn_passive_update_check<A: Send + 'static>(

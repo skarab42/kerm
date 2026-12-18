@@ -13,7 +13,7 @@ use kerm_chat_core::{
     params::PostLoadParams,
 };
 use kerm_chat_rt::RealtimeCommand;
-use kerm_tui::NotifyCapabilities;
+use kerm_tui::{NotifyCapabilities, TuiPreferences};
 use tokio::{sync::mpsc, task::JoinHandle};
 use uuid::Uuid;
 
@@ -134,6 +134,7 @@ pub(super) struct RuntimeContext {
     pub(super) external_http: Option<reqwest::Client>,
     pub(super) store: ConfigStore,
     pub(super) user_config: UserConfig,
+    pub(super) tui_prefs: TuiPreferences,
     pub(super) notify_caps: NotifyCapabilities,
     pub(super) tx: mpsc::Sender<Action>,
     pub(super) realtime: Option<RealtimeHandle>,
@@ -149,7 +150,7 @@ impl RuntimeContext {
     pub(super) fn new(
         api: Option<ChatClient>,
         store: ConfigStore,
-        user_config: UserConfig,
+        (user_config, tui_prefs): (UserConfig, TuiPreferences),
         tx: mpsc::Sender<Action>,
         notify_caps: NotifyCapabilities,
     ) -> Self {
@@ -171,6 +172,7 @@ impl RuntimeContext {
             external_http,
             store,
             user_config,
+            tui_prefs,
             notify_caps,
             tx,
             realtime: None,

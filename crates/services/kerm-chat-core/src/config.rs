@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use kerm_app::{UiConfigStore, UiPreferences};
 use kerm_core::{
     AuthBackend, AuthConfig, BearerToken, ClearTokenReport, CoreError, KermPaths, SECTION_AUTH,
-    SecretStore, parse_toml_section, write_toml_section,
+    SecretStore, merge_toml_section, parse_toml_section, write_toml_section,
 };
 use serde::{Deserialize, Serialize};
 
@@ -178,12 +178,6 @@ impl ConfigStore {
         self.paths.env_path()
     }
 
-    /// Returns the path to `<config_dir>/kerm/keymaps`.
-    #[must_use]
-    pub fn keymaps_dir(&self) -> PathBuf {
-        self.paths.keymaps_dir()
-    }
-
     /// Returns the path to `<config_dir>/kerm/themes`.
     #[must_use]
     pub fn themes_dir(&self) -> PathBuf {
@@ -273,7 +267,7 @@ impl ConfigStore {
     /// Returns an error if reading, parsing, serializing, or writing `config.toml` fails.
     pub fn save_auth_backend(&self, backend: AuthBackend) -> Result<(), CoreError> {
         let mut table = self.paths.load_toml_table()?;
-        write_toml_section(&mut table, SECTION_AUTH, &AuthConfig { backend })?;
+        merge_toml_section(&mut table, SECTION_AUTH, &AuthConfig { backend })?;
         self.paths.save_toml_table(&table)?;
         Ok(())
     }
@@ -356,7 +350,6 @@ mod tests {
         let expected_ui = UiPreferences {
             theme: "laurent".to_owned(),
             lang: Some("fr".to_owned()),
-            mouse_capture: false,
             ..UiPreferences::default()
         };
         store.update_ui_preferences(|ui| *ui = expected_ui.clone())?;
@@ -432,22 +425,30 @@ mod tests {
     }
 
     #[test]
-    fn updating_mouse_capture_preserves_concurrent_ui_theme_change()
+    fn updating_update_check_preserves_concurrent_ui_theme_change()
     -> Result<(), Box<dyn std::error::Error>> {
-        let (dir, paths, store) = test_store("kerm-chat-cfg-shared-mouse-test")?;
+        let (dir, paths, store) = test_store("kerm-chat-cfg-shared-update-check-test")?;
 
         // Meet persists theme = "tokyo".
         UiPreferences::update_in_config(&paths, |ui| ui.theme = "tokyo".to_owned())?;
 
-        // Chat toggles mouse_capture = false via update_ui_preferences.
-        let updated = store.update_ui_preferences(|ui| ui.mouse_capture = false)?;
+        // Chat updates update_check = Weekly via update_ui_preferences.
+        let updated = store.update_ui_preferences(|ui| {
+            ui.update_check = kerm_core::UpdateCheckFrequency::Weekly;
+        })?;
         assert_eq!(updated.theme, "tokyo");
-        assert!(!updated.mouse_capture);
+        assert_eq!(
+            updated.update_check,
+            kerm_core::UpdateCheckFrequency::Weekly
+        );
 
         let reloaded = store.load_config();
         std::fs::remove_dir_all(dir)?;
         assert_eq!(reloaded.ui.theme, "tokyo");
-        assert!(!reloaded.ui.mouse_capture);
+        assert_eq!(
+            reloaded.ui.update_check,
+            kerm_core::UpdateCheckFrequency::Weekly
+        );
         Ok(())
     }
 

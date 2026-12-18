@@ -19,9 +19,9 @@ kerm/
 ├── rustfmt.toml                    # formatting rules
 └── crates/
     ├── core/                       # Shared across ALL services & apps (locale-agnostic)
-    │   ├── kerm-core/              # BearerToken, SecretStore, hierarchical config paths, HTTP helpers, rustls CryptoProvider policy, self-updater (`update`)
+    │   ├── kerm-core/              # BearerToken, SecretStore, OS paths (config/data/cache), atomic/merge TOML helpers, HTTP helpers, rustls CryptoProvider policy, self-updater (`update`)
     │   ├── kerm-app/               # UI-agnostic app utilities shared across all kerm apps (fuzzy search, emoji, completion, history, i18n helpers, file logging, UiConfigStore, dates/text, OS clipboard/notify/launcher, presets, RgbaFrame)
-    │   └── kerm-tui/               # Terminal-only primitives (Ratatui themes/widgets, Crossterm/keybinds, TerminalSession, OSC 8 hyperlinks, OSC 52/99/777/9/0, Halfblocks/Kitty/Sixel, VT100 FrameFixes); re-exports kerm-app
+    │   └── kerm-tui/               # Terminal-only primitives (`[tui]` config, Ratatui themes/widgets, Crossterm/keybinds, TerminalSession, CLI update printer, OSC 8 hyperlinks, OSC 52/99/777/9/0, Halfblocks/Kitty/Sixel, VT100 FrameFixes); re-exports kerm-app
     ├── services/                   # Pure domain clients & headless engines (0 UI, 0 i18n)
     │   ├── kerm-chat-api/          # Pure HTTP client, domain types, PHP quirk deserializers
     │   ├── kerm-chat-core/         # Headless chat domain core (config, loaders, typed LoadErrorReason, pure media/RGBA decoder, domain/onboarding models, effect params, slash-command parser & completion)
@@ -52,15 +52,17 @@ crates/apps/kerm-chat (binary + lib)
 
 ## 2. Shared Configuration & Token Resolution (`kerm-core`)
 
-All `kerm` TUIs share `<config_dir>/kerm/config.toml` with common `[ui]` and `[auth]` sections plus isolated per-service tables (`[chat]`, `[meet]`, `[drive]`, …):
+All `kerm` TUIs share `<config_dir>/kerm/config.toml` with common `[ui]`, `[tui]`, and `[auth]` sections plus isolated per-service tables (`[chat]`, `[meet]`, `[drive]`, …), written atomically via temp-file rename:
 
 ```toml
 [ui]
 theme = "charm"
-keymap = "default" # "default" | "vim" | "vscode"
 lang = "fr"
-mouse = true
 update_check = "daily" # "daily" | "weekly" | "startup" | "off"
+
+[tui]
+keymap = "default" # "default" | "vim" | "vscode"
+mouse = true
 
 [auth]
 backend = "auto" # "auto" (default) | "keyring" | "env"
@@ -69,7 +71,7 @@ backend = "auto" # "auto" (default) | "keyring" | "env"
 workspace = "my-team"
 ```
 
-Named custom user keymaps live in `<config_dir>/kerm/keymaps/*.toml` (loaded by `KeymapRegistry` alongside pure built-in presets; 3-layer cascade: `base` preset → `[common.*]` → `[<svc>.*]`; see [`docs/keybindings.md`](keybindings.md), [ADR 0001](adr/0001-keymap-architecture-and-boundaries.md), and [ADR 0003](adr/0003-named-custom-keymaps.md)). Custom user themes live in `<config_dir>/kerm/themes/*.toml` (loaded by `ThemeRegistry` alongside built-in presets; see [`docs/services/chat/ux.md`](services/chat/ux.md#1-design-direction--themes)). Update check cadence timestamps and pending post-update "What's New" release notes are stored in `<data_dir>/update-state.json`. Set `KERM_CONFIG_DIR` or `KERM_DATA_DIR` to override the resolved config or data directory (useful for isolated profiles and cross-platform testing).
+Named custom user keymaps live in `<config_dir>/kerm/keymaps/*.toml` (loaded by `KeymapRegistry` alongside pure built-in presets; 3-layer cascade: `base` preset → `[common.*]` → `[<svc>.*]`; see [`docs/keybindings.md`](keybindings.md), [ADR 0001](adr/0001-keymap-architecture-and-boundaries.md), and [ADR 0003](adr/0003-named-custom-keymaps.md)). Custom user themes live in `<config_dir>/kerm/themes/*.toml` (loaded by `ThemeRegistry` alongside built-in presets; see [`docs/services/chat/ux.md`](services/chat/ux.md#1-design-direction--themes)). Update check cadence timestamps and pending post-update "What's New" release notes are atomically stored in `<data_dir>/update-state.json`. Set `KERM_CONFIG_DIR`, `KERM_DATA_DIR`, or `KERM_CACHE_DIR` to override the resolved config, data, or cache directory (useful for isolated profiles and cross-platform testing).
 
 Token resolution for any service `<svc>` (e.g. `chat`, `meet`) follows strict precedence according to `[auth] backend`:
 1. `KERM_<SVC>_API_TOKEN` environment variable (service-specific override).

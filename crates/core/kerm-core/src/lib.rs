@@ -11,9 +11,9 @@ pub mod update;
 
 pub use auth::BearerToken;
 pub use config::{
-    AuthBackend, AuthConfig, ENV_CONFIG_DIR, ENV_DATA_DIR, ENV_NO_UPDATE_CHECK, KermPaths,
-    SECTION_AUTH, SECTION_UI, UiConfig, UpdateCheckFrequency, env_disable_update_check,
-    is_persistable_slash_command, parse_toml_section, write_toml_section,
+    AuthBackend, AuthConfig, ENV_CACHE_DIR, ENV_CONFIG_DIR, ENV_DATA_DIR, ENV_NO_UPDATE_CHECK,
+    KermPaths, SECTION_AUTH, SECTION_UI, UiConfig, UpdateCheckFrequency, env_disable_update_check,
+    is_persistable_slash_command, merge_toml_section, parse_toml_section, write_toml_section,
 };
 pub use error::CoreError;
 pub use http::{ApiEnvelopeError, build_http_client, http_client_builder, parse_retry_after};

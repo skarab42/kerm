@@ -23,7 +23,7 @@ You can switch keymaps (built-in presets or custom `.toml` keymaps) in three way
    ```
 2. **Configuration file** (`<config_dir>/kerm/config.toml`):
    ```toml
-   [ui]
+   [tui]
    keymap = "vim" # "default" | "vim" | "vscode" | "<custom-name>"
    ```
 3. **Interactive command** *(inside `kerm-chat` or `kerm-meet`)*:
