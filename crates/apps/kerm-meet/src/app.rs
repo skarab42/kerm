@@ -123,14 +123,8 @@ mod tests {
     #[test]
     fn invalid_nick_cli_override_fails_parse_and_preserves_saved_nickname()
     -> Result<(), Box<dyn std::error::Error>> {
-        let dir = std::env::temp_dir().join(format!(
-            "kerm-meet-app-invalid-nick-test-{}",
-            std::process::id()
-        ));
-        if dir.exists() {
-            std::fs::remove_dir_all(&dir)?;
-        }
-        let store = ConfigStore::from_paths(KermPaths::from_dir(dir.clone(), false));
+        let tmp = tempfile::tempdir()?;
+        let store = ConfigStore::from_paths(KermPaths::from_dir(tmp.path().to_path_buf(), false));
 
         // 1. Start from a saved config with a valid working nickname.
         let initial = MeetConfig {
@@ -150,7 +144,6 @@ mod tests {
 
         // 3. Restart without `--nick`: prior valid nickname must still be loaded and able to join.
         let reloaded = store.load_config();
-        std::fs::remove_dir_all(&dir)?;
 
         assert_eq!(reloaded.nick, "Alice");
         let mut state = AppState::new(
@@ -173,14 +166,8 @@ mod tests {
     #[test]
     fn valid_nick_cli_override_parses_and_persists_trimmed_nickname()
     -> Result<(), Box<dyn std::error::Error>> {
-        let dir = std::env::temp_dir().join(format!(
-            "kerm-meet-app-valid-nick-test-{}",
-            std::process::id()
-        ));
-        if dir.exists() {
-            std::fs::remove_dir_all(&dir)?;
-        }
-        let store = ConfigStore::from_paths(KermPaths::from_dir(dir.clone(), false));
+        let tmp = tempfile::tempdir()?;
+        let store = ConfigStore::from_paths(KermPaths::from_dir(tmp.path().to_path_buf(), false));
 
         let initial = MeetConfig {
             nick: "Alice".to_owned(),
@@ -196,7 +183,6 @@ mod tests {
         assert_eq!(cfg.nick, "Bob");
 
         let reloaded = store.load_config();
-        std::fs::remove_dir_all(&dir)?;
         assert_eq!(reloaded.nick, "Bob");
         Ok(())
     }

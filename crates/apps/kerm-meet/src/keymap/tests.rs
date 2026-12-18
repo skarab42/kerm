@@ -294,16 +294,13 @@ fn slash_keymap_reload_and_unknown_args_work() -> Result<(), std::io::Error> {
         run_slash_command(&mut state, "/keymap reload"),
         vec![Effect::ReloadKeymaps]
     );
-    let dir = std::env::temp_dir().join(format!("kerm-meet-km-cmd-test-{}", std::process::id()));
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir)?;
-    }
-    std::fs::create_dir_all(&dir)?;
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path();
     std::fs::write(
         dir.join("ergo.toml"),
         "base = \"default\"\n[meet.controls]\ntoggle_mic = [\"Space\"]\n",
     )?;
-    let registry = kerm_tui::KeymapRegistry::load_from_dir(&dir);
+    let registry = kerm_tui::KeymapRegistry::load_from_dir(dir);
     let _ = reduce(&mut state, Action::KeymapsReloaded(registry));
     assert_eq!(
         run_slash_command(&mut state, "/keymap ergo"),
@@ -317,7 +314,6 @@ fn slash_keymap_reload_and_unknown_args_work() -> Result<(), std::io::Error> {
             .as_deref(),
         Some("Space")
     );
-    std::fs::remove_dir_all(&dir)?;
 
     assert_eq!(run_slash_command(&mut state, "/keymap emacs"), Vec::new());
     assert_eq!(state.banner_kind, BannerKind::Error);

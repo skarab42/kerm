@@ -5,13 +5,11 @@
 )]
 
 use std::{
-    io::{Read, Write},
     net::TcpListener as StdTcpListener,
     sync::{
         Arc, Once,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
-    thread,
     time::Duration,
 };
 
@@ -22,6 +20,7 @@ use kerm_chat_rt::{
     WorkspaceSubscription, run_session,
 };
 use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
     sync::{mpsc, oneshot},
     time::timeout,
@@ -46,25 +45,35 @@ fn init_test_tracing() {
     });
 }
 
-fn spawn_auth_server() -> Result<Url, std::io::Error> {
-    let listener = StdTcpListener::bind("127.0.0.1:0")?;
-    let addr = listener.local_addr()?;
+fn spawn_http_responder(
+    respond: impl Fn() -> String + Send + Sync + 'static,
+) -> Result<Url, std::io::Error> {
+    let std_listener = StdTcpListener::bind("127.0.0.1:0")?;
+    std_listener.set_nonblocking(true)?;
+    let addr = std_listener.local_addr()?;
+    let listener = TcpListener::from_std(std_listener)?;
 
-    thread::spawn(move || {
-        while let Ok((mut stream, _)) = listener.accept() {
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
             let mut buf = [0_u8; 2048];
-            let _ = stream.read(&mut buf);
-            let body = r#"{"auth":"kchat-key:sig"}"#;
-            let resp = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            let _ = stream.write_all(resp.as_bytes());
-            let _ = stream.flush();
+            let _ = stream.read(&mut buf).await;
+            let resp = respond();
+            let _ = stream.write_all(resp.as_bytes()).await;
+            let _ = stream.flush().await;
         }
     });
 
     Url::parse(&format!("http://{addr}")).map_err(std::io::Error::other)
+}
+
+fn spawn_auth_server() -> Result<Url, std::io::Error> {
+    spawn_http_responder(|| {
+        let body = r#"{"auth":"kchat-key:sig"}"#;
+        format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+    })
 }
 
 fn make_api_client(auth_url: Url) -> Result<ChatClient, Box<dyn std::error::Error>> {
@@ -255,29 +264,18 @@ async fn stalled_handshake_times_out_and_triggers_reconnect()
 }
 
 fn spawn_toggleable_auth_server(fail_auth: Arc<AtomicBool>) -> Result<Url, std::io::Error> {
-    let listener = StdTcpListener::bind("127.0.0.1:0")?;
-    let addr = listener.local_addr()?;
-
-    thread::spawn(move || {
-        while let Ok((mut stream, _)) = listener.accept() {
-            let mut buf = [0_u8; 2048];
-            let _ = stream.read(&mut buf);
-            let resp = if fail_auth.load(Ordering::SeqCst) {
-                "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-                    .to_owned()
-            } else {
-                let body = r#"{"auth":"kchat-key:sig"}"#;
-                format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                )
-            };
-            let _ = stream.write_all(resp.as_bytes());
-            let _ = stream.flush();
+    spawn_http_responder(move || {
+        if fail_auth.load(Ordering::SeqCst) {
+            "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                .to_owned()
+        } else {
+            let body = r#"{"auth":"kchat-key:sig"}"#;
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
         }
-    });
-
-    Url::parse(&format!("http://{addr}")).map_err(std::io::Error::other)
+    })
 }
 
 async fn wait_for_event(
@@ -633,31 +631,20 @@ async fn immediate_close_after_handshake_does_not_reset_backoff()
 }
 
 fn spawn_transient_then_ok_auth_server(fail_count: usize) -> Result<Url, std::io::Error> {
-    let listener = StdTcpListener::bind("127.0.0.1:0")?;
-    let addr = listener.local_addr()?;
     let hits = Arc::new(AtomicUsize::new(0));
-
-    thread::spawn(move || {
-        while let Ok((mut stream, _)) = listener.accept() {
-            let mut buf = [0_u8; 2048];
-            let _ = stream.read(&mut buf);
-            let idx = hits.fetch_add(1, Ordering::SeqCst);
-            let resp = if idx < fail_count {
-                "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-                    .to_owned()
-            } else {
-                let body = r#"{"auth":"kchat-key:sig"}"#;
-                format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                )
-            };
-            let _ = stream.write_all(resp.as_bytes());
-            let _ = stream.flush();
+    spawn_http_responder(move || {
+        let idx = hits.fetch_add(1, Ordering::SeqCst);
+        if idx < fail_count {
+            "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                .to_owned()
+        } else {
+            let body = r#"{"auth":"kchat-key:sig"}"#;
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
         }
-    });
-
-    Url::parse(&format!("http://{addr}")).map_err(std::io::Error::other)
+    })
 }
 
 async fn spawn_multi_handshake_ws_server(
@@ -725,21 +712,10 @@ async fn transient_503_broadcasting_auth_skips_connected_and_recovers_on_retry()
 }
 
 fn spawn_forbidden_auth_server(hits: Arc<AtomicUsize>) -> Result<Url, std::io::Error> {
-    let listener = StdTcpListener::bind("127.0.0.1:0")?;
-    let addr = listener.local_addr()?;
-
-    thread::spawn(move || {
-        while let Ok((mut stream, _)) = listener.accept() {
-            let mut buf = [0_u8; 2048];
-            let _ = stream.read(&mut buf);
-            hits.fetch_add(1, Ordering::SeqCst);
-            let resp = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-            let _ = stream.write_all(resp.as_bytes());
-            let _ = stream.flush();
-        }
-    });
-
-    Url::parse(&format!("http://{addr}")).map_err(std::io::Error::other)
+    spawn_http_responder(move || {
+        hits.fetch_add(1, Ordering::SeqCst);
+        "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_owned()
+    })
 }
 
 async fn spawn_backpressure_ping_ws_server() -> Result<

@@ -28,4 +28,5 @@ zune-jpeg.workspace = true
 zune-png.workspace = true
 
 [dev-dependencies]
+tempfile.workspace = true
 toml.workspace = true

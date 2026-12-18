@@ -291,16 +291,9 @@ mod tests {
     #[test]
     fn persist_connected_config_only_updates_auth_backend_after_token_save_succeeds()
     -> Result<(), Box<dyn std::error::Error>> {
-        let dir = std::env::temp_dir().join(format!(
-            "kerm-chat-persist-order-test-{}",
-            std::process::id()
-        ));
-        if dir.exists() {
-            std::fs::remove_dir_all(&dir)?;
-        }
-        std::fs::create_dir_all(&dir)?;
+        let tmp = tempfile::tempdir()?;
 
-        let store = ConfigStore::from_paths(KermPaths::from_dir(dir.clone(), true));
+        let store = ConfigStore::from_paths(KermPaths::from_dir(tmp.path().to_path_buf(), true));
         store.save_auth_backend(AuthBackend::Auto)?;
         let token = BearerToken::parse("test-token-value")?;
         let cfg = UserConfig::default();
@@ -318,7 +311,6 @@ mod tests {
             std::fs::read_to_string(store.env_path())?.contains("KERM_API_TOKEN=test-token-value")
         );
 
-        std::fs::remove_dir_all(dir)?;
         Ok(())
     }
 }

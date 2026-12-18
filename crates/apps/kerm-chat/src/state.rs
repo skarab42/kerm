@@ -196,8 +196,7 @@ impl AppState {
         reason = "single struct literal initializing all AppState fields"
     )]
     fn with_screen(preset: ThemePreset, screen: Screen, load_status: LoadStatus) -> Self {
-        let theme = Theme::resolve(preset, Theme::env_no_color());
-        let graphics_protocol = GraphicsProtocol::detect(theme.monochrome);
+        let theme = Theme::from_preset(preset);
         Self {
             composer: new_configured_composer(&theme),
             theme_registry: ThemeRegistry::builtin(),
@@ -207,8 +206,8 @@ impl AppState {
             keymap_name: KeymapPreset::default().as_str().to_owned(),
             keymap: ChatKeymap::default(),
             mouse_capture: MouseCapture::Enabled,
-            graphics_protocol,
-            osc8_hyperlinks: kerm_tui::supports_osc8_hyperlinks(),
+            graphics_protocol: GraphicsProtocol::Halfblocks,
+            osc8_hyperlinks: false,
             hyperlink_regions: RefCell::new(Vec::new()),
             spinner_frame: 0,
             screen,

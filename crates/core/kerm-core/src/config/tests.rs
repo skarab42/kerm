@@ -41,22 +41,17 @@ backend = "auto"
 #[test]
 fn load_toml_table_returns_empty_when_missing_and_errors_on_malformed_toml()
 -> Result<(), crate::CoreError> {
-    let dir = std::env::temp_dir().join(format!("kerm-cfg-test-{}", std::process::id()));
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir)?;
-    }
-    let paths = KermPaths::from_dir(dir.clone(), true);
+    let tmp = tempfile::tempdir()?;
+    let paths = KermPaths::from_dir(tmp.path().to_path_buf(), true);
 
     assert!(paths.load_toml_table()?.is_empty());
 
-    std::fs::create_dir_all(&dir)?;
     std::fs::write(paths.config_path(), "[ui\ntheme = \"charm\"\n")?;
     assert!(matches!(
         paths.load_toml_table(),
         Err(crate::CoreError::TomlDeserialize(_))
     ));
 
-    std::fs::remove_dir_all(&dir)?;
     Ok(())
 }
 
@@ -92,15 +87,11 @@ fn parse_toml_section_handles_valid_missing_and_malformed_sections() {
 #[test]
 fn load_config_table_or_default_falls_back_on_missing_or_malformed_toml()
 -> Result<(), crate::CoreError> {
-    let dir = std::env::temp_dir().join(format!("kerm-cfg-default-test-{}", std::process::id()));
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir)?;
-    }
-    let paths = KermPaths::from_dir(dir.clone(), false);
+    let tmp = tempfile::tempdir()?;
+    let paths = KermPaths::from_dir(tmp.path().to_path_buf(), false);
 
     assert!(paths.load_config_table_or_default().is_empty());
 
-    std::fs::create_dir_all(&dir)?;
     std::fs::write(paths.config_path(), "[ui\ntheme = \"charm\"\n")?;
     assert!(paths.load_config_table_or_default().is_empty());
 
@@ -109,18 +100,14 @@ fn load_config_table_or_default_falls_back_on_missing_or_malformed_toml()
     let ui: UiConfig = parse_toml_section(&loaded, "ui");
     assert_eq!(ui.theme.as_deref(), Some("laurent"));
 
-    std::fs::remove_dir_all(&dir)?;
     Ok(())
 }
 
 #[test]
 fn write_toml_section_roundtrips_and_preserves_unrelated_sections() -> Result<(), crate::CoreError>
 {
-    let dir = std::env::temp_dir().join(format!("kerm-cfg-section-test-{}", std::process::id()));
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir)?;
-    }
-    let paths = KermPaths::from_dir(dir.clone(), false);
+    let tmp = tempfile::tempdir()?;
+    let paths = KermPaths::from_dir(tmp.path().to_path_buf(), false);
 
     let mut initial = toml::Table::new();
     let unrelated = toml::Table::from_iter([("flag".to_owned(), toml::Value::Boolean(true))]);
@@ -160,7 +147,6 @@ fn write_toml_section_roundtrips_and_preserves_unrelated_sections() -> Result<()
         Some(true)
     );
 
-    std::fs::remove_dir_all(&dir)?;
     Ok(())
 }
 
@@ -221,11 +207,8 @@ fn merge_toml_section_preserves_unknown_keys_and_nested_subtables() -> Result<()
 
 #[test]
 fn command_history_roundtrips_and_filters_non_commands() -> Result<(), crate::CoreError> {
-    let dir = std::env::temp_dir().join(format!("kerm-cfg-history-test-{}", std::process::id()));
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir)?;
-    }
-    let paths = KermPaths::from_dir(dir.clone(), true);
+    let tmp = tempfile::tempdir()?;
+    let paths = KermPaths::from_dir(tmp.path().to_path_buf(), true);
 
     assert_eq!(paths.load_command_history("chat"), Vec::<String>::new());
 
@@ -254,17 +237,13 @@ fn command_history_roundtrips_and_filters_non_commands() -> Result<(), crate::Co
     paths.save_command_history("chat", &[])?;
     assert_eq!(paths.load_command_history("chat"), Vec::<String>::new());
 
-    std::fs::remove_dir_all(&dir)?;
     Ok(())
 }
 
 #[test]
 fn save_command_history_noops_when_secret_persistence_disabled() -> Result<(), crate::CoreError> {
-    let dir =
-        std::env::temp_dir().join(format!("kerm-cfg-history-noop-test-{}", std::process::id()));
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir)?;
-    }
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path().join("nested");
     let paths = KermPaths::from_dir(dir.clone(), false);
 
     paths.save_command_history("chat", &["/help".to_owned()])?;
@@ -275,14 +254,8 @@ fn save_command_history_noops_when_secret_persistence_disabled() -> Result<(), c
 
 #[test]
 fn save_command_history_filters_multiline_and_cr_entries() -> Result<(), crate::CoreError> {
-    let dir = std::env::temp_dir().join(format!(
-        "kerm-cfg-history-multiline-test-{}",
-        std::process::id()
-    ));
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir)?;
-    }
-    let paths = KermPaths::from_dir(dir.clone(), true);
+    let tmp = tempfile::tempdir()?;
+    let paths = KermPaths::from_dir(tmp.path().to_path_buf(), true);
 
     let commands = vec![
         "/help".to_owned(),
@@ -293,7 +266,6 @@ fn save_command_history_filters_multiline_and_cr_entries() -> Result<(), crate::
     paths.save_command_history("chat", &commands)?;
     assert_eq!(paths.load_command_history("chat"), vec!["/help", "/quit"]);
 
-    std::fs::remove_dir_all(&dir)?;
     Ok(())
 }
 

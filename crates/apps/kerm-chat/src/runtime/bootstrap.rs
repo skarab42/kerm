@@ -37,12 +37,12 @@ pub(super) fn init_runtime_session(
         onboarding.storage = OnboardingStorage::from_backend(user_config.auth.backend);
     }
     state.theme_registry = theme_registry;
+    hydrate_terminal_capabilities(&mut state);
     state.apply_theme_name(&user_config.ui.theme);
     state.mouse_capture = MouseCapture::from_bool(tui_prefs.mouse_capture);
     state.keymap_registry = keymap_registry;
     state.apply_keymap_name(&tui_prefs.keymap);
     state.notifications = user_config.notifications;
-    state.notify_caps = kerm_tui::NotifyCapabilities::from_env();
     if user_config.hide_muted {
         state.muted_visibility = MutedVisibility::Hidden;
     }
@@ -67,6 +67,17 @@ pub(super) fn init_runtime_session(
     let ctx = RuntimeContext::new(api, store, (user_config, tui_prefs), tx, state.notify_caps);
     (state, ctx, rx)
 }
+
+#[cfg(not(test))]
+fn hydrate_terminal_capabilities(state: &mut AppState) {
+    state.theme.monochrome = kerm_tui::Theme::env_no_color();
+    state.graphics_protocol = kerm_tui::GraphicsProtocol::detect(state.theme.monochrome);
+    state.osc8_hyperlinks = kerm_tui::supports_osc8_hyperlinks();
+    state.notify_caps = kerm_tui::NotifyCapabilities::from_env();
+}
+
+#[cfg(test)]
+const fn hydrate_terminal_capabilities(_state: &mut AppState) {}
 
 fn build_initial_state(
     env_display: &str,

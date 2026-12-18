@@ -153,21 +153,19 @@ mod tests {
     use crate::attachments::PendingAttachment;
 
     #[tokio::test]
-    async fn read_bounded_local_file_rejects_empty_file_with_empty_file_message() {
-        let file_path = std::env::temp_dir().join(format!(
-            "kerm-chat-loader-empty-test-{}.txt",
-            std::process::id()
-        ));
-        assert!(std::fs::write(&file_path, b"").is_ok());
+    async fn read_bounded_local_file_rejects_empty_file_with_empty_file_message()
+    -> std::io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let file_path = tmp.path().join("empty.txt");
+        std::fs::write(&file_path, b"")?;
 
         let result = read_bounded_local_file(&file_path, "empty.txt").await;
-        assert!(std::fs::remove_file(&file_path).is_ok());
-
         let err = result.err();
         assert_eq!(
             err.as_ref().map(|e| &e.reason),
             Some(&LoadErrorReason::AttachmentEmpty)
         );
+        Ok(())
     }
 
     #[tokio::test]

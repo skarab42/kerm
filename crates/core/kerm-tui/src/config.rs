@@ -278,11 +278,9 @@ mod tests {
         assert!(prefs.apply_cli_overrides(&cli));
         assert_eq!(prefs.keymap, "vscode");
 
-        let dir = std::env::temp_dir().join(format!("kerm-tui-cfg-test-{}", std::process::id()));
-        if dir.exists() {
-            std::fs::remove_dir_all(&dir)?;
-        }
-        let paths = KermPaths::from_dir(dir.clone(), false);
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path();
+        let paths = KermPaths::from_dir(dir.to_path_buf(), false);
         assert_eq!(keymaps_dir(&paths), dir.join("keymaps"));
 
         let updated = paths.update_toml_section(
@@ -295,23 +293,15 @@ mod tests {
         )?;
         assert_eq!(TuiPreferences::load_from_paths(&paths), updated);
 
-        std::fs::remove_dir_all(&dir)?;
         Ok(())
     }
 
     #[test]
     fn apply_common_cli_overrides_persists_ui_and_tui_and_preserves_unrelated_sections()
     -> Result<(), Box<dyn std::error::Error>> {
-        let dir = std::env::temp_dir().join(format!(
-            "kerm-tui-cli-overrides-test-{}",
-            std::process::id()
-        ));
-        if dir.exists() {
-            std::fs::remove_dir_all(&dir)?;
-        }
-        let paths = KermPaths::from_dir(dir.clone(), false);
+        let tmp = tempfile::tempdir()?;
+        let paths = KermPaths::from_dir(tmp.path().to_path_buf(), false);
         let initial = "[chat]\nworkspace = \"acme\"\n\n[ui]\ntheme = \"charm\"\nupdate_check = \"weekly\"\n\n[tui]\nkeymap = \"default\"\nmouse = false\n";
-        std::fs::create_dir_all(paths.config_dir())?;
         std::fs::write(paths.config_path(), initial)?;
 
         let store = TestConfigStore(paths.clone());
@@ -344,7 +334,6 @@ mod tests {
             Some("acme")
         );
 
-        std::fs::remove_dir_all(&dir)?;
         Ok(())
     }
 }

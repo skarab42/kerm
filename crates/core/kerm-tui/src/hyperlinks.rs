@@ -421,6 +421,7 @@ mod tests {
 
     #[test]
     fn write_osc8_overlays_replays_sgr_styles_across_mid_region_transition() {
+        crossterm::style::force_color_output(true);
         let mut buf = Buffer::empty(Rect::new(0, 0, 12, 1));
         let bold_link = Style::default()
             .fg(Color::Cyan)

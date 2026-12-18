@@ -425,16 +425,13 @@ fn slash_keymap_reload_and_select_custom_flow() -> Result<(), std::io::Error> {
     let effects = reduce(&mut state, Action::Key(key(KeyCode::Enter)));
     assert!(effects.contains(&Effect::Session(SessionEffect::ReloadKeymaps)));
 
-    let dir = std::env::temp_dir().join(format!("kerm-chat-km-cmd-test-{}", std::process::id()));
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir)?;
-    }
-    std::fs::create_dir_all(&dir)?;
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path();
     std::fs::write(
         dir.join("ergo.toml"),
         "base = \"vim\"\n[chat.global]\nquick_switcher = \"Ctrl+G\"\n",
     )?;
-    let registry = kerm_tui::KeymapRegistry::load_from_dir(&dir);
+    let registry = kerm_tui::KeymapRegistry::load_from_dir(dir);
     let _ = reduce(
         &mut state,
         Action::Workspace(WorkspaceAction::KeymapsReloaded(registry)),
@@ -453,7 +450,6 @@ fn slash_keymap_reload_and_select_custom_flow() -> Result<(), std::io::Error> {
             .as_deref(),
         Some("Ctrl+G")
     );
-    std::fs::remove_dir_all(&dir)?;
     Ok(())
 }
 

@@ -417,11 +417,11 @@ async fn send_chat_without_active_or_open_session_reports_error_and_restores_com
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use rust_i18n::t;
 
-    let _locale = TestLocaleGuard::set("en");
     let (_dir, mut state, mut ctx, mut rx) = default_runtime_session().await?;
     let generation = state.begin_room_join("demo".to_owned());
     ctx.session_generation = generation;
     state.room_focus = crate::state::RoomFocus::Chat;
+    let _locale = TestLocaleGuard::set("en");
     let expected_banner = t!(
         "error.message_send_failed",
         reason = t!("error.message_send_disconnected")

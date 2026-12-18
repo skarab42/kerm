@@ -245,10 +245,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parse_dropped_file_path_handles_quotes_and_file_uri() {
-        let dir = std::env::temp_dir();
-        let file_path = dir.join(format!("kerm-chat-drop-test-{}.txt", std::process::id()));
-        assert!(std::fs::write(&file_path, b"hello").is_ok());
+    fn parse_dropped_file_path_handles_quotes_and_file_uri() -> std::io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let file_path = tmp.path().join("drop-test.txt");
+        std::fs::write(&file_path, b"hello")?;
 
         let quoted = format!("\"{}\"", file_path.display());
         assert_eq!(parse_dropped_file_path(&quoted), Some(file_path.clone()));
@@ -259,14 +259,14 @@ mod tests {
         } else {
             format!("file:///{uri_slashes}")
         };
-        assert_eq!(parse_dropped_file_path(&uri), Some(file_path.clone()));
+        assert_eq!(parse_dropped_file_path(&uri), Some(file_path));
 
         assert_eq!(parse_dropped_file_path("line1\nline2"), None);
         assert_eq!(parse_dropped_file_path("not_a_real_file_xyz_12345"), None);
         // Bare filenames in CWD must not be intercepted as dropped file paths.
         assert_eq!(parse_dropped_file_path("Cargo.toml"), None);
 
-        assert!(std::fs::remove_file(&file_path).is_ok());
+        Ok(())
     }
 
     #[test]
@@ -286,22 +286,13 @@ mod tests {
     }
 
     #[test]
-    fn from_path_rejects_empty_file_with_empty_error() {
-        let file_path = std::env::temp_dir().join(format!(
-            "kerm-chat-empty-attach-test-{}.txt",
-            std::process::id()
-        ));
-        assert!(std::fs::write(&file_path, b"").is_ok());
+    fn from_path_rejects_empty_file_with_empty_error() -> std::io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let file_path = tmp.path().join("empty-attach.txt");
+        std::fs::write(&file_path, b"")?;
 
         let result = PendingAttachment::from_path(file_path);
-        assert!(
-            std::fs::remove_file(std::env::temp_dir().join(format!(
-                "kerm-chat-empty-attach-test-{}.txt",
-                std::process::id()
-            )))
-            .is_ok()
-        );
-
         assert_eq!(result.err(), Some(AttachmentError::Empty));
+        Ok(())
     }
 }

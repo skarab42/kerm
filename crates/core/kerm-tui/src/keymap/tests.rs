@@ -488,11 +488,8 @@ fn keymap_name_validation_and_target_resolution_work() {
 
 #[test]
 fn keymap_registry_loads_builtins_and_valid_custom_files() -> Result<(), std::io::Error> {
-    let dir = std::env::temp_dir().join(format!("kerm-keymap-reg-test-{}", std::process::id()));
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir)?;
-    }
-    std::fs::create_dir_all(&dir)?;
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path();
 
     std::fs::write(
         dir.join("ergo.toml"),
@@ -502,7 +499,7 @@ fn keymap_registry_loads_builtins_and_valid_custom_files() -> Result<(), std::io
     std::fs::write(dir.join("update.toml"), "base = \"default\"\n")?; // reserved -> skipped
     std::fs::write(dir.join("broken.toml"), "[common.global\nquit = 1\n")?; // malformed -> skipped
 
-    let registry = KeymapRegistry::load_from_dir(&dir);
+    let registry = KeymapRegistry::load_from_dir(dir);
     assert_eq!(registry.custom_count(), 1);
     assert_eq!(registry.names(), vec!["default", "vim", "vscode", "ergo"]);
 
@@ -528,7 +525,6 @@ fn keymap_registry_loads_builtins_and_valid_custom_files() -> Result<(), std::io
         Ok("ergo".to_owned())
     );
 
-    std::fs::remove_dir_all(&dir)?;
     Ok(())
 }
 
@@ -620,17 +616,14 @@ fn demo_app_sections(_base: KeymapPreset) -> Vec<KeymapScaffoldSection> {
 #[test]
 fn update_keymap_file_is_non_destructive_and_idempotent() -> Result<(), Box<dyn std::error::Error>>
 {
-    let dir = std::env::temp_dir().join(format!("kerm-keymap-upd-test-{}", std::process::id()));
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir)?;
-    }
-    std::fs::create_dir_all(&dir)?;
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path();
 
     let initial = "# My personal header\nbase = \"vim\"\n\n[common.global]\n# Keep note\nquit = \"Ctrl+Q\"\n\n";
     let path = dir.join("ergo.toml");
     std::fs::write(&path, initial)?;
 
-    match update_keymap_file(&dir, "ergo", demo_app_sections) {
+    match update_keymap_file(dir, "ergo", demo_app_sections) {
         KeymapFileOutcome::Updated {
             name,
             added_actions,
@@ -655,38 +648,33 @@ fn update_keymap_file_is_non_destructive_and_idempotent() -> Result<(), Box<dyn 
     assert!(toml::from_str::<toml::Table>(&updated).is_ok());
 
     assert_eq!(
-        update_keymap_file(&dir, "ergo", demo_app_sections),
+        update_keymap_file(dir, "ergo", demo_app_sections),
         KeymapFileOutcome::AlreadyUpToDate("ergo".to_owned())
     );
-    assert!(create_keymap_file(&dir, "ergo", KeymapPreset::Vim, None, &[]).is_err());
+    assert!(create_keymap_file(dir, "ergo", KeymapPreset::Vim, None, &[]).is_err());
 
-    std::fs::remove_dir_all(&dir)?;
     Ok(())
 }
 
 #[test]
 fn update_keymap_file_rejects_malformed_and_missing_files() -> Result<(), Box<dyn std::error::Error>>
 {
-    let dir = std::env::temp_dir().join(format!("kerm-keymap-bad-test-{}", std::process::id()));
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir)?;
-    }
-    std::fs::create_dir_all(&dir)?;
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path();
 
     let broken_path = dir.join("broken.toml");
     let broken_src = "[common.global\nquit = \"Ctrl+Q\"\n";
     std::fs::write(&broken_path, broken_src)?;
     assert!(matches!(
-        update_keymap_file(&dir, "broken", demo_app_sections),
+        update_keymap_file(dir, "broken", demo_app_sections),
         KeymapFileOutcome::InvalidToml { name, .. } if name == "broken"
     ));
     assert_eq!(std::fs::read_to_string(&broken_path)?, broken_src);
     assert_eq!(
-        update_keymap_file(&dir, "missing", demo_app_sections),
+        update_keymap_file(dir, "missing", demo_app_sections),
         KeymapFileOutcome::NotFound("missing".to_owned())
     );
 
-    std::fs::remove_dir_all(&dir)?;
     Ok(())
 }
 

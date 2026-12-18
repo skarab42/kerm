@@ -154,23 +154,32 @@ fn wrap_tmux_passthrough_doubles_esc_only_when_in_tmux() {
 
 #[test]
 fn window_title_reset_only_emits_once_after_modification() {
-    use std::sync::atomic::Ordering;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
-    super::WINDOW_TITLE_MODIFIED.store(false, Ordering::Relaxed);
+    let modified = AtomicBool::new(false);
     let mut emitted = Vec::new();
-    assert!(!super::reset_window_title_if_modified_with(|seq| {
-        emitted.push(seq.to_owned());
-    }));
+    assert!(!super::reset_window_title_if_modified_with(
+        &modified,
+        |seq| {
+            emitted.push(seq.to_owned());
+        }
+    ));
     assert_eq!(emitted, Vec::<String>::new());
 
-    super::WINDOW_TITLE_MODIFIED.store(true, Ordering::Relaxed);
-    assert!(super::reset_window_title_if_modified_with(|seq| {
-        emitted.push(seq.to_owned());
-    }));
+    modified.store(true, Ordering::Relaxed);
+    assert!(super::reset_window_title_if_modified_with(
+        &modified,
+        |seq| {
+            emitted.push(seq.to_owned());
+        }
+    ));
     assert_eq!(emitted, vec!["\x1b]0;\x07".to_owned()]);
 
-    assert!(!super::reset_window_title_if_modified_with(|seq| {
-        emitted.push(seq.to_owned());
-    }));
+    assert!(!super::reset_window_title_if_modified_with(
+        &modified,
+        |seq| {
+            emitted.push(seq.to_owned());
+        }
+    ));
     assert_eq!(emitted.len(), 1);
 }

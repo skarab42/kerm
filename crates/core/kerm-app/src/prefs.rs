@@ -257,12 +257,8 @@ mod tests {
     #[test]
     fn update_in_config_preserves_other_ui_fields_and_sections_and_refuses_malformed_toml()
     -> Result<(), Box<dyn std::error::Error>> {
-        let dir =
-            std::env::temp_dir().join(format!("kerm-app-ui-update-test-{}", std::process::id()));
-        if dir.exists() {
-            std::fs::remove_dir_all(&dir)?;
-        }
-        let paths = KermPaths::from_dir(dir.clone(), false);
+        let tmp = tempfile::tempdir()?;
+        let paths = KermPaths::from_dir(tmp.path().to_path_buf(), false);
 
         let mut initial = toml::Table::new();
         let mut chat = toml::Table::new();
@@ -302,7 +298,6 @@ mod tests {
         );
         assert_eq!(std::fs::read_to_string(paths.config_path())?, broken);
 
-        std::fs::remove_dir_all(dir)?;
         Ok(())
     }
 }

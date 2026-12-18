@@ -152,13 +152,13 @@ impl AppState {
     )]
     #[must_use]
     pub(crate) fn new(preset: ThemePreset, nick: String, recent_rooms: Vec<String>) -> Self {
-        let theme = Theme::resolve(preset, Theme::env_no_color());
+        let theme = Theme::from_preset(preset);
         Self {
             screen: Screen::Lobby,
             overlay: Overlay::None,
             theme_registry: ThemeRegistry::builtin(),
             theme_name: preset.as_str().to_owned(),
-            graphics_protocol: GraphicsProtocol::detect(theme.monochrome),
+            graphics_protocol: GraphicsProtocol::Halfblocks,
             composer: Self::new_composer(&theme, false),
             theme,
             keymap_registry: kerm_tui::KeymapRegistry::built_in(),

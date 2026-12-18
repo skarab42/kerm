@@ -305,19 +305,13 @@ mod tests {
     #[test]
     fn scrollable_picker_handles_many_custom_themes_at_80x24_in_en_and_fr()
     -> Result<(), Box<dyn std::error::Error>> {
-        let dir = std::env::temp_dir().join(format!(
-            "kerm-tui-picker-scroll-test-{}",
-            std::process::id()
-        ));
-        if dir.exists() {
-            fs::remove_dir_all(&dir)?;
-        }
-        fs::create_dir_all(&dir)?;
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path();
         for idx in 1..=16 {
             let name = format!("custom-{idx:02}-super-long-name");
             fs::write(dir.join(format!("{name}.toml")), "accent = \"#ff9900\"\n")?;
         }
-        let registry = ThemeRegistry::load_from_dir(&dir);
+        let registry = ThemeRegistry::load_from_dir(dir);
         assert_eq!(registry.entries().len(), 20);
 
         let common = CommonKeymap::from_preset(KeymapPreset::Default);
@@ -360,7 +354,6 @@ mod tests {
         assert_eq!(picker.move_by(1, &registry).as_deref(), Some("charm"));
         assert_eq!(picker.selected, 0);
 
-        fs::remove_dir_all(&dir)?;
         Ok(())
     }
 }

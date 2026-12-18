@@ -2180,15 +2180,15 @@ fn custom_theme_commands_reload_and_edit_work() -> Result<(), Box<dyn std::error
             Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
         )
     };
-    let dir = std::env::temp_dir().join(format!("kerm-meet-theme-cmd-test-{}", std::process::id()));
-    std::fs::create_dir_all(&dir)?;
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path();
     std::fs::write(dir.join("nord.toml"), "accent = \"#88c0d0\"\n")?;
 
     let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
     state.screen = Screen::Room;
     state.room_focus = RoomFocus::Chat;
 
-    let reg = kerm_tui::ThemeRegistry::load_from_dir(&dir);
+    let reg = kerm_tui::ThemeRegistry::load_from_dir(dir);
     assert_eq!(
         submit(&mut state, "/theme reload"),
         vec![Effect::ReloadThemes]
@@ -2211,28 +2211,25 @@ fn custom_theme_commands_reload_and_edit_work() -> Result<(), Box<dyn std::error
         vec![edit("gruvbox")]
     );
 
-    std::fs::remove_dir_all(&dir)?;
     Ok(())
 }
 
 #[test]
 fn theme_new_created_outcome_registers_activates_and_persists()
 -> Result<(), Box<dyn std::error::Error>> {
-    let dir = std::env::temp_dir().join(format!("kerm-meet-theme-new-test-{}", std::process::id()));
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir)?;
-    }
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path();
     let mut state = AppState::new(ThemePreset::Tokyo, "Alice".to_owned(), Vec::new());
     state.screen = Screen::Room;
 
     let gruvbox_path = kerm_tui::create_theme_file(
-        &dir,
+        dir,
         "gruvbox",
         state
             .theme_registry
             .active_source_palette(&state.theme_name),
     )?;
-    let reloaded = kerm_tui::PaletteRegistry::load_from_dir(&dir);
+    let reloaded = kerm_tui::PaletteRegistry::load_from_dir(dir);
     let fx = reduce(
         &mut state,
         Action::ThemeFileResult(kerm_tui::ThemeFileOutcome::Created {
@@ -2250,7 +2247,6 @@ fn theme_new_created_outcome_registers_activates_and_persists()
     assert_eq!(fx, vec![Effect::SaveTheme("gruvbox".to_owned())]);
     assert_eq!(state.banner_kind, kerm_tui::BannerKind::Info);
 
-    std::fs::remove_dir_all(&dir)?;
     Ok(())
 }
 
@@ -2259,18 +2255,14 @@ fn custom_theme_scrolled_picker_click_applies_entry() -> Result<(), Box<dyn std:
     use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
     use ratatui::layout::Rect;
 
-    let dir =
-        std::env::temp_dir().join(format!("kerm-meet-theme-click-test-{}", std::process::id()));
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir)?;
-    }
-    std::fs::create_dir_all(&dir)?;
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path();
     std::fs::write(dir.join("nord.toml"), "accent = \"#88c0d0\"\n")?;
     std::fs::write(dir.join("solar.toml"), "accent = \"#b58900\"\n")?;
 
     let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
     state.screen = Screen::Room;
-    state.reload_themes(kerm_tui::ThemeRegistry::load_from_dir(&dir));
+    state.reload_themes(kerm_tui::ThemeRegistry::load_from_dir(dir));
     state.open_theme_picker();
     state.layout.set(crate::state::LayoutRegions {
         overlay_modal: Rect::new(10, 4, 56, 10),
@@ -2291,7 +2283,6 @@ fn custom_theme_scrolled_picker_click_applies_entry() -> Result<(), Box<dyn std:
     assert_eq!(state.theme_name, "solar");
     assert_eq!(effects, vec![Effect::SaveTheme("solar".to_owned())]);
 
-    std::fs::remove_dir_all(&dir)?;
     Ok(())
 }
 
