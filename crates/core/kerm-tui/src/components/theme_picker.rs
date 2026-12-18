@@ -1,6 +1,5 @@
 //! Shared `/theme` live-preview modal picker state, key reducer, and renderer (`● ● ● ●`).
 
-use crossterm::event::KeyEvent;
 use ratatui::{
     Frame,
     layout::Rect,
@@ -9,80 +8,44 @@ use ratatui::{
 };
 
 use super::{
-    list::{ListPickerAction, handle_list_picker_key, list_window, wrap_index},
+    list::{
+        NamedPickerRegistry, NamedPickerState, map_visible_named_rows, scrollable_picker_window,
+    },
     modal::{PickerFooterLabels, PickerShellLayout, PickerShellSpec, render_picker_modal_shell},
 };
-use crate::{
-    CommonGlobalAction, CommonKeymap, CommonNavAction, DispatchOutcome, Keymap, Theme, ThemeEntry,
-    ThemeRegistry, truncate_to_width,
-};
+use crate::{CommonKeymap, Theme, ThemeEntry, ThemeRegistry, truncate_to_width};
 
 /// Maximum display width for a theme name column inside the picker modal.
 const THEME_NAME_COL_WIDTH: usize = 14;
 
 /// Live-preview `/theme` modal state shared across all `kerm` TUI applications.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ThemePickerState {
-    /// Theme active before opening the picker (restored on cancel).
-    pub original: String,
-    /// Highlighted row index into [`ThemeRegistry::entries`].
-    pub selected: usize,
-}
+pub type ThemePickerState = NamedPickerState<ThemeRegistry>;
 
-impl ThemePickerState {
-    /// Creates a picker initialized at `current` inside `registry`.
-    #[must_use]
-    pub fn open(current: &str, registry: &ThemeRegistry) -> Self {
-        let selected = registry
-            .entries()
-            .iter()
-            .position(|entry| entry.name.eq_ignore_ascii_case(current.trim()))
-            .unwrap_or(0);
-        Self {
-            original: current.to_owned(),
-            selected,
-        }
+impl NamedPickerRegistry for ThemeRegistry {
+    type Outcome = ThemePickerOutcome;
+
+    fn entry_count(&self) -> usize {
+        self.entries().len()
     }
 
-    /// Moves selection by `delta` (wrapping around) and returns the newly highlighted theme name.
-    pub fn move_by(&mut self, delta: isize, registry: &ThemeRegistry) -> Option<String> {
-        let entries = registry.entries();
-        let idx = wrap_index(self.selected, delta, entries.len())?;
-        let entry = entries.get(idx)?;
-        self.selected = idx;
-        Some(entry.name.clone())
+    fn entry_name_at(&self, idx: usize) -> Option<&str> {
+        self.entries().get(idx).map(|e| e.name.as_str())
     }
 
-    /// Returns the currently highlighted theme name (falling back to `original`).
-    #[must_use]
-    pub fn current_selection(&self, registry: &ThemeRegistry) -> String {
-        registry
-            .entries()
-            .get(self.selected)
-            .map_or_else(|| self.original.clone(), |entry| entry.name.clone())
+    fn outcome_moved(name: String) -> Self::Outcome {
+        ThemePickerOutcome::Preview(name)
     }
 
-    /// Processes a keyboard event using `[common.nav]` and a pre-dispatched `[common.global]`
-    /// outcome.
-    pub fn handle_key(
-        &mut self,
-        nav: &mut Keymap<CommonNavAction>,
-        global: &DispatchOutcome<CommonGlobalAction>,
-        key: KeyEvent,
-        registry: &ThemeRegistry,
-    ) -> ThemePickerOutcome {
-        match handle_list_picker_key(nav, global, key) {
-            ListPickerAction::Cancel => ThemePickerOutcome::Cancel(self.original.clone()),
-            ListPickerAction::Confirm => {
-                ThemePickerOutcome::Apply(self.current_selection(registry))
-            }
-            ListPickerAction::Move(delta) => self
-                .move_by(delta, registry)
-                .map_or(ThemePickerOutcome::Unhandled, ThemePickerOutcome::Preview),
-            ListPickerAction::QueryChanged | ListPickerAction::Unhandled => {
-                ThemePickerOutcome::Unhandled
-            }
-        }
+    fn outcome_apply(name: String) -> Self::Outcome {
+        ThemePickerOutcome::Apply(name)
+    }
+
+    fn outcome_cancel(original: String) -> Self::Outcome {
+        ThemePickerOutcome::Cancel(original)
+    }
+
+    fn outcome_unhandled() -> Self::Outcome {
+        ThemePickerOutcome::Unhandled
     }
 }
 
@@ -168,25 +131,17 @@ pub fn render_theme_picker_modal(
     (theme, common): (&Theme, &CommonKeymap),
 ) -> ThemePickerLayout {
     let entries = registry.entries();
-    let max_visible = usize::from(area.height.saturating_sub(10).clamp(4, 12));
-    let visible = entries.len().min(max_visible).max(1);
-    let (start, end) = list_window(picker.selected, entries.len(), visible);
-    let modal_height = u16::try_from(visible.saturating_add(5)).unwrap_or(9);
+    let (start, end, modal_height) =
+        scrollable_picker_window(picker.selected, entries.len(), area.height, 5);
 
-    let lines: Vec<Line<'static>> = entries[start..end]
-        .iter()
-        .enumerate()
-        .map(|(rel_idx, entry)| {
-            let abs_idx = start + rel_idx;
-            theme_picker_row_line(
-                entry,
-                abs_idx == picker.selected,
-                entry.name.eq_ignore_ascii_case(&picker.original),
-                labels,
-                theme,
-            )
-        })
-        .collect();
+    let lines: Vec<Line<'static>> = map_visible_named_rows(
+        entries,
+        (start, end),
+        (picker.selected, &picker.original),
+        |entry, selected, is_original| {
+            theme_picker_row_line(entry, selected, is_original, labels, theme)
+        },
+    );
 
     let PickerShellLayout {
         modal,

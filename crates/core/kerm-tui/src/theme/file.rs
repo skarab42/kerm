@@ -1,18 +1,22 @@
 //! Custom theme name validation, `/theme` argument parsing, and `.toml` file management.
 
 use std::{
-    fs, io,
-    path::{Component, Path, PathBuf},
+    io,
+    path::{Path, PathBuf},
 };
 
 use super::{Theme, ThemePreset, ThemeRegistry, parser::format_color_toml};
-use crate::{BannerKind, open_file_in_os};
+use crate::{
+    BannerKind,
+    custom_file::{
+        RawCustomCommandArg, normalize_custom_name, parse_custom_command_arg,
+        resolve_existing_toml_file, validated_custom_name, write_new_toml_file,
+    },
+    open_file_in_os,
+};
 
 /// Reserved subcommand names that custom `.toml` themes cannot shadow.
 const RESERVED_THEME_SUBCOMMANDS: &[&str] = &["new", "edit", "reload"];
-
-/// Path separators and Windows-illegal filename characters (including `:` for drive prefixes / NTFS ADS).
-const FORBIDDEN_THEME_CHARS: [char; 9] = ['/', '\\', ':', '*', '?', '"', '<', '>', '|'];
 
 /// Parsed intent of a `/theme [arg]` slash-command argument.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,51 +116,15 @@ pub fn resolve_theme_edit_target<'a>(
 /// Parses the trimmed argument tail of a `/theme` slash command.
 #[must_use]
 pub fn parse_theme_command_arg(raw: &str) -> ThemeCommandArg<'_> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return ThemeCommandArg::Picker;
+    match parse_custom_command_arg(raw, false) {
+        RawCustomCommandArg::Picker => ThemeCommandArg::Picker,
+        RawCustomCommandArg::Reload => ThemeCommandArg::Reload,
+        RawCustomCommandArg::New(arg) => ThemeCommandArg::New(arg),
+        RawCustomCommandArg::Edit(arg) => ThemeCommandArg::Edit(arg),
+        RawCustomCommandArg::Update(_) | RawCustomCommandArg::Select(_) => {
+            ThemeCommandArg::Select(raw.trim())
+        }
     }
-    if trimmed.eq_ignore_ascii_case("reload") {
-        return ThemeCommandArg::Reload;
-    }
-    match match_subcommand(trimmed, "new") {
-        SubcommandMatch::Bare => return ThemeCommandArg::New(None),
-        SubcommandMatch::Arg(arg) => return ThemeCommandArg::New(Some(arg)),
-        SubcommandMatch::NoMatch => {}
-    }
-    match match_subcommand(trimmed, "edit") {
-        SubcommandMatch::Bare => return ThemeCommandArg::Edit(None),
-        SubcommandMatch::Arg(arg) => return ThemeCommandArg::Edit(Some(arg)),
-        SubcommandMatch::NoMatch => {}
-    }
-    ThemeCommandArg::Select(trimmed)
-}
-
-enum SubcommandMatch<'a> {
-    NoMatch,
-    Bare,
-    Arg(&'a str),
-}
-
-fn match_subcommand<'a>(trimmed: &'a str, kw: &str) -> SubcommandMatch<'a> {
-    if trimmed.eq_ignore_ascii_case(kw) {
-        return SubcommandMatch::Bare;
-    }
-    let Some(prefix) = trimmed.get(..kw.len()) else {
-        return SubcommandMatch::NoMatch;
-    };
-    let Some(rest) = trimmed.get(kw.len()..) else {
-        return SubcommandMatch::NoMatch;
-    };
-    if prefix.eq_ignore_ascii_case(kw) && rest.starts_with(char::is_whitespace) {
-        let arg = rest.trim();
-        return if arg.is_empty() {
-            SubcommandMatch::Bare
-        } else {
-            SubcommandMatch::Arg(arg)
-        };
-    }
-    SubcommandMatch::NoMatch
 }
 
 /// Validates and normalizes a custom theme file stem to lowercase.
@@ -166,36 +134,13 @@ fn match_subcommand<'a>(trimmed: &'a str, kw: &str) -> SubcommandMatch<'a> {
 /// names.
 #[must_use]
 pub fn normalize_custom_theme_name(raw: &str) -> Option<String> {
-    let lower = raw.trim().to_ascii_lowercase();
-    if lower.is_empty()
-        || lower.starts_with('.')
-        || lower.contains("..")
-        || lower.contains(FORBIDDEN_THEME_CHARS)
-        || lower
-            .chars()
-            .any(|ch| ch.is_whitespace() || ch.is_control())
-        || ThemePreset::parse_name(&lower).is_some()
-        || RESERVED_THEME_SUBCOMMANDS.contains(&lower.as_str())
-        || !is_single_normal_filename(&lower)
-    {
-        return None;
-    }
-    Some(lower)
-}
-
-fn is_single_normal_filename(stem: &str) -> bool {
-    let filename = format!("{stem}.toml");
-    let mut components = Path::new(&filename).components();
-    matches!(components.next(), Some(Component::Normal(_))) && components.next().is_none()
+    normalize_custom_name(raw, RESERVED_THEME_SUBCOMMANDS, |lower| {
+        ThemePreset::parse_name(lower).is_some()
+    })
 }
 
 fn validated_theme_name(raw_name: &str) -> io::Result<String> {
-    normalize_custom_theme_name(raw_name).ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!("invalid or reserved custom theme name: {raw_name:?}"),
-        )
-    })
+    validated_custom_name(raw_name, "theme", normalize_custom_theme_name)
 }
 
 /// Creates a brand-new self-contained `<dir>/<name>.toml` file cloned from `source`.
@@ -210,15 +155,8 @@ fn validated_theme_name(raw_name: &str) -> io::Result<String> {
 /// - any underlying I/O error if creating directories or writing the file fails.
 pub fn create_theme_file(dir: &Path, raw_name: &str, source: Theme) -> io::Result<PathBuf> {
     let name = validated_theme_name(raw_name)?;
-    fs::create_dir_all(dir)?;
-    let path = dir.join(format!("{name}.toml"));
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&path)?;
     let content = starter_theme_template(&name, source);
-    io::Write::write_all(&mut file, content.as_bytes())?;
-    Ok(path)
+    write_new_toml_file(dir, &name, &content)
 }
 
 /// Resolves an existing `<dir>/<name>.toml` custom theme file without creating it.
@@ -230,14 +168,7 @@ pub fn create_theme_file(dir: &Path, raw_name: &str, source: Theme) -> io::Resul
 /// - [`io::ErrorKind::NotFound`] if `<dir>/<name>.toml` does not exist as a file.
 pub fn resolve_existing_theme_file(dir: &Path, raw_name: &str) -> io::Result<PathBuf> {
     let name = validated_theme_name(raw_name)?;
-    let path = dir.join(format!("{name}.toml"));
-    if !path.is_file() {
-        return Err(io::Error::new(
-            io::ErrorKind::NotFound,
-            format!("custom theme '{name}' not found"),
-        ));
-    }
-    Ok(path)
+    resolve_existing_toml_file(dir, &name, "theme")
 }
 
 /// Creates a new custom theme file cloned from `source`, reloads the registry, and opens it in the OS editor.

@@ -2,7 +2,7 @@
 
 use crossterm::event::{MouseButton, MouseEventKind};
 use kerm_chat_api::models::user::PresenceState;
-use kerm_tui::{KeymapPreset, hit_list_row};
+use kerm_tui::hit_list_row;
 use ratatui::layout::{Position, Rect};
 
 use crate::{
@@ -85,7 +85,7 @@ fn overlay_list_len(state: &AppState) -> Option<usize> {
     match &state.overlay {
         Overlay::QuickSwitcher(sw) => Some(state.filtered_switcher_items(&sw.query).len()),
         Overlay::ThemePicker(_) => Some(state.theme_registry.entries().len()),
-        Overlay::KeymapPicker(_) => Some(KeymapPreset::ALL.len()),
+        Overlay::KeymapPicker(_) => Some(state.keymap_registry.entries().len()),
         Overlay::StatusPicker(_) => Some(PresenceState::STANDARD.len()),
         Overlay::WorkspacePicker(_) => Some(state.servers.len()),
         Overlay::PostItemsPicker(picker) => Some(picker.items.len()),

@@ -1,12 +1,10 @@
 //! Room composer keyboard handling: slash completion, history recall, editing, and commands.
 
-use std::path::PathBuf;
-
 use crossterm::event::KeyEvent;
 use kerm_meet_rt::MeetCommand;
 use kerm_tui::{
     CommonComposerAction, CompletionVisibility, ComposerContext, ComposerStyle, DispatchOutcome,
-    KeymapPreset, SlashInput, parse_slash_input,
+    SlashInput, parse_slash_input,
 };
 use rust_i18n::t;
 
@@ -227,52 +225,94 @@ fn handle_theme_edit(state: &mut AppState, explicit: Option<&str>) -> Vec<Effect
 }
 
 fn handle_keymap_command(state: &mut AppState, arg: &str) -> Vec<Effect> {
-    let trimmed = arg.trim();
-    if trimmed.is_empty() {
-        state.open_keymap_picker();
+    match kerm_tui::parse_keymap_command_arg(arg) {
+        kerm_tui::KeymapCommandArg::Picker => {
+            state.open_keymap_picker();
+            Vec::new()
+        }
+        kerm_tui::KeymapCommandArg::Reload => vec![Effect::ReloadKeymaps],
+        kerm_tui::KeymapCommandArg::New(raw_name) => handle_keymap_new(state, raw_name),
+        kerm_tui::KeymapCommandArg::Edit(explicit) => handle_keymap_target(state, explicit, false),
+        kerm_tui::KeymapCommandArg::Update(explicit) => handle_keymap_target(state, explicit, true),
+        kerm_tui::KeymapCommandArg::Select(name) => {
+            if let Some(entry) = state.keymap_registry.find(name) {
+                let canonical = entry.name.clone();
+                apply_keymap_name(state, &canonical)
+            } else {
+                let avail = state.keymap_registry.available_names();
+                state.set_error_banner(
+                    t!("keymap.unknown", keymap = name, available = avail.as_str()).into_owned(),
+                );
+                Vec::new()
+            }
+        }
+    }
+}
+
+fn handle_keymap_new(state: &mut AppState, raw_name: Option<&str>) -> Vec<Effect> {
+    let Some(raw_name) = raw_name else {
+        state.set_error_banner(t!("keymap.new_usage").into_owned());
         return Vec::new();
-    }
-    if trimmed.eq_ignore_ascii_case("edit") {
-        return vec![Effect::EditKeymap];
-    }
-    if trimmed.eq_ignore_ascii_case("reload") {
-        return vec![Effect::ReloadKeymap];
-    }
-    if let Some(preset) = KeymapPreset::parse_name(trimmed) {
-        return apply_keymap_preset(state, preset);
-    }
-    let avail = KeymapPreset::available_names();
-    state.set_error_banner(
-        t!(
-            "keymap.unknown",
-            keymap = trimmed,
-            available = avail.as_str()
-        )
-        .into_owned(),
-    );
-    Vec::new()
+    };
+    let Some(name) = kerm_tui::normalize_custom_keymap_name(raw_name) else {
+        state.set_error_banner(t!("keymap.edit_invalid", name = raw_name).into_owned());
+        return Vec::new();
+    };
+    let active_entry = state.keymap_registry.find(&state.keymap_name);
+    let base = active_entry.map_or(state.keymap.preset, |entry| entry.base);
+    let source_overrides = active_entry
+        .filter(|entry| entry.is_custom)
+        .map(|entry| entry.file.clone());
+    vec![Effect::CreateKeymap {
+        name,
+        base,
+        source_overrides,
+    }]
 }
 
-pub(super) fn apply_keymap_preset(state: &mut AppState, preset: KeymapPreset) -> Vec<Effect> {
-    state.apply_keymap(preset);
-    state.set_info_banner(t!("keymap.switched", keymap = preset.as_str()).into_owned());
-    vec![Effect::SaveKeymap(preset)]
-}
-
-pub(super) fn apply_file_edit_result(
+fn handle_keymap_target(
     state: &mut AppState,
-    result: Result<PathBuf, String>,
-    opened_key: &str,
-    failed_key: &str,
+    explicit: Option<&str>,
+    is_update: bool,
 ) -> Vec<Effect> {
-    match result {
-        Ok(path) => {
-            let short = kerm_tui::shorten_path_display(&path.display().to_string(), 48);
-            state.set_info_banner(t!(opened_key, path = short.as_str()).into_owned());
+    match kerm_tui::resolve_keymap_custom_target(
+        &state.keymap_registry,
+        &state.keymap_name,
+        explicit,
+    ) {
+        Ok(name) => vec![if is_update {
+            Effect::UpdateKeymap { name }
+        } else {
+            Effect::EditKeymap { name }
+        }],
+        Err(kerm_tui::KeymapTargetError::BuiltInActive) => {
+            let key = if is_update {
+                "keymap.update_builtin"
+            } else {
+                "keymap.edit_builtin"
+            };
+            let active = state.keymap_name.as_str();
+            state.set_error_banner(t!(key, name = active).into_owned());
+            Vec::new()
         }
-        Err(detail) => {
-            state.set_error_banner(t!(failed_key, detail = detail.as_str()).into_owned());
+        Err(kerm_tui::KeymapTargetError::BuiltInExplicit(raw)) => {
+            let key = if is_update {
+                "keymap.update_builtin"
+            } else {
+                "keymap.edit_builtin"
+            };
+            state.set_error_banner(t!(key, name = raw).into_owned());
+            Vec::new()
+        }
+        Err(kerm_tui::KeymapTargetError::InvalidName(raw_name)) => {
+            state.set_error_banner(t!("keymap.edit_invalid", name = raw_name).into_owned());
+            Vec::new()
         }
     }
-    Vec::new()
+}
+
+pub(super) fn apply_keymap_name(state: &mut AppState, name: &str) -> Vec<Effect> {
+    state.apply_keymap_name(name);
+    state.set_info_banner(t!("keymap.switched", keymap = state.keymap_name.as_str()).into_owned());
+    vec![Effect::SaveKeymap(state.keymap_name.clone())]
 }

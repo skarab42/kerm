@@ -1,38 +1,80 @@
-//! Configurable keybinding engine, built-in presets, and `keymap.toml` override loader.
+//! Configurable keybinding engine, built-in presets, custom keymap registry, and `.toml` scaffolds.
 
 pub mod file;
 pub mod format;
+pub mod lifecycle;
 pub mod preset;
+pub mod registry;
+pub mod scaffold;
 pub mod table;
+pub mod update;
 
 #[cfg(test)]
 mod tests;
 
 use std::str::FromStr;
 
-pub use file::{KeySpec, KeymapFile, ensure_keymap_file};
-pub use format::{format_key_input, format_key_inputs, format_key_seq};
+pub use file::{
+    KeySpec, KeymapCommandArg, KeymapFile, KeymapTargetError, normalize_custom_keymap_name,
+    parse_keymap_command_arg, resolve_keymap_custom_target,
+};
+pub use format::{
+    format_key_input, format_key_input_toml, format_key_inputs, format_key_seq, format_key_seq_toml,
+};
+pub use lifecycle::{
+    KeymapBanner, KeymapFileOutcome, apply_keymap_file_outcome, create_and_open_keymap_file,
+    create_keymap_file, open_existing_keymap_file,
+};
 pub use preset::{
     KeymapPreset, common_composer_defaults, common_global_defaults, common_modal_defaults,
     common_nav_defaults,
 };
+pub use registry::{KeymapEntry, KeymapRegistry};
+pub use scaffold::{
+    KeymapScaffoldEntry, KeymapScaffoldSection, ScaffoldAction, build_scaffold_section,
+    common_scaffold_sections, render_keymap_scaffold,
+};
 pub use table::{DispatchOutcome, Keymap, parse_key_seq};
+pub use update::update_keymap_file;
 
 macro_rules! impl_action_names {
-    ($ty:ty, [$(($variant:ident, $name:literal)),+ $(,)?]) => {
+    ($ty:ty, [$(($variant:ident, $name:literal, $desc:literal)),+ $(,)?]) => {
         impl $ty {
+            /// All variants of this action enum in canonical scaffold order.
+            pub const ALL: &[Self] = &[$( Self::$variant ),+];
+
             const NAMES: &[(Self, &str)] = &[$( (Self::$variant, $name) ),+];
+
+            const DESCRIPTIONS: &[(Self, &str)] = &[$( (Self::$variant, $desc) ),+];
 
             /// Returns the canonical `snake_case` TOML key name for this action.
             #[must_use]
             pub fn as_str(self) -> &'static str {
-                lookup_action_name(Self::NAMES, self)
+                lookup_action_str(Self::NAMES, self)
             }
 
-            /// Parses a `snake_case` action name from `keymap.toml`.
+            /// Returns a concise English description for custom keymap scaffold comments.
+            #[must_use]
+            pub fn description(self) -> &'static str {
+                lookup_action_str(Self::DESCRIPTIONS, self)
+            }
+
+            /// Parses a `snake_case` action name from a custom keymap `.toml` file.
             #[must_use]
             pub fn parse_name(raw: &str) -> Option<Self> {
                 parse_action_name(Self::NAMES, raw)
+            }
+        }
+
+        impl ScaffoldAction for $ty {
+            const ALL: &'static [Self] = Self::ALL;
+
+            fn as_str(self) -> &'static str {
+                Self::as_str(self)
+            }
+
+            fn description(self) -> &'static str {
+                Self::description(self)
             }
         }
 
@@ -64,11 +106,11 @@ pub enum CommonGlobalAction {
 impl_action_names!(
     CommonGlobalAction,
     [
-        (Quit, "quit"),
-        (FocusNext, "focus_next"),
-        (FocusPrev, "focus_prev"),
-        (Dismiss, "dismiss"),
-        (Redraw, "redraw"),
+        (Quit, "quit", "Quit application"),
+        (FocusNext, "focus_next", "Focus next pane"),
+        (FocusPrev, "focus_prev", "Focus previous pane"),
+        (Dismiss, "dismiss", "Dismiss modal or overlay"),
+        (Redraw, "redraw", "Force terminal redraw"),
     ]
 );
 
@@ -104,18 +146,18 @@ pub enum CommonNavAction {
 impl_action_names!(
     CommonNavAction,
     [
-        (MoveUp, "move_up"),
-        (MoveDown, "move_down"),
-        (MoveLeft, "move_left"),
-        (MoveRight, "move_right"),
-        (PageUp, "page_up"),
-        (PageDown, "page_down"),
-        (HalfPageUp, "half_page_up"),
-        (HalfPageDown, "half_page_down"),
-        (JumpTop, "jump_top"),
-        (JumpBottom, "jump_bottom"),
-        (Confirm, "confirm"),
-        (Cancel, "cancel"),
+        (MoveUp, "move_up", "Move selection or scroll up"),
+        (MoveDown, "move_down", "Move selection or scroll down"),
+        (MoveLeft, "move_left", "Move selection or focus left"),
+        (MoveRight, "move_right", "Move selection or focus right"),
+        (PageUp, "page_up", "Scroll up one page"),
+        (PageDown, "page_down", "Scroll down one page"),
+        (HalfPageUp, "half_page_up", "Scroll up half a page"),
+        (HalfPageDown, "half_page_down", "Scroll down half a page"),
+        (JumpTop, "jump_top", "Jump to top"),
+        (JumpBottom, "jump_bottom", "Jump to bottom"),
+        (Confirm, "confirm", "Confirm highlighted selection"),
+        (Cancel, "cancel", "Cancel or close picker"),
     ]
 );
 
@@ -137,11 +179,11 @@ pub enum CommonComposerAction {
 impl_action_names!(
     CommonComposerAction,
     [
-        (Send, "send"),
-        (Newline, "newline"),
-        (ClearInput, "clear_input"),
-        (HistoryPrev, "history_prev"),
-        (HistoryNext, "history_next"),
+        (Send, "send", "Submit composer input"),
+        (Newline, "newline", "Insert literal newline"),
+        (ClearInput, "clear_input", "Clear composer input"),
+        (HistoryPrev, "history_prev", "Previous input history entry"),
+        (HistoryNext, "history_next", "Next input history entry"),
     ]
 );
 
@@ -161,17 +203,21 @@ pub enum CommonModalAction {
 impl_action_names!(
     CommonModalAction,
     [
-        (Toggle, "toggle"),
-        (TestNotification, "test_notification"),
-        (ConfirmYes, "confirm_yes"),
-        (ConfirmNo, "confirm_no"),
+        (Toggle, "toggle", "Toggle checkbox or radio option"),
+        (
+            TestNotification,
+            "test_notification",
+            "Send test notification"
+        ),
+        (ConfirmYes, "confirm_yes", "Confirm yes/no dialog"),
+        (ConfirmNo, "confirm_no", "Decline yes/no dialog"),
     ]
 );
 
-fn lookup_action_name<A: Copy + Eq>(table: &[(A, &'static str)], target: A) -> &'static str {
+fn lookup_action_str<A: Copy + Eq>(table: &[(A, &'static str)], target: A) -> &'static str {
     table
         .iter()
-        .find_map(|&(action, name)| (action == target).then_some(name))
+        .find_map(|&(action, value)| (action == target).then_some(value))
         .unwrap_or("")
 }
 

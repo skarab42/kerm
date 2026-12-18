@@ -14,6 +14,7 @@ mod focus_tests;
 mod inline_complete_tests;
 mod input;
 mod jump;
+mod keymap_cmd;
 mod media;
 mod meet;
 mod messages_input;

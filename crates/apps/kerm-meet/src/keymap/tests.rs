@@ -196,7 +196,7 @@ fn slash_keymap_picker_and_mouse_click_switch_preset() {
     let effects = reduce(&mut state, Action::Key(key(KeyCode::Enter)));
     assert_eq!(state.overlay, Overlay::None);
     assert_eq!(state.keymap.preset, KeymapPreset::Vim);
-    assert_eq!(effects, vec![Effect::SaveKeymap(KeymapPreset::Vim)]);
+    assert_eq!(effects, vec![Effect::SaveKeymap("vim".to_owned())]);
     assert_eq!(state.banner_kind, BannerKind::Info);
 
     state.open_keymap_picker();
@@ -211,21 +211,43 @@ fn slash_keymap_picker_and_mouse_click_switch_preset() {
     let effects = reduce(&mut state, Action::Mouse(click));
     assert_eq!(state.overlay, Overlay::None);
     assert_eq!(state.keymap.preset, KeymapPreset::Vscode);
-    assert_eq!(effects, vec![Effect::SaveKeymap(KeymapPreset::Vscode)]);
+    assert_eq!(state.keymap_name, "vscode");
+    assert_eq!(effects, vec![Effect::SaveKeymap("vscode".to_owned())]);
 }
 
 #[test]
-fn slash_keymap_edit_reload_and_unknown_args_work() {
+fn slash_keymap_new_edit_and_update_work() {
     let _locale = crate::i18n::TestLocaleGuard::set("en");
     let mut state = connected_room_state();
 
+    assert_eq!(run_slash_command(&mut state, "/keymap edit"), Vec::new());
+    assert_eq!(state.banner_kind, BannerKind::Error);
     assert_eq!(
-        run_slash_command(&mut state, "/keymap edit"),
-        vec![Effect::EditKeymap]
+        run_slash_command(&mut state, "/keymap update vim"),
+        Vec::new()
+    );
+    assert_eq!(state.banner_kind, BannerKind::Error);
+
+    assert_eq!(
+        run_slash_command(&mut state, "/keymap new ergo"),
+        vec![Effect::CreateKeymap {
+            name: "ergo".to_owned(),
+            base: KeymapPreset::Default,
+            source_overrides: None,
+        }]
+    );
+
+    assert_eq!(
+        run_slash_command(&mut state, "/keymap edit ergo"),
+        vec![Effect::EditKeymap {
+            name: "ergo".to_owned(),
+        }]
     );
     let _ = reduce(
         &mut state,
-        Action::KeymapEditResult(Ok(PathBuf::from("/tmp/kerm/keymap.toml"))),
+        Action::KeymapFileResult(kerm_tui::KeymapFileOutcome::Opened(PathBuf::from(
+            "/tmp/kerm/keymaps/ergo.toml",
+        ))),
     );
     assert_eq!(state.banner_kind, BannerKind::Info);
     assert!(
@@ -234,13 +256,59 @@ fn slash_keymap_edit_reload_and_unknown_args_work() {
             .as_deref()
             .is_some_and(|b| b.contains("/keymap reload"))
     );
+}
+
+#[test]
+fn slash_keymap_update_emits_effect_and_formats_banner() {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let mut state = connected_room_state();
+    assert_eq!(
+        run_slash_command(&mut state, "/keymap update ergo"),
+        vec![Effect::UpdateKeymap {
+            name: "ergo".to_owned(),
+        }]
+    );
+    let _ = reduce(
+        &mut state,
+        Action::KeymapFileResult(kerm_tui::KeymapFileOutcome::Updated {
+            name: "ergo".to_owned(),
+            path: PathBuf::from("/tmp/kerm/keymaps/ergo.toml"),
+            added_actions: vec!["meet.controls.toggle_mic".to_owned()],
+            added_sections: Vec::new(),
+        }),
+    );
+    assert!(
+        state
+            .banner
+            .as_deref()
+            .is_some_and(|b| b.contains("meet.controls.toggle_mic"))
+    );
+}
+
+#[test]
+fn slash_keymap_reload_and_unknown_args_work() -> Result<(), std::io::Error> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let mut state = connected_room_state();
 
     assert_eq!(
         run_slash_command(&mut state, "/keymap reload"),
-        vec![Effect::ReloadKeymap]
+        vec![Effect::ReloadKeymaps]
     );
-    let file = KeymapFile::parse_toml("[meet.controls]\ntoggle_mic = [\"Space\"]\n");
-    let _ = reduce(&mut state, Action::KeymapReloaded(file));
+    let dir = std::env::temp_dir().join(format!("kerm-meet-km-cmd-test-{}", std::process::id()));
+    if dir.exists() {
+        std::fs::remove_dir_all(&dir)?;
+    }
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(
+        dir.join("ergo.toml"),
+        "base = \"default\"\n[meet.controls]\ntoggle_mic = [\"Space\"]\n",
+    )?;
+    let registry = kerm_tui::KeymapRegistry::load_from_dir(&dir);
+    let _ = reduce(&mut state, Action::KeymapsReloaded(registry));
+    assert_eq!(
+        run_slash_command(&mut state, "/keymap ergo"),
+        vec![Effect::SaveKeymap("ergo".to_owned())]
+    );
     assert_eq!(
         state
             .keymap
@@ -249,9 +317,53 @@ fn slash_keymap_edit_reload_and_unknown_args_work() {
             .as_deref(),
         Some("Space")
     );
+    std::fs::remove_dir_all(&dir)?;
 
     assert_eq!(run_slash_command(&mut state, "/keymap emacs"), Vec::new());
     assert_eq!(state.banner_kind, BannerKind::Error);
+    Ok(())
+}
+
+#[test]
+fn meet_keymap_scaffold_is_exhaustive_and_roundtrips_all_presets() {
+    for &preset in KeymapPreset::ALL {
+        let sections = MeetKeymap::scaffold_sections(preset);
+        let scaffold = kerm_tui::render_keymap_scaffold("test-meet", preset, None, &sections);
+        let parsed = KeymapFile::parse_toml(&scaffold);
+        assert_eq!(parsed.base(), preset);
+        assert!(parsed.is_empty());
+
+        let uncommented: String = scaffold
+            .lines()
+            .map(|line| {
+                if let Some(rest) = line.strip_prefix("# ")
+                    && rest.contains(" = ")
+                    && !rest.starts_with("Syntax:")
+                {
+                    rest
+                } else {
+                    line
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let active_file = KeymapFile::parse_toml(&uncommented);
+        let expected = MeetKeymap::from_preset(preset);
+        let actual = MeetKeymap::load(preset, &active_file);
+
+        for &a in MeetGlobalAction::ALL {
+            assert_eq!(actual.global.toml_keys(a), expected.global.toml_keys(a));
+        }
+        for &a in super::MeetLobbyAction::ALL {
+            assert_eq!(actual.lobby.toml_keys(a), expected.lobby.toml_keys(a));
+        }
+        for &a in MeetControlsAction::ALL {
+            assert_eq!(actual.controls.toml_keys(a), expected.controls.toml_keys(a));
+        }
+        for &a in CommonComposerAction::ALL {
+            assert_eq!(actual.composer.toml_keys(a), expected.composer.toml_keys(a));
+        }
+    }
 }
 
 #[test]
@@ -289,7 +401,7 @@ fn reducer_routes_vim_gg_chord_esc_cancel_and_renders_pending_and_dynamic_help()
     assert_eq!(state.keymap.pending_prefix(), None);
     assert_eq!(state.banner.as_deref(), Some("Keep me"));
 
-    state.reload_keymap_file(KeymapFile::parse_toml(
+    state.reload_keymap_file(&KeymapFile::parse_toml(
         "[meet.controls]\ntoggle_mic = [\"Space\"]\ntoggle_video_stage = []\n",
     ));
     let bar_frame = render_to_string(&state, 120, 24);
@@ -316,7 +428,7 @@ fn normalized_redraw_and_lobby_actions_respect_keymap_overrides() {
         vec![Effect::Redraw]
     );
 
-    state.reload_keymap_file(KeymapFile::parse_toml(
+    state.reload_keymap_file(&KeymapFile::parse_toml(
         "[common.global]\nredraw = \"F6\"\n[meet.lobby]\nrandom_room = \"Ctrl+R\"\n",
     ));
     assert_eq!(
@@ -337,7 +449,7 @@ fn normalized_redraw_and_lobby_actions_respect_keymap_overrides() {
 #[test]
 fn common_global_multi_key_chord_dispatches_once_in_theme_and_audio_pickers() {
     let mut state = connected_room_state();
-    state.reload_keymap_file(KeymapFile::parse_toml(
+    state.reload_keymap_file(&KeymapFile::parse_toml(
         "[common.global]\nfocus_next = [\"g n\", \"g g\"]\n",
     ));
 
@@ -391,7 +503,7 @@ fn common_global_multi_key_chord_dispatches_once_in_theme_and_audio_pickers() {
 #[test]
 fn custom_common_global_dismiss_closes_overlays_and_reverts_theme_preview() {
     let mut state = connected_room_state();
-    state.reload_keymap_file(KeymapFile::parse_toml(
+    state.reload_keymap_file(&KeymapFile::parse_toml(
         "[common.global]\ndismiss = \"Ctrl+G\"\n",
     ));
 
@@ -416,7 +528,7 @@ fn custom_common_global_dismiss_closes_overlays_and_reverts_theme_preview() {
 #[test]
 fn lobby_random_room_chord_holds_pending_without_typing_and_triggers_on_second_key() {
     let mut state = AppState::new(ThemePreset::default(), "Alice".to_owned(), Vec::new());
-    state.reload_keymap_file(KeymapFile::parse_toml(
+    state.reload_keymap_file(&KeymapFile::parse_toml(
         "[meet.lobby]\nrandom_room = \"Ctrl+X r\"\n",
     ));
 
@@ -436,7 +548,7 @@ fn lobby_random_room_chord_holds_pending_without_typing_and_triggers_on_second_k
 #[test]
 fn lobby_dismiss_clears_pending_lobby_chord_so_next_key_types_literally() {
     let mut state = AppState::new(ThemePreset::default(), "Alice".to_owned(), Vec::new());
-    state.reload_keymap_file(KeymapFile::parse_toml(
+    state.reload_keymap_file(&KeymapFile::parse_toml(
         "[meet.lobby]\nrandom_room = \"Ctrl+X r\"\n",
     ));
 

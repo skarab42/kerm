@@ -2,7 +2,7 @@
 
 pub use kerm_app::SlashCompletion;
 use kerm_app::{
-    complete_from_list, complete_keymap_arg, complete_theme_names, complete_update_arg,
+    complete_from_list, complete_keymap_names, complete_theme_names, complete_update_arg,
     dispatch_slash_completion,
 };
 use kerm_chat_api::models::user::PresenceState;
@@ -22,6 +22,8 @@ pub struct CompletionContext<'a> {
     pub workspaces: &'a [String],
     /// Registered theme names (built-in and custom).
     pub themes: &'a [&'a str],
+    /// Registered keymap names (built-in and custom).
+    pub keymaps: &'a [&'a str],
 }
 
 /// Computes inline fuzzy autocomplete candidates for a single-line `/...` composer buffer.
@@ -40,7 +42,7 @@ pub fn complete_slash(input: &str, ctx: &CompletionContext<'_>) -> Vec<SlashComp
 fn complete_command_arg(cmd: &str, arg: &str, ctx: &CompletionContext<'_>) -> Vec<SlashCompletion> {
     match cmd {
         "/theme" => complete_theme_names(arg, ctx.themes.iter().copied()),
-        "/keymap" => complete_keymap_arg(arg),
+        "/keymap" => complete_keymap_names(arg, ctx.keymaps.iter().copied()),
         "/update" => complete_update_arg(arg),
         "/mouse" => complete_from_list(["on", "off"].into_iter(), arg, "", |v| {
             format!("/mouse {v}")
@@ -125,12 +127,18 @@ mod tests {
             .copied()
             .map(kerm_app::ThemePreset::as_str)
             .collect();
+        let keymap_names: Vec<&str> = kerm_app::KeymapPreset::ALL
+            .iter()
+            .copied()
+            .map(kerm_app::KeymapPreset::as_str)
+            .collect();
         let ctx = CompletionContext {
             channels: &["general".to_owned(), "engineering".to_owned()],
             dm_users: &[],
             categories: &[],
             workspaces: &[],
             themes: &theme_names,
+            keymaps: &keymap_names,
         };
         let fuzzy = complete_slash("/tm", &ctx);
         assert_eq!(fuzzy.first().map(|c| c.label.as_str()), Some("/theme"));

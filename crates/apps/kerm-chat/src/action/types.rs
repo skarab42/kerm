@@ -1,6 +1,6 @@
 //! TEA action and workspace snapshot type definitions.
 
-use std::{collections::HashMap, path::PathBuf};
+use std::collections::HashMap;
 
 use crossterm::event::{KeyEvent, MouseEvent};
 use kerm_chat_api::{
@@ -131,8 +131,8 @@ pub(crate) enum WorkspaceAction {
         request_id: Option<u64>,
         message: String,
     },
-    KeymapReloaded(kerm_tui::KeymapFile),
-    KeymapEditResult(Result<PathBuf, String>),
+    KeymapsReloaded(kerm_tui::KeymapRegistry),
+    KeymapFileResult(kerm_tui::KeymapFileOutcome),
     ThemesReloaded(kerm_tui::ThemeRegistry),
     ThemeFileResult(kerm_tui::ThemeFileOutcome),
     Update(UpdateEvent),

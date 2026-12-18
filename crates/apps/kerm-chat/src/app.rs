@@ -3,7 +3,7 @@
 use clap::Parser;
 use color_eyre::Result;
 use kerm_chat_core::config::{ConfigStore, UserConfig};
-use kerm_tui::{ThemeRegistry, UiConfigStore, cli::save_if_overridden};
+use kerm_tui::{KeymapRegistry, ThemeRegistry, UiConfigStore, cli::save_if_overridden};
 use tracing::info;
 
 use crate::{
@@ -32,6 +32,8 @@ pub fn run_cli() -> Result<()> {
     let store = ConfigStore::new();
     let theme_registry = ThemeRegistry::load_from_dir(&store.themes_dir());
     theme_registry.validate_cli_theme(&mut args.common.theme);
+    let keymap_registry = KeymapRegistry::load_from_dir(&store.keymaps_dir());
+    keymap_registry.validate_cli_keymap(&mut args.common.keymap);
     let user_config = load_effective_config(&store, &args);
     let locale = i18n::init(user_config.ui.lang.as_deref());
     if args.logout {
@@ -63,7 +65,7 @@ pub fn run_cli() -> Result<()> {
     rt.block_on(runtime::run(
         store,
         user_config,
-        theme_registry,
+        (theme_registry, keymap_registry),
         initial_token,
     ))
 }

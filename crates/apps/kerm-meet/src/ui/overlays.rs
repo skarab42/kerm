@@ -55,7 +55,7 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
             state.layout.set(regions);
         }
         Overlay::KeymapPicker(picker) => {
-            super::help::render_keymap_picker(frame, area, state, *picker);
+            super::help::render_keymap_picker(frame, area, state, picker);
         }
         Overlay::AudioPicker(picker) => render_audio_picker(frame, area, state, picker),
         Overlay::CameraPicker(picker) => render_camera_picker(frame, area, state, picker),

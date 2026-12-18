@@ -3,9 +3,8 @@
 use crossterm::event::KeyEvent;
 use kerm_meet_media::{CameraDeviceStatus, VoiceCommand};
 use kerm_tui::{
-    CommonGlobalAction, DispatchOutcome, HelpModalOutcome, KeymapPickerOutcome, KeymapPreset,
-    ListPickerAction, ThemePickerOutcome, handle_help_modal_key, handle_list_picker_key,
-    wrap_index,
+    CommonGlobalAction, DispatchOutcome, HelpModalOutcome, KeymapPickerOutcome, ListPickerAction,
+    ThemePickerOutcome, handle_help_modal_key, handle_list_picker_key, wrap_index,
 };
 
 use super::{Effect, composer, notify};
@@ -109,8 +108,13 @@ fn handle_keymap_picker_key(
     key: KeyEvent,
     common_outcome: &DispatchOutcome<CommonGlobalAction>,
 ) -> Vec<Effect> {
-    match picker.handle_key(&mut state.keymap.common.nav, common_outcome, key) {
-        KeymapPickerOutcome::Apply(preset) => apply_keymap_picker(state, preset),
+    match picker.handle_key(
+        &mut state.keymap.common.nav,
+        common_outcome,
+        key,
+        &state.keymap_registry,
+    ) {
+        KeymapPickerOutcome::Apply(name) => apply_keymap_picker(state, &name),
         KeymapPickerOutcome::Cancel(_) => Vec::new(),
         KeymapPickerOutcome::Moved(_) | KeymapPickerOutcome::Unhandled => {
             state.overlay = Overlay::KeymapPicker(picker);
@@ -177,10 +181,10 @@ pub(super) fn apply_theme_picker(state: &mut AppState, name: &str) -> Vec<Effect
     vec![Effect::SaveTheme(state.theme_name.clone())]
 }
 
-pub(super) fn apply_keymap_picker(state: &mut AppState, preset: KeymapPreset) -> Vec<Effect> {
+pub(super) fn apply_keymap_picker(state: &mut AppState, name: &str) -> Vec<Effect> {
     state.overlay = Overlay::None;
     state.sync_composer_focus();
-    composer::apply_keymap_preset(state, preset)
+    composer::apply_keymap_name(state, name)
 }
 
 pub(super) fn cancel_theme_picker(state: &mut AppState, original: &str) {

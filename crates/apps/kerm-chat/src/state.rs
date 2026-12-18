@@ -37,7 +37,7 @@ use kerm_chat_core::{
 use kerm_chat_rt::ConnectionState;
 use kerm_core::{AuthBackend, UpdateCheckFrequency};
 use kerm_tui::{
-    GraphicsProtocol, HyperlinkRegion, InlineCycleState, InputHistory, KeymapFile,
+    GraphicsProtocol, HyperlinkRegion, InlineCycleState, InputHistory, KeymapPreset,
     NotifyCapabilities, Theme, ThemePreset, ThemeRegistry,
 };
 use ratatui_textarea::TextArea;
@@ -84,8 +84,9 @@ pub(crate) struct AppState {
     pub(crate) theme_registry: ThemeRegistry,
     pub(crate) theme_name: String,
     pub(crate) theme: Theme,
+    pub(crate) keymap_registry: kerm_tui::KeymapRegistry,
+    pub(crate) keymap_name: String,
     pub(crate) keymap: ChatKeymap,
-    pub(crate) keymap_file: KeymapFile,
     pub(crate) mouse_capture: MouseCapture,
     pub(crate) graphics_protocol: GraphicsProtocol,
     pub(crate) osc8_hyperlinks: bool,
@@ -199,8 +200,9 @@ impl AppState {
             theme_registry: ThemeRegistry::builtin(),
             theme_name: preset.as_str().to_owned(),
             theme,
+            keymap_registry: kerm_tui::KeymapRegistry::built_in(),
+            keymap_name: KeymapPreset::default().as_str().to_owned(),
             keymap: ChatKeymap::default(),
-            keymap_file: KeymapFile::default(),
             mouse_capture: MouseCapture::Enabled,
             graphics_protocol,
             osc8_hyperlinks: kerm_tui::supports_osc8_hyperlinks(),

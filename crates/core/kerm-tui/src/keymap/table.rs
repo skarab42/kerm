@@ -6,7 +6,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use keybinds::{Key, KeyInput, KeySeq, Keybind, Keybinds, Mods};
 use tracing::warn;
 
-use super::format::{format_key_inputs, format_key_seq};
+use super::format::{format_key_inputs, format_key_seq, format_key_seq_toml};
 
 /// Result of dispatching a [`KeyEvent`] through a [`Keymap`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -140,6 +140,14 @@ where
         self.bindings
             .get(&action)
             .map_or_default(|seqs| seqs.iter().map(format_key_seq).collect())
+    }
+
+    /// Returns all canonical parseable TOML key specs bound to `action` in priority order.
+    #[must_use]
+    pub fn toml_keys(&self, action: A) -> Vec<String> {
+        self.bindings
+            .get(&action)
+            .map_or_default(|seqs| seqs.iter().map(format_key_seq_toml).collect())
     }
 
     /// Joins all formatted keycap strings bound to `action` with `sep`, returning `None` if unbound.

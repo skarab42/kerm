@@ -3,9 +3,11 @@
 
 use kerm_meet_media::{AudioDevices, CameraDeviceInfo};
 use kerm_tui::{
-    ComposerStyle, KeymapFile, KeymapPickerState, KeymapPreset, NotifySettingsState,
-    ThemePickerState, ThemeRegistry, UpdateModalState, WhatsNewModalState,
+    ComposerStyle, KeymapPickerState, NotifySettingsState, ThemePickerState, ThemeRegistry,
+    UpdateModalState, WhatsNewModalState,
 };
+#[cfg(test)]
+use kerm_tui::{KeymapFile, KeymapPreset};
 use ratatui::layout::Rect;
 
 use super::AppState;
@@ -150,38 +152,73 @@ pub(crate) struct LayoutRegions {
     pub(crate) theme_list: Rect,
     pub(crate) theme_list_offset: usize,
     pub(crate) keymap_list: Rect,
+    pub(crate) keymap_list_offset: usize,
     pub(crate) notify_list: Rect,
     pub(crate) lobby_recent: Rect,
     pub(crate) lobby_recent_offset: usize,
 }
 
 impl AppState {
+    fn open_picker_overlay(&mut self, overlay: Overlay) {
+        self.keymap.reset_pending();
+        self.overlay = overlay;
+        self.sync_composer_focus();
+    }
+
+    /// Sets an informational toast banner (`•`).
+    pub(crate) fn set_info_banner(&mut self, message: String) {
+        self.banner = Some(message);
+        self.banner_kind = kerm_tui::BannerKind::Info;
+    }
+
+    /// Sets an error toast banner (`!`).
+    pub(crate) fn set_error_banner(&mut self, message: String) {
+        self.banner = Some(message);
+        self.banner_kind = kerm_tui::BannerKind::Error;
+    }
+
+    /// Clears any active toast banner and resets its severity to [`kerm_tui::BannerKind::Error`].
+    pub(crate) fn clear_banner(&mut self) {
+        self.banner = None;
+        self.banner_kind = kerm_tui::BannerKind::Error;
+    }
+
     /// Opens the interactive `/theme` live-preview picker modal.
     pub(crate) fn open_theme_picker(&mut self) {
-        self.keymap.reset_pending();
-        self.overlay = Overlay::ThemePicker(ThemePickerState::open(
-            &self.theme_name,
-            &self.theme_registry,
-        ));
-        self.sync_composer_focus();
+        let picker = ThemePickerState::open(&self.theme_name, &self.theme_registry);
+        self.open_picker_overlay(Overlay::ThemePicker(picker));
     }
 
-    /// Opens the interactive `/keymap` preset picker modal.
+    /// Opens the interactive `/keymap` picker modal.
     pub(crate) fn open_keymap_picker(&mut self) {
-        self.keymap.reset_pending();
-        self.overlay = Overlay::KeymapPicker(KeymapPickerState::open(self.keymap.preset));
-        self.sync_composer_focus();
+        let picker = KeymapPickerState::open(&self.keymap_name, &self.keymap_registry);
+        self.open_picker_overlay(Overlay::KeymapPicker(picker));
     }
 
-    /// Switches the active keymap preset while preserving loaded `keymap.toml` overrides.
+    /// Switches the active keymap by built-in preset name (test helper).
+    #[cfg(test)]
     pub(crate) fn apply_keymap(&mut self, preset: KeymapPreset) {
-        self.keymap = MeetKeymap::load(preset, &self.keymap_file);
+        self.apply_keymap_name(preset.as_str());
     }
 
-    /// Replaces the loaded `keymap.toml` override file and rebuilds [`MeetKeymap`].
-    pub(crate) fn reload_keymap_file(&mut self, file: KeymapFile) {
-        self.keymap_file = file;
-        self.keymap = MeetKeymap::load(self.keymap.preset, &self.keymap_file);
+    /// Resolves and activates a built-in or custom keymap by name from `keymap_registry`.
+    pub(crate) fn apply_keymap_name(&mut self, name: &str) {
+        let (canonical, base, file) = self.keymap_registry.resolve_named(name);
+        self.keymap_name = canonical;
+        self.keymap = MeetKeymap::load(base, file);
+    }
+
+    /// Replaces the loaded [`kerm_tui::KeymapRegistry`] and rebuilds [`MeetKeymap`].
+    pub(crate) fn reload_keymaps(&mut self, registry: kerm_tui::KeymapRegistry) {
+        self.keymap_registry = registry;
+        let current = self.keymap_name.clone();
+        self.apply_keymap_name(&current);
+    }
+
+    /// Applies an ad-hoc [`KeymapFile`] override on top of the active preset (test helper).
+    #[cfg(test)]
+    pub(crate) fn reload_keymap_file(&mut self, file: &KeymapFile) {
+        self.keymap = MeetKeymap::load(self.keymap.preset, file);
     }
 
     /// Applies a theme by name from [`Self::theme_registry`] while preserving `NO_COLOR`.

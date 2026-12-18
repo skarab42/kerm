@@ -12,7 +12,7 @@ pub use self::inline::{
 };
 use crate::{
     fuzzy::{FuzzyMatcher, FuzzyQuery},
-    presets::{KeymapPreset, wrap_index},
+    presets::wrap_index,
 };
 
 /// A single autocomplete suggestion for the composer slash-command strip.
@@ -132,25 +132,43 @@ where
     )
 }
 
-/// Fuzzy-completes a `/theme <arg>` argument against registered theme names plus `new`, `edit`,
-/// and `reload`.
-#[must_use]
-pub fn complete_theme_names<'a>(
-    arg: &str,
-    theme_names: impl Iterator<Item = &'a str>,
-) -> Vec<SlashCompletion> {
-    let candidates = theme_names.chain(["new", "edit", "reload"]);
-    complete_from_list(candidates, arg, "", |item| format!("/theme {item}"))
+macro_rules! define_named_completer {
+    ($(#[$meta:meta])* $fn_name:ident, $cmd:literal, $subs:expr) => {
+        $(#[$meta])*
+        #[must_use]
+        pub fn $fn_name<'a>(
+            arg: &str,
+            names: impl Iterator<Item = &'a str>,
+        ) -> Vec<SlashCompletion> {
+            complete_named_subcommands($cmd, arg, names, $subs)
+        }
+    };
 }
 
-/// Fuzzy-completes a `/keymap <arg>` argument against built-in presets plus `edit` and `reload`.
-#[must_use]
-pub fn complete_keymap_arg(arg: &str) -> Vec<SlashCompletion> {
-    let candidates = KeymapPreset::ALL
-        .iter()
-        .map(|preset| preset.as_str())
-        .chain(["edit", "reload"]);
-    complete_from_list(candidates, arg, "", |item| format!("/keymap {item}"))
+define_named_completer!(
+    /// Fuzzy-completes a `/theme <arg>` argument against registered theme names plus `new`, `edit`,
+    /// and `reload`.
+    complete_theme_names,
+    "/theme",
+    &["new", "edit", "reload"]
+);
+
+define_named_completer!(
+    /// Fuzzy-completes a `/keymap <arg>` argument against registered keymap names plus `new`, `edit`,
+    /// `reload`, and `update`.
+    complete_keymap_names,
+    "/keymap",
+    &["new", "edit", "reload", "update"]
+);
+
+fn complete_named_subcommands<'a>(
+    cmd: &str,
+    arg: &str,
+    names: impl Iterator<Item = &'a str>,
+    subcommands: &'static [&'static str],
+) -> Vec<SlashCompletion> {
+    let candidates = names.chain(subcommands.iter().copied());
+    complete_from_list(candidates, arg, "", |item| format!("{cmd} {item}"))
 }
 
 /// Fuzzy-completes an `/update <arg>` argument against supported automatic check frequencies.
@@ -280,7 +298,7 @@ mod tests {
     use kerm_core::UpdateCheckFrequency;
 
     use super::{
-        CommandDef, SlashInput, complete_command_names, complete_from_list, complete_keymap_arg,
+        CommandDef, SlashInput, complete_command_names, complete_from_list, complete_keymap_names,
         complete_theme_names, complete_update_arg, dispatch_slash_completion, ghost_suffix,
         next_completion, parse_slash_input, prev_completion,
     };
@@ -396,24 +414,35 @@ mod tests {
     }
 
     #[test]
-    fn complete_keymap_arg_matches_presets_and_subcommands() {
-        let all = complete_keymap_arg("");
-        assert_eq!(all.len(), KeymapPreset::ALL.len() + 2);
+    fn complete_keymap_names_matches_registered_keymaps_and_subcommands() {
+        let builtins = || KeymapPreset::ALL.iter().map(|preset| preset.as_str());
+        let all = complete_keymap_names("", builtins());
+        assert_eq!(all.len(), KeymapPreset::ALL.len() + 4);
 
-        let vim = complete_keymap_arg("vm");
+        let vim = complete_keymap_names("vm", builtins());
         assert_eq!(vim.len(), 1);
         assert_eq!(vim[0].label, "vim");
         assert_eq!(vim[0].insert, "/keymap vim");
 
-        let edit = complete_keymap_arg("ed");
+        let new_cmd = complete_keymap_names("ne", builtins());
+        assert_eq!(
+            new_cmd.first().map(|c| c.insert.as_str()),
+            Some("/keymap new")
+        );
+
+        let edit = complete_keymap_names("ed", builtins());
         assert_eq!(
             edit.first().map(|c| c.insert.as_str()),
             Some("/keymap edit")
         );
 
-        let reload = complete_keymap_arg("rel");
+        let reload = complete_keymap_names("rel", builtins());
         assert_eq!(reload.len(), 1);
         assert_eq!(reload[0].insert, "/keymap reload");
+
+        let update = complete_keymap_names("upd", builtins());
+        assert_eq!(update.len(), 1);
+        assert_eq!(update[0].insert, "/keymap update");
     }
 
     #[test]

@@ -24,7 +24,7 @@ use super::{drafts::DraftClearPolicy, meet::MeetEffect, types::ClipboardTarget};
 use crate::state::PreviewSource;
 
 /// Side effects requested by [`super::reduce`] and executed by the async runtime.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub(crate) enum Effect {
     Session(SessionEffect),
     Query(QueryEffect),
@@ -35,7 +35,7 @@ pub(crate) enum Effect {
 }
 
 /// Session lifecycle, realtime subscription, and local preference persistence effects.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub(crate) enum SessionEffect {
     ConnectWithToken {
         token: BearerToken,
@@ -72,9 +72,19 @@ pub(crate) enum SessionEffect {
         name: String,
     },
     ReloadThemes,
-    SaveKeymap(KeymapPreset),
-    EditKeymap,
-    ReloadKeymap,
+    SaveKeymap(String),
+    CreateKeymap {
+        name: String,
+        base: KeymapPreset,
+        source_overrides: Option<kerm_tui::KeymapFile>,
+    },
+    EditKeymap {
+        name: String,
+    },
+    UpdateKeymap {
+        name: String,
+    },
+    ReloadKeymaps,
     SetMouseCapture(bool),
     SaveCommandHistory(Vec<String>),
     SaveCollapsedSections(Vec<String>),

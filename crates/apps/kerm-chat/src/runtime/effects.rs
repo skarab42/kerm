@@ -14,9 +14,10 @@ use super::{
         spawn_send_message,
     },
     config_effects::{
-        handle_edit_keymap, handle_reload_config, handle_save_collapsed_sections,
-        handle_save_command_history, handle_save_keymap, handle_save_notifications,
-        handle_save_theme, handle_save_update_check, handle_set_mouse_capture, handle_theme_file,
+        handle_create_keymap, handle_edit_keymap, handle_reload_config,
+        handle_save_collapsed_sections, handle_save_command_history, handle_save_keymap,
+        handle_save_notifications, handle_save_theme, handle_save_update_check,
+        handle_set_mouse_capture, handle_theme_file, handle_update_keymap,
         save_workspace_preference,
     },
     dm_tasks::spawn_dm_effect,
@@ -154,9 +155,15 @@ fn dispatch_preference_or_notify_effect(
         SessionEffect::CreateTheme { name, source } => handle_theme_file(ctx, name, Some(source)),
         SessionEffect::EditTheme { name } => handle_theme_file(ctx, name, None),
         SessionEffect::ReloadThemes => handle_reload_config(ctx, true),
-        SessionEffect::SaveKeymap(preset) => handle_save_keymap(ctx, preset),
-        SessionEffect::EditKeymap => handle_edit_keymap(ctx),
-        SessionEffect::ReloadKeymap => handle_reload_config(ctx, false),
+        SessionEffect::SaveKeymap(name) => handle_save_keymap(ctx, name),
+        SessionEffect::CreateKeymap {
+            name,
+            base,
+            source_overrides,
+        } => handle_create_keymap(ctx, name, base, source_overrides),
+        SessionEffect::EditKeymap { name } => handle_edit_keymap(ctx, name),
+        SessionEffect::UpdateKeymap { name } => handle_update_keymap(ctx, name),
+        SessionEffect::ReloadKeymaps => handle_reload_config(ctx, false),
         SessionEffect::SetMouseCapture(enabled) => {
             handle_set_mouse_capture(session, ctx, enabled);
         }

@@ -315,7 +315,11 @@ fn participant_join_notifications_respect_mode_and_independent_cooldown() {
 
 #[test]
 fn slash_notify_command_and_autocomplete_work() {
-    let completions = complete_slash("/notify ", &kerm_tui::ThemeRegistry::builtin());
+    let completions = complete_slash(
+        "/notify ",
+        &kerm_tui::ThemeRegistry::builtin(),
+        &kerm_tui::KeymapRegistry::built_in(),
+    );
     let inserts: Vec<&str> = completions.iter().map(|c| c.insert.as_str()).collect();
     assert_eq!(
         inserts,

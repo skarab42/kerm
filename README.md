@@ -18,7 +18,7 @@ https://github.com/user-attachments/assets/6cfefd65-c0bd-4293-8ee3-ba39f7c1c4d5
 
 | | Module | Code | What it does |
 | :---: | --- | :---: | --- |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="assets/brand/icons/chat-dark.svg"><source media="(prefers-color-scheme: light)" srcset="assets/brand/icons/chat-light.svg"><img alt="kerm-chat" src="assets/brand/icons/chat-dark.svg" width="38"></picture> | **`kerm-chat`** | `KRM-01` | Team-chat TUI — workspace/channel sidebar, unread badges, author-grouped Markdown stream, real-time Pusher sync, threads, rich media, custom `.toml` themes (`<config_dir>/kerm/themes/`, `/theme new` & `/theme edit`), configurable keymaps (`default`/`vim`/`vscode` + `/keymap edit`), and keyboard-first `/commands`. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="assets/brand/icons/chat-dark.svg"><source media="(prefers-color-scheme: light)" srcset="assets/brand/icons/chat-light.svg"><img alt="kerm-chat" src="assets/brand/icons/chat-dark.svg" width="38"></picture> | **`kerm-chat`** | `KRM-01` | Team-chat TUI — workspace/channel sidebar, unread badges, author-grouped Markdown stream, real-time Pusher sync, threads, rich media, custom `.toml` themes (`<config_dir>/kerm/themes/`, `/theme new` & `/theme edit`), configurable keymaps (`default`/`vim`/`vscode` + custom `<config_dir>/kerm/keymaps/` with `/keymap new`, `edit`, `update`), and keyboard-first `/commands`. |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="assets/brand/icons/meet-dark.svg"><source media="(prefers-color-scheme: light)" srcset="assets/brand/icons/meet-light.svg"><img alt="kerm-meet" src="assets/brand/icons/meet-dark.svg" width="38"></picture> | **`kerm-meet`** | `KRM-02` | Live conferencing TUI — RFC 7395 XMPP/MUC/Jingle (`kerm-meet-rt`), pure-Rust Opus/VP8/WebRTC/TURN voice & bidirectional video (`kerm-meet-media`), `/audio` & `/camera` device pickers, live VU meters, Halfblocks + Kitty/Sixel video stage with local preview, and room chat. |
 
 ### Maybe Coming Soon™ *(powered by AI agents & relentless human refactoring)*
@@ -67,7 +67,7 @@ Each document has a single responsibility:
 | [docs/roadmap.md](docs/roadmap.md) | Suite status, shipped highlights, and GitHub Issues backlog filters |
 | [docs/architecture.md](docs/architecture.md) | 3-layer Cargo workspace (`core` / `services` / `apps`), TEA model, and guide to adding new TUIs |
 | [docs/adr/README.md](docs/adr/README.md) | Architecture Decision Records (keymap boundaries & headless chat core) |
-| [docs/keybindings.md](docs/keybindings.md) | Configurable keybinding presets (`default`, `vim`, `vscode`), `keymap.toml` overrides, and action reference |
+| [docs/keybindings.md](docs/keybindings.md) | Configurable keybinding presets (`default`, `vim`, `vscode`), custom `keymaps/*.toml` profiles, and action reference |
 | [docs/brand.md](docs/brand.md) | 7×7 dot-matrix brand system, SVG assets, module codes, and TUI glyph conventions |
 | [docs/services/chat/api.md](docs/services/chat/api.md) | Standalone team-chat HTTP API & Pusher v7 real-time protocol specification |
 | [docs/services/chat/headless-core.md](docs/services/chat/headless-core.md) | Headless chat core (`kerm-chat-core`) & workspace boundaries specification |

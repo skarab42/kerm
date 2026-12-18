@@ -1,7 +1,7 @@
 //! Runtime session bootstrap: initial config hydration, auto-nick lookup, and initial room join.
 
 use kerm_core::BearerToken;
-use kerm_tui::{KeymapFile, NotifyCapabilities};
+use kerm_tui::NotifyCapabilities;
 use tokio::sync::mpsc;
 
 use super::{
@@ -27,7 +27,7 @@ pub(crate) struct LaunchOptions {
 pub(super) async fn init_runtime_session(
     store: ConfigStore,
     config: MeetConfig,
-    theme_registry: kerm_tui::ThemeRegistry,
+    (theme_registry, keymap_registry): (kerm_tui::ThemeRegistry, kerm_tui::KeymapRegistry),
     launch: LaunchOptions,
 ) -> (AppState, RuntimeContext, mpsc::Receiver<Action>) {
     let (tx, rx) = mpsc::channel::<Action>(ACTION_CHANNEL_CAPACITY);
@@ -39,8 +39,8 @@ pub(super) async fn init_runtime_session(
     );
     state.theme_registry = theme_registry;
     state.apply_theme_name(&config.ui.theme);
-    state.keymap_file = KeymapFile::load(&store.keymap_path());
-    state.apply_keymap(config.ui.keymap);
+    state.keymap_registry = keymap_registry;
+    state.apply_keymap_name(&config.ui.keymap);
     state.notify_caps = notify_caps;
     state.notifications = config.notifications;
     state.preferred_input.clone_from(&config.audio_input);

@@ -1,14 +1,20 @@
 //! Custom `.toml` user theme registry.
 
-use std::{
-    collections::BTreeMap,
-    fs, io,
-    path::{Path, PathBuf},
-};
+use std::{collections::BTreeMap, path::Path};
 
 use tracing::warn;
 
 use super::{Theme, ThemePreset, parser::load_custom_theme_file};
+use crate::custom_file::{
+    NamedEntry, collect_sorted_toml_paths, entry_names, find_named, join_entry_names,
+    validate_cli_named,
+};
+
+impl NamedEntry for ThemeEntry {
+    fn entry_name(&self) -> &str {
+        &self.name
+    }
+}
 
 /// A single selectable UI theme entry (either built-in or loaded from a user `.toml` file).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,24 +61,8 @@ impl ThemeRegistry {
     #[must_use]
     pub fn load_from_dir(dir: &Path) -> Self {
         let mut registry = Self::builtin();
-        let read_dir = match fs::read_dir(dir) {
-            Ok(rd) => rd,
-            Err(err) if err.kind() == io::ErrorKind::NotFound => return registry,
-            Err(err) => {
-                warn!(
-                    path = %dir.display(),
-                    error = %err,
-                    "failed to read custom themes directory; using built-in themes"
-                );
-                return registry;
-            }
-        };
-
-        let mut paths = collect_toml_paths(read_dir, dir);
-        paths.sort();
-
         let mut custom = BTreeMap::new();
-        for path in paths {
+        for path in collect_sorted_toml_paths(dir, "theme") {
             load_custom_theme_file(&path, &mut custom);
         }
 
@@ -101,10 +91,7 @@ impl ThemeRegistry {
     /// Finds a registered theme by name (case-insensitive, trimmed).
     #[must_use]
     pub fn find(&self, name: &str) -> Option<&ThemeEntry> {
-        let needle = name.trim();
-        self.entries
-            .iter()
-            .find(|entry| entry.name.eq_ignore_ascii_case(needle))
+        find_named(&self.entries, name)
     }
 
     /// Resolves `name` to `(canonical_name, Theme)`, honoring `no_color` and falling back to
@@ -139,61 +126,17 @@ impl ThemeRegistry {
     /// Returns a comma-separated list of all registered theme names.
     #[must_use]
     pub fn available_names(&self) -> String {
-        self.entries
-            .iter()
-            .map(|entry| entry.name.as_str())
-            .collect::<Vec<_>>()
-            .join(", ")
+        join_entry_names(&self.entries)
     }
 
     /// Returns all registered theme names for slash-command completion.
     #[must_use]
     pub fn theme_names(&self) -> Vec<&str> {
-        self.entries
-            .iter()
-            .map(|entry| entry.name.as_str())
-            .collect()
+        entry_names(&self.entries)
     }
 
     /// Canonicalizes a CLI `--theme` override against this registry, or warns and clears it if unknown.
     pub fn validate_cli_theme(&self, cli_theme: &mut Option<String>) {
-        if let Some(raw) = cli_theme.as_deref() {
-            if let Some(entry) = self.find(raw) {
-                *cli_theme = Some(entry.name.clone());
-            } else {
-                warn!(
-                    theme = raw,
-                    available = %self.available_names(),
-                    "unknown --theme value; ignoring CLI theme override"
-                );
-                *cli_theme = None;
-            }
-        }
+        validate_cli_named(&self.entries, cli_theme, "--theme");
     }
-}
-
-fn collect_toml_paths(read_dir: fs::ReadDir, dir: &Path) -> Vec<PathBuf> {
-    let mut paths = Vec::new();
-    for entry in read_dir {
-        match entry {
-            Ok(entry) => {
-                let path = entry.path();
-                let is_toml = path
-                    .extension()
-                    .and_then(|ext| ext.to_str())
-                    .is_some_and(|ext| ext.eq_ignore_ascii_case("toml"));
-                if is_toml && path.is_file() {
-                    paths.push(path);
-                }
-            }
-            Err(err) => {
-                warn!(
-                    path = %dir.display(),
-                    error = %err,
-                    "failed to inspect entry in custom themes directory"
-                );
-            }
-        }
-    }
-    paths
 }

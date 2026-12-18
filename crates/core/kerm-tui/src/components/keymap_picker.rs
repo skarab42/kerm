@@ -1,4 +1,5 @@
-//! Shared `/keymap` preset picker modal state, key reducer, and renderer.
+//! Shared `/keymap` picker modal state, key reducer, and scrollable renderer
+//! supporting both built-in presets and custom `.toml` keymaps.
 
 use ratatui::{
     Frame,
@@ -7,46 +8,37 @@ use ratatui::{
     text::{Line, Span},
 };
 
-use crate::{
-    CommonKeymap, Theme,
-    components::{
-        list::{PickerPreset, PresetPickerState},
-        modal::{
-            PickerFooterLabels, PickerShellLayout, PickerShellSpec, render_picker_modal_shell,
-        },
+use super::{
+    list::{
+        NamedPickerRegistry, NamedPickerState, map_visible_named_rows, scrollable_picker_window,
     },
-    keymap::KeymapPreset,
+    modal::{PickerFooterLabels, PickerShellLayout, PickerShellSpec, render_picker_modal_shell},
 };
+use crate::{CommonKeymap, KeymapEntry, KeymapPreset, KeymapRegistry, Theme, truncate_to_width};
 
-/// `/keymap` preset picker modal state shared across all `kerm` TUI applications.
-pub type KeymapPickerState = PresetPickerState<KeymapPreset>;
+/// `/keymap` picker modal state shared across all `kerm` TUI applications.
+pub type KeymapPickerState = NamedPickerState<KeymapRegistry>;
 
-/// Action outcome produced by [`KeymapPickerState::handle_key`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum KeymapPickerOutcome {
-    /// Highlight moved to a different preset row.
-    Moved(KeymapPreset),
-    /// User confirmed; caller should apply, close modal, and persist this preset.
-    Apply(KeymapPreset),
-    /// User canceled; caller should close modal and keep the original preset.
-    Cancel(KeymapPreset),
-    /// Key was not handled by the picker.
-    Unhandled,
-}
-
-impl PickerPreset for KeymapPreset {
-    const ALL: &'static [Self] = Self::ALL;
+impl NamedPickerRegistry for KeymapRegistry {
     type Outcome = KeymapPickerOutcome;
 
-    fn outcome_moved(item: Self) -> Self::Outcome {
-        KeymapPickerOutcome::Moved(item)
+    fn entry_count(&self) -> usize {
+        self.entries().len()
     }
 
-    fn outcome_apply(item: Self) -> Self::Outcome {
-        KeymapPickerOutcome::Apply(item)
+    fn entry_name_at(&self, idx: usize) -> Option<&str> {
+        self.entries().get(idx).map(|e| e.name.as_str())
     }
 
-    fn outcome_cancel(original: Self) -> Self::Outcome {
+    fn outcome_moved(name: String) -> Self::Outcome {
+        KeymapPickerOutcome::Moved(name)
+    }
+
+    fn outcome_apply(name: String) -> Self::Outcome {
+        KeymapPickerOutcome::Apply(name)
+    }
+
+    fn outcome_cancel(original: String) -> Self::Outcome {
         KeymapPickerOutcome::Cancel(original)
     }
 
@@ -55,18 +47,35 @@ impl PickerPreset for KeymapPreset {
     }
 }
 
+/// Action outcome produced by [`KeymapPickerState::handle_key`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KeymapPickerOutcome {
+    /// Highlight moved to a different keymap row.
+    Moved(String),
+    /// User confirmed; caller should apply, close modal, and persist this keymap.
+    Apply(String),
+    /// User canceled; caller should close modal and keep the original keymap.
+    Cancel(String),
+    /// Key was not handled by the picker.
+    Unhandled,
+}
+
 /// Localized labels passed into [`render_keymap_picker_modal`] (keeps `kerm-tui` locale-agnostic).
 #[derive(Debug, Clone, Copy)]
 pub struct KeymapPickerLabels<'a> {
     /// Modal title (e.g. `"Choose keymap"`).
     pub title: &'a str,
-    /// Tag shown next to the active preset (e.g. `"current"`).
+    /// Tag shown next to the active keymap (e.g. `"current"`).
     pub current: &'a str,
+    /// Tag shown for custom `.toml` keymaps (e.g. `"custom"`).
+    pub custom: &'a str,
+    /// Label for the base preset on custom keymaps (e.g. `"base"`).
+    pub base: &'a str,
     /// Short descriptions matching [`KeymapPreset::ALL`] order (`default`, `vim`, `vscode`).
     pub descriptions: [&'a str; 3],
     /// Footer label for row navigation.
     pub select: &'a str,
-    /// Footer label for applying the preset.
+    /// Footer label for applying the keymap.
     pub apply: &'a str,
     /// Footer label for canceling.
     pub cancel: &'a str,
@@ -77,8 +86,10 @@ pub struct KeymapPickerLabels<'a> {
 pub struct KeymapPickerLayout {
     /// Outer modal bounds.
     pub modal: Rect,
-    /// Preset rows list bounds (1 row per [`KeymapPreset::ALL`] entry).
+    /// Keymap rows list bounds (1 row per visible [`KeymapRegistry::entries`] slice item).
     pub list: Rect,
+    /// Index of the first visible entry in [`Self::list`] (used with [`crate::hit_list_row`]).
+    pub offset: usize,
     /// Footer help-bar bounds.
     pub footer: Rect,
     /// Hit-rect of the cancel cue in the footer, or `None` when cancel/dismiss is unbound.
@@ -87,33 +98,68 @@ pub struct KeymapPickerLayout {
 
 const KEYMAP_MODAL_MAX_WIDTH: u16 = 72;
 const KEYMAP_MODAL_CHROME_WIDTH: u16 = 6; // 2 borders + 2 left/right inner padding
-const KEYMAP_ROW_PREFIX_WIDTH: usize = 13; // 2 marker + 9 preset name + 2 gap
+const KEYMAP_NAME_COL_WIDTH: usize = 14;
+const KEYMAP_ROW_PREFIX_WIDTH: usize = 2 + KEYMAP_NAME_COL_WIDTH + 2; // marker + name + gap
 
-/// Renders the canonical `/keymap` preset picker modal shared across all `kerm` apps.
+/// Translates key-based [`KeymapPickerLabels`] via `translate` and renders the `/keymap` modal.
+pub fn render_keymap_picker_modal_with(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    picker: (&KeymapPickerState, &KeymapRegistry),
+    keys: (&KeymapPickerLabels<'_>, impl Fn(&str) -> String),
+    style: (&Theme, &CommonKeymap),
+) -> KeymapPickerLayout {
+    let (key_labels, tr) = keys;
+    let (title, current, custom, base, select, apply, cancel) = (
+        tr(key_labels.title),
+        tr(key_labels.current),
+        tr(key_labels.custom),
+        tr(key_labels.base),
+        tr(key_labels.select),
+        tr(key_labels.apply),
+        tr(key_labels.cancel),
+    );
+    let (desc_default, desc_vim, desc_vscode) = (
+        tr(key_labels.descriptions[0]),
+        tr(key_labels.descriptions[1]),
+        tr(key_labels.descriptions[2]),
+    );
+    let labels = KeymapPickerLabels {
+        title: &title,
+        current: &current,
+        custom: &custom,
+        base: &base,
+        descriptions: [&desc_default, &desc_vim, &desc_vscode],
+        select: &select,
+        apply: &apply,
+        cancel: &cancel,
+    };
+    render_keymap_picker_modal(frame, area, picker, &labels, style)
+}
+
+/// Renders the canonical `/keymap` scrollable picker modal shared across all `kerm` apps.
 pub fn render_keymap_picker_modal(
     frame: &mut Frame<'_>,
     area: Rect,
-    picker: KeymapPickerState,
+    (picker, registry): (&KeymapPickerState, &KeymapRegistry),
     labels: &KeymapPickerLabels<'_>,
     (theme, common): (&Theme, &CommonKeymap),
 ) -> KeymapPickerLayout {
+    let entries = registry.entries();
     let modal_width = area.width.min(KEYMAP_MODAL_MAX_WIDTH);
     let inner_width = usize::from(modal_width.saturating_sub(KEYMAP_MODAL_CHROME_WIDTH));
-    let modal_height = u16::try_from(KeymapPreset::ALL.len().saturating_add(6)).unwrap_or(9);
-    let lines: Vec<Line<'static>> = KeymapPreset::ALL
-        .iter()
-        .enumerate()
-        .map(|(idx, &preset)| {
-            let desc = labels.descriptions.get(idx).copied().unwrap_or("");
-            keymap_picker_row_line(
-                preset,
-                desc,
-                idx == picker.selected,
-                preset == picker.original,
-                (labels.current, inner_width, theme),
-            )
-        })
-        .collect();
+    let (start, end, modal_height) =
+        scrollable_picker_window(picker.selected, entries.len(), area.height, 5);
+
+    let lines: Vec<Line<'static>> = map_visible_named_rows(
+        entries,
+        (start, end),
+        (picker.selected, &picker.original),
+        |entry, selected, is_original| {
+            keymap_picker_row_line(entry, selected, is_original, (labels, inner_width, theme))
+        },
+    );
+
     let PickerShellLayout {
         modal,
         list,
@@ -138,17 +184,34 @@ pub fn render_keymap_picker_modal(
     KeymapPickerLayout {
         modal,
         list,
+        offset: start,
         footer,
         cancel_btn,
     }
 }
 
+fn entry_description(entry: &KeymapEntry, labels: &KeymapPickerLabels<'_>) -> String {
+    if entry.is_custom {
+        return format!(
+            "{} · {}: {}",
+            labels.custom,
+            labels.base,
+            entry.base.as_str()
+        );
+    }
+    let idx = match entry.base {
+        KeymapPreset::Default => 0,
+        KeymapPreset::Vim => 1,
+        KeymapPreset::Vscode => 2,
+    };
+    labels.descriptions[idx].to_owned()
+}
+
 fn keymap_picker_row_line(
-    preset: KeymapPreset,
-    description: &str,
+    entry: &KeymapEntry,
     selected: bool,
     is_original: bool,
-    (current_label, inner_width, theme): (&str, usize, &Theme),
+    (labels, inner_width, theme): (&KeymapPickerLabels<'_>, usize, &Theme),
 ) -> Line<'static> {
     let marker = if selected { "▸ " } else { "  " };
     let name_style = if selected {
@@ -158,13 +221,20 @@ fn keymap_picker_row_line(
     };
     let muted = Style::default().fg(theme.text_muted);
 
-    let suffix = is_original.then(|| format!("  ({current_label})"));
+    let truncated_name = truncate_to_width(&entry.display_name, KEYMAP_NAME_COL_WIDTH);
+    let pad = KEYMAP_NAME_COL_WIDTH.saturating_sub(Span::raw(&truncated_name).width());
+
+    let suffix = is_original.then(|| format!("  ({})", labels.current));
     let suffix_width = suffix.as_deref().map_or(0, |s| Span::raw(s).width());
     let max_desc_width = inner_width.saturating_sub(KEYMAP_ROW_PREFIX_WIDTH + suffix_width);
-    let trimmed_desc = crate::truncate_to_width(description, max_desc_width);
+    let desc = entry_description(entry, labels);
+    let trimmed_desc = truncate_to_width(&desc, max_desc_width);
 
     let mut spans = vec![
-        Span::styled(format!("{marker}{:<9}", preset.display_name()), name_style),
+        Span::styled(
+            format!("{marker}{truncated_name}{}", " ".repeat(pad)),
+            name_style,
+        ),
         Span::raw("  "),
         Span::styled(trimmed_desc, muted),
     ];
@@ -176,52 +246,92 @@ fn keymap_picker_row_line(
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use ratatui::layout::Position;
 
     use super::{
-        KeymapPickerLabels, KeymapPickerOutcome, KeymapPickerState, render_keymap_picker_modal,
+        KeymapPickerLabels, KeymapPickerLayout, KeymapPickerOutcome, KeymapPickerState,
+        render_keymap_picker_modal,
     };
     use crate::{
         Theme, ThemePreset,
         components::modal::tests::{
             assert_picker_footer_overrides_and_unbinding, render_modal_test,
         },
-        keymap::{CommonKeymap, KeymapPreset},
+        hit_list_row,
+        keymap::{CommonKeymap, KeymapPreset, KeymapRegistry},
     };
+
+    fn default_labels() -> KeymapPickerLabels<'static> {
+        KeymapPickerLabels {
+            title: "Choose keymap",
+            current: "current",
+            custom: "custom",
+            base: "base",
+            descriptions: ["Balanced defaults", "Vim motions", "VS Code / arrows"],
+            select: "select",
+            apply: "apply",
+            cancel: "cancel",
+        }
+    }
+
+    fn render_picker_with_keymap(
+        active: &str,
+        registry: &KeymapRegistry,
+        labels: &KeymapPickerLabels<'_>,
+        common: &CommonKeymap,
+    ) -> Result<(String, KeymapPickerLayout, Option<String>), std::convert::Infallible> {
+        let theme = Theme::from_preset(ThemePreset::default());
+        let picker = KeymapPickerState::open(active, registry);
+        render_modal_test(|frame, area| {
+            let layout = render_keymap_picker_modal(
+                frame,
+                area,
+                (&picker, registry),
+                labels,
+                (&theme, common),
+            );
+            (layout, layout.cancel_btn)
+        })
+    }
 
     #[test]
     fn keymap_picker_navigates_applies_and_cancels() {
-        let mut picker = KeymapPickerState::open(KeymapPreset::Default);
+        let registry = KeymapRegistry::built_in();
+        let mut picker = KeymapPickerState::open("default", &registry);
         assert_eq!(picker.selected, 0);
-        assert_eq!(picker.current_selection(), KeymapPreset::Default);
+        assert_eq!(picker.current_selection(&registry), "default");
 
         let mut common = CommonKeymap::from_preset(KeymapPreset::Vim);
         let j = KeyEvent::new(KeyCode::Char('j'), KeyModifiers::NONE);
         let j_global = common.global.dispatch(j);
         assert_eq!(
-            picker.handle_key(&mut common.nav, &j_global, j),
-            KeymapPickerOutcome::Moved(KeymapPreset::Vim)
+            picker.handle_key(&mut common.nav, &j_global, j, &registry),
+            KeymapPickerOutcome::Moved("vim".to_owned())
         );
         let enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
         let enter_global = common.global.dispatch(enter);
         assert_eq!(
-            picker.handle_key(&mut common.nav, &enter_global, enter),
-            KeymapPickerOutcome::Apply(KeymapPreset::Vim)
+            picker.handle_key(&mut common.nav, &enter_global, enter, &registry),
+            KeymapPickerOutcome::Apply("vim".to_owned())
         );
         let esc = KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE);
         let esc_global = common.global.dispatch(esc);
         assert_eq!(
-            picker.handle_key(&mut common.nav, &esc_global, esc),
-            KeymapPickerOutcome::Cancel(KeymapPreset::Default)
+            picker.handle_key(&mut common.nav, &esc_global, esc, &registry),
+            KeymapPickerOutcome::Cancel("default".to_owned())
         );
     }
 
     #[test]
     fn render_keymap_picker_modal_produces_non_empty_layout() -> Result<(), std::convert::Infallible>
     {
+        let registry = KeymapRegistry::built_in();
         let common = CommonKeymap::from_preset(KeymapPreset::Default);
         let (rendered, layout, cancel_slice) =
-            render_picker_with_keymap(KeymapPreset::Vim, &default_labels(), &common)?;
+            render_picker_with_keymap("vim", &registry, &default_labels(), &common)?;
         assert!(layout.list.height >= 3);
         assert!(layout.cancel_btn.is_some());
         assert!(rendered.contains("[Tab/↑↓] select"));
@@ -233,75 +343,53 @@ mod tests {
     #[test]
     fn render_keymap_picker_modal_reflects_custom_overrides_and_unbinding()
     -> Result<(), std::convert::Infallible> {
+        let registry = KeymapRegistry::built_in();
         let labels = default_labels();
         assert_picker_footer_overrides_and_unbinding("select", "apply", "cancel", |common| {
             let (rendered, layout, cancel_slice) =
-                render_picker_with_keymap(KeymapPreset::Default, &labels, common)?;
+                render_picker_with_keymap("default", &registry, &labels, common)?;
             assert_eq!(layout.cancel_btn.is_some(), cancel_slice.is_some());
             Ok((rendered, cancel_slice))
         })
     }
 
-    fn default_labels() -> KeymapPickerLabels<'static> {
-        KeymapPickerLabels {
-            title: "Choose keymap",
-            current: "current",
-            descriptions: ["Balanced defaults", "Vim motions", "VS Code / arrows"],
-            select: "select",
-            apply: "apply",
-            cancel: "cancel",
-        }
-    }
-
-    fn render_picker_with_keymap(
-        preset: KeymapPreset,
-        labels: &KeymapPickerLabels<'_>,
-        common: &CommonKeymap,
-    ) -> Result<(String, super::KeymapPickerLayout, Option<String>), std::convert::Infallible> {
-        let theme = Theme::from_preset(ThemePreset::default());
-        let picker = KeymapPickerState::open(preset);
-        render_modal_test(|frame, area| {
-            let layout = render_keymap_picker_modal(frame, area, picker, labels, (&theme, common));
-            (layout, layout.cancel_btn)
-        })
-    }
-
     #[test]
-    fn render_keymap_picker_modal_never_clips_current_tag_at_80x24_en_and_fr()
-    -> Result<(), std::convert::Infallible> {
-        let en = KeymapPickerLabels {
-            title: "Keymap",
-            current: "current",
-            descriptions: [
-                "Arrows + Vim j/k, meet controls (m/v/h/l)",
-                "Vim motions (g g / G / Ctrl+U/D), meet controls with extra long description",
-                "Arrows, F1 help, Home/End, Ctrl+Q",
-            ],
-            select: "Select",
-            apply: "Apply",
-            cancel: "Cancel",
-        };
-        let fr = KeymapPickerLabels {
-            title: "Raccourcis",
-            current: "actuel",
-            descriptions: [
-                "Flèches + Vim j/k, contrôles salle (m/v/h/l)",
-                "Mouvements Vim (g g / G / Ctrl+U/D), contrôles salle",
-                "Flèches, F1 aide, Début/Fin, Ctrl+Q",
-            ],
-            select: "Choisir",
-            apply: "Appliquer",
-            cancel: "Annuler",
-        };
-        let common = CommonKeymap::from_preset(KeymapPreset::Vim);
-
-        for (labels, expected_tag) in [(&en, "(current)"), (&fr, "(actuel)")] {
-            let (rendered, _, _) = render_picker_with_keymap(KeymapPreset::Vim, labels, &common)?;
-            assert!(
-                rendered.contains(expected_tag),
-                "expected {expected_tag} to remain visible without clipping at 80x24:\n{rendered}"
-            );
+    fn render_keymap_picker_modal_handles_many_custom_keymaps_and_scrolls()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = std::env::temp_dir().join(format!(
+            "kerm-tui-keymap-picker-scroll-test-{}",
+            std::process::id()
+        ));
+        if dir.exists() {
+            fs::remove_dir_all(&dir)?;
         }
+        fs::create_dir_all(&dir)?;
+        for idx in 1..=14 {
+            let name = format!("custom-{idx:02}");
+            fs::write(dir.join(format!("{name}.toml")), "base = \"vim\"\n")?;
+        }
+        let registry = KeymapRegistry::load_from_dir(&dir);
+        assert_eq!(registry.entries().len(), 17);
+
+        let common = CommonKeymap::from_preset(KeymapPreset::Default);
+        let (rendered, layout, _) =
+            render_picker_with_keymap("custom-14", &registry, &default_labels(), &common)?;
+        assert!(layout.modal.height <= 24);
+        assert!(layout.modal.width <= 80);
+        assert!(layout.offset > 0, "selection at end must scroll window");
+        assert!(rendered.contains("custom · base: vim"));
+        assert!(rendered.contains("(current)"));
+
+        let last_row_y = layout.list.y + layout.list.height - 1;
+        let hit = hit_list_row(
+            layout.list,
+            layout.offset,
+            registry.entries().len(),
+            Position::new(layout.list.x + 1, last_row_y),
+        );
+        assert_eq!(hit, Some(16));
+
+        fs::remove_dir_all(&dir)?;
         Ok(())
     }
 }

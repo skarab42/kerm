@@ -1,143 +1,22 @@
 //! Meet-specific semantic keybinding actions, 3-layer preset/file resolution, and chord tracking.
 
+mod actions;
 #[cfg(test)]
 mod tests;
 
-use std::{collections::BTreeMap, str::FromStr};
+use std::collections::BTreeMap;
 
 use kerm_tui::{
     CommonComposerAction, CommonKeymap, CommonNavAction, Keymap, KeymapFile, KeymapPreset,
-    keymap::common_nav_defaults,
+    define_scaffold_sections, keymap::common_nav_defaults,
 };
 
-/// Global `kerm-meet` shortcuts (`[meet.global]`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(crate) enum MeetGlobalAction {
-    /// Open the interactive live-preview theme picker modal.
-    OpenThemePicker,
-}
-
-impl MeetGlobalAction {
-    /// Parses a `snake_case` action name from `[meet.global]` in `keymap.toml`.
-    #[must_use]
-    pub(crate) fn parse_name(raw: &str) -> Option<Self> {
-        (raw.trim() == "open_theme_picker").then_some(Self::OpenThemePicker)
-    }
-}
-
-impl FromStr for MeetGlobalAction {
-    type Err = ();
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        Self::parse_name(s).ok_or(())
-    }
-}
-
-/// Lobby-specific actions (`[meet.lobby]`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(crate) enum MeetLobbyAction {
-    /// Generate a random room name and focus the room input field.
-    RandomRoom,
-}
-
-impl MeetLobbyAction {
-    /// Parses a `snake_case` action name from `[meet.lobby]` in `keymap.toml`.
-    #[must_use]
-    pub(crate) fn parse_name(raw: &str) -> Option<Self> {
-        (raw.trim() == "random_room").then_some(Self::RandomRoom)
-    }
-}
-
-impl FromStr for MeetLobbyAction {
-    type Err = ();
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        Self::parse_name(s).ok_or(())
-    }
-}
-
-/// Room controls & participant-list actions (`[meet.controls]`, inheriting non-conflicting
-/// `[common.nav]` motions without `move_left`/`move_right`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(crate) enum MeetControlsAction {
-    /// Scroll the participant list up by one row.
-    MoveUp,
-    /// Scroll the participant list down by one row.
-    MoveDown,
-    /// Scroll the room chat stream up by a page.
-    PageUp,
-    /// Scroll the room chat stream down by a page.
-    PageDown,
-    /// Scroll the room chat stream up by half a page.
-    HalfPageUp,
-    /// Scroll the room chat stream down by half a page.
-    HalfPageDown,
-    /// Jump to the oldest retained room chat message.
-    JumpTop,
-    /// Jump to the newest room chat message at the bottom.
-    JumpBottom,
-    /// Toggle local microphone mute.
-    ToggleMic,
-    /// Toggle local camera mute.
-    ToggleCamera,
-    /// Toggle local raised-hand state.
-    ToggleHand,
-    /// Toggle remote video stage rendering.
-    ToggleVideoStage,
-    /// Pin the next video speaker.
-    NextSpeaker,
-    /// Pin the previous video speaker.
-    PrevSpeaker,
-    /// Open the audio device picker modal.
-    OpenAudioPicker,
-    /// Open the webcam device picker modal.
-    OpenCameraPicker,
-    /// Leave the active room and return to the lobby.
-    LeaveRoom,
-    /// Open the scrollable `/help` modal.
-    OpenHelp,
-}
-
-impl MeetControlsAction {
-    /// Parses a `snake_case` action name from `[meet.controls]` in `keymap.toml`.
-    #[must_use]
-    pub(crate) fn parse_name(raw: &str) -> Option<Self> {
-        match raw.trim() {
-            "move_up" => Some(Self::MoveUp),
-            "move_down" => Some(Self::MoveDown),
-            "page_up" => Some(Self::PageUp),
-            "page_down" => Some(Self::PageDown),
-            "half_page_up" => Some(Self::HalfPageUp),
-            "half_page_down" => Some(Self::HalfPageDown),
-            "jump_top" => Some(Self::JumpTop),
-            "jump_bottom" => Some(Self::JumpBottom),
-            "toggle_mic" => Some(Self::ToggleMic),
-            "toggle_camera" => Some(Self::ToggleCamera),
-            "toggle_hand" => Some(Self::ToggleHand),
-            "toggle_video_stage" => Some(Self::ToggleVideoStage),
-            "next_speaker" => Some(Self::NextSpeaker),
-            "prev_speaker" => Some(Self::PrevSpeaker),
-            "open_audio_picker" => Some(Self::OpenAudioPicker),
-            "open_camera_picker" => Some(Self::OpenCameraPicker),
-            "leave_room" => Some(Self::LeaveRoom),
-            "open_help" => Some(Self::OpenHelp),
-            _ => None,
-        }
-    }
-}
-
-impl FromStr for MeetControlsAction {
-    type Err = ();
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        Self::parse_name(s).ok_or(())
-    }
-}
+pub(crate) use self::actions::{MeetControlsAction, MeetGlobalAction, MeetLobbyAction};
 
 /// Resolved keybinding tables for `kerm-meet` across all 3 cascade layers:
 /// 1. Built-in [`KeymapPreset`] (`default`, `vim`, `vscode`)
-/// 2. Shared `[common.*]` overrides from `keymap.toml`
-/// 3. App-specific `[meet.*]` overrides from `keymap.toml`
+/// 2. Shared `[common.*]` overrides from a custom keymap file
+/// 3. App-specific `[meet.*]` overrides from a custom keymap file
 #[derive(Debug, Clone)]
 pub(crate) struct MeetKeymap {
     pub(crate) preset: KeymapPreset,
@@ -223,6 +102,26 @@ impl MeetKeymap {
             .or_else(|| self.common.composer.pending_prefix())
             .or_else(|| self.common.modal.pending_prefix())
     }
+
+    define_scaffold_sections!(
+        pub(crate) fn scaffold_sections,
+        "meet",
+        Self::from_preset,
+        [
+            ("global", None, global),
+            ("lobby", None, lobby),
+            (
+                "controls",
+                Some("Inherits [common.nav] motions (excluding left/right/confirm/cancel)."),
+                controls
+            ),
+            (
+                "composer",
+                Some("Inherits [common.composer]; overrides here apply only to room chat."),
+                composer
+            ),
+        ]
+    );
 
     /// Clears any in-progress multi-key chord state across all meet and common keymaps.
     pub(crate) fn reset_pending(&mut self) {

@@ -32,8 +32,8 @@ use crossterm::event::{EventStream, MouseEventKind};
 use futures_util::StreamExt;
 use kerm_chat_core::config::{ConfigStore, UserConfig};
 use kerm_tui::{
-    TerminalEvent, TerminalSession, ThemeRegistry, drain_wheel_burst, poll_ready_terminal_event,
-    wheel_scroll_direction,
+    KeymapRegistry, TerminalEvent, TerminalSession, ThemeRegistry, drain_wheel_burst,
+    poll_ready_terminal_event, wheel_scroll_direction,
 };
 use tokio::sync::mpsc;
 use tracing::info;
@@ -71,12 +71,12 @@ enum LoopEvent {
 pub(crate) async fn run(
     store: ConfigStore,
     user_config: UserConfig,
-    theme_registry: ThemeRegistry,
+    registries: (ThemeRegistry, KeymapRegistry),
     initial_token: Option<String>,
 ) -> Result<()> {
     let mut session = TerminalSession::enter_with_mouse(user_config.ui.mouse_capture)?;
     let (state, ctx, rx) =
-        init_runtime_session(store, user_config, theme_registry, initial_token.as_deref());
+        init_runtime_session(store, user_config, registries, initial_token.as_deref());
     run_loop(&mut session, state, ctx, rx).await
 }
 

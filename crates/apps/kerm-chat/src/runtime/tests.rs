@@ -1167,7 +1167,10 @@ fn restart_excludes_message_bearing_commands_from_existing_history_file()
     let (mut state, _ctx, _rx) = super::init_runtime_session(
         store,
         UserConfig::default(),
-        kerm_tui::ThemeRegistry::builtin(),
+        (
+            kerm_tui::ThemeRegistry::builtin(),
+            kerm_tui::KeymapRegistry::built_in(),
+        ),
         None,
     );
 

@@ -16,8 +16,6 @@ mod update;
 mod update_tests;
 mod video;
 
-use std::path::PathBuf;
-
 use crossterm::event::{KeyEvent, MouseEvent};
 use kerm_core::{ReleaseInfo, UpdateCheckFrequency, UpdateEvent};
 use kerm_meet_media::{
@@ -69,10 +67,10 @@ pub(crate) enum Action {
     },
     /// Optional Infomaniak `/2/profile` display name loaded asynchronously on lobby startup.
     ProfileNickLoaded(DisplayName),
-    /// Reloaded `keymap.toml` overrides from disk.
-    KeymapReloaded(KeymapFile),
-    /// Result of creating/opening `keymap.toml` in the OS default editor.
-    KeymapEditResult(Result<PathBuf, String>),
+    /// Reloaded custom `.toml` keymaps registry from disk.
+    KeymapsReloaded(kerm_tui::KeymapRegistry),
+    /// Result of creating, opening, or updating a custom keymap `.toml` file.
+    KeymapFileResult(kerm_tui::KeymapFileOutcome),
     /// Reloaded custom `.toml` themes registry from disk.
     ThemesReloaded(kerm_tui::ThemeRegistry),
     /// Result of creating or opening a custom theme `.toml` in the OS default editor.
@@ -82,7 +80,7 @@ pub(crate) enum Action {
 }
 
 /// Declarative side effects executed by `runtime.rs` outside the pure reducer.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub(crate) enum Effect {
     /// Start a new XMPP/MUC/Jingle session tagged with `generation`.
     Connect {
@@ -128,12 +126,20 @@ pub(crate) enum Effect {
     EditTheme { name: String },
     /// Reload custom `.toml` themes from `<themes_dir>`.
     ReloadThemes,
-    /// Persist a newly chosen keymap preset to shared `config.toml`.
-    SaveKeymap(KeymapPreset),
-    /// Ensure `keymap.toml` exists and open it in the OS default editor.
-    EditKeymap,
-    /// Reload `keymap.toml` overrides from disk.
-    ReloadKeymap,
+    /// Persist a newly chosen keymap name to shared `config.toml`.
+    SaveKeymap(String),
+    /// Create a brand-new `<keymaps_dir>/<name>.toml` file and open it in the OS editor.
+    CreateKeymap {
+        name: String,
+        base: KeymapPreset,
+        source_overrides: Option<KeymapFile>,
+    },
+    /// Open an existing `<keymaps_dir>/<name>.toml` file in the OS editor.
+    EditKeymap { name: String },
+    /// Non-destructively append missing sections/actions to `<keymaps_dir>/<name>.toml`.
+    UpdateKeymap { name: String },
+    /// Reload custom `.toml` keymaps from `<keymaps_dir>`.
+    ReloadKeymaps,
     /// Persist `[meet.notifications]` settings to `config.toml`.
     SaveNotifications(MeetNotificationConfig),
     /// Persist `[ui] update_check` frequency to shared `config.toml`.
@@ -209,14 +215,13 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
 
 fn reduce_config_action(state: &mut AppState, action: Action) -> Vec<Effect> {
     match action {
-        Action::KeymapReloaded(file) => {
-            state.reload_keymap_file(file);
-            state.set_info_banner(t!("keymap.reloaded").into_owned());
+        Action::KeymapsReloaded(registry) => {
+            let count = registry.custom_count();
+            state.reload_keymaps(registry);
+            state.set_info_banner(t!("keymap.reloaded", count = count).into_owned());
             Vec::new()
         }
-        Action::KeymapEditResult(result) => {
-            composer::apply_file_edit_result(state, result, "keymap.opened", "keymap.open_failed")
-        }
+        Action::KeymapFileResult(outcome) => apply_keymap_file_result(state, outcome),
         Action::ThemesReloaded(registry) => {
             let count = registry.custom_count();
             state.reload_themes(registry);
@@ -249,6 +254,39 @@ fn reduce_config_action(state: &mut AppState, action: Action) -> Vec<Effect> {
         }
         _ => Vec::new(),
     }
+}
+
+fn apply_keymap_file_result(
+    state: &mut AppState,
+    outcome: kerm_tui::KeymapFileOutcome,
+) -> Vec<Effect> {
+    let mut created_name = None;
+    let banner = kerm_tui::apply_keymap_file_outcome(outcome, |name, registry| {
+        state.keymap_registry = registry;
+        state.apply_keymap_name(&name);
+        created_name = Some(state.keymap_name.clone());
+    });
+    let key = format!("keymap.{}", banner.suffix);
+    let detail_str = if banner.detail.is_empty() {
+        banner.value.as_str()
+    } else {
+        banner.detail.as_str()
+    };
+    let text = t!(
+        &key,
+        path = banner.value.as_str(),
+        name = banner.value.as_str(),
+        items = banner.detail.as_str(),
+        sections = banner.detail.as_str(),
+        detail = detail_str,
+        count = banner.count
+    )
+    .into_owned();
+    match banner.kind {
+        kerm_tui::BannerKind::Info => state.set_info_banner(text),
+        kerm_tui::BannerKind::Error => state.set_error_banner(text),
+    }
+    created_name.into_iter().map(Effect::SaveKeymap).collect()
 }
 
 pub(super) fn leave_room(state: &mut AppState) -> Vec<Effect> {
