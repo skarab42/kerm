@@ -14,16 +14,14 @@ use kerm_chat_api::models::{
 use kerm_chat_core::{
     config::{NotificationConfig, NotifyMode},
     loader::{ChannelsRefreshSnapshot, UnreadThreadsTotals},
+    notify::{CHANNEL_NOTIFY_COOLDOWN, post_mentions_user},
 };
 use kerm_tui::ThemePreset;
 use uuid::Uuid;
 
 use super::{
     Action, Effect, PostAction, PostEffect, SessionEffect,
-    notify::{
-        CHANNEL_NOTIFY_COOLDOWN, maybe_notify_incoming_post, post_mentions_user, sync_window_title,
-        total_unread_badge_count,
-    },
+    notify::{maybe_notify_incoming_post, sync_window_title, total_unread_badge_count},
     reduce,
 };
 use crate::state::{AppState, ChannelEntry};
@@ -453,7 +451,8 @@ fn slash_notify_command_and_autocomplete_work() {
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
     use crate::command::{
-        CompletionContext, ParsedInput, SlashCommand, complete_slash, parse_input,
+        CompletionContext, DomainSlashCommand, ParsedInput, SlashCommand, complete_slash,
+        parse_input,
     };
 
     let ctx = CompletionContext {
@@ -469,7 +468,9 @@ fn slash_notify_command_and_autocomplete_work() {
     assert_eq!(labels, vec!["off", "mentions", "all", "test"]);
     assert_eq!(
         parse_input("/notify mentions"),
-        ParsedInput::Command(SlashCommand::Notify(Some("mentions".to_owned())))
+        ParsedInput::Command(SlashCommand::Domain(DomainSlashCommand::Notify(Some(
+            "mentions".to_owned()
+        ))))
     );
 
     let (mut state, _, _, _, _) = setup_notify_state(NotifyMode::Off);
@@ -549,7 +550,7 @@ fn notify_settings_modal_handles_mouse() {
 
     let (mut state, _, _, _, _) = setup_notify_state(NotifyMode::All);
     state.open_overlay(Overlay::NotifySettings(NotifySettingsState::open(
-        state.notifications.mode.as_index(),
+        ui::notify_mode_index(state.notifications.mode),
     )));
     let backend = TestBackend::new(100, 30);
     let mut terminal =

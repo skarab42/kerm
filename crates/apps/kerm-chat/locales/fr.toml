@@ -126,6 +126,7 @@ mute_target_not_found = "Aucun canal ni catégorie personnalisée pour « %{quer
 channel_muted = "Canal #%{channel} mis en sourdine."
 channel_unmuted = "Sourdine retirée sur #%{channel}."
 channel_muted_by_category = "#%{channel} est muet via la catégorie « %{category} » — tape /unmute %{category}."
+channel_fallback = "canal"
 category_muted = "Catégorie « %{category} » mise en sourdine."
 category_unmuted = "Sourdine retirée sur la catégorie « %{category} »."
 ws_not_found = "Aucun espace correspondant à « %{query} »."

@@ -10,7 +10,7 @@ use ratatui::{
 use rust_i18n::t;
 
 use super::sidebar_rows::build_row_item;
-use crate::state::{AppState, ChannelEntry, FocusPane, LoadStatus};
+use crate::state::{AppState, ChannelEntry, FocusPane, LoadStatus, SidebarRow};
 
 /// Renders the sidebar into `area`.
 pub(crate) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
@@ -60,13 +60,7 @@ fn render_channel_list(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     }
 
     let focused = state.focus == FocusPane::Sidebar;
-    let width = usize::from(area.width);
-    let items: Vec<ListItem<'_>> = state
-        .sidebar_rows
-        .iter()
-        .enumerate()
-        .map(|(idx, row)| build_row_item(row, idx == state.selected_row, focused, width, state))
-        .collect();
+    let items = build_sidebar_items(state, focused, usize::from(area.width));
 
     let list = if focused {
         List::new(items).highlight_style(state.theme.selection_style())
@@ -75,13 +69,33 @@ fn render_channel_list(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     };
 
     let mut list_state = ListState::default();
-    list_state.select(Some(state.selected_row));
+    list_state.select(Some(sidebar_visual_index(
+        &state.sidebar_rows,
+        state.selected_row,
+    )));
     frame.render_stateful_widget(list, area, &mut list_state);
 
     let mut regions = state.layout.get();
     regions.sidebar_list = area;
     regions.sidebar_offset = list_state.offset();
     state.layout.set(regions);
+}
+
+fn build_sidebar_items(state: &AppState, focused: bool, width: usize) -> Vec<ListItem<'_>> {
+    let mut items = Vec::with_capacity(sidebar_visual_len(&state.sidebar_rows));
+    for (idx, row) in state.sidebar_rows.iter().enumerate() {
+        if sidebar_has_spacer_before(&state.sidebar_rows, idx) {
+            items.push(ListItem::new(Line::raw("")));
+        }
+        items.push(build_row_item(
+            row,
+            idx == state.selected_row,
+            focused,
+            width,
+            state,
+        ));
+    }
+    items
 }
 
 /// Canonical unread/mention badge kind shared between the sidebar and Quick Switcher.
@@ -108,3 +122,46 @@ pub(super) fn resolve_unread_badge(entry: &ChannelEntry) -> Option<UnreadBadge> 
 }
 
 pub(super) use kerm_tui::truncate_to_width;
+
+/// Returns `true` when a blank visual spacer line is rendered immediately above `rows[idx]`.
+fn sidebar_has_spacer_before(rows: &[SidebarRow], idx: usize) -> bool {
+    idx > 0 && matches!(rows.get(idx), Some(SidebarRow::Header(_)))
+}
+
+/// Returns total rendered visual row count including blank section spacers.
+pub(crate) fn sidebar_visual_len(rows: &[SidebarRow]) -> usize {
+    let spacers = (1..rows.len())
+        .filter(|&idx| sidebar_has_spacer_before(rows, idx))
+        .count();
+    rows.len() + spacers
+}
+
+/// Maps a logical `sidebar_rows` index to its visual index in the rendered sidebar list.
+pub(crate) fn sidebar_visual_index(rows: &[SidebarRow], logical_idx: usize) -> usize {
+    if rows.is_empty() {
+        return 0;
+    }
+    let last = logical_idx.min(rows.len() - 1);
+    let spacers_before = (1..=last)
+        .filter(|&idx| sidebar_has_spacer_before(rows, idx))
+        .count();
+    logical_idx + spacers_before
+}
+
+/// Maps a rendered visual row index back to a logical `sidebar_rows` index (`None` on spacers).
+pub(crate) fn sidebar_logical_index(rows: &[SidebarRow], visual_idx: usize) -> Option<usize> {
+    let mut cursor = 0_usize;
+    for logical_idx in 0..rows.len() {
+        if sidebar_has_spacer_before(rows, logical_idx) {
+            if cursor == visual_idx {
+                return None;
+            }
+            cursor += 1;
+        }
+        if cursor == visual_idx {
+            return Some(logical_idx);
+        }
+        cursor += 1;
+    }
+    None
+}

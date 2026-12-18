@@ -25,6 +25,7 @@ mod notify;
 mod notify_tests;
 mod onboarding;
 mod overlays;
+pub(crate) mod params;
 mod post_items_picker;
 #[cfg(test)]
 mod post_items_picker_tests;
@@ -50,7 +51,10 @@ mod workspace;
 
 pub(crate) use self::{
     drafts::{DraftClearPolicy, DraftDeleteFailure, flush_active_drafts},
-    effects::{Effect, MediaEffect, PostEffect, QueryEffect, SessionEffect, StatusEffect},
+    effects::{
+        Effect, MediaEffect, PostEffect, QueryEffect, SendAttachmentsParams, SessionEffect,
+        StatusEffect,
+    },
     meet::{MeetAction, MeetEffect, MeetLaunchRequest},
     types::{
         Action, ClipboardTarget, DmAction, MediaAction, PostAction, ReplyOrigin, SearchAction,
@@ -68,7 +72,7 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
         Action::FocusChanged(focused) => {
             state.terminal_focused = focused;
             if focused {
-                workspace::maybe_emit_read_receipt(state)
+                focus_regained_effects(state)
             } else {
                 Vec::new()
             }
@@ -95,7 +99,19 @@ fn with_focus_recovery(
     state.terminal_focused = true;
     let mut effects = run(state);
     if regained_focus && !state.should_quit {
-        effects.extend(workspace::maybe_emit_read_receipt(state));
+        effects.extend(focus_regained_effects(state));
+    }
+    effects
+}
+
+fn focus_regained_effects(state: &mut AppState) -> Vec<Effect> {
+    let mut effects = workspace::maybe_emit_read_receipt(state);
+    if matches!(
+        state.connection_state,
+        kerm_chat_rt::ConnectionState::Connected
+            | kerm_chat_rt::ConnectionState::Reconnecting { .. }
+    ) {
+        effects.push(Effect::Session(SessionEffect::WakeRealtime));
     }
     effects
 }
@@ -184,14 +200,16 @@ fn reduce_post(state: &mut AppState, action: PostAction) -> Vec<Effect> {
             reset_scroll,
             is_around,
         } => {
-            state.apply_post_list(LoadedPostPage {
-                channel_id,
-                request_id,
-                posts,
-                users,
+            state.apply_post_list(
+                LoadedPostPage {
+                    channel_id,
+                    request_id,
+                    posts,
+                    users,
+                    is_around,
+                },
                 reset_scroll,
-                is_around,
-            });
+            );
             workspace::maybe_emit_read_receipt(state)
         }
         PostAction::OlderLoaded {
@@ -271,7 +289,6 @@ fn reduce_paged_posts_loaded(
         request_id,
         posts,
         users,
-        reset_scroll: false,
         is_around: false,
     };
     if is_newer {
@@ -289,8 +306,8 @@ fn reduce_post_sent(state: &mut AppState, generation: u64, sent: SentPost) -> Ve
     }
     let channel_id = sent.post.channel_id;
     let sent_message = sent.post.message.clone();
-    if state.protected_channel_draft == Some(channel_id) {
-        state.protected_channel_draft = None;
+    if state.drafts.protected_channel_draft == Some(channel_id) {
+        state.drafts.protected_channel_draft = None;
     }
     state.upsert_post(sent.post);
     let mut effects = drafts::clear_sent_draft_if_unchanged(

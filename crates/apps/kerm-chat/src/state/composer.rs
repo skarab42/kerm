@@ -29,7 +29,7 @@ impl AppState {
             Overlay::MediaPreview(p) if matches!(p.content, MediaPreviewContent::Loading)
         );
         let update_busy = matches!(&self.overlay, Overlay::Update(u) if u.is_busy());
-        !self.typing_users.is_empty()
+        !self.typing.is_empty()
             || self.is_loading()
             || self.is_thread_loading()
             || self.is_threads_view_loading()

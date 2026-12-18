@@ -3,12 +3,9 @@
 use std::{collections::HashSet, sync::Arc};
 
 use kerm_chat_api::{ChatClient, PostPageCursor, Subdomain};
-use kerm_chat_core::{
-    loader::{
-        load_channel_posts, log_and_format_error, mark_channel_viewed, refresh_channels,
-        refresh_statuses, send_post,
-    },
-    params::PostLoadParams,
+use kerm_chat_core::loader::{
+    get_post, load_channel_posts, mark_channel_viewed, refresh_channels, refresh_statuses,
+    send_post,
 };
 use uuid::Uuid;
 
@@ -16,7 +13,9 @@ use super::{
     RuntimeContext, load_error_to_action, load_error_to_action_with, send_action,
     thread_tasks::post_or_reply_sent_action, unauthorized_action,
 };
-use crate::action::{Action, DraftClearPolicy, PostAction, WorkspaceAction};
+use crate::action::{
+    Action, DraftClearPolicy, PostAction, WorkspaceAction, params::PostLoadParams,
+};
 
 pub(super) struct RefreshChannelsParams {
     pub(super) generation: u64,
@@ -308,11 +307,7 @@ pub(super) fn spawn_load_post_for_jump(
     post_id: Uuid,
 ) {
     ctx.spawn_api_result_or(
-        move |api| async move {
-            api.get_post(&subdomain, post_id)
-                .await
-                .map_err(|err| log_and_format_error("get_post", &err))
-        },
+        move |api| async move { get_post(&api, &subdomain, post_id).await },
         move |post| jump_loaded_action(generation, Ok(Box::new(post))),
         move |err, env| {
             load_error_to_action_with(&err, env, generation, |msg| {

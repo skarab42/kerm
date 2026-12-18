@@ -5,7 +5,8 @@ use color_eyre::Result;
 use kerm_core::BearerToken;
 use kerm_meet_rt::DisplayName;
 use kerm_tui::{
-    KeymapRegistry, ThemeRegistry, UiConfigStore, cli::save_if_overridden, sanitize_terminal_text,
+    KeymapRegistry, ThemeRegistry, UiConfigStore, apply_common_cli_overrides,
+    cli::save_if_overridden, sanitize_terminal_text,
 };
 use tracing::info;
 
@@ -38,20 +39,13 @@ pub fn run_cli() -> Result<()> {
     let store = ConfigStore::new();
     let registries = load_and_validate_registries(&store, &mut args);
     let mut cfg = store.load_config();
-    let ui_changed = cfg.ui.apply_cli_overrides(&args.common);
-    if let Some(ui) = save_if_overridden(ui_changed, || {
-        store.update_ui_preferences(|ui| {
-            ui.apply_cli_overrides(&args.common);
-        })
-    }) {
-        cfg.ui = ui;
-    }
+    apply_common_cli_overrides(&store, &args.common, &mut cfg.ui, &mut cfg.tui);
     let has_persisted_nick = store.has_persisted_nick();
     apply_cli_nick_override(&store, &mut cfg, args.nick.as_ref());
     let locale = i18n::init(cfg.ui.lang.as_deref());
     let rt = tokio::runtime::Runtime::new()?;
     if args.common.update {
-        rt.block_on(kerm_core::update::run_cli_update_printed(
+        rt.block_on(kerm_tui::run_cli_update_printed(
             ("kerm-meet", env!("CARGO_PKG_VERSION")),
             &store.kerm_paths().update_state_path(),
             |k| rust_i18n::t!(k).into_owned(),
@@ -64,7 +58,7 @@ pub fn run_cli() -> Result<()> {
         version = env!("CARGO_PKG_VERSION"),
         locale,
         theme = ?cfg.ui.theme,
-        keymap = ?cfg.ui.keymap,
+        keymap = ?cfg.tui.keymap,
         has_initial_room = launch.initial_room.is_some(),
         from_chat = launch.from_chat,
         log_path = %log_path.display(),

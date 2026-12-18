@@ -5,15 +5,16 @@ use kerm_chat_api::{ApiError, Subdomain};
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message;
 use tracing::warn;
+use uuid::Uuid;
 
 use super::{RealtimeCommand, SessionState, WsStream, send_event};
 use crate::{
     RealtimeError,
     event::RealtimeEvent,
-    protocol::{encode_subscribe, presence_channel_name},
+    protocol::{encode_subscribe, encode_unsubscribe, presence_channel_name},
 };
 
-pub(super) enum SubscribeOutcome {
+enum SubscribeOutcome {
     Subscribed,
     Forbidden(ApiError),
     Closed,
@@ -23,8 +24,38 @@ const fn is_forbidden_auth_error(err: &ApiError) -> bool {
     matches!(err, ApiError::Forbidden { .. })
 }
 
-pub(super) fn auth_warning(channel: &str, err: &ApiError) -> RealtimeEvent {
+fn auth_warning(channel: &str, err: &ApiError) -> RealtimeEvent {
     RealtimeEvent::Warning(format!("failed to authorize {channel}: {err}"))
+}
+
+pub(super) async fn watch_channel(
+    ws: &mut WsStream,
+    session: &mut SessionState<'_>,
+    socket_id: &str,
+    (subdomain, channel_id): (Subdomain, Uuid),
+) -> Result<Option<RealtimeEvent>, RealtimeError> {
+    if let Some((_, prev_id)) = session.watched_channel {
+        if prev_id == channel_id {
+            return Ok(None);
+        }
+        let unsub = encode_unsubscribe(&presence_channel_name(prev_id))?;
+        ws.send(Message::Text(unsub.into())).await?;
+        session.watched_channel = None;
+    }
+    let ch = presence_channel_name(channel_id);
+    match subscribe_one(ws, session, &subdomain, socket_id, &ch).await {
+        Ok(SubscribeOutcome::Subscribed) => {
+            session.watched_channel = Some((subdomain, channel_id));
+            Ok(None)
+        }
+        Ok(SubscribeOutcome::Forbidden(err)) => Ok(Some(auth_warning(&ch, &err))),
+        Ok(SubscribeOutcome::Closed) => Ok(None),
+        Err(RealtimeError::Authorization(err)) => {
+            warn!(channel = %ch, error = %err, "broadcasting auth failed");
+            Ok(Some(auth_warning(&ch, &err)))
+        }
+        Err(err) => Err(err),
+    }
 }
 
 /// Applies any `WatchChannel` commands queued while disconnected so reconnect subscribes
@@ -90,7 +121,7 @@ pub(super) async fn subscribe_all(
     Ok(true)
 }
 
-pub(super) async fn subscribe_one(
+async fn subscribe_one(
     ws: &mut WsStream,
     session: &SessionState<'_>,
     subdomain: &Subdomain,

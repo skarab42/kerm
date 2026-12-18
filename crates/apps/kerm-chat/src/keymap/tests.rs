@@ -262,7 +262,7 @@ fn pending_chord_cancels_on_esc_without_clearing_selection_and_resets_on_focus_c
     let p1 = make_post(10, ch_id, "first", 1000);
     let p2 = make_post(11, ch_id, "second", 2000);
     state.active_channel_id = Some(ch_id);
-    state.stream.posts = vec![p1.clone(), p2.clone()];
+    state.stream.buffer.posts = vec![p1.clone(), p2.clone()];
     state.stream.selected_post_id = Some(p2.id);
     state.focus = FocusPane::Messages;
 

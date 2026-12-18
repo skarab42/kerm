@@ -10,7 +10,9 @@ use serde::{Deserialize, Serialize};
 use tracing::warn;
 
 use super::{ReleaseInfo, UpdateCheckResult};
-use crate::{CoreError, UpdateCheckFrequency, env_disable_update_check};
+use crate::{
+    CoreError, UpdateCheckFrequency, env_disable_update_check, fs_security::write_file_atomic,
+};
 
 /// Post-update changelog awaiting one-time display on the next launch of `version`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,21 +99,17 @@ pub fn load_update_state(path: &Path) -> UpdateState {
     }
 }
 
-/// Persists `state` to `path` as pretty-printed JSON, creating parent directories as needed.
+/// Atomically persists `state` to `path` as pretty-printed JSON, creating parent directories
+/// as needed.
 ///
 /// # Errors
 ///
-/// Returns [`CoreError::Io`] if directory creation or writing fails, or [`CoreError::InvalidInput`]
-/// if JSON serialization fails.
+/// Returns [`CoreError::Io`] if directory creation or atomic writing fails, or
+/// [`CoreError::InvalidInput`] if JSON serialization fails.
 pub fn save_update_state(path: &Path, state: &UpdateState) -> Result<(), CoreError> {
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        fs::create_dir_all(parent)?;
-    }
     let serialized = serde_json::to_string_pretty(state)
         .map_err(|err| CoreError::invalid_input("update_state", err.to_string()))?;
-    fs::write(path, serialized)?;
+    write_file_atomic(path, serialized.as_bytes())?;
     Ok(())
 }
 

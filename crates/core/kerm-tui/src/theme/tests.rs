@@ -7,8 +7,9 @@ use std::{
 use ratatui::style::{Color, Modifier};
 
 use super::{
-    Theme, ThemeCommandArg, ThemePreset, ThemeRegistry, create_theme_file,
-    normalize_custom_theme_name, parse_theme_command_arg, resolve_existing_theme_file,
+    NamedColor, Theme, ThemeColor, ThemeCommandArg, ThemePalette, ThemePreset, ThemeRegistry,
+    create_theme_file, normalize_custom_theme_name, parse_theme_command_arg,
+    resolve_existing_theme_file,
 };
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -318,7 +319,7 @@ fn rejects_invalid_and_reserved_theme_names() {
             "expected {bad:?} rejected"
         );
         assert_eq!(
-            create_theme_file(&dir, bad, Theme::from_preset(ThemePreset::Tokyo))
+            create_theme_file(&dir, bad, ThemePalette::from_preset(ThemePreset::Tokyo))
                 .err()
                 .map(|e| e.kind()),
             Some(io::ErrorKind::InvalidInput)
@@ -345,9 +346,10 @@ fn create_and_resolve_theme_files_clone_uncommented_and_round_trip() -> Result<(
     );
     assert!(!dir.join("my-nord.toml").exists());
 
-    // Creating from a built-in preset writes all 18 tokens uncommented with no `base` key.
-    let tokyo = Theme::from_preset(ThemePreset::Tokyo);
-    let path = create_theme_file(&dir, "My-Nord", tokyo)?;
+    // Creating from a built-in preset writes all tokens uncommented with no `base` key.
+    let tokyo_palette = ThemePalette::from_preset(ThemePreset::Tokyo);
+    let tokyo = Theme::from_palette(tokyo_palette);
+    let path = create_theme_file(&dir, "My-Nord", tokyo_palette)?;
     assert_eq!(path, dir.join("my-nord.toml"));
     let body = fs::read_to_string(&path)?;
     assert!(!body.contains("base ="));
@@ -358,9 +360,13 @@ fn create_and_resolve_theme_files_clone_uncommented_and_round_trip() -> Result<(
 
     // Creating again must fail with AlreadyExists (never overwrite or silently succeed).
     assert_eq!(
-        create_theme_file(&dir, "my-nord", Theme::from_preset(ThemePreset::Light))
-            .err()
-            .map(|e| e.kind()),
+        create_theme_file(
+            &dir,
+            "my-nord",
+            ThemePalette::from_preset(ThemePreset::Light)
+        )
+        .err()
+        .map(|e| e.kind()),
         Some(io::ErrorKind::AlreadyExists)
     );
 
@@ -381,32 +387,34 @@ fn create_and_resolve_theme_files_clone_uncommented_and_round_trip() -> Result<(
 #[test]
 fn create_theme_file_clones_custom_theme_with_all_color_variants() -> Result<(), io::Error> {
     let dir = temp_themes_dir("clone-mixed");
-    let mixed = Theme {
-        monochrome: false,
-        accent: Color::Cyan,
-        accent_secondary: Color::LightMagenta,
-        badge_fg: Color::Black,
-        border_active: Color::Indexed(141),
-        border_inactive: Color::DarkGray,
-        divider: Color::Gray,
-        text: Color::Reset,
-        text_muted: Color::White,
-        selection_bg: Color::Blue,
-        selection_fg: Color::LightYellow,
-        badge_unread: Color::Green,
-        badge_mention: Color::LightRed,
-        status_online: Color::LightGreen,
-        status_away: Color::Yellow,
-        status_dnd: Color::Red,
-        status_offline: Color::Magenta,
-        error: Color::LightBlue,
+    let mixed = ThemePalette {
+        is_light: true,
+        surface_bg: ThemeColor::rgb(0xfa, 0xf8, 0xf5),
+        surface_fg: ThemeColor::rgb(0x11, 0x11, 0x11),
+        accent: ThemeColor::Named(NamedColor::Cyan),
+        accent_secondary: ThemeColor::Named(NamedColor::LightMagenta),
+        badge_fg: ThemeColor::Named(NamedColor::Black),
+        border_active: ThemeColor::Indexed(141),
+        border_inactive: ThemeColor::Named(NamedColor::DarkGray),
+        divider: ThemeColor::Named(NamedColor::Gray),
+        text: ThemeColor::Reset,
+        text_muted: ThemeColor::Named(NamedColor::White),
+        selection_bg: ThemeColor::Named(NamedColor::Blue),
+        selection_fg: ThemeColor::Named(NamedColor::LightYellow),
+        badge_unread: ThemeColor::Named(NamedColor::Green),
+        badge_mention: ThemeColor::Named(NamedColor::LightRed),
+        status_online: ThemeColor::Named(NamedColor::LightGreen),
+        status_away: ThemeColor::Named(NamedColor::Yellow),
+        status_dnd: ThemeColor::Named(NamedColor::Red),
+        status_offline: ThemeColor::Named(NamedColor::Magenta),
+        error: ThemeColor::Named(NamedColor::LightBlue),
         nick_palette: [
-            Color::LightCyan,
-            Color::Rgb(0x12, 0x34, 0x56),
-            Color::Indexed(42),
-            Color::Reset,
-            Color::DarkGray,
-            Color::LightMagenta,
+            ThemeColor::Named(NamedColor::LightCyan),
+            ThemeColor::rgb(0x12, 0x34, 0x56),
+            ThemeColor::Indexed(42),
+            ThemeColor::Reset,
+            ThemeColor::Named(NamedColor::DarkGray),
+            ThemeColor::Named(NamedColor::LightMagenta),
         ],
     };
     create_theme_file(&dir, "mixed", mixed)?;
@@ -416,7 +424,8 @@ fn create_theme_file_clones_custom_theme_with_all_color_variants() -> Result<(),
         return Err(io::Error::other("mixed theme should load cleanly"));
     };
     assert!(mixed_entry.is_custom);
-    assert_eq!(mixed_entry.theme, mixed);
+    assert_eq!(mixed_entry.palette, mixed);
+    assert_eq!(mixed_entry.theme, Theme::from_palette(mixed));
 
     fs::remove_dir_all(&dir)?;
     Ok(())

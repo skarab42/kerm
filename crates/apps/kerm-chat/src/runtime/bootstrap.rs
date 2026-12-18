@@ -5,7 +5,7 @@ use kerm_chat_core::{
     config::{ConfigStore, UserConfig},
     onboarding::OnboardingStorage,
 };
-use kerm_tui::{KeymapRegistry, ThemePreset, ThemeRegistry};
+use kerm_tui::{KeymapRegistry, ThemePreset, ThemeRegistry, TuiPreferences};
 use rust_i18n::t;
 use tokio::sync::mpsc;
 use tracing::warn;
@@ -20,7 +20,7 @@ use crate::{
 
 pub(super) fn init_runtime_session(
     store: ConfigStore,
-    user_config: UserConfig,
+    (user_config, tui_prefs): (UserConfig, TuiPreferences),
     (theme_registry, keymap_registry): (ThemeRegistry, KeymapRegistry),
     initial_token: Option<&str>,
 ) -> (AppState, RuntimeContext, mpsc::Receiver<Action>) {
@@ -38,9 +38,9 @@ pub(super) fn init_runtime_session(
     }
     state.theme_registry = theme_registry;
     state.apply_theme_name(&user_config.ui.theme);
-    state.mouse_capture = MouseCapture::from_bool(user_config.ui.mouse_capture);
+    state.mouse_capture = MouseCapture::from_bool(tui_prefs.mouse_capture);
     state.keymap_registry = keymap_registry;
-    state.apply_keymap_name(&user_config.ui.keymap);
+    state.apply_keymap_name(&tui_prefs.keymap);
     state.notifications = user_config.notifications;
     state.notify_caps = kerm_tui::NotifyCapabilities::from_env();
     if user_config.hide_muted {
@@ -64,7 +64,7 @@ pub(super) fn init_runtime_session(
         tx.clone(),
         |ev| Action::Workspace(crate::action::WorkspaceAction::Update(ev)),
     );
-    let ctx = RuntimeContext::new(api, store, user_config, tx, state.notify_caps);
+    let ctx = RuntimeContext::new(api, store, (user_config, tui_prefs), tx, state.notify_caps);
     (state, ctx, rx)
 }
 

@@ -21,7 +21,11 @@ use kerm_chat_rt::{
     ConnectionState, EventScope, PusherConfig, RealtimeCommand, RealtimeEvent,
     WorkspaceSubscription, run_session,
 };
-use tokio::{net::TcpListener, sync::mpsc, time::timeout};
+use tokio::{
+    net::TcpListener,
+    sync::{mpsc, oneshot},
+    time::timeout,
+};
 use tokio_tungstenite::{accept_async, tungstenite::Message};
 use tracing_subscriber::EnvFilter;
 use url::Url;
@@ -617,7 +621,10 @@ async fn immediate_close_after_handshake_does_not_reset_backoff()
     })
     .await;
 
-    assert_eq!(reconnects, vec![(1, 1), (2, 2)]);
+    assert_eq!(reconnects.len(), 2);
+    assert_eq!(reconnects[0], (1, 1));
+    assert_eq!(reconnects[1].0, 2);
+    assert!((1..=2).contains(&reconnects[1].1));
 
     drop(rx);
     let _ = timeout(Duration::from_secs(2), client_task).await;
@@ -820,6 +827,178 @@ async fn watch_channel_403_does_not_stall_pump_when_consumer_is_full()
 
     drop(rx);
     let _ = timeout(Duration::from_secs(2), client_task).await;
+    server_task.abort();
+    Ok(())
+}
+
+async fn spawn_closing_ws_server(
+    close_first_n: usize,
+) -> Result<(Url, tokio::task::JoinHandle<()>), Box<dyn std::error::Error>> {
+    let ws_listener = TcpListener::bind("127.0.0.1:0").await?;
+    let ws_addr = ws_listener.local_addr()?;
+    let handle = tokio::spawn(async move {
+        for conn_idx in 0..=close_first_n {
+            let Ok((stream, _)) = ws_listener.accept().await else {
+                break;
+            };
+            let Ok(mut ws) = accept_async(stream).await else {
+                break;
+            };
+            let est = r#"{"event":"pusher:connection_established","data":"{\"socket_id\":\"10.1\",\"activity_timeout\":60}"}"#;
+            let _ = ws.send(Message::Text(est.into())).await;
+            if conn_idx < close_first_n {
+                let _ = ws.send(Message::Close(None)).await;
+            } else {
+                while let Some(Ok(_)) = ws.next().await {}
+            }
+        }
+    });
+    Ok((Url::parse(&format!("ws://{ws_addr}"))?, handle))
+}
+
+#[tokio::test]
+async fn wake_interrupts_reconnect_backoff_and_resets_attempt_counter()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (ws_url, server_task) = spawn_closing_ws_server(3).await?;
+    let api = make_api_client(spawn_auth_server()?)?;
+    let mut cfg = PusherConfig::new(Vec::new());
+    cfg.ws_url_override = Some(ws_url);
+    let (tx, mut rx) = mpsc::channel(32);
+    let (cmd_tx, mut cmd_rx) = mpsc::channel(8);
+    let client_task = tokio::spawn(async move { run_session(&api, &cfg, &tx, &mut cmd_rx).await });
+
+    // Wait until attempt 2 enters reconnect backoff (1s-2s window), then wake immediately.
+    assert!(
+        wait_for_event(&mut rx, |e| matches!(
+            e,
+            RealtimeEvent::Connection(ConnectionState::Reconnecting { attempt: 2, .. })
+        ))
+        .await?
+    );
+    let woke_at = tokio::time::Instant::now();
+    cmd_tx.send(RealtimeCommand::Wake).await?;
+
+    // Because `Wake` resets backoff and skips the sleep, connection 2 connects rapidly and its
+    // immediate close schedules attempt 1 again.
+    let saw_reset_attempt = timeout(Duration::from_millis(800), async {
+        while let Some(ev) = rx.recv().await {
+            if matches!(
+                ev,
+                RealtimeEvent::Connection(ConnectionState::Reconnecting { attempt: 1, .. })
+            ) {
+                return true;
+            }
+        }
+        false
+    })
+    .await?;
+    assert!(saw_reset_attempt);
+    assert!(woke_at.elapsed() < Duration::from_millis(800));
+
+    drop(rx);
+    let _ = timeout(Duration::from_secs(2), client_task).await;
+    server_task.abort();
+    Ok(())
+}
+
+#[tokio::test]
+async fn wake_while_connected_probes_immediately_and_detects_dead_socket()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (ws_url, mut frames_rx, server_task) = spawn_recording_ws_server().await?;
+    let api = make_api_client(spawn_auth_server()?)?;
+    let mut cfg = PusherConfig::new(Vec::new());
+    cfg.ws_url_override = Some(ws_url);
+    cfg.activity_timeout_override = Some(Duration::from_secs(60));
+    cfg.pong_timeout = Duration::from_millis(80);
+
+    let (tx, mut rx) = mpsc::channel(32);
+    let (cmd_tx, mut cmd_rx) = mpsc::channel(8);
+    let client_task = tokio::spawn(async move { run_session(&api, &cfg, &tx, &mut cmd_rx).await });
+
+    assert!(
+        wait_for_event(&mut rx, |e| matches!(
+            e,
+            RealtimeEvent::Connection(ConnectionState::Connected)
+        ))
+        .await?
+    );
+
+    // Send two back-to-back Wake commands; only one ping probe should be sent while awaiting pong.
+    cmd_tx.send(RealtimeCommand::Wake).await?;
+    cmd_tx.send(RealtimeCommand::Wake).await?;
+
+    let frame = timeout(Duration::from_millis(500), frames_rx.recv()).await?;
+    assert!(frame.is_some_and(|f| f.contains("pusher:ping")));
+
+    // Server never replies with pusher:pong -> pong_timeout triggers reconnect quickly.
+    assert!(
+        timeout(Duration::from_millis(500), async {
+            while let Some(ev) = rx.recv().await {
+                if matches!(
+                    ev,
+                    RealtimeEvent::Connection(ConnectionState::Reconnecting { .. })
+                ) {
+                    return true;
+                }
+            }
+            false
+        })
+        .await?
+    );
+    assert!(
+        frames_rx.try_recv().is_err(),
+        "second Wake while awaiting pong must not send a duplicate ping"
+    );
+
+    drop(rx);
+    let _ = timeout(Duration::from_secs(2), client_task).await;
+    server_task.abort();
+    Ok(())
+}
+
+#[tokio::test]
+async fn dropping_event_receiver_sends_graceful_ws_close_frame()
+-> Result<(), Box<dyn std::error::Error>> {
+    let ws_listener = TcpListener::bind("127.0.0.1:0").await?;
+    let ws_addr = ws_listener.local_addr()?;
+    let (close_tx, close_rx) = oneshot::channel::<()>();
+
+    let server_task = tokio::spawn(async move {
+        let mut close_tx = Some(close_tx);
+        if let Ok((stream, _)) = ws_listener.accept().await
+            && let Ok(mut ws) = accept_async(stream).await
+        {
+            let est = r#"{"event":"pusher:connection_established","data":"{\"socket_id\":\"11.1\",\"activity_timeout\":60}"}"#;
+            let _ = ws.send(Message::Text(est.into())).await;
+            while let Some(Ok(msg)) = ws.next().await {
+                if matches!(msg, Message::Close(_)) {
+                    if let Some(tx) = close_tx.take() {
+                        let _ = tx.send(());
+                    }
+                    break;
+                }
+            }
+        }
+    });
+
+    let api = make_api_client(spawn_auth_server()?)?;
+    let mut cfg = PusherConfig::new(Vec::new());
+    cfg.ws_url_override = Some(Url::parse(&format!("ws://{ws_addr}"))?);
+    let (tx, mut rx) = mpsc::channel(16);
+    let (_cmd_tx, mut cmd_rx) = mpsc::channel(4);
+    let client_task = tokio::spawn(async move { run_session(&api, &cfg, &tx, &mut cmd_rx).await });
+
+    assert!(
+        wait_for_event(&mut rx, |e| matches!(
+            e,
+            RealtimeEvent::Connection(ConnectionState::Connected)
+        ))
+        .await?
+    );
+
+    drop(rx);
+    timeout(Duration::from_secs(2), client_task).await??;
+    timeout(Duration::from_secs(2), close_rx).await??;
     server_task.abort();
     Ok(())
 }

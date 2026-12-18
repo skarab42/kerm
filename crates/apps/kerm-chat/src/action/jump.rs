@@ -1,15 +1,10 @@
 //! In-app jump-to-post navigation for same-workspace kChat permalink embeds.
 
-use kerm_chat_api::{
-    PostPageCursor,
-    models::{
-        channel::ChannelType,
-        post::{PermalinkEmbed, Post},
-    },
-};
-use kerm_chat_core::{
-    attachments::{PermalinkTarget, extract_permalink_targets},
-    params::{PostLoadParams, ThreadLoadParams},
+use kerm_chat_api::{PostPageCursor, models::post::Post};
+use kerm_chat_core::permalink::{
+    LocalPermalinkContext, PermalinkJumpPlan, PermalinkTarget, ResolvedJumpTarget,
+    collect_permalink_targets as core_collect_permalink_targets, placeholder_root_post,
+    plan_permalink_jump, resolve_post_jump_target,
 };
 use rust_i18n::t;
 use uuid::Uuid;
@@ -17,6 +12,7 @@ use uuid::Uuid;
 use super::{
     Effect, QueryEffect, SessionEffect,
     drafts::{close_thread_with_draft_sync, flush_active_drafts, sync_thread_draft},
+    params::{PostLoadParams, ThreadLoadParams},
     thread::maybe_paginate_pending_thread_select,
 };
 use crate::state::{
@@ -27,51 +23,17 @@ use crate::state::{
 /// Collects all same-workspace permalink targets on `post`, upgrading any unembedded `/pl/<uuid>`
 /// target to a [`PermalinkTarget::Embed`] when the referenced post is already cached locally.
 pub(super) fn collect_permalink_targets(state: &AppState, post: &Post) -> Vec<PermalinkTarget> {
-    let subdomain = state.active_server().map_or("", |s| s.name.as_str());
-    extract_permalink_targets(post, subdomain)
-        .into_iter()
-        .map(|target| match target {
-            PermalinkTarget::PostId { post_id, url } => find_local_post(state, post_id)
-                .map_or(PermalinkTarget::PostId { post_id, url }, |local| {
-                    PermalinkTarget::Embed(Box::new(local_post_to_embed(state, local)))
-                }),
-            embed @ PermalinkTarget::Embed(_) => embed,
-        })
-        .collect()
-}
-
-fn find_local_post(state: &AppState, post_id: Uuid) -> Option<&Post> {
-    let thread_posts = state.thread.as_deref().map_or(&[][..], |t| &t.stream.posts);
-    state
-        .stream
-        .posts
-        .iter()
-        .chain(thread_posts)
-        .find(|p| p.id == post_id)
-}
-
-fn local_post_to_embed(state: &AppState, post: &Post) -> PermalinkEmbed {
-    let channel_type = state
-        .channels
-        .iter()
-        .find(|ch| ch.id == post.channel_id)
-        .map(|ch| {
-            match ch.kind {
-                ChannelType::Public => "O",
-                ChannelType::Private => "P",
-                ChannelType::Direct => "D",
-                ChannelType::Group => "G",
-            }
-            .to_owned()
-        });
-    PermalinkEmbed {
-        post_id: post.id,
-        team_name: state.active_server().map(|s| s.name.as_str().to_owned()),
-        channel_id: Some(post.channel_id),
-        channel_display_name: state.channel_display_label(post.channel_id),
-        channel_type,
-        post: post.clone(),
-    }
+    let ctx = LocalPermalinkContext {
+        subdomain: state.active_server().map_or("", |s| s.name.as_str()),
+        channel_posts: &state.stream.buffer.posts,
+        thread_posts: state
+            .thread
+            .as_deref()
+            .map_or(&[][..], |t| &t.stream.buffer.posts),
+        channel_entries: &state.channel_entries,
+        channels: &state.channels,
+    };
+    core_collect_permalink_targets(post, &ctx)
 }
 
 /// Jumps immediately when the selected post has one permalink target, or opens the picker for 2+.
@@ -98,19 +60,16 @@ pub(super) fn jump_to_permalink_target(
     state: &mut AppState,
     target: &PermalinkTarget,
 ) -> Vec<Effect> {
-    match target {
-        PermalinkTarget::Embed(embed) => {
-            let channel_id = embed.channel_id.unwrap_or(embed.post.channel_id);
-            jump_to_resolved_post(state, channel_id, &embed.post)
-        }
-        PermalinkTarget::PostId { post_id, .. } => {
+    match plan_permalink_jump(target, &state.channels) {
+        PermalinkJumpPlan::Resolved(resolved) => apply_resolved_jump_target(state, resolved),
+        PermalinkJumpPlan::FetchPost { post_id } => {
             let Some(server) = state.active_server() else {
                 return Vec::new();
             };
             vec![Effect::Query(QueryEffect::LoadPostForJump {
                 generation: state.workspace_generation,
                 subdomain: server.name.clone(),
-                post_id: *post_id,
+                post_id,
             })]
         }
     }
@@ -132,19 +91,26 @@ pub(super) fn apply_post_for_jump_loaded(
             return Vec::new();
         }
     };
-    jump_to_resolved_post(state, post.channel_id, &post)
+    let resolved = resolve_post_jump_target(post.channel_id, &post, &state.channels);
+    apply_resolved_jump_target(state, resolved)
 }
 
-fn jump_to_resolved_post(state: &mut AppState, channel_id: Uuid, post: &Post) -> Vec<Effect> {
-    if post.delete_at.is_some_and(|ts| ts > 0) {
-        state.set_info(t!("messages.jump_post_deleted").into_owned());
-        return Vec::new();
+fn apply_resolved_jump_target(state: &mut AppState, target: ResolvedJumpTarget) -> Vec<Effect> {
+    match target {
+        ResolvedJumpTarget::PostDeleted => {
+            state.set_info(t!("messages.jump_post_deleted").into_owned());
+            Vec::new()
+        }
+        ResolvedJumpTarget::ChannelUnavailable => {
+            state.set_error(t!("messages.jump_channel_unavailable").into_owned());
+            Vec::new()
+        }
+        ResolvedJumpTarget::Post {
+            channel_id,
+            post_id,
+            root_id,
+        } => jump_to_post(state, channel_id, post_id, root_id),
     }
-    if !state.channels.iter().any(|ch| ch.id == channel_id) {
-        state.set_error(t!("messages.jump_channel_unavailable").into_owned());
-        return Vec::new();
-    }
-    jump_to_post(state, channel_id, post.id, post.root_id)
 }
 
 /// Navigates to `(channel_id, post_id)`, opening the parent thread panel when `root_id` is set.
@@ -175,7 +141,12 @@ fn navigate_channel_to_post(
     let was_threads_view = state.main_view == MainView::Threads;
     state.main_view = MainView::Channel;
     if state.active_channel_id == Some(channel_id)
-        && state.stream.posts.iter().any(|p| p.id == target_post_id)
+        && state
+            .stream
+            .buffer
+            .posts
+            .iter()
+            .any(|p| p.id == target_post_id)
     {
         return select_loaded_channel_post(state, channel_id, target_post_id, was_threads_view);
     }
@@ -249,23 +220,28 @@ fn select_or_paginate_open_thread(
     reply_post_id: Uuid,
 ) -> Option<Vec<Effect>> {
     let thread = state.thread.as_deref_mut()?;
-    if thread.channel_id != channel_id || thread.root_post_id != root_post_id {
+    if thread.session.channel_id != channel_id || thread.session.root_post_id != root_post_id {
         return None;
     }
-    let already_loaded = thread.stream.posts.iter().any(|p| p.id == reply_post_id);
-    let can_wait_or_paginate = thread.loading || thread.pagination != PaginationState::Exhausted;
+    let already_loaded = thread
+        .stream
+        .buffer
+        .posts
+        .iter()
+        .any(|p| p.id == reply_post_id);
+    let can_wait_or_paginate =
+        thread.session.loading || thread.session.pagination != PaginationState::Exhausted;
     if !already_loaded && !can_wait_or_paginate {
         return None;
     }
     if already_loaded {
-        thread.pending_select_post_id = None;
-        thread.pending_select_pages = 0;
+        thread.session.clear_pending_select();
         thread.stream.selected_post_id = Some(reply_post_id);
         thread.stream.pending_scroll_to_selected.set(true);
         thread.stream.bump_revision();
     } else {
-        thread.pending_select_post_id = Some(reply_post_id);
-        thread.pending_select_pages = 0;
+        thread.session.pending_select_post_id = Some(reply_post_id);
+        thread.session.pending_select_pages = 0;
     }
     state.focus = FocusPane::ThreadMessages;
     state.sync_composer_focus();
@@ -294,6 +270,7 @@ fn open_thread_at_reply(
     let generation = state.workspace_generation;
     let root_post = state
         .stream
+        .buffer
         .posts
         .iter()
         .find(|p| p.id == root_post_id)
@@ -303,7 +280,7 @@ fn open_thread_at_reply(
     let mut effects = sync_thread_draft(state);
     let request_id = state.open_thread(channel_id, root_post);
     if let Some(thread) = state.thread.as_deref_mut() {
-        thread.pending_select_post_id = Some(reply_post_id);
+        thread.session.pending_select_post_id = Some(reply_post_id);
     }
     state.focus = FocusPane::ThreadMessages;
     state.sync_composer_focus();
@@ -319,25 +296,4 @@ fn open_thread_at_reply(
         },
     )));
     effects
-}
-
-const fn placeholder_root_post(channel_id: Uuid, root_post_id: Uuid) -> Post {
-    Post {
-        id: root_post_id,
-        channel_id,
-        user_id: Uuid::nil(),
-        root_id: None,
-        message: String::new(),
-        kind: None,
-        create_at: 0,
-        update_at: None,
-        edit_at: None,
-        delete_at: None,
-        is_pinned: false,
-        reply_count: 0,
-        last_reply_at: None,
-        file_ids: Vec::new(),
-        props: std::collections::BTreeMap::new(),
-        metadata: None,
-    }
 }

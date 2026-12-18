@@ -1,9 +1,10 @@
 //! Post selection, viewport scrolling, deletion cleanup, and reaction helpers on [`AppState`].
 
 use kerm_chat_api::models::post::{Post, Reaction};
+use kerm_chat_core::messages::is_deleted_post;
 use uuid::Uuid;
 
-use super::{AppState, MessageRenderCache, MessageStreamState, posts::is_deleted_post};
+use super::{AppState, MessageRenderCache, MessageStreamState};
 
 impl AppState {
     /// Returns the active channel or open thread [`MessageStreamState`].
@@ -109,15 +110,13 @@ impl AppState {
             self.remove_post_by_id(post.id);
             return;
         }
-        if let Some(existing) = self.stream.posts.iter_mut().find(|p| p.id == post.id) {
-            merge_edited_post(existing, post.clone());
+        if self.stream.buffer.apply_edit(post) {
             self.stream.bump_revision();
         }
         if let Some(thread) = self.thread.as_deref_mut()
-            && thread.channel_id == post.channel_id
-            && let Some(existing) = thread.stream.posts.iter_mut().find(|p| p.id == post.id)
+            && thread.session.channel_id == post.channel_id
+            && thread.stream.buffer.apply_edit(post)
         {
-            merge_edited_post(existing, post.clone());
             thread.stream.bump_revision();
         }
     }
@@ -141,10 +140,10 @@ impl AppState {
 
     fn sync_channel_post_cursors(&mut self, removed_id: Uuid) {
         if self.oldest_post_id == Some(removed_id) {
-            self.oldest_post_id = self.stream.posts.first().map(|p| p.id);
+            self.oldest_post_id = self.stream.buffer.posts.first().map(|p| p.id);
         }
         if self.newest_post_id == Some(removed_id) {
-            self.newest_post_id = self.stream.posts.last().map(|p| p.id);
+            self.newest_post_id = self.stream.buffer.posts.last().map(|p| p.id);
         }
     }
 
@@ -152,20 +151,18 @@ impl AppState {
         let Some(thread) = self.thread.as_deref_mut() else {
             return;
         };
-        if thread.root_post_id == post_id {
+        if thread.session.root_post_id == post_id {
             self.close_thread();
             return;
         }
-        if thread.stream.remove_post(post_id) {
-            if thread.oldest_reply_id == Some(post_id) {
-                let root_id = thread.root_post_id;
-                thread.oldest_reply_id = thread
-                    .stream
-                    .posts
-                    .iter()
-                    .find(|p| p.id != root_id)
-                    .map(|p| p.id);
-            }
+        if thread.stream.selected_post_id == Some(post_id) {
+            thread.stream.selected_post_id = None;
+        }
+        if thread
+            .session
+            .remove_reply(&mut thread.stream.buffer, post_id)
+        {
+            thread.stream.bump_revision();
             self.sync_open_thread_reply_count();
         }
     }
@@ -219,32 +216,6 @@ impl AppState {
     }
 }
 
-/// Computes the next selected non-system post ID when moving by `delta`.
-pub(super) fn next_selected_post_id(
-    posts: &[Post],
-    current: Option<Uuid>,
-    delta: isize,
-) -> Option<Uuid> {
-    let ids: Vec<Uuid> = posts
-        .iter()
-        .filter(|post| !post.is_system())
-        .map(|post| post.id)
-        .collect();
-    if ids.is_empty() {
-        return None;
-    }
-    let next_idx = current
-        .and_then(|id| ids.iter().position(|&p| p == id))
-        .map_or_else(
-            || ids.len() - 1,
-            |idx| {
-                let target = idx.cast_signed() + delta;
-                usize::try_from(target.clamp(0, (ids.len() - 1).cast_signed())).unwrap_or(0)
-            },
-        );
-    Some(ids[next_idx])
-}
-
 fn selection_scroll_span(
     selected_post_id: Option<Uuid>,
     cache: &MessageRenderCache,
@@ -293,32 +264,6 @@ pub(super) fn compute_center_scroll_for_selection(
     let pad = view_h.saturating_sub(span_h) / 2;
     let new_top = start_line.saturating_sub(pad).min(max_scroll);
     Some(max_scroll.saturating_sub(new_top))
-}
-
-fn merge_edited_post(existing: &mut Post, mut incoming: Post) {
-    if incoming.reply_count == 0 {
-        incoming.reply_count = existing.reply_count;
-    }
-    if incoming.last_reply_at.is_none() {
-        incoming.last_reply_at = existing.last_reply_at;
-    }
-    preserve_missing_metadata(existing, &mut incoming);
-    *existing = incoming;
-}
-
-fn preserve_missing_metadata(existing: &mut Post, incoming: &mut Post) {
-    match (&mut incoming.metadata, &mut existing.metadata) {
-        (None, Some(_)) => incoming.metadata = existing.metadata.take(),
-        (Some(in_meta), Some(ex_meta)) => {
-            if in_meta.reactions.is_empty() && !ex_meta.reactions.is_empty() {
-                in_meta.reactions = std::mem::take(&mut ex_meta.reactions);
-            }
-            if in_meta.files.is_empty() && !ex_meta.files.is_empty() {
-                in_meta.files = std::mem::take(&mut ex_meta.files);
-            }
-        }
-        _ => {}
-    }
 }
 
 impl AppState {

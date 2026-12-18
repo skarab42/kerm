@@ -10,16 +10,14 @@ use tokio::{
 use tokio_tungstenite::tungstenite::Message;
 use tracing::{debug, warn};
 
-use super::{
-    RealtimeCommand, SessionState, SubscribeOutcome, WsStream, auth_warning, subscribe_one,
-};
+use super::{RealtimeCommand, SessionState, WsStream, watch_channel};
 use crate::{
     RealtimeError,
     event::{RealtimeEvent, classify_event_scope, normalize_event_name},
     protocol::{
         EVENT_CLIENT_USER_TYPING, EVENT_ERROR, EVENT_PING, EVENT_PONG,
         EVENT_SUBSCRIPTION_SUCCEEDED, IncomingFrame, TypingPayload, encode_client_typing,
-        encode_ping, encode_pong, encode_unsubscribe, presence_channel_name,
+        encode_ping, encode_pong,
     },
 };
 
@@ -90,7 +88,7 @@ async fn pump_step(
             Ok(true)
         }
         PumpSignal::Command(Some(cmd)) => {
-            handle_command(ws, session, socket_id, cmd, &mut hb.dropped_events).await?;
+            handle_command(ws, session, socket_id, cmd, hb).await?;
             Ok(false)
         }
         PumpSignal::Command(None) => {
@@ -98,8 +96,7 @@ async fn pump_step(
             Ok(false)
         }
         PumpSignal::Heartbeat => {
-            hb.deadline =
-                handle_heartbeat_timeout(ws, &mut hb.awaiting_pong, hb.pong_timeout).await?;
+            handle_heartbeat_timeout(ws, hb).await?;
             Ok(false)
         }
         PumpSignal::Message(msg) => handle_incoming_item(ws, msg, hb, session.tx).await,
@@ -123,20 +120,24 @@ async fn handle_incoming_item(
     Ok(closed)
 }
 
-async fn handle_heartbeat_timeout(
-    ws: &mut WsStream,
-    awaiting_pong: &mut bool,
-    pong_timeout: Duration,
-) -> Result<Instant, RealtimeError> {
-    if *awaiting_pong {
-        return Err(RealtimeError::Protocol(format!("{EVENT_PONG} timeout")));
-    }
+async fn send_ping_probe(ws: &mut WsStream, hb: &mut HeartbeatState) -> Result<(), RealtimeError> {
     ws.send(Message::Text(encode_ping().into())).await?;
-    *awaiting_pong = true;
-    Ok(deadline_after(pong_timeout))
+    hb.awaiting_pong = true;
+    hb.deadline = deadline_after(hb.pong_timeout);
+    Ok(())
 }
 
-fn deadline_after(duration: Duration) -> Instant {
+async fn handle_heartbeat_timeout(
+    ws: &mut WsStream,
+    hb: &mut HeartbeatState,
+) -> Result<(), RealtimeError> {
+    if hb.awaiting_pong {
+        return Err(RealtimeError::Protocol(format!("{EVENT_PONG} timeout")));
+    }
+    send_ping_probe(ws, hb).await
+}
+
+pub(super) fn deadline_after(duration: Duration) -> Instant {
     let now = Instant::now();
     now.checked_add(duration).unwrap_or_else(|| {
         warn!(
@@ -152,35 +153,17 @@ async fn handle_command(
     session: &mut SessionState<'_>,
     socket_id: &str,
     cmd: RealtimeCommand,
-    dropped_events: &mut usize,
+    hb: &mut HeartbeatState,
 ) -> Result<(), RealtimeError> {
     match cmd {
         RealtimeCommand::WatchChannel {
             subdomain,
             channel_id,
         } => {
-            if let Some((_, prev_id)) = session.watched_channel {
-                if prev_id == channel_id {
-                    return Ok(());
-                }
-                let unsub = encode_unsubscribe(&presence_channel_name(prev_id))?;
-                ws.send(Message::Text(unsub.into())).await?;
-                session.watched_channel = None;
-            }
-            let ch = presence_channel_name(channel_id);
-            match subscribe_one(ws, session, &subdomain, socket_id, &ch).await {
-                Ok(SubscribeOutcome::Subscribed) => {
-                    session.watched_channel = Some((subdomain, channel_id));
-                }
-                Ok(SubscribeOutcome::Forbidden(err)) => {
-                    emit(session.tx, auth_warning(&ch, &err), dropped_events);
-                }
-                Ok(SubscribeOutcome::Closed) => {}
-                Err(RealtimeError::Authorization(err)) => {
-                    warn!(channel = %ch, error = %err, "broadcasting auth failed");
-                    emit(session.tx, auth_warning(&ch, &err), dropped_events);
-                }
-                Err(err) => return Err(err),
+            if let Some(warning) =
+                watch_channel(ws, session, socket_id, (subdomain, channel_id)).await?
+            {
+                emit(session.tx, warning, &mut hb.dropped_events);
             }
         }
         RealtimeCommand::SendTyping {
@@ -194,6 +177,11 @@ async fn handle_command(
             {
                 let payload = encode_client_typing(channel_id, user_id)?;
                 ws.send(Message::Text(payload.into())).await?;
+            }
+        }
+        RealtimeCommand::Wake => {
+            if !hb.awaiting_pong {
+                send_ping_probe(ws, hb).await?;
             }
         }
     }

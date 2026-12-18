@@ -1,11 +1,17 @@
 //! Server-synced composer draft flush, restore, open, and delete action helpers.
 
 use kerm_chat_api::Subdomain;
-use kerm_chat_core::params::{DeleteDraftParams, UpsertDraftParams};
+pub(crate) use kerm_chat_core::drafts::DraftClearPolicy;
+use kerm_chat_core::drafts::DraftSyncAction;
 use rust_i18n::t;
 use uuid::Uuid;
 
-use super::{Effect, PostEffect, jump::jump_to_post, workspace::open_channel_by_id};
+use super::{
+    Effect, PostEffect,
+    jump::jump_to_post,
+    params::{DeleteDraftParams, UpsertDraftParams},
+    workspace::open_channel_by_id,
+};
 use crate::state::{AppState, DraftEntry, FocusPane};
 
 /// Failure payload for a server-synced draft deletion so the reducer can restore and retry it.
@@ -20,8 +26,6 @@ pub(crate) struct DraftDeleteFailure {
     pub(crate) update_at: u64,
 }
 
-pub(crate) use kerm_chat_core::model::DraftClearPolicy;
-
 /// Flushes the active channel's composer text into local + remote draft state.
 ///
 /// No-op while editing an existing channel post.
@@ -33,11 +37,8 @@ pub(super) fn sync_channel_draft(state: &mut AppState) -> Vec<Effect> {
         return Vec::new();
     };
     let text = state.composer.lines().join("\n");
-    if text.trim().is_empty() && state.protected_channel_draft == Some(channel_id) {
-        return Vec::new();
-    }
-    state.protected_channel_draft = None;
-    sync_draft_value(state, channel_id, None, &text)
+    let sync = state.drafts.sync_channel_value(channel_id, &text);
+    apply_draft_sync_action(state, channel_id, None, sync)
 }
 
 /// Flushes the open thread's reply composer text into local + remote draft state.
@@ -47,14 +48,17 @@ pub(super) fn sync_thread_draft(state: &mut AppState) -> Vec<Effect> {
     if state.editing_post.is_some_and(|e| e.in_thread) {
         return Vec::new();
     }
-    let Some((channel_id, root_id, text)) = state
-        .thread
-        .as_deref()
-        .map(|t| (t.channel_id, t.root_post_id, t.composer.lines().join("\n")))
-    else {
+    let Some((channel_id, root_id, text)) = state.thread.as_deref().map(|t| {
+        (
+            t.session.channel_id,
+            t.session.root_post_id,
+            t.composer.lines().join("\n"),
+        )
+    }) else {
         return Vec::new();
     };
-    sync_draft_value(state, channel_id, Some(root_id), &text)
+    let sync = state.drafts.sync_value(channel_id, Some(root_id), &text);
+    apply_draft_sync_action(state, channel_id, Some(root_id), sync)
 }
 
 /// Flushes both the open thread draft and the active channel draft before switching channels.
@@ -80,17 +84,14 @@ pub(super) fn clear_sent_draft_if_unchanged(
     policy: &DraftClearPolicy,
     sent_message: &str,
 ) -> Vec<Effect> {
-    let DraftClearPolicy::IfUnchanged(snapshot) = policy else {
+    let Some(removed) = state
+        .drafts
+        .take_if_unchanged(channel_id, root_id, policy, sent_message)
+    else {
         return Vec::new();
     };
-    let Some(current) = state.draft_message(channel_id, root_id) else {
-        return Vec::new();
-    };
-    if snapshot.as_deref() == Some(current) || current.trim() == sent_message.trim() {
-        clear_draft_and_emit(state, channel_id, root_id)
-    } else {
-        Vec::new()
-    }
+    state.rebuild_sidebar();
+    emit_delete_draft(state, channel_id, root_id, removed)
 }
 
 /// Removes any saved draft for `(channel_id, root_id)` locally and emits `DeleteDraft` if present.
@@ -102,6 +103,15 @@ pub(super) fn clear_draft_and_emit(
     let Some(removed) = state.take_local_draft(channel_id, root_id) else {
         return Vec::new();
     };
+    emit_delete_draft(state, channel_id, root_id, removed)
+}
+
+fn emit_delete_draft(
+    state: &AppState,
+    channel_id: Uuid,
+    root_id: Option<Uuid>,
+    removed: DraftEntry,
+) -> Vec<Effect> {
     let (Some(server), Some(me)) = (state.active_server(), state.me.as_ref()) else {
         return Vec::new();
     };
@@ -139,7 +149,8 @@ pub(super) fn handle_draft_delete_failed(
         update_at: failure.update_at,
         delete_failed: true,
     };
-    if state.restore_failed_delete_draft(entry) {
+    if state.drafts.restore_failed_delete(entry) {
+        state.rebuild_sidebar();
         state.set_error(t!("error.draft_delete_failed").into_owned());
     }
     Vec::new()
@@ -186,11 +197,9 @@ fn clear_matching_composer(state: &mut AppState, draft: &DraftEntry) {
             }
         }
         Some(root_id) => {
-            if state
-                .thread
-                .as_deref()
-                .is_some_and(|t| t.channel_id == draft.channel_id && t.root_post_id == root_id)
-                && state.editing_post.is_none_or(|e| !e.in_thread)
+            if state.thread.as_deref().is_some_and(|t| {
+                t.session.channel_id == draft.channel_id && t.session.root_post_id == root_id
+            }) && state.editing_post.is_none_or(|e| !e.in_thread)
             {
                 state.clear_thread_composer();
             }
@@ -198,30 +207,31 @@ fn clear_matching_composer(state: &mut AppState, draft: &DraftEntry) {
     }
 }
 
-fn sync_draft_value(
+fn apply_draft_sync_action(
     state: &mut AppState,
     channel_id: Uuid,
     root_id: Option<Uuid>,
-    text: &str,
+    sync: DraftSyncAction,
 ) -> Vec<Effect> {
-    if text.trim().is_empty() {
-        if state.is_failed_delete_draft(channel_id, root_id) {
-            return Vec::new();
+    match sync {
+        DraftSyncAction::None => Vec::new(),
+        DraftSyncAction::Delete(removed) => {
+            state.rebuild_sidebar();
+            emit_delete_draft(state, channel_id, root_id, removed)
         }
-        return clear_draft_and_emit(state, channel_id, root_id);
+        DraftSyncAction::Upsert(message) => {
+            state.rebuild_sidebar();
+            let (Some(server), Some(me)) = (state.active_server(), state.me.as_ref()) else {
+                return Vec::new();
+            };
+            vec![Effect::Post(PostEffect::UpsertDraft(UpsertDraftParams {
+                generation: state.workspace_generation,
+                subdomain: server.name.clone(),
+                user_id: me.id,
+                channel_id,
+                root_id,
+                message,
+            }))]
+        }
     }
-    if !state.upsert_local_draft(channel_id, root_id, text.to_owned()) {
-        return Vec::new();
-    }
-    let (Some(server), Some(me)) = (state.active_server(), state.me.as_ref()) else {
-        return Vec::new();
-    };
-    vec![Effect::Post(PostEffect::UpsertDraft(UpsertDraftParams {
-        generation: state.workspace_generation,
-        subdomain: server.name.clone(),
-        user_id: me.id,
-        channel_id,
-        root_id,
-        message: text.to_owned(),
-    }))]
 }

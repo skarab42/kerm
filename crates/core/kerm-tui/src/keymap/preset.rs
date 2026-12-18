@@ -1,8 +1,60 @@
 //! Built-in keybinding presets (`default`, `vim`, `vscode`) and shared common binding matrices.
 
-pub use kerm_app::presets::KeymapPreset;
+use clap::ValueEnum;
+use kerm_app::presets::{join_preset_names, parse_preset_name};
+use serde::{Deserialize, Serialize};
 
 use super::{CommonComposerAction, CommonGlobalAction, CommonModalAction, CommonNavAction};
+
+/// Built-in keybinding presets selectable via `--keymap`, `/keymap`, or `config.toml`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, ValueEnum, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum KeymapPreset {
+    /// Balanced default bindings (arrows + Vim `j`/`k`/`h`/`l` navigation, `Ctrl+C` quit).
+    #[default]
+    Default,
+    /// Vim-first bindings (`k`/`j`/`h`/`l`, `Ctrl+U`/`Ctrl+D`, `g g`/`{`, `G`/`}`).
+    Vim,
+    /// VS Code / IDE-style bindings (arrow navigation, `Ctrl+C`/`Ctrl+Q` quit, no single-letter nav).
+    Vscode,
+}
+
+impl KeymapPreset {
+    /// Canonical list of all built-in keymap presets.
+    pub const ALL: &[Self] = &[Self::Default, Self::Vim, Self::Vscode];
+
+    /// Parses a preset name case-insensitively (`default`, `vim`, `vscode`).
+    #[must_use]
+    pub fn parse_name(raw: &str) -> Option<Self> {
+        parse_preset_name(Self::ALL, Self::as_str, raw)
+    }
+
+    /// Returns a comma-separated list of all built-in preset names.
+    #[must_use]
+    pub fn available_names() -> String {
+        join_preset_names(Self::ALL, Self::as_str)
+    }
+
+    const fn meta(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Default => ("default", "Default"),
+            Self::Vim => ("vim", "Vim"),
+            Self::Vscode => ("vscode", "VS Code"),
+        }
+    }
+
+    /// Returns the canonical lowercase identifier for this preset.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        self.meta().0
+    }
+
+    /// Returns a human-friendly display label for this preset.
+    #[must_use]
+    pub const fn display_name(self) -> &'static str {
+        self.meta().1
+    }
+}
 
 /// Returns the default `[common.global]` bindings for `preset`.
 #[must_use]

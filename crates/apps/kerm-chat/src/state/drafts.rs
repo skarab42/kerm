@@ -1,12 +1,10 @@
 //! Server-synced composer draft state and sidebar draft section builder on [`AppState`].
 
-use std::{
-    collections::HashMap,
-    time::{SystemTime, UNIX_EPOCH},
-};
-
 use kerm_chat_api::models::draft::Draft;
-pub(crate) use kerm_chat_core::domain::{DraftEntry, DraftKey};
+pub(crate) use kerm_chat_core::{
+    domain::{DraftEntry, DraftKey},
+    drafts::DraftStore,
+};
 use uuid::Uuid;
 
 use super::{AppState, SidebarHeader, SidebarRow, SidebarSectionTitle};
@@ -17,27 +15,19 @@ pub(super) const SECTION_DRAFTS: &str = "drafts";
 impl AppState {
     /// Replaces all workspace drafts with active entries from `drafts`.
     pub(crate) fn set_drafts(&mut self, drafts: Vec<Draft>) {
-        self.drafts.clear();
-        for draft in drafts {
-            if draft.is_active_draft() {
-                let entry = DraftEntry::from_api(draft);
-                self.drafts.insert(entry.key(), entry);
-            }
-        }
+        self.drafts.set_from_api(drafts);
     }
 
     /// Returns `true` when `channel_id` has an active channel-level draft.
     #[must_use]
     pub(crate) fn has_channel_draft(&self, channel_id: Uuid) -> bool {
-        self.drafts.contains_key(&(channel_id, None))
+        self.drafts.has_channel_draft(channel_id)
     }
 
     /// Returns the stored draft message for `(channel_id, root_id)`, if any.
     #[must_use]
     pub(crate) fn draft_message(&self, channel_id: Uuid, root_id: Option<Uuid>) -> Option<&str> {
-        self.drafts
-            .get(&(channel_id, root_id))
-            .map(|entry| entry.message.as_str())
+        self.drafts.message(channel_id, root_id)
     }
 
     /// Returns the draft entry currently highlighted in the sidebar, if any.
@@ -49,33 +39,18 @@ impl AppState {
         Some(entry)
     }
 
-    /// Updates or inserts a local draft when `message` differs from the stored value.
-    ///
-    /// Returns `true` if the stored draft changed and the sidebar was rebuilt.
+    /// Updates or inserts a local draft when `message` differs from the stored value,
+    /// rebuilding the sidebar on change.
+    #[cfg(test)]
     pub(crate) fn upsert_local_draft(
         &mut self,
         channel_id: Uuid,
         root_id: Option<Uuid>,
         message: String,
     ) -> bool {
-        let key = (channel_id, root_id);
-        if self
-            .drafts
-            .get(&key)
-            .is_some_and(|existing| !existing.delete_failed && existing.message == message)
-        {
+        if !self.drafts.upsert_local(channel_id, root_id, message) {
             return false;
         }
-        self.drafts.insert(
-            key,
-            DraftEntry {
-                channel_id,
-                root_id,
-                message,
-                update_at: current_unix_ms(),
-                delete_failed: false,
-            },
-        );
         self.rebuild_sidebar();
         true
     }
@@ -86,30 +61,9 @@ impl AppState {
         channel_id: Uuid,
         root_id: Option<Uuid>,
     ) -> Option<DraftEntry> {
-        let removed = self.drafts.remove(&(channel_id, root_id))?;
+        let removed = self.drafts.take_local(channel_id, root_id)?;
         self.rebuild_sidebar();
         Some(removed)
-    }
-
-    /// Restores a draft entry whose server deletion failed unless a newer draft already exists.
-    ///
-    /// Returns `true` when the entry was restored and the sidebar was rebuilt.
-    pub(crate) fn restore_failed_delete_draft(&mut self, entry: DraftEntry) -> bool {
-        let key = entry.key();
-        if self.drafts.contains_key(&key) {
-            return false;
-        }
-        self.drafts.insert(key, entry);
-        self.rebuild_sidebar();
-        true
-    }
-
-    /// Returns `true` when `(channel_id, root_id)` is a restored draft pending retryable deletion.
-    #[must_use]
-    pub(crate) fn is_failed_delete_draft(&self, channel_id: Uuid, root_id: Option<Uuid>) -> bool {
-        self.drafts
-            .get(&(channel_id, root_id))
-            .is_some_and(|entry| entry.delete_failed)
     }
 
     /// Clears active edit mode and restores any saved draft for that composer (or clears it).
@@ -119,7 +73,7 @@ impl AppState {
             if let Some((ch_id, root_id)) = self
                 .thread
                 .as_deref()
-                .map(|t| (t.channel_id, t.root_post_id))
+                .map(|t| (t.session.channel_id, t.session.root_post_id))
             {
                 self.restore_thread_draft(ch_id, root_id);
             } else {
@@ -138,10 +92,8 @@ impl AppState {
         if self.editing_post.is_some_and(|e| !e.in_thread) {
             return;
         }
-        if let Some(entry) = self.drafts.get(&(channel_id, None))
-            && !entry.delete_failed
-        {
-            let message = entry.message.clone();
+        if let Some(message) = self.drafts.restorable_message(channel_id, None) {
+            let message = message.to_owned();
             self.replace_composer_text(&message);
         } else {
             self.clear_composer();
@@ -154,10 +106,11 @@ impl AppState {
         if self.editing_post.is_some_and(|e| e.in_thread) {
             return;
         }
-        if let Some(entry) = self.drafts.get(&(channel_id, Some(root_post_id)))
-            && !entry.delete_failed
+        if let Some(message) = self
+            .drafts
+            .restorable_message(channel_id, Some(root_post_id))
         {
-            let message = entry.message.clone();
+            let message = message.to_owned();
             self.replace_thread_composer_text(&message);
         } else {
             self.clear_thread_composer();
@@ -224,14 +177,11 @@ pub(super) fn push_drafts_section(
     rows: &mut Vec<SidebarRow>,
     id: &str,
     title: SidebarSectionTitle,
-    drafts: &HashMap<DraftKey, DraftEntry>,
+    drafts: &DraftStore,
     collapsed: bool,
 ) {
     if drafts.is_empty() {
         return;
-    }
-    if !rows.is_empty() {
-        rows.push(SidebarRow::Spacer);
     }
     rows.push(SidebarRow::Header(SidebarHeader {
         id: id.to_owned(),
@@ -242,18 +192,11 @@ pub(super) fn push_drafts_section(
         unread_count: 0,
     }));
     if !collapsed {
-        let mut sorted: Vec<DraftEntry> = drafts.values().cloned().collect();
-        sorted.sort_by_key(|d| (std::cmp::Reverse(d.update_at), d.channel_id, d.root_id));
         rows.extend(
-            sorted
+            drafts
+                .sorted_entries()
                 .into_iter()
                 .map(|entry| SidebarRow::Draft(Box::new(entry))),
         );
     }
-}
-
-fn current_unix_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }

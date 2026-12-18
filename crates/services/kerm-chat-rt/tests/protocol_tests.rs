@@ -98,16 +98,20 @@ fn classifies_kchat_pusher_events_and_ignores_control_frames() {
 }
 
 #[test]
-fn backoff_doubles_to_cap_and_resets() {
-    let mut backoff = ReconnectBackoff::new(1, 10);
-    assert_eq!(backoff.next_delay(), (1, Duration::from_secs(1)));
-    assert_eq!(backoff.next_delay(), (2, Duration::from_secs(2)));
-    assert_eq!(backoff.next_delay(), (3, Duration::from_secs(4)));
-    assert_eq!(backoff.next_delay(), (4, Duration::from_secs(8)));
-    assert_eq!(backoff.next_delay(), (5, Duration::from_secs(10)));
+fn backoff_doubles_to_cap_with_equal_jitter_and_resets() {
+    let mut backoff = ReconnectBackoff::with_seed(1, 10, 42);
+    for (expected_attempt, cap_secs) in [(1, 1_u64), (2, 2), (3, 4), (4, 8), (5, 10)] {
+        let (attempt, delay) = backoff.next_delay();
+        assert_eq!(attempt, expected_attempt);
+        assert!(delay >= Duration::from_millis(cap_secs * 500));
+        assert!(delay <= Duration::from_secs(cap_secs));
+    }
 
     backoff.reset();
-    assert_eq!(backoff.next_delay(), (1, Duration::from_secs(1)));
+    let (attempt, delay) = backoff.next_delay();
+    assert_eq!(attempt, 1);
+    assert!(delay >= Duration::from_millis(500));
+    assert!(delay <= Duration::from_secs(1));
 }
 
 #[test]

@@ -56,7 +56,7 @@ fn wrapped_messages_keep_newest_tail_visible_and_strip_ansi_escapes()
     state.rebuild_sidebar();
 
     let long_body = "word ".repeat(45);
-    state.stream.posts = vec![
+    state.stream.buffer.posts = vec![
         make_post(1, ch_id, &long_body, 1_765_026_000_000)?,
         make_post(2, ch_id, &long_body, 1_765_026_010_000)?,
         make_post(3, ch_id, &long_body, 1_765_026_020_000)?,
@@ -149,7 +149,7 @@ fn messages_focus_highlights_header_rule() -> Result<(), Box<dyn std::error::Err
     state.active_channel_id = Some(ch_id);
     state.load_status = LoadStatus::Ready;
     state.rebuild_sidebar();
-    state.stream.posts = vec![make_post(1, ch_id, "hello", 1_765_026_000_000)?];
+    state.stream.buffer.posts = vec![make_post(1, ch_id, "hello", 1_765_026_000_000)?];
     state.stream.posts_revision = 2;
 
     state.focus = FocusPane::Messages;
@@ -170,7 +170,7 @@ fn top_stream_divider_shows_loading_older_and_plan_limit_when_exhausted()
     state.active_channel_id = Some(ch_id);
     state.load_status = LoadStatus::Ready;
     state.rebuild_sidebar();
-    state.stream.posts = vec![make_post(1, ch_id, "hello", 1_765_026_000_000)?];
+    state.stream.buffer.posts = vec![make_post(1, ch_id, "hello", 1_765_026_000_000)?];
 
     state.has_limitation = true;
     state.pagination = PaginationState::Loading;
@@ -339,7 +339,7 @@ fn inserting_missing_author_invalidates_render_cache() -> Result<(), Box<dyn std
     state.active_channel_id = Some(ch_id);
     state.load_status = LoadStatus::Ready;
     state.rebuild_sidebar();
-    state.stream.posts = vec![make_post(1, ch_id, "hello", 1_765_026_000_000)?];
+    state.stream.buffer.posts = vec![make_post(1, ch_id, "hello", 1_765_026_000_000)?];
     state.stream.posts_revision = 2;
 
     let before = render_to_string(&state, 80, 24)?;
@@ -383,9 +383,7 @@ fn transient_typing_banner_and_completions_never_shift_stream_height()
     let _ = render_to_string(&state, 80, 24)?;
     let baseline = state.layout.get().messages;
 
-    state
-        .typing_users
-        .insert(Uuid::from_u128(1), std::time::Instant::now());
+    state.typing.record(Uuid::from_u128(1));
     let _ = render_to_string(&state, 80, 24)?;
     assert_eq!(state.layout.get().messages, baseline);
 
@@ -465,10 +463,8 @@ fn sidebar_inserts_spacer_between_sections_and_supports_light_theme_picker()
     state.rebuild_sidebar();
 
     assert!(
-        state
-            .sidebar_rows
-            .iter()
-            .any(|row| matches!(row, crate::state::SidebarRow::Spacer))
+        crate::ui::sidebar_visual_len(&state.sidebar_rows) > state.sidebar_rows.len(),
+        "visual sidebar layout should include section spacers"
     );
 
     state.overlay = Overlay::ThemePicker(crate::state::ThemePickerState::open(
@@ -530,7 +526,7 @@ fn post_renders_edited_tag_grouped_reactions_and_selection_bar()
     state.rebuild_sidebar();
     state.stream.selected_post_id = Some(post.id);
     state.focus = FocusPane::Messages;
-    state.stream.posts = vec![post];
+    state.stream.buffer.posts = vec![post];
     state.stream.posts_revision = 2;
 
     let out = render_to_string(&state, 80, 24)?;
@@ -562,7 +558,7 @@ fn grouped_edited_post_keeps_edited_tag_without_layout_shift_or_header_artifacts
     state.active_channel_id = Some(ch_id);
     state.load_status = LoadStatus::Ready;
     state.rebuild_sidebar();
-    state.stream.posts = vec![p1, p2.clone()];
+    state.stream.buffer.posts = vec![p1, p2.clone()];
     state.stream.posts_revision = 2;
 
     let backend = TestBackend::new(80, 24);
@@ -656,7 +652,7 @@ fn thread_panel_renders_split_on_wide_and_dedicated_on_narrow()
         "root_id": root.id, "message": "threaded reply body", "create_at": 1_700_000_005_000_u64,
     }))?;
     state.active_channel_id = Some(ch_id);
-    state.stream.posts = vec![root.clone()];
+    state.stream.buffer.posts = vec![root.clone()];
     let req_id = state.open_thread(ch_id, root.clone());
     let mut map = std::collections::BTreeMap::new();
     map.insert(root.id, root.clone());
@@ -703,7 +699,7 @@ fn wrapped_message_continuation_lines_preserve_left_gutter_bar()
         "create_at": 1_700_000_000_000_u64,
     }))?;
     state.active_channel_id = Some(ch_id);
-    state.stream.posts = vec![root.clone()];
+    state.stream.buffer.posts = vec![root.clone()];
     state.open_thread(ch_id, root);
 
     let wide = render_to_string(&state, 110, 24)?;
@@ -813,7 +809,7 @@ fn opengraph_embed_card_and_media_help_hints_render_on_selected_post()
     }))?;
     state.active_channel_id = Some(ch_id);
     state.stream.selected_post_id = Some(post.id);
-    state.stream.posts = vec![post];
+    state.stream.buffer.posts = vec![post];
     state.stream.posts_revision = 2;
     state.focus = FocusPane::Messages;
 
@@ -1022,7 +1018,7 @@ fn thread_loading_older_invalidates_render_cache_and_shows_divider()
 
     // Transition pagination to Loading without changing width/focus/selection.
     if let Some(thread) = state.thread.as_deref_mut() {
-        thread.pagination = PaginationState::Loading;
+        thread.session.pagination = PaginationState::Loading;
     }
     let after = render_to_string(&state, 120, 24)?;
     assert!(
@@ -1484,7 +1480,7 @@ fn webhook_post_with_props_attachments_renders_attachment_content()
     state.active_channel_id = Some(ch_id);
     state.load_status = LoadStatus::Ready;
     state.rebuild_sidebar();
-    state.stream.posts = vec![sample_webhook_post(ch_id)?];
+    state.stream.buffer.posts = vec![sample_webhook_post(ch_id)?];
     state.stream.posts_revision = 2;
 
     let out = render_to_string(&state, 120, 32)?;
@@ -1556,7 +1552,7 @@ fn webhook_posts_render_override_and_display_name_with_bot_badge()
             "webhook_display_name": "Deploy Hook"
         }
     }))?;
-    state.stream.posts = vec![override_post, display_name_post];
+    state.stream.buffer.posts = vec![override_post, display_name_post];
     state.stream.posts_revision = 2;
 
     let out = render_to_string(&state, 120, 32)?;
@@ -1595,7 +1591,7 @@ fn human_post_and_webhook_post_from_same_creator_do_not_group()
             "override_username": "Grafana Alerting"
         }
     }))?;
-    state.stream.posts = vec![human_post, webhook_post];
+    state.stream.buffer.posts = vec![human_post, webhook_post];
     state.stream.posts_revision = 2;
 
     let out = render_to_string(&state, 120, 32)?;
@@ -1649,7 +1645,7 @@ fn bot_user_and_same_webhook_grouping_and_sanitization() -> Result<(), Box<dyn s
         "message": "Build #42 passed", "create_at": 1_765_026_000_000_u64,
     }))?;
     let hook_name = "Grafana\u{001b}[31m Alerting";
-    state.stream.posts = vec![
+    state.stream.buffer.posts = vec![
         bot_post,
         make_override_post(771, ch_id, None, hook_name, 1_765_026_010_000)?,
         make_override_post(772, ch_id, None, hook_name, 1_765_026_020_000)?,
@@ -1722,7 +1718,7 @@ fn human_post_ignores_spoofed_override_username_and_keeps_grouping()
             "webhook_display_name": "System",
         }
     }))?;
-    state.stream.posts = vec![normal, spoofed];
+    state.stream.buffer.posts = vec![normal, spoofed];
     state.stream.posts_revision = 2;
 
     let out = render_to_string(&state, 120, 32)?;
@@ -1777,7 +1773,7 @@ fn help_bar_shows_goto_only_when_selected_post_has_permalink_embed()
     let (mut state, ch_id, alice_id) = setup_channel_with_alice()?;
     let plain = make_post(795, ch_id, "Plain message", 1_765_026_000_000)?;
     let with_permalink = make_permalink_ui_post(797, ch_id, alice_id, Uuid::from_u128(796))?;
-    state.stream.posts = vec![plain.clone(), with_permalink.clone()];
+    state.stream.buffer.posts = vec![plain.clone(), with_permalink.clone()];
     state.stream.posts_revision = 2;
     state.focus = FocusPane::Messages;
 
@@ -1811,7 +1807,7 @@ fn pending_scroll_to_selected_reveals_jumped_post_on_first_render()
         )?);
     }
     let target_id = posts[4].id;
-    state.stream.posts = posts;
+    state.stream.buffer.posts = posts;
     state.stream.posts_revision = 2;
     state.focus = FocusPane::Messages;
     state.stream.selected_post_id = Some(target_id);
@@ -1857,9 +1853,9 @@ fn make_numbered_posts(
 fn append_newer_posts_anchors_viewport_without_teleporting_to_bottom()
 -> Result<(), Box<dyn std::error::Error>> {
     let (mut state, ch_id, _alice_id) = setup_channel_with_alice()?;
-    state.stream.posts = make_numbered_posts(ch_id, 1..=20, (20, "ANCHOR_BOTTOM_POST"))?;
+    state.stream.buffer.posts = make_numbered_posts(ch_id, 1..=20, (20, "ANCHOR_BOTTOM_POST"))?;
     state.stream.posts_revision = 2;
-    state.newest_post_id = state.stream.posts.last().map(|p| p.id);
+    state.newest_post_id = state.stream.buffer.posts.last().map(|p| p.id);
 
     let before = render_to_string(&state, 100, 20)?;
     assert!(before.contains("ANCHOR_BOTTOM_POST"), "before:\n{before}");
@@ -1880,7 +1876,6 @@ fn append_newer_posts_anchors_viewport_without_teleporting_to_bottom()
             has_limitation: false,
         },
         users: Vec::new(),
-        reset_scroll: false,
         is_around: false,
     });
 
@@ -1900,7 +1895,7 @@ fn detached_header_shows_end_badge_and_bottom_loading_newer_divider()
 -> Result<(), Box<dyn std::error::Error>> {
     let _guard = crate::i18n::TestLocaleGuard::set("en");
     let (mut state, ch_id, _alice_id) = setup_channel_with_alice()?;
-    state.stream.posts = vec![make_post(
+    state.stream.buffer.posts = vec![make_post(
         1_101,
         ch_id,
         "Historical post",
@@ -1926,7 +1921,7 @@ fn detached_header_shows_end_badge_and_bottom_loading_newer_divider()
 fn single_newlines_in_chat_message_render_on_distinct_rows()
 -> Result<(), Box<dyn std::error::Error>> {
     let (mut state, ch_id, _alice_id) = setup_channel_with_alice()?;
-    state.stream.posts = vec![make_post(
+    state.stream.buffer.posts = vec![make_post(
         792,
         ch_id,
         "SPAM\nSPAM\nSPAM",
@@ -1970,7 +1965,7 @@ fn webhook_attachment_text_preserves_single_newlines_on_distinct_rows()
             }]
         }
     }))?;
-    state.stream.posts = vec![post];
+    state.stream.buffer.posts = vec![post];
     state.stream.posts_revision = 2;
 
     let out = render_to_string(&state, 80, 24)?;
@@ -1996,7 +1991,7 @@ fn chat_markdown_paragraphs_quotes_lists_inline_and_fences_render_cleanly()
         "- ITEM_1\n- ITEM_2\n\n",
         "```rs\nlet x = 1;\nlet y = 2;\n```"
     );
-    state.stream.posts = vec![make_post(794, ch_id, msg, 1_765_026_000_000)?];
+    state.stream.buffer.posts = vec![make_post(794, ch_id, msg, 1_765_026_000_000)?];
     state.stream.posts_revision = 2;
 
     let out = render_to_string(&state, 80, 32)?;
@@ -2032,7 +2027,7 @@ fn help_bar_shows_copy_shortcut_when_post_is_selected() -> Result<(), Box<dyn st
     let (mut state, ch_id, _alice_id) = setup_channel_with_alice()?;
     let post = make_post(920, ch_id, "copy me", 1_765_026_000_000)?;
     state.stream.selected_post_id = Some(post.id);
-    state.stream.posts = vec![post];
+    state.stream.buffer.posts = vec![post];
     state.stream.posts_revision = 2;
     state.focus = FocusPane::Messages;
 
@@ -2231,7 +2226,7 @@ fn unread_divider_renders_once_and_breaks_author_group_on_80x24()
     let (mut state, ch_id, _) = setup_channel_with_alice()?;
 
     let read_ts = 1_765_026_000_000_u64;
-    state.stream.posts = vec![
+    state.stream.buffer.posts = vec![
         make_post(960, ch_id, "already read", read_ts)?,
         make_post(961, ch_id, "first unread", read_ts + 30_000)?,
         make_post(962, ch_id, "second unread", read_ts + 60_000)?,
@@ -2270,7 +2265,7 @@ fn unread_divider_renders_below_date_divider_on_day_boundary_at_80x24()
     let day_1_ts = 1_765_026_000_000_u64;
     let day_2_ts = day_1_ts + 24 * 60 * 60 * 1_000;
     let day_2_label = crate::format::format_date(day_2_ts);
-    state.stream.posts = vec![
+    state.stream.buffer.posts = vec![
         make_post(963, ch_id, "yesterday read", day_1_ts)?,
         make_post(964, ch_id, "today unread", day_2_ts)?,
     ];
@@ -2299,7 +2294,7 @@ fn unread_divider_omitted_when_none_or_all_posts_read_on_80x24()
     let _guard = crate::i18n::TestLocaleGuard::set("en");
     let (mut state, ch_id, _) = setup_channel_with_alice()?;
     let ts = 1_765_026_000_000_u64;
-    state.stream.posts = vec![
+    state.stream.buffer.posts = vec![
         make_post(970, ch_id, "older read", ts - 60_000)?,
         make_post(971, ch_id, "latest read", ts)?,
     ];
@@ -2570,7 +2565,7 @@ fn monochrome_markdown_warning_alert_in_post_uses_default_fg()
     let _guard = crate::i18n::TestLocaleGuard::set("en");
     let (mut state, ch_id, _) = setup_channel_with_alice()?;
     state.theme = kerm_tui::Theme::monochrome();
-    state.stream.posts = vec![make_post(
+    state.stream.buffer.posts = vec![make_post(
         980,
         ch_id,
         GFM_WARNING_ALERT_MD,
@@ -2614,7 +2609,7 @@ fn monochrome_markdown_warning_alert_in_permalink_quote_uses_default_fg()
             }]
         }
     }))?;
-    state.stream.posts = vec![permalink_post];
+    state.stream.buffer.posts = vec![permalink_post];
     state.stream.bump_revision();
 
     let buf = render_to_buffer(&state, 100, 24)?;
@@ -2654,7 +2649,7 @@ fn colored_theme_markdown_warning_alert_uses_theme_warning_color()
     let (mut state, ch_id, _) = setup_channel_with_alice()?;
     let expected_fg = state.theme.status_away;
     assert_ne!(expected_fg, ratatui::style::Color::Reset);
-    state.stream.posts = vec![make_post(
+    state.stream.buffer.posts = vec![make_post(
         984,
         ch_id,
         GFM_WARNING_ALERT_MD,
@@ -2692,7 +2687,7 @@ fn dst_transition_midnight_messages_render_correct_times_and_date_separators()
     // Europe/Zurich 2026 DST transitions around 22:30 UTC:
     // Spring forward (2026-03-29): CET +01:00 -> 2026-03-28 23:30; CEST +02:00 -> 2026-03-30 00:30
     // Fall back      (2026-10-25): CEST +02:00 -> 2026-10-25 00:30; CET +01:00 -> 2026-10-25 23:30
-    state.stream.posts = vec![
+    state.stream.buffer.posts = vec![
         make_post(990, ch_id, "before spring dst", 1_774_737_000_000)?,
         make_post(991, ch_id, "after spring dst", 1_774_823_400_000)?,
         make_post(992, ch_id, "before fall dst", 1_792_881_000_000)?,
@@ -2747,7 +2742,7 @@ fn markdown_post_uses_theme_tokens_and_omits_gutter_on_hard_wrapped_url_continua
     let (mut state, ch_id, _) = setup_channel_with_alice()?;
     let long_url =
         "https://example.com/very/long/path/segment/that/must/hard/wrap/cleanly/without/gutter";
-    state.stream.posts = vec![make_post(
+    state.stream.buffer.posts = vec![make_post(
         995,
         ch_id,
         &format!("# Heading\nInline `code` and {long_url}"),
@@ -2845,7 +2840,7 @@ fn setup_osc8_state(
     state.active_channel_id = Some(ch_id);
     state.load_status = LoadStatus::Ready;
     state.rebuild_sidebar();
-    state.stream.posts = vec![make_post(1, ch_id, message, 1_765_026_000_000)?];
+    state.stream.buffer.posts = vec![make_post(1, ch_id, message, 1_765_026_000_000)?];
     state.stream.bump_revision();
     Ok(state)
 }
@@ -2988,8 +2983,8 @@ fn osc8_split_view_records_channel_and_thread_links_with_disjoint_ids()
     )?;
     let _ = state.open_thread(ch_id, root.clone());
     if let Some(thread) = state.thread.as_deref_mut() {
-        thread.loading = false;
-        thread.stream.posts = vec![root, reply];
+        thread.session.loading = false;
+        thread.stream.buffer.posts = vec![root, reply];
         thread.stream.bump_revision();
     }
 
@@ -3042,13 +3037,13 @@ fn osc8_banner_toast_prunes_occluded_hyperlinks_without_affecting_thread_pane()
         "Bottom [Hidden](https://hidden.example/)",
         1_765_027_000_000,
     )?);
-    state.stream.posts = posts;
+    state.stream.buffer.posts = posts;
     state.stream.bump_revision();
 
     let root = make_post(200, ch_id, "Thread [Visible](https://visible.example/)", 1)?;
     let _ = state.open_thread(ch_id, root);
     if let Some(thread) = state.thread.as_deref_mut() {
-        thread.loading = false;
+        thread.session.loading = false;
         thread.stream.bump_revision();
     }
 

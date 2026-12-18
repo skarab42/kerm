@@ -38,7 +38,7 @@ use crate::{
 pub(super) fn handle_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
     match &mut state.screen {
         Screen::Onboarding(onboarding) if !onboarding.is_verifying() => {
-            onboarding.focus = kerm_chat_core::onboarding::OnboardingFocus::TokenInput;
+            onboarding.focus = crate::state::OnboardingFocus::TokenInput;
             kerm_tui::apply_line_paste(&mut onboarding.token_input, text, true);
             onboarding.clear_feedback();
             Vec::new()
@@ -252,7 +252,7 @@ fn handle_chat_escape(state: &mut AppState) -> Vec<Effect> {
         }
         if !state.composer.lines().join("\n").is_empty() {
             state.clear_composer();
-            state.protected_channel_draft = None;
+            state.drafts.protected_channel_draft = None;
             return sync_channel_draft(state);
         }
     }

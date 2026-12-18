@@ -32,12 +32,14 @@ use crossterm::event::{EventStream, MouseEventKind};
 use futures_util::StreamExt;
 use kerm_chat_core::config::{ConfigStore, UserConfig};
 use kerm_tui::{
-    KeymapRegistry, TerminalEvent, TerminalSession, ThemeRegistry, drain_wheel_burst,
-    poll_ready_terminal_event, wheel_scroll_direction,
+    KeymapRegistry, TerminalEvent, TerminalSession, ThemeRegistry, TuiPreferences,
+    drain_wheel_burst, poll_ready_terminal_event, wheel_scroll_direction,
 };
 use tokio::sync::mpsc;
 use tracing::info;
 
+#[cfg(test)]
+use self::render_fix::collect_chat_line_tails;
 use self::{
     bootstrap::init_runtime_session,
     context::{RealtimeHandle, RuntimeContext, UiTickTimer},
@@ -49,8 +51,6 @@ use self::{
     media_tasks::PreviewFrameTimer,
     render_fix::{collect_frame_fixes, encode_osc8_overlays, flush_osc8_overlays},
 };
-#[cfg(test)]
-use self::{context::RefreshCoalescer, render_fix::collect_chat_line_tails};
 use crate::{
     action::{Action, Effect, MediaAction, MeetLaunchRequest, reduce},
     state::AppState,
@@ -70,13 +70,17 @@ enum LoopEvent {
 /// Runs the interactive TUI event loop (starting on onboarding if no valid token is available).
 pub(crate) async fn run(
     store: ConfigStore,
-    user_config: UserConfig,
+    (user_config, tui_prefs): (UserConfig, TuiPreferences),
     registries: (ThemeRegistry, KeymapRegistry),
     initial_token: Option<String>,
 ) -> Result<()> {
-    let mut session = TerminalSession::enter_with_mouse(user_config.ui.mouse_capture)?;
-    let (state, ctx, rx) =
-        init_runtime_session(store, user_config, registries, initial_token.as_deref());
+    let mut session = TerminalSession::enter_with_mouse(tui_prefs.mouse_capture)?;
+    let (state, ctx, rx) = init_runtime_session(
+        store,
+        (user_config, tui_prefs),
+        registries,
+        initial_token.as_deref(),
+    );
     run_loop(&mut session, state, ctx, rx).await
 }
 
@@ -130,6 +134,7 @@ async fn run_loop(
         .hd
         .clear_if_deactivated(&mut stdout(), state.graphics_protocol, false);
     draft_tasks::flush_and_drain_drafts(&mut ctx, &mut state, rx).await;
+    ctx.shutdown_realtime().await;
     info!("kerm-chat TUI exited cleanly");
     Ok(())
 }
@@ -154,6 +159,9 @@ async fn apply_loop_event(
                     req,
                 )
                 .await;
+                if let Some(rt) = &ctx.realtime {
+                    rt.wake();
+                }
                 (Some(LoopEvent::Action(done)), true, true)
             } else {
                 (pending, redraw, true)

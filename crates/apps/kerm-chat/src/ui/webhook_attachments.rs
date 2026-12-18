@@ -1,7 +1,10 @@
 //! Mattermost/Slack-style webhook attachment card rendering (`Post.props["attachments"]`).
 
 use kerm_chat_api::models::post::{AttachmentField, MessageAttachment};
-use kerm_chat_core::attachments::attachment_image_url;
+use kerm_chat_core::{
+    attachments::attachment_image_url,
+    messages::{AttachmentColor, parse_attachment_color as core_parse_attachment_color},
+};
 use kerm_tui::{Theme, format_inline_text, wrap_styled_spans};
 use ratatui::{
     style::{Color, Modifier, Style},
@@ -18,13 +21,6 @@ use crate::{format::sanitize_terminal_text, state::AppState};
 const SHORT_FIELD_PAIR_MIN_WIDTH: usize = 32;
 /// Fixed horizontal gap between paired `short: true` field columns.
 const SHORT_FIELD_GAP: usize = 4;
-
-/// Returns `true` when `attachment` has at least one renderable field, fallback, or valid image.
-pub(super) fn attachment_is_renderable(attachment: &MessageAttachment) -> bool {
-    attachment.has_rich_content()
-        || non_empty(attachment.fallback.as_deref()).is_some()
-        || attachment_image_url(attachment).is_some()
-}
 
 /// Appends rendered webhook attachment cards for `attachments` into `lines`.
 pub(super) fn append_webhook_attachments(
@@ -246,59 +242,18 @@ fn format_inline_field(field: &AttachmentField, theme: &Theme) -> Vec<Span<'stat
     }
 }
 
-/// Resolves a Mattermost/Slack attachment color string (`#RRGGBB`, `#RGB`, `good`, `warning`,
-/// `danger`, including kChat's `#`-prefixed `#good`/`#warning`/`#danger` quirk) against `theme`,
-/// falling back to `theme.accent_secondary`.
+/// Maps a parsed [`AttachmentColor`] onto `theme`'s Ratatui [`Color`] palette (or `Color::Reset`
+/// in monochrome mode).
 pub(super) fn parse_attachment_color(raw: Option<&str>, theme: &Theme) -> Color {
     if theme.monochrome {
         return Color::Reset;
     }
-    let Some(trimmed) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
-        return theme.accent_secondary;
-    };
-    let named = trimmed.strip_prefix('#').unwrap_or(trimmed);
-    if named.eq_ignore_ascii_case("good") {
-        return theme.status_online;
-    }
-    if named.eq_ignore_ascii_case("warning") {
-        return theme.status_away;
-    }
-    if named.eq_ignore_ascii_case("danger") {
-        return theme.error;
-    }
-    parse_hex_color(trimmed).unwrap_or(theme.accent_secondary)
-}
-
-fn parse_hex_color(raw: &str) -> Option<Color> {
-    let bytes = raw.strip_prefix('#')?.as_bytes();
-    match bytes {
-        [r1, r2, g1, g2, b1, b2] => Some(Color::Rgb(
-            hex_byte(*r1, *r2)?,
-            hex_byte(*g1, *g2)?,
-            hex_byte(*b1, *b2)?,
-        )),
-        [r, g, b] => Some(Color::Rgb(
-            hex_nibble(*r)? * 17,
-            hex_nibble(*g)? * 17,
-            hex_nibble(*b)? * 17,
-        )),
-        _ => None,
-    }
-}
-
-const fn hex_byte(hi: u8, lo: u8) -> Option<u8> {
-    match (hex_nibble(hi), hex_nibble(lo)) {
-        (Some(h), Some(l)) => Some((h << 4) | l),
-        _ => None,
-    }
-}
-
-const fn hex_nibble(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
-        _ => None,
+    match core_parse_attachment_color(raw) {
+        AttachmentColor::Good => theme.status_online,
+        AttachmentColor::Warning => theme.status_away,
+        AttachmentColor::Danger => theme.error,
+        AttachmentColor::Rgb(rgb) => Color::Rgb(rgb.r, rgb.g, rgb.b),
+        AttachmentColor::Default => theme.accent_secondary,
     }
 }
 
@@ -532,36 +487,6 @@ mod tests {
         let mut empty_lines = RenderedLines::default();
         append_webhook_attachments(&mut empty_lines, &[invalid_image], gutter, 60, &state);
         assert_eq!(empty_lines.lines, Vec::<Line<'static>>::new());
-    }
-
-    #[test]
-    fn non_renderable_attachment_does_not_suppress_post_body_line() -> Result<(), serde_json::Error>
-    {
-        use kerm_chat_api::models::post::Post;
-
-        use super::attachment_is_renderable;
-        use crate::ui::message_item::post_has_renderable_extras;
-
-        let post: Post = serde_json::from_value(serde_json::json!({
-            "id": uuid::Uuid::from_u128(60),
-            "channel_id": uuid::Uuid::from_u128(61),
-            "user_id": uuid::Uuid::from_u128(62),
-            "message": "",
-            "create_at": 1_700_000_000_000_u64,
-            "props": {
-                "attachments": [
-                    {},
-                    { "image_url": "javascript:alert(1)" }
-                ]
-            }
-        }))?;
-        assert!(
-            post.message_attachments()
-                .iter()
-                .all(|att| !attachment_is_renderable(att))
-        );
-        assert!(!post_has_renderable_extras(&post));
-        Ok(())
     }
 
     #[test]

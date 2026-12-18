@@ -1,18 +1,9 @@
-//! Typing indicator tracking, expiry, throttling, and locale-agnostic summary on [`AppState`].
+//! Typing indicator delegation on [`AppState`] backed by [`kerm_chat_core::typing::TypingTracker`].
 
-use std::time::{Duration, Instant};
-
+pub(crate) use kerm_chat_core::typing::TypingIndicator;
 use uuid::Uuid;
 
 use super::AppState;
-
-/// Duration before a received `client-user_typing` indicator expires automatically.
-const TYPING_INDICATOR_TTL: Duration = Duration::from_secs(5);
-
-pub(crate) use kerm_chat_core::domain::TypingIndicator;
-
-/// Minimum interval between outgoing `client-user_typing` broadcasts.
-const TYPING_SEND_THROTTLE: Duration = Duration::from_secs(4);
 
 impl AppState {
     /// Records that `user_id` is currently typing in the active channel.
@@ -23,46 +14,22 @@ impl AppState {
         if self.me.as_ref().is_some_and(|me| me.id == user_id) {
             return;
         }
-        self.typing_users.insert(user_id, Instant::now());
+        self.typing.record(user_id);
     }
 
-    /// Removes expired typing indicators older than [`TYPING_INDICATOR_TTL`].
+    /// Removes expired typing indicators older than `TYPING_INDICATOR_TTL`.
     pub(crate) fn prune_expired_typing(&mut self) {
-        let now = Instant::now();
-        self.typing_users
-            .retain(|_, seen_at| now.saturating_duration_since(*seen_at) < TYPING_INDICATOR_TTL);
+        self.typing.prune();
     }
 
     /// Returns `true` if enough time has passed to broadcast another `client-user_typing` event.
     pub(crate) fn should_emit_local_typing(&mut self) -> bool {
-        let now = Instant::now();
-        let ready = self
-            .last_typing_sent
-            .is_none_or(|prev| now.saturating_duration_since(prev) >= TYPING_SEND_THROTTLE);
-        if ready {
-            self.last_typing_sent = Some(now);
-        }
-        ready
+        self.typing.should_emit()
     }
 
     /// Returns a locale-agnostic summary of who is currently typing in the active channel.
     #[must_use]
     pub(crate) fn typing_indicator(&self) -> Option<TypingIndicator> {
-        let now = Instant::now();
-        let mut names: Vec<Option<String>> = self
-            .typing_users
-            .iter()
-            .filter(|(_, seen_at)| now.saturating_duration_since(**seen_at) < TYPING_INDICATOR_TTL)
-            .map(|(uid, _)| self.users.get(uid).map(|u| u.display_label().to_owned()))
-            .collect();
-        names.sort();
-        names.dedup();
-
-        match names.as_slice() {
-            [] => None,
-            [one] => Some(TypingIndicator::Single(one.clone())),
-            [first, second] => Some(TypingIndicator::Pair(first.clone(), second.clone())),
-            many => Some(TypingIndicator::Many(many.len())),
-        }
+        self.typing.indicator(&self.users)
     }
 }

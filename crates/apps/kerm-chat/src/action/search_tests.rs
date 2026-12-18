@@ -245,7 +245,7 @@ fn bookmark_key_toggles_and_rolls_back_on_error_and_guards_unavailable_channel()
 -> Result<(), Box<dyn std::error::Error>> {
     let (mut state, ch_gen, _ch_ops, alice_id) = seeded_state()?;
     let post = make_post(301, ch_gen, alice_id, "important note");
-    state.stream.posts.push(post.clone());
+    state.stream.buffer.posts.push(post.clone());
     state.stream.selected_post_id = Some(post.id);
     state.focus = FocusPane::Messages;
 
@@ -887,6 +887,6 @@ fn search_jump_to_older_thread_reply_paginates_until_selected_and_scrolled()
     let thread = state.thread.as_deref().ok_or("thread should stay open")?;
     assert_eq!(thread.stream.selected_post_id, Some(target_id));
     assert!(thread.stream.pending_scroll_to_selected.get());
-    assert_eq!(thread.pending_select_post_id, None);
+    assert_eq!(thread.session.pending_select_post_id, None);
     Ok(())
 }

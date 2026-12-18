@@ -4,10 +4,7 @@ use std::time::Duration;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::{Subdomain, Url};
-use kerm_chat_core::{
-    config::UserConfig,
-    params::{DeleteDraftParams, UpsertDraftParams},
-};
+use kerm_chat_core::config::UserConfig;
 use kerm_tui::ThemePreset;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -26,7 +23,11 @@ use super::{
     tests::{isolated_config_store, make_api},
 };
 use crate::{
-    action::{Action, Effect, PostEffect, SessionEffect, WorkspaceAction, reduce},
+    action::{
+        Action, Effect, PostEffect, SessionEffect, WorkspaceAction,
+        params::{DeleteDraftParams, UpsertDraftParams},
+        reduce,
+    },
     state::{AppState, LoadStatus},
 };
 
@@ -141,7 +142,7 @@ async fn context() -> TestResult<(TempDir, TcpListener, RuntimeContext, mpsc::Re
     let ctx = RuntimeContext::new(
         Some(make_api(url)?),
         store,
-        UserConfig::default(),
+        (UserConfig::default(), kerm_tui::TuiPreferences::default()),
         tx,
         kerm_tui::NotifyCapabilities::detect_from_env(|_| None),
     );
@@ -635,6 +636,7 @@ async fn rejected_thread_reply_preserves_text_attachments_and_draft_until_retry_
         .thread
         .as_deref_mut()
         .ok_or("missing open thread")?
+        .session
         .pending_attachments
         .push(attachment.clone());
     state.focus = crate::state::FocusPane::ThreadComposer;
@@ -651,7 +653,7 @@ async fn rejected_thread_reply_preserves_text_attachments_and_draft_until_retry_
     assert_eq!(state.draft_message(CHANNEL, Some(ROOT)), Some("reply body"));
     let thread = state.thread.as_deref().ok_or("missing open thread")?;
     assert_eq!(thread.composer.lines().join("\n"), "reply body");
-    assert_eq!(thread.pending_attachments, vec![attachment]);
+    assert_eq!(thread.session.pending_attachments, vec![attachment]);
 
     // 2. Retrying via Enter succeeds, deletes the draft, and clears the submission.
     submit_enter_without_early_delete(&mut ctx, &mut state, "a retried thread reply");
@@ -665,7 +667,7 @@ async fn rejected_thread_reply_preserves_text_attachments_and_draft_until_retry_
     assert_eq!(state.draft_message(CHANNEL, Some(ROOT)), None);
     let thread = state.thread.as_deref().ok_or("missing open thread")?;
     assert_eq!(thread.composer.lines().join("\n"), "");
-    assert_eq!(thread.pending_attachments, Vec::new());
+    assert_eq!(thread.session.pending_attachments, Vec::new());
     Ok(())
 }
 

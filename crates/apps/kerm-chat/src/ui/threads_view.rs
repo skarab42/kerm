@@ -67,18 +67,19 @@ fn render_header(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let theme = &state.theme;
     let title = format!(" ↳ {}  ", t!("threads.title"));
     let all_label = t!("threads.tab_all").into_owned();
-    let unread_label = if state.unread_threads_count > 0 {
+    let inbox = &state.threads_view.inbox;
+    let unread_label = if inbox.unread_threads_count > 0 {
         t!(
             "threads.tab_unread_count",
-            count = state.unread_threads_count
+            count = inbox.unread_threads_count
         )
         .into_owned()
     } else {
         t!("threads.tab_unread").into_owned()
     };
 
-    let all_style = tab_style(state.threads_view.filter == ThreadsFilter::All, theme);
-    let unread_style = tab_style(state.threads_view.filter == ThreadsFilter::Unread, theme);
+    let all_style = tab_style(inbox.filter == ThreadsFilter::All, theme);
+    let unread_style = tab_style(inbox.filter == ThreadsFilter::Unread, theme);
 
     let title_w = u16::try_from(Span::raw(&title).width()).unwrap_or(0);
     let all_w = u16::try_from(Span::raw(&all_label).width()).unwrap_or(0);
@@ -124,8 +125,8 @@ fn tab_style(active: bool, theme: &kerm_tui::Theme) -> Style {
 }
 
 fn header_right_span(state: &AppState) -> Option<Span<'static>> {
-    let body_shows_loading =
-        state.threads_view.is_loading() && state.threads_view.threads.is_empty();
+    let inbox = &state.threads_view.inbox;
+    let body_shows_loading = inbox.is_loading() && inbox.threads.is_empty();
     if state.is_threads_view_loading() && !body_shows_loading {
         let spin = spinner_glyph(state.spinner_frame);
         return Some(Span::styled(
@@ -133,7 +134,7 @@ fn header_right_span(state: &AppState) -> Option<Span<'static>> {
             Style::default().fg(state.theme.accent),
         ));
     }
-    if state.unread_threads_count == 0 {
+    if inbox.unread_threads_count == 0 {
         return None;
     }
     Some(Span::styled(
@@ -169,11 +170,11 @@ fn render_body(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     state.layout.set(regions);
 
     let tv = &state.threads_view;
-    if tv.is_loading() && tv.threads.is_empty() {
+    if tv.inbox.is_loading() && tv.inbox.threads.is_empty() {
         render_loading(frame, area, state);
         return;
     }
-    if tv.threads.is_empty() {
+    if tv.inbox.threads.is_empty() {
         render_empty_list(frame, area, state);
         return;
     }
@@ -181,6 +182,7 @@ fn render_body(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let focused = state.focus == FocusPane::ThreadsList;
     let width = usize::from(area.width);
     let items: Vec<ListItem<'_>> = tv
+        .inbox
         .threads
         .iter()
         .enumerate()
@@ -222,7 +224,7 @@ fn render_loading(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
 
 fn render_empty_list(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let muted = Style::default().fg(state.theme.text_muted);
-    let lines = match state.threads_view.filter {
+    let lines = match state.threads_view.inbox.filter {
         ThreadsFilter::All => vec![
             Line::raw(""),
             Line::from(Span::styled(

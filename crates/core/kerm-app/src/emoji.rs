@@ -6,7 +6,7 @@
 
 use crate::{
     markdown_scan::{CodeBlockTracker, LineCodeKind, excluded_inline_ranges},
-    text::{sanitize_multiline_text, sanitize_terminal_text},
+    text::{sanitize_display_multiline_text, sanitize_display_text},
 };
 
 /// Resolves a single emoji shortcode (without surrounding colons) to its sanitized Unicode glyph,
@@ -14,8 +14,8 @@ use crate::{
 #[must_use]
 pub fn resolve_shortcode_glyph(shortcode: &str) -> String {
     emojis::get_by_shortcode(shortcode).map_or_else(
-        || format!(":{}:", sanitize_terminal_text(shortcode)),
-        |e| sanitize_terminal_text(e.as_str()),
+        || format!(":{}:", sanitize_display_text(shortcode)),
+        |e| sanitize_display_text(e.as_str()),
     )
 }
 
@@ -42,24 +42,21 @@ pub fn replace_shortcodes(input: &str) -> String {
     output
 }
 
-/// Formats single-line TUI text by resolving `:shortcode:` emojis and sanitizing terminal
-/// control/ANSI sequences without inserting artificial spacing.
+/// Formats single-line display text by resolving `:shortcode:` emojis and sanitizing
+/// control/ANSI/`BiDi` sequences without inserting artificial spacing.
 #[must_use]
 pub fn format_inline_text(raw: &str) -> String {
-    sanitize_terminal_text(&replace_shortcodes(raw))
+    sanitize_display_text(&replace_shortcodes(raw))
 }
 
-/// Formats multiline TUI text by sanitizing control/ANSI sequences and resolving `:shortcode:`
-/// emojis outside code blocks, inline code spans, and URLs.
-///
-/// Expands `\t` to 4-column tab stops and normalizes `\r\n` to `\n`.
+/// Replaces `:shortcode:` emojis across multiline text while skipping fenced and indented code
+/// blocks, inline code spans, and URLs.
 #[must_use]
-pub fn format_multiline_text(raw: &str) -> String {
-    let sanitized = sanitize_multiline_text(raw);
-    let mut out = String::with_capacity(sanitized.len());
+pub fn replace_shortcodes_multiline(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
     let mut tracker = CodeBlockTracker::default();
 
-    for (idx, line) in sanitized.split('\n').enumerate() {
+    for (idx, line) in input.split('\n').enumerate() {
         if idx > 0 {
             out.push('\n');
         }
@@ -70,6 +67,15 @@ pub fn format_multiline_text(raw: &str) -> String {
         }
     }
     out
+}
+
+/// Formats multiline display text by sanitizing control/ANSI/`BiDi` sequences and resolving
+/// `:shortcode:` emojis outside code blocks, inline code spans, and URLs.
+///
+/// Expands `\t` to 4-column tab stops and normalizes `\r\n` to `\n`.
+#[must_use]
+pub fn format_multiline_text(raw: &str) -> String {
+    replace_shortcodes_multiline(&sanitize_display_multiline_text(raw))
 }
 
 fn replace_shortcodes_in_slice(full: &str, start: usize, end: usize, output: &mut String) {

@@ -1,131 +1,113 @@
 //! Runtime execution context, realtime task handles, and request coalescing guards.
 
-use std::{
-    collections::HashMap,
-    sync::{Arc, Mutex},
-    time::Duration,
-};
+use std::time::Duration;
 
 use kerm_chat_api::ChatClient;
 use kerm_chat_core::{
     config::{ConfigStore, UserConfig},
     loader::LoadError,
-    params::PostLoadParams,
+    sync::{RefreshCoalescer, SerializedWriteQueue},
 };
 use kerm_chat_rt::RealtimeCommand;
-use kerm_tui::NotifyCapabilities;
-use tokio::{sync::mpsc, task::JoinHandle};
+use kerm_tui::{NotifyCapabilities, TuiPreferences};
+use tokio::{
+    sync::{mpsc, oneshot},
+    task::JoinHandle,
+};
 use uuid::Uuid;
 
 use super::{
     api_tasks::{RefreshChannelsJob, RefreshStatusesParams},
-    draft_tasks::{DraftTask, DraftTaskKey},
+    draft_tasks::DraftTaskKey,
     load_error_to_action,
-    search_tasks::{BookmarkTask, BookmarkTaskKey},
+    search_tasks::BookmarkTaskKey,
     send_action, unauthorized_action,
 };
-use crate::action::{Action, WorkspaceAction};
+use crate::action::{Action, WorkspaceAction, params::PostLoadParams};
 
-/// Owns both the Pusher session task and its event-forwarding task, aborting both on drop.
+const REALTIME_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Owns the Pusher session task, its event-forwarding task, and its command sender.
+///
+/// Shutting down or dropping the handle signals the forwarder to stop (dropping `rt_rx` so
+/// `kerm_chat_rt::run_session` sends a WebSocket close frame `ws.close(None)` before exiting)
+/// and waits up to [`REALTIME_SHUTDOWN_TIMEOUT`] before falling back to task abort.
 pub(super) struct RealtimeHandle {
-    pub(super) session: JoinHandle<()>,
-    pub(super) forwarder: JoinHandle<()>,
+    session: Option<JoinHandle<()>>,
+    forwarder: JoinHandle<()>,
+    stop_tx: Option<oneshot::Sender<()>>,
+    cmd_tx: mpsc::Sender<RealtimeCommand>,
+}
+
+impl RealtimeHandle {
+    pub(super) const fn new(
+        session: JoinHandle<()>,
+        forwarder: JoinHandle<()>,
+        stop_tx: oneshot::Sender<()>,
+        cmd_tx: mpsc::Sender<RealtimeCommand>,
+    ) -> Self {
+        Self {
+            session: Some(session),
+            forwarder,
+            stop_tx: Some(stop_tx),
+            cmd_tx,
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn stub(cmd_tx: mpsc::Sender<RealtimeCommand>) -> Self {
+        let (stop_tx, stop_rx) = oneshot::channel::<()>();
+        let forwarder = tokio::spawn(async move {
+            drop(stop_rx.await);
+        });
+        let session = tokio::spawn(async {});
+        Self::new(session, forwarder, stop_tx, cmd_tx)
+    }
+
+    pub(super) fn send(&self, cmd: RealtimeCommand) {
+        if let Err(err) = self.cmd_tx.try_send(cmd) {
+            tracing::warn!(error = %err, "failed to enqueue realtime command");
+        }
+    }
+
+    /// Interrupts reconnect backoff or immediately probes an active Pusher connection.
+    pub(super) fn wake(&self) {
+        self.send(RealtimeCommand::Wake);
+    }
+
+    /// Gracefully shuts down the realtime session and awaits its WebSocket close handshake up to
+    /// [`REALTIME_SHUTDOWN_TIMEOUT`].
+    pub(super) async fn shutdown(mut self) {
+        drop(self.stop_tx.take());
+        if let Some(mut session) = self.session.take()
+            && tokio::time::timeout(REALTIME_SHUTDOWN_TIMEOUT, &mut session)
+                .await
+                .is_err()
+        {
+            session.abort();
+        }
+    }
 }
 
 impl Drop for RealtimeHandle {
     fn drop(&mut self) {
-        self.session.abort();
-        self.forwarder.abort();
-    }
-}
-
-struct CoalescerState<T> {
-    in_flight: bool,
-    pending: Option<T>,
-}
-
-/// Coalesces rapid refresh requests to at most 1 in-flight + 1 trailing fetch.
-pub(super) struct RefreshCoalescer<T>(Arc<Mutex<CoalescerState<T>>>);
-
-impl<T> Clone for RefreshCoalescer<T> {
-    fn clone(&self) -> Self {
-        Self(Arc::clone(&self.0))
-    }
-}
-
-impl<T> Default for RefreshCoalescer<T> {
-    fn default() -> Self {
-        Self(Arc::new(Mutex::new(CoalescerState {
-            in_flight: false,
-            pending: None,
-        })))
-    }
-}
-
-impl<T> RefreshCoalescer<T> {
-    fn lock_state(&self) -> std::sync::MutexGuard<'_, CoalescerState<T>> {
-        match self.0.lock() {
-            Ok(guard) => guard,
-            Err(poisoned) => {
-                tracing::warn!("refresh coalescer mutex poisoned; recovering");
-                poisoned.into_inner()
-            }
-        }
-    }
-
-    pub(super) fn try_start_or_queue(&self, params: T) -> Option<T> {
-        let mut guard = self.lock_state();
-        if guard.in_flight {
-            guard.pending = Some(params);
-            None
-        } else {
-            guard.in_flight = true;
-            drop(guard);
-            Some(params)
-        }
-    }
-
-    pub(super) fn take_pending_or_finish(&self) -> Option<T> {
-        let mut guard = self.lock_state();
-        let next = guard.pending.take();
-        if next.is_none() {
-            guard.in_flight = false;
-        }
-        next
-    }
-
-    pub(super) fn clear_pending(&self) {
-        self.lock_state().pending = None;
-    }
-
-    fn clear_pending_and_finish(&self) {
-        let mut guard = self.lock_state();
-        guard.pending = None;
-        guard.in_flight = false;
-    }
-
-    /// Spawns a coalesced worker for `initial`, draining at most one trailing pending job.
-    /// Returning `true` from `run_once` cancels any queued pending job and stops draining.
-    pub(super) fn spawn_coalesced<F, Fut>(&self, initial: T, mut run_once: F)
-    where
-        T: Send + 'static,
-        F: FnMut(T) -> Fut + Send + 'static,
-        Fut: Future<Output = bool> + Send,
-    {
-        let Some(first) = self.try_start_or_queue(initial) else {
+        drop(self.stop_tx.take());
+        let Some(mut session) = self.session.take() else {
             return;
         };
-        let coalescer = self.clone();
-        tokio::spawn(async move {
-            let mut current = Some(first);
-            while let Some(job) = current {
-                if run_once(job).await {
-                    coalescer.clear_pending_and_finish();
-                    break;
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn(async move {
+                if tokio::time::timeout(REALTIME_SHUTDOWN_TIMEOUT, &mut session)
+                    .await
+                    .is_err()
+                {
+                    session.abort();
                 }
-                current = coalescer.take_pending_or_finish();
-            }
-        });
+            });
+        } else {
+            self.forwarder.abort();
+            session.abort();
+        }
     }
 }
 
@@ -134,22 +116,22 @@ pub(super) struct RuntimeContext {
     pub(super) external_http: Option<reqwest::Client>,
     pub(super) store: ConfigStore,
     pub(super) user_config: UserConfig,
+    pub(super) tui_prefs: TuiPreferences,
     pub(super) notify_caps: NotifyCapabilities,
     pub(super) tx: mpsc::Sender<Action>,
     pub(super) realtime: Option<RealtimeHandle>,
-    pub(super) realtime_cmd_tx: Option<mpsc::Sender<RealtimeCommand>>,
     pub(super) channels_refresh: RefreshCoalescer<RefreshChannelsJob>,
     pub(super) statuses_refresh: RefreshCoalescer<RefreshStatusesParams>,
     pub(super) posts_refresh: RefreshCoalescer<PostLoadParams>,
-    pub(super) draft_tasks: HashMap<DraftTaskKey, DraftTask>,
-    pub(super) bookmark_tasks: HashMap<BookmarkTaskKey, BookmarkTask>,
+    pub(super) draft_tasks: SerializedWriteQueue<DraftTaskKey>,
+    pub(super) bookmark_tasks: SerializedWriteQueue<BookmarkTaskKey>,
 }
 
 impl RuntimeContext {
     pub(super) fn new(
         api: Option<ChatClient>,
         store: ConfigStore,
-        user_config: UserConfig,
+        (user_config, tui_prefs): (UserConfig, TuiPreferences),
         tx: mpsc::Sender<Action>,
         notify_caps: NotifyCapabilities,
     ) -> Self {
@@ -171,15 +153,15 @@ impl RuntimeContext {
             external_http,
             store,
             user_config,
+            tui_prefs,
             notify_caps,
             tx,
             realtime: None,
-            realtime_cmd_tx: None,
             channels_refresh: RefreshCoalescer::default(),
             statuses_refresh: RefreshCoalescer::default(),
             posts_refresh: RefreshCoalescer::default(),
-            draft_tasks: HashMap::new(),
-            bookmark_tasks: HashMap::new(),
+            draft_tasks: SerializedWriteQueue::new(),
+            bookmark_tasks: SerializedWriteQueue::new(),
         }
     }
 
@@ -187,6 +169,12 @@ impl RuntimeContext {
         self.channels_refresh = RefreshCoalescer::default();
         self.statuses_refresh = RefreshCoalescer::default();
         self.posts_refresh = RefreshCoalescer::default();
+    }
+
+    pub(super) async fn shutdown_realtime(&mut self) {
+        if let Some(rt) = self.realtime.take() {
+            rt.shutdown().await;
+        }
     }
 
     pub(super) fn env_display(&self) -> String {

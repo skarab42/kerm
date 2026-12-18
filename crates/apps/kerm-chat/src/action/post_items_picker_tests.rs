@@ -35,7 +35,7 @@ fn seed_state_with_post(post: Post) -> Result<AppState, Box<dyn std::error::Erro
     state.channels = vec![channel];
     state.active_channel_id = Some(post.channel_id);
     state.stream.selected_post_id = Some(post.id);
-    state.stream.posts = vec![post];
+    state.stream.buffer.posts = vec![post];
     state.stream.posts_revision = 1;
     state.focus = FocusPane::Messages;
     state.load_status = LoadStatus::Ready;
@@ -217,7 +217,7 @@ fn jump_single_permalink_fast_path_and_multi_permalink_picker()
         "metadata": { "embeds": [permalink_embed_json(target_a, ch, "Target A")] }
     }))?;
     let mut state = seed_state_with_post(single_quote)?;
-    state.stream.posts.insert(0, post_a.clone());
+    state.stream.buffer.posts.insert(0, post_a.clone());
     let _ = reduce(&mut state, key(KeyCode::Char('g')));
     assert_eq!(state.overlay, Overlay::None);
     assert_eq!(state.stream.selected_post_id, Some(target_a));
@@ -233,8 +233,8 @@ fn jump_single_permalink_fast_path_and_multi_permalink_picker()
         }
     }))?;
     let mut state = seed_state_with_post(multi_quote)?;
-    state.stream.posts.insert(0, post_a);
-    state.stream.posts.insert(1, post_b);
+    state.stream.buffer.posts.insert(0, post_a);
+    state.stream.buffer.posts.insert(1, post_b);
 
     let _ = reduce(&mut state, key(KeyCode::Char('g')));
     assert!(matches!(
@@ -315,7 +315,7 @@ fn seed_multi_permalink_state() -> Result<AppState, Box<dyn std::error::Error>> 
         "metadata": { "embeds": [permalink_embed_json(EMBEDDED_PERMALINK_ID, ch, "Server embedded")] }
     }))?;
     let mut state = seed_state_with_post(host_post)?;
-    state.stream.posts.insert(0, local_post);
+    state.stream.buffer.posts.insert(0, local_post);
     Ok(state)
 }
 
@@ -463,7 +463,7 @@ fn cached_dm_permalink_resolves_peer_username_instead_of_raw_slug()
         "id": dm_ch_id, "team_id": "", "type": "D",
         "display_name": "", "name": format!("{me_id}__{peer_id}")
     }))?];
-    state.stream.posts.insert(0, dm_post);
+    state.stream.buffer.posts.insert(0, dm_post);
     state.rebuild_sidebar();
 
     let fx = reduce(&mut state, key(KeyCode::Char('g')));

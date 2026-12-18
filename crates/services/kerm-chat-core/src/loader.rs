@@ -1,9 +1,11 @@
 //! Asynchronous kChat API data loaders for M3.1 read-only view.
 
 mod channels;
+mod dm;
 mod drafts;
 mod errors;
 mod files;
+mod meet;
 mod posts;
 mod search;
 mod status;
@@ -30,13 +32,19 @@ use uuid::Uuid;
 use self::errors::log_and_format_sign_in_error;
 pub use self::{
     channels::{update_category_mute, update_channel_mute},
+    dm::{TEAM_USERS_PER_PAGE, create_direct_channel, list_team_users, search_users},
     drafts::{delete_draft, load_drafts, upsert_draft},
     errors::{LoadError, LoadErrorKind, LoadErrorReason, classify_api_error, log_and_format_error},
     files::{
-        SendAttachmentsParams, download_file, download_file_prefix, send_post_with_attachments,
+        AttachmentPostRequest, download_file, download_file_prefix, send_post_with_attachments,
+    },
+    meet::{
+        MeetLaunchRequest, MeetSpawnError, build_kerm_meet_args, cancel_or_decline_conference,
+        clean_https_browser_url, find_kerm_meet_binary, spawn_kerm_meet_blocking,
+        start_or_answer_conference,
     },
     posts::{
-        add_reaction, delete_post, edit_post, load_channel_posts, mark_channel_viewed,
+        add_reaction, delete_post, edit_post, get_post, load_channel_posts, mark_channel_viewed,
         remove_reaction, send_post,
     },
     search::{load_flagged_post_ids, load_flagged_posts, load_search_posts, set_post_flagged},

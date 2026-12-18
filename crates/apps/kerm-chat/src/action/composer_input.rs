@@ -45,7 +45,7 @@ fn handle_composer_action(
         }
         ChatComposerAction::ClearInput => {
             state.clear_composer();
-            state.protected_channel_draft = None;
+            state.drafts.protected_channel_draft = None;
             sync_channel_draft(state)
         }
         ChatComposerAction::HistoryPrev => handle_composer_history(state, true, key),

@@ -2,11 +2,12 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::models::{channel::Channel, post::Post, server::Server, user::CurrentUser};
+use kerm_chat_rt::ConnectionState;
 use kerm_tui::ThemePreset;
 use serde_json::json;
 use uuid::Uuid;
 
-use super::{Action, reduce};
+use super::{Action, Effect, SessionEffect, reduce};
 use crate::state::{
     AppState, CompletionVisibility, FocusPane, MainView, Overlay, QuickSwitcherState,
 };
@@ -55,7 +56,7 @@ fn seeded_state_with_channel() -> (AppState, Uuid, Post) {
     state.me = Some(me);
     state.channels = vec![channel];
     state.active_channel_id = Some(ch_id);
-    state.stream.posts = vec![post.clone()];
+    state.stream.buffer.posts = vec![post.clone()];
     state.rebuild_sidebar();
     (state, ch_id, post)
 }
@@ -219,4 +220,46 @@ fn contextual_i_jumps_to_active_composer_from_sidebar_messages_thread_and_thread
         let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('i'))));
         assert_eq!(state.focus, FocusPane::ThreadComposer);
     }
+}
+
+#[test]
+fn focus_recovery_on_key_emits_wake_realtime_when_connected_or_reconnecting() {
+    for conn_state in [
+        ConnectionState::Connected,
+        ConnectionState::Reconnecting {
+            attempt: 1,
+            delay_secs: 2,
+        },
+    ] {
+        let (mut state, _ch_id, _post) = seeded_state_with_channel();
+        state.terminal_focused = false;
+        state.connection_state = conn_state;
+
+        let effects = reduce(&mut state, Action::Key(key(KeyCode::Char('i'))));
+
+        assert!(state.terminal_focused);
+        assert!(
+            effects.contains(&Effect::Session(SessionEffect::WakeRealtime)),
+            "expected WakeRealtime on focus recovery"
+        );
+    }
+}
+
+#[test]
+fn focus_recovery_on_key_skips_wake_realtime_when_disconnected_or_already_focused() {
+    // Disconnected while unfocused: recovers focus, does not wake realtime.
+    let (mut state, _ch_id, _post) = seeded_state_with_channel();
+    state.terminal_focused = false;
+    state.connection_state = ConnectionState::Disconnected;
+
+    let effects = reduce(&mut state, Action::Key(key(KeyCode::Char('i'))));
+    assert!(state.terminal_focused);
+    assert!(!effects.contains(&Effect::Session(SessionEffect::WakeRealtime)));
+
+    // Already focused while connected: normal key press does not wake realtime.
+    state.terminal_focused = true;
+    state.connection_state = ConnectionState::Connected;
+
+    let effects = reduce(&mut state, Action::Key(key(KeyCode::Char('i'))));
+    assert!(!effects.contains(&Effect::Session(SessionEffect::WakeRealtime)));
 }

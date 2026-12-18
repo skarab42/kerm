@@ -1,5 +1,6 @@
 //! Thread panel (split pane on wide terminals, dedicated view on narrow).
 
+use kerm_chat_core::messages::{AuthorGroupKey, is_same_author_group};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -12,10 +13,7 @@ use super::{
     composer::{render_attachments_line, render_banner_if_present, render_editing_line},
     message_item::PostRenderOptions,
     render_horizontal_divider, spinner_glyph,
-    stream::{
-        AuthorGroupKey, BuiltStream, StreamBuilder, StreamViewport, centered_divider,
-        is_same_author_group, render_cached_stream,
-    },
+    stream::{BuiltStream, StreamBuilder, StreamViewport, centered_divider, render_cached_stream},
     thread_chrome::{format_replies_label, render_composer, render_header},
 };
 use crate::state::{
@@ -78,8 +76,13 @@ fn render_thread_slot(
 ) -> u16 {
     if state.editing_post.is_some_and(|e| e.in_thread) {
         render_editing_line(frame, slot_area, &state.theme);
-    } else if !thread.pending_attachments.is_empty() {
-        render_attachments_line(frame, slot_area, &thread.pending_attachments, &state.theme);
+    } else if !thread.session.pending_attachments.is_empty() {
+        render_attachments_line(
+            frame,
+            slot_area,
+            &thread.session.pending_attachments,
+            &state.theme,
+        );
     }
     kerm_tui::render_completion_slot(
         frame,
@@ -100,7 +103,8 @@ fn record_thread_regions(state: &AppState, area: Rect, stream: Rect, composer: R
 
 fn render_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState, thread: &ThreadState) {
     let focused = state.focus == FocusPane::ThreadMessages;
-    let force_refresh = thread.loading || thread.pagination == PaginationState::Loading;
+    let force_refresh =
+        thread.session.loading || thread.session.pagination == PaginationState::Loading;
     let hyperlink_out = (state.osc8_hyperlinks && state.overlay == Overlay::None)
         .then_some(&state.hyperlink_regions);
     let top_line = render_cached_stream(
@@ -153,12 +157,13 @@ fn push_thread_replies(
 ) {
     let replies: Vec<_> = thread
         .stream
+        .buffer
         .posts
         .iter()
-        .filter(|post| post.id != thread.root_post_id)
+        .filter(|post| post.id != thread.session.root_post_id)
         .collect();
 
-    if thread.loading && replies.is_empty() {
+    if thread.session.loading && replies.is_empty() {
         push_thread_notice(builder, true, state);
         return;
     }
@@ -169,7 +174,7 @@ fn push_thread_replies(
 
     let label = format_replies_label(replies.len());
     builder.push(centered_divider(&label, builder.width, 14, &state.theme));
-    if thread.pagination == PaginationState::Loading {
+    if thread.session.pagination == PaginationState::Loading {
         builder.push(centered_divider(
             &t!("messages.loading_older"),
             builder.width,
@@ -179,7 +184,8 @@ fn push_thread_replies(
     }
     let mut last_author: Option<AuthorGroupKey> = None;
     for reply in replies {
-        let same_group = is_same_author_group(reply, last_author.as_ref(), state);
+        let same_group =
+            is_same_author_group(reply, last_author.as_ref(), state.me.as_ref(), &state.users);
         if !same_group {
             builder.push(Line::raw(""));
         }
@@ -191,7 +197,7 @@ fn push_thread_replies(
             show_reply_badge: false,
         };
         builder.push_post(reply, opts, state);
-        last_author = AuthorGroupKey::from_post(reply, state);
+        last_author = AuthorGroupKey::from_post(reply, state.me.as_ref(), &state.users);
     }
 }
 

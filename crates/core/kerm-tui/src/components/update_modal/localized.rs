@@ -1,6 +1,6 @@
 //! Localized convenience wrappers for `/update` and "What's new" modals across `kerm` TUI apps.
 
-use kerm_core::{ReleaseInfo, UpdateCheckFrequency, UpdateCheckOutcome, UpdateEvent};
+use kerm_core::{ReleaseInfo, UpdateCheckFrequency, UpdateEvent};
 use ratatui::{Frame, layout::Rect};
 
 use super::{
@@ -153,13 +153,8 @@ pub fn render_whats_new_modal_with(
 /// Transitions an [`UpdateModalState`] from [`UpdateModalPhase::Available`] into
 /// [`UpdateModalPhase::Installing`] and returns the cloned [`ReleaseInfo`] to install.
 pub fn begin_update_modal_install(modal: &mut UpdateModalState) -> Option<Box<ReleaseInfo>> {
-    let UpdateModalPhase::Available { release, .. } = &modal.phase else {
-        return None;
-    };
-    let cloned = release.clone();
-    modal.set_phase(UpdateModalPhase::Installing {
-        target_version: cloned.version.clone(),
-    });
+    let cloned = modal.phase.begin_install()?;
+    modal.scroll = 0;
     Some(cloned)
 }
 
@@ -170,67 +165,9 @@ pub fn apply_update_event(
     modal: Option<&mut UpdateModalState>,
     event: UpdateEvent,
 ) {
-    match event {
-        UpdateEvent::PassiveAvailable(version) => {
-            if freq != UpdateCheckFrequency::Off {
-                *available_version = Some(version);
-            }
-        }
-        UpdateEvent::CheckCompleted(result) => {
-            apply_update_check_outcome(available_version, modal, result);
-        }
-        UpdateEvent::InstallCompleted(result) => {
-            apply_update_install_outcome(available_version, modal, result);
-        }
-    }
-}
-
-/// Applies a completed manual update check outcome to `available_version` and an open
-/// [`UpdateModalState`].
-pub fn apply_update_check_outcome(
-    available_version: &mut Option<String>,
-    modal: Option<&mut UpdateModalState>,
-    result: Result<UpdateCheckOutcome, String>,
-) {
-    let phase = match result {
-        Ok(UpdateCheckOutcome::UpToDate { current }) => {
-            *available_version = None;
-            UpdateModalPhase::UpToDate { current }
-        }
-        Ok(UpdateCheckOutcome::Available {
-            current,
-            release,
-            origin,
-        }) => {
-            *available_version = Some(release.version.clone());
-            UpdateModalPhase::Available {
-                current,
-                release,
-                origin,
-            }
-        }
-        Err(message) => UpdateModalPhase::Error { message },
-    };
-    if let Some(modal) = modal {
-        modal.set_phase(phase);
-    }
-}
-
-/// Applies a completed in-place update installation outcome to `available_version` and an open
-/// [`UpdateModalState`].
-pub fn apply_update_install_outcome(
-    available_version: &mut Option<String>,
-    modal: Option<&mut UpdateModalState>,
-    result: Result<String, String>,
-) {
-    let phase = match result {
-        Ok(version) => {
-            *available_version = None;
-            UpdateModalPhase::Installed { version }
-        }
-        Err(message) => UpdateModalPhase::Error { message },
-    };
-    if let Some(modal) = modal {
+    if let Some(phase) = kerm_app::update::apply_update_event(freq, available_version, event)
+        && let Some(modal) = modal
+    {
         modal.set_phase(phase);
     }
 }

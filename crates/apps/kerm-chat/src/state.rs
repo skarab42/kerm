@@ -5,6 +5,7 @@ mod composer;
 mod dm_picker;
 mod drafts;
 mod lookup;
+mod onboarding;
 mod overlays;
 mod post_items_picker;
 mod post_nav;
@@ -32,7 +33,7 @@ use kerm_chat_api::models::{
     user::{CurrentUser, CustomStatus, PresenceState, User},
 };
 use kerm_chat_core::{
-    attachments::PendingAttachment, config::NotificationConfig, onboarding::OnboardingState,
+    attachments::PendingAttachment, config::NotificationConfig, typing::TypingTracker,
 };
 use kerm_chat_rt::ConnectionState;
 use kerm_core::{AuthBackend, UpdateCheckFrequency};
@@ -46,7 +47,11 @@ use uuid::Uuid;
 use self::composer::new_configured_composer;
 pub(crate) use self::{
     dm_picker::{DmCandidate, DmPickerState, SwitcherItem},
-    drafts::{DraftEntry, DraftKey},
+    drafts::{DraftEntry, DraftKey, DraftStore},
+    onboarding::{
+        OnboardingFeedback, OnboardingFocus, OnboardingSaveMode, OnboardingState, Screen,
+        cycle_onboarding_save_mode,
+    },
     overlays::{
         DeleteConfirmState, KeymapPickerState, MediaPreviewContent, MediaPreviewState,
         NotifySettingsState, Overlay, PreviewSource, QuickSwitcherState, ReactionPickerState,
@@ -62,7 +67,7 @@ pub(crate) use self::{
         Banner, BannerKind, ChannelEntry, CompletionVisibility, EditingPost, FocusPane,
         LayoutRegions, LineLink, LoadStatus, LoadedPostPage, MAX_CHANNEL_POSTS_BUFFER,
         MessageRenderCache, MouseCapture, MutedVisibility, POSTS_PAGE_SIZE, PaginationState,
-        PostSpan, RealtimeSyncState, Screen, SidebarHeader, SidebarMuteTarget, SidebarRow,
+        PostSpan, RealtimeSyncState, SidebarHeader, SidebarMuteTarget, SidebarRow,
         SidebarSectionTitle, channel_kind_glyph,
     },
     typing::TypingIndicator,
@@ -118,9 +123,7 @@ pub(crate) struct AppState {
     pub(crate) categories: Vec<ChannelCategory>,
     pub(crate) category_order: Vec<String>,
     pub(crate) threads_view: ThreadsViewState,
-    pub(crate) unread_threads_count: u64,
-    pub(crate) unread_threads_mentions: u64,
-    pub(crate) drafts: HashMap<DraftKey, DraftEntry>,
+    pub(crate) drafts: DraftStore,
     pub(crate) flagged_post_ids: HashSet<Uuid>,
     pub(crate) bookmark_request_ids: HashMap<Uuid, u64>,
     pub(crate) custom_emojis: Vec<CustomEmoji>,
@@ -146,14 +149,12 @@ pub(crate) struct AppState {
     pub(crate) layout: Cell<LayoutRegions>,
     pub(crate) composer: TextArea<'static>,
     pub(crate) pending_attachments: Vec<PendingAttachment>,
-    pub(crate) protected_channel_draft: Option<Uuid>,
     pub(crate) editing_post: Option<EditingPost>,
     pub(crate) completion_visibility: CompletionVisibility,
     pub(crate) inline_cycle: InlineCycleState,
     pub(crate) input_history: InputHistory,
     pub(crate) last_viewed_post: HashMap<Uuid, Uuid>,
-    pub(crate) typing_users: HashMap<Uuid, Instant>,
-    pub(crate) last_typing_sent: Option<Instant>,
+    pub(crate) typing: TypingTracker,
     pub(crate) banner: Option<Banner>,
     pub(crate) thread: Option<Box<ThreadState>>,
     pub(crate) thread_request_id: u64,
@@ -234,9 +235,7 @@ impl AppState {
             categories: Vec::new(),
             category_order: Vec::new(),
             threads_view: ThreadsViewState::default(),
-            unread_threads_count: 0,
-            unread_threads_mentions: 0,
-            drafts: HashMap::new(),
+            drafts: DraftStore::new(),
             flagged_post_ids: HashSet::new(),
             bookmark_request_ids: HashMap::new(),
             custom_emojis: Vec::new(),
@@ -261,14 +260,12 @@ impl AppState {
             has_limitation: false,
             layout: Cell::new(LayoutRegions::default()),
             pending_attachments: Vec::new(),
-            protected_channel_draft: None,
             editing_post: None,
             completion_visibility: CompletionVisibility::Visible,
             inline_cycle: InlineCycleState::default(),
             input_history: InputHistory::default(),
             last_viewed_post: HashMap::new(),
-            typing_users: HashMap::new(),
-            last_typing_sent: None,
+            typing: TypingTracker::new(),
             banner: None,
             thread: None,
             thread_request_id: 0,

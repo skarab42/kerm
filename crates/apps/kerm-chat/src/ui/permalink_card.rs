@@ -252,7 +252,7 @@ mod tests {
         for user in users {
             state.users.insert(user.id, user);
         }
-        state.stream.posts = vec![post];
+        state.stream.buffer.posts = vec![post];
         state.stream.posts_revision = 1;
         state.load_status = LoadStatus::Ready;
         state.rebuild_sidebar();

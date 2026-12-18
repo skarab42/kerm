@@ -33,8 +33,8 @@ pub use state::{
     save_update_state, should_run_passive_check, stage_pending_changelog, take_startup_changelog,
 };
 pub use tasks::{
-    UpdateEvent, format_cli_update_line, run_cli_update_flow, run_cli_update_printed,
-    spawn_install_update, spawn_manual_update_check, spawn_passive_update_check,
+    UpdateEvent, run_cli_update_flow, spawn_install_update, spawn_manual_update_check,
+    spawn_passive_update_check,
 };
 use thiserror::Error;
 pub use workflow::{

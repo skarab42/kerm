@@ -195,8 +195,7 @@ fn backtab_cycles_focus_in_reverse_and_esc_clears_composer() {
 
 #[test]
 fn onboarding_and_connect_effect_redact_debug_tokens() -> Result<(), kerm_chat_api::ApiError> {
-    let mut onboarding =
-        kerm_chat_core::onboarding::OnboardingState::new("/tmp/.env".to_owned(), None);
+    let mut onboarding = crate::state::OnboardingState::new("/tmp/.env".to_owned(), None);
     onboarding.token_input = "super_secret_ik_token".to_owned();
     let onboarding_dbg = format!("{onboarding:?}");
     assert!(!onboarding_dbg.contains("super_secret_ik_token"));
@@ -216,10 +215,9 @@ fn onboarding_and_connect_effect_redact_debug_tokens() -> Result<(), kerm_chat_a
 #[test]
 fn onboarding_tab_switches_focus_and_arrows_cycle_storage_preserving_strict_keyring()
 -> Result<(), kerm_chat_api::ApiError> {
-    use kerm_chat_core::onboarding::{
-        OnboardingFocus as Focus, OnboardingSaveMode as Mode, OnboardingState,
-    };
     use kerm_core::AuthBackend;
+
+    use crate::state::{OnboardingFocus as Focus, OnboardingSaveMode as Mode, OnboardingState};
 
     let mut state = AppState::onboarding(ThemePreset::Charm, "/tmp/.env".to_owned(), None);
     state.screen = Screen::Onboarding(Box::new(OnboardingState::with_backend(
@@ -626,8 +624,8 @@ fn upward_scroll_prefetches_older_posts_preserves_scroll_and_handles_end()
     assert_eq!(state.pagination, PaginationState::Exhausted);
     assert!(state.has_limitation);
     assert_eq!(state.stream.scroll_from_bottom.get(), 20);
-    assert_eq!(state.stream.posts.len(), 4);
-    assert_eq!(state.stream.posts[0].id, Uuid::from_u128(197));
+    assert_eq!(state.stream.buffer.posts.len(), 4);
+    assert_eq!(state.stream.buffer.posts[0].id, Uuid::from_u128(197));
     Ok(())
 }
 
@@ -670,7 +668,7 @@ fn reconnect_to_connected_triggers_resync_without_initial_connect_churn()
         state.realtime_sync,
         RealtimeSyncState::PendingReconnectResync
     );
-    assert!(state.typing_users.is_empty());
+    assert!(state.typing.is_empty());
 
     let effects = reduce(&mut state, conn_action(ws_gen, ConnectionState::Connected));
     assert_eq!(state.realtime_sync, RealtimeSyncState::Synced);
@@ -1047,7 +1045,7 @@ fn custom_theme_new_and_builtin_edit_validation_work() -> Result<(), Box<dyn std
         type_and_enter(&mut state, "/theme new gruvbox").contains(&Effect::Session(
             SessionEffect::CreateTheme {
                 name: "gruvbox".to_owned(),
-                source: kerm_tui::Theme::from_preset(ThemePreset::Charm),
+                source: kerm_tui::ThemePalette::from_preset(ThemePreset::Charm),
             }
         ))
     );
@@ -1121,9 +1119,11 @@ fn theme_new_created_outcome_registers_activates_and_persists()
     let gruvbox_path = kerm_tui::create_theme_file(
         &dir,
         "gruvbox",
-        state.theme_registry.active_source_theme(&state.theme_name),
+        state
+            .theme_registry
+            .active_source_palette(&state.theme_name),
     )?;
-    let reloaded = kerm_tui::ThemeRegistry::load_from_dir(&dir);
+    let reloaded = kerm_tui::PaletteRegistry::load_from_dir(&dir);
     let fx = reduce(
         &mut state,
         Action::Workspace(WorkspaceAction::ThemeFileResult(
@@ -1303,9 +1303,9 @@ fn msg_command_post_sent_before_channel_load_does_not_stick_loading_messages()
     );
 
     assert_eq!(state.load_status, crate::state::LoadStatus::Ready);
-    assert_eq!(state.stream.posts.len(), 2);
-    assert_eq!(state.stream.posts[0].id, history_post.id);
-    assert_eq!(state.stream.posts[1].id, sent_post.id);
+    assert_eq!(state.stream.buffer.posts.len(), 2);
+    assert_eq!(state.stream.buffer.posts[0].id, history_post.id);
+    assert_eq!(state.stream.buffer.posts[1].id, sent_post.id);
     Ok(())
 }
 
@@ -1339,8 +1339,8 @@ fn workspace_generation_fences_stale_refreshes_and_zero_channel_workspace_resets
     assert_eq!(complete_workspace_switch(&mut state, latest_request)?, []);
 
     assert!(state.active_channel_id.is_none());
-    assert!(state.stream.posts.is_empty());
-    assert!(state.typing_users.is_empty());
+    assert!(state.stream.buffer.posts.is_empty());
+    assert!(state.typing.is_empty());
     assert_eq!(
         state.connection_state,
         kerm_chat_rt::ConnectionState::Disconnected
@@ -1436,7 +1436,7 @@ fn realtime_refresh_removes_deleted_posts_while_preserving_older_history()
         "id": Uuid::from_u128(3), "channel_id": ch_id, "user_id": Uuid::from_u128(10),
         "message": "deleted", "create_at": 300_u64,
     }))?;
-    state.stream.posts = vec![p_old.clone(), p_keep.clone(), p_del];
+    state.stream.buffer.posts = vec![p_old.clone(), p_keep.clone(), p_del];
 
     let req = state.next_posts_request_id();
     let mut posts_map = std::collections::BTreeMap::new();
@@ -1461,7 +1461,7 @@ fn realtime_refresh_removes_deleted_posts_while_preserving_older_history()
         }),
     );
 
-    let ids: Vec<Uuid> = state.stream.posts.iter().map(|p| p.id).collect();
+    let ids: Vec<Uuid> = state.stream.buffer.posts.iter().map(|p| p.id).collect();
     assert_eq!(ids, vec![p_old.id, p_keep.id]);
     Ok(())
 }
@@ -1718,7 +1718,7 @@ fn edit_own_post_via_ctrl_e_and_guard_non_owners() -> Result<(), Box<dyn std::er
         "id": Uuid::from_u128(702), "channel_id": gen_id, "user_id": Uuid::from_u128(999),
         "message": "someone else", "create_at": 2_000_u64,
     }))?;
-    state.stream.posts = vec![own.clone(), other.clone()];
+    state.stream.buffer.posts = vec![own.clone(), other.clone()];
 
     state.focus = FocusPane::Messages;
     state.stream.selected_post_id = Some(other.id);
@@ -1760,7 +1760,7 @@ fn delete_own_post_opens_confirmation_modal_and_removes_post()
         "id": Uuid::from_u128(701), "channel_id": gen_id, "user_id": me_id,
         "message": "bye", "create_at": 1_000_u64,
     }))?;
-    state.stream.posts = vec![own.clone()];
+    state.stream.buffer.posts = vec![own.clone()];
 
     state.focus = FocusPane::Messages;
     state.stream.selected_post_id = Some(own.id);
@@ -1783,7 +1783,7 @@ fn delete_own_post_opens_confirmation_modal_and_removes_post()
             post_id: own.id,
         }),
     );
-    assert!(state.stream.posts.is_empty());
+    assert!(state.stream.buffer.posts.is_empty());
     Ok(())
 }
 
@@ -1813,7 +1813,7 @@ fn reaction_picker_filters_toggles_add_and_remove_and_updates_post()
         "id": Uuid::from_u128(801), "channel_id": gen_id, "user_id": Uuid::from_u128(999),
         "message": "launch day", "create_at": 1_000_u64,
     }))?;
-    state.stream.posts = vec![post.clone()];
+    state.stream.buffer.posts = vec![post.clone()];
     state.focus = FocusPane::Messages;
     state.stream.selected_post_id = Some(post.id);
 
@@ -1875,7 +1875,7 @@ fn thread_open_and_load_marks_read_and_focuses_composer() -> Result<(), Box<dyn 
     let (mut state, gen_id, ..) = seeded_chat_state()?;
     let root = make_thread_post(901, gen_id, None, "root topic", 1_000)?;
     let reply1 = make_thread_post(902, gen_id, Some(root.id), "first reply", 2_000)?;
-    state.stream.posts = vec![root.clone()];
+    state.stream.buffer.posts = vec![root.clone()];
     state.focus = FocusPane::Messages;
     state.stream.selected_post_id = Some(root.id);
 
@@ -1919,7 +1919,7 @@ fn thread_open_and_load_marks_read_and_focuses_composer() -> Result<(), Box<dyn 
         load_fx.as_slice(),
         [Effect::Post(PostEffect::MarkThreadRead(p))] if p.thread_id == root.id && p.timestamp_ms == 2_000
     ));
-    assert_eq!(state.stream.posts[0].reply_count, 1);
+    assert_eq!(state.stream.buffer.posts[0].reply_count, 1);
     Ok(())
 }
 
@@ -1927,7 +1927,7 @@ fn thread_open_and_load_marks_read_and_focuses_composer() -> Result<(), Box<dyn 
 fn thread_reply_realtime_refresh_and_esc_close() -> Result<(), Box<dyn std::error::Error>> {
     let (mut state, gen_id, ..) = seeded_chat_state()?;
     let root = make_thread_post(901, gen_id, None, "root topic", 1_000)?;
-    state.stream.posts = vec![root.clone()];
+    state.stream.buffer.posts = vec![root.clone()];
     state.open_thread(gen_id, root.clone());
 
     for ch in "hello thread".chars() {
@@ -1985,7 +1985,7 @@ fn thread_messages_support_edit_delete_react_and_unread_sidebar_open()
         "id": Uuid::from_u128(950), "channel_id": gen_id, "user_id": me_id,
         "message": "my root", "create_at": 1_000_u64,
     }))?;
-    state.unread_threads_count = 1;
+    state.threads_view.inbox.unread_threads_count = 1;
     state.rebuild_sidebar();
     assert!(matches!(
         state.sidebar_rows.first(),
@@ -2248,7 +2248,7 @@ fn open_and_save_keys_on_selected_post_emit_download_and_open_url_effects()
         "message": "https://github.com/ratatui/ratatui", "create_at": 200_u64,
         "metadata": { "embeds": [{ "type": "opengraph", "url": "https://github.com/ratatui/ratatui", "data": { "title": "Ratatui" } }] }
     }))?;
-    state.stream.posts = vec![file_post.clone(), link_post.clone()];
+    state.stream.buffer.posts = vec![file_post.clone(), link_post.clone()];
     state.focus = FocusPane::Messages;
     state.stream.selected_post_id = Some(file_post.id);
 
@@ -2313,7 +2313,7 @@ fn media_preview_key_loads_animates_gif_on_frame_advance_and_closes_on_esc()
         "metadata": { "files": [{ "id": "f-gif", "name": "anim.gif", "size": 128, "mime_type": "image/gif" }] }
     }))?;
     state.load_status = crate::state::LoadStatus::Ready;
-    state.stream.posts = vec![post.clone()];
+    state.stream.buffer.posts = vec![post.clone()];
     state.focus = FocusPane::Messages;
     state.stream.selected_post_id = Some(post.id);
 
@@ -2378,7 +2378,7 @@ fn embed_preview_uses_localized_fallback_title_in_french() -> Result<(), Box<dyn
         }
     }))?;
     state.load_status = crate::state::LoadStatus::Ready;
-    state.stream.posts = vec![post.clone()];
+    state.stream.buffer.posts = vec![post.clone()];
     state.focus = FocusPane::Messages;
     state.stream.selected_post_id = Some(post.id);
 
@@ -2416,7 +2416,7 @@ fn seed_gallery_preview_state() -> Result<AppState, Box<dyn std::error::Error>> 
         }
     }))?;
     state.load_status = crate::state::LoadStatus::Ready;
-    state.stream.posts = vec![post.clone()];
+    state.stream.buffer.posts = vec![post.clone()];
     state.focus = FocusPane::Messages;
     state.stream.selected_post_id = Some(post.id);
     Ok(state)
@@ -2615,18 +2615,14 @@ fn thread_load_failed_restores_pagination_and_fences_root_and_request()
     let (mut state, gen_id, ..) = seeded_chat_state()?;
     let root_a = Uuid::from_u128(910);
     let root_b = Uuid::from_u128(911);
-    let root_post: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
-        "id": root_a,
-        "channel_id": gen_id,
-        "user_id": Uuid::from_u128(10),
-        "message": "root",
-        "create_at": 1_700_000_000_000_u64
-    }))?;
+    let root_post = make_thread_post(910, gen_id, None, "root", 1_700_000_000_000)?;
     let req_id = state.open_thread(gen_id, root_post);
-    if let Some(thread) = state.thread.as_deref_mut() {
-        thread.loading = false;
-        thread.older_request_id = req_id;
-        thread.pagination = PaginationState::Loading;
+    if let Some(t) = state.thread.as_deref_mut() {
+        (
+            t.session.loading,
+            t.session.older_request_id,
+            t.session.pagination,
+        ) = (false, req_id, PaginationState::Loading);
     }
 
     // Wrong root_post_id must be ignored.
@@ -2644,7 +2640,7 @@ fn thread_load_failed_restores_pagination_and_fences_root_and_request()
     );
     assert!(state.banner.is_none());
     assert_eq!(
-        state.thread.as_ref().map(|t| t.pagination),
+        state.thread.as_ref().map(|t| t.session.pagination),
         Some(PaginationState::Loading)
     );
 
@@ -2661,7 +2657,10 @@ fn thread_load_failed_restores_pagination_and_fences_root_and_request()
         }),
     );
     assert_eq!(
-        state.thread.as_ref().map(|t| (t.loading, t.pagination)),
+        state
+            .thread
+            .as_ref()
+            .map(|t| (t.session.loading, t.session.pagination)),
         Some((false, PaginationState::HasMore))
     );
     assert!(state.banner.is_some());
@@ -2713,38 +2712,38 @@ fn thread_realtime_refresh_merges_paginated_replies_and_preserves_reply_count()
     let r_old = make_thread_post(921, gen_id, Some(root.id), "older", 2_000)?;
     let r_mid = make_thread_post(922, gen_id, Some(root.id), "mid", 3_000)?;
     let r_new = make_thread_post(923, gen_id, Some(root.id), "newest", 4_000)?;
-    state.stream.posts = vec![root.clone()];
+    state.stream.buffer.posts = vec![root.clone()];
 
     // Initial load with has_next = true must preserve server reply_count (42).
     let req1 = state.open_thread(gen_id, root.clone());
     let posts1 = vec![root.clone(), r_mid.clone()];
     state.apply_thread_posts(make_loaded_thread_page(root.id, req1, false, posts1, true));
-    assert_eq!(state.stream.posts[0].reply_count, 42);
+    assert_eq!(state.stream.buffer.posts[0].reply_count, 42);
 
     // Load older page reaching Exhausted -> reply_count becomes exact (2).
     let req2 = state.next_thread_request_id();
     if let Some(t) = state.thread.as_deref_mut() {
-        t.older_request_id = req2;
-        t.pagination = PaginationState::Loading;
+        t.session.older_request_id = req2;
+        t.session.pagination = PaginationState::Loading;
     }
     let posts2 = vec![r_old.clone()];
     state.apply_thread_posts(make_loaded_thread_page(root.id, req2, true, posts2, false));
-    assert_eq!(state.stream.posts[0].reply_count, 2);
+    assert_eq!(state.stream.buffer.posts[0].reply_count, 2);
 
     // Realtime refresh of latest page must keep r_old and keep Exhausted pagination.
     let req3 = state.next_thread_request_id();
     if let Some(t) = state.thread.as_deref_mut() {
-        t.request_id = req3;
+        t.session.request_id = req3;
     }
     let posts3 = vec![root.clone(), r_mid.clone(), r_new.clone()];
     state.apply_thread_posts(make_loaded_thread_page(root.id, req3, false, posts3, true));
     let ids: Vec<Uuid> = state
         .thread
         .as_ref()
-        .map_or_default(|t| t.stream.posts.iter().map(|p| p.id).collect());
+        .map_or_default(|t| t.stream.buffer.posts.iter().map(|p| p.id).collect());
     assert_eq!(ids, vec![root.id, r_old.id, r_mid.id, r_new.id]);
     assert_eq!(
-        state.thread.as_ref().map(|t| t.pagination),
+        state.thread.as_ref().map(|t| t.session.pagination),
         Some(PaginationState::Exhausted)
     );
     Ok(())
@@ -2756,7 +2755,7 @@ fn thread_older_pagination_not_deadlocked_by_concurrent_refresh_failure()
     let (mut state, gen_id, ..) = seeded_chat_state()?;
     let root = make_thread_post(930, gen_id, None, "root", 1_000)?;
     let r1 = make_thread_post(931, gen_id, Some(root.id), "reply", 2_000)?;
-    state.stream.posts = vec![root.clone()];
+    state.stream.buffer.posts = vec![root.clone()];
     let req1 = state.open_thread(gen_id, root.clone());
     let init = make_loaded_thread_page(root.id, req1, false, vec![root.clone(), r1], true);
     state.apply_thread_posts(init);
@@ -2789,7 +2788,7 @@ fn thread_older_pagination_not_deadlocked_by_concurrent_refresh_failure()
         reduce(&mut state, action);
     }
     assert_eq!(
-        state.thread.as_ref().map(|t| t.pagination),
+        state.thread.as_ref().map(|t| t.session.pagination),
         Some(PaginationState::HasMore)
     );
     Ok(())
@@ -2805,21 +2804,23 @@ fn stale_post_and_thread_responses_do_not_insert_users_or_bump_revision()
     }))?;
     let rev_before = state.stream.posts_revision;
 
-    state.apply_post_list(crate::state::LoadedPostPage {
-        channel_id: gen_id,
-        request_id: state.posts_request_id.wrapping_add(99),
-        posts: kerm_chat_api::models::post::PostList {
-            order: Vec::new(),
-            posts: std::collections::BTreeMap::new(),
-            next_post_id: None,
-            prev_post_id: None,
-            has_next: false,
-            has_limitation: false,
+    state.apply_post_list(
+        crate::state::LoadedPostPage {
+            channel_id: gen_id,
+            request_id: state.posts_request_id.wrapping_add(99),
+            posts: kerm_chat_api::models::post::PostList {
+                order: Vec::new(),
+                posts: std::collections::BTreeMap::new(),
+                next_post_id: None,
+                prev_post_id: None,
+                has_next: false,
+                has_limitation: false,
+            },
+            users: vec![stale_user.clone()],
+            is_around: false,
         },
-        users: vec![stale_user.clone()],
-        reset_scroll: false,
-        is_around: false,
-    });
+        false,
+    );
     assert!(!state.users.contains_key(&stale_user.id));
     assert_eq!(state.stream.posts_revision, rev_before);
 
@@ -3224,7 +3225,7 @@ fn thread_scroll_down_clamps_and_shares_page_step() -> Result<(), Box<dyn std::e
         "message": "root",
         "create_at": 1_700_000_000_000_u64,
     }))?;
-    state.stream.posts = vec![root.clone()];
+    state.stream.buffer.posts = vec![root.clone()];
     state.open_thread(gen_id, root);
 
     state.stream.last_max_scroll.set(12);
@@ -3282,7 +3283,7 @@ fn channel_and_thread_share_prefetch_threshold() -> Result<(), Box<dyn std::erro
         "message": "root",
         "create_at": 1_700_000_000_000_u64,
     }))?;
-    state.stream.posts = vec![root.clone()];
+    state.stream.buffer.posts = vec![root.clone()];
     state.open_thread(gen_id, root);
 
     state.pagination = PaginationState::HasMore;
@@ -3300,19 +3301,27 @@ fn channel_and_thread_share_prefetch_threshold() -> Result<(), Box<dyn std::erro
     assert!(state.stream.should_prefetch_older(state.pagination));
 
     if let Some(thread) = state.thread.as_deref_mut() {
-        thread.pagination = PaginationState::HasMore;
-        thread.oldest_reply_id = Some(Uuid::from_u128(502));
+        thread.session.pagination = PaginationState::HasMore;
+        thread.session.oldest_reply_id = Some(Uuid::from_u128(502));
         thread.stream.last_max_scroll.set(100);
         thread
             .stream
             .scroll_from_bottom
             .set(100 - (PREFETCH_THRESHOLD_LINES + 1));
-        assert!(!thread.stream.should_prefetch_older(thread.pagination));
+        assert!(
+            !thread
+                .stream
+                .should_prefetch_older(thread.session.pagination)
+        );
         thread
             .stream
             .scroll_from_bottom
             .set(100 - PREFETCH_THRESHOLD_LINES);
-        assert!(thread.stream.should_prefetch_older(thread.pagination));
+        assert!(
+            thread
+                .stream
+                .should_prefetch_older(thread.session.pagination)
+        );
     }
     Ok(())
 }
@@ -3330,7 +3339,7 @@ fn reset_active_channel_state_clears_all_channel_scoped_fields()
         "message": "hello",
         "create_at": 1_700_000_000_000_u64,
     }))?;
-    state.stream.posts = vec![post.clone()];
+    state.stream.buffer.posts = vec![post.clone()];
     state.stream.selected_post_id = Some(post.id);
     state.stream.scroll_from_bottom.set(14);
     state.stream.last_max_scroll.set(40);
@@ -3360,7 +3369,7 @@ fn reset_active_channel_state_clears_all_channel_scoped_fields()
     assert!(state.thread.is_none());
     assert!(state.editing_post.is_none());
     assert_eq!(state.pending_attachments.len(), 0);
-    assert_eq!(state.stream.posts.len(), 0);
+    assert_eq!(state.stream.buffer.posts.len(), 0);
     assert!(state.stream.selected_post_id.is_none());
     assert_eq!(state.stream.scroll_from_bottom.get(), 0);
     assert_eq!(state.stream.last_max_scroll.get(), 0);
@@ -3369,7 +3378,7 @@ fn reset_active_channel_state_clears_all_channel_scoped_fields()
     assert!(state.unread_divider_at.is_none());
     assert_eq!(state.pagination, PaginationState::Exhausted);
     assert_ne!(state.older_posts_request_id, prev_older_req);
-    assert_eq!(state.typing_users.len(), 0);
+    assert_eq!(state.typing.len(), 0);
     assert!(!state.has_limitation);
     Ok(())
 }
@@ -3382,7 +3391,7 @@ fn upsert_post_soft_deleted_reply_and_root_remove_cleanly() -> Result<(), Box<dy
     let reply_a = make_thread_post(702, gen_id, Some(root.id), "reply a", 1_100)?;
     let reply_b = make_thread_post(703, gen_id, Some(root.id), "reply b", 1_200)?;
 
-    state.stream.posts = vec![root.clone()];
+    state.stream.buffer.posts = vec![root.clone()];
     let _ = state.open_thread(gen_id, root.clone());
     state.upsert_post(reply_a.clone());
     state.upsert_post(reply_b);
@@ -3394,7 +3403,7 @@ fn upsert_post_soft_deleted_reply_and_root_remove_cleanly() -> Result<(), Box<dy
             .map(crate::state::ThreadState::reply_count),
         Some(2)
     );
-    assert_eq!(state.stream.posts[0].reply_count, 2);
+    assert_eq!(state.stream.buffer.posts[0].reply_count, 2);
 
     let mut deleted_reply = reply_a;
     deleted_reply.delete_at = Some(2_000);
@@ -3402,22 +3411,23 @@ fn upsert_post_soft_deleted_reply_and_root_remove_cleanly() -> Result<(), Box<dy
 
     let thread = state.thread.as_deref().ok_or("thread should remain open")?;
     assert_eq!(thread.reply_count(), 1);
-    assert_eq!(thread.stream.posts.len(), 2);
+    assert_eq!(thread.stream.buffer.posts.len(), 2);
     assert!(
         thread
             .stream
+            .buffer
             .posts
             .iter()
             .all(|p| p.id != Uuid::from_u128(702))
     );
-    assert_eq!(state.stream.posts[0].reply_count, 1);
+    assert_eq!(state.stream.buffer.posts[0].reply_count, 1);
 
     let mut deleted_root = root;
     deleted_root.delete_at = Some(3_000);
     state.upsert_post(deleted_root);
 
     assert!(state.thread.is_none());
-    assert!(state.stream.posts.is_empty());
+    assert!(state.stream.buffer.posts.is_empty());
     Ok(())
 }
 
@@ -3510,7 +3520,7 @@ fn thread_composer_page_keys_use_viewport_step_and_prefetch_older_posts()
     let (mut state, gen_id, ..) = seeded_chat_state()?;
     let root = make_thread_post(901, gen_id, None, "root", 1_000)?;
     let oldest_reply = Uuid::from_u128(902);
-    state.stream.posts = vec![root.clone()];
+    state.stream.buffer.posts = vec![root.clone()];
     let _ = state.open_thread(gen_id, root.clone());
     assert_eq!(state.focus, FocusPane::ThreadComposer);
 
@@ -3519,8 +3529,8 @@ fn thread_composer_page_keys_use_viewport_step_and_prefetch_older_posts()
         ..crate::state::LayoutRegions::default()
     });
     if let Some(thread) = state.thread.as_deref_mut() {
-        thread.pagination = PaginationState::HasMore;
-        thread.oldest_reply_id = Some(oldest_reply);
+        thread.session.pagination = PaginationState::HasMore;
+        thread.session.oldest_reply_id = Some(oldest_reply);
         thread.stream.last_max_scroll.set(20);
         thread.stream.scroll_from_bottom.set(0);
     }
@@ -3531,14 +3541,14 @@ fn thread_composer_page_keys_use_viewport_step_and_prefetch_older_posts()
     );
     let thread = state.thread.as_deref().ok_or("missing thread")?;
     assert_eq!(thread.stream.scroll_from_bottom.get(), 18);
-    assert_eq!(thread.pagination, PaginationState::Loading);
+    assert_eq!(thread.session.pagination, PaginationState::Loading);
     assert!(matches!(
         effects.as_slice(),
         [Effect::Query(QueryEffect::LoadPostThread(p))]
             if p.channel_id == gen_id
                 && p.root_post_id == root.id
                 && p.from_post == Some(oldest_reply)
-                && p.request_id == thread.older_request_id
+                && p.request_id == thread.session.older_request_id
     ));
 
     let effects = reduce(
@@ -3606,7 +3616,7 @@ fn switching_channel_while_editing_post_clears_composer() -> Result<(), Box<dyn 
         "message": "channel A edit body",
         "create_at": 1_000_u64,
     }))?;
-    state.stream.posts = vec![own.clone()];
+    state.stream.buffer.posts = vec![own.clone()];
     state.focus = FocusPane::Composer;
 
     // Enter edit mode on own post in Channel A.
@@ -3657,7 +3667,7 @@ fn stale_thread_clipboard_image_read_is_dropped_without_channel_fallback()
     let (mut state, gen_id, ..) = seeded_chat_state()?;
     let root_a = make_thread_post(910, gen_id, None, "root A", 1_000)?;
     let root_b = make_thread_post(911, gen_id, None, "root B", 2_000)?;
-    state.stream.posts = vec![root_a.clone(), root_b.clone()];
+    state.stream.buffer.posts = vec![root_a.clone(), root_b.clone()];
     let _ = state.open_thread(gen_id, root_a.clone());
 
     let thread_fx = reduce(
@@ -3701,7 +3711,10 @@ fn stale_thread_clipboard_image_read_is_dropped_without_channel_fallback()
     );
     assert_eq!(state.pending_attachments.len(), 0);
     assert_eq!(
-        state.thread.as_deref().map(|t| t.pending_attachments.len()),
+        state
+            .thread
+            .as_deref()
+            .map(|t| t.session.pending_attachments.len()),
         Some(0)
     );
     assert!(state.banner.is_none());
@@ -3834,7 +3847,7 @@ fn jump_to_permalink_case_1_same_channel_is_instant_with_zero_effects()
             delete_at: 0,
         },
     )?;
-    state.stream.posts = vec![target.clone(), linker.clone()];
+    state.stream.buffer.posts = vec![target.clone(), linker.clone()];
     state.stream.selected_post_id = Some(linker.id);
     state.focus = FocusPane::Messages;
 
@@ -3881,7 +3894,7 @@ fn jump_to_permalink_case_2_cross_channel_expands_section_and_loads_around()
         delete_at: 0,
     };
     let linker = make_permalink_post(812, gen_id, target)?;
-    state.stream.posts = vec![linker.clone()];
+    state.stream.buffer.posts = vec![linker.clone()];
     state.stream.selected_post_id = Some(linker.id);
     state.focus = FocusPane::Messages;
     let _ = state.toggle_sidebar_section("channels");
@@ -3909,7 +3922,7 @@ fn jump_to_permalink_case_2_cross_channel_expands_section_and_loads_around()
 
     let stale_page = make_post_list(dev_id, &[(811, 1_000)], None, false)?;
     load_around_page(&mut state, dev_id, req_id + 99, stale_page);
-    assert!(state.stream.posts.is_empty());
+    assert!(state.stream.buffer.posts.is_empty());
 
     let mut around = make_post_list(
         dev_id,
@@ -3939,7 +3952,7 @@ fn jump_to_permalink_case_3_thread_reply_opens_thread_and_selects_reply()
     };
     let linker = make_permalink_post(822, gen_id, target)?;
     state.stream.selected_post_id = Some(linker.id);
-    state.stream.posts = vec![linker];
+    state.stream.buffer.posts = vec![linker];
     state.focus = FocusPane::Messages;
 
     let effects = press_g(&mut state);
@@ -4016,7 +4029,7 @@ fn jump_to_permalink_older_thread_reply_paginates_until_selected_and_scrolled()
         },
     )?;
     state.stream.selected_post_id = Some(linker.id);
-    state.stream.posts = vec![linker];
+    state.stream.buffer.posts = vec![linker];
     state.focus = FocusPane::Messages;
 
     let effects = press_g(&mut state);
@@ -4042,7 +4055,7 @@ fn jump_to_permalink_older_thread_reply_paginates_until_selected_and_scrolled()
     let thread = state.thread.as_deref().ok_or("thread should stay open")?;
     assert_eq!(thread.stream.selected_post_id, Some(older_id));
     assert!(thread.stream.pending_scroll_to_selected.get());
-    assert_eq!(thread.pending_select_post_id, None);
+    assert_eq!(thread.session.pending_select_post_id, None);
     Ok(())
 }
 
@@ -4060,7 +4073,7 @@ fn jump_to_missing_thread_reply_clears_pending_when_exhausted_and_reuses_open_th
     let req1 = find_thread_load_req(&fx, false).ok_or("expected initial LoadPostThread")?;
     let root = make_thread_post(835, dev_id, None, "Root", 1_000)?;
     let latest = make_thread_post(837, dev_id, Some(root_id), "Latest", 2_000)?;
-    state.stream.posts = vec![root.clone()];
+    state.stream.buffer.posts = vec![root.clone()];
     let exhausted_fx = dispatch_loaded_thread(
         &mut state,
         root_id,
@@ -4069,7 +4082,7 @@ fn jump_to_missing_thread_reply_clears_pending_when_exhausted_and_reuses_open_th
     );
     assert!(find_thread_load_req(&exhausted_fx, true).is_none());
     let thread = state.thread.as_deref().ok_or("thread open")?;
-    assert_eq!(thread.pending_select_post_id, None);
+    assert_eq!(thread.session.pending_select_post_id, None);
     assert_eq!(thread.stream.selected_post_id, None);
 
     // Jumping to an already-loaded reply in the open thread selects it with zero effects
@@ -4109,8 +4122,8 @@ fn jump_to_older_thread_reply_clears_pending_on_older_page_failure()
         }),
     );
     let thread = state.thread.as_deref().ok_or("thread open")?;
-    assert_eq!(thread.pending_select_post_id, None);
-    assert_eq!(thread.pagination, PaginationState::HasMore);
+    assert_eq!(thread.session.pending_select_post_id, None);
+    assert_eq!(thread.session.pagination, PaginationState::HasMore);
     Ok(())
 }
 
@@ -4138,7 +4151,7 @@ fn jump_to_permalink_case_4_deleted_and_inaccessible_show_localized_toasts()
             delete_at: 0,
         },
     )?;
-    state.stream.posts = vec![deleted.clone(), unavail.clone()];
+    state.stream.buffer.posts = vec![deleted.clone(), unavail.clone()];
     state.focus = FocusPane::Messages;
 
     state.stream.selected_post_id = Some(deleted.id);
@@ -4266,7 +4279,7 @@ fn detached_around_window_merges_newer_without_premature_receipt()
     assert_eq!(merged_effects, Vec::new());
     assert!(state.stream.pending_anchor.get().is_some());
     assert!(state.take_pending_read_receipt().is_none());
-    let ids: Vec<Uuid> = state.stream.posts.iter().map(|p| p.id).collect();
+    let ids: Vec<Uuid> = state.stream.buffer.posts.iter().map(|p| p.id).collect();
     assert_eq!(
         ids,
         vec![
@@ -4291,7 +4304,7 @@ fn end_from_detached_window_replaces_buffer_with_live_tail_and_fences_older()
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::End, KeyModifiers::NONE)),
     );
-    assert!(state.stream.posts.is_empty());
+    assert!(state.stream.buffer.posts.is_empty());
     assert_ne!(state.older_posts_request_id, prev_older_req);
     let latest_req = end_effects
         .iter()
@@ -4317,7 +4330,7 @@ fn end_from_detached_window_replaces_buffer_with_live_tail_and_fences_older()
             is_around: false,
         }),
     );
-    let ids: Vec<Uuid> = state.stream.posts.iter().map(|p| p.id).collect();
+    let ids: Vec<Uuid> = state.stream.buffer.posts.iter().map(|p| p.id).collect();
     assert_eq!(ids, vec![Uuid::from_u128(900)]);
     Ok(())
 }
@@ -4335,7 +4348,7 @@ fn realtime_posts_event_does_not_cancel_inflight_around_jump()
     };
     let linker = make_permalink_post(862, gen_id, target)?;
     state.stream.selected_post_id = Some(linker.id);
-    state.stream.posts = vec![linker];
+    state.stream.buffer.posts = vec![linker];
     state.focus = FocusPane::Messages;
 
     let _ = press_g(&mut state);
@@ -4379,10 +4392,10 @@ fn jump_from_thread_messages_to_root_post_closes_thread_and_focuses_messages()
             delete_at: 0,
         },
     )?;
-    state.stream.posts = vec![root_target.clone(), thread_root.clone()];
+    state.stream.buffer.posts = vec![root_target.clone(), thread_root.clone()];
     let _ = state.open_thread(gen_id, thread_root);
     if let Some(thread) = state.thread.as_deref_mut() {
-        thread.stream.posts.push(linker_reply.clone());
+        thread.stream.buffer.posts.push(linker_reply.clone());
         thread.stream.selected_post_id = Some(linker_reply.id);
     }
     state.focus = FocusPane::ThreadMessages;
@@ -4420,7 +4433,7 @@ fn sending_message_while_detached_reloads_live_tail_and_shows_sent_post()
 
     let sent = make_thread_post(880, gen_id, None, "hello live", 9_000)?;
     post_sent(&mut state, sent.clone());
-    assert!(state.stream.posts.iter().any(|p| p.id == sent.id));
+    assert!(state.stream.buffer.posts.iter().any(|p| p.id == sent.id));
     Ok(())
 }
 
@@ -4436,7 +4449,7 @@ fn api_error_clears_pending_jump_and_re_enables_realtime_refresh()
     };
     let linker = make_permalink_post(892, gen_id, target)?;
     state.stream.selected_post_id = Some(linker.id);
-    state.stream.posts = vec![linker];
+    state.stream.buffer.posts = vec![linker];
     state.focus = FocusPane::Messages;
 
     let _ = press_g(&mut state);
@@ -4488,7 +4501,7 @@ fn around_jump_covering_live_tail_defers_read_receipt_until_scroll_to_bottom()
     };
     let linker = make_permalink_post(896, gen_id, target)?;
     state.stream.selected_post_id = Some(linker.id);
-    state.stream.posts = vec![linker];
+    state.stream.buffer.posts = vec![linker];
     state.focus = FocusPane::Messages;
 
     let _ = press_g(&mut state);
@@ -4521,7 +4534,7 @@ fn around_jump_missing_target_shows_deleted_toast() -> Result<(), Box<dyn std::e
     };
     let linker = make_permalink_post(899, gen_id, target)?;
     state.stream.selected_post_id = Some(linker.id);
-    state.stream.posts = vec![linker];
+    state.stream.buffer.posts = vec![linker];
     state.focus = FocusPane::Messages;
 
     let _ = press_g(&mut state);
@@ -4566,7 +4579,7 @@ fn yank_copies_selected_post_in_messages_and_thread_with_attachment_fallback()
     let webhook = make_copy_test_post(911, gen_id, "   ", Some("Deploy #42"))?;
     let empty = make_copy_test_post(912, gen_id, "   ", None)?;
 
-    state.stream.posts = vec![plain.clone(), webhook.clone(), empty.clone()];
+    state.stream.buffer.posts = vec![plain.clone(), webhook.clone(), empty.clone()];
     state.focus = FocusPane::Messages;
     let press_y = |s: &mut AppState| {
         reduce(
@@ -4815,8 +4828,7 @@ fn muted_channels_group_collapsed_by_default_and_hide_muted_keeps_quick_switcher
             .any(|r| matches!(r, crate::state::SidebarRow::Header(h) if h.id == "muted"))
     );
     assert!(
-        state
-            .filtered_switcher_entries("noisy")
+        kerm_chat_core::lookup::filtered_switcher_entries(&state.channel_entries, "noisy")
             .iter()
             .any(|e| e.channel.id == noisy_id)
     );
@@ -5096,7 +5108,7 @@ fn edit_mode_never_overwrites_or_deletes_saved_draft() -> Result<(), Box<dyn std
         "id": Uuid::from_u128(601), "channel_id": gen_id, "user_id": me_id,
         "message": "existing post", "create_at": 100_u64
     }))?;
-    state.stream.posts = vec![own_post];
+    state.stream.buffer.posts = vec![own_post];
     state.focus = FocusPane::Composer;
 
     let _ = reduce(
@@ -5240,7 +5252,7 @@ fn exiting_or_submitting_channel_edit_restores_saved_draft()
         "id": Uuid::from_u128(630), "channel_id": gen_id, "user_id": me_id,
         "message": "original post", "create_at": 100_u64
     }))?;
-    state.stream.posts = vec![own_post.clone()];
+    state.stream.buffer.posts = vec![own_post.clone()];
     state.focus = FocusPane::Composer;
 
     let _ = reduce(
@@ -5270,7 +5282,7 @@ fn exiting_or_submitting_channel_edit_restores_saved_draft()
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::Up, KeyModifiers::ALT)),
     );
-    state.stream.posts = vec![own_post];
+    state.stream.buffer.posts = vec![own_post];
     let _ = reduce(
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::CONTROL)),
@@ -5495,7 +5507,7 @@ fn entering_channel_edit_flushes_unsaved_text_and_restores_on_exit()
         "id": Uuid::from_u128(651), "channel_id": gen_id, "user_id": me_id,
         "message": "own post", "create_at": 100_u64
     }))?;
-    state.stream.posts = vec![own_post];
+    state.stream.buffer.posts = vec![own_post];
     state.focus = FocusPane::Composer;
     state.replace_composer_text("brand new unsaved channel text");
 
@@ -6203,7 +6215,7 @@ fn reply_sent_during_thread_edit_preserves_edit_composer_text()
         state
             .thread
             .as_deref()
-            .is_some_and(|t| t.in_flight_reply.is_none())
+            .is_some_and(|t| t.session.in_flight_reply.is_none())
     );
     Ok(())
 }
@@ -6424,6 +6436,7 @@ fn realtime_edit_and_delete_update_older_paginated_channel_posts_preserving_scro
     reply_latest_channel_refresh(&mut state, gen_id, &edit_fx)?;
     let edited = state
         .stream
+        .buffer
         .posts
         .iter()
         .find(|p| p.id == Uuid::from_u128(198))
@@ -6441,6 +6454,7 @@ fn realtime_edit_and_delete_update_older_paginated_channel_posts_preserving_scro
     assert!(
         !state
             .stream
+            .buffer
             .posts
             .iter()
             .any(|p| p.id == Uuid::from_u128(197))
@@ -6463,6 +6477,7 @@ fn realtime_edit_and_delete_update_detached_channel_posts_preserving_scroll()
     let _ = dispatch_realtime_post_event(&mut state, "post_edited", &edited_payload, false)?;
     let edited = state
         .stream
+        .buffer
         .posts
         .iter()
         .find(|p| p.id == Uuid::from_u128(851))
@@ -6479,6 +6494,7 @@ fn realtime_edit_and_delete_update_detached_channel_posts_preserving_scroll()
     assert!(
         !state
             .stream
+            .buffer
             .posts
             .iter()
             .any(|p| p.id == Uuid::from_u128(852))
@@ -6497,7 +6513,7 @@ fn seed_paginated_thread(
     let reply_old_b = make_thread_post(903, channel_id, Some(root.id), "older reply B", 3_000)?;
     let reply_latest = make_thread_post(904, channel_id, Some(root.id), "latest reply", 4_000)?;
 
-    state.stream.posts = vec![root.clone()];
+    state.stream.buffer.posts = vec![root.clone()];
     let initial_req = state.open_thread(channel_id, root.clone());
     load_thread_page(
         state,
@@ -6507,7 +6523,7 @@ fn seed_paginated_thread(
     );
     let older_req = state.next_thread_request_id();
     if let Some(thread) = state.thread.as_deref_mut() {
-        thread.older_request_id = older_req;
+        thread.session.older_request_id = older_req;
     }
     load_thread_page(
         state,
@@ -6542,9 +6558,8 @@ fn realtime_edit_and_delete_update_older_paginated_thread_replies_preserving_scr
         );
     }
     let thread = state.thread.as_deref().ok_or("thread should stay open")?;
-    let edited = thread
-        .stream
-        .posts
+    let posts = &thread.stream.buffer.posts;
+    let edited = posts
         .iter()
         .find(|p| p.id == reply_old_a.id)
         .ok_or("older reply A missing")?;
@@ -6566,9 +6581,16 @@ fn realtime_edit_and_delete_update_older_paginated_thread_replies_preserving_scr
         );
     }
     let thread = state.thread.as_deref().ok_or("thread should stay open")?;
-    assert!(!thread.stream.posts.iter().any(|p| p.id == reply_old_b.id));
+    assert!(
+        !thread
+            .stream
+            .buffer
+            .posts
+            .iter()
+            .any(|p| p.id == reply_old_b.id)
+    );
     assert_eq!(thread.stream.scroll_from_bottom.get(), 11);
-    assert_eq!(state.stream.posts[0].reply_count, 2);
+    assert_eq!(state.stream.buffer.posts[0].reply_count, 2);
     Ok(())
 }
 
@@ -6578,10 +6600,10 @@ fn realtime_delete_of_open_thread_root_closes_thread_cleanly()
     let (mut state, gen_id, ..) = seeded_chat_state()?;
     let root = make_thread_post(910, gen_id, None, "root to delete", 1_000)?;
     let reply = make_thread_post(911, gen_id, Some(root.id), "reply", 2_000)?;
-    state.stream.posts = vec![root.clone()];
+    state.stream.buffer.posts = vec![root.clone()];
     let _ = state.open_thread(gen_id, root.clone());
     if let Some(thread) = state.thread.as_deref_mut() {
-        thread.stream.posts.push(reply);
+        thread.stream.buffer.posts.push(reply);
     }
 
     let generation = state.workspace_generation;
@@ -6610,7 +6632,7 @@ fn realtime_delete_of_open_thread_root_closes_thread_cleanly()
 
     assert!(state.thread.is_none(), "thread should close on root delete");
     assert_eq!(state.focus, FocusPane::Messages);
-    assert!(state.stream.posts.is_empty());
+    assert!(state.stream.buffer.posts.is_empty());
     assert!(
         !effects
             .iter()
@@ -6626,7 +6648,7 @@ fn realtime_edit_outside_detached_window_does_not_inject_post()
     let (mut state, gen_id, ..) = seeded_chat_state()?;
     seed_detached_around_window(&mut state, gen_id)?;
     state.stream.scroll_from_bottom.set(5);
-    let before_ids: Vec<Uuid> = state.stream.posts.iter().map(|p| p.id).collect();
+    let before_ids: Vec<Uuid> = state.stream.buffer.posts.iter().map(|p| p.id).collect();
 
     let generation = state.workspace_generation;
     let outside_post = serde_json::json!({
@@ -6650,7 +6672,7 @@ fn realtime_edit_outside_detached_window_does_not_inject_post()
         },
     );
 
-    let after_ids: Vec<Uuid> = state.stream.posts.iter().map(|p| p.id).collect();
+    let after_ids: Vec<Uuid> = state.stream.buffer.posts.iter().map(|p| p.id).collect();
     assert_eq!(after_ids, before_ids);
     assert!(state.is_detached_from_live_tail());
     assert_eq!(state.stream.scroll_from_bottom.get(), 5);
@@ -6671,14 +6693,14 @@ fn seed_unread_thread_fixture(
     let (mut state, channel_id, ..) = seeded_chat_state()?;
     let root = make_thread_post(root_num, channel_id, None, "unread root", 1_000)?;
     let reply = make_thread_post(reply_num, channel_id, Some(root.id), "first reply", 2_000)?;
-    state.stream.posts = vec![root.clone()];
-    state.threads_view.filter = crate::state::ThreadsFilter::Unread;
-    state.threads_view.threads = vec![serde_json::from_value(serde_json::json!({
+    state.stream.buffer.posts = vec![root.clone()];
+    state.threads_view.inbox.filter = crate::state::ThreadsFilter::Unread;
+    state.threads_view.inbox.threads = vec![serde_json::from_value(serde_json::json!({
         "id": root.id, "reply_count": 1, "last_reply_at": 2_000, "last_viewed_at": 1_000,
         "unread_replies": 1, "unread_mentions": 0,
         "post": { "id": root.id, "channel_id": channel_id, "user_id": root.user_id, "message": "unread root", "create_at": 1_000 }
     }))?];
-    state.unread_threads_count = 1;
+    state.threads_view.inbox.unread_threads_count = 1;
     state.rebuild_sidebar();
     Ok(UnreadThreadFixture {
         state,
@@ -6754,11 +6776,16 @@ fn late_initial_thread_load_after_close_keeps_thread_unread()
     );
 
     assert!(
-        state.threads_view.threads.iter().any(|t| t.id == root.id),
+        state
+            .threads_view
+            .inbox
+            .threads
+            .iter()
+            .any(|t| t.id == root.id),
         "closing a thread before its first load arrives must keep the unread entry"
     );
     assert_eq!(
-        state.unread_threads_count, 1,
+        state.threads_view.inbox.unread_threads_count, 1,
         "closing a thread before its first load arrives must keep unread_threads_count"
     );
     assert!(
@@ -6792,7 +6819,8 @@ fn stale_thread_load_request_id_keeps_reopened_thread_unread_until_active_respon
         &mut state,
         Action::Thread(ThreadAction::Loaded(Box::new(stale_page))),
     );
-    assert!(state.threads_view.threads.iter().any(|t| t.id == root.id));
+    let has_root = |s: &AppState| s.threads_view.inbox.threads.iter().any(|t| t.id == root.id);
+    assert!(has_root(&state));
     assert!(
         !stale_fx
             .iter()
@@ -6804,8 +6832,8 @@ fn stale_thread_load_request_id_keeps_reopened_thread_unread_until_active_respon
         &mut state,
         Action::Thread(ThreadAction::Loaded(Box::new(active_page))),
     );
-    assert!(!state.threads_view.threads.iter().any(|t| t.id == root.id));
-    assert_eq!(state.unread_threads_count, 0);
+    assert!(!has_root(&state));
+    assert_eq!(state.threads_view.inbox.unread_threads_count, 0);
     assert!(active_fx.iter().any(|fx| matches!(
         fx,
         Effect::Post(PostEffect::MarkThreadRead(p))
@@ -6865,7 +6893,7 @@ fn dispatch_reply_sent(
 fn submit_plain_thread_reply(
     state: &mut AppState,
     text: &str,
-) -> Result<kerm_chat_core::params::ThreadReplyParams, &'static str> {
+) -> Result<crate::action::params::ThreadReplyParams, &'static str> {
     state.replace_thread_composer_text(text);
     reduce(
         state,
@@ -6892,11 +6920,11 @@ fn roundtrip_workspace_and_reopen_thread(
     assert!(state.thread.is_none());
     apply_workspace_switch_snapshot(state, acme_snapshot);
     state.active_channel_id = Some(gen_id);
-    state.stream.posts = vec![root.clone()];
+    state.stream.buffer.posts = vec![root.clone()];
     Ok(open_thread_and_capture_req(state, root.id)?)
 }
 
-fn reply_origin_from_params(params: &kerm_chat_core::params::ThreadReplyParams) -> ReplyOrigin {
+fn reply_origin_from_params(params: &crate::action::params::ThreadReplyParams) -> ReplyOrigin {
     ReplyOrigin {
         generation: params.generation,
         subdomain: params.subdomain.clone(),
@@ -6910,7 +6938,7 @@ fn confirmed_thread_reply_appears_after_returning_to_workspace()
     let (mut state, gen_id, ..) = seeded_chat_state()?;
     let acme_snapshot = clone_workspace_snapshot(&state)?;
     let root = make_thread_post(970, gen_id, None, "thread root", 1_000)?;
-    state.stream.posts = vec![root.clone()];
+    state.stream.buffer.posts = vec![root.clone()];
 
     // Open thread in workspace A and submit a reply, holding its HTTP response.
     let _req1 = open_thread_and_capture_req(&mut state, root.id)?;
@@ -6936,6 +6964,7 @@ fn confirmed_thread_reply_appears_after_returning_to_workspace()
     assert_eq!(
         thread
             .stream
+            .buffer
             .posts
             .iter()
             .filter(|p| p.id == reply.id)
@@ -6956,11 +6985,13 @@ fn confirmed_thread_reply_cannot_insert_into_other_workspace_thread_or_account()
     let policy = || DraftClearPolicy::IfUnchanged(None);
 
     // 1. Unrelated thread open in same workspace & account must not receive reply_a.
-    state.stream.posts = vec![root_a.clone(), root_b.clone()];
+    state.stream.buffer.posts = vec![root_a.clone(), root_b.clone()];
     let _ = state.open_thread(gen_id, root_b);
     let _ = dispatch_reply_sent(&mut state, acme_origin.clone(), reply_a.clone(), policy());
     let open_b = state.thread.as_deref().ok_or("thread B should stay open")?;
-    assert!(!open_b.stream.posts.iter().any(|p| p.id == reply_a.id));
+    let has_reply =
+        |t: &crate::state::ThreadState| t.stream.buffer.posts.iter().any(|p| p.id == reply_a.id);
+    assert!(!has_reply(open_b));
 
     // 2. Different account in same workspace with matching thread open must reject reply_a.
     let _ = state.open_thread(gen_id, root_a);
@@ -6972,7 +7003,7 @@ fn confirmed_thread_reply_cannot_insert_into_other_workspace_thread_or_account()
         Vec::new()
     );
     let open_a = state.thread.as_deref().ok_or("thread A should stay open")?;
-    assert!(!open_a.stream.posts.iter().any(|p| p.id == reply_a.id));
+    assert!(!has_reply(open_a));
 
     // 3. Different workspace (beta) with same me.id and matching thread ids must reject reply_a.
     state.me = Some(serde_json::from_value(serde_json::json!({
@@ -6984,7 +7015,7 @@ fn confirmed_thread_reply_cannot_insert_into_other_workspace_thread_or_account()
         Vec::new()
     );
     let open_a = state.thread.as_deref().ok_or("thread A should stay open")?;
-    assert!(!open_a.stream.posts.iter().any(|p| p.id == reply_a.id));
+    assert!(!has_reply(open_a));
     Ok(())
 }
 
@@ -6994,7 +7025,7 @@ fn late_reply_from_prior_generation_preserves_new_in_flight_submission()
     let (mut state, gen_id, ..) = seeded_chat_state()?;
     let acme_snapshot = clone_workspace_snapshot(&state)?;
     let root = make_thread_post(985, gen_id, None, "thread root", 1_000)?;
-    state.stream.posts = vec![root.clone()];
+    state.stream.buffer.posts = vec![root.clone()];
 
     // Submit reply 1 in workspace A (G1), then switch A -> B -> A (G3) and reopen the thread.
     let _req1 = open_thread_and_capture_req(&mut state, root.id)?;
@@ -7002,17 +7033,12 @@ fn late_reply_from_prior_generation_preserves_new_in_flight_submission()
     let _req2 = roundtrip_workspace_and_reopen_thread(&mut state, acme_snapshot, gen_id, &root)?;
 
     // Submit reply 2 in G3 with composer text and a pending attachment.
-    let attachment = kerm_chat_core::attachments::PendingAttachment {
-        filename: "note.txt".to_owned(),
-        size: 5,
-        source: kerm_chat_core::attachments::AttachmentSource::Bytes(b"hello".to_vec()),
-    };
-    state
-        .thread
-        .as_deref_mut()
-        .ok_or("thread")?
-        .pending_attachments
-        .push(attachment.clone());
+    let attachment = kerm_chat_core::attachments::PendingAttachment::from_bytes(
+        "note.txt".to_owned(),
+        b"hello".to_vec(),
+    );
+    let thread = state.thread.as_deref_mut().ok_or("thread")?;
+    thread.session.pending_attachments.push(attachment.clone());
     state.replace_thread_composer_text("second");
     let _ = reduce(
         &mut state,
@@ -7030,22 +7056,22 @@ fn late_reply_from_prior_generation_preserves_new_in_flight_submission()
     );
 
     let thread = state.thread.as_deref().ok_or("thread should stay open")?;
-    assert_eq!(
-        thread
-            .stream
-            .posts
-            .iter()
-            .filter(|p| p.id == reply1.id)
-            .count(),
-        1
-    );
+    let count = thread
+        .stream
+        .buffer
+        .posts
+        .iter()
+        .filter(|p| p.id == reply1.id)
+        .count();
+    assert_eq!(count, 1);
     let in_flight = thread
+        .session
         .in_flight_reply
         .as_ref()
         .ok_or("G3 in_flight_reply must remain")?;
     assert_eq!(in_flight.message, "second");
     assert_eq!(in_flight.attachments, vec![attachment.clone()]);
     assert_eq!(thread_composer_text(&state).as_deref(), Some("second"));
-    assert_eq!(thread.pending_attachments, vec![attachment]);
+    assert_eq!(thread.session.pending_attachments, vec![attachment]);
     Ok(())
 }

@@ -1,175 +1,161 @@
-//! Single-source-of-truth slash command registry, parser, and fuzzy argument completion shared
+//! Locale-agnostic domain slash command registry, parser, and fuzzy argument completion shared
 //! across `kerm-chat` frontends.
 
 mod complete;
+pub mod inline;
 
 use kerm_app::{CommandDef, SlashInput, parse_slash_input};
 
-pub use self::complete::{CompletionContext, SlashCompletion, complete_slash};
+pub use self::{
+    complete::{CompletionContext, SlashCompletion, complete_domain_arg, complete_slash},
+    inline::{complete_emojis, complete_inline_token, complete_mentions},
+};
 
-/// Canonical registry of all supported `kerm-chat` slash commands in display order.
+/// Canonical registry of UI-agnostic domain chat slash commands in display order.
+///
+/// Frontend-specific commands (such as `/theme`, `/keymap`, `/mouse`) and localized description
+/// keys belong in the frontend shell rather than `kerm-chat-core`.
 pub const COMMAND_SPECS: &[CommandDef] = &[
     CommandDef {
         name: "join",
         aliases: &[],
         usage: "/join <channel>",
         takes_arg: true,
-        description_key: "help_modal.cmd_join",
+        description_key: "",
     },
     CommandDef {
         name: "msg",
         aliases: &[],
         usage: "/msg [user] [text]",
         takes_arg: true,
-        description_key: "help_modal.cmd_msg",
+        description_key: "",
     },
     CommandDef {
         name: "meet",
         aliases: &[],
         usage: "/meet [target|web|decline|cancel]",
         takes_arg: true,
-        description_key: "help_modal.cmd_meet",
+        description_key: "",
     },
     CommandDef {
         name: "me",
         aliases: &[],
         usage: "/me <action>",
         takes_arg: true,
-        description_key: "help_modal.cmd_me",
+        description_key: "",
     },
     CommandDef {
         name: "mute",
         aliases: &[],
         usage: "/mute [target]",
         takes_arg: true,
-        description_key: "help_modal.cmd_mute",
+        description_key: "",
     },
     CommandDef {
         name: "unmute",
         aliases: &[],
         usage: "/unmute [target]",
         takes_arg: true,
-        description_key: "help_modal.cmd_unmute",
+        description_key: "",
     },
     CommandDef {
         name: "search",
         aliases: &[],
         usage: "/search [query]",
         takes_arg: true,
-        description_key: "help_modal.cmd_search",
+        description_key: "",
     },
     CommandDef {
         name: "saved",
         aliases: &["flagged"],
         usage: "/saved",
         takes_arg: false,
-        description_key: "help_modal.cmd_saved",
+        description_key: "",
     },
     CommandDef {
         name: "attach",
         aliases: &["upload"],
         usage: "/attach <path>",
         takes_arg: true,
-        description_key: "help_modal.cmd_attach",
+        description_key: "",
     },
     CommandDef {
         name: "ws",
         aliases: &[],
         usage: "/ws [name]",
         takes_arg: true,
-        description_key: "help_modal.cmd_ws",
+        description_key: "",
     },
     CommandDef {
         name: "status",
         aliases: &[],
         usage: "/status [state]",
         takes_arg: true,
-        description_key: "help_modal.cmd_status",
-    },
-    CommandDef {
-        name: "theme",
-        aliases: &[],
-        usage: "/theme [name|new|edit|reload]",
-        takes_arg: true,
-        description_key: "help_modal.cmd_theme",
+        description_key: "",
     },
     CommandDef {
         name: "threads",
         aliases: &[],
         usage: "/threads [all|unread]",
         takes_arg: true,
-        description_key: "help_modal.cmd_threads",
-    },
-    CommandDef {
-        name: "keymap",
-        aliases: &[],
-        usage: "/keymap [name|new|edit|reload|update]",
-        takes_arg: true,
-        description_key: "help_modal.cmd_keymap",
-    },
-    CommandDef {
-        name: "mouse",
-        aliases: &[],
-        usage: "/mouse [on|off]",
-        takes_arg: true,
-        description_key: "help_modal.cmd_mouse",
+        description_key: "",
     },
     CommandDef {
         name: "notify",
         aliases: &[],
         usage: "/notify [off|mentions|all|test]",
         takes_arg: true,
-        description_key: "help_modal.cmd_notify",
+        description_key: "",
     },
     CommandDef {
         name: "update",
         aliases: &[],
         usage: "/update [daily|weekly|startup|off]",
         takes_arg: true,
-        description_key: "help_modal.cmd_update",
+        description_key: "",
     },
     CommandDef {
         name: "clear",
         aliases: &[],
         usage: "/clear",
         takes_arg: false,
-        description_key: "help_modal.cmd_clear",
+        description_key: "",
     },
     CommandDef {
         name: "help",
         aliases: &["?"],
         usage: "/help | /?",
         takes_arg: false,
-        description_key: "help_modal.cmd_help",
+        description_key: "",
     },
     CommandDef {
         name: "logout",
         aliases: &[],
         usage: "/logout",
         takes_arg: false,
-        description_key: "help_modal.cmd_logout",
+        description_key: "",
     },
     CommandDef {
         name: "quit",
         aliases: &["q"],
         usage: "/quit | /q",
         takes_arg: false,
-        description_key: "help_modal.cmd_quit",
+        description_key: "",
     },
 ];
 
-/// Result of parsing trimmed composer input.
+/// Result of parsing trimmed composer input against domain commands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ParsedInput {
     /// Normal chat message to send verbatim to the active channel.
     Message(String),
-    /// Recognized IRC slash command.
+    /// Recognized domain IRC slash command.
     Command(SlashCommand),
     /// Unrecognized `/...` command (must not be sent to kChat).
     UnknownCommand(String),
 }
 
-/// Supported slash commands.
+/// Supported UI-agnostic domain chat slash commands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SlashCommand {
     /// `/join <channel>` — jump to a channel in the active workspace.
@@ -199,13 +185,7 @@ pub enum SlashCommand {
     Attach(Option<String>),
     /// `/ws [name]` — open the workspace picker or switch to `name`.
     Workspace(Option<String>),
-    /// `/theme [name|new <name>|edit [name]|reload]` — open theme picker, switch, create, edit, or reload.
-    Theme(Option<String>),
-    /// `/keymap [name|new|edit|reload|update]` — open the keymap picker, switch, scaffold, edit, update, or reload.
-    Keymap(Option<String>),
-    /// `/mouse [on|off]` — toggle or set terminal mouse capture.
-    Mouse(Option<String>),
-    /// `/notify [off|mentions|all|test]` — configure or test terminal & OS notifications.
+    /// `/notify [off|mentions|all|test]` — configure or test notifications.
     Notify(Option<String>),
     /// `/update [daily|weekly|startup|off]` — check for updates or set automatic check cadence.
     Update(Option<String>),
@@ -213,7 +193,7 @@ pub enum SlashCommand {
     Status(Option<String>),
     /// `/clear` — clear the local message view for the active channel.
     Clear,
-    /// `/help` or `/?` — open the interactive help modal.
+    /// `/help` or `/?` — open interactive help.
     Help,
     /// `/logout` — sign out, clear stored API tokens, and return to onboarding.
     Logout,
@@ -230,7 +210,7 @@ impl SlashCommand {
     }
 }
 
-/// Returns `true` when `raw` is a single-line, non-message-bearing slash command safe to
+/// Returns `true` when `raw` is a single-line, non-message-bearing domain slash command safe to
 /// persist in or load from the shared command history file.
 #[must_use]
 pub fn is_persistable_command(raw: &str) -> bool {
@@ -239,7 +219,7 @@ pub fn is_persistable_command(raw: &str) -> bool {
         && matches!(parse_input(trimmed), ParsedInput::Command(cmd) if cmd.is_persistable())
 }
 
-/// Parses composer input into a chat message, known [`SlashCommand`], or unknown command.
+/// Parses composer input into a chat message, known domain [`SlashCommand`], or unknown command.
 ///
 /// A doubled leading slash (`//foo`) escapes command parsing and yields a literal message (`/foo`).
 #[must_use]
@@ -261,9 +241,6 @@ pub fn parse_input(raw: &str) -> ParsedInput {
                 "threads" => SlashCommand::Threads(opt_arg),
                 "attach" => SlashCommand::Attach(opt_arg),
                 "ws" => SlashCommand::Workspace(opt_arg),
-                "theme" => SlashCommand::Theme(opt_arg),
-                "keymap" => SlashCommand::Keymap(opt_arg),
-                "mouse" => SlashCommand::Mouse(opt_arg),
                 "notify" => SlashCommand::Notify(opt_arg),
                 "update" => SlashCommand::Update(opt_arg),
                 "status" => SlashCommand::Status(opt_arg),
@@ -372,12 +349,11 @@ mod tests {
         assert!(!super::is_persistable_command("/msg @alice secret dm"));
         assert!(!super::is_persistable_command("  /MSG @alice secret dm "));
         assert!(!super::is_persistable_command("plain message"));
-        assert!(!super::is_persistable_command("//theme tokyo"));
-        assert!(!super::is_persistable_command("/theme tokyo\nsecond line"));
+        assert!(!super::is_persistable_command("//status away"));
+        assert!(!super::is_persistable_command("/status away\nsecond line"));
         assert!(!super::is_persistable_command("/unknown arg"));
 
         assert!(super::is_persistable_command("/msg @alice"));
-        assert!(super::is_persistable_command("/theme tokyo"));
         assert!(super::is_persistable_command("  /status away  "));
         assert!(super::is_persistable_command("/join #general"));
     }

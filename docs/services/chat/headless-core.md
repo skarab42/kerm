@@ -8,8 +8,8 @@
 
 ### Goals
 
-1. Extract **UI-agnostic shared app utilities** (`crates/core/kerm-app`) from `crates/core/kerm-tui` so domain crates never transitively depend on `ratatui` or `crossterm`.
-2. Extract a **100% UI-agnostic, locale-agnostic chat domain crate** (`crates/services/kerm-chat-core`) from `crates/apps/kerm-chat` owning domain models, loaders, attachments + clipboard capture, slash-command parsing + completion, config, onboarding, and effect params.
+1. Extract **UI-agnostic shared app utilities** (`crates/core/kerm-app`) from `crates/core/kerm-tui` so domain crates never transitively depend on `clap`, `ratatui`, or `crossterm`.
+2. Extract a **100% UI-agnostic, locale-agnostic chat domain crate** (`crates/services/kerm-chat-core`) from `crates/apps/kerm-chat` owning domain models, loaders (including DM user/channel and `/meet` conference/launch helpers), attachments + clipboard capture, slash + inline command completion, chat Markdown preprocessing, notification policy/mentions/cooldown/badge math, Pusher v7 payload decoding + `RealtimeSyncState`, reactions, typing tracking, sidebar partitioning + `/mute` resolution, message buffering/author/attachment helpers, thread sessions + threads inbox, draft store + clear policy, fuzzy workspace/channel/DM/user/saved-post lookup + custom status parsing, local permalink upgrade + jump resolution, concurrency sync primitives (`RefreshCoalescer`, `SerializedWriteQueue`, `WriteBarrier`), config, and UI-agnostic onboarding storage/feedback types.
 3. Preserve **100% behavioral parity** in `kerm-chat` with zero regressions.
 4. Keep every workspace layer small, independently testable without a terminal, and green on all verification gates (`fmt`, `clippy`, `doc`, `test`, `deny`, `dry4rust`, `jscpd`).
 
@@ -25,20 +25,27 @@
 
 ```text
 crates/core/
- ├── kerm-core          (auth, keyring, config paths, HTTP/TLS, self-updater — unchanged)
- ├── kerm-app           (UI-agnostic app utilities — cli/UiConfigStore, clipboard,
- │                       completion, emoji, fuzzy, history, i18n, logging, media::RgbaFrame,
- │                       notify::send_native_os_notification, os, presets, text)
- └── kerm-tui           (depends on kerm-core + kerm-app; ratatui, crossterm, keybinds,
-                         ratatui-textarea, tui-markdown, FrameFixes, OSC, Kitty/Sixel/Halfblocks,
-                         Theme/ThemeRegistry)
+ ├── kerm-core          (auth, secrets, OS paths, atomic/merge TOML helpers, HTTP helpers,
+ │                       rustls CryptoProvider policy, self-updater)
+ ├── kerm-app           (UI-agnostic app utilities — brand, clipboard, completion, custom_file,
+ │                       emoji, fuzzy, history, i18n, logging, media::RgbaFrame, notify, os,
+ │                       prefs::UiPreferences/UiConfigStore, presets::ThemePreset, text,
+ │                       theme::ThemePalette/PaletteRegistry, update::UpdatePhase, url;
+ │                       ZERO clap/ratatui/crossterm)
+ └── kerm-tui           (depends on kerm-core + kerm-app; clap/CommonCliArgs, ratatui, crossterm,
+                         keybinds/KeymapPreset, ratatui-textarea, tui-markdown, FrameFixes, OSC,
+                         Kitty/Sixel/Halfblocks, terminal emoji/text adapters, Ratatui Theme/ThemeRegistry)
 
 crates/services/
  ├── kerm-chat-api      (unchanged — depends on kerm-core)
- ├── kerm-chat-rt       (unchanged — depends on kerm-core, kerm-chat-api)
+ ├── kerm-chat-rt       (Pusher v7 WebSocket transport: equal-jitter exponential reconnect backoff,
+ │                       `RealtimeCommand::Wake` post-sleep probe/backoff-interrupt, graceful
+ │                       `ws.close(None)` shutdown — depends on kerm-core, kerm-chat-api)
  └── kerm-chat-core     (depends on kerm-core, kerm-app, kerm-chat-api — owns attachments,
-                         command, config, domain, loader, model, onboarding, params;
-                         ZERO ratatui/crossterm/kerm-tui/rust_i18n)
+                         command, config, domain, drafts, loader, lookup, markdown, messages, model,
+                         notify, onboarding, permalink, reactions, realtime, sidebar, sync, thread,
+                         threads_view, typing;
+                         ZERO clap/ratatui/crossterm/kerm-tui/rust_i18n)
 
 crates/apps/
  └── kerm-chat          (TUI shell: ratatui views, TextArea, Keymap, mouse hit-testing,
@@ -47,8 +54,8 @@ crates/apps/
 
 ### Strict Dependency Invariants
 
-- `cargo tree -p kerm-app` MUST NOT contain `ratatui`, `ratatui-textarea`, `crossterm`, `keybinds`, or `tui-markdown`.
-- `cargo tree -p kerm-chat-core` MUST NOT contain `ratatui`, `ratatui-textarea`, `crossterm`, `kerm-tui`, or `rust-i18n`.
+- `cargo tree -p kerm-app` MUST NOT contain `clap`, `ratatui`, `ratatui-textarea`, `crossterm`, `keybinds`, or `tui-markdown`.
+- `cargo tree -p kerm-chat-core` MUST NOT contain `clap`, `ratatui`, `ratatui-textarea`, `crossterm`, `kerm-tui`, or `rust-i18n`.
 - `kerm-core` MUST NOT gain any new dependencies.
 
 ---
@@ -60,19 +67,23 @@ crates/apps/
 | Module / Symbols | Destination | Notes |
 | --- | --- | --- |
 | `fuzzy` (`FuzzyMatcher`, `FuzzyQuery`) | `kerm-app::fuzzy` | Pure `nucleo-matcher` wrapper. |
-| `emoji` (`replace_shortcodes`, `resolve_shortcode_glyph`, `format_inline_text`, `format_multiline_text`) | `kerm-app::emoji` | Pure `emojis` wrapper. |
-| `completion` (`CommandDef`, `CompletionVisibility`, `SlashInput`, `SlashCompletion`, `InlineToken`, `InlineTriggerKind`, `InlineCycleState`, `detect_inline_token`, `parse_slash_input`, `dispatch_slash_completion`, …) | `kerm-app::completion` | Pure string/token logic. `replace_inline_token`, `active_inline_token`, `apply_inline_tab_completion`, and `complete_theme_arg` remain in `kerm-tui::completion` (coupled to `ratatui-textarea` / `ThemeRegistry`). |
+| `emoji` (`replace_shortcodes`, `replace_shortcodes_multiline`, `resolve_shortcode_glyph`, `format_inline_text`, `format_multiline_text`) | `kerm-app::emoji` | Unicode-safe display sanitization + `emojis` lookup; `kerm-tui::emoji` wraps with terminal cell-width sanitization (`sanitize_terminal_text` / `sanitize_multiline_text`). |
+| `completion` (`CommandDef`, `CompletionVisibility`, `SlashInput`, `SlashCompletion`, `InlineToken`, `InlineTriggerKind`, `InlineCycleState`, `detect_inline_token`, `parse_slash_input`, `dispatch_slash_completion`, `complete_named_subcommands`, `complete_theme_names`, …) | `kerm-app::completion` | Pure string/token logic. `replace_inline_token`, `active_inline_token`, `apply_inline_tab_completion`, `complete_theme_arg`, and `complete_keymap_arg` remain in `kerm-tui::completion`. |
 | `history` (`InputHistory`) | `kerm-app::history` | Pure ring/cursor history. |
 | `i18n` (`FALLBACK_LOCALE`, `SUPPORTED_LOCALES`, `detect_locale`, `normalize_locale`, `extract_toml_keys`) | `kerm-app::i18n` | Locale detection & TOML parity helper. |
 | `logging` (`tracing-appender` file logger) | `kerm-app::logging` | Shared file logging across `kerm` apps. |
-| `cli` (`CommonCliArgs`, `UiConfigStore`, `UiPreferences`) | `kerm-app::cli` | Shared `config.toml` `[ui]` persistence and common CLI flags. |
-| `text` (`format_date`, `format_hhmm`, `init_local_offset`, `sanitize_multiline_text`, `sanitize_pasted_text`, `sanitize_terminal_text`, `with_timezone_override`) | `kerm-app::text` | `shorten_path_display` and `truncate_to_width` remain in `kerm-tui::text` (coupled to terminal width / `ratatui` display helpers). |
+| `prefs` (`UiPreferences`, `UiConfigStore`) | `kerm-app::prefs` | Shared `config.toml` `[ui]` persistence (`theme`, `lang`, `update_check`, zero `clap`). `CommonCliArgs` and `save_if_overridden` live in `kerm-tui::cli`. |
+| `text` (`format_date`, `format_hhmm`, `init_local_offset`, `sanitize_display_text`, `sanitize_display_multiline_text`, `sanitize_pasted_text`, `sanitize_text_with`, `replace_home_prefix`, `shorten_path_display`, `strip_http_scheme`, `with_timezone_override`) | `kerm-app::text` | Unicode-safe display/paste sanitization and char-based path/URL helpers. `sanitize_terminal_text`, `sanitize_multiline_text`, `truncate_to_width`, `truncate_middle`, and width-based `shorten_path_display`/`shorten_url_display` live in `kerm-tui::text`. |
+| `theme` (`Rgb`, `NamedColor`, `ThemeColor`, `ThemePalette`, `PaletteEntry`, `PaletteRegistry`, `parse_color`, `format_color_toml`, `create_theme_file`, `create_and_open_theme_file`, …) | `kerm-app::theme` | UI-agnostic color palettes (`is_light`, `surface_bg`, `surface_fg`), `.toml` parser, registry, and file scaffolding. `kerm-tui::theme` is a thin Ratatui adapter (`Theme`, `ThemeRegistry`, `validate_cli_theme`, `theme_file_outcome_banner_parts`). |
+| `custom_file` (`NamedEntry`, `normalize_custom_name`, `parse_custom_command_arg`, `collect_sorted_toml_paths`, `read_custom_toml_entry`, …) | `kerm-app::custom_file` | Shared `.toml` naming, scanning, and subcommand parsing; `validate_cli_named` stays in `kerm-tui::custom_file`. |
 | `clipboard::write_os_clipboard` | `kerm-app::clipboard` | `arboard` OS clipboard; OSC 52 (`write_osc52_clipboard`) stays in `kerm-tui::clipboard`. |
-| `notify::send_native_os_notification` | `kerm-app::notify` | `notify-rust` OS notification; `send_desktop_notification`, OSC 99/777/9/0 & `BEL` stay in `kerm-tui::notify`. |
-| `os` (`open_file_in_os`, `open_target_in_os`) | `kerm-app::os` | OS launcher (`open`/`xdg-open`/`cmd`). |
+| `notify` (`send_native_os_notification`, `sanitize_notification_field`, `sanitize_notification_payload`, `filter_notification_chars`) | `kerm-app::notify` | `notify-rust` OS notification & payload sanitization; `send_desktop_notification`, OSC 99/777/9/0 & `BEL` stay in `kerm-tui::notify`. |
+| `os` (`open_file_in_os`, `open_target_in_os`) | `kerm-app::os` | OS launcher (`open`/`xdg-open`/PowerShell `Start-Process` with `CREATE_NO_WINDOW` on Windows). |
 | `media` (`RgbaFrame { width, height, rgba }`) | `kerm-app::media` | Shared decoded RGBA8 image/video frame primitive (re-exported by `kerm-tui::graphics`). |
-| `presets` (`ThemePreset`, `KeymapPreset`, `join_preset_names`, `parse_preset_name`, `wrap_index`) | `kerm-app::presets` | `Theme` and `ThemeRegistry` remain in `kerm-tui::theme`. |
-| `terminal`, `graphics`, `keymap` (`keybinds`/`crossterm`), `components/*`, `text_wrap`, `theme` (`Theme`/`ThemeRegistry`) | **Stays in `kerm-tui`** | Terminal-only primitives. |
+| `brand` (`BrandIcon` 7×7 pixel matrices & serial codes) | `kerm-app::brand` | Pure pixel data; Ratatui rendering stays in `kerm-tui::components::brand`. |
+| `update` (`UpdatePhase`, `format_update_badge`, `apply_update_event`, `apply_update_check_outcome`, `apply_update_install_outcome`) | `kerm-app::update` | UI-agnostic update state machine (no scroll); `kerm-tui::components::update_modal` wraps it with TUI scroll/rendering. |
+| `presets` (`ThemePreset`, `join_preset_names`, `parse_preset_name`, `wrap_index`) | `kerm-app::presets` | `KeymapPreset` (with `clap::ValueEnum`) lives in `kerm-tui::keymap::preset`. |
+| `cli`, `config` (`[tui]`), `terminal`, `graphics`, `keymap` (`keybinds`/`crossterm`), `components/*`, `text_wrap`, Ratatui `theme` adapter | **Stays in `kerm-tui`** | Terminal & CLI primitives. |
 
 > **Compatibility:** `kerm-tui` re-exports moved symbols from `kerm-app` so `kerm-meet` compiles with zero churn.
 
@@ -82,13 +93,23 @@ crates/apps/
 
 | Layer | `kerm-chat-core` | `kerm-chat` (TUI) |
 | --- | --- | --- |
-| **Config** | `kerm-chat-core::config` (`UserConfig`, `ConfigStore`, `NotificationConfig`, `NotifyMode`) | CLI flag wiring (`cli.rs`), `app.rs` |
-| **Loaders** | `kerm-chat-core::loader` (all 9 submodules: `channels`, `drafts`, `errors`, `files`, `posts`, `search`, `status`, `threads`, `workspace_target`, plus typed `LoadError` / `LoadErrorKind` / `LoadErrorReason`) | Localized error formatting (`i18n.rs`) |
-| **Domain Models, Onboarding & Params** | `kerm-chat-core::domain` (`ChannelEntry`, `SidebarSectionTitle`, `SidebarHeader`, `SidebarRow`, `SidebarMuteTarget`, `DraftKey`, `DraftEntry`, `TypingIndicator`, `MainView`, `ThreadsFilter`, `LoadStatus`, `Screen`, `LoadedPostPage`, `EditingPost`, `PaginationState`, `RealtimeSyncState`, `MutedVisibility`), `kerm-chat-core::model` (`WorkspaceSnapshot`, `DraftClearPolicy`, `dm_peer_id`), `kerm-chat-core::onboarding`, `kerm-chat-core::params` (20 effect payload structs) | TUI-only view types (`LayoutRegions`, `MessageRenderCache`, `MouseCapture`, `TextArea` buffers, modals) |
-| **Commands & Completion** | `kerm-chat-core::command` (`COMMAND_SPECS`, `SlashCommand`, `ParsedInput`, `is_persistable_command`, `parse_input`, `CompletionContext`, `SlashCompletion`, `complete_slash`) | Inline `TextArea` token replacement (`command/inline_complete.rs`) & ghost-text rendering |
+| **Config** | `kerm-chat-core::config` (`UserConfig`, `ConfigStore`, `NotificationConfig`, `NotifyMode`) | CLI flag wiring (`cli.rs`), `app.rs`, `/notify` modal radio index (`notify_mode_index`) |
+| **Loaders** | `kerm-chat-core::loader` (all 11 submodules: `channels`, `dm` (`list_team_users`, `search_users`, `create_direct_channel`), `drafts`, `errors`, `files` (`AttachmentPostRequest`), `meet` (`MeetLaunchRequest`, `MeetSpawnError`, `start_or_answer_conference`, `cancel_or_decline_conference`, `clean_https_browser_url`, `find_kerm_meet_binary`, `build_kerm_meet_args`, `spawn_kerm_meet_blocking`), `posts` (including `get_post`), `search`, `status`, `threads`, `workspace_target`, plus typed `LoadError` / `LoadErrorKind` / `LoadErrorReason`) | Localized error formatting (`i18n.rs`), TUI suspend/resume handoff (`runtime/meet_launch.rs`) |
+| **Domain Models & Onboarding** | `kerm-chat-core::domain` (`ChannelEntry`, `SidebarSectionTitle`, `SidebarHeader`, `SidebarRow` without visual spacers, `SidebarMuteTarget`, `DraftKey`, `DraftEntry`, `TypingIndicator`, `MainView`, `ThreadsFilter`, `LoadStatus`, `LoadedPostPage` without scroll flags, `EditingPost`, `PaginationState`, `MutedVisibility`), `kerm-chat-core::model` (`WorkspaceSnapshot`, `dm_peer_id`), `kerm-chat-core::onboarding` (`OnboardingSaveMode`, `OnboardingStorage`, `OnboardingFeedback`) | TUI-only view/screen/focus types (`Screen`, `OnboardingFocus`, `OnboardingState`, `cycle_onboarding_save_mode`, sidebar visual spacers, `LayoutRegions`, `MessageRenderCache`, `MouseCapture`, `TextArea` buffers, modals) |
+| **Notifications & Realtime** | `kerm-chat-core::notify` (`CHANNEL_NOTIFY_COOLDOWN`, `IncomingPostNotifyContext`, `total_unread_badge_count`, `post_mentions_user`, `should_notify_incoming_post`), `kerm-chat-core::realtime` (`RealtimeSyncState`, `is_workspace_subscription_channel`, `is_thread_meta_event`, `extract_event_post`, `extract_deleted_post_target`, `extract_event_channel_id`) | Localized notification title/body & `SessionEffect::Notify`/`SetWindowTitle` (`action/notify.rs`), TEA effect emission & TUI status banners (`action/realtime.rs`) |
+| **Concurrency & Sync** | `kerm-chat-core::sync` (`RefreshCoalescer<T>`, `SerializedWriteQueue<K>`, `WriteBarrier<M>`) | `RuntimeContext` task wiring (`runtime/context.rs`, `runtime/draft_tasks.rs`, `runtime/search_tasks.rs`) |
+| **Commands & Completion** | `kerm-chat-core::command` (domain `COMMAND_SPECS` without i18n keys, domain `SlashCommand`, `ParsedInput`, `is_persistable_command`, `parse_input`, `CompletionContext`, `SlashCompletion`, `complete_domain_arg`, `complete_slash`, plus `command::inline` for `@mention`/`:emoji:`/custom-emoji completion) | TUI-only commands (`/theme`, `/keymap`, `/mouse`), `help_modal.cmd_*` i18n key mapping, terminal sanitization wrapper on inline completions, inline `TextArea` token replacement, & ghost-text rendering |
+| **Markdown & Text Prep** | `kerm-chat-core::markdown` (`prepare_chat_markdown`, `prepare_formatted_chat_markdown`, `escape_chat_markdown_extensions`, `preserve_chat_newlines`) | `format.rs` (applies `kerm_tui::format_multiline_text` terminal cell-width sanitization before delegating to `kerm_chat_core::markdown`), localized `presence_label`, timestamps |
+| **Reactions & Typing** | `kerm-chat-core::reactions` (`QUICK_REACTIONS`, `KCHAT_SYSTEM_EMOJIS`, `ReactionCandidate`, `filtered_reactions_for_post`, `ReactionSummary`, `aggregate_reactions`), `kerm-chat-core::typing` (`TYPING_INDICATOR_TTL`, `TYPING_SEND_THROTTLE`, `TypingTracker`) | Terminal glyph sanitization in `state/reactions.rs`, Ratatui pill rendering in `ui/message_attachments.rs`, localized `format_typing_indicator` |
+| **Sidebar & Mute** | `kerm-chat-core::sidebar` (`ChannelSection`, `SidebarBuildContext`, `partition_sidebar_channels`, `section_for_channel`, `ordered_categories`, `is_channel_muted`, `push_channel_section`, `sidebar::mute` using `kerm_chat_core::lookup` directly for `resolve_mute_target`, `selected_sidebar_mute_target`, `blocking_muted_category`) | `AppState` collapse/selection state (`state/sidebar.rs`, `state/sidebar_sections.rs`), `action/mute.rs` TEA effects & localized banners, Ratatui sidebar rendering |
+| **Messages & Post Stream** | `kerm-chat-core::messages` (`PostBuffer` pagination/merge/edit metadata preservation/delete/reactions/read receipts, `AuthorGroupKey` 5-min window, `post_is_bot`, `resolve_author`, `post_has_renderable_extras`, `attachment_is_renderable`, `AttachmentColor` / `parse_attachment_color`) | `MessageStreamState` viewport/scroll/render cache (`state/stream.rs`, `state/posts.rs`, `state/post_nav.rs`), Ratatui stream/message/webhook rendering (`ui/stream.rs`, `ui/message_item.rs`, `ui/webhook_attachments.rs`) |
+| **Threads & Threads Inbox** | `kerm-chat-core::thread` (`ThreadSession`, `LoadedThreadPage`, `InFlightThreadReply`, `ThreadUpsertOutcome`, pagination/merge/jump-select budget/read watermark `last_marked_read_at`), `kerm-chat-core::threads_view` (`ThreadsInbox`, `ThreadsLoadPhase`, `ThreadReadOutcome`, optimistic read/unread/unfollow mutations, `thread_is_unread`, `thread_read_timestamp_ms`) | `ThreadState` composer/`TextArea`/stream scroll (`state/thread.rs`, `action/thread.rs`), `ThreadsViewState` list selection/scroll (`state/threads_view.rs`, `action/threads_view/*`), localized thread banners & Ratatui rendering |
+| **Drafts** | `kerm-chat-core::drafts` (`DraftStore` CRUD, `protected_channel_draft`, `DraftClearPolicy`, `DraftSyncAction`, descending `update_at` sorting) | `TextArea` composer restore/clear (`state/drafts.rs`), TEA `UpsertDraft`/`DeleteDraft` effect dispatch & localized notices (`action/drafts.rs`) |
+| **Lookup & Custom Status** | `kerm-chat-core::lookup` (`find_channel_by_query`, `find_dm_by_user`, `find_custom_category_by_query`, `find_server_by_query`, `filtered_switcher_entries`, `DmCandidate`, `SwitcherItem`, `dm_picker_candidates`, `filtered_switcher_items`, `SavedPostLookupContext`, `filtered_saved_posts`, `ordered_posts_from_list`, `channel_display_label`/`target`, `post_author_label`, `parse_custom_status_arg`) | Modal focus/selection/scroll (`state/lookup.rs`, `state/dm_picker.rs`, `state/search.rs`), `/status` command dispatch & localized errors (`action/status_cmd.rs`) |
+| **Permalinks & Jump Resolution** | `kerm-chat-core::permalink` (`LocalPermalinkContext`, `collect_permalink_targets` local `/pl/<uuid>` → `Embed` upgrade, `PermalinkJumpPlan`, `ResolvedJumpTarget`, `plan_permalink_jump`, `resolve_post_jump_target`, `placeholder_root_post`) | Jump navigation effects, post-items picker overlay, focus/scroll & localized banners (`action/jump.rs`) |
 | **Attachments & Media** | `kerm-chat-core::attachments` (`PendingAttachment`, `AttachmentSource`, `AttachmentError`, `AttachmentSizeError`, `parse_dropped_file_path`, `read_clipboard_image`, `ClipboardImageError`, `attachments::decoder` (`decode_image_frames`, `DecodedImageFrame` wrapping `kerm_app::media::RgbaFrame { width, height, rgba }`), plus path-completion, post-media, and open/save helpers) | `runtime/hd_preview.rs` (Kitty/Sixel/Halfblocks terminal encoding) |
-| **TEA State, Actions, Reducers & Async Runtime** | Domain/effect payloads & loaders | `AppState`, `action/*`, and `runtime/*` (Crossterm event loop, `FrameFixes`, `render_fix.rs`, `meet_launch.rs`) |
-| **Formatting & i18n** | Locale-agnostic domain values (`TypingIndicator`, `SidebarSectionTitle`, typed errors) | `format.rs`, `i18n.rs`, `locales/{en,fr}.toml`, `ui/*` |
+| **TEA State, Actions, Reducers & Async Runtime** | Domain loaders, snapshots & concurrency sync primitives | `AppState`, `action/*` (including `action/params.rs` TEA effect payload structs & `SendAttachmentsParams`), and `runtime/*` (Crossterm event loop, `FrameFixes`, `render_fix.rs`, `meet_launch.rs` TUI suspend/resume) |
+| **Formatting & i18n** | Locale-agnostic domain values (`TypingIndicator`, `SidebarSectionTitle`, `ResolvedAuthor`, typed errors) | `format.rs`, `i18n.rs`, `locales/{en,fr}.toml`, `ui/*` |
 
 ---
 

@@ -154,8 +154,8 @@ fn entry_points_open_threads_view_without_auto_opening_a_thread()
             state.sidebar_rows.first(),
             Some(SidebarRow::ThreadsView)
         ));
-        assert_eq!(state.unread_threads_count, 2);
-        assert_eq!(state.unread_threads_mentions, 1);
+        assert_eq!(state.threads_view.inbox.unread_threads_count, 2);
+        assert_eq!(state.threads_view.inbox.unread_threads_mentions, 1);
 
         let fx = reduce(&mut state, ctrl('t'));
         assert_eq!(state.main_view, MainView::Threads);
@@ -171,7 +171,7 @@ fn entry_points_open_threads_view_without_auto_opening_a_thread()
     state.replace_composer_text("/threads unread");
     let fx = reduce(&mut state, key(KeyCode::Enter));
     assert_eq!(state.main_view, MainView::Threads);
-    assert_eq!(state.threads_view.filter, ThreadsFilter::Unread);
+    assert_eq!(state.threads_view.inbox.filter, ThreadsFilter::Unread);
     assert!(fx.iter().any(|e| matches!(
         e,
         Effect::Query(QueryEffect::LoadThreadsList(p)) if p.filter == ThreadsFilter::Unread
@@ -199,13 +199,16 @@ fn threads_list_navigation_filter_toggle_open_and_escape_flow()
     let t1 = make_summary(501, ch_b, user_id, "thread in dev", (2, 0))?;
     let t2 = make_summary(502, ch_a, user_id, "thread in general", (0, 0))?;
     open_threads_and_load(&mut state, vec![t1.clone(), t2])?;
-    assert_eq!(state.threads_view.threads.len(), 2);
+    assert_eq!(state.threads_view.inbox.threads.len(), 2);
     assert!(state.thread.is_none());
 
     let open_fx = reduce(&mut state, key(KeyCode::Enter));
     assert_eq!(state.main_view, MainView::Threads);
     assert_eq!(state.active_channel_id, active_before);
-    assert_eq!(state.thread.as_deref().map(|t| t.root_post_id), Some(t1.id));
+    assert_eq!(
+        state.thread.as_deref().map(|t| t.session.root_post_id),
+        Some(t1.id)
+    );
     assert_eq!(state.focus, FocusPane::ThreadComposer);
     assert!(open_fx.iter().any(|e| matches!(
         e,
@@ -218,7 +221,7 @@ fn threads_list_navigation_filter_toggle_open_and_escape_flow()
     assert_eq!(state.focus, FocusPane::ThreadsList);
 
     let tab_fx = reduce(&mut state, key(KeyCode::Right));
-    assert_eq!(state.threads_view.filter, ThreadsFilter::Unread);
+    assert_eq!(state.threads_view.inbox.filter, ThreadsFilter::Unread);
     assert!(tab_fx.iter().any(|e| matches!(
         e,
         Effect::Query(QueryEffect::LoadThreadsList(p)) if p.filter == ThreadsFilter::Unread
@@ -233,54 +236,52 @@ fn threads_list_navigation_filter_toggle_open_and_escape_flow()
 #[test]
 fn threads_actions_toggle_read_mark_all_unfollow_and_open_in_channel()
 -> Result<(), Box<dyn std::error::Error>> {
-    let Seeded {
-        mut state,
-        ch_a,
-        ch_b,
-        user_id,
-    } = seeded_state()?;
-    let _ = reduce(&mut state, ctrl('t'));
+    let mut seeded = seeded_state()?;
+    let (ch_a, ch_b, user_id) = (seeded.ch_a, seeded.ch_b, seeded.user_id);
+    let state = &mut seeded.state;
+    let _ = reduce(state, ctrl('t'));
     let t1 = make_summary(601, ch_b, user_id, "unread one", (2, 1))?;
     let t2 = make_summary(602, ch_a, user_id, "read two", (0, 0))?;
-    state.threads_view.threads = vec![t1.clone(), t2.clone()];
-    state.threads_view.load_phase = crate::state::ThreadsLoadPhase::Loaded;
+    state.threads_view.inbox.threads = vec![t1.clone(), t2.clone()];
+    state.threads_view.inbox.load_phase = crate::state::ThreadsLoadPhase::Loaded;
     state.apply_unread_threads_totals(1, 1);
 
-    let fx = reduce(&mut state, key(KeyCode::Char('m')));
+    let fx = reduce(state, key(KeyCode::Char('m')));
     assert!(
         fx.iter().any(
             |e| matches!(e, Effect::Post(PostEffect::MarkThreadRead(p)) if p.thread_id == t1.id)
         )
     );
-    assert_eq!(
-        (state.unread_threads_count, state.unread_threads_mentions),
-        (0, 0)
-    );
+    assert_eq!(state.threads_view.inbox.unread_threads_count, 0);
+    assert_eq!(state.threads_view.inbox.unread_threads_mentions, 0);
 
-    let fx = reduce(&mut state, key(KeyCode::Char('m')));
+    let fx = reduce(state, key(KeyCode::Char('m')));
     assert!(fx.iter().any(|e| matches!(e, Effect::Post(PostEffect::MarkThreadUnread(p)) if p.thread_id == t1.id && p.post_id == t1.post.id)));
-    assert_eq!(state.unread_threads_count, 1);
+    assert_eq!(state.threads_view.inbox.unread_threads_count, 1);
 
-    let fx = reduce(&mut state, key(KeyCode::Char('a')));
+    let fx = reduce(state, key(KeyCode::Char('a')));
     assert!(
         fx.iter()
             .any(|e| matches!(e, Effect::Post(PostEffect::MarkAllThreadsRead { .. })))
     );
-    assert_eq!(state.unread_threads_count, 0);
+    assert_eq!(state.threads_view.inbox.unread_threads_count, 0);
 
-    let _ = reduce(&mut state, key(KeyCode::Enter));
+    let _ = reduce(state, key(KeyCode::Enter));
     state.focus = FocusPane::ThreadsList;
-    let fx = reduce(&mut state, key(KeyCode::Char('f')));
+    let fx = reduce(state, key(KeyCode::Char('f')));
     assert!(fx.iter().any(|e| matches!(e, Effect::Post(PostEffect::SetThreadFollowing(p)) if p.thread_id == t1.id && !p.following)));
     assert!(state.thread.is_none());
-    assert_eq!(state.threads_view.threads.len(), 1);
+    assert_eq!(state.threads_view.inbox.threads.len(), 1);
 
-    let fx = reduce(&mut state, key(KeyCode::Char('o')));
+    let fx = reduce(state, key(KeyCode::Char('o')));
     assert_eq!(
         (state.main_view, state.active_channel_id),
         (MainView::Channel, Some(ch_a))
     );
-    assert_eq!(state.thread.as_deref().map(|t| t.root_post_id), Some(t2.id));
+    assert_eq!(
+        state.thread.as_deref().map(|t| t.session.root_post_id),
+        Some(t2.id)
+    );
     assert!(fx.iter().any(
         |e| matches!(e, Effect::Query(QueryEffect::LoadPostThread(p)) if p.root_post_id == t2.id)
     ));
@@ -300,7 +301,7 @@ fn pagination_triggers_before_cursor() -> Result<(), Box<dyn std::error::Error>>
         .collect::<Result<_, _>>()?;
     let last_id = page.last().map(|t| t.id).ok_or("last")?;
     open_threads_and_load(&mut state, page)?;
-    assert!(state.threads_view.has_more);
+    assert!(state.threads_view.inbox.has_more);
 
     let more_fx = reduce(&mut state, key(KeyCode::End));
     assert!(more_fx.iter().any(|e| matches!(
@@ -383,7 +384,7 @@ fn focus_cycling_mouse_tabs_and_window_title_badge_include_threads()
             modifiers: KeyModifiers::NONE,
         }),
     );
-    assert_eq!(state.threads_view.filter, ThreadsFilter::Unread);
+    assert_eq!(state.threads_view.inbox.filter, ThreadsFilter::Unread);
     assert!(fx.iter().any(|e| matches!(
         e,
         Effect::Query(QueryEffect::LoadThreadsList(p)) if p.filter == ThreadsFilter::Unread
@@ -421,7 +422,7 @@ fn open_thread_from_threads_view_preserves_webhook_props_on_fallback_root_post()
             "props": { "attachments": [{ "title": "[FIRING:1] DiskFull" }] }
         }
     }))?;
-    state.threads_view.threads = vec![summary];
+    state.threads_view.inbox.threads = vec![summary];
     state.threads_view.selected_index = 0;
     let _ = reduce(&mut state, key(KeyCode::Enter));
     let root_summary = state
@@ -450,7 +451,7 @@ fn jump_to_post_from_threads_view_exits_to_channel_view() -> Result<(), Box<dyn 
         "message": "in active channel", "create_at": 1_000_u64
     }))?;
     state.active_channel_id = Some(ch_a);
-    state.stream.posts = vec![post_a.clone()];
+    state.stream.buffer.posts = vec![post_a.clone()];
 
     // Same-channel fast path from MainView::Threads
     let _ = reduce(&mut state, ctrl('t'));
@@ -556,7 +557,7 @@ fn stale_threads_list_loaded_does_not_overwrite_unread_totals()
         serde_json::from_value(serde_json::json!({ "id": extra_user_id, "username": "bob" }))?;
 
     let generation = state.workspace_generation;
-    let stale_req = state.threads_view.request_id.wrapping_add(10);
+    let stale_req = state.threads_view.inbox.request_id.wrapping_add(10);
     let fx = reduce(
         &mut state,
         Action::Thread(ThreadAction::ListLoaded {
@@ -574,8 +575,8 @@ fn stale_threads_list_loaded_does_not_overwrite_unread_totals()
         }),
     );
     assert_eq!(fx, Vec::new());
-    assert_eq!(state.unread_threads_count, 5);
-    assert_eq!(state.unread_threads_mentions, 2);
+    assert_eq!(state.threads_view.inbox.unread_threads_count, 5);
+    assert_eq!(state.threads_view.inbox.unread_threads_mentions, 2);
     assert!(state.users.contains_key(&extra_user_id));
     Ok(())
 }
@@ -610,12 +611,13 @@ fn channel_switches_from_threads_list_reset_focus_to_composer()
         .iter()
         .position(|r| matches!(r, SidebarRow::Channel(c) if c.channel.id == ch_b))
         .ok_or("channel row")?;
+    let visual_row = crate::ui::sidebar_visual_index(&state.sidebar_rows, ch_row);
     let _ = reduce(
         &mut state,
         Action::Mouse(MouseEvent {
             kind: MouseEventKind::Down(MouseButton::Left),
             column: 4,
-            row: 2 + u16::try_from(ch_row)?,
+            row: 2 + u16::try_from(visual_row)?,
             modifiers: KeyModifiers::NONE,
         }),
     );
@@ -729,7 +731,7 @@ fn same_channel_exit_from_threads_view_flushes_deferred_read_receipt()
         "id": post_id, "channel_id": ch_a, "user_id": user_id,
         "message": "root", "create_at": 6_000_u64
     }))?;
-    state.stream.posts = vec![post];
+    state.stream.buffer.posts = vec![post];
 
     // Exit via `o` on same channel flushes deferred read receipt.
     let t1 = make_summary(940, ch_a, user_id, "root", (0, 0))?;
@@ -807,7 +809,7 @@ fn open_and_load_single_thread(
         .state
         .thread
         .as_ref()
-        .map(|t| (t.root_post_id, t.request_id))
+        .map(|t| (t.session.root_post_id, t.session.request_id))
         .ok_or("open thread")?;
     let page = make_thread_page(seeded.ch_b, root_id, req_id, seeded.user_id, &[reply])?;
     let fx = reduce(
@@ -877,8 +879,8 @@ fn thread_read_changed_realtime_does_not_reload_posts_or_flicker_loading()
     state.active_channel_id = Some(ch_a);
     let summary = make_summary(960, ch_b, user_id, "root", (1, 0))?;
     open_threads_and_load(&mut state, vec![summary])?;
-    assert!(state.threads_view.has_loaded());
-    assert!(!state.threads_view.is_loading());
+    assert!(state.threads_view.inbox.has_loaded());
+    assert!(!state.threads_view.inbox.is_loading());
 
     // Open thread in Threads view so an open thread exists alongside active_channel_id.
     let _ = reduce(&mut state, key(KeyCode::Enter));
@@ -918,7 +920,7 @@ fn thread_read_changed_realtime_does_not_reload_posts_or_flicker_loading()
             .any(|e| matches!(e, Effect::Query(QueryEffect::LoadThreadsList(_))))
     );
     assert!(
-        !state.threads_view.is_loading(),
+        !state.threads_view.inbox.is_loading(),
         "silent background refresh must not flip loading=true after initial load"
     );
     Ok(())
@@ -944,7 +946,10 @@ fn mark_open_thread_unread_clears_dedup_guard_so_reload_reemits_mark_read()
         Effect::Post(PostEffect::MarkThreadUnread(p)) if p.thread_id == root_id
     )));
     assert_eq!(
-        state.thread.as_ref().and_then(|t| t.last_marked_read_at),
+        state
+            .thread
+            .as_ref()
+            .and_then(|t| t.session.last_marked_read_at),
         None
     );
 

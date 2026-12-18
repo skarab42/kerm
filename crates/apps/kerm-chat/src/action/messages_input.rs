@@ -2,7 +2,6 @@
 
 use crossterm::event::KeyEvent;
 use kerm_chat_api::PostPageCursor;
-use kerm_chat_core::params::{NewerPostsParams, OlderPostsParams, PostLoadParams};
 use kerm_tui::DispatchOutcome;
 use tracing::info;
 use uuid::Uuid;
@@ -13,6 +12,7 @@ use super::{
     focus::{focus_contextual_composer, focus_pane},
     jump::jump_to_selected_permalink,
     media::{open_selected_media, preview_selected_media, save_selected_media},
+    params::{NewerPostsParams, OlderPostsParams, PostLoadParams},
     search::{open_search_modal, toggle_bookmark_selected_post},
     thread::open_selected_post_thread,
     workspace::maybe_emit_read_receipt,
@@ -173,7 +173,7 @@ pub(super) fn open_delete_confirm_for_selected_post(state: &mut AppState, in_thr
 }
 
 pub(super) fn maybe_prefetch_older_posts(state: &mut AppState) -> Vec<Effect> {
-    if state.stream.posts.len() >= MAX_CHANNEL_POSTS_BUFFER
+    if state.stream.buffer.posts.len() >= MAX_CHANNEL_POSTS_BUFFER
         || !state.stream.should_prefetch_older(state.pagination)
     {
         return Vec::new();
@@ -193,7 +193,7 @@ pub(super) fn maybe_prefetch_older_posts(state: &mut AppState) -> Vec<Effect> {
     info!(
         before = %before,
         distance_from_top,
-        buffered = state.stream.posts.len(),
+        buffered = state.stream.buffer.posts.len(),
         "prefetching older posts"
     );
 
@@ -235,7 +235,7 @@ pub(super) fn maybe_prefetch_newer_posts(state: &mut AppState) -> Vec<Effect> {
     info!(
         after = %after,
         scroll_from_bottom = state.stream.scroll_from_bottom.get(),
-        buffered = state.stream.posts.len(),
+        buffered = state.stream.buffer.posts.len(),
         "prefetching newer posts"
     );
 

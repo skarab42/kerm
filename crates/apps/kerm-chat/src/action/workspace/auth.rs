@@ -1,11 +1,9 @@
 //! Auth failure and `/logout` onboarding transitions.
 
-use kerm_chat_core::onboarding::{OnboardingFeedback, OnboardingState};
-
 use super::reset_workspace_channel_state;
 use crate::{
     action::{Effect, SessionEffect, notify::clear_window_title},
-    state::{AppState, LoadStatus, Screen},
+    state::{AppState, LoadStatus, OnboardingFeedback, OnboardingState, Screen},
 };
 
 pub(crate) fn handle_auth_failed(
@@ -72,16 +70,13 @@ fn transition_to_onboarding(state: &mut AppState, onboarding: OnboardingState) -
 
 #[cfg(test)]
 mod tests {
-    use kerm_chat_core::{
-        loader::UnreadThreadsTotals,
-        onboarding::{OnboardingSaveMode, OnboardingState},
-    };
+    use kerm_chat_core::loader::UnreadThreadsTotals;
     use kerm_core::AuthBackend;
     use kerm_tui::ThemePreset;
     use uuid::Uuid;
 
     use super::{Effect, OnboardingFeedback, SessionEffect, handle_auth_failed, handle_logged_out};
-    use crate::state::{AppState, Screen};
+    use crate::state::{AppState, OnboardingSaveMode, OnboardingState, Screen};
 
     #[test]
     fn handle_logged_out_clears_session_and_sets_info_notice_on_success() {

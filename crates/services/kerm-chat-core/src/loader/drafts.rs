@@ -9,7 +9,7 @@ use kerm_chat_api::{
 use uuid::Uuid;
 
 use super::{LoadError, log_and_format_error};
-use crate::params::{DeleteDraftParams, UpsertDraftParams};
+use crate::domain::DraftKey;
 
 /// Fetches active team drafts, gracefully falling back to an empty list on error so workspace
 /// bootstrap is never blocked by draft API failures.
@@ -33,16 +33,23 @@ pub async fn load_drafts(api: &ChatClient, subdomain: &Subdomain, team_id: Uuid)
 /// # Errors
 ///
 /// Returns [`LoadError`] if the kChat API request fails.
-pub async fn upsert_draft(api: &ChatClient, params: &UpsertDraftParams) -> Result<(), LoadError> {
+pub async fn upsert_draft(
+    api: &ChatClient,
+    subdomain: &Subdomain,
+    user_id: Uuid,
+    key: DraftKey,
+    message: &str,
+) -> Result<(), LoadError> {
+    let (channel_id, root_id) = key;
     let body = UpsertDraftRequest {
-        user_id: params.user_id,
-        channel_id: params.channel_id,
-        root_id: params.root_id.map_or_else(String::new, |id| id.to_string()),
-        message: params.message.clone(),
+        user_id,
+        channel_id,
+        root_id: root_id.map_or_else(String::new, |id| id.to_string()),
+        message: message.to_owned(),
         file_ids: Vec::new(),
         props: BTreeMap::new(),
     };
-    api.upsert_draft(&params.subdomain, &body)
+    api.upsert_draft(subdomain, &body)
         .await
         .map_err(|err| log_and_format_error("upsert_draft", &err))?;
     Ok(())
@@ -53,8 +60,13 @@ pub async fn upsert_draft(api: &ChatClient, params: &UpsertDraftParams) -> Resul
 /// # Errors
 ///
 /// Returns [`LoadError`] if the kChat API request fails.
-pub async fn delete_draft(api: &ChatClient, params: &DeleteDraftParams) -> Result<(), LoadError> {
-    api.delete_draft(&params.subdomain, params.channel_id, params.root_id)
+pub async fn delete_draft(
+    api: &ChatClient,
+    subdomain: &Subdomain,
+    key: DraftKey,
+) -> Result<(), LoadError> {
+    let (channel_id, root_id) = key;
+    api.delete_draft(subdomain, channel_id, root_id)
         .await
         .map_err(|err| log_and_format_error("delete_draft", &err))
 }

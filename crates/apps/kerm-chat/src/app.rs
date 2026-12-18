@@ -3,7 +3,10 @@
 use clap::Parser;
 use color_eyre::Result;
 use kerm_chat_core::config::{ConfigStore, UserConfig};
-use kerm_tui::{KeymapRegistry, ThemeRegistry, UiConfigStore, cli::save_if_overridden};
+use kerm_tui::{
+    KeymapRegistry, ThemeRegistry, TuiConfigStore, TuiPreferences, UiConfigStore,
+    apply_common_cli_overrides, cli::save_if_overridden,
+};
 use tracing::info;
 
 use crate::{
@@ -34,7 +37,7 @@ pub fn run_cli() -> Result<()> {
     theme_registry.validate_cli_theme(&mut args.common.theme);
     let keymap_registry = KeymapRegistry::load_from_dir(&store.keymaps_dir());
     keymap_registry.validate_cli_keymap(&mut args.common.keymap);
-    let user_config = load_effective_config(&store, &args);
+    let (user_config, tui_prefs) = load_effective_config(&store, &args);
     let locale = i18n::init(user_config.ui.lang.as_deref());
     if args.logout {
         let report = store.clear_token()?;
@@ -43,7 +46,7 @@ pub fn run_cli() -> Result<()> {
     }
     let rt = tokio::runtime::Runtime::new()?;
     if args.common.update {
-        rt.block_on(kerm_core::update::run_cli_update_printed(
+        rt.block_on(kerm_tui::run_cli_update_printed(
             ("kerm-chat", env!("CARGO_PKG_VERSION")),
             &store.kerm_paths().update_state_path(),
             |k| rust_i18n::t!(k).into_owned(),
@@ -56,7 +59,7 @@ pub fn run_cli() -> Result<()> {
         version = env!("CARGO_PKG_VERSION"),
         locale,
         theme = ?user_config.ui.theme,
-        keymap = ?user_config.ui.keymap,
+        keymap = ?tui_prefs.keymap,
         has_initial_token = initial_token.is_some(),
         log_path = %log_path.display(),
         "starting kerm-chat"
@@ -64,25 +67,19 @@ pub fn run_cli() -> Result<()> {
 
     rt.block_on(runtime::run(
         store,
-        user_config,
+        (user_config, tui_prefs),
         (theme_registry, keymap_registry),
         initial_token,
     ))
 }
 
-fn load_effective_config(store: &ConfigStore, args: &Cli) -> UserConfig {
+fn load_effective_config(store: &ConfigStore, args: &Cli) -> (UserConfig, TuiPreferences) {
     let mut user_config = store.load_config();
-    let ui_changed = user_config.ui.apply_cli_overrides(&args.common);
-    if let Some(ui) = save_if_overridden(ui_changed, || {
-        store.update_ui_preferences(|ui| {
-            ui.apply_cli_overrides(&args.common);
-        })
-    }) {
-        user_config.ui = ui;
-    }
+    let mut tui_prefs = store.load_tui_preferences();
+    apply_common_cli_overrides(store, &args.common, &mut user_config.ui, &mut tui_prefs);
     if let Some(workspace) = &args.workspace {
         user_config.workspace = Some(workspace.clone());
         save_if_overridden(true, || store.save_service_config(&user_config));
     }
-    user_config
+    (user_config, tui_prefs)
 }

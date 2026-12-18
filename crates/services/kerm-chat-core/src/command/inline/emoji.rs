@@ -2,10 +2,10 @@
 
 use std::{cmp::Reverse, collections::HashSet};
 
-use kerm_chat_api::models::emoji::CustomEmoji;
-use kerm_tui::{
-    FuzzyMatcher, FuzzyQuery, MIN_EMOJI_QUERY_LEN, SlashCompletion, sanitize_terminal_text,
+use kerm_app::{
+    FuzzyMatcher, FuzzyQuery, MIN_EMOJI_QUERY_LEN, SlashCompletion, sanitize_display_text,
 };
+use kerm_chat_api::models::emoji::CustomEmoji;
 
 use super::MAX_INLINE_COMPLETIONS;
 
@@ -21,7 +21,7 @@ struct RankedEmoji {
 /// Returns up to 8 ranked `:emoji:` completions across workspace custom emojis and standard
 /// Unicode emojis (exact > prefix > fuzzy). Requires at least [`MIN_EMOJI_QUERY_LEN`] chars.
 #[must_use]
-pub(crate) fn complete_emojis(query: &str, custom_emojis: &[CustomEmoji]) -> Vec<SlashCompletion> {
+pub fn complete_emojis(query: &str, custom_emojis: &[CustomEmoji]) -> Vec<SlashCompletion> {
     if query.len() < MIN_EMOJI_QUERY_LEN {
         return Vec::new();
     }
@@ -76,7 +76,7 @@ fn collect_custom_emojis(
     ),
 ) {
     for emoji in custom_emojis {
-        let name = sanitize_terminal_text(&emoji.name);
+        let name = sanitize_display_text(&emoji.name);
         if name.is_empty() {
             continue;
         }
@@ -116,7 +116,7 @@ fn collect_unicode_emojis(
         if !seen.insert(code_lower.clone()) {
             continue;
         }
-        let glyph = sanitize_terminal_text(emoji.as_str());
+        let glyph = sanitize_display_text(emoji.as_str());
         ranked.push(RankedEmoji {
             exact,
             prefix,

@@ -23,6 +23,15 @@ const CHAT_NOTIFY_KEYS: NotifySettingsLabels<'static> = NotifySettingsLabels {
     hint_close: "help_modal.close",
 };
 
+/// Returns the 0-based radio index (`0..=2`) for the `/notify` settings modal.
+pub(crate) const fn notify_mode_index(mode: kerm_chat_core::config::NotifyMode) -> usize {
+    match mode {
+        kerm_chat_core::config::NotifyMode::Off => 0,
+        kerm_chat_core::config::NotifyMode::Mentions => 1,
+        kerm_chat_core::config::NotifyMode::All => 2,
+    }
+}
+
 /// Renders the `/notify` settings modal centered over `area`.
 pub(super) fn render(
     frame: &mut Frame<'_>,
@@ -32,7 +41,7 @@ pub(super) fn render(
 ) {
     let cfg = state.notifications;
     let values = NotifySettingsValues {
-        selected_mode: cfg.mode.as_index(),
+        selected_mode: notify_mode_index(cfg.mode),
         options: [cfg.desktop, cfg.bell, cfg.title_badge, cfg.preview],
     };
     let layout = render_notify_settings_modal_with(
@@ -81,7 +90,7 @@ mod tests {
             _ => None,
         });
         state.open_overlay(Overlay::NotifySettings(NotifySettingsState::open(
-            state.notifications.mode.as_index(),
+            super::notify_mode_index(state.notifications.mode),
         )));
 
         for (w, h) in [(80, 24), (120, 36)] {

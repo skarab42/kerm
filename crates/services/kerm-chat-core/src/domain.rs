@@ -8,8 +8,6 @@ use kerm_chat_api::models::{
 };
 use uuid::Uuid;
 
-use crate::onboarding::OnboardingState;
-
 /// Number of threads requested per page in the dedicated Threads view.
 pub const THREADS_PAGE_SIZE: u16 = 30;
 
@@ -54,6 +52,17 @@ pub const fn channel_kind_glyph(kind: ChannelType) -> &'static str {
         ChannelType::Public => "#",
         ChannelType::Private => "🔒",
         ChannelType::Direct | ChannelType::Group => "@",
+    }
+}
+
+/// Formats a channel display target (`#channel`, `🔒 channel`, or `@user`) from its kind and label.
+#[must_use]
+pub fn format_channel_target(kind: ChannelType, label: &str) -> String {
+    let glyph = channel_kind_glyph(kind);
+    if kind == ChannelType::Private {
+        format!("{glyph} {label}")
+    } else {
+        format!("{glyph}{label}")
     }
 }
 
@@ -120,12 +129,7 @@ impl ChannelEntry {
     /// Returns a formatted target string (`#channel`, `🔒 channel`, or `@user`) for UI display.
     #[must_use]
     pub fn display_target(&self) -> String {
-        let glyph = channel_kind_glyph(self.channel.kind);
-        if self.channel.kind == ChannelType::Private {
-            format!("{glyph} {}", self.label)
-        } else {
-            format!("{glyph}{}", self.label)
-        }
+        format_channel_target(self.channel.kind, &self.label)
     }
 }
 
@@ -163,11 +167,9 @@ pub struct SidebarHeader {
     pub unread_count: usize,
 }
 
-/// Single visual row in the left sidebar.
+/// Single logical row in the left sidebar.
 #[derive(Debug, Clone)]
 pub enum SidebarRow {
-    /// Blank visual separator row between sections.
-    Spacer,
     /// Dedicated Threads view entry row.
     ThreadsView,
     /// Collapsible section header row.
@@ -257,15 +259,6 @@ pub enum LoadStatus {
     Ready,
 }
 
-/// Top-level screen in the chat application.
-#[derive(Debug, Clone)]
-pub enum Screen {
-    /// Token onboarding / sign-in screen.
-    Onboarding(Box<OnboardingState>),
-    /// Main authenticated chat workspace screen.
-    Chat,
-}
-
 /// Loaded channel post page bundled for stream application.
 #[derive(Debug)]
 pub struct LoadedPostPage {
@@ -277,8 +270,6 @@ pub struct LoadedPostPage {
     pub posts: PostList,
     /// Newly resolved author profiles.
     pub users: Vec<User>,
-    /// Whether to reset scroll position to the bottom.
-    pub reset_scroll: bool,
     /// Whether this page came from an `Around(post_id)` jump query.
     pub is_around: bool,
 }
@@ -304,16 +295,4 @@ pub enum PaginationState {
     /// All available older posts (or the local buffer cap) have been reached.
     #[default]
     Exhausted,
-}
-
-/// Synchronization state between initial HTTP snapshots and the Pusher real-time stream.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum RealtimeSyncState {
-    /// No initial catch-up or post-disconnect resync is pending.
-    #[default]
-    Synced,
-    /// Waiting for the first workspace subscription in this generation to catch up active posts.
-    PendingInitialCatchup,
-    /// Reconnecting after an interruption; a full resync is required on the next `Connected`.
-    PendingReconnectResync,
 }

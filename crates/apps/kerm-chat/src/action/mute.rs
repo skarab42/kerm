@@ -6,12 +6,21 @@ use kerm_chat_api::{
     ChannelMarkUnread,
     models::channel::{ChannelCategory, ChannelMember, UpdateChannelCategoryRequest},
 };
-use kerm_chat_core::params::{CategoryMuteParams, ChannelMuteParams};
+use kerm_chat_core::{
+    lookup::channel_display_label as core_channel_display_label,
+    sidebar::{
+        MuteLookup, ResolvedMuteTarget, blocking_muted_category,
+        resolve_mute_target as core_resolve_mute_target,
+    },
+};
 use rust_i18n::t;
 use serde_json::Value;
 use uuid::Uuid;
 
-use super::{Effect, PostEffect};
+use super::{
+    Effect, PostEffect,
+    params::{CategoryMuteParams, ChannelMuteParams},
+};
 use crate::{
     format::sanitize_terminal_text,
     state::{AppState, SidebarMuteTarget},
@@ -41,47 +50,17 @@ pub(super) fn toggle_selected_sidebar_mute(state: &mut AppState) -> Vec<Effect> 
 
 fn resolve_mute_target(state: &mut AppState, query: &str, muted: bool) -> Vec<Effect> {
     let trimmed = query.trim();
-    if trimmed.starts_with('#') {
-        return match state.find_channel_by_query(trimmed) {
-            Some(id) => request_channel_mute(state, id, muted),
-            None => target_not_found(state, trimmed),
-        };
+    let lookup = MuteLookup {
+        channel_entries: &state.channel_entries,
+        categories: &state.categories,
+        users: &state.users,
+        me_id: state.me.as_ref().map(|m| m.id),
+    };
+    match core_resolve_mute_target(trimmed, &lookup) {
+        Some(ResolvedMuteTarget::Channel(id)) => request_channel_mute(state, id, muted),
+        Some(ResolvedMuteTarget::Category(cat_id)) => request_category_mute(state, &cat_id, muted),
+        None => target_not_found(state, trimmed),
     }
-    if trimmed.starts_with('@') {
-        return match state.find_dm_by_user(trimmed) {
-            Some(id) => request_channel_mute(state, id, muted),
-            None => target_not_found(state, trimmed),
-        };
-    }
-
-    let lower = trimmed.to_lowercase();
-    let exact_cat_id = state
-        .categories
-        .iter()
-        .find(|cat| cat.kind == "custom" && cat.display_name.to_lowercase() == lower)
-        .map(|cat| cat.id.clone());
-    let has_exact_channel = state.channel_entries.iter().any(|entry| {
-        entry.label.to_lowercase() == lower || entry.channel.name.to_lowercase() == lower
-    });
-    if let Some(cat_id) = exact_cat_id
-        && !has_exact_channel
-    {
-        return request_category_mute(state, &cat_id, muted);
-    }
-
-    if let Some(channel_id) = state
-        .find_channel_by_query(trimmed)
-        .or_else(|| state.find_dm_by_user(trimmed))
-    {
-        return request_channel_mute(state, channel_id, muted);
-    }
-    if let Some(cat_id) = state
-        .find_custom_category_by_query(trimmed)
-        .map(|cat| cat.id.clone())
-    {
-        return request_category_mute(state, &cat_id, muted);
-    }
-    target_not_found(state, trimmed)
 }
 
 fn target_not_found(state: &mut AppState, query: &str) -> Vec<Effect> {
@@ -92,14 +71,7 @@ fn target_not_found(state: &mut AppState, query: &str) -> Vec<Effect> {
 
 fn request_channel_mute(state: &mut AppState, channel_id: Uuid, muted: bool) -> Vec<Effect> {
     if !muted
-        && !state
-            .members
-            .get(&channel_id)
-            .is_some_and(ChannelMember::is_muted)
-        && let Some(cat) = state
-            .categories
-            .iter()
-            .find(|cat| cat.muted && cat.channel_ids.contains(&channel_id))
+        && let Some(cat) = blocking_muted_category(channel_id, &state.members, &state.categories)
     {
         let ch_name = channel_display_label(state, channel_id);
         let cat_name = sanitize_terminal_text(&cat.display_name);
@@ -240,24 +212,7 @@ pub(super) fn apply_category_mute_updated(
 }
 
 fn channel_display_label(state: &AppState, channel_id: Uuid) -> String {
-    let raw = state
-        .channel_entries
-        .iter()
-        .find(|entry| entry.channel.id == channel_id)
-        .map(|entry| entry.label.as_str())
-        .or_else(|| {
-            state
-                .channels
-                .iter()
-                .find(|ch| ch.id == channel_id)
-                .map(|ch| {
-                    if ch.display_name.trim().is_empty() {
-                        ch.name.as_str()
-                    } else {
-                        ch.display_name.as_str()
-                    }
-                })
-        })
-        .unwrap_or("channel");
-    sanitize_terminal_text(raw)
+    let raw = core_channel_display_label(&state.channel_entries, &state.channels, channel_id)
+        .unwrap_or_else(|| t!("cmd.channel_fallback").into_owned());
+    sanitize_terminal_text(&raw)
 }

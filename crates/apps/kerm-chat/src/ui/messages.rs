@@ -1,6 +1,7 @@
 //! Author-grouped message stream with `tui-markdown`, emojis, and selection.
 
 use kerm_chat_api::models::post::Post;
+use kerm_chat_core::messages::{AuthorGroupKey, is_same_author_group};
 use ratatui::{
     Frame,
     layout::Rect,
@@ -13,8 +14,8 @@ use rust_i18n::t;
 use super::{
     message_item::PostRenderOptions,
     stream::{
-        AuthorGroupKey, BuiltStream, StreamBuilder, StreamViewport, centered_divider,
-        centered_divider_styled, is_same_author_group, render_cached_stream,
+        BuiltStream, StreamBuilder, StreamViewport, centered_divider, centered_divider_styled,
+        render_cached_stream,
     },
 };
 use crate::{
@@ -34,7 +35,7 @@ pub(crate) fn render_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState)
         return;
     }
 
-    if state.stream.posts.is_empty() {
+    if state.stream.buffer.posts.is_empty() {
         state.stream.last_max_scroll.set(0);
         let hint = t!("messages.empty_hint").into_owned();
         render_notice(frame, area, &t!("messages.empty"), Some(&hint), state);
@@ -113,7 +114,7 @@ fn build_stream_lines(state: &AppState, width: u16) -> BuiltStream {
     let mut unread_divider_shown = false;
     let show_selection = state.focus == FocusPane::Messages;
 
-    for post in &state.stream.posts {
+    for post in &state.stream.buffer.posts {
         let day = format_date(post.create_at);
         if day != current_day {
             push_divider_with_gap(
@@ -165,7 +166,8 @@ fn push_stream_post(
     show_selection: bool,
     state: &AppState,
 ) {
-    let same_group = is_same_author_group(post, last_author.as_ref(), state);
+    let same_group =
+        is_same_author_group(post, last_author.as_ref(), state.me.as_ref(), &state.users);
     if !same_group && !builder.lines.is_empty() {
         builder.push(Line::raw(""));
     }
@@ -177,7 +179,7 @@ fn push_stream_post(
         show_reply_badge: true,
     };
     builder.push_post(post, opts, state);
-    *last_author = AuthorGroupKey::from_post(post, state);
+    *last_author = AuthorGroupKey::from_post(post, state.me.as_ref(), &state.users);
 }
 
 fn push_top_divider(builder: &mut StreamBuilder, state: &AppState) {

@@ -2,10 +2,13 @@
 //!
 //! Strictly locale-agnostic: each binary crate owns its own `locales/{en,fr}.toml` translations.
 
+pub mod cli;
 pub mod clipboard;
 pub mod completion;
 pub mod components;
+pub mod config;
 mod custom_file;
+pub mod emoji;
 pub mod graphics;
 pub mod hyperlinks;
 pub mod keymap;
@@ -15,16 +18,17 @@ pub mod terminal;
 pub mod text;
 pub mod text_wrap;
 pub mod theme;
+pub mod update;
 
-pub use cli::{CommonCliArgs, UiConfigStore, UiPreferences};
+pub use cli::{CommonCliArgs, save_if_overridden};
 pub use clipboard::{encode_osc52_sequence, write_os_clipboard, write_osc52_clipboard};
 pub use completion::{
     CommandDef, CompletionVisibility, InlineCycleState, InlineToken, InlineTriggerKind,
     MIN_EMOJI_QUERY_LEN, SlashCompletion, SlashInput, active_inline_token,
     apply_inline_tab_completion, complete_command_names, complete_from_list, complete_keymap_arg,
-    complete_keymap_names, complete_theme_arg, complete_theme_names, complete_update_arg,
-    detect_inline_token, dispatch_slash_completion, ghost_suffix, next_completion,
-    parse_slash_input, prev_completion, replace_inline_token,
+    complete_theme_arg, complete_theme_names, complete_update_arg, detect_inline_token,
+    dispatch_slash_completion, ghost_suffix, next_completion, parse_slash_input, prev_completion,
+    replace_inline_token,
 };
 pub use components::{
     brand::{
@@ -83,12 +87,15 @@ pub use components::{
     update_modal::{
         UpdateModalLabels, UpdateModalLayout, UpdateModalOutcome, UpdateModalPhase,
         UpdateModalState, UpdateOverlayRef, WhatsNewModalLabels, WhatsNewModalOutcome,
-        WhatsNewModalState, apply_update_check_outcome, apply_update_event,
-        apply_update_install_outcome, begin_update_modal_install, format_update_badge,
+        WhatsNewModalState, apply_update_event, begin_update_modal_install, format_update_badge,
         handle_update_modal_key, handle_whats_new_modal_key, render_markdown_body,
         render_update_modal, render_update_modal_with, render_update_overlay_with,
         render_whats_new_modal, render_whats_new_modal_with,
     },
+};
+pub use config::{
+    SECTION_TUI, TuiConfig, TuiConfigStore, TuiPreferences, apply_common_cli_overrides,
+    apply_persisted_preference, keymaps_dir,
 };
 pub use emoji::{
     format_inline_text, format_multiline_text, replace_shortcodes, resolve_shortcode_glyph,
@@ -107,7 +114,10 @@ pub use i18n::{
     FALLBACK_LOCALE, LocaleGuard, SUPPORTED_LOCALES, detect_locale, extract_toml_keys,
     normalize_locale,
 };
-pub use kerm_app::{cli, emoji, fuzzy, history, i18n, logging, markdown_scan, os, presets, url};
+pub use kerm_app::{
+    UiConfigStore, UiPreferences, brand, fuzzy, history, i18n, logging, markdown_scan, os, prefs,
+    presets, url,
+};
 pub use keymap::{
     CommonComposerAction, CommonGlobalAction, CommonKeymap, CommonModalAction, CommonNavAction,
     DispatchOutcome, KeySpec, Keymap, KeymapBanner, KeymapCommandArg, KeymapEntry, KeymapFile,
@@ -135,8 +145,9 @@ pub use terminal::{
     map_terminal_event, normalize_altgr_key, poll_ready_terminal_event, wheel_scroll_direction,
 };
 pub use text::{
-    format_date, format_hhmm, init_local_offset, sanitize_multiline_text, sanitize_pasted_text,
-    sanitize_terminal_text, shorten_path_display, shorten_url_display, truncate_middle,
+    format_date, format_hhmm, init_local_offset, sanitize_display_multiline_text,
+    sanitize_display_text, sanitize_multiline_text, sanitize_pasted_text, sanitize_terminal_text,
+    shorten_path_display, shorten_url_display, strip_http_scheme, truncate_middle,
     truncate_to_width, with_timezone_override,
 };
 pub use text_wrap::{
@@ -144,8 +155,10 @@ pub use text_wrap::{
     wrap_styled_spans_detailed,
 };
 pub use theme::{
-    Theme, ThemeCommandArg, ThemeEditTargetError, ThemeEntry, ThemeFileOutcome, ThemePreset,
-    ThemeRegistry, create_and_open_theme_file, create_theme_file, normalize_custom_theme_name,
+    NamedColor, PaletteEntry, PaletteRegistry, Rgb, Theme, ThemeColor, ThemeCommandArg,
+    ThemeEditTargetError, ThemeEntry, ThemeFileOutcome, ThemePalette, ThemePreset, ThemeRegistry,
+    create_and_open_theme_file, create_theme_file, normalize_custom_theme_name,
     open_existing_theme_file, parse_theme_command_arg, resolve_existing_theme_file,
-    resolve_theme_edit_target,
+    resolve_theme_edit_target, theme_file_outcome_banner_parts,
 };
+pub use update::{format_cli_update_line, run_cli_update_printed};

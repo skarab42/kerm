@@ -1,14 +1,13 @@
 //! Asynchronous team user listing, user search, and DM channel creation task spawner.
 
 use kerm_chat_api::ChatClient;
-use kerm_chat_core::{
-    loader::{LoadError, log_and_format_error},
-    params::{CreateDirectChannelParams, SearchUsersParams},
-};
-use tracing::info;
+use kerm_chat_core::loader::{LoadError, create_direct_channel, list_team_users, search_users};
 
 use super::{RuntimeContext, load_error_to_action_with};
-use crate::action::{Action, DmAction, QueryEffect};
+use crate::action::{
+    Action, DmAction, QueryEffect,
+    params::{CreateDirectChannelParams, SearchUsersParams},
+};
 
 pub(super) fn spawn_dm_effect(ctx: &RuntimeContext, effect: QueryEffect) {
     ctx.spawn_api_action(move |api, env_display| async move {
@@ -28,15 +27,13 @@ async fn execute_dm_query(
             team_id,
             request_id,
         } => {
-            let res = api
-                .list_team_users(&subdomain, team_id, 0, 200)
+            let res = list_team_users(api, &subdomain, team_id)
                 .await
                 .map(|users| DmAction::TeamUsersLoaded {
                     generation,
                     request_id,
                     users,
-                })
-                .map_err(|err| log_and_format_error("list_team_users", &err));
+                });
             (generation, Some(request_id), res)
         }
         QueryEffect::SearchUsers(p) => (
@@ -58,10 +55,7 @@ async fn execute_dm_query(
 }
 
 async fn run_search_users(api: &ChatClient, p: SearchUsersParams) -> Result<DmAction, LoadError> {
-    let users = api
-        .search_users(&p.subdomain, p.team_id, &p.term)
-        .await
-        .map_err(|err| log_and_format_error("search_users", &err))?;
+    let users = search_users(api, &p.subdomain, p.team_id, &p.term).await?;
     Ok(DmAction::UsersSearched {
         generation: p.generation,
         request_id: p.request_id,
@@ -76,11 +70,7 @@ async fn run_create_direct_channel(
     api: &ChatClient,
     p: CreateDirectChannelParams,
 ) -> Result<DmAction, LoadError> {
-    let channel = api
-        .create_direct_channel(&p.subdomain, p.my_user_id, p.target_user_id)
-        .await
-        .map_err(|err| log_and_format_error("create_direct_channel", &err))?;
-    info!(channel_id = %channel.id, target_user_id = %p.target_user_id, "direct channel ready");
+    let channel = create_direct_channel(api, &p.subdomain, p.my_user_id, p.target_user_id).await?;
     Ok(DmAction::DirectChannelCreated {
         generation: p.generation,
         channel: Box::new(channel),

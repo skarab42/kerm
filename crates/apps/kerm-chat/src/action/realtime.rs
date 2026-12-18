@@ -2,15 +2,20 @@
 
 use std::time::Instant;
 
-use kerm_chat_api::{PostPageCursor, Subdomain, models::post::Post};
-use kerm_chat_core::params::{PostLoadParams, ThreadLoadParams};
+use kerm_chat_api::{PostPageCursor, Subdomain};
+use kerm_chat_core::realtime::{
+    extract_deleted_post_target, extract_event_channel_id, extract_event_post, is_thread_meta_event,
+};
 use kerm_chat_rt::{ConnectionState, EventScope, RealtimeEvent};
 use serde_json::Value;
-use tracing::{debug, warn};
+use tracing::warn;
 use uuid::Uuid;
 
-use super::{Effect, QueryEffect, SessionEffect};
-use crate::state::{AppState, MainView, RealtimeSyncState};
+use super::{
+    Effect, QueryEffect, SessionEffect,
+    params::{PostLoadParams, ThreadLoadParams},
+};
+use crate::state::{AppState, MainView};
 
 pub(super) fn handle_realtime(
     state: &mut AppState,
@@ -50,17 +55,10 @@ pub(super) fn handle_realtime(
     }
 }
 
-fn is_workspace_subscription_channel(channel: &str) -> bool {
-    !channel.starts_with("presence-channel.")
-}
-
 fn handle_subscribed(state: &mut AppState, channel: &str) -> Vec<Effect> {
-    if state.realtime_sync != RealtimeSyncState::PendingInitialCatchup
-        || !is_workspace_subscription_channel(channel)
-    {
+    if !state.realtime_sync.on_subscribed(channel) {
         return Vec::new();
     }
-    state.realtime_sync = RealtimeSyncState::Synced;
     let (Some(server), Some(channel_id)) = (state.active_server(), state.active_channel_id) else {
         return Vec::new();
     };
@@ -74,14 +72,11 @@ fn handle_subscribed(state: &mut AppState, channel: &str) -> Vec<Effect> {
 fn handle_connection_state(state: &mut AppState, conn: ConnectionState) -> Vec<Effect> {
     let effects = match &conn {
         ConnectionState::Reconnecting { .. } => {
-            state.realtime_sync = RealtimeSyncState::PendingReconnectResync;
-            state.typing_users.clear();
+            state.realtime_sync.on_reconnecting();
+            state.typing.clear();
             Vec::new()
         }
-        ConnectionState::Connected
-            if state.realtime_sync == RealtimeSyncState::PendingReconnectResync =>
-        {
-            state.realtime_sync = RealtimeSyncState::Synced;
+        ConnectionState::Connected if state.realtime_sync.on_connected() => {
             build_reconnect_resync_effects(state)
         }
         ConnectionState::Connected
@@ -114,7 +109,7 @@ fn build_reconnect_resync_effects(state: &mut AppState) -> Vec<Effect> {
     }
     if state.main_view == MainView::Threads {
         effects.extend(super::threads_view::refresh_threads_view(state));
-        if let Some(thread_ch) = state.thread.as_deref().map(|t| t.channel_id)
+        if let Some(thread_ch) = state.thread.as_deref().map(|t| t.session.channel_id)
             && state.active_channel_id != Some(thread_ch)
         {
             push_open_thread_refresh(state, generation, subdomain, thread_ch, &mut effects);
@@ -172,14 +167,14 @@ fn push_open_thread_refresh(
     let Some(root_post_id) = state
         .thread
         .as_deref()
-        .filter(|t| t.channel_id == channel_id)
-        .map(|t| t.root_post_id)
+        .filter(|t| t.session.channel_id == channel_id)
+        .map(|t| t.session.root_post_id)
     else {
         return;
     };
     let request_id = state.next_thread_request_id();
     if let Some(thread) = state.thread.as_deref_mut() {
-        thread.request_id = request_id;
+        thread.session.request_id = request_id;
     }
     effects.push(Effect::Query(QueryEffect::LoadPostThread(
         ThreadLoadParams {
@@ -245,8 +240,7 @@ fn handle_realtime_posts_event(
             effects.push(effect);
         }
     }
-    let is_thread_meta_event =
-        matches!(event_name, "thread_read_changed" | "thread_follow_changed");
+    let is_thread_meta_event = is_thread_meta_event(event_name);
     let event_channel = data.and_then(extract_event_channel_id);
     if !is_thread_meta_event
         && let Some(channel_id) = state.active_channel_id
@@ -261,7 +255,7 @@ fn handle_realtime_posts_event(
         );
     }
     if !is_thread_meta_event
-        && let Some(thread_ch) = state.thread.as_deref().map(|t| t.channel_id)
+        && let Some(thread_ch) = state.thread.as_deref().map(|t| t.session.channel_id)
         && state.active_channel_id != Some(thread_ch)
         && event_channel.is_none_or(|id| id == thread_ch)
     {
@@ -289,51 +283,4 @@ fn apply_realtime_post_mutation(state: &mut AppState, event_name: &str, data: &V
         }
         _ => {}
     }
-}
-
-fn parse_uuid_field(obj: &Value, key: &str) -> Option<Uuid> {
-    let raw = obj.get(key).and_then(Value::as_str)?;
-    Uuid::parse_str(raw)
-        .inspect_err(|err| debug!(key, error = %err, "ignoring invalid realtime UUID field"))
-        .ok()
-}
-
-fn parse_post_json(data: &Value) -> Option<Value> {
-    let post = data.get("post")?;
-    match post {
-        Value::Object(_) => Some(post.clone()),
-        Value::String(raw) => serde_json::from_str::<Value>(raw)
-            .inspect_err(|err| debug!(error = %err, "ignoring malformed realtime post string"))
-            .ok(),
-        _ => None,
-    }
-}
-
-fn extract_event_post(data: &Value) -> Option<Post> {
-    let post_value = parse_post_json(data)?;
-    serde_json::from_value::<Post>(post_value)
-        .inspect_err(|err| debug!(error = %err, "ignoring non-post realtime payload"))
-        .ok()
-}
-
-fn extract_deleted_post_target(data: &Value) -> Option<(Uuid, Uuid)> {
-    let post_value = parse_post_json(data);
-    let channel_id = parse_uuid_field(data, "channel_id").or_else(|| {
-        post_value
-            .as_ref()
-            .and_then(|v| parse_uuid_field(v, "channel_id"))
-    })?;
-    let post_id = post_value
-        .as_ref()
-        .and_then(|v| parse_uuid_field(v, "id"))
-        .or_else(|| parse_uuid_field(data, "post_id"))?;
-    Some((channel_id, post_id))
-}
-
-fn extract_event_channel_id(data: &Value) -> Option<Uuid> {
-    if let Some(id) = parse_uuid_field(data, "channel_id") {
-        return Some(id);
-    }
-    let post = parse_post_json(data)?;
-    parse_uuid_field(&post, "channel_id")
 }

@@ -3,7 +3,8 @@
 use std::{
     fs::{File, OpenOptions},
     io::{self, Write},
-    path::Path,
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
 };
 
 /// Restricts directory permissions to owner-only (`0700`) on Unix platforms.
@@ -72,11 +73,79 @@ pub fn open_private_append_file(path: &Path) -> io::Result<File> {
     })
 }
 
+/// Atomically writes `content` to `path` by writing to a unique temporary file in the same
+/// directory, syncing it to disk, and renaming it over `path` (replacing any existing file).
+///
+/// # Errors
+///
+/// Returns an [`io::Error`] if creating the parent directory, creating/writing/syncing the
+/// temporary file, or atomically renaming it into place fails.
+pub fn write_file_atomic(path: &Path, content: &[u8]) -> io::Result<()> {
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    std::fs::create_dir_all(parent)?;
+    let (tmp_path, mut file) = create_unique_temp_file(parent, path)?;
+    let mut guard = TempFileGuard {
+        path: &tmp_path,
+        active: true,
+    };
+    file.write_all(content)?;
+    file.sync_all()?;
+    drop(file);
+    std::fs::rename(&tmp_path, path)?;
+    guard.active = false;
+    Ok(())
+}
+
+fn create_unique_temp_file(parent: &Path, target: &Path) -> io::Result<(PathBuf, File)> {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let stem = target
+        .file_name()
+        .and_then(std::ffi::OsStr::to_str)
+        .unwrap_or("kerm");
+    let pid = std::process::id();
+    for _ in 0..64 {
+        let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let candidate = parent.join(format!(".{stem}.tmp.{pid}.{seq}"));
+        match open_private_file(&candidate, |opts| {
+            opts.write(true).create_new(true);
+        }) {
+            Ok(file) => return Ok((candidate, file)),
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(err) => return Err(err),
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "failed to allocate unique temporary file",
+    ))
+}
+
+struct TempFileGuard<'a> {
+    path: &'a Path,
+    active: bool,
+}
+
+impl Drop for TempFileGuard<'_> {
+    fn drop(&mut self) {
+        if self.active
+            && let Err(err) = std::fs::remove_file(self.path)
+            && err.kind() != io::ErrorKind::NotFound
+        {
+            tracing::debug!(path = %self.path.display(), error = %err, "failed to clean up temp file");
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::io::Write;
 
-    use super::{open_private_append_file, restrict_dir_permissions, write_secret_file};
+    use super::{
+        open_private_append_file, restrict_dir_permissions, write_file_atomic, write_secret_file,
+    };
 
     #[test]
     fn write_and_append_private_files_and_restrict_dir() -> std::io::Result<()> {
@@ -112,6 +181,28 @@ mod tests {
             );
             assert_eq!(std::fs::metadata(&log)?.permissions().mode() & 0o777, 0o600);
         }
+
+        std::fs::remove_dir_all(&dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn write_file_atomic_creates_overwrites_and_leaves_no_temp_files() -> std::io::Result<()> {
+        let dir = std::env::temp_dir().join(format!("kerm-fs-atomic-test-{}", std::process::id()));
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir)?;
+        }
+        let target = dir.join("nested").join("state.json");
+
+        write_file_atomic(&target, b"{\"v\":1}")?;
+        assert_eq!(std::fs::read_to_string(&target)?, "{\"v\":1}");
+
+        write_file_atomic(&target, b"{\"v\":2}")?;
+        assert_eq!(std::fs::read_to_string(&target)?, "{\"v\":2}");
+
+        let entries: Vec<_> =
+            std::fs::read_dir(dir.join("nested"))?.collect::<std::io::Result<Vec<_>>>()?;
+        assert_eq!(entries.len(), 1);
 
         std::fs::remove_dir_all(&dir)?;
         Ok(())

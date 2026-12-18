@@ -3,10 +3,10 @@
 use kerm_chat_api::Subdomain;
 use kerm_chat_core::config::NotificationConfig;
 use kerm_tui::{
-    KeymapFile, KeymapFileOutcome, KeymapPreset, KeymapRegistry, TerminalSession, Theme,
-    ThemeFileOutcome, ThemeRegistry, UiConfigStore, UiPreferences, create_and_open_keymap_file,
-    create_and_open_theme_file, open_existing_keymap_file, open_existing_theme_file,
-    update_keymap_file,
+    KeymapFile, KeymapFileOutcome, KeymapPreset, KeymapRegistry, TerminalSession, ThemeFileOutcome,
+    ThemePalette, ThemeRegistry, TuiConfigStore, UiConfigStore, apply_persisted_preference,
+    create_and_open_keymap_file, create_and_open_theme_file, open_existing_keymap_file,
+    open_existing_theme_file, update_keymap_file,
 };
 use tracing::warn;
 
@@ -40,7 +40,8 @@ pub(super) fn handle_save_update_check(
     freq: kerm_core::UpdateCheckFrequency,
 ) {
     ctx.user_config.ui.update_check = freq;
-    persist_ui_preference(ctx, "update_check", |ui| ui.update_check = freq);
+    let res = ctx.store.update_ui_preferences(|ui| ui.update_check = freq);
+    apply_persisted_preference(&mut ctx.user_config.ui, "update_check", res);
 }
 
 pub(super) fn save_workspace_preference(ctx: &mut RuntimeContext, subdomain: &Subdomain) {
@@ -50,10 +51,11 @@ pub(super) fn save_workspace_preference(ctx: &mut RuntimeContext, subdomain: &Su
 
 pub(super) fn handle_save_theme(ctx: &mut RuntimeContext, name: String) {
     ctx.user_config.ui.theme.clone_from(&name);
-    persist_ui_preference(ctx, "theme", |ui| ui.theme = name);
+    let res = ctx.store.update_ui_preferences(|ui| ui.theme = name);
+    apply_persisted_preference(&mut ctx.user_config.ui, "theme", res);
 }
 
-pub(super) fn handle_theme_file(ctx: &RuntimeContext, name: String, source: Option<Theme>) {
+pub(super) fn handle_theme_file(ctx: &RuntimeContext, name: String, source: Option<ThemePalette>) {
     let label = source.map_or("theme edit", |_| "theme new");
     spawn_config_task(
         ctx,
@@ -96,8 +98,9 @@ pub(super) fn handle_reload_config(ctx: &RuntimeContext, reload_themes: bool) {
 }
 
 pub(super) fn handle_save_keymap(ctx: &mut RuntimeContext, name: String) {
-    ctx.user_config.ui.keymap.clone_from(&name);
-    persist_ui_preference(ctx, "keymap", |ui| ui.keymap = name);
+    ctx.tui_prefs.keymap.clone_from(&name);
+    let res = ctx.store.update_tui_preferences(|tui| tui.keymap = name);
+    apply_persisted_preference(&mut ctx.tui_prefs, "keymap", res);
 }
 
 pub(super) fn handle_create_keymap(
@@ -152,8 +155,11 @@ pub(super) fn handle_set_mouse_capture(
     {
         warn!(enabled, error = %err, "failed to toggle terminal mouse capture");
     }
-    ctx.user_config.ui.mouse_capture = enabled;
-    persist_ui_preference(ctx, "mouse capture", |ui| ui.mouse_capture = enabled);
+    ctx.tui_prefs.mouse_capture = enabled;
+    let res = ctx
+        .store
+        .update_tui_preferences(|tui| tui.mouse_capture = enabled);
+    apply_persisted_preference(&mut ctx.tui_prefs, "mouse capture", res);
 }
 
 fn spawn_config_task(
@@ -181,16 +187,5 @@ fn spawn_config_task(
 fn persist_service_preferences(ctx: &RuntimeContext, preference: &'static str) {
     if let Err(err) = ctx.store.save_service_config(&ctx.user_config) {
         warn!(preference, error = %err, "failed to persist chat preferences");
-    }
-}
-
-fn persist_ui_preference(
-    ctx: &mut RuntimeContext,
-    preference: &'static str,
-    mutate: impl FnOnce(&mut UiPreferences),
-) {
-    match ctx.store.update_ui_preferences(mutate) {
-        Ok(ui) => ctx.user_config.ui = ui,
-        Err(err) => warn!(preference, error = %err, "failed to persist UI preference"),
     }
 }

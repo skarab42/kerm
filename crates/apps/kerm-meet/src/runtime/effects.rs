@@ -1,7 +1,10 @@
 //! Effect dispatch and Meet/WebRTC session lifecycle helpers for `kerm-meet`.
 
 use kerm_meet_rt::{DisplayName, MeetCommand, MeetEvent, MeetSessionConfig, RoomName};
-use kerm_tui::{apply_window_title, dispatch_notification};
+use kerm_tui::{
+    TuiConfigStore, UiConfigStore, apply_persisted_preference, apply_window_title,
+    dispatch_notification,
+};
 use rust_i18n::t;
 use tokio::sync::mpsc::{self, error::TrySendError};
 use tracing::warn;
@@ -9,8 +12,8 @@ use tracing::warn;
 use super::{
     RuntimeContext,
     devices::{
-        ConfigTaskKind, persist_meet_config, persist_ui_preference, save_recent_room,
-        spawn_camera_enumeration, spawn_config_task, spawn_device_enumeration,
+        ConfigTaskKind, persist_meet_config, save_recent_room, spawn_camera_enumeration,
+        spawn_config_task, spawn_device_enumeration,
     },
     handles::{disconnect_gracefully, spawn_session_handle, stop_voice_gracefully},
     media::{send_voice_cmd, start_voice_session, stop_active_voice, stop_local_preview},
@@ -28,7 +31,7 @@ pub(super) fn init_meet_updates(
     tx: &mpsc::Sender<Action>,
 ) {
     state.update_check = freq;
-    let path = kerm_tui::UiConfigStore::kerm_paths(store).update_state_path();
+    let path = UiConfigStore::kerm_paths(store).update_state_path();
     if let Some(changelog) =
         kerm_core::update::take_startup_changelog(&path, env!("CARGO_PKG_VERSION"))
     {
@@ -169,9 +172,9 @@ fn dispatch_config_effect(ctx: &mut RuntimeContext, effect: Effect) {
             });
         }
         Effect::SaveTheme(name) => {
-            persist_ui_preference(&ctx.store, &mut ctx.config, "theme", |ui| {
-                ui.theme.clone_from(&name);
-            });
+            ctx.config.ui.theme.clone_from(&name);
+            let res = ctx.store.update_ui_preferences(|ui| ui.theme = name);
+            apply_persisted_preference(&mut ctx.config.ui, "theme", res);
         }
         Effect::CreateTheme { name, source } => {
             spawn_config(ctx, ConfigTaskKind::CreateTheme { name, source });
@@ -179,9 +182,9 @@ fn dispatch_config_effect(ctx: &mut RuntimeContext, effect: Effect) {
         Effect::EditTheme { name } => spawn_config(ctx, ConfigTaskKind::EditTheme { name }),
         Effect::ReloadThemes => spawn_config(ctx, ConfigTaskKind::ReloadThemes),
         Effect::SaveKeymap(name) => {
-            persist_ui_preference(&ctx.store, &mut ctx.config, "keymap", |ui| {
-                ui.keymap.clone_from(&name);
-            });
+            ctx.config.tui.keymap.clone_from(&name);
+            let res = ctx.store.update_tui_preferences(|tui| tui.keymap = name);
+            apply_persisted_preference(&mut ctx.config.tui, "keymap", res);
         }
         Effect::CreateKeymap {
             name,
@@ -210,16 +213,16 @@ fn dispatch_update_effect(ctx: &mut RuntimeContext, effect: Effect) {
             });
         }
         Effect::SaveUpdateCheck(freq) => {
-            persist_ui_preference(&ctx.store, &mut ctx.config, "update_check", |ui| {
-                ui.update_check = freq;
-            });
+            ctx.config.ui.update_check = freq;
+            let res = ctx.store.update_ui_preferences(|ui| ui.update_check = freq);
+            apply_persisted_preference(&mut ctx.config.ui, "update_check", res);
         }
         Effect::CheckForUpdate => {
             #[cfg(test)]
             if ctx.fake_io {
                 return;
             }
-            let path = kerm_tui::UiConfigStore::kerm_paths(&ctx.store).update_state_path();
+            let path = UiConfigStore::kerm_paths(&ctx.store).update_state_path();
             kerm_core::update::spawn_manual_update_check(
                 ("kerm-meet", env!("CARGO_PKG_VERSION")),
                 path,
@@ -232,7 +235,7 @@ fn dispatch_update_effect(ctx: &mut RuntimeContext, effect: Effect) {
             if ctx.fake_io {
                 return;
             }
-            let path = kerm_tui::UiConfigStore::kerm_paths(&ctx.store).update_state_path();
+            let path = UiConfigStore::kerm_paths(&ctx.store).update_state_path();
             kerm_core::update::spawn_install_update(
                 ("kerm-meet", env!("CARGO_PKG_VERSION")),
                 path,

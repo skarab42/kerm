@@ -1,18 +1,14 @@
 //! Reusable message-stream state and selection/reaction/hit-test helpers shared by channel & thread streams.
 
-use std::{
-    cell::{Cell, RefCell},
-    collections::HashSet,
-};
+use std::cell::{Cell, RefCell};
 
-use kerm_chat_api::models::post::{Post, PostMetadata, Reaction};
+use kerm_chat_api::models::post::{Post, Reaction};
+use kerm_chat_core::messages::{PostBuffer, next_selected_post_id};
 use uuid::Uuid;
 
 use super::{
     MessageRenderCache, PaginationState,
-    post_nav::{
-        compute_center_scroll_for_selection, compute_scroll_for_selection, next_selected_post_id,
-    },
+    post_nav::{compute_center_scroll_for_selection, compute_scroll_for_selection},
 };
 
 /// Distance from the top of the rendered stream (in lines) at which older posts are pre-fetched.
@@ -21,7 +17,7 @@ pub(crate) const PREFETCH_THRESHOLD_LINES: u16 = 15;
 /// Self-contained scrollable, selectable message stream with its own render cache.
 #[derive(Debug)]
 pub(crate) struct MessageStreamState {
-    pub(crate) posts: Vec<Post>,
+    pub(crate) buffer: PostBuffer,
     pub(crate) selected_post_id: Option<Uuid>,
     pub(crate) scroll_from_bottom: Cell<u16>,
     pub(crate) pending_scroll_to_selected: Cell<bool>,
@@ -34,7 +30,7 @@ pub(crate) struct MessageStreamState {
 impl Default for MessageStreamState {
     fn default() -> Self {
         Self {
-            posts: Vec::new(),
+            buffer: PostBuffer::new(),
             selected_post_id: None,
             scroll_from_bottom: Cell::new(0),
             pending_scroll_to_selected: Cell::new(false),
@@ -51,7 +47,7 @@ impl MessageStreamState {
     #[must_use]
     pub(crate) fn with_posts(posts: Vec<Post>) -> Self {
         Self {
-            posts,
+            buffer: PostBuffer::with_posts(posts),
             ..Self::default()
         }
     }
@@ -92,6 +88,7 @@ impl MessageStreamState {
     /// Jumps to the top (oldest loaded posts) and selects the oldest non-system post if present.
     pub(crate) fn scroll_to_top(&mut self) {
         let oldest = self
+            .buffer
             .posts
             .iter()
             .find(|post| !post.is_system())
@@ -145,25 +142,10 @@ impl MessageStreamState {
             && self.scroll_from_bottom.get() <= PREFETCH_THRESHOLD_LINES
     }
 
-    /// Merges newer paginated posts chronologically, deduplicating by ID and trimming oldest
-    /// posts from the top when exceeding `max_buffer`. Returns the number of inserted posts.
-    pub(crate) fn merge_newer_posts(&mut self, incoming: Vec<Post>, max_buffer: usize) -> usize {
-        let existing: HashSet<Uuid> = self.posts.iter().map(|p| p.id).collect();
-        let before = self.posts.len();
-        self.posts
-            .extend(incoming.into_iter().filter(|p| !existing.contains(&p.id)));
-        let count = self.posts.len() - before;
-        if count > 0 {
-            self.posts.sort_by_key(|p| p.create_at);
-            self.posts
-                .drain(..self.posts.len().saturating_sub(max_buffer));
-        }
-        count
-    }
-
     /// Moves selection by `delta` (`-1` older, `+1` newer) across non-system posts.
     pub(crate) fn move_selection(&mut self, delta: isize) {
-        self.selected_post_id = next_selected_post_id(&self.posts, self.selected_post_id, delta);
+        self.selected_post_id =
+            next_selected_post_id(&self.buffer.posts, self.selected_post_id, delta);
     }
 
     /// Adjusts `scroll_from_bottom` just enough to keep the selected post visible in `viewport_height`.
@@ -182,6 +164,7 @@ impl MessageStreamState {
     /// posts keeps the viewport anchored at the user's current reading position.
     pub(crate) fn capture_bottom_anchor(&self) {
         let Some(anchor_id) = self
+            .buffer
             .posts
             .iter()
             .rev()
@@ -255,7 +238,8 @@ impl MessageStreamState {
     #[must_use]
     pub(crate) fn selected_post(&self) -> Option<&Post> {
         let target_id = self.selected_post_id?;
-        self.posts
+        self.buffer
+            .posts
             .iter()
             .find(|p| p.id == target_id && !p.is_system())
     }
@@ -269,33 +253,21 @@ impl MessageStreamState {
     /// Returns the latest non-system, non-integration post in this stream authored by `me_id`.
     #[must_use]
     pub(crate) fn latest_own_post(&self, me_id: Uuid) -> Option<&Post> {
-        self.posts
-            .iter()
-            .rev()
-            .find(|p| !p.is_system() && !p.is_from_integration() && p.user_id == me_id)
+        self.buffer.latest_own_post(me_id)
     }
 
-    /// Returns all unique emoji shortcodes `me_id` reacted with on `post_id` if found here.
+    /// Returns all unique emoji shortcodes `me_id` reacted with on `post_id` if present.
     #[must_use]
     pub(crate) fn my_reaction_names(&self, post_id: Uuid, me_id: Uuid) -> Option<Vec<String>> {
-        let post = self.posts.iter().find(|p| p.id == post_id)?;
-        let mut names = Vec::new();
-        for react in post.metadata.iter().flat_map(|m| &m.reactions) {
-            if react.user_id == me_id && !names.contains(&react.emoji_name) {
-                names.push(react.emoji_name.clone());
-            }
-        }
-        Some(names)
+        self.buffer.my_reaction_names(post_id, me_id)
     }
 
     /// Removes `post_id` if present and bumps `posts_revision`.
     pub(crate) fn remove_post(&mut self, post_id: Uuid) -> bool {
-        let before = self.posts.len();
-        self.posts.retain(|p| p.id != post_id);
         if self.selected_post_id == Some(post_id) {
             self.selected_post_id = None;
         }
-        let removed = self.posts.len() != before;
+        let removed = self.buffer.remove(post_id);
         if removed {
             self.bump_revision();
         }
@@ -304,20 +276,11 @@ impl MessageStreamState {
 
     /// Appends `reaction` to its matching post (deduplicated) and bumps `posts_revision`.
     pub(crate) fn apply_reaction_added(&mut self, reaction: &Reaction) -> bool {
-        let Some(post) = self.posts.iter_mut().find(|p| p.id == reaction.post_id) else {
-            return false;
-        };
-        let meta = post.metadata.get_or_insert_with(PostMetadata::default);
-        if meta
-            .reactions
-            .iter()
-            .any(|r| r.user_id == reaction.user_id && r.emoji_name == reaction.emoji_name)
-        {
-            return false;
+        let added = self.buffer.apply_reaction_added(reaction);
+        if added {
+            self.bump_revision();
         }
-        meta.reactions.push(reaction.clone());
-        self.bump_revision();
-        true
+        added
     }
 
     /// Removes a reaction matching `(post_id, user_id, emoji_name)` and bumps `posts_revision`.
@@ -327,18 +290,9 @@ impl MessageStreamState {
         user_id: Uuid,
         emoji_name: &str,
     ) -> bool {
-        let Some(meta) = self
-            .posts
-            .iter_mut()
-            .find(|p| p.id == post_id)
-            .and_then(|p| p.metadata.as_mut())
-        else {
-            return false;
-        };
-        let before = meta.reactions.len();
-        meta.reactions
-            .retain(|r| !(r.user_id == user_id && r.emoji_name == emoji_name));
-        let removed = meta.reactions.len() != before;
+        let removed = self
+            .buffer
+            .apply_reaction_removed(post_id, user_id, emoji_name);
         if removed {
             self.bump_revision();
         }
@@ -393,7 +347,6 @@ mod tests {
             MessageStreamState::with_posts(vec![human.clone(), webhook.clone(), bot_post]);
         assert_eq!(stream.latest_own_post(me_id).map(|p| p.id), Some(human.id));
 
-        // Explicit selection in Messages pane still allows managing a selected webhook post.
         stream.selected_post_id = Some(webhook.id);
         assert_eq!(
             stream.selected_own_post(me_id).map(|p| p.id),

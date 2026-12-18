@@ -1,6 +1,6 @@
 //! Typed, locale-agnostic loader failure classification for TEA runtime routing.
 
-use kerm_app::sanitize_terminal_text;
+use kerm_app::sanitize_display_text;
 use kerm_chat_api::ApiError;
 use thiserror::Error;
 use tracing::error;
@@ -145,6 +145,14 @@ pub fn log_and_format_error(stage: &'static str, error: &ApiError) -> LoadError 
     LoadError::from_api_error(error, classify_api_error(error))
 }
 
+/// Awaits a `kerm-chat-api` future and maps any [`ApiError`] into a logged [`LoadError`].
+pub(super) async fn call_api<T>(
+    stage: &'static str,
+    fut: impl Future<Output = Result<T, ApiError>>,
+) -> Result<T, LoadError> {
+    fut.await.map_err(|err| log_and_format_error(stage, &err))
+}
+
 /// Classifies sign-in / account-bootstrap errors where HTTP 403 indicates missing `kchat` scope.
 pub(super) fn log_and_format_sign_in_error(stage: &'static str, error: &ApiError) -> LoadError {
     error!(stage, error = ?error, "kChat API request failed");
@@ -194,7 +202,7 @@ fn classify_unauthorized_error(code: Option<&str>, reason: Option<&str>) -> Load
 
 fn clean_detail(reason: Option<&str>) -> Option<String> {
     reason
-        .map(sanitize_terminal_text)
+        .map(sanitize_display_text)
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())
 }

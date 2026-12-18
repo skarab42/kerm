@@ -71,11 +71,11 @@ fn seeded_threads_ui_state() -> Result<AppState, Box<dyn std::error::Error>> {
     state.me = Some(me);
     state.channels = vec![ch];
     state.users.insert(user_id, alice);
-    state.unread_threads_count = 3;
-    state.unread_threads_mentions = 1;
+    state.threads_view.inbox.unread_threads_count = 3;
+    state.threads_view.inbox.unread_threads_mentions = 1;
     state.main_view = MainView::Threads;
     state.focus = FocusPane::ThreadsList;
-    state.threads_view.threads = vec![summary];
+    state.threads_view.inbox.threads = vec![summary];
     state.rebuild_sidebar();
     state.select_threads_view_row();
     Ok(state)
@@ -103,10 +103,10 @@ fn wide_threads_view_renders_sidebar_badge_split_rows_and_empty_detail_prompt()
 fn narrow_threads_view_and_empty_states_render_cleanly_in_en_and_fr()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut state = seeded_threads_ui_state()?;
-    state.threads_view.threads.clear();
-    state.threads_view.filter = ThreadsFilter::Unread;
-    state.unread_threads_count = 0;
-    state.unread_threads_mentions = 0;
+    state.threads_view.inbox.threads.clear();
+    state.threads_view.inbox.filter = ThreadsFilter::Unread;
+    state.threads_view.inbox.unread_threads_count = 0;
+    state.threads_view.inbox.unread_threads_mentions = 0;
 
     for (locale, expected) in [
         ("en", "All caught up — no unread threads."),
@@ -123,8 +123,8 @@ fn narrow_threads_view_and_empty_states_render_cleanly_in_en_and_fr()
 fn threads_view_loading_state_shows_single_spinner_without_header_duplicate()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut state = seeded_threads_ui_state()?;
-    state.threads_view.threads.clear();
-    state.threads_view.load_phase = crate::state::ThreadsLoadPhase::Loading;
+    state.threads_view.inbox.threads.clear();
+    state.threads_view.inbox.load_phase = crate::state::ThreadsLoadPhase::Loading;
     let _guard = crate::i18n::TestLocaleGuard::set("en");
     let out = render_to_string(&state, 120, 28)?;
     let spinner = crate::ui::spinner_glyph(state.spinner_frame);

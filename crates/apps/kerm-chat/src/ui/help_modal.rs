@@ -5,7 +5,7 @@ use ratatui::{Frame, layout::Rect};
 use rust_i18n::t;
 
 use crate::{
-    command::COMMAND_SPECS,
+    command::command_specs,
     keymap::{ChatGlobalAction, ChatKeymap, ChatMessagesAction, ChatSidebarAction},
     state::AppState,
     ui::help_bar::pair_key,
@@ -164,7 +164,7 @@ fn join_slash(parts: &[Option<String>]) -> Option<String> {
 }
 
 fn help_command_rows() -> Vec<(String, String)> {
-    COMMAND_SPECS
+    command_specs()
         .iter()
         .filter(|spec| {
             !matches!(

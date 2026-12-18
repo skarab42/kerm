@@ -1,27 +1,23 @@
-//! Semantic UI theme definitions (`charm`, `tokyo`, `laurent`, `light`), custom `.toml`
-//! theme loading, and `NO_COLOR` support.
+//! Ratatui semantic UI theme adapter over [`kerm_app::theme`] with `NO_COLOR` support.
 //!
 //! Widgets must consume [`Theme`] tokens rather than hardcoding terminal colors.
 
 mod custom;
-mod file;
-mod parser;
 #[cfg(test)]
 mod tests;
 
-pub use kerm_app::presets::ThemePreset;
+pub use kerm_app::theme::{
+    NamedColor, PaletteEntry, PaletteRegistry, Rgb, ThemeColor, ThemeCommandArg,
+    ThemeEditTargetError, ThemeFileOutcome, ThemePalette, ThemePreset, create_and_open_theme_file,
+    create_theme_file, nick_color_index, normalize_custom_theme_name, open_existing_theme_file,
+    parse_theme_command_arg, resolve_existing_theme_file,
+};
 use ratatui::style::{Color, Modifier, Style};
 
-pub use self::{
-    custom::{ThemeEntry, ThemeRegistry},
-    file::{
-        ThemeCommandArg, ThemeEditTargetError, ThemeFileOutcome, create_and_open_theme_file,
-        create_theme_file, normalize_custom_theme_name, open_existing_theme_file,
-        parse_theme_command_arg, resolve_existing_theme_file, resolve_theme_edit_target,
-    },
-};
+pub use self::custom::{ThemeEntry, ThemeRegistry};
+use crate::BannerKind;
 
-/// Semantic color tokens used across all `kerm` TUI widgets.
+/// Semantic Ratatui color tokens adapted from [`ThemePalette`] for all `kerm` TUI widgets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Theme {
     /// True when running in `NO_COLOR` monochrome mode.
@@ -64,6 +60,40 @@ pub struct Theme {
     pub nick_palette: [Color; 6],
 }
 
+/// Converts a UI-agnostic [`ThemeColor`] into a Ratatui [`Color`].
+#[must_use]
+pub const fn to_ratatui_color(color: ThemeColor) -> Color {
+    match color {
+        ThemeColor::Reset => Color::Reset,
+        ThemeColor::Rgb(Rgb { r, g, b }) => Color::Rgb(r, g, b),
+        ThemeColor::Indexed(n) => Color::Indexed(n),
+        ThemeColor::Named(named) => match named {
+            NamedColor::Black => Color::Black,
+            NamedColor::Red => Color::Red,
+            NamedColor::Green => Color::Green,
+            NamedColor::Yellow => Color::Yellow,
+            NamedColor::Blue => Color::Blue,
+            NamedColor::Magenta => Color::Magenta,
+            NamedColor::Cyan => Color::Cyan,
+            NamedColor::Gray => Color::Gray,
+            NamedColor::DarkGray => Color::DarkGray,
+            NamedColor::LightRed => Color::LightRed,
+            NamedColor::LightGreen => Color::LightGreen,
+            NamedColor::LightYellow => Color::LightYellow,
+            NamedColor::LightBlue => Color::LightBlue,
+            NamedColor::LightMagenta => Color::LightMagenta,
+            NamedColor::LightCyan => Color::LightCyan,
+            NamedColor::White => Color::White,
+        },
+    }
+}
+
+impl From<ThemePalette> for Theme {
+    fn from(palette: ThemePalette) -> Self {
+        Self::from_palette(palette)
+    }
+}
+
 impl Theme {
     /// Returns `true` when the `NO_COLOR` environment variable is set and non-empty
     /// (per <https://no-color.org/>).
@@ -85,11 +115,39 @@ impl Theme {
     /// Builds a [`Theme`] from a built-in [`ThemePreset`].
     #[must_use]
     pub const fn from_preset(preset: ThemePreset) -> Self {
-        match preset {
-            ThemePreset::Charm => Self::charm(),
-            ThemePreset::Tokyo => Self::tokyo(),
-            ThemePreset::Laurent => Self::laurent(),
-            ThemePreset::Light => Self::light(),
+        Self::from_palette(ThemePalette::from_preset(preset))
+    }
+
+    /// Adapts a UI-agnostic [`ThemePalette`] into a Ratatui [`Theme`].
+    #[must_use]
+    pub const fn from_palette(p: ThemePalette) -> Self {
+        Self {
+            monochrome: false,
+            accent: to_ratatui_color(p.accent),
+            accent_secondary: to_ratatui_color(p.accent_secondary),
+            badge_fg: to_ratatui_color(p.badge_fg),
+            border_active: to_ratatui_color(p.border_active),
+            border_inactive: to_ratatui_color(p.border_inactive),
+            divider: to_ratatui_color(p.divider),
+            text: to_ratatui_color(p.text),
+            text_muted: to_ratatui_color(p.text_muted),
+            selection_bg: to_ratatui_color(p.selection_bg),
+            selection_fg: to_ratatui_color(p.selection_fg),
+            badge_unread: to_ratatui_color(p.badge_unread),
+            badge_mention: to_ratatui_color(p.badge_mention),
+            status_online: to_ratatui_color(p.status_online),
+            status_away: to_ratatui_color(p.status_away),
+            status_dnd: to_ratatui_color(p.status_dnd),
+            status_offline: to_ratatui_color(p.status_offline),
+            error: to_ratatui_color(p.error),
+            nick_palette: [
+                to_ratatui_color(p.nick_palette[0]),
+                to_ratatui_color(p.nick_palette[1]),
+                to_ratatui_color(p.nick_palette[2]),
+                to_ratatui_color(p.nick_palette[3]),
+                to_ratatui_color(p.nick_palette[4]),
+                to_ratatui_color(p.nick_palette[5]),
+            ],
         }
     }
 
@@ -119,141 +177,10 @@ impl Theme {
         }
     }
 
-    const fn charm() -> Self {
-        Self {
-            monochrome: false,
-            accent: Color::Rgb(177, 156, 255),
-            accent_secondary: Color::Rgb(102, 217, 239),
-            badge_fg: Color::Rgb(24, 24, 37),
-            border_active: Color::Rgb(177, 156, 255),
-            border_inactive: Color::Rgb(78, 82, 102),
-            divider: Color::Rgb(62, 65, 84),
-            text: Color::Reset,
-            text_muted: Color::Rgb(138, 143, 168),
-            selection_bg: Color::Rgb(49, 47, 68),
-            selection_fg: Color::Rgb(245, 245, 255),
-            badge_unread: Color::Rgb(116, 224, 179),
-            badge_mention: Color::Rgb(255, 121, 168),
-            status_online: Color::Rgb(116, 224, 179),
-            status_away: Color::Rgb(249, 214, 122),
-            status_dnd: Color::Rgb(255, 121, 168),
-            status_offline: Color::Rgb(108, 112, 134),
-            error: Color::Rgb(255, 112, 132),
-            nick_palette: [
-                Color::Rgb(255, 178, 122),
-                Color::Rgb(102, 217, 239),
-                Color::Rgb(116, 224, 179),
-                Color::Rgb(249, 214, 122),
-                Color::Rgb(255, 158, 181),
-                Color::Rgb(137, 180, 250),
-            ],
-        }
-    }
-
-    const fn tokyo() -> Self {
-        Self {
-            monochrome: false,
-            accent: Color::Rgb(122, 162, 247),
-            accent_secondary: Color::Rgb(125, 207, 255),
-            badge_fg: Color::Rgb(26, 27, 38),
-            border_active: Color::Rgb(122, 162, 247),
-            border_inactive: Color::Rgb(65, 72, 104),
-            divider: Color::Rgb(52, 59, 88),
-            text: Color::Reset,
-            text_muted: Color::Rgb(130, 140, 176),
-            selection_bg: Color::Rgb(40, 52, 87),
-            selection_fg: Color::Rgb(192, 202, 245),
-            badge_unread: Color::Rgb(158, 206, 106),
-            badge_mention: Color::Rgb(247, 118, 142),
-            status_online: Color::Rgb(158, 206, 106),
-            status_away: Color::Rgb(224, 175, 104),
-            status_dnd: Color::Rgb(247, 118, 142),
-            status_offline: Color::Rgb(86, 95, 137),
-            error: Color::Rgb(247, 118, 142),
-            nick_palette: [
-                Color::Rgb(115, 218, 202),
-                Color::Rgb(187, 154, 247),
-                Color::Rgb(125, 207, 255),
-                Color::Rgb(158, 206, 106),
-                Color::Rgb(255, 158, 100),
-                Color::Rgb(247, 118, 142),
-            ],
-        }
-    }
-
-    const fn laurent() -> Self {
-        Self {
-            monochrome: false,
-            accent: Color::Rgb(235, 224, 198),
-            accent_secondary: Color::Rgb(204, 186, 152),
-            badge_fg: Color::Rgb(42, 37, 33),
-            border_active: Color::Rgb(235, 224, 198),
-            border_inactive: Color::Rgb(124, 115, 102),
-            divider: Color::Rgb(96, 89, 79),
-            text: Color::Reset,
-            text_muted: Color::Rgb(154, 143, 126),
-            selection_bg: Color::Rgb(74, 67, 58),
-            selection_fg: Color::Rgb(248, 242, 226),
-            badge_unread: Color::Rgb(186, 198, 134),
-            badge_mention: Color::Rgb(196, 72, 82),
-            status_online: Color::Rgb(164, 184, 112),
-            status_away: Color::Rgb(218, 186, 116),
-            status_dnd: Color::Rgb(196, 72, 82),
-            status_offline: Color::Rgb(124, 115, 102),
-            error: Color::Rgb(214, 86, 94),
-            nick_palette: [
-                Color::Rgb(142, 174, 166),
-                Color::Rgb(204, 186, 152),
-                Color::Rgb(176, 162, 136),
-                Color::Rgb(196, 72, 82),
-                Color::Rgb(164, 184, 112),
-                Color::Rgb(218, 186, 116),
-            ],
-        }
-    }
-
-    const fn light() -> Self {
-        Self {
-            monochrome: false,
-            accent: Color::Rgb(108, 72, 204),
-            accent_secondary: Color::Rgb(0, 118, 152),
-            badge_fg: Color::Rgb(255, 255, 255),
-            border_active: Color::Rgb(108, 72, 204),
-            border_inactive: Color::Rgb(166, 172, 188),
-            divider: Color::Rgb(200, 204, 216),
-            text: Color::Reset,
-            text_muted: Color::Rgb(100, 106, 124),
-            selection_bg: Color::Rgb(226, 222, 246),
-            selection_fg: Color::Rgb(28, 28, 42),
-            badge_unread: Color::Rgb(18, 134, 86),
-            badge_mention: Color::Rgb(196, 38, 86),
-            status_online: Color::Rgb(18, 134, 86),
-            status_away: Color::Rgb(176, 116, 10),
-            status_dnd: Color::Rgb(196, 38, 86),
-            status_offline: Color::Rgb(138, 144, 160),
-            error: Color::Rgb(196, 36, 56),
-            nick_palette: [
-                Color::Rgb(196, 86, 36),
-                Color::Rgb(0, 118, 152),
-                Color::Rgb(18, 134, 86),
-                Color::Rgb(176, 116, 10),
-                Color::Rgb(184, 48, 108),
-                Color::Rgb(42, 96, 196),
-            ],
-        }
-    }
-
     /// Returns a deterministic nickname color for `author` using FNV-1a hashing.
     #[must_use]
     pub fn nick_color(&self, author: &str) -> Color {
-        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-        for byte in author.bytes() {
-            hash ^= u64::from(byte);
-            hash = hash.wrapping_mul(0x0100_0000_01b3);
-        }
-        let len = self.nick_palette.len();
-        let idx = usize::try_from(hash % (len as u64)).unwrap_or(0);
-        self.nick_palette[idx]
+        self.nick_palette[nick_color_index(author, self.nick_palette.len())]
     }
 
     /// Returns the border style for a card/pane based on focus state.
@@ -305,5 +232,49 @@ impl Theme {
         } else {
             Style::default().bg(self.selection_bg).fg(self.selection_fg)
         }
+    }
+}
+
+/// Resolves the canonical custom theme name for `/theme edit [explicit]` against `registry`.
+///
+/// # Errors
+///
+/// Returns [`ThemeEditTargetError::BuiltInActive`] when `explicit` is `None` and `active_name` is
+/// not a custom theme, or [`ThemeEditTargetError::InvalidName`] when `explicit` is invalid or
+/// reserved.
+pub fn resolve_theme_edit_target<'a>(
+    registry: &ThemeRegistry,
+    active_name: &str,
+    explicit: Option<&'a str>,
+) -> Result<String, ThemeEditTargetError<'a>> {
+    kerm_app::theme::resolve_theme_edit_target(
+        registry.as_palette_registry(),
+        active_name,
+        explicit,
+    )
+}
+
+/// Converts a [`ThemeFileOutcome`] into `(BannerKind, locale_key_suffix, value)` for TUI banners.
+///
+/// `locale_key_suffix` is one of `"created"`, `"opened"`, `"already_exists"`, `"not_found"`,
+/// or `"open_failed"`. Paths are shortened for 80-column banner display.
+#[must_use]
+pub fn theme_file_outcome_banner_parts(
+    outcome: ThemeFileOutcome,
+) -> (BannerKind, &'static str, String) {
+    match outcome {
+        ThemeFileOutcome::Created { path, .. } => (
+            BannerKind::Info,
+            "created",
+            crate::shorten_path_display(&path.display().to_string(), 48),
+        ),
+        ThemeFileOutcome::Opened(path) => (
+            BannerKind::Info,
+            "opened",
+            crate::shorten_path_display(&path.display().to_string(), 48),
+        ),
+        ThemeFileOutcome::AlreadyExists(name) => (BannerKind::Error, "already_exists", name),
+        ThemeFileOutcome::NotFound(name) => (BannerKind::Error, "not_found", name),
+        ThemeFileOutcome::Failed(detail) => (BannerKind::Error, "open_failed", detail),
     }
 }

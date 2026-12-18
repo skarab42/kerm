@@ -14,10 +14,8 @@ use url::Url;
 use uuid::Uuid;
 
 use self::{
-    pump::pump_frames,
-    subscribe::{
-        SubscribeOutcome, auth_warning, resubscribe_watched_channel, subscribe_all, subscribe_one,
-    },
+    pump::{deadline_after, pump_frames},
+    subscribe::{resubscribe_watched_channel, subscribe_all, watch_channel},
 };
 use crate::{
     RealtimeError,
@@ -92,6 +90,11 @@ pub enum RealtimeCommand {
         /// Local user's team-scoped UUID.
         user_id: Uuid,
     },
+    /// Interrupt reconnect backoff immediately or probe an active connection with `pusher:ping`.
+    ///
+    /// Intended for post-OS-sleep or network-resume recovery so half-open TCP connections are
+    /// detected within `pong_timeout` instead of waiting for the full `activity_timeout`.
+    Wake,
 }
 
 pub(super) struct SessionState<'a> {
@@ -124,7 +127,7 @@ pub async fn run_session(
         {
             break;
         }
-        if !wait_reconnect_delay(&mut backoff, tx).await {
+        if !wait_reconnect_delay(&mut backoff, &mut session, cmd_rx).await {
             break;
         }
     }
@@ -145,20 +148,29 @@ async fn send_event(tx: &mpsc::Sender<RealtimeEvent>, event: RealtimeEvent) -> b
     true
 }
 
+const fn delay_secs_ceil(delay: Duration) -> u64 {
+    if delay.subsec_nanos() > 0 {
+        delay.as_secs().saturating_add(1)
+    } else {
+        delay.as_secs()
+    }
+}
+
 async fn wait_reconnect_delay(
     backoff: &mut ReconnectBackoff,
-    tx: &mpsc::Sender<RealtimeEvent>,
+    session: &mut SessionState<'_>,
+    cmd_rx: &mut mpsc::Receiver<RealtimeCommand>,
 ) -> bool {
-    if tx.is_closed() {
+    if session.tx.is_closed() {
         return false;
     }
 
     let (attempt, delay) = backoff.next_delay();
     if !send_event(
-        tx,
+        session.tx,
         RealtimeEvent::Connection(ConnectionState::Reconnecting {
             attempt,
-            delay_secs: delay.as_secs(),
+            delay_secs: delay_secs_ceil(delay),
         }),
     )
     .await
@@ -166,9 +178,25 @@ async fn wait_reconnect_delay(
         return false;
     }
 
-    tokio::select! {
-        () = sleep(delay) => true,
-        () = tx.closed() => false,
+    let deadline = deadline_after(delay);
+    let mut cmd_open = true;
+    loop {
+        tokio::select! {
+            biased;
+            () = session.tx.closed() => return false,
+            () = tokio::time::sleep_until(deadline) => return true,
+            cmd = cmd_rx.recv(), if cmd_open => match cmd {
+                Some(RealtimeCommand::Wake) => {
+                    backoff.reset();
+                    return true;
+                }
+                Some(RealtimeCommand::WatchChannel { subdomain, channel_id }) => {
+                    session.watched_channel = Some((subdomain, channel_id));
+                }
+                Some(RealtimeCommand::SendTyping { .. }) => {}
+                None => cmd_open = false,
+            },
+        }
     }
 }
 

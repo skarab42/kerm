@@ -36,7 +36,7 @@ Hero lockups live at `assets/brand/kerm-hero-{dark,light}.svg`.
 
 ## 3. TUI Usage (`kerm-tui`)
 
-All 10 matrices and serial codes are defined once in `kerm_tui::BrandIcon` (`crates/core/kerm-tui/src/components/brand.rs`):
+All 10 matrices and serial codes are defined once in `kerm_app::BrandIcon` (`crates/core/kerm-app/src/brand.rs`, re-exported by `kerm_tui::BrandIcon`):
 
 - `kerm_tui::split_brand_card(frame, area, BrandIcon::Chat, theme)` — splits a centered onboarding/lobby composition into a left 7×7 brand panel + clean whitespace gap and returns the right-hand form area (automatically collapsing to single-column on narrow terminals `< 68` columns).
 - `kerm_tui::render_brand_card_header(frame, area, brand, title, theme)` — renders the shared 2-row brand header (` brand ` pill + bold title + subtle horizontal divider).
