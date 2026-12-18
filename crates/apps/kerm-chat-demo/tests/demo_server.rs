@@ -1,0 +1,469 @@
+//! End-to-end integration tests for `kerm-chat-demo` using real `kerm-chat-api`,
+//! `kerm-chat-core`, and `kerm-chat-rt` clients over loopback TCP.
+
+use std::{collections::BTreeMap, time::Duration};
+
+use kerm_chat_api::{
+    BearerToken, ChannelPostsQuery, ChatClient, HostResolver, PostPageCursor, SearchPostsPage,
+    Subdomain, ThreadListQuery, ThreadPostsQuery, UpsertDraftRequest,
+    models::{
+        channel::{UpdateChannelNotifyPropsRequest, compute_channel_unread},
+        post::{AddReactionRequest, CreatePostRequest, PatchPostRequest},
+        user::{CustomStatus, PresenceState, UpdateUserStatusRequest},
+    },
+};
+use kerm_chat_core::{
+    loader::{WorkspaceTarget, load_workspace},
+    model::WorkspaceSnapshot,
+    realtime::extract_event_post,
+};
+use kerm_chat_demo::{DemoServer, DemoServerConfig};
+use kerm_chat_rt::{
+    ConnectionState, EventScope, PusherConfig, RealtimeEvent, WorkspaceSubscription, run_session,
+};
+use tokio::sync::mpsc;
+use uuid::Uuid;
+
+type DynErr = Box<dyn std::error::Error + Send + Sync>;
+type TestResult = Result<(), DynErr>;
+
+async fn start_demo_client() -> Result<(DemoServer, ChatClient, Subdomain), DynErr> {
+    let server = DemoServer::start(DemoServerConfig::default()).await?;
+    let ep = server.endpoints();
+    let token = BearerToken::parse(&ep.token)?;
+    let resolver = HostResolver::with_overrides(ep.api_url.clone(), ep.api_url.clone());
+    let client = ChatClient::with_resolver(&token, resolver)?;
+    let sub = Subdomain::parse("acme")?;
+    Ok((server, client, sub))
+}
+
+async fn load_acme(client: &ChatClient) -> Result<WorkspaceSnapshot, DynErr> {
+    Ok(load_workspace(
+        client,
+        WorkspaceTarget::Preferred(Some("acme")),
+        async |_, _| {},
+    )
+    .await?)
+}
+
+fn channel_id_by_name(snap: &WorkspaceSnapshot, name: &str) -> Result<Uuid, DynErr> {
+    snap.channels
+        .iter()
+        .find(|c| c.name == name)
+        .map(|c| c.id)
+        .ok_or_else(|| format!("missing #{name}").into())
+}
+
+#[tokio::test]
+async fn loads_full_curated_workspace_via_kerm_chat_core() -> TestResult {
+    let (server, client, sub) = start_demo_client().await?;
+    let snap = load_acme(&client).await?;
+
+    assert_eq!(snap.servers.len(), 1);
+    assert_eq!(snap.servers[0].display_name, "Acme Engineering");
+    assert_eq!(snap.me.username, "alex");
+    assert!(snap.me.custom_status()?.is_some());
+    assert_eq!(snap.categories.len(), 4);
+    assert_eq!(snap.drafts.len(), 1);
+    assert_eq!(snap.flagged_post_ids.len(), 1);
+    assert_eq!(snap.custom_emojis.len(), 2);
+
+    verify_sidebar_unreads_and_mutes(&snap)?;
+    verify_curated_posts(&client, &sub, &snap).await?;
+    server.shutdown().await;
+    Ok(())
+}
+
+fn verify_sidebar_unreads_and_mutes(snap: &WorkspaceSnapshot) -> TestResult {
+    let dev_id = channel_id_by_name(snap, "dev")?;
+    let dev = snap.channels.iter().find(|c| c.id == dev_id).ok_or("dev")?;
+    let dev_m = snap
+        .members
+        .iter()
+        .find(|m| m.channel_id == dev_id)
+        .ok_or("dev m")?;
+    assert!(compute_channel_unread(dev, dev_m).has_unread);
+
+    let ops_id = channel_id_by_name(snap, "ops")?;
+    let ops = snap.channels.iter().find(|c| c.id == ops_id).ok_or("ops")?;
+    let ops_m = snap
+        .members
+        .iter()
+        .find(|m| m.channel_id == ops_id)
+        .ok_or("ops m")?;
+    assert_eq!(compute_channel_unread(ops, ops_m).mention_root_count, 1);
+
+    let design_id = channel_id_by_name(snap, "design")?;
+    let design_m = snap
+        .members
+        .iter()
+        .find(|m| m.channel_id == design_id)
+        .ok_or("design m")?;
+    assert!(design_m.is_muted());
+    Ok(())
+}
+
+async fn verify_curated_posts(
+    client: &ChatClient,
+    sub: &Subdomain,
+    snap: &WorkspaceSnapshot,
+) -> TestResult {
+    let q = ChannelPostsQuery::default();
+    let general = client
+        .list_channel_posts(sub, channel_id_by_name(snap, "general")?, &q)
+        .await?;
+    assert!(
+        general
+            .posts
+            .values()
+            .any(|p| !p.permalink_embeds().is_empty())
+    );
+    assert!(
+        general
+            .posts
+            .values()
+            .any(|p| p.metadata.as_ref().is_some_and(|m| !m.reactions.is_empty()))
+    );
+
+    let ops = client
+        .list_channel_posts(sub, channel_id_by_name(snap, "ops")?, &q)
+        .await?;
+    assert!(
+        ops.posts
+            .values()
+            .any(|p| p.is_from_webhook() && !p.message_attachments().is_empty())
+    );
+
+    let dev = client
+        .list_channel_posts(sub, channel_id_by_name(snap, "dev")?, &q)
+        .await?;
+    let root = dev
+        .posts
+        .values()
+        .find(|p| p.reply_count == 3)
+        .ok_or("missing 3-reply thread root")?;
+    let thread = client
+        .get_post_thread(sub, root.id, &ThreadPostsQuery::default())
+        .await?;
+    assert_eq!(thread.order.len(), 4);
+    Ok(())
+}
+
+#[tokio::test]
+async fn realtime_pusher_session_receives_live_posted_event() -> TestResult {
+    let (server, client, sub) = start_demo_client().await?;
+    let snap = load_acme(&client).await?;
+    let team_id = snap.servers[0].effective_team_id();
+    let general_id = channel_id_by_name(&snap, "general")?;
+
+    let mut cfg = PusherConfig::new(vec![WorkspaceSubscription {
+        subdomain: sub.clone(),
+        team_id,
+        team_user_id: snap.me.id,
+        ik_user_id: snap.me.user_id,
+    }]);
+    cfg.ws_url_override = Some(server.endpoints().ws_url.clone());
+
+    let (ev_tx, mut ev_rx) = mpsc::channel(64);
+    let (_cmd_tx, mut cmd_rx) = mpsc::channel(16);
+    let api_bg = client.clone();
+    let rt_task = tokio::spawn(async move {
+        run_session(&api_bg, &cfg, &ev_tx, &mut cmd_rx).await;
+    });
+
+    wait_for_connected_and_subscribed(&mut ev_rx, team_id).await?;
+    let created = client
+        .create_post(
+            &sub,
+            &CreatePostRequest {
+                channel_id: general_id,
+                message: "Live Pusher round-trip message!".to_owned(),
+                root_id: None,
+                file_ids: Vec::new(),
+            },
+        )
+        .await?;
+
+    let live_post = wait_for_posted_event(&mut ev_rx).await?;
+    assert_eq!(live_post.id, created.id);
+    assert_eq!(live_post.message, "Live Pusher round-trip message!");
+
+    drop(ev_rx);
+    rt_task.await?;
+    server.shutdown().await;
+    Ok(())
+}
+
+async fn wait_for_connected_and_subscribed(
+    ev_rx: &mut mpsc::Receiver<RealtimeEvent>,
+    team_id: Uuid,
+) -> TestResult {
+    let expected_channel = format!("private-team.{team_id}");
+    let mut connected = false;
+    let mut subscribed = false;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !(connected && subscribed) {
+            let Some(ev) = ev_rx.recv().await else {
+                break;
+            };
+            match ev {
+                RealtimeEvent::Connection(ConnectionState::Connected) => connected = true,
+                RealtimeEvent::Subscribed { channel } if channel == expected_channel => {
+                    subscribed = true;
+                }
+                _ => {}
+            }
+        }
+    })
+    .await?;
+    assert!(
+        connected && subscribed,
+        "Pusher session did not connect and subscribe"
+    );
+    Ok(())
+}
+
+async fn wait_for_posted_event(
+    ev_rx: &mut mpsc::Receiver<RealtimeEvent>,
+) -> Result<kerm_chat_api::models::post::Post, DynErr> {
+    let found = tokio::time::timeout(Duration::from_secs(5), async {
+        while let Some(ev) = ev_rx.recv().await {
+            if let RealtimeEvent::Domain {
+                scope: EventScope::Posts,
+                event_name,
+                data: Some(payload),
+                ..
+            } = ev
+                && event_name == "posted"
+                && let Some(post) = extract_event_post(&payload)
+            {
+                return Some(post);
+            }
+        }
+        None
+    })
+    .await?;
+    found.ok_or_else(|| "did not receive live posted event".into())
+}
+
+#[tokio::test]
+async fn interactive_post_reaction_thread_and_search_mutations_round_trip() -> TestResult {
+    let (server, client, sub) = start_demo_client().await?;
+    let snap = load_acme(&client).await?;
+    let team_id = snap.servers[0].effective_team_id();
+    let general_id = channel_id_by_name(&snap, "general")?;
+
+    let created = client
+        .create_post(
+            &sub,
+            &CreatePostRequest {
+                channel_id: general_id,
+                message: "Initial demo post".to_owned(),
+                root_id: None,
+                file_ids: Vec::new(),
+            },
+        )
+        .await?;
+    let edited = client
+        .patch_post(
+            &sub,
+            created.id,
+            &PatchPostRequest {
+                message: "Edited unique_needle_42 post".to_owned(),
+            },
+        )
+        .await?;
+    assert_eq!(edited.message, "Edited unique_needle_42 post");
+
+    verify_reactions(&client, &sub, snap.me.id, created.id).await?;
+    verify_thread_and_search(&client, &sub, team_id, general_id, created.id).await?;
+    verify_delete_post(&client, &sub, general_id, created.id).await?;
+    server.shutdown().await;
+    Ok(())
+}
+
+async fn verify_reactions(
+    client: &ChatClient,
+    sub: &Subdomain,
+    user_id: Uuid,
+    post_id: Uuid,
+) -> TestResult {
+    let reaction = client
+        .add_reaction(
+            sub,
+            &AddReactionRequest {
+                user_id,
+                post_id,
+                emoji_name: "tada".to_owned(),
+            },
+        )
+        .await?;
+    assert_eq!(reaction.emoji_name, "tada");
+    client.remove_reaction(sub, post_id, "tada").await?;
+    Ok(())
+}
+
+async fn verify_thread_and_search(
+    client: &ChatClient,
+    sub: &Subdomain,
+    team_id: Uuid,
+    channel_id: Uuid,
+    post_id: Uuid,
+) -> TestResult {
+    let reply = client
+        .create_post(
+            sub,
+            &CreatePostRequest {
+                channel_id,
+                message: "Thread reply".to_owned(),
+                root_id: Some(post_id),
+                file_ids: Vec::new(),
+            },
+        )
+        .await?;
+    assert_eq!(reply.root_id, Some(post_id));
+
+    let threads = client
+        .list_threads(sub, team_id, &ThreadListQuery::all())
+        .await?;
+    assert!(threads.threads.iter().any(|t| t.id == post_id));
+    client.mark_all_threads_read(sub, team_id).await?;
+
+    let found = client
+        .search_posts(
+            sub,
+            team_id,
+            "unique_needle_42",
+            SearchPostsPage {
+                page: 0,
+                per_page: 20,
+            },
+        )
+        .await?;
+    assert!(found.order.contains(&post_id));
+    Ok(())
+}
+
+async fn verify_delete_post(
+    client: &ChatClient,
+    sub: &Subdomain,
+    channel_id: Uuid,
+    post_id: Uuid,
+) -> TestResult {
+    client.delete_post(sub, post_id).await?;
+    let q = ChannelPostsQuery {
+        cursor: PostPageCursor::Latest,
+        per_page: Some(50),
+    };
+    assert!(
+        !client
+            .list_channel_posts(sub, channel_id, &q)
+            .await?
+            .order
+            .contains(&post_id)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn draft_status_channel_view_mute_and_dm_mutations_round_trip() -> TestResult {
+    let (server, client, sub) = start_demo_client().await?;
+    let snap = load_acme(&client).await?;
+    let team_id = snap.servers[0].effective_team_id();
+    let dev_id = channel_id_by_name(&snap, "dev")?;
+
+    verify_drafts(&client, &sub, team_id, dev_id, snap.me.id).await?;
+    verify_status(&client, &sub, snap.me.id).await?;
+    verify_view_mute_and_dm(&client, &sub, team_id, dev_id, snap.me.id).await?;
+    server.shutdown().await;
+    Ok(())
+}
+
+async fn verify_drafts(
+    client: &ChatClient,
+    sub: &Subdomain,
+    team_id: Uuid,
+    channel_id: Uuid,
+    user_id: Uuid,
+) -> TestResult {
+    let upserted = client
+        .upsert_draft(
+            sub,
+            &UpsertDraftRequest {
+                user_id,
+                channel_id,
+                root_id: String::new(),
+                message: "Drafting RFC notes".to_owned(),
+                file_ids: Vec::new(),
+                props: BTreeMap::new(),
+            },
+        )
+        .await?;
+    assert_eq!(upserted.message, "Drafting RFC notes");
+    client.delete_draft(sub, channel_id, None).await?;
+    assert_eq!(client.list_drafts(sub, team_id).await?.len(), 1);
+    Ok(())
+}
+
+async fn verify_status(client: &ChatClient, sub: &Subdomain, user_id: Uuid) -> TestResult {
+    let updated = client
+        .update_my_status(
+            sub,
+            &UpdateUserStatusRequest {
+                user_id,
+                status: PresenceState::Away,
+            },
+        )
+        .await?;
+    assert_eq!(updated.status, PresenceState::Away);
+
+    client
+        .set_custom_status(
+            sub,
+            &CustomStatus {
+                emoji: "coffee".to_owned(),
+                text: "Espresso break".to_owned(),
+            },
+        )
+        .await?;
+    assert_eq!(
+        client.get_me(sub).await?.custom_status()?.map(|s| s.text),
+        Some("Espresso break".to_owned())
+    );
+    client.clear_custom_status(sub).await?;
+    assert!(client.get_me(sub).await?.custom_status()?.is_none());
+    Ok(())
+}
+
+async fn verify_view_mute_and_dm(
+    client: &ChatClient,
+    sub: &Subdomain,
+    team_id: Uuid,
+    channel_id: Uuid,
+    user_id: Uuid,
+) -> TestResult {
+    client.view_channel(sub, channel_id, None).await?;
+    client
+        .update_channel_notify_props(
+            sub,
+            &UpdateChannelNotifyPropsRequest::for_mute(channel_id, user_id, true),
+        )
+        .await?;
+    let members = client.list_channel_members(sub, team_id).await?;
+    let dev_m = members
+        .iter()
+        .find(|m| m.channel_id == channel_id)
+        .ok_or("missing #dev member")?;
+    assert!(dev_m.is_muted());
+
+    let dana = client.search_users(sub, team_id, "dana").await?;
+    assert_eq!(dana.len(), 1);
+    let dm = client
+        .create_direct_channel(sub, user_id, dana[0].id)
+        .await?;
+    let dm_again = client
+        .create_direct_channel(sub, user_id, dana[0].id)
+        .await?;
+    assert_eq!(dm.id, dm_again.id);
+    Ok(())
+}

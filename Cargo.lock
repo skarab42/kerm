@@ -2587,6 +2587,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "kerm-chat-demo"
+version = "0.1.8"
+dependencies = [
+ "clap",
+ "color-eyre",
+ "futures-util",
+ "kerm-chat-api",
+ "kerm-chat-core",
+ "kerm-chat-rt",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-tungstenite",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "uuid",
+]
+
+[[package]]
 name = "kerm-chat-rt"
 version = "0.1.11"
 dependencies = [

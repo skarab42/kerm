@@ -30,8 +30,9 @@ kerm/
     │   └── kerm-meet-media/        # Pure-Rust WebRTC (str0m), TURN (turns TCP:443), Colibri SCTP, Opus 48 kHz, VP8, cpal audio & nokhwa webcam
     ├── ui/                         # Shared presentation toolkits (locale-agnostic, 0 services/*)
     │   └── kerm-tui/               # Terminal & CLI primitives (`clap`, Ratatui widgets, Crossterm/keymaps, OSC/graphics, VT100 FrameFixes); re-exports kerm-app
-    └── apps/                       # Dedicated app binaries (lib.rs + thin main.rs + locales/{en,fr}.toml)
+    └── apps/                       # Dedicated app binaries (lib.rs + thin main.rs + locales/{en,fr}.toml) + local demo servers
         ├── kerm-chat/              # Team-chat TUI (TEA loop, widgets, keymap, i18n)
+        ├── kerm-chat-demo/         # Standalone deterministic offline demo server (kChat v4 REST + Pusher v7 WebSocket, non-dist)
         └── kerm-meet/              # Live conferencing TUI (Lobby, Participants, VU meters, /audio, /camera, /notify, Video Stage + Local Preview, Room Chat)
 ```
 
