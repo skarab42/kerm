@@ -1,10 +1,12 @@
-use ratatui::style::{Color, Modifier};
+use std::collections::HashSet;
+
+use ratatui::style::{Color, Modifier, Style};
 
 use super::{
-    MarkdownLineKind, MarkdownOptions, render_markdown, render_markdown_with_links,
-    render_markdown_with_options,
+    MarkdownLineKind, MarkdownOptions, highlight::has_builtin_syntax, render_markdown,
+    render_markdown_with_links, render_markdown_with_options,
 };
-use crate::{Theme, ThemePreset};
+use crate::{Theme, ThemePalette, ThemePreset};
 
 #[test]
 fn renders_all_markdown_constructs_with_theme_tokens_and_zero_hardcoded_bg() {
@@ -447,4 +449,376 @@ fn compact_links_preserves_table_border_alignment_and_link_metadata() {
             .flat_map(|r| r.spans.iter())
             .any(|ls| { ls.link_url.as_deref() == Some("https://ratatui.rs/") })
     );
+}
+
+fn collect_code_body_rgb_fgs(rows: &[super::MarkdownLine]) -> HashSet<(u8, u8, u8)> {
+    let code_rows: Vec<_> = rows
+        .iter()
+        .filter(|r| r.kind == MarkdownLineKind::CodeBlock)
+        .collect();
+    assert!(
+        code_rows.len() >= 2,
+        "expected language header + body lines, got: {code_rows:?}"
+    );
+    let mut colors = HashSet::new();
+    for row in &code_rows[1..] {
+        for ls in &row.spans {
+            assert!(
+                ls.span.style.bg.is_none(),
+                "highlighted code span must never emit bg: {:?}",
+                ls.span
+            );
+            assert!(
+                ls.link_url.is_none(),
+                "highlighted code span must never carry link_url: {ls:?}"
+            );
+            if let Some(Color::Rgb(r, g, b)) = ls.span.style.fg {
+                colors.insert((r, g, b));
+            }
+        }
+    }
+    colors
+}
+
+#[test]
+fn recognized_languages_and_aliases_emit_rgb_fg_without_bg_on_dark_and_light_themes() {
+    let samples = [
+        (
+            "rust",
+            "pub fn greet(name: &str) -> usize { name.len() + 1 }",
+        ),
+        ("json", r#"{"enabled": true, "count": 42, "name": "kerm"}"#),
+        (
+            "python",
+            "def greet(name: str) -> int:\n    return len(name) + 1",
+        ),
+        ("bash", "export KERM_ENV=\"prod\"\necho \"hello $KERM_ENV\""),
+        ("yaml", "service: kerm\nretries: 3\nenabled: true"),
+        ("js", "const total = items.filter(x => x > 0).length;"),
+        ("ts", "export const answer: number = 42;"),
+        ("toml", "[ui]\ntheme = \"charm\"\nmouse = true"),
+    ];
+    for theme in [
+        Theme::from_preset(ThemePreset::Charm),
+        Theme::from_preset(ThemePreset::Light),
+    ] {
+        let expected_header_style = Style::new()
+            .fg(theme.text_muted)
+            .add_modifier(Modifier::DIM);
+        for (lang, body) in samples {
+            let md = format!("```{lang}\n{body}\n```");
+            let rows = render_markdown_with_links(&md, &theme, MarkdownOptions::default());
+            assert!(
+                rows.iter().all(|r| r.kind == MarkdownLineKind::CodeBlock),
+                "every line of {lang} code block must be CodeBlock: {rows:?}"
+            );
+            assert!(
+                rows.iter()
+                    .flat_map(|r| r.spans.iter())
+                    .all(|ls| !ls.span.content.contains("```")),
+                "raw ``` fences must be hidden for {lang}: {rows:?}"
+            );
+            let fgs = collect_code_body_rgb_fgs(&rows);
+            assert!(
+                fgs.len() >= 2,
+                "expected multiple distinct RGB fg colors for {lang} (is_light={}), got {fgs:?}",
+                theme.is_light
+            );
+            // Opening fence is replaced by a subtle muted language header `─ {lang}`.
+            let header = &rows[0].spans[0].span;
+            assert_eq!(header.content.as_ref(), format!("─ {lang}"));
+            assert_eq!(header.style, expected_header_style);
+            assert!(header.style.bg.is_none());
+        }
+    }
+}
+
+#[test]
+fn syntect_builtin_syntax_coverage_matches_alias_table() {
+    // Built-in syntaxes present in syntect 5's default pack.
+    for builtin in [
+        "rs", "rust", "json", "py", "python", "sh", "bash", "zsh", "fish", "yaml", "js", "md",
+        "sql", "go",
+    ] {
+        assert!(
+            has_builtin_syntax(builtin),
+            "expected {builtin} in syntect default syntax set"
+        );
+    }
+    // Common tokens absent from syntect 5's default pack that rely on fallback_syntax_alias.
+    for missing in [
+        "ts",
+        "tsx",
+        "typescript",
+        "jsx",
+        "toml",
+        "ini",
+        "jsonc",
+        "shell",
+    ] {
+        assert!(
+            !has_builtin_syntax(missing),
+            "expected {missing} to be absent from syntect default syntax set"
+        );
+    }
+}
+
+#[test]
+fn custom_light_palette_uses_light_syntax_theme_distinct_from_dark() {
+    let dark = Theme::from_preset(ThemePreset::Charm);
+    assert!(!dark.is_light);
+    assert!(Theme::from_preset(ThemePreset::Light).is_light);
+    assert!(!Theme::monochrome().is_light);
+
+    let mut custom_palette = ThemePalette::from_preset(ThemePreset::Charm);
+    custom_palette.is_light = true;
+    let custom_light = Theme::from_palette(custom_palette);
+    assert!(custom_light.is_light);
+
+    let md = "```rust\npub fn add(a: i32, b: i32) -> i32 { a + b }\n```";
+    let dark_fgs = collect_code_body_rgb_fgs(&render_markdown_with_links(
+        md,
+        &dark,
+        MarkdownOptions::default(),
+    ));
+    let light_fgs = collect_code_body_rgb_fgs(&render_markdown_with_links(
+        md,
+        &custom_light,
+        MarkdownOptions::default(),
+    ));
+    assert_ne!(
+        dark_fgs, light_fgs,
+        "custom is_light=true theme must use InspiredGitHub rather than base16-ocean.dark"
+    );
+}
+
+#[test]
+fn monochrome_mode_short_circuits_syntax_highlighting_on_fenced_code_blocks() {
+    let mono = Theme::monochrome();
+    let md = "```rust\npub fn main() { println!(\"https://example.com\"); }\n```";
+    let rows = render_markdown_with_links(md, &mono, MarkdownOptions::default());
+    assert_eq!(rows.len(), 2, "expected header + body, got: {rows:?}");
+    assert!(rows.iter().all(|r| r.kind == MarkdownLineKind::CodeBlock));
+    assert_eq!(rows[0].spans[0].span.content.as_ref(), "─ rust");
+    assert_eq!(
+        rows[0].spans[0].span.style,
+        Style::new().add_modifier(Modifier::DIM)
+    );
+    for row in &rows {
+        for ls in &row.spans {
+            assert!(
+                ls.span.style.fg.is_none() || ls.span.style.fg == Some(Color::Reset),
+                "unexpected mono fg in fenced code block: {:?}",
+                ls.span
+            );
+            assert!(
+                ls.span.style.bg.is_none() || ls.span.style.bg == Some(Color::Reset),
+                "unexpected mono bg in fenced code block: {:?}",
+                ls.span
+            );
+            assert!(ls.link_url.is_none());
+        }
+    }
+}
+
+#[test]
+fn unrecognized_untagged_and_indented_code_blocks_fall_back_to_code_style() {
+    let theme = Theme::from_preset(ThemePreset::Charm);
+    let expected_code = Style::new().fg(theme.accent_secondary);
+    let expected_header = Style::new()
+        .fg(theme.text_muted)
+        .add_modifier(Modifier::DIM);
+
+    // Unrecognized language shows muted `─ unknownlang` header and plain code body, no ``` lines.
+    let unknown_rows = render_markdown_with_links(
+        "```unknownlang\nlet x = 1;\n```",
+        &theme,
+        MarkdownOptions::default(),
+    );
+    assert_eq!(unknown_rows.len(), 2, "got: {unknown_rows:?}");
+    assert!(
+        unknown_rows
+            .iter()
+            .all(|r| r.kind == MarkdownLineKind::CodeBlock)
+    );
+    assert_eq!(
+        unknown_rows[0].spans[0].span.content.as_ref(),
+        "─ unknownlang"
+    );
+    assert_eq!(unknown_rows[0].spans[0].span.style, expected_header);
+    assert_eq!(unknown_rows[1].spans[0].span.content.as_ref(), "let x = 1;");
+    assert_eq!(unknown_rows[1].spans[0].span.style, expected_code);
+
+    // Untagged fenced and indented code blocks omit both fence lines completely.
+    for md in ["```\nlet x = 1;\n```", "    let x = 1;\n"] {
+        let rows = render_markdown_with_links(md, &theme, MarkdownOptions::default());
+        assert_eq!(
+            rows.len(),
+            1,
+            "expected single code line for {md:?}: {rows:?}"
+        );
+        assert_eq!(rows[0].kind, MarkdownLineKind::CodeBlock);
+        assert_eq!(rows[0].spans[0].span.content.as_ref(), "let x = 1;");
+        assert_eq!(rows[0].spans[0].span.style, expected_code);
+    }
+}
+
+#[test]
+fn empty_fenced_code_blocks_do_not_panic_or_leave_stray_fences() {
+    let theme = Theme::from_preset(ThemePreset::Charm);
+    let untagged = render_markdown_with_links("```\n```", &theme, MarkdownOptions::default());
+    assert!(
+        untagged
+            .iter()
+            .flat_map(|r| r.spans.iter())
+            .all(|ls| !ls.span.content.contains("```")),
+        "untagged empty code block must not leave stray fences: {untagged:?}"
+    );
+    let tagged = render_markdown_with_links("```rust\n```", &theme, MarkdownOptions::default());
+    assert_eq!(tagged.len(), 1, "expected only header line: {tagged:?}");
+    assert_eq!(tagged[0].spans[0].span.content.as_ref(), "─ rust");
+    assert!(
+        tagged
+            .iter()
+            .flat_map(|r| r.spans.iter())
+            .all(|ls| !ls.span.content.contains("```"))
+    );
+}
+
+#[test]
+fn fence_info_string_with_metadata_still_highlights_language() {
+    let theme = Theme::from_preset(ThemePreset::Charm);
+    for (info, expected_label) in [
+        ("rust,no_run", "─ rust"),
+        ("rust title=\"main.rs\"", "─ rust"),
+        ("  RUST,ignore  ", "─ RUST"),
+    ] {
+        let md = format!("```{info}\npub fn answer() -> u32 {{ 42 }}\n```");
+        let rows = render_markdown_with_links(&md, &theme, MarkdownOptions::default());
+        assert_eq!(rows[0].spans[0].span.content.as_ref(), expected_label);
+        let fgs = collect_code_body_rgb_fgs(&rows);
+        assert!(
+            fgs.len() >= 2,
+            "expected Rust highlighting for info string {info:?}, got {fgs:?}"
+        );
+    }
+}
+
+#[test]
+fn urls_inside_highlighted_code_blocks_are_never_autolinked() {
+    let theme = Theme::from_preset(ThemePreset::Charm);
+    let md =
+        "```rust\n// See https://ratatui.rs/ for docs\nlet url = \"https://example.com/api\";\n```";
+    let rows = render_markdown_with_links(
+        md,
+        &theme,
+        MarkdownOptions {
+            compact_links: true,
+            table_width: None,
+        },
+    );
+    assert!(rows.iter().all(|r| r.kind == MarkdownLineKind::CodeBlock));
+    for row in &rows {
+        for ls in &row.spans {
+            assert!(
+                ls.link_url.is_none(),
+                "URL inside highlighted code block must not be autolinked: {ls:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn fenced_code_block_inside_blockquote_preserves_blockquote_prefix_style_and_highlights_body() {
+    let theme = Theme::from_preset(ThemePreset::Charm);
+    let expected_quote = Style::new()
+        .fg(theme.text_muted)
+        .add_modifier(Modifier::ITALIC);
+    let md = "> ```rs\n> pub fn answer() -> u32 { 42 }\n> ```";
+    let rows = render_markdown_with_links(md, &theme, MarkdownOptions::default());
+    assert_eq!(
+        rows.len(),
+        2,
+        "expected header + body without closing fence: {rows:?}"
+    );
+    assert!(rows.iter().all(|r| r.kind == MarkdownLineKind::CodeBlock));
+
+    // Both header and body must keep `>` in styles.blockquote() (never cyan styles.code()).
+    for row in &rows {
+        let quote_span = &row.spans[0].span;
+        assert_eq!(quote_span.content.as_ref(), ">");
+        assert_eq!(
+            quote_span.style, expected_quote,
+            "blockquote `>` prefix in code block must use blockquote style, got: {quote_span:?}"
+        );
+    }
+    assert_eq!(rows[0].spans[2].span.content.as_ref(), "─ rs");
+
+    let fgs = collect_code_body_rgb_fgs(&rows);
+    assert!(
+        fgs.len() >= 2,
+        "expected highlighted tokens inside blockquoted code block, got {fgs:?}"
+    );
+
+    // Untagged blockquoted code block also keeps `>` in blockquote style.
+    let plain_rows =
+        render_markdown_with_links("> ```\n> plain\n> ```", &theme, MarkdownOptions::default());
+    assert_eq!(plain_rows.len(), 1);
+    assert_eq!(plain_rows[0].spans[0].span.content.as_ref(), ">");
+    assert_eq!(plain_rows[0].spans[0].span.style, expected_quote);
+}
+
+#[test]
+fn wide_highlighted_code_block_preserves_code_block_kind_on_all_lines() {
+    let theme = Theme::from_preset(ThemePreset::Charm);
+    let wide_line = format!(
+        "pub fn long_signature() -> &'static str {{ \"{}\" }}",
+        "x".repeat(120)
+    );
+    let md = format!("```rust\n{wide_line}\n```");
+    let rows = render_markdown_with_links(
+        &md,
+        &theme,
+        MarkdownOptions {
+            compact_links: true,
+            table_width: Some(60),
+        },
+    );
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|r| r.kind == MarkdownLineKind::CodeBlock));
+    assert!(crate::linked_spans_width(&rows[1].spans) > 120);
+}
+
+#[test]
+fn headings_render_without_hash_markers_while_preserving_styles() {
+    let theme = Theme::from_preset(ThemePreset::Charm);
+    let md = "# Title One\n\n## Title Two\n\n### Title Three\n\n#### Title Four";
+    let rendered = render_markdown(md, &theme);
+    let non_empty: Vec<_> = rendered
+        .lines
+        .iter()
+        .filter(|l| !l.spans.is_empty())
+        .collect();
+    assert_eq!(
+        non_empty.len(),
+        4,
+        "expected 4 heading lines: {non_empty:?}"
+    );
+
+    let expected = [
+        (
+            "Title One",
+            theme.accent,
+            Modifier::BOLD | Modifier::UNDERLINED,
+        ),
+        ("Title Two", theme.accent, Modifier::BOLD),
+        ("Title Three", theme.accent_secondary, Modifier::BOLD),
+        ("Title Four", theme.accent_secondary, Modifier::ITALIC),
+    ];
+    for (line, (text, color, modifier)) in non_empty.iter().zip(expected) {
+        let joined: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
+        assert_eq!(joined, text, "heading must omit `#` marker: {line:?}");
+        assert_eq!(line.spans[0].style.fg, Some(color));
+        assert!(line.spans[0].style.add_modifier.contains(modifier));
+    }
 }

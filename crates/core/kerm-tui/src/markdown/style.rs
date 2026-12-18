@@ -30,6 +30,11 @@ impl KermMarkdownStyle {
             Style::new().fg(color)
         }
     }
+
+    /// Subtle muted style used for fenced code block language headers (`─ lang`).
+    pub(super) const fn code_header(&self) -> Style {
+        self.fg(self.theme.text_muted).add_modifier(Modifier::DIM)
+    }
 }
 
 impl StyleSheet for KermMarkdownStyle {
@@ -64,6 +69,10 @@ impl StyleSheet for KermMarkdownStyle {
 
     fn heading_meta(&self) -> Style {
         self.fg(self.theme.text_muted).add_modifier(Modifier::DIM)
+    }
+
+    fn heading_marker(&self, _level: u8) -> &'static str {
+        ""
     }
 
     fn metadata_block(&self) -> Style {

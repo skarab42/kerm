@@ -22,6 +22,8 @@ use crate::BannerKind;
 pub struct Theme {
     /// True when running in `NO_COLOR` monochrome mode.
     pub monochrome: bool,
+    /// True when the palette is tuned for a light terminal background.
+    pub is_light: bool,
     /// Primary UI accent color (focused indicators, brand pill).
     pub accent: Color,
     /// Secondary UI accent color (links, highlights, metadata).
@@ -123,6 +125,7 @@ impl Theme {
     pub const fn from_palette(p: ThemePalette) -> Self {
         Self {
             monochrome: false,
+            is_light: p.is_light,
             accent: to_ratatui_color(p.accent),
             accent_secondary: to_ratatui_color(p.accent_secondary),
             badge_fg: to_ratatui_color(p.badge_fg),
@@ -156,6 +159,7 @@ impl Theme {
     pub const fn monochrome() -> Self {
         Self {
             monochrome: true,
+            is_light: false,
             accent: Color::Reset,
             accent_secondary: Color::Reset,
             badge_fg: Color::Reset,
