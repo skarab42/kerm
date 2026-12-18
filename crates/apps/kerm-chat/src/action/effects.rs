@@ -14,7 +14,7 @@ use super::{
     drafts::DraftClearPolicy,
     meet::MeetEffect,
     params::{
-        CategoryMuteParams, ChannelMuteParams, CreateDirectChannelParams, DeleteDraftParams,
+        CategoryMuteParams, ChannelNotifyPropsParams, CreateDirectChannelParams, DeleteDraftParams,
         DownloadAttachmentParams, FlaggedPostsParams, MarkThreadReadParams, MarkThreadUnreadParams,
         NewerPostsParams, OlderPostsParams, PostLoadParams, ReactionParams, SearchPostsParams,
         SearchUsersParams, SetPostFlaggedParams, SetThreadFollowingParams, ThreadLoadParams,
@@ -200,7 +200,7 @@ pub(crate) enum PostEffect {
         channel_id: Uuid,
         post_id: Uuid,
     },
-    UpdateChannelMute(ChannelMuteParams),
+    UpdateChannelNotifyProps(ChannelNotifyPropsParams),
     UpdateCategoryMute(CategoryMuteParams),
     UpsertDraft(UpsertDraftParams),
     DeleteDraft(DeleteDraftParams),

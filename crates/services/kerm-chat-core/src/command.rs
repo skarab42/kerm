@@ -103,7 +103,7 @@ pub const COMMAND_SPECS: &[CommandDef] = &[
     CommandDef {
         name: "notify",
         aliases: &[],
-        usage: "/notify [off|mentions|all|test]",
+        usage: "/notify [off|mentions|all|test|channel [target]]",
         takes_arg: true,
         description_key: "",
     },
@@ -185,7 +185,7 @@ pub enum SlashCommand {
     Attach(Option<String>),
     /// `/ws [name]` — open the workspace picker or switch to `name`.
     Workspace(Option<String>),
-    /// `/notify [off|mentions|all|test]` — configure or test notifications.
+    /// `/notify [off|mentions|all|test|channel [target]]` — configure or test notifications.
     Notify(Option<String>),
     /// `/update [daily|weekly|startup|off]` — check for updates or set automatic check cadence.
     Update(Option<String>),

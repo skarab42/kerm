@@ -10,6 +10,7 @@ use kerm_tui::{
 pub(super) use super::switcher::{confirm_switcher_selection, move_switcher_selection};
 use super::{
     Effect, PostEffect,
+    channel_notify::handle_channel_notify_key,
     dm::handle_dm_picker_key,
     keymap_cmd::apply_keymap_name_cmd,
     media::handle_media_preview_key,
@@ -115,6 +116,7 @@ pub(super) fn handle_overlay_key(
         ),
         Overlay::Search(_) => handle_search_modal_key(state, key, common_outcome),
         Overlay::NotifySettings(_) => handle_notify_settings_key(state, key),
+        Overlay::ChannelNotify(_) => handle_channel_notify_key(state, key),
         Overlay::DmPicker(_) => handle_dm_picker_key(state, key),
         Overlay::Update(_) => super::update::handle_update_modal_key(state, key, common_outcome),
         Overlay::WhatsNew(_) => {

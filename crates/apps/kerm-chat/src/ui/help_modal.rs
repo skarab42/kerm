@@ -93,7 +93,11 @@ fn help_keybinding_rows(km: &ChatKeymap) -> Vec<(String, String)> {
                 km.global.primary_key(ChatGlobalAction::PrevChannel),
                 km.global.primary_key(ChatGlobalAction::NextChannel),
             ),
-            km.sidebar.primary_key(ChatSidebarAction::Mute),
+            join_slash(&[
+                km.sidebar.primary_key(ChatSidebarAction::Mute),
+                km.sidebar
+                    .primary_key(ChatSidebarAction::ChannelNotifications),
+            ]),
             km.common.global.primary_key(CommonGlobalAction::Dismiss),
         ],
         "help_modal.key_focus",

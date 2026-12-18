@@ -1,6 +1,7 @@
 //! TEA application state container and core helpers for `kerm-chat`.
 
 mod appearance;
+mod channel_notify;
 mod composer;
 mod dm_picker;
 mod drafts;
@@ -46,6 +47,7 @@ use uuid::Uuid;
 
 use self::composer::new_configured_composer;
 pub(crate) use self::{
+    channel_notify::ChannelNotifyState,
     dm_picker::{DmCandidate, DmPickerState, SwitcherItem},
     drafts::{DraftEntry, DraftKey, DraftStore},
     onboarding::{

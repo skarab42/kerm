@@ -81,6 +81,7 @@ fn open_dm_picker(state: &mut AppState, query: &str, loading: bool, request_id: 
 #[test]
 fn dm_picker_renders_loading_and_empty_states_at_80x24_and_120x36()
 -> Result<(), std::convert::Infallible> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
     let mut state = sample_state();
     state.users.clear();
 

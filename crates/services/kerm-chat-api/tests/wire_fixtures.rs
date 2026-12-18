@@ -95,12 +95,62 @@ fn computes_channel_unreads_and_handles_php_empty_notify_props() -> Result<(), s
     let member: ChannelMember = serde_json::from_str(member_json)?;
     assert_eq!(channel.kind, ChannelType::Public);
     assert!(!member.is_muted());
+    assert_eq!(
+        member.parsed_notify_props(),
+        kerm_chat_api::ChannelNotifyProps::default()
+    );
 
     let summary = compute_channel_unread(&channel, &member);
     assert_eq!(summary.unread_count, 5);
     assert_eq!(summary.unread_root_count, 2);
     assert_eq!(summary.mention_root_count, 1);
     assert!(summary.has_unread);
+    Ok(())
+}
+
+#[test]
+fn parses_and_applies_channel_notify_props_preserving_unknown_keys() -> Result<(), serde_json::Error>
+{
+    use kerm_chat_api::{
+        ChannelAutoFollowThreads, ChannelIgnoreMentions, ChannelMarkUnread, ChannelNotifyLevel,
+        ChannelNotifyProps, ChannelThreadNotify,
+    };
+
+    let mut member: ChannelMember = serde_json::from_str(
+        r#"{"channel_id":"550e8400-e29b-41d4-a716-446655440020","user_id":"550e8400-e29b-41d4-a716-446655440010","notify_props":{"mark_unread":"mention","desktop":"none","desktop_threads":"none","push":"all","push_threads":"none","ignore_channel_mentions":"on","channel_auto_follow_threads":"on","email":"default"}}"#,
+    )?;
+    assert!(member.is_muted());
+    assert_eq!(
+        member.parsed_notify_props(),
+        ChannelNotifyProps {
+            mark_unread: ChannelMarkUnread::Mention,
+            desktop: ChannelNotifyLevel::None,
+            desktop_threads: ChannelThreadNotify::None,
+            push: ChannelNotifyLevel::All,
+            push_threads: ChannelThreadNotify::None,
+            ignore_channel_mentions: ChannelIgnoreMentions::On,
+            channel_auto_follow_threads: ChannelAutoFollowThreads::On,
+        }
+    );
+
+    let updated = ChannelNotifyProps {
+        mark_unread: ChannelMarkUnread::All,
+        desktop: ChannelNotifyLevel::Mention,
+        desktop_threads: ChannelThreadNotify::All,
+        push: ChannelNotifyLevel::Default,
+        push_threads: ChannelThreadNotify::All,
+        ignore_channel_mentions: ChannelIgnoreMentions::Off,
+        channel_auto_follow_threads: ChannelAutoFollowThreads::Off,
+    };
+    updated.apply_to_map(&mut member.notify_props);
+    assert_eq!(member.parsed_notify_props(), updated);
+    assert_eq!(
+        member
+            .notify_props
+            .get("email")
+            .and_then(serde_json::Value::as_str),
+        Some("default")
+    );
     Ok(())
 }
 

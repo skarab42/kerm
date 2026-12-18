@@ -59,18 +59,21 @@ pub(super) fn build_sidebar_defaults(preset: KeymapPreset) -> Keymap<ChatSidebar
         KeymapPreset::Default => &[
             (ChatSidebarAction::ToggleSection, &["Space"]),
             (ChatSidebarAction::Mute, &["m"]),
+            (ChatSidebarAction::ChannelNotifications, &["n"]),
             (ChatSidebarAction::DeleteDraft, &["d"]),
             (ChatSidebarAction::SearchLocal, &[]),
         ],
         KeymapPreset::Vim => &[
             (ChatSidebarAction::ToggleSection, &["Space", "z a"]),
             (ChatSidebarAction::Mute, &["m"]),
+            (ChatSidebarAction::ChannelNotifications, &["n"]),
             (ChatSidebarAction::DeleteDraft, &["d"]),
             (ChatSidebarAction::SearchLocal, &["/"]),
         ],
         KeymapPreset::Vscode => &[
             (ChatSidebarAction::ToggleSection, &["Space"]),
             (ChatSidebarAction::Mute, &["m"]),
+            (ChatSidebarAction::ChannelNotifications, &["n"]),
             (ChatSidebarAction::DeleteDraft, &["Delete"]),
             (ChatSidebarAction::SearchLocal, &[]),
         ],

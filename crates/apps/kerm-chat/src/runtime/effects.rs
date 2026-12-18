@@ -27,7 +27,7 @@ use super::{
     mutation_tasks::{
         spawn_add_reaction, spawn_clear_custom_status, spawn_delete_post, spawn_edit_post,
         spawn_remove_reaction, spawn_set_custom_status, spawn_update_category_mute,
-        spawn_update_channel_mute, spawn_update_status,
+        spawn_update_channel_notify_props, spawn_update_status,
     },
     search_tasks::{spawn_search_effect, spawn_set_post_flagged},
     session_effects::{
@@ -300,7 +300,9 @@ fn dispatch_post_effect(ctx: &mut RuntimeContext, effect: PostEffect) {
             channel_id,
             post_id,
         } => spawn_mark_viewed(ctx, generation, subdomain, channel_id, post_id),
-        PostEffect::UpdateChannelMute(params) => spawn_update_channel_mute(ctx, params),
+        PostEffect::UpdateChannelNotifyProps(params) => {
+            spawn_update_channel_notify_props(ctx, params);
+        }
         PostEffect::UpdateCategoryMute(params) => spawn_update_category_mute(ctx, params),
         PostEffect::UpsertDraft(params) => ctx.spawn_draft_task(DraftWrite::Save(params)),
         PostEffect::DeleteDraft(params) => ctx.spawn_draft_task(DraftWrite::Delete(params)),

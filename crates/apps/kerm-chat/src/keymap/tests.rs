@@ -665,6 +665,18 @@ fn sample_media_preview_state() -> crate::state::MediaPreviewState {
     }
 }
 
+fn sample_channel_notify_state() -> crate::state::ChannelNotifyState {
+    crate::state::ChannelNotifyState {
+        channel_id: Uuid::from_u128(4),
+        channel_label: "general".to_owned(),
+        props: kerm_chat_api::ChannelNotifyProps::default(),
+        selected: 0,
+        saving: false,
+        error: None,
+        muted_by_category: None,
+    }
+}
+
 #[test]
 fn custom_common_global_dismiss_closes_all_overlays_and_reverts_theme_preview() {
     let mut state = AppState::new(ThemePreset::default());
@@ -682,6 +694,7 @@ fn custom_common_global_dismiss_closes_all_overlays_and_reverts_theme_preview() 
         }),
         Overlay::MediaPreview(Box::new(sample_media_preview_state())),
         Overlay::NotifySettings(crate::state::NotifySettingsState::open(0)),
+        Overlay::ChannelNotify(Box::new(sample_channel_notify_state())),
         Overlay::DmPicker(Box::new(crate::state::DmPickerState {
             query: String::new(),
             selected: 0,
@@ -800,6 +813,11 @@ fn direct_focus_and_contextual_composer_defaults_work_across_all_presets_without
                 Some(format!("Alt+{digit}").as_str())
             );
         }
+        assert_eq!(
+            km.sidebar.dispatch(key(KeyCode::Char('n'))),
+            DispatchOutcome::Matched(ChatSidebarAction::ChannelNotifications),
+            "preset {preset:?} sidebar n"
+        );
 
         // Verify existing global bindings remain intact (zero conflict eviction).
         assert_eq!(

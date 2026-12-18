@@ -29,6 +29,8 @@ impl AppState {
             Overlay::MediaPreview(p) if matches!(p.content, MediaPreviewContent::Loading)
         );
         let update_busy = matches!(&self.overlay, Overlay::Update(u) if u.is_busy());
+        let channel_notify_saving =
+            matches!(&self.overlay, Overlay::ChannelNotify(modal) if modal.saving);
         !self.typing.is_empty()
             || self.is_loading()
             || self.is_thread_loading()
@@ -37,6 +39,7 @@ impl AppState {
             || self.is_dm_picker_loading()
             || preview_loading
             || update_busy
+            || channel_notify_saving
     }
 
     /// Returns `(request_id, frame_idx, delay)` for the active animated media preview frame, if any.

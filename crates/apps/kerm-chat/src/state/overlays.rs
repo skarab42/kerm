@@ -268,6 +268,7 @@ pub(crate) enum Overlay {
     PostItemsPicker(Box<super::PostItemsPickerState>),
     Search(Box<SearchModalState>),
     NotifySettings(NotifySettingsState),
+    ChannelNotify(Box<super::ChannelNotifyState>),
     DmPicker(Box<super::DmPickerState>),
     Update(UpdateModalState),
     WhatsNew(WhatsNewModalState),

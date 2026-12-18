@@ -8,6 +8,7 @@ use ratatui::layout::{Position, Rect};
 use crate::{
     action::{
         Effect,
+        channel_notify::{click_channel_notify_row, move_channel_notify},
         dm::{confirm_dm_picker, move_dm_picker_selection},
         media::{scroll_media_preview, scroll_media_preview_x},
         messages_input::HORIZONTAL_SCROLL_STEP,
@@ -82,6 +83,7 @@ fn scroll_overlay(state: &mut AppState, dir: isize) {
         Overlay::ReactionPicker(_) => move_reaction_picker(state, dir),
         Overlay::Search(_) => move_search_selection(state, dir),
         Overlay::NotifySettings(_) => move_notify_settings(state, dir),
+        Overlay::ChannelNotify(_) => move_channel_notify(state, dir),
         Overlay::DmPicker(_) => move_dm_picker_selection(state, dir),
         Overlay::MediaPreview(_) => scroll_media_preview(state, if dir < 0 { -3 } else { 3 }),
         Overlay::Help => {
@@ -116,6 +118,7 @@ fn overlay_list_len(state: &AppState) -> Option<usize> {
             (!modal.loading).then(|| state.search_modal_visible_posts(modal).len())
         }
         Overlay::NotifySettings(_) => Some(crate::state::NotifySettingsState::ITEM_COUNT),
+        Overlay::ChannelNotify(_) => Some(crate::state::ChannelNotifyState::ROW_COUNT),
         Overlay::DmPicker(picker) => Some(state.dm_picker_candidates(picker).len()),
         Overlay::Help
         | Overlay::DeleteConfirm(_)
@@ -179,6 +182,10 @@ fn activate_overlay_list_row(state: &mut AppState, idx: usize) -> Vec<Effect> {
         Overlay::ReactionPicker(rp) => {
             rp.selected = idx;
             confirm_reaction_picker(state)
+        }
+        Overlay::ChannelNotify(_) => {
+            click_channel_notify_row(state, idx);
+            Vec::new()
         }
         Overlay::DmPicker(picker) => {
             picker.selected = idx;

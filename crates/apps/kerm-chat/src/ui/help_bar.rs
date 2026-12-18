@@ -143,6 +143,14 @@ fn sidebar_help_entries(state: &AppState) -> Vec<(String, String)> {
             km.sidebar.primary_key(ChatSidebarAction::Mute),
             if muted { "help.unmute" } else { "help.mute" },
         );
+        if state.selected_channel_id().is_some() {
+            push_key(
+                &mut items,
+                km.sidebar
+                    .primary_key(ChatSidebarAction::ChannelNotifications),
+                "help.notify",
+            );
+        }
     }
     items
 }

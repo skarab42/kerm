@@ -107,7 +107,7 @@ Authorization: Bearer <KERM_API_TOKEN>
 | Update own status | `PUT /api/v4/users/me/status` | `{ user_id, status: "online"\|"away"\|"dnd"\|"offline" }` → returns `UserStatus` | M4 |
 | Set custom status | `PUT /api/v4/users/me/status/custom` | `{ emoji, text, duration?, expires_at? }` → `{ status: "OK" }` | M4 |
 | Clear custom status | `DELETE /api/v4/users/me/status/custom` | Returns `{ status: "OK" }` | M4 |
-| Update channel notify props | `PUT /api/v4/channels/:channelId/members/:userId/notify_props` | `{ channel_id, user_id, mark_unread: "mention"\|"all" }` (toggle per-channel mute) | M4 |
+| Update channel notify props | `PUT /api/v4/channels/:channelId/members/:userId/notify_props` | `{ channel_id, user_id, mark_unread?: "all"\|"mention", desktop?: "default"\|"all"\|"mention"\|"none", desktop_threads?: "all"\|"none", push?: "default"\|"all"\|"mention"\|"none", push_threads?: "all"\|"none", ignore_channel_mentions?: "default"\|"on"\|"off", channel_auto_follow_threads?: "off"\|"on" }` (omitted fields are preserved; `email` is ignored by kChat) | M4 |
 | Update sidebar category | `PUT /api/v4/users/me/teams/:teamId/channels/categories/:categoryId` | `{ id, user_id, team_id, type, display_name, collapsed, muted, channel_ids }` → returns updated `ChannelCategory` (Laravel requires both `collapsed` and `muted`) | M4 |
 | Upsert draft | `POST /api/v4/drafts` | `{ user_id, channel_id, root_id, message, file_ids, props }` (`user_id` required by kChat; `root_id` is `""` for channel drafts) → `201 Created` `Draft` | M4 |
 | Delete draft | `DELETE /api/v4/users/me/channels/:channelId/drafts[?root_id=:rootPostId]` | Returns `{ status: "OK" }` | M4 |
