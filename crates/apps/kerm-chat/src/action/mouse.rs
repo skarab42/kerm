@@ -92,7 +92,7 @@ fn handle_threads_view_click(
         set_focus(state, FocusPane::ThreadsList);
         let idx = regions.threads_list_offset
             + usize::from(pos.y.saturating_sub(regions.threads_list.y)) / 2;
-        if idx < state.threads_view.threads.len() {
+        if idx < state.threads_view.inbox.threads.len() {
             state.threads_view.selected_index = idx;
             return Some(open_selected_thread_in_view(state));
         }

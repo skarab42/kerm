@@ -174,7 +174,7 @@ pub(super) fn handle_thread_composer_escape(state: &mut AppState) -> Vec<Effect>
     let cleared_attachments = state
         .thread
         .as_deref_mut()
-        .is_some_and(|t| !std::mem::take(&mut t.pending_attachments).is_empty());
+        .is_some_and(|t| !std::mem::take(&mut t.session.pending_attachments).is_empty());
     if cleared_attachments {
         state.set_info(rust_i18n::t!("attach.cleared").into_owned());
         return Vec::new();
@@ -225,16 +225,16 @@ fn submit_thread_composer(state: &mut AppState) -> Vec<Effect> {
     if state
         .thread
         .as_deref()
-        .is_some_and(|t| t.in_flight_reply.is_some())
+        .is_some_and(|t| t.session.in_flight_reply.is_some())
     {
         return Vec::new();
     }
     let attachments = state.thread.as_deref_mut().map_or_default(|t| {
-        t.in_flight_reply = Some(InFlightThreadReply {
+        t.session.in_flight_reply = Some(InFlightThreadReply {
             message: message.clone(),
-            attachments: t.pending_attachments.clone(),
+            attachments: t.session.pending_attachments.clone(),
         });
-        t.pending_attachments.clone()
+        t.session.pending_attachments.clone()
     });
     let draft_policy = DraftClearPolicy::IfUnchanged(
         state
@@ -287,10 +287,10 @@ fn build_thread_send_effect(
 fn read_thread_draft(state: &AppState) -> Option<(Uuid, Uuid, String, bool)> {
     state.thread.as_deref().map(|t| {
         (
-            t.channel_id,
-            t.root_post_id,
+            t.session.channel_id,
+            t.session.root_post_id,
             t.composer.lines().join("\n").trim().to_owned(),
-            !t.pending_attachments.is_empty(),
+            !t.session.pending_attachments.is_empty(),
         )
     })
 }

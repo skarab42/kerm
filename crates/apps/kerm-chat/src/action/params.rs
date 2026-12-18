@@ -1,7 +1,7 @@
 //! Parameter payload structs carried by TEA effect variants.
 
 use kerm_chat_api::{PostPageCursor, Subdomain, models::channel::UpdateChannelCategoryRequest};
-use kerm_chat_core::{domain::ThreadsFilter, model::DraftClearPolicy};
+use kerm_chat_core::{domain::ThreadsFilter, drafts::DraftClearPolicy};
 use uuid::Uuid;
 
 /// Parameters for loading a channel's posts (`Latest` or `Around(post_id)`).

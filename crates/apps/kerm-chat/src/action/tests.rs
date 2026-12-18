@@ -1985,7 +1985,7 @@ fn thread_messages_support_edit_delete_react_and_unread_sidebar_open()
         "id": Uuid::from_u128(950), "channel_id": gen_id, "user_id": me_id,
         "message": "my root", "create_at": 1_000_u64,
     }))?;
-    state.unread_threads_count = 1;
+    state.threads_view.inbox.unread_threads_count = 1;
     state.rebuild_sidebar();
     assert!(matches!(
         state.sidebar_rows.first(),
@@ -2615,18 +2615,14 @@ fn thread_load_failed_restores_pagination_and_fences_root_and_request()
     let (mut state, gen_id, ..) = seeded_chat_state()?;
     let root_a = Uuid::from_u128(910);
     let root_b = Uuid::from_u128(911);
-    let root_post: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
-        "id": root_a,
-        "channel_id": gen_id,
-        "user_id": Uuid::from_u128(10),
-        "message": "root",
-        "create_at": 1_700_000_000_000_u64
-    }))?;
+    let root_post = make_thread_post(910, gen_id, None, "root", 1_700_000_000_000)?;
     let req_id = state.open_thread(gen_id, root_post);
-    if let Some(thread) = state.thread.as_deref_mut() {
-        thread.loading = false;
-        thread.older_request_id = req_id;
-        thread.pagination = PaginationState::Loading;
+    if let Some(t) = state.thread.as_deref_mut() {
+        (
+            t.session.loading,
+            t.session.older_request_id,
+            t.session.pagination,
+        ) = (false, req_id, PaginationState::Loading);
     }
 
     // Wrong root_post_id must be ignored.
@@ -2644,7 +2640,7 @@ fn thread_load_failed_restores_pagination_and_fences_root_and_request()
     );
     assert!(state.banner.is_none());
     assert_eq!(
-        state.thread.as_ref().map(|t| t.pagination),
+        state.thread.as_ref().map(|t| t.session.pagination),
         Some(PaginationState::Loading)
     );
 
@@ -2661,7 +2657,10 @@ fn thread_load_failed_restores_pagination_and_fences_root_and_request()
         }),
     );
     assert_eq!(
-        state.thread.as_ref().map(|t| (t.loading, t.pagination)),
+        state
+            .thread
+            .as_ref()
+            .map(|t| (t.session.loading, t.session.pagination)),
         Some((false, PaginationState::HasMore))
     );
     assert!(state.banner.is_some());
@@ -2724,8 +2723,8 @@ fn thread_realtime_refresh_merges_paginated_replies_and_preserves_reply_count()
     // Load older page reaching Exhausted -> reply_count becomes exact (2).
     let req2 = state.next_thread_request_id();
     if let Some(t) = state.thread.as_deref_mut() {
-        t.older_request_id = req2;
-        t.pagination = PaginationState::Loading;
+        t.session.older_request_id = req2;
+        t.session.pagination = PaginationState::Loading;
     }
     let posts2 = vec![r_old.clone()];
     state.apply_thread_posts(make_loaded_thread_page(root.id, req2, true, posts2, false));
@@ -2734,7 +2733,7 @@ fn thread_realtime_refresh_merges_paginated_replies_and_preserves_reply_count()
     // Realtime refresh of latest page must keep r_old and keep Exhausted pagination.
     let req3 = state.next_thread_request_id();
     if let Some(t) = state.thread.as_deref_mut() {
-        t.request_id = req3;
+        t.session.request_id = req3;
     }
     let posts3 = vec![root.clone(), r_mid.clone(), r_new.clone()];
     state.apply_thread_posts(make_loaded_thread_page(root.id, req3, false, posts3, true));
@@ -2744,7 +2743,7 @@ fn thread_realtime_refresh_merges_paginated_replies_and_preserves_reply_count()
         .map_or_default(|t| t.stream.buffer.posts.iter().map(|p| p.id).collect());
     assert_eq!(ids, vec![root.id, r_old.id, r_mid.id, r_new.id]);
     assert_eq!(
-        state.thread.as_ref().map(|t| t.pagination),
+        state.thread.as_ref().map(|t| t.session.pagination),
         Some(PaginationState::Exhausted)
     );
     Ok(())
@@ -2789,7 +2788,7 @@ fn thread_older_pagination_not_deadlocked_by_concurrent_refresh_failure()
         reduce(&mut state, action);
     }
     assert_eq!(
-        state.thread.as_ref().map(|t| t.pagination),
+        state.thread.as_ref().map(|t| t.session.pagination),
         Some(PaginationState::HasMore)
     );
     Ok(())
@@ -3302,19 +3301,27 @@ fn channel_and_thread_share_prefetch_threshold() -> Result<(), Box<dyn std::erro
     assert!(state.stream.should_prefetch_older(state.pagination));
 
     if let Some(thread) = state.thread.as_deref_mut() {
-        thread.pagination = PaginationState::HasMore;
-        thread.oldest_reply_id = Some(Uuid::from_u128(502));
+        thread.session.pagination = PaginationState::HasMore;
+        thread.session.oldest_reply_id = Some(Uuid::from_u128(502));
         thread.stream.last_max_scroll.set(100);
         thread
             .stream
             .scroll_from_bottom
             .set(100 - (PREFETCH_THRESHOLD_LINES + 1));
-        assert!(!thread.stream.should_prefetch_older(thread.pagination));
+        assert!(
+            !thread
+                .stream
+                .should_prefetch_older(thread.session.pagination)
+        );
         thread
             .stream
             .scroll_from_bottom
             .set(100 - PREFETCH_THRESHOLD_LINES);
-        assert!(thread.stream.should_prefetch_older(thread.pagination));
+        assert!(
+            thread
+                .stream
+                .should_prefetch_older(thread.session.pagination)
+        );
     }
     Ok(())
 }
@@ -3522,8 +3529,8 @@ fn thread_composer_page_keys_use_viewport_step_and_prefetch_older_posts()
         ..crate::state::LayoutRegions::default()
     });
     if let Some(thread) = state.thread.as_deref_mut() {
-        thread.pagination = PaginationState::HasMore;
-        thread.oldest_reply_id = Some(oldest_reply);
+        thread.session.pagination = PaginationState::HasMore;
+        thread.session.oldest_reply_id = Some(oldest_reply);
         thread.stream.last_max_scroll.set(20);
         thread.stream.scroll_from_bottom.set(0);
     }
@@ -3534,14 +3541,14 @@ fn thread_composer_page_keys_use_viewport_step_and_prefetch_older_posts()
     );
     let thread = state.thread.as_deref().ok_or("missing thread")?;
     assert_eq!(thread.stream.scroll_from_bottom.get(), 18);
-    assert_eq!(thread.pagination, PaginationState::Loading);
+    assert_eq!(thread.session.pagination, PaginationState::Loading);
     assert!(matches!(
         effects.as_slice(),
         [Effect::Query(QueryEffect::LoadPostThread(p))]
             if p.channel_id == gen_id
                 && p.root_post_id == root.id
                 && p.from_post == Some(oldest_reply)
-                && p.request_id == thread.older_request_id
+                && p.request_id == thread.session.older_request_id
     ));
 
     let effects = reduce(
@@ -3704,7 +3711,10 @@ fn stale_thread_clipboard_image_read_is_dropped_without_channel_fallback()
     );
     assert_eq!(state.pending_attachments.len(), 0);
     assert_eq!(
-        state.thread.as_deref().map(|t| t.pending_attachments.len()),
+        state
+            .thread
+            .as_deref()
+            .map(|t| t.session.pending_attachments.len()),
         Some(0)
     );
     assert!(state.banner.is_none());
@@ -4045,7 +4055,7 @@ fn jump_to_permalink_older_thread_reply_paginates_until_selected_and_scrolled()
     let thread = state.thread.as_deref().ok_or("thread should stay open")?;
     assert_eq!(thread.stream.selected_post_id, Some(older_id));
     assert!(thread.stream.pending_scroll_to_selected.get());
-    assert_eq!(thread.pending_select_post_id, None);
+    assert_eq!(thread.session.pending_select_post_id, None);
     Ok(())
 }
 
@@ -4072,7 +4082,7 @@ fn jump_to_missing_thread_reply_clears_pending_when_exhausted_and_reuses_open_th
     );
     assert!(find_thread_load_req(&exhausted_fx, true).is_none());
     let thread = state.thread.as_deref().ok_or("thread open")?;
-    assert_eq!(thread.pending_select_post_id, None);
+    assert_eq!(thread.session.pending_select_post_id, None);
     assert_eq!(thread.stream.selected_post_id, None);
 
     // Jumping to an already-loaded reply in the open thread selects it with zero effects
@@ -4112,8 +4122,8 @@ fn jump_to_older_thread_reply_clears_pending_on_older_page_failure()
         }),
     );
     let thread = state.thread.as_deref().ok_or("thread open")?;
-    assert_eq!(thread.pending_select_post_id, None);
-    assert_eq!(thread.pagination, PaginationState::HasMore);
+    assert_eq!(thread.session.pending_select_post_id, None);
+    assert_eq!(thread.session.pagination, PaginationState::HasMore);
     Ok(())
 }
 
@@ -4818,8 +4828,7 @@ fn muted_channels_group_collapsed_by_default_and_hide_muted_keeps_quick_switcher
             .any(|r| matches!(r, crate::state::SidebarRow::Header(h) if h.id == "muted"))
     );
     assert!(
-        state
-            .filtered_switcher_entries("noisy")
+        kerm_chat_core::lookup::filtered_switcher_entries(&state.channel_entries, "noisy")
             .iter()
             .any(|e| e.channel.id == noisy_id)
     );
@@ -6206,7 +6215,7 @@ fn reply_sent_during_thread_edit_preserves_edit_composer_text()
         state
             .thread
             .as_deref()
-            .is_some_and(|t| t.in_flight_reply.is_none())
+            .is_some_and(|t| t.session.in_flight_reply.is_none())
     );
     Ok(())
 }
@@ -6514,7 +6523,7 @@ fn seed_paginated_thread(
     );
     let older_req = state.next_thread_request_id();
     if let Some(thread) = state.thread.as_deref_mut() {
-        thread.older_request_id = older_req;
+        thread.session.older_request_id = older_req;
     }
     load_thread_page(
         state,
@@ -6685,13 +6694,13 @@ fn seed_unread_thread_fixture(
     let root = make_thread_post(root_num, channel_id, None, "unread root", 1_000)?;
     let reply = make_thread_post(reply_num, channel_id, Some(root.id), "first reply", 2_000)?;
     state.stream.buffer.posts = vec![root.clone()];
-    state.threads_view.filter = crate::state::ThreadsFilter::Unread;
-    state.threads_view.threads = vec![serde_json::from_value(serde_json::json!({
+    state.threads_view.inbox.filter = crate::state::ThreadsFilter::Unread;
+    state.threads_view.inbox.threads = vec![serde_json::from_value(serde_json::json!({
         "id": root.id, "reply_count": 1, "last_reply_at": 2_000, "last_viewed_at": 1_000,
         "unread_replies": 1, "unread_mentions": 0,
         "post": { "id": root.id, "channel_id": channel_id, "user_id": root.user_id, "message": "unread root", "create_at": 1_000 }
     }))?];
-    state.unread_threads_count = 1;
+    state.threads_view.inbox.unread_threads_count = 1;
     state.rebuild_sidebar();
     Ok(UnreadThreadFixture {
         state,
@@ -6767,11 +6776,16 @@ fn late_initial_thread_load_after_close_keeps_thread_unread()
     );
 
     assert!(
-        state.threads_view.threads.iter().any(|t| t.id == root.id),
+        state
+            .threads_view
+            .inbox
+            .threads
+            .iter()
+            .any(|t| t.id == root.id),
         "closing a thread before its first load arrives must keep the unread entry"
     );
     assert_eq!(
-        state.unread_threads_count, 1,
+        state.threads_view.inbox.unread_threads_count, 1,
         "closing a thread before its first load arrives must keep unread_threads_count"
     );
     assert!(
@@ -6805,7 +6819,8 @@ fn stale_thread_load_request_id_keeps_reopened_thread_unread_until_active_respon
         &mut state,
         Action::Thread(ThreadAction::Loaded(Box::new(stale_page))),
     );
-    assert!(state.threads_view.threads.iter().any(|t| t.id == root.id));
+    let has_root = |s: &AppState| s.threads_view.inbox.threads.iter().any(|t| t.id == root.id);
+    assert!(has_root(&state));
     assert!(
         !stale_fx
             .iter()
@@ -6817,8 +6832,8 @@ fn stale_thread_load_request_id_keeps_reopened_thread_unread_until_active_respon
         &mut state,
         Action::Thread(ThreadAction::Loaded(Box::new(active_page))),
     );
-    assert!(!state.threads_view.threads.iter().any(|t| t.id == root.id));
-    assert_eq!(state.unread_threads_count, 0);
+    assert!(!has_root(&state));
+    assert_eq!(state.threads_view.inbox.unread_threads_count, 0);
     assert!(active_fx.iter().any(|fx| matches!(
         fx,
         Effect::Post(PostEffect::MarkThreadRead(p))
@@ -7018,17 +7033,12 @@ fn late_reply_from_prior_generation_preserves_new_in_flight_submission()
     let _req2 = roundtrip_workspace_and_reopen_thread(&mut state, acme_snapshot, gen_id, &root)?;
 
     // Submit reply 2 in G3 with composer text and a pending attachment.
-    let attachment = kerm_chat_core::attachments::PendingAttachment {
-        filename: "note.txt".to_owned(),
-        size: 5,
-        source: kerm_chat_core::attachments::AttachmentSource::Bytes(b"hello".to_vec()),
-    };
-    state
-        .thread
-        .as_deref_mut()
-        .ok_or("thread")?
-        .pending_attachments
-        .push(attachment.clone());
+    let attachment = kerm_chat_core::attachments::PendingAttachment::from_bytes(
+        "note.txt".to_owned(),
+        b"hello".to_vec(),
+    );
+    let thread = state.thread.as_deref_mut().ok_or("thread")?;
+    thread.session.pending_attachments.push(attachment.clone());
     state.replace_thread_composer_text("second");
     let _ = reduce(
         &mut state,
@@ -7055,12 +7065,13 @@ fn late_reply_from_prior_generation_preserves_new_in_flight_submission()
         .count();
     assert_eq!(count, 1);
     let in_flight = thread
+        .session
         .in_flight_reply
         .as_ref()
         .ok_or("G3 in_flight_reply must remain")?;
     assert_eq!(in_flight.message, "second");
     assert_eq!(in_flight.attachments, vec![attachment.clone()]);
     assert_eq!(thread_composer_text(&state).as_deref(), Some("second"));
-    assert_eq!(thread.pending_attachments, vec![attachment]);
+    assert_eq!(thread.session.pending_attachments, vec![attachment]);
     Ok(())
 }

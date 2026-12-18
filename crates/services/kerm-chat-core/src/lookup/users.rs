@@ -1,0 +1,212 @@
+//! User candidate ranking for the `/msg` DM picker and `Ctrl+K` Quick Switcher New DM entries.
+
+use std::{
+    cmp::Reverse,
+    collections::{HashMap, HashSet},
+    hash::BuildHasher,
+};
+
+use kerm_app::fuzzy::{FuzzyMatcher, FuzzyQuery};
+use kerm_chat_api::models::{channel::ChannelType, user::User};
+use uuid::Uuid;
+
+use super::filtered_switcher_entries;
+use crate::{domain::ChannelEntry, model::dm_peer_id};
+
+/// Resolved candidate row inside the `/msg` DM picker.
+#[derive(Debug, Clone, Copy)]
+pub struct DmCandidate<'a> {
+    /// Matched workspace user.
+    pub user: &'a User,
+    /// Existing 1-on-1 DM channel ID with `user`, if already open in the sidebar.
+    pub existing_dm_id: Option<Uuid>,
+}
+
+/// Entry displayed in the `Ctrl+K` Quick Switcher (existing channel/DM or new DM user).
+#[derive(Debug, Clone, Copy)]
+pub enum SwitcherItem<'a> {
+    /// Existing sidebar channel or DM.
+    Channel(&'a ChannelEntry),
+    /// Cached workspace user without an existing sidebar DM.
+    NewDm(&'a User),
+}
+
+/// Returns the existing 1-on-1 DM channel UUID with `user_id`, if present in `entries`.
+#[must_use]
+pub fn existing_dm_for_user(
+    entries: &[ChannelEntry],
+    me_id: Option<Uuid>,
+    user_id: Uuid,
+) -> Option<Uuid> {
+    entries
+        .iter()
+        .find(|entry| {
+            entry.channel.kind == ChannelType::Direct
+                && dm_peer_id(&entry.channel.name, me_id) == Some(user_id)
+        })
+        .map(|entry| entry.channel.id)
+}
+
+/// Builds a map of `peer_user_id -> dm_channel_id` from direct-message sidebar entries.
+#[must_use]
+pub fn dm_map_by_peer(entries: &[ChannelEntry], me_id: Option<Uuid>) -> HashMap<Uuid, Uuid> {
+    entries
+        .iter()
+        .filter(|entry| entry.channel.kind == ChannelType::Direct)
+        .filter_map(|entry| {
+            let peer_id = dm_peer_id(&entry.channel.name, me_id)?;
+            Some((peer_id, entry.channel.id))
+        })
+        .collect()
+}
+
+/// Finds an active cached user whose username matches `needle` case-insensitively,
+/// excluding the authenticated user and deleted accounts.
+#[must_use]
+pub fn find_exact_cached_user<S: BuildHasher>(
+    users: &HashMap<Uuid, User, S>,
+    me_id: Option<Uuid>,
+    needle: &str,
+) -> Option<Uuid> {
+    let trimmed = needle.trim().trim_start_matches('@');
+    if trimmed.is_empty() {
+        return None;
+    }
+    users
+        .values()
+        .find(|user| {
+            Some(user.id) != me_id
+                && user.delete_at == 0
+                && user.username.eq_ignore_ascii_case(trimmed)
+        })
+        .map(|user| user.id)
+}
+
+/// Returns deduplicated, locally filtered, deterministically ranked DM picker candidates
+/// merging `remote` search results and `cached` users.
+#[must_use]
+pub fn dm_picker_candidates<'a, S: BuildHasher>(
+    remote: &'a [User],
+    cached: &'a HashMap<Uuid, User, S>,
+    entries: &[ChannelEntry],
+    me_id: Option<Uuid>,
+    raw_query: &str,
+) -> Vec<DmCandidate<'a>> {
+    let dm_by_peer = dm_map_by_peer(entries, me_id);
+    let merged = merge_active_users(remote, cached, me_id);
+    rank_user_candidates(merged, raw_query, &dm_by_peer)
+}
+
+/// Returns Quick Switcher items: all matching channels/DMs first, followed by matching
+/// cached workspace users who do not yet have an open DM in the sidebar.
+#[must_use]
+pub fn filtered_switcher_items<'a, S: BuildHasher>(
+    entries: &'a [ChannelEntry],
+    users: &'a HashMap<Uuid, User, S>,
+    me_id: Option<Uuid>,
+    raw_query: &str,
+) -> Vec<SwitcherItem<'a>> {
+    let mut items: Vec<SwitcherItem<'a>> = filtered_switcher_entries(entries, raw_query)
+        .into_iter()
+        .map(SwitcherItem::Channel)
+        .collect();
+    let existing_peers: HashSet<Uuid> = dm_map_by_peer(entries, me_id).into_keys().collect();
+    let empty_dm_map = HashMap::new();
+    let eligible: Vec<&User> = users
+        .values()
+        .filter(|user| {
+            Some(user.id) != me_id && user.delete_at == 0 && !existing_peers.contains(&user.id)
+        })
+        .collect();
+    let ranked = rank_user_candidates(eligible, raw_query, &empty_dm_map);
+    items.extend(ranked.into_iter().map(|c| SwitcherItem::NewDm(c.user)));
+    items
+}
+
+fn merge_active_users<'a, S: BuildHasher>(
+    remote: &'a [User],
+    cached: &'a HashMap<Uuid, User, S>,
+    me_id: Option<Uuid>,
+) -> Vec<&'a User> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for user in remote.iter().chain(cached.values()) {
+        if Some(user.id) == me_id || user.delete_at > 0 {
+            continue;
+        }
+        if seen.insert(user.id) {
+            out.push(user);
+        }
+    }
+    out
+}
+
+struct RankedCandidate<'a> {
+    exact: bool,
+    has_dm: bool,
+    score: u32,
+    username_lower: String,
+    id: Uuid,
+    candidate: DmCandidate<'a>,
+}
+
+fn rank_user_candidates<'a>(
+    users: Vec<&'a User>,
+    raw_query: &str,
+    dm_by_peer: &HashMap<Uuid, Uuid>,
+) -> Vec<DmCandidate<'a>> {
+    let needle = raw_query.trim().trim_start_matches('@');
+    let query = FuzzyQuery::new(needle);
+    let mut matcher = FuzzyMatcher::new();
+
+    let mut ranked: Vec<RankedCandidate<'a>> = users
+        .into_iter()
+        .filter_map(|user| {
+            let (exact, score) = score_user(user, needle, &query, &mut matcher)?;
+            let existing_dm_id = dm_by_peer.get(&user.id).copied();
+            Some(RankedCandidate {
+                exact,
+                has_dm: existing_dm_id.is_some(),
+                score,
+                username_lower: user.username.to_lowercase(),
+                id: user.id,
+                candidate: DmCandidate {
+                    user,
+                    existing_dm_id,
+                },
+            })
+        })
+        .collect();
+
+    ranked.sort_by_key(|r| {
+        (
+            Reverse(r.exact),
+            Reverse(r.has_dm),
+            Reverse(r.score),
+            r.username_lower.clone(),
+            r.id,
+        )
+    });
+    ranked.into_iter().map(|r| r.candidate).collect()
+}
+
+fn score_user(
+    user: &User,
+    needle: &str,
+    query: &FuzzyQuery,
+    matcher: &mut FuzzyMatcher,
+) -> Option<(bool, u32)> {
+    if query.is_empty() {
+        return Some((false, 0));
+    }
+    let fields = [
+        user.username.as_str(),
+        user.nickname.as_deref().unwrap_or(""),
+        user.first_name.as_deref().unwrap_or(""),
+        user.last_name.as_deref().unwrap_or(""),
+        user.display_label(),
+    ];
+    let score = matcher.score_any(&fields, query)?;
+    let exact = user.username.eq_ignore_ascii_case(needle);
+    Some((exact, score))
+}

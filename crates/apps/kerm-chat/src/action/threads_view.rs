@@ -24,8 +24,8 @@ pub(super) fn open_threads_view(
     filter: Option<ThreadsFilter>,
 ) -> Vec<Effect> {
     let mut effects = flush_active_drafts(state);
-    let target_filter = filter.unwrap_or(state.threads_view.filter);
-    let filter_changed = state.threads_view.filter != target_filter;
+    let target_filter = filter.unwrap_or(state.threads_view.inbox.filter);
+    let filter_changed = state.threads_view.inbox.filter != target_filter;
     state.main_view = MainView::Threads;
     if state.thread.is_some() {
         state.close_thread();
@@ -51,7 +51,7 @@ pub(super) fn leave_threads_view(state: &mut AppState) -> Vec<Effect> {
     let mut effects = if state
         .thread
         .as_deref()
-        .is_some_and(|t| Some(t.channel_id) != state.active_channel_id)
+        .is_some_and(|t| Some(t.session.channel_id) != state.active_channel_id)
     {
         close_thread_with_draft_sync(state)
     } else {
@@ -85,7 +85,7 @@ pub(super) fn cmd_threads(state: &mut AppState, arg: Option<&str>) -> Vec<Effect
 
 /// Switches the active Threads view filter (`All` ↔ `Unread`) and fetches its first page.
 pub(super) fn switch_threads_filter(state: &mut AppState, filter: ThreadsFilter) -> Vec<Effect> {
-    if state.threads_view.filter == filter {
+    if state.threads_view.inbox.filter == filter {
         return Vec::new();
     }
     fetch_threads_list(state, filter, true)
@@ -96,7 +96,7 @@ pub(super) fn refresh_threads_view(state: &mut AppState) -> Vec<Effect> {
     if state.main_view != MainView::Threads {
         return Vec::new();
     }
-    fetch_threads_list(state, state.threads_view.filter, false)
+    fetch_threads_list(state, state.threads_view.inbox.filter, false)
 }
 
 /// Triggers `before=<last_thread_id>` pagination when selection nears the bottom of the list.
@@ -109,8 +109,8 @@ pub(super) fn maybe_prefetch_more_threads(state: &mut AppState) -> Vec<Effect> {
     };
     let subdomain = server.name.clone();
     let team_id = server.effective_team_id();
-    let filter = state.threads_view.filter;
-    let Some((request_id, before)) = state.threads_view.begin_load_more() else {
+    let filter = state.threads_view.inbox.filter;
+    let Some((request_id, before)) = state.threads_view.inbox.begin_load_more() else {
         return Vec::new();
     };
     vec![Effect::Query(QueryEffect::LoadThreadsList(
@@ -144,11 +144,12 @@ pub(super) fn handle_threads_list_key(state: &mut AppState, key: KeyEvent) -> Ve
             Vec::new()
         }
         KeyCode::End | KeyCode::Char('G') => {
-            state.threads_view.selected_index = state.threads_view.threads.len().saturating_sub(1);
+            state.threads_view.selected_index =
+                state.threads_view.inbox.threads.len().saturating_sub(1);
             maybe_prefetch_more_threads(state)
         }
         KeyCode::Left | KeyCode::Right | KeyCode::Char('h' | 'l') => {
-            let next = state.threads_view.filter.toggled();
+            let next = state.threads_view.inbox.filter.toggled();
             switch_threads_filter(state, next)
         }
         KeyCode::Enter => open_selected_thread_in_view(state),
@@ -262,7 +263,7 @@ pub(super) fn reduce_threads_list_action(
             message,
         } => {
             if generation == state.workspace_generation
-                && state.threads_view.fail_request(request_id)
+                && state.threads_view.inbox.fail_request(request_id)
             {
                 state.set_error(message);
             }

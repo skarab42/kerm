@@ -250,8 +250,6 @@ fn reset_workspace_channel_state(state: &mut AppState) {
     }
     state.my_custom_status = None;
     state.threads_view.reset();
-    state.unread_threads_count = 0;
-    state.unread_threads_mentions = 0;
     state.drafts.clear();
     state.flagged_post_ids.clear();
     state.bookmark_request_ids.clear();

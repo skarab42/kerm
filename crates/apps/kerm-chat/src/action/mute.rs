@@ -47,24 +47,13 @@ pub(super) fn toggle_selected_sidebar_mute(state: &mut AppState) -> Vec<Effect> 
 
 fn resolve_mute_target(state: &mut AppState, query: &str, muted: bool) -> Vec<Effect> {
     let trimmed = query.trim();
-    let target = {
-        let find_channel = |q: &str| state.find_channel_by_query(q);
-        let find_dm = |q: &str| state.find_dm_by_user(q);
-        let find_category = |q: &str| {
-            state
-                .find_custom_category_by_query(q)
-                .map(|cat| cat.id.clone())
-        };
-        let lookup = MuteLookup {
-            channel_entries: &state.channel_entries,
-            categories: &state.categories,
-            find_channel: &find_channel,
-            find_dm: &find_dm,
-            find_category: &find_category,
-        };
-        core_resolve_mute_target(trimmed, &lookup)
+    let lookup = MuteLookup {
+        channel_entries: &state.channel_entries,
+        categories: &state.categories,
+        users: &state.users,
+        me_id: state.me.as_ref().map(|m| m.id),
     };
-    match target {
+    match core_resolve_mute_target(trimmed, &lookup) {
         Some(ResolvedMuteTarget::Channel(id)) => request_channel_mute(state, id, muted),
         Some(ResolvedMuteTarget::Category(cat_id)) => request_category_mute(state, &cat_id, muted),
         None => target_not_found(state, trimmed),

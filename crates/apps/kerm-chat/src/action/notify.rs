@@ -38,8 +38,10 @@ pub(crate) fn total_unread_badge_count(state: &AppState) -> u64 {
         })
         .sum();
     let thread_unreads = state
+        .threads_view
+        .inbox
         .unread_threads_count
-        .max(state.unread_threads_mentions);
+        .max(state.threads_view.inbox.unread_threads_mentions);
     channel_unreads.saturating_add(thread_unreads)
 }
 

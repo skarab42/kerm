@@ -1,23 +1,10 @@
 //! Search & Saved modal fuzzy filtering and async result application on [`AppState`].
 
-use std::cmp::Reverse;
-
 use kerm_chat_api::models::post::{Post, PostList};
-use kerm_tui::{FuzzyMatcher, FuzzyQuery};
+use kerm_chat_core::lookup::{self, SavedPostLookupContext, ordered_posts_from_list};
 use uuid::Uuid;
 
 use super::{AppState, Overlay, SearchModalState, SearchTab};
-
-/// Extracts ordered, non-deleted posts from a server [`PostList`] (preserving server order).
-#[must_use]
-fn ordered_posts_from_list(list: &PostList) -> Vec<Post> {
-    list.order
-        .iter()
-        .filter_map(|id| list.posts.get(id))
-        .filter(|post| post.delete_at.is_none_or(|ts| ts == 0))
-        .cloned()
-        .collect()
-}
 
 impl AppState {
     /// Allocates a new monotonic request ID for search and flagged-post modal queries.
@@ -47,115 +34,23 @@ impl AppState {
         }
     }
 
-    /// Filters `modal.saved_posts` client-side via `kerm_tui::fuzzy` across message text,
+    /// Filters `modal.saved_posts` client-side via `kerm_chat_core::lookup` across message text,
     /// attachment summary, channel label/slug, and resolved author name.
     #[must_use]
     pub(crate) fn filtered_saved_posts<'a>(&self, modal: &'a SearchModalState) -> Vec<&'a Post> {
-        let query = FuzzyQuery::new(modal.query().trim());
-        if query.is_empty() {
-            return modal.saved_posts.iter().collect();
-        }
-        let mut matcher = FuzzyMatcher::new();
-        let mut ranked: Vec<(u32, usize, &'a Post)> = modal
-            .saved_posts
-            .iter()
-            .enumerate()
-            .filter_map(|(idx, post)| {
-                let score = self.score_saved_post(post, &mut matcher, &query)?;
-                Some((score, idx, post))
-            })
-            .collect();
-        ranked.sort_by_key(|&(score, idx, _)| (Reverse(score), idx));
-        ranked.into_iter().map(|(_, _, post)| post).collect()
-    }
-
-    fn score_saved_post(
-        &self,
-        post: &Post,
-        matcher: &mut FuzzyMatcher,
-        query: &FuzzyQuery,
-    ) -> Option<u32> {
-        let channel_label = self.channel_display_target(post.channel_id);
-        let channel_slug = self
-            .channels
-            .iter()
-            .find(|c| c.id == post.channel_id)
-            .map_or("", |c| c.name.as_str());
-        let author = self.post_author_label(post);
-        let attachment = post.attachment_summary().unwrap_or_default();
-        matcher.score_any(
-            &[
-                &post.message,
-                &attachment,
-                &channel_label,
-                channel_slug,
-                &author,
-            ],
-            query,
-        )
-    }
-
-    /// Resolves a plain display label (without `#`/`🔒`/`@` prefix) for `channel_id`, preferring
-    /// resolved sidebar entries so direct messages show the peer name instead of `<uuid>__<uuid>`.
-    #[must_use]
-    pub(crate) fn channel_display_label(&self, channel_id: Uuid) -> Option<String> {
-        if let Some(label) = self
-            .channel_entries
-            .iter()
-            .find(|e| e.channel.id == channel_id)
-            .map(|e| e.label.trim())
-            .filter(|s| !s.is_empty())
-        {
-            return Some(label.to_owned());
-        }
-        let ch = self.channels.iter().find(|c| c.id == channel_id)?;
-        let raw = if ch.display_name.trim().is_empty() {
-            ch.name.trim()
-        } else {
-            ch.display_name.trim()
+        let ctx = SavedPostLookupContext {
+            channel_entries: &self.channel_entries,
+            channels: &self.channels,
+            me: self.me.as_ref(),
+            users: &self.users,
         };
-        (!raw.is_empty()).then(|| raw.to_owned())
+        lookup::filtered_saved_posts(&modal.saved_posts, modal.query(), &ctx)
     }
 
     /// Resolves a display target (`#channel`, `🔒 private`, `@dm`) for `channel_id`.
     #[must_use]
     pub(crate) fn channel_display_target(&self, channel_id: Uuid) -> String {
-        if let Some(entry) = self
-            .channel_entries
-            .iter()
-            .find(|e| e.channel.id == channel_id)
-        {
-            return entry.display_target();
-        }
-        self.channels
-            .iter()
-            .find(|c| c.id == channel_id)
-            .map_or_default(|c| {
-                let label = if c.display_name.trim().is_empty() {
-                    c.name.as_str()
-                } else {
-                    c.display_name.as_str()
-                };
-                format!("{}{label}", super::channel_kind_glyph(c.kind))
-            })
-    }
-
-    fn post_author_label(&self, post: &Post) -> String {
-        if let Some(override_name) = post
-            .is_from_integration()
-            .then(|| post.author_override())
-            .flatten()
-        {
-            return override_name.to_owned();
-        }
-        if let Some(me) = &self.me
-            && me.id == post.user_id
-        {
-            return me.display_label().to_owned();
-        }
-        self.users
-            .get(&post.user_id)
-            .map_or_default(|u| u.display_label().to_owned())
+        lookup::channel_display_target(&self.channel_entries, &self.channels, channel_id)
     }
 
     /// Applies a fenced search-posts response to the active Search modal.

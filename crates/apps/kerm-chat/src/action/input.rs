@@ -252,7 +252,7 @@ fn handle_chat_escape(state: &mut AppState) -> Vec<Effect> {
         }
         if !state.composer.lines().join("\n").is_empty() {
             state.clear_composer();
-            state.protected_channel_draft = None;
+            state.drafts.protected_channel_draft = None;
             return sync_channel_draft(state);
         }
     }

@@ -294,8 +294,8 @@ fn reduce_post_sent(state: &mut AppState, generation: u64, sent: SentPost) -> Ve
     }
     let channel_id = sent.post.channel_id;
     let sent_message = sent.post.message.clone();
-    if state.protected_channel_draft == Some(channel_id) {
-        state.protected_channel_draft = None;
+    if state.drafts.protected_channel_draft == Some(channel_id) {
+        state.drafts.protected_channel_draft = None;
     }
     state.upsert_post(sent.post);
     let mut effects = drafts::clear_sent_draft_if_unchanged(

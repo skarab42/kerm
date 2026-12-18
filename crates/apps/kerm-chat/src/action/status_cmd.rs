@@ -1,6 +1,7 @@
 //! `/status` slash command execution and presence / custom-status effect builders.
 
 use kerm_chat_api::models::user::{CustomStatus, PresenceState};
+use kerm_chat_core::lookup::parse_custom_status_arg;
 use kerm_tui::{
     BannerKind, ThemeCommandArg, ThemeEditTargetError, ThemeFileOutcome,
     normalize_custom_theme_name, parse_theme_command_arg, resolve_theme_edit_target,
@@ -32,35 +33,6 @@ pub(super) fn cmd_status(state: &mut AppState, arg: Option<String>) -> Vec<Effec
     }
     state.set_error(t!("cmd.status_unknown", status = trimmed).into_owned());
     Vec::new()
-}
-
-fn parse_custom_status_arg(raw: &str) -> Option<CustomStatus> {
-    let body = if let Some(rest) = raw
-        .strip_prefix("custom")
-        .filter(|r| r.is_empty() || r.starts_with(char::is_whitespace))
-    {
-        rest.trim()
-    } else if raw.starts_with(':') {
-        raw
-    } else {
-        return None;
-    };
-
-    if let Some(after_open) = body.strip_prefix(':')
-        && let Some((code, rest)) = after_open.split_once(':')
-        && !code.is_empty()
-        && !code.contains(char::is_whitespace)
-    {
-        return Some(CustomStatus {
-            emoji: code.to_owned(),
-            text: rest.trim().to_owned(),
-        });
-    }
-
-    Some(CustomStatus {
-        emoji: "speech_balloon".to_owned(),
-        text: body.to_owned(),
-    })
 }
 
 fn emit_set_custom_status(state: &AppState, status: CustomStatus) -> Vec<Effect> {

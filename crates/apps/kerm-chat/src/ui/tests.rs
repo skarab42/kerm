@@ -1018,7 +1018,7 @@ fn thread_loading_older_invalidates_render_cache_and_shows_divider()
 
     // Transition pagination to Loading without changing width/focus/selection.
     if let Some(thread) = state.thread.as_deref_mut() {
-        thread.pagination = PaginationState::Loading;
+        thread.session.pagination = PaginationState::Loading;
     }
     let after = render_to_string(&state, 120, 24)?;
     assert!(
@@ -2983,7 +2983,7 @@ fn osc8_split_view_records_channel_and_thread_links_with_disjoint_ids()
     )?;
     let _ = state.open_thread(ch_id, root.clone());
     if let Some(thread) = state.thread.as_deref_mut() {
-        thread.loading = false;
+        thread.session.loading = false;
         thread.stream.buffer.posts = vec![root, reply];
         thread.stream.bump_revision();
     }
@@ -3043,7 +3043,7 @@ fn osc8_banner_toast_prunes_occluded_hyperlinks_without_affecting_thread_pane()
     let root = make_post(200, ch_id, "Thread [Visible](https://visible.example/)", 1)?;
     let _ = state.open_thread(ch_id, root);
     if let Some(thread) = state.thread.as_deref_mut() {
-        thread.loading = false;
+        thread.session.loading = false;
         thread.stream.bump_revision();
     }
 

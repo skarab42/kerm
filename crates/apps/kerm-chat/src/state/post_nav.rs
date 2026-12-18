@@ -114,7 +114,7 @@ impl AppState {
             self.stream.bump_revision();
         }
         if let Some(thread) = self.thread.as_deref_mut()
-            && thread.channel_id == post.channel_id
+            && thread.session.channel_id == post.channel_id
             && thread.stream.buffer.apply_edit(post)
         {
             thread.stream.bump_revision();
@@ -151,14 +151,14 @@ impl AppState {
         let Some(thread) = self.thread.as_deref_mut() else {
             return;
         };
-        if thread.root_post_id == post_id {
+        if thread.session.root_post_id == post_id {
             self.close_thread();
             return;
         }
         if thread.stream.remove_post(post_id) {
-            if thread.oldest_reply_id == Some(post_id) {
-                let root_id = thread.root_post_id;
-                thread.oldest_reply_id = thread
+            if thread.session.oldest_reply_id == Some(post_id) {
+                let root_id = thread.session.root_post_id;
+                thread.session.oldest_reply_id = thread
                     .stream
                     .buffer
                     .posts

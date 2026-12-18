@@ -24,7 +24,7 @@ impl AppState {
             self.clear_composer();
         }
         self.pending_attachments.clear();
-        self.protected_channel_draft = None;
+        self.drafts.protected_channel_draft = None;
         self.stream.reset();
         self.oldest_post_id = None;
         self.newest_post_id = None;
@@ -218,7 +218,7 @@ impl AppState {
         if self
             .thread
             .as_deref()
-            .is_some_and(|t| t.root_post_id == post.id)
+            .is_some_and(|t| t.session.root_post_id == post.id)
         {
             self.upsert_thread_reply(post.clone());
         }

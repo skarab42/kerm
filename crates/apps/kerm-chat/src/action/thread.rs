@@ -10,7 +10,7 @@ use super::{
     drafts::{clear_sent_draft_if_unchanged, sync_thread_draft},
     params::{MarkThreadReadParams, ThreadLoadParams},
 };
-use crate::state::{AppState, LoadedThreadPage, PaginationState, Screen};
+use crate::state::{AppState, LoadedThreadPage, Screen};
 
 /// Reduces thread loading and reply result actions.
 pub(super) fn reduce_thread(state: &mut AppState, action: ThreadAction) -> Vec<Effect> {
@@ -113,14 +113,15 @@ pub(super) fn handle_thread_loaded(state: &mut AppState, page: LoadedThreadPage)
     let Some(thread) = state.thread.as_deref_mut() else {
         return effects;
     };
-    if thread.root_post_id != root_post_id || thread.reply_count() == 0 {
+    if thread.session.root_post_id != root_post_id {
         return effects;
     }
-    let timestamp_ms = thread.latest_timestamp_ms();
-    if timestamp_ms == 0 || timestamp_ms <= thread.last_marked_read_at.unwrap_or(0) {
+    let Some(timestamp_ms) = thread
+        .session
+        .next_mark_read_timestamp(&thread.stream.buffer)
+    else {
         return effects;
-    }
-    thread.last_marked_read_at = Some(timestamp_ms);
+    };
     if let Some(server) = state.active_server() {
         effects.push(Effect::Post(PostEffect::MarkThreadRead(
             MarkThreadReadParams {
@@ -154,7 +155,7 @@ pub(super) fn handle_thread_load_failed(state: &mut AppState, failure: ThreadLoa
     let Some(thread) = state.thread.as_deref_mut() else {
         return;
     };
-    if !thread.matches_request(
+    if !thread.session.matches_request(
         failure.channel_id,
         failure.root_post_id,
         failure.request_id,
@@ -162,17 +163,8 @@ pub(super) fn handle_thread_load_failed(state: &mut AppState, failure: ThreadLoa
     ) {
         return;
     }
-    if failure.is_older_page {
-        thread.pagination = PaginationState::HasMore;
-        thread.pending_select_post_id = None;
-        thread.pending_select_pages = 0;
+    if thread.session.apply_load_failed(failure.is_older_page) {
         thread.stream.bump_revision();
-    } else {
-        thread.loading = false;
-        if thread.pagination != PaginationState::Loading {
-            thread.pending_select_post_id = None;
-            thread.pending_select_pages = 0;
-        }
     }
     state.set_error(failure.message);
 }
@@ -227,11 +219,10 @@ pub(super) fn handle_thread_reply_sent(
             .map(|s| (s.name.clone(), s.effective_team_id()))
     {
         if let Some(thread) = state.thread.as_deref_mut()
-            && thread.channel_id == channel_id
-            && thread.root_post_id == root_id
-            && timestamp_ms > thread.last_marked_read_at.unwrap_or(0)
+            && thread.session.channel_id == channel_id
+            && thread.session.root_post_id == root_id
         {
-            thread.last_marked_read_at = Some(timestamp_ms);
+            thread.session.record_marked_read(timestamp_ms);
         }
         effects.push(Effect::Post(PostEffect::MarkThreadRead(
             MarkThreadReadParams {
@@ -254,8 +245,10 @@ pub(super) fn handle_thread_reply_failed(state: &mut AppState, failure: ThreadRe
         return;
     }
     let matches_open_thread = state.thread.as_deref_mut().is_some_and(|thread| {
-        if thread.channel_id == failure.channel_id && thread.root_post_id == failure.root_post_id {
-            thread.in_flight_reply = None;
+        if thread.session.channel_id == failure.channel_id
+            && thread.session.root_post_id == failure.root_post_id
+        {
+            thread.session.in_flight_reply = None;
             true
         } else {
             false
@@ -271,14 +264,14 @@ fn clear_sent_thread_submission(state: &mut AppState, channel_id: Uuid, root_id:
     let Some(thread) = state.thread.as_deref_mut() else {
         return;
     };
-    if thread.channel_id != channel_id || thread.root_post_id != root_id {
+    if thread.session.channel_id != channel_id || thread.session.root_post_id != root_id {
         return;
     }
-    let Some(sent) = thread.in_flight_reply.take() else {
+    let Some(sent) = thread.session.in_flight_reply.take() else {
         return;
     };
-    if thread.pending_attachments == sent.attachments {
-        thread.pending_attachments.clear();
+    if thread.session.pending_attachments == sent.attachments {
+        thread.session.pending_attachments.clear();
     }
     if !editing_in_thread && thread.composer.lines().join("\n").trim() == sent.message {
         state.clear_thread_composer();
@@ -290,7 +283,7 @@ pub(super) fn maybe_prefetch_older_thread_posts(state: &mut AppState) -> Vec<Eff
     if !state
         .thread
         .as_deref()
-        .is_some_and(|t| t.stream.should_prefetch_older(t.pagination))
+        .is_some_and(|t| t.stream.should_prefetch_older(t.session.pagination))
     {
         return Vec::new();
     }
@@ -299,27 +292,22 @@ pub(super) fn maybe_prefetch_older_thread_posts(state: &mut AppState) -> Vec<Eff
 
 /// Continues upward pagination while a jump-to-reply target has not yet been loaded.
 pub(super) fn maybe_paginate_pending_thread_select(state: &mut AppState) -> Vec<Effect> {
-    const MAX_PENDING_SELECT_PAGES: u8 = 20;
     let Some(thread) = state.thread.as_deref_mut() else {
         return Vec::new();
     };
-    if thread.pending_select_post_id.is_none() || thread.pagination != PaginationState::HasMore {
+    if !thread.session.advance_pending_select_page() {
         return Vec::new();
     }
-    if thread.pending_select_pages >= MAX_PENDING_SELECT_PAGES {
-        thread.pending_select_post_id = None;
-        thread.pending_select_pages = 0;
-        return Vec::new();
-    }
-    thread.pending_select_pages += 1;
     request_older_thread_page(state)
 }
 
 fn request_older_thread_page(state: &mut AppState) -> Vec<Effect> {
-    let Some((channel_id, root_post_id, from_post)) = state.thread.as_deref().and_then(|t| {
-        t.oldest_reply_id
-            .map(|id| (t.channel_id, t.root_post_id, id))
-    }) else {
+    let Some((channel_id, root_post_id)) = state
+        .thread
+        .as_deref()
+        .filter(|t| t.session.oldest_reply_id.is_some())
+        .map(|t| (t.session.channel_id, t.session.root_post_id))
+    else {
         return Vec::new();
     };
     let Some(server) = state.active_server() else {
@@ -330,11 +318,13 @@ fn request_older_thread_page(state: &mut AppState) -> Vec<Effect> {
         state.workspace_generation,
         state.next_thread_request_id(),
     );
-    if let Some(thread) = state.thread.as_deref_mut() {
-        thread.pagination = PaginationState::Loading;
-        thread.older_request_id = request_id;
+    let Some(from_post) = state.thread.as_deref_mut().and_then(|thread| {
+        let cursor = thread.session.begin_older_page(request_id)?;
         thread.stream.bump_revision();
-    }
+        Some(cursor)
+    }) else {
+        return Vec::new();
+    };
     vec![Effect::Query(QueryEffect::LoadPostThread(
         ThreadLoadParams {
             generation,

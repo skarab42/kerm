@@ -76,8 +76,13 @@ fn render_thread_slot(
 ) -> u16 {
     if state.editing_post.is_some_and(|e| e.in_thread) {
         render_editing_line(frame, slot_area, &state.theme);
-    } else if !thread.pending_attachments.is_empty() {
-        render_attachments_line(frame, slot_area, &thread.pending_attachments, &state.theme);
+    } else if !thread.session.pending_attachments.is_empty() {
+        render_attachments_line(
+            frame,
+            slot_area,
+            &thread.session.pending_attachments,
+            &state.theme,
+        );
     }
     kerm_tui::render_completion_slot(
         frame,
@@ -98,7 +103,8 @@ fn record_thread_regions(state: &AppState, area: Rect, stream: Rect, composer: R
 
 fn render_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState, thread: &ThreadState) {
     let focused = state.focus == FocusPane::ThreadMessages;
-    let force_refresh = thread.loading || thread.pagination == PaginationState::Loading;
+    let force_refresh =
+        thread.session.loading || thread.session.pagination == PaginationState::Loading;
     let hyperlink_out = (state.osc8_hyperlinks && state.overlay == Overlay::None)
         .then_some(&state.hyperlink_regions);
     let top_line = render_cached_stream(
@@ -154,10 +160,10 @@ fn push_thread_replies(
         .buffer
         .posts
         .iter()
-        .filter(|post| post.id != thread.root_post_id)
+        .filter(|post| post.id != thread.session.root_post_id)
         .collect();
 
-    if thread.loading && replies.is_empty() {
+    if thread.session.loading && replies.is_empty() {
         push_thread_notice(builder, true, state);
         return;
     }
@@ -168,7 +174,7 @@ fn push_thread_replies(
 
     let label = format_replies_label(replies.len());
     builder.push(centered_divider(&label, builder.width, 14, &state.theme));
-    if thread.pagination == PaginationState::Loading {
+    if thread.session.pagination == PaginationState::Loading {
         builder.push(centered_divider(
             &t!("messages.loading_older"),
             builder.width,

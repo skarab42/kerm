@@ -116,7 +116,7 @@ fn build_reconnect_resync_effects(state: &mut AppState) -> Vec<Effect> {
     }
     if state.main_view == MainView::Threads {
         effects.extend(super::threads_view::refresh_threads_view(state));
-        if let Some(thread_ch) = state.thread.as_deref().map(|t| t.channel_id)
+        if let Some(thread_ch) = state.thread.as_deref().map(|t| t.session.channel_id)
             && state.active_channel_id != Some(thread_ch)
         {
             push_open_thread_refresh(state, generation, subdomain, thread_ch, &mut effects);
@@ -174,14 +174,14 @@ fn push_open_thread_refresh(
     let Some(root_post_id) = state
         .thread
         .as_deref()
-        .filter(|t| t.channel_id == channel_id)
-        .map(|t| t.root_post_id)
+        .filter(|t| t.session.channel_id == channel_id)
+        .map(|t| t.session.root_post_id)
     else {
         return;
     };
     let request_id = state.next_thread_request_id();
     if let Some(thread) = state.thread.as_deref_mut() {
-        thread.request_id = request_id;
+        thread.session.request_id = request_id;
     }
     effects.push(Effect::Query(QueryEffect::LoadPostThread(
         ThreadLoadParams {
@@ -263,7 +263,7 @@ fn handle_realtime_posts_event(
         );
     }
     if !is_thread_meta_event
-        && let Some(thread_ch) = state.thread.as_deref().map(|t| t.channel_id)
+        && let Some(thread_ch) = state.thread.as_deref().map(|t| t.session.channel_id)
         && state.active_channel_id != Some(thread_ch)
         && event_channel.is_none_or(|id| id == thread_ch)
     {

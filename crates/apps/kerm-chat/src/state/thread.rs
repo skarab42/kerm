@@ -1,218 +1,37 @@
 //! Open thread panel state, reply synchronization, and thread composer helpers.
 
-use std::collections::HashSet;
-
-use kerm_chat_api::models::{
-    post::{Post, PostList},
-    user::User,
+use kerm_chat_api::models::post::Post;
+pub(crate) use kerm_chat_core::thread::{
+    InFlightThreadReply, LoadedThreadPage, ThreadSession, ThreadUpsertOutcome,
 };
-use kerm_chat_core::{attachments::PendingAttachment, messages::is_deleted_post};
 use kerm_tui::{CompletionVisibility, ComposerStyle, InlineCycleState};
 use ratatui_textarea::TextArea;
 use rust_i18n::t;
 use uuid::Uuid;
 
-use super::{AppState, FocusPane, MainView, Overlay, PaginationState, stream::MessageStreamState};
+use super::{AppState, FocusPane, MainView, Overlay, stream::MessageStreamState};
 
-/// Loaded thread post page bundled for [`AppState::apply_thread_posts`].
-#[derive(Debug)]
-pub(crate) struct LoadedThreadPage {
-    pub(crate) channel_id: Uuid,
-    pub(crate) root_post_id: Uuid,
-    pub(crate) request_id: u64,
-    pub(crate) is_older_page: bool,
-    pub(crate) posts: PostList,
-    pub(crate) users: Vec<User>,
-}
-
-/// Snapshot of an in-flight thread reply so failure preserves the composer for retry.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct InFlightThreadReply {
-    pub(crate) message: String,
-    pub(crate) attachments: Vec<PendingAttachment>,
-}
-
-/// State for an open thread panel (root post, chronological replies, and dedicated composer).
+/// State for an open thread panel (headless session, scrollable stream, and dedicated composer).
 #[derive(Debug)]
 pub(crate) struct ThreadState {
-    pub(crate) root_post_id: Uuid,
-    pub(crate) channel_id: Uuid,
+    pub(crate) session: ThreadSession,
     pub(crate) stream: MessageStreamState,
-    pub(crate) pagination: PaginationState,
-    pub(crate) oldest_reply_id: Option<Uuid>,
-    pub(crate) loading: bool,
-    pub(crate) request_id: u64,
-    pub(crate) older_request_id: u64,
-    pub(crate) pending_select_post_id: Option<Uuid>,
-    pub(crate) pending_select_pages: u8,
     pub(crate) composer: TextArea<'static>,
     pub(crate) completion_visibility: CompletionVisibility,
     pub(crate) inline_cycle: InlineCycleState,
-    pub(crate) pending_attachments: Vec<PendingAttachment>,
-    pub(crate) in_flight_reply: Option<InFlightThreadReply>,
-    pub(crate) last_marked_read_at: Option<u64>,
 }
 
 impl ThreadState {
     /// Returns the number of replies (all posts except the root post).
     #[must_use]
     pub(crate) fn reply_count(&self) -> usize {
-        self.stream
-            .buffer
-            .posts
-            .iter()
-            .filter(|p| p.id != self.root_post_id)
-            .count()
+        self.session.reply_count(&self.stream.buffer)
     }
 
     /// Returns the root post (always the first entry if present).
     #[must_use]
     pub(crate) fn root_post(&self) -> Option<&Post> {
-        self.stream
-            .buffer
-            .posts
-            .iter()
-            .find(|p| p.id == self.root_post_id)
-            .or_else(|| self.stream.buffer.posts.first())
-    }
-
-    /// Returns the latest `create_at` timestamp in milliseconds across all loaded thread posts.
-    #[must_use]
-    pub(crate) fn latest_timestamp_ms(&self) -> u64 {
-        self.stream
-            .buffer
-            .posts
-            .iter()
-            .map(|p| p.create_at)
-            .max()
-            .unwrap_or(0)
-    }
-
-    /// Returns `true` if the given request parameters match this open thread and request ID.
-    #[must_use]
-    pub(crate) const fn matches_request(
-        &self,
-        channel_id: Uuid,
-        root_post_id: Uuid,
-        request_id: u64,
-        is_older_page: bool,
-    ) -> bool {
-        let expected = if is_older_page {
-            self.older_request_id
-        } else {
-            self.request_id
-        };
-        self.channel_id.as_u128() == channel_id.as_u128()
-            && self.root_post_id.as_u128() == root_post_id.as_u128()
-            && expected == request_id
-    }
-
-    fn apply_page(&mut self, posts: PostList, is_older_page: bool) {
-        let was_loading = self.loading;
-        let prev_oldest = self.oldest_reply_id;
-        let incoming: Vec<Post> = posts
-            .posts
-            .into_values()
-            .filter(|p| !is_deleted_post(p))
-            .collect();
-        if is_older_page {
-            self.merge_older_posts(incoming);
-        } else {
-            self.merge_refresh(incoming, posts.has_next);
-        }
-        self.oldest_reply_id = self
-            .stream
-            .buffer
-            .posts
-            .iter()
-            .find(|p| p.id != self.root_post_id)
-            .map(|p| p.id);
-        if is_older_page
-            || (was_loading || prev_oldest.is_none()) && self.pagination != PaginationState::Loading
-        {
-            let advanced = !is_older_page || self.oldest_reply_id != prev_oldest;
-            self.pagination = if posts.has_next && self.oldest_reply_id.is_some() && advanced {
-                PaginationState::HasMore
-            } else {
-                PaginationState::Exhausted
-            };
-        }
-        if !is_older_page {
-            self.loading = false;
-        }
-        self.resolve_pending_select();
-        self.stream.bump_revision();
-    }
-
-    /// Selects `pending_select_post_id` once loaded, or clears it when pagination is exhausted.
-    fn resolve_pending_select(&mut self) {
-        let Some(target_id) = self.pending_select_post_id else {
-            return;
-        };
-        if self.stream.buffer.posts.iter().any(|p| p.id == target_id) {
-            self.pending_select_post_id = None;
-            self.pending_select_pages = 0;
-            self.stream.selected_post_id = Some(target_id);
-            self.stream.pending_scroll_to_selected.set(true);
-        } else if self.pagination == PaginationState::Exhausted {
-            self.pending_select_post_id = None;
-            self.pending_select_pages = 0;
-        }
-    }
-
-    /// Sorts thread posts root-first, then chronologically by `create_at`.
-    fn sort_posts(&mut self) {
-        let root_id = self.root_post_id;
-        self.stream
-            .buffer
-            .posts
-            .sort_by_key(|post| (post.id != root_id, post.create_at));
-    }
-
-    /// Prepends older thread posts without duplicates and sorts root-first chronologically.
-    fn merge_older_posts(&mut self, incoming: Vec<Post>) {
-        for post in incoming {
-            if !self.stream.buffer.posts.iter().any(|p| p.id == post.id) {
-                self.stream.buffer.posts.push(post);
-            }
-        }
-        self.sort_posts();
-    }
-
-    /// Merges a refreshed newest thread page while preserving older paginated replies.
-    fn merge_refresh(&mut self, incoming: Vec<Post>, has_next: bool) {
-        if incoming.is_empty() {
-            return;
-        }
-        let root_id = self.root_post_id;
-        let incoming_ids: HashSet<Uuid> = incoming.iter().map(|p| p.id).collect();
-        let window_start = if has_next {
-            incoming
-                .iter()
-                .filter(|p| p.id != root_id)
-                .map(|p| p.create_at)
-                .min()
-                .unwrap_or(u64::MAX)
-        } else {
-            0
-        };
-        self.stream.buffer.posts.retain(|post| {
-            post.id == root_id || post.create_at < window_start || incoming_ids.contains(&post.id)
-        });
-        for post in incoming {
-            if let Some(existing) = self
-                .stream
-                .buffer
-                .posts
-                .iter_mut()
-                .find(|p| p.id == post.id)
-            {
-                *existing = post;
-            } else {
-                self.stream.buffer.posts.push(post);
-            }
-        }
-        self.sort_posts();
+        self.session.root_post(&self.stream.buffer)
     }
 }
 
@@ -226,7 +45,9 @@ impl AppState {
     /// Returns `true` if the open thread panel is currently loading its replies.
     #[must_use]
     pub(crate) fn is_thread_loading(&self) -> bool {
-        self.thread.as_deref().is_some_and(|thread| thread.loading)
+        self.thread
+            .as_deref()
+            .is_some_and(|thread| thread.session.loading)
     }
 
     /// Opens the thread for `root_post` and focuses the dedicated thread reply composer.
@@ -241,22 +62,11 @@ impl AppState {
         ));
 
         self.thread = Some(Box::new(ThreadState {
-            root_post_id,
-            channel_id,
+            session: ThreadSession::new(channel_id, root_post_id, request_id),
             stream: MessageStreamState::with_posts(vec![root_post]),
-            pagination: PaginationState::Exhausted,
-            oldest_reply_id: None,
-            loading: true,
-            request_id,
-            older_request_id: 0,
-            pending_select_post_id: None,
-            pending_select_pages: 0,
             composer,
             completion_visibility: CompletionVisibility::Visible,
             inline_cycle: InlineCycleState::default(),
-            pending_attachments: Vec::new(),
-            in_flight_reply: None,
-            last_marked_read_at: None,
         }));
         self.focus = FocusPane::ThreadComposer;
         self.restore_thread_draft(channel_id, root_post_id);
@@ -288,7 +98,7 @@ impl AppState {
         let Some(thread) = self.thread.as_deref_mut() else {
             return false;
         };
-        if !thread.matches_request(
+        if !thread.session.matches_request(
             page.channel_id,
             page.root_post_id,
             page.request_id,
@@ -296,7 +106,15 @@ impl AppState {
         ) {
             return false;
         }
-        thread.apply_page(page.posts, page.is_older_page);
+        if let Some(selected_id) =
+            thread
+                .session
+                .apply_page(&mut thread.stream.buffer, page.posts, page.is_older_page)
+        {
+            thread.stream.selected_post_id = Some(selected_id);
+            thread.stream.pending_scroll_to_selected.set(true);
+        }
+        thread.stream.bump_revision();
         self.insert_users(page.users);
         self.sync_open_thread_reply_count();
         true
@@ -304,40 +122,30 @@ impl AppState {
 
     /// Inserts or updates a post in the open thread (reply or root) and syncs the root reply count.
     pub(crate) fn upsert_thread_reply(&mut self, post: Post) {
+        let post_id = post.id;
         let Some(thread) = self.thread.as_deref_mut() else {
             return;
         };
-        if thread.channel_id != post.channel_id
-            || thread.root_post_id != post.root_id.unwrap_or(post.id)
-        {
-            return;
-        }
-
-        if is_deleted_post(&post) {
-            if thread.root_post_id == post.id {
+        match thread.session.upsert_post(&mut thread.stream.buffer, post) {
+            ThreadUpsertOutcome::Ignored => return,
+            ThreadUpsertOutcome::RootDeleted => {
                 self.close_thread();
                 return;
             }
-            if !thread.stream.remove_post(post.id) {
-                return;
+            ThreadUpsertOutcome::Deleted => {
+                if thread.stream.selected_post_id == Some(post_id) {
+                    thread.stream.selected_post_id = None;
+                }
+                thread.stream.bump_revision();
             }
-        } else {
-            if let Some(existing) = thread
-                .stream
-                .buffer
-                .posts
-                .iter_mut()
-                .find(|p| p.id == post.id)
-            {
-                *existing = post;
-            } else {
-                thread.stream.buffer.posts.push(post);
-                thread.sort_posts();
+            ThreadUpsertOutcome::Updated => {
+                thread.stream.bump_revision();
+            }
+            ThreadUpsertOutcome::Inserted => {
                 thread.stream.scroll_from_bottom.set(0);
+                thread.stream.bump_revision();
             }
-            thread.stream.bump_revision();
         }
-
         self.sync_open_thread_reply_count();
     }
 
@@ -345,25 +153,11 @@ impl AppState {
         let Some(thread) = self.thread.as_deref() else {
             return;
         };
-        let root_id = thread.root_post_id;
-        let loaded = u64::try_from(thread.reply_count()).unwrap_or(u64::MAX);
-        let is_exact = thread.pagination == PaginationState::Exhausted;
-        if let Some(root) = self
-            .stream
-            .buffer
-            .posts
-            .iter_mut()
-            .find(|p| p.id == root_id)
+        if thread
+            .session
+            .sync_root_reply_count(&thread.stream.buffer, &mut self.stream.buffer)
         {
-            let next = if is_exact {
-                loaded
-            } else {
-                root.reply_count.max(loaded)
-            };
-            if root.reply_count != next {
-                root.reply_count = next;
-                self.stream.bump_revision();
-            }
+            self.stream.bump_revision();
         }
     }
 }

@@ -19,16 +19,6 @@ pub const MAX_CHANNEL_POSTS_BUFFER: usize = 500;
 /// Page size requested when fetching initial or older channel posts.
 pub const POSTS_PAGE_SIZE: u16 = 50;
 
-/// Controls whether a successful post send should delete the target's saved draft.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum DraftClearPolicy {
-    /// Never delete a saved draft (e.g. `/msg` or `/me`).
-    Keep,
-    /// Delete the draft only if it still matches the snapshot captured at submit time
-    /// or the sent message itself (e.g. flushed while in flight).
-    IfUnchanged(Option<String>),
-}
-
 /// Initial workspace data loaded asynchronously on startup or workspace switch.
 #[derive(Debug)]
 pub struct WorkspaceSnapshot {

@@ -25,7 +25,7 @@ pub(super) fn build_thread_row<'a>(
     let is_open = state
         .thread
         .as_deref()
-        .is_some_and(|t| t.root_post_id == summary.id);
+        .is_some_and(|t| t.session.root_post_id == summary.id);
     let bar = if is_selected && focused {
         Span::styled("┃ ", Style::default().fg(state.theme.accent))
     } else if is_open || is_selected {

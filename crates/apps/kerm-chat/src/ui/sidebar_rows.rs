@@ -116,10 +116,9 @@ fn is_draft_active(state: &AppState, entry: &DraftEntry) -> bool {
     let Some(root_id) = entry.root_id else {
         return state.active_channel_id == Some(entry.channel_id);
     };
-    state
-        .thread
-        .as_deref()
-        .is_some_and(|t| t.channel_id == entry.channel_id && t.root_post_id == root_id)
+    state.thread.as_deref().is_some_and(|t| {
+        t.session.channel_id == entry.channel_id && t.session.root_post_id == root_id
+    })
 }
 
 fn build_draft_item<'a>(
@@ -177,10 +176,11 @@ fn build_threads_view_item<'a>(
     } else {
         Span::raw("  ")
     };
-    let badge = if state.unread_threads_mentions > 0 {
-        Some(UnreadBadge::Mention(state.unread_threads_mentions))
-    } else if state.unread_threads_count > 0 {
-        Some(UnreadBadge::Unread(state.unread_threads_count))
+    let inbox = &state.threads_view.inbox;
+    let badge = if inbox.unread_threads_mentions > 0 {
+        Some(UnreadBadge::Mention(inbox.unread_threads_mentions))
+    } else if inbox.unread_threads_count > 0 {
+        Some(UnreadBadge::Unread(inbox.unread_threads_count))
     } else {
         None
     };

@@ -1,5 +1,6 @@
 //! Thread read/unread/unfollow mutation actions for the dedicated Threads view.
 
+use kerm_chat_core::threads_view::{thread_is_unread, thread_read_timestamp_ms};
 use rust_i18n::t;
 
 use crate::{
@@ -29,11 +30,10 @@ pub(super) fn toggle_selected_thread_read(state: &mut AppState) -> Vec<Effect> {
         return Vec::new();
     };
     let generation = state.workspace_generation;
-    let is_unread = summary.unread_replies > 0 || summary.unread_mentions > 0;
 
     let mut effects = Vec::new();
-    if is_unread {
-        let timestamp_ms = summary.last_reply_at.max(summary.post.create_at).max(1);
+    if thread_is_unread(&summary) {
+        let timestamp_ms = thread_read_timestamp_ms(&summary);
         state.mark_thread_read_local(summary.id);
         effects.push(Effect::Post(PostEffect::MarkThreadRead(
             MarkThreadReadParams {
@@ -90,7 +90,7 @@ pub(super) fn unfollow_selected_thread(state: &mut AppState) -> Vec<Effect> {
     if state
         .thread
         .as_deref()
-        .is_some_and(|t| t.root_post_id == summary.id)
+        .is_some_and(|t| t.session.root_post_id == summary.id)
     {
         effects.extend(close_thread_with_draft_sync(state));
     }

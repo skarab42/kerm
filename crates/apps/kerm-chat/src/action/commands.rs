@@ -107,7 +107,7 @@ fn send_chat_message(state: &mut AppState, message: String, clears_draft: bool) 
     let draft_policy = if clears_draft {
         let snapshot = state.draft_message(channel_id, None).map(str::to_owned);
         if snapshot.is_some() {
-            state.protected_channel_draft = Some(channel_id);
+            state.drafts.protected_channel_draft = Some(channel_id);
         }
         DraftClearPolicy::IfUnchanged(snapshot)
     } else {
@@ -237,8 +237,8 @@ pub(super) fn clipboard_read_effect(state: &AppState, in_thread: bool) -> Vec<Ef
     let target = if in_thread {
         state.thread.as_deref().map(|t| ClipboardTarget {
             generation: state.workspace_generation,
-            channel_id: t.channel_id,
-            root_post_id: Some(t.root_post_id),
+            channel_id: t.session.channel_id,
+            root_post_id: Some(t.session.root_post_id),
         })
     } else {
         state.active_channel_id.map(|channel_id| ClipboardTarget {
@@ -258,10 +258,9 @@ fn is_clipboard_target_active(state: &AppState, target: ClipboardTarget) -> bool
         return false;
     }
     if let Some(root_post_id) = target.root_post_id {
-        return state
-            .thread
-            .as_deref()
-            .is_some_and(|t| t.channel_id == target.channel_id && t.root_post_id == root_post_id);
+        return state.thread.as_deref().is_some_and(|t| {
+            t.session.channel_id == target.channel_id && t.session.root_post_id == root_post_id
+        });
     }
     state.active_channel_id == Some(target.channel_id)
 }
@@ -290,7 +289,7 @@ fn queue_attachment(state: &mut AppState, attachment: PendingAttachment, in_thre
         let Some(thread) = state.thread.as_deref_mut() else {
             return;
         };
-        thread.pending_attachments.push(attachment);
+        thread.session.pending_attachments.push(attachment);
     } else {
         state.pending_attachments.push(attachment);
     }
