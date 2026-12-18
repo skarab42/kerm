@@ -1,0 +1,76 @@
+# `kerm-chat` Visual Documentation Demos
+
+Reproducible, offline-recorded terminal demos of `kerm-chat` powered by [VHS](https://github.com/charmbracelet/vhs) and the deterministic local [`kerm-chat-demo`](../../../crates/apps/kerm-chat-demo) server (loopback kChat v4 REST + Pusher v7 WebSocket, zero external network or real credentials).
+
+## Demos
+
+### 1. Workspace Navigation & Rich Markdown
+
+Showcases `#general` (Markdown, reactions, wide GFM table, permalink quote card), Quick Switcher (`Ctrl+K`), `#dev` (unread separator + syntax-highlighted Rust/TOML code blocks), and `#ops` (`@alex` mention + CI bot deployment card).
+
+![kerm-chat navigation demo](out/01-navigation.gif)
+
+### 2. Dedicated Threads Inbox & Live Replies
+
+Opens the dedicated Threads view (`Ctrl+T`), expands the 3-reply thread in the split detail pane, and sends a live reply delivered over the local Pusher v7 WebSocket.
+
+![kerm-chat threads demo](out/02-threads.gif)
+
+### 3. Live-Preview Theme Picker
+
+Runs `/theme` to cycle live through the built-in semantic palettes (`charm` → `tokyo` → `laurent` → `light` → `tokyo`) and applies `tokyo`.
+
+![kerm-chat themes demo](out/03-themes.gif)
+
+---
+
+## Recording Locally
+
+### Prerequisites
+
+Install `vhs`, `ttyd`, and `ffmpeg` and ensure all three are available on `PATH`:
+
+```powershell
+# Windows (winget)
+winget install Charmbracelet.VHS tsl0922.ttyd Gyan.FFmpeg
+```
+
+### Run the Pipeline
+
+From the repository root:
+
+```powershell
+# Build `kerm-chat` + `kerm-chat-demo` and record all `[0-9]*.tape` scenarios
+pwsh -NoProfile -File docs/demos/chat/record.ps1
+
+# Re-record a single scenario without rebuilding binaries
+pwsh -NoProfile -File docs/demos/chat/record.ps1 -Tape 02-threads -SkipBuild
+
+# Keep each tape's isolated temp config directory for debugging
+pwsh -NoProfile -File docs/demos/chat/record.ps1 -Tape 01-navigation -SkipBuild -KeepConfig
+```
+
+For each tape, `record.ps1` spawns a fresh `kerm-chat-demo` instance on ephemeral loopback ports, creates an isolated `KERM_CHAT_CONFIG_DIR`, runs `vhs`, and tears down both the server and temp config directory in a `finally` block. Outputs are written to `docs/demos/chat/out/`.
+
+---
+
+## Adding a New Feature Demo
+
+1. Create `docs/demos/chat/NN-feature.tape` (numbered so `record.ps1` picks it up automatically).
+2. Start the tape with `Source docs/demos/chat/_base.tape` and declare `Output docs/demos/chat/out/NN-feature.gif` (plus a keyframe `Screenshot docs/demos/chat/out/NN-feature.png` for visual review).
+3. Launch `kerm-chat` inside a `Hide` … `Show` block so shell noise stays hidden:
+
+   ```tape
+   Source docs/demos/chat/_base.tape
+
+   Output docs/demos/chat/out/04-my-feature.gif
+
+   Hide
+   Type "& $env:KERM_CHAT_BIN --lang en --theme charm --keymap default --log-file (Join-Path $env:KERM_CHAT_CONFIG_DIR 'kerm-chat.log')"
+   Enter
+   Sleep 2.5s
+   Show
+   ```
+
+4. Keep each clip focused and concise (~8–15 seconds) and end cleanly with `Ctrl+C`.
+5. Validate syntax with `vhs validate docs/demos/chat/NN-feature.tape`, record with `record.ps1 -Tape NN-feature`, and embed the resulting GIF in this file.
