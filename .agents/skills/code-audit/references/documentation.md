@@ -7,3 +7,5 @@ Trace a disputed default through `clap` parsing, `ConfigStore` (`config.toml`, `
 For an omission, identify the step where the reader is blocked or misdirected (especially standalone API/Pusher contracts—`kerm` docs must never depend on external local repos). A short guide can be adequate when it links to a maintained canonical doc that supplies the prerequisite and verifiable result.
 
 Report the reader-visible mismatch separately from any open decision about which promise to change. Find the canonical owner and its affected links, examples, and consumers. A concise spec that delegates exact crate versions, struct fields, theme colors, or translation strings to code/config (`Cargo.toml`, `theme.rs`, `locales/*.toml`) is sound—never flag omitted verbatim code/config as a documentation defect.
+
+**ADR immutability check (blocking):** Accepted ADRs (`docs/adr/NNNN-*.md`) are strictly immutable/forward-only per `AGENTS.md`. Flag any modification to the body of an accepted ADR (anything other than a `Status: Superseded by ...` transition) as a blocking `AGENTS.md` violation; architectural changes must be recorded in a new ADR instead.

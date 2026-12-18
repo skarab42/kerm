@@ -1,6 +1,6 @@
 # kerm Keybindings
 
-Single source of truth for keyboard presets, named custom keymaps (`<config_dir>/kerm/keymaps/<name>.toml`), and action bindings across all `kerm` TUI applications (`kerm-chat`, `kerm-meet`, and shared modals/lists). See [ADR 0001](adr/0001-keymap-architecture-and-boundaries.md) for the keymap architecture and the boundary between configurable actions and inline text-editor primitives.
+Single source of truth for keyboard presets, named custom keymaps (`<config_dir>/kerm/keymaps/<name>.toml`), and action bindings across all `kerm` TUI applications (`kerm-chat`, `kerm-meet`, and shared modals/lists). See [ADR 0001](adr/0001-keymap-architecture-and-boundaries.md) and [ADR 0003](adr/0003-named-custom-keymaps.md) for the keymap architecture, named custom keymaps, and the boundary between configurable actions and inline text-editor primitives.
 
 ---
 
