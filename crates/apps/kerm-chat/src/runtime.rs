@@ -134,6 +134,7 @@ async fn run_loop(
         .hd
         .clear_if_deactivated(&mut stdout(), state.graphics_protocol, false);
     draft_tasks::flush_and_drain_drafts(&mut ctx, &mut state, rx).await;
+    ctx.shutdown_realtime().await;
     info!("kerm-chat TUI exited cleanly");
     Ok(())
 }
@@ -158,6 +159,9 @@ async fn apply_loop_event(
                     req,
                 )
                 .await;
+                if let Some(rt) = &ctx.realtime {
+                    rt.wake();
+                }
                 (Some(LoopEvent::Action(done)), true, true)
             } else {
                 (pending, redraw, true)

@@ -72,7 +72,15 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
         Action::FocusChanged(focused) => {
             state.terminal_focused = focused;
             if focused {
-                workspace::maybe_emit_read_receipt(state)
+                let mut effects = workspace::maybe_emit_read_receipt(state);
+                if matches!(
+                    state.connection_state,
+                    kerm_chat_rt::ConnectionState::Connected
+                        | kerm_chat_rt::ConnectionState::Reconnecting { .. }
+                ) {
+                    effects.push(Effect::Session(SessionEffect::WakeRealtime));
+                }
+                effects
             } else {
                 Vec::new()
             }

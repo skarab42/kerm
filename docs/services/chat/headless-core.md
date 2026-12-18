@@ -37,7 +37,9 @@ crates/core/
 
 crates/services/
  ├── kerm-chat-api      (unchanged — depends on kerm-core)
- ├── kerm-chat-rt       (unchanged — depends on kerm-core, kerm-chat-api)
+ ├── kerm-chat-rt       (Pusher v7 WebSocket transport: equal-jitter exponential reconnect backoff,
+ │                       `RealtimeCommand::Wake` post-sleep probe/backoff-interrupt, graceful
+ │                       `ws.close(None)` shutdown — depends on kerm-core, kerm-chat-api)
  └── kerm-chat-core     (depends on kerm-core, kerm-app, kerm-chat-api — owns attachments,
                          command, config, domain, drafts, loader, lookup, markdown, messages, model,
                          notify, onboarding, permalink, reactions, realtime, sidebar, sync, thread,

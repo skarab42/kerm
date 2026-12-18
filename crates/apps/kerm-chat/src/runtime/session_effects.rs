@@ -8,7 +8,7 @@ use kerm_chat_core::{
 use kerm_chat_rt::{PusherConfig, RealtimeCommand, WorkspaceSubscription, run_session};
 use kerm_core::AuthBackend;
 use rust_i18n::t;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tracing::{info, warn};
 
 use super::{
@@ -195,36 +195,49 @@ pub(super) fn start_realtime_session(
     let tx_actions = ctx.tx.clone();
     let (cmd_tx, mut cmd_rx) = mpsc::channel(REALTIME_CHANNEL_CAPACITY);
     let (rt_tx, mut rt_rx) = mpsc::channel(REALTIME_CHANNEL_CAPACITY);
-    ctx.realtime_cmd_tx = Some(cmd_tx);
+    let (stop_tx, mut stop_rx) = oneshot::channel::<()>();
 
     let config = PusherConfig::new(vec![sub]);
     let session = tokio::spawn(async move {
         run_session(&api, &config, &rt_tx, &mut cmd_rx).await;
     });
     let forwarder = tokio::spawn(async move {
-        while let Some(event) = rt_rx.recv().await {
-            if tx_actions
-                .send(Action::Realtime { generation, event })
-                .await
-                .is_err()
-            {
-                break;
+        loop {
+            let event = tokio::select! {
+                biased;
+                _ = &mut stop_rx => break,
+                maybe_event = rt_rx.recv() => match maybe_event {
+                    Some(ev) => ev,
+                    None => break,
+                },
+            };
+            tokio::select! {
+                biased;
+                _ = &mut stop_rx => break,
+                res = tx_actions.send(Action::Realtime { generation, event }) => {
+                    if res.is_err() {
+                        break;
+                    }
+                }
             }
         }
     });
-    ctx.realtime = Some(RealtimeHandle { session, forwarder });
+    ctx.realtime = Some(RealtimeHandle::new(session, forwarder, stop_tx, cmd_tx));
 }
 
 pub(super) fn stop_realtime_session(ctx: &mut RuntimeContext) {
     ctx.realtime = None;
-    ctx.realtime_cmd_tx = None;
 }
 
 pub(super) fn send_realtime_cmd(ctx: &RuntimeContext, cmd: RealtimeCommand) {
-    if let Some(cmd_tx) = &ctx.realtime_cmd_tx
-        && let Err(err) = cmd_tx.try_send(cmd)
-    {
-        warn!(error = %err, "failed to enqueue realtime command");
+    if let Some(rt) = &ctx.realtime {
+        rt.send(cmd);
+    }
+}
+
+pub(super) fn wake_realtime_session(ctx: &RuntimeContext) {
+    if let Some(rt) = &ctx.realtime {
+        rt.wake();
     }
 }
 

@@ -10,7 +10,10 @@ use kerm_chat_core::{
 };
 use kerm_chat_rt::RealtimeCommand;
 use kerm_tui::{NotifyCapabilities, TuiPreferences};
-use tokio::{sync::mpsc, task::JoinHandle};
+use tokio::{
+    sync::{mpsc, oneshot},
+    task::JoinHandle,
+};
 use uuid::Uuid;
 
 use super::{
@@ -22,16 +25,89 @@ use super::{
 };
 use crate::action::{Action, WorkspaceAction, params::PostLoadParams};
 
-/// Owns both the Pusher session task and its event-forwarding task, aborting both on drop.
+const REALTIME_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Owns the Pusher session task, its event-forwarding task, and its command sender.
+///
+/// Shutting down or dropping the handle signals the forwarder to stop (dropping `rt_rx` so
+/// `kerm_chat_rt::run_session` sends a WebSocket close frame `ws.close(None)` before exiting)
+/// and waits up to [`REALTIME_SHUTDOWN_TIMEOUT`] before falling back to task abort.
 pub(super) struct RealtimeHandle {
-    pub(super) session: JoinHandle<()>,
-    pub(super) forwarder: JoinHandle<()>,
+    session: Option<JoinHandle<()>>,
+    forwarder: JoinHandle<()>,
+    stop_tx: Option<oneshot::Sender<()>>,
+    cmd_tx: mpsc::Sender<RealtimeCommand>,
+}
+
+impl RealtimeHandle {
+    pub(super) const fn new(
+        session: JoinHandle<()>,
+        forwarder: JoinHandle<()>,
+        stop_tx: oneshot::Sender<()>,
+        cmd_tx: mpsc::Sender<RealtimeCommand>,
+    ) -> Self {
+        Self {
+            session: Some(session),
+            forwarder,
+            stop_tx: Some(stop_tx),
+            cmd_tx,
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn stub(cmd_tx: mpsc::Sender<RealtimeCommand>) -> Self {
+        let (stop_tx, stop_rx) = oneshot::channel::<()>();
+        let forwarder = tokio::spawn(async move {
+            drop(stop_rx.await);
+        });
+        let session = tokio::spawn(async {});
+        Self::new(session, forwarder, stop_tx, cmd_tx)
+    }
+
+    pub(super) fn send(&self, cmd: RealtimeCommand) {
+        if let Err(err) = self.cmd_tx.try_send(cmd) {
+            tracing::warn!(error = %err, "failed to enqueue realtime command");
+        }
+    }
+
+    /// Interrupts reconnect backoff or immediately probes an active Pusher connection.
+    pub(super) fn wake(&self) {
+        self.send(RealtimeCommand::Wake);
+    }
+
+    /// Gracefully shuts down the realtime session and awaits its WebSocket close handshake up to
+    /// [`REALTIME_SHUTDOWN_TIMEOUT`].
+    pub(super) async fn shutdown(mut self) {
+        drop(self.stop_tx.take());
+        if let Some(mut session) = self.session.take()
+            && tokio::time::timeout(REALTIME_SHUTDOWN_TIMEOUT, &mut session)
+                .await
+                .is_err()
+        {
+            session.abort();
+        }
+    }
 }
 
 impl Drop for RealtimeHandle {
     fn drop(&mut self) {
-        self.session.abort();
-        self.forwarder.abort();
+        drop(self.stop_tx.take());
+        let Some(mut session) = self.session.take() else {
+            return;
+        };
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn(async move {
+                if tokio::time::timeout(REALTIME_SHUTDOWN_TIMEOUT, &mut session)
+                    .await
+                    .is_err()
+                {
+                    session.abort();
+                }
+            });
+        } else {
+            self.forwarder.abort();
+            session.abort();
+        }
     }
 }
 
@@ -44,7 +120,6 @@ pub(super) struct RuntimeContext {
     pub(super) notify_caps: NotifyCapabilities,
     pub(super) tx: mpsc::Sender<Action>,
     pub(super) realtime: Option<RealtimeHandle>,
-    pub(super) realtime_cmd_tx: Option<mpsc::Sender<RealtimeCommand>>,
     pub(super) channels_refresh: RefreshCoalescer<RefreshChannelsJob>,
     pub(super) statuses_refresh: RefreshCoalescer<RefreshStatusesParams>,
     pub(super) posts_refresh: RefreshCoalescer<PostLoadParams>,
@@ -82,7 +157,6 @@ impl RuntimeContext {
             notify_caps,
             tx,
             realtime: None,
-            realtime_cmd_tx: None,
             channels_refresh: RefreshCoalescer::default(),
             statuses_refresh: RefreshCoalescer::default(),
             posts_refresh: RefreshCoalescer::default(),
@@ -95,6 +169,12 @@ impl RuntimeContext {
         self.channels_refresh = RefreshCoalescer::default();
         self.statuses_refresh = RefreshCoalescer::default();
         self.posts_refresh = RefreshCoalescer::default();
+    }
+
+    pub(super) async fn shutdown_realtime(&mut self) {
+        if let Some(rt) = self.realtime.take() {
+            rt.shutdown().await;
+        }
     }
 
     pub(super) fn env_display(&self) -> String {

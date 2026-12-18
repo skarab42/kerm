@@ -25,7 +25,7 @@ kerm/
     ├── services/                   # Pure domain clients & headless engines (0 UI, 0 i18n)
     │   ├── kerm-chat-api/          # Pure HTTP client, domain types, PHP quirk deserializers
     │   ├── kerm-chat-core/         # Headless chat domain core (config, loaders incl. dm/meet, typed LoadErrorReason, pure media/RGBA decoder, domain & onboarding storage models, slash & inline command completion, chat Markdown prep, notifications policy/mentions/cooldown, Pusher v7 payload decoders & RealtimeSyncState, reactions, typing tracker, sidebar partitioning & /mute resolution, post buffer & author/attachment domain helpers, thread sessions & threads inbox, draft store & clear policy, fuzzy lookup & custom status parsing, local permalink upgrade & jump resolution, concurrency sync primitives)
-    │   ├── kerm-chat-rt/           # Pusher v7 WebSocket client & event decoder
+    │   ├── kerm-chat-rt/           # Pusher v7 WebSocket client (equal-jitter reconnect backoff, Wake probe/backoff-interrupt, graceful close) & event decoder
     │   ├── kerm-meet-rt/           # Pure-Rust XMPP-over-WebSocket (RFC 7395), MUC & Jingle signaling
     │   └── kerm-meet-media/        # Pure-Rust WebRTC (str0m), TURN (turns TCP:443), Colibri SCTP, Opus 48 kHz, VP8 decode/encode, cpal audio & nokhwa webcam
     └── apps/                       # Dedicated TUI binaries (lib.rs + thin main.rs + locales/{en,fr}.toml)
@@ -41,7 +41,7 @@ crates/apps/kerm-chat (binary + lib)
  ├── kerm-tui         (semantic themes, shared TUI components, terminal/event/VT100 helpers — locale-agnostic; depends on kerm-core, kerm-app)
  ├── kerm-chat-api    (pure REST client; depends on kerm-core)
  ├── kerm-chat-core   (headless chat config, loaders, media decoder, domain models, command & inline completion, Markdown prep, notify policy, realtime decoders/sync, reactions, typing, sidebar, messages, thread/threads_view, drafts, lookup, permalink, concurrency sync; depends on kerm-core, kerm-app, kerm-chat-api)
- └── kerm-chat-rt     (Pusher v7 WebSocket; depends on kerm-core, kerm-chat-api)
+ └── kerm-chat-rt     (Pusher v7 WebSocket with jittered backoff, Wake probe & graceful close; depends on kerm-core, kerm-chat-api)
 ```
 
 - `kerm-core`, `kerm-app`, and `crates/services/*` have zero awareness of CLI parsing (`clap`), Ratatui, terminals, or locales.

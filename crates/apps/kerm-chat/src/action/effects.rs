@@ -69,6 +69,7 @@ pub(crate) enum SessionEffect {
         subscription: WorkspaceSubscription,
     },
     StopRealtime,
+    WakeRealtime,
     Logout {
         generation: u64,
     },

@@ -131,7 +131,10 @@ kChat does **not** use `/api/v4/websocket`. It uses **Pusher Channels Protocol v
    wss://websocket.kchat.infomaniak.com/app/kchat-key?protocol=7&client=kerm-chat&version=0.1.0&flash=false
    ```
 2. Server sends `pusher:connection_established` whose JSON `data` string contains `{ "socket_id": "<id>", "activity_timeout": <secs> }`.
-3. Keepalive: if no message arrives within `activity_timeout`, send `{ "event": "pusher:ping", "data": {} }` and expect `pusher:pong`; reconnect with bounded exponential backoff if unresponsive.
+3. Keepalive & lifecycle:
+   - If no message arrives within `activity_timeout`, send `{ "event": "pusher:ping", "data": {} }` and expect `pusher:pong` within `pong_timeout`; reconnect with bounded exponential backoff and equal jitter (`[ceiling / 2, ceiling]`) if unresponsive.
+   - `RealtimeCommand::Wake` immediately interrupts any active reconnect backoff sleep (resetting the attempt counter) or, when already connected, immediately sends `pusher:ping` and arms `pong_timeout` (unless a ping is already in flight) to detect dead half-open TCP sockets after OS sleep/resume.
+   - Graceful shutdown: dropping the event receiver signals `run_session` to send a WebSocket Close frame (`ws.close(None)`) before exiting.
 
 ### 5.2 Channel Authorization & Subscription
 
