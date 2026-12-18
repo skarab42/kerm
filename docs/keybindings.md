@@ -1,6 +1,6 @@
 # kerm Keybindings
 
-Single source of truth for keyboard presets, `keymap.toml` customization, and action bindings across all `kerm` TUI applications (`kerm-chat`, `kerm-meet`, and shared modals/lists). See [ADR 0001](adr/0001-keymap-architecture-and-boundaries.md) for the keymap architecture and the boundary between configurable actions and inline text-editor primitives.
+Single source of truth for keyboard presets, named custom keymaps (`<config_dir>/kerm/keymaps/<name>.toml`), and action bindings across all `kerm` TUI applications (`kerm-chat`, `kerm-meet`, and shared modals/lists). See [ADR 0001](adr/0001-keymap-architecture-and-boundaries.md) for the keymap architecture and the boundary between configurable actions and inline text-editor primitives.
 
 ---
 
@@ -14,30 +14,34 @@ Single source of truth for keyboard presets, `keymap.toml` customization, and ac
 | `vim` | Vim-first navigation (`Ctrl+U`/`Ctrl+D`, `Ctrl+B`, `g g`/`{`, `G`/`}`, `/` search, `g f` permalink, `z a` section fold, `Alt+j`/`Alt+k` channel switching). |
 | `vscode` | IDE-style bindings (`Ctrl+P` quick switcher, `F2` edit, `Delete` delete, `Ctrl+Shift+C` copy, `Ctrl+Q` quit, `F1` help, no single-letter list navigation). |
 
-You can switch presets in three ways:
+You can switch keymaps (built-in presets or custom `.toml` keymaps) in three ways:
 
 1. **CLI flag** *(overrides & persists to `config.toml`)*:
    ```sh
    kerm-chat --keymap vim
-   kerm-meet my-room --nick Alice --keymap vscode
+   kerm-meet my-room --nick Alice --keymap my-ergo
    ```
 2. **Configuration file** (`<config_dir>/kerm/config.toml`):
    ```toml
    [ui]
-   keymap = "vim" # "default" | "vim" | "vscode"
+   keymap = "vim" # "default" | "vim" | "vscode" | "<custom-name>"
    ```
 3. **Interactive command** *(inside `kerm-chat` or `kerm-meet`)*:
-   - `/keymap` opens the interactive preset picker (`Enter` applies & saves to `config.toml`, `Esc` cancels).
-   - `/keymap <default|vim|vscode>` switches and persists immediately.
+   - `/keymap` opens the scrollable interactive picker listing built-in presets and custom keymaps (`Enter` applies & saves to `config.toml`, `Esc` cancels).
+   - `/keymap <name>` switches to any built-in or custom keymap and persists immediately.
 
 ---
 
-## 2. Customizing with `keymap.toml`
+## 2. Custom Keymaps (`keymaps/<name>.toml`)
 
-User overrides live in `<config_dir>/kerm/keymap.toml`, shared across all `kerm` apps:
+Named custom keymaps live in `<config_dir>/kerm/keymaps/<name>.toml`, shared across all `kerm` apps, while built-in presets (`default`, `vim`, `vscode`) stay pure:
 
-- `/keymap edit` creates a starter `keymap.toml` if it does not yet exist and opens it in your OS default editor.
-- `/keymap reload` reloads `keymap.toml` live without restarting the app.
+- `/keymap new <name>` creates `<config_dir>/kerm/keymaps/<name>.toml` inheriting `base = "<preset>"` from the active keymap (cloning any active custom overrides uncommented, with all remaining actions documented and commented out with base defaults), activates it, and opens it in your OS editor.
+- `/keymap edit [name]` opens an existing custom keymap in your OS editor (defaults to the active custom keymap; built-in presets cannot be edited directly).
+- `/keymap update [name]` non-destructively appends newly introduced sections and commented action entries to an existing custom keymap without modifying your comments or overrides (refusing malformed TOML).
+- `/keymap reload` reloads `<config_dir>/kerm/keymaps/*.toml` live without restarting the app.
+
+Custom keymap names are lowercase single filenames and cannot shadow built-in presets (`default`, `vim`, `vscode`) or reserved subcommands (`new`, `edit`, `reload`, `update`).
 
 ---
 
@@ -61,11 +65,11 @@ Each entry maps a `snake_case` action name to a single key sequence string or an
 ### Conflict Eviction & Resilient Loading
 
 - **Automatic conflict eviction:** Assigning a key sequence (or a prefix/extension of an existing chord) to an action automatically evicts the conflicting binding from any other action in the same table, so user overrides always win cleanly.
-- **Resilient warnings:** Missing `keymap.toml` files are ignored. Malformed TOML, unknown action names, or invalid key specs log a warning to the app's log file and fall back to the previous/preset binding without crashing.
+- **Resilient warnings:** Missing `keymaps/` directories return built-ins only. Malformed TOML, reserved/invalid filenames, unknown action names, or invalid key specs log a warning to the app's log file and fall back cleanly without crashing.
 
 ### Key Notation Guide
 
-- **Modifiers:** `Ctrl+K`, `Shift+Enter`, `Alt+Up`, `Ctrl+Shift+C` (`Ctrl+<UPPER>` ASCII letters are normalized so `"Ctrl+C"` matches standard terminal events; `BackTab` is normalized to `Shift+Tab`). On macOS, configure your terminal to send `Option` as `Meta`/`Esc+` for `Alt+*` shortcuts (or rebind them in `keymap.toml`).
+- **Modifiers:** `Ctrl+K`, `Shift+Enter`, `Alt+Up`, `Ctrl+Shift+C` (`Ctrl+<UPPER>` ASCII letters are normalized so `"Ctrl+C"` matches standard terminal events; `BackTab` is normalized to `Shift+Tab`). On macOS, configure your terminal to send `Option` as `Meta`/`Esc+` for `Alt+*` shortcuts (or rebind them in a custom keymap).
 - **Named keys:** `Enter`, `Esc`, `Tab`, `Shift+Tab`, `Space`, `Backspace`, `Delete`, `Up`, `Down`, `Left`, `Right`, `Home`, `End`, `PageUp`, `PageDown`, `F1`–`F12`.
 - **Characters:** Single printable characters like `"j"`, `"G"`, `"/"`, `"?"`, `"{"`, `"}"`.
 - **Composer editing note:** Standard typing, cursor movement, selection, undo/redo, and word deletion (`Alt+Backspace`/`Ctrl+Backspace`, `Alt+Delete`/`Ctrl+Delete`) in text composers remain handled by `ratatui-textarea`.
@@ -243,11 +247,14 @@ Inherits all `[common.composer]` actions (`send`, `newline`, `clear_input`, `his
 
 ---
 
-## 5. Complete Example `keymap.toml`
+## 5. Complete Example Custom Keymap (`keymaps/my-vim.toml`)
 
-Place at `<config_dir>/kerm/keymap.toml` (or run `/keymap edit`), then run `/keymap reload` to apply immediately:
+Create with `/keymap new my-vim` (or place at `<config_dir>/kerm/keymaps/my-vim.toml`), then run `/keymap reload` to apply immediately:
 
 ```toml
+# Layer 1: Base built-in preset ("default" | "vim" | "vscode", defaults to "default")
+base = "vim"
+
 # Layer 2: Suite-wide overrides (apply to kerm-chat, kerm-meet, and shared modals)
 [common.global]
 quit = ["Ctrl+C", "Ctrl+Q"]

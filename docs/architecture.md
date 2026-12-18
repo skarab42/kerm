@@ -69,7 +69,7 @@ backend = "auto" # "auto" (default) | "keyring" | "env"
 workspace = "my-team"
 ```
 
-Custom user keybinding overrides live in `<config_dir>/kerm/keymap.toml` (3-layer cascade: preset → `[common.*]` → `[<svc>.*]`; see [`docs/keybindings.md`](keybindings.md) and [ADR 0001](adr/0001-keymap-architecture-and-boundaries.md)). Custom user themes live in `<config_dir>/kerm/themes/*.toml` (loaded by `ThemeRegistry` alongside built-in presets; see [`docs/services/chat/ux.md`](services/chat/ux.md#1-design-direction--themes)). Update check cadence timestamps and pending post-update "What's New" release notes are stored in `<data_dir>/update-state.json`. Set `KERM_CONFIG_DIR` or `KERM_DATA_DIR` to override the resolved config or data directory (useful for isolated profiles and cross-platform testing).
+Named custom user keymaps live in `<config_dir>/kerm/keymaps/*.toml` (loaded by `KeymapRegistry` alongside pure built-in presets; 3-layer cascade: `base` preset → `[common.*]` → `[<svc>.*]`; see [`docs/keybindings.md`](keybindings.md) and [ADR 0001](adr/0001-keymap-architecture-and-boundaries.md)). Custom user themes live in `<config_dir>/kerm/themes/*.toml` (loaded by `ThemeRegistry` alongside built-in presets; see [`docs/services/chat/ux.md`](services/chat/ux.md#1-design-direction--themes)). Update check cadence timestamps and pending post-update "What's New" release notes are stored in `<data_dir>/update-state.json`. Set `KERM_CONFIG_DIR` or `KERM_DATA_DIR` to override the resolved config or data directory (useful for isolated profiles and cross-platform testing).
 
 Token resolution for any service `<svc>` (e.g. `chat`, `meet`) follows strict precedence according to `[auth] backend`:
 1. `KERM_<SVC>_API_TOKEN` environment variable (service-specific override).

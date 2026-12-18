@@ -88,7 +88,7 @@ Typed directly in the bottom composer:
 | `/ws [name]` | Open the workspace picker or switch directly to workspace `<name>`. The current workspace stays active while the target loads or refuses access. If the target fails to load, its name appears in the banner. Only a successful switch saves the new workspace to `config.toml`. |
 | `/status [online\|away\|dnd\|offline\|:emoji: text\|custom text\|clear]` | Open the interactive status picker (with `[x]` to clear custom status), set presence, or set/clear a custom emoji + text status. |
 | `/theme [name\|new <name>\|edit [name]\|reload]` | Open the live-preview scrollable theme picker (built-in + custom themes, revert on `Esc`), switch directly to `<name>` (persisted to `config.toml`), create & activate a self-contained custom `.toml` cloned from the active theme in your OS editor (`new <name>`), reopen an existing custom theme (`edit [name]`), or reload custom themes live (`reload`). |
-| `/keymap [default\|vim\|vscode\|edit\|reload]` | Open the interactive preset picker (`Enter` applies & saves to `config.toml`, `Esc` cancels), switch presets directly, create/open `keymap.toml` in your OS editor (`edit`), or reload `keymap.toml` live (`reload`). |
+| `/keymap [name\|new\|edit\|reload\|update]` | Open the scrollable keymap picker (`Enter` applies & saves to `config.toml`, `Esc` cancels), switch built-in/custom keymaps, scaffold a new custom keymap (`new <name>`), open a custom keymap in your OS editor (`edit [name]`), non-destructively add new actions/sections (`update [name]`), or reload `keymaps/*.toml` live (`reload`). |
 | `/mouse [on\|off]` | Toggle or set terminal mouse capture (persisted as `[ui] mouse` in `config.toml`) to allow free native terminal text selection. |
 | `/notify [off\|mentions\|all\|test]` | Open the interactive notification settings modal (radio mode + checkboxes + backend diagnostics + `t` to test), set trigger mode directly, or send a test notification. |
 | `/update [daily\|weekly\|startup\|off]` | Check for updates and open the interactive update modal (scrollable release notes + SHA-256 verified self-update or package-manager upgrade hint), or set the passive background check cadence (persisted as `[ui] update_check`). After a self-update, a "What's New" modal is shown once on next launch. |
@@ -103,7 +103,7 @@ Prefixing with `//` escapes slash-command parsing and sends a literal leading `/
 
 ## 4. Keybindings & Mouse
 
-All keyboard presets (`default`, `vim`, `vscode`), `keymap.toml` customization, multi-key chords, and complete action tables for `kerm-chat` (`[common.*]` and `[chat.*]`) are documented in **[`docs/keybindings.md`](../../keybindings.md)**.
+All keyboard presets (`default`, `vim`, `vscode`), named custom keymaps (`<config_dir>/kerm/keymaps/<name>.toml`), multi-key chords, and complete action tables for `kerm-chat` (`[common.*]` and `[chat.*]`) are documented in **[`docs/keybindings.md`](../../keybindings.md)**.
 
 ### `kerm-chat` Mouse & Pointer Interactions
 
@@ -123,12 +123,12 @@ All keyboard presets (`default`, `vim`, `vscode`), `keymap.toml` customization, 
 
 - **Interactive onboarding:** Launching `kerm-chat` without a token (or with an invalid/expired token, or after `/logout`) opens a centered in-TUI setup view with a direct link to the token manager (`https://manager.infomaniak.com/v3/ng/profile/user/token/list`, scope `kchat`), masked token input with bracketed paste, live verification with actionable diagnostics (`401` invalid/expired vs `403` missing scope vs network), and a 2-field form (`Tab` / `Shift+Tab` switches focus between the API token input and the 3-option token storage radio group, where `↑`/`↓`/`Space` selects **OS keyring (recommended)** — always pre-selected by default, or **OS keyring (strict)** when `[auth] backend = "keyring"` is configured — **`.env` file** (`<path>`), or **Do not save (this session only)**; `Enter` submits from either field). Choosing a persistent option saves both the token and `[auth] backend` in `config.toml` on successful login; choosing session-only leaves `[auth]` untouched.
 - **Token resolution & storage (via `kerm-core` `SecretStore`):** Configured via `[auth] backend = "auto" | "keyring" | "env"` (default `auto`; see [`docs/architecture.md`](../../architecture.md#2-shared-configuration--token-resolution-kerm-core) for full precedence and post-save `.env` cleanup).
-- **Persistent user preferences (`<config_dir>/kerm/config.toml`):** Saves shared `[ui]` (`theme`, `keymap`, `lang`, `mouse`, `update_check` — `daily` default | `weekly` | `startup` | `off`), `[auth]` (`backend` — `auto` default | `keyring` | `env`), and `[chat]` (`workspace`, `collapsed_sections`, `hide_muted`, plus `[chat.notifications]` with `mode`, `desktop`, `bell`, `title_badge`, `preview`) across restarts while preserving other service sections. Custom keybinding overrides live in `<config_dir>/kerm/keymap.toml` (see [`docs/keybindings.md`](../../keybindings.md)).
+- **Persistent user preferences (`<config_dir>/kerm/config.toml`):** Saves shared `[ui]` (`theme`, `keymap`, `lang`, `mouse`, `update_check` — `daily` default | `weekly` | `startup` | `off`), `[auth]` (`backend` — `auto` default | `keyring` | `env`), and `[chat]` (`workspace`, `collapsed_sections`, `hide_muted`, plus `[chat.notifications]` with `mode`, `desktop`, `bell`, `title_badge`, `preview`) across restarts while preserving other service sections. Named custom keymaps live in `<config_dir>/kerm/keymaps/<name>.toml` (see [`docs/keybindings.md`](../../keybindings.md)).
 - **Optional CLI flags (`clap`):**
   - *Override & persist into `config.toml`:*
     - `--workspace <subdomain>`: Pre-select initial workspace.
     - `--theme <name>`: Select a built-in (`charm`, `tokyo`, `laurent`, `light`) or custom `.toml` theme from `<config_dir>/kerm/themes/` (default `charm`).
-    - `--keymap <default|vim|vscode>`: Select built-in keybinding preset (default `default`).
+    - `--keymap <name>`: Select built-in preset (`default`, `vim`, `vscode`) or custom keymap stem from `keymaps/` (default `default`).
     - `--lang <en|fr>`: Override auto-detected OS UI language (defaults to OS locale via `sys-locale`, fallback `en`).
   - *Session-only (not persisted):*
     - `--logout`: Clear stored API tokens from the OS keyring and `<config_dir>/kerm/.env`, print a confirmation (noting if a shell env var is still set), and exit.
