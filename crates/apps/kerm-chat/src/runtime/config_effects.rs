@@ -3,8 +3,8 @@
 use kerm_chat_api::Subdomain;
 use kerm_chat_core::config::NotificationConfig;
 use kerm_tui::{
-    KeymapFile, KeymapFileOutcome, KeymapPreset, KeymapRegistry, TerminalSession, Theme,
-    ThemeFileOutcome, ThemeRegistry, TuiConfigStore, UiConfigStore, apply_persisted_preference,
+    KeymapFile, KeymapFileOutcome, KeymapPreset, KeymapRegistry, TerminalSession, ThemeFileOutcome,
+    ThemePalette, ThemeRegistry, TuiConfigStore, UiConfigStore, apply_persisted_preference,
     create_and_open_keymap_file, create_and_open_theme_file, open_existing_keymap_file,
     open_existing_theme_file, update_keymap_file,
 };
@@ -55,7 +55,7 @@ pub(super) fn handle_save_theme(ctx: &mut RuntimeContext, name: String) {
     apply_persisted_preference(&mut ctx.user_config.ui, "theme", res);
 }
 
-pub(super) fn handle_theme_file(ctx: &RuntimeContext, name: String, source: Option<Theme>) {
+pub(super) fn handle_theme_file(ctx: &RuntimeContext, name: String, source: Option<ThemePalette>) {
     let label = source.map_or("theme edit", |_| "theme new");
     spawn_config_task(
         ctx,

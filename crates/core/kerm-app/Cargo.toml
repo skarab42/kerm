@@ -1,6 +1,6 @@
 [package]
 name = "kerm-app"
-description = "UI-agnostic application utilities (fuzzy search, emoji, completion, history, i18n, logging, OS clipboard/notifications/launcher, shared CLI/UI preferences) for kerm"
+description = "UI-agnostic application utilities (themes, fuzzy search, emoji, completion, history, i18n, logging, OS clipboard/notifications/launcher, brand icons, update state, shared UI preferences) for kerm"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,7 +12,6 @@ workspace = true
 
 [dependencies]
 arboard.workspace = true
-clap.workspace = true
 emojis.workspace = true
 jiff.workspace = true
 kerm-core.workspace = true

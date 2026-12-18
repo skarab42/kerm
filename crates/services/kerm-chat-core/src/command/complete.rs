@@ -2,7 +2,7 @@
 
 pub use kerm_app::SlashCompletion;
 use kerm_app::{
-    complete_from_list, complete_keymap_names, complete_theme_names, complete_update_arg,
+    complete_from_list, complete_named_subcommands, complete_theme_names, complete_update_arg,
     dispatch_slash_completion,
 };
 use kerm_chat_api::models::user::PresenceState;
@@ -42,7 +42,12 @@ pub fn complete_slash(input: &str, ctx: &CompletionContext<'_>) -> Vec<SlashComp
 fn complete_command_arg(cmd: &str, arg: &str, ctx: &CompletionContext<'_>) -> Vec<SlashCompletion> {
     match cmd {
         "/theme" => complete_theme_names(arg, ctx.themes.iter().copied()),
-        "/keymap" => complete_keymap_names(arg, ctx.keymaps.iter().copied()),
+        "/keymap" => complete_named_subcommands(
+            "/keymap",
+            arg,
+            ctx.keymaps.iter().copied(),
+            &["new", "edit", "reload", "update"],
+        ),
         "/update" => complete_update_arg(arg),
         "/mouse" => complete_from_list(["on", "off"].into_iter(), arg, "", |v| {
             format!("/mouse {v}")
@@ -127,11 +132,7 @@ mod tests {
             .copied()
             .map(kerm_app::ThemePreset::as_str)
             .collect();
-        let keymap_names: Vec<&str> = kerm_app::KeymapPreset::ALL
-            .iter()
-            .copied()
-            .map(kerm_app::KeymapPreset::as_str)
-            .collect();
+        let keymap_names: Vec<&str> = vec!["default", "vim", "vscode"];
         let ctx = CompletionContext {
             channels: &["general".to_owned(), "engineering".to_owned()],
             dm_users: &[],

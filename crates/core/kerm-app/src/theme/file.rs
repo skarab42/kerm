@@ -1,18 +1,17 @@
-//! Custom theme name validation, `/theme` argument parsing, and `.toml` file management.
+//! Custom theme name validation, `/theme` argument parsing, and `.toml` file scaffolding.
 
 use std::{
     io,
     path::{Path, PathBuf},
 };
 
-use super::{Theme, ThemePreset, ThemeRegistry, parser::format_color_toml};
+use super::{PaletteRegistry, ThemePalette, ThemePreset, color::format_color_toml};
 use crate::{
-    BannerKind,
     custom_file::{
         RawCustomCommandArg, normalize_custom_name, parse_custom_command_arg,
         resolve_existing_toml_file, validated_custom_name, write_new_toml_file,
     },
-    open_file_in_os,
+    os::open_file_in_os,
 };
 
 /// Reserved subcommand names that custom `.toml` themes cannot shadow.
@@ -43,7 +42,7 @@ pub enum ThemeFileOutcome {
         /// Path to the created `.toml` file on disk.
         path: PathBuf,
         /// Reloaded registry containing the newly created theme.
-        registry: ThemeRegistry,
+        registry: PaletteRegistry,
     },
     /// Opened an existing `.toml` file in the OS editor.
     Opened(PathBuf),
@@ -64,31 +63,6 @@ pub enum ThemeEditTargetError<'a> {
     InvalidName(&'a str),
 }
 
-impl ThemeFileOutcome {
-    /// Converts this outcome into `(BannerKind, locale_key_suffix, value)` for UI banners.
-    ///
-    /// `locale_key_suffix` is one of `"created"`, `"opened"`, `"already_exists"`, `"not_found"`,
-    /// or `"open_failed"`. Paths are shortened for 80-column banner display.
-    #[must_use]
-    pub fn into_banner_parts(self) -> (BannerKind, &'static str, String) {
-        match self {
-            Self::Created { path, .. } => (
-                BannerKind::Info,
-                "created",
-                crate::shorten_path_display(&path.display().to_string(), 48),
-            ),
-            Self::Opened(path) => (
-                BannerKind::Info,
-                "opened",
-                crate::shorten_path_display(&path.display().to_string(), 48),
-            ),
-            Self::AlreadyExists(name) => (BannerKind::Error, "already_exists", name),
-            Self::NotFound(name) => (BannerKind::Error, "not_found", name),
-            Self::Failed(detail) => (BannerKind::Error, "open_failed", detail),
-        }
-    }
-}
-
 /// Resolves the canonical custom theme name for `/theme edit [explicit]`.
 ///
 /// # Errors
@@ -97,7 +71,7 @@ impl ThemeFileOutcome {
 /// not a custom theme, or [`ThemeEditTargetError::InvalidName`] when `explicit` is invalid or
 /// reserved.
 pub fn resolve_theme_edit_target<'a>(
-    registry: &ThemeRegistry,
+    registry: &PaletteRegistry,
     active_name: &str,
     explicit: Option<&'a str>,
 ) -> Result<String, ThemeEditTargetError<'a>> {
@@ -146,6 +120,7 @@ fn validated_theme_name(raw_name: &str) -> io::Result<String> {
 /// Creates a brand-new self-contained `<dir>/<name>.toml` file cloned from `source`.
 ///
 /// Creates `dir` if needed and uses `create_new(true)` so an existing file is never overwritten.
+/// Preserves `is_light`, `surface_bg`, and `surface_fg` alongside all semantic tokens.
 ///
 /// # Errors
 ///
@@ -153,7 +128,7 @@ fn validated_theme_name(raw_name: &str) -> io::Result<String> {
 /// - [`io::ErrorKind::InvalidInput`] if `raw_name` is invalid or reserved,
 /// - [`io::ErrorKind::AlreadyExists`] if `<dir>/<name>.toml` already exists,
 /// - any underlying I/O error if creating directories or writing the file fails.
-pub fn create_theme_file(dir: &Path, raw_name: &str, source: Theme) -> io::Result<PathBuf> {
+pub fn create_theme_file(dir: &Path, raw_name: &str, source: ThemePalette) -> io::Result<PathBuf> {
     let name = validated_theme_name(raw_name)?;
     let content = starter_theme_template(&name, source);
     write_new_toml_file(dir, &name, &content)
@@ -173,13 +148,17 @@ pub fn resolve_existing_theme_file(dir: &Path, raw_name: &str) -> io::Result<Pat
 
 /// Creates a new custom theme file cloned from `source`, reloads the registry, and opens it in the OS editor.
 #[must_use]
-pub fn create_and_open_theme_file(dir: &Path, raw_name: &str, source: Theme) -> ThemeFileOutcome {
+pub fn create_and_open_theme_file(
+    dir: &Path,
+    raw_name: &str,
+    source: ThemePalette,
+) -> ThemeFileOutcome {
     match create_theme_file(dir, raw_name, source) {
         Ok(path) => match open_file_in_os(&path) {
             Ok(()) => {
                 let name =
                     normalize_custom_theme_name(raw_name).unwrap_or_else(|| raw_name.to_owned());
-                let registry = ThemeRegistry::load_from_dir(dir);
+                let registry = PaletteRegistry::load_from_dir(dir);
                 ThemeFileOutcome::Created {
                     name,
                     path,
@@ -212,13 +191,17 @@ pub fn open_existing_theme_file(dir: &Path, raw_name: &str) -> ThemeFileOutcome 
     }
 }
 
-fn starter_theme_template(name: &str, source: Theme) -> String {
+fn starter_theme_template(name: &str, source: ThemePalette) -> String {
     let mut out = format!(
         "# kerm custom theme: {name}\n\
          # Edit any color below, save, and run `/theme reload` inside kerm.\n\
-         # Formats: \"#RRGGBB\", \"#RRGGBBAA\" (alpha ignored), \"#RGB\", named ANSI, \"0\"..\"255\", \"reset\".\n\n"
+         # Formats: \"#RRGGBB\", \"#RRGGBBAA\" (alpha ignored), \"#RGB\", named ANSI, \"0\"..\"255\", \"reset\".\n\n\
+         is_light = {}\n",
+        source.is_light
     );
     let tokens = [
+        ("surface_bg", source.surface_bg),
+        ("surface_fg", source.surface_fg),
         ("accent", source.accent),
         ("accent_secondary", source.accent_secondary),
         ("badge_fg", source.badge_fg),

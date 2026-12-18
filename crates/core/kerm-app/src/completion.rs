@@ -132,36 +132,19 @@ where
     )
 }
 
-macro_rules! define_named_completer {
-    ($(#[$meta:meta])* $fn_name:ident, $cmd:literal, $subs:expr) => {
-        $(#[$meta])*
-        #[must_use]
-        pub fn $fn_name<'a>(
-            arg: &str,
-            names: impl Iterator<Item = &'a str>,
-        ) -> Vec<SlashCompletion> {
-            complete_named_subcommands($cmd, arg, names, $subs)
-        }
-    };
+/// Fuzzy-completes a `/theme <arg>` argument against registered theme names plus `new`, `edit`,
+/// and `reload`.
+#[must_use]
+pub fn complete_theme_names<'a>(
+    arg: &str,
+    names: impl Iterator<Item = &'a str>,
+) -> Vec<SlashCompletion> {
+    complete_named_subcommands("/theme", arg, names, &["new", "edit", "reload"])
 }
 
-define_named_completer!(
-    /// Fuzzy-completes a `/theme <arg>` argument against registered theme names plus `new`, `edit`,
-    /// and `reload`.
-    complete_theme_names,
-    "/theme",
-    &["new", "edit", "reload"]
-);
-
-define_named_completer!(
-    /// Fuzzy-completes a `/keymap <arg>` argument against registered keymap names plus `new`, `edit`,
-    /// `reload`, and `update`.
-    complete_keymap_names,
-    "/keymap",
-    &["new", "edit", "reload", "update"]
-);
-
-fn complete_named_subcommands<'a>(
+/// Fuzzy-completes a `/<cmd> <arg>` argument against `names` chained with `subcommands`.
+#[must_use]
+pub fn complete_named_subcommands<'a>(
     cmd: &str,
     arg: &str,
     names: impl Iterator<Item = &'a str>,
@@ -298,11 +281,11 @@ mod tests {
     use kerm_core::UpdateCheckFrequency;
 
     use super::{
-        CommandDef, SlashInput, complete_command_names, complete_from_list, complete_keymap_names,
-        complete_theme_names, complete_update_arg, dispatch_slash_completion, ghost_suffix,
-        next_completion, parse_slash_input, prev_completion,
+        CommandDef, SlashInput, complete_command_names, complete_from_list, complete_theme_names,
+        complete_update_arg, dispatch_slash_completion, ghost_suffix, next_completion,
+        parse_slash_input, prev_completion,
     };
-    use crate::presets::{KeymapPreset, ThemePreset};
+    use crate::presets::ThemePreset;
 
     const TEST_COMMANDS: &[CommandDef] = &[
         CommandDef {
@@ -411,38 +394,6 @@ mod tests {
         let reload = complete_theme_names("rel", builtins());
         assert_eq!(reload.len(), 1);
         assert_eq!(reload[0].insert, "/theme reload");
-    }
-
-    #[test]
-    fn complete_keymap_names_matches_registered_keymaps_and_subcommands() {
-        let builtins = || KeymapPreset::ALL.iter().map(|preset| preset.as_str());
-        let all = complete_keymap_names("", builtins());
-        assert_eq!(all.len(), KeymapPreset::ALL.len() + 4);
-
-        let vim = complete_keymap_names("vm", builtins());
-        assert_eq!(vim.len(), 1);
-        assert_eq!(vim[0].label, "vim");
-        assert_eq!(vim[0].insert, "/keymap vim");
-
-        let new_cmd = complete_keymap_names("ne", builtins());
-        assert_eq!(
-            new_cmd.first().map(|c| c.insert.as_str()),
-            Some("/keymap new")
-        );
-
-        let edit = complete_keymap_names("ed", builtins());
-        assert_eq!(
-            edit.first().map(|c| c.insert.as_str()),
-            Some("/keymap edit")
-        );
-
-        let reload = complete_keymap_names("rel", builtins());
-        assert_eq!(reload.len(), 1);
-        assert_eq!(reload[0].insert, "/keymap reload");
-
-        let update = complete_keymap_names("upd", builtins());
-        assert_eq!(update.len(), 1);
-        assert_eq!(update[0].insert, "/keymap update");
     }
 
     #[test]

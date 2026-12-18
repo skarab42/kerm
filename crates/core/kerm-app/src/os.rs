@@ -37,6 +37,10 @@ pub fn open_target_in_os(target: &str) -> io::Result<()> {
 
 #[cfg(target_os = "windows")]
 fn spawn_os_open(target: &str) -> io::Result<()> {
+    use std::os::windows::process::CommandExt;
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
     Command::new("powershell.exe")
         .args([
             "-NoProfile",
@@ -45,6 +49,7 @@ fn spawn_os_open(target: &str) -> io::Result<()> {
             "Start-Process -FilePath $env:KERM_OPEN_TARGET",
         ])
         .env("KERM_OPEN_TARGET", target)
+        .creation_flags(CREATE_NO_WINDOW)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

@@ -137,7 +137,9 @@ fn handle_theme_new_cmd(state: &mut AppState, raw_name: Option<&str>) -> Vec<Eff
     };
     vec![Effect::Session(SessionEffect::CreateTheme {
         name,
-        source: state.theme_registry.active_source_theme(&state.theme_name),
+        source: state
+            .theme_registry
+            .active_source_palette(&state.theme_name),
     })]
 }
 
@@ -203,13 +205,14 @@ pub(super) fn apply_config_workspace_action(
 
 fn apply_theme_file_result(state: &mut AppState, mut outcome: ThemeFileOutcome) -> Vec<Effect> {
     let activated = if let ThemeFileOutcome::Created { name, registry, .. } = &mut outcome {
-        state.theme_registry = std::mem::take(registry);
+        state.theme_registry =
+            kerm_tui::ThemeRegistry::from_palette_registry(std::mem::take(registry));
         state.apply_theme_name(name);
         Some(state.theme_name.clone())
     } else {
         None
     };
-    let (kind, suffix, val) = outcome.into_banner_parts();
+    let (kind, suffix, val) = kerm_tui::theme_file_outcome_banner_parts(outcome);
     let key = format!("cmd.theme_{suffix}");
     let msg = t!(
         &key,

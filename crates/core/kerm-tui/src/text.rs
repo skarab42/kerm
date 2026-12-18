@@ -1,11 +1,81 @@
-//! Terminal Unicode-width truncation and re-exported UI-agnostic text/time utilities.
+//! Terminal-specific text sanitization, Unicode-width truncation, and re-exported UI-agnostic
+//! text/time utilities.
 
 pub use kerm_app::text::{
-    format_date, format_hhmm, init_local_offset, sanitize_multiline_text, sanitize_pasted_text,
-    sanitize_terminal_text, with_timezone_override,
+    format_date, format_hhmm, init_local_offset, replace_home_prefix,
+    sanitize_display_multiline_text, sanitize_display_text, sanitize_pasted_text,
+    strip_http_scheme, with_timezone_override,
 };
+use kerm_app::text::{is_bidi_override, sanitize_text_with};
 use ratatui::text::Span;
 use unicode_segmentation::UnicodeSegmentation;
+
+/// Strips ANSI/OSC escape sequences, C0/C1 control characters, and terminal cell-width hazards
+/// for single-line TUI labels.
+#[must_use]
+pub fn sanitize_terminal_text(input: &str) -> String {
+    sanitize_text_with(input, false, false, push_terminal_display_char)
+}
+
+/// Strips ANSI/OSC escape sequences, C0/C1 control characters, and terminal cell-width hazards
+/// while preserving `\n`, normalizing `\r\n` to `\n`, and expanding `\t` to 4-column tab stops.
+#[must_use]
+pub fn sanitize_multiline_text(input: &str) -> String {
+    sanitize_text_with(input, true, true, push_terminal_display_char)
+}
+
+fn push_terminal_display_char(out: &mut String, ch: char, col: &mut usize) {
+    if is_unicode_space(ch) {
+        out.push(' ');
+        *col += 1;
+    } else if ('\u{0300}'..='\u{036f}').contains(&ch) {
+        if let Some(prev) = out.pop() {
+            out.push(compose_latin_nfd(prev, ch).unwrap_or(prev));
+        }
+    } else if !is_terminal_width_hazard(ch) {
+        out.push(ch);
+        *col += 1;
+    }
+}
+
+const fn is_unicode_space(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{00a0}' | '\u{2000}'..='\u{200a}' | '\u{202f}' | '\u{205f}' | '\u{3000}'
+    )
+}
+
+const fn compose_latin_nfd(base: char, mark: char) -> Option<char> {
+    match (base, mark) {
+        ('a', '\u{0300}') => Some('à'),
+        ('a', '\u{0301}') => Some('á'),
+        ('a', '\u{0302}') => Some('â'),
+        ('a', '\u{0308}') => Some('ä'),
+        ('c', '\u{0327}') => Some('ç'),
+        ('e', '\u{0300}') => Some('è'),
+        ('e', '\u{0301}') => Some('é'),
+        ('e', '\u{0302}') => Some('ê'),
+        ('e', '\u{0308}') => Some('ë'),
+        ('i', '\u{0302}') => Some('î'),
+        ('i', '\u{0308}') => Some('ï'),
+        ('o', '\u{0302}') => Some('ô'),
+        ('o', '\u{0308}') => Some('ö'),
+        ('u', '\u{0300}') => Some('ù'),
+        ('u', '\u{0302}') => Some('û'),
+        ('u', '\u{0308}') => Some('ü'),
+        ('A', '\u{0300}') => Some('À'),
+        ('A', '\u{0302}') => Some('Â'),
+        ('C', '\u{0327}') => Some('Ç'),
+        ('E', '\u{0300}') => Some('È'),
+        ('E', '\u{0301}') => Some('É'),
+        ('E', '\u{0302}') => Some('Ê'),
+        _ => None,
+    }
+}
+
+const fn is_terminal_width_hazard(ch: char) -> bool {
+    is_bidi_override(ch) || matches!(ch, '\u{200b}'..='\u{200c}' | '\u{2060}' | '\u{feff}')
+}
 
 /// Truncates `text` to fit within `max_width` display cells, appending `…` when clipped.
 #[must_use]
@@ -38,12 +108,7 @@ pub fn truncate_to_width(text: &str, max_width: usize) -> String {
 /// with `~`, strips terminal control sequences, and middle-truncates with `…` to fit `max_width`.
 #[must_use]
 pub fn shorten_path_display(raw: &str, max_width: usize) -> String {
-    let home_replaced = kerm_core::config::home_dir()
-        .and_then(|home| home.to_str().map(str::to_owned))
-        .filter(|home| !home.is_empty())
-        .and_then(|home| raw.strip_prefix(&home).map(|rest| format!("~{rest}")))
-        .unwrap_or_else(|| raw.to_owned());
-
+    let home_replaced = replace_home_prefix(raw);
     let sanitized = sanitize_terminal_text(&home_replaced);
     truncate_middle(&sanitized, max_width)
 }
@@ -57,17 +122,6 @@ pub fn shorten_url_display(raw: &str, max_width: usize) -> String {
     let sanitized = sanitize_terminal_text(raw);
     let stripped = strip_http_scheme(&sanitized);
     truncate_middle(stripped, max_width)
-}
-
-fn strip_http_scheme(url: &str) -> &str {
-    for prefix in ["https://", "http://"] {
-        if let Some((head, rest)) = url.split_at_checked(prefix.len())
-            && head.eq_ignore_ascii_case(prefix)
-        {
-            return rest;
-        }
-    }
-    url
 }
 
 /// Truncates `text` from the middle with `…` to fit within `max_width` display cells,
@@ -126,7 +180,33 @@ fn take_width_suffix(graphemes: &[(&str, usize)], budget: usize) -> String {
 mod tests {
     use ratatui::text::Span;
 
-    use super::{shorten_path_display, shorten_url_display, truncate_middle, truncate_to_width};
+    use super::{
+        sanitize_multiline_text, sanitize_terminal_text, shorten_path_display, shorten_url_display,
+        truncate_middle, truncate_to_width,
+    };
+
+    #[test]
+    fn sanitize_multiline_expands_tabs_to_four_col_stops_and_normalizes_crlf() {
+        assert_eq!(sanitize_multiline_text("\ta"), "    a");
+        assert_eq!(sanitize_multiline_text("a\tb"), "a   b");
+        assert_eq!(sanitize_multiline_text("ab\tc"), "ab  c");
+        assert_eq!(sanitize_multiline_text("abcd\te"), "abcd    e");
+        assert_eq!(sanitize_multiline_text("a\tb\r\n\tc\rd"), "a   b\n    c d");
+    }
+
+    #[test]
+    fn strips_ansi_and_osc_escape_sequences() {
+        let dirty = "\x1b[31mAlice\x1b[0m\x1b]0;evil\x07\tdev";
+        assert_eq!(sanitize_terminal_text(dirty), "Alice dev");
+    }
+
+    #[test]
+    fn preserves_zwj_and_vs16_emojis_while_stripping_bidi_and_escapes() {
+        assert_eq!(sanitize_terminal_text("👨‍👩‍👧‍👦 👩‍💻"), "👨‍👩‍👧‍👦 👩‍💻");
+        assert_eq!(sanitize_terminal_text("❤️ ⚠️ 🖼️"), "❤️ ⚠️ 🖼️");
+        let dirty = "\x1b[31m❤️\x1b[0m \u{202e}spoof\u{200b}\u{feff}\x07 👩‍💻";
+        assert_eq!(sanitize_terminal_text(dirty), "❤️ spoof 👩‍💻");
+    }
 
     #[test]
     fn truncates_to_display_width_with_ellipsis() {

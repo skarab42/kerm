@@ -9,14 +9,14 @@ mod render;
 mod tests;
 
 use crossterm::event::KeyEvent;
-use kerm_core::{InstallOrigin, ReleaseInfo};
+pub use kerm_app::update::UpdatePhase as UpdateModalPhase;
 use ratatui::{layout::Rect, text::Text};
 
 pub use self::{
     localized::{
-        UpdateModalLabels, UpdateOverlayRef, WhatsNewModalLabels, apply_update_check_outcome,
-        apply_update_event, apply_update_install_outcome, begin_update_modal_install,
-        render_update_modal_with, render_update_overlay_with, render_whats_new_modal_with,
+        UpdateModalLabels, UpdateOverlayRef, WhatsNewModalLabels, apply_update_event,
+        begin_update_modal_install, render_update_modal_with, render_update_overlay_with,
+        render_whats_new_modal_with,
     },
     render::{render_update_modal, render_whats_new_modal},
 };
@@ -25,43 +25,7 @@ use crate::{
     sanitize_multiline_text, sanitize_terminal_text,
 };
 
-/// Active phase of the interactive `/update` modal workflow.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum UpdateModalPhase {
-    /// Checking `GitHub` Releases for a newer version (animated spinner).
-    Checking,
-    /// Current binary is already on the latest published release.
-    UpToDate {
-        /// Currently running version string (without leading `v`).
-        current: String,
-    },
-    /// A newer release is available.
-    Available {
-        /// Currently running version string (without leading `v`).
-        current: String,
-        /// Resolved release metadata and Markdown release notes.
-        release: Box<ReleaseInfo>,
-        /// Detected installation origin (controls self-update vs. managed hint).
-        origin: InstallOrigin,
-    },
-    /// Downloading, verifying, and replacing the binary in place (animated spinner).
-    Installing {
-        /// Target version being installed (without leading `v`).
-        target_version: String,
-    },
-    /// Binary replacement completed; user must restart to run the new version.
-    Installed {
-        /// Newly installed version string (without leading `v`).
-        version: String,
-    },
-    /// Checking or installing failed with a user-facing error message.
-    Error {
-        /// Sanitized error summary shown in the modal.
-        message: String,
-    },
-}
-
-/// Interactive state for the `/update` modal.
+/// Interactive state for the `/update` modal (wraps [`kerm_app::update::UpdatePhase`] with TUI scroll).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UpdateModalState {
     /// Current phase of the update check/install workflow.
@@ -88,8 +52,7 @@ impl UpdateModalState {
     /// Returns `true` while an animated spinner phase (`Checking` or `Installing`) is active.
     #[must_use]
     pub const fn is_busy(&self) -> bool {
-        use UpdateModalPhase::{Checking, Installing};
-        matches!(self.phase, Checking | Installing { .. })
+        self.phase.is_busy()
     }
 
     /// Transitions to a new phase and resets vertical scroll to the top.
@@ -101,10 +64,7 @@ impl UpdateModalState {
     /// Returns `true` when an available release can be installed in place.
     #[must_use]
     pub const fn can_install(&self) -> bool {
-        matches!(
-            &self.phase,
-            UpdateModalPhase::Available { origin, .. } if origin.can_self_update()
-        )
+        self.phase.can_install()
     }
 }
 

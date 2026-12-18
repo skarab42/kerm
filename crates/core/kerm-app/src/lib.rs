@@ -1,10 +1,12 @@
 //! UI-agnostic application utilities shared across `kerm` applications.
 //!
-//! Strictly locale-agnostic and free of terminal (`ratatui`/`crossterm`) dependencies.
+//! Strictly locale-agnostic and free of CLI (`clap`) and terminal (`ratatui`/`crossterm`)
+//! dependencies.
 
-pub mod cli;
+pub mod brand;
 pub mod clipboard;
 pub mod completion;
+pub mod custom_file;
 pub mod emoji;
 pub mod fuzzy;
 pub mod history;
@@ -14,16 +16,19 @@ pub mod markdown_scan;
 pub mod media;
 pub mod notify;
 pub mod os;
+pub mod prefs;
 pub mod presets;
 pub mod text;
+pub mod theme;
+pub mod update;
 pub mod url;
 
-pub use cli::{CommonCliArgs, UiConfigStore, UiPreferences};
+pub use brand::BrandIcon;
 pub use clipboard::write_os_clipboard;
 pub use completion::{
     CommandDef, CompletionVisibility, InlineCycleState, InlineToken, InlineTriggerKind,
     MIN_EMOJI_QUERY_LEN, SlashCompletion, SlashInput, char_col_to_byte, complete_command_names,
-    complete_from_list, complete_keymap_names, complete_theme_names, complete_update_arg,
+    complete_from_list, complete_named_subcommands, complete_theme_names, complete_update_arg,
     detect_inline_token, dispatch_slash_completion, ghost_suffix, next_completion,
     parse_slash_input, prev_completion,
 };
@@ -37,11 +42,27 @@ pub use i18n::{
     normalize_locale,
 };
 pub use media::RgbaFrame;
-pub use notify::send_native_os_notification;
+pub use notify::{
+    MAX_NOTIFY_BODY_CHARS, MAX_NOTIFY_TITLE_CHARS, sanitize_notification_field,
+    sanitize_notification_payload, send_native_os_notification,
+};
 pub use os::{open_file_in_os, open_target_in_os};
-pub use presets::{KeymapPreset, ThemePreset, join_preset_names, parse_preset_name, wrap_index};
+pub use prefs::{UiConfigStore, UiPreferences};
+pub use presets::{ThemePreset, join_preset_names, parse_preset_name, wrap_index};
 pub use text::{
-    format_date, format_hhmm, init_local_offset, sanitize_multiline_text, sanitize_pasted_text,
-    sanitize_terminal_text, with_timezone_override,
+    format_date, format_hhmm, init_local_offset, replace_home_prefix,
+    sanitize_display_multiline_text, sanitize_display_text, sanitize_pasted_text,
+    shorten_path_display, strip_http_scheme, with_timezone_override,
+};
+pub use theme::{
+    NamedColor, PaletteEntry, PaletteRegistry, ParseThemeColorError, Rgb, ThemeColor,
+    ThemeCommandArg, ThemeEditTargetError, ThemeFileOutcome, ThemePalette,
+    create_and_open_theme_file, create_theme_file, format_color_toml, nick_color_index,
+    normalize_custom_theme_name, open_existing_theme_file, parse_color, parse_theme_command_arg,
+    resolve_existing_theme_file, resolve_theme_edit_target,
+};
+pub use update::{
+    UpdatePhase, apply_update_check_outcome, apply_update_event, apply_update_install_outcome,
+    format_update_badge,
 };
 pub use url::{find_any_url_ranges, find_http_urls, first_http_url, is_http_url};

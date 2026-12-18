@@ -1,42 +1,11 @@
-//! Shared CLI flags and `[ui]` configuration preferences for `kerm` TUI applications.
-
-use std::{fmt::Display, path::PathBuf};
+//! Shared `[ui]` configuration preferences (`theme`, `lang`, `update_check`) across all `kerm` apps.
 
 use kerm_core::{
     CoreError, KermPaths, SECTION_UI, UiConfig, UpdateCheckFrequency, merge_toml_section,
     parse_toml_section,
 };
-use tracing::warn;
 
 use crate::presets::ThemePreset;
-
-/// Shared command-line options common to all `kerm` TUI applications.
-#[derive(Debug, Clone, PartialEq, Eq, clap::Args)]
-pub struct CommonCliArgs {
-    /// UI color theme name — built-in or custom `.toml` stem (overrides saved `config.toml`).
-    #[arg(long)]
-    pub theme: Option<String>,
-
-    /// Keybinding preset or custom `.toml` stem (overrides saved `config.toml`).
-    #[arg(long)]
-    pub keymap: Option<String>,
-
-    /// Override auto-detected UI language (`en` or `fr`).
-    #[arg(long)]
-    pub lang: Option<String>,
-
-    /// Override debug log file path (defaults to OS local data directory).
-    #[arg(long)]
-    pub log_file: Option<PathBuf>,
-
-    /// Tracing log level (`error`, `warn`, `info`, `debug`).
-    #[arg(long, default_value = "info")]
-    pub log_level: String,
-
-    /// Check for updates and install the latest release if available, then exit.
-    #[arg(long)]
-    pub update: bool,
-}
 
 /// Resolved `[ui]` preferences shared across all `kerm` applications.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -109,16 +78,16 @@ impl UiPreferences {
         paths.update_toml_section(Self::load_from_table, mutate, Self::write_to_table)
     }
 
-    /// Applies CLI `--theme` and `--lang` overrides in place, returning `true` if any override
+    /// Applies optional `theme` and `lang` overrides in place, returning `true` if any override
     /// was provided.
-    pub fn apply_cli_overrides(&mut self, cli: &CommonCliArgs) -> bool {
-        let theme_override = cli.theme.as_deref().and_then(normalize_pref_name);
+    pub fn apply_overrides(&mut self, theme: Option<&str>, lang: Option<&str>) -> bool {
+        let theme_override = theme.and_then(normalize_pref_name);
         let mut changed = theme_override.is_some();
         if let Some(theme) = theme_override {
             self.theme = theme;
         }
-        if let Some(lang) = &cli.lang {
-            self.lang = Some(lang.clone());
+        if let Some(lang) = lang {
+            self.lang = Some(lang.to_owned());
             changed = true;
         }
         changed
@@ -144,39 +113,11 @@ pub trait UiConfigStore {
     }
 }
 
-/// Persists CLI config overrides via `save` when `changed` is `true`, logging a warning on error.
-pub fn save_if_overridden<T, E: Display>(
-    changed: bool,
-    save: impl FnOnce() -> Result<T, E>,
-) -> Option<T> {
-    if !changed {
-        return None;
-    }
-    match save() {
-        Ok(value) => Some(value),
-        Err(err) => {
-            warn!(error = %err, "failed to persist CLI overrides to config.toml");
-            None
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use kerm_core::{CoreError, KermPaths, SECTION_UI, UpdateCheckFrequency};
 
-    use super::{CommonCliArgs, UiPreferences};
-
-    fn empty_cli() -> CommonCliArgs {
-        CommonCliArgs {
-            theme: None,
-            keymap: None,
-            lang: None,
-            log_file: None,
-            log_level: "info".to_owned(),
-            update: false,
-        }
-    }
+    use super::UiPreferences;
 
     #[test]
     fn ui_preferences_roundtrip_preserves_other_sections_and_handles_unknown_theme()
@@ -246,39 +187,26 @@ mod tests {
     }
 
     #[test]
-    fn apply_cli_overrides_updates_only_specified_fields() {
+    fn apply_overrides_updates_only_specified_fields() {
         let mut prefs = UiPreferences {
             theme: "charm".to_owned(),
             lang: Some("en".to_owned()),
             update_check: UpdateCheckFrequency::Daily,
         };
 
-        assert!(!prefs.apply_cli_overrides(&empty_cli()));
+        assert!(!prefs.apply_overrides(None, None));
         assert_eq!(prefs.theme, "charm");
         assert_eq!(prefs.lang.as_deref(), Some("en"));
 
-        let theme_only = CommonCliArgs {
-            theme: Some("  Nord-Dark  ".to_owned()),
-            ..empty_cli()
-        };
-        assert!(prefs.apply_cli_overrides(&theme_only));
+        assert!(prefs.apply_overrides(Some("  Nord-Dark  "), None));
         assert_eq!(prefs.theme, "nord-dark");
         assert_eq!(prefs.lang.as_deref(), Some("en"));
 
-        let lang_only = CommonCliArgs {
-            lang: Some("fr".to_owned()),
-            ..empty_cli()
-        };
-        assert!(prefs.apply_cli_overrides(&lang_only));
+        assert!(prefs.apply_overrides(None, Some("fr")));
         assert_eq!(prefs.theme, "nord-dark");
         assert_eq!(prefs.lang.as_deref(), Some("fr"));
 
-        let all = CommonCliArgs {
-            theme: Some("light".to_owned()),
-            lang: Some("en".to_owned()),
-            ..empty_cli()
-        };
-        assert!(prefs.apply_cli_overrides(&all));
+        assert!(prefs.apply_overrides(Some("light"), Some("en")));
         assert_eq!(prefs.theme, "light");
         assert_eq!(prefs.lang.as_deref(), Some("en"));
     }
@@ -287,7 +215,7 @@ mod tests {
     fn update_in_config_preserves_other_ui_fields_and_sections_and_refuses_malformed_toml()
     -> Result<(), Box<dyn std::error::Error>> {
         let dir =
-            std::env::temp_dir().join(format!("kerm-tui-ui-update-test-{}", std::process::id()));
+            std::env::temp_dir().join(format!("kerm-app-ui-update-test-{}", std::process::id()));
         if dir.exists() {
             std::fs::remove_dir_all(&dir)?;
         }

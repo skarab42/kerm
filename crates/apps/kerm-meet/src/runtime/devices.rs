@@ -2,7 +2,7 @@
 
 use kerm_meet_media::{list_audio_devices, list_camera_devices};
 use kerm_tui::{
-    KeymapFile, KeymapFileOutcome, KeymapPreset, KeymapRegistry, Theme, ThemeFileOutcome,
+    KeymapFile, KeymapFileOutcome, KeymapPreset, KeymapRegistry, ThemeFileOutcome, ThemePalette,
     ThemeRegistry, create_and_open_keymap_file, create_and_open_theme_file,
     open_existing_keymap_file, open_existing_theme_file, update_keymap_file,
 };
@@ -55,7 +55,7 @@ pub(super) enum ConfigTaskKind {
     ReloadKeymaps,
     CreateTheme {
         name: String,
-        source: Theme,
+        source: ThemePalette,
     },
     EditTheme {
         name: String,

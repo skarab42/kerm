@@ -22,7 +22,7 @@ use kerm_meet_media::{
     AudioDevices, CameraDeviceInfo, VoiceCommand, VoiceEvent, VoiceSessionConfig,
 };
 use kerm_meet_rt::{DisplayName, MeetCommand, MeetEvent, RoomName};
-use kerm_tui::{CompletionVisibility, KeymapFile, KeymapPreset, Theme, ThemeFileOutcome};
+use kerm_tui::{CompletionVisibility, KeymapFile, KeymapPreset, ThemeFileOutcome, ThemePalette};
 use rust_i18n::t;
 
 pub(crate) use self::notify::sync_window_title;
@@ -121,7 +121,7 @@ pub(crate) enum Effect {
     /// Persist a newly chosen theme name to shared `config.toml`.
     SaveTheme(String),
     /// Create a brand-new `<themes_dir>/<name>.toml` file cloned from `source` and open it in the OS editor.
-    CreateTheme { name: String, source: Theme },
+    CreateTheme { name: String, source: ThemePalette },
     /// Open an existing `<themes_dir>/<name>.toml` file in the OS editor.
     EditTheme { name: String },
     /// Reload custom `.toml` themes from `<themes_dir>`.
@@ -230,13 +230,14 @@ fn reduce_config_action(state: &mut AppState, action: Action) -> Vec<Effect> {
         }
         Action::ThemeFileResult(mut outcome) => {
             let activated = if let ThemeFileOutcome::Created { name, registry, .. } = &mut outcome {
-                state.theme_registry = std::mem::take(registry);
+                state.theme_registry =
+                    kerm_tui::ThemeRegistry::from_palette_registry(std::mem::take(registry));
                 state.apply_theme_name(name);
                 Some(state.theme_name.clone())
             } else {
                 None
             };
-            let (kind, suffix, val) = outcome.into_banner_parts();
+            let (kind, suffix, val) = kerm_tui::theme_file_outcome_banner_parts(outcome);
             let key = format!("theme.{suffix}");
             let msg = t!(
                 &key,

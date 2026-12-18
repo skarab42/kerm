@@ -205,7 +205,9 @@ fn handle_theme_new(state: &mut AppState, raw_name: Option<&str>) -> Vec<Effect>
     };
     vec![Effect::CreateTheme {
         name,
-        source: state.theme_registry.active_source_theme(&state.theme_name),
+        source: state
+            .theme_registry
+            .active_source_palette(&state.theme_name),
     }]
 }
 

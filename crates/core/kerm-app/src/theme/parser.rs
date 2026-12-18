@@ -1,17 +1,21 @@
-//! TOML parsing and color-token resolution for custom user themes.
+//! TOML deserialization and palette assembly for custom user themes.
 
-use std::{collections::BTreeMap, path::Path, str::FromStr};
+use std::{collections::BTreeMap, path::Path};
 
-use ratatui::style::Color;
 use serde::Deserialize;
 use tracing::warn;
 
-use super::{Theme, ThemePreset, file::normalize_custom_theme_name};
+use super::{
+    ThemeColor, ThemePalette, ThemePreset, color::parse_color, normalize_custom_theme_name,
+};
 use crate::custom_file::read_custom_toml_entry;
 
 /// Raw deserialized schema for `<config_dir>/kerm/themes/<name>.toml`.
 #[derive(Debug, Default, Deserialize)]
 struct ThemeFile {
+    is_light: Option<bool>,
+    surface_bg: Option<String>,
+    surface_fg: Option<String>,
     accent: Option<String>,
     accent_secondary: Option<String>,
     badge_fg: Option<String>,
@@ -33,7 +37,7 @@ struct ThemeFile {
 }
 
 /// Loads and validates a single custom `.toml` theme file into `custom`.
-pub(super) fn load_custom_theme_file(path: &Path, custom: &mut BTreeMap<String, Theme>) {
+pub(super) fn load_custom_palette_file(path: &Path, custom: &mut BTreeMap<String, ThemePalette>) {
     let Some((name, raw)) =
         read_custom_toml_entry(path, custom, normalize_custom_theme_name, "theme")
     else {
@@ -46,19 +50,34 @@ pub(super) fn load_custom_theme_file(path: &Path, custom: &mut BTreeMap<String, 
             return;
         }
     };
-    if let Some(theme) = build_theme_from_file(&parsed, path) {
-        custom.insert(name, theme);
+    if let Some(palette) = build_palette_from_file(&parsed, path) {
+        custom.insert(name, palette);
     }
 }
 
-fn build_theme_from_file(file: &ThemeFile, path: &Path) -> Option<Theme> {
-    let mut theme = Theme::from_preset(ThemePreset::Charm);
-    apply_surface_tokens(&mut theme, file, path)?;
-    apply_semantic_tokens(&mut theme, file, path)?;
+fn build_palette_from_file(file: &ThemeFile, path: &Path) -> Option<ThemePalette> {
+    let mut palette = ThemePalette::from_preset(ThemePreset::Charm);
+    if let Some(is_light) = file.is_light {
+        palette.is_light = is_light;
+    }
+    apply_optional_color(
+        &mut palette.surface_bg,
+        file.surface_bg.as_deref(),
+        "surface_bg",
+        path,
+    )?;
+    apply_optional_color(
+        &mut palette.surface_fg,
+        file.surface_fg.as_deref(),
+        "surface_fg",
+        path,
+    )?;
+    apply_surface_tokens(&mut palette, file, path)?;
+    apply_semantic_tokens(&mut palette, file, path)?;
     match file.nick_palette.as_deref() {
         Some(raw_palette) => {
-            if let Some(palette) = parse_nick_palette(raw_palette, path) {
-                theme.nick_palette = palette;
+            if let Some(parsed) = parse_nick_palette(raw_palette, path) {
+                palette.nick_palette = parsed;
             }
         }
         None => {
@@ -69,42 +88,42 @@ fn build_theme_from_file(file: &ThemeFile, path: &Path) -> Option<Theme> {
             );
         }
     }
-    Some(theme)
+    Some(palette)
 }
 
-fn apply_surface_tokens(theme: &mut Theme, file: &ThemeFile, path: &Path) -> Option<()> {
-    let pairs: [(&mut Color, Option<&str>, &str); 10] = [
-        (&mut theme.accent, file.accent.as_deref(), "accent"),
+fn apply_surface_tokens(palette: &mut ThemePalette, file: &ThemeFile, path: &Path) -> Option<()> {
+    let pairs: [(&mut ThemeColor, Option<&str>, &str); 10] = [
+        (&mut palette.accent, file.accent.as_deref(), "accent"),
         (
-            &mut theme.accent_secondary,
+            &mut palette.accent_secondary,
             file.accent_secondary.as_deref(),
             "accent_secondary",
         ),
-        (&mut theme.badge_fg, file.badge_fg.as_deref(), "badge_fg"),
+        (&mut palette.badge_fg, file.badge_fg.as_deref(), "badge_fg"),
         (
-            &mut theme.border_active,
+            &mut palette.border_active,
             file.border_active.as_deref(),
             "border_active",
         ),
         (
-            &mut theme.border_inactive,
+            &mut palette.border_inactive,
             file.border_inactive.as_deref(),
             "border_inactive",
         ),
-        (&mut theme.divider, file.divider.as_deref(), "divider"),
-        (&mut theme.text, file.text.as_deref(), "text"),
+        (&mut palette.divider, file.divider.as_deref(), "divider"),
+        (&mut palette.text, file.text.as_deref(), "text"),
         (
-            &mut theme.text_muted,
+            &mut palette.text_muted,
             file.text_muted.as_deref(),
             "text_muted",
         ),
         (
-            &mut theme.selection_bg,
+            &mut palette.selection_bg,
             file.selection_bg.as_deref(),
             "selection_bg",
         ),
         (
-            &mut theme.selection_fg,
+            &mut palette.selection_fg,
             file.selection_fg.as_deref(),
             "selection_fg",
         ),
@@ -115,39 +134,39 @@ fn apply_surface_tokens(theme: &mut Theme, file: &ThemeFile, path: &Path) -> Opt
     Some(())
 }
 
-fn apply_semantic_tokens(theme: &mut Theme, file: &ThemeFile, path: &Path) -> Option<()> {
-    let pairs: [(&mut Color, Option<&str>, &str); 7] = [
+fn apply_semantic_tokens(palette: &mut ThemePalette, file: &ThemeFile, path: &Path) -> Option<()> {
+    let pairs: [(&mut ThemeColor, Option<&str>, &str); 7] = [
         (
-            &mut theme.badge_unread,
+            &mut palette.badge_unread,
             file.badge_unread.as_deref(),
             "badge_unread",
         ),
         (
-            &mut theme.badge_mention,
+            &mut palette.badge_mention,
             file.badge_mention.as_deref(),
             "badge_mention",
         ),
         (
-            &mut theme.status_online,
+            &mut palette.status_online,
             file.status_online.as_deref(),
             "status_online",
         ),
         (
-            &mut theme.status_away,
+            &mut palette.status_away,
             file.status_away.as_deref(),
             "status_away",
         ),
         (
-            &mut theme.status_dnd,
+            &mut palette.status_dnd,
             file.status_dnd.as_deref(),
             "status_dnd",
         ),
         (
-            &mut theme.status_offline,
+            &mut palette.status_offline,
             file.status_offline.as_deref(),
             "status_offline",
         ),
-        (&mut theme.error, file.error.as_deref(), "error"),
+        (&mut palette.error, file.error.as_deref(), "error"),
     ];
     for (target, raw, field) in pairs {
         apply_color(target, raw, field, path)?;
@@ -155,7 +174,19 @@ fn apply_semantic_tokens(theme: &mut Theme, file: &ThemeFile, path: &Path) -> Op
     Some(())
 }
 
-fn apply_color(target: &mut Color, raw: Option<&str>, field: &str, path: &Path) -> Option<()> {
+fn apply_optional_color(
+    target: &mut ThemeColor,
+    raw: Option<&str>,
+    field: &str,
+    path: &Path,
+) -> Option<()> {
+    let Some(raw) = raw else {
+        return Some(());
+    };
+    apply_color(target, Some(raw), field, path)
+}
+
+fn apply_color(target: &mut ThemeColor, raw: Option<&str>, field: &str, path: &Path) -> Option<()> {
     let Some(raw) = raw else {
         warn!(
             path = %path.display(),
@@ -182,7 +213,7 @@ fn apply_color(target: &mut Color, raw: Option<&str>, field: &str, path: &Path) 
     }
 }
 
-fn parse_nick_palette(raw: &[String], path: &Path) -> Option<[Color; 6]> {
+fn parse_nick_palette(raw: &[String], path: &Path) -> Option<[ThemeColor; 6]> {
     if raw.is_empty() {
         warn!(
             path = %path.display(),
@@ -206,52 +237,4 @@ fn parse_nick_palette(raw: &[String], path: &Path) -> Option<[Color; 6]> {
         }
     }
     Some(std::array::from_fn(|idx| parsed[idx % parsed.len()]))
-}
-
-/// Parses a Ratatui color token, also accepting 3-digit `#RGB` shorthand and 8-digit `#RRGGBBAA`
-/// hex (ignoring alpha).
-fn parse_color(raw: &str) -> Result<Color, ratatui::style::ParseColorError> {
-    let trimmed = raw.trim();
-    if let [b'#', r, g, b] = trimmed.as_bytes()
-        && [r, g, b].into_iter().all(u8::is_ascii_hexdigit)
-    {
-        let expanded = [b'#', *r, *r, *g, *g, *b, *b];
-        if let Ok(hex) = std::str::from_utf8(&expanded) {
-            return Color::from_str(hex);
-        }
-    }
-    let candidate = if trimmed.len() == 9
-        && trimmed.starts_with('#')
-        && trimmed[1..].bytes().all(|b| b.is_ascii_hexdigit())
-    {
-        &trimmed[..7]
-    } else {
-        trimmed
-    };
-    Color::from_str(candidate)
-}
-
-/// Formats a Ratatui [`Color`] as a TOML string that round-trips cleanly through [`parse_color`].
-pub(super) fn format_color_toml(color: Color) -> String {
-    match color {
-        Color::Reset => "reset".to_owned(),
-        Color::Black => "black".to_owned(),
-        Color::Red => "red".to_owned(),
-        Color::Green => "green".to_owned(),
-        Color::Yellow => "yellow".to_owned(),
-        Color::Blue => "blue".to_owned(),
-        Color::Magenta => "magenta".to_owned(),
-        Color::Cyan => "cyan".to_owned(),
-        Color::Gray => "gray".to_owned(),
-        Color::DarkGray => "dark-gray".to_owned(),
-        Color::LightRed => "light-red".to_owned(),
-        Color::LightGreen => "light-green".to_owned(),
-        Color::LightYellow => "light-yellow".to_owned(),
-        Color::LightBlue => "light-blue".to_owned(),
-        Color::LightMagenta => "light-magenta".to_owned(),
-        Color::LightCyan => "light-cyan".to_owned(),
-        Color::White => "white".to_owned(),
-        Color::Rgb(r, g, b) => format!("#{r:02x}{g:02x}{b:02x}"),
-        Color::Indexed(n) => n.to_string(),
-    }
 }

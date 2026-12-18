@@ -17,7 +17,7 @@ use kerm_chat_core::{
 };
 use kerm_chat_rt::WorkspaceSubscription;
 use kerm_core::{AuthBackend, ReleaseInfo, UpdateCheckFrequency};
-use kerm_tui::{KeymapPreset, Theme};
+use kerm_tui::{KeymapPreset, ThemePalette};
 use uuid::Uuid;
 
 use super::{drafts::DraftClearPolicy, meet::MeetEffect, types::ClipboardTarget};
@@ -66,7 +66,7 @@ pub(crate) enum SessionEffect {
     SaveTheme(String),
     CreateTheme {
         name: String,
-        source: Theme,
+        source: ThemePalette,
     },
     EditTheme {
         name: String,

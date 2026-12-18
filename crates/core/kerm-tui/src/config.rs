@@ -2,12 +2,15 @@
 
 use std::path::PathBuf;
 
-use kerm_app::{CommonCliArgs, UiConfigStore, UiPreferences, cli::save_if_overridden};
+use kerm_app::{UiConfigStore, UiPreferences};
 use kerm_core::{CoreError, KermPaths, merge_toml_section, parse_toml_section};
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 
-use crate::keymap::KeymapPreset;
+use crate::{
+    cli::{CommonCliArgs, save_if_overridden},
+    keymap::KeymapPreset,
+};
 
 /// Shared `[tui]` section key in `<config_dir>/kerm/config.toml`.
 pub const SECTION_TUI: &str = "tui";
@@ -111,10 +114,10 @@ pub fn apply_common_cli_overrides(
     ui: &mut UiPreferences,
     tui: &mut TuiPreferences,
 ) {
-    let ui_changed = ui.apply_cli_overrides(cli);
+    let ui_changed = ui.apply_overrides(cli.theme.as_deref(), cli.lang.as_deref());
     if let Some(saved) = save_if_overridden(ui_changed, || {
         store.update_ui_preferences(|prefs| {
-            prefs.apply_cli_overrides(cli);
+            prefs.apply_overrides(cli.theme.as_deref(), cli.lang.as_deref());
         })
     }) {
         *ui = saved;
@@ -181,10 +184,10 @@ impl<T: UiConfigStore + ?Sized> TuiConfigStore for T {}
 
 #[cfg(test)]
 mod tests {
-    use kerm_app::CommonCliArgs;
     use kerm_core::{CoreError, KermPaths};
 
     use super::{SECTION_TUI, TuiConfig, TuiPreferences, keymaps_dir};
+    use crate::cli::CommonCliArgs;
 
     fn empty_cli() -> CommonCliArgs {
         CommonCliArgs {

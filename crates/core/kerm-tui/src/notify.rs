@@ -11,6 +11,11 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
+use kerm_app::notify::{
+    MAX_NOTIFY_BODY_CHARS, MAX_NOTIFY_TITLE_CHARS, filter_notification_chars,
+    sanitize_notification_payload,
+};
+
 use crate::text::{sanitize_terminal_text, truncate_to_width};
 
 /// Tracks whether this process has set a custom `OSC 0` window title since startup/last reset.
@@ -20,9 +25,9 @@ static WINDOW_TITLE_MODIFIED: AtomicBool = AtomicBool::new(false);
 pub const BEL: &str = "\x07";
 
 /// Maximum display width for notification titles before ellipsis truncation.
-const MAX_NOTIFY_TITLE_WIDTH: usize = 64;
+const MAX_NOTIFY_TITLE_WIDTH: usize = MAX_NOTIFY_TITLE_CHARS;
 /// Maximum display width for notification bodies before ellipsis truncation.
-const MAX_NOTIFY_BODY_WIDTH: usize = 200;
+const MAX_NOTIFY_BODY_WIDTH: usize = MAX_NOTIFY_BODY_CHARS;
 /// Maximum display width for terminal window/tab titles (`OSC 0`).
 const MAX_WINDOW_TITLE_WIDTH: usize = 80;
 /// Replacement identifier used for Kitty `OSC 99` notifications.
@@ -158,11 +163,8 @@ pub fn wrap_tmux_passthrough(sequence: &str, in_tmux: bool) -> String {
 /// characters (`\x00..=\x1f`, `\x7f`, C1), optional `;` delimiters, and truncates to `max_width`.
 #[must_use]
 fn sanitize_osc_field(input: &str, max_width: usize, strip_semicolons: bool) -> String {
-    let cleaned: String = sanitize_terminal_text(input)
-        .chars()
-        .filter(|&ch| !ch.is_control() && (!strip_semicolons || ch != ';'))
-        .collect();
-    truncate_to_width(cleaned.trim(), max_width)
+    let cleaned = filter_notification_chars(&sanitize_terminal_text(input), strip_semicolons);
+    truncate_to_width(&cleaned, max_width)
 }
 
 /// Encodes an `OSC 9` notification (`\x1b]9;<payload>\x07`), optionally wrapped for `tmux`.
@@ -248,8 +250,7 @@ pub fn send_desktop_notification(caps: NotifyCapabilities, title: &str, body: &s
 }
 
 fn spawn_native_notification(title: &str, body: &str) {
-    let clean_title = sanitize_osc_field(title, MAX_NOTIFY_TITLE_WIDTH, false);
-    let clean_body = sanitize_osc_field(body, MAX_NOTIFY_BODY_WIDTH, false);
+    let (clean_title, clean_body) = sanitize_notification_payload(title, body);
     kerm_app::notify::send_native_os_notification(clean_title, clean_body);
 }
 

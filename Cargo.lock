@@ -2444,7 +2444,6 @@ name = "kerm-app"
 version = "0.1.8"
 dependencies = [
  "arboard",
- "clap",
  "emojis",
  "jiff",
  "kerm-core",
@@ -2641,6 +2640,7 @@ name = "kerm-tui"
 version = "0.1.8"
 dependencies = [
  "base64 0.23.1",
+ "clap",
  "crossterm",
  "kerm-app",
  "kerm-core",

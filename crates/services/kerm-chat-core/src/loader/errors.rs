@@ -1,6 +1,6 @@
 //! Typed, locale-agnostic loader failure classification for TEA runtime routing.
 
-use kerm_app::sanitize_terminal_text;
+use kerm_app::sanitize_display_text;
 use kerm_chat_api::ApiError;
 use thiserror::Error;
 use tracing::error;
@@ -194,7 +194,7 @@ fn classify_unauthorized_error(code: Option<&str>, reason: Option<&str>) -> Load
 
 fn clean_detail(reason: Option<&str>) -> Option<String> {
     reason
-        .map(sanitize_terminal_text)
+        .map(sanitize_display_text)
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())
 }

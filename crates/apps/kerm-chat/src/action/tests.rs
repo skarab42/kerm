@@ -1047,7 +1047,7 @@ fn custom_theme_new_and_builtin_edit_validation_work() -> Result<(), Box<dyn std
         type_and_enter(&mut state, "/theme new gruvbox").contains(&Effect::Session(
             SessionEffect::CreateTheme {
                 name: "gruvbox".to_owned(),
-                source: kerm_tui::Theme::from_preset(ThemePreset::Charm),
+                source: kerm_tui::ThemePalette::from_preset(ThemePreset::Charm),
             }
         ))
     );
@@ -1121,9 +1121,11 @@ fn theme_new_created_outcome_registers_activates_and_persists()
     let gruvbox_path = kerm_tui::create_theme_file(
         &dir,
         "gruvbox",
-        state.theme_registry.active_source_theme(&state.theme_name),
+        state
+            .theme_registry
+            .active_source_palette(&state.theme_name),
     )?;
-    let reloaded = kerm_tui::ThemeRegistry::load_from_dir(&dir);
+    let reloaded = kerm_tui::PaletteRegistry::load_from_dir(&dir);
     let fx = reduce(
         &mut state,
         Action::Workspace(WorkspaceAction::ThemeFileResult(

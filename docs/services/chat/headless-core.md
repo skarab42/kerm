@@ -8,7 +8,7 @@
 
 ### Goals
 
-1. Extract **UI-agnostic shared app utilities** (`crates/core/kerm-app`) from `crates/core/kerm-tui` so domain crates never transitively depend on `ratatui` or `crossterm`.
+1. Extract **UI-agnostic shared app utilities** (`crates/core/kerm-app`) from `crates/core/kerm-tui` so domain crates never transitively depend on `clap`, `ratatui`, or `crossterm`.
 2. Extract a **100% UI-agnostic, locale-agnostic chat domain crate** (`crates/services/kerm-chat-core`) from `crates/apps/kerm-chat` owning domain models, loaders, attachments + clipboard capture, slash-command parsing + completion, config, onboarding, and effect params.
 3. Preserve **100% behavioral parity** in `kerm-chat` with zero regressions.
 4. Keep every workspace layer small, independently testable without a terminal, and green on all verification gates (`fmt`, `clippy`, `doc`, `test`, `deny`, `dry4rust`, `jscpd`).
@@ -26,12 +26,14 @@
 ```text
 crates/core/
  ├── kerm-core          (auth, keyring, config paths, HTTP/TLS, self-updater — unchanged)
- ├── kerm-app           (UI-agnostic app utilities — cli/UiConfigStore, clipboard,
- │                       completion, emoji, fuzzy, history, i18n, logging, media::RgbaFrame,
- │                       notify::send_native_os_notification, os, presets, text)
- └── kerm-tui           (depends on kerm-core + kerm-app; ratatui, crossterm, keybinds,
-                         ratatui-textarea, tui-markdown, FrameFixes, OSC, Kitty/Sixel/Halfblocks,
-                         Theme/ThemeRegistry)
+ ├── kerm-app           (UI-agnostic app utilities — brand, clipboard, completion, custom_file,
+ │                       emoji, fuzzy, history, i18n, logging, media::RgbaFrame, notify, os,
+ │                       prefs::UiPreferences/UiConfigStore, presets::ThemePreset, text,
+ │                       theme::ThemePalette/PaletteRegistry, update::UpdatePhase, url;
+ │                       ZERO clap/ratatui/crossterm)
+ └── kerm-tui           (depends on kerm-core + kerm-app; clap/CommonCliArgs, ratatui, crossterm,
+                         keybinds/KeymapPreset, ratatui-textarea, tui-markdown, FrameFixes, OSC,
+                         Kitty/Sixel/Halfblocks, terminal emoji/text adapters, Ratatui Theme/ThemeRegistry)
 
 crates/services/
  ├── kerm-chat-api      (unchanged — depends on kerm-core)
@@ -47,7 +49,7 @@ crates/apps/
 
 ### Strict Dependency Invariants
 
-- `cargo tree -p kerm-app` MUST NOT contain `ratatui`, `ratatui-textarea`, `crossterm`, `keybinds`, or `tui-markdown`.
+- `cargo tree -p kerm-app` MUST NOT contain `clap`, `ratatui`, `ratatui-textarea`, `crossterm`, `keybinds`, or `tui-markdown`.
 - `cargo tree -p kerm-chat-core` MUST NOT contain `ratatui`, `ratatui-textarea`, `crossterm`, `kerm-tui`, or `rust-i18n`.
 - `kerm-core` MUST NOT gain any new dependencies.
 
@@ -60,19 +62,23 @@ crates/apps/
 | Module / Symbols | Destination | Notes |
 | --- | --- | --- |
 | `fuzzy` (`FuzzyMatcher`, `FuzzyQuery`) | `kerm-app::fuzzy` | Pure `nucleo-matcher` wrapper. |
-| `emoji` (`replace_shortcodes`, `resolve_shortcode_glyph`, `format_inline_text`, `format_multiline_text`) | `kerm-app::emoji` | Pure `emojis` wrapper. |
-| `completion` (`CommandDef`, `CompletionVisibility`, `SlashInput`, `SlashCompletion`, `InlineToken`, `InlineTriggerKind`, `InlineCycleState`, `detect_inline_token`, `parse_slash_input`, `dispatch_slash_completion`, …) | `kerm-app::completion` | Pure string/token logic. `replace_inline_token`, `active_inline_token`, `apply_inline_tab_completion`, and `complete_theme_arg` remain in `kerm-tui::completion` (coupled to `ratatui-textarea` / `ThemeRegistry`). |
+| `emoji` (`replace_shortcodes`, `replace_shortcodes_multiline`, `resolve_shortcode_glyph`, `format_inline_text`, `format_multiline_text`) | `kerm-app::emoji` | Unicode-safe display sanitization + `emojis` lookup; `kerm-tui::emoji` wraps with terminal cell-width sanitization (`sanitize_terminal_text` / `sanitize_multiline_text`). |
+| `completion` (`CommandDef`, `CompletionVisibility`, `SlashInput`, `SlashCompletion`, `InlineToken`, `InlineTriggerKind`, `InlineCycleState`, `detect_inline_token`, `parse_slash_input`, `dispatch_slash_completion`, `complete_named_subcommands`, `complete_theme_names`, …) | `kerm-app::completion` | Pure string/token logic. `replace_inline_token`, `active_inline_token`, `apply_inline_tab_completion`, `complete_theme_arg`, and `complete_keymap_arg` remain in `kerm-tui::completion`. |
 | `history` (`InputHistory`) | `kerm-app::history` | Pure ring/cursor history. |
 | `i18n` (`FALLBACK_LOCALE`, `SUPPORTED_LOCALES`, `detect_locale`, `normalize_locale`, `extract_toml_keys`) | `kerm-app::i18n` | Locale detection & TOML parity helper. |
 | `logging` (`tracing-appender` file logger) | `kerm-app::logging` | Shared file logging across `kerm` apps. |
-| `cli` (`CommonCliArgs`, `UiConfigStore`, `UiPreferences`) | `kerm-app::cli` | Shared `config.toml` `[ui]` persistence and common CLI flags. |
-| `text` (`format_date`, `format_hhmm`, `init_local_offset`, `sanitize_multiline_text`, `sanitize_pasted_text`, `sanitize_terminal_text`, `with_timezone_override`) | `kerm-app::text` | `shorten_path_display` and `truncate_to_width` remain in `kerm-tui::text` (coupled to terminal width / `ratatui` display helpers). |
+| `prefs` (`UiPreferences`, `UiConfigStore`) | `kerm-app::prefs` | Shared `config.toml` `[ui]` persistence (`theme`, `lang`, `update_check`, zero `clap`). `CommonCliArgs` and `save_if_overridden` live in `kerm-tui::cli`. |
+| `text` (`format_date`, `format_hhmm`, `init_local_offset`, `sanitize_display_text`, `sanitize_display_multiline_text`, `sanitize_pasted_text`, `sanitize_text_with`, `replace_home_prefix`, `shorten_path_display`, `strip_http_scheme`, `with_timezone_override`) | `kerm-app::text` | Unicode-safe display/paste sanitization and char-based path/URL helpers. `sanitize_terminal_text`, `sanitize_multiline_text`, `truncate_to_width`, `truncate_middle`, and width-based `shorten_path_display`/`shorten_url_display` live in `kerm-tui::text`. |
+| `theme` (`Rgb`, `NamedColor`, `ThemeColor`, `ThemePalette`, `PaletteEntry`, `PaletteRegistry`, `parse_color`, `format_color_toml`, `create_theme_file`, `create_and_open_theme_file`, …) | `kerm-app::theme` | UI-agnostic color palettes (`is_light`, `surface_bg`, `surface_fg`), `.toml` parser, registry, and file scaffolding. `kerm-tui::theme` is a thin Ratatui adapter (`Theme`, `ThemeRegistry`, `validate_cli_theme`, `theme_file_outcome_banner_parts`). |
+| `custom_file` (`NamedEntry`, `normalize_custom_name`, `parse_custom_command_arg`, `collect_sorted_toml_paths`, `read_custom_toml_entry`, …) | `kerm-app::custom_file` | Shared `.toml` naming, scanning, and subcommand parsing; `validate_cli_named` stays in `kerm-tui::custom_file`. |
 | `clipboard::write_os_clipboard` | `kerm-app::clipboard` | `arboard` OS clipboard; OSC 52 (`write_osc52_clipboard`) stays in `kerm-tui::clipboard`. |
-| `notify::send_native_os_notification` | `kerm-app::notify` | `notify-rust` OS notification; `send_desktop_notification`, OSC 99/777/9/0 & `BEL` stay in `kerm-tui::notify`. |
-| `os` (`open_file_in_os`, `open_target_in_os`) | `kerm-app::os` | OS launcher (`open`/`xdg-open`/`cmd`). |
+| `notify` (`send_native_os_notification`, `sanitize_notification_field`, `sanitize_notification_payload`, `filter_notification_chars`) | `kerm-app::notify` | `notify-rust` OS notification & payload sanitization; `send_desktop_notification`, OSC 99/777/9/0 & `BEL` stay in `kerm-tui::notify`. |
+| `os` (`open_file_in_os`, `open_target_in_os`) | `kerm-app::os` | OS launcher (`open`/`xdg-open`/PowerShell `Start-Process` with `CREATE_NO_WINDOW` on Windows). |
 | `media` (`RgbaFrame { width, height, rgba }`) | `kerm-app::media` | Shared decoded RGBA8 image/video frame primitive (re-exported by `kerm-tui::graphics`). |
-| `presets` (`ThemePreset`, `KeymapPreset`, `join_preset_names`, `parse_preset_name`, `wrap_index`) | `kerm-app::presets` | `Theme` and `ThemeRegistry` remain in `kerm-tui::theme`. |
-| `terminal`, `graphics`, `keymap` (`keybinds`/`crossterm`), `components/*`, `text_wrap`, `theme` (`Theme`/`ThemeRegistry`) | **Stays in `kerm-tui`** | Terminal-only primitives. |
+| `brand` (`BrandIcon` 7×7 pixel matrices & serial codes) | `kerm-app::brand` | Pure pixel data; Ratatui rendering stays in `kerm-tui::components::brand`. |
+| `update` (`UpdatePhase`, `format_update_badge`, `apply_update_event`, `apply_update_check_outcome`, `apply_update_install_outcome`) | `kerm-app::update` | UI-agnostic update state machine (no scroll); `kerm-tui::components::update_modal` wraps it with TUI scroll/rendering. |
+| `presets` (`ThemePreset`, `join_preset_names`, `parse_preset_name`, `wrap_index`) | `kerm-app::presets` | `KeymapPreset` (with `clap::ValueEnum`) lives in `kerm-tui::keymap::preset`. |
+| `cli`, `config` (`[tui]`), `terminal`, `graphics`, `keymap` (`keybinds`/`crossterm`), `components/*`, `text_wrap`, Ratatui `theme` adapter | **Stays in `kerm-tui`** | Terminal & CLI primitives. |
 
 > **Compatibility:** `kerm-tui` re-exports moved symbols from `kerm-app` so `kerm-meet` compiles with zero churn.
 
