@@ -64,7 +64,10 @@ fn collect_status_suffix_spans(
     let count_spans = vec![Span::styled(
         format!(
             "  •  {}",
-            t!("status.messages_count", count = state.stream.posts.len())
+            t!(
+                "status.messages_count",
+                count = state.stream.buffer.posts.len()
+            )
         ),
         Style::default().fg(state.theme.text_muted),
     )];

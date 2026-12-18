@@ -221,10 +221,15 @@ impl AppState {
         let Some(token) = kerm_tui::active_inline_token(textarea, cycle) else {
             return Vec::new();
         };
-        let mut author_ids: HashSet<Uuid> =
-            self.stream.posts.iter().map(|post| post.user_id).collect();
+        let mut author_ids: HashSet<Uuid> = self
+            .stream
+            .buffer
+            .posts
+            .iter()
+            .map(|post| post.user_id)
+            .collect();
         if in_thread && let Some(thread) = self.thread.as_deref() {
-            author_ids.extend(thread.stream.posts.iter().map(|post| post.user_id));
+            author_ids.extend(thread.stream.buffer.posts.iter().map(|post| post.user_id));
         }
         if let Some(entry) = self.active_channel()
             && entry.channel.kind == ChannelType::Direct

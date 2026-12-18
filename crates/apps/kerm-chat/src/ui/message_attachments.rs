@@ -125,31 +125,22 @@ pub(super) fn append_reactions(
         return;
     }
     let me_id = state.me.as_ref().map(|m| m.id);
-    let mut grouped: Vec<(&str, usize, bool)> = Vec::new();
-    for react in &metadata.reactions {
-        let is_me = me_id == Some(react.user_id);
-        if let Some(slot) = grouped.iter_mut().find(|(n, _, _)| *n == react.emoji_name) {
-            slot.1 += 1;
-            slot.2 |= is_me;
-        } else {
-            grouped.push((react.emoji_name.as_str(), 1, is_me));
-        }
-    }
+    let grouped = kerm_chat_core::reactions::aggregate_reactions(&metadata.reactions, me_id);
 
     let mut spans = vec![Span::styled(bar_glyph, Style::default().fg(bar_color))];
-    for (idx, (name, count, is_me)) in grouped.into_iter().enumerate() {
+    for (idx, summary) in grouped.into_iter().enumerate() {
         if idx > 0 {
             spans.push(Span::raw("  "));
         }
-        let glyph = resolve_shortcode_glyph(name);
-        let style = if is_me {
+        let glyph = resolve_shortcode_glyph(summary.emoji_name);
+        let style = if summary.reacted_by_me {
             Style::default()
                 .fg(state.theme.accent)
                 .add_modifier(Modifier::BOLD)
         } else {
             Style::default().fg(state.theme.text_muted)
         };
-        spans.push(Span::styled(format!("{glyph} {count}"), style));
+        spans.push(Span::styled(format!("{glyph} {}", summary.count), style));
     }
     lines.push(Line::from(spans));
 }

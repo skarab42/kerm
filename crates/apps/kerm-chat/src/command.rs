@@ -2,21 +2,46 @@
 //! autocomplete extending [`kerm_chat_core::command`] with TUI-only commands (`/theme`, `/keymap`,
 //! `/mouse`) and localized `help_modal.*` description keys.
 
-mod inline_complete;
+use std::{
+    collections::{HashMap, HashSet},
+    sync::LazyLock,
+};
 
-use std::sync::LazyLock;
-
+use kerm_chat_api::models::{emoji::CustomEmoji, user::User};
 use kerm_chat_core::command::{
     COMMAND_SPECS as DOMAIN_COMMAND_SPECS, CompletionContext as DomainCompletionContext,
     ParsedInput as DomainParsedInput, complete_domain_arg, parse_input as parse_domain_input,
 };
 pub(crate) use kerm_chat_core::command::{SlashCommand as DomainSlashCommand, SlashCompletion};
 use kerm_tui::{
-    CommandDef, SlashInput, complete_from_list, complete_theme_names,
+    CommandDef, InlineToken, SlashInput, complete_from_list, complete_theme_names,
     completion::complete_named_subcommands, dispatch_slash_completion, parse_slash_input,
+    sanitize_terminal_text,
 };
+use uuid::Uuid;
 
-pub(crate) use self::inline_complete::complete_inline_token;
+/// Dispatches inline `@mention` or `:emoji:` candidate lookup via `kerm-chat-core` and applies
+/// terminal cell-width sanitization to candidate labels and insertions.
+#[must_use]
+pub(crate) fn complete_inline_token(
+    token: InlineToken<'_>,
+    users: &HashMap<Uuid, User>,
+    channel_author_ids: &HashSet<Uuid>,
+    custom_emojis: &[CustomEmoji],
+) -> Vec<SlashCompletion> {
+    kerm_chat_core::command::inline::complete_inline_token(
+        token,
+        users,
+        channel_author_ids,
+        custom_emojis,
+    )
+    .into_iter()
+    .map(|item| SlashCompletion {
+        label: sanitize_terminal_text(&item.label),
+        insert: sanitize_terminal_text(&item.insert),
+    })
+    .collect()
+}
 
 const TUI_THEME_SPEC: CommandDef = CommandDef {
     name: "theme",

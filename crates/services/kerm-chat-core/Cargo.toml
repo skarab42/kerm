@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 directories.workspace = true
+emojis.workspace = true
 gif.workspace = true
 jiff.workspace = true
 kerm-app.workspace = true

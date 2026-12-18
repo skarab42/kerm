@@ -245,7 +245,7 @@ fn bookmark_key_toggles_and_rolls_back_on_error_and_guards_unavailable_channel()
 -> Result<(), Box<dyn std::error::Error>> {
     let (mut state, ch_gen, _ch_ops, alice_id) = seeded_state()?;
     let post = make_post(301, ch_gen, alice_id, "important note");
-    state.stream.posts.push(post.clone());
+    state.stream.buffer.posts.push(post.clone());
     state.stream.selected_post_id = Some(post.id);
     state.focus = FocusPane::Messages;
 

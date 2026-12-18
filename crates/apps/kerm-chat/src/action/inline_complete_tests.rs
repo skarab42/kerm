@@ -59,7 +59,7 @@ fn ready_state() -> (AppState, Uuid) {
     state.users.insert(alice_id, alice);
     state.users.insert(alex.id, alex);
     state.users.insert(bob.id, bob);
-    state.stream.posts = vec![make_post(1, ch_id, alice_id, "hello")];
+    state.stream.buffer.posts = vec![make_post(1, ch_id, alice_id, "hello")];
     state.custom_emojis = vec![CustomEmoji {
         id: "e1".to_owned(),
         name: "rocket_custom".to_owned(),

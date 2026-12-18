@@ -32,7 +32,9 @@ use kerm_chat_api::models::{
     server::Server,
     user::{CurrentUser, CustomStatus, PresenceState, User},
 };
-use kerm_chat_core::{attachments::PendingAttachment, config::NotificationConfig};
+use kerm_chat_core::{
+    attachments::PendingAttachment, config::NotificationConfig, typing::TypingTracker,
+};
 use kerm_chat_rt::ConnectionState;
 use kerm_core::{AuthBackend, UpdateCheckFrequency};
 use kerm_tui::{
@@ -155,8 +157,7 @@ pub(crate) struct AppState {
     pub(crate) inline_cycle: InlineCycleState,
     pub(crate) input_history: InputHistory,
     pub(crate) last_viewed_post: HashMap<Uuid, Uuid>,
-    pub(crate) typing_users: HashMap<Uuid, Instant>,
-    pub(crate) last_typing_sent: Option<Instant>,
+    pub(crate) typing: TypingTracker,
     pub(crate) banner: Option<Banner>,
     pub(crate) thread: Option<Box<ThreadState>>,
     pub(crate) thread_request_id: u64,
@@ -270,8 +271,7 @@ impl AppState {
             inline_cycle: InlineCycleState::default(),
             input_history: InputHistory::default(),
             last_viewed_post: HashMap::new(),
-            typing_users: HashMap::new(),
-            last_typing_sent: None,
+            typing: TypingTracker::new(),
             banner: None,
             thread: None,
             thread_request_id: 0,

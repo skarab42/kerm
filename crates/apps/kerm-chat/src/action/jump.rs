@@ -39,9 +39,13 @@ pub(super) fn collect_permalink_targets(state: &AppState, post: &Post) -> Vec<Pe
 }
 
 fn find_local_post(state: &AppState, post_id: Uuid) -> Option<&Post> {
-    let thread_posts = state.thread.as_deref().map_or(&[][..], |t| &t.stream.posts);
+    let thread_posts = state
+        .thread
+        .as_deref()
+        .map_or(&[][..], |t| &t.stream.buffer.posts);
     state
         .stream
+        .buffer
         .posts
         .iter()
         .chain(thread_posts)
@@ -173,7 +177,12 @@ fn navigate_channel_to_post(
     let was_threads_view = state.main_view == MainView::Threads;
     state.main_view = MainView::Channel;
     if state.active_channel_id == Some(channel_id)
-        && state.stream.posts.iter().any(|p| p.id == target_post_id)
+        && state
+            .stream
+            .buffer
+            .posts
+            .iter()
+            .any(|p| p.id == target_post_id)
     {
         return select_loaded_channel_post(state, channel_id, target_post_id, was_threads_view);
     }
@@ -250,7 +259,12 @@ fn select_or_paginate_open_thread(
     if thread.channel_id != channel_id || thread.root_post_id != root_post_id {
         return None;
     }
-    let already_loaded = thread.stream.posts.iter().any(|p| p.id == reply_post_id);
+    let already_loaded = thread
+        .stream
+        .buffer
+        .posts
+        .iter()
+        .any(|p| p.id == reply_post_id);
     let can_wait_or_paginate = thread.loading || thread.pagination != PaginationState::Exhausted;
     if !already_loaded && !can_wait_or_paginate {
         return None;
@@ -292,6 +306,7 @@ fn open_thread_at_reply(
     let generation = state.workspace_generation;
     let root_post = state
         .stream
+        .buffer
         .posts
         .iter()
         .find(|p| p.id == root_post_id)

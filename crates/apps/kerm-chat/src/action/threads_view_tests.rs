@@ -450,7 +450,7 @@ fn jump_to_post_from_threads_view_exits_to_channel_view() -> Result<(), Box<dyn 
         "message": "in active channel", "create_at": 1_000_u64
     }))?;
     state.active_channel_id = Some(ch_a);
-    state.stream.posts = vec![post_a.clone()];
+    state.stream.buffer.posts = vec![post_a.clone()];
 
     // Same-channel fast path from MainView::Threads
     let _ = reduce(&mut state, ctrl('t'));
@@ -730,7 +730,7 @@ fn same_channel_exit_from_threads_view_flushes_deferred_read_receipt()
         "id": post_id, "channel_id": ch_a, "user_id": user_id,
         "message": "root", "create_at": 6_000_u64
     }))?;
-    state.stream.posts = vec![post];
+    state.stream.buffer.posts = vec![post];
 
     // Exit via `o` on same channel flushes deferred read receipt.
     let t1 = make_summary(940, ch_a, user_id, "root", (0, 0))?;

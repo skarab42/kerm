@@ -56,7 +56,7 @@ fn build_header_item<'a>(
     let chevron = if header.collapsed { "▸ " } else { "▾ " };
     let badge_span = collapsed_header_badge(header, &state.theme);
 
-    let title = crate::i18n::format_sidebar_section_title(&header.title);
+    let title = sanitize_terminal_text(&crate::i18n::format_sidebar_section_title(&header.title));
     let raw_label = if header.collapsed {
         format!("{title} ({})", header.item_count)
     } else {

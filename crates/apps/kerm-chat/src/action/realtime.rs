@@ -77,7 +77,7 @@ fn handle_connection_state(state: &mut AppState, conn: ConnectionState) -> Vec<E
     let effects = match &conn {
         ConnectionState::Reconnecting { .. } => {
             state.realtime_sync = RealtimeSyncState::PendingReconnectResync;
-            state.typing_users.clear();
+            state.typing.clear();
             Vec::new()
         }
         ConnectionState::Connected

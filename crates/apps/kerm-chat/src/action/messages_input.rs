@@ -173,7 +173,7 @@ pub(super) fn open_delete_confirm_for_selected_post(state: &mut AppState, in_thr
 }
 
 pub(super) fn maybe_prefetch_older_posts(state: &mut AppState) -> Vec<Effect> {
-    if state.stream.posts.len() >= MAX_CHANNEL_POSTS_BUFFER
+    if state.stream.buffer.posts.len() >= MAX_CHANNEL_POSTS_BUFFER
         || !state.stream.should_prefetch_older(state.pagination)
     {
         return Vec::new();
@@ -193,7 +193,7 @@ pub(super) fn maybe_prefetch_older_posts(state: &mut AppState) -> Vec<Effect> {
     info!(
         before = %before,
         distance_from_top,
-        buffered = state.stream.posts.len(),
+        buffered = state.stream.buffer.posts.len(),
         "prefetching older posts"
     );
 
@@ -235,7 +235,7 @@ pub(super) fn maybe_prefetch_newer_posts(state: &mut AppState) -> Vec<Effect> {
     info!(
         after = %after,
         scroll_from_bottom = state.stream.scroll_from_bottom.get(),
-        buffered = state.stream.posts.len(),
+        buffered = state.stream.buffer.posts.len(),
         "prefetching newer posts"
     );
 

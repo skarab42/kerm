@@ -55,7 +55,7 @@ fn seeded_state_with_channel() -> (AppState, Uuid, Post) {
     state.me = Some(me);
     state.channels = vec![channel];
     state.active_channel_id = Some(ch_id);
-    state.stream.posts = vec![post.clone()];
+    state.stream.buffer.posts = vec![post.clone()];
     state.rebuild_sidebar();
     (state, ch_id, post)
 }

@@ -1,0 +1,408 @@
+//! Chronological post buffer, bidirectional pagination, edit merging, reactions, and read receipts.
+
+use std::{
+    collections::{HashMap, HashSet},
+    hash::BuildHasher,
+};
+
+use kerm_chat_api::models::post::{Post, PostList, PostMetadata, Reaction};
+use uuid::Uuid;
+
+use crate::{
+    domain::PaginationState,
+    model::{MAX_CHANNEL_POSTS_BUFFER, POSTS_PAGE_SIZE},
+};
+
+/// Chronological, deduplicated post buffer shared by channel and thread streams.
+#[derive(Debug, Default, Clone)]
+pub struct PostBuffer {
+    /// Chronologically sorted (`create_at` ascending) buffered posts.
+    pub posts: Vec<Post>,
+}
+
+impl PostBuffer {
+    /// Creates an empty [`PostBuffer`].
+    #[must_use]
+    pub const fn new() -> Self {
+        Self { posts: Vec::new() }
+    }
+
+    /// Creates a [`PostBuffer`] seeded with `posts`.
+    #[must_use]
+    pub const fn with_posts(posts: Vec<Post>) -> Self {
+        Self { posts }
+    }
+
+    /// Clears all buffered posts.
+    pub fn clear(&mut self) {
+        self.posts.clear();
+    }
+
+    /// Replaces the buffer with `fetched`, optionally preserving non-deleted local posts that
+    /// were already present while a channel load was in flight.
+    pub fn replace_from_page(&mut self, mut fetched: Vec<Post>, preserve_local: bool) {
+        if preserve_local && !self.posts.is_empty() {
+            let fetched_ids: HashSet<Uuid> = fetched.iter().map(|p| p.id).collect();
+            for local in self.posts.drain(..) {
+                if !fetched_ids.contains(&local.id) && !is_deleted_post(&local) {
+                    fetched.push(local);
+                }
+            }
+        }
+        fetched.sort_by_key(|post| post.create_at);
+        self.posts = fetched;
+    }
+
+    /// Merges a live-tail post page into the buffer, pruning posts deleted inside the fetched
+    /// window and trimming oldest posts when exceeding `max_buffer`.
+    pub fn merge_live_page(
+        &mut self,
+        incoming: Vec<Post>,
+        covers_entire_channel: bool,
+        max_buffer: usize,
+    ) {
+        if incoming.is_empty() {
+            if covers_entire_channel {
+                self.posts.clear();
+            }
+            return;
+        }
+
+        let incoming_ids: HashSet<Uuid> = incoming.iter().map(|p| p.id).collect();
+        let window_start = if covers_entire_channel {
+            0
+        } else {
+            incoming.iter().map(|p| p.create_at).min().unwrap_or(0)
+        };
+        self.posts
+            .retain(|post| post.create_at < window_start || incoming_ids.contains(&post.id));
+
+        for post in incoming {
+            if let Some(existing) = self.posts.iter_mut().find(|p| p.id == post.id) {
+                *existing = post;
+            } else {
+                self.posts.push(post);
+            }
+        }
+        self.posts.sort_by_key(|post| post.create_at);
+        if self.posts.len() > max_buffer {
+            let excess = self.posts.len() - max_buffer;
+            self.posts.drain(..excess);
+        }
+    }
+
+    /// Prepends older root posts from `page`, deduplicating by ID and capping at `max_buffer`.
+    /// Returns the number of newly inserted posts.
+    pub fn prepend_older_page(&mut self, page: &PostList, max_buffer: usize) -> usize {
+        let existing_ids: HashSet<Uuid> = self.posts.iter().map(|p| p.id).collect();
+        let older: Vec<Post> = page
+            .order
+            .iter()
+            .rev()
+            .filter_map(|id| page.posts.get(id).cloned())
+            .filter(|post| {
+                !post.is_thread_reply()
+                    && !is_deleted_post(post)
+                    && !existing_ids.contains(&post.id)
+            })
+            .collect();
+
+        let new_post_count = older.len();
+        if !older.is_empty() {
+            self.posts.extend(older);
+            self.posts.sort_by_key(|post| post.create_at);
+            if self.posts.len() > max_buffer {
+                let excess = self.posts.len() - max_buffer;
+                self.posts.drain(..excess);
+            }
+        }
+        new_post_count
+    }
+
+    /// Merges newer paginated posts chronologically, deduplicating by ID and trimming oldest
+    /// posts from the top when exceeding `max_buffer`. Returns the number of inserted posts.
+    pub fn merge_newer_posts(&mut self, incoming: Vec<Post>, max_buffer: usize) -> usize {
+        let existing: HashSet<Uuid> = self.posts.iter().map(|p| p.id).collect();
+        let before = self.posts.len();
+        self.posts
+            .extend(incoming.into_iter().filter(|p| !existing.contains(&p.id)));
+        let count = self.posts.len() - before;
+        if count > 0 {
+            self.posts.sort_by_key(|p| p.create_at);
+            self.posts
+                .drain(..self.posts.len().saturating_sub(max_buffer));
+        }
+        count
+    }
+
+    /// Updates an existing post in-place or appends `post` when `allow_insert` is `true`.
+    /// Returns `true` when the buffer was modified.
+    pub fn upsert(&mut self, post: Post, allow_insert: bool) -> bool {
+        if let Some(existing) = self.posts.iter_mut().find(|p| p.id == post.id) {
+            *existing = post;
+            return true;
+        }
+        if !allow_insert {
+            return false;
+        }
+        self.posts.push(post);
+        self.posts.sort_by_key(|p| p.create_at);
+        true
+    }
+
+    /// Updates an already-buffered post in-place using [`merge_edited_post`], preserving
+    /// reply counts and metadata omitted by real-time edit payloads.
+    pub fn apply_edit(&mut self, post: &Post) -> bool {
+        let Some(existing) = self.posts.iter_mut().find(|p| p.id == post.id) else {
+            return false;
+        };
+        merge_edited_post(existing, post.clone());
+        true
+    }
+
+    /// Removes `post_id` if present, returning `true` when a post was removed.
+    pub fn remove(&mut self, post_id: Uuid) -> bool {
+        let before = self.posts.len();
+        self.posts.retain(|p| p.id != post_id);
+        self.posts.len() != before
+    }
+
+    /// Returns the latest non-system, non-integration post in this buffer authored by `me_id`.
+    #[must_use]
+    pub fn latest_own_post(&self, me_id: Uuid) -> Option<&Post> {
+        self.posts
+            .iter()
+            .rev()
+            .find(|p| !p.is_system() && !p.is_from_integration() && p.user_id == me_id)
+    }
+
+    /// Returns all unique emoji shortcodes `me_id` reacted with on `post_id` if present.
+    #[must_use]
+    pub fn my_reaction_names(&self, post_id: Uuid, me_id: Uuid) -> Option<Vec<String>> {
+        let post = self.posts.iter().find(|p| p.id == post_id)?;
+        let mut names = Vec::new();
+        for react in post.metadata.iter().flat_map(|m| &m.reactions) {
+            if react.user_id == me_id && !names.contains(&react.emoji_name) {
+                names.push(react.emoji_name.clone());
+            }
+        }
+        Some(names)
+    }
+
+    /// Appends `reaction` to its matching post (deduplicated), returning `true` if added.
+    pub fn apply_reaction_added(&mut self, reaction: &Reaction) -> bool {
+        let Some(post) = self.posts.iter_mut().find(|p| p.id == reaction.post_id) else {
+            return false;
+        };
+        let meta = post.metadata.get_or_insert_with(PostMetadata::default);
+        if meta
+            .reactions
+            .iter()
+            .any(|r| r.user_id == reaction.user_id && r.emoji_name == reaction.emoji_name)
+        {
+            return false;
+        }
+        meta.reactions.push(reaction.clone());
+        true
+    }
+
+    /// Removes a reaction matching `(post_id, user_id, emoji_name)`, returning `true` if removed.
+    pub fn apply_reaction_removed(
+        &mut self,
+        post_id: Uuid,
+        user_id: Uuid,
+        emoji_name: &str,
+    ) -> bool {
+        let Some(meta) = self
+            .posts
+            .iter_mut()
+            .find(|p| p.id == post_id)
+            .and_then(|p| p.metadata.as_mut())
+        else {
+            return false;
+        };
+        let before = meta.reactions.len();
+        meta.reactions
+            .retain(|r| !(r.user_id == user_id && r.emoji_name == emoji_name));
+        meta.reactions.len() != before
+    }
+
+    /// Returns `Some((channel_id, latest_post_id))` when the latest buffered post in `channel_id`
+    /// has not yet been acknowledged in `last_viewed_post`, recording it optimistically.
+    pub fn take_pending_read_receipt<S: BuildHasher>(
+        &self,
+        channel_id: Uuid,
+        last_viewed_post: &mut HashMap<Uuid, Uuid, S>,
+    ) -> Option<(Uuid, Uuid)> {
+        let latest_id = self.posts.last()?.id;
+        if last_viewed_post.get(&channel_id) == Some(&latest_id) {
+            return None;
+        }
+        last_viewed_post.insert(channel_id, latest_id);
+        Some((channel_id, latest_id))
+    }
+}
+
+/// Rolls back an optimistic read-receipt entry when `view_channel` fails.
+pub fn rollback_read_receipt<S: BuildHasher>(
+    last_viewed_post: &mut HashMap<Uuid, Uuid, S>,
+    channel_id: Uuid,
+    post_id: Uuid,
+) {
+    if last_viewed_post.get(&channel_id) == Some(&post_id) {
+        last_viewed_post.remove(&channel_id);
+    }
+}
+
+/// Returns `true` if `post` has been soft-deleted (`delete_at > 0`).
+#[must_use]
+pub fn is_deleted_post(post: &Post) -> bool {
+    post.delete_at.is_some_and(|ts| ts > 0)
+}
+
+/// Extracts chronologically ordered, non-deleted root posts from a server [`PostList`].
+#[must_use]
+pub fn extract_channel_root_posts(list: &PostList) -> Vec<Post> {
+    list.order
+        .iter()
+        .rev()
+        .filter_map(|id| list.posts.get(id).cloned())
+        .filter(|post| !post.is_thread_reply() && !is_deleted_post(post))
+        .collect()
+}
+
+/// Computes the next upward [`PaginationState`] after applying `page`.
+#[must_use]
+pub fn next_pagination_state(page: &PostList, buffered_len: usize) -> PaginationState {
+    if page.order.is_empty() || buffered_len >= MAX_CHANNEL_POSTS_BUFFER {
+        return PaginationState::Exhausted;
+    }
+    if page.next_post_id.is_some() || page.order.len() >= usize::from(POSTS_PAGE_SIZE) {
+        PaginationState::HasMore
+    } else {
+        PaginationState::Exhausted
+    }
+}
+
+/// Computes the next selected non-system post ID when moving by `delta`.
+#[must_use]
+pub fn next_selected_post_id(posts: &[Post], current: Option<Uuid>, delta: isize) -> Option<Uuid> {
+    let ids: Vec<Uuid> = posts
+        .iter()
+        .filter(|post| !post.is_system())
+        .map(|post| post.id)
+        .collect();
+    if ids.is_empty() {
+        return None;
+    }
+    let next_idx = current
+        .and_then(|id| ids.iter().position(|&p| p == id))
+        .map_or_else(
+            || ids.len() - 1,
+            |idx| {
+                let target = idx.cast_signed() + delta;
+                usize::try_from(target.clamp(0, (ids.len() - 1).cast_signed())).unwrap_or(0)
+            },
+        );
+    Some(ids[next_idx])
+}
+
+/// Replaces `existing` with `incoming` while preserving reply counts and metadata omitted by
+/// partial edit events.
+pub fn merge_edited_post(existing: &mut Post, mut incoming: Post) {
+    if incoming.reply_count == 0 {
+        incoming.reply_count = existing.reply_count;
+    }
+    if incoming.last_reply_at.is_none() {
+        incoming.last_reply_at = existing.last_reply_at;
+    }
+    preserve_missing_metadata(existing, &mut incoming);
+    *existing = incoming;
+}
+
+/// Preserves reactions and file attachments from `existing` when `incoming` omits them.
+pub fn preserve_missing_metadata(existing: &mut Post, incoming: &mut Post) {
+    match (&mut incoming.metadata, &mut existing.metadata) {
+        (None, Some(_)) => incoming.metadata = existing.metadata.take(),
+        (Some(in_meta), Some(ex_meta)) => {
+            if in_meta.reactions.is_empty() && !ex_meta.reactions.is_empty() {
+                in_meta.reactions = std::mem::take(&mut ex_meta.reactions);
+            }
+            if in_meta.files.is_empty() && !ex_meta.files.is_empty() {
+                in_meta.files = std::mem::take(&mut ex_meta.files);
+            }
+        }
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use kerm_chat_api::models::post::{Post, Reaction};
+    use serde_json::json;
+    use uuid::Uuid;
+
+    use super::{PostBuffer, rollback_read_receipt};
+
+    fn make_post(id: u128, create_at: u64, message: &str) -> Result<Post, serde_json::Error> {
+        serde_json::from_value(json!({
+            "id": Uuid::from_u128(id),
+            "channel_id": Uuid::from_u128(100),
+            "user_id": Uuid::from_u128(10),
+            "message": message,
+            "create_at": create_at,
+        }))
+    }
+
+    #[test]
+    fn edit_preserves_missing_metadata_and_reply_count() -> Result<(), serde_json::Error> {
+        let mut original = make_post(1, 1_000, "old")?;
+        original.reply_count = 3;
+        original.last_reply_at = Some(2_000);
+        let mut buffer = PostBuffer::with_posts(vec![original]);
+        let react = Reaction {
+            user_id: Uuid::from_u128(20),
+            post_id: Uuid::from_u128(1),
+            emoji_name: "rocket".to_owned(),
+            create_at: Some(0),
+        };
+        assert!(buffer.apply_reaction_added(&react));
+
+        let edited = make_post(1, 1_000, "updated")?;
+        assert!(buffer.apply_edit(&edited));
+        assert_eq!(buffer.posts[0].message, "updated");
+        assert_eq!(buffer.posts[0].reply_count, 3);
+        assert_eq!(buffer.posts[0].last_reply_at, Some(2_000));
+        assert_eq!(
+            buffer.posts[0].metadata.as_ref().map(|m| m.reactions.len()),
+            Some(1)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn read_receipt_deduplicates_and_rolls_back() -> Result<(), serde_json::Error> {
+        let ch_id = Uuid::from_u128(100);
+        let p1 = make_post(1, 1_000, "first")?;
+        let p1_id = p1.id;
+        let buffer = PostBuffer::with_posts(vec![p1]);
+        let mut last_viewed = HashMap::new();
+
+        assert_eq!(
+            buffer.take_pending_read_receipt(ch_id, &mut last_viewed),
+            Some((ch_id, p1_id))
+        );
+        assert_eq!(
+            buffer.take_pending_read_receipt(ch_id, &mut last_viewed),
+            None
+        );
+        rollback_read_receipt(&mut last_viewed, ch_id, p1_id);
+        assert_eq!(
+            buffer.take_pending_read_receipt(ch_id, &mut last_viewed),
+            Some((ch_id, p1_id))
+        );
+        Ok(())
+    }
+}

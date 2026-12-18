@@ -205,6 +205,7 @@ pub(super) fn open_thread_panel_from_summary(
     let generation = state.workspace_generation;
     let root_post = state
         .stream
+        .buffer
         .posts
         .iter()
         .find(|p| p.id == summary.id)

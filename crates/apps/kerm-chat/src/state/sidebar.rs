@@ -1,10 +1,7 @@
 //! Sidebar grouping, collapsible sections, channel resolution, and selection helpers.
 
-use std::collections::HashMap;
-
-use kerm_chat_api::models::{
-    channel::{Channel, ChannelType, ChannelUnreadSummary, compute_channel_unread},
-    user::PresenceState,
+use kerm_chat_core::sidebar::{
+    SECTION_MUTED, partition_sidebar_channels, push_channel_section, selected_sidebar_mute_target,
 };
 use uuid::Uuid;
 
@@ -12,11 +9,6 @@ use super::{
     AppState, ChannelEntry, DraftKey, MutedVisibility, SidebarMuteTarget, SidebarRow,
     SidebarSectionTitle,
     drafts::{SECTION_DRAFTS, push_drafts_section, resolve_sidebar_selection},
-    sidebar_sections::{
-        CUSTOM_SECTION_PREFIX, ChannelSection, SECTION_MUTED, append_uncategorized_channels,
-        category_section_meta, dm_peer_id, effective_mention_count, merge_or_push_section,
-        push_channel_section, sort_standard_sections,
-    },
 };
 
 /// Outcome of [`AppState::select_channel_by_id`].
@@ -85,24 +77,7 @@ impl AppState {
     /// Returns the mutable channel or custom category currently highlighted in the sidebar.
     #[must_use]
     pub(crate) fn selected_sidebar_mute_target(&self) -> Option<SidebarMuteTarget> {
-        match self.sidebar_rows.get(self.selected_row)? {
-            SidebarRow::Channel(e) => Some(SidebarMuteTarget::Channel {
-                id: e.channel.id,
-                muted: e.muted,
-            }),
-            SidebarRow::Header(h) => {
-                let id = h.id.strip_prefix(CUSTOM_SECTION_PREFIX)?;
-                let cat = self
-                    .categories
-                    .iter()
-                    .find(|c| c.kind == "custom" && c.id == id)?;
-                Some(SidebarMuteTarget::Category {
-                    id: cat.id.clone(),
-                    muted: cat.muted,
-                })
-            }
-            SidebarRow::Draft(_) | SidebarRow::ThreadsView => None,
-        }
+        selected_sidebar_mute_target(self.sidebar_rows.get(self.selected_row), &self.categories)
     }
 
     /// Moves sidebar highlight to the next/previous selectable row (header, channel, or thread).
@@ -192,7 +167,7 @@ impl AppState {
             .selected_draft_entry()
             .map(|d| (d.key(), self.selected_row));
         let prev_header = self.selected_section_id().map(str::to_owned);
-        let (sections, muted) = self.partition_sidebar_channels();
+        let (sections, muted) = partition_sidebar_channels(&self.sidebar_build_context());
 
         self.channel_entries = sections
             .iter()
@@ -235,91 +210,6 @@ impl AppState {
         } else {
             self.restore_selection(prev_channel, prev_draft, prev_header.as_deref());
         }
-    }
-
-    fn partition_sidebar_channels(&self) -> (Vec<ChannelSection>, Vec<ChannelEntry>) {
-        let muted_cat_ids = self.muted_category_channel_ids();
-        let mut muted = Vec::new();
-        let mut remaining = HashMap::new();
-
-        for channel in &self.channels {
-            let is_muted = self.is_channel_muted(channel.id, &muted_cat_ids);
-            let entry = self.build_channel_entry(channel, is_muted);
-            if is_muted {
-                muted.push(entry);
-            } else {
-                remaining.insert(channel.id, entry);
-            }
-        }
-        muted.sort_by_key(|entry| {
-            (
-                std::cmp::Reverse(effective_mention_count(&entry.unread)),
-                entry.label.to_lowercase(),
-                entry.channel.id,
-            )
-        });
-
-        let mut sections = self.collect_categorized_sections(&mut remaining);
-        append_uncategorized_channels(&mut sections, remaining);
-        sort_standard_sections(&mut sections);
-        (sections, muted)
-    }
-
-    fn collect_categorized_sections(
-        &self,
-        remaining: &mut HashMap<Uuid, ChannelEntry>,
-    ) -> Vec<ChannelSection> {
-        let mut sections = Vec::new();
-        for cat in self.ordered_categories() {
-            let Some((id, title)) = category_section_meta(cat) else {
-                continue;
-            };
-            let items: Vec<ChannelEntry> = cat
-                .channel_ids
-                .iter()
-                .filter_map(|ch_id| remaining.remove(ch_id))
-                .collect();
-            merge_or_push_section(&mut sections, &id, title, items);
-        }
-        sections
-    }
-
-    fn build_channel_entry(&self, channel: &Channel, muted: bool) -> ChannelEntry {
-        let unread = self
-            .members
-            .get(&channel.id)
-            .map_or_else(ChannelUnreadSummary::default, |member| {
-                compute_channel_unread(channel, member)
-            });
-
-        let (label, peer_status) = self.resolve_channel_label(channel);
-        ChannelEntry {
-            channel: channel.clone(),
-            unread,
-            label,
-            peer_status,
-            muted,
-        }
-    }
-
-    fn resolve_channel_label(&self, channel: &Channel) -> (String, Option<PresenceState>) {
-        if channel.kind == ChannelType::Direct
-            && let Some(peer_id) = dm_peer_id(&channel.name, self.me.as_ref().map(|m| m.id))
-        {
-            let name = self
-                .users
-                .get(&peer_id)
-                .map_or_else(|| channel.name.clone(), |u| u.display_label().to_owned());
-            let status = self.statuses.get(&peer_id).cloned();
-            return (name, status);
-        }
-
-        let label = if channel.display_name.trim().is_empty() {
-            channel.name.clone()
-        } else {
-            channel.display_name.clone()
-        };
-        (label, None)
     }
 
     fn restore_selection(

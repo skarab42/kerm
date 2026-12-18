@@ -2,10 +2,14 @@
 //! across `kerm-chat` frontends.
 
 mod complete;
+pub mod inline;
 
 use kerm_app::{CommandDef, SlashInput, parse_slash_input};
 
-pub use self::complete::{CompletionContext, SlashCompletion, complete_domain_arg, complete_slash};
+pub use self::{
+    complete::{CompletionContext, SlashCompletion, complete_domain_arg, complete_slash},
+    inline::{complete_emojis, complete_inline_token, complete_mentions},
+};
 
 /// Canonical registry of UI-agnostic domain chat slash commands in display order.
 ///

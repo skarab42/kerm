@@ -6,16 +6,13 @@ use kerm_chat_api::models::{
     post::{Post, PostList},
     user::User,
 };
-use kerm_chat_core::attachments::PendingAttachment;
+use kerm_chat_core::{attachments::PendingAttachment, messages::is_deleted_post};
 use kerm_tui::{CompletionVisibility, ComposerStyle, InlineCycleState};
 use ratatui_textarea::TextArea;
 use rust_i18n::t;
 use uuid::Uuid;
 
-use super::{
-    AppState, FocusPane, MainView, Overlay, PaginationState, posts::is_deleted_post,
-    stream::MessageStreamState,
-};
+use super::{AppState, FocusPane, MainView, Overlay, PaginationState, stream::MessageStreamState};
 
 /// Loaded thread post page bundled for [`AppState::apply_thread_posts`].
 #[derive(Debug)]
@@ -61,6 +58,7 @@ impl ThreadState {
     #[must_use]
     pub(crate) fn reply_count(&self) -> usize {
         self.stream
+            .buffer
             .posts
             .iter()
             .filter(|p| p.id != self.root_post_id)
@@ -71,16 +69,18 @@ impl ThreadState {
     #[must_use]
     pub(crate) fn root_post(&self) -> Option<&Post> {
         self.stream
+            .buffer
             .posts
             .iter()
             .find(|p| p.id == self.root_post_id)
-            .or_else(|| self.stream.posts.first())
+            .or_else(|| self.stream.buffer.posts.first())
     }
 
     /// Returns the latest `create_at` timestamp in milliseconds across all loaded thread posts.
     #[must_use]
     pub(crate) fn latest_timestamp_ms(&self) -> u64 {
         self.stream
+            .buffer
             .posts
             .iter()
             .map(|p| p.create_at)
@@ -122,6 +122,7 @@ impl ThreadState {
         }
         self.oldest_reply_id = self
             .stream
+            .buffer
             .posts
             .iter()
             .find(|p| p.id != self.root_post_id)
@@ -148,7 +149,7 @@ impl ThreadState {
         let Some(target_id) = self.pending_select_post_id else {
             return;
         };
-        if self.stream.posts.iter().any(|p| p.id == target_id) {
+        if self.stream.buffer.posts.iter().any(|p| p.id == target_id) {
             self.pending_select_post_id = None;
             self.pending_select_pages = 0;
             self.stream.selected_post_id = Some(target_id);
@@ -163,6 +164,7 @@ impl ThreadState {
     fn sort_posts(&mut self) {
         let root_id = self.root_post_id;
         self.stream
+            .buffer
             .posts
             .sort_by_key(|post| (post.id != root_id, post.create_at));
     }
@@ -170,8 +172,8 @@ impl ThreadState {
     /// Prepends older thread posts without duplicates and sorts root-first chronologically.
     fn merge_older_posts(&mut self, incoming: Vec<Post>) {
         for post in incoming {
-            if !self.stream.posts.iter().any(|p| p.id == post.id) {
-                self.stream.posts.push(post);
+            if !self.stream.buffer.posts.iter().any(|p| p.id == post.id) {
+                self.stream.buffer.posts.push(post);
             }
         }
         self.sort_posts();
@@ -194,14 +196,20 @@ impl ThreadState {
         } else {
             0
         };
-        self.stream.posts.retain(|post| {
+        self.stream.buffer.posts.retain(|post| {
             post.id == root_id || post.create_at < window_start || incoming_ids.contains(&post.id)
         });
         for post in incoming {
-            if let Some(existing) = self.stream.posts.iter_mut().find(|p| p.id == post.id) {
+            if let Some(existing) = self
+                .stream
+                .buffer
+                .posts
+                .iter_mut()
+                .find(|p| p.id == post.id)
+            {
                 *existing = post;
             } else {
-                self.stream.posts.push(post);
+                self.stream.buffer.posts.push(post);
             }
         }
         self.sort_posts();
@@ -314,10 +322,16 @@ impl AppState {
                 return;
             }
         } else {
-            if let Some(existing) = thread.stream.posts.iter_mut().find(|p| p.id == post.id) {
+            if let Some(existing) = thread
+                .stream
+                .buffer
+                .posts
+                .iter_mut()
+                .find(|p| p.id == post.id)
+            {
                 *existing = post;
             } else {
-                thread.stream.posts.push(post);
+                thread.stream.buffer.posts.push(post);
                 thread.sort_posts();
                 thread.stream.scroll_from_bottom.set(0);
             }
@@ -334,7 +348,13 @@ impl AppState {
         let root_id = thread.root_post_id;
         let loaded = u64::try_from(thread.reply_count()).unwrap_or(u64::MAX);
         let is_exact = thread.pagination == PaginationState::Exhausted;
-        if let Some(root) = self.stream.posts.iter_mut().find(|p| p.id == root_id) {
+        if let Some(root) = self
+            .stream
+            .buffer
+            .posts
+            .iter_mut()
+            .find(|p| p.id == root_id)
+        {
             let next = if is_exact {
                 loaded
             } else {

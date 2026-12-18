@@ -2505,6 +2505,7 @@ name = "kerm-chat-core"
 version = "0.1.8"
 dependencies = [
  "directories",
+ "emojis",
  "gif",
  "jiff",
  "kerm-app",

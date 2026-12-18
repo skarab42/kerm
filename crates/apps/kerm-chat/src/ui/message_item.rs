@@ -1,7 +1,8 @@
 //! Single-post block rendering (author header, `(edited)`, Markdown body, attachments, reactions).
 
 use kerm_chat_api::models::post::Post;
-use kerm_chat_core::attachments::parse_embed;
+pub(super) use kerm_chat_core::messages::post_has_renderable_extras;
+use kerm_chat_core::messages::resolve_author as core_resolve_author;
 use kerm_tui::{format_inline_text, wrap_styled_spans};
 use ratatui::{
     style::{Color, Modifier, Style},
@@ -136,20 +137,6 @@ fn append_post_body(
     );
 }
 
-pub(super) fn post_has_renderable_extras(post: &Post) -> bool {
-    post.message_attachments()
-        .iter()
-        .any(super::webhook_attachments::attachment_is_renderable)
-        || !post.permalink_embeds().is_empty()
-        || post.metadata.as_ref().is_some_and(|meta| {
-            !meta.files.is_empty()
-                || meta
-                    .embeds
-                    .iter()
-                    .any(|embed| embed.kind != "permalink" && parse_embed(embed).title.is_some())
-        })
-}
-
 fn append_system_post(
     lines: &mut RenderedLines,
     post: &Post,
@@ -278,38 +265,13 @@ pub(super) struct ResolvedAuthor {
     pub(super) is_bot: bool,
 }
 
-/// Returns `true` if `post` originates from a webhook, bot integration, or bot user account.
-pub(super) fn post_is_bot(post: &Post, state: &AppState) -> bool {
-    if post.is_from_integration() {
-        return true;
-    }
-    if let Some(me) = &state.me
-        && me.id == post.user_id
-    {
-        return me.is_bot;
-    }
-    state.users.get(&post.user_id).is_some_and(|u| u.is_bot)
-}
-
 pub(super) fn resolve_author(post: &Post, state: &AppState) -> ResolvedAuthor {
-    let user_label = if let Some(me) = &state.me
-        && me.id == post.user_id
-    {
-        Some(me.display_label())
-    } else {
-        state
-            .users
-            .get(&post.user_id)
-            .map(kerm_chat_api::models::user::User::display_label)
-    };
-    let is_bot = post_is_bot(post, state);
-    let raw_name = is_bot
-        .then(|| post.author_override())
-        .flatten()
-        .or(user_label)
-        .map_or_else(|| t!("messages.unknown_author").into_owned(), str::to_owned);
+    let resolved = core_resolve_author(post, state.me.as_ref(), &state.users);
+    let raw_name = resolved
+        .name
+        .unwrap_or_else(|| t!("messages.unknown_author").into_owned());
     ResolvedAuthor {
         name: sanitize_terminal_text(&raw_name),
-        is_bot,
+        is_bot: resolved.is_bot,
     }
 }

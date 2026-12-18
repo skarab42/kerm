@@ -1,5 +1,6 @@
 //! Thread panel (split pane on wide terminals, dedicated view on narrow).
 
+use kerm_chat_core::messages::{AuthorGroupKey, is_same_author_group};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -12,10 +13,7 @@ use super::{
     composer::{render_attachments_line, render_banner_if_present, render_editing_line},
     message_item::PostRenderOptions,
     render_horizontal_divider, spinner_glyph,
-    stream::{
-        AuthorGroupKey, BuiltStream, StreamBuilder, StreamViewport, centered_divider,
-        is_same_author_group, render_cached_stream,
-    },
+    stream::{BuiltStream, StreamBuilder, StreamViewport, centered_divider, render_cached_stream},
     thread_chrome::{format_replies_label, render_composer, render_header},
 };
 use crate::state::{
@@ -153,6 +151,7 @@ fn push_thread_replies(
 ) {
     let replies: Vec<_> = thread
         .stream
+        .buffer
         .posts
         .iter()
         .filter(|post| post.id != thread.root_post_id)
@@ -179,7 +178,8 @@ fn push_thread_replies(
     }
     let mut last_author: Option<AuthorGroupKey> = None;
     for reply in replies {
-        let same_group = is_same_author_group(reply, last_author.as_ref(), state);
+        let same_group =
+            is_same_author_group(reply, last_author.as_ref(), state.me.as_ref(), &state.users);
         if !same_group {
             builder.push(Line::raw(""));
         }
@@ -191,7 +191,7 @@ fn push_thread_replies(
             show_reply_badge: false,
         };
         builder.push_post(reply, opts, state);
-        last_author = AuthorGroupKey::from_post(reply, state);
+        last_author = AuthorGroupKey::from_post(reply, state.me.as_ref(), &state.users);
     }
 }
 

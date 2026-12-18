@@ -7,16 +7,17 @@ mod tests;
 use std::{
     cmp::Reverse,
     collections::{HashMap, HashSet},
+    hash::BuildHasher,
 };
 
-use kerm_chat_api::models::{emoji::CustomEmoji, user::User};
-use kerm_tui::{
+use kerm_app::{
     FuzzyMatcher, FuzzyQuery, InlineToken, InlineTriggerKind, SlashCompletion,
-    sanitize_terminal_text,
+    sanitize_display_text,
 };
+use kerm_chat_api::models::{emoji::CustomEmoji, user::User};
 use uuid::Uuid;
 
-pub(crate) use self::emoji::complete_emojis;
+pub use self::emoji::complete_emojis;
 
 /// Maximum number of inline autocomplete suggestions returned per query.
 pub(super) const MAX_INLINE_COMPLETIONS: usize = 8;
@@ -26,10 +27,10 @@ const BUILTIN_MENTIONS: &[&str] = &["all", "here", "channel"];
 
 /// Dispatches inline `@mention` or `:emoji:` candidate lookup for `token`.
 #[must_use]
-pub(crate) fn complete_inline_token(
+pub fn complete_inline_token<S1: BuildHasher, S2: BuildHasher>(
     token: InlineToken<'_>,
-    users: &HashMap<Uuid, User>,
-    channel_author_ids: &HashSet<Uuid>,
+    users: &HashMap<Uuid, User, S1>,
+    channel_author_ids: &HashSet<Uuid, S2>,
     custom_emojis: &[CustomEmoji],
 ) -> Vec<SlashCompletion> {
     match token.kind {
@@ -53,10 +54,10 @@ struct RankedMention {
 /// and other workspace users. Fuzzy matching checks `username`, `nickname`, and `first_name` +
 /// `last_name`.
 #[must_use]
-pub(crate) fn complete_mentions(
+pub fn complete_mentions<S1: BuildHasher, S2: BuildHasher>(
     query: &str,
-    users: &HashMap<Uuid, User>,
-    channel_author_ids: &HashSet<Uuid>,
+    users: &HashMap<Uuid, User, S1>,
+    channel_author_ids: &HashSet<Uuid, S2>,
 ) -> Vec<SlashCompletion> {
     let needle_lower = query.to_ascii_lowercase();
     let fuzzy_query = FuzzyQuery::new(query);
@@ -102,9 +103,9 @@ pub(crate) fn complete_mentions(
         .collect()
 }
 
-fn collect_user_mentions(
-    users: &HashMap<Uuid, User>,
-    channel_author_ids: &HashSet<Uuid>,
+fn collect_user_mentions<S1: BuildHasher, S2: BuildHasher>(
+    users: &HashMap<Uuid, User, S1>,
+    channel_author_ids: &HashSet<Uuid, S2>,
     (needle_lower, fuzzy_query): (&str, &FuzzyQuery),
     (matcher, seen, ranked): (
         &mut FuzzyMatcher,
@@ -128,7 +129,7 @@ fn collect_user_mentions(
     });
 
     for user in sorted_users {
-        let username = sanitize_terminal_text(&user.username);
+        let username = sanitize_display_text(&user.username);
         if username.is_empty() {
             continue;
         }
@@ -167,15 +168,15 @@ fn score_user_mention(
     let nick = user
         .nickname
         .as_deref()
-        .map_or_default(sanitize_terminal_text);
+        .map_or_default(sanitize_display_text);
     let first = user
         .first_name
         .as_deref()
-        .map_or_default(sanitize_terminal_text);
+        .map_or_default(sanitize_display_text);
     let last = user
         .last_name
         .as_deref()
-        .map_or_default(sanitize_terminal_text);
+        .map_or_default(sanitize_display_text);
     let full_name = format!("{first} {last}").trim().to_owned();
     matcher.score_any(
         &[sanitized_username, &nick, &first, &last, &full_name],

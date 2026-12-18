@@ -167,7 +167,7 @@ impl WorkspaceFailureFixture {
         state.load_status = crate::state::LoadStatus::Ready;
         state.active_channel_id = Some(SWITCH_CHANNEL);
         state.connection_state = kerm_chat_rt::ConnectionState::Connected;
-        state.stream.posts = serde_json::from_value(serde_json::json!([{
+        state.stream.buffer.posts = serde_json::from_value(serde_json::json!([{
             "id": Uuid::from_u128(56), "channel_id": SWITCH_CHANNEL, "user_id": Uuid::from_u128(57),
             "message": "Acme history", "create_at": 100_u64
         }]))?;
@@ -200,13 +200,14 @@ impl WorkspaceFailureFixture {
         assert_eq!(
             self.state
                 .stream
+                .buffer
                 .posts
                 .first()
                 .map(|post| post.message.as_str()),
             Some("Acme history")
         );
         assert!(matches!(self.state.screen, crate::state::Screen::Chat));
-        assert!(self.state.typing_users.contains_key(&SWITCH_TYPING_USER));
+        assert!(self.state.typing.contains(&SWITCH_TYPING_USER));
         assert!(self.ctx.realtime.is_some());
     }
 
@@ -251,7 +252,7 @@ async fn assert_workspace_switch_failure(
     fixture.dispatch(failure);
     let later_user = Uuid::from_u128(59);
     fixture.dispatch(typing(later_user));
-    assert!(fixture.state.typing_users.contains_key(&later_user));
+    assert!(fixture.state.typing.contains(&later_user));
     let preference = fixture.ctx.store.load_config().workspace;
     super::session_effects::send_realtime_cmd(
         &fixture.ctx,
@@ -927,7 +928,7 @@ async fn assert_session_still_works(
     };
     let rt_effects = crate::action::reduce(&mut fixture.state, rt_action);
     super::effects::dispatch_effects(None, &mut fixture.ctx, &fixture.state, rt_effects);
-    assert!(fixture.state.typing_users.contains_key(&typing_user));
+    assert!(fixture.state.typing.contains(&typing_user));
     assert!(fixture.rt_rx.try_recv().is_err());
 
     let load = crate::action::Effect::Query(crate::action::QueryEffect::LoadChannelPosts(
@@ -949,6 +950,7 @@ async fn assert_session_still_works(
     let first_msg = fixture
         .state
         .stream
+        .buffer
         .posts
         .first()
         .map(|p| p.message.as_str());
@@ -1337,7 +1339,13 @@ async fn drain_until_post_visible(
     while let Ok(Some(action)) = timeout(Duration::from_millis(300), rx.recv()).await {
         let effects = crate::action::reduce(state, action);
         dispatch_without_real_ws(ctx, state, effects);
-        if state.stream.posts.iter().any(|p| p.id == expected_post_id) {
+        if state
+            .stream
+            .buffer
+            .posts
+            .iter()
+            .any(|p| p.id == expected_post_id)
+        {
             break;
         }
     }
@@ -1412,7 +1420,7 @@ async fn first_realtime_subscription_catches_up_posts_created_after_initial_hist
         .ok_or("expected ChannelLoaded")?;
     let loaded_effects = crate::action::reduce(&mut state, loaded);
     dispatch_without_real_ws(&mut ctx, &state, loaded_effects);
-    assert_eq!(state.stream.posts.len(), 1);
+    assert_eq!(state.stream.buffer.posts.len(), 1);
 
     if let Ok(mut guard) = posts.lock() {
         guard.push(startup_post_json(post2_id, ch_id, author_id, "Gap", 2_000));
@@ -1420,7 +1428,7 @@ async fn first_realtime_subscription_catches_up_posts_created_after_initial_hist
     deliver_initial_subscription(&mut ctx, &mut state, generation, team_id);
     drain_until_post_visible(&mut ctx, &mut state, &mut rx, post2_id).await;
 
-    let post_ids: Vec<Uuid> = state.stream.posts.iter().map(|p| p.id).collect();
+    let post_ids: Vec<Uuid> = state.stream.buffer.posts.iter().map(|p| p.id).collect();
     assert_eq!(post_ids, vec![post1_id, post2_id]);
     assert_no_unrelated_startup_traffic(&requests, ch_id);
     Ok(())
@@ -1473,10 +1481,10 @@ async fn first_realtime_subscription_before_initial_channel_loaded_still_catches
     // Reducing the earlier pre-subscription ChannelLoaded must be fenced by the bumped request_id.
     let stale_effects = crate::action::reduce(&mut state, stale_loaded);
     dispatch_without_real_ws(&mut ctx, &state, stale_effects);
-    assert!(state.stream.posts.is_empty());
+    assert!(state.stream.buffer.posts.is_empty());
 
     drain_until_post_visible(&mut ctx, &mut state, &mut rx, post2_id).await;
-    let post_ids: Vec<Uuid> = state.stream.posts.iter().map(|p| p.id).collect();
+    let post_ids: Vec<Uuid> = state.stream.buffer.posts.iter().map(|p| p.id).collect();
     assert_eq!(post_ids, vec![post1_id, post2_id]);
     assert_eq!(state.load_status, crate::state::LoadStatus::Ready);
     assert_no_unrelated_startup_traffic(&requests, ch_id);

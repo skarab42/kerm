@@ -127,7 +127,7 @@ impl Harness {
             "create_at": 1_700_000_000_000_u64,
         }))?;
         state.active_channel_id = Some(CHANNEL);
-        state.stream.posts.push(post);
+        state.stream.buffer.posts.push(post);
         state.stream.selected_post_id = Some(POST_ID);
         state.focus = FocusPane::Messages;
         state.load_status = LoadStatus::Ready;
