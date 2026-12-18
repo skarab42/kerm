@@ -361,3 +361,90 @@ let box_chars = \"│ fake table │\";
         }));
     }
 }
+
+#[test]
+fn three_col_table_wraps_cleanly_while_six_col_table_unconstrains_to_natural_width() {
+    let theme = Theme::from_preset(ThemePreset::Charm);
+    let three_col = "\
+| Service | Status | Description |
+| --- | --- | --- |
+| kChat | Active | Real-time team messaging with channels and threads |
+";
+    let wrapped = render_markdown_with_options(
+        three_col,
+        &theme,
+        MarkdownOptions {
+            compact_links: false,
+            table_width: Some(50),
+        },
+    );
+    assert!(wrapped.lines.iter().all(|l| l.width() <= 50));
+
+    let six_col = "\
+| Service | Region | Latency | Throughput | Owner | Notes |
+| --- | --- | --- | --- | --- | --- |
+| kchat-api | ch-gva-1 | 12ms | 4200 req/s | Platform | Primary production cluster |
+";
+    let wide = render_markdown_with_options(
+        six_col,
+        &theme,
+        MarkdownOptions {
+            compact_links: false,
+            table_width: Some(70),
+        },
+    );
+    let max_w = wide
+        .lines
+        .iter()
+        .map(ratatui::text::Line::width)
+        .max()
+        .unwrap_or(0);
+    assert!(
+        max_w > 70,
+        "6-column table should unconstrain to natural width (> 70), got max_w={max_w}"
+    );
+    let joined: String = wide
+        .lines
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(joined.contains("Primary production cluster"));
+}
+
+#[test]
+fn compact_links_preserves_table_border_alignment_and_link_metadata() {
+    let theme = Theme::from_preset(ThemePreset::Charm);
+    let md = "\
+| Crate | Link |
+| --- | --- |
+| ui | [Ratatui](https://ratatui.rs/) |
+";
+    let rows = render_markdown_with_links(
+        md,
+        &theme,
+        MarkdownOptions {
+            compact_links: true,
+            table_width: Some(80),
+        },
+    );
+    let table_rows: Vec<_> = rows
+        .iter()
+        .filter(|r| r.kind == MarkdownLineKind::Table)
+        .collect();
+    assert!(table_rows.len() >= 4);
+    let expected_w = crate::linked_spans_width(&table_rows[0].spans);
+    for row in &table_rows {
+        assert_eq!(
+            crate::linked_spans_width(&row.spans),
+            expected_w,
+            "every table row must keep identical width so right │ borders align"
+        );
+    }
+    assert!(
+        table_rows
+            .iter()
+            .flat_map(|r| r.spans.iter())
+            .any(|ls| { ls.link_url.as_deref() == Some("https://ratatui.rs/") })
+    );
+}

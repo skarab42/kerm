@@ -14,9 +14,9 @@ use super::{LinkedMarkdownOpts, RenderedLines, push_wrapped_row};
 pub(in crate::ui) struct RenderedScrollbar {
     /// Index into [`RenderedLines::lines`] where the scrollbar row was pushed.
     pub(in crate::ui) line_idx: usize,
-    /// Left column offset where `◀ ` begins (after the left gutter prefix).
+    /// Left column offset where `◂ ` begins (after the left gutter prefix).
     pub(in crate::ui) start_col: u16,
-    /// Display width of the scrollbar (`◀ ████░░░░ ▶`).
+    /// Display width of the scrollbar (`◂ ━━━━──── ▸`).
     pub(in crate::ui) width: u16,
     /// Maximum horizontal scroll offset for this overflowing block.
     pub(in crate::ui) max_scroll_x: u16,

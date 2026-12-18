@@ -1,5 +1,6 @@
 //! Shared theme-aware Markdown rendering and bare HTTP(S) URL autolinking.
 
+mod classify;
 mod style;
 #[cfg(test)]
 mod tests;
@@ -11,7 +12,10 @@ use ratatui::{
 };
 use tui_markdown::{Options, StyleSheet};
 
-use self::style::KermMarkdownStyle;
+use self::{
+    classify::{classify_line_kind, should_unconstrain_tables},
+    style::KermMarkdownStyle,
+};
 use crate::Theme;
 
 /// A styled terminal span with optional clickable HTTP(S) hyperlink metadata.
@@ -100,7 +104,7 @@ pub fn render_markdown_with_links(
                 &Options::new(styles).table_width(width),
             );
             let budget = usize::from(width);
-            if has_overflowing_table_line(&constrained.lines, table_border_style, budget) {
+            if should_unconstrain_tables(&constrained.lines, table_border_style, budget) {
                 tui_markdown::from_str_with_options(input, &Options::new(styles))
             } else {
                 constrained
@@ -129,10 +133,10 @@ struct LineStyleContext {
     compact_links: bool,
 }
 
-struct RawSpan {
-    text: String,
-    style: Style,
-    is_code: bool,
+pub(super) struct RawSpan {
+    pub(super) text: String,
+    pub(super) style: Style,
+    pub(super) is_code: bool,
 }
 
 fn has_link_style(style: Style, link_style: Style) -> bool {
@@ -158,66 +162,6 @@ fn linked_span(text: String, style: Style, link_url: Option<String>) -> LinkedSp
     }
 }
 
-fn is_table_border_line(first: (&str, Style), last: (&str, Style), border_style: Style) -> bool {
-    first.1 == border_style
-        && last.1 == border_style
-        && first
-            .0
-            .chars()
-            .next()
-            .is_some_and(|c| matches!(c, '┌' | '├' | '└' | '│'))
-        && last
-            .0
-            .chars()
-            .next_back()
-            .is_some_and(|c| matches!(c, '┐' | '┤' | '┘' | '│'))
-}
-
-fn has_overflowing_table_line(lines: &[Line<'_>], border_style: Style, budget: usize) -> bool {
-    lines.iter().any(|line| {
-        if line.width() <= budget {
-            return false;
-        }
-        let first = line
-            .spans
-            .iter()
-            .find(|s| !s.content.is_empty())
-            .map(|s| (s.content.as_ref(), line.style.patch(s.style)));
-        let last = line
-            .spans
-            .iter()
-            .rev()
-            .find(|s| !s.content.is_empty())
-            .map(|s| (s.content.as_ref(), line.style.patch(s.style)));
-        matches!((first, last), (Some(f), Some(l)) if is_table_border_line(f, l, border_style))
-    })
-}
-
-fn classify_line_kind(
-    line_is_code_block: bool,
-    raw: &[RawSpan],
-    table_border_style: Style,
-) -> MarkdownLineKind {
-    if line_is_code_block {
-        return MarkdownLineKind::CodeBlock;
-    }
-    let first = raw
-        .iter()
-        .find(|s| !s.text.is_empty())
-        .map(|s| (s.text.as_str(), s.style));
-    let last = raw
-        .iter()
-        .rev()
-        .find(|s| !s.text.is_empty())
-        .map(|s| (s.text.as_str(), s.style));
-    if let (Some(first), Some(last)) = (first, last)
-        && is_table_border_line(first, last, table_border_style)
-    {
-        return MarkdownLineKind::Table;
-    }
-    MarkdownLineKind::Prose
-}
-
 fn process_line(line: Line<'_>, ctx: LineStyleContext) -> MarkdownLine {
     let line_is_code_block = line.style == ctx.code_style;
     let raw: Vec<RawSpan> = line
@@ -230,6 +174,7 @@ fn process_line(line: Line<'_>, ctx: LineStyleContext) -> MarkdownLine {
         })
         .collect();
     let kind = classify_line_kind(line_is_code_block, &raw, ctx.table_border_style);
+    let compact = ctx.compact_links && kind != MarkdownLineKind::Table;
 
     let mut out = Vec::with_capacity(raw.len());
     let mut idx = 0_usize;
@@ -238,7 +183,7 @@ fn process_line(line: Line<'_>, ctx: LineStyleContext) -> MarkdownLine {
             out.push(linked_span(raw[idx].text.clone(), raw[idx].style, None));
             idx += 1;
         } else if has_link_style(raw[idx].style, ctx.link_style) {
-            idx = emit_link_run(&raw, idx, ctx.link_style, ctx.compact_links, &mut out);
+            idx = emit_link_run(&raw, idx, ctx.link_style, compact, &mut out);
         } else {
             idx = emit_plain_run(&raw, idx, ctx.link_style, &mut out);
         }

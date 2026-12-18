@@ -96,7 +96,7 @@ fn fitting_gfm_table_wraps_cells_without_inline_scrollbar_at_80x24_and_120x36()
         );
         assert!(out.contains("kChat"), "expected cell at {w}x{h}:\n{out}");
         assert!(
-            !out.contains('◀') && !out.contains('▶'),
+            !out.contains('◂') && !out.contains('▸'),
             "fitting table should not render inline scrollbar at {w}x{h}:\n{out}"
         );
         assert!(
@@ -135,7 +135,7 @@ fn wide_table_and_code_block_preserve_gutter_and_scroll_via_keyboard_in_channel_
     let (mut state, post_id) = setup_channel_state(&combined)?;
 
     let before = render_to_string(&state, 80, 24)?;
-    assert!(before.contains('◀') && before.contains('▶'));
+    assert!(before.contains('◂') && before.contains('▸'));
     assert!(before.contains("START_CODE") && !before.contains("Z99"));
     assert!(state.stream.post_has_horizontal_overflow(post_id));
 
@@ -291,7 +291,7 @@ fn webhook_attachment_wide_code_block_scrolls_horizontally_and_highlights_when_s
 
     let before = render_to_string(&state, 80, 24)?;
     assert!(before.contains("START_CODE") && !before.contains("TAIL_CODE"));
-    assert!(before.contains('◀') && before.contains('▶'));
+    assert!(before.contains('◂') && before.contains('▸'));
     assert!(state.stream.post_has_horizontal_overflow(post_id));
 
     for _ in 0..16 {
@@ -299,6 +299,28 @@ fn webhook_attachment_wide_code_block_scrolls_horizontally_and_highlights_when_s
     }
     let after = render_to_string(&state, 80, 24)?;
     assert!(after.contains("TAIL_CODE"));
-    assert!(after.contains("◀ ░") && after.contains("█ ▶"));
+    assert!(after.contains("◂ ─") && after.contains("━ ▸"));
+    Ok(())
+}
+
+#[test]
+fn six_column_table_triggers_inline_scrollbar_instead_of_cramping_cells()
+-> Result<(), Box<dyn std::error::Error>> {
+    let six_col = "\
+| Service | Region | Latency | Throughput | Owner | Notes |
+| --- | --- | --- | --- | --- | --- |
+| kchat-api | ch-gva-1 | 12ms | 4200 req/s | Platform | Primary production cluster |
+";
+    let (mut state, post_id) = setup_channel_state(six_col)?;
+    let before = render_to_string(&state, 100, 24)?;
+    assert!(state.stream.post_has_horizontal_overflow(post_id));
+    assert!(before.contains('◂') && before.contains('▸'));
+    assert!(!before.contains("Primary production cluster"));
+
+    for _ in 0..12 {
+        send_key(&mut state, KeyCode::Right, KeyModifiers::SHIFT);
+    }
+    let after = render_to_string(&state, 100, 24)?;
+    assert!(after.contains("Primary production cluster"));
     Ok(())
 }

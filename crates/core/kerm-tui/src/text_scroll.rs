@@ -119,7 +119,7 @@ fn push_spaces(buf: &mut String, count: usize) {
     }
 }
 
-/// Builds a compact single-row inline horizontal scrollbar (`◀ ████░░░░ ▶`) fitting `width`
+/// Builds a compact single-row inline horizontal scrollbar (`◂ ━━━━──── ▸`) fitting `width`
 /// display columns.
 ///
 /// Uses [`Theme::accent`] when `active` is `true` and [`Theme::text_muted`] / [`Theme::divider`]
@@ -159,16 +159,16 @@ pub fn render_inline_hscrollbar(
     let right_style = scrollbar_arrow_style(clamped < max_scroll_x, active, theme);
 
     let mut spans = Vec::with_capacity(5);
-    spans.push(Span::styled("◀ ", left_style));
+    spans.push(Span::styled("◂ ", left_style));
     if thumb_pos > 0 {
-        spans.push(Span::styled("░".repeat(thumb_pos), track_style));
+        spans.push(Span::styled("─".repeat(thumb_pos), track_style));
     }
-    spans.push(Span::styled("█".repeat(thumb_w), thumb_style));
+    spans.push(Span::styled("━".repeat(thumb_w), thumb_style));
     let right_track = track_w.saturating_sub(thumb_pos.saturating_add(thumb_w));
     if right_track > 0 {
-        spans.push(Span::styled("░".repeat(right_track), track_style));
+        spans.push(Span::styled("─".repeat(right_track), track_style));
     }
-    spans.push(Span::styled(" ▶", right_style));
+    spans.push(Span::styled(" ▸", right_style));
     Line::from(spans)
 }
 
@@ -186,7 +186,10 @@ const fn scrollbar_track_styles(active: bool, theme: &Theme) -> (Style, Style) {
         } else {
             theme.text_muted
         };
-        (Style::new().fg(thumb_fg), Style::new().fg(theme.divider))
+        (
+            Style::new().fg(thumb_fg),
+            Style::new().fg(theme.divider).add_modifier(Modifier::DIM),
+        )
     }
 }
 

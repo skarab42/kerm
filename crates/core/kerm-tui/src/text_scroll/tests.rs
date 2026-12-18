@@ -99,14 +99,14 @@ fn inline_hscrollbar_fits_exact_width_and_moves_thumb() {
     let at_start = render_inline_hscrollbar(20, 0, 40, true, &theme);
     assert_eq!(at_start.width(), 20);
     let start_str: String = at_start.spans.iter().map(|s| s.content.as_ref()).collect();
-    assert!(start_str.starts_with("◀ █"));
-    assert!(start_str.ends_with("░ ▶"));
+    assert!(start_str.starts_with("◂ ━"));
+    assert!(start_str.ends_with("─ ▸"));
 
     let at_end = render_inline_hscrollbar(20, 40, 40, false, &theme);
     assert_eq!(at_end.width(), 20);
     let end_str: String = at_end.spans.iter().map(|s| s.content.as_ref()).collect();
-    assert!(end_str.starts_with("◀ ░"));
-    assert!(end_str.ends_with("█ ▶"));
+    assert!(end_str.starts_with("◂ ─"));
+    assert!(end_str.ends_with("━ ▸"));
 
     assert_eq!(
         render_inline_hscrollbar(4, 0, 10, true, &theme).spans,

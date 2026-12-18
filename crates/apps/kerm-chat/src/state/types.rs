@@ -103,9 +103,9 @@ pub(crate) struct InlineScrollbarHit {
     pub(crate) post_id: Uuid,
     /// Visual wrapped row index in the cached stream (comparable to `top_line + rel_row`).
     pub(crate) visual_line: u16,
-    /// Left column offset within the stream `Rect` where `◀ ` begins.
+    /// Left column offset within the stream `Rect` where `◂ ` begins.
     pub(crate) start_col: u16,
-    /// Total display width of the inline scrollbar (`◀ ████░░░░ ▶`).
+    /// Total display width of the inline scrollbar (`◂ ━━━━──── ▸`).
     pub(crate) width: u16,
     /// Maximum horizontal scroll offset for this block.
     pub(crate) max_scroll_x: u16,

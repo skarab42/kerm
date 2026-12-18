@@ -157,10 +157,14 @@ fn render_preview_hscrollbar(
     } else {
         (
             Style::new().fg(theme.accent),
-            Style::new().fg(theme.divider),
+            Style::new().fg(theme.divider).add_modifier(Modifier::DIM),
         )
     };
     let scrollbar = Scrollbar::new(ScrollbarOrientation::HorizontalBottom)
+        .thumb_symbol("━")
+        .track_symbol(Some("─"))
+        .begin_symbol(Some("◂"))
+        .end_symbol(Some("▸"))
         .thumb_style(thumb_style)
         .track_style(track_style)
         .begin_style(thumb_style)
