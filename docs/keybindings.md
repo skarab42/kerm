@@ -167,6 +167,7 @@ Inherits `move_up`, `move_down`, `move_left`, `move_right`, `jump_top`, `jump_bo
 | --- | --- | --- | --- | --- |
 | `toggle_section` | `Space` | `Space`, `z a` | `Space` | Collapse/expand selected section header |
 | `mute` | `m` | `m` | `m` | Toggle mute on selected channel, DM, or custom category |
+| `channel_notifications` | `n` | `n` | `n` | Open per-channel notification preferences for selected channel |
 | `delete_draft` | `d` | `d` | `Delete` | Delete selected draft from `DRAFTS` (or retry failed deletion) |
 | `search_local` | *(unbound)* | `/` | *(unbound)* | Open Search & Saved modal from sidebar |
 | `focus_composer` | `i` | `i` | `i` | Jump directly to the active message composer |
