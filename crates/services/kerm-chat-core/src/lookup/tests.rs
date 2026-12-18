@@ -9,8 +9,8 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::{
-    SavedPostLookupContext, dm_picker_candidates, filtered_saved_posts, filtered_switcher_entries,
-    find_channel_by_query, parse_custom_status_arg,
+    SavedPostLookupContext, channel_display_target, dm_picker_candidates, filtered_saved_posts,
+    filtered_switcher_entries, find_channel_by_query, parse_custom_status_arg,
 };
 use crate::domain::ChannelEntry;
 
@@ -135,6 +135,48 @@ fn filtered_saved_posts_matches_channel_and_message() -> Result<(), serde_json::
 }
 
 #[test]
+fn filtered_saved_posts_matches_bot_account_override_username() -> Result<(), serde_json::Error> {
+    let entry = make_entry(11, "deployments", "Deployments");
+    let bot_id = Uuid::from_u128(42);
+    let bot_user = User {
+        id: bot_id,
+        user_id: None,
+        username: "ci-bot".to_owned(),
+        first_name: None,
+        last_name: None,
+        nickname: None,
+        is_bot: true,
+        delete_at: 0,
+        public_picture_url: None,
+    };
+    let post: Post = serde_json::from_value(json!({
+        "id": Uuid::from_u128(51),
+        "channel_id": entry.channel.id,
+        "user_id": bot_id,
+        "message": "Release v1.2.3 finished",
+        "create_at": 2_000,
+        "props": {
+            "override_username": "Deployer"
+        }
+    }))?;
+    let mut users = HashMap::new();
+    users.insert(bot_id, bot_user);
+    let channels = vec![entry.channel.clone()];
+    let entries = vec![entry];
+    let ctx = SavedPostLookupContext {
+        channel_entries: &entries,
+        channels: &channels,
+        me: None,
+        users: &users,
+    };
+
+    let matched = filtered_saved_posts(std::slice::from_ref(&post), "Deployer", &ctx);
+    assert_eq!(matched.len(), 1);
+    assert_eq!(matched[0].id, post.id);
+    Ok(())
+}
+
+#[test]
 fn parse_custom_status_arg_handles_custom_prefix_and_emoji_shorthand() {
     assert_eq!(
         parse_custom_status_arg(":rocket: Shipping"),
@@ -151,4 +193,17 @@ fn parse_custom_status_arg_handles_custom_prefix_and_emoji_shorthand() {
         })
     );
     assert_eq!(parse_custom_status_arg("online"), None);
+}
+
+#[test]
+fn channel_display_target_formats_private_fallback_with_space_matching_entry() {
+    let mut entry = make_entry(20, "secret", "secret");
+    entry.channel.kind = ChannelType::Private;
+    let private_channel = entry.channel.clone();
+
+    assert_eq!(entry.display_target(), "🔒 secret");
+    assert_eq!(
+        channel_display_target(&[], &[private_channel], entry.channel.id),
+        "🔒 secret"
+    );
 }

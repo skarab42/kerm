@@ -178,11 +178,7 @@ impl ThreadSession {
         } else {
             merge_refresh(buffer, self.root_post_id, incoming, posts.has_next);
         }
-        self.oldest_reply_id = buffer
-            .posts
-            .iter()
-            .find(|p| p.id != self.root_post_id)
-            .map(|p| p.id);
+        self.sync_oldest_reply_id(buffer);
         if is_older_page
             || (was_loading || prev_oldest.is_none()) && self.pagination != PaginationState::Loading
         {
@@ -260,8 +256,9 @@ impl ThreadSession {
         }
     }
 
-    /// Inserts, updates, or deletes a single post belonging to this thread in `buffer`.
-    pub fn upsert_post(&self, buffer: &mut PostBuffer, post: Post) -> ThreadUpsertOutcome {
+    /// Inserts, updates, or deletes a single post belonging to this thread in `buffer`,
+    /// keeping `oldest_reply_id` synchronized.
+    pub fn upsert_post(&mut self, buffer: &mut PostBuffer, post: Post) -> ThreadUpsertOutcome {
         if self.channel_id != post.channel_id
             || self.root_post_id != post.root_id.unwrap_or(post.id)
         {
@@ -271,20 +268,32 @@ impl ThreadSession {
             if self.root_post_id == post.id {
                 return ThreadUpsertOutcome::RootDeleted;
             }
-            return if buffer.remove(post.id) {
+            return if self.remove_reply(buffer, post.id) {
                 ThreadUpsertOutcome::Deleted
             } else {
                 ThreadUpsertOutcome::Ignored
             };
         }
-        if let Some(existing) = buffer.posts.iter_mut().find(|p| p.id == post.id) {
+        let outcome = if let Some(existing) = buffer.posts.iter_mut().find(|p| p.id == post.id) {
             *existing = post;
             ThreadUpsertOutcome::Updated
         } else {
             buffer.posts.push(post);
             sort_thread_posts(buffer, self.root_post_id);
             ThreadUpsertOutcome::Inserted
+        };
+        self.sync_oldest_reply_id(buffer);
+        outcome
+    }
+
+    /// Removes a reply with `post_id` from `buffer` and refreshes `oldest_reply_id`.
+    /// Returns `true` when a reply was removed.
+    pub fn remove_reply(&mut self, buffer: &mut PostBuffer, post_id: Uuid) -> bool {
+        if post_id == self.root_post_id || !buffer.remove(post_id) {
+            return false;
         }
+        self.sync_oldest_reply_id(buffer);
+        true
     }
 
     /// Synchronizes the root post's `reply_count` inside `channel_buffer` from `thread_buffer`.
@@ -313,6 +322,14 @@ impl ThreadSession {
         }
         root.reply_count = next;
         true
+    }
+
+    fn sync_oldest_reply_id(&mut self, buffer: &PostBuffer) {
+        self.oldest_reply_id = buffer
+            .posts
+            .iter()
+            .find(|p| p.id != self.root_post_id)
+            .map(|p| p.id);
     }
 
     fn resolve_pending_select(&mut self, buffer: &PostBuffer) -> Option<Uuid> {

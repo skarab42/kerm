@@ -55,12 +55,18 @@ impl UpdatePhase {
         matches!(self, Self::Available { origin, .. } if origin.can_self_update())
     }
 
-    /// Transitions from [`Self::Available`] into [`Self::Installing`] and returns the cloned
-    /// [`ReleaseInfo`] to install.
+    /// Transitions from [`Self::Available`] into [`Self::Installing`] when the installation
+    /// origin supports in-place self-updates, returning the cloned [`ReleaseInfo`] to install.
     pub fn begin_install(&mut self) -> Option<Box<ReleaseInfo>> {
-        let Self::Available { release, .. } = self else {
+        let Self::Available {
+            release, origin, ..
+        } = self
+        else {
             return None;
         };
+        if !origin.can_self_update() {
+            return None;
+        }
         let cloned = release.clone();
         *self = Self::Installing {
             target_version: cloned.version.clone(),
@@ -137,5 +143,259 @@ pub fn apply_update_install_outcome(
             UpdatePhase::Installed { version }
         }
         Err(message) => UpdatePhase::Error { message },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kerm_core::{
+        InstallOrigin, ReleaseInfo, UpdateCheckFrequency, UpdateCheckOutcome, UpdateEvent,
+    };
+
+    use super::{UpdatePhase, apply_update_event, format_update_badge};
+
+    fn sample_release(version: &str) -> Box<ReleaseInfo> {
+        Box::new(ReleaseInfo {
+            version: version.to_owned(),
+            tag_name: format!("v{version}"),
+            html_url: format!("https://github.com/skarab42/kerm/releases/tag/v{version}"),
+            body: "## Changes\n- Fixes".to_owned(),
+            asset_name: format!("kerm-chat-v{version}.tar.xz"),
+            asset_url: format!(
+                "https://github.com/skarab42/kerm/releases/download/v{version}/kerm-chat.tar.xz"
+            ),
+            checksum_url: format!(
+                "https://github.com/skarab42/kerm/releases/download/v{version}/kerm-chat.tar.xz.sha256"
+            ),
+        })
+    }
+
+    fn available_phase(origin: InstallOrigin) -> UpdatePhase {
+        UpdatePhase::Available {
+            current: "0.1.8".to_owned(),
+            release: sample_release("0.2.0"),
+            origin,
+        }
+    }
+
+    #[test]
+    fn is_busy_reports_only_in_flight_phases() {
+        assert!(UpdatePhase::Checking.is_busy());
+        assert!(
+            UpdatePhase::Installing {
+                target_version: "0.2.0".to_owned(),
+            }
+            .is_busy()
+        );
+        assert!(
+            !UpdatePhase::UpToDate {
+                current: "0.1.8".to_owned(),
+            }
+            .is_busy()
+        );
+        assert!(!available_phase(InstallOrigin::CargoDist).is_busy());
+        assert!(
+            !UpdatePhase::Installed {
+                version: "0.2.0".to_owned(),
+            }
+            .is_busy()
+        );
+        assert!(
+            !UpdatePhase::Error {
+                message: "boom".to_owned(),
+            }
+            .is_busy()
+        );
+    }
+
+    #[test]
+    fn can_install_matches_self_updatable_origins_only() {
+        for origin in [InstallOrigin::CargoDist, InstallOrigin::Standalone] {
+            assert!(available_phase(origin).can_install());
+        }
+        for origin in [
+            InstallOrigin::Homebrew,
+            InstallOrigin::Nix,
+            InstallOrigin::CargoInstall,
+            InstallOrigin::DevBuild,
+        ] {
+            assert!(!available_phase(origin).can_install());
+        }
+        assert!(!UpdatePhase::Checking.can_install());
+        assert!(
+            !UpdatePhase::UpToDate {
+                current: "0.1.8".to_owned(),
+            }
+            .can_install()
+        );
+        assert!(
+            !UpdatePhase::Installing {
+                target_version: "0.2.0".to_owned(),
+            }
+            .can_install()
+        );
+        assert!(
+            !UpdatePhase::Installed {
+                version: "0.2.0".to_owned(),
+            }
+            .can_install()
+        );
+        assert!(
+            !UpdatePhase::Error {
+                message: "boom".to_owned(),
+            }
+            .can_install()
+        );
+    }
+
+    #[test]
+    fn begin_install_transitions_self_updatable_origins_to_installing() {
+        for origin in [InstallOrigin::CargoDist, InstallOrigin::Standalone] {
+            let mut phase = available_phase(origin);
+            let release = phase.begin_install();
+            assert_eq!(release, Some(sample_release("0.2.0")));
+            assert_eq!(
+                phase,
+                UpdatePhase::Installing {
+                    target_version: "0.2.0".to_owned(),
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn begin_install_rejects_managed_and_non_available_phases_without_mutating() {
+        for origin in [
+            InstallOrigin::Homebrew,
+            InstallOrigin::Nix,
+            InstallOrigin::CargoInstall,
+            InstallOrigin::DevBuild,
+        ] {
+            let mut phase = available_phase(origin);
+            let original = phase.clone();
+            assert_eq!(phase.begin_install(), None);
+            assert_eq!(phase, original);
+        }
+
+        for mut phase in [
+            UpdatePhase::Checking,
+            UpdatePhase::UpToDate {
+                current: "0.1.8".to_owned(),
+            },
+            UpdatePhase::Installing {
+                target_version: "0.2.0".to_owned(),
+            },
+            UpdatePhase::Installed {
+                version: "0.2.0".to_owned(),
+            },
+            UpdatePhase::Error {
+                message: "boom".to_owned(),
+            },
+        ] {
+            let original = phase.clone();
+            assert_eq!(phase.begin_install(), None);
+            assert_eq!(phase, original);
+        }
+    }
+
+    #[test]
+    fn apply_update_event_passive_available_respects_frequency() {
+        let mut available_version = None;
+        let phase = apply_update_event(
+            UpdateCheckFrequency::Off,
+            &mut available_version,
+            UpdateEvent::PassiveAvailable("0.2.0".to_owned()),
+        );
+        assert_eq!(phase, None);
+        assert_eq!(available_version, None);
+
+        let phase = apply_update_event(
+            UpdateCheckFrequency::Daily,
+            &mut available_version,
+            UpdateEvent::PassiveAvailable("0.2.0".to_owned()),
+        );
+        assert_eq!(phase, None);
+        assert_eq!(available_version.as_deref(), Some("0.2.0"));
+    }
+
+    #[test]
+    fn apply_update_event_check_completed_updates_version_and_phase() {
+        let mut available_version = None;
+        let phase = apply_update_event(
+            UpdateCheckFrequency::Daily,
+            &mut available_version,
+            UpdateEvent::CheckCompleted(Ok(UpdateCheckOutcome::Available {
+                current: "0.1.8".to_owned(),
+                release: sample_release("0.2.0"),
+                origin: InstallOrigin::Standalone,
+            })),
+        );
+        assert_eq!(available_version.as_deref(), Some("0.2.0"));
+        assert_eq!(phase, Some(available_phase(InstallOrigin::Standalone)));
+
+        let err_phase = apply_update_event(
+            UpdateCheckFrequency::Daily,
+            &mut available_version,
+            UpdateEvent::CheckCompleted(Err("network timeout".to_owned())),
+        );
+        assert_eq!(available_version.as_deref(), Some("0.2.0"));
+        assert_eq!(
+            err_phase,
+            Some(UpdatePhase::Error {
+                message: "network timeout".to_owned(),
+            })
+        );
+
+        let up_to_date = apply_update_event(
+            UpdateCheckFrequency::Daily,
+            &mut available_version,
+            UpdateEvent::CheckCompleted(Ok(UpdateCheckOutcome::UpToDate {
+                current: "0.2.0".to_owned(),
+            })),
+        );
+        assert_eq!(available_version, None);
+        assert_eq!(
+            up_to_date,
+            Some(UpdatePhase::UpToDate {
+                current: "0.2.0".to_owned(),
+            })
+        );
+    }
+
+    #[test]
+    fn apply_update_event_install_completed_updates_version_and_phase() {
+        let mut available_version = Some("0.2.0".to_owned());
+        let err_phase = apply_update_event(
+            UpdateCheckFrequency::Daily,
+            &mut available_version,
+            UpdateEvent::InstallCompleted(Err("checksum mismatch".to_owned())),
+        );
+        assert_eq!(available_version.as_deref(), Some("0.2.0"));
+        assert_eq!(
+            err_phase,
+            Some(UpdatePhase::Error {
+                message: "checksum mismatch".to_owned(),
+            })
+        );
+
+        let ok_phase = apply_update_event(
+            UpdateCheckFrequency::Daily,
+            &mut available_version,
+            UpdateEvent::InstallCompleted(Ok("0.2.0".to_owned())),
+        );
+        assert_eq!(available_version, None);
+        assert_eq!(
+            ok_phase,
+            Some(UpdatePhase::Installed {
+                version: "0.2.0".to_owned(),
+            })
+        );
+    }
+
+    #[test]
+    fn format_update_badge_prefixes_and_sanitizes_version() {
+        assert_eq!(format_update_badge("0.2.0"), "↑ v0.2.0");
+        assert_eq!(format_update_badge("0.2.0\x1b[31m"), "↑ v0.2.0");
+        assert_eq!(format_update_badge("0.2.0\r\n"), "↑ v0.2.0  ");
     }
 }

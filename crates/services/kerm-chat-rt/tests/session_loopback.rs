@@ -21,7 +21,11 @@ use kerm_chat_rt::{
     ConnectionState, EventScope, PusherConfig, RealtimeCommand, RealtimeEvent,
     WorkspaceSubscription, run_session,
 };
-use tokio::{net::TcpListener, sync::mpsc, time::timeout};
+use tokio::{
+    net::TcpListener,
+    sync::{mpsc, oneshot},
+    time::timeout,
+};
 use tokio_tungstenite::{accept_async, tungstenite::Message};
 use tracing_subscriber::EnvFilter;
 use url::Url;
@@ -948,6 +952,53 @@ async fn wake_while_connected_probes_immediately_and_detects_dead_socket()
 
     drop(rx);
     let _ = timeout(Duration::from_secs(2), client_task).await;
+    server_task.abort();
+    Ok(())
+}
+
+#[tokio::test]
+async fn dropping_event_receiver_sends_graceful_ws_close_frame()
+-> Result<(), Box<dyn std::error::Error>> {
+    let ws_listener = TcpListener::bind("127.0.0.1:0").await?;
+    let ws_addr = ws_listener.local_addr()?;
+    let (close_tx, close_rx) = oneshot::channel::<()>();
+
+    let server_task = tokio::spawn(async move {
+        let mut close_tx = Some(close_tx);
+        if let Ok((stream, _)) = ws_listener.accept().await
+            && let Ok(mut ws) = accept_async(stream).await
+        {
+            let est = r#"{"event":"pusher:connection_established","data":"{\"socket_id\":\"11.1\",\"activity_timeout\":60}"}"#;
+            let _ = ws.send(Message::Text(est.into())).await;
+            while let Some(Ok(msg)) = ws.next().await {
+                if matches!(msg, Message::Close(_)) {
+                    if let Some(tx) = close_tx.take() {
+                        let _ = tx.send(());
+                    }
+                    break;
+                }
+            }
+        }
+    });
+
+    let api = make_api_client(spawn_auth_server()?)?;
+    let mut cfg = PusherConfig::new(Vec::new());
+    cfg.ws_url_override = Some(Url::parse(&format!("ws://{ws_addr}"))?);
+    let (tx, mut rx) = mpsc::channel(16);
+    let (_cmd_tx, mut cmd_rx) = mpsc::channel(4);
+    let client_task = tokio::spawn(async move { run_session(&api, &cfg, &tx, &mut cmd_rx).await });
+
+    assert!(
+        wait_for_event(&mut rx, |e| matches!(
+            e,
+            RealtimeEvent::Connection(ConnectionState::Connected)
+        ))
+        .await?
+    );
+
+    drop(rx);
+    timeout(Duration::from_secs(2), client_task).await??;
+    timeout(Duration::from_secs(2), close_rx).await??;
     server_task.abort();
     Ok(())
 }

@@ -127,6 +127,35 @@ fn create_theme_file_preserves_is_light_surface_tokens_and_all_variants() -> Res
 }
 
 #[test]
+fn custom_light_theme_omitting_tokens_inherits_light_defaults() -> Result<(), io::Error> {
+    let dir = temp_themes_dir("light-defaults");
+    fs::create_dir_all(&dir)?;
+    let path = dir.join("daylight.toml");
+    fs::write(&path, "is_light = true\naccent = \"#2255aa\"\n")?;
+
+    let reg = PaletteRegistry::load_from_dir(&dir);
+    let Some(entry) = reg.find("daylight") else {
+        return Err(io::Error::other("daylight palette should load cleanly"));
+    };
+    assert!(entry.is_custom);
+    assert!(entry.palette.is_light);
+    assert_eq!(entry.palette.surface_bg, ThemePalette::LIGHT.surface_bg);
+    assert_eq!(entry.palette.surface_fg, ThemePalette::LIGHT.surface_fg);
+    assert_ne!(entry.palette.surface_bg, ThemePalette::CHARM.surface_bg);
+    assert_ne!(entry.palette.surface_fg, ThemePalette::CHARM.surface_fg);
+    assert_eq!(
+        entry.palette,
+        ThemePalette {
+            accent: ThemeColor::rgb(0x22, 0x55, 0xaa),
+            ..ThemePalette::LIGHT
+        }
+    );
+
+    fs::remove_dir_all(&dir)?;
+    Ok(())
+}
+
+#[test]
 fn parses_theme_command_arg_and_rejects_invalid_names() {
     assert_eq!(parse_theme_command_arg(""), ThemeCommandArg::Picker);
     assert_eq!(parse_theme_command_arg("reload"), ThemeCommandArg::Reload);

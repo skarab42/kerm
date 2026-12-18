@@ -117,7 +117,7 @@ pub fn partition_sidebar_channels(
             remaining.insert(channel.id, entry);
         }
     }
-    muted.sort_by_key(|entry| {
+    muted.sort_by_cached_key(|entry| {
         (
             std::cmp::Reverse(effective_mention_count(&entry.unread)),
             entry.label.to_lowercase(),

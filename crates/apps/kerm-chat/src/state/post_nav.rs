@@ -155,17 +155,14 @@ impl AppState {
             self.close_thread();
             return;
         }
-        if thread.stream.remove_post(post_id) {
-            if thread.session.oldest_reply_id == Some(post_id) {
-                let root_id = thread.session.root_post_id;
-                thread.session.oldest_reply_id = thread
-                    .stream
-                    .buffer
-                    .posts
-                    .iter()
-                    .find(|p| p.id != root_id)
-                    .map(|p| p.id);
-            }
+        if thread.stream.selected_post_id == Some(post_id) {
+            thread.stream.selected_post_id = None;
+        }
+        if thread
+            .session
+            .remove_reply(&mut thread.stream.buffer, post_id)
+        {
+            thread.stream.bump_revision();
             self.sync_open_thread_reply_count();
         }
     }

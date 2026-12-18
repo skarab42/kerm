@@ -56,7 +56,12 @@ pub(super) fn load_custom_palette_file(path: &Path, custom: &mut BTreeMap<String
 }
 
 fn build_palette_from_file(file: &ThemeFile, path: &Path) -> Option<ThemePalette> {
-    let mut palette = ThemePalette::from_preset(ThemePreset::Charm);
+    let base_preset = if file.is_light == Some(true) {
+        ThemePreset::Light
+    } else {
+        ThemePreset::Charm
+    };
+    let mut palette = ThemePalette::from_preset(base_preset);
     if let Some(is_light) = file.is_light {
         palette.is_light = is_light;
     }

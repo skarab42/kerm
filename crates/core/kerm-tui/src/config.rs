@@ -184,10 +184,19 @@ impl<T: UiConfigStore + ?Sized> TuiConfigStore for T {}
 
 #[cfg(test)]
 mod tests {
-    use kerm_core::{CoreError, KermPaths};
+    use kerm_app::{UiConfigStore, UiPreferences};
+    use kerm_core::{CoreError, KermPaths, UpdateCheckFrequency};
 
-    use super::{SECTION_TUI, TuiConfig, TuiPreferences, keymaps_dir};
+    use super::{SECTION_TUI, TuiConfig, TuiPreferences, apply_common_cli_overrides, keymaps_dir};
     use crate::cli::CommonCliArgs;
+
+    struct TestConfigStore(KermPaths);
+
+    impl UiConfigStore for TestConfigStore {
+        fn kerm_paths(&self) -> &KermPaths {
+            &self.0
+        }
+    }
 
     fn empty_cli() -> CommonCliArgs {
         CommonCliArgs {
@@ -285,6 +294,55 @@ mod tests {
             TuiPreferences::write_to_table,
         )?;
         assert_eq!(TuiPreferences::load_from_paths(&paths), updated);
+
+        std::fs::remove_dir_all(&dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn apply_common_cli_overrides_persists_ui_and_tui_and_preserves_unrelated_sections()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = std::env::temp_dir().join(format!(
+            "kerm-tui-cli-overrides-test-{}",
+            std::process::id()
+        ));
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir)?;
+        }
+        let paths = KermPaths::from_dir(dir.clone(), false);
+        let initial = "[chat]\nworkspace = \"acme\"\n\n[ui]\ntheme = \"charm\"\nupdate_check = \"weekly\"\n\n[tui]\nkeymap = \"default\"\nmouse = false\n";
+        std::fs::create_dir_all(paths.config_dir())?;
+        std::fs::write(paths.config_path(), initial)?;
+
+        let store = TestConfigStore(paths.clone());
+        let initial_table = paths.load_toml_table()?;
+        let mut ui = UiPreferences::load_from_table(&initial_table);
+        let mut tui = TuiPreferences::load_from_table(&initial_table);
+        let cli = CommonCliArgs {
+            theme: Some("  Tokyo  ".to_owned()),
+            lang: Some("fr".to_owned()),
+            keymap: Some("  Vim  ".to_owned()),
+            ..empty_cli()
+        };
+
+        apply_common_cli_overrides(&store, &cli, &mut ui, &mut tui);
+
+        assert_eq!(ui.theme, "tokyo");
+        assert_eq!(ui.lang.as_deref(), Some("fr"));
+        assert_eq!(ui.update_check, UpdateCheckFrequency::Weekly);
+        assert_eq!(tui.keymap, "vim");
+        assert!(!tui.mouse_capture);
+
+        let reloaded = paths.load_toml_table()?;
+        assert_eq!(UiPreferences::load_from_table(&reloaded), ui);
+        assert_eq!(TuiPreferences::load_from_table(&reloaded), tui);
+        assert_eq!(
+            reloaded
+                .get("chat")
+                .and_then(|v| v.get("workspace"))
+                .and_then(toml::Value::as_str),
+            Some("acme")
+        );
 
         std::fs::remove_dir_all(&dir)?;
         Ok(())

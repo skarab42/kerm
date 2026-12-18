@@ -91,27 +91,96 @@ fn upsert_post_handles_insert_update_delete_and_root_delete() -> Result<(), serd
     let ch = Uuid::from_u128(1);
     let mut root = make_post(10, ch, None, 100, "root")?;
     let mut r1 = make_post(11, ch, Some(root.id), 200, "reply")?;
-    let session = ThreadSession::new(ch, root.id, 1);
+    let mut session = ThreadSession::new(ch, root.id, 1);
     let mut buf = PostBuffer::with_posts(vec![root.clone()]);
 
     assert_eq!(
         session.upsert_post(&mut buf, r1.clone()),
         ThreadUpsertOutcome::Inserted
     );
+    assert_eq!(session.oldest_reply_id, Some(r1.id));
     r1.message = "edited".to_owned();
     assert_eq!(
         session.upsert_post(&mut buf, r1.clone()),
         ThreadUpsertOutcome::Updated
     );
+    assert_eq!(session.oldest_reply_id, Some(r1.id));
     r1.delete_at = Some(500);
     assert_eq!(
         session.upsert_post(&mut buf, r1),
         ThreadUpsertOutcome::Deleted
     );
+    assert_eq!(session.oldest_reply_id, None);
     root.delete_at = Some(600);
     assert_eq!(
         session.upsert_post(&mut buf, root),
         ThreadUpsertOutcome::RootDeleted
     );
+    Ok(())
+}
+
+#[test]
+fn upsert_post_syncs_oldest_reply_id_on_first_insert_and_oldest_delete()
+-> Result<(), serde_json::Error> {
+    let ch = Uuid::from_u128(1);
+    let root = make_post(10, ch, None, 100, "root")?;
+    let mut r1 = make_post(11, ch, Some(root.id), 200, "reply 1")?;
+    let mut r2 = make_post(12, ch, Some(root.id), 300, "reply 2")?;
+    let mut session = ThreadSession::new(ch, root.id, 1);
+    let mut buf = PostBuffer::with_posts(vec![root]);
+
+    assert_eq!(session.oldest_reply_id, None);
+
+    assert_eq!(
+        session.upsert_post(&mut buf, r1.clone()),
+        ThreadUpsertOutcome::Inserted
+    );
+    assert_eq!(session.oldest_reply_id, Some(r1.id));
+
+    assert_eq!(
+        session.upsert_post(&mut buf, r2.clone()),
+        ThreadUpsertOutcome::Inserted
+    );
+    assert_eq!(session.oldest_reply_id, Some(r1.id));
+
+    r1.delete_at = Some(400);
+    assert_eq!(
+        session.upsert_post(&mut buf, r1),
+        ThreadUpsertOutcome::Deleted
+    );
+    assert_eq!(session.oldest_reply_id, Some(r2.id));
+
+    r2.delete_at = Some(500);
+    assert_eq!(
+        session.upsert_post(&mut buf, r2),
+        ThreadUpsertOutcome::Deleted
+    );
+    assert_eq!(session.oldest_reply_id, None);
+    Ok(())
+}
+
+#[test]
+fn remove_reply_updates_oldest_reply_id_and_ignores_root() -> Result<(), serde_json::Error> {
+    let ch = Uuid::from_u128(1);
+    let root = make_post(10, ch, None, 100, "root")?;
+    let r1 = make_post(11, ch, Some(root.id), 200, "reply 1")?;
+    let r2 = make_post(12, ch, Some(root.id), 300, "reply 2")?;
+    let mut session = ThreadSession::new(ch, root.id, 1);
+    let mut buf = PostBuffer::with_posts(vec![root.clone()]);
+
+    let _ = session.upsert_post(&mut buf, r1.clone());
+    let _ = session.upsert_post(&mut buf, r2.clone());
+    assert_eq!(session.oldest_reply_id, Some(r1.id));
+
+    assert!(!session.remove_reply(&mut buf, root.id));
+    assert_eq!(session.oldest_reply_id, Some(r1.id));
+
+    assert!(session.remove_reply(&mut buf, r1.id));
+    assert_eq!(session.oldest_reply_id, Some(r2.id));
+    assert!(!buf.posts.iter().any(|p| p.id == r1.id));
+
+    assert!(session.remove_reply(&mut buf, r2.id));
+    assert_eq!(session.oldest_reply_id, None);
+    assert!(!session.remove_reply(&mut buf, r2.id));
     Ok(())
 }

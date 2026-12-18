@@ -11,8 +11,8 @@ use kerm_chat_api::models::{
 use uuid::Uuid;
 
 use crate::{
-    domain::{ChannelEntry, channel_kind_glyph},
-    messages::is_deleted_post,
+    domain::{ChannelEntry, format_channel_target},
+    messages::{is_deleted_post, resolve_author},
 };
 
 /// Workspace lookup context used to score saved posts across channel and author fields.
@@ -134,30 +134,17 @@ pub fn channel_display_target(
             } else {
                 c.display_name.as_str()
             };
-            format!("{}{label}", channel_kind_glyph(c.kind))
+            format_channel_target(c.kind, label)
         })
 }
 
-/// Resolves the plain author display label for `post` (webhook override, current user, or cache).
+/// Resolves the display-sanitized author label for `post` (integration/bot override, current user,
+/// or user cache), matching [`resolve_author`].
 #[must_use]
 pub fn post_author_label<S: BuildHasher>(
     post: &Post,
     me: Option<&CurrentUser>,
     users: &HashMap<Uuid, User, S>,
 ) -> String {
-    if let Some(override_name) = post
-        .is_from_integration()
-        .then(|| post.author_override())
-        .flatten()
-    {
-        return override_name.to_owned();
-    }
-    if let Some(me) = me
-        && me.id == post.user_id
-    {
-        return me.display_label().to_owned();
-    }
-    users
-        .get(&post.user_id)
-        .map_or_default(|u| u.display_label().to_owned())
+    resolve_author(post, me, users).name.unwrap_or_default()
 }

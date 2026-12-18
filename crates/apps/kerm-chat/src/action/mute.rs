@@ -6,9 +6,12 @@ use kerm_chat_api::{
     ChannelMarkUnread,
     models::channel::{ChannelCategory, ChannelMember, UpdateChannelCategoryRequest},
 };
-use kerm_chat_core::sidebar::{
-    MuteLookup, ResolvedMuteTarget, blocking_muted_category,
-    resolve_mute_target as core_resolve_mute_target,
+use kerm_chat_core::{
+    lookup::channel_display_label as core_channel_display_label,
+    sidebar::{
+        MuteLookup, ResolvedMuteTarget, blocking_muted_category,
+        resolve_mute_target as core_resolve_mute_target,
+    },
 };
 use rust_i18n::t;
 use serde_json::Value;
@@ -209,24 +212,7 @@ pub(super) fn apply_category_mute_updated(
 }
 
 fn channel_display_label(state: &AppState, channel_id: Uuid) -> String {
-    let raw = state
-        .channel_entries
-        .iter()
-        .find(|entry| entry.channel.id == channel_id)
-        .map(|entry| entry.label.as_str())
-        .or_else(|| {
-            state
-                .channels
-                .iter()
-                .find(|ch| ch.id == channel_id)
-                .map(|ch| {
-                    if ch.display_name.trim().is_empty() {
-                        ch.name.as_str()
-                    } else {
-                        ch.display_name.as_str()
-                    }
-                })
-        })
-        .unwrap_or("channel");
-    sanitize_terminal_text(raw)
+    let raw = core_channel_display_label(&state.channel_entries, &state.channels, channel_id)
+        .unwrap_or_else(|| t!("cmd.channel_fallback").into_owned());
+    sanitize_terminal_text(&raw)
 }

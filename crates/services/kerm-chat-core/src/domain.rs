@@ -55,6 +55,17 @@ pub const fn channel_kind_glyph(kind: ChannelType) -> &'static str {
     }
 }
 
+/// Formats a channel display target (`#channel`, `🔒 channel`, or `@user`) from its kind and label.
+#[must_use]
+pub fn format_channel_target(kind: ChannelType, label: &str) -> String {
+    let glyph = channel_kind_glyph(kind);
+    if kind == ChannelType::Private {
+        format!("{glyph} {label}")
+    } else {
+        format!("{glyph}{label}")
+    }
+}
+
 /// Returns the effective CRT root/urgent unread mention count for a channel.
 #[must_use]
 pub fn effective_mention_count(unread: &ChannelUnreadSummary) -> u64 {
@@ -118,12 +129,7 @@ impl ChannelEntry {
     /// Returns a formatted target string (`#channel`, `🔒 channel`, or `@user`) for UI display.
     #[must_use]
     pub fn display_target(&self) -> String {
-        let glyph = channel_kind_glyph(self.channel.kind);
-        if self.channel.kind == ChannelType::Private {
-            format!("{glyph} {}", self.label)
-        } else {
-            format!("{glyph}{}", self.label)
-        }
+        format_channel_target(self.channel.kind, &self.label)
     }
 }
 

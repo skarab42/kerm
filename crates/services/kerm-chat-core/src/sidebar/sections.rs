@@ -148,8 +148,8 @@ pub fn sort_standard_sections(sections: &mut [ChannelSection]) {
         match section.id.as_str() {
             SECTION_CHANNELS => section
                 .items
-                .sort_by_key(|e| (e.label.to_lowercase(), e.channel.id)),
-            SECTION_DIRECT_MESSAGES => section.items.sort_by_key(|e| {
+                .sort_by_cached_key(|e| (e.label.to_lowercase(), e.channel.id)),
+            SECTION_DIRECT_MESSAGES => section.items.sort_by_cached_key(|e| {
                 (
                     std::cmp::Reverse(e.channel.last_post_at),
                     e.label.to_lowercase(),

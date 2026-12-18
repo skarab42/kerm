@@ -61,7 +61,13 @@ impl UiPreferences {
             lang: self.lang.clone(),
             update_check: Some(self.update_check),
         };
-        merge_toml_section(table, SECTION_UI, &ui)
+        merge_toml_section(table, SECTION_UI, &ui)?;
+        if self.lang.is_none()
+            && let Some(toml::Value::Table(section)) = table.get_mut(SECTION_UI)
+        {
+            section.remove("lang");
+        }
+        Ok(())
     }
 
     /// Loads the current `[ui]` section from `paths`, applies `mutate`, and persists only `[ui]`
@@ -183,6 +189,43 @@ mod tests {
         table.insert(SECTION_UI.to_owned(), toml::Value::Table(blank_ui));
         let loaded_blank = UiPreferences::load_from_table(&table);
         assert_eq!(loaded_blank.theme, "charm");
+        Ok(())
+    }
+
+    #[test]
+    fn write_to_table_clears_lang_when_none_and_preserves_unknown_keys() -> Result<(), CoreError> {
+        let mut table = toml::Table::new();
+        let mut custom_ui = toml::Table::new();
+        custom_ui.insert("extra".to_owned(), toml::Value::Boolean(true));
+        table.insert(SECTION_UI.to_owned(), toml::Value::Table(custom_ui));
+
+        let with_lang = UiPreferences {
+            theme: "tokyo".to_owned(),
+            lang: Some("fr".to_owned()),
+            update_check: UpdateCheckFrequency::Weekly,
+        };
+        with_lang.write_to_table(&mut table)?;
+        assert_eq!(
+            UiPreferences::load_from_table(&table).lang.as_deref(),
+            Some("fr")
+        );
+
+        let cleared = UiPreferences {
+            lang: None,
+            ..with_lang
+        };
+        cleared.write_to_table(&mut table)?;
+
+        let reloaded = UiPreferences::load_from_table(&table);
+        assert_eq!(reloaded.lang, None);
+        assert_eq!(reloaded, cleared);
+        assert_eq!(
+            table
+                .get(SECTION_UI)
+                .and_then(|v| v.get("extra"))
+                .and_then(toml::Value::as_bool),
+            Some(true)
+        );
         Ok(())
     }
 

@@ -25,7 +25,8 @@
 
 ```text
 crates/core/
- ├── kerm-core          (auth, keyring, config paths, HTTP/TLS, self-updater — unchanged)
+ ├── kerm-core          (auth, secrets, OS paths, atomic/merge TOML helpers, HTTP helpers,
+ │                       rustls CryptoProvider policy, self-updater)
  ├── kerm-app           (UI-agnostic app utilities — brand, clipboard, completion, custom_file,
  │                       emoji, fuzzy, history, i18n, logging, media::RgbaFrame, notify, os,
  │                       prefs::UiPreferences/UiConfigStore, presets::ThemePreset, text,

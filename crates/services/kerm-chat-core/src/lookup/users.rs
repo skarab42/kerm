@@ -1,7 +1,6 @@
 //! User candidate ranking for the `/msg` DM picker and `Ctrl+K` Quick Switcher New DM entries.
 
 use std::{
-    cmp::Reverse,
     collections::{HashMap, HashSet},
     hash::BuildHasher,
 };
@@ -178,14 +177,13 @@ fn rank_user_candidates<'a>(
         })
         .collect();
 
-    ranked.sort_by_key(|r| {
-        (
-            Reverse(r.exact),
-            Reverse(r.has_dm),
-            Reverse(r.score),
-            r.username_lower.clone(),
-            r.id,
-        )
+    ranked.sort_by(|a, b| {
+        b.exact
+            .cmp(&a.exact)
+            .then_with(|| b.has_dm.cmp(&a.has_dm))
+            .then_with(|| b.score.cmp(&a.score))
+            .then_with(|| a.username_lower.cmp(&b.username_lower))
+            .then_with(|| a.id.cmp(&b.id))
     });
     ranked.into_iter().map(|r| r.candidate).collect()
 }

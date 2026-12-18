@@ -120,8 +120,9 @@ fn collect_user_mentions<S1: BuildHasher, S2: BuildHasher>(
         b_in.cmp(&a_in)
             .then_with(|| {
                 a.username
-                    .to_ascii_lowercase()
-                    .cmp(&b.username.to_ascii_lowercase())
+                    .bytes()
+                    .map(|byte| byte.to_ascii_lowercase())
+                    .cmp(b.username.bytes().map(|byte| byte.to_ascii_lowercase()))
             })
             .then_with(|| a.nickname.is_none().cmp(&b.nickname.is_none()))
             .then_with(|| a.first_name.is_none().cmp(&b.first_name.is_none()))
