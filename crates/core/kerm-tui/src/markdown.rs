@@ -1,6 +1,7 @@
 //! Shared theme-aware Markdown rendering and bare HTTP(S) URL autolinking.
 
 mod classify;
+mod highlight;
 mod style;
 #[cfg(test)]
 mod tests;
@@ -14,6 +15,7 @@ use tui_markdown::{Options, StyleSheet};
 
 use self::{
     classify::{classify_line_kind, should_unconstrain_tables},
+    highlight::{CodeBlockState, CodeBlockStyles},
     style::KermMarkdownStyle,
 };
 use crate::Theme;
@@ -112,25 +114,48 @@ pub fn render_markdown_with_links(
         },
     );
     let ctx = LineStyleContext {
-        code_style: styles.code(),
+        code_block: CodeBlockStyles {
+            code: styles.code(),
+            header: styles.code_header(),
+            blockquote: styles.blockquote(),
+            monochrome: theme.monochrome,
+            is_light: theme.is_light,
+        },
         link_style: styles.link(),
         table_border_style,
         compact_links: options.compact_links,
     };
 
-    parsed
-        .lines
-        .into_iter()
-        .map(|line| process_line(line, ctx))
-        .collect()
+    process_lines(parsed.lines, ctx)
 }
 
 #[derive(Clone, Copy)]
 struct LineStyleContext {
-    code_style: Style,
+    code_block: CodeBlockStyles,
     link_style: Style,
     table_border_style: Style,
     compact_links: bool,
+}
+
+fn process_lines(lines: Vec<Line<'_>>, ctx: LineStyleContext) -> Vec<MarkdownLine> {
+    let mut out = Vec::with_capacity(lines.len());
+    let mut state = CodeBlockState::Outside;
+    let mut iter = lines.into_iter().peekable();
+
+    while let Some(line) = iter.next() {
+        if line.style != ctx.code_block.code {
+            state = CodeBlockState::Outside;
+            out.push(process_line(line, ctx));
+            continue;
+        }
+        let next_is_code_block = iter
+            .peek()
+            .is_some_and(|next| next.style == ctx.code_block.code);
+        if let Some(rendered) = state.step(line, next_is_code_block, ctx.code_block) {
+            out.push(rendered);
+        }
+    }
+    out
 }
 
 pub(super) struct RawSpan {
@@ -163,12 +188,12 @@ fn linked_span(text: String, style: Style, link_url: Option<String>) -> LinkedSp
 }
 
 fn process_line(line: Line<'_>, ctx: LineStyleContext) -> MarkdownLine {
-    let line_is_code_block = line.style == ctx.code_style;
+    let line_is_code_block = line.style == ctx.code_block.code;
     let raw: Vec<RawSpan> = line
         .spans
         .into_iter()
         .map(|span| RawSpan {
-            is_code: line_is_code_block || span.style == ctx.code_style,
+            is_code: line_is_code_block || span.style == ctx.code_block.code,
             style: line.style.patch(span.style),
             text: span.content.into_owned(),
         })

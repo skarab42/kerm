@@ -119,7 +119,7 @@ To add a new service `<svc>` (e.g. `meet`, `drive`, `mail`):
 | Keybinding dispatch & chords | `keybinds` | Multi-key chord matching and key-sequence parsing powering `kerm-tui::keymap`. |
 | Clipboard text copy | `arboard` + OSC 52 | Native OS clipboard (`arboard` w/ Wayland data-control) paired with OSC 52 (`tmux` passthrough). |
 | Terminal & OS notifications | `notify-rust` + OSC 99/777/9/0 | Hybrid `kerm-tui::notify` engine (OSC 99/777/9 w/ `tmux` passthrough, native OS via `notify-rust` on a dedicated thread, `BEL`, and `OSC 0` tab title). |
-| Markdown rendering & URL detection | `tui-markdown` + `linkify` | Shared `kerm-tui::render_markdown` semantic stylesheet (`NO_COLOR`-safe) with `kerm-app::url` HTTP(S) autolinking & extraction. |
+| Markdown rendering, syntax highlighting & URL detection | `tui-markdown` + `syntect` (`regex-fancy`) + `linkify` | Shared `kerm-tui::render_markdown` semantic stylesheet (`NO_COLOR`-safe) with pure-Rust foreground-only fenced code block highlighting (`base16-ocean.dark` / `InspiredGitHub`) and `kerm-app::url` HTTP(S) autolinking & extraction. |
 | Multi-line composer | `ratatui-textarea` | Cursor, editing shortcuts, undo/redo, multi-line input. |
 | Emoji `:shortcode:` lookup | `emojis` | Complete Unicode table + shortcode resolution. |
 | Fuzzy search & completion | `nucleo-matcher` | Smart-case, Unicode-normalized fuzzy matching owned by `kerm-app` (`FuzzyMatcher`/`FuzzyQuery`, re-exported by `kerm-tui`). |
