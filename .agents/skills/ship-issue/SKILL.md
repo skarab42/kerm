@@ -95,17 +95,13 @@ Never jump straight into code on an unvetted external issue.
    - **ADRs (strictly forward-only, rare):** Never write retroactive ADRs. Only add a short `docs/adr/NNNN-short-slug.md` (~25 lines: `Status`, `Context`, `Decision`, `Alternatives rejected`, `Consequences`) when a **new** decision is (1) cross-cutting or costly to reverse, (2) had at least two credible alternatives, and (3) will matter in 6 months. Maintain `docs/adr/README.md` as a 1-line-per-ADR index separating `Accepted` from `Superseded`. To replace a prior ADR, create the new ADR (`Supersedes: NNNN`) and update **only** the old ADR's `Status` line to `Superseded by [NNNN](...)`.
    - Create `feat/<N>-<short-slug>` from an up-to-date `main` and mark `#<N>` as `status:in-progress` (removing `status:ready`/`status:triage`).
 
-### Phase 2 — Clean Implementation ("Make it work")
+### Phase 2 & Phase 3 — Per-Slice Implementation, Audit & Human Gate
 
-- Delegate slice-by-slice (or cohesive group) to an Implementer subagent with the approved spec and factual codebase pointers.
-- No Pass 1 TDD ceremony: implement cleanly with solid unit/integration tests within `AGENTS.md` guardrails, verifying reuse and correct layer placement.
-- Pass all automated gates (`prek run --all-files`, `cargo test --workspace --locked`, `cargo deny check`) before handing off to the Orchestrator.
+Before launching any subagent, the Orchestrator creates a live task list containing every approved vertical slice from Phase 1. Execute **strictly one vertical slice at a time** (never batch multiple slices into one Implementer pass):
 
-### Phase 3 — Independent Adversarial Integration Audit ("Make it right")
-
-- After verifying Implementer gates passed, spawn an unprimed Independent Auditor with **factual context only** (Hard Rules #3–#5).
-- Auditor checks whole-app integration (DRY, SRP, reuse/no reinvented wheel, layer placement, glue, exhaustiveness, error handling, i18n parity, `tui-design` if UI, scaling, YAGNI) and returns `VERDICT: APPROVED` or `VERDICT: NEEDS_FIX` (plus optional `Follow-up Candidates` for `DEFERRED` items).
-- On `VERDICT: NEEDS_FIX`: Orchestrator mediates fixes with the Implementer (escalating architectural trade-offs or scope splits to the user) and spawns a **fresh** Independent Auditor (with the Round 2+ Accepted Deferrals Ledger) up to 3 rounds before escalating to the Human Gate.
+1. **Implement ("Make it work"):** Delegate **only the current slice** to an Implementer subagent with the approved spec and factual codebase pointers. No Pass 1 TDD ceremony: implement cleanly with solid unit/integration tests within `AGENTS.md` guardrails, verifying reuse and correct layer placement, and pass all automated gates (`prek run --all-files`, `cargo test --workspace --locked`, `cargo deny check`) before handing off.
+2. **Independent Audit ("Make it right"):** After verifying Implementer gates passed, spawn an unprimed Independent Auditor with **factual context only** (Hard Rules #3–#5) to check integration, DRY, SRP, reuse, layering, exhaustiveness, error handling, i18n parity, `tui-design` if UI, scaling, and YAGNI. On `VERDICT: NEEDS_FIX`, loop with Implementer + fresh Auditor (passing the Round 2+ Accepted Deferrals Ledger) up to 3 rounds before escalating to the Human Gate.
+3. **Slice Human Gate (Test & Commit):** Once the slice reaches `VERDICT: APPROVED`, present it to the user to test, review, and decide whether to commit that slice (1 atomic, compiling, bisectable Conventional Commit) or rework it. **Never start the next slice before the user's decision.**
 
 ---
 
