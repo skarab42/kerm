@@ -22,27 +22,24 @@ use super::{
     },
     dm_tasks::spawn_dm_effect,
     draft_tasks::DraftWrite,
-    media_tasks::spawn_load_media_preview,
     meet_tasks::spawn_meet_effect,
     mutation_tasks::{
-        spawn_add_reaction, spawn_clear_custom_status, spawn_delete_post, spawn_edit_post,
-        spawn_remove_reaction, spawn_set_custom_status, spawn_update_category_mute,
-        spawn_update_channel_notify_props, spawn_update_status,
+        dispatch_status_effect, spawn_add_reaction, spawn_delete_post, spawn_edit_post,
+        spawn_remove_reaction, spawn_update_category_mute, spawn_update_channel_notify_props,
     },
-    scheduled_tasks::{load_scheduled_posts_action, spawn_scheduled_post_effect},
+    scheduled_tasks::{
+        ScheduledPostEffect, spawn_load_scheduled_posts, spawn_scheduled_post_effect,
+    },
     search_tasks::{spawn_search_effect, spawn_set_post_flagged},
     session_effects::{
         handle_connect_effect, handle_logout_effect, handle_switch_workspace, send_realtime_cmd,
         start_realtime_session, stop_realtime_session, wake_realtime_session,
     },
     thread_tasks::{spawn_load_thread, spawn_load_threads_list, spawn_thread_post_effect},
-    transfer_tasks::{
-        spawn_copy_to_clipboard, spawn_download_attachment, spawn_open_url,
-        spawn_read_clipboard_image, spawn_send_message_with_attachments,
-    },
+    transfer_tasks::{dispatch_media_effect, spawn_send_message_with_attachments},
 };
 use crate::{
-    action::{Effect, MediaEffect, PostEffect, QueryEffect, SessionEffect, StatusEffect},
+    action::{Effect, PostEffect, QueryEffect, SessionEffect},
     state::AppState,
 };
 
@@ -248,11 +245,10 @@ fn dispatch_query_effect(
         QueryEffect::LoadThreadsList(params) => spawn_load_threads_list(ctx, params, known_users),
         QueryEffect::LoadScheduledPosts {
             generation,
+            request_id,
             subdomain,
             team_id,
-        } => ctx.spawn_api_action(move |api, _| async move {
-            load_scheduled_posts_action(&api, generation, subdomain, team_id).await
-        }),
+        } => spawn_load_scheduled_posts(ctx, (generation, request_id, subdomain, team_id)),
         QueryEffect::RefreshChannels {
             generation,
             subdomain,
@@ -294,14 +290,35 @@ fn dispatch_post_effect(ctx: &mut RuntimeContext, effect: PostEffect) {
             message,
             draft_policy,
         ),
-        PostEffect::SendMessageWithAttachments(params) => {
-            spawn_send_message_with_attachments(ctx, params);
-        }
+        PostEffect::SendMessageWithAttachments(p) => spawn_send_message_with_attachments(ctx, p),
         other @ (PostEffect::SendThreadReply(_)
         | PostEffect::MarkThreadRead(_)
         | PostEffect::MarkAllThreadsRead { .. }
         | PostEffect::MarkThreadUnread(_)
         | PostEffect::SetThreadFollowing(_)) => spawn_thread_post_effect(ctx, other),
+        PostEffect::EditPost { .. }
+        | PostEffect::DeletePost { .. }
+        | PostEffect::MarkChannelViewed { .. } => dispatch_post_misc(ctx, effect),
+        PostEffect::AddReaction(p) => spawn_add_reaction(ctx, p),
+        PostEffect::RemoveReaction(p) => spawn_remove_reaction(ctx, p),
+        PostEffect::UpdateChannelNotifyProps(p) => spawn_update_channel_notify_props(ctx, p),
+        PostEffect::UpdateCategoryMute(p) => spawn_update_category_mute(ctx, p),
+        PostEffect::UpsertDraft(p) => ctx.spawn_draft_task(DraftWrite::Save(p)),
+        PostEffect::DeleteDraft(p) => ctx.spawn_draft_task(DraftWrite::Delete(p)),
+        PostEffect::SetPostFlagged(p) => spawn_set_post_flagged(ctx, p),
+        PostEffect::CreateScheduledPost(p) => spawn_sched(ctx, ScheduledPostEffect::Create(p)),
+        PostEffect::UpdateScheduledPost(p) => spawn_sched(ctx, ScheduledPostEffect::Update(p)),
+        PostEffect::DeleteScheduledPost(p) => spawn_sched(ctx, ScheduledPostEffect::Delete(p)),
+        PostEffect::SendScheduledNow(p) => spawn_sched(ctx, ScheduledPostEffect::SendNow(p)),
+    }
+}
+
+fn spawn_sched(ctx: &RuntimeContext, effect: ScheduledPostEffect) {
+    spawn_scheduled_post_effect(ctx, effect);
+}
+
+fn dispatch_post_misc(ctx: &RuntimeContext, effect: PostEffect) {
+    match effect {
         PostEffect::EditPost {
             generation,
             subdomain,
@@ -314,56 +331,12 @@ fn dispatch_post_effect(ctx: &mut RuntimeContext, effect: PostEffect) {
             channel_id,
             post_id,
         } => spawn_delete_post(ctx, generation, subdomain, channel_id, post_id),
-        PostEffect::AddReaction(params) => spawn_add_reaction(ctx, params),
-        PostEffect::RemoveReaction(params) => spawn_remove_reaction(ctx, params),
         PostEffect::MarkChannelViewed {
             generation,
             subdomain,
             channel_id,
             post_id,
         } => spawn_mark_viewed(ctx, generation, subdomain, channel_id, post_id),
-        PostEffect::UpdateChannelNotifyProps(params) => {
-            spawn_update_channel_notify_props(ctx, params);
-        }
-        PostEffect::UpdateCategoryMute(params) => spawn_update_category_mute(ctx, params),
-        PostEffect::UpsertDraft(params) => ctx.spawn_draft_task(DraftWrite::Save(params)),
-        PostEffect::DeleteDraft(params) => ctx.spawn_draft_task(DraftWrite::Delete(params)),
-        PostEffect::SetPostFlagged(params) => spawn_set_post_flagged(ctx, params),
-        other => spawn_scheduled_post_effect(ctx, other),
-    }
-}
-
-fn dispatch_status_effect(ctx: &RuntimeContext, effect: StatusEffect) {
-    match effect {
-        StatusEffect::Update {
-            generation,
-            subdomain,
-            user_id,
-            status,
-        } => spawn_update_status(ctx, generation, subdomain, user_id, status),
-        StatusEffect::SetCustom {
-            generation,
-            subdomain,
-            status,
-        } => spawn_set_custom_status(ctx, generation, subdomain, status),
-        StatusEffect::ClearCustom {
-            generation,
-            subdomain,
-        } => spawn_clear_custom_status(ctx, generation, subdomain),
-    }
-}
-
-fn dispatch_media_effect(ctx: &RuntimeContext, effect: MediaEffect) {
-    match effect {
-        MediaEffect::ReadClipboardImage(target) => spawn_read_clipboard_image(ctx, target),
-        MediaEffect::CopyToClipboard(text) => spawn_copy_to_clipboard(ctx, text),
-        MediaEffect::DownloadAttachment(params) => spawn_download_attachment(ctx, params),
-        MediaEffect::OpenUrl(url) => spawn_open_url(ctx, url),
-        MediaEffect::LoadPreview {
-            generation,
-            request_id,
-            subdomain,
-            source,
-        } => spawn_load_media_preview(ctx, generation, request_id, subdomain, source),
+        _ => {}
     }
 }

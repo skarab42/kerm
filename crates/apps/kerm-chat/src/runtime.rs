@@ -19,6 +19,8 @@ mod meet_tasks;
 mod mutation_tasks;
 mod render_fix;
 mod scheduled_tasks;
+#[cfg(test)]
+mod scheduled_tests;
 mod search_tasks;
 mod session_effects;
 #[cfg(test)]

@@ -19,24 +19,74 @@ use uuid::Uuid;
 
 use super::{RuntimeContext, error_map::auth_failed_action};
 use crate::{
-    action::{Action, PostEffect, ScheduledAction},
+    action::{
+        Action, ScheduledAction,
+        params::{
+            CreateScheduledPostParams, DeleteScheduledPostParams, SendScheduledNowParams,
+            UpdateScheduledPostParams,
+        },
+    },
     i18n::format_load_error,
 };
 
-pub(super) async fn load_scheduled_posts_action(
-    api: &ChatClient,
-    generation: u64,
-    subdomain: Subdomain,
-    team_id: Uuid,
-) -> Option<Action> {
-    let posts = load_scheduled_posts(api, &subdomain, team_id).await;
-    Some(Action::Scheduled(ScheduledAction::ListLoaded {
-        generation,
-        posts,
-    }))
+pub(super) struct LoadScheduledPostsTask {
+    pub(super) generation: u64,
+    pub(super) request_id: u64,
+    pub(super) subdomain: Subdomain,
+    pub(super) team_id: Uuid,
 }
 
-pub(super) fn spawn_scheduled_post_effect(ctx: &RuntimeContext, effect: PostEffect) {
+pub(super) enum ScheduledPostEffect {
+    Create(Box<CreateScheduledPostParams>),
+    Update(Box<UpdateScheduledPostParams>),
+    Delete(DeleteScheduledPostParams),
+    SendNow(Box<SendScheduledNowParams>),
+}
+
+pub(super) fn spawn_load_scheduled_posts(
+    ctx: &RuntimeContext,
+    (generation, request_id, subdomain, team_id): (u64, u64, Subdomain, Uuid),
+) {
+    let task = LoadScheduledPostsTask {
+        generation,
+        request_id,
+        subdomain,
+        team_id,
+    };
+    ctx.spawn_api_action(move |api, env_path| async move {
+        load_scheduled_posts_action(&api, &env_path, task).await
+    });
+}
+
+pub(super) async fn load_scheduled_posts_action(
+    api: &ChatClient,
+    env_path: &str,
+    task: LoadScheduledPostsTask,
+) -> Option<Action> {
+    match load_scheduled_posts(api, &task.subdomain, task.team_id).await {
+        Ok(posts) => Some(Action::Scheduled(ScheduledAction::ListLoaded {
+            generation: task.generation,
+            request_id: task.request_id,
+            posts,
+        })),
+        Err(err) if err.is_unauthorized() => Some(auth_failed_action(
+            task.generation,
+            format_load_error(&err),
+            env_path,
+        )),
+        Err(err) => {
+            tracing::warn!(
+                subdomain = %task.subdomain,
+                team_id = %task.team_id,
+                error = %err,
+                "failed to refresh scheduled posts; keeping cached entries"
+            );
+            None
+        }
+    }
+}
+
+pub(super) fn spawn_scheduled_post_effect(ctx: &RuntimeContext, effect: ScheduledPostEffect) {
     ctx.spawn_api_action(move |api, env_path| async move {
         run_scheduled_effect(&api, &env_path, effect).await
     });
@@ -45,29 +95,23 @@ pub(super) fn spawn_scheduled_post_effect(ctx: &RuntimeContext, effect: PostEffe
 async fn run_scheduled_effect(
     api: &ChatClient,
     env_path: &str,
-    effect: PostEffect,
+    effect: ScheduledPostEffect,
 ) -> Option<Action> {
-    let (generation, outcome) = execute_scheduled_effect(api, effect).await?;
+    let (generation, send_now_id, outcome) = execute_scheduled_effect(api, effect).await;
     Some(match outcome {
         Ok(scheduled_action) => Action::Scheduled(scheduled_action),
-        Err(err) => map_scheduled_error(&err, env_path, generation),
+        Err(err) => map_scheduled_error(&err, env_path, generation, send_now_id),
     })
 }
 
 async fn execute_scheduled_effect(
     api: &ChatClient,
-    effect: PostEffect,
-) -> Option<(u64, Result<ScheduledAction, LoadError>)> {
+    effect: ScheduledPostEffect,
+) -> (u64, Option<Uuid>, Result<ScheduledAction, LoadError>) {
     match effect {
-        PostEffect::CreateScheduledPost(p) => {
-            let generation = p.generation;
-            Some((generation, run_create_scheduled(api, *p).await))
-        }
-        PostEffect::UpdateScheduledPost(p) => {
-            let generation = p.generation;
-            Some((generation, run_update_scheduled(api, *p).await))
-        }
-        PostEffect::DeleteScheduledPost(p) => {
+        ScheduledPostEffect::Create(p) => (p.generation, None, run_create_scheduled(api, *p).await),
+        ScheduledPostEffect::Update(p) => (p.generation, None, run_update_scheduled(api, *p).await),
+        ScheduledPostEffect::Delete(p) => {
             let res = apply_scheduled_post_mutation(
                 api,
                 &p.subdomain,
@@ -78,9 +122,9 @@ async fn execute_scheduled_effect(
                 generation: p.generation,
                 id: p.id,
             });
-            Some((p.generation, res))
+            (p.generation, None, res)
         }
-        PostEffect::SendScheduledNow(p) => {
+        ScheduledPostEffect::SendNow(p) => {
             let body = CreatePostRequest {
                 channel_id: p.channel_id,
                 message: p.message,
@@ -89,20 +133,20 @@ async fn execute_scheduled_effect(
             };
             let res = send_scheduled_post_now(api, &p.subdomain, p.scheduled_id, &body)
                 .await
-                .map(|post| ScheduledAction::SentNow {
+                .map(|out| ScheduledAction::SentNow {
                     generation: p.generation,
                     scheduled_id: p.scheduled_id,
-                    post: Box::new(post),
+                    post: Box::new(out.post),
+                    delete_failed: out.delete_failed,
                 });
-            Some((p.generation, res))
+            (p.generation, Some(p.scheduled_id), res)
         }
-        _ => None,
     }
 }
 
 async fn run_update_scheduled(
     api: &ChatClient,
-    p: crate::action::params::UpdateScheduledPostParams,
+    p: UpdateScheduledPostParams,
 ) -> Result<ScheduledAction, LoadError> {
     let body = UpdateScheduledPostRequest {
         id: p.id,
@@ -137,7 +181,7 @@ async fn run_update_scheduled(
 
 async fn run_create_scheduled(
     api: &ChatClient,
-    p: crate::action::params::CreateScheduledPostParams,
+    p: CreateScheduledPostParams,
 ) -> Result<ScheduledAction, LoadError> {
     let file_ids = if p.attachments.is_empty() {
         Vec::new()
@@ -168,7 +212,12 @@ async fn run_create_scheduled(
     })
 }
 
-fn map_scheduled_error(err: &LoadError, env_path: &str, generation: u64) -> Action {
+fn map_scheduled_error(
+    err: &LoadError,
+    env_path: &str,
+    generation: u64,
+    send_now_id: Option<Uuid>,
+) -> Action {
     if err.is_unauthorized() {
         return auth_failed_action(generation, format_load_error(err), env_path);
     }
@@ -179,6 +228,7 @@ fn map_scheduled_error(err: &LoadError, env_path: &str, generation: u64) -> Acti
     };
     Action::Scheduled(ScheduledAction::Failed {
         generation,
+        send_now_id,
         message,
     })
 }

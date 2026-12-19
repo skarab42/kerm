@@ -68,14 +68,19 @@ pub(super) fn cmd_drafts(state: &mut AppState, arg: Option<&str>) -> Vec<Effect>
 }
 
 /// Emits a background refresh of scheduled posts for the active workspace.
-pub(super) fn refresh_scheduled_posts(state: &AppState) -> Vec<Effect> {
-    state.active_server().map_or_else(Vec::new, |server| {
-        vec![Effect::Query(QueryEffect::LoadScheduledPosts {
-            generation: state.workspace_generation,
-            subdomain: server.name.clone(),
-            team_id: server.effective_team_id(),
-        })]
-    })
+pub(super) fn refresh_scheduled_posts(state: &mut AppState) -> Vec<Effect> {
+    let Some(server) = state.active_server() else {
+        return Vec::new();
+    };
+    let subdomain = server.name.clone();
+    let team_id = server.effective_team_id();
+    let request_id = state.drafts_view.next_scheduled_request_id();
+    vec![Effect::Query(QueryEffect::LoadScheduledPosts {
+        generation: state.workspace_generation,
+        request_id,
+        subdomain,
+        team_id,
+    })]
 }
 
 /// Switches between the `Drafts` and `Scheduled` tabs.
@@ -202,17 +207,21 @@ fn jump_to_scheduled_target(state: &mut AppState, entry: &ScheduledPostEntry) ->
     effects
 }
 
-fn send_selected_scheduled_now(state: &AppState) -> Vec<Effect> {
+fn send_selected_scheduled_now(state: &mut AppState) -> Vec<Effect> {
     let (Some(entry), Some(server)) = (
         state.selected_drafts_view_scheduled(),
         state.active_server(),
     ) else {
         return Vec::new();
     };
+    let subdomain = server.name.clone();
+    if !state.drafts_view.in_flight_send_now.insert(entry.id) {
+        return Vec::new();
+    }
     vec![Effect::Post(PostEffect::SendScheduledNow(Box::new(
         SendScheduledNowParams {
             generation: state.workspace_generation,
-            subdomain: server.name.clone(),
+            subdomain,
             scheduled_id: entry.id,
             channel_id: entry.channel_id,
             root_id: entry.root_id,

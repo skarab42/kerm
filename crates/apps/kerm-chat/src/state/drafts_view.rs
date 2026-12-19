@@ -1,11 +1,12 @@
 //! Dedicated Drafts & Scheduled view TUI selection, tab, and scroll state.
 
-use std::cell::Cell;
+use std::{cell::Cell, collections::HashSet};
 
 pub(crate) use kerm_chat_core::{
     domain::DraftsTab,
     scheduled::{ScheduledPostEntry, ScheduledStore},
 };
+use uuid::Uuid;
 
 use super::{AppState, DraftEntry, SidebarRow};
 
@@ -15,6 +16,8 @@ pub(crate) struct DraftsViewState {
     pub(crate) tab: DraftsTab,
     pub(crate) selected_index: usize,
     pub(crate) scroll_offset: Cell<usize>,
+    pub(crate) scheduled_request_id: u64,
+    pub(crate) in_flight_send_now: HashSet<Uuid>,
 }
 
 impl DraftsViewState {
@@ -51,11 +54,19 @@ impl DraftsViewState {
         }
     }
 
+    /// Allocates a new monotonic request ID for scheduled-post list refreshes and mutations.
+    pub(crate) const fn next_scheduled_request_id(&mut self) -> u64 {
+        self.scheduled_request_id = self.scheduled_request_id.wrapping_add(1);
+        self.scheduled_request_id
+    }
+
     /// Resets selection, scroll, and tab (used on workspace switch / logout).
     pub(crate) fn reset(&mut self) {
         self.tab = DraftsTab::Drafts;
         self.selected_index = 0;
         self.scroll_offset.set(0);
+        self.scheduled_request_id = self.scheduled_request_id.wrapping_add(1);
+        self.in_flight_send_now.clear();
     }
 }
 

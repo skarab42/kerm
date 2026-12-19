@@ -50,8 +50,8 @@ pub use self::{
         remove_reaction, send_post,
     },
     scheduled::{
-        ScheduledPostMutation, ScheduledPostOutcome, apply_scheduled_post_mutation,
-        load_scheduled_posts, send_scheduled_post_now,
+        ScheduledPostMutation, ScheduledPostOutcome, SendScheduledNowOutcome,
+        apply_scheduled_post_mutation, load_scheduled_posts, send_scheduled_post_now,
     },
     search::{load_flagged_post_ids, load_flagged_posts, load_search_posts, set_post_flagged},
     status::{clear_my_custom_status, set_my_custom_status},
@@ -179,7 +179,19 @@ async fn load_workspace_extras(
             before_drafts(subdomain, me_id).await;
             load_drafts(api, subdomain, team_id).await
         },
-        load_scheduled_posts(api, subdomain, team_id),
+        async {
+            load_scheduled_posts(api, subdomain, team_id)
+                .await
+                .unwrap_or_else(|err| {
+                    tracing::warn!(
+                        subdomain = %subdomain,
+                        %team_id,
+                        error = %err,
+                        "failed to load scheduled posts during bootstrap"
+                    );
+                    Vec::new()
+                })
+        },
         load_flagged_post_ids(api, subdomain, team_id),
         load_custom_emojis(api, subdomain),
     );

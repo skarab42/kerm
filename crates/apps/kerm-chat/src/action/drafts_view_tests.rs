@@ -115,6 +115,7 @@ fn alt_s_opens_schedule_modal_preserves_composer_on_403_and_clears_on_success()
         &mut state,
         Action::Scheduled(ScheduledAction::Failed {
             generation,
+            send_now_id: None,
             message: "HTTP 403".to_owned(),
         }),
     );
@@ -124,12 +125,11 @@ fn alt_s_opens_schedule_modal_preserves_composer_on_403_and_clears_on_success()
         Some(BannerKind::Error)
     );
 
-    let post = sample_scheduled_api_post(500, me_id, ch_id);
     let fx_ok = reduce(
         &mut state,
         Action::Scheduled(ScheduledAction::Created {
             generation,
-            post: Box::new(post),
+            post: Box::new(sample_scheduled_api_post(500, me_id, ch_id)),
             source: Some(ScheduleSource::ChannelComposer),
         }),
     );
@@ -271,6 +271,7 @@ fn slash_schedule_preserves_attachments_on_403_and_clears_on_created()
         &mut state,
         Action::Scheduled(ScheduledAction::Failed {
             generation,
+            send_now_id: None,
             message: "HTTP 403".to_owned(),
         }),
     );
@@ -486,5 +487,100 @@ fn vim_pending_nav_chord_in_drafts_list_cancels_on_escape_without_leaving()
     let _ = press(&mut state, KeyCode::Char('d'), KeyModifiers::NONE);
     assert_eq!(state.keymap.pending_prefix(), None);
     assert_eq!(state.drafts.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn stale_scheduled_list_loaded_is_ignored_after_mutation() -> Result<(), Box<dyn std::error::Error>>
+{
+    let (mut state, ch_id, me_id) = seeded_state()?;
+    let sched_post = sample_scheduled_api_post(801, me_id, ch_id);
+    let sched_id = sched_post.id;
+    state
+        .scheduled
+        .upsert(ScheduledPostEntry::from_api(sched_post.clone()));
+
+    let fx_open = press(&mut state, KeyCode::Char('d'), KeyModifiers::ALT);
+    let stale_req_id = fx_open
+        .iter()
+        .find_map(|e| match e {
+            Effect::Query(QueryEffect::LoadScheduledPosts { request_id, .. }) => Some(*request_id),
+            _ => None,
+        })
+        .ok_or("expected LoadScheduledPosts effect")?;
+
+    let generation = state.workspace_generation;
+    let _ = reduce(
+        &mut state,
+        Action::Scheduled(ScheduledAction::Deleted {
+            generation,
+            id: sched_id,
+        }),
+    );
+    assert_eq!(state.scheduled.len(), 0);
+
+    let _ = reduce(
+        &mut state,
+        Action::Scheduled(ScheduledAction::ListLoaded {
+            generation,
+            request_id: stale_req_id,
+            posts: vec![sched_post],
+        }),
+    );
+    assert_eq!(state.scheduled.len(), 0);
+    Ok(())
+}
+
+#[test]
+fn send_now_guards_duplicates_and_preserves_entry_when_delete_fails()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ch_id, me_id) = seeded_state()?;
+    let sched_id = Uuid::from_u128(802);
+    state
+        .scheduled
+        .upsert(ScheduledPostEntry::from_api(sample_scheduled_api_post(
+            802, me_id, ch_id,
+        )));
+    let _ = press(&mut state, KeyCode::Char('d'), KeyModifiers::ALT);
+    let _ = press(&mut state, KeyCode::Right, KeyModifiers::NONE);
+
+    let fx1 = press(&mut state, KeyCode::Char('s'), KeyModifiers::NONE);
+    assert_eq!(fx1.len(), 1);
+    let fx2 = press(&mut state, KeyCode::Char('s'), KeyModifiers::NONE);
+    assert_eq!(fx2, Vec::new());
+
+    let sent_post: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(803), "channel_id": ch_id, "user_id": me_id,
+        "message": "Scheduled hello", "create_at": 400
+    }))?;
+    let generation = state.workspace_generation;
+    let _ = reduce(
+        &mut state,
+        Action::Scheduled(ScheduledAction::SentNow {
+            generation,
+            scheduled_id: sched_id,
+            post: Box::new(sent_post),
+            delete_failed: true,
+        }),
+    );
+    assert_eq!(state.scheduled.len(), 1);
+    assert_eq!(
+        state.banner.as_ref().map(|b| b.kind),
+        Some(BannerKind::Error)
+    );
+
+    // Retry is unlocked after completion; a subsequent failed send unlocks retry too.
+    let fx3 = press(&mut state, KeyCode::Char('s'), KeyModifiers::NONE);
+    assert_eq!(fx3.len(), 1);
+    let _ = reduce(
+        &mut state,
+        Action::Scheduled(ScheduledAction::Failed {
+            generation,
+            send_now_id: Some(sched_id),
+            message: "HTTP 500".to_owned(),
+        }),
+    );
+    let fx4 = press(&mut state, KeyCode::Char('s'), KeyModifiers::NONE);
+    assert_eq!(fx4.len(), 1);
     Ok(())
 }

@@ -178,3 +178,24 @@ pub(super) fn spawn_copy_to_clipboard(ctx: &RuntimeContext, text: String) {
         send_action(&tx, action).await;
     });
 }
+
+pub(super) fn dispatch_media_effect(ctx: &RuntimeContext, effect: crate::action::MediaEffect) {
+    match effect {
+        crate::action::MediaEffect::ReadClipboardImage(target) => {
+            spawn_read_clipboard_image(ctx, target);
+        }
+        crate::action::MediaEffect::CopyToClipboard(text) => spawn_copy_to_clipboard(ctx, text),
+        crate::action::MediaEffect::DownloadAttachment(params) => {
+            spawn_download_attachment(ctx, params);
+        }
+        crate::action::MediaEffect::OpenUrl(url) => spawn_open_url(ctx, url),
+        crate::action::MediaEffect::LoadPreview {
+            generation,
+            request_id,
+            subdomain,
+            source,
+        } => super::media_tasks::spawn_load_media_preview(
+            ctx, generation, request_id, subdomain, source,
+        ),
+    }
+}

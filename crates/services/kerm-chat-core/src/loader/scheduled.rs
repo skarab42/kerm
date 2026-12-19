@@ -36,19 +36,28 @@ pub enum ScheduledPostOutcome {
     Deleted(Uuid),
 }
 
-/// Fetches scheduled posts for `team_id` (including direct channels), gracefully falling back to
-/// an empty list on error so workspace bootstrap is never blocked.
+/// Outcome of [`send_scheduled_post_now`].
+#[derive(Debug)]
+pub struct SendScheduledNowOutcome {
+    /// Immediately published post returned by `POST /api/v4/posts`.
+    pub post: Post,
+    /// `true` when the follow-up `DELETE /api/v4/posts/schedule/{id}` failed so the caller can
+    /// warn the user and keep the schedule entry actionable for retry.
+    pub delete_failed: bool,
+}
+
+/// Fetches scheduled posts for `team_id` (including direct channels).
+///
+/// # Errors
+///
+/// Returns [`LoadError`] on transport, HTTP, or decoding failure.
 pub async fn load_scheduled_posts(
     api: &ChatClient,
     subdomain: &Subdomain,
     team_id: Uuid,
-) -> Vec<ScheduledPost> {
-    api.list_scheduled_posts(subdomain, team_id)
-        .await
-        .unwrap_or_else(|err| {
-            tracing::warn!(subdomain = %subdomain, %team_id, error = ?err, "failed to load scheduled posts");
-            Vec::new()
-        })
+) -> Result<Vec<ScheduledPost>, LoadError> {
+    let request = api.list_scheduled_posts(subdomain, team_id);
+    call_api("list_scheduled_posts", request).await
 }
 
 /// Executes a scheduled-post create, update, or delete mutation.
@@ -88,15 +97,16 @@ pub async fn apply_scheduled_post_mutation(
 /// # Errors
 ///
 /// Returns [`LoadError`] if creating the post fails. If deleting the scheduled entry fails after
-/// the post was already published, the warning is logged and the published [`Post`] is returned.
+/// the post was already published, the warning is logged and [`SendScheduledNowOutcome`] is
+/// returned with `delete_failed: true`.
 pub async fn send_scheduled_post_now(
     api: &ChatClient,
     subdomain: &Subdomain,
     scheduled_id: Uuid,
     body: &CreatePostRequest,
-) -> Result<Post, LoadError> {
+) -> Result<SendScheduledNowOutcome, LoadError> {
     let post = call_api("send_scheduled_now", api.create_post(subdomain, body)).await?;
-    if let Err(err) = api.delete_scheduled_post(subdomain, scheduled_id).await {
+    let delete_failed = if let Err(err) = api.delete_scheduled_post(subdomain, scheduled_id).await {
         tracing::warn!(
             subdomain = %subdomain,
             %scheduled_id,
@@ -104,6 +114,12 @@ pub async fn send_scheduled_post_now(
             error = ?err,
             "published scheduled post immediately but failed to remove schedule entry"
         );
-    }
-    Ok(post)
+        true
+    } else {
+        false
+    };
+    Ok(SendScheduledNowOutcome {
+        post,
+        delete_failed,
+    })
 }
