@@ -221,3 +221,83 @@ fn schedule_modal_renders_presets_custom_input_and_validation_error_at_80x24_and
     }
     Ok(())
 }
+
+#[test]
+fn help_modal_includes_drafts_schedule_and_alt_s() -> Result<(), Box<dyn std::error::Error>> {
+    let _guard = TestLocaleGuard::set("en");
+    let (mut state, _) = setup_state()?;
+    state.open_overlay(Overlay::Help);
+    // Scroll down to cover both keybindings and slash commands sections in 80x24.
+    let top = render_to_string(&state, 80, 24)?;
+    state.help_scroll = 20;
+    let bottom = render_to_string(&state, 80, 24)?;
+    let combined = format!("{top}\n{bottom}");
+    assert!(combined.contains("Alt+s"), "missing Alt+s:\n{combined}");
+    assert!(combined.contains("/drafts"), "missing /drafts:\n{combined}");
+    assert!(
+        combined.contains("/schedule"),
+        "missing /schedule:\n{combined}"
+    );
+    Ok(())
+}
+
+#[test]
+fn editing_scheduled_banner_preserves_save_and_cancel_at_80x24_en_and_fr()
+-> Result<(), Box<dyn std::error::Error>> {
+    for locale in ["en", "fr"] {
+        let _guard = TestLocaleGuard::set(locale);
+        let (mut state, ch_id) = setup_state()?;
+        let entry = ScheduledPostEntry::from_api(serde_json::from_value(serde_json::json!({
+            "id": Uuid::from_u128(901), "user_id": Uuid::from_u128(30),
+            "channel_id": ch_id, "message": "Draft", "scheduled_at": 1_797_757_200_000_u64
+        }))?);
+        state.editing_scheduled = Some(entry);
+        let out = render_to_string(&state, 80, 24)?;
+        assert!(out.contains("[↵]"), "missing [↵] in {locale}:\n{out}");
+        assert!(out.contains("[Esc]"), "missing [Esc] in {locale}:\n{out}");
+    }
+    Ok(())
+}
+
+#[test]
+fn empty_scheduled_and_cmd_usage_interpolate_custom_schedule_key()
+-> Result<(), Box<dyn std::error::Error>> {
+    let _guard = TestLocaleGuard::set("en");
+    let (mut state, _) = setup_state()?;
+    let custom = kerm_tui::KeymapFile::parse_toml(
+        r#"[chat.composer]
+schedule_message = ["Ctrl+Alt+s"]
+"#,
+    );
+    state.reload_keymap(&custom);
+    state.main_view = MainView::Drafts;
+    state.drafts_view.tab = DraftsTab::Scheduled;
+    let out = render_to_string(&state, 100, 24)?;
+    assert!(
+        out.contains("Ctrl+Alt+S"),
+        "empty state missed custom key:\n{out}"
+    );
+
+    let _ = crate::action::reduce(
+        &mut state,
+        crate::action::Action::Key(crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Esc,
+            crossterm::event::KeyModifiers::NONE,
+        )),
+    );
+    state.replace_composer_text("/schedule");
+    let _ = crate::action::reduce(
+        &mut state,
+        crate::action::Action::Key(crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Enter,
+            crossterm::event::KeyModifiers::NONE,
+        )),
+    );
+    assert!(
+        state
+            .banner
+            .as_ref()
+            .is_some_and(|b| b.text.contains("Ctrl+Alt+S"))
+    );
+    Ok(())
+}

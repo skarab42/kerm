@@ -117,6 +117,12 @@ pub(super) fn render_editing_scheduled_line(
     theme: &Theme,
 ) {
     let when = crate::format::format_scheduled_timestamp(scheduled_at);
+    let full = t!("scheduled.editing_banner", when = when.as_str()).into_owned();
+    let label = if Line::from(full.as_str()).width() + 4 <= usize::from(area.width) {
+        full
+    } else {
+        t!("scheduled.editing_banner_compact").into_owned()
+    };
     let line = Line::from(vec![
         Span::styled(
             "  ◷ ",
@@ -124,10 +130,7 @@ pub(super) fn render_editing_scheduled_line(
                 .fg(theme.accent)
                 .add_modifier(Modifier::BOLD),
         ),
-        Span::styled(
-            t!("scheduled.editing_banner", when = when.as_str()).into_owned(),
-            Style::default().fg(theme.accent_secondary),
-        ),
+        Span::styled(label, Style::default().fg(theme.accent_secondary)),
     ]);
     frame.render_widget(Paragraph::new(line), area);
 }
