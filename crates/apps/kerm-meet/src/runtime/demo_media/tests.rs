@@ -1,15 +1,16 @@
 use std::{collections::BTreeMap, path::PathBuf, time::Duration};
 
 use kerm_core::KermPaths;
-use kerm_meet_media::{AudioDeviceStatus, VoiceEvent, VoiceState};
+use kerm_meet_media::{AudioDeviceStatus, CameraDeviceStatus, VoiceEvent, VoiceState};
 use kerm_tui::RgbaFrame;
 use tokio::{sync::mpsc, time::timeout};
 
 use super::{
-    DemoMediaHandle, DemoParticipant,
+    DemoMediaHandle, DemoMediaRunner, DemoParticipant,
     audio::{
         SPEAKER_TURN_TICKS, build_audio_levels, select_active_speaker, synthesize_speech_level,
     },
+    motion::{ANIMATED_HEIGHT, ANIMATED_WIDTH, crop_animated_frame},
     png::{MAX_DEMO_PNG_BYTES, decode_png_bytes, load_demo_portraits, lookup_portrait},
 };
 use crate::{
@@ -336,4 +337,149 @@ async fn stop_voice_effect_tears_down_demo_media_task() -> Result<(), Box<dyn st
     })
     .await?;
     Ok(())
+}
+
+fn gradient_frame(width: u32, height: u32, salt: u8) -> RgbaFrame {
+    let mut rgba = Vec::with_capacity((width as usize) * (height as usize) * 4);
+    for y in 0..height {
+        for x in 0..width {
+            let r = u8::try_from(x % 256).unwrap_or(0);
+            let g = u8::try_from(y % 256).unwrap_or(0);
+            let b = r.wrapping_add(g).wrapping_add(salt);
+            rgba.extend_from_slice(&[r, g, b, 255]);
+        }
+    }
+    RgbaFrame {
+        width,
+        height,
+        rgba,
+    }
+}
+
+fn drain_voice_events(rx: &mut mpsc::Receiver<Action>) -> Vec<VoiceEvent> {
+    let mut events = Vec::new();
+    while let Ok(action) = rx.try_recv() {
+        if let Action::Voice { event, .. } = action {
+            events.push(event);
+        }
+    }
+    events
+}
+
+#[test]
+fn crop_animated_frame_produces_exact_160x90_and_animates_across_ticks() {
+    let source = gradient_frame(192, 108, 7);
+    let f0 = crop_animated_frame(&source, 0);
+    let f0_repeat = crop_animated_frame(&source, 0);
+    let f25 = crop_animated_frame(&source, 25);
+    let f50 = crop_animated_frame(&source, 50);
+
+    assert_eq!(f0, f0_repeat);
+    for frame in [&f0, &f25, &f50] {
+        assert_eq!(frame.width, ANIMATED_WIDTH);
+        assert_eq!(frame.height, ANIMATED_HEIGHT);
+        assert_eq!(
+            frame.rgba.len(),
+            (ANIMATED_WIDTH as usize) * (ANIMATED_HEIGHT as usize) * 4
+        );
+        // Top-left pixel (r=x0, g=y0) must lie inside the 32x18 overscan window.
+        assert!(u32::from(frame.rgba[0]) <= 192 - ANIMATED_WIDTH);
+        assert!(u32::from(frame.rgba[1]) <= 108 - ANIMATED_HEIGHT);
+    }
+    assert_ne!(f0.rgba, f25.rgba);
+    assert_ne!(f25.rgba, f50.rgba);
+}
+
+#[test]
+fn crop_animated_frame_passes_smaller_frames_through_unchanged() {
+    let small = gradient_frame(120, 80, 3);
+    assert_eq!(crop_animated_frame(&small, 42), small);
+}
+
+fn test_runner_with_portraits() -> (DemoMediaRunner, mpsc::Receiver<Action>) {
+    let mut portraits = BTreeMap::new();
+    portraits.insert("alex".to_owned(), gradient_frame(192, 108, 1));
+    portraits.insert("alice".to_owned(), gradient_frame(192, 108, 99));
+    let (tx, rx) = mpsc::channel(64);
+    let runner = DemoMediaRunner {
+        voice_generation: 1,
+        portraits,
+        ui_tx: tx,
+        last_dominant: None,
+        local_cam_active: false,
+    };
+    (runner, rx)
+}
+
+#[tokio::test]
+async fn remote_video_skips_local_and_muted_peers_then_animates_on_unmute() {
+    let (mut runner, mut rx) = test_runner_with_portraits();
+
+    // Local Alex unmuted, remote Alice muted -> never emits remote VideoFrame.
+    let muted_remote = vec![
+        participant("ep-alex", "Alex", true, false, false),
+        participant("ep-alice", "Alice", false, false, true),
+    ];
+    assert!(runner.step(&muted_remote, 0).await);
+    let ev1 = drain_voice_events(&mut rx);
+    assert!(!ev1.iter().any(|e| matches!(e, VoiceEvent::VideoFrame(_))));
+
+    // Remote Alice unmutes -> emits animated 160x90 VideoFrames strictly for Alice.
+    let unmuted_remote = vec![
+        participant("ep-alex", "Alex", true, false, true),
+        participant("ep-alice", "Alice", false, false, false),
+    ];
+    assert!(runner.step(&unmuted_remote, 0).await);
+    assert!(runner.step(&unmuted_remote, 25).await);
+    let remotes: Vec<_> = drain_voice_events(&mut rx)
+        .into_iter()
+        .filter_map(|e| match e {
+            VoiceEvent::VideoFrame(f) => Some(f),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(remotes.len(), 2);
+    assert!(remotes.iter().all(|f| f.endpoint_id == "ep-alice"
+        && f.width == ANIMATED_WIDTH
+        && f.height == ANIMATED_HEIGHT));
+    assert_ne!(remotes[0].rgba, remotes[1].rgba);
+}
+
+#[tokio::test]
+async fn local_camera_toggle_animates_preview_and_stops_when_muted() {
+    let (mut runner, mut rx) = test_runner_with_portraits();
+
+    let cam_on = vec![participant("ep-alex", "Alex", true, false, false)];
+    assert!(runner.step(&cam_on, 0).await);
+    assert!(runner.step(&cam_on, 25).await);
+    let ev_on = drain_voice_events(&mut rx);
+    let cam_ready_count = ev_on
+        .iter()
+        .filter(|e| {
+            matches!(
+                e,
+                VoiceEvent::CameraStatusChanged(CameraDeviceStatus::Active { .. })
+            )
+        })
+        .count();
+    let locals: Vec<_> = ev_on
+        .iter()
+        .filter_map(|e| match e {
+            VoiceEvent::LocalVideoFrame(f) => Some(f),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(cam_ready_count, 1);
+    assert_eq!(locals.len(), 2);
+    assert!(locals.iter().all(|f| f.endpoint_id == "ep-alex"
+        && f.width == ANIMATED_WIDTH
+        && f.height == ANIMATED_HEIGHT));
+    assert_ne!(locals[0].rgba, locals[1].rgba);
+
+    let cam_off = vec![participant("ep-alex", "Alex", true, false, true)];
+    assert!(runner.step(&cam_off, 30).await);
+    assert!(!drain_voice_events(&mut rx).iter().any(|e| matches!(
+        e,
+        VoiceEvent::VideoFrame(_) | VoiceEvent::LocalVideoFrame(_)
+    )));
 }

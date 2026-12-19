@@ -3,15 +3,12 @@
 //! Strictly gated behind `--ws-url` loopback mode so production calls never touch this module.
 
 mod audio;
+mod motion;
 mod png;
 #[cfg(test)]
 mod tests;
 
-use std::{
-    collections::{BTreeMap, HashSet},
-    path::PathBuf,
-    time::Duration,
-};
+use std::{collections::BTreeMap, path::PathBuf, time::Duration};
 
 use kerm_meet_media::{
     AudioDeviceStatus, CameraDeviceStatus, DecodedVideoFrame, VoiceEvent, VoiceState,
@@ -26,6 +23,7 @@ use tracing::warn;
 
 use self::{
     audio::{build_audio_levels, select_active_speaker},
+    motion::crop_animated_frame,
     png::{load_portraits_async, lookup_portrait},
 };
 use crate::{action::Action, state::AppState};
@@ -128,7 +126,6 @@ struct DemoMediaRunner {
     portraits: BTreeMap<String, RgbaFrame>,
     ui_tx: mpsc::Sender<Action>,
     last_dominant: Option<String>,
-    sent_remotes: HashSet<String>,
     local_cam_active: bool,
 }
 
@@ -160,14 +157,13 @@ impl DemoMediaRunner {
 
     async fn step(&mut self, participants: &[DemoParticipant], tick_idx: u64) -> bool {
         if participants.is_empty() {
-            self.sent_remotes.clear();
             self.last_dominant = None;
+            self.local_cam_active = false;
             return true;
         }
         let active_id =
             select_active_speaker(participants, tick_idx).map(|p| p.endpoint_id.as_str());
-        let speaker_changed = active_id != self.last_dominant.as_deref();
-        if speaker_changed {
+        if active_id != self.last_dominant.as_deref() {
             self.last_dominant = active_id.map(str::to_owned);
             if let Some(id) = active_id
                 && !self
@@ -181,34 +177,18 @@ impl DemoMediaRunner {
         if !self.send_voice(VoiceEvent::LevelsUpdated(levels)).await {
             return false;
         }
-        self.emit_remote_video(participants, speaker_changed).await
-            && self.emit_local_camera(participants).await
+        self.emit_remote_video(participants, tick_idx).await
+            && self.emit_local_camera(participants, tick_idx).await
     }
 
-    async fn emit_remote_video(
-        &mut self,
-        participants: &[DemoParticipant],
-        speaker_changed: bool,
-    ) -> bool {
-        let active_remote_ids: HashSet<&str> = participants
-            .iter()
-            .filter(|p| !p.is_self && !p.video_muted)
-            .map(|p| p.endpoint_id.as_str())
-            .collect();
-        self.sent_remotes
-            .retain(|id| active_remote_ids.contains(id.as_str()));
+    async fn emit_remote_video(&self, participants: &[DemoParticipant], tick_idx: u64) -> bool {
         if self.portraits.is_empty() {
             return true;
         }
         for p in participants.iter().filter(|p| !p.is_self && !p.video_muted) {
-            let needs_initial = !self.sent_remotes.contains(&p.endpoint_id);
-            let is_new_dominant =
-                speaker_changed && self.last_dominant.as_deref() == Some(p.endpoint_id.as_str());
-            if (needs_initial || is_new_dominant)
-                && let Some(frame) = lookup_portrait(&self.portraits, &p.nick)
-            {
-                self.sent_remotes.insert(p.endpoint_id.clone());
-                let video = to_decoded_frame(&p.endpoint_id, frame);
+            if let Some(portrait) = lookup_portrait(&self.portraits, &p.nick) {
+                let cropped = crop_animated_frame(portrait, tick_idx);
+                let video = to_decoded_frame(&p.endpoint_id, cropped);
                 if !self.send_voice(VoiceEvent::VideoFrame(video)).await {
                     return false;
                 }
@@ -217,27 +197,27 @@ impl DemoMediaRunner {
         true
     }
 
-    async fn emit_local_camera(&mut self, participants: &[DemoParticipant]) -> bool {
+    async fn emit_local_camera(&mut self, participants: &[DemoParticipant], tick_idx: u64) -> bool {
         let Some(me) = participants.iter().find(|p| p.is_self && !p.video_muted) else {
             self.local_cam_active = false;
             return true;
         };
-        if self.local_cam_active {
-            return true;
+        if !self.local_cam_active {
+            self.local_cam_active = true;
+            let ready = self
+                .send_voice(VoiceEvent::CameraStatusChanged(
+                    CameraDeviceStatus::Active {
+                        name: "Demo Cam".to_owned(),
+                    },
+                ))
+                .await;
+            if !ready {
+                return false;
+            }
         }
-        self.local_cam_active = true;
-        let ready = self
-            .send_voice(VoiceEvent::CameraStatusChanged(
-                CameraDeviceStatus::Active {
-                    name: "Demo Cam".to_owned(),
-                },
-            ))
-            .await;
-        if !ready {
-            return false;
-        }
-        if let Some(frame) = lookup_portrait(&self.portraits, &me.nick) {
-            let local = to_decoded_frame(&me.endpoint_id, frame);
+        if let Some(portrait) = lookup_portrait(&self.portraits, &me.nick) {
+            let cropped = crop_animated_frame(portrait, tick_idx);
+            let local = to_decoded_frame(&me.endpoint_id, cropped);
             return self.send_voice(VoiceEvent::LocalVideoFrame(local)).await;
         }
         true
@@ -276,12 +256,12 @@ impl DemoMediaRunner {
     }
 }
 
-fn to_decoded_frame(endpoint_id: &str, frame: &RgbaFrame) -> DecodedVideoFrame {
+fn to_decoded_frame(endpoint_id: &str, frame: RgbaFrame) -> DecodedVideoFrame {
     DecodedVideoFrame {
         endpoint_id: endpoint_id.to_owned(),
         width: frame.width,
         height: frame.height,
-        rgba: frame.rgba.clone(),
+        rgba: frame.rgba,
     }
 }
 
@@ -297,7 +277,6 @@ async fn run_demo_media(
         portraits,
         ui_tx,
         last_dominant: None,
-        sent_remotes: HashSet::new(),
         local_cam_active: false,
     };
     if runner.emit_initial_ready().await {
