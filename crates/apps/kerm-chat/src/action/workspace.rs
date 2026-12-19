@@ -10,12 +10,14 @@ use kerm_chat_api::{
     PostPageCursor, Subdomain,
     models::{
         channel::{Channel, ChannelCategory, ChannelMember},
-        user::{CustomStatus, PresenceState, UserStatus},
+        user::{CustomStatus, PresenceState},
     },
 };
-use kerm_chat_core::loader::{ChannelsRefreshSnapshot, UnreadThreadsTotals};
+use kerm_chat_core::{
+    command::collides_with_local,
+    loader::{ChannelsRefreshSnapshot, UnreadThreadsTotals},
+};
 use kerm_chat_rt::{ConnectionState, WorkspaceSubscription};
-use rust_i18n::t;
 pub(super) use switching::{handle_workspace_switch, switch_to_workspace};
 use uuid::Uuid;
 
@@ -23,10 +25,7 @@ use super::{
     Effect, PostEffect, QueryEffect, SessionEffect, WorkspaceSnapshot, drafts::flush_active_drafts,
     params::PostLoadParams,
 };
-use crate::{
-    format::presence_label,
-    state::{AppState, FocusPane, LoadStatus, MainView, Overlay, RealtimeSyncState, Screen},
-};
+use crate::state::{AppState, FocusPane, LoadStatus, MainView, Overlay, RealtimeSyncState, Screen};
 
 struct ChannelCatalog {
     channels: Vec<Channel>,
@@ -87,9 +86,27 @@ pub(super) fn apply_channels_refresh(
     state.insert_users(snapshot.users);
     state.statuses.extend(snapshot.statuses);
     state.rebuild_sidebar();
-    super::notify::sync_window_title(state)
-        .into_iter()
-        .collect()
+    let mut effects = fallback_if_active_channel_removed(state);
+    if let Some(title) = super::notify::sync_window_title(state) {
+        effects.push(title);
+    }
+    effects
+}
+
+fn fallback_if_active_channel_removed(state: &mut AppState) -> Vec<Effect> {
+    let Some(active_id) = state.active_channel_id else {
+        return Vec::new();
+    };
+    if state.has_channel_entry(active_id) {
+        return Vec::new();
+    }
+    state.active_channel_id = None;
+    state.reset_active_channel_state();
+    state.sync_composer_placeholder();
+    state
+        .selected_channel_id()
+        .or_else(|| state.channel_entries.first().map(|e| e.channel.id))
+        .map_or_else(Vec::new, |next_id| open_channel_by_id(state, next_id))
 }
 
 pub(super) fn apply_statuses_refresh(
@@ -105,39 +122,6 @@ pub(super) fn apply_statuses_refresh(
     super::notify::sync_window_title(state)
         .into_iter()
         .collect()
-}
-
-pub(super) fn apply_status_updated(
-    state: &mut AppState,
-    generation: u64,
-    updated: UserStatus,
-) -> Vec<Effect> {
-    if generation != state.workspace_generation {
-        return Vec::new();
-    }
-    let label = presence_label(&updated.status);
-    state.statuses.insert(updated.user_id, updated.status);
-    state.rebuild_sidebar();
-    state.set_info(t!("cmd.status_updated", status = label.as_str()).into_owned());
-    Vec::new()
-}
-
-pub(super) fn apply_custom_status_updated(
-    state: &mut AppState,
-    generation: u64,
-    status: Option<CustomStatus>,
-) -> Vec<Effect> {
-    if generation != state.workspace_generation {
-        return Vec::new();
-    }
-    let msg = if status.is_some() {
-        t!("cmd.custom_status_updated").into_owned()
-    } else {
-        t!("cmd.custom_status_cleared").into_owned()
-    };
-    state.my_custom_status = status;
-    state.set_info(msg);
-    Vec::new()
 }
 
 pub(super) fn handle_api_error(
@@ -223,6 +207,11 @@ fn populate_workspace_snapshot(state: &mut AppState, snapshot: WorkspaceSnapshot
     state.scheduled.set_from_api(snapshot.scheduled_posts);
     state.flagged_post_ids = snapshot.flagged_post_ids;
     state.custom_emojis = snapshot.custom_emojis;
+    state.server_commands = snapshot
+        .server_commands
+        .into_iter()
+        .filter(|cmd| !collides_with_local(&cmd.name, crate::command::command_specs()))
+        .collect();
     state.users = snapshot.users.into_iter().map(|u| (u.id, u)).collect();
     state.statuses = snapshot.statuses;
     state.load_status = LoadStatus::Ready;
@@ -258,6 +247,7 @@ fn reset_workspace_channel_state(state: &mut AppState) {
     state.flagged_post_ids.clear();
     state.bookmark_request_ids.clear();
     state.custom_emojis.clear();
+    state.server_commands.clear();
     state.sidebar_rows.clear();
     state.selected_row = 0;
     state.reset_active_channel_state();

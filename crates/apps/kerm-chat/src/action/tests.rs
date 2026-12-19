@@ -407,10 +407,9 @@ fn slash_commands_join_msg_me_theme_ws_clear_help_quit_and_escape()
     );
 
     let effects = type_and_enter(&mut state, "/unknowncmd");
-    assert_eq!(effects, []);
     assert!(matches!(
-        state.banner.as_ref().map(|b| b.kind),
-        Some(BannerKind::Error)
+        effects.as_slice(),
+        [Effect::Post(PostEffect::ExecuteCommand(p))] if p.command == "/unknowncmd"
     ));
 
     let effects = type_and_enter(&mut state, "/theme tokyo");
@@ -817,6 +816,7 @@ fn beta_workspace_snapshot(
         scheduled_posts: Vec::new(),
         flagged_post_ids: std::collections::HashSet::new(),
         custom_emojis: Vec::new(),
+        server_commands: Vec::new(),
         users: Vec::new(),
         statuses: std::collections::HashMap::new(),
     })
@@ -1409,6 +1409,7 @@ fn empty_workspace_snapshot(
         scheduled_posts: Vec::new(),
         flagged_post_ids: std::collections::HashSet::new(),
         custom_emojis: Vec::new(),
+        server_commands: Vec::new(),
     })
 }
 
@@ -4663,6 +4664,7 @@ fn mouse_command_toggles_sets_autocompletes_and_rejects_invalid_args()
         workspaces: &[],
         themes: &[],
         keymaps: &[],
+        server_commands: &[],
     };
     let completions = crate::command::complete_slash("/mouse ", &ctx);
     let labels: Vec<&str> = completions.iter().map(|c| c.label.as_str()).collect();
@@ -6867,6 +6869,7 @@ fn clone_workspace_snapshot(state: &AppState) -> Result<super::WorkspaceSnapshot
         scheduled_posts: Vec::new(),
         flagged_post_ids: std::collections::HashSet::new(),
         custom_emojis: Vec::new(),
+        server_commands: Vec::new(),
     })
 }
 

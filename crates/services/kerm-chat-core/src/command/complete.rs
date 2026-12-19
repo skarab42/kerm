@@ -1,10 +1,18 @@
 //! Domain chat slash-command argument completion built on `kerm-app`'s fuzzy engine.
 
+use std::cmp::Reverse;
+
 pub use kerm_app::SlashCompletion;
-use kerm_app::{complete_from_list, complete_update_arg, dispatch_slash_completion};
+use kerm_app::{
+    CommandDef, complete_from_list, complete_update_arg,
+    fuzzy::{FuzzyMatcher, FuzzyQuery},
+};
 use kerm_chat_api::models::user::PresenceState;
 
-use super::COMMAND_SPECS;
+use super::{
+    COMMAND_SPECS, ServerCommand,
+    server::{collides_with_local, is_web_only_server_command},
+};
 
 /// Dynamic workspace candidates supplied by a chat frontend for domain argument completion.
 #[derive(Debug)]
@@ -17,14 +25,72 @@ pub struct CompletionContext<'a> {
     pub categories: &'a [String],
     /// Accessible workspace subdomains.
     pub workspaces: &'a [String],
+    /// Normalized server-advertised slash commands for the active workspace.
+    pub server_commands: &'a [ServerCommand],
+}
+
+/// Returns fuzzy-matched slash-command name suggestions across `local_defs` and `server_commands`.
+///
+/// Matches `prefix` (with optional leading `'/'`, lowercased) against both lists, excluding any
+/// server command that is web-only or collides with a local command name or alias. Results are
+/// ranked by fuzzy score descending, breaking ties with local commands first (preserving
+/// `local_defs` order, then `server_commands` order).
+#[must_use]
+pub fn complete_command_names_with_server(
+    prefix: &str,
+    local_defs: &[CommandDef],
+    server_commands: &[ServerCommand],
+) -> Vec<SlashCompletion> {
+    let needle = prefix.trim_start_matches('/').to_ascii_lowercase();
+    let query = FuzzyQuery::new(&needle);
+    let mut matcher = FuzzyMatcher::new();
+    let mut scored: Vec<(u32, bool, &str, bool)> =
+        Vec::with_capacity(local_defs.len() + server_commands.len());
+
+    for spec in local_defs {
+        if let Some(score) = matcher.score(spec.name, &query) {
+            scored.push((score, false, spec.name, spec.takes_arg));
+        }
+    }
+    for cmd in server_commands {
+        if cmd.name.is_empty()
+            || is_web_only_server_command(&cmd.name)
+            || collides_with_local(&cmd.name, local_defs)
+        {
+            continue;
+        }
+        if let Some(score) = matcher.score(&cmd.name, &query) {
+            scored.push((score, true, cmd.name.as_str(), cmd.takes_arg()));
+        }
+    }
+    scored.sort_by_key(|(score, is_server, _, _)| (Reverse(*score), *is_server));
+
+    scored
+        .into_iter()
+        .map(|(_, _, name, takes_arg)| SlashCompletion {
+            label: format!("/{name}"),
+            insert: if takes_arg {
+                format!("/{name} ")
+            } else {
+                format!("/{name}")
+            },
+        })
+        .collect()
 }
 
 /// Computes inline fuzzy autocomplete candidates for a single-line `/...` domain command buffer.
 #[must_use]
 pub fn complete_slash(input: &str, ctx: &CompletionContext<'_>) -> Vec<SlashCompletion> {
-    dispatch_slash_completion(input, COMMAND_SPECS, |cmd, arg| {
-        complete_domain_arg(cmd, arg, ctx)
-    })
+    let Some(after_slash) = input.strip_prefix('/') else {
+        return Vec::new();
+    };
+    if after_slash.starts_with('/') || after_slash.contains('\n') {
+        return Vec::new();
+    }
+    match input.split_once(char::is_whitespace) {
+        None => complete_command_names_with_server(input, COMMAND_SPECS, ctx.server_commands),
+        Some((cmd, arg)) => complete_domain_arg(&cmd.to_ascii_lowercase(), arg.trim_start(), ctx),
+    }
 }
 
 /// Computes argument autocomplete candidates for a recognized domain slash command.
@@ -143,7 +209,10 @@ fn complete_meet_arg(arg: &str, dm_users: &[String]) -> Vec<SlashCompletion> {
 
 #[cfg(test)]
 mod tests {
-    use super::{CompletionContext, SlashCompletion, complete_slash};
+    use super::{
+        COMMAND_SPECS, CompletionContext, ServerCommand, SlashCompletion,
+        complete_command_names_with_server, complete_slash,
+    };
 
     #[test]
     fn fuzzy_autocomplete_ghost_text_and_reverse_cycle_work() {
@@ -152,6 +221,7 @@ mod tests {
             dm_users: &[],
             categories: &[],
             workspaces: &[],
+            server_commands: &[],
         };
         let fuzzy = complete_slash("/nt", &ctx);
         assert_eq!(fuzzy.first().map(|c| c.label.as_str()), Some("/notify"));
@@ -185,6 +255,7 @@ mod tests {
             dm_users: &["alice".to_owned()],
             categories: &["Projects".to_owned()],
             workspaces: &[],
+            server_commands: &[],
         };
         let sub = complete_slash("/notify ch", &ctx);
         assert_eq!(
@@ -206,5 +277,92 @@ mod tests {
         );
 
         assert_eq!(complete_slash("/notify off extra", &ctx), Vec::new());
+    }
+
+    fn sample_server_commands() -> Vec<ServerCommand> {
+        vec![
+            ServerCommand {
+                name: "header".to_owned(),
+                hint: "[text]".to_owned(),
+                description: "Edit channel header".to_owned(),
+            },
+            ServerCommand {
+                name: "leave".to_owned(),
+                hint: String::new(),
+                description: "Leave channel".to_owned(),
+            },
+            // Unfiltered collision & web-only safety-net entries:
+            ServerCommand {
+                name: "mute".to_owned(),
+                hint: String::new(),
+                description: "Server mute".to_owned(),
+            },
+            ServerCommand {
+                name: "search".to_owned(),
+                hint: "[terms]".to_owned(),
+                description: "Server search".to_owned(),
+            },
+            ServerCommand {
+                name: "poll".to_owned(),
+                hint: "[question]".to_owned(),
+                description: "Web-only poll".to_owned(),
+            },
+        ]
+    }
+
+    #[test]
+    fn merged_command_completion_ranks_local_first_on_slash() {
+        let server_commands = sample_server_commands();
+        let all = complete_command_names_with_server("/", COMMAND_SPECS, &server_commands);
+        let expected_local: Vec<String> = COMMAND_SPECS
+            .iter()
+            .map(|spec| format!("/{}", spec.name))
+            .collect();
+        let actual_labels: Vec<&str> = all.iter().map(|c| c.label.as_str()).collect();
+        let expected_refs: Vec<&str> = expected_local.iter().map(String::as_str).collect();
+        assert_eq!(&actual_labels[..expected_refs.len()], &expected_refs[..]);
+        assert_eq!(
+            &actual_labels[expected_refs.len()..],
+            &["/header", "/leave"]
+        );
+    }
+
+    #[test]
+    fn complete_slash_fuzzy_matches_server_commands_with_local_precedence() {
+        let server_commands = sample_server_commands();
+        let ctx = CompletionContext {
+            channels: &[],
+            dm_users: &[],
+            categories: &[],
+            workspaces: &[],
+            server_commands: &server_commands,
+        };
+
+        assert_eq!(
+            complete_slash("/hdr", &ctx).first(),
+            Some(&SlashCompletion {
+                label: "/header".to_owned(),
+                insert: "/header ".to_owned(),
+            })
+        );
+        assert_eq!(
+            complete_slash("/lv", &ctx).first(),
+            Some(&SlashCompletion {
+                label: "/leave".to_owned(),
+                insert: "/leave".to_owned(),
+            })
+        );
+
+        for cmd in ["/mute", "/search"] {
+            let matches = complete_slash(cmd, &ctx);
+            assert_eq!(matches.iter().filter(|c| c.label == cmd).count(), 1);
+            assert_eq!(
+                matches.first(),
+                Some(&SlashCompletion {
+                    label: cmd.to_owned(),
+                    insert: format!("{cmd} "),
+                })
+            );
+        }
     }
 }

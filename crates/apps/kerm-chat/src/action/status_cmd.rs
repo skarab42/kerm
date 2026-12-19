@@ -1,6 +1,6 @@
 //! `/status` slash command execution and presence / custom-status effect builders.
 
-use kerm_chat_api::models::user::{CustomStatus, PresenceState};
+use kerm_chat_api::models::user::{CustomStatus, PresenceState, UserStatus};
 use kerm_chat_core::lookup::parse_custom_status_arg;
 use kerm_tui::{
     BannerKind, ThemeCommandArg, ThemeEditTargetError, ThemeFileOutcome,
@@ -9,7 +9,10 @@ use kerm_tui::{
 use rust_i18n::t;
 
 use super::{Effect, SessionEffect, StatusEffect, WorkspaceAction, keymap_cmd};
-use crate::state::{AppState, MouseCapture, Overlay, StatusPickerState, ThemePickerState};
+use crate::{
+    format::presence_label,
+    state::{AppState, MouseCapture, Overlay, StatusPickerState, ThemePickerState},
+};
 
 pub(super) fn cmd_status(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {
     let Some(raw) = arg else {
@@ -221,4 +224,37 @@ pub(super) fn cmd_mouse(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> 
     };
     state.set_info(notice.into_owned());
     vec![Effect::Session(SessionEffect::SetMouseCapture(enabled))]
+}
+
+pub(super) fn apply_status_updated(
+    state: &mut AppState,
+    generation: u64,
+    updated: UserStatus,
+) -> Vec<Effect> {
+    if generation != state.workspace_generation {
+        return Vec::new();
+    }
+    let label = presence_label(&updated.status);
+    state.statuses.insert(updated.user_id, updated.status);
+    state.rebuild_sidebar();
+    state.set_info(t!("cmd.status_updated", status = label.as_str()).into_owned());
+    Vec::new()
+}
+
+pub(super) fn apply_custom_status_updated(
+    state: &mut AppState,
+    generation: u64,
+    status: Option<CustomStatus>,
+) -> Vec<Effect> {
+    if generation != state.workspace_generation {
+        return Vec::new();
+    }
+    let msg = if status.is_some() {
+        t!("cmd.custom_status_updated").into_owned()
+    } else {
+        t!("cmd.custom_status_cleared").into_owned()
+    };
+    state.my_custom_status = status;
+    state.set_info(msg);
+    Vec::new()
 }

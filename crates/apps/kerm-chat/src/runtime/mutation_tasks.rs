@@ -1,19 +1,24 @@
 //! Asynchronous status, post edit/delete, and reaction mutation task spawners.
 
 use kerm_chat_api::{
-    Subdomain,
-    models::user::{CustomStatus, PresenceState},
+    ApiError, ChatClient, Subdomain,
+    models::{
+        command::ExecuteCommandRequest,
+        user::{CustomStatus, PresenceState},
+    },
 };
 use kerm_chat_core::loader::{
-    add_reaction, clear_my_custom_status, delete_post, edit_post, remove_reaction,
-    set_my_custom_status, update_category_mute, update_channel_notify_props, update_my_status,
+    LoadError, add_reaction, classify_api_error, clear_my_custom_status, delete_post, edit_post,
+    remove_reaction, set_my_custom_status, update_category_mute, update_channel_notify_props,
+    update_my_status,
 };
+use kerm_tui::sanitize_terminal_text;
 use uuid::Uuid;
 
-use super::{RuntimeContext, unauthorized_action};
+use super::{RuntimeContext, load_error_to_action_with, unauthorized_action};
 use crate::action::{
     Action, PostAction, WorkspaceAction,
-    params::{CategoryMuteParams, ChannelNotifyPropsParams, ReactionParams},
+    params::{CategoryMuteParams, ChannelNotifyPropsParams, ExecuteCommandParams, ReactionParams},
 };
 
 pub(super) fn spawn_update_status(
@@ -170,7 +175,7 @@ pub(super) fn spawn_update_channel_notify_props(
 }
 
 fn channel_notify_props_failed_action(
-    err: &kerm_chat_core::loader::LoadError,
+    err: &LoadError,
     env: &str,
     generation: u64,
     channel_id: Uuid,
@@ -221,4 +226,72 @@ pub(super) fn spawn_update_category_mute(ctx: &RuntimeContext, params: CategoryM
         },
         Action::Workspace,
     );
+}
+
+pub(super) fn spawn_execute_command(ctx: &RuntimeContext, params: ExecuteCommandParams) {
+    ctx.spawn_api_action(move |api, env| async move {
+        Some(execute_command_action(&api, &env, params).await)
+    });
+}
+
+async fn execute_command_action(
+    api: &ChatClient,
+    env_display: &str,
+    params: ExecuteCommandParams,
+) -> Action {
+    let req = ExecuteCommandRequest {
+        channel_id: params.channel_id,
+        team_id: params.team_id,
+        command: params.command,
+        root_id: None,
+    };
+    match api.execute_command(&params.subdomain, &req).await {
+        Ok(response) => Action::Workspace(WorkspaceAction::CommandExecuted {
+            generation: params.generation,
+            channel_id: params.channel_id,
+            command_name: params.command_name,
+            response,
+        }),
+        Err(ApiError::HttpStatus { status: 404, .. }) => {
+            Action::Workspace(WorkspaceAction::CommandFailed {
+                generation: params.generation,
+                command_name: params.command_name,
+                not_found: true,
+                message: String::new(),
+            })
+        }
+        Err(err) => {
+            command_error_to_action(&err, env_display, params.generation, params.command_name)
+        }
+    }
+}
+
+fn command_error_to_action(
+    err: &ApiError,
+    env_display: &str,
+    generation: u64,
+    command_name: String,
+) -> Action {
+    tracing::warn!(command = %command_name, error = ?err, "server slash command failed");
+    let load_err = LoadError::from_api_error(err, classify_api_error(err));
+    load_error_to_action_with(&load_err, env_display, generation, |fallback| {
+        let message = match err {
+            ApiError::HttpStatus { message, .. } => {
+                let clean = sanitize_terminal_text(message);
+                let trimmed = clean.trim();
+                if trimmed.is_empty() {
+                    fallback
+                } else {
+                    trimmed.to_owned()
+                }
+            }
+            _ => fallback,
+        };
+        Action::Workspace(WorkspaceAction::CommandFailed {
+            generation,
+            command_name,
+            not_found: false,
+            message,
+        })
+    })
 }

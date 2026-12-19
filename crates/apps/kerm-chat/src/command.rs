@@ -10,7 +10,8 @@ use std::{
 use kerm_chat_api::models::{emoji::CustomEmoji, user::User};
 use kerm_chat_core::command::{
     COMMAND_SPECS as DOMAIN_COMMAND_SPECS, CompletionContext as DomainCompletionContext,
-    ParsedInput as DomainParsedInput, complete_domain_arg, parse_input as parse_domain_input,
+    ParsedInput as DomainParsedInput, ServerCommand, complete_command_names_with_server,
+    complete_domain_arg, parse_input as parse_domain_input,
 };
 pub(crate) use kerm_chat_core::command::{SlashCommand as DomainSlashCommand, SlashCompletion};
 use kerm_tui::{
@@ -125,7 +126,8 @@ pub(crate) enum ParsedInput {
     Message(String),
     /// Recognized domain or TUI slash command.
     Command(SlashCommand),
-    /// Unrecognized `/...` command (must not be sent to kChat).
+    /// Unrecognized local `/...` command (not matching local specs; may be dispatched to
+    /// server slash-command execution or rejected locally).
     UnknownCommand(String),
 }
 
@@ -200,16 +202,33 @@ pub(crate) struct CompletionContext<'a> {
     pub(crate) workspaces: &'a [String],
     pub(crate) themes: &'a [&'a str],
     pub(crate) keymaps: &'a [&'a str],
+    pub(crate) server_commands: &'a [ServerCommand],
 }
 
 /// Computes inline fuzzy autocomplete candidates for a single-line `/...` composer buffer.
 #[must_use]
 pub(crate) fn complete_slash(input: &str, ctx: &CompletionContext<'_>) -> Vec<SlashCompletion> {
+    let Some(after_slash) = input.strip_prefix('/') else {
+        return Vec::new();
+    };
+    if after_slash.starts_with('/') || after_slash.contains('\n') {
+        return Vec::new();
+    }
+    if !input.contains(char::is_whitespace) {
+        return complete_command_names_with_server(input, command_specs(), ctx.server_commands)
+            .into_iter()
+            .map(|item| SlashCompletion {
+                label: sanitize_terminal_text(&item.label),
+                insert: sanitize_terminal_text(&item.insert),
+            })
+            .collect();
+    }
     let domain_ctx = DomainCompletionContext {
         channels: ctx.channels,
         dm_users: ctx.dm_users,
         categories: ctx.categories,
         workspaces: ctx.workspaces,
+        server_commands: ctx.server_commands,
     };
     dispatch_slash_completion(input, command_specs(), |cmd, arg| match cmd {
         "/theme" | "/keymap" | "/mouse" if arg.contains(char::is_whitespace) => Vec::new(),
@@ -282,11 +301,71 @@ mod tests {
             workspaces: &[],
             themes: &theme_names,
             keymaps: &keymap_names,
+            server_commands: &[],
         };
         let fuzzy = complete_slash("/tm", &ctx);
         assert_eq!(fuzzy.first().map(|c| c.label.as_str()), Some("/theme"));
 
         let themes = complete_slash("/theme ", &ctx);
         assert_eq!(themes.len(), kerm_tui::ThemePreset::ALL.len() + 3);
+    }
+
+    fn sample_server_commands() -> Vec<kerm_chat_core::command::ServerCommand> {
+        let mk = |name: &str, hint: &str| kerm_chat_core::command::ServerCommand {
+            name: name.to_owned(),
+            hint: hint.to_owned(),
+            description: String::new(),
+        };
+        vec![
+            mk("header", "[text]"),
+            mk("leave", ""),
+            mk("mute", ""),
+            mk("search", "[terms]"),
+            mk("theme", ""),
+            mk("shrug\x1b[31m", "[msg]"),
+        ]
+    }
+
+    #[test]
+    fn merged_slash_completion_prioritizes_local_and_includes_sanitized_server_commands() {
+        let server_commands = sample_server_commands();
+        let ctx = CompletionContext {
+            channels: &[],
+            dm_users: &[],
+            categories: &[],
+            workspaces: &[],
+            themes: &["charm"],
+            keymaps: &["default"],
+            server_commands: &server_commands,
+        };
+
+        assert_eq!(
+            complete_slash("/hea", &ctx).first(),
+            Some(&super::SlashCompletion {
+                label: "/header".to_owned(),
+                insert: "/header ".to_owned(),
+            })
+        );
+        assert_eq!(
+            complete_slash("/leav", &ctx).first(),
+            Some(&super::SlashCompletion {
+                label: "/leave".to_owned(),
+                insert: "/leave".to_owned(),
+            })
+        );
+        for cmd in ["/mute", "/search", "/theme"] {
+            let matches = complete_slash(cmd, &ctx);
+            assert_eq!(matches.iter().filter(|c| c.label == cmd).count(), 1);
+            assert_eq!(
+                matches.first().map(|c| c.insert.as_str()),
+                Some(format!("{cmd} ").as_str())
+            );
+        }
+        assert_eq!(
+            complete_slash("/shr", &ctx)
+                .first()
+                .map(|c| c.label.as_str()),
+            Some("/shrug")
+        );
     }
 }

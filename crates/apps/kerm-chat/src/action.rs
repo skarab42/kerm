@@ -42,6 +42,9 @@ mod scheduled;
 mod search;
 #[cfg(test)]
 mod search_tests;
+mod server_cmd;
+#[cfg(test)]
+mod server_cmd_tests;
 mod status_cmd;
 mod switcher;
 #[cfg(test)]
@@ -152,10 +155,10 @@ fn reduce_workspace(state: &mut AppState, action: WorkspaceAction) -> Vec<Effect
             statuses,
         } => workspace::apply_statuses_refresh(state, generation, statuses),
         WorkspaceAction::StatusUpdated { generation, status } => {
-            workspace::apply_status_updated(state, generation, status)
+            status_cmd::apply_status_updated(state, generation, status)
         }
         WorkspaceAction::CustomStatusUpdated { generation, status } => {
-            workspace::apply_custom_status_updated(state, generation, status)
+            status_cmd::apply_custom_status_updated(state, generation, status)
         }
         other => reduce_workspace_updates(state, other),
     }
@@ -203,7 +206,7 @@ fn reduce_workspace_updates(state: &mut AppState, action: WorkspaceAction) -> Ve
             request_id,
             message,
         } => workspace::handle_api_error(state, generation, channel_id, request_id, message),
-        other => status_cmd::apply_config_workspace_action(state, other),
+        other => server_cmd::reduce_server_cmd_or_config(state, other),
     }
 }
 

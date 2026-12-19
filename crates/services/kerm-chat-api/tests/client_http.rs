@@ -1672,3 +1672,188 @@ async fn update_and_delete_scheduled_posts_handle_200_and_204()
         .await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn list_command_suggestions_sends_dual_team_id_and_decodes_pascal_case()
+-> Result<(), Box<dyn std::error::Error>> {
+    let sub = Subdomain::parse("acme")?;
+    let (team_id, ch_id) = (Uuid::from_u128(1201), Uuid::from_u128(1202));
+    let body = serde_json::json!([
+        {
+            "Complete": "online",
+            "Suggestion": "/online",
+            "Hint": null,
+            "Description": "Set status online",
+            "IconData": "https://example.invalid/icon.png"
+        },
+        {
+            "Complete": "poll",
+            "Suggestion": "/poll"
+        }
+    ])
+    .to_string();
+
+    let (url, rx) = spawn_single_response_server(json_ok_response(&body))?;
+    let suggestions = make_client(url)?
+        .list_command_suggestions(&sub, team_id, ch_id, "/on")
+        .await?;
+    assert_eq!(suggestions.len(), 2);
+    assert_eq!(suggestions[0].complete, "online");
+    assert_eq!(suggestions[0].suggestion, "/online");
+    assert_eq!(suggestions[0].hint, "");
+    assert_eq!(suggestions[0].description, "Set status online");
+    assert_eq!(suggestions[0].icon_data, "https://example.invalid/icon.png");
+    assert_eq!(suggestions[1].complete, "poll");
+    assert_eq!(suggestions[1].description, "");
+    assert_eq!(
+        rx.recv()?.request_line,
+        format!(
+            "GET /api/v4/teams/{team_id}/commands/autocomplete_suggestions?team_id={team_id}&channel_id={ch_id}&user_input=%2Fon HTTP/1.1"
+        )
+    );
+
+    let dummy = Url::parse("http://127.0.0.1:9")?;
+    let err = make_client(dummy)?
+        .list_command_suggestions(&sub, team_id, ch_id, "   ")
+        .await;
+    assert!(matches!(
+        err,
+        Err(ApiError::InvalidInput {
+            field: "user_input",
+            ..
+        })
+    ));
+    Ok(())
+}
+
+#[tokio::test]
+async fn execute_command_encodes_root_id_and_handles_empty_array_and_ephemeral()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kerm_chat_api::{CommandResponse, CommandResponseType, ExecuteCommandRequest};
+
+    let sub = Subdomain::parse("acme")?;
+    let (team_id, ch_id, root_id) = (
+        Uuid::from_u128(1211),
+        Uuid::from_u128(1212),
+        Uuid::from_u128(1213),
+    );
+    let base_req = ExecuteCommandRequest {
+        channel_id: ch_id,
+        team_id,
+        command: "  /online  ".to_owned(),
+        root_id: None,
+    };
+
+    let (empty_url, empty_rx) = spawn_single_response_server(json_ok_response("[]"))?;
+    let silent = make_client(empty_url)?
+        .execute_command(&sub, &base_req)
+        .await?;
+    assert_eq!(silent, CommandResponse::default());
+    let captured = empty_rx.recv()?;
+    assert_eq!(
+        captured.request_line,
+        "POST /api/v4/commands/execute HTTP/1.1"
+    );
+    assert!(captured.body.contains("\"command\":\"/online\""));
+    assert!(!captured.body.contains("root_id"));
+
+    let thread_req = ExecuteCommandRequest {
+        root_id: Some(root_id),
+        ..base_req
+    };
+    let eph_body = r#"{"response_type":"ephemeral","text":"Status updated","goto_location":"","trigger_id":""}"#;
+    let (eph_url, eph_rx) = spawn_single_response_server(json_ok_response(eph_body))?;
+    let eph = make_client(eph_url)?
+        .execute_command(&sub, &thread_req)
+        .await?;
+    assert_eq!(eph.response_type, Some(CommandResponseType::Ephemeral));
+    assert_eq!(eph.text, "Status updated");
+    assert!(
+        eph_rx
+            .recv()?
+            .body
+            .contains(&format!("\"root_id\":\"{root_id}\""))
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn execute_command_decodes_in_channel_trigger_id_and_goto_location()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kerm_chat_api::{CommandResponseType, ExecuteCommandRequest};
+
+    let sub = Subdomain::parse("acme")?;
+    let req = ExecuteCommandRequest {
+        channel_id: Uuid::from_u128(1214),
+        team_id: Uuid::from_u128(1215),
+        command: "/poll".to_owned(),
+        root_id: None,
+    };
+
+    let chan_body = r#"{"response_type":"in_channel","text":"Hello channel"}"#;
+    let (chan_url, _) = spawn_single_response_server(json_ok_response(chan_body))?;
+    let in_chan = make_client(chan_url)?.execute_command(&sub, &req).await?;
+    assert_eq!(in_chan.response_type, Some(CommandResponseType::InChannel));
+    assert_eq!(in_chan.text, "Hello channel");
+
+    let poll_body = r#"{"response_type":"","text":"","goto_location":"","trigger_id":"trig_123"}"#;
+    let (poll_url, _) = spawn_single_response_server(json_ok_response(poll_body))?;
+    let poll = make_client(poll_url)?.execute_command(&sub, &req).await?;
+    assert_eq!(poll.response_type, None);
+    assert_eq!(poll.trigger_id, "trig_123");
+
+    let goto_body = r#"{"goto_location":"https://example.invalid/redirect"}"#;
+    let (goto_url, _) = spawn_single_response_server(json_ok_response(goto_body))?;
+    let goto = make_client(goto_url)?.execute_command(&sub, &req).await?;
+    assert_eq!(goto.goto_location, "https://example.invalid/redirect");
+    Ok(())
+}
+
+#[tokio::test]
+async fn execute_command_handles_errors_and_rejects_invalid_inputs()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kerm_chat_api::ExecuteCommandRequest;
+
+    let sub = Subdomain::parse("acme")?;
+    let (team_id, ch_id) = (Uuid::from_u128(1221), Uuid::from_u128(1222));
+    let req = ExecuteCommandRequest {
+        channel_id: ch_id,
+        team_id,
+        command: "/unknown".to_owned(),
+        root_id: None,
+    };
+
+    let (arr_url, _) = spawn_single_response_server(json_ok_response("[1]"))?;
+    let decode_err = make_client(arr_url)?.execute_command(&sub, &req).await;
+    assert!(matches!(decode_err, Err(ApiError::Decode(_))));
+
+    let not_found_body =
+        r#"{"id":"api.command.execute_command.not_found","message":"Command not found"}"#;
+    let not_found_resp = format!(
+        "HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{not_found_body}",
+        not_found_body.len()
+    );
+    let (nf_url, _) = spawn_single_response_server(not_found_resp)?;
+    let nf_err = make_client(nf_url)?.execute_command(&sub, &req).await;
+    assert!(matches!(
+        nf_err,
+        Err(ApiError::HttpStatus { status: 404, .. })
+    ));
+
+    let dummy = Url::parse("http://127.0.0.1:9")?;
+    let client = make_client(dummy)?;
+    for bad_cmd in ["", "   ", "online", "  shrug"] {
+        let bad_req = ExecuteCommandRequest {
+            command: bad_cmd.to_owned(),
+            ..req.clone()
+        };
+        assert!(matches!(
+            client.execute_command(&sub, &bad_req).await,
+            Err(ApiError::InvalidInput {
+                field: "command",
+                ..
+            })
+        ));
+    }
+    Ok(())
+}

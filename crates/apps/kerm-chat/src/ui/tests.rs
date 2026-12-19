@@ -3055,3 +3055,44 @@ fn osc8_banner_toast_prunes_occluded_hyperlinks_without_affecting_thread_pane()
     assert!(has_hyperlink_url(&state, "https://visible.example/"));
     Ok(())
 }
+
+#[test]
+fn server_slash_commands_completion_and_ephemeral_toast_render_on_80x24()
+-> Result<(), Box<dyn std::error::Error>> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let mut state = AppState::new(ThemePreset::Charm);
+    let ch: Channel = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"General","name":"general"}"#,
+    )?;
+    let ch_id = ch.id;
+    state.channels = vec![ch];
+    state.active_channel_id = Some(ch_id);
+    state.load_status = LoadStatus::Ready;
+    state.server_commands = vec![
+        kerm_chat_core::command::ServerCommand {
+            name: "header".to_owned(),
+            hint: "[text]".to_owned(),
+            description: "Edit channel header".to_owned(),
+        },
+        kerm_chat_core::command::ServerCommand {
+            name: "leave".to_owned(),
+            hint: String::new(),
+            description: "Leave channel".to_owned(),
+        },
+    ];
+    state.rebuild_sidebar();
+
+    // 1. Server slash command in completion strip
+    state.composer.insert_str("/hea");
+    let completion_out = render_to_string(&state, 80, 24)?;
+    assert!(completion_out.contains("/header"));
+    assert!(!completion_out.contains('\x1b'));
+
+    // 2. Ephemeral command info toast banner
+    state.clear_composer();
+    state.set_info("Channel header updated.".to_owned());
+    let toast_out = render_to_string(&state, 80, 24)?;
+    assert!(toast_out.contains("Channel header updated."));
+    assert!(toast_out.contains("[Esc]"));
+    Ok(())
+}

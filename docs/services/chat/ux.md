@@ -90,18 +90,24 @@ Typed directly in the bottom composer:
 | `/schedule [when] [message]` | Schedule a message in the active channel (e.g. `/schedule +30m Hello`, `/schedule tomorrow 09:00 Update`, `/schedule 2026-12-20 09:00 Launch`; or type a message and press `Alt+s` to open the time picker). |
 | `/attach <path\|clipboard>` | Alias `/upload`. Queue a local file or OS clipboard PNG image on the composer (drag & drop onto the terminal also attaches automatically). |
 | `/ws [name]` | Open the workspace picker or switch directly to workspace `<name>`. The current workspace stays active while the target loads or refuses access. If the target fails to load, its name appears in the banner. Only a successful switch saves the new workspace to `config.toml`. |
-| `/status [online\|away\|dnd\|offline\|:emoji: text\|custom text\|clear]` | Open the interactive status picker (with `[x]` to clear custom status), set presence, or set/clear a custom emoji + text status. |
+| `/status [online\|away\|dnd\|offline\|:emoji: text\|custom text\|clear]` | Open the interactive status picker (with `[x]` to clear custom status), set presence, or set/clear a custom emoji + text status. Quick presence aliases `/online`, `/away`, `/dnd`, and `/offline` are also handled locally. |
 | `/theme [name\|new <name>\|edit [name]\|reload]` | Open the live-preview scrollable theme picker (built-in + custom themes, revert on `Esc`), switch directly to `<name>` (persisted to `config.toml`), create & activate a self-contained custom `.toml` cloned from the active theme in your OS editor (`new <name>`), reopen an existing custom theme (`edit [name]`), or reload custom themes live (`reload`). |
 | `/keymap [name\|new\|edit\|reload\|update]` | Open the scrollable keymap picker (`Enter` applies & saves to `config.toml`, `Esc` cancels), switch built-in/custom keymaps, scaffold a new custom keymap (`new <name>`), open a custom keymap in your OS editor (`edit [name]`), non-destructively add new actions/sections (`update [name]`), or reload `keymaps/*.toml` live (`reload`). |
 | `/mouse [on\|off]` | Toggle or set terminal mouse capture (persisted as `[tui] mouse` in `config.toml`) to allow free native terminal text selection. |
 | `/notify [off\|mentions\|all\|test\|channel [target]]` | Open the global notification settings modal (radio mode + checkboxes + backend diagnostics + `t` to test), set trigger mode directly, send a test notification, or open the per-channel notification preferences modal (`channel [target]`, also `n` on a sidebar channel). |
 | `/update [daily\|weekly\|startup\|off]` | Check for updates and open the interactive update modal (scrollable release notes + SHA-256 verified self-update or package-manager upgrade hint), or set the passive background check cadence (persisted as `[ui] update_check`). After a self-update, a "What's New" modal is shown once on next launch. |
 | `/clear` | Clear local scrollback view (does not delete server messages). |
-| `/help` / `/?` | Show keybindings and available commands in a centered modal overlay. |
+| `/help` / `/?` / `/shortcuts` | Show keybindings and available commands in a centered modal overlay. |
 | `/logout` | Disconnect real-time session, remove stored API tokens (OS keyring and `<config_dir>/kerm/.env`), and return to the onboarding screen. |
 | `/quit` / `/q` | Cleanly disconnect Pusher, restore terminal, and exit. |
 
-Prefixing with `//` escapes slash-command parsing and sends a literal leading `/` message. Unknown `/command` inputs are blocked locally with an error notice.
+Prefixing with `//` escapes slash-command parsing and sends a literal leading `/` message.
+
+**Native & custom kChat server slash commands:**
+- On workspace load, `kerm-chat` fetches workspace slash-command suggestions (`GET /api/v4/teams/{team_id}/commands/autocomplete_suggestions`) and merges them into `/` autocomplete below local commands. Local `kerm-chat` commands (including `/mute`, `/search`, `/theme`, `/keymap`, `/mouse`) always take precedence on name/alias collisions.
+- Any non-local `/command` (such as `/header`, `/purpose`, `/rename`, `/leave`, `/shrug`, or workspace custom commands) is executed against kChat via `POST /api/v4/commands/execute`, followed by an immediate channel refresh (automatically falling back to another channel after `/leave`).
+- Ephemeral responses (`response_type == "ephemeral"` or omitted) appear as sanitized info toasts; redirect (`goto_location`) and interactive-dialog (`trigger_id`, e.g. `/poll`) responses display informational notices without auto-opening URLs.
+- Web-only UI commands (`/settings`, `/collapse`, `/expand`) are rejected locally with a notice; a bare `/` or a server HTTP `404` surfaces the standard unknown-command error.
 
 ---
 

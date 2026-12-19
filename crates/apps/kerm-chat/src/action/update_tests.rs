@@ -250,6 +250,7 @@ fn minimal_workspace_snapshot() -> Result<WorkspaceSnapshot, serde_json::Error> 
         scheduled_posts: Vec::new(),
         flagged_post_ids: HashSet::new(),
         custom_emojis: Vec::new(),
+        server_commands: Vec::new(),
     })
 }
 

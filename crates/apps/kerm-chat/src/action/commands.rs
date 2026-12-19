@@ -55,8 +55,7 @@ pub(super) fn submit_composer_message(state: &mut AppState) -> Vec<Effect> {
         ParsedInput::Message(message) => send_chat_message(state, message, true),
         ParsedInput::Command(cmd) => execute_slash_command(state, cmd),
         ParsedInput::UnknownCommand(cmd) => {
-            state.set_error(t!("cmd.unknown", cmd = cmd.as_str()).into_owned());
-            Vec::new()
+            super::server_cmd::handle_unknown_command(state, trimmed, cmd)
         }
     };
     if save_command {

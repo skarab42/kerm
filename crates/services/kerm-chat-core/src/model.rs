@@ -12,7 +12,7 @@ use kerm_chat_api::models::{
 };
 use uuid::Uuid;
 
-use crate::loader::UnreadThreadsTotals;
+use crate::{command::ServerCommand, loader::UnreadThreadsTotals};
 
 /// Maximum number of root posts kept in memory for the active channel buffer.
 pub const MAX_CHANNEL_POSTS_BUFFER: usize = 500;
@@ -51,6 +51,8 @@ pub struct WorkspaceSnapshot {
     pub flagged_post_ids: HashSet<Uuid>,
     /// Custom workspace emojis.
     pub custom_emojis: Vec<CustomEmoji>,
+    /// Normalized server-advertised slash commands for the active workspace.
+    pub server_commands: Vec<ServerCommand>,
 }
 
 /// Extracts the other user's UUID from a kChat DM channel slug (`<uuid_a>__<uuid_b>`).

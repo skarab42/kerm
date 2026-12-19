@@ -16,11 +16,11 @@ use super::{
     params::{
         CategoryMuteParams, ChannelNotifyPropsParams, CreateDirectChannelParams,
         CreateScheduledPostParams, DeleteDraftParams, DeleteScheduledPostParams,
-        DownloadAttachmentParams, FlaggedPostsParams, MarkThreadReadParams, MarkThreadUnreadParams,
-        NewerPostsParams, OlderPostsParams, PostLoadParams, ReactionParams, SearchPostsParams,
-        SearchUsersParams, SendScheduledNowParams, SetPostFlaggedParams, SetThreadFollowingParams,
-        ThreadLoadParams, ThreadReplyParams, ThreadsListLoadParams, UpdateScheduledPostParams,
-        UpsertDraftParams,
+        DownloadAttachmentParams, ExecuteCommandParams, FlaggedPostsParams, MarkThreadReadParams,
+        MarkThreadUnreadParams, NewerPostsParams, OlderPostsParams, PostLoadParams, ReactionParams,
+        SearchPostsParams, SearchUsersParams, SendScheduledNowParams, SetPostFlaggedParams,
+        SetThreadFollowingParams, ThreadLoadParams, ThreadReplyParams, ThreadsListLoadParams,
+        UpdateScheduledPostParams, UpsertDraftParams,
     },
     types::ClipboardTarget,
 };
@@ -217,6 +217,7 @@ pub(crate) enum PostEffect {
     DeleteScheduledPost(DeleteScheduledPostParams),
     SendScheduledNow(Box<SendScheduledNowParams>),
     SetPostFlagged(SetPostFlaggedParams),
+    ExecuteCommand(ExecuteCommandParams),
 }
 
 /// User presence and custom status mutation effects.
