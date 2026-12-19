@@ -31,7 +31,7 @@ Modes:
 
 ## Pass 1 — Domain investigation (Candidates)
 
-For a standalone audit, the coordinator inventories the scope and dispatches domain specialists (focused: applicable domains + Clean Code; broad: group related domains into 3–4 cohesive specialist passes or 1 per active domain).
+For a standalone audit, the coordinator inventories the scope and dispatches **one dedicated specialist per active domain** (never group multiple domains into a single specialist: focused dispatches 1 specialist per applicable domain plus 1 for Clean Code; broad dispatches 1 specialist for each of the 8 domains).
 
 Specialists investigate source and tests directly and report **candidate findings** to the coordinator (read-only during Pass 1). Each candidate must include:
 1. **Concrete mechanism & reachable trigger** in `kerm`'s actual runtime and supported callers.
