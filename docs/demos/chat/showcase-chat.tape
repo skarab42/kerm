@@ -1,4 +1,4 @@
-# Showcase capture: 60fps frameless `kerm-chat` walkthrough (~15.4s) for Remotion `ChatScene`.
+# Showcase capture: 1480x760 `kerm-chat` walkthrough (~15s) for Remotion `ChatScene`.
 # Beats: #general -> Ctrl+K #dev -> Ctrl+T thread + live Pusher reply -> /theme live preview -> exit.
 
 Source docs/demos/chat/_remotion.tape
@@ -48,7 +48,7 @@ Sleep 800ms
 Up
 Sleep 600ms
 Enter
-Sleep 850ms
+Sleep 1.5s
 
 # 5. Clean exit
 Ctrl+C

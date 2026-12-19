@@ -15,7 +15,7 @@
 .PARAMETER Target
     Preset tape group to record when `-Tape` is omitted:
     - `docs` (default): `[0-9]*.tape` visual documentation demos.
-    - `video`: `showcase-*.tape` 60fps frameless Remotion captures.
+    - `video`: `showcase-*.tape` 1480x760 Remotion captures.
     - `all`: both `docs` and `video` tapes.
 
 .PARAMETER Tape

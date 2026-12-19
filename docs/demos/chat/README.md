@@ -43,7 +43,7 @@ From the repository root:
 # Build `kerm-chat` + `kerm-chat-demo` and record all `[0-9]*.tape` docs demos (default: -Target docs)
 pwsh -NoProfile -File docs/demos/chat/record.ps1
 
-# Record 60fps frameless Remotion showcase captures (`showcase-*.tape` -> `video/public/captures/`)
+# Record 1480x760 H.264 MP4 Remotion showcase captures (`showcase-*.tape` -> `video/public/captures/`)
 pwsh -NoProfile -File docs/demos/chat/record.ps1 -Target video
 
 # Record both docs demos and Remotion showcase captures
@@ -57,7 +57,7 @@ pwsh -NoProfile -File docs/demos/chat/record.ps1 -Tape showcase-chat -SkipBuild
 pwsh -NoProfile -File docs/demos/chat/record.ps1 -Tape 01-navigation -SkipBuild -KeepConfig
 ```
 
-For each tape, `record.ps1` spawns a fresh `kerm-chat-demo` instance on ephemeral loopback ports, creates an isolated `KERM_CHAT_CONFIG_DIR`, runs `vhs`, and tears down both the server and temp config directory in a `finally` block. Docs outputs are written to `docs/demos/chat/out/`, and Remotion 60fps showcase captures (`showcase-chat.tape`, sourcing `_remotion.tape`) are written to the gitignored `video/public/captures/` directory.
+For each tape, `record.ps1` spawns a fresh `kerm-chat-demo` instance on ephemeral loopback ports, creates an isolated `KERM_CHAT_CONFIG_DIR`, runs `vhs`, and tears down both the server and temp config directory in a `finally` block. Docs outputs are written to `docs/demos/chat/out/`, and Remotion showcase captures (`showcase-chat.tape`, sourcing `_remotion.tape` for `1480×760` H.264 MP4 with `WindowBar Colorful`, played smoothly inside Remotion's 1080p60 composition) are written to the gitignored `video/public/captures/` directory.
 
 ---
 
