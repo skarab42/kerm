@@ -551,3 +551,33 @@ fn injected_env_and_local_dotenv_take_precedence_and_report_process_env() -> Res
 
     Ok(())
 }
+
+#[test]
+fn strip_credential_env_vars_removes_known_and_matches_dynamic_service_vars() {
+    use std::{ffi::OsStr, process::Command};
+
+    let mut cmd = Command::new("echo");
+    super::strip_credential_env_vars(&mut cmd);
+    let envs: Vec<(&OsStr, Option<&OsStr>)> = cmd.get_envs().collect();
+    for key in super::CREDENTIAL_ENV_VARS {
+        assert!(
+            envs.iter()
+                .any(|(k, v)| *k == OsStr::new(key) && v.is_none()),
+            "expected {key} to be explicitly removed"
+        );
+    }
+
+    assert!(super::is_dynamic_service_token_var(OsStr::new(
+        "KERM_DRIVE_API_TOKEN"
+    )));
+    assert!(super::is_dynamic_service_token_var(OsStr::new(
+        "KERM_MAIL_API_TOKEN"
+    )));
+    assert!(!super::is_dynamic_service_token_var(OsStr::new(
+        "KERM__API_TOKEN"
+    )));
+    assert!(!super::is_dynamic_service_token_var(OsStr::new(
+        "KERM_CONFIG_DIR"
+    )));
+    assert!(!super::is_dynamic_service_token_var(OsStr::new("PATH")));
+}

@@ -101,10 +101,12 @@ pub fn new_composer_textarea(style: ComposerStyle<'_>) -> TextArea<'static> {
     textarea
 }
 
-/// Replaces `textarea` with a freshly styled [`TextArea`] containing `text`.
+/// Replaces `textarea` with a freshly styled [`TextArea`] containing sanitized `text`.
 ///
-/// When `cursor_at_start` is `true`, places the cursor at the end of the first row (used when
-/// stepping backward into multi-line history entries so consecutive `Up` presses keep navigating).
+/// Strips ANSI/OSC escape sequences and C0/C1 control characters while preserving newlines and
+/// legitimate Unicode. When `cursor_at_start` is `true`, places the cursor at the end of the first
+/// row (used when stepping backward into multi-line history entries so consecutive `Up` presses
+/// keep navigating).
 pub fn replace_composer_text(
     textarea: &mut TextArea<'static>,
     style: ComposerStyle<'_>,
@@ -112,7 +114,7 @@ pub fn replace_composer_text(
     cursor_at_start: bool,
 ) {
     let mut fresh = new_composer_textarea(style);
-    fresh.insert_str(text);
+    apply_composer_paste(&mut fresh, text);
     if cursor_at_start {
         fresh.move_cursor(CursorMove::Top);
         fresh.move_cursor(CursorMove::End);

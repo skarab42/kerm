@@ -36,47 +36,51 @@ pub fn open_target_in_os(target: &str) -> io::Result<()> {
 }
 
 #[cfg(target_os = "windows")]
-fn spawn_os_open(target: &str) -> io::Result<()> {
+fn build_os_open_command(target: &str) -> Command {
     use std::os::windows::process::CommandExt;
 
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-    Command::new("powershell.exe")
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            "Start-Process -FilePath $env:KERM_OPEN_TARGET",
-        ])
-        .env("KERM_OPEN_TARGET", target)
-        .creation_flags(CREATE_NO_WINDOW)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map(|_| ())
+    let mut cmd = Command::new("powershell.exe");
+    cmd.args([
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "Start-Process -FilePath $env:KERM_OPEN_TARGET",
+    ])
+    .env("KERM_OPEN_TARGET", target)
+    .creation_flags(CREATE_NO_WINDOW)
+    .stdin(Stdio::null())
+    .stdout(Stdio::null())
+    .stderr(Stdio::null());
+    kerm_core::strip_credential_env_vars(&mut cmd);
+    cmd
 }
 
 #[cfg(not(target_os = "windows"))]
-fn spawn_os_open(target: &str) -> io::Result<()> {
+fn build_os_open_command(target: &str) -> Command {
     #[cfg(target_os = "macos")]
     let program = "open";
     #[cfg(not(target_os = "macos"))]
     let program = "xdg-open";
-    Command::new(program)
-        .arg(target)
+    let mut cmd = Command::new(program);
+    cmd.arg(target)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map(|_| ())
+        .stderr(Stdio::null());
+    kerm_core::strip_credential_env_vars(&mut cmd);
+    cmd
+}
+
+fn spawn_os_open(target: &str) -> io::Result<()> {
+    build_os_open_command(target).spawn().map(|_| ())
 }
 
 #[cfg(test)]
 mod tests {
-    use std::{io, path::Path};
+    use std::{ffi::OsStr, io, path::Path};
 
-    use super::{open_file_in_os, open_target_in_os};
+    use super::{build_os_open_command, open_file_in_os, open_target_in_os};
 
     #[test]
     fn open_target_in_os_rejects_empty_whitespace_and_control_chars() {
@@ -105,6 +109,19 @@ mod tests {
             assert_eq!(
                 err.err().map(|e| e.kind()),
                 Some(io::ErrorKind::InvalidInput)
+            );
+        }
+    }
+
+    #[test]
+    fn os_open_command_strips_kerm_credential_env_vars() {
+        let cmd = build_os_open_command("https://example.com");
+        let envs: Vec<(&OsStr, Option<&OsStr>)> = cmd.get_envs().collect();
+        for key in kerm_core::CREDENTIAL_ENV_VARS {
+            assert!(
+                envs.iter()
+                    .any(|(k, v)| *k == OsStr::new(key) && v.is_none()),
+                "expected credential env var {key} to be explicitly removed"
             );
         }
     }

@@ -5,11 +5,15 @@ use std::{
 
 use super::{
     InstallOrigin, PendingChangelog, ReleaseInfo, ReleasePayload, UpdateCheckResult, UpdateError,
-    UpdateState, archive::sha256_hex, detect_install_origin_with, expected_asset_name,
-    extract_binary_from_tar_xz, extract_binary_from_zip, load_update_state,
-    origin::crates2_contains_package, parse_latest_release_json, parse_sha256_sum,
-    save_update_state, trim_cargo_dist_release_notes, validate_download_url,
-    verify_and_extract_binary, verify_sha256, workflow::install_payload_and_stage,
+    UpdateState,
+    archive::sha256_hex,
+    detect_install_origin_with,
+    download::{collect_response_bytes, download_url_bytes_with, next_redirect_url},
+    expected_asset_name, extract_binary_from_tar_xz, extract_binary_from_zip, load_update_state,
+    origin::crates2_contains_package,
+    parse_latest_release_json, parse_sha256_sum, save_update_state, trim_cargo_dist_release_notes,
+    validate_download_url, verify_and_extract_binary, verify_sha256,
+    workflow::install_payload_and_stage,
 };
 use crate::UpdateCheckFrequency;
 
@@ -557,5 +561,237 @@ fn trims_cargo_dist_installer_boilerplate_and_preserves_plain_release_notes()
         trim_cargo_dist_release_notes(boilerplate_only),
         "# kerm-chat 0.1.5\n\n## Download kerm-chat 0.1.5"
     );
+    Ok(())
+}
+
+#[test]
+fn next_redirect_url_resolves_relative_and_absolute_locations() -> Result<(), UpdateError> {
+    use reqwest::header::{HeaderMap, HeaderValue, LOCATION};
+
+    let base = "https://github.com/skarab42/kerm/releases/latest";
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        LOCATION,
+        HeaderValue::from_static("/skarab42/kerm/releases/download/v0.2.0/kerm.zip"),
+    );
+    assert_eq!(
+        next_redirect_url(base, &headers)?,
+        "https://github.com/skarab42/kerm/releases/download/v0.2.0/kerm.zip"
+    );
+
+    headers.insert(
+        LOCATION,
+        HeaderValue::from_static("https://objects.githubusercontent.com/asset.zip"),
+    );
+    assert_eq!(
+        next_redirect_url(base, &headers)?,
+        "https://objects.githubusercontent.com/asset.zip"
+    );
+    Ok(())
+}
+
+#[test]
+fn next_redirect_url_rejects_missing_or_malformed_inputs() {
+    use reqwest::header::{HeaderMap, HeaderValue, LOCATION};
+
+    let base = "https://github.com/skarab42/kerm/releases/latest";
+    assert!(matches!(
+        next_redirect_url(base, &HeaderMap::new()),
+        Err(UpdateError::InvalidUrl {
+            reason: "redirect missing valid Location header",
+            ..
+        })
+    ));
+
+    if let Ok(bad_val) = HeaderValue::from_bytes(b"\xff") {
+        let mut bad_headers = HeaderMap::new();
+        bad_headers.insert(LOCATION, bad_val);
+        assert!(matches!(
+            next_redirect_url(base, &bad_headers),
+            Err(UpdateError::InvalidUrl {
+                reason: "redirect missing valid Location header",
+                ..
+            })
+        ));
+    }
+
+    let mut headers = HeaderMap::new();
+    headers.insert(LOCATION, HeaderValue::from_static("/ok"));
+    assert!(matches!(
+        next_redirect_url("not-a-valid-base", &headers),
+        Err(UpdateError::InvalidUrl {
+            reason: "malformed base URL",
+            ..
+        })
+    ));
+
+    headers.insert(LOCATION, HeaderValue::from_static("http://[::1"));
+    assert!(matches!(
+        next_redirect_url(base, &headers),
+        Err(UpdateError::InvalidUrl {
+            reason: "malformed redirect Location URL",
+            ..
+        })
+    ));
+}
+
+async fn spawn_loopback_http_server(
+    handler: fn(&str) -> Vec<u8>,
+) -> std::io::Result<(u16, tokio::task::JoinHandle<()>)> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let port = listener.local_addr()?.port();
+    let handle = tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let mut buf = [0u8; 2048];
+            let Ok(n) = stream.read(&mut buf).await else {
+                continue;
+            };
+            let req = String::from_utf8_lossy(&buf[..n]);
+            let path = req
+                .lines()
+                .next()
+                .and_then(|line| line.split_whitespace().nth(1))
+                .unwrap_or("/");
+            let resp = handler(path);
+            if stream.write_all(&resp).await.is_ok() {
+                drop(stream.shutdown().await);
+            }
+        }
+    });
+    Ok((port, handle))
+}
+
+fn redirect_test_handler(path: &str) -> Vec<u8> {
+    match path {
+        "/ok-redirect" => {
+            b"HTTP/1.1 302 Found\r\nLocation: /final\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                .to_vec()
+        }
+        "/final" => {
+            b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello".to_vec()
+        }
+        "/evil-redirect" => {
+            b"HTTP/1.1 302 Found\r\nLocation: https://evil.example.com/payload.zip\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                .to_vec()
+        }
+        "/not-found" => {
+            b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec()
+        }
+        p if p.starts_with("/loop-") => {
+            let next: usize = p
+                .strip_prefix("/loop-")
+                .and_then(|s| s.parse().ok())
+                .map_or(1, |n: usize| n.saturating_add(1));
+            format!(
+                "HTTP/1.1 302 Found\r\nLocation: /loop-{next}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            )
+            .into_bytes()
+        }
+        _ => b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            .to_vec(),
+    }
+}
+
+#[tokio::test]
+async fn download_url_bytes_enforces_redirect_allowlist_limit_and_http_status()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (port, server) = spawn_loopback_http_server(redirect_test_handler).await?;
+    let prefix = format!("http://127.0.0.1:{port}/");
+    let validate = |url: &str| {
+        if url.starts_with(&prefix) {
+            Ok(())
+        } else {
+            validate_download_url(url)
+        }
+    };
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()?;
+    let fetch = |path: &str| {
+        let url = format!("{prefix}{path}");
+        let client = &client;
+        async move { download_url_bytes_with(client, &url, "kerm-test/0.1", 64, validate).await }
+    };
+
+    assert_eq!(fetch("ok-redirect").await?, b"hello");
+    assert!(matches!(
+        fetch("evil-redirect").await,
+        Err(UpdateError::InvalidUrl { .. })
+    ));
+    assert!(matches!(
+        fetch("loop-0").await,
+        Err(UpdateError::InvalidUrl {
+            reason: "too many redirects",
+            ..
+        })
+    ));
+    assert!(matches!(
+        fetch("not-found").await,
+        Err(UpdateError::HttpStatus { status: 404, .. })
+    ));
+
+    server.abort();
+    Ok(())
+}
+
+fn bounded_body_test_handler(path: &str) -> Vec<u8> {
+    match path {
+        "/oversized-len" => {
+            let mut resp =
+                b"HTTP/1.1 200 OK\r\nContent-Length: 32\r\nConnection: close\r\n\r\n".to_vec();
+            resp.extend_from_slice(&[b'x'; 32]);
+            resp
+        }
+        "/oversized-chunked" => concat!(
+            "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n",
+            "a\r\n0123456789\r\n",
+            "a\r\nabcdefghij\r\n",
+            "0\r\n\r\n"
+        )
+        .as_bytes()
+        .to_vec(),
+        "/exact-chunked" => concat!(
+            "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n",
+            "8\r\n01234567\r\n",
+            "8\r\n89abcdef\r\n",
+            "0\r\n\r\n"
+        )
+        .as_bytes()
+        .to_vec(),
+        _ => b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec(),
+    }
+}
+
+#[tokio::test]
+async fn collect_response_bytes_rejects_oversized_content_length_and_chunked_bodies()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (port, server) = spawn_loopback_http_server(bounded_body_test_handler).await?;
+    let base = format!("http://127.0.0.1:{port}");
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()?;
+
+    let mut resp_len = client.get(format!("{base}/oversized-len")).send().await?;
+    assert!(matches!(
+        collect_response_bytes(&mut resp_len, 16).await,
+        Err(UpdateError::ArchiveTooLarge { max_bytes: 16 })
+    ));
+
+    let mut resp_chunked = client
+        .get(format!("{base}/oversized-chunked"))
+        .send()
+        .await?;
+    assert!(matches!(
+        collect_response_bytes(&mut resp_chunked, 16).await,
+        Err(UpdateError::ArchiveTooLarge { max_bytes: 16 })
+    ));
+
+    let mut resp_exact = client.get(format!("{base}/exact-chunked")).send().await?;
+    let exact = collect_response_bytes(&mut resp_exact, 16).await?;
+    assert_eq!(exact, b"0123456789abcdef");
+
+    server.abort();
     Ok(())
 }
