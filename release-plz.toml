@@ -27,14 +27,24 @@ changelog_include = [
   "kerm-chat-api",
   "kerm-chat-core",
   "kerm-chat-rt",
+  "kerm-chat-demo",
   "kerm-meet-rt",
   "kerm-meet-media",
   "kerm-meet",
+  "kerm-meet-demo",
 ]
 version_group = "kerm"
 
 [[package]]
 name = "kerm-meet"
+version_group = "kerm"
+
+[[package]]
+name = "kerm-chat-demo"
+version_group = "kerm"
+
+[[package]]
+name = "kerm-meet-demo"
 version_group = "kerm"
 
 [[package]]
