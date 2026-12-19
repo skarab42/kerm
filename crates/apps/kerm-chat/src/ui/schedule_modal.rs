@@ -212,10 +212,9 @@ fn render_custom_input(
             Style::default().fg(theme.text_muted),
         ));
     } else {
-        spans.push(Span::styled(
-            sanitize_terminal_text(value),
-            Style::default().fg(theme.text),
-        ));
+        let text_budget = usize::from(area.width).saturating_sub(2 + usize::from(focused));
+        let visible = kerm_tui::tail_to_width(&sanitize_terminal_text(value), text_budget);
+        spans.push(Span::styled(visible, Style::default().fg(theme.text)));
         if focused {
             spans.push(Span::styled("█", Style::default().fg(theme.accent)));
         }

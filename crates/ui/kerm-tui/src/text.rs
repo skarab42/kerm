@@ -104,6 +104,30 @@ pub fn truncate_to_width(text: &str, max_width: usize) -> String {
     out
 }
 
+/// Returns the trailing portion of `text` that fits within `max_width` display cells,
+/// prepending `…` when leading characters are clipped.
+///
+/// Designed for single-line input fields so the end of long text (and any trailing cursor)
+/// remains visible without splitting Unicode grapheme clusters or exceeding `max_width`.
+#[must_use]
+pub fn tail_to_width(text: &str, max_width: usize) -> String {
+    if max_width == 0 {
+        return String::new();
+    }
+    if Span::raw(text).width() <= max_width {
+        return text.to_owned();
+    }
+    if max_width == 1 {
+        return "…".to_owned();
+    }
+    let graphemes: Vec<(&str, usize)> = text
+        .graphemes(true)
+        .map(|g| (g, Span::raw(g).width()))
+        .collect();
+    let tail = take_width_suffix(&graphemes, max_width - 1);
+    format!("…{tail}")
+}
+
 /// Formats a filesystem path compactly for TUI display: replaces the user's home directory
 /// with `~`, strips terminal control sequences, and middle-truncates with `…` to fit `max_width`.
 #[must_use]
@@ -182,7 +206,7 @@ mod tests {
 
     use super::{
         sanitize_multiline_text, sanitize_terminal_text, shorten_path_display, shorten_url_display,
-        truncate_middle, truncate_to_width,
+        tail_to_width, truncate_middle, truncate_to_width,
     };
 
     #[test]
@@ -362,5 +386,27 @@ mod tests {
         }
         assert_eq!(shorten_url_display(wide, 0), "");
         assert_eq!(shorten_url_display(wide, 1), "…");
+    }
+
+    #[test]
+    fn tail_to_width_keeps_suffix_and_respects_wide_graphemes() {
+        assert_eq!(tail_to_width("short", 10), "short");
+        assert_eq!(tail_to_width("0123456789", 6), "…56789");
+        assert_eq!(tail_to_width("0123456789", 1), "…");
+        assert_eq!(tail_to_width("0123456789", 0), "");
+
+        let cjk = "你好世界测试";
+        let cjk_tail = tail_to_width(cjk, 6);
+        assert_eq!(cjk_tail, "…测试");
+        assert!(Span::raw(&cjk_tail).width() <= 6);
+
+        let emoji = "ab👍🏽cd";
+        let emoji_tail = tail_to_width(emoji, 5);
+        assert_eq!(emoji_tail, "…👍🏽cd");
+        assert!(Span::raw(&emoji_tail).width() <= 5);
+
+        let tight = tail_to_width("a👍🏽", 2);
+        assert_eq!(tight, "…");
+        assert!(Span::raw(&tight).width() <= 2);
     }
 }

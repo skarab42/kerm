@@ -177,6 +177,22 @@ pub(super) fn compute_tab_rects(area: Rect, widths: (u16, u16, u16, u16)) -> (Re
     (first, second)
 }
 
+/// Clamps a 2-row-per-item list hit-test [`Rect`] to the exact height occupied by rendered items,
+/// preventing clicks on trailing blank rows (e.g. odd-height viewports) from activating off-screen
+/// entries.
+pub(super) fn clamped_two_row_list_rect(area: Rect, total_items: usize, offset: usize) -> Rect {
+    let visible_items = total_items
+        .saturating_sub(offset)
+        .min(usize::from(area.height / 2));
+    let rendered_height = u16::try_from(visible_items.saturating_mul(2))
+        .unwrap_or(area.height)
+        .min(area.height);
+    Rect {
+        height: rendered_height,
+        ..area
+    }
+}
+
 fn render_body(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let mut regions = state.layout.get();
     regions.threads_list = area;
@@ -214,10 +230,12 @@ fn render_body(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         .with_offset(tv.scroll_offset.get())
         .with_selected(Some(tv.selected_index));
     frame.render_stateful_widget(list, area, &mut list_state);
-    tv.scroll_offset.set(list_state.offset());
+    let offset = list_state.offset();
+    tv.scroll_offset.set(offset);
 
     let mut regions = state.layout.get();
-    regions.threads_list_offset = list_state.offset();
+    regions.threads_list = clamped_two_row_list_rect(area, tv.inbox.threads.len(), offset);
+    regions.threads_list_offset = offset;
     state.layout.set(regions);
 }
 

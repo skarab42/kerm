@@ -135,3 +135,55 @@ fn threads_view_loading_state_shows_single_spinner_without_header_duplicate()
     );
     Ok(())
 }
+
+#[test]
+fn odd_height_threads_list_trailing_blank_row_click_is_noop()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+
+    let mut state = seeded_threads_ui_state()?;
+    let ch_id = state.channels[0].id;
+    let user_id = *state.users.keys().next().ok_or("expected seeded user_id")?;
+    state.threads_view.inbox.threads = (0..10_u128)
+        .map(|i| {
+            let id = Uuid::from_u128(100 + i);
+            serde_json::from_value(serde_json::json!({
+                "id": id,
+                "reply_count": 2,
+                "last_reply_at": 1_700_000_050_000_u64 + u64::try_from(i).unwrap_or(0),
+                "last_viewed_at": 1_700_000_000_000_u64,
+                "unread_replies": 0,
+                "unread_mentions": 0,
+                "post": {
+                    "id": id,
+                    "channel_id": ch_id,
+                    "user_id": user_id,
+                    "message": format!("Thread {i}"),
+                    "create_at": 1_700_000_000_000_u64
+                }
+            }))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    state.threads_view.selected_index = 0;
+
+    let _ = render_to_string(&state, 80, 24)?;
+    let list = state.layout.get().threads_list;
+    assert_eq!(
+        list.height, 16,
+        "8 rendered 2-row items in the 17-row odd body at 80x24 should occupy 16 rows"
+    );
+
+    let fx = crate::action::reduce(
+        &mut state,
+        crate::action::Action::Mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: list.x + 1,
+            row: list.y + list.height,
+            modifiers: KeyModifiers::NONE,
+        }),
+    );
+    assert_eq!(fx.len(), 0);
+    assert_eq!(state.threads_view.selected_index, 0);
+    assert!(state.thread.is_none());
+    Ok(())
+}

@@ -968,3 +968,46 @@ fn mark_open_thread_unread_clears_dedup_guard_so_reload_reemits_mark_read()
     )));
     Ok(())
 }
+
+#[test]
+fn threads_list_respects_common_nav_overrides_and_vim_gg_chord()
+-> Result<(), Box<dyn std::error::Error>> {
+    let Seeded {
+        mut state,
+        ch_a,
+        ch_b,
+        user_id,
+    } = seeded_state()?;
+    let t1 = make_summary(981, ch_a, user_id, "first thread", (0, 0))?;
+    let t2 = make_summary(982, ch_b, user_id, "second thread", (0, 0))?;
+    let t3 = make_summary(983, ch_a, user_id, "third thread", (0, 0))?;
+    open_threads_and_load(&mut state, vec![t1, t2, t3])?;
+    assert_eq!(state.focus, FocusPane::ThreadsList);
+    assert_eq!(state.threads_view.selected_index, 0);
+
+    // Custom [common.nav] move_down override
+    let custom = kerm_tui::KeymapFile::parse_toml(
+        r#"[common.nav]
+move_down = "n"
+"#,
+    );
+    state.reload_keymap(&custom);
+    let _ = reduce(&mut state, key(KeyCode::Char('n')));
+    assert_eq!(state.threads_view.selected_index, 1);
+
+    // Vim preset `G` then `g g` chord in ThreadsList
+    state.apply_keymap(KeymapPreset::Vim);
+    let _ = reduce(&mut state, key(KeyCode::Char('G')));
+    assert_eq!(state.threads_view.selected_index, 2);
+    let _ = reduce(&mut state, key(KeyCode::Char('g')));
+    assert_eq!(
+        state.threads_view.selected_index, 2,
+        "first `g` should wait for chord"
+    );
+    let _ = reduce(&mut state, key(KeyCode::Char('g')));
+    assert_eq!(
+        state.threads_view.selected_index, 0,
+        "`g g` chord should jump to top"
+    );
+    Ok(())
+}

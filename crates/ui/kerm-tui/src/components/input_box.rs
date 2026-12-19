@@ -8,7 +8,7 @@ use ratatui::{
     widgets::{Block, BorderType, Borders, Paragraph},
 };
 
-use crate::{Theme, sanitize_terminal_text};
+use crate::{Theme, sanitize_terminal_text, tail_to_width};
 
 /// Rendering parameters for [`render_input_box`].
 #[derive(Debug, Clone, Copy)]
@@ -43,6 +43,7 @@ pub fn render_input_box(
         .border_style(theme.border_style(props.focused))
         .title(Span::styled(format!(" {} ", props.label), title_style));
 
+    let inner_width = usize::from(block.inner(area).width);
     let line = if props.value.is_empty() && (!props.focused || props.masked) {
         Line::from(Span::styled(
             format!(" {}", props.placeholder),
@@ -54,6 +55,9 @@ pub fn render_input_box(
         } else {
             sanitize_terminal_text(props.value)
         };
+        let cursor_width = usize::from(props.focused);
+        let text_budget = inner_width.saturating_sub(1 + cursor_width);
+        let visible = tail_to_width(&display, text_budget);
         let fg = if props.masked {
             theme.accent
         } else {
@@ -61,7 +65,7 @@ pub fn render_input_box(
         };
         let mut spans = vec![
             Span::raw(" "),
-            Span::styled(display, Style::default().fg(fg)),
+            Span::styled(visible, Style::default().fg(fg)),
         ];
         if props.focused {
             spans.push(Span::styled(
@@ -73,4 +77,73 @@ pub fn render_input_box(
     };
 
     frame.render_widget(Paragraph::new(line).block(block), area);
+}
+
+#[cfg(test)]
+mod tests {
+    use ratatui::{Terminal, backend::TestBackend, layout::Rect};
+
+    use super::{InputBoxProps, render_input_box};
+    use crate::{Theme, ThemePreset};
+
+    fn render_box(props: &InputBoxProps<'_>, width: u16) -> String {
+        let backend = TestBackend::new(width, 3);
+        let mut terminal = Terminal::new(backend).unwrap_or_else(|_| unreachable!());
+        let theme = Theme::from_preset(ThemePreset::Charm);
+        let _ = terminal.draw(|f| {
+            render_input_box(f, Rect::new(0, 0, width, 3), props, &theme);
+        });
+        let buf = terminal.backend().buffer();
+        let end_x = width.saturating_sub(1);
+        let mut out = String::new();
+        let mut x = 1;
+        while x < end_x {
+            let sym = buf[(x, 1)].symbol();
+            out.push_str(sym);
+            let step = u16::try_from(ratatui::text::Span::raw(sym).width().max(1)).unwrap_or(1);
+            x = x.saturating_add(step);
+        }
+        out
+    }
+
+    #[test]
+    fn long_url_shows_tail_and_cursor_inside_inner_rect() {
+        let url = "https://kmeet.infomaniak.com/standup-engineering-sync-token-9876";
+        assert_eq!(url.len(), 64);
+        let inner = render_box(
+            &InputBoxProps {
+                label: "Room",
+                value: url,
+                placeholder: "",
+                focused: true,
+                masked: false,
+            },
+            40,
+        );
+        assert!(inner.contains('…'), "expected ellipsis in {inner:?}");
+        assert!(
+            inner.contains("token-9876▌"),
+            "expected tail and cursor inside inner rect, got {inner:?}"
+        );
+    }
+
+    #[test]
+    fn wide_cjk_and_emoji_input_keeps_tail_and_cursor_inside_inner_rect() {
+        let wide = "https://example.com/用户/文档/非常长的路径/🚀🎉测试终尾";
+        let inner = render_box(
+            &InputBoxProps {
+                label: "URL",
+                value: wide,
+                placeholder: "",
+                focused: true,
+                masked: false,
+            },
+            40,
+        );
+        assert!(inner.contains('…'), "expected ellipsis in {inner:?}");
+        assert!(
+            inner.contains("🚀🎉测试终尾▌"),
+            "expected wide tail and cursor inside inner rect, got {inner:?}"
+        );
+    }
 }
