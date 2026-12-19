@@ -33,7 +33,8 @@ kerm/
     └── apps/                       # Dedicated app binaries (lib.rs + thin main.rs + locales/{en,fr}.toml) + local demo servers
         ├── kerm-chat/              # Team-chat TUI (TEA loop, widgets, keymap, i18n)
         ├── kerm-chat-demo/         # Standalone deterministic offline demo server (kChat v4 REST + Pusher v7 WebSocket, non-dist)
-        └── kerm-meet/              # Live conferencing TUI (Lobby, Participants, VU meters, /audio, /camera, /notify, Video Stage + Local Preview, Room Chat)
+        ├── kerm-meet/              # Live conferencing TUI (Lobby, Participants, VU meters, /audio, /camera, /notify, Video Stage + Local Preview, Room Chat)
+        └── kerm-meet-demo/         # Standalone deterministic offline demo server (RFC 7395 XMPP-over-WebSocket + multi-client MUC broker, non-dist)
 ```
 
 ### Dependency Direction
