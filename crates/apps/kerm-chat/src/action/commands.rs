@@ -32,8 +32,8 @@ pub(super) fn submit_composer_message(state: &mut AppState) -> Vec<Effect> {
     if trimmed.is_empty() && state.pending_attachments.is_empty() {
         return Vec::new();
     }
-    if let Some(editing) = state.editing_post.filter(|e| !e.in_thread) {
-        return submit_post_edit(state, editing, trimmed);
+    if let Some(effects) = super::composer_input::try_submit_active_edit(state, false, trimmed) {
+        return effects;
     }
     if trimmed.is_empty() {
         state.clear_composer();
@@ -67,28 +67,6 @@ pub(super) fn submit_composer_message(state: &mut AppState) -> Vec<Effect> {
         )));
     }
     effects
-}
-
-pub(super) fn submit_post_edit(
-    state: &mut AppState,
-    editing: crate::state::EditingPost,
-    trimmed: &str,
-) -> Vec<Effect> {
-    if trimmed.is_empty() {
-        return Vec::new();
-    }
-    let message = trimmed.to_owned();
-    state.exit_edit_mode(editing.in_thread);
-    state.clear_banner();
-    let Some(server) = state.active_server() else {
-        return Vec::new();
-    };
-    vec![Effect::Post(PostEffect::EditPost {
-        generation: state.workspace_generation,
-        subdomain: server.name.clone(),
-        post_id: editing.post_id,
-        message,
-    })]
 }
 
 fn send_chat_message(state: &mut AppState, message: String, clears_draft: bool) -> Vec<Effect> {
@@ -159,6 +137,10 @@ fn execute_domain_command(state: &mut AppState, cmd: DomainSlashCommand) -> Vec<
         DomainSlashCommand::Search(arg) => open_search_modal(state, arg),
         DomainSlashCommand::Saved => open_saved_modal(state),
         DomainSlashCommand::Threads(arg) => super::threads_view::cmd_threads(state, arg.as_deref()),
+        DomainSlashCommand::Drafts(arg) => super::drafts_view::cmd_drafts(state, arg.as_deref()),
+        DomainSlashCommand::Schedule(arg) => {
+            super::schedule_modal::cmd_schedule(state, arg.as_deref())
+        }
         DomainSlashCommand::Attach(arg) => cmd_attach(state, arg),
         DomainSlashCommand::Workspace(arg) => cmd_workspace(state, arg),
         DomainSlashCommand::Notify(arg) => cmd_notify(state, arg.as_deref()),

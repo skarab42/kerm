@@ -17,6 +17,12 @@ pub(crate) fn format_date(unix_ms: u64) -> String {
     i64::try_from(unix_ms).map_or_else(|_| "----/--/--".to_owned(), kerm_tui::format_date)
 }
 
+/// Formats a Unix millisecond timestamp as `YYYY-MM-DD HH:MM` in the local offset (fallback UTC).
+#[must_use]
+pub(crate) fn format_scheduled_timestamp(unix_ms: u64) -> String {
+    format!("{} {}", format_date(unix_ms), format_hhmm(unix_ms))
+}
+
 /// Prepares a raw chat message for TUI Markdown rendering by applying terminal-safe multiline
 /// sanitization and `:shortcode:` resolution (`kerm_tui::format_multiline_text`), then delegating
 /// Markdown extension escaping and hard-break preservation to [`kerm_chat_core::markdown`].

@@ -12,7 +12,7 @@ use crate::{
     keymap::{
         ChatComposerAction, ChatGlobalAction, ChatKeymap, ChatMessagesAction, ChatSidebarAction,
     },
-    state::{AppState, FocusPane, SidebarMuteTarget},
+    state::{AppState, DraftsTab, FocusPane, SidebarMuteTarget},
 };
 
 /// Renders the bottom help bar, adapting spacing and optional items to `area.width`.
@@ -30,6 +30,7 @@ pub(super) fn render_help_bar(frame: &mut Frame<'_>, area: Rect, state: &AppStat
 
 fn global_drop_priority(km: &ChatKeymap) -> Vec<String> {
     [
+        km.composer.primary_key(ChatComposerAction::ScheduleMessage),
         km.common.global.primary_key(CommonGlobalAction::FocusNext),
         km.common.global.primary_key(CommonGlobalAction::Quit),
         km.global.primary_key(ChatGlobalAction::Search),
@@ -79,6 +80,7 @@ fn pane_help_entries(state: &AppState) -> Vec<(String, String)> {
         }
         FocusPane::Messages => messages_idle_help_entries(km),
         FocusPane::ThreadsList => threads_list_help_entries(),
+        FocusPane::DraftsList => drafts_list_help_entries(state.drafts_view.tab),
         FocusPane::ThreadMessages if selected_post.is_some() => {
             selected_message_help_entries(state, selected_post, true)
         }
@@ -99,6 +101,11 @@ fn composer_help_entries(km: &ChatKeymap, in_thread: bool) -> Vec<(String, Strin
         &mut items,
         km.composer.primary_key(ChatComposerAction::Newline),
         "help.newline",
+    );
+    push_key(
+        &mut items,
+        km.composer.primary_key(ChatComposerAction::ScheduleMessage),
+        "help.schedule",
     );
     if in_thread {
         push_key(
@@ -131,13 +138,7 @@ fn sidebar_help_entries(state: &AppState) -> Vec<(String, String)> {
         km.sidebar.primary_key(ChatSidebarAction::FocusComposer),
         "help.write",
     );
-    if state.selected_draft_entry().is_some() {
-        push_key(
-            &mut items,
-            km.sidebar.primary_key(ChatSidebarAction::DeleteDraft),
-            "help.delete",
-        );
-    } else if let Some(muted) = selected_sidebar_mute_state(state) {
+    if let Some(muted) = selected_sidebar_mute_state(state) {
         push_key(
             &mut items,
             km.sidebar.primary_key(ChatSidebarAction::Mute),
@@ -200,6 +201,31 @@ fn messages_idle_help_entries(km: &ChatKeymap) -> Vec<(String, String)> {
         "help.switch",
     );
     items
+}
+
+fn drafts_list_help_entries(tab: DraftsTab) -> Vec<(String, String)> {
+    const DRAFTS_KEYS: &[(&str, &str)] = &[
+        ("↵", "help.open"),
+        ("←/→", "drafts_view.help_tab"),
+        ("d", "help.delete"),
+        ("Esc", "help.back"),
+    ];
+    const SCHEDULED_KEYS: &[(&str, &str)] = &[
+        ("↵/e", "help.edit"),
+        ("r", "drafts_view.help_reschedule"),
+        ("s", "drafts_view.help_send_now"),
+        ("d", "help.delete"),
+        ("o", "help.open"),
+        ("←/→", "drafts_view.help_tab"),
+    ];
+    let pairs = match tab {
+        DraftsTab::Drafts => DRAFTS_KEYS,
+        DraftsTab::Scheduled => SCHEDULED_KEYS,
+    };
+    pairs
+        .iter()
+        .map(|&(k, key)| (k.to_owned(), t!(key).into_owned()))
+        .collect()
 }
 
 fn threads_list_help_entries() -> Vec<(String, String)> {

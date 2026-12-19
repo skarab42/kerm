@@ -4,7 +4,8 @@ use std::time::Instant;
 
 use kerm_chat_api::{PostPageCursor, Subdomain};
 use kerm_chat_core::realtime::{
-    extract_deleted_post_target, extract_event_channel_id, extract_event_post, is_thread_meta_event,
+    extract_deleted_post_target, extract_event_channel_id, extract_event_post,
+    is_scheduled_post_event, is_thread_meta_event,
 };
 use kerm_chat_rt::{ConnectionState, EventScope, RealtimeEvent};
 use serde_json::Value;
@@ -94,6 +95,7 @@ fn build_reconnect_resync_effects(state: &mut AppState) -> Vec<Effect> {
         return Vec::new();
     };
     push_status_refresh(state, generation, &subdomain, &mut effects);
+    effects.extend(super::drafts_view::refresh_scheduled_posts(state));
     if let Some(channel_id) = state.active_channel_id {
         effects.push(Effect::Session(SessionEffect::WatchChannel {
             subdomain: subdomain.clone(),
@@ -225,6 +227,13 @@ fn handle_realtime_posts_event(
     team_id: Uuid,
     (event_name, data): (&str, Option<&Value>),
 ) -> Vec<Effect> {
+    if is_scheduled_post_event(event_name) {
+        return vec![Effect::Query(QueryEffect::LoadScheduledPosts {
+            generation,
+            subdomain,
+            team_id,
+        })];
+    }
     let mut effects = vec![Effect::Query(QueryEffect::RefreshChannels {
         generation,
         subdomain: subdomain.clone(),

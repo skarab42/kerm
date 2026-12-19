@@ -131,6 +131,9 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         Overlay::DmPicker(picker) => {
             super::dm_picker::render(frame, area, state, picker);
         }
+        Overlay::ScheduleModal(modal) => {
+            super::schedule_modal::render(frame, area, state, modal);
+        }
         Overlay::Update(m) => render_update_or_whats_new(
             frame,
             area,

@@ -152,6 +152,7 @@ mod tests {
             statuses: std::collections::HashMap::new(),
             unread_threads_totals: UnreadThreadsTotals::default(),
             drafts: Vec::new(),
+            scheduled_posts: Vec::new(),
             flagged_post_ids: std::collections::HashSet::new(),
             custom_emojis: Vec::new(),
         })

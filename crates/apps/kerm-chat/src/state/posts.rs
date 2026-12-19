@@ -20,7 +20,12 @@ impl AppState {
     /// pagination cursors, typing indicators, and plan limitation flag).
     pub(crate) fn reset_active_channel_state(&mut self) {
         self.close_thread();
-        if self.editing_post.take().is_some_and(|e| !e.in_thread) {
+        let cleared_post = self.editing_post.take().is_some_and(|e| !e.in_thread);
+        let cleared_scheduled = self
+            .editing_scheduled
+            .take_if(|e| e.root_id.is_none())
+            .is_some();
+        if cleared_post || cleared_scheduled {
             self.clear_composer();
         }
         self.pending_attachments.clear();

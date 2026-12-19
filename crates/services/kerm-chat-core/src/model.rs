@@ -6,6 +6,7 @@ use kerm_chat_api::models::{
     channel::{Channel, ChannelCategory, ChannelMember},
     draft::Draft,
     emoji::CustomEmoji,
+    scheduled::ScheduledPost,
     server::Server,
     user::{CurrentUser, PresenceState, User},
 };
@@ -44,6 +45,8 @@ pub struct WorkspaceSnapshot {
     pub unread_threads_totals: UnreadThreadsTotals,
     /// Server-synced drafts for the active workspace.
     pub drafts: Vec<Draft>,
+    /// Server-synced scheduled posts for the active workspace.
+    pub scheduled_posts: Vec<ScheduledPost>,
     /// Post IDs bookmarked/flagged by the current user.
     pub flagged_post_ids: HashSet<Uuid>,
     /// Custom workspace emojis.

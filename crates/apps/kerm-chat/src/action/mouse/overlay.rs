@@ -20,9 +20,10 @@ use crate::{
         },
         post_items_picker::{confirm_post_items_picker, move_post_items_picker},
         reactions::{confirm_reaction_picker, move_reaction_picker},
+        schedule_modal::confirm_schedule_modal,
         search::{jump_to_selected_search_post, move_search_selection},
     },
-    state::{AppState, Overlay, filtered_reactions_for_post},
+    state::{AppState, Overlay, ScheduleModalFocus, filtered_reactions_for_post},
 };
 
 pub(super) fn handle_overlay_mouse(
@@ -85,6 +86,10 @@ fn scroll_overlay(state: &mut AppState, dir: isize) {
         Overlay::NotifySettings(_) => move_notify_settings(state, dir),
         Overlay::ChannelNotify(_) => move_channel_notify(state, dir),
         Overlay::DmPicker(_) => move_dm_picker_selection(state, dir),
+        Overlay::ScheduleModal(ref mut modal) => {
+            modal.focus = ScheduleModalFocus::Presets;
+            modal.move_preset(dir);
+        }
         Overlay::MediaPreview(_) => scroll_media_preview(state, if dir < 0 { -3 } else { 3 }),
         Overlay::Help => {
             let max_scroll = state.layout.get().overlay_max_scroll;
@@ -120,6 +125,7 @@ fn overlay_list_len(state: &AppState) -> Option<usize> {
         Overlay::NotifySettings(_) => Some(crate::state::NotifySettingsState::ITEM_COUNT),
         Overlay::ChannelNotify(_) => Some(crate::state::ChannelNotifyState::ROW_COUNT),
         Overlay::DmPicker(picker) => Some(state.dm_picker_candidates(picker).len()),
+        Overlay::ScheduleModal(modal) => Some(modal.presets.len()),
         Overlay::Help
         | Overlay::DeleteConfirm(_)
         | Overlay::MediaPreview(_)
@@ -191,14 +197,12 @@ fn activate_overlay_list_row(state: &mut AppState, idx: usize) -> Vec<Effect> {
             picker.selected = idx;
             confirm_dm_picker(state)
         }
-        Overlay::Search(_)
-        | Overlay::NotifySettings(_)
-        | Overlay::Help
-        | Overlay::DeleteConfirm(_)
-        | Overlay::MediaPreview(_)
-        | Overlay::Update(_)
-        | Overlay::WhatsNew(_)
-        | Overlay::None => Vec::new(),
+        Overlay::ScheduleModal(modal) => {
+            modal.focus = ScheduleModalFocus::Presets;
+            modal.selected_preset = idx;
+            confirm_schedule_modal(state)
+        }
+        _ => Vec::new(),
     }
 }
 

@@ -101,8 +101,16 @@ fn default_and_vscode_presets_expose_expected_bindings() {
         DispatchOutcome::Unmatched
     );
     assert_eq!(
-        vscode_km.sidebar.dispatch(key(KeyCode::Delete)),
-        DispatchOutcome::Matched(ChatSidebarAction::DeleteDraft)
+        vscode_km
+            .global
+            .dispatch(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::ALT)),
+        DispatchOutcome::Matched(ChatGlobalAction::OpenDrafts)
+    );
+    assert_eq!(
+        vscode_km
+            .composer
+            .dispatch(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::ALT)),
+        DispatchOutcome::Matched(ChatComposerAction::ScheduleMessage)
     );
 }
 

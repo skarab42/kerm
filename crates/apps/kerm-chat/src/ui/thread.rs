@@ -76,6 +76,17 @@ fn render_thread_slot(
 ) -> u16 {
     if state.editing_post.is_some_and(|e| e.in_thread) {
         render_editing_line(frame, slot_area, &state.theme);
+    } else if let Some(entry) = state
+        .editing_scheduled
+        .as_ref()
+        .filter(|e| e.root_id.is_some())
+    {
+        super::composer::render_editing_scheduled_line(
+            frame,
+            slot_area,
+            entry.scheduled_at,
+            &state.theme,
+        );
     } else if !thread.session.pending_attachments.is_empty() {
         render_attachments_line(
             frame,

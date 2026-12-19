@@ -142,8 +142,6 @@ pub enum SidebarSectionTitle {
     Channels,
     /// Direct messages section.
     DirectMessages,
-    /// Drafts section.
-    Drafts,
     /// Muted channels section.
     Muted,
     /// User-defined custom category title.
@@ -172,10 +170,10 @@ pub struct SidebarHeader {
 pub enum SidebarRow {
     /// Dedicated Threads view entry row.
     ThreadsView,
+    /// Dedicated Drafts & Scheduled view entry row.
+    DraftsView,
     /// Collapsible section header row.
     Header(SidebarHeader),
-    /// Server-synced draft shortcut row.
-    Draft(Box<DraftEntry>),
     /// Channel or DM row.
     Channel(Box<ChannelEntry>),
 }
@@ -218,6 +216,37 @@ pub enum MainView {
     Channel,
     /// Dedicated followed-threads inbox (`All` / `Unread`).
     Threads,
+    /// Dedicated drafts and scheduled messages view (`Drafts` / `Scheduled`).
+    Drafts,
+}
+
+/// Active tab inside the dedicated Drafts & Scheduled view.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum DraftsTab {
+    /// Unsent channel and thread composer drafts.
+    #[default]
+    Drafts,
+    /// Scheduled messages waiting for delivery (or failed delivery).
+    Scheduled,
+}
+
+impl DraftsTab {
+    /// Returns the opposite tab (`Drafts` ↔ `Scheduled`).
+    #[must_use]
+    pub const fn toggled(self) -> Self {
+        let is_drafts = matches!(self, Self::Drafts);
+        if is_drafts {
+            Self::Scheduled
+        } else {
+            Self::Drafts
+        }
+    }
+
+    /// Returns `true` when viewing scheduled messages.
+    #[must_use]
+    pub const fn is_scheduled(self) -> bool {
+        matches!(self, Self::Scheduled)
+    }
 }
 
 /// Active tab filter inside the dedicated Threads view.

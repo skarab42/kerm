@@ -1,0 +1,373 @@
+//! Unit tests for scheduled messages, schedule modal, `/schedule`, `/drafts`, and realtime refresh.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use kerm_chat_api::models::{
+    channel::Channel, scheduled::ScheduledPost, server::Server, user::CurrentUser,
+};
+use kerm_chat_core::{loader::UnreadThreadsTotals, scheduled::ScheduledPostEntry};
+use kerm_chat_rt::{EventScope, RealtimeEvent};
+use kerm_tui::ThemePreset;
+use uuid::Uuid;
+
+use super::{
+    Action, Effect, PostEffect, QueryEffect, ScheduledAction, WorkspaceAction, WorkspaceSnapshot,
+    reduce,
+};
+use crate::state::{
+    AppState, BannerKind, DraftsTab, FocusPane, MainView, Overlay, ScheduleModalFocus,
+    ScheduleSource,
+};
+
+fn seeded_state() -> Result<(AppState, Uuid, Uuid), Box<dyn std::error::Error>> {
+    let (team_id, ch_id, me_id) = (
+        Uuid::from_u128(10),
+        Uuid::from_u128(20),
+        Uuid::from_u128(30),
+    );
+    let server: Server = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(1), "name": "acme", "display_name": "Acme", "team_id": team_id
+    }))?;
+    let me: CurrentUser = serde_json::from_value(serde_json::json!({
+        "id": me_id, "user_id": 7, "username": "me"
+    }))?;
+    let channel: Channel = serde_json::from_value(serde_json::json!({
+        "id": ch_id, "team_id": team_id, "type": "O", "display_name": "General", "name": "general"
+    }))?;
+    let mut state = AppState::new(ThemePreset::Charm);
+    let snapshot = WorkspaceSnapshot {
+        servers: vec![server],
+        active_server_idx: 0,
+        me,
+        channels: vec![channel],
+        members: Vec::new(),
+        categories: Vec::new(),
+        category_order: Vec::new(),
+        users: Vec::new(),
+        statuses: HashMap::new(),
+        unread_threads_totals: UnreadThreadsTotals::default(),
+        drafts: Vec::new(),
+        scheduled_posts: Vec::new(),
+        flagged_post_ids: HashSet::new(),
+        custom_emojis: Vec::new(),
+    };
+    let generation = state.workspace_generation;
+    let _ = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::Loaded {
+            generation,
+            snapshot: Box::new(snapshot),
+        }),
+    );
+    Ok((state, ch_id, me_id))
+}
+
+fn sample_scheduled_api_post(id: u128, user_id: Uuid, channel_id: Uuid) -> ScheduledPost {
+    ScheduledPost {
+        id: Uuid::from_u128(id),
+        user_id,
+        channel_id,
+        root_id: None,
+        message: "Deploy at 18:00".to_owned(),
+        file_ids: Vec::new(),
+        props: BTreeMap::new(),
+        create_at: 100,
+        update_at: 100,
+        delete_at: None,
+        scheduled_at: 1_900_000_000_000,
+        processed_at: 0,
+        error_code: String::new(),
+    }
+}
+
+fn press(state: &mut AppState, code: KeyCode, mods: KeyModifiers) -> Vec<Effect> {
+    reduce(state, Action::Key(KeyEvent::new(code, mods)))
+}
+
+#[test]
+fn alt_s_opens_schedule_modal_preserves_composer_on_403_and_clears_on_success()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ch_id, me_id) = seeded_state()?;
+    let _ = press(&mut state, KeyCode::Char('s'), KeyModifiers::ALT);
+    assert_eq!(state.overlay, Overlay::None);
+    assert_eq!(
+        state.banner.as_ref().map(|b| b.kind),
+        Some(BannerKind::Info)
+    );
+
+    state.replace_composer_text("Deploy at 18:00");
+    state.upsert_local_draft(ch_id, None, "Deploy at 18:00".to_owned());
+    let _ = press(&mut state, KeyCode::Char('s'), KeyModifiers::ALT);
+    assert!(matches!(state.overlay, Overlay::ScheduleModal(_)));
+
+    let effects = press(&mut state, KeyCode::Enter, KeyModifiers::NONE);
+    assert_eq!(state.overlay, Overlay::None);
+    assert_eq!(state.composer.lines().join("\n"), "Deploy at 18:00");
+    assert!(effects.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::CreateScheduledPost(p))
+            if p.channel_id == ch_id && p.message == "Deploy at 18:00"
+    )));
+
+    let generation = state.workspace_generation;
+    let _ = reduce(
+        &mut state,
+        Action::Scheduled(ScheduledAction::Failed {
+            generation,
+            message: "HTTP 403".to_owned(),
+        }),
+    );
+    assert_eq!(state.composer.lines().join("\n"), "Deploy at 18:00");
+    assert_eq!(
+        state.banner.as_ref().map(|b| b.kind),
+        Some(BannerKind::Error)
+    );
+
+    let post = sample_scheduled_api_post(500, me_id, ch_id);
+    let fx_ok = reduce(
+        &mut state,
+        Action::Scheduled(ScheduledAction::Created {
+            generation,
+            post: Box::new(post),
+            source: Some(ScheduleSource::ChannelComposer),
+        }),
+    );
+    assert_eq!(state.composer.lines().join("\n"), "");
+    assert!(!state.has_channel_draft(ch_id));
+    assert_eq!(state.scheduled.len(), 1);
+    assert!(
+        fx_ok
+            .iter()
+            .any(|e| matches!(e, Effect::Post(PostEffect::DeleteDraft(_))))
+    );
+    Ok(())
+}
+
+#[test]
+fn schedule_modal_custom_input_rejects_past_timestamp_and_keeps_modal_open()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ..) = seeded_state()?;
+    state.replace_composer_text("Reminder");
+    let _ = press(&mut state, KeyCode::Char('s'), KeyModifiers::ALT);
+    let _ = press(&mut state, KeyCode::Tab, KeyModifiers::NONE);
+    assert!(matches!(
+        &state.overlay,
+        Overlay::ScheduleModal(m) if m.focus == ScheduleModalFocus::CustomInput
+    ));
+    let _ = reduce(&mut state, Action::Paste("2020-01-01 09:00".to_owned()));
+    let fx = press(&mut state, KeyCode::Enter, KeyModifiers::NONE);
+    assert_eq!(fx, Vec::new());
+    assert!(matches!(&state.overlay, Overlay::ScheduleModal(m) if m.error.is_some()));
+    Ok(())
+}
+
+#[test]
+fn drafts_view_scheduled_actions_and_realtime_refresh_work()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ch_id, me_id) = seeded_state()?;
+    let sched_id = Uuid::from_u128(600);
+    state
+        .scheduled
+        .upsert(ScheduledPostEntry::from_api(sample_scheduled_api_post(
+            600, me_id, ch_id,
+        )));
+
+    let fx_open = press(&mut state, KeyCode::Char('d'), KeyModifiers::ALT);
+    assert_eq!(state.main_view, MainView::Drafts);
+    assert_eq!(state.focus, FocusPane::DraftsList);
+    assert!(
+        fx_open
+            .iter()
+            .any(|e| matches!(e, Effect::Query(QueryEffect::LoadScheduledPosts { .. })))
+    );
+
+    let _ = press(&mut state, KeyCode::Right, KeyModifiers::NONE);
+    assert_eq!(state.drafts_view.tab, DraftsTab::Scheduled);
+    let _ = press(&mut state, KeyCode::Char('r'), KeyModifiers::NONE);
+    assert!(matches!(&state.overlay, Overlay::ScheduleModal(m) if m.is_reschedule()));
+    state.dismiss_overlay();
+
+    let fx_send = press(&mut state, KeyCode::Char('s'), KeyModifiers::NONE);
+    assert!(fx_send.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::SendScheduledNow(p)) if p.scheduled_id == sched_id
+    )));
+
+    let fx_del = press(&mut state, KeyCode::Char('d'), KeyModifiers::NONE);
+    assert!(fx_del.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::DeleteScheduledPost(p)) if p.id == sched_id
+    )));
+
+    let generation = state.workspace_generation;
+    let fx_rt = reduce(
+        &mut state,
+        Action::Realtime {
+            generation,
+            event: RealtimeEvent::Domain {
+                scope: EventScope::Posts,
+                event_name: "scheduled_post_updated".to_owned(),
+                channel: None,
+                data: None,
+            },
+        },
+    );
+    assert!(
+        fx_rt
+            .iter()
+            .any(|e| matches!(e, Effect::Query(QueryEffect::LoadScheduledPosts { .. })))
+    );
+    Ok(())
+}
+
+#[test]
+fn editing_scheduled_lifecycle_clears_on_channel_switch_and_thread_close()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ch_id, me_id) = seeded_state()?;
+    let ch_entry = ScheduledPostEntry::from_api(sample_scheduled_api_post(701, me_id, ch_id));
+    state.editing_scheduled = Some(ch_entry);
+    state.replace_composer_text("/help");
+    assert!(!state.is_slash_completion_mode());
+
+    state.reset_active_channel_state();
+    assert!(state.editing_scheduled.is_none());
+    assert_eq!(state.composer.lines().join("\n"), "");
+
+    let root_id = Uuid::from_u128(702);
+    let root_post: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": root_id, "channel_id": ch_id, "user_id": me_id, "message": "Root", "create_at": 100
+    }))?;
+    state.open_thread(ch_id, root_post);
+    let mut thread_sched = sample_scheduled_api_post(703, me_id, ch_id);
+    thread_sched.root_id = Some(root_id);
+    state.editing_scheduled = Some(ScheduledPostEntry::from_api(thread_sched));
+    state.close_thread();
+    assert!(state.editing_scheduled.is_none());
+    Ok(())
+}
+
+#[test]
+fn slash_schedule_preserves_attachments_on_403_and_clears_on_created()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ch_id, me_id) = seeded_state()?;
+    state
+        .pending_attachments
+        .push(kerm_chat_core::attachments::PendingAttachment::from_bytes(
+            "report.txt".to_owned(),
+            b"data".to_vec(),
+        ));
+    state.replace_composer_text("/schedule +30m Ship it");
+    let fx = press(&mut state, KeyCode::Enter, KeyModifiers::NONE);
+    assert!(fx.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::CreateScheduledPost(p))
+            if p.attachments.len() == 1 && p.source == Some(ScheduleSource::SlashCommand)
+    )));
+    assert_eq!(state.pending_attachments.len(), 1);
+
+    let generation = state.workspace_generation;
+    let _ = reduce(
+        &mut state,
+        Action::Scheduled(ScheduledAction::Failed {
+            generation,
+            message: "HTTP 403".to_owned(),
+        }),
+    );
+    assert_eq!(state.pending_attachments.len(), 1);
+
+    let post = sample_scheduled_api_post(704, me_id, ch_id);
+    let _ = reduce(
+        &mut state,
+        Action::Scheduled(ScheduledAction::Created {
+            generation,
+            post: Box::new(post),
+            source: Some(ScheduleSource::SlashCommand),
+        }),
+    );
+    assert_eq!(state.pending_attachments.len(), 0);
+    Ok(())
+}
+
+#[test]
+fn empty_submit_with_attachments_preserves_editing_scheduled()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ch_id, me_id) = seeded_state()?;
+    state.editing_scheduled = Some(ScheduledPostEntry::from_api(sample_scheduled_api_post(
+        705, me_id, ch_id,
+    )));
+    state
+        .pending_attachments
+        .push(kerm_chat_core::attachments::PendingAttachment::from_bytes(
+            "img.png".to_owned(),
+            b"png".to_vec(),
+        ));
+    state.clear_composer();
+    let fx = press(&mut state, KeyCode::Enter, KeyModifiers::NONE);
+    assert_eq!(fx, Vec::new());
+    assert!(state.editing_scheduled.is_some());
+    Ok(())
+}
+
+#[test]
+fn leaving_drafts_view_emits_read_receipt_and_jump_syncs_sidebar()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ch_id, me_id) = seeded_state()?;
+    let post_id = Uuid::from_u128(706);
+    let post: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": post_id, "channel_id": ch_id, "user_id": me_id, "message": "Hello", "create_at": 200
+    }))?;
+    state.upsert_post(post);
+    state.members.insert(
+        ch_id,
+        serde_json::from_value(serde_json::json!({
+            "channel_id": ch_id, "user_id": me_id, "msg_count": 0, "mention_count": 0,
+            "msg_count_root": 0, "last_viewed_at": 100
+        }))?,
+    );
+    if let Some(ch) = state.channels.iter_mut().find(|c| c.id == ch_id) {
+        ch.total_msg_count = 1;
+        ch.total_msg_count_root = 1;
+    }
+
+    let _ = press(&mut state, KeyCode::Char('d'), KeyModifiers::ALT);
+    assert_eq!(state.main_view, MainView::Drafts);
+
+    let fx_leave = press(&mut state, KeyCode::Esc, KeyModifiers::NONE);
+    assert_eq!(state.main_view, MainView::Channel);
+    assert!(fx_leave.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::MarkChannelViewed { channel_id, .. }) if *channel_id == ch_id
+    )));
+
+    let _ = press(&mut state, KeyCode::Char('d'), KeyModifiers::ALT);
+    assert_eq!(state.main_view, MainView::Drafts);
+    let _ = super::jump::jump_to_post(&mut state, ch_id, post_id, None);
+    assert_eq!(state.main_view, MainView::Channel);
+    let selected_row = state.sidebar_rows.get(state.selected_row);
+    assert!(matches!(
+        selected_row,
+        Some(crate::state::SidebarRow::Channel(entry)) if entry.channel.id == ch_id
+    ));
+    Ok(())
+}
+
+#[test]
+fn editing_regular_post_clears_editing_scheduled() -> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ch_id, me_id) = seeded_state()?;
+    let post_id = Uuid::from_u128(707);
+    let post: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": post_id, "channel_id": ch_id, "user_id": me_id, "message": "Own message", "create_at": 200
+    }))?;
+    state.upsert_post(post);
+    state.editing_scheduled = Some(ScheduledPostEntry::from_api(sample_scheduled_api_post(
+        708, me_id, ch_id,
+    )));
+    state.focus = FocusPane::Messages;
+    state.stream.selected_post_id = Some(post_id);
+
+    let _ = press(&mut state, KeyCode::Char('e'), KeyModifiers::NONE);
+    assert!(state.editing_scheduled.is_none());
+    assert!(state.editing_post.is_some_and(|e| e.post_id == post_id));
+    Ok(())
+}

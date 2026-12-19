@@ -260,7 +260,7 @@ pub(super) fn handle_thread_reply_failed(state: &mut AppState, failure: ThreadRe
 }
 
 fn clear_sent_thread_submission(state: &mut AppState, channel_id: Uuid, root_id: Uuid) {
-    let editing_in_thread = state.editing_post.is_some_and(|e| e.in_thread);
+    let editing_in_thread = state.is_editing_in(true);
     let Some(thread) = state.thread.as_deref_mut() else {
         return;
     };

@@ -220,6 +220,7 @@ fn populate_workspace_snapshot(state: &mut AppState, snapshot: WorkspaceSnapshot
         },
     );
     state.set_drafts(snapshot.drafts);
+    state.scheduled.set_from_api(snapshot.scheduled_posts);
     state.flagged_post_ids = snapshot.flagged_post_ids;
     state.custom_emojis = snapshot.custom_emojis;
     state.users = snapshot.users.into_iter().map(|u| (u.id, u)).collect();
@@ -244,13 +245,16 @@ fn decode_custom_status(me: &kerm_chat_api::models::user::CurrentUser) -> Option
 fn reset_workspace_channel_state(state: &mut AppState) {
     state.active_channel_id = None;
     state.main_view = MainView::Channel;
-    if state.focus == FocusPane::ThreadsList {
+    if matches!(state.focus, FocusPane::ThreadsList | FocusPane::DraftsList) {
         state.focus = FocusPane::Composer;
         state.sync_composer_focus();
     }
     state.my_custom_status = None;
     state.threads_view.reset();
+    state.drafts_view.reset();
     state.drafts.clear();
+    state.scheduled.clear();
+    state.editing_scheduled = None;
     state.flagged_post_ids.clear();
     state.bookmark_request_ids.clear();
     state.custom_emojis.clear();

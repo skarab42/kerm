@@ -304,10 +304,6 @@ fn format_sidebar_section_title_covers_all_variants() {
         "DIRECT MESSAGES"
     );
     assert_eq!(
-        format_sidebar_section_title(&SidebarSectionTitle::Drafts),
-        "DRAFTS"
-    );
-    assert_eq!(
         format_sidebar_section_title(&SidebarSectionTitle::Muted),
         "MUTED"
     );

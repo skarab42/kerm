@@ -10,10 +10,8 @@ use super::{
     commands::attach_local_path,
     composer_input::handle_composer_key,
     dm::paste_dm_picker_input,
-    drafts::{
-        close_thread_with_draft_sync, delete_selected_draft, flush_active_drafts, open_draft_entry,
-        sync_channel_draft,
-    },
+    drafts::{close_thread_with_draft_sync, flush_active_drafts, sync_channel_draft},
+    drafts_view::{handle_drafts_list_escape, handle_drafts_list_key, open_drafts_view},
     focus::{
         focus_contextual_composer, focus_main_composer, focus_messages_pane, focus_pane,
         focus_thread_pane, handle_focus_cycle,
@@ -22,6 +20,7 @@ use super::{
     mute::toggle_selected_sidebar_mute,
     onboarding::handle_onboarding_key,
     overlays::handle_overlay_key,
+    schedule_modal::paste_schedule_modal_input,
     search::{open_search_modal, paste_search_input},
     thread::{handle_thread_messages_dismiss, handle_thread_messages_key},
     thread_composer::{
@@ -60,6 +59,7 @@ fn handle_chat_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
         }
         Overlay::DmPicker(_) => return paste_dm_picker_input(state, text),
         Overlay::Search(_) => paste_search_input(state, text),
+        Overlay::ScheduleModal(_) => paste_schedule_modal_input(state, text),
         Overlay::None => handle_pane_paste(state, text),
         Overlay::Help
         | Overlay::ThemePicker(_)
@@ -160,7 +160,7 @@ fn active_pane_is_pending(state: &AppState) -> bool {
     match state.focus {
         FocusPane::Sidebar => state.keymap.sidebar.is_pending(),
         FocusPane::Messages | FocusPane::ThreadMessages => state.keymap.messages.is_pending(),
-        FocusPane::ThreadsList => false,
+        FocusPane::ThreadsList | FocusPane::DraftsList => false,
         FocusPane::Composer => state.keymap.composer.is_pending(),
         FocusPane::ThreadComposer => {
             state.keymap.composer.is_pending() || state.keymap.common.nav.is_pending()
@@ -185,6 +185,7 @@ fn apply_chat_global_action(state: &mut AppState, action: ChatGlobalAction) -> V
         }
         ChatGlobalAction::Search => open_search_modal(state, None),
         ChatGlobalAction::OpenThreads => open_threads_view(state, None),
+        ChatGlobalAction::OpenDrafts => open_drafts_view(state, None),
         ChatGlobalAction::PrevChannel => {
             state.move_sidebar_channel(-1);
             open_selected_channel(state)
@@ -215,6 +216,7 @@ fn handle_global_dismiss(state: &mut AppState) -> Vec<Effect> {
         FocusPane::ThreadMessages => handle_thread_messages_dismiss(state),
         FocusPane::ThreadComposer => handle_thread_composer_escape(state),
         FocusPane::ThreadsList => handle_threads_list_escape(state),
+        FocusPane::DraftsList => handle_drafts_list_escape(state),
         _ => handle_chat_escape(state),
     }
 }
@@ -225,6 +227,7 @@ fn dispatch_active_pane(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
         FocusPane::Sidebar => handle_sidebar_key(state, key),
         FocusPane::Messages => handle_messages_key(state, key),
         FocusPane::ThreadsList => handle_threads_list_key(state, key),
+        FocusPane::DraftsList => handle_drafts_list_key(state, key),
         FocusPane::ThreadMessages => handle_thread_messages_key(state, key),
         FocusPane::ThreadComposer => handle_thread_composer_key(state, key),
     }
@@ -242,7 +245,7 @@ fn handle_chat_escape(state: &mut AppState) -> Vec<Effect> {
             state.inline_cycle.clear();
             return Vec::new();
         }
-        if state.editing_post.is_some_and(|e| !e.in_thread) {
+        if state.is_editing_in(false) {
             state.exit_edit_mode(false);
             return Vec::new();
         }
@@ -291,10 +294,6 @@ fn handle_sidebar_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
         ChatSidebarAction::ChannelNotifications => {
             super::channel_notify::open_selected_sidebar_channel_notify(state)
         }
-        ChatSidebarAction::DeleteDraft if state.selected_draft_entry().is_some() => {
-            delete_selected_draft(state)
-        }
-        ChatSidebarAction::DeleteDraft => Vec::new(),
         ChatSidebarAction::Confirm => handle_sidebar_enter(state),
         ChatSidebarAction::SearchLocal => open_search_modal(state, None),
         ChatSidebarAction::FocusComposer => focus_contextual_composer(state),
@@ -329,11 +328,11 @@ fn handle_sidebar_enter(state: &mut AppState) -> Vec<Effect> {
     if state.is_threads_view_selected() {
         return open_threads_view(state, None);
     }
+    if state.is_drafts_view_selected() {
+        return open_drafts_view(state, None);
+    }
     if state.selected_section_id().is_some() {
         return toggle_selected_header(state);
-    }
-    if let Some(draft) = state.selected_draft_entry().cloned() {
-        return open_draft_entry(state, &draft);
     }
     let effects = open_selected_channel(state);
     state.focus = FocusPane::Composer;

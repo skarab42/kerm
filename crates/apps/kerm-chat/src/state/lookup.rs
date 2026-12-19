@@ -82,7 +82,7 @@ impl AppState {
     /// (not editing an existing post and not escaped with `//`).
     #[must_use]
     pub(crate) fn is_slash_completion_mode(&self) -> bool {
-        self.editing_post.is_none()
+        !self.is_editing_in(false)
             && self.composer.lines().len() == 1
             && self
                 .composer

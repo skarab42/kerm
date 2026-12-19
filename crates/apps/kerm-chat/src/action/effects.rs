@@ -14,11 +14,13 @@ use super::{
     drafts::DraftClearPolicy,
     meet::MeetEffect,
     params::{
-        CategoryMuteParams, ChannelNotifyPropsParams, CreateDirectChannelParams, DeleteDraftParams,
+        CategoryMuteParams, ChannelNotifyPropsParams, CreateDirectChannelParams,
+        CreateScheduledPostParams, DeleteDraftParams, DeleteScheduledPostParams,
         DownloadAttachmentParams, FlaggedPostsParams, MarkThreadReadParams, MarkThreadUnreadParams,
         NewerPostsParams, OlderPostsParams, PostLoadParams, ReactionParams, SearchPostsParams,
-        SearchUsersParams, SetPostFlaggedParams, SetThreadFollowingParams, ThreadLoadParams,
-        ThreadReplyParams, ThreadsListLoadParams, UpsertDraftParams,
+        SearchUsersParams, SendScheduledNowParams, SetPostFlaggedParams, SetThreadFollowingParams,
+        ThreadLoadParams, ThreadReplyParams, ThreadsListLoadParams, UpdateScheduledPostParams,
+        UpsertDraftParams,
     },
     types::ClipboardTarget,
 };
@@ -138,6 +140,11 @@ pub(crate) enum QueryEffect {
         post_id: Uuid,
     },
     LoadThreadsList(ThreadsListLoadParams),
+    LoadScheduledPosts {
+        generation: u64,
+        subdomain: Subdomain,
+        team_id: Uuid,
+    },
     RefreshChannels {
         generation: u64,
         subdomain: Subdomain,
@@ -204,6 +211,10 @@ pub(crate) enum PostEffect {
     UpdateCategoryMute(CategoryMuteParams),
     UpsertDraft(UpsertDraftParams),
     DeleteDraft(DeleteDraftParams),
+    CreateScheduledPost(Box<CreateScheduledPostParams>),
+    UpdateScheduledPost(Box<UpdateScheduledPostParams>),
+    DeleteScheduledPost(DeleteScheduledPostParams),
+    SendScheduledNow(Box<SendScheduledNowParams>),
     SetPostFlagged(SetPostFlaggedParams),
 }
 
