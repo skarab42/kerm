@@ -51,6 +51,7 @@ fn seeded_state() -> Result<(AppState, Uuid, Uuid), Box<dyn std::error::Error>> 
         scheduled_posts: Vec::new(),
         flagged_post_ids: HashSet::new(),
         custom_emojis: Vec::new(),
+        server_commands: Vec::new(),
     };
     let generation = state.workspace_generation;
     let _ = reduce(

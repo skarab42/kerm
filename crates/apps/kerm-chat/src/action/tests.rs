@@ -817,6 +817,7 @@ fn beta_workspace_snapshot(
         scheduled_posts: Vec::new(),
         flagged_post_ids: std::collections::HashSet::new(),
         custom_emojis: Vec::new(),
+        server_commands: Vec::new(),
         users: Vec::new(),
         statuses: std::collections::HashMap::new(),
     })
@@ -1409,6 +1410,7 @@ fn empty_workspace_snapshot(
         scheduled_posts: Vec::new(),
         flagged_post_ids: std::collections::HashSet::new(),
         custom_emojis: Vec::new(),
+        server_commands: Vec::new(),
     })
 }
 
@@ -6867,6 +6869,7 @@ fn clone_workspace_snapshot(state: &AppState) -> Result<super::WorkspaceSnapshot
         scheduled_posts: Vec::new(),
         flagged_post_ids: std::collections::HashSet::new(),
         custom_emojis: Vec::new(),
+        server_commands: Vec::new(),
     })
 }
 

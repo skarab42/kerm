@@ -11,6 +11,7 @@ mod scheduled;
 mod search;
 mod status;
 mod threads;
+mod workspace;
 mod workspace_target;
 
 use std::{
@@ -23,11 +24,10 @@ use kerm_chat_api::{
     models::{
         channel::{Channel, ChannelCategory, ChannelMember, ChannelType},
         post::PostList,
-        server::Server,
         user::{PresenceState, UpdateUserStatusRequest, User, UserStatus},
     },
 };
-use tracing::{error, info};
+use tracing::info;
 use uuid::Uuid;
 
 use self::errors::log_and_format_sign_in_error;
@@ -59,9 +59,10 @@ pub use self::{
         ThreadMutation, UnreadThreadsTotals, apply_thread_mutation, load_post_thread,
         load_threads_list, load_unread_threads_totals, send_thread_reply,
     },
+    workspace::load_workspace,
     workspace_target::WorkspaceTarget,
 };
-use crate::model::{WorkspaceSnapshot, dm_peer_id};
+use crate::model::dm_peer_id;
 
 /// Refreshed sidebar metadata returned after a realtime channel or post event.
 #[derive(Debug)]
@@ -80,145 +81,6 @@ pub struct ChannelsRefreshSnapshot {
     pub statuses: HashMap<Uuid, PresenceState>,
     /// Updated unread followed-thread totals.
     pub unread_threads_totals: UnreadThreadsTotals,
-}
-
-/// Loads the accessible workspaces and initial metadata for the selected workspace.
-///
-/// # Errors
-///
-/// Returns [`LoadError`] if workspace discovery, selection, or initial bootstrap fails.
-pub async fn load_workspace(
-    api: &ChatClient,
-    target: WorkspaceTarget<'_>,
-    before_drafts: impl AsyncFnOnce(&Subdomain, Uuid),
-) -> Result<WorkspaceSnapshot, LoadError> {
-    info!(?target, "discovering kChat workspaces");
-    let servers = api
-        .list_servers()
-        .await
-        .map_err(|err| log_and_format_sign_in_error("list_servers", &err))?;
-    if servers.is_empty() {
-        error!("kChat list_servers returned 0 workspaces");
-        return Err(LoadError::other(LoadErrorReason::NoWorkspace));
-    }
-
-    let active_server_idx = target.select(&servers)?;
-    load_workspace_details(api, servers, active_server_idx, target, before_drafts).await
-}
-
-async fn load_workspace_details(
-    api: &ChatClient,
-    servers: Vec<Server>,
-    active_server_idx: usize,
-    target: WorkspaceTarget<'_>,
-    before_drafts: impl AsyncFnOnce(&Subdomain, Uuid),
-) -> Result<WorkspaceSnapshot, LoadError> {
-    let subdomain = &servers[active_server_idx].name;
-    let team_id = servers[active_server_idx].effective_team_id();
-    info!(subdomain = %subdomain, %team_id, total_servers = servers.len(), "loading workspace data");
-
-    let (me, channels, members, categories) = tokio::try_join!(
-        api.get_me(subdomain),
-        api.list_team_channels(subdomain, team_id),
-        api.list_channel_members(subdomain, team_id),
-        api.list_channel_categories(subdomain, team_id),
-    )
-    .map_err(|err| target.format_error("workspace_bootstrap", &err))?;
-
-    let dm_peers = collect_dm_peer_ids(&channels, me.id);
-    let mut status_ids = dm_peers.clone();
-    if !status_ids.contains(&me.id) {
-        status_ids.push(me.id);
-    }
-    let (users, status_list) = tokio::try_join!(
-        api.get_users_by_ids(subdomain, &dm_peers),
-        api.get_user_statuses_by_ids(subdomain, &status_ids),
-    )
-    .map_err(|err| target.format_error("dm_peers_lookup", &err))?;
-    let extras = load_workspace_extras(api, subdomain, team_id, me.id, before_drafts).await;
-    info!(subdomain = %subdomain, channels = channels.len(), users = users.len(), "workspace loaded");
-    Ok(WorkspaceSnapshot {
-        servers,
-        active_server_idx,
-        me,
-        channels,
-        members,
-        categories: categories.categories,
-        category_order: categories.order,
-        users,
-        statuses: status_list
-            .into_iter()
-            .map(|e| (e.user_id, e.status))
-            .collect(),
-        unread_threads_totals: extras.unread_threads_totals,
-        drafts: extras.drafts,
-        scheduled_posts: extras.scheduled_posts,
-        flagged_post_ids: extras.flagged_post_ids,
-        custom_emojis: extras.custom_emojis,
-    })
-}
-
-struct WorkspaceExtras {
-    unread_threads_totals: UnreadThreadsTotals,
-    drafts: Vec<kerm_chat_api::models::draft::Draft>,
-    scheduled_posts: Vec<kerm_chat_api::models::scheduled::ScheduledPost>,
-    flagged_post_ids: HashSet<Uuid>,
-    custom_emojis: Vec<kerm_chat_api::models::emoji::CustomEmoji>,
-}
-
-async fn load_workspace_extras(
-    api: &ChatClient,
-    subdomain: &Subdomain,
-    team_id: Uuid,
-    me_id: Uuid,
-    before_drafts: impl AsyncFnOnce(&Subdomain, Uuid),
-) -> WorkspaceExtras {
-    let (unread_threads_totals, drafts, scheduled_posts, flagged_post_ids, custom_emojis) = tokio::join!(
-        load_unread_threads_totals(api, subdomain, team_id),
-        async {
-            before_drafts(subdomain, me_id).await;
-            load_drafts(api, subdomain, team_id).await
-        },
-        async {
-            load_scheduled_posts(api, subdomain, team_id)
-                .await
-                .unwrap_or_else(|err| {
-                    tracing::warn!(
-                        subdomain = %subdomain,
-                        %team_id,
-                        error = %err,
-                        "failed to load scheduled posts during bootstrap"
-                    );
-                    Vec::new()
-                })
-        },
-        load_flagged_post_ids(api, subdomain, team_id),
-        load_custom_emojis(api, subdomain),
-    );
-    WorkspaceExtras {
-        unread_threads_totals,
-        drafts,
-        scheduled_posts,
-        flagged_post_ids,
-        custom_emojis,
-    }
-}
-
-async fn load_custom_emojis(
-    api: &ChatClient,
-    subdomain: &Subdomain,
-) -> Vec<kerm_chat_api::models::emoji::CustomEmoji> {
-    match api.list_custom_emojis(subdomain, 0, 200).await {
-        Ok(emojis) => emojis,
-        Err(err) => {
-            tracing::warn!(
-                subdomain = %subdomain,
-                error = ?err,
-                "failed to load custom emojis; continuing without custom emojis"
-            );
-            Vec::new()
-        }
-    }
 }
 
 /// Refreshes workspace channels, memberships, categories, and any newly discovered DM peers.
@@ -310,7 +172,7 @@ pub async fn update_my_status(
     Ok(updated)
 }
 
-fn collect_dm_peer_ids(channels: &[Channel], me_id: Uuid) -> Vec<Uuid> {
+pub(super) fn collect_dm_peer_ids(channels: &[Channel], me_id: Uuid) -> Vec<Uuid> {
     channels
         .iter()
         .filter(|ch| ch.kind == ChannelType::Direct)

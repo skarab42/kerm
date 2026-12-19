@@ -210,6 +210,7 @@ pub(crate) fn complete_slash(input: &str, ctx: &CompletionContext<'_>) -> Vec<Sl
         dm_users: ctx.dm_users,
         categories: ctx.categories,
         workspaces: ctx.workspaces,
+        server_commands: &[],
     };
     dispatch_slash_completion(input, command_specs(), |cmd, arg| match cmd {
         "/theme" | "/keymap" | "/mouse" if arg.contains(char::is_whitespace) => Vec::new(),

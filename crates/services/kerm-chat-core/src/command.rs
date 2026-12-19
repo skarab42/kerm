@@ -3,12 +3,21 @@
 
 mod complete;
 pub mod inline;
+mod server;
 
 use kerm_app::{CommandDef, SlashInput, parse_slash_input};
+use kerm_chat_api::models::user::PresenceState;
 
 pub use self::{
-    complete::{CompletionContext, SlashCompletion, complete_domain_arg, complete_slash},
+    complete::{
+        CompletionContext, SlashCompletion, complete_command_names_with_server,
+        complete_domain_arg, complete_slash,
+    },
     inline::{complete_emojis, complete_inline_token, complete_mentions},
+    server::{
+        ServerCommand, WEB_ONLY_SERVER_COMMANDS, is_web_only_server_command,
+        normalize_server_commands,
+    },
 };
 
 /// Canonical registry of UI-agnostic domain chat slash commands in display order.
@@ -137,7 +146,7 @@ pub const COMMAND_SPECS: &[CommandDef] = &[
     },
     CommandDef {
         name: "help",
-        aliases: &["?"],
+        aliases: &["?", "shortcuts"],
         usage: "/help | /?",
         takes_arg: false,
         description_key: "",
@@ -247,7 +256,15 @@ pub fn is_persistable_command(raw: &str) -> bool {
 pub fn parse_input(raw: &str) -> ParsedInput {
     match parse_slash_input(raw, COMMAND_SPECS) {
         SlashInput::Message(msg) => ParsedInput::Message(msg),
-        SlashInput::Unknown(cmd) => ParsedInput::UnknownCommand(cmd),
+        SlashInput::Unknown(cmd) => {
+            if let Some(state) = cmd
+                .strip_prefix('/')
+                .and_then(PresenceState::parse_standard)
+            {
+                return ParsedInput::Command(SlashCommand::Status(Some(state.as_str().to_owned())));
+            }
+            ParsedInput::UnknownCommand(cmd)
+        }
         SlashInput::Command { canonical, args } => {
             let opt_arg = non_empty(args);
             let command = match canonical {
@@ -379,5 +396,37 @@ mod tests {
         assert!(super::is_persistable_command("/msg @alice"));
         assert!(super::is_persistable_command("  /status away  "));
         assert!(super::is_persistable_command("/join #general"));
+        assert!(super::is_persistable_command("/online"));
+        assert!(super::is_persistable_command("  /AWAY  "));
+        assert!(super::is_persistable_command("/dnd"));
+        assert!(super::is_persistable_command("/offline"));
+    }
+
+    #[test]
+    fn parses_shortcuts_alias_and_quick_presence_commands() {
+        assert_eq!(
+            parse_input("/shortcuts"),
+            ParsedInput::Command(SlashCommand::Help)
+        );
+        assert_eq!(
+            parse_input("/SHORTCUTS"),
+            ParsedInput::Command(SlashCommand::Help)
+        );
+        for (raw, expected) in [
+            ("/online", "online"),
+            ("  /AWAY  ", "away"),
+            ("/dnd ", "dnd"),
+            ("/offline", "offline"),
+        ] {
+            assert_eq!(
+                parse_input(raw),
+                ParsedInput::Command(SlashCommand::Status(Some(expected.to_owned()))),
+                "quick presence command {raw:?} failed"
+            );
+        }
+        assert_eq!(
+            parse_input("//online"),
+            ParsedInput::Message("/online".to_owned())
+        );
     }
 }

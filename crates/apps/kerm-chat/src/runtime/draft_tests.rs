@@ -369,6 +369,7 @@ fn workspace_metadata(request: &Request) -> TestResult<Value> {
     }
     if path.ends_with("/channels/members")
         || path.contains("/emoji?")
+        || path.contains("/commands/autocomplete_suggestions?")
         || path == "/api/v4/users/status/ids"
     {
         return Ok(json!([]));
@@ -380,7 +381,7 @@ async fn serve_workspace(
     listener: &TcpListener,
     drafts: Option<(&DraftStore, Uuid)>,
 ) -> TestResult {
-    for _ in 0..(10 + usize::from(drafts.is_some())) {
+    for _ in 0..(11 + usize::from(drafts.is_some())) {
         let req = request(listener).await?;
         if req.line.contains("/drafts ") {
             let (store, team) = drafts.ok_or("workspace read drafts before its write finished")?;

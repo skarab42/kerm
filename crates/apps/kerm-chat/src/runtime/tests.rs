@@ -1152,6 +1152,7 @@ fn minimal_account_b_snapshot() -> Result<crate::action::WorkspaceSnapshot, serd
         scheduled_posts: Vec::new(),
         flagged_post_ids: HashSet::new(),
         custom_emojis: Vec::new(),
+        server_commands: Vec::new(),
     })
 }
 
@@ -1288,6 +1289,7 @@ fn startup_catchup_snapshot(
         scheduled_posts: Vec::new(),
         flagged_post_ids: HashSet::new(),
         custom_emojis: Vec::new(),
+        server_commands: Vec::new(),
         users: vec![author],
         statuses,
     })
