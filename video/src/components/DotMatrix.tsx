@@ -89,18 +89,7 @@ export const DotMatrix: React.FC<DotMatrixProps> = ({
           const cy = pad + r * step;
 
           return (
-            <g key={`${r}-${c}`}>
-              {toVal === 2 && progress > 0.5 && (
-                <circle
-                  cx={cx}
-                  cy={cy}
-                  r={radius * 1.85}
-                  fill={target.accent}
-                  opacity={0.18 * progress}
-                />
-              )}
-              <circle cx={cx} cy={cy} r={Math.max(0, radius)} fill={fill} />
-            </g>
+            <circle key={`${r}-${c}`} cx={cx} cy={cy} r={Math.max(0, radius)} fill={fill} />
           );
         }),
       )}

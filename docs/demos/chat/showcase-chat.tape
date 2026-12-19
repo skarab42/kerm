@@ -1,5 +1,5 @@
-# Showcase capture: 1480x760 `kerm-chat` walkthrough (~15s) for Remotion `ChatScene`.
-# Beats: #general -> Ctrl+K #dev -> Ctrl+T thread + live Pusher reply -> /theme live preview -> exit.
+# Showcase capture: 1480x760 `kerm-chat` 5-beat walkthrough (~21s raw, trimmed cleanly in Remotion `ChatScene`).
+# Beats: #general -> Ctrl+K #dev + live reaction -> Ctrl+T thread + live Pusher reply -> /search -> /theme (laurent).
 
 Source docs/demos/chat/_remotion.tape
 
@@ -11,45 +11,61 @@ Enter
 Sleep 2.5s
 Show
 
-# 1. #general (welcome Markdown, reactions, wide table, permalink quote)
-Sleep 2.2s
+# Beat 1 (~3.2s): #general (sidebar, Markdown, reactions, wide GFM table, permalink card)
+Sleep 3.2s
 
-# 2. Quick Switcher (Ctrl+K) -> #dev (unread separator + Rust/TOML code blocks)
+# Beat 2 (~4.3s): Quick Switcher (Ctrl+K) -> #dev + live emoji reaction
 Ctrl+K
 Sleep 450ms
 Type "dev"
+Sleep 450ms
+Enter
+Sleep 1.1s
+Shift+Tab
+Sleep 150ms
+Up
+Sleep 250ms
+Type "r"
+Sleep 450ms
+Type "fire"
 Sleep 350ms
 Enter
-Sleep 2.2s
-
-# 3. Dedicated Threads view (Ctrl+T) -> open thread + live Pusher reply
-Ctrl+T
-Sleep 900ms
-Enter
 Sleep 800ms
+
+# Beat 3 (~4.5s): Dedicated Threads view (Ctrl+T) -> expand 3-reply thread + live Pusher reply
+Ctrl+T
+Sleep 950ms
+Enter
+Sleep 650ms
 Type "Shipped in v0.2! Zero flicker."
 Sleep 350ms
 Enter
-Sleep 1.5s
+Sleep 1.25s
 
-# 4. Return to #dev and cycle /theme live-preview modal (charm -> tokyo -> laurent -> tokyo)
+# Beat 4 (~3.1s): Return to #dev composer and run instant /search across seeded + live posts
 Escape
 Sleep 200ms
 Escape
-Sleep 300ms
+Sleep 250ms
+Type "/search v0.2"
+Sleep 250ms
+Enter
+Sleep 1.85s
+
+# Beat 5 (~4.8s+): Live /theme preview (charm -> tokyo -> laurent) + apply laurent & clean hold
+Escape
+Sleep 250ms
 Type "/theme"
 Sleep 250ms
 Enter
-Sleep 600ms
+Sleep 700ms
 Down
-Sleep 800ms
+Sleep 950ms
 Down
-Sleep 800ms
-Up
-Sleep 600ms
+Sleep 950ms
 Enter
-Sleep 1.5s
+Sleep 3.0s
 
-# 5. Clean exit
+# Clean exit (trimmed out by Remotion's `trimAfter` during the final hold)
 Ctrl+C
 Sleep 200ms

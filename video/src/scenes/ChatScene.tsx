@@ -4,6 +4,7 @@ import {
   Easing,
   OffthreadVideo,
   interpolate,
+  interpolateColors,
   staticFile,
   useCurrentFrame,
 } from 'remotion';
@@ -15,25 +16,28 @@ const EASE_OUT = Easing.bezier(0.22, 1, 0.36, 1);
 const VIDEO_WIDTH = 1480;
 const VIDEO_HEIGHT = 760;
 
-// Synchronized to the 4 beats in `docs/demos/chat/showcase-chat.tape` (60fps local frames).
+// Total: 1200 frames = 20.0s @ 60fps (24-frame crossfade envelope with Intro & Meet).
+export const CHAT_DURATION = 1200;
+
+// Synchronized to the 5 beats in `docs/demos/chat/showcase-chat.tape` (60fps local frames).
 const FEATURE_BEATS = [
-  { label: 'Rich Markdown & Reactions', start: 0, end: 132 },
-  { label: 'Quick Switcher (Ctrl+K)', start: 132, end: 324 },
-  { label: 'Dedicated Threads & Pusher v7', start: 324, end: 618 },
-  { label: 'Live /theme Preview', start: 618, end: 924 },
+  { label: 'Markdown & Tables', start: 0, end: 188 },
+  { label: 'Ctrl+K & Live Reactions', start: 188, end: 452 },
+  { label: 'Threads & Pusher v7', start: 452, end: 722 },
+  { label: 'Instant /search', start: 722, end: 910 },
+  { label: 'Live /theme Preview', start: 910, end: CHAT_DURATION },
 ] as const;
 
 export const ChatScene: React.FC = () => {
   const frame = useCurrentFrame();
   const accent = MODULES.chat.accent;
 
-  // Total: 924 frames = 15.4s @ 60fps (24-frame crossfade envelope with Intro & Meet).
   const sceneEnter = interpolate(frame, [0, 28], [0, 1], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
     easing: EASE_OUT,
   });
-  const sceneExit = interpolate(frame, [890, 922], [0, 1], {
+  const sceneExit = interpolate(frame, [CHAT_DURATION - 34, CHAT_DURATION - 2], [0, 1], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
     easing: EASE_OUT,
@@ -41,7 +45,8 @@ export const ChatScene: React.FC = () => {
   const sceneOpacity = sceneEnter * (1 - sceneExit);
   const stageY =
     interpolate(sceneEnter, [0, 1], [16, 0]) + interpolate(sceneExit, [0, 1], [0, -18]);
-  const stageScale = interpolate(sceneEnter, [0, 1], [0.985, 1]);
+  const stageScale =
+    interpolate(sceneEnter, [0, 1], [0.985, 1]) * interpolate(sceneExit, [0, 1], [1, 0.99]);
 
   return (
     <AbsoluteFill
@@ -148,12 +153,12 @@ export const ChatScene: React.FC = () => {
             overflow: 'hidden',
             border: `1px solid ${UI_COLORS.borderSubtle}`,
             boxShadow: `0 36px 90px rgba(0,0,0,0.68), 0 0 110px ${accent}24`,
-            backgroundColor: '#1E1E2E',
+            backgroundColor: '#11111B',
           }}
         >
           <OffthreadVideo
             src={staticFile('captures/chat-showcase.mp4')}
-            trimAfter={924}
+            trimAfter={CHAT_DURATION}
             muted
             style={{
               width: VIDEO_WIDTH,
@@ -164,24 +169,65 @@ export const ChatScene: React.FC = () => {
         </div>
 
         {/* Synchronized feature callout pills */}
-        <div style={{ display: 'flex', gap: 14, fontFamily: FONT_MONO, fontSize: 14 }}>
+        <div style={{ display: 'flex', gap: 12, fontFamily: FONT_MONO, fontSize: 14 }}>
           {FEATURE_BEATS.map((beat, idx) => {
-            const isActive = frame >= beat.start && frame < beat.end;
+            const enterStrength =
+              idx === 0
+                ? 1
+                : interpolate(frame, [beat.start - 6, beat.start + 6], [0, 1], {
+                    extrapolateLeft: 'clamp',
+                    extrapolateRight: 'clamp',
+                    easing: EASE_OUT,
+                  });
+            const exitStrength =
+              idx === FEATURE_BEATS.length - 1
+                ? 1
+                : interpolate(frame, [beat.end - 6, beat.end + 6], [1, 0], {
+                    extrapolateLeft: 'clamp',
+                    extrapolateRight: 'clamp',
+                    easing: EASE_OUT,
+                  });
+            const activeStrength = Math.min(enterStrength, exitStrength);
+            const beatProgress = interpolate(frame, [beat.start, beat.end], [0, 100], {
+              extrapolateLeft: 'clamp',
+              extrapolateRight: 'clamp',
+            });
             const pillIn = interpolate(frame, [10 + idx * 5, 32 + idx * 5], [0, 1], {
               extrapolateLeft: 'clamp',
               extrapolateRight: 'clamp',
               easing: EASE_OUT,
             });
+            const bgColor = interpolateColors(
+              activeStrength,
+              [0, 1],
+              ['rgba(255,255,255,0.04)', `${accent}22`],
+            );
+            const borderColor = interpolateColors(
+              activeStrength,
+              [0, 1],
+              [UI_COLORS.borderSubtle, `${accent}88`],
+            );
+            const textColor = interpolateColors(
+              activeStrength,
+              [0, 1],
+              [UI_COLORS.muted, UI_COLORS.primary],
+            );
+            const dotColor = interpolateColors(activeStrength, [0, 1], [UI_COLORS.muted, accent]);
+            const glowAlpha = Math.round(activeStrength * 40)
+              .toString(16)
+              .padStart(2, '0');
             return (
               <span
                 key={beat.label}
                 style={{
-                  padding: '7px 15px',
+                  position: 'relative',
+                  overflow: 'hidden',
+                  padding: '7px 14px',
                   borderRadius: 99,
-                  backgroundColor: isActive ? `${accent}1C` : 'rgba(255,255,255,0.04)',
-                  border: `1px solid ${isActive ? `${accent}88` : UI_COLORS.borderSubtle}`,
-                  color: isActive ? UI_COLORS.primary : UI_COLORS.muted,
-                  boxShadow: isActive ? `0 0 20px ${accent}22` : 'none',
+                  backgroundColor: bgColor,
+                  border: `1px solid ${borderColor}`,
+                  color: textColor,
+                  boxShadow: activeStrength > 0.01 ? `0 0 20px ${accent}${glowAlpha}` : 'none',
                   opacity: pillIn,
                   transform:
                     pillIn === 1
@@ -189,7 +235,19 @@ export const ChatScene: React.FC = () => {
                       : `translateY(${Math.round(interpolate(pillIn, [0, 1], [10, 0]))}px)`,
                 }}
               >
-                <span style={{ color: isActive ? accent : UI_COLORS.muted }}>●</span> {beat.label}
+                <span style={{ color: dotColor }}>●</span> {beat.label}
+                <span
+                  style={{
+                    position: 'absolute',
+                    left: 0,
+                    bottom: 0,
+                    height: 2,
+                    width: `${beatProgress}%`,
+                    backgroundColor: accent,
+                    opacity: activeStrength * 0.85,
+                    pointerEvents: 'none',
+                  }}
+                />
               </span>
             );
           })}

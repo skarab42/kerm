@@ -57,7 +57,14 @@ pwsh -NoProfile -File docs/demos/chat/record.ps1 -Tape showcase-chat -SkipBuild
 pwsh -NoProfile -File docs/demos/chat/record.ps1 -Tape 01-navigation -SkipBuild -KeepConfig
 ```
 
-For each tape, `record.ps1` spawns a fresh `kerm-chat-demo` instance on ephemeral loopback ports, creates an isolated `KERM_CHAT_CONFIG_DIR`, runs `vhs`, and tears down both the server and temp config directory in a `finally` block. Docs outputs are written to `docs/demos/chat/out/`, and Remotion showcase captures (`showcase-chat.tape`, sourcing `_remotion.tape` for `1480×760` H.264 MP4 with `WindowBar Colorful`, played smoothly inside Remotion's 1080p60 composition) are written to the gitignored `video/public/captures/` directory.
+For each tape, `record.ps1` spawns a fresh `kerm-chat-demo` instance on ephemeral loopback ports, creates an isolated `KERM_CHAT_CONFIG_DIR`, runs `vhs`, and tears down both the server and temp config directory in a `finally` block. Docs outputs are written to `docs/demos/chat/out/`, and Remotion showcase captures (`showcase-chat.tape`, sourcing `_remotion.tape` for `1480×760` H.264 MP4 at `FontSize 18` on a `#11111B` high-contrast Mocha palette with `WindowBar Colorful`) are written to the gitignored `video/public/captures/` directory.
+
+The 5-beat `showcase-chat.tape` walkthrough drives `ChatScene` in the Remotion showcase:
+1. `#general` — sidebar, Markdown, reactions, wide GFM table, and permalink card
+2. `Ctrl+K` Quick Switcher → `#dev` (Rust/TOML syntax highlighting + `New messages` separator) + live emoji reaction (`Shift+Tab`, `Up`, `r`, `fire`)
+3. Dedicated Threads (`Ctrl+T`) 45/55 split view + live Pusher v7 reply (`↳ 4 rep` in both panes)
+4. Instant `/search v0.2` across seeded and newly sent posts
+5. Live `/theme` preview (`charm` → `tokyo` → `laurent`), applying `laurent` with a clean hold before `trimAfter`
 
 ---
 
