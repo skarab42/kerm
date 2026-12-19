@@ -21,6 +21,10 @@ pub use models::{
     },
     conference::{Conference, ConferenceJoin},
     draft::{Draft, UpsertDraftRequest},
+    scheduled::{
+        CreateScheduledPostRequest, ScheduledPost, ScheduledPostsResponse,
+        UpdateScheduledPostRequest,
+    },
 };
 pub use url::Url;
 pub use validation::Subdomain;

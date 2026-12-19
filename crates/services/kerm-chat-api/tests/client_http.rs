@@ -1503,3 +1503,172 @@ async fn get_post_fetches_single_post_by_uuid() -> Result<(), Box<dyn std::error
     );
     Ok(())
 }
+
+fn scheduled_list_fixture_json(team_id: Uuid, post_a: Uuid, post_b: Uuid, root_id: Uuid) -> String {
+    let (user_id, ch_id, dm_id) = (
+        Uuid::from_u128(1004),
+        Uuid::from_u128(1005),
+        Uuid::from_u128(1006),
+    );
+    serde_json::json!({
+        team_id.to_string(): [{
+            "id": post_a, "user_id": user_id, "channel_id": ch_id, "root_id": "",
+            "message": "Morning standup", "file_ids": null, "props": [],
+            "create_at": 1_700_000_000_000_u64, "update_at": 1_700_000_000_100_u64,
+            "delete_at": 0, "scheduled_at": 1_700_010_000_000_u64,
+            "processed_at": null, "error_code": null
+        }],
+        "directChannels": [
+            { "id": post_a, "user_id": user_id, "channel_id": ch_id, "root_id": "", "message": "Dup", "scheduled_at": 1_700_010_000_000_u64 },
+            { "id": post_b, "user_id": user_id, "channel_id": dm_id, "root_id": root_id, "message": "DM", "file_ids": ["f1"], "props": {"p": 1}, "scheduled_at": 1_700_020_000_000_u64, "error_code": "unable_to_send" }
+        ],
+        "emptyBucket": null
+    })
+    .to_string()
+}
+
+#[tokio::test]
+async fn list_scheduled_posts_flattens_deduplicates_and_handles_php_quirks()
+-> Result<(), Box<dyn std::error::Error>> {
+    let sub = Subdomain::parse("acme")?;
+    let (team_id, post_a, post_b, root_id) = (
+        Uuid::from_u128(1001),
+        Uuid::from_u128(1002),
+        Uuid::from_u128(1003),
+        Uuid::from_u128(1007),
+    );
+    let body = scheduled_list_fixture_json(team_id, post_a, post_b, root_id);
+    let (url, rx) = spawn_single_response_server(json_ok_response(&body))?;
+    let posts = make_client(url)?
+        .list_scheduled_posts(&sub, team_id)
+        .await?;
+    assert_eq!(posts.len(), 2);
+    assert!(
+        posts
+            .iter()
+            .any(|p| p.id == post_a && p.root_id.is_none() && p.file_ids.is_empty())
+    );
+    assert!(
+        posts.iter().any(|p| p.id == post_b
+            && p.root_id == Some(root_id)
+            && p.error_code == "unable_to_send")
+    );
+    assert_eq!(
+        rx.recv()?.request_line,
+        format!("GET /api/v4/posts/scheduled/team/{team_id}?includeDirectChannels=true HTTP/1.1")
+    );
+
+    let (empty_url, _) = spawn_single_response_server(json_ok_response("[]"))?;
+    assert_eq!(
+        make_client(empty_url)?
+            .list_scheduled_posts(&sub, team_id)
+            .await?,
+        vec![]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn create_scheduled_post_encodes_and_maps_403_forbidden()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::collections::BTreeMap;
+
+    use kerm_chat_api::CreateScheduledPostRequest;
+
+    let sub = Subdomain::parse("acme")?;
+    let (post_id, user_id, ch_id) = (
+        Uuid::from_u128(1101),
+        Uuid::from_u128(1102),
+        Uuid::from_u128(1103),
+    );
+    let create_req = CreateScheduledPostRequest {
+        user_id,
+        channel_id: ch_id,
+        root_id: String::new(),
+        message: "Ship it".to_owned(),
+        file_ids: Vec::new(),
+        props: BTreeMap::new(),
+        scheduled_at: 1_700_050_000_000,
+    };
+    let created_json = serde_json::json!({
+        "id": post_id, "user_id": user_id, "channel_id": ch_id, "root_id": "",
+        "message": "Ship it", "file_ids": [], "props": [], "scheduled_at": 1_700_050_000_000_u64
+    })
+    .to_string();
+    let (url, rx) = spawn_single_response_server(json_ok_response(&created_json))?;
+    let created = make_client(url)?
+        .create_scheduled_post(&sub, &create_req)
+        .await?;
+    assert_eq!(created.id, post_id);
+    let req = rx.recv()?;
+    assert_eq!(req.request_line, "POST /api/v4/posts/schedule HTTP/1.1");
+    assert!(req.body.contains("\"scheduled_at\":1700050000000"));
+
+    let forbidden_body = r#"{"id":"api.scheduled_post.forbidden","message":"Forbidden"}"#;
+    let forbidden_resp = format!(
+        "HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{forbidden_body}",
+        forbidden_body.len()
+    );
+    let (forbidden_url, _) = spawn_single_response_server(forbidden_resp)?;
+    let err = make_client(forbidden_url)?
+        .create_scheduled_post(&sub, &create_req)
+        .await;
+    assert!(matches!(err, Err(ApiError::Forbidden { .. })));
+    Ok(())
+}
+
+#[tokio::test]
+async fn update_and_delete_scheduled_posts_handle_200_and_204()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::collections::BTreeMap;
+
+    use kerm_chat_api::UpdateScheduledPostRequest;
+
+    let sub = Subdomain::parse("acme")?;
+    let (post_id, user_id, ch_id) = (
+        Uuid::from_u128(1101),
+        Uuid::from_u128(1102),
+        Uuid::from_u128(1103),
+    );
+    let update_req = UpdateScheduledPostRequest {
+        id: post_id,
+        user_id,
+        channel_id: ch_id,
+        root_id: String::new(),
+        message: "Ship it later".to_owned(),
+        file_ids: Vec::new(),
+        props: BTreeMap::new(),
+        scheduled_at: 1_700_060_000_000,
+    };
+    let updated_json = serde_json::json!({
+        "id": post_id, "user_id": user_id, "channel_id": ch_id,
+        "message": "Ship it later", "scheduled_at": 1_700_060_000_000_u64
+    })
+    .to_string();
+    let (upd_url, upd_rx) = spawn_single_response_server(json_ok_response(&updated_json))?;
+    let updated = make_client(upd_url)?
+        .update_scheduled_post(&sub, post_id, &update_req)
+        .await?;
+    assert_eq!(updated.message, "Ship it later");
+    assert_eq!(
+        upd_rx.recv()?.request_line,
+        format!("PUT /api/v4/posts/schedule/{post_id} HTTP/1.1")
+    );
+
+    let (del_ok_url, del_ok_rx) =
+        spawn_single_response_server(json_ok_response(r#"{"status":"OK"}"#))?;
+    make_client(del_ok_url)?
+        .delete_scheduled_post(&sub, post_id)
+        .await?;
+    assert_eq!(
+        del_ok_rx.recv()?.request_line,
+        format!("DELETE /api/v4/posts/schedule/{post_id} HTTP/1.1")
+    );
+
+    let (del_204_url, _) =
+        spawn_single_response_server("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n")?;
+    make_client(del_204_url)?
+        .delete_scheduled_post(&sub, post_id)
+        .await?;
+    Ok(())
+}

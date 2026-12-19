@@ -5,6 +5,7 @@ mod conferences;
 mod drafts;
 mod endpoints;
 mod files;
+mod scheduled;
 mod search;
 mod status;
 mod threads;
