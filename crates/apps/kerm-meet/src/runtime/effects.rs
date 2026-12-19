@@ -11,12 +11,13 @@ use tracing::warn;
 
 use super::{
     RuntimeContext,
+    demo_media::DemoMediaHandle,
     devices::{
         ConfigTaskKind, DeviceEnumKind, persist_meet_config, save_recent_room, spawn_config_task,
         spawn_device_load,
     },
-    handles::{disconnect_gracefully, spawn_session_handle, stop_voice_gracefully},
-    media::{send_voice_cmd, start_voice_session, stop_active_voice, stop_local_preview},
+    handles::{disconnect_gracefully, spawn_session_handle},
+    media::{send_voice_cmd, start_voice_session, stop_active_voice},
 };
 use crate::{
     action::{Action, Effect},
@@ -51,10 +52,7 @@ pub(super) fn init_meet_updates(
 
 pub(super) async fn shutdown_sessions(ctx: &mut RuntimeContext) {
     ctx.pending_initial_jwt = None;
-    stop_local_preview(ctx).await;
-    if let Some(voice) = ctx.active_voice.take() {
-        stop_voice_gracefully(voice).await;
-    }
+    stop_active_voice(ctx).await;
     if let Some(handle) = ctx.active_session.take() {
         disconnect_gracefully(handle).await;
     }
@@ -333,4 +331,11 @@ async fn start_meet_session(
         generation,
         ctx.tx.clone(),
     ));
+    if ctx.endpoints.is_overridden() {
+        ctx.demo_media = Some(DemoMediaHandle::spawn(
+            ctx.voice_generation,
+            ctx.demo_video_dir.clone(),
+            ctx.tx.clone(),
+        ));
+    }
 }
