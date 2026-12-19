@@ -1,6 +1,6 @@
 import React from 'react';
 import { AbsoluteFill, Easing, interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
-import { ALL_LED_ACCENTS, FONT_MONO, FONT_SANS, FUTURE_MODULES, MODULES } from '../brand';
+import { ALL_LED_ACCENTS, FONT_MONO, FONT_SANS, FUTURE_MODULES, MODULES, UI_COLORS } from '../brand';
 import { DotMatrix } from '../components/DotMatrix';
 
 const EASE_OUT = Easing.bezier(0.22, 1, 0.36, 1);
@@ -63,7 +63,7 @@ export const OutroScene: React.FC = () => {
                 fontFamily: FONT_MONO,
                 fontSize: 15,
                 letterSpacing: '0.16em',
-                color: '#8E8EA6',
+                color: UI_COLORS.muted,
                 textTransform: 'uppercase',
               }}
             >
@@ -74,14 +74,14 @@ export const OutroScene: React.FC = () => {
                 fontFamily: FONT_SANS,
                 fontSize: 52,
                 fontWeight: 700,
-                color: '#F4F4F7',
+                color: UI_COLORS.primary,
                 letterSpacing: '-0.03em',
                 marginTop: 8,
               }}
             >
               Maybe Coming Soon™
             </div>
-            <div style={{ fontFamily: FONT_MONO, fontSize: 16, color: '#7E7E98', marginTop: 8 }}>
+            <div style={{ fontFamily: FONT_MONO, fontSize: 16, color: UI_COLORS.muted, marginTop: 8 }}>
               powered by AI agents &amp; relentless human refactoring
             </div>
           </div>
@@ -115,10 +115,10 @@ export const OutroScene: React.FC = () => {
                   <DotMatrix moduleId={id} size={94} staggerStartFrame={20 + idx * 8} />
                   <div style={{ textAlign: 'center' }}>
                     <div style={{ fontFamily: FONT_MONO, fontSize: 16, fontWeight: 600 }}>
-                      <span style={{ color: '#8A8A9E' }}>kerm-</span>
+                      <span style={{ color: UI_COLORS.secondary }}>kerm-</span>
                       <span style={{ color: m.accent }}>{id}</span>
                     </div>
-                    <div style={{ fontFamily: FONT_MONO, fontSize: 12, color: '#6C6C84', marginTop: 4 }}>
+                    <div style={{ fontFamily: FONT_MONO, fontSize: 12, color: UI_COLORS.muted, marginTop: 4 }}>
                       {m.code}
                     </div>
                   </div>
@@ -165,7 +165,7 @@ export const OutroScene: React.FC = () => {
                     fontFamily: FONT_SANS,
                     fontSize: 84,
                     fontWeight: 700,
-                    color: '#F4F4F7',
+                    color: UI_COLORS.primary,
                     letterSpacing: '-0.045em',
                     lineHeight: 0.95,
                   }}
@@ -178,9 +178,9 @@ export const OutroScene: React.FC = () => {
                     fontSize: 16,
                     fontWeight: 600,
                     letterSpacing: '0.14em',
-                    color: '#9898AE',
+                    color: UI_COLORS.secondary,
                     backgroundColor: '#1B1B26',
-                    border: '1px solid rgba(255,255,255,0.09)',
+                    border: `1px solid ${UI_COLORS.borderSubtle}`,
                     padding: '6px 14px',
                     borderRadius: 8,
                     marginTop: 10,
@@ -210,7 +210,7 @@ export const OutroScene: React.FC = () => {
                     />
                   );
                 })}
-                <span style={{ fontFamily: FONT_MONO, fontSize: 14, color: '#7C7C94', marginLeft: 8 }}>
+                <span style={{ fontFamily: FONT_MONO, fontSize: 14, color: UI_COLORS.muted, marginLeft: 8 }}>
                   KRM-00
                 </span>
               </div>
@@ -236,7 +236,7 @@ export const OutroScene: React.FC = () => {
                     borderRadius: 10,
                     backgroundColor: '#14141E',
                     border: `1px solid ${item.color}44`,
-                    color: '#E6E6F2',
+                    color: UI_COLORS.primary,
                     opacity: cIn,
                     transform: cIn === 1 ? 'none' : `translateY(${interpolate(cIn, [0, 1], [14, 0])}px)`,
                   }}
@@ -251,7 +251,7 @@ export const OutroScene: React.FC = () => {
             style={{
               fontFamily: FONT_MONO,
               fontSize: 15,
-              color: '#7E7E98',
+              color: UI_COLORS.muted,
               letterSpacing: '0.04em',
               opacity: interpolate(frame, [278, 308], [0, 1], {
                 extrapolateLeft: 'clamp',

@@ -1,34 +1,17 @@
 import React from 'react';
-import { AbsoluteFill, Easing, interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
-import { ALL_LED_ACCENTS, FONT_MONO, FONT_SANS, MODULES } from '../brand';
+import { AbsoluteFill, Easing, interpolate, useCurrentFrame } from 'remotion';
+import { ALL_LED_ACCENTS, FONT_MONO, FONT_SANS, MODULES, UI_COLORS } from '../brand';
 import { DotMatrix } from '../components/DotMatrix';
 
 const EASE_OUT = Easing.bezier(0.22, 1, 0.36, 1);
 
 export const IntroScene: React.FC = () => {
   const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
 
-  const shiftX = interpolate(frame, [64, 108], [0, 1], {
-    extrapolateLeft: 'clamp',
-    extrapolateRight: 'clamp',
-    easing: EASE_OUT,
-  });
-
-  const wordmarkIn = interpolate(frame, [76, 114], [0, 1], {
-    extrapolateLeft: 'clamp',
-    extrapolateRight: 'clamp',
-    easing: EASE_OUT,
-  });
-
-  const taglineIn = interpolate(frame, [122, 162], [0, 1], {
-    extrapolateLeft: 'clamp',
-    extrapolateRight: 'clamp',
-    easing: EASE_OUT,
-  });
-
-  // Smooth exit glide + crossfade (276..312)
-  const exitProgress = interpolate(frame, [276, 310], [0, 1], {
+  // Total: 180 frames = 3.0s @ 60fps.
+  // Frame 0 is a complete, crisp Hero Poster Frame; subtle kinetic motion runs through 0..148,
+  // followed by a smooth exit glide + crossfade across 148..178 (24-frame overlap with ChatScene).
+  const exitProgress = interpolate(frame, [148, 178], [0, 1], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
     easing: EASE_OUT,
@@ -36,10 +19,14 @@ export const IntroScene: React.FC = () => {
   const fadeOut = 1 - exitProgress;
   const exitY = interpolate(exitProgress, [0, 1], [0, -24]);
 
-  const glowOpacity = interpolate(frame, [0, 40, 276, 310], [0, 1, 1, 0], {
-    extrapolateLeft: 'clamp',
-    extrapolateRight: 'clamp',
-  });
+  // Subtle ambient glow breathing (0.85 -> 1.0 -> 0.85) and gentle micro-lift before exit
+  const breathWave = Math.sin((Math.min(frame, 148) / 148) * Math.PI);
+  const glowOpacity = (0.85 + 0.15 * breathWave) * fadeOut;
+  const breathY = -4 * breathWave;
+  const lockupY = breathY + exitY;
+
+  // Smooth traveling LED highlight wave across the 9 module LEDs (all LEDs stay fully visible at frame 0)
+  const wavePos = ((frame * 0.09) % 12) - 1.5;
 
   return (
     <AbsoluteFill
@@ -69,7 +56,7 @@ export const IntroScene: React.FC = () => {
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
-          transform: exitY === 0 ? 'none' : `translateY(${exitY}px)`,
+          transform: lockupY === 0 ? 'none' : `translateY(${lockupY}px)`,
           zIndex: 1,
         }}
       >
@@ -77,28 +64,19 @@ export const IntroScene: React.FC = () => {
           style={{
             display: 'flex',
             alignItems: 'center',
-            gap: interpolate(shiftX, [0, 1], [0, 44]),
+            gap: 44,
           }}
         >
-          <div style={{ transform: shiftX === 1 ? 'none' : `scale(${interpolate(shiftX, [0, 1], [1.18, 1])})` }}>
-            <DotMatrix moduleId="kerm" size={168} staggerStartFrame={12} />
-          </div>
+          <DotMatrix moduleId="kerm" size={168} />
 
-          <div
-            style={{
-              width: interpolate(shiftX, [0, 1], [0, 430]),
-              overflow: 'hidden',
-              opacity: wordmarkIn,
-              transform: wordmarkIn === 1 ? 'none' : `translateX(${interpolate(wordmarkIn, [0, 1], [-22, 0])}px)`,
-            }}
-          >
+          <div style={{ width: 430 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 18 }}>
               <span
                 style={{
                   fontFamily: FONT_SANS,
                   fontSize: 92,
                   fontWeight: 700,
-                  color: '#F4F4F7',
+                  color: UI_COLORS.primary,
                   letterSpacing: '-0.045em',
                   lineHeight: 0.95,
                 }}
@@ -111,9 +89,9 @@ export const IntroScene: React.FC = () => {
                   fontSize: 18,
                   fontWeight: 600,
                   letterSpacing: '0.14em',
-                  color: '#9898AE',
+                  color: UI_COLORS.secondary,
                   backgroundColor: '#1B1B26',
-                  border: '1px solid rgba(255,255,255,0.09)',
+                  border: `1px solid ${UI_COLORS.borderSubtle}`,
                   padding: '6px 14px',
                   borderRadius: 8,
                   marginTop: 12,
@@ -126,11 +104,10 @@ export const IntroScene: React.FC = () => {
             {/* 9 Module LED strip + KRM-00 */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 18 }}>
               {ALL_LED_ACCENTS.map((color, idx) => {
-                const ledSpring = spring({
-                  frame: frame - 96 - idx * 3,
-                  fps,
-                  config: { damping: 16, stiffness: 180 },
-                });
+                const dist = Math.abs(idx - wavePos);
+                const boost = Math.max(0, 1 - dist / 1.8);
+                const ledScale = 1 + boost * 0.36;
+                const glowRadius = 12 + boost * 10;
                 return (
                   <div
                     key={color}
@@ -139,8 +116,8 @@ export const IntroScene: React.FC = () => {
                       height: 9,
                       borderRadius: 99,
                       backgroundColor: color,
-                      transform: `scale(${ledSpring})`,
-                      boxShadow: `0 0 12px ${color}`,
+                      transform: ledScale === 1 ? 'none' : `scale(${ledScale})`,
+                      boxShadow: `0 0 ${glowRadius}px ${color}`,
                     }}
                   />
                 );
@@ -149,7 +126,7 @@ export const IntroScene: React.FC = () => {
                 style={{
                   fontFamily: FONT_MONO,
                   fontSize: 15,
-                  color: '#7C7C94',
+                  color: UI_COLORS.muted,
                   marginLeft: 10,
                   letterSpacing: '0.08em',
                 }}
@@ -160,12 +137,10 @@ export const IntroScene: React.FC = () => {
           </div>
         </div>
 
-        {/* Kinetic Tagline + staggered pills */}
+        {/* Tagline + capability pills */}
         <div
           style={{
             marginTop: 52,
-            opacity: taglineIn,
-            transform: taglineIn === 1 ? 'none' : `translateY(${interpolate(taglineIn, [0, 1], [18, 0])}px)`,
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
@@ -177,35 +152,34 @@ export const IntroScene: React.FC = () => {
               fontFamily: FONT_SANS,
               fontSize: 34,
               fontWeight: 500,
-              color: '#D6D6E4',
+              color: UI_COLORS.secondary,
               letterSpacing: '-0.02em',
             }}
           >
             kSuite. <span style={{ color: MODULES.kerm.accent }}>In your terminal.</span>
           </div>
-          <div style={{ display: 'flex', gap: 12, fontFamily: FONT_MONO, fontSize: 14, color: '#8E8EA6' }}>
-            {['Pure Rust', 'Modular TUI', 'Keyboard-First'].map((pill, idx) => {
-              const pIn = interpolate(frame, [145 + idx * 8, 170 + idx * 8], [0, 1], {
-                extrapolateLeft: 'clamp',
-                extrapolateRight: 'clamp',
-                easing: EASE_OUT,
-              });
-              return (
-                <span
-                  key={pill}
-                  style={{
-                    padding: '6px 14px',
-                    borderRadius: 99,
-                    backgroundColor: 'rgba(255,255,255,0.04)',
-                    border: '1px solid rgba(255,255,255,0.08)',
-                    opacity: pIn,
-                    transform: pIn === 1 ? 'none' : `translateY(${interpolate(pIn, [0, 1], [10, 0])}px)`,
-                  }}
-                >
-                  {pill}
-                </span>
-              );
-            })}
+          <div
+            style={{
+              display: 'flex',
+              gap: 12,
+              fontFamily: FONT_MONO,
+              fontSize: 14,
+              color: UI_COLORS.muted,
+            }}
+          >
+            {['Pure Rust', 'Modular TUI', 'Keyboard-First'].map((pill) => (
+              <span
+                key={pill}
+                style={{
+                  padding: '6px 14px',
+                  borderRadius: 99,
+                  backgroundColor: 'rgba(255,255,255,0.04)',
+                  border: `1px solid ${UI_COLORS.borderSubtle}`,
+                }}
+              >
+                {pill}
+              </span>
+            ))}
           </div>
         </div>
       </div>

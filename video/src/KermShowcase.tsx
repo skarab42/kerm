@@ -6,18 +6,18 @@ import { ChatScene } from './scenes/ChatScene';
 import { MeetScene } from './scenes/MeetScene';
 import { OutroScene } from './scenes/OutroScene';
 
-// Total: 2460 frames = 41.0s @ 60fps with smooth 24-frame overlapping scene crossfades
+// Total: 2328 frames = 38.8s @ 60fps with smooth 24-frame overlapping scene crossfades
 export const KermShowcase: React.FC = () => {
   const frame = useCurrentFrame();
 
-  const progressPct = interpolate(frame, [0, 2460], [0, 100], {
+  const progressPct = interpolate(frame, [0, 2328], [0, 100], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
 
   const barColor = interpolateColors(
     frame,
-    [0, 300, 1180, 2020, 2460],
+    [0, 168, 1068, 1908, 2328],
     [
       MODULES.kerm.accent,
       MODULES.chat.accent,
@@ -40,16 +40,16 @@ export const KermShowcase: React.FC = () => {
         }}
       />
 
-      <Sequence from={0} durationInFrames={312}>
+      <Sequence from={0} durationInFrames={180}>
         <IntroScene />
       </Sequence>
-      <Sequence from={288} durationInFrames={924}>
+      <Sequence from={156} durationInFrames={924}>
         <ChatScene />
       </Sequence>
-      <Sequence from={1188} durationInFrames={864}>
+      <Sequence from={1056} durationInFrames={864}>
         <MeetScene />
       </Sequence>
-      <Sequence from={2028} durationInFrames={432}>
+      <Sequence from={1896} durationInFrames={432}>
         <OutroScene />
       </Sequence>
 

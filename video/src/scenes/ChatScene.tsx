@@ -7,7 +7,7 @@ import {
   staticFile,
   useCurrentFrame,
 } from 'remotion';
-import { FONT_MONO, FONT_SANS, MODULES } from '../brand';
+import { FONT_MONO, FONT_SANS, MODULES, UI_COLORS } from '../brand';
 import { DotMatrix } from '../components/DotMatrix';
 
 const EASE_OUT = Easing.bezier(0.22, 1, 0.36, 1);
@@ -93,7 +93,7 @@ export const ChatScene: React.FC = () => {
                   fontFamily: FONT_SANS,
                   fontSize: 34,
                   fontWeight: 700,
-                  color: '#F4F4F7',
+                  color: UI_COLORS.primary,
                   letterSpacing: '-0.04em',
                   lineHeight: 1,
                 }}
@@ -119,19 +119,19 @@ export const ChatScene: React.FC = () => {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-            <span style={{ fontFamily: FONT_SANS, fontSize: 17, color: '#A0A0B8' }}>
+            <span style={{ fontFamily: FONT_SANS, fontSize: 17, color: UI_COLORS.secondary }}>
               {MODULES.chat.tagline}
             </span>
             <span
               style={{
                 fontFamily: FONT_MONO,
                 fontSize: 12,
-                color: '#6E6E88',
+                color: UI_COLORS.muted,
                 letterSpacing: '0.1em',
                 padding: '4px 10px',
                 borderRadius: 6,
                 backgroundColor: 'rgba(255,255,255,0.03)',
-                border: '1px solid rgba(255,255,255,0.08)',
+                border: `1px solid ${UI_COLORS.borderSubtle}`,
               }}
             >
               {MODULES.chat.code}
@@ -146,7 +146,7 @@ export const ChatScene: React.FC = () => {
             height: VIDEO_HEIGHT,
             borderRadius: 14,
             overflow: 'hidden',
-            border: '1px solid rgba(255,255,255,0.10)',
+            border: `1px solid ${UI_COLORS.borderSubtle}`,
             boxShadow: `0 36px 90px rgba(0,0,0,0.68), 0 0 110px ${accent}24`,
             backgroundColor: '#1E1E2E',
           }}
@@ -179,8 +179,8 @@ export const ChatScene: React.FC = () => {
                   padding: '7px 15px',
                   borderRadius: 99,
                   backgroundColor: isActive ? `${accent}1C` : 'rgba(255,255,255,0.04)',
-                  border: `1px solid ${isActive ? `${accent}88` : 'rgba(255,255,255,0.10)'}`,
-                  color: isActive ? '#F4F4F7' : '#8E8EA8',
+                  border: `1px solid ${isActive ? `${accent}88` : UI_COLORS.borderSubtle}`,
+                  color: isActive ? UI_COLORS.primary : UI_COLORS.muted,
                   boxShadow: isActive ? `0 0 20px ${accent}22` : 'none',
                   opacity: pillIn,
                   transform:
@@ -189,7 +189,7 @@ export const ChatScene: React.FC = () => {
                       : `translateY(${Math.round(interpolate(pillIn, [0, 1], [10, 0]))}px)`,
                 }}
               >
-                <span style={{ color: isActive ? accent : '#5A5A74' }}>●</span> {beat.label}
+                <span style={{ color: isActive ? accent : UI_COLORS.muted }}>●</span> {beat.label}
               </span>
             );
           })}

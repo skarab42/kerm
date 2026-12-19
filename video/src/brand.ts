@@ -298,6 +298,13 @@ export const TUI_THEMES: Record<TuiThemeName, TuiTheme> = {
   },
 };
 
+export const UI_COLORS = {
+  primary: '#F4F4F7',
+  secondary: '#C2C2D6',
+  muted: '#9A9AB6',
+  borderSubtle: 'rgba(255,255,255,0.12)',
+} as const;
+
 export const FONT_SANS =
   "-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif";
 export const FONT_MONO =
