@@ -1,9 +1,10 @@
 import React from 'react';
-import { AbsoluteFill, OffthreadVideo, staticFile, useCurrentFrame } from 'remotion';
-import { MODULES, RADIUS, UI_COLORS } from '../brand';
+import { AbsoluteFill, OffthreadVideo, interpolate, staticFile, useCurrentFrame } from 'remotion';
+import { FONT_MONO, MODULES, RADIUS, UI_COLORS } from '../brand';
 import { HardwareIndexRail } from '../components/HardwareIndexRail';
 import {
   CHAT_DURATION,
+  EASE_OUT,
   STAGE_HEIGHT,
   STAGE_LEFT,
   STAGE_TOP,
@@ -12,14 +13,17 @@ import {
 } from '../timeline';
 
 // Synchronized to the beats in `docs/demos/chat/showcase-chat.tape` (60fps local frames),
-// ending cleanly at `> /meet` right before `MeetScene` continues into full-screen `kerm-meet`.
+// holding `> /meet @alice` cleanly for >= 1.25s before `MeetScene` continues into full-screen `kerm-meet`.
 const FEATURE_BEATS = [
   { num: '01', label: 'Markdown', start: 0, end: 188 },
   { num: '02', label: 'Ctrl+K & Reactions', start: 188, end: 452 },
   { num: '03', label: 'Threads & Pusher', start: 452, end: 722 },
   { num: '04', label: '/search', start: 722, end: 910 },
-  { num: '05', label: '/theme & /meet', start: 910, end: CHAT_DURATION },
+  { num: '05', label: '/theme & /meet @alice', start: 910, end: CHAT_DURATION },
 ] as const;
+
+// Hardware command callout timed to `/meet @al` -> `/meet @alice` (~20.3s..22.3s in `chat-showcase.mp4`).
+const MEET_HUD_START = 1220;
 
 export const ChatScene: React.FC = () => {
   const frame = useCurrentFrame();
@@ -30,6 +34,14 @@ export const ChatScene: React.FC = () => {
     frame,
     CHAT_DURATION,
   );
+
+  const hudProgress = interpolate(frame, [MEET_HUD_START, MEET_HUD_START + 14], [0, 1], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+    easing: EASE_OUT,
+  });
+  const hudOpacity = hudProgress * stageOpacity;
+  const hudTranslateY = interpolate(hudProgress, [0, 1], [6, 0]);
 
   return (
     <AbsoluteFill style={{ overflow: 'hidden' }}>
@@ -62,6 +74,37 @@ export const ChatScene: React.FC = () => {
             display: 'block',
           }}
         />
+
+        {/* Crisp hardware command callout HUD paired with `> /meet @alice` above the bottom bar */}
+        {hudOpacity > 0.005 ? (
+          <div
+            style={{
+              position: 'absolute',
+              right: 24,
+              bottom: 70,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              padding: '8px 14px',
+              borderRadius: RADIUS.badge,
+              backgroundColor: '#0F111A',
+              border: `1px solid ${accent}`,
+              boxShadow: '0 8px 24px rgba(0,0,0,0.55)',
+              fontFamily: FONT_MONO,
+              fontSize: 15,
+              lineHeight: 1,
+              letterSpacing: '0.01em',
+              opacity: hudOpacity,
+              transform: hudTranslateY === 0 ? 'none' : `translateY(${hudTranslateY}px)`,
+              pointerEvents: 'none',
+            }}
+          >
+            <span style={{ color: accent, fontWeight: 700 }}>▸</span>
+            <span style={{ color: UI_COLORS.primary, fontWeight: 600 }}>/meet @alice</span>
+            <span style={{ color: UI_COLORS.muted, padding: '0 2px' }}>→</span>
+            <span style={{ color: MODULES.meet.accent, fontWeight: 500 }}>launching kerm-meet</span>
+          </div>
+        ) : null}
       </div>
 
       {/* Minimal hardware index rail aligned to 1480px (zero rounded pill clutter) */}

@@ -10,7 +10,7 @@ import {
 import { MODULES, RADIUS, UI_COLORS } from '../brand';
 import { HardwareIndexRail } from '../components/HardwareIndexRail';
 import {
-  EASE_OUT,
+  EASE_SPLIT,
   MEET_DURATION,
   STAGE_HEIGHT,
   STAGE_LEFT,
@@ -19,26 +19,34 @@ import {
   computeStageEnvelope,
 } from '../timeline';
 
-// Phase 1: full-screen `kerm-meet` captured directly from `chat-showcase.mp4` after `/meet` (21.0s..24.8s @ 60fps).
-const MEET_HANDOFF_FRAME = 1260;
-const MEET_HANDOFF_END = 1488;
-const SPLIT_START = 180;
-const SPLIT_TRANSITION = 30;
-const SPLIT_END = SPLIT_START + SPLIT_TRANSITION;
+// Phase 1: full-screen `kerm-meet` (`@alice`, `laurent`) captured directly from `chat-showcase.mp4`
+// right after `/meet @alice` (23.30s..26.50s @ 60fps = 192 frames, strictly before Ctrl+C).
+const MEET_HANDOFF_FRAME = 1398;
+const MEET_HANDOFF_END = 1590;
 
-// Phase 2: simultaneous 50/50 split-screen (`732 + 16 + 732 = 1480`).
+// Smooth 54-frame (0.90s) split-screen transition with a 12-frame right-pane stagger:
+// left pane + full-screen crossfade over 150..192 (42f), right pane unfolds over 162..204 (42f).
+const SPLIT_START = 150;
+const SPLIT_LEFT_DURATION = 42;
+const SPLIT_RIGHT_STAGGER = 12;
+const SPLIT_LEFT_END = SPLIT_START + SPLIT_LEFT_DURATION; // 192
+const SPLIT_RIGHT_START = SPLIT_START + SPLIT_RIGHT_STAGGER; // 162
+const SPLIT_END = SPLIT_RIGHT_START + SPLIT_LEFT_DURATION; // 204 (54 frames total)
+
+// Phase 2: simultaneous 50/50 split-screen (`732 + 16 + 732 = 1480` pixel-exact with border-box).
 const SPLIT_PANE_WIDTH = 732;
 const SPLIT_GAP = 16;
-const SPLIT_DURATION = MEET_DURATION - SPLIT_START; // 720 frames (12.0s; strictly < 12.56s Ctrl+C in both MP4s)
+const SPLIT_DURATION = MEET_DURATION - SPLIT_START; // 930 frames (15.5s; strictly < 15.7s Alex Ctrl+C)
 
 const MEET_BEATS = [
-  { num: '01', label: '/meet from Chat', start: 0, end: SPLIT_START },
-  { num: '02', label: 'Standalone Lobby', start: SPLIT_START, end: 330 },
-  { num: '03', label: 'Live XMPP & VU', start: 330, end: 600 },
-  { num: '04', label: 'Halfblocks Video', start: 600, end: MEET_DURATION },
+  { num: '01', label: '/meet @alice', start: 0, end: SPLIT_START },
+  { num: '02', label: 'alice@workstation', start: SPLIT_START, end: 420 },
+  { num: '03', label: 'Live Camera & Hand', start: 420, end: 690 },
+  { num: '04', label: 'Bidirectional XMPP', start: 690, end: MEET_DURATION },
 ] as const;
 
 const PANE_FRAME_STYLE: React.CSSProperties = {
+  boxSizing: 'border-box',
   borderRadius: RADIUS.window,
   overflow: 'hidden',
   border: `1px solid ${UI_COLORS.borderSubtle}`,
@@ -55,16 +63,27 @@ export const MeetScene: React.FC = () => {
     MEET_DURATION,
   );
 
-  // Smooth hardware handoff from full-screen `kerm-meet` into the 50/50 Alex & Alice split
-  const splitProgress = interpolate(frame, [SPLIT_START, SPLIT_END], [0, 1], {
+  // Smooth 54-frame hardware split: left pane transitions over 42f, right pane unfolds with a 12f stagger
+  const leftProgress = interpolate(frame, [SPLIT_START, SPLIT_LEFT_END], [0, 1], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
-    easing: EASE_OUT,
+    easing: EASE_SPLIT,
   });
-  const fullScreenOpacity = 1 - splitProgress;
-  const fullScreenScale = interpolate(splitProgress, [0, 1], [1, 0.985]);
-  const splitClipPct = interpolate(splitProgress, [0, 1], [8, 0]);
-  const splitPaneScale = interpolate(splitProgress, [0, 1], [0.985, 1]);
+  const rightProgress = interpolate(frame, [SPLIT_RIGHT_START, SPLIT_END], [0, 1], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+    easing: EASE_SPLIT,
+  });
+
+  const fullScreenOpacity = 1 - leftProgress;
+  const fullScreenScale = interpolate(leftProgress, [0, 1], [1, 0.985]);
+
+  const leftScale = interpolate(leftProgress, [0, 1], [0.985, 1]);
+  const leftClipPct = interpolate(leftProgress, [0, 1], [6, 0]);
+
+  const rightScale = interpolate(rightProgress, [0, 1], [0.985, 1]);
+  const rightTranslateX = interpolate(rightProgress, [0, 1], [14, 0]);
+  const rightClipPct = interpolate(rightProgress, [0, 1], [6, 0]);
 
   return (
     <AbsoluteFill style={{ overflow: 'hidden' }}>
@@ -81,8 +100,8 @@ export const MeetScene: React.FC = () => {
             totalClipPct === 0 ? 'none' : `inset(${totalClipPct}% 0 0 0 round ${RADIUS.window}px)`,
         }}
       >
-        {/* Phase 1: Real full-screen `kerm-meet` right after `/meet` handoff from `kerm-chat` */}
-        <Sequence from={0} durationInFrames={SPLIT_END}>
+        {/* Phase 1: Real full-screen `kerm-meet` right after `/meet @alice` handoff from `kerm-chat` */}
+        <Sequence from={0} durationInFrames={SPLIT_LEFT_END}>
           <div
             style={{
               ...PANE_FRAME_STYLE,
@@ -98,15 +117,15 @@ export const MeetScene: React.FC = () => {
               trimAfter={MEET_HANDOFF_END}
               muted
               style={{
-                width: STAGE_WIDTH,
-                height: STAGE_HEIGHT,
+                width: '100%',
+                height: '100%',
                 display: 'block',
               }}
             />
           </div>
         </Sequence>
 
-        {/* Phase 2: Simultaneous 50/50 split-screen (Alex in #dev on left, Alice from Lobby -> #dev on right) */}
+        {/* Phase 2: Simultaneous 50/50 split-screen (Alex in `@alice` on left, Alice from shell -> Lobby -> `acme-alice` on right) */}
         <Sequence from={SPLIT_START} durationInFrames={SPLIT_DURATION}>
           <div
             style={{
@@ -114,35 +133,56 @@ export const MeetScene: React.FC = () => {
               inset: 0,
               display: 'flex',
               gap: SPLIT_GAP,
-              opacity: splitProgress,
-              transform: splitPaneScale === 1 ? 'none' : `scale(${splitPaneScale})`,
-              clipPath:
-                splitClipPct === 0
-                  ? 'none'
-                  : `inset(${splitClipPct}% 0 0 0 round ${RADIUS.window}px)`,
             }}
           >
-            <div style={{ ...PANE_FRAME_STYLE, width: SPLIT_PANE_WIDTH, height: STAGE_HEIGHT }}>
+            <div
+              style={{
+                ...PANE_FRAME_STYLE,
+                width: SPLIT_PANE_WIDTH,
+                height: STAGE_HEIGHT,
+                opacity: leftProgress,
+                transform: leftScale === 1 ? 'none' : `scale(${leftScale})`,
+                clipPath:
+                  leftClipPct === 0
+                    ? 'none'
+                    : `inset(${leftClipPct}% 0 0 0 round ${RADIUS.window}px)`,
+              }}
+            >
               <OffthreadVideo
                 src={staticFile('captures/meet-split-alex.mp4')}
                 trimAfter={SPLIT_DURATION}
                 muted
                 style={{
-                  width: SPLIT_PANE_WIDTH,
-                  height: STAGE_HEIGHT,
+                  width: '100%',
+                  height: '100%',
                   display: 'block',
                 }}
               />
             </div>
 
-            <div style={{ ...PANE_FRAME_STYLE, width: SPLIT_PANE_WIDTH, height: STAGE_HEIGHT }}>
+            <div
+              style={{
+                ...PANE_FRAME_STYLE,
+                width: SPLIT_PANE_WIDTH,
+                height: STAGE_HEIGHT,
+                opacity: rightProgress,
+                transform:
+                  rightScale === 1 && rightTranslateX === 0
+                    ? 'none'
+                    : `translateX(${rightTranslateX}px) scale(${rightScale})`,
+                clipPath:
+                  rightClipPct === 0
+                    ? 'none'
+                    : `inset(${rightClipPct}% 0 0 0 round ${RADIUS.window}px)`,
+              }}
+            >
               <OffthreadVideo
                 src={staticFile('captures/meet-split-alice.mp4')}
                 trimAfter={SPLIT_DURATION}
                 muted
                 style={{
-                  width: SPLIT_PANE_WIDTH,
-                  height: STAGE_HEIGHT,
+                  width: '100%',
+                  height: '100%',
                   display: 'block',
                 }}
               />

@@ -505,3 +505,29 @@ async fn conference_start_answer_cancel_and_decline_round_trip() -> TestResult {
     server.shutdown().await;
     Ok(())
 }
+
+#[tokio::test]
+async fn dm_conference_derives_readable_peer_slug() -> TestResult {
+    let (server, client, sub) = start_demo_client().await?;
+    let snap = load_acme(&client).await?;
+    let alice_id = snap
+        .users
+        .iter()
+        .find(|u| u.username == "alice")
+        .map(|u| u.id)
+        .ok_or("missing alice")?;
+    let alice_id_str = alice_id.to_string();
+    let dm_id = snap
+        .channels
+        .iter()
+        .find(|c| c.name.contains(&alice_id_str))
+        .map(|c| c.id.to_string())
+        .ok_or("missing DM channel with alice")?;
+
+    let started = start_or_answer_conference(&client, &sub, &dm_id).await?;
+    assert_eq!(started.url, "https://kmeet.infomaniak.com/acme-alice");
+    assert_eq!(started.name, "@alice");
+
+    server.shutdown().await;
+    Ok(())
+}

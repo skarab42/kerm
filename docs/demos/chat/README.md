@@ -65,9 +65,9 @@ For each tape, `record.ps1` spawns fresh deterministic loopback demo servers (`k
   3. Dedicated Threads (`Ctrl+T`) 45/55 split view + live Pusher v7 reply (`↳ 4 rep` in both panes)
   4. Instant `/search v0.2` across seeded and newly sent posts
   5. Live `/theme` preview (`charm` → `tokyo` → `laurent`), applying `laurent`
-  6. Live `/meet` handoff — suspends `kerm-chat` and spawns sibling `kerm-meet` directly into `#dev` (inheriting `laurent` + English locale from the shared temp `config.toml`) with animated VU meters and Halfblocks portrait video
+  6. Live `/meet @alice` handoff — pauses on `@alice` autocomplete, holds `> /meet @alice` in the composer, then suspends `kerm-chat` and spawns sibling `kerm-meet` directly into 1-on-1 room `acme-alice` (inheriting `laurent` + English locale from the shared temp `config.toml`) where Alex toggles his Halfblocks camera ON (`v`)
 - **`docs/demos/meet/showcase-meet-alex.tape` + `showcase-meet-alice.tape` → `video/public/captures/meet-split-{alex,alice}.mp4` (`732×760` each, `_remotion-split.tape`):**
-  Recorded **concurrently** against a single shared `kerm-meet-demo` XMPP-over-WebSocket server: Alex is live in `#dev` (`--from-chat`) on the left while Alice starts in the standalone Lobby on the right, joins `acme-dev` live, exchanges real-time room chat messages, and sees Alex's raised hand (`h`) alongside Halfblocks video and VU meters.
+  Recorded **concurrently** against a single shared `kerm-meet-demo --no-seed-peers` XMPP-over-WebSocket server: Alex is live in `acme-alice` (`--from-chat --subject "@alice"`, camera ON) on the left while Alice starts on a real shell (`alice@workstation ~ $`), runs `kerm-meet`, enters `acme-alice` from the standalone Lobby, toggles her camera ON (`v`) so both sides show distinct Halfblocks portraits, exchanges live room chat messages, and sees Alex's raised hand (`h`).
 
 ---
 

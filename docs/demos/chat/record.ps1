@@ -79,11 +79,15 @@ function Start-DemoServer {
     param(
         [Parameter(Mandatory)][string]$BinaryPath,
         [Parameter(Mandatory)][string]$Label,
-        [Parameter(Mandatory)][string[]]$ExpectedKeys
+        [Parameter(Mandatory)][string[]]$ExpectedKeys,
+        [string[]]$Arguments = @()
     )
 
     $psi = [System.Diagnostics.ProcessStartInfo]::new()
     $psi.FileName = $BinaryPath
+    foreach ($arg in $Arguments) {
+        $psi.ArgumentList.Add($arg)
+    }
     $psi.UseShellExecute = $false
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
@@ -380,7 +384,7 @@ try {
                     # English locale so showcase captures stay locale-independent on any host OS.
                     Set-Content -LiteralPath (Join-Path $chatConfigDir 'config.toml') -Value "[ui]`nlang = `"en`"`n" -Encoding utf8NoBOM
 
-                    $meetServer = Start-DemoServer -BinaryPath $meetDemoBin -Label 'kerm-meet-demo' -ExpectedKeys @('KERM_MEET_WS_URL')
+                    $meetServer = Start-DemoServer -BinaryPath $meetDemoBin -Label 'kerm-meet-demo' -ExpectedKeys @('KERM_MEET_WS_URL') -Arguments @('--no-seed-peers')
                     Write-Host "    Meet WS:  $($meetServer.Env['KERM_MEET_WS_URL'])" -ForegroundColor DarkGray
 
                     $env:KERM_MEET_WS_URL = $meetServer.Env['KERM_MEET_WS_URL']
@@ -398,7 +402,8 @@ try {
                 $relTapes = @($job.Files | ForEach-Object { [System.IO.Path]::GetRelativePath($repoRoot, $_.FullName) })
                 Write-Host "`n==> Recording concurrently: $($relTapes -join ' + ')..." -ForegroundColor Cyan
 
-                $meetServer = Start-DemoServer -BinaryPath $meetDemoBin -Label 'kerm-meet-demo' -ExpectedKeys @('KERM_MEET_WS_URL')
+                $meetArgs = if ($job.Kind -eq 'meet-split' -or $job.Files[0].Name -match '^showcase-') { @('--no-seed-peers') } else { @() }
+                $meetServer = Start-DemoServer -BinaryPath $meetDemoBin -Label 'kerm-meet-demo' -ExpectedKeys @('KERM_MEET_WS_URL') -Arguments $meetArgs
                 Write-Host "    Shared Meet WS: $($meetServer.Env['KERM_MEET_WS_URL'])" -ForegroundColor DarkGray
 
                 foreach ($relTape in $relTapes) {

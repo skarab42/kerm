@@ -4,7 +4,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::DemoStore;
+use super::{ChannelRecord, DemoState, DemoStore};
 
 const DEMO_MEET_JWT: &str = "kerm-demo-meet-jwt";
 
@@ -46,12 +46,7 @@ impl DemoStore {
             .ok()?;
         self.write(|state| {
             let channel = state.channels.get(&ch_uuid)?;
-            let slug = sanitize_room_slug(&channel.name);
-            let name = if channel.display_name.is_empty() {
-                channel.name.clone()
-            } else {
-                channel.display_name.clone()
-            };
+            let (slug, name) = conference_slug_and_name(state, channel);
             let call_id = state.next_id().to_string();
             let create_at = i64::try_from(state.next_timestamp_ms()).unwrap_or(i64::MAX);
             let me = state.me_id.to_string();
@@ -98,6 +93,43 @@ impl DemoStore {
             true
         })
     }
+}
+
+fn conference_slug_and_name(state: &DemoState, channel: &ChannelRecord) -> (String, String) {
+    if channel.kind == "D"
+        && let Some(peer_username) = dm_peer_username(state, &channel.name)
+    {
+        return (
+            sanitize_room_slug(peer_username),
+            format!("@{peer_username}"),
+        );
+    }
+    let name = if channel.display_name.is_empty() {
+        channel.name.clone()
+    } else {
+        channel.display_name.clone()
+    };
+    (sanitize_room_slug(&channel.name), name)
+}
+
+fn dm_peer_username<'a>(state: &'a DemoState, channel_name: &str) -> Option<&'a str> {
+    for raw in channel_name.split("__") {
+        match Uuid::parse_str(raw) {
+            Ok(id) if id != state.me_id => {
+                return state.users.get(&id).map(|user| user.username.as_str());
+            }
+            Ok(_) => {}
+            Err(err) => {
+                tracing::debug!(
+                    channel_name,
+                    segment = raw,
+                    error = %err,
+                    "ignoring non-UUID DM channel segment"
+                );
+            }
+        }
+    }
+    None
 }
 
 fn sanitize_room_slug(raw: &str) -> String {
