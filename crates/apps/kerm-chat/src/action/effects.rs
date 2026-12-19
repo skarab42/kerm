@@ -142,6 +142,7 @@ pub(crate) enum QueryEffect {
     LoadThreadsList(ThreadsListLoadParams),
     LoadScheduledPosts {
         generation: u64,
+        request_id: u64,
         subdomain: Subdomain,
         team_id: Uuid,
     },

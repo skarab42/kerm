@@ -53,7 +53,12 @@ pub(super) fn open_reschedule_modal(state: &mut AppState, entry: ScheduledPostEn
 pub(super) fn cmd_schedule(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> {
     match parse_schedule_command_arg_now(arg.unwrap_or("")) {
         Ok(ScheduleCommandArg::Empty) => {
-            state.set_info(t!("scheduled.cmd_usage").into_owned());
+            let key = state
+                .keymap
+                .composer
+                .primary_key(crate::keymap::ChatComposerAction::ScheduleMessage);
+            let key_label = key.as_deref().unwrap_or("Alt+s");
+            state.set_info(t!("scheduled.cmd_usage", key = key_label).into_owned());
             Vec::new()
         }
         Ok(ScheduleCommandArg::TimeOnly { .. }) => {

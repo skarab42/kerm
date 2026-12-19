@@ -105,7 +105,9 @@ pub(crate) fn draw(frame: &mut Frame<'_>, state: &AppState) {
 }
 
 fn render_main_workspace(frame: &mut Frame<'_>, area: Rect, total_width: u16, state: &AppState) {
-    let narrow_thread = state.thread.is_some() && total_width < thread::THREAD_SPLIT_MIN_WIDTH;
+    let narrow_thread = state.main_view != MainView::Drafts
+        && state.thread.is_some()
+        && total_width < thread::THREAD_SPLIT_MIN_WIDTH;
     let mut regions = state.layout.get();
     regions.narrow_thread_only = narrow_thread;
     state.layout.set(regions);

@@ -151,7 +151,14 @@ fn render_empty_state(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     }
     let msg = match state.drafts_view.tab {
         DraftsTab::Drafts => t!("drafts_view.empty_drafts").into_owned(),
-        DraftsTab::Scheduled => t!("drafts_view.empty_scheduled").into_owned(),
+        DraftsTab::Scheduled => {
+            let key = state
+                .keymap
+                .composer
+                .primary_key(crate::keymap::ChatComposerAction::ScheduleMessage);
+            let key_label = key.as_deref().unwrap_or("Alt+s");
+            t!("drafts_view.empty_scheduled", key = key_label).into_owned()
+        }
     };
     let prompt_h = area.height.min(2);
     let mid_y = area.y + area.height.saturating_sub(prompt_h) / 2;

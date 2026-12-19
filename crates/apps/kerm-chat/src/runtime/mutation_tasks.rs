@@ -185,6 +185,26 @@ fn channel_notify_props_failed_action(
     })
 }
 
+pub(super) fn dispatch_status_effect(ctx: &RuntimeContext, effect: crate::action::StatusEffect) {
+    match effect {
+        crate::action::StatusEffect::Update {
+            generation,
+            subdomain,
+            user_id,
+            status,
+        } => spawn_update_status(ctx, generation, subdomain, user_id, status),
+        crate::action::StatusEffect::SetCustom {
+            generation,
+            subdomain,
+            status,
+        } => spawn_set_custom_status(ctx, generation, subdomain, status),
+        crate::action::StatusEffect::ClearCustom {
+            generation,
+            subdomain,
+        } => spawn_clear_custom_status(ctx, generation, subdomain),
+    }
+}
+
 pub(super) fn spawn_update_category_mute(ctx: &RuntimeContext, params: CategoryMuteParams) {
     let generation = params.generation;
     ctx.spawn_api_result(

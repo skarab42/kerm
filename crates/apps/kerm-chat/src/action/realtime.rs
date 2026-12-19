@@ -228,8 +228,10 @@ fn handle_realtime_posts_event(
     (event_name, data): (&str, Option<&Value>),
 ) -> Vec<Effect> {
     if is_scheduled_post_event(event_name) {
+        let request_id = state.drafts_view.next_scheduled_request_id();
         return vec![Effect::Query(QueryEffect::LoadScheduledPosts {
             generation,
+            request_id,
             subdomain,
             team_id,
         })];

@@ -313,7 +313,7 @@ fn open_channel(state: &mut AppState, channel_id: Uuid) -> Vec<Effect> {
 
     let mut effects = flush_active_drafts(state);
     state.main_view = MainView::Channel;
-    if state.focus == FocusPane::ThreadsList {
+    if matches!(state.focus, FocusPane::ThreadsList | FocusPane::DraftsList) {
         state.focus = FocusPane::Composer;
         state.sync_composer_focus();
     }

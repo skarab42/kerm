@@ -6,16 +6,24 @@ use rust_i18n::t;
 
 use crate::{
     command::command_specs,
-    keymap::{ChatGlobalAction, ChatKeymap, ChatMessagesAction, ChatSidebarAction},
+    keymap::{
+        ChatComposerAction, ChatGlobalAction, ChatKeymap, ChatMessagesAction, ChatSidebarAction,
+    },
     state::AppState,
     ui::help_bar::pair_key,
 };
 
 const HELP_CMD_OVERRIDES: &[(&str, &str, Option<&str>)] = &[
     ("join", "/join | /ws", Some("help_modal.cmd_join_ws")),
+    ("msg", "/msg | /me", Some("help_modal.cmd_msg_me")),
     ("meet", "/meet [target|web|…]", None),
     ("mute", "/mute | /unmute", None),
     ("search", "/search | /saved", None),
+    (
+        "drafts",
+        "/drafts | /schedule",
+        Some("help_modal.cmd_drafts_schedule"),
+    ),
     (
         "theme",
         "/theme | /keymap",
@@ -78,31 +86,10 @@ fn help_keybinding_rows(km: &ChatKeymap) -> Vec<(String, String)> {
     let mut rows = Vec::new();
     push_help_group(
         &mut rows,
-        &[
-            km.global.primary_key(ChatGlobalAction::QuickSwitcher),
-            km.global.primary_key(ChatGlobalAction::Search),
-            km.global.primary_key(ChatGlobalAction::OpenThreads),
-            km.global.primary_key(ChatGlobalAction::OpenDrafts),
-        ],
+        &help_switcher_key_parts(km),
         "help_modal.key_switcher",
     );
-    push_help_group(
-        &mut rows,
-        &[
-            km.common.global.primary_key(CommonGlobalAction::FocusNext),
-            pair_key(
-                km.global.primary_key(ChatGlobalAction::PrevChannel),
-                km.global.primary_key(ChatGlobalAction::NextChannel),
-            ),
-            join_slash(&[
-                km.sidebar.primary_key(ChatSidebarAction::Mute),
-                km.sidebar
-                    .primary_key(ChatSidebarAction::ChannelNotifications),
-            ]),
-            km.common.global.primary_key(CommonGlobalAction::Dismiss),
-        ],
-        "help_modal.key_focus",
-    );
+    push_help_group(&mut rows, &help_focus_key_parts(km), "help_modal.key_focus");
     push_help_group(
         &mut rows,
         &[
@@ -110,6 +97,7 @@ fn help_keybinding_rows(km: &ChatKeymap) -> Vec<(String, String)> {
             km.messages
                 .primary_key(ChatMessagesAction::FocusComposer)
                 .or_else(|| km.sidebar.primary_key(ChatSidebarAction::FocusComposer)),
+            km.composer.primary_key(ChatComposerAction::ScheduleMessage),
             pair_key(
                 km.messages.primary_key(ChatMessagesAction::ScrollLeft),
                 km.messages.primary_key(ChatMessagesAction::ScrollRight),
@@ -123,6 +111,31 @@ fn help_keybinding_rows(km: &ChatKeymap) -> Vec<(String, String)> {
         "help_modal.key_messages",
     );
     rows
+}
+
+fn help_switcher_key_parts(km: &ChatKeymap) -> [Option<String>; 4] {
+    [
+        km.global.primary_key(ChatGlobalAction::QuickSwitcher),
+        km.global.primary_key(ChatGlobalAction::Search),
+        km.global.primary_key(ChatGlobalAction::OpenThreads),
+        km.global.primary_key(ChatGlobalAction::OpenDrafts),
+    ]
+}
+
+fn help_focus_key_parts(km: &ChatKeymap) -> [Option<String>; 4] {
+    [
+        km.common.global.primary_key(CommonGlobalAction::FocusNext),
+        pair_key(
+            km.global.primary_key(ChatGlobalAction::PrevChannel),
+            km.global.primary_key(ChatGlobalAction::NextChannel),
+        ),
+        join_slash(&[
+            km.sidebar.primary_key(ChatSidebarAction::Mute),
+            km.sidebar
+                .primary_key(ChatSidebarAction::ChannelNotifications),
+        ]),
+        km.common.global.primary_key(CommonGlobalAction::Dismiss),
+    ]
 }
 
 fn help_message_key_parts(km: &ChatKeymap) -> [Option<String>; 2] {
@@ -178,10 +191,10 @@ fn help_command_rows() -> Vec<(String, String)> {
         .filter(|spec| {
             !matches!(
                 spec.name,
-                "ws" | "unmute"
+                "ws" | "me"
+                    | "unmute"
                     | "saved"
                     | "threads"
-                    | "drafts"
                     | "schedule"
                     | "notify"
                     | "keymap"

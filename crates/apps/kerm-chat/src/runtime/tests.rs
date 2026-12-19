@@ -83,7 +83,7 @@ pub(super) fn isolated_config_store() -> std::io::Result<(TempDir, ConfigStore)>
     Ok((dir, store))
 }
 
-fn test_runtime_context(
+pub(super) fn test_runtime_context(
     api: ChatClient,
     tx: mpsc::Sender<Action>,
 ) -> std::io::Result<(TempDir, RuntimeContext)> {

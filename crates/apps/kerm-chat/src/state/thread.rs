@@ -83,10 +83,10 @@ impl AppState {
             self.focus,
             FocusPane::ThreadMessages | FocusPane::ThreadComposer
         ) {
-            self.focus = if self.main_view == MainView::Threads {
-                FocusPane::ThreadsList
-            } else {
-                FocusPane::Messages
+            self.focus = match self.main_view {
+                MainView::Threads => FocusPane::ThreadsList,
+                MainView::Drafts => FocusPane::DraftsList,
+                MainView::Channel => FocusPane::Messages,
             };
         }
         self.sync_composer_focus();
