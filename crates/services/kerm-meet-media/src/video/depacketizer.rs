@@ -68,12 +68,13 @@ impl Vp8RtpAssembler {
 
     fn begin_frame(&mut self, seq: u16, timestamp: u32, vp8_slice: &[u8]) -> bool {
         let is_keyframe = (vp8_slice[0] & 0x01) == 0;
-        let had_gap = self.active_ts.is_some()
+        let needs_keyframe = self.corrupted
+            || self.active_ts.is_some()
             || self
                 .last_seq
                 .is_some_and(|prev| seq != prev.wrapping_add(1));
         self.last_seq = Some(seq);
-        if had_gap && !is_keyframe {
+        if needs_keyframe && !is_keyframe {
             self.reset_corrupt();
             return false;
         }
@@ -241,6 +242,35 @@ mod tests {
         assert_eq!(
             asm.push_packet(1, 93_000, true, &oversized),
             AssemblerOutput::Corrupt
+        );
+    }
+
+    #[test]
+    fn rejects_contiguous_interframe_after_mid_frame_loss_until_keyframe() {
+        let mut asm = Vp8RtpAssembler::default();
+        // Start keyframe at seq=10, then drop seq=11.
+        assert_eq!(
+            asm.push_packet(10, 90_000, false, &[0x10, 0x00, 0x01]),
+            AssemblerOutput::Incomplete
+        );
+        // Continuation packet seq=12 (S=0, marker=true) detects the gap and marks stream corrupt.
+        assert_eq!(
+            asm.push_packet(12, 90_000, true, &[0x00, 0x02]),
+            AssemblerOutput::Corrupt
+        );
+        // Next frame is an interframe with contiguous seq=13 (S=1, marker=true):
+        // must remain Corrupt until a recovery keyframe arrives.
+        assert_eq!(
+            asm.push_packet(13, 93_000, true, &[0x10, 0x01, 0xAA]),
+            AssemblerOutput::Corrupt
+        );
+        // Subsequent recovery keyframe clears corrupted state and emits the frame.
+        assert_eq!(
+            asm.push_packet(14, 96_000, true, &[0x10, 0x00, 0xBB]),
+            AssemblerOutput::Frame {
+                data: vec![0x00, 0xBB],
+                is_keyframe: true,
+            }
         );
     }
 }
