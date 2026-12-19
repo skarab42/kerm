@@ -169,12 +169,29 @@ fn stanza_to_event(state: &mut SessionState, stanza: IncomingStanza) -> Option<M
             state.extdisco_settled = true;
             Some(MeetEvent::ExtDiscoServices(services))
         }
+        IncomingStanza::IqResult { id } => {
+            if state.pending_ping_id.as_deref() == Some(id.as_str()) {
+                state.pending_ping_id = None;
+            }
+            None
+        }
         IncomingStanza::IqError { id, message } if id == EXTDISCO_IQ_ID => {
             state.extdisco_settled = true;
             debug!(
                 iq_id = %id,
                 error = %message,
                 "optional TURN/STUN discovery rejected; continuing without relay"
+            );
+            None
+        }
+        IncomingStanza::IqError { id, message }
+            if state.pending_ping_id.as_deref() == Some(id.as_str()) =>
+        {
+            state.pending_ping_id = None;
+            debug!(
+                iq_id = %id,
+                error = %message,
+                "XMPP server replied with IQ error to keepalive ping; connection alive"
             );
             None
         }

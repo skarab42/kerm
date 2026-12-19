@@ -126,6 +126,19 @@ impl AudioPipeline {
         }
     }
 
+    /// Builds an inactive [`AudioPipeline`] reporting an [`AudioDeviceStatus::Unavailable`] error.
+    #[must_use]
+    pub(crate) fn unavailable(reason: String) -> Self {
+        Self {
+            input_stream: None,
+            output_stream: None,
+            capture_queue: new_sample_queue(),
+            playback_queue: new_sample_queue(),
+            errors: StreamErrorHandle::default(),
+            status: AudioDeviceStatus::Unavailable { reason },
+        }
+    }
+
     /// Creates a `Ready` pipeline paired with its error handle for deterministic stream-failure tests.
     #[cfg(test)]
     pub(crate) fn ready_for_test(input_name: &str, output_name: &str) -> (Self, StreamErrorHandle) {

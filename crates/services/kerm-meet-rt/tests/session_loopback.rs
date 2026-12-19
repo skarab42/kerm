@@ -976,3 +976,113 @@ async fn rejected_groupchat_message_emits_message_send_failed()
     timeout(Duration::from_secs(2), server).await???;
     Ok(())
 }
+
+#[tokio::test]
+async fn keepalive_pong_timeout_emits_error_and_disconnects()
+-> Result<(), Box<dyn std::error::Error>> {
+    init_test_tracing();
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let mut cfg = admission_config(listener.local_addr()?, Duration::from_secs(5))?;
+    cfg.keepalive_interval = Duration::from_millis(40);
+
+    let (saw_ping_tx, saw_ping_rx) = oneshot::channel();
+    let server = tokio::spawn(async move {
+        let mut ws = accept_mock_ws(listener).await?;
+        replay_mock_handshake(&mut ws, HANDSHAKE_EXCHANGES).await?;
+        let mut saw_ping_tx = Some(saw_ping_tx);
+        // Blackhole client keepalive pings without closing TCP.
+        while let Some(Ok(frame)) = ws.next().await {
+            if let Message::Text(txt) = frame
+                && txt.contains("urn:xmpp:ping")
+                && let Some(tx) = saw_ping_tx.take()
+            {
+                let _ = tx.send(());
+            }
+        }
+        Ok::<(), String>(())
+    });
+
+    let (ev_tx, mut ev_rx) = mpsc::channel(32);
+    let (_cmd_tx, cmd_rx) = mpsc::channel(4);
+    let client = tokio::spawn(run_session(cfg, ev_tx, cmd_rx));
+
+    timeout(Duration::from_secs(2), saw_ping_rx).await??;
+
+    let mut error_msg = None;
+    let mut saw_disconnected = false;
+    timeout(Duration::from_secs(2), async {
+        while let Some(ev) = ev_rx.recv().await {
+            match ev {
+                MeetEvent::Error(msg) => error_msg = Some(msg),
+                MeetEvent::ConnectionChanged(ConnectionState::Disconnected) => {
+                    saw_disconnected = true;
+                    break;
+                }
+                _ => {}
+            }
+        }
+    })
+    .await?;
+
+    let msg = error_msg.ok_or("expected MeetEvent::Error on keepalive pong timeout")?;
+    assert!(
+        msg.contains("ping_1") && msg.contains("timed out"),
+        "unexpected error message: {msg}"
+    );
+    assert!(saw_disconnected, "expected Disconnected after pong timeout");
+
+    timeout(Duration::from_secs(2), client).await??;
+    timeout(Duration::from_secs(2), server).await???;
+    Ok(())
+}
+
+#[tokio::test]
+async fn keepalive_pong_reply_keeps_session_alive_across_multiple_ticks()
+-> Result<(), Box<dyn std::error::Error>> {
+    init_test_tracing();
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let mut cfg = admission_config(listener.local_addr()?, Duration::from_secs(5))?;
+    cfg.keepalive_interval = Duration::from_millis(30);
+
+    let (pongs_done_tx, pongs_done_rx) = oneshot::channel();
+    let server = tokio::spawn(async move {
+        let mut ws = accept_mock_ws(listener).await?;
+        replay_mock_handshake(&mut ws, HANDSHAKE_EXCHANGES).await?;
+        let mut pong_count = 0_u32;
+        let mut done_tx = Some(pongs_done_tx);
+        while let Some(Ok(Message::Text(txt))) = ws.next().await {
+            if txt.contains("urn:xmpp:ping") {
+                pong_count += 1;
+                let reply = format!(
+                    "<iq from='test.local' id='ping_{pong_count}' type='result' xmlns='jabber:client'/>"
+                );
+                ws.send(Message::Text(reply.into()))
+                    .await
+                    .map_err(|err| err.to_string())?;
+                if pong_count == 2
+                    && let Some(tx) = done_tx.take()
+                {
+                    let _ = tx.send(());
+                }
+            } else if txt.contains("type=\"unavailable\"") {
+                break;
+            }
+        }
+        Ok::<(), String>(())
+    });
+
+    let (ev_tx, mut ev_rx) = mpsc::channel(32);
+    let (cmd_tx, cmd_rx) = mpsc::channel(4);
+    let client = tokio::spawn(run_session(cfg, ev_tx, cmd_rx));
+
+    timeout(Duration::from_secs(2), pongs_done_rx).await??;
+    cmd_tx.send(MeetCommand::Disconnect).await?;
+    timeout(
+        Duration::from_secs(2),
+        assert_clean_disconnect(&mut ev_rx, true),
+    )
+    .await??;
+    timeout(Duration::from_secs(2), client).await??;
+    timeout(Duration::from_secs(2), server).await???;
+    Ok(())
+}

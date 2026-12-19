@@ -1,5 +1,6 @@
 //! Async voice session runner connecting `VoicePeer`, UDP socket, optional `TurnRelay`, and `AudioPipeline`.
 
+mod audio;
 mod camera;
 mod commands;
 mod net;
@@ -17,22 +18,22 @@ use tokio::{
 use tracing::{debug, info, warn};
 
 use self::{
+    audio::AudioIoState,
     camera::{CameraTxEvent, CameraTxState},
-    commands::{handle_voice_command, on_audio_tick, send_peer_packet},
+    commands::{apply_audio_device_status, handle_voice_command, on_audio_tick, send_peer_packet},
     net::{
         NetPacket, bind_local_udp, connect_turn_or_direct, handle_turn_result,
         handle_turn_write_result, recv_net_packet, spawn_colibri_ws,
     },
 };
 use crate::{
-    audio::AudioPipeline,
     codec::PlaybackMixer,
     colibri_ws::ColibriWsHandle,
     error::MeetMediaError,
     turn::TurnRelay,
     types::{
-        AudioLevelSnapshot, CameraDeviceStatus, OPUS_FRAME_MS, VoiceCommand, VoiceEvent,
-        VoiceSessionConfig, VoiceState,
+        AudioDeviceStatus, AudioLevelSnapshot, CameraDeviceStatus, OPUS_FRAME_MS, VoiceCommand,
+        VoiceEvent, VoiceSessionConfig, VoiceState,
     },
     video::worker::VideoDecodeWorker,
     webrtc::{PeerOutput, VoicePeer, bounded_wait},
@@ -99,8 +100,7 @@ async fn run_session_inner(
         return Ok(());
     }
 
-    let Some((mut audio, camera_tx)) = init_local_devices(&config, &mut peer, event_tx).await
-    else {
+    let Some((audio, camera_tx)) = init_local_devices(&config, &mut peer, event_tx).await else {
         return Ok(());
     };
 
@@ -116,7 +116,7 @@ async fn run_session_inner(
         local_addr,
         turn_relay,
         peer: &mut peer,
-        audio: &mut audio,
+        audio,
         mixer: PlaybackMixer::default(),
         video_worker: VideoDecodeWorker::spawn(event_tx.clone()),
         camera_tx,
@@ -134,16 +134,11 @@ async fn init_local_devices(
     config: &VoiceSessionConfig,
     peer: &mut VoicePeer,
     event_tx: &mpsc::Sender<VoiceEvent>,
-) -> Option<(AudioPipeline, CameraTxState)> {
-    let audio = AudioPipeline::open(
-        config.input_device.as_deref(),
-        config.output_device.as_deref(),
-    );
-    if !emit_voice_event(
-        event_tx,
-        VoiceEvent::DeviceStatusChanged(audio.status().clone()),
-    )
-    .await
+) -> Option<(AudioIoState, CameraTxState)> {
+    let audio =
+        AudioIoState::open_initial(config.input_device.clone(), config.output_device.clone()).await;
+    if let Some(status) = audio.status().cloned()
+        && !emit_voice_event(event_tx, VoiceEvent::DeviceStatusChanged(status)).await
     {
         return None;
     }
@@ -160,7 +155,7 @@ struct LoopCtx<'a> {
     local_addr: SocketAddr,
     turn_relay: Option<TurnRelay>,
     peer: &'a mut VoicePeer,
-    audio: &'a mut AudioPipeline,
+    audio: AudioIoState,
     mixer: PlaybackMixer,
     video_worker: VideoDecodeWorker,
     camera_tx: CameraTxState,
@@ -189,6 +184,7 @@ enum StepEvent {
     Closed,
     Cmd(Option<VoiceCommand>),
     Net(NetPacket),
+    AudioOpened(AudioDeviceStatus),
     Camera(CameraTxEvent),
     Tick,
     Timeout,
@@ -221,6 +217,7 @@ async fn await_step_event(
         maybe_cmd = cmd_rx.recv() => StepEvent::Cmd(maybe_cmd),
         pkt = recv_net_packet(ctx.udp, udp_buf, &mut ctx.turn_relay) => StepEvent::Net(pkt),
         _ = tick.tick() => StepEvent::Tick,
+        audio_status = ctx.audio.next_open_completed() => StepEvent::AudioOpened(audio_status),
         cam_ev = ctx.camera_tx.next_event() => StepEvent::Camera(cam_ev),
         () = sleep(wait) => StepEvent::Timeout,
     }
@@ -256,6 +253,7 @@ async fn handle_step_event(
             handle_turn_write_result(res, &mut ctx.turn_relay);
             true
         }
+        StepEvent::AudioOpened(status) => apply_audio_device_status(ctx, status).await,
         StepEvent::Camera(cam_ev) => handle_camera_event(cam_ev, ctx).await,
         StepEvent::Tick => {
             on_audio_tick(ctx, tick_count, last_levels).await;
