@@ -57,6 +57,8 @@ jobs:
         env:
           RUSTDOCFLAGS: -D warnings
         run: cargo doc --workspace --no-deps --all-features --locked
+      - name: Workspace checks (xtask)
+        run: cargo xtask check
       - name: Tests
         run: cargo test --workspace --all-features --locked
 

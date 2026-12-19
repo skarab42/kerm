@@ -1,0 +1,16 @@
+[package]
+name = "xtask"
+description = "Workspace verification tasks for kerm (4-layer boundaries and release-plz parity)"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true

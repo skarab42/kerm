@@ -4,6 +4,7 @@ members = [
     "crates/services/*",
     "crates/ui/*",
     "crates/apps/*",
+    "xtask",
 ]
 resolver = "3"
 
