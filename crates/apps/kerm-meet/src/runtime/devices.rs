@@ -152,12 +152,27 @@ fn run_config_task(path: &std::path::Path, kind: ConfigTaskKind) -> Action {
 
 fn spawn_blocking_device_load<T>(
     label: &'static str,
+    loopback_mode: bool,
     enumerate: impl FnOnce() -> T + Send + 'static,
     build_action: impl FnOnce(T) -> Action + Send + 'static,
     ui_tx: mpsc::Sender<Action>,
 ) where
     T: Default + Send + 'static,
 {
+    if loopback_mode {
+        tracing::debug!(
+            kind = label,
+            "host device enumeration disabled in loopback mode"
+        );
+        if let Err(err) = ui_tx.try_send(build_action(T::default())) {
+            tracing::debug!(
+                kind = label,
+                error = %err,
+                "failed to deliver empty loopback device list to UI"
+            );
+        }
+        return;
+    }
     tokio::spawn(async move {
         let devices = match tokio::task::spawn_blocking(enumerate).await {
             Ok(devices) => devices,
@@ -179,26 +194,38 @@ fn spawn_blocking_device_load<T>(
     });
 }
 
-pub(super) fn spawn_device_enumeration(generation: u64, ui_tx: mpsc::Sender<Action>) {
-    spawn_blocking_device_load(
-        "audio",
-        list_audio_devices,
-        move |devices| Action::AudioDevicesLoaded {
-            generation,
-            devices,
-        },
-        ui_tx,
-    );
+#[derive(Clone, Copy)]
+pub(super) enum DeviceEnumKind {
+    Audio,
+    Camera,
 }
 
-pub(super) fn spawn_camera_enumeration(generation: u64, ui_tx: mpsc::Sender<Action>) {
-    spawn_blocking_device_load(
-        "camera",
-        list_camera_devices,
-        move |devices| Action::CameraDevicesLoaded {
-            generation,
-            devices,
-        },
-        ui_tx,
-    );
+pub(super) fn spawn_device_load(
+    kind: DeviceEnumKind,
+    generation: u64,
+    ui_tx: mpsc::Sender<Action>,
+    loopback_mode: bool,
+) {
+    match kind {
+        DeviceEnumKind::Audio => spawn_blocking_device_load(
+            "audio",
+            loopback_mode,
+            list_audio_devices,
+            move |devices| Action::AudioDevicesLoaded {
+                generation,
+                devices,
+            },
+            ui_tx,
+        ),
+        DeviceEnumKind::Camera => spawn_blocking_device_load(
+            "camera",
+            loopback_mode,
+            list_camera_devices,
+            move |devices| Action::CameraDevicesLoaded {
+                generation,
+                devices,
+            },
+            ui_tx,
+        ),
+    }
 }

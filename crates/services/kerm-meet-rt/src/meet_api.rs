@@ -122,10 +122,15 @@ fn parse_code_response(body: &[u8]) -> Result<RoomName, CodeResolveError> {
 /// Resolves an Infomaniak API token from [`SecretStore`] (`KERM_MEET_API_TOKEN` ->
 /// `KERM_API_TOKEN`) for optional `/2/profile` auto-nick lookup.
 #[must_use]
-pub fn load_profile_token(paths: KermPaths) -> Option<BearerToken> {
-    let table = paths.load_config_table_or_default();
-    let auth: AuthConfig = parse_toml_section(&table, SECTION_AUTH);
-    resolve_profile_token(&SecretStore::new(paths, auth.backend))
+pub fn load_profile_token(paths: KermPaths, isolated: bool) -> Option<BearerToken> {
+    let secret_store = if isolated {
+        SecretStore::isolated(paths)
+    } else {
+        let table = paths.load_config_table_or_default();
+        let auth: AuthConfig = parse_toml_section(&table, SECTION_AUTH);
+        SecretStore::new(paths, auth.backend)
+    };
+    resolve_profile_token(&secret_store)
 }
 
 fn resolve_profile_token(store: &SecretStore) -> Option<BearerToken> {
@@ -424,6 +429,25 @@ mod tests {
         let token = BearerToken::parse("test-token-123")?;
         let profile_res = fetch_profile_display_name_from_url(&profile_url, &token, false).await;
         assert_eq!(profile_res, None);
+        Ok(())
+    }
+
+    #[test]
+    fn isolated_load_profile_token_reads_only_isolated_env_and_never_touches_keyring()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let paths = KermPaths::from_dir(dir.path().to_path_buf(), true);
+        std::fs::write(paths.config_path(), "[auth]\nbackend = \"keyring\"\n")?;
+        std::fs::write(
+            paths.env_path(),
+            "KERM_MEET_API_TOKEN=isolated-meet-token\n",
+        )?;
+
+        let token = super::load_profile_token(paths, true);
+        assert_eq!(
+            token.as_ref().map(BearerToken::expose_secret),
+            Some("isolated-meet-token")
+        );
         Ok(())
     }
 }

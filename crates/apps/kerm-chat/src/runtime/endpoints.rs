@@ -1,13 +1,11 @@
 //! Loopback-only HTTP API and WebSocket endpoint overrides for offline demo and test runs.
 
-use color_eyre::{
-    Result,
-    eyre::{bail, eyre},
-};
+use color_eyre::{Result, eyre::eyre};
 use kerm_chat_api::{ApiError, BearerToken, ChatClient, HostResolver};
 use kerm_chat_rt::{PusherConfig, WorkspaceSubscription};
+use kerm_core::{LoopbackUrlError, parse_loopback_url};
 use rust_i18n::t;
-use url::{Host, Url};
+use url::Url;
 
 /// Optional loopback-only HTTP API and Pusher WebSocket endpoint overrides.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -76,40 +74,29 @@ fn validate_loopback_url(
     flag: &str,
     forbid_query_or_fragment: bool,
 ) -> Result<Url> {
-    let url = Url::parse(raw).map_err(|err| {
-        eyre!(t!(
-            "error.invalid_endpoint_url",
-            flag = flag,
-            detail = err.to_string()
-        ))
-    })?;
-
-    if url.scheme() != expected_scheme {
-        bail!(t!(
-            "error.invalid_endpoint_scheme",
-            flag = flag,
-            expected = expected_scheme
-        ));
-    }
-    if !is_loopback_host(url.host().as_ref()) {
-        bail!(t!("error.invalid_endpoint_host", flag = flag));
-    }
-    if !url.username().is_empty() || url.password().is_some() {
-        bail!(t!("error.invalid_endpoint_credentials", flag = flag));
-    }
-    if forbid_query_or_fragment && (url.query().is_some() || url.fragment().is_some()) {
-        bail!(t!("error.invalid_endpoint_query_fragment", flag = flag));
-    }
-    Ok(url)
-}
-
-const fn is_loopback_host(host: Option<&Host<&str>>) -> bool {
-    match host {
-        Some(Host::Domain(domain)) => domain.eq_ignore_ascii_case("localhost"),
-        Some(Host::Ipv4(ip)) => ip.is_loopback(),
-        Some(Host::Ipv6(ip)) => ip.is_loopback(),
-        None => false,
-    }
+    parse_loopback_url(raw, expected_scheme, forbid_query_or_fragment).map_err(|err| match err {
+        LoopbackUrlError::InvalidUrl(detail) => {
+            eyre!(t!(
+                "error.invalid_endpoint_url",
+                flag = flag,
+                detail = detail.to_string()
+            ))
+        }
+        LoopbackUrlError::InvalidScheme => {
+            eyre!(t!(
+                "error.invalid_endpoint_scheme",
+                flag = flag,
+                expected = expected_scheme
+            ))
+        }
+        LoopbackUrlError::NonLoopbackHost => eyre!(t!("error.invalid_endpoint_host", flag = flag)),
+        LoopbackUrlError::EmbeddedCredentials => {
+            eyre!(t!("error.invalid_endpoint_credentials", flag = flag))
+        }
+        LoopbackUrlError::QueryOrFragmentNotAllowed => {
+            eyre!(t!("error.invalid_endpoint_query_fragment", flag = flag))
+        }
+    })
 }
 
 #[cfg(test)]

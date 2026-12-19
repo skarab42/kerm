@@ -13,7 +13,9 @@ use kerm_chat_api::{
     },
 };
 use kerm_chat_core::{
-    loader::{WorkspaceTarget, load_workspace},
+    loader::{
+        WorkspaceTarget, cancel_or_decline_conference, load_workspace, start_or_answer_conference,
+    },
     model::WorkspaceSnapshot,
     realtime::extract_event_post,
 };
@@ -465,5 +467,41 @@ async fn verify_view_mute_and_dm(
         .create_direct_channel(sub, user_id, dana[0].id)
         .await?;
     assert_eq!(dm.id, dm_again.id);
+    Ok(())
+}
+
+#[tokio::test]
+async fn conference_start_answer_cancel_and_decline_round_trip() -> TestResult {
+    let (server, client, sub) = start_demo_client().await?;
+    let snap = load_acme(&client).await?;
+    let general_id = channel_id_by_name(&snap, "general")?.to_string();
+
+    assert_eq!(client.list_conferences(&sub).await?, Vec::new());
+
+    // First call starts a new conference in #general.
+    let started = start_or_answer_conference(&client, &sub, &general_id).await?;
+    assert_eq!(started.channel_id, general_id);
+    assert_eq!(started.url, "https://kmeet.infomaniak.com/acme-general");
+    assert_eq!(started.jwt.expose_secret(), "kerm-demo-meet-jwt");
+    assert_eq!(started.name, "general");
+
+    // Second call answers the already active conference rather than creating a duplicate.
+    let answered = start_or_answer_conference(&client, &sub, &general_id).await?;
+    assert_eq!(answered.id, started.id);
+    assert_eq!(answered.url, started.url);
+    assert_eq!(client.list_conferences(&sub).await?.len(), 1);
+
+    // Cancelling removes the active conference.
+    assert!(cancel_or_decline_conference(&client, &sub, &general_id, true).await?);
+    assert_eq!(client.list_conferences(&sub).await?, Vec::new());
+    assert!(!cancel_or_decline_conference(&client, &sub, &general_id, true).await?);
+
+    // Starting again and declining also clears the conference cleanly.
+    let restarted = start_or_answer_conference(&client, &sub, &general_id).await?;
+    assert_ne!(restarted.id, started.id);
+    assert!(cancel_or_decline_conference(&client, &sub, &general_id, false).await?);
+    assert_eq!(client.list_conferences(&sub).await?, Vec::new());
+
+    server.shutdown().await;
     Ok(())
 }

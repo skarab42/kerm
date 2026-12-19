@@ -1,5 +1,6 @@
 //! Route dispatcher for kChat v4 REST and `/broadcasting/auth` endpoints.
 
+mod conferences;
 mod posts;
 mod threads;
 mod users;
@@ -19,6 +20,9 @@ pub(crate) fn dispatch(req: &HttpRequest, store: &DemoStore) -> HttpResponse {
     let method = req.method.as_str();
 
     if let Some(resp) = workspace::dispatch(method, &segs, req, store) {
+        return resp;
+    }
+    if let Some(resp) = conferences::dispatch(method, &segs, req, store) {
         return resp;
     }
     if let Some(resp) = users::dispatch(method, &segs, req, store) {

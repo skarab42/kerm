@@ -56,6 +56,7 @@ pub(crate) fn build_demo_state() -> DemoState {
         threads,
         flagged_posts,
         custom_emojis: channels::seed_custom_emojis(),
+        conferences: BTreeMap::new(),
         next_seq: 0x0190_0000_0000_7000_8000_0000_0001_0000,
         clock_ms: BASE_TS_MS + 7_200_000,
     }

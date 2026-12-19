@@ -176,6 +176,11 @@ no_mic = "No microphone available — staying muted (listen-only)"
 mic_lost = "Microphone failed — switched to listen-only (press a to switch devices)"
 audio_lost = "Audio device failed — call audio unavailable (press a to switch devices)"
 no_camera = "No webcam available — camera stays off"
+invalid_endpoint_url = "Invalid %{flag} URL: %{detail}"
+invalid_endpoint_scheme = "Invalid %{flag} URL: scheme must be %{expected}://."
+invalid_endpoint_host = "Invalid %{flag} URL: host must be a loopback address (localhost, 127.0.0.1, or [::1])."
+invalid_endpoint_credentials = "Invalid %{flag} URL: username and password are not allowed."
+empty_config_dir = "Invalid --config-dir path: directory path cannot be empty."
 dismiss = "Esc"
 
 [notify]

@@ -1,5 +1,6 @@
 //! Thread-safe in-memory workspace state and Pusher broadcast hub.
 
+mod conferences;
 mod posts;
 mod threads;
 mod users;
@@ -17,6 +18,7 @@ use tokio::sync::broadcast;
 use uuid::Uuid;
 
 pub(crate) use self::{
+    conferences::ConferenceRecord,
     posts::{NewPostInput, PostsPageParams},
     threads::ThreadsFilter,
     workspace::{UpdateCategoryInput, UpsertDraftInput},
@@ -195,6 +197,7 @@ pub(crate) struct DemoState {
     pub(crate) threads: BTreeMap<Uuid, ThreadState>,
     pub(crate) flagged_posts: HashSet<Uuid>,
     pub(crate) custom_emojis: Vec<CustomEmojiRecord>,
+    pub(crate) conferences: BTreeMap<String, ConferenceRecord>,
     pub(crate) next_seq: u128,
     pub(crate) clock_ms: u64,
 }

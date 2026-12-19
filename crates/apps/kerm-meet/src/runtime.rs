@@ -3,6 +3,7 @@
 mod bootstrap;
 mod devices;
 mod effects;
+mod endpoints;
 mod handles;
 mod hd_video;
 mod media;
@@ -25,9 +26,9 @@ use tokio::{
 };
 use tracing::info;
 
-pub(crate) use self::bootstrap::LaunchOptions;
 #[cfg(test)]
 use self::handles::spawn_session_handle;
+pub(crate) use self::{bootstrap::LaunchOptions, endpoints::EndpointOverrides};
 use self::{
     bootstrap::init_runtime_session,
     effects::{dispatch_effects, shutdown_sessions},
@@ -46,6 +47,7 @@ const ACTION_CHANNEL_CAPACITY: usize = 64;
 struct RuntimeContext {
     store: ConfigStore,
     config: MeetConfig,
+    endpoints: EndpointOverrides,
     notify_caps: NotifyCapabilities,
     tx: mpsc::Sender<Action>,
     session_generation: u64,

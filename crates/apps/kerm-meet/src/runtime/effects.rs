@@ -1,6 +1,6 @@
 //! Effect dispatch and Meet/WebRTC session lifecycle helpers for `kerm-meet`.
 
-use kerm_meet_rt::{DisplayName, MeetCommand, MeetEvent, MeetSessionConfig, RoomName};
+use kerm_meet_rt::{DisplayName, MeetCommand, MeetEvent, RoomName};
 use kerm_tui::{
     TuiConfigStore, UiConfigStore, apply_persisted_preference, apply_window_title,
     dispatch_notification,
@@ -12,8 +12,8 @@ use tracing::warn;
 use super::{
     RuntimeContext,
     devices::{
-        ConfigTaskKind, persist_meet_config, save_recent_room, spawn_camera_enumeration,
-        spawn_config_task, spawn_device_enumeration,
+        ConfigTaskKind, DeviceEnumKind, persist_meet_config, save_recent_room, spawn_config_task,
+        spawn_device_load,
     },
     handles::{disconnect_gracefully, spawn_session_handle, stop_voice_gracefully},
     media::{send_voice_cmd, start_voice_session, stop_active_voice, stop_local_preview},
@@ -60,27 +60,6 @@ pub(super) async fn shutdown_sessions(ctx: &mut RuntimeContext) {
     }
 }
 
-pub(super) fn spawn_profile_nick_lookup(store: ConfigStore, tx: mpsc::Sender<Action>) {
-    tokio::spawn(async move {
-        let paths = store.kerm_paths().clone();
-        let token = tokio::task::spawn_blocking(move || kerm_meet_rt::load_profile_token(paths))
-            .await
-            .inspect_err(|err| {
-                tracing::debug!(error = %err, "profile token lookup task failed");
-            })
-            .ok()
-            .flatten();
-        let Some(token) = token else {
-            return;
-        };
-        if let Some(nick) = kerm_meet_rt::fetch_profile_display_name(&token).await
-            && let Err(err) = tx.send(Action::ProfileNickLoaded(nick)).await
-        {
-            tracing::debug!(error = %err, "failed to deliver profile auto-nick to UI");
-        }
-    });
-}
-
 fn spawn_code_resolution(generation: u64, digits: String, tx: mpsc::Sender<Action>) {
     tokio::spawn(async move {
         let result = match kerm_meet_rt::resolve_meeting_code(&digits).await {
@@ -115,11 +94,7 @@ async fn dispatch_one_effect(ctx: &mut RuntimeContext, effect: Effect) {
             nick,
         } => start_meet_session(ctx, generation, room, nick).await,
         Effect::ResolveMeetingCode { generation, digits } => {
-            #[cfg(test)]
-            if ctx.fake_io {
-                return;
-            }
-            spawn_code_resolution(generation, digits, ctx.tx.clone());
+            dispatch_code_resolution(ctx, generation, digits);
         }
         Effect::ClearPendingJwt => ctx.pending_initial_jwt = None,
         Effect::SendMeetCommand(cmd) => send_meet_cmd(ctx, cmd),
@@ -130,18 +105,10 @@ async fn dispatch_one_effect(ctx: &mut RuntimeContext, effect: Effect) {
         Effect::SendVoiceCommand(cmd) => send_voice_cmd(ctx, cmd).await,
         Effect::StopVoice => stop_active_voice(ctx).await,
         Effect::LoadAudioDevices { generation } => {
-            #[cfg(test)]
-            if ctx.fake_io {
-                return;
-            }
-            spawn_device_enumeration(generation, ctx.tx.clone());
+            dispatch_device_load(ctx, DeviceEnumKind::Audio, generation);
         }
         Effect::LoadCameraDevices { generation } => {
-            #[cfg(test)]
-            if ctx.fake_io {
-                return;
-            }
-            spawn_camera_enumeration(generation, ctx.tx.clone());
+            dispatch_device_load(ctx, DeviceEnumKind::Camera, generation);
         }
         Effect::Notify { .. } | Effect::SetWindowTitle(_) => {
             dispatch_notify_or_title_effect(ctx, effect);
@@ -149,6 +116,41 @@ async fn dispatch_one_effect(ctx: &mut RuntimeContext, effect: Effect) {
         Effect::Redraw => {}
         other => dispatch_config_effect(ctx, other),
     }
+}
+
+fn dispatch_device_load(ctx: &RuntimeContext, kind: DeviceEnumKind, generation: u64) {
+    #[cfg(test)]
+    if ctx.fake_io {
+        return;
+    }
+    spawn_device_load(
+        kind,
+        generation,
+        ctx.tx.clone(),
+        ctx.endpoints.is_overridden(),
+    );
+}
+
+fn dispatch_code_resolution(ctx: &RuntimeContext, generation: u64, digits: String) {
+    #[cfg(test)]
+    if ctx.fake_io {
+        return;
+    }
+    if ctx.endpoints.is_overridden() {
+        tracing::info!(
+            generation,
+            "remote meeting code resolution disabled in loopback mode"
+        );
+        let action = Action::MeetingCodeResolved {
+            generation,
+            result: Err(t!("error.code_not_found").into_owned()),
+        };
+        if let Err(err) = ctx.tx.try_send(action) {
+            tracing::debug!(error = %err, "failed to deliver loopback code resolution error to UI");
+        }
+        return;
+    }
+    spawn_code_resolution(generation, digits, ctx.tx.clone());
 }
 
 fn dispatch_notify_or_title_effect(ctx: &RuntimeContext, effect: Effect) {
@@ -315,7 +317,7 @@ async fn start_meet_session(
     shutdown_sessions(ctx).await;
 
     ctx.session_generation = generation;
-    let mut session_cfg = MeetSessionConfig::production(room, nick);
+    let mut session_cfg = ctx.endpoints.build_session_config(room, nick);
     session_cfg.jwt = jwt.map(|t| t.expose_secret().to_owned());
     #[cfg(test)]
     if ctx.fake_io {

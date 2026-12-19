@@ -227,11 +227,19 @@ fn redacts_jwt_in_session_config_debug_and_rejects_plaintext_ws_with_jwt() -> Re
 
     assert!(
         build_xmpp_ws_url(
-            "ws://127.0.0.1:9000/xmpp-websocket",
+            "ws://kmeet.infomaniak.com/xmpp-websocket",
             &room,
             Some(secret_jwt)
         )
         .is_err()
+    );
+    assert!(
+        build_xmpp_ws_url(
+            "ws://127.0.0.1:9000/xmpp-websocket",
+            &room,
+            Some(secret_jwt)
+        )
+        .is_ok()
     );
     assert!(build_xmpp_ws_url("ws://127.0.0.1:9000/xmpp-websocket", &room, None).is_ok());
     assert!(

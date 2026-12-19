@@ -153,6 +153,7 @@ async fn session_effects_use_the_same_occupant_for_join_updates_and_leave()
     let mut ctx = RuntimeContext {
         store,
         config: test_meet_config(),
+        endpoints: super::EndpointOverrides::default(),
         notify_caps: kerm_tui::NotifyCapabilities::detect_from_env(|_| None),
         tx,
         session_generation: 1,
@@ -925,5 +926,83 @@ async fn signaling_disconnect_after_jingle_terminated_still_stops_solo_preview()
 
     dispatch_effects(&mut ctx, effects).await;
     assert!(ctx.local_preview.is_none());
+    Ok(())
+}
+
+#[tokio::test]
+async fn loopback_override_skips_startup_whats_new_and_updates()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kerm_tui::UiConfigStore;
+
+    let (_dir, store) = isolated_config_store()?;
+    let pending = kerm_core::UpdateState {
+        pending_changelog: Some(kerm_core::PendingChangelog {
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            body: "Release notes".to_owned(),
+        }),
+        ..kerm_core::UpdateState::default()
+    };
+    std::fs::write(
+        store.kerm_paths().update_state_path(),
+        serde_json::to_string(&pending)?,
+    )?;
+
+    let launch = super::LaunchOptions {
+        endpoints: super::EndpointOverrides::from_cli(Some("ws://127.0.0.1:8080/xmpp-websocket"))?,
+        ..super::LaunchOptions::default()
+    };
+    let (state, _ctx, _rx) = init_runtime_session(
+        store,
+        MeetConfig::default(),
+        (
+            kerm_tui::ThemeRegistry::default(),
+            kerm_tui::KeymapRegistry::default(),
+        ),
+        launch,
+    )
+    .await;
+    assert_eq!(state.overlay, crate::state::Overlay::None);
+    Ok(())
+}
+
+#[tokio::test]
+async fn loopback_override_skips_hardware_and_remote_code_resolution()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (_dir, _state, mut ctx, mut rx) = test_runtime_session(super::LaunchOptions {
+        endpoints: super::EndpointOverrides::from_cli(Some("ws://127.0.0.1:8080/xmpp-websocket"))?,
+        ..super::LaunchOptions::default()
+    })
+    .await?;
+
+    ctx.fake_io = false;
+    dispatch_effects(
+        &mut ctx,
+        vec![
+            Effect::SendVoiceCommand(VoiceCommand::SetVideoMuted(false)),
+            Effect::LoadAudioDevices { generation: 7 },
+            Effect::LoadCameraDevices { generation: 8 },
+            Effect::ResolveMeetingCode {
+                generation: 9,
+                digits: "1234567890".to_owned(),
+            },
+        ],
+    )
+    .await;
+    assert!(ctx.local_preview.is_none() && ctx.active_voice.is_none());
+    assert!(matches!(
+        rx.try_recv()?,
+        Action::AudioDevicesLoaded { generation: 7, .. }
+    ));
+    assert!(matches!(
+        rx.try_recv()?,
+        Action::CameraDevicesLoaded { generation: 8, .. }
+    ));
+    assert!(matches!(
+        rx.try_recv()?,
+        Action::MeetingCodeResolved {
+            generation: 9,
+            result: Err(_)
+        }
+    ));
     Ok(())
 }

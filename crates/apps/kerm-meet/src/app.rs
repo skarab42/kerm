@@ -1,20 +1,23 @@
 //! Application bootstrap wiring CLI arguments, suite config, logging, i18n, and the TEA runtime.
 
+use std::path::{Path, PathBuf};
+
 use clap::Parser;
-use color_eyre::Result;
-use kerm_core::{BearerToken, ENV_MEET_JWT};
+use color_eyre::{Result, eyre::bail};
+use kerm_core::{BearerToken, ENV_MEET_JWT, KermPaths};
 use kerm_meet_rt::DisplayName;
 use kerm_tui::{
     KeymapRegistry, ThemeRegistry, UiConfigStore, apply_common_cli_overrides,
     cli::save_if_overridden, sanitize_terminal_text,
 };
+use rust_i18n::t;
 use tracing::{info, warn};
 
 use crate::{
     cli::Cli,
     config::{ConfigStore, MeetConfig},
     i18n,
-    runtime::{self, LaunchOptions},
+    runtime::{self, EndpointOverrides, LaunchOptions},
 };
 
 /// Parses CLI arguments and launches the interactive `kerm-meet` TUI.
@@ -27,13 +30,13 @@ pub fn run_cli() -> Result<()> {
     kerm_tui::init_local_offset();
 
     let mut args = Cli::parse();
-    let (_log_guard, log_path) = kerm_tui::logging::init(
-        "kerm-meet",
-        args.common.log_file.as_deref(),
-        &args.common.log_level,
-    )?;
+    let _ = i18n::init(args.common.lang.as_deref());
+    let endpoints = EndpointOverrides::from_cli(args.ws_url.as_deref())?;
+    let store = build_config_store(args.config_dir.as_deref())?;
+    let log_override = resolve_log_override(&args);
+    let (_log_guard, log_path) =
+        kerm_tui::logging::init("kerm-meet", log_override.as_deref(), &args.common.log_level)?;
 
-    let store = ConfigStore::new();
     let registries = load_and_validate_registries(&store, &mut args);
     let mut cfg = store.load_config();
     apply_common_cli_overrides(&store, &args.common, &mut cfg.ui, &mut cfg.tui);
@@ -45,18 +48,19 @@ pub fn run_cli() -> Result<()> {
         rt.block_on(kerm_tui::run_cli_update_printed(
             ("kerm-meet", env!("CARGO_PKG_VERSION")),
             &store.kerm_paths().update_state_path(),
-            |k| rust_i18n::t!(k).into_owned(),
+            |k| t!(k).into_owned(),
         ))?;
         return Ok(());
     }
 
-    let launch = build_launch_options(&args, has_persisted_nick);
+    let launch = build_launch_options(&args, has_persisted_nick, endpoints);
     info!(
         version = env!("CARGO_PKG_VERSION"),
         locale,
         theme = ?cfg.ui.theme,
         keymap = ?cfg.tui.keymap,
         has_initial_room = launch.initial_room.is_some(),
+        has_endpoint_override = launch.endpoints.is_overridden(),
         from_chat = launch.from_chat,
         log_path = %log_path.display(),
         "starting kerm-meet"
@@ -76,7 +80,31 @@ fn load_and_validate_registries(
     (theme_registry, keymap_registry)
 }
 
-fn build_launch_options(args: &Cli, has_persisted_nick: bool) -> LaunchOptions {
+fn resolve_log_override(args: &Cli) -> Option<PathBuf> {
+    args.common
+        .log_file
+        .clone()
+        .or_else(|| args.config_dir.as_deref().map(|d| d.join("kerm-meet.log")))
+}
+
+fn build_config_store(config_dir: Option<&Path>) -> Result<ConfigStore> {
+    let Some(dir) = config_dir else {
+        return Ok(ConfigStore::new());
+    };
+    if dir.as_os_str().is_empty() {
+        bail!(t!("error.empty_config_dir"));
+    }
+    Ok(ConfigStore::isolated(KermPaths::from_dir(
+        dir.to_path_buf(),
+        true,
+    )))
+}
+
+fn build_launch_options(
+    args: &Cli,
+    has_persisted_nick: bool,
+    endpoints: EndpointOverrides,
+) -> LaunchOptions {
     let initial_jwt = std::env::var(ENV_MEET_JWT).ok().and_then(|raw| {
         BearerToken::parse(&raw)
             .inspect_err(|err| warn!(%err, "ignoring invalid KERM_MEET_JWT"))
@@ -94,6 +122,7 @@ fn build_launch_options(args: &Cli, has_persisted_nick: bool) -> LaunchOptions {
         from_chat: args.from_chat,
         initial_jwt,
         auto_nick_eligible: args.nick.is_none() && !has_persisted_nick,
+        endpoints,
     }
 }
 
@@ -107,11 +136,14 @@ fn apply_cli_nick_override(store: &ConfigStore, cfg: &mut MeetConfig, nick: Opti
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use clap::Parser;
     use kerm_core::KermPaths;
     use kerm_meet_rt::{DisplayName, RoomName};
+    use kerm_tui::UiConfigStore;
 
-    use super::apply_cli_nick_override;
+    use super::{apply_cli_nick_override, build_config_store, resolve_log_override};
     use crate::{
         action::{Action, Effect, reduce},
         cli::Cli,
@@ -200,5 +232,46 @@ mod tests {
         assert_eq!(args.subject.as_deref(), Some("-ops"));
         assert_eq!(args.room.as_deref(), Some("-1234567890"));
         Ok(())
+    }
+
+    #[test]
+    fn custom_config_dir_isolates_store_and_default_log_path()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let store = build_config_store(Some(dir.path()))?;
+
+        assert_eq!(store.kerm_paths().config_dir(), dir.path());
+        assert_eq!(store.themes_dir(), dir.path().join("themes"));
+        assert_eq!(store.keymaps_dir(), dir.path().join("keymaps"));
+        assert!(
+            store
+                .kerm_paths()
+                .update_state_path()
+                .starts_with(dir.path())
+        );
+
+        let cfg = MeetConfig {
+            nick: "DemoUser".to_owned(),
+            ..MeetConfig::default()
+        };
+        store.save_service_config(&cfg)?;
+        assert!(dir.path().join("config.toml").exists());
+        assert_eq!(store.load_config().nick, "DemoUser");
+
+        let args = Cli::try_parse_from([
+            "kerm-meet",
+            "--config-dir",
+            dir.path().to_string_lossy().as_ref(),
+        ])?;
+        assert_eq!(
+            resolve_log_override(&args),
+            Some(dir.path().join("kerm-meet.log"))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_empty_config_dir() {
+        assert!(build_config_store(Some(Path::new(""))).is_err());
     }
 }
