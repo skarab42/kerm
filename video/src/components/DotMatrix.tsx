@@ -43,11 +43,17 @@ export const DotMatrix: React.FC<DotMatrixProps> = ({
   const source = fromModuleId ? MODULES[fromModuleId] : target;
 
   const step = 11;
-  const pad = 8;
+  const pad = 4;
   const box = pad * 2 + step * 6;
 
   return (
-    <svg width={size} height={size} viewBox={`0 0 ${box} ${box}`} fill="none">
+    <svg
+      width={size}
+      height={size}
+      viewBox={`0 0 ${box} ${box}`}
+      fill="none"
+      style={{ display: 'block', flexShrink: 0 }}
+    >
       {target.matrix.map((row, r) =>
         row.map((toVal, c) => {
           const fromVal = source.matrix[r][c];

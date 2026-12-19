@@ -1,9 +1,10 @@
 import React from 'react';
 import { interpolate, interpolateColors, useCurrentFrame } from 'remotion';
-import { ALL_LED_ACCENTS, FONT_MONO, FONT_SANS, MODULES, ModuleId, UI_COLORS } from '../brand';
+import { ALL_LED_ACCENTS, FONT_SANS, MODULES, ModuleId, RADIUS, UI_COLORS } from '../brand';
 import {
   CANVAS_WIDTH,
   DOCK_END,
+  DOCK_HEIGHT,
   DOCK_START,
   DOCK_TOP,
   EASE_OUT,
@@ -32,10 +33,6 @@ const TAGLINES = [
   MODULES.meet.tagline,
   MODULES.kerm.tagline,
 ] as const;
-
-// Hero brand block optical width: 148 (DotMatrix) + 38 (gap) + ~314 (kerm + /suite badge) = 500px
-const HERO_CONTENT_WIDTH = 500;
-const HERO_LEFT = (CANVAS_WIDTH - HERO_CONTENT_WIDTH) / 2; // 710
 
 interface MorphState {
   moduleId: ModuleId;
@@ -130,9 +127,11 @@ export const InstrumentHeader: React.FC = () => {
   const morph = resolveMorphState(frame);
 
   // Geometry interpolation (zero blur, native SVG & typography sizes)
-  const left = interpolate(dock, [0, 1], [HERO_LEFT, STAGE_LEFT]);
+  // True mathematical centering at dock=0 (50% with translateX(-50%)) smoothly to left=STAGE_LEFT at dock=1
+  const left = interpolate(dock, [0, 1], [CANVAS_WIDTH / 2, STAGE_LEFT]);
+  const translateXPct = -50 * (1 - dock);
   const top = interpolate(dock, [0, 1], [HERO_TOP, DOCK_TOP]);
-  const matrixSize = interpolate(dock, [0, 1], [148, 44]);
+  const matrixSize = interpolate(dock, [0, 1], [148, DOCK_HEIGHT]);
   const lockupGap = interpolate(dock, [0, 1], [38, 16]);
   const wordmarkSize = interpolate(dock, [0, 1], [84, 34]);
   const wordmarkBadgeGap = interpolate(dock, [0, 1], [18, 12]);
@@ -140,7 +139,7 @@ export const InstrumentHeader: React.FC = () => {
   const badgeSlotHeight = interpolate(dock, [0, 1], [26, 22]);
   const badgePadV = interpolate(dock, [0, 1], [6, 4]);
   const badgePadH = interpolate(dock, [0, 1], [14, 11]);
-  const badgeMarginTop = interpolate(dock, [0, 1], [10, 0]);
+  const badgeMarginTop = interpolate(dock, [0, 1], [10, 2]);
 
   // Hero 9-LED hardware rail visibility (fully visible at frame 0, collapses cleanly on dock)
   const heroRailOpacity = interpolate(dock, [0, 0.45], [1, 0], {
@@ -180,6 +179,7 @@ export const InstrumentHeader: React.FC = () => {
           position: 'absolute',
           left,
           top,
+          transform: translateXPct === 0 ? 'none' : `translateX(${translateXPct}%)`,
           display: 'flex',
           alignItems: 'center',
           gap: lockupGap,
@@ -212,7 +212,7 @@ export const InstrumentHeader: React.FC = () => {
                 backgroundColor: badgeBg,
                 border: `1px solid ${badgeBorder}`,
                 padding: `${badgePadV}px ${badgePadH}px`,
-                borderRadius: 6,
+                borderRadius: RADIUS.badge,
                 marginTop: badgeMarginTop,
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -222,6 +222,7 @@ export const InstrumentHeader: React.FC = () => {
                 items={MODULE_BADGES}
                 index={slotIndex}
                 itemHeight={badgeSlotHeight}
+                align="center"
                 style={{
                   fontSize: badgeFontSize,
                   fontWeight: 600,
@@ -294,7 +295,7 @@ export const InstrumentHeader: React.FC = () => {
             left: STAGE_LEFT,
             top: DOCK_TOP,
             width: STAGE_WIDTH,
-            height: 44,
+            height: DOCK_HEIGHT,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'flex-end',
@@ -318,7 +319,7 @@ export const InstrumentHeader: React.FC = () => {
           <div
             style={{
               padding: '4px 10px',
-              borderRadius: 4,
+              borderRadius: RADIUS.badge,
               backgroundColor: 'rgba(255,255,255,0.03)',
               border: `1px solid ${UI_COLORS.borderSubtle}`,
               display: 'inline-flex',
@@ -329,6 +330,7 @@ export const InstrumentHeader: React.FC = () => {
               items={SERIAL_CODES}
               index={slotIndex}
               itemHeight={16}
+              align="center"
               style={{
                 fontSize: 12,
                 fontWeight: 600,

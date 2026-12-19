@@ -4,6 +4,7 @@ import { FONT_MONO, FONT_SANS, MODULES, UI_COLORS } from '../brand';
 import {
   DOCK_START,
   EASE_OUT,
+  HERO_HAIRLINE_WIDTH,
   HERO_TOP,
   STAGE_HEIGHT,
   STAGE_LEFT,
@@ -142,7 +143,7 @@ export const IntroScene: React.FC = () => {
         {/* 1px horizontal technical hairline */}
         <div
           style={{
-            width: 500,
+            width: HERO_HAIRLINE_WIDTH,
             height: 1,
             backgroundColor: UI_COLORS.borderSubtle,
             marginBottom: 34,

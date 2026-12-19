@@ -305,6 +305,12 @@ export const UI_COLORS = {
   borderSubtle: 'rgba(255,255,255,0.12)',
 } as const;
 
+export const RADIUS = {
+  badge: 6,
+  card: 10,
+  window: 14,
+} as const;
+
 export const FONT_SANS =
   "-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif";
 export const FONT_MONO =

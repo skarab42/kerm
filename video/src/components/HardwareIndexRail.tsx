@@ -1,7 +1,7 @@
 import React from 'react';
 import { interpolate, interpolateColors, useCurrentFrame } from 'remotion';
 import { FONT_MONO, UI_COLORS } from '../brand';
-import { EASE_OUT, RAIL_TOP, STAGE_LEFT, STAGE_WIDTH } from '../timeline';
+import { EASE_OUT, RAIL_HEIGHT, RAIL_TOP, STAGE_LEFT, STAGE_WIDTH } from '../timeline';
 
 export interface IndexRailBeat {
   readonly num: string;
@@ -32,6 +32,8 @@ export const HardwareIndexRail: React.FC<HardwareIndexRailProps> = ({
         left: STAGE_LEFT,
         top: RAIL_TOP,
         width: STAGE_WIDTH,
+        height: RAIL_HEIGHT,
+        boxSizing: 'border-box',
         display: 'flex',
         borderTop: `1px solid ${UI_COLORS.borderSubtle}`,
         fontFamily: FONT_MONO,
@@ -74,8 +76,10 @@ export const HardwareIndexRail: React.FC<HardwareIndexRailProps> = ({
             key={beat.num}
             style={{
               flex: 1,
+              height: '100%',
               position: 'relative',
-              padding: '13px 16px',
+              paddingLeft: idx === 0 ? 0 : 16,
+              paddingRight: 16,
               borderLeft: idx === 0 ? 'none' : `1px solid ${UI_COLORS.borderSubtle}`,
               display: 'flex',
               alignItems: 'center',

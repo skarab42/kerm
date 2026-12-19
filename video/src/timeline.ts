@@ -9,11 +9,16 @@ export const STAGE_WIDTH = 1480;
 export const STAGE_HEIGHT = 760;
 export const STAGE_LEFT = (CANVAS_WIDTH - STAGE_WIDTH) / 2; // 220
 
-export const DOCK_TOP = 68;
-export const STAGE_TOP = 136;
-export const RAIL_TOP = STAGE_TOP + STAGE_HEIGHT + 24; // 920
+export const DOCK_HEIGHT = 44;
+export const RAIL_HEIGHT = 44;
+export const STAGE_GAP = 20;
 
-export const HERO_TOP = 330;
+export const DOCK_TOP = 96;
+export const STAGE_TOP = DOCK_TOP + DOCK_HEIGHT + STAGE_GAP; // 160
+export const RAIL_TOP = STAGE_TOP + STAGE_HEIGHT + STAGE_GAP; // 940 (96px bottom margin)
+
+export const HERO_TOP = 344;
+export const HERO_HAIRLINE_WIDTH = 520;
 
 export const INTRO_DURATION = 168;
 export const CHAT_DURATION = 1200;

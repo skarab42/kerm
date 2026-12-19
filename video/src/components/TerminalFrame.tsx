@@ -1,5 +1,5 @@
 import React from 'react';
-import { FONT_MONO } from '../brand';
+import { FONT_MONO, RADIUS } from '../brand';
 
 interface TerminalFrameProps {
   title: string;
@@ -22,7 +22,7 @@ export const TerminalFrame: React.FC<TerminalFrameProps> = ({
         position: 'relative',
         width,
         height,
-        borderRadius: 12,
+        borderRadius: RADIUS.window,
         backgroundColor: bg,
         border: '1px solid rgba(255,255,255,0.12)',
         boxShadow: '0 28px 72px rgba(0,0,0,0.65)',

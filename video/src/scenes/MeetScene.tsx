@@ -1,6 +1,6 @@
 import React from 'react';
 import { AbsoluteFill, interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
-import { MODULES, TUI_THEMES } from '../brand';
+import { MODULES, RADIUS, TUI_THEMES } from '../brand';
 import { DotMatrix } from '../components/DotMatrix';
 import { HardwareIndexRail } from '../components/HardwareIndexRail';
 import { TerminalFrame } from '../components/TerminalFrame';
@@ -156,7 +156,8 @@ export const MeetScene: React.FC = () => {
           height: STAGE_HEIGHT,
           opacity: stageOpacity,
           transform: stageScale === 1 ? 'none' : `scale(${stageScale})`,
-          clipPath: totalClipPct === 0 ? 'none' : `inset(${totalClipPct}% 0 0 0 round 12px)`,
+          clipPath:
+            totalClipPct === 0 ? 'none' : `inset(${totalClipPct}% 0 0 0 round ${RADIUS.window}px)`,
         }}
       >
         <TerminalFrame
@@ -214,7 +215,7 @@ export const MeetScene: React.FC = () => {
                     <div
                       style={{
                         border: `1.5px solid ${t.accent}`,
-                        borderRadius: 8,
+                        borderRadius: RADIUS.badge,
                         padding: '0 14px',
                         height: 46,
                         display: 'flex',
@@ -247,7 +248,7 @@ export const MeetScene: React.FC = () => {
                     <div
                       style={{
                         border: `1px solid ${t.divider}`,
-                        borderRadius: 8,
+                        borderRadius: RADIUS.badge,
                         padding: '0 14px',
                         height: 46,
                         display: 'flex',

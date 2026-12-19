@@ -1,6 +1,6 @@
 import React from 'react';
 import { AbsoluteFill, OffthreadVideo, staticFile, useCurrentFrame } from 'remotion';
-import { MODULES, UI_COLORS } from '../brand';
+import { MODULES, RADIUS, UI_COLORS } from '../brand';
 import { HardwareIndexRail } from '../components/HardwareIndexRail';
 import {
   CHAT_DURATION,
@@ -40,14 +40,15 @@ export const ChatScene: React.FC = () => {
           top: STAGE_TOP,
           width: STAGE_WIDTH,
           height: STAGE_HEIGHT,
-          borderRadius: 12,
+          borderRadius: RADIUS.window,
           overflow: 'hidden',
           border: `1px solid ${UI_COLORS.borderSubtle}`,
           boxShadow: '0 28px 72px rgba(0,0,0,0.65)',
           backgroundColor: '#11111B',
           opacity: stageOpacity,
           transform: stageScale === 1 ? 'none' : `scale(${stageScale})`,
-          clipPath: totalClipPct === 0 ? 'none' : `inset(${totalClipPct}% 0 0 0 round 12px)`,
+          clipPath:
+            totalClipPct === 0 ? 'none' : `inset(${totalClipPct}% 0 0 0 round ${RADIUS.window}px)`,
         }}
       >
         <OffthreadVideo
