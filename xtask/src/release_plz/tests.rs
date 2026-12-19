@@ -50,12 +50,168 @@ version_group = "kerm"
 [[package]]
 name = "kerm-tui"
 version_group = "kerm"
+
+[[package]]
+name = "xtask"
+release = false
+git_tag_name = "xtask-v{{ version }}"
 "#;
 
     let violations = validate_release_plz(&sample_metadata(), config);
     assert!(
         violations.is_empty(),
         "expected no violations, got {violations:?}"
+    );
+}
+
+#[test]
+fn accepts_package_template_git_tag_name_for_tooling() {
+    let config = r#"
+[[package]]
+name = "kerm-chat"
+release = true
+changelog_include = ["kerm-core", "kerm-tui"]
+version_group = "kerm"
+
+[[package]]
+name = "kerm-core"
+version_group = "kerm"
+
+[[package]]
+name = "kerm-tui"
+version_group = "kerm"
+
+[[package]]
+name = "xtask"
+release = false
+git_tag_name = "{{ package }}-v{{ version }}"
+"#;
+
+    let violations = validate_release_plz(&sample_metadata(), config);
+    assert!(
+        violations.is_empty(),
+        "expected no violations, got {violations:?}"
+    );
+}
+
+#[test]
+fn rejects_missing_xtask_exclusion_block() {
+    let config = r#"
+[[package]]
+name = "kerm-chat"
+release = true
+changelog_include = ["kerm-core", "kerm-tui"]
+version_group = "kerm"
+
+[[package]]
+name = "kerm-core"
+version_group = "kerm"
+
+[[package]]
+name = "kerm-tui"
+version_group = "kerm"
+"#;
+
+    let violations = validate_release_plz(&sample_metadata(), config);
+    assert!(
+        violations
+            .iter()
+            .any(|v| v.contains("tooling crate `xtask` is missing an explicit `release = false`")),
+        "expected missing xtask exclusion violation, got {violations:?}"
+    );
+}
+
+#[test]
+fn rejects_xtask_missing_release_and_tag() {
+    let config = r#"
+[[package]]
+name = "kerm-chat"
+release = true
+changelog_include = ["kerm-core", "kerm-tui"]
+version_group = "kerm"
+
+[[package]]
+name = "kerm-core"
+version_group = "kerm"
+
+[[package]]
+name = "kerm-tui"
+version_group = "kerm"
+
+[[package]]
+name = "xtask"
+version_group = "kerm"
+changelog_include = ["kerm-core"]
+"#;
+
+    let violations = validate_release_plz(&sample_metadata(), config);
+    assert!(
+        violations
+            .iter()
+            .any(|v| v.contains("tooling crate `xtask` must set `release = false`")),
+        "expected missing release = false violation, got {violations:?}"
+    );
+    assert!(
+        violations
+            .iter()
+            .any(|v| v.contains("tooling crate `xtask` must not set `version_group`")),
+        "expected xtask version_group violation, got {violations:?}"
+    );
+    assert!(
+        violations
+            .iter()
+            .any(|v| v.contains("tooling crate `xtask` must not set `changelog_include`")),
+        "expected xtask changelog_include violation, got {violations:?}"
+    );
+    assert!(
+        violations
+            .iter()
+            .any(|v| v.contains("tooling crate `xtask` must set `git_tag_name")),
+        "expected missing xtask git_tag_name violation, got {violations:?}"
+    );
+}
+
+#[test]
+fn rejects_xtask_with_release_true_and_shared_tag() {
+    let config = r#"
+[[package]]
+name = "kerm-chat"
+release = true
+changelog_include = ["kerm-core", "kerm-tui"]
+version_group = "kerm"
+
+[[package]]
+name = "kerm-core"
+version_group = "kerm"
+
+[[package]]
+name = "kerm-tui"
+version_group = "kerm"
+
+[[package]]
+name = "xtask"
+release = true
+git_tag_name = "v{{ version }}"
+"#;
+
+    let violations = validate_release_plz(&sample_metadata(), config);
+    assert!(
+        violations
+            .iter()
+            .any(|v| v.contains("tooling crate `xtask` must set `release = false`")),
+        "expected release = true violation for xtask, got {violations:?}"
+    );
+    assert!(
+        violations
+            .iter()
+            .any(|v| v.contains("tooling crate `xtask` must set `git_tag_name")),
+        "expected wrong git_tag_name violation for xtask, got {violations:?}"
+    );
+    assert!(
+        violations
+            .iter()
+            .any(|v| v.contains("expected exactly one `release = true` anchor")),
+        "expected multiple-anchor violation when xtask has release = true, got {violations:?}"
     );
 }
 
@@ -143,7 +299,8 @@ version_group = "kerm"
 
 [[package]]
 name = "xtask"
-version_group = "kerm"
+release = false
+git_tag_name = "xtask-v{{ version }}"
 "#;
 
     let violations = validate_release_plz(&sample_metadata(), config);
@@ -152,12 +309,6 @@ version_group = "kerm"
             .iter()
             .any(|v| v.contains("unknown/stale `[[package]]` entry `kerm-ghost`")),
         "expected stale package violation, got {violations:?}"
-    );
-    assert!(
-        violations
-            .iter()
-            .any(|v| v.contains("tooling crate `xtask` must not be listed")),
-        "expected xtask package violation, got {violations:?}"
     );
     assert!(
         violations
