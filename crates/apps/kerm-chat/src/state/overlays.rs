@@ -231,6 +231,7 @@ pub(crate) struct MediaPreviewState {
     pub(crate) content: MediaPreviewContent,
     pub(crate) open_file: Option<(String, String)>,
     pub(crate) open_url: Option<String>,
+    pub(crate) text_cache: super::render_cache::MediaPreviewTextCache,
 }
 
 impl MediaPreviewState {

@@ -89,6 +89,7 @@ pub(super) fn open_selected_post_thread(state: &mut AppState) -> Vec<Effect> {
             root_post_id,
             from_post: None,
             request_id,
+            coalesce: false,
         },
     )));
     effects
@@ -163,7 +164,8 @@ pub(super) fn handle_thread_load_failed(state: &mut AppState, failure: ThreadLoa
     ) {
         return;
     }
-    if thread.session.apply_load_failed(failure.is_older_page) {
+    let was_loading = thread.session.loading;
+    if thread.session.apply_load_failed(failure.is_older_page) || was_loading {
         thread.stream.bump_revision();
     }
     state.set_error(failure.message);
@@ -333,6 +335,7 @@ fn request_older_thread_page(state: &mut AppState) -> Vec<Effect> {
             root_post_id,
             from_post: Some(from_post),
             request_id,
+            coalesce: false,
         },
     ))]
 }

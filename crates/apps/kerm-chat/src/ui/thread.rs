@@ -115,8 +115,7 @@ fn record_thread_regions(state: &AppState, area: Rect, stream: Rect, composer: R
 
 fn render_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState, thread: &ThreadState) {
     let focused = state.focus == FocusPane::ThreadMessages;
-    let force_refresh =
-        thread.session.loading || thread.session.pagination == PaginationState::Loading;
+    let force_refresh = thread.session.loading && thread.reply_count() == 0;
     let hyperlink_out = (state.osc8_hyperlinks && state.overlay == Overlay::None)
         .then_some(&state.hyperlink_regions);
     let top_line = render_cached_stream(

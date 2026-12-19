@@ -293,6 +293,7 @@ fn open_thread_at_reply(
             root_post_id,
             from_post: None,
             request_id,
+            coalesce: false,
         },
     )));
     effects

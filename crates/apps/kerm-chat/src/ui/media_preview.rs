@@ -93,7 +93,7 @@ fn render_body(frame: &mut Frame<'_>, area: Rect, state: &AppState, preview: &Me
                 render_halfblocks_centered(frame, area, &img.frame);
             }
         }
-        MediaPreviewContent::Text { .. } => render_text_body(frame, area, state, &preview.content),
+        MediaPreviewContent::Text { .. } => render_text_body(frame, area, state, preview),
         MediaPreviewContent::Error(msg) => {
             let line = Line::from(Span::styled(
                 sanitize_terminal_text(msg),

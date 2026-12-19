@@ -186,6 +186,7 @@ fn push_open_thread_refresh(
             root_post_id,
             from_post: None,
             request_id,
+            coalesce: true,
         },
     )));
 }

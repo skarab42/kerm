@@ -66,7 +66,7 @@ pub(crate) use self::{
     },
     post_items_picker::{PostItemAction, PostItemsPickerState, PostPickerItem},
     reactions::{ReactionCandidate, filtered_reactions_for_post},
-    render_cache::{MessageRenderCache, PostMarkdownCache},
+    render_cache::{MediaPreviewTextCache, MessageRenderCache, PostMarkdownCache},
     schedule_modal::{ScheduleModalFocus, ScheduleModalMode, ScheduleModalState, ScheduleSource},
     sidebar_sections::{dm_peer_id, effective_mention_count},
     stream::MessageStreamState,

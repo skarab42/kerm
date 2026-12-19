@@ -195,7 +195,11 @@ impl AppState {
             .stream
             .buffer
             .prepend_older_page(&page.posts, MAX_CHANNEL_POSTS_BUFFER);
-        self.oldest_post_id = new_oldest;
+        self.oldest_post_id = if self.stream.buffer.posts.len() >= MAX_CHANNEL_POSTS_BUFFER {
+            self.stream.buffer.posts.first().map(|post| post.id)
+        } else {
+            new_oldest
+        };
         self.pagination = next_pagination_state(&page.posts, self.stream.buffer.posts.len());
         self.stream.bump_revision();
         info!(
@@ -252,5 +256,73 @@ impl AppState {
     /// Rolls back an optimistic read-receipt entry when `view_channel` fails.
     pub(crate) fn rollback_read_receipt(&mut self, channel_id: Uuid, post_id: Uuid) {
         rollback_read_receipt(&mut self.last_viewed_post, channel_id, post_id);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use kerm_chat_api::models::post::{Post, PostList};
+    use serde_json::json;
+    use uuid::Uuid;
+
+    use crate::state::{AppState, LoadedPostPage, MAX_CHANNEL_POSTS_BUFFER, PaginationState};
+
+    fn make_post(channel_id: Uuid, id: u128, create_at: u64) -> Result<Post, serde_json::Error> {
+        serde_json::from_value(json!({
+            "id": Uuid::from_u128(id),
+            "channel_id": channel_id,
+            "user_id": Uuid::from_u128(10),
+            "message": format!("post {id}"),
+            "create_at": create_at,
+        }))
+    }
+
+    #[test]
+    fn prepend_older_posts_syncs_oldest_post_id_at_buffer_cap() -> Result<(), serde_json::Error> {
+        let mut state = AppState::new(kerm_tui::ThemePreset::default());
+        let channel_id = Uuid::from_u128(100);
+        state.active_channel_id = Some(channel_id);
+        let req_id = state.next_older_posts_request_id();
+
+        let existing_count = MAX_CHANNEL_POSTS_BUFFER - 10;
+        let older_count = 50_u128;
+        state.stream.buffer.posts = (older_count + 1..=older_count + existing_count as u128)
+            .map(|i| make_post(channel_id, i, u64::try_from(i).unwrap_or(0) * 1_000))
+            .collect::<Result<_, _>>()?;
+        state.oldest_post_id = state.stream.buffer.posts.first().map(|p| p.id);
+
+        let mut order = Vec::new();
+        let mut posts = BTreeMap::new();
+        for i in (1..=older_count).rev() {
+            let post = make_post(channel_id, i, u64::try_from(i).unwrap_or(0) * 1_000)?;
+            order.push(post.id);
+            posts.insert(post.id, post);
+        }
+        let page = LoadedPostPage {
+            channel_id,
+            request_id: req_id,
+            posts: PostList {
+                order,
+                posts,
+                next_post_id: Some(Uuid::from_u128(999)),
+                prev_post_id: None,
+                has_next: true,
+                has_limitation: false,
+            },
+            users: Vec::new(),
+            is_around: false,
+        };
+
+        state.prepend_older_posts(page);
+        assert_eq!(state.stream.buffer.posts.len(), MAX_CHANNEL_POSTS_BUFFER);
+        assert_eq!(state.pagination, PaginationState::Exhausted);
+        assert_eq!(
+            state.oldest_post_id,
+            state.stream.buffer.posts.first().map(|p| p.id)
+        );
+        assert_eq!(state.oldest_post_id, Some(Uuid::from_u128(older_count - 9)));
+        Ok(())
     }
 }

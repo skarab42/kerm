@@ -335,6 +335,7 @@ mod tests {
             content: MediaPreviewContent::Loading,
             open_file: None,
             open_url: None,
+            text_cache: crate::state::MediaPreviewTextCache::default(),
         }));
         reduce(
             &mut state,

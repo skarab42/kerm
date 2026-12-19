@@ -10,8 +10,8 @@ use kerm_chat_core::loader::{
 use uuid::Uuid;
 
 use super::{
-    RuntimeContext, load_error_to_action, load_error_to_action_with, send_action,
-    thread_tasks::post_or_reply_sent_action, unauthorized_action,
+    RuntimeContext, context::CoalesceMode, load_error_to_action, load_error_to_action_with,
+    send_action, thread_tasks::post_or_reply_sent_action, unauthorized_action,
 };
 use crate::action::{
     Action, DraftClearPolicy, PostAction, WorkspaceAction, params::PostLoadParams,
@@ -40,40 +40,32 @@ pub(super) fn spawn_load_posts(
     params: PostLoadParams,
     known_users: &HashSet<Uuid>,
 ) {
-    let known = Arc::new(known_users.clone());
-    if params.reset_scroll {
-        ctx.posts_refresh.clear_pending();
-        ctx.spawn_api_action(move |api, env_display| async move {
-            Some(fetch_channel_posts_action(&api, params, &known, &env_display).await)
-        });
-        return;
-    }
-
-    ctx.spawn_coalesced_api_action(
+    let mode = if params.reset_scroll {
+        CoalesceMode::ImmediateClearPending
+    } else {
+        CoalesceMode::Coalesce
+    };
+    ctx.spawn_fetch(
         &ctx.posts_refresh,
-        params,
-        move |api, env_display, next_params| {
-            let known = Arc::clone(&known);
-            async move {
-                Some(fetch_channel_posts_action(&api, next_params, &known, &env_display).await)
-            }
-        },
+        mode,
+        (params, known_users),
+        fetch_channel_posts_action,
     );
 }
 
 async fn fetch_channel_posts_action(
-    api: &ChatClient,
+    api: ChatClient,
     params: PostLoadParams,
-    known_users: &HashSet<Uuid>,
-    env_display: &str,
+    known_users: Arc<HashSet<Uuid>>,
+    env_display: String,
 ) -> Action {
     let is_around = matches!(params.cursor, PostPageCursor::Around(_));
     match load_channel_posts(
-        api,
+        &api,
         &params.subdomain,
         params.channel_id,
         params.cursor,
-        known_users,
+        &known_users,
     )
     .await
     {
@@ -87,7 +79,7 @@ async fn fetch_channel_posts_action(
         }),
         Err(err) => load_error_to_action(
             &err,
-            env_display,
+            &env_display,
             params.generation,
             Some(params.channel_id),
             Some(params.request_id),

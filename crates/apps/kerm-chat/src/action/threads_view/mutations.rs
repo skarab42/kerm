@@ -5,7 +5,7 @@ use rust_i18n::t;
 
 use crate::{
     action::{
-        Effect, PostEffect,
+        Effect, PostEffect, QueryEffect,
         drafts::close_thread_with_draft_sync,
         notify::sync_window_title,
         params::{MarkThreadReadParams, MarkThreadUnreadParams, SetThreadFollowingParams},
@@ -108,5 +108,26 @@ pub(super) fn unfollow_selected_thread(state: &mut AppState) -> Vec<Effect> {
     if let Some(title) = sync_window_title(state) {
         effects.push(title);
     }
+    effects
+}
+
+pub(super) fn handle_thread_mutation_failed(
+    state: &mut AppState,
+    generation: u64,
+    message: String,
+) -> Vec<Effect> {
+    if generation != state.workspace_generation {
+        return Vec::new();
+    }
+    state.set_error(message);
+    let mut effects = Vec::new();
+    if let Some(server) = state.active_server() {
+        effects.push(Effect::Query(QueryEffect::RefreshChannels {
+            generation,
+            subdomain: server.name.clone(),
+            team_id: server.effective_team_id(),
+        }));
+    }
+    effects.extend(super::refresh_threads_view(state));
     effects
 }

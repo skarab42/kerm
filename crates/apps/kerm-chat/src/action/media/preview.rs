@@ -97,6 +97,7 @@ fn step_media_preview_gallery(state: &mut AppState, delta: isize) -> Vec<Effect>
         preview.title = spec.title;
         preview.subtitle = spec.subtitle;
         preview.content = MediaPreviewContent::Loading;
+        preview.text_cache.clear();
         preview.open_file = spec.open_file;
         preview.open_url = spec.open_url;
     }

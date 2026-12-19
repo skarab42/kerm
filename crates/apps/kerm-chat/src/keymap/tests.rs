@@ -666,6 +666,7 @@ fn sample_media_preview_state() -> crate::state::MediaPreviewState {
         content: crate::state::MediaPreviewContent::Loading,
         open_file: None,
         open_url: None,
+        text_cache: crate::state::MediaPreviewTextCache::default(),
     }
 }
 

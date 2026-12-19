@@ -92,10 +92,17 @@ impl PostBuffer {
     }
 
     /// Prepends older root posts from `page`, deduplicating by ID and capping at `max_buffer`.
-    /// Returns the number of newly inserted posts.
+    ///
+    /// When `self.posts.len() + older.len() > max_buffer`, retains the newest `remaining_slots`
+    /// posts from `older` so the buffered history remains contiguous without gaps, and returns
+    /// the exact number of newly retained posts.
     pub fn prepend_older_page(&mut self, page: &PostList, max_buffer: usize) -> usize {
+        let remaining_slots = max_buffer.saturating_sub(self.posts.len());
+        if remaining_slots == 0 {
+            return 0;
+        }
         let existing_ids: HashSet<Uuid> = self.posts.iter().map(|p| p.id).collect();
-        let older: Vec<Post> = page
+        let mut older: Vec<Post> = page
             .order
             .iter()
             .rev()
@@ -106,16 +113,17 @@ impl PostBuffer {
                     && !existing_ids.contains(&post.id)
             })
             .collect();
-
-        let new_post_count = older.len();
-        if !older.is_empty() {
-            self.posts.extend(older);
-            self.posts.sort_by_key(|post| post.create_at);
-            if self.posts.len() > max_buffer {
-                let excess = self.posts.len() - max_buffer;
-                self.posts.drain(..excess);
-            }
+        if older.is_empty() {
+            return 0;
         }
+        older.sort_by_key(|post| post.create_at);
+        if older.len() > remaining_slots {
+            let excess = older.len() - remaining_slots;
+            older.drain(..excess);
+        }
+        let new_post_count = older.len();
+        self.posts.extend(older);
+        self.posts.sort_by_key(|post| post.create_at);
         new_post_count
     }
 
@@ -338,9 +346,9 @@ pub fn preserve_missing_metadata(existing: &mut Post, incoming: &mut Post) {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
+    use std::collections::{BTreeMap, HashMap};
 
-    use kerm_chat_api::models::post::{Post, Reaction};
+    use kerm_chat_api::models::post::{Post, PostList, Reaction};
     use serde_json::json;
     use uuid::Uuid;
 
@@ -403,6 +411,48 @@ mod tests {
             buffer.take_pending_read_receipt(ch_id, &mut last_viewed),
             Some((ch_id, p1_id))
         );
+        Ok(())
+    }
+
+    #[test]
+    fn prepend_older_page_caps_contiguously_and_returns_retained_count()
+    -> Result<(), serde_json::Error> {
+        let max_buffer = 100;
+        let existing_count = max_buffer - 10;
+        let older_count = 50_u128;
+
+        let existing: Vec<Post> = (older_count + 1..=older_count + existing_count as u128)
+            .map(|i| make_post(i, u64::try_from(i).unwrap_or(0) * 1_000, &format!("p{i}")))
+            .collect::<Result<_, _>>()?;
+        let mut buffer = PostBuffer::with_posts(existing);
+
+        let mut order = Vec::new();
+        let mut posts = BTreeMap::new();
+        for i in (1..=older_count).rev() {
+            let post = make_post(i, u64::try_from(i).unwrap_or(0) * 1_000, &format!("p{i}"))?;
+            order.push(post.id);
+            posts.insert(post.id, post);
+        }
+        let page = PostList {
+            order,
+            posts,
+            next_post_id: Some(Uuid::from_u128(999)),
+            prev_post_id: None,
+            has_next: true,
+            has_limitation: false,
+        };
+
+        let inserted = buffer.prepend_older_page(&page, max_buffer);
+        assert_eq!(inserted, 10);
+        assert_eq!(buffer.posts.len(), max_buffer);
+        assert_eq!(
+            buffer.posts.first().map(|p| p.id),
+            Some(Uuid::from_u128(older_count - 9))
+        );
+        for (idx, post) in buffer.posts.iter().enumerate() {
+            let expected_id = (older_count - 9) + idx as u128;
+            assert_eq!(post.id, Uuid::from_u128(expected_id));
+        }
         Ok(())
     }
 }

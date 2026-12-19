@@ -1,66 +1,76 @@
 //! Asynchronous kChat thread API task spawners invoked by the TEA runtime.
 
-use std::collections::HashSet;
+use std::{collections::HashSet, sync::Arc};
 
-use kerm_chat_api::ThreadListQuery;
+use kerm_chat_api::{ChatClient, ThreadListQuery};
 use kerm_chat_core::loader::{
     LoadError, ThreadMutation, apply_thread_mutation, load_post_thread, load_threads_list,
     send_thread_reply,
 };
 use uuid::Uuid;
 
-use super::{RuntimeContext, load_error_to_action_with, unauthorized_action};
+use super::{
+    RuntimeContext, context::CoalesceMode, load_error_to_action_with, unauthorized_action,
+};
 use crate::{
     action::{
-        Action, DraftClearPolicy, PostAction, PostEffect, ReplyOrigin, SentPost, ThreadAction,
+        Action, DraftClearPolicy, PostAction, PostEffect, QueryEffect, ReplyOrigin, SentPost,
+        ThreadAction,
         params::{ThreadLoadParams, ThreadReplyParams, ThreadsListLoadParams},
     },
     i18n::format_load_error,
     state::{LoadedThreadPage, THREADS_PAGE_SIZE},
 };
 
-pub(super) fn spawn_load_thread(
-    ctx: &RuntimeContext,
+pub(super) fn spawn_thread_query(ctx: &RuntimeContext, effect: QueryEffect, known: &HashSet<Uuid>) {
+    match effect {
+        QueryEffect::LoadPostThread(params) => {
+            let mode = CoalesceMode::for_paged(params.coalesce, params.from_post.is_some());
+            ctx.spawn_fetch(&ctx.thread_refresh, mode, (params, known), fetch_thread);
+        }
+        QueryEffect::LoadThreadsList(params) => {
+            let mode = CoalesceMode::for_paged(params.coalesce, params.before.is_some());
+            ctx.spawn_fetch(&ctx.threads_list_refresh, mode, (params, known), fetch_list);
+        }
+        _ => {}
+    }
+}
+
+async fn fetch_thread(
+    api: ChatClient,
     params: ThreadLoadParams,
-    known_users: &HashSet<Uuid>,
-) {
-    let known = known_users.clone();
+    known_users: Arc<HashSet<Uuid>>,
+    env_display: String,
+) -> Action {
     let is_older_page = params.from_post.is_some();
-    ctx.spawn_api_action(move |api, env_display| async move {
-        let action = match load_post_thread(
-            &api,
-            &params.subdomain,
-            params.root_post_id,
-            params.from_post,
-            &known,
-        )
-        .await
-        {
-            Ok((posts, users)) => {
-                Action::Thread(ThreadAction::Loaded(Box::new(LoadedThreadPage {
-                    channel_id: params.channel_id,
-                    root_post_id: params.root_post_id,
-                    request_id: params.request_id,
-                    is_older_page,
-                    posts,
-                    users,
-                })))
-            }
-            Err(err) => {
-                load_error_to_action_with(&err, &env_display, params.generation, |message| {
-                    Action::Thread(ThreadAction::LoadFailed {
-                        generation: params.generation,
-                        channel_id: params.channel_id,
-                        root_post_id: params.root_post_id,
-                        request_id: params.request_id,
-                        is_older_page,
-                        message,
-                    })
-                })
-            }
-        };
-        Some(action)
-    });
+    match load_post_thread(
+        &api,
+        &params.subdomain,
+        params.root_post_id,
+        params.from_post,
+        &known_users,
+    )
+    .await
+    {
+        Ok((posts, users)) => Action::Thread(ThreadAction::Loaded(Box::new(LoadedThreadPage {
+            channel_id: params.channel_id,
+            root_post_id: params.root_post_id,
+            request_id: params.request_id,
+            is_older_page,
+            posts,
+            users,
+        }))),
+        Err(err) => load_error_to_action_with(&err, &env_display, params.generation, |message| {
+            Action::Thread(ThreadAction::LoadFailed {
+                generation: params.generation,
+                channel_id: params.channel_id,
+                root_post_id: params.root_post_id,
+                request_id: params.request_id,
+                is_older_page,
+                message,
+            })
+        }),
+    }
 }
 
 pub(super) fn post_or_reply_sent_action(
@@ -224,12 +234,12 @@ fn spawn_send_thread_reply(ctx: &RuntimeContext, params: ThreadReplyParams) {
     );
 }
 
-pub(super) fn spawn_load_threads_list(
-    ctx: &RuntimeContext,
+async fn fetch_list(
+    api: ChatClient,
     params: ThreadsListLoadParams,
-    known_users: &HashSet<Uuid>,
-) {
-    let known = known_users.clone();
+    known_users: Arc<HashSet<Uuid>>,
+    env_display: String,
+) -> Action {
     let append = params.before.is_some();
     let (generation, request_id, filter) = (params.generation, params.request_id, params.filter);
     let query = ThreadListQuery {
@@ -237,22 +247,25 @@ pub(super) fn spawn_load_threads_list(
         per_page: Some(THREADS_PAGE_SIZE),
         before: params.before,
     };
-    ctx.spawn_api_result_or(
-        move |api| async move {
-            load_threads_list(&api, &params.subdomain, params.team_id, &query, &known).await
-        },
-        move |(response, users)| {
-            Action::Thread(ThreadAction::ListLoaded {
-                generation,
-                request_id,
-                filter,
-                append,
-                response: Box::new(response),
-                users,
-            })
-        },
-        move |err, env| list_load_error_action(&err, env, generation, request_id),
-    );
+    match load_threads_list(
+        &api,
+        &params.subdomain,
+        params.team_id,
+        &query,
+        &known_users,
+    )
+    .await
+    {
+        Ok((response, users)) => Action::Thread(ThreadAction::ListLoaded {
+            generation,
+            request_id,
+            filter,
+            append,
+            response: Box::new(response),
+            users,
+        }),
+        Err(err) => list_load_error_action(&err, &env_display, generation, request_id),
+    }
 }
 
 fn list_load_error_action(err: &LoadError, env: &str, generation: u64, request_id: u64) -> Action {

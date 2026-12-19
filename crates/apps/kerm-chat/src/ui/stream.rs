@@ -243,6 +243,10 @@ fn refresh_stream_cache(
         || cache.theme != Some(viewport.theme)
         || viewport.force_refresh;
     if dirty {
+        #[cfg(test)]
+        {
+            cache.rebuild_count += 1;
+        }
         cache
             .post_markdown
             .prepare(width, viewport.theme, viewport.osc8_hyperlinks);

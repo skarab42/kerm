@@ -860,6 +860,7 @@ fn media_preview_modal_and_custom_emoji_search_render_cleanly()
         },
         open_file: Some(("f-1".to_owned(), "anim.gif".to_owned())),
         open_url: None,
+        text_cache: crate::state::MediaPreviewTextCache::default(),
     }));
 
     let out = render_to_string(&state, 80, 24)?;
@@ -889,6 +890,7 @@ fn text_media_preview_preserves_newlines_and_strips_ansi() -> Result<(), Box<dyn
         },
         open_file: None,
         open_url: None,
+        text_cache: crate::state::MediaPreviewTextCache::default(),
     }));
 
     let out = render_to_string(&state, 80, 24)?;
@@ -1129,14 +1131,43 @@ fn thread_loading_older_invalidates_render_cache_and_shows_divider()
     let loading_label = rust_i18n::t!("messages.loading_older").into_owned();
     assert!(!before.contains(&loading_label));
 
-    // Transition pagination to Loading without changing width/focus/selection.
+    // Transition pagination to Loading (as `request_older_thread_page` does) without changing
+    // width/focus/selection, and verify the static divider renders once without 6.7 Hz rebuilds.
+    assert_thread_loading_older_rebuilds_once(&mut state, &loading_label)
+}
+
+fn assert_thread_loading_older_rebuilds_once(
+    state: &mut AppState,
+    loading_label: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let rebuilds_before = state
+        .thread
+        .as_deref()
+        .map_or(0, |t| t.stream.render_cache.borrow().rebuild_count);
     if let Some(thread) = state.thread.as_deref_mut() {
         thread.session.pagination = PaginationState::Loading;
+        thread.stream.bump_revision();
     }
-    let after = render_to_string(&state, 120, 24)?;
     assert!(
-        after.contains(&loading_label),
-        "expected {loading_label:?} divider in thread stream, got:\n{after}"
+        !state.needs_tick(),
+        "static upward pagination divider must not arm the 6.7 Hz UI tick timer"
+    );
+    for _ in 0..5 {
+        state.spinner_frame = state.spinner_frame.wrapping_add(1);
+        let after = render_to_string(state, 120, 24)?;
+        assert!(
+            after.contains(loading_label),
+            "expected {loading_label:?} divider in thread stream, got:\n{after}"
+        );
+    }
+    let rebuilds_after = state
+        .thread
+        .as_deref()
+        .map_or(0, |t| t.stream.render_cache.borrow().rebuild_count);
+    assert_eq!(
+        rebuilds_after - rebuilds_before,
+        1,
+        "thread stream must rebuild only once across 5 frames during PaginationState::Loading"
     );
     Ok(())
 }
@@ -1181,6 +1212,7 @@ fn text_media_preview_clamps_scroll_after_page_down() -> Result<(), Box<dyn std:
         },
         open_file: None,
         open_url: None,
+        text_cache: crate::state::MediaPreviewTextCache::default(),
     }));
 
     let _ = render_to_string(&state, 80, 24)?;
@@ -1213,6 +1245,7 @@ fn gallery_preview_state(
             content: crate::state::MediaPreviewContent::Loading,
             open_file: None,
             open_url: Some("https://example.com/1.png".to_owned()),
+            text_cache: crate::state::MediaPreviewTextCache::default(),
         },
     )))
 }
@@ -2743,6 +2776,7 @@ fn monochrome_markdown_warning_alert_in_markdown_preview_uses_default_fg()
         },
         open_file: None,
         open_url: None,
+        text_cache: crate::state::MediaPreviewTextCache::default(),
     }));
 
     let buf = render_to_buffer(&state, 100, 24)?;

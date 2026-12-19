@@ -42,12 +42,12 @@ impl AppState {
         self.thread_request_id
     }
 
-    /// Returns `true` if the open thread panel is currently loading its replies.
+    /// Returns `true` if the open thread panel is currently displaying the initial loading spinner.
     #[must_use]
     pub(crate) fn is_thread_loading(&self) -> bool {
         self.thread
             .as_deref()
-            .is_some_and(|thread| thread.session.loading)
+            .is_some_and(|thread| thread.session.loading && thread.reply_count() == 0)
     }
 
     /// Opens the thread for `root_post` and focuses the dedicated thread reply composer.

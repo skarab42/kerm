@@ -1,6 +1,11 @@
 //! Cached rendered message stream lines and per-post parsed Markdown blocks.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+#[cfg(test)]
+use std::cell::Cell;
+use std::{
+    cell::RefCell,
+    collections::{HashMap, HashSet, VecDeque},
+};
 
 use kerm_tui::{LinkedSpan, Theme, WrappedLinkedRow};
 use ratatui::text::{Line, Span};
@@ -136,4 +141,99 @@ pub(crate) struct MessageRenderCache {
     pub(crate) line_links: Vec<Vec<LineLink>>,
     /// Per-post parsed Markdown + wrapped prose / un-sliced wide-block cache.
     pub(crate) post_markdown: PostMarkdownCache,
+    /// Number of full stream rebuilds performed (used by regression tests).
+    #[cfg(test)]
+    pub(crate) rebuild_count: usize,
+}
+
+/// Single wrapped or horizontally scrollable row cached for `MediaPreview` text/Markdown rendering.
+#[derive(Debug, Clone)]
+pub(crate) struct PreviewRow {
+    pub(crate) spans: Vec<Span<'static>>,
+    pub(crate) scrollable: bool,
+}
+
+/// Cache key for [`MediaPreviewTextCache`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PreviewCacheKey {
+    pub(crate) request_id: u64,
+    pub(crate) width: usize,
+    pub(crate) theme: Theme,
+    pub(crate) is_markdown: bool,
+}
+
+#[derive(Debug, Clone)]
+struct CachedPreviewText {
+    key: PreviewCacheKey,
+    rows: Vec<PreviewRow>,
+    max_line_w: usize,
+}
+
+/// Interior-mutable render cache for `MediaPreview` text and Markdown rows.
+///
+/// Keyed by [`PreviewCacheKey`] and cleared whenever the preview content changes, so
+/// vertical/horizontal scrolling reuses parsed Markdown, `syntect` highlighting, and wrapped rows
+/// without recomputing on every frame.
+#[derive(Debug, Default)]
+pub(crate) struct MediaPreviewTextCache {
+    inner: RefCell<Option<CachedPreviewText>>,
+    #[cfg(test)]
+    build_count: Cell<usize>,
+}
+
+impl Clone for MediaPreviewTextCache {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl PartialEq for MediaPreviewTextCache {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for MediaPreviewTextCache {}
+
+impl MediaPreviewTextCache {
+    /// Clears any cached preview rows.
+    pub(crate) fn clear(&self) {
+        self.inner.borrow_mut().take();
+    }
+
+    /// Returns cached preview rows for `key`, invoking `build` only on cache miss, and passes
+    /// `(&[PreviewRow], max_line_w)` to `render`.
+    pub(crate) fn with_rows<R>(
+        &self,
+        key: PreviewCacheKey,
+        build: impl FnOnce() -> (Vec<PreviewRow>, usize),
+        render: impl FnOnce(&[PreviewRow], usize) -> R,
+    ) -> R {
+        let hit = self
+            .inner
+            .borrow()
+            .as_ref()
+            .is_some_and(|cached| cached.key == key);
+        if !hit {
+            let (rows, max_line_w) = build();
+            #[cfg(test)]
+            self.build_count.set(self.build_count.get() + 1);
+            *self.inner.borrow_mut() = Some(CachedPreviewText {
+                key,
+                rows,
+                max_line_w,
+            });
+        }
+        let guard = self.inner.borrow();
+        let Some(cached) = guard.as_ref() else {
+            return render(&[], 0);
+        };
+        render(&cached.rows, cached.max_line_w)
+    }
+
+    #[cfg(test)]
+    #[must_use]
+    pub(crate) const fn build_count(&self) -> usize {
+        self.build_count.get()
+    }
 }

@@ -80,6 +80,8 @@ pub(crate) struct ThreadLoadParams {
     pub(crate) from_post: Option<Uuid>,
     /// Request fencing ID.
     pub(crate) request_id: u64,
+    /// `true` for live/realtime refreshes that coalesce in flight; `false` for explicit opens/pages.
+    pub(crate) coalesce: bool,
 }
 
 /// Parameters for sending a plain text reply in a thread.
@@ -133,6 +135,8 @@ pub(crate) struct ThreadsListLoadParams {
     pub(crate) before: Option<Uuid>,
     /// Request fencing ID.
     pub(crate) request_id: u64,
+    /// `true` for live/realtime refreshes that coalesce in flight; `false` for explicit opens/pages.
+    pub(crate) coalesce: bool,
 }
 
 /// Parameters for marking a thread as unread starting from `post_id`.
