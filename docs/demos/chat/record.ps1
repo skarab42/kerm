@@ -1,18 +1,26 @@
 #!/usr/bin/env pwsh
+#Requires -Version 7.0
 <#
 .SYNOPSIS
-    Records reproducible VHS visual documentation demos for `kerm-chat`.
+    Records reproducible VHS visual documentation demos and Remotion showcase captures for `kerm-chat`.
 
 .DESCRIPTION
     Builds `kerm-chat` and `kerm-chat-demo` (unless -SkipBuild is passed), then
-    for each selected scenario tape starts a fresh deterministic `kerm-chat-demo`
-    server on ephemeral loopback ports, creates an isolated temp config directory,
-    runs `vhs` to render GIF + PNG outputs under `docs/demos/chat/out/`, and tears
-    down both the demo server and temp config directory cleanly.
+    for each selected tape starts a fresh deterministic `kerm-chat-demo` server
+    on ephemeral loopback ports, creates an isolated temp config directory, runs
+    `vhs` to render outputs under `docs/demos/chat/out/` and/or
+    `video/public/captures/`, and tears down both the demo server and temp config
+    directory cleanly.
+
+.PARAMETER Target
+    Preset tape group to record when `-Tape` is omitted:
+    - `docs` (default): `[0-9]*.tape` visual documentation demos.
+    - `video`: `showcase-*.tape` 60fps frameless Remotion captures.
+    - `all`: both `docs` and `video` tapes.
 
 .PARAMETER Tape
-    Optional tape filter (e.g. `01-navigation`, `01-navigation.tape`, or a path).
-    Defaults to all `[0-9]*.tape` files in `docs/demos/chat/`.
+    Optional tape filter (e.g. `01-navigation`, `showcase-chat`, `01-navigation.tape`, or a path).
+    Overrides `-Target` when specified.
 
 .PARAMETER SkipBuild
     Skip `cargo build -p kerm-chat -p kerm-chat-demo` and reuse existing binaries.
@@ -22,6 +30,10 @@
 #>
 [CmdletBinding()]
 param(
+    [Parameter()]
+    [ValidateSet('docs', 'video', 'all')]
+    [string]$Target = 'docs',
+
     [Parameter()]
     [string]$Tape,
 
@@ -114,19 +126,27 @@ function Start-DemoServer {
 function Resolve-TapeFiles {
     param(
         [Parameter(Mandatory)][string]$DemosDir,
+        [Parameter(Mandatory)][string]$Target,
         [string]$Filter
     )
 
     if ([string]::IsNullOrWhiteSpace($Filter)) {
-        $files = @(
-            Get-ChildItem -Path $DemosDir -Filter '*.tape' |
-                Where-Object { $_.Name -match '^[0-9]' } |
-                Sort-Object Name
-        )
+        $allTapes = @(Get-ChildItem -Path $DemosDir -Filter '*.tape' | Sort-Object Name)
+        $files = @(switch ($Target) {
+            'docs' {
+                $allTapes | Where-Object { $_.Name -match '^[0-9]' }
+            }
+            'video' {
+                $allTapes | Where-Object { $_.Name -match '^showcase-' }
+            }
+            'all' {
+                $allTapes | Where-Object { $_.Name -match '^[0-9]|^showcase-' }
+            }
+        })
         if ($files.Count -eq 0) {
-            throw "No scenario tapes ([0-9]*.tape) found in '$DemosDir'."
+            throw "No tapes matched target '$Target' in '$DemosDir'."
         }
-        return $files
+        return ,$files
     }
 
     $candidates = @(
@@ -150,9 +170,19 @@ foreach ($tool in @('vhs', 'ttyd', 'ffmpeg')) {
 $demosDir = $PSScriptRoot
 $repoRoot = (Resolve-Path (Join-Path $demosDir '..' '..' '..')).Path
 $outDir = Join-Path $demosDir 'out'
-New-Item -ItemType Directory -Path $outDir -Force | Out-Null
+$videoCapturesDir = Join-Path $repoRoot 'video' 'public' 'captures'
 
-$tapes = Resolve-TapeFiles -DemosDir $demosDir -Filter $Tape
+$tapes = Resolve-TapeFiles -DemosDir $demosDir -Target $Target -Filter $Tape
+
+$hasDocsTapes = @($tapes | Where-Object { $_.Name -match '^[0-9]' }).Count -gt 0
+$hasVideoTapes = @($tapes | Where-Object { $_.Name -match '^showcase-' }).Count -gt 0
+
+if ($hasDocsTapes) {
+    New-Item -ItemType Directory -Path $outDir -Force | Out-Null
+}
+if ($hasVideoTapes) {
+    New-Item -ItemType Directory -Path $videoCapturesDir -Force | Out-Null
+}
 
 Push-Location $repoRoot
 try {
@@ -165,8 +195,14 @@ try {
     }
 
     $exeSuffix = if ($IsWindows) { '.exe' } else { '' }
-    $chatBin = Join-Path $repoRoot 'target' 'debug' "kerm-chat$exeSuffix"
-    $demoBin = Join-Path $repoRoot 'target' 'debug' "kerm-chat-demo$exeSuffix"
+    $targetDir = if ([string]::IsNullOrWhiteSpace($env:CARGO_TARGET_DIR)) {
+        Join-Path $repoRoot 'target'
+    }
+    else {
+        [System.IO.Path]::GetFullPath($env:CARGO_TARGET_DIR, $repoRoot)
+    }
+    $chatBin = Join-Path $targetDir 'debug' "kerm-chat$exeSuffix"
+    $demoBin = Join-Path $targetDir 'debug' "kerm-chat-demo$exeSuffix"
 
     foreach ($bin in @($chatBin, $demoBin)) {
         if (-not (Test-Path -LiteralPath $bin -PathType Leaf)) {
@@ -253,10 +289,20 @@ try {
         }
     }
 
-    Write-Host "`n==> Done! Generated assets in docs/demos/chat/out/:" -ForegroundColor Green
-    Get-ChildItem -Path $outDir | Sort-Object Name | ForEach-Object {
-        $kb = [math]::Round($_.Length / 1KB, 1)
-        Write-Host ("    {0,-24} {1,8} KiB" -f $_.Name, $kb)
+    Write-Host "`n==> Done!" -ForegroundColor Green
+    if ($hasDocsTapes -and (Test-Path -LiteralPath $outDir)) {
+        Write-Host "    Docs assets in docs/demos/chat/out/:" -ForegroundColor Green
+        Get-ChildItem -Path $outDir | Sort-Object Name | ForEach-Object {
+            $kb = [math]::Round($_.Length / 1KB, 1)
+            Write-Host ("      {0,-28} {1,8} KiB" -f $_.Name, $kb)
+        }
+    }
+    if ($hasVideoTapes -and (Test-Path -LiteralPath $videoCapturesDir)) {
+        Write-Host "    Video captures in video/public/captures/:" -ForegroundColor Green
+        Get-ChildItem -Path $videoCapturesDir | Sort-Object Name | ForEach-Object {
+            $kb = [math]::Round($_.Length / 1KB, 1)
+            Write-Host ("      {0,-28} {1,8} KiB" -f $_.Name, $kb)
+        }
     }
 }
 finally {

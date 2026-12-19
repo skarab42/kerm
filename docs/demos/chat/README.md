@@ -40,17 +40,24 @@ winget install Charmbracelet.VHS tsl0922.ttyd Gyan.FFmpeg
 From the repository root:
 
 ```powershell
-# Build `kerm-chat` + `kerm-chat-demo` and record all `[0-9]*.tape` scenarios
+# Build `kerm-chat` + `kerm-chat-demo` and record all `[0-9]*.tape` docs demos (default: -Target docs)
 pwsh -NoProfile -File docs/demos/chat/record.ps1
+
+# Record 60fps frameless Remotion showcase captures (`showcase-*.tape` -> `video/public/captures/`)
+pwsh -NoProfile -File docs/demos/chat/record.ps1 -Target video
+
+# Record both docs demos and Remotion showcase captures
+pwsh -NoProfile -File docs/demos/chat/record.ps1 -Target all
 
 # Re-record a single scenario without rebuilding binaries
 pwsh -NoProfile -File docs/demos/chat/record.ps1 -Tape 02-threads -SkipBuild
+pwsh -NoProfile -File docs/demos/chat/record.ps1 -Tape showcase-chat -SkipBuild
 
 # Keep each tape's isolated temp config directory for debugging
 pwsh -NoProfile -File docs/demos/chat/record.ps1 -Tape 01-navigation -SkipBuild -KeepConfig
 ```
 
-For each tape, `record.ps1` spawns a fresh `kerm-chat-demo` instance on ephemeral loopback ports, creates an isolated `KERM_CHAT_CONFIG_DIR`, runs `vhs`, and tears down both the server and temp config directory in a `finally` block. Outputs are written to `docs/demos/chat/out/`.
+For each tape, `record.ps1` spawns a fresh `kerm-chat-demo` instance on ephemeral loopback ports, creates an isolated `KERM_CHAT_CONFIG_DIR`, runs `vhs`, and tears down both the server and temp config directory in a `finally` block. Docs outputs are written to `docs/demos/chat/out/`, and Remotion 60fps showcase captures (`showcase-chat.tape`, sourcing `_remotion.tape`) are written to the gitignored `video/public/captures/` directory.
 
 ---
 
