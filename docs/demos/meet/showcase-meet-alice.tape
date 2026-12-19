@@ -11,34 +11,34 @@ Enter
 Sleep 3.5s
 Show
 
-# Real shell prompt hold (~0.8s) before calmly launching `kerm-meet`
-Sleep 800ms
-Type@65ms "kerm-meet"
-Sleep 350ms
+# Real shell prompt hold before calmly launching `kerm-meet`
+Sleep 1.0s
+Type "kerm-meet"
+Sleep 900ms
 Enter
 
-# Standalone Lobby hold (~1.4s) before typing matching room slug `acme-alice`
-Sleep 1.4s
-Type@65ms "acme-alice"
-Sleep 450ms
+# Standalone Lobby hold before typing matching room slug `acme-alice`
+Sleep 1.6s
+Type "acme-alice"
+Sleep 1.0s
 Enter
 
 # Joined 1-on-1 room (`PARTICIPANTS (2): Alex, Alice`) — Alex's animated portrait is live while Alice's camera is OFF
-Sleep 1.6s
+Sleep 2.0s
 
 # Turn Alice's camera ON (`v`) -> Alex's left pane immediately lights up with Alice's animated portrait
 Type "v"
-Sleep 1.4s
+Sleep 1.6s
 
 # Focus room chat composer and send a live message to Alex
 Tab
-Sleep 250ms
+Sleep 400ms
 Type "Hey Alex! Crystal clear from the CLI."
-Sleep 300ms
+Sleep 800ms
 Enter
 
 # Hold while receiving Alex's raised hand (`[!]`) + live reply
-Sleep 7.4s
+Sleep 5.8s
 
 # Clean exit (trimmed out by Remotion's `trimAfter` during the final hold)
 Ctrl+C

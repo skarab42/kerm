@@ -12,18 +12,18 @@ import {
   computeStageEnvelope,
 } from '../timeline';
 
-// Synchronized to the beats in `docs/demos/chat/showcase-chat.tape` (60fps local frames),
-// holding `> /meet @alice` cleanly for >= 1.25s before `MeetScene` continues into full-screen `kerm-meet`.
+// Synchronized to the verified beat timestamps in `docs/demos/chat/showcase-chat.tape` (60fps local frames),
+// holding `> /meet @alice` cleanly before `Enter` (32.60s < 32.80s) so `MeetScene` continues with zero shell flash.
 const FEATURE_BEATS = [
-  { num: '01', label: 'Markdown', start: 0, end: 188 },
-  { num: '02', label: 'Ctrl+K & Reactions', start: 188, end: 452 },
-  { num: '03', label: 'Threads & Pusher', start: 452, end: 722 },
-  { num: '04', label: '/search', start: 722, end: 910 },
-  { num: '05', label: '/theme & /meet @alice', start: 910, end: CHAT_DURATION },
+  { num: '01', label: 'Markdown', start: 0, end: 192 },
+  { num: '02', label: 'Ctrl+K & Reactions', start: 192, end: 714 },
+  { num: '03', label: 'Threads & Pusher', start: 714, end: 1164 },
+  { num: '04', label: '/search', start: 1164, end: 1428 },
+  { num: '05', label: '/theme & /meet @alice', start: 1428, end: CHAT_DURATION },
 ] as const;
 
-// Hardware command callout timed to `/meet @al` -> `/meet @alice` (~20.3s..22.3s in `chat-showcase.mp4`).
-const MEET_HUD_START = 1220;
+// Hardware command callout timed to `/meet @al` -> `/meet @alice` (30.50s..32.60s in `chat-showcase.mp4`).
+const MEET_HUD_START = 1830;
 
 export const ChatScene: React.FC = () => {
   const frame = useCurrentFrame();

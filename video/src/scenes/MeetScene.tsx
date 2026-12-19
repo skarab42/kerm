@@ -20,29 +20,29 @@ import {
 } from '../timeline';
 
 // Phase 1: full-screen `kerm-meet` (`@alice`, `laurent`) captured directly from `chat-showcase.mp4`
-// right after `/meet @alice` (23.30s..26.50s @ 60fps = 192 frames, strictly before Ctrl+C).
-const MEET_HANDOFF_FRAME = 1398;
-const MEET_HANDOFF_END = 1590;
+// strictly after `kerm-meet` is fully rendered (33.20s..37.80s @ 60fps = 276 frames, strictly before Ctrl+C at 38.2s).
+const MEET_HANDOFF_FRAME = 1992;
+const MEET_HANDOFF_END = 2268;
 
 // Smooth 54-frame (0.90s) split-screen transition with a 12-frame right-pane stagger:
-// left pane + full-screen crossfade over 150..192 (42f), right pane unfolds over 162..204 (42f).
-const SPLIT_START = 150;
+// left pane + full-screen crossfade over 180..222 (42f), right pane unfolds over 192..234 (42f).
+const SPLIT_START = 180;
 const SPLIT_LEFT_DURATION = 42;
 const SPLIT_RIGHT_STAGGER = 12;
-const SPLIT_LEFT_END = SPLIT_START + SPLIT_LEFT_DURATION; // 192
-const SPLIT_RIGHT_START = SPLIT_START + SPLIT_RIGHT_STAGGER; // 162
-const SPLIT_END = SPLIT_RIGHT_START + SPLIT_LEFT_DURATION; // 204 (54 frames total)
+const SPLIT_LEFT_END = SPLIT_START + SPLIT_LEFT_DURATION; // 222
+const SPLIT_RIGHT_START = SPLIT_START + SPLIT_RIGHT_STAGGER; // 192
+const SPLIT_END = SPLIT_RIGHT_START + SPLIT_LEFT_DURATION; // 234 (54 frames total)
 
 // Phase 2: simultaneous 50/50 split-screen (`732 + 16 + 732 = 1480` pixel-exact with border-box).
 const SPLIT_PANE_WIDTH = 732;
 const SPLIT_GAP = 16;
-const SPLIT_DURATION = MEET_DURATION - SPLIT_START; // 930 frames (15.5s; strictly < 15.7s Alex Ctrl+C)
+const SPLIT_DURATION = MEET_DURATION - SPLIT_START; // 1056 frames (17.60s; strictly < 17.8s in both Alex & Alice)
 
 const MEET_BEATS = [
   { num: '01', label: '/meet @alice', start: 0, end: SPLIT_START },
-  { num: '02', label: 'alice@workstation', start: SPLIT_START, end: 420 },
-  { num: '03', label: 'Live Camera & Hand', start: 420, end: 690 },
-  { num: '04', label: 'Bidirectional XMPP', start: 690, end: MEET_DURATION },
+  { num: '02', label: 'alice@workstation', start: SPLIT_START, end: 528 },
+  { num: '03', label: 'Live Camera & Hand', start: 528, end: 876 },
+  { num: '04', label: 'Bidirectional XMPP', start: 876, end: MEET_DURATION },
 ] as const;
 
 const PANE_FRAME_STYLE: React.CSSProperties = {

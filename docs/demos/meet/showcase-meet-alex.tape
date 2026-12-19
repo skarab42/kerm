@@ -10,21 +10,21 @@ Type@5ms "& $env:KERM_MEET_BIN acme-alice --from-chat --subject '@alice' --nick 
 Enter
 Sleep 2.2s
 Type "v"
-Sleep 500ms
+Sleep 1.3s
 Show
 
-# Live in 1-on-1 `acme-alice` with camera ON; Alice launches from shell, joins `acme-alice`, turns her camera ON, and sends chat.
+# Live in 1-on-1 `acme-alice` with camera ON; wait calmly while Alice launches, joins `acme-alice`, and turns her camera ON.
 Sleep 10.2s
 
 # Raise hand (`[!]`, visible live in both panes) then reply in room chat
 Type "h"
-Sleep 650ms
+Sleep 1.2s
 Tab
-Sleep 250ms
+Sleep 400ms
 Type "Welcome Alice! Live from the terminal."
-Sleep 300ms
+Sleep 800ms
 Enter
-Sleep 3.8s
+Sleep 3.5s
 
 # Clean exit (trimmed out by Remotion's `trimAfter` during the final hold)
 Ctrl+C

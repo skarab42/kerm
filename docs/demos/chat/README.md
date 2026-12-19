@@ -59,15 +59,15 @@ pwsh -NoProfile -File docs/demos/chat/record.ps1 -Tape 01-navigation -SkipBuild 
 
 For each tape, `record.ps1` spawns fresh deterministic loopback demo servers (`kerm-chat-demo` and/or `kerm-meet-demo`), creates isolated config directories, runs `vhs`, and tears down servers, temp directories, and environment variables cleanly in a `finally` block. Docs outputs are written to `docs/demos/chat/out/`, and Remotion showcase captures are written to the gitignored `video/public/captures/` directory:
 
-- **`docs/demos/chat/showcase-chat.tape` → `video/public/captures/chat-showcase.mp4` (`1480×760`, `_remotion.tape`):**
+- **`docs/demos/chat/showcase-chat.tape` → `video/public/captures/chat-showcase.mp4` (`1480×760`, `_remotion.tape`, uniform `65ms` typing):**
   1. `#general` — sidebar, Markdown, reactions, wide GFM table, and permalink card
   2. `Ctrl+K` Quick Switcher → `#dev` (Rust/TOML syntax highlighting + `New messages` separator) + live emoji reaction (`Shift+Tab`, `Up`, `r`, `fire`)
   3. Dedicated Threads (`Ctrl+T`) 45/55 split view + live Pusher v7 reply (`↳ 4 rep` in both panes)
   4. Instant `/search v0.2` across seeded and newly sent posts
   5. Live `/theme` preview (`charm` → `tokyo` → `laurent`), applying `laurent`
-  6. Live `/meet @alice` handoff — pauses on `@alice` autocomplete, holds `> /meet @alice` in the composer, then suspends `kerm-chat` and spawns sibling `kerm-meet` directly into 1-on-1 room `acme-alice` (inheriting `laurent` + English locale from the shared temp `config.toml`) where Alex toggles his Halfblocks camera ON (`v`)
-- **`docs/demos/meet/showcase-meet-alex.tape` + `showcase-meet-alice.tape` → `video/public/captures/meet-split-{alex,alice}.mp4` (`732×760` each, `_remotion-split.tape`):**
-  Recorded **concurrently** against a single shared `kerm-meet-demo --no-seed-peers` XMPP-over-WebSocket server: Alex is live in `acme-alice` (`--from-chat --subject "@alice"`, camera ON) on the left while Alice starts on a real shell (`alice@workstation ~ $`), runs `kerm-meet`, enters `acme-alice` from the standalone Lobby, toggles her camera ON (`v`) so both sides show distinct Halfblocks portraits, exchanges live room chat messages, and sees Alex's raised hand (`h`).
+  6. Live `/meet @alice` handoff — pauses on `@alice` autocomplete, holds `> /meet @alice` in the composer (Remotion cuts cleanly at frame `1956` / `32.60s` strictly before `Enter`, and resumes `MeetScene` at frame `1992` / `33.20s` strictly after `kerm-meet` is rendered), spawning sibling `kerm-meet` directly into 1-on-1 room `acme-alice` (inheriting `laurent` + English locale from the shared temp `config.toml`) where Alex toggles his Halfblocks camera ON (`v`)
+- **`docs/demos/meet/showcase-meet-alex.tape` + `showcase-meet-alice.tape` → `video/public/captures/meet-split-{alex,alice}.mp4` (`732×760` each, `_remotion-split.tape`, uniform `65ms` typing):**
+  Recorded **concurrently** against a single shared `kerm-meet-demo --no-seed-peers` XMPP-over-WebSocket server: Alex is live in `acme-alice` (`--from-chat --subject "@alice"`, camera ON) on the left while Alice starts on a real shell (`alice@workstation ~ $`), runs `kerm-meet`, enters `acme-alice` from the standalone Lobby, toggles her camera ON (`v`) so both sides show distinct Halfblocks portraits, exchanges live room chat messages, and sees Alex's raised hand (`h`). Remotion trims the split-screen at `1056` frames (`17.60s`) strictly before either pane exits.
 
 ---
 

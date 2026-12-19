@@ -22,7 +22,7 @@ import {
 
 export { SHOWCASE_DURATION };
 
-// Total: 2940 frames = 49.0s @ 60fps with persistent InstrumentHeader & crisp hardware transitions
+// Total: 3714 frames = 61.9s @ 60fps with persistent InstrumentHeader & crisp hardware transitions
 export const KermShowcase: React.FC = () => {
   const frame = useCurrentFrame();
 

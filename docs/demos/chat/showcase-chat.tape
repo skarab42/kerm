@@ -6,75 +6,78 @@ Source docs/demos/chat/_remotion.tape
 Output video/public/captures/chat-showcase.mp4
 
 Hide
-Type "& $env:KERM_CHAT_BIN --lang en --theme charm --keymap default --log-file (Join-Path $env:KERM_CHAT_CONFIG_DIR 'kerm-chat.log')"
+Type@5ms "function prompt { '' }; function kerm-chat { & $env:KERM_CHAT_BIN --lang en --theme charm --keymap default --log-file (Join-Path $env:KERM_CHAT_CONFIG_DIR 'kerm-chat.log') @args }; Clear-Host"
+Enter
+Sleep 500ms
+Type@5ms "kerm-chat"
 Enter
 Sleep 2.5s
 Show
 
-# Beat 1 (~3.2s): #general (sidebar, Markdown, reactions, wide GFM table, permalink card)
+# Beat 1: #general (sidebar, Markdown, reactions, wide GFM table, permalink card)
 Sleep 3.2s
 
-# Beat 2 (~4.3s): Quick Switcher (Ctrl+K) -> #dev + live emoji reaction
+# Beat 2: Quick Switcher (Ctrl+K) -> #dev + live emoji reaction
 Ctrl+K
-Sleep 450ms
+Sleep 1.0s
 Type "dev"
-Sleep 450ms
+Sleep 1.0s
 Enter
-Sleep 1.1s
+Sleep 1.8s
 Shift+Tab
-Sleep 150ms
+Sleep 300ms
 Up
-Sleep 250ms
+Sleep 400ms
 Type "r"
-Sleep 450ms
+Sleep 1.1s
 Type "fire"
-Sleep 350ms
-Enter
-Sleep 800ms
-
-# Beat 3 (~4.5s): Dedicated Threads view (Ctrl+T) -> expand 3-reply thread + live Pusher reply
-Ctrl+T
-Sleep 950ms
-Enter
-Sleep 650ms
-Type "Shipped in v0.2! Zero flicker."
-Sleep 350ms
-Enter
-Sleep 1.25s
-
-# Beat 4 (~3.1s): Return to #dev composer and run instant /search across seeded + live posts
-Escape
-Sleep 200ms
-Escape
-Sleep 250ms
-Type "/search v0.2"
-Sleep 250ms
-Enter
-Sleep 1.85s
-
-# Beat 5 (~4.5s): Live /theme preview (charm -> tokyo -> laurent) + apply laurent & clean hold
-Escape
-Sleep 250ms
-Type "/theme"
-Sleep 250ms
-Enter
-Sleep 700ms
-Down
-Sleep 950ms
-Down
-Sleep 950ms
-Enter
-Sleep 1.5s
-
-# Beat 6 (~7.2s): Readable `/meet @alice` with @alice autocomplete -> launches full-screen `kerm-meet` (`acme-alice`)
-Type@65ms "/meet @al"
-Sleep 650ms
-Tab
-Sleep 1.3s
+Sleep 1.0s
 Enter
 Sleep 1.6s
+
+# Beat 3: Dedicated Threads view (Ctrl+T) -> expand 3-reply thread + live Pusher reply
+Ctrl+T
+Sleep 1.2s
+Enter
+Sleep 1.1s
+Type "Shipped in v0.2! Zero flicker."
+Sleep 900ms
+Enter
+Sleep 1.8s
+
+# Beat 4: Return to #dev composer and run instant /search across seeded + live posts
+Escape
+Sleep 300ms
+Escape
+Sleep 400ms
+Type "/search v0.2"
+Sleep 900ms
+Enter
+Sleep 2.2s
+
+# Beat 5: Live /theme preview (charm -> tokyo -> laurent) + apply laurent & clean hold
+Escape
+Sleep 400ms
+Type "/theme"
+Sleep 800ms
+Enter
+Sleep 1.0s
+Down
+Sleep 1.1s
+Down
+Sleep 1.1s
+Enter
+Sleep 1.6s
+
+# Beat 6: Readable `/meet @alice` with @alice autocomplete -> launches full-screen `kerm-meet` (`acme-alice`)
+Type "/meet @al"
+Sleep 1.0s
+Tab
+Sleep 1.5s
+Enter
+Sleep 1.8s
 Type "v"
-Sleep 2.6s
+Sleep 3.5s
 
 # Clean exit: quit kerm-meet (resumes kerm-chat), then quit kerm-chat (trimmed out by Remotion)
 Ctrl+C
