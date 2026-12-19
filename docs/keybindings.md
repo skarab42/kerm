@@ -141,7 +141,7 @@ Each entry maps a `snake_case` action name to a single key sequence string or an
 | `prev_channel` | `Alt+Up` | `Alt+k`, `Alt+Up` | `Alt+Up` | Switch to previous channel in sidebar |
 | `next_channel` | `Alt+Down` | `Alt+j`, `Alt+Down` | `Alt+Down` | Switch to next channel in sidebar |
 | `focus_sidebar` | `Alt+1` | `Alt+1` | `Alt+1` | Directly focus the channel sidebar pane |
-| `focus_messages` | `Alt+2` | `Alt+2` | `Alt+2` | Directly focus the messages pane (or Threads list / narrow thread messages) |
+| `focus_messages` | `Alt+2` | `Alt+2` | `Alt+2` | Directly focus the messages pane (or Threads list / Drafts list / narrow thread messages) |
 | `focus_composer` | `Alt+3` | `Alt+3` | `Alt+3` | Directly focus the main message composer (or narrow thread composer) |
 | `focus_thread_messages` | `Alt+4` | `Alt+4` | `Alt+4` | Directly focus the open thread messages pane (no-op if no thread is open) |
 | `focus_thread_composer` | `Alt+5` | `Alt+5` | `Alt+5` | Directly focus the open thread composer (no-op if no thread is open) |
