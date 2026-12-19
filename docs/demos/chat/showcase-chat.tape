@@ -1,5 +1,5 @@
-# Showcase capture: 1480x760 `kerm-chat` 5-beat walkthrough (~21s raw, trimmed cleanly in Remotion `ChatScene`).
-# Beats: #general -> Ctrl+K #dev + live reaction -> Ctrl+T thread + live Pusher reply -> /search -> /theme (laurent).
+# Showcase capture: 1480x760 `kerm-chat` 5-beat walkthrough + live `/meet` handoff into sibling `kerm-meet`.
+# Beats: #general -> Ctrl+K #dev + live reaction -> Ctrl+T thread + live Pusher reply -> /search -> /theme (laurent) -> /meet.
 
 Source docs/demos/chat/_remotion.tape
 
@@ -52,7 +52,7 @@ Sleep 250ms
 Enter
 Sleep 1.85s
 
-# Beat 5 (~4.8s+): Live /theme preview (charm -> tokyo -> laurent) + apply laurent & clean hold
+# Beat 5 (~4.8s): Live /theme preview (charm -> tokyo -> laurent) + apply laurent & clean hold
 Escape
 Sleep 250ms
 Type "/theme"
@@ -64,8 +64,16 @@ Sleep 950ms
 Down
 Sleep 950ms
 Enter
-Sleep 3.0s
+Sleep 1.8s
 
-# Clean exit (trimmed out by Remotion's `trimAfter` during the final hold)
+# Beat 6 (~5.2s): Live /meet handoff -> suspends kerm-chat & spawns sibling kerm-meet directly into #dev
+Type "/meet"
+Sleep 350ms
+Enter
+Sleep 4.5s
+
+# Clean exit: quit kerm-meet (resumes kerm-chat), then quit kerm-chat (trimmed out by Remotion)
+Ctrl+C
+Sleep 400ms
 Ctrl+C
 Sleep 200ms

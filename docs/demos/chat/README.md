@@ -57,14 +57,17 @@ pwsh -NoProfile -File docs/demos/chat/record.ps1 -Tape showcase-chat -SkipBuild
 pwsh -NoProfile -File docs/demos/chat/record.ps1 -Tape 01-navigation -SkipBuild -KeepConfig
 ```
 
-For each tape, `record.ps1` spawns a fresh `kerm-chat-demo` instance on ephemeral loopback ports, creates an isolated `KERM_CHAT_CONFIG_DIR`, runs `vhs`, and tears down both the server and temp config directory in a `finally` block. Docs outputs are written to `docs/demos/chat/out/`, and Remotion showcase captures (`showcase-chat.tape`, sourcing `_remotion.tape` for `1480×760` H.264 MP4 at `FontSize 18` on a `#11111B` high-contrast Mocha palette with `WindowBar Colorful`) are written to the gitignored `video/public/captures/` directory.
+For each tape, `record.ps1` spawns fresh deterministic loopback demo servers (`kerm-chat-demo` and/or `kerm-meet-demo`), creates isolated config directories, runs `vhs`, and tears down servers, temp directories, and environment variables cleanly in a `finally` block. Docs outputs are written to `docs/demos/chat/out/`, and Remotion showcase captures are written to the gitignored `video/public/captures/` directory:
 
-The 5-beat `showcase-chat.tape` walkthrough drives `ChatScene` in the Remotion showcase:
-1. `#general` — sidebar, Markdown, reactions, wide GFM table, and permalink card
-2. `Ctrl+K` Quick Switcher → `#dev` (Rust/TOML syntax highlighting + `New messages` separator) + live emoji reaction (`Shift+Tab`, `Up`, `r`, `fire`)
-3. Dedicated Threads (`Ctrl+T`) 45/55 split view + live Pusher v7 reply (`↳ 4 rep` in both panes)
-4. Instant `/search v0.2` across seeded and newly sent posts
-5. Live `/theme` preview (`charm` → `tokyo` → `laurent`), applying `laurent` with a clean hold before `trimAfter`
+- **`docs/demos/chat/showcase-chat.tape` → `video/public/captures/chat-showcase.mp4` (`1480×760`, `_remotion.tape`):**
+  1. `#general` — sidebar, Markdown, reactions, wide GFM table, and permalink card
+  2. `Ctrl+K` Quick Switcher → `#dev` (Rust/TOML syntax highlighting + `New messages` separator) + live emoji reaction (`Shift+Tab`, `Up`, `r`, `fire`)
+  3. Dedicated Threads (`Ctrl+T`) 45/55 split view + live Pusher v7 reply (`↳ 4 rep` in both panes)
+  4. Instant `/search v0.2` across seeded and newly sent posts
+  5. Live `/theme` preview (`charm` → `tokyo` → `laurent`), applying `laurent`
+  6. Live `/meet` handoff — suspends `kerm-chat` and spawns sibling `kerm-meet` directly into `#dev` (inheriting `laurent` + English locale from the shared temp `config.toml`) with animated VU meters and Halfblocks portrait video
+- **`docs/demos/meet/showcase-meet-alex.tape` + `showcase-meet-alice.tape` → `video/public/captures/meet-split-{alex,alice}.mp4` (`732×760` each, `_remotion-split.tape`):**
+  Recorded **concurrently** against a single shared `kerm-meet-demo` XMPP-over-WebSocket server: Alex is live in `#dev` (`--from-chat`) on the left while Alice starts in the standalone Lobby on the right, joins `acme-dev` live, exchanges real-time room chat messages, and sees Alex's raised hand (`h`) alongside Halfblocks video and VU meters.
 
 ---
 

@@ -11,13 +11,14 @@ import {
   computeStageEnvelope,
 } from '../timeline';
 
-// Synchronized to the 5 beats in `docs/demos/chat/showcase-chat.tape` (60fps local frames).
+// Synchronized to the beats in `docs/demos/chat/showcase-chat.tape` (60fps local frames),
+// ending cleanly at `> /meet` right before `MeetScene` continues into full-screen `kerm-meet`.
 const FEATURE_BEATS = [
   { num: '01', label: 'Markdown', start: 0, end: 188 },
   { num: '02', label: 'Ctrl+K & Reactions', start: 188, end: 452 },
   { num: '03', label: 'Threads & Pusher', start: 452, end: 722 },
   { num: '04', label: '/search', start: 722, end: 910 },
-  { num: '05', label: '/theme', start: 910, end: CHAT_DURATION },
+  { num: '05', label: '/theme & /meet', start: 910, end: CHAT_DURATION },
 ] as const;
 
 export const ChatScene: React.FC = () => {

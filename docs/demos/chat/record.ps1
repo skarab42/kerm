@@ -2,31 +2,30 @@
 #Requires -Version 7.0
 <#
 .SYNOPSIS
-    Records reproducible VHS visual documentation demos and Remotion showcase captures for `kerm-chat`.
+    Records reproducible VHS visual documentation demos and Remotion showcase captures for `kerm-chat` and `kerm-meet`.
 
 .DESCRIPTION
-    Builds `kerm-chat` and `kerm-chat-demo` (unless -SkipBuild is passed), then
-    for each selected tape starts a fresh deterministic `kerm-chat-demo` server
-    on ephemeral loopback ports, creates an isolated temp config directory, runs
-    `vhs` to render outputs under `docs/demos/chat/out/` and/or
-    `video/public/captures/`, and tears down both the demo server and temp config
-    directory cleanly.
+    Builds the required binaries (unless -SkipBuild is passed), then starts
+    fresh deterministic loopback demo servers (`kerm-chat-demo` and/or
+    `kerm-meet-demo`), creates isolated temp config directories, runs `vhs` to
+    render outputs under `docs/demos/chat/out/` and/or `video/public/captures/`,
+    and tears down servers, temp directories, and environment variables cleanly.
 
 .PARAMETER Target
     Preset tape group to record when `-Tape` is omitted:
     - `docs` (default): `[0-9]*.tape` visual documentation demos.
-    - `video`: `showcase-*.tape` 1480x760 Remotion captures.
+    - `video`: Remotion showcase captures (`showcase-chat.tape` + concurrent split-screen `showcase-meet-{alex,alice}.tape`).
     - `all`: both `docs` and `video` tapes.
 
 .PARAMETER Tape
-    Optional tape filter (e.g. `01-navigation`, `showcase-chat`, `01-navigation.tape`, or a path).
+    Optional tape filter (e.g. `01-navigation`, `showcase-chat`, `showcase-meet`, `showcase-meet-alex`, or a path).
     Overrides `-Target` when specified.
 
 .PARAMETER SkipBuild
-    Skip `cargo build -p kerm-chat -p kerm-chat-demo` and reuse existing binaries.
+    Skip `cargo build` and reuse existing debug binaries.
 
 .PARAMETER KeepConfig
-    Preserve each tape's temporary `KERM_CHAT_CONFIG_DIR` after recording (for debugging).
+    Preserve each tape's temporary config directory after recording (for debugging).
 #>
 [CmdletBinding()]
 param(
@@ -54,8 +53,34 @@ function Assert-ToolAvailable {
     }
 }
 
+function Stop-ProcessTree {
+    param(
+        [System.Diagnostics.Process]$Process,
+        [string]$Label = 'process'
+    )
+    if ($null -eq $Process) {
+        return
+    }
+    try {
+        if (-not $Process.HasExited) {
+            $Process.Kill($true)
+            $Process.WaitForExit(5000) | Out-Null
+        }
+    }
+    catch {
+        Write-Warning "Failed to terminate $Label cleanly: $_"
+    }
+    finally {
+        $Process.Dispose()
+    }
+}
+
 function Start-DemoServer {
-    param([Parameter(Mandatory)][string]$BinaryPath)
+    param(
+        [Parameter(Mandatory)][string]$BinaryPath,
+        [Parameter(Mandatory)][string]$Label,
+        [Parameter(Mandatory)][string[]]$ExpectedKeys
+    )
 
     $psi = [System.Diagnostics.ProcessStartInfo]::new()
     $psi.FileName = $BinaryPath
@@ -68,24 +93,25 @@ function Start-DemoServer {
     $proc.StartInfo = $psi
     if (-not $proc.Start()) {
         $proc.Dispose()
-        throw "Failed to start kerm-chat-demo at '$BinaryPath'."
+        throw "Failed to start $Label at '$BinaryPath'."
     }
 
     try {
         # Drain stderr asynchronously so the server never blocks on a full pipe buffer.
         $stderrTask = $proc.StandardError.ReadToEndAsync()
 
+        $pattern = '^(' + (($ExpectedKeys | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')=(.+)$'
         $vars = @{}
         $deadline = [DateTime]::UtcNow.AddSeconds(15)
-        while ($vars.Count -lt 3) {
+        while ($vars.Count -lt $ExpectedKeys.Count) {
             $remainingMs = [int]($deadline - [DateTime]::UtcNow).TotalMilliseconds
             if ($remainingMs -le 0) {
-                throw "Timed out waiting for kerm-chat-demo endpoints on stdout."
+                throw "Timed out waiting for $Label endpoints on stdout."
             }
 
             $readTask = $proc.StandardOutput.ReadLineAsync()
             if (-not $readTask.Wait($remainingMs)) {
-                throw "Timed out reading endpoint line from kerm-chat-demo."
+                throw "Timed out reading endpoint line from $Label."
             }
 
             $line = $readTask.Result
@@ -93,10 +119,10 @@ function Start-DemoServer {
                 $proc.WaitForExit(1000) | Out-Null
                 $exitCode = if ($proc.HasExited) { $proc.ExitCode } else { 'unknown' }
                 $errText = if ($stderrTask.Wait(1000)) { $stderrTask.Result } else { '' }
-                throw "kerm-chat-demo exited prematurely (code $exitCode): $errText"
+                throw "$Label exited prematurely (code $exitCode): $errText"
             }
 
-            if ($line -match '^(KERM_CHAT_API_URL|KERM_CHAT_WS_URL|KERM_API_TOKEN)=(.+)$') {
+            if ($line -match $pattern) {
                 $vars[$Matches[1]] = $Matches[2].Trim()
             }
         }
@@ -104,78 +130,145 @@ function Start-DemoServer {
         return [PSCustomObject]@{
             Process = $proc
             Env     = $vars
+            Label   = $Label
         }
     }
     catch {
-        try {
-            if (-not $proc.HasExited) {
-                $proc.Kill($true)
-                $proc.WaitForExit(5000) | Out-Null
-            }
-        }
-        catch {
-            Write-Warning "Failed to terminate kerm-chat-demo during startup cleanup: $_"
-        }
-        finally {
-            $proc.Dispose()
-        }
+        Stop-ProcessTree -Process $proc -Label $Label
         throw
     }
 }
 
-function Resolve-TapeFiles {
+function Start-VhsProcess {
     param(
-        [Parameter(Mandatory)][string]$DemosDir,
+        [Parameter(Mandatory)][string]$VhsPath,
+        [Parameter(Mandatory)][string]$RepoRoot,
+        [Parameter(Mandatory)][string]$RelTape,
+        [Parameter(Mandatory)][hashtable]$EnvOverrides,
+        [string[]]$ScrubKeys = @()
+    )
+
+    $psi = [System.Diagnostics.ProcessStartInfo]::new()
+    $psi.FileName = $VhsPath
+    $psi.ArgumentList.Add($RelTape)
+    $psi.WorkingDirectory = $RepoRoot
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.CreateNoWindow = $true
+
+    foreach ($key in $ScrubKeys) {
+        [void]$psi.Environment.Remove($key)
+    }
+    foreach ($entry in $EnvOverrides.GetEnumerator()) {
+        $psi.Environment[$entry.Key] = [string]$entry.Value
+    }
+
+    $proc = [System.Diagnostics.Process]::new()
+    $proc.StartInfo = $psi
+    if (-not $proc.Start()) {
+        $proc.Dispose()
+        throw "Failed to launch vhs for '$RelTape'."
+    }
+
+    return [PSCustomObject]@{
+        Process = $proc
+        RelTape = $RelTape
+        StdOut  = $proc.StandardOutput.ReadToEndAsync()
+        StdErr  = $proc.StandardError.ReadToEndAsync()
+    }
+}
+
+function Resolve-RecordingPlan {
+    param(
+        [Parameter(Mandatory)][string]$ChatDemosDir,
+        [Parameter(Mandatory)][string]$MeetDemosDir,
         [Parameter(Mandatory)][string]$Target,
         [string]$Filter
     )
 
+    $alexTape = Join-Path $MeetDemosDir 'showcase-meet-alex.tape'
+    $aliceTape = Join-Path $MeetDemosDir 'showcase-meet-alice.tape'
+    $hasSplitPair = (Test-Path -LiteralPath $alexTape -PathType Leaf) -and (Test-Path -LiteralPath $aliceTape -PathType Leaf)
+
     if ([string]::IsNullOrWhiteSpace($Filter)) {
-        $allTapes = @(Get-ChildItem -Path $DemosDir -Filter '*.tape' | Sort-Object Name)
-        $files = @(switch ($Target) {
-            'docs' {
-                $allTapes | Where-Object { $_.Name -match '^[0-9]' }
+        $chatTapes = @(Get-ChildItem -Path $ChatDemosDir -Filter '*.tape' | Sort-Object Name)
+        $plan = [System.Collections.Generic.List[object]]::new()
+
+        if ($Target -eq 'docs' -or $Target -eq 'all') {
+            foreach ($file in ($chatTapes | Where-Object { $_.Name -match '^[0-9]' })) {
+                $plan.Add([PSCustomObject]@{ Kind = 'chat-docs'; Files = @($file) })
             }
-            'video' {
-                $allTapes | Where-Object { $_.Name -match '^showcase-' }
-            }
-            'all' {
-                $allTapes | Where-Object { $_.Name -match '^[0-9]|^showcase-' }
-            }
-        })
-        if ($files.Count -eq 0) {
-            throw "No tapes matched target '$Target' in '$DemosDir'."
         }
-        return ,$files
+        if ($Target -eq 'video' -or $Target -eq 'all') {
+            foreach ($file in ($chatTapes | Where-Object { $_.Name -match '^showcase-' })) {
+                $plan.Add([PSCustomObject]@{ Kind = 'chat-showcase'; Files = @($file) })
+            }
+            if ($hasSplitPair) {
+                $plan.Add([PSCustomObject]@{
+                    Kind  = 'meet-split'
+                    Files = @((Get-Item -LiteralPath $alexTape), (Get-Item -LiteralPath $aliceTape))
+                })
+            }
+        }
+
+        if ($plan.Count -eq 0) {
+            throw "No tapes matched target '$Target'."
+        }
+        return ,$plan.ToArray()
+    }
+
+    if ($Filter -in @('showcase-meet', 'meet-split') -and $hasSplitPair) {
+        return @([PSCustomObject]@{
+            Kind  = 'meet-split'
+            Files = @((Get-Item -LiteralPath $alexTape), (Get-Item -LiteralPath $aliceTape))
+        })
     }
 
     $candidates = @(
         $Filter,
-        (Join-Path $DemosDir $Filter),
-        (Join-Path $DemosDir "$Filter.tape")
+        (Join-Path $ChatDemosDir $Filter),
+        (Join-Path $ChatDemosDir "$Filter.tape"),
+        (Join-Path $MeetDemosDir $Filter),
+        (Join-Path $MeetDemosDir "$Filter.tape")
     )
     foreach ($candidate in $candidates) {
         if (Test-Path -LiteralPath $candidate -PathType Leaf) {
-            return @(Get-Item -LiteralPath $candidate)
+            $item = Get-Item -LiteralPath $candidate
+            $kind = if ($item.DirectoryName -eq $MeetDemosDir) {
+                'meet-single'
+            }
+            elseif ($item.Name -match '^showcase-') {
+                'chat-showcase'
+            }
+            else {
+                'chat-docs'
+            }
+            return @([PSCustomObject]@{ Kind = $kind; Files = @($item) })
         }
     }
 
-    throw "Tape '$Filter' not found in '$DemosDir'."
+    throw "Tape '$Filter' not found in '$ChatDemosDir' or '$MeetDemosDir'."
 }
 
 foreach ($tool in @('vhs', 'ttyd', 'ffmpeg')) {
     Assert-ToolAvailable -Name $tool
 }
 
-$demosDir = $PSScriptRoot
-$repoRoot = (Resolve-Path (Join-Path $demosDir '..' '..' '..')).Path
-$outDir = Join-Path $demosDir 'out'
+$vhsPath = (Get-Command 'vhs').Source
+$chatDemosDir = $PSScriptRoot
+$repoRoot = (Resolve-Path (Join-Path $chatDemosDir '..' '..' '..')).Path
+$meetDemosDir = Join-Path $repoRoot 'docs' 'demos' 'meet'
+$meetAssetsDir = Join-Path $meetDemosDir 'assets'
+$outDir = Join-Path $chatDemosDir 'out'
 $videoCapturesDir = Join-Path $repoRoot 'video' 'public' 'captures'
 
-$tapes = Resolve-TapeFiles -DemosDir $demosDir -Target $Target -Filter $Tape
+$plan = Resolve-RecordingPlan -ChatDemosDir $chatDemosDir -MeetDemosDir $meetDemosDir -Target $Target -Filter $Tape
 
-$hasDocsTapes = @($tapes | Where-Object { $_.Name -match '^[0-9]' }).Count -gt 0
-$hasVideoTapes = @($tapes | Where-Object { $_.Name -match '^showcase-' }).Count -gt 0
+$needsChat = @($plan | Where-Object { $_.Kind -in @('chat-docs', 'chat-showcase') }).Count -gt 0
+$needsMeet = @($plan | Where-Object { $_.Kind -in @('chat-showcase', 'meet-split', 'meet-single') }).Count -gt 0
+$hasDocsTapes = @($plan | Where-Object { $_.Kind -eq 'chat-docs' }).Count -gt 0
+$hasVideoTapes = @($plan | Where-Object { $_.Kind -in @('chat-showcase', 'meet-split', 'meet-single') }).Count -gt 0
 
 if ($hasDocsTapes) {
     New-Item -ItemType Directory -Path $outDir -Force | Out-Null
@@ -187,8 +280,16 @@ if ($hasVideoTapes) {
 Push-Location $repoRoot
 try {
     if (-not $SkipBuild) {
-        Write-Host '==> Building kerm-chat and kerm-chat-demo...' -ForegroundColor Cyan
-        & cargo build -p kerm-chat -p kerm-chat-demo
+        $buildArgs = [System.Collections.Generic.List[string]]::new()
+        $buildArgs.Add('build')
+        if ($needsChat) {
+            $buildArgs.AddRange([string[]]@('-p', 'kerm-chat', '-p', 'kerm-chat-demo'))
+        }
+        if ($needsMeet) {
+            $buildArgs.AddRange([string[]]@('-p', 'kerm-meet', '-p', 'kerm-meet-demo'))
+        }
+        Write-Host "==> Running cargo $($buildArgs -join ' ')..." -ForegroundColor Cyan
+        & cargo @buildArgs
         if ($LASTEXITCODE -ne 0) {
             throw "cargo build failed with exit code $LASTEXITCODE."
         }
@@ -202,9 +303,20 @@ try {
         [System.IO.Path]::GetFullPath($env:CARGO_TARGET_DIR, $repoRoot)
     }
     $chatBin = Join-Path $targetDir 'debug' "kerm-chat$exeSuffix"
-    $demoBin = Join-Path $targetDir 'debug' "kerm-chat-demo$exeSuffix"
+    $chatDemoBin = Join-Path $targetDir 'debug' "kerm-chat-demo$exeSuffix"
+    $meetBin = Join-Path $targetDir 'debug' "kerm-meet$exeSuffix"
+    $meetDemoBin = Join-Path $targetDir 'debug' "kerm-meet-demo$exeSuffix"
 
-    foreach ($bin in @($chatBin, $demoBin)) {
+    $requiredBins = [System.Collections.Generic.List[string]]::new()
+    if ($needsChat) {
+        $requiredBins.Add($chatBin)
+        $requiredBins.Add($chatDemoBin)
+    }
+    if ($needsMeet) {
+        $requiredBins.Add($meetBin)
+        $requiredBins.Add($meetDemoBin)
+    }
+    foreach ($bin in $requiredBins) {
         if (-not (Test-Path -LiteralPath $bin -PathType Leaf)) {
             throw "Expected binary not found at '$bin'. Re-run without -SkipBuild."
         }
@@ -213,50 +325,122 @@ try {
     $scrubEnvKeys = @(
         'KERM_CHAT_API_TOKEN',
         'IK_API_TOKEN',
+        'KERM_MEET_JWT',
         'NO_COLOR'
     )
-    $envKeys = @(
+    $allManagedEnvKeys = @(
         'KERM_CHAT_API_URL',
         'KERM_CHAT_WS_URL',
         'KERM_API_TOKEN',
         'KERM_CHAT_CONFIG_DIR',
-        'KERM_CHAT_BIN'
+        'KERM_CHAT_BIN',
+        'KERM_MEET_WS_URL',
+        'KERM_MEET_CONFIG_DIR',
+        'KERM_MEET_DEMO_VIDEO_DIR',
+        'KERM_MEET_BIN'
     ) + $scrubEnvKeys
 
-    foreach ($tapeFile in $tapes) {
-        $relTape = [System.IO.Path]::GetRelativePath($repoRoot, $tapeFile.FullName)
-        Write-Host "`n==> Recording $relTape..." -ForegroundColor Cyan
-
-        $tempConfigDir = Join-Path ([System.IO.Path]::GetTempPath()) ("kerm-chat-demo-" + [Guid]::NewGuid().ToString('N'))
-        New-Item -ItemType Directory -Path $tempConfigDir -Force | Out-Null
-
+    foreach ($job in $plan) {
         $savedEnv = @{}
-        foreach ($key in $envKeys) {
+        foreach ($key in $allManagedEnvKeys) {
             $savedEnv[$key] = [System.Environment]::GetEnvironmentVariable($key, 'Process')
         }
 
-        $server = $null
-        try {
-            $server = Start-DemoServer -BinaryPath $demoBin
-            Write-Host "    Demo API: $($server.Env['KERM_CHAT_API_URL']) | WS: $($server.Env['KERM_CHAT_WS_URL'])" -ForegroundColor DarkGray
+        $chatServer = $null
+        $meetServer = $null
+        $tempDirs = [System.Collections.Generic.List[string]]::new()
+        $vhsJobs = [System.Collections.Generic.List[object]]::new()
 
+        try {
             foreach ($key in $scrubEnvKeys) {
                 Remove-Item "Env:$key" -ErrorAction SilentlyContinue
             }
 
-            $env:KERM_CHAT_API_URL = $server.Env['KERM_CHAT_API_URL']
-            $env:KERM_CHAT_WS_URL = $server.Env['KERM_CHAT_WS_URL']
-            $env:KERM_API_TOKEN = $server.Env['KERM_API_TOKEN']
-            $env:KERM_CHAT_CONFIG_DIR = $tempConfigDir
-            $env:KERM_CHAT_BIN = $chatBin
+            if ($job.Kind -in @('chat-docs', 'chat-showcase')) {
+                $tapeFile = $job.Files[0]
+                $relTape = [System.IO.Path]::GetRelativePath($repoRoot, $tapeFile.FullName)
+                Write-Host "`n==> Recording $relTape..." -ForegroundColor Cyan
 
-            & vhs $relTape
-            if ($LASTEXITCODE -ne 0) {
-                throw "vhs exited with code $LASTEXITCODE for '$relTape'."
+                $chatConfigDir = Join-Path ([System.IO.Path]::GetTempPath()) ("kerm-chat-demo-" + [Guid]::NewGuid().ToString('N'))
+                New-Item -ItemType Directory -Path $chatConfigDir -Force | Out-Null
+                $tempDirs.Add($chatConfigDir)
+
+                $chatServer = Start-DemoServer -BinaryPath $chatDemoBin -Label 'kerm-chat-demo' -ExpectedKeys @('KERM_CHAT_API_URL', 'KERM_CHAT_WS_URL', 'KERM_API_TOKEN')
+                Write-Host "    Chat API: $($chatServer.Env['KERM_CHAT_API_URL']) | WS: $($chatServer.Env['KERM_CHAT_WS_URL'])" -ForegroundColor DarkGray
+
+                $env:KERM_CHAT_API_URL = $chatServer.Env['KERM_CHAT_API_URL']
+                $env:KERM_CHAT_WS_URL = $chatServer.Env['KERM_CHAT_WS_URL']
+                $env:KERM_API_TOKEN = $chatServer.Env['KERM_API_TOKEN']
+                $env:KERM_CHAT_CONFIG_DIR = $chatConfigDir
+                $env:KERM_CHAT_BIN = $chatBin
+
+                if ($job.Kind -eq 'chat-showcase') {
+                    # Share the isolated suite config dir between kerm-chat and kerm-meet so
+                    # `/theme laurent` in kerm-chat persists to the spawned kerm-meet, and seed
+                    # English locale so showcase captures stay locale-independent on any host OS.
+                    Set-Content -LiteralPath (Join-Path $chatConfigDir 'config.toml') -Value "[ui]`nlang = `"en`"`n" -Encoding utf8NoBOM
+
+                    $meetServer = Start-DemoServer -BinaryPath $meetDemoBin -Label 'kerm-meet-demo' -ExpectedKeys @('KERM_MEET_WS_URL')
+                    Write-Host "    Meet WS:  $($meetServer.Env['KERM_MEET_WS_URL'])" -ForegroundColor DarkGray
+
+                    $env:KERM_MEET_WS_URL = $meetServer.Env['KERM_MEET_WS_URL']
+                    $env:KERM_MEET_CONFIG_DIR = $chatConfigDir
+                    $env:KERM_MEET_DEMO_VIDEO_DIR = $meetAssetsDir
+                    $env:KERM_MEET_BIN = $meetBin
+                }
+
+                & vhs $relTape
+                if ($LASTEXITCODE -ne 0) {
+                    throw "vhs exited with code $LASTEXITCODE for '$relTape'."
+                }
+            }
+            elseif ($job.Kind -in @('meet-split', 'meet-single')) {
+                $relTapes = @($job.Files | ForEach-Object { [System.IO.Path]::GetRelativePath($repoRoot, $_.FullName) })
+                Write-Host "`n==> Recording concurrently: $($relTapes -join ' + ')..." -ForegroundColor Cyan
+
+                $meetServer = Start-DemoServer -BinaryPath $meetDemoBin -Label 'kerm-meet-demo' -ExpectedKeys @('KERM_MEET_WS_URL')
+                Write-Host "    Shared Meet WS: $($meetServer.Env['KERM_MEET_WS_URL'])" -ForegroundColor DarkGray
+
+                foreach ($relTape in $relTapes) {
+                    $meetConfigDir = Join-Path ([System.IO.Path]::GetTempPath()) ("kerm-meet-demo-" + [Guid]::NewGuid().ToString('N'))
+                    New-Item -ItemType Directory -Path $meetConfigDir -Force | Out-Null
+                    $tempDirs.Add($meetConfigDir)
+
+                    $overrides = @{
+                        KERM_MEET_WS_URL         = $meetServer.Env['KERM_MEET_WS_URL']
+                        KERM_MEET_CONFIG_DIR     = $meetConfigDir
+                        KERM_MEET_DEMO_VIDEO_DIR = $meetAssetsDir
+                        KERM_MEET_BIN            = $meetBin
+                    }
+                    $vhsJobs.Add((Start-VhsProcess -VhsPath $vhsPath -RepoRoot $repoRoot -RelTape $relTape -EnvOverrides $overrides -ScrubKeys $scrubEnvKeys))
+                }
+
+                $failures = [System.Collections.Generic.List[string]]::new()
+                foreach ($vhsJob in $vhsJobs) {
+                    $vhsJob.Process.WaitForExit()
+                    $outText = $vhsJob.StdOut.GetAwaiter().GetResult()
+                    $errText = $vhsJob.StdErr.GetAwaiter().GetResult()
+                    if (-not [string]::IsNullOrWhiteSpace($outText)) {
+                        Write-Host $outText.TrimEnd()
+                    }
+                    if ($vhsJob.Process.ExitCode -ne 0) {
+                        $failures.Add("vhs exited with code $($vhsJob.Process.ExitCode) for '$($vhsJob.RelTape)': $errText")
+                    }
+                    elseif (-not [string]::IsNullOrWhiteSpace($errText)) {
+                        Write-Host $errText.TrimEnd() -ForegroundColor DarkGray
+                    }
+                }
+                if ($failures.Count -gt 0) {
+                    throw ($failures -join [Environment]::NewLine)
+                }
             }
         }
         finally {
-            foreach ($key in $envKeys) {
+            foreach ($vhsJob in $vhsJobs) {
+                Stop-ProcessTree -Process $vhsJob.Process -Label "vhs ($($vhsJob.RelTape))"
+            }
+
+            foreach ($key in $allManagedEnvKeys) {
                 if ($null -eq $savedEnv[$key]) {
                     Remove-Item "Env:$key" -ErrorAction SilentlyContinue
                 }
@@ -265,26 +449,20 @@ try {
                 }
             }
 
-            if ($null -ne $server -and $null -ne $server.Process) {
-                try {
-                    if (-not $server.Process.HasExited) {
-                        $server.Process.Kill($true)
-                        $server.Process.WaitForExit(5000) | Out-Null
-                    }
-                }
-                catch {
-                    Write-Warning "Failed to terminate kerm-chat-demo cleanly: $_"
-                }
-                finally {
-                    $server.Process.Dispose()
-                }
+            if ($null -ne $chatServer) {
+                Stop-ProcessTree -Process $chatServer.Process -Label $chatServer.Label
+            }
+            if ($null -ne $meetServer) {
+                Stop-ProcessTree -Process $meetServer.Process -Label $meetServer.Label
             }
 
-            if (-not $KeepConfig -and (Test-Path -LiteralPath $tempConfigDir)) {
-                Remove-Item -LiteralPath $tempConfigDir -Recurse -Force -ErrorAction SilentlyContinue
-            }
-            elseif ($KeepConfig) {
-                Write-Host "    Kept temp config dir: $tempConfigDir" -ForegroundColor Yellow
+            foreach ($dir in $tempDirs) {
+                if (-not $KeepConfig -and (Test-Path -LiteralPath $dir)) {
+                    Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+                }
+                elseif ($KeepConfig) {
+                    Write-Host "    Kept temp config dir: $dir" -ForegroundColor Yellow
+                }
             }
         }
     }

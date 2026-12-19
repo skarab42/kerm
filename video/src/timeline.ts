@@ -21,8 +21,8 @@ export const HERO_TOP = 344;
 export const HERO_HAIRLINE_WIDTH = 520;
 
 export const INTRO_DURATION = 168;
-export const CHAT_DURATION = 1200;
-export const MEET_DURATION = 744;
+export const CHAT_DURATION = 1248;
+export const MEET_DURATION = 900;
 export const OUTRO_DURATION = 432;
 export const CROSSFADE = 24;
 
@@ -30,16 +30,16 @@ export const DOCK_START = 120;
 export const DOCK_END = 162;
 
 export const CHAT_FROM = 138;
-export const MEET_FROM = CHAT_FROM + CHAT_DURATION - CROSSFADE; // 1314
-export const OUTRO_FROM = MEET_FROM + MEET_DURATION - CROSSFADE; // 2034
-export const SHOWCASE_DURATION = OUTRO_FROM + OUTRO_DURATION; // 2466
+export const MEET_FROM = CHAT_FROM + CHAT_DURATION - CROSSFADE; // 1362
+export const OUTRO_FROM = MEET_FROM + MEET_DURATION - CROSSFADE; // 2238
+export const SHOWCASE_DURATION = OUTRO_FROM + OUTRO_DURATION; // 2670
 
 export const MORPH_DURATION = 30;
 
 export const OUTRO_UNDOCK_LOCAL_START = 200;
 export const OUTRO_UNDOCK_LOCAL_END = 242;
-export const UNDOCK_START = OUTRO_FROM + OUTRO_UNDOCK_LOCAL_START; // 2234
-export const UNDOCK_END = OUTRO_FROM + OUTRO_UNDOCK_LOCAL_END; // 2276
+export const UNDOCK_START = OUTRO_FROM + OUTRO_UNDOCK_LOCAL_START; // 2438
+export const UNDOCK_END = OUTRO_FROM + OUTRO_UNDOCK_LOCAL_END; // 2480
 
 export interface StageEnvelope {
   stageOpacity: number;
