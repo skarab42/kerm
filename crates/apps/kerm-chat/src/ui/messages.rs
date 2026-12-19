@@ -20,7 +20,7 @@ use super::{
 };
 use crate::{
     format::format_date,
-    state::{AppState, FocusPane, LoadStatus, Overlay, PaginationState},
+    state::{AppState, FocusPane, LoadStatus, Overlay, PaginationState, PostMarkdownCache},
 };
 
 /// Renders the author-grouped message stream into `area`.
@@ -52,9 +52,10 @@ pub(crate) fn render_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState)
             focused: state.focus == FocusPane::Messages,
             force_refresh: false,
             osc8_hyperlinks: state.osc8_hyperlinks,
+            theme: state.theme,
         },
         hyperlink_out,
-        |width| build_stream_lines(state, width),
+        |width, post_cache| build_stream_lines(state, width, post_cache),
     );
     let mut regions = state.layout.get();
     regions.messages_stream = area;
@@ -105,8 +106,12 @@ fn render_notice(
     frame.render_widget(Paragraph::new(lines), area);
 }
 
-fn build_stream_lines(state: &AppState, width: u16) -> BuiltStream {
-    let mut builder = StreamBuilder::new(width);
+fn build_stream_lines(
+    state: &AppState,
+    width: u16,
+    post_cache: &mut PostMarkdownCache,
+) -> BuiltStream {
+    let mut builder = StreamBuilder::new(width, post_cache);
     push_top_divider(&mut builder, state);
 
     let mut current_day = String::new();
@@ -152,7 +157,7 @@ fn build_stream_lines(state: &AppState, width: u16) -> BuiltStream {
     builder.finish()
 }
 
-fn push_divider_with_gap(builder: &mut StreamBuilder, divider: Line<'static>) {
+fn push_divider_with_gap(builder: &mut StreamBuilder<'_>, divider: Line<'static>) {
     if !builder.lines.is_empty() {
         builder.push(Line::raw(""));
     }
@@ -160,7 +165,7 @@ fn push_divider_with_gap(builder: &mut StreamBuilder, divider: Line<'static>) {
 }
 
 fn push_stream_post(
-    builder: &mut StreamBuilder,
+    builder: &mut StreamBuilder<'_>,
     post: &Post,
     last_author: &mut Option<AuthorGroupKey>,
     show_selection: bool,
@@ -183,7 +188,7 @@ fn push_stream_post(
     *last_author = AuthorGroupKey::from_post(post, state.me.as_ref(), &state.users);
 }
 
-fn push_top_divider(builder: &mut StreamBuilder, state: &AppState) {
+fn push_top_divider(builder: &mut StreamBuilder<'_>, state: &AppState) {
     if state.pagination == PaginationState::Loading {
         builder.push(centered_divider(
             &t!("messages.loading_older"),

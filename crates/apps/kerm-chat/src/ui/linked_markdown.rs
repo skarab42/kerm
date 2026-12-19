@@ -1,10 +1,11 @@
 //! Markdown rendering with OSC 8 hyperlink span tracking across soft and hard wraps.
 
 mod capped;
+mod rendered;
 mod wide;
 
 use kerm_tui::{
-    HyperlinkRegion, LinkedSpan, MarkdownOptions, Theme, WrappedLinkedRow,
+    HyperlinkRegion, LinkedSpan, MarkdownOptions, Theme, WrappedLinkedRow, linked_spans_width,
     render_markdown_with_links, wrap_linked_spans_detailed,
 };
 use ratatui::{
@@ -13,54 +14,15 @@ use ratatui::{
 };
 
 use self::wide::append_non_wrapping_block;
-pub(super) use self::{capped::append_capped_linked_markdown, wide::RenderedScrollbar};
+pub(super) use self::{capped::append_capped_linked_markdown, rendered::RenderedLines};
 use super::stream::LineWindow;
 use crate::{
     format::prepare_chat_markdown,
-    state::{LineLink, MessageRenderCache},
+    state::{
+        LineLink, MessageRenderCache,
+        render_cache::{CachedMarkdownBlock, CachedMarkdownEntry},
+    },
 };
-
-/// Accumulator of rendered stream lines paired with per-line clickable hyperlink metadata
-/// and a monotonic link ID counter.
-#[derive(Debug, Default)]
-pub(super) struct RenderedLines {
-    pub(super) lines: Vec<Line<'static>>,
-    pub(super) links: Vec<Vec<LineLink>>,
-    pub(super) max_scroll_x: u16,
-    pub(super) scrollbars: Vec<RenderedScrollbar>,
-    next_link_id: u64,
-}
-
-impl RenderedLines {
-    pub(super) const fn with_next_link_id(next_link_id: u64) -> Self {
-        Self {
-            lines: Vec::new(),
-            links: Vec::new(),
-            max_scroll_x: 0,
-            scrollbars: Vec::new(),
-            next_link_id,
-        }
-    }
-
-    pub(super) const fn next_link_id(&self) -> u64 {
-        self.next_link_id
-    }
-
-    pub(super) fn push(&mut self, line: Line<'static>) {
-        self.lines.push(line);
-        self.links.push(Vec::new());
-    }
-
-    pub(super) fn push_linked(&mut self, line: Line<'static>, links: Vec<LineLink>) {
-        self.lines.push(line);
-        self.links.push(links);
-    }
-
-    const fn alloc_link_id(&mut self) -> u64 {
-        self.next_link_id = self.next_link_id.wrapping_add(1);
-        self.next_link_id
-    }
-}
 
 /// Options for rendering prefixed Markdown into [`RenderedLines`].
 #[derive(Clone, Copy)]
@@ -88,11 +50,44 @@ pub(super) fn append_linked_markdown(
     raw: &str,
     opts: LinkedMarkdownOpts<'_>,
 ) {
+    let suffix_text = opts.suffix.map(|s| s.content.as_ref());
+    if let Some(entry) = out.take_matching_entry(|cached| {
+        matches!(
+            cached,
+            CachedMarkdownEntry::Full {
+                source,
+                max_width,
+                suffix,
+                ..
+            } if source == raw && *max_width == opts.max_width && suffix.as_deref() == suffix_text
+        )
+    }) {
+        if let CachedMarkdownEntry::Full { ref blocks, .. } = entry {
+            emit_cached_markdown_blocks(out, prefix, blocks, opts);
+        }
+        out.store_cache_entry(entry);
+        return;
+    }
+
+    let blocks = build_cached_markdown_blocks(raw, opts);
+    emit_cached_markdown_blocks(out, prefix, &blocks, opts);
+    if out.has_post_cache() {
+        out.record_and_store_cache_entry(CachedMarkdownEntry::Full {
+            source: raw.to_owned(),
+            max_width: opts.max_width,
+            suffix: suffix_text.map(str::to_owned),
+            blocks,
+        });
+    }
+}
+
+fn build_cached_markdown_blocks(
+    raw: &str,
+    opts: LinkedMarkdownOpts<'_>,
+) -> Vec<CachedMarkdownBlock> {
     let rendered =
         render_markdown_with_links(&prepare_chat_markdown(raw), opts.theme, md_options(opts));
-    let prefix_width: usize = prefix.iter().map(Span::width).sum();
-    let continuation_indent = " ".repeat(prefix_width);
-
+    let mut blocks = Vec::new();
     let mut idx = 0_usize;
     while idx < rendered.len() {
         let kind = rendered[idx].kind;
@@ -101,13 +96,18 @@ pub(super) fn append_linked_markdown(
             while end < rendered.len() && rendered[end].kind == kind {
                 end += 1;
             }
-            append_non_wrapping_block(out, prefix, prefix_width, &rendered[idx..end], opts);
+            let slice = &rendered[idx..end];
+            let max_line_w = slice
+                .iter()
+                .map(|line| linked_spans_width(&line.spans))
+                .max()
+                .unwrap_or(0);
+            let lines = slice.iter().map(|line| line.spans.clone()).collect();
+            blocks.push(CachedMarkdownBlock::Wide { lines, max_line_w });
             if end == rendered.len()
                 && let Some(tag) = opts.suffix
             {
-                let mut spans = prefix.to_vec();
-                spans.push(tag.clone());
-                out.push(Line::from(spans));
+                blocks.push(CachedMarkdownBlock::SuffixLine(tag.clone()));
             }
             idx = end;
             continue;
@@ -122,29 +122,75 @@ pub(super) fn append_linked_markdown(
                 link_url: None,
             });
         }
-        let mut active_link: Option<(String, u64)> = None;
-        for row in wrap_linked_spans_detailed(raw_spans, opts.max_width) {
-            push_wrapped_row(
-                out,
-                row,
-                (prefix, &continuation_indent, prefix_width),
-                opts.osc8_hyperlinks,
-                &mut active_link,
-            );
-        }
+        blocks.push(CachedMarkdownBlock::Prose(wrap_linked_spans_detailed(
+            raw_spans,
+            opts.max_width,
+        )));
         idx += 1;
+    }
+    blocks
+}
+
+fn emit_cached_markdown_blocks(
+    out: &mut RenderedLines,
+    prefix: &[Span<'static>],
+    blocks: &[CachedMarkdownBlock],
+    opts: LinkedMarkdownOpts<'_>,
+) {
+    let prefix_width: usize = prefix.iter().map(Span::width).sum();
+    let continuation_indent = " ".repeat(prefix_width);
+    for block in blocks {
+        match block {
+            CachedMarkdownBlock::Prose(rows) => {
+                let mut active_link: Option<(String, u64)> = None;
+                for row in rows {
+                    push_wrapped_row(
+                        out,
+                        row,
+                        (prefix, &continuation_indent, prefix_width),
+                        opts.osc8_hyperlinks,
+                        &mut active_link,
+                    );
+                }
+            }
+            CachedMarkdownBlock::Wide { lines, max_line_w } => {
+                append_non_wrapping_block(out, prefix, prefix_width, (lines, *max_line_w), opts);
+            }
+            CachedMarkdownBlock::SuffixLine(tag) => {
+                let mut spans = prefix.to_vec();
+                spans.push(tag.clone());
+                out.push(Line::from(spans));
+            }
+        }
     }
 }
 
 pub(super) fn push_wrapped_row(
     out: &mut RenderedLines,
-    row: WrappedLinkedRow,
+    row: &WrappedLinkedRow,
     prefix_info: (&[Span<'static>], &str, usize),
     collect_links: bool,
     active_link: &mut Option<(String, u64)>,
 ) {
+    push_wrapped_row_spans(
+        out,
+        (&row.spans, row.hard_continuation),
+        prefix_info,
+        collect_links,
+        active_link,
+    );
+}
+
+pub(super) fn push_wrapped_row_spans(
+    out: &mut RenderedLines,
+    row: (&[LinkedSpan], bool),
+    prefix_info: (&[Span<'static>], &str, usize),
+    collect_links: bool,
+    active_link: &mut Option<(String, u64)>,
+) {
+    let (row_spans, hard_continuation) = row;
     let (prefix, continuation_indent, prefix_width) = prefix_info;
-    let mut spans = if row.hard_continuation {
+    let mut spans = if hard_continuation {
         vec![Span::raw(continuation_indent.to_owned())]
     } else {
         prefix.to_vec()
@@ -152,19 +198,19 @@ pub(super) fn push_wrapped_row(
     let mut row_links = Vec::new();
     let mut col = prefix_width;
 
-    for linked in row.spans {
+    for linked in row_spans {
         let span_w = linked.span.width();
         if collect_links {
             record_linked_span(
                 out,
                 &mut row_links,
                 active_link,
-                linked.link_url,
+                linked.link_url.as_deref(),
                 (col, span_w),
             );
         }
         col = col.saturating_add(span_w);
-        spans.push(linked.span);
+        spans.push(linked.span.clone());
     }
     out.push_linked(Line::from(spans), row_links);
 }
@@ -173,7 +219,7 @@ fn record_linked_span(
     out: &mut RenderedLines,
     row_links: &mut Vec<LineLink>,
     active_link: &mut Option<(String, u64)>,
-    link_url: Option<String>,
+    link_url: Option<&str>,
     bounds: (usize, usize),
 ) {
     let (col, span_w) = bounds;
@@ -185,10 +231,10 @@ fn record_linked_span(
         return;
     }
     let id = match active_link.as_ref() {
-        Some((active_url, id)) if *active_url == url => *id,
+        Some((active_url, id)) if active_url == url => *id,
         _ => {
             let new_id = out.alloc_link_id();
-            *active_link = Some((url.clone(), new_id));
+            *active_link = Some((url.to_owned(), new_id));
             new_id
         }
     };
@@ -205,7 +251,7 @@ fn record_linked_span(
             col_offset: col_u16,
             width: width_u16,
             id,
-            url,
+            url: url.to_owned(),
         });
     }
 }

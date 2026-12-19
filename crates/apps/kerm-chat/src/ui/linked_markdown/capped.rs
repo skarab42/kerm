@@ -7,7 +7,7 @@ use kerm_tui::{
 use ratatui::{style::Style, text::Span};
 
 use super::{LinkedMarkdownOpts, RenderedLines, md_options, push_wrapped_row};
-use crate::format::prepare_chat_markdown;
+use crate::{format::prepare_chat_markdown, state::render_cache::CachedMarkdownEntry};
 
 /// Renders Markdown (`raw`) capped to `max_lines` wrapped rows (with trailing `…` if truncated),
 /// preserving OSC 8 link spans across rows.
@@ -18,6 +18,24 @@ pub(in crate::ui) fn append_capped_linked_markdown(
     max_lines: usize,
     opts: LinkedMarkdownOpts<'_>,
 ) {
+    if let Some(entry) = out.take_matching_entry(|cached| {
+        matches!(
+            cached,
+            CachedMarkdownEntry::Capped {
+                source,
+                max_width,
+                max_lines: cached_lines,
+                ..
+            } if source == raw && *max_width == opts.max_width && *cached_lines == max_lines
+        )
+    }) {
+        if let CachedMarkdownEntry::Capped { ref rows, .. } = entry {
+            emit_capped_rows(out, prefix, rows, opts.osc8_hyperlinks);
+        }
+        out.store_cache_entry(entry);
+        return;
+    }
+
     let rendered =
         render_markdown_with_links(&prepare_chat_markdown(raw), opts.theme, md_options(opts));
     let (mut wrapped_rows, truncated) = collect_capped_rows(rendered, max_lines, opts.max_width);
@@ -26,20 +44,37 @@ pub(in crate::ui) fn append_capped_linked_markdown(
             append_ellipsis_within_width(std::mem::take(&mut last_row.spans), opts.max_width);
     }
 
+    emit_capped_rows(out, prefix, &wrapped_rows, opts.osc8_hyperlinks);
+    if out.has_post_cache() {
+        out.record_and_store_cache_entry(CachedMarkdownEntry::Capped {
+            source: raw.to_owned(),
+            max_width: opts.max_width,
+            max_lines,
+            rows: wrapped_rows,
+        });
+    }
+}
+
+fn emit_capped_rows(
+    out: &mut RenderedLines,
+    prefix: &[Span<'static>],
+    wrapped_rows: &[(usize, kerm_tui::WrappedLinkedRow)],
+    osc8_hyperlinks: bool,
+) {
     let prefix_width: usize = prefix.iter().map(Span::width).sum();
     let continuation_indent = " ".repeat(prefix_width);
     let mut prev_line_idx: Option<usize> = None;
     let mut active_link: Option<(String, u64)> = None;
     for (line_idx, row) in wrapped_rows {
-        if prev_line_idx != Some(line_idx) {
+        if prev_line_idx != Some(*line_idx) {
             active_link = None;
-            prev_line_idx = Some(line_idx);
+            prev_line_idx = Some(*line_idx);
         }
         push_wrapped_row(
             out,
             row,
             (prefix, &continuation_indent, prefix_width),
-            opts.osc8_hyperlinks,
+            osc8_hyperlinks,
             &mut active_link,
         );
     }
