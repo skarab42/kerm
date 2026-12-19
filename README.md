@@ -65,8 +65,8 @@ Each document has a single responsibility:
 | Document | Purpose |
 | --- | --- |
 | [docs/roadmap.md](docs/roadmap.md) | Suite status, shipped highlights, and GitHub Issues backlog filters |
-| [docs/architecture.md](docs/architecture.md) | 3-layer Cargo workspace (`core` / `services` / `apps`), TEA model, and guide to adding new TUIs |
-| [docs/adr/README.md](docs/adr/README.md) | Architecture Decision Records (keymap boundaries & headless chat core) |
+| [docs/architecture.md](docs/architecture.md) | 4-layer Cargo workspace (`core` / `services` / `ui` / `apps`), TEA model, and guide to adding new TUIs |
+| [docs/adr/README.md](docs/adr/README.md) | Architecture Decision Records (keymap boundaries, headless chat core & 4-layer workspace) |
 | [docs/keybindings.md](docs/keybindings.md) | Configurable keybinding presets (`default`, `vim`, `vscode`), custom `keymaps/*.toml` profiles, and action reference |
 | [docs/brand.md](docs/brand.md) | 7×7 dot-matrix brand system, SVG assets, module codes, and TUI glyph conventions |
 | [docs/services/chat/api.md](docs/services/chat/api.md) | Standalone team-chat HTTP API & Pusher v7 real-time protocol specification |
@@ -141,7 +141,7 @@ cargo run -p kerm-meet -- my-room --nick Alice
 
 ### Pre-commit Hooks
 
-Git hooks are not installed automatically on `git clone`. Activate [`prek`](https://github.com/j178/prek) once to run `cargo fmt`, `cargo clippy`, `cargo doc`, `cargo-dry4rust`, and `jscpd` before every commit:
+Git hooks are not installed automatically on `git clone`. Activate [`prek`](https://github.com/j178/prek) once to run `cargo fmt`, `cargo clippy`, `cargo doc`, `cargo xtask check`, `cargo-dry4rust`, and `jscpd` before every commit:
 
 ```powershell
 cargo install prek cargo-dry4rust --locked

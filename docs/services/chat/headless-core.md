@@ -1,6 +1,6 @@
 # Headless Chat Core (`kerm-chat-core`) — Architecture & Module Ownership
 
-> **Related ADR:** [ADR 0002: Workspace Boundaries & Headless Chat Core](../../adr/0002-headless-chat-core.md)
+> **Related ADRs:** [ADR 0002: Workspace Boundaries & Headless Chat Core](../../adr/0002-headless-chat-core.md), [ADR 0004: Four-Layer Workspace & Mechanical Boundary Enforcement](../../adr/0004-four-layer-workspace-and-mechanical-boundaries.md)
 
 ---
 
@@ -8,10 +8,10 @@
 
 ### Goals
 
-1. Extract **UI-agnostic shared app utilities** (`crates/core/kerm-app`) from `crates/core/kerm-tui` so domain crates never transitively depend on `clap`, `ratatui`, or `crossterm`.
+1. Extract **UI-agnostic shared app utilities** (`crates/core/kerm-app`) from `crates/ui/kerm-tui` so domain crates never transitively depend on `clap`, `ratatui`, or `crossterm`.
 2. Extract a **100% UI-agnostic, locale-agnostic chat domain crate** (`crates/services/kerm-chat-core`) from `crates/apps/kerm-chat` owning domain models, loaders (including DM user/channel and `/meet` conference/launch helpers), attachments + clipboard capture, slash + inline command completion, chat Markdown preprocessing, notification policy/mentions/cooldown/badge math, Pusher v7 payload decoding + `RealtimeSyncState`, reactions, typing tracking, sidebar partitioning + `/mute` resolution, message buffering/author/attachment helpers, thread sessions + threads inbox, draft store + clear policy, fuzzy workspace/channel/DM/user/saved-post lookup + custom status parsing, local permalink upgrade + jump resolution, concurrency sync primitives (`RefreshCoalescer`, `SerializedWriteQueue`, `WriteBarrier`), config, and UI-agnostic onboarding storage/feedback types.
 3. Preserve **100% behavioral parity** in `kerm-chat` with zero regressions.
-4. Keep every workspace layer small, independently testable without a terminal, and green on all verification gates (`fmt`, `clippy`, `doc`, `test`, `deny`, `dry4rust`, `jscpd`).
+4. Keep every workspace layer small, independently testable without a terminal, and green on all verification gates (`fmt`, `clippy`, `doc`, `xtask`, `test`, `deny`, `dry4rust`, `jscpd`).
 
 ### Non-Goals
 
@@ -27,14 +27,17 @@
 crates/core/
  ├── kerm-core          (auth, secrets, OS paths, atomic/merge TOML helpers, HTTP helpers,
  │                       rustls CryptoProvider policy, self-updater)
- ├── kerm-app           (UI-agnostic app utilities — brand, clipboard, completion, custom_file,
- │                       emoji, fuzzy, history, i18n, logging, media::RgbaFrame, notify, os,
- │                       prefs::UiPreferences/UiConfigStore, presets::ThemePreset, text,
- │                       theme::ThemePalette/PaletteRegistry, update::UpdatePhase, url;
- │                       ZERO clap/ratatui/crossterm)
+ └── kerm-app           (UI-agnostic app utilities — brand, clipboard, completion, custom_file,
+                         emoji, fuzzy, history, i18n, logging, media::RgbaFrame, notify, os,
+                         prefs::UiPreferences/UiConfigStore, presets::ThemePreset, text,
+                         theme::ThemePalette/PaletteRegistry, update::UpdatePhase, url;
+                         ZERO clap/ratatui/crossterm)
+
+crates/ui/
  └── kerm-tui           (depends on kerm-core + kerm-app; clap/CommonCliArgs, ratatui, crossterm,
                          keybinds/KeymapPreset, ratatui-textarea, tui-markdown, FrameFixes, OSC,
-                         Kitty/Sixel/Halfblocks, terminal emoji/text adapters, Ratatui Theme/ThemeRegistry)
+                         Kitty/Sixel/Halfblocks, terminal emoji/text adapters, Ratatui Theme/ThemeRegistry;
+                         ZERO services/* or rust-i18n)
 
 crates/services/
  ├── kerm-chat-api      (unchanged — depends on kerm-core)
@@ -54,9 +57,11 @@ crates/apps/
 
 ### Strict Dependency Invariants
 
-- `cargo tree -p kerm-app` MUST NOT contain `clap`, `ratatui`, `ratatui-textarea`, `crossterm`, `keybinds`, or `tui-markdown`.
-- `cargo tree -p kerm-chat-core` MUST NOT contain `clap`, `ratatui`, `ratatui-textarea`, `crossterm`, `kerm-tui`, or `rust-i18n`.
-- `kerm-core` MUST NOT gain any new dependencies.
+Mechanically enforced by `xtask/` (`cargo xtask check` / `cargo xtask boundaries` and `cargo test --workspace`):
+
+- `crates/core/*` (`kerm-core`, `kerm-app`) and `crates/services/*` (`kerm-chat-core`, etc.) MUST NOT depend on `clap`, `ratatui`, `ratatui-textarea`, `crossterm`, `keybinds`, `tui-markdown`, `rust-i18n`, or any `crates/ui/*` crate.
+- `crates/ui/*` (`kerm-tui`) MUST NOT depend on `crates/services/*` or `rust-i18n`.
+- `kerm-core` MUST NOT depend on any internal workspace crate or UI/app utility crates (`arboard`, `emojis`, `jiff`, `notify-rust`, `nucleo-matcher`).
 
 ---
 
@@ -119,6 +124,7 @@ crates/apps/
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 $env:RUSTDOCFLAGS="-D warnings"; cargo doc --workspace --no-deps --all-features --locked
+cargo xtask check
 cargo test --workspace --locked
 cargo deny check
 cargo dry4rust check --path . --exclude target --exclude tests --exclude tests.rs --exclude-tests --min-lines 6 --threshold 0.80 --baseline .dry4rust-baseline.json --max-exact 0 --max-near 0

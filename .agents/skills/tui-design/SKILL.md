@@ -59,7 +59,7 @@ Load only the reference file(s) relevant to the current task — never load all 
 
 ### 2. UX & Ergonomics Review of Existing `kerm` UI
 1. Read `references/review-checklist.md` plus `references/design-principles.md` (and `interaction-guide.md` if reviewing flows).
-2. Inspect `crates/core/kerm-tui/src/theme.rs`, `crates/apps/<app>/src/ui.rs`, `crates/apps/<app>/src/ui/*.rs`, and `crates/apps/<app>/src/action/{input,overlays,mouse}.rs`.
+2. Inspect `crates/ui/kerm-tui/src/theme.rs`, `crates/apps/<app>/src/ui.rs`, `crates/apps/<app>/src/ui/*.rs`, and `crates/apps/<app>/src/action/{input,overlays,mouse}.rs`.
 3. Report concrete, prioritized findings (High / Medium / Polish) tied to exact files and lines — focusing on visual hierarchy, alignment, focus clarity, discoverability, Unicode width, and 80×24 ergonomics.
 4. Wait for user selection before implementing fixes.
 

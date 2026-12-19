@@ -5,7 +5,7 @@ description: Coordinate domain specialists and an independent adversarial challe
 
 # Code audit
 
-Review actual source, tests, config, and contracts across `crates/core/*`, `crates/services/*`, and `crates/apps/*`.
+Review actual source, tests, config, and contracts across `crates/core/*`, `crates/services/*`, `crates/ui/*`, and `crates/apps/*`.
 
 **Core principles:**
 - **Strict Clean Code:** Keep Clean Code mandatory on every review (features, fixes, refactors, and docs). Any in-scope defect, regression, `AGENTS.md` violation, or genuine maintainability defect (e.g., misleading function/type naming, messy abstraction, duplication, unclear error handling) — even `Low` severity — is actionable, without inventing nitpicks on sound diffs.
@@ -48,7 +48,7 @@ Load only the references applicable to the scope (always include Clean Code):
 | [Clean Code & maintainability](references/clean-code.md) | Does a duplicated contract/policy couple edits silently, or does a simplification lose distinct behavior/diagnostics? |
 | [Security & privacy](references/security.md) | Can an untrusted server payload, terminal sequence, or unredacted secret cross an actual trust boundary? |
 | [Correctness & reliability](references/correctness.md) | Which real state transition fails under async overlap, WebSocket reconnect, cancellation, or API error? |
-| [Architecture & ownership](references/architecture.md) | Does code violate crate boundaries (`crates/core/*` / `crates/services/*` / `crates/apps/*`), split ownership of one fact, or leak tasks/state? |
+| [Architecture & ownership](references/architecture.md) | Does code misplace UI-agnostic domain logic in `crates/apps/*` or `crates/ui/*` instead of `crates/services/*` or `crates/core/*`, violate crate boundaries, split ownership of one fact, or leak tasks/state? |
 | [Performance & resources](references/performance.md) | What scales poorly, blocks the UI event loop, or retains unbounded memory/tasks under realistic chat workloads? |
 | [Test effectiveness](references/tests.md) | Does a test mock away the real boundary or fail to catch a concrete regression? |
 | [Documentation & contracts](references/documentation.md) | Does an active contract in `docs/` or `AGENTS.md` actively mislead a reader or contradict runtime behavior? |
@@ -59,7 +59,7 @@ Load only the references applicable to the scope (always include Clean Code):
 Before any standalone audit finding is reported as actionable, dispatch an **independent Challenger subagent** (distinct from Pass 1 specialists) to aggressively test every candidate:
 
 1. **Challenge reachability & threat model.** Verify whether a real user, live server response, or ordinary maintainer can actually trigger the fault in `kerm`'s real runtime (local single-user desktop TUI talking to REST + Pusher v7 endpoints). Reject hypothetical uncalled APIs, unrealistic stress extremes, and multi-tenant server claims that do not apply to a local TUI.
-2. **Challenge upstream controls.** Check Rust's type system, `[workspace.lints]` (`unsafe_code`, `unwrap_used`, `expect_used`, `panic`, `allow_attributes`), `clippy.toml`, `cargo-deny`, pre-transport validators (`BearerToken`, `Subdomain`, `Uuid`), `quirks.rs` deserializers, and existing tests that already prevent the failure.
+2. **Challenge upstream controls.** Check Rust's type system, `[workspace.lints]` (`unsafe_code`, `unwrap_used`, `expect_used`, `panic`, `allow_attributes`), `clippy.toml`, `cargo-deny`, `xtask/` (`cargo xtask check` / `cargo xtask boundaries`), pre-transport validators (`BearerToken`, `Subdomain`, `Uuid`), `quirks.rs` deserializers, and existing tests that already prevent the failure.
 3. **Challenge Clean Code / DRY proportionality & YAGNI.** A shared protocol constant, `serde` quirk, validation rule, theme token, or i18n contract that can silently diverge is **`CONFIRMED`** even at 2 sites. A valid minor cleanup with low risk is still **`CONFIRMED`** (tagged **`Low`** impact so the user decides whether to fix it). A cosmetic nit, speculative `<1%` edge-case scaffolding, or over-abstraction that adds more indirection than value is **`REJECTED`**.
 4. **Issue one binary verdict per candidate:**
    - **`CONFIRMED`** — Valid finding (tagged **`High`**, **`Medium`**, or **`Low`** impact). Always recorded in `docs/issues.md` (unless report-only).
