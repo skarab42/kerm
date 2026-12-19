@@ -1,12 +1,27 @@
 import React from 'react';
-import { AbsoluteFill, Easing, interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
-import { FONT_MONO, FONT_SANS, MODULES, TUI_THEMES } from '../brand';
+import { AbsoluteFill, interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
+import { MODULES, TUI_THEMES } from '../brand';
 import { DotMatrix } from '../components/DotMatrix';
+import { HardwareIndexRail } from '../components/HardwareIndexRail';
 import { TerminalFrame } from '../components/TerminalFrame';
-
-const EASE_OUT = Easing.bezier(0.22, 1, 0.36, 1);
+import {
+  EASE_OUT,
+  MEET_DURATION,
+  STAGE_HEIGHT,
+  STAGE_LEFT,
+  STAGE_TOP,
+  STAGE_WIDTH,
+  computeStageEnvelope,
+} from '../timeline';
 
 const VU_CHARS = ['▁', '▂', '▃', '▄', '▅', '▆', '▇'];
+
+const MEET_BEATS = [
+  { num: '01', label: 'Pure-Rust WebRTC', start: 0, end: 186 },
+  { num: '02', label: 'Opus 48kHz Audio', start: 186, end: 372 },
+  { num: '03', label: 'VP8 Halfblocks Video', start: 372, end: 558 },
+  { num: '04', label: 'Zero Browser Needed', start: 558, end: MEET_DURATION },
+] as const;
 
 function vuMeter(frame: number, seed: number): string {
   return [0, 1, 2, 3]
@@ -92,175 +107,65 @@ export const MeetScene: React.FC = () => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const t = TUI_THEMES.charm;
+  const accent = MODULES.meet.accent;
 
-  // Total: 864 frames (overlaps 24 frames with Chat & Outro)
-  const cardIn = interpolate(frame, [0, 28], [0, 1], {
-    extrapolateLeft: 'clamp',
-    extrapolateRight: 'clamp',
-    easing: EASE_OUT,
-  });
-  const cardOut = interpolate(frame, [104, 136], [0, 1], {
-    extrapolateLeft: 'clamp',
-    extrapolateRight: 'clamp',
-    easing: EASE_OUT,
-  });
-  const cardOpacity = cardIn * (1 - cardOut);
-  const cardY = interpolate(cardIn, [0, 1], [20, 0]) + interpolate(cardOut, [0, 1], [0, -26]);
+  // Crisp hardware unfold matching ChatScene, zero dead-air intro card
+  const { stageOpacity, stageScale, totalClipPct, railOpacity } = computeStageEnvelope(
+    frame,
+    MEET_DURATION,
+  );
 
-  const termEnter = interpolate(frame, [120, 158], [0, 1], {
+  // Smooth 30-frame cross-dissolve from Lobby -> Live Room (176..206)
+  const roomTransition = interpolate(frame, [176, 206], [0, 1], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
     easing: EASE_OUT,
   });
-
-  const sceneExit = interpolate(frame, [830, 862], [0, 1], {
-    extrapolateLeft: 'clamp',
-    extrapolateRight: 'clamp',
-    easing: EASE_OUT,
-  });
-  const sceneFadeOut = 1 - sceneExit;
-  const sceneExitY = interpolate(sceneExit, [0, 1], [0, -22]);
-
-  // Smooth 30-frame cross-dissolve from Lobby -> Live Room (296..326)
-  const roomTransition = interpolate(frame, [296, 326], [0, 1], {
-    extrapolateLeft: 'clamp',
-    extrapolateRight: 'clamp',
-    easing: EASE_OUT,
-  });
-  const showLobbyLayer = frame < 330;
-  const showRoomLayer = frame >= 294;
-  const isLobby = frame < 312;
+  const showLobbyLayer = frame < 210;
+  const showRoomLayer = frame >= 174;
+  const isLobby = frame < 192;
 
   const roomSlug = 'daily-standup';
   const typedSlugLen = Math.floor(
-    interpolate(frame, [162, 260], [0, roomSlug.length], {
+    interpolate(frame, [42, 140], [0, roomSlug.length], {
       extrapolateLeft: 'clamp',
       extrapolateRight: 'clamp',
     }),
   );
 
   const roomMsg1Pop = spring({
-    frame: frame - 420,
+    frame: frame - 300,
     fps,
     config: { damping: 16, stiffness: 150 },
   });
   const roomMsg2Pop = spring({
-    frame: frame - 560,
+    frame: frame - 440,
     fps,
     config: { damping: 16, stiffness: 150 },
   });
 
-  const termScale = 1;
-  const termY = termEnter === 1 ? 0 : Math.round(interpolate(termEnter, [0, 1], [38, 0]));
-
   return (
-    <AbsoluteFill
-      style={{
-        justifyContent: 'center',
-        alignItems: 'center',
-        opacity: sceneFadeOut,
-        overflow: 'hidden',
-      }}
-    >
+    <AbsoluteFill style={{ overflow: 'hidden' }}>
+      {/* Lobby -> Live Conferencing Room aligned to exact 1480x760 stage */}
       <div
         style={{
           position: 'absolute',
-          width: 900,
-          height: 620,
-          borderRadius: 999,
-          background: `radial-gradient(circle, ${MODULES.meet.accent}1E 0%, transparent 68%)`,
-          filter: 'blur(36px)',
-          opacity: cardIn,
+          left: STAGE_LEFT,
+          top: STAGE_TOP,
+          width: STAGE_WIDTH,
+          height: STAGE_HEIGHT,
+          opacity: stageOpacity,
+          transform: stageScale === 1 ? 'none' : `scale(${stageScale})`,
+          clipPath: totalClipPct === 0 ? 'none' : `inset(${totalClipPct}% 0 0 0 round 12px)`,
         }}
-      />
-
-      {/* Beat 1: Morphing Title Card */}
-      {frame < 140 && (
-        <div
-          style={{
-            position: 'absolute',
-            opacity: cardOpacity,
-            transform: cardY === 0 ? 'none' : `translateY(${cardY}px)`,
-            display: 'flex',
-            alignItems: 'center',
-            gap: 40,
-            zIndex: 2,
-          }}
+      >
+        <TerminalFrame
+          title={isLobby ? 'kerm-meet — lobby' : 'kerm-meet — # daily-standup'}
+          bg={t.bg}
+          width={STAGE_WIDTH}
+          height={STAGE_HEIGHT}
         >
-          <DotMatrix moduleId="meet" size={138} staggerStartFrame={6} audioPulse />
-          <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-              <span
-                style={{
-                  fontFamily: FONT_SANS,
-                  fontSize: 68,
-                  fontWeight: 700,
-                  color: '#F4F4F7',
-                  letterSpacing: '-0.04em',
-                  lineHeight: 0.95,
-                }}
-              >
-                kerm
-              </span>
-              <span
-                style={{
-                  fontFamily: FONT_MONO,
-                  fontSize: 28,
-                  fontWeight: 600,
-                  color: MODULES.meet.accent,
-                  backgroundColor: `${MODULES.meet.accent}20`,
-                  border: `1px solid ${MODULES.meet.accent}38`,
-                  padding: '6px 14px',
-                  borderRadius: 10,
-                  lineHeight: 1,
-                  marginTop: 14,
-                }}
-              >
-                /meet
-              </span>
-            </div>
-            <div style={{ fontFamily: FONT_SANS, fontSize: 22, color: '#A0A0B8', marginTop: 12, lineHeight: 1.2 }}>
-              {MODULES.meet.tagline}
-            </div>
-            <div
-              style={{
-                fontFamily: FONT_MONO,
-                fontSize: 13,
-                color: '#6E6E88',
-                marginTop: 10,
-                letterSpacing: '0.1em',
-                lineHeight: 1.2,
-              }}
-            >
-              {MODULES.meet.code} · WEBRTC · OPUS 48KHZ · VP8 VIDEO
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Beat 2 & 3: Lobby -> Faithful Live Conferencing Room */}
-      {frame >= 118 && (
-        <div
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            gap: 22,
-            zIndex: 2,
-            transform: sceneExitY === 0 ? 'none' : `translateY(${sceneExitY}px)`,
-          }}
-        >
-          <TerminalFrame
-            title={isLobby ? 'kerm-meet — lobby' : 'kerm-meet — # daily-standup'}
-            bg={t.bg}
-            accentGlow={MODULES.meet.accent}
-            width={1560}
-            height={780}
-            scale={termScale}
-            translateY={termY}
-            opacity={termEnter}
-          >
-            <div style={{ flex: 1, position: 'relative', display: 'flex', minHeight: 0 }}>
+          <div style={{ flex: 1, position: 'relative', display: 'flex', minHeight: 0 }}>
             {showLobbyLayer && (
               /* Lobby */
               <div
@@ -459,7 +364,7 @@ export const MeetScene: React.FC = () => {
                         <span style={{ color: t.accentSecondary }}>alice</span>
                       </span>
                       <span style={{ display: 'flex', gap: 8 }}>
-                        <span style={{ color: MODULES.meet.accent }}>{vuMeter(frame, 1.2)}</span>
+                        <span style={{ color: accent }}>{vuMeter(frame, 1.2)}</span>
                         <span style={{ color: t.accentSecondary }}>[V] [mod]</span>
                       </span>
                     </div>
@@ -514,12 +419,12 @@ export const MeetScene: React.FC = () => {
                         overflow: 'hidden',
                       }}
                     >
-                      {frame < 420 && (
+                      {frame < 300 && (
                         <div style={{ color: t.textMuted, fontSize: 14 }}>
                           No messages yet — press Tab to chat, or /? for help
                         </div>
                       )}
-                      {frame >= 420 && (
+                      {frame >= 300 && (
                         <div
                           style={{
                             borderLeft: `3px solid ${t.nicks[0]}`,
@@ -533,7 +438,7 @@ export const MeetScene: React.FC = () => {
                           <div>Audio is crystal clear from the terminal!</div>
                         </div>
                       )}
-                      {frame >= 560 && (
+                      {frame >= 440 && (
                         <div
                           style={{
                             borderLeft: `3px solid ${t.nicks[2]}`,
@@ -579,77 +484,57 @@ export const MeetScene: React.FC = () => {
                 </div>
               </div>
             )}
-            </div>
-
-            {/* Real bracketless help bar */}
-            <div
-              style={{
-                borderTop: isLobby ? `1px solid ${t.divider}` : 'none',
-                padding: '4px 16px 10px 16px',
-                fontSize: 13,
-                color: t.textMuted,
-                display: 'flex',
-                justifyContent: 'space-between',
-              }}
-            >
-              <div style={{ display: 'flex', gap: 16 }}>
-                {(isLobby
-                  ? [
-                      ['↵', 'Join'],
-                      ['Tab', 'Next'],
-                      ['Ctrl+N', 'Random'],
-                      ['Ctrl+T', 'Theme'],
-                      ['Ctrl+C', 'Quit'],
-                    ]
-                  : [
-                      ['m', 'Mic'],
-                      ['v', 'Cam'],
-                      ['h', 'Hand'],
-                      ['w', 'Video'],
-                      ['a', 'Audio'],
-                      ['Tab', 'Chat'],
-                      ['l', 'Leave'],
-                      ['?', 'Help'],
-                      ['Ctrl+C', 'Quit'],
-                    ]
-                ).map(([k, v]) => (
-                  <span key={k}>
-                    <span style={{ color: t.accentSecondary, fontWeight: 700 }}>{k}</span> {v}
-                  </span>
-                ))}
-              </div>
-              <span style={{ color: MODULES.meet.accent }}>KRM-02</span>
-            </div>
-          </TerminalFrame>
-
-          <div style={{ display: 'flex', gap: 14, fontFamily: FONT_MONO, fontSize: 14, color: '#A6A6BE' }}>
-            {['Pure-Rust WebRTC', 'Opus 48kHz Audio', 'VP8 Halfblocks Video', 'Zero Browser Needed'].map(
-              (label, idx) => {
-                const pIn = interpolate(frame, [142 + idx * 7, 168 + idx * 7], [0, 1], {
-                  extrapolateLeft: 'clamp',
-                  extrapolateRight: 'clamp',
-                  easing: EASE_OUT,
-                });
-                return (
-                  <span
-                    key={label}
-                    style={{
-                      padding: '6px 14px',
-                      borderRadius: 99,
-                      backgroundColor: 'rgba(255,255,255,0.04)',
-                      border: `1px solid ${MODULES.meet.accent}33`,
-                      opacity: pIn,
-                      transform: pIn === 1 ? 'none' : `translateY(${Math.round(interpolate(pIn, [0, 1], [10, 0]))}px)`,
-                    }}
-                  >
-                    <span style={{ color: MODULES.meet.accent }}>●</span> {label}
-                  </span>
-                );
-              },
-            )}
           </div>
-        </div>
-      )}
+
+          {/* Real bracketless help bar */}
+          <div
+            style={{
+              borderTop: isLobby ? `1px solid ${t.divider}` : 'none',
+              padding: '4px 16px 10px 16px',
+              fontSize: 13,
+              color: t.textMuted,
+              display: 'flex',
+              justifyContent: 'space-between',
+            }}
+          >
+            <div style={{ display: 'flex', gap: 16 }}>
+              {(isLobby
+                ? [
+                    ['↵', 'Join'],
+                    ['Tab', 'Next'],
+                    ['Ctrl+N', 'Random'],
+                    ['Ctrl+T', 'Theme'],
+                    ['Ctrl+C', 'Quit'],
+                  ]
+                : [
+                    ['m', 'Mic'],
+                    ['v', 'Cam'],
+                    ['h', 'Hand'],
+                    ['w', 'Video'],
+                    ['a', 'Audio'],
+                    ['Tab', 'Chat'],
+                    ['l', 'Leave'],
+                    ['?', 'Help'],
+                    ['Ctrl+C', 'Quit'],
+                  ]
+              ).map(([k, v]) => (
+                <span key={k}>
+                  <span style={{ color: t.accentSecondary, fontWeight: 700 }}>{k}</span> {v}
+                </span>
+              ))}
+            </div>
+            <span style={{ color: accent }}>KRM-02</span>
+          </div>
+        </TerminalFrame>
+      </div>
+
+      {/* Matching minimal hardware index rail aligned to 1480px */}
+      <HardwareIndexRail
+        beats={MEET_BEATS}
+        accent={accent}
+        accentRgb="52, 211, 153"
+        opacity={railOpacity}
+      />
     </AbsoluteFill>
   );
 };

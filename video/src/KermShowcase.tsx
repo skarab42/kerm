@@ -1,22 +1,28 @@
 import React from 'react';
 import { AbsoluteFill, Sequence, interpolate, interpolateColors, useCurrentFrame } from 'remotion';
 import { MODULES } from './brand';
+import { InstrumentHeader } from './components/InstrumentHeader';
+import { ChatScene } from './scenes/ChatScene';
 import { IntroScene } from './scenes/IntroScene';
-import { CHAT_DURATION, ChatScene } from './scenes/ChatScene';
 import { MeetScene } from './scenes/MeetScene';
 import { OutroScene } from './scenes/OutroScene';
+import {
+  CHAT_DURATION,
+  CHAT_FROM,
+  CROSSFADE,
+  DOCK_END,
+  DOCK_START,
+  INTRO_DURATION,
+  MEET_DURATION,
+  MEET_FROM,
+  OUTRO_DURATION,
+  OUTRO_FROM,
+  SHOWCASE_DURATION,
+} from './timeline';
 
-const INTRO_DURATION = 180;
-const MEET_DURATION = 864;
-const OUTRO_DURATION = 432;
-const CROSSFADE = 24;
+export { SHOWCASE_DURATION };
 
-const CHAT_FROM = INTRO_DURATION - CROSSFADE;
-const MEET_FROM = CHAT_FROM + CHAT_DURATION - CROSSFADE;
-const OUTRO_FROM = MEET_FROM + MEET_DURATION - CROSSFADE;
-export const SHOWCASE_DURATION = OUTRO_FROM + OUTRO_DURATION;
-
-// Total: 2604 frames = 43.4s @ 60fps with smooth 24-frame overlapping scene crossfades
+// Total: 2466 frames = 41.1s @ 60fps with persistent InstrumentHeader & crisp hardware transitions
 export const KermShowcase: React.FC = () => {
   const frame = useCurrentFrame();
 
@@ -25,12 +31,25 @@ export const KermShowcase: React.FC = () => {
     extrapolateRight: 'clamp',
   });
 
+  // Hold each chapter's accent color flat during the scene; interpolate ONLY across transition windows
   const barColor = interpolateColors(
     frame,
-    [0, CHAT_FROM + 12, MEET_FROM + 12, OUTRO_FROM + 12, SHOWCASE_DURATION],
+    [
+      0,
+      DOCK_START,
+      DOCK_END,
+      MEET_FROM,
+      MEET_FROM + CROSSFADE,
+      OUTRO_FROM,
+      OUTRO_FROM + CROSSFADE,
+      SHOWCASE_DURATION,
+    ],
     [
       MODULES.kerm.accent,
+      MODULES.kerm.accent,
       MODULES.chat.accent,
+      MODULES.chat.accent,
+      MODULES.meet.accent,
       MODULES.meet.accent,
       MODULES.kerm.accent,
       MODULES.kerm.accent,
@@ -63,16 +82,20 @@ export const KermShowcase: React.FC = () => {
         <OutroScene />
       </Sequence>
 
-      {/* Subtle 2px keynote progress hairline */}
+      {/* Single persistent hardware instrument header across all 4 chapters */}
+      <InstrumentHeader />
+
+      {/* Crisp 2px keynote progress hairline */}
       <div
         style={{
           position: 'absolute',
           left: 0,
           right: 0,
           bottom: 0,
-          height: 3,
-          backgroundColor: 'rgba(255,255,255,0.04)',
+          height: 2,
+          backgroundColor: 'rgba(255,255,255,0.05)',
           pointerEvents: 'none',
+          zIndex: 30,
         }}
       >
         <div
@@ -80,7 +103,6 @@ export const KermShowcase: React.FC = () => {
             width: `${progressPct}%`,
             height: '100%',
             backgroundColor: barColor,
-            boxShadow: `0 0 12px ${barColor}`,
           }}
         />
       </div>

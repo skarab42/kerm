@@ -4,24 +4,16 @@ import { FONT_MONO } from '../brand';
 interface TerminalFrameProps {
   title: string;
   bg: string;
-  accentGlow: string;
   width?: number;
   height?: number;
-  scale?: number;
-  translateY?: number;
-  opacity?: number;
   children: React.ReactNode;
 }
 
 export const TerminalFrame: React.FC<TerminalFrameProps> = ({
   title,
   bg,
-  accentGlow,
   width = 1480,
   height = 760,
-  scale = 1,
-  translateY = 0,
-  opacity = 1,
   children,
 }) => {
   return (
@@ -30,15 +22,10 @@ export const TerminalFrame: React.FC<TerminalFrameProps> = ({
         position: 'relative',
         width,
         height,
-        transform:
-          scale === 1 && translateY === 0
-            ? 'none'
-            : `translateY(${translateY}px) scale(${scale})`,
-        opacity,
-        borderRadius: 18,
+        borderRadius: 12,
         backgroundColor: bg,
-        border: '1px solid rgba(255,255,255,0.11)',
-        boxShadow: `0 36px 90px rgba(0,0,0,0.68), 0 0 110px ${accentGlow}24`,
+        border: '1px solid rgba(255,255,255,0.12)',
+        boxShadow: '0 28px 72px rgba(0,0,0,0.65)',
         overflow: 'hidden',
         display: 'flex',
         flexDirection: 'column',
