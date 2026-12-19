@@ -19,6 +19,7 @@ pub use models::{
         ChannelAutoFollowThreads, ChannelIgnoreMentions, ChannelMarkUnread, ChannelNotifyLevel,
         ChannelNotifyProps, ChannelThreadNotify, UpdateChannelNotifyPropsRequest,
     },
+    command::{CommandResponse, CommandResponseType, CommandSuggestion, ExecuteCommandRequest},
     conference::{Conference, ConferenceJoin},
     draft::{Draft, UpsertDraftRequest},
     scheduled::{

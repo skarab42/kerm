@@ -22,6 +22,64 @@ where
     Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
 }
 
+/// Deserializes a JSON object as `T`, coercing `null` or an empty JSON array `[]`
+/// (PHP/Laravel empty-array quirk) to `T::default()` while rejecting non-empty arrays.
+///
+/// # Errors
+///
+/// Returns a deserialization error if the value is a non-empty array or an unexpected JSON type.
+pub fn empty_array_or_object<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de> + Default,
+{
+    struct EmptyArrayOrObjectVisitor<T> {
+        _marker: PhantomData<T>,
+    }
+
+    impl<'de, T> Visitor<'de> for EmptyArrayOrObjectVisitor<T>
+    where
+        T: Deserialize<'de> + Default,
+    {
+        type Value = T;
+
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("a JSON object, an empty array [], or null")
+        }
+
+        fn visit_none<E>(self) -> Result<Self::Value, E> {
+            Ok(T::default())
+        }
+
+        fn visit_unit<E>(self) -> Result<Self::Value, E> {
+            Ok(T::default())
+        }
+
+        fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+        where
+            A: SeqAccess<'de>,
+        {
+            if seq.next_element::<de::IgnoredAny>()?.is_some() {
+                return Err(de::Error::custom(
+                    "expected an empty array [] or JSON object, got non-empty array",
+                ));
+            }
+            Ok(T::default())
+        }
+
+        fn visit_map<A>(self, map: A) -> Result<Self::Value, A::Error>
+        where
+            A: MapAccess<'de>,
+        {
+            T::deserialize(de::value::MapAccessDeserializer::new(map))
+        }
+    }
+
+    deserializer.deserialize_any(EmptyArrayOrObjectVisitor {
+        _marker: PhantomData,
+    })
+}
+
 /// Deserializes a JSON object into a [`BTreeMap`], coercing `null` or an empty JSON array `[]`
 /// (PHP/Laravel associative-array quirk) to an empty map while rejecting non-empty arrays.
 ///
@@ -34,56 +92,7 @@ where
     K: Deserialize<'de> + Ord,
     V: Deserialize<'de>,
 {
-    struct EmptyArrayOrMapVisitor<K, V> {
-        _marker: PhantomData<(K, V)>,
-    }
-
-    impl<'de, K, V> Visitor<'de> for EmptyArrayOrMapVisitor<K, V>
-    where
-        K: Deserialize<'de> + Ord,
-        V: Deserialize<'de>,
-    {
-        type Value = BTreeMap<K, V>;
-
-        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-            formatter.write_str("a JSON object, an empty array [], or null")
-        }
-
-        fn visit_none<E>(self) -> Result<Self::Value, E> {
-            Ok(BTreeMap::new())
-        }
-
-        fn visit_unit<E>(self) -> Result<Self::Value, E> {
-            Ok(BTreeMap::new())
-        }
-
-        fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
-        where
-            A: SeqAccess<'de>,
-        {
-            if seq.next_element::<de::IgnoredAny>()?.is_some() {
-                return Err(de::Error::custom(
-                    "expected an empty array [] or JSON object, got non-empty array",
-                ));
-            }
-            Ok(BTreeMap::new())
-        }
-
-        fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
-        where
-            A: MapAccess<'de>,
-        {
-            let mut result = BTreeMap::new();
-            while let Some((key, value)) = map.next_entry()? {
-                result.insert(key, value);
-            }
-            Ok(result)
-        }
-    }
-
-    deserializer.deserialize_any(EmptyArrayOrMapVisitor {
-        _marker: PhantomData,
-    })
+    empty_array_or_object(deserializer)
 }
 
 /// Deserializes a PHP/Laravel boolean field accepting `bool`, `0`, `1`, or `null` (`false`).

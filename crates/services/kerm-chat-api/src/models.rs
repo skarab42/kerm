@@ -3,6 +3,7 @@
 pub mod attachment;
 pub mod broadcast;
 pub mod channel;
+pub mod command;
 pub mod conference;
 pub mod draft;
 pub mod emoji;
