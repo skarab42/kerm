@@ -8,6 +8,13 @@ pub mod session;
 
 pub use backoff::ReconnectBackoff;
 pub use error::RealtimeError;
-pub use event::{ConnectionState, EventScope, RealtimeEvent, classify_event_scope};
-pub use protocol::{WorkspaceSubscription, build_pusher_url, presence_channel_name};
+pub use event::{
+    ConnectionState, EVENT_POST_DELETED, EVENT_POST_EDITED, EVENT_POSTED,
+    EVENT_SCHEDULED_POST_CREATED, EVENT_SCHEDULED_POST_DELETED, EVENT_SCHEDULED_POST_UPDATED,
+    EVENT_THREAD_FOLLOW_CHANGED, EVENT_THREAD_READ_CHANGED, EventScope, RealtimeEvent,
+    classify_event_scope,
+};
+pub use protocol::{
+    PRESENCE_CHANNEL_PREFIX, WorkspaceSubscription, build_pusher_url, presence_channel_name,
+};
 pub use session::{PusherConfig, RealtimeCommand, run_session};

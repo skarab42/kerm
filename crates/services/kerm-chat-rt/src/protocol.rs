@@ -75,10 +75,13 @@ impl WorkspaceSubscription {
     }
 }
 
+/// Pusher channel prefix for per-channel presence typing subscriptions (`presence-channel.<id>`).
+pub const PRESENCE_CHANNEL_PREFIX: &str = "presence-channel.";
+
 /// Returns the canonical Pusher presence channel name for a kChat channel (`presence-channel.<id>`).
 #[must_use]
 pub fn presence_channel_name(channel_id: Uuid) -> String {
-    format!("presence-channel.{channel_id}")
+    format!("{PRESENCE_CHANNEL_PREFIX}{channel_id}")
 }
 
 /// Payload of a `client-user_typing` Pusher client event.

@@ -13,7 +13,7 @@ use self::{
     keyring::{KeyringProvider, get_password, set_password},
     sources::{EnvSource, LocalDotenv},
 };
-use crate::{AuthBackend, BearerToken, CoreError, KermPaths};
+use crate::{AuthBackend, BearerToken, CoreError, ENV_MEET_JWT, KermPaths};
 
 /// Primary shared environment variable holding the API token across all `kerm` apps.
 pub const ENV_TOKEN_GLOBAL: &str = "KERM_API_TOKEN";
@@ -28,7 +28,7 @@ pub const CREDENTIAL_ENV_VARS: &[&str] = &[
     "KERM_MEET_API_TOKEN",
     ENV_TOKEN_LEGACY,
     "IK_AGENT_API_TOKEN",
-    "KERM_MEET_JWT",
+    ENV_MEET_JWT,
 ];
 
 /// Builds the service-specific token environment variable name (e.g. `meet` -> `KERM_MEET_API_TOKEN`).

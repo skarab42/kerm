@@ -1,6 +1,10 @@
 //! Pusher v7 real-time payload decoding and post-disconnect resynchronization state machine.
 
 use kerm_chat_api::models::post::Post;
+use kerm_chat_rt::{
+    EVENT_SCHEDULED_POST_CREATED, EVENT_SCHEDULED_POST_DELETED, EVENT_SCHEDULED_POST_UPDATED,
+    EVENT_THREAD_FOLLOW_CHANGED, EVENT_THREAD_READ_CHANGED, PRESENCE_CHANNEL_PREFIX,
+};
 use serde_json::Value;
 use tracing::debug;
 use uuid::Uuid;
@@ -54,14 +58,17 @@ impl RealtimeSyncState {
 /// presence typing channel `presence-channel.<id>`).
 #[must_use]
 pub fn is_workspace_subscription_channel(channel: &str) -> bool {
-    !channel.starts_with("presence-channel.")
+    !channel.starts_with(PRESENCE_CHANNEL_PREFIX)
 }
 
 /// Returns `true` for thread metadata events (`thread_read_changed`, `thread_follow_changed`)
 /// that should not trigger an active channel post stream refresh.
 #[must_use]
 pub fn is_thread_meta_event(event_name: &str) -> bool {
-    matches!(event_name, "thread_read_changed" | "thread_follow_changed")
+    matches!(
+        event_name,
+        EVENT_THREAD_READ_CHANGED | EVENT_THREAD_FOLLOW_CHANGED
+    )
 }
 
 /// Returns `true` for scheduled-post lifecycle events (`scheduled_post_created`,
@@ -70,7 +77,7 @@ pub fn is_thread_meta_event(event_name: &str) -> bool {
 pub fn is_scheduled_post_event(event_name: &str) -> bool {
     matches!(
         event_name,
-        "scheduled_post_created" | "scheduled_post_updated" | "scheduled_post_deleted"
+        EVENT_SCHEDULED_POST_CREATED | EVENT_SCHEDULED_POST_UPDATED | EVENT_SCHEDULED_POST_DELETED
     )
 }
 

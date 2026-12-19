@@ -1,5 +1,6 @@
 //! Pre-transport validation for room names, display names, endpoint IDs, and WebSocket URLs.
 
+use kerm_core::{MeetDisplayNameError, validate_meet_display_name};
 use url::Url;
 
 use crate::MeetRtError;
@@ -17,7 +18,6 @@ pub const DEFAULT_MUC_DOMAIN: &str = "muc.kmeet.infomaniak.com";
 pub const DEFAULT_FOCUS_JID: &str = "focus.kmeet.infomaniak.com";
 
 const MAX_ROOM_LEN: usize = 128;
-const MAX_DISPLAY_NAME_LEN: usize = 64;
 
 /// Validated lowercase room slug (`[a-z0-9._-]`, 1..=128 chars).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -69,20 +69,18 @@ impl DisplayName {
     ///
     /// Returns [`MeetRtError::InvalidInput`] if empty, too long, or containing control characters.
     pub fn parse(raw: &str) -> Result<Self, MeetRtError> {
-        let trimmed = raw.trim();
-        if trimmed.is_empty() || trimmed.chars().count() > MAX_DISPLAY_NAME_LEN {
-            return Err(MeetRtError::invalid_input(
-                "display_name",
-                "must be 1..=64 characters long",
-            ));
-        }
-        if trimmed.chars().any(char::is_control) {
-            return Err(MeetRtError::invalid_input(
-                "display_name",
-                "must not contain control characters",
-            ));
-        }
-        Ok(Self(trimmed.to_owned()))
+        validate_meet_display_name(raw)
+            .map(str::to_owned)
+            .map(Self)
+            .map_err(|err| match err {
+                MeetDisplayNameError::InvalidLength => {
+                    MeetRtError::invalid_input("display_name", "must be 1..=64 characters long")
+                }
+                MeetDisplayNameError::ControlChars => MeetRtError::invalid_input(
+                    "display_name",
+                    "must not contain control characters",
+                ),
+            })
     }
 
     /// Returns the validated display name.

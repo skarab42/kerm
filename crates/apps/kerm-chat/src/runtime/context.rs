@@ -7,7 +7,7 @@ use std::{collections::HashSet, sync::Arc, time::Duration};
 use kerm_chat_api::ChatClient;
 use kerm_chat_core::{
     config::{ConfigStore, UserConfig},
-    loader::LoadError,
+    loader::{ExternalImageClient, LoadError},
     sync::{RefreshCoalescer, SerializedWriteQueue},
 };
 use kerm_tui::{NotifyCapabilities, TuiPreferences};
@@ -29,7 +29,7 @@ use crate::action::{
 
 pub(super) struct RuntimeContext {
     pub(super) api: Option<ChatClient>,
-    pub(super) external_http: Option<reqwest::Client>,
+    pub(super) external_http: Option<ExternalImageClient>,
     pub(super) store: ConfigStore,
     pub(super) user_config: UserConfig,
     pub(super) tui_prefs: TuiPreferences,
@@ -55,19 +55,17 @@ impl RuntimeContext {
         tx: mpsc::Sender<Action>,
         notify_caps: NotifyCapabilities,
     ) -> Self {
-        let external_http = match kerm_core::build_http_client(
-            concat!("kerm-chat/", env!("CARGO_PKG_VERSION")),
-            Duration::from_secs(15),
-        ) {
-            Ok(client) => Some(client),
-            Err(err) => {
-                tracing::warn!(
-                    error = %err,
-                    "failed to build external HTTP client; external image previews disabled"
-                );
-                None
-            }
-        };
+        let external_http =
+            match ExternalImageClient::new(concat!("kerm-chat/", env!("CARGO_PKG_VERSION"))) {
+                Ok(client) => Some(client),
+                Err(err) => {
+                    tracing::warn!(
+                        error = %err,
+                        "failed to build external HTTP client; external image previews disabled"
+                    );
+                    None
+                }
+            };
         Self {
             api,
             external_http,

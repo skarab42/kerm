@@ -2,7 +2,7 @@
 
 use clap::Parser;
 use color_eyre::Result;
-use kerm_core::BearerToken;
+use kerm_core::{BearerToken, ENV_MEET_JWT};
 use kerm_meet_rt::DisplayName;
 use kerm_tui::{
     KeymapRegistry, ThemeRegistry, UiConfigStore, apply_common_cli_overrides,
@@ -16,9 +16,6 @@ use crate::{
     i18n,
     runtime::{self, LaunchOptions},
 };
-
-/// Environment variable carrying an ephemeral kMeet JWT (e.g. from `kerm-chat /meet`).
-pub(crate) const ENV_MEET_JWT: &str = "KERM_MEET_JWT";
 
 /// Parses CLI arguments and launches the interactive `kerm-meet` TUI.
 ///

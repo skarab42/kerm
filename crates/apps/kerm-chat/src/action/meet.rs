@@ -267,12 +267,7 @@ fn handle_meet_exited(state: &mut AppState, error: Option<String>) -> Vec<Effect
 
 /// Returns `true` if `raw` is a 10-digit kMeet conference code (with optional spaces/hyphens).
 pub(crate) fn is_ten_digit_code(raw: &str) -> bool {
-    let trimmed = raw.trim();
-    !trimmed.is_empty()
-        && trimmed
-            .bytes()
-            .all(|b| b.is_ascii_digit() || b == b'-' || b == b' ')
-        && trimmed.bytes().filter(u8::is_ascii_digit).count() == 10
+    kerm_core::parse_meeting_code(raw).is_some()
 }
 
 /// Returns `true` if `raw` parses as an `https://` URL with a host.

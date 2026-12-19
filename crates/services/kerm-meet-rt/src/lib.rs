@@ -3,6 +3,7 @@
 pub mod error;
 pub mod event;
 pub mod jingle;
+pub mod meet_api;
 pub mod session;
 pub mod validation;
 pub mod xml;
@@ -15,6 +16,10 @@ pub use jingle::{
     JingleAnswer, JingleCandidate, JingleContent, JingleFingerprint, JingleHeaderExt, JingleOffer,
     JinglePayloadType, JingleSctpMap, JingleSource, JingleSourceContent, JingleSourceUpdate,
     JingleTransport,
+};
+pub use meet_api::{
+    CodeResolveError, PROFILE_URL, WELCOME_CODE_BASE, fetch_profile_display_name,
+    load_profile_token, parse_profile_display_name, resolve_meeting_code,
 };
 pub use session::{MeetSessionConfig, run_session};
 pub use validation::{

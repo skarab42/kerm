@@ -15,7 +15,8 @@ pub use self::{
     },
     inline::{complete_emojis, complete_inline_token, complete_mentions},
     server::{
-        ServerCommand, WEB_ONLY_SERVER_COMMANDS, collides_with_local, is_web_only_server_command,
+        AUTOCOMPLETE_HIDDEN_SERVER_COMMANDS, ServerCommand, WEB_ONLY_SERVER_COMMANDS,
+        collides_with_local, is_execution_blocked_web_only, is_hidden_from_autocomplete,
         normalize_server_commands,
     },
 };

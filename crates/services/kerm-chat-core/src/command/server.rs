@@ -5,10 +5,13 @@ use std::collections::HashSet;
 use kerm_app::{CommandDef, sanitize_display_text};
 use kerm_chat_api::models::command::CommandSuggestion;
 
-/// Server slash commands that depend on Mattermost/kChat web-client dialogs or UI state
-/// and are therefore excluded from headless/TUI autocomplete.
-pub const WEB_ONLY_SERVER_COMMANDS: &[&str] =
-    &["settings", "collapse", "expand", "shortcuts", "poll"];
+/// Server slash commands that depend entirely on Mattermost/kChat web-client UI state and are
+/// both hidden from autocomplete and blocked from execution in headless/TUI frontends.
+pub const WEB_ONLY_SERVER_COMMANDS: &[&str] = &["settings", "collapse", "expand", "shortcuts"];
+
+/// Server slash commands hidden from autocomplete (e.g. because their interactive web dialog
+/// cannot be driven from a TUI) while still permitted for direct `/command ...` execution.
+pub const AUTOCOMPLETE_HIDDEN_SERVER_COMMANDS: &[&str] = &["poll"];
 
 /// Normalized server-advertised slash command discovered from kChat autocomplete suggestions.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,14 +32,24 @@ impl ServerCommand {
     }
 }
 
-/// Returns `true` when `name` (with optional leading `'/'`) matches a web-only server command
-/// (ASCII case-insensitive).
-#[must_use]
-pub fn is_web_only_server_command(name: &str) -> bool {
+fn matches_any_command(name: &str, list: &[&str]) -> bool {
     let normalized = name.trim().trim_start_matches('/');
-    WEB_ONLY_SERVER_COMMANDS
-        .iter()
-        .any(|&cmd| cmd.eq_ignore_ascii_case(normalized))
+    list.iter().any(|&cmd| cmd.eq_ignore_ascii_case(normalized))
+}
+
+/// Returns `true` when `name` (with optional leading `'/'`) is a web-only server command whose
+/// execution is blocked in headless/TUI frontends (ASCII case-insensitive).
+#[must_use]
+pub fn is_execution_blocked_web_only(name: &str) -> bool {
+    matches_any_command(name, WEB_ONLY_SERVER_COMMANDS)
+}
+
+/// Returns `true` when `name` (with optional leading `'/'`) should be hidden from server-command
+/// autocomplete in headless/TUI frontends (ASCII case-insensitive).
+#[must_use]
+pub fn is_hidden_from_autocomplete(name: &str) -> bool {
+    is_execution_blocked_web_only(name)
+        || matches_any_command(name, AUTOCOMPLETE_HIDDEN_SERVER_COMMANDS)
 }
 
 /// Returns `true` when `name` collides with any local command's canonical name or alias
@@ -69,7 +82,7 @@ pub fn normalize_server_commands(
         let Some(name) = extract_trigger(&suggestion) else {
             continue;
         };
-        if is_web_only_server_command(&name)
+        if is_hidden_from_autocomplete(&name)
             || collides_with_local(&name, local_defs)
             || !seen.insert(name.clone())
         {
@@ -105,8 +118,8 @@ mod tests {
     use kerm_chat_api::models::command::CommandSuggestion;
 
     use super::{
-        ServerCommand, WEB_ONLY_SERVER_COMMANDS, is_web_only_server_command,
-        normalize_server_commands,
+        AUTOCOMPLETE_HIDDEN_SERVER_COMMANDS, ServerCommand, WEB_ONLY_SERVER_COMMANDS,
+        is_execution_blocked_web_only, is_hidden_from_autocomplete, normalize_server_commands,
     };
     use crate::command::COMMAND_SPECS;
 
@@ -121,18 +134,31 @@ mod tests {
     }
 
     #[test]
-    fn web_only_check_is_case_insensitive_and_strips_leading_slash() {
+    fn web_only_policy_separates_blocked_commands_from_autocomplete_hidden_ones() {
         for cmd in WEB_ONLY_SERVER_COMMANDS {
-            assert!(is_web_only_server_command(cmd));
-            assert!(is_web_only_server_command(&format!("/{cmd}")));
-            assert!(is_web_only_server_command(&format!(
-                " /{} ",
-                cmd.to_ascii_uppercase()
-            )));
+            for variant in [
+                (*cmd).to_owned(),
+                format!("/{cmd}"),
+                format!(" /{} ", cmd.to_ascii_uppercase()),
+            ] {
+                assert!(is_hidden_from_autocomplete(&variant));
+                assert!(is_execution_blocked_web_only(&variant));
+            }
         }
-        assert!(!is_web_only_server_command("header"));
-        assert!(!is_web_only_server_command("/leave"));
-        assert!(!is_web_only_server_command(""));
+        for cmd in AUTOCOMPLETE_HIDDEN_SERVER_COMMANDS {
+            for variant in [
+                (*cmd).to_owned(),
+                format!("/{cmd}"),
+                format!(" /{} ", cmd.to_ascii_uppercase()),
+            ] {
+                assert!(is_hidden_from_autocomplete(&variant));
+                assert!(!is_execution_blocked_web_only(&variant));
+            }
+        }
+        for allowed in ["header", "/leave", ""] {
+            assert!(!is_hidden_from_autocomplete(allowed));
+            assert!(!is_execution_blocked_web_only(allowed));
+        }
     }
 
     #[test]

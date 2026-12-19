@@ -5,7 +5,10 @@ use std::{pin::Pin, time::Duration};
 use kerm_chat_api::{ChatClient, Subdomain};
 use kerm_chat_core::{
     attachments::{ImageDecodeError, decode_image_frames},
-    loader::{LoadError, download_file, download_file_prefix},
+    loader::{
+        ExternalImageClient, ExternalImageError, LoadError, MAX_EXTERNAL_IMAGE_BYTES,
+        download_file, download_file_prefix,
+    },
 };
 use rust_i18n::t;
 
@@ -67,9 +70,6 @@ impl PreviewFrameTimer {
 /// Maximum bytes decoded for in-TUI text/Markdown preview (64 `KiB`).
 const MAX_TEXT_PREVIEW_BYTES: usize = 64 * 1024;
 
-/// Maximum bytes downloaded for unauthenticated external thumbnail preview (10 `MiB`).
-const MAX_EXTERNAL_IMAGE_BYTES: usize = 10 * 1024 * 1024;
-
 pub(super) fn spawn_load_media_preview(
     ctx: &RuntimeContext,
     generation: u64,
@@ -104,7 +104,7 @@ pub(super) fn spawn_load_media_preview(
 /// Returns `Ok(content)` for preview completion or non-API errors, or `Err(LoadError)` on API failure.
 async fn load_preview_content(
     api: Option<&ChatClient>,
-    external_http: Option<&reqwest::Client>,
+    external_http: Option<&ExternalImageClient>,
     subdomain: &Subdomain,
     source: PreviewSource,
 ) -> Result<MediaPreviewContent, LoadError> {
@@ -141,9 +141,9 @@ async fn load_preview_content(
                     t!("media.preview_decode_failed").into_owned(),
                 ));
             };
-            match fetch_external_image_bytes(client, &url, MAX_EXTERNAL_IMAGE_BYTES).await {
+            match client.fetch_bytes(&url, MAX_EXTERNAL_IMAGE_BYTES).await {
                 Ok(bytes) => Ok(decode_preview_image(bytes).await),
-                Err(msg) => Ok(MediaPreviewContent::Error(msg)),
+                Err(err) => Ok(MediaPreviewContent::Error(format_external_image_error(err))),
             }
         }
     }
@@ -172,91 +172,19 @@ async fn decode_preview_image(bytes: Vec<u8>) -> MediaPreviewContent {
     }
 }
 
-pub(super) async fn fetch_external_image_bytes(
-    client: &reqwest::Client,
-    url: &str,
-    max_bytes: usize,
-) -> Result<Vec<u8>, String> {
-    let mut resp = client
-        .get(url)
-        .send()
-        .await
-        .map_err(|_| t!("error.network").into_owned())?;
-    if !resp.status().is_success() {
-        return Err(t!("media.preview_decode_failed").into_owned());
-    }
-    if resp
-        .content_length()
-        .is_some_and(|len| len > max_bytes as u64)
-    {
-        return Err(t!("attach.too_large").into_owned());
-    }
-    let mut out = Vec::new();
-    while let Some(chunk) = resp
-        .chunk()
-        .await
-        .map_err(|_| t!("media.preview_decode_failed").into_owned())?
-    {
-        if out.len().saturating_add(chunk.len()) > max_bytes {
-            return Err(t!("attach.too_large").into_owned());
+fn format_external_image_error(err: ExternalImageError) -> String {
+    match err {
+        ExternalImageError::Network => t!("error.network").into_owned(),
+        ExternalImageError::TooLarge => t!("attach.too_large").into_owned(),
+        ExternalImageError::HttpStatus | ExternalImageError::ReadFailed => {
+            t!("media.preview_decode_failed").into_owned()
         }
-        out.extend_from_slice(&chunk);
     }
-    Ok(out)
 }
 
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
-
-    use tokio::{
-        io::{AsyncReadExt, AsyncWriteExt},
-        net::TcpListener,
-    };
-
-    use super::fetch_external_image_bytes;
-
-    #[tokio::test]
-    async fn fetch_external_image_aborts_streaming_body_exceeding_cap()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let listener = TcpListener::bind("127.0.0.1:0").await?;
-        let addr = listener.local_addr()?;
-
-        let server = tokio::spawn(async move {
-            if let Ok((mut sock, _)) = listener.accept().await {
-                let mut req = [0_u8; 512];
-                if sock.read(&mut req).await.is_err() {
-                    return;
-                }
-                let header = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n";
-                if sock.write_all(header.as_bytes()).await.is_err() {
-                    return;
-                }
-                let chunk = vec![b'A'; 4096];
-                for _ in 0..8 {
-                    let prefix = format!("{:x}\r\n", chunk.len());
-                    if sock.write_all(prefix.as_bytes()).await.is_err() {
-                        break;
-                    }
-                    if sock.write_all(&chunk).await.is_err() {
-                        break;
-                    }
-                    if sock.write_all(b"\r\n").await.is_err() {
-                        break;
-                    }
-                }
-                drop(sock.write_all(b"0\r\n\r\n").await);
-            }
-        });
-
-        let client = kerm_core::http_client_builder("kerm-test/0.1", Duration::from_secs(5))
-            .https_only(false)
-            .build()?;
-        let res = fetch_external_image_bytes(&client, &format!("http://{addr}/img"), 8192).await;
-        assert!(res.is_err());
-        server.abort();
-        Ok(())
-    }
 
     fn encode_unequal_delay_gif() -> Result<Vec<u8>, Box<dyn std::error::Error>> {
         // 2x1 transparent GIF whose cycle (50ms + 100ms = 150ms) divides UI_TICK_INTERVAL.

@@ -20,13 +20,13 @@ kerm/
 ├── xtask/                          # zero-coupling workspace tooling (`cargo xtask check`: 4-layer boundaries + release-plz parity)
 └── crates/
     ├── core/                       # 100% headless, UI-agnostic, locale-agnostic foundation
-    │   ├── kerm-core/              # BearerToken, SecretStore, OS paths (config/data/cache), atomic/merge TOML helpers, HTTP helpers, rustls CryptoProvider policy, self-updater (`update`)
+    │   ├── kerm-core/              # BearerToken, SecretStore, OS paths (config/data/cache), atomic/merge TOML helpers, HTTP helpers, rustls CryptoProvider policy, kMeet handoff contract (`meet_handoff`), self-updater (`update`)
     │   └── kerm-app/               # UI-agnostic app utilities shared across all kerm apps (theme palettes/registry/TOML scaffolding, `[ui]` UiPreferences/UiConfigStore, fuzzy search, emoji, completion, history, i18n helpers, file logging, Unicode-safe dates/text, OS clipboard/notify/launcher, RgbaFrame, BrandIcon matrices, UpdatePhase state machine — zero clap/ratatui/crossterm)
     ├── services/                   # Pure domain clients & headless engines (0 UI, 0 i18n)
     │   ├── kerm-chat-api/          # Pure HTTP client, domain types, PHP quirk deserializers
     │   ├── kerm-chat-core/         # Headless chat domain core (config, loaders incl. dm/meet, typed LoadErrorReason, pure media/RGBA decoder, domain & onboarding storage models, slash & inline command completion, chat Markdown prep, notifications policy/mentions/cooldown, Pusher v7 payload decoders & RealtimeSyncState, reactions, typing tracker, sidebar partitioning & /mute resolution, post buffer & author/attachment domain helpers, thread sessions & threads inbox, draft store & clear policy, fuzzy lookup & custom status parsing, local permalink upgrade & jump resolution, concurrency sync primitives)
     │   ├── kerm-chat-rt/           # Pusher v7 WebSocket client (equal-jitter reconnect backoff, Wake probe/backoff-interrupt, graceful close) & event decoder
-    │   ├── kerm-meet-rt/           # Pure-Rust XMPP-over-WebSocket (RFC 7395), MUC & Jingle signaling
+    │   ├── kerm-meet-rt/           # Pure-Rust XMPP-over-WebSocket (RFC 7395), MUC & Jingle signaling, plus `meet_api` (10-digit code resolution & `/2/profile` auto-nick)
     │   └── kerm-meet-media/        # Pure-Rust WebRTC (str0m), TURN (turns TCP:443), Colibri SCTP, Opus 48 kHz, VP8 decode/encode, cpal audio & nokhwa webcam
     ├── ui/                         # Shared presentation toolkits (locale-agnostic, 0 services/*)
     │   └── kerm-tui/               # Terminal & CLI primitives (`clap` CommonCliArgs, `[tui]` config, Ratatui Theme adapter & widgets, Crossterm/KeymapPreset/keybinds, TerminalSession, terminal text sanitization, CLI update printer, OSC 8 hyperlinks, OSC 52/99/777/9/0, Halfblocks/Kitty/Sixel, VT100 FrameFixes); re-exports kerm-app
@@ -42,7 +42,7 @@ crates/apps/kerm-chat (binary + lib)
  ├── kerm-core        (auth, secrets, config paths, HTTP helpers, rustls CryptoProvider policy — no UI)
  ├── kerm-tui         (semantic themes, shared TUI components, terminal/event/VT100 helpers — locale-agnostic; depends on kerm-core, kerm-app)
  ├── kerm-chat-api    (pure REST client; depends on kerm-core)
- ├── kerm-chat-core   (headless chat config, loaders, media decoder, domain models, command & inline completion, Markdown prep, notify policy, realtime decoders/sync, reactions, typing, sidebar, messages, thread/threads_view, drafts, lookup, permalink, concurrency sync; depends on kerm-core, kerm-app, kerm-chat-api)
+ ├── kerm-chat-core   (headless chat config, loaders, media decoder, domain models, command & inline completion, Markdown prep, notify policy, realtime decoders/sync, reactions, typing, sidebar, messages, thread/threads_view, drafts, lookup, permalink, concurrency sync; depends on kerm-core, kerm-app, kerm-chat-api, kerm-chat-rt)
  └── kerm-chat-rt     (Pusher v7 WebSocket with jittered backoff, Wake probe & graceful close; depends on kerm-core, kerm-chat-api)
 ```
 
