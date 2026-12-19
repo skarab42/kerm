@@ -212,3 +212,51 @@ fn open_first_working_camera_stops_probing_when_cancelled() {
     assert_eq!(err2, Err("camera open cancelled".to_owned()));
     assert_eq!(attempted_when_precancelled, Vec::<CameraIndex>::new());
 }
+
+#[test]
+fn await_startup_ready_distinguishes_disconnect_from_timeout() {
+    use std::{sync::Arc, time::Duration};
+
+    use super::CameraPipeline;
+    use crate::types::CameraDeviceStatus;
+
+    let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel::<Result<String, String>>(1);
+    drop(ready_tx);
+    let (_tx, rx) = tokio::sync::mpsc::channel(2);
+    let stop = Arc::new(AtomicBool::new(false));
+    let handle = std::thread::spawn(|| {});
+
+    let pipeline = CameraPipeline::await_startup_ready(
+        &ready_rx,
+        Duration::from_secs(1),
+        Arc::clone(&stop),
+        handle,
+        rx,
+    );
+    assert_eq!(
+        pipeline.status(),
+        &CameraDeviceStatus::Unavailable {
+            reason: "camera worker exited unexpectedly".to_owned(),
+        }
+    );
+    assert!(stop.load(Ordering::Relaxed));
+
+    let (_held_tx, timeout_rx) = std::sync::mpsc::sync_channel::<Result<String, String>>(1);
+    let (_tx2, rx2) = tokio::sync::mpsc::channel(2);
+    let stop2 = Arc::new(AtomicBool::new(false));
+    let handle2 = std::thread::spawn(|| {});
+    let timed_out = CameraPipeline::await_startup_ready(
+        &timeout_rx,
+        Duration::from_millis(5),
+        Arc::clone(&stop2),
+        handle2,
+        rx2,
+    );
+    assert_eq!(
+        timed_out.status(),
+        &CameraDeviceStatus::Unavailable {
+            reason: "camera open timed out".to_owned(),
+        }
+    );
+    assert!(stop2.load(Ordering::Relaxed));
+}

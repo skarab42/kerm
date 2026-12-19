@@ -8,7 +8,7 @@ use kerm_tui::{
     KeymapRegistry, ThemeRegistry, UiConfigStore, apply_common_cli_overrides,
     cli::save_if_overridden, sanitize_terminal_text,
 };
-use tracing::info;
+use tracing::{info, warn};
 
 use crate::{
     cli::Cli,
@@ -77,9 +77,11 @@ fn load_and_validate_registries(
 }
 
 fn build_launch_options(args: &Cli, has_persisted_nick: bool) -> LaunchOptions {
-    let initial_jwt = std::env::var(ENV_MEET_JWT)
-        .ok()
-        .and_then(|raw| BearerToken::parse(&raw).ok());
+    let initial_jwt = std::env::var(ENV_MEET_JWT).ok().and_then(|raw| {
+        BearerToken::parse(&raw)
+            .inspect_err(|err| warn!(%err, "ignoring invalid KERM_MEET_JWT"))
+            .ok()
+    });
     let subject = args
         .subject
         .as_deref()

@@ -1,14 +1,16 @@
 //! Overlay modal key handlers for `/help`, `/theme`, `/keymap`, `/audio`, and `/camera`.
 
 use crossterm::event::KeyEvent;
-use kerm_meet_media::{CameraDeviceStatus, VoiceCommand};
+use kerm_meet_media::{AudioDevices, CameraDeviceInfo, CameraDeviceStatus, VoiceCommand};
 use kerm_tui::{
     CommonGlobalAction, DispatchOutcome, HelpModalOutcome, KeymapPickerOutcome, ListPickerAction,
     ThemePickerOutcome, handle_help_modal_key, handle_list_picker_key, wrap_index,
 };
 
 use super::{Effect, composer, notify};
-use crate::state::{AppState, AudioPickerSection, AudioPickerState, CameraPickerState, Overlay};
+use crate::state::{
+    AppState, AudioPickerSection, AudioPickerState, CameraPickerState, Overlay, Screen,
+};
 
 pub(super) fn handle_overlay_key(
     state: &mut AppState,
@@ -248,5 +250,48 @@ fn handle_camera_picker_key(
         ListPickerAction::QueryChanged | ListPickerAction::Unhandled => {}
     }
     state.overlay = Overlay::CameraPicker(picker);
+    Vec::new()
+}
+
+pub(super) fn open_audio_picker_overlay(
+    state: &mut AppState,
+    generation: u64,
+    devices: AudioDevices,
+) -> Vec<Effect> {
+    try_open_room_overlay(state, generation, |st| {
+        Overlay::AudioPicker(AudioPickerState::open(
+            devices,
+            st.preferred_input.as_deref(),
+            st.preferred_output.as_deref(),
+        ))
+    })
+}
+
+pub(super) fn open_camera_picker_overlay(
+    state: &mut AppState,
+    generation: u64,
+    devices: Vec<CameraDeviceInfo>,
+) -> Vec<Effect> {
+    try_open_room_overlay(state, generation, |st| {
+        Overlay::CameraPicker(CameraPickerState::open(
+            devices,
+            st.preferred_camera.as_deref(),
+        ))
+    })
+}
+
+fn try_open_room_overlay(
+    state: &mut AppState,
+    generation: u64,
+    build: impl FnOnce(&AppState) -> Overlay,
+) -> Vec<Effect> {
+    if generation == state.session_generation
+        && state.screen == Screen::Room
+        && matches!(state.overlay, Overlay::None)
+    {
+        state.keymap.reset_pending();
+        state.overlay = build(state);
+        state.sync_composer_focus();
+    }
     Vec::new()
 }

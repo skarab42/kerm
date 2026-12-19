@@ -1,8 +1,8 @@
 //! Protocol stanza encoding/decoding and validation tests for `kerm-meet-rt`.
 
 use kerm_meet_rt::{
-    DisplayName, EndpointId, JingleContent, JingleTransport, MediaFlags, MeetSessionConfig,
-    RoomName, build_xmpp_ws_url, extract_room_from_input,
+    DisplayName, EndpointId, JingleContent, JingleTransport, MediaFlags, MeetRtError,
+    MeetSessionConfig, RoomName, build_xmpp_ws_url, extract_room_from_input,
     xml::{
         IncomingStanza, build_disco_info_result, build_groupchat_message, build_muc_presence,
         parse_stanza,
@@ -212,13 +212,10 @@ fn parses_multi_content_source_add_preserving_per_content_media() {
 }
 
 #[test]
-fn redacts_jwt_in_session_config_debug_and_rejects_plaintext_ws_with_jwt() {
-    let Ok(room) = RoomName::parse("standup-dev") else {
-        return;
-    };
-    let Ok(nick) = DisplayName::parse("Alice") else {
-        return;
-    };
+fn redacts_jwt_in_session_config_debug_and_rejects_plaintext_ws_with_jwt() -> Result<(), MeetRtError>
+{
+    let room = RoomName::parse("standup-dev")?;
+    let nick = DisplayName::parse("Alice")?;
     let mut cfg = MeetSessionConfig::production(room.clone(), nick);
     assert!(format!("{cfg:?}").contains("jwt: None"));
 
@@ -245,6 +242,7 @@ fn redacts_jwt_in_session_config_debug_and_rejects_plaintext_ws_with_jwt() {
         )
         .is_ok()
     );
+    Ok(())
 }
 
 #[test]

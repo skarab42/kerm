@@ -120,13 +120,4 @@ Mechanically enforced by `xtask/` (`cargo xtask check` / `cargo xtask boundaries
 
 ## 4. Verification Gates
 
-```powershell
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-$env:RUSTDOCFLAGS="-D warnings"; cargo doc --workspace --no-deps --all-features --locked
-cargo xtask check
-cargo test --workspace --locked
-cargo deny check
-cargo dry4rust check --path . --exclude target --exclude tests --exclude tests.rs --exclude-tests --min-lines 6 --threshold 0.80 --baseline .dry4rust-baseline.json --max-exact 0 --max-near 0
-npx --yes jscpd crates
-```
+See [`AGENTS.md` §3 (Verification Gates)](../../../AGENTS.md#3-verification-gates-definition-of-done) for the authoritative suite of formatting, lint, doc, boundary, test, supply-chain, and DRY checks.
