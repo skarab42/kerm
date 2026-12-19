@@ -108,7 +108,7 @@ async fn run_loop(
             (force_full_repaint, needs_redraw) = (true, true);
         }
         if needs_redraw {
-            draw_frame(session, &state, force_full_repaint, &mut preview.hd)?;
+            draw_frame(session, &mut state, force_full_repaint, &mut preview.hd)?;
             preview.hd.was_active = hd_now;
             (force_full_repaint, needs_redraw) = (false, false);
         }
@@ -177,6 +177,19 @@ async fn apply_loop_event(
 }
 
 fn draw_frame(
+    session: &mut TerminalSession,
+    state: &mut AppState,
+    full_repaint: bool,
+    hd_cache: &mut HdPreviewCache,
+) -> Result<()> {
+    draw_frame_once(session, state, full_repaint, hd_cache)?;
+    if state.reconcile_narrow_thread_focus() {
+        draw_frame_once(session, state, false, hd_cache)?;
+    }
+    Ok(())
+}
+
+fn draw_frame_once(
     session: &mut TerminalSession,
     state: &AppState,
     full_repaint: bool,

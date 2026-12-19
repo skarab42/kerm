@@ -973,6 +973,118 @@ fn narrow_thread_focus_skips_hidden_panes_and_theme_invalidates_thread_cache()
 }
 
 #[test]
+fn narrow_resize_reconciles_stranded_composer_focus_to_thread_composer()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use kerm_chat_api::models::{server::Server, user::CurrentUser};
+
+    use crate::action::{Action, Effect, PostEffect, reduce};
+
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.load_status = LoadStatus::Ready;
+    let server: Server = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(1), "name": "acme", "display_name": "Acme",
+        "team_id": Uuid::from_u128(1),
+    }))?;
+    let me: CurrentUser = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(2), "user_id": 2, "username": "alice",
+    }))?;
+    state.servers = vec![server];
+    state.me = Some(me);
+    let ch_id = Uuid::from_u128(10);
+    let root = make_post(705, ch_id, "root thread post", 1_700_000_000_000)?;
+    let root_id = root.id;
+    state.active_channel_id = Some(ch_id);
+    let _ = state.open_thread(ch_id, root);
+    state.focus = FocusPane::Composer;
+    state.sync_composer_focus();
+
+    let _ = render_to_string(&state, 120, 30)?;
+    assert!(!state.is_narrow_thread_only());
+    let _ = render_to_string(&state, 100, 24)?;
+    assert!(state.is_narrow_thread_only());
+
+    for ch in ['h', 'i'] {
+        let key = KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE);
+        let _ = reduce(&mut state, Action::Key(key));
+    }
+    let enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
+    let effects = reduce(&mut state, Action::Key(enter));
+
+    assert_eq!(state.focus, FocusPane::ThreadComposer);
+    assert!(effects.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::SendThreadReply(p))
+            if p.channel_id == ch_id && p.root_post_id == root_id && p.message == "hi"
+    )));
+    assert!(
+        !effects
+            .iter()
+            .any(|e| matches!(e, Effect::Post(PostEffect::SendMessage { .. })))
+    );
+    assert_eq!(state.composer.lines().join("\n"), "");
+    Ok(())
+}
+
+#[test]
+fn narrow_resize_reconciles_hidden_list_panes_and_preserves_sidebar()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    use crate::action::{Action, reduce};
+
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.load_status = LoadStatus::Ready;
+    let ch_id = Uuid::from_u128(11);
+    let root = make_post(706, ch_id, "root thread post", 1_700_000_000_000)?;
+    state.active_channel_id = Some(ch_id);
+    let _ = state.open_thread(ch_id, root);
+
+    let _ = render_to_string(&state, 100, 24)?;
+    assert!(state.is_narrow_thread_only());
+
+    for hidden in [
+        FocusPane::Messages,
+        FocusPane::ThreadsList,
+        FocusPane::DraftsList,
+    ] {
+        state.focus = hidden;
+        let _ = reduce(
+            &mut state,
+            Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)),
+        );
+        assert_eq!(
+            state.focus,
+            FocusPane::ThreadMessages,
+            "hidden pane {hidden:?} should reconcile to ThreadMessages"
+        );
+    }
+
+    // Sidebar remains visible in narrow thread-only mode and must keep focus.
+    state.focus = FocusPane::Sidebar;
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.focus, FocusPane::Sidebar);
+
+    // Bracketed paste while stranded on Composer routes to ThreadComposer.
+    state.focus = FocusPane::Composer;
+    let _ = reduce(&mut state, Action::Paste("pasted reply".to_owned()));
+    assert_eq!(state.focus, FocusPane::ThreadComposer);
+    assert_eq!(state.composer.lines().join("\n"), "");
+    assert_eq!(
+        state
+            .thread
+            .as_deref()
+            .map(|t| t.composer.lines().join("\n"))
+            .as_deref(),
+        Some("pasted reply")
+    );
+    Ok(())
+}
+
+#[test]
 fn thread_loading_older_invalidates_render_cache_and_shows_divider()
 -> Result<(), Box<dyn std::error::Error>> {
     let _locale = crate::i18n::TestLocaleGuard::set("en");
