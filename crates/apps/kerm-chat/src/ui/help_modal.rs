@@ -15,9 +15,15 @@ use crate::{
 
 const HELP_CMD_OVERRIDES: &[(&str, &str, Option<&str>)] = &[
     ("join", "/join | /ws", Some("help_modal.cmd_join_ws")),
+    ("msg", "/msg | /me", Some("help_modal.cmd_msg_me")),
     ("meet", "/meet [target|web|…]", None),
     ("mute", "/mute | /unmute", None),
     ("search", "/search | /saved", None),
+    (
+        "drafts",
+        "/drafts | /schedule",
+        Some("help_modal.cmd_drafts_schedule"),
+    ),
     (
         "theme",
         "/theme | /keymap",
@@ -91,6 +97,7 @@ fn help_keybinding_rows(km: &ChatKeymap) -> Vec<(String, String)> {
             km.messages
                 .primary_key(ChatMessagesAction::FocusComposer)
                 .or_else(|| km.sidebar.primary_key(ChatSidebarAction::FocusComposer)),
+            km.composer.primary_key(ChatComposerAction::ScheduleMessage),
             pair_key(
                 km.messages.primary_key(ChatMessagesAction::ScrollLeft),
                 km.messages.primary_key(ChatMessagesAction::ScrollRight),
@@ -102,11 +109,6 @@ fn help_keybinding_rows(km: &ChatKeymap) -> Vec<(String, String)> {
         &mut rows,
         &help_message_key_parts(km),
         "help_modal.key_messages",
-    );
-    push_help_group(
-        &mut rows,
-        &[km.composer.primary_key(ChatComposerAction::ScheduleMessage)],
-        "help_modal.key_schedule",
     );
     rows
 }
@@ -189,9 +191,11 @@ fn help_command_rows() -> Vec<(String, String)> {
         .filter(|spec| {
             !matches!(
                 spec.name,
-                "ws" | "unmute"
+                "ws" | "me"
+                    | "unmute"
                     | "saved"
                     | "threads"
+                    | "schedule"
                     | "notify"
                     | "keymap"
                     | "update"
