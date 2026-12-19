@@ -5599,7 +5599,7 @@ fn slash_mute_and_unmute_autocomplete_suggests_channels_and_custom_categories()
     state.rebuild_sidebar();
 
     state.replace_composer_text("/mute ");
-    let all = state.slash_completions();
+    let all = state.slash_completions_for(&state.composer);
     let labels: Vec<&str> = all.iter().map(|c| c.label.as_str()).collect();
     assert!(labels.contains(&"general"));
     assert!(labels.contains(&"devops"));
@@ -5607,7 +5607,7 @@ fn slash_mute_and_unmute_autocomplete_suggests_channels_and_custom_categories()
     assert!(!labels.contains(&"Favorites"));
 
     state.replace_composer_text("/unmute pr");
-    let matched = state.slash_completions();
+    let matched = state.slash_completions_for(&state.composer);
     assert_eq!(
         matched.first().map(|c| c.insert.as_str()),
         Some("/unmute Projects")

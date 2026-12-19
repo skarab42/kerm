@@ -200,7 +200,7 @@ pub(super) fn save_selected_media(state: &mut AppState, in_thread: bool) -> Vec<
 pub(super) fn reduce_media(state: &mut AppState, action: super::MediaAction) -> Vec<Effect> {
     match action {
         super::MediaAction::ClipboardImageRead { target, result } => {
-            super::commands::handle_clipboard_image_read(state, target, result)
+            super::attach::handle_clipboard_image_read(state, target, result)
         }
         super::MediaAction::Notice { is_error, message } => {
             if is_error {

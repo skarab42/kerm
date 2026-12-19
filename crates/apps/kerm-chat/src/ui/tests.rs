@@ -203,7 +203,7 @@ fn composer_placeholder_and_slash_autocomplete_strip_escape_sequences()
     assert!(!out.contains('\x07'));
 
     state.replace_composer_text("/join ");
-    let completions = state.slash_completions();
+    let completions = state.slash_completions_for(&state.composer);
     assert_eq!(completions.len(), 1);
     assert!(completions.iter().all(|c| !c.insert.contains('\x1b')));
     Ok(())
@@ -3094,5 +3094,56 @@ fn server_slash_commands_completion_and_ephemeral_toast_render_on_80x24()
     let toast_out = render_to_string(&state, 80, 24)?;
     assert!(toast_out.contains("Channel header updated."));
     assert!(toast_out.contains("[Esc]"));
+    Ok(())
+}
+
+#[test]
+fn thread_slash_completion_strip_and_ghost_render_on_narrow_and_wide_without_layout_shift()
+-> Result<(), Box<dyn std::error::Error>> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let mut state = AppState::new(ThemePreset::Charm);
+    let ch: Channel = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"General","name":"general"}"#,
+    )?;
+    let ch_id = ch.id;
+    state.channels = vec![ch];
+    state.active_channel_id = Some(ch_id);
+    state.load_status = LoadStatus::Ready;
+    state.server_commands = vec![kerm_chat_core::command::ServerCommand {
+        name: "shrug".to_owned(),
+        hint: "[text]".to_owned(),
+        description: "Append shrug".to_owned(),
+    }];
+    state.rebuild_sidebar();
+
+    let root = make_post(301, ch_id, "Root message", 1_765_027_000_000)?;
+    state.open_thread(ch_id, root);
+    if let Some(thread) = state.thread.as_deref_mut() {
+        thread.session.loading = false;
+        thread.stream.bump_revision();
+    }
+
+    for (w, h) in [(80, 24), (120, 36)] {
+        state.clear_thread_composer();
+        let _ = render_to_string(&state, w, h)?;
+        let baseline_stream = state.layout.get().thread_stream;
+
+        state.replace_thread_composer_text("/shr");
+        let out = render_to_string(&state, w, h)?;
+        assert_eq!(
+            state.layout.get().thread_stream,
+            baseline_stream,
+            "slash completion strip must not shift thread stream at {w}x{h}"
+        );
+        assert!(
+            out.contains("/shrug"),
+            "expected /shrug in strip at {w}x{h}"
+        );
+        assert!(
+            out.contains("ug"),
+            "expected ghost suffix in composer at {w}x{h}"
+        );
+        assert!(!out.contains('\x1b'));
+    }
     Ok(())
 }

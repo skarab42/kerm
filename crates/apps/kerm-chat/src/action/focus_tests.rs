@@ -77,7 +77,7 @@ fn alt_1_through_5_jump_directly_from_every_pane_including_composers_with_autoco
     state.completion_visibility = CompletionVisibility::Visible;
     assert!(
         state
-            .composer_completions()
+            .completions_for(false)
             .iter()
             .any(|c| c.insert == "/help")
     );

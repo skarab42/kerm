@@ -227,7 +227,7 @@ fn editing_scheduled_lifecycle_clears_on_channel_switch_and_thread_close()
     let ch_entry = ScheduledPostEntry::from_api(sample_scheduled_api_post(701, me_id, ch_id));
     state.editing_scheduled = Some(ch_entry);
     state.replace_composer_text("/help");
-    assert!(!state.is_slash_completion_mode());
+    assert!(!state.is_slash_completion_mode(false));
 
     state.reset_active_channel_state();
     assert!(state.editing_scheduled.is_none());

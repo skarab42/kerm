@@ -6,7 +6,8 @@ use uuid::Uuid;
 
 use super::{
     Effect, PostEffect, SessionEffect,
-    commands::{clipboard_read_effect, submit_composer_message},
+    attach::clipboard_read_effect,
+    composer_submit::submit_composer,
     drafts::{sync_channel_draft, sync_thread_draft},
 };
 use crate::{
@@ -38,7 +39,7 @@ fn handle_composer_action(
         }
         ChatComposerAction::Send => {
             state.inline_cycle.clear();
-            submit_composer_message(state)
+            submit_composer(state, false)
         }
         ChatComposerAction::Newline => {
             state.inline_cycle.clear();
@@ -80,7 +81,7 @@ fn handle_composer_history(state: &mut AppState, older: bool, key: KeyEvent) -> 
 }
 
 fn handle_composer_fallback_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    let completions = state.composer_completions();
+    let completions = state.completions_for(false);
     state.inline_cycle.clear();
     if with_composer_ctx(state, |ctx| {
         kerm_tui::apply_composer_fallback_key(ctx, &completions, key)
@@ -90,38 +91,57 @@ fn handle_composer_fallback_key(state: &mut AppState, key: KeyEvent) -> Vec<Effe
     Vec::new()
 }
 
+fn composer_placeholder_and_focus(state: &AppState, in_thread: bool) -> (String, bool) {
+    if in_thread {
+        (
+            rust_i18n::t!("thread.reply_placeholder").into_owned(),
+            state.is_thread_composer_focused(),
+        )
+    } else {
+        (state.composer_placeholder(), state.is_composer_focused())
+    }
+}
+
 /// Applies `Tab` / `Shift+Tab` completion (slash or inline `@mention`/`:emoji:`) on the main
-/// composer, returning `true` when the key was consumed.
-pub(super) fn try_composer_tab_completion(state: &mut AppState, reverse: bool) -> bool {
-    let completions = state.composer_completions();
+/// (`in_thread = false`) or open thread (`in_thread = true`) composer, returning `true` when
+/// the key was consumed.
+pub(super) fn try_tab_completion(state: &mut AppState, in_thread: bool, reverse: bool) -> bool {
+    let completions = state.completions_for(in_thread);
     if completions.is_empty() {
         return false;
     }
-    let placeholder = state.composer_placeholder();
-    let focused = state.is_composer_focused();
+    let is_slash = state.is_slash_completion_mode(in_thread);
+    let (placeholder, focused) = composer_placeholder_and_focus(state, in_thread);
     let style = ComposerStyle::new(&state.theme, &placeholder, focused);
-    if state.is_slash_completion_mode() {
-        let mut ctx = ComposerContext {
-            textarea: &mut state.composer,
-            history: &mut state.input_history,
-            visibility: &mut state.completion_visibility,
-            style,
+    let (textarea, visibility, inline_cycle) = if in_thread {
+        let Some(thread) = state.thread.as_deref_mut() else {
+            return false;
         };
+        (
+            &mut thread.composer,
+            &mut thread.completion_visibility,
+            &mut thread.inline_cycle,
+        )
+    } else {
+        (
+            &mut state.composer,
+            &mut state.completion_visibility,
+            &mut state.inline_cycle,
+        )
+    };
+    let history = &mut state.input_history;
+    if is_slash {
+        let mut ctx = ComposerContext::new(textarea, history, visibility, style);
         return kerm_tui::handle_composer_tab_key(&mut ctx, &completions, reverse);
     }
-    if reverse && state.completion_visibility != CompletionVisibility::Visible {
+    if reverse && *visibility != CompletionVisibility::Visible {
         return false;
     }
-    let applied = kerm_tui::apply_inline_tab_completion(
-        &mut state.composer,
-        style,
-        &mut state.inline_cycle,
-        &completions,
-        reverse,
-    );
+    let applied =
+        kerm_tui::apply_inline_tab_completion(textarea, style, inline_cycle, &completions, reverse);
     if applied {
-        state.input_history.reset_navigation();
-        state.completion_visibility = CompletionVisibility::Visible;
+        history.reset_navigation();
+        *visibility = CompletionVisibility::Visible;
     }
     applied
 }
