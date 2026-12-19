@@ -222,7 +222,6 @@ pub(crate) fn format_sidebar_section_title(title: &SidebarSectionTitle) -> Strin
         SidebarSectionTitle::Favorites => t!("sidebar.favorites"),
         SidebarSectionTitle::Channels => t!("sidebar.channels"),
         SidebarSectionTitle::DirectMessages => t!("sidebar.direct_messages"),
-        SidebarSectionTitle::Drafts => t!("sidebar.drafts"),
         SidebarSectionTitle::Muted => t!("sidebar.muted"),
         SidebarSectionTitle::Custom(name) => Cow::Borrowed(name.as_str()),
     };

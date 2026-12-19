@@ -107,6 +107,7 @@ fn build_test_snapshot(
             unread_mentions: 1,
         },
         drafts: Vec::new(),
+        scheduled_posts: Vec::new(),
         flagged_post_ids: std::collections::HashSet::new(),
         custom_emojis: Vec::new(),
     })

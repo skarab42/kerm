@@ -19,6 +19,7 @@ use super::{
         confirm_post_items_picker, dispatch_simple_list_picker, move_post_items_picker,
     },
     reactions::{confirm_reaction_picker, move_reaction_picker},
+    schedule_modal::handle_schedule_modal_key,
     search::handle_search_modal_key,
     status_cmd::{apply_theme_name_cmd, emit_clear_custom_status, emit_status_update},
     workspace::switch_to_workspace,
@@ -118,6 +119,7 @@ pub(super) fn handle_overlay_key(
         Overlay::NotifySettings(_) => handle_notify_settings_key(state, key),
         Overlay::ChannelNotify(_) => handle_channel_notify_key(state, key),
         Overlay::DmPicker(_) => handle_dm_picker_key(state, key),
+        Overlay::ScheduleModal(_) => handle_schedule_modal_key(state, key),
         Overlay::Update(_) => super::update::handle_update_modal_key(state, key, common_outcome),
         Overlay::WhatsNew(_) => {
             super::update::handle_whats_new_modal_key(state, key, common_outcome)

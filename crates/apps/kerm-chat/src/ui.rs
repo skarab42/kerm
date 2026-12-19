@@ -6,6 +6,9 @@ mod delete_confirm;
 mod dm_picker;
 #[cfg(test)]
 mod dm_picker_tests;
+mod drafts_view;
+#[cfg(test)]
+mod drafts_view_tests;
 mod footer;
 mod help_bar;
 mod help_modal;
@@ -24,6 +27,7 @@ mod overlays;
 mod permalink_card;
 mod post_items_picker;
 mod reaction_picker;
+mod schedule_modal;
 mod search_modal;
 mod sidebar;
 mod sidebar_rows;
@@ -108,6 +112,10 @@ fn render_main_workspace(frame: &mut Frame<'_>, area: Rect, total_width: u16, st
 
     if state.main_view == MainView::Threads {
         render_threads_workspace(frame, area, total_width, narrow_thread, state);
+        return;
+    }
+    if state.main_view == MainView::Drafts {
+        drafts_view::render(frame, area, state);
         return;
     }
 

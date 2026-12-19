@@ -5,6 +5,7 @@ mod channel_notify;
 mod composer;
 mod dm_picker;
 mod drafts;
+mod drafts_view;
 mod lookup;
 mod onboarding;
 mod overlays;
@@ -12,6 +13,7 @@ mod post_items_picker;
 mod post_nav;
 mod posts;
 mod reactions;
+mod schedule_modal;
 mod search;
 mod sidebar;
 mod sidebar_sections;
@@ -50,6 +52,7 @@ pub(crate) use self::{
     channel_notify::ChannelNotifyState,
     dm_picker::{DmCandidate, DmPickerState, SwitcherItem},
     drafts::{DraftEntry, DraftKey, DraftStore},
+    drafts_view::{DraftsTab, DraftsViewState, ScheduledPostEntry, ScheduledStore},
     onboarding::{
         OnboardingFeedback, OnboardingFocus, OnboardingSaveMode, OnboardingState, Screen,
         cycle_onboarding_save_mode,
@@ -61,6 +64,7 @@ pub(crate) use self::{
     },
     post_items_picker::{PostItemAction, PostItemsPickerState, PostPickerItem},
     reactions::{ReactionCandidate, filtered_reactions_for_post},
+    schedule_modal::{ScheduleModalFocus, ScheduleModalMode, ScheduleModalState, ScheduleSource},
     sidebar_sections::{dm_peer_id, effective_mention_count},
     stream::MessageStreamState,
     thread::{InFlightThreadReply, LoadedThreadPage, ThreadState},
@@ -125,7 +129,9 @@ pub(crate) struct AppState {
     pub(crate) categories: Vec<ChannelCategory>,
     pub(crate) category_order: Vec<String>,
     pub(crate) threads_view: ThreadsViewState,
+    pub(crate) drafts_view: DraftsViewState,
     pub(crate) drafts: DraftStore,
+    pub(crate) scheduled: ScheduledStore,
     pub(crate) flagged_post_ids: HashSet<Uuid>,
     pub(crate) bookmark_request_ids: HashMap<Uuid, u64>,
     pub(crate) custom_emojis: Vec<CustomEmoji>,
@@ -152,6 +158,7 @@ pub(crate) struct AppState {
     pub(crate) composer: TextArea<'static>,
     pub(crate) pending_attachments: Vec<PendingAttachment>,
     pub(crate) editing_post: Option<EditingPost>,
+    pub(crate) editing_scheduled: Option<ScheduledPostEntry>,
     pub(crate) completion_visibility: CompletionVisibility,
     pub(crate) inline_cycle: InlineCycleState,
     pub(crate) input_history: InputHistory,
@@ -236,7 +243,9 @@ impl AppState {
             categories: Vec::new(),
             category_order: Vec::new(),
             threads_view: ThreadsViewState::default(),
+            drafts_view: DraftsViewState::default(),
             drafts: DraftStore::new(),
+            scheduled: ScheduledStore::new(),
             flagged_post_ids: HashSet::new(),
             bookmark_request_ids: HashMap::new(),
             custom_emojis: Vec::new(),
@@ -262,6 +271,7 @@ impl AppState {
             layout: Cell::new(LayoutRegions::default()),
             pending_attachments: Vec::new(),
             editing_post: None,
+            editing_scheduled: None,
             completion_visibility: CompletionVisibility::Visible,
             inline_cycle: InlineCycleState::default(),
             input_history: InputHistory::default(),

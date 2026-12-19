@@ -29,6 +29,7 @@ use super::{
         spawn_remove_reaction, spawn_set_custom_status, spawn_update_category_mute,
         spawn_update_channel_notify_props, spawn_update_status,
     },
+    scheduled_tasks::{load_scheduled_posts_action, spawn_scheduled_post_effect},
     search_tasks::{spawn_search_effect, spawn_set_post_flagged},
     session_effects::{
         handle_connect_effect, handle_logout_effect, handle_switch_workspace, send_realtime_cmd,
@@ -245,6 +246,13 @@ fn dispatch_query_effect(
             post_id,
         } => spawn_load_post_for_jump(ctx, generation, subdomain, post_id),
         QueryEffect::LoadThreadsList(params) => spawn_load_threads_list(ctx, params, known_users),
+        QueryEffect::LoadScheduledPosts {
+            generation,
+            subdomain,
+            team_id,
+        } => ctx.spawn_api_action(move |api, _| async move {
+            load_scheduled_posts_action(&api, generation, subdomain, team_id).await
+        }),
         QueryEffect::RefreshChannels {
             generation,
             subdomain,
@@ -321,6 +329,7 @@ fn dispatch_post_effect(ctx: &mut RuntimeContext, effect: PostEffect) {
         PostEffect::UpsertDraft(params) => ctx.spawn_draft_task(DraftWrite::Save(params)),
         PostEffect::DeleteDraft(params) => ctx.spawn_draft_task(DraftWrite::Delete(params)),
         PostEffect::SetPostFlagged(params) => spawn_set_post_flagged(ctx, params),
+        other => spawn_scheduled_post_effect(ctx, other),
     }
 }
 

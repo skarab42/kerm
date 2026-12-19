@@ -5,7 +5,7 @@ use kerm_tui::{ComposerContext, ComposerStyle, DispatchOutcome, is_bare_printabl
 use uuid::Uuid;
 
 use super::{
-    Effect, SessionEffect,
+    Effect, PostEffect, SessionEffect,
     commands::{clipboard_read_effect, submit_composer_message},
     drafts::{sync_channel_draft, sync_thread_draft},
 };
@@ -28,11 +28,14 @@ fn handle_composer_action(
     key: KeyEvent,
 ) -> Vec<Effect> {
     match action {
-        ChatComposerAction::EditLastPost if state.editing_post.is_none() => {
+        ChatComposerAction::EditLastPost if !state.is_editing_in(false) => {
             begin_edit_latest_own_post(state)
         }
         ChatComposerAction::EditLastPost => Vec::new(),
         ChatComposerAction::PasteAttachment => clipboard_read_effect(state, false),
+        ChatComposerAction::ScheduleMessage => {
+            super::schedule_modal::open_schedule_modal_from_composer(state, false)
+        }
         ChatComposerAction::Send => {
             state.inline_cycle.clear();
             submit_composer_message(state)
@@ -164,6 +167,7 @@ pub(super) fn enter_edit_mode(
     } else {
         sync_channel_draft(state)
     };
+    state.editing_scheduled = None;
     state.editing_post = Some(EditingPost {
         post_id,
         channel_id,
@@ -178,4 +182,47 @@ pub(super) fn enter_edit_mode(
     }
     state.sync_composer_focus();
     effects
+}
+
+pub(super) fn try_submit_active_edit(
+    state: &mut AppState,
+    in_thread: bool,
+    trimmed: &str,
+) -> Option<Vec<Effect>> {
+    if let Some(editing) = state.editing_post.filter(|e| e.in_thread == in_thread) {
+        return Some(submit_post_edit(state, editing, trimmed));
+    }
+    if state
+        .editing_scheduled
+        .as_ref()
+        .is_some_and(|e| e.root_id.is_some() == in_thread)
+    {
+        if trimmed.is_empty() {
+            return Some(Vec::new());
+        }
+        if let Some(entry) = state.editing_scheduled.take() {
+            return Some(super::schedule_modal::submit_scheduled_edit(
+                state, entry, trimmed,
+            ));
+        }
+    }
+    None
+}
+
+fn submit_post_edit(state: &mut AppState, editing: EditingPost, trimmed: &str) -> Vec<Effect> {
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+    let message = trimmed.to_owned();
+    state.exit_edit_mode(editing.in_thread);
+    state.clear_banner();
+    let Some(server) = state.active_server() else {
+        return Vec::new();
+    };
+    vec![Effect::Post(PostEffect::EditPost {
+        generation: state.workspace_generation,
+        subdomain: server.name.clone(),
+        post_id: editing.post_id,
+        message,
+    })]
 }

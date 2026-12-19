@@ -28,6 +28,12 @@ pub(super) fn render_transient_overlays(
 ) {
     if state.editing_post.is_some_and(|e| !e.in_thread) {
         render_editing_line(frame, slot_area, &state.theme);
+    } else if let Some(entry) = state
+        .editing_scheduled
+        .as_ref()
+        .filter(|e| e.root_id.is_none())
+    {
+        render_editing_scheduled_line(frame, slot_area, entry.scheduled_at, &state.theme);
     } else if !state.pending_attachments.is_empty() {
         render_attachments_line(frame, slot_area, &state.pending_attachments, &state.theme);
     } else if let Some(typing) = state
@@ -97,6 +103,29 @@ pub(super) fn render_editing_line(frame: &mut Frame<'_>, area: Rect, theme: &The
         ),
         Span::styled(
             t!("messages.editing_banner").into_owned(),
+            Style::default().fg(theme.accent_secondary),
+        ),
+    ]);
+    frame.render_widget(Paragraph::new(line), area);
+}
+
+/// Renders the editing mode indicator for a scheduled post in the transient slot.
+pub(super) fn render_editing_scheduled_line(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    scheduled_at: u64,
+    theme: &Theme,
+) {
+    let when = crate::format::format_scheduled_timestamp(scheduled_at);
+    let line = Line::from(vec![
+        Span::styled(
+            "  ◷ ",
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            t!("scheduled.editing_banner", when = when.as_str()).into_owned(),
             Style::default().fg(theme.accent_secondary),
         ),
     ]);

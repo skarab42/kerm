@@ -71,6 +71,8 @@ pub(crate) enum ChatGlobalAction {
     Search,
     /// Open the dedicated Threads view (`All` / `Unread`).
     OpenThreads,
+    /// Open the dedicated Drafts & Scheduled view (`Drafts` / `Scheduled`).
+    OpenDrafts,
     /// Switch to the previous channel in the sidebar.
     PrevChannel,
     /// Switch to the next channel in the sidebar.
@@ -97,6 +99,11 @@ impl_chat_action_names!(
         ),
         (Search, "search", "Open workspace search & saved posts"),
         (OpenThreads, "open_threads", "Open dedicated Threads view"),
+        (
+            OpenDrafts,
+            "open_drafts",
+            "Open dedicated Drafts & Scheduled view"
+        ),
         (PrevChannel, "prev_channel", "Switch to previous channel"),
         (NextChannel, "next_channel", "Switch to next channel"),
         (FocusSidebar, "focus_sidebar", "Focus sidebar pane"),
@@ -138,8 +145,6 @@ pub(crate) enum ChatSidebarAction {
     Mute,
     /// Open per-channel notification preferences for the selected channel.
     ChannelNotifications,
-    /// Delete the selected draft entry.
-    DeleteDraft,
     /// Open the workspace search modal from the sidebar.
     SearchLocal,
     /// Jump directly to the active message composer.
@@ -171,7 +176,6 @@ impl_chat_action_names!(
             "channel_notifications",
             "Open channel notification preferences"
         ),
-        (DeleteDraft, "delete_draft", "Delete selected draft"),
         (SearchLocal, "search_local", "Open workspace search"),
         (FocusComposer, "focus_composer", "Focus message composer"),
     ]
@@ -292,6 +296,8 @@ pub(crate) enum ChatComposerAction {
     EditLastPost,
     /// Paste an image attachment from the OS clipboard.
     PasteAttachment,
+    /// Open the schedule time picker for the current composer message.
+    ScheduleMessage,
 }
 
 impl_chat_action_names!(
@@ -307,6 +313,11 @@ impl_chat_action_names!(
             PasteAttachment,
             "paste_attachment",
             "Paste clipboard image attachment"
+        ),
+        (
+            ScheduleMessage,
+            "schedule_message",
+            "Schedule current message for later"
         ),
     ]
 );

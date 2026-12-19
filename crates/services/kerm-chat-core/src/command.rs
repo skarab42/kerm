@@ -101,6 +101,20 @@ pub const COMMAND_SPECS: &[CommandDef] = &[
         description_key: "",
     },
     CommandDef {
+        name: "drafts",
+        aliases: &[],
+        usage: "/drafts [drafts|scheduled]",
+        takes_arg: true,
+        description_key: "",
+    },
+    CommandDef {
+        name: "schedule",
+        aliases: &[],
+        usage: "/schedule [when] [message]",
+        takes_arg: true,
+        description_key: "",
+    },
+    CommandDef {
         name: "notify",
         aliases: &[],
         usage: "/notify [off|mentions|all|test|channel [target]]",
@@ -181,6 +195,10 @@ pub enum SlashCommand {
     Saved,
     /// `/threads [all|unread]` — open the dedicated Threads view.
     Threads(Option<String>),
+    /// `/drafts [drafts|scheduled]` — open the dedicated Drafts & Scheduled view.
+    Drafts(Option<String>),
+    /// `/schedule [when] [message]` — schedule a message for later delivery.
+    Schedule(Option<String>),
     /// `/attach <path | clipboard>` (alias `/upload`) — queue a file or clipboard image.
     Attach(Option<String>),
     /// `/ws [name]` — open the workspace picker or switch to `name`.
@@ -206,7 +224,10 @@ impl SlashCommand {
     /// in the shared command history file.
     #[must_use]
     pub const fn is_persistable(&self) -> bool {
-        !matches!(self, Self::Me(_) | Self::Msg { text: Some(_), .. })
+        !matches!(
+            self,
+            Self::Me(_) | Self::Msg { text: Some(_), .. } | Self::Schedule(Some(_))
+        )
     }
 }
 
@@ -239,6 +260,8 @@ pub fn parse_input(raw: &str) -> ParsedInput {
                 "search" => SlashCommand::Search(opt_arg),
                 "saved" => SlashCommand::Saved,
                 "threads" => SlashCommand::Threads(opt_arg),
+                "drafts" => SlashCommand::Drafts(opt_arg),
+                "schedule" => SlashCommand::Schedule(opt_arg),
                 "attach" => SlashCommand::Attach(opt_arg),
                 "ws" => SlashCommand::Workspace(opt_arg),
                 "notify" => SlashCommand::Notify(opt_arg),

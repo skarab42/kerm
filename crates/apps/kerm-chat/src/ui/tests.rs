@@ -2189,26 +2189,18 @@ fn drafts_section_channel_indicator_and_help_bar_render_cleanly_on_80x24()
     state.upsert_local_draft(ch_id, None, "hello \x1b[31mdraft\x1b[0m".to_owned());
     state.upsert_local_draft(ch_id, Some(root_id), "thread wip".to_owned());
 
-    let draft_row = state
-        .sidebar_rows
-        .iter()
-        .position(|r| matches!(r, crate::state::SidebarRow::Draft(_)))
-        .ok_or("draft row")?;
-    state.focus = FocusPane::Sidebar;
-    state.selected_row = draft_row;
+    state.main_view = crate::state::MainView::Drafts;
+    state.focus = FocusPane::DraftsList;
 
     let out = render_to_string(&state, 80, 24)?;
-    assert!(out.contains("DRAFTS"), "missing DRAFTS header:\n{out}");
-    assert!(out.contains("✎"), "missing draft glyph in sidebar:\n{out}");
-    assert!(
-        out.contains("↳"),
-        "missing thread draft glyph in sidebar:\n{out}"
-    );
+    assert!(out.contains("Drafts"), "missing Drafts view/row:\n{out}");
+    assert!(out.contains("✎"), "missing draft glyph:\n{out}");
+    assert!(out.contains("↳"), "missing thread draft glyph:\n{out}");
     assert!(
         !out.contains("\x1b["),
         "raw ANSI escape leaked into draft preview:\n{out}"
     );
-    let ch_line = out.lines().find(|l| l.contains("▎ # alerts")).unwrap_or("");
+    let ch_line = out.lines().find(|l| l.contains("# alerts")).unwrap_or("");
     assert!(
         ch_line.contains("✎"),
         "channel row with draft should show ✎ indicator:\n{out}"

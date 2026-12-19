@@ -44,6 +44,9 @@ pub fn complete_domain_arg(
         "/threads" => complete_from_list(["all", "unread"].into_iter(), arg, "", |v| {
             format!("/threads {v}")
         }),
+        "/drafts" => complete_from_list(["drafts", "scheduled"].into_iter(), arg, "", |v| {
+            format!("/drafts {v}")
+        }),
         "/notify" => complete_notify_arg(arg, ctx),
         "/status" => complete_from_list(
             PresenceState::STANDARD

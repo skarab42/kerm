@@ -82,6 +82,9 @@ const POST_EVENTS: &[&str] = &[
     "thread_updated",
     "thread_read_changed",
     "thread_follow_changed",
+    "scheduled_post_created",
+    "scheduled_post_updated",
+    "scheduled_post_deleted",
 ];
 
 const CHANNEL_EVENTS: &[&str] = &[

@@ -814,6 +814,7 @@ fn beta_workspace_snapshot(
         category_order: Vec::new(),
         unread_threads_totals: kerm_chat_core::loader::UnreadThreadsTotals::default(),
         drafts: Vec::new(),
+        scheduled_posts: Vec::new(),
         flagged_post_ids: std::collections::HashSet::new(),
         custom_emojis: Vec::new(),
         users: Vec::new(),
@@ -924,8 +925,8 @@ fn mouse_click_focuses_panes_opens_sidebar_channel_and_dismisses_modal()
     assert_eq!(state.stream.scroll_from_bottom.get(), 3);
 
     // Click on Dev Ops row in sidebar opens it and focuses Composer
-    // Row 0 = Threads, Row 1 = Spacer, Row 2 = CHANNELS header, Row 3 = Dev Ops, Row 4 = General
-    let effects = reduce(&mut state, click(5, 5));
+    // Row 0 = Threads, Row 1 = Drafts, Row 2 = Spacer, Row 3 = CHANNELS header, Row 4 = Dev Ops
+    let effects = reduce(&mut state, click(5, 6));
     assert_eq!(state.active_channel_id, Some(dev_id));
     assert_eq!(state.focus, FocusPane::Composer);
     assert!(effects.iter().any(
@@ -1405,6 +1406,7 @@ fn empty_workspace_snapshot(
         statuses: std::collections::HashMap::new(),
         unread_threads_totals: kerm_chat_core::loader::UnreadThreadsTotals::default(),
         drafts: Vec::new(),
+        scheduled_posts: Vec::new(),
         flagged_post_ids: std::collections::HashSet::new(),
         custom_emojis: Vec::new(),
     })
@@ -4943,14 +4945,20 @@ fn test_draft_json(
     })
 }
 
-fn find_draft_row(state: &AppState, channel_id: Uuid, root_id: Option<Uuid>) -> Option<usize> {
-    state.sidebar_rows.iter().position(|r| {
-        matches!(
-            r,
-            crate::state::SidebarRow::Draft(d)
-                if d.channel_id == channel_id && d.root_id == root_id
-        )
-    })
+fn select_draft_in_drafts_view(
+    state: &mut AppState,
+    channel_id: Uuid,
+    root_id: Option<Uuid>,
+) -> Option<()> {
+    let idx = state
+        .sorted_draft_entries()
+        .iter()
+        .position(|d| d.channel_id == channel_id && d.root_id == root_id)?;
+    state.main_view = crate::state::MainView::Drafts;
+    state.drafts_view.tab = crate::state::DraftsTab::Drafts;
+    state.drafts_view.selected_index = idx;
+    state.focus = FocusPane::DraftsList;
+    Some(())
 }
 
 #[test]
@@ -5187,9 +5195,7 @@ fn sidebar_draft_enter_opens_and_d_deletes_and_clears_active_composer()
     state.replace_composer_text("draft in general");
     state.upsert_local_draft(rand_id, Some(root_id), "draft in random thread".to_owned());
 
-    state.focus = FocusPane::Sidebar;
-    state.selected_row =
-        find_draft_row(&state, rand_id, Some(root_id)).ok_or("thread draft row")?;
+    select_draft_in_drafts_view(&mut state, rand_id, Some(root_id)).ok_or("thread draft row")?;
     let _ = reduce(
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
@@ -5204,8 +5210,7 @@ fn sidebar_draft_enter_opens_and_d_deletes_and_clears_active_composer()
         Some("draft in random thread".to_owned())
     );
 
-    state.focus = FocusPane::Sidebar;
-    state.selected_row = find_draft_row(&state, gen_id, None).ok_or("channel draft row")?;
+    select_draft_in_drafts_view(&mut state, gen_id, None).ok_or("channel draft row")?;
     let _ = reduce(
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
@@ -5214,8 +5219,7 @@ fn sidebar_draft_enter_opens_and_d_deletes_and_clears_active_composer()
     assert_eq!(state.focus, FocusPane::Composer);
     assert_eq!(state.composer.lines().join("\n"), "draft in general");
 
-    state.focus = FocusPane::Sidebar;
-    state.selected_row = find_draft_row(&state, gen_id, None).ok_or("channel draft row 2")?;
+    select_draft_in_drafts_view(&mut state, gen_id, None).ok_or("channel draft row 2")?;
     let fx_del = reduce(
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE)),
@@ -5343,35 +5347,31 @@ fn consecutive_sidebar_draft_deletions_stay_in_drafts_section_until_empty()
     state.upsert_local_draft(rand_id, None, "draft two".to_owned());
     state.upsert_local_draft(dm_id, None, "draft three".to_owned());
 
-    let first_draft_row = state
-        .sidebar_rows
-        .iter()
-        .position(|r| matches!(r, crate::state::SidebarRow::Draft(_)))
-        .ok_or("first draft row")?;
-    state.focus = FocusPane::Sidebar;
-    state.selected_row = first_draft_row;
+    state.main_view = crate::state::MainView::Drafts;
+    state.drafts_view.tab = crate::state::DraftsTab::Drafts;
+    state.drafts_view.selected_index = 0;
+    state.focus = FocusPane::DraftsList;
 
     let _ = reduce(
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE)),
     );
     assert_eq!(state.drafts.len(), 2);
-    assert!(state.selected_draft_entry().is_some());
+    assert!(state.selected_drafts_view_draft().is_some());
 
     let _ = reduce(
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE)),
     );
     assert_eq!(state.drafts.len(), 1);
-    assert!(state.selected_draft_entry().is_some());
+    assert!(state.selected_drafts_view_draft().is_some());
 
     let _ = reduce(
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE)),
     );
     assert!(state.drafts.is_empty());
-    assert!(state.selected_draft_entry().is_none());
-    assert_eq!(state.selected_channel_id(), Some(gen_id));
+    assert!(state.selected_drafts_view_draft().is_none());
     Ok(())
 }
 
@@ -5571,8 +5571,7 @@ fn opening_draft_for_unavailable_channel_shows_error_without_mutating_active_cha
     let missing_ch = Uuid::from_u128(9999);
     state.upsert_local_draft(missing_ch, None, "orphan draft".to_owned());
 
-    state.focus = FocusPane::Sidebar;
-    state.selected_row = find_draft_row(&state, missing_ch, None).ok_or("orphan draft row")?;
+    select_draft_in_drafts_view(&mut state, missing_ch, None).ok_or("orphan draft row")?;
     let fx = reduce(
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
@@ -6865,6 +6864,7 @@ fn clone_workspace_snapshot(state: &AppState) -> Result<super::WorkspaceSnapshot
         statuses: std::collections::HashMap::new(),
         unread_threads_totals: kerm_chat_core::loader::UnreadThreadsTotals::default(),
         drafts: Vec::new(),
+        scheduled_posts: Vec::new(),
         flagged_post_ids: std::collections::HashSet::new(),
         custom_emojis: Vec::new(),
     })

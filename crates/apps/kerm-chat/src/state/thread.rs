@@ -77,9 +77,8 @@ impl AppState {
     /// Closes the open thread panel and restores focus to `Messages` if it was inside the thread.
     pub(crate) fn close_thread(&mut self) {
         self.thread = None;
-        if self.editing_post.is_some_and(|e| e.in_thread) {
-            self.editing_post = None;
-        }
+        self.editing_post.take_if(|e| e.in_thread);
+        self.editing_scheduled.take_if(|e| e.root_id.is_some());
         if matches!(
             self.focus,
             FocusPane::ThreadMessages | FocusPane::ThreadComposer

@@ -80,6 +80,7 @@ Authorization: Bearer <KERM_API_TOKEN>
 | Download file | `GET /api/v4/files/:fileId` | Returns raw binary file bytes (`HTTP 200`, no redirect) with `Authorization: Bearer`. |
 | Followed threads | `GET /api/v4/users/me/teams/:teamId/threads?extended=true[&unread=true][&per_page=N][&before=:threadId]` | Lists all or unread followed threads (`total_unread_threads`, `total_unread_mentions`, cursor pagination via `before`). |
 | Team drafts | `GET /api/v4/users/me/teams/:teamId/drafts` | Lists channel and thread drafts (and scheduled messages); filter `delete_at == 0` and `scheduled_at == null`. |
+| Scheduled posts | `GET /api/v4/posts/scheduled/team/:teamId?includeDirectChannels=true` | Returns `{ "<team_id>": [ScheduledPost, ...], "directChannels": [ScheduledPost, ...] }` (buckets may be omitted or `null`, and empty responses may be `[]` on PHP); flatten & deduplicate by `id`. |
 | Custom emojis | `GET /api/v4/emoji?page=<n>&per_page=200` | Workspace custom emoji definitions. |
 | Search posts | `POST /api/v4/teams/:teamId/posts/search` | JSON body `{ terms, is_or_search: false, page, per_page }` → `PostList` (handles PHP `posts: []` and `has_limitation`). |
 | Flagged posts | `GET /api/v4/users/me/posts/flagged?team_id=:teamId&page=<n>&per_page=<n>` | Saved/flagged messages → `PostList` (handles PHP `posts: []`). |
@@ -111,6 +112,9 @@ Authorization: Bearer <KERM_API_TOKEN>
 | Update sidebar category | `PUT /api/v4/users/me/teams/:teamId/channels/categories/:categoryId` | `{ id, user_id, team_id, type, display_name, collapsed, muted, channel_ids }` → returns updated `ChannelCategory` (Laravel requires both `collapsed` and `muted`) | M4 |
 | Upsert draft | `POST /api/v4/drafts` | `{ user_id, channel_id, root_id, message, file_ids, props }` (`user_id` required by kChat; `root_id` is `""` for channel drafts) → `201 Created` `Draft` | M4 |
 | Delete draft | `DELETE /api/v4/users/me/channels/:channelId/drafts[?root_id=:rootPostId]` | Returns `{ status: "OK" }` | M4 |
+| Create scheduled post | `POST /api/v4/posts/schedule` | `{ user_id, channel_id, root_id, message, file_ids, props, scheduled_at }` (`scheduled_at` in Unix ms, `root_id` `""` or UUID) → `ScheduledPost` (returns HTTP `403` on plans without scheduled messages) | M4 |
+| Update scheduled post | `PUT /api/v4/posts/schedule/:id` | `{ id, user_id, channel_id, root_id, message, file_ids, props, scheduled_at }` → updated `ScheduledPost` | M4 |
+| Delete scheduled post | `DELETE /api/v4/posts/schedule/:id` | Discards raw response body after verifying HTTP 2xx (tolerates `ScheduledPost`, `{"status":"OK"}`, or empty `200`/`204`) | M4 |
 | Flag/save post | `PUT /api/v4/users/me/preferences` | `[{ user_id, category: "flagged_post", name: "<postId>", value: "true" }]` → `{ status: "OK" }` | M4 |
 | Unflag/unsave post | `POST /api/v4/users/me/preferences/delete` | `[{ user_id, category: "flagged_post", name: "<postId>", value: "true" }]` → `{ status: "OK" }` | M4 |
 | Create direct channel | `POST /api/v4/channels/direct` | `[userIdA, userIdB]` → `Channel` (`type: "D"`, idempotent if DM already exists) | M4 |
@@ -167,6 +171,6 @@ To subscribe to a private/presence channel:
 
 Note: Laravel/Pusher event names may carry a leading dot (e.g. `.posted` or `posted`); normalize by stripping a leading `.` and lowercasing. Ignore `pusher:*` and `pusher_internal:*` for domain dispatch.
 
-- **Post events:** `posted`, `post_edited`, `post_deleted`, `post_unread`, `ephemeral_message`, `reaction_added`, `reaction_removed`, `thread_updated`, `thread_read_changed`, `thread_follow_changed`
+- **Post events:** `posted`, `post_edited`, `post_deleted`, `post_unread`, `ephemeral_message`, `reaction_added`, `reaction_removed`, `thread_updated`, `thread_read_changed`, `thread_follow_changed`, `scheduled_post_created`, `scheduled_post_updated`, `scheduled_post_deleted`
 - **Channel / membership events:** `channel_created`, `channel_deleted`, `channel_updated`, `channel_converted`, `channel_viewed`, `multiple_channels_viewed`, `channel_member_updated`, `channel_scheme_updated`, `direct_added`, `group_added`, `new_user`, `user_added`, `user_removed`, `added_to_team`, `leave_team`, `update_team`, `delete_team`, `sidebar_category_created`, `sidebar_category_updated`, `sidebar_category_deleted`, `sidebar_category_order_updated`, `emoji_added`, `preference_changed`, `preferences_changed`, `preferences_deleted`
 - **Presence / status events:** `status_change`, `user_updated`, `custom_status_changed`

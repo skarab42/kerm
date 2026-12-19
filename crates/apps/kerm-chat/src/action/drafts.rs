@@ -30,7 +30,7 @@ pub(crate) struct DraftDeleteFailure {
 ///
 /// No-op while editing an existing channel post.
 pub(super) fn sync_channel_draft(state: &mut AppState) -> Vec<Effect> {
-    if state.editing_post.is_some_and(|e| !e.in_thread) {
+    if state.is_editing_in(false) {
         return Vec::new();
     }
     let Some(channel_id) = state.active_channel_id else {
@@ -45,7 +45,7 @@ pub(super) fn sync_channel_draft(state: &mut AppState) -> Vec<Effect> {
 ///
 /// No-op while editing an existing thread post.
 pub(super) fn sync_thread_draft(state: &mut AppState) -> Vec<Effect> {
-    if state.editing_post.is_some_and(|e| e.in_thread) {
+    if state.is_editing_in(true) {
         return Vec::new();
     }
     let Some((channel_id, root_id, text)) = state.thread.as_deref().map(|t| {
@@ -174,32 +174,17 @@ pub(super) fn open_draft_entry(state: &mut AppState, draft: &DraftEntry) -> Vec<
     effects
 }
 
-/// Deletes the currently selected sidebar draft, clearing the matching open composer if active.
-pub(super) fn delete_selected_draft(state: &mut AppState) -> Vec<Effect> {
-    let Some(draft) = state.selected_draft_entry().cloned() else {
-        return Vec::new();
-    };
-    let effects = clear_draft_and_emit(state, draft.channel_id, draft.root_id);
-    if !draft.delete_failed {
-        clear_matching_composer(state, &draft);
-    }
-    state.set_info(t!("sidebar.draft_deleted").into_owned());
-    effects
-}
-
-fn clear_matching_composer(state: &mut AppState, draft: &DraftEntry) {
+pub(super) fn clear_matching_composer(state: &mut AppState, draft: &DraftEntry) {
     match draft.root_id {
         None => {
-            if state.active_channel_id == Some(draft.channel_id)
-                && state.editing_post.is_none_or(|e| e.in_thread)
-            {
+            if state.active_channel_id == Some(draft.channel_id) && !state.is_editing_in(false) {
                 state.clear_composer();
             }
         }
         Some(root_id) => {
             if state.thread.as_deref().is_some_and(|t| {
                 t.session.channel_id == draft.channel_id && t.session.root_post_id == root_id
-            }) && state.editing_post.is_none_or(|e| !e.in_thread)
+            }) && !state.is_editing_in(true)
             {
                 state.clear_thread_composer();
             }

@@ -78,6 +78,7 @@ pub(crate) enum Action {
     Search(SearchAction),
     Dm(DmAction),
     Meet(super::meet::MeetAction),
+    Scheduled(super::scheduled::ScheduledAction),
 }
 
 /// Workspace, session, presence, and top-level API/auth result actions.

@@ -270,6 +270,7 @@ pub(crate) enum Overlay {
     NotifySettings(NotifySettingsState),
     ChannelNotify(Box<super::ChannelNotifyState>),
     DmPicker(Box<super::DmPickerState>),
+    ScheduleModal(Box<super::ScheduleModalState>),
     Update(UpdateModalState),
     WhatsNew(WhatsNewModalState),
 }

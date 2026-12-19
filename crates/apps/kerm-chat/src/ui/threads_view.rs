@@ -16,27 +16,37 @@ use self::rows::build_thread_row;
 use super::{composer::render_banner_if_present, spinner_glyph};
 use crate::state::{AppState, FocusPane, ThreadsFilter};
 
-/// Renders the dedicated Threads list column (header with `All` / `Unread` tabs + 2-line thread rows).
-pub(crate) fn render_list(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
+/// Renders a full-height tabbed workspace view shell (header, focus rule, body, and toast banner).
+pub(super) fn render_tabbed_view_shell(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &AppState,
+    focused: bool,
+    render_parts: (
+        impl FnOnce(&mut Frame<'_>, Rect, &AppState),
+        impl FnOnce(&mut Frame<'_>, Rect, &AppState),
+    ),
+) {
     let sections = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(1), // header + tab strip
-            Constraint::Length(1), // focus horizontal rule
-            Constraint::Min(3),    // thread list or empty state
-            Constraint::Length(1), // bottom slot for toast banner
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Min(3),
+            Constraint::Length(1),
         ])
         .split(area);
-
-    render_header(frame, sections[0], state);
-    render_horizontal_divider(
-        frame,
-        sections[1],
-        &state.theme,
-        state.focus == FocusPane::ThreadsList,
-    );
-    render_body(frame, sections[2], state);
+    let (draw_header, draw_body) = render_parts;
+    draw_header(frame, sections[0], state);
+    render_horizontal_divider(frame, sections[1], &state.theme, focused);
+    draw_body(frame, sections[2], state);
     render_banner_if_present(frame, sections[2], sections[3], sections[3].y, state);
+}
+
+/// Renders the dedicated Threads list column (header with `All` / `Unread` tabs + 2-line thread rows).
+pub(crate) fn render_list(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
+    let focused = state.focus == FocusPane::ThreadsList;
+    render_tabbed_view_shell(frame, area, state, focused, (render_header, render_body));
 }
 
 /// Renders the quiet placeholder shown in the right split pane when no thread is open yet.
@@ -87,7 +97,11 @@ fn render_header(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let sep_w = u16::try_from(Span::raw(sep).width()).unwrap_or(0);
     let unread_w = u16::try_from(Span::raw(&unread_label).width()).unwrap_or(0);
 
-    record_tab_rects(state, area, (title_w, all_w, sep_w, unread_w));
+    let (all, unread) = compute_tab_rects(area, (title_w, all_w, sep_w, unread_w));
+    let mut regions = state.layout.get();
+    regions.threads_tab_all = all;
+    regions.threads_tab_unread = unread;
+    state.layout.set(regions);
 
     let right_span = header_right_span(state);
     let left_w = usize::from(title_w + all_w + sep_w + unread_w);
@@ -114,7 +128,7 @@ fn render_header(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
-fn tab_style(active: bool, theme: &kerm_tui::Theme) -> Style {
+pub(super) fn tab_style(active: bool, theme: &kerm_tui::Theme) -> Style {
     if active {
         Style::default()
             .fg(theme.text)
@@ -143,24 +157,24 @@ fn header_right_span(state: &AppState) -> Option<Span<'static>> {
     ))
 }
 
-fn record_tab_rects(state: &AppState, area: Rect, widths: (u16, u16, u16, u16)) {
-    let (title_w, all_w, sep_w, unread_w) = widths;
-    let all_x = area.x.saturating_add(title_w);
-    let unread_x = all_x.saturating_add(all_w).saturating_add(sep_w);
-    let mut regions = state.layout.get();
-    regions.threads_tab_all = Rect {
-        x: all_x,
+/// Computes clickable hit-test [`Rect`]s for two adjacent header tabs `(left_tab, right_tab)`.
+pub(super) fn compute_tab_rects(area: Rect, widths: (u16, u16, u16, u16)) -> (Rect, Rect) {
+    let (title_w, first_w, sep_w, second_w) = widths;
+    let first_x = area.x.saturating_add(title_w);
+    let second_x = first_x.saturating_add(first_w).saturating_add(sep_w);
+    let first = Rect {
+        x: first_x,
         y: area.y,
-        width: all_w.min(area.right().saturating_sub(all_x)),
+        width: first_w.min(area.right().saturating_sub(first_x)),
         height: 1,
     };
-    regions.threads_tab_unread = Rect {
-        x: unread_x,
+    let second = Rect {
+        x: second_x,
         y: area.y,
-        width: unread_w.min(area.right().saturating_sub(unread_x)),
+        width: second_w.min(area.right().saturating_sub(second_x)),
         height: 1,
     };
-    state.layout.set(regions);
+    (first, second)
 }
 
 fn render_body(frame: &mut Frame<'_>, area: Rect, state: &AppState) {

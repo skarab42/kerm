@@ -6,9 +6,8 @@ use kerm_chat_core::sidebar::{
 use uuid::Uuid;
 
 use super::{
-    AppState, ChannelEntry, DraftKey, MutedVisibility, SidebarMuteTarget, SidebarRow,
-    SidebarSectionTitle,
-    drafts::{SECTION_DRAFTS, push_drafts_section, resolve_sidebar_selection},
+    AppState, ChannelEntry, MutedVisibility, SidebarMuteTarget, SidebarRow, SidebarSectionTitle,
+    drafts::resolve_sidebar_selection,
 };
 
 /// Outcome of [`AppState::select_channel_by_id`].
@@ -56,11 +55,12 @@ impl AppState {
 
     /// Moves sidebar highlight to the pinned `Threads` view row if present.
     pub(crate) fn select_threads_view_row(&mut self) {
-        if let Some(pos) = self
-            .sidebar_rows
-            .iter()
-            .position(|row| matches!(row, SidebarRow::ThreadsView))
-        {
+        self.select_sidebar_row_where(|row| matches!(row, SidebarRow::ThreadsView));
+    }
+
+    /// Moves sidebar highlight to the first row matching `pred`, if any.
+    pub(super) fn select_sidebar_row_where(&mut self, pred: impl Fn(&SidebarRow) -> bool) {
+        if let Some(pos) = self.sidebar_rows.iter().position(pred) {
             self.selected_row = pos;
         }
     }
@@ -162,10 +162,8 @@ impl AppState {
     /// Rebuilds the grouped, collapsible sidebar rows while preserving highlight stability.
     pub(crate) fn rebuild_sidebar(&mut self) {
         let prev_threads_view = self.is_threads_view_selected();
+        let prev_drafts_view = self.is_drafts_view_selected();
         let prev_channel = self.selected_channel_id();
-        let prev_draft = self
-            .selected_draft_entry()
-            .map(|d| (d.key(), self.selected_row));
         let prev_header = self.selected_section_id().map(str::to_owned);
         let (sections, muted) = partition_sidebar_channels(&self.sidebar_build_context());
 
@@ -176,7 +174,7 @@ impl AppState {
             .cloned()
             .collect();
 
-        let mut rows = vec![SidebarRow::ThreadsView];
+        let mut rows = vec![SidebarRow::ThreadsView, SidebarRow::DraftsView];
         for section in sections {
             let collapsed = self.is_section_collapsed(&section.id);
             push_channel_section(
@@ -187,13 +185,6 @@ impl AppState {
                 collapsed,
             );
         }
-        push_drafts_section(
-            &mut rows,
-            SECTION_DRAFTS,
-            SidebarSectionTitle::Drafts,
-            &self.drafts,
-            self.is_section_collapsed(SECTION_DRAFTS),
-        );
         if self.muted_visibility != MutedVisibility::Hidden {
             push_channel_section(
                 &mut rows,
@@ -207,21 +198,17 @@ impl AppState {
         self.sidebar_rows = rows;
         if prev_threads_view {
             self.select_threads_view_row();
+        } else if prev_drafts_view {
+            self.select_drafts_view_row();
         } else {
-            self.restore_selection(prev_channel, prev_draft, prev_header.as_deref());
+            self.restore_selection(prev_channel, prev_header.as_deref());
         }
     }
 
-    fn restore_selection(
-        &mut self,
-        prev_channel: Option<Uuid>,
-        prev_draft: Option<(DraftKey, usize)>,
-        prev_header: Option<&str>,
-    ) {
+    fn restore_selection(&mut self, prev_channel: Option<Uuid>, prev_header: Option<&str>) {
         if let Some(pos) = resolve_sidebar_selection(
             &self.sidebar_rows,
             prev_header,
-            prev_draft,
             prev_channel.or(self.active_channel_id),
         ) {
             self.selected_row = pos;

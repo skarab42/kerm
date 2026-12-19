@@ -138,7 +138,7 @@ fn navigate_channel_to_post(
     channel_id: Uuid,
     target_post_id: Uuid,
 ) -> Vec<Effect> {
-    let was_threads_view = state.main_view == MainView::Threads;
+    let was_non_channel_view = state.main_view != MainView::Channel;
     state.main_view = MainView::Channel;
     if state.active_channel_id == Some(channel_id)
         && state
@@ -148,7 +148,7 @@ fn navigate_channel_to_post(
             .iter()
             .any(|p| p.id == target_post_id)
     {
-        return select_loaded_channel_post(state, channel_id, target_post_id, was_threads_view);
+        return select_loaded_channel_post(state, channel_id, target_post_id, was_non_channel_view);
     }
 
     let mut effects = flush_active_drafts(state);

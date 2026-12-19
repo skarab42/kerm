@@ -208,81 +208,51 @@ impl AppState {
     }
 
     /// Cycles focus forward across visible panes (skipping hidden chat panes in narrow thread view).
-    pub(crate) const fn cycle_focus(&mut self) {
-        if self.is_narrow_thread_only() {
-            self.focus = match self.focus {
-                FocusPane::Sidebar => FocusPane::ThreadMessages,
-                FocusPane::ThreadMessages => FocusPane::ThreadComposer,
-                FocusPane::Composer
-                | FocusPane::Messages
-                | FocusPane::ThreadsList
-                | FocusPane::ThreadComposer => FocusPane::Sidebar,
-            };
-            return;
-        }
-        let has_thread = self.thread.is_some();
-        if matches!(self.main_view, MainView::Threads) {
-            self.focus = match self.focus {
-                FocusPane::Sidebar => FocusPane::ThreadsList,
-                FocusPane::ThreadsList if has_thread => FocusPane::ThreadMessages,
-                FocusPane::ThreadMessages if has_thread => FocusPane::ThreadComposer,
-                FocusPane::ThreadsList
-                | FocusPane::ThreadMessages
-                | FocusPane::ThreadComposer
-                | FocusPane::Composer
-                | FocusPane::Messages => FocusPane::Sidebar,
-            };
-            return;
-        }
-        self.focus = match self.focus {
-            FocusPane::Composer => FocusPane::Sidebar,
-            FocusPane::Sidebar => FocusPane::Messages,
-            FocusPane::Messages if has_thread => FocusPane::ThreadMessages,
-            FocusPane::ThreadMessages if has_thread => FocusPane::ThreadComposer,
-            FocusPane::Messages
-            | FocusPane::ThreadsList
-            | FocusPane::ThreadMessages
-            | FocusPane::ThreadComposer => FocusPane::Composer,
-        };
+    pub(crate) fn cycle_focus(&mut self) {
+        self.step_focus(false);
     }
 
     /// Cycles focus backward across visible panes (skipping hidden chat panes in narrow thread view).
-    pub(crate) const fn cycle_focus_reverse(&mut self) {
-        if self.is_narrow_thread_only() {
-            self.focus = match self.focus {
-                FocusPane::Sidebar => FocusPane::ThreadComposer,
-                FocusPane::ThreadComposer => FocusPane::ThreadMessages,
-                FocusPane::Composer
-                | FocusPane::Messages
-                | FocusPane::ThreadsList
-                | FocusPane::ThreadMessages => FocusPane::Sidebar,
-            };
-            return;
-        }
-        let has_thread = self.thread.is_some();
-        if matches!(self.main_view, MainView::Threads) {
-            self.focus = match self.focus {
-                FocusPane::Sidebar if has_thread => FocusPane::ThreadComposer,
-                FocusPane::ThreadComposer if has_thread => FocusPane::ThreadMessages,
-                FocusPane::Sidebar | FocusPane::ThreadComposer | FocusPane::ThreadMessages => {
-                    FocusPane::ThreadsList
-                }
-                FocusPane::ThreadsList | FocusPane::Composer | FocusPane::Messages => {
-                    FocusPane::Sidebar
-                }
-            };
-            return;
-        }
-        self.focus = match self.focus {
-            FocusPane::Composer if has_thread => FocusPane::ThreadComposer,
-            FocusPane::ThreadComposer if has_thread => FocusPane::ThreadMessages,
-            FocusPane::Composer
-            | FocusPane::ThreadsList
-            | FocusPane::ThreadComposer
-            | FocusPane::ThreadMessages => FocusPane::Messages,
-            FocusPane::Messages => FocusPane::Sidebar,
-            FocusPane::Sidebar => FocusPane::Composer,
+    pub(crate) fn cycle_focus_reverse(&mut self) {
+        self.step_focus(true);
+    }
+
+    fn step_focus(&mut self, reverse: bool) {
+        let order: &[FocusPane] = if matches!(self.main_view, MainView::Drafts) {
+            &[FocusPane::Sidebar, FocusPane::DraftsList]
+        } else if self.is_narrow_thread_only() {
+            &[
+                FocusPane::Sidebar,
+                FocusPane::ThreadMessages,
+                FocusPane::ThreadComposer,
+            ]
+        } else if matches!(self.main_view, MainView::Threads) {
+            if self.thread.is_some() {
+                &[
+                    FocusPane::Sidebar,
+                    FocusPane::ThreadsList,
+                    FocusPane::ThreadMessages,
+                    FocusPane::ThreadComposer,
+                ]
+            } else {
+                &[FocusPane::Sidebar, FocusPane::ThreadsList]
+            }
+        } else if self.thread.is_some() {
+            &[
+                FocusPane::Composer,
+                FocusPane::Sidebar,
+                FocusPane::Messages,
+                FocusPane::ThreadMessages,
+                FocusPane::ThreadComposer,
+            ]
+        } else {
+            &[FocusPane::Composer, FocusPane::Sidebar, FocusPane::Messages]
         };
+        let pos = order.iter().position(|&p| p == self.focus).unwrap_or(0);
+        let delta = if reverse { -1 } else { 1 };
+        if let Some(next) = kerm_tui::wrap_index(pos, delta, order.len()) {
+            self.focus = order[next];
+        }
     }
 }
 

@@ -59,7 +59,7 @@ Each entry maps a `snake_case` action name to a single key sequence string or an
 
 - **Single key:** `jump_bottom = "}"`
 - **Multiple bindings:** `jump_bottom = ["End", "G", "}"]`
-- **Unbind an action:** `delete_draft = []`
+- **Unbind an action:** `search_local = []`
 - **Multi-key chords:** space-separated key inputs, e.g. `"g g"`, `"g f"`, `"z a"`. While a chord prefix is waiting for the next key, the status strip displays the pending prefix (e.g. `g …`); press `Esc` to cancel it.
 
 ### Conflict Eviction & Resilient Loading
@@ -137,6 +137,7 @@ Each entry maps a `snake_case` action name to a single key sequence string or an
 | `quick_switcher` | `Ctrl+K` | `Ctrl+K` | `Ctrl+P`, `Ctrl+K` | Open quick channel/DM/user switcher |
 | `search` | `Ctrl+F` | `Ctrl+F` | `Ctrl+F` | Open Search & Saved modal (`Tab` switches tabs, `Ctrl+D` unsaves on `Saved`) |
 | `open_threads` | `Ctrl+T` | `Ctrl+T` | `Ctrl+T` | Open the dedicated Threads view (`All` / `Unread`) |
+| `open_drafts` | `Alt+d` | `Alt+d` | `Alt+d` | Open the dedicated Drafts & Scheduled view (`Drafts` / `Scheduled`) |
 | `prev_channel` | `Alt+Up` | `Alt+k`, `Alt+Up` | `Alt+Up` | Switch to previous channel in sidebar |
 | `next_channel` | `Alt+Down` | `Alt+j`, `Alt+Down` | `Alt+Down` | Switch to next channel in sidebar |
 | `focus_sidebar` | `Alt+1` | `Alt+1` | `Alt+1` | Directly focus the channel sidebar pane |
@@ -159,6 +160,20 @@ Each entry maps a `snake_case` action name to a single key sequence string or an
 | `i` | Focus the open thread composer (or return to the active channel composer if no thread is open) |
 | `Esc` | Return to the active channel composer (or close the open thread pane first) |
 
+#### Dedicated Drafts & Scheduled View (`DraftsList` pane)
+
+| Keys | Action |
+| --- | --- |
+| `Up`/`Down` (`k`/`j`), `Home`/`End` (`g`/`G`) | Navigate drafts or scheduled messages |
+| `Left`/`Right` (`h`/`l`) | Switch between `Drafts` and `Scheduled` tabs |
+| `Enter` | On `Drafts`: open target channel/thread focusing composer. On `Scheduled`: edit scheduled message text in target composer |
+| `e` | *(Scheduled tab)* Edit selected scheduled message text in target composer |
+| `r` | *(Scheduled tab)* Open Schedule modal to reschedule selected message |
+| `s` | *(Scheduled tab)* Send selected scheduled message immediately |
+| `d` / `Delete` | Delete selected draft (or retry failed delete) / cancel selected scheduled message |
+| `o` | Open draft (Drafts tab) or jump to target channel/thread (Scheduled tab) |
+| `Esc` | Return to the active channel composer |
+
 #### `[chat.sidebar]`
 
 Inherits `move_up`, `move_down`, `move_left`, `move_right`, `jump_top`, `jump_bottom`, and `confirm` from `[common.nav]`, plus:
@@ -168,7 +183,6 @@ Inherits `move_up`, `move_down`, `move_left`, `move_right`, `jump_top`, `jump_bo
 | `toggle_section` | `Space` | `Space`, `z a` | `Space` | Collapse/expand selected section header |
 | `mute` | `m` | `m` | `m` | Toggle mute on selected channel, DM, or custom category |
 | `channel_notifications` | `n` | `n` | `n` | Open per-channel notification preferences for selected channel |
-| `delete_draft` | `d` | `d` | `Delete` | Delete selected draft from `DRAFTS` (or retry failed deletion) |
 | `search_local` | *(unbound)* | `/` | *(unbound)* | Open Search & Saved modal from sidebar |
 | `focus_composer` | `i` | `i` | `i` | Jump directly to the active message composer |
 
@@ -201,6 +215,7 @@ Inherits all `[common.composer]` actions (`send`, `newline`, `clear_input`, `his
 | --- | --- | --- | --- | --- |
 | `edit_last_post` | `Ctrl+E` | `Ctrl+E` | `Ctrl+E` | Edit your latest message in the active channel |
 | `paste_attachment` | `Ctrl+V` | `Ctrl+V` | `Ctrl+V` | Paste an image from the OS clipboard as a queued attachment |
+| `schedule_message` | `Alt+s` | `Alt+s` | `Alt+s` | Open the schedule time picker for the current composer message |
 
 *(Inline completion in composers: `Tab` / `Shift+Tab` cycles `/command`, `@mention`, and `:emoji:` suggestions; `Right` at end of line accepts inline ghost text.)*
 
@@ -277,7 +292,6 @@ quick_switcher = ["Ctrl+P", "Ctrl+K"]
 
 [chat.sidebar]
 toggle_section = ["Space", "z a"]
-delete_draft = [] # unbind quick draft deletion
 
 [chat.messages]
 jump_permalink = "g f"

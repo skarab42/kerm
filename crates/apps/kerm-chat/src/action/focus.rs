@@ -1,7 +1,7 @@
 //! Direct, cyclic, and contextual pane focus transitions across the chat workspace.
 
 use super::{
-    Effect, composer_input::try_composer_tab_completion,
+    Effect, composer_input::try_composer_tab_completion, drafts_view::leave_drafts_view,
     thread_composer::try_thread_tab_completion, threads_view::leave_threads_view,
 };
 use crate::state::{AppState, FocusPane, MainView};
@@ -39,25 +39,17 @@ pub(super) fn focus_messages_pane(state: &mut AppState) -> Vec<Effect> {
         FocusPane::ThreadMessages
     } else if state.main_view == MainView::Threads {
         FocusPane::ThreadsList
+    } else if state.main_view == MainView::Drafts {
+        FocusPane::DraftsList
     } else {
         FocusPane::Messages
     };
     focus_pane(state, target)
 }
 
-/// Focuses the main composer (`Alt+3`), adapting to narrow thread-only mode and the Threads view.
+/// Focuses the main composer (`Alt+3`), adapting to narrow thread-only mode and Threads/Drafts views.
 pub(super) fn focus_main_composer(state: &mut AppState) -> Vec<Effect> {
-    if state.is_narrow_thread_only() {
-        return focus_pane(state, FocusPane::ThreadComposer);
-    }
-    if state.main_view == MainView::Threads {
-        return if state.active_channel_id.is_some() {
-            leave_threads_view(state)
-        } else {
-            Vec::new()
-        };
-    }
-    focus_pane(state, FocusPane::Composer)
+    focus_composer_adapting(state, false)
 }
 
 /// Focuses a thread pane (`Alt+4` / `Alt+5`) when a thread is open; no-op otherwise.
@@ -71,17 +63,20 @@ pub(super) fn focus_thread_pane(state: &mut AppState, pane: FocusPane) -> Vec<Ef
 
 /// Contextually jumps to the active composer (`i` from `Sidebar`, `Messages`, or `ThreadsList`).
 pub(super) fn focus_contextual_composer(state: &mut AppState) -> Vec<Effect> {
+    focus_composer_adapting(state, true)
+}
+
+fn focus_composer_adapting(state: &mut AppState, prefer_open_thread: bool) -> Vec<Effect> {
     if state.is_narrow_thread_only() {
         return focus_pane(state, FocusPane::ThreadComposer);
     }
-    if state.main_view == MainView::Threads {
-        return if state.thread.is_some() {
+    match state.main_view {
+        MainView::Threads if prefer_open_thread && state.thread.is_some() => {
             focus_pane(state, FocusPane::ThreadComposer)
-        } else if state.active_channel_id.is_some() {
-            leave_threads_view(state)
-        } else {
-            Vec::new()
-        };
+        }
+        MainView::Threads if state.active_channel_id.is_some() => leave_threads_view(state),
+        MainView::Drafts if state.active_channel_id.is_some() => leave_drafts_view(state),
+        MainView::Threads | MainView::Drafts => Vec::new(),
+        MainView::Channel => focus_pane(state, FocusPane::Composer),
     }
-    focus_pane(state, FocusPane::Composer)
 }

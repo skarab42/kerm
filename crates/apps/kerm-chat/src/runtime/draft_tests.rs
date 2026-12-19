@@ -363,6 +363,7 @@ fn workspace_metadata(request: &Request) -> TestResult<Value> {
     if path.ends_with("/channels/categories")
         || path.contains("/threads?")
         || path.contains("/posts/flagged?")
+        || path.contains("/posts/scheduled/team/")
     {
         return Ok(json!({}));
     }
@@ -379,7 +380,7 @@ async fn serve_workspace(
     listener: &TcpListener,
     drafts: Option<(&DraftStore, Uuid)>,
 ) -> TestResult {
-    for _ in 0..(9 + usize::from(drafts.is_some())) {
+    for _ in 0..(10 + usize::from(drafts.is_some())) {
         let req = request(listener).await?;
         if req.line.contains("/drafts ") {
             let (store, team) = drafts.ok_or("workspace read drafts before its write finished")?;
@@ -737,19 +738,15 @@ fn retry_draft_delete_from_sidebar(
     channel_id: Uuid,
     root_id: Option<Uuid>,
 ) -> TestResult {
-    let draft_row = state
-        .sidebar_rows
+    let draft_idx = state
+        .sorted_draft_entries()
         .iter()
-        .position(|row| {
-            matches!(
-                row,
-                crate::state::SidebarRow::Draft(entry)
-                    if entry.channel_id == channel_id && entry.root_id == root_id
-            )
-        })
-        .ok_or("restored draft missing from DRAFTS sidebar")?;
-    state.focus = crate::state::FocusPane::Sidebar;
-    state.selected_row = draft_row;
+        .position(|entry| entry.channel_id == channel_id && entry.root_id == root_id)
+        .ok_or("restored draft missing from Drafts view")?;
+    state.main_view = crate::state::MainView::Drafts;
+    state.drafts_view.tab = crate::state::DraftsTab::Drafts;
+    state.drafts_view.selected_index = draft_idx;
+    state.focus = crate::state::FocusPane::DraftsList;
     let effects = reduce(
         state,
         Action::Key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE)),

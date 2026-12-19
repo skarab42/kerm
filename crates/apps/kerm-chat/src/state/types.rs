@@ -22,6 +22,7 @@ pub(crate) enum FocusPane {
     Sidebar,
     Messages,
     ThreadsList,
+    DraftsList,
     ThreadMessages,
     ThreadComposer,
 }
@@ -70,6 +71,10 @@ pub(crate) struct LayoutRegions {
     pub(crate) threads_tab_all: Rect,
     pub(crate) threads_tab_unread: Rect,
     pub(crate) threads_list_offset: usize,
+    pub(crate) drafts_list: Rect,
+    pub(crate) drafts_tab_drafts: Rect,
+    pub(crate) drafts_tab_scheduled: Rect,
+    pub(crate) drafts_list_offset: usize,
     pub(crate) overlay_modal: Rect,
     pub(crate) overlay_list: Rect,
     pub(crate) overlay_list_offset: usize,

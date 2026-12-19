@@ -81,6 +81,18 @@ fn classifies_kchat_pusher_events_and_ignores_control_frames() {
         Some(EventScope::Posts)
     );
     assert_eq!(
+        classify_event_scope("scheduled_post_created"),
+        Some(EventScope::Posts)
+    );
+    assert_eq!(
+        classify_event_scope(".Scheduled_Post_Updated"),
+        Some(EventScope::Posts)
+    );
+    assert_eq!(
+        classify_event_scope("scheduled_post_deleted"),
+        Some(EventScope::Posts)
+    );
+    assert_eq!(
         classify_event_scope("channel_viewed"),
         Some(EventScope::Channels)
     );

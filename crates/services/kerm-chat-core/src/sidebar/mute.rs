@@ -99,7 +99,7 @@ pub fn selected_sidebar_mute_target(
                 muted: cat.muted,
             })
         }
-        SidebarRow::Draft(_) | SidebarRow::ThreadsView => None,
+        SidebarRow::DraftsView | SidebarRow::ThreadsView => None,
     }
 }
 

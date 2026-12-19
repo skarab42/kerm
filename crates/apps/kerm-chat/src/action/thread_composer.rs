@@ -10,7 +10,8 @@ use uuid::Uuid;
 
 use super::{
     DraftClearPolicy, Effect, PostEffect, SendAttachmentsParams,
-    commands::{attach_local_path, clipboard_read_effect, submit_post_edit},
+    commands::{attach_local_path, clipboard_read_effect},
+    composer_input::try_submit_active_edit,
     drafts::{close_thread_with_draft_sync, sync_thread_draft},
     params::ThreadReplyParams,
 };
@@ -28,6 +29,9 @@ pub(super) fn handle_thread_composer_key(state: &mut AppState, key: KeyEvent) ->
         }
         DispatchOutcome::Matched(ChatComposerAction::PasteAttachment) => {
             clipboard_read_effect(state, true)
+        }
+        DispatchOutcome::Matched(ChatComposerAction::ScheduleMessage) => {
+            super::schedule_modal::open_schedule_modal_from_composer(state, true)
         }
         DispatchOutcome::Matched(ChatComposerAction::Newline) => {
             insert_thread_newline(state);
@@ -167,7 +171,7 @@ pub(super) fn handle_thread_composer_escape(state: &mut AppState) -> Vec<Effect>
         }
         return Vec::new();
     }
-    if state.editing_post.is_some_and(|e| e.in_thread) {
+    if state.is_editing_in(true) {
         state.exit_edit_mode(true);
         return Vec::new();
     }
@@ -214,13 +218,8 @@ fn submit_thread_composer(state: &mut AppState) -> Vec<Effect> {
         return Vec::new();
     }
     let generation = state.workspace_generation;
-    if let Some(editing) = state.editing_post.filter(|e| e.in_thread) {
-        return submit_post_edit(state, editing, &message);
-    }
-    if let Some(path) = parse_dropped_file_path(&message) {
-        state.clear_thread_composer();
-        attach_local_path(state, path, true);
-        return Vec::new();
+    if let Some(effects) = try_submit_thread_edit_or_drop(state, &message) {
+        return effects;
     }
     if state
         .thread
@@ -249,6 +248,16 @@ fn submit_thread_composer(state: &mut AppState) -> Vec<Effect> {
         (message, draft_policy),
         attachments,
     )]
+}
+
+fn try_submit_thread_edit_or_drop(state: &mut AppState, message: &str) -> Option<Vec<Effect>> {
+    if let Some(effects) = try_submit_active_edit(state, true, message) {
+        return Some(effects);
+    }
+    let path = parse_dropped_file_path(message)?;
+    state.clear_thread_composer();
+    attach_local_path(state, path, true);
+    Some(Vec::new())
 }
 
 fn build_thread_send_effect(

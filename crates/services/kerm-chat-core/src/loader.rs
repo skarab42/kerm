@@ -7,6 +7,7 @@ mod errors;
 mod files;
 mod meet;
 mod posts;
+mod scheduled;
 mod search;
 mod status;
 mod threads;
@@ -37,6 +38,7 @@ pub use self::{
     errors::{LoadError, LoadErrorKind, LoadErrorReason, classify_api_error, log_and_format_error},
     files::{
         AttachmentPostRequest, download_file, download_file_prefix, send_post_with_attachments,
+        upload_pending_attachments,
     },
     meet::{
         MeetLaunchRequest, MeetSpawnError, build_kerm_meet_args, cancel_or_decline_conference,
@@ -46,6 +48,10 @@ pub use self::{
     posts::{
         add_reaction, delete_post, edit_post, get_post, load_channel_posts, mark_channel_viewed,
         remove_reaction, send_post,
+    },
+    scheduled::{
+        ScheduledPostMutation, ScheduledPostOutcome, apply_scheduled_post_mutation,
+        load_scheduled_posts, send_scheduled_post_now,
     },
     search::{load_flagged_post_ids, load_flagged_posts, load_search_posts, set_post_flagged},
     status::{clear_my_custom_status, set_my_custom_status},
@@ -129,15 +135,7 @@ async fn load_workspace_details(
         api.get_user_statuses_by_ids(subdomain, &status_ids),
     )
     .map_err(|err| target.format_error("dm_peers_lookup", &err))?;
-    let (unread_threads_totals, drafts, flagged_post_ids, custom_emojis) = tokio::join!(
-        load_unread_threads_totals(api, subdomain, team_id),
-        async {
-            before_drafts(subdomain, me.id).await;
-            load_drafts(api, subdomain, team_id).await
-        },
-        load_flagged_post_ids(api, subdomain, team_id),
-        load_custom_emojis(api, subdomain),
-    );
+    let extras = load_workspace_extras(api, subdomain, team_id, me.id, before_drafts).await;
     info!(subdomain = %subdomain, channels = channels.len(), users = users.len(), "workspace loaded");
     Ok(WorkspaceSnapshot {
         servers,
@@ -152,11 +150,46 @@ async fn load_workspace_details(
             .into_iter()
             .map(|e| (e.user_id, e.status))
             .collect(),
+        unread_threads_totals: extras.unread_threads_totals,
+        drafts: extras.drafts,
+        scheduled_posts: extras.scheduled_posts,
+        flagged_post_ids: extras.flagged_post_ids,
+        custom_emojis: extras.custom_emojis,
+    })
+}
+
+struct WorkspaceExtras {
+    unread_threads_totals: UnreadThreadsTotals,
+    drafts: Vec<kerm_chat_api::models::draft::Draft>,
+    scheduled_posts: Vec<kerm_chat_api::models::scheduled::ScheduledPost>,
+    flagged_post_ids: HashSet<Uuid>,
+    custom_emojis: Vec<kerm_chat_api::models::emoji::CustomEmoji>,
+}
+
+async fn load_workspace_extras(
+    api: &ChatClient,
+    subdomain: &Subdomain,
+    team_id: Uuid,
+    me_id: Uuid,
+    before_drafts: impl AsyncFnOnce(&Subdomain, Uuid),
+) -> WorkspaceExtras {
+    let (unread_threads_totals, drafts, scheduled_posts, flagged_post_ids, custom_emojis) = tokio::join!(
+        load_unread_threads_totals(api, subdomain, team_id),
+        async {
+            before_drafts(subdomain, me_id).await;
+            load_drafts(api, subdomain, team_id).await
+        },
+        load_scheduled_posts(api, subdomain, team_id),
+        load_flagged_post_ids(api, subdomain, team_id),
+        load_custom_emojis(api, subdomain),
+    );
+    WorkspaceExtras {
         unread_threads_totals,
         drafts,
+        scheduled_posts,
         flagged_post_ids,
         custom_emojis,
-    })
+    }
 }
 
 async fn load_custom_emojis(

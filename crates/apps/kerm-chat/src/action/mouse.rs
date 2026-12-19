@@ -9,7 +9,8 @@ use ratatui::layout::{Position, Rect};
 use self::overlay::handle_overlay_mouse;
 use super::{
     Effect, SessionEffect,
-    drafts::{close_thread_with_draft_sync, open_draft_entry},
+    drafts::close_thread_with_draft_sync,
+    drafts_view::{confirm_selected_drafts_view_item, open_drafts_view, select_drafts_tab},
     input::maybe_prefetch_older_posts,
     messages_input::{HORIZONTAL_SCROLL_STEP, after_scroll_down},
     thread::maybe_prefetch_older_thread_posts,
@@ -20,8 +21,8 @@ use super::{
     workspace::open_channel_by_id,
 };
 use crate::state::{
-    AppState, FocusPane, InlineScrollbarHit, LayoutRegions, MessageStreamState, Overlay, Screen,
-    SidebarRow, ThreadsFilter,
+    AppState, DraftsTab, FocusPane, InlineScrollbarHit, LayoutRegions, MessageStreamState, Overlay,
+    Screen, SidebarRow, ThreadsFilter,
 };
 
 /// Number of rendered lines scrolled per mouse wheel notch over the message stream.
@@ -71,6 +72,9 @@ fn handle_chat_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
         return handle_sidebar_click(state, pos);
     }
     if let Some(effects) = handle_threads_view_click(state, regions, pos) {
+        return effects;
+    }
+    if let Some(effects) = handle_drafts_view_click(state, regions, pos) {
         return effects;
     }
     if regions.sidebar.contains(pos) {
@@ -131,6 +135,34 @@ fn handle_threads_view_click(
     None
 }
 
+fn handle_drafts_view_click(
+    state: &mut AppState,
+    regions: LayoutRegions,
+    pos: Position,
+) -> Option<Vec<Effect>> {
+    if regions.drafts_tab_drafts.contains(pos) {
+        set_focus(state, FocusPane::DraftsList);
+        select_drafts_tab(state, DraftsTab::Drafts);
+        return Some(Vec::new());
+    }
+    if regions.drafts_tab_scheduled.contains(pos) {
+        set_focus(state, FocusPane::DraftsList);
+        select_drafts_tab(state, DraftsTab::Scheduled);
+        return Some(Vec::new());
+    }
+    if regions.drafts_list.contains(pos) {
+        set_focus(state, FocusPane::DraftsList);
+        let idx = regions.drafts_list_offset
+            + usize::from(pos.y.saturating_sub(regions.drafts_list.y)) / 2;
+        if idx < state.active_drafts_tab_len() {
+            state.drafts_view.selected_index = idx;
+            return Some(confirm_selected_drafts_view_item(state));
+        }
+        return Some(Vec::new());
+    }
+    None
+}
+
 fn handle_sidebar_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
     let regions = state.layout.get();
     if let Some(visual_idx) = hit_list_row(
@@ -157,13 +189,13 @@ fn handle_sidebar_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
                 set_focus(state, FocusPane::Composer);
                 return open_channel_by_id(state, entry.channel.id);
             }
-            Some(SidebarRow::Draft(entry)) => {
-                state.selected_row = row_idx;
-                return open_draft_entry(state, &entry);
-            }
             Some(SidebarRow::ThreadsView) => {
                 state.selected_row = row_idx;
                 return open_threads_view(state, None);
+            }
+            Some(SidebarRow::DraftsView) => {
+                state.selected_row = row_idx;
+                return open_drafts_view(state, None);
             }
             None => {}
         }
@@ -198,6 +230,13 @@ fn handle_chat_scroll(state: &mut AppState, pos: Position, scroll_up: bool) -> V
         } else {
             maybe_prefetch_more_threads(state)
         };
+    }
+    if regions.drafts_list.contains(pos) {
+        let count = state.active_drafts_tab_len();
+        state
+            .drafts_view
+            .move_selection(if scroll_up { -1 } else { 1 }, count);
+        return Vec::new();
     }
     if regions.sidebar.contains(pos) {
         state.move_sidebar(if scroll_up { -1 } else { 1 });

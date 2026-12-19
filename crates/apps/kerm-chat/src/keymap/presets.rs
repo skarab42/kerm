@@ -33,6 +33,7 @@ const fn chat_global_defaults(
             (ChatGlobalAction::QuickSwitcher, &["Ctrl+K"]),
             (ChatGlobalAction::Search, &["Ctrl+F"]),
             (ChatGlobalAction::OpenThreads, &["Ctrl+T"]),
+            (ChatGlobalAction::OpenDrafts, &["Alt+d"]),
             (ChatGlobalAction::PrevChannel, &["Alt+Up"]),
             (ChatGlobalAction::NextChannel, &["Alt+Down"]),
         ],
@@ -40,6 +41,7 @@ const fn chat_global_defaults(
             (ChatGlobalAction::QuickSwitcher, &["Ctrl+K"]),
             (ChatGlobalAction::Search, &["Ctrl+F"]),
             (ChatGlobalAction::OpenThreads, &["Ctrl+T"]),
+            (ChatGlobalAction::OpenDrafts, &["Alt+d"]),
             (ChatGlobalAction::PrevChannel, &["Alt+k", "Alt+Up"]),
             (ChatGlobalAction::NextChannel, &["Alt+j", "Alt+Down"]),
         ],
@@ -47,6 +49,7 @@ const fn chat_global_defaults(
             (ChatGlobalAction::QuickSwitcher, &["Ctrl+P", "Ctrl+K"]),
             (ChatGlobalAction::Search, &["Ctrl+F"]),
             (ChatGlobalAction::OpenThreads, &["Ctrl+T"]),
+            (ChatGlobalAction::OpenDrafts, &["Alt+d"]),
             (ChatGlobalAction::PrevChannel, &["Alt+Up"]),
             (ChatGlobalAction::NextChannel, &["Alt+Down"]),
         ],
@@ -56,26 +59,17 @@ const fn chat_global_defaults(
 pub(super) fn build_sidebar_defaults(preset: KeymapPreset) -> Keymap<ChatSidebarAction> {
     let mut entries = inherit_defaults(common_nav_defaults(preset), nav_to_sidebar);
     let extra: &[(ChatSidebarAction, &[&str])] = match preset {
-        KeymapPreset::Default => &[
+        KeymapPreset::Default | KeymapPreset::Vscode => &[
             (ChatSidebarAction::ToggleSection, &["Space"]),
             (ChatSidebarAction::Mute, &["m"]),
             (ChatSidebarAction::ChannelNotifications, &["n"]),
-            (ChatSidebarAction::DeleteDraft, &["d"]),
             (ChatSidebarAction::SearchLocal, &[]),
         ],
         KeymapPreset::Vim => &[
             (ChatSidebarAction::ToggleSection, &["Space", "z a"]),
             (ChatSidebarAction::Mute, &["m"]),
             (ChatSidebarAction::ChannelNotifications, &["n"]),
-            (ChatSidebarAction::DeleteDraft, &["d"]),
             (ChatSidebarAction::SearchLocal, &["/"]),
-        ],
-        KeymapPreset::Vscode => &[
-            (ChatSidebarAction::ToggleSection, &["Space"]),
-            (ChatSidebarAction::Mute, &["m"]),
-            (ChatSidebarAction::ChannelNotifications, &["n"]),
-            (ChatSidebarAction::DeleteDraft, &["Delete"]),
-            (ChatSidebarAction::SearchLocal, &[]),
         ],
     };
     entries.extend_from_slice(extra);
@@ -136,6 +130,7 @@ pub(super) fn build_composer_defaults(preset: KeymapPreset) -> Keymap<ChatCompos
     entries.extend_from_slice(&[
         (ChatComposerAction::EditLastPost, &["Ctrl+E"]),
         (ChatComposerAction::PasteAttachment, &["Ctrl+V"]),
+        (ChatComposerAction::ScheduleMessage, &["Alt+s"]),
     ]);
     Keymap::from_defaults(&entries)
 }

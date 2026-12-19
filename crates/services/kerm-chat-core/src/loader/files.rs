@@ -27,6 +27,25 @@ pub struct AttachmentPostRequest {
     pub attachments: Vec<PendingAttachment>,
 }
 
+/// Uploads every attachment in `attachments` (`POST /api/v4/files`) and returns their server-assigned IDs.
+///
+/// # Errors
+///
+/// Returns [`LoadError`] if reading, validating, or uploading any attachment fails.
+pub async fn upload_pending_attachments(
+    api: &ChatClient,
+    subdomain: &Subdomain,
+    channel_id: Uuid,
+    attachments: Vec<PendingAttachment>,
+) -> Result<Vec<String>, LoadError> {
+    let mut file_ids = Vec::with_capacity(attachments.len());
+    for attachment in attachments {
+        let id = upload_one(api, subdomain, channel_id, attachment).await?;
+        file_ids.push(id);
+    }
+    Ok(file_ids)
+}
+
 /// Uploads every attachment in `request.attachments` (`POST /api/v4/files`), then creates
 /// the post (`POST /api/v4/posts`) referencing their server-assigned `file_ids`.
 ///
@@ -38,11 +57,13 @@ pub async fn send_post_with_attachments(
     api: &ChatClient,
     request: AttachmentPostRequest,
 ) -> Result<Post, LoadError> {
-    let mut file_ids = Vec::with_capacity(request.attachments.len());
-    for attachment in request.attachments {
-        let id = upload_one(api, &request.subdomain, request.channel_id, attachment).await?;
-        file_ids.push(id);
-    }
+    let file_ids = upload_pending_attachments(
+        api,
+        &request.subdomain,
+        request.channel_id,
+        request.attachments,
+    )
+    .await?;
 
     let body = CreatePostRequest {
         channel_id: request.channel_id,

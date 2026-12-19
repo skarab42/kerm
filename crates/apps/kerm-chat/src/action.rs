@@ -9,6 +9,9 @@ mod dm;
 #[cfg(test)]
 mod dm_tests;
 mod drafts;
+mod drafts_view;
+#[cfg(test)]
+mod drafts_view_tests;
 mod effects;
 mod focus;
 #[cfg(test)]
@@ -34,6 +37,8 @@ mod post_items_picker;
 mod post_items_picker_tests;
 mod reactions;
 mod realtime;
+mod schedule_modal;
+mod scheduled;
 mod search;
 #[cfg(test)]
 mod search_tests;
@@ -59,6 +64,7 @@ pub(crate) use self::{
         StatusEffect,
     },
     meet::{MeetAction, MeetEffect, MeetLaunchRequest},
+    scheduled::ScheduledAction,
     types::{
         Action, ClipboardTarget, DmAction, MediaAction, PostAction, ReplyOrigin, SearchAction,
         SentPost, ThreadAction, WorkspaceAction, WorkspaceSnapshot, WorkspaceSwitchOutcome,
@@ -91,6 +97,7 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
         Action::Search(action) => search::reduce_search(state, action),
         Action::Dm(action) => dm::reduce_dm(state, action),
         Action::Meet(action) => meet::reduce_meet(state, action),
+        Action::Scheduled(action) => scheduled::reduce_scheduled(state, action),
     }
 }
 

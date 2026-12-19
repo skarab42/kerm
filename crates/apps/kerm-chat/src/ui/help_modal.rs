@@ -82,6 +82,7 @@ fn help_keybinding_rows(km: &ChatKeymap) -> Vec<(String, String)> {
             km.global.primary_key(ChatGlobalAction::QuickSwitcher),
             km.global.primary_key(ChatGlobalAction::Search),
             km.global.primary_key(ChatGlobalAction::OpenThreads),
+            km.global.primary_key(ChatGlobalAction::OpenDrafts),
         ],
         "help_modal.key_switcher",
     );
@@ -180,6 +181,8 @@ fn help_command_rows() -> Vec<(String, String)> {
                 "ws" | "unmute"
                     | "saved"
                     | "threads"
+                    | "drafts"
+                    | "schedule"
                     | "notify"
                     | "keymap"
                     | "update"
