@@ -1,8 +1,8 @@
 //! Direct, cyclic, and contextual pane focus transitions across the chat workspace.
 
 use super::{
-    Effect, composer_input::try_composer_tab_completion, drafts_view::leave_drafts_view,
-    thread_composer::try_thread_tab_completion, threads_view::leave_threads_view,
+    Effect, composer_input::try_tab_completion, drafts_view::leave_drafts_view,
+    threads_view::leave_threads_view,
 };
 use crate::state::{AppState, FocusPane, MainView};
 
@@ -16,8 +16,8 @@ pub(super) fn focus_pane(state: &mut AppState, pane: FocusPane) -> Vec<Effect> {
 /// Cycles focus with `Tab` / `Shift+Tab`, yielding first to inline completion inside composers.
 pub(super) fn handle_focus_cycle(state: &mut AppState, reverse: bool) -> Vec<Effect> {
     let completed = match state.focus {
-        FocusPane::Composer => try_composer_tab_completion(state, reverse),
-        FocusPane::ThreadComposer => try_thread_tab_completion(state, reverse),
+        FocusPane::Composer => try_tab_completion(state, false, reverse),
+        FocusPane::ThreadComposer => try_tab_completion(state, true, reverse),
         _ => false,
     };
     if completed {

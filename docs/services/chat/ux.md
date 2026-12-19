@@ -73,22 +73,22 @@
 
 ## 3. Slash Commands
 
-Typed directly in the bottom composer:
+Typed directly in either the main channel composer or the thread reply composer (with unified `/` autocomplete, `Tab`/`Shift+Tab` cycling, `→` ghost acceptance, and `Esc` dismissal):
 
 | Command | Behavior |
 | --- | --- |
 | `/join <channel>` | Switch to a channel by name (fuzzy/prefix match within current workspace). |
 | `/msg [user] [text]` | Without arguments, open the interactive user search & DM picker modal. With `<user>`, open an existing DM or create a new 1-on-1 DM (with disambiguation picker when multiple users match) and optionally send `[text]` immediately. |
-| `/meet [target\|web\|decline\|cancel]` | Start or join a kMeet conference in the active channel (no args), in a 1-on-1 DM (`@user`), or directly by 10-digit code / `https://` URL. Suspends `kerm-chat` cleanly to hand the terminal to `kerm-meet` (passing the ephemeral JWT via `KERM_MEET_JWT`, `--from-chat`, `--subject`, and `--nick`), then restores the TUI and refreshes channels/messages on exit. Use `/meet web` (or automatic fallback when `kerm-meet` is not installed) to open the clean `https://` room URL (never containing `?jwt=`) in your browser; `/meet decline` and `/meet cancel` manage active channel calls. |
-| `/me <action>` | Send an IRC-style action message (`_<action>_`). |
-| `/mute [target]` | Mute the active channel (no argument), a named channel/DM, or a custom sidebar category. |
-| `/unmute [target]` | Unmute the active channel (no argument), a named channel/DM, or a custom sidebar category. |
+| `/meet [target\|web\|decline\|cancel]` | Start or join a kMeet conference in the active channel (or open thread's parent channel when run in a thread), in a 1-on-1 DM (`@user`), or directly by 10-digit code / `https://` URL. Suspends `kerm-chat` cleanly to hand the terminal to `kerm-meet` (passing the ephemeral JWT via `KERM_MEET_JWT`, `--from-chat`, `--subject`, and `--nick`), then restores the TUI and refreshes channels/messages on exit. Use `/meet web` (or automatic fallback when `kerm-meet` is not installed) to open the clean `https://` room URL (never containing `?jwt=`) in your browser; `/meet decline` and `/meet cancel` manage active channel calls. |
+| `/me <action>` | Send an IRC-style action message (`_<action>_`) to the active channel or open thread. |
+| `/mute [target]` | Mute the active channel (or open thread's channel when run in a thread), a named channel/DM, or a custom sidebar category. |
+| `/unmute [target]` | Unmute the active channel (or open thread's channel when run in a thread), a named channel/DM, or a custom sidebar category. |
 | `/search [query]` | Open the Search & Saved modal on the `Search` tab (immediately submits `[query]` when provided). |
 | `/saved` | Alias `/flagged`. Open the Search & Saved modal on the `Saved` tab with live client-side fuzzy filtering. |
 | `/threads [all\|unread]` | Open the dedicated Threads view (optionally selecting the `All` or `Unread` tab). |
 | `/drafts [drafts\|scheduled]` | Open the dedicated Drafts & Scheduled view (optionally selecting the `Drafts` or `Scheduled` tab). |
-| `/schedule [when] [message]` | Schedule a message in the active channel (e.g. `/schedule +30m Hello`, `/schedule tomorrow 09:00 Update`, `/schedule 2026-12-20 09:00 Launch`; or type a message and press `Alt+s` to open the time picker). |
-| `/attach <path\|clipboard>` | Alias `/upload`. Queue a local file or OS clipboard PNG image on the composer (drag & drop onto the terminal also attaches automatically). |
+| `/schedule [when] [message]` | Schedule a message in the active channel or open thread (e.g. `/schedule +30m Hello`, `/schedule tomorrow 09:00 Update`, `/schedule 2026-12-20 09:00 Launch`; or type a message and press `Alt+s` to open the time picker). |
+| `/attach <path\|clipboard>` | Alias `/upload`. Queue a local file or OS clipboard PNG image on the active channel or thread composer (drag & drop onto the terminal also attaches automatically). |
 | `/ws [name]` | Open the workspace picker or switch directly to workspace `<name>`. The current workspace stays active while the target loads or refuses access. If the target fails to load, its name appears in the banner. Only a successful switch saves the new workspace to `config.toml`. |
 | `/status [online\|away\|dnd\|offline\|:emoji: text\|custom text\|clear]` | Open the interactive status picker (with `[x]` to clear custom status), set presence, or set/clear a custom emoji + text status. Quick presence aliases `/online`, `/away`, `/dnd`, and `/offline` are also handled locally. |
 | `/theme [name\|new <name>\|edit [name]\|reload]` | Open the live-preview scrollable theme picker (built-in + custom themes, revert on `Esc`), switch directly to `<name>` (persisted to `config.toml`), create & activate a self-contained custom `.toml` cloned from the active theme in your OS editor (`new <name>`), reopen an existing custom theme (`edit [name]`), or reload custom themes live (`reload`). |
@@ -101,11 +101,11 @@ Typed directly in the bottom composer:
 | `/logout` | Disconnect real-time session, remove stored API tokens (OS keyring and `<config_dir>/kerm/.env`), and return to the onboarding screen. |
 | `/quit` / `/q` | Cleanly disconnect Pusher, restore terminal, and exit. |
 
-Prefixing with `//` escapes slash-command parsing and sends a literal leading `/` message.
+Prefixing with `//` escapes slash-command parsing and sends a literal leading `/` message in both composers.
 
 **Native & custom kChat server slash commands:**
-- On workspace load, `kerm-chat` fetches workspace slash-command suggestions (`GET /api/v4/teams/{team_id}/commands/autocomplete_suggestions`) and merges them into `/` autocomplete below local commands. Local `kerm-chat` commands (including `/mute`, `/search`, `/theme`, `/keymap`, `/mouse`) always take precedence on name/alias collisions.
-- Any non-local `/command` (such as `/header`, `/purpose`, `/rename`, `/leave`, `/shrug`, or workspace custom commands) is executed against kChat via `POST /api/v4/commands/execute`, followed by an immediate channel refresh (automatically falling back to another channel after `/leave`).
+- On workspace load, `kerm-chat` fetches workspace slash-command suggestions (`GET /api/v4/teams/{team_id}/commands/autocomplete_suggestions`) and merges them into `/` autocomplete below local commands in both the main and thread composers. Local `kerm-chat` commands (including `/mute`, `/search`, `/theme`, `/keymap`, `/mouse`) always take precedence on name/alias collisions.
+- Any non-local `/command` (such as `/header`, `/purpose`, `/rename`, `/leave`, `/shrug`, or workspace custom commands) is executed against kChat via `POST /api/v4/commands/execute` (including `root_id` when invoked from a thread composer), followed by an immediate channel refresh (automatically falling back to another channel after `/leave`).
 - Ephemeral responses (`response_type == "ephemeral"` or omitted) appear as sanitized info toasts; redirect (`goto_location`) and interactive-dialog (`trigger_id`, e.g. `/poll`) responses display informational notices without auto-opening URLs.
 - Web-only UI commands (`/settings`, `/collapse`, `/expand`) are rejected locally with a notice; a bare `/` or a server HTTP `404` surfaces the standard unknown-command error.
 

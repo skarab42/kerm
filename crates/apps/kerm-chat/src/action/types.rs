@@ -123,6 +123,7 @@ pub(crate) enum WorkspaceAction {
     CommandExecuted {
         generation: u64,
         channel_id: Uuid,
+        root_id: Option<Uuid>,
         command_name: String,
         response: CommandResponse,
     },

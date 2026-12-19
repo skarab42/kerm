@@ -7,7 +7,7 @@ use kerm_tui::{CommonGlobalAction, DispatchOutcome};
 pub(super) use super::messages_input::maybe_prefetch_older_posts;
 use super::{
     Effect, SessionEffect,
-    commands::attach_local_path,
+    attach::attach_local_path,
     composer_input::handle_composer_key,
     dm::paste_dm_picker_input,
     drafts::{close_thread_with_draft_sync, flush_active_drafts, sync_channel_draft},
@@ -239,7 +239,7 @@ fn handle_chat_escape(state: &mut AppState) -> Vec<Effect> {
     }
     if state.focus == FocusPane::Composer {
         if state.completion_visibility == CompletionVisibility::Visible
-            && !state.composer_completions().is_empty()
+            && !state.completions_for(false).is_empty()
         {
             state.completion_visibility = CompletionVisibility::Dismissed;
             state.inline_cycle.clear();

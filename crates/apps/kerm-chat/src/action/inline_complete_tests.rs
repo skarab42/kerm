@@ -166,7 +166,7 @@ fn dm_channel_prioritizes_dm_peer_in_mention_completions() {
     state.rebuild_sidebar();
 
     type_str(&mut state, "@");
-    let completions = state.composer_completions();
+    let completions = state.completions_for(false);
     assert_eq!(
         completions.first().map(|c| c.label.as_str()),
         Some("@zara"),
@@ -226,10 +226,10 @@ fn thread_composer_tab_completes_inline_vs_cycles_focus_and_esc_dismisses() {
     // Tab activates inline_cycle; pressing Enter must clear inline_cycle so no stale strip remains
     type_str(&mut state, "@al");
     reduce(&mut state, key(KeyCode::Tab));
-    assert_ne!(state.thread_completions(), Vec::new());
+    assert_ne!(state.completions_for(true), Vec::new());
     reduce(&mut state, key(KeyCode::Enter));
     assert_eq!(
-        state.thread_completions(),
+        state.completions_for(true),
         Vec::new(),
         "Enter in thread composer must clear active inline_cycle"
     );

@@ -1,10 +1,12 @@
 //! TEA actions, declarative effects, and top-level reducer dispatch.
 
+mod attach;
 mod channel_notify;
 #[cfg(test)]
 mod channel_notify_tests;
 mod commands;
 mod composer_input;
+mod composer_submit;
 mod dm;
 #[cfg(test)]
 mod dm_tests;
@@ -51,6 +53,8 @@ mod switcher;
 mod tests;
 mod thread;
 mod thread_composer;
+#[cfg(test)]
+mod thread_slash_tests;
 mod threads_view;
 #[cfg(test)]
 mod threads_view_tests;

@@ -191,7 +191,7 @@ pub(super) fn active_completions(state: &AppState) -> Vec<SlashCompletion> {
     {
         return Vec::new();
     }
-    state.composer_completions()
+    state.completions_for(false)
 }
 
 /// Renders the open channel message composer with inline ghost completion.

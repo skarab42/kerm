@@ -224,14 +224,32 @@ fn clear_originating_composer(
             clear_sent_draft_if_unchanged(state, channel_id, root_id, &policy, submitted_msg)
         }
         Some(ScheduleSource::SlashCommand) => {
-            if state.active_channel_id == Some(channel_id)
-                && !state.is_editing_in(false)
-                && state.pending_attachments.len() == submitted_files
-            {
-                state.pending_attachments.clear();
-            }
+            clear_slash_scheduled_attachments(state, channel_id, root_id, submitted_files);
             Vec::new()
         }
         None => Vec::new(),
+    }
+}
+
+fn clear_slash_scheduled_attachments(
+    state: &mut AppState,
+    channel_id: Uuid,
+    root_id: Option<Uuid>,
+    submitted_files: usize,
+) {
+    if root_id.is_some() {
+        if !state.is_editing_in(true)
+            && let Some(thread) = state.thread.as_deref_mut().filter(|t| {
+                t.session.channel_id == channel_id && Some(t.session.root_post_id) == root_id
+            })
+            && thread.session.pending_attachments.len() == submitted_files
+        {
+            thread.session.pending_attachments.clear();
+        }
+    } else if state.active_channel_id == Some(channel_id)
+        && !state.is_editing_in(false)
+        && state.pending_attachments.len() == submitted_files
+    {
+        state.pending_attachments.clear();
     }
 }

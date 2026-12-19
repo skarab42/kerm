@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 use super::{
     Effect, PostEffect,
+    composer_submit::ComposerTarget,
     params::{CategoryMuteParams, ChannelNotifyOrigin, ChannelNotifyPropsParams},
 };
 use crate::{
@@ -24,9 +25,14 @@ use crate::{
 };
 
 /// Executes `/mute [target]` or `/unmute [target]`.
-pub(super) fn cmd_mute(state: &mut AppState, arg: Option<String>, muted: bool) -> Vec<Effect> {
+pub(super) fn cmd_mute(
+    state: &mut AppState,
+    target: ComposerTarget,
+    arg: Option<String>,
+    muted: bool,
+) -> Vec<Effect> {
     let Some(query) = arg else {
-        let Some(channel_id) = state.active_channel_id else {
+        let Some(channel_id) = target.channel_id(state) else {
             return Vec::new();
         };
         return request_channel_mute(state, channel_id, muted);

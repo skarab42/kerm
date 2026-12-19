@@ -53,7 +53,7 @@ pub(crate) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState, is_nar
     let composer_focused = state.is_thread_composer_focused();
     let completions =
         if composer_focused && thread.completion_visibility == CompletionVisibility::Visible {
-            state.thread_completions()
+            state.completions_for(true)
         } else {
             Vec::new()
         };

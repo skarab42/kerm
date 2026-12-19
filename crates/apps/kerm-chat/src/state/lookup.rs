@@ -30,10 +30,13 @@ impl AppState {
         lookup::find_server_by_query(&self.servers, raw_query)
     }
 
-    /// Computes inline autocomplete candidates for the current composer buffer.
+    /// Computes inline slash-command autocomplete candidates for `textarea`.
     #[must_use]
-    pub(crate) fn slash_completions(&self) -> Vec<crate::command::SlashCompletion> {
-        let lines = self.composer.lines();
+    pub(crate) fn slash_completions_for(
+        &self,
+        textarea: &TextArea<'_>,
+    ) -> Vec<crate::command::SlashCompletion> {
+        let lines = textarea.lines();
         if lines.len() != 1 {
             return Vec::new();
         }
@@ -79,37 +82,42 @@ impl AppState {
         crate::command::complete_slash(&lines[0], &ctx)
     }
 
-    /// Returns `true` when the main composer is in single-line `/command` completion mode
-    /// (not editing an existing post and not escaped with `//`).
+    /// Returns `true` when the target composer (`in_thread = false` for main, `true` for thread)
+    /// is in single-line `/command` completion mode (not editing and not escaped with `//`).
     #[must_use]
-    pub(crate) fn is_slash_completion_mode(&self) -> bool {
-        !self.is_editing_in(false)
-            && self.composer.lines().len() == 1
-            && self
-                .composer
-                .lines()
-                .first()
-                .is_some_and(|line| line.starts_with('/') && !line.starts_with("//"))
+    pub(crate) fn is_slash_completion_mode(&self, in_thread: bool) -> bool {
+        if self.is_editing_in(in_thread) {
+            return false;
+        }
+        let Some(textarea) = (if in_thread {
+            self.thread.as_deref().map(|t| &t.composer)
+        } else {
+            Some(&self.composer)
+        }) else {
+            return false;
+        };
+        let lines = textarea.lines();
+        lines.len() == 1 && lines[0].starts_with('/') && !lines[0].starts_with("//")
     }
 
     /// Computes active slash-command or inline `@mention`/`:emoji:` completions for the main
-    /// composer (including multi-line buffers and post-edit mode).
+    /// (`in_thread = false`) or open thread (`in_thread = true`) composer.
     #[must_use]
-    pub(crate) fn composer_completions(&self) -> Vec<crate::command::SlashCompletion> {
-        if self.is_slash_completion_mode() {
-            self.slash_completions()
+    pub(crate) fn completions_for(&self, in_thread: bool) -> Vec<crate::command::SlashCompletion> {
+        let Some((textarea, cycle)) = (if in_thread {
+            self.thread
+                .as_deref()
+                .map(|t| (&t.composer, &t.inline_cycle))
         } else {
-            self.inline_completions_for(&self.composer, &self.inline_cycle, false)
-        }
-    }
-
-    /// Computes active inline `@mention`/`:emoji:` completions for the open thread composer.
-    #[must_use]
-    pub(crate) fn thread_completions(&self) -> Vec<crate::command::SlashCompletion> {
-        let Some(thread) = self.thread.as_deref() else {
+            Some((&self.composer, &self.inline_cycle))
+        }) else {
             return Vec::new();
         };
-        self.inline_completions_for(&thread.composer, &thread.inline_cycle, true)
+        if self.is_slash_completion_mode(in_thread) {
+            self.slash_completions_for(textarea)
+        } else {
+            self.inline_completions_for(textarea, cycle, in_thread)
+        }
     }
 
     fn inline_completions_for(

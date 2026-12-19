@@ -9,6 +9,7 @@ use rust_i18n::t;
 
 use super::{
     Effect, PostEffect,
+    composer_submit::ComposerTarget,
     params::{CreateScheduledPostParams, UpdateScheduledPostParams},
 };
 use crate::state::{
@@ -49,8 +50,12 @@ pub(super) fn open_reschedule_modal(state: &mut AppState, entry: ScheduledPostEn
     state.open_overlay(Overlay::ScheduleModal(Box::new(modal)));
 }
 
-/// Executes `/schedule [when] [message]` from the main channel composer.
-pub(super) fn cmd_schedule(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> {
+/// Executes `/schedule [when] [message]` from the main channel or thread composer.
+pub(super) fn cmd_schedule(
+    state: &mut AppState,
+    target: ComposerTarget,
+    arg: Option<&str>,
+) -> Vec<Effect> {
     match parse_schedule_command_arg_now(arg.unwrap_or("")) {
         Ok(ScheduleCommandArg::Empty) => {
             let key = state
@@ -68,34 +73,48 @@ pub(super) fn cmd_schedule(state: &mut AppState, arg: Option<&str>) -> Vec<Effec
         Ok(ScheduleCommandArg::TimeAndMessage {
             scheduled_at_ms,
             message,
-        }) => {
-            let (Some(subdomain), Some(user_id), Some(channel_id)) = (
-                state.active_server().map(|s| s.name.clone()),
-                state.me.as_ref().map(|m| m.id),
-                state.active_channel_id,
-            ) else {
-                return Vec::new();
-            };
-            let attachments = state.pending_attachments.clone();
-            vec![Effect::Post(PostEffect::CreateScheduledPost(Box::new(
-                CreateScheduledPostParams {
-                    generation: state.workspace_generation,
-                    subdomain,
-                    user_id,
-                    channel_id,
-                    root_id: None,
-                    message,
-                    attachments,
-                    scheduled_at: scheduled_at_ms,
-                    source: Some(ScheduleSource::SlashCommand),
-                },
-            )))]
-        }
+        }) => build_slash_schedule_effect(state, target, scheduled_at_ms, message),
         Err(err) => {
             state.set_error(format_parse_error(err));
             Vec::new()
         }
     }
+}
+
+fn build_slash_schedule_effect(
+    state: &AppState,
+    target: ComposerTarget,
+    scheduled_at_ms: u64,
+    message: String,
+) -> Vec<Effect> {
+    let (Some(subdomain), Some(user_id), Some(channel_id)) = (
+        state.active_server().map(|s| s.name.clone()),
+        state.me.as_ref().map(|m| m.id),
+        target.channel_id(state),
+    ) else {
+        return Vec::new();
+    };
+    let attachments = if target.in_thread() {
+        state
+            .thread
+            .as_deref()
+            .map_or_default(|t| t.session.pending_attachments.clone())
+    } else {
+        state.pending_attachments.clone()
+    };
+    vec![Effect::Post(PostEffect::CreateScheduledPost(Box::new(
+        CreateScheduledPostParams {
+            generation: state.workspace_generation,
+            subdomain,
+            user_id,
+            channel_id,
+            root_id: target.root_id(),
+            message,
+            attachments,
+            scheduled_at: scheduled_at_ms,
+            source: Some(ScheduleSource::SlashCommand),
+        },
+    )))]
 }
 
 /// Submits an in-composer edit for an existing scheduled post's message body.

@@ -5,7 +5,7 @@ pub(crate) use kerm_chat_core::loader::MeetLaunchRequest;
 use rust_i18n::t;
 use uuid::Uuid;
 
-use super::{Effect, QueryEffect, params::PostLoadParams};
+use super::{Effect, QueryEffect, composer_submit::ComposerTarget, params::PostLoadParams};
 use crate::state::{AppState, ChannelEntry};
 
 /// Asynchronous conference API and child-process launch effects for `/meet`.
@@ -64,20 +64,24 @@ pub(crate) enum MeetAction {
 }
 
 /// Executes `/meet [target|web|decline|cancel]`.
-pub(super) fn cmd_meet(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> {
+pub(super) fn cmd_meet(
+    state: &mut AppState,
+    target: ComposerTarget,
+    arg: Option<&str>,
+) -> Vec<Effect> {
     let nick = state.me.as_ref().map(|m| m.display_label().to_owned());
     let Some(raw) = arg.map(str::trim).filter(|s| !s.is_empty()) else {
-        return start_or_join_active_channel(state, nick, false);
+        return start_or_join_target_channel(state, target, nick, false);
     };
 
     if raw.eq_ignore_ascii_case("web") {
-        return start_or_join_active_channel(state, nick, true);
+        return start_or_join_target_channel(state, target, nick, true);
     }
     if raw.eq_ignore_ascii_case("decline") {
-        return cancel_or_decline_active_channel(state, false);
+        return cancel_or_decline_target_channel(state, target, false);
     }
     if raw.eq_ignore_ascii_case("cancel") {
-        return cancel_or_decline_active_channel(state, true);
+        return cancel_or_decline_target_channel(state, target, true);
     }
     if let Some(user_raw) = raw.strip_prefix('@') {
         return start_or_join_dm_user(state, user_raw, nick);
@@ -96,16 +100,21 @@ pub(super) fn cmd_meet(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> {
     Vec::new()
 }
 
-fn start_or_join_active_channel(
+fn start_or_join_target_channel(
     state: &mut AppState,
+    target: ComposerTarget,
     nick: Option<String>,
     web_only: bool,
 ) -> Vec<Effect> {
-    let (Some(channel_id), Some(server)) = (state.active_channel_id, state.active_server()) else {
+    let (Some(channel_id), Some(server)) = (target.channel_id(state), state.active_server()) else {
         state.set_error(t!("meet.no_active_channel").into_owned());
         return Vec::new();
     };
-    let subject = state.active_channel().map(ChannelEntry::display_target);
+    let subject = state
+        .channel_entries
+        .iter()
+        .find(|e| e.channel.id == channel_id)
+        .map(ChannelEntry::display_target);
     let subdomain = server.name.clone();
     state.set_info(t!("meet.starting").into_owned());
     vec![Effect::Meet(MeetEffect::StartOrJoin {
@@ -118,8 +127,12 @@ fn start_or_join_active_channel(
     })]
 }
 
-fn cancel_or_decline_active_channel(state: &mut AppState, cancel: bool) -> Vec<Effect> {
-    let (Some(channel_id), Some(server)) = (state.active_channel_id, state.active_server()) else {
+fn cancel_or_decline_target_channel(
+    state: &mut AppState,
+    target: ComposerTarget,
+    cancel: bool,
+) -> Vec<Effect> {
+    let (Some(channel_id), Some(server)) = (target.channel_id(state), state.active_server()) else {
         state.set_error(t!("meet.no_active_channel").into_owned());
         return Vec::new();
     };
@@ -333,7 +346,11 @@ mod tests {
     #[test]
     fn meet_direct_code_and_ready_fencing_emit_launch() {
         let mut state = AppState::new(kerm_tui::ThemePreset::default());
-        let fx = super::cmd_meet(&mut state, Some("123-4567-890"));
+        let fx = super::cmd_meet(
+            &mut state,
+            super::ComposerTarget::Channel,
+            Some("123-4567-890"),
+        );
         assert_eq!(
             fx,
             vec![Effect::Meet(MeetEffect::Launch(MeetLaunchRequest {
@@ -430,14 +447,18 @@ mod tests {
         state.rebuild_sidebar();
 
         // Fuzzy DM exists for `alice-martin`, but `/meet @alice` must NOT ring `alice-martin`.
-        let fx = super::cmd_meet(&mut state, Some("@alice"));
+        let fx = super::cmd_meet(&mut state, super::ComposerTarget::Channel, Some("@alice"));
         assert!(matches!(
             fx.as_slice(),
             [Effect::Meet(MeetEffect::StartOrJoinDm { username, .. })] if username == "alice"
         ));
 
         // Exact username match (`@alice-martin`) uses the existing DM directly.
-        let exact_fx = super::cmd_meet(&mut state, Some("@alice-martin"));
+        let exact_fx = super::cmd_meet(
+            &mut state,
+            super::ComposerTarget::Channel,
+            Some("@alice-martin"),
+        );
         assert!(matches!(
             exact_fx.as_slice(),
             [Effect::Meet(MeetEffect::StartOrJoin { channel_id, .. })] if *channel_id == colleague_dm_id

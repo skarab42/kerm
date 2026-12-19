@@ -243,12 +243,13 @@ async fn execute_command_action(
         channel_id: params.channel_id,
         team_id: params.team_id,
         command: params.command,
-        root_id: None,
+        root_id: params.root_id,
     };
     match api.execute_command(&params.subdomain, &req).await {
         Ok(response) => Action::Workspace(WorkspaceAction::CommandExecuted {
             generation: params.generation,
             channel_id: params.channel_id,
+            root_id: params.root_id,
             command_name: params.command_name,
             response,
         }),

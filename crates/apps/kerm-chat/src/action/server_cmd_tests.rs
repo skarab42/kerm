@@ -6,6 +6,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::models::{
     channel::Channel,
     command::{CommandResponse, CommandResponseType},
+    post::Post,
     server::Server,
     user::{CurrentUser, PresenceState},
 };
@@ -21,7 +22,7 @@ use super::{
     Action, Effect, MediaEffect, PostEffect, QueryEffect, SessionEffect, StatusEffect,
     WorkspaceAction, WorkspaceSnapshot, params::ExecuteCommandParams, reduce,
 };
-use crate::state::{AppState, BannerKind, Overlay};
+use crate::state::{AppState, BannerKind, MainView, Overlay};
 
 fn type_and_enter(state: &mut AppState, text: &str) -> Vec<Effect> {
     state.composer.insert_str(text);
@@ -139,6 +140,7 @@ fn submission_routes_server_and_local_quick_commands() -> Result<(), serde_json:
                 subdomain,
                 team_id,
                 channel_id: gen_id,
+                root_id: None,
                 command: "/header New topic".to_owned(),
                 command_name: "/header".to_owned(),
             },
@@ -198,6 +200,7 @@ fn command_executed_shows_ephemeral_toast_and_refreshes_channels() -> Result<(),
         Action::Workspace(WorkspaceAction::CommandExecuted {
             generation,
             channel_id: gen_id,
+            root_id: None,
             command_name: "/shrug".to_owned(),
             response: CommandResponse {
                 response_type: Some(CommandResponseType::Ephemeral),
@@ -222,6 +225,7 @@ fn command_executed_shows_ephemeral_toast_and_refreshes_channels() -> Result<(),
         Action::Workspace(WorkspaceAction::CommandExecuted {
             generation: generation + 99,
             channel_id: gen_id,
+            root_id: None,
             command_name: "/shrug".to_owned(),
             response: CommandResponse {
                 response_type: Some(CommandResponseType::Ephemeral),
@@ -248,6 +252,7 @@ fn command_executed_handles_goto_location_without_opening_browser() -> Result<()
         Action::Workspace(WorkspaceAction::CommandExecuted {
             generation,
             channel_id: gen_id,
+            root_id: None,
             command_name: "/open".to_owned(),
             response: CommandResponse {
                 // ANSI-only text must sanitize to empty and fall through to goto_location:
@@ -283,6 +288,7 @@ fn command_executed_handles_dialog_and_silent_responses() -> Result<(), serde_js
         Action::Workspace(WorkspaceAction::CommandExecuted {
             generation,
             channel_id: gen_id,
+            root_id: None,
             command_name: "/poll".to_owned(),
             response: CommandResponse {
                 trigger_id: "trig-123".to_owned(),
@@ -304,6 +310,7 @@ fn command_executed_handles_dialog_and_silent_responses() -> Result<(), serde_js
         Action::Workspace(WorkspaceAction::CommandExecuted {
             generation,
             channel_id: gen_id,
+            root_id: None,
             command_name: "/header".to_owned(),
             response: CommandResponse::default(),
         }),
@@ -412,5 +419,217 @@ fn channels_refreshed_falls_back_to_remaining_channel_after_leave() -> Result<()
         }),
     );
     assert_eq!(state.active_channel_id, None);
+    Ok(())
+}
+
+fn thread_root_post(post_id: Uuid, channel_id: Uuid) -> Result<Post, serde_json::Error> {
+    serde_json::from_value(serde_json::json!({
+        "id": post_id,
+        "channel_id": channel_id,
+        "user_id": Uuid::from_u128(10),
+        "message": "Thread root",
+        "create_at": 1_000_u64
+    }))
+}
+
+#[test]
+fn handle_unknown_command_propagates_thread_target_across_channels() -> Result<(), serde_json::Error>
+{
+    let (mut state, team_id, gen_id, dev_id) = seeded_state()?;
+    let subdomain = state
+        .active_server()
+        .map(|s| s.name.clone())
+        .ok_or_else(|| serde_json::Error::io(std::io::Error::other("missing server")))?;
+    let root_id = Uuid::from_u128(0xdead_beef);
+    state.active_channel_id = Some(gen_id);
+    state.main_view = MainView::Threads;
+
+    let effects = super::server_cmd::handle_unknown_command(
+        &mut state,
+        Some((dev_id, Some(root_id))),
+        "/shrug hello",
+        "/shrug".to_owned(),
+    );
+    assert_eq!(
+        effects,
+        vec![Effect::Post(PostEffect::ExecuteCommand(
+            ExecuteCommandParams {
+                generation: state.workspace_generation,
+                subdomain,
+                team_id,
+                channel_id: dev_id,
+                root_id: Some(root_id),
+                command: "/shrug hello".to_owned(),
+                command_name: "/shrug".to_owned(),
+            },
+        ))]
+    );
+
+    assert_eq!(
+        super::server_cmd::handle_unknown_command(
+            &mut state,
+            None,
+            "/shrug hello",
+            "/shrug".to_owned(),
+        ),
+        []
+    );
+    Ok(())
+}
+
+fn thread_banner_cases() -> [(&'static str, CommandResponse, String); 3] {
+    [
+        (
+            "/shrug",
+            CommandResponse {
+                response_type: Some(CommandResponseType::Ephemeral),
+                text: "Thread ephemeral".to_owned(),
+                ..CommandResponse::default()
+            },
+            "Thread ephemeral".to_owned(),
+        ),
+        (
+            "/open",
+            CommandResponse {
+                goto_location: "https://example.test/thread".to_owned(),
+                ..CommandResponse::default()
+            },
+            t!("cmd.server_goto", url = "https://example.test/thread").into_owned(),
+        ),
+        (
+            "/poll",
+            CommandResponse {
+                trigger_id: "trig-thread".to_owned(),
+                ..CommandResponse::default()
+            },
+            t!("cmd.server_dialog_unsupported", cmd = "/poll").into_owned(),
+        ),
+    ]
+}
+
+#[test]
+fn command_executed_with_root_id_matches_open_thread_in_threads_view()
+-> Result<(), serde_json::Error> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let (mut state, team_id, gen_id, dev_id) = seeded_state()?;
+    let generation = state.workspace_generation;
+    let root_id = Uuid::from_u128(0x1111);
+
+    // Active channel is `gen_id`, while Threads view has a `dev_id` thread open.
+    state.active_channel_id = Some(gen_id);
+    state.main_view = MainView::Threads;
+    let _ = state.open_thread(dev_id, thread_root_post(root_id, dev_id)?);
+
+    for (cmd, response, expected) in thread_banner_cases() {
+        state.clear_banner();
+        let effects = reduce(
+            &mut state,
+            Action::Workspace(WorkspaceAction::CommandExecuted {
+                generation,
+                channel_id: dev_id,
+                root_id: Some(root_id),
+                command_name: cmd.to_owned(),
+                response,
+            }),
+        );
+        assert_eq!(
+            state.banner.as_ref().map(|b| (b.kind, b.text.as_str())),
+            Some((BannerKind::Info, expected.as_str()))
+        );
+        assert!(effects.iter().any(|e| matches!(
+            e,
+            Effect::Query(QueryEffect::RefreshChannels { team_id: tid, .. }) if *tid == team_id
+        )));
+    }
+    Ok(())
+}
+
+#[test]
+fn command_executed_with_root_id_suppresses_banner_when_thread_switched_or_closed()
+-> Result<(), serde_json::Error> {
+    let (mut state, _, _, dev_id) = seeded_state()?;
+    let generation = state.workspace_generation;
+    let (root_id, other_root_id) = (Uuid::from_u128(0x1111), Uuid::from_u128(0x2222));
+
+    let _ = state.open_thread(dev_id, thread_root_post(other_root_id, dev_id)?);
+    let _ = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::CommandExecuted {
+            generation,
+            channel_id: dev_id,
+            root_id: Some(root_id),
+            command_name: "/shrug".to_owned(),
+            response: CommandResponse {
+                response_type: Some(CommandResponseType::Ephemeral),
+                text: "Stale thread".to_owned(),
+                ..CommandResponse::default()
+            },
+        }),
+    );
+    assert!(state.banner.is_none());
+
+    state.close_thread();
+    state.active_channel_id = Some(dev_id);
+    let _ = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::CommandExecuted {
+            generation,
+            channel_id: dev_id,
+            root_id: Some(root_id),
+            command_name: "/shrug".to_owned(),
+            response: CommandResponse {
+                response_type: Some(CommandResponseType::Ephemeral),
+                text: "Closed thread".to_owned(),
+                ..CommandResponse::default()
+            },
+        }),
+    );
+    assert!(state.banner.is_none());
+    Ok(())
+}
+
+#[test]
+fn command_executed_suppresses_banner_in_mismatched_main_views() -> Result<(), serde_json::Error> {
+    let (mut state, _, gen_id, dev_id) = seeded_state()?;
+    let generation = state.workspace_generation;
+    let root_id = Uuid::from_u128(0x3333);
+
+    // Thread command banner is suppressed while viewing Drafts even if the matching thread is open.
+    let _ = state.open_thread(dev_id, thread_root_post(root_id, dev_id)?);
+    state.main_view = MainView::Drafts;
+    let _ = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::CommandExecuted {
+            generation,
+            channel_id: dev_id,
+            root_id: Some(root_id),
+            command_name: "/shrug".to_owned(),
+            response: CommandResponse {
+                response_type: Some(CommandResponseType::Ephemeral),
+                text: "Hidden by drafts".to_owned(),
+                ..CommandResponse::default()
+            },
+        }),
+    );
+    assert!(state.banner.is_none());
+
+    // Channel command banner is suppressed while viewing Threads even if active_channel_id matches.
+    state.active_channel_id = Some(gen_id);
+    state.main_view = MainView::Threads;
+    let _ = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::CommandExecuted {
+            generation,
+            channel_id: gen_id,
+            root_id: None,
+            command_name: "/shrug".to_owned(),
+            response: CommandResponse {
+                response_type: Some(CommandResponseType::Ephemeral),
+                text: "Hidden by threads".to_owned(),
+                ..CommandResponse::default()
+            },
+        }),
+    );
+    assert!(state.banner.is_none());
     Ok(())
 }

@@ -4,12 +4,14 @@ use kerm_chat_api::models::command::{CommandResponse, CommandResponseType};
 use kerm_chat_core::command::is_web_only_server_command;
 use kerm_tui::sanitize_terminal_text;
 use rust_i18n::t;
+use uuid::Uuid;
 
 use super::{Effect, PostEffect, QueryEffect, WorkspaceAction, params::ExecuteCommandParams};
-use crate::state::AppState;
+use crate::state::{AppState, MainView};
 
 pub(super) fn handle_unknown_command(
     state: &mut AppState,
+    target: Option<(Uuid, Option<Uuid>)>,
     trimmed: &str,
     cmd_token: String,
 ) -> Vec<Effect> {
@@ -22,7 +24,7 @@ pub(super) fn handle_unknown_command(
         state.set_error(t!("cmd.web_only", cmd = cmd_token.as_str()).into_owned());
         return Vec::new();
     }
-    let (Some(channel_id), Some(server)) = (state.active_channel_id, state.active_server()) else {
+    let (Some((channel_id, root_id)), Some(server)) = (target, state.active_server()) else {
         return Vec::new();
     };
     vec![Effect::Post(PostEffect::ExecuteCommand(
@@ -31,6 +33,7 @@ pub(super) fn handle_unknown_command(
             subdomain: server.name.clone(),
             team_id: server.effective_team_id(),
             channel_id,
+            root_id,
             command: trimmed.to_owned(),
             command_name: cmd_token,
         },
@@ -40,14 +43,14 @@ pub(super) fn handle_unknown_command(
 pub(super) fn apply_command_executed(
     state: &mut AppState,
     generation: u64,
-    channel_id: uuid::Uuid,
+    target: (Uuid, Option<Uuid>),
     command_name: &str,
     response: &CommandResponse,
 ) -> Vec<Effect> {
     if generation != state.workspace_generation {
         return Vec::new();
     }
-    if state.active_channel_id == Some(channel_id) {
+    if is_command_target_visible(state, target) {
         apply_command_response_banner(state, command_name, response);
     }
 
@@ -59,6 +62,21 @@ pub(super) fn apply_command_executed(
         subdomain: server.name.clone(),
         team_id: server.effective_team_id(),
     })]
+}
+
+fn is_command_target_visible(
+    state: &AppState,
+    (channel_id, root_id): (Uuid, Option<Uuid>),
+) -> bool {
+    root_id.map_or_else(
+        || state.main_view == MainView::Channel && state.active_channel_id == Some(channel_id),
+        |root_post_id| {
+            state.main_view != MainView::Drafts
+                && state.thread.as_deref().is_some_and(|t| {
+                    t.session.channel_id == channel_id && t.session.root_post_id == root_post_id
+                })
+        },
+    )
 }
 
 fn apply_command_response_banner(
@@ -111,9 +129,16 @@ pub(super) fn reduce_server_cmd_or_config(
         WorkspaceAction::CommandExecuted {
             generation,
             channel_id,
+            root_id,
             command_name,
             response,
-        } => apply_command_executed(state, generation, channel_id, &command_name, &response),
+        } => apply_command_executed(
+            state,
+            generation,
+            (channel_id, root_id),
+            &command_name,
+            &response,
+        ),
         WorkspaceAction::CommandFailed {
             generation,
             command_name,
