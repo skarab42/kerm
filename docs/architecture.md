@@ -1,13 +1,13 @@
 # kerm Architecture
 
-## 1. 3-Layer Workspace Layout
+## 1. 4-Layer Workspace Layout
 
-`kerm` is organized as a scalable 3-layer Cargo workspace (`core` → `services` → `apps`) to enforce SRP, keep domain logic testable without a terminal, maximize code reuse across multiple TUIs, and minimize incremental rebuild times:
+`kerm` is organized as a scalable 4-layer Cargo workspace (`core` → `services` / `ui` → `apps`) to enforce SRP, keep domain logic 100% headless and testable without a UI, isolate shared presentation toolkits, and minimize incremental rebuild times:
 
 ```text
 kerm/
 ├── .cargo/config.toml              # global-min-publish-age = "7 days", cargo aliases
-├── .github/workflows/ci.yml        # Windows, macOS, and Linux CI matrix (fmt, clippy, doc, test, dry, deny)
+├── .github/workflows/ci.yml        # Windows, macOS, and Linux CI matrix (fmt, clippy, doc, xtask, test, dry, deny)
 ├── .github/workflows/release-plz.yml # Automated v0.1.x Release PRs, CHANGELOG.md & tag pushes
 ├── .github/workflows/release.yml   # cargo-dist multi-OS binaries & shell/PowerShell installers (v* tags)
 ├── Cargo.toml                      # workspace manifest, strict lints, shared dependencies
@@ -17,18 +17,20 @@ kerm/
 ├── release-plz.toml                # workspace version_group, single v* tag & CHANGELOG.md config
 ├── rust-toolchain.toml             # pinned nightly toolchain (rustfmt + clippy)
 ├── rustfmt.toml                    # formatting rules
+├── xtask/                          # zero-coupling workspace tooling (`cargo xtask check`: 4-layer boundaries + release-plz parity)
 └── crates/
-    ├── core/                       # Shared across ALL services & apps (locale-agnostic)
+    ├── core/                       # 100% headless, UI-agnostic, locale-agnostic foundation
     │   ├── kerm-core/              # BearerToken, SecretStore, OS paths (config/data/cache), atomic/merge TOML helpers, HTTP helpers, rustls CryptoProvider policy, self-updater (`update`)
-    │   ├── kerm-app/               # UI-agnostic app utilities shared across all kerm apps (theme palettes/registry/TOML scaffolding, `[ui]` UiPreferences/UiConfigStore, fuzzy search, emoji, completion, history, i18n helpers, file logging, Unicode-safe dates/text, OS clipboard/notify/launcher, RgbaFrame, BrandIcon matrices, UpdatePhase state machine — zero clap/ratatui/crossterm)
-    │   └── kerm-tui/               # Terminal & CLI primitives (`clap` CommonCliArgs, `[tui]` config, Ratatui Theme adapter & widgets, Crossterm/KeymapPreset/keybinds, TerminalSession, terminal text sanitization, CLI update printer, OSC 8 hyperlinks, OSC 52/99/777/9/0, Halfblocks/Kitty/Sixel, VT100 FrameFixes); re-exports kerm-app
+    │   └── kerm-app/               # UI-agnostic app utilities shared across all kerm apps (theme palettes/registry/TOML scaffolding, `[ui]` UiPreferences/UiConfigStore, fuzzy search, emoji, completion, history, i18n helpers, file logging, Unicode-safe dates/text, OS clipboard/notify/launcher, RgbaFrame, BrandIcon matrices, UpdatePhase state machine — zero clap/ratatui/crossterm)
     ├── services/                   # Pure domain clients & headless engines (0 UI, 0 i18n)
     │   ├── kerm-chat-api/          # Pure HTTP client, domain types, PHP quirk deserializers
     │   ├── kerm-chat-core/         # Headless chat domain core (config, loaders incl. dm/meet, typed LoadErrorReason, pure media/RGBA decoder, domain & onboarding storage models, slash & inline command completion, chat Markdown prep, notifications policy/mentions/cooldown, Pusher v7 payload decoders & RealtimeSyncState, reactions, typing tracker, sidebar partitioning & /mute resolution, post buffer & author/attachment domain helpers, thread sessions & threads inbox, draft store & clear policy, fuzzy lookup & custom status parsing, local permalink upgrade & jump resolution, concurrency sync primitives)
     │   ├── kerm-chat-rt/           # Pusher v7 WebSocket client (equal-jitter reconnect backoff, Wake probe/backoff-interrupt, graceful close) & event decoder
     │   ├── kerm-meet-rt/           # Pure-Rust XMPP-over-WebSocket (RFC 7395), MUC & Jingle signaling
     │   └── kerm-meet-media/        # Pure-Rust WebRTC (str0m), TURN (turns TCP:443), Colibri SCTP, Opus 48 kHz, VP8 decode/encode, cpal audio & nokhwa webcam
-    └── apps/                       # Dedicated TUI binaries (lib.rs + thin main.rs + locales/{en,fr}.toml)
+    ├── ui/                         # Shared presentation toolkits (locale-agnostic, 0 services/*)
+    │   └── kerm-tui/               # Terminal & CLI primitives (`clap` CommonCliArgs, `[tui]` config, Ratatui Theme adapter & widgets, Crossterm/KeymapPreset/keybinds, TerminalSession, terminal text sanitization, CLI update printer, OSC 8 hyperlinks, OSC 52/99/777/9/0, Halfblocks/Kitty/Sixel, VT100 FrameFixes); re-exports kerm-app
+    └── apps/                       # Dedicated app binaries (lib.rs + thin main.rs + locales/{en,fr}.toml)
         ├── kerm-chat/              # Team-chat TUI (TEA loop, widgets, keymap, i18n)
         └── kerm-meet/              # Live conferencing TUI (Lobby, Participants, VU meters, /audio, /camera, /notify, Video Stage + Local Preview, Room Chat)
 ```
@@ -44,9 +46,9 @@ crates/apps/kerm-chat (binary + lib)
  └── kerm-chat-rt     (Pusher v7 WebSocket with jittered backoff, Wake probe & graceful close; depends on kerm-core, kerm-chat-api)
 ```
 
-- `kerm-core`, `kerm-app`, and `crates/services/*` have zero awareness of CLI parsing (`clap`), Ratatui, terminals, or locales.
-- `kerm-tui` is strictly locale-agnostic: each binary in `crates/apps/*` owns its own `locales/{en,fr}.toml` and parity test.
-- Each app in `crates/apps/*` exposes its entrypoint from `lib.rs` (via `app.rs`) with a thin `main.rs`, allowing clean integration testing and future composition into a unified multi-service launcher if desired.
+- `crates/core/*` (`kerm-core`, `kerm-app`) and `crates/services/*` are 100% headless and locale-agnostic: zero awareness of CLI parsing (`clap`), UI toolkits (`ratatui`, `crossterm`), or `rust-i18n`. `kerm-core` has zero internal dependencies, and `services/*` may depend only on `core/*` and same-domain `services/*`.
+- `crates/ui/*` (starting with `kerm-tui`, cleanly extensible to future UI toolkits or frontends) isolates shared, locale-agnostic presentation primitives depending only on `core/*` and `ui/*` (zero `services/*`, zero `rust-i18n`).
+- `crates/apps/*` assemble `core/*`, `services/*`, and `ui/*`, owning their own `locales/{en,fr}.toml` and parity tests. Each app exposes its entrypoint from `lib.rs` (via `app.rs`) with a thin `main.rs`, allowing clean integration testing and future composition into a unified multi-service launcher if desired.
 
 ---
 
@@ -106,8 +108,8 @@ To add a new service `<svc>` (e.g. `meet`, `drive`, `mail`):
 1. **Specify protocol & UX:** Add `docs/services/<svc>/api.md` and `docs/services/<svc>/ux.md`.
 2. **Service crate:** Create `crates/services/kerm-<svc>-api/` depending on `kerm-core` (zero UI, zero i18n, full unit + wire-fixture + HTTP tests).
 3. **App crate:** Create `crates/apps/kerm-<svc>/` (`lib.rs` + `app.rs` + thin `main.rs` + `locales/{en,fr}.toml`) depending on `kerm-core`, `kerm-tui`, and `kerm-<svc>-api`. Reuse `kerm-tui`'s shared UI components (`render_app_shell`, `render_horizontal_divider`, `render_vertical_divider`, `render_centered_spinner`, `render_open_composer`, `render_completion_slot`, `render_ghost_text`, `render_input_box`, `render_modal_frame`, `render_modal_frame_with_padding`, `clear_overlay_rect`, `render_help_modal`, `Keymap`/`CommonKeymap`/`KeymapFile`, `KeymapPickerState`/`render_keymap_picker_modal`, `ThemeRegistry`, `ThemePickerState`/`render_theme_picker_modal`, `NotifySettingsState`/`render_notify_settings_modal`, `UpdateModalState`/`WhatsNewModalState`, `render_banner_toast`, `build_responsive_help_bar`, `build_help_bar_line`, `InputHistory`, fuzzy slash-command and inline `@mention`/`:emoji:` token completion (`detect_inline_token`, `replace_inline_token`, `InlineCycleState`), `map_terminal_event`, `FrameFixes`, and emoji/text/time helpers) rather than duplicating chrome.
-4. **Register internal deps:** Add `kerm-<svc>-api` to `[workspace.dependencies]` in root `Cargo.toml` (workspace members already glob `crates/{core,services,apps}/*`).
-5. **Verify:** Pass `cargo fmt`, `cargo clippy`, `cargo doc` (`RUSTDOCFLAGS="-D warnings"`), `cargo test`, and `cargo deny check`.
+4. **Register internal deps & release metadata:** Add `kerm-<svc>-api` to `[workspace.dependencies]` in root `Cargo.toml` (workspace members already glob `crates/{core,services,ui,apps}/*`), and register every new product crate in `release-plz.toml` (`[[package]]` with `version_group = "kerm"` plus `kerm-chat`'s `changelog_include`).
+5. **Verify:** Pass `cargo fmt`, `cargo clippy`, `cargo doc` (`RUSTDOCFLAGS="-D warnings"`), `cargo xtask check`, `cargo test`, and `cargo deny check`.
 
 ---
 
@@ -144,4 +146,5 @@ To add a new service `<svc>` (e.g. `meet`, `drive`, `mail`):
 
 - **7-Day Dependency Cooldown:** Enforced via `.cargo/config.toml` (`global-min-publish-age = "7 days"`).
 - **Static Analysis & Auditing:** Strict `clippy` (`all`, `pedantic`, `nursery`, `cargo`, `unwrap_used`, `expect_used`, `panic`, `allow_attributes`, `cognitive_complexity <= 10`, `too_many_lines <= 50`) and `cargo-deny`.
+- **Mechanical Workspace Boundaries & Release Parity:** `xtask/` (`cargo xtask check`, `cargo xtask boundaries`, `cargo xtask release-plz`) validates the 4-layer directory layout, `kerm-<domain>-*` service naming, allowed internal dependency directions, `xtask` mutual isolation, transitive UI/i18n external bans, and `release-plz.toml` parity via offline `cargo metadata` on every `prek`, CI, and `cargo test --workspace` run (see [ADR 0004](adr/0004-four-layer-workspace-and-mechanical-boundaries.md)).
 - **Overflow Safety:** `overflow-checks = true` enabled in both `dev` and `release` profiles.

@@ -27,7 +27,7 @@ End-to-end delivery workflow for `kerm`. Strictly obeys `AGENTS.md` and composes
    - Pass **only factual scope** (issue, approved spec/repro + Non-Goals, changed file list, `git diff`). **NEVER** tell a fresh Auditor what bugs were fixed, which files are suspect, or what to re-verify—it must re-audit blindly from scratch.
    - Starting at Round 2+, also pass a compact factual **Accepted Deferrals / No-Go Ledger** listing items already triaged as `DEFERRED` or `NO-GO` in prior rounds, instructing the fresh Auditor to skip them by default unless the latest diff introduces a new regression on them.
 5. **Assume you are never up to date, enforce reuse/layering & Anti-Overengineering / YAGNI:**
-   - Search the web as of the current date for crates, protocols, algorithms, tooling, or OS/terminal quirks (cite sources). Both Implementer and Auditor MUST verify: no reinvented wheel (existing `kerm-core`/`kerm-tui` primitives or mature ecosystem crates), proper layer placement (`core` vs `services` vs `apps`), and shared helpers mutualized where appropriate.
+   - Search the web as of the current date for crates, protocols, algorithms, tooling, or OS/terminal quirks (cite sources). Both Implementer and Auditor MUST verify: no reinvented wheel (existing `kerm-core`/`kerm-app`/`kerm-tui` primitives or mature ecosystem crates), proper layer placement (`core` / `services` / `ui` / `apps`), and shared helpers mutualized where appropriate.
    - **Anti-Overengineering / YAGNI (Implementer & Auditor):** Do not add or demand speculative abstractions, defensive scaffolding, or hundreds of lines of code for theoretical `<1%` edge cases without concrete reproduction or user impact. Prefer the simplest clean idiomatic solution for real invariants; handle exotic edge cases when they actually occur or are required by the spec.
 6. **Issue-scoped PRs & release hygiene:** Keep changes strictly scoped to the approved issue and direct supporting refactors; expanding scope requires explicit user approval. **NEVER manually edit `CHANGELOG.md`** (managed by `release-plz`).
 7. **Human gates are mandatory:** Never code from an ambiguous spec, never post public GitHub comments without user approval, and never stage/commit/push/merge without explicit user instruction.
@@ -70,7 +70,7 @@ Never jump straight into code on an unvetted external issue.
 
 ## Flow 2 — Bug Fix
 
-1. **Scope Escalation Check:** If fixing the bug introduces a new UI/UX component, a new wire/domain model, or spans multiple workspace layers (`core`/`services`/`apps`), run **Flow 3 Phase 1** (mini-Spec + Pre-shot reuse/layering + `tui-design` if UI + Human Gate) before Step 3 (still keeping the Red test in Step 2).
+1. **Scope Escalation Check:** If fixing the bug introduces a new UI/UX component, a new wire/domain model, or spans multiple workspace layers (`core`/`services`/`ui`/`apps`), run **Flow 3 Phase 1** (mini-Spec + Pre-shot reuse/layering + `tui-design` if UI + Human Gate) before Step 3 (still keeping the Red test in Step 2).
 2. **Branch & Reproduce First (Red):** Create `fix/<N>-<short-slug>` from an up-to-date `main` and mark `#<N>` as `status:in-progress` (removing `status:ready`/`status:triage`). Delegate to an Implementer subagent to add the smallest discriminating regression test at the real boundary and confirm it **fails** before any production edit.
 3. **Fix Cleanly (Green):** Implementer fixes the root cause (respecting `AGENTS.md` reuse, layering, YAGNI, and file/function guardrails) and passes all automated gates (`prek run --all-files`, `cargo test --workspace --locked`, `cargo deny check`) before handing off to the Orchestrator.
 4. **Independent Audit Loop:** After verifying gates passed, Orchestrator spawns an unprimed Independent Auditor (Hard Rules #3–#5) and loops with Implementer + fresh Auditor (passing the Round 2+ Accepted Deferrals Ledger) until `VERDICT: APPROVED` (max 3 rounds before Human Gate escalation).
@@ -86,8 +86,8 @@ Never jump straight into code on an unvetted external issue.
 2. **Draft an actionable spec** covering:
    - **User Scenario (user-facing UX features only):** 1–3 sentences anchoring the user workflow. Omit for refactors or internal/protocol work.
    - **Goal & Non-goals:** Exact observable behavior and explicit out-of-scope boundaries.
-   - **Pre-shot Reuse, Layering & Cleanup:** Existing `kerm-core`/`kerm-tui` primitives or crates to reuse, target workspace layer for each new unit, code to rewrite/replace, and glue/dead code to delete.
-   - **Vertical Slices:** Ordered, independently testable slices (each mapping cleanly to 1 atomic commit) with affected layers (`core` → `services` → `apps`), data/state contracts, and edge cases.
+   - **Pre-shot Reuse, Layering & Cleanup:** Existing `kerm-core`/`kerm-app`/`kerm-tui` primitives or crates to reuse, target workspace layer for each new unit, code to rewrite/replace, and glue/dead code to delete.
+   - **Vertical Slices:** Ordered, independently testable slices (each mapping cleanly to 1 atomic commit) with affected layers (`core` → `services` / `ui` → `apps`), data/state contracts, and edge cases.
    - **Acceptance Criteria & Verification:** Concrete tests and observable checks per slice.
 3. **Challenge & Human Gate:** Surface trade-offs, open questions, and risks directly to the user. Wait for explicit approval before coding.
 4. **Persist Spec, Issue & Branch:**
@@ -108,10 +108,10 @@ Before launching any subagent, the Orchestrator creates a live task list contain
 ## Synchronization & Delivery (Flows 2 & 3)
 
 1. **Documentation & Skill Sync (delegated to Implementer, verified by Auditor):**
-   - Check every contract doc matching touched layers: `services/*` → `api.md` / `protocol.md`, `apps/*/ui` → `ux.md`, `core/*` → `architecture.md`, plus `README.md` and `roadmap.md` (and `AGENTS.md` / skills only when genuinely warranted).
+   - Check every contract doc matching touched layers: `services/*` → `api.md` / `protocol.md`, `apps/*/ui` → `ux.md`, `core/*` / `ui/*` → `architecture.md`, plus `README.md` and `roadmap.md` (and `AGENTS.md` / skills only when genuinely warranted).
    - Adding needed clarity and pruning obsolete/dispersed details are equally valued: keep every doc concise, accurate, and single-source.
 2. **Final Verification Gates (must pass after the last edit, before `VERDICT: APPROVED`):**
-   - `prek run --all-files` (`cargo fmt`, `cargo clippy`, `cargo doc`, `cargo dry4rust`, `jscpd`)
+   - `prek run --all-files` (`cargo fmt`, `cargo clippy`, `cargo doc`, `cargo xtask check`, `cargo dry4rust`, `jscpd`)
    - `cargo test --workspace --locked`
    - `cargo deny check`
    - If `.dry4rust-baseline.json` changed, regenerate cleanly via `cargo dry4rust baseline` (never hand-edit) and verify zero test leaks and zero false negatives.

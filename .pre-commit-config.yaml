@@ -26,6 +26,13 @@ repos:
         types: [rust]
         pass_filenames: false
 
+      - id: cargo-xtask-check
+        name: cargo xtask check (boundaries + release-plz)
+        entry: cargo xtask check
+        language: system
+        types_or: [rust, toml]
+        pass_filenames: false
+
       - id: cargo-dry4rust
         name: cargo dry4rust (AST duplication gate)
         entry: cargo dry4rust check --path . --exclude target --exclude tests --exclude tests.rs --exclude-tests --min-lines 6 --threshold 0.80 --baseline .dry4rust-baseline.json --max-exact 0 --max-near 0
