@@ -167,6 +167,11 @@ pub(super) fn enter_edit_mode(
     } else {
         sync_channel_draft(state)
     };
+    if let Some(prev) = state.editing_scheduled.as_ref()
+        && prev.root_id.is_some() != in_thread
+    {
+        state.exit_edit_mode(prev.root_id.is_some());
+    }
     state.editing_scheduled = None;
     state.editing_post = Some(EditingPost {
         post_id,
