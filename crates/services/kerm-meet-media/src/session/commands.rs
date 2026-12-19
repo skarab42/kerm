@@ -7,8 +7,7 @@ use tracing::{debug, warn};
 
 use super::{LoopCtx, emit_voice_event};
 use crate::{
-    audio::AudioPipeline,
-    types::{AudioLevelSnapshot, VoiceCommand, VoiceEvent},
+    types::{AudioDeviceStatus, AudioLevelSnapshot, VoiceCommand, VoiceEvent},
     webrtc::VoicePeer,
 };
 
@@ -42,12 +41,19 @@ pub(super) async fn on_audio_tick(
     }
 }
 
+pub(super) async fn apply_audio_device_status(
+    ctx: &mut LoopCtx<'_>,
+    status: AudioDeviceStatus,
+) -> bool {
+    if !status.has_input() {
+        ctx.peer.set_muted(true);
+    }
+    emit_voice_event(ctx.event_tx, VoiceEvent::DeviceStatusChanged(status)).await
+}
+
 async fn poll_audio_device_status(ctx: &mut LoopCtx<'_>) {
     if let Some(status) = ctx.audio.poll_status_change() {
-        if !status.has_input() {
-            ctx.peer.set_muted(true);
-        }
-        let _ = emit_voice_event(ctx.event_tx, VoiceEvent::DeviceStatusChanged(status)).await;
+        let _ = apply_audio_device_status(ctx, status).await;
     }
 }
 
@@ -90,12 +96,8 @@ pub(super) async fn handle_voice_command(
             true
         }
         Some(VoiceCommand::SelectDevices { input, output }) => {
-            *ctx.audio = AudioPipeline::open(input.as_deref(), output.as_deref());
-            emit_voice_event(
-                ctx.event_tx,
-                VoiceEvent::DeviceStatusChanged(ctx.audio.status().clone()),
-            )
-            .await
+            ctx.audio.select_devices(input, output);
+            true
         }
         Some(VoiceCommand::SelectCamera(device)) => {
             ctx.camera_tx.select_camera(device);

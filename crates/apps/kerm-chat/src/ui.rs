@@ -33,6 +33,8 @@ mod sidebar;
 mod sidebar_rows;
 mod status_picker;
 mod stream;
+#[cfg(test)]
+mod stream_cache_tests;
 mod switcher;
 #[cfg(test)]
 mod tests;

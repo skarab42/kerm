@@ -13,6 +13,7 @@ pub(super) struct SessionState {
     active_jingle_sid: Option<String>,
     pub(super) local_presence: MediaFlags,
     pub(super) extdisco_settled: bool,
+    pub(super) pending_ping_id: Option<String>,
     participants: HashMap<String, Participant>,
 }
 
@@ -26,6 +27,7 @@ impl SessionState {
             active_jingle_sid: None,
             local_presence: MediaFlags::default(),
             extdisco_settled: false,
+            pending_ping_id: None,
             participants: HashMap::new(),
         }
     }
@@ -65,11 +67,22 @@ impl SessionState {
         if resource.is_empty() || resource == "focus" {
             return None;
         }
-        if stanza.presence_type.as_deref() == Some("unavailable") {
-            self.participants.remove(resource);
-            return Some(MeetEvent::ParticipantLeft {
-                endpoint_id: resource.to_owned(),
-            });
+        match stanza.presence_type.as_deref() {
+            Some("unavailable") => {
+                self.participants.remove(resource);
+                return Some(MeetEvent::ParticipantLeft {
+                    endpoint_id: resource.to_owned(),
+                });
+            }
+            Some(other) => {
+                tracing::debug!(
+                    from = %stanza.from,
+                    presence_type = other,
+                    "ignoring non-available MUC presence stanza"
+                );
+                return None;
+            }
+            None => {}
         }
 
         let is_self = resource == self.local_endpoint_id;
@@ -117,5 +130,68 @@ impl SessionState {
             body,
             timestamp_ms,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SessionState;
+    use crate::{
+        DisplayName, EndpointId, MeetEvent, MeetSessionConfig, RoomName, xml::PresenceStanza,
+    };
+
+    fn test_state() -> Result<SessionState, crate::MeetRtError> {
+        let mut cfg =
+            MeetSessionConfig::production(RoomName::parse("demo")?, DisplayName::parse("Me")?);
+        cfg.endpoint_id = EndpointId::parse("local1")?;
+        Ok(SessionState::new(&cfg))
+    }
+
+    fn presence(from: &str, presence_type: Option<&str>) -> PresenceStanza {
+        PresenceStanza {
+            from: from.to_owned(),
+            presence_type: presence_type.map(str::to_owned),
+            nick: None,
+            audio_muted: None,
+            video_muted: None,
+            is_self_presence: false,
+            raised_hand: None,
+            role: None,
+        }
+    }
+
+    #[test]
+    fn apply_presence_ignores_error_and_other_non_available_types() -> Result<(), crate::MeetRtError>
+    {
+        let mut state = test_state()?;
+
+        for kind in ["error", "probe", "subscribe"] {
+            let event = state.apply_presence(presence("room@conference.example/ghost", Some(kind)));
+            assert!(
+                event.is_none(),
+                "presence type={kind} must not emit a participant event"
+            );
+            assert!(
+                !state.participants.contains_key("ghost"),
+                "presence type={kind} must not insert ghost into participants"
+            );
+        }
+
+        let joined = state.apply_presence(presence("room@conference.example/alice", None));
+        assert!(
+            matches!(joined, Some(MeetEvent::ParticipantUpserted(p)) if p.endpoint_id == "alice")
+        );
+        assert!(state.participants.contains_key("alice"));
+
+        let left = state.apply_presence(presence(
+            "room@conference.example/alice",
+            Some("unavailable"),
+        ));
+        assert!(matches!(
+            left,
+            Some(MeetEvent::ParticipantLeft { endpoint_id }) if endpoint_id == "alice"
+        ));
+        assert!(!state.participants.contains_key("alice"));
+        Ok(())
     }
 }

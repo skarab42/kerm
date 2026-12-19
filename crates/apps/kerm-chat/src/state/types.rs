@@ -1,8 +1,6 @@
 //! TUI-specific value types paired with UI-agnostic domain types re-exported from
 //! [`kerm_chat_core::domain`] and [`kerm_chat_core::model`].
 
-use std::collections::HashMap;
-
 pub(crate) use kerm_chat_core::{
     domain::{
         ChannelEntry, EditingPost, LoadStatus, LoadedPostPage, MutedVisibility, PaginationState,
@@ -12,7 +10,7 @@ pub(crate) use kerm_chat_core::{
     realtime::RealtimeSyncState,
 };
 pub(crate) use kerm_tui::{BannerKind, CompletionVisibility};
-use ratatui::{layout::Rect, text::Line};
+use ratatui::layout::Rect;
 use uuid::Uuid;
 
 /// Currently focused UI pane.
@@ -114,27 +112,6 @@ pub(crate) struct InlineScrollbarHit {
     pub(crate) width: u16,
     /// Maximum horizontal scroll offset for this block.
     pub(crate) max_scroll_x: u16,
-}
-
-/// Cached rendered message stream lines keyed by `(posts_revision, width, selection, focus, osc8)`.
-#[derive(Debug, Default)]
-pub(crate) struct MessageRenderCache {
-    pub(crate) revision: u64,
-    pub(crate) width: u16,
-    pub(crate) selected_post_id: Option<Uuid>,
-    pub(crate) messages_focused: bool,
-    pub(crate) osc8_hyperlinks: bool,
-    pub(crate) total_lines: u16,
-    /// Cumulative wrapped-row offsets (`offsets[i]` = wrapped rows before logical line `i`).
-    pub(crate) line_offsets: Vec<u32>,
-    pub(crate) post_spans: Vec<PostSpan>,
-    /// Maximum horizontal overflow per post (only populated for posts that overflow horizontally).
-    pub(crate) post_max_scroll_x: HashMap<Uuid, u16>,
-    /// Inline horizontal scrollbar hit targets for mouse click handling.
-    pub(crate) scrollbar_hits: Vec<InlineScrollbarHit>,
-    pub(crate) lines: Vec<Line<'static>>,
-    /// Per-logical-line clickable hyperlink runs parallel to `lines`.
-    pub(crate) line_links: Vec<Vec<LineLink>>,
 }
 
 /// Dismissible notification toast rendered above the composer.

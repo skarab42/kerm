@@ -179,3 +179,176 @@ async fn run_cancel_or_decline(
         message: message.into_owned(),
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        io::{Read, Write},
+        net::TcpListener,
+        thread,
+    };
+
+    use kerm_chat_api::{BearerToken, ChatClient, ConferenceJoin, HostResolver, Subdomain, Url};
+    use kerm_chat_core::loader::LoadErrorReason;
+    use uuid::Uuid;
+
+    use super::{build_ready_action, execute_meet_api};
+    use crate::action::{Action, MeetAction, MeetEffect};
+
+    fn sample_join(url: &str) -> Result<ConferenceJoin, Box<dyn std::error::Error>> {
+        Ok(ConferenceJoin {
+            id: "call-1".to_owned(),
+            channel_id: Uuid::from_u128(1).to_string(),
+            url: url.to_owned(),
+            jwt: BearerToken::parse("secret-meet-jwt")?,
+            name: "Standup".to_owned(),
+        })
+    }
+
+    fn http_json(body: &str) -> String {
+        format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+    }
+
+    fn spawn_conference_api(
+        responses: Vec<String>,
+    ) -> Result<ChatClient, Box<dyn std::error::Error>> {
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let addr = listener.local_addr()?;
+        thread::spawn(move || {
+            for resp in responses {
+                if let Ok((mut stream, _)) = listener.accept() {
+                    let mut buf = [0_u8; 4096];
+                    drop(stream.read(&mut buf));
+                    drop(stream.write_all(resp.as_bytes()));
+                    drop(stream.flush());
+                }
+            }
+        });
+        let base = Url::parse(&format!("http://{addr}"))?;
+        let token = BearerToken::parse("ik_meet_tasks_test_token")?;
+        Ok(ChatClient::with_resolver(
+            &token,
+            HostResolver::with_overrides(base.clone(), base),
+        )?)
+    }
+
+    #[test]
+    fn build_ready_action_suppresses_jwt_for_web_only_and_rejects_non_https_url()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let web = build_ready_action(
+            sample_join("https://kmeet.infomaniak.com/room-1?jwt=leak")?,
+            Some("#fallback".to_owned()),
+            Some("Alice".to_owned()),
+            true,
+        )?;
+        assert!(matches!(
+            web,
+            MeetAction::Ready { ref request, .. }
+                if request.web_only
+                    && request.jwt.is_none()
+                    && request.target == "https://kmeet.infomaniak.com/room-1"
+                    && request.subject.as_deref() == Some("Standup")
+        ));
+
+        let native = build_ready_action(
+            sample_join("https://kmeet.infomaniak.com/room-1")?,
+            Some("#fallback".to_owned()),
+            Some("Alice".to_owned()),
+            false,
+        )?;
+        assert!(matches!(
+            native,
+            MeetAction::Ready { ref request, .. }
+                if !request.web_only
+                    && request
+                        .jwt
+                        .as_ref()
+                        .is_some_and(|t| t.expose_secret() == "secret-meet-jwt")
+        ));
+
+        let invalid = build_ready_action(
+            sample_join("http://kmeet.infomaniak.com/room-1")?,
+            None,
+            None,
+            false,
+        );
+        assert_eq!(
+            invalid.err().map(|e| e.reason),
+            Some(LoadErrorReason::MeetInvalidUrl)
+        );
+        Ok(())
+    }
+
+    fn start_or_join_effect(
+        generation: u64,
+        subdomain: Subdomain,
+        channel_id: Uuid,
+        web_only: bool,
+    ) -> MeetEffect {
+        MeetEffect::StartOrJoin {
+            generation,
+            subdomain,
+            channel_id,
+            subject: Some("#ops".to_owned()),
+            nick: Some("Alice".to_owned()),
+            web_only,
+        }
+    }
+
+    #[tokio::test]
+    async fn execute_meet_api_respects_web_only_jwt_suppression_and_invalid_url_error()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let sub = Subdomain::parse("acme")?;
+        let ch_id = Uuid::from_u128(99);
+        let ok_join = format!(
+            r#"{{"id":"c1","channel_id":"{ch_id}","url":"https://kmeet.infomaniak.com/room-ok?token=strip","jwt":"ephemeral-jwt","name":"Ops"}}"#
+        );
+
+        let api_web = spawn_conference_api(vec![http_json("[]"), http_json(&ok_join)])?;
+        let web_action = execute_meet_api(
+            &api_web,
+            ".env",
+            start_or_join_effect(7, sub.clone(), ch_id, true),
+        )
+        .await;
+        assert!(matches!(
+            web_action,
+            Some(Action::Meet(MeetAction::Ready { generation: 7, ref request }))
+                if request.web_only
+                    && request.jwt.is_none()
+                    && request.target == "https://kmeet.infomaniak.com/room-ok"
+        ));
+
+        let api_native = spawn_conference_api(vec![http_json("[]"), http_json(&ok_join)])?;
+        let native_action = execute_meet_api(
+            &api_native,
+            ".env",
+            start_or_join_effect(8, sub.clone(), ch_id, false),
+        )
+        .await;
+        assert!(matches!(
+            native_action,
+            Some(Action::Meet(MeetAction::Ready { generation: 8, ref request }))
+                if !request.web_only && request.jwt.is_some()
+        ));
+
+        let bad_join = format!(
+            r#"{{"id":"c2","channel_id":"{ch_id}","url":"http://kmeet.infomaniak.com/insecure","jwt":"ephemeral-jwt","name":"Ops"}}"#
+        );
+        let api_bad = spawn_conference_api(vec![http_json("[]"), http_json(&bad_join)])?;
+        let bad_action =
+            execute_meet_api(&api_bad, ".env", start_or_join_effect(9, sub, ch_id, false)).await;
+        assert!(matches!(
+            bad_action,
+            Some(Action::Meet(MeetAction::Notice {
+                generation: 9,
+                is_error: true,
+                ..
+            }))
+        ));
+        Ok(())
+    }
+}

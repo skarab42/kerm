@@ -1,7 +1,10 @@
 //! Shared cached stream rendering, viewport windowing, and line-builder helpers
 //! used by both the main channel message stream and the thread reply panel.
 
-use std::{cell::RefCell, collections::HashMap};
+use std::{
+    cell::RefCell,
+    collections::{HashMap, HashSet},
+};
 
 use kerm_chat_api::models::post::Post;
 use kerm_tui::{HyperlinkRegion, Theme};
@@ -18,7 +21,9 @@ use super::{
     linked_markdown::{RenderedLines, collect_visible_hyperlinks},
     message_item::{PostRenderOptions, append_post_lines},
 };
-use crate::state::{AppState, InlineScrollbarHit, LineLink, MessageStreamState, PostSpan};
+use crate::state::{
+    AppState, InlineScrollbarHit, LineLink, MessageStreamState, PostMarkdownCache, PostSpan,
+};
 
 /// Viewport parameters for [`render_cached_stream`].
 #[derive(Clone, Copy)]
@@ -27,6 +32,7 @@ pub(super) struct StreamViewport {
     pub(super) focused: bool,
     pub(super) force_refresh: bool,
     pub(super) osc8_hyperlinks: bool,
+    pub(super) theme: Theme,
 }
 
 /// Output produced by [`StreamBuilder`] for [`MessageRenderCache`].
@@ -37,6 +43,7 @@ pub(super) struct BuiltStream {
     pub(super) spans: Vec<PostSpan>,
     pub(super) post_max_scroll_x: HashMap<Uuid, u16>,
     pub(super) scrollbar_hits: Vec<InlineScrollbarHit>,
+    pub(super) seen_post_ids: HashSet<Uuid>,
 }
 
 /// Visible logical-line slice covering a wrapped-row window.
@@ -48,24 +55,30 @@ pub(super) struct LineWindow {
 }
 
 /// Incremental builder that tracks wrapped visual heights, clickable links, and post spans.
-pub(super) struct StreamBuilder {
+pub(super) struct StreamBuilder<'a> {
     pub(super) lines: Vec<Line<'static>>,
     pub(super) line_links: Vec<Vec<LineLink>>,
     pub(super) heights: Vec<u16>,
     pub(super) spans: Vec<PostSpan>,
     pub(super) post_max_scroll_x: HashMap<Uuid, u16>,
     pub(super) scrollbar_hits: Vec<InlineScrollbarHit>,
+    seen_post_ids: HashSet<Uuid>,
+    post_cache: &'a mut PostMarkdownCache,
     pub(super) visual_y: u16,
     pub(super) width: u16,
     next_link_id: u64,
 }
 
-impl StreamBuilder {
-    pub(super) fn new(width: u16) -> Self {
-        Self::with_link_id_base(width, 0)
+impl<'a> StreamBuilder<'a> {
+    pub(super) fn new(width: u16, post_cache: &'a mut PostMarkdownCache) -> Self {
+        Self::with_link_id_base(width, 0, post_cache)
     }
 
-    pub(super) fn with_link_id_base(width: u16, link_id_base: u64) -> Self {
+    pub(super) fn with_link_id_base(
+        width: u16,
+        link_id_base: u64,
+        post_cache: &'a mut PostMarkdownCache,
+    ) -> Self {
         Self {
             lines: Vec::new(),
             line_links: Vec::new(),
@@ -73,6 +86,8 @@ impl StreamBuilder {
             spans: Vec::new(),
             post_max_scroll_x: HashMap::new(),
             scrollbar_hits: Vec::new(),
+            seen_post_ids: HashSet::new(),
+            post_cache,
             visual_y: 0,
             width,
             next_link_id: link_id_base,
@@ -84,7 +99,10 @@ impl StreamBuilder {
     }
 
     fn push_with_links(&mut self, line: Line<'static>, links: Vec<LineLink>) {
-        let wrapped_h = if self.width == 0 {
+        let wrapped_h = if self.width == 0
+            || (line.width() <= usize::from(self.width)
+                && line.spans.iter().all(|s| !s.content.contains('\n')))
+        {
             1
         } else {
             u16::try_from(
@@ -103,9 +121,21 @@ impl StreamBuilder {
 
     pub(super) fn push_post(&mut self, post: &Post, opts: PostRenderOptions, state: &AppState) {
         let start_line = self.visual_y;
-        let mut rendered = RenderedLines::with_next_link_id(self.next_link_id);
+        let mut rendered = if post.is_system() {
+            RenderedLines::with_next_link_id(self.next_link_id)
+        } else {
+            let prev = self.post_cache.take_post(post.id);
+            RenderedLines::with_post_cache(self.next_link_id, prev)
+        };
         append_post_lines(&mut rendered, post, opts, state);
         self.next_link_id = rendered.next_link_id();
+        if !post.is_system() {
+            #[cfg(test)]
+            self.post_cache.record_parses(rendered.post_cache_parses());
+            let next_cache = rendered.take_post_cache();
+            self.post_cache.store_post(post.id, next_cache);
+            self.seen_post_ids.insert(post.id);
+        }
 
         let mut line_visual_rows = Vec::with_capacity(rendered.lines.len());
         for (line, links) in rendered.lines.into_iter().zip(rendered.links) {
@@ -144,6 +174,7 @@ impl StreamBuilder {
             spans: self.spans,
             post_max_scroll_x: self.post_max_scroll_x,
             scrollbar_hits: self.scrollbar_hits,
+            seen_post_ids: self.seen_post_ids,
         }
     }
 }
@@ -156,7 +187,7 @@ pub(super) fn render_cached_stream(
     stream: &MessageStreamState,
     viewport: StreamViewport,
     hyperlink_out: Option<&RefCell<Vec<HyperlinkRegion>>>,
-    build: impl FnOnce(u16) -> BuiltStream,
+    build: impl FnOnce(u16, &mut PostMarkdownCache) -> BuiltStream,
 ) -> u16 {
     refresh_stream_cache(stream, viewport, build);
     {
@@ -200,7 +231,7 @@ pub(super) fn render_cached_stream(
 fn refresh_stream_cache(
     stream: &MessageStreamState,
     viewport: StreamViewport,
-    build: impl FnOnce(u16) -> BuiltStream,
+    build: impl FnOnce(u16, &mut PostMarkdownCache) -> BuiltStream,
 ) {
     let mut cache = stream.render_cache.borrow_mut();
     let width = viewport.area.width;
@@ -209,9 +240,18 @@ fn refresh_stream_cache(
         || cache.selected_post_id != stream.selected_post_id
         || cache.messages_focused != viewport.focused
         || cache.osc8_hyperlinks != viewport.osc8_hyperlinks
+        || cache.theme != Some(viewport.theme)
         || viewport.force_refresh;
     if dirty {
-        let rendered = build(width);
+        #[cfg(test)]
+        {
+            cache.rebuild_count += 1;
+        }
+        cache
+            .post_markdown
+            .prepare(width, viewport.theme, viewport.osc8_hyperlinks);
+        let rendered = build(width, &mut cache.post_markdown);
+        cache.post_markdown.retain_posts(&rendered.seen_post_ids);
         let line_offsets = cumulative_line_offsets(&rendered.heights);
         let total_lines =
             u16::try_from(line_offsets.last().copied().unwrap_or(0)).unwrap_or(u16::MAX);
@@ -227,6 +267,7 @@ fn refresh_stream_cache(
         cache.selected_post_id = stream.selected_post_id;
         cache.messages_focused = viewport.focused;
         cache.osc8_hyperlinks = viewport.osc8_hyperlinks;
+        cache.theme = Some(viewport.theme);
     }
 }
 

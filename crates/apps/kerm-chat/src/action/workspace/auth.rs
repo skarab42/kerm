@@ -123,6 +123,7 @@ mod tests {
             "/tmp/.env".to_owned(),
         );
 
+        assert!(matches!(state.screen, Screen::Onboarding(_)));
         if let Screen::Onboarding(onboarding) = &state.screen {
             assert_eq!(
                 onboarding.feedback,

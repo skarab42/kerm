@@ -1,21 +1,20 @@
 //! Runtime execution context, realtime task handles, and request coalescing guards.
 
-use std::time::Duration;
+mod realtime_handle;
+
+use std::{collections::HashSet, sync::Arc, time::Duration};
 
 use kerm_chat_api::ChatClient;
 use kerm_chat_core::{
     config::{ConfigStore, UserConfig},
-    loader::LoadError,
+    loader::{ExternalImageClient, LoadError},
     sync::{RefreshCoalescer, SerializedWriteQueue},
 };
-use kerm_chat_rt::RealtimeCommand;
 use kerm_tui::{NotifyCapabilities, TuiPreferences};
-use tokio::{
-    sync::{mpsc, oneshot},
-    task::JoinHandle,
-};
+use tokio::{sync::mpsc, task::JoinHandle};
 use uuid::Uuid;
 
+pub(super) use self::realtime_handle::RealtimeHandle;
 use super::{
     api_tasks::{RefreshChannelsJob, RefreshStatusesParams},
     draft_tasks::DraftTaskKey,
@@ -23,97 +22,14 @@ use super::{
     search_tasks::BookmarkTaskKey,
     send_action, unauthorized_action,
 };
-use crate::action::{Action, WorkspaceAction, params::PostLoadParams};
-
-const REALTIME_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
-
-/// Owns the Pusher session task, its event-forwarding task, and its command sender.
-///
-/// Shutting down or dropping the handle signals the forwarder to stop (dropping `rt_rx` so
-/// `kerm_chat_rt::run_session` sends a WebSocket close frame `ws.close(None)` before exiting)
-/// and waits up to [`REALTIME_SHUTDOWN_TIMEOUT`] before falling back to task abort.
-pub(super) struct RealtimeHandle {
-    session: Option<JoinHandle<()>>,
-    forwarder: JoinHandle<()>,
-    stop_tx: Option<oneshot::Sender<()>>,
-    cmd_tx: mpsc::Sender<RealtimeCommand>,
-}
-
-impl RealtimeHandle {
-    pub(super) const fn new(
-        session: JoinHandle<()>,
-        forwarder: JoinHandle<()>,
-        stop_tx: oneshot::Sender<()>,
-        cmd_tx: mpsc::Sender<RealtimeCommand>,
-    ) -> Self {
-        Self {
-            session: Some(session),
-            forwarder,
-            stop_tx: Some(stop_tx),
-            cmd_tx,
-        }
-    }
-
-    #[cfg(test)]
-    pub(super) fn stub(cmd_tx: mpsc::Sender<RealtimeCommand>) -> Self {
-        let (stop_tx, stop_rx) = oneshot::channel::<()>();
-        let forwarder = tokio::spawn(async move {
-            drop(stop_rx.await);
-        });
-        let session = tokio::spawn(async {});
-        Self::new(session, forwarder, stop_tx, cmd_tx)
-    }
-
-    pub(super) fn send(&self, cmd: RealtimeCommand) {
-        if let Err(err) = self.cmd_tx.try_send(cmd) {
-            tracing::warn!(error = %err, "failed to enqueue realtime command");
-        }
-    }
-
-    /// Interrupts reconnect backoff or immediately probes an active Pusher connection.
-    pub(super) fn wake(&self) {
-        self.send(RealtimeCommand::Wake);
-    }
-
-    /// Gracefully shuts down the realtime session and awaits its WebSocket close handshake up to
-    /// [`REALTIME_SHUTDOWN_TIMEOUT`].
-    pub(super) async fn shutdown(mut self) {
-        drop(self.stop_tx.take());
-        if let Some(mut session) = self.session.take()
-            && tokio::time::timeout(REALTIME_SHUTDOWN_TIMEOUT, &mut session)
-                .await
-                .is_err()
-        {
-            session.abort();
-        }
-    }
-}
-
-impl Drop for RealtimeHandle {
-    fn drop(&mut self) {
-        drop(self.stop_tx.take());
-        let Some(mut session) = self.session.take() else {
-            return;
-        };
-        if let Ok(handle) = tokio::runtime::Handle::try_current() {
-            handle.spawn(async move {
-                if tokio::time::timeout(REALTIME_SHUTDOWN_TIMEOUT, &mut session)
-                    .await
-                    .is_err()
-                {
-                    session.abort();
-                }
-            });
-        } else {
-            self.forwarder.abort();
-            session.abort();
-        }
-    }
-}
+use crate::action::{
+    Action, WorkspaceAction,
+    params::{PostLoadParams, ThreadLoadParams, ThreadsListLoadParams},
+};
 
 pub(super) struct RuntimeContext {
     pub(super) api: Option<ChatClient>,
-    pub(super) external_http: Option<reqwest::Client>,
+    pub(super) external_http: Option<ExternalImageClient>,
     pub(super) store: ConfigStore,
     pub(super) user_config: UserConfig,
     pub(super) tui_prefs: TuiPreferences,
@@ -123,6 +39,8 @@ pub(super) struct RuntimeContext {
     pub(super) channels_refresh: RefreshCoalescer<RefreshChannelsJob>,
     pub(super) statuses_refresh: RefreshCoalescer<RefreshStatusesParams>,
     pub(super) posts_refresh: RefreshCoalescer<PostLoadParams>,
+    pub(super) thread_refresh: RefreshCoalescer<ThreadLoadParams>,
+    pub(super) threads_list_refresh: RefreshCoalescer<ThreadsListLoadParams>,
     pub(super) draft_tasks: SerializedWriteQueue<DraftTaskKey>,
     pub(super) bookmark_tasks: SerializedWriteQueue<BookmarkTaskKey>,
     #[cfg(test)]
@@ -137,19 +55,17 @@ impl RuntimeContext {
         tx: mpsc::Sender<Action>,
         notify_caps: NotifyCapabilities,
     ) -> Self {
-        let external_http = match kerm_core::build_http_client(
-            concat!("kerm-chat/", env!("CARGO_PKG_VERSION")),
-            Duration::from_secs(15),
-        ) {
-            Ok(client) => Some(client),
-            Err(err) => {
-                tracing::warn!(
-                    error = %err,
-                    "failed to build external HTTP client; external image previews disabled"
-                );
-                None
-            }
-        };
+        let external_http =
+            match ExternalImageClient::new(concat!("kerm-chat/", env!("CARGO_PKG_VERSION"))) {
+                Ok(client) => Some(client),
+                Err(err) => {
+                    tracing::warn!(
+                        error = %err,
+                        "failed to build external HTTP client; external image previews disabled"
+                    );
+                    None
+                }
+            };
         Self {
             api,
             external_http,
@@ -162,6 +78,8 @@ impl RuntimeContext {
             channels_refresh: RefreshCoalescer::default(),
             statuses_refresh: RefreshCoalescer::default(),
             posts_refresh: RefreshCoalescer::default(),
+            thread_refresh: RefreshCoalescer::default(),
+            threads_list_refresh: RefreshCoalescer::default(),
             draft_tasks: SerializedWriteQueue::new(),
             bookmark_tasks: SerializedWriteQueue::new(),
             #[cfg(test)]
@@ -173,6 +91,8 @@ impl RuntimeContext {
         self.channels_refresh = RefreshCoalescer::default();
         self.statuses_refresh = RefreshCoalescer::default();
         self.posts_refresh = RefreshCoalescer::default();
+        self.thread_refresh = RefreshCoalescer::default();
+        self.threads_list_refresh = RefreshCoalescer::default();
     }
 
     pub(super) async fn shutdown_realtime(&mut self) {
@@ -235,6 +155,47 @@ impl RuntimeContext {
                 stop_pending
             }
         });
+    }
+
+    /// Spawns a fetch task that shares `known_users`, either coalesced through `coalescer` or
+    /// immediately (optionally clearing any pending trailing refresh).
+    pub(super) fn spawn_fetch<T, F, Fut>(
+        &self,
+        coalescer: &RefreshCoalescer<T>,
+        mode: CoalesceMode,
+        (params, known_users): (T, &HashSet<Uuid>),
+        mut fetch: F,
+    ) where
+        T: Send + 'static,
+        F: FnMut(ChatClient, T, Arc<HashSet<Uuid>>, String) -> Fut + Send + 'static,
+        Fut: Future<Output = Action> + Send,
+    {
+        let known = Arc::new(known_users.clone());
+        match mode {
+            CoalesceMode::Coalesce => {
+                self.spawn_coalesced_api_action(
+                    coalescer,
+                    params,
+                    move |api, env_display, next_params| {
+                        let fut = fetch(api, next_params, Arc::clone(&known), env_display);
+                        async move { Some(fut.await) }
+                    },
+                );
+            }
+            CoalesceMode::ImmediateClearPending => {
+                coalescer.clear_pending();
+                self.spawn_api_action(move |api, env_display| {
+                    let fut = fetch(api, params, known, env_display);
+                    async move { Some(fut.await) }
+                });
+            }
+            CoalesceMode::Immediate => {
+                self.spawn_api_action(move |api, env_display| {
+                    let fut = fetch(api, params, known, env_display);
+                    async move { Some(fut.await) }
+                });
+            }
+        }
     }
 
     pub(super) fn spawn_api_result<T, F, Fut, MapOk>(
@@ -308,6 +269,27 @@ impl RuntimeContext {
                 }
             }
         }))
+    }
+}
+
+/// Coalescing policy for [`RuntimeContext::spawn_fetch`].
+#[derive(Clone, Copy)]
+pub(super) enum CoalesceMode {
+    /// Route through the [`RefreshCoalescer`] (at most 1 in-flight + 1 trailing).
+    Coalesce,
+    /// Run immediately and drop any queued trailing refresh.
+    ImmediateClearPending,
+    /// Run immediately without touching queued refreshes (e.g. pagination).
+    Immediate,
+}
+
+impl CoalesceMode {
+    pub(super) const fn for_paged(coalesce: bool, is_paged: bool) -> Self {
+        match (coalesce, is_paged) {
+            (true, false) => Self::Coalesce,
+            (false, false) => Self::ImmediateClearPending,
+            (_, true) => Self::Immediate,
+        }
     }
 }
 

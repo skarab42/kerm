@@ -1006,4 +1006,39 @@ mod tests {
         );
         Ok(())
     }
+
+    #[test]
+    fn lobby_wraps_long_localized_error_banner_at_80x24() {
+        let _locale = crate::i18n::TestLocaleGuard::set("fr");
+        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+        state.set_error_banner(rust_i18n::t!("error.invalid_nick").into_owned());
+
+        let rendered = render_to_string(&state, 80, 24);
+        assert!(
+            rendered.contains("imprimables"),
+            "expected full wrapped French error banner including 'imprimables', got:\n{rendered}"
+        );
+    }
+
+    #[test]
+    fn lobby_help_bar_reflects_custom_random_room_keybinding() {
+        let _locale = crate::i18n::TestLocaleGuard::set("en");
+        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+        let file = kerm_tui::KeymapFile::parse_toml(
+            r#"[meet.lobby]
+random_room = "Ctrl+R"
+"#,
+        );
+        state.keymap = crate::keymap::MeetKeymap::load(kerm_tui::KeymapPreset::Default, &file);
+
+        let rendered = render_to_string(&state, 80, 24);
+        assert!(
+            rendered.contains("[Ctrl+R]"),
+            "expected custom [Ctrl+R] hint in lobby help bar:\n{rendered}"
+        );
+        assert!(
+            !rendered.contains("[Ctrl+N]"),
+            "hardcoded [Ctrl+N] must not appear when rebound:\n{rendered}"
+        );
+    }
 }

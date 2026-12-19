@@ -1,5 +1,7 @@
 //! Jingle (XEP-0166/0167/0176/0320/0338/0339) domain types for `kerm-meet-rt`.
 
+use std::fmt;
+
 /// Negotiated RTP payload type (`<payload-type>`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JinglePayloadType {
@@ -87,7 +89,9 @@ pub struct JingleSctpMap {
 }
 
 /// ICE + DTLS + optional SCTP transport block for a Jingle content.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+///
+/// Redacts the ICE password (`pwd`) in [`fmt::Debug`].
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct JingleTransport {
     /// ICE username fragment (`ufrag`).
     pub ufrag: String,
@@ -101,6 +105,19 @@ pub struct JingleTransport {
     pub sctpmap: Option<JingleSctpMap>,
     /// Optional JVB Colibri WebSocket bridge URL (`<web-socket url="wss://..."/>`).
     pub colibri_ws_url: Option<String>,
+}
+
+impl fmt::Debug for JingleTransport {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut out = f.debug_struct("JingleTransport");
+        out.field("ufrag", &self.ufrag);
+        out.field("pwd", &"[REDACTED]");
+        out.field("candidates", &self.candidates);
+        out.field("fingerprint", &self.fingerprint);
+        out.field("sctpmap", &self.sctpmap);
+        out.field("colibri_ws_url", &self.colibri_ws_url);
+        out.finish()
+    }
 }
 
 /// Single media or data `<content>` inside a Jingle offer or answer.
@@ -233,5 +250,23 @@ impl JingleSourceUpdate {
             .iter()
             .filter(|c| c.media == "video")
             .flat_map(|c| c.sources.iter())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::JingleTransport;
+
+    #[test]
+    fn jingle_transport_debug_redacts_ice_password() {
+        let tr = JingleTransport {
+            ufrag: "ufrag-public-123".to_owned(),
+            pwd: "ice-secret-pwd-1234567890".to_owned(),
+            ..JingleTransport::default()
+        };
+        let rendered = format!("{tr:?}");
+        assert!(!rendered.contains("ice-secret-pwd-1234567890"));
+        assert!(rendered.contains("[REDACTED]"));
+        assert!(rendered.contains("ufrag-public-123"));
     }
 }

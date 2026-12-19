@@ -3,55 +3,44 @@
 use std::time::Duration;
 
 use kerm_core::{
-    AuthConfig, BearerToken, SECTION_AUTH, SecretStore, http_client_builder, parse_toml_section,
+    AuthConfig, BearerToken, KermPaths, SECTION_AUTH, SecretStore, http_client_builder,
+    parse_toml_section,
 };
-use kerm_meet_rt::{DisplayName, RoomName};
-use kerm_tui::UiConfigStore;
 use reqwest::header::AUTHORIZATION;
 use serde::Deserialize;
+use thiserror::Error;
 use tracing::debug;
 
-use crate::config::ConfigStore;
+use crate::{DisplayName, RoomName};
 
 /// Production endpoint prefix for resolving 10-digit kMeet conference codes.
-pub(crate) const WELCOME_CODE_BASE: &str =
+pub const WELCOME_CODE_BASE: &str =
     "https://welcome.infomaniak.com/api/components/meet/conference/code";
 
 /// Production Infomaniak profile endpoint used for one-shot lobby auto-nick prefill.
-pub(crate) const PROFILE_URL: &str = "https://api.infomaniak.com/2/profile";
+pub const PROFILE_URL: &str = "https://api.infomaniak.com/2/profile";
 
 const CODE_RESOLVE_TIMEOUT: Duration = Duration::from_secs(5);
 const PROFILE_FETCH_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Failure reasons when resolving a 10-digit kMeet conference code.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum CodeResolveError {
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum CodeResolveError {
     /// Server returned HTTP 404 or an error envelope (invalid/expired code).
+    #[error("meeting code not found")]
     NotFound,
     /// Network, TLS, timeout, or malformed response payload failure.
+    #[error("meeting code resolution failed: {0}")]
     Transport(String),
 }
 
-/// Parses a 10-digit kMeet conference code (accepting optional ASCII spaces and hyphens, e.g.
-/// `123-4567-890` or `1234567890`) into its 10 canonical digits.
-#[must_use]
-pub(crate) fn parse_meeting_code(raw: &str) -> Option<String> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    if !trimmed
-        .bytes()
-        .all(|b| b.is_ascii_digit() || b == b'-' || b == b' ')
-    {
-        return None;
-    }
-    let digits: String = trimmed.chars().filter(char::is_ascii_digit).collect();
-    (digits.len() == 10).then_some(digits)
-}
-
 /// Resolves a 10-digit kMeet conference code against Infomaniak's public welcome endpoint.
-pub(crate) async fn resolve_meeting_code(digits: &str) -> Result<RoomName, CodeResolveError> {
+///
+/// # Errors
+///
+/// Returns [`CodeResolveError::NotFound`] if the code does not exist or has expired, or
+/// [`CodeResolveError::Transport`] on network, HTTP, or payload errors.
+pub async fn resolve_meeting_code(digits: &str) -> Result<RoomName, CodeResolveError> {
     resolve_meeting_code_from_base(WELCOME_CODE_BASE, digits, true).await
 }
 
@@ -129,14 +118,17 @@ fn parse_code_response(body: &[u8]) -> Result<RoomName, CodeResolveError> {
     RoomName::parse(&raw_name).map_err(|err| CodeResolveError::Transport(err.to_string()))
 }
 
-/// Resolves an Infomaniak API token from `SecretStore` (`KERM_MEET_API_TOKEN` -> `KERM_API_TOKEN`)
-/// for optional `/2/profile` auto-nick lookup.
+/// Resolves an Infomaniak API token from [`SecretStore`] (`KERM_MEET_API_TOKEN` ->
+/// `KERM_API_TOKEN`) for optional `/2/profile` auto-nick lookup.
 #[must_use]
-pub(crate) fn load_profile_token(store: &ConfigStore) -> Option<BearerToken> {
-    let paths = store.kerm_paths().clone();
+pub fn load_profile_token(paths: KermPaths) -> Option<BearerToken> {
     let table = paths.load_config_table_or_default();
     let auth: AuthConfig = parse_toml_section(&table, SECTION_AUTH);
-    let raw = SecretStore::new(paths, auth.backend).resolve_token("meet")?;
+    resolve_profile_token(&SecretStore::new(paths, auth.backend))
+}
+
+fn resolve_profile_token(store: &SecretStore) -> Option<BearerToken> {
+    let raw = store.resolve_token("meet")?;
     BearerToken::parse(&raw)
         .inspect_err(|err| debug!(error = %err, "ignoring invalid token for profile auto-nick"))
         .ok()
@@ -145,7 +137,7 @@ pub(crate) fn load_profile_token(store: &ConfigStore) -> Option<BearerToken> {
 /// Fetches the authenticated user's display name from `GET https://api.infomaniak.com/2/profile`.
 ///
 /// Silently returns `None` (logging at `debug!` without exposing the token) on any error or timeout.
-pub(crate) async fn fetch_profile_display_name(token: &BearerToken) -> Option<DisplayName> {
+pub async fn fetch_profile_display_name(token: &BearerToken) -> Option<DisplayName> {
     fetch_profile_display_name_from_url(PROFILE_URL, token, true).await
 }
 
@@ -209,7 +201,10 @@ struct ProfileData {
     last: Option<String>,
 }
 
-pub(crate) fn parse_profile_display_name(body: &[u8]) -> Option<DisplayName> {
+/// Parses a validated [`DisplayName`] from an Infomaniak `/2/profile` JSON response body,
+/// falling back from `display_name` to `first_name` + `last_name`.
+#[must_use]
+pub fn parse_profile_display_name(body: &[u8]) -> Option<DisplayName> {
     let envelope: ProfileEnvelope = serde_json::from_slice(body)
         .inspect_err(|err| debug!(error = %err, "failed to decode profile auto-nick JSON"))
         .ok()?;
@@ -237,49 +232,36 @@ mod tests {
     use std::{
         io::{Read, Write},
         net::TcpListener,
+        sync::mpsc,
         thread,
     };
 
-    use kerm_core::BearerToken;
+    use kerm_core::{AuthBackend, BearerToken, KermPaths, SecretStore};
 
     use super::{
         CodeResolveError, fetch_profile_display_name_from_url, parse_code_response,
-        parse_meeting_code, parse_profile_display_name, resolve_meeting_code_from_base,
+        parse_profile_display_name, resolve_meeting_code_from_base, resolve_profile_token,
     };
 
-    fn spawn_once(response: &'static str) -> Result<String, std::io::Error> {
+    fn spawn_once(
+        response: impl Into<String>,
+    ) -> Result<(String, mpsc::Receiver<String>), std::io::Error> {
+        let response = response.into();
         let listener = TcpListener::bind("127.0.0.1:0")?;
         let addr = listener.local_addr()?;
+        let (tx, rx) = mpsc::channel();
         thread::spawn(move || {
             if let Ok((mut stream, _)) = listener.accept() {
-                let mut buf = [0_u8; 1024];
-                drop(stream.read(&mut buf));
+                let mut buf = [0_u8; 4096];
+                let raw_req = stream
+                    .read(&mut buf)
+                    .map_or_default(|n| String::from_utf8_lossy(&buf[..n]).into_owned());
+                drop(tx.send(raw_req));
                 drop(stream.write_all(response.as_bytes()));
                 drop(stream.flush());
             }
         });
-        Ok(format!("http://{addr}"))
-    }
-
-    #[test]
-    fn parses_valid_ten_digit_codes_and_rejects_others() {
-        assert_eq!(
-            parse_meeting_code("123-4567-890").as_deref(),
-            Some("1234567890")
-        );
-        assert_eq!(
-            parse_meeting_code("  1234567890  ").as_deref(),
-            Some("1234567890")
-        );
-        assert_eq!(
-            parse_meeting_code("123 456 7890").as_deref(),
-            Some("1234567890")
-        );
-        assert_eq!(parse_meeting_code("123456789"), None);
-        assert_eq!(parse_meeting_code("12345678901"), None);
-        assert_eq!(parse_meeting_code("room-1234567890"), None);
-        assert_eq!(parse_meeting_code("standup-dev"), None);
-        assert_eq!(parse_meeting_code(""), None);
+        Ok((format!("http://{addr}"), rx))
     }
 
     #[test]
@@ -323,47 +305,102 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn resolves_meeting_code_and_handles_not_found_over_http()
+    async fn resolves_meeting_code_and_handles_not_found_and_server_error_over_http()
     -> Result<(), Box<dyn std::error::Error>> {
         let body =
             r#"{"result":"success","data":{"hostname":"kmeet.infomaniak.com","name":"demo1"}}"#;
-        let resp = Box::leak(
-            format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
-                body.len()
-            )
-            .into_boxed_str(),
+        let resp = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
         );
-        let base_ok = spawn_once(resp)?;
+        let (base_ok, req_rx) = spawn_once(resp)?;
         let room = resolve_meeting_code_from_base(&base_ok, "1234567890", false).await;
         assert_eq!(
             room.ok().map(|r| r.as_str().to_owned()),
             Some("demo1".to_owned())
         );
+        let raw_req = req_rx.recv()?;
+        assert!(
+            raw_req.starts_with("GET /1234567890 HTTP/1.1\r\n"),
+            "unexpected HTTP request line: {raw_req:?}"
+        );
 
-        let base_404 = spawn_once("HTTP/1.1 404 Not Found\r\nContent-Length: 2\r\n\r\n{}")?;
+        let (base_404, _) = spawn_once("HTTP/1.1 404 Not Found\r\nContent-Length: 2\r\n\r\n{}")?;
         let missing = resolve_meeting_code_from_base(&base_404, "0000000000", false).await;
         assert_eq!(missing, Err(CodeResolveError::NotFound));
+
+        let (base_500, _) =
+            spawn_once("HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\n\r\n")?;
+        let failed = resolve_meeting_code_from_base(&base_500, "1234567890", false).await;
+        assert!(
+            matches!(failed, Err(CodeResolveError::Transport(ref msg)) if msg.contains("500")),
+            "expected Transport error for HTTP 500, got {failed:?}"
+        );
         Ok(())
     }
 
     #[tokio::test]
-    async fn fetches_profile_display_name_over_http() -> Result<(), Box<dyn std::error::Error>> {
+    async fn fetches_profile_display_name_with_bearer_header_and_handles_non_200()
+    -> Result<(), Box<dyn std::error::Error>> {
         let body = r#"{"result":"success","data":{"display_name":"Claire Moreau"}}"#;
-        let resp = Box::leak(
-            format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
-                body.len()
-            )
-            .into_boxed_str(),
+        let resp = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
         );
-        let url = spawn_once(resp)?;
+        let (url, req_rx) = spawn_once(resp)?;
         let token = BearerToken::parse("test-token-123")?;
         let name = fetch_profile_display_name_from_url(&url, &token, false).await;
         assert_eq!(
             name.map(|d| d.as_str().to_owned()),
             Some("Claire Moreau".to_owned())
         );
+        let raw_req = req_rx.recv()?;
+        assert!(
+            raw_req
+                .to_ascii_lowercase()
+                .contains("authorization: bearer test-token-123"),
+            "missing Bearer authorization header in request: {raw_req:?}"
+        );
+
+        let (err_url, _) = spawn_once("HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n")?;
+        assert_eq!(
+            fetch_profile_display_name_from_url(&err_url, &token, false).await,
+            None
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn resolves_profile_token_from_secret_store_and_rejects_invalid_values()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let tmp = tempfile::tempdir()?;
+        let paths = KermPaths::from_dir(tmp.path().to_path_buf(), false);
+
+        // Missing token returns None.
+        let empty_store =
+            SecretStore::with_unavailable_keyring(paths.clone(), AuthBackend::Env, "test");
+        assert!(resolve_profile_token(&empty_store).is_none());
+
+        // Service-specific token overrides global token.
+        let valid_store =
+            SecretStore::with_unavailable_keyring(paths.clone(), AuthBackend::Env, "test")
+                .with_env_lookup(|key| match key {
+                    "KERM_MEET_API_TOKEN" => Some("meet-secret-token".to_owned()),
+                    "KERM_API_TOKEN" => Some("global-secret-token".to_owned()),
+                    _ => None,
+                });
+        let resolved = resolve_profile_token(&valid_store);
+        assert_eq!(
+            resolved.as_ref().map(BearerToken::expose_secret),
+            Some("meet-secret-token")
+        );
+
+        // Invalid token (control character) is safely ignored as None.
+        let invalid_store = SecretStore::with_unavailable_keyring(paths, AuthBackend::Env, "test")
+            .with_env_lookup(|key| {
+                (key == "KERM_MEET_API_TOKEN").then(|| "bad\x07token".to_owned())
+            });
+        assert!(resolve_profile_token(&invalid_store).is_none());
         Ok(())
     }
 }

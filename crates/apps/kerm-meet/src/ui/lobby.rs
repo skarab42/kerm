@@ -15,7 +15,7 @@ use ratatui::{
 use rust_i18n::t;
 
 use crate::{
-    keymap::MeetGlobalAction,
+    keymap::{MeetGlobalAction, MeetLobbyAction},
     state::{AppState, LobbyField},
 };
 
@@ -27,7 +27,7 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         .split(area);
 
     let recent_rows = u16::try_from(state.recent_rooms.len().clamp(1, 4)).unwrap_or(1) + 1;
-    let error_rows = u16::from(state.banner.is_some()) * 2;
+    let error_rows = u16::from(state.banner.is_some()) * 3;
     let stage_height = 12 + recent_rows + error_rows;
     let stage_area = centered_rect(vertical[0], 82, stage_height);
     render_card(frame, stage_area, state);
@@ -37,7 +37,9 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     if let Some(k) = km.common.global.primary_key(CommonGlobalAction::FocusNext) {
         entries.push((k, t!("lobby.help_next").into_owned()));
     }
-    entries.push(("Ctrl+N".to_owned(), t!("lobby.help_random").into_owned()));
+    if let Some(k) = km.lobby.primary_key(MeetLobbyAction::RandomRoom) {
+        entries.push((k, t!("lobby.help_random").into_owned()));
+    }
     if let Some(k) = km.global.primary_key(MeetGlobalAction::OpenThemePicker) {
         entries.push((k, t!("lobby.help_theme").into_owned()));
     }
@@ -69,7 +71,7 @@ fn render_card(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
             Constraint::Length(1),                    // breathing space
             Constraint::Min(2),                       // recent rooms
             Constraint::Length(u16::from(has_error)), // breathing space before error
-            Constraint::Length(u16::from(has_error)), // inline error feedback slot
+            Constraint::Length(if has_error { 2 } else { 0 }), // wrapped inline error feedback slot
         ])
         .split(form_area);
 
@@ -93,7 +95,7 @@ fn render_card(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
             ),
             Span::styled(safe, Style::default().fg(color)),
         ]);
-        frame.render_widget(Paragraph::new(line), chunks[9]);
+        frame.render_widget(Paragraph::new(line).wrap(Wrap { trim: false }), chunks[9]);
     }
 }
 

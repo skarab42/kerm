@@ -187,9 +187,17 @@ async fn pump_loop(
                 }
             }
             PumpSignal::Keepalive => {
+                if let Some(missed_id) = state.pending_ping_id.take() {
+                    warn!(ping_id = %missed_id, "XMPP keepalive pong timed out");
+                    return Err(MeetRtError::Protocol(format!(
+                        "XMPP keepalive pong timed out (id={missed_id})"
+                    )));
+                }
                 ping_seq = ping_seq.wrapping_add(1);
-                let iq = build_ping_iq(&format!("ping_{ping_seq}"), &config.xmpp_domain);
+                let ping_id = format!("ping_{ping_seq}");
+                let iq = build_ping_iq(&ping_id, &config.xmpp_domain);
                 send_text(ws, &iq).await?;
+                state.pending_ping_id = Some(ping_id);
             }
             PumpSignal::Message(maybe_msg) => {
                 if !handle_ws_message(ws, event_tx, state, maybe_msg).await? {

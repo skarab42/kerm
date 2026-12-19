@@ -6,8 +6,8 @@ use super::{
     ComposerContext, ComposerStyle, apply_composer_fallback_key, apply_composer_key,
     apply_composer_paste, apply_line_key, apply_line_paste, composer_height,
     configure_composer_textarea, handle_composer_tab_key, line_edit::delete_prev_word,
-    new_composer_textarea, set_composer_cursor, step_composer_history, try_accept_ghost_completion,
-    try_autocomplete_slash,
+    new_composer_textarea, replace_composer_text, set_composer_cursor, step_composer_history,
+    try_accept_ghost_completion, try_autocomplete_slash,
 };
 use crate::{CompletionVisibility, InputHistory, SlashCompletion, Theme, ThemePreset};
 
@@ -448,4 +448,45 @@ fn handle_composer_tab_key_guards_dismissed_backtab_and_restores_visibility() {
     // BackTab now cycles backward while visible
     assert!(handle_composer_tab_key(&mut ctx, &completions, true));
     assert_eq!(ctx.textarea.lines(), &["/help"]);
+}
+
+#[test]
+fn replace_composer_text_sanitizes_terminal_escapes_and_preserves_newlines()
+-> Result<(), std::convert::Infallible> {
+    use ratatui::{Terminal, backend::TestBackend};
+
+    let theme = Theme::monochrome();
+    let style = ComposerStyle::new(&theme, "msg", true);
+    let mut ta = new_composer_textarea(style);
+
+    replace_composer_text(
+        &mut ta,
+        style,
+        "\x1b]52;c;ZGF0YQ==\x07\x1b[31mred\x1b[0m\n@al\x1b]0;evil\x07ice \u{009b}32mok",
+        false,
+    );
+    assert_eq!(ta.lines(), &["red", "@alice ok"]);
+    for line in ta.lines() {
+        assert!(!line.contains('\x1b'));
+        assert!(!line.contains('\x07'));
+        assert!(!line.chars().any(char::is_control));
+    }
+
+    let mut terminal = Terminal::new(TestBackend::new(40, 4))?;
+    terminal.draw(|frame| {
+        frame.render_widget(&ta, frame.area());
+    })?;
+    let rendered: String = terminal
+        .backend()
+        .buffer()
+        .content()
+        .iter()
+        .map(ratatui::buffer::Cell::symbol)
+        .collect();
+    assert!(rendered.contains("red"));
+    assert!(rendered.contains("@alice ok"));
+    assert!(!rendered.contains('\x1b'));
+    assert!(!rendered.contains('\x07'));
+    assert!(!rendered.chars().any(char::is_control));
+    Ok(())
 }

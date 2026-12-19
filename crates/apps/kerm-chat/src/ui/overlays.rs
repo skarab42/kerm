@@ -82,12 +82,11 @@ fn render_filter_input(
             ),
         ])
     } else {
+        let text_budget = usize::from(area.width).saturating_sub(3);
+        let visible = kerm_tui::tail_to_width(&sanitize_terminal_text(query), text_budget);
         Line::from(vec![
             prompt,
-            Span::styled(
-                sanitize_terminal_text(query),
-                Style::default().fg(theme.text),
-            ),
+            Span::styled(visible, Style::default().fg(theme.text)),
             Span::styled("█", Style::default().fg(theme.accent)),
         ])
     };

@@ -1,13 +1,10 @@
 //! Non-wrapping wide block (GFM tables & fenced code blocks) horizontal slicing and inline
 //! scrollbar emission for [`super::append_linked_markdown`].
 
-use kerm_tui::{
-    MarkdownLine, WrappedLinkedRow, linked_spans_width, render_inline_hscrollbar,
-    slice_linked_spans_horizontal,
-};
+use kerm_tui::{LinkedSpan, render_inline_hscrollbar, slice_linked_spans_horizontal};
 use ratatui::text::{Line, Span};
 
-use super::{LinkedMarkdownOpts, RenderedLines, push_wrapped_row};
+use super::{LinkedMarkdownOpts, RenderedLines, push_wrapped_row_spans};
 
 /// Inline horizontal scrollbar emitted within a single post's [`RenderedLines`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,23 +28,16 @@ pub(super) fn append_non_wrapping_block(
     out: &mut RenderedLines,
     prefix: &[Span<'static>],
     prefix_width: usize,
-    block: &[MarkdownLine],
+    block: (&[Vec<LinkedSpan>], usize),
     opts: LinkedMarkdownOpts<'_>,
 ) {
-    let max_line_w = block
-        .iter()
-        .map(|line| linked_spans_width(&line.spans))
-        .max()
-        .unwrap_or(0);
+    let (lines, max_line_w) = block;
     if max_line_w <= opts.max_width {
-        for line in block {
+        for spans in lines {
             let mut active_link = None;
-            push_wrapped_row(
+            push_wrapped_row_spans(
                 out,
-                WrappedLinkedRow {
-                    spans: line.spans.clone(),
-                    hard_continuation: false,
-                },
+                (spans, false),
                 (prefix, "", prefix_width),
                 opts.osc8_hyperlinks,
                 &mut active_link,
@@ -61,15 +51,12 @@ pub(super) fn append_non_wrapping_block(
     let clamped_scroll = opts.scroll_x.min(overflow);
     let scroll_usize = usize::from(clamped_scroll);
 
-    for line in block {
-        let sliced = slice_linked_spans_horizontal(&line.spans, scroll_usize, opts.max_width);
+    for spans in lines {
+        let sliced = slice_linked_spans_horizontal(spans, scroll_usize, opts.max_width);
         let mut active_link = None;
-        push_wrapped_row(
+        push_wrapped_row_spans(
             out,
-            WrappedLinkedRow {
-                spans: sliced,
-                hard_continuation: false,
-            },
+            (&sliced, false),
             (prefix, "", prefix_width),
             opts.osc8_hyperlinks,
             &mut active_link,

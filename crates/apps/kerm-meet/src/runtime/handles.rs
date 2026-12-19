@@ -16,8 +16,19 @@ const COMMAND_CHANNEL_CAPACITY: usize = 32;
 
 pub(super) struct ManagedHandle<C> {
     pub(super) cmd_tx: mpsc::Sender<C>,
-    task: JoinHandle<()>,
-    forwarder: JoinHandle<()>,
+    task: Option<JoinHandle<()>>,
+    forwarder: Option<JoinHandle<()>>,
+}
+
+impl<C> Drop for ManagedHandle<C> {
+    fn drop(&mut self) {
+        if let Some(task) = self.task.take() {
+            task.abort();
+        }
+        if let Some(forwarder) = self.forwarder.take() {
+            forwarder.abort();
+        }
+    }
 }
 
 impl<C: Send + 'static> ManagedHandle<C> {
@@ -42,28 +53,28 @@ impl<C: Send + 'static> ManagedHandle<C> {
 
         Self {
             cmd_tx,
-            task,
-            forwarder,
+            task: Some(task),
+            forwarder: Some(forwarder),
         }
     }
 
-    pub(super) async fn shutdown_gracefully(self, stop_cmd: C, label: &'static str) {
-        let Self {
-            cmd_tx,
-            mut task,
-            forwarder,
-        } = self;
-        if let Err(err) = cmd_tx.try_send(stop_cmd) {
+    pub(super) async fn shutdown_gracefully(mut self, stop_cmd: C, label: &'static str) {
+        if let Err(err) = self.cmd_tx.try_send(stop_cmd) {
             tracing::debug!(error = %err, session = label, "failed to enqueue graceful shutdown");
         }
-        drop(cmd_tx);
-        if tokio::time::timeout(GRACEFUL_DISCONNECT_TIMEOUT, &mut task)
-            .await
-            .is_err()
+        let task = self.task.take();
+        let forwarder = self.forwarder.take();
+        drop(self);
+        if let Some(mut task) = task
+            && tokio::time::timeout(GRACEFUL_DISCONNECT_TIMEOUT, &mut task)
+                .await
+                .is_err()
         {
             task.abort();
         }
-        forwarder.abort();
+        if let Some(forwarder) = forwarder {
+            forwarder.abort();
+        }
     }
 }
 
@@ -108,14 +119,39 @@ pub(super) async fn stop_voice_gracefully(handle: VoiceHandle) {
 
 /// Handle for a solo local webcam preview running before `WebRTC` media starts.
 pub(super) struct LocalPreviewHandle {
-    preview: LocalPreviewInner,
-    forwarder: JoinHandle<()>,
+    preview: Option<LocalPreviewInner>,
+    forwarder: Option<JoinHandle<()>>,
+}
+
+impl Drop for LocalPreviewHandle {
+    fn drop(&mut self) {
+        if let Some(forwarder) = self.forwarder.take() {
+            forwarder.abort();
+        }
+    }
+}
+
+#[cfg(test)]
+struct AbortOnDrop(JoinHandle<()>);
+
+#[cfg(test)]
+impl AbortOnDrop {
+    fn abort(self) {
+        self.0.abort();
+    }
+}
+
+#[cfg(test)]
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
 }
 
 enum LocalPreviewInner {
     Real(LocalCameraPreview),
     #[cfg(test)]
-    Fake(JoinHandle<()>),
+    Fake(AbortOnDrop),
 }
 
 fn spawn_voice_forwarder(
@@ -145,7 +181,10 @@ impl LocalPreviewHandle {
         let (ev_tx, ev_rx) = mpsc::channel::<VoiceEvent>(EVENT_CHANNEL_CAPACITY);
         let preview = LocalPreviewInner::Real(LocalCameraPreview::start(preferred_device, ev_tx));
         let forwarder = spawn_voice_forwarder(ev_rx, generation, ui_tx);
-        Self { preview, forwarder }
+        Self {
+            preview: Some(preview),
+            forwarder: Some(forwarder),
+        }
     }
 
     #[cfg(test)]
@@ -169,17 +208,20 @@ impl LocalPreviewHandle {
         });
         let forwarder = spawn_voice_forwarder(ev_rx, generation, ui_tx);
         Self {
-            preview: LocalPreviewInner::Fake(task),
-            forwarder,
+            preview: Some(LocalPreviewInner::Fake(AbortOnDrop(task))),
+            forwarder: Some(forwarder),
         }
     }
 
-    pub(super) async fn stop(self) {
-        self.forwarder.abort();
-        match self.preview {
-            LocalPreviewInner::Real(preview) => preview.stop().await,
+    pub(super) async fn stop(mut self) {
+        if let Some(forwarder) = self.forwarder.take() {
+            forwarder.abort();
+        }
+        match self.preview.take() {
+            Some(LocalPreviewInner::Real(preview)) => preview.stop().await,
             #[cfg(test)]
-            LocalPreviewInner::Fake(task) => task.abort(),
+            Some(LocalPreviewInner::Fake(task)) => task.abort(),
+            None => {}
         }
     }
 }
@@ -215,4 +257,56 @@ pub(super) fn spawn_fake_voice_handle(generation: u64, ui_tx: mpsc::Sender<Actio
         },
         move |event| Action::Voice { generation, event },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{sync::Arc, time::Duration};
+
+    use tokio::sync::{Notify, mpsc};
+
+    use super::*;
+
+    struct NotifyOnDrop(Arc<Notify>);
+
+    impl Drop for NotifyOnDrop {
+        fn drop(&mut self) {
+            self.0.notify_one();
+        }
+    }
+
+    #[tokio::test]
+    async fn dropping_managed_handle_aborts_pending_task_and_forwarder() {
+        let (ui_tx, mut ui_rx) = mpsc::channel::<Action>(8);
+        let dropped = Arc::new(Notify::new());
+        let dropped_bg = Arc::clone(&dropped);
+
+        let handle = ManagedHandle::<()>::spawn(
+            ui_tx,
+            |_ev_tx: mpsc::Sender<()>, _cmd_rx| async move {
+                let _guard = NotifyOnDrop(dropped_bg);
+                std::future::pending::<()>().await;
+            },
+            |()| Action::Tick,
+        );
+
+        // Let the spawned tasks start running before dropping the handle.
+        tokio::task::yield_now().await;
+        drop(handle);
+
+        // Inner task must be aborted (its drop guard fires even though it ignores `cmd_rx` closure).
+        assert!(
+            tokio::time::timeout(Duration::from_secs(1), dropped.notified())
+                .await
+                .is_ok(),
+            "dropping ManagedHandle must abort the inner task"
+        );
+        // Forwarder must also be aborted, closing `ui_rx`.
+        assert!(
+            tokio::time::timeout(Duration::from_secs(1), ui_rx.recv())
+                .await
+                .is_ok_and(|msg| msg.is_none()),
+            "dropping ManagedHandle must abort the forwarder task"
+        );
+    }
 }

@@ -6,12 +6,14 @@ use std::{
 };
 
 use kerm_chat_api::{BearerToken, ChatClient, ConferenceJoin, Subdomain, Url};
+use kerm_core::{
+    ENV_MEET_JWT, MEET_FLAG_FROM_CHAT, MEET_FLAG_NICK, MEET_FLAG_SUBJECT,
+    normalize_meet_display_name,
+};
 use thiserror::Error;
 use tracing::{info, warn};
 
 use super::{LoadError, errors::call_api};
-
-const ENV_MEET_JWT: &str = "KERM_MEET_JWT";
 
 #[cfg(windows)]
 const MEET_BINARY_NAME: &str = "kerm-meet.exe";
@@ -152,27 +154,21 @@ pub fn find_kerm_meet_binary() -> Option<PathBuf> {
 /// Builds sanitized CLI arguments for spawning `kerm-meet` from a [`MeetLaunchRequest`].
 #[must_use]
 pub fn build_kerm_meet_args(req: &MeetLaunchRequest) -> Vec<String> {
-    let mut args = vec!["--from-chat".to_owned()];
+    let mut args = vec![MEET_FLAG_FROM_CHAT.to_owned()];
     if let Some(subject) = req
         .subject
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
     {
-        args.push(format!("--subject={subject}"));
+        args.push(format!("{MEET_FLAG_SUBJECT}={subject}"));
     }
-    if let Some(nick) = sanitize_valid_meet_nick(req.nick.as_deref()) {
-        args.push(format!("--nick={nick}"));
+    if let Some(nick) = normalize_meet_display_name(req.nick.as_deref()) {
+        args.push(format!("{MEET_FLAG_NICK}={nick}"));
     }
     args.push("--".to_owned());
     args.push(req.target.clone());
     args
-}
-
-fn sanitize_valid_meet_nick(raw: Option<&str>) -> Option<&str> {
-    let trimmed = raw?.trim();
-    let char_count = trimmed.chars().count();
-    ((1..=64).contains(&char_count) && !trimmed.chars().any(char::is_control)).then_some(trimmed)
 }
 
 /// Spawns `kerm-meet` synchronously, passing any JWT strictly via `KERM_MEET_JWT`.
@@ -199,7 +195,54 @@ pub fn spawn_kerm_meet_blocking(bin: &Path, req: &MeetLaunchRequest) -> Result<(
 
 #[cfg(test)]
 mod tests {
-    use super::{MeetLaunchRequest, build_kerm_meet_args, clean_https_browser_url};
+    use std::{
+        io::{Read, Write},
+        net::TcpListener,
+        sync::mpsc,
+        thread,
+    };
+
+    use kerm_chat_api::{BearerToken, ChatClient, HostResolver, Subdomain, Url};
+
+    use super::{
+        MeetLaunchRequest, build_kerm_meet_args, cancel_or_decline_conference,
+        clean_https_browser_url, start_or_answer_conference,
+    };
+
+    fn http_json_response(body: &str) -> String {
+        format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+    }
+
+    type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+    fn spawn_scripted_http(
+        responses: Vec<String>,
+    ) -> TestResult<(ChatClient, mpsc::Receiver<String>)> {
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let addr = listener.local_addr()?;
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || {
+            for resp in responses {
+                if let Ok((mut stream, _)) = listener.accept() {
+                    let mut buf = [0_u8; 4096];
+                    let raw_req = stream
+                        .read(&mut buf)
+                        .map_or_default(|n| String::from_utf8_lossy(&buf[..n]).into_owned());
+                    drop(tx.send(raw_req));
+                    drop(stream.write_all(resp.as_bytes()));
+                    drop(stream.flush());
+                }
+            }
+        });
+        let base = Url::parse(&format!("http://{addr}"))?;
+        let token = BearerToken::parse("ik_meet_loader_test_token")?;
+        let api =
+            ChatClient::with_resolver(&token, HostResolver::with_overrides(base.clone(), base))?;
+        Ok((api, rx))
+    }
 
     #[test]
     fn clean_https_browser_url_strips_jwt_and_rejects_non_https() {
@@ -251,5 +294,103 @@ mod tests {
                 "must drop invalid nick {bad_nick:?}, got {args:?}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn start_or_answer_conference_answers_existing_call_when_present()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let list_body = r#"[{"id":"call-42","channel_id":"chan-1","url":"https://kmeet.infomaniak.com/existing"}]"#;
+        let answer_body = r#"{"id":"call-42","channel_id":"chan-1","url":"https://kmeet.infomaniak.com/existing","jwt":"jwt-existing","name":"Standup"}"#;
+        let (api, rx) = spawn_scripted_http(vec![
+            http_json_response(list_body),
+            http_json_response(answer_body),
+        ])?;
+        let sub = Subdomain::parse("acme")?;
+
+        let joined = start_or_answer_conference(&api, &sub, "chan-1").await?;
+        assert_eq!(joined.id, "call-42");
+        assert_eq!(joined.jwt.expose_secret(), "jwt-existing");
+
+        let req1 = rx.recv()?;
+        let req2 = rx.recv()?;
+        assert!(req1.starts_with("GET /api/v4/conferences HTTP/1.1\r\n"));
+        assert!(req2.starts_with("POST /api/v4/conferences/call-42/answer HTTP/1.1\r\n"));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn start_or_answer_conference_starts_new_call_when_none_matches()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let list_body = r#"[{"id":"call-other","channel_id":"chan-other","url":"https://kmeet.infomaniak.com/other"}]"#;
+        let start_body = r#"{"id":"call-new","channel_id":"chan-1","url":"https://kmeet.infomaniak.com/new-room","jwt":"jwt-new","name":"General"}"#;
+        let (api, rx) = spawn_scripted_http(vec![
+            http_json_response(list_body),
+            http_json_response(start_body),
+        ])?;
+        let sub = Subdomain::parse("acme")?;
+
+        let started = start_or_answer_conference(&api, &sub, "chan-1").await?;
+        assert_eq!(started.id, "call-new");
+        assert_eq!(started.jwt.expose_secret(), "jwt-new");
+
+        let req1 = rx.recv()?;
+        let req2 = rx.recv()?;
+        assert!(req1.starts_with("GET /api/v4/conferences HTTP/1.1\r\n"));
+        assert!(req2.starts_with("POST /api/v4/conferences HTTP/1.1\r\n"));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn cancel_or_decline_conference_returns_false_without_matching_call_and_true_when_found()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let sub = Subdomain::parse("acme")?;
+
+        let (api_none, rx_none) = spawn_scripted_http(vec![http_json_response(
+            r#"[{"id":"call-other","channel_id":"chan-other","url":"https://kmeet.infomaniak.com/other"}]"#,
+        )])?;
+        assert!(!cancel_or_decline_conference(&api_none, &sub, "chan-1", true).await?);
+        assert!(
+            rx_none
+                .recv()?
+                .starts_with("GET /api/v4/conferences HTTP/1.1\r\n")
+        );
+        assert!(rx_none.try_recv().is_err());
+
+        let (api_cancel, rx_cancel) = spawn_scripted_http(vec![
+            http_json_response(
+                r#"[{"id":"call-7","channel_id":"chan-1","url":"https://kmeet.infomaniak.com/r"}]"#,
+            ),
+            http_json_response("{}"),
+        ])?;
+        assert!(cancel_or_decline_conference(&api_cancel, &sub, "chan-1", true).await?);
+        assert!(
+            rx_cancel
+                .recv()?
+                .starts_with("GET /api/v4/conferences HTTP/1.1\r\n")
+        );
+        assert!(
+            rx_cancel
+                .recv()?
+                .starts_with("POST /api/v4/conferences/call-7/cancel HTTP/1.1\r\n")
+        );
+
+        let (api_decline, rx_decline) = spawn_scripted_http(vec![
+            http_json_response(
+                r#"[{"id":"call-8","channel_id":"chan-1","url":"https://kmeet.infomaniak.com/r"}]"#,
+            ),
+            http_json_response("{}"),
+        ])?;
+        assert!(cancel_or_decline_conference(&api_decline, &sub, "chan-1", false).await?);
+        assert!(
+            rx_decline
+                .recv()?
+                .starts_with("GET /api/v4/conferences HTTP/1.1\r\n")
+        );
+        assert!(
+            rx_decline
+                .recv()?
+                .starts_with("POST /api/v4/conferences/call-8/decline HTTP/1.1\r\n")
+        );
+        Ok(())
     }
 }

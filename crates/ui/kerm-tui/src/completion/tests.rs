@@ -94,3 +94,51 @@ fn apply_inline_tab_completion_cycles_forward_and_backward_and_clears_on_edit() 
     ta.insert_char('!');
     assert_eq!(active_inline_token(&ta, &cycle), None);
 }
+
+#[test]
+fn replace_inline_token_sanitizes_terminal_escapes_before_rendering()
+-> Result<(), std::convert::Infallible> {
+    use ratatui::{Terminal, backend::TestBackend};
+
+    let theme = Theme::monochrome();
+    let style = ComposerStyle::new(&theme, "msg", true);
+    let mut ta = TextArea::new(vec!["ping @al".to_owned(), "next".to_owned()]);
+    ta.move_cursor(CursorMove::Jump(0, 8));
+
+    replace_inline_token(&mut ta, style, 5, 8, "@al\x1b]0;evil\x07ice ");
+    assert_eq!(ta.lines(), &["ping @alice ", "next"]);
+    assert_eq!((ta.cursor().0, ta.cursor().1), (0, 12));
+
+    replace_inline_token(
+        &mut ta,
+        style,
+        5,
+        12,
+        "\x1b]52;c;ZGF0YQ==\x07\x1b[31mred\x1b[0m",
+    );
+    assert_eq!(ta.lines(), &["ping red", "next"]);
+    assert_eq!((ta.cursor().0, ta.cursor().1), (0, 8));
+
+    for line in ta.lines() {
+        assert!(!line.contains('\x1b'));
+        assert!(!line.contains('\x07'));
+        assert!(!line.chars().any(char::is_control));
+    }
+
+    let mut terminal = Terminal::new(TestBackend::new(40, 3))?;
+    terminal.draw(|frame| {
+        frame.render_widget(&ta, frame.area());
+    })?;
+    let rendered: String = terminal
+        .backend()
+        .buffer()
+        .content()
+        .iter()
+        .map(ratatui::buffer::Cell::symbol)
+        .collect();
+    assert!(rendered.contains("ping red"));
+    assert!(!rendered.contains('\x1b'));
+    assert!(!rendered.contains('\x07'));
+    assert!(!rendered.chars().any(char::is_control));
+    Ok(())
+}

@@ -4,6 +4,7 @@ mod channels;
 mod dm;
 mod drafts;
 mod errors;
+mod external_image;
 mod files;
 mod meet;
 mod posts;
@@ -36,6 +37,7 @@ pub use self::{
     dm::{TEAM_USERS_PER_PAGE, create_direct_channel, list_team_users, search_users},
     drafts::{delete_draft, load_drafts, upsert_draft},
     errors::{LoadError, LoadErrorKind, LoadErrorReason, classify_api_error, log_and_format_error},
+    external_image::{ExternalImageClient, ExternalImageError, MAX_EXTERNAL_IMAGE_BYTES},
     files::{
         AttachmentPostRequest, download_file, download_file_prefix, send_post_with_attachments,
         upload_pending_attachments,

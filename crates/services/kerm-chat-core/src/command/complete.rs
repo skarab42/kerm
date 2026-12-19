@@ -11,7 +11,7 @@ use kerm_chat_api::models::user::PresenceState;
 
 use super::{
     COMMAND_SPECS, ServerCommand,
-    server::{collides_with_local, is_web_only_server_command},
+    server::{collides_with_local, is_hidden_from_autocomplete},
 };
 
 /// Dynamic workspace candidates supplied by a chat frontend for domain argument completion.
@@ -54,7 +54,7 @@ pub fn complete_command_names_with_server(
     }
     for cmd in server_commands {
         if cmd.name.is_empty()
-            || is_web_only_server_command(&cmd.name)
+            || is_hidden_from_autocomplete(&cmd.name)
             || collides_with_local(&cmd.name, local_defs)
         {
             continue;

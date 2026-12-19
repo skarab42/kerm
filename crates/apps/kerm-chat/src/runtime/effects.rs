@@ -36,7 +36,7 @@ use super::{
         handle_connect_effect, handle_logout_effect, handle_switch_workspace, send_realtime_cmd,
         start_realtime_session, stop_realtime_session, wake_realtime_session,
     },
-    thread_tasks::{spawn_load_thread, spawn_load_threads_list, spawn_thread_post_effect},
+    thread_tasks::{spawn_thread_post_effect, spawn_thread_query},
     transfer_tasks::{dispatch_media_effect, spawn_send_message_with_attachments},
 };
 use crate::{
@@ -237,13 +237,14 @@ fn dispatch_query_effect(
         other @ (QueryEffect::LoadOlderPosts(_) | QueryEffect::LoadNewerPosts(_)) => {
             spawn_paged_posts_query(ctx, other, known_users);
         }
-        QueryEffect::LoadPostThread(params) => spawn_load_thread(ctx, params, known_users),
+        other @ (QueryEffect::LoadPostThread(_) | QueryEffect::LoadThreadsList(_)) => {
+            spawn_thread_query(ctx, other, known_users);
+        }
         QueryEffect::LoadPostForJump {
             generation,
             subdomain,
             post_id,
         } => spawn_load_post_for_jump(ctx, generation, subdomain, post_id),
-        QueryEffect::LoadThreadsList(params) => spawn_load_threads_list(ctx, params, known_users),
         QueryEffect::LoadScheduledPosts {
             generation,
             request_id,

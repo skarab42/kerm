@@ -207,6 +207,28 @@ impl AppState {
         self.thread.is_some() && self.layout.get().narrow_thread_only
     }
 
+    /// Reconciles `focus` when narrow thread-only mode hides the currently focused pane.
+    ///
+    /// Returns `true` when focus moved so callers (such as the runtime render loop) can
+    /// immediately repaint the newly focused thread pane.
+    pub(crate) fn reconcile_narrow_thread_focus(&mut self) -> bool {
+        if self.main_view == MainView::Drafts || !self.is_narrow_thread_only() {
+            return false;
+        }
+        let next = match self.focus {
+            FocusPane::Composer => FocusPane::ThreadComposer,
+            FocusPane::Messages | FocusPane::ThreadsList | FocusPane::DraftsList => {
+                FocusPane::ThreadMessages
+            }
+            FocusPane::Sidebar | FocusPane::ThreadMessages | FocusPane::ThreadComposer => {
+                return false;
+            }
+        };
+        self.focus = next;
+        self.sync_composer_focus();
+        true
+    }
+
     /// Cycles focus forward across visible panes (skipping hidden chat panes in narrow thread view).
     pub(crate) fn cycle_focus(&mut self) {
         self.step_focus(false);

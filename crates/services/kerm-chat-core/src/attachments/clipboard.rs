@@ -62,21 +62,27 @@ fn clipboard_filename() -> String {
 }
 
 #[cfg(target_os = "windows")]
-fn capture_png_bytes() -> Result<Option<Vec<u8>>, ClipboardImageError> {
-    let temp_path = next_temp_png_path();
+fn build_clipboard_command(temp_path: &std::path::Path) -> Command {
     let script = concat!(
         "Add-Type -AssemblyName System.Windows.Forms; ",
         "$img = [System.Windows.Forms.Clipboard]::GetImage(); ",
         "if ($null -eq $img) { exit 2 }; ",
         "$img.Save($env:KERM_CLIP_OUT, [System.Drawing.Imaging.ImageFormat]::Png)"
     );
-
-    let status = Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-STA", "-Command", script])
-        .env("KERM_CLIP_OUT", &temp_path)
+    let mut cmd = Command::new("powershell.exe");
+    cmd.args(["-NoProfile", "-NonInteractive", "-STA", "-Command", script])
+        .env("KERM_CLIP_OUT", temp_path)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stderr(Stdio::null());
+    kerm_core::strip_credential_env_vars(&mut cmd);
+    cmd
+}
+
+#[cfg(target_os = "windows")]
+fn capture_png_bytes() -> Result<Option<Vec<u8>>, ClipboardImageError> {
+    let temp_path = next_temp_png_path();
+    let status = build_clipboard_command(&temp_path)
         .status()
         .map_err(|err| {
             tracing::debug!(error = %err, "failed to invoke Windows clipboard helper");
@@ -87,35 +93,42 @@ fn capture_png_bytes() -> Result<Option<Vec<u8>>, ClipboardImageError> {
 }
 
 #[cfg(target_os = "macos")]
+fn build_clipboard_command(temp_path: &std::path::Path) -> Command {
+    let mut cmd = Command::new("osascript");
+    cmd.args([
+        "-e",
+        r#"set outFile to (POSIX file (system attribute "KERM_CLIP_OUT"))"#,
+        "-e",
+        "try",
+        "-e",
+        "set imgData to the clipboard as «class PNGf»",
+        "-e",
+        "on error",
+        "-e",
+        "error number 2",
+        "-e",
+        "end try",
+        "-e",
+        "set fp to open for access outFile with write permission",
+        "-e",
+        "set eof fp to 0",
+        "-e",
+        "write imgData to fp",
+        "-e",
+        "close access fp",
+    ])
+    .env("KERM_CLIP_OUT", temp_path)
+    .stdin(Stdio::null())
+    .stdout(Stdio::null())
+    .stderr(Stdio::null());
+    kerm_core::strip_credential_env_vars(&mut cmd);
+    cmd
+}
+
+#[cfg(target_os = "macos")]
 fn capture_png_bytes() -> Result<Option<Vec<u8>>, ClipboardImageError> {
     let temp_path = next_temp_png_path();
-    let status = Command::new("osascript")
-        .args([
-            "-e",
-            r#"set outFile to (POSIX file (system attribute "KERM_CLIP_OUT"))"#,
-            "-e",
-            "try",
-            "-e",
-            "set imgData to the clipboard as «class PNGf»",
-            "-e",
-            "on error",
-            "-e",
-            "error number 2",
-            "-e",
-            "end try",
-            "-e",
-            "set fp to open for access outFile with write permission",
-            "-e",
-            "set eof fp to 0",
-            "-e",
-            "write imgData to fp",
-            "-e",
-            "close access fp",
-        ])
-        .env("KERM_CLIP_OUT", &temp_path)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
+    let status = build_clipboard_command(&temp_path)
         .status()
         .map_err(|err| {
             tracing::debug!(error = %err, "failed to invoke macOS clipboard helper");
@@ -130,20 +143,28 @@ fn capture_png_bytes() -> Result<Option<Vec<u8>>, ClipboardImageError> {
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-fn capture_png_bytes() -> Result<Option<Vec<u8>>, ClipboardImageError> {
-    let output = if std::env::var_os("WAYLAND_DISPLAY").is_some() {
-        Command::new("wl-paste")
-            .args(["--no-newline", "--type", "image/png"])
-            .output()
+fn build_clipboard_command(use_wayland: bool) -> Command {
+    let mut cmd = if use_wayland {
+        let mut c = Command::new("wl-paste");
+        c.args(["--no-newline", "--type", "image/png"]);
+        c
     } else {
-        Command::new("xclip")
-            .args(["-selection", "clipboard", "-t", "image/png", "-o"])
-            .output()
-    }
-    .map_err(|err| {
-        tracing::debug!(error = %err, "failed to invoke Linux clipboard helper");
-        ClipboardImageError::Unavailable
-    })?;
+        let mut c = Command::new("xclip");
+        c.args(["-selection", "clipboard", "-t", "image/png", "-o"]);
+        c
+    };
+    kerm_core::strip_credential_env_vars(&mut cmd);
+    cmd
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+fn capture_png_bytes() -> Result<Option<Vec<u8>>, ClipboardImageError> {
+    let output = build_clipboard_command(std::env::var_os("WAYLAND_DISPLAY").is_some())
+        .output()
+        .map_err(|err| {
+            tracing::debug!(error = %err, "failed to invoke Linux clipboard helper");
+            ClipboardImageError::Unavailable
+        })?;
 
     if !output.status.success() || !output.stdout.starts_with(PNG_MAGIC) {
         return Ok(None);
@@ -201,7 +222,11 @@ fn read_and_cleanup_temp_png(
 
 #[cfg(test)]
 mod tests {
-    use super::{AttachmentSizeError, ClipboardImageError, clipboard_filename};
+    use std::ffi::OsStr;
+
+    use super::{
+        AttachmentSizeError, ClipboardImageError, build_clipboard_command, clipboard_filename,
+    };
 
     #[test]
     fn clipboard_filename_matches_expected_timestamp_pattern() {
@@ -226,5 +251,22 @@ mod tests {
             ClipboardImageError::from(AttachmentSizeError::TooLarge),
             ClipboardImageError::Size(AttachmentSizeError::TooLarge)
         );
+    }
+
+    #[test]
+    fn clipboard_command_strips_kerm_credential_env_vars() {
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        let cmd = build_clipboard_command(std::path::Path::new("dummy.png"));
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        let cmd = build_clipboard_command(false);
+
+        let envs: Vec<(&OsStr, Option<&OsStr>)> = cmd.get_envs().collect();
+        for key in kerm_core::CREDENTIAL_ENV_VARS {
+            assert!(
+                envs.iter()
+                    .any(|(k, v)| *k == OsStr::new(key) && v.is_none()),
+                "expected credential env var {key} to be explicitly removed"
+            );
+        }
     }
 }

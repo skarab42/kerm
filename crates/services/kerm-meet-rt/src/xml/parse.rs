@@ -107,6 +107,11 @@ pub enum IncomingStanza {
         /// Terminated Jingle session ID.
         sid: String,
     },
+    /// Generic IQ result stanza carrying its originating IQ identifier (e.g. XEP-0199 pong).
+    IqResult {
+        /// Originating IQ identifier (empty when omitted by peer).
+        id: String,
+    },
     /// IQ error stanza carrying its originating IQ identifier.
     IqError {
         /// Originating IQ identifier (empty when omitted by peer).

@@ -301,3 +301,46 @@ schedule_message = ["Ctrl+Alt+s"]
     );
     Ok(())
 }
+
+#[test]
+fn odd_height_drafts_list_trailing_blank_row_click_is_noop()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+
+    let (mut state, ch_id) = setup_state()?;
+    state.main_view = MainView::Drafts;
+    state.focus = FocusPane::DraftsList;
+    state.drafts_view.tab = DraftsTab::Scheduled;
+    for i in 0..10_u128 {
+        state.scheduled.upsert(sample_scheduled(
+            300 + i,
+            ch_id,
+            &format!("Scheduled {i}"),
+            "",
+            Vec::new(),
+        ));
+    }
+    state.drafts_view.selected_index = 0;
+
+    let _ = render_to_string(&state, 80, 24)?;
+    let list = state.layout.get().drafts_list;
+    assert_eq!(
+        list.height, 16,
+        "8 rendered 2-row items in the 17-row odd body at 80x24 should occupy 16 rows"
+    );
+
+    let fx = crate::action::reduce(
+        &mut state,
+        crate::action::Action::Mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: list.x + 1,
+            row: list.y + list.height,
+            modifiers: KeyModifiers::NONE,
+        }),
+    );
+    assert_eq!(fx.len(), 0);
+    assert_eq!(state.drafts_view.selected_index, 0);
+    assert_eq!(state.main_view, MainView::Drafts);
+    assert!(state.editing_scheduled.is_none());
+    Ok(())
+}

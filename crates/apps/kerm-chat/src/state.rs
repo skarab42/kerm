@@ -13,6 +13,7 @@ mod post_items_picker;
 mod post_nav;
 mod posts;
 mod reactions;
+pub(crate) mod render_cache;
 mod schedule_modal;
 mod search;
 mod sidebar;
@@ -65,6 +66,7 @@ pub(crate) use self::{
     },
     post_items_picker::{PostItemAction, PostItemsPickerState, PostPickerItem},
     reactions::{ReactionCandidate, filtered_reactions_for_post},
+    render_cache::{MediaPreviewTextCache, MessageRenderCache, PostMarkdownCache},
     schedule_modal::{ScheduleModalFocus, ScheduleModalMode, ScheduleModalState, ScheduleSource},
     sidebar_sections::{dm_peer_id, effective_mention_count},
     stream::MessageStreamState,
@@ -73,9 +75,9 @@ pub(crate) use self::{
     types::{
         Banner, BannerKind, ChannelEntry, CompletionVisibility, EditingPost, FocusPane,
         InlineScrollbarHit, LayoutRegions, LineLink, LoadStatus, LoadedPostPage,
-        MAX_CHANNEL_POSTS_BUFFER, MessageRenderCache, MouseCapture, MutedVisibility,
-        POSTS_PAGE_SIZE, PaginationState, PostSpan, RealtimeSyncState, SidebarHeader,
-        SidebarMuteTarget, SidebarRow, SidebarSectionTitle, channel_kind_glyph,
+        MAX_CHANNEL_POSTS_BUFFER, MouseCapture, MutedVisibility, POSTS_PAGE_SIZE, PaginationState,
+        PostSpan, RealtimeSyncState, SidebarHeader, SidebarMuteTarget, SidebarRow,
+        SidebarSectionTitle, channel_kind_glyph,
     },
     typing::TypingIndicator,
 };

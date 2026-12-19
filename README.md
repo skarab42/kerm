@@ -56,7 +56,7 @@ https://github.com/user-attachments/assets/cb451e86-20f4-4cca-9af4-c2dfd1799e9e
   </tr>
 </table>
 
-> **Status:** **`kerm-chat` M4 — Post-MVP & Polish** + **`kerm-meet` Lot 4 (Webcam Send) Complete**. See [Roadmap](docs/roadmap.md) for current progress and upcoming milestones.
+> **Status:** **`kerm-chat` M4 — Post-MVP & Polish** + **`kerm-meet` Lots 0–5 Complete**. See [Roadmap](docs/roadmap.md) for current progress and upcoming milestones.
 
 ## Documentation
 

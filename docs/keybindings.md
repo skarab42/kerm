@@ -148,31 +148,27 @@ Each entry maps a `snake_case` action name to a single key sequence string or an
 
 #### Dedicated Threads View (`ThreadsList` pane)
 
+Inherits `move_up`, `move_down`, `jump_top`, `jump_bottom` (automatically paginates older threads near the bottom), `move_left`/`move_right` (switch between `All` and `Unread` tabs), and `confirm` (open the selected thread in the detail pane without switching channels) from `[common.nav]` (plus `dismiss` from `[common.global]` to return to the active channel composer or close the open thread pane first), plus:
+
 | Keys | Action |
 | --- | --- |
-| `Up`/`Down` (`k`/`j`), `Home`/`End` (`g`/`G`) | Navigate followed threads (automatically paginates older threads near the bottom) |
-| `Left`/`Right` (`h`/`l`) | Switch between `All` and `Unread` tabs |
-| `Enter` | Open the selected thread in the detail pane without switching channels |
 | `o` | Open the selected thread in its parent channel |
 | `m` | Toggle read/unread status on the selected thread |
 | `a` | Mark all followed threads as read |
 | `f` | Unfollow the selected thread |
 | `i` | Focus the open thread composer (or return to the active channel composer if no thread is open) |
-| `Esc` | Return to the active channel composer (or close the open thread pane first) |
 
 #### Dedicated Drafts & Scheduled View (`DraftsList` pane)
 
+Inherits `move_up`, `move_down`, `jump_top`, `jump_bottom`, `move_left`/`move_right` (switch between `Drafts` and `Scheduled` tabs), and `confirm` (on `Drafts`: open target channel/thread focusing composer; on `Scheduled`: edit scheduled message text in target composer) from `[common.nav]` (plus `dismiss` from `[common.global]` to return to the active channel composer), plus:
+
 | Keys | Action |
 | --- | --- |
-| `Up`/`Down` (`k`/`j`), `Home`/`End` (`g`/`G`) | Navigate drafts or scheduled messages |
-| `Left`/`Right` (`h`/`l`) | Switch between `Drafts` and `Scheduled` tabs |
-| `Enter` | On `Drafts`: open target channel/thread focusing composer. On `Scheduled`: edit scheduled message text in target composer |
 | `e` | *(Scheduled tab)* Edit selected scheduled message text in target composer |
 | `r` | *(Scheduled tab)* Open Schedule modal to reschedule selected message |
 | `s` | *(Scheduled tab)* Send selected scheduled message immediately |
 | `d` / `Delete` | Delete selected draft (or retry failed delete) / cancel selected scheduled message |
 | `o` | Open draft (Drafts tab) or jump to target channel/thread (Scheduled tab) |
-| `Esc` | Return to the active channel composer |
 
 #### `[chat.sidebar]`
 

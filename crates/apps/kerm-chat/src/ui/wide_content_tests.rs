@@ -241,6 +241,7 @@ fn media_preview_wide_markdown_scrolls_horizontally_and_renders_bottom_scrollbar
         },
         open_file: None,
         open_url: None,
+        text_cache: crate::state::MediaPreviewTextCache::default(),
     })));
 
     let before = render_to_string(&state, 80, 24)?;
@@ -322,5 +323,69 @@ fn six_column_table_triggers_inline_scrollbar_instead_of_cramping_cells()
     }
     let after = render_to_string(&state, 100, 24)?;
     assert!(after.contains("Primary production cluster"));
+    Ok(())
+}
+
+#[test]
+fn markdown_media_preview_caches_rows_across_scroll_frames_and_rebuilds_on_width_or_theme_change()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::fmt::Write;
+
+    let mut md = String::from("# Long Markdown Preview\n\n");
+    for i in 0..40 {
+        writeln!(md, "- Row {i}: **bold** and `code_{i}`")?;
+    }
+    md.push_str("\n```rust\nlet very_long_identifier = \"0123456789_0123456789_0123456789_0123456789_0123456789_TAIL\";\n```\n");
+
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
+    state.load_status = LoadStatus::Ready;
+    state.open_overlay(Overlay::MediaPreview(Box::new(MediaPreviewState {
+        request_id: 42,
+        subdomain: kerm_chat_api::Subdomain::parse("acme")?,
+        gallery: Vec::new(),
+        gallery_index: 0,
+        title: "long.md".to_owned(),
+        subtitle: "2 KB".to_owned(),
+        content: MediaPreviewContent::Text {
+            raw: md,
+            scroll: 0,
+            scroll_x: 0,
+            is_markdown: true,
+        },
+        open_file: None,
+        open_url: None,
+        text_cache: crate::state::MediaPreviewTextCache::default(),
+    })));
+
+    // Render 20 frames while scrolling vertically and horizontally at constant (width, theme).
+    for step in 0..20 {
+        let _ = render_to_string(&state, 80, 24)?;
+        if step % 2 == 0 {
+            send_key(&mut state, KeyCode::Down, KeyModifiers::NONE);
+        } else {
+            send_key(&mut state, KeyCode::Right, KeyModifiers::NONE);
+        }
+    }
+
+    let build_count = |s: &AppState| match &s.overlay {
+        Overlay::MediaPreview(p) => p.text_cache.build_count(),
+        _ => 0,
+    };
+    assert_eq!(
+        build_count(&state),
+        1,
+        "scrolling at constant (width, theme) must reuse cached preview rows"
+    );
+
+    // Changing width must rebuild once.
+    let _ = render_to_string(&state, 100, 24)?;
+    assert_eq!(build_count(&state), 2);
+
+    // Changing theme must rebuild once.
+    state.theme = kerm_tui::Theme::monochrome();
+    let _ = render_to_string(&state, 100, 24)?;
+    assert_eq!(build_count(&state), 3);
+
     Ok(())
 }

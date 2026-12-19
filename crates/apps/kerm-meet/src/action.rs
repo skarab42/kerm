@@ -11,6 +11,7 @@ mod notify_tests;
 mod overlays;
 #[cfg(test)]
 mod tests;
+mod theme_keymap;
 mod update;
 #[cfg(test)]
 mod update_tests;
@@ -23,12 +24,11 @@ use kerm_meet_media::{
 };
 use kerm_meet_rt::{DisplayName, MeetCommand, MeetEvent, RoomName};
 use kerm_tui::{CompletionVisibility, KeymapFile, KeymapPreset, ThemeFileOutcome, ThemePalette};
-use rust_i18n::t;
 
 pub(crate) use self::notify::sync_window_title;
 use crate::{
     config::MeetNotificationConfig,
-    state::{AppState, AudioPickerState, CameraPickerState, Overlay, RoomFocus, Screen},
+    state::{AppState, Overlay, RoomFocus, Screen},
 };
 
 /// Inbound TEA action processed synchronously by [`reduce`].
@@ -190,11 +190,11 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
         Action::AudioDevicesLoaded {
             generation,
             devices,
-        } => open_audio_picker_overlay(state, generation, devices),
+        } => overlays::open_audio_picker_overlay(state, generation, devices),
         Action::CameraDevicesLoaded {
             generation,
             devices,
-        } => open_camera_picker_overlay(state, generation, devices),
+        } => overlays::open_camera_picker_overlay(state, generation, devices),
         Action::JoinRequested(raw) => {
             state.room_input = raw;
             lobby::try_join_room(state)
@@ -209,85 +209,8 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             Vec::new()
         }
         Action::Update(event) => update::apply_event(state, event),
-        other => reduce_config_action(state, other),
+        other => theme_keymap::reduce_config_action(state, other),
     }
-}
-
-fn reduce_config_action(state: &mut AppState, action: Action) -> Vec<Effect> {
-    match action {
-        Action::KeymapsReloaded(registry) => {
-            let count = registry.custom_count();
-            state.reload_keymaps(registry);
-            state.set_info_banner(t!("keymap.reloaded", count = count).into_owned());
-            Vec::new()
-        }
-        Action::KeymapFileResult(outcome) => apply_keymap_file_result(state, outcome),
-        Action::ThemesReloaded(registry) => {
-            let count = registry.custom_count();
-            state.reload_themes(registry);
-            state.set_info_banner(t!("theme.reloaded", count = count).into_owned());
-            Vec::new()
-        }
-        Action::ThemeFileResult(mut outcome) => {
-            let activated = if let ThemeFileOutcome::Created { name, registry, .. } = &mut outcome {
-                state.theme_registry =
-                    kerm_tui::ThemeRegistry::from_palette_registry(std::mem::take(registry));
-                state.apply_theme_name(name);
-                Some(state.theme_name.clone())
-            } else {
-                None
-            };
-            let (kind, suffix, val) = kerm_tui::theme_file_outcome_banner_parts(outcome);
-            let key = format!("theme.{suffix}");
-            let msg = t!(
-                &key,
-                path = val.as_str(),
-                name = val.as_str(),
-                detail = val.as_str()
-            )
-            .into_owned();
-            if kind == kerm_tui::BannerKind::Info {
-                state.set_info_banner(msg);
-            } else {
-                state.set_error_banner(msg);
-            }
-            activated.map_or_else(Vec::new, |name| vec![Effect::SaveTheme(name)])
-        }
-        _ => Vec::new(),
-    }
-}
-
-fn apply_keymap_file_result(
-    state: &mut AppState,
-    outcome: kerm_tui::KeymapFileOutcome,
-) -> Vec<Effect> {
-    let mut created_name = None;
-    let banner = kerm_tui::apply_keymap_file_outcome(outcome, |name, registry| {
-        state.keymap_registry = registry;
-        state.apply_keymap_name(&name);
-        created_name = Some(state.keymap_name.clone());
-    });
-    let key = format!("keymap.{}", banner.suffix);
-    let detail_str = if banner.detail.is_empty() {
-        banner.value.as_str()
-    } else {
-        banner.detail.as_str()
-    };
-    let text = t!(
-        &key,
-        path = banner.value.as_str(),
-        name = banner.value.as_str(),
-        items = banner.detail.as_str(),
-        sections = banner.detail.as_str(),
-        detail = detail_str,
-        count = banner.count
-    )
-    .into_owned();
-    match banner.kind {
-        kerm_tui::BannerKind::Info => state.set_info_banner(text),
-        kerm_tui::BannerKind::Error => state.set_error_banner(text),
-    }
-    created_name.into_iter().map(Effect::SaveKeymap).collect()
 }
 
 pub(super) fn leave_room(state: &mut AppState) -> Vec<Effect> {
@@ -297,49 +220,6 @@ pub(super) fn leave_room(state: &mut AppState) -> Vec<Effect> {
         effects.push(title_effect);
     }
     effects
-}
-
-fn open_audio_picker_overlay(
-    state: &mut AppState,
-    generation: u64,
-    devices: AudioDevices,
-) -> Vec<Effect> {
-    try_open_room_overlay(state, generation, |st| {
-        Overlay::AudioPicker(AudioPickerState::open(
-            devices,
-            st.preferred_input.as_deref(),
-            st.preferred_output.as_deref(),
-        ))
-    })
-}
-
-fn open_camera_picker_overlay(
-    state: &mut AppState,
-    generation: u64,
-    devices: Vec<CameraDeviceInfo>,
-) -> Vec<Effect> {
-    try_open_room_overlay(state, generation, |st| {
-        Overlay::CameraPicker(CameraPickerState::open(
-            devices,
-            st.preferred_camera.as_deref(),
-        ))
-    })
-}
-
-fn try_open_room_overlay(
-    state: &mut AppState,
-    generation: u64,
-    build: impl FnOnce(&AppState) -> Overlay,
-) -> Vec<Effect> {
-    if generation == state.session_generation
-        && state.screen == Screen::Room
-        && matches!(state.overlay, Overlay::None)
-    {
-        state.keymap.reset_pending();
-        state.overlay = build(state);
-        state.sync_composer_focus();
-    }
-    Vec::new()
 }
 
 fn handle_paste(state: &mut AppState, text: &str) {

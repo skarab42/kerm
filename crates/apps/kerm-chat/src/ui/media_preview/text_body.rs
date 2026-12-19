@@ -14,70 +14,116 @@ use ratatui::{
 
 use crate::{
     format::sanitize_multiline_text,
-    state::{AppState, MediaPreviewContent},
+    state::{
+        AppState, MediaPreviewContent, MediaPreviewState,
+        render_cache::{PreviewCacheKey, PreviewRow},
+    },
 };
 
-struct PreviewRow {
-    spans: Vec<Span<'static>>,
-    scrollable: bool,
+struct VisiblePreviewWindow {
+    lines: Vec<Line<'static>>,
+    text_area: Rect,
+    clamped_x: u16,
+    max_scroll_x: u16,
+    show_hbar: bool,
 }
 
 pub(super) fn render_text_body(
     frame: &mut Frame<'_>,
     area: Rect,
     state: &AppState,
-    content: &MediaPreviewContent,
+    preview: &MediaPreviewState,
 ) {
     let MediaPreviewContent::Text {
         raw,
         scroll,
         scroll_x,
         is_markdown,
-    } = content
+    } = &preview.content
     else {
         return;
     };
-    let safe = sanitize_multiline_text(raw);
     let view_w = usize::from(area.width);
-    let (raw_rows, max_line_w) = build_preview_rows(&safe, *is_markdown, view_w, &state.theme);
+    let key = PreviewCacheKey {
+        request_id: preview.request_id,
+        width: view_w,
+        theme: state.theme,
+        is_markdown: *is_markdown,
+    };
+    let window = preview.text_cache.with_rows(
+        key,
+        || {
+            let safe = sanitize_multiline_text(raw);
+            build_preview_rows(&safe, *is_markdown, view_w, &state.theme)
+        },
+        |rows, max_line_w| {
+            compute_visible_window(rows, max_line_w, area, (*scroll, *scroll_x), state)
+        },
+    );
+
+    let para = Paragraph::new(window.lines).style(Style::default().fg(state.theme.text));
+    frame.render_widget(para, window.text_area);
+
+    if window.show_hbar {
+        let bar_area = Rect {
+            y: area.y.saturating_add(window.text_area.height),
+            height: 1,
+            ..area
+        };
+        render_preview_hscrollbar(
+            frame,
+            bar_area,
+            window.clamped_x,
+            window.max_scroll_x,
+            &state.theme,
+        );
+    }
+}
+
+fn compute_visible_window(
+    rows: &[PreviewRow],
+    max_line_w: usize,
+    area: Rect,
+    (scroll, scroll_x): (u16, u16),
+    state: &AppState,
+) -> VisiblePreviewWindow {
+    let view_w = usize::from(area.width);
     let max_scroll_x = u16::try_from(max_line_w.saturating_sub(view_w)).unwrap_or(u16::MAX);
     let show_hbar = max_scroll_x > 0 && area.height >= 2;
     let text_area = Rect {
         height: area.height.saturating_sub(u16::from(show_hbar)),
         ..area
     };
-    let clamped_x = (*scroll_x).min(max_scroll_x);
-    let visible_lines = slice_preview_lines(raw_rows, clamped_x, max_scroll_x, view_w);
-
-    let total_rows = u16::try_from(visible_lines.len()).unwrap_or(u16::MAX);
+    let total_rows = u16::try_from(rows.len()).unwrap_or(u16::MAX);
     let max_scroll = total_rows.saturating_sub(text_area.height);
+    let clamped_y = scroll.min(max_scroll);
+    let clamped_x = scroll_x.min(max_scroll_x);
+
     let mut regions = state.layout.get();
     regions.overlay_max_scroll = max_scroll;
     regions.overlay_max_scroll_x = max_scroll_x;
     state.layout.set(regions);
 
-    let para = Paragraph::new(visible_lines)
-        .style(Style::default().fg(state.theme.text))
-        .scroll(((*scroll).min(max_scroll), 0));
-    frame.render_widget(para, text_area);
-
-    if show_hbar {
-        let bar_area = Rect {
-            y: area.y.saturating_add(text_area.height),
-            height: 1,
-            ..area
-        };
-        render_preview_hscrollbar(frame, bar_area, clamped_x, max_scroll_x, &state.theme);
+    let start = usize::from(clamped_y).min(rows.len());
+    let end = start
+        .saturating_add(usize::from(text_area.height))
+        .min(rows.len());
+    VisiblePreviewWindow {
+        lines: slice_preview_lines(&rows[start..end], clamped_x, max_scroll_x, view_w),
+        text_area,
+        clamped_x,
+        max_scroll_x,
+        show_hbar,
     }
 }
 
 fn slice_preview_lines(
-    rows: Vec<PreviewRow>,
+    rows: &[PreviewRow],
     scroll_x: u16,
     max_scroll_x: u16,
     view_w: usize,
 ) -> Vec<Line<'static>> {
-    rows.into_iter()
+    rows.iter()
         .map(|row| {
             if row.scrollable && max_scroll_x > 0 {
                 Line::from(slice_styled_spans_horizontal(
@@ -86,7 +132,7 @@ fn slice_preview_lines(
                     view_w,
                 ))
             } else {
-                Line::from(row.spans)
+                Line::from(row.spans.clone())
             }
         })
         .collect()

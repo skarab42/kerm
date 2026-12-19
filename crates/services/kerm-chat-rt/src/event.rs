@@ -71,20 +71,44 @@ pub enum RealtimeEvent {
     Warning(String),
 }
 
+/// Normalized Pusher event name for a newly posted message.
+pub const EVENT_POSTED: &str = "posted";
+
+/// Normalized Pusher event name for an edited message.
+pub const EVENT_POST_EDITED: &str = "post_edited";
+
+/// Normalized Pusher event name for a deleted message.
+pub const EVENT_POST_DELETED: &str = "post_deleted";
+
+/// Normalized Pusher event name for thread read-state updates.
+pub const EVENT_THREAD_READ_CHANGED: &str = "thread_read_changed";
+
+/// Normalized Pusher event name for thread follow-state updates.
+pub const EVENT_THREAD_FOLLOW_CHANGED: &str = "thread_follow_changed";
+
+/// Normalized Pusher event name for scheduled post creation.
+pub const EVENT_SCHEDULED_POST_CREATED: &str = "scheduled_post_created";
+
+/// Normalized Pusher event name for scheduled post updates.
+pub const EVENT_SCHEDULED_POST_UPDATED: &str = "scheduled_post_updated";
+
+/// Normalized Pusher event name for scheduled post deletion.
+pub const EVENT_SCHEDULED_POST_DELETED: &str = "scheduled_post_deleted";
+
 const POST_EVENTS: &[&str] = &[
-    "posted",
-    "post_edited",
-    "post_deleted",
+    EVENT_POSTED,
+    EVENT_POST_EDITED,
+    EVENT_POST_DELETED,
     "post_unread",
     "ephemeral_message",
     "reaction_added",
     "reaction_removed",
     "thread_updated",
-    "thread_read_changed",
-    "thread_follow_changed",
-    "scheduled_post_created",
-    "scheduled_post_updated",
-    "scheduled_post_deleted",
+    EVENT_THREAD_READ_CHANGED,
+    EVENT_THREAD_FOLLOW_CHANGED,
+    EVENT_SCHEDULED_POST_CREATED,
+    EVENT_SCHEDULED_POST_UPDATED,
+    EVENT_SCHEDULED_POST_DELETED,
 ];
 
 const CHANNEL_EVENTS: &[&str] = &[

@@ -12,7 +12,9 @@ use ratatui::{
 use rust_i18n::t;
 
 use self::rows::{build_draft_row, build_scheduled_row};
-use super::threads_view::{compute_tab_rects, render_tabbed_view_shell, tab_style};
+use super::threads_view::{
+    clamped_two_row_list_rect, compute_tab_rects, render_tabbed_view_shell, tab_style,
+};
 use crate::state::{AppState, DraftsTab, FocusPane};
 
 /// Renders the dedicated Drafts & Scheduled workspace panel.
@@ -134,15 +136,18 @@ fn render_body(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     }
     state.drafts_view.scroll_offset.set(offset);
 
-    let mut regions = state.layout.get();
-    regions.drafts_list = area;
-    regions.drafts_list_offset = offset;
-    state.layout.set(regions);
-
+    let total_items = items.len();
     let mut list_state = ListState::default()
         .with_selected(Some(selected))
         .with_offset(offset);
     frame.render_stateful_widget(List::new(items), area, &mut list_state);
+
+    let rendered_offset = list_state.offset();
+    state.drafts_view.scroll_offset.set(rendered_offset);
+    let mut regions = state.layout.get();
+    regions.drafts_list = clamped_two_row_list_rect(area, total_items, rendered_offset);
+    regions.drafts_list_offset = rendered_offset;
+    state.layout.set(regions);
 }
 
 fn render_empty_state(frame: &mut Frame<'_>, area: Rect, state: &AppState) {

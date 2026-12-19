@@ -78,6 +78,7 @@ fn handle_chat_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
 }
 
 fn handle_pane_paste(state: &mut AppState, text: &str) {
+    state.reconcile_narrow_thread_focus();
     match state.focus {
         FocusPane::Composer => {
             if let Some(path) = parse_dropped_file_path(text) {
@@ -132,6 +133,8 @@ pub(super) fn handle_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     if state.overlay != Overlay::None {
         return handle_overlay_key(state, key, &common_outcome);
     }
+
+    state.reconcile_narrow_thread_focus();
 
     if active_pane_is_pending(state) {
         return dispatch_active_pane(state, key);

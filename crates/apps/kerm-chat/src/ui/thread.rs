@@ -17,7 +17,8 @@ use super::{
     thread_chrome::{format_replies_label, render_composer, render_header},
 };
 use crate::state::{
-    AppState, CompletionVisibility, FocusPane, Overlay, PaginationState, ThreadState,
+    AppState, CompletionVisibility, FocusPane, Overlay, PaginationState, PostMarkdownCache,
+    ThreadState,
 };
 
 /// Link ID base for the thread stream so side-by-side split view never collides with channel IDs.
@@ -114,8 +115,7 @@ fn record_thread_regions(state: &AppState, area: Rect, stream: Rect, composer: R
 
 fn render_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState, thread: &ThreadState) {
     let focused = state.focus == FocusPane::ThreadMessages;
-    let force_refresh =
-        thread.session.loading || thread.session.pagination == PaginationState::Loading;
+    let force_refresh = thread.session.loading && thread.reply_count() == 0;
     let hyperlink_out = (state.osc8_hyperlinks && state.overlay == Overlay::None)
         .then_some(&state.hyperlink_regions);
     let top_line = render_cached_stream(
@@ -126,9 +126,10 @@ fn render_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState, thread: &T
             focused,
             force_refresh,
             osc8_hyperlinks: state.osc8_hyperlinks,
+            theme: state.theme,
         },
         hyperlink_out,
-        |width| build_thread_lines(state, thread, width, focused),
+        |width, post_cache| build_thread_lines(state, thread, width, focused, post_cache),
     );
     let mut regions = state.layout.get();
     regions.thread_stream_top_line = top_line;
@@ -140,8 +141,9 @@ fn build_thread_lines(
     thread: &ThreadState,
     width: u16,
     show_selection: bool,
+    post_cache: &mut PostMarkdownCache,
 ) -> BuiltStream {
-    let mut builder = StreamBuilder::with_link_id_base(width, THREAD_LINK_ID_BASE);
+    let mut builder = StreamBuilder::with_link_id_base(width, THREAD_LINK_ID_BASE, post_cache);
 
     if let Some(root) = thread.root_post() {
         let selected = show_selection && thread.stream.selected_post_id == Some(root.id);
@@ -162,7 +164,7 @@ fn build_thread_lines(
 }
 
 fn push_thread_replies(
-    builder: &mut StreamBuilder,
+    builder: &mut StreamBuilder<'_>,
     state: &AppState,
     thread: &ThreadState,
     show_selection: bool,
@@ -214,7 +216,7 @@ fn push_thread_replies(
     }
 }
 
-fn push_thread_notice(builder: &mut StreamBuilder, loading: bool, state: &AppState) {
+fn push_thread_notice(builder: &mut StreamBuilder<'_>, loading: bool, state: &AppState) {
     let line = if loading {
         let spin = spinner_glyph(state.spinner_frame);
         Line::from(vec![

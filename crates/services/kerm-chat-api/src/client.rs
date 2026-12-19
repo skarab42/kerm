@@ -20,6 +20,7 @@ use reqwest::{
     header::{AUTHORIZATION, HeaderMap},
 };
 use serde::{Deserialize, de::DeserializeOwned};
+use tracing::debug;
 use uuid::Uuid;
 
 pub use self::{
@@ -117,13 +118,13 @@ impl ChatClient {
         let status = response.status();
 
         if status == StatusCode::UNAUTHORIZED {
-            let bytes = response.bytes().await.unwrap_or_default();
+            let bytes = read_error_bytes(response).await;
             let (code, reason) = extract_error_details(&bytes);
             return Err(ApiError::Unauthorized { code, reason });
         }
 
         if status == StatusCode::FORBIDDEN {
-            let bytes = response.bytes().await.unwrap_or_default();
+            let bytes = read_error_bytes(response).await;
             let (code, reason) = extract_error_details(&bytes);
             return Err(ApiError::Forbidden { code, reason });
         }
@@ -134,7 +135,7 @@ impl ChatClient {
         }
 
         if !status.is_success() {
-            let bytes = response.bytes().await.unwrap_or_default();
+            let bytes = read_error_bytes(response).await;
             let snippet = String::from_utf8_lossy(&bytes);
             let message = snippet.chars().take(MAX_ERROR_BODY_LEN).collect();
             return Err(ApiError::HttpStatus {
@@ -159,6 +160,16 @@ impl ChatClient {
     ) -> Result<T, ApiError> {
         let url = self.resolver.workspace_url(subdomain, path)?;
         self.send_json(self.http.post(url).json(body)).await
+    }
+}
+
+async fn read_error_bytes(response: reqwest::Response) -> Vec<u8> {
+    match response.bytes().await {
+        Ok(bytes) => bytes.to_vec(),
+        Err(err) => {
+            debug!(%err, "failed to read error response body");
+            Vec::new()
+        }
     }
 }
 

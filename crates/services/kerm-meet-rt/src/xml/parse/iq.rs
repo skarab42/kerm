@@ -24,7 +24,7 @@ pub(super) fn parse_iq(root: &BytesStart<'_>, raw: &str) -> IncomingStanza {
         return parse_jingle_iq(from, id, raw);
     }
     if iq_type == "result" {
-        return parse_iq_result(raw);
+        return parse_iq_result(id, raw);
     }
     IncomingStanza::Unknown
 }
@@ -39,7 +39,7 @@ fn parse_iq_get(raw: &str, from: String, id: String) -> IncomingStanza {
     IncomingStanza::Unknown
 }
 
-fn parse_iq_result(raw: &str) -> IncomingStanza {
+fn parse_iq_result(id: String, raw: &str) -> IncomingStanza {
     if raw.contains(ns::XMPP_BIND)
         && let Some(jid) = extract_element_text(raw, b"jid")
     {
@@ -52,7 +52,7 @@ fn parse_iq_result(raw: &str) -> IncomingStanza {
         let ready = raw.contains("ready='true'") || raw.contains("ready=\"true\"");
         return IncomingStanza::ConferenceReady { ready };
     }
-    IncomingStanza::Unknown
+    IncomingStanza::IqResult { id }
 }
 
 fn parse_extdisco_services(raw: &str) -> Vec<ExtDiscoService> {

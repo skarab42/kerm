@@ -4,8 +4,10 @@
 //! of (or alongside) an SCTP `DataChannel`, and require `ReceiverVideoConstraints` over this channel
 //! before forwarding remote video RTP streams.
 
+use std::time::Duration;
+
 use futures_util::{SinkExt, StreamExt};
-use tokio::sync::mpsc;
+use tokio::{sync::mpsc, task::AbortHandle};
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 use tracing::{debug, info, warn};
 
@@ -17,10 +19,18 @@ use crate::{
 };
 
 const CMD_CAPACITY: usize = 16;
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Handle to a background Colibri WebSocket bridge-channel task (shuts down cleanly on drop).
+/// Handle to a background Colibri WebSocket bridge-channel task (aborts/shuts down cleanly on drop).
 pub(crate) struct ColibriWsHandle {
     cmd_tx: mpsc::Sender<VideoConstraints>,
+    task: AbortHandle,
+}
+
+impl Drop for ColibriWsHandle {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
 }
 
 impl ColibriWsHandle {
@@ -35,8 +45,9 @@ impl ColibriWsHandle {
             return None;
         }
         let (cmd_tx, cmd_rx) = mpsc::channel(CMD_CAPACITY);
-        tokio::spawn(run_colibri_ws(url, initial_constraints, cmd_rx, event_tx));
-        Some(Self { cmd_tx })
+        let task =
+            tokio::spawn(run_colibri_ws(url, initial_constraints, cmd_rx, event_tx)).abort_handle();
+        Some(Self { cmd_tx, task })
     }
 
     /// Sends updated receiver video constraints to JVB without blocking the audio loop.
@@ -52,15 +63,14 @@ type ColibriWs =
 
 async fn run_colibri_ws(
     url: String,
-    initial_constraints: VideoConstraints,
+    mut initial_constraints: VideoConstraints,
     mut cmd_rx: mpsc::Receiver<VideoConstraints>,
     event_tx: mpsc::Sender<VoiceEvent>,
 ) {
     kerm_core::ensure_rustls_provider();
 
-    let Ok((mut ws, _)) = connect_async(&url)
-        .await
-        .inspect_err(|err| warn!(error = %err, "Colibri WebSocket connect failed"))
+    let Some(mut ws) =
+        connect_colibri_ws(&url, &mut initial_constraints, &mut cmd_rx, &event_tx).await
     else {
         return;
     };
@@ -74,24 +84,71 @@ async fn run_colibri_ws(
     pump_colibri_ws(&mut ws, &mut cmd_rx, &event_tx).await;
 }
 
+async fn connect_colibri_ws(
+    url: &str,
+    initial_constraints: &mut VideoConstraints,
+    cmd_rx: &mut mpsc::Receiver<VideoConstraints>,
+    event_tx: &mpsc::Sender<VoiceEvent>,
+) -> Option<ColibriWs> {
+    let connect_fut = tokio::time::timeout(CONNECT_TIMEOUT, connect_async(url));
+    tokio::pin!(connect_fut);
+    loop {
+        tokio::select! {
+            biased;
+            () = event_tx.closed() => {
+                debug!("voice event receiver closed during Colibri WebSocket connect");
+                return None;
+            }
+            maybe_cmd = cmd_rx.recv() => {
+                let Some(updated) = maybe_cmd else {
+                    debug!("Colibri WebSocket handle dropped during connect");
+                    return None;
+                };
+                *initial_constraints = updated;
+            }
+            res = &mut connect_fut => {
+                return match res {
+                    Ok(Ok((ws, _))) => Some(ws),
+                    Ok(Err(err)) => {
+                        warn!(error = %err, "Colibri WebSocket connect failed");
+                        None
+                    }
+                    Err(_) => {
+                        warn!("Colibri WebSocket connect timed out");
+                        None
+                    }
+                };
+            }
+        }
+    }
+}
+
 async fn pump_colibri_ws(
     ws: &mut ColibriWs,
     cmd_rx: &mut mpsc::Receiver<VideoConstraints>,
     event_tx: &mpsc::Sender<VoiceEvent>,
 ) {
     loop {
-        tokio::select! {
+        let keep_going = tokio::select! {
+            biased;
+            () = event_tx.closed() => {
+                close_colibri_ws(ws).await;
+                false
+            }
             maybe_constraints = cmd_rx.recv() => {
-                if !send_updated_constraints(ws, maybe_constraints).await {
-                    return;
-                }
+                send_updated_constraints(ws, maybe_constraints).await
             }
-            maybe_msg = ws.next() => {
-                if !handle_inbound_ws_msg(ws, maybe_msg, event_tx).await {
-                    return;
-                }
-            }
+            maybe_msg = ws.next() => handle_inbound_ws_msg(ws, maybe_msg, event_tx).await,
+        };
+        if !keep_going {
+            return;
         }
+    }
+}
+
+async fn close_colibri_ws(ws: &mut ColibriWs) {
+    if let Err(err) = ws.close(None).await {
+        debug!(error = %err, "Colibri WebSocket close failed");
     }
 }
 
@@ -146,10 +203,18 @@ async fn handle_inbound_ws_msg(
 
 #[cfg(test)]
 mod tests {
-    use tokio::sync::mpsc;
+    use std::time::Duration;
+
+    use futures_util::{SinkExt, StreamExt};
+    use tokio::{
+        net::TcpListener,
+        sync::{mpsc, oneshot},
+        time::timeout,
+    };
+    use tokio_tungstenite::{accept_async, tungstenite::Message};
 
     use super::ColibriWsHandle;
-    use crate::colibri::VideoConstraints;
+    use crate::{colibri::VideoConstraints, types::VoiceEvent};
 
     #[test]
     fn spawn_rejects_disallowed_colibri_urls() {
@@ -170,5 +235,128 @@ mod tests {
             )
             .is_none()
         );
+    }
+
+    #[tokio::test]
+    async fn drop_during_hanging_handshake_cancels_promptly()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let addr = listener.local_addr()?;
+        let (accepted_tx, accepted_rx) = oneshot::channel();
+        let server = tokio::spawn(async move {
+            if let Ok((_stream, _)) = listener.accept().await {
+                if accepted_tx.send(()).is_err() {
+                    return;
+                }
+                // Hold the TCP socket open without completing the WS upgrade.
+                tokio::time::sleep(Duration::from_secs(5)).await;
+            }
+        });
+
+        let (event_tx, mut event_rx) = mpsc::channel(4);
+        let handle = ColibriWsHandle::spawn(
+            format!("ws://{addr}/colibri-ws"),
+            VideoConstraints::default(),
+            event_tx,
+        )
+        .ok_or("expected loopback Colibri URL to be accepted")?;
+
+        // Wait until the TCP connection is accepted (hanging in WS upgrade), then drop handle.
+        timeout(Duration::from_secs(1), accepted_rx).await??;
+        drop(handle);
+
+        let closed = timeout(Duration::from_millis(200), event_rx.recv()).await?;
+        assert!(
+            closed.is_none(),
+            "Colibri task must exit and drop event_tx promptly after handle drop"
+        );
+        server.abort();
+        Ok(())
+    }
+
+    fn spawn_mock_jvb_server(
+        listener: TcpListener,
+        initial_tx: oneshot::Sender<String>,
+        updated_tx: oneshot::Sender<String>,
+    ) -> tokio::task::JoinHandle<Result<(), String>> {
+        tokio::spawn(async move {
+            let (stream, _) = listener
+                .accept()
+                .await
+                .map_err(|err| format!("accept failed: {err}"))?;
+            let mut ws = accept_async(stream)
+                .await
+                .map_err(|err| format!("ws upgrade failed: {err}"))?;
+
+            let Some(Ok(Message::Text(initial))) = ws.next().await else {
+                return Err("missing initial constraints frame".to_owned());
+            };
+            drop(initial_tx.send(initial.to_string()));
+
+            let Some(Ok(Message::Text(updated))) = ws.next().await else {
+                return Err("missing updated constraints frame".to_owned());
+            };
+            drop(updated_tx.send(updated.to_string()));
+
+            ws.send(Message::Ping(b"jvb-ping".to_vec().into()))
+                .await
+                .map_err(|err| format!("ping send failed: {err}"))?;
+            let Some(Ok(Message::Pong(pong))) = ws.next().await else {
+                return Err("missing Pong reply".to_owned());
+            };
+            if pong.as_ref() != b"jvb-ping" {
+                return Err(format!("unexpected pong payload: {pong:?}"));
+            }
+
+            let speaker_json = r#"{"colibriClass":"DominantSpeakerEndpointChangeEvent","dominantSpeakerEndpoint":"ep42","previousSpeakers":[]}"#;
+            ws.send(Message::Text(speaker_json.into()))
+                .await
+                .map_err(|err| format!("speaker send failed: {err}"))?;
+
+            match ws.next().await {
+                Some(Ok(Message::Close(_)) | Err(_)) | None => Ok(()),
+                Some(Ok(other)) => Err(format!("unexpected frame after drop: {other:?}")),
+            }
+        })
+    }
+
+    #[tokio::test]
+    async fn loopback_ws_exchanges_constraints_pong_speaker_and_disconnects_on_drop()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let addr = listener.local_addr()?;
+        let (initial_tx, initial_rx) = oneshot::channel();
+        let (updated_tx, updated_rx) = oneshot::channel();
+        let server = spawn_mock_jvb_server(listener, initial_tx, updated_tx);
+
+        let (event_tx, mut event_rx) = mpsc::channel(8);
+        let handle = ColibriWsHandle::spawn(
+            format!("ws://{addr}/colibri-ws"),
+            VideoConstraints::active(180, None),
+            event_tx,
+        )
+        .ok_or("expected loopback Colibri URL to be accepted")?;
+
+        let initial_frame = timeout(Duration::from_secs(2), initial_rx).await??;
+        let initial_json: serde_json::Value = serde_json::from_str(&initial_frame)?;
+        assert_eq!(initial_json["colibriClass"], "ReceiverVideoConstraints");
+        assert_eq!(initial_json["defaultConstraints"]["maxHeight"], 180);
+
+        handle.update_constraints(VideoConstraints::active(360, Some("ep42".to_owned())));
+        let updated_frame = timeout(Duration::from_secs(2), updated_rx).await??;
+        let updated_json: serde_json::Value = serde_json::from_str(&updated_frame)?;
+        assert_eq!(updated_json["colibriClass"], "ReceiverVideoConstraints");
+        assert_eq!(updated_json["defaultConstraints"]["maxHeight"], 360);
+        assert_eq!(updated_json["onStageSources"][0], "ep42-v0");
+
+        let speaker_ev = timeout(Duration::from_secs(2), event_rx.recv()).await?;
+        assert!(
+            matches!(speaker_ev, Some(VoiceEvent::DominantSpeakerChanged(ref ep)) if ep == "ep42"),
+            "expected DominantSpeakerChanged(\"ep42\"), got {speaker_ev:?}"
+        );
+
+        drop(handle);
+        timeout(Duration::from_secs(2), server).await???;
+        Ok(())
     }
 }

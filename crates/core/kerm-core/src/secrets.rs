@@ -13,7 +13,7 @@ use self::{
     keyring::{KeyringProvider, get_password, set_password},
     sources::{EnvSource, LocalDotenv},
 };
-use crate::{AuthBackend, BearerToken, CoreError, KermPaths};
+use crate::{AuthBackend, BearerToken, CoreError, ENV_MEET_JWT, KermPaths};
 
 /// Primary shared environment variable holding the API token across all `kerm` apps.
 pub const ENV_TOKEN_GLOBAL: &str = "KERM_API_TOKEN";
@@ -21,10 +21,41 @@ pub const ENV_TOKEN_GLOBAL: &str = "KERM_API_TOKEN";
 /// Legacy environment variable accepted as a fallback during resolution.
 pub const ENV_TOKEN_LEGACY: &str = "IK_API_TOKEN";
 
+/// Known credential environment variable names stripped from external subprocesses.
+pub const CREDENTIAL_ENV_VARS: &[&str] = &[
+    ENV_TOKEN_GLOBAL,
+    "KERM_CHAT_API_TOKEN",
+    "KERM_MEET_API_TOKEN",
+    ENV_TOKEN_LEGACY,
+    "IK_AGENT_API_TOKEN",
+    ENV_MEET_JWT,
+];
+
 /// Builds the service-specific token environment variable name (e.g. `meet` -> `KERM_MEET_API_TOKEN`).
 #[must_use]
 pub fn service_token_env_var(service: &str) -> String {
     format!("KERM_{}_API_TOKEN", service.trim().to_ascii_uppercase())
+}
+
+fn is_dynamic_service_token_var(name: &std::ffi::OsStr) -> bool {
+    let Some(key) = name.to_str() else {
+        return false;
+    };
+    key.starts_with("KERM_") && key.ends_with("_API_TOKEN") && key.len() > "KERM__API_TOKEN".len()
+}
+
+/// Strips `kerm` credential environment variables from an external [`std::process::Command`]
+/// before spawning so child processes (OS launchers, clipboard helpers) never inherit secrets.
+pub fn strip_credential_env_vars(cmd: &mut std::process::Command) -> &mut std::process::Command {
+    for key in CREDENTIAL_ENV_VARS {
+        cmd.env_remove(key);
+    }
+    for (key, _) in std::env::vars_os() {
+        if is_dynamic_service_token_var(&key) {
+            cmd.env_remove(key);
+        }
+    }
+    cmd
 }
 
 /// Target scope when persisting a token via [`SecretStore`].

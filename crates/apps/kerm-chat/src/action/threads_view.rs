@@ -4,10 +4,12 @@ mod mutations;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::models::{post::Post, thread::ThreadSummary};
+use kerm_tui::{CommonNavAction, DispatchOutcome};
 use rust_i18n::t;
 
 use self::mutations::{
-    mark_all_threads_read, toggle_selected_thread_read, unfollow_selected_thread,
+    handle_thread_mutation_failed, mark_all_threads_read, toggle_selected_thread_read,
+    unfollow_selected_thread,
 };
 use super::{
     Effect, QueryEffect, SessionEffect, ThreadAction,
@@ -34,7 +36,12 @@ pub(super) fn open_threads_view(
     state.select_threads_view_row();
     state.clear_banner();
     state.sync_composer_focus();
-    effects.extend(fetch_threads_list(state, target_filter, filter_changed));
+    effects.extend(fetch_threads_list(
+        state,
+        target_filter,
+        filter_changed,
+        false,
+    ));
     effects
 }
 
@@ -88,7 +95,7 @@ pub(super) fn switch_threads_filter(state: &mut AppState, filter: ThreadsFilter)
     if state.threads_view.inbox.filter == filter {
         return Vec::new();
     }
-    fetch_threads_list(state, filter, true)
+    fetch_threads_list(state, filter, true, false)
 }
 
 /// Refreshes the currently active Threads view list while preserving selection by thread ID.
@@ -96,7 +103,7 @@ pub(super) fn refresh_threads_view(state: &mut AppState) -> Vec<Effect> {
     if state.main_view != MainView::Threads {
         return Vec::new();
     }
-    fetch_threads_list(state, state.threads_view.inbox.filter, false)
+    fetch_threads_list(state, state.threads_view.inbox.filter, false, true)
 }
 
 /// Triggers `before=<last_thread_id>` pagination when selection nears the bottom of the list.
@@ -121,43 +128,57 @@ pub(super) fn maybe_prefetch_more_threads(state: &mut AppState) -> Vec<Effect> {
             filter,
             before: Some(before),
             request_id,
+            coalesce: false,
         },
     ))]
 }
 
 /// Handles keyboard input when `FocusPane::ThreadsList` is focused.
 pub(super) fn handle_threads_list_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    let was_pending = state.keymap.common.nav.is_pending();
+    match state.keymap.common.nav.dispatch(key) {
+        DispatchOutcome::Matched(nav) => return handle_threads_nav(state, nav),
+        DispatchOutcome::Pending(_) => return Vec::new(),
+        DispatchOutcome::Unmatched if was_pending => return Vec::new(),
+        DispatchOutcome::Unmatched => {}
+    }
     if key.modifiers.contains(KeyModifiers::CONTROL) || key.modifiers.contains(KeyModifiers::ALT) {
         return Vec::new();
     }
     match key.code {
-        KeyCode::Up | KeyCode::Char('k') => {
-            state.threads_view.move_selection(-1);
-            Vec::new()
-        }
-        KeyCode::Down | KeyCode::Char('j') => {
-            state.threads_view.move_selection(1);
-            maybe_prefetch_more_threads(state)
-        }
-        KeyCode::Home | KeyCode::Char('g') => {
-            state.threads_view.selected_index = 0;
-            Vec::new()
-        }
-        KeyCode::End | KeyCode::Char('G') => {
-            state.threads_view.selected_index =
-                state.threads_view.inbox.threads.len().saturating_sub(1);
-            maybe_prefetch_more_threads(state)
-        }
-        KeyCode::Left | KeyCode::Right | KeyCode::Char('h' | 'l') => {
-            let next = state.threads_view.inbox.filter.toggled();
-            switch_threads_filter(state, next)
-        }
-        KeyCode::Enter => open_selected_thread_in_view(state),
         KeyCode::Char('o') => open_selected_thread_in_channel(state),
         KeyCode::Char('m') => toggle_selected_thread_read(state),
         KeyCode::Char('a') => mark_all_threads_read(state),
         KeyCode::Char('f') => unfollow_selected_thread(state),
         KeyCode::Char('i') => super::focus::focus_contextual_composer(state),
+        _ => Vec::new(),
+    }
+}
+
+fn handle_threads_nav(state: &mut AppState, nav: CommonNavAction) -> Vec<Effect> {
+    match nav {
+        CommonNavAction::MoveUp => {
+            state.threads_view.move_selection(-1);
+            Vec::new()
+        }
+        CommonNavAction::MoveDown => {
+            state.threads_view.move_selection(1);
+            maybe_prefetch_more_threads(state)
+        }
+        CommonNavAction::JumpTop => {
+            state.threads_view.selected_index = 0;
+            Vec::new()
+        }
+        CommonNavAction::JumpBottom => {
+            state.threads_view.selected_index =
+                state.threads_view.inbox.threads.len().saturating_sub(1);
+            maybe_prefetch_more_threads(state)
+        }
+        CommonNavAction::MoveLeft | CommonNavAction::MoveRight => {
+            let next = state.threads_view.inbox.filter.toggled();
+            switch_threads_filter(state, next)
+        }
+        CommonNavAction::Confirm => open_selected_thread_in_view(state),
         _ => Vec::new(),
     }
 }
@@ -222,6 +243,7 @@ pub(super) fn open_thread_panel_from_summary(
             root_post_id: summary.id,
             from_post: None,
             request_id,
+            coalesce: false,
         },
     )));
     effects
@@ -277,31 +299,11 @@ pub(super) fn reduce_threads_list_action(
     }
 }
 
-fn handle_thread_mutation_failed(
-    state: &mut AppState,
-    generation: u64,
-    message: String,
-) -> Vec<Effect> {
-    if generation != state.workspace_generation {
-        return Vec::new();
-    }
-    state.set_error(message);
-    let mut effects = Vec::new();
-    if let Some(server) = state.active_server() {
-        effects.push(Effect::Query(QueryEffect::RefreshChannels {
-            generation,
-            subdomain: server.name.clone(),
-            team_id: server.effective_team_id(),
-        }));
-    }
-    effects.extend(refresh_threads_view(state));
-    effects
-}
-
 fn fetch_threads_list(
     state: &mut AppState,
     filter: ThreadsFilter,
     clear_existing: bool,
+    coalesce: bool,
 ) -> Vec<Effect> {
     let Some(server) = state.active_server() else {
         return Vec::new();
@@ -317,6 +319,7 @@ fn fetch_threads_list(
             filter,
             before: None,
             request_id,
+            coalesce,
         },
     ))]
 }

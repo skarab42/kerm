@@ -62,18 +62,18 @@ pub(super) async fn shutdown_sessions(ctx: &mut RuntimeContext) {
 
 pub(super) fn spawn_profile_nick_lookup(store: ConfigStore, tx: mpsc::Sender<Action>) {
     tokio::spawn(async move {
-        let token =
-            tokio::task::spawn_blocking(move || crate::meet_api::load_profile_token(&store))
-                .await
-                .inspect_err(|err| {
-                    tracing::debug!(error = %err, "profile token lookup task failed");
-                })
-                .ok()
-                .flatten();
+        let paths = store.kerm_paths().clone();
+        let token = tokio::task::spawn_blocking(move || kerm_meet_rt::load_profile_token(paths))
+            .await
+            .inspect_err(|err| {
+                tracing::debug!(error = %err, "profile token lookup task failed");
+            })
+            .ok()
+            .flatten();
         let Some(token) = token else {
             return;
         };
-        if let Some(nick) = crate::meet_api::fetch_profile_display_name(&token).await
+        if let Some(nick) = kerm_meet_rt::fetch_profile_display_name(&token).await
             && let Err(err) = tx.send(Action::ProfileNickLoaded(nick)).await
         {
             tracing::debug!(error = %err, "failed to deliver profile auto-nick to UI");
@@ -83,12 +83,12 @@ pub(super) fn spawn_profile_nick_lookup(store: ConfigStore, tx: mpsc::Sender<Act
 
 fn spawn_code_resolution(generation: u64, digits: String, tx: mpsc::Sender<Action>) {
     tokio::spawn(async move {
-        let result = match crate::meet_api::resolve_meeting_code(&digits).await {
+        let result = match kerm_meet_rt::resolve_meeting_code(&digits).await {
             Ok(room) => Ok(room),
-            Err(crate::meet_api::CodeResolveError::NotFound) => {
+            Err(kerm_meet_rt::CodeResolveError::NotFound) => {
                 Err(t!("error.code_not_found").into_owned())
             }
-            Err(crate::meet_api::CodeResolveError::Transport(detail)) => {
+            Err(kerm_meet_rt::CodeResolveError::Transport(detail)) => {
                 Err(t!("error.code_resolve_failed", detail = detail).into_owned())
             }
         };

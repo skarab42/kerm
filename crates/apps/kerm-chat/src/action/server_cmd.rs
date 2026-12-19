@@ -1,7 +1,7 @@
 //! Server-side slash-command dispatch and response/error TEA reducers.
 
 use kerm_chat_api::models::command::{CommandResponse, CommandResponseType};
-use kerm_chat_core::command::is_web_only_server_command;
+use kerm_chat_core::command::is_execution_blocked_web_only;
 use kerm_tui::sanitize_terminal_text;
 use rust_i18n::t;
 use uuid::Uuid;
@@ -19,8 +19,7 @@ pub(super) fn handle_unknown_command(
         state.set_error(t!("cmd.unknown", cmd = cmd_token.as_str()).into_owned());
         return Vec::new();
     }
-    let bare_name = cmd_token.trim().trim_start_matches('/');
-    if is_web_only_server_command(bare_name) && !bare_name.eq_ignore_ascii_case("poll") {
+    if is_execution_blocked_web_only(&cmd_token) {
         state.set_error(t!("cmd.web_only", cmd = cmd_token.as_str()).into_owned());
         return Vec::new();
     }

@@ -86,9 +86,29 @@ async fn download_url_bytes(
     user_agent: &str,
     max_bytes: usize,
 ) -> Result<Vec<u8>, UpdateError> {
+    download_url_bytes_with(
+        client,
+        initial_url,
+        user_agent,
+        max_bytes,
+        validate_download_url,
+    )
+    .await
+}
+
+pub(super) async fn download_url_bytes_with<F>(
+    client: &reqwest::Client,
+    initial_url: &str,
+    user_agent: &str,
+    max_bytes: usize,
+    validate_url: F,
+) -> Result<Vec<u8>, UpdateError>
+where
+    F: Fn(&str) -> Result<(), UpdateError>,
+{
     let mut current_url = initial_url.to_owned();
     for _ in 0..=MAX_REDIRECTS {
-        validate_download_url(&current_url)?;
+        validate_url(&current_url)?;
         let mut response = client
             .get(&current_url)
             .header(USER_AGENT, user_agent)
@@ -113,7 +133,7 @@ async fn download_url_bytes(
     })
 }
 
-fn next_redirect_url(
+pub(super) fn next_redirect_url(
     current_url: &str,
     headers: &reqwest::header::HeaderMap,
 ) -> Result<String, UpdateError> {
@@ -135,7 +155,7 @@ fn next_redirect_url(
     Ok(resolved.into())
 }
 
-async fn collect_response_bytes(
+pub(super) async fn collect_response_bytes(
     response: &mut reqwest::Response,
     max_bytes: usize,
 ) -> Result<Vec<u8>, UpdateError> {

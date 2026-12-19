@@ -425,6 +425,99 @@ fn slash_keymap_edit_and_update_flow() {
     );
 }
 
+fn chat_keymap_file_outcome_cases(
+    ergo_path: &std::path::Path,
+    registry: &kerm_tui::KeymapRegistry,
+) -> Vec<(
+    &'static str,
+    kerm_tui::KeymapFileOutcome,
+    kerm_tui::BannerKind,
+    bool,
+)> {
+    use kerm_tui::{BannerKind as K, KeymapFileOutcome as O};
+    let p = ergo_path.to_path_buf();
+    let upd = |a, s| O::Updated {
+        name: "ergo".into(),
+        path: p.clone(),
+        added_actions: a,
+        added_sections: s,
+    };
+    let info = |l, o| (l, o, K::Info, false);
+    let err = |l, o| (l, o, K::Error, false);
+    let created = O::Created {
+        name: "ergo".into(),
+        path: p.clone(),
+        registry: registry.clone(),
+    };
+    let invalid = O::InvalidToml {
+        name: "ergo".into(),
+        detail: "expected `=`".into(),
+    };
+    let many = (0..5).map(|i| format!("chat.global.a{i}")).collect();
+    vec![
+        ("created", created, K::Info, true),
+        info("opened", O::Opened(p.clone())),
+        info(
+            "updated_list",
+            upd(vec!["chat.global.search".into()], vec![]),
+        ),
+        info("updated_summary", upd(many, vec!["[chat.global]".into()])),
+        info("up_to_date", O::AlreadyUpToDate("ergo".into())),
+        err("already_exists", O::AlreadyExists("ergo".into())),
+        err("not_found", O::NotFound("ergo".into())),
+        err("invalid_toml", invalid),
+        err("open_failed", O::Failed("permission denied".into())),
+    ]
+}
+
+#[test]
+fn keymap_file_outcomes_format_all_variants_in_en_and_fr() -> Result<(), std::io::Error> {
+    let tmp = tempfile::tempdir()?;
+    let ergo_path = tmp.path().join("ergo.toml");
+    std::fs::write(
+        &ergo_path,
+        "base = \"vim\"\n[chat.global]\nquick_switcher = \"Ctrl+G\"\n",
+    )?;
+    let registry = kerm_tui::KeymapRegistry::load_from_dir(tmp.path());
+
+    for locale in ["en", "fr"] {
+        let _locale = crate::i18n::TestLocaleGuard::set(locale);
+        for (label, outcome, expected_kind, expects_save) in
+            chat_keymap_file_outcome_cases(&ergo_path, &registry)
+        {
+            let mut state = AppState::new(ThemePreset::default());
+            let effects = reduce(
+                &mut state,
+                Action::Workspace(WorkspaceAction::KeymapFileResult(outcome)),
+            );
+            assert_eq!(
+                state.banner.as_ref().map(|b| b.kind),
+                Some(expected_kind),
+                "{label} ({locale})"
+            );
+            let text = state.banner.as_ref().map_or("", |b| b.text.as_str());
+            assert!(!text.is_empty(), "{label} ({locale})");
+            assert!(
+                !text.starts_with("cmd.keymap_") && !text.starts_with("keymap."),
+                "untranslated key for {label} ({locale}): {text}"
+            );
+            assert!(
+                !text.contains("%{"),
+                "unresolved placeholder for {label} ({locale}): {text}"
+            );
+            let expected_effects = if expects_save {
+                vec![Effect::Session(SessionEffect::SaveKeymap(
+                    "ergo".to_owned(),
+                ))]
+            } else {
+                Vec::new()
+            };
+            assert_eq!(effects, expected_effects, "{label} ({locale})");
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn slash_keymap_reload_and_select_custom_flow() -> Result<(), std::io::Error> {
     let mut state = AppState::new(ThemePreset::default());
@@ -666,6 +759,7 @@ fn sample_media_preview_state() -> crate::state::MediaPreviewState {
         content: crate::state::MediaPreviewContent::Loading,
         open_file: None,
         open_url: None,
+        text_cache: crate::state::MediaPreviewTextCache::default(),
     }
 }
 

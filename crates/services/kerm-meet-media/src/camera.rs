@@ -145,11 +145,25 @@ impl CameraPipeline {
             .name("kerm-meet-camera".to_owned())
             .spawn(move || run_capture_thread(&candidates, &stop_bg, &ready_tx, &tx));
 
-        let Ok(handle) = spawned else {
-            return Self::unavailable("failed to spawn camera thread".to_owned(), stop, rx);
+        let handle = match spawned {
+            Ok(handle) => handle,
+            Err(err) => {
+                warn!(error = %err, "failed to spawn camera thread");
+                return Self::unavailable("failed to spawn camera thread".to_owned(), stop, rx);
+            }
         };
 
-        match ready_rx.recv_timeout(Duration::from_secs(3)) {
+        Self::await_startup_ready(&ready_rx, Duration::from_secs(3), stop, handle, rx)
+    }
+
+    pub(crate) fn await_startup_ready(
+        ready_rx: &std::sync::mpsc::Receiver<Result<String, String>>,
+        timeout: Duration,
+        stop: Arc<AtomicBool>,
+        handle: JoinHandle<()>,
+        rx: mpsc::Receiver<RawVideoFrame>,
+    ) -> Self {
+        match ready_rx.recv_timeout(timeout) {
             Ok(Ok(cam_name)) => {
                 info!(camera = %cam_name, "local webcam capture started");
                 Self {
@@ -166,9 +180,18 @@ impl CameraPipeline {
                 }
                 Self::unavailable(reason, stop, rx)
             }
-            Err(_) => {
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                warn!("camera open timed out");
                 stop.store(true, Ordering::Relaxed);
                 Self::unavailable("camera open timed out".to_owned(), stop, rx)
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                warn!("camera worker exited unexpectedly before reporting readiness");
+                stop.store(true, Ordering::Relaxed);
+                if handle.join().is_err() {
+                    warn!("camera thread panicked during startup");
+                }
+                Self::unavailable("camera worker exited unexpectedly".to_owned(), stop, rx)
             }
         }
     }

@@ -50,9 +50,11 @@ pub fn active_inline_token<'a>(
     detect_inline_token(line, col)
 }
 
-/// Replaces characters `[start_char..end_char]` on the cursor's current row with `replacement`,
-/// preserving all other lines and surrounding text, and positions the cursor right after
+/// Replaces characters `[start_char..end_char]` on the cursor's current row with sanitized
 /// `replacement`.
+///
+/// Strips ANSI/OSC escapes and control characters, preserves all other lines and surrounding text,
+/// and positions the cursor right after the inserted text.
 pub fn replace_inline_token(
     textarea: &mut TextArea<'static>,
     style: ComposerStyle<'_>,
@@ -60,17 +62,18 @@ pub fn replace_inline_token(
     end_char: usize,
     replacement: &str,
 ) {
+    let cleaned = crate::sanitize_pasted_text(replacement, false);
     let row = textarea.cursor().0;
     let mut lines = textarea.lines().to_vec();
     if let Some(line) = lines.get_mut(row) {
         let (clamped_start, start_byte) = char_col_to_byte(line, start_char);
         let (_, end_byte) = char_col_to_byte(line, end_char.max(clamped_start));
-        line.replace_range(start_byte..end_byte, replacement);
+        line.replace_range(start_byte..end_byte, &cleaned);
     }
 
     let mut fresh = TextArea::new(lines);
     configure_composer_textarea(&mut fresh, style);
-    let target_col = start_char.saturating_add(replacement.chars().count());
+    let target_col = start_char.saturating_add(cleaned.chars().count());
     let jump_row = u16::try_from(row).unwrap_or(u16::MAX);
     let jump_col = u16::try_from(target_col).unwrap_or(u16::MAX);
     fresh.move_cursor(CursorMove::Jump(jump_row, jump_col));
@@ -109,7 +112,7 @@ pub fn apply_inline_tab_completion(
     let end_char = token.end_char;
     let kind = token.kind;
     let query = token.query.to_owned();
-    let inserted = replacement.to_owned();
+    let inserted = crate::sanitize_pasted_text(replacement, false);
 
     replace_inline_token(textarea, style, start_char, end_char, &inserted);
     cycle.record(

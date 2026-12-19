@@ -43,6 +43,7 @@ pub(super) fn preview_selected_media(state: &mut AppState, in_thread: bool) -> V
         content: MediaPreviewContent::Loading,
         open_file: spec.open_file,
         open_url: spec.open_url,
+        text_cache: crate::state::MediaPreviewTextCache::default(),
     };
     state.open_overlay(Overlay::MediaPreview(Box::new(preview)));
     vec![Effect::Media(MediaEffect::LoadPreview {
@@ -218,6 +219,7 @@ pub(super) fn reduce_media(state: &mut AppState, action: super::MediaAction) -> 
                 && preview.request_id == request_id
             {
                 preview.content = content;
+                preview.text_cache.clear();
             }
             Vec::new()
         }

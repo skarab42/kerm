@@ -7,7 +7,9 @@ use kerm_chat_core::realtime::{
     extract_deleted_post_target, extract_event_channel_id, extract_event_post,
     is_scheduled_post_event, is_thread_meta_event,
 };
-use kerm_chat_rt::{ConnectionState, EventScope, RealtimeEvent};
+use kerm_chat_rt::{
+    ConnectionState, EVENT_POST_DELETED, EVENT_POST_EDITED, EVENT_POSTED, EventScope, RealtimeEvent,
+};
 use serde_json::Value;
 use tracing::warn;
 use uuid::Uuid;
@@ -186,6 +188,7 @@ fn push_open_thread_refresh(
             root_post_id,
             from_post: None,
             request_id,
+            coalesce: true,
         },
     )));
 }
@@ -243,7 +246,7 @@ fn handle_realtime_posts_event(
     })];
     if let Some(payload) = data {
         apply_realtime_post_mutation(state, event_name, payload);
-        if event_name == "posted"
+        if event_name == EVENT_POSTED
             && let Some(post) = extract_event_post(payload)
             && let Some(effect) =
                 super::notify::maybe_notify_incoming_post(state, &post, Instant::now())
@@ -280,12 +283,12 @@ fn handle_realtime_posts_event(
 
 fn apply_realtime_post_mutation(state: &mut AppState, event_name: &str, data: &Value) {
     match event_name {
-        "post_edited" => {
+        EVENT_POST_EDITED => {
             if let Some(post) = extract_event_post(data) {
                 state.apply_realtime_post_edit(&post);
             }
         }
-        "post_deleted" => {
+        EVENT_POST_DELETED => {
             if let Some((channel_id, post_id)) = extract_deleted_post_target(data)
                 && state.active_channel_id == Some(channel_id)
             {

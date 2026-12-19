@@ -35,14 +35,18 @@ use super::{
         spawn_refresh_statuses,
     },
     map_terminal_event,
-    thread_tasks::spawn_mark_thread_read,
+    thread_tasks::{spawn_mark_thread_read, spawn_thread_query},
 };
 use crate::{
     action::{
-        Action, MediaAction, MediaEffect, PostAction, SessionEffect, WorkspaceAction,
-        params::{DownloadAttachmentParams, MarkThreadReadParams, PostLoadParams},
+        Action, MediaAction, MediaEffect, PostAction, QueryEffect, SessionEffect, ThreadAction,
+        WorkspaceAction,
+        params::{
+            DownloadAttachmentParams, MarkThreadReadParams, PostLoadParams, ThreadLoadParams,
+            ThreadsListLoadParams,
+        },
     },
-    state::AppState,
+    state::{AppState, ThreadsFilter},
 };
 
 fn spawn_counting_http_server(
@@ -100,6 +104,8 @@ pub(super) fn test_runtime_context(
         channels_refresh: RefreshCoalescer::default(),
         statuses_refresh: RefreshCoalescer::default(),
         posts_refresh: RefreshCoalescer::default(),
+        thread_refresh: RefreshCoalescer::default(),
+        threads_list_refresh: RefreshCoalescer::default(),
         draft_tasks: SerializedWriteQueue::new(),
         bookmark_tasks: SerializedWriteQueue::new(),
         fake_io: true,
@@ -931,16 +937,14 @@ async fn assert_session_still_works(
     assert!(fixture.state.typing.contains(&typing_user));
     assert!(fixture.rt_rx.try_recv().is_err());
 
-    let load = crate::action::Effect::Query(crate::action::QueryEffect::LoadChannelPosts(
-        PostLoadParams {
-            generation,
-            subdomain,
-            channel_id: ch_id,
-            cursor: kerm_chat_api::PostPageCursor::Latest,
-            request_id: 1,
-            reset_scroll: true,
-        },
-    ));
+    let load = crate::action::Effect::Query(QueryEffect::LoadChannelPosts(PostLoadParams {
+        generation,
+        subdomain,
+        channel_id: ch_id,
+        cursor: kerm_chat_api::PostPageCursor::Latest,
+        request_id: 1,
+        reset_scroll: true,
+    }));
     super::effects::dispatch_effects(None, &mut fixture.ctx, &fixture.state, vec![load]);
     let load_action = recv_action(&mut fixture.rx)
         .await?
@@ -1687,5 +1691,150 @@ async fn execute_command_effect_forwards_root_id_to_request_and_action()
             }) if channel_id == ch_id && got_root == maybe_root && command_name == "/shrug"
         ));
     }
+    Ok(())
+}
+
+struct GatedHttpServer {
+    url: Url,
+    hits: Arc<AtomicUsize>,
+    first_arrived: Arc<tokio::sync::Notify>,
+    release_first: Arc<tokio::sync::Notify>,
+}
+
+fn spawn_gated_first_response_server(body: &str) -> Result<GatedHttpServer, std::io::Error> {
+    let std_listener = StdTcpListener::bind("127.0.0.1:0")?;
+    std_listener.set_nonblocking(true)?;
+    let addr = std_listener.local_addr()?;
+    let listener = TcpListener::from_std(std_listener)?;
+    let hits = Arc::new(AtomicUsize::new(0));
+    let first_arrived = Arc::new(tokio::sync::Notify::new());
+    let release_first = Arc::new(tokio::sync::Notify::new());
+    let (hits_bg, arrived_bg, release_bg) = (
+        Arc::clone(&hits),
+        Arc::clone(&first_arrived),
+        Arc::clone(&release_first),
+    );
+    let response = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        body.len(),
+        body
+    )
+    .into_bytes();
+
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let mut buf = [0_u8; 4096];
+            if stream.read(&mut buf).await.is_err() {
+                continue;
+            }
+            if hits_bg.fetch_add(1, Ordering::SeqCst) == 0 {
+                arrived_bg.notify_one();
+                release_bg.notified().await;
+            }
+            if stream.write_all(&response).await.is_ok() {
+                drop(stream.flush().await);
+            }
+        }
+    });
+
+    let url = Url::parse(&format!("http://{addr}")).map_err(std::io::Error::other)?;
+    Ok(GatedHttpServer {
+        url,
+        hits,
+        first_arrived,
+        release_first,
+    })
+}
+
+#[tokio::test]
+async fn realtime_thread_refresh_burst_coalesces_to_at_most_two_requests()
+-> Result<(), Box<dyn std::error::Error>> {
+    let srv = spawn_gated_first_response_server(r#"{"order":[],"posts":{},"has_next":false}"#)?;
+    let (tx, mut rx) = mpsc::channel(16);
+    let (_dir, ctx) = test_runtime_context(make_api(srv.url)?, tx)?;
+    let subdomain = Subdomain::parse("acme")?;
+    let (channel_id, root_post_id, known) =
+        (Uuid::from_u128(701), Uuid::from_u128(702), HashSet::new());
+    let make_params = |request_id| ThreadLoadParams {
+        generation: 1,
+        subdomain: subdomain.clone(),
+        channel_id,
+        root_post_id,
+        from_post: None,
+        request_id,
+        coalesce: true,
+    };
+
+    spawn_thread_query(&ctx, QueryEffect::LoadPostThread(make_params(1)), &known);
+    timeout(Duration::from_secs(2), srv.first_arrived.notified()).await?;
+    for req_id in 2..=5 {
+        spawn_thread_query(
+            &ctx,
+            QueryEffect::LoadPostThread(make_params(req_id)),
+            &known,
+        );
+    }
+    srv.release_first.notify_one();
+
+    let first = timeout(Duration::from_secs(2), rx.recv())
+        .await?
+        .ok_or("expected first ThreadAction::Loaded")?;
+    let second = timeout(Duration::from_secs(2), rx.recv())
+        .await?
+        .ok_or("expected trailing ThreadAction::Loaded")?;
+    assert!(matches!(first, Action::Thread(ThreadAction::Loaded(ref p)) if p.request_id == 1));
+    assert!(matches!(second, Action::Thread(ThreadAction::Loaded(ref p)) if p.request_id == 5));
+    assert_eq!(srv.hits.load(Ordering::SeqCst), 2);
+    Ok(())
+}
+
+#[tokio::test]
+async fn realtime_threads_list_refresh_burst_coalesces_to_at_most_two_requests()
+-> Result<(), Box<dyn std::error::Error>> {
+    let body = r#"{"total":0,"total_unread_threads":0,"total_unread_mentions":0,"threads":[]}"#;
+    let srv = spawn_gated_first_response_server(body)?;
+    let (tx, mut rx) = mpsc::channel(16);
+    let (_dir, ctx) = test_runtime_context(make_api(srv.url)?, tx)?;
+    let (subdomain, team_id, known) = (
+        Subdomain::parse("acme")?,
+        Uuid::from_u128(801),
+        HashSet::new(),
+    );
+    let make_params = |request_id| ThreadsListLoadParams {
+        generation: 1,
+        subdomain: subdomain.clone(),
+        team_id,
+        filter: ThreadsFilter::All,
+        before: None,
+        request_id,
+        coalesce: true,
+    };
+
+    spawn_thread_query(&ctx, QueryEffect::LoadThreadsList(make_params(1)), &known);
+    timeout(Duration::from_secs(2), srv.first_arrived.notified()).await?;
+    for req_id in 2..=5 {
+        spawn_thread_query(
+            &ctx,
+            QueryEffect::LoadThreadsList(make_params(req_id)),
+            &known,
+        );
+    }
+    srv.release_first.notify_one();
+
+    let first = timeout(Duration::from_secs(2), rx.recv())
+        .await?
+        .ok_or("expected first ThreadAction::ListLoaded")?;
+    let second = timeout(Duration::from_secs(2), rx.recv())
+        .await?
+        .ok_or("expected trailing ThreadAction::ListLoaded")?;
+    assert!(matches!(
+        first,
+        Action::Thread(ThreadAction::ListLoaded { request_id: 1, .. })
+    ));
+    assert!(matches!(
+        second,
+        Action::Thread(ThreadAction::ListLoaded { request_id: 5, .. })
+    ));
+    assert_eq!(srv.hits.load(Ordering::SeqCst), 2);
     Ok(())
 }
