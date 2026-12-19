@@ -48,6 +48,29 @@ pub fn centered_rect(area: Rect, max_width: u16, max_height: u16) -> Rect {
     Rect::new(x, y, width, height)
 }
 
+/// Clears `rect` and sanitizes wide glyphs overlapping its left edge.
+///
+/// Any 2-column-wide glyph (emoji or CJK character) at `(rect.x - 1, y)` has its right
+/// continuation cell overwritten by the overlay; replacing that cell with `" "` (while
+/// preserving its style) prevents the terminal from rendering the glyph over the overlay's left
+/// border.
+pub fn clear_overlay_rect(frame: &mut Frame<'_>, rect: Rect) {
+    frame.render_widget(Clear, rect);
+    let buf = frame.buffer_mut();
+    let clipped = rect.intersection(buf.area);
+    if clipped.width == 0 || clipped.height == 0 || clipped.x <= buf.area.x {
+        return;
+    }
+    let left_x = clipped.x - 1;
+    for y in clipped.y..clipped.bottom() {
+        if let Some(cell) = buf.cell_mut((left_x, y))
+            && Span::raw(cell.symbol()).width() > 1
+        {
+            cell.set_symbol(" ");
+        }
+    }
+}
+
 /// Clears and renders a centered `BorderType::Rounded` modal frame with custom inner padding.
 pub fn render_modal_frame_with_padding(
     frame: &mut Frame<'_>,
@@ -56,7 +79,7 @@ pub fn render_modal_frame_with_padding(
     theme: &Theme,
 ) -> ModalFrame {
     let outer = centered_rect(area, spec.size.0, spec.size.1);
-    frame.render_widget(Clear, outer);
+    clear_overlay_rect(frame, outer);
 
     let border_style = spec
         .border_style
@@ -206,9 +229,18 @@ fn picker_footer_bindings<'a>(
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use ratatui::{Frame, Terminal, backend::TestBackend, layout::Rect, widgets::Padding};
+    use ratatui::{
+        Frame, Terminal,
+        backend::TestBackend,
+        layout::Rect,
+        style::{Color, Modifier, Style},
+        widgets::Padding,
+    };
 
-    use super::{ModalFrame, ModalFrameSpec, render_modal_frame, render_modal_frame_with_padding};
+    use super::{
+        ModalFrame, ModalFrameSpec, clear_overlay_rect, render_modal_frame,
+        render_modal_frame_with_padding,
+    };
     use crate::{CommonKeymap, Theme, ThemePreset};
 
     pub(crate) fn assert_picker_footer_overrides_and_unbinding(
@@ -337,6 +369,77 @@ pub(crate) mod tests {
         assert_eq!(custom_frame.outer, Rect::new(20, 7, 40, 10));
         // 1px border on all sides + (left=2, right=2, top=0, bottom=0) padding
         assert_eq!(custom_frame.inner, Rect::new(23, 8, 34, 8));
+        Ok(())
+    }
+
+    #[test]
+    fn modal_frame_sanitizes_wide_glyphs_overlapping_left_border()
+    -> Result<(), std::convert::Infallible> {
+        let theme = Theme::from_preset(ThemePreset::default());
+        let mut terminal = Terminal::new(TestBackend::new(80, 24))?;
+        let bg_style = Style::default()
+            .fg(Color::Yellow)
+            .bg(Color::Blue)
+            .add_modifier(Modifier::BOLD);
+        let mut modal = ModalFrame {
+            outer: Rect::default(),
+            inner: Rect::default(),
+        };
+
+        let _frame = terminal.draw(|frame| {
+            let area = frame.area();
+            let buf = frame.buffer_mut();
+            buf.set_string(19, 7, "👀", bg_style);
+            buf.set_string(19, 8, "🔥", bg_style);
+            buf.set_string(19, 9, "中", bg_style);
+            buf.set_string(19, 10, "x", bg_style);
+            buf.set_string(19, 16, "👀", bg_style);
+            modal = render_modal_frame(frame, area, (40, 10), "Search", &theme);
+        })?;
+
+        assert_eq!(modal.outer, Rect::new(20, 7, 40, 10));
+        let buf = terminal.backend().buffer();
+        for y in [7, 8, 9, 16] {
+            let cell = &buf[(19, y)];
+            assert_eq!(
+                cell.symbol(),
+                " ",
+                "wide glyph at (19, {y}) must be cleared"
+            );
+            assert_eq!(cell.fg, Color::Yellow, "fg at (19, {y}) preserved");
+            assert_eq!(cell.bg, Color::Blue, "bg at (19, {y}) preserved");
+            assert_eq!(
+                cell.modifier,
+                Modifier::BOLD,
+                "modifier at (19, {y}) preserved"
+            );
+        }
+        assert_eq!(buf[(19, 10)].symbol(), "x");
+        assert_eq!(buf[(19, 10)].fg, Color::Yellow);
+        assert_eq!(buf[(19, 10)].bg, Color::Blue);
+        assert_eq!(buf[(19, 10)].modifier, Modifier::BOLD);
+        assert_eq!(buf[(20, 7)].symbol(), "╭");
+        assert_eq!(buf[(20, 8)].symbol(), "│");
+        assert_eq!(buf[(20, 9)].symbol(), "│");
+        assert_eq!(buf[(20, 10)].symbol(), "│");
+        assert_eq!(buf[(20, 16)].symbol(), "╰");
+        Ok(())
+    }
+
+    #[test]
+    fn clear_overlay_rect_handles_flush_left_zero_sized_and_out_of_bounds_rects()
+    -> Result<(), std::convert::Infallible> {
+        let mut terminal = Terminal::new(TestBackend::new(20, 6))?;
+        let _frame = terminal.draw(|frame| {
+            let area = frame.area();
+            frame.buffer_mut().set_string(0, 0, "👀", Style::default());
+            clear_overlay_rect(frame, Rect::new(0, 0, 10, 4));
+            clear_overlay_rect(frame, Rect::new(5, 2, 0, 3));
+            clear_overlay_rect(frame, Rect::new(5, 2, 4, 0));
+            clear_overlay_rect(frame, Rect::new(30, 10, 5, 5));
+            clear_overlay_rect(frame, area);
+        })?;
+        assert_eq!(terminal.backend().buffer()[(0, 0)].symbol(), " ");
         Ok(())
     }
 }

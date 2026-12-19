@@ -5,10 +5,10 @@ use ratatui::{
     layout::Rect,
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Clear, Paragraph, Wrap},
+    widgets::{Paragraph, Wrap},
 };
 
-use crate::{Theme, sanitize_terminal_text};
+use crate::{Theme, clear_overlay_rect, sanitize_terminal_text};
 
 /// Visual severity for [`render_banner_toast`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,7 +56,7 @@ pub fn render_banner_toast(
         .clamp(1, max_h);
     let top_y = overlay_bottom.saturating_sub(toast_h).max(stream_area.y);
     let toast_area = Rect::new(slot_area.x, top_y, slot_area.width, toast_h);
-    frame.render_widget(Clear, toast_area);
+    clear_overlay_rect(frame, toast_area);
     frame.render_widget(toast, toast_area);
     Some(toast_area)
 }

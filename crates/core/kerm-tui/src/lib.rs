@@ -67,7 +67,7 @@ pub use components::{
         handle_list_picker_key, hit_list_row, is_bare_printable_char, list_window, wrap_index,
     },
     modal::{
-        ModalFrame, ModalFrameSpec, centered_rect, render_modal_frame,
+        ModalFrame, ModalFrameSpec, centered_rect, clear_overlay_rect, render_modal_frame,
         render_modal_frame_with_padding,
     },
     notify_settings::{
