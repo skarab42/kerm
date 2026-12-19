@@ -148,6 +148,25 @@ fn parse_schedule_time_handles_relative_hhmm_tomorrow_and_iso() -> Result<(), ji
 }
 
 #[test]
+fn parse_schedule_time_rejects_out_of_range_relative_offsets_without_panicking()
+-> Result<(), jiff::Error> {
+    let now = utc_zoned(2026, 12, 16, 14, 0)?;
+    for input in [
+        "+99999999d",
+        "+999999999h",
+        "in 99999999999m",
+        "+9223372036854775807d",
+    ] {
+        assert_eq!(
+            parse_schedule_time(input, &now),
+            Err(ScheduleTimeParseError::InvalidFormat),
+            "expected InvalidFormat for {input}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn parse_schedule_command_arg_splits_time_and_message() -> Result<(), jiff::Error> {
     let now = utc_zoned(2026, 12, 16, 14, 0)?;
     assert_eq!(

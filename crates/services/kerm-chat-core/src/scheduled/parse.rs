@@ -1,6 +1,6 @@
 //! Human-friendly schedule time and `/schedule` command argument parsing.
 
-use jiff::{ToSpan, Zoned, civil::Date};
+use jiff::{Span, Zoned, civil::Date};
 use thiserror::Error;
 
 use super::{local_date_time, zoned_to_unix_ms};
@@ -171,11 +171,12 @@ fn parse_relative_offset(raw: &str, now: &Zoned) -> Result<u64, ScheduleTimePars
         return Err(ScheduleTimeParseError::InThePast);
     }
     let span = match unit.to_ascii_lowercase() {
-        'm' => amount.minutes(),
-        'h' => amount.hours(),
-        'd' => amount.days(),
+        'm' => Span::new().try_minutes(amount),
+        'h' => Span::new().try_hours(amount),
+        'd' => Span::new().try_days(amount),
         _ => return Err(ScheduleTimeParseError::InvalidFormat),
-    };
+    }
+    .map_err(|_| ScheduleTimeParseError::InvalidFormat)?;
     let target = now
         .checked_add(span)
         .map_err(|_| ScheduleTimeParseError::InvalidFormat)?;
