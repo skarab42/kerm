@@ -2,6 +2,7 @@
 members = [
     "crates/core/*",
     "crates/services/*",
+    "crates/ui/*",
     "crates/apps/*",
 ]
 resolver = "3"
@@ -74,7 +75,7 @@ redundant_pub_crate = { level = "allow", priority = 1 }
 # Internal workspace crates
 kerm-app = { path = "crates/core/kerm-app", version = "0.1.8" }
 kerm-core = { path = "crates/core/kerm-core", version = "0.1.8" }
-kerm-tui = { path = "crates/core/kerm-tui", version = "0.1.8" }
+kerm-tui = { path = "crates/ui/kerm-tui", version = "0.1.8" }
 kerm-chat-api = { path = "crates/services/kerm-chat-api", version = "0.1.8" }
 kerm-chat-core = { path = "crates/services/kerm-chat-core", version = "0.1.8" }
 kerm-chat-rt = { path = "crates/services/kerm-chat-rt", version = "0.1.8" }
