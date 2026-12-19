@@ -36,7 +36,8 @@ use kerm_chat_api::models::{
     user::{CurrentUser, CustomStatus, PresenceState, User},
 };
 use kerm_chat_core::{
-    attachments::PendingAttachment, config::NotificationConfig, typing::TypingTracker,
+    attachments::PendingAttachment, command::ServerCommand, config::NotificationConfig,
+    typing::TypingTracker,
 };
 use kerm_chat_rt::ConnectionState;
 use kerm_core::{AuthBackend, UpdateCheckFrequency};
@@ -135,6 +136,7 @@ pub(crate) struct AppState {
     pub(crate) flagged_post_ids: HashSet<Uuid>,
     pub(crate) bookmark_request_ids: HashMap<Uuid, u64>,
     pub(crate) custom_emojis: Vec<CustomEmoji>,
+    pub(crate) server_commands: Vec<ServerCommand>,
     pub(crate) users: HashMap<Uuid, User>,
     pub(crate) statuses: HashMap<Uuid, PresenceState>,
     pub(crate) channel_entries: Vec<ChannelEntry>,
@@ -249,6 +251,7 @@ impl AppState {
             flagged_post_ids: HashSet::new(),
             bookmark_request_ids: HashMap::new(),
             custom_emojis: Vec::new(),
+            server_commands: Vec::new(),
             users: HashMap::new(),
             statuses: HashMap::new(),
             channel_entries: Vec::new(),

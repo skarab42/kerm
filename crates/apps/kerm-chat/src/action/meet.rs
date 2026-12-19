@@ -322,6 +322,7 @@ mod tests {
             workspaces: &[],
             themes: &[],
             keymaps: &[],
+            server_commands: &[],
         };
         let sub = complete_slash("/meet w", &ctx);
         assert!(sub.iter().any(|c| c.insert == "/meet web"));

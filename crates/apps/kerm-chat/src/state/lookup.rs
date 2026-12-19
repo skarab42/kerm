@@ -74,6 +74,7 @@ impl AppState {
             workspaces: &workspaces,
             themes: &themes,
             keymaps: &keymaps,
+            server_commands: &self.server_commands,
         };
         crate::command::complete_slash(&lines[0], &ctx)
     }

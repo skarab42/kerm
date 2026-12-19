@@ -7,11 +7,15 @@ use kerm_chat_api::{
 use kerm_chat_core::{domain::ThreadsFilter, drafts::DraftClearPolicy};
 use uuid::Uuid;
 
+mod command;
 mod scheduled;
 
-pub(crate) use self::scheduled::{
-    CreateScheduledPostParams, DeleteScheduledPostParams, SendScheduledNowParams,
-    UpdateScheduledPostParams,
+pub(crate) use self::{
+    command::ExecuteCommandParams,
+    scheduled::{
+        CreateScheduledPostParams, DeleteScheduledPostParams, SendScheduledNowParams,
+        UpdateScheduledPostParams,
+    },
 };
 
 /// Parameters for loading a channel's posts (`Latest` or `Around(post_id)`).

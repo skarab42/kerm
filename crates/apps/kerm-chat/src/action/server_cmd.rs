@@ -1,0 +1,125 @@
+//! Server-side slash-command dispatch and response/error TEA reducers.
+
+use kerm_chat_api::models::command::{CommandResponse, CommandResponseType};
+use kerm_chat_core::command::is_web_only_server_command;
+use kerm_tui::sanitize_terminal_text;
+use rust_i18n::t;
+
+use super::{Effect, PostEffect, QueryEffect, WorkspaceAction, params::ExecuteCommandParams};
+use crate::state::AppState;
+
+pub(super) fn handle_unknown_command(
+    state: &mut AppState,
+    trimmed: &str,
+    cmd_token: String,
+) -> Vec<Effect> {
+    if cmd_token == "/" {
+        state.set_error(t!("cmd.unknown", cmd = cmd_token.as_str()).into_owned());
+        return Vec::new();
+    }
+    let bare_name = cmd_token.trim().trim_start_matches('/');
+    if is_web_only_server_command(bare_name) && !bare_name.eq_ignore_ascii_case("poll") {
+        state.set_error(t!("cmd.web_only", cmd = cmd_token.as_str()).into_owned());
+        return Vec::new();
+    }
+    let (Some(channel_id), Some(server)) = (state.active_channel_id, state.active_server()) else {
+        return Vec::new();
+    };
+    vec![Effect::Post(PostEffect::ExecuteCommand(
+        ExecuteCommandParams {
+            generation: state.workspace_generation,
+            subdomain: server.name.clone(),
+            team_id: server.effective_team_id(),
+            channel_id,
+            command: trimmed.to_owned(),
+            command_name: cmd_token,
+        },
+    ))]
+}
+
+pub(super) fn apply_command_executed(
+    state: &mut AppState,
+    generation: u64,
+    channel_id: uuid::Uuid,
+    command_name: &str,
+    response: &CommandResponse,
+) -> Vec<Effect> {
+    if generation != state.workspace_generation {
+        return Vec::new();
+    }
+    if state.active_channel_id == Some(channel_id) {
+        apply_command_response_banner(state, command_name, response);
+    }
+
+    let Some(server) = state.active_server() else {
+        return Vec::new();
+    };
+    vec![Effect::Query(QueryEffect::RefreshChannels {
+        generation: state.workspace_generation,
+        subdomain: server.name.clone(),
+        team_id: server.effective_team_id(),
+    })]
+}
+
+fn apply_command_response_banner(
+    state: &mut AppState,
+    command_name: &str,
+    response: &CommandResponse,
+) {
+    let clean_text = sanitize_terminal_text(&response.text);
+    let text = clean_text.trim();
+    let clean_goto = sanitize_terminal_text(&response.goto_location);
+    let goto = clean_goto.trim();
+    let trigger = response.trigger_id.trim();
+    if !text.is_empty()
+        && matches!(
+            response.response_type,
+            Some(CommandResponseType::Ephemeral) | None
+        )
+    {
+        state.set_info(text.to_owned());
+    } else if !goto.is_empty() {
+        state.set_info(t!("cmd.server_goto", url = goto).into_owned());
+    } else if !trigger.is_empty() {
+        state.set_info(t!("cmd.server_dialog_unsupported", cmd = command_name).into_owned());
+    }
+}
+
+pub(super) fn apply_command_failed(
+    state: &mut AppState,
+    generation: u64,
+    command_name: &str,
+    not_found: bool,
+    message: &str,
+) -> Vec<Effect> {
+    if generation != state.workspace_generation {
+        return Vec::new();
+    }
+    if not_found {
+        state.set_error(t!("cmd.unknown", cmd = command_name).into_owned());
+    } else {
+        state.set_error(t!("cmd.server_failed", cmd = command_name, detail = message).into_owned());
+    }
+    Vec::new()
+}
+
+pub(super) fn reduce_server_cmd_or_config(
+    state: &mut AppState,
+    action: WorkspaceAction,
+) -> Vec<Effect> {
+    match action {
+        WorkspaceAction::CommandExecuted {
+            generation,
+            channel_id,
+            command_name,
+            response,
+        } => apply_command_executed(state, generation, channel_id, &command_name, &response),
+        WorkspaceAction::CommandFailed {
+            generation,
+            command_name,
+            not_found,
+            message,
+        } => apply_command_failed(state, generation, &command_name, not_found, &message),
+        other => super::status_cmd::apply_config_workspace_action(state, other),
+    }
+}

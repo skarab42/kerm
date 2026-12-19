@@ -462,6 +462,7 @@ fn slash_notify_command_and_autocomplete_work() {
         workspaces: &[],
         themes: &[],
         keymaps: &[],
+        server_commands: &[],
     };
     let completions = complete_slash("/notify ", &ctx);
     let labels: Vec<&str> = completions.iter().map(|c| c.label.as_str()).collect();

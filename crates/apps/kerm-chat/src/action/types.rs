@@ -7,6 +7,7 @@ use kerm_chat_api::{
     Subdomain,
     models::{
         channel::{Channel, ChannelCategory, UpdateChannelNotifyPropsRequest},
+        command::CommandResponse,
         post::{Post, PostList, Reaction},
         thread::UserThreadsResponse,
         user::{CustomStatus, PresenceState, User, UserStatus},
@@ -118,6 +119,18 @@ pub(crate) enum WorkspaceAction {
     CategoryMuteUpdated {
         generation: u64,
         category: ChannelCategory,
+    },
+    CommandExecuted {
+        generation: u64,
+        channel_id: Uuid,
+        command_name: String,
+        response: CommandResponse,
+    },
+    CommandFailed {
+        generation: u64,
+        command_name: String,
+        not_found: bool,
+        message: String,
     },
     MarkViewedFailed {
         channel_id: Uuid,

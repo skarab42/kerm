@@ -41,7 +41,8 @@ pub fn is_web_only_server_command(name: &str) -> bool {
 
 /// Returns `true` when `name` collides with any local command's canonical name or alias
 /// (ASCII case-insensitive).
-pub(super) fn collides_with_local(name: &str, local_defs: &[CommandDef]) -> bool {
+#[must_use]
+pub fn collides_with_local(name: &str, local_defs: &[CommandDef]) -> bool {
     local_defs.iter().any(|def| {
         def.name.eq_ignore_ascii_case(name)
             || def

@@ -122,6 +122,10 @@ back = "Back"
 
 [cmd]
 unknown = "Unknown command: %{cmd} — type /help for available commands."
+web_only = "%{cmd} is only supported in the kChat web/desktop client."
+server_failed = "Command %{cmd} failed: %{detail}"
+server_dialog_unsupported = "%{cmd} requires an interactive dialog that is not supported in the terminal."
+server_goto = "Command requested redirect: %{url}"
 join_usage = "Usage: /join <channel>"
 join_not_found = "No channel matching '%{query}' in this workspace."
 msg_not_found = "No user matching '%{user}' in this workspace."

@@ -15,7 +15,7 @@ pub use self::{
     },
     inline::{complete_emojis, complete_inline_token, complete_mentions},
     server::{
-        ServerCommand, WEB_ONLY_SERVER_COMMANDS, is_web_only_server_command,
+        ServerCommand, WEB_ONLY_SERVER_COMMANDS, collides_with_local, is_web_only_server_command,
         normalize_server_commands,
     },
 };
@@ -174,7 +174,8 @@ pub enum ParsedInput {
     Message(String),
     /// Recognized domain IRC slash command.
     Command(SlashCommand),
-    /// Unrecognized `/...` command (must not be sent to kChat).
+    /// Unrecognized local `/...` command (not matching domain specs; frontends may dispatch it
+    /// to server slash-command execution or reject it locally).
     UnknownCommand(String),
 }
 

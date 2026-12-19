@@ -1,0 +1,416 @@
+//! TEA unit tests for server slash-command routing, responses, failures, and `/leave` fallback.
+
+use std::collections::{HashMap, HashSet};
+
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use kerm_chat_api::models::{
+    channel::Channel,
+    command::{CommandResponse, CommandResponseType},
+    server::Server,
+    user::{CurrentUser, PresenceState},
+};
+use kerm_chat_core::{
+    command::ServerCommand,
+    loader::{ChannelsRefreshSnapshot, UnreadThreadsTotals},
+};
+use kerm_tui::ThemePreset;
+use rust_i18n::t;
+use uuid::Uuid;
+
+use super::{
+    Action, Effect, MediaEffect, PostEffect, QueryEffect, SessionEffect, StatusEffect,
+    WorkspaceAction, WorkspaceSnapshot, params::ExecuteCommandParams, reduce,
+};
+use crate::state::{AppState, BannerKind, Overlay};
+
+fn type_and_enter(state: &mut AppState, text: &str) -> Vec<Effect> {
+    state.composer.insert_str(text);
+    reduce(
+        state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    )
+}
+
+fn srv_cmd(name: &str, hint: &str) -> ServerCommand {
+    ServerCommand {
+        name: name.to_owned(),
+        hint: hint.to_owned(),
+        description: String::new(),
+    }
+}
+
+fn seeded_state() -> Result<(AppState, Uuid, Uuid, Uuid), serde_json::Error> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    let srv: Server = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440000","name":"acme","display_name":"Acme","team_id":"550e8400-e29b-41d4-a716-446655440000"}"#,
+    )?;
+    let me: CurrentUser = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440010","user_id":10,"username":"me"}"#,
+    )?;
+    let ch_gen: Channel = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"General","name":"general"}"#,
+    )?;
+    let ch_dev: Channel = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440002","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"Dev","name":"dev"}"#,
+    )?;
+    let team_id = srv.effective_team_id();
+    let (gen_id, dev_id) = (ch_gen.id, ch_dev.id);
+    state.servers = vec![srv];
+    state.active_server_idx = 0;
+    state.me = Some(me);
+    state.channels = vec![ch_gen, ch_dev];
+    state.active_channel_id = Some(gen_id);
+    state.rebuild_sidebar();
+    Ok((state, team_id, gen_id, dev_id))
+}
+
+fn empty_refresh(channels: Vec<Channel>) -> ChannelsRefreshSnapshot {
+    ChannelsRefreshSnapshot {
+        channels,
+        members: Vec::new(),
+        categories: Vec::new(),
+        category_order: Vec::new(),
+        users: Vec::new(),
+        statuses: HashMap::new(),
+        unread_threads_totals: UnreadThreadsTotals::default(),
+    }
+}
+
+#[test]
+fn workspace_load_filters_tui_colliding_server_commands() -> Result<(), serde_json::Error> {
+    let (mut state, _, _, _) = seeded_state()?;
+    let snapshot = WorkspaceSnapshot {
+        servers: state.servers.clone(),
+        active_server_idx: 0,
+        me: state
+            .me
+            .clone()
+            .ok_or_else(|| serde_json::Error::io(std::io::Error::other("missing current user")))?,
+        channels: state.channels.clone(),
+        members: Vec::new(),
+        categories: Vec::new(),
+        category_order: Vec::new(),
+        users: Vec::new(),
+        statuses: HashMap::new(),
+        unread_threads_totals: UnreadThreadsTotals::default(),
+        drafts: Vec::new(),
+        scheduled_posts: Vec::new(),
+        flagged_post_ids: HashSet::new(),
+        custom_emojis: Vec::new(),
+        server_commands: vec![
+            srv_cmd("header", "[text]"),
+            srv_cmd("theme", ""),
+            srv_cmd("keymap", ""),
+            srv_cmd("mouse", ""),
+        ],
+    };
+    let generation = state.workspace_generation;
+    let _ = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::Loaded {
+            generation,
+            snapshot: Box::new(snapshot),
+        }),
+    );
+    let names: Vec<&str> = state
+        .server_commands
+        .iter()
+        .map(|c| c.name.as_str())
+        .collect();
+    assert_eq!(names, vec!["header"]);
+    Ok(())
+}
+
+#[test]
+fn submission_routes_server_and_local_quick_commands() -> Result<(), serde_json::Error> {
+    let (mut state, team_id, gen_id, _) = seeded_state()?;
+    let subdomain = state
+        .active_server()
+        .map(|s| s.name.clone())
+        .ok_or_else(|| serde_json::Error::io(std::io::Error::other("missing server")))?;
+    let me_id = state.me.as_ref().map_or_default(|m| m.id);
+
+    let effects = type_and_enter(&mut state, "/header New topic");
+    assert_eq!(
+        effects,
+        vec![Effect::Post(PostEffect::ExecuteCommand(
+            ExecuteCommandParams {
+                generation: state.workspace_generation,
+                subdomain,
+                team_id,
+                channel_id: gen_id,
+                command: "/header New topic".to_owned(),
+                command_name: "/header".to_owned(),
+            },
+        ))]
+    );
+
+    let poll_effects = type_and_enter(&mut state, "/poll Lunch?");
+    assert!(matches!(
+        poll_effects.as_slice(),
+        [Effect::Post(PostEffect::ExecuteCommand(p))] if p.command_name == "/poll"
+    ));
+
+    let online_effects = type_and_enter(&mut state, "/online");
+    assert!(online_effects.iter().any(|e| matches!(
+        e,
+        Effect::Status(StatusEffect::Update {
+            user_id,
+            status: PresenceState::Online,
+            ..
+        }) if *user_id == me_id
+    )));
+
+    let _ = type_and_enter(&mut state, "/shortcuts");
+    assert!(matches!(state.overlay, Overlay::Help));
+    Ok(())
+}
+
+#[test]
+fn submission_blocks_bare_slash_and_web_only_commands_locally() -> Result<(), serde_json::Error> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let (mut state, _, _, _) = seeded_state()?;
+
+    assert_eq!(type_and_enter(&mut state, "/"), []);
+    assert_eq!(
+        state.banner.as_ref().map(|b| (b.kind, b.text.as_str())),
+        Some((BannerKind::Error, t!("cmd.unknown", cmd = "/").as_ref()))
+    );
+
+    for cmd in ["/settings", "/collapse", "/EXPAND"] {
+        assert_eq!(type_and_enter(&mut state, cmd), []);
+        assert_eq!(
+            state.banner.as_ref().map(|b| (b.kind, b.text.as_str())),
+            Some((BannerKind::Error, t!("cmd.web_only", cmd = cmd).as_ref()))
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn command_executed_shows_ephemeral_toast_and_refreshes_channels() -> Result<(), serde_json::Error>
+{
+    let (mut state, team_id, gen_id, _) = seeded_state()?;
+    let generation = state.workspace_generation;
+
+    let effects = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::CommandExecuted {
+            generation,
+            channel_id: gen_id,
+            command_name: "/shrug".to_owned(),
+            response: CommandResponse {
+                response_type: Some(CommandResponseType::Ephemeral),
+                text: "  Hello \x1b[31mworld\x1b[0m  ".to_owned(),
+                goto_location: String::new(),
+                trigger_id: String::new(),
+            },
+        }),
+    );
+    assert_eq!(
+        state.banner.as_ref().map(|b| (b.kind, b.text.as_str())),
+        Some((BannerKind::Info, "Hello world"))
+    );
+    assert!(effects.iter().any(|e| matches!(
+        e,
+        Effect::Query(QueryEffect::RefreshChannels { team_id: tid, .. }) if *tid == team_id
+    )));
+
+    state.clear_banner();
+    let stale_effects = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::CommandExecuted {
+            generation: generation + 99,
+            channel_id: gen_id,
+            command_name: "/shrug".to_owned(),
+            response: CommandResponse {
+                response_type: Some(CommandResponseType::Ephemeral),
+                text: "Ignored".to_owned(),
+                goto_location: String::new(),
+                trigger_id: String::new(),
+            },
+        }),
+    );
+    assert_eq!(stale_effects, []);
+    assert!(state.banner.is_none());
+    Ok(())
+}
+
+#[test]
+fn command_executed_handles_goto_location_without_opening_browser() -> Result<(), serde_json::Error>
+{
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let (mut state, _, gen_id, _) = seeded_state()?;
+    let generation = state.workspace_generation;
+
+    let goto_effects = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::CommandExecuted {
+            generation,
+            channel_id: gen_id,
+            command_name: "/open".to_owned(),
+            response: CommandResponse {
+                // ANSI-only text must sanitize to empty and fall through to goto_location:
+                text: "\x1b[31m\x1b[0m".to_owned(),
+                goto_location: "https://example.test/redirect".to_owned(),
+                ..CommandResponse::default()
+            },
+        }),
+    );
+    assert_eq!(
+        state.banner.as_ref().map(|b| (b.kind, b.text.as_str())),
+        Some((
+            BannerKind::Info,
+            t!("cmd.server_goto", url = "https://example.test/redirect").as_ref()
+        ))
+    );
+    assert!(
+        !goto_effects
+            .iter()
+            .any(|e| matches!(e, Effect::Media(MediaEffect::OpenUrl(_))))
+    );
+    Ok(())
+}
+
+#[test]
+fn command_executed_handles_dialog_and_silent_responses() -> Result<(), serde_json::Error> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let (mut state, _, gen_id, _) = seeded_state()?;
+    let generation = state.workspace_generation;
+
+    let _ = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::CommandExecuted {
+            generation,
+            channel_id: gen_id,
+            command_name: "/poll".to_owned(),
+            response: CommandResponse {
+                trigger_id: "trig-123".to_owned(),
+                ..CommandResponse::default()
+            },
+        }),
+    );
+    assert_eq!(
+        state.banner.as_ref().map(|b| (b.kind, b.text.as_str())),
+        Some((
+            BannerKind::Info,
+            t!("cmd.server_dialog_unsupported", cmd = "/poll").as_ref()
+        ))
+    );
+
+    state.clear_banner();
+    let silent = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::CommandExecuted {
+            generation,
+            channel_id: gen_id,
+            command_name: "/header".to_owned(),
+            response: CommandResponse::default(),
+        }),
+    );
+    assert!(state.banner.is_none());
+    assert!(
+        silent
+            .iter()
+            .any(|e| matches!(e, Effect::Query(QueryEffect::RefreshChannels { .. })))
+    );
+    Ok(())
+}
+
+#[test]
+fn command_failed_maps_not_found_generic_and_stale_errors() -> Result<(), serde_json::Error> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let (mut state, _, _, _) = seeded_state()?;
+    let generation = state.workspace_generation;
+
+    let _ = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::CommandFailed {
+            generation,
+            command_name: "/nope".to_owned(),
+            not_found: true,
+            message: String::new(),
+        }),
+    );
+    assert_eq!(
+        state.banner.as_ref().map(|b| (b.kind, b.text.as_str())),
+        Some((BannerKind::Error, t!("cmd.unknown", cmd = "/nope").as_ref()))
+    );
+
+    let _ = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::CommandFailed {
+            generation,
+            command_name: "/leave".to_owned(),
+            not_found: false,
+            message: "Cannot leave default channel".to_owned(),
+        }),
+    );
+    assert_eq!(
+        state.banner.as_ref().map(|b| (b.kind, b.text.as_str())),
+        Some((
+            BannerKind::Error,
+            t!(
+                "cmd.server_failed",
+                cmd = "/leave",
+                detail = "Cannot leave default channel"
+            )
+            .as_ref()
+        ))
+    );
+
+    state.clear_banner();
+    let _ = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::CommandFailed {
+            generation: generation + 1,
+            command_name: "/leave".to_owned(),
+            not_found: false,
+            message: "stale".to_owned(),
+        }),
+    );
+    assert!(state.banner.is_none());
+    Ok(())
+}
+
+#[test]
+fn channels_refreshed_falls_back_to_remaining_channel_after_leave() -> Result<(), serde_json::Error>
+{
+    let (mut state, _, gen_id, dev_id) = seeded_state()?;
+    assert_eq!(state.active_channel_id, Some(gen_id));
+
+    let remaining_dev = state
+        .channels
+        .iter()
+        .find(|c| c.id == dev_id)
+        .cloned()
+        .ok_or_else(|| serde_json::Error::io(std::io::Error::other("missing dev channel")))?;
+    let generation = state.workspace_generation;
+    let effects = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::ChannelsRefreshed {
+            generation,
+            snapshot: Box::new(empty_refresh(vec![remaining_dev])),
+        }),
+    );
+
+    assert_eq!(state.active_channel_id, Some(dev_id));
+    assert!(effects.iter().any(|e| matches!(
+        e,
+        Effect::Session(SessionEffect::WatchChannel { channel_id, .. }) if *channel_id == dev_id
+    )));
+    assert!(effects.iter().any(|e| matches!(
+        e,
+        Effect::Query(QueryEffect::LoadChannelPosts(p)) if p.channel_id == dev_id
+    )));
+
+    let _ = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::ChannelsRefreshed {
+            generation,
+            snapshot: Box::new(empty_refresh(Vec::new())),
+        }),
+    );
+    assert_eq!(state.active_channel_id, None);
+    Ok(())
+}
