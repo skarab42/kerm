@@ -95,8 +95,12 @@ pub(super) fn handle_drafts_list_escape(state: &mut AppState) -> Vec<Effect> {
 
 /// Handles keyboard input when `FocusPane::DraftsList` is focused.
 pub(super) fn handle_drafts_list_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if let DispatchOutcome::Matched(nav) = state.keymap.common.nav.dispatch(key) {
-        return handle_drafts_nav(state, nav);
+    let was_pending = state.keymap.common.nav.is_pending();
+    match state.keymap.common.nav.dispatch(key) {
+        DispatchOutcome::Matched(nav) => return handle_drafts_nav(state, nav),
+        DispatchOutcome::Pending(_) => return Vec::new(),
+        DispatchOutcome::Unmatched if was_pending => return Vec::new(),
+        DispatchOutcome::Unmatched => {}
     }
     if key.modifiers != KeyModifiers::NONE {
         return Vec::new();

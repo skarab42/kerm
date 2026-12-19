@@ -371,3 +371,120 @@ fn editing_regular_post_clears_editing_scheduled() -> Result<(), Box<dyn std::er
     assert!(state.editing_post.is_some_and(|e| e.post_id == post_id));
     Ok(())
 }
+
+#[test]
+fn channel_switch_from_drafts_view_resets_focus_to_composer()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, _ch_id, _me_id) = seeded_state()?;
+    let _ = press(&mut state, KeyCode::Char('d'), KeyModifiers::ALT);
+    assert_eq!(state.main_view, MainView::Drafts);
+    assert_eq!(state.focus, FocusPane::DraftsList);
+
+    let _ = press(&mut state, KeyCode::Down, KeyModifiers::ALT);
+    assert_eq!(state.main_view, MainView::Channel);
+    assert_eq!(state.focus, FocusPane::Composer);
+    Ok(())
+}
+
+#[test]
+fn hidden_thread_is_not_focusable_while_drafts_view_is_active()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ch_id, me_id) = seeded_state()?;
+    let root_post: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(709), "channel_id": ch_id, "user_id": me_id,
+        "message": "Root", "create_at": 100
+    }))?;
+    let _ = state.open_thread(ch_id, root_post);
+    let mut regions = state.layout.get();
+    regions.narrow_thread_only = true;
+    state.layout.set(regions);
+
+    let _ = press(&mut state, KeyCode::Char('d'), KeyModifiers::ALT);
+    assert_eq!(state.main_view, MainView::Drafts);
+    assert_eq!(state.focus, FocusPane::DraftsList);
+
+    // Alt+4 / Alt+5 must not focus hidden ThreadMessages / ThreadComposer.
+    let _ = press(&mut state, KeyCode::Char('4'), KeyModifiers::ALT);
+    assert_eq!(state.focus, FocusPane::DraftsList);
+    let _ = press(&mut state, KeyCode::Char('5'), KeyModifiers::ALT);
+    assert_eq!(state.focus, FocusPane::DraftsList);
+
+    // Alt+2 keeps focus on DraftsList even with stale narrow_thread_only.
+    let _ = press(&mut state, KeyCode::Char('2'), KeyModifiers::ALT);
+    assert_eq!(state.focus, FocusPane::DraftsList);
+
+    // Alt+3 leaves Drafts view to the channel composer rather than hidden ThreadComposer.
+    let _ = press(&mut state, KeyCode::Char('3'), KeyModifiers::ALT);
+    assert_eq!(state.main_view, MainView::Channel);
+    assert_eq!(state.focus, FocusPane::Composer);
+
+    // Closing a thread while in Drafts view restores DraftsList, not hidden Messages.
+    let _ = press(&mut state, KeyCode::Char('d'), KeyModifiers::ALT);
+    state.focus = FocusPane::ThreadMessages;
+    state.close_thread();
+    assert_eq!(state.focus, FocusPane::DraftsList);
+    Ok(())
+}
+
+#[test]
+fn async_sent_draft_removal_clamps_drafts_view_selection() -> Result<(), Box<dyn std::error::Error>>
+{
+    let (mut state, ch_id, me_id) = seeded_state()?;
+    let ch2 = Uuid::from_u128(21);
+    let _ = press(&mut state, KeyCode::Char('d'), KeyModifiers::ALT);
+    state
+        .drafts
+        .upsert_local_at(ch_id, None, "First draft".into(), 200);
+    state
+        .drafts
+        .upsert_local_at(ch2, None, "Second draft".into(), 100);
+    state.drafts_view.selected_index = 1;
+    assert_eq!(state.drafts.len(), 2);
+
+    let sent_post: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(710), "channel_id": ch_id, "user_id": me_id,
+        "message": "First draft", "create_at": 300
+    }))?;
+    let generation = state.workspace_generation;
+    let _ = reduce(
+        &mut state,
+        Action::Post(super::PostAction::Sent {
+            generation,
+            sent: Box::new(super::SentPost {
+                post: sent_post,
+                draft_policy: kerm_chat_core::drafts::DraftClearPolicy::IfUnchanged(None),
+            }),
+        }),
+    );
+
+    assert_eq!(state.drafts.len(), 1);
+    assert_eq!(state.drafts_view.selected_index, 0);
+    assert!(state.selected_drafts_view_draft().is_some());
+    Ok(())
+}
+
+#[test]
+fn vim_pending_nav_chord_in_drafts_list_cancels_on_escape_without_leaving()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, _ch_id, _me_id) = seeded_state()?;
+    state.keymap = crate::keymap::ChatKeymap::from_preset(kerm_tui::KeymapPreset::Vim);
+    let _ = press(&mut state, KeyCode::Char('d'), KeyModifiers::ALT);
+    state
+        .drafts
+        .upsert_local(Uuid::from_u128(21), None, "Keep me".into());
+    assert_eq!(state.main_view, MainView::Drafts);
+
+    // Start `g g` chord, then cancel with Esc -> must stay in Drafts view.
+    let _ = press(&mut state, KeyCode::Char('g'), KeyModifiers::NONE);
+    assert_eq!(state.keymap.pending_prefix().as_deref(), Some("g"));
+    let _ = press(&mut state, KeyCode::Esc, KeyModifiers::NONE);
+    assert_eq!(state.keymap.pending_prefix(), None);
+    assert_eq!(state.main_view, MainView::Drafts);
+
+    // Start `g g` chord, then press `d` -> cancels chord without deleting draft.
+    let _ = press(&mut state, KeyCode::Char('g'), KeyModifiers::NONE);
+    let _ = press(&mut state, KeyCode::Char('d'), KeyModifiers::NONE);
+    assert_eq!(state.keymap.pending_prefix(), None);
+    assert_eq!(state.drafts.len(), 1);
+    Ok(())
+}

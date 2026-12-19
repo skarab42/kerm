@@ -35,12 +35,12 @@ pub(super) fn handle_focus_cycle(state: &mut AppState, reverse: bool) -> Vec<Eff
 /// Focuses the primary content stream (`ThreadMessages` in narrow thread mode, `ThreadsList` in
 /// the dedicated Threads view, otherwise `Messages`).
 pub(super) fn focus_messages_pane(state: &mut AppState) -> Vec<Effect> {
-    let target = if state.is_narrow_thread_only() {
+    let target = if state.main_view == MainView::Drafts {
+        FocusPane::DraftsList
+    } else if state.is_narrow_thread_only() {
         FocusPane::ThreadMessages
     } else if state.main_view == MainView::Threads {
         FocusPane::ThreadsList
-    } else if state.main_view == MainView::Drafts {
-        FocusPane::DraftsList
     } else {
         FocusPane::Messages
     };
@@ -52,9 +52,9 @@ pub(super) fn focus_main_composer(state: &mut AppState) -> Vec<Effect> {
     focus_composer_adapting(state, false)
 }
 
-/// Focuses a thread pane (`Alt+4` / `Alt+5`) when a thread is open; no-op otherwise.
+/// Focuses a thread pane (`Alt+4` / `Alt+5`) when a thread is open and visible; no-op otherwise.
 pub(super) fn focus_thread_pane(state: &mut AppState, pane: FocusPane) -> Vec<Effect> {
-    if state.thread.is_some() {
+    if state.thread.is_some() && state.main_view != MainView::Drafts {
         focus_pane(state, pane)
     } else {
         Vec::new()
@@ -67,7 +67,7 @@ pub(super) fn focus_contextual_composer(state: &mut AppState) -> Vec<Effect> {
 }
 
 fn focus_composer_adapting(state: &mut AppState, prefer_open_thread: bool) -> Vec<Effect> {
-    if state.is_narrow_thread_only() {
+    if state.main_view != MainView::Drafts && state.is_narrow_thread_only() {
         return focus_pane(state, FocusPane::ThreadComposer);
     }
     match state.main_view {

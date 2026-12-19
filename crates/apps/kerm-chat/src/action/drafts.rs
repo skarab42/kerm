@@ -90,6 +90,7 @@ pub(super) fn clear_sent_draft_if_unchanged(
     else {
         return Vec::new();
     };
+    state.clamp_drafts_view_selection();
     state.rebuild_sidebar();
     emit_delete_draft(state, channel_id, root_id, removed)
 }
@@ -201,6 +202,7 @@ fn apply_draft_sync_action(
     match sync {
         DraftSyncAction::None => Vec::new(),
         DraftSyncAction::Delete(removed) => {
+            state.clamp_drafts_view_selection();
             state.rebuild_sidebar();
             emit_delete_draft(state, channel_id, root_id, removed)
         }
