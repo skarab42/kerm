@@ -1630,3 +1630,62 @@ async fn update_channel_notify_props_effect_emits_updated_and_failed_actions()
     ));
     Ok(())
 }
+
+#[tokio::test]
+async fn execute_command_effect_forwards_root_id_to_request_and_action()
+-> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    use crate::action::{Effect, PostEffect, params::ExecuteCommandParams};
+
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let url = Url::parse(&format!("http://{}", listener.local_addr()?))?;
+    let (tx, mut rx) = mpsc::channel(8);
+    let (_dir, mut ctx) = test_runtime_context(make_api(url)?, tx)?;
+    let state = AppState::new(ThemePreset::Charm);
+    let (team_id, ch_id, root_id) = (
+        Uuid::from_u128(601),
+        Uuid::from_u128(602),
+        Uuid::from_u128(603),
+    );
+
+    for maybe_root in [Some(root_id), None] {
+        let fx = Effect::Post(PostEffect::ExecuteCommand(ExecuteCommandParams {
+            generation: 7,
+            subdomain: Subdomain::parse("acme")?,
+            team_id,
+            channel_id: ch_id,
+            root_id: maybe_root,
+            command: "/shrug hi".to_owned(),
+            command_name: "/shrug".to_owned(),
+        }));
+        super::effects::dispatch_effects(None, &mut ctx, &state, vec![fx]);
+
+        let req = super::draft_tests::request(&listener).await?;
+        assert!(req.line.starts_with("POST /api/v4/commands/execute "));
+        let payload: serde_json::Value = serde_json::from_slice(&req.body)?;
+        assert_eq!(payload["channel_id"], ch_id.to_string());
+        assert_eq!(
+            payload.get("root_id").and_then(serde_json::Value::as_str),
+            maybe_root.map(|id| id.to_string()).as_deref()
+        );
+        req.respond(
+            "200 OK",
+            serde_json::json!({"response_type": "ephemeral", "text": "ok"}),
+        )
+        .await?;
+
+        let action = timeout(Duration::from_secs(2), rx.recv())
+            .await?
+            .ok_or("expected CommandExecuted action")?;
+        assert!(matches!(
+            action,
+            Action::Workspace(WorkspaceAction::CommandExecuted {
+                generation: 7,
+                channel_id,
+                root_id: got_root,
+                command_name,
+                ..
+            }) if channel_id == ch_id && got_root == maybe_root && command_name == "/shrug"
+        ));
+    }
+    Ok(())
+}

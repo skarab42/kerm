@@ -54,9 +54,12 @@ pub(super) fn submit_composer_message(state: &mut AppState) -> Vec<Effect> {
     let mut effects = match parsed {
         ParsedInput::Message(message) => send_chat_message(state, message, true),
         ParsedInput::Command(cmd) => execute_slash_command(state, cmd),
-        ParsedInput::UnknownCommand(cmd) => {
-            super::server_cmd::handle_unknown_command(state, trimmed, cmd)
-        }
+        ParsedInput::UnknownCommand(cmd) => super::server_cmd::handle_unknown_command(
+            state,
+            state.active_channel_id.map(|id| (id, None)),
+            trimmed,
+            cmd,
+        ),
     };
     if save_command {
         effects.push(Effect::Session(SessionEffect::SaveCommandHistory(
