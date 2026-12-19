@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.9](https://github.com/skarab42/kerm/compare/v0.1.8...v0.1.9) - 2026-12-19
+
+### Added
+
+- *(chat)* support native and custom kChat slash commands ([#188](https://github.com/skarab42/kerm/pull/188))
+- *(chat)* scheduled messages and dedicated Drafts / Scheduled panel ([#180](https://github.com/skarab42/kerm/pull/180))
+- *(chat)* per-channel notification preferences panel ([#176](https://github.com/skarab42/kerm/pull/176))
+- *(chat)* handle wide content and Markdown tables with inline horizontal scrollbars ([#174](https://github.com/skarab42/kerm/pull/174))
+- *(keymap)* named custom keymaps, full scaffold, and /keymap update ([#172](https://github.com/skarab42/kerm/pull/172))
+- *(chat)* clickable OSC 8 hyperlinks, compact Markdown links & underscore URL fix ([#171](https://github.com/skarab42/kerm/pull/171))
+- *(chat)* interactive post items picker and media preview gallery navigation ([#166](https://github.com/skarab42/kerm/pull/166))
+
+### Fixed
+
+- *(chat)* resolve code-audit findings for scheduled messages & Drafts panel ([#181](https://github.com/skarab42/kerm/pull/181))
+
+### Other
+
+- isolate workspace tests from host env, filesystem, stdout, and leaked threads ([#177](https://github.com/skarab42/kerm/pull/177))
+- finalize ADR-0002 separation of concerns across core, app, tui, chat-core, and chat-rt ([#173](https://github.com/skarab42/kerm/pull/173))
+- *(repo)* eliminate jscpd clones and purge expired ecdsa advisory ([#170](https://github.com/skarab42/kerm/pull/170))
+
 ## [0.1.8](https://github.com/skarab42/kerm/compare/v0.1.7...v0.1.8) - 2026-12-17
 
 ### Added
