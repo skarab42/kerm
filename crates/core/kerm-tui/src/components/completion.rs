@@ -5,12 +5,12 @@ use ratatui::{
     layout::Rect,
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Clear, Paragraph},
+    widgets::Paragraph,
 };
 use ratatui_textarea::TextArea;
 
 use crate::{
-    CompletionVisibility, ComposerStyle, SlashCompletion, Theme,
+    CompletionVisibility, ComposerStyle, SlashCompletion, Theme, clear_overlay_rect,
     completion::{char_col_to_byte, detect_inline_token, replace_inline_token},
     ghost_suffix, sanitize_terminal_text, truncate_to_width,
 };
@@ -24,7 +24,7 @@ fn render_completion_strip(
     completions: &[SlashCompletion],
     theme: &Theme,
 ) {
-    frame.render_widget(Clear, area);
+    clear_overlay_rect(frame, area);
     let max_width = usize::from(area.width);
     let prefix = "  [Tab] ";
     let mut used = Span::raw(prefix).width();
