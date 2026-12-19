@@ -64,6 +64,16 @@ pub fn is_thread_meta_event(event_name: &str) -> bool {
     matches!(event_name, "thread_read_changed" | "thread_follow_changed")
 }
 
+/// Returns `true` for scheduled-post lifecycle events (`scheduled_post_created`,
+/// `scheduled_post_updated`, `scheduled_post_deleted`).
+#[must_use]
+pub fn is_scheduled_post_event(event_name: &str) -> bool {
+    matches!(
+        event_name,
+        "scheduled_post_created" | "scheduled_post_updated" | "scheduled_post_deleted"
+    )
+}
+
 fn parse_uuid_field(obj: &Value, key: &str) -> Option<Uuid> {
     let raw = obj.get(key).and_then(Value::as_str)?;
     Uuid::parse_str(raw)

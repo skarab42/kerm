@@ -15,6 +15,7 @@ pub mod onboarding;
 pub mod permalink;
 pub mod reactions;
 pub mod realtime;
+pub mod scheduled;
 pub mod sidebar;
 pub mod sync;
 pub mod thread;
