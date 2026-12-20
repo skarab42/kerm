@@ -70,6 +70,7 @@ Each document has a single responsibility:
 | [docs/keybindings.md](docs/keybindings.md) | Configurable keybinding presets (`default`, `vim`, `vscode`), custom `keymaps/*.toml` profiles, and action reference |
 | [docs/brand.md](docs/brand.md) | 7×7 dot-matrix brand system, SVG assets, module codes, and TUI glyph conventions |
 | [docs/services/chat/api.md](docs/services/chat/api.md) | Standalone team-chat HTTP API & Pusher v7 real-time protocol specification |
+| [docs/services/chat/kchat-features.md](docs/services/chat/kchat-features.md) | Exhaustive reference catalog of official kChat (`webapp-kChat` & `desktop-kChat`) features for parity tracking |
 | [docs/services/chat/headless-core.md](docs/services/chat/headless-core.md) | Headless chat core (`kerm-chat-core`) & workspace boundaries specification |
 | [docs/services/chat/ux.md](docs/services/chat/ux.md) | `kerm-chat` TUI layout, themes, mouse interactions, slash commands, and configuration |
 | [docs/services/meet/protocol.md](docs/services/meet/protocol.md) | `kerm-meet` XMPP-over-WebSocket, MUC, Jicofo & Jingle signaling protocol specification |

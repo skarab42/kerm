@@ -65,6 +65,7 @@ Consult only the document relevant to your current task:
 | Architecture Decision Records (keymap boundaries, headless chat core & 4-layer workspace) | [`docs/adr/README.md`](docs/adr/README.md) |
 | Keybinding presets (`default`/`vim`/`vscode`) & custom `keymaps/*.toml` | [`docs/keybindings.md`](docs/keybindings.md) |
 | Chat REST API & Pusher v7 protocol | [`docs/services/chat/api.md`](docs/services/chat/api.md) |
+| Official kChat feature catalog (parity reference) | [`docs/services/chat/kchat-features.md`](docs/services/chat/kchat-features.md) |
 | Headless chat core (`kerm-chat-core`) & workspace boundaries | [`docs/services/chat/headless-core.md`](docs/services/chat/headless-core.md) |
 | `kerm-chat` layout, commands, mouse & themes | [`docs/services/chat/ux.md`](docs/services/chat/ux.md) |
 | Meet XMPP-over-WebSocket, MUC & Jingle protocol | [`docs/services/meet/protocol.md`](docs/services/meet/protocol.md) |
