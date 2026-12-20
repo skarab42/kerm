@@ -60,12 +60,14 @@ Consult only the document relevant to your current task:
 
 | Scope | Document |
 | --- | --- |
-| Suite status & GitHub Issues backlog links | [`docs/roadmap.md`](docs/roadmap.md) |
+| Documentation portal (all docs by audience) | [`docs/README.md`](docs/README.md) |
+| Suite status, parity waves & GitHub Issues backlog links | [`docs/roadmap.md`](docs/roadmap.md) |
 | Workspace layers, TEA architecture & adding TUIs | [`docs/architecture.md`](docs/architecture.md) |
 | Architecture Decision Records (keymap boundaries, headless chat core & 4-layer workspace) | [`docs/adr/README.md`](docs/adr/README.md) |
+| Brand system, 7×7 glyphs, SVG assets & module codes | [`docs/brand.md`](docs/brand.md) |
 | Keybinding presets (`default`/`vim`/`vscode`) & custom `keymaps/*.toml` | [`docs/keybindings.md`](docs/keybindings.md) |
 | Chat REST API & Pusher v7 protocol | [`docs/services/chat/api.md`](docs/services/chat/api.md) |
-| Official kChat feature catalog (parity reference) | [`docs/services/chat/kchat-features.md`](docs/services/chat/kchat-features.md) |
+| Official kChat feature reference & `kerm-chat` parity matrix | [`docs/services/chat/kchat-parity.md`](docs/services/chat/kchat-parity.md) |
 | Headless chat core (`kerm-chat-core`) & workspace boundaries | [`docs/services/chat/headless-core.md`](docs/services/chat/headless-core.md) |
 | `kerm-chat` layout, commands, mouse & themes | [`docs/services/chat/ux.md`](docs/services/chat/ux.md) |
 | Meet XMPP-over-WebSocket, MUC & Jingle protocol | [`docs/services/meet/protocol.md`](docs/services/meet/protocol.md) |
