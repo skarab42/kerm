@@ -7401,6 +7401,7 @@ fn realtime_post_edit_and_soft_delete_apply_to_open_thread_of_other_channel()
 
 #[test]
 fn bare_status_custom_shows_custom_status_usage() -> Result<(), Box<dyn std::error::Error>> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
     let (mut state, ..) = seeded_chat_state()?;
     let expected = rust_i18n::t!("cmd.custom_status_usage").into_owned();
 

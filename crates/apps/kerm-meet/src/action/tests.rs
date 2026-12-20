@@ -1669,6 +1669,7 @@ fn device_pickers_support_ctrl_n_ctrl_p_and_q_cancel() {
 
 #[test]
 fn slash_commands_match_case_insensitively_and_report_bare_slash_and_toggle_usage() {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
     let submit = |state: &mut AppState, input: &str| {
         state.replace_composer_text(input);
         reduce(

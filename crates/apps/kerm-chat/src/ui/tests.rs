@@ -80,6 +80,7 @@ fn wrapped_messages_keep_newest_tail_visible_and_strip_ansi_escapes()
 #[test]
 fn error_toast_wraps_and_help_bar_is_pane_aware_on_80x24() -> Result<(), Box<dyn std::error::Error>>
 {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
     let mut state = AppState::new(ThemePreset::Charm);
     state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     state.load_status = LoadStatus::Ready;
@@ -100,6 +101,7 @@ fn error_toast_wraps_and_help_bar_is_pane_aware_on_80x24() -> Result<(), Box<dyn
 #[test]
 fn help_and_quick_switcher_modals_render_cleanly_on_80x24() -> Result<(), Box<dyn std::error::Error>>
 {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
     let mut state = AppState::new(ThemePreset::Charm);
     let ch: Channel = serde_json::from_str(
         r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"General","name":"general"}"#,
@@ -3327,6 +3329,7 @@ fn thread_slash_completion_strip_and_ghost_render_on_narrow_and_wide_without_lay
 #[test]
 fn thread_typing_renders_in_open_thread_and_stays_isolated_from_main_composer()
 -> Result<(), Box<dyn std::error::Error>> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
     let mut state = AppState::new(ThemePreset::Charm);
     state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     let ch: Channel = serde_json::from_str(

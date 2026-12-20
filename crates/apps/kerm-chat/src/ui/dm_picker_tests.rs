@@ -108,6 +108,7 @@ fn dm_picker_renders_loading_and_empty_states_at_80x24_and_120x36()
 #[test]
 fn dm_picker_renders_populated_sanitized_rows_at_80x24_and_120x36()
 -> Result<(), std::convert::Infallible> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
     let mut state = sample_state();
     open_dm_picker(&mut state, "", false, 3);
     for (w, h) in [(80, 24), (120, 36)] {
@@ -124,6 +125,7 @@ fn dm_picker_renders_populated_sanitized_rows_at_80x24_and_120x36()
 #[test]
 fn quick_switcher_renders_new_dm_badge_at_80x24_and_120x36() -> Result<(), std::convert::Infallible>
 {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
     let mut state = sample_state();
     state.open_overlay(Overlay::QuickSwitcher(QuickSwitcherState {
         query: "bob".to_owned(),
