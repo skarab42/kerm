@@ -6641,6 +6641,42 @@ fn realtime_delete_of_open_thread_root_closes_thread_cleanly()
 }
 
 #[test]
+fn delete_post_in_open_thread_of_different_channel_removes_reply()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let other_ch = Uuid::from_u128(0xABCD);
+    assert_ne!(gen_id, other_ch);
+    let root = make_thread_post(920, other_ch, None, "other root", 1_000)?;
+    let r_rt = make_thread_post(921, other_ch, Some(root.id), "rt", 2_000)?;
+    let r_http = make_thread_post(922, other_ch, Some(root.id), "http", 3_000)?;
+    let _ = state.open_thread(other_ch, root.clone());
+    if let Some(t) = state.thread.as_deref_mut() {
+        t.stream.buffer.posts.extend([r_rt.clone(), r_http.clone()]);
+    }
+    let payload = serde_json::json!({
+        "id": r_rt.id, "channel_id": other_ch, "user_id": Uuid::from_u128(999),
+        "root_id": root.id, "message": "rt", "create_at": 2_000_u64, "delete_at": 4_000_u64,
+    });
+    let _ = dispatch_realtime_post_event(&mut state, "post_deleted", &payload, true)?;
+    let has = |s: &AppState, id| {
+        s.thread
+            .as_deref()
+            .is_some_and(|t| t.stream.buffer.posts.iter().any(|p| p.id == id))
+    };
+    assert!(!has(&state, r_rt.id) && has(&state, r_http.id));
+
+    let _ = reduce(
+        &mut state,
+        Action::Post(PostAction::Deleted {
+            channel_id: other_ch,
+            post_id: r_http.id,
+        }),
+    );
+    assert!(!has(&state, r_http.id));
+    Ok(())
+}
+
+#[test]
 fn realtime_edit_outside_detached_window_does_not_inject_post()
 -> Result<(), Box<dyn std::error::Error>> {
     let (mut state, gen_id, ..) = seeded_chat_state()?;

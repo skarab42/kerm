@@ -171,7 +171,7 @@ fn reduce_post_updated(state: &mut AppState, post: Post) -> Vec<Effect> {
 }
 
 fn reduce_post_deleted(state: &mut AppState, channel_id: Uuid, post_id: Uuid) -> Vec<Effect> {
-    if state.active_channel_id == Some(channel_id) {
+    if state.is_channel_visible(channel_id) {
         state.remove_post_by_id(post_id);
     }
     state.set_info(rust_i18n::t!("messages.deleted").into_owned());

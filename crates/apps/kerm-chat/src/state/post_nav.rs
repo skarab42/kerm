@@ -99,6 +99,16 @@ impl AppState {
         }
     }
 
+    /// Returns `true` if `channel_id` is either the active channel or the open thread's channel.
+    #[must_use]
+    pub(crate) fn is_channel_visible(&self, channel_id: Uuid) -> bool {
+        self.active_channel_id == Some(channel_id)
+            || self
+                .thread
+                .as_deref()
+                .is_some_and(|t| t.session.channel_id == channel_id)
+    }
+
     /// Removes `post_id` from the active channel and open thread, clearing dangling selection/edit.
     pub(crate) fn remove_post_by_id(&mut self, post_id: Uuid) {
         let removed_channel = self.stream.remove_post(post_id);

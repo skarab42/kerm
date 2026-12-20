@@ -313,7 +313,7 @@ fn apply_realtime_post_mutation(state: &mut AppState, event_name: &str, data: &V
         }
         EVENT_POST_DELETED => {
             if let Some((channel_id, post_id)) = extract_deleted_post_target(data)
-                && state.active_channel_id == Some(channel_id)
+                && state.is_channel_visible(channel_id)
             {
                 state.remove_post_by_id(post_id);
             }
