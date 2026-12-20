@@ -134,6 +134,17 @@ pub(crate) enum PostAction {
         reminder_id: Uuid,
         result: Result<(), LoadError>,
     },
+    MarkedUnread {
+        generation: u64,
+        subdomain: Subdomain,
+        team_id: Uuid,
+    },
+    MarkUnreadFailed {
+        generation: u64,
+        channel_id: Uuid,
+        prev_unread_divider_at: Option<u64>,
+        message: String,
+    },
 }
 
 /// Thread loading and reply result actions.

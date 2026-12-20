@@ -235,6 +235,7 @@ fn threads_list_help_entries() -> Vec<(String, String)> {
         ("m".to_owned(), t!("threads.help_read").into_owned()),
         ("a".to_owned(), t!("threads.help_mark_all").into_owned()),
         ("f".to_owned(), t!("threads.help_unfollow").into_owned()),
+        ("K".to_owned(), t!("help.copy_link").into_owned()),
         ("o".to_owned(), t!("threads.help_channel").into_owned()),
         ("i".to_owned(), t!("help.write").into_owned()),
     ]

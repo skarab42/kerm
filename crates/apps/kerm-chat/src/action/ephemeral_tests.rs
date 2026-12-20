@@ -17,7 +17,7 @@ use rust_i18n::t;
 use serde_json::json;
 use uuid::Uuid;
 
-use super::{Action, Effect, MediaEffect, WorkspaceAction, reduce};
+use super::{Action, Effect, MediaEffect, WorkspaceAction, params::CopyKind, reduce};
 use crate::state::{
     AppState, BannerKind, FocusPane, LoadedPostPage, MAX_CHANNEL_POSTS_BUFFER, Overlay,
     PaginationState,
@@ -244,7 +244,8 @@ fn ephemeral_post_actions_dismiss_guard_and_copy() -> Result<(), serde_json::Err
     let copy_effects = press_key(&mut state, KeyCode::Char('y'));
     assert!(matches!(
         copy_effects.as_slice(),
-        [Effect::Media(MediaEffect::CopyToClipboard(text))] if text.contains("Reminder Card")
+        [Effect::Media(MediaEffect::CopyToClipboard { text, kind: CopyKind::Text })]
+            if text.contains("Reminder Card")
     ));
 
     let expected_msg = t!("messages.ephemeral_action_unsupported").into_owned();

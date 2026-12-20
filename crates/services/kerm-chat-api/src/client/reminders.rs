@@ -25,13 +25,10 @@ impl ChatClient {
         target: ReminderTarget,
     ) -> Result<(), ApiError> {
         let path = format!("/api/v4/users/me/posts/{post_id}/reminder");
-        let url = self.resolver.workspace_url(subdomain, &path)?;
         let body = SetPostReminderRequest {
             target_time: target,
         };
-        self.send_bytes(self.http.post(url).json(&body))
-            .await
-            .map(|_| ())
+        self.post_json_discard(subdomain, &path, &body).await
     }
 
     /// Lists active post reminders for the authenticated user (`GET /api/v4/users/me/reminders`).

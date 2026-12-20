@@ -4,8 +4,8 @@ use std::{collections::HashSet, sync::Arc};
 
 use kerm_chat_api::{ChatClient, PostPageCursor, Subdomain};
 use kerm_chat_core::loader::{
-    get_post, load_channel_posts, mark_channel_viewed, refresh_channels, refresh_statuses,
-    send_post,
+    get_post, load_channel_posts, mark_channel_viewed, mark_post_unread, refresh_channels,
+    refresh_statuses, send_post,
 };
 use uuid::Uuid;
 
@@ -14,7 +14,8 @@ use super::{
     send_action, thread_tasks::post_or_reply_sent_action, unauthorized_action,
 };
 use crate::action::{
-    Action, DraftClearPolicy, PostAction, WorkspaceAction, params::PostLoadParams,
+    Action, DraftClearPolicy, PostAction, WorkspaceAction,
+    params::{MarkPostUnreadParams, PostLoadParams},
 };
 
 pub(super) struct RefreshChannelsParams {
@@ -304,6 +305,38 @@ pub(super) fn spawn_load_post_for_jump(
         move |err, env| {
             load_error_to_action_with(&err, env, generation, |msg| {
                 jump_loaded_action(generation, Err(msg))
+            })
+        },
+    );
+}
+
+pub(super) fn spawn_mark_post_unread(ctx: &RuntimeContext, params: MarkPostUnreadParams) {
+    let MarkPostUnreadParams {
+        generation,
+        subdomain,
+        team_id,
+        channel_id,
+        user_id,
+        post_id,
+        prev_unread_divider_at,
+    } = params;
+    let ok_action = Action::Post(PostAction::MarkedUnread {
+        generation,
+        subdomain: subdomain.clone(),
+        team_id,
+    });
+    ctx.spawn_api_result_or(
+        move |api| async move { mark_post_unread(&api, &subdomain, user_id, post_id).await },
+        move |()| ok_action,
+        move |err, env| {
+            if let Some(auth) = unauthorized_action(&err, env, generation) {
+                return auth;
+            }
+            Action::Post(PostAction::MarkUnreadFailed {
+                generation,
+                channel_id,
+                prev_unread_divider_at,
+                message: crate::i18n::format_load_error(&err),
             })
         },
     );

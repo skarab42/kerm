@@ -25,7 +25,7 @@ const HELP_CMD_OVERRIDES: &[(&str, &str, Option<&str>)] = &[
     ),
     (
         "drafts",
-        "/drafts | /schedule",
+        "/drafts | /schedule | /attach",
         Some("help_modal.cmd_drafts_schedule"),
     ),
     (
@@ -114,6 +114,11 @@ fn help_keybinding_rows(km: &ChatKeymap) -> Vec<(String, String)> {
         &help_message_key_parts(km),
         "help_modal.key_messages",
     );
+    push_help_group(
+        &mut rows,
+        &[help_post_extra_keys(km)],
+        "help_modal.key_post_actions",
+    );
     rows
 }
 
@@ -155,9 +160,17 @@ fn help_message_key_parts(km: &ChatKeymap) -> [Option<String>; 2] {
             km.messages.primary_key(ChatMessagesAction::Copy),
             km.messages.primary_key(ChatMessagesAction::Bookmark),
             km.messages.primary_key(ChatMessagesAction::Remind),
-            km.messages.primary_key(ChatMessagesAction::JumpPermalink),
         ]),
     ]
+}
+
+fn help_post_extra_keys(km: &ChatKeymap) -> Option<String> {
+    join_slash(&[
+        km.messages.primary_key(ChatMessagesAction::JumpPermalink),
+        km.messages.primary_key(ChatMessagesAction::MarkUnread),
+        km.messages.primary_key(ChatMessagesAction::CopyPermalink),
+        km.messages.primary_key(ChatMessagesAction::CopyPostId),
+    ])
 }
 
 fn direct_focus_keys(km: &ChatKeymap) -> Option<String> {
@@ -202,6 +215,7 @@ fn help_command_rows() -> Vec<(String, String)> {
                     | "reminders"
                     | "threads"
                     | "schedule"
+                    | "attach"
                     | "notify"
                     | "keymap"
                     | "update"

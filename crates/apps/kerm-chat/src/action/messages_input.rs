@@ -7,12 +7,16 @@ use tracing::info;
 use uuid::Uuid;
 
 use super::{
-    Effect, MediaEffect, QueryEffect,
+    Effect, QueryEffect,
     composer_input::enter_edit_mode,
     focus::{focus_contextual_composer, focus_pane},
     jump::jump_to_selected_permalink,
     media::{open_selected_media, preview_selected_media, save_selected_media},
     params::{NewerPostsParams, OlderPostsParams, PostLoadParams},
+    post_actions::{
+        copy_selected_post_id, copy_selected_post_permalink, copy_selected_post_text,
+        mark_selected_post_unread,
+    },
     reactions::open_reaction_picker_for_selected_post,
     remind_picker::open_remind_picker_for_selected_post,
     search::{open_search_modal, toggle_bookmark_selected_post},
@@ -79,6 +83,9 @@ fn handle_messages_post_action(state: &mut AppState, action: ChatMessagesAction)
         ChatMessagesAction::Edit => begin_edit_selected_post(state, false),
         ChatMessagesAction::JumpPermalink => jump_to_selected_permalink(state, false),
         ChatMessagesAction::Copy => copy_selected_post_text(state, false),
+        ChatMessagesAction::CopyPermalink => copy_selected_post_permalink(state, false),
+        ChatMessagesAction::CopyPostId => copy_selected_post_id(state, false),
+        ChatMessagesAction::MarkUnread => mark_selected_post_unread(state, false),
         ChatMessagesAction::Bookmark => toggle_bookmark_selected_post(state, false),
         ChatMessagesAction::PreviewMedia => preview_selected_media(state, false),
         ChatMessagesAction::OpenMedia => open_selected_media(state, false),
@@ -123,23 +130,6 @@ pub(super) fn scroll_selected_post_horizontal(state: &mut AppState, in_thread: b
     if let Some(post_id) = stream.selected_post_id {
         stream.scroll_post_horizontal(post_id, delta);
     }
-}
-
-/// Copies the selected post's message text (falling back to webhook attachment summary) to clipboard.
-pub(super) fn copy_selected_post_text(state: &mut AppState, in_thread: bool) -> Vec<Effect> {
-    let Some(post) = state.selected_post(in_thread) else {
-        return Vec::new();
-    };
-    let text = if post.message.trim().is_empty() {
-        post.attachment_summary().unwrap_or_default()
-    } else {
-        post.message.clone()
-    };
-    if text.trim().is_empty() {
-        state.set_info(rust_i18n::t!("messages.copy_empty").into_owned());
-        return Vec::new();
-    }
-    vec![Effect::Media(MediaEffect::CopyToClipboard(text))]
 }
 
 /// Enters edit mode for the selected post in the channel or thread stream if owned by `me`.

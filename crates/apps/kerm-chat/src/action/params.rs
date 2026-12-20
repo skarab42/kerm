@@ -9,12 +9,14 @@ use uuid::Uuid;
 
 mod command;
 mod dm;
+mod post_actions;
 mod reminder;
 mod scheduled;
 
 pub(crate) use self::{
     command::ExecuteCommandParams,
     dm::{CreateDirectChannelParams, SearchUsersParams},
+    post_actions::{CopyKind, MarkPostUnreadParams},
     reminder::{DeleteReminderParams, LoadRemindersParams, SetPostReminderParams},
     scheduled::{
         CreateScheduledPostParams, DeleteScheduledPostParams, SendScheduledNowParams,

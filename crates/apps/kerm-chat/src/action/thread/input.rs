@@ -12,8 +12,12 @@ use crate::{
         jump::jump_to_selected_permalink,
         media::{open_selected_media, preview_selected_media, save_selected_media},
         messages_input::{
-            HORIZONTAL_SCROLL_STEP, begin_edit_selected_post, copy_selected_post_text,
+            HORIZONTAL_SCROLL_STEP, begin_edit_selected_post,
             open_delete_confirm_for_selected_post, scroll_selected_post_horizontal,
+        },
+        post_actions::{
+            copy_selected_post_id, copy_selected_post_permalink, copy_selected_post_text,
+            mark_selected_post_unread,
         },
         reactions::open_reaction_picker_for_selected_post,
         remind_picker::open_remind_picker_for_selected_post,
@@ -110,6 +114,9 @@ fn handle_thread_post_action(state: &mut AppState, action: ChatMessagesAction) -
         ChatMessagesAction::Edit => begin_edit_selected_post(state, true),
         ChatMessagesAction::JumpPermalink => jump_to_selected_permalink(state, true),
         ChatMessagesAction::Copy => copy_selected_post_text(state, true),
+        ChatMessagesAction::CopyPermalink => copy_selected_post_permalink(state, true),
+        ChatMessagesAction::CopyPostId => copy_selected_post_id(state, true),
+        ChatMessagesAction::MarkUnread => mark_selected_post_unread(state, true),
         ChatMessagesAction::Bookmark => toggle_bookmark_selected_post(state, true),
         ChatMessagesAction::PreviewMedia => preview_selected_media(state, true),
         ChatMessagesAction::OpenMedia => open_selected_media(state, true),

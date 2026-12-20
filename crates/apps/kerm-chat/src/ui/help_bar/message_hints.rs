@@ -82,6 +82,8 @@ fn push_message_action_keys(
         (ChatMessagesAction::Copy, "help.copy"),
         (ChatMessagesAction::Bookmark, "help.bookmark"),
         (ChatMessagesAction::Remind, "help.remind"),
+        (ChatMessagesAction::MarkUnread, "help.unread"),
+        (ChatMessagesAction::CopyPermalink, "help.copy_link"),
     ] {
         push_key(items, km.messages.primary_key(action), label);
     }

@@ -1,0 +1,148 @@
+//! Selected-post clipboard actions (copy text/permalink/ID) and mark-unread mutations.
+
+use kerm_chat_api::Subdomain;
+use kerm_chat_core::permalink::build_post_permalink;
+use rust_i18n::t;
+use uuid::Uuid;
+
+use super::{
+    Effect, MediaEffect, PostEffect,
+    notify::sync_window_title,
+    params::{CopyKind, MarkPostUnreadParams, MarkThreadUnreadParams},
+};
+use crate::state::AppState;
+
+/// Copies the selected post's message text (falling back to webhook attachment summary) to clipboard.
+pub(super) fn copy_selected_post_text(state: &mut AppState, in_thread: bool) -> Vec<Effect> {
+    let Some(post) = state.selected_post(in_thread) else {
+        return Vec::new();
+    };
+    let text = if post.message.trim().is_empty() {
+        post.attachment_summary().unwrap_or_default()
+    } else {
+        post.message.clone()
+    };
+    if text.trim().is_empty() {
+        state.set_info(t!("messages.copy_empty").into_owned());
+        return Vec::new();
+    }
+    vec![Effect::Media(MediaEffect::CopyToClipboard {
+        text,
+        kind: CopyKind::Text,
+    })]
+}
+
+/// Copies the canonical kChat permalink URL of the selected non-ephemeral post to clipboard.
+pub(super) fn copy_selected_post_permalink(state: &mut AppState, in_thread: bool) -> Vec<Effect> {
+    let Some((post_id, _, _)) = selected_non_ephemeral_meta(state, in_thread) else {
+        return Vec::new();
+    };
+    let Some(server) = state.active_server() else {
+        return Vec::new();
+    };
+    let Some(text) = build_post_permalink(server.name.as_str(), post_id) else {
+        return Vec::new();
+    };
+    vec![Effect::Media(MediaEffect::CopyToClipboard {
+        text,
+        kind: CopyKind::Permalink,
+    })]
+}
+
+/// Copies the UUID string of the selected non-ephemeral post to clipboard.
+pub(super) fn copy_selected_post_id(state: &mut AppState, in_thread: bool) -> Vec<Effect> {
+    let Some((post_id, _, _)) = selected_non_ephemeral_meta(state, in_thread) else {
+        return Vec::new();
+    };
+    vec![Effect::Media(MediaEffect::CopyToClipboard {
+        text: post_id.to_string(),
+        kind: CopyKind::PostId,
+    })]
+}
+
+/// Marks the active channel or open thread unread starting from the selected non-ephemeral post.
+pub(super) fn mark_selected_post_unread(state: &mut AppState, in_thread: bool) -> Vec<Effect> {
+    let Some((post_id, channel_id, create_at)) = selected_non_ephemeral_meta(state, in_thread)
+    else {
+        return Vec::new();
+    };
+    let Some(server) = state.active_server() else {
+        return Vec::new();
+    };
+    let subdomain = server.name.clone();
+    let team_id = server.effective_team_id();
+    let generation = state.workspace_generation;
+
+    if in_thread {
+        mark_thread_post_unread(state, generation, subdomain, team_id, post_id)
+    } else {
+        mark_channel_post_unread(
+            state,
+            (generation, subdomain, team_id),
+            (channel_id, post_id, create_at),
+        )
+    }
+}
+
+fn selected_non_ephemeral_meta(state: &mut AppState, in_thread: bool) -> Option<(Uuid, Uuid, u64)> {
+    let post = state.selected_post(in_thread)?;
+    if post.is_ephemeral() {
+        state.set_info(t!("messages.ephemeral_action_unsupported").into_owned());
+        return None;
+    }
+    Some((post.id, post.channel_id, post.create_at))
+}
+
+fn mark_thread_post_unread(
+    state: &mut AppState,
+    generation: u64,
+    subdomain: Subdomain,
+    team_id: Uuid,
+    post_id: Uuid,
+) -> Vec<Effect> {
+    let Some(root_post_id) = state.thread.as_deref().map(|t| t.session.root_post_id) else {
+        return Vec::new();
+    };
+    state.mark_thread_unread_local(root_post_id);
+    state.set_info(t!("messages.marked_unread").into_owned());
+    let mut effects = vec![Effect::Post(PostEffect::MarkThreadUnread(
+        MarkThreadUnreadParams {
+            generation,
+            subdomain,
+            team_id,
+            thread_id: root_post_id,
+            post_id,
+        },
+    ))];
+    if let Some(title) = sync_window_title(state) {
+        effects.push(title);
+    }
+    effects
+}
+
+fn mark_channel_post_unread(
+    state: &mut AppState,
+    (generation, subdomain, team_id): (u64, Subdomain, Uuid),
+    (channel_id, post_id, create_at): (Uuid, Uuid, u64),
+) -> Vec<Effect> {
+    let Some(user_id) = state.me.as_ref().map(|me| me.id) else {
+        return Vec::new();
+    };
+    let prev_unread_divider_at = state.unread_divider_at;
+    state.unread_divider_at = Some(create_at.saturating_sub(1));
+    state.suppress_channel_read_receipt = true;
+    state.last_viewed_post.remove(&channel_id);
+    state.stream.bump_revision();
+    state.set_info(t!("messages.marked_unread").into_owned());
+    vec![Effect::Post(PostEffect::MarkPostUnread(
+        MarkPostUnreadParams {
+            generation,
+            subdomain,
+            team_id,
+            channel_id,
+            user_id,
+            post_id,
+            prev_unread_divider_at,
+        },
+    ))]
+}

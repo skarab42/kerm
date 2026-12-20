@@ -14,14 +14,14 @@ use super::{
     drafts::DraftClearPolicy,
     meet::MeetEffect,
     params::{
-        CategoryUpdateParams, ChannelNotifyPropsParams, CreateDirectChannelParams,
+        CategoryUpdateParams, ChannelNotifyPropsParams, CopyKind, CreateDirectChannelParams,
         CreateScheduledPostParams, DeleteDraftParams, DeleteReminderParams,
         DeleteScheduledPostParams, DownloadAttachmentParams, ExecuteCommandParams,
-        FlaggedPostsParams, LoadRemindersParams, MarkThreadReadParams, MarkThreadUnreadParams,
-        NewerPostsParams, OlderPostsParams, PostLoadParams, ReactionParams, SearchPostsParams,
-        SearchUsersParams, SendScheduledNowParams, SetPostFlaggedParams, SetPostReminderParams,
-        SetThreadFollowingParams, ThreadLoadParams, ThreadReplyParams, ThreadsListLoadParams,
-        UpdateScheduledPostParams, UpsertDraftParams,
+        FlaggedPostsParams, LoadRemindersParams, MarkPostUnreadParams, MarkThreadReadParams,
+        MarkThreadUnreadParams, NewerPostsParams, OlderPostsParams, PostLoadParams, ReactionParams,
+        SearchPostsParams, SearchUsersParams, SendScheduledNowParams, SetPostFlaggedParams,
+        SetPostReminderParams, SetThreadFollowingParams, ThreadLoadParams, ThreadReplyParams,
+        ThreadsListLoadParams, UpdateScheduledPostParams, UpsertDraftParams,
     },
     types::ClipboardTarget,
 };
@@ -241,6 +241,7 @@ pub(crate) enum PostEffect {
         channel_id: Uuid,
         post_id: Uuid,
     },
+    MarkPostUnread(MarkPostUnreadParams),
     UpdateChannelNotifyProps(ChannelNotifyPropsParams),
     UpdateCategory(CategoryUpdateParams),
     UpsertDraft(UpsertDraftParams),
@@ -279,7 +280,10 @@ pub(crate) enum StatusEffect {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum MediaEffect {
     ReadClipboardImage(ClipboardTarget),
-    CopyToClipboard(String),
+    CopyToClipboard {
+        text: String,
+        kind: CopyKind,
+    },
     DownloadAttachment(DownloadAttachmentParams),
     OpenUrl(String),
     LoadPreview {

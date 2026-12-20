@@ -95,7 +95,7 @@
 - **Threads view (`Ctrl+T` / `/threads [all|unread]` / `↳ Threads`):**
   - Full-height inbox with `All` and `Unread (N)` tabs, compact 2-line rows (author with `nick_palette`, `#channel`/`🔒`/`@user` label, timestamp, 1-line preview, `↳ N rep` + unread count), `before=<threadId>` infinite scroll pagination, and live Pusher updates.
   - **Responsive split:** On wide terminals (`>= 110` cols) splits `45%` list | `55%` thread detail pane (quiet placeholder until opened; never auto-opens on entry); on narrow terminals shows list or open thread full-width.
-  - **Actions:** `Enter` (open in-place without switching channels), `o` (open in parent channel), `m` (toggle read/unread), `a` (mark all read), `f` (unfollow), `i` (focus composer), `←`/`→` (switch tabs), `Esc` (close thread back to list, or leave Threads view).
+  - **Actions:** `Enter` (open in-place without switching channels), `o` (open in parent channel), `m` (toggle read/unread), `a` (mark all read), `f` (unfollow), `K` (copy link), `i` (focus composer), `←`/`→` (switch tabs), `Esc` (close thread back to list, or leave Threads view).
 
 ### 2.4 Message Stream & Media
 

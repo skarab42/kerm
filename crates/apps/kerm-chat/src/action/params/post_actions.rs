@@ -1,0 +1,34 @@
+//! Parameter and payload types for post actions (copy kinds and mark-post-unread).
+
+use kerm_chat_api::Subdomain;
+use uuid::Uuid;
+
+/// Distinguishes clipboard copy targets so the runtime emits a specific localized confirmation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CopyKind {
+    /// Selected message text body (or webhook attachment summary).
+    Text,
+    /// Canonical kChat permalink URL (`/pl/<uuid>`).
+    Permalink,
+    /// Raw post UUID string.
+    PostId,
+}
+
+/// Parameters for marking a channel unread starting from `post_id`.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct MarkPostUnreadParams {
+    /// Workspace generation fencing counter.
+    pub(crate) generation: u64,
+    /// Target workspace subdomain.
+    pub(crate) subdomain: Subdomain,
+    /// Active team ID for post-mutation channel badge refresh.
+    pub(crate) team_id: Uuid,
+    /// Channel containing `post_id`.
+    pub(crate) channel_id: Uuid,
+    /// Authenticated user ID.
+    pub(crate) user_id: Uuid,
+    /// Target post ID to mark unread from.
+    pub(crate) post_id: Uuid,
+    /// Previous `unread_divider_at` watermark retained for rollback on API failure.
+    pub(crate) prev_unread_divider_at: Option<u64>,
+}

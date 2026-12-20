@@ -1,14 +1,19 @@
 //! Thread read/unread/unfollow mutation actions for the dedicated Threads view.
 
-use kerm_chat_core::threads_view::{thread_is_unread, thread_read_timestamp_ms};
+use kerm_chat_core::{
+    permalink::build_post_permalink,
+    threads_view::{thread_is_unread, thread_read_timestamp_ms},
+};
 use rust_i18n::t;
 
 use crate::{
     action::{
-        Effect, PostEffect, QueryEffect,
+        Effect, MediaEffect, PostEffect, QueryEffect,
         drafts::close_thread_with_draft_sync,
         notify::sync_window_title,
-        params::{MarkThreadReadParams, MarkThreadUnreadParams, SetThreadFollowingParams},
+        params::{
+            CopyKind, MarkThreadReadParams, MarkThreadUnreadParams, SetThreadFollowingParams,
+        },
     },
     state::AppState,
 };
@@ -109,6 +114,22 @@ pub(super) fn unfollow_selected_thread(state: &mut AppState) -> Vec<Effect> {
         effects.push(title);
     }
     effects
+}
+
+pub(super) fn copy_selected_thread_permalink(state: &AppState) -> Vec<Effect> {
+    let Some(summary) = state.threads_view.selected_thread() else {
+        return Vec::new();
+    };
+    let Some(server) = state.active_server() else {
+        return Vec::new();
+    };
+    let Some(text) = build_post_permalink(server.name.as_str(), summary.post.id) else {
+        return Vec::new();
+    };
+    vec![Effect::Media(MediaEffect::CopyToClipboard {
+        text,
+        kind: CopyKind::Permalink,
+    })]
 }
 
 pub(super) fn handle_thread_mutation_failed(
