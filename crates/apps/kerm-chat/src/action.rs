@@ -45,6 +45,9 @@ mod realtime;
 mod remind_picker;
 #[cfg(test)]
 mod remind_picker_tests;
+mod reminders_modal;
+#[cfg(test)]
+mod reminders_modal_tests;
 mod schedule_modal;
 mod scheduled;
 mod search;
@@ -77,7 +80,7 @@ pub(crate) use self::{
         StatusEffect,
     },
     meet::{MeetAction, MeetEffect, MeetLaunchRequest},
-    remind_picker::reminder_preset_label,
+    remind_picker::{format_post_body_preview, reminder_preset_label},
     scheduled::ScheduledAction,
     types::{
         Action, ClipboardTarget, DmAction, MediaAction, PostAction, ReplyOrigin, SearchAction,

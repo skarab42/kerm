@@ -95,7 +95,10 @@ pub(super) fn apply_post_for_jump_loaded(
     apply_resolved_jump_target(state, resolved)
 }
 
-fn apply_resolved_jump_target(state: &mut AppState, target: ResolvedJumpTarget) -> Vec<Effect> {
+pub(super) fn apply_resolved_jump_target(
+    state: &mut AppState,
+    target: ResolvedJumpTarget,
+) -> Vec<Effect> {
     match target {
         ResolvedJumpTarget::PostDeleted => {
             state.set_info(t!("messages.jump_post_deleted").into_owned());

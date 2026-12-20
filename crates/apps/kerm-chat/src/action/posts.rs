@@ -6,7 +6,10 @@ use kerm_chat_api::models::{
 };
 use uuid::Uuid;
 
-use super::{Effect, PostAction, SentPost, drafts, jump, messages_input, remind_picker, workspace};
+use super::{
+    Effect, PostAction, SentPost, drafts, jump, messages_input, remind_picker, reminders_modal,
+    workspace,
+};
 use crate::state::{AppState, LoadedPostPage};
 
 /// Reduces asynchronous post loading, pagination, and post mutation results.
@@ -88,15 +91,32 @@ fn reduce_post_mutation_or_failure(state: &mut AppState, action: PostAction) -> 
         PostAction::ForJumpLoaded { generation, result } => {
             jump::apply_post_for_jump_loaded(state, generation, result)
         }
+        other @ (PostAction::ReminderSet { .. }
+        | PostAction::RemindersLoaded { .. }
+        | PostAction::ReminderDeleted { .. }) => reduce_reminder_action(state, other),
+        PostAction::ChannelLoaded { .. }
+        | PostAction::OlderLoaded { .. }
+        | PostAction::NewerLoaded { .. } => Vec::new(),
+    }
+}
+
+fn reduce_reminder_action(state: &mut AppState, action: PostAction) -> Vec<Effect> {
+    match action {
         PostAction::ReminderSet {
             generation,
             post_id,
             target,
             result,
         } => remind_picker::handle_post_reminder_set(state, generation, post_id, target, result),
-        PostAction::ChannelLoaded { .. }
-        | PostAction::OlderLoaded { .. }
-        | PostAction::NewerLoaded { .. } => Vec::new(),
+        PostAction::RemindersLoaded { generation, result } => {
+            reminders_modal::handle_reminders_loaded(state, generation, result)
+        }
+        PostAction::ReminderDeleted {
+            generation,
+            reminder_id,
+            result,
+        } => reminders_modal::handle_reminder_deleted(state, generation, reminder_id, result),
+        _ => Vec::new(),
     }
 }
 

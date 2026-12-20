@@ -171,6 +171,7 @@ mod tests {
             suggestion("SEARCH", "/search", "[terms]", "Server search"),
             suggestion("help", "/help", "", "Server help"),
             suggestion("flagged", "/flagged", "", "Alias of saved"),
+            suggestion("reminders", "/reminders", "", "Server reminders"),
             suggestion("upload", "/upload", "", "Alias of attach"),
             // Web-only commands:
             suggestion("settings", "/settings", "", "Open settings"),

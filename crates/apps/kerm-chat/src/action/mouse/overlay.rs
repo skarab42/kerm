@@ -21,6 +21,7 @@ use crate::{
         post_items_picker::{confirm_post_items_picker, move_post_items_picker},
         reactions::{confirm_reaction_picker, move_reaction_picker},
         remind_picker::{click_remind_picker_preset, scroll_remind_picker},
+        reminders_modal::{click_reminders_row, move_reminders_selection},
         schedule_modal::confirm_schedule_modal,
         search::{jump_to_selected_search_post, move_search_selection},
     },
@@ -92,6 +93,7 @@ fn scroll_overlay(state: &mut AppState, dir: isize) {
             modal.move_preset(dir);
         }
         Overlay::RemindPicker(_) => scroll_remind_picker(state, dir),
+        Overlay::RemindersModal(_) => move_reminders_selection(state, dir),
         Overlay::MediaPreview(_) => scroll_media_preview(state, if dir < 0 { -3 } else { 3 }),
         Overlay::Help => {
             let max_scroll = state.layout.get().overlay_max_scroll;
@@ -129,6 +131,7 @@ fn overlay_list_len(state: &AppState) -> Option<usize> {
         Overlay::DmPicker(picker) => Some(state.dm_picker_candidates(picker).len()),
         Overlay::ScheduleModal(modal) => Some(modal.presets.len()),
         Overlay::RemindPicker(_) => Some(ReminderPreset::ALL.len()),
+        Overlay::RemindersModal(modal) => (!modal.loading).then_some(modal.entries.len()),
         Overlay::Help
         | Overlay::DeleteConfirm(_)
         | Overlay::MediaPreview(_)
@@ -143,8 +146,11 @@ fn handle_overlay_list_click(state: &mut AppState, pos: Position) -> Vec<Effect>
         return Vec::new();
     };
     let regions = state.layout.get();
-    if matches!(state.overlay, Overlay::Search(_)) {
-        return handle_search_modal_click(
+    if matches!(
+        state.overlay,
+        Overlay::Search(_) | Overlay::RemindersModal(_)
+    ) {
+        return handle_two_line_modal_click(
             state,
             regions.overlay_list,
             regions.overlay_list_offset,
@@ -210,7 +216,7 @@ fn activate_overlay_list_row(state: &mut AppState, idx: usize) -> Vec<Effect> {
     }
 }
 
-fn handle_search_modal_click(
+fn handle_two_line_modal_click(
     state: &mut AppState,
     list_area: Rect,
     offset: usize,
@@ -224,10 +230,14 @@ fn handle_search_modal_click(
     if idx >= len {
         return Vec::new();
     }
-    if let Overlay::Search(modal) = &mut state.overlay {
-        modal.selected = idx;
+    match &mut state.overlay {
+        Overlay::Search(modal) => {
+            modal.selected = idx;
+            jump_to_selected_search_post(state)
+        }
+        Overlay::RemindersModal(_) => click_reminders_row(state, idx),
+        _ => Vec::new(),
     }
-    jump_to_selected_search_post(state)
 }
 
 fn handle_notify_settings_click(

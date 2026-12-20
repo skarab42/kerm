@@ -1,9 +1,7 @@
 //! Centered global workspace Search & Saved (flagged) posts modal (`Ctrl+F`, `/search`, `/saved`).
 
 use kerm_chat_api::models::post::Post;
-use kerm_tui::{
-    Theme, format_date, format_inline_text, list_window, render_modal_frame, truncate_to_width,
-};
+use kerm_tui::{Theme, format_date, format_inline_text, render_modal_frame, truncate_to_width};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -13,7 +11,10 @@ use ratatui::{
 };
 use rust_i18n::t;
 
-use super::{message_item::resolve_author, render_modal_footer, spinner_glyph};
+use super::{
+    message_item::resolve_author, overlays::render_two_line_modal_rows, render_modal_footer,
+    spinner_glyph,
+};
 use crate::{
     format::sanitize_terminal_text,
     state::{AppState, SearchModalState, SearchTab},
@@ -155,28 +156,15 @@ fn render_post_rows(
     modal: &SearchModalState,
     visible: &[&Post],
 ) {
-    let visible_slots = (usize::from(area.height) / 2).max(1);
-    let selected = modal.selected.min(visible.len().saturating_sub(1));
-    let (start, end) = list_window(selected, visible.len(), visible_slots);
-
-    let rendered_height = u16::try_from((end - start).saturating_mul(2))
-        .unwrap_or(area.height)
-        .min(area.height);
-    let mut regions = state.layout.get();
-    regions.overlay_list = Rect {
-        height: rendered_height,
-        ..area
-    };
-    regions.overlay_list_offset = start;
-    state.layout.set(regions);
-
-    let width = usize::from(area.width);
-    let mut lines = Vec::with_capacity((end - start) * 2);
-    for (offset, post) in visible[start..end].iter().enumerate() {
-        let is_selected = start + offset == selected;
-        append_result_item(&mut lines, post, is_selected, width, state);
-    }
-    frame.render_widget(Paragraph::new(lines), area);
+    render_two_line_modal_rows(
+        frame,
+        area,
+        state,
+        (visible, modal.selected),
+        |lines, post, is_selected, width| {
+            append_result_item(lines, post, is_selected, width, state);
+        },
+    );
 }
 
 fn append_result_item(

@@ -20,9 +20,11 @@ use super::{
     },
     reactions::{confirm_reaction_picker, move_reaction_picker},
     remind_picker::handle_remind_picker_key,
+    reminders_modal::handle_reminders_modal_key,
     schedule_modal::handle_schedule_modal_key,
     search::handle_search_modal_key,
     status_cmd::{apply_theme_name_cmd, emit_clear_custom_status, emit_status_update},
+    update::{handle_update_modal_key, handle_whats_new_modal_key},
     workspace::switch_to_workspace,
 };
 use crate::{
@@ -122,10 +124,9 @@ pub(super) fn handle_overlay_key(
         Overlay::DmPicker(_) => handle_dm_picker_key(state, key),
         Overlay::ScheduleModal(_) => handle_schedule_modal_key(state, key),
         Overlay::RemindPicker(_) => handle_remind_picker_key(state, key),
-        Overlay::Update(_) => super::update::handle_update_modal_key(state, key, common_outcome),
-        Overlay::WhatsNew(_) => {
-            super::update::handle_whats_new_modal_key(state, key, common_outcome)
-        }
+        Overlay::RemindersModal(_) => handle_reminders_modal_key(state, key),
+        Overlay::Update(_) => handle_update_modal_key(state, key, common_outcome),
+        Overlay::WhatsNew(_) => handle_whats_new_modal_key(state, key, common_outcome),
         Overlay::None => Vec::new(),
     }
 }

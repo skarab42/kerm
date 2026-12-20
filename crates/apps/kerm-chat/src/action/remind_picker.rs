@@ -51,12 +51,9 @@ pub(super) fn open_remind_picker_for_selected_post(state: &mut AppState, in_thre
     state.open_overlay(Overlay::RemindPicker(Box::new(modal)));
 }
 
-fn build_post_preview(state: &AppState, post: &Post) -> String {
-    let author_raw = resolve_author(post, state.me.as_ref(), &state.users)
-        .name
-        .unwrap_or_else(|| t!("messages.unknown_author").into_owned());
-    let author = sanitize_terminal_text(&author_raw);
-
+/// Formats a sanitized single-line preview of a post's body or attachment summary.
+#[must_use]
+pub(crate) fn format_post_body_preview(post: &Post) -> String {
     let body_raw = if !post.message.trim().is_empty() {
         post.message.clone()
     } else if let Some(summary) = post.attachment_summary() {
@@ -69,7 +66,15 @@ fn build_post_preview(state: &AppState, post: &Post) -> String {
         String::new()
     };
     let collapsed = body_raw.split_whitespace().collect::<Vec<_>>().join(" ");
-    let body = sanitize_terminal_text(&format_inline_text(&collapsed));
+    sanitize_terminal_text(&format_inline_text(&collapsed))
+}
+
+fn build_post_preview(state: &AppState, post: &Post) -> String {
+    let author_raw = resolve_author(post, state.me.as_ref(), &state.users)
+        .name
+        .unwrap_or_else(|| t!("messages.unknown_author").into_owned());
+    let author = sanitize_terminal_text(&author_raw);
+    let body = format_post_body_preview(post);
 
     if body.is_empty() {
         author

@@ -15,7 +15,7 @@ mod scheduled;
 pub(crate) use self::{
     command::ExecuteCommandParams,
     dm::{CreateDirectChannelParams, SearchUsersParams},
-    reminder::SetPostReminderParams,
+    reminder::{DeleteReminderParams, LoadRemindersParams, SetPostReminderParams},
     scheduled::{
         CreateScheduledPostParams, DeleteScheduledPostParams, SendScheduledNowParams,
         UpdateScheduledPostParams,

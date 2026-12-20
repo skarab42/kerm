@@ -48,6 +48,7 @@ fn execute_domain_command(
         DomainSlashCommand::Unmute(arg) => cmd_mute(state, target, arg, false),
         DomainSlashCommand::Search(arg) => open_search_modal(state, arg),
         DomainSlashCommand::Saved => open_saved_modal(state),
+        DomainSlashCommand::Reminders => super::reminders_modal::open_reminders_modal(state),
         DomainSlashCommand::Threads(arg) => super::threads_view::cmd_threads(state, arg.as_deref()),
         DomainSlashCommand::Drafts(arg) => super::drafts_view::cmd_drafts(state, arg.as_deref()),
         DomainSlashCommand::Schedule(arg) => {

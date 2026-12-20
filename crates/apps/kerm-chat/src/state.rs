@@ -14,6 +14,7 @@ mod post_nav;
 mod posts;
 mod reactions;
 mod remind_picker;
+mod reminders_modal;
 pub(crate) mod render_cache;
 mod schedule_modal;
 mod search;
@@ -68,6 +69,7 @@ pub(crate) use self::{
     post_items_picker::{PostItemAction, PostItemsPickerState, PostPickerItem},
     reactions::{ReactionCandidate, filtered_reactions_for_post},
     remind_picker::{RemindPickerFocus, RemindPickerState},
+    reminders_modal::RemindersModalState,
     render_cache::{MediaPreviewTextCache, MessageRenderCache, PostMarkdownCache},
     schedule_modal::{ScheduleModalFocus, ScheduleModalMode, ScheduleModalState, ScheduleSource},
     sidebar_sections::{dm_peer_id, effective_mention_count},

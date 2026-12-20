@@ -117,6 +117,7 @@ fn assert_matches_cold_render(
 #[test]
 fn selection_focus_and_hscroll_reuse_cached_markdown_with_identical_output()
 -> Result<(), Box<dyn std::error::Error>> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
     let mut state = setup_channel_with_posts(12)?;
     state.osc8_hyperlinks = true;
 
@@ -202,6 +203,7 @@ fn post_edit_reparses_only_edited_post_and_eviction_bounds_cache()
 #[test]
 fn width_theme_and_osc8_changes_invalidate_cache_with_identical_output()
 -> Result<(), Box<dyn std::error::Error>> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
     let mut state = setup_channel_with_posts(4)?;
     let _ = render_frame(&state, 80, 24)?;
     assert_eq!(parse_count(&state), 4);

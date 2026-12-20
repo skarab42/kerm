@@ -32,6 +32,9 @@ mod reaction_picker;
 mod remind_picker;
 #[cfg(test)]
 mod remind_picker_tests;
+mod reminders_modal;
+#[cfg(test)]
+mod reminders_modal_tests;
 mod schedule_modal;
 mod search_modal;
 mod sidebar;

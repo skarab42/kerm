@@ -15,12 +15,13 @@ use super::{
     meet::MeetEffect,
     params::{
         CategoryMuteParams, ChannelNotifyPropsParams, CreateDirectChannelParams,
-        CreateScheduledPostParams, DeleteDraftParams, DeleteScheduledPostParams,
-        DownloadAttachmentParams, ExecuteCommandParams, FlaggedPostsParams, MarkThreadReadParams,
-        MarkThreadUnreadParams, NewerPostsParams, OlderPostsParams, PostLoadParams, ReactionParams,
-        SearchPostsParams, SearchUsersParams, SendScheduledNowParams, SetPostFlaggedParams,
-        SetPostReminderParams, SetThreadFollowingParams, ThreadLoadParams, ThreadReplyParams,
-        ThreadsListLoadParams, UpdateScheduledPostParams, UpsertDraftParams,
+        CreateScheduledPostParams, DeleteDraftParams, DeleteReminderParams,
+        DeleteScheduledPostParams, DownloadAttachmentParams, ExecuteCommandParams,
+        FlaggedPostsParams, LoadRemindersParams, MarkThreadReadParams, MarkThreadUnreadParams,
+        NewerPostsParams, OlderPostsParams, PostLoadParams, ReactionParams, SearchPostsParams,
+        SearchUsersParams, SendScheduledNowParams, SetPostFlaggedParams, SetPostReminderParams,
+        SetThreadFollowingParams, ThreadLoadParams, ThreadReplyParams, ThreadsListLoadParams,
+        UpdateScheduledPostParams, UpsertDraftParams,
     },
     types::ClipboardTarget,
 };
@@ -158,6 +159,7 @@ pub(crate) enum QueryEffect {
     },
     SearchPosts(SearchPostsParams),
     LoadFlaggedPosts(FlaggedPostsParams),
+    LoadReminders(LoadRemindersParams),
     ListTeamUsers {
         generation: u64,
         subdomain: Subdomain,
@@ -218,6 +220,7 @@ pub(crate) enum PostEffect {
     SendScheduledNow(Box<SendScheduledNowParams>),
     SetPostFlagged(SetPostFlaggedParams),
     SetPostReminder(SetPostReminderParams),
+    DeleteReminder(DeleteReminderParams),
     ExecuteCommand(ExecuteCommandParams),
 }
 

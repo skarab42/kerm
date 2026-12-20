@@ -114,6 +114,7 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         Overlay::DmPicker(p) => super::dm_picker::render(frame, area, state, p),
         Overlay::ScheduleModal(m) => super::schedule_modal::render(frame, area, state, m),
         Overlay::RemindPicker(m) => super::remind_picker::render(frame, area, state, m),
+        Overlay::RemindersModal(m) => super::reminders_modal::render(frame, area, state, m),
         Overlay::Update(m) => render_update_or_whats_new(
             frame,
             area,
@@ -199,4 +200,35 @@ pub(super) fn render_filterable_picker_chrome(
     state.layout.set(regions);
     render_modal_footer(frame, modal.footer, footer, state);
     modal.results
+}
+
+/// Renders a windowed list of 2-line modal rows and records `overlay_list` hit-test geometry.
+pub(super) fn render_two_line_modal_rows<T>(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &AppState,
+    (items, selected): (&[T], usize),
+    mut append_item: impl FnMut(&mut Vec<Line<'static>>, &T, bool, usize),
+) {
+    let visible_slots = (usize::from(area.height) / 2).max(1);
+    let clamped = selected.min(items.len().saturating_sub(1));
+    let (start, end) = kerm_tui::list_window(clamped, items.len(), visible_slots);
+
+    let rendered_height = u16::try_from((end - start).saturating_mul(2))
+        .unwrap_or(area.height)
+        .min(area.height);
+    let mut regions = state.layout.get();
+    regions.overlay_list = Rect {
+        height: rendered_height,
+        ..area
+    };
+    regions.overlay_list_offset = start;
+    state.layout.set(regions);
+
+    let width = usize::from(area.width);
+    let mut lines = Vec::with_capacity((end - start) * 2);
+    for (offset, item) in items[start..end].iter().enumerate() {
+        append_item(&mut lines, item, start + offset == clamped, width);
+    }
+    frame.render_widget(Paragraph::new(lines), area);
 }

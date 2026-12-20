@@ -25,9 +25,10 @@ use super::{
     meet_tasks::spawn_meet_effect,
     mutation_tasks::{
         dispatch_status_effect, spawn_add_reaction, spawn_delete_post, spawn_edit_post,
-        spawn_execute_command, spawn_remove_reaction, spawn_set_post_reminder,
-        spawn_update_category_mute, spawn_update_channel_notify_props,
+        spawn_execute_command, spawn_remove_reaction, spawn_update_category_mute,
+        spawn_update_channel_notify_props,
     },
+    reminder_tasks::{ReminderTask, spawn_reminder_task},
     scheduled_tasks::{
         ScheduledPostEffect, spawn_load_scheduled_posts, spawn_scheduled_post_effect,
     },
@@ -272,6 +273,7 @@ fn dispatch_query_effect(
         other @ (QueryEffect::SearchPosts(_) | QueryEffect::LoadFlaggedPosts(_)) => {
             spawn_search_effect(ctx, other, known_users);
         }
+        QueryEffect::LoadReminders(p) => spawn_reminder_task(ctx, ReminderTask::Load(p)),
         other @ (QueryEffect::ListTeamUsers { .. }
         | QueryEffect::SearchUsers(_)
         | QueryEffect::CreateDirectChannel(_)) => spawn_dm_effect(ctx, other),
@@ -308,7 +310,8 @@ fn dispatch_post_effect(ctx: &mut RuntimeContext, effect: PostEffect) {
         PostEffect::UpsertDraft(p) => ctx.spawn_draft_task(DraftWrite::Save(p)),
         PostEffect::DeleteDraft(p) => ctx.spawn_draft_task(DraftWrite::Delete(p)),
         PostEffect::SetPostFlagged(p) => spawn_set_post_flagged(ctx, p),
-        PostEffect::SetPostReminder(p) => spawn_set_post_reminder(ctx, p),
+        PostEffect::SetPostReminder(p) => spawn_reminder_task(ctx, ReminderTask::Set(p)),
+        PostEffect::DeleteReminder(p) => spawn_reminder_task(ctx, ReminderTask::Delete(p)),
         PostEffect::CreateScheduledPost(p) => spawn_sched(ctx, ScheduledPostEffect::Create(p)),
         PostEffect::UpdateScheduledPost(p) => spawn_sched(ctx, ScheduledPostEffect::Update(p)),
         PostEffect::DeleteScheduledPost(p) => spawn_sched(ctx, ScheduledPostEffect::Delete(p)),

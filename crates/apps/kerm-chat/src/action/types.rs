@@ -15,7 +15,7 @@ use kerm_chat_api::{
 };
 use kerm_chat_core::{
     attachments::PendingAttachment,
-    loader::{ChannelsRefreshSnapshot, LoadError},
+    loader::{ChannelsRefreshSnapshot, LoadError, LoadedReminders},
 };
 use kerm_chat_rt::RealtimeEvent;
 use kerm_core::UpdateEvent;
@@ -34,14 +34,12 @@ pub(crate) struct ReplyOrigin {
     pub(crate) subdomain: Subdomain,
     pub(crate) sender_user_id: Uuid,
 }
-
 /// Sent post payload paired with the draft-clear policy captured at submission time.
 #[derive(Debug)]
 pub(crate) struct SentPost {
     pub(crate) post: Post,
     pub(crate) draft_policy: DraftClearPolicy,
 }
-
 /// Fencing target for an asynchronous clipboard image read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ClipboardTarget {
@@ -49,9 +47,7 @@ pub(crate) struct ClipboardTarget {
     pub(crate) channel_id: Uuid,
     pub(crate) root_post_id: Option<Uuid>,
 }
-
 pub(crate) use kerm_chat_core::model::WorkspaceSnapshot;
-
 /// Outcome of one provisional workspace request.
 #[derive(Debug)]
 pub(crate) struct WorkspaceSwitchOutcome {
@@ -218,6 +214,15 @@ pub(crate) enum PostAction {
         generation: u64,
         post_id: Uuid,
         target: ReminderTarget,
+        result: Result<(), LoadError>,
+    },
+    RemindersLoaded {
+        generation: u64,
+        result: Result<Box<LoadedReminders>, LoadError>,
+    },
+    ReminderDeleted {
+        generation: u64,
+        reminder_id: Uuid,
         result: Result<(), LoadError>,
     },
 }
