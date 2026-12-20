@@ -7,8 +7,8 @@ pub mod extras;
 
 pub use self::{
     author::{
-        AUTHOR_GROUP_WINDOW_MS, AuthorGroupKey, ResolvedAuthor, is_same_author_group, post_is_bot,
-        resolve_author,
+        AUTHOR_GROUP_WINDOW_MS, AuthorGroupKey, AuthorKind, ResolvedAuthor, is_same_author_group,
+        post_is_bot, resolve_author,
     },
     buffer::{
         PostBuffer, extract_channel_root_posts, is_deleted_post, merge_edited_post,

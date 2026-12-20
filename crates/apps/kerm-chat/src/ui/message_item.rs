@@ -2,7 +2,7 @@
 
 use kerm_chat_api::models::post::Post;
 pub(super) use kerm_chat_core::messages::post_has_renderable_extras;
-use kerm_chat_core::messages::resolve_author as core_resolve_author;
+use kerm_chat_core::messages::{AuthorKind, resolve_author as core_resolve_author};
 use kerm_tui::{format_inline_text, wrap_styled_spans};
 use ratatui::{
     style::{Color, Modifier, Style},
@@ -103,7 +103,7 @@ pub(super) fn append_post_lines(
         let header = AuthorHeader {
             author: &author.name,
             author_style,
-            is_bot: author.is_bot,
+            author_kind: author.kind,
             time_str: &time_str,
             is_edited,
             is_ephemeral,
@@ -206,7 +206,7 @@ fn append_post_footer(
 struct AuthorHeader<'a> {
     author: &'a str,
     author_style: Style,
-    is_bot: bool,
+    author_kind: AuthorKind,
     time_str: &'a str,
     is_edited: bool,
     is_ephemeral: bool,
@@ -214,13 +214,20 @@ struct AuthorHeader<'a> {
 }
 
 fn build_author_header(info: &AuthorHeader<'_>, state: &AppState) -> Line<'static> {
-    let mut header = vec![
-        Span::styled(info.gutter.glyph, Style::default().fg(info.gutter.color)),
-        Span::styled(info.author.to_owned(), info.author_style),
-    ];
-    if info.is_bot {
-        header.push(Span::raw(" "));
-        header.push(build_bot_badge(&state.theme));
+    let mut header = vec![Span::styled(
+        info.gutter.glyph,
+        Style::default().fg(info.gutter.color),
+    )];
+    match info.author_kind {
+        AuthorKind::System => header.push(build_system_badge(&state.theme)),
+        AuthorKind::Bot => {
+            header.push(Span::styled(info.author.to_owned(), info.author_style));
+            header.push(Span::raw(" "));
+            header.push(build_bot_badge(&state.theme));
+        }
+        AuthorKind::User => {
+            header.push(Span::styled(info.author.to_owned(), info.author_style));
+        }
     }
     header.push(Span::styled(
         format!("  {}", info.time_str),
@@ -243,11 +250,16 @@ fn build_author_header(info: &AuthorHeader<'_>, state: &AppState) -> Line<'stati
     Line::from(header)
 }
 
+fn build_pill_badge(label: &str, color: Color, theme: &kerm_tui::Theme) -> Span<'static> {
+    Span::styled(format!(" {label} "), theme.badge_style(color))
+}
+
 pub(super) fn build_bot_badge(theme: &kerm_tui::Theme) -> Span<'static> {
-    Span::styled(
-        format!(" {} ", t!("messages.bot_badge")),
-        theme.badge_style(theme.accent_secondary),
-    )
+    build_pill_badge(&t!("messages.bot_badge"), theme.accent_secondary, theme)
+}
+
+pub(super) fn build_system_badge(theme: &kerm_tui::Theme) -> Span<'static> {
+    build_pill_badge(&t!("messages.system_badge"), theme.text_muted, theme)
 }
 
 fn append_reply_badge(
@@ -295,20 +307,17 @@ pub(super) fn append_prefixed_markdown(
 
 pub(super) struct ResolvedAuthor {
     pub(super) name: String,
-    pub(super) is_bot: bool,
+    pub(super) kind: AuthorKind,
 }
 
 pub(super) fn resolve_author(post: &Post, state: &AppState) -> ResolvedAuthor {
     let resolved = core_resolve_author(post, state.me.as_ref(), &state.users);
-    let raw_name = resolved.name.unwrap_or_else(|| {
-        if post.is_ephemeral() {
-            t!("messages.system_author").into_owned()
-        } else {
-            t!("messages.unknown_author").into_owned()
-        }
+    let raw_name = resolved.name.unwrap_or_else(|| match resolved.kind {
+        AuthorKind::System => t!("messages.system_author").into_owned(),
+        AuthorKind::User | AuthorKind::Bot => t!("messages.unknown_author").into_owned(),
     });
     ResolvedAuthor {
         name: sanitize_terminal_text(&raw_name),
-        is_bot: resolved.is_bot,
+        kind: resolved.kind,
     }
 }

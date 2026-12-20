@@ -64,13 +64,24 @@ pub fn is_same_author_group<S: BuildHasher>(
         })
 }
 
+/// Classification of a post's author identity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuthorKind {
+    /// Regular human user account.
+    User,
+    /// Bot account, webhook, or bot integration.
+    Bot,
+    /// System-generated ephemeral reply (not tied to a user or bot identity).
+    System,
+}
+
 /// Locale-agnostic resolved author identity for a post.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedAuthor {
-    /// Display-sanitized author label, or `None` when the user profile is not cached.
+    /// Display-sanitized author label, or `None` for system ephemeral replies or uncached users.
     pub name: Option<String>,
-    /// `true` when the post originates from a webhook, bot integration, or bot account.
-    pub is_bot: bool,
+    /// Classification of the resolved author (`User`, `Bot`, or `System`).
+    pub kind: AuthorKind,
 }
 
 /// Returns `true` if `post` originates from a webhook, bot integration, or bot user account.
@@ -80,7 +91,7 @@ pub fn post_is_bot<S: BuildHasher>(
     me: Option<&CurrentUser>,
     users: &HashMap<Uuid, User, S>,
 ) -> bool {
-    if post.is_from_integration() || (post.is_ephemeral() && post.user_id.is_nil()) {
+    if post.is_from_integration() {
         return true;
     }
     if let Some(current) = me
@@ -91,13 +102,20 @@ pub fn post_is_bot<S: BuildHasher>(
     users.get(&post.user_id).is_some_and(|u| u.is_bot)
 }
 
-/// Resolves a post's display-sanitized author name (when known) and bot badge flag.
+/// Resolves a post's display-sanitized author name (when known) and author classification.
 #[must_use]
 pub fn resolve_author<S: BuildHasher>(
     post: &Post,
     me: Option<&CurrentUser>,
     users: &HashMap<Uuid, User, S>,
 ) -> ResolvedAuthor {
+    let is_bot = post_is_bot(post, me, users);
+    if post.is_ephemeral() && !is_bot {
+        return ResolvedAuthor {
+            name: None,
+            kind: AuthorKind::System,
+        };
+    }
     let user_label = if let Some(current) = me
         && current.id == post.user_id
     {
@@ -105,13 +123,17 @@ pub fn resolve_author<S: BuildHasher>(
     } else {
         users.get(&post.user_id).map(User::display_label)
     };
-    let is_bot = post_is_bot(post, me, users);
     let name = is_bot
         .then(|| post.author_override())
         .flatten()
         .or(user_label)
         .map(sanitize_display_text);
-    ResolvedAuthor { name, is_bot }
+    let kind = if is_bot {
+        AuthorKind::Bot
+    } else {
+        AuthorKind::User
+    };
+    ResolvedAuthor { name, kind }
 }
 
 #[cfg(test)]
@@ -120,13 +142,14 @@ mod tests {
 
     use kerm_chat_api::models::{
         post::{EPHEMERAL_POST_TYPE, Post},
-        user::User,
+        user::{CurrentUser, User},
     };
     use serde_json::json;
     use uuid::Uuid;
 
     use super::{
-        AUTHOR_GROUP_WINDOW_MS, AuthorGroupKey, is_same_author_group, post_is_bot, resolve_author,
+        AUTHOR_GROUP_WINDOW_MS, AuthorGroupKey, AuthorKind, is_same_author_group, post_is_bot,
+        resolve_author,
     };
 
     fn sample_post(id: u128, uid: Uuid, create_at: u64) -> Result<Post, serde_json::Error> {
@@ -139,25 +162,26 @@ mod tests {
         }))
     }
 
+    fn sample_user(id: Uuid, username: &str, is_bot: bool) -> User {
+        User {
+            id,
+            user_id: None,
+            username: username.to_owned(),
+            first_name: None,
+            last_name: None,
+            nickname: None,
+            is_bot,
+            delete_at: 0,
+            public_picture_url: None,
+        }
+    }
+
     #[test]
     fn groups_same_author_within_five_minutes_and_splits_bots_and_timeouts()
     -> Result<(), serde_json::Error> {
         let uid = Uuid::from_u128(1);
         let mut users = HashMap::new();
-        users.insert(
-            uid,
-            User {
-                id: uid,
-                user_id: None,
-                username: "alice".to_owned(),
-                first_name: None,
-                last_name: None,
-                nickname: None,
-                is_bot: false,
-                delete_at: 0,
-                public_picture_url: None,
-            },
-        );
+        users.insert(uid, sample_user(uid, "alice", false));
         let p1 = sample_post(10, uid, 1_000_000)?;
         let p2 = sample_post(11, uid, 1_000_000 + AUTHOR_GROUP_WINDOW_MS)?;
         let p3 = sample_post(12, uid, 1_000_000 + AUTHOR_GROUP_WINDOW_MS + 1)?;
@@ -179,34 +203,88 @@ mod tests {
         assert!(!is_same_author_group(&webhook, key.as_ref(), None, &users));
 
         assert!(!post_is_bot(&p1, None, &users));
+        let human = resolve_author(&p1, None, &users);
+        assert_eq!(human.name.as_deref(), Some("alice"));
+        assert_eq!(human.kind, AuthorKind::User);
+
         assert!(post_is_bot(&webhook, None, &users));
         let resolved = resolve_author(&webhook, None, &users);
         assert_eq!(resolved.name.as_deref(), Some("Grafana"));
-        assert!(resolved.is_bot);
+        assert_eq!(resolved.kind, AuthorKind::Bot);
         Ok(())
     }
 
     #[test]
-    fn ephemeral_posts_never_group_and_nil_author_resolves_as_anonymous_bot()
+    fn resolves_bot_account_and_bot_ephemeral_as_bot() -> Result<(), serde_json::Error> {
+        let bot_uid = Uuid::from_u128(2);
+        let mut users = HashMap::new();
+        users.insert(bot_uid, sample_user(bot_uid, "helper-bot", true));
+
+        let bot_post = sample_post(20, bot_uid, 1_000)?;
+        assert!(post_is_bot(&bot_post, None, &users));
+        let resolved_bot = resolve_author(&bot_post, None, &users);
+        assert_eq!(resolved_bot.name.as_deref(), Some("helper-bot"));
+        assert_eq!(resolved_bot.kind, AuthorKind::Bot);
+
+        let webhook_eph: Post = serde_json::from_value(json!({
+            "id": Uuid::from_u128(21),
+            "channel_id": Uuid::from_u128(100),
+            "user_id": Uuid::nil(),
+            "message": "Deployment started",
+            "type": EPHEMERAL_POST_TYPE,
+            "create_at": 2_000_u64,
+            "props": {
+                "from_bot": "true",
+                "override_username": "DeployBot"
+            }
+        }))?;
+        assert!(post_is_bot(&webhook_eph, None, &users));
+        let resolved_eph = resolve_author(&webhook_eph, None, &users);
+        assert_eq!(resolved_eph.name.as_deref(), Some("DeployBot"));
+        assert_eq!(resolved_eph.kind, AuthorKind::Bot);
+        Ok(())
+    }
+
+    #[test]
+    fn ephemeral_posts_never_group_and_non_bot_ephemerals_resolve_as_system()
     -> Result<(), serde_json::Error> {
-        let uid = Uuid::from_u128(1);
-        let users = HashMap::new();
-        let regular = sample_post(10, uid, 1_000)?;
-        let key = AuthorGroupKey::from_post(&regular, None, &users);
+        let me_uid = Uuid::from_u128(1);
+        let me: CurrentUser = serde_json::from_value(json!({
+            "id": me_uid,
+            "user_id": 42,
+            "username": "alice",
+        }))?;
+        let mut users = HashMap::new();
+        users.insert(me_uid, sample_user(me_uid, "alice", false));
+
+        let regular = sample_post(10, me_uid, 1_000)?;
+        let key = AuthorGroupKey::from_post(&regular, Some(&me), &users);
         assert!(key.is_some());
 
-        let mut eph_user = sample_post(11, uid, 1_500)?;
-        eph_user.kind = Some(EPHEMERAL_POST_TYPE.to_owned());
-        assert_eq!(AuthorGroupKey::from_post(&eph_user, None, &users), None);
-        assert!(!is_same_author_group(&eph_user, key.as_ref(), None, &users));
+        let mut eph_self = sample_post(11, me_uid, 1_500)?;
+        eph_self.kind = Some(EPHEMERAL_POST_TYPE.to_owned());
+        assert_eq!(
+            AuthorGroupKey::from_post(&eph_self, Some(&me), &users),
+            None
+        );
+        assert!(!is_same_author_group(
+            &eph_self,
+            key.as_ref(),
+            Some(&me),
+            &users
+        ));
+        assert!(!post_is_bot(&eph_self, Some(&me), &users));
+        let resolved_self = resolve_author(&eph_self, Some(&me), &users);
+        assert_eq!(resolved_self.name, None);
+        assert_eq!(resolved_self.kind, AuthorKind::System);
 
         let mut eph_nil = sample_post(12, Uuid::nil(), 2_000)?;
         eph_nil.kind = Some(EPHEMERAL_POST_TYPE.to_owned());
-        assert_eq!(AuthorGroupKey::from_post(&eph_nil, None, &users), None);
-        assert!(post_is_bot(&eph_nil, None, &users));
-        let resolved = resolve_author(&eph_nil, None, &users);
-        assert_eq!(resolved.name, None);
-        assert!(resolved.is_bot);
+        assert_eq!(AuthorGroupKey::from_post(&eph_nil, Some(&me), &users), None);
+        assert!(!post_is_bot(&eph_nil, Some(&me), &users));
+        let resolved_nil = resolve_author(&eph_nil, Some(&me), &users);
+        assert_eq!(resolved_nil.name, None);
+        assert_eq!(resolved_nil.kind, AuthorKind::System);
         Ok(())
     }
 }
