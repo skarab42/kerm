@@ -1,9 +1,12 @@
 //! Slash command autocomplete and execution models for Infomaniak kChat `/api/v4/*commands*` endpoints.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
 use uuid::Uuid;
 
-use crate::quirks::{empty_array_or_object, null_or_default};
+use crate::quirks::{empty_array_or_map, empty_array_or_object, null_or_default};
 
 /// Autocomplete suggestion returned by `GET /api/v4/teams/{team_id}/commands/autocomplete_suggestions`.
 ///
@@ -123,6 +126,12 @@ pub struct CommandResponse {
     pub response_type: Option<CommandResponseType>,
     /// Optional Markdown response text.
     pub text: String,
+    /// Optional author username override returned by the command.
+    pub username: String,
+    /// Optional Mattermost/Slack-style structured message attachments.
+    pub attachments: Vec<Value>,
+    /// Optional arbitrary command response properties (handles PHP `[]`).
+    pub props: BTreeMap<String, Value>,
     /// Optional redirect URL returned by the command.
     pub goto_location: String,
     /// Optional interactive dialog trigger ID (e.g. `/poll`).
@@ -135,6 +144,12 @@ struct CommandResponseRaw {
     response_type: Option<CommandResponseType>,
     #[serde(default, deserialize_with = "null_or_default")]
     text: String,
+    #[serde(default, deserialize_with = "null_or_default")]
+    username: String,
+    #[serde(default, deserialize_with = "null_or_default")]
+    attachments: Vec<Value>,
+    #[serde(default, deserialize_with = "empty_array_or_map")]
+    props: BTreeMap<String, Value>,
     #[serde(default, deserialize_with = "null_or_default")]
     goto_location: String,
     #[serde(default, deserialize_with = "null_or_default")]
@@ -150,6 +165,9 @@ impl<'de> Deserialize<'de> for CommandResponse {
         Ok(Self {
             response_type: raw.response_type,
             text: raw.text,
+            username: raw.username,
+            attachments: raw.attachments,
+            props: raw.props,
             goto_location: raw.goto_location,
             trigger_id: raw.trigger_id,
         })
@@ -212,6 +230,45 @@ mod tests {
         );
         assert_eq!(unknown.text, "ok");
         assert_eq!(unknown.goto_location, "");
+        Ok(())
+    }
+
+    #[test]
+    fn command_response_decodes_username_attachments_and_props_with_php_quirks()
+    -> Result<(), serde_json::Error> {
+        let rich: CommandResponse = serde_json::from_str(
+            r#"{
+                "response_type": "ephemeral",
+                "text": "Status summary",
+                "username": "Deploy Bot",
+                "attachments": [{"title": "Build #42", "color": "good"}],
+                "props": {"custom_key": "custom_val"}
+            }"#,
+        )?;
+        assert_eq!(rich.response_type, Some(CommandResponseType::Ephemeral));
+        assert_eq!(rich.text, "Status summary");
+        assert_eq!(rich.username, "Deploy Bot");
+        assert_eq!(rich.attachments.len(), 1);
+        assert_eq!(
+            rich.props.get("custom_key"),
+            Some(&serde_json::json!("custom_val"))
+        );
+
+        let php_quirks: CommandResponse = serde_json::from_str(
+            r#"{
+                "response_type": "ephemeral",
+                "text": "ok",
+                "username": null,
+                "attachments": null,
+                "props": []
+            }"#,
+        )?;
+        assert_eq!(php_quirks.username, "");
+        assert_eq!(php_quirks.attachments, Vec::<serde_json::Value>::new());
+        assert!(php_quirks.props.is_empty());
+
+        let null_props: CommandResponse = serde_json::from_str(r#"{"props": null}"#)?;
+        assert!(null_props.props.is_empty());
         Ok(())
     }
 }

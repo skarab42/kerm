@@ -80,6 +80,9 @@ pub const EVENT_POST_EDITED: &str = "post_edited";
 /// Normalized Pusher event name for a deleted message.
 pub const EVENT_POST_DELETED: &str = "post_deleted";
 
+/// Normalized Pusher event name for an ephemeral (only-visible-to-you) message.
+pub const EVENT_EPHEMERAL_MESSAGE: &str = "ephemeral_message";
+
 /// Normalized Pusher event name for thread read-state updates.
 pub const EVENT_THREAD_READ_CHANGED: &str = "thread_read_changed";
 
@@ -100,7 +103,7 @@ const POST_EVENTS: &[&str] = &[
     EVENT_POST_EDITED,
     EVENT_POST_DELETED,
     "post_unread",
-    "ephemeral_message",
+    EVENT_EPHEMERAL_MESSAGE,
     "reaction_added",
     "reaction_removed",
     "thread_updated",

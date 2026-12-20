@@ -118,10 +118,23 @@ impl AppState {
 
     fn sync_channel_post_cursors(&mut self, removed_id: Uuid) {
         if self.oldest_post_id == Some(removed_id) {
-            self.oldest_post_id = self.stream.buffer.posts.first().map(|p| p.id);
+            self.oldest_post_id = self
+                .stream
+                .buffer
+                .posts
+                .iter()
+                .find(|p| !p.is_ephemeral())
+                .map(|p| p.id);
         }
         if self.newest_post_id == Some(removed_id) {
-            self.newest_post_id = self.stream.buffer.posts.last().map(|p| p.id);
+            self.newest_post_id = self
+                .stream
+                .buffer
+                .posts
+                .iter()
+                .rev()
+                .find(|p| !p.is_ephemeral())
+                .map(|p| p.id);
         }
     }
 

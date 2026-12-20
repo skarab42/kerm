@@ -10,7 +10,9 @@ use kerm_chat_api::models::{
 };
 use uuid::Uuid;
 
-use self::merge::{merge_older_posts, merge_refresh, sort_thread_posts};
+use self::merge::{
+    latest_timestamp_ms, merge_older_posts, merge_refresh, non_ephemeral_replies, sort_thread_posts,
+};
 use crate::{
     attachments::PendingAttachment,
     domain::PaginationState,
@@ -110,11 +112,10 @@ impl ThreadSession {
         }
     }
 
-    /// Returns the number of replies (all buffered posts except the root post).
+    /// Returns the number of non-ephemeral replies (excluding the root post).
     #[must_use]
     pub fn reply_count(&self, buffer: &PostBuffer) -> usize {
-        let root = self.root_post_id;
-        buffer.posts.iter().filter(|p| p.id != root).count()
+        non_ephemeral_replies(buffer, self.root_post_id).count()
     }
 
     /// Returns the root post (always the first entry if present).
@@ -127,10 +128,10 @@ impl ThreadSession {
             .or_else(|| buffer.posts.first())
     }
 
-    /// Returns the latest `create_at` timestamp in milliseconds across all loaded thread posts.
+    /// Returns the latest `create_at` timestamp in milliseconds across non-ephemeral thread posts.
     #[must_use]
     pub fn latest_timestamp_ms(&self, buffer: &PostBuffer) -> u64 {
-        buffer.posts.iter().map(|p| p.create_at).max().unwrap_or(0)
+        latest_timestamp_ms(buffer)
     }
 
     /// Returns `true` if the given request parameters match this open thread and request ID.
@@ -325,10 +326,8 @@ impl ThreadSession {
     }
 
     fn sync_oldest_reply_id(&mut self, buffer: &PostBuffer) {
-        self.oldest_reply_id = buffer
-            .posts
-            .iter()
-            .find(|p| p.id != self.root_post_id)
+        self.oldest_reply_id = non_ephemeral_replies(buffer, self.root_post_id)
+            .next()
             .map(|p| p.id);
     }
 

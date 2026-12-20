@@ -9,6 +9,8 @@ mod dm_picker_tests;
 mod drafts_view;
 #[cfg(test)]
 mod drafts_view_tests;
+#[cfg(test)]
+mod ephemeral_tests;
 mod footer;
 mod help_bar;
 mod help_modal;

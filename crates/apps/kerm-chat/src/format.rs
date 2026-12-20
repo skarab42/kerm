@@ -23,6 +23,18 @@ pub(crate) fn format_scheduled_timestamp(unix_ms: u64) -> String {
     format!("{} {}", format_date(unix_ms), format_hhmm(unix_ms))
 }
 
+/// Returns the current UTC Unix timestamp in milliseconds, or `0` if the system clock precedes the epoch.
+#[must_use]
+pub(crate) fn current_unix_ms() -> u64 {
+    match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+        Ok(elapsed) => u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX),
+        Err(err) => {
+            tracing::warn!(error = %err, "system clock precedes UNIX_EPOCH");
+            0
+        }
+    }
+}
+
 /// Prepares a raw chat message for TUI Markdown rendering by applying terminal-safe multiline
 /// sanitization and `:shortcode:` resolution (`kerm_tui::format_multiline_text`), then delegating
 /// Markdown extension escaping and hard-break preservation to [`kerm_chat_core::markdown`].

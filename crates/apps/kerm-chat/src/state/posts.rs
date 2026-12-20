@@ -4,8 +4,11 @@ use kerm_chat_api::models::{
     channel::compute_channel_unread,
     post::{Post, PostList},
 };
-use kerm_chat_core::messages::{
-    extract_channel_root_posts, is_deleted_post, next_pagination_state, rollback_read_receipt,
+use kerm_chat_core::{
+    messages::{
+        extract_channel_root_posts, is_deleted_post, next_pagination_state, rollback_read_receipt,
+    },
+    thread::ThreadUpsertOutcome,
 };
 use tracing::info;
 use uuid::Uuid;
@@ -196,7 +199,12 @@ impl AppState {
             .buffer
             .prepend_older_page(&page.posts, MAX_CHANNEL_POSTS_BUFFER);
         self.oldest_post_id = if self.stream.buffer.posts.len() >= MAX_CHANNEL_POSTS_BUFFER {
-            self.stream.buffer.posts.first().map(|post| post.id)
+            self.stream
+                .buffer
+                .posts
+                .iter()
+                .find(|post| !post.is_ephemeral())
+                .map(|post| post.id)
         } else {
             new_oldest
         };
@@ -209,6 +217,39 @@ impl AppState {
             pagination = ?self.pagination,
             "older posts page merged"
         );
+    }
+
+    /// Inserts or updates an inline ephemeral post in the active channel or matching open thread.
+    ///
+    /// Returns `true` when the post was inserted or updated in a visible stream.
+    pub(crate) fn inject_ephemeral_post(&mut self, post: Post) -> bool {
+        if let Some(root_post_id) = post.root_id {
+            let Some(thread) = self.thread.as_deref_mut() else {
+                return false;
+            };
+            if thread.session.channel_id != post.channel_id
+                || thread.session.root_post_id != root_post_id
+            {
+                return false;
+            }
+            let outcome = thread.session.upsert_post(&mut thread.stream.buffer, post);
+            if matches!(
+                outcome,
+                ThreadUpsertOutcome::Inserted | ThreadUpsertOutcome::Updated
+            ) {
+                thread.stream.bump_revision();
+                return true;
+            }
+            return false;
+        }
+        if self.active_channel_id != Some(post.channel_id) || self.is_detached_from_live_tail() {
+            return false;
+        }
+        if self.stream.buffer.upsert(post, true) {
+            self.stream.bump_revision();
+            return true;
+        }
+        false
     }
 
     /// Inserts or updates a single post in the active channel and/or open thread stream.

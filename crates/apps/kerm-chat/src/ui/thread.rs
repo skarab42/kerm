@@ -186,8 +186,11 @@ fn push_thread_replies(
         return;
     }
 
-    let label = format_replies_label(replies.len());
-    builder.push(centered_divider(&label, builder.width, 14, &state.theme));
+    let reply_count = thread.reply_count();
+    if reply_count > 0 {
+        let label = format_replies_label(reply_count);
+        builder.push(centered_divider(&label, builder.width, 14, &state.theme));
+    }
     if thread.session.pagination == PaginationState::Loading {
         builder.push(centered_divider(
             &t!("messages.loading_older"),

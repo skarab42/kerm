@@ -2,6 +2,7 @@
 
 pub mod author;
 pub mod buffer;
+pub mod ephemeral;
 pub mod extras;
 
 pub use self::{
@@ -14,6 +15,7 @@ pub use self::{
         next_pagination_state, next_selected_post_id, preserve_missing_metadata,
         rollback_read_receipt,
     },
+    ephemeral::build_ephemeral_command_post,
     extras::{
         AttachmentColor, attachment_is_renderable, parse_attachment_color,
         post_has_renderable_extras,

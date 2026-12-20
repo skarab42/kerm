@@ -263,10 +263,11 @@ impl MessageStreamState {
             .find(|p| p.id == target_id && !p.is_system())
     }
 
-    /// Returns the currently selected non-system post authored by `me_id`.
+    /// Returns the currently selected non-system, non-ephemeral post authored by `me_id`.
     #[must_use]
     pub(crate) fn selected_own_post(&self, me_id: Uuid) -> Option<&Post> {
-        self.selected_post().filter(|p| p.user_id == me_id)
+        self.selected_post()
+            .filter(|p| !p.is_ephemeral() && p.user_id == me_id)
     }
 
     /// Returns the latest non-system, non-integration post in this stream authored by `me_id`.

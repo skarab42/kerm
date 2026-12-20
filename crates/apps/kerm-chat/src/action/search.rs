@@ -35,9 +35,14 @@ pub(super) fn open_saved_modal(state: &mut AppState) -> Vec<Effect> {
 
 /// Toggles bookmark/flag status on the currently selected post in `Messages` or `ThreadMessages`.
 pub(super) fn toggle_bookmark_selected_post(state: &mut AppState, in_thread: bool) -> Vec<Effect> {
-    let Some(post_id) = state.selected_post(in_thread).map(|p| p.id) else {
+    let Some(post) = state.selected_post(in_thread) else {
         return Vec::new();
     };
+    if post.is_ephemeral() {
+        state.set_info(t!("messages.ephemeral_action_unsupported").into_owned());
+        return Vec::new();
+    }
+    let post_id = post.id;
     emit_set_flagged(state, post_id, !state.flagged_post_ids.contains(&post_id))
 }
 
