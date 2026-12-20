@@ -15,7 +15,7 @@ End-to-end delivery workflow for `kerm`. Strictly obeys `AGENTS.md` and composes
 
 1. **Strict role separation & automated-gate handoff — Orchestrator NEVER edits repository files:**
    - **Orchestrator (main agent):** Only orchestrates, frames factual context, verifies Implementer automated gates passed before spawning an Auditor, enforces human gates, mediates Implementer ↔ Auditor loops, and writes the final summary. **NEVER** edits or creates repository files (code, tests, or docs) and **NEVER** self-audits.
-   - **Implementer (delegated subagent):** Performs all repository edits (code, tests, docs) from the approved spec/repro or audit findings, and **MUST run and pass all automated verification gates** (`prek run --all-files`, `cargo test --workspace --locked`, `cargo deny check`) **before handing off to the Orchestrator**.
+   - **Implementer (delegated subagent):** Performs all repository edits (code, tests, docs) from the approved spec/repro or audit findings, and **MUST run and pass all automated verification gates** (`prek run --all-files`, `cargo nextest run --workspace --locked`, `cargo test --doc --workspace --locked`, `cargo deny check`) **before handing off to the Orchestrator**.
    - **Independent Auditor (delegated adversarial subagent, unprimed):** Runs `.agents/skills/code-audit/SKILL.md` in **Slice / diff review** mode (obeying its blocking vs. `DEFERRED`, YAGNI, and non-abort-on-mechanical-failure rules; reporting directly to the Orchestrator; never mutating `docs/issues.md`), extended to affected callers, siblings, and whole-app integration—plus `.agents/skills/tui-design/SKILL.md` whenever UI/UX is touched.
 2. **Fail-stop on delegation failure:** If a subagent fails, terminates, or cannot be relaunched cleanly, **STOP immediately and report the block to the user**. Never fall back to self-verification or direct edits.
 3. **Exclusive Auditor verdict, `DEFERRED` separation & 3-round convergence cap:**
@@ -72,7 +72,7 @@ Never jump straight into code on an unvetted external issue.
 
 1. **Scope Escalation Check:** If fixing the bug introduces a new UI/UX component, a new wire/domain model, or spans multiple workspace layers (`core`/`services`/`ui`/`apps`), run **Flow 3 Phase 1** (mini-Spec + Pre-shot reuse/layering + `tui-design` if UI + Human Gate) before Step 3 (still keeping the Red test in Step 2).
 2. **Branch & Reproduce First (Red):** Create `fix/<N>-<short-slug>` from an up-to-date `main` and mark `#<N>` as `status:in-progress` (removing `status:ready`/`status:triage`). Delegate to an Implementer subagent to add the smallest discriminating regression test at the real boundary and confirm it **fails** before any production edit.
-3. **Fix Cleanly (Green):** Implementer fixes the root cause (respecting `AGENTS.md` reuse, layering, YAGNI, and file/function guardrails) and passes all automated gates (`prek run --all-files`, `cargo test --workspace --locked`, `cargo deny check`) before handing off to the Orchestrator.
+3. **Fix Cleanly (Green):** Implementer fixes the root cause (respecting `AGENTS.md` reuse, layering, YAGNI, and file/function guardrails) and passes all automated gates (`prek run --all-files`, `cargo nextest run --workspace --locked`, `cargo test --doc --workspace --locked`, `cargo deny check`) before handing off to the Orchestrator.
 4. **Independent Audit Loop:** After verifying gates passed, Orchestrator spawns an unprimed Independent Auditor (Hard Rules #3–#5) and loops with Implementer + fresh Auditor (passing the Round 2+ Accepted Deferrals Ledger) until `VERDICT: APPROVED` (max 3 rounds before Human Gate escalation).
 5. **Finalize:** Run Synchronization & Delivery below.
 
@@ -99,7 +99,7 @@ Never jump straight into code on an unvetted external issue.
 
 Before launching any subagent, the Orchestrator creates a live task list containing every approved vertical slice from Phase 1. Execute **strictly one vertical slice at a time** (never batch multiple slices into one Implementer pass):
 
-1. **Implement ("Make it work"):** Delegate **only the current slice** to an Implementer subagent with the approved spec and factual codebase pointers. No Pass 1 TDD ceremony: implement cleanly with solid unit/integration tests within `AGENTS.md` guardrails, verifying reuse and correct layer placement, and pass all automated gates (`prek run --all-files`, `cargo test --workspace --locked`, `cargo deny check`) before handing off.
+1. **Implement ("Make it work"):** Delegate **only the current slice** to an Implementer subagent with the approved spec and factual codebase pointers. No Pass 1 TDD ceremony: implement cleanly with solid unit/integration tests within `AGENTS.md` guardrails, verifying reuse and correct layer placement, and pass all automated gates (`prek run --all-files`, `cargo nextest run --workspace --locked`, `cargo test --doc --workspace --locked`, `cargo deny check`) before handing off.
 2. **Independent Audit ("Make it right"):** After verifying Implementer gates passed, spawn an unprimed Independent Auditor with **factual context only** (Hard Rules #3–#5) to check integration, DRY, SRP, reuse, layering, exhaustiveness, error handling, i18n parity, `tui-design` if UI, scaling, and YAGNI. On `VERDICT: NEEDS_FIX`, loop with Implementer + fresh Auditor (passing the Round 2+ Accepted Deferrals Ledger) up to 3 rounds before escalating to the Human Gate.
 3. **Slice Human Gate (Test & Commit):** Once the slice reaches `VERDICT: APPROVED`, present it to the user to test, review, and decide whether to commit that slice (1 atomic, compiling, bisectable Conventional Commit) or rework it. **Never start the next slice before the user's decision.**
 
@@ -112,7 +112,8 @@ Before launching any subagent, the Orchestrator creates a live task list contain
    - Adding needed clarity and pruning obsolete/dispersed details are equally valued: keep every doc concise, accurate, and single-source.
 2. **Final Verification Gates (must pass after the last edit, before `VERDICT: APPROVED`):**
    - `prek run --all-files` (`cargo fmt`, `cargo clippy`, `cargo doc`, `cargo xtask check`, `cargo dry4rust`, `jscpd`)
-   - `cargo test --workspace --locked`
+   - `cargo nextest run --workspace --locked`
+   - `cargo test --doc --workspace --locked`
    - `cargo deny check`
    - If `.dry4rust-baseline.json` changed, regenerate cleanly via `cargo dry4rust baseline` (never hand-edit) and verify zero test leaks and zero false negatives.
 3. **Atomic Commits & Pull Request (only after `VERDICT: APPROVED` and explicit user go):**

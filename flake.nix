@@ -144,7 +144,7 @@
               };
               dontBuild = true;
               doCheck = true;
-              # Match the repo gate (`cargo test --workspace --locked`): dev profile.
+              # Match the repo test profile (dev) while keeping buildRustPackage's offline cargo test.
               checkType = "debug";
               cargoCheckFlags = [ "--workspace" "--locked" ];
               installPhase = ''
@@ -176,6 +176,7 @@
               pkgs.pkg-config
               pkgs.cmake
               pkgs.cargo-deny
+              pkgs.cargo-nextest
               pkgs.rustPlatform.bindgenHook
             ];
             buildInputs = buildDeps;

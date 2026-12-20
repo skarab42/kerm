@@ -5,12 +5,14 @@ Thanks for your interest in contributing! Before opening a pull request, please 
 ## Development Setup
 
 ```powershell
-# Install pre-commit & DRY gate tools once (Node.js / npx is used for jscpd)
-cargo install prek cargo-dry4rust --locked
+# Install pre-commit, DRY gate, and test runner tools once (Node.js / npx is used for jscpd)
+cargo install prek cargo-dry4rust cargo-nextest --locked
 
 # Activate the Git pre-commit hook in this clone
 prek install
 ```
+
+Prebuilt `cargo-nextest` binaries are also available via [nexte.st](https://nexte.st/docs/installation/pre-built-binaries/) (or `nix develop` below).
 
 On Linux, `kerm-meet` requires ALSA and `libclang` headers:
 
@@ -29,7 +31,8 @@ Nix users can run `nix develop` for a preconfigured dev shell.
 4. **Run all verification gates locally before pushing:**
    ```powershell
    prek run --all-files
-   cargo test --workspace --locked
+   cargo nextest run --workspace --locked
+   cargo test --doc --workspace --locked
    cargo deny check
    ```
    - **Nix users:** `nix flake check` runs only the offline sandbox subset (`fmt`, `clippy`, `test`, and `cargo deny --offline check bans licenses sources`). It omits `cargo doc`, online `cargo deny` advisories, and the DRY checks (`cargo-dry4rust`, `jscpd`) — run `prek run --all-files` and `cargo deny check` outside the Nix sandbox (see [AGENTS.md](AGENTS.md) for the individual commands) to cover all remaining gates.

@@ -113,7 +113,7 @@ To add a new service `<svc>` (e.g. `drive`, `mail`, `cal`):
    - **Modals & pickers:** modal frames/overlays, help modal, keymap/theme/notify/update/what's-new pickers, and registries (`KeymapRegistry`, `ThemeRegistry`).
    - **Terminal & text:** `TerminalSession`, event mapping, `FrameFixes`, and emoji/text/time/Markdown helpers.
 4. **Register internal deps & release metadata:** Add `kerm-<svc>-api` to `[workspace.dependencies]` in root `Cargo.toml` (workspace members already glob `crates/{core,services,ui,apps}/*`), and register every new product crate in `release-plz.toml` (`[[package]]` with `version_group = "kerm"` plus `kerm-chat`'s `changelog_include`).
-5. **Verify:** Pass `cargo fmt`, `cargo clippy`, `cargo doc` (`RUSTDOCFLAGS="-D warnings"`), `cargo xtask check`, `cargo test`, and `cargo deny check`.
+5. **Verify:** Pass `cargo fmt`, `cargo clippy`, `cargo doc` (`RUSTDOCFLAGS="-D warnings"`), `cargo xtask check`, `cargo nextest run` (+ `cargo test --doc`), and `cargo deny check`.
 
 ---
 
@@ -150,5 +150,5 @@ To add a new service `<svc>` (e.g. `drive`, `mail`, `cal`):
 
 - **7-Day Dependency Cooldown:** Enforced via `.cargo/config.toml` (`global-min-publish-age = "7 days"`).
 - **Static Analysis & Auditing:** Strict `clippy` (`all`, `pedantic`, `nursery`, `cargo`, `unwrap_used`, `expect_used`, `panic`, `allow_attributes`, `cognitive_complexity <= 10`, `too_many_lines <= 50`) and `cargo-deny`.
-- **Mechanical Workspace Boundaries & Release Parity:** `xtask/` (`cargo xtask check`, `cargo xtask boundaries`, `cargo xtask release-plz`) validates the 4-layer directory layout, `kerm-<domain>-*` service naming, allowed internal dependency directions, `xtask` mutual isolation, transitive UI/i18n external bans, and `release-plz.toml` parity via offline `cargo metadata` on every `prek`, CI, and `cargo test --workspace` run (see [ADR 0004](adr/0004-four-layer-workspace-and-mechanical-boundaries.md)).
+- **Mechanical Workspace Boundaries & Release Parity:** `xtask/` (`cargo xtask check`, `cargo xtask boundaries`, `cargo xtask release-plz`) validates the 4-layer directory layout, `kerm-<domain>-*` service naming, allowed internal dependency directions, `xtask` mutual isolation, transitive UI/i18n external bans, and `release-plz.toml` parity via offline `cargo metadata` on every `prek`, CI, and `cargo nextest run --workspace` run (see [ADR 0004](adr/0004-four-layer-workspace-and-mechanical-boundaries.md)).
 - **Overflow Safety:** `overflow-checks = true` enabled in both `dev` and `release` profiles.
