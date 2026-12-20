@@ -196,8 +196,8 @@ pub fn spawn_kerm_meet_blocking(bin: &Path, req: &MeetLaunchRequest) -> Result<(
 #[cfg(test)]
 mod tests {
     use std::{
-        io::{Read, Write},
-        net::TcpListener,
+        io::Write,
+        net::{Shutdown, TcpListener},
         sync::mpsc,
         thread,
     };
@@ -208,10 +208,11 @@ mod tests {
         MeetLaunchRequest, build_kerm_meet_args, cancel_or_decline_conference,
         clean_https_browser_url, start_or_answer_conference,
     };
+    use crate::loader::tests::read_http_request;
 
     fn http_json_response(body: &str) -> String {
         format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
         )
     }
@@ -227,13 +228,11 @@ mod tests {
         thread::spawn(move || {
             for resp in responses {
                 if let Ok((mut stream, _)) = listener.accept() {
-                    let mut buf = [0_u8; 4096];
-                    let raw_req = stream
-                        .read(&mut buf)
-                        .map_or_default(|n| String::from_utf8_lossy(&buf[..n]).into_owned());
+                    let raw_req = read_http_request(&mut stream).unwrap_or_default();
                     drop(tx.send(raw_req));
                     drop(stream.write_all(resp.as_bytes()));
                     drop(stream.flush());
+                    drop(stream.shutdown(Shutdown::Write));
                 }
             }
         });

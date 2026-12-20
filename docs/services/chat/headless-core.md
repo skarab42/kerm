@@ -31,7 +31,7 @@ For the full 4-layer workspace tree and dependency direction, see [`docs/archite
 
 ### Strict Dependency Invariants
 
-Mechanically enforced by `xtask/` (`cargo xtask check` / `cargo xtask boundaries` and `cargo test --workspace`):
+Mechanically enforced by `xtask/` (`cargo xtask check` / `cargo xtask boundaries` and `cargo nextest run --workspace`):
 
 - `crates/core/*` (`kerm-core`, `kerm-app`) and `crates/services/*` (`kerm-chat-core`, etc.) MUST NOT depend on `clap`, `ratatui`, `ratatui-textarea`, `crossterm`, `keybinds`, `tui-markdown`, `rust-i18n`, or any `crates/ui/*` crate.
 - `crates/ui/*` (`kerm-tui`) MUST NOT depend on `crates/services/*` or `rust-i18n`.

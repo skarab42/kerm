@@ -517,6 +517,7 @@ mod tests {
     fn renders_camera_picker_modal_at_80x24_and_120x36() {
         use kerm_meet_media::CameraDeviceInfo;
 
+        let _locale = crate::i18n::TestLocaleGuard::set("en");
         let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
         state.screen = Screen::Room;
         state.overlay = Overlay::CameraPicker(crate::state::CameraPickerState::open(
@@ -839,6 +840,7 @@ mod tests {
 
         use crate::action::{Action, reduce};
 
+        let _locale = crate::i18n::TestLocaleGuard::set("en");
         let mut state = room_with_participants(25);
         for idx in 0..12 {
             state.push_message(make_wrapped_message(idx, "CHAT"));
@@ -915,6 +917,7 @@ mod tests {
 
         use crate::action::{Action, reduce};
 
+        let _locale = crate::i18n::TestLocaleGuard::set("en");
         let mut state = room_with_participants(25);
         for idx in 0..12 {
             state.push_message(make_wrapped_message(idx, "CHAT"));

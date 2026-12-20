@@ -76,13 +76,22 @@ impl Request {
         })
     }
 
-    pub(super) async fn respond(mut self, status: &str, body: Value) -> TestResult {
-        let body = body.to_string();
+    pub(super) async fn respond(self, status: &str, body: Value) -> TestResult {
+        self.respond_raw(status, &body.to_string()).await
+    }
+
+    pub(super) async fn respond_raw(self, status: &str, body: &str) -> TestResult {
         let response = format!(
             "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len(),
         );
-        self.stream.write_all(response.as_bytes()).await?;
+        self.write_raw_response(response.as_bytes()).await
+    }
+
+    pub(super) async fn write_raw_response(mut self, response: &[u8]) -> TestResult {
+        self.stream.write_all(response).await?;
+        self.stream.flush().await?;
+        drop(self.stream.shutdown().await);
         Ok(())
     }
 }

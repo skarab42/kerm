@@ -20,12 +20,7 @@ use kerm_chat_core::{
 use kerm_core::KermPaths;
 use kerm_tui::ThemePreset;
 use tempfile::TempDir;
-use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    net::TcpListener,
-    sync::mpsc,
-    time::timeout,
-};
+use tokio::{net::TcpListener, sync::mpsc, time::timeout};
 use uuid::Uuid;
 
 use super::{
@@ -34,6 +29,7 @@ use super::{
         RefreshChannelsParams, spawn_load_posts, spawn_mark_viewed, spawn_refresh_channels,
         spawn_refresh_statuses,
     },
+    draft_tests::Request,
     map_terminal_event,
     thread_tasks::{spawn_mark_thread_read, spawn_thread_query},
 };
@@ -62,18 +58,12 @@ fn spawn_counting_http_server(
     let response = response.as_bytes().to_vec();
 
     tokio::spawn(async move {
-        while let Ok((mut stream, _)) = listener.accept().await {
-            let mut buf = [0_u8; 2048];
-            if stream.read(&mut buf).await.is_err() {
-                continue;
-            }
+        while let Ok(req) = Request::read(&listener).await {
             hits_bg.fetch_add(1, Ordering::SeqCst);
             if !delay.is_zero() {
                 tokio::time::sleep(delay).await;
             }
-            if stream.write_all(&response).await.is_ok() {
-                drop(stream.flush().await);
-            }
+            drop(req.write_raw_response(&response).await);
         }
     });
 
@@ -808,17 +798,9 @@ fn spawn_routed_http_server(
     let addr = std_listener.local_addr()?;
     let listener = TcpListener::from_std(std_listener)?;
     tokio::spawn(async move {
-        while let Ok((mut stream, _)) = listener.accept().await {
-            let mut buf = [0_u8; 4096];
-            let Ok(n) = stream.read(&mut buf).await else {
-                continue;
-            };
-            let req = String::from_utf8_lossy(&buf[..n]);
-            let first_line = req.lines().next().unwrap_or_default();
-            let response = handler(first_line);
-            if stream.write_all(response.as_bytes()).await.is_ok() {
-                drop(stream.flush().await);
-            }
+        while let Ok(req) = Request::read(&listener).await {
+            let response = handler(req.line.trim_end());
+            drop(req.write_raw_response(response.as_bytes()).await);
         }
     });
     Url::parse(&format!("http://{addr}")).map_err(std::io::Error::other)
@@ -1729,26 +1711,14 @@ fn spawn_gated_first_response_server(body: &str) -> Result<GatedHttpServer, std:
         Arc::clone(&first_arrived),
         Arc::clone(&release_first),
     );
-    let response = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-        body.len(),
-        body
-    )
-    .into_bytes();
-
+    let body = body.to_owned();
     tokio::spawn(async move {
-        while let Ok((mut stream, _)) = listener.accept().await {
-            let mut buf = [0_u8; 4096];
-            if stream.read(&mut buf).await.is_err() {
-                continue;
-            }
+        while let Ok(req) = Request::read(&listener).await {
             if hits_bg.fetch_add(1, Ordering::SeqCst) == 0 {
                 arrived_bg.notify_one();
                 release_bg.notified().await;
             }
-            if stream.write_all(&response).await.is_ok() {
-                drop(stream.flush().await);
-            }
+            drop(req.respond_raw("200 OK", &body).await);
         }
     });
 

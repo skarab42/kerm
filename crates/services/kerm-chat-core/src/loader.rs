@@ -224,8 +224,8 @@ pub(super) async fn resolve_missing_authors<S: BuildHasher + Sync>(
 mod tests {
     use std::{
         collections::HashSet,
-        io::{Read, Write},
-        net::TcpListener,
+        io::{BufRead, BufReader, Read, Write},
+        net::{Shutdown, TcpListener, TcpStream},
         sync::{
             Arc,
             atomic::{AtomicUsize, Ordering},
@@ -241,6 +241,38 @@ mod tests {
     use super::{
         LoadErrorReason, classify_api_error, collect_missing_author_ids, load_channel_posts,
     };
+
+    /// Drains a complete HTTP/1.1 request (request line, headers through `\r\n`, and any
+    /// `Content-Length` body) so closing the socket never sends a TCP RST on unread bytes.
+    pub(super) fn read_http_request(stream: &mut TcpStream) -> std::io::Result<String> {
+        let mut reader = BufReader::new(stream);
+        let mut raw = String::new();
+        let mut content_length = 0_usize;
+
+        loop {
+            let mut line = String::new();
+            if reader.read_line(&mut line)? == 0 {
+                break;
+            }
+            if let Some((name, value)) = line.split_once(':')
+                && name.eq_ignore_ascii_case("content-length")
+                && let Ok(len) = value.trim().parse::<usize>()
+            {
+                content_length = len;
+            }
+            raw.push_str(&line);
+            if line == "\r\n" || line == "\n" {
+                break;
+            }
+        }
+
+        if content_length > 0 {
+            let mut body = vec![0_u8; content_length];
+            reader.read_exact(&mut body)?;
+            raw.push_str(&String::from_utf8_lossy(&body));
+        }
+        Ok(raw)
+    }
 
     fn permalink_embed_json(post_id: Uuid, user_id: Uuid) -> serde_json::Value {
         serde_json::json!({
@@ -340,7 +372,7 @@ mod tests {
             r#"{{"order":["{post_id}"],"posts":{{"{post_id}":{{"id":"{post_id}","channel_id":"{ch_id}","user_id":"{known_uid}","message":"hi","create_at":1700000000000}}}},"next_post_id":"","prev_post_id":"","has_next":false}}"#
         );
         let resp = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
         );
         let listener = TcpListener::bind("127.0.0.1:0")?;
@@ -349,13 +381,13 @@ mod tests {
         let reqs_bg = Arc::clone(&requests);
         thread::spawn(move || {
             if let Ok((mut stream, _)) = listener.accept() {
-                let mut buf = [0_u8; 2048];
-                if stream.read(&mut buf).is_err() {
+                if read_http_request(&mut stream).is_err() {
                     return;
                 }
                 reqs_bg.fetch_add(1, Ordering::SeqCst);
                 if stream.write_all(resp.as_bytes()).is_ok() {
                     drop(stream.flush());
+                    drop(stream.shutdown(Shutdown::Write));
                 }
             }
         });

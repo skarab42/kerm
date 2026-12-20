@@ -173,8 +173,8 @@ pub async fn delete_reminder(api: &ChatClient, sub: &Subdomain, id: Uuid) -> Res
 mod tests {
     use std::{
         collections::HashSet,
-        io::{Read, Write},
-        net::TcpListener,
+        io::Write,
+        net::{Shutdown, TcpListener},
         sync::{
             Arc,
             atomic::{AtomicUsize, Ordering},
@@ -188,6 +188,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::{delete_reminder, load_reminders, set_post_reminder};
+    use crate::loader::tests::read_http_request;
 
     type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -207,12 +208,10 @@ mod tests {
                 let Ok((mut stream, _)) = listener.accept() else {
                     break;
                 };
-                let mut buf = [0_u8; 4096];
-                let Ok(n) = stream.read(&mut buf) else {
+                let Ok(req_str) = read_http_request(&mut stream) else {
                     break;
                 };
                 count_bg.fetch_add(1, Ordering::SeqCst);
-                let req_str = String::from_utf8_lossy(&buf[..n]);
                 let first_line = req_str.lines().next().unwrap_or_default();
                 let (status, body) = handler(first_line);
                 let resp = format!(
@@ -221,6 +220,7 @@ mod tests {
                 );
                 if stream.write_all(resp.as_bytes()).is_ok() {
                     drop(stream.flush());
+                    drop(stream.shutdown(Shutdown::Write));
                 }
             }
         });
