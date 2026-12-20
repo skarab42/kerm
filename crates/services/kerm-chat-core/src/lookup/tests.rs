@@ -193,6 +193,8 @@ fn parse_custom_status_arg_handles_custom_prefix_and_emoji_shorthand() {
         })
     );
     assert_eq!(parse_custom_status_arg("online"), None);
+    assert_eq!(parse_custom_status_arg("custom"), None);
+    assert_eq!(parse_custom_status_arg("custom   "), None);
 }
 
 #[test]
