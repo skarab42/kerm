@@ -6,6 +6,7 @@ mod conferences;
 mod drafts;
 mod endpoints;
 mod files;
+mod posts;
 mod reminders;
 mod retry;
 mod scheduled;
@@ -254,5 +255,17 @@ impl ChatClient {
     ) -> Result<T, ApiError> {
         let url = self.resolver.workspace_url(subdomain, path)?;
         self.send_json(self.http.post(url).json(body)).await
+    }
+
+    async fn post_json_discard<B: serde::Serialize + Sync + ?Sized>(
+        &self,
+        subdomain: &Subdomain,
+        path: &str,
+        body: &B,
+    ) -> Result<(), ApiError> {
+        let url = self.resolver.workspace_url(subdomain, path)?;
+        self.send_bytes(self.http.post(url).json(body))
+            .await
+            .map(|_| ())
     }
 }

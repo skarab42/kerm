@@ -218,3 +218,23 @@ pub async fn mark_channel_viewed(
     info!(%channel_id, "channel marked viewed");
     Ok(())
 }
+
+/// Marks the channel containing `post_id` as unread starting from `post_id`
+/// (`POST /api/v4/users/:userId/posts/:postId/set_unread`).
+///
+/// # Errors
+///
+/// Returns [`LoadError`] if the kChat API request fails.
+pub async fn mark_post_unread(
+    api: &ChatClient,
+    subdomain: &Subdomain,
+    user_id: Uuid,
+    post_id: Uuid,
+) -> Result<(), LoadError> {
+    call_api(
+        "mark_post_unread",
+        api.mark_post_unread(subdomain, user_id, post_id),
+    )
+    .await
+    .map(|()| info!(%post_id, "post marked unread"))
+}

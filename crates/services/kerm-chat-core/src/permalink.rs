@@ -54,6 +54,21 @@ pub enum PermalinkJumpPlan {
     },
 }
 
+/// Builds the canonical Infomaniak kChat permalink URL for `post_id` in `subdomain`.
+///
+/// Returns `None` if `subdomain` is empty or whitespace-only.
+#[must_use]
+pub fn build_post_permalink(subdomain: &str, post_id: Uuid) -> Option<String> {
+    let trimmed = subdomain.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "https://{trimmed}.{}/{trimmed}/pl/{post_id}",
+        kerm_chat_api::hosts::KCHAT_DOMAIN_SUFFIX
+    ))
+}
+
 /// Collects all same-workspace permalink targets on `post`, upgrading any unembedded `/pl/<uuid>`
 /// target to a [`PermalinkTarget::Embed`] when the referenced post is already cached locally.
 #[must_use]
@@ -176,7 +191,8 @@ mod tests {
 
     use super::{
         LocalPermalinkContext, PermalinkJumpPlan, PermalinkTarget, ResolvedJumpTarget,
-        collect_permalink_targets, plan_permalink_jump, resolve_post_jump_target,
+        build_post_permalink, collect_permalink_targets, extract_permalink_targets,
+        plan_permalink_jump, resolve_post_jump_target,
     };
 
     fn make_channel(id: Uuid) -> Result<Channel, serde_json::Error> {
@@ -259,6 +275,41 @@ mod tests {
         assert_eq!(
             resolve_post_jump_target(ch_id, &post, &channels),
             ResolvedJumpTarget::PostDeleted
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn build_post_permalink_trims_subdomain_and_rejects_empty() {
+        let post_id = Uuid::from_u128(77);
+        assert_eq!(build_post_permalink("", post_id), None);
+        assert_eq!(build_post_permalink("   \t\n  ", post_id), None);
+        assert_eq!(
+            build_post_permalink("  acme  ", post_id),
+            Some(format!(
+                "https://acme.kchat.infomaniak.com/acme/pl/{post_id}"
+            ))
+        );
+    }
+
+    #[test]
+    fn build_post_permalink_round_trips_with_extract_permalink_targets()
+    -> Result<(), serde_json::Error> {
+        let ch_id = Uuid::from_u128(1);
+        let target_id = Uuid::from_u128(88);
+        let url = build_post_permalink("acme", target_id);
+        assert!(url.is_some());
+        let Some(url) = url else {
+            return Ok(());
+        };
+        let post = make_post(Uuid::from_u128(89), ch_id, &format!("Check {url}"))?;
+        let targets = extract_permalink_targets(&post, "acme");
+        assert_eq!(
+            targets,
+            vec![PermalinkTarget::PostId {
+                post_id: target_id,
+                url,
+            }]
         );
         Ok(())
     }

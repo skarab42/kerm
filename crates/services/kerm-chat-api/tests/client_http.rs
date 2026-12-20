@@ -2134,3 +2134,69 @@ async fn list_deleted_posts_encodes_since_query_and_decodes_uuid_arrays()
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn mark_post_unread_sends_expected_path_and_body_and_accepts_200_and_204()
+-> Result<(), Box<dyn std::error::Error>> {
+    let sub = Subdomain::parse("acme")?;
+    let user_id = Uuid::from_u128(11);
+    let post_id = Uuid::from_u128(22);
+    let expected_request_line =
+        format!("POST /api/v4/users/{user_id}/posts/{post_id}/set_unread HTTP/1.1");
+    let expected_body = r#"{"collapsed_threads_supported":true}"#;
+
+    let unread_at_body = format!(
+        r#"{{"team_id":"{}","channel_id":"{}","msg_count":10,"mention_count":1,"last_viewed_at":1700000000000}}"#,
+        Uuid::from_u128(33),
+        Uuid::from_u128(44),
+    );
+    let (url, rx) = spawn_single_response_server(json_ok_response(&unread_at_body))?;
+    make_client(url)?
+        .mark_post_unread(&sub, user_id, post_id)
+        .await?;
+    let req = rx.recv()?;
+    assert_eq!(req.request_line, expected_request_line);
+    assert_eq!(req.body, expected_body);
+
+    let (url, rx) =
+        spawn_single_response_server("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n")?;
+    make_client(url)?
+        .mark_post_unread(&sub, user_id, post_id)
+        .await?;
+    let req = rx.recv()?;
+    assert_eq!(req.request_line, expected_request_line);
+    assert_eq!(req.body, expected_body);
+    Ok(())
+}
+
+#[tokio::test]
+async fn mark_post_unread_propagates_http_errors() -> Result<(), Box<dyn std::error::Error>> {
+    let sub = Subdomain::parse("acme")?;
+    let user_id = Uuid::from_u128(11);
+    let post_id = Uuid::from_u128(22);
+
+    let forbidden_body = r#"{"id":"api.context.permissions.app_error","message":"forbidden"}"#;
+    let forbidden_resp = format!(
+        "HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{forbidden_body}",
+        forbidden_body.len()
+    );
+    let (url, rx) = spawn_single_response_server(forbidden_resp)?;
+    let err = make_client(url)?
+        .mark_post_unread(&sub, user_id, post_id)
+        .await;
+    let _ = rx.recv()?;
+    assert!(matches!(err, Err(ApiError::Forbidden { .. })));
+
+    let not_found_body = r#"{"message":"post not found"}"#;
+    let not_found_resp = format!(
+        "HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{not_found_body}",
+        not_found_body.len()
+    );
+    let (url, rx) = spawn_single_response_server(not_found_resp)?;
+    let err = make_client(url)?
+        .mark_post_unread(&sub, user_id, post_id)
+        .await;
+    let _ = rx.recv()?;
+    assert!(matches!(err, Err(ApiError::HttpStatus { status: 404, .. })));
+    Ok(())
+}

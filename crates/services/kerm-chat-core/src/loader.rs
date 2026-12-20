@@ -50,7 +50,7 @@ pub use self::{
     },
     posts::{
         add_reaction, delete_post, edit_post, get_post, load_channel_posts, load_deleted_posts,
-        mark_channel_viewed, remove_reaction, send_post,
+        mark_channel_viewed, mark_post_unread, remove_reaction, send_post,
     },
     reminders::{LoadedReminders, delete_reminder, load_reminders, set_post_reminder},
     scheduled::{
