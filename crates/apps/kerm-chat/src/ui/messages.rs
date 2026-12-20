@@ -130,6 +130,7 @@ fn build_stream_lines(
             last_author = None;
         }
         if !unread_divider_shown
+            && !post.is_ephemeral()
             && state
                 .unread_divider_at
                 .is_some_and(|ts| post.create_at > ts)

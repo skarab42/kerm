@@ -26,22 +26,7 @@ pub(super) fn selected_message_help_entries(
 ) -> Vec<(String, String)> {
     let km = &state.keymap;
     let mut items = Vec::new();
-    if !in_thread {
-        push_key(
-            &mut items,
-            km.messages.primary_key(ChatMessagesAction::OpenThread),
-            "help.thread",
-        );
-    }
-    for (action, label) in [
-        (ChatMessagesAction::Edit, "help.edit"),
-        (ChatMessagesAction::Delete, "help.delete"),
-        (ChatMessagesAction::React, "help.react"),
-        (ChatMessagesAction::Copy, "help.copy"),
-        (ChatMessagesAction::Bookmark, "help.bookmark"),
-    ] {
-        push_key(&mut items, km.messages.primary_key(action), label);
-    }
+    push_message_action_keys(&mut items, state, post, in_thread);
     append_media_help_keys(&mut items, state, post);
     if let Some(post) = post
         && state
@@ -65,6 +50,40 @@ pub(super) fn selected_message_help_entries(
         );
     }
     items
+}
+
+fn push_message_action_keys(
+    items: &mut Vec<(String, String)>,
+    state: &AppState,
+    post: Option<&Post>,
+    in_thread: bool,
+) {
+    let km = &state.keymap;
+    if post.is_some_and(Post::is_ephemeral) {
+        for (action, label) in [
+            (ChatMessagesAction::Delete, "help.dismiss"),
+            (ChatMessagesAction::Copy, "help.copy"),
+        ] {
+            push_key(items, km.messages.primary_key(action), label);
+        }
+        return;
+    }
+    if !in_thread {
+        push_key(
+            items,
+            km.messages.primary_key(ChatMessagesAction::OpenThread),
+            "help.thread",
+        );
+    }
+    for (action, label) in [
+        (ChatMessagesAction::Edit, "help.edit"),
+        (ChatMessagesAction::Delete, "help.delete"),
+        (ChatMessagesAction::React, "help.react"),
+        (ChatMessagesAction::Copy, "help.copy"),
+        (ChatMessagesAction::Bookmark, "help.bookmark"),
+    ] {
+        push_key(items, km.messages.primary_key(action), label);
+    }
 }
 
 fn append_media_help_keys(
