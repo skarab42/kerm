@@ -129,6 +129,7 @@ back = "Retour"
 [cmd]
 unknown = "Commande inconnue : %{cmd} — tape /help pour voir les commandes."
 web_only = "%{cmd} est uniquement pris en charge dans l'application web/bureau kChat."
+leave_in_thread_unsupported = "/leave ne peut pas être utilisé dans un thread — lance-le depuis le canal principal."
 server_failed = "Échec de la commande %{cmd} : %{detail}"
 server_dialog_unsupported = "%{cmd} requiert une boîte de dialogue interactive non prise en charge dans le terminal."
 server_goto = "La commande a demandé une redirection : %{url}"

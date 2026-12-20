@@ -25,6 +25,12 @@ pub(super) fn handle_unknown_command(
         state.set_error(t!("cmd.web_only", cmd = cmd_token.as_str()).into_owned());
         return Vec::new();
     }
+    if cmd_token.eq_ignore_ascii_case("/leave")
+        && target.is_some_and(|(_, root_id)| root_id.is_some())
+    {
+        state.set_error(t!("cmd.leave_in_thread_unsupported").into_owned());
+        return Vec::new();
+    }
     let (Some((channel_id, root_id)), Some(server)) = (target, state.active_server()) else {
         return Vec::new();
     };

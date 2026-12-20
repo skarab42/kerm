@@ -7127,3 +7127,36 @@ fn join_unjoined_channel_falls_through_to_server_slash_command()
     assert_eq!(params.command_name, "/join");
     Ok(())
 }
+
+#[test]
+fn leave_command_is_blocked_inside_reply_thread_but_allowed_in_channel()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let root = make_thread_post(930, gen_id, None, "thread root", 1_000)?;
+    let _ = state.open_thread(gen_id, root);
+    if let Some(t) = state.thread.as_deref_mut() {
+        t.composer.insert_str("/leave");
+    }
+    state.focus = FocusPane::ThreadComposer;
+    let thread_fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert!(
+        thread_fx.is_empty(),
+        "expected /leave in thread to be blocked"
+    );
+    assert_eq!(
+        state.banner.as_ref().map(|b| b.kind),
+        Some(BannerKind::Error)
+    );
+
+    state.clear_banner();
+    state.focus = FocusPane::Composer;
+    let channel_fx = type_and_enter(&mut state, "/leave");
+    assert!(channel_fx.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::ExecuteCommand(p)) if p.command == "/leave"
+    )));
+    Ok(())
+}

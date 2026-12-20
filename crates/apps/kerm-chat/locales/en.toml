@@ -129,6 +129,7 @@ back = "Back"
 [cmd]
 unknown = "Unknown command: %{cmd} — type /help for available commands."
 web_only = "%{cmd} is only supported in the kChat web/desktop client."
+leave_in_thread_unsupported = "/leave cannot be run inside a reply thread — use the main channel composer."
 server_failed = "Command %{cmd} failed: %{detail}"
 server_dialog_unsupported = "%{cmd} requires an interactive dialog that is not supported in the terminal."
 server_goto = "Command requested redirect: %{url}"
