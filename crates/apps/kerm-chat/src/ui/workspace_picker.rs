@@ -111,7 +111,10 @@ fn workspace_row_line(
         String::new()
     };
     let sub_suffix = format!("  {}", sanitize_terminal_text(server.name.as_str()));
-    let reserved = 2 + Span::raw(&sub_suffix).width() + Span::raw(&current_suffix).width();
+    let badge_span = server_badge_span(server, theme);
+    let badge_w = badge_span.as_ref().map_or(0, Span::width);
+    let reserved =
+        2 + Span::raw(&sub_suffix).width() + Span::raw(&current_suffix).width() + badge_w;
     let display = truncate_to_width(
         &sanitize_terminal_text(&server.display_name),
         width.saturating_sub(reserved),
@@ -121,6 +124,9 @@ fn workspace_row_line(
         Span::styled(format!("{marker}{display}"), name_style),
         Span::styled(sub_suffix, Style::default().fg(theme.text_muted)),
     ];
+    if let Some(badge) = badge_span {
+        spans.push(badge);
+    }
     if !current_suffix.is_empty() {
         spans.push(Span::styled(
             current_suffix,
@@ -128,4 +134,83 @@ fn workspace_row_line(
         ));
     }
     Line::from(spans)
+}
+
+fn server_badge_span(server: &Server, theme: &Theme) -> Option<Span<'static>> {
+    let badges = server.badges?;
+    if let Some(mentions) = badges.mentions.filter(|&n| n > 0) {
+        return Some(Span::styled(
+            format!("  @{mentions}"),
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD),
+        ));
+    }
+    let unread = badges
+        .unreads
+        .filter(|&n| n > 0)
+        .or_else(|| badges.total.filter(|&n| n > 0))?;
+    Some(Span::styled(
+        format!("  ● {unread}"),
+        Style::default().fg(theme.accent_secondary),
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use kerm_chat_api::{
+        Subdomain,
+        models::server::{Server, ServerBadges},
+    };
+    use kerm_tui::Theme;
+    use uuid::Uuid;
+
+    use super::workspace_row_line;
+
+    fn sample_server(badges: Option<ServerBadges>) -> Result<Server, Box<dyn std::error::Error>> {
+        Ok(Server {
+            id: Uuid::from_u128(1),
+            name: Subdomain::parse("acme")?,
+            display_name: "Acme Corp".to_owned(),
+            description: None,
+            product_id: None,
+            account_id: None,
+            pack_name: None,
+            user_id: None,
+            role: None,
+            status: None,
+            badges,
+            user: None,
+            team_id: None,
+        })
+    }
+
+    #[test]
+    fn workspace_row_renders_mention_and_unread_badges() -> Result<(), Box<dyn std::error::Error>> {
+        let theme = Theme::monochrome();
+        let mention_srv = sample_server(Some(ServerBadges {
+            mentions: Some(3),
+            unreads: Some(9),
+            total: Some(12),
+        }))?;
+        let mention_line: String = workspace_row_line(&mention_srv, false, false, 60, &theme)
+            .spans
+            .into_iter()
+            .map(|s| s.content.into_owned())
+            .collect();
+        assert!(mention_line.contains("@3"), "line was: {mention_line}");
+
+        let unread_srv = sample_server(Some(ServerBadges {
+            mentions: Some(0),
+            unreads: Some(5),
+            total: Some(5),
+        }))?;
+        let unread_line: String = workspace_row_line(&unread_srv, false, false, 60, &theme)
+            .spans
+            .into_iter()
+            .map(|s| s.content.into_owned())
+            .collect();
+        assert!(unread_line.contains("● 5"), "line was: {unread_line}");
+        Ok(())
+    }
 }
