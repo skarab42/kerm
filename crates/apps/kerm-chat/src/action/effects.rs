@@ -14,7 +14,7 @@ use super::{
     drafts::DraftClearPolicy,
     meet::MeetEffect,
     params::{
-        CategoryMuteParams, ChannelNotifyPropsParams, CreateDirectChannelParams,
+        CategoryUpdateParams, ChannelNotifyPropsParams, CreateDirectChannelParams,
         CreateScheduledPostParams, DeleteDraftParams, DeleteReminderParams,
         DeleteScheduledPostParams, DownloadAttachmentParams, ExecuteCommandParams,
         FlaggedPostsParams, LoadRemindersParams, MarkThreadReadParams, MarkThreadUnreadParams,
@@ -82,6 +82,7 @@ pub(crate) enum SessionEffect {
     },
     SendTyping {
         channel_id: Uuid,
+        parent_id: Option<Uuid>,
         user_id: Uuid,
     },
     SwitchWorkspace {
@@ -113,7 +114,6 @@ pub(crate) enum SessionEffect {
     ReloadKeymaps,
     SetMouseCapture(bool),
     SaveCommandHistory(Vec<String>),
-    SaveCollapsedSections(Vec<String>),
     SaveNotifications(NotificationConfig),
     SaveUpdateCheck(UpdateCheckFrequency),
     CheckForUpdate,
@@ -156,6 +156,19 @@ pub(crate) enum QueryEffect {
         generation: u64,
         subdomain: Subdomain,
         user_ids: Vec<Uuid>,
+    },
+    RefreshMe {
+        generation: u64,
+        subdomain: Subdomain,
+    },
+    RefreshUsers {
+        generation: u64,
+        subdomain: Subdomain,
+        user_ids: Vec<Uuid>,
+    },
+    RefreshCustomEmojis {
+        generation: u64,
+        subdomain: Subdomain,
     },
     SearchPosts(SearchPostsParams),
     LoadFlaggedPosts(FlaggedPostsParams),
@@ -211,7 +224,7 @@ pub(crate) enum PostEffect {
         post_id: Uuid,
     },
     UpdateChannelNotifyProps(ChannelNotifyPropsParams),
-    UpdateCategoryMute(CategoryMuteParams),
+    UpdateCategory(CategoryUpdateParams),
     UpsertDraft(UpsertDraftParams),
     DeleteDraft(DeleteDraftParams),
     CreateScheduledPost(Box<CreateScheduledPostParams>),

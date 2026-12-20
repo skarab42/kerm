@@ -29,6 +29,10 @@ pub(super) fn open_schedule_modal_from_composer(
     else {
         return Vec::new();
     };
+    if state.is_channel_deactivated_dm(channel_id) {
+        state.set_error(t!("composer.deactivated_dm_blocked").into_owned());
+        return Vec::new();
+    }
     if message.trim().is_empty() && attachments.is_empty() {
         state.set_info(t!("scheduled.empty_message").into_owned());
         return Vec::new();
@@ -82,7 +86,7 @@ pub(super) fn cmd_schedule(
 }
 
 fn build_slash_schedule_effect(
-    state: &AppState,
+    state: &mut AppState,
     target: ComposerTarget,
     scheduled_at_ms: u64,
     message: String,
@@ -94,6 +98,10 @@ fn build_slash_schedule_effect(
     ) else {
         return Vec::new();
     };
+    if state.is_channel_deactivated_dm(channel_id) {
+        state.set_error(t!("composer.deactivated_dm_blocked").into_owned());
+        return Vec::new();
+    }
     let attachments = if target.in_thread() {
         state
             .thread

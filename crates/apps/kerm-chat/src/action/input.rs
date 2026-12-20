@@ -308,11 +308,8 @@ fn handle_sidebar_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
 
 fn handle_sidebar_fold(state: &mut AppState, collapse: bool) -> Vec<Effect> {
     if let Some(section_id) = state.selected_section_id().map(str::to_owned) {
-        return state
-            .set_sidebar_section_collapsed(&section_id, collapse)
-            .map_or_default(|saved| {
-                vec![Effect::Session(SessionEffect::SaveCollapsedSections(saved))]
-            });
+        let change = state.set_sidebar_section_collapsed(&section_id, collapse);
+        return super::mute::category_collapse_effects(state, change);
     }
     if collapse {
         state.select_parent_sidebar_header();
@@ -323,11 +320,11 @@ fn handle_sidebar_fold(state: &mut AppState, collapse: bool) -> Vec<Effect> {
 }
 
 fn toggle_selected_header(state: &mut AppState) -> Vec<Effect> {
-    state
+    let change = state
         .selected_section_id()
         .map(str::to_owned)
-        .and_then(|id| state.toggle_sidebar_section(&id))
-        .map_or_default(|saved| vec![Effect::Session(SessionEffect::SaveCollapsedSections(saved))])
+        .and_then(|id| state.toggle_sidebar_section(&id));
+    super::mute::category_collapse_effects(state, change)
 }
 
 fn handle_sidebar_enter(state: &mut AppState) -> Vec<Effect> {

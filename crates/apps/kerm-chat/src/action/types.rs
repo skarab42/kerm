@@ -1,30 +1,26 @@
 //! TEA action and workspace snapshot type definitions.
 
-use std::collections::HashMap;
+mod workspace;
 
 use crossterm::event::{KeyEvent, MouseEvent};
 use kerm_chat_api::{
     ReminderTarget, Subdomain,
     models::{
-        channel::{Channel, ChannelCategory, UpdateChannelNotifyPropsRequest},
-        command::CommandResponse,
+        channel::Channel,
         post::{Post, PostList, Reaction},
         thread::UserThreadsResponse,
-        user::{CustomStatus, PresenceState, User, UserStatus},
+        user::User,
     },
 };
 use kerm_chat_core::{
     attachments::PendingAttachment,
-    loader::{ChannelsRefreshSnapshot, LoadError, LoadedReminders},
+    loader::{LoadError, LoadedReminders},
 };
 use kerm_chat_rt::RealtimeEvent;
-use kerm_core::UpdateEvent;
 use uuid::Uuid;
 
-use super::{
-    drafts::{DraftClearPolicy, DraftDeleteFailure},
-    params::ChannelNotifyOrigin,
-};
+pub(crate) use self::workspace::{WorkspaceAction, WorkspaceSnapshot, WorkspaceSwitchOutcome};
+use super::drafts::{DraftClearPolicy, DraftDeleteFailure};
 use crate::state::{LoadedThreadPage, MediaPreviewContent, ThreadsFilter};
 
 /// Originating workspace, generation, and account identity for a confirmed thread reply.
@@ -47,14 +43,6 @@ pub(crate) struct ClipboardTarget {
     pub(crate) channel_id: Uuid,
     pub(crate) root_post_id: Option<Uuid>,
 }
-pub(crate) use kerm_chat_core::model::WorkspaceSnapshot;
-/// Outcome of one provisional workspace request.
-#[derive(Debug)]
-pub(crate) struct WorkspaceSwitchOutcome {
-    pub(crate) request_id: u64,
-    pub(crate) result: Result<Box<WorkspaceSnapshot>, LoadError>,
-    pub(crate) env_path_display: String,
-}
 
 /// Input events processed by [`super::reduce`].
 #[derive(Debug)]
@@ -76,85 +64,6 @@ pub(crate) enum Action {
     Dm(DmAction),
     Meet(super::meet::MeetAction),
     Scheduled(super::scheduled::ScheduledAction),
-}
-
-/// Workspace, session, presence, and top-level API/auth result actions.
-#[derive(Debug)]
-pub(crate) enum WorkspaceAction {
-    Loaded {
-        generation: u64,
-        snapshot: Box<WorkspaceSnapshot>,
-    },
-    SwitchCompleted(WorkspaceSwitchOutcome),
-    ChannelsRefreshed {
-        generation: u64,
-        snapshot: Box<ChannelsRefreshSnapshot>,
-    },
-    StatusesRefreshed {
-        generation: u64,
-        statuses: HashMap<Uuid, PresenceState>,
-    },
-    StatusUpdated {
-        generation: u64,
-        status: UserStatus,
-    },
-    CustomStatusUpdated {
-        generation: u64,
-        status: Option<CustomStatus>,
-    },
-    ChannelNotifyPropsUpdated {
-        generation: u64,
-        request: UpdateChannelNotifyPropsRequest,
-        origin: ChannelNotifyOrigin,
-    },
-    ChannelNotifyPropsFailed {
-        generation: u64,
-        channel_id: Uuid,
-        message: String,
-    },
-    CategoryMuteUpdated {
-        generation: u64,
-        category: ChannelCategory,
-    },
-    CommandExecuted {
-        generation: u64,
-        channel_id: Uuid,
-        root_id: Option<Uuid>,
-        command_name: String,
-        response: Box<CommandResponse>,
-    },
-    CommandFailed {
-        generation: u64,
-        command_name: String,
-        not_found: bool,
-        message: String,
-    },
-    MarkViewedFailed {
-        channel_id: Uuid,
-        post_id: Uuid,
-    },
-    AuthFailed {
-        generation: u64,
-        reason: String,
-        env_path_display: String,
-    },
-    LoggedOut {
-        generation: u64,
-        message: String,
-        is_error: bool,
-        env_path_display: String,
-    },
-    ApiError {
-        generation: u64,
-        channel_id: Option<Uuid>,
-        request_id: Option<u64>,
-        message: String,
-    },
-    KeymapsReloaded(kerm_tui::KeymapRegistry),
-    KeymapFileResult(kerm_tui::KeymapFileOutcome),
-    ThemesReloaded(kerm_tui::ThemeRegistry),
-    ThemeFileResult(kerm_tui::ThemeFileOutcome),
-    Update(UpdateEvent),
 }
 
 /// Channel timeline, post mutation, and reaction result actions.
@@ -306,11 +215,13 @@ pub(crate) enum SearchAction {
         request_id: u64,
         posts: PostList,
         users: Vec<User>,
+        background: bool,
     },
     FlaggedFailed {
         generation: u64,
         request_id: u64,
         message: String,
+        background: bool,
     },
     SetFlaggedFailed {
         generation: u64,

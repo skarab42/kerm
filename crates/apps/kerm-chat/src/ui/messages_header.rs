@@ -12,10 +12,7 @@ use ratatui::{
 use rust_i18n::t;
 
 use super::sidebar::truncate_to_width;
-use crate::{
-    format::sanitize_terminal_text,
-    state::{AppState, ChannelEntry, FocusPane, Overlay, channel_kind_glyph},
-};
+use crate::state::{AppState, ChannelEntry, FocusPane, Overlay, channel_kind_glyph};
 
 /// Renders the clean channel header + thin bottom rule into `area`.
 pub(super) fn render_header(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
@@ -50,7 +47,7 @@ fn build_header_line(state: &AppState, focused: bool, width: usize) -> Line<'sta
     let scroll_badge = build_scroll_badge(state);
     let badge_w = scroll_badge.as_ref().map_or(0, |s| s.width() + 3);
 
-    let mut spans = build_channel_title_spans(entry, title_style, &state.theme);
+    let mut spans = build_channel_title_spans(state, entry, title_style, &state.theme);
     let left_w: usize = spans.iter().map(Span::width).sum();
 
     if let Some(topic) = extract_channel_topic(entry) {
@@ -93,11 +90,12 @@ fn build_scroll_badge(state: &AppState) -> Option<Span<'static>> {
 }
 
 fn build_channel_title_spans(
+    state: &AppState,
     entry: &ChannelEntry,
     title_style: Style,
     theme: &Theme,
 ) -> Vec<Span<'static>> {
-    let label = sanitize_terminal_text(&entry.label);
+    let label = state.format_channel_label(entry);
     let glyph = channel_kind_glyph(entry.channel.kind);
     let mut spans = vec![Span::raw("  ")];
     if entry.channel.kind == ChannelType::Direct {

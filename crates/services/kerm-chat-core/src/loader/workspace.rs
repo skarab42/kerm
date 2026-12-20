@@ -200,6 +200,19 @@ async fn load_server_commands(
     }
 }
 
+/// Refreshes workspace custom emojis (`GET /api/v4/emoji`).
+///
+/// # Errors
+///
+/// Returns [`LoadError`] if the kChat API request fails.
+pub async fn refresh_custom_emojis(
+    api: &ChatClient,
+    subdomain: &Subdomain,
+) -> Result<Vec<kerm_chat_api::models::emoji::CustomEmoji>, LoadError> {
+    let res = api.list_custom_emojis(subdomain, 0, 200).await;
+    res.map_err(|err| super::log_and_format_error("refresh_custom_emojis", &err))
+}
+
 async fn load_custom_emojis(
     api: &ChatClient,
     subdomain: &Subdomain,

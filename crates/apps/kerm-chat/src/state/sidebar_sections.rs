@@ -1,12 +1,22 @@
 //! Collapsible sidebar section helpers on [`AppState`] backed by [`kerm_chat_core::sidebar`].
 
 use kerm_chat_core::sidebar::{
-    SECTION_MUTED, SidebarBuildContext, section_for_channel as core_section_for_channel,
+    SECTION_MUTED, SidebarBuildContext, category_matches_section_id,
+    section_for_channel as core_section_for_channel,
 };
 pub(crate) use kerm_chat_core::{domain::effective_mention_count, model::dm_peer_id};
 use uuid::Uuid;
 
 use super::{AppState, MutedVisibility, SidebarRow};
+
+/// Server-backed category whose `collapsed` flag was optimistically updated.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CategoryCollapseChange {
+    /// Server category ID (`ChannelCategory::id`).
+    pub(crate) category_id: String,
+    /// Previous `collapsed` value before the optimistic update (for rollback on error).
+    pub(crate) previous_collapsed: bool,
+}
 
 impl AppState {
     /// Builds a borrowed [`SidebarBuildContext`] from the active workspace state.
@@ -23,37 +33,72 @@ impl AppState {
         }
     }
 
-    /// Returns `true` when `section_id` is currently collapsed (`MUTED` starts collapsed by default).
+    /// Returns `true` when `section_id` is currently collapsed.
+    ///
+    /// Reads `ChannelCategory.collapsed` for server-backed categories, `muted_visibility` for
+    /// `SECTION_MUTED` (collapsed by default), and ephemeral in-memory state for synthetic
+    /// fallback sections.
     #[must_use]
-    pub(super) fn is_section_collapsed(&self, section_id: &str) -> bool {
+    pub(crate) fn is_section_collapsed(&self, section_id: &str) -> bool {
         if section_id == SECTION_MUTED {
-            self.muted_visibility != MutedVisibility::Expanded
-        } else {
-            self.collapsed_sections.contains(section_id)
+            return self.muted_visibility != MutedVisibility::Expanded;
         }
+        if let Some(cat) = self
+            .categories
+            .iter()
+            .find(|cat| category_matches_section_id(cat, section_id))
+        {
+            return cat.collapsed;
+        }
+        self.ephemeral_collapsed_sections.contains(section_id)
     }
 
-    /// Toggles collapse state for `section_id`, returning the sorted persisted collapsed list
-    /// when `collapsed_sections` changed (`None` for session-only `MUTED`).
-    pub(crate) fn toggle_sidebar_section(&mut self, section_id: &str) -> Option<Vec<String>> {
+    /// Toggles collapse state for `section_id`, returning `Some` when a server-backed category
+    /// changed and should be synced to kChat (`None` for no-ops and ephemeral synthetic sections).
+    pub(crate) fn toggle_sidebar_section(
+        &mut self,
+        section_id: &str,
+    ) -> Option<CategoryCollapseChange> {
         let now_collapsed = !self.is_section_collapsed(section_id);
         self.set_sidebar_section_collapsed(section_id, now_collapsed)
     }
 
-    /// Sets collapse state for `section_id`, returning the sorted persisted collapsed list when
-    /// `collapsed_sections` changed (`None` for no-ops and session-only `MUTED`).
+    /// Sets collapse state for `section_id`, returning `Some` when a server-backed category
+    /// changed and should be synced to kChat (`None` for no-ops and ephemeral synthetic sections).
     pub(crate) fn set_sidebar_section_collapsed(
         &mut self,
         section_id: &str,
         collapsed: bool,
-    ) -> Option<Vec<String>> {
-        let is_muted = section_id == SECTION_MUTED;
-        let changed = if is_muted {
-            self.muted_visibility.set_collapsed(collapsed)
-        } else if collapsed {
-            self.collapsed_sections.insert(section_id.to_owned())
+    ) -> Option<CategoryCollapseChange> {
+        let (changed, server_change) = if section_id == SECTION_MUTED {
+            (self.muted_visibility.set_collapsed(collapsed), None)
+        } else if let Some(cat) = self
+            .categories
+            .iter_mut()
+            .find(|cat| category_matches_section_id(cat, section_id))
+        {
+            if cat.collapsed == collapsed {
+                (false, None)
+            } else {
+                let previous_collapsed = cat.collapsed;
+                let category_id = cat.id.clone();
+                cat.collapsed = collapsed;
+                (
+                    true,
+                    Some(CategoryCollapseChange {
+                        category_id,
+                        previous_collapsed,
+                    }),
+                )
+            }
         } else {
-            self.collapsed_sections.remove(section_id)
+            let changed = if collapsed {
+                self.ephemeral_collapsed_sections
+                    .insert(section_id.to_owned())
+            } else {
+                self.ephemeral_collapsed_sections.remove(section_id)
+            };
+            (changed, None)
         };
         if !changed {
             return None;
@@ -66,7 +111,7 @@ impl AppState {
         {
             self.selected_row = pos;
         }
-        (!is_muted).then(|| self.sorted_collapsed_sections())
+        server_change
     }
 
     /// Moves sidebar highlight up to the parent section header of the current item, if any.
@@ -83,11 +128,5 @@ impl AppState {
     #[must_use]
     pub(super) fn section_for_channel(&self, channel_id: Uuid) -> Option<String> {
         core_section_for_channel(channel_id, &self.sidebar_build_context())
-    }
-
-    fn sorted_collapsed_sections(&self) -> Vec<String> {
-        let mut list: Vec<String> = self.collapsed_sections.iter().cloned().collect();
-        list.sort();
-        list
     }
 }

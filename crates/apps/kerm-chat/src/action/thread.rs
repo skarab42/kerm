@@ -266,6 +266,7 @@ pub(super) fn handle_thread_reply_failed(state: &mut AppState, failure: ThreadRe
 }
 
 fn clear_sent_thread_submission(state: &mut AppState, channel_id: Uuid, root_id: Uuid) {
+    state.threads_view.inbox.mark_followed(root_id);
     let editing_in_thread = state.is_editing_in(true);
     let Some(thread) = state.thread.as_deref_mut() else {
         return;

@@ -2549,6 +2549,7 @@ dependencies = [
  "kerm-chat-api",
  "kerm-chat-rt",
  "kerm-core",
+ "pulldown-cmark",
  "reqwest",
  "serde",
  "serde_json",

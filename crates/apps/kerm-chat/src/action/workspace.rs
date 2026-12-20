@@ -1,23 +1,23 @@
 //! Workspace bootstrap, channel switching, read receipts, and async error transitions.
 
 mod auth;
+mod refresh;
 mod switching;
-
-use std::collections::HashMap;
 
 pub(super) use auth::{handle_auth_failed, handle_logged_out};
 use kerm_chat_api::{
-    PostPageCursor, Subdomain,
+    PostPageCursor,
     models::{
         channel::{Channel, ChannelCategory, ChannelMember},
-        user::{CustomStatus, PresenceState},
+        user::CustomStatus,
     },
 };
-use kerm_chat_core::{
-    command::collides_with_local,
-    loader::{ChannelsRefreshSnapshot, UnreadThreadsTotals},
-};
+use kerm_chat_core::{command::collides_with_local, loader::UnreadThreadsTotals};
 use kerm_chat_rt::{ConnectionState, WorkspaceSubscription};
+pub(super) use refresh::{
+    apply_channels_refresh, apply_custom_emojis_refresh, apply_me_refresh, apply_statuses_refresh,
+    apply_users_refresh, start_active_server_refresh,
+};
 pub(super) use switching::{handle_workspace_switch, switch_to_workspace};
 use uuid::Uuid;
 
@@ -48,80 +48,6 @@ fn apply_channel_catalog(state: &mut AppState, catalog: ChannelCatalog) {
         catalog.unread_threads_totals.unread_threads,
         catalog.unread_threads_totals.unread_mentions,
     );
-}
-
-pub(super) fn start_active_server_refresh(
-    state: &AppState,
-) -> Option<(u64, Subdomain, Vec<Effect>)> {
-    let server = state.active_server()?;
-    let subdomain = server.name.clone();
-    let team_id = server.effective_team_id();
-    let generation = state.workspace_generation;
-    let effects = vec![Effect::Query(QueryEffect::RefreshChannels {
-        generation,
-        subdomain: subdomain.clone(),
-        team_id,
-    })];
-    Some((generation, subdomain, effects))
-}
-
-pub(super) fn apply_channels_refresh(
-    state: &mut AppState,
-    generation: u64,
-    snapshot: ChannelsRefreshSnapshot,
-) -> Vec<Effect> {
-    if generation != state.workspace_generation {
-        return Vec::new();
-    }
-    apply_channel_catalog(
-        state,
-        ChannelCatalog {
-            channels: snapshot.channels,
-            members: snapshot.members,
-            categories: snapshot.categories,
-            category_order: snapshot.category_order,
-            unread_threads_totals: snapshot.unread_threads_totals,
-        },
-    );
-    state.insert_users(snapshot.users);
-    state.statuses.extend(snapshot.statuses);
-    state.rebuild_sidebar();
-    let mut effects = fallback_if_active_channel_removed(state);
-    if let Some(title) = super::notify::sync_window_title(state) {
-        effects.push(title);
-    }
-    effects
-}
-
-fn fallback_if_active_channel_removed(state: &mut AppState) -> Vec<Effect> {
-    let Some(active_id) = state.active_channel_id else {
-        return Vec::new();
-    };
-    if state.has_channel_entry(active_id) {
-        return Vec::new();
-    }
-    state.active_channel_id = None;
-    state.reset_active_channel_state();
-    state.sync_composer_placeholder();
-    state
-        .selected_channel_id()
-        .or_else(|| state.channel_entries.first().map(|e| e.channel.id))
-        .map_or_else(Vec::new, |next_id| open_channel_by_id(state, next_id))
-}
-
-pub(super) fn apply_statuses_refresh(
-    state: &mut AppState,
-    generation: u64,
-    statuses: HashMap<Uuid, PresenceState>,
-) -> Vec<Effect> {
-    if generation != state.workspace_generation {
-        return Vec::new();
-    }
-    state.statuses.extend(statuses);
-    state.rebuild_sidebar();
-    super::notify::sync_window_title(state)
-        .into_iter()
-        .collect()
 }
 
 pub(super) fn handle_api_error(
@@ -191,6 +117,7 @@ fn populate_workspace_snapshot(state: &mut AppState, snapshot: WorkspaceSnapshot
     state.focus = FocusPane::Composer;
     state.servers = snapshot.servers;
     state.active_server_idx = snapshot.active_server_idx;
+    state.ephemeral_collapsed_sections.clear();
     state.my_custom_status = decode_custom_status(&snapshot.me);
     state.me = Some(snapshot.me);
     apply_channel_catalog(
@@ -214,6 +141,7 @@ fn populate_workspace_snapshot(state: &mut AppState, snapshot: WorkspaceSnapshot
         .collect();
     state.reminder_custom_date = snapshot.reminder_custom_date;
     state.users = snapshot.users.into_iter().map(|u| (u.id, u)).collect();
+    cache_authenticated_user(state);
     state.statuses = snapshot.statuses;
     state.load_status = LoadStatus::Ready;
     state.clear_banner();
@@ -223,6 +151,26 @@ fn populate_workspace_snapshot(state: &mut AppState, snapshot: WorkspaceSnapshot
     state.rebuild_sidebar();
     state.sync_composer_placeholder();
     state.sync_composer_focus();
+}
+
+fn cache_authenticated_user(state: &mut AppState) {
+    let Some(me) = state.me.as_ref() else {
+        return;
+    };
+    state
+        .users
+        .entry(me.id)
+        .or_insert_with(|| kerm_chat_api::models::user::User {
+            id: me.id,
+            user_id: Some(me.user_id),
+            username: me.username.clone(),
+            first_name: me.first_name.clone(),
+            last_name: me.last_name.clone(),
+            nickname: me.nickname.clone(),
+            is_bot: me.is_bot,
+            delete_at: 0,
+            public_picture_url: me.public_picture_url.clone(),
+        });
 }
 
 fn decode_custom_status(me: &kerm_chat_api::models::user::CurrentUser) -> Option<CustomStatus> {
@@ -280,11 +228,7 @@ pub(super) fn maybe_emit_read_receipt(state: &mut AppState) -> Vec<Effect> {
 /// Selects `channel_id` in the sidebar (auto-expanding its section if collapsed) and opens it.
 pub(super) fn open_channel_by_id(state: &mut AppState, channel_id: Uuid) -> Vec<Effect> {
     let selection = state.select_channel_by_id(channel_id);
-    let mut effects = selection
-        .collapsed_sections_to_save
-        .map(|saved| Effect::Session(SessionEffect::SaveCollapsedSections(saved)))
-        .into_iter()
-        .collect::<Vec<_>>();
+    let mut effects = super::mute::category_collapse_effects(state, selection.expanded_category);
     if selection.selected || state.has_channel_entry(channel_id) {
         effects.extend(open_channel(state, channel_id));
     }

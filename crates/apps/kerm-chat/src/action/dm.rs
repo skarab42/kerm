@@ -249,11 +249,7 @@ fn handle_direct_command_search(
     users: Vec<User>,
     pending_message: Option<String>,
 ) -> Vec<Effect> {
-    let me_id = state.me.as_ref().map(|m| m.id);
-    let filtered: Vec<User> = users
-        .into_iter()
-        .filter(|u| Some(u.id) != me_id && u.delete_at == 0)
-        .collect();
+    let filtered: Vec<User> = users.into_iter().filter(|u| u.delete_at == 0).collect();
     let needle = query.trim().trim_start_matches('@');
     if let Some(exact) = filtered
         .iter()
@@ -332,6 +328,10 @@ fn open_existing_dm(
     state.sync_composer_focus();
     let mut effects = open_channel_by_id(state, dm_id);
     if let (Some(message), Some((subdomain, _))) = (pending_message, active_server_target(state)) {
+        if state.is_channel_deactivated_dm(dm_id) {
+            state.set_error(t!("composer.deactivated_dm_blocked").into_owned());
+            return effects;
+        }
         state.clear_unread_divider();
         effects.push(Effect::Post(PostEffect::SendMessage {
             generation: state.workspace_generation,

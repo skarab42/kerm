@@ -111,6 +111,7 @@ keyring-core = "1.1"
 linkify = "0.12"
 notify-rust = "4"
 nucleo-matcher = "0.3.1"
+pulldown-cmark = { version = "0.13", default-features = false }
 ratatui = { version = "0.30", features = ["unstable-rendered-line-info"] }
 ratatui-textarea = "0.9"
 secret-service = { version = "6", default-features = false, features = ["rt-tokio", "crypto-rust"] }

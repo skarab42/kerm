@@ -72,7 +72,7 @@ pub(crate) use self::{
     reminders_modal::RemindersModalState,
     render_cache::{MediaPreviewTextCache, MessageRenderCache, PostMarkdownCache},
     schedule_modal::{ScheduleModalFocus, ScheduleModalMode, ScheduleModalState, ScheduleSource},
-    sidebar_sections::{dm_peer_id, effective_mention_count},
+    sidebar_sections::{CategoryCollapseChange, dm_peer_id, effective_mention_count},
     stream::MessageStreamState,
     thread::{InFlightThreadReply, LoadedThreadPage, ThreadState},
     threads_view::{MainView, THREADS_PAGE_SIZE, ThreadsFilter, ThreadsViewState},
@@ -147,7 +147,7 @@ pub(crate) struct AppState {
     pub(crate) users: HashMap<Uuid, User>,
     pub(crate) statuses: HashMap<Uuid, PresenceState>,
     pub(crate) channel_entries: Vec<ChannelEntry>,
-    pub(crate) collapsed_sections: HashSet<String>,
+    pub(crate) ephemeral_collapsed_sections: HashSet<String>,
     pub(crate) muted_visibility: MutedVisibility,
     pub(crate) sidebar_rows: Vec<SidebarRow>,
     pub(crate) selected_row: usize,
@@ -178,6 +178,7 @@ pub(crate) struct AppState {
     pub(crate) thread_request_id: u64,
     pub(crate) preview_request_id: u64,
     pub(crate) search_request_id: u64,
+    pub(crate) flagged_request_id: u64,
     pub(crate) dm_search_request_id: u64,
     pub(crate) auth_backend: AuthBackend,
     pub(crate) help_scroll: u16,
@@ -263,7 +264,7 @@ impl AppState {
             users: HashMap::new(),
             statuses: HashMap::new(),
             channel_entries: Vec::new(),
-            collapsed_sections: HashSet::new(),
+            ephemeral_collapsed_sections: HashSet::new(),
             muted_visibility: MutedVisibility::Collapsed,
             sidebar_rows: Vec::new(),
             selected_row: 0,
@@ -293,15 +294,11 @@ impl AppState {
             thread_request_id: 0,
             preview_request_id: 0,
             search_request_id: 0,
+            flagged_request_id: 0,
             dm_search_request_id: 0,
             auth_backend: AuthBackend::Auto,
             help_scroll: 0,
         }
-    }
-
-    /// Seeds collapsed sidebar section IDs loaded from `config.toml`.
-    pub(crate) fn seed_collapsed_sections(&mut self, sections: Vec<String>) {
-        self.collapsed_sections = sections.into_iter().collect();
     }
 
     /// Allocates a new monotonic workspace generation ID to fence stale async tasks.

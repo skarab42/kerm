@@ -9,8 +9,9 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::{
-    SavedPostLookupContext, channel_display_target, dm_picker_candidates, filtered_saved_posts,
-    filtered_switcher_entries, find_channel_by_query, parse_custom_status_arg,
+    SavedPostLookupContext, SwitcherItem, channel_display_target, dm_picker_candidates,
+    existing_dm_for_user, filtered_saved_posts, filtered_switcher_entries, filtered_switcher_items,
+    find_channel_by_query, find_exact_cached_user, parse_custom_status_arg,
 };
 use crate::domain::ChannelEntry;
 
@@ -68,9 +69,14 @@ fn channel_and_switcher_fuzzy_lookup_prefers_exact_and_word_boundaries() {
 }
 
 #[test]
-fn dm_picker_candidates_excludes_me_and_deleted_and_ranks_exact_first()
+fn dm_picker_candidates_includes_me_excludes_deleted_and_ranks_exact_first()
 -> Result<(), serde_json::Error> {
     let me_id = Uuid::from_u128(1);
+    let me_user: User = serde_json::from_value(json!({
+        "id": me_id,
+        "username": "alice_me",
+        "delete_at": 0,
+    }))?;
     let alice: User = serde_json::from_value(json!({
         "id": Uuid::from_u128(2),
         "username": "alice",
@@ -87,6 +93,7 @@ fn dm_picker_candidates_excludes_me_and_deleted_and_ranks_exact_first()
         "delete_at": 100,
     }))?;
     let mut cached = HashMap::new();
+    cached.insert(me_user.id, me_user);
     cached.insert(alice2.id, alice2);
     cached.insert(deleted.id, deleted);
 
@@ -97,8 +104,43 @@ fn dm_picker_candidates_excludes_me_and_deleted_and_ranks_exact_first()
             .iter()
             .map(|c| c.user.username.as_str())
             .collect::<Vec<_>>(),
-        vec!["alice", "alice_smith"]
+        vec!["alice", "alice_me", "alice_smith"]
     );
+    assert_eq!(find_exact_cached_user(&cached, "@alice_me"), Some(me_id));
+    assert_eq!(find_exact_cached_user(&cached, "alice_old"), None);
+    Ok(())
+}
+
+#[test]
+fn self_dm_appears_as_new_dm_in_switcher_until_existing_channel_present()
+-> Result<(), serde_json::Error> {
+    let me_id = Uuid::from_u128(1);
+    let me_user: User = serde_json::from_value(json!({
+        "id": me_id,
+        "username": "alice_me",
+        "delete_at": 0,
+    }))?;
+    let mut cached = HashMap::new();
+    cached.insert(me_id, me_user);
+
+    let switcher_new = filtered_switcher_items(&[], &cached, Some(me_id), "alice_me");
+    assert!(matches!(
+        switcher_new.as_slice(),
+        [SwitcherItem::NewDm(u)] if u.id == me_id
+    ));
+
+    let mut self_dm_entry = make_entry(30, &format!("{me_id}__{me_id}"), "alice_me");
+    self_dm_entry.channel.kind = ChannelType::Direct;
+    let entries = [self_dm_entry];
+    assert_eq!(
+        existing_dm_for_user(&entries, Some(me_id), me_id),
+        Some(entries[0].channel.id)
+    );
+    let switcher_existing = filtered_switcher_items(&entries, &cached, Some(me_id), "alice_me");
+    assert!(matches!(
+        switcher_existing.as_slice(),
+        [SwitcherItem::Channel(e)] if e.channel.id == entries[0].channel.id
+    ));
     Ok(())
 }
 
@@ -193,6 +235,8 @@ fn parse_custom_status_arg_handles_custom_prefix_and_emoji_shorthand() {
         })
     );
     assert_eq!(parse_custom_status_arg("online"), None);
+    assert_eq!(parse_custom_status_arg("custom"), None);
+    assert_eq!(parse_custom_status_arg("custom   "), None);
 }
 
 #[test]

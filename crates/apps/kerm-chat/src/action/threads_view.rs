@@ -12,7 +12,7 @@ use self::mutations::{
     unfollow_selected_thread,
 };
 use super::{
-    Effect, QueryEffect, SessionEffect, ThreadAction,
+    Effect, QueryEffect, ThreadAction,
     drafts::{close_thread_with_draft_sync, flush_active_drafts, sync_thread_draft},
     notify::sync_window_title,
     params::{ThreadLoadParams, ThreadsListLoadParams},
@@ -66,10 +66,9 @@ pub(super) fn leave_threads_view(state: &mut AppState) -> Vec<Effect> {
     };
     state.main_view = MainView::Channel;
     state.focus = FocusPane::Composer;
-    if let Some(ch_id) = state.active_channel_id
-        && let Some(saved) = state.select_channel_by_id(ch_id).collapsed_sections_to_save
-    {
-        effects.push(Effect::Session(SessionEffect::SaveCollapsedSections(saved)));
+    if let Some(ch_id) = state.active_channel_id {
+        let expanded = state.select_channel_by_id(ch_id).expanded_category;
+        effects.extend(super::mute::category_collapse_effects(state, expanded));
     }
     state.sync_composer_focus();
     effects.extend(maybe_emit_read_receipt(state));
@@ -200,12 +199,8 @@ pub(super) fn open_selected_thread_in_channel(state: &mut AppState) -> Vec<Effec
     let mut effects = Vec::new();
     state.main_view = MainView::Channel;
     if state.active_channel_id == Some(channel_id) {
-        if let Some(saved) = state
-            .select_channel_by_id(channel_id)
-            .collapsed_sections_to_save
-        {
-            effects.push(Effect::Session(SessionEffect::SaveCollapsedSections(saved)));
-        }
+        let expanded = state.select_channel_by_id(channel_id).expanded_category;
+        effects.extend(super::mute::category_collapse_effects(state, expanded));
         effects.extend(maybe_emit_read_receipt(state));
     } else {
         effects.extend(open_channel_by_id(state, channel_id));

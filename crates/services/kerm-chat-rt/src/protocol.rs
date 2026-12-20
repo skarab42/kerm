@@ -44,6 +44,9 @@ pub(crate) const EVENT_UNSUBSCRIBE: &str = "pusher:unsubscribe";
 /// Pusher internal subscription confirmation event name.
 pub(crate) const EVENT_SUBSCRIPTION_SUCCEEDED: &str = "pusher_internal:subscription_succeeded";
 
+/// Pusher subscription error event name.
+pub(crate) const EVENT_SUBSCRIPTION_ERROR: &str = "pusher:subscription_error";
+
 /// Pusher server error event name.
 pub(crate) const EVENT_ERROR: &str = "pusher:error";
 
@@ -86,12 +89,16 @@ pub fn presence_channel_name(channel_id: Uuid) -> String {
 
 /// Payload of a `client-user_typing` Pusher client event.
 ///
-/// kChat's web client wraps presence client events in `{ action, seq, data: { channel_id, user_id } }`.
+/// kChat's web client wraps presence client events in
+/// `{ action, seq, data: { channel_id, parent_id, user_id } }`.
 /// [`TypingPayload::from_frame`] accepts both the wrapped envelope and a flat object.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 pub struct TypingPayload {
     /// Target channel UUID.
     pub channel_id: Uuid,
+    /// Optional root post UUID when typing inside a thread (`None` for top-level channel typing).
+    #[serde(default, deserialize_with = "kerm_chat_api::quirks::optional_uuid")]
+    pub parent_id: Option<Uuid>,
     /// Typing user's team-scoped UUID.
     pub user_id: Uuid,
 }
@@ -270,13 +277,18 @@ pub fn encode_unsubscribe(channel: &str) -> Result<String, RealtimeError> {
 /// # Errors
 ///
 /// Returns [`RealtimeError::Json`] if serialization fails.
-pub fn encode_client_typing(channel_id: Uuid, user_id: Uuid) -> Result<String, RealtimeError> {
+pub fn encode_client_typing(
+    channel_id: Uuid,
+    parent_id: Option<Uuid>,
+    user_id: Uuid,
+    seq: u32,
+) -> Result<String, RealtimeError> {
     #[derive(Serialize)]
     struct TypingInner {
         #[serde(rename = "channel_id")]
         channel: Uuid,
         #[serde(rename = "parent_id")]
-        parent: &'static str,
+        parent: String,
         #[serde(rename = "user_id")]
         user: Uuid,
     }
@@ -300,10 +312,10 @@ pub fn encode_client_typing(channel_id: Uuid, user_id: Uuid) -> Result<String, R
         channel: presence_channel_name(channel_id),
         data: TypingEnvelope {
             action: EVENT_CLIENT_USER_TYPING,
-            seq: 1,
+            seq,
             data: TypingInner {
                 channel: channel_id,
-                parent: "",
+                parent: parent_id.map_or_else(String::new, |id| id.to_string()),
                 user: user_id,
             },
         },

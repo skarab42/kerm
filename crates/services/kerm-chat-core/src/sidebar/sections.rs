@@ -33,6 +33,8 @@ pub struct ChannelSection {
     pub title: SidebarSectionTitle,
     /// Ordered channels belonging to this section.
     pub items: Vec<ChannelEntry>,
+    /// Whether this section represents a muted custom category.
+    pub muted: bool,
 }
 
 /// Returns the stable sidebar section ID for a custom user category.
@@ -70,6 +72,20 @@ pub fn category_section_meta(cat: &ChannelCategory) -> Option<(String, SidebarSe
     }
 }
 
+/// Returns `true` when `cat` corresponds to the given sidebar `section_id`.
+#[must_use]
+pub fn category_matches_section_id(cat: &ChannelCategory, section_id: &str) -> bool {
+    match cat.kind.as_str() {
+        "favorites" => section_id == SECTION_FAVORITES,
+        "channels" => section_id == SECTION_CHANNELS,
+        "direct_messages" => section_id == SECTION_DIRECT_MESSAGES,
+        "custom" => section_id
+            .strip_prefix(CUSTOM_SECTION_PREFIX)
+            .is_some_and(|id| id == cat.id),
+        _ => false,
+    }
+}
+
 /// Returns workspace categories ordered by `category_order`, appending any unlisted categories.
 #[must_use]
 pub fn ordered_categories<'a>(
@@ -93,21 +109,13 @@ pub fn ordered_categories<'a>(
     ordered
 }
 
-/// Merges `items` into an existing section with matching `id`, or appends a new section.
-pub fn merge_or_push_section(
-    sections: &mut Vec<ChannelSection>,
-    id: &str,
-    title: SidebarSectionTitle,
-    items: Vec<ChannelEntry>,
-) {
-    if let Some(existing) = sections.iter_mut().find(|section| section.id == id) {
-        existing.items.extend(items);
+/// Merges `section` into an existing section with matching `id`, or appends it.
+pub fn merge_or_push_section(sections: &mut Vec<ChannelSection>, section: ChannelSection) {
+    if let Some(existing) = sections.iter_mut().find(|s| s.id == section.id) {
+        existing.items.extend(section.items);
+        existing.muted |= section.muted;
     } else {
-        sections.push(ChannelSection {
-            id: id.to_owned(),
-            title,
-            items,
-        });
+        sections.push(section);
     }
 }
 
@@ -127,17 +135,23 @@ pub fn append_uncategorized_channels<S: BuildHasher>(
     if !extra_channels.is_empty() {
         merge_or_push_section(
             sections,
-            SECTION_CHANNELS,
-            SidebarSectionTitle::Channels,
-            extra_channels,
+            ChannelSection {
+                id: SECTION_CHANNELS.to_owned(),
+                title: SidebarSectionTitle::Channels,
+                items: extra_channels,
+                muted: false,
+            },
         );
     }
     if !extra_dms.is_empty() {
         merge_or_push_section(
             sections,
-            SECTION_DIRECT_MESSAGES,
-            SidebarSectionTitle::DirectMessages,
-            extra_dms,
+            ChannelSection {
+                id: SECTION_DIRECT_MESSAGES.to_owned(),
+                title: SidebarSectionTitle::DirectMessages,
+                items: extra_dms,
+                muted: false,
+            },
         );
     }
 }
@@ -162,35 +176,33 @@ pub fn sort_standard_sections(sections: &mut [ChannelSection]) {
 }
 
 /// Appends a collapsible channel section header and (when expanded) its channel rows to `rows`.
-pub fn push_channel_section(
-    rows: &mut Vec<SidebarRow>,
-    id: &str,
-    title: SidebarSectionTitle,
-    items: Vec<ChannelEntry>,
-    collapsed: bool,
-) {
-    if items.is_empty() {
+pub fn push_channel_section(rows: &mut Vec<SidebarRow>, section: ChannelSection, collapsed: bool) {
+    if section.items.is_empty() {
         return;
     }
-    let unread_mentions: u64 = items
+    let unread_mentions: u64 = section
+        .items
         .iter()
         .map(|e| effective_mention_count(&e.unread))
         .sum();
-    let unread_count = items
+    let unread_count = section
+        .items
         .iter()
         .filter(|e| !e.muted && e.unread.has_unread)
         .count();
     rows.push(SidebarRow::Header(SidebarHeader {
-        id: id.to_owned(),
-        title,
+        id: section.id,
+        title: section.title,
         collapsed,
-        item_count: items.len(),
+        muted: section.muted,
+        item_count: section.items.len(),
         unread_mentions,
         unread_count,
     }));
     if !collapsed {
         rows.extend(
-            items
+            section
+                .items
                 .into_iter()
                 .map(|entry| SidebarRow::Channel(Box::new(entry))),
         );

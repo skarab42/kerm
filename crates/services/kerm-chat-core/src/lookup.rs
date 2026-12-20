@@ -168,6 +168,10 @@ pub fn parse_custom_status_arg(raw: &str) -> Option<CustomStatus> {
         return None;
     };
 
+    if body.is_empty() {
+        return None;
+    }
+
     if let Some(after_open) = body.strip_prefix(':')
         && let Some((code, rest)) = after_open.split_once(':')
         && !code.is_empty()

@@ -1,6 +1,7 @@
 //! Async Pusher v7 session manager with handshake, channel auth, heartbeat, and reconnect.
 
 mod pump;
+mod retry;
 mod subscribe;
 
 use std::time::Duration;
@@ -15,7 +16,7 @@ use uuid::Uuid;
 
 use self::{
     pump::{deadline_after, pump_frames},
-    subscribe::{resubscribe_watched_channel, subscribe_all, watch_channel},
+    subscribe::{resubscribe_watched_channel, subscribe_all},
 };
 use crate::{
     RealtimeError,
@@ -35,6 +36,12 @@ pub const DEFAULT_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Minimum healthy session uptime required before resetting reconnect backoff.
 pub const DEFAULT_MIN_STABLE_UPTIME: Duration = Duration::from_secs(5);
+
+/// Default delay before retrying a failed channel subscription or transient `watch_channel` auth.
+pub const DEFAULT_SUBSCRIPTION_RETRY_DELAY: Duration = Duration::from_secs(2);
+
+/// Default maximum retry attempts per channel per connection before giving up.
+pub const DEFAULT_MAX_SUBSCRIPTION_RETRIES: u32 = 3;
 
 /// Upper bound on server-supplied Pusher `activity_timeout` (1 hour) to prevent clock overflow.
 pub const MAX_ACTIVITY_TIMEOUT_SECS: u64 = 3_600;
@@ -56,6 +63,10 @@ pub struct PusherConfig {
     pub handshake_timeout: Duration,
     /// Minimum duration a connection must stay up after subscribing before resetting backoff.
     pub min_stable_uptime: Duration,
+    /// Delay before retrying a failed channel subscription or transient `watch_channel` auth.
+    pub subscription_retry_delay: Duration,
+    /// Maximum retry attempts per channel per connection before stopping.
+    pub max_subscription_retries: u32,
 }
 
 impl PusherConfig {
@@ -69,6 +80,8 @@ impl PusherConfig {
             pong_timeout: DEFAULT_PONG_TIMEOUT,
             handshake_timeout: DEFAULT_HANDSHAKE_TIMEOUT,
             min_stable_uptime: DEFAULT_MIN_STABLE_UPTIME,
+            subscription_retry_delay: DEFAULT_SUBSCRIPTION_RETRY_DELAY,
+            max_subscription_retries: DEFAULT_MAX_SUBSCRIPTION_RETRIES,
         }
     }
 }
@@ -87,6 +100,8 @@ pub enum RealtimeCommand {
     SendTyping {
         /// Channel UUID where the local user is typing.
         channel_id: Uuid,
+        /// Optional root post UUID when typing inside a thread (`None` for top-level channel typing).
+        parent_id: Option<Uuid>,
         /// Local user's team-scoped UUID.
         user_id: Uuid,
     },
@@ -102,6 +117,7 @@ pub(super) struct SessionState<'a> {
     pub(super) config: &'a PusherConfig,
     pub(super) tx: &'a mpsc::Sender<RealtimeEvent>,
     pub(super) watched_channel: Option<(Subdomain, Uuid)>,
+    pub(super) client_event_seq: u32,
 }
 
 /// Runs the Pusher v7 real-time loop until `tx` is closed by the consumer.
@@ -119,6 +135,7 @@ pub async fn run_session(
         config,
         tx,
         watched_channel: None,
+        client_event_seq: 0,
     };
 
     while send_event(tx, RealtimeEvent::Connection(ConnectionState::Connecting)).await {
@@ -233,6 +250,8 @@ async fn run_single_connection(
         return Ok(());
     }
 
+    let _socket_id_guard = SocketIdClearGuard::activate(session.api, &established.socket_id);
+
     if !send_event(
         session.tx,
         RealtimeEvent::Connection(ConnectionState::Connected),
@@ -302,4 +321,25 @@ async fn await_handshake(ws: &mut WsStream) -> Result<ConnectionEstablished, Rea
     Err(RealtimeError::Protocol(format!(
         "WebSocket closed before {EVENT_CONNECTION_ESTABLISHED}"
     )))
+}
+
+struct SocketIdClearGuard<'a> {
+    api: &'a ChatClient,
+    expected: String,
+}
+
+impl<'a> SocketIdClearGuard<'a> {
+    fn activate(api: &'a ChatClient, socket_id: &str) -> Self {
+        api.set_socket_id(Some(socket_id));
+        Self {
+            api,
+            expected: socket_id.to_owned(),
+        }
+    }
+}
+
+impl Drop for SocketIdClearGuard<'_> {
+    fn drop(&mut self) {
+        self.api.clear_socket_id_if(&self.expected);
+    }
 }

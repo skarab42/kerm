@@ -38,12 +38,12 @@ pub async fn update_channel_notify_props(
     Ok(())
 }
 
-/// Updates a custom sidebar category's mute state on the server.
+/// Updates a sidebar channel category (`collapsed` and/or `muted`) on the server.
 ///
 /// # Errors
 ///
 /// Returns [`LoadError`] if the kChat API request fails.
-pub async fn update_category_mute(
+pub async fn update_channel_category(
     api: &ChatClient,
     subdomain: &Subdomain,
     team_id: Uuid,
@@ -53,6 +53,11 @@ pub async fn update_category_mute(
         .update_channel_category(subdomain, team_id, category)
         .await
         .map_err(|err| log_and_format_error("update_channel_category", &err))?;
-    info!(category_id = %updated.id, muted = updated.muted, "category mute state updated");
+    info!(
+        category_id = %updated.id,
+        collapsed = updated.collapsed,
+        muted = updated.muted,
+        "sidebar category updated"
+    );
     Ok(updated)
 }

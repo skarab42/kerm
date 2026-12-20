@@ -1,13 +1,14 @@
 //! Sidebar grouping, collapsible sections, channel resolution, and selection helpers.
 
 use kerm_chat_core::sidebar::{
-    SECTION_MUTED, partition_sidebar_channels, push_channel_section, selected_sidebar_mute_target,
+    ChannelSection, SECTION_MUTED, partition_sidebar_channels, push_channel_section,
+    selected_sidebar_mute_target,
 };
 use uuid::Uuid;
 
 use super::{
     AppState, ChannelEntry, MutedVisibility, SidebarMuteTarget, SidebarRow, SidebarSectionTitle,
-    drafts::resolve_sidebar_selection,
+    drafts::resolve_sidebar_selection, sidebar_sections::CategoryCollapseChange,
 };
 
 /// Outcome of [`AppState::select_channel_by_id`].
@@ -15,8 +16,8 @@ use super::{
 pub(crate) struct ChannelSelection {
     /// Whether the target channel was located and highlighted in the sidebar.
     pub(crate) selected: bool,
-    /// Updated sorted collapsed-sections list when a collapsed section was auto-expanded.
-    pub(crate) collapsed_sections_to_save: Option<Vec<String>>,
+    /// Server-backed category that was auto-expanded and should be synced to kChat.
+    pub(crate) expanded_category: Option<CategoryCollapseChange>,
 }
 
 impl AppState {
@@ -119,13 +120,13 @@ impl AppState {
 
     /// Moves sidebar highlight to `channel_id`, expanding its section if it is currently collapsed.
     ///
-    /// Returns the selection outcome, including the updated sorted collapsed-sections list when a
-    /// collapsed section was auto-expanded and needs persistence via `Effect::SaveCollapsedSections`.
+    /// Returns the selection outcome, including any server-backed category that was auto-expanded
+    /// and should be synced via `PUT .../categories/:id`.
     #[must_use]
     pub(crate) fn select_channel_by_id(&mut self, channel_id: Uuid) -> ChannelSelection {
         let unchanged = |selected| ChannelSelection {
             selected,
-            collapsed_sections_to_save: None,
+            expanded_category: None,
         };
         if let Some(pos) = self.sidebar_channel_row(channel_id) {
             self.selected_row = pos;
@@ -137,14 +138,14 @@ impl AppState {
         if section_id == SECTION_MUTED && self.muted_visibility == MutedVisibility::Hidden {
             return unchanged(false);
         }
-        let saved = self.set_sidebar_section_collapsed(&section_id, false);
+        let expanded_category = self.set_sidebar_section_collapsed(&section_id, false);
         let selected = self
             .sidebar_channel_row(channel_id)
             .inspect(|&pos| self.selected_row = pos)
             .is_some();
         ChannelSelection {
             selected,
-            collapsed_sections_to_save: saved,
+            expanded_category,
         }
     }
 
@@ -177,20 +178,17 @@ impl AppState {
         let mut rows = vec![SidebarRow::ThreadsView, SidebarRow::DraftsView];
         for section in sections {
             let collapsed = self.is_section_collapsed(&section.id);
-            push_channel_section(
-                &mut rows,
-                &section.id,
-                section.title,
-                section.items,
-                collapsed,
-            );
+            push_channel_section(&mut rows, section, collapsed);
         }
         if self.muted_visibility != MutedVisibility::Hidden {
             push_channel_section(
                 &mut rows,
-                SECTION_MUTED,
-                SidebarSectionTitle::Muted,
-                muted,
+                ChannelSection {
+                    id: SECTION_MUTED.to_owned(),
+                    title: SidebarSectionTitle::Muted,
+                    items: muted,
+                    muted: false,
+                },
                 self.is_section_collapsed(SECTION_MUTED),
             );
         }

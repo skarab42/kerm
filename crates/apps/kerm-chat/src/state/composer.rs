@@ -56,11 +56,24 @@ impl AppState {
     /// Returns the localized placeholder text for the main channel composer.
     #[must_use]
     pub(crate) fn composer_placeholder(&self) -> String {
+        if self.is_active_channel_deactivated_dm() {
+            return t!("composer.deactivated_dm_placeholder").into_owned();
+        }
         composer_placeholder(
             self.active_channel()
                 .map(ChannelEntry::display_target)
                 .as_deref(),
         )
+    }
+
+    /// Returns the localized placeholder text for the open thread reply composer.
+    #[must_use]
+    pub(crate) fn thread_composer_placeholder(&self) -> String {
+        if self.is_thread_deactivated_dm() {
+            t!("composer.deactivated_dm_placeholder").into_owned()
+        } else {
+            t!("thread.reply_placeholder").into_owned()
+        }
     }
 
     /// Returns `true` when the main composer currently owns keyboard focus.
@@ -171,7 +184,7 @@ impl AppState {
 
     fn with_thread_composer(&mut self, f: impl FnOnce(&mut ThreadState, ComposerStyle<'_>)) {
         let focused = self.is_thread_composer_focused();
-        let placeholder = t!("thread.reply_placeholder").into_owned();
+        let placeholder = self.thread_composer_placeholder();
         if let Some(thread) = self.thread.as_deref_mut() {
             let style = ComposerStyle::new(&self.theme, &placeholder, focused);
             f(thread, style);
@@ -184,6 +197,7 @@ impl AppState {
             thread.composer = kerm_tui::new_composer_textarea(style);
             thread.completion_visibility = CompletionVisibility::Visible;
             thread.inline_cycle.clear();
+            thread.input_history.reset_navigation();
         });
     }
 

@@ -1,9 +1,10 @@
 //! Thread composer keyboard, paste, and reply/edit submission handlers.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::KeyEvent;
 use kerm_chat_core::attachments::{PendingAttachment, parse_dropped_file_path};
 use kerm_tui::{
-    CommonNavAction, CompletionVisibility, ComposerStyle, DispatchOutcome, is_bare_printable_char,
+    CommonNavAction, CompletionVisibility, ComposerContext, ComposerStyle, DispatchOutcome,
+    is_bare_printable_char,
 };
 use rust_i18n::t;
 use uuid::Uuid;
@@ -11,6 +12,7 @@ use uuid::Uuid;
 use super::{
     DraftClearPolicy, Effect, PostEffect, SendAttachmentsParams,
     attach::{attach_local_path, clipboard_read_effect},
+    composer_input::begin_edit_latest_own_post,
     composer_submit::submit_composer,
     drafts::{close_thread_with_draft_sync, sync_thread_draft},
     params::ThreadReplyParams,
@@ -44,21 +46,53 @@ pub(super) fn handle_thread_composer_key(state: &mut AppState, key: KeyEvent) ->
             submit_composer(state, true)
         }
         DispatchOutcome::Matched(ChatComposerAction::EditLastPost)
+            if !state.is_editing_in(true) =>
+        {
+            begin_edit_latest_own_post(state, true)
+        }
+        DispatchOutcome::Matched(ChatComposerAction::EditLastPost)
         | DispatchOutcome::Pending(_) => Vec::new(),
-        DispatchOutcome::Matched(
-            ChatComposerAction::HistoryPrev | ChatComposerAction::HistoryNext,
-        )
-        | DispatchOutcome::Unmatched => handle_thread_composer_fallback(state, key),
+        DispatchOutcome::Matched(ChatComposerAction::HistoryPrev) => {
+            handle_thread_composer_history(state, true, key)
+        }
+        DispatchOutcome::Matched(ChatComposerAction::HistoryNext) => {
+            handle_thread_composer_history(state, false, key)
+        }
+        DispatchOutcome::Unmatched => handle_thread_composer_fallback(state, key),
     }
 }
 
-fn handle_thread_composer_fallback(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if key.code == KeyCode::Right && key.modifiers == KeyModifiers::NONE {
-        if !try_accept_thread_ghost(state) {
-            apply_thread_composer_edit(state, key);
+fn with_thread_composer_ctx<R>(
+    state: &mut AppState,
+    f: impl FnOnce(&mut ComposerContext<'_, '_>) -> R,
+) -> Option<R> {
+    let placeholder = state.thread_composer_placeholder();
+    let focused = state.is_thread_composer_focused();
+    let theme = &state.theme;
+    let thread = state.thread.as_deref_mut()?;
+    let style = ComposerStyle::new(theme, &placeholder, focused);
+    let mut ctx = ComposerContext::new(
+        &mut thread.composer,
+        &mut thread.input_history,
+        &mut thread.completion_visibility,
+        style,
+    );
+    Some(f(&mut ctx))
+}
+
+fn handle_thread_composer_history(state: &mut AppState, older: bool, key: KeyEvent) -> Vec<Effect> {
+    if with_thread_composer_ctx(state, |ctx| kerm_tui::step_composer_history(ctx, older))
+        .unwrap_or(false)
+    {
+        if let Some(thread) = state.thread.as_deref_mut() {
+            thread.inline_cycle.clear();
         }
         return Vec::new();
     }
+    handle_thread_composer_fallback(state, key)
+}
+
+fn handle_thread_composer_fallback(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     if state.keymap.common.nav.is_pending() || !is_bare_printable_char(key) {
         match state.keymap.common.nav.dispatch(key) {
             DispatchOutcome::Matched(CommonNavAction::PageUp) => {
@@ -75,39 +109,18 @@ fn handle_thread_composer_fallback(state: &mut AppState, key: KeyEvent) -> Vec<E
             _ => {}
         }
     }
-    apply_thread_composer_edit(state, key);
-    Vec::new()
-}
-
-fn apply_thread_composer_edit(state: &mut AppState, key: KeyEvent) {
+    let completions = state.completions_for(true);
     if let Some(thread) = state.thread.as_deref_mut() {
         thread.inline_cycle.clear();
-        thread.completion_visibility = CompletionVisibility::Visible;
-        kerm_tui::apply_composer_key(&mut thread.composer, key);
     }
-}
-
-fn try_accept_thread_ghost(state: &mut AppState) -> bool {
-    let completions = state.completions_for(true);
-    if completions.is_empty() {
-        return false;
+    if with_thread_composer_ctx(state, |ctx| {
+        kerm_tui::apply_composer_fallback_key(ctx, &completions, key)
+    })
+    .unwrap_or(false)
+    {
+        return super::composer_input::maybe_emit_typing(state, key, true);
     }
-    let focused = state.is_thread_composer_focused();
-    let placeholder = t!("thread.reply_placeholder").into_owned();
-    let Some(thread) = state.thread.as_deref_mut() else {
-        return false;
-    };
-    let style = ComposerStyle::new(&state.theme, &placeholder, focused);
-    let accepted = kerm_tui::accept_ghost_completion(
-        &mut thread.composer,
-        style,
-        &completions,
-        thread.completion_visibility,
-    );
-    if accepted {
-        thread.inline_cycle.clear();
-    }
-    accepted
+    Vec::new()
 }
 
 /// Inserts pasted text into the thread composer (or attaches a dropped local file).
@@ -118,6 +131,7 @@ pub(super) fn handle_thread_paste(state: &mut AppState, text: &str) {
     }
     if let Some(thread) = state.thread.as_deref_mut() {
         thread.inline_cycle.clear();
+        thread.input_history.reset_navigation();
         thread.completion_visibility = CompletionVisibility::Visible;
         kerm_tui::apply_composer_paste(&mut thread.composer, text);
     }
@@ -163,6 +177,7 @@ pub(super) fn handle_thread_composer_escape(state: &mut AppState) -> Vec<Effect>
 fn insert_thread_newline(state: &mut AppState) {
     if let Some(thread) = state.thread.as_deref_mut() {
         thread.inline_cycle.clear();
+        thread.input_history.reset_navigation();
         thread.completion_visibility = CompletionVisibility::Visible;
         thread.composer.insert_newline();
     }
@@ -176,6 +191,10 @@ pub(super) fn send_thread_reply(
     composer_snapshot: String,
     clears_draft: bool,
 ) -> Vec<Effect> {
+    if state.is_channel_deactivated_dm(channel_id) {
+        state.set_error(t!("composer.deactivated_dm_blocked").into_owned());
+        return Vec::new();
+    }
     let (Some(subdomain), Some(sender_user_id)) = (
         state.active_server().map(|s| s.name.clone()),
         state.me.as_ref().map(|m| m.id),
@@ -190,6 +209,9 @@ pub(super) fn send_thread_reply(
         return Vec::new();
     }
     let attachments = state.thread.as_deref_mut().map_or_default(|t| {
+        if clears_draft && !composer_snapshot.trim().is_empty() {
+            t.input_history.push(composer_snapshot.clone());
+        }
         t.session.in_flight_reply = Some(InFlightThreadReply {
             message: composer_snapshot,
             attachments: t.session.pending_attachments.clone(),

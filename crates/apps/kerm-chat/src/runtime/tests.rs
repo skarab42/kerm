@@ -103,6 +103,8 @@ pub(super) fn test_runtime_context(
         realtime: None,
         channels_refresh: RefreshCoalescer::default(),
         statuses_refresh: RefreshCoalescer::default(),
+        me_refresh: RefreshCoalescer::default(),
+        custom_emojis_refresh: RefreshCoalescer::default(),
         posts_refresh: RefreshCoalescer::default(),
         thread_refresh: RefreshCoalescer::default(),
         threads_list_refresh: RefreshCoalescer::default(),
@@ -215,7 +217,10 @@ impl WorkspaceFailureFixture {
             Some("Acme history")
         );
         assert!(matches!(self.state.screen, crate::state::Screen::Chat));
-        assert!(self.state.typing.contains(&SWITCH_TYPING_USER));
+        assert!(self.state.typing.contains(
+            kerm_chat_core::typing::TypingScope::channel(SWITCH_CHANNEL),
+            &SWITCH_TYPING_USER
+        ));
         assert!(self.ctx.realtime.is_some());
     }
 
@@ -250,6 +255,7 @@ async fn assert_workspace_switch_failure(
         generation,
         event: kerm_chat_rt::RealtimeEvent::Typing {
             channel_id: SWITCH_CHANNEL,
+            parent_id: None,
             user_id,
         },
     };
@@ -260,7 +266,10 @@ async fn assert_workspace_switch_failure(
     fixture.dispatch(failure);
     let later_user = Uuid::from_u128(59);
     fixture.dispatch(typing(later_user));
-    assert!(fixture.state.typing.contains(&later_user));
+    assert!(fixture.state.typing.contains(
+        kerm_chat_core::typing::TypingScope::channel(SWITCH_CHANNEL),
+        &later_user
+    ));
     let preference = fixture.ctx.store.load_config().workspace;
     super::session_effects::send_realtime_cmd(
         &fixture.ctx,
@@ -929,12 +938,16 @@ async fn assert_session_still_works(
         generation,
         event: kerm_chat_rt::RealtimeEvent::Typing {
             channel_id: ch_id,
+            parent_id: None,
             user_id: typing_user,
         },
     };
     let rt_effects = crate::action::reduce(&mut fixture.state, rt_action);
     super::effects::dispatch_effects(None, &mut fixture.ctx, &fixture.state, rt_effects);
-    assert!(fixture.state.typing.contains(&typing_user));
+    assert!(fixture.state.typing.contains(
+        kerm_chat_core::typing::TypingScope::channel(ch_id),
+        &typing_user
+    ));
     assert!(fixture.rt_rx.try_recv().is_err());
 
     let load = crate::action::Effect::Query(QueryEffect::LoadChannelPosts(PostLoadParams {

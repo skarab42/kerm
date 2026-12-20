@@ -43,11 +43,10 @@ pub(super) fn leave_drafts_view(state: &mut AppState) -> Vec<Effect> {
     let mut effects = Vec::new();
     if let Some(channel_id) = state.active_channel_id {
         let sel = state.select_channel_by_id(channel_id);
-        if let Some(sections) = sel.collapsed_sections_to_save {
-            effects.push(Effect::Session(
-                super::SessionEffect::SaveCollapsedSections(sections),
-            ));
-        }
+        effects.extend(super::mute::category_collapse_effects(
+            state,
+            sel.expanded_category,
+        ));
     }
     state.sync_composer_focus();
     effects.extend(super::workspace::maybe_emit_read_receipt(state));

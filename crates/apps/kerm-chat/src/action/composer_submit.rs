@@ -1,6 +1,7 @@
 //! Unified composer target resolution, message submission, and slash-command routing.
 
 use kerm_chat_core::attachments::parse_dropped_file_path;
+use rust_i18n::t;
 use uuid::Uuid;
 
 use super::{
@@ -42,7 +43,7 @@ impl ComposerTarget {
         }
     }
 
-    fn command_target(self, state: &AppState) -> Option<(Uuid, Option<Uuid>)> {
+    pub(super) fn command_target(self, state: &AppState) -> Option<(Uuid, Option<Uuid>)> {
         self.channel_id(state).map(|ch| (ch, self.root_id()))
     }
 }
@@ -65,6 +66,10 @@ pub(super) fn submit_composer(state: &mut AppState, in_thread: bool) -> Vec<Effe
         return send_empty_with_attachments(state, target);
     }
     if let Some(path) = parse_dropped_file_path(trimmed) {
+        if state.is_composer_read_only(in_thread) {
+            state.set_error(t!("composer.deactivated_dm_blocked").into_owned());
+            return Vec::new();
+        }
         clear_composer_for(state, in_thread);
         attach_local_path(state, path, in_thread);
         return Vec::new();
@@ -104,6 +109,13 @@ fn clear_composer_for(state: &mut AppState, in_thread: bool) {
 }
 
 fn send_empty_with_attachments(state: &mut AppState, target: ComposerTarget) -> Vec<Effect> {
+    if target
+        .channel_id(state)
+        .is_some_and(|id| state.is_channel_deactivated_dm(id))
+    {
+        state.set_error(t!("composer.deactivated_dm_blocked").into_owned());
+        return Vec::new();
+    }
     match target {
         ComposerTarget::Channel => {
             state.clear_composer();
@@ -133,7 +145,16 @@ fn dispatch_parsed_input(
         return dispatch_plain_message(state, target, trimmed, message);
     }
     let save_command = matches!(&parsed, ParsedInput::Command(cmd) if cmd.is_persistable());
-    state.input_history.push(trimmed.to_owned());
+    if target.in_thread() {
+        if let Some(thread) = state.thread.as_deref_mut() {
+            thread.input_history.push(trimmed.to_owned());
+        }
+        if save_command {
+            state.input_history.push(trimmed.to_owned());
+        }
+    } else {
+        state.input_history.push(trimmed.to_owned());
+    }
     clear_composer_for(state, target.in_thread());
     state.clear_banner();
 
@@ -163,6 +184,13 @@ fn dispatch_plain_message(
     raw_trimmed: &str,
     message: String,
 ) -> Vec<Effect> {
+    if target
+        .channel_id(state)
+        .is_some_and(|id| state.is_channel_deactivated_dm(id))
+    {
+        state.set_error(t!("composer.deactivated_dm_blocked").into_owned());
+        return Vec::new();
+    }
     match target {
         ComposerTarget::Channel => {
             state.input_history.push(raw_trimmed.to_owned());
@@ -191,6 +219,10 @@ pub(super) fn send_chat_message(
     let (Some(channel_id), Some(server)) = (state.active_channel_id, state.active_server()) else {
         return Vec::new();
     };
+    if state.is_channel_deactivated_dm(channel_id) {
+        state.set_error(t!("composer.deactivated_dm_blocked").into_owned());
+        return Vec::new();
+    }
     let subdomain = server.name.clone();
     state.clear_unread_divider();
     let mut effects = if state.is_detached_from_live_tail() {

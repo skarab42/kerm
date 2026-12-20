@@ -142,7 +142,10 @@ kChat does **not** use `/api/v4/websocket`. It uses **Pusher Channels Protocol v
    wss://websocket.kchat.infomaniak.com/app/kchat-key?protocol=7&client=kerm-chat&version=0.1.0&flash=false
    ```
 2. Server sends `pusher:connection_established` whose JSON `data` string contains `{ "socket_id": "<id>", "activity_timeout": <secs> }`.
-3. Keepalive & lifecycle:
+3. Echo suppression (`X-Socket-Id`):
+   - After initial channel subscriptions succeed, `run_session` sets `established.socket_id` on the shared `ChatClient`, which attaches `X-Socket-Id: <socket_id>` to outgoing HTTP requests so the kChat backend suppresses duplicate Pusher echo broadcasts back to the originating WebSocket.
+   - On disconnect or session teardown, the guard compare-and-clears via `clear_socket_id_if` so an exiting session never clears a newer session's `socket_id` during a workspace switch.
+4. Keepalive & lifecycle:
    - If no message arrives within `activity_timeout`, send `{ "event": "pusher:ping", "data": {} }` and expect `pusher:pong` within `pong_timeout`; reconnect with bounded exponential backoff and equal jitter (`[ceiling / 2, ceiling]`) if unresponsive.
    - `RealtimeCommand::Wake` immediately interrupts any active reconnect backoff sleep (resetting the attempt counter) or, when already connected, immediately sends `pusher:ping` and arms `pong_timeout` (unless a ping is already in flight) to detect dead half-open TCP sockets after OS sleep/resume.
    - Graceful shutdown: dropping the event receiver signals `run_session` to send a WebSocket Close frame (`ws.close(None)`) before exiting.
@@ -153,7 +156,7 @@ For each active workspace:
 - `private-team.<teamId>`
 - `presence-teamUser.<teamUserId>` *(team-scoped `me.id` UUID)*
 - `presence-user.<ikUserId>` *(numeric Infomaniak `me.user_id`)*
-- `presence-channel.<channelId>` *(dynamically subscribed for the currently open channel to receive/send `client-user_typing` events wrapped in `{ action: "client-user_typing", seq, data: { channel_id, parent_id, user_id } }`)*
+- `presence-channel.<channelId>` *(dynamically subscribed for the currently open channel to receive/send `client-user_typing` events wrapped in `{ action: "client-user_typing", seq, data: { channel_id, parent_id, user_id } }`, where `seq` is monotonic per session and `parent_id` is `""` for top-level channel typing or the root post UUID for thread-scoped typing)*
 
 To subscribe to a private/presence channel:
 1. Call `POST https://<subdomain>.kchat.infomaniak.com/broadcasting/auth` with `Authorization: Bearer <token>` and `Content-Type: application/x-www-form-urlencoded`:
@@ -172,12 +175,14 @@ To subscribe to a private/presence channel:
      }
    }
    ```
-4. Server replies with `pusher_internal:subscription_succeeded`.
+4. Server replies with `pusher_internal:subscription_succeeded`, or `pusher:subscription_error` on failure.
+   - On `pusher:subscription_error`, the session logs a warning, emits `RealtimeEvent::Warning`, and schedules a bounded delayed resubscribe (default `2s` delay, max `3` retries per channel per connection) when the errored channel belongs to an active workspace or watched channel subscription.
+   - On dynamic `WatchChannel` authorization failures, permanent errors (`401`/`403`/other `4xx`) emit a non-blocking `Warning` without retrying, whereas transient failures (`5xx`, `408`, `429`, transport errors) emit a `Warning` and schedule a bounded delayed retry via the same per-connection retry timer.
 
 ### 5.3 Upstream Event Taxonomy
 
 Note: Laravel/Pusher event names may carry a leading dot (e.g. `.posted` or `posted`); normalize by stripping a leading `.` and lowercasing. Ignore `pusher:*` and `pusher_internal:*` for domain dispatch.
 
 - **Post events:** `posted`, `post_edited`, `post_deleted`, `post_unread`, `ephemeral_message` (unpersisted per-user bot/command post with `data.post` as JSON object or double-encoded JSON string, missing/blank `id`/`user_id`/`create_at`/`message` normalized client-side and `type` forced to `system_ephemeral`; must not trigger REST channel/post refreshes or unread notifications), `reaction_added`, `reaction_removed`, `thread_updated`, `thread_read_changed`, `thread_follow_changed`, `scheduled_post_created`, `scheduled_post_updated`, `scheduled_post_deleted`
-- **Channel / membership events:** `channel_created`, `channel_deleted`, `channel_updated`, `channel_converted`, `channel_viewed`, `multiple_channels_viewed`, `channel_member_updated`, `channel_scheme_updated`, `direct_added`, `group_added`, `new_user`, `user_added`, `user_removed`, `added_to_team`, `leave_team`, `update_team`, `delete_team`, `sidebar_category_created`, `sidebar_category_updated`, `sidebar_category_deleted`, `sidebar_category_order_updated`, `emoji_added`, `preference_changed`, `preferences_changed`, `preferences_deleted`
-- **Presence / status events:** `status_change`, `user_updated`, `custom_status_changed`
+- **Channel / membership events:** `channel_created`, `channel_deleted`, `channel_updated`, `channel_converted`, `channel_viewed`, `multiple_channels_viewed`, `channel_member_updated`, `channel_scheme_updated`, `direct_added`, `group_added`, `new_user`, `user_added`, `user_removed`, `added_to_team`, `leave_team`, `update_team`, `delete_team`, `sidebar_category_created`, `sidebar_category_updated`, `sidebar_category_deleted`, `sidebar_category_order_updated`, `emoji_added` (refreshes workspace custom emojis via `GET /api/v4/emoji` without triggering a channel catalog refresh), `preference_changed`, `preferences_changed`, `preferences_deleted` (refresh both the channel catalog and flagged/saved posts)
+- **Presence / status events:** `status_change` (refreshes user presence via `POST /api/v4/users/status/ids`), `user_updated`, `custom_status_changed` (refresh the affected user profile via `GET /api/v4/users/me` when targeting the authenticated user or lacking a `user_id`, or `POST /api/v4/users/ids` for other users; payloads may carry top-level `data.user_id` or object/double-encoded `data.user.id`)

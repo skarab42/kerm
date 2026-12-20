@@ -76,45 +76,28 @@ fn decodes_double_encoded_connection_established_and_encodes_subscribe()
 
 #[test]
 fn classifies_kchat_pusher_events_and_ignores_control_frames() {
-    assert_eq!(classify_event_scope("posted"), Some(EventScope::Posts));
-    assert_eq!(
-        classify_event_scope(EVENT_EPHEMERAL_MESSAGE),
-        Some(EventScope::Posts)
-    );
-    assert_eq!(
-        classify_event_scope(".Ephemeral_Message"),
-        Some(EventScope::Posts)
-    );
-    assert_eq!(
-        classify_event_scope(".Post_Edited"),
-        Some(EventScope::Posts)
-    );
-    assert_eq!(
-        classify_event_scope("scheduled_post_created"),
-        Some(EventScope::Posts)
-    );
-    assert_eq!(
-        classify_event_scope(".Scheduled_Post_Updated"),
-        Some(EventScope::Posts)
-    );
-    assert_eq!(
-        classify_event_scope("scheduled_post_deleted"),
-        Some(EventScope::Posts)
-    );
-    assert_eq!(
-        classify_event_scope("channel_viewed"),
-        Some(EventScope::Channels)
-    );
-    assert_eq!(
-        classify_event_scope(".status_change"),
-        Some(EventScope::Status)
-    );
-    assert_eq!(classify_event_scope("pusher:ping"), None);
-    assert_eq!(
-        classify_event_scope("pusher_internal:subscription_succeeded"),
-        None
-    );
-    assert_eq!(classify_event_scope("unknown_event"), None);
+    for (raw, expected) in [
+        ("posted", Some(EventScope::Posts)),
+        (EVENT_EPHEMERAL_MESSAGE, Some(EventScope::Posts)),
+        (".Ephemeral_Message", Some(EventScope::Posts)),
+        (".Post_Edited", Some(EventScope::Posts)),
+        ("scheduled_post_created", Some(EventScope::Posts)),
+        (".Scheduled_Post_Updated", Some(EventScope::Posts)),
+        ("scheduled_post_deleted", Some(EventScope::Posts)),
+        ("channel_viewed", Some(EventScope::Channels)),
+        ("emoji_added", Some(EventScope::Channels)),
+        ("preference_changed", Some(EventScope::Channels)),
+        ("preferences_changed", Some(EventScope::Channels)),
+        ("preferences_deleted", Some(EventScope::Channels)),
+        (".status_change", Some(EventScope::Status)),
+        ("user_updated", Some(EventScope::Status)),
+        (".Custom_Status_Changed", Some(EventScope::Status)),
+        ("pusher:ping", None),
+        ("pusher_internal:subscription_succeeded", None),
+        ("unknown_event", None),
+    ] {
+        assert_eq!(classify_event_scope(raw), expected, "for event {raw}");
+    }
     assert_eq!(normalize_event_name(" .Posted "), "posted");
 }
 
@@ -138,39 +121,57 @@ fn backoff_doubles_to_cap_with_equal_jitter_and_resets() {
 #[test]
 fn roundtrips_wrapped_kchat_client_user_typing_frame() -> Result<(), Box<dyn std::error::Error>> {
     let channel_id = Uuid::parse_str("550e8400-e29b-41d4-a716-446655440020")?;
+    let root_id = Uuid::parse_str("550e8400-e29b-41d4-a716-446655440030")?;
     let user_id = Uuid::parse_str("550e8400-e29b-41d4-a716-446655440010")?;
 
-    let outgoing = encode_client_typing(channel_id, user_id)?;
+    let outgoing = encode_client_typing(channel_id, None, user_id, 1)?;
     assert!(outgoing.contains("client-user_typing"));
     assert!(outgoing.contains("\"action\":\"client-user_typing\""));
+    assert!(outgoing.contains("\"seq\":1"));
+    assert!(outgoing.contains("\"parent_id\":\"\""));
     assert!(outgoing.contains("presence-channel.550e8400-e29b-41d4-a716-446655440020"));
 
     let incoming: IncomingFrame = serde_json::from_str(&outgoing)?;
     let decoded = TypingPayload::from_frame(&incoming)?;
     assert_eq!(decoded.channel_id, channel_id);
+    assert_eq!(decoded.parent_id, None);
     assert_eq!(decoded.user_id, user_id);
+
+    let thread_outgoing = encode_client_typing(channel_id, Some(root_id), user_id, 7)?;
+    assert!(thread_outgoing.contains("\"seq\":7"));
+    assert!(thread_outgoing.contains(&format!("\"parent_id\":\"{root_id}\"")));
+    let thread_incoming: IncomingFrame = serde_json::from_str(&thread_outgoing)?;
+    let thread_decoded = TypingPayload::from_frame(&thread_incoming)?;
+    assert_eq!(thread_decoded.channel_id, channel_id);
+    assert_eq!(thread_decoded.parent_id, Some(root_id));
+    assert_eq!(thread_decoded.user_id, user_id);
     Ok(())
 }
 
 #[test]
 fn decodes_double_encoded_and_flat_typing_payloads() -> Result<(), Box<dyn std::error::Error>> {
     let channel_id = Uuid::parse_str("550e8400-e29b-41d4-a716-446655440020")?;
+    let root_id = Uuid::parse_str("550e8400-e29b-41d4-a716-446655440030")?;
     let user_id = Uuid::parse_str("550e8400-e29b-41d4-a716-446655440010")?;
 
     let double_encoded = format!(
-        r#"{{"event":"client-user_typing","channel":"presence-channel.{channel_id}","data":"{{\"action\":\"client-user_typing\",\"seq\":1,\"data\":{{\"channel_id\":\"{channel_id}\",\"user_id\":\"{user_id}\"}}}}"}}"#
+        r#"{{"event":"client-user_typing","channel":"presence-channel.{channel_id}","data":"{{\"action\":\"client-user_typing\",\"seq\":1,\"data\":{{\"channel_id\":\"{channel_id}\",\"parent_id\":\"{root_id}\",\"user_id\":\"{user_id}\"}}}}"}}"#
     );
     let frame: IncomingFrame = serde_json::from_str(&double_encoded)?;
     let decoded = TypingPayload::from_frame(&frame)?;
     assert_eq!(decoded.channel_id, channel_id);
+    assert_eq!(decoded.parent_id, Some(root_id));
     assert_eq!(decoded.user_id, user_id);
 
-    let flat = format!(
-        r#"{{"event":"client-user_typing","data":{{"channel_id":"{channel_id}","user_id":"{user_id}"}}}}"#
-    );
-    let flat_frame: IncomingFrame = serde_json::from_str(&flat)?;
-    let flat_decoded = TypingPayload::from_frame(&flat_frame)?;
-    assert_eq!(flat_decoded.channel_id, channel_id);
-    assert_eq!(flat_decoded.user_id, user_id);
+    for raw_parent in ["", r#","parent_id":null"#, r#","parent_id":"""#] {
+        let flat = format!(
+            r#"{{"event":"client-user_typing","data":{{"channel_id":"{channel_id}","user_id":"{user_id}"{raw_parent}}}}}"#
+        );
+        let flat_frame: IncomingFrame = serde_json::from_str(&flat)?;
+        let flat_decoded = TypingPayload::from_frame(&flat_frame)?;
+        assert_eq!(flat_decoded.channel_id, channel_id);
+        assert_eq!(flat_decoded.parent_id, None);
+        assert_eq!(flat_decoded.user_id, user_id);
+    }
     Ok(())
 }

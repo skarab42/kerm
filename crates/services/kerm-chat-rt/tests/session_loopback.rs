@@ -193,6 +193,7 @@ async fn watch_channel_and_send_typing_emit_expected_frames()
     cmd_tx
         .send(RealtimeCommand::SendTyping {
             channel_id,
+            parent_id: None,
             user_id,
         })
         .await?;
@@ -357,6 +358,7 @@ async fn failed_watch_auth_does_not_lock_in_channel_and_allows_retry()
     cmd_tx
         .send(RealtimeCommand::SendTyping {
             channel_id: ch,
+            parent_id: None,
             user_id,
         })
         .await?;
@@ -421,10 +423,12 @@ async fn switch_watch_channel_unsubscribes_previous_and_ignores_stale_typing()
         },
         RealtimeCommand::SendTyping {
             channel_id: ch_a,
+            parent_id: None,
             user_id,
         },
         RealtimeCommand::SendTyping {
             channel_id: ch_b,
+            parent_id: None,
             user_id,
         },
     ] {
@@ -556,16 +560,17 @@ async fn incoming_client_user_typing_emits_realtime_typing_event()
         while let Some(ev) = rx.recv().await {
             if let RealtimeEvent::Typing {
                 channel_id,
+                parent_id,
                 user_id: uid,
             } = ev
             {
-                return Some((channel_id, uid));
+                return Some((channel_id, parent_id, uid));
             }
         }
         None
     })
     .await?;
-    assert_eq!(got, Some((ch, user_id)));
+    assert_eq!(got, Some((ch, None, user_id)));
 
     drop(rx);
     let _ = timeout(Duration::from_secs(2), client_task).await;
@@ -975,6 +980,261 @@ async fn dropping_event_receiver_sends_graceful_ws_close_frame()
     drop(rx);
     timeout(Duration::from_secs(2), client_task).await??;
     timeout(Duration::from_secs(2), close_rx).await??;
+    server_task.abort();
+    Ok(())
+}
+
+#[tokio::test]
+async fn run_session_sets_and_clears_x_socket_id_on_chat_client()
+-> Result<(), Box<dyn std::error::Error>> {
+    let ws_listener = TcpListener::bind("127.0.0.1:0").await?;
+    let ws_addr = ws_listener.local_addr()?;
+
+    let server_task = tokio::spawn(async move {
+        if let Ok((stream, _)) = ws_listener.accept().await
+            && let Ok(mut ws) = accept_async(stream).await
+        {
+            let est = r#"{"event":"pusher:connection_established","data":"{\"socket_id\":\"777.888\",\"activity_timeout\":60}"}"#;
+            let _ = ws.send(Message::Text(est.into())).await;
+            while let Some(Ok(_)) = ws.next().await {}
+        }
+    });
+
+    let api = make_api_client(spawn_auth_server()?)?;
+    let api_observer = api.clone();
+    assert_eq!(api_observer.socket_id(), None);
+
+    let mut cfg = PusherConfig::new(Vec::new());
+    cfg.ws_url_override = Some(Url::parse(&format!("ws://{ws_addr}"))?);
+    let (tx, mut rx) = mpsc::channel(16);
+    let (_cmd_tx, mut cmd_rx) = mpsc::channel(4);
+    let client_task = tokio::spawn(async move { run_session(&api, &cfg, &tx, &mut cmd_rx).await });
+
+    assert!(
+        wait_for_event(&mut rx, |e| matches!(
+            e,
+            RealtimeEvent::Connection(ConnectionState::Connected)
+        ))
+        .await?
+    );
+    assert_eq!(api_observer.socket_id().as_deref(), Some("777.888"));
+
+    drop(rx);
+    timeout(Duration::from_secs(2), client_task).await??;
+    assert_eq!(api_observer.socket_id(), None);
+    server_task.abort();
+    Ok(())
+}
+
+async fn spawn_sub_error_ws_server(
+    target_ch: String,
+) -> Result<(Url, mpsc::Receiver<String>, tokio::task::JoinHandle<()>), Box<dyn std::error::Error>>
+{
+    let ws_listener = TcpListener::bind("127.0.0.1:0").await?;
+    let ws_addr = ws_listener.local_addr()?;
+    let (sub_tx, sub_rx) = mpsc::channel::<String>(16);
+    let handle = tokio::spawn(async move {
+        if let Ok((stream, _)) = ws_listener.accept().await
+            && let Ok(mut ws) = accept_async(stream).await
+        {
+            let est = r#"{"event":"pusher:connection_established","data":"{\"socket_id\":\"6.1\",\"activity_timeout\":60}"}"#;
+            let _ = ws.send(Message::Text(est.into())).await;
+            while let Some(Ok(Message::Text(text))) = ws.next().await {
+                let s = text.to_string();
+                let is_target_sub = s.contains("pusher:subscribe") && s.contains(&target_ch);
+                let _ = sub_tx.send(s).await;
+                if is_target_sub {
+                    let err_frame = format!(
+                        r#"{{"event":"pusher:subscription_error","channel":"{target_ch}","data":{{"type":"AuthError","status":500}}}}"#
+                    );
+                    let _ = ws.send(Message::Text(err_frame.into())).await;
+                }
+            }
+        }
+    });
+    Ok((Url::parse(&format!("ws://{ws_addr}"))?, sub_rx, handle))
+}
+
+#[tokio::test]
+async fn pusher_subscription_error_emits_warning_and_schedules_bounded_resubscribe()
+-> Result<(), Box<dyn std::error::Error>> {
+    let team_id = Uuid::from_u128(0x61);
+    let team_ch = format!("private-team.{team_id}");
+    let (ws_url, mut sub_rx, server_task) = spawn_sub_error_ws_server(team_ch.clone()).await?;
+
+    let api = make_api_client(spawn_auth_server()?)?;
+    let mut cfg = PusherConfig::new(vec![WorkspaceSubscription {
+        subdomain: Subdomain::parse("acme")?,
+        team_id,
+        team_user_id: Uuid::from_u128(0x62),
+        ik_user_id: 9,
+    }]);
+    cfg.ws_url_override = Some(ws_url);
+    cfg.subscription_retry_delay = Duration::from_millis(30);
+    cfg.max_subscription_retries = 2;
+
+    let (tx, mut rx) = mpsc::channel(32);
+    let (_cmd_tx, mut cmd_rx) = mpsc::channel(4);
+    let client_task = tokio::spawn(async move { run_session(&api, &cfg, &tx, &mut cmd_rx).await });
+
+    assert!(
+        wait_for_event(&mut rx, |e| matches!(
+            e,
+            RealtimeEvent::Warning(msg) if msg.contains("subscription error") && msg.contains(&team_ch)
+        ))
+        .await?
+    );
+
+    let mut team_sub_count = 0_usize;
+    let _ = timeout(Duration::from_millis(350), async {
+        while let Some(frame) = sub_rx.recv().await {
+            if frame.contains("pusher:subscribe") && frame.contains(&team_ch) {
+                team_sub_count += 1;
+            }
+        }
+    })
+    .await;
+    assert_eq!(team_sub_count, 3);
+
+    drop(rx);
+    let _ = timeout(Duration::from_secs(2), client_task).await;
+    server_task.abort();
+    Ok(())
+}
+
+#[tokio::test]
+async fn transient_watch_channel_503_retries_automatically_and_recovers()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (ws_url, mut frames_rx, server_task) = spawn_recording_ws_server().await?;
+    let api = make_api_client(spawn_transient_then_ok_auth_server(1)?)?;
+    let (ch, user_id, sub) = (
+        Uuid::from_u128(0x65),
+        Uuid::from_u128(0x66),
+        Subdomain::parse("acme")?,
+    );
+
+    let mut cfg = PusherConfig::new(Vec::new());
+    cfg.ws_url_override = Some(ws_url);
+    cfg.subscription_retry_delay = Duration::from_millis(40);
+    cfg.max_subscription_retries = 2;
+
+    let (tx, mut rx) = mpsc::channel(32);
+    let (cmd_tx, mut cmd_rx) = mpsc::channel(8);
+    let client_task = tokio::spawn(async move { run_session(&api, &cfg, &tx, &mut cmd_rx).await });
+
+    cmd_tx
+        .send(RealtimeCommand::WatchChannel {
+            subdomain: sub,
+            channel_id: ch,
+        })
+        .await?;
+    assert!(wait_for_event(&mut rx, |e| matches!(e, RealtimeEvent::Warning(_))).await?);
+
+    // Without sending another WatchChannel command, the transient 503 should automatically retry.
+    let sub_frame = timeout(Duration::from_secs(2), frames_rx.recv()).await?;
+    assert!(
+        sub_frame.is_some_and(|f| f.contains("pusher:subscribe") && f.contains(&ch.to_string()))
+    );
+
+    // Once recovered, SendTyping on the watched channel must be forwarded.
+    cmd_tx
+        .send(RealtimeCommand::SendTyping {
+            channel_id: ch,
+            parent_id: None,
+            user_id,
+        })
+        .await?;
+    let typing_frame = timeout(Duration::from_secs(2), frames_rx.recv()).await?;
+    assert!(typing_frame.is_some_and(|f| f.contains("client-user_typing")));
+
+    drop(rx);
+    let _ = timeout(Duration::from_secs(2), client_task).await;
+    server_task.abort();
+    Ok(())
+}
+
+async fn spawn_thread_typing_ws_server(
+    ch: Uuid,
+    root_id: Uuid,
+    peer_id: Uuid,
+) -> Result<(Url, mpsc::Receiver<String>, tokio::task::JoinHandle<()>), Box<dyn std::error::Error>>
+{
+    let ws_listener = TcpListener::bind("127.0.0.1:0").await?;
+    let ws_addr = ws_listener.local_addr()?;
+    let (frames_tx, frames_rx) = mpsc::channel::<String>(16);
+    let handle = tokio::spawn(async move {
+        if let Ok((stream, _)) = ws_listener.accept().await
+            && let Ok(mut ws) = accept_async(stream).await
+        {
+            let est = r#"{"event":"pusher:connection_established","data":"{\"socket_id\":\"7.9\",\"activity_timeout\":60}"}"#;
+            let _ = ws.send(Message::Text(est.into())).await;
+            let incoming_typing = format!(
+                r#"{{"event":"client-user_typing","channel":"presence-channel.{ch}","data":{{"action":"client-user_typing","seq":1,"data":{{"channel_id":"{ch}","parent_id":"{root_id}","user_id":"{peer_id}"}}}}}}"#
+            );
+            let _ = ws.send(Message::Text(incoming_typing.into())).await;
+            while let Some(Ok(Message::Text(text))) = ws.next().await {
+                if frames_tx.send(text.to_string()).await.is_err() {
+                    break;
+                }
+            }
+        }
+    });
+    Ok((Url::parse(&format!("ws://{ws_addr}"))?, frames_rx, handle))
+}
+
+#[tokio::test]
+async fn thread_scoped_typing_roundtrips_parent_id_and_increments_seq()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (ch, root_id, user_id, peer_id) = (
+        Uuid::from_u128(0x70),
+        Uuid::from_u128(0x71),
+        Uuid::from_u128(0x72),
+        Uuid::from_u128(0x73),
+    );
+    let (ws_url, mut frames_rx, server_task) =
+        spawn_thread_typing_ws_server(ch, root_id, peer_id).await?;
+    let api = make_api_client(spawn_auth_server()?)?;
+    let mut cfg = PusherConfig::new(Vec::new());
+    cfg.ws_url_override = Some(ws_url);
+    let (tx, mut rx) = mpsc::channel(32);
+    let (cmd_tx, mut cmd_rx) = mpsc::channel(8);
+    let client_task = tokio::spawn(async move { run_session(&api, &cfg, &tx, &mut cmd_rx).await });
+
+    assert!(
+        wait_for_event(&mut rx, |ev| matches!(
+            ev,
+            RealtimeEvent::Typing { channel_id, parent_id, user_id: uid }
+                if *channel_id == ch && *parent_id == Some(root_id) && *uid == peer_id
+        ))
+        .await?
+    );
+
+    let watch = RealtimeCommand::WatchChannel {
+        subdomain: Subdomain::parse("acme")?,
+        channel_id: ch,
+    };
+    cmd_tx.send(watch).await?;
+    for parent_id in [None, Some(root_id)] {
+        cmd_tx
+            .send(RealtimeCommand::SendTyping {
+                channel_id: ch,
+                parent_id,
+                user_id,
+            })
+            .await?;
+    }
+
+    let frames = collect_frames_until(&mut frames_rx, &root_id.to_string()).await;
+    let typing: Vec<_> = frames
+        .iter()
+        .filter(|f| f.contains("user_typing"))
+        .collect();
+    assert_eq!(typing.len(), 2);
+    assert!(typing[0].contains("\"seq\":1") && typing[0].contains("\"parent_id\":\"\""));
+    assert!(typing[1].contains("\"seq\":2") && typing[1].contains(&root_id.to_string()));
+
+    drop(rx);
+    let _ = timeout(Duration::from_secs(2), client_task).await;
     server_task.abort();
     Ok(())
 }

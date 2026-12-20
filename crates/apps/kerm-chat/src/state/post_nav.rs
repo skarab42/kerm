@@ -71,24 +71,25 @@ impl AppState {
         self.stream_ref(in_thread)?.selected_post()
     }
 
-    /// Returns the latest non-system post in the active channel authored by `me`.
+    /// Returns the latest editable own non-ephemeral post in the active channel (`in_thread = false`)
+    /// or open thread (`in_thread = true`).
     #[must_use]
-    pub(crate) fn latest_own_post(&self) -> Option<&Post> {
+    pub(crate) fn latest_own_post(&self, in_thread: bool) -> Option<&Post> {
         let me_id = self.me.as_ref()?.id;
-        self.stream.latest_own_post(me_id)
+        self.stream_ref(in_thread)?.latest_own_post(me_id)
     }
 
     /// Updates an already-loaded post in-place in the active channel and/or open thread
     /// without injecting out-of-window posts or shifting viewport scroll positions.
     pub(crate) fn apply_realtime_post_edit(&mut self, post: &Post) {
-        if self.active_channel_id != Some(post.channel_id) {
+        if !self.is_channel_visible(post.channel_id) {
             return;
         }
         if is_deleted_post(post) {
             self.remove_post_by_id(post.id);
             return;
         }
-        if self.stream.buffer.apply_edit(post) {
+        if self.active_channel_id == Some(post.channel_id) && self.stream.buffer.apply_edit(post) {
             self.stream.bump_revision();
         }
         if let Some(thread) = self.thread.as_deref_mut()
@@ -97,6 +98,16 @@ impl AppState {
         {
             thread.stream.bump_revision();
         }
+    }
+
+    /// Returns `true` if `channel_id` is either the active channel or the open thread's channel.
+    #[must_use]
+    pub(crate) fn is_channel_visible(&self, channel_id: Uuid) -> bool {
+        self.active_channel_id == Some(channel_id)
+            || self
+                .thread
+                .as_deref()
+                .is_some_and(|t| t.session.channel_id == channel_id)
     }
 
     /// Removes `post_id` from the active channel and open thread, clearing dangling selection/edit.

@@ -4,6 +4,7 @@ use kerm_app::markdown_scan::{
     CodeBlockTracker, LineCodeKind, excluded_inline_ranges, parse_opening_fence,
     strip_up_to_three_spaces,
 };
+use pulldown_cmark::{Event, Options, Parser, TagEnd};
 
 /// Prepares a raw chat message for Markdown rendering with `:shortcode:` emojis,
 /// sanitization, extension escaping (`$`/`~`/`^`/`---`), and `CommonMark` hard line breaks.
@@ -230,9 +231,70 @@ fn should_append_hard_break(line: &str, next: &str, in_table: bool) -> bool {
     true
 }
 
+/// Strips Markdown syntax into clean single-line plain text for notifications and previews.
+///
+/// Preserves visible text, inline code, link labels, and image alt text while separating blocks,
+/// lines, list items, and table cells with single spaces.
+#[must_use]
+pub fn strip_markdown_to_plain_text(input: &str) -> String {
+    let options =
+        Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS;
+    let parser = Parser::new_ext(input, options);
+    let mut out = String::with_capacity(input.len());
+
+    for event in parser {
+        match event {
+            Event::Text(text) | Event::Code(text) | Event::InlineHtml(text) | Event::Html(text) => {
+                push_collapsed_text(&mut out, &text);
+            }
+            Event::SoftBreak
+            | Event::HardBreak
+            | Event::Rule
+            | Event::End(
+                TagEnd::Paragraph
+                | TagEnd::Heading(_)
+                | TagEnd::BlockQuote(_)
+                | TagEnd::CodeBlock
+                | TagEnd::Item
+                | TagEnd::TableCell
+                | TagEnd::TableRow
+                | TagEnd::TableHead,
+            ) => {
+                push_space_separator(&mut out);
+            }
+            Event::TaskListMarker(checked) => {
+                push_space_separator(&mut out);
+                out.push_str(if checked { "[x] " } else { "[ ] " });
+            }
+            _ => {}
+        }
+    }
+
+    while out.ends_with(' ') {
+        out.pop();
+    }
+    out
+}
+
+fn push_collapsed_text(out: &mut String, text: &str) {
+    for ch in text.chars() {
+        if ch.is_whitespace() {
+            push_space_separator(out);
+        } else {
+            out.push(ch);
+        }
+    }
+}
+
+fn push_space_separator(out: &mut String) {
+    if !out.is_empty() && !out.ends_with(' ') {
+        out.push(' ');
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{prepare_chat_markdown, preserve_chat_newlines};
+    use super::{prepare_chat_markdown, preserve_chat_newlines, strip_markdown_to_plain_text};
 
     #[test]
     fn prepare_chat_markdown_preserves_single_spacing_and_zwj_vs16_emojis() {
@@ -306,5 +368,34 @@ mod tests {
         assert!(escaped.contains("`$HOME`"), "got: {escaped}");
         assert!(escaped.contains("https://ex.com/$a~b^c"), "got: {escaped}");
         assert_eq!(prepare_chat_markdown(r"\$10 \~2 \^3"), r"\$10 \~2 \^3");
+    }
+
+    #[test]
+    fn strip_markdown_to_plain_text_strips_formatting_and_normalizes_blocks() {
+        assert_eq!(
+            strip_markdown_to_plain_text("**bold** and _italic_ and ~~old~~ with `cargo test`"),
+            "bold and italic and old with cargo test"
+        );
+        assert_eq!(
+            strip_markdown_to_plain_text("See [the docs](https://example.com) and ![logo](a.png)"),
+            "See the docs and logo"
+        );
+        assert_eq!(
+            strip_markdown_to_plain_text("# Heading\n\n> quoted line\n\n- item 1\n- item 2"),
+            "Heading quoted line item 1 item 2"
+        );
+        assert_eq!(
+            strip_markdown_to_plain_text("```rs\nlet x = 1;\nlet y = 2;\n```"),
+            "let x = 1; let y = 2;"
+        );
+        assert_eq!(
+            strip_markdown_to_plain_text("Cost $50 to $100, ~10ms, HEAD^1, Option<T>"),
+            "Cost $50 to $100, ~10ms, HEAD^1, Option<T>"
+        );
+        assert_eq!(
+            strip_markdown_to_plain_text("- [x] shipped\n- [ ] next"),
+            "[x] shipped [ ] next"
+        );
+        assert_eq!(strip_markdown_to_plain_text("---"), "");
     }
 }

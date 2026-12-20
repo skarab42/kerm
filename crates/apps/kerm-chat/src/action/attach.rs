@@ -28,13 +28,21 @@ pub(super) fn cmd_attach(
 }
 
 pub(super) fn attach_local_path(state: &mut AppState, path: PathBuf, in_thread: bool) {
+    if state.is_composer_read_only(in_thread) {
+        state.set_error(t!("composer.deactivated_dm_blocked").into_owned());
+        return;
+    }
     match PendingAttachment::from_path(path) {
         Ok(attachment) => queue_attachment(state, attachment, in_thread),
         Err(err) => state.set_error(crate::i18n::format_attachment_error(&err)),
     }
 }
 
-pub(super) fn clipboard_read_effect(state: &AppState, in_thread: bool) -> Vec<Effect> {
+pub(super) fn clipboard_read_effect(state: &mut AppState, in_thread: bool) -> Vec<Effect> {
+    if state.is_composer_read_only(in_thread) {
+        state.set_error(t!("composer.deactivated_dm_blocked").into_owned());
+        return Vec::new();
+    }
     let target = if in_thread {
         state.thread.as_deref().map(|t| ClipboardTarget {
             generation: state.workspace_generation,

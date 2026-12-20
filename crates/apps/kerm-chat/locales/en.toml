@@ -34,6 +34,7 @@ channels = "CHANNELS"
 direct_messages = "DIRECT MESSAGES"
 muted = "MUTED"
 empty = "No channels available"
+self_dm_suffix = "(you)"
 
 [messages]
 title = "Messages"
@@ -74,6 +75,9 @@ jump_channel_unavailable = "Referenced channel is not accessible in this workspa
 [composer]
 placeholder = "Message %{channel}..."
 placeholder_empty = "Select a channel to send messages..."
+deactivated_dm_placeholder = "Messaging disabled (use /commands)..."
+deactivated_dm_banner = "Read-only — this user has been deactivated"
+deactivated_dm_blocked = "Cannot send messages — this user has been deactivated."
 
 [status]
 messages_count = "%{count} msgs"
@@ -129,6 +133,7 @@ back = "Back"
 [cmd]
 unknown = "Unknown command: %{cmd} — type /help for available commands."
 web_only = "%{cmd} is only supported in the kChat web/desktop client."
+leave_in_thread_unsupported = "/leave cannot be run inside a reply thread — use the main channel composer."
 server_failed = "Command %{cmd} failed: %{detail}"
 server_dialog_unsupported = "%{cmd} requires an interactive dialog that is not supported in the terminal."
 server_goto = "Command requested redirect: %{url}"

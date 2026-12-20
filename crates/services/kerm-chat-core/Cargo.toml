@@ -19,6 +19,7 @@ kerm-app.workspace = true
 kerm-chat-api.workspace = true
 kerm-chat-rt.workspace = true
 kerm-core.workspace = true
+pulldown-cmark.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true

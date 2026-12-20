@@ -2,8 +2,10 @@
 
 use kerm_chat_api::models::post::{EPHEMERAL_POST_TYPE, Post};
 use kerm_chat_rt::{
-    EVENT_SCHEDULED_POST_CREATED, EVENT_SCHEDULED_POST_DELETED, EVENT_SCHEDULED_POST_UPDATED,
-    EVENT_THREAD_FOLLOW_CHANGED, EVENT_THREAD_READ_CHANGED, PRESENCE_CHANNEL_PREFIX,
+    EVENT_CUSTOM_STATUS_CHANGED, EVENT_PREFERENCE_CHANGED, EVENT_PREFERENCES_CHANGED,
+    EVENT_PREFERENCES_DELETED, EVENT_SCHEDULED_POST_CREATED, EVENT_SCHEDULED_POST_DELETED,
+    EVENT_SCHEDULED_POST_UPDATED, EVENT_THREAD_FOLLOW_CHANGED, EVENT_THREAD_READ_CHANGED,
+    EVENT_USER_UPDATED, PRESENCE_CHANNEL_PREFIX,
 };
 use serde_json::Value;
 use tracing::debug;
@@ -81,6 +83,26 @@ pub fn is_scheduled_post_event(event_name: &str) -> bool {
     )
 }
 
+/// Returns `true` for user preference events (`preference_changed`, `preferences_changed`,
+/// `preferences_deleted`).
+#[must_use]
+pub fn is_preference_event(event_name: &str) -> bool {
+    [
+        EVENT_PREFERENCE_CHANGED,
+        EVENT_PREFERENCES_CHANGED,
+        EVENT_PREFERENCES_DELETED,
+    ]
+    .contains(&event_name)
+}
+
+/// Returns `true` for user profile/custom-status events (`user_updated`,
+/// `custom_status_changed`) that require refreshing user profile records rather than only
+/// presence statuses.
+#[must_use]
+pub fn is_user_profile_event(event_name: &str) -> bool {
+    matches!(event_name, EVENT_USER_UPDATED | EVENT_CUSTOM_STATUS_CHANGED)
+}
+
 fn parse_uuid_field(obj: &Value, key: &str) -> Option<Uuid> {
     let raw = obj.get(key).and_then(Value::as_str)?;
     Uuid::parse_str(raw)
@@ -88,15 +110,19 @@ fn parse_uuid_field(obj: &Value, key: &str) -> Option<Uuid> {
         .ok()
 }
 
-fn parse_post_json(data: &Value) -> Option<Value> {
-    let post = data.get("post")?;
-    match post {
-        Value::Object(_) => Some(post.clone()),
+fn parse_embedded_json(data: &Value, key: &str) -> Option<Value> {
+    let field = data.get(key)?;
+    match field {
+        Value::Object(_) => Some(field.clone()),
         Value::String(raw) => serde_json::from_str::<Value>(raw)
-            .inspect_err(|err| debug!(error = %err, "ignoring malformed realtime post string"))
+            .inspect_err(|err| debug!(key, error = %err, "ignoring malformed realtime JSON string"))
             .ok(),
         _ => None,
     }
+}
+
+fn parse_post_json(data: &Value) -> Option<Value> {
+    parse_embedded_json(data, "post")
 }
 
 /// Decodes a [`Post`] from a Pusher v7 event `data` payload, handling both object and
@@ -165,15 +191,30 @@ pub fn extract_deleted_post_target(data: &Value) -> Option<(Uuid, Uuid)> {
     Some((channel_id, post_id))
 }
 
+fn extract_nested_uuid(
+    data: &Value,
+    top_key: &str,
+    obj_key: &str,
+    nested_key: &str,
+) -> Option<Uuid> {
+    parse_uuid_field(data, top_key).or_else(|| {
+        let nested = parse_embedded_json(data, obj_key)?;
+        parse_uuid_field(&nested, nested_key)
+    })
+}
+
 /// Extracts the target `channel_id` from a Pusher v7 post/channel event payload, falling back to
 /// `data.post.channel_id` (including double-encoded JSON strings).
 #[must_use]
 pub fn extract_event_channel_id(data: &Value) -> Option<Uuid> {
-    if let Some(id) = parse_uuid_field(data, "channel_id") {
-        return Some(id);
-    }
-    let post = parse_post_json(data)?;
-    parse_uuid_field(&post, "channel_id")
+    extract_nested_uuid(data, "channel_id", "post", "channel_id")
+}
+
+/// Extracts the target `user_id` from a Pusher v7 user/status event payload, supporting both
+/// top-level `data.user_id` and nested/double-encoded `data.user.id` objects.
+#[must_use]
+pub fn extract_event_user_id(data: &Value) -> Option<Uuid> {
+    extract_nested_uuid(data, "user_id", "user", "id")
 }
 
 #[cfg(test)]
@@ -183,8 +224,8 @@ mod tests {
 
     use super::{
         RealtimeSyncState, extract_deleted_post_target, extract_ephemeral_post,
-        extract_event_channel_id, extract_event_post, is_thread_meta_event,
-        is_workspace_subscription_channel,
+        extract_event_channel_id, extract_event_post, extract_event_user_id, is_preference_event,
+        is_thread_meta_event, is_user_profile_event, is_workspace_subscription_channel,
     };
 
     #[test]
@@ -330,5 +371,42 @@ mod tests {
             "post": { "channel_id": ch, "message": 42 }
         });
         assert!(extract_ephemeral_post(&invalid_message, fallback_now).is_none());
+    }
+
+    #[test]
+    fn extracts_event_user_id_from_top_level_object_and_double_encoded_user() {
+        let uid = Uuid::from_u128(42);
+        assert_eq!(extract_event_user_id(&json!({ "user_id": uid })), Some(uid));
+        assert_eq!(
+            extract_event_user_id(&json!({ "user": { "id": uid, "username": "alice" } })),
+            Some(uid)
+        );
+        assert_eq!(
+            extract_event_user_id(&json!({
+                "user": json!({ "id": uid, "username": "alice" }).to_string()
+            })),
+            Some(uid)
+        );
+        assert_eq!(
+            extract_event_user_id(&json!({
+                "user_id": 12345,
+                "user": { "id": uid }
+            })),
+            Some(uid)
+        );
+        assert_eq!(extract_event_user_id(&json!({ "user": "{not-json" })), None);
+        assert_eq!(extract_event_user_id(&json!({})), None);
+    }
+
+    #[test]
+    fn classifies_preference_and_user_profile_events() {
+        assert!(is_preference_event("preference_changed"));
+        assert!(is_preference_event("preferences_changed"));
+        assert!(is_preference_event("preferences_deleted"));
+        assert!(!is_preference_event("channel_updated"));
+
+        assert!(is_user_profile_event("user_updated"));
+        assert!(is_user_profile_event("custom_status_changed"));
+        assert!(!is_user_profile_event("status_change"));
     }
 }

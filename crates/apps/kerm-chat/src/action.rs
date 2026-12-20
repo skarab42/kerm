@@ -42,6 +42,8 @@ mod post_items_picker_tests;
 mod posts;
 mod reactions;
 mod realtime;
+#[cfg(test)]
+mod realtime_tests;
 mod remind_picker;
 #[cfg(test)]
 mod remind_picker_tests;
@@ -168,6 +170,15 @@ fn reduce_workspace(state: &mut AppState, action: WorkspaceAction) -> Vec<Effect
             generation,
             statuses,
         } => workspace::apply_statuses_refresh(state, generation, statuses),
+        WorkspaceAction::MeRefreshed { generation, me } => {
+            workspace::apply_me_refresh(state, generation, *me)
+        }
+        WorkspaceAction::UsersRefreshed { generation, users } => {
+            workspace::apply_users_refresh(state, generation, users)
+        }
+        WorkspaceAction::CustomEmojisRefreshed { generation, emojis } => {
+            workspace::apply_custom_emojis_refresh(state, generation, emojis)
+        }
         WorkspaceAction::StatusUpdated { generation, status } => {
             status_cmd::apply_status_updated(state, generation, status)
         }
@@ -192,10 +203,29 @@ fn reduce_workspace_updates(state: &mut AppState, action: WorkspaceAction) -> Ve
         } => channel_notify::apply_channel_notify_props_failed(
             state, generation, channel_id, message,
         ),
-        WorkspaceAction::CategoryMuteUpdated {
+        WorkspaceAction::CategoryUpdated {
             generation,
             category,
-        } => mute::apply_category_mute_updated(state, generation, category),
+            origin,
+        } => mute::apply_category_updated(state, generation, category, origin),
+        WorkspaceAction::CategoryUpdateFailed {
+            generation,
+            category_id,
+            rollback_collapsed,
+            message,
+        } => mute::apply_category_update_failed(
+            state,
+            generation,
+            &category_id,
+            rollback_collapsed,
+            message,
+        ),
+        other => reduce_workspace_session_errors(state, other),
+    }
+}
+
+fn reduce_workspace_session_errors(state: &mut AppState, action: WorkspaceAction) -> Vec<Effect> {
+    match action {
         WorkspaceAction::MarkViewedFailed {
             channel_id,
             post_id,

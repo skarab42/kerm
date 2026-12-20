@@ -1,5 +1,7 @@
 //! Headless dedicated Threads inbox (`All` / `Unread`) state, pagination, and optimistic mutations.
 
+use std::collections::HashSet;
+
 use kerm_chat_api::models::thread::ThreadSummary;
 use uuid::Uuid;
 
@@ -45,6 +47,13 @@ pub struct ThreadsInbox {
     pub unread_threads_count: u64,
     /// Workspace-wide unread mention count inside followed threads.
     pub unread_threads_mentions: u64,
+    /// Threads explicitly followed or created locally during this session.
+    pub followed_thread_ids: HashSet<Uuid>,
+    /// Threads explicitly unfollowed locally during this session.
+    pub unfollowed_thread_ids: HashSet<Uuid>,
+    /// `true` when realtime thread follow/update events arrived outside the Threads view since
+    /// the last full `All` snapshot load.
+    pub snapshot_stale: bool,
 }
 
 impl ThreadsInbox {
@@ -64,6 +73,39 @@ impl ThreadsInbox {
     #[must_use]
     pub const fn is_any_loading(&self) -> bool {
         self.is_loading() || self.loading_more
+    }
+
+    /// Returns `true` when `thread_id` is known to be followed locally or in the loaded inbox.
+    #[must_use]
+    pub fn contains_thread(&self, thread_id: Uuid) -> bool {
+        self.followed_thread_ids.contains(&thread_id)
+            || self.threads.iter().any(|t| t.id == thread_id)
+    }
+
+    /// Returns `true` when `thread_id` was explicitly unfollowed during this session.
+    #[must_use]
+    pub fn is_explicitly_unfollowed(&self, thread_id: Uuid) -> bool {
+        self.unfollowed_thread_ids.contains(&thread_id)
+    }
+
+    /// Returns `true` when a fresh, complete `All` followed-threads snapshot is loaded.
+    #[must_use]
+    pub fn is_complete_all_snapshot(&self) -> bool {
+        self.filter == ThreadsFilter::All
+            && self.has_loaded()
+            && !self.has_more
+            && !self.snapshot_stale
+    }
+
+    /// Marks `thread_id` as locally followed (e.g. after replying to or starting a thread).
+    pub fn mark_followed(&mut self, thread_id: Uuid) {
+        self.unfollowed_thread_ids.remove(&thread_id);
+        self.followed_thread_ids.insert(thread_id);
+    }
+
+    /// Marks any loaded `All` snapshot as potentially stale after an out-of-view thread event.
+    pub const fn mark_snapshot_stale(&mut self) {
+        self.snapshot_stale = true;
     }
 
     /// Starts a fresh or refreshed page load for `filter`, returning the new `request_id`.
@@ -104,6 +146,9 @@ impl ThreadsInbox {
             return false;
         }
         let incoming_len = incoming.len();
+        for summary in &incoming {
+            self.unfollowed_thread_ids.remove(&summary.id);
+        }
         if append {
             let before_len = self.threads.len();
             for summary in incoming {
@@ -116,6 +161,9 @@ impl ThreadsInbox {
         } else {
             self.threads = incoming;
             self.has_more = incoming_len >= usize::from(THREADS_PAGE_SIZE);
+            if filter == ThreadsFilter::All {
+                self.snapshot_stale = false;
+            }
         }
         self.load_phase = ThreadsLoadPhase::Loaded;
         self.loading_more = false;
@@ -144,6 +192,9 @@ impl ThreadsInbox {
         self.request_id = self.request_id.wrapping_add(1);
         self.unread_threads_count = 0;
         self.unread_threads_mentions = 0;
+        self.followed_thread_ids.clear();
+        self.unfollowed_thread_ids.clear();
+        self.snapshot_stale = false;
     }
 
     /// Updates workspace-wide unread thread totals from a `UserThreadsResponse`.
@@ -213,6 +264,8 @@ impl ThreadsInbox {
     /// Removes an unfollowed thread from the local list, updating unread totals if needed.
     /// Returns the removed row index when found.
     pub fn remove_unfollowed(&mut self, thread_id: Uuid) -> Option<usize> {
+        self.followed_thread_ids.remove(&thread_id);
+        self.unfollowed_thread_ids.insert(thread_id);
         let pos = self.threads.iter().position(|t| t.id == thread_id)?;
         let removed = self.threads.remove(pos);
         if thread_is_unread(&removed) {

@@ -46,13 +46,13 @@ fn build_header_item<'a>(
     width: usize,
     state: &AppState,
 ) -> ListItem<'a> {
-    let bar = if is_selected && sidebar_focused {
-        Span::styled("▎ ", Style::default().fg(state.theme.accent))
-    } else {
-        Span::raw("  ")
-    };
+    let focused_selection = is_selected && sidebar_focused;
+    let bar = selection_bar(focused_selection, &state.theme);
     let chevron = if header.collapsed { "▸ " } else { "▾ " };
     let badge_span = collapsed_header_badge(header, &state.theme);
+    let muted_span = header
+        .muted
+        .then(|| Span::styled(" 🔇", Style::default().fg(state.theme.text_muted)));
 
     let title = sanitize_terminal_text(&crate::i18n::format_sidebar_section_title(&header.title));
     let raw_label = if header.collapsed {
@@ -61,26 +61,37 @@ fn build_header_item<'a>(
         title
     };
     let left_prefix_w = 2 + Span::raw(chevron).width();
+    let muted_w = muted_span.as_ref().map_or(0, Span::width);
     let badge_w = badge_span.as_ref().map_or(0, Span::width);
-    let max_label_w = width.saturating_sub(left_prefix_w + badge_w + usize::from(badge_w > 0) + 1);
+    let max_label_w =
+        width.saturating_sub(left_prefix_w + muted_w + badge_w + usize::from(badge_w > 0) + 1);
     let label = truncate_to_width(&raw_label, max_label_w);
-    let label_fg = if is_selected && sidebar_focused {
+    let label_w = Span::raw(&label).width();
+    let label_fg = if focused_selection {
         state.theme.text
     } else {
         state.theme.text_muted
     };
+    let label_style =
+        Style::new()
+            .fg(label_fg)
+            .add_modifier(if header.muted && !focused_selection {
+                Modifier::DIM
+            } else {
+                Modifier::BOLD
+            });
 
     let mut spans = vec![
         bar,
         Span::styled(chevron, Style::default().fg(state.theme.text_muted)),
-        Span::styled(
-            label.clone(),
-            Style::default().fg(label_fg).add_modifier(Modifier::BOLD),
-        ),
+        Span::styled(label, label_style),
     ];
+    if let Some(muted) = muted_span {
+        spans.push(muted);
+    }
     if let Some(badge) = badge_span {
         let pad = width
-            .saturating_sub(left_prefix_w + Span::raw(&label).width() + badge_w + 1)
+            .saturating_sub(left_prefix_w + label_w + muted_w + badge_w + 1)
             .max(1);
         spans.push(Span::raw(" ".repeat(pad)));
         spans.push(badge);
@@ -180,11 +191,7 @@ fn build_pinned_view_item<'a>(
     (is_selected, sidebar_focused, width): (bool, bool, usize),
     theme: &Theme,
 ) -> ListItem<'a> {
-    let bar = if spec.is_active || (is_selected && sidebar_focused) {
-        Span::styled("▎ ", Style::default().fg(theme.accent))
-    } else {
-        Span::raw("  ")
-    };
+    let bar = selection_bar(spec.is_active || (is_selected && sidebar_focused), theme);
     let left_prefix_w = 2 + Span::raw(spec.prefix).width();
     let badge_w = spec.badge.as_ref().map_or(0, Span::width);
     let trailing_pad = usize::from(badge_w > 0);
@@ -234,11 +241,7 @@ fn build_channel_item<'a>(
         state.main_view == MainView::Channel && state.active_channel_id == Some(entry.channel.id);
     let (prefix, prefix_color) = channel_prefix(entry, &state.theme);
 
-    let bar = if is_active || (is_selected && sidebar_focused) {
-        Span::styled("▎ ", Style::default().fg(state.theme.accent))
-    } else {
-        Span::raw("  ")
-    };
+    let bar = selection_bar(is_active || (is_selected && sidebar_focused), &state.theme);
 
     let name_style = channel_name_style(
         entry,
@@ -259,7 +262,7 @@ fn build_channel_item<'a>(
     let min_gap = usize::from(badge_w > 0);
     let max_label_w =
         width.saturating_sub(left_prefix_w + draft_w + badge_w + min_gap + trailing_pad);
-    let label = truncate_to_width(&sanitize_terminal_text(&entry.label), max_label_w);
+    let label = truncate_to_width(&state.format_channel_label(entry), max_label_w);
     let label_w = Span::raw(&label).width();
 
     let mut spans = vec![
@@ -320,6 +323,14 @@ fn channel_name_style(
         style = style.add_modifier(Modifier::BOLD);
     }
     style
+}
+
+fn selection_bar(active: bool, theme: &Theme) -> Span<'static> {
+    if active {
+        Span::styled("▎ ", Style::new().fg(theme.accent))
+    } else {
+        Span::raw("  ")
+    }
 }
 
 const fn channel_prefix(entry: &ChannelEntry, theme: &Theme) -> (&'static str, Color) {

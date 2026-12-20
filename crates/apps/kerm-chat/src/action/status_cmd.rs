@@ -27,11 +27,11 @@ pub(super) fn cmd_status(state: &mut AppState, arg: Option<String>) -> Vec<Effec
     if let Some(status) = PresenceState::parse_standard(trimmed) {
         return emit_status_update(state, status);
     }
+    if trimmed.eq_ignore_ascii_case("custom") {
+        state.set_error(t!("cmd.custom_status_usage").into_owned());
+        return Vec::new();
+    }
     if let Some(custom) = parse_custom_status_arg(trimmed) {
-        if custom.is_empty() {
-            state.set_error(t!("cmd.custom_status_usage").into_owned());
-            return Vec::new();
-        }
         return emit_set_custom_status(state, custom);
     }
     state.set_error(t!("cmd.status_unknown", status = trimmed).into_owned());

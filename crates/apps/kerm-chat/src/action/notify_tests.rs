@@ -234,11 +234,17 @@ fn notification_mentions_mode_triggers_on_mentions_and_dms_only() {
 #[test]
 fn notification_suppressed_for_focus_self_dnd_muted_and_preview_off() {
     let now = Instant::now();
-    let (mut state, me_id, bob_id, pub_ch_id, _dm_ch_id) = setup_notify_state(NotifyMode::All);
+    let (mut state, me_id, bob_id, pub_ch_id, dm_ch_id) = setup_notify_state(NotifyMode::All);
     let plain = test_post(Uuid::from_u128(10), pub_ch_id, bob_id, "plain chat");
+    let other_dm = test_post(Uuid::from_u128(14), dm_ch_id, bob_id, "dm while focused");
 
+    state.active_channel_id = Some(pub_ch_id);
     state.terminal_focused = true;
     assert!(maybe_notify_incoming_post(&mut state, &plain, now).is_none());
+    assert!(
+        maybe_notify_incoming_post(&mut state, &other_dm, now).is_some(),
+        "focused terminal must still notify for other channels"
+    );
     state.terminal_focused = false;
 
     let self_post = test_post(Uuid::from_u128(13), pub_ch_id, me_id, "my own msg");
@@ -586,4 +592,198 @@ fn notify_settings_modal_handles_mouse() {
         }),
     );
     assert_eq!(state.overlay, Overlay::None);
+}
+
+#[test]
+fn focused_terminal_respects_main_view_and_open_thread_scope() {
+    use crate::state::MainView;
+
+    let now = Instant::now();
+    let (mut state, _me_id, bob_id, pub_ch_id, _dm_ch_id) = setup_notify_state(NotifyMode::All);
+    let open_root = Uuid::from_u128(700);
+    let other_root = Uuid::from_u128(701);
+
+    state.terminal_focused = true;
+    state.active_channel_id = Some(pub_ch_id);
+    let _ = state.open_thread(pub_ch_id, test_post(open_root, pub_ch_id, bob_id, "root"));
+
+    let mut open_reply = test_post(Uuid::from_u128(710), pub_ch_id, bob_id, "open reply");
+    open_reply.root_id = Some(open_root);
+    assert!(maybe_notify_incoming_post(&mut state, &open_reply, now).is_none());
+
+    let mut other_reply = test_post(Uuid::from_u128(711), pub_ch_id, bob_id, "other reply");
+    other_reply.root_id = Some(other_root);
+    assert!(maybe_notify_incoming_post(&mut state, &other_reply, now).is_some());
+
+    // In Drafts view, neither active channel nor RHS thread is viewed -> root post notifies.
+    state.main_view = MainView::Drafts;
+    let root_post = test_post(Uuid::from_u128(712), pub_ch_id, bob_id, "in hidden channel");
+    assert!(
+        maybe_notify_incoming_post(&mut state, &root_post, now + CHANNEL_NOTIFY_COOLDOWN).is_some()
+    );
+
+    // In Threads view, active channel root posts notify while the open detail thread is suppressed.
+    state.main_view = MainView::Threads;
+    assert!(
+        maybe_notify_incoming_post(&mut state, &root_post, now + CHANNEL_NOTIFY_COOLDOWN * 2)
+            .is_some()
+    );
+    assert!(
+        maybe_notify_incoming_post(&mut state, &open_reply, now + CHANNEL_NOTIFY_COOLDOWN * 3)
+            .is_none()
+    );
+}
+
+#[test]
+fn notification_suppresses_system_ephemeral_ooo_and_unfollowed_threads_and_strips_markdown() {
+    use kerm_chat_api::models::post::EPHEMERAL_POST_TYPE;
+    use kerm_chat_core::domain::ThreadsFilter;
+
+    let now = Instant::now();
+    let (mut state, me_id, bob_id, pub_ch_id, _dm_ch_id) = setup_notify_state(NotifyMode::All);
+
+    let mut sys_post = test_post(Uuid::from_u128(801), pub_ch_id, bob_id, "joined");
+    sys_post.kind = Some("system_join_channel".to_owned());
+    assert!(maybe_notify_incoming_post(&mut state, &sys_post, now).is_none());
+
+    let mut eph_post = test_post(Uuid::from_u128(802), pub_ch_id, bob_id, "ephemeral");
+    eph_post.kind = Some(EPHEMERAL_POST_TYPE.to_owned());
+    assert!(maybe_notify_incoming_post(&mut state, &eph_post, now).is_none());
+
+    state
+        .statuses
+        .insert(me_id, PresenceState::Other("ooo".to_owned()));
+    let md_post = test_post(
+        Uuid::from_u128(803),
+        pub_ch_id,
+        bob_id,
+        "Check **bold**, _italic_, `code`, and [docs](https://example.com)",
+    );
+    assert!(maybe_notify_incoming_post(&mut state, &md_post, now).is_none());
+    state.statuses.insert(me_id, PresenceState::Online);
+
+    assert_eq!(
+        maybe_notify_incoming_post(&mut state, &md_post, now),
+        Some(Effect::Session(SessionEffect::Notify {
+            title: "#general".to_owned(),
+            body: "Bob: Check bold, italic, code, and docs".to_owned(),
+            desktop: true,
+            bell: false,
+        }))
+    );
+
+    // Complete All Threads inbox with zero followed threads marks other threads unfollowed.
+    let req = state.threads_view.begin_load(ThreadsFilter::All, true);
+    state
+        .threads_view
+        .apply_loaded(req, ThreadsFilter::All, false, Vec::new());
+    let mut unfollowed_reply = test_post(Uuid::from_u128(804), pub_ch_id, bob_id, "plain reply");
+    unfollowed_reply.root_id = Some(Uuid::from_u128(800));
+    assert!(
+        maybe_notify_incoming_post(&mut state, &unfollowed_reply, now + CHANNEL_NOTIFY_COOLDOWN)
+            .is_none()
+    );
+
+    let mut mention_reply = test_post(Uuid::from_u128(805), pub_ch_id, bob_id, "hey @alice");
+    mention_reply.root_id = Some(Uuid::from_u128(800));
+    assert!(
+        maybe_notify_incoming_post(&mut state, &mention_reply, now + CHANNEL_NOTIFY_COOLDOWN)
+            .is_some()
+    );
+}
+
+#[test]
+fn unfollow_refollow_and_realtime_thread_event_update_notification_follow_state() {
+    use kerm_chat_core::domain::ThreadsFilter;
+
+    let now = Instant::now();
+    let (mut state, _me_id, bob_id, pub_ch_id, _dm_ch_id) = setup_notify_state(NotifyMode::All);
+    let (t1, t2) = (Uuid::from_u128(850), Uuid::from_u128(851));
+
+    let req = state.threads_view.begin_load(ThreadsFilter::All, true);
+    state
+        .threads_view
+        .apply_loaded(req, ThreadsFilter::All, false, Vec::new());
+    assert!(state.threads_view.inbox.is_complete_all_snapshot());
+
+    state.remove_unfollowed_thread_local(t1);
+    let mut reply_t1 = test_post(Uuid::from_u128(860), pub_ch_id, bob_id, "follow up");
+    reply_t1.root_id = Some(t1);
+    assert!(maybe_notify_incoming_post(&mut state, &reply_t1, now).is_none());
+
+    // Replying/re-following T1 restores notifications for non-mention replies in T1.
+    state.threads_view.inbox.mark_followed(t1);
+    assert!(maybe_notify_incoming_post(&mut state, &reply_t1, now).is_some());
+
+    // A realtime thread_follow_changed outside Threads view invalidates the complete snapshot.
+    let generation = state.workspace_generation;
+    let _ = reduce(
+        &mut state,
+        Action::Realtime {
+            generation,
+            event: kerm_chat_rt::RealtimeEvent::Domain {
+                scope: kerm_chat_rt::EventScope::Posts,
+                channel: Some("private-team.test".to_owned()),
+                event_name: kerm_chat_rt::EVENT_THREAD_FOLLOW_CHANGED.to_owned(),
+                data: None,
+            },
+        },
+    );
+    assert!(!state.threads_view.inbox.is_complete_all_snapshot());
+
+    let mut reply_t2 = test_post(Uuid::from_u128(861), pub_ch_id, bob_id, "new thread reply");
+    reply_t2.root_id = Some(t2);
+    assert!(
+        maybe_notify_incoming_post(&mut state, &reply_t2, now + CHANNEL_NOTIFY_COOLDOWN).is_some()
+    );
+}
+
+#[test]
+fn reconnect_and_lagged_outside_threads_view_invalidate_complete_snapshot() {
+    use kerm_chat_core::domain::ThreadsFilter;
+    use kerm_chat_rt::{ConnectionState, RealtimeEvent};
+
+    let (mut state, ..) = setup_notify_state(NotifyMode::All);
+    let generation = state.workspace_generation;
+
+    let req = state.threads_view.begin_load(ThreadsFilter::All, true);
+    state
+        .threads_view
+        .apply_loaded(req, ThreadsFilter::All, false, Vec::new());
+    assert!(state.threads_view.inbox.is_complete_all_snapshot());
+
+    let _ = reduce(
+        &mut state,
+        Action::Realtime {
+            generation,
+            event: RealtimeEvent::Connection(ConnectionState::Reconnecting {
+                attempt: 1,
+                delay_secs: 1,
+            }),
+        },
+    );
+    let _ = reduce(
+        &mut state,
+        Action::Realtime {
+            generation,
+            event: RealtimeEvent::Connection(ConnectionState::Connected),
+        },
+    );
+    assert!(!state.threads_view.inbox.is_complete_all_snapshot());
+
+    // Reloading All clears snapshot_stale; a Lagged event outside Threads view marks it stale again.
+    let req2 = state.threads_view.begin_load(ThreadsFilter::All, true);
+    state
+        .threads_view
+        .apply_loaded(req2, ThreadsFilter::All, false, Vec::new());
+    assert!(state.threads_view.inbox.is_complete_all_snapshot());
+
+    let _ = reduce(
+        &mut state,
+        Action::Realtime {
+            generation,
+            event: RealtimeEvent::Lagged { dropped: 5 },
+        },
+    );
+    assert!(!state.threads_view.inbox.is_complete_all_snapshot());
 }

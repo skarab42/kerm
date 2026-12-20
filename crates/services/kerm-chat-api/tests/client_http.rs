@@ -2033,3 +2033,72 @@ async fn get_cloud_limits_handles_bool_php_int_omitted_and_extra_fields()
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn set_socket_id_propagates_x_socket_id_header_across_clones_and_clears()
+-> Result<(), Box<dyn std::error::Error>> {
+    let sub = Subdomain::parse("acme")?;
+
+    let (url, rx) = spawn_single_response_server(json_ok_response("{}"))?;
+    let client = make_client(url)?;
+    let cloned = client.clone();
+
+    client.set_socket_id(Some("4219.8831"));
+    assert_eq!(cloned.socket_id().as_deref(), Some("4219.8831"));
+
+    let _ = cloned.get_cloud_limits(&sub).await?;
+    let req = rx.recv()?;
+    assert!(
+        req.headers
+            .to_ascii_lowercase()
+            .contains("x-socket-id: 4219.8831"),
+        "expected x-socket-id header, got {:?}",
+        req.headers
+    );
+
+    let (url2, rx2) = spawn_single_response_server(json_ok_response("{}"))?;
+    let client2 = make_client(url2)?;
+    client2.set_socket_id(Some("1.2"));
+    client2.set_socket_id(None);
+    assert_eq!(client2.socket_id(), None);
+
+    let _ = client2.get_cloud_limits(&sub).await?;
+    let req2 = rx2.recv()?;
+    assert!(
+        !req2.headers.to_ascii_lowercase().contains("x-socket-id:"),
+        "expected no x-socket-id header after clear, got {:?}",
+        req2.headers
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn clear_socket_id_if_only_clears_when_matching_current_socket_id()
+-> Result<(), Box<dyn std::error::Error>> {
+    let sub = Subdomain::parse("acme")?;
+    let (url, rx) = spawn_single_response_server(json_ok_response("{}"))?;
+    let client = make_client(url)?;
+    let cloned = client.clone();
+
+    client.set_socket_id(Some("100.1"));
+    cloned.set_socket_id(Some("200.2"));
+
+    // Stale session teardown must not clear the newer session's socket_id.
+    client.clear_socket_id_if("100.1");
+    assert_eq!(client.socket_id().as_deref(), Some("200.2"));
+
+    let _ = client.get_cloud_limits(&sub).await?;
+    let req = rx.recv()?;
+    assert!(
+        req.headers
+            .to_ascii_lowercase()
+            .contains("x-socket-id: 200.2"),
+        "expected newer x-socket-id header to remain, got {:?}",
+        req.headers
+    );
+
+    // Matching teardown (including whitespace trimming) clears the socket_id across clones.
+    client.clear_socket_id_if("  200.2  ");
+    assert_eq!(cloned.socket_id(), None);
+    Ok(())
+}

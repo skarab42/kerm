@@ -152,6 +152,9 @@ fn reduce_post_sent(state: &mut AppState, generation: u64, sent: SentPost) -> Ve
     if state.drafts.protected_channel_draft == Some(channel_id) {
         state.drafts.protected_channel_draft = None;
     }
+    if sent.post.root_id.is_none() {
+        state.threads_view.inbox.mark_followed(sent.post.id);
+    }
     state.upsert_post(sent.post);
     let mut effects = drafts::clear_sent_draft_if_unchanged(
         state,
@@ -171,7 +174,7 @@ fn reduce_post_updated(state: &mut AppState, post: Post) -> Vec<Effect> {
 }
 
 fn reduce_post_deleted(state: &mut AppState, channel_id: Uuid, post_id: Uuid) -> Vec<Effect> {
-    if state.active_channel_id == Some(channel_id) {
+    if state.is_channel_visible(channel_id) {
         state.remove_post_by_id(post_id);
     }
     state.set_info(rust_i18n::t!("messages.deleted").into_owned());
