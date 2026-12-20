@@ -12,13 +12,14 @@ use kerm_chat_api::{
 };
 use kerm_chat_core::{
     config::NotifyMode,
-    notify::{IncomingPostNotifyContext, should_notify_incoming_post},
+    markdown::strip_markdown_to_plain_text,
+    notify::{IncomingPostNotifyContext, resolve_thread_follow_state, should_notify_incoming_post},
 };
 use kerm_tui::{NotifySettingsOutcome, sanitize_terminal_text};
 use rust_i18n::t;
 
 use super::{Effect, SessionEffect};
-use crate::state::{AppState, NotifySettingsState, Overlay};
+use crate::state::{AppState, MainView, NotifySettingsState, Overlay};
 
 /// Default terminal window/tab title when unread count is zero or title badges are disabled.
 pub(crate) const BASE_WINDOW_TITLE: &str = "kerm-chat";
@@ -76,15 +77,28 @@ pub(crate) fn maybe_notify_incoming_post(
         ChannelNotifyProps::default,
         ChannelMember::parsed_notify_props,
     );
+    let (viewed_channel_id, viewed_thread_id) = resolve_viewed_targets(state);
+    let locally_authored_root = post
+        .root_id
+        .is_some_and(|root_id| is_locally_authored_root(state, root_id, me.id));
+    let thread_follow = resolve_thread_follow_state(
+        &state.threads_view.inbox,
+        post.root_id,
+        channel_notify.channel_auto_follow_threads,
+        locally_authored_root,
+    );
     let ctx = IncomingPostNotifyContext {
         config: state.notifications,
         client_focused: state.terminal_focused,
+        viewed_channel_id,
+        viewed_thread_id,
         me_id: me.id,
         me_username: &me.username,
         me_status: state.statuses.get(&me.id),
         channel_kind,
         channel_muted: is_channel_muted(state, post.channel_id),
         channel_notify,
+        thread_follow,
     };
     if !should_notify_incoming_post(&ctx, post, &mut state.last_notify_at, now) {
         return None;
@@ -225,6 +239,30 @@ fn parse_notify_channel_arg(trimmed: &str) -> Option<NotifyChannelArg<'_>> {
     })
 }
 
+fn resolve_viewed_targets(state: &AppState) -> (Option<uuid::Uuid>, Option<uuid::Uuid>) {
+    let viewed_channel_id = (state.main_view == MainView::Channel)
+        .then_some(state.active_channel_id)
+        .flatten();
+    let viewed_thread_id = matches!(state.main_view, MainView::Channel | MainView::Threads)
+        .then(|| state.thread.as_deref().map(|t| t.session.root_post_id))
+        .flatten();
+    (viewed_channel_id, viewed_thread_id)
+}
+
+fn is_locally_authored_root(state: &AppState, root_id: uuid::Uuid, me_id: uuid::Uuid) -> bool {
+    state
+        .stream
+        .buffer
+        .posts
+        .iter()
+        .any(|p| p.id == root_id && p.user_id == me_id)
+        || state
+            .thread
+            .as_deref()
+            .and_then(|t| t.session.root_post(&t.stream.buffer))
+            .is_some_and(|root| root.id == root_id && root.user_id == me_id)
+}
+
 fn is_channel_muted(state: &AppState, channel_id: uuid::Uuid) -> bool {
     state
         .members
@@ -262,11 +300,13 @@ fn format_notification_body(state: &AppState, post: &Post, show_preview: bool) -
     if !show_preview {
         return t!("notify.new_message").into_owned();
     }
-    let text = sanitize_terminal_text(&post.message);
+    let plain = strip_markdown_to_plain_text(&post.message);
+    let text = sanitize_terminal_text(&plain);
     let snippet = if !text.trim().is_empty() {
         text.trim().to_owned()
     } else if let Some(summary) = post.attachment_summary() {
-        sanitize_terminal_text(&summary).trim().to_owned()
+        let plain_summary = strip_markdown_to_plain_text(&summary);
+        sanitize_terminal_text(&plain_summary).trim().to_owned()
     } else {
         t!("notify.new_message").into_owned()
     };

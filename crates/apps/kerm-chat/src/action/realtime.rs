@@ -113,6 +113,8 @@ fn build_reconnect_resync_effects(state: &mut AppState) -> Vec<Effect> {
         {
             push_open_thread_refresh(state, generation, subdomain, thread_ch, &mut effects);
         }
+    } else {
+        state.threads_view.inbox.mark_snapshot_stale();
     }
     effects
 }

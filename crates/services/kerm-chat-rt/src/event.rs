@@ -91,6 +91,9 @@ pub const EVENT_THREAD_READ_CHANGED: &str = "thread_read_changed";
 /// Normalized Pusher event name for thread follow-state updates.
 pub const EVENT_THREAD_FOLLOW_CHANGED: &str = "thread_follow_changed";
 
+/// Normalized Pusher event name for thread summary updates.
+pub const EVENT_THREAD_UPDATED: &str = "thread_updated";
+
 /// Normalized Pusher event name for scheduled post creation.
 pub const EVENT_SCHEDULED_POST_CREATED: &str = "scheduled_post_created";
 
@@ -129,7 +132,7 @@ const POST_EVENTS: &[&str] = &[
     EVENT_EPHEMERAL_MESSAGE,
     "reaction_added",
     "reaction_removed",
-    "thread_updated",
+    EVENT_THREAD_UPDATED,
     EVENT_THREAD_READ_CHANGED,
     EVENT_THREAD_FOLLOW_CHANGED,
     EVENT_SCHEDULED_POST_CREATED,

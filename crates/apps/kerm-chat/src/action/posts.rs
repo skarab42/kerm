@@ -152,6 +152,9 @@ fn reduce_post_sent(state: &mut AppState, generation: u64, sent: SentPost) -> Ve
     if state.drafts.protected_channel_draft == Some(channel_id) {
         state.drafts.protected_channel_draft = None;
     }
+    if sent.post.root_id.is_none() {
+        state.threads_view.inbox.mark_followed(sent.post.id);
+    }
     state.upsert_post(sent.post);
     let mut effects = drafts::clear_sent_draft_if_unchanged(
         state,

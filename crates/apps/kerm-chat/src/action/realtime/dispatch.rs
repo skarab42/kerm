@@ -10,7 +10,7 @@ use kerm_chat_core::realtime::{
 };
 use kerm_chat_rt::{
     EVENT_EMOJI_ADDED, EVENT_EPHEMERAL_MESSAGE, EVENT_POST_DELETED, EVENT_POST_EDITED,
-    EVENT_POSTED, EventScope,
+    EVENT_POSTED, EVENT_THREAD_FOLLOW_CHANGED, EVENT_THREAD_UPDATED, EventScope,
 };
 use serde_json::Value;
 use uuid::Uuid;
@@ -176,6 +176,11 @@ fn push_post_event_stream_refreshes(
     }
     if state.main_view == MainView::Threads {
         effects.extend(threads_view::refresh_threads_view(state));
+    } else if matches!(
+        event_name,
+        EVENT_THREAD_FOLLOW_CHANGED | EVENT_THREAD_UPDATED
+    ) {
+        state.threads_view.inbox.mark_snapshot_stale();
     }
 }
 

@@ -8,8 +8,8 @@ use std::{
 
 use kerm_chat_api::models::{
     channel::{
-        ChannelIgnoreMentions, ChannelNotifyLevel, ChannelNotifyProps, ChannelThreadNotify,
-        ChannelType,
+        ChannelAutoFollowThreads, ChannelIgnoreMentions, ChannelNotifyLevel, ChannelNotifyProps,
+        ChannelThreadNotify, ChannelType,
     },
     post::Post,
     user::PresenceState,
@@ -19,10 +19,23 @@ use uuid::Uuid;
 use crate::{
     config::{NotificationConfig, NotifyMode},
     domain::{ChannelEntry, effective_mention_count},
+    threads_view::ThreadsInbox,
 };
 
 /// Minimum interval between notifications for the same channel to prevent alert storms.
 pub const CHANNEL_NOTIFY_COOLDOWN: Duration = Duration::from_secs(3);
+
+/// Known CRT follow state for the parent thread of an incoming thread reply.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ThreadFollowState {
+    /// Follow state is not known locally (e.g. Threads inbox not fully loaded).
+    #[default]
+    Unknown,
+    /// Thread is known to be followed by the user.
+    Followed,
+    /// Thread is known to be unfollowed by the user.
+    Unfollowed,
+}
 
 /// Context needed to decide whether an incoming realtime post should trigger a notification.
 #[derive(Debug, Clone, Copy)]
@@ -31,11 +44,15 @@ pub struct IncomingPostNotifyContext<'a> {
     pub config: NotificationConfig,
     /// Whether the client UI/window currently has focus.
     pub client_focused: bool,
+    /// Channel currently visible in the main message stream (`None` outside channel view).
+    pub viewed_channel_id: Option<Uuid>,
+    /// Root post ID of the thread currently visible in the thread detail pane, if any.
+    pub viewed_thread_id: Option<Uuid>,
     /// Authenticated user ID.
     pub me_id: Uuid,
     /// Authenticated username used for `@username` mention matching.
     pub me_username: &'a str,
-    /// Authenticated user's current presence status (DND suppresses notifications).
+    /// Authenticated user's current presence status (DND and OOO suppress notifications).
     pub me_status: Option<&'a PresenceState>,
     /// Kind of the channel receiving the post (`Direct` / `Group` always match `Mentions` mode).
     pub channel_kind: Option<ChannelType>,
@@ -43,6 +60,35 @@ pub struct IncomingPostNotifyContext<'a> {
     pub channel_muted: bool,
     /// Per-channel notification preferences parsed from `ChannelMember.notify_props`.
     pub channel_notify: ChannelNotifyProps,
+    /// Known CRT follow state for the post's parent thread (ignored for root posts).
+    pub thread_follow: ThreadFollowState,
+}
+
+/// Resolves the known CRT follow state for an incoming post from local inbox state, per-channel
+/// auto-follow configuration, and whether the local user authored the root post.
+#[must_use]
+pub fn resolve_thread_follow_state(
+    inbox: &ThreadsInbox,
+    root_id: Option<Uuid>,
+    channel_auto_follow: ChannelAutoFollowThreads,
+    locally_authored_root: bool,
+) -> ThreadFollowState {
+    let Some(root_id) = root_id else {
+        return ThreadFollowState::Unknown;
+    };
+    if inbox.is_explicitly_unfollowed(root_id) {
+        return ThreadFollowState::Unfollowed;
+    }
+    if inbox.contains_thread(root_id)
+        || channel_auto_follow == ChannelAutoFollowThreads::On
+        || locally_authored_root
+    {
+        return ThreadFollowState::Followed;
+    }
+    if inbox.is_complete_all_snapshot() {
+        return ThreadFollowState::Unfollowed;
+    }
+    ThreadFollowState::Unknown
 }
 
 /// Computes total unread count across non-muted channels, mentions in muted channels,
@@ -79,9 +125,11 @@ pub fn should_notify_incoming_post<S: BuildHasher>(
 ) -> bool {
     if ctx.config.mode == NotifyMode::Off
         || (!ctx.config.desktop && !ctx.config.bell)
-        || ctx.client_focused
+        || is_post_in_viewed_target(ctx, post)
         || post.user_id == ctx.me_id
-        || ctx.me_status == Some(&PresenceState::Dnd)
+        || post.is_system()
+        || post.is_ephemeral()
+        || is_suppressed_presence(ctx.me_status)
         || ctx.channel_muted
     {
         return false;
@@ -99,9 +147,33 @@ pub fn should_notify_incoming_post<S: BuildHasher>(
     true
 }
 
+fn is_post_in_viewed_target(ctx: &IncomingPostNotifyContext<'_>, post: &Post) -> bool {
+    ctx.client_focused
+        && post.root_id.map_or_else(
+            || ctx.viewed_channel_id == Some(post.channel_id),
+            |root_id| ctx.viewed_thread_id == Some(root_id),
+        )
+}
+
+fn is_suppressed_presence(status: Option<&PresenceState>) -> bool {
+    match status {
+        Some(PresenceState::Dnd) => true,
+        Some(PresenceState::Other(raw)) => raw.trim().eq_ignore_ascii_case("ooo"),
+        _ => false,
+    }
+}
+
 fn channel_desktop_allows_post(ctx: &IncomingPostNotifyContext<'_>, post: &Post) -> bool {
     if post.is_thread_reply() && ctx.channel_notify.desktop_threads == ChannelThreadNotify::None {
         return false;
+    }
+    if post.is_thread_reply() && ctx.thread_follow == ThreadFollowState::Unfollowed {
+        return ctx.channel_notify.desktop != ChannelNotifyLevel::None
+            && post_mentions_user_with(
+                &post.message,
+                ctx.me_username,
+                ctx.channel_notify.ignore_channel_mentions != ChannelIgnoreMentions::On,
+            );
     }
     match ctx.channel_notify.desktop {
         ChannelNotifyLevel::None => false,
@@ -190,8 +262,8 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        CHANNEL_NOTIFY_COOLDOWN, IncomingPostNotifyContext, post_mentions_user,
-        should_notify_incoming_post, total_unread_badge_count,
+        CHANNEL_NOTIFY_COOLDOWN, IncomingPostNotifyContext, ThreadFollowState, post_mentions_user,
+        resolve_thread_follow_state, should_notify_incoming_post, total_unread_badge_count,
     };
     use crate::{
         config::{NotificationConfig, NotifyMode},
@@ -267,12 +339,15 @@ mod tests {
                 preview: true,
             },
             client_focused: false,
+            viewed_channel_id: None,
+            viewed_thread_id: None,
             me_id,
             me_username: "alice",
             me_status: Some(&PresenceState::Online),
             channel_kind: Some(ChannelType::Public),
             channel_muted: false,
             channel_notify: kerm_chat_api::ChannelNotifyProps::default(),
+            thread_follow: ThreadFollowState::Unknown,
         }
     }
 
@@ -399,5 +474,203 @@ mod tests {
         };
         assert!(!check(no_threads, &reply));
         assert!(check(no_threads, &direct));
+    }
+
+    #[test]
+    fn focused_client_suppresses_only_currently_viewed_channel_or_thread() {
+        let (me_id, bob_id) = (Uuid::from_u128(103), Uuid::from_u128(203));
+        let (active_ch, other_ch, open_root, other_root) = (
+            Uuid::from_u128(303),
+            Uuid::from_u128(304),
+            Uuid::from_u128(403),
+            Uuid::from_u128(404),
+        );
+        let t0 = Instant::now();
+        let focused = IncomingPostNotifyContext {
+            config: NotificationConfig {
+                mode: NotifyMode::All,
+                ..base_notify_ctx(me_id).config
+            },
+            client_focused: true,
+            viewed_channel_id: Some(active_ch),
+            viewed_thread_id: Some(open_root),
+            ..base_notify_ctx(me_id)
+        };
+
+        let active_root = sample_post(active_ch, bob_id, "hi");
+        let other_ch_post = sample_post(other_ch, bob_id, "ping");
+        assert!(!should_notify_incoming_post(
+            &focused,
+            &active_root,
+            &mut HashMap::new(),
+            t0
+        ));
+        assert!(should_notify_incoming_post(
+            &focused,
+            &other_ch_post,
+            &mut HashMap::new(),
+            t0
+        ));
+
+        let mut open_thread_reply = sample_post(active_ch, bob_id, "in open thread");
+        open_thread_reply.root_id = Some(open_root);
+        let mut other_thread_reply = sample_post(active_ch, bob_id, "in other thread");
+        other_thread_reply.root_id = Some(other_root);
+        assert!(!should_notify_incoming_post(
+            &focused,
+            &open_thread_reply,
+            &mut HashMap::new(),
+            t0
+        ));
+        assert!(should_notify_incoming_post(
+            &focused,
+            &other_thread_reply,
+            &mut HashMap::new(),
+            t0
+        ));
+    }
+
+    #[test]
+    fn system_ephemeral_and_ooo_presence_are_suppressed_while_integrations_notify() {
+        let (me_id, bob_id, ch_id) = (
+            Uuid::from_u128(104),
+            Uuid::from_u128(204),
+            Uuid::from_u128(305),
+        );
+        let t0 = Instant::now();
+        let all = IncomingPostNotifyContext {
+            config: NotificationConfig {
+                mode: NotifyMode::All,
+                ..base_notify_ctx(me_id).config
+            },
+            ..base_notify_ctx(me_id)
+        };
+        let fires = |ctx: &IncomingPostNotifyContext<'_>, post: &Post| {
+            should_notify_incoming_post(ctx, post, &mut HashMap::new(), t0)
+        };
+
+        let mut system_post = sample_post(ch_id, bob_id, "bob joined");
+        system_post.kind = Some("system_join_channel".to_owned());
+        assert!(!fires(&all, &system_post));
+
+        let mut ephemeral_post = sample_post(ch_id, bob_id, "only visible to you");
+        ephemeral_post.kind = Some(kerm_chat_api::models::post::EPHEMERAL_POST_TYPE.to_owned());
+        assert!(!fires(&all, &ephemeral_post));
+
+        let mut bot_post = sample_post(ch_id, bob_id, "deploy succeeded");
+        bot_post
+            .props
+            .insert("from_bot".to_owned(), serde_json::json!("true"));
+        assert!(fires(&all, &bot_post));
+
+        let mut webhook_post = sample_post(ch_id, bob_id, "alert triggered");
+        webhook_post
+            .props
+            .insert("from_webhook".to_owned(), serde_json::json!("true"));
+        assert!(fires(&all, &webhook_post));
+
+        let ooo_status = PresenceState::Other("OOO".to_owned());
+        let ooo_ctx = IncomingPostNotifyContext {
+            me_status: Some(&ooo_status),
+            ..all
+        };
+        assert!(!fires(&ooo_ctx, &sample_post(ch_id, bob_id, "hi @alice")));
+    }
+
+    #[test]
+    fn unfollowed_thread_suppresses_non_mentions_but_allows_direct_mentions() {
+        use kerm_chat_api::{ChannelIgnoreMentions, ChannelNotifyLevel, ChannelNotifyProps};
+
+        let (me_id, bob_id, ch_id, root_id) = (
+            Uuid::from_u128(105),
+            Uuid::from_u128(205),
+            Uuid::from_u128(306),
+            Uuid::from_u128(406),
+        );
+        let t0 = Instant::now();
+        let unfollowed = IncomingPostNotifyContext {
+            config: NotificationConfig {
+                mode: NotifyMode::All,
+                ..base_notify_ctx(me_id).config
+            },
+            thread_follow: ThreadFollowState::Unfollowed,
+            ..base_notify_ctx(me_id)
+        };
+        let reply = |msg: &str| {
+            let mut post = sample_post(ch_id, bob_id, msg);
+            post.root_id = Some(root_id);
+            post
+        };
+        let fires = |ctx: &IncomingPostNotifyContext<'_>, post: &Post| {
+            should_notify_incoming_post(ctx, post, &mut HashMap::new(), t0)
+        };
+
+        assert!(!fires(&unfollowed, &reply("plain reply")));
+        assert!(fires(&unfollowed, &reply("hey @alice look")));
+
+        let ignore_ch = IncomingPostNotifyContext {
+            channel_notify: ChannelNotifyProps {
+                ignore_channel_mentions: ChannelIgnoreMentions::On,
+                ..ChannelNotifyProps::default()
+            },
+            ..unfollowed
+        };
+        assert!(!fires(&ignore_ch, &reply("ping @channel")));
+
+        let desktop_none = IncomingPostNotifyContext {
+            channel_notify: ChannelNotifyProps {
+                desktop: ChannelNotifyLevel::None,
+                ..ChannelNotifyProps::default()
+            },
+            ..unfollowed
+        };
+        assert!(!fires(&desktop_none, &reply("hey @alice look")));
+    }
+
+    #[test]
+    fn resolve_thread_follow_state_handles_precedence_refollow_and_stale_snapshot() {
+        use kerm_chat_api::ChannelAutoFollowThreads;
+
+        use crate::{domain::ThreadsFilter, threads_view::ThreadsInbox};
+
+        let (t1, t2) = (Uuid::from_u128(501), Uuid::from_u128(502));
+        let mut inbox = ThreadsInbox::default();
+        let req = inbox.begin_load(ThreadsFilter::All, true);
+        assert!(inbox.apply_loaded(req, ThreadsFilter::All, false, Vec::new()));
+        assert!(inbox.is_complete_all_snapshot());
+
+        // Absent from complete All snapshot -> Unfollowed unless auto-follow or locally authored.
+        assert_eq!(
+            resolve_thread_follow_state(&inbox, Some(t1), ChannelAutoFollowThreads::Off, false),
+            ThreadFollowState::Unfollowed
+        );
+        assert_eq!(
+            resolve_thread_follow_state(&inbox, Some(t1), ChannelAutoFollowThreads::On, false),
+            ThreadFollowState::Followed
+        );
+        assert_eq!(
+            resolve_thread_follow_state(&inbox, Some(t1), ChannelAutoFollowThreads::Off, true),
+            ThreadFollowState::Followed
+        );
+
+        // Explicit unfollow overrides locally authored & auto-follow; mark_followed re-follows.
+        inbox.remove_unfollowed(t1);
+        assert_eq!(
+            resolve_thread_follow_state(&inbox, Some(t1), ChannelAutoFollowThreads::On, true),
+            ThreadFollowState::Unfollowed
+        );
+        inbox.mark_followed(t1);
+        assert_eq!(
+            resolve_thread_follow_state(&inbox, Some(t1), ChannelAutoFollowThreads::Off, false),
+            ThreadFollowState::Followed
+        );
+
+        // Stale snapshot invalidates complete-snapshot assumption for unknown threads.
+        inbox.mark_snapshot_stale();
+        assert!(!inbox.is_complete_all_snapshot());
+        assert_eq!(
+            resolve_thread_follow_state(&inbox, Some(t2), ChannelAutoFollowThreads::Off, false),
+            ThreadFollowState::Unknown
+        );
     }
 }
