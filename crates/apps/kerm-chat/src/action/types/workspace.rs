@@ -51,6 +51,11 @@ pub(crate) enum WorkspaceAction {
         generation: u64,
         emojis: Vec<CustomEmoji>,
     },
+    DeletedPostsRefreshed {
+        generation: u64,
+        channel_id: Uuid,
+        post_ids: Vec<Uuid>,
+    },
     StatusUpdated {
         generation: u64,
         status: UserStatus,

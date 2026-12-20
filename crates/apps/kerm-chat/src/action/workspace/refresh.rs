@@ -132,3 +132,28 @@ pub(crate) fn apply_custom_emojis_refresh(
     state.custom_emojis = emojis;
     Vec::new()
 }
+
+pub(crate) fn apply_deleted_posts_refresh(
+    state: &mut AppState,
+    generation: u64,
+    channel_id: Uuid,
+    post_ids: &[Uuid],
+) -> Vec<Effect> {
+    if generation != state.workspace_generation || post_ids.is_empty() {
+        return Vec::new();
+    }
+    if state.active_channel_id == Some(channel_id) {
+        for &post_id in post_ids {
+            state.remove_post_by_id(post_id);
+        }
+    } else if state
+        .thread
+        .as_deref()
+        .is_some_and(|t| t.session.channel_id == channel_id)
+    {
+        for &post_id in post_ids {
+            state.remove_open_thread_post_by_id(post_id);
+        }
+    }
+    Vec::new()
+}

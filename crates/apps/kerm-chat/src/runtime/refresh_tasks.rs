@@ -2,9 +2,11 @@
 
 use kerm_chat_api::{ChatClient, Subdomain};
 use kerm_chat_core::{
-    loader::{LoadError, refresh_custom_emojis, refresh_me, refresh_users},
+    loader::{LoadError, load_deleted_posts, refresh_custom_emojis, refresh_me, refresh_users},
     sync::RefreshCoalescer,
 };
+use tracing::warn;
+use uuid::Uuid;
 
 use super::{RuntimeContext, unauthorized_action};
 use crate::action::{Action, QueryEffect, WorkspaceAction};
@@ -14,7 +16,7 @@ pub(super) struct WorkspaceRefreshParams {
     pub(super) subdomain: Subdomain,
 }
 
-pub(super) fn spawn_profile_or_emoji_refresh(ctx: &RuntimeContext, effect: QueryEffect) {
+pub(super) fn spawn_workspace_refresh(ctx: &RuntimeContext, effect: QueryEffect) {
     match effect {
         QueryEffect::RefreshMe {
             generation,
@@ -22,10 +24,7 @@ pub(super) fn spawn_profile_or_emoji_refresh(ctx: &RuntimeContext, effect: Query
         } => spawn_coalesced_refresh(
             ctx,
             &ctx.me_refresh,
-            WorkspaceRefreshParams {
-                generation,
-                subdomain,
-            },
+            (generation, subdomain),
             |api, sub| async move { refresh_me(&api, &sub).await },
             |g, me| {
                 Action::Workspace(WorkspaceAction::MeRefreshed {
@@ -53,23 +52,53 @@ pub(super) fn spawn_profile_or_emoji_refresh(ctx: &RuntimeContext, effect: Query
         } => spawn_coalesced_refresh(
             ctx,
             &ctx.custom_emojis_refresh,
-            WorkspaceRefreshParams {
-                generation,
-                subdomain,
-            },
+            (generation, subdomain),
             |api, sub| async move { refresh_custom_emojis(&api, &sub).await },
             |generation, emojis| {
                 Action::Workspace(WorkspaceAction::CustomEmojisRefreshed { generation, emojis })
             },
         ),
+        QueryEffect::RefreshDeletedPosts {
+            generation,
+            subdomain,
+            channel_id,
+            since_ms,
+        } => spawn_refresh_deleted_posts(ctx, generation, subdomain, channel_id, since_ms),
         _ => {}
     }
+}
+
+fn spawn_refresh_deleted_posts(
+    ctx: &RuntimeContext,
+    generation: u64,
+    subdomain: Subdomain,
+    channel_id: Uuid,
+    since_ms: u64,
+) {
+    ctx.spawn_api_action(move |api, env_display| async move {
+        match load_deleted_posts(&api, &subdomain, channel_id, since_ms).await {
+            Ok(post_ids) => Some(Action::Workspace(WorkspaceAction::DeletedPostsRefreshed {
+                generation,
+                channel_id,
+                post_ids,
+            })),
+            Err(err) => {
+                warn!(
+                    %channel_id,
+                    since_ms,
+                    error = %err,
+                    "failed to refresh deleted posts"
+                );
+                unauthorized_action(&err, &env_display, generation)
+            }
+        }
+    });
 }
 
 fn spawn_coalesced_refresh<T, F, Fut>(
     ctx: &RuntimeContext,
     coalescer: &RefreshCoalescer<WorkspaceRefreshParams>,
-    params: WorkspaceRefreshParams,
+    (generation, subdomain): (u64, Subdomain),
     mut fetch: F,
     map_ok: fn(u64, T) -> Action,
 ) where
@@ -77,6 +106,10 @@ fn spawn_coalesced_refresh<T, F, Fut>(
     F: FnMut(ChatClient, Subdomain) -> Fut + Send + 'static,
     Fut: Future<Output = Result<T, LoadError>> + Send,
 {
+    let params = WorkspaceRefreshParams {
+        generation,
+        subdomain,
+    };
     ctx.spawn_coalesced_api_action(coalescer, params, move |api, env_display, next| {
         let fut = fetch(api, next.subdomain);
         let generation = next.generation;

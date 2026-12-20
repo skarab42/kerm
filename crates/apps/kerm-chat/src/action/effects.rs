@@ -170,6 +170,12 @@ pub(crate) enum QueryEffect {
         generation: u64,
         subdomain: Subdomain,
     },
+    RefreshDeletedPosts {
+        generation: u64,
+        subdomain: Subdomain,
+        channel_id: Uuid,
+        since_ms: u64,
+    },
     SearchPosts(SearchPostsParams),
     LoadFlaggedPosts(FlaggedPostsParams),
     LoadReminders(LoadRemindersParams),

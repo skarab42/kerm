@@ -233,7 +233,7 @@ impl AppState {
             overlay: Overlay::None,
             load_status,
             connection_state: ConnectionState::Disconnected,
-            realtime_sync: RealtimeSyncState::Synced,
+            realtime_sync: RealtimeSyncState::synced(),
             should_quit: false,
             terminal_focused: true,
             notifications: NotificationConfig::default(),

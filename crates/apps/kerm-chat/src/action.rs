@@ -179,6 +179,11 @@ fn reduce_workspace(state: &mut AppState, action: WorkspaceAction) -> Vec<Effect
         WorkspaceAction::CustomEmojisRefreshed { generation, emojis } => {
             workspace::apply_custom_emojis_refresh(state, generation, emojis)
         }
+        WorkspaceAction::DeletedPostsRefreshed {
+            generation,
+            channel_id,
+            post_ids,
+        } => workspace::apply_deleted_posts_refresh(state, generation, channel_id, &post_ids),
         WorkspaceAction::StatusUpdated { generation, status } => {
             status_cmd::apply_status_updated(state, generation, status)
         }

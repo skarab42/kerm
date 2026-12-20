@@ -43,7 +43,10 @@ pub(super) fn handle_realtime(
                 dropped,
                 "realtime consumer lagged; resynchronizing active view"
             );
-            build_reconnect_resync_effects(state)
+            let since_ms = state
+                .realtime_sync
+                .on_lagged(crate::format::current_unix_ms());
+            build_reconnect_resync_effects(state, since_ms)
         }
         RealtimeEvent::Warning(msg) => {
             warn!(warning = %msg, "realtime warning from Pusher session");
@@ -54,7 +57,10 @@ pub(super) fn handle_realtime(
 }
 
 fn handle_subscribed(state: &mut AppState, channel: &str) -> Vec<Effect> {
-    if !state.realtime_sync.on_subscribed(channel) {
+    if !state
+        .realtime_sync
+        .on_subscribed(channel, crate::format::current_unix_ms())
+    {
         return Vec::new();
     }
     let (Some(server), Some(channel_id)) = (state.active_server(), state.active_channel_id) else {
@@ -68,24 +74,26 @@ fn handle_subscribed(state: &mut AppState, channel: &str) -> Vec<Effect> {
 }
 
 fn handle_connection_state(state: &mut AppState, conn: ConnectionState) -> Vec<Effect> {
+    let now_ms = crate::format::current_unix_ms();
     let effects = match &conn {
         ConnectionState::Reconnecting { .. } => {
-            state.realtime_sync.on_reconnecting();
+            state.realtime_sync.on_reconnecting(now_ms);
             state.typing.clear();
             Vec::new()
         }
-        ConnectionState::Connected if state.realtime_sync.on_connected() => {
-            build_reconnect_resync_effects(state)
-        }
-        ConnectionState::Connected
-        | ConnectionState::Connecting
-        | ConnectionState::Disconnected => Vec::new(),
+        ConnectionState::Connected => state
+            .realtime_sync
+            .on_connected(now_ms)
+            .map_or_else(Vec::new, |since_ms| {
+                build_reconnect_resync_effects(state, since_ms)
+            }),
+        ConnectionState::Connecting | ConnectionState::Disconnected => Vec::new(),
     };
     state.connection_state = conn;
     effects
 }
 
-fn build_reconnect_resync_effects(state: &mut AppState) -> Vec<Effect> {
+fn build_reconnect_resync_effects(state: &mut AppState, since_ms: u64) -> Vec<Effect> {
     let Some((generation, subdomain, mut effects)) =
         super::workspace::start_active_server_refresh(state)
     else {
@@ -105,12 +113,29 @@ fn build_reconnect_resync_effects(state: &mut AppState) -> Vec<Effect> {
             channel_id,
             &mut effects,
         );
+        effects.push(Effect::Query(QueryEffect::RefreshDeletedPosts {
+            generation,
+            subdomain: subdomain.clone(),
+            channel_id,
+            since_ms,
+        }));
+    }
+    let cross_channel_thread = state
+        .thread
+        .as_deref()
+        .map(|t| t.session.channel_id)
+        .filter(|&thread_ch| state.active_channel_id != Some(thread_ch));
+    if let Some(thread_ch) = cross_channel_thread {
+        effects.push(Effect::Query(QueryEffect::RefreshDeletedPosts {
+            generation,
+            subdomain: subdomain.clone(),
+            channel_id: thread_ch,
+            since_ms,
+        }));
     }
     if state.main_view == MainView::Threads {
         effects.extend(super::threads_view::refresh_threads_view(state));
-        if let Some(thread_ch) = state.thread.as_deref().map(|t| t.session.channel_id)
-            && state.active_channel_id != Some(thread_ch)
-        {
+        if let Some(thread_ch) = cross_channel_thread {
             push_open_thread_refresh(state, generation, subdomain, thread_ch, &mut effects);
         }
     } else {

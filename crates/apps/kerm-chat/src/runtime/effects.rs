@@ -27,7 +27,7 @@ use super::{
         spawn_execute_command, spawn_remove_reaction, spawn_update_category,
         spawn_update_channel_notify_props,
     },
-    refresh_tasks::spawn_profile_or_emoji_refresh,
+    refresh_tasks::spawn_workspace_refresh,
     reminder_tasks::{ReminderTask, spawn_reminder_task},
     scheduled_tasks::{
         ScheduledPostEffect, spawn_load_scheduled_posts, spawn_scheduled_post_effect,
@@ -237,7 +237,8 @@ fn dispatch_query_effect(
         } => spawn_refresh_statuses(ctx, generation, subdomain, user_ids),
         other @ (QueryEffect::RefreshMe { .. }
         | QueryEffect::RefreshUsers { .. }
-        | QueryEffect::RefreshCustomEmojis { .. }) => spawn_profile_or_emoji_refresh(ctx, other),
+        | QueryEffect::RefreshCustomEmojis { .. }
+        | QueryEffect::RefreshDeletedPosts { .. }) => spawn_workspace_refresh(ctx, other),
         other @ (QueryEffect::SearchPosts(_) | QueryEffect::LoadFlaggedPosts(_)) => {
             spawn_search_effect(ctx, other, known_users);
         }

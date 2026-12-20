@@ -663,14 +663,11 @@ fn reconnect_to_connected_triggers_resync_without_initial_connect_churn()
             },
         ),
     );
-    assert_eq!(
-        state.realtime_sync,
-        RealtimeSyncState::PendingReconnectResync
-    );
+    assert!(state.realtime_sync.is_pending_reconnect_resync());
     assert!(state.typing.is_empty());
 
     let effects = reduce(&mut state, conn_action(ws_gen, ConnectionState::Connected));
-    assert_eq!(state.realtime_sync, RealtimeSyncState::Synced);
+    assert!(state.realtime_sync.is_synced());
     assert!(
         effects
             .iter()
@@ -704,7 +701,7 @@ fn first_workspace_subscription_catches_up_once_and_skips_presence_and_subsequen
 -> Result<(), Box<dyn std::error::Error>> {
     let (mut state, gen_id, _dev_id, _dm_id) = seeded_chat_state()?;
     state.load_status = crate::state::LoadStatus::Ready;
-    state.realtime_sync = RealtimeSyncState::PendingInitialCatchup;
+    state.realtime_sync = RealtimeSyncState::pending_initial_catchup(10_000);
     let ws_gen = state.workspace_generation;
 
     // Presence channel confirmation must not consume the initial workspace catch-up.
@@ -713,14 +710,11 @@ fn first_workspace_subscription_catches_up_once_and_skips_presence_and_subsequen
         subscribed_action(ws_gen, &format!("presence-channel.{gen_id}")),
     );
     assert_eq!(presence, []);
-    assert_eq!(
-        state.realtime_sync,
-        RealtimeSyncState::PendingInitialCatchup
-    );
+    assert!(state.realtime_sync.is_pending_initial_catchup());
 
     // First workspace subscription triggers only the active channel post refresh (no unrelated traffic).
     let first = reduce(&mut state, subscribed_action(ws_gen, "private-team.1"));
-    assert_eq!(state.realtime_sync, RealtimeSyncState::Synced);
+    assert!(state.realtime_sync.is_synced());
     assert!(matches!(
         first.as_slice(),
         [Effect::Query(QueryEffect::LoadChannelPosts(p))]
@@ -749,9 +743,9 @@ fn first_workspace_subscription_catches_up_while_loading_and_skips_when_detached
     // to fence any pre-subscription snapshot that missed posts created before subscription succeeded.
     state.load_status = crate::state::LoadStatus::LoadingMessages;
     let prev_req = state.next_posts_request_id();
-    state.realtime_sync = RealtimeSyncState::PendingInitialCatchup;
+    state.realtime_sync = RealtimeSyncState::pending_initial_catchup(10_000);
     let loading_effects = reduce(&mut state, subscribed_action(ws_gen, "private-team.1"));
-    assert_eq!(state.realtime_sync, RealtimeSyncState::Synced);
+    assert!(state.realtime_sync.is_synced());
     assert_eq!(state.posts_request_id, prev_req + 1);
     assert!(matches!(
         loading_effects.as_slice(),
@@ -762,22 +756,22 @@ fn first_workspace_subscription_catches_up_while_loading_and_skips_when_detached
     // When detached from live tail (viewing historical around window), must not hijack scroll with Latest.
     state.load_status = crate::state::LoadStatus::Ready;
     state.newer_pagination = PaginationState::HasMore;
-    state.realtime_sync = RealtimeSyncState::PendingInitialCatchup;
+    state.realtime_sync = RealtimeSyncState::pending_initial_catchup(10_000);
     assert_eq!(
         reduce(&mut state, subscribed_action(ws_gen, "private-team.1")),
         []
     );
-    assert_eq!(state.realtime_sync, RealtimeSyncState::Synced);
+    assert!(state.realtime_sync.is_synced());
 
     // When a jump-to-post request is pending, must not overwrite it with Latest.
     state.newer_pagination = PaginationState::Exhausted;
     state.pending_jump_post_id = Some(Uuid::from_u128(500));
-    state.realtime_sync = RealtimeSyncState::PendingInitialCatchup;
+    state.realtime_sync = RealtimeSyncState::pending_initial_catchup(10_000);
     assert_eq!(
         reduce(&mut state, subscribed_action(ws_gen, "private-team.1")),
         []
     );
-    assert_eq!(state.realtime_sync, RealtimeSyncState::Synced);
+    assert!(state.realtime_sync.is_synced());
     Ok(())
 }
 
@@ -829,7 +823,7 @@ fn workspace_switch_rearms_initial_post_catchup_for_new_generation()
     let (mut state, _gen_id, _dev_id, _dm_id) = seeded_chat_state()?;
     let old_gen = state.workspace_generation;
     state.load_status = crate::state::LoadStatus::Ready;
-    state.realtime_sync = RealtimeSyncState::Synced;
+    state.realtime_sync = RealtimeSyncState::synced();
 
     let (beta_team, beta_ch) = (Uuid::from_u128(990), Uuid::from_u128(991));
     let switch_req = state.workspace_switch_request_id.wrapping_add(1);
@@ -846,10 +840,7 @@ fn workspace_switch_rearms_initial_post_catchup_for_new_generation()
     );
     let new_gen = state.workspace_generation;
     assert_ne!(new_gen, old_gen);
-    assert_eq!(
-        state.realtime_sync,
-        RealtimeSyncState::PendingInitialCatchup
-    );
+    assert!(state.realtime_sync.is_pending_initial_catchup());
 
     state.active_channel_id = Some(beta_ch);
     state.load_status = crate::state::LoadStatus::Ready;
@@ -857,21 +848,164 @@ fn workspace_switch_rearms_initial_post_catchup_for_new_generation()
         reduce(&mut state, subscribed_action(old_gen, "private-team.old")),
         []
     );
-    assert_eq!(
-        state.realtime_sync,
-        RealtimeSyncState::PendingInitialCatchup
-    );
+    assert!(state.realtime_sync.is_pending_initial_catchup());
 
     let effects = reduce(
         &mut state,
         subscribed_action(new_gen, &format!("private-team.{beta_team}")),
     );
-    assert_eq!(state.realtime_sync, RealtimeSyncState::Synced);
+    assert!(state.realtime_sync.is_synced());
     assert!(matches!(
         effects.as_slice(),
         [Effect::Query(QueryEffect::LoadChannelPosts(p))]
             if p.channel_id == beta_ch && !p.reset_scroll
     ));
+    Ok(())
+}
+
+fn deleted_post_refresh_channels(effects: &[Effect]) -> Vec<Uuid> {
+    effects
+        .iter()
+        .filter_map(|e| match e {
+            Effect::Query(QueryEffect::RefreshDeletedPosts { channel_id, .. }) => Some(*channel_id),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn reconnect_and_lagged_emit_refresh_deleted_posts_when_detached_and_for_cross_channel_thread()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kerm_chat_rt::{ConnectionState, RealtimeEvent};
+
+    let (mut state, gen_id, dev_id, _) = seeded_chat_state()?;
+    let ws_gen = state.workspace_generation;
+    state.active_channel_id = Some(gen_id);
+    state.newer_pagination = PaginationState::HasMore;
+    state.realtime_sync.record_synced(100_000);
+
+    // Same-channel open thread must NOT emit a duplicate RefreshDeletedPosts.
+    let gen_root = make_thread_post(1100, gen_id, None, "gen root", 1_000)?;
+    let _ = state.open_thread(gen_id, gen_root);
+
+    let reconnecting = ConnectionState::Reconnecting {
+        attempt: 1,
+        delay_secs: 1,
+    };
+    reduce(&mut state, conn_action(ws_gen, reconnecting));
+    let reconnect_fx = reduce(&mut state, conn_action(ws_gen, ConnectionState::Connected));
+    assert_eq!(deleted_post_refresh_channels(&reconnect_fx), vec![gen_id]);
+    assert!(
+        !reconnect_fx
+            .iter()
+            .any(|e| matches!(e, Effect::Query(QueryEffect::LoadChannelPosts(_)))),
+        "detached channel must not emit LoadChannelPosts(Latest)"
+    );
+
+    // Cross-channel open thread must emit RefreshDeletedPosts for both active and thread channels.
+    let dev_root = make_thread_post(1101, dev_id, None, "dev root", 1_100)?;
+    let _ = state.open_thread(dev_id, dev_root);
+    let lagged_fx = reduce(
+        &mut state,
+        Action::Realtime {
+            generation: ws_gen,
+            event: RealtimeEvent::Lagged { dropped: 4 },
+        },
+    );
+    assert_eq!(
+        deleted_post_refresh_channels(&lagged_fx),
+        vec![gen_id, dev_id]
+    );
+    Ok(())
+}
+
+#[test]
+fn deleted_posts_refreshed_prunes_detached_channel_and_ignores_stale_generation()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, _, _) = seeded_chat_state()?;
+    let ws_gen = state.workspace_generation;
+    let p1 = make_thread_post(1201, gen_id, None, "keep me", 1_000)?;
+    let p2 = make_thread_post(1202, gen_id, None, "delete me", 1_100)?;
+    state.active_channel_id = Some(gen_id);
+    state.newer_pagination = PaginationState::HasMore;
+    state.stream.buffer.posts = vec![p1.clone(), p2.clone()];
+    state.oldest_post_id = Some(p1.id);
+    state.newest_post_id = Some(p2.id);
+    state.editing_post = Some(crate::state::EditingPost {
+        post_id: p2.id,
+        channel_id: gen_id,
+        in_thread: false,
+    });
+
+    let _ = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::DeletedPostsRefreshed {
+            generation: ws_gen.wrapping_add(1),
+            channel_id: gen_id,
+            post_ids: vec![p2.id],
+        }),
+    );
+    assert_eq!(state.stream.buffer.posts.len(), 2);
+    assert!(state.editing_post.is_some());
+
+    let _ = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::DeletedPostsRefreshed {
+            generation: ws_gen,
+            channel_id: gen_id,
+            post_ids: vec![p2.id],
+        }),
+    );
+    assert_eq!(state.stream.buffer.posts.len(), 1);
+    assert_eq!(state.stream.buffer.posts[0].id, p1.id);
+    assert_eq!(state.newest_post_id, Some(p1.id));
+    assert!(state.editing_post.is_none());
+    Ok(())
+}
+
+#[test]
+fn deleted_posts_refreshed_prunes_and_closes_cross_channel_open_thread()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, dev_id, _) = seeded_chat_state()?;
+    let ws_gen = state.workspace_generation;
+    let keep = make_thread_post(1205, gen_id, None, "active channel post", 1_000)?;
+    let root = make_thread_post(1203, dev_id, None, "dev root", 1_200)?;
+    let reply = make_thread_post(1204, dev_id, Some(root.id), "dev reply", 1_300)?;
+    state.active_channel_id = Some(gen_id);
+    state.stream.buffer.posts = vec![keep];
+    let _ = state.open_thread(dev_id, root.clone());
+    if let Some(thread) = state.thread.as_deref_mut() {
+        thread.stream.buffer.posts = vec![root.clone(), reply.clone()];
+    }
+    state.editing_post = Some(crate::state::EditingPost {
+        post_id: reply.id,
+        channel_id: dev_id,
+        in_thread: true,
+    });
+
+    let _ = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::DeletedPostsRefreshed {
+            generation: ws_gen,
+            channel_id: dev_id,
+            post_ids: vec![reply.id],
+        }),
+    );
+    assert!(state.editing_post.is_none());
+    let thread = state.thread.as_deref().ok_or("thread should remain open")?;
+    assert_eq!(thread.stream.buffer.posts.len(), 1);
+    assert_eq!(thread.stream.buffer.posts[0].id, root.id);
+
+    let _ = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::DeletedPostsRefreshed {
+            generation: ws_gen,
+            channel_id: dev_id,
+            post_ids: vec![root.id],
+        }),
+    );
+    assert!(state.thread.is_none());
+    assert_eq!(state.stream.buffer.posts.len(), 1);
     Ok(())
 }
 

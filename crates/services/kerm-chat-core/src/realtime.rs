@@ -11,48 +11,137 @@ use serde_json::Value;
 use tracing::debug;
 use uuid::Uuid;
 
-/// Synchronization state between initial HTTP snapshots and the Pusher real-time stream.
+/// Clock-skew safety window (5 seconds) subtracted when querying `deleted_posts?since=...` after a
+/// disconnect or lagged real-time consumer.
+pub const DELETED_POSTS_SKEW_MS: u64 = 5_000;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum RealtimeSyncState {
-    /// No initial catch-up or post-disconnect resync is pending.
+enum SyncPhase {
     #[default]
     Synced,
-    /// Waiting for the first workspace subscription in this generation to catch up active posts.
     PendingInitialCatchup,
-    /// Reconnecting after an interruption; a full resync is required on the next `Connected`.
     PendingReconnectResync,
 }
 
+/// Synchronization state between initial HTTP snapshots and the Pusher real-time stream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct RealtimeSyncState {
+    phase: SyncPhase,
+    last_sync_at_ms: Option<u64>,
+    disconnected_at_ms: Option<u64>,
+}
+
 impl RealtimeSyncState {
+    /// Creates a synced state with no recorded watermark.
+    #[must_use]
+    pub const fn synced() -> Self {
+        Self {
+            phase: SyncPhase::Synced,
+            last_sync_at_ms: None,
+            disconnected_at_ms: None,
+        }
+    }
+
+    /// Creates a state awaiting the first workspace subscription catch-up, anchored at `now_ms`.
+    #[must_use]
+    pub const fn pending_initial_catchup(now_ms: u64) -> Self {
+        Self {
+            phase: SyncPhase::PendingInitialCatchup,
+            last_sync_at_ms: Some(now_ms),
+            disconnected_at_ms: None,
+        }
+    }
+
+    /// Returns `true` when no initial catch-up or reconnect resync is pending.
+    #[must_use]
+    pub const fn is_synced(&self) -> bool {
+        matches!(self.phase, SyncPhase::Synced)
+    }
+
+    /// Returns `true` while waiting for the first workspace subscription catch-up.
+    #[must_use]
+    pub const fn is_pending_initial_catchup(&self) -> bool {
+        matches!(self.phase, SyncPhase::PendingInitialCatchup)
+    }
+
+    /// Returns `true` while reconnecting and awaiting a post-disconnect resync.
+    #[must_use]
+    pub const fn is_pending_reconnect_resync(&self) -> bool {
+        matches!(self.phase, SyncPhase::PendingReconnectResync)
+    }
+
+    /// Returns the last recorded synchronization timestamp in Unix milliseconds, if any.
+    #[must_use]
+    pub const fn last_sync_at_ms(&self) -> Option<u64> {
+        self.last_sync_at_ms
+    }
+
+    /// Returns the timestamp when the current disconnect began in Unix milliseconds, if any.
+    #[must_use]
+    pub const fn disconnected_at_ms(&self) -> Option<u64> {
+        self.disconnected_at_ms
+    }
+
+    /// Anchors `last_sync_at_ms` to `now_ms` (e.g., on workspace load or channel open).
+    pub const fn record_synced(&mut self, now_ms: u64) {
+        self.last_sync_at_ms = Some(now_ms);
+    }
+
     /// Handles a Pusher `Subscribed` event for `channel`.
     ///
     /// Returns `true` when the first workspace subscription in this generation completed and the
     /// caller should run an initial active-channel catch-up refresh.
-    pub fn on_subscribed(&mut self, channel: &str) -> bool {
-        if *self != Self::PendingInitialCatchup || !is_workspace_subscription_channel(channel) {
+    pub fn on_subscribed(&mut self, channel: &str, now_ms: u64) -> bool {
+        if self.phase != SyncPhase::PendingInitialCatchup
+            || !is_workspace_subscription_channel(channel)
+        {
             return false;
         }
-        *self = Self::Synced;
+        self.phase = SyncPhase::Synced;
+        self.last_sync_at_ms = Some(now_ms);
         true
     }
 
     /// Marks that the real-time connection entered `Reconnecting` and requires a full resync on
     /// the next `Connected` transition.
-    pub const fn on_reconnecting(&mut self) {
-        *self = Self::PendingReconnectResync;
+    ///
+    /// Preserves the original disconnect timestamp across repeated reconnect attempts so earlier
+    /// deletions are never skipped.
+    pub const fn on_reconnecting(&mut self, now_ms: u64) {
+        self.phase = SyncPhase::PendingReconnectResync;
+        if self.disconnected_at_ms.is_none() {
+            self.disconnected_at_ms = Some(now_ms);
+        }
     }
 
     /// Handles a `Connected` transition.
     ///
-    /// Returns `true` when a post-disconnect resync was pending and the caller should perform a
-    /// full workspace/channel/status resync.
-    pub const fn on_connected(&mut self) -> bool {
-        if matches!(*self, Self::PendingReconnectResync) {
-            *self = Self::Synced;
-            true
-        } else {
-            false
+    /// Returns `Some(since_ms)` when a post-disconnect resync was pending, where `since_ms` is the
+    /// skew-adjusted Unix-millisecond watermark to pass to `deleted_posts?since=...`.
+    pub fn on_connected(&mut self, now_ms: u64) -> Option<u64> {
+        if !matches!(self.phase, SyncPhase::PendingReconnectResync) {
+            return None;
         }
+        let since_ms = self
+            .disconnected_at_ms
+            .or(self.last_sync_at_ms)
+            .unwrap_or(now_ms)
+            .saturating_sub(DELETED_POSTS_SKEW_MS);
+        self.phase = SyncPhase::Synced;
+        self.disconnected_at_ms = None;
+        self.last_sync_at_ms = Some(now_ms);
+        Some(since_ms)
+    }
+
+    /// Handles a lagged real-time consumer event and returns the skew-adjusted `since_ms`
+    /// watermark for `deleted_posts?since=...`.
+    pub fn on_lagged(&mut self, now_ms: u64) -> u64 {
+        let since_ms = self
+            .last_sync_at_ms
+            .unwrap_or(now_ms)
+            .saturating_sub(DELETED_POSTS_SKEW_MS);
+        self.last_sync_at_ms = Some(now_ms);
+        since_ms
     }
 }
 
@@ -223,26 +312,65 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        RealtimeSyncState, extract_deleted_post_target, extract_ephemeral_post,
-        extract_event_channel_id, extract_event_post, extract_event_user_id, is_preference_event,
-        is_thread_meta_event, is_user_profile_event, is_workspace_subscription_channel,
+        DELETED_POSTS_SKEW_MS, RealtimeSyncState, extract_deleted_post_target,
+        extract_ephemeral_post, extract_event_channel_id, extract_event_post,
+        extract_event_user_id, is_preference_event, is_thread_meta_event, is_user_profile_event,
+        is_workspace_subscription_channel,
     };
 
     #[test]
     fn realtime_sync_state_handles_initial_catchup_and_reconnect_resync() {
-        let mut sync = RealtimeSyncState::PendingInitialCatchup;
-        assert!(!sync.on_subscribed("presence-channel.abc"));
-        assert_eq!(sync, RealtimeSyncState::PendingInitialCatchup);
-        assert!(sync.on_subscribed("private-user.123"));
-        assert_eq!(sync, RealtimeSyncState::Synced);
-        assert!(!sync.on_subscribed("private-user.123"));
+        let mut sync = RealtimeSyncState::pending_initial_catchup(10_000);
+        assert!(sync.is_pending_initial_catchup());
+        assert_eq!(sync.last_sync_at_ms(), Some(10_000));
 
-        assert!(!sync.on_connected());
-        sync.on_reconnecting();
-        assert_eq!(sync, RealtimeSyncState::PendingReconnectResync);
-        assert!(sync.on_connected());
-        assert_eq!(sync, RealtimeSyncState::Synced);
-        assert!(!sync.on_connected());
+        assert!(!sync.on_subscribed("presence-channel.abc", 11_000));
+        assert!(sync.is_pending_initial_catchup());
+        assert_eq!(sync.last_sync_at_ms(), Some(10_000));
+
+        assert!(sync.on_subscribed("private-user.123", 12_000));
+        assert!(sync.is_synced());
+        assert_eq!(sync.last_sync_at_ms(), Some(12_000));
+        assert!(!sync.on_subscribed("private-user.123", 13_000));
+
+        assert_eq!(sync.on_connected(14_000), None);
+        sync.on_reconnecting(20_000);
+        assert!(sync.is_pending_reconnect_resync());
+        assert_eq!(sync.disconnected_at_ms(), Some(20_000));
+
+        // Repeated reconnect attempts must preserve the original disconnect timestamp.
+        sync.on_reconnecting(25_000);
+        sync.on_reconnecting(31_000);
+        assert_eq!(sync.disconnected_at_ms(), Some(20_000));
+
+        assert_eq!(
+            sync.on_connected(40_000),
+            Some(20_000 - DELETED_POSTS_SKEW_MS)
+        );
+        assert!(sync.is_synced());
+        assert_eq!(sync.disconnected_at_ms(), None);
+        assert_eq!(sync.last_sync_at_ms(), Some(40_000));
+        assert_eq!(sync.on_connected(41_000), None);
+    }
+
+    #[test]
+    fn realtime_sync_state_handles_lag_and_saturates_skew_at_zero() {
+        let mut sync = RealtimeSyncState::synced();
+        assert_eq!(sync.on_connected(1_000), None);
+
+        // First lag without prior sync falls back to now_ms and saturates at 0.
+        assert_eq!(sync.on_lagged(2_000), 0);
+        assert_eq!(sync.last_sync_at_ms(), Some(2_000));
+
+        // Anchor via record_synced and verify subsequent lag uses that watermark minus skew.
+        sync.record_synced(50_000);
+        assert_eq!(sync.on_lagged(65_000), 50_000 - DELETED_POSTS_SKEW_MS);
+        assert_eq!(sync.last_sync_at_ms(), Some(65_000));
+
+        // Reconnect near epoch zero saturates skew subtraction at 0.
+        sync.on_reconnecting(3_000);
+        assert_eq!(sync.on_connected(9_000), Some(0));
+        assert_eq!(sync.last_sync_at_ms(), Some(9_000));
     }
 
     #[test]
