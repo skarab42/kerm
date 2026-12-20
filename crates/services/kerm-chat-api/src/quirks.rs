@@ -104,17 +104,30 @@ pub fn php_bool<'de, D>(deserializer: D) -> Result<bool, D::Error>
 where
     D: Deserializer<'de>,
 {
-    struct PhpBoolVisitor;
+    Ok(optional_php_bool(deserializer)?.unwrap_or(false))
+}
 
-    impl Visitor<'_> for PhpBoolVisitor {
-        type Value = bool;
+/// Deserializes an optional PHP/Laravel boolean field accepting `bool`, `0`, `1`, or `null`
+/// (`None`).
+///
+/// # Errors
+///
+/// Returns a deserialization error for numbers other than `0` or `1`, or unexpected types.
+pub fn optional_php_bool<'de, D>(deserializer: D) -> Result<Option<bool>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    struct OptionalPhpBoolVisitor;
+
+    impl Visitor<'_> for OptionalPhpBoolVisitor {
+        type Value = Option<bool>;
 
         fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
             formatter.write_str("a boolean, 0, 1, or null")
         }
 
         fn visit_bool<E>(self, value: bool) -> Result<Self::Value, E> {
-            Ok(value)
+            Ok(Some(value))
         }
 
         fn visit_u64<E>(self, value: u64) -> Result<Self::Value, E>
@@ -122,8 +135,8 @@ where
             E: de::Error,
         {
             match value {
-                0 => Ok(false),
-                1 => Ok(true),
+                0 => Ok(Some(false)),
+                1 => Ok(Some(true)),
                 other => Err(E::custom(format!(
                     "expected 0 or 1 for boolean, got {other}"
                 ))),
@@ -140,15 +153,15 @@ where
         }
 
         fn visit_none<E>(self) -> Result<Self::Value, E> {
-            Ok(false)
+            Ok(None)
         }
 
         fn visit_unit<E>(self) -> Result<Self::Value, E> {
-            Ok(false)
+            Ok(None)
         }
     }
 
-    deserializer.deserialize_any(PhpBoolVisitor)
+    deserializer.deserialize_any(OptionalPhpBoolVisitor)
 }
 
 /// Deserializes kChat's `has_limitation` field, which may be a boolean, a PHP limitation

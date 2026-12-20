@@ -9,6 +9,7 @@ pub mod draft;
 pub mod emoji;
 pub mod permalink;
 pub mod post;
+pub mod reminder;
 pub mod scheduled;
 pub mod server;
 pub mod thread;

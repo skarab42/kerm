@@ -20,11 +20,8 @@ impl ChatClient {
         subdomain: &Subdomain,
         team_id: Uuid,
     ) -> Result<Vec<Draft>, ApiError> {
-        let url = self.resolver.workspace_url(
-            subdomain,
-            &format!("/api/v4/users/me/teams/{team_id}/drafts"),
-        )?;
-        self.send_json(self.http.get(url)).await
+        let path = format!("/api/v4/users/me/teams/{team_id}/drafts");
+        self.get_json(subdomain, &path).await
     }
 
     /// Creates or updates a channel or thread draft (`POST /api/v4/drafts`).

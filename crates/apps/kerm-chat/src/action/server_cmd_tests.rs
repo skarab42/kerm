@@ -104,6 +104,7 @@ fn workspace_load_filters_tui_colliding_server_commands() -> Result<(), serde_js
             srv_cmd("keymap", ""),
             srv_cmd("mouse", ""),
         ],
+        reminder_custom_date: true,
     };
     let generation = state.workspace_generation;
     let _ = reduce(

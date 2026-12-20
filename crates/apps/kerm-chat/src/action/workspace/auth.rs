@@ -157,6 +157,7 @@ mod tests {
             flagged_post_ids: std::collections::HashSet::new(),
             custom_emojis: Vec::new(),
             server_commands: Vec::new(),
+            reminder_custom_date: true,
         })
     }
 
