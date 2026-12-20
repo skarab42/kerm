@@ -140,27 +140,34 @@ pub(super) fn copy_selected_post_text(state: &mut AppState, in_thread: bool) -> 
 
 /// Opens the reaction picker modal for the selected post in the channel or thread stream.
 pub(super) fn open_reaction_picker_for_selected_post(state: &mut AppState, in_thread: bool) {
-    if let Some(post_id) = state.stream_ref(in_thread).and_then(|s| s.selected_post_id) {
-        state.open_overlay(Overlay::ReactionPicker(ReactionPickerState {
-            post_id,
-            query: String::new(),
-            selected: 0,
-        }));
+    let Some(post) = state.selected_post(in_thread) else {
+        return;
+    };
+    if post.is_ephemeral() {
+        state.set_info(rust_i18n::t!("messages.ephemeral_action_unsupported").into_owned());
+        return;
     }
+    let post_id = post.id;
+    state.open_overlay(Overlay::ReactionPicker(ReactionPickerState {
+        post_id,
+        query: String::new(),
+        selected: 0,
+    }));
 }
 
 /// Enters edit mode for the selected post in the channel or thread stream if owned by `me`.
 pub(super) fn begin_edit_selected_post(state: &mut AppState, in_thread: bool) -> Vec<Effect> {
-    let Some(stream) = state.stream_ref(in_thread) else {
+    let Some(selected) = state.selected_post(in_thread) else {
         return Vec::new();
     };
-    if stream.selected_post_id.is_none() {
+    if selected.is_ephemeral() {
+        state.set_info(rust_i18n::t!("messages.ephemeral_action_unsupported").into_owned());
         return Vec::new();
     }
     let Some(post) = state
         .me
         .as_ref()
-        .and_then(|me| stream.selected_own_post(me.id))
+        .and_then(|me| state.stream_ref(in_thread)?.selected_own_post(me.id))
     else {
         state.set_error(rust_i18n::t!("messages.edit_not_owner").into_owned());
         return Vec::new();
@@ -169,18 +176,26 @@ pub(super) fn begin_edit_selected_post(state: &mut AppState, in_thread: bool) ->
     enter_edit_mode(state, id, ch_id, &body, in_thread)
 }
 
-/// Opens the delete confirmation modal for the selected post if owned by `me`.
+/// Dismisses an ephemeral post locally, or opens delete confirmation for a post owned by `me`.
 pub(super) fn open_delete_confirm_for_selected_post(state: &mut AppState, in_thread: bool) {
-    let Some(stream) = state.stream_ref(in_thread) else {
+    let Some(selected) = state.selected_post(in_thread) else {
         return;
     };
-    if stream.selected_post_id.is_none() {
+    if selected.is_ephemeral() {
+        let post_id = selected.id;
+        if in_thread {
+            if let Some(thread) = state.thread.as_deref_mut() {
+                thread.stream.remove_post(post_id);
+            }
+        } else {
+            state.stream.remove_post(post_id);
+        }
         return;
     }
     let Some(post) = state
         .me
         .as_ref()
-        .and_then(|me| stream.selected_own_post(me.id))
+        .and_then(|me| state.stream_ref(in_thread)?.selected_own_post(me.id))
     else {
         state.set_error(rust_i18n::t!("messages.delete_not_owner").into_owned());
         return;

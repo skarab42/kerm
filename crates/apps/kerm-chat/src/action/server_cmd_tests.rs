@@ -190,7 +190,7 @@ fn submission_blocks_bare_slash_and_web_only_commands_locally() -> Result<(), se
 }
 
 #[test]
-fn command_executed_shows_ephemeral_toast_and_refreshes_channels() -> Result<(), serde_json::Error>
+fn command_executed_injects_ephemeral_post_and_refreshes_channels() -> Result<(), serde_json::Error>
 {
     let (mut state, team_id, gen_id, _) = seeded_state()?;
     let generation = state.workspace_generation;
@@ -201,31 +201,35 @@ fn command_executed_shows_ephemeral_toast_and_refreshes_channels() -> Result<(),
             generation,
             channel_id: gen_id,
             root_id: None,
-            command_name: "/shrug".to_owned(),
+            command_name: "/reminders".to_owned(),
             response: Box::new(CommandResponse {
                 response_type: Some(CommandResponseType::Ephemeral),
                 text: "  Hello \x1b[31mworld\x1b[0m  ".to_owned(),
+                username: "kChat".to_owned(),
                 ..CommandResponse::default()
             }),
         }),
     );
-    assert_eq!(
-        state.banner.as_ref().map(|b| (b.kind, b.text.as_str())),
-        Some((BannerKind::Info, "Hello world"))
-    );
+    assert!(state.banner.is_none());
+    assert_eq!(state.stream.buffer.posts.len(), 1);
+    let post = &state.stream.buffer.posts[0];
+    assert!(post.is_ephemeral());
+    assert_eq!(post.channel_id, gen_id);
+    assert_eq!(post.root_id, None);
+    assert_eq!(post.author_override(), Some("kChat"));
+    assert_eq!(post.message, "  Hello \x1b[31mworld\x1b[0m  ");
     assert!(effects.iter().any(|e| matches!(
         e,
         Effect::Query(QueryEffect::RefreshChannels { team_id: tid, .. }) if *tid == team_id
     )));
 
-    state.clear_banner();
     let stale_effects = reduce(
         &mut state,
         Action::Workspace(WorkspaceAction::CommandExecuted {
             generation: generation + 99,
             channel_id: gen_id,
             root_id: None,
-            command_name: "/shrug".to_owned(),
+            command_name: "/reminders".to_owned(),
             response: Box::new(CommandResponse {
                 response_type: Some(CommandResponseType::Ephemeral),
                 text: "Ignored".to_owned(),
@@ -234,6 +238,7 @@ fn command_executed_shows_ephemeral_toast_and_refreshes_channels() -> Result<(),
         }),
     );
     assert_eq!(stale_effects, []);
+    assert_eq!(state.stream.buffer.posts.len(), 1);
     assert!(state.banner.is_none());
     Ok(())
 }
@@ -475,17 +480,8 @@ fn handle_unknown_command_propagates_thread_target_across_channels() -> Result<(
     Ok(())
 }
 
-fn thread_banner_cases() -> [(&'static str, CommandResponse, String); 3] {
+fn thread_banner_cases() -> [(&'static str, CommandResponse, String); 2] {
     [
-        (
-            "/shrug",
-            CommandResponse {
-                response_type: Some(CommandResponseType::Ephemeral),
-                text: "Thread ephemeral".to_owned(),
-                ..CommandResponse::default()
-            },
-            "Thread ephemeral".to_owned(),
-        ),
         (
             "/open",
             CommandResponse {
@@ -543,6 +539,48 @@ fn command_executed_with_root_id_matches_open_thread_in_threads_view()
 }
 
 #[test]
+fn command_executed_with_root_id_injects_thread_ephemeral_post() -> Result<(), serde_json::Error> {
+    let (mut state, team_id, gen_id, dev_id) = seeded_state()?;
+    let generation = state.workspace_generation;
+    let root_id = Uuid::from_u128(0x1111);
+
+    state.active_channel_id = Some(gen_id);
+    state.main_view = MainView::Threads;
+    let _ = state.open_thread(dev_id, thread_root_post(root_id, dev_id)?);
+
+    let effects = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::CommandExecuted {
+            generation,
+            channel_id: dev_id,
+            root_id: Some(root_id),
+            command_name: "/reminders".to_owned(),
+            response: Box::new(CommandResponse {
+                response_type: Some(CommandResponseType::Ephemeral),
+                text: "Thread ephemeral".to_owned(),
+                ..CommandResponse::default()
+            }),
+        }),
+    );
+    assert!(state.banner.is_none());
+    assert!(state.stream.buffer.posts.is_empty());
+    let thread_posts = state
+        .thread
+        .as_deref()
+        .map(|t| &t.stream.buffer.posts)
+        .ok_or_else(|| serde_json::Error::io(std::io::Error::other("missing open thread")))?;
+    assert_eq!(thread_posts.len(), 2);
+    assert!(thread_posts[1].is_ephemeral());
+    assert_eq!(thread_posts[1].root_id, Some(root_id));
+    assert_eq!(thread_posts[1].message, "Thread ephemeral");
+    assert!(effects.iter().any(|e| matches!(
+        e,
+        Effect::Query(QueryEffect::RefreshChannels { team_id: tid, .. }) if *tid == team_id
+    )));
+    Ok(())
+}
+
+#[test]
 fn command_executed_with_root_id_suppresses_banner_when_thread_switched_or_closed()
 -> Result<(), serde_json::Error> {
     let (mut state, _, _, dev_id) = seeded_state()?;
@@ -556,7 +594,7 @@ fn command_executed_with_root_id_suppresses_banner_when_thread_switched_or_close
             generation,
             channel_id: dev_id,
             root_id: Some(root_id),
-            command_name: "/shrug".to_owned(),
+            command_name: "/reminders".to_owned(),
             response: Box::new(CommandResponse {
                 response_type: Some(CommandResponseType::Ephemeral),
                 text: "Stale thread".to_owned(),
@@ -565,6 +603,10 @@ fn command_executed_with_root_id_suppresses_banner_when_thread_switched_or_close
         }),
     );
     assert!(state.banner.is_none());
+    assert_eq!(
+        state.thread.as_deref().map(|t| t.stream.buffer.posts.len()),
+        Some(1)
+    );
 
     state.close_thread();
     state.active_channel_id = Some(dev_id);
@@ -574,7 +616,7 @@ fn command_executed_with_root_id_suppresses_banner_when_thread_switched_or_close
             generation,
             channel_id: dev_id,
             root_id: Some(root_id),
-            command_name: "/shrug".to_owned(),
+            command_name: "/reminders".to_owned(),
             response: Box::new(CommandResponse {
                 response_type: Some(CommandResponseType::Ephemeral),
                 text: "Closed thread".to_owned(),
@@ -583,6 +625,7 @@ fn command_executed_with_root_id_suppresses_banner_when_thread_switched_or_close
         }),
     );
     assert!(state.banner.is_none());
+    assert!(state.stream.buffer.posts.is_empty());
     Ok(())
 }
 
@@ -592,7 +635,7 @@ fn command_executed_suppresses_banner_in_mismatched_main_views() -> Result<(), s
     let generation = state.workspace_generation;
     let root_id = Uuid::from_u128(0x3333);
 
-    // Thread command banner is suppressed while viewing Drafts even if the matching thread is open.
+    // Thread command response is suppressed while viewing Drafts even if the matching thread is open.
     let _ = state.open_thread(dev_id, thread_root_post(root_id, dev_id)?);
     state.main_view = MainView::Drafts;
     let _ = reduce(
@@ -601,7 +644,7 @@ fn command_executed_suppresses_banner_in_mismatched_main_views() -> Result<(), s
             generation,
             channel_id: dev_id,
             root_id: Some(root_id),
-            command_name: "/shrug".to_owned(),
+            command_name: "/reminders".to_owned(),
             response: Box::new(CommandResponse {
                 response_type: Some(CommandResponseType::Ephemeral),
                 text: "Hidden by drafts".to_owned(),
@@ -610,8 +653,12 @@ fn command_executed_suppresses_banner_in_mismatched_main_views() -> Result<(), s
         }),
     );
     assert!(state.banner.is_none());
+    assert_eq!(
+        state.thread.as_deref().map(|t| t.stream.buffer.posts.len()),
+        Some(1)
+    );
 
-    // Channel command banner is suppressed while viewing Threads even if active_channel_id matches.
+    // Channel command response is suppressed while viewing Threads even if active_channel_id matches.
     state.active_channel_id = Some(gen_id);
     state.main_view = MainView::Threads;
     let _ = reduce(
@@ -620,7 +667,7 @@ fn command_executed_suppresses_banner_in_mismatched_main_views() -> Result<(), s
             generation,
             channel_id: gen_id,
             root_id: None,
-            command_name: "/shrug".to_owned(),
+            command_name: "/reminders".to_owned(),
             response: Box::new(CommandResponse {
                 response_type: Some(CommandResponseType::Ephemeral),
                 text: "Hidden by threads".to_owned(),
@@ -629,5 +676,6 @@ fn command_executed_suppresses_banner_in_mismatched_main_views() -> Result<(), s
         }),
     );
     assert!(state.banner.is_none());
+    assert!(state.stream.buffer.posts.is_empty());
     Ok(())
 }

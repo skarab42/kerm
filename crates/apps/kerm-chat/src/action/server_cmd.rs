@@ -1,7 +1,9 @@
 //! Server-side slash-command dispatch and response/error TEA reducers.
 
-use kerm_chat_api::models::command::{CommandResponse, CommandResponseType};
-use kerm_chat_core::command::is_execution_blocked_web_only;
+use kerm_chat_api::models::command::CommandResponse;
+use kerm_chat_core::{
+    command::is_execution_blocked_web_only, messages::build_ephemeral_command_post,
+};
 use kerm_tui::sanitize_terminal_text;
 use rust_i18n::t;
 use uuid::Uuid;
@@ -50,7 +52,7 @@ pub(super) fn apply_command_executed(
         return Vec::new();
     }
     if is_command_target_visible(state, target) {
-        apply_command_response_banner(state, command_name, response);
+        apply_command_response(state, target, command_name, response);
     }
 
     let Some(server) = state.active_server() else {
@@ -78,24 +80,25 @@ fn is_command_target_visible(
     )
 }
 
-fn apply_command_response_banner(
+fn apply_command_response(
     state: &mut AppState,
+    (channel_id, root_id): (Uuid, Option<Uuid>),
     command_name: &str,
     response: &CommandResponse,
 ) {
-    let clean_text = sanitize_terminal_text(&response.text);
-    let text = clean_text.trim();
+    if let Some(post) = build_ephemeral_command_post(
+        channel_id,
+        root_id,
+        response,
+        crate::format::current_unix_ms(),
+    ) {
+        state.inject_ephemeral_post(post);
+        return;
+    }
     let clean_goto = sanitize_terminal_text(&response.goto_location);
     let goto = clean_goto.trim();
     let trigger = response.trigger_id.trim();
-    if !text.is_empty()
-        && matches!(
-            response.response_type,
-            Some(CommandResponseType::Ephemeral) | None
-        )
-    {
-        state.set_info(text.to_owned());
-    } else if !goto.is_empty() {
+    if !goto.is_empty() {
         state.set_info(t!("cmd.server_goto", url = goto).into_owned());
     } else if !trigger.is_empty() {
         state.set_info(t!("cmd.server_dialog_unsupported", cmd = command_name).into_owned());

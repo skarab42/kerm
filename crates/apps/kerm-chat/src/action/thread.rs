@@ -74,6 +74,10 @@ pub(super) fn open_selected_post_thread(state: &mut AppState) -> Vec<Effect> {
     let Some(post) = state.stream.selected_post().cloned() else {
         return Vec::new();
     };
+    if post.is_ephemeral() {
+        state.set_info(rust_i18n::t!("messages.ephemeral_action_unsupported").into_owned());
+        return Vec::new();
+    }
 
     let subdomain = server.name.clone();
     let generation = state.workspace_generation;

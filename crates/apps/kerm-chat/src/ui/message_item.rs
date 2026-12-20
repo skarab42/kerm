@@ -19,7 +19,7 @@ use crate::{
     state::AppState,
 };
 
-/// Display width of the left gutter (`"  ▎ "` or `"  ┃ "`).
+/// Display width of the left gutter (`"  ▎ "`, `"  ┆ "`, or `"  ┃ "`).
 const GUTTER_WIDTH: usize = 4;
 
 /// Width and horizontal-scroll context shared across a post body and its webhook attachments.
@@ -56,9 +56,16 @@ pub(super) struct Gutter {
 }
 
 impl Gutter {
-    const fn for_post(selected: bool, nick_color: Color, accent: Color) -> Self {
+    const fn for_post(
+        selected: bool,
+        ephemeral: bool,
+        nick_color: Color,
+        theme: &kerm_tui::Theme,
+    ) -> Self {
         let (glyph, color) = if selected {
-            ("  ┃ ", accent)
+            ("  ┃ ", theme.accent)
+        } else if ephemeral {
+            ("  ┆ ", theme.text_muted)
         } else {
             ("  ▎ ", nick_color)
         };
@@ -82,23 +89,27 @@ pub(super) fn append_post_lines(
         return;
     }
 
+    let is_ephemeral = post.is_ephemeral();
     let author = resolve_author(post, state);
     let nick_color = state.theme.nick_color(&author.name);
-    let gutter = Gutter::for_post(opts.selected, nick_color, state.theme.accent);
+    let gutter = Gutter::for_post(opts.selected, is_ephemeral, nick_color, &state.theme);
     let is_edited = post.edit_at.is_some_and(|ts| ts > 0);
     if !opts.grouped {
-        lines.push(build_author_header(
-            &AuthorHeader {
-                author: &author.name,
-                is_bot: author.is_bot,
-                time_str: &time_str,
-                is_edited,
-                gutter,
-                nick_color,
-                selected: opts.selected,
-            },
-            state,
-        ));
+        let author_style = if opts.selected {
+            state.theme.selection_style().add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(nick_color).add_modifier(Modifier::BOLD)
+        };
+        let header = AuthorHeader {
+            author: &author.name,
+            author_style,
+            is_bot: author.is_bot,
+            time_str: &time_str,
+            is_edited,
+            is_ephemeral,
+            gutter,
+        };
+        lines.push(build_author_header(&header, state));
     }
 
     let layout = BodyLayout {
@@ -194,25 +205,18 @@ fn append_post_footer(
 
 struct AuthorHeader<'a> {
     author: &'a str,
+    author_style: Style,
     is_bot: bool,
     time_str: &'a str,
     is_edited: bool,
+    is_ephemeral: bool,
     gutter: Gutter,
-    nick_color: Color,
-    selected: bool,
 }
 
 fn build_author_header(info: &AuthorHeader<'_>, state: &AppState) -> Line<'static> {
-    let header_style = if info.selected {
-        state.theme.selection_style().add_modifier(Modifier::BOLD)
-    } else {
-        Style::default()
-            .fg(info.nick_color)
-            .add_modifier(Modifier::BOLD)
-    };
     let mut header = vec![
         Span::styled(info.gutter.glyph, Style::default().fg(info.gutter.color)),
-        Span::styled(info.author.to_owned(), header_style),
+        Span::styled(info.author.to_owned(), info.author_style),
     ];
     if info.is_bot {
         header.push(Span::raw(" "));
@@ -226,6 +230,14 @@ fn build_author_header(info: &AuthorHeader<'_>, state: &AppState) -> Line<'stati
         header.push(Span::styled(
             format!("  {}", t!("messages.edited")),
             Style::default().fg(state.theme.text_muted),
+        ));
+    }
+    if info.is_ephemeral {
+        header.push(Span::styled(
+            format!("  {}", t!("messages.ephemeral_hint")),
+            Style::default()
+                .fg(state.theme.text_muted)
+                .add_modifier(Modifier::ITALIC),
         ));
     }
     Line::from(header)
@@ -288,9 +300,13 @@ pub(super) struct ResolvedAuthor {
 
 pub(super) fn resolve_author(post: &Post, state: &AppState) -> ResolvedAuthor {
     let resolved = core_resolve_author(post, state.me.as_ref(), &state.users);
-    let raw_name = resolved
-        .name
-        .unwrap_or_else(|| t!("messages.unknown_author").into_owned());
+    let raw_name = resolved.name.unwrap_or_else(|| {
+        if post.is_ephemeral() {
+            t!("messages.system_author").into_owned()
+        } else {
+            t!("messages.unknown_author").into_owned()
+        }
+    });
     ResolvedAuthor {
         name: sanitize_terminal_text(&raw_name),
         is_bot: resolved.is_bot,

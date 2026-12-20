@@ -123,7 +123,7 @@ Authorization: Bearer <KERM_API_TOKEN>
 | Start conference | `POST /api/v4/conferences` | `{ channel_id }` → `ConferenceJoin` (`id`, `channel_id`, `url`, redacted `BearerToken` `jwt`, optional `name`) | M4 |
 | Answer conference | `POST /api/v4/conferences/:callId/answer` | Joins an active call → `ConferenceJoin` (`jwt` redacted in `Debug`) | M4 |
 | Cancel / decline conference | `POST /api/v4/conferences/:callId/{cancel,decline}` | Cancels or declines an active call (empty/ignored JSON body) | M4 |
-| Execute command | `POST /api/v4/commands/execute` | `{ channel_id, team_id, command, root_id? }` (`command` must start with `'/'`) → `CommandResponse` (`response_type`, `text`, `goto_location`, `trigger_id`; tolerates PHP `200 []` on silent success) | M4 |
+| Execute command | `POST /api/v4/commands/execute` | `{ channel_id, team_id, command, root_id? }` (`command` must start with `'/'`) → `CommandResponse` (`response_type`, `text`, `username`, `attachments`, `props`, `goto_location`, `trigger_id`; tolerates PHP `200 []` on silent success) | M4 |
 
 ---
 
@@ -174,6 +174,6 @@ To subscribe to a private/presence channel:
 
 Note: Laravel/Pusher event names may carry a leading dot (e.g. `.posted` or `posted`); normalize by stripping a leading `.` and lowercasing. Ignore `pusher:*` and `pusher_internal:*` for domain dispatch.
 
-- **Post events:** `posted`, `post_edited`, `post_deleted`, `post_unread`, `ephemeral_message`, `reaction_added`, `reaction_removed`, `thread_updated`, `thread_read_changed`, `thread_follow_changed`, `scheduled_post_created`, `scheduled_post_updated`, `scheduled_post_deleted`
+- **Post events:** `posted`, `post_edited`, `post_deleted`, `post_unread`, `ephemeral_message` (unpersisted per-user bot/command post with `data.post` as JSON object or double-encoded JSON string, missing/blank `id`/`user_id`/`create_at`/`message` normalized client-side and `type` forced to `system_ephemeral`; must not trigger REST channel/post refreshes or unread notifications), `reaction_added`, `reaction_removed`, `thread_updated`, `thread_read_changed`, `thread_follow_changed`, `scheduled_post_created`, `scheduled_post_updated`, `scheduled_post_deleted`
 - **Channel / membership events:** `channel_created`, `channel_deleted`, `channel_updated`, `channel_converted`, `channel_viewed`, `multiple_channels_viewed`, `channel_member_updated`, `channel_scheme_updated`, `direct_added`, `group_added`, `new_user`, `user_added`, `user_removed`, `added_to_team`, `leave_team`, `update_team`, `delete_team`, `sidebar_category_created`, `sidebar_category_updated`, `sidebar_category_deleted`, `sidebar_category_order_updated`, `emoji_added`, `preference_changed`, `preferences_changed`, `preferences_deleted`
 - **Presence / status events:** `status_change`, `user_updated`, `custom_status_changed`

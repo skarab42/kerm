@@ -15,6 +15,8 @@ mod drafts_view;
 #[cfg(test)]
 mod drafts_view_tests;
 mod effects;
+#[cfg(test)]
+mod ephemeral_tests;
 mod focus;
 #[cfg(test)]
 mod focus_tests;
