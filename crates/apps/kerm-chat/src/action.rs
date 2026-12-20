@@ -36,6 +36,9 @@ mod notify_tests;
 mod onboarding;
 mod overlays;
 pub(crate) mod params;
+mod post_actions;
+#[cfg(test)]
+mod post_actions_tests;
 mod post_items_picker;
 #[cfg(test)]
 mod post_items_picker_tests;

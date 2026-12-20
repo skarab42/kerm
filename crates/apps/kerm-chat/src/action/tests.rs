@@ -4748,9 +4748,10 @@ fn yank_copies_selected_post_in_messages_and_thread_with_attachment_fallback()
     state.stream.selected_post_id = Some(plain.id);
     assert_eq!(
         press_y(&mut state),
-        vec![Effect::Media(MediaEffect::CopyToClipboard(
-            "Hello 🚀".to_owned()
-        ))]
+        vec![Effect::Media(MediaEffect::CopyToClipboard {
+            text: "Hello 🚀".to_owned(),
+            kind: super::params::CopyKind::Text,
+        })]
     );
 
     state.stream.selected_post_id = Some(webhook.id);
@@ -4758,7 +4759,10 @@ fn yank_copies_selected_post_in_messages_and_thread_with_attachment_fallback()
     assert_ne!(summary, "");
     assert_eq!(
         press_y(&mut state),
-        vec![Effect::Media(MediaEffect::CopyToClipboard(summary))]
+        vec![Effect::Media(MediaEffect::CopyToClipboard {
+            text: summary,
+            kind: super::params::CopyKind::Text,
+        })]
     );
 
     state.stream.selected_post_id = Some(empty.id);
@@ -4775,9 +4779,10 @@ fn yank_copies_selected_post_in_messages_and_thread_with_attachment_fallback()
     state.focus = FocusPane::ThreadMessages;
     assert_eq!(
         press_y(&mut state),
-        vec![Effect::Media(MediaEffect::CopyToClipboard(
-            "Hello 🚀".to_owned()
-        ))]
+        vec![Effect::Media(MediaEffect::CopyToClipboard {
+            text: "Hello 🚀".to_owned(),
+            kind: super::params::CopyKind::Text,
+        })]
     );
     Ok(())
 }

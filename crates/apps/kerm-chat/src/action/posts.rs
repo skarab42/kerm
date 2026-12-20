@@ -7,8 +7,8 @@ use kerm_chat_api::models::{
 use uuid::Uuid;
 
 use super::{
-    Effect, PostAction, SentPost, drafts, jump, messages_input, remind_picker, reminders_modal,
-    workspace,
+    Effect, PostAction, QueryEffect, SentPost, drafts, jump, messages_input, remind_picker,
+    reminders_modal, workspace,
 };
 use crate::state::{AppState, LoadedPostPage};
 
@@ -93,14 +93,16 @@ fn reduce_post_mutation_or_failure(state: &mut AppState, action: PostAction) -> 
         }
         other @ (PostAction::ReminderSet { .. }
         | PostAction::RemindersLoaded { .. }
-        | PostAction::ReminderDeleted { .. }) => reduce_reminder_action(state, other),
+        | PostAction::ReminderDeleted { .. }
+        | PostAction::MarkedUnread { .. }
+        | PostAction::MarkUnreadFailed { .. }) => reduce_reminder_or_unread_action(state, other),
         PostAction::ChannelLoaded { .. }
         | PostAction::OlderLoaded { .. }
         | PostAction::NewerLoaded { .. } => Vec::new(),
     }
 }
 
-fn reduce_reminder_action(state: &mut AppState, action: PostAction) -> Vec<Effect> {
+fn reduce_reminder_or_unread_action(state: &mut AppState, action: PostAction) -> Vec<Effect> {
     match action {
         PostAction::ReminderSet {
             generation,
@@ -116,6 +118,23 @@ fn reduce_reminder_action(state: &mut AppState, action: PostAction) -> Vec<Effec
             reminder_id,
             result,
         } => reminders_modal::handle_reminder_deleted(state, generation, reminder_id, result),
+        PostAction::MarkedUnread {
+            generation,
+            subdomain,
+            team_id,
+        } => reduce_post_marked_unread(state, generation, subdomain, team_id),
+        PostAction::MarkUnreadFailed {
+            generation,
+            channel_id,
+            prev_unread_divider_at,
+            message,
+        } => reduce_post_mark_unread_failed(
+            state,
+            generation,
+            channel_id,
+            prev_unread_divider_at,
+            message,
+        ),
         _ => Vec::new(),
     }
 }
@@ -179,4 +198,49 @@ fn reduce_post_deleted(state: &mut AppState, channel_id: Uuid, post_id: Uuid) ->
     }
     state.set_info(rust_i18n::t!("messages.deleted").into_owned());
     Vec::new()
+}
+
+fn reduce_post_marked_unread(
+    state: &AppState,
+    generation: u64,
+    subdomain: kerm_chat_api::Subdomain,
+    team_id: Uuid,
+) -> Vec<Effect> {
+    if generation != state.workspace_generation {
+        return Vec::new();
+    }
+    vec![Effect::Query(QueryEffect::RefreshChannels {
+        generation,
+        subdomain,
+        team_id,
+    })]
+}
+
+fn reduce_post_mark_unread_failed(
+    state: &mut AppState,
+    generation: u64,
+    channel_id: Uuid,
+    prev_unread_divider_at: Option<u64>,
+    message: String,
+) -> Vec<Effect> {
+    if generation != state.workspace_generation {
+        return Vec::new();
+    }
+    if state.active_channel_id == Some(channel_id) {
+        state.unread_divider_at = prev_unread_divider_at;
+        state.suppress_channel_read_receipt = false;
+        state.stream.bump_revision();
+    }
+    state.set_error(message);
+    state
+        .active_server()
+        .map(|server| {
+            Effect::Query(QueryEffect::RefreshChannels {
+                generation,
+                subdomain: server.name.clone(),
+                team_id: server.effective_team_id(),
+            })
+        })
+        .into_iter()
+        .collect()
 }

@@ -15,7 +15,7 @@ use super::{
 };
 use crate::action::{
     Action, ClipboardTarget, MediaAction, ReplyOrigin, SendAttachmentsParams,
-    params::DownloadAttachmentParams,
+    params::{CopyKind, DownloadAttachmentParams},
 };
 
 pub(super) fn spawn_send_message_with_attachments(
@@ -142,7 +142,7 @@ pub(super) fn spawn_open_url(ctx: &RuntimeContext, url: String) {
     });
 }
 
-pub(super) fn spawn_copy_to_clipboard(ctx: &RuntimeContext, text: String) {
+pub(super) fn spawn_copy_to_clipboard(ctx: &RuntimeContext, text: String, kind: CopyKind) {
     let osc52_ok = match kerm_tui::write_osc52_clipboard(&text) {
         Ok(()) => true,
         Err(err) => {
@@ -165,9 +165,14 @@ pub(super) fn spawn_copy_to_clipboard(ctx: &RuntimeContext, text: String) {
                 }
             };
         let action = if osc52_ok || os_ok {
+            let key = match kind {
+                CopyKind::Text => "messages.copied",
+                CopyKind::Permalink => "messages.permalink_copied",
+                CopyKind::PostId => "messages.post_id_copied",
+            };
             Action::Media(MediaAction::Notice {
                 is_error: false,
-                message: t!("messages.copied").into_owned(),
+                message: t!(key).into_owned(),
             })
         } else {
             Action::Media(MediaAction::Notice {
@@ -184,7 +189,9 @@ pub(super) fn dispatch_media_effect(ctx: &RuntimeContext, effect: crate::action:
         crate::action::MediaEffect::ReadClipboardImage(target) => {
             spawn_read_clipboard_image(ctx, target);
         }
-        crate::action::MediaEffect::CopyToClipboard(text) => spawn_copy_to_clipboard(ctx, text),
+        crate::action::MediaEffect::CopyToClipboard { text, kind } => {
+            spawn_copy_to_clipboard(ctx, text, kind);
+        }
         crate::action::MediaEffect::DownloadAttachment(params) => {
             spawn_download_attachment(ctx, params);
         }

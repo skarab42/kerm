@@ -8,8 +8,8 @@ use kerm_tui::{CommonNavAction, DispatchOutcome};
 use rust_i18n::t;
 
 use self::mutations::{
-    handle_thread_mutation_failed, mark_all_threads_read, toggle_selected_thread_read,
-    unfollow_selected_thread,
+    copy_selected_thread_permalink, handle_thread_mutation_failed, mark_all_threads_read,
+    toggle_selected_thread_read, unfollow_selected_thread,
 };
 use super::{
     Effect, QueryEffect, ThreadAction,
@@ -149,6 +149,7 @@ pub(super) fn handle_threads_list_key(state: &mut AppState, key: KeyEvent) -> Ve
         KeyCode::Char('m') => toggle_selected_thread_read(state),
         KeyCode::Char('a') => mark_all_threads_read(state),
         KeyCode::Char('f') => unfollow_selected_thread(state),
+        KeyCode::Char('K') => copy_selected_thread_permalink(state),
         KeyCode::Char('i') => super::focus::focus_contextual_composer(state),
         _ => Vec::new(),
     }

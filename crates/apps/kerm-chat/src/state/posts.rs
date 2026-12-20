@@ -40,6 +40,7 @@ impl AppState {
         self.newer_pagination = PaginationState::Exhausted;
         self.pending_jump_post_id = None;
         self.unread_divider_at = None;
+        self.suppress_channel_read_receipt = false;
         self.next_older_posts_request_id();
         self.next_newer_posts_request_id();
         self.typing.clear();
@@ -62,6 +63,7 @@ impl AppState {
 
     /// Clears the `New messages` divider and invalidates the stream cache if it was active.
     pub(crate) const fn clear_unread_divider(&mut self) {
+        self.suppress_channel_read_receipt = false;
         if self.unread_divider_at.take().is_some() {
             self.stream.bump_revision();
         }
@@ -281,7 +283,8 @@ impl AppState {
     /// Returns `Some((channel_id, latest_post_id))` if a deduplicated `view_channel` read receipt
     /// should be sent (active channel at live tail, scrolled to bottom, and not yet acknowledged).
     pub(crate) fn take_pending_read_receipt(&mut self) -> Option<(Uuid, Uuid)> {
-        if self.is_detached_from_live_tail()
+        if self.suppress_channel_read_receipt
+            || self.is_detached_from_live_tail()
             || self.stream.pending_anchor.get().is_some()
             || self.stream.pending_scroll_to_selected.get()
             || self.stream.scroll_from_bottom.get() != 0

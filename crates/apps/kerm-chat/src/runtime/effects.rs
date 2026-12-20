@@ -9,8 +9,8 @@ use uuid::Uuid;
 use super::{
     RuntimeContext,
     api_tasks::{
-        RefreshChannelsParams, spawn_load_post_for_jump, spawn_load_posts, spawn_mark_viewed,
-        spawn_paged_posts_query, spawn_refresh_channels, spawn_refresh_statuses,
+        RefreshChannelsParams, spawn_load_post_for_jump, spawn_load_posts, spawn_mark_post_unread,
+        spawn_mark_viewed, spawn_paged_posts_query, spawn_refresh_channels, spawn_refresh_statuses,
         spawn_send_message,
     },
     config_effects::{
@@ -282,7 +282,8 @@ fn dispatch_post_effect(ctx: &mut RuntimeContext, effect: PostEffect) {
         | PostEffect::SetThreadFollowing(_)) => spawn_thread_post_effect(ctx, other),
         PostEffect::EditPost { .. }
         | PostEffect::DeletePost { .. }
-        | PostEffect::MarkChannelViewed { .. } => dispatch_post_misc(ctx, effect),
+        | PostEffect::MarkChannelViewed { .. }
+        | PostEffect::MarkPostUnread(_) => dispatch_post_misc(ctx, effect),
         PostEffect::AddReaction(p) => spawn_add_reaction(ctx, p),
         PostEffect::RemoveReaction(p) => spawn_remove_reaction(ctx, p),
         PostEffect::UpdateChannelNotifyProps(p) => spawn_update_channel_notify_props(ctx, p),
@@ -324,6 +325,7 @@ fn dispatch_post_misc(ctx: &RuntimeContext, effect: PostEffect) {
             channel_id,
             post_id,
         } => spawn_mark_viewed(ctx, generation, subdomain, channel_id, post_id),
+        PostEffect::MarkPostUnread(params) => spawn_mark_post_unread(ctx, params),
         _ => {}
     }
 }

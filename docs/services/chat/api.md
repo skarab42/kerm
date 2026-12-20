@@ -85,6 +85,7 @@ All endpoints below target the **Workspace** host (`https://<subdomain>.kchat.in
 | Send post | `POST /api/v4/posts` | `{ channel_id, message, root_id?, file_ids?, props? }` (`message` may be `""` when `file_ids` is non-empty). |
 | Edit post | `PUT /api/v4/posts/:postId/patch` | `{ message }` → updated `Post` (`PUT /api/v4/posts/:postId` returns HTTP 405 on kChat). |
 | Delete post | `DELETE /api/v4/posts/:postId` | Returns `{ status: "OK" }`. |
+| Mark post unread | `POST /api/v4/users/:userId/posts/:postId/set_unread` | Marks the channel containing `postId` unread starting from `postId`; discards raw response body after verifying HTTP 2xx. |
 | Post thread | `GET /api/v4/posts/:postId/thread` | Query: `perPage=<n>`, optional `fromPost=<postId>`, `direction=up\|down`. |
 | Followed threads | `GET /api/v4/users/me/teams/:teamId/threads?extended=true[&unread=true][&per_page=N][&before=:threadId]` | Lists all or unread followed threads (`total_unread_threads`, `total_unread_mentions`, cursor pagination via `before`). |
 | Mark thread read | `PUT /api/v4/users/me/teams/:teamId/threads/:threadId/read/:timestampMs` | Discards raw response body after verifying HTTP 2xx (tolerates PHP `post.metadata` `""` quirks and empty `204` bodies). |

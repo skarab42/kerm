@@ -27,6 +27,8 @@ mod notify_settings;
 mod onboarding;
 mod overlays;
 mod permalink_card;
+#[cfg(test)]
+mod post_actions_tests;
 mod post_items_picker;
 mod reaction_picker;
 mod remind_picker;

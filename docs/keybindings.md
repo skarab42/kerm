@@ -156,6 +156,7 @@ Inherits `move_up`, `move_down`, `jump_top`, `jump_bottom` (automatically pagina
 | `m` | Toggle read/unread status on the selected thread |
 | `a` | Mark all followed threads as read |
 | `f` | Unfollow the selected thread |
+| `K` | Copy the canonical kChat permalink URL of the selected thread's root post |
 | `i` | Focus the open thread composer (or return to the active channel composer if no thread is open) |
 
 #### Dedicated Drafts & Scheduled View (`DraftsList` pane)
@@ -198,6 +199,9 @@ Inherits `move_up`, `move_down`, `move_left`, `move_right`, `page_up`, `page_dow
 | `copy` | `y` | `y` | `Ctrl+Shift+C`, `y` | Copy selected message text (or attachment summary) via OSC 52 + OS clipboard |
 | `bookmark` | `b` | `b` | `b` | Save/unsave (bookmark/flag) selected message |
 | `remind` | `m` | `m` | `m` | Open reminder picker for selected message |
+| `mark_unread` | `U` | `U` | `U` | Mark active channel or open thread unread starting from selected message |
+| `copy_permalink` | `K` | `K` | `K` | Copy canonical kChat permalink URL (`/pl/<uuid>`) of selected message |
+| `copy_post_id` | `I` | `I` | `I` | Copy UUID of selected message to clipboard |
 | `preview_media` | `v` | `v` | `v` | Preview attached media/text/OpenGraph or webhook image in-TUI (`←`/`→` gallery nav when 2+, or horizontal pan on single wide text/Markdown) |
 | `open_media` | `o` | `o` | `o` | Open attached non-executable file or link in OS default app (opens picker when 2+ exist) |
 | `save_media` | `s` | `s` | `s` | Save attached file to Downloads (opens picker when 2+ files exist) |
