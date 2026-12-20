@@ -383,7 +383,12 @@ fn transient_typing_banner_and_completions_never_shift_stream_height()
     let _ = render_to_string(&state, 80, 24)?;
     let baseline = state.layout.get().messages;
 
-    state.typing.record(Uuid::from_u128(1));
+    let ch_id = Uuid::from_u128(10);
+    state.active_channel_id = Some(ch_id);
+    state.typing.record(
+        kerm_chat_core::typing::TypingScope::channel(ch_id),
+        Uuid::from_u128(1),
+    );
     let _ = render_to_string(&state, 80, 24)?;
     assert_eq!(state.layout.get().messages, baseline);
 
@@ -3291,5 +3296,61 @@ fn thread_slash_completion_strip_and_ghost_render_on_narrow_and_wide_without_lay
         );
         assert!(!out.contains('\x1b'));
     }
+    Ok(())
+}
+
+#[test]
+fn thread_typing_renders_in_open_thread_and_stays_isolated_from_main_composer()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
+    let ch: Channel = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"general","name":"general"}"#,
+    )?;
+    let ch_id = ch.id;
+    let alice: kerm_chat_api::models::user::User = serde_json::from_str(
+        r#"{"id":"550e8400-e29b-41d4-a716-446655440010","username":"alice"}"#,
+    )?;
+    let bob: kerm_chat_api::models::user::User =
+        serde_json::from_str(r#"{"id":"550e8400-e29b-41d4-a716-446655440011","username":"bob"}"#)?;
+    state.channels = vec![ch];
+    state.active_channel_id = Some(ch_id);
+    state.users.insert(alice.id, alice.clone());
+    state.users.insert(bob.id, bob.clone());
+    state.load_status = LoadStatus::Ready;
+    state.rebuild_sidebar();
+
+    let root = make_post(301, ch_id, "Root message", 1_765_027_000_000)?;
+    let root_id = root.id;
+    state.open_thread(ch_id, root);
+    if let Some(thread) = state.thread.as_deref_mut() {
+        thread.session.loading = false;
+        thread.stream.bump_revision();
+    }
+
+    let fmt = |name: &str| {
+        crate::i18n::format_typing_indicator(&crate::state::TypingIndicator::Single(Some(
+            name.to_owned(),
+        )))
+    };
+    state.record_typing(ch_id, Some(root_id), alice.id);
+    assert_eq!(state.typing_indicator(), None);
+    assert_eq!(
+        state.thread_typing_indicator(ch_id, root_id),
+        Some(crate::state::TypingIndicator::Single(Some(
+            "alice".to_owned()
+        )))
+    );
+    assert!(render_to_string(&state, 130, 32)?.contains(&fmt("alice")));
+
+    state.record_typing(ch_id, None, bob.id);
+    assert_eq!(
+        state.typing_indicator(),
+        Some(crate::state::TypingIndicator::Single(Some(
+            "bob".to_owned()
+        )))
+    );
+    let out_both = render_to_string(&state, 130, 32)?;
+    assert!(out_both.contains(&fmt("alice")) && out_both.contains(&fmt("bob")));
     Ok(())
 }

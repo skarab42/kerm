@@ -156,7 +156,7 @@ For each active workspace:
 - `private-team.<teamId>`
 - `presence-teamUser.<teamUserId>` *(team-scoped `me.id` UUID)*
 - `presence-user.<ikUserId>` *(numeric Infomaniak `me.user_id`)*
-- `presence-channel.<channelId>` *(dynamically subscribed for the currently open channel to receive/send `client-user_typing` events wrapped in `{ action: "client-user_typing", seq, data: { channel_id, parent_id, user_id } }`)*
+- `presence-channel.<channelId>` *(dynamically subscribed for the currently open channel to receive/send `client-user_typing` events wrapped in `{ action: "client-user_typing", seq, data: { channel_id, parent_id, user_id } }`, where `seq` is monotonic per session and `parent_id` is `""` for top-level channel typing or the root post UUID for thread-scoped typing)*
 
 To subscribe to a private/presence channel:
 1. Call `POST https://<subdomain>.kchat.infomaniak.com/broadcasting/auth` with `Authorization: Bearer <token>` and `Content-Type: application/x-www-form-urlencoded`:
@@ -175,7 +175,9 @@ To subscribe to a private/presence channel:
      }
    }
    ```
-4. Server replies with `pusher_internal:subscription_succeeded`.
+4. Server replies with `pusher_internal:subscription_succeeded`, or `pusher:subscription_error` on failure.
+   - On `pusher:subscription_error`, the session logs a warning, emits `RealtimeEvent::Warning`, and schedules a bounded delayed resubscribe (default `2s` delay, max `3` retries per channel per connection) when the errored channel belongs to an active workspace or watched channel subscription.
+   - On dynamic `WatchChannel` authorization failures, permanent errors (`401`/`403`/other `4xx`) emit a non-blocking `Warning` without retrying, whereas transient failures (`5xx`, `408`, `429`, transport errors) emit a `Warning` and schedule a bounded delayed retry via the same per-connection retry timer.
 
 ### 5.3 Upstream Event Taxonomy
 

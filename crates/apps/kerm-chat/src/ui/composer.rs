@@ -177,7 +177,7 @@ pub(super) fn render_attachments_line(
     frame.render_widget(Paragraph::new(line), area);
 }
 
-fn render_typing_line(frame: &mut Frame<'_>, area: Rect, typing: &str, theme: &Theme) {
+pub(super) fn render_typing_line(frame: &mut Frame<'_>, area: Rect, typing: &str, theme: &Theme) {
     let line = Line::from(Span::styled(
         format!("  {typing}"),
         Style::default().fg(theme.text_muted),

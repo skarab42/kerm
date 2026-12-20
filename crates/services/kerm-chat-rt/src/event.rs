@@ -59,6 +59,8 @@ pub enum RealtimeEvent {
     Typing {
         /// Channel UUID where the user is typing.
         channel_id: Uuid,
+        /// Optional root post UUID when typing inside a thread (`None` for top-level channel typing).
+        parent_id: Option<Uuid>,
         /// Typing user's team-scoped UUID.
         user_id: Uuid,
     },
@@ -203,4 +205,17 @@ pub fn classify_event_scope(raw_event_name: &str) -> Option<EventScope> {
     } else {
         None
     }
+}
+
+/// Converts a classified [`crate::protocol::IncomingFrame`] into a [`RealtimeEvent::Domain`].
+pub(crate) fn domain_event_from_frame(
+    frame: &crate::protocol::IncomingFrame,
+) -> Option<RealtimeEvent> {
+    let scope = classify_event_scope(&frame.event)?;
+    Some(RealtimeEvent::Domain {
+        scope,
+        event_name: normalize_event_name(&frame.event),
+        channel: frame.channel.clone(),
+        data: frame.parsed_data_value(),
+    })
 }

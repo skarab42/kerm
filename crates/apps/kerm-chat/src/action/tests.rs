@@ -652,7 +652,7 @@ fn reconnect_to_connected_triggers_resync_without_initial_connect_churn()
         []
     );
 
-    state.record_typing(gen_id, peer_id);
+    state.record_typing(gen_id, None, peer_id);
     reduce(
         &mut state,
         conn_action(
@@ -1309,7 +1309,7 @@ fn workspace_generation_fences_stale_refreshes_and_zero_channel_workspace_resets
     let old_gen = state.workspace_generation;
     let old_channel = state.active_channel_id.ok_or("active channel")?;
     state.connection_state = kerm_chat_rt::ConnectionState::Connected;
-    state.record_typing(old_channel, Uuid::from_u128(777));
+    state.record_typing(old_channel, None, Uuid::from_u128(777));
 
     let first = type_and_enter(&mut state, "/ws beta");
     let latest = type_and_enter(&mut state, "/ws beta");
@@ -3354,7 +3354,7 @@ fn reset_active_channel_state_clears_all_channel_scoped_fields()
             filename: "clip.png".to_owned(),
             size: 3,
         });
-    state.record_typing(gen_id, Uuid::from_u128(77));
+    state.record_typing(gen_id, None, Uuid::from_u128(77));
     state.open_thread(gen_id, post);
 
     let prev_rev = state.stream.posts_revision;
@@ -7232,5 +7232,47 @@ fn bare_status_custom_shows_custom_status_usage() -> Result<(), Box<dyn std::err
         assert_eq!(banner.kind, BannerKind::Error);
         assert_eq!(banner.text, expected);
     }
+    Ok(())
+}
+
+#[test]
+fn thread_composer_emits_throttled_thread_scoped_typing_and_skips_slash_commands()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let me_id = state.me.as_ref().ok_or("me")?.id;
+    let root = make_thread_post(801, gen_id, None, "root", 1_000)?;
+    let root_id = root.id;
+    state.open_thread(gen_id, root);
+    state.focus = FocusPane::ThreadComposer;
+    state.sync_composer_focus();
+
+    let press = |s: &mut AppState, ch| {
+        reduce(
+            s,
+            Action::Key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE)),
+        )
+    };
+    let has_typing = |fx: &[Effect], expected_parent: Option<Uuid>| {
+        fx.iter().any(|e| {
+            matches!(
+                e,
+                Effect::Session(SessionEffect::SendTyping { channel_id, parent_id, user_id })
+                    if *channel_id == gen_id && *parent_id == expected_parent && *user_id == me_id
+            )
+        })
+    };
+
+    // Slash command in thread composer must NOT emit SendTyping.
+    assert!(!has_typing(&press(&mut state, '/'), Some(root_id)));
+    state.clear_thread_composer();
+
+    // First printable keystroke emits thread-scoped SendTyping; second is throttled.
+    assert!(has_typing(&press(&mut state, 'h'), Some(root_id)));
+    assert!(!has_typing(&press(&mut state, 'i'), Some(root_id)));
+
+    // Switching to main composer emits channel-scoped SendTyping independently.
+    state.focus = FocusPane::Composer;
+    state.sync_composer_focus();
+    assert!(has_typing(&press(&mut state, 'x'), None));
     Ok(())
 }

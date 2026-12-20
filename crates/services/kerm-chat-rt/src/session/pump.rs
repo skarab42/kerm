@@ -10,12 +10,12 @@ use tokio::{
 use tokio_tungstenite::tungstenite::Message;
 use tracing::{debug, warn};
 
-use super::{RealtimeCommand, SessionState, WsStream, watch_channel};
+use super::{RealtimeCommand, SessionState, WsStream, retry::SubscriptionRetryQueue};
 use crate::{
     RealtimeError,
-    event::{RealtimeEvent, classify_event_scope, normalize_event_name},
+    event::{RealtimeEvent, domain_event_from_frame},
     protocol::{
-        EVENT_CLIENT_USER_TYPING, EVENT_ERROR, EVENT_PING, EVENT_PONG,
+        EVENT_CLIENT_USER_TYPING, EVENT_ERROR, EVENT_PING, EVENT_PONG, EVENT_SUBSCRIPTION_ERROR,
         EVENT_SUBSCRIPTION_SUCCEEDED, IncomingFrame, TypingPayload, encode_client_typing,
         encode_ping, encode_pong,
     },
@@ -28,12 +28,13 @@ struct HeartbeatState {
     activity_timeout: Duration,
     pong_timeout: Duration,
     dropped_events: usize,
+    retries: SubscriptionRetryQueue,
 }
 
 enum PumpSignal {
     Closed,
     Command(Option<RealtimeCommand>),
-    Heartbeat,
+    Timer,
     Message(Option<Result<Message, tokio_tungstenite::tungstenite::Error>>),
 }
 
@@ -51,6 +52,7 @@ pub(super) async fn pump_frames(
         activity_timeout,
         pong_timeout: session.config.pong_timeout,
         dropped_events: 0,
+        retries: SubscriptionRetryQueue::default(),
     };
 
     while !pump_step(ws, session, cmd_rx, socket_id, &mut hb).await? {}
@@ -68,7 +70,7 @@ async fn next_pump_signal(
         biased;
         () = tx.closed() => PumpSignal::Closed,
         cmd = cmd_rx.recv(), if cmd_open => PumpSignal::Command(cmd),
-        () = sleep_until(deadline) => PumpSignal::Heartbeat,
+        () = sleep_until(deadline) => PumpSignal::Timer,
         msg = ws.next() => PumpSignal::Message(msg),
     }
 }
@@ -80,7 +82,11 @@ async fn pump_step(
     socket_id: &str,
     hb: &mut HeartbeatState,
 ) -> Result<bool, RealtimeError> {
-    match next_pump_signal(ws, session.tx, cmd_rx, hb.cmd_open, hb.deadline).await {
+    let timer_deadline = hb
+        .retries
+        .next_deadline()
+        .map_or(hb.deadline, |retry_at| retry_at.min(hb.deadline));
+    match next_pump_signal(ws, session.tx, cmd_rx, hb.cmd_open, timer_deadline).await {
         PumpSignal::Closed => {
             if let Err(err) = ws.close(None).await {
                 debug!(error = %err, "Pusher WebSocket close failed during shutdown");
@@ -95,25 +101,42 @@ async fn pump_step(
             hb.cmd_open = false;
             Ok(false)
         }
-        PumpSignal::Heartbeat => {
-            handle_heartbeat_timeout(ws, hb).await?;
+        PumpSignal::Timer => {
+            handle_timer_tick(ws, session, socket_id, hb).await?;
             Ok(false)
         }
-        PumpSignal::Message(msg) => handle_incoming_item(ws, msg, hb, session.tx).await,
+        PumpSignal::Message(msg) => handle_incoming_item(ws, msg, session, hb).await,
     }
+}
+
+async fn handle_timer_tick(
+    ws: &mut WsStream,
+    session: &mut SessionState<'_>,
+    socket_id: &str,
+    hb: &mut HeartbeatState,
+) -> Result<(), RealtimeError> {
+    let now = Instant::now();
+    if hb.retries.next_deadline().is_some_and(|at| at <= now) {
+        hb.retries
+            .execute_due(ws, session, socket_id, &mut hb.dropped_events)
+            .await?;
+    }
+    if hb.deadline <= now {
+        handle_heartbeat_timeout(ws, hb).await?;
+    }
+    Ok(())
 }
 
 async fn handle_incoming_item(
     ws: &mut WsStream,
     maybe_msg: Option<Result<Message, tokio_tungstenite::tungstenite::Error>>,
+    session: &mut SessionState<'_>,
     hb: &mut HeartbeatState,
-    tx: &mpsc::Sender<RealtimeEvent>,
 ) -> Result<bool, RealtimeError> {
     let Some(item) = maybe_msg else {
         return Err(RealtimeError::Protocol("WebSocket stream ended".to_owned()));
     };
-    let closed =
-        handle_ws_message(ws, item?, &mut hb.awaiting_pong, tx, &mut hb.dropped_events).await?;
+    let closed = handle_ws_message(ws, item?, session, hb).await?;
     if !hb.awaiting_pong {
         hb.deadline = deadline_after(hb.activity_timeout);
     }
@@ -160,14 +183,18 @@ async fn handle_command(
             subdomain,
             channel_id,
         } => {
-            if let Some(warning) =
-                watch_channel(ws, session, socket_id, (subdomain, channel_id)).await?
-            {
-                emit(session.tx, warning, &mut hb.dropped_events);
-            }
+            hb.retries
+                .watch_and_schedule(
+                    ws,
+                    session,
+                    (socket_id, subdomain, channel_id),
+                    &mut hb.dropped_events,
+                )
+                .await?;
         }
         RealtimeCommand::SendTyping {
             channel_id,
+            parent_id,
             user_id,
         } => {
             if session
@@ -175,7 +202,9 @@ async fn handle_command(
                 .as_ref()
                 .is_some_and(|(_, id)| *id == channel_id)
             {
-                let payload = encode_client_typing(channel_id, user_id)?;
+                session.client_event_seq = session.client_event_seq.wrapping_add(1).max(1);
+                let payload =
+                    encode_client_typing(channel_id, parent_id, user_id, session.client_event_seq)?;
                 ws.send(Message::Text(payload.into())).await?;
             }
         }
@@ -191,13 +220,12 @@ async fn handle_command(
 async fn handle_ws_message(
     ws: &mut WsStream,
     msg: Message,
-    awaiting_pong: &mut bool,
-    tx: &mpsc::Sender<RealtimeEvent>,
-    dropped_events: &mut usize,
+    session: &mut SessionState<'_>,
+    hb: &mut HeartbeatState,
 ) -> Result<bool, RealtimeError> {
     match msg {
         Message::Text(text) => {
-            handle_text_frame(ws, text.as_str(), awaiting_pong, tx, dropped_events).await?;
+            handle_text_frame(ws, text.as_str(), session, hb).await?;
         }
         Message::Ping(payload) => ws.send(Message::Pong(payload)).await?,
         Message::Close(_) => return Ok(true),
@@ -209,40 +237,55 @@ async fn handle_ws_message(
 async fn handle_text_frame(
     ws: &mut WsStream,
     text: &str,
-    awaiting_pong: &mut bool,
-    tx: &mpsc::Sender<RealtimeEvent>,
-    dropped_events: &mut usize,
+    session: &mut SessionState<'_>,
+    hb: &mut HeartbeatState,
 ) -> Result<(), RealtimeError> {
     let frame: IncomingFrame = serde_json::from_str(text)?;
     match frame.event.as_str() {
-        EVENT_PONG => *awaiting_pong = false,
+        EVENT_PONG => hb.awaiting_pong = false,
         EVENT_PING => ws.send(Message::Text(encode_pong().into())).await?,
         EVENT_SUBSCRIPTION_SUCCEEDED => {
             if let Some(channel) = frame.channel {
-                emit(tx, RealtimeEvent::Subscribed { channel }, dropped_events);
+                hb.retries.clear_channel(&channel);
+                emit(
+                    session.tx,
+                    RealtimeEvent::Subscribed { channel },
+                    &mut hb.dropped_events,
+                );
             }
+        }
+        EVENT_SUBSCRIPTION_ERROR => {
+            hb.retries
+                .handle_subscription_error(&frame, session, &mut hb.dropped_events);
         }
         EVENT_ERROR => {
             emit(
-                tx,
+                session.tx,
                 RealtimeEvent::Warning(format!("Pusher server error: {:?}", frame.data)),
-                dropped_events,
+                &mut hb.dropped_events,
             );
         }
         EVENT_CLIENT_USER_TYPING => match TypingPayload::from_frame(&frame) {
             Ok(typing) => emit(
-                tx,
+                session.tx,
                 RealtimeEvent::Typing {
                     channel_id: typing.channel_id,
+                    parent_id: typing.parent_id,
                     user_id: typing.user_id,
                 },
-                dropped_events,
+                &mut hb.dropped_events,
             ),
             Err(err) => {
                 debug!(error = %err, event = EVENT_CLIENT_USER_TYPING, "failed to decode typing frame");
             }
         },
-        _ => dispatch_domain_event(&frame, tx, dropped_events),
+        _ => {
+            if let Some(event) = domain_event_from_frame(&frame) {
+                emit(session.tx, event, &mut hb.dropped_events);
+            } else {
+                debug!(event = %frame.event, "ignoring unclassified Pusher event");
+            }
+        }
     }
     Ok(())
 }
@@ -260,7 +303,11 @@ const fn requires_resync_if_dropped(event: &RealtimeEvent) -> bool {
 ///
 /// If non-ephemeral events are dropped while the channel is full, a [`RealtimeEvent::Lagged`]
 /// notification is emitted as soon as capacity frees up so the consumer can resynchronize.
-fn emit(tx: &mpsc::Sender<RealtimeEvent>, event: RealtimeEvent, dropped_events: &mut usize) {
+pub(super) fn emit(
+    tx: &mpsc::Sender<RealtimeEvent>,
+    event: RealtimeEvent,
+    dropped_events: &mut usize,
+) {
     if *dropped_events > 0 {
         match tx.try_send(RealtimeEvent::Lagged {
             dropped: *dropped_events,
@@ -299,24 +346,6 @@ fn emit(tx: &mpsc::Sender<RealtimeEvent>, event: RealtimeEvent, dropped_events: 
     }
 }
 
-fn dispatch_domain_event(
-    frame: &IncomingFrame,
-    tx: &mpsc::Sender<RealtimeEvent>,
-    dropped_events: &mut usize,
-) {
-    if let Some(scope) = classify_event_scope(&frame.event) {
-        let event = RealtimeEvent::Domain {
-            scope,
-            event_name: normalize_event_name(&frame.event),
-            channel: frame.channel.clone(),
-            data: frame.parsed_data_value(),
-        };
-        emit(tx, event, dropped_events);
-    } else {
-        debug!(event = %frame.event, "ignoring unclassified Pusher event");
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
@@ -348,6 +377,7 @@ mod tests {
             &tx,
             RealtimeEvent::Typing {
                 channel_id: Uuid::from_u128(1),
+                parent_id: None,
                 user_id: Uuid::from_u128(2),
             },
             &mut dropped,

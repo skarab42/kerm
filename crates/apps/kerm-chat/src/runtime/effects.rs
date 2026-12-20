@@ -127,11 +127,13 @@ fn dispatch_session_effect(
         ),
         SessionEffect::SendTyping {
             channel_id,
+            parent_id,
             user_id,
         } => send_realtime_cmd(
             ctx,
             RealtimeCommand::SendTyping {
                 channel_id,
+                parent_id,
                 user_id,
             },
         ),

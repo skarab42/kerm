@@ -26,9 +26,10 @@ pub(super) fn handle_realtime(
         RealtimeEvent::Connection(conn) => handle_connection_state(state, conn),
         RealtimeEvent::Typing {
             channel_id,
+            parent_id,
             user_id,
         } => {
-            state.record_typing(channel_id, user_id);
+            state.record_typing(channel_id, parent_id, user_id);
             Vec::new()
         }
         RealtimeEvent::Domain {

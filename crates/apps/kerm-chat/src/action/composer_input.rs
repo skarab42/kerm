@@ -1,6 +1,7 @@
 //! Composer keyboard handling: slash completion, history navigation, editing, and typing.
 
 use crossterm::event::KeyEvent;
+use kerm_chat_core::typing::TypingScope;
 use kerm_tui::{ComposerContext, ComposerStyle, DispatchOutcome, is_bare_printable_char};
 use uuid::Uuid;
 
@@ -86,7 +87,7 @@ fn handle_composer_fallback_key(state: &mut AppState, key: KeyEvent) -> Vec<Effe
     if with_composer_ctx(state, |ctx| {
         kerm_tui::apply_composer_fallback_key(ctx, &completions, key)
     }) {
-        return maybe_emit_typing(state, key);
+        return maybe_emit_typing(state, key, false);
     }
     Vec::new()
 }
@@ -146,20 +147,46 @@ pub(super) fn try_tab_completion(state: &mut AppState, in_thread: bool, reverse:
     applied
 }
 
-fn maybe_emit_typing(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    let is_command = state
-        .composer
-        .lines()
-        .first()
-        .is_some_and(|line| line.trim_start().starts_with('/'));
+pub(super) fn maybe_emit_typing(
+    state: &mut AppState,
+    key: KeyEvent,
+    in_thread: bool,
+) -> Vec<Effect> {
+    let (channel_id, parent_id, is_command) = if in_thread {
+        let Some(thread) = state.thread.as_deref() else {
+            return Vec::new();
+        };
+        let is_cmd = thread
+            .composer
+            .lines()
+            .first()
+            .is_some_and(|line| line.trim_start().starts_with('/'));
+        (
+            Some(thread.session.channel_id),
+            Some(thread.session.root_post_id),
+            is_cmd,
+        )
+    } else {
+        let is_cmd = state
+            .composer
+            .lines()
+            .first()
+            .is_some_and(|line| line.trim_start().starts_with('/'));
+        (state.active_channel_id, None, is_cmd)
+    };
     if !is_command
         && is_bare_printable_char(key)
-        && let (Some(channel_id), Some(me)) = (state.active_channel_id, state.me.as_ref())
+        && let (Some(channel_id), Some(me)) = (channel_id, state.me.as_ref())
     {
         let user_id = me.id;
-        if state.should_emit_local_typing() {
+        let scope = TypingScope {
+            channel_id,
+            parent_id,
+        };
+        if state.should_emit_local_typing(scope) {
             return vec![Effect::Session(SessionEffect::SendTyping {
                 channel_id,
+                parent_id,
                 user_id,
             })];
         }

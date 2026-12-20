@@ -82,6 +82,7 @@ pub(crate) enum SessionEffect {
     },
     SendTyping {
         channel_id: Uuid,
+        parent_id: Option<Uuid>,
         user_id: Uuid,
     },
     SwitchWorkspace {

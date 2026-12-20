@@ -14,6 +14,15 @@ use crate::{
     protocol::{encode_subscribe, encode_unsubscribe, presence_channel_name},
 };
 
+pub(super) enum WatchOutcome {
+    Subscribed,
+    Closed,
+    Failed {
+        warning: RealtimeEvent,
+        retryable: bool,
+    },
+}
+
 enum SubscribeOutcome {
     Subscribed,
     Forbidden(ApiError),
@@ -22,6 +31,18 @@ enum SubscribeOutcome {
 
 const fn is_forbidden_auth_error(err: &ApiError) -> bool {
     matches!(err, ApiError::Forbidden { .. })
+}
+
+const fn is_transient_auth_error(err: &ApiError) -> bool {
+    matches!(
+        err,
+        ApiError::Transport(_)
+            | ApiError::RateLimited { .. }
+            | ApiError::HttpStatus {
+                status: 408 | 429 | 500..=599,
+                ..
+            }
+    )
 }
 
 fn auth_warning(channel: &str, err: &ApiError) -> RealtimeEvent {
@@ -33,26 +54,46 @@ pub(super) async fn watch_channel(
     session: &mut SessionState<'_>,
     socket_id: &str,
     (subdomain, channel_id): (Subdomain, Uuid),
-) -> Result<Option<RealtimeEvent>, RealtimeError> {
+) -> Result<WatchOutcome, RealtimeError> {
     if let Some((_, prev_id)) = session.watched_channel {
         if prev_id == channel_id {
-            return Ok(None);
+            return Ok(WatchOutcome::Subscribed);
         }
         let unsub = encode_unsubscribe(&presence_channel_name(prev_id))?;
         ws.send(Message::Text(unsub.into())).await?;
         session.watched_channel = None;
     }
     let ch = presence_channel_name(channel_id);
-    match subscribe_one(ws, session, &subdomain, socket_id, &ch).await {
-        Ok(SubscribeOutcome::Subscribed) => {
-            session.watched_channel = Some((subdomain, channel_id));
-            Ok(None)
-        }
-        Ok(SubscribeOutcome::Forbidden(err)) => Ok(Some(auth_warning(&ch, &err))),
-        Ok(SubscribeOutcome::Closed) => Ok(None),
+    let outcome = retry_subscribe_channel(ws, session, &subdomain, socket_id, &ch).await?;
+    if matches!(outcome, WatchOutcome::Subscribed) {
+        session.watched_channel = Some((subdomain, channel_id));
+    }
+    Ok(outcome)
+}
+
+/// Attempts to authorize and subscribe to a single channel without aborting the connection on
+/// authorization errors, classifying failures as transient (retryable) or permanent.
+pub(super) async fn retry_subscribe_channel(
+    ws: &mut WsStream,
+    session: &SessionState<'_>,
+    subdomain: &Subdomain,
+    socket_id: &str,
+    channel: &str,
+) -> Result<WatchOutcome, RealtimeError> {
+    match subscribe_one(ws, session, subdomain, socket_id, channel).await {
+        Ok(SubscribeOutcome::Subscribed) => Ok(WatchOutcome::Subscribed),
+        Ok(SubscribeOutcome::Forbidden(err)) => Ok(WatchOutcome::Failed {
+            warning: auth_warning(channel, &err),
+            retryable: false,
+        }),
+        Ok(SubscribeOutcome::Closed) => Ok(WatchOutcome::Closed),
         Err(RealtimeError::Authorization(err)) => {
-            warn!(channel = %ch, error = %err, "broadcasting auth failed");
-            Ok(Some(auth_warning(&ch, &err)))
+            warn!(%channel, error = %err, "broadcasting auth failed");
+            let retryable = is_transient_auth_error(&err);
+            Ok(WatchOutcome::Failed {
+                warning: auth_warning(channel, &err),
+                retryable,
+            })
         }
         Err(err) => Err(err),
     }

@@ -76,7 +76,7 @@ fn handle_thread_composer_fallback(state: &mut AppState, key: KeyEvent) -> Vec<E
         }
     }
     apply_thread_composer_edit(state, key);
-    Vec::new()
+    super::composer_input::maybe_emit_typing(state, key, true)
 }
 
 fn apply_thread_composer_edit(state: &mut AppState, key: KeyEvent) {

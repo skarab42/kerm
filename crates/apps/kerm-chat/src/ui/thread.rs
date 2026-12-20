@@ -10,15 +10,20 @@ use ratatui::{
 use rust_i18n::t;
 
 use super::{
-    composer::{render_attachments_line, render_banner_if_present, render_editing_line},
+    composer::{
+        render_attachments_line, render_banner_if_present, render_editing_line, render_typing_line,
+    },
     message_item::PostRenderOptions,
     render_horizontal_divider, spinner_glyph,
     stream::{BuiltStream, StreamBuilder, StreamViewport, centered_divider, render_cached_stream},
     thread_chrome::{format_replies_label, render_composer, render_header},
 };
-use crate::state::{
-    AppState, CompletionVisibility, FocusPane, Overlay, PaginationState, PostMarkdownCache,
-    ThreadState,
+use crate::{
+    format::sanitize_terminal_text,
+    state::{
+        AppState, CompletionVisibility, FocusPane, Overlay, PaginationState, PostMarkdownCache,
+        ThreadState,
+    },
 };
 
 /// Link ID base for the thread stream so side-by-side split view never collides with channel IDs.
@@ -42,8 +47,8 @@ pub(crate) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState, is_nar
         .constraints([
             Constraint::Length(2),               // thread header + rule
             Constraint::Min(4),                  // root post + reply stream
-            Constraint::Length(1),               // fixed transient slot (editing indicator)
-            Constraint::Length(1),               // focus rule above thread composer
+            Constraint::Length(1), // fixed transient slot (editing / attachments / typing)
+            Constraint::Length(1), // focus rule above thread composer
             Constraint::Length(composer_height), // dedicated thread reply composer
         ])
         .split(area);
@@ -95,6 +100,11 @@ fn render_thread_slot(
             &thread.session.pending_attachments,
             &state.theme,
         );
+    } else if let Some(typing) = state
+        .thread_typing_indicator(thread.session.channel_id, thread.session.root_post_id)
+        .map(|ind| sanitize_terminal_text(&crate::i18n::format_typing_indicator(&ind)))
+    {
+        render_typing_line(frame, slot_area, &typing, &state.theme);
     }
     kerm_tui::render_completion_slot(
         frame,
