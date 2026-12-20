@@ -81,14 +81,14 @@ impl AppState {
     /// Updates an already-loaded post in-place in the active channel and/or open thread
     /// without injecting out-of-window posts or shifting viewport scroll positions.
     pub(crate) fn apply_realtime_post_edit(&mut self, post: &Post) {
-        if self.active_channel_id != Some(post.channel_id) {
+        if !self.is_channel_visible(post.channel_id) {
             return;
         }
         if is_deleted_post(post) {
             self.remove_post_by_id(post.id);
             return;
         }
-        if self.stream.buffer.apply_edit(post) {
+        if self.active_channel_id == Some(post.channel_id) && self.stream.buffer.apply_edit(post) {
             self.stream.bump_revision();
         }
         if let Some(thread) = self.thread.as_deref_mut()

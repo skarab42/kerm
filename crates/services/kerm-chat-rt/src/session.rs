@@ -233,8 +233,7 @@ async fn run_single_connection(
         return Ok(());
     }
 
-    session.api.set_socket_id(Some(&established.socket_id));
-    let _socket_id_guard = SocketIdClearGuard(session.api);
+    let _socket_id_guard = SocketIdClearGuard::activate(session.api, &established.socket_id);
 
     if !send_event(
         session.tx,
@@ -307,10 +306,23 @@ async fn await_handshake(ws: &mut WsStream) -> Result<ConnectionEstablished, Rea
     )))
 }
 
-struct SocketIdClearGuard<'a>(&'a ChatClient);
+struct SocketIdClearGuard<'a> {
+    api: &'a ChatClient,
+    expected: String,
+}
+
+impl<'a> SocketIdClearGuard<'a> {
+    fn activate(api: &'a ChatClient, socket_id: &str) -> Self {
+        api.set_socket_id(Some(socket_id));
+        Self {
+            api,
+            expected: socket_id.to_owned(),
+        }
+    }
+}
 
 impl Drop for SocketIdClearGuard<'_> {
     fn drop(&mut self) {
-        self.0.set_socket_id(None);
+        self.api.clear_socket_id_if(&self.expected);
     }
 }

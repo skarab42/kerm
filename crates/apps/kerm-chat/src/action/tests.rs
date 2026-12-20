@@ -7160,3 +7160,77 @@ fn leave_command_is_blocked_inside_reply_thread_but_allowed_in_channel()
     )));
     Ok(())
 }
+
+#[test]
+fn realtime_post_edit_and_soft_delete_apply_to_open_thread_of_other_channel()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, dev_id, _) = seeded_chat_state()?;
+    let center_post = make_thread_post(940, gen_id, None, "general message", 1_000)?;
+    state.active_channel_id = Some(gen_id);
+    state.stream.buffer.posts = vec![center_post.clone()];
+
+    let root = make_thread_post(941, dev_id, None, "devops thread root", 1_100)?;
+    let reply_a = make_thread_post(942, dev_id, Some(root.id), "reply A", 1_200)?;
+    let reply_b = make_thread_post(943, dev_id, Some(root.id), "reply B", 1_300)?;
+    let _ = state.open_thread(dev_id, root.clone());
+    if let Some(thread) = state.thread.as_deref_mut() {
+        thread.stream.buffer.posts = vec![root.clone(), reply_a.clone(), reply_b.clone()];
+    }
+
+    let edited_reply = serde_json::json!({
+        "id": reply_a.id, "channel_id": dev_id, "user_id": Uuid::from_u128(999),
+        "root_id": root.id, "message": "reply A edited", "create_at": 1_200_u64, "edit_at": 2_000_u64,
+    });
+    let _ = dispatch_realtime_post_event(&mut state, "post_edited", &edited_reply, true)?;
+    let thread = state.thread.as_deref().ok_or("thread should stay open")?;
+    let updated = thread
+        .stream
+        .buffer
+        .posts
+        .iter()
+        .find(|p| p.id == reply_a.id)
+        .ok_or("edited reply A missing")?;
+    assert_eq!(
+        (updated.message.as_str(), updated.edit_at),
+        ("reply A edited", Some(2_000))
+    );
+    assert_eq!(state.stream.buffer.posts[0].id, center_post.id);
+    assert_eq!(state.stream.buffer.posts[0].message, "general message");
+
+    let soft_deleted = serde_json::json!({
+        "id": reply_b.id, "channel_id": dev_id, "user_id": Uuid::from_u128(999),
+        "root_id": root.id, "message": "reply B", "create_at": 1_300_u64, "delete_at": 2_500_u64,
+    });
+    let _ = dispatch_realtime_post_event(&mut state, "post_edited", &soft_deleted, true)?;
+    let thread = state.thread.as_deref().ok_or("thread should stay open")?;
+    assert!(
+        !thread
+            .stream
+            .buffer
+            .posts
+            .iter()
+            .any(|p| p.id == reply_b.id)
+    );
+    assert_eq!(state.stream.buffer.posts.len(), 1);
+    assert_eq!(state.stream.buffer.posts[0].id, center_post.id);
+    Ok(())
+}
+
+#[test]
+fn bare_status_custom_shows_custom_status_usage() -> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ..) = seeded_chat_state()?;
+    let expected = rust_i18n::t!("cmd.custom_status_usage").into_owned();
+
+    for cmd in ["/status custom", "/status custom   "] {
+        state.clear_banner();
+        let fx = type_and_enter(&mut state, cmd);
+        assert!(
+            !fx.iter().any(|e| matches!(e, Effect::Status(_))),
+            "expected no status effects for {cmd:?}, got {fx:?}"
+        );
+        let banner = state.banner.as_ref().ok_or("expected error banner")?;
+        assert_eq!(banner.kind, BannerKind::Error);
+        assert_eq!(banner.text, expected);
+    }
+    Ok(())
+}

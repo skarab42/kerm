@@ -142,7 +142,10 @@ kChat does **not** use `/api/v4/websocket`. It uses **Pusher Channels Protocol v
    wss://websocket.kchat.infomaniak.com/app/kchat-key?protocol=7&client=kerm-chat&version=0.1.0&flash=false
    ```
 2. Server sends `pusher:connection_established` whose JSON `data` string contains `{ "socket_id": "<id>", "activity_timeout": <secs> }`.
-3. Keepalive & lifecycle:
+3. Echo suppression (`X-Socket-Id`):
+   - After initial channel subscriptions succeed, `run_session` sets `established.socket_id` on the shared `ChatClient`, which attaches `X-Socket-Id: <socket_id>` to outgoing HTTP requests so the kChat backend suppresses duplicate Pusher echo broadcasts back to the originating WebSocket.
+   - On disconnect or session teardown, the guard compare-and-clears via `clear_socket_id_if` so an exiting session never clears a newer session's `socket_id` during a workspace switch.
+4. Keepalive & lifecycle:
    - If no message arrives within `activity_timeout`, send `{ "event": "pusher:ping", "data": {} }` and expect `pusher:pong` within `pong_timeout`; reconnect with bounded exponential backoff and equal jitter (`[ceiling / 2, ceiling]`) if unresponsive.
    - `RealtimeCommand::Wake` immediately interrupts any active reconnect backoff sleep (resetting the attempt counter) or, when already connected, immediately sends `pusher:ping` and arms `pong_timeout` (unless a ping is already in flight) to detect dead half-open TCP sockets after OS sleep/resume.
    - Graceful shutdown: dropping the event receiver signals `run_session` to send a WebSocket Close frame (`ws.close(None)`) before exiting.

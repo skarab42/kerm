@@ -140,6 +140,25 @@ impl ChatClient {
         }
     }
 
+    /// Clears the active Pusher `X-Socket-Id` header only if it still matches `expected`.
+    ///
+    /// Used by realtime session teardown so an exiting session never clears a newer session's
+    /// `socket_id` during a workspace switch.
+    pub fn clear_socket_id_if(&self, expected: &str) {
+        let expected = expected.trim();
+        match self.socket_id.write() {
+            Ok(mut guard) => {
+                if guard
+                    .as_ref()
+                    .is_some_and(|current| current.as_bytes() == expected.as_bytes())
+                {
+                    *guard = None;
+                }
+            }
+            Err(err) => warn!(error = %err, "failed to acquire X-Socket-Id write lock"),
+        }
+    }
+
     /// Returns the currently configured Pusher `X-Socket-Id`, if any.
     #[must_use]
     pub fn socket_id(&self) -> Option<String> {
