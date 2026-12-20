@@ -52,6 +52,17 @@ pub(super) fn render_transient_overlays(
         completions,
         &state.theme,
     );
+    if overlay_bottom < slot_area.y {
+        prune_occluded_hyperlinks(
+            state,
+            Rect::new(
+                slot_area.x,
+                overlay_bottom,
+                slot_area.width,
+                slot_area.y - overlay_bottom,
+            ),
+        );
+    }
 
     render_banner_if_present(frame, stream_area, slot_area, overlay_bottom, state);
 }
@@ -79,7 +90,7 @@ pub(super) fn render_banner_if_present(
     }
 }
 
-fn prune_occluded_hyperlinks(state: &AppState, occluder: Rect) {
+pub(super) fn prune_occluded_hyperlinks(state: &AppState, occluder: Rect) {
     state
         .hyperlink_regions
         .borrow_mut()

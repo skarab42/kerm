@@ -11,8 +11,8 @@ use rust_i18n::t;
 
 use super::{
     composer::{
-        render_attachments_line, render_banner_if_present, render_composer_divider,
-        render_editing_line, render_typing_line,
+        prune_occluded_hyperlinks, render_attachments_line, render_banner_if_present,
+        render_composer_divider, render_editing_line, render_typing_line,
     },
     message_item::PostRenderOptions,
     spinner_glyph,
@@ -109,13 +109,25 @@ fn render_thread_slot(
     {
         render_typing_line(frame, slot_area, &typing, &state.theme);
     }
-    kerm_tui::render_completion_slot(
+    let overlay_bottom = kerm_tui::render_completion_slot(
         frame,
         slot_area,
         &thread.composer,
         completions,
         &state.theme,
-    )
+    );
+    if overlay_bottom < slot_area.y {
+        prune_occluded_hyperlinks(
+            state,
+            Rect::new(
+                slot_area.x,
+                overlay_bottom,
+                slot_area.width,
+                slot_area.y - overlay_bottom,
+            ),
+        );
+    }
+    overlay_bottom
 }
 
 fn record_thread_regions(state: &AppState, area: Rect, stream: Rect, composer: Rect) {

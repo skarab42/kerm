@@ -29,6 +29,15 @@ pub struct CompletionContext<'a> {
     pub server_commands: &'a [ServerCommand],
 }
 
+struct ScoredCommand<'a> {
+    score: u32,
+    is_server: bool,
+    name: &'a str,
+    takes_arg: bool,
+    hint: Option<String>,
+    description: Option<String>,
+}
+
 /// Returns fuzzy-matched slash-command name suggestions across `local_defs` and `server_commands`.
 ///
 /// Matches `prefix` (with optional leading `'/'`, lowercased) against both lists, excluding any
@@ -44,12 +53,19 @@ pub fn complete_command_names_with_server(
     let needle = prefix.trim_start_matches('/').to_ascii_lowercase();
     let query = FuzzyQuery::new(&needle);
     let mut matcher = FuzzyMatcher::new();
-    let mut scored: Vec<(u32, bool, &str, bool)> =
+    let mut scored: Vec<ScoredCommand<'_>> =
         Vec::with_capacity(local_defs.len() + server_commands.len());
 
     for spec in local_defs {
         if let Some(score) = matcher.score(spec.name, &query) {
-            scored.push((score, false, spec.name, spec.takes_arg));
+            scored.push(ScoredCommand {
+                score,
+                is_server: false,
+                name: spec.name,
+                takes_arg: spec.takes_arg,
+                hint: None,
+                description: None,
+            });
         }
     }
     for cmd in server_commands {
@@ -60,20 +76,27 @@ pub fn complete_command_names_with_server(
             continue;
         }
         if let Some(score) = matcher.score(&cmd.name, &query) {
-            scored.push((score, true, cmd.name.as_str(), cmd.takes_arg()));
+            scored.push(ScoredCommand {
+                score,
+                is_server: true,
+                name: cmd.name.as_str(),
+                takes_arg: cmd.takes_arg(),
+                hint: (!cmd.hint.is_empty()).then(|| cmd.hint.clone()),
+                description: (!cmd.description.is_empty()).then(|| cmd.description.clone()),
+            });
         }
     }
-    scored.sort_by_key(|(score, is_server, _, _)| (Reverse(*score), *is_server));
+    scored.sort_by_key(|c| (Reverse(c.score), c.is_server));
 
     scored
         .into_iter()
-        .map(|(_, _, name, takes_arg)| SlashCompletion {
-            label: format!("/{name}"),
-            insert: if takes_arg {
-                format!("/{name} ")
+        .map(|c| {
+            let insert = if c.takes_arg {
+                format!("/{} ", c.name)
             } else {
-                format!("/{name}")
-            },
+                format!("/{}", c.name)
+            };
+            SlashCompletion::new(format!("/{}", c.name), insert).with_meta(c.hint, c.description)
         })
         .collect()
 }
@@ -141,8 +164,38 @@ pub fn complete_domain_arg(
         "/meet" => complete_meet_arg(arg, ctx.dm_users),
         "/mute" | "/unmute" => complete_mute_arg(cmd, arg, ctx),
         "/attach" | "/upload" => crate::attachments::complete_attach_candidates(cmd, arg),
-        _ => Vec::new(),
+        _ => complete_server_command_hint(cmd, arg, ctx.server_commands),
     }
+}
+
+fn complete_server_command_hint(
+    cmd: &str,
+    arg: &str,
+    server_commands: &[ServerCommand],
+) -> Vec<SlashCompletion> {
+    if !arg.is_empty() {
+        return Vec::new();
+    }
+    let trigger = cmd.trim_start_matches('/');
+    let Some(server_cmd) = server_commands.iter().find(|c| {
+        c.name.eq_ignore_ascii_case(trigger)
+            && !is_hidden_from_autocomplete(&c.name)
+            && !collides_with_local(&c.name, COMMAND_SPECS)
+    }) else {
+        return Vec::new();
+    };
+    let hint = (!server_cmd.hint.is_empty()).then(|| server_cmd.hint.clone());
+    let description = (!server_cmd.description.is_empty()).then(|| server_cmd.description.clone());
+    if hint.is_none() && description.is_none() {
+        return Vec::new();
+    }
+    vec![
+        SlashCompletion::new(
+            format!("/{}", server_cmd.name),
+            format!("/{} ", server_cmd.name),
+        )
+        .with_meta(hint, description),
+    ]
 }
 
 fn complete_notify_arg(arg: &str, ctx: &CompletionContext<'_>) -> Vec<SlashCompletion> {
@@ -238,10 +291,7 @@ mod tests {
         assert_eq!(last, notify_args.last().map(|c| c.insert.as_str()));
 
         // U+212A (3 bytes) folds to 'k' (1 byte); must not panic on multi-byte suffix.
-        let unicode_candidates = [SlashCompletion {
-            label: "#k🦀".to_owned(),
-            insert: "/join k🦀".to_owned(),
-        }];
+        let unicode_candidates = [SlashCompletion::new("#k🦀", "/join k🦀")];
         assert_eq!(
             kerm_app::ghost_suffix("/join \u{212A}", &unicode_candidates),
             Some("🦀".to_owned())
@@ -340,17 +390,17 @@ mod tests {
 
         assert_eq!(
             complete_slash("/hdr", &ctx).first(),
-            Some(&SlashCompletion {
-                label: "/header".to_owned(),
-                insert: "/header ".to_owned(),
-            })
+            Some(&SlashCompletion::new("/header", "/header ").with_meta(
+                Some("[text]".to_owned()),
+                Some("Edit channel header".to_owned())
+            ))
         );
         assert_eq!(
             complete_slash("/lv", &ctx).first(),
-            Some(&SlashCompletion {
-                label: "/leave".to_owned(),
-                insert: "/leave".to_owned(),
-            })
+            Some(
+                &SlashCompletion::new("/leave", "/leave")
+                    .with_meta(None, Some("Leave channel".to_owned()))
+            )
         );
 
         for cmd in ["/mute", "/search"] {
@@ -358,11 +408,49 @@ mod tests {
             assert_eq!(matches.iter().filter(|c| c.label == cmd).count(), 1);
             assert_eq!(
                 matches.first(),
-                Some(&SlashCompletion {
-                    label: cmd.to_owned(),
-                    insert: format!("{cmd} "),
-                })
+                Some(&SlashCompletion::new(cmd, format!("{cmd} ")))
             );
         }
+    }
+
+    #[test]
+    fn complete_slash_surfaces_server_hint_after_space_without_clobbering_args() {
+        let server_commands = vec![
+            ServerCommand {
+                name: "shrug".to_owned(),
+                hint: "[message]".to_owned(),
+                description: "Appends ¯\\_(ツ)_/¯".to_owned(),
+            },
+            ServerCommand {
+                name: "bare".to_owned(),
+                hint: String::new(),
+                description: String::new(),
+            },
+        ];
+        let ctx = CompletionContext {
+            channels: &[],
+            dm_users: &[],
+            categories: &[],
+            workspaces: &[],
+            server_commands: &server_commands,
+        };
+
+        // After trailing space, hint-only completion is surfaced; Tab and Right are no-ops.
+        let hint_only = complete_slash("/shrug ", &ctx);
+        assert_eq!(
+            hint_only,
+            vec![SlashCompletion::new("/shrug", "/shrug ").with_meta(
+                Some("[message]".to_owned()),
+                Some("Appends ¯\\_(ツ)_/¯".to_owned()),
+            )]
+        );
+        assert_eq!(kerm_app::next_completion("/shrug ", &hint_only), None);
+        assert_eq!(kerm_app::ghost_suffix("/shrug ", &hint_only), None);
+
+        // Once the user starts typing an argument, no completion is returned so Tab cannot clobber it.
+        assert_eq!(complete_slash("/shrug hello", &ctx), Vec::new());
+
+        // Server command with neither hint nor description does not surface an empty detail bar.
+        assert_eq!(complete_slash("/bare ", &ctx), Vec::new());
     }
 }

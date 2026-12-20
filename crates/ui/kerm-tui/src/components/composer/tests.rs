@@ -74,10 +74,7 @@ fn step_composer_history_recalls_multiline_entries_and_restores_draft() {
 fn try_accept_ghost_completion_respects_visibility_and_resets_history() {
     let theme = Theme::monochrome();
     let style = ComposerStyle::new(&theme, "msg", true);
-    let completions = vec![SlashCompletion {
-        label: "/theme".to_owned(),
-        insert: "/theme ".to_owned(),
-    }];
+    let completions = vec![SlashCompletion::new("/theme", "/theme ")];
 
     let mut ta = new_composer_textarea(style);
     ta.insert_str("/th");
@@ -110,14 +107,8 @@ fn try_autocomplete_slash_cycles_forward_and_backward() {
     let theme = Theme::monochrome();
     let style = ComposerStyle::new(&theme, "msg", true);
     let completions = vec![
-        SlashCompletion {
-            label: "/theme".to_owned(),
-            insert: "/theme ".to_owned(),
-        },
-        SlashCompletion {
-            label: "/help".to_owned(),
-            insert: "/help".to_owned(),
-        },
+        SlashCompletion::new("/theme", "/theme "),
+        SlashCompletion::new("/help", "/help"),
     ];
 
     let mut ta = new_composer_textarea(style);
@@ -146,10 +137,7 @@ fn try_autocomplete_slash_cycles_forward_and_backward() {
 #[test]
 fn apply_composer_fallback_key_handles_edit_and_ghost_acceptance() {
     let theme = Theme::monochrome();
-    let completions = vec![SlashCompletion {
-        label: "/theme".to_owned(),
-        insert: "/theme ".to_owned(),
-    }];
+    let completions = vec![SlashCompletion::new("/theme", "/theme ")];
     let style = ComposerStyle::new(&theme, "msg", true);
     let mut ta = new_composer_textarea(style);
     let mut history = InputHistory::from_entries(vec!["older".to_owned()]);
@@ -414,14 +402,8 @@ fn composer_height_clamps_to_one_through_four_plus_padding() {
 fn handle_composer_tab_key_guards_dismissed_backtab_and_restores_visibility() {
     let theme = Theme::monochrome();
     let completions = vec![
-        SlashCompletion {
-            label: "/theme".to_owned(),
-            insert: "/theme ".to_owned(),
-        },
-        SlashCompletion {
-            label: "/help".to_owned(),
-            insert: "/help".to_owned(),
-        },
+        SlashCompletion::new("/theme", "/theme "),
+        SlashCompletion::new("/help", "/help"),
     ];
     let style = ComposerStyle::new(&theme, "msg", true);
     let mut ta = new_composer_textarea(style);

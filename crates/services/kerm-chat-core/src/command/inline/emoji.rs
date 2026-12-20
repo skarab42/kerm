@@ -59,10 +59,7 @@ pub fn complete_emojis(query: &str, custom_emojis: &[CustomEmoji]) -> Vec<SlashC
     ranked
         .into_iter()
         .take(MAX_INLINE_COMPLETIONS)
-        .map(|item| SlashCompletion {
-            label: item.label,
-            insert: item.insert,
-        })
+        .map(|item| SlashCompletion::new(item.label, item.insert))
         .collect()
 }
 

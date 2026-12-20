@@ -1,5 +1,6 @@
-//! Inline `@mention` and `:emoji:` autocomplete candidate providers for `kerm-chat`.
+//! Inline `@mention`, `:emoji:`, and `~channel` autocomplete candidate providers for `kerm-chat`.
 
+mod channel;
 mod emoji;
 #[cfg(test)]
 mod tests;
@@ -17,7 +18,8 @@ use kerm_app::{
 use kerm_chat_api::models::{emoji::CustomEmoji, user::User};
 use uuid::Uuid;
 
-pub use self::emoji::complete_emojis;
+pub use self::{channel::complete_channels, emoji::complete_emojis};
+use crate::domain::ChannelEntry;
 
 /// Maximum number of inline autocomplete suggestions returned per query.
 pub(super) const MAX_INLINE_COMPLETIONS: usize = 8;
@@ -25,17 +27,19 @@ pub(super) const MAX_INLINE_COMPLETIONS: usize = 8;
 /// Built-in kChat broadcast mention handles.
 const BUILTIN_MENTIONS: &[&str] = &["all", "here", "channel"];
 
-/// Dispatches inline `@mention` or `:emoji:` candidate lookup for `token`.
+/// Dispatches inline `@mention`, `:emoji:`, or `~channel` candidate lookup for `token`.
 #[must_use]
 pub fn complete_inline_token<S1: BuildHasher, S2: BuildHasher>(
     token: InlineToken<'_>,
     users: &HashMap<Uuid, User, S1>,
     channel_author_ids: &HashSet<Uuid, S2>,
     custom_emojis: &[CustomEmoji],
+    channels: &[ChannelEntry],
 ) -> Vec<SlashCompletion> {
     match token.kind {
         InlineTriggerKind::Mention => complete_mentions(token.query, users, channel_author_ids),
         InlineTriggerKind::Emoji => complete_emojis(token.query, custom_emojis),
+        InlineTriggerKind::Channel => complete_channels(token.query, channels),
     }
 }
 
@@ -96,9 +100,11 @@ pub fn complete_mentions<S1: BuildHasher, S2: BuildHasher>(
     ranked
         .into_iter()
         .take(MAX_INLINE_COMPLETIONS)
-        .map(|item| SlashCompletion {
-            label: format!("@{}", item.username),
-            insert: format!("@{} ", item.username),
+        .map(|item| {
+            SlashCompletion::new(
+                format!("@{}", item.username),
+                format!("@{} ", item.username),
+            )
         })
         .collect()
 }

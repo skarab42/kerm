@@ -22,6 +22,32 @@ pub struct SlashCompletion {
     pub label: String,
     /// Full composer line inserted when accepted with `Tab` or `→`.
     pub insert: String,
+    /// Optional argument usage hint displayed in the anchored detail bar (e.g. `"[message]"`).
+    pub hint: Option<String>,
+    /// Optional short description displayed in the anchored detail bar.
+    pub description: Option<String>,
+}
+
+impl SlashCompletion {
+    /// Creates a completion without detail-bar metadata (`hint: None`, `description: None`).
+    #[must_use]
+    pub fn new(label: impl Into<String>, insert: impl Into<String>) -> Self {
+        let (label, insert) = (label.into(), insert.into());
+        Self {
+            label,
+            insert,
+            hint: None,
+            description: None,
+        }
+    }
+
+    /// Attaches optional argument `hint` and `description` metadata for the anchored detail bar.
+    #[must_use]
+    pub fn with_meta(mut self, hint: Option<String>, description: Option<String>) -> Self {
+        self.hint = hint;
+        self.description = description;
+        self
+    }
 }
 
 /// Declarative slash-command descriptor shared by parsers, `/help` modals, and autocomplete.
@@ -178,13 +204,13 @@ pub fn complete_command_names(prefix: &str, commands: &[CommandDef]) -> Vec<Slas
 
     scored
         .into_iter()
-        .map(|(_, spec)| SlashCompletion {
-            label: format!("/{}", spec.name),
-            insert: if spec.takes_arg {
+        .map(|(_, spec)| {
+            let insert = if spec.takes_arg {
                 format!("/{} ", spec.name)
             } else {
                 format!("/{}", spec.name)
-            },
+            };
+            SlashCompletion::new(format!("/{}", spec.name), insert)
         })
         .collect()
 }
@@ -217,9 +243,8 @@ pub fn complete_from_list<'a>(
 
     scored
         .into_iter()
-        .map(|(_, item)| SlashCompletion {
-            label: format!("{display_prefix}{item}"),
-            insert: format_insert(item),
+        .map(|(_, item)| {
+            SlashCompletion::new(format!("{display_prefix}{item}"), format_insert(item))
         })
         .collect()
 }
@@ -362,10 +387,7 @@ mod tests {
             dispatch_slash_completion("/THEME   multi word arg", TEST_COMMANDS, |cmd, rest| {
                 assert_eq!(cmd, "/theme");
                 assert_eq!(rest, "multi word arg");
-                vec![super::SlashCompletion {
-                    label: rest.to_owned(),
-                    insert: format!("{cmd} {rest}"),
-                }]
+                vec![super::SlashCompletion::new(rest, format!("{cmd} {rest}"))]
             });
         assert_eq!(args.len(), 1);
         assert_eq!(args[0].insert, "/theme multi word arg");

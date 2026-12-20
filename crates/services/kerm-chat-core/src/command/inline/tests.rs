@@ -1,9 +1,15 @@
 use std::collections::{HashMap, HashSet};
 
-use kerm_chat_api::models::{emoji::CustomEmoji, user::User};
+use kerm_app::{InlineToken, InlineTriggerKind};
+use kerm_chat_api::models::{
+    channel::{Channel, ChannelType, ChannelUnreadSummary},
+    emoji::CustomEmoji,
+    user::User,
+};
 use uuid::Uuid;
 
-use super::{complete_emojis, complete_mentions};
+use super::{complete_channels, complete_emojis, complete_inline_token, complete_mentions};
+use crate::domain::ChannelEntry;
 
 fn make_user(
     id: u128,
@@ -105,4 +111,87 @@ fn complete_emojis_enforces_two_char_threshold_and_ranks_exact_prefix_custom() {
         Some(":bademoji:")
     );
     assert!(!sanitized[0].label.contains('\x1b'));
+}
+
+fn make_channel_entry(id: u128, kind: ChannelType, slug: &str, display_name: &str) -> ChannelEntry {
+    ChannelEntry {
+        channel: Channel {
+            id: Uuid::from_u128(id),
+            team_id: Some(Uuid::from_u128(1)),
+            kind,
+            display_name: display_name.to_owned(),
+            name: slug.to_owned(),
+            header: None,
+            purpose: None,
+            last_post_at: 0,
+            last_root_post_at: 0,
+            total_msg_count: 0,
+            total_msg_count_root: 0,
+            creator_id: None,
+        },
+        unread: ChannelUnreadSummary::default(),
+        label: display_name.to_owned(),
+        peer_status: None,
+        muted: false,
+    }
+}
+
+#[test]
+fn complete_channels_filters_public_and_private_excludes_dms_and_ranks() {
+    let channels = vec![
+        make_channel_entry(1, ChannelType::Public, "town-square", "Town Square"),
+        make_channel_entry(2, ChannelType::Public, "general", "General"),
+        make_channel_entry(3, ChannelType::Private, "dev-ops", "DevOps & Infra"),
+        make_channel_entry(4, ChannelType::Direct, "u1__u2", "alice"),
+        make_channel_entry(5, ChannelType::Group, "gm-hash", "alice, bob"),
+        make_channel_entry(6, ChannelType::Public, "general-chat", "General Chat"),
+    ];
+
+    // Bare query lists only public & private channels, sorted alphabetically by slug
+    let all = complete_channels("", &channels);
+    let labels: Vec<&str> = all.iter().map(|c| c.label.as_str()).collect();
+    assert_eq!(
+        labels,
+        vec!["🔒 ~dev-ops", "~general", "~general-chat", "~town-square"]
+    );
+    assert_eq!(all[0].insert, "~dev-ops ");
+    assert_eq!(all[0].description.as_deref(), Some("DevOps & Infra"));
+    // display_name "General" matches slug "general" case-insensitively -> no redundant description
+    assert_eq!(all[1].description, None);
+    assert_eq!(all[3].description.as_deref(), Some("Town Square"));
+
+    // Exact match ranks ahead of prefix match
+    let matched_general = complete_channels("general", &channels);
+    assert_eq!(
+        matched_general.first().map(|c| c.label.as_str()),
+        Some("~general")
+    );
+    assert_eq!(
+        matched_general.get(1).map(|c| c.label.as_str()),
+        Some("~general-chat")
+    );
+
+    // Matches by display_name and inserts slug with trailing space
+    let infra = complete_channels("infra", &channels);
+    assert_eq!(infra.len(), 1);
+    assert_eq!(infra[0].label, "🔒 ~dev-ops");
+    assert_eq!(infra[0].insert, "~dev-ops ");
+
+    // Dispatches via complete_inline_token
+    let dispatched = complete_inline_token(
+        InlineToken {
+            kind: InlineTriggerKind::Channel,
+            start_char: 0,
+            end_char: 4,
+            query: "dev",
+        },
+        &HashMap::new(),
+        &HashSet::new(),
+        &[],
+        &channels,
+    );
+    assert_eq!(
+        dispatched.first().map(|c| c.insert.as_str()),
+        Some("~dev-ops ")
+    );
 }

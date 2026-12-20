@@ -103,10 +103,10 @@ fn complete_attach_candidates_in_dir(
         && !clean.starts_with(['.', '~'])
         && (clean.is_empty() || "clipboard".starts_with(&clean.to_ascii_lowercase()))
     {
-        results.push(SlashCompletion {
-            label: "clipboard".to_owned(),
-            insert: format!("{cmd} clipboard"),
-        });
+        results.push(SlashCompletion::new(
+            "clipboard",
+            format!("{cmd} clipboard"),
+        ));
     }
 
     let remaining = MAX_SUGGESTIONS.saturating_sub(results.len());
@@ -230,10 +230,7 @@ impl PathFormat<'_> {
         } else {
             joined
         };
-        SlashCompletion {
-            label,
-            insert: format!("{} {formatted}", self.cmd),
-        }
+        SlashCompletion::new(label, format!("{} {formatted}", self.cmd))
     }
 }
 

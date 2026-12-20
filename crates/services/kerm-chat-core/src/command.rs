@@ -13,7 +13,7 @@ pub use self::{
         CompletionContext, SlashCompletion, complete_command_names_with_server,
         complete_domain_arg, complete_slash,
     },
-    inline::{complete_emojis, complete_inline_token, complete_mentions},
+    inline::{complete_channels, complete_emojis, complete_inline_token, complete_mentions},
     server::{
         AUTOCOMPLETE_HIDDEN_SERVER_COMMANDS, ServerCommand, WEB_ONLY_SERVER_COMMANDS,
         collides_with_local, is_execution_blocked_web_only, is_hidden_from_autocomplete,
