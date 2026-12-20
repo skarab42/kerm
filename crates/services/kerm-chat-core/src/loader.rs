@@ -49,8 +49,8 @@ pub use self::{
         start_or_answer_conference,
     },
     posts::{
-        add_reaction, delete_post, edit_post, get_post, load_channel_posts, mark_channel_viewed,
-        remove_reaction, send_post,
+        add_reaction, delete_post, edit_post, get_post, load_channel_posts, load_deleted_posts,
+        mark_channel_viewed, remove_reaction, send_post,
     },
     reminders::{LoadedReminders, delete_reminder, load_reminders, set_post_reminder},
     scheduled::{
@@ -63,7 +63,7 @@ pub use self::{
         ThreadMutation, UnreadThreadsTotals, apply_thread_mutation, load_post_thread,
         load_threads_list, load_unread_threads_totals, send_thread_reply,
     },
-    workspace::{load_workspace, refresh_custom_emojis},
+    workspace::{load_conferences, load_servers, load_workspace, refresh_custom_emojis},
     workspace_target::WorkspaceTarget,
 };
 use crate::model::dm_peer_id;

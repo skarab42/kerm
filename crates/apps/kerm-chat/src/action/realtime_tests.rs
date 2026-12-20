@@ -3,13 +3,15 @@
 
 use kerm_chat_api::models::{
     channel::Channel,
+    conference::Conference,
+    draft::Draft,
     emoji::CustomEmoji,
     post::{Post, PostList},
     server::Server,
     user::{CurrentUser, CustomStatus, PresenceState, User},
 };
 use kerm_chat_rt::{
-    EVENT_CUSTOM_STATUS_CHANGED, EVENT_EMOJI_ADDED, EVENT_PREFERENCE_CHANGED,
+    ConnectionState, EVENT_CUSTOM_STATUS_CHANGED, EVENT_EMOJI_ADDED, EVENT_PREFERENCE_CHANGED,
     EVENT_PREFERENCES_CHANGED, EVENT_PREFERENCES_DELETED, EVENT_STATUS_CHANGE, EVENT_USER_UPDATED,
     EventScope, RealtimeEvent,
 };
@@ -18,7 +20,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::{Action, Effect, QueryEffect, SearchAction, WorkspaceAction, reduce};
-use crate::state::{AppState, Overlay, SearchModalState, SearchTab};
+use crate::state::{AppState, MainView, Overlay, RemindersModalState, SearchModalState, SearchTab};
 
 fn seeded_state() -> Result<(AppState, Uuid, Uuid, Uuid), serde_json::Error> {
     let mut state = AppState::new(ThemePreset::Charm);
@@ -491,5 +493,233 @@ fn background_flagged_started_on_search_tab_still_updates_after_switching_to_sav
                 && m.selected == 0
                 && !m.loading
     ));
+    Ok(())
+}
+
+fn assert_full_reconnect_resync_effects(
+    effects: &[Effect],
+    generation: u64,
+    team_id: Uuid,
+    expect_reminders: bool,
+) {
+    assert!(effects.iter().any(|e| matches!(
+        e,
+        Effect::Query(QueryEffect::LoadFlaggedPosts(p))
+            if p.generation == generation && p.team_id == team_id && p.background
+    )));
+    assert!(effects.iter().any(|e| matches!(
+        e,
+        Effect::Query(QueryEffect::RefreshCustomEmojis { generation: g, .. }) if *g == generation
+    )));
+    assert!(effects.iter().any(|e| matches!(
+        e,
+        Effect::Query(QueryEffect::RefreshDrafts { generation: g, team_id: tid, .. })
+            if *g == generation && *tid == team_id
+    )));
+    assert!(effects.iter().any(|e| matches!(
+        e,
+        Effect::Query(QueryEffect::RefreshServers { generation: g }) if *g == generation
+    )));
+    assert!(effects.iter().any(|e| matches!(
+        e,
+        Effect::Query(QueryEffect::RefreshConferences { generation: g, .. }) if *g == generation
+    )));
+    assert_eq!(
+        effects
+            .iter()
+            .any(|e| matches!(e, Effect::Query(QueryEffect::LoadReminders(_)))),
+        expect_reminders
+    );
+}
+
+fn trigger_reconnect(state: &mut AppState, generation: u64, attempt: u32) -> Vec<Effect> {
+    let _ = reduce(
+        state,
+        Action::Realtime {
+            generation,
+            event: RealtimeEvent::Connection(ConnectionState::Reconnecting {
+                attempt,
+                delay_secs: u64::from(attempt),
+            }),
+        },
+    );
+    reduce(
+        state,
+        Action::Realtime {
+            generation,
+            event: RealtimeEvent::Connection(ConnectionState::Connected),
+        },
+    )
+}
+
+fn make_test_server(id: Uuid, name: &str) -> Result<Server, serde_json::Error> {
+    serde_json::from_value(json!({
+        "id": id,
+        "name": name,
+        "display_name": name,
+        "team_id": id
+    }))
+}
+
+#[test]
+fn reconnect_and_lagged_emit_full_workspace_resync_and_conditional_reminders()
+-> Result<(), serde_json::Error> {
+    let (mut state, team_id, _, _) = seeded_state()?;
+    let gen_id = state.workspace_generation;
+
+    let reconnect_effects = trigger_reconnect(&mut state, gen_id, 1);
+    assert_full_reconnect_resync_effects(&reconnect_effects, gen_id, team_id, false);
+
+    let lagged_effects = reduce(
+        &mut state,
+        Action::Realtime {
+            generation: gen_id,
+            event: RealtimeEvent::Lagged { dropped: 3 },
+        },
+    );
+    assert_full_reconnect_resync_effects(&lagged_effects, gen_id, team_id, false);
+
+    state.open_overlay(Overlay::RemindersModal(Box::new(
+        RemindersModalState::loading(),
+    )));
+    let reconnect_with_modal = trigger_reconnect(&mut state, gen_id, 2);
+    assert_full_reconnect_resync_effects(&reconnect_with_modal, gen_id, team_id, true);
+
+    let lagged_with_modal = reduce(
+        &mut state,
+        Action::Realtime {
+            generation: gen_id,
+            event: RealtimeEvent::Lagged { dropped: 2 },
+        },
+    );
+    assert_full_reconnect_resync_effects(&lagged_with_modal, gen_id, team_id, true);
+    Ok(())
+}
+
+#[test]
+fn drafts_refreshed_updates_store_clamps_view_and_ignores_stale_generation()
+-> Result<(), serde_json::Error> {
+    let (mut state, _, me_id, _) = seeded_state()?;
+    let ch_id = Uuid::from_u128(20);
+    let gen_id = state.workspace_generation;
+    state.main_view = MainView::Drafts;
+    state.drafts_view.selected_index = 4;
+
+    let draft: Draft = serde_json::from_value(json!({
+        "user_id": me_id,
+        "channel_id": ch_id,
+        "root_id": "",
+        "message": "synced draft",
+        "create_at": 1_700_000_000_000_u64,
+        "update_at": 1_700_000_000_500_u64,
+        "delete_at": 0
+    }))?;
+
+    let _ = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::DraftsRefreshed {
+            generation: gen_id + 1,
+            drafts: vec![draft.clone()],
+        }),
+    );
+    assert!(state.drafts.is_empty());
+    assert_eq!(state.drafts_view.selected_index, 4);
+
+    let _ = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::DraftsRefreshed {
+            generation: gen_id,
+            drafts: vec![draft],
+        }),
+    );
+    assert_eq!(state.draft_message(ch_id, None), Some("synced draft"));
+    assert_eq!(state.drafts_view.selected_index, 0);
+    Ok(())
+}
+
+#[test]
+fn servers_refreshed_preserves_active_server_handles_removal_empty_and_stale()
+-> Result<(), serde_json::Error> {
+    let (mut state, team_a, _, _) = seeded_state()?;
+    let gen_id = state.workspace_generation;
+    let (team_b, team_c) = (Uuid::from_u128(2), Uuid::from_u128(3));
+    let srv_a = state.servers[0].clone();
+    let (srv_b, srv_c) = (
+        make_test_server(team_b, "beta")?,
+        make_test_server(team_c, "gamma")?,
+    );
+
+    let _ = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::ServersRefreshed {
+            generation: gen_id + 1,
+            servers: vec![srv_b.clone()],
+        }),
+    );
+    assert_eq!(state.servers.len(), 1);
+    assert_eq!(state.active_server().map(|s| s.id), Some(team_a));
+
+    let _ = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::ServersRefreshed {
+            generation: gen_id,
+            servers: vec![srv_b.clone(), srv_a],
+        }),
+    );
+    assert_eq!(state.active_server_idx, 1);
+    assert_eq!(state.active_server().map(|s| s.id), Some(team_a));
+
+    let _ = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::ServersRefreshed {
+            generation: gen_id,
+            servers: Vec::new(),
+        }),
+    );
+    assert_eq!(state.servers.len(), 2);
+    assert_eq!(state.active_server_idx, 1);
+
+    let _ = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::ServersRefreshed {
+            generation: gen_id,
+            servers: vec![srv_c, srv_b],
+        }),
+    );
+    assert_eq!(state.active_server_idx, 0);
+    assert_eq!(state.active_server().map(|s| s.id), Some(team_c));
+    Ok(())
+}
+
+#[test]
+fn conferences_refreshed_updates_state_and_ignores_stale_generation()
+-> Result<(), serde_json::Error> {
+    let (mut state, _, _, _) = seeded_state()?;
+    let gen_id = state.workspace_generation;
+    let conf: Conference = serde_json::from_value(json!({
+        "id": "call-42",
+        "channel_id": "chan-20",
+        "url": "https://kmeet.infomaniak.com/room-42",
+        "participants": ["u1", "u2"]
+    }))?;
+
+    let _ = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::ConferencesRefreshed {
+            generation: gen_id + 1,
+            conferences: vec![conf.clone()],
+        }),
+    );
+    assert_eq!(state.active_conferences, Vec::new());
+
+    let _ = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::ConferencesRefreshed {
+            generation: gen_id,
+            conferences: vec![conf],
+        }),
+    );
+    assert_eq!(state.active_conferences.len(), 1);
+    assert_eq!(state.active_conferences[0].id, "call-42");
     Ok(())
 }

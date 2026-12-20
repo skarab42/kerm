@@ -21,7 +21,7 @@ impl ChatClient {
         let req = self
             .http
             .get(self.resolver.workspace_url(sub, "/api/v4/conferences")?);
-        self.send_json(req).await
+        self.send_idempotent_json(req).await
     }
 
     /// Starts a new kMeet conference in `channel_id` (`POST /api/v4/conferences`).

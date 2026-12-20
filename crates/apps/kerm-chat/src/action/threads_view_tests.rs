@@ -112,6 +112,7 @@ fn build_test_snapshot(
         custom_emojis: Vec::new(),
         server_commands: Vec::new(),
         reminder_custom_date: true,
+        active_conferences: Vec::new(),
     })
 }
 

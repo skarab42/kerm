@@ -14,10 +14,7 @@ use kerm_chat_api::{
 };
 use kerm_chat_core::{command::collides_with_local, loader::UnreadThreadsTotals};
 use kerm_chat_rt::{ConnectionState, WorkspaceSubscription};
-pub(super) use refresh::{
-    apply_channels_refresh, apply_custom_emojis_refresh, apply_me_refresh, apply_statuses_refresh,
-    apply_users_refresh, start_active_server_refresh,
-};
+pub(super) use refresh::{apply_refresh_action, start_active_server_refresh};
 pub(super) use switching::{handle_workspace_switch, switch_to_workspace};
 use uuid::Uuid;
 
@@ -94,7 +91,8 @@ pub(super) fn apply_workspace(
 
     let mut effects = Vec::new();
     if let Some(subscription) = realtime_sub {
-        state.realtime_sync = RealtimeSyncState::PendingInitialCatchup;
+        state.realtime_sync =
+            RealtimeSyncState::pending_initial_catchup(crate::format::current_unix_ms());
         effects.push(Effect::Session(SessionEffect::StartRealtime {
             generation,
             subscription,
@@ -134,6 +132,7 @@ fn populate_workspace_snapshot(state: &mut AppState, snapshot: WorkspaceSnapshot
     state.scheduled.set_from_api(snapshot.scheduled_posts);
     state.flagged_post_ids = snapshot.flagged_post_ids;
     state.custom_emojis = snapshot.custom_emojis;
+    state.active_conferences = snapshot.active_conferences;
     state.server_commands = snapshot
         .server_commands
         .into_iter()
@@ -196,6 +195,7 @@ fn reset_workspace_channel_state(state: &mut AppState) {
     state.flagged_post_ids.clear();
     state.bookmark_request_ids.clear();
     state.custom_emojis.clear();
+    state.active_conferences.clear();
     state.server_commands.clear();
     state.reminder_custom_date = true;
     state.sidebar_rows.clear();
@@ -204,7 +204,7 @@ fn reset_workspace_channel_state(state: &mut AppState) {
     state.next_posts_request_id();
     state.last_viewed_post.clear();
     state.connection_state = ConnectionState::Disconnected;
-    state.realtime_sync = RealtimeSyncState::Synced;
+    state.realtime_sync = RealtimeSyncState::synced();
 }
 
 pub(super) fn maybe_emit_read_receipt(state: &mut AppState) -> Vec<Effect> {
@@ -254,6 +254,9 @@ fn open_channel(state: &mut AppState, channel_id: Uuid) -> Vec<Effect> {
         state.sync_composer_focus();
     }
     state.active_channel_id = Some(channel_id);
+    state
+        .realtime_sync
+        .record_synced(crate::format::current_unix_ms());
     state.reset_active_channel_state();
     state.capture_unread_divider(channel_id);
     state.load_status = LoadStatus::LoadingMessages;

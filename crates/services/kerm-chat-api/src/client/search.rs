@@ -68,7 +68,8 @@ impl ChatClient {
             page: paging.page,
             per_page: paging.per_page,
         };
-        self.send_json(self.http.post(url).json(&body)).await
+        self.send_idempotent_json(self.http.post(url).json(&body))
+            .await
     }
 
     /// Lists the authenticated user's flagged/saved posts in `team_id`
@@ -93,7 +94,7 @@ impl ChatClient {
             .append_pair("team_id", &team_id.to_string())
             .append_pair("page", &page.to_string())
             .append_pair("per_page", &per_page.to_string());
-        self.send_json(self.http.get(url)).await
+        self.send_idempotent_json(self.http.get(url)).await
     }
 
     /// Saves/flags `post` for `user` (`PUT /api/v4/users/me/preferences`).

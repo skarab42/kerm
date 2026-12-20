@@ -5,7 +5,7 @@ use std::time::Duration;
 use reqwest::multipart::{Form, Part};
 use uuid::Uuid;
 
-use super::ChatClient;
+use super::{ChatClient, retry::RetryMode};
 use crate::{
     ApiError, Subdomain,
     models::{emoji::CustomEmoji, post::FileUploadResponse},
@@ -71,6 +71,7 @@ impl ChatClient {
             self.http.get(url).timeout(TRANSFER_TIMEOUT),
             Some(MAX_DOWNLOAD_BYTES),
             false,
+            RetryMode::Idempotent,
         )
         .await
     }
@@ -92,6 +93,7 @@ impl ChatClient {
             self.http.get(url).timeout(TRANSFER_TIMEOUT),
             Some(max_bytes),
             true,
+            RetryMode::Idempotent,
         )
         .await
     }
@@ -129,6 +131,6 @@ impl ChatClient {
         url.query_pairs_mut()
             .append_pair("page", &page.to_string())
             .append_pair("per_page", &valid.to_string());
-        self.send_json(self.http.get(url)).await
+        self.send_idempotent_json(self.http.get(url)).await
     }
 }

@@ -91,7 +91,7 @@ impl ChatClient {
                 pairs.append_pair("direction", direction);
             }
         }
-        self.send_json(self.http.get(url)).await
+        self.send_idempotent_json(self.http.get(url)).await
     }
 
     /// Lists followed threads in `team_id`
@@ -123,7 +123,7 @@ impl ChatClient {
                 pairs.append_pair("before", &before.to_string());
             }
         }
-        self.send_json(self.http.get(url)).await
+        self.send_idempotent_json(self.http.get(url)).await
     }
 
     /// Lists unread followed threads in `team_id`

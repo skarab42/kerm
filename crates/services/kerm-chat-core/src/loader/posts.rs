@@ -55,6 +55,34 @@ pub async fn load_channel_posts<S: BuildHasher + Sync>(
     Ok((post_list, users))
 }
 
+/// Fetches IDs of posts deleted in `channel_id` since `since_ms` (Unix milliseconds)
+/// (`GET /api/v4/channels/:channelId/deleted_posts?since=:sinceMs`).
+///
+/// # Errors
+///
+/// Returns [`LoadError`] if the kChat API request fails.
+pub async fn load_deleted_posts(
+    api: &ChatClient,
+    subdomain: &Subdomain,
+    channel_id: Uuid,
+    since_ms: u64,
+) -> Result<Vec<Uuid>, LoadError> {
+    let ids = call_api(
+        "list_deleted_posts",
+        api.list_deleted_posts(subdomain, channel_id, since_ms),
+    )
+    .await?;
+    if !ids.is_empty() {
+        info!(
+            %channel_id,
+            since_ms,
+            deleted = ids.len(),
+            "deleted channel posts fetched"
+        );
+    }
+    Ok(ids)
+}
+
 /// Fetches a single post by ID (`GET /api/v4/posts/:postId`).
 ///
 /// # Errors

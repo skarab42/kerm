@@ -55,6 +55,25 @@ impl ChatClient {
         Ok(())
     }
 
+    /// Lists IDs of posts deleted in `channel_id` since `since_ms` (Unix milliseconds)
+    /// (`GET /api/v4/channels/:channelId/deleted_posts?since=:sinceMs`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError`] on transport, HTTP status, or JSON decoding failure.
+    pub async fn list_deleted_posts(
+        &self,
+        subdomain: &Subdomain,
+        channel_id: Uuid,
+        since_ms: u64,
+    ) -> Result<Vec<Uuid>, ApiError> {
+        let path = format!("/api/v4/channels/{channel_id}/deleted_posts");
+        let mut url = self.resolver.workspace_url(subdomain, &path)?;
+        url.query_pairs_mut()
+            .append_pair("since", &since_ms.to_string());
+        self.send_idempotent_json(self.http.get(url)).await
+    }
+
     /// Updates a sidebar channel category (including its `muted` and `collapsed` flags)
     /// (`PUT /api/v4/users/me/teams/:teamId/channels/categories/:categoryId`).
     ///

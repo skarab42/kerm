@@ -6,7 +6,7 @@ use std::{
     time::Duration,
 };
 
-use kerm_chat_api::{BearerToken, ChatClient, HostResolver, Subdomain, Url};
+use kerm_chat_api::{BearerToken, ChatClient, HostResolver, RetryPolicy, Subdomain, Url};
 use kerm_chat_core::attachments::PendingAttachment;
 use tokio::{net::TcpListener, sync::mpsc, time::timeout};
 use uuid::Uuid;
@@ -58,10 +58,10 @@ fn spawn_scripted_http_server(
 
 fn test_client(url: Url) -> Result<ChatClient, Box<dyn std::error::Error>> {
     let token = BearerToken::parse("test-token")?;
-    Ok(ChatClient::with_resolver(
-        &token,
-        HostResolver::with_overrides(url.clone(), url),
-    )?)
+    Ok(
+        ChatClient::with_resolver(&token, HostResolver::with_overrides(url.clone(), url))?
+            .with_retry_policy(RetryPolicy::disabled()),
+    )
 }
 
 fn test_ctx(

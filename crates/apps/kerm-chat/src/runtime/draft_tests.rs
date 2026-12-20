@@ -24,7 +24,7 @@ use super::{
 };
 use crate::{
     action::{
-        Action, Effect, PostEffect, SessionEffect, WorkspaceAction,
+        Action, Effect, PostEffect, QueryEffect, SessionEffect, WorkspaceAction,
         params::{DeleteDraftParams, UpsertDraftParams},
         reduce,
     },
@@ -381,6 +381,7 @@ fn workspace_metadata(request: &Request) -> TestResult<Value> {
         || path.contains("/emoji?")
         || path.contains("/commands/autocomplete_suggestions?")
         || path == "/api/v4/users/status/ids"
+        || path == "/api/v4/conferences"
     {
         return Ok(json!([]));
     }
@@ -391,7 +392,7 @@ async fn serve_workspace(
     listener: &TcpListener,
     drafts: Option<(&DraftStore, Uuid)>,
 ) -> TestResult {
-    for _ in 0..(12 + usize::from(drafts.is_some())) {
+    for _ in 0..(13 + usize::from(drafts.is_some())) {
         let req = request(listener).await?;
         if req.line.contains("/drafts ") {
             let (store, team) = drafts.ok_or("workspace read drafts before its write finished")?;
@@ -919,5 +920,58 @@ fn draft_delete_failure_ignores_stale_scope_and_preserves_newer_draft() -> TestR
     );
     assert_eq!(state.draft_message(CHANNEL, None), Some("newer draft"));
     assert!(state.banner.is_none());
+    Ok(())
+}
+
+#[tokio::test]
+async fn refresh_drafts_waits_for_in_flight_draft_write_before_reading() -> TestResult {
+    let (_dir, listener, mut ctx, mut rx) = context().await?;
+    let state = seeded_send_state()?;
+    let mut store = DraftStore::default();
+    let generation = state.workspace_generation;
+
+    let sub = Subdomain::parse("acme")?;
+    dispatch_effects(
+        None,
+        &mut ctx,
+        &state,
+        vec![draft_save(sub.clone(), "fresh draft")],
+    );
+    let write = request(&listener).await?;
+
+    dispatch_effects(
+        None,
+        &mut ctx,
+        &state,
+        vec![Effect::Query(QueryEffect::RefreshDrafts {
+            generation,
+            subdomain: sub,
+            team_id: ACME,
+        })],
+    );
+    assert_no_next_request(
+        &listener,
+        "RefreshDrafts must wait for in-flight draft write",
+    )
+    .await;
+
+    store.apply(write).await?;
+    let read = request(&listener).await?;
+    store.serve_drafts(read, ACME).await?;
+
+    let action = timeout(WAIT, rx.recv())
+        .await?
+        .ok_or("expected WorkspaceAction::DraftsRefreshed")?;
+    match action {
+        Action::Workspace(WorkspaceAction::DraftsRefreshed {
+            generation: g,
+            drafts,
+        }) => {
+            assert_eq!(g, generation);
+            assert_eq!(drafts.len(), 1);
+            assert_eq!(drafts[0].message, "fresh draft");
+        }
+        other => return Err(format!("unexpected action: {other:?}").into()),
+    }
     Ok(())
 }

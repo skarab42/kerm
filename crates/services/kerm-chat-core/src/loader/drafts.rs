@@ -11,20 +11,19 @@ use uuid::Uuid;
 use super::{LoadError, log_and_format_error};
 use crate::domain::DraftKey;
 
-/// Fetches active team drafts, gracefully falling back to an empty list on error so workspace
-/// bootstrap is never blocked by draft API failures.
-pub async fn load_drafts(api: &ChatClient, subdomain: &Subdomain, team_id: Uuid) -> Vec<Draft> {
+/// Fetches active team drafts (`GET /api/v4/users/me/teams/:team_id/drafts`).
+///
+/// # Errors
+///
+/// Returns [`LoadError`] if the kChat API request fails.
+pub async fn load_drafts(
+    api: &ChatClient,
+    subdomain: &Subdomain,
+    team_id: Uuid,
+) -> Result<Vec<Draft>, LoadError> {
     match api.list_drafts(subdomain, team_id).await {
-        Ok(drafts) => drafts,
-        Err(err) => {
-            tracing::warn!(
-                subdomain = %subdomain,
-                %team_id,
-                error = ?err,
-                "failed to load drafts; continuing without initial drafts"
-            );
-            Vec::new()
-        }
+        Ok(drafts) => Ok(drafts),
+        Err(err) => Err(log_and_format_error("load_drafts", &err)),
     }
 }
 

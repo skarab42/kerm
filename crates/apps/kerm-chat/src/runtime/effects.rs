@@ -27,7 +27,7 @@ use super::{
         spawn_execute_command, spawn_remove_reaction, spawn_update_category,
         spawn_update_channel_notify_props,
     },
-    refresh_tasks::spawn_profile_or_emoji_refresh,
+    refresh_tasks::spawn_workspace_refresh,
     reminder_tasks::{ReminderTask, spawn_reminder_task},
     scheduled_tasks::{
         ScheduledPostEffect, spawn_load_scheduled_posts, spawn_scheduled_post_effect,
@@ -220,16 +220,7 @@ fn dispatch_query_effect(
             generation,
             subdomain,
             team_id,
-        } => spawn_refresh_channels(
-            ctx,
-            RefreshChannelsParams {
-                generation,
-                subdomain,
-                team_id,
-                me_id,
-            },
-            known_users,
-        ),
+        } => spawn_channels_query(ctx, (generation, subdomain, team_id, me_id), known_users),
         QueryEffect::RefreshStatuses {
             generation,
             subdomain,
@@ -237,7 +228,11 @@ fn dispatch_query_effect(
         } => spawn_refresh_statuses(ctx, generation, subdomain, user_ids),
         other @ (QueryEffect::RefreshMe { .. }
         | QueryEffect::RefreshUsers { .. }
-        | QueryEffect::RefreshCustomEmojis { .. }) => spawn_profile_or_emoji_refresh(ctx, other),
+        | QueryEffect::RefreshCustomEmojis { .. }
+        | QueryEffect::RefreshDeletedPosts { .. }
+        | QueryEffect::RefreshDrafts { .. }
+        | QueryEffect::RefreshServers { .. }
+        | QueryEffect::RefreshConferences { .. }) => spawn_workspace_refresh(ctx, other, me_id),
         other @ (QueryEffect::SearchPosts(_) | QueryEffect::LoadFlaggedPosts(_)) => {
             spawn_search_effect(ctx, other, known_users);
         }
@@ -246,6 +241,23 @@ fn dispatch_query_effect(
         | QueryEffect::SearchUsers(_)
         | QueryEffect::CreateDirectChannel(_)) => spawn_dm_effect(ctx, other),
     }
+}
+
+fn spawn_channels_query(
+    ctx: &RuntimeContext,
+    (generation, subdomain, team_id, me_id): (u64, kerm_chat_api::Subdomain, Uuid, Option<Uuid>),
+    known_users: &HashSet<Uuid>,
+) {
+    spawn_refresh_channels(
+        ctx,
+        RefreshChannelsParams {
+            generation,
+            subdomain,
+            team_id,
+            me_id,
+        },
+        known_users,
+    );
 }
 
 fn dispatch_post_effect(ctx: &mut RuntimeContext, effect: PostEffect) {

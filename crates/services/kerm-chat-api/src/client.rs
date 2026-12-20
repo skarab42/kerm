@@ -7,10 +7,12 @@ mod drafts;
 mod endpoints;
 mod files;
 mod reminders;
+mod retry;
 mod scheduled;
 mod search;
 mod status;
 mod threads;
+mod transport;
 mod users;
 
 use std::{
@@ -18,19 +20,20 @@ use std::{
     time::Duration,
 };
 
-use kerm_core::ApiEnvelopeError;
 use reqwest::{
-    Client, RequestBuilder, StatusCode,
+    Client, RequestBuilder,
     header::{AUTHORIZATION, HeaderMap, HeaderName, HeaderValue},
 };
-use serde::{Deserialize, de::DeserializeOwned};
-use tracing::{debug, warn};
+use serde::de::DeserializeOwned;
+use tracing::warn;
 use uuid::Uuid;
 
 /// Header name sent on HTTP requests to suppress Pusher echo back to the active WebSocket.
 const SOCKET_ID_HEADER: HeaderName = HeaderName::from_static("x-socket-id");
 
+use self::{retry::RetryMode, transport::execute_once};
 pub use self::{
+    retry::RetryPolicy,
     search::SearchPostsPage,
     threads::{ThreadListQuery, ThreadPostsQuery},
 };
@@ -38,9 +41,6 @@ use crate::{ApiError, BearerToken, HostResolver, Subdomain};
 
 /// Default request timeout for kChat HTTP calls.
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
-
-/// Maximum diagnostic body snippet length included in [`ApiError::HttpStatus`].
-const MAX_ERROR_BODY_LEN: usize = 256;
 
 /// Pagination cursor for [`ChatClient::list_channel_posts`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -71,6 +71,7 @@ pub struct ChatClient {
     http: Client,
     resolver: HostResolver,
     socket_id: Arc<RwLock<Option<HeaderValue>>>,
+    retry_policy: RetryPolicy,
 }
 
 impl ChatClient {
@@ -113,7 +114,15 @@ impl ChatClient {
             http,
             resolver,
             socket_id: Arc::new(RwLock::new(None)),
+            retry_policy: RetryPolicy::default(),
         })
+    }
+
+    /// Configures the bounded HTTP retry policy used for idempotent requests.
+    #[must_use]
+    pub const fn with_retry_policy(mut self, policy: RetryPolicy) -> Self {
+        self.retry_policy = policy;
+        self
     }
 
     /// Sets or clears the active Pusher `X-Socket-Id` header across all clones of this client.
@@ -177,68 +186,67 @@ impl ChatClient {
     }
 
     async fn send_bytes(&self, request: RequestBuilder) -> Result<Vec<u8>, ApiError> {
-        self.send_bytes_bounded(request, None, false).await
+        self.send_bytes_bounded(request, None, false, RetryMode::None)
+            .await
     }
 
-    pub(super) async fn send_bytes_bounded(
+    async fn send_bytes_bounded(
         &self,
         request: RequestBuilder,
         max_bytes: Option<usize>,
         truncate_at_limit: bool,
+        retry_mode: RetryMode,
     ) -> Result<Vec<u8>, ApiError> {
         let request = if let Some(socket_id) = self.current_socket_id() {
             request.header(SOCKET_ID_HEADER, socket_id)
         } else {
             request
         };
-        let mut response = request.send().await?;
-        let status = response.status();
 
-        if status == StatusCode::UNAUTHORIZED {
-            let bytes = read_error_bytes(response).await;
-            let (code, reason) = extract_error_details(&bytes);
-            return Err(ApiError::Unauthorized { code, reason });
+        if retry_mode == RetryMode::None || self.retry_policy.max_retries == 0 {
+            return execute_once(request, max_bytes, truncate_at_limit).await;
         }
 
-        if status == StatusCode::FORBIDDEN {
-            let bytes = read_error_bytes(response).await;
-            let (code, reason) = extract_error_details(&bytes);
-            return Err(ApiError::Forbidden { code, reason });
-        }
-
-        if status == StatusCode::TOO_MANY_REQUESTS {
-            let retry_after_secs = kerm_core::parse_retry_after(response.headers());
-            return Err(ApiError::RateLimited { retry_after_secs });
-        }
-
-        if !status.is_success() {
-            let bytes = read_error_bytes(response).await;
-            let snippet = String::from_utf8_lossy(&bytes);
-            let message = snippet.chars().take(MAX_ERROR_BODY_LEN).collect();
-            return Err(ApiError::HttpStatus {
-                status: status.as_u16(),
-                message,
-            });
-        }
-
-        read_response_body(&mut response, max_bytes, truncate_at_limit).await
+        Box::pin(retry::execute_with_retry(
+            self.retry_policy,
+            request,
+            |req| async move { execute_once(req, max_bytes, truncate_at_limit).await },
+        ))
+        .await
     }
 
-    async fn send_json<T: DeserializeOwned>(&self, request: RequestBuilder) -> Result<T, ApiError> {
-        let bytes = self.send_bytes(request).await?;
+    async fn decode_json<T: DeserializeOwned>(
+        &self,
+        request: RequestBuilder,
+        retry_mode: RetryMode,
+    ) -> Result<T, ApiError> {
+        let bytes = self
+            .send_bytes_bounded(request, None, false, retry_mode)
+            .await?;
         Ok(serde_json::from_slice(&bytes)?)
     }
 
-    pub(super) async fn get_json<T: DeserializeOwned>(
+    async fn send_json<T: DeserializeOwned>(&self, req: RequestBuilder) -> Result<T, ApiError> {
+        self.decode_json(req, RetryMode::None).await
+    }
+
+    async fn send_idempotent_json<T: DeserializeOwned>(
+        &self,
+        req: RequestBuilder,
+    ) -> Result<T, ApiError> {
+        self.decode_json(req, RetryMode::Idempotent).await
+    }
+
+    async fn get_json<T: DeserializeOwned>(
         &self,
         sub: &Subdomain,
         path: &str,
     ) -> Result<T, ApiError> {
         let url = self.resolver.workspace_url(sub, path)?;
-        self.send_json(self.http.get(url)).await
+        self.send_idempotent_json(self.http.get(url)).await
     }
 
-    pub(super) async fn post_json<B: serde::Serialize + Sync + ?Sized, T: DeserializeOwned>(
+    async fn post_json<B: serde::Serialize + Sync + ?Sized, T: DeserializeOwned>(
         &self,
         subdomain: &Subdomain,
         path: &str,
@@ -246,105 +254,5 @@ impl ChatClient {
     ) -> Result<T, ApiError> {
         let url = self.resolver.workspace_url(subdomain, path)?;
         self.send_json(self.http.post(url).json(body)).await
-    }
-}
-
-async fn read_error_bytes(response: reqwest::Response) -> Vec<u8> {
-    match response.bytes().await {
-        Ok(bytes) => bytes.to_vec(),
-        Err(err) => {
-            debug!(%err, "failed to read error response body");
-            Vec::new()
-        }
-    }
-}
-
-async fn read_response_body(
-    response: &mut reqwest::Response,
-    max_bytes: Option<usize>,
-    truncate_at_limit: bool,
-) -> Result<Vec<u8>, ApiError> {
-    if let Some(limit) = max_bytes
-        && !truncate_at_limit
-        && response
-            .content_length()
-            .is_some_and(|len| len > limit as u64)
-    {
-        return Err(ApiError::invalid_input(
-            "response",
-            format!("response exceeds maximum allowed size of {limit} bytes"),
-        ));
-    }
-
-    let mut out = Vec::new();
-    while let Some(chunk) = response.chunk().await? {
-        if let Some(limit) = max_bytes {
-            let remaining = limit.saturating_sub(out.len());
-            if chunk.len() > remaining {
-                if truncate_at_limit {
-                    out.extend_from_slice(&chunk[..remaining]);
-                    break;
-                }
-                return Err(ApiError::invalid_input(
-                    "response",
-                    format!("response exceeds maximum allowed size of {limit} bytes"),
-                ));
-            }
-        }
-        out.extend_from_slice(&chunk);
-    }
-    Ok(out)
-}
-
-#[derive(Deserialize)]
-struct ErrorBody {
-    #[serde(default)]
-    error: Option<ApiEnvelopeError>,
-    #[serde(default)]
-    id: Option<String>,
-    #[serde(default)]
-    message: Option<String>,
-}
-
-/// Extracts `(code, reason)` from either Infomaniak (`{ error: { code, description } }`)
-/// or Mattermost (`{ id, message }`) JSON error bodies.
-fn extract_error_details(bytes: &[u8]) -> (Option<String>, Option<String>) {
-    let Ok(body) = serde_json::from_slice::<ErrorBody>(bytes) else {
-        return (None, None);
-    };
-
-    if let Some(err) = body.error
-        && (err.code.is_some() || err.description.is_some())
-    {
-        return (err.code, err.description);
-    }
-
-    (body.id, body.message)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::extract_error_details;
-
-    #[test]
-    fn extracts_nested_error_top_level_fallback_and_non_json() {
-        assert_eq!(
-            extract_error_details(
-                br#"{"result":"error","error":{"code":"not_authorized","description":"Expired"}}"#
-            ),
-            (
-                Some("not_authorized".to_owned()),
-                Some("Expired".to_owned())
-            )
-        );
-        assert_eq!(
-            extract_error_details(br#"{"error":{},"id":"mm.err","message":"Denied"}"#),
-            (Some("mm.err".to_owned()), Some("Denied".to_owned()))
-        );
-        assert_eq!(
-            extract_error_details(br#"{"id":"mm.err","message":"Denied"}"#),
-            (Some("mm.err".to_owned()), Some("Denied".to_owned()))
-        );
-        assert_eq!(extract_error_details(b"<html>401</html>"), (None, None));
     }
 }

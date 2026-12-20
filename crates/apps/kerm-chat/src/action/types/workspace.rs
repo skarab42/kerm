@@ -5,7 +5,10 @@ use std::collections::HashMap;
 use kerm_chat_api::models::{
     channel::{ChannelCategory, UpdateChannelNotifyPropsRequest},
     command::CommandResponse,
+    conference::Conference,
+    draft::Draft,
     emoji::CustomEmoji,
+    server::Server,
     user::{CurrentUser, CustomStatus, PresenceState, User, UserStatus},
 };
 use kerm_chat_core::loader::{ChannelsRefreshSnapshot, LoadError};
@@ -50,6 +53,23 @@ pub(crate) enum WorkspaceAction {
     CustomEmojisRefreshed {
         generation: u64,
         emojis: Vec<CustomEmoji>,
+    },
+    DeletedPostsRefreshed {
+        generation: u64,
+        channel_id: Uuid,
+        post_ids: Vec<Uuid>,
+    },
+    DraftsRefreshed {
+        generation: u64,
+        drafts: Vec<Draft>,
+    },
+    ServersRefreshed {
+        generation: u64,
+        servers: Vec<Server>,
+    },
+    ConferencesRefreshed {
+        generation: u64,
+        conferences: Vec<Conference>,
     },
     StatusUpdated {
         generation: u64,

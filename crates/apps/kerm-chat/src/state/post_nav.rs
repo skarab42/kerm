@@ -116,14 +116,24 @@ impl AppState {
         if removed_channel {
             self.sync_channel_post_cursors(post_id);
         }
+        self.clear_edit_if_post(post_id);
+        self.remove_open_thread_post(post_id);
+        if !removed_channel {
+            self.stream.bump_revision();
+        }
+    }
+
+    /// Removes `post_id` from the open thread only (and exits edit mode if editing that post).
+    pub(crate) fn remove_open_thread_post_by_id(&mut self, post_id: Uuid) {
+        self.clear_edit_if_post(post_id);
+        self.remove_open_thread_post(post_id);
+    }
+
+    fn clear_edit_if_post(&mut self, post_id: Uuid) {
         if let Some(editing) = self.editing_post
             && editing.post_id == post_id
         {
             self.exit_edit_mode(editing.in_thread);
-        }
-        self.remove_open_thread_post(post_id);
-        if !removed_channel {
-            self.stream.bump_revision();
         }
     }
 

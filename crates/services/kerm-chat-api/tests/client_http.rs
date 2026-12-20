@@ -12,8 +12,8 @@ use std::{
 };
 
 use kerm_chat_api::{
-    ApiError, BearerToken, ChannelPostsQuery, ChatClient, HostResolver, PostPageCursor, Subdomain,
-    models::post::CreatePostRequest,
+    ApiError, BearerToken, ChannelPostsQuery, ChatClient, HostResolver, PostPageCursor,
+    RetryPolicy, Subdomain, models::post::CreatePostRequest,
 };
 use url::Url;
 use uuid::Uuid;
@@ -105,7 +105,7 @@ fn parse_content_length(headers: &str) -> usize {
 fn make_client(base_url: Url) -> Result<ChatClient, ApiError> {
     let token = BearerToken::parse("ik_test_token_42")?;
     let resolver = HostResolver::with_overrides(base_url.clone(), base_url);
-    ChatClient::with_resolver(&token, resolver)
+    Ok(ChatClient::with_resolver(&token, resolver)?.with_retry_policy(RetryPolicy::disabled()))
 }
 
 #[tokio::test]
@@ -2100,5 +2100,37 @@ async fn clear_socket_id_if_only_clears_when_matching_current_socket_id()
     // Matching teardown (including whitespace trimming) clears the socket_id across clones.
     client.clear_socket_id_if("  200.2  ");
     assert_eq!(cloned.socket_id(), None);
+    Ok(())
+}
+
+#[tokio::test]
+async fn list_deleted_posts_encodes_since_query_and_decodes_uuid_arrays()
+-> Result<(), Box<dyn std::error::Error>> {
+    let sub = Subdomain::parse("acme")?;
+    let channel_id = Uuid::from_u128(101);
+    let since_ms = 1_750_000_000_000_u64;
+
+    let (url, rx) = spawn_single_response_server(json_ok_response("[]"))?;
+    let empty = make_client(url)?
+        .list_deleted_posts(&sub, channel_id, since_ms)
+        .await?;
+    assert_eq!(empty, Vec::<Uuid>::new());
+    assert_eq!(
+        rx.recv()?.request_line,
+        format!("GET /api/v4/channels/{channel_id}/deleted_posts?since={since_ms} HTTP/1.1")
+    );
+
+    let deleted_a = Uuid::from_u128(201);
+    let deleted_b = Uuid::from_u128(202);
+    let body = format!(r#"["{deleted_a}","{deleted_b}"]"#);
+    let (url, rx) = spawn_single_response_server(json_ok_response(&body))?;
+    let ids = make_client(url)?
+        .list_deleted_posts(&sub, channel_id, 0)
+        .await?;
+    assert_eq!(ids, vec![deleted_a, deleted_b]);
+    assert_eq!(
+        rx.recv()?.request_line,
+        format!("GET /api/v4/channels/{channel_id}/deleted_posts?since=0 HTTP/1.1")
+    );
     Ok(())
 }

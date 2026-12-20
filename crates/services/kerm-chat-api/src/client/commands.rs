@@ -44,7 +44,7 @@ impl ChatClient {
             .append_pair("team_id", &team_id.to_string())
             .append_pair("channel_id", &channel_id.to_string())
             .append_pair("user_input", user_input);
-        self.send_json(self.http.get(url)).await
+        self.send_idempotent_json(self.http.get(url)).await
     }
 
     /// Executes a server slash command (`POST /api/v4/commands/execute`).
