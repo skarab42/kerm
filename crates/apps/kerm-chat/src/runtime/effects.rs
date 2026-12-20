@@ -226,7 +226,8 @@ fn dispatch_query_effect(
             subdomain,
             user_ids,
         } => spawn_refresh_statuses(ctx, generation, subdomain, user_ids),
-        other @ (QueryEffect::RefreshMe { .. }
+        other @ (QueryEffect::LoadChannelStats { .. }
+        | QueryEffect::RefreshMe { .. }
         | QueryEffect::RefreshUsers { .. }
         | QueryEffect::RefreshCustomEmojis { .. }
         | QueryEffect::RefreshDeletedPosts { .. }

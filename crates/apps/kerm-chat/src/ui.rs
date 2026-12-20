@@ -1,5 +1,8 @@
 //! Top-level Ratatui layout and rendering entry point.
 
+mod broadcast_confirm;
+#[cfg(test)]
+mod broadcast_confirm_tests;
 mod channel_notify;
 mod composer;
 #[cfg(test)]

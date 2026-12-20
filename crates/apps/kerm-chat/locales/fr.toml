@@ -299,6 +299,11 @@ title = "Supprimer le message"
 prompt = "Supprimer définitivement ce message ?"
 confirm = "Supprimer"
 
+[broadcast_confirm]
+title = "Confirmer la notification"
+body = "Envoyer %{mentions} notifiera ~%{count} membres dans %{channel}."
+confirm = "Envoyer"
+
 [reaction_picker]
 title = "Réagir"
 placeholder = "Filtrer les emojis (ex. rocket, +1, fire)..."

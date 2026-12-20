@@ -299,6 +299,11 @@ title = "Delete message"
 prompt = "Permanently delete this message?"
 confirm = "Delete"
 
+[broadcast_confirm]
+title = "Confirm notification"
+body = "Sending %{mentions} will notify ~%{count} members in %{channel}."
+confirm = "Send"
+
 [reaction_picker]
 title = "React"
 placeholder = "Filter emojis (e.g. rocket, +1, fire)..."

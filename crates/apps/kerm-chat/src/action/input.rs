@@ -69,6 +69,7 @@ fn handle_chat_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
         | Overlay::StatusPicker(_)
         | Overlay::WorkspacePicker(_)
         | Overlay::DeleteConfirm(_)
+        | Overlay::BroadcastConfirm(_)
         | Overlay::MediaPreview(_)
         | Overlay::PostItemsPicker(_)
         | Overlay::NotifySettings(_)

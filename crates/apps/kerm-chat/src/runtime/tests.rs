@@ -1362,9 +1362,14 @@ async fn drain_until_post_visible(
 fn assert_no_unrelated_startup_traffic(requests: &std::sync::Mutex<Vec<String>>, ch_id: Uuid) {
     let recorded = requests.lock().map_or_default(|g| g.clone());
     let posts_path = format!("/api/v4/channels/{ch_id}/posts");
+    let stats_path = format!("/api/v4/channels/{ch_id}/stats");
     let unrelated: Vec<&String> = recorded
         .iter()
-        .filter(|req| !req.contains(&posts_path) && !req.contains("/channels/members/me/view"))
+        .filter(|req| {
+            !req.contains(&posts_path)
+                && !req.contains(&stats_path)
+                && !req.contains("/channels/members/me/view")
+        })
         .collect();
     assert!(
         unrelated.is_empty(),

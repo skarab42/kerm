@@ -1,6 +1,9 @@
 //! TEA actions, declarative effects, and top-level reducer dispatch.
 
 mod attach;
+mod broadcast_confirm;
+#[cfg(test)]
+mod broadcast_confirm_tests;
 mod channel_notify;
 #[cfg(test)]
 mod channel_notify_tests;
@@ -81,6 +84,7 @@ mod update_tests;
 mod workspace;
 
 pub(crate) use self::{
+    broadcast_confirm::format_broadcast_mentions,
     drafts::{DraftClearPolicy, DraftDeleteFailure, flush_active_drafts},
     effects::{
         Effect, MediaEffect, PostEffect, QueryEffect, SendAttachmentsParams, SessionEffect,
@@ -184,6 +188,18 @@ fn reduce_workspace(state: &mut AppState, action: WorkspaceAction) -> Vec<Effect
         WorkspaceAction::CustomStatusUpdated { generation, status } => {
             status_cmd::apply_custom_status_updated(state, generation, status)
         }
+        WorkspaceAction::ChannelStatsLoaded {
+            generation,
+            channel_id,
+            broadcast_check_request_id,
+            member_count,
+        } => broadcast_confirm::apply_channel_stats_loaded(
+            state,
+            generation,
+            channel_id,
+            broadcast_check_request_id,
+            member_count,
+        ),
         other => reduce_workspace_updates(state, other),
     }
 }

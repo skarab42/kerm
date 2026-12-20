@@ -25,5 +25,7 @@ pub mod typing;
 pub mod validation;
 
 pub use validation::{
-    DEFAULT_MAX_POST_SIZE, POST_LENGTH_WARNING_REMAINING, PostLengthStatus, check_post_length,
+    BroadcastMention, DEFAULT_MAX_POST_SIZE, NOTIFY_ALL_MEMBERS_THRESHOLD,
+    POST_LENGTH_WARNING_REMAINING, PostLengthStatus, channel_requires_broadcast_confirm,
+    check_post_length, detect_broadcast_mentions,
 };

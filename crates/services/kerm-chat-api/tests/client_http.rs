@@ -2200,3 +2200,23 @@ async fn mark_post_unread_propagates_http_errors() -> Result<(), Box<dyn std::er
     assert!(matches!(err, Err(ApiError::HttpStatus { status: 404, .. })));
     Ok(())
 }
+
+#[tokio::test]
+async fn get_channel_stats_fetches_expected_endpoint_and_decodes_stats()
+-> Result<(), Box<dyn std::error::Error>> {
+    let sub = Subdomain::parse("acme")?;
+    let channel_id = Uuid::from_u128(77);
+    let body = format!(r#"{{"channel_id":"{channel_id}","member_count":42,"guest_count":1}}"#);
+    let (url, rx) = spawn_single_response_server(json_ok_response(&body))?;
+    let stats = make_client(url)?
+        .get_channel_stats(&sub, channel_id)
+        .await?;
+    assert_eq!(stats.channel_id, channel_id);
+    assert_eq!(stats.member_count, 42);
+    let req = rx.recv()?;
+    assert_eq!(
+        req.request_line,
+        format!("GET /api/v4/channels/{channel_id}/stats HTTP/1.1")
+    );
+    Ok(())
+}

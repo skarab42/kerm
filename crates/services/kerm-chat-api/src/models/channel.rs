@@ -249,3 +249,46 @@ pub struct ViewChannelResponse {
     #[serde(default, deserialize_with = "empty_array_or_map")]
     pub last_viewed_at_times: BTreeMap<String, u64>,
 }
+
+/// Per-channel statistics returned by `GET /api/v4/channels/:channelId/stats`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub struct ChannelStats {
+    /// Channel UUID.
+    pub channel_id: Uuid,
+    /// Total number of members in the channel.
+    #[serde(default, deserialize_with = "null_or_default")]
+    pub member_count: u64,
+}
+
+#[cfg(test)]
+mod tests {
+    use uuid::Uuid;
+
+    use super::ChannelStats;
+
+    #[test]
+    fn channel_stats_deserializes_standard_and_nullable_member_count()
+    -> Result<(), serde_json::Error> {
+        let ch_id = Uuid::from_u128(42);
+        let full: ChannelStats = serde_json::from_str(&format!(
+            r#"{{"channel_id":"{ch_id}","member_count":17,"guest_count":2,"pinnedpost_count":1}}"#
+        ))?;
+        assert_eq!(
+            full,
+            ChannelStats {
+                channel_id: ch_id,
+                member_count: 17,
+            }
+        );
+
+        let missing: ChannelStats =
+            serde_json::from_str(&format!(r#"{{"channel_id":"{ch_id}"}}"#))?;
+        assert_eq!(missing.member_count, 0);
+
+        let null_count: ChannelStats = serde_json::from_str(&format!(
+            r#"{{"channel_id":"{ch_id}","member_count":null}}"#
+        ))?;
+        assert_eq!(null_count.member_count, 0);
+        Ok(())
+    }
+}

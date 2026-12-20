@@ -264,6 +264,7 @@ pub(crate) enum Overlay {
     StatusPicker(StatusPickerState),
     WorkspacePicker(WorkspacePickerState),
     DeleteConfirm(DeleteConfirmState),
+    BroadcastConfirm(Box<super::BroadcastConfirmState>),
     ReactionPicker(ReactionPickerState),
     MediaPreview(Box<MediaPreviewState>),
     PostItemsPicker(Box<super::PostItemsPickerState>),

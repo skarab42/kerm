@@ -85,6 +85,8 @@ impl AppState {
         self.thread = None;
         self.editing_post.take_if(|e| e.in_thread);
         self.editing_scheduled.take_if(|e| e.root_id.is_some());
+        self.pending_broadcast_check
+            .take_if(|p| matches!(p.target, super::BroadcastSendTarget::Thread { .. }));
         if matches!(
             self.focus,
             FocusPane::ThreadMessages | FocusPane::ThreadComposer

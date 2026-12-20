@@ -132,6 +132,12 @@ pub(crate) enum SessionEffect {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum QueryEffect {
     LoadChannelPosts(PostLoadParams),
+    LoadChannelStats {
+        generation: u64,
+        subdomain: Subdomain,
+        channel_id: Uuid,
+        broadcast_check_request_id: Option<u64>,
+    },
     LoadOlderPosts(OlderPostsParams),
     LoadNewerPosts(NewerPostsParams),
     LoadPostThread(ThreadLoadParams),

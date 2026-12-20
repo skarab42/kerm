@@ -1,6 +1,7 @@
 //! TEA application state container and core helpers for `kerm-chat`.
 
 mod appearance;
+mod broadcast_confirm;
 mod channel_notify;
 mod composer;
 mod dm_picker;
@@ -54,6 +55,7 @@ use uuid::Uuid;
 
 use self::composer::new_configured_composer;
 pub(crate) use self::{
+    broadcast_confirm::{BroadcastConfirmState, BroadcastSendTarget, PendingBroadcastSend},
     channel_notify::ChannelNotifyState,
     dm_picker::{DmCandidate, DmPickerState, SwitcherItem},
     drafts::{DraftEntry, DraftKey, DraftStore},
@@ -134,6 +136,9 @@ pub(crate) struct AppState {
     pub(crate) my_custom_status: Option<CustomStatus>,
     pub(crate) channels: Vec<Channel>,
     pub(crate) members: HashMap<Uuid, ChannelMember>,
+    pub(crate) channel_member_counts: HashMap<Uuid, u64>,
+    pub(crate) pending_broadcast_check: Option<PendingBroadcastSend>,
+    pub(crate) broadcast_check_request_id: u64,
     pub(crate) categories: Vec<ChannelCategory>,
     pub(crate) category_order: Vec<String>,
     pub(crate) threads_view: ThreadsViewState,
@@ -254,6 +259,9 @@ impl AppState {
             my_custom_status: None,
             channels: Vec::new(),
             members: HashMap::new(),
+            channel_member_counts: HashMap::new(),
+            pending_broadcast_check: None,
+            broadcast_check_request_id: 0,
             categories: Vec::new(),
             category_order: Vec::new(),
             threads_view: ThreadsViewState::default(),
@@ -313,6 +321,12 @@ impl AppState {
         self.workspace_generation = self.workspace_generation.wrapping_add(1);
         self.workspace_switch_request_id = self.workspace_switch_request_id.wrapping_add(1);
         self.workspace_generation
+    }
+
+    /// Allocates a new monotonic request ID for on-demand channel stats broadcast checks.
+    pub(crate) const fn next_broadcast_check_request_id(&mut self) -> u64 {
+        self.broadcast_check_request_id = self.broadcast_check_request_id.wrapping_add(1);
+        self.broadcast_check_request_id
     }
 
     /// Inserts or updates cached user profiles and invalidates rendered message lines if non-empty.

@@ -238,6 +238,23 @@ fn dispatch_plain_message(
     if !ensure_post_length_within_limit(state, &message) {
         return Vec::new();
     }
+    if let Some(effects) = super::broadcast_confirm::maybe_intercept_broadcast_send(
+        state,
+        target,
+        raw_trimmed,
+        &message,
+    ) {
+        return effects;
+    }
+    execute_plain_message_send(state, target, raw_trimmed, message)
+}
+
+pub(super) fn execute_plain_message_send(
+    state: &mut AppState,
+    target: ComposerTarget,
+    raw_trimmed: &str,
+    message: String,
+) -> Vec<Effect> {
     match target {
         ComposerTarget::Channel => {
             state.input_history.push(raw_trimmed.to_owned());

@@ -8,7 +8,7 @@ pub(super) use auth::{handle_auth_failed, handle_logged_out};
 use kerm_chat_api::{
     PostPageCursor,
     models::{
-        channel::{Channel, ChannelCategory, ChannelMember},
+        channel::{Channel, ChannelCategory, ChannelMember, ChannelType},
         user::CustomStatus,
     },
 };
@@ -202,6 +202,7 @@ fn reset_workspace_channel_state(state: &mut AppState) {
     state.max_post_size = kerm_chat_core::DEFAULT_MAX_POST_SIZE;
     state.sidebar_rows.clear();
     state.selected_row = 0;
+    state.channel_member_counts.clear();
     state.reset_active_channel_state();
     state.next_posts_request_id();
     state.last_viewed_post.clear();
@@ -267,6 +268,13 @@ fn open_channel(state: &mut AppState, channel_id: Uuid) -> Vec<Effect> {
     state.restore_channel_draft(channel_id);
     let request_id = state.next_posts_request_id();
 
+    let should_load_stats = state
+        .channels
+        .iter()
+        .find(|ch| ch.id == channel_id)
+        .is_some_and(|ch| matches!(ch.kind, ChannelType::Public | ChannelType::Private))
+        && !state.channel_member_counts.contains_key(&channel_id);
+
     effects.push(Effect::Session(SessionEffect::WatchChannel {
         subdomain: subdomain.clone(),
         channel_id,
@@ -274,12 +282,20 @@ fn open_channel(state: &mut AppState, channel_id: Uuid) -> Vec<Effect> {
     effects.push(Effect::Query(QueryEffect::LoadChannelPosts(
         PostLoadParams {
             generation: state.workspace_generation,
-            subdomain,
+            subdomain: subdomain.clone(),
             channel_id,
             cursor: PostPageCursor::Latest,
             request_id,
             reset_scroll: true,
         },
     )));
+    if should_load_stats {
+        effects.push(Effect::Query(QueryEffect::LoadChannelStats {
+            generation: state.workspace_generation,
+            subdomain,
+            channel_id,
+            broadcast_check_request_id: None,
+        }));
+    }
     effects
 }
