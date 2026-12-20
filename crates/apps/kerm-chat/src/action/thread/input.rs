@@ -13,9 +13,10 @@ use crate::{
         media::{open_selected_media, preview_selected_media, save_selected_media},
         messages_input::{
             HORIZONTAL_SCROLL_STEP, begin_edit_selected_post, copy_selected_post_text,
-            open_delete_confirm_for_selected_post, open_reaction_picker_for_selected_post,
-            scroll_selected_post_horizontal,
+            open_delete_confirm_for_selected_post, scroll_selected_post_horizontal,
         },
+        reactions::open_reaction_picker_for_selected_post,
+        remind_picker::open_remind_picker_for_selected_post,
         search::{open_search_modal, toggle_bookmark_selected_post},
     },
     keymap::ChatMessagesAction,
@@ -119,6 +120,10 @@ fn handle_thread_post_action(state: &mut AppState, action: ChatMessagesAction) -
         }
         ChatMessagesAction::React => {
             open_reaction_picker_for_selected_post(state, true);
+            Vec::new()
+        }
+        ChatMessagesAction::Remind => {
+            open_remind_picker_for_selected_post(state, true);
             Vec::new()
         }
         _ => Vec::new(),

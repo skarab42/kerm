@@ -13,6 +13,8 @@ use super::{
     jump::jump_to_selected_permalink,
     media::{open_selected_media, preview_selected_media, save_selected_media},
     params::{NewerPostsParams, OlderPostsParams, PostLoadParams},
+    reactions::open_reaction_picker_for_selected_post,
+    remind_picker::open_remind_picker_for_selected_post,
     search::{open_search_modal, toggle_bookmark_selected_post},
     thread::open_selected_post_thread,
     workspace::maybe_emit_read_receipt,
@@ -21,7 +23,7 @@ use crate::{
     keymap::ChatMessagesAction,
     state::{
         AppState, DeleteConfirmState, FocusPane, LoadStatus, MAX_CHANNEL_POSTS_BUFFER,
-        MessageStreamState, Overlay, PaginationState, ReactionPickerState,
+        MessageStreamState, Overlay, PaginationState,
     },
 };
 
@@ -45,10 +47,10 @@ pub(super) fn handle_messages_key(state: &mut AppState, key: KeyEvent) -> Vec<Ef
             state.ensure_selected_post_visible();
             after_scroll_down(state)
         }
-        ChatMessagesAction::PageUp => scroll_messages_up(state, page_step),
-        ChatMessagesAction::PageDown => scroll_messages_down(state, page_step),
-        ChatMessagesAction::HalfPageUp => scroll_messages_up(state, half_step),
-        ChatMessagesAction::HalfPageDown => scroll_messages_down(state, half_step),
+        ChatMessagesAction::PageUp => scroll_messages(state, page_step, true),
+        ChatMessagesAction::PageDown => scroll_messages(state, page_step, false),
+        ChatMessagesAction::HalfPageUp => scroll_messages(state, half_step, true),
+        ChatMessagesAction::HalfPageDown => scroll_messages(state, half_step, false),
         ChatMessagesAction::JumpTop => {
             state.stream.scroll_to_top();
             maybe_prefetch_older_posts(state)
@@ -62,14 +64,14 @@ pub(super) fn handle_messages_key(state: &mut AppState, key: KeyEvent) -> Vec<Ef
     }
 }
 
-fn scroll_messages_up(state: &mut AppState, lines: u16) -> Vec<Effect> {
-    state.stream.scroll_up(lines);
-    maybe_prefetch_older_posts(state)
-}
-
-fn scroll_messages_down(state: &mut AppState, lines: u16) -> Vec<Effect> {
-    state.stream.scroll_down(lines);
-    after_scroll_down(state)
+fn scroll_messages(state: &mut AppState, lines: u16, up: bool) -> Vec<Effect> {
+    if up {
+        state.stream.scroll_up(lines);
+        maybe_prefetch_older_posts(state)
+    } else {
+        state.stream.scroll_down(lines);
+        after_scroll_down(state)
+    }
 }
 
 fn handle_messages_post_action(state: &mut AppState, action: ChatMessagesAction) -> Vec<Effect> {
@@ -85,21 +87,23 @@ fn handle_messages_post_action(state: &mut AppState, action: ChatMessagesAction)
         ChatMessagesAction::MoveRight if state.thread.is_some() => {
             focus_pane(state, FocusPane::ThreadMessages)
         }
-        ChatMessagesAction::ScrollLeft => {
-            scroll_selected_post_horizontal(state, false, -HORIZONTAL_SCROLL_STEP);
-            Vec::new()
-        }
-        ChatMessagesAction::ScrollRight => {
-            scroll_selected_post_horizontal(state, false, HORIZONTAL_SCROLL_STEP);
+        ChatMessagesAction::ScrollLeft | ChatMessagesAction::ScrollRight => {
+            let delta = if action == ChatMessagesAction::ScrollLeft {
+                -HORIZONTAL_SCROLL_STEP
+            } else {
+                HORIZONTAL_SCROLL_STEP
+            };
+            scroll_selected_post_horizontal(state, false, delta);
             Vec::new()
         }
         ChatMessagesAction::FocusComposer => focus_contextual_composer(state),
-        ChatMessagesAction::Delete => {
-            open_delete_confirm_for_selected_post(state, false);
-            Vec::new()
-        }
-        ChatMessagesAction::React => {
-            open_reaction_picker_for_selected_post(state, false);
+        ChatMessagesAction::Delete | ChatMessagesAction::React | ChatMessagesAction::Remind => {
+            match action {
+                ChatMessagesAction::Delete => open_delete_confirm_for_selected_post(state, false),
+                ChatMessagesAction::React => open_reaction_picker_for_selected_post(state, false),
+                ChatMessagesAction::Remind => open_remind_picker_for_selected_post(state, false),
+                _ => {}
+            }
             Vec::new()
         }
         _ => Vec::new(),
@@ -136,23 +140,6 @@ pub(super) fn copy_selected_post_text(state: &mut AppState, in_thread: bool) -> 
         return Vec::new();
     }
     vec![Effect::Media(MediaEffect::CopyToClipboard(text))]
-}
-
-/// Opens the reaction picker modal for the selected post in the channel or thread stream.
-pub(super) fn open_reaction_picker_for_selected_post(state: &mut AppState, in_thread: bool) {
-    let Some(post) = state.selected_post(in_thread) else {
-        return;
-    };
-    if post.is_ephemeral() {
-        state.set_info(rust_i18n::t!("messages.ephemeral_action_unsupported").into_owned());
-        return;
-    }
-    let post_id = post.id;
-    state.open_overlay(Overlay::ReactionPicker(ReactionPickerState {
-        post_id,
-        query: String::new(),
-        selected: 0,
-    }));
 }
 
 /// Enters edit mode for the selected post in the channel or thread stream if owned by `me`.
@@ -337,11 +324,12 @@ pub(super) fn handle_paged_posts_failed(
         state.older_posts_request_id
     };
     if state.active_channel_id == Some(channel_id) && expected == request_id {
-        if is_newer {
-            state.newer_pagination = PaginationState::HasMore;
+        let slot = if is_newer {
+            &mut state.newer_pagination
         } else {
-            state.pagination = PaginationState::HasMore;
-        }
+            &mut state.pagination
+        };
+        *slot = PaginationState::HasMore;
         state.stream.bump_revision();
         state.set_error(message);
     }

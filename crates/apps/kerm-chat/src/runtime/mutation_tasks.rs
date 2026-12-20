@@ -9,8 +9,8 @@ use kerm_chat_api::{
 };
 use kerm_chat_core::loader::{
     LoadError, add_reaction, classify_api_error, clear_my_custom_status, delete_post, edit_post,
-    remove_reaction, set_my_custom_status, update_category_mute, update_channel_notify_props,
-    update_my_status,
+    remove_reaction, set_my_custom_status, set_post_reminder, update_category_mute,
+    update_channel_notify_props, update_my_status,
 };
 use kerm_tui::sanitize_terminal_text;
 use uuid::Uuid;
@@ -18,7 +18,10 @@ use uuid::Uuid;
 use super::{RuntimeContext, load_error_to_action_with, unauthorized_action};
 use crate::action::{
     Action, PostAction, WorkspaceAction,
-    params::{CategoryMuteParams, ChannelNotifyPropsParams, ExecuteCommandParams, ReactionParams},
+    params::{
+        CategoryMuteParams, ChannelNotifyPropsParams, ExecuteCommandParams, ReactionParams,
+        SetPostReminderParams,
+    },
 };
 
 pub(super) fn spawn_update_status(
@@ -226,6 +229,29 @@ pub(super) fn spawn_update_category_mute(ctx: &RuntimeContext, params: CategoryM
         },
         Action::Workspace,
     );
+}
+
+pub(super) fn spawn_set_post_reminder(ctx: &RuntimeContext, params: SetPostReminderParams) {
+    let SetPostReminderParams {
+        generation,
+        subdomain,
+        post_id,
+        target,
+    } = params;
+    ctx.spawn_api_action(move |api, env_display| async move {
+        let result = set_post_reminder(&api, &subdomain, post_id, target).await;
+        if let Err(ref err) = result
+            && let Some(auth) = unauthorized_action(err, &env_display, generation)
+        {
+            return Some(auth);
+        }
+        Some(Action::Post(PostAction::ReminderSet {
+            generation,
+            post_id,
+            target,
+            result,
+        }))
+    });
 }
 
 pub(super) fn spawn_execute_command(ctx: &RuntimeContext, params: ExecuteCommandParams) {

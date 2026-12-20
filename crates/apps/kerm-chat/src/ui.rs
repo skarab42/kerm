@@ -29,6 +29,9 @@ mod overlays;
 mod permalink_card;
 mod post_items_picker;
 mod reaction_picker;
+mod remind_picker;
+#[cfg(test)]
+mod remind_picker_tests;
 mod schedule_modal;
 mod search_modal;
 mod sidebar;

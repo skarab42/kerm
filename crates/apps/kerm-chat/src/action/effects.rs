@@ -19,8 +19,8 @@ use super::{
         DownloadAttachmentParams, ExecuteCommandParams, FlaggedPostsParams, MarkThreadReadParams,
         MarkThreadUnreadParams, NewerPostsParams, OlderPostsParams, PostLoadParams, ReactionParams,
         SearchPostsParams, SearchUsersParams, SendScheduledNowParams, SetPostFlaggedParams,
-        SetThreadFollowingParams, ThreadLoadParams, ThreadReplyParams, ThreadsListLoadParams,
-        UpdateScheduledPostParams, UpsertDraftParams,
+        SetPostReminderParams, SetThreadFollowingParams, ThreadLoadParams, ThreadReplyParams,
+        ThreadsListLoadParams, UpdateScheduledPostParams, UpsertDraftParams,
     },
     types::ClipboardTarget,
 };
@@ -217,6 +217,7 @@ pub(crate) enum PostEffect {
     DeleteScheduledPost(DeleteScheduledPostParams),
     SendScheduledNow(Box<SendScheduledNowParams>),
     SetPostFlagged(SetPostFlaggedParams),
+    SetPostReminder(SetPostReminderParams),
     ExecuteCommand(ExecuteCommandParams),
 }
 

@@ -197,6 +197,7 @@ Inherits `move_up`, `move_down`, `move_left`, `move_right`, `page_up`, `page_dow
 | `react` | `r` | `r` | `r` | Open filterable emoji reaction picker for selected message |
 | `copy` | `y` | `y` | `Ctrl+Shift+C`, `y` | Copy selected message text (or attachment summary) via OSC 52 + OS clipboard |
 | `bookmark` | `b` | `b` | `b` | Save/unsave (bookmark/flag) selected message |
+| `remind` | `m` | `m` | `m` | Open reminder picker for selected message |
 | `preview_media` | `v` | `v` | `v` | Preview attached media/text/OpenGraph or webhook image in-TUI (`←`/`→` gallery nav when 2+, or horizontal pan on single wide text/Markdown) |
 | `open_media` | `o` | `o` | `o` | Open attached non-executable file or link in OS default app (opens picker when 2+ exist) |
 | `save_media` | `s` | `s` | `s` | Save attached file to Downloads (opens picker when 2+ files exist) |

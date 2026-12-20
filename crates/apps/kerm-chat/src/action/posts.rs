@@ -1,0 +1,159 @@
+//! Post timeline, pagination, mutation, reaction, and reminder result reducers.
+
+use kerm_chat_api::models::{
+    post::{Post, PostList},
+    user::User,
+};
+use uuid::Uuid;
+
+use super::{Effect, PostAction, SentPost, drafts, jump, messages_input, remind_picker, workspace};
+use crate::state::{AppState, LoadedPostPage};
+
+/// Reduces asynchronous post loading, pagination, and post mutation results.
+pub(super) fn reduce_post(state: &mut AppState, action: PostAction) -> Vec<Effect> {
+    match action {
+        PostAction::ChannelLoaded {
+            channel_id,
+            request_id,
+            posts,
+            users,
+            reset_scroll,
+            is_around,
+        } => {
+            state.apply_post_list(
+                LoadedPostPage {
+                    channel_id,
+                    request_id,
+                    posts,
+                    users,
+                    is_around,
+                },
+                reset_scroll,
+            );
+            workspace::maybe_emit_read_receipt(state)
+        }
+        PostAction::OlderLoaded {
+            channel_id,
+            request_id,
+            posts,
+            users,
+        } => reduce_paged_posts_loaded(state, channel_id, request_id, (posts, users), false),
+        PostAction::NewerLoaded {
+            channel_id,
+            request_id,
+            posts,
+            users,
+        } => reduce_paged_posts_loaded(state, channel_id, request_id, (posts, users), true),
+        other => reduce_post_mutation_or_failure(state, other),
+    }
+}
+
+fn reduce_post_mutation_or_failure(state: &mut AppState, action: PostAction) -> Vec<Effect> {
+    match action {
+        PostAction::OlderFailed {
+            channel_id,
+            request_id,
+            message,
+        } => {
+            messages_input::handle_paged_posts_failed(state, channel_id, request_id, message, false)
+        }
+        PostAction::NewerFailed {
+            channel_id,
+            request_id,
+            message,
+        } => {
+            messages_input::handle_paged_posts_failed(state, channel_id, request_id, message, true)
+        }
+        PostAction::Sent { generation, sent } => reduce_post_sent(state, generation, *sent),
+        PostAction::Updated(post) => reduce_post_updated(state, *post),
+        PostAction::Deleted {
+            channel_id,
+            post_id,
+        } => reduce_post_deleted(state, channel_id, post_id),
+        PostAction::ReactionAdded(reaction) => {
+            state.apply_reaction_added(&reaction);
+            Vec::new()
+        }
+        PostAction::ReactionRemoved {
+            post_id,
+            user_id,
+            emoji_name,
+        } => {
+            state.apply_reaction_removed(post_id, user_id, &emoji_name);
+            Vec::new()
+        }
+        PostAction::DraftDeleteFailed(failure) => {
+            drafts::handle_draft_delete_failed(state, *failure)
+        }
+        PostAction::ForJumpLoaded { generation, result } => {
+            jump::apply_post_for_jump_loaded(state, generation, result)
+        }
+        PostAction::ReminderSet {
+            generation,
+            post_id,
+            target,
+            result,
+        } => remind_picker::handle_post_reminder_set(state, generation, post_id, target, result),
+        PostAction::ChannelLoaded { .. }
+        | PostAction::OlderLoaded { .. }
+        | PostAction::NewerLoaded { .. } => Vec::new(),
+    }
+}
+
+fn reduce_paged_posts_loaded(
+    state: &mut AppState,
+    channel_id: Uuid,
+    request_id: u64,
+    (posts, users): (PostList, Vec<User>),
+    is_newer: bool,
+) -> Vec<Effect> {
+    let page = LoadedPostPage {
+        channel_id,
+        request_id,
+        posts,
+        users,
+        is_around: false,
+    };
+    if is_newer {
+        state.append_newer_posts(page);
+        workspace::maybe_emit_read_receipt(state)
+    } else {
+        state.prepend_older_posts(page);
+        Vec::new()
+    }
+}
+
+fn reduce_post_sent(state: &mut AppState, generation: u64, sent: SentPost) -> Vec<Effect> {
+    if generation != state.workspace_generation {
+        return Vec::new();
+    }
+    let channel_id = sent.post.channel_id;
+    let sent_message = sent.post.message.clone();
+    if state.drafts.protected_channel_draft == Some(channel_id) {
+        state.drafts.protected_channel_draft = None;
+    }
+    state.upsert_post(sent.post);
+    let mut effects = drafts::clear_sent_draft_if_unchanged(
+        state,
+        channel_id,
+        None,
+        &sent.draft_policy,
+        &sent_message,
+    );
+    effects.extend(workspace::maybe_emit_read_receipt(state));
+    effects
+}
+
+fn reduce_post_updated(state: &mut AppState, post: Post) -> Vec<Effect> {
+    state.upsert_post(post);
+    state.set_info(rust_i18n::t!("messages.edit_saved").into_owned());
+    Vec::new()
+}
+
+fn reduce_post_deleted(state: &mut AppState, channel_id: Uuid, post_id: Uuid) -> Vec<Effect> {
+    if state.active_channel_id == Some(channel_id) {
+        state.remove_post_by_id(post_id);
+    }
+    state.set_info(rust_i18n::t!("messages.deleted").into_owned());
+    Vec::new()
+}

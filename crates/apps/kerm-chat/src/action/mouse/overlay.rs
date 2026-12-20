@@ -1,7 +1,7 @@
 //! Mouse click and wheel handlers for modal overlays (pickers, search, help, update modals).
 
 use crossterm::event::{KeyModifiers, MouseButton, MouseEventKind};
-use kerm_chat_api::models::user::PresenceState;
+use kerm_chat_api::{ReminderPreset, models::user::PresenceState};
 use kerm_tui::hit_list_row;
 use ratatui::layout::{Position, Rect};
 
@@ -20,6 +20,7 @@ use crate::{
         },
         post_items_picker::{confirm_post_items_picker, move_post_items_picker},
         reactions::{confirm_reaction_picker, move_reaction_picker},
+        remind_picker::{click_remind_picker_preset, scroll_remind_picker},
         schedule_modal::confirm_schedule_modal,
         search::{jump_to_selected_search_post, move_search_selection},
     },
@@ -90,6 +91,7 @@ fn scroll_overlay(state: &mut AppState, dir: isize) {
             modal.focus = ScheduleModalFocus::Presets;
             modal.move_preset(dir);
         }
+        Overlay::RemindPicker(_) => scroll_remind_picker(state, dir),
         Overlay::MediaPreview(_) => scroll_media_preview(state, if dir < 0 { -3 } else { 3 }),
         Overlay::Help => {
             let max_scroll = state.layout.get().overlay_max_scroll;
@@ -126,6 +128,7 @@ fn overlay_list_len(state: &AppState) -> Option<usize> {
         Overlay::ChannelNotify(_) => Some(crate::state::ChannelNotifyState::ROW_COUNT),
         Overlay::DmPicker(picker) => Some(state.dm_picker_candidates(picker).len()),
         Overlay::ScheduleModal(modal) => Some(modal.presets.len()),
+        Overlay::RemindPicker(_) => Some(ReminderPreset::ALL.len()),
         Overlay::Help
         | Overlay::DeleteConfirm(_)
         | Overlay::MediaPreview(_)
@@ -202,6 +205,7 @@ fn activate_overlay_list_row(state: &mut AppState, idx: usize) -> Vec<Effect> {
             modal.selected_preset = idx;
             confirm_schedule_modal(state)
         }
+        Overlay::RemindPicker(_) => click_remind_picker_preset(state, idx),
         _ => Vec::new(),
     }
 }

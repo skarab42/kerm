@@ -25,8 +25,8 @@ use super::{
     meet_tasks::spawn_meet_effect,
     mutation_tasks::{
         dispatch_status_effect, spawn_add_reaction, spawn_delete_post, spawn_edit_post,
-        spawn_execute_command, spawn_remove_reaction, spawn_update_category_mute,
-        spawn_update_channel_notify_props,
+        spawn_execute_command, spawn_remove_reaction, spawn_set_post_reminder,
+        spawn_update_category_mute, spawn_update_channel_notify_props,
     },
     scheduled_tasks::{
         ScheduledPostEffect, spawn_load_scheduled_posts, spawn_scheduled_post_effect,
@@ -308,6 +308,7 @@ fn dispatch_post_effect(ctx: &mut RuntimeContext, effect: PostEffect) {
         PostEffect::UpsertDraft(p) => ctx.spawn_draft_task(DraftWrite::Save(p)),
         PostEffect::DeleteDraft(p) => ctx.spawn_draft_task(DraftWrite::Delete(p)),
         PostEffect::SetPostFlagged(p) => spawn_set_post_flagged(ctx, p),
+        PostEffect::SetPostReminder(p) => spawn_set_post_reminder(ctx, p),
         PostEffect::CreateScheduledPost(p) => spawn_sched(ctx, ScheduledPostEffect::Create(p)),
         PostEffect::UpdateScheduledPost(p) => spawn_sched(ctx, ScheduledPostEffect::Update(p)),
         PostEffect::DeleteScheduledPost(p) => spawn_sched(ctx, ScheduledPostEffect::Delete(p)),

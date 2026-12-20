@@ -20,6 +20,7 @@ use super::{
     mute::toggle_selected_sidebar_mute,
     onboarding::handle_onboarding_key,
     overlays::handle_overlay_key,
+    remind_picker::paste_remind_picker_input,
     schedule_modal::paste_schedule_modal_input,
     search::{open_search_modal, paste_search_input},
     thread::{handle_thread_messages_dismiss, handle_thread_messages_key},
@@ -60,6 +61,7 @@ fn handle_chat_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
         Overlay::DmPicker(_) => return paste_dm_picker_input(state, text),
         Overlay::Search(_) => paste_search_input(state, text),
         Overlay::ScheduleModal(_) => paste_schedule_modal_input(state, text),
+        Overlay::RemindPicker(_) => paste_remind_picker_input(state, text),
         Overlay::None => handle_pane_paste(state, text),
         Overlay::Help
         | Overlay::ThemePicker(_)

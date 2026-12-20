@@ -212,6 +212,7 @@ fn populate_workspace_snapshot(state: &mut AppState, snapshot: WorkspaceSnapshot
         .into_iter()
         .filter(|cmd| !collides_with_local(&cmd.name, crate::command::command_specs()))
         .collect();
+    state.reminder_custom_date = snapshot.reminder_custom_date;
     state.users = snapshot.users.into_iter().map(|u| (u.id, u)).collect();
     state.statuses = snapshot.statuses;
     state.load_status = LoadStatus::Ready;
@@ -248,6 +249,7 @@ fn reset_workspace_channel_state(state: &mut AppState) {
     state.bookmark_request_ids.clear();
     state.custom_emojis.clear();
     state.server_commands.clear();
+    state.reminder_custom_date = true;
     state.sidebar_rows.clear();
     state.selected_row = 0;
     state.reset_active_channel_state();

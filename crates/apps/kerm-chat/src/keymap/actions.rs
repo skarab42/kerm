@@ -7,9 +7,7 @@ macro_rules! impl_chat_action_names {
         impl $ty {
             /// All variants of this action enum in canonical scaffold order.
             pub(crate) const ALL: &[Self] = &[$( Self::$variant ),+];
-
             const NAMES: &[(Self, &str)] = &[$( (Self::$variant, $name) ),+];
-
             const DESCRIPTIONS: &[(Self, &str)] = &[$( (Self::$variant, $desc) ),+];
 
             /// Returns the canonical `snake_case` TOML key name for this action.
@@ -224,6 +222,8 @@ pub(crate) enum ChatMessagesAction {
     Copy,
     /// Toggle saved/bookmarked status on the selected message.
     Bookmark,
+    /// Open the reminder picker for the selected message.
+    Remind,
     /// Preview attached image or text media in-TUI.
     PreviewMedia,
     /// Open attached file or link externally in the OS default app.
@@ -263,6 +263,7 @@ impl_chat_action_names!(
         (React, "react", "Add or toggle emoji reaction"),
         (Copy, "copy", "Copy selected message text"),
         (Bookmark, "bookmark", "Save or unsave selected message"),
+        (Remind, "remind", "Set a reminder for the selected message"),
         (
             PreviewMedia,
             "preview_media",

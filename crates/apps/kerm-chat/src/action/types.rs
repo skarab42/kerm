@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use crossterm::event::{KeyEvent, MouseEvent};
 use kerm_chat_api::{
-    Subdomain,
+    ReminderTarget, Subdomain,
     models::{
         channel::{Channel, ChannelCategory, UpdateChannelNotifyPropsRequest},
         command::CommandResponse,
@@ -213,6 +213,12 @@ pub(crate) enum PostAction {
     ForJumpLoaded {
         generation: u64,
         result: Result<Box<Post>, String>,
+    },
+    ReminderSet {
+        generation: u64,
+        post_id: Uuid,
+        target: ReminderTarget,
+        result: Result<(), LoadError>,
     },
 }
 

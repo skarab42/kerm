@@ -5,7 +5,9 @@ mod input;
 use kerm_tui::wrap_index;
 use rust_i18n::t;
 
-pub(super) use self::input::{handle_search_modal_key, paste_search_input};
+pub(super) use self::input::{
+    handle_search_modal_key, is_blocked_single_line_newline, paste_search_input,
+};
 use super::{
     Effect, PostEffect, QueryEffect, SearchAction,
     jump::jump_to_post,

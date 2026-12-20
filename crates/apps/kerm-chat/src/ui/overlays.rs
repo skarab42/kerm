@@ -102,37 +102,18 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         Overlay::ThemePicker(_) | Overlay::KeymapPicker(_) => {
             render_named_picker_overlay(frame, area, state);
         }
-        Overlay::StatusPicker(picker) => super::status_picker::render(frame, area, state, *picker),
-        Overlay::WorkspacePicker(picker) => {
-            super::workspace_picker::render(frame, area, state, *picker);
-        }
-        Overlay::DeleteConfirm(confirm) => {
-            super::delete_confirm::render(frame, area, state, confirm);
-        }
-        Overlay::ReactionPicker(picker) => {
-            super::reaction_picker::render(frame, area, state, picker);
-        }
-        Overlay::MediaPreview(preview) => {
-            super::media_preview::render(frame, area, state, preview);
-        }
-        Overlay::PostItemsPicker(picker) => {
-            super::post_items_picker::render(frame, area, state, picker);
-        }
-        Overlay::Search(search) => {
-            super::search_modal::render(frame, area, state, search);
-        }
-        Overlay::NotifySettings(modal) => {
-            super::notify_settings::render(frame, area, state, *modal);
-        }
-        Overlay::ChannelNotify(modal) => {
-            super::channel_notify::render(frame, area, state, modal);
-        }
-        Overlay::DmPicker(picker) => {
-            super::dm_picker::render(frame, area, state, picker);
-        }
-        Overlay::ScheduleModal(modal) => {
-            super::schedule_modal::render(frame, area, state, modal);
-        }
+        Overlay::StatusPicker(p) => super::status_picker::render(frame, area, state, *p),
+        Overlay::WorkspacePicker(p) => super::workspace_picker::render(frame, area, state, *p),
+        Overlay::DeleteConfirm(c) => super::delete_confirm::render(frame, area, state, c),
+        Overlay::ReactionPicker(p) => super::reaction_picker::render(frame, area, state, p),
+        Overlay::MediaPreview(p) => super::media_preview::render(frame, area, state, p),
+        Overlay::PostItemsPicker(p) => super::post_items_picker::render(frame, area, state, p),
+        Overlay::Search(s) => super::search_modal::render(frame, area, state, s),
+        Overlay::NotifySettings(m) => super::notify_settings::render(frame, area, state, *m),
+        Overlay::ChannelNotify(m) => super::channel_notify::render(frame, area, state, m),
+        Overlay::DmPicker(p) => super::dm_picker::render(frame, area, state, p),
+        Overlay::ScheduleModal(m) => super::schedule_modal::render(frame, area, state, m),
+        Overlay::RemindPicker(m) => super::remind_picker::render(frame, area, state, m),
         Overlay::Update(m) => render_update_or_whats_new(
             frame,
             area,

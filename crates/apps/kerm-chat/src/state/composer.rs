@@ -24,22 +24,26 @@ impl AppState {
     /// Returns `true` when the runtime loop should wake periodically for typing expiry or spinners.
     #[must_use]
     pub(crate) fn needs_tick(&self) -> bool {
-        let preview_loading = matches!(
+        let overlay_busy = matches!(
             &self.overlay,
             Overlay::MediaPreview(p) if matches!(p.content, MediaPreviewContent::Loading)
+        ) || matches!(
+            &self.overlay,
+            Overlay::Update(u) if u.is_busy()
+        ) || matches!(
+            &self.overlay,
+            Overlay::ChannelNotify(modal) if modal.saving
+        ) || matches!(
+            &self.overlay,
+            Overlay::RemindPicker(modal) if modal.submitting
         );
-        let update_busy = matches!(&self.overlay, Overlay::Update(u) if u.is_busy());
-        let channel_notify_saving =
-            matches!(&self.overlay, Overlay::ChannelNotify(modal) if modal.saving);
         !self.typing.is_empty()
             || self.is_loading()
             || self.is_thread_loading()
             || self.is_threads_view_loading()
             || self.is_search_loading()
             || self.is_dm_picker_loading()
-            || preview_loading
-            || update_busy
-            || channel_notify_saving
+            || overlay_busy
     }
 
     /// Returns `(request_id, frame_idx, delay)` for the active animated media preview frame, if any.

@@ -150,6 +150,7 @@ fn help_message_key_parts(km: &ChatKeymap) -> [Option<String>; 2] {
             km.messages.primary_key(ChatMessagesAction::React),
             km.messages.primary_key(ChatMessagesAction::Copy),
             km.messages.primary_key(ChatMessagesAction::Bookmark),
+            km.messages.primary_key(ChatMessagesAction::Remind),
             km.messages.primary_key(ChatMessagesAction::JumpPermalink),
         ]),
     ]

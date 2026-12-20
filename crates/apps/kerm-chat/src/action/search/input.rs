@@ -95,7 +95,7 @@ fn dispatch_search_modal_action(state: &mut AppState, key: KeyEvent) -> Option<V
     }
 }
 
-const fn is_blocked_single_line_newline(key: KeyEvent) -> bool {
+pub(in crate::action) const fn is_blocked_single_line_newline(key: KeyEvent) -> bool {
     matches!(key.code, KeyCode::Enter | KeyCode::Char('\n' | '\r'))
         || (key.modifiers.contains(KeyModifiers::CONTROL)
             && matches!(key.code, KeyCode::Char('j' | 'm')))
