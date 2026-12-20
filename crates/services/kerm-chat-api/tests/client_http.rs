@@ -12,8 +12,8 @@ use std::{
 };
 
 use kerm_chat_api::{
-    ApiError, BearerToken, ChannelPostsQuery, ChatClient, HostResolver, PostPageCursor, Subdomain,
-    models::post::CreatePostRequest,
+    ApiError, BearerToken, ChannelPostsQuery, ChatClient, HostResolver, PostPageCursor,
+    RetryPolicy, Subdomain, models::post::CreatePostRequest,
 };
 use url::Url;
 use uuid::Uuid;
@@ -105,7 +105,7 @@ fn parse_content_length(headers: &str) -> usize {
 fn make_client(base_url: Url) -> Result<ChatClient, ApiError> {
     let token = BearerToken::parse("ik_test_token_42")?;
     let resolver = HostResolver::with_overrides(base_url.clone(), base_url);
-    ChatClient::with_resolver(&token, resolver)
+    Ok(ChatClient::with_resolver(&token, resolver)?.with_retry_policy(RetryPolicy::disabled()))
 }
 
 #[tokio::test]

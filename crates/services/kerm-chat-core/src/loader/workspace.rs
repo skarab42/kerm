@@ -290,7 +290,8 @@ mod tests {
         let url = Url::parse(&format!("http://{addr}"))?;
         let token = BearerToken::parse("ik_workspace_test_token")?;
         let api =
-            ChatClient::with_resolver(&token, HostResolver::with_overrides(url.clone(), url))?;
+            ChatClient::with_resolver(&token, HostResolver::with_overrides(url.clone(), url))?
+                .with_retry_policy(kerm_chat_api::RetryPolicy::disabled());
         Ok((api, requests))
     }
 
@@ -347,7 +348,8 @@ mod tests {
         let url = Url::parse(&format!("http://{addr}"))?;
         let token = BearerToken::parse("ik_workspace_test_token")?;
         let api =
-            ChatClient::with_resolver(&token, HostResolver::with_overrides(url.clone(), url))?;
+            ChatClient::with_resolver(&token, HostResolver::with_overrides(url.clone(), url))?
+                .with_retry_policy(kerm_chat_api::RetryPolicy::disabled());
         let sub = Subdomain::parse("acme")?;
 
         let commands = load_server_commands(&api, &sub, Uuid::from_u128(1), None).await;

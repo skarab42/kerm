@@ -108,7 +108,8 @@ pub(super) fn test_runtime_context(
 pub(super) fn make_api(url: Url) -> Result<ChatClient, kerm_chat_api::ApiError> {
     let token = BearerToken::parse("ik_runtime_test_token")?;
     let resolver = HostResolver::with_overrides(url.clone(), url);
-    ChatClient::with_resolver(&token, resolver)
+    Ok(ChatClient::with_resolver(&token, resolver)?
+        .with_retry_policy(kerm_chat_api::RetryPolicy::disabled()))
 }
 
 const SWITCH_SERVERS: &str = r#"[{"id":"550e8400-e29b-41d4-a716-446655440000","name":"acme","display_name":"Acme"},{"id":"550e8400-e29b-41d4-a716-446655440099","name":"beta","display_name":"Beta"}]"#;
@@ -155,7 +156,8 @@ impl WorkspaceFailureFixture {
         let (root, root_hits) = spawn_counting_http_server(&discovery, Duration::ZERO)?;
         let (target, target_hits) = spawn_counting_http_server(&denied, Duration::ZERO)?;
         let token = BearerToken::parse("fixture-token")?;
-        let api = ChatClient::with_resolver(&token, HostResolver::with_overrides(root, target))?;
+        let api = ChatClient::with_resolver(&token, HostResolver::with_overrides(root, target))?
+            .with_retry_policy(kerm_chat_api::RetryPolicy::disabled());
         let (tx, rx) = mpsc::channel(8);
         let (rt_tx, rt_rx) = mpsc::channel(4);
         let (dir, mut ctx) = test_runtime_context(api, tx)?;

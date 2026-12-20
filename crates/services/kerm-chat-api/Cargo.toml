@@ -11,6 +11,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+backon.workspace = true
 kerm-core.workspace = true
 reqwest.workspace = true
 serde.workspace = true

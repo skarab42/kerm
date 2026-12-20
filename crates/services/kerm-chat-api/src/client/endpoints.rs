@@ -34,7 +34,7 @@ impl ChatClient {
         url.query_pairs_mut()
             .append_pair("user", "true")
             .append_pair("status", "true");
-        self.send_json(self.http.get(url)).await
+        self.send_idempotent_json(self.http.get(url)).await
     }
 
     /// Fetches the current authenticated user for a workspace (`GET /api/v4/users/me`).
@@ -42,7 +42,7 @@ impl ChatClient {
     /// Returns [`ApiError`] on transport, HTTP status, or JSON decoding failure.
     pub async fn get_me(&self, subdomain: &Subdomain) -> Result<CurrentUser, ApiError> {
         let url = self.resolver.workspace_url(subdomain, "/api/v4/users/me")?;
-        self.send_json(self.http.get(url)).await
+        self.send_idempotent_json(self.http.get(url)).await
     }
 
     /// Fetches team-level unread counters (`GET /api/v4/users/me/teams/unread`).
@@ -55,7 +55,7 @@ impl ChatClient {
         let url = self
             .resolver
             .workspace_url(subdomain, "/api/v4/users/me/teams/unread")?;
-        self.send_json(self.http.get(url)).await
+        self.send_idempotent_json(self.http.get(url)).await
     }
 
     /// Lists all channels for the authenticated user in `team_id`.
@@ -68,7 +68,7 @@ impl ChatClient {
     ) -> Result<Vec<Channel>, ApiError> {
         let path = format!("/api/v4/users/me/teams/{team_id}/channels");
         let url = self.resolver.workspace_url(subdomain, &path)?;
-        self.send_json(self.http.get(url)).await
+        self.send_idempotent_json(self.http.get(url)).await
     }
 
     /// Lists per-channel membership snapshots in `team_id` (required for unread calculation).
@@ -81,7 +81,7 @@ impl ChatClient {
     ) -> Result<Vec<ChannelMember>, ApiError> {
         let path = format!("/api/v4/users/me/teams/{team_id}/channels/members");
         let url = self.resolver.workspace_url(subdomain, &path)?;
-        self.send_json(self.http.get(url)).await
+        self.send_idempotent_json(self.http.get(url)).await
     }
 
     /// Lists sidebar channel categories in `team_id`.
@@ -94,7 +94,7 @@ impl ChatClient {
     ) -> Result<ChannelCategoriesResponse, ApiError> {
         let path = format!("/api/v4/users/me/teams/{team_id}/channels/categories");
         let url = self.resolver.workspace_url(subdomain, &path)?;
-        self.send_json(self.http.get(url)).await
+        self.send_idempotent_json(self.http.get(url)).await
     }
 
     /// Fetches a page of posts for `channel_id` (`GET /api/v4/channels/:channelId/posts`).
@@ -127,7 +127,7 @@ impl ChatClient {
                 .append_pair("per_page", &valid.to_string());
         }
 
-        self.send_json(self.http.get(url)).await
+        self.send_idempotent_json(self.http.get(url)).await
     }
 
     /// Fetches user profiles in batch (`POST /api/v4/users/ids`).
@@ -148,7 +148,8 @@ impl ChatClient {
         let url = self
             .resolver
             .workspace_url(subdomain, "/api/v4/users/ids")?;
-        self.send_json(self.http.post(url).json(user_ids)).await
+        self.send_idempotent_json(self.http.post(url).json(user_ids))
+            .await
     }
 
     /// Fetches user presence statuses in batch (`POST /api/v4/users/status/ids`).
@@ -167,7 +168,8 @@ impl ChatClient {
         let url = self
             .resolver
             .workspace_url(subdomain, "/api/v4/users/status/ids")?;
-        self.send_json(self.http.post(url).json(user_ids)).await
+        self.send_idempotent_json(self.http.post(url).json(user_ids))
+            .await
     }
 
     /// Fetches the authenticated user's own presence status (`GET /api/v4/users/me/status`).
@@ -177,7 +179,7 @@ impl ChatClient {
         let url = self
             .resolver
             .workspace_url(subdomain, "/api/v4/users/me/status")?;
-        self.send_json(self.http.get(url)).await
+        self.send_idempotent_json(self.http.get(url)).await
     }
 
     /// Updates the authenticated user's presence status (`PUT /api/v4/users/me/status`).
@@ -200,7 +202,7 @@ impl ChatClient {
     pub async fn get_post(&self, subdomain: &Subdomain, post_id: Uuid) -> Result<Post, ApiError> {
         let path = format!("/api/v4/posts/{post_id}");
         let url = self.resolver.workspace_url(subdomain, &path)?;
-        self.send_json(self.http.get(url)).await
+        self.send_idempotent_json(self.http.get(url)).await
     }
 
     /// Sends a new post (`POST /api/v4/posts`).

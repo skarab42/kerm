@@ -27,7 +27,8 @@ impl ChatClient {
         let mut url = self.resolver.workspace_url(subdomain, &path)?;
         url.query_pairs_mut()
             .append_pair("includeDirectChannels", "true");
-        let response: ScheduledPostsResponse = self.send_json(self.http.get(url)).await?;
+        let response: ScheduledPostsResponse =
+            self.send_idempotent_json(self.http.get(url)).await?;
         Ok(response.into_posts())
     }
 

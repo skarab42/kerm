@@ -32,7 +32,7 @@ impl ChatClient {
             ("page", page.to_string()),
             ("per_page", per_page.to_string()),
         ]);
-        self.send_json(self.http.get(url)).await
+        self.send_idempotent_json(self.http.get(url)).await
     }
 
     /// Searches active users in `team_id` matching `term` (`POST /api/v4/users/search`).
@@ -58,7 +58,10 @@ impl ChatClient {
             team_id,
             allow_inactive: false,
         };
-        self.post_json(subdomain, "/api/v4/users/search", &body)
+        let url = self
+            .resolver
+            .workspace_url(subdomain, "/api/v4/users/search")?;
+        self.send_idempotent_json(self.http.post(url).json(&body))
             .await
     }
 }
