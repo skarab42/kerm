@@ -42,7 +42,7 @@ impl ComposerTarget {
         }
     }
 
-    fn command_target(self, state: &AppState) -> Option<(Uuid, Option<Uuid>)> {
+    pub(super) fn command_target(self, state: &AppState) -> Option<(Uuid, Option<Uuid>)> {
         self.channel_id(state).map(|ch| (ch, self.root_id()))
     }
 }

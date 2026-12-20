@@ -7112,3 +7112,18 @@ fn late_reply_from_prior_generation_preserves_new_in_flight_submission()
     assert_eq!(thread.session.pending_attachments, vec![attachment]);
     Ok(())
 }
+
+#[test]
+fn join_unjoined_channel_falls_through_to_server_slash_command()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ..) = seeded_chat_state()?;
+    let fx = type_and_enter(&mut state, "/join off-topic");
+    let executed = fx.iter().find_map(|e| match e {
+        Effect::Post(PostEffect::ExecuteCommand(p)) => Some(p),
+        _ => None,
+    });
+    let params = executed.ok_or("expected server ExecuteCommand for unjoined /join")?;
+    assert_eq!(params.command, "/join off-topic");
+    assert_eq!(params.command_name, "/join");
+    Ok(())
+}

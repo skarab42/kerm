@@ -40,7 +40,7 @@ fn execute_domain_command(
     cmd: DomainSlashCommand,
 ) -> Vec<Effect> {
     match cmd {
-        DomainSlashCommand::Join(arg) => cmd_join(state, arg),
+        DomainSlashCommand::Join(arg) => cmd_join(state, target, arg),
         DomainSlashCommand::Msg { target: who, text } => cmd_msg(state, who.as_deref(), text),
         DomainSlashCommand::Meet(arg) => cmd_meet(state, target, arg.as_deref()),
         DomainSlashCommand::Me(arg) => cmd_me(state, target, arg),
@@ -81,19 +81,24 @@ fn execute_domain_command(
     }
 }
 
-fn cmd_join(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {
+fn cmd_join(state: &mut AppState, target: ComposerTarget, arg: Option<String>) -> Vec<Effect> {
     let Some(query) = arg else {
         return err_empty(state, t!("cmd.join_usage").into_owned());
     };
-    let Some(channel_id) = state.find_channel_by_query(&query) else {
+    if let Some(channel_id) = state.find_channel_by_query(&query) {
+        state.focus = FocusPane::Composer;
+        state.sync_composer_focus();
+        return open_channel_by_id(state, channel_id);
+    }
+    let command_target = target.command_target(state);
+    if command_target.is_none() || state.active_server().is_none() {
         return err_empty(
             state,
             t!("cmd.join_not_found", query = query.as_str()).into_owned(),
         );
-    };
-    state.focus = FocusPane::Composer;
-    state.sync_composer_focus();
-    open_channel_by_id(state, channel_id)
+    }
+    let raw = format!("/join {query}");
+    super::server_cmd::handle_unknown_command(state, command_target, &raw, "/join".to_owned())
 }
 
 fn cmd_me(state: &mut AppState, target: ComposerTarget, arg: Option<String>) -> Vec<Effect> {
