@@ -182,18 +182,16 @@ async fn run_cancel_or_decline(
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        io::{Read, Write},
-        net::TcpListener,
-        thread,
-    };
-
     use kerm_chat_api::{BearerToken, ChatClient, ConferenceJoin, HostResolver, Subdomain, Url};
     use kerm_chat_core::loader::LoadErrorReason;
+    use tokio::net::TcpListener;
     use uuid::Uuid;
 
     use super::{build_ready_action, execute_meet_api};
-    use crate::action::{Action, MeetAction, MeetEffect};
+    use crate::{
+        action::{Action, MeetAction, MeetEffect},
+        runtime::draft_tests::Request,
+    };
 
     fn sample_join(url: &str) -> Result<ConferenceJoin, Box<dyn std::error::Error>> {
         Ok(ConferenceJoin {
@@ -205,25 +203,18 @@ mod tests {
         })
     }
 
-    fn http_json(body: &str) -> String {
-        format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
-            body.len()
-        )
-    }
-
-    fn spawn_conference_api(
-        responses: Vec<String>,
+    async fn spawn_conference_api(
+        bodies: Vec<String>,
     ) -> Result<ChatClient, Box<dyn std::error::Error>> {
-        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
         let addr = listener.local_addr()?;
-        thread::spawn(move || {
-            for resp in responses {
-                if let Ok((mut stream, _)) = listener.accept() {
-                    let mut buf = [0_u8; 4096];
-                    drop(stream.read(&mut buf));
-                    drop(stream.write_all(resp.as_bytes()));
-                    drop(stream.flush());
+        tokio::spawn(async move {
+            for body in bodies {
+                let Ok(req) = Request::read(&listener).await else {
+                    break;
+                };
+                if req.respond_raw("200 OK", &body).await.is_err() {
+                    break;
                 }
             }
         });
@@ -307,7 +298,7 @@ mod tests {
             r#"{{"id":"c1","channel_id":"{ch_id}","url":"https://kmeet.infomaniak.com/room-ok?token=strip","jwt":"ephemeral-jwt","name":"Ops"}}"#
         );
 
-        let api_web = spawn_conference_api(vec![http_json("[]"), http_json(&ok_join)])?;
+        let api_web = spawn_conference_api(vec!["[]".to_owned(), ok_join.clone()]).await?;
         let web_action = execute_meet_api(
             &api_web,
             ".env",
@@ -322,7 +313,7 @@ mod tests {
                     && request.target == "https://kmeet.infomaniak.com/room-ok"
         ));
 
-        let api_native = spawn_conference_api(vec![http_json("[]"), http_json(&ok_join)])?;
+        let api_native = spawn_conference_api(vec!["[]".to_owned(), ok_join]).await?;
         let native_action = execute_meet_api(
             &api_native,
             ".env",
@@ -338,7 +329,7 @@ mod tests {
         let bad_join = format!(
             r#"{{"id":"c2","channel_id":"{ch_id}","url":"http://kmeet.infomaniak.com/insecure","jwt":"ephemeral-jwt","name":"Ops"}}"#
         );
-        let api_bad = spawn_conference_api(vec![http_json("[]"), http_json(&bad_join)])?;
+        let api_bad = spawn_conference_api(vec!["[]".to_owned(), bad_join]).await?;
         let bad_action =
             execute_meet_api(&api_bad, ".env", start_or_join_effect(9, sub, ch_id, false)).await;
         assert!(matches!(

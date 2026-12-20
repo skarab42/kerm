@@ -8,16 +8,12 @@ use std::{
 
 use kerm_chat_api::{BearerToken, ChatClient, HostResolver, Subdomain, Url};
 use kerm_chat_core::attachments::PendingAttachment;
-use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    net::TcpListener,
-    sync::mpsc,
-    time::timeout,
-};
+use tokio::{net::TcpListener, sync::mpsc, time::timeout};
 use uuid::Uuid;
 
 use super::{
     RuntimeContext,
+    draft_tests::Request,
     effects::dispatch_effects,
     scheduled_tasks::{LoadScheduledPostsTask, load_scheduled_posts_action},
 };
@@ -44,22 +40,14 @@ fn spawn_scripted_http_server(
 
     tokio::spawn(async move {
         for (status, body) in responses {
-            let Ok((mut stream, _)) = listener.accept().await else {
+            let Ok(req) = Request::read(&listener).await else {
                 break;
             };
-            let mut buf = [0_u8; 4096];
-            if let Ok(n) = stream.read(&mut buf).await
-                && let Some(first_line) = String::from_utf8_lossy(&buf[..n]).lines().next()
-                && let Ok(mut guard) = seen_bg.lock()
-            {
-                guard.push(first_line.to_owned());
+            if let Ok(mut guard) = seen_bg.lock() {
+                guard.push(req.line.trim_end().to_owned());
             }
-            let reply = format!(
-                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            if stream.write_all(reply.as_bytes()).await.is_ok() {
-                drop(stream.flush().await);
+            if req.respond_raw(status, &body).await.is_err() {
+                break;
             }
         }
     });
