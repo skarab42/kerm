@@ -95,6 +95,7 @@ async fn load_workspace_details(
         flagged_post_ids: extras.flagged_post_ids,
         custom_emojis: extras.custom_emojis,
         server_commands: extras.server_commands,
+        reminder_custom_date: extras.reminder_custom_date,
     })
 }
 
@@ -121,6 +122,7 @@ struct WorkspaceExtras {
     flagged_post_ids: HashSet<Uuid>,
     custom_emojis: Vec<kerm_chat_api::models::emoji::CustomEmoji>,
     server_commands: Vec<ServerCommand>,
+    reminder_custom_date: bool,
 }
 
 async fn load_workspace_extras(
@@ -135,6 +137,7 @@ async fn load_workspace_extras(
         flagged_post_ids,
         custom_emojis,
         server_commands,
+        reminder_custom_date,
     ) = tokio::join!(
         load_unread_threads_totals(api, ctx.subdomain, ctx.team_id),
         async {
@@ -157,6 +160,7 @@ async fn load_workspace_extras(
         load_flagged_post_ids(api, ctx.subdomain, ctx.team_id),
         load_custom_emojis(api, ctx.subdomain),
         load_server_commands(api, ctx.subdomain, ctx.team_id, ctx.first_channel_id),
+        load_reminder_custom_date(api, ctx.subdomain),
     );
     WorkspaceExtras {
         unread_threads_totals,
@@ -165,6 +169,7 @@ async fn load_workspace_extras(
         flagged_post_ids,
         custom_emojis,
         server_commands,
+        reminder_custom_date,
     }
 }
 
@@ -212,6 +217,20 @@ async fn load_custom_emojis(
     }
 }
 
+async fn load_reminder_custom_date(api: &ChatClient, subdomain: &Subdomain) -> bool {
+    match api.get_cloud_limits(subdomain).await {
+        Ok(limits) => limits.reminder_custom_date.unwrap_or(true),
+        Err(err) => {
+            tracing::debug!(
+                subdomain = %subdomain,
+                error = ?err,
+                "failed to load cloud limits; defaulting reminder_custom_date to true"
+            );
+            true
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::{
@@ -227,7 +246,7 @@ mod tests {
     use kerm_chat_api::{BearerToken, ChatClient, HostResolver, Subdomain, Url};
     use uuid::Uuid;
 
-    use super::load_server_commands;
+    use super::{load_reminder_custom_date, load_server_commands};
     use crate::command::ServerCommand;
 
     type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -321,6 +340,27 @@ mod tests {
         let commands = load_server_commands(&api, &sub, Uuid::from_u128(1), None).await;
         assert_eq!(commands, Vec::new());
         assert!(listener.accept().is_err());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn load_reminder_custom_date_honors_limits_and_defaults_true_on_missing_or_error()
+    -> TestResult {
+        let sub = Subdomain::parse("acme")?;
+
+        let (api_false, _) =
+            spawn_single_http_reply("200 OK", r#"{"reminder_custom_date":false}"#)?;
+        assert!(!load_reminder_custom_date(&api_false, &sub).await);
+
+        let (api_true, _) = spawn_single_http_reply("200 OK", r#"{"reminder_custom_date":true}"#)?;
+        assert!(load_reminder_custom_date(&api_true, &sub).await);
+
+        let (api_omitted, _) = spawn_single_http_reply("200 OK", "{}")?;
+        assert!(load_reminder_custom_date(&api_omitted, &sub).await);
+
+        let (api_err, _) =
+            spawn_single_http_reply("500 Internal Server Error", r#"{"message":"boom"}"#)?;
+        assert!(load_reminder_custom_date(&api_err, &sub).await);
         Ok(())
     }
 }

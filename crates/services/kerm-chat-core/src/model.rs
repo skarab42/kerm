@@ -53,6 +53,8 @@ pub struct WorkspaceSnapshot {
     pub custom_emojis: Vec<CustomEmoji>,
     /// Normalized server-advertised slash commands for the active workspace.
     pub server_commands: Vec<ServerCommand>,
+    /// Whether custom date/time reminders are permitted by the workspace cloud plan.
+    pub reminder_custom_date: bool,
 }
 
 /// Extracts the other user's UUID from a kChat DM channel slug (`<uuid_a>__<uuid_b>`).

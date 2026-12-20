@@ -35,6 +35,7 @@ enum ApiLoadReason<'a> {
     TokenMissingScope(Option<&'a str>),
     TokenInvalid(Option<&'a str>),
     Forbidden(Option<&'a str>),
+    Unprocessable(Option<&'a str>),
     RateLimited,
     Network,
     Decode,
@@ -80,6 +81,9 @@ fn classify_load_error_reason(reason: &LoadErrorReason) -> LoadReasonGroup<'_> {
         LoadErrorReason::Forbidden(d) => {
             LoadReasonGroup::Api(ApiLoadReason::Forbidden(d.as_deref()))
         }
+        LoadErrorReason::Unprocessable(d) => {
+            LoadReasonGroup::Api(ApiLoadReason::Unprocessable(d.as_deref()))
+        }
         LoadErrorReason::RateLimited => LoadReasonGroup::Api(ApiLoadReason::RateLimited),
         LoadErrorReason::Network => LoadReasonGroup::Api(ApiLoadReason::Network),
         LoadErrorReason::Decode => LoadReasonGroup::Api(ApiLoadReason::Decode),
@@ -113,16 +117,18 @@ fn classify_load_error_reason(reason: &LoadErrorReason) -> LoadReasonGroup<'_> {
 }
 
 fn format_api_reason(reason: ApiLoadReason<'_>) -> String {
-    match reason {
-        ApiLoadReason::TokenExpired(d) => append_detail(t!("error.token_expired"), d),
-        ApiLoadReason::TokenMissingScope(d) => append_detail(t!("error.token_missing_scope"), d),
-        ApiLoadReason::TokenInvalid(d) => append_detail(t!("error.token_invalid"), d),
-        ApiLoadReason::Forbidden(d) => append_detail(t!("error.forbidden"), d),
-        ApiLoadReason::RateLimited => t!("error.rate_limited").into_owned(),
-        ApiLoadReason::Network => t!("error.network").into_owned(),
-        ApiLoadReason::Decode => t!("error.decode").into_owned(),
-        ApiLoadReason::Unexpected => t!("error.unexpected").into_owned(),
-    }
+    let (key, detail) = match reason {
+        ApiLoadReason::TokenExpired(d) => ("error.token_expired", d),
+        ApiLoadReason::TokenMissingScope(d) => ("error.token_missing_scope", d),
+        ApiLoadReason::TokenInvalid(d) => ("error.token_invalid", d),
+        ApiLoadReason::Forbidden(d) => ("error.forbidden", d),
+        ApiLoadReason::Unprocessable(d) => ("error.unprocessable", d),
+        ApiLoadReason::RateLimited => ("error.rate_limited", None),
+        ApiLoadReason::Network => ("error.network", None),
+        ApiLoadReason::Decode => ("error.decode", None),
+        ApiLoadReason::Unexpected => ("error.unexpected", None),
+    };
+    append_detail(t!(key), detail)
 }
 
 fn format_domain_reason(reason: DomainLoadReason<'_>) -> String {

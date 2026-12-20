@@ -81,6 +81,7 @@ const MESSAGES_SHARED: &[(ChatMessagesAction, &[&str])] = &[
     (ChatMessagesAction::OpenThread, &["t"]),
     (ChatMessagesAction::React, &["r"]),
     (ChatMessagesAction::Bookmark, &["b"]),
+    (ChatMessagesAction::Remind, &["m"]),
     (ChatMessagesAction::PreviewMedia, &["v"]),
     (ChatMessagesAction::OpenMedia, &["o"]),
     (ChatMessagesAction::SaveMedia, &["s"]),

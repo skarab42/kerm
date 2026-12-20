@@ -13,6 +13,8 @@ mod post_items_picker;
 mod post_nav;
 mod posts;
 mod reactions;
+mod remind_picker;
+mod reminders_modal;
 pub(crate) mod render_cache;
 mod schedule_modal;
 mod search;
@@ -66,6 +68,8 @@ pub(crate) use self::{
     },
     post_items_picker::{PostItemAction, PostItemsPickerState, PostPickerItem},
     reactions::{ReactionCandidate, filtered_reactions_for_post},
+    remind_picker::{RemindPickerFocus, RemindPickerState},
+    reminders_modal::RemindersModalState,
     render_cache::{MediaPreviewTextCache, MessageRenderCache, PostMarkdownCache},
     schedule_modal::{ScheduleModalFocus, ScheduleModalMode, ScheduleModalState, ScheduleSource},
     sidebar_sections::{dm_peer_id, effective_mention_count},
@@ -139,6 +143,7 @@ pub(crate) struct AppState {
     pub(crate) bookmark_request_ids: HashMap<Uuid, u64>,
     pub(crate) custom_emojis: Vec<CustomEmoji>,
     pub(crate) server_commands: Vec<ServerCommand>,
+    pub(crate) reminder_custom_date: bool,
     pub(crate) users: HashMap<Uuid, User>,
     pub(crate) statuses: HashMap<Uuid, PresenceState>,
     pub(crate) channel_entries: Vec<ChannelEntry>,
@@ -254,6 +259,7 @@ impl AppState {
             bookmark_request_ids: HashMap::new(),
             custom_emojis: Vec::new(),
             server_commands: Vec::new(),
+            reminder_custom_date: true,
             users: HashMap::new(),
             statuses: HashMap::new(),
             channel_entries: Vec::new(),
@@ -291,27 +297,6 @@ impl AppState {
             auth_backend: AuthBackend::Auto,
             help_scroll: 0,
         }
-    }
-
-    /// Sets an error toast banner above the composer.
-    pub(crate) fn set_error(&mut self, text: String) {
-        self.banner = Some(Banner {
-            kind: BannerKind::Error,
-            text,
-        });
-    }
-
-    /// Sets an informational toast banner above the composer.
-    pub(crate) fn set_info(&mut self, text: String) {
-        self.banner = Some(Banner {
-            kind: BannerKind::Info,
-            text,
-        });
-    }
-
-    /// Clears any active toast banner.
-    pub(crate) fn clear_banner(&mut self) {
-        self.banner = None;
     }
 
     /// Seeds collapsed sidebar section IDs loaded from `config.toml`.

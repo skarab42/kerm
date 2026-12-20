@@ -4,7 +4,24 @@ use kerm_tui::wrap_index;
 use uuid::Uuid;
 
 use super::{Effect, PostEffect, params::ReactionParams};
-use crate::state::{AppState, Overlay, filtered_reactions_for_post};
+use crate::state::{AppState, Overlay, ReactionPickerState, filtered_reactions_for_post};
+
+/// Opens the reaction picker modal for the selected post in the channel or thread stream.
+pub(super) fn open_reaction_picker_for_selected_post(state: &mut AppState, in_thread: bool) {
+    let Some(post) = state.selected_post(in_thread) else {
+        return;
+    };
+    if post.is_ephemeral() {
+        state.set_info(rust_i18n::t!("messages.ephemeral_action_unsupported").into_owned());
+        return;
+    }
+    let post_id = post.id;
+    state.open_overlay(Overlay::ReactionPicker(ReactionPickerState {
+        post_id,
+        query: String::new(),
+        selected: 0,
+    }));
+}
 
 pub(super) fn move_reaction_picker(state: &mut AppState, delta: isize) {
     let Overlay::ReactionPicker(rp) = &state.overlay else {

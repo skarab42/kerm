@@ -83,6 +83,13 @@ pub const COMMAND_SPECS: &[CommandDef] = &[
         description_key: "",
     },
     CommandDef {
+        name: "reminders",
+        aliases: &[],
+        usage: "/reminders",
+        takes_arg: false,
+        description_key: "",
+    },
+    CommandDef {
         name: "attach",
         aliases: &["upload"],
         usage: "/attach <path>",
@@ -204,6 +211,8 @@ pub enum SlashCommand {
     Search(Option<String>),
     /// `/saved` (alias `/flagged`) — open saved/flagged posts.
     Saved,
+    /// `/reminders` — open the active message reminders modal.
+    Reminders,
     /// `/threads [all|unread]` — open the dedicated Threads view.
     Threads(Option<String>),
     /// `/drafts [drafts|scheduled]` — open the dedicated Drafts & Scheduled view.
@@ -278,6 +287,7 @@ pub fn parse_input(raw: &str) -> ParsedInput {
                 "unmute" => SlashCommand::Unmute(opt_arg),
                 "search" => SlashCommand::Search(opt_arg),
                 "saved" => SlashCommand::Saved,
+                "reminders" => SlashCommand::Reminders,
                 "threads" => SlashCommand::Threads(opt_arg),
                 "drafts" => SlashCommand::Drafts(opt_arg),
                 "schedule" => SlashCommand::Schedule(opt_arg),
@@ -430,5 +440,18 @@ mod tests {
             parse_input("//online"),
             ParsedInput::Message("/online".to_owned())
         );
+    }
+
+    #[test]
+    fn parses_reminders_command_and_marks_it_persistable() {
+        assert_eq!(
+            parse_input("/reminders"),
+            ParsedInput::Command(SlashCommand::Reminders)
+        );
+        assert_eq!(
+            parse_input("  /REMINDERS  "),
+            ParsedInput::Command(SlashCommand::Reminders)
+        );
+        assert!(super::is_persistable_command("/reminders"));
     }
 }

@@ -8,6 +8,7 @@ mod external_image;
 mod files;
 mod meet;
 mod posts;
+mod reminders;
 mod scheduled;
 mod search;
 mod status;
@@ -51,6 +52,7 @@ pub use self::{
         add_reaction, delete_post, edit_post, get_post, load_channel_posts, mark_channel_viewed,
         remove_reaction, send_post,
     },
+    reminders::{LoadedReminders, delete_reminder, load_reminders, set_post_reminder},
     scheduled::{
         ScheduledPostMutation, ScheduledPostOutcome, SendScheduledNowOutcome,
         apply_scheduled_post_mutation, load_scheduled_posts, send_scheduled_post_now,

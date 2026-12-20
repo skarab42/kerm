@@ -102,37 +102,19 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         Overlay::ThemePicker(_) | Overlay::KeymapPicker(_) => {
             render_named_picker_overlay(frame, area, state);
         }
-        Overlay::StatusPicker(picker) => super::status_picker::render(frame, area, state, *picker),
-        Overlay::WorkspacePicker(picker) => {
-            super::workspace_picker::render(frame, area, state, *picker);
-        }
-        Overlay::DeleteConfirm(confirm) => {
-            super::delete_confirm::render(frame, area, state, confirm);
-        }
-        Overlay::ReactionPicker(picker) => {
-            super::reaction_picker::render(frame, area, state, picker);
-        }
-        Overlay::MediaPreview(preview) => {
-            super::media_preview::render(frame, area, state, preview);
-        }
-        Overlay::PostItemsPicker(picker) => {
-            super::post_items_picker::render(frame, area, state, picker);
-        }
-        Overlay::Search(search) => {
-            super::search_modal::render(frame, area, state, search);
-        }
-        Overlay::NotifySettings(modal) => {
-            super::notify_settings::render(frame, area, state, *modal);
-        }
-        Overlay::ChannelNotify(modal) => {
-            super::channel_notify::render(frame, area, state, modal);
-        }
-        Overlay::DmPicker(picker) => {
-            super::dm_picker::render(frame, area, state, picker);
-        }
-        Overlay::ScheduleModal(modal) => {
-            super::schedule_modal::render(frame, area, state, modal);
-        }
+        Overlay::StatusPicker(p) => super::status_picker::render(frame, area, state, *p),
+        Overlay::WorkspacePicker(p) => super::workspace_picker::render(frame, area, state, *p),
+        Overlay::DeleteConfirm(c) => super::delete_confirm::render(frame, area, state, c),
+        Overlay::ReactionPicker(p) => super::reaction_picker::render(frame, area, state, p),
+        Overlay::MediaPreview(p) => super::media_preview::render(frame, area, state, p),
+        Overlay::PostItemsPicker(p) => super::post_items_picker::render(frame, area, state, p),
+        Overlay::Search(s) => super::search_modal::render(frame, area, state, s),
+        Overlay::NotifySettings(m) => super::notify_settings::render(frame, area, state, *m),
+        Overlay::ChannelNotify(m) => super::channel_notify::render(frame, area, state, m),
+        Overlay::DmPicker(p) => super::dm_picker::render(frame, area, state, p),
+        Overlay::ScheduleModal(m) => super::schedule_modal::render(frame, area, state, m),
+        Overlay::RemindPicker(m) => super::remind_picker::render(frame, area, state, m),
+        Overlay::RemindersModal(m) => super::reminders_modal::render(frame, area, state, m),
         Overlay::Update(m) => render_update_or_whats_new(
             frame,
             area,
@@ -218,4 +200,35 @@ pub(super) fn render_filterable_picker_chrome(
     state.layout.set(regions);
     render_modal_footer(frame, modal.footer, footer, state);
     modal.results
+}
+
+/// Renders a windowed list of 2-line modal rows and records `overlay_list` hit-test geometry.
+pub(super) fn render_two_line_modal_rows<T>(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &AppState,
+    (items, selected): (&[T], usize),
+    mut append_item: impl FnMut(&mut Vec<Line<'static>>, &T, bool, usize),
+) {
+    let visible_slots = (usize::from(area.height) / 2).max(1);
+    let clamped = selected.min(items.len().saturating_sub(1));
+    let (start, end) = kerm_tui::list_window(clamped, items.len(), visible_slots);
+
+    let rendered_height = u16::try_from((end - start).saturating_mul(2))
+        .unwrap_or(area.height)
+        .min(area.height);
+    let mut regions = state.layout.get();
+    regions.overlay_list = Rect {
+        height: rendered_height,
+        ..area
+    };
+    regions.overlay_list_offset = start;
+    state.layout.set(regions);
+
+    let width = usize::from(area.width);
+    let mut lines = Vec::with_capacity((end - start) * 2);
+    for (offset, item) in items[start..end].iter().enumerate() {
+        append_item(&mut lines, item, start + offset == clamped, width);
+    }
+    frame.render_widget(Paragraph::new(lines), area);
 }

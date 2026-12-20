@@ -81,6 +81,7 @@ fn push_message_action_keys(
         (ChatMessagesAction::React, "help.react"),
         (ChatMessagesAction::Copy, "help.copy"),
         (ChatMessagesAction::Bookmark, "help.bookmark"),
+        (ChatMessagesAction::Remind, "help.remind"),
     ] {
         push_key(items, km.messages.primary_key(action), label);
     }

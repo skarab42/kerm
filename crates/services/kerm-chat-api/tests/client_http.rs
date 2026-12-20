@@ -1857,3 +1857,179 @@ async fn execute_command_handles_errors_and_rejects_invalid_inputs()
     }
     Ok(())
 }
+
+#[test]
+fn reminder_target_serializes_all_presets_and_custom_unix_secs()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kerm_chat_api::{ReminderPreset, ReminderTarget, SetPostReminderRequest};
+
+    let expected = [
+        (ReminderPreset::Minutes30, "30 minutes"),
+        (ReminderPreset::Hours1, "1 hour"),
+        (ReminderPreset::Hours2, "2 hours"),
+        (ReminderPreset::Tomorrow, "tomorrow"),
+        (ReminderPreset::Monday, "monday"),
+    ];
+    assert_eq!(ReminderPreset::ALL.len(), expected.len());
+    for (preset, wire) in ReminderPreset::ALL.into_iter().zip(expected) {
+        assert_eq!(preset, wire.0);
+        assert_eq!(preset.as_wire_str(), wire.1);
+        let req = SetPostReminderRequest {
+            target_time: ReminderTarget::Preset(preset),
+        };
+        assert_eq!(
+            serde_json::to_string(&req)?,
+            format!(r#"{{"target_time":"{}"}}"#, wire.1)
+        );
+    }
+
+    let custom = SetPostReminderRequest {
+        target_time: ReminderTarget::CustomUnixSecs(1_776_521_845),
+    };
+    assert_eq!(
+        serde_json::to_string(&custom)?,
+        r#"{"target_time":1776521845}"#
+    );
+    Ok(())
+}
+
+fn json_status_response(status_line: &str, body: &str) -> String {
+    format!(
+        "HTTP/1.1 {status_line}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+}
+
+#[tokio::test]
+async fn set_post_reminder_handles_201_422_and_403() -> Result<(), Box<dyn std::error::Error>> {
+    use kerm_chat_api::{ReminderPreset, ReminderTarget};
+
+    let sub = Subdomain::parse("acme")?;
+    let post_id = Uuid::from_u128(1301);
+    let created = json_status_response("201 Created", r#"{"status":"pending"}"#);
+
+    let (ok_url, ok_rx) = spawn_single_response_server(created.clone())?;
+    make_client(ok_url)?
+        .set_post_reminder(
+            &sub,
+            post_id,
+            ReminderTarget::Preset(ReminderPreset::Hours1),
+        )
+        .await?;
+    let req = ok_rx.recv()?;
+    assert_eq!(
+        req.request_line,
+        format!("POST /api/v4/users/me/posts/{post_id}/reminder HTTP/1.1")
+    );
+    assert_eq!(req.body, r#"{"target_time":"1 hour"}"#);
+
+    let (custom_url, custom_rx) = spawn_single_response_server(created)?;
+    make_client(custom_url)?
+        .set_post_reminder(&sub, post_id, ReminderTarget::CustomUnixSecs(1_776_521_845))
+        .await?;
+    assert_eq!(custom_rx.recv()?.body, r#"{"target_time":1776521845}"#);
+
+    let (unproc_url, _) = spawn_single_response_server(json_status_response(
+        "422 Unprocessable Entity",
+        r#"{"message":"target_time must be in the future"}"#,
+    ))?;
+    let err_422 = make_client(unproc_url)?
+        .set_post_reminder(&sub, post_id, ReminderTarget::CustomUnixSecs(100))
+        .await;
+    assert!(matches!(
+        err_422,
+        Err(ApiError::HttpStatus { status: 422, .. })
+    ));
+
+    let (forbidden_url, _) = spawn_single_response_server(json_status_response(
+        "403 Forbidden",
+        r#"{"id":"api.reminder.forbidden","message":"Plan limit"}"#,
+    ))?;
+    let err_403 = make_client(forbidden_url)?
+        .set_post_reminder(&sub, post_id, ReminderTarget::CustomUnixSecs(1_776_521_845))
+        .await;
+    assert!(matches!(err_403, Err(ApiError::Forbidden { .. })));
+    Ok(())
+}
+
+#[tokio::test]
+async fn list_and_delete_reminders_handle_empty_populated_200_and_204()
+-> Result<(), Box<dyn std::error::Error>> {
+    let sub = Subdomain::parse("acme")?;
+    let (rem_id, post_id, user_id) = (
+        Uuid::from_u128(1311),
+        Uuid::from_u128(1312),
+        Uuid::from_u128(1313),
+    );
+
+    let (empty_url, empty_rx) = spawn_single_response_server(json_ok_response("[]"))?;
+    let empty = make_client(empty_url)?.list_reminders(&sub).await?;
+    assert_eq!(empty, vec![]);
+    assert_eq!(
+        empty_rx.recv()?.request_line,
+        "GET /api/v4/users/me/reminders HTTP/1.1"
+    );
+
+    let body = serde_json::json!([
+        {
+            "id": rem_id,
+            "post_id": post_id,
+            "team_user_id": user_id,
+            "planned_at": "2026-12-20T09:00:00+01:00"
+        }
+    ])
+    .to_string();
+    let (list_url, _) = spawn_single_response_server(json_ok_response(&body))?;
+    let reminders = make_client(list_url)?.list_reminders(&sub).await?;
+    assert_eq!(reminders.len(), 1);
+    assert_eq!(reminders[0].id, rem_id);
+    assert_eq!(reminders[0].post_id, post_id);
+    assert_eq!(reminders[0].team_user_id, user_id);
+    assert_eq!(reminders[0].planned_at, "2026-12-20T09:00:00+01:00");
+
+    let (del_ok_url, del_ok_rx) =
+        spawn_single_response_server(json_ok_response(r#"{"status":"OK"}"#))?;
+    make_client(del_ok_url)?
+        .delete_reminder(&sub, rem_id)
+        .await?;
+    assert_eq!(
+        del_ok_rx.recv()?.request_line,
+        format!("DELETE /api/v4/users/me/reminders/{rem_id} HTTP/1.1")
+    );
+
+    let (del_204_url, _) =
+        spawn_single_response_server("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n")?;
+    make_client(del_204_url)?
+        .delete_reminder(&sub, rem_id)
+        .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn get_cloud_limits_handles_bool_php_int_omitted_and_extra_fields()
+-> Result<(), Box<dyn std::error::Error>> {
+    let sub = Subdomain::parse("acme")?;
+
+    let cases = [
+        (
+            r#"{"reminder_custom_date":true,"extra_flag":123}"#,
+            Some(true),
+        ),
+        (
+            r#"{"reminder_custom_date":false,"other":"ignored"}"#,
+            Some(false),
+        ),
+        (r#"{"reminder_custom_date":1}"#, Some(true)),
+        (r#"{"reminder_custom_date":0}"#, Some(false)),
+        (r#"{"reminder_custom_date":null}"#, None),
+        (r#"{"messages":{"history":10000}}"#, None),
+    ];
+
+    for (json, expected) in cases {
+        let (url, rx) = spawn_single_response_server(json_ok_response(json))?;
+        let limits = make_client(url)?.get_cloud_limits(&sub).await?;
+        assert_eq!(limits.reminder_custom_date, expected, "payload: {json}");
+        assert_eq!(rx.recv()?.request_line, "GET /api/v4/cloud/limits HTTP/1.1");
+    }
+    Ok(())
+}

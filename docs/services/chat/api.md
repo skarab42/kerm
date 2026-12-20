@@ -91,6 +91,8 @@ Authorization: Bearer <KERM_API_TOKEN>
 | User preferences | `GET /api/v4/users/me/preferences` | Includes recent custom statuses under `category: "custom_status"`, `name: "recent_custom_statuses"`. |
 | Active conferences | `GET /api/v4/conferences` | Lists active kMeet conferences visible to the user (`id`, `channel_id`, `url`, `user_id`, `create_at`, tolerant `participants` array/map/null). |
 | Command suggestions | `GET /api/v4/teams/:teamId/commands/autocomplete_suggestions?team_id=:teamId&channel_id=:channelId&user_input=:input` | Lists server slash-command autocomplete suggestions (`PascalCase` keys `Complete`, `Suggestion`, `Hint`, `Description`, `IconData`); `team_id` must be sent in both path and query string (HTTP `422` otherwise). |
+| Active reminders | `GET /api/v4/users/me/reminders` | Lists the authenticated user's active post reminders (`Vec<PostReminder>`: `id`, `post_id`, `team_user_id`, `planned_at` RFC 3339 string). |
+| Cloud plan limits | `GET /api/v4/cloud/limits` | Workspace cloud feature limits (`CloudLimits`, including optional `reminder_custom_date` accepting `bool`/`0`/`1`/`null`). |
 
 ### 4.3 Writes
 
@@ -124,6 +126,8 @@ Authorization: Bearer <KERM_API_TOKEN>
 | Answer conference | `POST /api/v4/conferences/:callId/answer` | Joins an active call → `ConferenceJoin` (`jwt` redacted in `Debug`) | M4 |
 | Cancel / decline conference | `POST /api/v4/conferences/:callId/{cancel,decline}` | Cancels or declines an active call (empty/ignored JSON body) | M4 |
 | Execute command | `POST /api/v4/commands/execute` | `{ channel_id, team_id, command, root_id? }` (`command` must start with `'/'`) → `CommandResponse` (`response_type`, `text`, `username`, `attachments`, `props`, `goto_location`, `trigger_id`; tolerates PHP `200 []` on silent success) | M4 |
+| Set post reminder | `POST /api/v4/users/me/posts/:postId/reminder` | `{ target_time }` where `target_time` is a preset string (`"30 minutes"`, `"1 hour"`, `"2 hours"`, `"tomorrow"`, `"monday"`) or Unix timestamp in seconds (integer); discards body after verifying HTTP 2xx (live kChat returns `201 {"status":"pending"}`; `403` on plan-restricted custom dates, `422` on invalid time) | M4 |
+| Delete reminder | `DELETE /api/v4/users/me/reminders/:reminderId` | Discards raw response body after verifying HTTP 2xx (live kChat returns `200 {"status":"OK"}`; tolerates `204`) | M4 |
 
 ---
 

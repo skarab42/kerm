@@ -34,6 +34,9 @@ pub enum LoadErrorReason {
     /// Resource access was forbidden (`HTTP 403`, with optional sanitized detail).
     #[error("{}", format_optional_detail("access forbidden", .0.as_deref()))]
     Forbidden(Option<String>),
+    /// Server rejected request payload or parameters (`HTTP 422`, with optional sanitized detail).
+    #[error("{}", format_optional_detail("unprocessable request", .0.as_deref()))]
+    Unprocessable(Option<String>),
     /// Rate limit exceeded (`HTTP 429`).
     #[error("rate limited by kChat API")]
     RateLimited,
@@ -175,6 +178,10 @@ pub fn classify_api_error(error: &ApiError) -> LoadErrorReason {
         ApiError::Forbidden { reason, .. } => {
             LoadErrorReason::Forbidden(clean_detail(reason.as_deref()))
         }
+        ApiError::HttpStatus {
+            status: 422,
+            message,
+        } => LoadErrorReason::Unprocessable(clean_detail(Some(message.as_str()))),
         ApiError::RateLimited { .. } => LoadErrorReason::RateLimited,
         ApiError::Transport(_) => LoadErrorReason::Network,
         ApiError::Decode(_) => LoadErrorReason::Decode,
@@ -307,6 +314,15 @@ mod tests {
             message: "internal".to_owned(),
         };
         assert_eq!(classify_api_error(&http_err), LoadErrorReason::Unexpected);
+
+        let unprocessable = ApiError::HttpStatus {
+            status: 422,
+            message: "  invalid target_time\x1b[31m  ".to_owned(),
+        };
+        assert_eq!(
+            classify_api_error(&unprocessable),
+            LoadErrorReason::Unprocessable(Some("invalid target_time".to_owned()))
+        );
     }
 
     #[test]

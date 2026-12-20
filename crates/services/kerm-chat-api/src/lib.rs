@@ -22,6 +22,7 @@ pub use models::{
     command::{CommandResponse, CommandResponseType, CommandSuggestion, ExecuteCommandRequest},
     conference::{Conference, ConferenceJoin},
     draft::{Draft, UpsertDraftRequest},
+    reminder::{CloudLimits, PostReminder, ReminderPreset, ReminderTarget, SetPostReminderRequest},
     scheduled::{
         CreateScheduledPostRequest, ScheduledPost, ScheduledPostsResponse,
         UpdateScheduledPostRequest,

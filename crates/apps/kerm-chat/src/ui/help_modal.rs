@@ -18,7 +18,11 @@ const HELP_CMD_OVERRIDES: &[(&str, &str, Option<&str>)] = &[
     ("msg", "/msg | /me", Some("help_modal.cmd_msg_me")),
     ("meet", "/meet [target|web|…]", None),
     ("mute", "/mute | /unmute", None),
-    ("search", "/search | /saved", None),
+    (
+        "search",
+        "/search | /saved | /reminders",
+        Some("help_modal.cmd_search_saved"),
+    ),
     (
         "drafts",
         "/drafts | /schedule",
@@ -150,6 +154,7 @@ fn help_message_key_parts(km: &ChatKeymap) -> [Option<String>; 2] {
             km.messages.primary_key(ChatMessagesAction::React),
             km.messages.primary_key(ChatMessagesAction::Copy),
             km.messages.primary_key(ChatMessagesAction::Bookmark),
+            km.messages.primary_key(ChatMessagesAction::Remind),
             km.messages.primary_key(ChatMessagesAction::JumpPermalink),
         ]),
     ]
@@ -194,6 +199,7 @@ fn help_command_rows() -> Vec<(String, String)> {
                 "ws" | "me"
                     | "unmute"
                     | "saved"
+                    | "reminders"
                     | "threads"
                     | "schedule"
                     | "notify"

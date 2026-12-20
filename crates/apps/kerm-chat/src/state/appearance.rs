@@ -2,7 +2,7 @@
 
 use kerm_tui::ThemeRegistry;
 
-use super::AppState;
+use super::{AppState, Banner, BannerKind, Overlay};
 
 impl AppState {
     /// Hot-swaps the active UI theme by name and invalidates cached message & thread lines.
@@ -16,6 +16,10 @@ impl AppState {
         }
         self.sync_composer_placeholder();
         self.sync_thread_composer();
+        let theme = self.theme;
+        if let Overlay::RemindPicker(modal) = &mut self.overlay {
+            modal.configure_input(&theme);
+        }
     }
 
     /// Replaces the custom theme registry and re-resolves the active theme.
@@ -23,5 +27,26 @@ impl AppState {
         self.theme_registry = registry;
         let current = self.theme_name.clone();
         self.apply_theme_name(&current);
+    }
+
+    /// Sets an error toast banner above the composer.
+    pub(crate) fn set_error(&mut self, text: String) {
+        self.banner = Some(Banner {
+            kind: BannerKind::Error,
+            text,
+        });
+    }
+
+    /// Sets an informational toast banner above the composer.
+    pub(crate) fn set_info(&mut self, text: String) {
+        self.banner = Some(Banner {
+            kind: BannerKind::Info,
+            text,
+        });
+    }
+
+    /// Clears any active toast banner.
+    pub(crate) fn clear_banner(&mut self) {
+        self.banner = None;
     }
 }

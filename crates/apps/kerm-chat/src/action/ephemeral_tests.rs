@@ -252,6 +252,7 @@ fn ephemeral_post_actions_dismiss_guard_and_copy() -> Result<(), serde_json::Err
         KeyCode::Char('e'),
         KeyCode::Char('r'),
         KeyCode::Char('b'),
+        KeyCode::Char('m'),
         KeyCode::Enter,
     ] {
         state.clear_banner();

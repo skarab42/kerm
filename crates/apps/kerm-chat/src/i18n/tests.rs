@@ -156,6 +156,19 @@ fn format_load_error_reason_covers_api_variants() {
 }
 
 #[test]
+fn format_load_error_reason_covers_unprocessable_variant() {
+    let _locale = TestLocaleGuard::set("en");
+    assert_eq!(
+        format_load_error_reason(&LoadErrorReason::Unprocessable(None)),
+        "Invalid request (HTTP 422): check the input values and retry."
+    );
+    assert_eq!(
+        format_load_error_reason(&LoadErrorReason::Unprocessable(Some("bad date".into()))),
+        "Invalid request (HTTP 422): check the input values and retry. (bad date)"
+    );
+}
+
+#[test]
 fn format_load_error_reason_covers_domain_and_nested_variants() {
     let _locale = TestLocaleGuard::set("en");
 

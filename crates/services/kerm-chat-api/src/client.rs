@@ -6,6 +6,7 @@ mod conferences;
 mod drafts;
 mod endpoints;
 mod files;
+mod reminders;
 mod scheduled;
 mod search;
 mod status;
@@ -150,6 +151,15 @@ impl ChatClient {
     async fn send_json<T: DeserializeOwned>(&self, request: RequestBuilder) -> Result<T, ApiError> {
         let bytes = self.send_bytes(request).await?;
         Ok(serde_json::from_slice(&bytes)?)
+    }
+
+    pub(super) async fn get_json<T: DeserializeOwned>(
+        &self,
+        sub: &Subdomain,
+        path: &str,
+    ) -> Result<T, ApiError> {
+        let url = self.resolver.workspace_url(sub, path)?;
+        self.send_json(self.http.get(url)).await
     }
 
     pub(super) async fn post_json<B: serde::Serialize + Sync + ?Sized, T: DeserializeOwned>(
