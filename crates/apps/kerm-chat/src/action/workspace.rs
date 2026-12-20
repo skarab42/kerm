@@ -117,6 +117,7 @@ fn populate_workspace_snapshot(state: &mut AppState, snapshot: WorkspaceSnapshot
     state.focus = FocusPane::Composer;
     state.servers = snapshot.servers;
     state.active_server_idx = snapshot.active_server_idx;
+    state.ephemeral_collapsed_sections.clear();
     state.my_custom_status = decode_custom_status(&snapshot.me);
     state.me = Some(snapshot.me);
     apply_channel_catalog(
@@ -206,11 +207,7 @@ pub(super) fn maybe_emit_read_receipt(state: &mut AppState) -> Vec<Effect> {
 /// Selects `channel_id` in the sidebar (auto-expanding its section if collapsed) and opens it.
 pub(super) fn open_channel_by_id(state: &mut AppState, channel_id: Uuid) -> Vec<Effect> {
     let selection = state.select_channel_by_id(channel_id);
-    let mut effects = selection
-        .collapsed_sections_to_save
-        .map(|saved| Effect::Session(SessionEffect::SaveCollapsedSections(saved)))
-        .into_iter()
-        .collect::<Vec<_>>();
+    let mut effects = super::mute::category_collapse_effects(state, selection.expanded_category);
     if selection.selected || state.has_channel_entry(channel_id) {
         effects.extend(open_channel(state, channel_id));
     }

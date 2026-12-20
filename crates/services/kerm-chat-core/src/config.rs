@@ -116,8 +116,6 @@ pub struct UserConfig {
     pub auth: AuthConfig,
     /// Optional preferred default workspace subdomain (stored under `[chat]`).
     pub workspace: Option<String>,
-    /// Sidebar section IDs currently collapsed by the user (stored under `[chat]`).
-    pub collapsed_sections: Vec<String>,
     /// Whether the `MUTED` sidebar section is hidden entirely (stored under `[chat]`).
     pub hide_muted: bool,
     /// Notification and tab-title badge settings (stored under `[chat.notifications]`).
@@ -128,8 +126,6 @@ pub struct UserConfig {
 struct ChatSection {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     workspace: Option<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    collapsed_sections: Vec<String>,
     #[serde(default, skip_serializing_if = "is_false")]
     hide_muted: bool,
     #[serde(default, skip_serializing_if = "NotificationConfig::is_default")]
@@ -218,7 +214,6 @@ impl ConfigStore {
             ui,
             auth,
             workspace: chat.workspace,
-            collapsed_sections: chat.collapsed_sections,
             hide_muted: chat.hide_muted,
             notifications: chat.notifications,
         }
@@ -234,7 +229,6 @@ impl ConfigStore {
         let mut table = self.paths.load_toml_table()?;
         let chat = ChatSection {
             workspace: config.workspace.clone(),
-            collapsed_sections: config.collapsed_sections.clone(),
             hide_muted: config.hide_muted,
             notifications: config.notifications,
         };
@@ -349,7 +343,6 @@ mod tests {
                 backend: AuthBackend::Env,
             },
             workspace: Some("acme".to_owned()),
-            collapsed_sections: vec!["channels".to_owned()],
             hide_muted: true,
             notifications: NotificationConfig {
                 mode: NotifyMode::Mentions,
@@ -398,14 +391,14 @@ mod tests {
         // 2. Another app (e.g. kerm-meet) persists a theme change to [ui] in the same config.toml.
         UiPreferences::update_in_config(&paths, |ui| ui.theme = "tokyo".to_owned())?;
 
-        // 3. Chat saves a service-only sidebar setting from its earlier loaded UserConfig.
-        chat_cfg.collapsed_sections = vec!["DRAFTS".to_owned()];
+        // 3. Chat saves a service-only setting from its earlier loaded UserConfig.
+        chat_cfg.hide_muted = true;
         store.save_service_config(&chat_cfg)?;
 
         // 4. Reloading config.toml must preserve both the external theme change and Chat's setting.
         let reloaded = store.load_config();
         assert_eq!(reloaded.ui.theme, "tokyo");
-        assert_eq!(reloaded.collapsed_sections, vec!["DRAFTS".to_owned()]);
+        assert!(reloaded.hide_muted);
         Ok(())
     }
 

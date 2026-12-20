@@ -17,11 +17,13 @@ use uuid::Uuid;
 use super::{
     Effect, PostEffect,
     composer_submit::ComposerTarget,
-    params::{CategoryMuteParams, ChannelNotifyOrigin, ChannelNotifyPropsParams},
+    params::{
+        CategoryUpdateOrigin, CategoryUpdateParams, ChannelNotifyOrigin, ChannelNotifyPropsParams,
+    },
 };
 use crate::{
     format::sanitize_terminal_text,
-    state::{AppState, SidebarMuteTarget},
+    state::{AppState, CategoryCollapseChange, SidebarMuteTarget},
 };
 
 /// Executes `/mute [target]` or `/unmute [target]`.
@@ -102,10 +104,33 @@ fn request_channel_mute(state: &mut AppState, channel_id: Uuid, muted: bool) -> 
     ))]
 }
 
-fn request_category_mute(state: &AppState, cat_id: &str, muted: bool) -> Vec<Effect> {
-    let (Some(server), Some(me)) = (state.active_server(), state.me.as_ref()) else {
+/// Builds a `PUT .../categories/:id` effect for an optimistic server-backed category collapse.
+pub(super) fn category_collapse_effects(
+    state: &AppState,
+    change: Option<CategoryCollapseChange>,
+) -> Vec<Effect> {
+    let Some(change) = change else {
         return Vec::new();
     };
+    let Some(cat) = state
+        .categories
+        .iter()
+        .find(|cat| cat.id == change.category_id)
+    else {
+        return Vec::new();
+    };
+    build_category_update_effect(
+        state,
+        cat,
+        (cat.collapsed, cat.muted),
+        Some(change.previous_collapsed),
+        CategoryUpdateOrigin::Collapse,
+    )
+    .into_iter()
+    .collect()
+}
+
+fn request_category_mute(state: &AppState, cat_id: &str, muted: bool) -> Vec<Effect> {
     let Some(cat) = state
         .categories
         .iter()
@@ -113,6 +138,25 @@ fn request_category_mute(state: &AppState, cat_id: &str, muted: bool) -> Vec<Eff
     else {
         return Vec::new();
     };
+    build_category_update_effect(
+        state,
+        cat,
+        (cat.collapsed, muted),
+        None,
+        CategoryUpdateOrigin::Mute,
+    )
+    .into_iter()
+    .collect()
+}
+
+fn build_category_update_effect(
+    state: &AppState,
+    cat: &ChannelCategory,
+    (collapsed, muted): (bool, bool),
+    rollback_collapsed: Option<bool>,
+    origin: CategoryUpdateOrigin,
+) -> Option<Effect> {
+    let (server, me) = (state.active_server()?, state.me.as_ref()?);
     let team_id = cat.team_id.unwrap_or_else(|| server.effective_team_id());
     let request = UpdateChannelCategoryRequest {
         id: cat.id.clone(),
@@ -120,25 +164,28 @@ fn request_category_mute(state: &AppState, cat_id: &str, muted: bool) -> Vec<Eff
         team_id,
         kind: cat.kind.clone(),
         display_name: cat.display_name.clone(),
-        collapsed: cat.collapsed,
+        collapsed,
         muted,
         channel_ids: cat.channel_ids.clone(),
     };
-    vec![Effect::Post(PostEffect::UpdateCategoryMute(
-        CategoryMuteParams {
+    Some(Effect::Post(PostEffect::UpdateCategory(
+        CategoryUpdateParams {
             generation: state.workspace_generation,
             subdomain: server.name.clone(),
             team_id,
             category: request,
+            rollback_collapsed,
+            origin,
         },
-    ))]
+    )))
 }
 
-/// Applies a confirmed custom category mute update and rebuilds the sidebar.
-pub(super) fn apply_category_mute_updated(
+/// Applies a confirmed sidebar category update (`collapsed` and/or `muted`) and rebuilds the sidebar.
+pub(super) fn apply_category_updated(
     state: &mut AppState,
     generation: u64,
     updated: ChannelCategory,
+    origin: CategoryUpdateOrigin,
 ) -> Vec<Effect> {
     if generation != state.workspace_generation {
         return Vec::new();
@@ -153,15 +200,39 @@ pub(super) fn apply_category_mute_updated(
         }
     }
     state.rebuild_sidebar();
-    let msg = if muted {
-        t!("cmd.category_muted", category = label.as_str()).into_owned()
-    } else {
-        t!("cmd.category_unmuted", category = label.as_str()).into_owned()
-    };
-    state.set_info(msg);
-    super::notify::sync_window_title(state)
-        .into_iter()
-        .collect()
+    if origin == CategoryUpdateOrigin::Mute {
+        let msg = if muted {
+            t!("cmd.category_muted", category = label.as_str()).into_owned()
+        } else {
+            t!("cmd.category_unmuted", category = label.as_str()).into_owned()
+        };
+        state.set_info(msg);
+        return super::notify::sync_window_title(state)
+            .into_iter()
+            .collect();
+    }
+    Vec::new()
+}
+
+/// Rolls back an optimistic sidebar category collapse when `PUT .../categories/:id` fails.
+pub(super) fn apply_category_update_failed(
+    state: &mut AppState,
+    generation: u64,
+    category_id: &str,
+    rollback_collapsed: Option<bool>,
+    message: String,
+) -> Vec<Effect> {
+    if generation != state.workspace_generation {
+        return Vec::new();
+    }
+    if let Some(prev_collapsed) = rollback_collapsed
+        && let Some(existing) = state.categories.iter_mut().find(|c| c.id == category_id)
+    {
+        existing.collapsed = prev_collapsed;
+        state.rebuild_sidebar();
+    }
+    state.set_error(message);
+    Vec::new()
 }
 
 pub(super) fn channel_display_label(state: &AppState, channel_id: Uuid) -> String {

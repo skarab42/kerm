@@ -734,10 +734,13 @@ fn collapsed_sidebar_section_renders_chevron_count_and_unread_badge()
     let member: kerm_chat_api::models::channel::ChannelMember = serde_json::from_str(
         r#"{"channel_id":"550e8400-e29b-41d4-a716-446655440001","user_id":"550e8400-e29b-41d4-a716-446655440099","msg_count":8,"msg_count_root":8,"mention_count":2,"mention_count_root":2}"#,
     )?;
+    let ch_id = ch.id;
     state.channels = vec![ch];
     state.members.insert(member.channel_id, member);
+    state.categories = serde_json::from_value(serde_json::json!([
+        {"id": "ch_cat_1", "type": "channels", "display_name": "Channels", "channel_ids": [ch_id], "collapsed": true, "muted": false}
+    ]))?;
     state.load_status = LoadStatus::Ready;
-    state.seed_collapsed_sections(vec!["channels".to_owned()]);
     state.rebuild_sidebar();
 
     let out = render_to_string(&state, 80, 24)?;
@@ -2326,6 +2329,28 @@ fn sidebar_help_bar_shows_dynamic_mute_and_unmute_hints() -> Result<(), Box<dyn 
     assert!(
         !out.contains("m Mute") && !out.contains("m Unmute"),
         "MUTED header must not show mute hint:\n{out}"
+    );
+    Ok(())
+}
+
+#[test]
+fn muted_custom_category_renders_indicator_and_unmute_hint()
+-> Result<(), Box<dyn std::error::Error>> {
+    let _guard = crate::i18n::TestLocaleGuard::set("en");
+    let mut state = setup_custom_and_muted_sidebar()?;
+    state.focus = FocusPane::Sidebar;
+    state.categories[0].muted = true;
+    state.rebuild_sidebar();
+    let muted_cat_row = state
+        .sidebar_rows
+        .iter()
+        .position(|r| matches!(r, crate::state::SidebarRow::Header(h) if h.id == "cat:cat-proj" && h.muted))
+        .ok_or("missing muted custom category header")?;
+    state.selected_row = muted_cat_row;
+    let out = render_to_string(&state, 100, 24)?;
+    assert!(
+        out.contains("PROJECTS") && out.contains("🔇") && out.contains("m Unmute"),
+        "expected muted custom category header with 🔇 and 'm Unmute':\n{out}"
     );
     Ok(())
 }

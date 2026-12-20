@@ -203,10 +203,29 @@ fn reduce_workspace_updates(state: &mut AppState, action: WorkspaceAction) -> Ve
         } => channel_notify::apply_channel_notify_props_failed(
             state, generation, channel_id, message,
         ),
-        WorkspaceAction::CategoryMuteUpdated {
+        WorkspaceAction::CategoryUpdated {
             generation,
             category,
-        } => mute::apply_category_mute_updated(state, generation, category),
+            origin,
+        } => mute::apply_category_updated(state, generation, category, origin),
+        WorkspaceAction::CategoryUpdateFailed {
+            generation,
+            category_id,
+            rollback_collapsed,
+            message,
+        } => mute::apply_category_update_failed(
+            state,
+            generation,
+            &category_id,
+            rollback_collapsed,
+            message,
+        ),
+        other => reduce_workspace_session_errors(state, other),
+    }
+}
+
+fn reduce_workspace_session_errors(state: &mut AppState, action: WorkspaceAction) -> Vec<Effect> {
+    match action {
         WorkspaceAction::MarkViewedFailed {
             channel_id,
             post_id,

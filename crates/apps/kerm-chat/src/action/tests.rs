@@ -2019,7 +2019,11 @@ fn thread_messages_support_edit_delete_react_and_unread_sidebar_open()
 #[test]
 fn sidebar_section_folding_hides_rows_persists_and_auto_expands_on_jump()
 -> Result<(), Box<dyn std::error::Error>> {
-    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let (mut state, gen_id, dev_id, _dm_id) = seeded_chat_state()?;
+    state.categories = serde_json::from_value(serde_json::json!([
+        {"id": "ch_cat_1", "type": "channels", "display_name": "Channels", "channel_ids": [gen_id, dev_id], "collapsed": false, "muted": false}
+    ]))?;
+    state.rebuild_sidebar();
     state.focus = FocusPane::Sidebar;
     assert!(state.select_channel_by_id(gen_id).selected);
 
@@ -2035,7 +2039,11 @@ fn sidebar_section_folding_hides_rows_persists_and_auto_expands_on_jump()
     );
     assert!(matches!(
         collapse_fx.as_slice(),
-        [Effect::Session(SessionEffect::SaveCollapsedSections(list))] if list == &vec!["channels".to_owned()]
+        [Effect::Post(PostEffect::UpdateCategory(p))]
+            if p.category.id == "ch_cat_1"
+                && p.category.collapsed
+                && p.rollback_collapsed == Some(false)
+                && p.origin == super::params::CategoryUpdateOrigin::Collapse
     ));
     assert!(state.active_channel().is_some());
     assert!(
@@ -2047,30 +2055,49 @@ fn sidebar_section_folding_hides_rows_persists_and_auto_expands_on_jump()
 
     let selection = state.select_channel_by_id(gen_id);
     assert!(selection.selected);
-    assert_eq!(selection.collapsed_sections_to_save, Some(Vec::new()));
-    assert!(!state.collapsed_sections.contains("channels"));
+    assert_eq!(
+        selection.expanded_category,
+        Some(crate::state::CategoryCollapseChange {
+            category_id: "ch_cat_1".to_owned(),
+            previous_collapsed: true,
+        })
+    );
+    assert!(!state.is_section_collapsed("channels"));
+    Ok(())
+}
+
+fn seed_channels_category(
+    state: &mut AppState,
+    id: &str,
+    channel_ids: &[Uuid],
+    collapsed: bool,
+) -> Result<(), serde_json::Error> {
+    state.categories = serde_json::from_value(serde_json::json!([
+        {"id": id, "type": "channels", "display_name": "Channels", "channel_ids": channel_ids, "collapsed": collapsed, "muted": false}
+    ]))?;
+    state.rebuild_sidebar();
     Ok(())
 }
 
 #[test]
-fn jump_into_collapsed_section_emits_save_collapsed_sections_effect()
+fn jump_into_collapsed_section_emits_update_category_effect()
 -> Result<(), Box<dyn std::error::Error>> {
-    let (mut state, _gen_id, dev_id, _dm_id) = seeded_chat_state()?;
+    let (mut state, gen_id, dev_id, _dm_id) = seeded_chat_state()?;
+    seed_channels_category(&mut state, "ch_cat_1", &[gen_id, dev_id], false)?;
     let assert_expanded = |state: &AppState, fx: &[Effect]| {
-        assert!(!state.collapsed_sections.contains("channels"));
+        assert!(!state.is_section_collapsed("channels"));
         assert_eq!(state.active_channel_id, Some(dev_id));
-        assert!(
-            fx.iter()
-                .any(|e| matches!(e, Effect::Session(SessionEffect::SaveCollapsedSections(list)) if list.is_empty())),
-            "expected auto-expand to emit SaveCollapsedSections([]), got {fx:?}"
-        );
-        assert!(
-            fx.iter()
-                .any(|e| matches!(e, Effect::Query(QueryEffect::LoadChannelPosts(p)) if p.channel_id == dev_id))
-        );
+        assert!(fx.iter().any(|e| matches!(
+            e,
+            Effect::Post(PostEffect::UpdateCategory(p))
+                if p.category.id == "ch_cat_1" && !p.category.collapsed && p.rollback_collapsed == Some(true)
+        )));
+        assert!(fx.iter().any(|e| matches!(
+            e,
+            Effect::Query(QueryEffect::LoadChannelPosts(p)) if p.channel_id == dev_id
+        )));
     };
 
-    // Collapse "channels" and jump into #dev via /join.
     assert!(
         state
             .set_sidebar_section_collapsed("channels", true)
@@ -2080,7 +2107,6 @@ fn jump_into_collapsed_section_emits_save_collapsed_sections_effect()
     let join_fx = type_and_enter(&mut state, "/join #dev");
     assert_expanded(&state, &join_fx);
 
-    // Collapse "channels" again and jump into #dev via Ctrl+K quick-switcher.
     assert!(
         state
             .set_sidebar_section_collapsed("channels", true)
@@ -3889,19 +3915,19 @@ fn jump_to_permalink_case_2_cross_channel_expands_section_and_loads_around()
         delete_at: 0,
     };
     let linker = make_permalink_post(812, gen_id, target)?;
+    seed_channels_category(&mut state, "ch_cat_1", &[gen_id, dev_id], true)?;
     state.stream.buffer.posts = vec![linker.clone()];
     state.stream.selected_post_id = Some(linker.id);
     state.focus = FocusPane::Messages;
-    let _ = state.toggle_sidebar_section("channels");
 
     let effects = press_g(&mut state);
-    assert!(!state.collapsed_sections.contains("channels"));
+    assert!(!state.is_section_collapsed("channels"));
     assert_eq!(state.active_channel_id, Some(dev_id));
-    assert!(
-        effects
-            .iter()
-            .any(|e| matches!(e, Effect::Session(SessionEffect::SaveCollapsedSections(_))))
-    );
+    assert!(effects.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::UpdateCategory(p))
+            if p.category.id == "ch_cat_1" && !p.category.collapsed
+    )));
     let req_id = effects
         .iter()
         .find_map(|e| match e {
@@ -4738,11 +4764,13 @@ fn custom_categories_respect_order_channel_ids_and_persist_collapse_with_auto_ex
         })
         .collect();
     let team_title = SidebarSectionTitle::Custom("TEAM CORE".to_owned());
-    let expected = [
-        ("cat:cat-team", &team_title),
-        ("channels", &SidebarSectionTitle::Channels),
-    ];
-    assert_eq!(headers, expected);
+    assert_eq!(
+        headers,
+        [
+            ("cat:cat-team", &team_title),
+            ("channels", &SidebarSectionTitle::Channels)
+        ]
+    );
     let visible_ids: Vec<Uuid> = state
         .sidebar_rows
         .iter()
@@ -4753,19 +4781,17 @@ fn custom_categories_respect_order_channel_ids_and_persist_collapse_with_auto_ex
         .collect();
     assert_eq!(visible_ids, vec![ch_z.id, ch_a.id, ch_uncat.id]);
 
-    assert_eq!(
-        state.toggle_sidebar_section("cat:cat-team"),
-        Some(vec!["cat:cat-team".to_owned()])
-    );
+    assert!(state.toggle_sidebar_section("cat:cat-team").is_some());
     state.focus = FocusPane::Composer;
     let fx = type_and_enter(&mut state, "/join zeta");
-    assert!(!state.collapsed_sections.contains("cat:cat-team"));
-    assert_eq!(state.active_channel_id, Some(ch_z.id));
     assert!(
-        fx.contains(&Effect::Session(SessionEffect::SaveCollapsedSections(
-            Vec::new()
-        )))
+        !state.is_section_collapsed("cat:cat-team") && state.active_channel_id == Some(ch_z.id)
     );
+    assert!(fx.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::UpdateCategory(p))
+            if p.category.id == "cat-team" && !p.category.collapsed && p.rollback_collapsed == Some(true)
+    )));
     Ok(())
 }
 
@@ -4794,17 +4820,26 @@ fn muted_channels_group_collapsed_by_default_and_hide_muted_keeps_quick_switcher
 -> Result<(), Box<dyn std::error::Error>> {
     let (mut state, noisy_id, alerts_id) = setup_muted_channels_state()?;
 
+    let cat_muted_header = state.sidebar_rows.iter().find_map(|r| match r {
+        crate::state::SidebarRow::Header(h) if h.id == "cat:cat-muted" => Some(h),
+        _ => None,
+    });
+    assert!(matches!(
+        cat_muted_header,
+        Some(h) if h.muted && !h.collapsed && h.item_count == 1 && h.unread_count == 0 && h.unread_mentions == 2
+    ));
+
     let muted_header = state.sidebar_rows.iter().find_map(|r| match r {
         crate::state::SidebarRow::Header(h) if h.id == "muted" => Some(h),
         _ => None,
     });
     assert!(matches!(
         muted_header,
-        Some(h) if h.collapsed && h.item_count == 2 && h.unread_count == 0 && h.unread_mentions == 2
+        Some(h) if h.collapsed && h.item_count == 1 && h.unread_count == 0 && h.unread_mentions == 0
     ));
 
     let sel = state.select_channel_by_id(noisy_id);
-    assert!(sel.selected && sel.collapsed_sections_to_save.is_none());
+    assert!(sel.selected && sel.expanded_category.is_none());
     let muted_ids: Vec<Uuid> = state
         .sidebar_rows
         .iter()
@@ -5081,7 +5116,7 @@ fn slash_mute_and_unmute_resolve_category_inherited_mute_and_unknown()
     let fx = type_and_enter(&mut state, "/mute Projects");
     assert!(fx.iter().any(|e| matches!(
         e,
-        Effect::Post(PostEffect::UpdateCategoryMute(p))
+        Effect::Post(PostEffect::UpdateCategory(p))
             if p.team_id == team_id && p.category.id == "custom_1" && p.category.muted && p.category.collapsed
     )));
 
@@ -5658,7 +5693,7 @@ fn sidebar_m_keybinding_toggles_channel_and_custom_category_and_ignores_other_ro
     );
     assert!(fx.iter().any(|e| matches!(
         e,
-        Effect::Post(PostEffect::UpdateCategoryMute(p))
+        Effect::Post(PostEffect::UpdateCategory(p))
             if p.category.id == "custom_1" && p.category.muted
     )));
 
@@ -5749,18 +5784,20 @@ fn category_mute_updated_rebuilds_sidebar_and_fences_stale_generation()
     }))?;
     reduce(
         &mut state,
-        Action::Workspace(WorkspaceAction::CategoryMuteUpdated {
+        Action::Workspace(WorkspaceAction::CategoryUpdated {
             generation: active_gen + 99,
             category: updated_cat.clone(),
+            origin: super::params::CategoryUpdateOrigin::Mute,
         }),
     );
     assert!(!state.categories[0].muted);
 
     reduce(
         &mut state,
-        Action::Workspace(WorkspaceAction::CategoryMuteUpdated {
+        Action::Workspace(WorkspaceAction::CategoryUpdated {
             generation: active_gen,
             category: updated_cat,
+            origin: super::params::CategoryUpdateOrigin::Mute,
         }),
     );
     assert!(state.categories[0].muted);
@@ -5769,6 +5806,152 @@ fn category_mute_updated_rebuilds_sidebar_and_fences_stale_generation()
             .channel_entries
             .iter()
             .any(|e| e.channel.id == dev_id && e.muted)
+    );
+    Ok(())
+}
+
+#[test]
+fn muting_custom_category_keeps_header_visible_and_m_unmutes_it()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kerm_chat_api::models::channel::ChannelCategory;
+
+    let (mut state, _, dev_id, _) = seeded_chat_state()?;
+    state.categories = serde_json::from_value(serde_json::json!([
+        {"id": "custom_1", "type": "custom", "display_name": "Projects", "channel_ids": [dev_id], "muted": false, "collapsed": false}
+    ]))?;
+    state.rebuild_sidebar();
+    let active_gen = state.workspace_generation;
+
+    let muted_cat: ChannelCategory = serde_json::from_value(serde_json::json!({
+        "id": "custom_1", "type": "custom", "display_name": "Projects",
+        "channel_ids": [dev_id], "muted": true, "collapsed": false
+    }))?;
+    reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::CategoryUpdated {
+            generation: active_gen,
+            category: muted_cat,
+            origin: super::params::CategoryUpdateOrigin::Mute,
+        }),
+    );
+
+    let header_idx = state
+        .sidebar_rows
+        .iter()
+        .position(|r| matches!(r, crate::state::SidebarRow::Header(h) if h.id == "cat:custom_1" && h.muted))
+        .ok_or("muted custom category header vanished from sidebar")?;
+    assert!(
+        !state
+            .sidebar_rows
+            .iter()
+            .any(|r| matches!(r, crate::state::SidebarRow::Header(h) if h.id == "muted"))
+    );
+
+    state.focus = FocusPane::Sidebar;
+    state.selected_row = header_idx;
+    let fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE)),
+    );
+    assert!(fx.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::UpdateCategory(p))
+            if p.category.id == "custom_1"
+                && !p.category.muted
+                && p.rollback_collapsed.is_none()
+                && p.origin == super::params::CategoryUpdateOrigin::Mute
+    )));
+    Ok(())
+}
+
+#[test]
+fn server_collapsed_category_renders_collapsed_and_rolls_back_on_put_failure()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, dev_id, _) = seeded_chat_state()?;
+    seed_channels_category(&mut state, "cat_ch", &[gen_id, dev_id], true)?;
+    assert!(state.is_section_collapsed("channels"));
+    let has_gen = |s: &AppState| {
+        s.sidebar_rows
+            .iter()
+            .any(|r| matches!(r, crate::state::SidebarRow::Channel(c) if c.channel.id == gen_id))
+    };
+    assert!(!has_gen(&state));
+
+    let header_idx = state
+        .sidebar_rows
+        .iter()
+        .position(|r| matches!(r, crate::state::SidebarRow::Header(h) if h.id == "channels" && h.collapsed))
+        .ok_or("missing collapsed channels header")?;
+    state.focus = FocusPane::Sidebar;
+    state.selected_row = header_idx;
+
+    let fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE)),
+    );
+    assert!(!state.categories[0].collapsed && has_gen(&state));
+    assert!(matches!(
+        fx.as_slice(),
+        [Effect::Post(PostEffect::UpdateCategory(p))]
+            if p.category.id == "cat_ch" && !p.category.collapsed && p.rollback_collapsed == Some(true)
+    ));
+
+    let active_gen = state.workspace_generation;
+    let fail = |generation| {
+        Action::Workspace(WorkspaceAction::CategoryUpdateFailed {
+            generation,
+            category_id: "cat_ch".to_owned(),
+            rollback_collapsed: Some(true),
+            message: "network error".to_owned(),
+        })
+    };
+    reduce(&mut state, fail(active_gen + 99));
+    assert!(!state.categories[0].collapsed);
+    reduce(&mut state, fail(active_gen));
+    assert!(state.categories[0].collapsed && !has_gen(&state));
+    assert_eq!(
+        state.banner.as_ref().map(|b| b.kind),
+        Some(BannerKind::Error)
+    );
+    Ok(())
+}
+
+#[test]
+fn category_update_failure_does_not_clobber_concurrent_field()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, _, dev_id, _) = seeded_chat_state()?;
+    state.categories = serde_json::from_value(serde_json::json!([
+        {"id": "custom_1", "type": "custom", "display_name": "Projects", "channel_ids": [dev_id], "muted": true, "collapsed": true}
+    ]))?;
+    state.rebuild_sidebar();
+    let generation = state.workspace_generation;
+
+    // A failed Mute (rollback_collapsed: None) must not clobber collapsed or muted.
+    reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::CategoryUpdateFailed {
+            generation,
+            category_id: "custom_1".to_owned(),
+            rollback_collapsed: None,
+            message: "mute failed".to_owned(),
+        }),
+    );
+    assert!(state.categories[0].collapsed && state.categories[0].muted);
+
+    // A failed Collapse (rollback_collapsed: Some(false)) restores collapsed without clobbering muted.
+    reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::CategoryUpdateFailed {
+            generation,
+            category_id: "custom_1".to_owned(),
+            rollback_collapsed: Some(false),
+            message: "collapse failed".to_owned(),
+        }),
+    );
+    assert!(!state.categories[0].collapsed && state.categories[0].muted);
+    assert_eq!(
+        state.banner.as_ref().map(|b| b.kind),
+        Some(BannerKind::Error)
     );
     Ok(())
 }
@@ -5798,7 +5981,7 @@ fn slash_mute_prefers_exact_unicode_category_over_prefix_matching_channel()
     let fx = type_and_enter(&mut state, "/mute équipe");
     assert!(fx.iter().any(|e| matches!(
         e,
-        Effect::Post(PostEffect::UpdateCategoryMute(p))
+        Effect::Post(PostEffect::UpdateCategory(p))
             if p.category.id == "cat_equipe" && p.category.muted
     )));
     Ok(())

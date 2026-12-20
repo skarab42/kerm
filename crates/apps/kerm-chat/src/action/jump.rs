@@ -156,9 +156,10 @@ fn navigate_channel_to_post(
 
     let mut effects = flush_active_drafts(state);
     let selection = state.select_channel_by_id(channel_id);
-    if let Some(saved) = selection.collapsed_sections_to_save {
-        effects.push(Effect::Session(SessionEffect::SaveCollapsedSections(saved)));
-    }
+    effects.extend(super::mute::category_collapse_effects(
+        state,
+        selection.expanded_category,
+    ));
 
     let Some(server) = state.active_server() else {
         return effects;
@@ -201,12 +202,8 @@ fn select_loaded_channel_post(
 ) -> Vec<Effect> {
     let mut effects = Vec::new();
     if sync_sidebar {
-        if let Some(saved) = state
-            .select_channel_by_id(channel_id)
-            .collapsed_sections_to_save
-        {
-            effects.push(Effect::Session(SessionEffect::SaveCollapsedSections(saved)));
-        }
+        let expanded = state.select_channel_by_id(channel_id).expanded_category;
+        effects.extend(super::mute::category_collapse_effects(state, expanded));
         effects.extend(super::workspace::maybe_emit_read_receipt(state));
     }
     state.stream.selected_post_id = Some(target_post_id);

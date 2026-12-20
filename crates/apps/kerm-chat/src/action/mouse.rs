@@ -8,7 +8,7 @@ use ratatui::layout::{Position, Rect};
 
 use self::overlay::handle_overlay_mouse;
 use super::{
-    Effect, SessionEffect,
+    Effect,
     drafts::close_thread_with_draft_sync,
     drafts_view::{confirm_selected_drafts_view_item, open_drafts_view, select_drafts_tab},
     input::maybe_prefetch_older_posts,
@@ -179,11 +179,8 @@ fn handle_sidebar_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
         match state.sidebar_rows.get(row_idx).cloned() {
             Some(SidebarRow::Header(header)) => {
                 set_focus(state, FocusPane::Sidebar);
-                return state
-                    .toggle_sidebar_section(&header.id)
-                    .map_or_default(|saved| {
-                        vec![Effect::Session(SessionEffect::SaveCollapsedSections(saved))]
-                    });
+                let change = state.toggle_sidebar_section(&header.id);
+                return super::mute::category_collapse_effects(state, change);
             }
             Some(SidebarRow::Channel(entry)) => {
                 set_focus(state, FocusPane::Composer);

@@ -47,7 +47,6 @@ pub(super) fn init_runtime_session(
         state.muted_visibility = MutedVisibility::Hidden;
     }
     state.seed_command_history(store.load_command_history(crate::command::is_persistable_command));
-    state.seed_collapsed_sections(user_config.collapsed_sections.clone());
     state.update_check = user_config.ui.update_check;
     let update_state_path = kerm_tui::UiConfigStore::kerm_paths(&store).update_state_path();
     if let Some(changelog) =

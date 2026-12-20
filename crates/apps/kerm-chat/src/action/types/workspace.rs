@@ -13,7 +13,7 @@ pub(crate) use kerm_chat_core::model::WorkspaceSnapshot;
 use kerm_core::UpdateEvent;
 use uuid::Uuid;
 
-use super::super::params::ChannelNotifyOrigin;
+use super::super::params::{CategoryUpdateOrigin, ChannelNotifyOrigin};
 
 /// Outcome of one provisional workspace request.
 #[derive(Debug)]
@@ -69,9 +69,16 @@ pub(crate) enum WorkspaceAction {
         channel_id: Uuid,
         message: String,
     },
-    CategoryMuteUpdated {
+    CategoryUpdated {
         generation: u64,
         category: ChannelCategory,
+        origin: CategoryUpdateOrigin,
+    },
+    CategoryUpdateFailed {
+        generation: u64,
+        category_id: String,
+        rollback_collapsed: Option<bool>,
+        message: String,
     },
     CommandExecuted {
         generation: u64,

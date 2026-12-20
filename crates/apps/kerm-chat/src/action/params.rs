@@ -210,9 +210,18 @@ pub(crate) struct ChannelNotifyPropsParams {
     pub(crate) origin: ChannelNotifyOrigin,
 }
 
-/// Parameters for updating a custom sidebar category's mute state.
+/// Distinguishes why a sidebar category update was initiated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CategoryUpdateOrigin {
+    /// User toggled or set mute via `m` or `/mute` / `/unmute`.
+    Mute,
+    /// User toggled, folded, or auto-expanded a collapsible category section.
+    Collapse,
+}
+
+/// Parameters for updating a sidebar category's `collapsed` or `muted` state.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct CategoryMuteParams {
+pub(crate) struct CategoryUpdateParams {
     /// Workspace generation fencing counter.
     pub(crate) generation: u64,
     /// Target workspace subdomain.
@@ -221,6 +230,10 @@ pub(crate) struct CategoryMuteParams {
     pub(crate) team_id: Uuid,
     /// Updated category payload.
     pub(crate) category: UpdateChannelCategoryRequest,
+    /// Previous `collapsed` value to restore on failure (`Some` only for optimistic collapse).
+    pub(crate) rollback_collapsed: Option<bool>,
+    /// Origin used to decide whether a confirmation banner is shown.
+    pub(crate) origin: CategoryUpdateOrigin,
 }
 
 /// Parameters for upserting a server-synced channel or thread draft.

@@ -22,11 +22,6 @@ pub(super) fn handle_save_command_history(ctx: &RuntimeContext, commands: &[Stri
     }
 }
 
-pub(super) fn handle_save_collapsed_sections(ctx: &mut RuntimeContext, sections: Vec<String>) {
-    ctx.user_config.collapsed_sections = sections;
-    persist_service_preferences(ctx, "collapsed sidebar sections");
-}
-
 pub(super) fn handle_save_notifications(
     ctx: &mut RuntimeContext,
     notifications: NotificationConfig,

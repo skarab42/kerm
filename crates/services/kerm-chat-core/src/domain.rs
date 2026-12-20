@@ -157,6 +157,8 @@ pub struct SidebarHeader {
     pub title: SidebarSectionTitle,
     /// Whether the section is currently collapsed.
     pub collapsed: bool,
+    /// Whether this category header itself is muted (custom categories).
+    pub muted: bool,
     /// Number of items contained in this section.
     pub item_count: usize,
     /// Aggregated unread mention count across items in this section.
