@@ -3,8 +3,9 @@
 use kerm_chat_api::models::{
     channel::Channel,
     post::{EPHEMERAL_POST_TYPE, Post},
+    user::CurrentUser,
 };
-use kerm_tui::ThemePreset;
+use kerm_tui::{Theme, ThemePreset};
 use ratatui::{Terminal, backend::TestBackend};
 use serde_json::json;
 use uuid::Uuid;
@@ -72,31 +73,72 @@ fn sample_ephemeral_posts(ch_id: Uuid) -> Result<(Post, Post), serde_json::Error
     Ok((system_eph, override_eph))
 }
 
+fn assert_system_ephemeral_header(
+    state: &AppState,
+    locale: &str,
+    expected_badge: &str,
+    expected_hint: &str,
+    forbidden_nick: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let _guard = crate::i18n::TestLocaleGuard::set(locale);
+    for (w, h) in [(80, 24), (120, 36)] {
+        let out = render_to_string(state, w, h)?;
+        let header = out
+            .lines()
+            .find(|line| line.contains(expected_hint))
+            .ok_or("missing ephemeral header")?;
+        assert!(
+            header.contains(expected_badge),
+            "missing `{expected_badge}` at {w}x{h}:\n{out}"
+        );
+        assert!(!header.contains("BOT"), "unexpected BOT at {w}x{h}:\n{out}");
+        assert!(
+            !header.contains(forbidden_nick),
+            "unexpected nick `{forbidden_nick}` at {w}x{h}:\n{out}"
+        );
+    }
+    Ok(())
+}
+
 #[test]
 fn ephemeral_post_renders_gutter_tag_author_attachment_and_selection_at_80x24_and_120x36()
 -> Result<(), Box<dyn std::error::Error>> {
     let _locale = crate::i18n::TestLocaleGuard::set("en");
     let (mut state, ch_id) = seeded_channel_state()?;
     let (system_eph, override_eph) = sample_ephemeral_posts(ch_id)?;
-    let override_id = override_eph.id;
+    let (system_id, override_id) = (system_eph.id, override_eph.id);
     state.stream.buffer.posts = vec![system_eph, override_eph];
     state.stream.bump_revision();
 
     let wide = render_to_string(&state, 120, 36)?;
-    for needle in [
+    let expected_wide = [
         "┆",
-        "System",
-        "BOT",
+        " SYSTEM ",
+        " BOT ",
         "(Only visible to you)",
         "DeployBot",
         "Upcoming Reminders",
         "Review PR #187 at 15:00",
-    ] {
+    ];
+    for needle in expected_wide {
         assert!(wide.contains(needle), "expected `{needle}` in:\n{wide}");
     }
+    assert!(
+        wide.lines()
+            .any(|l| l.contains(" SYSTEM ") && !l.contains(" BOT "))
+    );
+    assert!(
+        wide.lines()
+            .any(|l| l.contains("DeployBot") && l.contains(" BOT "))
+    );
 
     let compact = render_to_string(&state, 80, 24)?;
-    for needle in ["┆", "(Only visible to you)", "Upcoming Reminders"] {
+    for needle in [
+        "┆",
+        " SYSTEM ",
+        "(Only visible to you)",
+        "Upcoming Reminders",
+    ] {
         assert!(
             compact.contains(needle),
             "expected `{needle}` in:\n{compact}"
@@ -104,14 +146,64 @@ fn ephemeral_post_renders_gutter_tag_author_attachment_and_selection_at_80x24_an
     }
 
     state.focus = FocusPane::Messages;
-    state.stream.selected_post_id = Some(override_id);
-    let selected = render_to_string(&state, 120, 36)?;
-    assert!(
-        selected
-            .lines()
-            .any(|line| line.contains("┃") && line.contains("DeployBot")),
-        "expected selected heavy gutter on DeployBot header in:\n{selected}"
-    );
+    for (post_id, marker) in [(system_id, " SYSTEM "), (override_id, "DeployBot")] {
+        state.stream.selected_post_id = Some(post_id);
+        let selected = render_to_string(&state, 120, 36)?;
+        assert!(
+            selected
+                .lines()
+                .any(|l| l.contains("┃") && l.contains(marker))
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn system_ephemeral_with_self_user_id_renders_localized_badge_without_nick_and_respects_no_color()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ch_id) = seeded_channel_state()?;
+    let me_id = Uuid::from_u128(777);
+    let me: CurrentUser = serde_json::from_value(json!({
+        "id": me_id,
+        "user_id": 77,
+        "username": "alice-self",
+    }))?;
+    state.me = Some(me);
+    let self_eph: Post = serde_json::from_value(json!({
+        "id": Uuid::from_u128(103),
+        "channel_id": ch_id,
+        "user_id": me_id,
+        "message": "Channel header updated.",
+        "type": EPHEMERAL_POST_TYPE,
+        "create_at": 1_765_026_120_000_u64,
+    }))?;
+    state.stream.buffer.posts = vec![self_eph];
+    state.stream.bump_revision();
+
+    assert_system_ephemeral_header(
+        &state,
+        "en",
+        " SYSTEM ",
+        "(Only visible to you)",
+        "alice-self",
+    )?;
+    assert_system_ephemeral_header(
+        &state,
+        "fr",
+        " SYSTÈME ",
+        "(Visible uniquement par toi)",
+        "alice-self",
+    )?;
+
+    state.theme = Theme::monochrome();
+    state.stream.bump_revision();
+    assert_system_ephemeral_header(
+        &state,
+        "en",
+        " SYSTEM ",
+        "(Only visible to you)",
+        "alice-self",
+    )?;
     Ok(())
 }
 

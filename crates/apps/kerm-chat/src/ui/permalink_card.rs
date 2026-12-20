@@ -1,6 +1,7 @@
 //! Compact quote-card rendering for internal kChat permalink embeds (`type == "permalink"`).
 
 use kerm_chat_api::models::post::{PermalinkEmbed, Post};
+use kerm_chat_core::messages::AuthorKind;
 use kerm_tui::truncate_to_width;
 use ratatui::{
     style::{Color, Modifier, Style},
@@ -10,7 +11,7 @@ use rust_i18n::t;
 
 use super::{
     linked_markdown::{LinkedMarkdownOpts, RenderedLines, append_capped_linked_markdown},
-    message_item::{Gutter, build_bot_badge, resolve_author},
+    message_item::{Gutter, build_bot_badge, build_system_badge, resolve_author},
 };
 use crate::{
     format::{format_date, format_hhmm, sanitize_terminal_text},
@@ -69,19 +70,33 @@ fn build_permalink_header(
     state: &AppState,
 ) -> Line<'static> {
     let author = resolve_author(post, state);
-    let badge = author.is_bot.then(|| build_bot_badge(&state.theme));
-    let badge_w = badge.as_ref().map_or(0, |span| span.width() + 1);
-    let name_max = card_width.saturating_sub(badge_w).max(1);
-    let display_name = truncate_to_width(&author.name, name_max);
-    let nick_style = Style::default()
-        .fg(state.theme.nick_color(&author.name))
-        .add_modifier(Modifier::BOLD);
-
     let mut spans = prefix.to_vec();
-    spans.push(Span::styled(display_name, nick_style));
-    if let Some(badge_span) = badge {
-        spans.push(Span::raw(" "));
-        spans.push(badge_span);
+    match author.kind {
+        AuthorKind::System => {
+            spans.push(build_system_badge(&state.theme));
+        }
+        AuthorKind::Bot => {
+            let badge = build_bot_badge(&state.theme);
+            let name_max = card_width.saturating_sub(badge.width() + 1).max(1);
+            let nick_style = Style::default()
+                .fg(state.theme.nick_color(&author.name))
+                .add_modifier(Modifier::BOLD);
+            spans.push(Span::styled(
+                truncate_to_width(&author.name, name_max),
+                nick_style,
+            ));
+            spans.push(Span::raw(" "));
+            spans.push(badge);
+        }
+        AuthorKind::User => {
+            let nick_style = Style::default()
+                .fg(state.theme.nick_color(&author.name))
+                .add_modifier(Modifier::BOLD);
+            spans.push(Span::styled(
+                truncate_to_width(&author.name, card_width.max(1)),
+                nick_style,
+            ));
+        }
     }
     Line::from(spans)
 }

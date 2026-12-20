@@ -34,9 +34,9 @@ pub fn build_ephemeral_command_post(
             Value::Array(response.attachments.clone()),
         );
     }
-    props.insert("from_bot".to_owned(), Value::String("true".to_owned()));
     let trimmed_username = response.username.trim();
     if !trimmed_username.is_empty() {
+        props.insert("from_bot".to_owned(), Value::String("true".to_owned()));
         props.insert(
             "override_username".to_owned(),
             Value::String(trimmed_username.to_owned()),
@@ -78,13 +78,14 @@ pub fn build_ephemeral_command_post(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, HashMap};
 
     use kerm_chat_api::models::command::{CommandResponse, CommandResponseType};
     use serde_json::json;
     use uuid::Uuid;
 
     use super::build_ephemeral_command_post;
+    use crate::messages::{AuthorKind, resolve_author};
 
     #[test]
     fn builds_ephemeral_post_for_ephemeral_and_none_response_types() {
@@ -110,6 +111,9 @@ mod tests {
             assert!(!p.is_system());
             assert!(p.is_from_bot());
             assert_eq!(p.author_override(), Some("Helper Bot"));
+            let resolved = resolve_author(&p, None, &HashMap::new());
+            assert_eq!(resolved.name.as_deref(), Some("Helper Bot"));
+            assert_eq!(resolved.kind, AuthorKind::Bot);
         }
 
         let implicit = CommandResponse {
@@ -117,7 +121,52 @@ mod tests {
             text: "Implicit ephemeral".to_owned(),
             ..CommandResponse::default()
         };
-        assert!(build_ephemeral_command_post(ch, None, &implicit, 100).is_some());
+        let implicit_post = build_ephemeral_command_post(ch, None, &implicit, 100);
+        assert!(implicit_post.is_some());
+        if let Some(p) = implicit_post {
+            assert!(!p.is_from_bot());
+            assert!(!p.is_from_integration());
+            let resolved = resolve_author(&p, None, &HashMap::new());
+            assert_eq!(resolved.name, None);
+            assert_eq!(resolved.kind, AuthorKind::System);
+        }
+    }
+
+    #[test]
+    fn preserves_explicit_integration_props_without_username() {
+        let ch = Uuid::from_u128(1);
+
+        let mut bot_props = BTreeMap::new();
+        bot_props.insert("from_bot".to_owned(), json!("true"));
+        let bot_resp = CommandResponse {
+            response_type: Some(CommandResponseType::Ephemeral),
+            text: "Bot props preserved".to_owned(),
+            props: bot_props,
+            ..CommandResponse::default()
+        };
+        let bot_post = build_ephemeral_command_post(ch, None, &bot_resp, 100);
+        assert!(bot_post.is_some());
+        if let Some(p) = bot_post {
+            assert!(p.is_from_bot());
+            let resolved = resolve_author(&p, None, &HashMap::new());
+            assert_eq!(resolved.kind, AuthorKind::Bot);
+        }
+
+        let mut webhook_props = BTreeMap::new();
+        webhook_props.insert("from_webhook".to_owned(), json!("true"));
+        let webhook_resp = CommandResponse {
+            response_type: Some(CommandResponseType::Ephemeral),
+            text: "Webhook props preserved".to_owned(),
+            props: webhook_props,
+            ..CommandResponse::default()
+        };
+        let webhook_post = build_ephemeral_command_post(ch, None, &webhook_resp, 200);
+        assert!(webhook_post.is_some());
+        if let Some(p) = webhook_post {
+            assert!(p.is_from_integration());
+            let resolved = resolve_author(&p, None, &HashMap::new());
+            assert_eq!(resolved.kind, AuthorKind::Bot);
+        }
     }
 
     #[test]
