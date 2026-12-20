@@ -189,3 +189,44 @@ fn persist_service_preferences(ctx: &RuntimeContext, preference: &'static str) {
         warn!(preference, error = %err, "failed to persist chat preferences");
     }
 }
+
+pub(super) fn dispatch_update_or_notify_effect(
+    ctx: &mut RuntimeContext,
+    effect: crate::action::SessionEffect,
+) {
+    use crate::action::SessionEffect;
+    let path = UiConfigStore::kerm_paths(&ctx.store).update_state_path();
+    let app = ("kerm-chat", env!("CARGO_PKG_VERSION"));
+    let wrap = |ev| Action::Workspace(WorkspaceAction::Update(ev));
+    match effect {
+        SessionEffect::SaveUpdateCheck(freq) => handle_save_update_check(ctx, freq),
+        SessionEffect::CheckForUpdate => {
+            kerm_core::update::spawn_manual_update_check(app, path, ctx.tx.clone(), wrap);
+        }
+        SessionEffect::InstallUpdate(release) => {
+            kerm_core::update::spawn_install_update(app, path, release, ctx.tx.clone(), wrap);
+        }
+        SessionEffect::Notify {
+            title,
+            body,
+            desktop,
+            bell,
+        } => emit_notification(ctx, &title, &body, desktop, bell),
+        SessionEffect::SetWindowTitle(title) => {
+            #[cfg(test)]
+            if ctx.fake_io {
+                return;
+            }
+            kerm_tui::apply_window_title(&title);
+        }
+        _ => {}
+    }
+}
+
+fn emit_notification(ctx: &RuntimeContext, title: &str, body: &str, desktop: bool, bell: bool) {
+    #[cfg(test)]
+    if ctx.fake_io {
+        return;
+    }
+    kerm_tui::dispatch_notification(ctx.notify_caps, title, body, desktop, bell);
+}

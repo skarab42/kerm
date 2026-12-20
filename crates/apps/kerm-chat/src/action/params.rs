@@ -300,6 +300,8 @@ pub(crate) struct FlaggedPostsParams {
     pub(crate) subdomain: Subdomain,
     /// Active team ID.
     pub(crate) team_id: Uuid,
+    /// `true` for silent realtime background refreshes; `false` for explicit Saved-tab loads.
+    pub(crate) background: bool,
 }
 
 /// Parameters for flagging or unflagging a post.

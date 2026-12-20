@@ -76,45 +76,28 @@ fn decodes_double_encoded_connection_established_and_encodes_subscribe()
 
 #[test]
 fn classifies_kchat_pusher_events_and_ignores_control_frames() {
-    assert_eq!(classify_event_scope("posted"), Some(EventScope::Posts));
-    assert_eq!(
-        classify_event_scope(EVENT_EPHEMERAL_MESSAGE),
-        Some(EventScope::Posts)
-    );
-    assert_eq!(
-        classify_event_scope(".Ephemeral_Message"),
-        Some(EventScope::Posts)
-    );
-    assert_eq!(
-        classify_event_scope(".Post_Edited"),
-        Some(EventScope::Posts)
-    );
-    assert_eq!(
-        classify_event_scope("scheduled_post_created"),
-        Some(EventScope::Posts)
-    );
-    assert_eq!(
-        classify_event_scope(".Scheduled_Post_Updated"),
-        Some(EventScope::Posts)
-    );
-    assert_eq!(
-        classify_event_scope("scheduled_post_deleted"),
-        Some(EventScope::Posts)
-    );
-    assert_eq!(
-        classify_event_scope("channel_viewed"),
-        Some(EventScope::Channels)
-    );
-    assert_eq!(
-        classify_event_scope(".status_change"),
-        Some(EventScope::Status)
-    );
-    assert_eq!(classify_event_scope("pusher:ping"), None);
-    assert_eq!(
-        classify_event_scope("pusher_internal:subscription_succeeded"),
-        None
-    );
-    assert_eq!(classify_event_scope("unknown_event"), None);
+    for (raw, expected) in [
+        ("posted", Some(EventScope::Posts)),
+        (EVENT_EPHEMERAL_MESSAGE, Some(EventScope::Posts)),
+        (".Ephemeral_Message", Some(EventScope::Posts)),
+        (".Post_Edited", Some(EventScope::Posts)),
+        ("scheduled_post_created", Some(EventScope::Posts)),
+        (".Scheduled_Post_Updated", Some(EventScope::Posts)),
+        ("scheduled_post_deleted", Some(EventScope::Posts)),
+        ("channel_viewed", Some(EventScope::Channels)),
+        ("emoji_added", Some(EventScope::Channels)),
+        ("preference_changed", Some(EventScope::Channels)),
+        ("preferences_changed", Some(EventScope::Channels)),
+        ("preferences_deleted", Some(EventScope::Channels)),
+        (".status_change", Some(EventScope::Status)),
+        ("user_updated", Some(EventScope::Status)),
+        (".Custom_Status_Changed", Some(EventScope::Status)),
+        ("pusher:ping", None),
+        ("pusher_internal:subscription_succeeded", None),
+        ("unknown_event", None),
+    ] {
+        assert_eq!(classify_event_scope(raw), expected, "for event {raw}");
+    }
     assert_eq!(normalize_event_name(" .Posted "), "posted");
 }
 

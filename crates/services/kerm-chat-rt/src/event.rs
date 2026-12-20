@@ -98,6 +98,27 @@ pub const EVENT_SCHEDULED_POST_UPDATED: &str = "scheduled_post_updated";
 /// Normalized Pusher event name for scheduled post deletion.
 pub const EVENT_SCHEDULED_POST_DELETED: &str = "scheduled_post_deleted";
 
+/// Normalized Pusher event name for a newly added workspace custom emoji.
+pub const EVENT_EMOJI_ADDED: &str = "emoji_added";
+
+/// Normalized Pusher event name for a single user preference change.
+pub const EVENT_PREFERENCE_CHANGED: &str = "preference_changed";
+
+/// Normalized Pusher event name for batch user preference changes.
+pub const EVENT_PREFERENCES_CHANGED: &str = "preferences_changed";
+
+/// Normalized Pusher event name for deleted user preferences.
+pub const EVENT_PREFERENCES_DELETED: &str = "preferences_deleted";
+
+/// Normalized Pusher event name for a user presence status change.
+pub const EVENT_STATUS_CHANGE: &str = "status_change";
+
+/// Normalized Pusher event name for a user profile update.
+pub const EVENT_USER_UPDATED: &str = "user_updated";
+
+/// Normalized Pusher event name for a custom status update.
+pub const EVENT_CUSTOM_STATUS_CHANGED: &str = "custom_status_changed";
+
 const POST_EVENTS: &[&str] = &[
     EVENT_POSTED,
     EVENT_POST_EDITED,
@@ -136,13 +157,17 @@ const CHANNEL_EVENTS: &[&str] = &[
     "sidebar_category_updated",
     "sidebar_category_deleted",
     "sidebar_category_order_updated",
-    "emoji_added",
-    "preference_changed",
-    "preferences_changed",
-    "preferences_deleted",
+    EVENT_EMOJI_ADDED,
+    EVENT_PREFERENCE_CHANGED,
+    EVENT_PREFERENCES_CHANGED,
+    EVENT_PREFERENCES_DELETED,
 ];
 
-const STATUS_EVENTS: &[&str] = &["status_change", "user_updated", "custom_status_changed"];
+const STATUS_EVENTS: &[&str] = &[
+    EVENT_STATUS_CHANGE,
+    EVENT_USER_UPDATED,
+    EVENT_CUSTOM_STATUS_CHANGED,
+];
 
 /// Normalizes a Pusher event name (strips optional leading `.` and lowercases).
 #[must_use]

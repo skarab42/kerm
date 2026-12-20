@@ -203,6 +203,7 @@ fn saved_tab_fuzzy_filters_and_ctrl_d_unsaves_without_hijacking_letter_d()
             request_id: req_id,
             posts: post_list(vec![p1.clone(), p2.clone()], false),
             users: Vec::new(),
+            background: false,
         }),
     );
     assert!(state.flagged_post_ids.contains(&p1.id));
@@ -351,6 +352,7 @@ fn dispatch_flagged(state: &mut AppState, request_id: u64, posts: Vec<Post>) {
             request_id,
             posts: post_list(posts, false),
             users: Vec::new(),
+            background: false,
         }),
     );
 }
@@ -436,6 +438,7 @@ fn stale_search_and_flagged_failures_do_not_surface_error_banner()
             generation,
             request_id: req_id.wrapping_add(2),
             message: "stale flagged err".to_owned(),
+            background: false,
         }),
     );
     assert_eq!(state.banner, None);
@@ -704,6 +707,7 @@ fn abandoned_inflight_search_and_flagged_responses_are_fenced_after_tab_switch()
             generation,
             request_id: flagged_req,
             message: "late flagged err".to_owned(),
+            background: false,
         }),
     );
     assert_eq!(state.banner, None);

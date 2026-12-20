@@ -1,0 +1,115 @@
+//! Workspace-level TEA action and snapshot types.
+
+use std::collections::HashMap;
+
+use kerm_chat_api::models::{
+    channel::{ChannelCategory, UpdateChannelNotifyPropsRequest},
+    command::CommandResponse,
+    emoji::CustomEmoji,
+    user::{CurrentUser, CustomStatus, PresenceState, User, UserStatus},
+};
+use kerm_chat_core::loader::{ChannelsRefreshSnapshot, LoadError};
+pub(crate) use kerm_chat_core::model::WorkspaceSnapshot;
+use kerm_core::UpdateEvent;
+use uuid::Uuid;
+
+use super::super::params::ChannelNotifyOrigin;
+
+/// Outcome of one provisional workspace request.
+#[derive(Debug)]
+pub(crate) struct WorkspaceSwitchOutcome {
+    pub(crate) request_id: u64,
+    pub(crate) result: Result<Box<WorkspaceSnapshot>, LoadError>,
+    pub(crate) env_path_display: String,
+}
+
+/// Workspace, session, presence, and top-level API/auth result actions.
+#[derive(Debug)]
+pub(crate) enum WorkspaceAction {
+    Loaded {
+        generation: u64,
+        snapshot: Box<WorkspaceSnapshot>,
+    },
+    SwitchCompleted(WorkspaceSwitchOutcome),
+    ChannelsRefreshed {
+        generation: u64,
+        snapshot: Box<ChannelsRefreshSnapshot>,
+    },
+    StatusesRefreshed {
+        generation: u64,
+        statuses: HashMap<Uuid, PresenceState>,
+    },
+    MeRefreshed {
+        generation: u64,
+        me: Box<CurrentUser>,
+    },
+    UsersRefreshed {
+        generation: u64,
+        users: Vec<User>,
+    },
+    CustomEmojisRefreshed {
+        generation: u64,
+        emojis: Vec<CustomEmoji>,
+    },
+    StatusUpdated {
+        generation: u64,
+        status: UserStatus,
+    },
+    CustomStatusUpdated {
+        generation: u64,
+        status: Option<CustomStatus>,
+    },
+    ChannelNotifyPropsUpdated {
+        generation: u64,
+        request: UpdateChannelNotifyPropsRequest,
+        origin: ChannelNotifyOrigin,
+    },
+    ChannelNotifyPropsFailed {
+        generation: u64,
+        channel_id: Uuid,
+        message: String,
+    },
+    CategoryMuteUpdated {
+        generation: u64,
+        category: ChannelCategory,
+    },
+    CommandExecuted {
+        generation: u64,
+        channel_id: Uuid,
+        root_id: Option<Uuid>,
+        command_name: String,
+        response: Box<CommandResponse>,
+    },
+    CommandFailed {
+        generation: u64,
+        command_name: String,
+        not_found: bool,
+        message: String,
+    },
+    MarkViewedFailed {
+        channel_id: Uuid,
+        post_id: Uuid,
+    },
+    AuthFailed {
+        generation: u64,
+        reason: String,
+        env_path_display: String,
+    },
+    LoggedOut {
+        generation: u64,
+        message: String,
+        is_error: bool,
+        env_path_display: String,
+    },
+    ApiError {
+        generation: u64,
+        channel_id: Option<Uuid>,
+        request_id: Option<u64>,
+        message: String,
+    },
+    KeymapsReloaded(kerm_tui::KeymapRegistry),
+    KeymapFileResult(kerm_tui::KeymapFileOutcome),
+    ThemesReloaded(kerm_tui::ThemeRegistry),
+    ThemeFileResult(kerm_tui::ThemeFileOutcome),
+    Update(UpdateEvent),
+}

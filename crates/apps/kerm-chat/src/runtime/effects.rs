@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use kerm_chat_rt::RealtimeCommand;
-use kerm_tui::{TerminalSession, apply_window_title, dispatch_notification};
+use kerm_tui::TerminalSession;
 use uuid::Uuid;
 
 use super::{
@@ -14,11 +14,10 @@ use super::{
         spawn_send_message,
     },
     config_effects::{
-        handle_create_keymap, handle_edit_keymap, handle_reload_config,
-        handle_save_collapsed_sections, handle_save_command_history, handle_save_keymap,
-        handle_save_notifications, handle_save_theme, handle_save_update_check,
-        handle_set_mouse_capture, handle_theme_file, handle_update_keymap,
-        save_workspace_preference,
+        dispatch_update_or_notify_effect, handle_create_keymap, handle_edit_keymap,
+        handle_reload_config, handle_save_collapsed_sections, handle_save_command_history,
+        handle_save_keymap, handle_save_notifications, handle_save_theme, handle_set_mouse_capture,
+        handle_theme_file, handle_update_keymap, save_workspace_preference,
     },
     dm_tasks::spawn_dm_effect,
     draft_tasks::DraftWrite,
@@ -28,6 +27,7 @@ use super::{
         spawn_execute_command, spawn_remove_reaction, spawn_update_category_mute,
         spawn_update_channel_notify_props,
     },
+    refresh_tasks::spawn_profile_or_emoji_refresh,
     reminder_tasks::{ReminderTask, spawn_reminder_task},
     scheduled_tasks::{
         ScheduledPostEffect, spawn_load_scheduled_posts, spawn_scheduled_post_effect,
@@ -192,41 +192,6 @@ fn dispatch_preference_or_notify_effect(
     }
 }
 
-fn dispatch_update_or_notify_effect(ctx: &mut RuntimeContext, effect: SessionEffect) {
-    let path = kerm_tui::UiConfigStore::kerm_paths(&ctx.store).update_state_path();
-    let app = ("kerm-chat", env!("CARGO_PKG_VERSION"));
-    let wrap = |ev| crate::action::Action::Workspace(crate::action::WorkspaceAction::Update(ev));
-    match effect {
-        SessionEffect::SaveUpdateCheck(freq) => handle_save_update_check(ctx, freq),
-        SessionEffect::CheckForUpdate => {
-            kerm_core::update::spawn_manual_update_check(app, path, ctx.tx.clone(), wrap);
-        }
-        SessionEffect::InstallUpdate(release) => {
-            kerm_core::update::spawn_install_update(app, path, release, ctx.tx.clone(), wrap);
-        }
-        SessionEffect::Notify {
-            title,
-            body,
-            desktop,
-            bell,
-        } => {
-            #[cfg(test)]
-            if ctx.fake_io {
-                return;
-            }
-            dispatch_notification(ctx.notify_caps, &title, &body, desktop, bell);
-        }
-        SessionEffect::SetWindowTitle(title) => {
-            #[cfg(test)]
-            if ctx.fake_io {
-                return;
-            }
-            apply_window_title(&title);
-        }
-        _ => {}
-    }
-}
-
 fn dispatch_query_effect(
     ctx: &RuntimeContext,
     effect: QueryEffect,
@@ -256,20 +221,24 @@ fn dispatch_query_effect(
             generation,
             subdomain,
             team_id,
-        } => {
-            let params = RefreshChannelsParams {
+        } => spawn_refresh_channels(
+            ctx,
+            RefreshChannelsParams {
                 generation,
                 subdomain,
                 team_id,
                 me_id,
-            };
-            spawn_refresh_channels(ctx, params, known_users);
-        }
+            },
+            known_users,
+        ),
         QueryEffect::RefreshStatuses {
             generation,
             subdomain,
             user_ids,
         } => spawn_refresh_statuses(ctx, generation, subdomain, user_ids),
+        other @ (QueryEffect::RefreshMe { .. }
+        | QueryEffect::RefreshUsers { .. }
+        | QueryEffect::RefreshCustomEmojis { .. }) => spawn_profile_or_emoji_refresh(ctx, other),
         other @ (QueryEffect::SearchPosts(_) | QueryEffect::LoadFlaggedPosts(_)) => {
             spawn_search_effect(ctx, other, known_users);
         }

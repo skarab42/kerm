@@ -21,6 +21,7 @@ struct PostListQueryJob {
     subdomain: Subdomain,
     team_id: Uuid,
     terms: Option<String>,
+    background: bool,
     pending_bookmarks: WriteBarrier,
 }
 
@@ -36,6 +37,7 @@ pub(super) fn spawn_search_effect(
             subdomain: p.subdomain,
             team_id: p.team_id,
             terms: Some(p.terms),
+            background: false,
             pending_bookmarks: WriteBarrier::default(),
         },
         QueryEffect::LoadFlaggedPosts(p) => {
@@ -48,6 +50,7 @@ pub(super) fn spawn_search_effect(
                 subdomain: p.subdomain,
                 team_id: p.team_id,
                 terms: None,
+                background: p.background,
                 pending_bookmarks,
             }
         }
@@ -80,6 +83,7 @@ fn spawn_post_list_query(ctx: &RuntimeContext, job: PostListQueryJob, known_user
                 request_id,
                 posts,
                 users,
+                background: job.background,
             }),
             Err(err) => load_error_to_action_with(&err, &env_display, generation, |message| {
                 if is_search {
@@ -93,6 +97,7 @@ fn spawn_post_list_query(ctx: &RuntimeContext, job: PostListQueryJob, known_user
                         generation,
                         request_id,
                         message,
+                        background: job.background,
                     })
                 }
             }),

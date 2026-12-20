@@ -1,20 +1,13 @@
 //! Pusher v7 real-time event handling and post-disconnect resynchronization.
 
-use std::time::Instant;
+mod dispatch;
 
 use kerm_chat_api::{PostPageCursor, Subdomain};
-use kerm_chat_core::realtime::{
-    extract_deleted_post_target, extract_ephemeral_post, extract_event_channel_id,
-    extract_event_post, is_scheduled_post_event, is_thread_meta_event,
-};
-use kerm_chat_rt::{
-    ConnectionState, EVENT_EPHEMERAL_MESSAGE, EVENT_POST_DELETED, EVENT_POST_EDITED, EVENT_POSTED,
-    EventScope, RealtimeEvent,
-};
-use serde_json::Value;
+use kerm_chat_rt::{ConnectionState, RealtimeEvent};
 use tracing::warn;
 use uuid::Uuid;
 
+use self::dispatch::handle_realtime_scope;
 use super::{
     Effect, QueryEffect, SessionEffect,
     params::{PostLoadParams, ThreadLoadParams},
@@ -192,132 +185,4 @@ fn push_open_thread_refresh(
             coalesce: true,
         },
     )));
-}
-
-fn handle_realtime_scope(
-    state: &mut AppState,
-    scope: EventScope,
-    event_name: &str,
-    data: Option<&Value>,
-) -> Vec<Effect> {
-    let Some(server) = state.active_server() else {
-        return Vec::new();
-    };
-    let subdomain = server.name.clone();
-    let team_id = server.effective_team_id();
-
-    let generation = state.workspace_generation;
-    match scope {
-        EventScope::Posts => {
-            handle_realtime_posts_event(state, generation, subdomain, team_id, (event_name, data))
-        }
-        EventScope::Channels => vec![Effect::Query(QueryEffect::RefreshChannels {
-            generation,
-            subdomain,
-            team_id,
-        })],
-        EventScope::Status => {
-            let mut effects = Vec::new();
-            push_status_refresh(state, generation, &subdomain, &mut effects);
-            effects
-        }
-    }
-}
-
-fn handle_realtime_posts_event(
-    state: &mut AppState,
-    generation: u64,
-    subdomain: Subdomain,
-    team_id: Uuid,
-    (event_name, data): (&str, Option<&Value>),
-) -> Vec<Effect> {
-    if event_name == EVENT_EPHEMERAL_MESSAGE {
-        apply_realtime_ephemeral_message(state, data);
-        return Vec::new();
-    }
-    if is_scheduled_post_event(event_name) {
-        let request_id = state.drafts_view.next_scheduled_request_id();
-        return vec![Effect::Query(QueryEffect::LoadScheduledPosts {
-            generation,
-            request_id,
-            subdomain,
-            team_id,
-        })];
-    }
-    let mut effects = vec![Effect::Query(QueryEffect::RefreshChannels {
-        generation,
-        subdomain: subdomain.clone(),
-        team_id,
-    })];
-    if let Some(payload) = data {
-        apply_realtime_post_mutation(state, event_name, payload);
-        if event_name == EVENT_POSTED
-            && let Some(post) = extract_event_post(payload)
-            && let Some(effect) =
-                super::notify::maybe_notify_incoming_post(state, &post, Instant::now())
-        {
-            effects.push(effect);
-        }
-    }
-    push_post_event_stream_refreshes(
-        state,
-        generation,
-        subdomain,
-        (event_name, data),
-        &mut effects,
-    );
-    effects
-}
-
-fn apply_realtime_ephemeral_message(state: &mut AppState, data: Option<&Value>) {
-    if let Some(payload) = data
-        && let Some(post) = extract_ephemeral_post(payload, crate::format::current_unix_ms())
-    {
-        state.inject_ephemeral_post(post);
-    }
-}
-
-fn push_post_event_stream_refreshes(
-    state: &mut AppState,
-    generation: u64,
-    subdomain: Subdomain,
-    (event_name, data): (&str, Option<&Value>),
-    effects: &mut Vec<Effect>,
-) {
-    let is_thread_meta_event = is_thread_meta_event(event_name);
-    let event_channel = data.and_then(extract_event_channel_id);
-    if !is_thread_meta_event
-        && let Some(channel_id) = state.active_channel_id
-        && event_channel.is_none_or(|id| id == channel_id)
-    {
-        push_active_channel_refresh(state, generation, subdomain.clone(), channel_id, effects);
-    }
-    if !is_thread_meta_event
-        && let Some(thread_ch) = state.thread.as_deref().map(|t| t.session.channel_id)
-        && state.active_channel_id != Some(thread_ch)
-        && event_channel.is_none_or(|id| id == thread_ch)
-    {
-        push_open_thread_refresh(state, generation, subdomain, thread_ch, effects);
-    }
-    if state.main_view == MainView::Threads {
-        effects.extend(super::threads_view::refresh_threads_view(state));
-    }
-}
-
-fn apply_realtime_post_mutation(state: &mut AppState, event_name: &str, data: &Value) {
-    match event_name {
-        EVENT_POST_EDITED => {
-            if let Some(post) = extract_event_post(data) {
-                state.apply_realtime_post_edit(&post);
-            }
-        }
-        EVENT_POST_DELETED => {
-            if let Some((channel_id, post_id)) = extract_deleted_post_target(data)
-                && state.is_channel_visible(channel_id)
-            {
-                state.remove_post_by_id(post_id);
-            }
-        }
-        _ => {}
-    }
 }

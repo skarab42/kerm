@@ -54,7 +54,7 @@ fn emit_set_flagged(state: &mut AppState, post_id: uuid::Uuid, flagged: bool) ->
         return Vec::new();
     };
     let (subdomain, generation) = (server.name.clone(), state.workspace_generation);
-    let request_id = state.next_search_request_id();
+    let request_id = state.next_flagged_request_id();
     state.bookmark_request_ids.insert(post_id, request_id);
     let msg = if flagged {
         state.flagged_post_ids.insert(post_id);
@@ -264,7 +264,7 @@ fn load_saved_posts_effect(state: &mut AppState) -> Vec<Effect> {
     let Some((subdomain, team_id)) = active_team(state) else {
         return Vec::new();
     };
-    let (generation, request_id) = (state.workspace_generation, state.next_search_request_id());
+    let (generation, request_id) = (state.workspace_generation, state.next_flagged_request_id());
     if let Overlay::Search(modal) = &mut state.overlay {
         modal.loading = true;
         modal.request_id = request_id;
@@ -274,8 +274,29 @@ fn load_saved_posts_effect(state: &mut AppState) -> Vec<Effect> {
         request_id,
         subdomain,
         team_id,
+        background: false,
     };
     vec![Effect::Query(QueryEffect::LoadFlaggedPosts(params))]
+}
+
+/// Emits a background flagged-posts reload without clobbering an active Search tab query.
+pub(super) fn refresh_flagged_posts_background(state: &mut AppState) -> Option<Effect> {
+    let (subdomain, team_id) = active_team(state)?;
+    let (generation, request_id) = (state.workspace_generation, state.next_flagged_request_id());
+    if let Overlay::Search(modal) = &mut state.overlay
+        && modal.tab == SearchTab::Saved
+    {
+        modal.request_id = request_id;
+    }
+    Some(Effect::Query(QueryEffect::LoadFlaggedPosts(
+        FlaggedPostsParams {
+            generation,
+            request_id,
+            subdomain,
+            team_id,
+            background: true,
+        },
+    )))
 }
 
 /// Applies async search, flagged-post load, and bookmark-toggle failure actions.
@@ -292,17 +313,19 @@ pub(super) fn reduce_search(state: &mut AppState, action: SearchAction) -> Vec<E
             request_id,
             posts,
             users,
-        } => state.apply_flagged_loaded(generation, request_id, &posts, users),
+            background,
+        } => state.apply_flagged_loaded((generation, request_id), &posts, users, background),
         SearchAction::SearchFailed {
             generation,
             request_id,
             message,
-        }
-        | SearchAction::FlaggedFailed {
+        } => state.apply_search_failed(generation, request_id, message),
+        SearchAction::FlaggedFailed {
             generation,
             request_id,
             message,
-        } => state.apply_search_failed(generation, request_id, message),
+            background,
+        } => state.apply_flagged_failed(generation, request_id, message, background),
         SearchAction::SetFlaggedFailed {
             generation,
             request_id,

@@ -42,6 +42,8 @@ mod post_items_picker_tests;
 mod posts;
 mod reactions;
 mod realtime;
+#[cfg(test)]
+mod realtime_tests;
 mod remind_picker;
 #[cfg(test)]
 mod remind_picker_tests;
@@ -168,6 +170,15 @@ fn reduce_workspace(state: &mut AppState, action: WorkspaceAction) -> Vec<Effect
             generation,
             statuses,
         } => workspace::apply_statuses_refresh(state, generation, statuses),
+        WorkspaceAction::MeRefreshed { generation, me } => {
+            workspace::apply_me_refresh(state, generation, *me)
+        }
+        WorkspaceAction::UsersRefreshed { generation, users } => {
+            workspace::apply_users_refresh(state, generation, users)
+        }
+        WorkspaceAction::CustomEmojisRefreshed { generation, emojis } => {
+            workspace::apply_custom_emojis_refresh(state, generation, emojis)
+        }
         WorkspaceAction::StatusUpdated { generation, status } => {
             status_cmd::apply_status_updated(state, generation, status)
         }

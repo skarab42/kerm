@@ -58,12 +58,12 @@ pub use self::{
         apply_scheduled_post_mutation, load_scheduled_posts, send_scheduled_post_now,
     },
     search::{load_flagged_post_ids, load_flagged_posts, load_search_posts, set_post_flagged},
-    status::{clear_my_custom_status, set_my_custom_status},
+    status::{clear_my_custom_status, refresh_me, refresh_users, set_my_custom_status},
     threads::{
         ThreadMutation, UnreadThreadsTotals, apply_thread_mutation, load_post_thread,
         load_threads_list, load_unread_threads_totals, send_thread_reply,
     },
-    workspace::load_workspace,
+    workspace::{load_workspace, refresh_custom_emojis},
     workspace_target::WorkspaceTarget,
 };
 use crate::model::dm_peer_id;

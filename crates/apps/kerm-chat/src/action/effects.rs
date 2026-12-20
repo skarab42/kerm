@@ -157,6 +157,19 @@ pub(crate) enum QueryEffect {
         subdomain: Subdomain,
         user_ids: Vec<Uuid>,
     },
+    RefreshMe {
+        generation: u64,
+        subdomain: Subdomain,
+    },
+    RefreshUsers {
+        generation: u64,
+        subdomain: Subdomain,
+        user_ids: Vec<Uuid>,
+    },
+    RefreshCustomEmojis {
+        generation: u64,
+        subdomain: Subdomain,
+    },
     SearchPosts(SearchPostsParams),
     LoadFlaggedPosts(FlaggedPostsParams),
     LoadReminders(LoadRemindersParams),

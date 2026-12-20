@@ -17,6 +17,7 @@ mod media_tasks;
 mod meet_launch;
 mod meet_tasks;
 mod mutation_tasks;
+mod refresh_tasks;
 mod reminder_tasks;
 mod render_fix;
 mod scheduled_tasks;

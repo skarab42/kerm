@@ -7,10 +7,16 @@ use uuid::Uuid;
 use super::{AppState, Overlay, SearchModalState, SearchTab};
 
 impl AppState {
-    /// Allocates a new monotonic request ID for search and flagged-post modal queries.
+    /// Allocates a new monotonic request ID for search modal queries.
     pub(crate) const fn next_search_request_id(&mut self) -> u64 {
         self.search_request_id = self.search_request_id.wrapping_add(1);
         self.search_request_id
+    }
+
+    /// Allocates a new monotonic request ID for flagged-post loads and bookmark toggles.
+    pub(crate) const fn next_flagged_request_id(&mut self) -> u64 {
+        self.flagged_request_id = self.flagged_request_id.wrapping_add(1);
+        self.flagged_request_id
     }
 
     /// Returns `true` when the Search/Saved modal needs periodic ticks (spinner or search debounce).
@@ -66,57 +72,101 @@ impl AppState {
         }
         self.insert_users(users);
         if let Overlay::Search(modal) = &mut self.overlay
+            && modal.tab == SearchTab::Search
             && modal.request_id == request_id
         {
             modal.results = ordered_posts_from_list(posts);
             modal.limitations.search = posts.has_limitation;
-            if modal.tab == SearchTab::Search {
-                modal.loading = false;
-                modal.selected = 0;
-            }
+            modal.loading = false;
+            modal.selected = 0;
         }
     }
 
     /// Applies a fenced flagged-posts response to `flagged_post_ids` and the active Saved tab.
     pub(crate) fn apply_flagged_loaded(
         &mut self,
-        generation: u64,
-        request_id: u64,
+        (generation, request_id): (u64, u64),
         posts: &PostList,
         users: Vec<kerm_chat_api::models::user::User>,
+        background: bool,
     ) {
         if generation != self.workspace_generation {
             return;
         }
         self.insert_users(users);
-        if request_id != self.search_request_id {
+        if request_id != self.flagged_request_id {
             return;
         }
         self.flagged_post_ids = posts.posts.keys().copied().collect();
-        if let Overlay::Search(modal) = &mut self.overlay
-            && modal.request_id == request_id
-        {
+        let clamp_saved_selection = if let Overlay::Search(modal) = &mut self.overlay {
+            let was_loaded = modal.saved_loaded;
             modal.saved_posts = ordered_posts_from_list(posts);
             modal.saved_loaded = true;
             modal.limitations.saved = posts.has_limitation;
             if modal.tab == SearchTab::Saved {
                 modal.loading = false;
-                modal.selected = 0;
+                if !background || !was_loaded {
+                    modal.selected = 0;
+                    false
+                } else {
+                    true
+                }
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+        if clamp_saved_selection {
+            let len = match &self.overlay {
+                Overlay::Search(modal) => self.search_modal_visible_posts(modal).len(),
+                _ => 0,
+            };
+            if let Overlay::Search(modal) = &mut self.overlay {
+                modal.selected = modal.selected.min(len.saturating_sub(1));
             }
         }
     }
 
-    /// Clears modal loading state and surfaces an error banner for a fenced search/flagged failure.
+    /// Clears modal loading state and surfaces an error banner for a fenced search failure.
     pub(crate) fn apply_search_failed(
         &mut self,
         generation: u64,
         request_id: u64,
         message: String,
     ) {
+        self.apply_tab_query_failed((generation, request_id), SearchTab::Search, message, false);
+    }
+
+    /// Clears Saved-tab loading state on a fenced flagged-posts failure, suppressing banners for
+    /// background realtime refreshes.
+    pub(crate) fn apply_flagged_failed(
+        &mut self,
+        generation: u64,
+        request_id: u64,
+        message: String,
+        background: bool,
+    ) {
+        self.apply_tab_query_failed(
+            (generation, request_id),
+            SearchTab::Saved,
+            message,
+            background,
+        );
+    }
+
+    fn apply_tab_query_failed(
+        &mut self,
+        (generation, request_id): (u64, u64),
+        tab: SearchTab,
+        message: String,
+        background: bool,
+    ) {
         if generation != self.workspace_generation {
             return;
         }
         let matched = if let Overlay::Search(modal) = &mut self.overlay
+            && modal.tab == tab
             && modal.request_id == request_id
         {
             modal.loading = false;
@@ -124,7 +174,7 @@ impl AppState {
         } else {
             false
         };
-        if matched {
+        if matched && !background {
             self.set_error(message);
         }
     }

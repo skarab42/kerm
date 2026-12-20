@@ -103,6 +103,8 @@ pub(super) fn test_runtime_context(
         realtime: None,
         channels_refresh: RefreshCoalescer::default(),
         statuses_refresh: RefreshCoalescer::default(),
+        me_refresh: RefreshCoalescer::default(),
+        custom_emojis_refresh: RefreshCoalescer::default(),
         posts_refresh: RefreshCoalescer::default(),
         thread_refresh: RefreshCoalescer::default(),
         threads_list_refresh: RefreshCoalescer::default(),
