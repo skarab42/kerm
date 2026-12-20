@@ -49,8 +49,7 @@ layouts whose correctness depends on emoji rendering.
 ## 2. The Rules
 
 1. **Store text unmodified.** Never strip or replace combining marks, ZWJ,
-   or variation selectors "to be safe" — that corrupts the data (see
-   `rtl-and-bidi.md` for the same rule about Arabic).
+   or variation selectors "to be safe" — that corrupts the data.
 2. **Measure with a display-width function, not `len()`.** Every layout
    decision — column widths, padding, truncation, centering, cursor
    position — uses display width.
@@ -64,17 +63,15 @@ layouts whose correctness depends on emoji rendering.
 6. **Never index by byte offset** into text for cursor math. Use
    character/cluster offsets.
 
-### Width helpers per ecosystem
+### Width helpers in `kerm` (Rust)
 
-| Ecosystem | Helper |
+| Helper | Usage |
 |---|---|
-| Rust | `unicode-width` crate: `"中文".width()` |
-| Go | `github.com/mattn/go-runewidth` or `github.com/rivo/uniseg` (Lip Gloss uses uniseg internally) |
-| Python | `wcwidth` package: `wcswidth("中文")`; Textual/Rich do this internally |
-| TypeScript | `string-width` npm package (Ink/cli-truncate already use it) |
+| `unicode-width` crate | `"中文".width()` |
+| `kerm_tui::text::{truncate_to_width, truncate_middle}` | Width-aware truncation with `…` for labels, titles, and paths |
 
-Prefer whatever the chosen framework already depends on — don't add a
-second width implementation (see the dependency rule in `SKILL.md`).
+Prefer whatever the workspace already depends on — don't add a second
+width implementation (see `AGENTS.md` §1).
 
 ---
 
@@ -128,8 +125,7 @@ Both end at the same cell — that is the whole point of width-aware padding.
 
 ## 5. Required Tests
 
-Unicode behavior is testable — add cases like these to the unit suite
-(see `testing-tuis.md`):
+Unicode behavior is testable — add cases like these to the unit suite:
 
 ```text
 width("Hello") == 5

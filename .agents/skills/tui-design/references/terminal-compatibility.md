@@ -66,7 +66,7 @@ For each optional feature, the graceful-degradation chain:
 | Clipboard write | Emit OSC 52 only when emulator known to support it | Show the text and tell the user to copy; `xclip`/`pbcopy` as optional bridge |
 | Synchronized output | Wrap frames in `\x1b[?2026h/l` unconditionally | Harmless no-op on terminals without it |
 | Kitty keyboard | Probe via `\x1b[?u`; or just parse both legacy and kitty forms | Legacy key parsing loses Shift+Enter and some disambiguation |
-| BiDi | Cannot probe; render logical text always | If emulator lacks BiDi, Arabic shows LTR — document this (see `rtl-and-bidi.md`) |
+| BiDi | Cannot probe; render logical text always | If emulator lacks BiDi, Arabic shows LTR — document this |
 | Alternate screen | Universal baseline — always safe | n/a |
 
 Rules:
@@ -123,8 +123,7 @@ Notes:
   emulator identities (`iTerm.app`, `vscode`, `ghostty`) when `TERM` is
   generic — e.g. to log which emulator the user is actually on or to
   enable emulator-specific extras.
-- Frameworks differ: Lip Gloss (termenv), Textual (rich), and Ink (chalk)
-  auto-downgrade colors to the detected profile; **Ratatui does not** —
+- **Ratatui does not auto-downgrade colors** to the detected profile —
   pick `Color::Rgb` vs `Color::Indexed(n)` yourself from the tier.
 - Define the palette once per tier (or map truecolor → 256 cube → 16 ANSI
   names) instead of scattering raw color values through view code.
@@ -147,8 +146,7 @@ Three families exist, and key *identity* differs between them:
 Consequences for the agent:
 
 - Support the legacy forms first; treat kitty protocol as an enhancement
-  (Ratatui: `PushKeyboardEnhancementFlags`; Bubble Tea: recent versions
-  negotiate it automatically).
+  (Ratatui: `PushKeyboardEnhancementFlags`).
 - **Never bind**: `Ctrl+C` (SIGINT — users expect quit; catch it, don't
   repurpose) and `Ctrl+Z` (SIGTSTP/suspend). `Ctrl+S`/`Ctrl+Q` are
   XOFF/XON flow control — dead keys unless the app disables flow control
@@ -189,4 +187,4 @@ Unsupported:  BiDi shaping by the app (rendered by the emulator)
 
 And the app must behave when requirements are missing: mono palette,
 keyboard-only navigation, plain-text links. See `review-checklist.md`
-(Terminal Resilience) and `troubleshooting.md` for when reality diverges.
+(Terminal Resilience).
