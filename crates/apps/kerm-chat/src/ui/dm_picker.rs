@@ -104,13 +104,17 @@ fn dm_row_line(
     } else {
         Style::default().fg(theme.text_muted)
     };
+    let self_suffix = state
+        .is_me(candidate.user.id)
+        .then(|| format!(" {}", t!("sidebar.self_dm_suffix")));
+    let self_suffix_width = self_suffix.as_deref().map_or(0, |s| Span::raw(s).width());
     let tag = candidate
         .existing_dm_id
         .is_none()
         .then(|| format!("  {}", t!("switcher.new_dm")));
     let tag_width = tag.as_deref().map_or(0, |s| Span::raw(s).width());
     let prefix_width = Span::raw(marker).width() + Span::raw(dot).width() + 1;
-    let body_budget = width.saturating_sub(prefix_width + tag_width);
+    let body_budget = width.saturating_sub(prefix_width + self_suffix_width + tag_width);
 
     let display = sanitize_terminal_text(candidate.user.display_label());
     let handle = sanitize_terminal_text(&candidate.user.username);
@@ -126,6 +130,9 @@ fn dm_row_line(
         base_style,
         muted_style,
     ));
+    if let Some(suffix) = self_suffix {
+        spans.push(Span::styled(suffix, muted_style));
+    }
     if let Some(tag_text) = tag {
         spans.push(Span::styled(
             tag_text,

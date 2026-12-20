@@ -1,11 +1,15 @@
 //! State and candidate ranking for the `/msg` DM user picker and `Ctrl+K` New DM entries.
 
 use kerm_chat_api::models::{channel::Channel, user::User};
-use kerm_chat_core::lookup;
 pub(crate) use kerm_chat_core::lookup::{DmCandidate, SwitcherItem};
+use kerm_chat_core::{
+    lookup,
+    model::{is_deactivated_dm, is_self_dm},
+};
+use rust_i18n::t;
 use uuid::Uuid;
 
-use super::{AppState, Overlay};
+use super::{AppState, ChannelEntry, Overlay};
 
 /// Interactive state for the `/msg` user search & DM creation modal.
 #[derive(Debug, Clone)]
@@ -69,12 +73,71 @@ impl AppState {
         lookup::existing_dm_for_user(&self.channel_entries, me_id, user_id)
     }
 
+    /// Returns `true` when `user_id` matches the authenticated user.
+    #[must_use]
+    pub(crate) fn is_me(&self, user_id: Uuid) -> bool {
+        self.me.as_ref().is_some_and(|me| me.id == user_id)
+    }
+
+    /// Returns `true` when `channel` is the authenticated user's Self-DM.
+    #[must_use]
+    pub(crate) fn is_self_dm(&self, channel: &Channel) -> bool {
+        is_self_dm(channel, self.me.as_ref().map(|me| me.id))
+    }
+
+    /// Formats a sanitized channel display label, appending the localized `(you)` suffix
+    /// when `entry` is the authenticated user's Self-DM.
+    #[must_use]
+    pub(crate) fn format_channel_label(&self, entry: &ChannelEntry) -> String {
+        let label = crate::format::sanitize_terminal_text(&entry.label);
+        if self.is_self_dm(&entry.channel) {
+            format!("{label} {}", t!("sidebar.self_dm_suffix"))
+        } else {
+            label
+        }
+    }
+
+    /// Returns `true` when `channel_id` is a 1-on-1 DM with a deactivated peer (`delete_at > 0`).
+    #[must_use]
+    pub(crate) fn is_channel_deactivated_dm(&self, channel_id: Uuid) -> bool {
+        let me_id = self.me.as_ref().map(|me| me.id);
+        self.channels
+            .iter()
+            .find(|ch| ch.id == channel_id)
+            .is_some_and(|ch| is_deactivated_dm(ch, me_id, &self.users))
+    }
+
+    /// Returns `true` when the active channel is a 1-on-1 DM with a deactivated peer.
+    #[must_use]
+    pub(crate) fn is_active_channel_deactivated_dm(&self) -> bool {
+        self.active_channel_id
+            .is_some_and(|id| self.is_channel_deactivated_dm(id))
+    }
+
+    /// Returns `true` when the open thread belongs to a 1-on-1 DM with a deactivated peer.
+    #[must_use]
+    pub(crate) fn is_thread_deactivated_dm(&self) -> bool {
+        self.thread
+            .as_deref()
+            .is_some_and(|thread| self.is_channel_deactivated_dm(thread.session.channel_id))
+    }
+
+    /// Returns `true` when the main (`in_thread = false`) or thread (`in_thread = true`) composer
+    /// targets a deactivated 1-on-1 DM and must reject outgoing messages.
+    #[must_use]
+    pub(crate) fn is_composer_read_only(&self, in_thread: bool) -> bool {
+        if in_thread {
+            self.is_thread_deactivated_dm()
+        } else {
+            self.is_active_channel_deactivated_dm()
+        }
+    }
+
     /// Finds an active cached user whose username matches `needle` case-insensitively,
-    /// excluding the authenticated user and deleted accounts.
+    /// excluding deleted accounts (the authenticated user is eligible for Self-DM).
     #[must_use]
     pub(crate) fn find_exact_cached_user(&self, needle: &str) -> Option<Uuid> {
-        let me_id = self.me.as_ref().map(|m| m.id);
-        lookup::find_exact_cached_user(&self.users, me_id, needle)
+        lookup::find_exact_cached_user(&self.users, needle)
     }
 
     /// Returns deduplicated, locally filtered, deterministically ranked DM picker candidates

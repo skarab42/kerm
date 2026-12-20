@@ -231,8 +231,8 @@ fn slash_msg_unknown_user_searches_server_and_disambiguates_multiple_matches() {
 }
 
 #[test]
-fn slash_msg_direct_search_empty_after_filtering_self_and_deleted_shows_error() {
-    let (mut state, me_id, _dm_alice) = setup_state();
+fn slash_msg_direct_search_empty_after_filtering_deleted_shows_error() {
+    let (mut state, _me_id, _dm_alice) = setup_state();
     let generation = state.workspace_generation;
     let req_id = state.next_dm_search_request_id();
     reduce(
@@ -241,14 +241,155 @@ fn slash_msg_direct_search_empty_after_filtering_self_and_deleted_shows_error() 
             generation,
             request_id: req_id,
             query: "ghost".to_owned(),
-            users: vec![
-                make_user(23, "ghost", None, 1_700_000_000_000),
-                make_user(me_id.as_u128(), "me", None, 0),
-            ],
+            users: vec![make_user(23, "ghost", None, 1_700_000_000_000)],
             direct_command: true,
             pending_message: None,
         }),
     );
+    assert!(matches!(state.banner, Some(ref b) if b.kind == BannerKind::Error));
+}
+
+#[test]
+fn slash_msg_and_quick_switcher_support_self_dm() {
+    let (mut state, me_id, _dm_alice) = setup_state();
+    state.insert_users([make_user(me_id.as_u128(), "me", Some("My Name"), 0)]);
+
+    let effects = type_and_enter(&mut state, "/msg me personal note");
+    assert!(matches!(
+        &effects[..],
+        [Effect::Query(QueryEffect::CreateDirectChannel(CreateDirectChannelParams {
+            my_user_id,
+            target_user_id,
+            pending_message: Some(msg),
+            ..
+        }))] if *my_user_id == me_id && *target_user_id == me_id && msg == "personal note"
+    ));
+
+    state.open_overlay(Overlay::QuickSwitcher(QuickSwitcherState {
+        query: "me".to_owned(),
+        selected: 0,
+    }));
+    let sw_effects = reduce(&mut state, key(KeyCode::Enter));
+    assert!(matches!(
+        &sw_effects[..],
+        [Effect::Query(QueryEffect::CreateDirectChannel(CreateDirectChannelParams {
+            my_user_id,
+            target_user_id,
+            ..
+        }))] if *my_user_id == me_id && *target_user_id == me_id
+    ));
+
+    let generation = state.workspace_generation;
+    let req_id = state.next_dm_search_request_id();
+    let search_fx = reduce(
+        &mut state,
+        Action::Dm(DmAction::UsersSearched {
+            generation,
+            request_id: req_id,
+            query: "me".to_owned(),
+            users: vec![make_user(me_id.as_u128(), "me", Some("My Name"), 0)],
+            direct_command: true,
+            pending_message: None,
+        }),
+    );
+    assert!(matches!(
+        &search_fx[..],
+        [Effect::Query(QueryEffect::CreateDirectChannel(CreateDirectChannelParams {
+            my_user_id,
+            target_user_id,
+            ..
+        }))] if *my_user_id == me_id && *target_user_id == me_id
+    ));
+}
+
+fn setup_deactivated_dm() -> (AppState, Uuid, Uuid) {
+    let (mut state, me_id, _dm_alice) = setup_state();
+    let bob_id = Uuid::from_u128(77);
+    let dm_bob_id = Uuid::from_u128(177);
+    state.channels.push(make_channel(
+        dm_bob_id.as_u128(),
+        ChannelType::Direct,
+        &format!("{me_id}__{bob_id}"),
+        "",
+    ));
+    state.insert_users([make_user(
+        bob_id.as_u128(),
+        "bob",
+        Some("Bob Gone"),
+        1_700_000_000_000,
+    )]);
+    state.rebuild_sidebar();
+    (state, bob_id, dm_bob_id)
+}
+
+#[test]
+fn deactivated_dm_blocks_channel_messages_attachments_and_scheduling() {
+    let (mut state, _bob_id, dm_bob_id) = setup_deactivated_dm();
+
+    let msg_fx = type_and_enter(&mut state, "/msg bob hello");
+    assert_eq!(state.active_channel_id, Some(dm_bob_id));
+    assert!(
+        !msg_fx
+            .iter()
+            .any(|e| matches!(e, Effect::Post(PostEffect::SendMessage { .. })))
+    );
+    assert!(matches!(state.banner, Some(ref b) if b.kind == BannerKind::Error));
+
+    state.clear_banner();
+    assert_eq!(type_and_enter(&mut state, "still there?"), Vec::new());
+    assert!(matches!(state.banner, Some(ref b) if b.kind == BannerKind::Error));
+    assert_eq!(state.composer.lines().join("\n"), "still there?");
+
+    state.clear_composer();
+    for cmd in ["/me waves", "/attach clipboard", "/schedule +30m hi"] {
+        state.clear_banner();
+        let fx = type_and_enter(&mut state, cmd);
+        assert!(
+            !fx.iter()
+                .any(|e| matches!(e, Effect::Post(_) | Effect::Media(_))),
+            "expected {cmd} to be blocked, got {fx:?}"
+        );
+        assert!(matches!(state.banner, Some(ref b) if b.kind == BannerKind::Error));
+    }
+    state.composer.insert_str("draft");
+    state.clear_banner();
+    let alt_s = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::ALT)),
+    );
+    assert_eq!(alt_s, Vec::new());
+    assert_eq!(state.overlay, Overlay::None);
+    assert!(matches!(state.banner, Some(ref b) if b.kind == BannerKind::Error));
+
+    state.clear_composer();
+    let _ = type_and_enter(&mut state, "/help");
+    assert_eq!(state.overlay, Overlay::Help);
+}
+
+#[test]
+fn deactivated_dm_blocks_thread_replies_and_thread_scheduling() {
+    let (mut state, bob_id, dm_bob_id) = setup_deactivated_dm();
+    let root: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(501),
+        "channel_id": dm_bob_id,
+        "user_id": bob_id,
+        "message": "last message",
+        "create_at": 1_000_u64,
+    }))
+    .unwrap_or_else(|e| unreachable!("{e}"));
+    state.open_thread(dm_bob_id, root);
+
+    state.clear_banner();
+    assert_eq!(type_and_enter(&mut state, "thread reply"), Vec::new());
+    assert!(matches!(state.banner, Some(ref b) if b.kind == BannerKind::Error));
+
+    state.clear_banner();
+    let thread_alt_s = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::ALT)),
+    );
+    assert_eq!(thread_alt_s, Vec::new());
+    assert_eq!(state.overlay, Overlay::None);
     assert!(matches!(state.banner, Some(ref b) if b.kind == BannerKind::Error));
 }
 

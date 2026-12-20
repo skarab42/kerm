@@ -71,11 +71,12 @@ impl AppState {
         self.stream_ref(in_thread)?.selected_post()
     }
 
-    /// Returns the latest non-system post in the active channel authored by `me`.
+    /// Returns the latest editable own non-ephemeral post in the active channel (`in_thread = false`)
+    /// or open thread (`in_thread = true`).
     #[must_use]
-    pub(crate) fn latest_own_post(&self) -> Option<&Post> {
+    pub(crate) fn latest_own_post(&self, in_thread: bool) -> Option<&Post> {
         let me_id = self.me.as_ref()?.id;
-        self.stream.latest_own_post(me_id)
+        self.stream_ref(in_thread)?.latest_own_post(me_id)
     }
 
     /// Updates an already-loaded post in-place in the active channel and/or open thread

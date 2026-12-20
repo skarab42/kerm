@@ -141,6 +141,7 @@ fn populate_workspace_snapshot(state: &mut AppState, snapshot: WorkspaceSnapshot
         .collect();
     state.reminder_custom_date = snapshot.reminder_custom_date;
     state.users = snapshot.users.into_iter().map(|u| (u.id, u)).collect();
+    cache_authenticated_user(state);
     state.statuses = snapshot.statuses;
     state.load_status = LoadStatus::Ready;
     state.clear_banner();
@@ -150,6 +151,26 @@ fn populate_workspace_snapshot(state: &mut AppState, snapshot: WorkspaceSnapshot
     state.rebuild_sidebar();
     state.sync_composer_placeholder();
     state.sync_composer_focus();
+}
+
+fn cache_authenticated_user(state: &mut AppState) {
+    let Some(me) = state.me.as_ref() else {
+        return;
+    };
+    state
+        .users
+        .entry(me.id)
+        .or_insert_with(|| kerm_chat_api::models::user::User {
+            id: me.id,
+            user_id: Some(me.user_id),
+            username: me.username.clone(),
+            first_name: me.first_name.clone(),
+            last_name: me.last_name.clone(),
+            nickname: me.nickname.clone(),
+            is_bot: me.is_bot,
+            delete_at: 0,
+            public_picture_url: me.public_picture_url.clone(),
+        });
 }
 
 fn decode_custom_status(me: &kerm_chat_api::models::user::CurrentUser) -> Option<CustomStatus> {

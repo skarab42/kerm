@@ -34,6 +34,7 @@ channels = "CANAUX"
 direct_messages = "MESSAGES DIRECTS"
 muted = "MUETS"
 empty = "Aucun canal disponible"
+self_dm_suffix = "(toi)"
 
 [messages]
 title = "Messages"
@@ -74,6 +75,9 @@ jump_channel_unavailable = "Le canal référencé n'est pas accessible dans cet 
 [composer]
 placeholder = "Écrire dans %{channel}..."
 placeholder_empty = "Sélectionne un canal pour écrire..."
+deactivated_dm_placeholder = "Envoi désactivé (utilise /commandes)..."
+deactivated_dm_banner = "Lecture seule — cet utilisateur a été désactivé"
+deactivated_dm_blocked = "Impossible d'envoyer un message — cet utilisateur a été désactivé."
 
 [status]
 messages_count = "%{count} msgs"

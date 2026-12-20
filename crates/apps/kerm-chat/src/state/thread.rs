@@ -4,7 +4,7 @@ use kerm_chat_api::models::post::Post;
 pub(crate) use kerm_chat_core::thread::{
     InFlightThreadReply, LoadedThreadPage, ThreadSession, ThreadUpsertOutcome,
 };
-use kerm_tui::{CompletionVisibility, ComposerStyle, InlineCycleState};
+use kerm_tui::{CompletionVisibility, ComposerStyle, InlineCycleState, InputHistory};
 use ratatui_textarea::TextArea;
 use rust_i18n::t;
 use uuid::Uuid;
@@ -17,6 +17,7 @@ pub(crate) struct ThreadState {
     pub(crate) session: ThreadSession,
     pub(crate) stream: MessageStreamState,
     pub(crate) composer: TextArea<'static>,
+    pub(crate) input_history: InputHistory,
     pub(crate) completion_visibility: CompletionVisibility,
     pub(crate) inline_cycle: InlineCycleState,
 }
@@ -54,7 +55,11 @@ impl AppState {
     pub(crate) fn open_thread(&mut self, channel_id: Uuid, root_post: Post) -> u64 {
         let request_id = self.next_thread_request_id();
         let root_post_id = root_post.id;
-        let placeholder = t!("thread.reply_placeholder").into_owned();
+        let placeholder = if self.is_channel_deactivated_dm(channel_id) {
+            t!("composer.deactivated_dm_placeholder").into_owned()
+        } else {
+            t!("thread.reply_placeholder").into_owned()
+        };
         let composer = kerm_tui::new_composer_textarea(ComposerStyle::new(
             &self.theme,
             &placeholder,
@@ -65,6 +70,7 @@ impl AppState {
             session: ThreadSession::new(channel_id, root_post_id, request_id),
             stream: MessageStreamState::with_posts(vec![root_post]),
             composer,
+            input_history: InputHistory::default(),
             completion_visibility: CompletionVisibility::Visible,
             inline_cycle: InlineCycleState::default(),
         }));

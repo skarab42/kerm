@@ -72,7 +72,7 @@ fn render_switcher_results(
             let is_selected = start + offset == selected;
             match item {
                 SwitcherItem::Channel(entry) => {
-                    switcher_row_line(entry, is_selected, width, &state.theme)
+                    switcher_row_line(state, entry, is_selected, width, &state.theme)
                 }
                 SwitcherItem::NewDm(user) => {
                     switcher_new_dm_row_line(state, user, is_selected, width, &state.theme)
@@ -99,10 +99,13 @@ fn switcher_new_dm_row_line(
     };
     let tag = format!("  {}", t!("switcher.new_dm"));
     let reserved = Span::raw(marker).width() + Span::raw(dot).width() + 1 + Span::raw(&tag).width();
-    let label = truncate_to_width(
-        &sanitize_terminal_text(user.display_label()),
-        width.saturating_sub(reserved),
-    );
+    let raw_label = sanitize_terminal_text(user.display_label());
+    let full_label = if state.is_me(user.id) {
+        format!("{raw_label} {}", t!("sidebar.self_dm_suffix"))
+    } else {
+        raw_label
+    };
+    let label = truncate_to_width(&full_label, width.saturating_sub(reserved));
     Line::from(vec![
         Span::styled(marker.to_owned(), base_style),
         Span::styled(dot.to_owned(), Style::default().fg(dot_color)),
@@ -112,6 +115,7 @@ fn switcher_new_dm_row_line(
 }
 
 fn switcher_row_line(
+    state: &AppState,
     entry: &ChannelEntry,
     selected: bool,
     width: usize,
@@ -132,7 +136,7 @@ fn switcher_row_line(
         + 1
         + badge_span.as_ref().map_or(0, |s| 1 + s.width());
     let label = truncate_to_width(
-        &sanitize_terminal_text(&entry.label),
+        &state.format_channel_label(entry),
         width.saturating_sub(reserved),
     );
 

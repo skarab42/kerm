@@ -262,7 +262,7 @@ fn build_channel_item<'a>(
     let min_gap = usize::from(badge_w > 0);
     let max_label_w =
         width.saturating_sub(left_prefix_w + draft_w + badge_w + min_gap + trailing_pad);
-    let label = truncate_to_width(&sanitize_terminal_text(&entry.label), max_label_w);
+    let label = truncate_to_width(&state.format_channel_label(entry), max_label_w);
     let label_w = Span::raw(&label).width();
 
     let mut spans = vec![

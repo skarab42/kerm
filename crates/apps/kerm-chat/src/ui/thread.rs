@@ -100,6 +100,8 @@ fn render_thread_slot(
             &thread.session.pending_attachments,
             &state.theme,
         );
+    } else if state.is_thread_deactivated_dm() {
+        super::composer::render_deactivated_dm_line(frame, slot_area, &state.theme);
     } else if let Some(typing) = state
         .thread_typing_indicator(thread.session.channel_id, thread.session.root_post_id)
         .map(|ind| sanitize_terminal_text(&crate::i18n::format_typing_indicator(&ind)))

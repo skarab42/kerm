@@ -31,7 +31,7 @@ fn handle_composer_action(
 ) -> Vec<Effect> {
     match action {
         ChatComposerAction::EditLastPost if !state.is_editing_in(false) => {
-            begin_edit_latest_own_post(state)
+            begin_edit_latest_own_post(state, false)
         }
         ChatComposerAction::EditLastPost => Vec::new(),
         ChatComposerAction::PasteAttachment => clipboard_read_effect(state, false),
@@ -95,7 +95,7 @@ fn handle_composer_fallback_key(state: &mut AppState, key: KeyEvent) -> Vec<Effe
 fn composer_placeholder_and_focus(state: &AppState, in_thread: bool) -> (String, bool) {
     if in_thread {
         (
-            rust_i18n::t!("thread.reply_placeholder").into_owned(),
+            state.thread_composer_placeholder(),
             state.is_thread_composer_focused(),
         )
     } else {
@@ -114,23 +114,24 @@ pub(super) fn try_tab_completion(state: &mut AppState, in_thread: bool, reverse:
     let is_slash = state.is_slash_completion_mode(in_thread);
     let (placeholder, focused) = composer_placeholder_and_focus(state, in_thread);
     let style = ComposerStyle::new(&state.theme, &placeholder, focused);
-    let (textarea, visibility, inline_cycle) = if in_thread {
+    let (textarea, history, visibility, inline_cycle) = if in_thread {
         let Some(thread) = state.thread.as_deref_mut() else {
             return false;
         };
         (
             &mut thread.composer,
+            &mut thread.input_history,
             &mut thread.completion_visibility,
             &mut thread.inline_cycle,
         )
     } else {
         (
             &mut state.composer,
+            &mut state.input_history,
             &mut state.completion_visibility,
             &mut state.inline_cycle,
         )
     };
-    let history = &mut state.input_history;
     if is_slash {
         let mut ctx = ComposerContext::new(textarea, history, visibility, style);
         return kerm_tui::handle_composer_tab_key(&mut ctx, &completions, reverse);
@@ -177,6 +178,7 @@ pub(super) fn maybe_emit_typing(
     if !is_command
         && is_bare_printable_char(key)
         && let (Some(channel_id), Some(me)) = (channel_id, state.me.as_ref())
+        && !state.is_channel_deactivated_dm(channel_id)
     {
         let user_id = me.id;
         let scope = TypingScope {
@@ -194,12 +196,12 @@ pub(super) fn maybe_emit_typing(
     Vec::new()
 }
 
-fn begin_edit_latest_own_post(state: &mut AppState) -> Vec<Effect> {
-    let Some(post) = state.latest_own_post() else {
+pub(super) fn begin_edit_latest_own_post(state: &mut AppState, in_thread: bool) -> Vec<Effect> {
+    let Some(post) = state.latest_own_post(in_thread) else {
         return Vec::new();
     };
     let (id, ch_id, body) = (post.id, post.channel_id, post.message.clone());
-    enter_edit_mode(state, id, ch_id, &body, false)
+    enter_edit_mode(state, id, ch_id, &body, in_thread)
 }
 
 pub(super) fn enter_edit_mode(

@@ -36,6 +36,8 @@ pub(super) fn render_transient_overlays(
         render_editing_scheduled_line(frame, slot_area, entry.scheduled_at, &state.theme);
     } else if !state.pending_attachments.is_empty() {
         render_attachments_line(frame, slot_area, &state.pending_attachments, &state.theme);
+    } else if state.is_active_channel_deactivated_dm() {
+        render_deactivated_dm_line(frame, slot_area, &state.theme);
     } else if let Some(typing) = state
         .typing_indicator()
         .map(|ind| sanitize_terminal_text(&crate::i18n::format_typing_indicator(&ind)))
@@ -173,6 +175,22 @@ pub(super) fn render_attachments_line(
         ),
         Span::styled(trimmed, Style::default().fg(theme.accent_secondary)),
         Span::styled(format!("  {hint}"), Style::default().fg(theme.text_muted)),
+    ]);
+    frame.render_widget(Paragraph::new(line), area);
+}
+
+pub(super) fn render_deactivated_dm_line(frame: &mut Frame<'_>, area: Rect, theme: &Theme) {
+    let text = t!("composer.deactivated_dm_banner").into_owned();
+    let max_w = usize::from(area.width).saturating_sub(4);
+    let trimmed = truncate_to_width(&text, max_w);
+    let line = Line::from(vec![
+        Span::styled(
+            "  ⊘ ",
+            Style::default()
+                .fg(theme.error)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(trimmed, Style::default().fg(theme.text_muted)),
     ]);
     frame.render_widget(Paragraph::new(line), area);
 }

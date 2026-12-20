@@ -1,9 +1,12 @@
 //! Shared UI-agnostic chat domain types, constants, and pure helpers.
 
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    hash::BuildHasher,
+};
 
 use kerm_chat_api::models::{
-    channel::{Channel, ChannelCategory, ChannelMember},
+    channel::{Channel, ChannelCategory, ChannelMember, ChannelType},
     draft::Draft,
     emoji::CustomEmoji,
     scheduled::ScheduledPost,
@@ -58,6 +61,8 @@ pub struct WorkspaceSnapshot {
 }
 
 /// Extracts the other user's UUID from a kChat DM channel slug (`<uuid_a>__<uuid_b>`).
+///
+/// For a Self-DM (`<me>__<me>`), returns `Some(me)`.
 #[must_use]
 pub fn dm_peer_id(channel_name: &str, me_id: Option<Uuid>) -> Option<Uuid> {
     let (left, right) = channel_name.split_once("__")?;
@@ -67,5 +72,100 @@ pub fn dm_peer_id(channel_name: &str, me_id: Option<Uuid>) -> Option<Uuid> {
         Some(me) if a == me => Some(b),
         Some(me) if b == me => Some(a),
         _ => Some(a),
+    }
+}
+
+/// Returns `true` when `channel` is a 1-on-1 Self-DM (`<me>__<me>`) for `me_id`.
+#[must_use]
+pub fn is_self_dm(channel: &Channel, me_id: Option<Uuid>) -> bool {
+    channel.kind == ChannelType::Direct
+        && me_id.is_some()
+        && dm_peer_id(&channel.name, me_id) == me_id
+}
+
+/// Returns `true` when `channel` is a 1-on-1 DM with another user whose account is deactivated
+/// (`delete_at > 0`). Self-DMs are never considered deactivated.
+#[must_use]
+pub fn is_deactivated_dm<S: BuildHasher>(
+    channel: &Channel,
+    me_id: Option<Uuid>,
+    users: &HashMap<Uuid, User, S>,
+) -> bool {
+    if channel.kind != ChannelType::Direct {
+        return false;
+    }
+    let Some(peer_id) = dm_peer_id(&channel.name, me_id) else {
+        return false;
+    };
+    if Some(peer_id) == me_id {
+        return false;
+    }
+    users.get(&peer_id).is_some_and(|user| user.delete_at > 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn channel(kind: &str, name: &str) -> Result<Channel, serde_json::Error> {
+        serde_json::from_value(json!({
+            "id": Uuid::from_u128(99),
+            "team_id": Uuid::from_u128(1),
+            "type": kind,
+            "display_name": "",
+            "name": name,
+        }))
+    }
+
+    fn user(id: Uuid, username: &str, delete_at: u64) -> Result<User, serde_json::Error> {
+        serde_json::from_value(json!({
+            "id": id,
+            "username": username,
+            "delete_at": delete_at,
+        }))
+    }
+
+    #[test]
+    fn is_self_dm_matches_only_direct_channels_with_me_on_both_sides()
+    -> Result<(), serde_json::Error> {
+        let me = Uuid::from_u128(10);
+        let peer = Uuid::from_u128(11);
+        let self_dm = channel("D", &format!("{me}__{me}"))?;
+        let peer_dm = channel("D", &format!("{me}__{peer}"))?;
+        let public = channel("O", &format!("{me}__{me}"))?;
+
+        assert!(is_self_dm(&self_dm, Some(me)));
+        assert!(!is_self_dm(&self_dm, None));
+        assert!(!is_self_dm(&peer_dm, Some(me)));
+        assert!(!is_self_dm(&public, Some(me)));
+        Ok(())
+    }
+
+    #[test]
+    fn is_deactivated_dm_requires_deactivated_non_self_peer() -> Result<(), serde_json::Error> {
+        let me = Uuid::from_u128(10);
+        let active_peer = Uuid::from_u128(11);
+        let inactive_peer = Uuid::from_u128(12);
+
+        let mut users = HashMap::new();
+        users.insert(me, user(me, "me", 1_700_000_000_000)?);
+        users.insert(active_peer, user(active_peer, "alice", 0)?);
+        users.insert(
+            inactive_peer,
+            user(inactive_peer, "bob", 1_700_000_000_000)?,
+        );
+
+        let self_dm = channel("D", &format!("{me}__{me}"))?;
+        let active_dm = channel("D", &format!("{me}__{active_peer}"))?;
+        let deactivated_dm = channel("D", &format!("{me}__{inactive_peer}"))?;
+        let public = channel("O", &format!("{me}__{inactive_peer}"))?;
+
+        assert!(is_deactivated_dm(&deactivated_dm, Some(me), &users));
+        assert!(!is_deactivated_dm(&active_dm, Some(me), &users));
+        assert!(!is_deactivated_dm(&self_dm, Some(me), &users));
+        assert!(!is_deactivated_dm(&public, Some(me), &users));
+        Ok(())
     }
 }

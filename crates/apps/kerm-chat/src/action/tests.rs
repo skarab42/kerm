@@ -7459,3 +7459,134 @@ fn thread_composer_emits_throttled_thread_scoped_typing_and_skips_slash_commands
     assert!(has_typing(&press(&mut state, 'x'), None));
     Ok(())
 }
+
+#[test]
+fn thread_composer_edit_last_post_enters_edit_mode_skipping_ephemeral_and_other_authors()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let me_id = state.me.as_ref().ok_or("me")?.id;
+    let root = make_thread_post(810, gen_id, None, "root", 1_000)?;
+    let make_reply = |id: u128, uid: Uuid, kind: Option<&str>, msg: &str, ts: u64| {
+        serde_json::from_value::<kerm_chat_api::models::post::Post>(serde_json::json!({
+            "id": Uuid::from_u128(id), "channel_id": gen_id, "user_id": uid,
+            "root_id": root.id, "type": kind, "message": msg, "create_at": ts,
+        }))
+    };
+    let own_reply = make_reply(811, me_id, None, "my thread reply", 1_100)?;
+    let other_reply = make_reply(812, Uuid::from_u128(999), None, "someone else", 1_200)?;
+    let ephemeral_own = make_reply(813, me_id, Some("system_ephemeral"), "ephemeral", 1_300)?;
+
+    state.open_thread(gen_id, root.clone());
+    if let Some(thread) = state.thread.as_deref_mut() {
+        thread.stream.buffer.posts = vec![root, own_reply.clone(), other_reply, ephemeral_own];
+    }
+    state.focus = FocusPane::ThreadComposer;
+    state.sync_composer_focus();
+
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::CONTROL)),
+    );
+    assert_eq!(
+        state.editing_post,
+        Some(crate::state::EditingPost {
+            post_id: own_reply.id,
+            channel_id: gen_id,
+            in_thread: true,
+        })
+    );
+    assert_eq!(
+        state
+            .thread
+            .as_deref()
+            .map_or_default(|t| t.composer.lines().join("\n")),
+        "my thread reply"
+    );
+    Ok(())
+}
+
+#[test]
+fn thread_composer_history_prev_and_next_recall_sent_replies_and_restore_draft()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let root = make_thread_post(820, gen_id, None, "root", 1_000)?;
+    let root_id = root.id;
+    state.open_thread(gen_id, root);
+    state.focus = FocusPane::ThreadComposer;
+    state.sync_composer_focus();
+
+    let send_reply = |s: &mut AppState, text: &str| {
+        if let Some(t) = s.thread.as_deref_mut() {
+            t.composer.insert_str(text);
+        }
+        let fx = reduce(
+            s,
+            Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        );
+        assert!(matches!(
+            &fx[..],
+            [Effect::Post(PostEffect::SendThreadReply(p))] if p.root_post_id == root_id
+        ));
+        if let Some(t) = s.thread.as_deref_mut() {
+            t.session.in_flight_reply = None;
+        }
+        s.clear_thread_composer();
+    };
+    send_reply(&mut state, "first reply");
+    send_reply(&mut state, "second reply");
+
+    let step = |s: &mut AppState, code: KeyCode| -> String {
+        reduce(s, Action::Key(KeyEvent::new(code, KeyModifiers::NONE)));
+        s.thread
+            .as_deref()
+            .map_or_default(|t| t.composer.lines().join("\n"))
+    };
+    assert_eq!(step(&mut state, KeyCode::Up), "second reply");
+    assert_eq!(step(&mut state, KeyCode::Up), "first reply");
+    assert_eq!(step(&mut state, KeyCode::Down), "second reply");
+    assert_eq!(step(&mut state, KeyCode::Down), "");
+
+    if let Some(t) = state.thread.as_deref_mut() {
+        t.composer.insert_str("fi");
+    }
+    assert_eq!(step(&mut state, KeyCode::Up), "first reply");
+    assert_eq!(step(&mut state, KeyCode::Down), "fi");
+    Ok(())
+}
+
+#[test]
+fn thread_composer_slash_me_records_command_once_without_pushing_italic_body()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, ..) = seeded_chat_state()?;
+    let root = make_thread_post(825, gen_id, None, "root", 1_000)?;
+    let root_id = root.id;
+    state.open_thread(gen_id, root);
+    state.focus = FocusPane::ThreadComposer;
+    state.sync_composer_focus();
+
+    if let Some(t) = state.thread.as_deref_mut() {
+        t.composer.insert_str("/me waves");
+    }
+    let fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert!(matches!(
+        &fx[..],
+        [Effect::Post(PostEffect::SendThreadReply(p))]
+            if p.root_post_id == root_id && p.message == "_waves_"
+    ));
+
+    let step = |s: &mut AppState, code: KeyCode| -> String {
+        reduce(s, Action::Key(KeyEvent::new(code, KeyModifiers::NONE)));
+        s.thread
+            .as_deref()
+            .map_or_default(|t| t.composer.lines().join("\n"))
+    };
+    assert_eq!(step(&mut state, KeyCode::Up), "/me waves");
+    assert_eq!(step(&mut state, KeyCode::Down), "");
+    // Second Up from empty stays on "/me waves" — "_waves_" was never pushed.
+    assert_eq!(step(&mut state, KeyCode::Up), "/me waves");
+    assert_eq!(step(&mut state, KeyCode::Up), "/me waves");
+    Ok(())
+}

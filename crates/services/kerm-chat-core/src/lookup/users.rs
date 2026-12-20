@@ -60,11 +60,10 @@ pub fn dm_map_by_peer(entries: &[ChannelEntry], me_id: Option<Uuid>) -> HashMap<
 }
 
 /// Finds an active cached user whose username matches `needle` case-insensitively,
-/// excluding the authenticated user and deleted accounts.
+/// excluding deleted accounts (the authenticated user is eligible for Self-DM).
 #[must_use]
 pub fn find_exact_cached_user<S: BuildHasher>(
     users: &HashMap<Uuid, User, S>,
-    me_id: Option<Uuid>,
     needle: &str,
 ) -> Option<Uuid> {
     let trimmed = needle.trim().trim_start_matches('@');
@@ -73,11 +72,7 @@ pub fn find_exact_cached_user<S: BuildHasher>(
     }
     users
         .values()
-        .find(|user| {
-            Some(user.id) != me_id
-                && user.delete_at == 0
-                && user.username.eq_ignore_ascii_case(trimmed)
-        })
+        .find(|user| user.delete_at == 0 && user.username.eq_ignore_ascii_case(trimmed))
         .map(|user| user.id)
 }
 
@@ -92,7 +87,7 @@ pub fn dm_picker_candidates<'a, S: BuildHasher>(
     raw_query: &str,
 ) -> Vec<DmCandidate<'a>> {
     let dm_by_peer = dm_map_by_peer(entries, me_id);
-    let merged = merge_active_users(remote, cached, me_id);
+    let merged = merge_active_users(remote, cached);
     rank_user_candidates(merged, raw_query, &dm_by_peer)
 }
 
@@ -113,9 +108,7 @@ pub fn filtered_switcher_items<'a, S: BuildHasher>(
     let empty_dm_map = HashMap::new();
     let eligible: Vec<&User> = users
         .values()
-        .filter(|user| {
-            Some(user.id) != me_id && user.delete_at == 0 && !existing_peers.contains(&user.id)
-        })
+        .filter(|user| user.delete_at == 0 && !existing_peers.contains(&user.id))
         .collect();
     let ranked = rank_user_candidates(eligible, raw_query, &empty_dm_map);
     items.extend(ranked.into_iter().map(|c| SwitcherItem::NewDm(c.user)));
@@ -125,12 +118,11 @@ pub fn filtered_switcher_items<'a, S: BuildHasher>(
 fn merge_active_users<'a, S: BuildHasher>(
     remote: &'a [User],
     cached: &'a HashMap<Uuid, User, S>,
-    me_id: Option<Uuid>,
 ) -> Vec<&'a User> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
     for user in remote.iter().chain(cached.values()) {
-        if Some(user.id) == me_id || user.delete_at > 0 {
+        if user.delete_at > 0 {
             continue;
         }
         if seen.insert(user.id) {
