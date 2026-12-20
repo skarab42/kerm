@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use kerm_chat_api::{Subdomain, models::broadcast::BroadcastAuth};
 use kerm_chat_rt::{
+    EVENT_EPHEMERAL_MESSAGE,
     backoff::ReconnectBackoff,
     event::{EventScope, classify_event_scope, normalize_event_name},
     protocol::{
@@ -76,6 +77,14 @@ fn decodes_double_encoded_connection_established_and_encodes_subscribe()
 #[test]
 fn classifies_kchat_pusher_events_and_ignores_control_frames() {
     assert_eq!(classify_event_scope("posted"), Some(EventScope::Posts));
+    assert_eq!(
+        classify_event_scope(EVENT_EPHEMERAL_MESSAGE),
+        Some(EventScope::Posts)
+    );
+    assert_eq!(
+        classify_event_scope(".Ephemeral_Message"),
+        Some(EventScope::Posts)
+    );
     assert_eq!(
         classify_event_scope(".Post_Edited"),
         Some(EventScope::Posts)

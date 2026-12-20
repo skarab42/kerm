@@ -202,12 +202,11 @@ fn command_executed_shows_ephemeral_toast_and_refreshes_channels() -> Result<(),
             channel_id: gen_id,
             root_id: None,
             command_name: "/shrug".to_owned(),
-            response: CommandResponse {
+            response: Box::new(CommandResponse {
                 response_type: Some(CommandResponseType::Ephemeral),
                 text: "  Hello \x1b[31mworld\x1b[0m  ".to_owned(),
-                goto_location: String::new(),
-                trigger_id: String::new(),
-            },
+                ..CommandResponse::default()
+            }),
         }),
     );
     assert_eq!(
@@ -227,12 +226,11 @@ fn command_executed_shows_ephemeral_toast_and_refreshes_channels() -> Result<(),
             channel_id: gen_id,
             root_id: None,
             command_name: "/shrug".to_owned(),
-            response: CommandResponse {
+            response: Box::new(CommandResponse {
                 response_type: Some(CommandResponseType::Ephemeral),
                 text: "Ignored".to_owned(),
-                goto_location: String::new(),
-                trigger_id: String::new(),
-            },
+                ..CommandResponse::default()
+            }),
         }),
     );
     assert_eq!(stale_effects, []);
@@ -254,12 +252,12 @@ fn command_executed_handles_goto_location_without_opening_browser() -> Result<()
             channel_id: gen_id,
             root_id: None,
             command_name: "/open".to_owned(),
-            response: CommandResponse {
+            response: Box::new(CommandResponse {
                 // ANSI-only text must sanitize to empty and fall through to goto_location:
                 text: "\x1b[31m\x1b[0m".to_owned(),
                 goto_location: "https://example.test/redirect".to_owned(),
                 ..CommandResponse::default()
-            },
+            }),
         }),
     );
     assert_eq!(
@@ -290,10 +288,10 @@ fn command_executed_handles_dialog_and_silent_responses() -> Result<(), serde_js
             channel_id: gen_id,
             root_id: None,
             command_name: "/poll".to_owned(),
-            response: CommandResponse {
+            response: Box::new(CommandResponse {
                 trigger_id: "trig-123".to_owned(),
                 ..CommandResponse::default()
-            },
+            }),
         }),
     );
     assert_eq!(
@@ -312,7 +310,7 @@ fn command_executed_handles_dialog_and_silent_responses() -> Result<(), serde_js
             channel_id: gen_id,
             root_id: None,
             command_name: "/header".to_owned(),
-            response: CommandResponse::default(),
+            response: Box::new(CommandResponse::default()),
         }),
     );
     assert!(state.banner.is_none());
@@ -529,7 +527,7 @@ fn command_executed_with_root_id_matches_open_thread_in_threads_view()
                 channel_id: dev_id,
                 root_id: Some(root_id),
                 command_name: cmd.to_owned(),
-                response,
+                response: Box::new(response),
             }),
         );
         assert_eq!(
@@ -559,11 +557,11 @@ fn command_executed_with_root_id_suppresses_banner_when_thread_switched_or_close
             channel_id: dev_id,
             root_id: Some(root_id),
             command_name: "/shrug".to_owned(),
-            response: CommandResponse {
+            response: Box::new(CommandResponse {
                 response_type: Some(CommandResponseType::Ephemeral),
                 text: "Stale thread".to_owned(),
                 ..CommandResponse::default()
-            },
+            }),
         }),
     );
     assert!(state.banner.is_none());
@@ -577,11 +575,11 @@ fn command_executed_with_root_id_suppresses_banner_when_thread_switched_or_close
             channel_id: dev_id,
             root_id: Some(root_id),
             command_name: "/shrug".to_owned(),
-            response: CommandResponse {
+            response: Box::new(CommandResponse {
                 response_type: Some(CommandResponseType::Ephemeral),
                 text: "Closed thread".to_owned(),
                 ..CommandResponse::default()
-            },
+            }),
         }),
     );
     assert!(state.banner.is_none());
@@ -604,11 +602,11 @@ fn command_executed_suppresses_banner_in_mismatched_main_views() -> Result<(), s
             channel_id: dev_id,
             root_id: Some(root_id),
             command_name: "/shrug".to_owned(),
-            response: CommandResponse {
+            response: Box::new(CommandResponse {
                 response_type: Some(CommandResponseType::Ephemeral),
                 text: "Hidden by drafts".to_owned(),
                 ..CommandResponse::default()
-            },
+            }),
         }),
     );
     assert!(state.banner.is_none());
@@ -623,11 +621,11 @@ fn command_executed_suppresses_banner_in_mismatched_main_views() -> Result<(), s
             channel_id: gen_id,
             root_id: None,
             command_name: "/shrug".to_owned(),
-            response: CommandResponse {
+            response: Box::new(CommandResponse {
                 response_type: Some(CommandResponseType::Ephemeral),
                 text: "Hidden by threads".to_owned(),
                 ..CommandResponse::default()
-            },
+            }),
         }),
     );
     assert!(state.banner.is_none());

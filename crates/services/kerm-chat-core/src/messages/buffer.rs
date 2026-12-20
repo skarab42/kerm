@@ -63,7 +63,7 @@ impl PostBuffer {
     ) {
         if incoming.is_empty() {
             if covers_entire_channel {
-                self.posts.clear();
+                self.posts.retain(Post::is_ephemeral);
             }
             return;
         }
@@ -74,8 +74,9 @@ impl PostBuffer {
         } else {
             incoming.iter().map(|p| p.create_at).min().unwrap_or(0)
         };
-        self.posts
-            .retain(|post| post.create_at < window_start || incoming_ids.contains(&post.id));
+        self.posts.retain(|post| {
+            post.is_ephemeral() || post.create_at < window_start || incoming_ids.contains(&post.id)
+        });
 
         for post in incoming {
             if let Some(existing) = self.posts.iter_mut().find(|p| p.id == post.id) {
@@ -175,13 +176,13 @@ impl PostBuffer {
         self.posts.len() != before
     }
 
-    /// Returns the latest non-system, non-integration post in this buffer authored by `me_id`.
+    /// Returns the latest non-system, non-ephemeral, non-integration post in this buffer authored
+    /// by `me_id`.
     #[must_use]
     pub fn latest_own_post(&self, me_id: Uuid) -> Option<&Post> {
-        self.posts
-            .iter()
-            .rev()
-            .find(|p| !p.is_system() && !p.is_from_integration() && p.user_id == me_id)
+        self.posts.iter().rev().find(|p| {
+            !p.is_system() && !p.is_ephemeral() && !p.is_from_integration() && p.user_id == me_id
+        })
     }
 
     /// Returns all unique emoji shortcodes `me_id` reacted with on `post_id` if present.
@@ -235,14 +236,15 @@ impl PostBuffer {
         meta.reactions.len() != before
     }
 
-    /// Returns `Some((channel_id, latest_post_id))` when the latest buffered post in `channel_id`
-    /// has not yet been acknowledged in `last_viewed_post`, recording it optimistically.
+    /// Returns `Some((channel_id, latest_post_id))` when the latest non-ephemeral buffered post
+    /// in `channel_id` has not yet been acknowledged in `last_viewed_post`, recording it
+    /// optimistically.
     pub fn take_pending_read_receipt<S: BuildHasher>(
         &self,
         channel_id: Uuid,
         last_viewed_post: &mut HashMap<Uuid, Uuid, S>,
     ) -> Option<(Uuid, Uuid)> {
-        let latest_id = self.posts.last()?.id;
+        let latest_id = self.posts.iter().rev().find(|p| !p.is_ephemeral())?.id;
         if last_viewed_post.get(&channel_id) == Some(&latest_id) {
             return None;
         }
@@ -348,7 +350,7 @@ pub fn preserve_missing_metadata(existing: &mut Post, incoming: &mut Post) {
 mod tests {
     use std::collections::{BTreeMap, HashMap};
 
-    use kerm_chat_api::models::post::{Post, PostList, Reaction};
+    use kerm_chat_api::models::post::{EPHEMERAL_POST_TYPE, Post, PostList, Reaction};
     use serde_json::json;
     use uuid::Uuid;
 
@@ -453,6 +455,58 @@ mod tests {
             let expected_id = (older_count - 9) + idx as u128;
             assert_eq!(post.id, Uuid::from_u128(expected_id));
         }
+        Ok(())
+    }
+
+    #[test]
+    fn merge_live_page_retains_ephemeral_posts_in_normal_and_empty_channel()
+    -> Result<(), serde_json::Error> {
+        let p1 = make_post(1, 1_000, "first")?;
+        let mut eph = make_post(2, 1_500, "only visible to you")?;
+        eph.kind = Some(EPHEMERAL_POST_TYPE.to_owned());
+        let p2 = make_post(3, 2_000, "second")?;
+        let p3 = make_post(4, 3_000, "third")?;
+
+        let mut buffer = PostBuffer::with_posts(vec![p1.clone(), eph.clone(), p2]);
+        buffer.merge_live_page(vec![p1, p3.clone()], true, 50);
+        assert_eq!(
+            buffer.posts.iter().map(|p| p.id).collect::<Vec<_>>(),
+            vec![Uuid::from_u128(1), eph.id, p3.id]
+        );
+
+        buffer.merge_live_page(Vec::new(), true, 50);
+        assert_eq!(
+            buffer.posts.iter().map(|p| p.id).collect::<Vec<_>>(),
+            vec![eph.id]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn read_receipt_and_latest_own_post_ignore_ephemeral_posts() -> Result<(), serde_json::Error> {
+        let ch_id = Uuid::from_u128(100);
+        let me_id = Uuid::from_u128(10);
+        let p1 = make_post(1, 1_000, "mine")?;
+        let mut eph = make_post(2, 2_000, "ephemeral")?;
+        eph.kind = Some(EPHEMERAL_POST_TYPE.to_owned());
+
+        let buffer = PostBuffer::with_posts(vec![p1.clone(), eph.clone()]);
+        assert_eq!(buffer.latest_own_post(me_id).map(|p| p.id), Some(p1.id));
+
+        let mut last_viewed = HashMap::new();
+        assert_eq!(
+            buffer.take_pending_read_receipt(ch_id, &mut last_viewed),
+            Some((ch_id, p1.id))
+        );
+
+        let only_ephemeral = PostBuffer::with_posts(vec![eph]);
+        let mut empty_viewed = HashMap::new();
+        assert_eq!(
+            only_ephemeral.take_pending_read_receipt(ch_id, &mut empty_viewed),
+            None
+        );
+        assert!(empty_viewed.is_empty());
+        assert!(only_ephemeral.latest_own_post(me_id).is_none());
         Ok(())
     }
 }

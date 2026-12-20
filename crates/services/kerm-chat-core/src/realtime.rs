@@ -1,6 +1,6 @@
 //! Pusher v7 real-time payload decoding and post-disconnect resynchronization state machine.
 
-use kerm_chat_api::models::post::Post;
+use kerm_chat_api::models::post::{EPHEMERAL_POST_TYPE, Post};
 use kerm_chat_rt::{
     EVENT_SCHEDULED_POST_CREATED, EVENT_SCHEDULED_POST_DELETED, EVENT_SCHEDULED_POST_UPDATED,
     EVENT_THREAD_FOLLOW_CHANGED, EVENT_THREAD_READ_CHANGED, PRESENCE_CHANNEL_PREFIX,
@@ -109,6 +109,45 @@ pub fn extract_event_post(data: &Value) -> Option<Post> {
         .ok()
 }
 
+fn has_valid_uuid(map: &serde_json::Map<String, Value>, key: &str) -> bool {
+    map.get(key)
+        .and_then(Value::as_str)
+        .is_some_and(|raw| Uuid::parse_str(raw).is_ok())
+}
+
+/// Decodes an ephemeral [`Post`] from a Pusher v7 `ephemeral_message` `data` payload, normalizing
+/// missing/blank `id`, `user_id`, `create_at`, `message`, and forcing `type` to
+/// [`EPHEMERAL_POST_TYPE`].
+#[must_use]
+pub fn extract_ephemeral_post(data: &Value, fallback_now_ms: u64) -> Option<Post> {
+    let Value::Object(mut map) = parse_post_json(data)? else {
+        return None;
+    };
+    if !has_valid_uuid(&map, "id") {
+        map.insert("id".to_owned(), Value::String(Uuid::new_v4().to_string()));
+    }
+    if !has_valid_uuid(&map, "user_id") {
+        map.insert("user_id".to_owned(), Value::String(Uuid::nil().to_string()));
+    }
+    let has_nonzero_create_at = map
+        .get("create_at")
+        .and_then(Value::as_u64)
+        .is_some_and(|ts| ts > 0);
+    if !has_nonzero_create_at {
+        map.insert("create_at".to_owned(), Value::from(fallback_now_ms));
+    }
+    if matches!(map.get("message"), None | Some(Value::Null)) {
+        map.insert("message".to_owned(), Value::String(String::new()));
+    }
+    map.insert(
+        "type".to_owned(),
+        Value::String(EPHEMERAL_POST_TYPE.to_owned()),
+    );
+    serde_json::from_value::<Post>(Value::Object(map))
+        .inspect_err(|err| debug!(error = %err, "ignoring invalid ephemeral_message payload"))
+        .ok()
+}
+
 /// Extracts `(channel_id, post_id)` from a `post_deleted` Pusher v7 payload, supporting both
 /// top-level fields and nested/double-encoded `data.post` objects.
 #[must_use]
@@ -143,8 +182,9 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        RealtimeSyncState, extract_deleted_post_target, extract_event_channel_id,
-        extract_event_post, is_thread_meta_event, is_workspace_subscription_channel,
+        RealtimeSyncState, extract_deleted_post_target, extract_ephemeral_post,
+        extract_event_channel_id, extract_event_post, is_thread_meta_event,
+        is_workspace_subscription_channel,
     };
 
     #[test]
@@ -211,5 +251,84 @@ mod tests {
         assert!(is_thread_meta_event("thread_read_changed"));
         assert!(is_thread_meta_event("thread_follow_changed"));
         assert!(!is_thread_meta_event("posted"));
+    }
+
+    #[test]
+    fn extract_ephemeral_post_normalizes_missing_fields_and_attachment_only_posts() {
+        let ch = Uuid::from_u128(10);
+        let fallback_now = 1_750_000_000_000_u64;
+
+        let double_encoded = json!({
+            "post": json!({
+                "id": "",
+                "channel_id": ch,
+                "user_id": "not-a-uuid",
+                "message": "Only visible to you",
+                "create_at": 0,
+                "type": ""
+            }).to_string()
+        });
+        let post = extract_ephemeral_post(&double_encoded, fallback_now);
+        assert!(post.is_some());
+        if let Some(p) = post {
+            assert!(!p.id.is_nil());
+            assert_eq!(p.channel_id, ch);
+            assert!(p.user_id.is_nil());
+            assert_eq!(p.create_at, fallback_now);
+            assert_eq!(p.message, "Only visible to you");
+            assert!(p.is_ephemeral());
+            assert!(!p.is_system());
+        }
+
+        let attachment_only = json!({
+            "post": {
+                "channel_id": ch,
+                "props": { "attachments": [{ "title": "Reminder" }] }
+            }
+        });
+        let att_post = extract_ephemeral_post(&attachment_only, fallback_now);
+        assert!(att_post.is_some());
+        if let Some(p) = att_post {
+            assert_eq!(p.message, "");
+            assert_eq!(p.message_attachments().len(), 1);
+            assert!(p.is_ephemeral());
+            assert_eq!(p.create_at, fallback_now);
+        }
+    }
+
+    #[test]
+    fn extract_ephemeral_post_preserves_explicit_ids_and_rejects_invalid_payloads() {
+        let ch = Uuid::from_u128(10);
+        let explicit_id = Uuid::from_u128(77);
+        let explicit_user = Uuid::from_u128(88);
+        let fallback_now = 1_750_000_000_000_u64;
+
+        let explicit = json!({
+            "post": {
+                "id": explicit_id,
+                "channel_id": ch,
+                "user_id": explicit_user,
+                "message": "hello",
+                "create_at": 1_700_000_000_123_u64
+            }
+        });
+        let exp_post = extract_ephemeral_post(&explicit, fallback_now);
+        assert!(exp_post.is_some());
+        if let Some(p) = exp_post {
+            assert_eq!(p.id, explicit_id);
+            assert_eq!(p.user_id, explicit_user);
+            assert_eq!(p.create_at, 1_700_000_000_123_u64);
+            assert!(p.is_ephemeral());
+        }
+
+        let invalid_channel = json!({
+            "post": { "channel_id": "not-a-uuid", "message": "bad" }
+        });
+        assert!(extract_ephemeral_post(&invalid_channel, fallback_now).is_none());
+
+        let invalid_message = json!({
+            "post": { "channel_id": ch, "message": 42 }
+        });
+        assert!(extract_ephemeral_post(&invalid_message, fallback_now).is_none());
     }
 }

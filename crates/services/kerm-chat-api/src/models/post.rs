@@ -16,6 +16,9 @@ use super::{
 };
 use crate::quirks::{empty_array_or_map, has_limitation, null_or_default, optional_uuid};
 
+/// Mattermost/kChat post `type` value for ephemeral (only-visible-to-you) messages.
+pub const EPHEMERAL_POST_TYPE: &str = "system_ephemeral";
+
 /// Attachment metadata inside [`PostMetadata`].
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct FileInfo {
@@ -128,12 +131,20 @@ pub struct Post {
 }
 
 impl Post {
-    /// Returns `true` if this post is a `system_*` notice rather than a user message.
+    /// Returns `true` if this post is a `system_*` notice (excluding ephemeral messages) rather
+    /// than a user message.
     #[must_use]
     pub fn is_system(&self) -> bool {
         self.kind
             .as_deref()
-            .is_some_and(|kind| kind.starts_with("system_"))
+            .is_some_and(|kind| kind.starts_with("system_") && kind != EPHEMERAL_POST_TYPE)
+    }
+
+    /// Returns `true` if this post is an ephemeral (only-visible-to-you) message
+    /// (`type == "system_ephemeral"`).
+    #[must_use]
+    pub fn is_ephemeral(&self) -> bool {
+        self.kind.as_deref() == Some(EPHEMERAL_POST_TYPE)
     }
 
     /// Returns `true` if this post is a reply inside a thread.
@@ -289,7 +300,7 @@ fn prop_is_truthy(value: &Value) -> bool {
 mod tests {
     use serde_json::json;
 
-    use super::Post;
+    use super::{EPHEMERAL_POST_TYPE, Post};
 
     fn post_with_props(props: &serde_json::Value) -> Result<Post, serde_json::Error> {
         serde_json::from_value(json!({
@@ -350,6 +361,24 @@ mod tests {
 
         let absent = post_with_props(&json!({}))?;
         assert_eq!(absent.author_override(), None);
+        Ok(())
+    }
+
+    #[test]
+    fn ephemeral_posts_are_distinguished_from_system_notices() -> Result<(), serde_json::Error> {
+        let mut ephemeral = post_with_props(&json!({}))?;
+        ephemeral.kind = Some(EPHEMERAL_POST_TYPE.to_owned());
+        assert!(ephemeral.is_ephemeral());
+        assert!(!ephemeral.is_system());
+
+        let mut system = post_with_props(&json!({}))?;
+        system.kind = Some("system_join_channel".to_owned());
+        assert!(!system.is_ephemeral());
+        assert!(system.is_system());
+
+        let regular = post_with_props(&json!({}))?;
+        assert!(!regular.is_ephemeral());
+        assert!(!regular.is_system());
         Ok(())
     }
 }

@@ -22,14 +22,14 @@ pub struct AuthorGroupKey {
 }
 
 impl AuthorGroupKey {
-    /// Builds a grouping key for `post`, returning `None` for system notices.
+    /// Builds a grouping key for `post`, returning `None` for system notices and ephemeral posts.
     #[must_use]
     pub fn from_post<S: BuildHasher>(
         post: &Post,
         me: Option<&CurrentUser>,
         users: &HashMap<Uuid, User, S>,
     ) -> Option<Self> {
-        (!post.is_system()).then(|| {
+        (!(post.is_system() || post.is_ephemeral())).then(|| {
             let is_bot = post_is_bot(post, me, users);
             Self {
                 user_id: post.user_id,
@@ -53,6 +53,7 @@ pub fn is_same_author_group<S: BuildHasher>(
     users: &HashMap<Uuid, User, S>,
 ) -> bool {
     !post.is_system()
+        && !post.is_ephemeral()
         && last_author.is_some_and(|prev| {
             let is_bot = post_is_bot(post, me, users);
             let author_override = is_bot.then(|| post.author_override()).flatten();
@@ -79,7 +80,7 @@ pub fn post_is_bot<S: BuildHasher>(
     me: Option<&CurrentUser>,
     users: &HashMap<Uuid, User, S>,
 ) -> bool {
-    if post.is_from_integration() {
+    if post.is_from_integration() || (post.is_ephemeral() && post.user_id.is_nil()) {
         return true;
     }
     if let Some(current) = me
@@ -117,7 +118,10 @@ pub fn resolve_author<S: BuildHasher>(
 mod tests {
     use std::collections::HashMap;
 
-    use kerm_chat_api::models::{post::Post, user::User};
+    use kerm_chat_api::models::{
+        post::{EPHEMERAL_POST_TYPE, Post},
+        user::User,
+    };
     use serde_json::json;
     use uuid::Uuid;
 
@@ -178,6 +182,30 @@ mod tests {
         assert!(post_is_bot(&webhook, None, &users));
         let resolved = resolve_author(&webhook, None, &users);
         assert_eq!(resolved.name.as_deref(), Some("Grafana"));
+        assert!(resolved.is_bot);
+        Ok(())
+    }
+
+    #[test]
+    fn ephemeral_posts_never_group_and_nil_author_resolves_as_anonymous_bot()
+    -> Result<(), serde_json::Error> {
+        let uid = Uuid::from_u128(1);
+        let users = HashMap::new();
+        let regular = sample_post(10, uid, 1_000)?;
+        let key = AuthorGroupKey::from_post(&regular, None, &users);
+        assert!(key.is_some());
+
+        let mut eph_user = sample_post(11, uid, 1_500)?;
+        eph_user.kind = Some(EPHEMERAL_POST_TYPE.to_owned());
+        assert_eq!(AuthorGroupKey::from_post(&eph_user, None, &users), None);
+        assert!(!is_same_author_group(&eph_user, key.as_ref(), None, &users));
+
+        let mut eph_nil = sample_post(12, Uuid::nil(), 2_000)?;
+        eph_nil.kind = Some(EPHEMERAL_POST_TYPE.to_owned());
+        assert_eq!(AuthorGroupKey::from_post(&eph_nil, None, &users), None);
+        assert!(post_is_bot(&eph_nil, None, &users));
+        let resolved = resolve_author(&eph_nil, None, &users);
+        assert_eq!(resolved.name, None);
         assert!(resolved.is_bot);
         Ok(())
     }

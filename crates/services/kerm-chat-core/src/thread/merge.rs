@@ -46,7 +46,10 @@ pub(super) fn merge_refresh(
         0
     };
     buffer.posts.retain(|post| {
-        post.id == root_id || post.create_at < window_start || incoming_ids.contains(&post.id)
+        post.id == root_id
+            || post.is_ephemeral()
+            || post.create_at < window_start
+            || incoming_ids.contains(&post.id)
     });
     for post in incoming {
         if let Some(existing) = buffer.posts.iter_mut().find(|p| p.id == post.id) {
@@ -56,4 +59,26 @@ pub(super) fn merge_refresh(
         }
     }
     sort_thread_posts(buffer, root_id);
+}
+
+/// Iterates over non-ephemeral replies in `buffer` (excluding `root_id`).
+pub(super) fn non_ephemeral_replies(
+    buffer: &PostBuffer,
+    root_id: Uuid,
+) -> impl Iterator<Item = &Post> {
+    buffer
+        .posts
+        .iter()
+        .filter(move |p| p.id != root_id && !p.is_ephemeral())
+}
+
+/// Returns the highest `create_at` timestamp among non-ephemeral posts in `buffer`.
+pub(super) fn latest_timestamp_ms(buffer: &PostBuffer) -> u64 {
+    buffer
+        .posts
+        .iter()
+        .filter(|p| !p.is_ephemeral())
+        .map(|p| p.create_at)
+        .max()
+        .unwrap_or(0)
 }

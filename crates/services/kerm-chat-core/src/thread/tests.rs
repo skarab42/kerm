@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use kerm_chat_api::models::post::{Post, PostList};
+use kerm_chat_api::models::post::{EPHEMERAL_POST_TYPE, Post, PostList};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -182,5 +182,71 @@ fn remove_reply_updates_oldest_reply_id_and_ignores_root() -> Result<(), serde_j
     assert!(session.remove_reply(&mut buf, r2.id));
     assert_eq!(session.oldest_reply_id, None);
     assert!(!session.remove_reply(&mut buf, r2.id));
+    Ok(())
+}
+
+#[test]
+fn apply_page_refresh_retains_ephemeral_thread_posts() -> Result<(), serde_json::Error> {
+    let ch = Uuid::from_u128(1);
+    let root = make_post(10, ch, None, 100, "root")?;
+    let r1 = make_post(11, ch, Some(root.id), 200, "reply 1")?;
+    let mut eph = make_post(12, ch, Some(root.id), 250, "ephemeral reply")?;
+    eph.kind = Some(EPHEMERAL_POST_TYPE.to_owned());
+    let r2 = make_post(13, ch, Some(root.id), 300, "reply 2")?;
+
+    let mut session = ThreadSession::new(ch, root.id, 1);
+    let mut buf = PostBuffer::with_posts(vec![root.clone(), r1.clone(), eph.clone()]);
+
+    let _ = session.apply_page(
+        &mut buf,
+        post_list(vec![root.clone(), r1, r2.clone()], false),
+        false,
+    );
+    assert_eq!(
+        buf.posts.iter().map(|p| p.id).collect::<Vec<_>>(),
+        vec![root.id, Uuid::from_u128(11), eph.id, r2.id]
+    );
+    Ok(())
+}
+
+#[test]
+fn thread_session_ignores_ephemeral_posts_for_count_cursor_and_read_watermark()
+-> Result<(), serde_json::Error> {
+    let ch = Uuid::from_u128(1);
+    let root = make_post(10, ch, None, 100, "root")?;
+    let mut eph_early = make_post(11, ch, Some(root.id), 150, "early ephemeral")?;
+    eph_early.kind = Some(EPHEMERAL_POST_TYPE.to_owned());
+    let r1 = make_post(12, ch, Some(root.id), 200, "reply 1")?;
+    let mut eph_late = make_post(13, ch, Some(root.id), 500, "late ephemeral")?;
+    eph_late.kind = Some(EPHEMERAL_POST_TYPE.to_owned());
+
+    let mut session = ThreadSession::new(ch, root.id, 1);
+    let mut buf = PostBuffer::with_posts(vec![root.clone()]);
+
+    assert_eq!(
+        session.upsert_post(&mut buf, eph_early),
+        ThreadUpsertOutcome::Inserted
+    );
+    assert_eq!(session.reply_count(&buf), 0);
+    assert_eq!(session.oldest_reply_id, None);
+    assert_eq!(session.latest_timestamp_ms(&buf), 100);
+    assert_eq!(session.next_mark_read_timestamp(&buf), None);
+
+    assert_eq!(
+        session.upsert_post(&mut buf, r1.clone()),
+        ThreadUpsertOutcome::Inserted
+    );
+    assert_eq!(
+        session.upsert_post(&mut buf, eph_late),
+        ThreadUpsertOutcome::Inserted
+    );
+    assert_eq!(session.reply_count(&buf), 1);
+    assert_eq!(session.oldest_reply_id, Some(r1.id));
+    assert_eq!(session.latest_timestamp_ms(&buf), 200);
+    assert_eq!(session.next_mark_read_timestamp(&buf), Some(200));
+
+    let mut channel_buf = PostBuffer::with_posts(vec![root]);
+    assert!(session.sync_root_reply_count(&buf, &mut channel_buf));
+    assert_eq!(channel_buf.posts[0].reply_count, 1);
     Ok(())
 }

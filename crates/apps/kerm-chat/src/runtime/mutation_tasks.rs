@@ -251,7 +251,7 @@ async fn execute_command_action(
             channel_id: params.channel_id,
             root_id: params.root_id,
             command_name: params.command_name,
-            response,
+            response: Box::new(response),
         }),
         Err(ApiError::HttpStatus { status: 404, .. }) => {
             Action::Workspace(WorkspaceAction::CommandFailed {
