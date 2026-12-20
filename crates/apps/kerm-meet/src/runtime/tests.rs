@@ -944,10 +944,7 @@ async fn loopback_override_skips_startup_whats_new_and_updates()
         }),
         ..kerm_core::UpdateState::default()
     };
-    std::fs::write(
-        store.kerm_paths().update_state_path(),
-        serde_json::to_string(&pending)?,
-    )?;
+    kerm_core::update::save_update_state(&store.kerm_paths().update_state_path(), &pending)?;
 
     let launch = super::LaunchOptions {
         endpoints: super::EndpointOverrides::from_cli(Some("ws://127.0.0.1:8080/xmpp-websocket"))?,

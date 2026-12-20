@@ -130,15 +130,14 @@ fn maybe_spawn_profile_nick_lookup(ctx: &RuntimeContext, auto_nick_eligible: boo
     let isolated = ctx.store.is_isolated();
     let tx = ctx.tx.clone();
     tokio::spawn(async move {
-        let token = tokio::task::spawn_blocking(move || {
-            kerm_meet_rt::load_profile_token(paths, isolated)
-        })
-        .await
-        .inspect_err(|err| {
-            tracing::debug!(error = %err, "profile token lookup task failed");
-        })
-        .ok()
-        .flatten();
+        let token =
+            tokio::task::spawn_blocking(move || kerm_meet_rt::load_profile_token(paths, isolated))
+                .await
+                .inspect_err(|err| {
+                    tracing::debug!(error = %err, "profile token lookup task failed");
+                })
+                .ok()
+                .flatten();
         let Some(token) = token else {
             return;
         };
