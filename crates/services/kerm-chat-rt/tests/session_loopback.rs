@@ -978,3 +978,45 @@ async fn dropping_event_receiver_sends_graceful_ws_close_frame()
     server_task.abort();
     Ok(())
 }
+
+#[tokio::test]
+async fn run_session_sets_and_clears_x_socket_id_on_chat_client()
+-> Result<(), Box<dyn std::error::Error>> {
+    let ws_listener = TcpListener::bind("127.0.0.1:0").await?;
+    let ws_addr = ws_listener.local_addr()?;
+
+    let server_task = tokio::spawn(async move {
+        if let Ok((stream, _)) = ws_listener.accept().await
+            && let Ok(mut ws) = accept_async(stream).await
+        {
+            let est = r#"{"event":"pusher:connection_established","data":"{\"socket_id\":\"777.888\",\"activity_timeout\":60}"}"#;
+            let _ = ws.send(Message::Text(est.into())).await;
+            while let Some(Ok(_)) = ws.next().await {}
+        }
+    });
+
+    let api = make_api_client(spawn_auth_server()?)?;
+    let api_observer = api.clone();
+    assert_eq!(api_observer.socket_id(), None);
+
+    let mut cfg = PusherConfig::new(Vec::new());
+    cfg.ws_url_override = Some(Url::parse(&format!("ws://{ws_addr}"))?);
+    let (tx, mut rx) = mpsc::channel(16);
+    let (_cmd_tx, mut cmd_rx) = mpsc::channel(4);
+    let client_task = tokio::spawn(async move { run_session(&api, &cfg, &tx, &mut cmd_rx).await });
+
+    assert!(
+        wait_for_event(&mut rx, |e| matches!(
+            e,
+            RealtimeEvent::Connection(ConnectionState::Connected)
+        ))
+        .await?
+    );
+    assert_eq!(api_observer.socket_id().as_deref(), Some("777.888"));
+
+    drop(rx);
+    timeout(Duration::from_secs(2), client_task).await??;
+    assert_eq!(api_observer.socket_id(), None);
+    server_task.abort();
+    Ok(())
+}

@@ -13,16 +13,22 @@ mod status;
 mod threads;
 mod users;
 
-use std::time::Duration;
+use std::{
+    sync::{Arc, RwLock},
+    time::Duration,
+};
 
 use kerm_core::ApiEnvelopeError;
 use reqwest::{
     Client, RequestBuilder, StatusCode,
-    header::{AUTHORIZATION, HeaderMap},
+    header::{AUTHORIZATION, HeaderMap, HeaderName, HeaderValue},
 };
 use serde::{Deserialize, de::DeserializeOwned};
-use tracing::debug;
+use tracing::{debug, warn};
 use uuid::Uuid;
+
+/// Header name sent on HTTP requests to suppress Pusher echo back to the active WebSocket.
+const SOCKET_ID_HEADER: HeaderName = HeaderName::from_static("x-socket-id");
 
 pub use self::{
     search::SearchPostsPage,
@@ -64,6 +70,7 @@ pub struct ChannelPostsQuery {
 pub struct ChatClient {
     http: Client,
     resolver: HostResolver,
+    socket_id: Arc<RwLock<Option<HeaderValue>>>,
 }
 
 impl ChatClient {
@@ -102,7 +109,52 @@ impl ChatClient {
         .https_only(https_only)
         .build()?;
 
-        Ok(Self { http, resolver })
+        Ok(Self {
+            http,
+            resolver,
+            socket_id: Arc::new(RwLock::new(None)),
+        })
+    }
+
+    /// Sets or clears the active Pusher `X-Socket-Id` header across all clones of this client.
+    ///
+    /// When set, the kChat backend excludes this WebSocket connection from Pusher echo broadcasts
+    /// triggered by HTTP mutations made through this client.
+    pub fn set_socket_id(&self, socket_id: Option<&str>) {
+        let parsed = socket_id.and_then(|raw| {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                return None;
+            }
+            match HeaderValue::from_str(trimmed) {
+                Ok(val) => Some(val),
+                Err(err) => {
+                    warn!(error = %err, "ignoring invalid X-Socket-Id header value");
+                    None
+                }
+            }
+        });
+        match self.socket_id.write() {
+            Ok(mut guard) => *guard = parsed,
+            Err(err) => warn!(error = %err, "failed to acquire X-Socket-Id write lock"),
+        }
+    }
+
+    /// Returns the currently configured Pusher `X-Socket-Id`, if any.
+    #[must_use]
+    pub fn socket_id(&self) -> Option<String> {
+        self.current_socket_id()
+            .and_then(|v| v.to_str().ok().map(str::to_owned))
+    }
+
+    fn current_socket_id(&self) -> Option<HeaderValue> {
+        match self.socket_id.read() {
+            Ok(guard) => guard.clone(),
+            Err(err) => {
+                warn!(error = %err, "failed to acquire X-Socket-Id read lock");
+                None
+            }
+        }
     }
 
     async fn send_bytes(&self, request: RequestBuilder) -> Result<Vec<u8>, ApiError> {
@@ -115,6 +167,11 @@ impl ChatClient {
         max_bytes: Option<usize>,
         truncate_at_limit: bool,
     ) -> Result<Vec<u8>, ApiError> {
+        let request = if let Some(socket_id) = self.current_socket_id() {
+            request.header(SOCKET_ID_HEADER, socket_id)
+        } else {
+            request
+        };
         let mut response = request.send().await?;
         let status = response.status();
 

@@ -233,6 +233,9 @@ async fn run_single_connection(
         return Ok(());
     }
 
+    session.api.set_socket_id(Some(&established.socket_id));
+    let _socket_id_guard = SocketIdClearGuard(session.api);
+
     if !send_event(
         session.tx,
         RealtimeEvent::Connection(ConnectionState::Connected),
@@ -302,4 +305,12 @@ async fn await_handshake(ws: &mut WsStream) -> Result<ConnectionEstablished, Rea
     Err(RealtimeError::Protocol(format!(
         "WebSocket closed before {EVENT_CONNECTION_ESTABLISHED}"
     )))
+}
+
+struct SocketIdClearGuard<'a>(&'a ChatClient);
+
+impl Drop for SocketIdClearGuard<'_> {
+    fn drop(&mut self) {
+        self.0.set_socket_id(None);
+    }
 }
