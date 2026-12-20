@@ -42,6 +42,8 @@ mod post_actions_tests;
 mod post_items_picker;
 #[cfg(test)]
 mod post_items_picker_tests;
+#[cfg(test)]
+mod post_length_tests;
 mod posts;
 mod reactions;
 mod realtime;

@@ -93,6 +93,7 @@ fn seeded_state(reminder_custom_date: bool) -> Result<(AppState, Uuid, Uuid), se
 fn workspace_snapshot_propagates_reminder_custom_date_flag() -> TestResult {
     let mut state = AppState::new(ThemePreset::Charm);
     assert!(state.reminder_custom_date);
+    assert_eq!(state.max_post_size, kerm_chat_core::DEFAULT_MAX_POST_SIZE);
 
     let generation = state.workspace_generation;
     let snapshot = WorkspaceSnapshot {
@@ -118,6 +119,7 @@ fn workspace_snapshot_propagates_reminder_custom_date_flag() -> TestResult {
         custom_emojis: Vec::new(),
         server_commands: Vec::new(),
         reminder_custom_date: false,
+        max_post_size: 4_096,
         active_conferences: Vec::new(),
     };
 
@@ -129,6 +131,7 @@ fn workspace_snapshot_propagates_reminder_custom_date_flag() -> TestResult {
         }),
     );
     assert!(!state.reminder_custom_date);
+    assert_eq!(state.max_post_size, 4_096);
     Ok(())
 }
 

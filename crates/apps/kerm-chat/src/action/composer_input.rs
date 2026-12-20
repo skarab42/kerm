@@ -254,6 +254,9 @@ pub(super) fn try_submit_active_edit(
         if trimmed.is_empty() {
             return Some(Vec::new());
         }
+        if !super::composer_submit::ensure_post_length_within_limit(state, trimmed) {
+            return Some(Vec::new());
+        }
         if let Some(entry) = state.editing_scheduled.take() {
             return Some(super::schedule_modal::submit_scheduled_edit(
                 state, entry, trimmed,
@@ -265,6 +268,9 @@ pub(super) fn try_submit_active_edit(
 
 fn submit_post_edit(state: &mut AppState, editing: EditingPost, trimmed: &str) -> Vec<Effect> {
     if trimmed.is_empty() {
+        return Vec::new();
+    }
+    if !super::composer_submit::ensure_post_length_within_limit(state, trimmed) {
         return Vec::new();
     }
     let message = trimmed.to_owned();

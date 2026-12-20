@@ -81,6 +81,11 @@ placeholder_empty = "Select a channel to send messages..."
 deactivated_dm_placeholder = "Messaging disabled (use /commands)..."
 deactivated_dm_banner = "Read-only — this user has been deactivated"
 deactivated_dm_blocked = "Cannot send messages — this user has been deactivated."
+length_warning = "%{current}/%{max} (%{remaining} left)"
+length_warning_compact = "%{current}/%{max}"
+length_exceeded = "%{current}/%{max} (+%{over_by})"
+length_exceeded_compact = "+%{over_by}"
+length_exceeded_error = "Message is too long (%{current}/%{max} characters, %{over_by} over the limit)."
 
 [status]
 messages_count = "%{count} msgs"

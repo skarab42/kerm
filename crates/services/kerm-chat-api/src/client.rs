@@ -3,6 +3,7 @@
 mod channels;
 mod commands;
 mod conferences;
+mod config;
 mod drafts;
 mod endpoints;
 mod files;

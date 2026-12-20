@@ -37,6 +37,9 @@ pub(super) fn open_schedule_modal_from_composer(
         state.set_info(t!("scheduled.empty_message").into_owned());
         return Vec::new();
     }
+    if !super::composer_submit::ensure_post_length_within_limit(state, message.trim()) {
+        return Vec::new();
+    }
     let modal = ScheduleModalState::open_create(ScheduleModalMode::Create {
         channel_id,
         root_id,
@@ -102,6 +105,9 @@ fn build_slash_schedule_effect(
         state.set_error(t!("composer.deactivated_dm_blocked").into_owned());
         return Vec::new();
     }
+    if !super::composer_submit::ensure_post_length_within_limit(state, &message) {
+        return Vec::new();
+    }
     let attachments = if target.in_thread() {
         state
             .thread
@@ -132,6 +138,10 @@ pub(super) fn submit_scheduled_edit(
     trimmed: &str,
 ) -> Vec<Effect> {
     if trimmed.is_empty() {
+        return Vec::new();
+    }
+    if !super::composer_submit::ensure_post_length_within_limit(state, trimmed) {
+        state.editing_scheduled = Some(entry);
         return Vec::new();
     }
     let in_thread = entry.root_id.is_some();
@@ -235,6 +245,15 @@ pub(super) fn confirm_schedule_modal(state: &mut AppState) -> Vec<Effect> {
         },
         _ => return Vec::new(),
     };
+    if let Overlay::ScheduleModal(modal) = &state.overlay
+        && let ScheduleModalMode::Create { message, .. } = &modal.mode
+    {
+        let body = message.clone();
+        if !super::composer_submit::ensure_post_length_within_limit(state, body.trim()) {
+            state.dismiss_overlay();
+            return Vec::new();
+        }
+    }
     let Overlay::ScheduleModal(modal) = state.take_overlay() else {
         return Vec::new();
     };

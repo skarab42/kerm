@@ -230,3 +230,102 @@ pub(super) fn render_composer(
         &state.theme,
     );
 }
+
+/// Renders the composer's top horizontal divider rule with an optional right-aligned post length
+/// counter when the composer text enters the warning or exceeded zone.
+pub(super) fn render_composer_divider(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &AppState,
+    in_thread: bool,
+    focused: bool,
+) {
+    let badge = composer_length_badge(state, in_thread, area.width);
+    let label = badge.as_ref().map(|(text, style)| (text.as_str(), *style));
+    kerm_tui::render_horizontal_divider_with_right_label(frame, area, &state.theme, focused, label);
+}
+
+fn composer_length_badge(
+    state: &AppState,
+    in_thread: bool,
+    available_width: u16,
+) -> Option<(String, Style)> {
+    let raw = if in_thread {
+        state.thread.as_deref()?.composer.lines().join("\n")
+    } else {
+        state.composer.lines().join("\n")
+    };
+    let counted = composer_counted_text(&raw, state.is_editing_in(in_thread))?;
+    let status = kerm_chat_core::check_post_length(counted, state.max_post_size);
+    format_length_badge(status, available_width, &state.theme)
+}
+
+fn composer_counted_text(raw: &str, is_editing: bool) -> Option<&str> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if !is_editing && trimmed.starts_with('/') {
+        return trimmed
+            .strip_prefix('/')
+            .filter(|rest| rest.starts_with('/'));
+    }
+    Some(trimmed)
+}
+
+fn pick_fitting_badge(full: &str, compact: &str, available_width: u16) -> String {
+    let padded = format!(" {full} ");
+    if Span::raw(&padded).width() + 6 <= usize::from(available_width) {
+        padded
+    } else {
+        format!(" {compact} ")
+    }
+}
+
+fn format_length_badge(
+    status: kerm_chat_core::PostLengthStatus,
+    available_width: u16,
+    theme: &Theme,
+) -> Option<(String, Style)> {
+    use kerm_chat_core::PostLengthStatus::{Exceeded, Ok, Warning};
+    match status {
+        Ok => None,
+        Warning {
+            current,
+            max,
+            remaining,
+        } => {
+            let full = t!(
+                "composer.length_warning",
+                current = current,
+                max = max,
+                remaining = remaining
+            );
+            let compact = t!(
+                "composer.length_warning_compact",
+                current = current,
+                max = max
+            );
+            let text = pick_fitting_badge(&full, &compact, available_width);
+            Some((text, Style::default().fg(theme.status_away)))
+        }
+        Exceeded {
+            current,
+            max,
+            over_by,
+        } => {
+            let full = t!(
+                "composer.length_exceeded",
+                current = current,
+                max = max,
+                over_by = over_by
+            );
+            let compact = t!("composer.length_exceeded_compact", over_by = over_by);
+            let text = pick_fitting_badge(&full, &compact, available_width);
+            let style = Style::default()
+                .fg(theme.error)
+                .add_modifier(Modifier::BOLD);
+            Some((text, style))
+        }
+    }
+}

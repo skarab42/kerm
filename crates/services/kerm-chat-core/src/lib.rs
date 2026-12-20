@@ -22,3 +22,8 @@ pub mod sync;
 pub mod thread;
 pub mod threads_view;
 pub mod typing;
+pub mod validation;
+
+pub use validation::{
+    DEFAULT_MAX_POST_SIZE, POST_LENGTH_WARNING_REMAINING, PostLengthStatus, check_post_length,
+};

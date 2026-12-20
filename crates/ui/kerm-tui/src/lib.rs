@@ -47,7 +47,8 @@ pub use components::{
         render_open_composer, replace_composer_text, set_composer_cursor, step_composer_history,
     },
     dividers::{
-        render_centered_spinner, render_horizontal_divider, render_vertical_divider, spinner_glyph,
+        render_centered_spinner, render_horizontal_divider,
+        render_horizontal_divider_with_right_label, render_vertical_divider, spinner_glyph,
     },
     help_bar::{
         build_help_bar_line, build_responsive_help_bar, modal_footer_esc_rect,

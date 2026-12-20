@@ -195,6 +195,9 @@ pub(super) fn send_thread_reply(
         state.set_error(t!("composer.deactivated_dm_blocked").into_owned());
         return Vec::new();
     }
+    if !super::composer_submit::ensure_post_length_within_limit(state, &message) {
+        return Vec::new();
+    }
     let (Some(subdomain), Some(sender_user_id)) = (
         state.active_server().map(|s| s.name.clone()),
         state.me.as_ref().map(|m| m.id),

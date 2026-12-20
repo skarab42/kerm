@@ -1158,6 +1158,7 @@ fn minimal_account_b_snapshot() -> Result<crate::action::WorkspaceSnapshot, serd
         custom_emojis: Vec::new(),
         server_commands: Vec::new(),
         reminder_custom_date: true,
+        max_post_size: kerm_chat_core::DEFAULT_MAX_POST_SIZE,
         active_conferences: Vec::new(),
     })
 }
@@ -1297,6 +1298,7 @@ fn startup_catchup_snapshot(
         custom_emojis: Vec::new(),
         server_commands: Vec::new(),
         reminder_custom_date: true,
+        max_post_size: kerm_chat_core::DEFAULT_MAX_POST_SIZE,
         active_conferences: Vec::new(),
         users: vec![author],
         statuses,
