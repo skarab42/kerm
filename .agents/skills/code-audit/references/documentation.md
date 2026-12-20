@@ -1,8 +1,8 @@
 # Documentation and public contracts
 
-Pick an actual reader (a developer or coding agent) and a supported task. Follow their entry guide (`README.md`, `AGENTS.md`) through linked canonical references (`docs/roadmap.md`, `docs/architecture.md`, `docs/services/<svc>/{api.md,ux.md}`) and the public Rust API, CLI flags, config precedence, or keybindings. Record prerequisites, defaults, expected effect, failure/recovery path, and how the reader verifies success.
+Pick an actual reader (a developer or coding agent) and a supported task. Follow their entry guide (`README.md`, `AGENTS.md`) through linked canonical references (`docs/README.md`, `docs/roadmap.md`, `docs/architecture.md`, `docs/keybindings.md`, `docs/services/<svc>/{api.md,ux.md}`, `docs/services/chat/{kchat-parity.md,headless-core.md}`, `docs/services/meet/protocol.md`) and the public Rust API, CLI flags, config precedence, or keybindings. Record prerequisites, defaults, expected effect, failure/recovery path, and how the reader verifies success, including parity badges (`kchat-parity.md`), module ownership (`headless-core.md`), and portal index entries (`docs/README.md`).
 
-Trace a disputed default through `clap` parsing, `ConfigStore` (`config.toml`, `.env`, `IK_API_TOKEN` precedence), and runtime invocation. Identify the effective owner when guides disagree. Check whether a statement governs the active milestone, describes a deferred M4 feature, or duplicates Git history.
+Trace a disputed default through `clap` parsing, `ConfigStore` (`config.toml`, `.env`, `KERM_<SVC>_API_TOKEN` / `KERM_API_TOKEN` / `IK_API_TOKEN` precedence), and runtime invocation. Identify the effective owner when guides disagree. Check whether a statement governs the active milestone, describes a deferred Wave P2/P3 feature, or duplicates Git history.
 
 For an omission, identify the step where the reader is blocked or misdirected (especially standalone API/Pusher contracts—`kerm` docs must never depend on external local repos). A short guide can be adequate when it links to a maintained canonical doc that supplies the prerequisite and verifiable result.
 

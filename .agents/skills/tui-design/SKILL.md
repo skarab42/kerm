@@ -14,10 +14,11 @@ Adapted from curated references in `pageton/tui-design-skill`, stripped of non-R
 ## `kerm` Context & Non-Negotiable Invariants
 
 - **Stack:** Rust Edition 2024, `ratatui` 0.30, `crossterm` 0.29, `ratatui-textarea`, `tui-markdown`, `emojis`, TEA architecture (`state` → `ui` → `action` → `runtime`).
+- **Shared primitives:** Reuse existing `kerm-tui` building blocks (`ModalFrame`, `render_app_shell`, `render_banner_toast`, `build_responsive_help_bar`, `render_open_composer`, `render_input_box`, `handle_list_picker_key`, `truncate_to_width`, `keymap`) before building new widgets.
 - **Aesthetic direction:** Open, breathable terminal layouts (loosely inspired by Charm), subtle single dividers, generous whitespace, rounded centered modals (`Clear` + `BorderType::Rounded`) for focused tasks, semantic `Theme` tokens (zero hardcoded colors), and adaptive dark/light terminal support (`Color::Reset` base).
 - **i18n & Hygiene:** Every user-facing string must use `rust_i18n::t!(...)` (synced across `en.toml` and `fr.toml`). Every untrusted remote string must pass through `sanitize_terminal_text` / `sanitize_multiline_text`.
 - **Cross-platform:** Must work cleanly on Windows Terminal / ConPTY, macOS (Terminal.app, iTerm2, Ghostty, WezTerm, Kitty), and Linux (X11/Wayland, SSH, `tmux`), down to 80×24 terminals.
-- **Verification:** Render changes must be covered by deterministic `TestBackend` tests (including 80×24 checks) and pass all 4 workspace gates in `AGENTS.md`.
+- **Verification:** Render changes must be covered by deterministic `TestBackend` tests (including 80×24 checks) and pass all 6 workspace gates in `AGENTS.md`.
 
 ---
 

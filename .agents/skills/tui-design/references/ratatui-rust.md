@@ -33,21 +33,21 @@ myapp/
 │   ├── app.rs           // App state, update logic
 │   ├── event.rs         // Event handling, async event reader
 │   ├── ui.rs            // Top-level draw function
+│   ├── screens.rs       // Screen module declarations (no mod.rs; clippy::mod_module_files = "deny")
 │   ├── screens/
-│   │   ├── mod.rs
 │   │   ├── dashboard.rs // Dashboard screen rendering + state
 │   │   ├── records.rs   // Records screen
 │   │   └── settings.rs  // Settings screen
+│   ├── components.rs    // Component module declarations
 │   ├── components/
-│   │   ├── mod.rs
 │   │   ├── table.rs     // Reusable table component
 │   │   ├── sidebar.rs   // Navigation sidebar
 │   │   ├── input.rs     // Text input component
 │   │   └── statusbar.rs // Status bar
 │   ├── theme.rs         // Colors, styles, spacing constants
 │   ├── keybind.rs       // Keybinding definitions
+│   ├── domain.rs        // Domain module declarations
 │   └── domain/
-│       ├── mod.rs
 │       ├── models.rs    // Domain types
 │       └── service.rs   // Data access, async operations
 ├── Cargo.toml
@@ -309,9 +309,7 @@ fn draw_status_bar(f: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     );
 
     let line = Line::from(vec![status, spacer, hints]);
-    let paragraph = Paragraph::new(line).style(
-        Style::default().bg(Color::DarkGray),
-    );
+    let paragraph = Paragraph::new(line).style(theme.muted);
 
     f.render_widget(paragraph, area);
 }
@@ -336,17 +334,23 @@ pub enum AppEvent {
     Tick,
 }
 
-pub async fn event_listener(tx: mpsc::UnboundedSender<AppEvent>) {
+pub async fn event_listener(tx: mpsc::UnboundedSender<AppEvent>) -> std::io::Result<()> {
     loop {
         // Poll crossterm events
-        if crossterm::event::poll(Duration::from_millis(100)).unwrap() {
-            match crossterm::event::read().unwrap() {
-                Event::Key(key) => tx.send(AppEvent::Key(key)).unwrap(),
-                Event::Resize(w, h) => tx.send(AppEvent::Resize(w, h)).unwrap(),
-                _ => {}
+        if crossterm::event::poll(Duration::from_millis(100))? {
+            let event = match crossterm::event::read()? {
+                Event::Key(key) => Some(AppEvent::Key(key)),
+                Event::Resize(w, h) => Some(AppEvent::Resize(w, h)),
+                _ => None,
+            };
+            if let Some(app_event) = event
+                && tx.send(app_event).is_err()
+            {
+                break;
             }
         }
     }
+    Ok(())
 }
 ```
 
@@ -451,7 +455,7 @@ impl Action {
 
 ## Best Practices
 
-1. **Always restore terminal state** — In a `Drop` guard plus a panic hook (idempotent — both may run): leave the alternate screen, `Show` the cursor (`draw()` hides it every frame), `disable_raw_mode`, disable mouse/paste if enabled. See `references/stability-and-robustness.md` §3 for the ordered checklist
+1. **Always restore terminal state** — In a `Drop` guard plus a panic hook (idempotent — both may run): leave the alternate screen, `Show` the cursor (`draw()` hides it every frame), `disable_raw_mode`, disable mouse/paste if enabled.
 2. **Use `Layout` and constraints** — `Constraint::Min(0)` for flexible areas, `Constraint::Length(n)` for fixed
 3. **Keep draw functions pure** — They should only read state and produce output
 4. **Use `Block` for padding and borders** — Don't add spaces manually
@@ -481,15 +485,9 @@ cargo add tokio --features full          # only if you need async I/O
 cargo add unicode-width                  # display width (usually already a transitive dep)
 ```
 
-Nix ad-hoc shell:
-
-```bash
-nix shell nixpkgs#rustc nixpkgs#cargo
-```
-
 - **Runtime**: `ratatui` + a backend (`crossterm` is the default; termion
   and termwiz exist). Add `unicode-width` only if you call it directly.
-- **Optional**: `ratatui-widgets`, `tui-textarea`, `tui-tree-widget`,
+- **Optional**: `ratatui-widgets`, `ratatui-textarea`, `tui-tree-widget`,
   `ratatui-image` (kitty graphics). Add only when used.
 - **Dev**: `cargo fmt`, `cargo clippy -- -D warnings`, `cargo test`.
 
@@ -498,10 +496,10 @@ nix shell nixpkgs#rustc nixpkgs#cargo
 - Ratatui measures width via `unicode-width`; `Line`/`Span` handle it
   internally. Don't hand-roll padding/truncation.
 - No BiDi/RTL: text renders in logical order — see
-  `references/rtl-and-bidi.md` and `references/unicode-and-text.md`.
+  `references/unicode-and-text.md`.
 
 ## Testing Notes
 
 - `ratatui::backend::TestBackend` renders to an in-memory buffer:
   `terminal.backend().assert_buffer(&expected)` — deterministic snapshot
-  tests with no TTY. Full guidance: `references/testing-tuis.md`.
+  tests with no TTY.

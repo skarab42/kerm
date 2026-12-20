@@ -82,7 +82,7 @@ Never jump straight into code on an unvetted external issue.
 
 ### Phase 1 — Research, Spec & Pre-shot (Mandatory Human Gate)
 
-1. **Research & Spike:** Inspect affected crates and contracts (`docs/architecture.md`, `docs/services/<svc>/{api,ux,protocol}.md`). Search the web at the current date for crates, protocols, or best practices (cite sources). Load `.agents/skills/tui-design/SKILL.md` for any UI/UX change. Run a small throwaway spike if feasibility is uncertain.
+1. **Research & Spike:** Inspect affected crates and contracts (`docs/architecture.md`, `docs/services/<svc>/{api,ux,protocol,headless-core,kchat-parity}.md`, `docs/keybindings.md`). Search the web at the current date for crates, protocols, or best practices (cite sources). Load `.agents/skills/tui-design/SKILL.md` for any UI/UX change. Run a small throwaway spike if feasibility is uncertain.
 2. **Draft an actionable spec** covering:
    - **User Scenario (user-facing UX features only):** 1–3 sentences anchoring the user workflow. Omit for refactors or internal/protocol work.
    - **Goal & Non-goals:** Exact observable behavior and explicit out-of-scope boundaries.
@@ -108,7 +108,7 @@ Before launching any subagent, the Orchestrator creates a live task list contain
 ## Synchronization & Delivery (Flows 2 & 3)
 
 1. **Documentation & Skill Sync (delegated to Implementer, verified by Auditor):**
-   - Check every contract doc matching touched layers: `services/*` → `api.md` / `protocol.md`, `apps/*/ui` → `ux.md`, `core/*` / `ui/*` → `architecture.md`, plus `README.md` and `roadmap.md` (and `AGENTS.md` / skills only when genuinely warranted).
+   - Check every contract doc matching touched layers: `services/*` → `api.md` / `protocol.md`, `kerm-chat-core` / `kerm-app` public APIs → `docs/services/chat/headless-core.md`, `kerm-chat` features/fixes → `docs/services/chat/kchat-parity.md` (flip parity badges), `apps/*/ui` → `ux.md` (and `docs/keybindings.md` for keymap changes), `core/*` / `ui/*` → `architecture.md`, plus `README.md`, `docs/README.md` (when adding/renaming docs), and `docs/roadmap.md` (and `AGENTS.md` / skills only when genuinely warranted).
    - Adding needed clarity and pruning obsolete/dispersed details are equally valued: keep every doc concise, accurate, and single-source.
 2. **Final Verification Gates (must pass after the last edit, before `VERDICT: APPROVED`):**
    - `prek run --all-files` (`cargo fmt`, `cargo clippy`, `cargo doc`, `cargo xtask check`, `cargo dry4rust`, `jscpd`)

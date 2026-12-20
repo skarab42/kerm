@@ -57,77 +57,90 @@ Authorization: Bearer <KERM_API_TOKEN>
 
 ## 4. HTTP Endpoints
 
-### 4.1 Reads (v0.1 Core)
+All endpoints below target the **Workspace** host (`https://<subdomain>.kchat.infomaniak.com`) unless noted as **Root** (`https://kchat.infomaniak.com`).
 
-| Operation | Host | Method & Path | Notes |
-| --- | --- | --- | --- |
-| List workspaces | Root | `GET /api/v4/users/me/servers?user=true&status=true` | Returns workspace `id` (team UUID), `name` (subdomain), `display_name`, `user_id`, `role`, `status`, `badges`. |
-| Current team user | Workspace | `GET /api/v4/users/me` | Returns team-scoped `id` (UUID) and Infomaniak `user_id` (int). |
-| Team unreads | Workspace | `GET /api/v4/users/me/teams/unread` | Team-level unread message & mention totals. |
-| Team channels | Workspace | `GET /api/v4/users/me/teams/:teamId/channels` | Public (`O`), private (`P`), DM (`D`), group DM (`G`). |
-| Channel memberships | Workspace | `GET /api/v4/users/me/teams/:teamId/channels/members` | Used with `channels` to compute unread/mention counts. |
-| Sidebar categories | Workspace | `GET /api/v4/users/me/teams/:teamId/channels/categories` | Favorites, channels, DMs, custom categories & ordering. |
-| Channel posts | Workspace | `GET /api/v4/channels/:channelId/posts` | Query: `before=<postId>` (older), `after=<postId>` (newer), or `around=<postId>` (surrounding window), plus `per_page=<n>`. Returns `{ order, posts, next_post_id, prev_post_id, has_limitation }` (`order` is newest-first; `next_post_id` points older, `prev_post_id` points newer). |
-| Batch users | Workspace | `POST /api/v4/users/ids` | JSON body: `string[]` (team-scoped user UUIDs). |
-| Batch statuses | Workspace | `POST /api/v4/users/status/ids` | JSON body: `string[]` (user UUIDs). Returns `online`/`away`/`dnd`/`offline`. |
-| Own status | Workspace | `GET /api/v4/users/me/status` | Returns `{ user_id, status, manual, last_activity_at, dnd_end_time }`. |
-
-### 4.2 Reads (Post-MVP / M4)
+### 4.1 Workspaces & Channels
 
 | Operation | Method & Path | Notes |
 | --- | --- | --- |
-| Get post | `GET /api/v4/posts/:postId` | Fetches a single `Post` by UUID (used as fallback when jumping to additional `/pl/:postId` URLs not embedded by kChat). |
+| List workspaces *(Root)* | `GET /api/v4/users/me/servers?user=true&status=true` | Returns workspace `id` (team UUID), `name` (subdomain), `display_name`, `user_id`, `role`, `status`, `badges`. |
+| Current team user | `GET /api/v4/users/me` | Returns team-scoped `id` (UUID) and Infomaniak `user_id` (int). |
+| Team unreads | `GET /api/v4/users/me/teams/unread` | Team-level unread message & mention totals. |
+| Cloud plan limits | `GET /api/v4/cloud/limits` | Workspace cloud feature limits (`CloudLimits`, including optional `reminder_custom_date` accepting `bool`/`0`/`1`/`null`). |
+| Team channels | `GET /api/v4/users/me/teams/:teamId/channels` | Public (`O`), private (`P`), DM (`D`), group DM (`G`). |
+| Channel memberships | `GET /api/v4/users/me/teams/:teamId/channels/members` | Used with `channels` to compute unread/mention counts. |
+| Sidebar categories | `GET /api/v4/users/me/teams/:teamId/channels/categories` | Favorites, channels, DMs, custom categories & ordering. |
+| Update sidebar category | `PUT /api/v4/users/me/teams/:teamId/channels/categories/:categoryId` | `{ id, user_id, team_id, type, display_name, collapsed, muted, channel_ids }` → updated `ChannelCategory` (Laravel requires both `collapsed` and `muted`). |
+| Mark channel read | `POST /api/v4/channels/members/me/view` | `{ channel_id, prev_channel_id? }`. |
+| Update channel notify props | `PUT /api/v4/channels/:channelId/members/:userId/notify_props` | `{ channel_id, user_id, mark_unread?: "all"\|"mention", desktop?: "default"\|"all"\|"mention"\|"none", desktop_threads?: "all"\|"none", push?: "default"\|"all"\|"mention"\|"none", push_threads?: "all"\|"none", ignore_channel_mentions?: "default"\|"on"\|"off", channel_auto_follow_threads?: "off"\|"on" }` (omitted fields are preserved; `email` is ignored by kChat). |
+| Create direct channel | `POST /api/v4/channels/direct` | `[userIdA, userIdB]` → `Channel` (`type: "D"`, idempotent if DM already exists). |
+
+### 4.2 Posts, Threads, Reactions & Files
+
+| Operation | Method & Path | Notes |
+| --- | --- | --- |
+| Channel posts | `GET /api/v4/channels/:channelId/posts` | Query: `before=<postId>` (older), `after=<postId>` (newer), or `around=<postId>` (surrounding window), plus `per_page=<n>`. Returns `{ order, posts, next_post_id, prev_post_id, has_limitation }` (`order` is newest-first; `next_post_id` points older, `prev_post_id` points newer). |
+| Get post | `GET /api/v4/posts/:postId` | Fetches a single `Post` by UUID (fallback when jumping to additional `/pl/:postId` URLs not embedded by kChat). |
+| Send post | `POST /api/v4/posts` | `{ channel_id, message, root_id?, file_ids?, props? }` (`message` may be `""` when `file_ids` is non-empty). |
+| Edit post | `PUT /api/v4/posts/:postId/patch` | `{ message }` → updated `Post` (`PUT /api/v4/posts/:postId` returns HTTP 405 on kChat). |
+| Delete post | `DELETE /api/v4/posts/:postId` | Returns `{ status: "OK" }`. |
 | Post thread | `GET /api/v4/posts/:postId/thread` | Query: `perPage=<n>`, optional `fromPost=<postId>`, `direction=up\|down`. |
-| Download file | `GET /api/v4/files/:fileId` | Returns raw binary file bytes (`HTTP 200`, no redirect) with `Authorization: Bearer`. |
 | Followed threads | `GET /api/v4/users/me/teams/:teamId/threads?extended=true[&unread=true][&per_page=N][&before=:threadId]` | Lists all or unread followed threads (`total_unread_threads`, `total_unread_mentions`, cursor pagination via `before`). |
-| Team drafts | `GET /api/v4/users/me/teams/:teamId/drafts` | Lists channel and thread drafts (and scheduled messages); filter `delete_at == 0` and `scheduled_at == null`. |
-| Scheduled posts | `GET /api/v4/posts/scheduled/team/:teamId?includeDirectChannels=true` | Returns `{ "<team_id>": [ScheduledPost, ...], "directChannels": [ScheduledPost, ...] }` (buckets may be omitted or `null`, and empty responses may be `[]` on PHP); flatten & deduplicate by `id`. |
-| Custom emojis | `GET /api/v4/emoji?page=<n>&per_page=200` | Workspace custom emoji definitions. |
-| Search posts | `POST /api/v4/teams/:teamId/posts/search` | JSON body `{ terms, is_or_search: false, page, per_page }` → `PostList` (handles PHP `posts: []` and `has_limitation`). |
+| Mark thread read | `PUT /api/v4/users/me/teams/:teamId/threads/:threadId/read/:timestampMs` | Discards raw response body after verifying HTTP 2xx (tolerates PHP `post.metadata` `""` quirks and empty `204` bodies). |
+| Mark all threads read | `PUT /api/v4/users/me/teams/:teamId/threads/read` | Marks all followed threads in `teamId` as read; discards raw response body after verifying HTTP 2xx. |
+| Mark thread unread | `POST /api/v4/users/me/teams/:teamId/threads/:threadId/set_unread/:postId` | Marks a thread unread starting from `postId`; discards raw response body after verifying HTTP 2xx. |
+| Follow / unfollow thread | `PUT` / `DELETE /api/v4/users/me/teams/:teamId/threads/:threadId/following` | Follows (`PUT`) or unfollows (`DELETE`) a thread. |
+| Add reaction | `POST /api/v4/reactions` | `{ user_id, post_id, emoji_name }`. |
+| Remove reaction | `DELETE /api/v4/users/me/posts/:postId/reactions/:emojiName` | URL-encode `emojiName`. |
 | Flagged posts | `GET /api/v4/users/me/posts/flagged?team_id=:teamId&page=<n>&per_page=<n>` | Saved/flagged messages → `PostList` (handles PHP `posts: []`). |
+| Flag / unflag post | `PUT /api/v4/users/me/preferences` / `POST /api/v4/users/me/preferences/delete` | `[{ user_id, category: "flagged_post", name: "<postId>", value: "true" }]` → `{ status: "OK" }`. |
+| Upload file | `POST /api/v4/files` | `multipart/form-data` (`channel_id`, `files`) → `{ file_infos: [FileInfo], client_ids }` (100 MB workspace max). |
+| Download file | `GET /api/v4/files/:fileId` | Returns raw binary file bytes (`HTTP 200`, no redirect) with `Authorization: Bearer`. |
+
+### 4.3 Drafts, Scheduled Posts & Reminders
+
+| Operation | Method & Path | Notes |
+| --- | --- | --- |
+| Team drafts | `GET /api/v4/users/me/teams/:teamId/drafts` | Lists channel and thread drafts (and scheduled messages); filter `delete_at == 0` and `scheduled_at == null`. |
+| Upsert draft | `POST /api/v4/drafts` | `{ user_id, channel_id, root_id, message, file_ids, props }` (`user_id` required by kChat; `root_id` is `""` for channel drafts) → `201 Created` `Draft`. |
+| Delete draft | `DELETE /api/v4/users/me/channels/:channelId/drafts[?root_id=:rootPostId]` | Returns `{ status: "OK" }`. |
+| Scheduled posts | `GET /api/v4/posts/scheduled/team/:teamId?includeDirectChannels=true` | Returns `{ "<team_id>": [ScheduledPost, ...], "directChannels": [ScheduledPost, ...] }` (buckets may be omitted or `null`, empty responses may be `[]` on PHP); flatten & deduplicate by `id`. |
+| Create scheduled post | `POST /api/v4/posts/schedule` | `{ user_id, channel_id, root_id, message, file_ids, props, scheduled_at }` (`scheduled_at` in Unix ms, `root_id` `""` or UUID) → `ScheduledPost` (`403` on plans without scheduled messages). |
+| Update scheduled post | `PUT /api/v4/posts/schedule/:id` | `{ id, user_id, channel_id, root_id, message, file_ids, props, scheduled_at }` → updated `ScheduledPost`. |
+| Delete scheduled post | `DELETE /api/v4/posts/schedule/:id` | Discards raw response body after verifying HTTP 2xx (tolerates `ScheduledPost`, `{"status":"OK"}`, or empty `200`/`204`). |
+| Active reminders | `GET /api/v4/users/me/reminders` | Lists active post reminders (`Vec<PostReminder>`: `id`, `post_id`, `team_user_id`, `planned_at` RFC 3339 string). |
+| Set post reminder | `POST /api/v4/users/me/posts/:postId/reminder` | `{ target_time }` preset (`"30 minutes"`, `"1 hour"`, `"2 hours"`, `"tomorrow"`, `"monday"`) or Unix seconds integer; discards body after HTTP 2xx (`201 {"status":"pending"}`; `403` plan-restricted custom date, `422` invalid time). |
+| Delete reminder | `DELETE /api/v4/users/me/reminders/:reminderId` | Discards raw response body after verifying HTTP 2xx (`200 {"status":"OK"}`; tolerates `204`). |
+
+### 4.4 Search, Users, Status & Emojis
+
+| Operation | Method & Path | Notes |
+| --- | --- | --- |
+| Search posts | `POST /api/v4/teams/:teamId/posts/search` | JSON body `{ terms, is_or_search: false, page, per_page }` → `PostList` (handles PHP `posts: []` and `has_limitation`). |
+| Batch users | `POST /api/v4/users/ids` | JSON body: `string[]` (team-scoped user UUIDs). |
 | List team users | `GET /api/v4/users?in_team=:teamId&page=<n>&per_page=<n>` | Lists workspace members → `Vec<User>`. |
 | Search users | `POST /api/v4/users/search` | JSON body `{ term, team_id, allow_inactive: false }` → `Vec<User>`. Live kChat returns HTTP `422` on an empty `term`; `ChatClient::search_users` short-circuits blank terms locally. |
-| Client config | `GET /api/v4/config/client?format=old` | Optional workspace feature flags (`WebsocketURL`, `CollapsedThreads`, `EnableCustomUserStatuses`, emoji/GIF flags). |
-| User preferences | `GET /api/v4/users/me/preferences` | Includes recent custom statuses under `category: "custom_status"`, `name: "recent_custom_statuses"`. |
+| Batch statuses | `POST /api/v4/users/status/ids` | JSON body: `string[]` (user UUIDs). Returns `online`/`away`/`dnd`/`offline`. |
+| Own status | `GET /api/v4/users/me/status` | Returns `{ user_id, status, manual, last_activity_at, dnd_end_time }`. |
+| Update own status | `PUT /api/v4/users/me/status` | `{ user_id, status: "online"\|"away"\|"dnd"\|"offline" }` → `UserStatus`. |
+| Set custom status | `PUT /api/v4/users/me/status/custom` | `{ emoji, text, duration?, expires_at? }` → `{ status: "OK" }`. |
+| Clear custom status | `DELETE /api/v4/users/me/status/custom` | Returns `{ status: "OK" }`. |
+| Custom emojis | `GET /api/v4/emoji?page=<n>&per_page=200` | Workspace custom emoji definitions. |
+
+**Reference endpoints *(not yet called by `kerm-chat-api`)*:**
+- `GET /api/v4/config/client?format=old` — Workspace feature flags (`WebsocketURL`, `CollapsedThreads`, `EnableCustomUserStatuses`, emoji/GIF flags).
+- `GET /api/v4/users/me/preferences` — User preferences including recent custom statuses (`category: "custom_status"`, `name: "recent_custom_statuses"`).
+
+### 4.5 Conferences & Slash Commands
+
+| Operation | Method & Path | Notes |
+| --- | --- | --- |
 | Active conferences | `GET /api/v4/conferences` | Lists active kMeet conferences visible to the user (`id`, `channel_id`, `url`, `user_id`, `create_at`, tolerant `participants` array/map/null). |
-| Command suggestions | `GET /api/v4/teams/:teamId/commands/autocomplete_suggestions?team_id=:teamId&channel_id=:channelId&user_input=:input` | Lists server slash-command autocomplete suggestions (`PascalCase` keys `Complete`, `Suggestion`, `Hint`, `Description`, `IconData`); `team_id` must be sent in both path and query string (HTTP `422` otherwise). |
-| Active reminders | `GET /api/v4/users/me/reminders` | Lists the authenticated user's active post reminders (`Vec<PostReminder>`: `id`, `post_id`, `team_user_id`, `planned_at` RFC 3339 string). |
-| Cloud plan limits | `GET /api/v4/cloud/limits` | Workspace cloud feature limits (`CloudLimits`, including optional `reminder_custom_date` accepting `bool`/`0`/`1`/`null`). |
-
-### 4.3 Writes
-
-| Operation | Method & Path | Body / Notes | Scope |
-| --- | --- | --- | --- |
-| Send post | `POST /api/v4/posts` | `{ channel_id, message, root_id?, file_ids?, props? }` (`message` may be `""` when `file_ids` is non-empty) | v0.1 |
-| Upload file | `POST /api/v4/files` | `multipart/form-data` (`channel_id`, `files`) → `{ file_infos: [FileInfo], client_ids }` (100 MB workspace max) | M4 |
-| Mark channel read | `POST /api/v4/channels/members/me/view` | `{ channel_id, prev_channel_id? }` | v0.1 |
-| Edit post | `PUT /api/v4/posts/:postId/patch` | `{ message }` → returns updated `Post` (`PUT /api/v4/posts/:postId` returns HTTP 405 on kChat) | M4 |
-| Delete post | `DELETE /api/v4/posts/:postId` | Returns `{ status: "OK" }` | M4 |
-| Add reaction | `POST /api/v4/reactions` | `{ user_id, post_id, emoji_name }` | M4 |
-| Remove reaction | `DELETE /api/v4/users/me/posts/:postId/reactions/:emojiName` | URL-encode `emojiName` | M4 |
-| Mark thread read | `PUT /api/v4/users/me/teams/:teamId/threads/:threadId/read/:timestampMs` | Discards raw response body after verifying HTTP 2xx (tolerates PHP `post.metadata` `""` quirks and empty `204` bodies) | M4 |
-| Mark all threads read | `PUT /api/v4/users/me/teams/:teamId/threads/read` | Marks all followed threads in `teamId` as read; discards raw response body after verifying HTTP 2xx | M4 |
-| Mark thread unread | `POST /api/v4/users/me/teams/:teamId/threads/:threadId/set_unread/:postId` | Marks a thread unread starting from `postId`; discards raw response body after verifying HTTP 2xx (tolerates PHP `post.metadata` quirks and empty `204` bodies) | M4 |
-| Follow / unfollow thread | `PUT` / `DELETE /api/v4/users/me/teams/:teamId/threads/:threadId/following` | Follows (`PUT`) or unfollows (`DELETE`) a thread | M4 |
-| Update own status | `PUT /api/v4/users/me/status` | `{ user_id, status: "online"\|"away"\|"dnd"\|"offline" }` → returns `UserStatus` | M4 |
-| Set custom status | `PUT /api/v4/users/me/status/custom` | `{ emoji, text, duration?, expires_at? }` → `{ status: "OK" }` | M4 |
-| Clear custom status | `DELETE /api/v4/users/me/status/custom` | Returns `{ status: "OK" }` | M4 |
-| Update channel notify props | `PUT /api/v4/channels/:channelId/members/:userId/notify_props` | `{ channel_id, user_id, mark_unread?: "all"\|"mention", desktop?: "default"\|"all"\|"mention"\|"none", desktop_threads?: "all"\|"none", push?: "default"\|"all"\|"mention"\|"none", push_threads?: "all"\|"none", ignore_channel_mentions?: "default"\|"on"\|"off", channel_auto_follow_threads?: "off"\|"on" }` (omitted fields are preserved; `email` is ignored by kChat) | M4 |
-| Update sidebar category | `PUT /api/v4/users/me/teams/:teamId/channels/categories/:categoryId` | `{ id, user_id, team_id, type, display_name, collapsed, muted, channel_ids }` → returns updated `ChannelCategory` (Laravel requires both `collapsed` and `muted`) | M4 |
-| Upsert draft | `POST /api/v4/drafts` | `{ user_id, channel_id, root_id, message, file_ids, props }` (`user_id` required by kChat; `root_id` is `""` for channel drafts) → `201 Created` `Draft` | M4 |
-| Delete draft | `DELETE /api/v4/users/me/channels/:channelId/drafts[?root_id=:rootPostId]` | Returns `{ status: "OK" }` | M4 |
-| Create scheduled post | `POST /api/v4/posts/schedule` | `{ user_id, channel_id, root_id, message, file_ids, props, scheduled_at }` (`scheduled_at` in Unix ms, `root_id` `""` or UUID) → `ScheduledPost` (returns HTTP `403` on plans without scheduled messages) | M4 |
-| Update scheduled post | `PUT /api/v4/posts/schedule/:id` | `{ id, user_id, channel_id, root_id, message, file_ids, props, scheduled_at }` → updated `ScheduledPost` | M4 |
-| Delete scheduled post | `DELETE /api/v4/posts/schedule/:id` | Discards raw response body after verifying HTTP 2xx (tolerates `ScheduledPost`, `{"status":"OK"}`, or empty `200`/`204`) | M4 |
-| Flag/save post | `PUT /api/v4/users/me/preferences` | `[{ user_id, category: "flagged_post", name: "<postId>", value: "true" }]` → `{ status: "OK" }` | M4 |
-| Unflag/unsave post | `POST /api/v4/users/me/preferences/delete` | `[{ user_id, category: "flagged_post", name: "<postId>", value: "true" }]` → `{ status: "OK" }` | M4 |
-| Create direct channel | `POST /api/v4/channels/direct` | `[userIdA, userIdB]` → `Channel` (`type: "D"`, idempotent if DM already exists) | M4 |
-| Start conference | `POST /api/v4/conferences` | `{ channel_id }` → `ConferenceJoin` (`id`, `channel_id`, `url`, redacted `BearerToken` `jwt`, optional `name`) | M4 |
-| Answer conference | `POST /api/v4/conferences/:callId/answer` | Joins an active call → `ConferenceJoin` (`jwt` redacted in `Debug`) | M4 |
-| Cancel / decline conference | `POST /api/v4/conferences/:callId/{cancel,decline}` | Cancels or declines an active call (empty/ignored JSON body) | M4 |
-| Execute command | `POST /api/v4/commands/execute` | `{ channel_id, team_id, command, root_id? }` (`command` must start with `'/'`) → `CommandResponse` (`response_type`, `text`, `username`, `attachments`, `props`, `goto_location`, `trigger_id`; tolerates PHP `200 []` on silent success) | M4 |
-| Set post reminder | `POST /api/v4/users/me/posts/:postId/reminder` | `{ target_time }` where `target_time` is a preset string (`"30 minutes"`, `"1 hour"`, `"2 hours"`, `"tomorrow"`, `"monday"`) or Unix timestamp in seconds (integer); discards body after verifying HTTP 2xx (live kChat returns `201 {"status":"pending"}`; `403` on plan-restricted custom dates, `422` on invalid time) | M4 |
-| Delete reminder | `DELETE /api/v4/users/me/reminders/:reminderId` | Discards raw response body after verifying HTTP 2xx (live kChat returns `200 {"status":"OK"}`; tolerates `204`) | M4 |
+| Start conference | `POST /api/v4/conferences` | `{ channel_id }` → `ConferenceJoin` (`id`, `channel_id`, `url`, redacted `BearerToken` `jwt`, optional `name`). |
+| Answer conference | `POST /api/v4/conferences/:callId/answer` | Joins an active call → `ConferenceJoin` (`jwt` redacted in `Debug`). |
+| Cancel / decline conference | `POST /api/v4/conferences/:callId/{cancel,decline}` | Cancels or declines an active call (empty/ignored JSON body). |
+| Command suggestions | `GET /api/v4/teams/:teamId/commands/autocomplete_suggestions?team_id=:teamId&channel_id=:channelId&user_input=:input` | Lists server slash-command autocomplete suggestions (`PascalCase` keys `Complete`, `Suggestion`, `Hint`, `Description`, `IconData`); `team_id` must be sent in both path and query string (`422` otherwise). |
+| Execute command | `POST /api/v4/commands/execute` | `{ channel_id, team_id, command, root_id? }` (`command` must start with `'/'`) → `CommandResponse` (`response_type`, `text`, `username`, `attachments`, `props`, `goto_location`, `trigger_id`; tolerates PHP `200 []` on silent success). |
 
 ---
 
@@ -139,7 +152,7 @@ kChat does **not** use `/api/v4/websocket`. It uses **Pusher Channels Protocol v
 
 1. Open TLS WebSocket to:
    ```text
-   wss://websocket.kchat.infomaniak.com/app/kchat-key?protocol=7&client=kerm-chat&version=0.1.0&flash=false
+   wss://websocket.kchat.infomaniak.com/app/kchat-key?protocol=7&client=kerm-chat&version=<version>&flash=false
    ```
 2. Server sends `pusher:connection_established` whose JSON `data` string contains `{ "socket_id": "<id>", "activity_timeout": <secs> }`.
 3. Echo suppression (`X-Socket-Id`):

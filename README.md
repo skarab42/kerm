@@ -18,7 +18,7 @@ https://github.com/user-attachments/assets/cb451e86-20f4-4cca-9af4-c2dfd1799e9e
 
 | | Module | Code | What it does |
 | :---: | --- | :---: | --- |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="assets/brand/icons/chat-dark.svg"><source media="(prefers-color-scheme: light)" srcset="assets/brand/icons/chat-light.svg"><img alt="kerm-chat" src="assets/brand/icons/chat-dark.svg" width="38"></picture> | **`kerm-chat`** | `KRM-01` | Team-chat TUI — workspace/channel sidebar, unread badges, author-grouped Markdown stream, real-time Pusher sync, threads, drafts & scheduled messages, rich media, custom `.toml` themes (`<config_dir>/kerm/themes/`, `/theme new` & `/theme edit`), configurable keymaps (`default`/`vim`/`vscode` + custom `<config_dir>/kerm/keymaps/` with `/keymap new`, `edit`, `update`), and keyboard-first `/commands`. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="assets/brand/icons/chat-dark.svg"><source media="(prefers-color-scheme: light)" srcset="assets/brand/icons/chat-light.svg"><img alt="kerm-chat" src="assets/brand/icons/chat-dark.svg" width="38"></picture> | **`kerm-chat`** | `KRM-01` | Team-chat TUI — real-time Pusher v7 sync, author-grouped Markdown stream, threads, drafts & scheduled posts, reminders, rich media preview, `/meet` bridge, custom themes ([UX](docs/services/chat/ux.md)), and configurable keymaps ([Keybindings](docs/keybindings.md)). |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="assets/brand/icons/meet-dark.svg"><source media="(prefers-color-scheme: light)" srcset="assets/brand/icons/meet-light.svg"><img alt="kerm-meet" src="assets/brand/icons/meet-dark.svg" width="38"></picture> | **`kerm-meet`** | `KRM-02` | Live conferencing TUI — RFC 7395 XMPP/MUC/Jingle (`kerm-meet-rt`), pure-Rust Opus/VP8/WebRTC/TURN voice & bidirectional video (`kerm-meet-media`), `/audio` & `/camera` device pickers, live VU meters, Halfblocks + Kitty/Sixel video stage with local preview, and room chat. |
 
 ### Maybe Coming Soon™ *(powered by AI agents & relentless human refactoring)*
@@ -56,25 +56,25 @@ https://github.com/user-attachments/assets/cb451e86-20f4-4cca-9af4-c2dfd1799e9e
   </tr>
 </table>
 
-> **Status:** **`kerm-chat` M4 — Post-MVP & Polish** + **`kerm-meet` Lots 0–5 Complete**. See [Roadmap](docs/roadmap.md) for current progress and upcoming milestones.
-
 ## Documentation
 
-Each document has a single responsibility:
+Start at the [Documentation Portal](docs/README.md). Each document has a single responsibility:
 
 | Document | Purpose |
 | --- | --- |
-| [docs/roadmap.md](docs/roadmap.md) | Suite status, shipped highlights, and GitHub Issues backlog filters |
+| [docs/README.md](docs/README.md) | Documentation portal organized by audience |
+| [docs/roadmap.md](docs/roadmap.md) | Suite status, active parity waves (`P1`/`P2`/`P3`), and GitHub Issues backlog filters |
 | [docs/architecture.md](docs/architecture.md) | 4-layer Cargo workspace (`core` / `services` / `ui` / `apps`), TEA model, and guide to adding new TUIs |
 | [docs/adr/README.md](docs/adr/README.md) | Architecture Decision Records (keymap boundaries, headless chat core & 4-layer workspace) |
 | [docs/keybindings.md](docs/keybindings.md) | Configurable keybinding presets (`default`, `vim`, `vscode`), custom `keymaps/*.toml` profiles, and action reference |
 | [docs/brand.md](docs/brand.md) | 7×7 dot-matrix brand system, SVG assets, module codes, and TUI glyph conventions |
 | [docs/services/chat/api.md](docs/services/chat/api.md) | Standalone team-chat HTTP API & Pusher v7 real-time protocol specification |
+| [docs/services/chat/kchat-parity.md](docs/services/chat/kchat-parity.md) | Official kChat feature reference & `kerm-chat` parity matrix |
 | [docs/services/chat/headless-core.md](docs/services/chat/headless-core.md) | Headless chat core (`kerm-chat-core`) & workspace boundaries specification |
 | [docs/services/chat/ux.md](docs/services/chat/ux.md) | `kerm-chat` TUI layout, themes, mouse interactions, slash commands, and configuration |
 | [docs/services/meet/protocol.md](docs/services/meet/protocol.md) | `kerm-meet` XMPP-over-WebSocket, MUC, Jicofo & Jingle signaling protocol specification |
 | [AGENTS.md](AGENTS.md) | Engineering standards, lint guardrails, and verification workflow |
-| [CONTRIBUTING.md](CONTRIBUTING.md) | Contributor workflow, commit conventions, and pre-commit setup |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Contributor workflow, dev setup, commit conventions, and pre-commit hooks |
 
 ## Install
 
@@ -125,8 +125,6 @@ nix profile install github:skarab42/kerm#kerm-chat github:skarab42/kerm#kerm-mee
 
 ## Development
 
-### Build from Source
-
 ```powershell
 # Team chat TUI
 $env:KERM_API_TOKEN = "<your-api-token>"
@@ -136,19 +134,7 @@ cargo run -p kerm-chat
 cargo run -p kerm-meet -- my-room --nick Alice
 ```
 
-- **Linux:** install ALSA and `libclang` headers (`sudo apt-get install libasound2-dev libclang-dev pkg-config`).
-- **Nix:** `nix develop` opens a preconfigured dev shell; `nix flake check` runs an offline subset of the verification gates (`fmt`, `clippy`, `test`, and offline `cargo deny` for `bans`/`licenses`/`sources`) — see [CONTRIBUTING.md](CONTRIBUTING.md) for the full gate list.
-
-### Pre-commit Hooks
-
-Git hooks are not installed automatically on `git clone`. Activate [`prek`](https://github.com/j178/prek) once to run `cargo fmt`, `cargo clippy`, `cargo doc`, `cargo xtask check`, `cargo-dry4rust`, and `jscpd` before every commit:
-
-```powershell
-cargo install prek cargo-dry4rust --locked
-prek install
-```
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the PR workflow and commit conventions.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for Linux build dependencies, `nix develop`, `prek` pre-commit hook setup, verification gates, and PR conventions.
 
 ## License
 

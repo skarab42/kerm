@@ -21,39 +21,13 @@
 
 ---
 
-## 2. Crate Dependency Graph
+## 2. Chat Crate Dependency Summary
 
-```text
-crates/core/
- ├── kerm-core          (auth, secrets, OS paths, atomic/merge TOML helpers, HTTP helpers,
- │                       rustls CryptoProvider policy, `meet_handoff`, self-updater)
- └── kerm-app           (UI-agnostic app utilities — brand, clipboard, completion, custom_file,
-                         emoji, fuzzy, history, i18n, logging, media::RgbaFrame, notify, os,
-                         prefs::UiPreferences/UiConfigStore, presets::ThemePreset, text,
-                         theme::ThemePalette/PaletteRegistry, update::UpdatePhase, url;
-                         ZERO clap/ratatui/crossterm)
+For the full 4-layer workspace tree and dependency direction, see [`docs/architecture.md` §1](../../architecture.md#1-4-layer-workspace-layout). Within the chat stack:
 
-crates/ui/
- └── kerm-tui           (depends on kerm-core + kerm-app; clap/CommonCliArgs, ratatui, crossterm,
-                         keybinds/KeymapPreset, ratatui-textarea, tui-markdown, FrameFixes, OSC,
-                         Kitty/Sixel/Halfblocks, terminal emoji/text adapters, Ratatui Theme/ThemeRegistry;
-                         ZERO services/* or rust-i18n)
-
-crates/services/
- ├── kerm-chat-api      (unchanged — depends on kerm-core)
- ├── kerm-chat-rt       (Pusher v7 WebSocket transport: equal-jitter exponential reconnect backoff,
- │                       `RealtimeCommand::Wake` post-sleep probe/backoff-interrupt, graceful
- │                       `ws.close(None)` shutdown — depends on kerm-core, kerm-chat-api)
- └── kerm-chat-core     (depends on kerm-core, kerm-app, kerm-chat-api, kerm-chat-rt — owns
-                         attachments, command, config, domain, drafts, loader, lookup, markdown,
-                         messages, model, notify, onboarding, permalink, reactions, realtime,
-                         reminders, scheduled, sidebar, sync, thread, threads_view, typing;
-                         ZERO clap/ratatui/crossterm/kerm-tui/rust_i18n)
-
-crates/apps/
- └── kerm-chat          (TUI shell: ratatui views, TextArea, Keymap, mouse hit-testing,
-                         TEA loop, locales/{en,fr}.toml; depends on kerm-chat-core + kerm-tui)
-```
+- **`kerm-app` (`crates/core/kerm-app`):** UI-agnostic utilities (`brand`, `clipboard`, `completion`, `custom_file`, `emoji`, `fuzzy`, `history`, `i18n`, `logging`, `markdown_scan`, `media`, `notify`, `os`, `prefs`, `presets`, `text`, `theme`, `update`, `url`).
+- **`kerm-chat-core` (`crates/services/kerm-chat-core`):** Depends on `kerm-core`, `kerm-app`, `kerm-chat-api`, and `kerm-chat-rt`; owns `attachments`, `command`, `config`, `domain`, `drafts`, `loader`, `lookup`, `markdown`, `messages`, `model`, `notify`, `onboarding`, `permalink`, `reactions`, `realtime`, `reminders`, `scheduled`, `sidebar`, `sync`, `thread`, `threads_view`, and `typing`.
+- **`kerm-chat` (`crates/apps/kerm-chat`):** Thin TUI shell assembling `kerm-chat-core` and `kerm-tui` (Ratatui views, `TextArea`, `Keymap`, mouse hit-testing, TEA loop, `locales/{en,fr}.toml`).
 
 ### Strict Dependency Invariants
 
@@ -77,10 +51,11 @@ Mechanically enforced by `xtask/` (`cargo xtask check` / `cargo xtask boundaries
 | `history` (`InputHistory`) | `kerm-app::history` | Pure ring/cursor history. |
 | `i18n` (`FALLBACK_LOCALE`, `SUPPORTED_LOCALES`, `detect_locale`, `normalize_locale`, `extract_toml_keys`) | `kerm-app::i18n` | Locale detection & TOML parity helper. |
 | `logging` (`tracing-appender` file logger) | `kerm-app::logging` | Shared file logging across `kerm` apps. |
+| `markdown_scan` (Markdown link, fence & structural scanning helpers) | `kerm-app::markdown_scan` | Pure UI-agnostic Markdown scanning utilities (re-exported by `kerm-tui`). |
 | `prefs` (`UiPreferences`, `UiConfigStore`) | `kerm-app::prefs` | Shared `config.toml` `[ui]` persistence (`theme`, `lang`, `update_check`, zero `clap`). `CommonCliArgs` and `save_if_overridden` live in `kerm-tui::cli`. |
 | `text` (`format_date`, `format_hhmm`, `init_local_offset`, `sanitize_display_text`, `sanitize_display_multiline_text`, `sanitize_pasted_text`, `sanitize_text_with`, `replace_home_prefix`, `shorten_path_display`, `strip_http_scheme`, `with_timezone_override`) | `kerm-app::text` | Unicode-safe display/paste sanitization and char-based path/URL helpers. `sanitize_terminal_text`, `sanitize_multiline_text`, `truncate_to_width`, `truncate_middle`, and width-based `shorten_path_display`/`shorten_url_display` live in `kerm-tui::text`. |
-| `theme` (`Rgb`, `NamedColor`, `ThemeColor`, `ThemePalette`, `PaletteEntry`, `PaletteRegistry`, `parse_color`, `format_color_toml`, `create_theme_file`, `create_and_open_theme_file`, …) | `kerm-app::theme` | UI-agnostic color palettes (`is_light`, `surface_bg`, `surface_fg`), `.toml` parser, registry, and file scaffolding. `kerm-tui::theme` is a thin Ratatui adapter (`Theme`, `ThemeRegistry`, `validate_cli_theme`, `theme_file_outcome_banner_parts`). |
-| `custom_file` (`NamedEntry`, `normalize_custom_name`, `parse_custom_command_arg`, `collect_sorted_toml_paths`, `read_custom_toml_entry`, …) | `kerm-app::custom_file` | Shared `.toml` naming, scanning, and subcommand parsing; `validate_cli_named` stays in `kerm-tui::custom_file`. |
+| `theme` (`Rgb`, `NamedColor`, `ThemeColor`, `ThemePalette`, `PaletteEntry`, `PaletteRegistry`, `parse_color`, `format_color_toml`, `create_theme_file`, `create_and_open_theme_file`, …) | `kerm-app::theme` | UI-agnostic color palettes (`is_light`, `surface_bg`, `surface_fg`), `.toml` parser, registry, and file scaffolding. `kerm-tui::theme` is a thin Ratatui adapter (`Theme`, `ThemeRegistry` including `ThemeRegistry::validate_cli_theme`, `theme_file_outcome_banner_parts`). |
+| `custom_file` (`NamedEntry`, `normalize_custom_name`, `parse_custom_command_arg`, `collect_sorted_toml_paths`, `read_custom_toml_entry`, …) | `kerm-app::custom_file` | Shared `.toml` naming, scanning, and subcommand parsing; `validate_cli_named` stays in `pub(crate)` `kerm-tui::custom_file`. |
 | `clipboard::write_os_clipboard` | `kerm-app::clipboard` | `arboard` OS clipboard; OSC 52 (`write_osc52_clipboard`) stays in `kerm-tui::clipboard`. |
 | `notify` (`send_native_os_notification`, `sanitize_notification_field`, `sanitize_notification_payload`, `filter_notification_chars`) | `kerm-app::notify` | `notify-rust` OS notification & payload sanitization; `send_desktop_notification`, OSC 99/777/9/0 & `BEL` stay in `kerm-tui::notify`. |
 | `os` (`open_file_in_os`, `open_target_in_os`) | `kerm-app::os` | OS launcher (`open`/`xdg-open`/PowerShell `Start-Process` with `CREATE_NO_WINDOW` on Windows). |

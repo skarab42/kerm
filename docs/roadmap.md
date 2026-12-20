@@ -1,25 +1,55 @@
 # kerm Suite Roadmap
 
-High-level status and direction across the `kerm` suite.
+High-level status, active parity direction, and issue-tracker navigation across the `kerm` suite.
 
-> **Single source of truth for the backlog:** All planned features, bugs, and quick wins are tracked in **[GitHub Issues](https://github.com/skarab42/kerm/issues)** using orthogonal labels (`area:*`, `priority:*`, `status:*`, `good first issue`). This document intentionally stays high-level so it never drifts from the issue tracker.
-
----
-
-## Suite Status (Shipped)
-
-| Scope | Code | Status & Highlights | Live Backlog |
-| --- | :---: | --- | --- |
-| **`kerm-chat`** | `KRM-01` | **M4 — Post-MVP & Polish:** Real-time Pusher v7 + reconnect resync, bidirectional pagination (`before`/`after`/`around`), Markdown + custom emojis, webhook/bot cards & `BOT` badges, internal permalink previews + in-app jump-to-post (`g`), dedicated Threads view (`All`/`Unread`, `Ctrl+T`), dedicated Drafts & Scheduled panel (`Alt+d`) + scheduled messages (`Alt+s` / `/schedule`), message reminders (`m` / `/reminders`), reactions, file uploads & in-TUI media preview (`v`, Halfblocks + Kitty/Sixel + GIF), `Ctrl+K` Quick Switcher, `/meet` authenticated kMeet bridge (suspend/resume handoff + browser fallback), `/ws`/`/theme`/`/status`, onboarding. | [`area:chat`](https://github.com/skarab42/kerm/issues?q=is%3Aissue+is%3Aopen+label%3Aarea%3Achat) |
-| **`kerm-meet`** | `KRM-02` | **Lots 0–5 Complete:** Pure-Rust XMPP/MUC/Jicofo/Jingle signaling, `str0m` Sans-IO WebRTC voice (`opus1` + `cpal` + TURN/TLS + `/audio`), Colibri SCTP + VP8 video receive (`kerm-tui::graphics` Halfblocks + Kitty/Sixel + speaker pinning), `nokhwa` webcam send (`vp8-encoder` + `/camera` + local preview), authenticated `KERM_MEET_JWT` handoff (`--subject`/`--from-chat`), 10-digit meeting codes, and `/2/profile` auto-nick. | [`area:meet`](https://github.com/skarab42/kerm/issues?q=is%3Aissue+is%3Aopen+label%3Aarea%3Ameet) |
-| **`kerm-core`, `kerm-app`, `kerm-tui` & `kerm-chat-core`** | — | **Shared Platform:** 4-layer Rust Edition 2024 workspace, redacted `BearerToken`, hierarchical `SecretStore` (native OS keyring + `.env` fallback), sectioned `config.toml`, SHA-256-verified self-updater (`/update` & `--update` + What's New modal), UI-agnostic `kerm-app` utilities & headless `kerm-chat-core` foundation, 4 built-in + custom `.toml` themes + `NO_COLOR`, configurable keymaps (`default`/`vim`/`vscode` presets + custom `keymaps/*.toml` with `/keymap new|edit|update|reload`), `TerminalSession`, grapheme-safe `wrap_styled_spans`, shared composer/modal/list/graphics primitives, `en`/`fr` i18n parity. | [`area:platform`](https://github.com/skarab42/kerm/issues?q=is%3Aissue+is%3Aopen+label%3Aarea%3Aplatform) |
-| **Packaging & CI** | — | Nix flake (Linux + macOS), GitHub Actions matrix (Linux, Windows, macOS), `prek` + `cargo-dry4rust`/`jscpd` DRY gates, `release-plz` (`git_only`) + `cargo-dist` automated `v0.1.x` releases & installers. | [`area:infra`](https://github.com/skarab42/kerm/issues?q=is%3Aissue+is%3Aopen+label%3Aarea%3Ainfra) |
+> **Single source of truth for the backlog:** All planned work, bugs, and quick wins live in **[GitHub Issues](https://github.com/skarab42/kerm/issues)** using orthogonal labels (`area:*`, `priority:*`, `status:*`, `good first issue`). This document stays intentionally high-level so it never drifts from the tracker.
 
 ---
 
-## Browsing the Backlog (For Contributors & AI Agents)
+## Suite Overview
 
-- **Next up / high-value quick wins:** [`priority:p1` + `status:ready`](https://github.com/skarab42/kerm/issues?q=is%3Aissue+is%3Aopen+label%3Apriority%3Ap1+label%3Astatus%3Aready)
+| Module | Code | Stage | Summary | Spec / Parity | Backlog |
+| --- | :---: | --- | --- | --- | --- |
+| **`kerm-chat`** | `KRM-01` | M4 — Post-MVP & Polish | Team-chat TUI over Pusher v7 with threads, drafts, scheduled posts, reminders, media preview, themes, keymaps, and `/meet` bridge. | [UX](services/chat/ux.md) · [API](services/chat/api.md) · [Parity](services/chat/kchat-parity.md) | [`area:chat`](https://github.com/skarab42/kerm/issues?q=is%3Aissue+is%3Aopen+label%3Aarea%3Achat) |
+| **`kerm-meet`** | `KRM-02` | Lots 0–5 Complete | Pure-Rust XMPP/MUC/Jingle & `str0m` WebRTC conferencing TUI with Opus voice, VP8 video, device pickers, and JWT handoff. | [Protocol](services/meet/protocol.md) | [`area:meet`](https://github.com/skarab42/kerm/issues?q=is%3Aissue+is%3Aopen+label%3Aarea%3Ameet) |
+| **Shared Platform** | — | Active | 4-layer Rust 2024 workspace (`kerm-core`, `kerm-app`, `kerm-tui`, `kerm-chat-core`), OS keyring, self-updater, themes, keymaps, `en`/`fr` i18n. | [Architecture](architecture.md) · [Headless Core](services/chat/headless-core.md) | [`area:platform`](https://github.com/skarab42/kerm/issues?q=is%3Aissue+is%3Aopen+label%3Aarea%3Aplatform) |
+| **Packaging & CI** | — | Active | Multi-OS GitHub Actions matrix, Nix flake, `prek` + DRY gates (`cargo-dry4rust`/`jscpd`), `release-plz` + `cargo-dist` releases. | [CONTRIBUTING.md](../CONTRIBUTING.md) | [`area:infra`](https://github.com/skarab42/kerm/issues?q=is%3Aissue+is%3Aopen+label%3Aarea%3Ainfra) |
+
+*Future suite slots (`KRM-03`..`KRM-09`: `kerm-mail`, `kerm-drive`, `kerm-cal`, `kerm-contacts`, `kerm-paste`, `kerm-transfer`, `kerm-euria`) are reserved in [`docs/brand.md`](brand.md) and will open once core chat & meet parity milestones stabilize.*
+
+---
+
+## Active Direction
+
+### `kerm-chat` Parity Waves
+
+Full feature-by-feature tracking against official kChat lives in **[`docs/services/chat/kchat-parity.md`](services/chat/kchat-parity.md)**. Remaining gaps are organized into three prioritized waves:
+
+1. **Wave P1 — Core Parity *(Next Focus)*:**
+   - **Transport & Reliability:** Full post-reconnect resync (`deleted_posts?since=`, incremental `since=`, drafts/reminders/flagged/emojis/conferences) and HTTP `429`/`5xx` retry with backoff.
+   - **Daily Messaging & Navigation:** `MaxPostSize` + `@all`/`@channel` confirmation, `~channel` & enriched `/`/`@` autocomplete, `@mention`/`#hashtag` highlighting, Pin/Unpin, Mark unread (`U`), Message Priority & Acknowledgements, voice message auto-transcription & playback, `syntect` code/text file preview, Recent Mentions (`Ctrl+Shift+M`) & File Search, and missing navigation shortcuts.
+   - **Channels, Categories & Calls:** Server-synced sidebar categories & unread filter ([#38](https://github.com/skarab42/kerm/issues/38)), channel lifecycle (create/browse/preview/archive/convert), Channel Info & Members panel (`Ctrl+Alt+I`), Group Messages (GM), and real-time kMeet call events ([#147](https://github.com/skarab42/kerm/issues/147)).
+
+2. **Wave P2 — Rich UX & kSuite Ecosystem:**
+   - Multi-workspace live badges, `threadPresenceChannel`, external image proxy, and complementary auto-idle presence (`client-user_update_active_status`).
+   - Composer Markdown shortcuts & live preview, code block line numbers & per-block copy, Forward/Move/Edit History, reminder postpone buttons, drafts/scheduled/reaction/CRT polish, and special kChat post cards (`MAIL_ATTACHMENT`, `CALL`, `props.card`).
+   - Infomaniak leave guards, resizable panes, `@group` & Guest badges, user profile popover, timed DND & scheduled absences, server-synced notifications & OS DND detection, **Euria AI** (rewrite, summarize, translate), and kSuite quota feedback (`409 quota-exceeded`).
+
+3. **Wave P3 — Long-Term Parity Backlog:**
+   - Polls & Interactive Dialogs ([#186](https://github.com/skarab42/kerm/issues/186)), kDrive upload/download, display/locale preferences, and deferred parity items (LaTeX, Giphy, Teams management, and rich OS/ecosystem capabilities).
+
+### `kerm-meet`
+
+Lots 0–5 are complete (signaling, Opus voice, bidirectional VP8 video, device pickers, and authenticated handoff). Active work focuses on call reliability polish and tighter real-time integration with `kerm-chat` ([#147](https://github.com/skarab42/kerm/issues/147)).
+
+---
+
+## Browsing the Backlog (GitHub Issues)
+
+Use these live filters to find active work:
+
+- **Wave P1 ready to pick up:** [`priority:p1` + `status:ready`](https://github.com/skarab42/kerm/issues?q=is%3Aissue+is%3Aopen+label%3Apriority%3Ap1+label%3Astatus%3Aready) (all [`priority:p1`](https://github.com/skarab42/kerm/issues?q=is%3Aissue+is%3Aopen+label%3Apriority%3Ap1))
+- **Wave P2 queued:** [`priority:p2`](https://github.com/skarab42/kerm/issues?q=is%3Aissue+is%3Aopen+label%3Apriority%3Ap2)
 - **Great starting points:** [`good first issue`](https://github.com/skarab42/kerm/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
 - **Currently in progress:** [`status:in-progress`](https://github.com/skarab42/kerm/issues?q=is%3Aissue+is%3Aopen+label%3Astatus%3Ain-progress)
 - **External triage queue:** [`status:triage`](https://github.com/skarab42/kerm/issues?q=is%3Aissue+is%3Aopen+label%3Astatus%3Atriage)
