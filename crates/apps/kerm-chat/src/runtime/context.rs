@@ -19,7 +19,7 @@ use super::{
     api_tasks::{RefreshChannelsJob, RefreshStatusesParams},
     draft_tasks::DraftTaskKey,
     load_error_to_action,
-    refresh_tasks::WorkspaceRefreshParams,
+    refresh_tasks::{DraftsRefreshParams, WorkspaceRefreshParams},
     search_tasks::BookmarkTaskKey,
     send_action, unauthorized_action,
 };
@@ -41,6 +41,9 @@ pub(super) struct RuntimeContext {
     pub(super) statuses_refresh: RefreshCoalescer<RefreshStatusesParams>,
     pub(super) me_refresh: RefreshCoalescer<WorkspaceRefreshParams>,
     pub(super) custom_emojis_refresh: RefreshCoalescer<WorkspaceRefreshParams>,
+    pub(super) drafts_refresh: RefreshCoalescer<DraftsRefreshParams>,
+    pub(super) servers_refresh: RefreshCoalescer<u64>,
+    pub(super) conferences_refresh: RefreshCoalescer<WorkspaceRefreshParams>,
     pub(super) posts_refresh: RefreshCoalescer<PostLoadParams>,
     pub(super) thread_refresh: RefreshCoalescer<ThreadLoadParams>,
     pub(super) threads_list_refresh: RefreshCoalescer<ThreadsListLoadParams>,
@@ -82,6 +85,9 @@ impl RuntimeContext {
             statuses_refresh: RefreshCoalescer::default(),
             me_refresh: RefreshCoalescer::default(),
             custom_emojis_refresh: RefreshCoalescer::default(),
+            drafts_refresh: RefreshCoalescer::default(),
+            servers_refresh: RefreshCoalescer::default(),
+            conferences_refresh: RefreshCoalescer::default(),
             posts_refresh: RefreshCoalescer::default(),
             thread_refresh: RefreshCoalescer::default(),
             threads_list_refresh: RefreshCoalescer::default(),
@@ -97,6 +103,9 @@ impl RuntimeContext {
         self.statuses_refresh = RefreshCoalescer::default();
         self.me_refresh = RefreshCoalescer::default();
         self.custom_emojis_refresh = RefreshCoalescer::default();
+        self.drafts_refresh = RefreshCoalescer::default();
+        self.servers_refresh = RefreshCoalescer::default();
+        self.conferences_refresh = RefreshCoalescer::default();
         self.posts_refresh = RefreshCoalescer::default();
         self.thread_refresh = RefreshCoalescer::default();
         self.threads_list_refresh = RefreshCoalescer::default();

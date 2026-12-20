@@ -162,28 +162,17 @@ fn reduce_workspace(state: &mut AppState, action: WorkspaceAction) -> Vec<Effect
         WorkspaceAction::SwitchCompleted(outcome) => {
             workspace::handle_workspace_switch(state, outcome)
         }
-        WorkspaceAction::ChannelsRefreshed {
-            generation,
-            snapshot,
-        } => workspace::apply_channels_refresh(state, generation, *snapshot),
-        WorkspaceAction::StatusesRefreshed {
-            generation,
-            statuses,
-        } => workspace::apply_statuses_refresh(state, generation, statuses),
-        WorkspaceAction::MeRefreshed { generation, me } => {
-            workspace::apply_me_refresh(state, generation, *me)
+        refresh @ (WorkspaceAction::ChannelsRefreshed { .. }
+        | WorkspaceAction::StatusesRefreshed { .. }
+        | WorkspaceAction::MeRefreshed { .. }
+        | WorkspaceAction::UsersRefreshed { .. }
+        | WorkspaceAction::CustomEmojisRefreshed { .. }
+        | WorkspaceAction::DeletedPostsRefreshed { .. }
+        | WorkspaceAction::DraftsRefreshed { .. }
+        | WorkspaceAction::ServersRefreshed { .. }
+        | WorkspaceAction::ConferencesRefreshed { .. }) => {
+            workspace::apply_refresh_action(state, refresh)
         }
-        WorkspaceAction::UsersRefreshed { generation, users } => {
-            workspace::apply_users_refresh(state, generation, users)
-        }
-        WorkspaceAction::CustomEmojisRefreshed { generation, emojis } => {
-            workspace::apply_custom_emojis_refresh(state, generation, emojis)
-        }
-        WorkspaceAction::DeletedPostsRefreshed {
-            generation,
-            channel_id,
-            post_ids,
-        } => workspace::apply_deleted_posts_refresh(state, generation, channel_id, &post_ids),
         WorkspaceAction::StatusUpdated { generation, status } => {
             status_cmd::apply_status_updated(state, generation, status)
         }

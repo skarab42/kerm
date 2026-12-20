@@ -105,6 +105,7 @@ fn workspace_load_filters_tui_colliding_server_commands() -> Result<(), serde_js
             srv_cmd("mouse", ""),
         ],
         reminder_custom_date: true,
+        active_conferences: Vec::new(),
     };
     let generation = state.workspace_generation;
     let _ = reduce(

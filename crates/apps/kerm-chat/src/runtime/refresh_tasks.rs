@@ -1,14 +1,17 @@
-//! Asynchronous background refresh tasks for user profiles and custom emojis.
+//! Asynchronous background refresh tasks for workspace metadata, drafts, servers, and conferences.
 
 use kerm_chat_api::{ChatClient, Subdomain};
 use kerm_chat_core::{
-    loader::{LoadError, load_deleted_posts, refresh_custom_emojis, refresh_me, refresh_users},
+    loader::{
+        LoadError, load_conferences, load_deleted_posts, load_drafts, load_servers,
+        refresh_custom_emojis, refresh_me, refresh_users,
+    },
     sync::RefreshCoalescer,
 };
 use tracing::warn;
 use uuid::Uuid;
 
-use super::{RuntimeContext, unauthorized_action};
+use super::{RuntimeContext, draft_tasks::PendingDraftWrites, unauthorized_action};
 use crate::action::{Action, QueryEffect, WorkspaceAction};
 
 pub(super) struct WorkspaceRefreshParams {
@@ -16,7 +19,19 @@ pub(super) struct WorkspaceRefreshParams {
     pub(super) subdomain: Subdomain,
 }
 
-pub(super) fn spawn_workspace_refresh(ctx: &RuntimeContext, effect: QueryEffect) {
+pub(super) struct DraftsRefreshParams {
+    pub(super) generation: u64,
+    pub(super) subdomain: Subdomain,
+    pub(super) team_id: Uuid,
+    pub(super) me_id: Option<Uuid>,
+    pub(super) draft_writes: PendingDraftWrites,
+}
+
+pub(super) fn spawn_workspace_refresh(
+    ctx: &RuntimeContext,
+    effect: QueryEffect,
+    me_id: Option<Uuid>,
+) {
     match effect {
         QueryEffect::RefreshMe {
             generation,
@@ -58,12 +73,40 @@ pub(super) fn spawn_workspace_refresh(ctx: &RuntimeContext, effect: QueryEffect)
                 Action::Workspace(WorkspaceAction::CustomEmojisRefreshed { generation, emojis })
             },
         ),
+        other => spawn_reconnect_resync_refresh(ctx, other, me_id),
+    }
+}
+
+fn spawn_reconnect_resync_refresh(ctx: &RuntimeContext, effect: QueryEffect, me_id: Option<Uuid>) {
+    match effect {
         QueryEffect::RefreshDeletedPosts {
             generation,
             subdomain,
             channel_id,
             since_ms,
         } => spawn_refresh_deleted_posts(ctx, generation, subdomain, channel_id, since_ms),
+        QueryEffect::RefreshDrafts {
+            generation,
+            subdomain,
+            team_id,
+        } => spawn_refresh_drafts(ctx, generation, subdomain, team_id, me_id),
+        QueryEffect::RefreshServers { generation } => spawn_refresh_servers(ctx, generation),
+        QueryEffect::RefreshConferences {
+            generation,
+            subdomain,
+        } => spawn_coalesced_refresh(
+            ctx,
+            &ctx.conferences_refresh,
+            (generation, subdomain),
+            |api, sub| async move { load_conferences(&api, &sub).await },
+            |generation, conferences| {
+                let action = WorkspaceAction::ConferencesRefreshed {
+                    generation,
+                    conferences,
+                };
+                Action::Workspace(action)
+            },
+        ),
         _ => {}
     }
 }
@@ -95,6 +138,65 @@ fn spawn_refresh_deleted_posts(
     });
 }
 
+fn spawn_refresh_drafts(
+    ctx: &RuntimeContext,
+    generation: u64,
+    subdomain: Subdomain,
+    team_id: Uuid,
+    me_id: Option<Uuid>,
+) {
+    let params = DraftsRefreshParams {
+        generation,
+        subdomain,
+        team_id,
+        me_id,
+        draft_writes: ctx.pending_draft_writes(),
+    };
+    ctx.spawn_coalesced_api_action(
+        &ctx.drafts_refresh,
+        params,
+        |api, env_display, next| async move {
+            next.draft_writes
+                .wait_for_workspace_opt(&next.subdomain, next.me_id)
+                .await;
+            match load_drafts(&api, &next.subdomain, next.team_id).await {
+                Ok(drafts) => Some(Action::Workspace(WorkspaceAction::DraftsRefreshed {
+                    generation: next.generation,
+                    drafts,
+                })),
+                Err(err) => {
+                    warn!(
+                        subdomain = %next.subdomain,
+                        team_id = %next.team_id,
+                        error = %err,
+                        "failed to refresh drafts"
+                    );
+                    unauthorized_action(&err, &env_display, next.generation)
+                }
+            }
+        },
+    );
+}
+
+fn spawn_refresh_servers(ctx: &RuntimeContext, generation: u64) {
+    ctx.spawn_coalesced_api_action(
+        &ctx.servers_refresh,
+        generation,
+        |api, env_display, next_gen| async move {
+            match load_servers(&api).await {
+                Ok(servers) => Some(Action::Workspace(WorkspaceAction::ServersRefreshed {
+                    generation: next_gen,
+                    servers,
+                })),
+                Err(err) => {
+                    warn!(error = %err, "failed to refresh servers");
+                    unauthorized_action(&err, &env_display, next_gen)
+                }
+            }
+        },
+    );
+}
+
 fn spawn_coalesced_refresh<T, F, Fut>(
     ctx: &RuntimeContext,
     coalescer: &RefreshCoalescer<WorkspaceRefreshParams>,
@@ -116,7 +218,10 @@ fn spawn_coalesced_refresh<T, F, Fut>(
         async move {
             match fut.await {
                 Ok(value) => Some(map_ok(generation, value)),
-                Err(err) => unauthorized_action(&err, &env_display, generation),
+                Err(err) => {
+                    warn!(error = %err, "failed to refresh workspace metadata");
+                    unauthorized_action(&err, &env_display, generation)
+                }
             }
         }
     });

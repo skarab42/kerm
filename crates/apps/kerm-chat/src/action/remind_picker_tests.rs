@@ -118,6 +118,7 @@ fn workspace_snapshot_propagates_reminder_custom_date_flag() -> TestResult {
         custom_emojis: Vec::new(),
         server_commands: Vec::new(),
         reminder_custom_date: false,
+        active_conferences: Vec::new(),
     };
 
     let _ = reduce(

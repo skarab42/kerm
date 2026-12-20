@@ -63,7 +63,7 @@ pub use self::{
         ThreadMutation, UnreadThreadsTotals, apply_thread_mutation, load_post_thread,
         load_threads_list, load_unread_threads_totals, send_thread_reply,
     },
-    workspace::{load_workspace, refresh_custom_emojis},
+    workspace::{load_conferences, load_servers, load_workspace, refresh_custom_emojis},
     workspace_target::WorkspaceTarget,
 };
 use crate::model::dm_peer_id;

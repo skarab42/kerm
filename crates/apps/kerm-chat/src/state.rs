@@ -34,6 +34,7 @@ use std::{
 
 use kerm_chat_api::models::{
     channel::{Channel, ChannelCategory, ChannelMember},
+    conference::Conference,
     emoji::CustomEmoji,
     server::Server,
     user::{CurrentUser, CustomStatus, PresenceState, User},
@@ -142,6 +143,7 @@ pub(crate) struct AppState {
     pub(crate) flagged_post_ids: HashSet<Uuid>,
     pub(crate) bookmark_request_ids: HashMap<Uuid, u64>,
     pub(crate) custom_emojis: Vec<CustomEmoji>,
+    pub(crate) active_conferences: Vec<Conference>,
     pub(crate) server_commands: Vec<ServerCommand>,
     pub(crate) reminder_custom_date: bool,
     pub(crate) users: HashMap<Uuid, User>,
@@ -259,6 +261,7 @@ impl AppState {
             flagged_post_ids: HashSet::new(),
             bookmark_request_ids: HashMap::new(),
             custom_emojis: Vec::new(),
+            active_conferences: Vec::new(),
             server_commands: Vec::new(),
             reminder_custom_date: true,
             users: HashMap::new(),

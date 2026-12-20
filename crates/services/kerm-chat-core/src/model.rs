@@ -7,6 +7,7 @@ use std::{
 
 use kerm_chat_api::models::{
     channel::{Channel, ChannelCategory, ChannelMember, ChannelType},
+    conference::Conference,
     draft::Draft,
     emoji::CustomEmoji,
     scheduled::ScheduledPost,
@@ -58,6 +59,8 @@ pub struct WorkspaceSnapshot {
     pub server_commands: Vec<ServerCommand>,
     /// Whether custom date/time reminders are permitted by the workspace cloud plan.
     pub reminder_custom_date: bool,
+    /// Active kMeet conferences visible in the workspace.
+    pub active_conferences: Vec<Conference>,
 }
 
 /// Extracts the other user's UUID from a kChat DM channel slug (`<uuid_a>__<uuid_b>`).

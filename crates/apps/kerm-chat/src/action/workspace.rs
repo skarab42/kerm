@@ -14,10 +14,7 @@ use kerm_chat_api::{
 };
 use kerm_chat_core::{command::collides_with_local, loader::UnreadThreadsTotals};
 use kerm_chat_rt::{ConnectionState, WorkspaceSubscription};
-pub(super) use refresh::{
-    apply_channels_refresh, apply_custom_emojis_refresh, apply_deleted_posts_refresh,
-    apply_me_refresh, apply_statuses_refresh, apply_users_refresh, start_active_server_refresh,
-};
+pub(super) use refresh::{apply_refresh_action, start_active_server_refresh};
 pub(super) use switching::{handle_workspace_switch, switch_to_workspace};
 use uuid::Uuid;
 
@@ -135,6 +132,7 @@ fn populate_workspace_snapshot(state: &mut AppState, snapshot: WorkspaceSnapshot
     state.scheduled.set_from_api(snapshot.scheduled_posts);
     state.flagged_post_ids = snapshot.flagged_post_ids;
     state.custom_emojis = snapshot.custom_emojis;
+    state.active_conferences = snapshot.active_conferences;
     state.server_commands = snapshot
         .server_commands
         .into_iter()
@@ -197,6 +195,7 @@ fn reset_workspace_channel_state(state: &mut AppState) {
     state.flagged_post_ids.clear();
     state.bookmark_request_ids.clear();
     state.custom_emojis.clear();
+    state.active_conferences.clear();
     state.server_commands.clear();
     state.reminder_custom_date = true;
     state.sidebar_rows.clear();

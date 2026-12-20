@@ -4,15 +4,15 @@ use std::collections::HashSet;
 
 use kerm_chat_api::{
     ChatClient, Subdomain,
-    models::{channel::Channel, server::Server},
+    models::{channel::Channel, conference::Conference, server::Server},
 };
 use tracing::{error, info};
 use uuid::Uuid;
 
 use super::{
     LoadError, LoadErrorReason, UnreadThreadsTotals, WorkspaceTarget, collect_dm_peer_ids,
-    errors::log_and_format_sign_in_error, load_drafts, load_flagged_post_ids, load_scheduled_posts,
-    load_unread_threads_totals,
+    errors::{call_api, log_and_format_sign_in_error},
+    load_drafts, load_flagged_post_ids, load_scheduled_posts, load_unread_threads_totals,
 };
 use crate::{
     command::{COMMAND_SPECS, ServerCommand, normalize_server_commands},
@@ -74,7 +74,7 @@ async fn load_workspace_details(
         me_id: me.id,
         first_channel_id: channels.first().map(|c| c.id),
     };
-    let extras = load_workspace_extras(api, extras_ctx, before_drafts).await;
+    let extras = Box::pin(load_workspace_extras(api, extras_ctx, before_drafts)).await;
     info!(subdomain = %subdomain, channels = channels.len(), users = users.len(), "workspace loaded");
     Ok(WorkspaceSnapshot {
         servers,
@@ -96,6 +96,7 @@ async fn load_workspace_details(
         custom_emojis: extras.custom_emojis,
         server_commands: extras.server_commands,
         reminder_custom_date: extras.reminder_custom_date,
+        active_conferences: extras.active_conferences,
     })
 }
 
@@ -123,6 +124,7 @@ struct WorkspaceExtras {
     custom_emojis: Vec<kerm_chat_api::models::emoji::CustomEmoji>,
     server_commands: Vec<ServerCommand>,
     reminder_custom_date: bool,
+    active_conferences: Vec<Conference>,
 }
 
 async fn load_workspace_extras(
@@ -138,29 +140,32 @@ async fn load_workspace_extras(
         custom_emojis,
         server_commands,
         reminder_custom_date,
+        active_conferences,
     ) = tokio::join!(
         load_unread_threads_totals(api, ctx.subdomain, ctx.team_id),
         async {
             before_drafts(ctx.subdomain, ctx.me_id).await;
-            load_drafts(api, ctx.subdomain, ctx.team_id).await
+            best_effort_vec(
+                ctx.subdomain,
+                "drafts",
+                load_drafts(api, ctx.subdomain, ctx.team_id),
+            )
+            .await
         },
-        async {
-            load_scheduled_posts(api, ctx.subdomain, ctx.team_id)
-                .await
-                .unwrap_or_else(|err| {
-                    tracing::warn!(
-                        subdomain = %ctx.subdomain,
-                        team_id = %ctx.team_id,
-                        error = %err,
-                        "failed to load scheduled posts during bootstrap"
-                    );
-                    Vec::new()
-                })
-        },
+        best_effort_vec(
+            ctx.subdomain,
+            "scheduled posts",
+            load_scheduled_posts(api, ctx.subdomain, ctx.team_id),
+        ),
         load_flagged_post_ids(api, ctx.subdomain, ctx.team_id),
         load_custom_emojis(api, ctx.subdomain),
         load_server_commands(api, ctx.subdomain, ctx.team_id, ctx.first_channel_id),
         load_reminder_custom_date(api, ctx.subdomain),
+        best_effort_vec(
+            ctx.subdomain,
+            "active conferences",
+            load_conferences(api, ctx.subdomain)
+        ),
     );
     WorkspaceExtras {
         unread_threads_totals,
@@ -170,7 +175,23 @@ async fn load_workspace_extras(
         custom_emojis,
         server_commands,
         reminder_custom_date,
+        active_conferences,
     }
+}
+
+async fn best_effort_vec<T>(
+    subdomain: &Subdomain,
+    what: &'static str,
+    fut: impl Future<Output = Result<Vec<T>, LoadError>>,
+) -> Vec<T> {
+    fut.await.unwrap_or_else(|err| {
+        tracing::warn!(
+            subdomain = %subdomain,
+            error = %err,
+            "failed to load {what} during bootstrap"
+        );
+        Vec::new()
+    })
 }
 
 async fn load_server_commands(
@@ -198,6 +219,29 @@ async fn load_server_commands(
             Vec::new()
         }
     }
+}
+
+/// Lists accessible workspaces (`GET /api/v4/users/me/servers`).
+///
+/// # Errors
+///
+/// Returns [`LoadError`] if the kChat API request fails.
+pub async fn load_servers(api: &ChatClient) -> Result<Vec<Server>, LoadError> {
+    call_api("load_servers", api.list_servers()).await
+}
+
+/// Lists active kMeet conferences in the workspace (`GET /api/v4/conferences`).
+///
+/// # Errors
+///
+/// Returns [`LoadError`] if the kChat API request fails.
+pub async fn load_conferences(
+    api: &ChatClient,
+    subdomain: &Subdomain,
+) -> Result<Vec<Conference>, LoadError> {
+    let conferences = call_api("load_conferences", api.list_conferences(subdomain)).await?;
+    tracing::debug!(subdomain = %subdomain, count = conferences.len(), "loaded active conferences");
+    Ok(conferences)
 }
 
 /// Refreshes workspace custom emojis (`GET /api/v4/emoji`).
@@ -259,8 +303,8 @@ mod tests {
     use kerm_chat_api::{BearerToken, ChatClient, HostResolver, Subdomain, Url};
     use uuid::Uuid;
 
-    use super::{load_reminder_custom_date, load_server_commands};
-    use crate::command::ServerCommand;
+    use super::{WorkspaceTarget, load_reminder_custom_date, load_server_commands, load_workspace};
+    use crate::{command::ServerCommand, loader::tests::read_http_request};
 
     type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -376,6 +420,110 @@ mod tests {
         let (api_err, _) =
             spawn_single_http_reply("500 Internal Server Error", r#"{"message":"boom"}"#)?;
         assert!(load_reminder_custom_date(&api_err, &sub).await);
+        Ok(())
+    }
+
+    fn workspace_test_reply(
+        path: &str,
+        (team_id, me_id, ch_id): (Uuid, Uuid, Uuid),
+        conferences_reply: (&'static str, &'static str),
+    ) -> (&'static str, String) {
+        if path.starts_with("/api/v4/users/me/servers?") {
+            (
+                "200 OK",
+                format!(r#"[{{"id":"{team_id}","name":"acme","display_name":"Acme"}}]"#),
+            )
+        } else if path == "/api/v4/users/me" {
+            (
+                "200 OK",
+                format!(r#"{{"id":"{me_id}","user_id":42,"username":"me"}}"#),
+            )
+        } else if path.ends_with("/channels") {
+            (
+                "200 OK",
+                format!(
+                    r#"[{{"id":"{ch_id}","team_id":"{team_id}","type":"O","name":"general","display_name":"General"}}]"#
+                ),
+            )
+        } else if path == "/api/v4/conferences" {
+            (conferences_reply.0, conferences_reply.1.to_owned())
+        } else if path.ends_with("/channels/categories")
+            || path.contains("/threads?")
+            || path.contains("/posts/flagged?")
+            || path.contains("/posts/scheduled/team/")
+            || path == "/api/v4/cloud/limits"
+        {
+            ("200 OK", "{}".to_owned())
+        } else {
+            ("200 OK", "[]".to_owned())
+        }
+    }
+
+    fn spawn_workspace_server(
+        conferences_reply: (&'static str, &'static str),
+    ) -> TestResult<ChatClient> {
+        let ids = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let addr = listener.local_addr()?;
+        thread::spawn(move || {
+            for _ in 0..14 {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    break;
+                };
+                let Ok(raw) = read_http_request(&mut stream) else {
+                    break;
+                };
+                let path = raw
+                    .lines()
+                    .next()
+                    .and_then(|line| line.split_whitespace().nth(1))
+                    .unwrap_or_default();
+                let (status, body) = workspace_test_reply(path, ids, conferences_reply);
+                let resp = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                if stream.write_all(resp.as_bytes()).is_ok() {
+                    drop(stream.flush());
+                }
+            }
+        });
+        let url = Url::parse(&format!("http://{addr}"))?;
+        let token = BearerToken::parse("ik_workspace_test_token")?;
+        Ok(
+            ChatClient::with_resolver(&token, HostResolver::with_overrides(url.clone(), url))?
+                .with_retry_policy(kerm_chat_api::RetryPolicy::disabled()),
+        )
+    }
+
+    #[tokio::test]
+    async fn load_workspace_populates_active_conferences() -> TestResult {
+        let api = spawn_workspace_server((
+            "200 OK",
+            r#"[{"id":"call-1","channel_id":"chan-1","url":"https://kmeet.infomaniak.com/room-1","participants":["u1"]}]"#,
+        ))?;
+        let snapshot = Box::pin(load_workspace(
+            &api,
+            WorkspaceTarget::Preferred(None),
+            async |_, _| {},
+        ))
+        .await?;
+        assert_eq!(snapshot.active_conferences.len(), 1);
+        assert_eq!(snapshot.active_conferences[0].id, "call-1");
+        assert_eq!(snapshot.active_conferences[0].channel_id, "chan-1");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn load_workspace_degrades_gracefully_when_conferences_endpoint_fails() -> TestResult {
+        let api = spawn_workspace_server(("500 Internal Server Error", r#"{"message":"boom"}"#))?;
+        let snapshot = Box::pin(load_workspace(
+            &api,
+            WorkspaceTarget::Preferred(None),
+            async |_, _| {},
+        ))
+        .await?;
+        assert_eq!(snapshot.active_conferences, Vec::new());
         Ok(())
     }
 }

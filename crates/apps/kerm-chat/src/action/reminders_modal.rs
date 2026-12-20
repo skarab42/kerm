@@ -20,6 +20,17 @@ use crate::state::{AppState, Overlay, RemindersModalState};
 
 /// Opens `Overlay::RemindersModal` in loading state and requests active reminders from kChat.
 pub(super) fn open_reminders_modal(state: &mut AppState) -> Vec<Effect> {
+    let effects = load_reminders_effect(state);
+    if !effects.is_empty() {
+        state.open_overlay(Overlay::RemindersModal(Box::new(
+            RemindersModalState::loading(),
+        )));
+    }
+    effects
+}
+
+/// Builds a `LoadReminders` query effect for the active workspace, if any.
+pub(super) fn load_reminders_effect(state: &AppState) -> Vec<Effect> {
     let Some(server) = state.active_server() else {
         return Vec::new();
     };
@@ -32,9 +43,6 @@ pub(super) fn open_reminders_modal(state: &mut AppState) -> Vec<Effect> {
         .chain(state.me.as_ref().map(|m| m.id))
         .collect();
 
-    state.open_overlay(Overlay::RemindersModal(Box::new(
-        RemindersModalState::loading(),
-    )));
     vec![Effect::Query(QueryEffect::LoadReminders(
         LoadRemindersParams {
             generation,

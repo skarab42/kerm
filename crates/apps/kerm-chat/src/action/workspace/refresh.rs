@@ -1,12 +1,12 @@
-//! Incremental workspace refresh handlers (channels, statuses, user profiles, custom emojis).
+//! Incremental workspace refresh handlers (channels, statuses, profiles, emojis, drafts, servers, conferences).
 
 use std::collections::HashMap;
 
 use kerm_chat_api::{
     Subdomain,
     models::{
-        emoji::CustomEmoji,
-        user::{CurrentUser, PresenceState, User},
+        server::Server,
+        user::{CurrentUser, PresenceState},
     },
 };
 use kerm_chat_core::loader::ChannelsRefreshSnapshot;
@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use super::{ChannelCatalog, apply_channel_catalog, decode_custom_status, open_channel_by_id};
 use crate::{
-    action::{Effect, QueryEffect, notify},
+    action::{Effect, QueryEffect, WorkspaceAction, notify},
     state::AppState,
 };
 
@@ -33,7 +33,61 @@ pub(crate) fn start_active_server_refresh(
     Some((generation, subdomain, effects))
 }
 
-pub(crate) fn apply_channels_refresh(
+pub(crate) fn apply_refresh_action(state: &mut AppState, action: WorkspaceAction) -> Vec<Effect> {
+    match action {
+        WorkspaceAction::ChannelsRefreshed {
+            generation,
+            snapshot,
+        } => apply_channels_refresh(state, generation, *snapshot),
+        WorkspaceAction::StatusesRefreshed {
+            generation,
+            statuses,
+        } => apply_statuses_refresh(state, generation, statuses),
+        WorkspaceAction::MeRefreshed { generation, me } => apply_me_refresh(state, generation, *me),
+        WorkspaceAction::UsersRefreshed { generation, users } => {
+            apply_if_current(state, generation, |s| {
+                s.insert_users(users);
+                s.rebuild_sidebar();
+            })
+        }
+        WorkspaceAction::CustomEmojisRefreshed { generation, emojis } => {
+            apply_if_current(state, generation, |s| s.custom_emojis = emojis)
+        }
+        WorkspaceAction::DeletedPostsRefreshed {
+            generation,
+            channel_id,
+            post_ids,
+        } => apply_deleted_posts_refresh(state, generation, channel_id, &post_ids),
+        WorkspaceAction::DraftsRefreshed { generation, drafts } => {
+            apply_if_current(state, generation, |s| {
+                s.set_drafts(drafts);
+                s.rebuild_sidebar();
+            })
+        }
+        WorkspaceAction::ServersRefreshed {
+            generation,
+            servers,
+        } => apply_servers_refresh(state, generation, servers),
+        WorkspaceAction::ConferencesRefreshed {
+            generation,
+            conferences,
+        } => apply_if_current(state, generation, |s| s.active_conferences = conferences),
+        _ => Vec::new(),
+    }
+}
+
+fn apply_if_current(
+    state: &mut AppState,
+    generation: u64,
+    update: impl FnOnce(&mut AppState),
+) -> Vec<Effect> {
+    if generation == state.workspace_generation {
+        update(state);
+    }
+    Vec::new()
+}
+
+fn apply_channels_refresh(
     state: &mut AppState,
     generation: u64,
     snapshot: ChannelsRefreshSnapshot,
@@ -77,7 +131,7 @@ fn fallback_if_active_channel_removed(state: &mut AppState) -> Vec<Effect> {
         .map_or_else(Vec::new, |next_id| open_channel_by_id(state, next_id))
 }
 
-pub(crate) fn apply_statuses_refresh(
+fn apply_statuses_refresh(
     state: &mut AppState,
     generation: u64,
     statuses: HashMap<Uuid, PresenceState>,
@@ -90,11 +144,7 @@ pub(crate) fn apply_statuses_refresh(
     notify::sync_window_title(state).into_iter().collect()
 }
 
-pub(crate) fn apply_me_refresh(
-    state: &mut AppState,
-    generation: u64,
-    me: CurrentUser,
-) -> Vec<Effect> {
+fn apply_me_refresh(state: &mut AppState, generation: u64, me: CurrentUser) -> Vec<Effect> {
     if generation != state.workspace_generation {
         return Vec::new();
     }
@@ -108,32 +158,7 @@ pub(crate) fn apply_me_refresh(
     Vec::new()
 }
 
-pub(crate) fn apply_users_refresh(
-    state: &mut AppState,
-    generation: u64,
-    users: Vec<User>,
-) -> Vec<Effect> {
-    if generation != state.workspace_generation {
-        return Vec::new();
-    }
-    state.insert_users(users);
-    state.rebuild_sidebar();
-    Vec::new()
-}
-
-pub(crate) fn apply_custom_emojis_refresh(
-    state: &mut AppState,
-    generation: u64,
-    emojis: Vec<CustomEmoji>,
-) -> Vec<Effect> {
-    if generation != state.workspace_generation {
-        return Vec::new();
-    }
-    state.custom_emojis = emojis;
-    Vec::new()
-}
-
-pub(crate) fn apply_deleted_posts_refresh(
+fn apply_deleted_posts_refresh(
     state: &mut AppState,
     generation: u64,
     channel_id: Uuid,
@@ -155,5 +180,25 @@ pub(crate) fn apply_deleted_posts_refresh(
             state.remove_open_thread_post_by_id(post_id);
         }
     }
+    Vec::new()
+}
+
+fn apply_servers_refresh(
+    state: &mut AppState,
+    generation: u64,
+    servers: Vec<Server>,
+) -> Vec<Effect> {
+    if generation != state.workspace_generation {
+        return Vec::new();
+    }
+    if servers.is_empty() {
+        tracing::warn!("ignoring empty server list refresh to preserve active workspace");
+        return Vec::new();
+    }
+    let active_id = state.active_server().map(|s| s.id);
+    state.active_server_idx = active_id
+        .and_then(|id| servers.iter().position(|s| s.id == id))
+        .unwrap_or(0);
+    state.servers = servers;
     Vec::new()
 }

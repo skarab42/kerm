@@ -95,8 +95,14 @@ pub(super) struct PendingDraftWrites(WriteBarrier<(Subdomain, Uuid)>);
 
 impl PendingDraftWrites {
     pub(super) async fn wait_for_workspace(self, subdomain: &Subdomain, user_id: Uuid) {
+        self.wait_for_workspace_opt(subdomain, Some(user_id)).await;
+    }
+
+    pub(super) async fn wait_for_workspace_opt(self, subdomain: &Subdomain, user_id: Option<Uuid>) {
         self.0
-            .wait_where(|(workspace, author)| workspace == subdomain && *author == user_id)
+            .wait_where(|(workspace, author)| {
+                workspace == subdomain && user_id.is_none_or(|uid| *author == uid)
+            })
             .await;
     }
 }

@@ -26,7 +26,6 @@ High-level status, active parity direction, and issue-tracker navigation across 
 Full feature-by-feature tracking against official kChat lives in **[`docs/services/chat/kchat-parity.md`](services/chat/kchat-parity.md)**. Remaining gaps are organized into three prioritized waves:
 
 1. **Wave P1 — Core Parity *(Quick Wins & Foundation — Next Focus)*:**
-   - **Transport & Reliability ([#205](https://github.com/skarab42/kerm/issues/205)):** Full post-reconnect resync (`deleted_posts?since=`, incremental `since=`, drafts/reminders/flagged/emojis/servers/conferences) and HTTP `429`/`5xx` retry with backoff.
    - **Composer, Markdown & Post Actions ([#206](https://github.com/skarab42/kerm/issues/206), [#207](https://github.com/skarab42/kerm/issues/207), [#208](https://github.com/skarab42/kerm/issues/208)):** `MaxPostSize` + `@all`/`@channel` confirmation, `~channel` & enriched `/`/`@` autocomplete, `@`/`#`/`~` highlighting, Pin/Unpin (`P`) & Pinned Posts view, Mark unread from post (`U`), Copy permalink (`K`), and Copy post ID.
    - **Voice, Media Preview & Core Shortcuts ([#210](https://github.com/skarab42/kerm/issues/210), [#211](https://github.com/skarab42/kerm/issues/211), [#217](https://github.com/skarab42/kerm/issues/217)):** Voice message automatic transcription, audio playback & `client-user_recording`, `syntect` syntax-highlighted code/text preview + copy (`y`) + WebP/SVG, and core keyboard shortcuts (`Ctrl+/`, `Alt+Shift+Up/Down`, `Ctrl+Shift+K`, `Ctrl+Shift+U`, `Alt+Esc`).
 

@@ -95,6 +95,9 @@ pub(super) fn test_runtime_context(
         statuses_refresh: RefreshCoalescer::default(),
         me_refresh: RefreshCoalescer::default(),
         custom_emojis_refresh: RefreshCoalescer::default(),
+        drafts_refresh: RefreshCoalescer::default(),
+        servers_refresh: RefreshCoalescer::default(),
+        conferences_refresh: RefreshCoalescer::default(),
         posts_refresh: RefreshCoalescer::default(),
         thread_refresh: RefreshCoalescer::default(),
         threads_list_refresh: RefreshCoalescer::default(),
@@ -1155,6 +1158,7 @@ fn minimal_account_b_snapshot() -> Result<crate::action::WorkspaceSnapshot, serd
         custom_emojis: Vec::new(),
         server_commands: Vec::new(),
         reminder_custom_date: true,
+        active_conferences: Vec::new(),
     })
 }
 
@@ -1293,6 +1297,7 @@ fn startup_catchup_snapshot(
         custom_emojis: Vec::new(),
         server_commands: Vec::new(),
         reminder_custom_date: true,
+        active_conferences: Vec::new(),
         users: vec![author],
         statuses,
     })
@@ -1823,5 +1828,88 @@ async fn realtime_threads_list_refresh_burst_coalesces_to_at_most_two_requests()
         Action::Thread(ThreadAction::ListLoaded { request_id: 5, .. })
     ));
     assert_eq!(srv.hits.load(Ordering::SeqCst), 2);
+    Ok(())
+}
+
+#[tokio::test]
+async fn refresh_servers_and_conferences_dispatch_happy_path_actions()
+-> Result<(), Box<dyn std::error::Error>> {
+    let team_id = Uuid::from_u128(901);
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+    tokio::spawn(async move {
+        for _ in 0..2 {
+            let Ok(req) = Request::read(&listener).await else {
+                break;
+            };
+            let body = if req.line.contains("/api/v4/conferences") {
+                r#"[{"id":"call-1","channel_id":"chan-1","url":"https://kmeet.infomaniak.com/room-1","participants":["u1"]}]"#.to_owned()
+            } else {
+                format!(r#"[{{"id":"{team_id}","name":"acme","display_name":"Acme"}}]"#)
+            };
+            drop(req.respond_raw("200 OK", &body).await);
+        }
+    });
+
+    let url = Url::parse(&format!("http://{addr}"))?;
+    let (tx, mut rx) = mpsc::channel(8);
+    let (_dir, mut ctx) = test_runtime_context(make_api(url)?, tx)?;
+    let state = AppState::new(ThemePreset::Charm);
+    let subdomain = Subdomain::parse("acme")?;
+    super::effects::dispatch_effects(
+        None,
+        &mut ctx,
+        &state,
+        vec![
+            crate::action::Effect::Query(QueryEffect::RefreshServers { generation: 1 }),
+            crate::action::Effect::Query(QueryEffect::RefreshConferences {
+                generation: 1,
+                subdomain,
+            }),
+        ],
+    );
+
+    let actions = [recv_action(&mut rx).await?, recv_action(&mut rx).await?];
+    assert!(actions.iter().any(|a| matches!(
+        a,
+        Some(Action::Workspace(WorkspaceAction::ServersRefreshed { generation: 1, servers }))
+            if servers.len() == 1 && servers[0].id == team_id
+    )));
+    assert!(actions.iter().any(|a| matches!(
+        a,
+        Some(Action::Workspace(WorkspaceAction::ConferencesRefreshed { generation: 1, conferences }))
+            if conferences.len() == 1 && conferences[0].id == "call-1"
+    )));
+    Ok(())
+}
+
+#[tokio::test]
+async fn refresh_drafts_servers_and_conferences_route_401_to_auth_failed()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (_dir, mut ctx, mut rx) = spawn_401_test_context()?;
+    let state = AppState::new(ThemePreset::Charm);
+    let sub = Subdomain::parse("acme")?;
+    let effects = [
+        crate::action::Effect::Query(QueryEffect::RefreshDrafts {
+            generation: 1,
+            subdomain: sub.clone(),
+            team_id: Uuid::from_u128(902),
+        }),
+        crate::action::Effect::Query(QueryEffect::RefreshServers { generation: 1 }),
+        crate::action::Effect::Query(QueryEffect::RefreshConferences {
+            generation: 1,
+            subdomain: sub,
+        }),
+    ];
+    for effect in effects {
+        super::effects::dispatch_effects(None, &mut ctx, &state, vec![effect]);
+        assert!(matches!(
+            recv_action(&mut rx).await?,
+            Some(Action::Workspace(WorkspaceAction::AuthFailed {
+                generation: 1,
+                ..
+            }))
+        ));
+    }
     Ok(())
 }
