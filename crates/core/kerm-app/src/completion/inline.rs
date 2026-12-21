@@ -99,7 +99,7 @@ impl InlineCycleState {
 ///
 /// Scans backward from `cursor_col` until whitespace or start-of-line:
 /// - `@mention`: starts with `@` preceded by whitespace or start-of-line; query characters must
-///   satisfy ASCII alphanumeric or `.` / `_` / `-` (so emails like `alice@example.com` do not
+///   satisfy Unicode alphanumeric or `.` / `_` / `-` (so emails like `alice@example.com` do not
 ///   trigger). Triggers at 0+ query characters.
 /// - `:emoji:`: starts with `:` preceded by whitespace or start-of-line; query characters must
 ///   satisfy ASCII alphanumeric or `_` / `+` / `-` (so URLs, timestamps, emoticons, and closed
@@ -184,8 +184,8 @@ fn char_range_slice(line: &str, start_char: usize, end_char: usize) -> Option<&s
 
 fn is_valid_mention_query(query: &str) -> bool {
     query
-        .bytes()
-        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+        .chars()
+        .all(|ch| ch.is_alphanumeric() || matches!(ch, '.' | '_' | '-'))
 }
 
 fn is_valid_emoji_query(query: &str) -> bool {
@@ -262,6 +262,28 @@ mod tests {
         assert_eq!(detect_inline_token("@al", 0), None);
         assert_eq!(detect_inline_token("@al ", 4), None);
         assert_eq!(detect_inline_token("@foo@bar", 8), None);
+    }
+
+    #[test]
+    fn detect_mention_allows_unicode_accented_queries_and_still_rejects_emails() {
+        assert_eq!(detect_inline_token("@rené", 5), Some(mention(0, 5, "rené")));
+        assert_eq!(
+            detect_inline_token("hi @héloïse", 11),
+            Some(mention(3, 11, "héloïse"))
+        );
+        assert_eq!(
+            detect_inline_token("bonjour @françois!", 17),
+            Some(mention(8, 17, "françois"))
+        );
+        assert_eq!(
+            detect_inline_token("Café 🚀 @rené", 12),
+            Some(mention(7, 12, "rené"))
+        );
+
+        // Non-triggers with Unicode
+        assert_eq!(detect_inline_token("rené@example.com", 16), None);
+        assert_eq!(detect_inline_token("@rené@bar", 9), None);
+        assert_eq!(detect_inline_token("@rené!", 6), None);
     }
 
     #[test]

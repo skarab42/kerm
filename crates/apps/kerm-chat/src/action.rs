@@ -30,6 +30,9 @@ mod jump;
 mod keymap_cmd;
 mod media;
 mod meet;
+mod mention_search;
+#[cfg(test)]
+mod mention_search_tests;
 mod messages_input;
 mod mouse;
 mod mute;
@@ -66,6 +69,7 @@ mod search_tests;
 mod server_cmd;
 #[cfg(test)]
 mod server_cmd_tests;
+mod sidebar_input;
 mod status_cmd;
 mod switcher;
 #[cfg(test)]
@@ -91,6 +95,7 @@ pub(crate) use self::{
         StatusEffect,
     },
     meet::{MeetAction, MeetEffect, MeetLaunchRequest},
+    mention_search::MentionSearchAction,
     remind_picker::{format_post_body_preview, reminder_preset_label},
     scheduled::ScheduledAction,
     types::{
@@ -124,6 +129,7 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
         Action::Media(action) => media::reduce_media(state, action),
         Action::Search(action) => search::reduce_search(state, action),
         Action::Dm(action) => dm::reduce_dm(state, action),
+        Action::MentionSearch(action) => mention_search::reduce_mention_search(state, action),
         Action::Meet(action) => meet::reduce_meet(state, action),
         Action::Scheduled(action) => scheduled::reduce_scheduled(state, action),
     }

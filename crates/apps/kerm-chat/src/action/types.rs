@@ -62,6 +62,7 @@ pub(crate) enum Action {
     Media(MediaAction),
     Search(SearchAction),
     Dm(DmAction),
+    MentionSearch(super::mention_search::MentionSearchAction),
     Meet(super::meet::MeetAction),
     Scheduled(super::scheduled::ScheduledAction),
 }

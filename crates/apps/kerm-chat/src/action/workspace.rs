@@ -203,6 +203,7 @@ fn reset_workspace_channel_state(state: &mut AppState) {
     state.sidebar_rows.clear();
     state.selected_row = 0;
     state.channel_member_counts.clear();
+    state.mention_search.clear();
     state.reset_active_channel_state();
     state.next_posts_request_id();
     state.last_viewed_post.clear();
@@ -251,23 +252,9 @@ fn open_channel(state: &mut AppState, channel_id: Uuid) -> Vec<Effect> {
     let subdomain = server.name.clone();
 
     let mut effects = flush_active_drafts(state);
-    state.main_view = MainView::Channel;
-    if matches!(state.focus, FocusPane::ThreadsList | FocusPane::DraftsList) {
-        state.focus = FocusPane::Composer;
-        state.sync_composer_focus();
-    }
-    state.active_channel_id = Some(channel_id);
-    state
-        .realtime_sync
-        .record_synced(crate::format::current_unix_ms());
-    state.reset_active_channel_state();
-    state.capture_unread_divider(channel_id);
-    state.load_status = LoadStatus::LoadingMessages;
-    state.clear_banner();
-    state.sync_composer_placeholder();
-    state.restore_channel_draft(channel_id);
+    effects.extend(super::mention_search::cancel_mention_search_effect(state));
+    activate_channel_view(state, channel_id);
     let request_id = state.next_posts_request_id();
-
     let should_load_stats = state
         .channels
         .iter()
@@ -298,4 +285,22 @@ fn open_channel(state: &mut AppState, channel_id: Uuid) -> Vec<Effect> {
         }));
     }
     effects
+}
+
+fn activate_channel_view(state: &mut AppState, channel_id: Uuid) {
+    state.main_view = MainView::Channel;
+    if matches!(state.focus, FocusPane::ThreadsList | FocusPane::DraftsList) {
+        state.focus = FocusPane::Composer;
+        state.sync_composer_focus();
+    }
+    state.active_channel_id = Some(channel_id);
+    state
+        .realtime_sync
+        .record_synced(crate::format::current_unix_ms());
+    state.reset_active_channel_state();
+    state.capture_unread_divider(channel_id);
+    state.load_status = LoadStatus::LoadingMessages;
+    state.clear_banner();
+    state.sync_composer_placeholder();
+    state.restore_channel_draft(channel_id);
 }

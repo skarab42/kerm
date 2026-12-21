@@ -63,8 +63,8 @@ pub fn complete_mentions<S1: BuildHasher, S2: BuildHasher>(
     users: &HashMap<Uuid, User, S1>,
     channel_author_ids: &HashSet<Uuid, S2>,
 ) -> Vec<SlashCompletion> {
-    let needle_lower = query.to_ascii_lowercase();
-    let fuzzy_query = FuzzyQuery::new(query);
+    let needle_lower = query.to_lowercase();
+    let fuzzy_query = FuzzyQuery::new_normalized(query);
     let mut matcher = FuzzyMatcher::new();
     let mut seen: HashSet<String> = HashSet::new();
     let mut ranked: Vec<RankedMention> = Vec::new();
@@ -140,7 +140,7 @@ fn collect_user_mentions<S1: BuildHasher, S2: BuildHasher>(
         if username.is_empty() {
             continue;
         }
-        let username_lower = username.to_ascii_lowercase();
+        let username_lower = username.to_lowercase();
         if !seen.insert(username_lower.clone()) {
             continue;
         }

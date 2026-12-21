@@ -15,6 +15,7 @@ use super::{
     composer_input::begin_edit_latest_own_post,
     composer_submit::submit_composer,
     drafts::{close_thread_with_draft_sync, sync_thread_draft},
+    mention_search::{cancel_mention_search_effect, sync_mention_search_effect},
     params::ThreadReplyParams,
 };
 use crate::{
@@ -27,7 +28,9 @@ pub(super) fn handle_thread_composer_key(state: &mut AppState, key: KeyEvent) ->
     match state.keymap.composer.dispatch(key) {
         DispatchOutcome::Matched(ChatComposerAction::ClearInput) => {
             state.clear_thread_composer();
-            sync_thread_draft(state)
+            let mut effects = sync_thread_draft(state);
+            effects.extend(cancel_mention_search_effect(state));
+            effects
         }
         DispatchOutcome::Matched(ChatComposerAction::PasteAttachment) => {
             clipboard_read_effect(state, true)
@@ -37,13 +40,15 @@ pub(super) fn handle_thread_composer_key(state: &mut AppState, key: KeyEvent) ->
         }
         DispatchOutcome::Matched(ChatComposerAction::Newline) => {
             insert_thread_newline(state);
-            Vec::new()
+            cancel_mention_search_effect(state).into_iter().collect()
         }
         DispatchOutcome::Matched(ChatComposerAction::Send) => {
             if let Some(thread) = state.thread.as_deref_mut() {
                 thread.inline_cycle.clear();
             }
-            submit_composer(state, true)
+            let mut effects = submit_composer(state, true);
+            effects.extend(cancel_mention_search_effect(state));
+            effects
         }
         DispatchOutcome::Matched(ChatComposerAction::EditLastPost)
             if !state.is_editing_in(true) =>
@@ -87,7 +92,9 @@ fn handle_thread_composer_history(state: &mut AppState, older: bool, key: KeyEve
         if let Some(thread) = state.thread.as_deref_mut() {
             thread.inline_cycle.clear();
         }
-        return Vec::new();
+        return sync_mention_search_effect(state, true)
+            .into_iter()
+            .collect();
     }
     handle_thread_composer_fallback(state, key)
 }
@@ -113,21 +120,24 @@ fn handle_thread_composer_fallback(state: &mut AppState, key: KeyEvent) -> Vec<E
     if let Some(thread) = state.thread.as_deref_mut() {
         thread.inline_cycle.clear();
     }
-    if with_thread_composer_ctx(state, |ctx| {
+    let mut effects = if with_thread_composer_ctx(state, |ctx| {
         kerm_tui::apply_composer_fallback_key(ctx, &completions, key)
     })
     .unwrap_or(false)
     {
-        return super::composer_input::maybe_emit_typing(state, key, true);
-    }
-    Vec::new()
+        super::composer_input::maybe_emit_typing(state, key, true)
+    } else {
+        Vec::new()
+    };
+    effects.extend(sync_mention_search_effect(state, true));
+    effects
 }
 
 /// Inserts pasted text into the thread composer (or attaches a dropped local file).
-pub(super) fn handle_thread_paste(state: &mut AppState, text: &str) {
+pub(super) fn handle_thread_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
     if let Some(path) = parse_dropped_file_path(text) {
         attach_local_path(state, path, true);
-        return;
+        return cancel_mention_search_effect(state).into_iter().collect();
     }
     if let Some(thread) = state.thread.as_deref_mut() {
         thread.inline_cycle.clear();
@@ -135,6 +145,9 @@ pub(super) fn handle_thread_paste(state: &mut AppState, text: &str) {
         thread.completion_visibility = CompletionVisibility::Visible;
         kerm_tui::apply_composer_paste(&mut thread.composer, text);
     }
+    sync_mention_search_effect(state, true)
+        .into_iter()
+        .collect()
 }
 
 pub(super) fn handle_thread_composer_escape(state: &mut AppState) -> Vec<Effect> {
@@ -148,11 +161,11 @@ pub(super) fn handle_thread_composer_escape(state: &mut AppState) -> Vec<Effect>
             thread.completion_visibility = CompletionVisibility::Dismissed;
             thread.inline_cycle.clear();
         }
-        return Vec::new();
+        return cancel_mention_search_effect(state).into_iter().collect();
     }
     if state.is_editing_in(true) {
         state.exit_edit_mode(true);
-        return Vec::new();
+        return cancel_mention_search_effect(state).into_iter().collect();
     }
     let cleared_attachments = state
         .thread
@@ -166,12 +179,14 @@ pub(super) fn handle_thread_composer_escape(state: &mut AppState) -> Vec<Effect>
         .thread
         .as_deref()
         .is_some_and(|t| !t.composer.lines().join("\n").is_empty());
-    if has_text {
+    let mut effects = if has_text {
         state.clear_thread_composer();
         sync_thread_draft(state)
     } else {
         close_thread_with_draft_sync(state)
-    }
+    };
+    effects.extend(cancel_mention_search_effect(state));
+    effects
 }
 
 fn insert_thread_newline(state: &mut AppState) {

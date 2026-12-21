@@ -15,7 +15,7 @@ mod scheduled;
 
 pub(crate) use self::{
     command::ExecuteCommandParams,
-    dm::{CreateDirectChannelParams, SearchUsersParams},
+    dm::{CreateDirectChannelParams, SearchMentionUsersParams, SearchUsersParams},
     post_actions::{CopyKind, MarkPostUnreadParams},
     reminder::{DeleteReminderParams, LoadRemindersParams, SetPostReminderParams},
     scheduled::{

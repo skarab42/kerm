@@ -49,6 +49,7 @@ pub(super) struct RuntimeContext {
     pub(super) threads_list_refresh: RefreshCoalescer<ThreadsListLoadParams>,
     pub(super) draft_tasks: SerializedWriteQueue<DraftTaskKey>,
     pub(super) bookmark_tasks: SerializedWriteQueue<BookmarkTaskKey>,
+    pub(super) mention_search_task: Option<JoinHandle<()>>,
     #[cfg(test)]
     pub(super) fake_io: bool,
 }
@@ -93,6 +94,7 @@ impl RuntimeContext {
             threads_list_refresh: RefreshCoalescer::default(),
             draft_tasks: SerializedWriteQueue::new(),
             bookmark_tasks: SerializedWriteQueue::new(),
+            mention_search_task: None,
             #[cfg(test)]
             fake_io: true,
         }
@@ -109,6 +111,9 @@ impl RuntimeContext {
         self.posts_refresh = RefreshCoalescer::default();
         self.thread_refresh = RefreshCoalescer::default();
         self.threads_list_refresh = RefreshCoalescer::default();
+        if let Some(handle) = self.mention_search_task.take() {
+            handle.abort();
+        }
     }
 
     pub(super) async fn shutdown_realtime(&mut self) {

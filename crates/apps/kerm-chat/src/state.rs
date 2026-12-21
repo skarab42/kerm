@@ -82,9 +82,9 @@ pub(crate) use self::{
     types::{
         Banner, BannerKind, ChannelEntry, CompletionVisibility, EditingPost, FocusPane,
         InlineScrollbarHit, LayoutRegions, LineLink, LoadStatus, LoadedPostPage,
-        MAX_CHANNEL_POSTS_BUFFER, MouseCapture, MutedVisibility, POSTS_PAGE_SIZE, PaginationState,
-        PostSpan, RealtimeSyncState, SidebarHeader, SidebarMuteTarget, SidebarRow,
-        SidebarSectionTitle, channel_kind_glyph,
+        MAX_CHANNEL_POSTS_BUFFER, MentionSearchState, MouseCapture, MutedVisibility,
+        POSTS_PAGE_SIZE, PaginationState, PostSpan, RealtimeSyncState, SidebarHeader,
+        SidebarMuteTarget, SidebarRow, SidebarSectionTitle, channel_kind_glyph,
     },
     typing::TypingIndicator,
 };
@@ -179,6 +179,7 @@ pub(crate) struct AppState {
     pub(crate) editing_scheduled: Option<ScheduledPostEntry>,
     pub(crate) completion_visibility: CompletionVisibility,
     pub(crate) inline_cycle: InlineCycleState,
+    pub(crate) mention_search: MentionSearchState,
     pub(crate) input_history: InputHistory,
     pub(crate) last_viewed_post: HashMap<Uuid, Uuid>,
     pub(crate) typing: TypingTracker,
@@ -301,6 +302,7 @@ impl AppState {
             editing_scheduled: None,
             completion_visibility: CompletionVisibility::Visible,
             inline_cycle: InlineCycleState::default(),
+            mention_search: MentionSearchState::default(),
             input_history: InputHistory::default(),
             last_viewed_post: HashMap::new(),
             typing: TypingTracker::new(),

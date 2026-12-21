@@ -1,0 +1,88 @@
+//! Sidebar keyboard navigation, section folding, mute/notification shortcuts, and channel activation.
+
+use crossterm::event::KeyEvent;
+use kerm_tui::DispatchOutcome;
+
+use super::{
+    Effect,
+    channel_notify::open_selected_sidebar_channel_notify,
+    drafts_view::open_drafts_view,
+    focus::{focus_contextual_composer, focus_messages_pane},
+    mute::{category_collapse_effects, toggle_selected_sidebar_mute},
+    search::open_search_modal,
+    threads_view::open_threads_view,
+    workspace::open_selected_channel,
+};
+use crate::{
+    keymap::ChatSidebarAction,
+    state::{AppState, FocusPane},
+};
+
+pub(super) fn handle_sidebar_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    let DispatchOutcome::Matched(action) = state.keymap.sidebar.dispatch(key) else {
+        return Vec::new();
+    };
+    match action {
+        ChatSidebarAction::MoveUp => {
+            state.move_sidebar(-1);
+            Vec::new()
+        }
+        ChatSidebarAction::MoveDown => {
+            state.move_sidebar(1);
+            Vec::new()
+        }
+        ChatSidebarAction::MoveLeft => handle_sidebar_fold(state, true),
+        ChatSidebarAction::MoveRight => handle_sidebar_fold(state, false),
+        ChatSidebarAction::JumpTop => {
+            state.jump_sidebar_edge(true);
+            Vec::new()
+        }
+        ChatSidebarAction::JumpBottom => {
+            state.jump_sidebar_edge(false);
+            Vec::new()
+        }
+        ChatSidebarAction::ToggleSection => toggle_selected_header(state),
+        ChatSidebarAction::Mute => toggle_selected_sidebar_mute(state),
+        ChatSidebarAction::ChannelNotifications => open_selected_sidebar_channel_notify(state),
+        ChatSidebarAction::Confirm => handle_sidebar_enter(state),
+        ChatSidebarAction::SearchLocal => open_search_modal(state, None),
+        ChatSidebarAction::FocusComposer => focus_contextual_composer(state),
+    }
+}
+
+fn handle_sidebar_fold(state: &mut AppState, collapse: bool) -> Vec<Effect> {
+    if let Some(section_id) = state.selected_section_id().map(str::to_owned) {
+        let change = state.set_sidebar_section_collapsed(&section_id, collapse);
+        return category_collapse_effects(state, change);
+    }
+    if collapse {
+        state.select_parent_sidebar_header();
+        Vec::new()
+    } else {
+        focus_messages_pane(state)
+    }
+}
+
+fn toggle_selected_header(state: &mut AppState) -> Vec<Effect> {
+    let change = state
+        .selected_section_id()
+        .map(str::to_owned)
+        .and_then(|id| state.toggle_sidebar_section(&id));
+    category_collapse_effects(state, change)
+}
+
+fn handle_sidebar_enter(state: &mut AppState) -> Vec<Effect> {
+    if state.is_threads_view_selected() {
+        return open_threads_view(state, None);
+    }
+    if state.is_drafts_view_selected() {
+        return open_drafts_view(state, None);
+    }
+    if state.selected_section_id().is_some() {
+        return toggle_selected_header(state);
+    }
+    let effects = open_selected_channel(state);
+    state.focus = FocusPane::Composer;
+    state.sync_composer_focus();
+    effects
+}

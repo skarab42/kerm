@@ -79,6 +79,62 @@ fn complete_mentions_matches_display_names_sanitizes_and_deduplicates() {
 }
 
 #[test]
+fn complete_mentions_matches_unicode_diacritics_bidirectionally_across_all_fields() {
+    let rene = make_user(1, "rdupont", Some("René"), Some("Côté"), Some("Héloïse"));
+    let francois = make_user(2, "fbernard", Some("François"), Some("Lefèvre"), None);
+    let plain = make_user(3, "rene.plain", Some("Rene"), Some("Cote"), Some("Heloise"));
+
+    let mut users = HashMap::new();
+    users.insert(rene.id, rene);
+    users.insert(francois.id, francois);
+    users.insert(plain.id, plain);
+    let empty_authors = HashSet::new();
+
+    // Plain ASCII query matches accented first_name, last_name, nickname, and full name
+    let by_first = complete_mentions("rene", &users, &empty_authors);
+    let by_first_labels: Vec<&str> = by_first.iter().map(|c| c.label.as_str()).collect();
+    assert!(by_first_labels.contains(&"@rdupont"));
+    assert!(by_first_labels.contains(&"@rene.plain"));
+
+    let by_last = complete_mentions("lefevre", &users, &empty_authors);
+    assert_eq!(by_last.first().map(|c| c.label.as_str()), Some("@fbernard"));
+
+    let by_nick = complete_mentions("heloise", &users, &empty_authors);
+    let by_nick_labels: Vec<&str> = by_nick.iter().map(|c| c.label.as_str()).collect();
+    assert!(by_nick_labels.contains(&"@rdupont"));
+    assert!(by_nick_labels.contains(&"@rene.plain"));
+
+    let by_full = complete_mentions("francois", &users, &empty_authors);
+    assert_eq!(by_full.first().map(|c| c.label.as_str()), Some("@fbernard"));
+
+    // Accented queries (lowercase and mixed-case) match both accented and plain ASCII fields
+    for query in ["rené", "René"] {
+        let matched = complete_mentions(query, &users, &empty_authors);
+        let labels: Vec<&str> = matched.iter().map(|c| c.label.as_str()).collect();
+        assert!(
+            labels.contains(&"@rdupont") && labels.contains(&"@rene.plain"),
+            "query {query:?} should match both accented and plain users, got {labels:?}"
+        );
+    }
+
+    let accented_nick = complete_mentions("Héloïse", &users, &empty_authors);
+    let accented_nick_labels: Vec<&str> = accented_nick.iter().map(|c| c.label.as_str()).collect();
+    assert!(accented_nick_labels.contains(&"@rdupont"));
+    assert!(accented_nick_labels.contains(&"@rene.plain"));
+
+    let accented_last = complete_mentions("côté", &users, &empty_authors);
+    let accented_last_labels: Vec<&str> = accented_last.iter().map(|c| c.label.as_str()).collect();
+    assert!(accented_last_labels.contains(&"@rdupont"));
+    assert!(accented_last_labels.contains(&"@rene.plain"));
+
+    let accented_francois = complete_mentions("françois", &users, &empty_authors);
+    assert_eq!(
+        accented_francois.first().map(|c| c.label.as_str()),
+        Some("@fbernard")
+    );
+}
+
+#[test]
 fn complete_emojis_enforces_two_char_threshold_and_ranks_exact_prefix_custom() {
     let custom = vec![
         CustomEmoji {
