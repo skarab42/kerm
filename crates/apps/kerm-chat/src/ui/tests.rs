@@ -1311,6 +1311,116 @@ fn media_preview_gallery_counter_and_footer_hint_render_in_en_and_fr()
     Ok(())
 }
 
+#[test]
+fn media_preview_footer_shows_copy_hint_only_for_text_previews()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::state::{MediaPreviewContent, MediaPreviewState};
+
+    let image_content = MediaPreviewContent::Image {
+        frames: vec![kerm_chat_core::attachments::DecodedImageFrame {
+            frame: kerm_tui::RgbaFrame {
+                width: 2,
+                height: 2,
+                rgba: vec![200; 16],
+            },
+            delay: std::time::Duration::ZERO,
+        }],
+        frame_idx: 0,
+        width: 2,
+        height: 2,
+    };
+    let text_content = MediaPreviewContent::Text {
+        raw: "fn main() {}\n".to_owned(),
+        scroll: 0,
+        scroll_x: 0,
+        is_markdown: false,
+    };
+
+    for (locale, expected_copy) in [("en", "Copy"), ("fr", "Copier")] {
+        let _guard = crate::i18n::TestLocaleGuard::set(locale);
+        for (w, h) in [(80, 24), (120, 36)] {
+            let mut state = AppState::new(ThemePreset::Charm);
+            state.load_status = LoadStatus::Ready;
+            state.overlay = Overlay::MediaPreview(Box::new(MediaPreviewState {
+                request_id: 20,
+                subdomain: kerm_chat_api::Subdomain::parse("acme")?,
+                gallery: Vec::new(),
+                gallery_index: 0,
+                title: "main.rs".to_owned(),
+                subtitle: "13 B".to_owned(),
+                content: text_content.clone(),
+                open_file: Some(("f1".to_owned(), "main.rs".to_owned())),
+                open_url: None,
+                text_cache: crate::state::MediaPreviewTextCache::default(),
+            }));
+            let text_out = render_to_string(&state, w, h)?;
+            assert!(
+                text_out.contains('y') && text_out.contains(expected_copy),
+                "missing copy hint in {locale} {w}x{h}:\n{text_out}"
+            );
+            if let Overlay::MediaPreview(ref mut preview) = state.overlay {
+                preview.content = image_content.clone();
+            }
+            let image_out = render_to_string(&state, w, h)?;
+            assert!(!image_out.contains(expected_copy));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn media_preview_footer_fits_wide_text_gallery_without_clipping_esc()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kerm_chat_core::attachments::PreviewItem;
+
+    use crate::state::{MediaPreviewContent, MediaPreviewState};
+
+    let item = |name: &str| PreviewItem::ExternalImage {
+        title: Some(name.to_owned()),
+        image_url: format!("https://example.com/{name}"),
+        page_url: None,
+    };
+    let gallery = vec![item("wide.rs"), item("second.png")];
+    let wide_line = format!("let s = \"{}\";\n", "x".repeat(140));
+
+    for (locale, copy_lbl, close_lbl) in [("en", "Copy", "Close"), ("fr", "Copier", "Fermer")] {
+        let _guard = crate::i18n::TestLocaleGuard::set(locale);
+        for (w, h) in [(80, 24), (120, 36)] {
+            let mut state = AppState::new(ThemePreset::Charm);
+            state.load_status = LoadStatus::Ready;
+            state.overlay = Overlay::MediaPreview(Box::new(MediaPreviewState {
+                request_id: 21,
+                subdomain: kerm_chat_api::Subdomain::parse("acme")?,
+                gallery: gallery.clone(),
+                gallery_index: 0,
+                title: "wide.rs".to_owned(),
+                subtitle: "152 B".to_owned(),
+                content: MediaPreviewContent::Text {
+                    raw: wide_line.clone(),
+                    scroll: 0,
+                    scroll_x: 0,
+                    is_markdown: false,
+                },
+                open_file: Some(("f1".to_owned(), "wide.rs".to_owned())),
+                open_url: None,
+                text_cache: crate::state::MediaPreviewTextCache::default(),
+            }));
+            // First render sets overlay_max_scroll_x > 0; second renders with has_hscroll = true.
+            let _ = render_to_string(&state, w, h)?;
+            assert!(state.layout.get().overlay_max_scroll_x > 0);
+            let rendered = render_to_string(&state, w, h)?;
+            assert!(
+                rendered.contains(copy_lbl) && rendered.contains(close_lbl),
+                "footer clipped copy/close in {locale} {w}x{h}:\n{rendered}"
+            );
+            let regions = state.layout.get();
+            assert!(regions.modal_cancel_btn.width >= 10);
+            assert!(regions.modal_cancel_btn.right() <= regions.overlay_modal.right());
+        }
+    }
+    Ok(())
+}
+
 struct PickerFixtures {
     bob: kerm_chat_api::models::user::User,
     mixed: Vec<crate::state::PostPickerItem>,

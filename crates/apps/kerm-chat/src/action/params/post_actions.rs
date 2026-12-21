@@ -12,6 +12,8 @@ pub(crate) enum CopyKind {
     Permalink,
     /// Raw post UUID string.
     PostId,
+    /// Previewed text/code content inside `Overlay::MediaPreview`.
+    PreviewContent,
 }
 
 /// Parameters for marking a channel unread starting from `post_id`.

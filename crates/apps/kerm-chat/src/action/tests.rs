@@ -2684,6 +2684,124 @@ fn media_preview_gallery_open_and_save_target_active_item() -> Result<(), Box<dy
     Ok(())
 }
 
+fn open_text_media_preview(
+    state: &mut AppState,
+    title: &str,
+    raw: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use crate::state::{MediaPreviewContent, MediaPreviewState};
+
+    state.open_overlay(Overlay::MediaPreview(Box::new(MediaPreviewState {
+        request_id: 1,
+        subdomain: kerm_chat_api::Subdomain::parse("acme")?,
+        gallery: Vec::new(),
+        gallery_index: 0,
+        title: title.to_owned(),
+        subtitle: String::new(),
+        content: MediaPreviewContent::Text {
+            raw: raw.to_owned(),
+            scroll: 0,
+            scroll_x: 0,
+            is_markdown: false,
+        },
+        open_file: Some(("f1".to_owned(), title.to_owned())),
+        open_url: None,
+        text_cache: crate::state::MediaPreviewTextCache::default(),
+    })));
+    Ok(())
+}
+
+#[test]
+fn media_preview_copy_emits_clipboard_effect_and_handles_empty_text()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::state::BannerKind;
+
+    let _guard = crate::i18n::TestLocaleGuard::set("en");
+    let mut state = seed_gallery_preview_state()?;
+    open_text_media_preview(&mut state, "main.rs", "fn main() {}\n")?;
+
+    let fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE)),
+    );
+    assert!(matches!(
+        fx.as_slice(),
+        [Effect::Media(MediaEffect::CopyToClipboard {
+            text,
+            kind: super::params::CopyKind::PreviewContent,
+        })] if text == "fn main() {}\n"
+    ));
+    assert!(matches!(state.overlay, Overlay::MediaPreview(_)));
+
+    // Empty text shows an info notice without emitting a clipboard effect.
+    open_text_media_preview(&mut state, "empty.txt", "")?;
+    let fx_empty = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE)),
+    );
+    assert_eq!(fx_empty, Vec::new());
+    assert!(matches!(state.overlay, Overlay::MediaPreview(_)));
+    let banner = state
+        .banner
+        .as_ref()
+        .ok_or("expected empty-copy info banner")?;
+    assert_eq!(banner.kind, BannerKind::Info);
+    assert_eq!(banner.text, rust_i18n::t!("media.preview_copy_empty"));
+    Ok(())
+}
+
+#[test]
+fn media_preview_copy_ignores_non_text_states_and_respects_custom_keymap()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::state::MediaPreviewContent;
+
+    let mut state = seed_gallery_preview_state()?;
+    open_text_media_preview(&mut state, "main.rs", "hello preview")?;
+    for content in [
+        MediaPreviewContent::Loading,
+        sample_animated_preview_image(),
+        MediaPreviewContent::Error("decode failed".to_owned()),
+    ] {
+        state.banner = None;
+        if let Overlay::MediaPreview(ref mut preview) = state.overlay {
+            preview.content = content;
+        }
+        let fx_noop = reduce(
+            &mut state,
+            Action::Key(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE)),
+        );
+        assert_eq!(fx_noop, Vec::new());
+        assert!(state.banner.is_none());
+        assert!(matches!(state.overlay, Overlay::MediaPreview(_)));
+    }
+
+    // Rebinding `[chat.messages].copy` to `c` disables `y` and activates `c` in preview.
+    state.reload_keymap(&kerm_tui::KeymapFile::parse_toml(
+        "[chat.messages]\ncopy = \"c\"\n",
+    ));
+    open_text_media_preview(&mut state, "notes.txt", "hello preview")?;
+    assert_eq!(
+        reduce(
+            &mut state,
+            Action::Key(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE)),
+        ),
+        Vec::new()
+    );
+    let fx_custom = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::NONE)),
+    );
+    assert!(matches!(
+        fx_custom.as_slice(),
+        [Effect::Media(MediaEffect::CopyToClipboard {
+            text,
+            kind: super::params::CopyKind::PreviewContent,
+        })] if text == "hello preview"
+    ));
+    assert!(matches!(state.overlay, Overlay::MediaPreview(_)));
+    Ok(())
+}
+
 #[test]
 fn main_composer_enter_preserves_thread_edit_and_channel_switch_clears_edit()
 -> Result<(), Box<dyn std::error::Error>> {

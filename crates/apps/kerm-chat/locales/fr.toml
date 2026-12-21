@@ -417,6 +417,8 @@ preview_unsupported = "Aperçu non supporté pour ce format — appuie sur [o] p
 preview_decode_failed = "Impossible de décoder ce média — appuie sur [o] pour ouvrir."
 preview_none = "Aucun média prévisualisable sur le message sélectionné."
 preview_frame = "image %{current}/%{total}"
+preview_copied = "Contenu de l'aperçu copié dans le presse-papier."
+preview_copy_empty = "L'aperçu ne contient aucun texte à copier."
 embed_fallback_title = "Aperçu"
 
 [error]

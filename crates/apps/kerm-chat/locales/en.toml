@@ -417,6 +417,8 @@ preview_unsupported = "Preview not supported for this format — press [o] to op
 preview_decode_failed = "Unable to decode media — press [o] to open externally."
 preview_none = "No previewable media on the selected message."
 preview_frame = "frame %{current}/%{total}"
+preview_copied = "Preview content copied to clipboard."
+preview_copy_empty = "Preview has no text to copy."
 embed_fallback_title = "Preview"
 
 [error]
