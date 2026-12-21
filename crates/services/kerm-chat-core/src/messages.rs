@@ -4,6 +4,7 @@ pub mod author;
 pub mod buffer;
 pub mod ephemeral;
 pub mod extras;
+pub mod voice;
 
 pub use self::{
     author::{
@@ -19,5 +20,10 @@ pub use self::{
     extras::{
         AttachmentColor, attachment_is_renderable, parse_attachment_color,
         post_has_renderable_extras,
+    },
+    voice::{
+        VOICE_TRANSCRIPT_COLLAPSE_CHARS, VoiceTranscriptState, format_voice_duration,
+        post_has_truncatable_voice_transcript, post_voice_transcript_text,
+        resolve_voice_transcript, voice_duration_secs,
     },
 };

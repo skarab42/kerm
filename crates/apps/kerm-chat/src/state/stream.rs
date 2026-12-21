@@ -6,7 +6,7 @@ mod tests;
 
 use std::{
     cell::{Cell, RefCell},
-    collections::HashMap,
+    collections::{HashMap, HashSet},
 };
 
 use kerm_chat_api::models::post::{Post, Reaction};
@@ -27,8 +27,10 @@ pub(crate) struct MessageStreamState {
     pub(crate) buffer: PostBuffer,
     pub(crate) selected_post_id: Option<Uuid>,
     pub(crate) post_scroll_x: HashMap<Uuid, u16>,
+    pub(crate) expanded_transcripts: HashSet<Uuid>,
     pub(crate) scroll_from_bottom: Cell<u16>,
     pub(crate) pending_scroll_to_selected: Cell<bool>,
+    pub(crate) pending_ensure_selection_visible: Cell<bool>,
     pub(crate) pending_anchor: Cell<Option<(Uuid, u16)>>,
     pub(crate) last_max_scroll: Cell<u16>,
     pub(crate) render_cache: RefCell<MessageRenderCache>,
@@ -41,8 +43,10 @@ impl Default for MessageStreamState {
             buffer: PostBuffer::new(),
             selected_post_id: None,
             post_scroll_x: HashMap::new(),
+            expanded_transcripts: HashSet::new(),
             scroll_from_bottom: Cell::new(0),
             pending_scroll_to_selected: Cell::new(false),
+            pending_ensure_selection_visible: Cell::new(false),
             pending_anchor: Cell::new(None),
             last_max_scroll: Cell::new(0),
             render_cache: RefCell::new(MessageRenderCache::default()),
@@ -113,6 +117,7 @@ impl MessageStreamState {
     fn jump_scroll(&mut self, scroll: u16, selected: Option<Uuid>) {
         self.scroll_from_bottom.set(scroll);
         self.pending_scroll_to_selected.set(false);
+        self.pending_ensure_selection_visible.set(false);
         self.pending_anchor.set(None);
         self.selected_post_id = selected;
     }
@@ -210,17 +215,19 @@ impl MessageStreamState {
         }
     }
 
-    /// Consumes `pending_scroll_to_selected` once spans are rendered and centers the target post.
+    /// Consumes pending selection-scroll flags once spans are rendered.
     pub(crate) fn apply_pending_scroll_to_selected(&self, viewport_height: u16) {
-        if !self.pending_scroll_to_selected.take() {
-            return;
-        }
-        if let Some(next_scroll) = compute_center_scroll_for_selection(
-            self.selected_post_id,
-            &self.render_cache.borrow(),
-            viewport_height,
-        ) {
-            self.scroll_from_bottom.set(next_scroll);
+        if self.pending_scroll_to_selected.take() {
+            self.pending_ensure_selection_visible.set(false);
+            if let Some(next_scroll) = compute_center_scroll_for_selection(
+                self.selected_post_id,
+                &self.render_cache.borrow(),
+                viewport_height,
+            ) {
+                self.scroll_from_bottom.set(next_scroll);
+            }
+        } else if self.pending_ensure_selection_visible.take() {
+            self.ensure_selection_visible(viewport_height);
         }
     }
 
@@ -282,12 +289,32 @@ impl MessageStreamState {
         self.buffer.my_reaction_names(post_id, me_id)
     }
 
+    /// Returns `true` when `post_id`'s voice transcript is currently expanded.
+    #[must_use]
+    pub(crate) fn is_transcript_expanded(&self, post_id: Uuid) -> bool {
+        self.expanded_transcripts.contains(&post_id)
+    }
+
+    /// Toggles `post_id`'s voice transcript expansion state, bumps `posts_revision`,
+    /// and returns the new expanded state.
+    pub(crate) fn toggle_transcript_expanded(&mut self, post_id: Uuid) -> bool {
+        let expanded = if self.expanded_transcripts.remove(&post_id) {
+            false
+        } else {
+            self.expanded_transcripts.insert(post_id);
+            true
+        };
+        self.bump_revision();
+        expanded
+    }
+
     /// Removes `post_id` if present and bumps `posts_revision`.
     pub(crate) fn remove_post(&mut self, post_id: Uuid) -> bool {
         if self.selected_post_id == Some(post_id) {
             self.selected_post_id = None;
         }
         self.post_scroll_x.remove(&post_id);
+        self.expanded_transcripts.remove(&post_id);
         let removed = self.buffer.remove(post_id);
         if removed {
             self.bump_revision();

@@ -94,6 +94,8 @@ mod types;
 mod update;
 #[cfg(test)]
 mod update_tests;
+#[cfg(test)]
+mod voice_tests;
 mod workspace;
 
 pub(crate) use self::{

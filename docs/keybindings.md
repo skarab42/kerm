@@ -217,6 +217,7 @@ Inherits `move_up`, `move_down`, `move_left`, `move_right`, `page_up`, `page_dow
 | `preview_media` | `v` | `v` | `v` | Preview attached media/text/OpenGraph or webhook image in-TUI (`←`/`→` gallery nav when 2+, or horizontal pan on single wide text/Markdown) |
 | `open_media` | `o` | `o` | `o` | Open attached non-executable file or link in OS default app (opens picker when 2+ exist) |
 | `save_media` | `s` | `s` | `s` | Save attached file to Downloads (opens picker when 2+ files exist) |
+| `toggle_transcript` | `Space` | `Space` | `Space` | Expand or collapse a long voice message transcript |
 | `search_local` | *(unbound)* | `/` | *(unbound)* | Open Search & Saved modal from message stream |
 | `focus_composer` | `i` | `i` | `i` | Jump directly to the message composer (or thread composer inside a thread) |
 | `open_help` | `?` | `?` | `?` | Open the keybindings & commands help modal |

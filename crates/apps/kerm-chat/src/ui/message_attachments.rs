@@ -14,18 +14,29 @@ use super::{
     message_item::{BodyLayout, Gutter},
     permalink_card::append_permalink_embeds,
     sidebar::truncate_to_width,
+    voice_card::append_voice_card,
     webhook_attachments::append_webhook_attachments,
 };
 use crate::{format::sanitize_terminal_text, state::AppState};
 
-/// Appends webhook attachment cards, file attachment placeholders, and `OpenGraph` embed cards.
+/// Appends voice cards, webhook attachment cards, file attachment placeholders, and `OpenGraph`
+/// embed cards.
 pub(super) fn append_attachments(
     lines: &mut RenderedLines,
     post: &Post,
     gutter: Gutter,
-    layout: BodyLayout,
+    (layout, transcript_expanded): (BodyLayout, bool),
     state: &AppState,
 ) {
+    if post.is_voice() {
+        append_voice_card(
+            lines,
+            post,
+            gutter,
+            (layout.width, transcript_expanded),
+            state,
+        );
+    }
     let webhook_attachments = post.message_attachments();
     append_webhook_attachments(lines, &webhook_attachments, gutter, layout, state);
     let permalinks = post.permalink_embeds();
@@ -33,7 +44,11 @@ pub(super) fn append_attachments(
     let Some(metadata) = &post.metadata else {
         return;
     };
-    for file in &metadata.files {
+    let skip_primary_voice = post.voice_file().is_some();
+    for (idx, file) in metadata.files.iter().enumerate() {
+        if skip_primary_voice && idx == 0 {
+            continue;
+        }
         let size_suffix = file
             .size
             .filter(|&s| s > 0)
@@ -181,6 +196,8 @@ mod tests {
             size: Some(128),
             mime_type: mime_type.map(str::to_owned),
             has_preview_image: false,
+            duration: None,
+            transcript: None,
         }
     }
 
@@ -239,7 +256,7 @@ mod tests {
             scroll_x: 0,
             active_scrollbar: false,
         };
-        append_attachments(&mut rendered_lines, &post, gutter, layout, &state);
+        append_attachments(&mut rendered_lines, &post, gutter, (layout, false), &state);
 
         let rendered: String = rendered_lines
             .lines

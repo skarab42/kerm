@@ -11,7 +11,7 @@
 - Author-grouped message stream (`▎ alice  14:23` with 5-minute grouping, Markdown via `tui-markdown`, Unicode emojis via `emojis`), anchored error/info toasts (`[Esc]`, technical details logged to `kerm-chat.log`), and a responsive keycap help bar.
 - **Layout stability & minimum size:**
   - Terminals smaller than `60×16` display a centered, localized resize notice instead of breaking layout or clipping modals.
-  - A fixed 1-line transient slot above the composer divider holds typing indicators, while slash completions and error/info toasts render as anchored overlays (`Clear`)—preventing the message stream from jumping.
+  - A fixed 1-line transient slot above the composer divider holds typing and voice-recording indicators (combined with `·` when both are active, sanitized and width-truncated), while slash completions and error/info toasts render as anchored overlays (`Clear`)—preventing the message stream from jumping.
 - **Semantic Theme System (zero hardcoded widget colors):**
   - Built-in presets selectable via `--theme <name>` or interactive `/theme` modal (persisted in `config.toml`):
     - `charm` *(default)*: Adaptive terminal background with soft lavender, cyan, mint, and coral accents.
@@ -110,6 +110,7 @@
 - **Cards, embeds, reactions & separators:**
   - Resolved Unicode emojis (`emojis`), grouped emoji reactions (`🚀 2`, highlighted when you reacted), muted system rows (`· <message>  (HH:MM)`), subtle `↳ N rep` thread reply badge, and styled attachment placeholders (`[file: <name>]` / `[image: <name>]`).
   - Webhook/integration cards (`props.attachments` with colored accent bar, Markdown text, fields, footer, `🖼` image indicator).
+  - **Voice messages (`custom_voice`):** Inline voice card showing `▶ Voice message`, duration (`M:SS`), and automatic transcript (`⋯ Transcribing…` while pending, updated live on `post_edited`). Transcripts longer than 300 chars collapse with `▸ Show more [Space]` / `▾ Show less [Space]` (`Space` expands/collapses in-place); press `o` to play in the OS default player, `s` to save the audio file, and `y` to copy the full transcript.
   - Compact 1-level internal kChat permalink quote cards (`metadata.embeds` `type == "permalink"` with `┃ ` accent bar, resolved author + `BOT` badge, 3-line capped summary or deleted notice, `#channel`/`🔒 channel` + timestamp footer).
   - Bold accented `──── New messages ────` separator above the first unread post (persists during visit; clears on send, channel switch, or `/clear`).
 - **Multi-item picker & media gallery:** On a selected message, `o` (open file/link), `s` (save file), and `g` (jump to permalink) act in one keystroke for single items and open a centered item picker modal (keyboard + mouse) when 2+ items exist. Pressing `v` opens the in-TUI media preview modal with `←`/`→` (`h`/`l`) gallery navigation and `(i/N)` counter — supporting PNG, JPEG, animated GIF, and static/animated WebP images, `tui-markdown` rendering for Markdown files, and pure-Rust `syntect` syntax highlighting for code, config, text, and SVG-XML files (adapting to dark/light themes and `NO_COLOR`), with `y` to copy the previewed text content and horizontal panning (`←`/`→` on single items, `Shift+←`/`→`, `H`/`L`, horizontal wheel / `Shift+wheel`, and bottom scrollbar) for wide documents.

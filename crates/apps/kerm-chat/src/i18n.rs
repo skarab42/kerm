@@ -201,23 +201,56 @@ pub(crate) fn format_file_save_error(err: &FileSaveError) -> String {
 /// Renders a locale-agnostic [`TypingIndicator`] into a localized typing banner string.
 #[must_use]
 pub(crate) fn format_typing_indicator(indicator: &TypingIndicator) -> String {
+    format_scoped_indicator(indicator, "typing.single", "typing.pair", "typing.many")
+}
+
+/// Renders a locale-agnostic [`TypingIndicator`] into a localized voice-recording banner string.
+#[must_use]
+pub(crate) fn format_recording_indicator(indicator: &TypingIndicator) -> String {
+    format_scoped_indicator(
+        indicator,
+        "recording.single",
+        "recording.pair",
+        "recording.many",
+    )
+}
+
+/// Combines optional voice-recording and typing indicators into a single localized transient
+/// activity string (recording first, joined with `" · "` when both are active).
+#[must_use]
+pub(crate) fn format_activity_indicator(
+    recording: Option<&TypingIndicator>,
+    typing: Option<&TypingIndicator>,
+) -> Option<String> {
+    match (
+        recording.map(format_recording_indicator),
+        typing.map(format_typing_indicator),
+    ) {
+        (Some(rec), Some(typ)) => Some(format!("{rec} · {typ}")),
+        (Some(rec), None) => Some(rec),
+        (None, Some(typ)) => Some(typ),
+        (None, None) => None,
+    }
+}
+
+fn format_scoped_indicator(
+    indicator: &TypingIndicator,
+    single_key: &str,
+    pair_key: &str,
+    many_key: &str,
+) -> String {
     let unknown = || t!("messages.unknown_author").into_owned();
     match indicator {
         TypingIndicator::Single(name) => {
             let label = name.clone().unwrap_or_else(unknown);
-            t!("typing.single", name = label.as_str()).into_owned()
+            t!(single_key, name = label.as_str()).into_owned()
         }
         TypingIndicator::Pair(first, second) => {
             let first = first.clone().unwrap_or_else(unknown);
             let second = second.clone().unwrap_or_else(unknown);
-            t!(
-                "typing.pair",
-                first = first.as_str(),
-                second = second.as_str()
-            )
-            .into_owned()
+            t!(pair_key, first = first.as_str(), second = second.as_str()).into_owned()
         }
-        TypingIndicator::Many(count) => t!("typing.many", count = *count).into_owned(),
+        TypingIndicator::Many(count) => t!(many_key, count = *count).into_owned(),
     }
 }
 

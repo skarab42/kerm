@@ -38,11 +38,11 @@ pub(super) fn render_transient_overlays(
         render_attachments_line(frame, slot_area, &state.pending_attachments, &state.theme);
     } else if state.is_active_channel_deactivated_dm() {
         render_deactivated_dm_line(frame, slot_area, &state.theme);
-    } else if let Some(typing) = state
-        .typing_indicator()
-        .map(|ind| sanitize_terminal_text(&crate::i18n::format_typing_indicator(&ind)))
-    {
-        render_typing_line(frame, slot_area, &typing, &state.theme);
+    } else if let Some(activity) = crate::i18n::format_activity_indicator(
+        state.recording_indicator().as_ref(),
+        state.typing_indicator().as_ref(),
+    ) {
+        render_typing_line(frame, slot_area, &activity, &state.theme);
     }
 
     let overlay_bottom = kerm_tui::render_completion_slot(
@@ -206,9 +206,11 @@ pub(super) fn render_deactivated_dm_line(frame: &mut Frame<'_>, area: Rect, them
     frame.render_widget(Paragraph::new(line), area);
 }
 
-pub(super) fn render_typing_line(frame: &mut Frame<'_>, area: Rect, typing: &str, theme: &Theme) {
+pub(super) fn render_typing_line(frame: &mut Frame<'_>, area: Rect, activity: &str, theme: &Theme) {
+    let sanitized = sanitize_terminal_text(activity);
+    let trimmed = truncate_to_width(&sanitized, usize::from(area.width).saturating_sub(2));
     let line = Line::from(Span::styled(
-        format!("  {typing}"),
+        format!("  {trimmed}"),
         Style::default().fg(theme.text_muted),
     ));
     frame.render_widget(Paragraph::new(line), area);

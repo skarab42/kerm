@@ -13,11 +13,11 @@ use tracing::{debug, warn};
 use super::{RealtimeCommand, SessionState, WsStream, retry::SubscriptionRetryQueue};
 use crate::{
     RealtimeError,
-    event::{RealtimeEvent, domain_event_from_frame},
+    event::{RealtimeEvent, domain_event_from_frame, presence_event_from_frame},
     protocol::{
-        EVENT_CLIENT_USER_TYPING, EVENT_ERROR, EVENT_PING, EVENT_PONG, EVENT_SUBSCRIPTION_ERROR,
-        EVENT_SUBSCRIPTION_SUCCEEDED, IncomingFrame, TypingPayload, encode_client_typing,
-        encode_ping, encode_pong,
+        EVENT_CLIENT_USER_RECORDING, EVENT_CLIENT_USER_TYPING, EVENT_ERROR, EVENT_PING, EVENT_PONG,
+        EVENT_SUBSCRIPTION_ERROR, EVENT_SUBSCRIPTION_SUCCEEDED, IncomingFrame,
+        encode_client_typing, encode_ping, encode_pong,
     },
 };
 
@@ -265,20 +265,14 @@ async fn handle_text_frame(
                 &mut hb.dropped_events,
             );
         }
-        EVENT_CLIENT_USER_TYPING => match TypingPayload::from_frame(&frame) {
-            Ok(typing) => emit(
-                session.tx,
-                RealtimeEvent::Typing {
-                    channel_id: typing.channel_id,
-                    parent_id: typing.parent_id,
-                    user_id: typing.user_id,
-                },
-                &mut hb.dropped_events,
-            ),
-            Err(err) => {
-                debug!(error = %err, event = EVENT_CLIENT_USER_TYPING, "failed to decode typing frame");
+        EVENT_CLIENT_USER_TYPING | EVENT_CLIENT_USER_RECORDING => {
+            match presence_event_from_frame(&frame) {
+                Ok(event) => emit(session.tx, event, &mut hb.dropped_events),
+                Err(err) => {
+                    debug!(error = %err, event = %frame.event, "failed to decode presence client frame");
+                }
             }
-        },
+        }
         _ => {
             if let Some(event) = domain_event_from_frame(&frame) {
                 emit(session.tx, event, &mut hb.dropped_events);
@@ -373,16 +367,24 @@ mod tests {
             },
             &mut dropped,
         );
-        emit(
-            &tx,
+        for ephemeral in [
             RealtimeEvent::Typing {
                 channel_id: Uuid::from_u128(1),
                 parent_id: None,
                 user_id: Uuid::from_u128(2),
             },
-            &mut dropped,
+            RealtimeEvent::Recording {
+                channel_id: Uuid::from_u128(1),
+                parent_id: None,
+                user_id: Uuid::from_u128(3),
+            },
+        ] {
+            emit(&tx, ephemeral, &mut dropped);
+        }
+        assert_eq!(
+            dropped, 0,
+            "ephemeral typing/recording drops must not trigger resync"
         );
-        assert_eq!(dropped, 0, "ephemeral typing drops must not trigger resync");
 
         emit(
             &tx,

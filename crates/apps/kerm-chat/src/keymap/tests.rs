@@ -195,6 +195,27 @@ fn remind_action_is_bound_to_m_across_all_presets() {
 }
 
 #[test]
+fn toggle_transcript_action_is_bound_to_space_across_all_presets() {
+    for preset in [
+        KeymapPreset::Default,
+        KeymapPreset::Vim,
+        KeymapPreset::Vscode,
+    ] {
+        let mut km = ChatKeymap::from_preset(preset);
+        assert_eq!(
+            km.messages.dispatch(key(KeyCode::Char(' '))),
+            DispatchOutcome::Matched(ChatMessagesAction::ToggleTranscript)
+        );
+        assert_eq!(
+            km.messages
+                .primary_key(ChatMessagesAction::ToggleTranscript)
+                .as_deref(),
+            Some("Space")
+        );
+    }
+}
+
+#[test]
 fn vim_multi_key_chords_work_for_gg_gf_and_za() {
     let mut vim = ChatKeymap::from_preset(KeymapPreset::Vim);
 

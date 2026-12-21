@@ -1,7 +1,12 @@
 //! Selected-post clipboard actions (copy text/permalink/ID) and mark-unread mutations.
 
+use std::borrow::Cow;
+
 use kerm_chat_api::Subdomain;
-use kerm_chat_core::permalink::build_post_permalink;
+use kerm_chat_core::{
+    messages::{post_has_truncatable_voice_transcript, post_voice_transcript_text},
+    permalink::build_post_permalink,
+};
 use rust_i18n::t;
 use uuid::Uuid;
 
@@ -12,13 +17,17 @@ use super::{
 };
 use crate::state::AppState;
 
-/// Copies the selected post's message text (falling back to webhook attachment summary) to clipboard.
+/// Copies the selected post's message text (falling back to voice transcript text, then webhook
+/// attachment summary) to clipboard.
 pub(super) fn copy_selected_post_text(state: &mut AppState, in_thread: bool) -> Vec<Effect> {
     let Some(post) = state.selected_post(in_thread) else {
         return Vec::new();
     };
     let text = if post.message.trim().is_empty() {
-        post.attachment_summary().unwrap_or_default()
+        post_voice_transcript_text(post)
+            .map(Cow::into_owned)
+            .or_else(|| post.attachment_summary())
+            .unwrap_or_default()
     } else {
         post.message.clone()
     };
@@ -30,6 +39,28 @@ pub(super) fn copy_selected_post_text(state: &mut AppState, in_thread: bool) -> 
         text,
         kind: CopyKind::Text,
     })]
+}
+
+/// Toggles expanded/collapsed transcript display when the selected post is a voice message with a
+/// truncatable transcript, deferring viewport visibility adjustment until the refreshed render.
+pub(super) fn toggle_selected_transcript(state: &mut AppState, in_thread: bool) {
+    let Some(post) = state.selected_post(in_thread) else {
+        return;
+    };
+    if !post_has_truncatable_voice_transcript(post) {
+        return;
+    }
+    let post_id = post.id;
+    let stream = if in_thread {
+        let Some(thread) = state.thread.as_deref_mut() else {
+            return;
+        };
+        &mut thread.stream
+    } else {
+        &mut state.stream
+    };
+    stream.toggle_transcript_expanded(post_id);
+    stream.pending_ensure_selection_visible.set(true);
 }
 
 /// Copies the canonical kChat permalink URL of the selected non-ephemeral post to clipboard.

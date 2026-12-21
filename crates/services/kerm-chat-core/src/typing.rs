@@ -49,10 +49,12 @@ impl TypingScope {
     }
 }
 
-/// Tracks active remote typing indicators and outgoing typing broadcast throttling per [`TypingScope`].
+/// Tracks active remote typing and voice-recording indicators plus outgoing typing broadcast
+/// throttling per [`TypingScope`].
 #[derive(Debug, Default)]
 pub struct TypingTracker {
     entries: HashMap<(TypingScope, Uuid), Instant>,
+    recording_entries: HashMap<(TypingScope, Uuid), Instant>,
     last_sent: HashMap<TypingScope, Instant>,
 }
 
@@ -73,37 +75,58 @@ impl TypingTracker {
         self.entries.insert((scope, user_id), now);
     }
 
-    /// Clears all tracked remote typing indicators (for example on channel switch or disconnect).
+    /// Records that `user_id` is currently recording a voice message in `scope`.
+    pub fn record_recording(&mut self, scope: TypingScope, user_id: Uuid) {
+        self.record_recording_at(scope, user_id, Instant::now());
+    }
+
+    /// Records that `user_id` was seen recording a voice message in `scope` at `now`.
+    pub fn record_recording_at(&mut self, scope: TypingScope, user_id: Uuid, now: Instant) {
+        self.recording_entries.insert((scope, user_id), now);
+    }
+
+    /// Clears all tracked remote typing and recording indicators (for example on channel switch or
+    /// disconnect).
     pub fn clear(&mut self) {
         self.entries.clear();
+        self.recording_entries.clear();
     }
 
-    /// Returns `true` when no remote users are currently tracked as typing.
+    /// Returns `true` when no remote users are currently tracked as typing or recording.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
+        self.entries.is_empty() && self.recording_entries.is_empty()
     }
 
-    /// Returns the number of tracked remote typing entries (before pruning).
+    /// Returns the total number of tracked remote typing and recording entries (before pruning).
     #[must_use]
     pub fn len(&self) -> usize {
-        self.entries.len()
+        self.entries.len() + self.recording_entries.len()
     }
 
-    /// Returns `true` when `user_id` is currently present in `scope`.
+    /// Returns `true` when `user_id` is currently tracked as typing in `scope`.
     #[must_use]
     pub fn contains(&self, scope: TypingScope, user_id: &Uuid) -> bool {
         self.entries.contains_key(&(scope, *user_id))
     }
 
-    /// Removes expired typing indicators older than [`TYPING_INDICATOR_TTL`].
+    /// Returns `true` when `user_id` is currently tracked as recording in `scope`.
+    #[must_use]
+    pub fn contains_recording(&self, scope: TypingScope, user_id: &Uuid) -> bool {
+        self.recording_entries.contains_key(&(scope, *user_id))
+    }
+
+    /// Removes expired typing and recording indicators older than [`TYPING_INDICATOR_TTL`].
     pub fn prune(&mut self) {
         self.prune_at(Instant::now());
     }
 
-    /// Removes typing indicators older than [`TYPING_INDICATOR_TTL`] relative to `now`.
+    /// Removes typing and recording indicators older than [`TYPING_INDICATOR_TTL`] relative to
+    /// `now`.
     pub fn prune_at(&mut self, now: Instant) {
         self.entries
+            .retain(|_, seen_at| now.saturating_duration_since(*seen_at) < TYPING_INDICATOR_TTL);
+        self.recording_entries
             .retain(|_, seen_at| now.saturating_duration_since(*seen_at) < TYPING_INDICATOR_TTL);
         self.last_sent
             .retain(|_, sent_at| now.saturating_duration_since(*sent_at) < TYPING_SEND_THROTTLE);
@@ -146,24 +169,59 @@ impl TypingTracker {
         users: &HashMap<Uuid, User, S>,
         now: Instant,
     ) -> Option<TypingIndicator> {
-        let mut names: Vec<Option<String>> = self
-            .entries
-            .iter()
-            .filter(|((entry_scope, _), seen_at)| {
-                *entry_scope == scope
-                    && now.saturating_duration_since(**seen_at) < TYPING_INDICATOR_TTL
-            })
-            .map(|((_, uid), _)| users.get(uid).map(|u| u.display_label().to_owned()))
-            .collect();
-        names.sort();
-        names.dedup();
+        summarize_indicator(&self.entries, scope, users, now)
+    }
 
-        match names.as_slice() {
-            [] => None,
-            [one] => Some(TypingIndicator::Single(one.clone())),
-            [first, second] => Some(TypingIndicator::Pair(first.clone(), second.clone())),
-            many => Some(TypingIndicator::Many(many.len())),
+    /// Returns a locale-agnostic summary of who is currently recording a voice message in `scope`,
+    /// resolving names from `users`.
+    #[must_use]
+    pub fn recording_indicator<S: BuildHasher>(
+        &self,
+        scope: TypingScope,
+        users: &HashMap<Uuid, User, S>,
+    ) -> Option<TypingIndicator> {
+        if self.recording_entries.is_empty() {
+            return None;
         }
+        summarize_indicator(&self.recording_entries, scope, users, Instant::now())
+    }
+
+    /// Deterministic variant of [`Self::recording_indicator`] evaluated at `now`.
+    #[must_use]
+    pub fn recording_indicator_at<S: BuildHasher>(
+        &self,
+        scope: TypingScope,
+        users: &HashMap<Uuid, User, S>,
+        now: Instant,
+    ) -> Option<TypingIndicator> {
+        if self.recording_entries.is_empty() {
+            return None;
+        }
+        summarize_indicator(&self.recording_entries, scope, users, now)
+    }
+}
+
+fn summarize_indicator<S: BuildHasher>(
+    entries: &HashMap<(TypingScope, Uuid), Instant>,
+    scope: TypingScope,
+    users: &HashMap<Uuid, User, S>,
+    now: Instant,
+) -> Option<TypingIndicator> {
+    let mut names: Vec<Option<String>> = entries
+        .iter()
+        .filter(|((entry_scope, _), seen_at)| {
+            *entry_scope == scope && now.saturating_duration_since(**seen_at) < TYPING_INDICATOR_TTL
+        })
+        .map(|((_, uid), _)| users.get(uid).map(|u| u.display_label().to_owned()))
+        .collect();
+    names.sort();
+    names.dedup();
+
+    match names.as_slice() {
+        [] => None,
+        [one] => Some(TypingIndicator::Single(one.clone())),
+        [first, second] => Some(TypingIndicator::Pair(first.clone(), second.clone())),
+        many => Some(TypingIndicator::Many(many.len())),
     }
 }
 
@@ -283,5 +341,47 @@ mod tests {
         assert!(!tracker.should_emit_at(thread_scope, t0 + Duration::from_secs(2)));
         assert!(!tracker.should_emit_at(ch_scope, t0 + Duration::from_millis(3_999)));
         assert!(tracker.should_emit_at(ch_scope, t0 + TYPING_SEND_THROTTLE));
+    }
+
+    #[test]
+    fn tracker_tracks_recording_indicators_with_ttl_scope_isolation_and_clear() {
+        let mut tracker = TypingTracker::new();
+        let t0 = Instant::now();
+        let ch = Uuid::from_u128(100);
+        let ch_scope = TypingScope::channel(ch);
+        let thread_scope = TypingScope::thread(ch, Uuid::from_u128(200));
+        let alice = sample_user(1, "alice");
+        let bob = sample_user(2, "bob");
+        let mut users = HashMap::new();
+        users.insert(alice.id, alice.clone());
+        users.insert(bob.id, bob.clone());
+
+        tracker.record_recording_at(ch_scope, alice.id, t0);
+        tracker.record_at(ch_scope, bob.id, t0);
+        assert!(!tracker.is_empty());
+        assert_eq!(tracker.len(), 2);
+        assert!(tracker.contains_recording(ch_scope, &alice.id));
+        assert!(!tracker.contains(ch_scope, &alice.id));
+        assert_eq!(
+            tracker.recording_indicator_at(ch_scope, &users, t0 + Duration::from_secs(1)),
+            Some(TypingIndicator::Single(Some("alice".to_owned())))
+        );
+        assert_eq!(
+            tracker.indicator_at(ch_scope, &users, t0 + Duration::from_secs(1)),
+            Some(TypingIndicator::Single(Some("bob".to_owned())))
+        );
+        assert_eq!(
+            tracker.recording_indicator_at(thread_scope, &users, t0),
+            None
+        );
+
+        tracker.record_recording_at(thread_scope, bob.id, t0 + Duration::from_secs(2));
+        tracker.prune_at(t0 + TYPING_INDICATOR_TTL + Duration::from_secs(1));
+        assert!(!tracker.contains_recording(ch_scope, &alice.id));
+        assert!(tracker.contains_recording(thread_scope, &bob.id));
+
+        tracker.clear();
+        assert!(tracker.is_empty());
+        assert_eq!(tracker.len(), 0);
     }
 }
