@@ -32,3 +32,18 @@ pub(crate) struct MarkPostUnreadParams {
     /// Previous `unread_divider_at` watermark retained for rollback on API failure.
     pub(crate) prev_unread_divider_at: Option<u64>,
 }
+
+/// Parameters for marking all unread channels and threads in a workspace as read (`Alt+Esc`).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct MarkAllReadParams {
+    /// Workspace generation fencing counter.
+    pub(crate) generation: u64,
+    /// Target workspace subdomain.
+    pub(crate) subdomain: Subdomain,
+    /// Active team ID for marking followed threads read.
+    pub(crate) team_id: Uuid,
+    /// Unread channel IDs to mark viewed.
+    pub(crate) channel_ids: Vec<Uuid>,
+    /// Whether to also mark all followed threads as read.
+    pub(crate) include_threads: bool,
+}

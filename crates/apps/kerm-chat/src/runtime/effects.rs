@@ -21,6 +21,7 @@ use super::{
     },
     dm_tasks::{cancel_mention_search, spawn_dm_effect, spawn_mention_search},
     draft_tasks::DraftWrite,
+    mark_all_read_task::spawn_mark_all_read,
     meet_tasks::spawn_meet_effect,
     mutation_tasks::{
         dispatch_status_effect, spawn_add_reaction, spawn_delete_post, spawn_edit_post,
@@ -286,6 +287,7 @@ fn dispatch_post_effect(ctx: &mut RuntimeContext, effect: PostEffect) {
         PostEffect::EditPost { .. }
         | PostEffect::DeletePost { .. }
         | PostEffect::MarkChannelViewed { .. }
+        | PostEffect::MarkAllRead(_)
         | PostEffect::MarkPostUnread(_) => dispatch_post_misc(ctx, effect),
         PostEffect::AddReaction(p) => spawn_add_reaction(ctx, p),
         PostEffect::RemoveReaction(p) => spawn_remove_reaction(ctx, p),
@@ -328,6 +330,7 @@ fn dispatch_post_misc(ctx: &RuntimeContext, effect: PostEffect) {
             channel_id,
             post_id,
         } => spawn_mark_viewed(ctx, generation, subdomain, channel_id, post_id),
+        PostEffect::MarkAllRead(params) => spawn_mark_all_read(ctx, params),
         PostEffect::MarkPostUnread(params) => spawn_mark_post_unread(ctx, params),
         _ => {}
     }

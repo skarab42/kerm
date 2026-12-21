@@ -11,7 +11,13 @@ use super::{
     ChatComposerAction, ChatGlobalAction, ChatMessagesAction, ChatModalAction, ChatSidebarAction,
 };
 
-const GLOBAL_FOCUS_SHARED: &[(ChatGlobalAction, &[&str])] = &[
+const GLOBAL_SHARED: &[(ChatGlobalAction, &[&str])] = &[
+    (ChatGlobalAction::OpenDmPicker, &["Ctrl+Shift+K"]),
+    (ChatGlobalAction::Search, &["Ctrl+F"]),
+    (ChatGlobalAction::OpenThreads, &["Ctrl+T"]),
+    (ChatGlobalAction::OpenDrafts, &["Alt+d"]),
+    (ChatGlobalAction::ToggleUnreadFilter, &["Ctrl+Shift+U"]),
+    (ChatGlobalAction::MarkAllRead, &["Alt+Esc"]),
     (ChatGlobalAction::FocusSidebar, &["Alt+1"]),
     (ChatGlobalAction::FocusMessages, &["Alt+2"]),
     (ChatGlobalAction::FocusComposer, &["Alt+3"]),
@@ -20,40 +26,40 @@ const GLOBAL_FOCUS_SHARED: &[(ChatGlobalAction, &[&str])] = &[
 ];
 
 pub(super) fn build_global_defaults(preset: KeymapPreset) -> Keymap<ChatGlobalAction> {
-    let mut entries = chat_global_defaults(preset).to_vec();
-    entries.extend_from_slice(GLOBAL_FOCUS_SHARED);
-    Keymap::from_defaults(&entries)
-}
-
-const fn chat_global_defaults(
-    preset: KeymapPreset,
-) -> &'static [(ChatGlobalAction, &'static [&'static str])] {
+    let mut entries = GLOBAL_SHARED.to_vec();
     match preset {
-        KeymapPreset::Default => &[
+        KeymapPreset::Default => entries.extend_from_slice(&[
             (ChatGlobalAction::QuickSwitcher, &["Ctrl+K"]),
-            (ChatGlobalAction::Search, &["Ctrl+F"]),
-            (ChatGlobalAction::OpenThreads, &["Ctrl+T"]),
-            (ChatGlobalAction::OpenDrafts, &["Alt+d"]),
+            (ChatGlobalAction::ToggleHelp, &["Ctrl+/", "F1"]),
             (ChatGlobalAction::PrevChannel, &["Alt+Up"]),
             (ChatGlobalAction::NextChannel, &["Alt+Down"]),
-        ],
-        KeymapPreset::Vim => &[
+            (ChatGlobalAction::PrevUnreadChannel, &["Alt+Shift+Up"]),
+            (ChatGlobalAction::NextUnreadChannel, &["Alt+Shift+Down"]),
+        ]),
+        KeymapPreset::Vim => entries.extend_from_slice(&[
             (ChatGlobalAction::QuickSwitcher, &["Ctrl+K"]),
-            (ChatGlobalAction::Search, &["Ctrl+F"]),
-            (ChatGlobalAction::OpenThreads, &["Ctrl+T"]),
-            (ChatGlobalAction::OpenDrafts, &["Alt+d"]),
+            (ChatGlobalAction::ToggleHelp, &["Ctrl+/", "F1"]),
             (ChatGlobalAction::PrevChannel, &["Alt+k", "Alt+Up"]),
             (ChatGlobalAction::NextChannel, &["Alt+j", "Alt+Down"]),
-        ],
-        KeymapPreset::Vscode => &[
+            (
+                ChatGlobalAction::PrevUnreadChannel,
+                &["Alt+K", "Alt+Shift+Up"],
+            ),
+            (
+                ChatGlobalAction::NextUnreadChannel,
+                &["Alt+J", "Alt+Shift+Down"],
+            ),
+        ]),
+        KeymapPreset::Vscode => entries.extend_from_slice(&[
             (ChatGlobalAction::QuickSwitcher, &["Ctrl+P", "Ctrl+K"]),
-            (ChatGlobalAction::Search, &["Ctrl+F"]),
-            (ChatGlobalAction::OpenThreads, &["Ctrl+T"]),
-            (ChatGlobalAction::OpenDrafts, &["Alt+d"]),
+            (ChatGlobalAction::ToggleHelp, &["F1", "Ctrl+/"]),
             (ChatGlobalAction::PrevChannel, &["Alt+Up"]),
             (ChatGlobalAction::NextChannel, &["Alt+Down"]),
-        ],
+            (ChatGlobalAction::PrevUnreadChannel, &["Alt+Shift+Up"]),
+            (ChatGlobalAction::NextUnreadChannel, &["Alt+Shift+Down"]),
+        ]),
     }
+    Keymap::from_defaults(&entries)
 }
 
 pub(super) fn build_sidebar_defaults(preset: KeymapPreset) -> Keymap<ChatSidebarAction> {
@@ -74,6 +80,7 @@ pub(super) fn build_sidebar_defaults(preset: KeymapPreset) -> Keymap<ChatSidebar
     };
     entries.extend_from_slice(extra);
     entries.push((ChatSidebarAction::FocusComposer, &["i"]));
+    entries.push((ChatSidebarAction::OpenHelp, &["?"]));
     Keymap::from_defaults(&entries)
 }
 
@@ -89,6 +96,7 @@ const MESSAGES_SHARED: &[(ChatMessagesAction, &[&str])] = &[
     (ChatMessagesAction::OpenMedia, &["o"]),
     (ChatMessagesAction::SaveMedia, &["s"]),
     (ChatMessagesAction::FocusComposer, &["i"]),
+    (ChatMessagesAction::OpenHelp, &["?"]),
 ];
 
 pub(super) fn build_messages_defaults(preset: KeymapPreset) -> Keymap<ChatMessagesAction> {

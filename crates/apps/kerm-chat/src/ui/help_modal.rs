@@ -96,17 +96,7 @@ fn help_keybinding_rows(km: &ChatKeymap) -> Vec<(String, String)> {
     push_help_group(&mut rows, &help_focus_key_parts(km), "help_modal.key_focus");
     push_help_group(
         &mut rows,
-        &[
-            direct_focus_keys(km),
-            km.messages
-                .primary_key(ChatMessagesAction::FocusComposer)
-                .or_else(|| km.sidebar.primary_key(ChatSidebarAction::FocusComposer)),
-            km.composer.primary_key(ChatComposerAction::ScheduleMessage),
-            pair_key(
-                km.messages.primary_key(ChatMessagesAction::ScrollLeft),
-                km.messages.primary_key(ChatMessagesAction::ScrollRight),
-            ),
-        ],
+        &help_direct_focus_key_parts(km),
         "help_modal.key_direct_focus",
     );
     push_help_group(
@@ -116,34 +106,62 @@ fn help_keybinding_rows(km: &ChatKeymap) -> Vec<(String, String)> {
     );
     push_help_group(
         &mut rows,
-        &[help_post_extra_keys(km)],
+        &[
+            help_post_extra_keys(km),
+            km.global.primary_key(ChatGlobalAction::OpenDmPicker),
+            km.global.primary_key(ChatGlobalAction::ToggleHelp),
+            km.messages
+                .primary_key(ChatMessagesAction::OpenHelp)
+                .or_else(|| km.sidebar.primary_key(ChatSidebarAction::OpenHelp)),
+        ],
         "help_modal.key_post_actions",
     );
     rows
 }
 
-fn help_switcher_key_parts(km: &ChatKeymap) -> [Option<String>; 4] {
+fn help_direct_focus_key_parts(km: &ChatKeymap) -> [Option<String>; 4] {
+    [
+        join_slash(&[
+            km.common.global.primary_key(CommonGlobalAction::FocusNext),
+            direct_focus_keys(km),
+        ]),
+        km.messages
+            .primary_key(ChatMessagesAction::FocusComposer)
+            .or_else(|| km.sidebar.primary_key(ChatSidebarAction::FocusComposer)),
+        km.composer.primary_key(ChatComposerAction::ScheduleMessage),
+        pair_key(
+            km.messages.primary_key(ChatMessagesAction::ScrollLeft),
+            km.messages.primary_key(ChatMessagesAction::ScrollRight),
+        ),
+    ]
+}
+
+fn help_switcher_key_parts(km: &ChatKeymap) -> [Option<String>; 5] {
     [
         km.global.primary_key(ChatGlobalAction::QuickSwitcher),
         km.global.primary_key(ChatGlobalAction::Search),
         km.global.primary_key(ChatGlobalAction::OpenThreads),
         km.global.primary_key(ChatGlobalAction::OpenDrafts),
-    ]
-}
-
-fn help_focus_key_parts(km: &ChatKeymap) -> [Option<String>; 4] {
-    [
-        km.common.global.primary_key(CommonGlobalAction::FocusNext),
-        pair_key(
-            km.global.primary_key(ChatGlobalAction::PrevChannel),
-            km.global.primary_key(ChatGlobalAction::NextChannel),
-        ),
         join_slash(&[
             km.sidebar.primary_key(ChatSidebarAction::Mute),
             km.sidebar
                 .primary_key(ChatSidebarAction::ChannelNotifications),
         ]),
-        km.common.global.primary_key(CommonGlobalAction::Dismiss),
+    ]
+}
+
+fn help_focus_key_parts(km: &ChatKeymap) -> [Option<String>; 4] {
+    [
+        pair_key(
+            km.global.primary_key(ChatGlobalAction::PrevChannel),
+            km.global.primary_key(ChatGlobalAction::NextChannel),
+        ),
+        pair_key(
+            km.global.primary_key(ChatGlobalAction::PrevUnreadChannel),
+            km.global.primary_key(ChatGlobalAction::NextUnreadChannel),
+        ),
+        km.global.primary_key(ChatGlobalAction::ToggleUnreadFilter),
+        km.global.primary_key(ChatGlobalAction::MarkAllRead),
     ]
 }
 

@@ -167,7 +167,7 @@ fn navigate_channel_to_post(
     let subdomain = server.name.clone();
     let generation = state.workspace_generation;
 
-    state.active_channel_id = Some(channel_id);
+    state.set_active_channel_and_sync_filter(channel_id);
     state.reset_active_channel_state();
     state.capture_unread_divider(channel_id);
     state.load_status = LoadStatus::LoadingMessages;

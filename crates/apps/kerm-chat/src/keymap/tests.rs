@@ -805,6 +805,10 @@ fn custom_common_global_dismiss_closes_all_overlays_and_reverts_theme_preview() 
             channel_id: Uuid::from_u128(2),
             preview: "bye".to_owned(),
         }),
+        Overlay::MarkAllReadConfirm(crate::state::MarkAllReadConfirmState {
+            channel_ids: vec![Uuid::from_u128(2)],
+            include_threads: true,
+        }),
         Overlay::MediaPreview(Box::new(sample_media_preview_state())),
         Overlay::NotifySettings(crate::state::NotifySettingsState::open(0)),
         Overlay::ChannelNotify(Box::new(sample_channel_notify_state())),
@@ -1049,4 +1053,605 @@ fn presets_bind_scroll_left_and_scroll_right_without_conflicting_with_pane_focus
         vscode_km.messages.dispatch(key(KeyCode::Char('H'))),
         DispatchOutcome::Unmatched
     );
+}
+
+#[test]
+fn slice1_presets_bind_help_and_dm_picker_cleanly() {
+    let ctrl_shift_k = KeyEvent::new(
+        KeyCode::Char('K'),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+    );
+    let q_keys = [
+        key(KeyCode::Char('?')),
+        KeyEvent::new(KeyCode::Char('?'), KeyModifiers::SHIFT),
+    ];
+
+    for (preset, help_key) in [
+        (KeymapPreset::Default, "Ctrl+/"),
+        (KeymapPreset::Vim, "Ctrl+/"),
+        (KeymapPreset::Vscode, "F1"),
+    ] {
+        let mut km = ChatKeymap::from_preset(preset);
+        assert_eq!(
+            km.global
+                .primary_key(ChatGlobalAction::ToggleHelp)
+                .as_deref(),
+            Some(help_key)
+        );
+        assert_eq!(
+            km.global
+                .primary_key(ChatGlobalAction::OpenDmPicker)
+                .as_deref(),
+            Some("Ctrl+Shift+K")
+        );
+        for (ev, expected) in [
+            (ctrl('/'), ChatGlobalAction::ToggleHelp),
+            (key(KeyCode::F(1)), ChatGlobalAction::ToggleHelp),
+            (ctrl_shift_k, ChatGlobalAction::OpenDmPicker),
+            (ctrl('k'), ChatGlobalAction::QuickSwitcher),
+        ] {
+            assert_eq!(km.global.dispatch(ev), DispatchOutcome::Matched(expected));
+        }
+        for q in q_keys {
+            assert_eq!(
+                km.sidebar.dispatch(q),
+                DispatchOutcome::Matched(ChatSidebarAction::OpenHelp)
+            );
+            assert_eq!(
+                km.messages.dispatch(q),
+                DispatchOutcome::Matched(ChatMessagesAction::OpenHelp)
+            );
+        }
+    }
+}
+
+#[test]
+fn slice1_presets_bind_unread_channel_navigation_cleanly() {
+    let alt_shift = |code| KeyEvent::new(code, KeyModifiers::ALT | KeyModifiers::SHIFT);
+    for (preset, prev_key) in [
+        (KeymapPreset::Default, "Alt+Shift+↑"),
+        (KeymapPreset::Vim, "Alt+K"),
+        (KeymapPreset::Vscode, "Alt+Shift+↑"),
+    ] {
+        let mut km = ChatKeymap::from_preset(preset);
+        assert_eq!(
+            km.global
+                .primary_key(ChatGlobalAction::PrevUnreadChannel)
+                .as_deref(),
+            Some(prev_key)
+        );
+        assert_eq!(
+            km.global.dispatch(alt_shift(KeyCode::Up)),
+            DispatchOutcome::Matched(ChatGlobalAction::PrevUnreadChannel)
+        );
+        assert_eq!(
+            km.global.dispatch(alt_shift(KeyCode::Down)),
+            DispatchOutcome::Matched(ChatGlobalAction::NextUnreadChannel)
+        );
+    }
+    let mut vim = ChatKeymap::from_preset(KeymapPreset::Vim);
+    assert_eq!(
+        vim.global.dispatch(alt_shift(KeyCode::Char('K'))),
+        DispatchOutcome::Matched(ChatGlobalAction::PrevUnreadChannel)
+    );
+    assert_eq!(
+        vim.global.dispatch(alt_shift(KeyCode::Char('J'))),
+        DispatchOutcome::Matched(ChatGlobalAction::NextUnreadChannel)
+    );
+    assert_eq!(
+        vim.global.dispatch(alt(KeyCode::Char('k'))),
+        DispatchOutcome::Matched(ChatGlobalAction::PrevChannel)
+    );
+    assert_eq!(
+        vim.global.dispatch(alt(KeyCode::Char('j'))),
+        DispatchOutcome::Matched(ChatGlobalAction::NextChannel)
+    );
+}
+
+#[test]
+fn help_toggle_and_pane_question_mark_open_and_close_without_breaking_composers() {
+    let mut state = AppState::new(ThemePreset::default());
+    let ch_id = Uuid::from_u128(1);
+    state.active_channel_id = Some(ch_id);
+    state.open_thread(ch_id, make_post(10, ch_id, "root", 1000));
+    state.focus = FocusPane::Composer;
+
+    for toggle_key in [ctrl('/'), key(KeyCode::F(1))] {
+        let _ = reduce(&mut state, Action::Key(toggle_key));
+        assert_eq!(state.overlay, Overlay::Help);
+        let _ = reduce(&mut state, Action::Key(toggle_key));
+        assert_eq!(state.overlay, Overlay::None);
+    }
+
+    for pane in [
+        FocusPane::Sidebar,
+        FocusPane::Messages,
+        FocusPane::ThreadMessages,
+        FocusPane::ThreadsList,
+        FocusPane::DraftsList,
+    ] {
+        state.focus = pane;
+        let _ = reduce(
+            &mut state,
+            Action::Key(KeyEvent::new(KeyCode::Char('?'), KeyModifiers::SHIFT)),
+        );
+        assert_eq!(state.overlay, Overlay::Help);
+        let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('?'))));
+        assert_eq!(state.overlay, Overlay::None);
+    }
+
+    state.focus = FocusPane::Composer;
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('?'))));
+    assert_eq!(state.overlay, Overlay::None);
+    assert_eq!(state.composer.lines().join("\n"), "?");
+
+    state.focus = FocusPane::ThreadComposer;
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('?'))));
+    assert_eq!(state.overlay, Overlay::None);
+    let thread_text = state
+        .thread
+        .as_deref()
+        .map(|t| t.composer.lines().join("\n"));
+    assert_eq!(thread_text.as_deref(), Some("?"));
+}
+
+fn seeded_acme_state() -> AppState {
+    let mut state = AppState::new(ThemePreset::default());
+    state.servers = vec![
+        serde_json::from_value(json!({
+            "id": Uuid::from_u128(500),
+            "name": "acme",
+            "display_name": "Acme",
+        }))
+        .unwrap_or_else(|err| unreachable!("valid server fixture: {err}")),
+    ];
+    state
+}
+
+#[test]
+fn ctrl_shift_k_opens_dm_picker() {
+    let mut state = seeded_acme_state();
+    let effects = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(
+            KeyCode::Char('K'),
+            KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+        )),
+    );
+    assert!(matches!(state.overlay, Overlay::DmPicker(_)));
+    assert!(effects.iter().any(|e| matches!(
+        e,
+        Effect::Query(crate::action::QueryEffect::ListTeamUsers { .. })
+    )));
+}
+
+fn seed_unread_channels(state: &mut AppState) -> (Uuid, Uuid, Uuid) {
+    let make_ch = |id: u128, name: &str, total: u64| {
+        let mut ch = make_channel(id, name);
+        ch.total_msg_count = total;
+        ch.total_msg_count_root = total;
+        ch
+    };
+    let make_member = |cid: Uuid, count: u64, mentions: u64, muted: bool| {
+        serde_json::from_value(json!({
+            "channel_id": cid, "user_id": Uuid::from_u128(99),
+            "msg_count": count, "msg_count_root": count,
+            "mention_count": mentions, "mention_count_root": mentions,
+            "notify_props": { "mark_unread": if muted { "mention" } else { "all" } }
+        }))
+        .unwrap_or_else(|err| unreachable!("valid member fixture: {err}"))
+    };
+    let (a, b, g) = (
+        make_ch(1, "alpha", 5),
+        make_ch(2, "beta", 10),
+        make_ch(3, "gamma", 10),
+    );
+    state.channels = vec![a.clone(), b.clone(), g.clone()];
+    state.members.insert(a.id, make_member(a.id, 5, 0, false));
+    state.members.insert(b.id, make_member(b.id, 8, 0, false));
+    state.members.insert(g.id, make_member(g.id, 8, 2, true));
+    state.active_channel_id = Some(a.id);
+    state.muted_visibility = crate::state::MutedVisibility::Collapsed;
+    state.rebuild_sidebar();
+    (a.id, b.id, g.id)
+}
+
+#[test]
+fn alt_shift_arrows_jump_unread_channels_and_respect_hidden_muted() {
+    let mut state = seeded_acme_state();
+    let (_alpha, beta, gamma) = seed_unread_channels(&mut state);
+    let down = KeyEvent::new(KeyCode::Down, KeyModifiers::ALT | KeyModifiers::SHIFT);
+    let up = KeyEvent::new(KeyCode::Up, KeyModifiers::ALT | KeyModifiers::SHIFT);
+
+    let _ = reduce(&mut state, Action::Key(down));
+    assert_eq!(state.active_channel_id, Some(beta));
+    let _ = reduce(&mut state, Action::Key(down));
+    assert_eq!(state.active_channel_id, Some(gamma));
+    let _ = reduce(&mut state, Action::Key(up));
+    assert_eq!(state.active_channel_id, Some(beta));
+
+    state.muted_visibility = crate::state::MutedVisibility::Hidden;
+    state.rebuild_sidebar();
+    let _ = reduce(&mut state, Action::Key(down));
+    assert_eq!(state.active_channel_id, Some(beta));
+    assert_eq!(
+        state.banner.as_ref().map(|b| b.kind),
+        Some(kerm_tui::BannerKind::Info)
+    );
+    assert_eq!(
+        state.banner.as_ref().map(|b| b.text.as_str()),
+        Some(rust_i18n::t!("channel.no_unread").as_ref())
+    );
+}
+
+#[test]
+fn help_modal_renders_new_slice1_shortcuts_dynamically_at_80x24()
+-> Result<(), std::convert::Infallible> {
+    let mut terminal = Terminal::new(TestBackend::new(80, 24))?;
+
+    let mut state = AppState::new(ThemePreset::default());
+    state.open_overlay(Overlay::Help);
+    let _frame = terminal.draw(|frame| ui::draw(frame, &state))?;
+    let default_text = buffer_text(&terminal);
+    assert!(
+        default_text.contains("Ctrl+Shift+K")
+            && default_text.contains("Alt+Shift+↑/↓")
+            && default_text.contains("Ctrl+/")
+            && default_text.contains('?'),
+        "expected default Slice 1 bindings in /help modal:\n{default_text}"
+    );
+
+    state.apply_keymap(KeymapPreset::Vim);
+    let _frame = terminal.draw(|frame| ui::draw(frame, &state))?;
+    let vim_text = buffer_text(&terminal);
+    assert!(
+        vim_text.contains("Alt+K/J") && vim_text.contains("Ctrl+Shift+K"),
+        "expected vim Alt+K/J and Ctrl+Shift+K in /help modal:\n{vim_text}"
+    );
+
+    state.apply_keymap(KeymapPreset::Vscode);
+    let _frame = terminal.draw(|frame| ui::draw(frame, &state))?;
+    let vscode_text = buffer_text(&terminal);
+    assert!(
+        vscode_text.contains("F1") && vscode_text.contains("Ctrl+Shift+K"),
+        "expected vscode F1 and Ctrl+Shift+K in /help modal:\n{vscode_text}"
+    );
+    Ok(())
+}
+
+fn ctrl_shift_u() -> KeyEvent {
+    KeyEvent::new(
+        KeyCode::Char('U'),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+    )
+}
+
+#[test]
+fn slice2_presets_bind_toggle_unread_filter_without_vim_collision() {
+    for preset in [
+        KeymapPreset::Default,
+        KeymapPreset::Vim,
+        KeymapPreset::Vscode,
+    ] {
+        let mut km = ChatKeymap::from_preset(preset);
+        assert_eq!(
+            km.global
+                .primary_key(ChatGlobalAction::ToggleUnreadFilter)
+                .as_deref(),
+            Some("Ctrl+Shift+U")
+        );
+        assert_eq!(
+            km.global.dispatch(ctrl_shift_u()),
+            DispatchOutcome::Matched(ChatGlobalAction::ToggleUnreadFilter)
+        );
+    }
+    let mut vim = ChatKeymap::from_preset(KeymapPreset::Vim);
+    assert_eq!(vim.global.dispatch(ctrl('u')), DispatchOutcome::Unmatched);
+    assert_eq!(
+        vim.messages.dispatch(ctrl('u')),
+        DispatchOutcome::Matched(ChatMessagesAction::HalfPageUp)
+    );
+}
+
+fn seed_filter_channels(state: &mut AppState) -> (Uuid, Uuid, Uuid, Uuid) {
+    let make_ch = |id: u128, name: &str, total: u64| {
+        let mut ch = make_channel(id, name);
+        ch.total_msg_count = total;
+        ch.total_msg_count_root = total;
+        ch
+    };
+    let make_member = |cid: Uuid, count: u64, mentions: u64, muted: bool| {
+        serde_json::from_value(json!({
+            "channel_id": cid, "user_id": Uuid::from_u128(99),
+            "msg_count": count, "msg_count_root": count,
+            "mention_count": mentions, "mention_count_root": mentions,
+            "notify_props": { "mark_unread": if muted { "mention" } else { "all" } }
+        }))
+        .unwrap_or_else(|err| unreachable!("valid member fixture: {err}"))
+    };
+    let (alpha, beta, gamma, delta) = (
+        make_ch(1, "alpha", 5),
+        make_ch(2, "beta", 10),
+        make_ch(3, "gamma", 5),
+        make_ch(4, "delta", 10),
+    );
+    state.channels = vec![alpha.clone(), beta.clone(), gamma.clone(), delta.clone()];
+    // alpha: read (active), beta: unread, gamma: read (other), delta: muted + mention
+    state
+        .members
+        .insert(alpha.id, make_member(alpha.id, 5, 0, false));
+    state
+        .members
+        .insert(beta.id, make_member(beta.id, 8, 0, false));
+    state
+        .members
+        .insert(gamma.id, make_member(gamma.id, 5, 0, false));
+    state
+        .members
+        .insert(delta.id, make_member(delta.id, 8, 1, true));
+    state.active_channel_id = Some(alpha.id);
+    state.load_status = crate::state::LoadStatus::Ready;
+    state.muted_visibility = crate::state::MutedVisibility::Expanded;
+    state.rebuild_sidebar();
+    (alpha.id, beta.id, gamma.id, delta.id)
+}
+
+fn visible_sidebar_channel_ids(state: &AppState) -> Vec<Uuid> {
+    state
+        .sidebar_rows
+        .iter()
+        .filter_map(|row| match row {
+            crate::state::SidebarRow::Channel(entry) => Some(entry.channel.id),
+            _ => None,
+        })
+        .collect()
+}
+
+fn empty_workspace_snapshot(
+    servers: Vec<kerm_chat_api::models::server::Server>,
+) -> Result<crate::action::WorkspaceSnapshot, serde_json::Error> {
+    Ok(crate::action::WorkspaceSnapshot {
+        servers,
+        active_server_idx: 0,
+        me: serde_json::from_str(
+            r#"{"id":"550e8400-e29b-41d4-a716-446655440010","user_id":10,"username":"me"}"#,
+        )?,
+        channels: Vec::new(),
+        members: Vec::new(),
+        categories: Vec::new(),
+        category_order: Vec::new(),
+        users: Vec::new(),
+        statuses: std::collections::HashMap::new(),
+        unread_threads_totals: kerm_chat_core::loader::UnreadThreadsTotals::default(),
+        drafts: Vec::new(),
+        scheduled_posts: Vec::new(),
+        flagged_post_ids: std::collections::HashSet::new(),
+        custom_emojis: Vec::new(),
+        server_commands: Vec::new(),
+        reminder_custom_date: true,
+        max_post_size: kerm_chat_core::DEFAULT_MAX_POST_SIZE,
+        active_conferences: Vec::new(),
+    })
+}
+
+#[test]
+fn ctrl_shift_u_toggles_unread_filter_anchors_active_channel_and_resets_on_workspace_switch()
+-> Result<(), serde_json::Error> {
+    let mut state = seeded_acme_state();
+    let (alpha, beta, gamma, delta) = seed_filter_channels(&mut state);
+    assert!(!state.sidebar_unread_only);
+    assert_eq!(state.channel_entries.len(), 4);
+    assert_eq!(
+        visible_sidebar_channel_ids(&state),
+        vec![alpha, beta, gamma, delta]
+    );
+
+    // Toggle unread-only ON: hides read `gamma`, keeps active `alpha`, unread `beta`, mentioned `delta`.
+    let effects = reduce(&mut state, Action::Key(ctrl_shift_u()));
+    assert_eq!(effects, Vec::new());
+    assert!(state.sidebar_unread_only);
+    assert_eq!(state.channel_entries.len(), 4);
+    assert_eq!(
+        visible_sidebar_channel_ids(&state),
+        vec![alpha, beta, delta]
+    );
+
+    // Switching to read `gamma` via `/join gamma` anchors `gamma` in the filtered sidebar and drops `alpha`.
+    state.focus = FocusPane::Composer;
+    state.replace_composer_text("/join gamma");
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Enter)));
+    assert_eq!(state.active_channel_id, Some(gamma));
+    assert_eq!(state.selected_channel_id(), Some(gamma));
+    assert_eq!(
+        visible_sidebar_channel_ids(&state),
+        vec![beta, gamma, delta]
+    );
+
+    // Workspace switch resets `sidebar_unread_only` back to `false`.
+    let snapshot = empty_workspace_snapshot(state.servers.clone())?;
+    let generation = state.workspace_generation;
+    let _ = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::Loaded {
+            generation,
+            snapshot: Box::new(snapshot),
+        }),
+    );
+    assert!(!state.sidebar_unread_only);
+
+    // Toggling OFF restores all channels.
+    let (alpha, beta, gamma, delta) = seed_filter_channels(&mut state);
+    let _ = reduce(&mut state, Action::Key(ctrl_shift_u()));
+    assert!(state.sidebar_unread_only);
+    let _ = reduce(&mut state, Action::Key(ctrl_shift_u()));
+    assert!(!state.sidebar_unread_only);
+    assert_eq!(
+        visible_sidebar_channel_ids(&state),
+        vec![alpha, beta, gamma, delta]
+    );
+    Ok(())
+}
+
+#[test]
+fn sidebar_mouse_click_hits_correct_row_with_unread_filter_chip()
+-> Result<(), std::convert::Infallible> {
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+
+    let mut state = seeded_acme_state();
+    let (_alpha, beta, _gamma, _delta) = seed_filter_channels(&mut state);
+    let mut terminal = Terminal::new(TestBackend::new(80, 24))?;
+
+    let _frame = terminal.draw(|frame| ui::draw(frame, &state))?;
+    let unfiltered_y = state.layout.get().sidebar_list.y;
+    assert_eq!(unfiltered_y, 2);
+
+    let _ = reduce(&mut state, Action::Key(ctrl_shift_u()));
+    let _frame = terminal.draw(|frame| ui::draw(frame, &state))?;
+    let regions = state.layout.get();
+    assert_eq!(regions.sidebar_list.y, 3);
+
+    // Clicking the filter chip row (y = 2) focuses sidebar without opening ThreadsView.
+    let click = |column, row| {
+        Action::Mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column,
+            row,
+            modifiers: KeyModifiers::NONE,
+        })
+    };
+    let _ = reduce(&mut state, click(regions.sidebar.x + 2, 2));
+    assert_eq!(state.focus, FocusPane::Sidebar);
+    assert_eq!(state.main_view, crate::state::MainView::Channel);
+
+    // Locate `beta` in `sidebar_rows` and click its exact rendered visual row.
+    let beta_logical = state
+        .sidebar_rows
+        .iter()
+        .position(|row| matches!(row, crate::state::SidebarRow::Channel(e) if e.channel.id == beta))
+        .unwrap_or_else(|| unreachable!("beta must be visible in filtered sidebar"));
+    let beta_visual = ui::sidebar_visual_index(&state.sidebar_rows, beta_logical);
+    let beta_y = regions.sidebar_list.y + u16::try_from(beta_visual).unwrap_or(0);
+    let _ = reduce(&mut state, click(regions.sidebar_list.x + 2, beta_y));
+    assert_eq!(state.active_channel_id, Some(beta));
+    Ok(())
+}
+
+#[test]
+fn sidebar_unread_filter_chip_and_help_modal_render_at_80x24_and_120x36()
+-> Result<(), std::convert::Infallible> {
+    let mut state = seeded_acme_state();
+    let _ = seed_filter_channels(&mut state);
+    let _ = reduce(&mut state, Action::Key(ctrl_shift_u()));
+
+    for (width, height) in [(80, 24), (120, 36)] {
+        let mut terminal = Terminal::new(TestBackend::new(width, height))?;
+        for (locale, expected_chip) in [("en", "● Unread only"), ("fr", "● Non lus")] {
+            let _guard = crate::i18n::TestLocaleGuard::set(locale);
+            let _frame = terminal.draw(|frame| ui::draw(frame, &state))?;
+            let text = buffer_text(&terminal);
+            assert!(
+                text.contains(expected_chip),
+                "expected unread chip `{expected_chip}` at {width}x{height} ({locale}):\n{text}"
+            );
+            assert!(
+                text.contains("alpha") && text.contains("beta") && !text.contains("gamma"),
+                "expected filtered sidebar rows at {width}x{height} ({locale}):\n{text}"
+            );
+        }
+    }
+
+    // `/help` modal shows `Ctrl+Shift+U` dynamically across all 3 presets at 80x24.
+    let mut terminal = Terminal::new(TestBackend::new(80, 24))?;
+    state.open_overlay(Overlay::Help);
+    for preset in [
+        KeymapPreset::Default,
+        KeymapPreset::Vim,
+        KeymapPreset::Vscode,
+    ] {
+        state.apply_keymap(preset);
+        let _frame = terminal.draw(|frame| ui::draw(frame, &state))?;
+        let text = buffer_text(&terminal);
+        assert!(
+            text.contains("Ctrl+Shift+U"),
+            "expected Ctrl+Shift+U in /help for {preset:?}:\n{text}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn unread_filter_clamps_selection_to_zero_when_all_visible_channels_are_hidden() {
+    let mut state = seeded_acme_state();
+    let (alpha, beta, _gamma, delta) = seed_filter_channels(&mut state);
+    // Mark `beta` read too so no non-muted channel is unread; activate muted `delta` with muted hidden.
+    if let Some(member) = state.members.get_mut(&beta) {
+        member.msg_count = 10;
+        member.msg_count_root = 10;
+    }
+    state.muted_visibility = crate::state::MutedVisibility::Hidden;
+    state.active_channel_id = Some(delta);
+    state.rebuild_sidebar();
+    state.select_channel_row_if_visible(alpha);
+    assert!(state.selected_row >= 2);
+
+    // Toggling unread-only shrinks `sidebar_rows` to `[ThreadsView, DraftsView]`; selection clamps to `0`.
+    let _ = reduce(&mut state, Action::Key(ctrl_shift_u()));
+    assert_eq!(state.sidebar_rows.len(), 2);
+    assert_eq!(state.selected_row, 0);
+    assert!(state.is_threads_view_selected());
+
+    // Pressing Enter in the Sidebar activates `ThreadsView` instead of failing out-of-bounds.
+    state.focus = FocusPane::Sidebar;
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Enter)));
+    assert_eq!(state.main_view, crate::state::MainView::Threads);
+}
+
+#[test]
+fn jumping_to_post_in_read_channel_reanchors_filtered_sidebar() {
+    let mut state = seeded_acme_state();
+    let (alpha, beta, gamma, delta) = seed_filter_channels(&mut state);
+    let _ = reduce(&mut state, Action::Key(ctrl_shift_u()));
+    assert!(state.sidebar_unread_only);
+    assert_eq!(
+        visible_sidebar_channel_ids(&state),
+        vec![alpha, beta, delta]
+    );
+
+    // Jump to a post in read channel `gamma` via Saved modal confirm (`jump_to_post`).
+    let post = make_post(77, gamma, "target in gamma", 2000);
+    let mut search = crate::state::SearchModalState::open_saved(&state.theme);
+    search.saved_posts = vec![post];
+    state.open_overlay(Overlay::Search(Box::new(search)));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Enter)));
+
+    assert_eq!(state.active_channel_id, Some(gamma));
+    assert_eq!(state.selected_channel_id(), Some(gamma));
+    assert_eq!(
+        visible_sidebar_channel_ids(&state),
+        vec![beta, gamma, delta]
+    );
+}
+
+#[test]
+fn mark_all_read_bound_to_alt_esc_without_colliding_with_dismiss() {
+    let alt_esc = alt(KeyCode::Esc);
+    let plain_esc = key(KeyCode::Esc);
+    for &preset in KeymapPreset::ALL {
+        let mut km = ChatKeymap::from_preset(preset);
+        assert_eq!(
+            km.common.global.dispatch(alt_esc),
+            DispatchOutcome::Unmatched,
+            "Alt+Esc must not collide with CommonGlobalAction::Dismiss in {preset:?}"
+        );
+        assert_eq!(
+            km.global.dispatch(alt_esc),
+            DispatchOutcome::Matched(ChatGlobalAction::MarkAllRead),
+            "Alt+Esc must trigger MarkAllRead in {preset:?}"
+        );
+        assert_eq!(
+            km.common.global.dispatch(plain_esc),
+            DispatchOutcome::Matched(CommonGlobalAction::Dismiss),
+            "plain Esc must still trigger Dismiss in {preset:?}"
+        );
+    }
 }

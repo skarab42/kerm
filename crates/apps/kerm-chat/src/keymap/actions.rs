@@ -71,16 +71,28 @@ use impl_chat_action_names;
 pub(crate) enum ChatGlobalAction {
     /// Open the quick channel/DM switcher modal.
     QuickSwitcher,
+    /// Open the Direct Message user picker modal.
+    OpenDmPicker,
     /// Open the global search & saved posts modal.
     Search,
     /// Open the dedicated Threads view (`All` / `Unread`).
     OpenThreads,
     /// Open the dedicated Drafts & Scheduled view (`Drafts` / `Scheduled`).
     OpenDrafts,
+    /// Toggle the keyboard shortcuts & slash commands help modal.
+    ToggleHelp,
     /// Switch to the previous channel in the sidebar.
     PrevChannel,
     /// Switch to the next channel in the sidebar.
     NextChannel,
+    /// Switch to the previous unread channel in the sidebar.
+    PrevUnreadChannel,
+    /// Switch to the next unread channel in the sidebar.
+    NextUnreadChannel,
+    /// Toggle the unread-only sidebar channel filter.
+    ToggleUnreadFilter,
+    /// Mark all unread channels and threads as read (with confirmation).
+    MarkAllRead,
     /// Directly focus the channel sidebar pane.
     FocusSidebar,
     /// Directly focus the main messages pane (or Threads list / narrow thread messages).
@@ -101,6 +113,11 @@ impl_chat_action_names!(
             "quick_switcher",
             "Open quick channel/DM switcher"
         ),
+        (
+            OpenDmPicker,
+            "open_dm_picker",
+            "Open Direct Message user picker"
+        ),
         (Search, "search", "Open workspace search & saved posts"),
         (OpenThreads, "open_threads", "Open dedicated Threads view"),
         (
@@ -108,8 +125,33 @@ impl_chat_action_names!(
             "open_drafts",
             "Open dedicated Drafts & Scheduled view"
         ),
+        (
+            ToggleHelp,
+            "toggle_help",
+            "Toggle keybindings & commands help modal"
+        ),
         (PrevChannel, "prev_channel", "Switch to previous channel"),
         (NextChannel, "next_channel", "Switch to next channel"),
+        (
+            PrevUnreadChannel,
+            "prev_unread_channel",
+            "Switch to previous unread channel"
+        ),
+        (
+            NextUnreadChannel,
+            "next_unread_channel",
+            "Switch to next unread channel"
+        ),
+        (
+            ToggleUnreadFilter,
+            "toggle_unread_filter",
+            "Toggle unread-only sidebar filter"
+        ),
+        (
+            MarkAllRead,
+            "mark_all_read",
+            "Mark all channels and threads as read"
+        ),
         (FocusSidebar, "focus_sidebar", "Focus sidebar pane"),
         (FocusMessages, "focus_messages", "Focus messages pane"),
         (FocusComposer, "focus_composer", "Focus message composer"),
@@ -153,6 +195,8 @@ pub(crate) enum ChatSidebarAction {
     SearchLocal,
     /// Jump directly to the active message composer.
     FocusComposer,
+    /// Open the keybindings & commands help modal.
+    OpenHelp,
 }
 
 impl_chat_action_names!(
@@ -182,6 +226,7 @@ impl_chat_action_names!(
         ),
         (SearchLocal, "search_local", "Open workspace search"),
         (FocusComposer, "focus_composer", "Focus message composer"),
+        (OpenHelp, "open_help", "Open keybindings & commands help"),
     ]
 );
 

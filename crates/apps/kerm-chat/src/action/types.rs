@@ -146,6 +146,10 @@ pub(crate) enum PostAction {
         prev_unread_divider_at: Option<u64>,
         message: String,
     },
+    MarkAllReadCompleted {
+        generation: u64,
+        failed_count: usize,
+    },
 }
 
 /// Thread loading and reply result actions.

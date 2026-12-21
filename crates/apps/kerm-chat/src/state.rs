@@ -8,6 +8,7 @@ mod dm_picker;
 mod drafts;
 mod drafts_view;
 mod lookup;
+mod media_preview;
 mod onboarding;
 mod overlays;
 mod post_items_picker;
@@ -65,9 +66,10 @@ pub(crate) use self::{
         cycle_onboarding_save_mode,
     },
     overlays::{
-        DeleteConfirmState, KeymapPickerState, MediaPreviewContent, MediaPreviewState,
-        NotifySettingsState, Overlay, PreviewSource, QuickSwitcherState, ReactionPickerState,
-        SearchModalState, SearchTab, StatusPickerState, ThemePickerState, WorkspacePickerState,
+        DeleteConfirmState, KeymapPickerState, MarkAllReadConfirmState, MediaPreviewContent,
+        MediaPreviewState, NotifySettingsState, Overlay, PreviewSource, QuickSwitcherState,
+        ReactionPickerState, SearchModalState, SearchTab, StatusPickerState, ThemePickerState,
+        WorkspacePickerState,
     },
     post_items_picker::{PostItemAction, PostItemsPickerState, PostPickerItem},
     reactions::{ReactionCandidate, filtered_reactions_for_post},
@@ -157,6 +159,7 @@ pub(crate) struct AppState {
     pub(crate) channel_entries: Vec<ChannelEntry>,
     pub(crate) ephemeral_collapsed_sections: HashSet<String>,
     pub(crate) muted_visibility: MutedVisibility,
+    pub(crate) sidebar_unread_only: bool,
     pub(crate) sidebar_rows: Vec<SidebarRow>,
     pub(crate) selected_row: usize,
     pub(crate) active_channel_id: Option<Uuid>,
@@ -281,6 +284,7 @@ impl AppState {
             channel_entries: Vec::new(),
             ephemeral_collapsed_sections: HashSet::new(),
             muted_visibility: MutedVisibility::Collapsed,
+            sidebar_unread_only: false,
             sidebar_rows: Vec::new(),
             selected_row: 0,
             active_channel_id: None,

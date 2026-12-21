@@ -61,7 +61,7 @@ fn search_users_effect(
     }))]
 }
 
-fn open_dm_picker(state: &mut AppState, pending_message: Option<String>) -> Vec<Effect> {
+pub(super) fn open_dm_picker(state: &mut AppState, pending_message: Option<String>) -> Vec<Effect> {
     let Some((subdomain, team_id)) = active_server_target(state) else {
         return Vec::new();
     };

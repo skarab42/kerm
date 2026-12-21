@@ -90,6 +90,62 @@ fn render_modal_body(
     render_confirm_footer(frame, chunks[4], state, &confirm_label, theme.error);
 }
 
+/// Parameters for [`render_text_confirm_modal`].
+pub(super) struct TextConfirmModalSpec<'a> {
+    pub(super) size: (u16, u16),
+    pub(super) title: &'a str,
+    pub(super) body: &'a str,
+    pub(super) confirm_label: &'a str,
+    pub(super) border_color: Color,
+    pub(super) confirm_color: Color,
+}
+
+/// Renders a centered bold-body confirmation modal with standard `[Esc]` / `[↵]` footer buttons.
+pub(super) fn render_text_confirm_modal(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &AppState,
+    spec: &TextConfirmModalSpec<'_>,
+) {
+    let inner = render_confirm_modal_frame(
+        frame,
+        area,
+        state,
+        ModalFrameSpec {
+            size: spec.size,
+            padding: Padding::new(2, 2, 1, 0),
+            title: spec.title,
+            border_style: Some(Style::default().fg(spec.border_color)),
+        },
+    );
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Min(2),
+            Constraint::Length(1),
+            Constraint::Length(1),
+        ])
+        .split(inner);
+
+    frame.render_widget(
+        Paragraph::new(Line::from(Span::styled(
+            spec.body,
+            Style::default()
+                .fg(state.theme.text)
+                .add_modifier(Modifier::BOLD),
+        )))
+        .wrap(Wrap { trim: false }),
+        chunks[0],
+    );
+    render_confirm_footer(
+        frame,
+        chunks[2],
+        state,
+        spec.confirm_label,
+        spec.confirm_color,
+    );
+}
+
 /// Renders a `[Esc] Cancel  [↵] <confirm>` confirmation modal footer and records hit regions.
 pub(super) fn render_confirm_footer(
     frame: &mut Frame<'_>,

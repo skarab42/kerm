@@ -1,8 +1,8 @@
 //! Sidebar grouping, collapsible sections, channel resolution, and selection helpers.
 
 use kerm_chat_core::sidebar::{
-    ChannelSection, SECTION_MUTED, partition_sidebar_channels, push_channel_section,
-    selected_sidebar_mute_target,
+    ChannelSection, SECTION_MUTED, filter_unread_sections, partition_sidebar_channels,
+    push_channel_section, selected_sidebar_mute_target,
 };
 use uuid::Uuid;
 
@@ -149,6 +149,23 @@ impl AppState {
         }
     }
 
+    /// Sets `active_channel_id` and, when the unread-only sidebar filter is active, rebuilds the
+    /// filtered sidebar and highlights `channel_id` so the active channel remains anchored.
+    pub(crate) fn set_active_channel_and_sync_filter(&mut self, channel_id: Uuid) {
+        self.active_channel_id = Some(channel_id);
+        if self.sidebar_unread_only {
+            self.rebuild_sidebar();
+            self.select_channel_row_if_visible(channel_id);
+        }
+    }
+
+    /// Moves sidebar highlight to `channel_id` if it is currently visible in `sidebar_rows`.
+    pub(crate) fn select_channel_row_if_visible(&mut self, channel_id: Uuid) {
+        if let Some(pos) = self.sidebar_channel_row(channel_id) {
+            self.selected_row = pos;
+        }
+    }
+
     fn sidebar_channel_row(&self, channel_id: Uuid) -> Option<usize> {
         self.sidebar_rows.iter().position(
             |row| matches!(row, SidebarRow::Channel(entry) if entry.channel.id == channel_id),
@@ -174,6 +191,12 @@ impl AppState {
             .chain(muted.iter())
             .cloned()
             .collect();
+
+        let (sections, muted) = if self.sidebar_unread_only {
+            filter_unread_sections(sections, muted, self.active_channel_id)
+        } else {
+            (sections, muted)
+        };
 
         let mut rows = vec![SidebarRow::ThreadsView, SidebarRow::DraftsView];
         for section in sections {
@@ -204,12 +227,11 @@ impl AppState {
     }
 
     fn restore_selection(&mut self, prev_channel: Option<Uuid>, prev_header: Option<&str>) {
-        if let Some(pos) = resolve_sidebar_selection(
+        self.selected_row = resolve_sidebar_selection(
             &self.sidebar_rows,
             prev_header,
             prev_channel.or(self.active_channel_id),
-        ) {
-            self.selected_row = pos;
-        }
+        )
+        .unwrap_or(0);
     }
 }

@@ -105,6 +105,9 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         Overlay::StatusPicker(p) => super::status_picker::render(frame, area, state, *p),
         Overlay::WorkspacePicker(p) => super::workspace_picker::render(frame, area, state, *p),
         Overlay::DeleteConfirm(c) => super::delete_confirm::render(frame, area, state, c),
+        Overlay::MarkAllReadConfirm(c) => {
+            super::mark_all_read_confirm::render(frame, area, state, c);
+        }
         Overlay::BroadcastConfirm(c) => super::broadcast_confirm::render(frame, area, state, c),
         Overlay::ReactionPicker(p) => super::reaction_picker::render(frame, area, state, p),
         Overlay::MediaPreview(p) => super::media_preview::render(frame, area, state, p),
