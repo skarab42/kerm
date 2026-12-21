@@ -132,8 +132,8 @@ pub use keymap::{
     update_keymap_file,
 };
 pub use markdown::{
-    LinkedSpan, MarkdownLine, MarkdownLineKind, MarkdownOptions, render_markdown,
-    render_markdown_with_links, render_markdown_with_options,
+    LinkedSpan, MarkdownLine, MarkdownLineKind, MarkdownOptions, highlight_code_lines,
+    render_markdown, render_markdown_with_links, render_markdown_with_options,
 };
 pub use notify::{
     BEL, NotifyCapabilities, NotifyTerminalHint, NotifyTransport, apply_window_title,

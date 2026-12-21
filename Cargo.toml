@@ -105,6 +105,7 @@ directories = "6"
 dotenvy = "0.15"
 emojis = "0.9"
 gif = "0.14"
+image-webp = "0.2"
 jiff = { version = "0.2", features = ["tzdb-bundle-always"] }
 keybinds = { version = "0.2", features = ["crossterm", "serde"] }
 keyring-core = "1.1"

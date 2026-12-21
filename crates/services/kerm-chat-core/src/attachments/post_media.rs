@@ -1,12 +1,16 @@
 //! Post URL, file type, `OpenGraph` embed, and webhook attachment media extraction helpers.
 
+mod file_types;
 mod permalink;
 
-use std::{collections::HashSet, path::Path};
+use std::collections::HashSet;
 
 use kerm_chat_api::models::post::{FileInfo, MessageAttachment, Post, PostEmbed};
 
-pub use self::permalink::{PermalinkTarget, extract_permalink_targets};
+pub use self::{
+    file_types::{is_image_file, is_text_file},
+    permalink::{PermalinkTarget, extract_permalink_targets},
+};
 
 /// Previewable media item extracted from a [`Post`] for the in-TUI media preview gallery.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -259,37 +263,6 @@ pub fn extract_embed_thumbnail(post: &Post) -> Option<(Option<String>, String, O
 pub fn attachment_image_url(attachment: &MessageAttachment) -> Option<&str> {
     valid_http_url(attachment.image_url.as_deref())
         .or_else(|| valid_http_url(attachment.thumb_url.as_deref()))
-}
-
-/// Returns `true` if `file` is a supported raster image (PNG, JPEG, or GIF).
-#[must_use]
-pub fn is_image_file(file: &FileInfo) -> bool {
-    let mime = file.mime_type.as_deref().unwrap_or_default();
-    if matches!(mime, "image/png" | "image/jpeg" | "image/jpg" | "image/gif") {
-        return true;
-    }
-    Path::new(&file.name).extension().is_some_and(|ext| {
-        ext.eq_ignore_ascii_case("png")
-            || ext.eq_ignore_ascii_case("jpg")
-            || ext.eq_ignore_ascii_case("jpeg")
-            || ext.eq_ignore_ascii_case("gif")
-    })
-}
-
-/// Returns `true` if `file` is a UTF-8 text or Markdown document suitable for in-TUI text preview.
-#[must_use]
-pub fn is_text_file(file: &FileInfo) -> bool {
-    let mime = file.mime_type.as_deref().unwrap_or_default();
-    if mime.starts_with("text/") || mime == "application/json" || mime == "application/toml" {
-        return true;
-    }
-    Path::new(&file.name).extension().is_some_and(|ext| {
-        [
-            "md", "txt", "json", "toml", "yaml", "yml", "log", "rs", "py", "js", "ts",
-        ]
-        .iter()
-        .any(|wanted| ext.eq_ignore_ascii_case(wanted))
-    })
 }
 
 /// Returns `true` if `post` has a previewable file (image/GIF/text), `OpenGraph` thumbnail, or

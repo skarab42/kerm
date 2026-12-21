@@ -1,10 +1,10 @@
-use kerm_chat_api::models::post::Post;
+use kerm_chat_api::models::post::{FileInfo, Post};
 use uuid::Uuid;
 
 use super::{
     OpenableItem, PermalinkTarget, PreviewItem, extract_embed_thumbnail, extract_openable_items,
-    extract_permalink_targets, extract_post_url, extract_preview_items, post_files,
-    post_has_openable, post_has_previewable,
+    extract_permalink_targets, extract_post_url, extract_preview_items, is_image_file,
+    is_text_file, post_files, post_has_openable, post_has_previewable,
 };
 
 fn webhook_post(id: u128, attachments: &serde_json::Value) -> Result<Post, serde_json::Error> {
@@ -344,4 +344,85 @@ fn extract_permalink_targets_ignores_cross_workspace_and_invalid_paths()
         }]
     );
     Ok(())
+}
+
+fn make_file(name: &str, mime_type: Option<&str>) -> FileInfo {
+    FileInfo {
+        id: "f-1".to_owned(),
+        name: name.to_owned(),
+        extension: None,
+        size: Some(128),
+        mime_type: mime_type.map(str::to_owned),
+        has_preview_image: false,
+    }
+}
+
+#[test]
+fn is_text_file_recognizes_code_config_svg_extensionless_and_rejects_binaries() {
+    for (name, mime) in [
+        ("main.rs", Some("application/octet-stream")),
+        ("app.tsx", None),
+        ("index.mjs", None),
+        ("settings.jsonc", None),
+        ("Cargo.toml", Some("application/toml")),
+        ("deploy.sh", Some("application/x-sh")),
+        ("schema.sql", None),
+        ("style.scss", None),
+        ("flake.nix", None),
+        ("changes.diff", None),
+        ("logo.svg", None),
+        ("vector.bin", Some("image/svg+xml")),
+        ("config.bin", Some("application/x-yaml; charset=utf-8")),
+        ("script.bin", Some("application/javascript")),
+        ("notes.bin", Some("text/plain; charset=utf-8")),
+        ("Dockerfile", None),
+        ("Makefile", Some("application/octet-stream")),
+        (".env", None),
+    ] {
+        assert!(
+            is_text_file(&make_file(name, mime)),
+            "expected {name} ({mime:?}) to be recognized as text"
+        );
+    }
+
+    for (name, mime) in [
+        ("photo.png", Some("image/png")),
+        ("report.pdf", Some("application/pdf")),
+        ("archive.bin", Some("application/octet-stream")),
+        ("README", Some("application/octet-stream")),
+    ] {
+        assert!(
+            !is_text_file(&make_file(name, mime)),
+            "expected {name} ({mime:?}) not to be recognized as text"
+        );
+    }
+}
+
+#[test]
+fn is_image_file_recognizes_png_jpeg_gif_and_webp() {
+    for (name, mime) in [
+        ("photo.png", Some("image/png")),
+        ("photo.JPG", None),
+        ("anim.gif", Some("image/gif")),
+        ("sticker.webp", None),
+        ("sticker.bin", Some("image/webp")),
+        ("sticker.bin", Some("image/webp; charset=binary")),
+        ("banner.WEBP", Some("application/octet-stream")),
+    ] {
+        assert!(
+            is_image_file(&make_file(name, mime)),
+            "expected {name} ({mime:?}) to be recognized as image"
+        );
+    }
+
+    for (name, mime) in [
+        ("logo.svg", Some("image/svg+xml")),
+        ("report.pdf", Some("application/pdf")),
+        ("notes.txt", Some("text/plain")),
+    ] {
+        assert!(
+            !is_image_file(&make_file(name, mime)),
+            "expected {name} ({mime:?}) not to be recognized as raster image"
+        );
+    }
 }

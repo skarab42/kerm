@@ -2,10 +2,11 @@
 
 use crossterm::event::KeyEvent;
 use kerm_tui::{CommonNavAction, DispatchOutcome};
+use rust_i18n::t;
 
 use super::{build_preview_item_spec, trigger_preview_open};
 use crate::{
-    action::{Effect, MediaEffect, messages_input::HORIZONTAL_SCROLL_STEP},
+    action::{Effect, MediaEffect, messages_input::HORIZONTAL_SCROLL_STEP, params::CopyKind},
     keymap::ChatMessagesAction,
     state::{AppState, MediaPreviewContent, Overlay},
 };
@@ -29,6 +30,7 @@ pub(in crate::action) fn handle_media_preview_key(
             state.dismiss_overlay();
             Vec::new()
         }
+        DispatchOutcome::Matched(ChatMessagesAction::Copy) => copy_media_preview_text(state),
         DispatchOutcome::Matched(ChatMessagesAction::OpenMedia) => {
             trigger_preview_open(state, true)
         }
@@ -149,4 +151,21 @@ fn apply_clamped_scroll(current: u16, delta: i16, max: u16) -> u16 {
     } else {
         current.saturating_add(delta.unsigned_abs()).min(max)
     }
+}
+
+fn copy_media_preview_text(state: &mut AppState) -> Vec<Effect> {
+    let Overlay::MediaPreview(preview) = &state.overlay else {
+        return Vec::new();
+    };
+    let MediaPreviewContent::Text { raw, .. } = &preview.content else {
+        return Vec::new();
+    };
+    if raw.is_empty() {
+        state.set_info(t!("media.preview_copy_empty").into_owned());
+        return Vec::new();
+    }
+    vec![Effect::Media(MediaEffect::CopyToClipboard {
+        text: raw.clone(),
+        kind: CopyKind::PreviewContent,
+    })]
 }

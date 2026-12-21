@@ -195,6 +195,7 @@ fn render_footer(frame: &mut Frame<'_>, area: Rect, state: &AppState, preview: &
         (preview.gallery.len() > 1, "←/→", t!("help.gallery_nav")),
         (is_text, "↑/↓", t!("help.scroll")),
         (has_hscroll, pan_key, t!("help.pan")),
+        (is_text, "y", t!("help.copy")),
         (
             preview.open_file.is_some() || preview.open_url.is_some(),
             "o",
@@ -203,10 +204,32 @@ fn render_footer(frame: &mut Frame<'_>, area: Rect, state: &AppState, preview: &
         (preview.open_file.is_some(), "s", t!("help.save")),
         (true, "Esc", t!("help_modal.close")),
     ];
-    let pairs: Vec<(&str, &str)> = entries
+    let mut pairs: Vec<(&str, &str)> = entries
         .iter()
         .filter(|(show, _, _)| *show)
         .map(|(_, key, label)| (*key, label.as_ref()))
         .collect();
+    fit_footer_pairs(
+        &mut pairs,
+        usize::from(area.width),
+        &[pan_key, "↑/↓", "s", "o", "←/→"],
+        &state.theme,
+    );
     render_modal_footer(frame, area, &pairs, state);
+}
+
+fn fit_footer_pairs(
+    pairs: &mut Vec<(&str, &str)>,
+    max_width: usize,
+    drop_order: &[&str],
+    theme: &kerm_tui::Theme,
+) {
+    for &drop_key in drop_order {
+        if kerm_tui::build_help_bar_line(pairs, theme).width() <= max_width {
+            break;
+        }
+        if let Some(pos) = pairs.iter().position(|(key, _)| *key == drop_key) {
+            pairs.remove(pos);
+        }
+    }
 }

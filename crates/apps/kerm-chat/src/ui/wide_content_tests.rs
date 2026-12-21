@@ -389,3 +389,118 @@ fn markdown_media_preview_caches_rows_across_scroll_frames_and_rebuilds_on_width
 
     Ok(())
 }
+
+fn collect_preview_body_rgb_fgs(
+    state: &AppState,
+) -> Result<std::collections::HashSet<[u8; 3]>, Box<dyn std::error::Error>> {
+    use ratatui::style::Color;
+
+    let backend = TestBackend::new(80, 24);
+    let mut terminal = Terminal::new(backend)?;
+    terminal.draw(|frame| super::draw(frame, state))?;
+    let modal = state.layout.get().overlay_modal;
+    let buf = terminal.backend().buffer();
+    let mut colors = std::collections::HashSet::new();
+    for y in (modal.y + 1)..modal.y.saturating_add(modal.height).saturating_sub(3) {
+        for x in (modal.x + 2)..modal.x.saturating_add(modal.width).saturating_sub(2) {
+            if let Color::Rgb(r, g, b) = buf[(x, y)].fg {
+                colors.insert([r, g, b]);
+            }
+        }
+    }
+    Ok(colors)
+}
+
+#[test]
+fn code_media_preview_highlights_with_syntect_respects_monochrome_and_caches_scrolls()
+-> Result<(), Box<dyn std::error::Error>> {
+    let code = "\
+pub fn greet(name: &str) -> String {
+    // Say hello to the workspace
+    let count: usize = 42;
+    format!(\"Hello, {name}! count={count} padding_0123456789_0123456789_0123456789_TAIL\")
+}
+";
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
+    state.load_status = LoadStatus::Ready;
+    state.open_overlay(Overlay::MediaPreview(Box::new(MediaPreviewState {
+        request_id: 77,
+        subdomain: kerm_chat_api::Subdomain::parse("acme")?,
+        gallery: Vec::new(),
+        gallery_index: 0,
+        title: "main.rs".to_owned(),
+        subtitle: "196 B".to_owned(),
+        content: MediaPreviewContent::Text {
+            raw: code.to_owned(),
+            scroll: 0,
+            scroll_x: 0,
+            is_markdown: false,
+        },
+        open_file: None,
+        open_url: None,
+        text_cache: crate::state::MediaPreviewTextCache::default(),
+    })));
+
+    let highlighted_fgs = collect_preview_body_rgb_fgs(&state)?;
+    assert!(
+        highlighted_fgs.len() >= 2,
+        "expected syntect RGB foreground colors in code preview at 80x24, got {highlighted_fgs:?}"
+    );
+    assert!(state.layout.get().overlay_max_scroll_x > 0);
+
+    // Scrolling horizontally and vertically must hit MediaPreviewTextCache without rebuilding.
+    send_key(&mut state, KeyCode::Right, KeyModifiers::NONE);
+    send_key(&mut state, KeyCode::Down, KeyModifiers::NONE);
+    let _ = render_to_string(&state, 80, 24)?;
+    let build_count = |s: &AppState| match &s.overlay {
+        Overlay::MediaPreview(p) => p.text_cache.build_count(),
+        _ => 0,
+    };
+    assert_eq!(build_count(&state), 1);
+
+    // Monochrome mode disables syntax foreground colors and rebuilds cache once.
+    state.theme = kerm_tui::Theme::monochrome();
+    let mono_fgs = collect_preview_body_rgb_fgs(&state)?;
+    assert!(
+        mono_fgs.is_empty(),
+        "monochrome mode must not emit RGB syntax colors, got {mono_fgs:?}"
+    );
+    assert_eq!(build_count(&state), 2);
+    Ok(())
+}
+
+#[test]
+fn markdown_media_preview_still_renders_markdown_instead_of_raw_source()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
+    state.load_status = LoadStatus::Ready;
+    state.open_overlay(Overlay::MediaPreview(Box::new(MediaPreviewState {
+        request_id: 78,
+        subdomain: kerm_chat_api::Subdomain::parse("acme")?,
+        gallery: Vec::new(),
+        gallery_index: 0,
+        title: "notes.md".to_owned(),
+        subtitle: "64 B".to_owned(),
+        content: MediaPreviewContent::Text {
+            raw: "# Release Notes\n\nShip **syntax** highlighting.".to_owned(),
+            scroll: 0,
+            scroll_x: 0,
+            is_markdown: true,
+        },
+        open_file: None,
+        open_url: None,
+        text_cache: crate::state::MediaPreviewTextCache::default(),
+    })));
+
+    let out = render_to_string(&state, 80, 24)?;
+    assert!(out.contains("Release Notes"), "expected heading:\n{out}");
+    assert!(
+        !out.contains("# Release Notes"),
+        "expected Markdown heading marker to be stripped:\n{out}"
+    );
+    assert!(out.contains("Ship syntax highlighting."));
+    assert!(!out.contains("**syntax**"));
+    Ok(())
+}

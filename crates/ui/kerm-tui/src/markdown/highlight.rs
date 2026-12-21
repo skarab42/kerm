@@ -3,7 +3,7 @@
 //! Emits foreground colors and font-style modifiers (`BOLD`, `ITALIC`, `UNDERLINED`) only—never
 //! background colors—so output stays compatible with dark, light, and transparent terminals.
 
-use std::sync::LazyLock;
+use std::{ffi::OsStr, path::Path, sync::LazyLock};
 
 use ratatui::{
     style::{Color, Modifier, Style},
@@ -17,6 +17,7 @@ use syntect::{
 use tracing::warn;
 
 use super::{LinkedSpan, MarkdownLine, MarkdownLineKind, linked_span};
+use crate::Theme;
 
 const DARK_THEME_NAME: &str = "base16-ocean.dark";
 const LIGHT_THEME_NAME: &str = "InspiredGitHub";
@@ -129,35 +130,72 @@ impl CodeBlockHighlighter {
     }
 
     fn highlight_code_text(&mut self, code: &str, fallback_style: Style) -> Vec<LinkedSpan> {
-        let mut with_newline = String::with_capacity(code.len().saturating_add(1));
-        with_newline.push_str(code);
-        with_newline.push('\n');
-
-        let ranges = match self.inner.highlight_line(&with_newline, &SYNTAX_SET) {
-            Ok(ranges) => ranges,
-            Err(err) => {
-                warn!(error = %err, "syntect failed to highlight markdown code line");
-                return vec![linked_span(code.to_owned(), fallback_style, None)];
-            }
-        };
-
-        let mut spans = Vec::with_capacity(ranges.len());
-        for (style, text) in ranges {
-            let trimmed = text.trim_end_matches(['\r', '\n']);
-            if trimmed.is_empty() {
-                continue;
-            }
-            spans.push(linked_span(
-                trimmed.to_owned(),
-                syntect_to_ratatui_style(style),
-                None,
-            ));
-        }
-        if spans.is_empty() {
-            spans.push(linked_span(String::new(), fallback_style, None));
-        }
-        spans
+        highlight_single_line(&mut self.inner, code, fallback_style)
+            .into_iter()
+            .map(|span| LinkedSpan {
+                span,
+                link_url: None,
+            })
+            .collect()
     }
+}
+
+/// Highlights source code lines for `filename` using `syntect`, emitting foreground colors and
+/// font-style modifiers only (never background colors).
+///
+/// Resolves syntax purely in-memory from `filename`'s extension or basename. Falls back to plain
+/// unstyled [`Span::raw`] rows when `theme.monochrome` is `true` or no grammar matches.
+#[must_use]
+pub fn highlight_code_lines(code: &str, filename: &str, theme: &Theme) -> Vec<Vec<Span<'static>>> {
+    let highlighter = (!theme.monochrome)
+        .then(|| resolve_syntax_for_filename(filename).zip(resolve_theme(theme.is_light)))
+        .flatten()
+        .map(|(syntax, syn_theme)| HighlightLines::new(syntax, syn_theme));
+
+    let Some(mut highlighter) = highlighter else {
+        return code
+            .lines()
+            .map(|line| vec![Span::raw(line.to_owned())])
+            .collect();
+    };
+
+    code.lines()
+        .map(|line| highlight_single_line(&mut highlighter, line, Style::default()))
+        .collect()
+}
+
+fn highlight_single_line(
+    highlighter: &mut HighlightLines<'static>,
+    code: &str,
+    fallback_style: Style,
+) -> Vec<Span<'static>> {
+    let mut with_newline = String::with_capacity(code.len().saturating_add(1));
+    with_newline.push_str(code);
+    with_newline.push('\n');
+
+    let ranges = match highlighter.highlight_line(&with_newline, &SYNTAX_SET) {
+        Ok(ranges) => ranges,
+        Err(err) => {
+            warn!(error = %err, "syntect failed to highlight code line");
+            return vec![Span::styled(code.to_owned(), fallback_style)];
+        }
+    };
+
+    let mut spans = Vec::with_capacity(ranges.len());
+    for (style, text) in ranges {
+        let trimmed = text.trim_end_matches(['\r', '\n']);
+        if trimmed.is_empty() {
+            continue;
+        }
+        spans.push(Span::styled(
+            trimmed.to_owned(),
+            syntect_to_ratatui_style(style),
+        ));
+    }
+    if spans.is_empty() {
+        spans.push(Span::styled(String::new(), fallback_style));
+    }
+    spans
 }
 
 /// Renders a subtle muted language header (`─ <token>`) for a tagged fenced code block,
@@ -231,6 +269,17 @@ fn extract_lang_token(info: &str) -> Option<&str> {
         .filter(|token| !token.is_empty())
 }
 
+fn resolve_syntax_for_filename(filename: &str) -> Option<&'static SyntaxReference> {
+    let path = Path::new(filename);
+    if let Some(ext) = path.extension().and_then(OsStr::to_str) {
+        return SYNTAX_SET
+            .find_syntax_by_extension(ext)
+            .or_else(|| resolve_syntax(ext));
+    }
+    let name = path.file_name().and_then(OsStr::to_str)?;
+    resolve_syntax(name)
+}
+
 fn resolve_syntax(token: &str) -> Option<&'static SyntaxReference> {
     if let Some(syntax) = SYNTAX_SET.find_syntax_by_token(token) {
         return Some(syntax);
@@ -246,7 +295,8 @@ fn fallback_syntax_alias(token: &str) -> Option<&'static str> {
         "ts" | "tsx" | "typescript" | "jsx" | "mjs" | "cjs" => Some("js"),
         "toml" | "ini" | "cfg" | "conf" => Some("yaml"),
         "jsonc" | "json5" => Some("json"),
-        "shell" | "console" => Some("sh"),
+        "svg" => Some("xml"),
+        "shell" | "console" | "dockerfile" | "env" | ".env" => Some("sh"),
         _ => None,
     }
 }

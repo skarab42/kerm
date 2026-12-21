@@ -13,6 +13,7 @@ use ratatui::{
 };
 use tui_markdown::{Options, StyleSheet};
 
+pub use self::highlight::highlight_code_lines;
 use self::{
     classify::{classify_line_kind, should_unconstrain_tables},
     highlight::{CodeBlockState, CodeBlockStyles},

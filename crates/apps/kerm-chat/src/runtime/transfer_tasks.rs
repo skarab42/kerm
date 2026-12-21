@@ -169,6 +169,7 @@ pub(super) fn spawn_copy_to_clipboard(ctx: &RuntimeContext, text: String, kind: 
                 CopyKind::Text => "messages.copied",
                 CopyKind::Permalink => "messages.permalink_copied",
                 CopyKind::PostId => "messages.post_id_copied",
+                CopyKind::PreviewContent => "media.preview_copied",
             };
             Action::Media(MediaAction::Notice {
                 is_error: false,
