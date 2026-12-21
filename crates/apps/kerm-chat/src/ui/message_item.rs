@@ -1,8 +1,9 @@
 //! Single-post block rendering (author header, `(edited)`, Markdown body, attachments, reactions).
 
+mod header;
+
 use kerm_chat_api::models::post::Post;
 pub(super) use kerm_chat_core::messages::post_has_renderable_extras;
-use kerm_chat_core::messages::{AuthorKind, resolve_author as core_resolve_author};
 use kerm_tui::{format_inline_text, wrap_styled_spans};
 use ratatui::{
     style::{Color, Modifier, Style},
@@ -10,14 +11,13 @@ use ratatui::{
 };
 use rust_i18n::t;
 
+use self::header::{AuthorHeader, build_author_header, pinned_badge_style};
+pub(super) use self::header::{build_bot_badge, build_system_badge, resolve_author};
 use super::{
     linked_markdown::{LinkedMarkdownOpts, RenderedLines, append_linked_markdown},
     message_attachments::{append_attachments, append_reactions},
 };
-use crate::{
-    format::{format_hhmm, sanitize_terminal_text},
-    state::AppState,
-};
+use crate::{format::format_hhmm, state::AppState};
 
 /// Display width of the left gutter (`"  ▎ "`, `"  ┆ "`, or `"  ┃ "`).
 const GUTTER_WIDTH: usize = 4;
@@ -106,6 +106,7 @@ pub(super) fn append_post_lines(
             author_kind: author.kind,
             time_str: &time_str,
             is_edited,
+            is_pinned: post.is_pinned,
             is_ephemeral,
             gutter,
         };
@@ -121,7 +122,10 @@ pub(super) fn append_post_lines(
         lines,
         post,
         gutter,
-        (opts.grouped && is_edited, layout),
+        (
+            (opts.grouped && is_edited, opts.grouped && post.is_pinned),
+            layout,
+        ),
         state,
     );
     append_post_footer(lines, post, gutter, (opts.show_reply_badge, layout), state);
@@ -131,33 +135,41 @@ fn append_post_body(
     lines: &mut RenderedLines,
     post: &Post,
     gutter: Gutter,
-    body_opts: (bool, BodyLayout),
+    ((show_edited, show_pinned), layout): ((bool, bool), BodyLayout),
     state: &AppState,
 ) {
-    let (show_grouped_edited, layout) = body_opts;
     let gutter_span = Span::styled(gutter.glyph, Style::default().fg(gutter.color));
-    let edited_tag = show_grouped_edited.then(|| t!("messages.edited").into_owned());
+    let mut tags = Vec::new();
+    if show_edited {
+        tags.push(Span::styled(
+            t!("messages.edited").into_owned(),
+            Style::default().fg(state.theme.text_muted),
+        ));
+    }
+    if show_pinned {
+        tags.push(Span::styled(
+            t!("messages.pinned_badge").into_owned(),
+            pinned_badge_style(&state.theme),
+        ));
+    }
+    let suffix: Vec<Span<'static>> = tags
+        .into_iter()
+        .flat_map(|tag| [Span::raw("  "), tag])
+        .collect();
     if post.message.trim().is_empty() && post_has_renderable_extras(post) {
-        if let Some(tag) = edited_tag {
-            lines.push(Line::from(vec![
-                gutter_span,
-                Span::styled(tag, Style::default().fg(state.theme.text_muted)),
-            ]));
+        if !suffix.is_empty() {
+            let mut spans = vec![gutter_span];
+            spans.extend(suffix.into_iter().skip(1));
+            lines.push(Line::from(spans));
         }
         return;
     }
-    let suffix = edited_tag.map(|tag| {
-        Span::styled(
-            format!("  {tag}"),
-            Style::default().fg(state.theme.text_muted),
-        )
-    });
     append_linked_markdown(
         lines,
         &[gutter_span],
         &post.message,
         LinkedMarkdownOpts {
-            suffix: suffix.as_ref(),
+            suffix: &suffix,
             max_width: layout.width,
             theme: &state.theme,
             osc8_hyperlinks: state.osc8_hyperlinks,
@@ -203,65 +215,6 @@ fn append_post_footer(
     }
 }
 
-struct AuthorHeader<'a> {
-    author: &'a str,
-    author_style: Style,
-    author_kind: AuthorKind,
-    time_str: &'a str,
-    is_edited: bool,
-    is_ephemeral: bool,
-    gutter: Gutter,
-}
-
-fn build_author_header(info: &AuthorHeader<'_>, state: &AppState) -> Line<'static> {
-    let mut header = vec![Span::styled(
-        info.gutter.glyph,
-        Style::default().fg(info.gutter.color),
-    )];
-    match info.author_kind {
-        AuthorKind::System => header.push(build_system_badge(&state.theme)),
-        AuthorKind::Bot => {
-            header.push(Span::styled(info.author.to_owned(), info.author_style));
-            header.push(Span::raw(" "));
-            header.push(build_bot_badge(&state.theme));
-        }
-        AuthorKind::User => {
-            header.push(Span::styled(info.author.to_owned(), info.author_style));
-        }
-    }
-    header.push(Span::styled(
-        format!("  {}", info.time_str),
-        Style::default().fg(state.theme.text_muted),
-    ));
-    if info.is_edited {
-        header.push(Span::styled(
-            format!("  {}", t!("messages.edited")),
-            Style::default().fg(state.theme.text_muted),
-        ));
-    }
-    if info.is_ephemeral {
-        header.push(Span::styled(
-            format!("  {}", t!("messages.ephemeral_hint")),
-            Style::default()
-                .fg(state.theme.text_muted)
-                .add_modifier(Modifier::ITALIC),
-        ));
-    }
-    Line::from(header)
-}
-
-fn build_pill_badge(label: &str, color: Color, theme: &kerm_tui::Theme) -> Span<'static> {
-    Span::styled(format!(" {label} "), theme.badge_style(color))
-}
-
-pub(super) fn build_bot_badge(theme: &kerm_tui::Theme) -> Span<'static> {
-    build_pill_badge(&t!("messages.bot_badge"), theme.accent_secondary, theme)
-}
-
-pub(super) fn build_system_badge(theme: &kerm_tui::Theme) -> Span<'static> {
-    build_pill_badge(&t!("messages.system_badge"), theme.text_muted, theme)
-}
-
 fn append_reply_badge(
     lines: &mut RenderedLines,
     post: &Post,
@@ -295,7 +248,7 @@ pub(super) fn append_prefixed_markdown(
         prefix,
         raw,
         LinkedMarkdownOpts {
-            suffix: None,
+            suffix: &[],
             max_width: layout.width,
             theme: &state.theme,
             osc8_hyperlinks: state.osc8_hyperlinks,
@@ -303,21 +256,4 @@ pub(super) fn append_prefixed_markdown(
             active_scrollbar: layout.active_scrollbar,
         },
     );
-}
-
-pub(super) struct ResolvedAuthor {
-    pub(super) name: String,
-    pub(super) kind: AuthorKind,
-}
-
-pub(super) fn resolve_author(post: &Post, state: &AppState) -> ResolvedAuthor {
-    let resolved = core_resolve_author(post, state.me.as_ref(), &state.users);
-    let raw_name = resolved.name.unwrap_or_else(|| match resolved.kind {
-        AuthorKind::System => t!("messages.system_author").into_owned(),
-        AuthorKind::User | AuthorKind::Bot => t!("messages.unknown_author").into_owned(),
-    });
-    ResolvedAuthor {
-        name: sanitize_terminal_text(&raw_name),
-        kind: resolved.kind,
-    }
 }

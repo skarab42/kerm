@@ -28,7 +28,7 @@ const WAIT: Duration = Duration::from_secs(3);
 const TEAM: Uuid = Uuid::from_u128(701);
 const CHANNEL: Uuid = Uuid::from_u128(702);
 const USER: Uuid = Uuid::from_u128(703);
-const POST_ID: Uuid = Uuid::from_u128(704);
+pub(super) const POST_ID: Uuid = Uuid::from_u128(704);
 
 #[derive(Default)]
 struct BookmarkStore {
@@ -88,16 +88,16 @@ impl BookmarkStore {
     }
 }
 
-struct Harness {
+pub(super) struct Harness {
     _temp_dir: TempDir,
-    listener: TcpListener,
-    ctx: RuntimeContext,
-    rx: mpsc::Receiver<Action>,
-    state: AppState,
+    pub(super) listener: TcpListener,
+    pub(super) ctx: RuntimeContext,
+    pub(super) rx: mpsc::Receiver<Action>,
+    pub(super) state: AppState,
 }
 
 impl Harness {
-    async fn new() -> TestResult<Self> {
+    pub(super) async fn new() -> TestResult<Self> {
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let url = Url::parse(&format!("http://{}", listener.local_addr()?))?;
         let (tx, rx) = mpsc::channel(16);
@@ -141,16 +141,17 @@ impl Harness {
         })
     }
 
-    fn press_bookmark(&mut self) {
+    pub(super) fn press_messages_key(&mut self, code: KeyCode, modifiers: KeyModifiers) {
         self.state.focus = FocusPane::Messages;
-        let effects = reduce(
-            &mut self.state,
-            Action::Key(KeyEvent::new(KeyCode::Char('b'), KeyModifiers::NONE)),
-        );
+        let effects = reduce(&mut self.state, Action::Key(KeyEvent::new(code, modifiers)));
         dispatch_effects(None, &mut self.ctx, &self.state, effects);
     }
 
-    async fn assert_no_pending_action(&mut self) {
+    fn press_bookmark(&mut self) {
+        self.press_messages_key(KeyCode::Char('b'), KeyModifiers::NONE);
+    }
+
+    pub(super) async fn assert_no_pending_action(&mut self) {
         let pending = timeout(Duration::from_millis(80), self.rx.recv()).await;
         assert!(
             pending.is_err(),

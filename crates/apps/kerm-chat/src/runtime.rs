@@ -22,6 +22,9 @@ mod meet_tasks;
 #[cfg(test)]
 mod mention_search_tests;
 mod mutation_tasks;
+mod pin_tasks;
+#[cfg(test)]
+mod pin_tests;
 mod refresh_tasks;
 mod reminder_tasks;
 mod render_fix;

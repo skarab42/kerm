@@ -164,7 +164,7 @@ fn append_capped_markdown(
         raw,
         MAX_BODY_LINES,
         LinkedMarkdownOpts {
-            suffix: None,
+            suffix: &[],
             max_width: card_width,
             theme: &state.theme,
             osc8_hyperlinks: state.osc8_hyperlinks,

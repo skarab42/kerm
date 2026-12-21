@@ -83,6 +83,13 @@ pub const COMMAND_SPECS: &[CommandDef] = &[
         description_key: "",
     },
     CommandDef {
+        name: "pin",
+        aliases: &[],
+        usage: "/pin",
+        takes_arg: false,
+        description_key: "",
+    },
+    CommandDef {
         name: "reminders",
         aliases: &[],
         usage: "/reminders",
@@ -211,6 +218,8 @@ pub enum SlashCommand {
     Search(Option<String>),
     /// `/saved` (alias `/flagged`) — open saved/flagged posts.
     Saved,
+    /// `/pin` — pin or unpin the selected message in the active channel or thread.
+    Pin,
     /// `/reminders` — open the active message reminders modal.
     Reminders,
     /// `/threads [all|unread]` — open the dedicated Threads view.
@@ -287,6 +296,7 @@ pub fn parse_input(raw: &str) -> ParsedInput {
                 "unmute" => SlashCommand::Unmute(opt_arg),
                 "search" => SlashCommand::Search(opt_arg),
                 "saved" => SlashCommand::Saved,
+                "pin" => SlashCommand::Pin,
                 "reminders" => SlashCommand::Reminders,
                 "threads" => SlashCommand::Threads(opt_arg),
                 "drafts" => SlashCommand::Drafts(opt_arg),
@@ -453,5 +463,15 @@ mod tests {
             ParsedInput::Command(SlashCommand::Reminders)
         );
         assert!(super::is_persistable_command("/reminders"));
+    }
+
+    #[test]
+    fn parses_pin_command_and_marks_it_persistable() {
+        assert_eq!(parse_input("/pin"), ParsedInput::Command(SlashCommand::Pin));
+        assert_eq!(
+            parse_input("  /PIN  "),
+            ParsedInput::Command(SlashCommand::Pin)
+        );
+        assert!(super::is_persistable_command("/pin"));
     }
 }

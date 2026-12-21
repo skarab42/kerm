@@ -150,6 +150,13 @@ pub(crate) enum PostAction {
         generation: u64,
         failed_count: usize,
     },
+    SetPinnedFailed {
+        generation: u64,
+        request_id: u64,
+        post_id: Uuid,
+        previous_pinned: bool,
+        message: String,
+    },
 }
 
 /// Thread loading and reply result actions.

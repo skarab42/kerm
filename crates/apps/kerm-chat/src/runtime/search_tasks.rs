@@ -9,7 +9,7 @@ use kerm_chat_core::{
 };
 use uuid::Uuid;
 
-use super::{RuntimeContext, load_error_to_action_with, send_action};
+use super::{RuntimeContext, load_error_to_action_with, pin_tasks::spawn_serialized_write};
 use crate::action::{Action, QueryEffect, SearchAction, params::SetPostFlaggedParams};
 
 /// Workspace, authenticated member, and target post for serialized bookmark writes.
@@ -125,9 +125,6 @@ const fn flag_failed(
 /// Serializes bookmark toggles per `(subdomain, user_id, post_id)` so rapid save/unsave
 /// requests reach the server in user intent order.
 pub(super) fn spawn_set_post_flagged(ctx: &mut RuntimeContext, params: SetPostFlaggedParams) {
-    let Some(api) = ctx.api.clone() else {
-        return;
-    };
     let SetPostFlaggedParams {
         generation,
         request_id,
@@ -137,18 +134,12 @@ pub(super) fn spawn_set_post_flagged(ctx: &mut RuntimeContext, params: SetPostFl
         flagged,
     } = params;
     let key = (subdomain.clone(), user_id, post_id);
-    let tx = ctx.tx.clone();
     let env_display = ctx.env_display();
-    ctx.bookmark_tasks.spawn(
-        key,
-        async move { set_post_flagged(&api, &subdomain, user_id, post_id, flagged).await },
-        move |result| async move {
-            if let Err(err) = result {
-                let action = load_error_to_action_with(&err, &env_display, generation, |msg| {
-                    flag_failed(generation, request_id, post_id, flagged, msg)
-                });
-                send_action(&tx, action).await;
-            }
-        },
+    spawn_serialized_write(
+        &mut ctx.bookmark_tasks,
+        (&ctx.api, &ctx.tx, env_display),
+        (key, generation),
+        move |api| async move { set_post_flagged(&api, &subdomain, user_id, post_id, flagged).await },
+        move |msg| flag_failed(generation, request_id, post_id, flagged, msg),
     );
 }

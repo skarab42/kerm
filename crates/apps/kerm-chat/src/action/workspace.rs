@@ -195,6 +195,7 @@ fn reset_workspace_channel_state(state: &mut AppState) {
     state.editing_scheduled = None;
     state.flagged_post_ids.clear();
     state.bookmark_request_ids.clear();
+    state.pin_request_ids.clear();
     state.custom_emojis.clear();
     state.active_conferences.clear();
     state.server_commands.clear();

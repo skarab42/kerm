@@ -27,7 +27,7 @@ use crate::{
 /// Options for rendering prefixed Markdown into [`RenderedLines`].
 #[derive(Clone, Copy)]
 pub(super) struct LinkedMarkdownOpts<'a> {
-    pub(super) suffix: Option<&'a Span<'static>>,
+    pub(super) suffix: &'a [Span<'static>],
     pub(super) max_width: usize,
     pub(super) theme: &'a Theme,
     pub(super) osc8_hyperlinks: bool,
@@ -51,7 +51,12 @@ pub(super) fn append_linked_markdown(
     raw: &str,
     opts: LinkedMarkdownOpts<'_>,
 ) {
-    let suffix_text = opts.suffix.map(|s| s.content.as_ref());
+    let suffix_text: Option<String> = (!opts.suffix.is_empty()).then(|| {
+        opts.suffix
+            .iter()
+            .map(|s| s.content.as_ref())
+            .collect::<String>()
+    });
     if let Some(entry) = out.take_matching_entry(|cached| {
         matches!(
             cached,
@@ -60,7 +65,7 @@ pub(super) fn append_linked_markdown(
                 max_width,
                 suffix,
                 ..
-            } if source == raw && *max_width == opts.max_width && suffix.as_deref() == suffix_text
+            } if source == raw && *max_width == opts.max_width && *suffix == suffix_text
         )
     }) {
         if let CachedMarkdownEntry::Full { ref blocks, .. } = entry {
@@ -76,7 +81,7 @@ pub(super) fn append_linked_markdown(
         out.record_and_store_cache_entry(CachedMarkdownEntry::Full {
             source: raw.to_owned(),
             max_width: opts.max_width,
-            suffix: suffix_text.map(str::to_owned),
+            suffix: suffix_text,
             blocks,
         });
     }
@@ -105,23 +110,21 @@ fn build_cached_markdown_blocks(
                 .unwrap_or(0);
             let lines = slice.iter().map(|line| line.spans.clone()).collect();
             blocks.push(CachedMarkdownBlock::Wide { lines, max_line_w });
-            if end == rendered.len()
-                && let Some(tag) = opts.suffix
-            {
-                blocks.push(CachedMarkdownBlock::SuffixLine(tag.clone()));
+            if end == rendered.len() && !opts.suffix.is_empty() {
+                blocks.push(CachedMarkdownBlock::SuffixLine(opts.suffix.to_vec()));
             }
             idx = end;
             continue;
         }
 
         let mut raw_spans = rendered[idx].spans.clone();
-        if idx + 1 == rendered.len()
-            && let Some(tag) = opts.suffix
-        {
-            raw_spans.push(LinkedSpan {
-                span: tag.clone(),
-                link_url: None,
-            });
+        if idx + 1 == rendered.len() && !opts.suffix.is_empty() {
+            for tag in opts.suffix {
+                raw_spans.push(LinkedSpan {
+                    span: tag.clone(),
+                    link_url: None,
+                });
+            }
         }
         blocks.push(CachedMarkdownBlock::Prose(wrap_linked_spans_detailed(
             raw_spans,
@@ -157,9 +160,9 @@ fn emit_cached_markdown_blocks(
             CachedMarkdownBlock::Wide { lines, max_line_w } => {
                 append_non_wrapping_block(out, prefix, prefix_width, (lines, *max_line_w), opts);
             }
-            CachedMarkdownBlock::SuffixLine(tag) => {
+            CachedMarkdownBlock::SuffixLine(tags) => {
                 let mut spans = prefix.to_vec();
-                spans.push(tag.clone());
+                spans.extend(tags.iter().cloned());
                 out.push(Line::from(spans));
             }
         }

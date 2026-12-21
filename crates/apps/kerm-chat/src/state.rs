@@ -11,6 +11,7 @@ mod lookup;
 mod media_preview;
 mod onboarding;
 mod overlays;
+mod pin;
 mod post_items_picker;
 mod post_nav;
 mod posts;
@@ -149,6 +150,7 @@ pub(crate) struct AppState {
     pub(crate) scheduled: ScheduledStore,
     pub(crate) flagged_post_ids: HashSet<Uuid>,
     pub(crate) bookmark_request_ids: HashMap<Uuid, u64>,
+    pub(crate) pin_request_ids: HashMap<Uuid, u64>,
     pub(crate) custom_emojis: Vec<CustomEmoji>,
     pub(crate) active_conferences: Vec<Conference>,
     pub(crate) server_commands: Vec<ServerCommand>,
@@ -192,6 +194,7 @@ pub(crate) struct AppState {
     pub(crate) preview_request_id: u64,
     pub(crate) search_request_id: u64,
     pub(crate) flagged_request_id: u64,
+    pub(crate) pin_request_id: u64,
     pub(crate) dm_search_request_id: u64,
     pub(crate) auth_backend: AuthBackend,
     pub(crate) help_scroll: u16,
@@ -274,6 +277,7 @@ impl AppState {
             scheduled: ScheduledStore::new(),
             flagged_post_ids: HashSet::new(),
             bookmark_request_ids: HashMap::new(),
+            pin_request_ids: HashMap::new(),
             custom_emojis: Vec::new(),
             active_conferences: Vec::new(),
             server_commands: Vec::new(),
@@ -316,6 +320,7 @@ impl AppState {
             preview_request_id: 0,
             search_request_id: 0,
             flagged_request_id: 0,
+            pin_request_id: 0,
             dm_search_request_id: 0,
             auth_backend: AuthBackend::Auto,
             help_scroll: 0,

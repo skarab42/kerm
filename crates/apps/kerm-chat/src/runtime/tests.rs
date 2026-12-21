@@ -103,6 +103,7 @@ pub(super) fn test_runtime_context(
         threads_list_refresh: RefreshCoalescer::default(),
         draft_tasks: SerializedWriteQueue::new(),
         bookmark_tasks: SerializedWriteQueue::new(),
+        pin_tasks: SerializedWriteQueue::new(),
         mention_search_task: None,
         fake_io: true,
     };

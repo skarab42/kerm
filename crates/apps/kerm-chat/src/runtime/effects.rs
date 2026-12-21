@@ -28,6 +28,7 @@ use super::{
         spawn_execute_command, spawn_remove_reaction, spawn_update_category,
         spawn_update_channel_notify_props,
     },
+    pin_tasks::spawn_set_post_pinned,
     refresh_tasks::spawn_workspace_refresh,
     reminder_tasks::{ReminderTask, spawn_reminder_task},
     scheduled_tasks::{
@@ -296,6 +297,7 @@ fn dispatch_post_effect(ctx: &mut RuntimeContext, effect: PostEffect) {
         PostEffect::UpsertDraft(p) => ctx.spawn_draft_task(DraftWrite::Save(p)),
         PostEffect::DeleteDraft(p) => ctx.spawn_draft_task(DraftWrite::Delete(p)),
         PostEffect::SetPostFlagged(p) => spawn_set_post_flagged(ctx, p),
+        PostEffect::SetPostPinned(p) => spawn_set_post_pinned(ctx, p),
         PostEffect::SetPostReminder(p) => spawn_reminder_task(ctx, ReminderTask::Set(p)),
         PostEffect::DeleteReminder(p) => spawn_reminder_task(ctx, ReminderTask::Delete(p)),
         PostEffect::CreateScheduledPost(p) => spawn_sched(ctx, ScheduledPostEffect::Create(p)),
