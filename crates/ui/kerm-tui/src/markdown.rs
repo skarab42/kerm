@@ -16,7 +16,7 @@ use tui_markdown::{Options, StyleSheet};
 use self::{
     classify::{classify_line_kind, should_unconstrain_tables},
     highlight::{CodeBlockState, CodeBlockStyles},
-    style::KermMarkdownStyle,
+    style::{ChatTokenStyles, KermMarkdownStyle},
 };
 use crate::Theme;
 
@@ -37,6 +37,9 @@ pub struct MarkdownOptions {
     pub compact_links: bool,
     /// Optional target column width for GFM tables (`tui_markdown::Options::table_width`).
     pub table_width: Option<u16>,
+    /// When `true`, highlights inline `@mention`, `#hashtag`, and `~channel` tokens in prose
+    /// outside code blocks, inline code spans, Markdown links, and bare URLs.
+    pub highlight_chat_tokens: bool,
 }
 
 /// Structural classification of a rendered Markdown line.
@@ -124,6 +127,9 @@ pub fn render_markdown_with_links(
         link_style: styles.link(),
         table_border_style,
         compact_links: options.compact_links,
+        chat_token_styles: options
+            .highlight_chat_tokens
+            .then(|| ChatTokenStyles::for_theme(*theme)),
     };
 
     process_lines(parsed.lines, ctx)
@@ -135,6 +141,7 @@ struct LineStyleContext {
     link_style: Style,
     table_border_style: Style,
     compact_links: bool,
+    chat_token_styles: Option<ChatTokenStyles>,
 }
 
 fn process_lines(lines: Vec<Line<'_>>, ctx: LineStyleContext) -> Vec<MarkdownLine> {
@@ -180,7 +187,7 @@ fn match_markdown_link_suffix(tail: &[RawSpan], link_style: Style) -> Option<Str
     (open_ok && dest_ok && close_ok).then(|| dest.text.clone())
 }
 
-fn linked_span(text: String, style: Style, link_url: Option<String>) -> LinkedSpan {
+pub(super) fn linked_span(text: String, style: Style, link_url: Option<String>) -> LinkedSpan {
     LinkedSpan {
         span: Span::styled(text, style),
         link_url,
@@ -210,7 +217,7 @@ fn process_line(line: Line<'_>, ctx: LineStyleContext) -> MarkdownLine {
         } else if has_link_style(raw[idx].style, ctx.link_style) {
             idx = emit_link_run(&raw, idx, ctx.link_style, compact, &mut out);
         } else {
-            idx = emit_plain_run(&raw, idx, ctx.link_style, &mut out);
+            idx = emit_plain_run(&raw, idx, ctx, &mut out);
         }
     }
     MarkdownLine { spans: out, kind }
@@ -258,7 +265,7 @@ fn emit_link_run(
 fn emit_plain_run(
     raw: &[RawSpan],
     start: usize,
-    link_style: Style,
+    ctx: LineStyleContext,
     out: &mut Vec<LinkedSpan>,
 ) -> usize {
     let style = raw[start].style;
@@ -266,7 +273,7 @@ fn emit_plain_run(
     let mut end = start + 1;
     while end < raw.len()
         && !raw[end].is_code
-        && !has_link_style(raw[end].style, link_style)
+        && !has_link_style(raw[end].style, ctx.link_style)
         && raw[end].style == style
     {
         merged.push_str(&raw[end].text);
@@ -275,7 +282,7 @@ fn emit_plain_run(
     if style.add_modifier.contains(Modifier::UNDERLINED) {
         out.push(linked_span(merged, style, None));
     } else {
-        push_autolinked_span(out, &merged, style, link_style);
+        push_autolinked_span(out, &merged, style, ctx.link_style, ctx.chat_token_styles);
     }
     end
 }
@@ -285,21 +292,23 @@ fn push_autolinked_span(
     text: &str,
     base_style: Style,
     link_style: Style,
+    chat_token_styles: Option<ChatTokenStyles>,
 ) {
     let urls = find_http_urls(text);
     if urls.is_empty() {
-        out.push(linked_span(text.to_owned(), base_style, None));
+        push_plain_segment(out, text, base_style, chat_token_styles);
         return;
     }
     let patched_link = base_style.patch(link_style);
     let mut cursor = 0_usize;
     for (range, slice) in urls {
         if cursor < range.start {
-            out.push(linked_span(
-                text[cursor..range.start].to_owned(),
+            push_plain_segment(
+                out,
+                &text[cursor..range.start],
                 base_style,
-                None,
-            ));
+                chat_token_styles,
+            );
         }
         out.push(linked_span(
             slice.to_owned(),
@@ -309,6 +318,19 @@ fn push_autolinked_span(
         cursor = range.end;
     }
     if cursor < text.len() {
-        out.push(linked_span(text[cursor..].to_owned(), base_style, None));
+        push_plain_segment(out, &text[cursor..], base_style, chat_token_styles);
+    }
+}
+
+fn push_plain_segment(
+    out: &mut Vec<LinkedSpan>,
+    text: &str,
+    base_style: Style,
+    chat_token_styles: Option<ChatTokenStyles>,
+) {
+    if let Some(token_styles) = chat_token_styles {
+        token_styles.push_segment(out, text, base_style);
+    } else {
+        out.push(linked_span(text.to_owned(), base_style, None));
     }
 }

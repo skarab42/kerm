@@ -120,7 +120,7 @@ fn bare_url_with_underscores_and_balanced_parens_is_single_underlined_linked_spa
         &theme,
         MarkdownOptions {
             compact_links: true,
-            table_width: None,
+            ..MarkdownOptions::default()
         },
     );
     assert_eq!(rows.len(), 1);
@@ -149,7 +149,7 @@ fn compact_markdown_link_drops_parenthesized_url_and_attaches_metadata() {
         &theme,
         MarkdownOptions {
             compact_links: true,
-            table_width: None,
+            ..MarkdownOptions::default()
         },
     );
     assert_eq!(rows.len(), 1);
@@ -203,7 +203,7 @@ fn compact_autolink_does_not_duplicate_url() {
         &theme,
         MarkdownOptions {
             compact_links: true,
-            table_width: None,
+            ..MarkdownOptions::default()
         },
     );
     assert_eq!(rows.len(), 1);
@@ -228,7 +228,7 @@ fn compact_bold_link_preserves_bold_modifier_and_trailing_text() {
         &theme,
         MarkdownOptions {
             compact_links: true,
-            table_width: None,
+            ..MarkdownOptions::default()
         },
     );
     assert_eq!(rows.len(), 1);
@@ -264,7 +264,7 @@ fn inline_code_markdown_link_preserves_link_url_on_http_span() {
         &theme,
         MarkdownOptions {
             compact_links: true,
-            table_width: None,
+            ..MarkdownOptions::default()
         },
     );
     assert_eq!(rows.len(), 1);
@@ -291,8 +291,8 @@ fn table_width_wraps_fitting_gfm_table_cells_within_budget() {
         md,
         &theme,
         MarkdownOptions {
-            compact_links: false,
             table_width: Some(40),
+            ..MarkdownOptions::default()
         },
     );
     assert!(rendered.lines.len() > 5, "expected wrapped cell rows");
@@ -376,8 +376,8 @@ fn three_col_table_wraps_cleanly_while_six_col_table_unconstrains_to_natural_wid
         three_col,
         &theme,
         MarkdownOptions {
-            compact_links: false,
             table_width: Some(50),
+            ..MarkdownOptions::default()
         },
     );
     assert!(wrapped.lines.iter().all(|l| l.width() <= 50));
@@ -391,8 +391,8 @@ fn three_col_table_wraps_cleanly_while_six_col_table_unconstrains_to_natural_wid
         six_col,
         &theme,
         MarkdownOptions {
-            compact_links: false,
             table_width: Some(70),
+            ..MarkdownOptions::default()
         },
     );
     let max_w = wide
@@ -428,6 +428,7 @@ fn compact_links_preserves_table_border_alignment_and_link_metadata() {
         MarkdownOptions {
             compact_links: true,
             table_width: Some(80),
+            ..MarkdownOptions::default()
         },
     );
     let table_rows: Vec<_> = rows
@@ -714,7 +715,7 @@ fn urls_inside_highlighted_code_blocks_are_never_autolinked() {
         &theme,
         MarkdownOptions {
             compact_links: true,
-            table_width: None,
+            ..MarkdownOptions::default()
         },
     );
     assert!(rows.iter().all(|r| r.kind == MarkdownLineKind::CodeBlock));
@@ -782,6 +783,7 @@ fn wide_highlighted_code_block_preserves_code_block_kind_on_all_lines() {
         MarkdownOptions {
             compact_links: true,
             table_width: Some(60),
+            ..MarkdownOptions::default()
         },
     );
     assert_eq!(rows.len(), 2);
@@ -820,5 +822,217 @@ fn headings_render_without_hash_markers_while_preserving_styles() {
         assert_eq!(joined, text, "heading must omit `#` marker: {line:?}");
         assert_eq!(line.spans[0].style.fg, Some(color));
         assert!(line.spans[0].style.add_modifier.contains(modifier));
+    }
+}
+
+#[test]
+fn chat_token_highlighting_disabled_by_default() {
+    let theme = Theme::from_preset(ThemePreset::Charm);
+    let rows = render_markdown_with_links(
+        "Ping @alice and @all in \\~general about #rust",
+        &theme,
+        MarkdownOptions::default(),
+    );
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        rows[0].spans.len(),
+        1,
+        "expected unsplit plain span: {:?}",
+        rows[0]
+    );
+    assert_eq!(rows[0].spans[0].span.style, Style::default());
+}
+
+fn find_span_style(row: &super::MarkdownLine, needle: &str) -> Option<Style> {
+    row.spans
+        .iter()
+        .find(|ls| ls.span.content.as_ref() == needle)
+        .map(|ls| ls.span.style)
+}
+
+#[test]
+fn chat_token_highlighting_styles_tokens_in_color_theme() {
+    let color = Theme::from_preset(ThemePreset::Charm);
+    let opts = MarkdownOptions {
+        highlight_chat_tokens: true,
+        ..MarkdownOptions::default()
+    };
+    let rows = render_markdown_with_links(
+        "Hi @all @channel @here @alice #rust \\~general!",
+        &color,
+        opts,
+    );
+    assert_eq!(rows.len(), 1);
+    for broadcast in ["@all", "@channel", "@here"] {
+        assert_eq!(
+            find_span_style(&rows[0], broadcast),
+            Some(
+                Style::new()
+                    .fg(color.badge_mention)
+                    .add_modifier(Modifier::BOLD)
+            ),
+            "unexpected style for {broadcast}"
+        );
+    }
+    assert_eq!(
+        find_span_style(&rows[0], "@alice"),
+        Some(Style::new().fg(color.accent).add_modifier(Modifier::BOLD))
+    );
+    assert_eq!(
+        find_span_style(&rows[0], "#rust"),
+        Some(Style::new().fg(color.accent_secondary))
+    );
+    assert_eq!(
+        find_span_style(&rows[0], "~general"),
+        Some(
+            Style::new()
+                .fg(color.accent_secondary)
+                .add_modifier(Modifier::BOLD)
+        )
+    );
+}
+
+#[test]
+fn chat_token_highlighting_styles_tokens_in_monochrome_mode() {
+    let mono = Theme::monochrome();
+    let opts = MarkdownOptions {
+        highlight_chat_tokens: true,
+        ..MarkdownOptions::default()
+    };
+    let rows = render_markdown_with_links(
+        "Hi @all @channel @here @alice #rust \\~general!",
+        &mono,
+        opts,
+    );
+    assert_eq!(rows.len(), 1);
+    for ls in &rows[0].spans {
+        assert!(
+            ls.span.style.fg.is_none() && ls.span.style.bg.is_none(),
+            "monochrome chat token span must emit zero colors: {:?}",
+            ls.span
+        );
+    }
+    for broadcast in ["@all", "@channel", "@here"] {
+        assert_eq!(
+            find_span_style(&rows[0], broadcast),
+            Some(Style::new().add_modifier(Modifier::BOLD | Modifier::UNDERLINED)),
+            "unexpected mono style for {broadcast}"
+        );
+    }
+    assert_eq!(
+        find_span_style(&rows[0], "@alice"),
+        Some(Style::new().add_modifier(Modifier::BOLD))
+    );
+    assert_eq!(
+        find_span_style(&rows[0], "#rust"),
+        Some(Style::new().add_modifier(Modifier::ITALIC))
+    );
+    assert_eq!(
+        find_span_style(&rows[0], "~general"),
+        Some(Style::new().add_modifier(Modifier::UNDERLINED))
+    );
+}
+
+#[test]
+fn chat_token_highlighting_skips_inline_code_links_and_urls() {
+    let theme = Theme::from_preset(ThemePreset::Charm);
+    let md = "Inline `@bob #nope ~nah` and [@link #tag](https://example.com/~u#h) and https://example.com/~user#sec";
+    let rows = render_markdown_with_links(
+        md,
+        &theme,
+        MarkdownOptions {
+            compact_links: true,
+            highlight_chat_tokens: true,
+            table_width: None,
+        },
+    );
+    assert_eq!(rows.len(), 1);
+    let spans = &rows[0].spans;
+
+    let inline_code = spans
+        .iter()
+        .find(|ls| ls.span.content.as_ref() == "@bob #nope ~nah");
+    assert!(
+        inline_code.is_some(),
+        "expected intact inline code: {spans:?}"
+    );
+    if let Some(ls) = inline_code {
+        assert!(!ls.span.style.add_modifier.contains(Modifier::BOLD));
+    }
+
+    let md_link = spans
+        .iter()
+        .find(|ls| ls.link_url.as_deref() == Some("https://example.com/~u#h"));
+    assert!(
+        md_link.is_some(),
+        "expected intact markdown link: {spans:?}"
+    );
+    if let Some(ls) = md_link {
+        assert_eq!(ls.span.content.as_ref(), "@link #tag");
+    }
+
+    let bare_url = spans
+        .iter()
+        .find(|ls| ls.link_url.as_deref() == Some("https://example.com/~user#sec"));
+    assert!(bare_url.is_some(), "expected intact bare URL: {spans:?}");
+    if let Some(ls) = bare_url {
+        assert_eq!(ls.span.content.as_ref(), "https://example.com/~user#sec");
+        assert!(ls.span.style.add_modifier.contains(Modifier::UNDERLINED));
+    }
+}
+
+#[test]
+fn chat_token_highlighting_handles_strikethrough_escaped_tilde_and_code_blocks() {
+    let theme = Theme::from_preset(ThemePreset::Charm);
+    let md =
+        "Keep ~~strike~~ and highlight \\~general\n\n```rs\nlet msg = \"@carol #code ~chan\";\n```";
+    let rows = render_markdown_with_links(
+        md,
+        &theme,
+        MarkdownOptions {
+            highlight_chat_tokens: true,
+            ..MarkdownOptions::default()
+        },
+    );
+    let prose_spans: Vec<_> = rows
+        .iter()
+        .filter(|r| r.kind == MarkdownLineKind::Prose)
+        .flat_map(|r| r.spans.iter())
+        .collect();
+
+    let strike = prose_spans
+        .iter()
+        .find(|ls| ls.span.content.as_ref() == "strike");
+    assert!(
+        strike.is_some(),
+        "expected strikethrough span: {prose_spans:?}"
+    );
+    if let Some(ls) = strike {
+        assert!(ls.span.style.add_modifier.contains(Modifier::CROSSED_OUT));
+        assert_ne!(ls.span.style.fg, Some(theme.accent_secondary));
+    }
+
+    let chan = prose_spans
+        .iter()
+        .find(|ls| ls.span.content.as_ref() == "~general");
+    assert!(chan.is_some(), "expected ~general span: {prose_spans:?}");
+    if let Some(ls) = chan {
+        assert_eq!(ls.span.style.fg, Some(theme.accent_secondary));
+        assert!(ls.span.style.add_modifier.contains(Modifier::BOLD));
+    }
+
+    let code_rows: Vec<_> = rows
+        .iter()
+        .filter(|r| r.kind == MarkdownLineKind::CodeBlock)
+        .collect();
+    assert!(
+        code_rows.len() >= 2,
+        "expected code header + body: {code_rows:?}"
+    );
+    for row in code_rows {
+        for ls in &row.spans {
+            assert_ne!(ls.span.style.fg, Some(theme.badge_mention));
+            assert!(!ls.span.style.add_modifier.contains(Modifier::BOLD));
+        }
     }
 }

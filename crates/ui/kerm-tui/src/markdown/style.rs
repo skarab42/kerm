@@ -1,9 +1,88 @@
 //! `tui-markdown` stylesheet mapped exclusively to [`Theme`] semantic tokens.
 
+use kerm_app::{ChatTokenKind, find_chat_tokens};
 use ratatui::style::{Color, Modifier, Style};
 use tui_markdown::{AlertKind, StyleSheet};
 
+use super::{LinkedSpan, linked_span};
 use crate::Theme;
+
+/// Semantic styles for inline `@mention`, `#hashtag`, and `~channel` tokens.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct ChatTokenStyles {
+    broadcast_mention: Style,
+    user_mention: Style,
+    channel: Style,
+    hashtag: Style,
+}
+
+impl ChatTokenStyles {
+    /// Builds inline chat token styles from `theme` (emitting zero colors in monochrome mode).
+    pub(super) const fn for_theme(theme: Theme) -> Self {
+        if theme.monochrome {
+            Self {
+                broadcast_mention: Style::new()
+                    .add_modifier(Modifier::BOLD)
+                    .add_modifier(Modifier::UNDERLINED),
+                user_mention: Style::new().add_modifier(Modifier::BOLD),
+                channel: Style::new().add_modifier(Modifier::UNDERLINED),
+                hashtag: Style::new().add_modifier(Modifier::ITALIC),
+            }
+        } else {
+            Self {
+                broadcast_mention: Style::new()
+                    .fg(theme.badge_mention)
+                    .add_modifier(Modifier::BOLD),
+                user_mention: Style::new().fg(theme.accent).add_modifier(Modifier::BOLD),
+                channel: Style::new()
+                    .fg(theme.accent_secondary)
+                    .add_modifier(Modifier::BOLD),
+                hashtag: Style::new().fg(theme.accent_secondary),
+            }
+        }
+    }
+
+    /// Returns the style patch for `kind`.
+    pub(super) const fn style_for(self, kind: ChatTokenKind) -> Style {
+        match kind {
+            ChatTokenKind::Mention { is_broadcast: true } => self.broadcast_mention,
+            ChatTokenKind::Mention {
+                is_broadcast: false,
+            } => self.user_mention,
+            ChatTokenKind::Channel => self.channel,
+            ChatTokenKind::Hashtag => self.hashtag,
+        }
+    }
+
+    /// Emits `text` into `out`, splitting and styling inline `@mention`, `#hashtag`, and
+    /// `~channel` tokens on top of `base_style`.
+    pub(super) fn push_segment(self, out: &mut Vec<LinkedSpan>, text: &str, base_style: Style) {
+        let tokens = find_chat_tokens(text);
+        if tokens.is_empty() {
+            out.push(linked_span(text.to_owned(), base_style, None));
+            return;
+        }
+        let mut cursor = 0_usize;
+        for token in tokens {
+            if cursor < token.range.start {
+                out.push(linked_span(
+                    text[cursor..token.range.start].to_owned(),
+                    base_style,
+                    None,
+                ));
+            }
+            out.push(linked_span(
+                text[token.range.clone()].to_owned(),
+                base_style.patch(self.style_for(token.kind)),
+                None,
+            ));
+            cursor = token.range.end;
+        }
+        if cursor < text.len() {
+            out.push(linked_span(text[cursor..].to_owned(), base_style, None));
+        }
+    }
+}
 
 /// Full `tui-markdown` stylesheet mapped exclusively to [`Theme`] semantic tokens.
 ///

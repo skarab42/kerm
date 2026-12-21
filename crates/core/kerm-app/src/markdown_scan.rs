@@ -1,7 +1,10 @@
 //! Lightweight `CommonMark` block/inline code and URL range scanner shared across text formatters.
 
+mod tokens;
+
 use std::ops::Range;
 
+pub use self::tokens::{ChatTokenKind, ChatTokenMatch, find_chat_tokens};
 use crate::url::find_any_url_ranges;
 
 /// Classification of a single line within a multiline Markdown document.
