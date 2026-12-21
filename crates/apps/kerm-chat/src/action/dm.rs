@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use super::{
     DmAction, DraftClearPolicy, Effect, PostEffect, QueryEffect,
+    composer_submit::ensure_post_length_within_limit,
     overlays::apply_filterable_picker_outcome,
     params::{CreateDirectChannelParams, SearchUsersParams},
     workspace::open_channel_by_id,
@@ -330,6 +331,9 @@ fn open_existing_dm(
     if let (Some(message), Some((subdomain, _))) = (pending_message, active_server_target(state)) {
         if state.is_channel_deactivated_dm(dm_id) {
             state.set_error(t!("composer.deactivated_dm_blocked").into_owned());
+            return effects;
+        }
+        if !ensure_post_length_within_limit(state, &message) {
             return effects;
         }
         state.clear_unread_divider();

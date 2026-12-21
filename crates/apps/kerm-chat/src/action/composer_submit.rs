@@ -1,6 +1,11 @@
 //! Unified composer target resolution, message submission, and slash-command routing.
 
-use kerm_chat_core::attachments::parse_dropped_file_path;
+use kerm_chat_core::{
+    PostLengthStatus,
+    attachments::parse_dropped_file_path,
+    check_post_length,
+    scheduled::{ScheduleCommandArg, parse_schedule_command_arg_now},
+};
 use rust_i18n::t;
 use uuid::Uuid;
 
@@ -10,7 +15,7 @@ use super::{
     messages_input::jump_to_live_bottom,
 };
 use crate::{
-    command::{ParsedInput, parse_input},
+    command::{DomainSlashCommand, ParsedInput, SlashCommand, parse_input},
     state::AppState,
 };
 
@@ -108,12 +113,16 @@ fn clear_composer_for(state: &mut AppState, in_thread: bool) {
     }
 }
 
-fn send_empty_with_attachments(state: &mut AppState, target: ComposerTarget) -> Vec<Effect> {
-    if target
-        .channel_id(state)
-        .is_some_and(|id| state.is_channel_deactivated_dm(id))
-    {
+fn reject_if_deactivated_dm(state: &mut AppState, channel_id: Option<Uuid>) -> bool {
+    if channel_id.is_some_and(|id| state.is_channel_deactivated_dm(id)) {
         state.set_error(t!("composer.deactivated_dm_blocked").into_owned());
+        return true;
+    }
+    false
+}
+
+fn send_empty_with_attachments(state: &mut AppState, target: ComposerTarget) -> Vec<Effect> {
+    if reject_if_deactivated_dm(state, target.channel_id(state)) {
         return Vec::new();
     }
     match target {
@@ -144,7 +153,7 @@ fn dispatch_parsed_input(
     if let ParsedInput::Message(message) = parsed {
         return dispatch_plain_message(state, target, trimmed, message);
     }
-    if !validate_slash_schedule_length(state, &parsed) {
+    if !validate_slash_post_length(state, &parsed) {
         return Vec::new();
     }
     let save_command = matches!(&parsed, ParsedInput::Command(cmd) if cmd.is_persistable());
@@ -184,42 +193,43 @@ fn dispatch_parsed_input(
 /// Validates that `text` does not exceed the workspace `MaxPostSize` limit, setting a localized
 /// error banner and returning `false` when exceeded.
 pub(super) fn ensure_post_length_within_limit(state: &mut AppState, text: &str) -> bool {
-    match kerm_chat_core::check_post_length(text, state.max_post_size) {
-        kerm_chat_core::PostLengthStatus::Exceeded {
-            current,
-            max,
-            over_by,
-        } => {
-            state.set_error(
-                t!(
-                    "composer.length_exceeded_error",
-                    current = current,
-                    max = max,
-                    over_by = over_by
-                )
-                .into_owned(),
-            );
-            false
-        }
-        kerm_chat_core::PostLengthStatus::Ok | kerm_chat_core::PostLengthStatus::Warning { .. } => {
-            true
-        }
-    }
+    let PostLengthStatus::Exceeded {
+        current,
+        max,
+        over_by,
+    } = check_post_length(text, state.max_post_size)
+    else {
+        return true;
+    };
+    let msg = t!(
+        "composer.length_exceeded_error",
+        current = current,
+        max = max,
+        over_by = over_by
+    );
+    state.set_error(msg.into_owned());
+    false
 }
 
-fn validate_slash_schedule_length(state: &mut AppState, parsed: &ParsedInput) -> bool {
-    let ParsedInput::Command(crate::command::SlashCommand::Domain(
-        crate::command::DomainSlashCommand::Schedule(Some(arg)),
-    )) = parsed
-    else {
+fn validate_slash_post_length(state: &mut AppState, parsed: &ParsedInput) -> bool {
+    let ParsedInput::Command(SlashCommand::Domain(cmd)) = parsed else {
         return true;
     };
-    let Ok(kerm_chat_core::scheduled::ScheduleCommandArg::TimeAndMessage { message, .. }) =
-        kerm_chat_core::scheduled::parse_schedule_command_arg_now(arg)
-    else {
-        return true;
-    };
-    ensure_post_length_within_limit(state, &message)
+    match cmd {
+        DomainSlashCommand::Schedule(Some(arg)) => match parse_schedule_command_arg_now(arg) {
+            Ok(ScheduleCommandArg::TimeAndMessage { message, .. }) => {
+                ensure_post_length_within_limit(state, &message)
+            }
+            _ => true,
+        },
+        DomainSlashCommand::Me(Some(action)) if !action.is_empty() => {
+            ensure_post_length_within_limit(state, &format!("_{action}_"))
+        }
+        DomainSlashCommand::Msg {
+            text: Some(text), ..
+        } => ensure_post_length_within_limit(state, text),
+        _ => true,
+    }
 }
 
 fn dispatch_plain_message(
@@ -228,11 +238,7 @@ fn dispatch_plain_message(
     raw_trimmed: &str,
     message: String,
 ) -> Vec<Effect> {
-    if target
-        .channel_id(state)
-        .is_some_and(|id| state.is_channel_deactivated_dm(id))
-    {
-        state.set_error(t!("composer.deactivated_dm_blocked").into_owned());
+    if reject_if_deactivated_dm(state, target.channel_id(state)) {
         return Vec::new();
     }
     if !ensure_post_length_within_limit(state, &message) {
@@ -286,8 +292,7 @@ pub(super) fn send_chat_message(
     ) else {
         return Vec::new();
     };
-    if state.is_channel_deactivated_dm(channel_id) {
-        state.set_error(t!("composer.deactivated_dm_blocked").into_owned());
+    if reject_if_deactivated_dm(state, Some(channel_id)) {
         return Vec::new();
     }
     if !ensure_post_length_within_limit(state, &message) {

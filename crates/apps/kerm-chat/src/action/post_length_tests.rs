@@ -172,3 +172,64 @@ fn oversized_scheduled_post_modal_slash_and_edit_are_blocked_and_preserve_text()
     assert_eq!(state.composer.lines().join("\n"), "0123456789x");
     Ok(())
 }
+
+#[test]
+fn oversized_slash_me_is_blocked_in_main_and_thread_composers() -> TestResult {
+    let _guard = crate::i18n::TestLocaleGuard::set("en");
+    let (mut state, ch_id, me_id) = seeded_length_state(10)?;
+
+    // Action is max_post_size - 1 (9 chars), so formatted `_{action}_` is 11 chars (> 10).
+    let raw = "/me 123456789";
+    state.replace_composer_text(raw);
+    let effects = press_enter(&mut state);
+    assert_blocked_with_error(&state, &effects);
+    assert_eq!(state.composer.lines().join("\n"), raw);
+    assert!(
+        state
+            .banner
+            .as_ref()
+            .is_some_and(|b| b.text.contains("11/10"))
+    );
+
+    // Same boundary check in the thread composer.
+    state.clear_banner();
+    let root = test_post(Uuid::from_u128(102), ch_id, me_id, "root");
+    state.open_thread(ch_id, root);
+    state.focus = FocusPane::ThreadComposer;
+    state.replace_thread_composer_text(raw);
+    let effects = press_enter(&mut state);
+    assert_blocked_with_error(&state, &effects);
+    assert_eq!(
+        state
+            .thread
+            .as_deref()
+            .map(|t| t.composer.lines().join("\n")),
+        Some(raw.to_owned())
+    );
+    assert!(
+        state
+            .banner
+            .as_ref()
+            .is_some_and(|b| b.text.contains("11/10"))
+    );
+    Ok(())
+}
+
+#[test]
+fn oversized_slash_msg_is_blocked_and_preserves_composer_text() -> TestResult {
+    let _guard = crate::i18n::TestLocaleGuard::set("en");
+    let (mut state, _, _) = seeded_length_state(10)?;
+
+    let raw = "/msg alice 12345678901";
+    state.replace_composer_text(raw);
+    let effects = press_enter(&mut state);
+    assert_blocked_with_error(&state, &effects);
+    assert_eq!(state.composer.lines().join("\n"), raw);
+    assert!(
+        state
+            .banner
+            .as_ref()
+            .is_some_and(|b| b.text.contains("11/10"))
+    );
+    Ok(())
+}
