@@ -9,6 +9,7 @@ use kerm_app::sanitize_display_text;
 use kerm_chat_api::models::channel::{ChannelCategory, ChannelType};
 use uuid::Uuid;
 
+use super::is_channel_entry_unread;
 use crate::domain::{
     ChannelEntry, SidebarHeader, SidebarRow, SidebarSectionTitle, effective_mention_count,
 };
@@ -173,6 +174,30 @@ pub fn sort_standard_sections(sections: &mut [ChannelSection]) {
             _ => {}
         }
     }
+}
+
+/// Filters sidebar sections and muted channels to unread entries plus the active channel anchor.
+///
+/// Retains entries matching [`is_channel_entry_unread`] or whose channel ID equals
+/// `active_channel_id`, and drops sections whose `items` become empty.
+#[must_use]
+pub fn filter_unread_sections(
+    sections: Vec<ChannelSection>,
+    muted: Vec<ChannelEntry>,
+    active_channel_id: Option<Uuid>,
+) -> (Vec<ChannelSection>, Vec<ChannelEntry>) {
+    let keep = |entry: &ChannelEntry| {
+        is_channel_entry_unread(entry) || Some(entry.channel.id) == active_channel_id
+    };
+    let filtered_sections = sections
+        .into_iter()
+        .filter_map(|mut section| {
+            section.items.retain(keep);
+            (!section.items.is_empty()).then_some(section)
+        })
+        .collect();
+    let filtered_muted = muted.into_iter().filter(keep).collect();
+    (filtered_sections, filtered_muted)
 }
 
 /// Appends a collapsible channel section header and (when expanded) its channel rows to `rows`.

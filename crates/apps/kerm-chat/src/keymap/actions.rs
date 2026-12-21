@@ -89,6 +89,8 @@ pub(crate) enum ChatGlobalAction {
     PrevUnreadChannel,
     /// Switch to the next unread channel in the sidebar.
     NextUnreadChannel,
+    /// Toggle the unread-only sidebar channel filter.
+    ToggleUnreadFilter,
     /// Directly focus the channel sidebar pane.
     FocusSidebar,
     /// Directly focus the main messages pane (or Threads list / narrow thread messages).
@@ -137,6 +139,11 @@ impl_chat_action_names!(
             NextUnreadChannel,
             "next_unread_channel",
             "Switch to next unread channel"
+        ),
+        (
+            ToggleUnreadFilter,
+            "toggle_unread_filter",
+            "Toggle unread-only sidebar filter"
         ),
         (FocusSidebar, "focus_sidebar", "Focus sidebar pane"),
         (FocusMessages, "focus_messages", "Focus messages pane"),

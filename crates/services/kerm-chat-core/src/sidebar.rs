@@ -26,8 +26,8 @@ pub use self::{
         CUSTOM_SECTION_PREFIX, ChannelSection, SECTION_CHANNELS, SECTION_DIRECT_MESSAGES,
         SECTION_FAVORITES, SECTION_MUTED, append_uncategorized_channels,
         category_matches_section_id, category_section_meta, custom_category_title,
-        custom_section_id, merge_or_push_section, ordered_categories, push_channel_section,
-        sort_standard_sections,
+        custom_section_id, filter_unread_sections, merge_or_push_section, ordered_categories,
+        push_channel_section, sort_standard_sections,
     },
 };
 use crate::{
@@ -580,6 +580,95 @@ mod tests {
             find_adjacent_unread_channel(&single_unread, Some(b_id), false),
             None
         );
+        Ok(())
+    }
+
+    fn unread_entry(id: u128, name: &str) -> Result<ChannelEntry, serde_json::Error> {
+        channel_entry_with_unread(
+            id,
+            name,
+            false,
+            ChannelUnreadSummary {
+                has_unread: true,
+                unread_count: 2,
+                ..ChannelUnreadSummary::default()
+            },
+        )
+    }
+
+    #[test]
+    fn filter_unread_sections_retains_unreads_mentions_and_active_anchor()
+    -> Result<(), serde_json::Error> {
+        let read_ch = channel_entry_with_unread(1, "Read", false, ChannelUnreadSummary::default())?;
+        let unread_ch = unread_entry(2, "Unread")?;
+        let dm_read =
+            channel_entry_with_unread(3, "Alice", false, ChannelUnreadSummary::default())?;
+        let muted_plain = muted_entry(4, "Noisy", 5, 0)?;
+        let muted_mention = muted_entry(5, "Alerts", 1, 1)?;
+        let (unread_id, dm_id, muted_plain_id, muted_mention_id) = (
+            unread_ch.channel.id,
+            dm_read.channel.id,
+            muted_plain.channel.id,
+            muted_mention.channel.id,
+        );
+        let make_sections = || {
+            vec![
+                ChannelSection {
+                    id: SECTION_CHANNELS.to_owned(),
+                    title: SidebarSectionTitle::Channels,
+                    items: vec![read_ch.clone(), unread_ch.clone()],
+                    muted: false,
+                },
+                ChannelSection {
+                    id: SECTION_DIRECT_MESSAGES.to_owned(),
+                    title: SidebarSectionTitle::DirectMessages,
+                    items: vec![dm_read.clone()],
+                    muted: false,
+                },
+            ]
+        };
+        let make_muted = || vec![muted_plain.clone(), muted_mention.clone()];
+
+        let (sections, muted) = filter_unread_sections(make_sections(), make_muted(), None);
+        assert_eq!(sections.len(), 1);
+        assert_eq!(sections[0].items[0].channel.id, unread_id);
+        assert_eq!(muted.len(), 1);
+        assert_eq!(muted[0].channel.id, muted_mention_id);
+
+        let (sections, muted) = filter_unread_sections(make_sections(), make_muted(), Some(dm_id));
+        assert_eq!(sections.len(), 2);
+        assert_eq!(sections[1].items[0].channel.id, dm_id);
+        assert_eq!(muted.len(), 1);
+
+        let (_sections, muted) =
+            filter_unread_sections(make_sections(), make_muted(), Some(muted_plain_id));
+        assert_eq!(muted.len(), 2);
+        assert_eq!(muted[0].channel.id, muted_plain_id);
+        Ok(())
+    }
+
+    #[test]
+    fn filter_unread_sections_handles_all_read_workspace() -> Result<(), serde_json::Error> {
+        let read_ch = channel_entry_with_unread(1, "Read", false, ChannelUnreadSummary::default())?;
+        let muted_plain = muted_entry(4, "Noisy", 5, 0)?;
+        let read_id = read_ch.channel.id;
+        let all_read = vec![ChannelSection {
+            id: SECTION_CHANNELS.to_owned(),
+            title: SidebarSectionTitle::Channels,
+            items: vec![read_ch],
+            muted: false,
+        }];
+
+        let (empty_sections, empty_muted) =
+            filter_unread_sections(all_read.clone(), vec![muted_plain], None);
+        assert!(empty_sections.is_empty());
+        assert!(empty_muted.is_empty());
+
+        let (anchored_sections, anchored_muted) =
+            filter_unread_sections(all_read, Vec::new(), Some(read_id));
+        assert_eq!(anchored_sections.len(), 1);
+        assert_eq!(anchored_sections[0].items[0].channel.id, read_id);
+        assert!(anchored_muted.is_empty());
         Ok(())
     }
 }

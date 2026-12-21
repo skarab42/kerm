@@ -97,7 +97,10 @@ fn help_keybinding_rows(km: &ChatKeymap) -> Vec<(String, String)> {
     push_help_group(
         &mut rows,
         &[
-            direct_focus_keys(km),
+            join_slash(&[
+                km.common.global.primary_key(CommonGlobalAction::FocusNext),
+                direct_focus_keys(km),
+            ]),
             km.messages
                 .primary_key(ChatMessagesAction::FocusComposer)
                 .or_else(|| km.sidebar.primary_key(ChatSidebarAction::FocusComposer)),
@@ -129,18 +132,22 @@ fn help_keybinding_rows(km: &ChatKeymap) -> Vec<(String, String)> {
     rows
 }
 
-fn help_switcher_key_parts(km: &ChatKeymap) -> [Option<String>; 4] {
+fn help_switcher_key_parts(km: &ChatKeymap) -> [Option<String>; 5] {
     [
         km.global.primary_key(ChatGlobalAction::QuickSwitcher),
         km.global.primary_key(ChatGlobalAction::Search),
         km.global.primary_key(ChatGlobalAction::OpenThreads),
         km.global.primary_key(ChatGlobalAction::OpenDrafts),
+        join_slash(&[
+            km.sidebar.primary_key(ChatSidebarAction::Mute),
+            km.sidebar
+                .primary_key(ChatSidebarAction::ChannelNotifications),
+        ]),
     ]
 }
 
-fn help_focus_key_parts(km: &ChatKeymap) -> [Option<String>; 4] {
+fn help_focus_key_parts(km: &ChatKeymap) -> [Option<String>; 3] {
     [
-        km.common.global.primary_key(CommonGlobalAction::FocusNext),
         pair_key(
             km.global.primary_key(ChatGlobalAction::PrevChannel),
             km.global.primary_key(ChatGlobalAction::NextChannel),
@@ -149,11 +156,7 @@ fn help_focus_key_parts(km: &ChatKeymap) -> [Option<String>; 4] {
             km.global.primary_key(ChatGlobalAction::PrevUnreadChannel),
             km.global.primary_key(ChatGlobalAction::NextUnreadChannel),
         ),
-        join_slash(&[
-            km.sidebar.primary_key(ChatSidebarAction::Mute),
-            km.sidebar
-                .primary_key(ChatSidebarAction::ChannelNotifications),
-        ]),
+        km.global.primary_key(ChatGlobalAction::ToggleUnreadFilter),
     ]
 }
 

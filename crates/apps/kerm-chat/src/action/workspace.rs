@@ -200,6 +200,7 @@ fn reset_workspace_channel_state(state: &mut AppState) {
     state.server_commands.clear();
     state.reminder_custom_date = true;
     state.max_post_size = kerm_chat_core::DEFAULT_MAX_POST_SIZE;
+    state.sidebar_unread_only = false;
     state.sidebar_rows.clear();
     state.selected_row = 0;
     state.channel_member_counts.clear();
@@ -293,7 +294,7 @@ fn activate_channel_view(state: &mut AppState, channel_id: Uuid) {
         state.focus = FocusPane::Composer;
         state.sync_composer_focus();
     }
-    state.active_channel_id = Some(channel_id);
+    state.set_active_channel_and_sync_filter(channel_id);
     state
         .realtime_sync
         .record_synced(crate::format::current_unix_ms());

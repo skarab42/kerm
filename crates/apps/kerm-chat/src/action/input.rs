@@ -218,6 +218,11 @@ fn apply_chat_global_action(state: &mut AppState, action: ChatGlobalAction) -> V
         }
         ChatGlobalAction::PrevUnreadChannel => jump_adjacent_unread_channel(state, false),
         ChatGlobalAction::NextUnreadChannel => jump_adjacent_unread_channel(state, true),
+        ChatGlobalAction::ToggleUnreadFilter => {
+            state.sidebar_unread_only = !state.sidebar_unread_only;
+            state.rebuild_sidebar();
+            Vec::new()
+        }
         ChatGlobalAction::FocusSidebar => focus_pane(state, FocusPane::Sidebar),
         ChatGlobalAction::FocusMessages => focus_messages_pane(state),
         ChatGlobalAction::FocusComposer => focus_main_composer(state),

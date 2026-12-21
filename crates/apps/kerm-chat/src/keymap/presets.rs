@@ -16,6 +16,7 @@ const GLOBAL_SHARED: &[(ChatGlobalAction, &[&str])] = &[
     (ChatGlobalAction::Search, &["Ctrl+F"]),
     (ChatGlobalAction::OpenThreads, &["Ctrl+T"]),
     (ChatGlobalAction::OpenDrafts, &["Alt+d"]),
+    (ChatGlobalAction::ToggleUnreadFilter, &["Ctrl+Shift+U"]),
     (ChatGlobalAction::FocusSidebar, &["Alt+1"]),
     (ChatGlobalAction::FocusMessages, &["Alt+2"]),
     (ChatGlobalAction::FocusComposer, &["Alt+3"]),

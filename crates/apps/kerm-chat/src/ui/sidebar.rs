@@ -3,7 +3,7 @@
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
-    style::Style,
+    style::{Modifier, Style},
     text::{Line, Span},
     widgets::{List, ListItem, ListState, Paragraph},
 };
@@ -14,10 +14,23 @@ use crate::state::{AppState, ChannelEntry, FocusPane, LoadStatus, SidebarRow};
 
 /// Renders the sidebar into `area`.
 pub(crate) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let sections = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Length(2), Constraint::Min(4)])
-        .split(area);
+    let (header_area, chip_area, list_area) = if state.sidebar_unread_only {
+        let sections = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Length(2),
+                Constraint::Length(1),
+                Constraint::Min(3),
+            ])
+            .split(area);
+        (sections[0], Some(sections[1]), sections[2])
+    } else {
+        let sections = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Length(2), Constraint::Min(4)])
+            .split(area);
+        (sections[0], None, sections[1])
+    };
 
     let brand = t!("app.name");
     let workspace = state
@@ -25,12 +38,27 @@ pub(crate) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         .map_or("…", |server| server.display_name.as_str());
     kerm_tui::render_brand_header(
         frame,
-        sections[0],
+        header_area,
         (&brand, workspace),
         state.focus == FocusPane::Sidebar,
         &state.theme,
     );
-    render_channel_list(frame, sections[1], state);
+    if let Some(chip) = chip_area {
+        render_unread_filter_chip(frame, chip, state);
+    }
+    render_channel_list(frame, list_area, state);
+}
+
+fn render_unread_filter_chip(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
+    let raw = format!("  ● {}", t!("sidebar.unread_filter_active"));
+    let text = truncate_to_width(&raw, usize::from(area.width));
+    let chip = Paragraph::new(Line::from(Span::styled(
+        text,
+        Style::default()
+            .fg(state.theme.accent)
+            .add_modifier(Modifier::BOLD),
+    )));
+    frame.render_widget(chip, area);
 }
 
 fn render_channel_list(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
