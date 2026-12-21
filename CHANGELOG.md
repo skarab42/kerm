@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.10](https://github.com/skarab42/kerm/compare/v0.1.9...v0.1.10) - 2026-12-20
+
+### Added
+
+- *(chat)* post actions — mark unread (U), copy permalink (K), and copy post ID (I) ([#221](https://github.com/skarab42/kerm/pull/221))
+- *(chat)* complete reconnect resync (deleted_posts) and HTTP retry/backoff on 429/5xx ([#220](https://github.com/skarab42/kerm/pull/220))
+- *(chat)* classify system ephemeral authors and render localized SYSTEM badge ([#201](https://github.com/skarab42/kerm/pull/201))
+- *(chat)* add message reminders (m action and /reminders modal) ([#200](https://github.com/skarab42/kerm/pull/200))
+- *(chat)* show ephemeral help-bar hints and guard unread divider ([#198](https://github.com/skarab42/kerm/pull/198))
+- *(chat)* render inline ephemeral posts and handle Pusher ephemeral_message ([#196](https://github.com/skarab42/kerm/pull/196))
+
+### Fixed
+
+- *(chat)* resolve 16 kChat parity bugs across real-time, sidebar, DMs, threads, and notifications ([#202](https://github.com/skarab42/kerm/pull/202))
+- *(workspace)* resolve all 34 findings from broad code audit ([#194](https://github.com/skarab42/kerm/pull/194))
+
+### Other
+
+- *(infra)* fix parallel test flakes and adopt cargo-nextest ([#219](https://github.com/skarab42/kerm/pull/219))
+
 ## [0.1.9](https://github.com/skarab42/kerm/compare/v0.1.8...v0.1.9) - 2026-12-19
 
 ### Added
