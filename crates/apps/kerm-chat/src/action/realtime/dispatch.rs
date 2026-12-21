@@ -18,7 +18,7 @@ use uuid::Uuid;
 use super::{push_active_channel_refresh, push_open_thread_refresh, push_status_refresh};
 use crate::{
     action::{Effect, QueryEffect, notify, search, threads_view},
-    state::{AppState, MainView},
+    state::{AppState, MainView, Overlay},
 };
 
 pub(super) fn handle_realtime_scope(
@@ -189,13 +189,19 @@ fn apply_realtime_post_mutation(state: &mut AppState, event_name: &str, data: &V
         EVENT_POST_EDITED => {
             if let Some(post) = extract_event_post(data) {
                 state.apply_realtime_post_edit(&post);
+                if let Overlay::PinnedPosts(modal) = &mut state.overlay {
+                    modal.upsert_or_remove_from_edit(&post);
+                }
             }
         }
         EVENT_POST_DELETED => {
-            if let Some((channel_id, post_id)) = extract_deleted_post_target(data)
-                && state.is_channel_visible(channel_id)
-            {
-                state.remove_post_by_id(post_id);
+            if let Some((channel_id, post_id)) = extract_deleted_post_target(data) {
+                if state.is_channel_visible(channel_id) {
+                    state.remove_post_by_id(post_id);
+                }
+                if let Overlay::PinnedPosts(modal) = &mut state.overlay {
+                    modal.remove_post(channel_id, post_id);
+                }
             }
         }
         _ => {}

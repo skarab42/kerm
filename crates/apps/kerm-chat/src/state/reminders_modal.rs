@@ -35,11 +35,7 @@ impl RemindersModalState {
 
     /// Clamps `selected` to the valid range of `entries`.
     pub(crate) const fn clamp_selected(&mut self) {
-        if self.entries.is_empty() {
-            self.selected = 0;
-        } else if self.selected >= self.entries.len() {
-            self.selected = self.entries.len() - 1;
-        }
+        super::overlays::clamp_list_index(&mut self.selected, self.entries.len());
     }
 
     /// Returns the currently highlighted reminder entry, if any.

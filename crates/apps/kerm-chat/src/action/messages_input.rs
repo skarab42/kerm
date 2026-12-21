@@ -15,7 +15,7 @@ use super::{
     params::{NewerPostsParams, OlderPostsParams, PostLoadParams},
     post_actions::{
         copy_selected_post_id, copy_selected_post_permalink, copy_selected_post_text,
-        mark_selected_post_unread,
+        mark_selected_post_unread, toggle_pin_selected_post,
     },
     reactions::open_reaction_picker_for_selected_post,
     remind_picker::open_remind_picker_for_selected_post,
@@ -87,6 +87,7 @@ fn handle_messages_post_action(state: &mut AppState, action: ChatMessagesAction)
         ChatMessagesAction::CopyPostId => copy_selected_post_id(state, false),
         ChatMessagesAction::MarkUnread => mark_selected_post_unread(state, false),
         ChatMessagesAction::Bookmark => toggle_bookmark_selected_post(state, false),
+        ChatMessagesAction::PinPost => toggle_pin_selected_post(state, false, false),
         ChatMessagesAction::PreviewMedia => preview_selected_media(state, false),
         ChatMessagesAction::OpenMedia => open_selected_media(state, false),
         ChatMessagesAction::SaveMedia => save_selected_media(state, false),

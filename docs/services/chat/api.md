@@ -98,6 +98,8 @@ All endpoints below target the **Workspace** host (`https://<subdomain>.kchat.in
 | Remove reaction | `DELETE /api/v4/users/me/posts/:postId/reactions/:emojiName` | URL-encode `emojiName`. |
 | Flagged posts | `GET /api/v4/users/me/posts/flagged?team_id=:teamId&page=<n>&per_page=<n>` | Saved/flagged messages → `PostList` (handles PHP `posts: []`). |
 | Flag / unflag post | `PUT /api/v4/users/me/preferences` / `POST /api/v4/users/me/preferences/delete` | `[{ user_id, category: "flagged_post", name: "<postId>", value: "true" }]` → `{ status: "OK" }`. |
+| Pin / unpin post | `POST /api/v4/posts/:postId/pin` / `POST /api/v4/posts/:postId/unpin` | Pins or unpins `postId` in its channel; returns `{ status: "OK" }`. |
+| Channel pinned posts | `GET /api/v4/channels/:channelId/pinned` | Lists pinned posts in `channelId` → `PostList` (handles PHP `posts: []`). |
 | Upload file | `POST /api/v4/files` | `multipart/form-data` (`channel_id`, `files`) → `{ file_infos: [FileInfo], client_ids }` (100 MB workspace max). |
 | Download file | `GET /api/v4/files/:fileId` | Returns raw binary file bytes (`HTTP 200`, no redirect) with `Authorization: Bearer`. |
 

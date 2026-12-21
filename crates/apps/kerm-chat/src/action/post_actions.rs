@@ -8,7 +8,7 @@ use uuid::Uuid;
 use super::{
     Effect, MediaEffect, PostEffect,
     notify::sync_window_title,
-    params::{CopyKind, MarkPostUnreadParams, MarkThreadUnreadParams},
+    params::{CopyKind, MarkPostUnreadParams, MarkThreadUnreadParams, SetPostPinnedParams},
 };
 use crate::state::AppState;
 
@@ -143,6 +143,51 @@ fn mark_channel_post_unread(
             user_id,
             post_id,
             prev_unread_divider_at,
+        },
+    ))]
+}
+
+/// Toggles pinned status on the currently selected post in `Messages` or `ThreadMessages`.
+///
+/// When `show_no_selection_hint` is `true` (e.g. invoked via `/pin` from the composer) and no
+/// post is selected, surfaces a localized info notice instead of silently returning.
+pub(super) fn toggle_pin_selected_post(
+    state: &mut AppState,
+    in_thread: bool,
+    show_no_selection_hint: bool,
+) -> Vec<Effect> {
+    let Some(post) = state.selected_post(in_thread) else {
+        if show_no_selection_hint {
+            state.set_info(t!("messages.pin_no_selection").into_owned());
+        }
+        return Vec::new();
+    };
+    if post.is_ephemeral() {
+        state.set_info(t!("messages.ephemeral_action_unsupported").into_owned());
+        return Vec::new();
+    }
+    let post_id = post.id;
+    let next_pinned = !post.is_pinned;
+    let Some(server) = state.active_server() else {
+        return Vec::new();
+    };
+    let (subdomain, generation) = (server.name.clone(), state.workspace_generation);
+    let request_id = state.next_pin_request_id();
+    state.pin_request_ids.insert(post_id, request_id);
+    state.set_post_pinned_local(post_id, next_pinned);
+    let msg = if next_pinned {
+        t!("messages.post_pinned")
+    } else {
+        t!("messages.post_unpinned")
+    };
+    state.set_info(msg.into_owned());
+    vec![Effect::Post(PostEffect::SetPostPinned(
+        SetPostPinnedParams {
+            generation,
+            request_id,
+            subdomain,
+            post_id,
+            pinned: next_pinned,
         },
     ))]
 }

@@ -2220,3 +2220,115 @@ async fn get_channel_stats_fetches_expected_endpoint_and_decodes_stats()
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn pin_and_unpin_post_encode_expected_requests_and_accept_200_and_204()
+-> Result<(), Box<dyn std::error::Error>> {
+    let sub = Subdomain::parse("acme")?;
+    let post_id = Uuid::from_u128(301);
+    let pin_line = format!("POST /api/v4/posts/{post_id}/pin HTTP/1.1");
+    let unpin_line = format!("POST /api/v4/posts/{post_id}/unpin HTTP/1.1");
+
+    // 200 {"status":"OK"}
+    let (url, rx) = spawn_single_response_server(json_ok_response(r#"{"status":"OK"}"#))?;
+    make_client(url)?.pin_post(&sub, post_id).await?;
+    let req = rx.recv()?;
+    assert_eq!(req.request_line, pin_line);
+    assert_eq!(req.body, "");
+
+    // 204 No Content
+    let (url, rx) =
+        spawn_single_response_server("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n")?;
+    make_client(url)?.pin_post(&sub, post_id).await?;
+    let req = rx.recv()?;
+    assert_eq!(req.request_line, pin_line);
+    assert_eq!(req.body, "");
+
+    // unpin 200 {"status":"OK"}
+    let (url, rx) = spawn_single_response_server(json_ok_response(r#"{"status":"OK"}"#))?;
+    make_client(url)?.unpin_post(&sub, post_id).await?;
+    let req = rx.recv()?;
+    assert_eq!(req.request_line, unpin_line);
+    assert_eq!(req.body, "");
+
+    // unpin 204 No Content
+    let (url, rx) =
+        spawn_single_response_server("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n")?;
+    make_client(url)?.unpin_post(&sub, post_id).await?;
+    let req = rx.recv()?;
+    assert_eq!(req.request_line, unpin_line);
+    assert_eq!(req.body, "");
+    Ok(())
+}
+
+#[tokio::test]
+async fn pin_and_unpin_post_propagate_http_errors() -> Result<(), Box<dyn std::error::Error>> {
+    let sub = Subdomain::parse("acme")?;
+    let post_id = Uuid::from_u128(302);
+
+    let forbidden_body = r#"{"id":"api.context.permissions.app_error","message":"forbidden"}"#;
+    let forbidden_resp = format!(
+        "HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{forbidden_body}",
+        forbidden_body.len()
+    );
+    let (url, rx) = spawn_single_response_server(forbidden_resp)?;
+    let err = make_client(url)?.pin_post(&sub, post_id).await;
+    let _ = rx.recv()?;
+    assert!(matches!(err, Err(ApiError::Forbidden { .. })));
+
+    let not_found_body = r#"{"message":"post not found"}"#;
+    let not_found_resp = format!(
+        "HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{not_found_body}",
+        not_found_body.len()
+    );
+    let (url, rx) = spawn_single_response_server(not_found_resp)?;
+    let err = make_client(url)?.unpin_post(&sub, post_id).await;
+    let _ = rx.recv()?;
+    assert!(matches!(err, Err(ApiError::HttpStatus { status: 404, .. })));
+    Ok(())
+}
+
+#[tokio::test]
+async fn list_pinned_posts_decodes_posts_empty_php_array_and_propagates_errors()
+-> Result<(), Box<dyn std::error::Error>> {
+    let sub = Subdomain::parse("acme")?;
+    let channel_id = Uuid::from_u128(310);
+    let post_id = Uuid::from_u128(311);
+    let user_id = Uuid::from_u128(312);
+    let expected_line = format!("GET /api/v4/channels/{channel_id}/pinned HTTP/1.1");
+
+    // Populated PostList with is_pinned: true
+    let populated = format!(
+        r#"{{"order":["{post_id}"],"posts":{{"{post_id}":{{"id":"{post_id}","channel_id":"{channel_id}","user_id":"{user_id}","message":"pinned notice","create_at":1700000000000,"is_pinned":true}}}},"next_post_id":"","prev_post_id":"","has_next":false}}"#
+    );
+    let (url, rx) = spawn_single_response_server(json_ok_response(&populated))?;
+    let list = make_client(url)?
+        .list_pinned_posts(&sub, channel_id)
+        .await?;
+    assert_eq!(list.order, vec![post_id]);
+    assert!(list.posts.get(&post_id).is_some_and(|p| p.is_pinned));
+    assert_eq!(rx.recv()?.request_line, expected_line);
+
+    // PHP empty array coercion ("posts": [])
+    let empty_php =
+        r#"{"order":[],"posts":[],"next_post_id":"","prev_post_id":"","has_next":false}"#;
+    let (url, rx) = spawn_single_response_server(json_ok_response(empty_php))?;
+    let empty_list = make_client(url)?
+        .list_pinned_posts(&sub, channel_id)
+        .await?;
+    assert_eq!(empty_list.order, Vec::<Uuid>::new());
+    assert!(empty_list.posts.is_empty());
+    assert_eq!(rx.recv()?.request_line, expected_line);
+
+    // HTTP error propagation
+    let forbidden_body = r#"{"id":"api.context.permissions.app_error","message":"forbidden"}"#;
+    let forbidden_resp = format!(
+        "HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{forbidden_body}",
+        forbidden_body.len()
+    );
+    let (url, rx) = spawn_single_response_server(forbidden_resp)?;
+    let err = make_client(url)?.list_pinned_posts(&sub, channel_id).await;
+    let _ = rx.recv()?;
+    assert!(matches!(err, Err(ApiError::Forbidden { .. })));
+    Ok(())
+}

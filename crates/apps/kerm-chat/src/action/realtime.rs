@@ -161,6 +161,9 @@ fn push_workspace_resync_effects(
     if matches!(state.overlay, Overlay::RemindersModal(_)) {
         effects.extend(super::reminders_modal::load_reminders_effect(state));
     }
+    if matches!(state.overlay, Overlay::PinnedPosts(_)) {
+        effects.extend(super::pinned_modal::reload_open_pinned_modal(state));
+    }
     if let Some(team_id) = state
         .active_server()
         .map(kerm_chat_api::models::server::Server::effective_team_id)

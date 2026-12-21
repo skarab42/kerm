@@ -119,6 +119,7 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         Overlay::ScheduleModal(m) => super::schedule_modal::render(frame, area, state, m),
         Overlay::RemindPicker(m) => super::remind_picker::render(frame, area, state, m),
         Overlay::RemindersModal(m) => super::reminders_modal::render(frame, area, state, m),
+        Overlay::PinnedPosts(m) => super::pinned_modal::render(frame, area, state, m),
         Overlay::Update(m) => render_update_or_whats_new(
             frame,
             area,

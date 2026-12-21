@@ -36,6 +36,11 @@ mod onboarding;
 mod overlays;
 mod permalink_card;
 #[cfg(test)]
+mod pin_tests;
+mod pinned_modal;
+#[cfg(test)]
+mod pinned_modal_tests;
+#[cfg(test)]
 mod post_actions_tests;
 mod post_items_picker;
 mod reaction_picker;
@@ -62,6 +67,7 @@ mod thread_chrome;
 mod threads_view;
 #[cfg(test)]
 mod threads_view_tests;
+mod two_line_modal;
 mod webhook_attachments;
 #[cfg(test)]
 mod wide_content_tests;

@@ -40,6 +40,7 @@ impl AppState {
             Overlay::ChannelNotify(modal) => modal.saving,
             Overlay::RemindPicker(modal) => modal.submitting,
             Overlay::RemindersModal(modal) => modal.is_busy(),
+            Overlay::PinnedPosts(modal) => modal.loading,
             _ => false,
         }
     }

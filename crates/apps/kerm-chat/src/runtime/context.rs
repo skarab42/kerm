@@ -19,6 +19,7 @@ use super::{
     api_tasks::{RefreshChannelsJob, RefreshStatusesParams},
     draft_tasks::DraftTaskKey,
     load_error_to_action,
+    pin_tasks::PinTaskKey,
     refresh_tasks::{DraftsRefreshParams, WorkspaceRefreshParams},
     search_tasks::BookmarkTaskKey,
     send_action, unauthorized_action,
@@ -49,6 +50,7 @@ pub(super) struct RuntimeContext {
     pub(super) threads_list_refresh: RefreshCoalescer<ThreadsListLoadParams>,
     pub(super) draft_tasks: SerializedWriteQueue<DraftTaskKey>,
     pub(super) bookmark_tasks: SerializedWriteQueue<BookmarkTaskKey>,
+    pub(super) pin_tasks: SerializedWriteQueue<PinTaskKey>,
     pub(super) mention_search_task: Option<JoinHandle<()>>,
     #[cfg(test)]
     pub(super) fake_io: bool,
@@ -94,6 +96,7 @@ impl RuntimeContext {
             threads_list_refresh: RefreshCoalescer::default(),
             draft_tasks: SerializedWriteQueue::new(),
             bookmark_tasks: SerializedWriteQueue::new(),
+            pin_tasks: SerializedWriteQueue::new(),
             mention_search_task: None,
             #[cfg(test)]
             fake_io: true,

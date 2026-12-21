@@ -79,6 +79,8 @@ pub(crate) enum ChatGlobalAction {
     OpenThreads,
     /// Open the dedicated Drafts & Scheduled view (`Drafts` / `Scheduled`).
     OpenDrafts,
+    /// Open the channel Pinned Posts modal.
+    OpenPinned,
     /// Toggle the keyboard shortcuts & slash commands help modal.
     ToggleHelp,
     /// Switch to the previous channel in the sidebar.
@@ -125,6 +127,7 @@ impl_chat_action_names!(
             "open_drafts",
             "Open dedicated Drafts & Scheduled view"
         ),
+        (OpenPinned, "open_pinned", "Open channel Pinned Posts modal"),
         (
             ToggleHelp,
             "toggle_help",

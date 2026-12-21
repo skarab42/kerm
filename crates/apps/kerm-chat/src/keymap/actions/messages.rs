@@ -47,6 +47,8 @@ pub(crate) enum ChatMessagesAction {
     Copy,
     /// Toggle saved/bookmarked status on the selected message.
     Bookmark,
+    /// Toggle pinned status on the selected message.
+    PinPost,
     /// Open the reminder picker for the selected message.
     Remind,
     /// Mark the active channel or open thread unread starting from the selected message.
@@ -96,6 +98,7 @@ impl_chat_action_names!(
         (React, "react", "Add or toggle emoji reaction"),
         (Copy, "copy", "Copy selected message text"),
         (Bookmark, "bookmark", "Save or unsave selected message"),
+        (PinPost, "pin_post", "Pin or unpin selected message"),
         (Remind, "remind", "Set a reminder for the selected message"),
         (
             MarkUnread,

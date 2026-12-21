@@ -5,9 +5,12 @@ use uuid::Uuid;
 use super::ChatClient;
 use crate::{
     ApiError, Subdomain,
-    models::channel::{
-        Channel, ChannelCategory, ChannelStats, UpdateChannelCategoryRequest,
-        UpdateChannelNotifyPropsRequest,
+    models::{
+        channel::{
+            Channel, ChannelCategory, ChannelStats, UpdateChannelCategoryRequest,
+            UpdateChannelNotifyPropsRequest,
+        },
+        post::PostList,
     },
     validation::validate_non_empty,
 };
@@ -109,6 +112,16 @@ impl ChatClient {
         channel_id: Uuid,
     ) -> Result<ChannelStats, ApiError> {
         self.get_json(subdomain, &format!("/api/v4/channels/{channel_id}/stats"))
+            .await
+    }
+
+    /// Lists pinned posts in channel `id` (`GET /api/v4/channels/:channelId/pinned`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError`] on transport, HTTP status, or JSON decoding failure.
+    pub async fn list_pinned_posts(&self, sub: &Subdomain, id: Uuid) -> Result<PostList, ApiError> {
+        self.get_json(sub, &format!("/api/v4/channels/{id}/pinned"))
             .await
     }
 }

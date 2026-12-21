@@ -1,5 +1,7 @@
 //! Chronological post buffer, bidirectional pagination, edit merging, reactions, and read receipts.
 
+mod merge;
+
 use std::{
     collections::{HashMap, HashSet},
     hash::BuildHasher,
@@ -8,6 +10,7 @@ use std::{
 use kerm_chat_api::models::post::{Post, PostList, PostMetadata, Reaction};
 use uuid::Uuid;
 
+pub use self::merge::{merge_edited_post, preserve_missing_metadata};
 use crate::{
     domain::PaginationState,
     model::{MAX_CHANNEL_POSTS_BUFFER, POSTS_PAGE_SIZE},
@@ -176,6 +179,18 @@ impl PostBuffer {
         self.posts.len() != before
     }
 
+    /// Updates `post_id`'s pinned flag in place, returning `true` if the value changed.
+    pub fn set_pinned(&mut self, post_id: Uuid, pinned: bool) -> bool {
+        let Some(post) = self.posts.iter_mut().find(|p| p.id == post_id) else {
+            return false;
+        };
+        if post.is_pinned == pinned {
+            return false;
+        }
+        post.is_pinned = pinned;
+        true
+    }
+
     /// Returns the latest non-system, non-ephemeral, non-integration post in this buffer authored
     /// by `me_id`.
     #[must_use]
@@ -315,35 +330,6 @@ pub fn next_selected_post_id(posts: &[Post], current: Option<Uuid>, delta: isize
             },
         );
     Some(ids[next_idx])
-}
-
-/// Replaces `existing` with `incoming` while preserving reply counts and metadata omitted by
-/// partial edit events.
-pub fn merge_edited_post(existing: &mut Post, mut incoming: Post) {
-    if incoming.reply_count == 0 {
-        incoming.reply_count = existing.reply_count;
-    }
-    if incoming.last_reply_at.is_none() {
-        incoming.last_reply_at = existing.last_reply_at;
-    }
-    preserve_missing_metadata(existing, &mut incoming);
-    *existing = incoming;
-}
-
-/// Preserves reactions and file attachments from `existing` when `incoming` omits them.
-pub fn preserve_missing_metadata(existing: &mut Post, incoming: &mut Post) {
-    match (&mut incoming.metadata, &mut existing.metadata) {
-        (None, Some(_)) => incoming.metadata = existing.metadata.take(),
-        (Some(in_meta), Some(ex_meta)) => {
-            if in_meta.reactions.is_empty() && !ex_meta.reactions.is_empty() {
-                in_meta.reactions = std::mem::take(&mut ex_meta.reactions);
-            }
-            if in_meta.files.is_empty() && !ex_meta.files.is_empty() {
-                in_meta.files = std::mem::take(&mut ex_meta.files);
-            }
-        }
-        _ => {}
-    }
 }
 
 #[cfg(test)]
@@ -507,6 +493,31 @@ mod tests {
         );
         assert!(empty_viewed.is_empty());
         assert!(only_ephemeral.latest_own_post(me_id).is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn set_pinned_updates_flag_and_reports_only_actual_changes() -> Result<(), serde_json::Error> {
+        let p1 = make_post(1, 1_000, "hello")?;
+        let p1_id = p1.id;
+        let missing_id = Uuid::from_u128(999);
+        let mut buffer = PostBuffer::with_posts(vec![p1]);
+
+        assert!(!buffer.posts[0].is_pinned);
+        // Unchanged (already false)
+        assert!(!buffer.set_pinned(p1_id, false));
+        assert!(!buffer.posts[0].is_pinned);
+        // Changed false -> true
+        assert!(buffer.set_pinned(p1_id, true));
+        assert!(buffer.posts[0].is_pinned);
+        // Unchanged (already true)
+        assert!(!buffer.set_pinned(p1_id, true));
+        assert!(buffer.posts[0].is_pinned);
+        // Changed true -> false
+        assert!(buffer.set_pinned(p1_id, false));
+        assert!(!buffer.posts[0].is_pinned);
+        // Missing post
+        assert!(!buffer.set_pinned(missing_id, true));
         Ok(())
     }
 }

@@ -45,6 +45,11 @@ mod notify_tests;
 mod onboarding;
 mod overlays;
 pub(crate) mod params;
+#[cfg(test)]
+mod pin_tests;
+mod pinned_modal;
+#[cfg(test)]
+mod pinned_modal_tests;
 mod post_actions;
 #[cfg(test)]
 mod post_actions_tests;

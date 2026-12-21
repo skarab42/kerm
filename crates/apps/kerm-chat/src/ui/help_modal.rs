@@ -17,7 +17,11 @@ const HELP_CMD_OVERRIDES: &[(&str, &str, Option<&str>)] = &[
     ("join", "/join | /ws", Some("help_modal.cmd_join_ws")),
     ("msg", "/msg | /me", Some("help_modal.cmd_msg_me")),
     ("meet", "/meet [target|web|…]", None),
-    ("mute", "/mute | /unmute", None),
+    (
+        "mute",
+        "/mute | /unmute | /pin | /pins",
+        Some("help_modal.cmd_mute_pin"),
+    ),
     (
         "search",
         "/search | /saved | /reminders",
@@ -136,12 +140,15 @@ fn help_direct_focus_key_parts(km: &ChatKeymap) -> [Option<String>; 4] {
     ]
 }
 
-fn help_switcher_key_parts(km: &ChatKeymap) -> [Option<String>; 5] {
+fn help_switcher_key_parts(km: &ChatKeymap) -> [Option<String>; 4] {
     [
         km.global.primary_key(ChatGlobalAction::QuickSwitcher),
         km.global.primary_key(ChatGlobalAction::Search),
-        km.global.primary_key(ChatGlobalAction::OpenThreads),
-        km.global.primary_key(ChatGlobalAction::OpenDrafts),
+        join_slash(&[
+            km.global.primary_key(ChatGlobalAction::OpenThreads),
+            km.global.primary_key(ChatGlobalAction::OpenDrafts),
+            km.global.primary_key(ChatGlobalAction::OpenPinned),
+        ]),
         join_slash(&[
             km.sidebar.primary_key(ChatSidebarAction::Mute),
             km.sidebar
@@ -177,6 +184,7 @@ fn help_message_key_parts(km: &ChatKeymap) -> [Option<String>; 2] {
             km.messages.primary_key(ChatMessagesAction::React),
             km.messages.primary_key(ChatMessagesAction::Copy),
             km.messages.primary_key(ChatMessagesAction::Bookmark),
+            km.messages.primary_key(ChatMessagesAction::PinPost),
             km.messages.primary_key(ChatMessagesAction::Remind),
         ]),
     ]
@@ -230,6 +238,8 @@ fn help_command_rows() -> Vec<(String, String)> {
                 "ws" | "me"
                     | "unmute"
                     | "saved"
+                    | "pin"
+                    | "pins"
                     | "reminders"
                     | "threads"
                     | "schedule"

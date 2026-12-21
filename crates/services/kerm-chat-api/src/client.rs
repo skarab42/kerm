@@ -269,4 +269,9 @@ impl ChatClient {
             .await
             .map(|_| ())
     }
+
+    async fn post_empty_discard(&self, subdomain: &Subdomain, path: &str) -> Result<(), ApiError> {
+        let url = self.resolver.workspace_url(subdomain, path)?;
+        self.send_bytes(self.http.post(url)).await.map(|_| ())
+    }
 }

@@ -23,8 +23,8 @@ pub(crate) enum CachedMarkdownBlock {
         lines: Vec<Vec<LinkedSpan>>,
         max_line_w: usize,
     },
-    /// Trailing grouped-edited suffix line emitted after a trailing wide block.
-    SuffixLine(Span<'static>),
+    /// Trailing grouped-metadata suffix line emitted after a trailing wide block.
+    SuffixLine(Vec<Span<'static>>),
 }
 
 /// One cached Markdown render call inside a post (body, webhook attachment, or permalink quote).

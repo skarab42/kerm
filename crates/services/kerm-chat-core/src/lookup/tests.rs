@@ -1,8 +1,8 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use kerm_chat_api::models::{
     channel::{Channel, ChannelType, ChannelUnreadSummary},
-    post::Post,
+    post::{Post, PostList},
     user::{CustomStatus, User},
 };
 use serde_json::json;
@@ -11,7 +11,7 @@ use uuid::Uuid;
 use super::{
     SavedPostLookupContext, SwitcherItem, channel_display_target, dm_picker_candidates,
     existing_dm_for_user, filtered_saved_posts, filtered_switcher_entries, filtered_switcher_items,
-    find_channel_by_query, find_exact_cached_user, parse_custom_status_arg,
+    find_channel_by_query, find_exact_cached_user, ordered_pinned_posts, parse_custom_status_arg,
 };
 use crate::domain::ChannelEntry;
 
@@ -250,4 +250,48 @@ fn channel_display_target_formats_private_fallback_with_space_matching_entry() {
         channel_display_target(&[], &[private_channel], entry.channel.id),
         "🔒 secret"
     );
+}
+
+#[test]
+fn ordered_pinned_posts_sorts_newest_first_excludes_deleted_and_breaks_ties_by_id()
+-> Result<(), serde_json::Error> {
+    let ch_id = Uuid::from_u128(10);
+    let user_id = Uuid::from_u128(20);
+    let make_post =
+        |id: u128, create_at: u64, delete_at: Option<u64>| -> Result<Post, serde_json::Error> {
+            serde_json::from_value(json!({
+                "id": Uuid::from_u128(id),
+                "channel_id": ch_id,
+                "user_id": user_id,
+                "message": format!("post {id}"),
+                "create_at": create_at,
+                "delete_at": delete_at,
+                "is_pinned": true,
+            }))
+        };
+
+    let oldest = make_post(1, 1_000, None)?;
+    let tie_low = make_post(2, 2_000, None)?;
+    let tie_high = make_post(5, 2_000, None)?;
+    let deleted = make_post(4, 3_000, Some(3_500))?;
+    let newest = make_post(3, 4_000, Some(0))?;
+
+    let mut posts = BTreeMap::new();
+    for post in [&oldest, &tie_low, &tie_high, &deleted, &newest] {
+        posts.insert(post.id, post.clone());
+    }
+    // Deliberately supply an unsorted server order to verify deterministic sorting.
+    let list = PostList {
+        order: vec![oldest.id, tie_low.id, deleted.id, tie_high.id, newest.id],
+        posts,
+        next_post_id: None,
+        prev_post_id: None,
+        has_next: false,
+        has_limitation: false,
+    };
+
+    let ordered = ordered_pinned_posts(&list);
+    let ids: Vec<Uuid> = ordered.iter().map(|p| p.id).collect();
+    assert_eq!(ids, vec![newest.id, tie_high.id, tie_low.id, oldest.id]);
+    Ok(())
 }

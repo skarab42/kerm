@@ -17,7 +17,7 @@ use crate::{
         },
         post_actions::{
             copy_selected_post_id, copy_selected_post_permalink, copy_selected_post_text,
-            mark_selected_post_unread,
+            mark_selected_post_unread, toggle_pin_selected_post,
         },
         reactions::open_reaction_picker_for_selected_post,
         remind_picker::open_remind_picker_for_selected_post,
@@ -122,6 +122,7 @@ fn handle_thread_post_action(state: &mut AppState, action: ChatMessagesAction) -
         ChatMessagesAction::CopyPostId => copy_selected_post_id(state, true),
         ChatMessagesAction::MarkUnread => mark_selected_post_unread(state, true),
         ChatMessagesAction::Bookmark => toggle_bookmark_selected_post(state, true),
+        ChatMessagesAction::PinPost => toggle_pin_selected_post(state, true, false),
         ChatMessagesAction::PreviewMedia => preview_selected_media(state, true),
         ChatMessagesAction::OpenMedia => open_selected_media(state, true),
         ChatMessagesAction::SaveMedia => save_selected_media(state, true),
