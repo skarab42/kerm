@@ -1,7 +1,7 @@
 //! Contextual help-bar key hints for a selected message in the channel or thread stream.
 
 use kerm_chat_api::models::post::Post;
-use kerm_chat_core::attachments as att;
+use kerm_chat_core::{attachments as att, messages::post_has_truncatable_voice_transcript};
 use kerm_tui::CommonGlobalAction;
 
 use super::{pair_key, push_key};
@@ -27,7 +27,7 @@ pub(super) fn selected_message_help_entries(
     let km = &state.keymap;
     let mut items = Vec::new();
     push_message_action_keys(&mut items, state, post, in_thread);
-    append_media_help_keys(&mut items, state, post);
+    append_media_help_keys(&mut items, state, post, in_thread);
     if let Some(post) = post
         && state
             .stream_ref(in_thread)
@@ -94,11 +94,17 @@ fn append_media_help_keys(
     items: &mut Vec<(String, String)>,
     state: &AppState,
     post: Option<&Post>,
+    in_thread: bool,
 ) {
     let Some(post) = post else {
         return;
     };
     let sub = state.active_server().map_or("", |s| s.name.as_str());
+    let open_label = if post.is_voice() {
+        "help.play"
+    } else {
+        "help.open"
+    };
     let checks = [
         (
             !att::extract_permalink_targets(post, sub).is_empty(),
@@ -113,7 +119,7 @@ fn append_media_help_keys(
         (
             att::post_has_openable(post),
             ChatMessagesAction::OpenMedia,
-            "help.open",
+            open_label,
         ),
         (
             att::first_post_file(post).is_some(),
@@ -126,4 +132,32 @@ fn append_media_help_keys(
             push_key(items, state.keymap.messages.primary_key(action), label);
         }
     }
+    append_voice_transcript_help_key(items, state, post, in_thread);
+}
+
+fn append_voice_transcript_help_key(
+    items: &mut Vec<(String, String)>,
+    state: &AppState,
+    post: &Post,
+    in_thread: bool,
+) {
+    if !post_has_truncatable_voice_transcript(post) {
+        return;
+    }
+    let expanded = state
+        .stream_ref(in_thread)
+        .is_some_and(|s| s.is_transcript_expanded(post.id));
+    let label = if expanded {
+        "help.transcript_less"
+    } else {
+        "help.transcript_more"
+    };
+    push_key(
+        items,
+        state
+            .keymap
+            .messages
+            .primary_key(ChatMessagesAction::ToggleTranscript),
+        label,
+    );
 }

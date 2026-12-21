@@ -41,12 +41,17 @@ impl BodyLayout {
 
 /// Rendering options for a single post block inside a channel or thread stream.
 #[derive(Debug, Clone, Copy)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent per-post render flags passed from channel and thread stream builders"
+)]
 pub(super) struct PostRenderOptions {
     pub(super) grouped: bool,
     pub(super) selected: bool,
     pub(super) max_width: u16,
     pub(super) show_reply_badge: bool,
     pub(super) scroll_x: u16,
+    pub(super) transcript_expanded: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -118,17 +123,10 @@ pub(super) fn append_post_lines(
         scroll_x: opts.scroll_x,
         active_scrollbar: opts.selected,
     };
-    append_post_body(
-        lines,
-        post,
-        gutter,
-        (
-            (opts.grouped && is_edited, opts.grouped && post.is_pinned),
-            layout,
-        ),
-        state,
-    );
-    append_post_footer(lines, post, gutter, (opts.show_reply_badge, layout), state);
+    let body_flags = (opts.grouped && is_edited, opts.grouped && post.is_pinned);
+    append_post_body(lines, post, gutter, (body_flags, layout), state);
+    let footer_opts = (opts.show_reply_badge, opts.transcript_expanded, layout);
+    append_post_footer(lines, post, gutter, footer_opts, state);
 }
 
 fn append_post_body(
@@ -204,11 +202,11 @@ fn append_post_footer(
     lines: &mut RenderedLines,
     post: &Post,
     gutter: Gutter,
-    footer_opts: (bool, BodyLayout),
+    footer_opts: (bool, bool, BodyLayout),
     state: &AppState,
 ) {
-    let (show_reply_badge, layout) = footer_opts;
-    append_attachments(lines, post, gutter, layout, state);
+    let (show_reply_badge, transcript_expanded, layout) = footer_opts;
+    append_attachments(lines, post, gutter, (layout, transcript_expanded), state);
     append_reactions(lines, post, gutter.glyph, gutter.color, state);
     if show_reply_badge {
         append_reply_badge(lines, post, gutter.glyph, gutter.color, state);

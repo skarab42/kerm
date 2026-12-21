@@ -178,6 +178,7 @@ fn build_thread_lines(
             max_width: builder.width,
             show_reply_badge: false,
             scroll_x: thread.stream.post_scroll_x(root.id),
+            transcript_expanded: thread.stream.is_transcript_expanded(root.id),
         };
         builder.push_post(root, opts, state);
     }
@@ -238,6 +239,7 @@ fn push_thread_replies(
             max_width: builder.width,
             show_reply_badge: false,
             scroll_x: thread.stream.post_scroll_x(reply.id),
+            transcript_expanded: thread.stream.is_transcript_expanded(reply.id),
         };
         builder.push_post(reply, opts, state);
         last_author = AuthorGroupKey::from_post(reply, state.me.as_ref(), &state.users);

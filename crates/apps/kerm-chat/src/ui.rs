@@ -68,6 +68,9 @@ mod threads_view;
 #[cfg(test)]
 mod threads_view_tests;
 mod two_line_modal;
+mod voice_card;
+#[cfg(test)]
+mod voice_card_tests;
 mod webhook_attachments;
 #[cfg(test)]
 mod wide_content_tests;

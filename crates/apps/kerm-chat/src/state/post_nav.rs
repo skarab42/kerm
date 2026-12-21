@@ -170,6 +170,8 @@ impl AppState {
         if thread.stream.selected_post_id == Some(post_id) {
             thread.stream.selected_post_id = None;
         }
+        thread.stream.post_scroll_x.remove(&post_id);
+        thread.stream.expanded_transcripts.remove(&post_id);
         if thread
             .session
             .remove_reply(&mut thread.stream.buffer, post_id)
@@ -257,7 +259,7 @@ pub(super) fn compute_scroll_for_selection(
     let new_top = if start_line < top {
         start_line
     } else if end_line > bottom {
-        end_line.saturating_sub(view_h)
+        end_line.saturating_sub(view_h).min(start_line)
     } else {
         return None;
     };

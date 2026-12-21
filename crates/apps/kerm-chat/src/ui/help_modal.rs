@@ -108,16 +108,19 @@ fn help_keybinding_rows(km: &ChatKeymap) -> Vec<(String, String)> {
         &help_message_key_parts(km),
         "help_modal.key_messages",
     );
-    push_help_group(
+    push_help_group_sep(
         &mut rows,
         &[
             help_post_extra_keys(km),
             km.global.primary_key(ChatGlobalAction::OpenDmPicker),
-            km.global.primary_key(ChatGlobalAction::ToggleHelp),
-            km.messages
-                .primary_key(ChatMessagesAction::OpenHelp)
-                .or_else(|| km.sidebar.primary_key(ChatSidebarAction::OpenHelp)),
+            join_slash(&[
+                km.global.primary_key(ChatGlobalAction::ToggleHelp),
+                km.messages
+                    .primary_key(ChatMessagesAction::OpenHelp)
+                    .or_else(|| km.sidebar.primary_key(ChatSidebarAction::OpenHelp)),
+            ]),
         ],
+        "·",
         "help_modal.key_post_actions",
     );
     rows
@@ -196,6 +199,8 @@ fn help_post_extra_keys(km: &ChatKeymap) -> Option<String> {
         km.messages.primary_key(ChatMessagesAction::MarkUnread),
         km.messages.primary_key(ChatMessagesAction::CopyPermalink),
         km.messages.primary_key(ChatMessagesAction::CopyPostId),
+        km.messages
+            .primary_key(ChatMessagesAction::ToggleTranscript),
     ])
 }
 
@@ -218,9 +223,18 @@ fn direct_focus_keys(km: &ChatKeymap) -> Option<String> {
 }
 
 fn push_help_group(rows: &mut Vec<(String, String)>, parts: &[Option<String>], i18n_key: &str) {
+    push_help_group_sep(rows, parts, " · ", i18n_key);
+}
+
+fn push_help_group_sep(
+    rows: &mut Vec<(String, String)>,
+    parts: &[Option<String>],
+    sep: &str,
+    i18n_key: &str,
+) {
     let joined: Vec<&str> = parts.iter().flatten().map(String::as_str).collect();
     if !joined.is_empty() {
-        rows.push((joined.join(" · "), t!(i18n_key).into_owned()));
+        rows.push((joined.join(sep), t!(i18n_key).into_owned()));
     }
 }
 

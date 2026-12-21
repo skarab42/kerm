@@ -97,6 +97,7 @@ const MESSAGES_SHARED: &[(ChatMessagesAction, &[&str])] = &[
     (ChatMessagesAction::PreviewMedia, &["v"]),
     (ChatMessagesAction::OpenMedia, &["o"]),
     (ChatMessagesAction::SaveMedia, &["s"]),
+    (ChatMessagesAction::ToggleTranscript, &["Space"]),
     (ChatMessagesAction::FocusComposer, &["i"]),
     (ChatMessagesAction::OpenHelp, &["?"]),
 ];

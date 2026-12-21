@@ -23,6 +23,7 @@ pub use self::{
     },
     voice::{
         VOICE_TRANSCRIPT_COLLAPSE_CHARS, VoiceTranscriptState, format_voice_duration,
-        post_voice_transcript_text, resolve_voice_transcript, voice_duration_secs,
+        post_has_truncatable_voice_transcript, post_voice_transcript_text,
+        resolve_voice_transcript, voice_duration_secs,
     },
 };

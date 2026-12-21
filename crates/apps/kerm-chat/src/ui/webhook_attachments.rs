@@ -433,6 +433,7 @@ mod tests {
             max_width: 80,
             show_reply_badge: false,
             scroll_x: 0,
+            transcript_expanded: false,
         };
 
         let mut ungrouped = RenderedLines::default();

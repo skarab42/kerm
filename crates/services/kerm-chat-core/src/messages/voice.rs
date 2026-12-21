@@ -58,6 +58,14 @@ pub fn post_voice_transcript_text(post: &Post) -> Option<Cow<'_, str>> {
     extract_transcript_text(post.voice_file()?.transcript.as_ref()?)
 }
 
+/// Returns `true` when `post` is a voice message whose transcript exceeds
+/// [`VOICE_TRANSCRIPT_COLLAPSE_CHARS`] Unicode scalar values (i.e. can be expanded/collapsed).
+#[must_use]
+pub fn post_has_truncatable_voice_transcript(post: &Post) -> bool {
+    post_voice_transcript_text(post)
+        .is_some_and(|text| text.chars().nth(VOICE_TRANSCRIPT_COLLAPSE_CHARS).is_some())
+}
+
 fn extract_transcript_text(transcript: &FileTranscript) -> Option<Cow<'_, str>> {
     if let Some(trimmed) = transcript
         .text
@@ -161,7 +169,8 @@ mod tests {
 
     use super::{
         VOICE_TRANSCRIPT_COLLAPSE_CHARS, VoiceTranscriptState, format_voice_duration,
-        post_voice_transcript_text, resolve_voice_transcript, voice_duration_secs,
+        post_has_truncatable_voice_transcript, post_voice_transcript_text,
+        resolve_voice_transcript, voice_duration_secs,
     };
 
     fn sample_voice_file(duration: Option<f64>, transcript: Option<FileTranscript>) -> FileInfo {
@@ -364,6 +373,32 @@ mod tests {
         let mut regular = voice_post;
         regular.kind = None;
         assert_eq!(post_voice_transcript_text(&regular), None);
+        assert!(!post_has_truncatable_voice_transcript(&regular));
+        Ok(())
+    }
+
+    #[test]
+    fn post_has_truncatable_voice_transcript_matches_threshold() -> Result<(), serde_json::Error> {
+        let exact: String = std::iter::repeat_n('a', VOICE_TRANSCRIPT_COLLAPSE_CHARS).collect();
+        let over: String = std::iter::repeat_n('a', VOICE_TRANSCRIPT_COLLAPSE_CHARS + 1).collect();
+        for (text, expected) in [(exact, false), (over, true)] {
+            let post: Post = serde_json::from_value(serde_json::json!({
+                "id": uuid::Uuid::from_u128(30),
+                "channel_id": uuid::Uuid::from_u128(31),
+                "user_id": uuid::Uuid::from_u128(32),
+                "type": VOICE_POST_TYPE,
+                "message": "",
+                "create_at": 1_700_000_000_000_u64,
+                "metadata": {
+                    "files": [{
+                        "id": "v3",
+                        "name": "voice.ogg",
+                        "transcript": { "text": text }
+                    }]
+                }
+            }))?;
+            assert_eq!(post_has_truncatable_voice_transcript(&post), expected);
+        }
         Ok(())
     }
 

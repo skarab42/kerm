@@ -63,6 +63,8 @@ pub(crate) enum ChatMessagesAction {
     OpenMedia,
     /// Save attached file to disk.
     SaveMedia,
+    /// Expand or collapse a long voice message transcript.
+    ToggleTranscript,
     /// Open the workspace search modal from the message stream.
     SearchLocal,
     /// Jump directly to the message composer (or thread composer inside a thread).
@@ -118,6 +120,11 @@ impl_chat_action_names!(
             "Open attachment or link externally"
         ),
         (SaveMedia, "save_media", "Save attachment to disk"),
+        (
+            ToggleTranscript,
+            "toggle_transcript",
+            "Expand or collapse voice transcript"
+        ),
         (SearchLocal, "search_local", "Open workspace search"),
         (FocusComposer, "focus_composer", "Focus message composer"),
         (OpenHelp, "open_help", "Open keybindings & commands help"),

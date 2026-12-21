@@ -104,3 +104,38 @@ fn horizontal_post_scroll_clamps_and_bumps_revision_only_on_change() {
     assert!(stream.post_scroll_x.is_empty());
     assert_eq!(stream.posts_revision, rev0 + 3);
 }
+
+#[test]
+fn expanded_transcripts_toggles_bumps_revision_and_cleans_up_on_remove_and_reset()
+-> Result<(), serde_json::Error> {
+    let post: Post = serde_json::from_value(json!({
+        "id": Uuid::from_u128(88),
+        "channel_id": Uuid::from_u128(1),
+        "user_id": Uuid::from_u128(2),
+        "message": "",
+        "create_at": 1_765_026_000_000_u64,
+    }))?;
+    let post_id = post.id;
+    let mut stream = MessageStreamState::with_posts(vec![post]);
+    let rev0 = stream.posts_revision;
+
+    assert!(!stream.is_transcript_expanded(post_id));
+    assert!(stream.toggle_transcript_expanded(post_id));
+    assert!(stream.is_transcript_expanded(post_id));
+    assert_eq!(stream.posts_revision, rev0 + 1);
+
+    assert!(!stream.toggle_transcript_expanded(post_id));
+    assert!(!stream.is_transcript_expanded(post_id));
+    assert_eq!(stream.posts_revision, rev0 + 2);
+
+    assert!(stream.toggle_transcript_expanded(post_id));
+    assert!(stream.remove_post(post_id));
+    assert!(!stream.is_transcript_expanded(post_id));
+
+    let other_id = Uuid::from_u128(89);
+    assert!(stream.toggle_transcript_expanded(other_id));
+    stream.reset();
+    assert!(!stream.is_transcript_expanded(other_id));
+    assert!(stream.expanded_transcripts.is_empty());
+    Ok(())
+}
