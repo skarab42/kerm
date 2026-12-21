@@ -65,6 +65,8 @@ pub(crate) enum ChatMessagesAction {
     SearchLocal,
     /// Jump directly to the message composer (or thread composer inside a thread).
     FocusComposer,
+    /// Open the keybindings & commands help modal.
+    OpenHelp,
 }
 
 impl_chat_action_names!(
@@ -115,5 +117,6 @@ impl_chat_action_names!(
         (SaveMedia, "save_media", "Save attachment to disk"),
         (SearchLocal, "search_local", "Open workspace search"),
         (FocusComposer, "focus_composer", "Focus message composer"),
+        (OpenHelp, "open_help", "Open keybindings & commands help"),
     ]
 );

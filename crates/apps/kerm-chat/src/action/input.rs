@@ -1,7 +1,10 @@
 //! Keyboard and bracketed-paste input handlers across onboarding, overlays, and chat panes.
 
 use crossterm::event::KeyEvent;
-use kerm_chat_core::attachments::parse_dropped_file_path;
+use kerm_chat_core::{
+    attachments::parse_dropped_file_path,
+    sidebar::{find_adjacent_unread_channel, muted_custom_category_channel_ids},
+};
 use kerm_tui::{CommonGlobalAction, DispatchOutcome};
 
 pub(super) use super::messages_input::maybe_prefetch_older_posts;
@@ -9,7 +12,7 @@ use super::{
     Effect, SessionEffect,
     attach::attach_local_path,
     composer_input::handle_composer_key,
-    dm::paste_dm_picker_input,
+    dm::{open_dm_picker, paste_dm_picker_input},
     drafts::{close_thread_with_draft_sync, flush_active_drafts, sync_channel_draft},
     drafts_view::{handle_drafts_list_escape, handle_drafts_list_key, open_drafts_view},
     focus::{
@@ -28,11 +31,14 @@ use super::{
         handle_thread_composer_escape, handle_thread_composer_key, handle_thread_paste,
     },
     threads_view::{handle_threads_list_escape, handle_threads_list_key, open_threads_view},
-    workspace::open_selected_channel,
+    workspace::{open_channel_by_id, open_selected_channel},
 };
 use crate::{
     keymap::ChatGlobalAction,
-    state::{AppState, CompletionVisibility, FocusPane, Overlay, QuickSwitcherState, Screen},
+    state::{
+        AppState, CompletionVisibility, FocusPane, MutedVisibility, Overlay, QuickSwitcherState,
+        Screen,
+    },
 };
 
 pub(super) fn handle_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
@@ -194,9 +200,14 @@ fn apply_chat_global_action(state: &mut AppState, action: ChatGlobalAction) -> V
             state.open_overlay(Overlay::QuickSwitcher(QuickSwitcherState::default()));
             Vec::new()
         }
+        ChatGlobalAction::OpenDmPicker => open_dm_picker(state, None),
         ChatGlobalAction::Search => open_search_modal(state, None),
         ChatGlobalAction::OpenThreads => open_threads_view(state, None),
         ChatGlobalAction::OpenDrafts => open_drafts_view(state, None),
+        ChatGlobalAction::ToggleHelp => {
+            state.open_overlay(Overlay::Help);
+            Vec::new()
+        }
         ChatGlobalAction::PrevChannel => {
             state.move_sidebar_channel(-1);
             open_selected_channel(state)
@@ -205,6 +216,8 @@ fn apply_chat_global_action(state: &mut AppState, action: ChatGlobalAction) -> V
             state.move_sidebar_channel(1);
             open_selected_channel(state)
         }
+        ChatGlobalAction::PrevUnreadChannel => jump_adjacent_unread_channel(state, false),
+        ChatGlobalAction::NextUnreadChannel => jump_adjacent_unread_channel(state, true),
         ChatGlobalAction::FocusSidebar => focus_pane(state, FocusPane::Sidebar),
         ChatGlobalAction::FocusMessages => focus_messages_pane(state),
         ChatGlobalAction::FocusComposer => focus_main_composer(state),
@@ -215,6 +228,26 @@ fn apply_chat_global_action(state: &mut AppState, action: ChatGlobalAction) -> V
             focus_thread_pane(state, FocusPane::ThreadComposer)
         }
     }
+}
+
+fn jump_adjacent_unread_channel(state: &mut AppState, forward: bool) -> Vec<Effect> {
+    let target_id = if state.muted_visibility == MutedVisibility::Hidden {
+        let muted_custom_ids = muted_custom_category_channel_ids(&state.categories);
+        let eligible: Vec<_> = state
+            .channel_entries
+            .iter()
+            .filter(|entry| !entry.muted || muted_custom_ids.contains(&entry.channel.id))
+            .cloned()
+            .collect();
+        find_adjacent_unread_channel(&eligible, state.active_channel_id, forward)
+    } else {
+        find_adjacent_unread_channel(&state.channel_entries, state.active_channel_id, forward)
+    };
+    let Some(target_id) = target_id else {
+        state.set_info(rust_i18n::t!("channel.no_unread").into_owned());
+        return Vec::new();
+    };
+    open_channel_by_id(state, target_id)
 }
 
 fn handle_global_dismiss(state: &mut AppState) -> Vec<Effect> {

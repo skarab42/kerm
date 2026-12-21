@@ -24,7 +24,7 @@ use crate::{
         search::{open_search_modal, toggle_bookmark_selected_post},
     },
     keymap::ChatMessagesAction,
-    state::{AppState, FocusPane, MainView, MessageStreamState},
+    state::{AppState, FocusPane, MainView, MessageStreamState, Overlay},
 };
 
 /// Dismisses thread selection or closes the open thread when `Dismiss` (`Esc`) is pressed.
@@ -81,6 +81,10 @@ pub(in crate::action) fn handle_thread_messages_key(
         }
         ChatMessagesAction::OpenThread => close_thread_with_draft_sync(state),
         ChatMessagesAction::SearchLocal => open_search_modal(state, None),
+        ChatMessagesAction::OpenHelp => {
+            state.open_overlay(Overlay::Help);
+            Vec::new()
+        }
         other => handle_thread_post_action(state, other),
     }
 }

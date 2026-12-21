@@ -18,7 +18,7 @@ use super::{
     params::{ThreadLoadParams, ThreadsListLoadParams},
     workspace::{maybe_emit_read_receipt, open_channel_by_id},
 };
-use crate::state::{AppState, FocusPane, MainView, ThreadsFilter};
+use crate::state::{AppState, FocusPane, MainView, Overlay, ThreadsFilter};
 
 /// Opens the dedicated Threads view (optionally switching to `filter`), without auto-opening a thread.
 pub(super) fn open_threads_view(
@@ -151,6 +151,10 @@ pub(super) fn handle_threads_list_key(state: &mut AppState, key: KeyEvent) -> Ve
         KeyCode::Char('f') => unfollow_selected_thread(state),
         KeyCode::Char('K') => copy_selected_thread_permalink(state),
         KeyCode::Char('i') => super::focus::focus_contextual_composer(state),
+        KeyCode::Char('?') => {
+            state.open_overlay(Overlay::Help);
+            Vec::new()
+        }
         _ => Vec::new(),
     }
 }

@@ -152,6 +152,12 @@ fn handle_overlay_global_dismiss(
 }
 
 fn handle_help_modal_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    if let Some(should_close) = state.keymap.dispatch_help_toggle(key) {
+        if should_close {
+            state.dismiss_overlay();
+        }
+        return Vec::new();
+    }
     let max_scroll = state.layout.get().overlay_max_scroll;
     match kerm_tui::handle_help_modal_key(
         &mut state.keymap.common.nav,
@@ -159,12 +165,8 @@ fn handle_help_modal_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
         max_scroll,
         key,
     ) {
-        kerm_tui::HelpModalOutcome::Close => {
-            state.dismiss_overlay();
-        }
-        kerm_tui::HelpModalOutcome::Scroll(next) => {
-            state.help_scroll = next;
-        }
+        kerm_tui::HelpModalOutcome::Close => state.dismiss_overlay(),
+        kerm_tui::HelpModalOutcome::Scroll(next) => state.help_scroll = next,
         kerm_tui::HelpModalOutcome::Unhandled => {}
     }
     Vec::new()

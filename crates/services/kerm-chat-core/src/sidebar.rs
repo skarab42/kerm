@@ -54,6 +54,55 @@ pub struct SidebarBuildContext<'a> {
     pub statuses: &'a HashMap<Uuid, PresenceState>,
 }
 
+/// Returns `true` when `entry` has unread activity that should be surfaced by unread navigation.
+///
+/// Mentions (including CRT root mentions and urgent mentions) always count even when the channel
+/// is muted; plain unread messages count only when the channel is not muted.
+#[must_use]
+pub fn is_channel_entry_unread(entry: &ChannelEntry) -> bool {
+    effective_mention_count(&entry.unread) > 0 || (!entry.muted && entry.unread.has_unread)
+}
+
+/// Finds the next (`forward = true`) or previous (`forward = false`) unread channel in `entries`
+/// with wrap-around, returning `None` if no unread channel other than `current_id` exists.
+#[must_use]
+pub fn find_adjacent_unread_channel(
+    entries: &[ChannelEntry],
+    current_id: Option<Uuid>,
+    forward: bool,
+) -> Option<Uuid> {
+    let len = entries.len();
+    if len == 0 {
+        return None;
+    }
+    if let Some(idx) = current_id.and_then(|id| entries.iter().position(|e| e.channel.id == id)) {
+        for step in 1..len {
+            let pos = if forward {
+                (idx + step) % len
+            } else {
+                (idx + len - step) % len
+            };
+            let entry = &entries[pos];
+            if is_channel_entry_unread(entry) && Some(entry.channel.id) != current_id {
+                return Some(entry.channel.id);
+            }
+        }
+        return None;
+    }
+    if forward {
+        entries
+            .iter()
+            .find(|e| is_channel_entry_unread(e) && Some(e.channel.id) != current_id)
+            .map(|e| e.channel.id)
+    } else {
+        entries
+            .iter()
+            .rev()
+            .find(|e| is_channel_entry_unread(e) && Some(e.channel.id) != current_id)
+            .map(|e| e.channel.id)
+    }
+}
+
 /// Returns the set of channel IDs belonging to any muted sidebar category.
 #[must_use]
 pub fn muted_category_channel_ids(categories: &[ChannelCategory]) -> HashSet<Uuid> {
@@ -419,6 +468,118 @@ mod tests {
         assert!(category_matches_section_id(&cats[3], "cat:custom_42"));
         assert!(!category_matches_section_id(&cats[3], "cat:other"));
         assert!(!category_matches_section_id(&cats[3], SECTION_MUTED));
+        Ok(())
+    }
+
+    fn channel_entry_with_unread(
+        id: u128,
+        name: &str,
+        muted: bool,
+        unread: ChannelUnreadSummary,
+    ) -> Result<ChannelEntry, serde_json::Error> {
+        Ok(ChannelEntry {
+            channel: sample_channel(id, name)?,
+            unread,
+            label: name.to_owned(),
+            peer_status: None,
+            muted,
+        })
+    }
+
+    #[test]
+    fn is_channel_entry_unread_respects_mute_and_mentions() -> Result<(), serde_json::Error> {
+        let read = channel_entry_with_unread(1, "Read", false, ChannelUnreadSummary::default())?;
+        assert!(!is_channel_entry_unread(&read));
+
+        let unmuted_unread = channel_entry_with_unread(
+            2,
+            "Unmuted",
+            false,
+            ChannelUnreadSummary {
+                has_unread: true,
+                unread_count: 3,
+                ..ChannelUnreadSummary::default()
+            },
+        )?;
+        assert!(is_channel_entry_unread(&unmuted_unread));
+
+        let muted_plain = muted_entry(3, "MutedPlain", 5, 0)?;
+        assert!(!is_channel_entry_unread(&muted_plain));
+
+        let muted_mention = muted_entry(4, "MutedMention", 2, 1)?;
+        assert!(is_channel_entry_unread(&muted_mention));
+
+        let muted_root_mention = channel_entry_with_unread(
+            5,
+            "MutedRootMention",
+            true,
+            ChannelUnreadSummary {
+                mention_root_count: 1,
+                ..ChannelUnreadSummary::default()
+            },
+        )?;
+        assert!(is_channel_entry_unread(&muted_root_mention));
+
+        let muted_urgent = channel_entry_with_unread(
+            6,
+            "MutedUrgent",
+            true,
+            ChannelUnreadSummary {
+                urgent_mention_count: 1,
+                ..ChannelUnreadSummary::default()
+            },
+        )?;
+        assert!(is_channel_entry_unread(&muted_urgent));
+        Ok(())
+    }
+
+    #[test]
+    fn find_adjacent_unread_channel_wraps_and_handles_edge_cases() -> Result<(), serde_json::Error>
+    {
+        assert_eq!(find_adjacent_unread_channel(&[], None, true), None);
+        assert_eq!(find_adjacent_unread_channel(&[], None, false), None);
+
+        let a = channel_entry_with_unread(1, "A", false, ChannelUnreadSummary::default())?;
+        let b = channel_entry_with_unread(
+            2,
+            "B",
+            false,
+            ChannelUnreadSummary {
+                has_unread: true,
+                unread_count: 1,
+                ..ChannelUnreadSummary::default()
+            },
+        )?;
+        let c = muted_entry(3, "C", 4, 0)?;
+        let d = muted_entry(4, "D", 1, 2)?;
+        let entries = vec![a.clone(), b.clone(), c, d.clone()];
+        let (a_id, b_id, d_id) = (a.channel.id, b.channel.id, d.channel.id);
+
+        for (current, forward, expected) in [
+            (None, true, Some(b_id)),
+            (None, false, Some(d_id)),
+            (Some(a_id), true, Some(b_id)),
+            (Some(a_id), false, Some(d_id)),
+            (Some(b_id), true, Some(d_id)),
+            (Some(d_id), true, Some(b_id)),
+            (Some(b_id), false, Some(d_id)),
+            (Some(d_id), false, Some(b_id)),
+        ] {
+            assert_eq!(
+                find_adjacent_unread_channel(&entries, current, forward),
+                expected
+            );
+        }
+
+        let single_unread = vec![a, b];
+        assert_eq!(
+            find_adjacent_unread_channel(&single_unread, Some(b_id), true),
+            None
+        );
+        assert_eq!(
+            find_adjacent_unread_channel(&single_unread, Some(b_id), false),
+            None
+        );
         Ok(())
     }
 }

@@ -36,6 +36,9 @@ muted = "MUETS"
 empty = "Aucun canal disponible"
 self_dm_suffix = "(toi)"
 
+[channel]
+no_unread = "Aucun canal non lu."
+
 [messages]
 title = "Messages"
 loading = "Chargement des messages..."
@@ -211,10 +214,10 @@ title = "Aide — Raccourcis & Commandes"
 keys_section = "RACCOURCIS CLAVIER"
 commands_section = "COMMANDES SLASH"
 key_switcher = "Aller · Rech. · Threads/Brouil."
-key_focus = "Focus · préc./suiv. · muet/notifs · fermer"
+key_focus = "Focus · Canaux · Non lus · Muet"
 key_direct_focus = "Focus · Écrire · Plan · Horiz."
 key_messages = "Thread · Édit/Supp/Réag/Cop/Sauv/Rappel"
-key_post_actions = "Aller/Non lu/Lien/ID"
+key_post_actions = "Aller/Non lu/Lien/ID · DM · Aide"
 cmd_join = "Rejoindre un canal de l'espace actif"
 cmd_msg = "Sélecteur d'utilisateurs ou démarrer un DM"
 cmd_msg_me = "Démarrer un DM · action en italique"

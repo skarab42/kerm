@@ -116,7 +116,14 @@ fn help_keybinding_rows(km: &ChatKeymap) -> Vec<(String, String)> {
     );
     push_help_group(
         &mut rows,
-        &[help_post_extra_keys(km)],
+        &[
+            help_post_extra_keys(km),
+            km.global.primary_key(ChatGlobalAction::OpenDmPicker),
+            km.global.primary_key(ChatGlobalAction::ToggleHelp),
+            km.messages
+                .primary_key(ChatMessagesAction::OpenHelp)
+                .or_else(|| km.sidebar.primary_key(ChatSidebarAction::OpenHelp)),
+        ],
         "help_modal.key_post_actions",
     );
     rows
@@ -138,12 +145,15 @@ fn help_focus_key_parts(km: &ChatKeymap) -> [Option<String>; 4] {
             km.global.primary_key(ChatGlobalAction::PrevChannel),
             km.global.primary_key(ChatGlobalAction::NextChannel),
         ),
+        pair_key(
+            km.global.primary_key(ChatGlobalAction::PrevUnreadChannel),
+            km.global.primary_key(ChatGlobalAction::NextUnreadChannel),
+        ),
         join_slash(&[
             km.sidebar.primary_key(ChatSidebarAction::Mute),
             km.sidebar
                 .primary_key(ChatSidebarAction::ChannelNotifications),
         ]),
-        km.common.global.primary_key(CommonGlobalAction::Dismiss),
     ]
 }
 

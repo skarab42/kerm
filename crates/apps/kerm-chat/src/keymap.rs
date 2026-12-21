@@ -5,7 +5,10 @@ mod presets;
 #[cfg(test)]
 mod tests;
 
-use kerm_tui::{CommonKeymap, Keymap, KeymapFile, KeymapPreset, define_scaffold_sections};
+use crossterm::event::KeyEvent;
+use kerm_tui::{
+    CommonKeymap, DispatchOutcome, Keymap, KeymapFile, KeymapPreset, define_scaffold_sections,
+};
 
 pub(crate) use self::actions::{
     ChatComposerAction, ChatGlobalAction, ChatMessagesAction, ChatModalAction, ChatSidebarAction,
@@ -141,6 +144,32 @@ impl ChatKeymap {
             ("modals", None, modals),
         ]
     );
+
+    /// Checks whether `key` toggles the `/help` modal closed via `ToggleHelp` or pane `OpenHelp`.
+    ///
+    /// Returns `Some(true)` to close the modal, `Some(false)` when a `ToggleHelp` chord is pending
+    /// (swallowing the key), or `None` when `key` should fall through to standard modal handling.
+    pub(crate) fn dispatch_help_toggle(&mut self, key: KeyEvent) -> Option<bool> {
+        match self.global.dispatch(key) {
+            DispatchOutcome::Matched(ChatGlobalAction::ToggleHelp) => return Some(true),
+            DispatchOutcome::Pending(_) => return Some(false),
+            DispatchOutcome::Matched(_) | DispatchOutcome::Unmatched => {}
+        }
+        let sidebar_hit = matches!(
+            self.sidebar.dispatch(key),
+            DispatchOutcome::Matched(ChatSidebarAction::OpenHelp)
+        );
+        self.sidebar.reset_pending();
+        if sidebar_hit {
+            return Some(true);
+        }
+        let messages_hit = matches!(
+            self.messages.dispatch(key),
+            DispatchOutcome::Matched(ChatMessagesAction::OpenHelp)
+        );
+        self.messages.reset_pending();
+        messages_hit.then_some(true)
+    }
 
     /// Clears any in-progress multi-key chord state across all chat and common keymaps.
     pub(crate) fn reset_pending(&mut self) {

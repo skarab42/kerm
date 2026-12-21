@@ -15,7 +15,7 @@ use super::{
 };
 use crate::{
     keymap::ChatSidebarAction,
-    state::{AppState, FocusPane},
+    state::{AppState, FocusPane, Overlay},
 };
 
 pub(super) fn handle_sidebar_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
@@ -47,6 +47,10 @@ pub(super) fn handle_sidebar_key(state: &mut AppState, key: KeyEvent) -> Vec<Eff
         ChatSidebarAction::Confirm => handle_sidebar_enter(state),
         ChatSidebarAction::SearchLocal => open_search_modal(state, None),
         ChatSidebarAction::FocusComposer => focus_contextual_composer(state),
+        ChatSidebarAction::OpenHelp => {
+            state.open_overlay(Overlay::Help);
+            Vec::new()
+        }
     }
 }
 

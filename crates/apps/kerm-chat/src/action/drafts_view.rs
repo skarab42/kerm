@@ -14,7 +14,7 @@ use super::{
     schedule_modal::open_reschedule_modal,
     workspace::open_channel_by_id,
 };
-use crate::state::{AppState, DraftsTab, FocusPane, MainView, ScheduledPostEntry};
+use crate::state::{AppState, DraftsTab, FocusPane, MainView, Overlay, ScheduledPostEntry};
 
 /// Opens the dedicated `Drafts & Scheduled` view (via `Alt+D`, sidebar row, or `/drafts`).
 pub(super) fn open_drafts_view(
@@ -106,10 +106,14 @@ pub(super) fn handle_drafts_list_key(state: &mut AppState, key: KeyEvent) -> Vec
         DispatchOutcome::Unmatched if was_pending => return Vec::new(),
         DispatchOutcome::Unmatched => {}
     }
-    if key.modifiers != KeyModifiers::NONE {
+    if key.modifiers.contains(KeyModifiers::CONTROL) || key.modifiers.contains(KeyModifiers::ALT) {
         return Vec::new();
     }
     match key.code {
+        KeyCode::Char('?') => {
+            state.open_overlay(Overlay::Help);
+            Vec::new()
+        }
         KeyCode::Char('d') | KeyCode::Delete => delete_selected_drafts_view_item(state),
         KeyCode::Char('e') if state.drafts_view.tab == DraftsTab::Scheduled => {
             edit_selected_scheduled(state)

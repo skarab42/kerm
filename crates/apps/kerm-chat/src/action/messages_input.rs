@@ -104,6 +104,10 @@ fn handle_messages_post_action(state: &mut AppState, action: ChatMessagesAction)
             Vec::new()
         }
         ChatMessagesAction::FocusComposer => focus_contextual_composer(state),
+        ChatMessagesAction::OpenHelp => {
+            state.open_overlay(Overlay::Help);
+            Vec::new()
+        }
         ChatMessagesAction::Delete | ChatMessagesAction::React | ChatMessagesAction::Remind => {
             match action {
                 ChatMessagesAction::Delete => open_delete_confirm_for_selected_post(state, false),
