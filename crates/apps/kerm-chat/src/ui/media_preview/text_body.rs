@@ -1,8 +1,8 @@
 //! Scrollable text and Markdown body rendering with bottom horizontal scrollbar for `MediaPreview`.
 
 use kerm_tui::{
-    MarkdownOptions, Theme, render_markdown_with_links, slice_styled_spans_horizontal,
-    wrap_styled_spans,
+    MarkdownOptions, Theme, highlight_code_lines, render_markdown_with_links,
+    slice_styled_spans_horizontal, wrap_styled_spans,
 };
 use ratatui::{
     Frame,
@@ -54,7 +54,7 @@ pub(super) fn render_text_body(
         key,
         || {
             let safe = sanitize_multiline_text(raw);
-            build_preview_rows(&safe, *is_markdown, view_w, &state.theme)
+            build_preview_rows(&safe, &preview.title, *is_markdown, view_w, &state.theme)
         },
         |rows, max_line_w| {
             compute_visible_window(rows, max_line_w, area, (*scroll, *scroll_x), state)
@@ -140,18 +140,20 @@ fn slice_preview_lines(
 
 fn build_preview_rows(
     safe: &str,
+    filename: &str,
     is_markdown: bool,
     view_w: usize,
     theme: &Theme,
 ) -> (Vec<PreviewRow>, usize) {
     if !is_markdown {
-        let mut rows = Vec::new();
+        let highlighted = highlight_code_lines(safe, filename, theme);
+        let mut rows = Vec::with_capacity(highlighted.len());
         let mut max_w = 0_usize;
-        for line in safe.lines() {
-            let span = Span::raw(line.to_owned());
-            max_w = max_w.max(span.width());
+        for spans in highlighted {
+            let line_w: usize = spans.iter().map(Span::width).sum();
+            max_w = max_w.max(line_w);
             rows.push(PreviewRow {
-                spans: vec![span],
+                spans,
                 scrollable: true,
             });
         }

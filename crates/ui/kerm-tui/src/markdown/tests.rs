@@ -3,8 +3,8 @@ use std::collections::HashSet;
 use ratatui::style::{Color, Modifier, Style};
 
 use super::{
-    MarkdownLineKind, MarkdownOptions, highlight::has_builtin_syntax, render_markdown,
-    render_markdown_with_links, render_markdown_with_options,
+    MarkdownLineKind, MarkdownOptions, highlight::has_builtin_syntax, highlight_code_lines,
+    render_markdown, render_markdown_with_links, render_markdown_with_options,
 };
 use crate::{Theme, ThemePalette, ThemePreset};
 
@@ -1034,5 +1034,103 @@ fn chat_token_highlighting_handles_strikethrough_escaped_tilde_and_code_blocks()
             assert_ne!(ls.span.style.fg, Some(theme.badge_mention));
             assert!(!ls.span.style.add_modifier.contains(Modifier::BOLD));
         }
+    }
+}
+
+fn collect_highlighted_rgb_fgs(
+    rows: &[Vec<ratatui::text::Span<'static>>],
+) -> HashSet<(u8, u8, u8)> {
+    let mut colors = HashSet::new();
+    for row in rows {
+        for span in row {
+            assert!(
+                span.style.bg.is_none(),
+                "highlight_code_lines must never emit bg: {span:?}"
+            );
+            if let Some(Color::Rgb(r, g, b)) = span.style.fg {
+                colors.insert((r, g, b));
+            }
+        }
+    }
+    colors
+}
+
+#[test]
+fn highlight_code_lines_highlights_common_extensions_and_svg_without_bg() {
+    let samples = [
+        (
+            "main.rs",
+            "pub fn greet(name: &str) -> usize { name.len() + 1 }",
+        ),
+        ("app.ts", "export const answer: number = 42;"),
+        (
+            "Cargo.toml",
+            "[package]\nname = \"kerm\"\nedition = \"2024\"",
+        ),
+        ("config.json", r#"{"enabled": true, "count": 42}"#),
+        ("deploy.sh", "export KERM_ENV=\"prod\"\necho \"$KERM_ENV\""),
+        (
+            "icon.svg",
+            "<svg xmlns=\"http://www.w3.org/2000/svg\"><circle cx=\"5\" r=\"4\"/></svg>",
+        ),
+        ("Makefile", "all:\n\tcargo test --workspace"),
+        ("Dockerfile", "FROM rust:1.85\nRUN echo \"ok\""),
+    ];
+    for theme in [
+        Theme::from_preset(ThemePreset::Charm),
+        Theme::from_preset(ThemePreset::Light),
+    ] {
+        for (filename, code) in samples {
+            let rows = highlight_code_lines(code, filename, &theme);
+            assert_eq!(rows.len(), code.lines().count());
+            let fgs = collect_highlighted_rgb_fgs(&rows);
+            assert!(
+                fgs.len() >= 2,
+                "expected multiple RGB fg colors for {filename} (is_light={}), got {fgs:?}",
+                theme.is_light
+            );
+        }
+    }
+}
+
+#[test]
+fn highlight_code_lines_distinguishes_dark_and_light_themes() {
+    let code = "pub fn add(a: i32, b: i32) -> i32 { a + b }";
+    let dark = collect_highlighted_rgb_fgs(&highlight_code_lines(
+        code,
+        "lib.rs",
+        &Theme::from_preset(ThemePreset::Charm),
+    ));
+    let light = collect_highlighted_rgb_fgs(&highlight_code_lines(
+        code,
+        "lib.rs",
+        &Theme::from_preset(ThemePreset::Light),
+    ));
+    assert_ne!(
+        dark, light,
+        "dark and light themes must use distinct palettes"
+    );
+}
+
+#[test]
+fn highlight_code_lines_falls_back_to_plain_spans_on_unknown_monochrome_and_empty_lines() {
+    let code = "fn main() {\n\n    println!(\"hi\");\n}";
+    let dark = Theme::from_preset(ThemePreset::Charm);
+    let mono = Theme::monochrome();
+
+    // Empty lines are preserved with highlighted code.
+    let rs_rows = highlight_code_lines(code, "main.rs", &dark);
+    assert_eq!(rs_rows.len(), 4);
+    assert_eq!(rs_rows[1], vec![ratatui::text::Span::raw("")]);
+
+    // Unknown extension and monochrome both emit plain unstyled Span::raw rows.
+    for (filename, theme) in [("notes.unknownext", &dark), ("main.rs", &mono)] {
+        let rows = highlight_code_lines(code, filename, theme);
+        assert_eq!(rows.len(), 4);
+        let expected: Vec<_> = code
+            .lines()
+            .map(|l| vec![ratatui::text::Span::raw(l.to_owned())])
+            .collect();
+        assert_eq!(rows, expected, "expected plain fallback for {filename}");
     }
 }

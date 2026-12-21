@@ -2,7 +2,7 @@
 
 mod permalink;
 
-use std::{collections::HashSet, path::Path};
+use std::{collections::HashSet, ffi::OsStr, path::Path};
 
 use kerm_chat_api::models::post::{FileInfo, MessageAttachment, Post, PostEmbed};
 
@@ -276,20 +276,55 @@ pub fn is_image_file(file: &FileInfo) -> bool {
     })
 }
 
-/// Returns `true` if `file` is a UTF-8 text or Markdown document suitable for in-TUI text preview.
+const TEXT_MIME_TYPES: &[&str] = &[
+    "application/json",
+    "application/toml",
+    "application/xml",
+    "application/x-yaml",
+    "application/yaml",
+    "application/javascript",
+    "application/x-sh",
+    "image/svg+xml",
+];
+
+const TEXT_EXTENSIONS: &[&str] = &[
+    "md", "txt", "json", "jsonc", "toml", "yaml", "yml", "log", "rs", "py", "js", "mjs", "cjs",
+    "jsx", "ts", "tsx", "sh", "bash", "zsh", "c", "h", "cpp", "hpp", "cc", "go", "java", "kt",
+    "rb", "php", "sql", "css", "scss", "html", "htm", "xml", "svg", "ini", "cfg", "conf", "diff",
+    "patch", "nix", "csv", "env",
+];
+
+const TEXT_FILENAMES: &[&str] = &["dockerfile", "makefile", ".env"];
+
+fn matches_ci(value: &str, candidates: &[&str]) -> bool {
+    candidates
+        .iter()
+        .any(|wanted| value.eq_ignore_ascii_case(wanted))
+}
+
+/// Returns `true` if `file` is a UTF-8 text, code, config, SVG, or Markdown document suitable for
+/// in-TUI text preview.
 #[must_use]
 pub fn is_text_file(file: &FileInfo) -> bool {
-    let mime = file.mime_type.as_deref().unwrap_or_default();
-    if mime.starts_with("text/") || mime == "application/json" || mime == "application/toml" {
+    let mime = file
+        .mime_type
+        .as_deref()
+        .unwrap_or_default()
+        .split(';')
+        .next()
+        .unwrap_or_default()
+        .trim();
+    if mime.starts_with("text/") || matches_ci(mime, TEXT_MIME_TYPES) {
         return true;
     }
-    Path::new(&file.name).extension().is_some_and(|ext| {
-        [
-            "md", "txt", "json", "toml", "yaml", "yml", "log", "rs", "py", "js", "ts",
-        ]
-        .iter()
-        .any(|wanted| ext.eq_ignore_ascii_case(wanted))
-    })
+    let path = Path::new(&file.name);
+    path.extension()
+        .and_then(OsStr::to_str)
+        .is_some_and(|ext| matches_ci(ext, TEXT_EXTENSIONS))
+        || path
+            .file_name()
+            .and_then(OsStr::to_str)
+            .is_some_and(|name| matches_ci(name, TEXT_FILENAMES))
 }
 
 /// Returns `true` if `post` has a previewable file (image/GIF/text), `OpenGraph` thumbnail, or
