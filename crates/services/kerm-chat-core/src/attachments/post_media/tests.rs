@@ -3,8 +3,8 @@ use uuid::Uuid;
 
 use super::{
     OpenableItem, PermalinkTarget, PreviewItem, extract_embed_thumbnail, extract_openable_items,
-    extract_permalink_targets, extract_post_url, extract_preview_items, is_text_file, post_files,
-    post_has_openable, post_has_previewable,
+    extract_permalink_targets, extract_post_url, extract_preview_items, is_image_file,
+    is_text_file, post_files, post_has_openable, post_has_previewable,
 };
 
 fn webhook_post(id: u128, attachments: &serde_json::Value) -> Result<Post, serde_json::Error> {
@@ -394,6 +394,35 @@ fn is_text_file_recognizes_code_config_svg_extensionless_and_rejects_binaries() 
         assert!(
             !is_text_file(&make_file(name, mime)),
             "expected {name} ({mime:?}) not to be recognized as text"
+        );
+    }
+}
+
+#[test]
+fn is_image_file_recognizes_png_jpeg_gif_and_webp() {
+    for (name, mime) in [
+        ("photo.png", Some("image/png")),
+        ("photo.JPG", None),
+        ("anim.gif", Some("image/gif")),
+        ("sticker.webp", None),
+        ("sticker.bin", Some("image/webp")),
+        ("sticker.bin", Some("image/webp; charset=binary")),
+        ("banner.WEBP", Some("application/octet-stream")),
+    ] {
+        assert!(
+            is_image_file(&make_file(name, mime)),
+            "expected {name} ({mime:?}) to be recognized as image"
+        );
+    }
+
+    for (name, mime) in [
+        ("logo.svg", Some("image/svg+xml")),
+        ("report.pdf", Some("application/pdf")),
+        ("notes.txt", Some("text/plain")),
+    ] {
+        assert!(
+            !is_image_file(&make_file(name, mime)),
+            "expected {name} ({mime:?}) not to be recognized as raster image"
         );
     }
 }

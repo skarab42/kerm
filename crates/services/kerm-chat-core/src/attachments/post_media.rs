@@ -1,12 +1,16 @@
 //! Post URL, file type, `OpenGraph` embed, and webhook attachment media extraction helpers.
 
+mod file_types;
 mod permalink;
 
-use std::{collections::HashSet, ffi::OsStr, path::Path};
+use std::collections::HashSet;
 
 use kerm_chat_api::models::post::{FileInfo, MessageAttachment, Post, PostEmbed};
 
-pub use self::permalink::{PermalinkTarget, extract_permalink_targets};
+pub use self::{
+    file_types::{is_image_file, is_text_file},
+    permalink::{PermalinkTarget, extract_permalink_targets},
+};
 
 /// Previewable media item extracted from a [`Post`] for the in-TUI media preview gallery.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -259,72 +263,6 @@ pub fn extract_embed_thumbnail(post: &Post) -> Option<(Option<String>, String, O
 pub fn attachment_image_url(attachment: &MessageAttachment) -> Option<&str> {
     valid_http_url(attachment.image_url.as_deref())
         .or_else(|| valid_http_url(attachment.thumb_url.as_deref()))
-}
-
-/// Returns `true` if `file` is a supported raster image (PNG, JPEG, or GIF).
-#[must_use]
-pub fn is_image_file(file: &FileInfo) -> bool {
-    let mime = file.mime_type.as_deref().unwrap_or_default();
-    if matches!(mime, "image/png" | "image/jpeg" | "image/jpg" | "image/gif") {
-        return true;
-    }
-    Path::new(&file.name).extension().is_some_and(|ext| {
-        ext.eq_ignore_ascii_case("png")
-            || ext.eq_ignore_ascii_case("jpg")
-            || ext.eq_ignore_ascii_case("jpeg")
-            || ext.eq_ignore_ascii_case("gif")
-    })
-}
-
-const TEXT_MIME_TYPES: &[&str] = &[
-    "application/json",
-    "application/toml",
-    "application/xml",
-    "application/x-yaml",
-    "application/yaml",
-    "application/javascript",
-    "application/x-sh",
-    "image/svg+xml",
-];
-
-const TEXT_EXTENSIONS: &[&str] = &[
-    "md", "txt", "json", "jsonc", "toml", "yaml", "yml", "log", "rs", "py", "js", "mjs", "cjs",
-    "jsx", "ts", "tsx", "sh", "bash", "zsh", "c", "h", "cpp", "hpp", "cc", "go", "java", "kt",
-    "rb", "php", "sql", "css", "scss", "html", "htm", "xml", "svg", "ini", "cfg", "conf", "diff",
-    "patch", "nix", "csv", "env",
-];
-
-const TEXT_FILENAMES: &[&str] = &["dockerfile", "makefile", ".env"];
-
-fn matches_ci(value: &str, candidates: &[&str]) -> bool {
-    candidates
-        .iter()
-        .any(|wanted| value.eq_ignore_ascii_case(wanted))
-}
-
-/// Returns `true` if `file` is a UTF-8 text, code, config, SVG, or Markdown document suitable for
-/// in-TUI text preview.
-#[must_use]
-pub fn is_text_file(file: &FileInfo) -> bool {
-    let mime = file
-        .mime_type
-        .as_deref()
-        .unwrap_or_default()
-        .split(';')
-        .next()
-        .unwrap_or_default()
-        .trim();
-    if mime.starts_with("text/") || matches_ci(mime, TEXT_MIME_TYPES) {
-        return true;
-    }
-    let path = Path::new(&file.name);
-    path.extension()
-        .and_then(OsStr::to_str)
-        .is_some_and(|ext| matches_ci(ext, TEXT_EXTENSIONS))
-        || path
-            .file_name()
-            .and_then(OsStr::to_str)
-            .is_some_and(|name| matches_ci(name, TEXT_FILENAMES))
 }
 
 /// Returns `true` if `post` has a previewable file (image/GIF/text), `OpenGraph` thumbnail, or
