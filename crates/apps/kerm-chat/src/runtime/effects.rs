@@ -28,7 +28,7 @@ use super::{
         spawn_execute_command, spawn_remove_reaction, spawn_update_category,
         spawn_update_channel_notify_props,
     },
-    pin_tasks::spawn_set_post_pinned,
+    pin_tasks::{spawn_load_pinned_posts, spawn_set_post_pinned},
     refresh_tasks::spawn_workspace_refresh,
     reminder_tasks::{ReminderTask, spawn_reminder_task},
     scheduled_tasks::{
@@ -68,6 +68,7 @@ pub(super) fn dispatch_effects(
                     | QueryEffect::RefreshChannels { .. }
                     | QueryEffect::SearchPosts(_)
                     | QueryEffect::LoadFlaggedPosts(_)
+                    | QueryEffect::LoadPinnedPosts(_)
             )
         )
     });
@@ -239,6 +240,7 @@ fn dispatch_query_effect(
         other @ (QueryEffect::SearchPosts(_) | QueryEffect::LoadFlaggedPosts(_)) => {
             spawn_search_effect(ctx, other, known_users);
         }
+        QueryEffect::LoadPinnedPosts(p) => spawn_load_pinned_posts(ctx, p, known_users),
         QueryEffect::LoadReminders(p) => spawn_reminder_task(ctx, ReminderTask::Load(p)),
         other @ (QueryEffect::ListTeamUsers { .. }
         | QueryEffect::SearchUsers(_)

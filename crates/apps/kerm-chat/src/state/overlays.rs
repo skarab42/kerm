@@ -216,6 +216,7 @@ pub(crate) enum Overlay {
     ScheduleModal(Box<super::ScheduleModalState>),
     RemindPicker(Box<super::RemindPickerState>),
     RemindersModal(Box<super::RemindersModalState>),
+    PinnedPosts(Box<super::PinnedModalState>),
     Update(UpdateModalState),
     WhatsNew(WhatsNewModalState),
 }
@@ -240,6 +241,15 @@ impl StatusPickerState {
             .and_then(|cur| PresenceState::STANDARD.iter().position(|s| s == cur))
             .unwrap_or(0);
         Self { selected }
+    }
+}
+
+/// Clamps a list selection index into `0..len` (or `0` when empty).
+pub(crate) const fn clamp_list_index(selected: &mut usize, len: usize) {
+    if len == 0 {
+        *selected = 0;
+    } else if *selected >= len {
+        *selected = len - 1;
     }
 }
 

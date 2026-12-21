@@ -109,3 +109,62 @@ async fn latest_pin_failure_rolls_back_and_surfaces_error() -> TestResult {
     );
     Ok(())
 }
+
+fn pinned_list_payload(channel_id: uuid::Uuid, user_id: &str) -> serde_json::Value {
+    let post_id_str = POST_ID.to_string();
+    json!({
+        "order": [&post_id_str],
+        "posts": {
+            &post_id_str: {
+                "id": &post_id_str,
+                "channel_id": channel_id.to_string(),
+                "user_id": user_id,
+                "message": "Pinned post",
+                "create_at": 1_700_000_000_000_u64,
+                "is_pinned": true
+            }
+        }
+    })
+}
+
+#[tokio::test]
+async fn load_pinned_posts_waits_for_in_flight_pin_write_barrier() -> TestResult {
+    let mut h = Harness::new().await?;
+    let ch_id = h.state.active_channel_id.ok_or("missing active channel")?;
+    let pin_path = format!("POST /api/v4/posts/{POST_ID}/pin ");
+    let pinned_path = format!("GET /api/v4/channels/{ch_id}/pinned ");
+
+    press_pin(&mut h);
+    let pin_req = next_request(&h.listener).await?;
+    assert!(pin_req.line.starts_with(&pin_path), "got: {}", pin_req.line);
+
+    h.press_messages_key(KeyCode::Char('p'), KeyModifiers::ALT);
+    assert_no_next_request(
+        &h.listener,
+        "GET /pinned reached HTTP before in-flight pin write completed",
+    )
+    .await;
+
+    pin_req.respond("200 OK", json!({"status": "OK"})).await?;
+    let list_req = next_request(&h.listener).await?;
+    assert!(
+        list_req.line.starts_with(&pinned_path),
+        "got: {}",
+        list_req.line
+    );
+    let me_id = h.state.me.as_ref().map_or_default(|m| m.id.to_string());
+    list_req
+        .respond("200 OK", pinned_list_payload(ch_id, &me_id))
+        .await?;
+
+    let action = timeout(WAIT, h.rx.recv())
+        .await?
+        .ok_or("missing PinnedLoaded action")?;
+    let effects = reduce(&mut h.state, action);
+    dispatch_effects(None, &mut h.ctx, &h.state, effects);
+    assert!(matches!(
+        &h.state.overlay,
+        crate::state::Overlay::PinnedPosts(m) if !m.loading && m.posts.len() == 1 && m.posts[0].id == POST_ID
+    ));
+    Ok(())
+}

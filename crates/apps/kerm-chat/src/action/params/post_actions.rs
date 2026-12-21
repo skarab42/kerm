@@ -62,3 +62,16 @@ pub(crate) struct SetPostPinnedParams {
     /// Desired pinned state (`true` = pin, `false` = unpin).
     pub(crate) pinned: bool,
 }
+
+/// Parameters for loading pinned posts in a channel (`GET /api/v4/channels/:channelId/pinned`).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct LoadPinnedPostsParams {
+    /// Workspace generation fencing counter.
+    pub(crate) generation: u64,
+    /// Request fencing ID.
+    pub(crate) request_id: u64,
+    /// Target workspace subdomain.
+    pub(crate) subdomain: Subdomain,
+    /// Target channel ID.
+    pub(crate) channel_id: Uuid,
+}

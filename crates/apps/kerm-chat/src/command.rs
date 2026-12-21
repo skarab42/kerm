@@ -123,6 +123,7 @@ fn domain_description_key(name: &str) -> &'static str {
         "search" => "help_modal.cmd_search",
         "saved" => "help_modal.cmd_saved",
         "pin" => "help_modal.cmd_pin",
+        "pins" => "help_modal.cmd_pins",
         "reminders" => "help_modal.cmd_reminders",
         "attach" => "help_modal.cmd_attach",
         "ws" => "help_modal.cmd_ws",

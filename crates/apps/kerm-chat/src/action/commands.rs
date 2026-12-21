@@ -52,6 +52,13 @@ fn execute_domain_command(
         DomainSlashCommand::Pin => {
             toggle_pin_selected_post(state, matches!(target, ComposerTarget::Thread { .. }), true)
         }
+        DomainSlashCommand::Pins => {
+            let explicit_channel = match target {
+                ComposerTarget::Thread { channel_id, .. } => Some(channel_id),
+                ComposerTarget::Channel => None,
+            };
+            super::pinned_modal::open_pinned_modal(state, explicit_channel)
+        }
         DomainSlashCommand::Reminders => super::reminders_modal::open_reminders_modal(state),
         DomainSlashCommand::Threads(arg) => super::threads_view::cmd_threads(state, arg.as_deref()),
         DomainSlashCommand::Drafts(arg) => super::drafts_view::cmd_drafts(state, arg.as_deref()),

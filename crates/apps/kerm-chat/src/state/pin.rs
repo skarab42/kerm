@@ -11,6 +11,12 @@ impl AppState {
         self.pin_request_id
     }
 
+    /// Allocates a new monotonic request ID for channel Pinned Posts modal loads.
+    pub(crate) const fn next_pinned_modal_request_id(&mut self) -> u64 {
+        self.pinned_modal_request_id = self.pinned_modal_request_id.wrapping_add(1);
+        self.pinned_modal_request_id
+    }
+
     /// Updates `is_pinned` for `post_id` in both the channel and open thread streams, bumping
     /// render revisions only for buffers that actually changed.
     pub(crate) fn set_post_pinned_local(&mut self, post_id: Uuid, pinned: bool) {

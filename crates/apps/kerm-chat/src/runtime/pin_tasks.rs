@@ -1,17 +1,20 @@
 //! Asynchronous ordered post pin/unpin mutation task spawner and shared serialized write helper.
 
-use std::hash::Hash;
+use std::{collections::HashSet, hash::Hash};
 
 use kerm_chat_api::{ChatClient, Subdomain};
 use kerm_chat_core::{
-    loader::{LoadError, pin_post, unpin_post},
+    loader::{LoadError, load_pinned_posts, pin_post, unpin_post},
     sync::SerializedWriteQueue,
 };
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use super::{RuntimeContext, load_error_to_action_with, send_action};
-use crate::action::{Action, PostAction, params::SetPostPinnedParams};
+use crate::action::{
+    Action, PostAction,
+    params::{LoadPinnedPostsParams, SetPostPinnedParams},
+};
 
 /// Workspace and target post key for serialized pin/unpin writes.
 pub(super) type PinTaskKey = (Subdomain, Uuid);
@@ -79,4 +82,38 @@ pub(super) fn spawn_set_post_pinned(ctx: &mut RuntimeContext, params: SetPostPin
             })
         },
     );
+}
+
+/// Fetches channel pinned posts after awaiting any in-flight pin/unpin writes for the same
+/// workspace so newly pinned/unpinned posts are reflected accurately.
+pub(super) fn spawn_load_pinned_posts(
+    ctx: &RuntimeContext,
+    params: LoadPinnedPostsParams,
+    known_users: &HashSet<Uuid>,
+) {
+    let pending_pins = ctx
+        .pin_tasks
+        .barrier_matching(|(sub, _)| sub == &params.subdomain);
+    let known = known_users.clone();
+    ctx.spawn_api_action(move |api, env_display| async move {
+        pending_pins.wait().await;
+        let result = load_pinned_posts(&api, &params.subdomain, params.channel_id, &known).await;
+        Some(match result {
+            Ok((posts, users)) => Action::Post(PostAction::PinnedLoaded {
+                generation: params.generation,
+                request_id: params.request_id,
+                channel_id: params.channel_id,
+                posts,
+                users,
+            }),
+            Err(err) => pinned_load_error(&err, &env_display, &params),
+        })
+    });
+}
+
+fn pinned_load_error(err: &LoadError, env_display: &str, params: &LoadPinnedPostsParams) -> Action {
+    let (g, r, c) = (params.generation, params.request_id, params.channel_id);
+    load_error_to_action_with(err, env_display, g, |m| {
+        Action::Post(PostAction::PinnedFailed(g, r, c, m))
+    })
 }

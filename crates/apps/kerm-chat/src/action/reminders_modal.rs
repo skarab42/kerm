@@ -7,13 +7,13 @@ use kerm_chat_core::{
     loader::{LoadError, LoadedReminders},
     permalink::resolve_post_jump_target,
 };
-use kerm_tui::{CommonNavAction, DispatchOutcome};
 use rust_i18n::t;
 use uuid::Uuid;
 
 use super::{
     Effect, PostEffect, QueryEffect,
     jump::apply_resolved_jump_target,
+    overlays::{ListModalNav, dispatch_list_modal_nav},
     params::{DeleteReminderParams, LoadRemindersParams},
 };
 use crate::state::{AppState, Overlay, RemindersModalState};
@@ -121,86 +121,36 @@ pub(super) fn handle_reminder_deleted(
 
 /// Handles keyboard input inside `Overlay::RemindersModal`.
 pub(super) fn handle_reminders_modal_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if key.modifiers == KeyModifiers::NONE && matches!(key.code, KeyCode::Esc | KeyCode::Char('q'))
-    {
-        state.dismiss_overlay();
-        return Vec::new();
-    }
-    if key.modifiers == KeyModifiers::CONTROL {
-        match key.code {
-            KeyCode::Char('p') => move_reminders_selection(state, -1),
-            KeyCode::Char('n') => move_reminders_selection(state, 1),
-            _ => {}
-        }
-        return Vec::new();
-    }
-    if let Some(effects) = dispatch_reminders_shortcut(state, key) {
-        return effects;
-    }
-    if let DispatchOutcome::Matched(nav) = state.keymap.common.nav.dispatch(key) {
-        match nav {
-            CommonNavAction::MoveUp => move_reminders_selection(state, -1),
-            CommonNavAction::MoveDown => move_reminders_selection(state, 1),
-            CommonNavAction::Confirm => return open_selected_reminder(state),
-            CommonNavAction::Cancel => state.dismiss_overlay(),
-            _ => {}
-        }
-    }
-    Vec::new()
-}
-
-fn dispatch_reminders_shortcut(state: &mut AppState, key: KeyEvent) -> Option<Vec<Effect>> {
     match (key.code, key.modifiers) {
-        (KeyCode::Up | KeyCode::Char('k'), KeyModifiers::NONE) => {
-            move_reminders_selection(state, -1);
-            Some(Vec::new())
+        (KeyCode::Char('o'), KeyModifiers::NONE) => return open_selected_reminder(state),
+        (KeyCode::Char('d') | KeyCode::Delete, KeyModifiers::NONE) => {
+            return delete_selected_reminder(state);
         }
-        (KeyCode::Down | KeyCode::Char('j'), KeyModifiers::NONE) => {
-            move_reminders_selection(state, 1);
-            Some(Vec::new())
+        _ => {}
+    }
+    match dispatch_list_modal_nav(&mut state.keymap.common.nav, key) {
+        ListModalNav::Dismiss => state.dismiss_overlay(),
+        ListModalNav::Move(delta) => {
+            if let Overlay::RemindersModal(modal) = &mut state.overlay
+                && !modal.loading
+            {
+                modal.move_selection(delta);
+            }
         }
-        (KeyCode::Home, KeyModifiers::NONE) => {
+        ListModalNav::First => {
             if let Overlay::RemindersModal(modal) = &mut state.overlay {
                 modal.select_first();
             }
-            Some(Vec::new())
         }
-        (KeyCode::End, KeyModifiers::NONE)
-        | (KeyCode::Char('G'), KeyModifiers::NONE | KeyModifiers::SHIFT) => {
+        ListModalNav::Last => {
             if let Overlay::RemindersModal(modal) = &mut state.overlay {
                 modal.select_last();
             }
-            Some(Vec::new())
         }
-        (KeyCode::Enter | KeyCode::Char('o'), KeyModifiers::NONE) => {
-            Some(open_selected_reminder(state))
-        }
-        (KeyCode::Char('d') | KeyCode::Delete, KeyModifiers::NONE) => {
-            Some(delete_selected_reminder(state))
-        }
-        _ => None,
+        ListModalNav::Confirm => return open_selected_reminder(state),
+        ListModalNav::Unhandled => {}
     }
-}
-
-/// Moves the selected reminder row by `delta` (also used by mouse wheel).
-pub(super) fn move_reminders_selection(state: &mut AppState, delta: isize) {
-    let Overlay::RemindersModal(modal) = &mut state.overlay else {
-        return;
-    };
-    if !modal.loading {
-        modal.move_selection(delta);
-    }
-}
-
-/// Selects row `idx` and opens/jumps to its target post (used by mouse click).
-pub(super) fn click_reminders_row(state: &mut AppState, idx: usize) -> Vec<Effect> {
-    if let Overlay::RemindersModal(modal) = &mut state.overlay {
-        if modal.loading || idx >= modal.entries.len() {
-            return Vec::new();
-        }
-        modal.selected = idx;
-    }
-    open_selected_reminder(state)
+    Vec::new()
 }
 
 /// Jumps to the currently selected reminder's post, closing the modal first.

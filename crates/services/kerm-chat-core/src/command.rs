@@ -90,6 +90,13 @@ pub const COMMAND_SPECS: &[CommandDef] = &[
         description_key: "",
     },
     CommandDef {
+        name: "pins",
+        aliases: &["pinned"],
+        usage: "/pins",
+        takes_arg: false,
+        description_key: "",
+    },
+    CommandDef {
         name: "reminders",
         aliases: &[],
         usage: "/reminders",
@@ -220,6 +227,8 @@ pub enum SlashCommand {
     Saved,
     /// `/pin` — pin or unpin the selected message in the active channel or thread.
     Pin,
+    /// `/pins` (alias `/pinned`) — open the channel Pinned Posts modal.
+    Pins,
     /// `/reminders` — open the active message reminders modal.
     Reminders,
     /// `/threads [all|unread]` — open the dedicated Threads view.
@@ -297,6 +306,7 @@ pub fn parse_input(raw: &str) -> ParsedInput {
                 "search" => SlashCommand::Search(opt_arg),
                 "saved" => SlashCommand::Saved,
                 "pin" => SlashCommand::Pin,
+                "pins" => SlashCommand::Pins,
                 "reminders" => SlashCommand::Reminders,
                 "threads" => SlashCommand::Threads(opt_arg),
                 "drafts" => SlashCommand::Drafts(opt_arg),
@@ -473,5 +483,27 @@ mod tests {
             ParsedInput::Command(SlashCommand::Pin)
         );
         assert!(super::is_persistable_command("/pin"));
+    }
+
+    #[test]
+    fn parses_pins_command_and_alias_and_marks_them_persistable() {
+        assert_eq!(
+            parse_input("/pins"),
+            ParsedInput::Command(SlashCommand::Pins)
+        );
+        assert_eq!(
+            parse_input("  /PINS  "),
+            ParsedInput::Command(SlashCommand::Pins)
+        );
+        assert_eq!(
+            parse_input("/pinned"),
+            ParsedInput::Command(SlashCommand::Pins)
+        );
+        assert_eq!(
+            parse_input("  /PINNED  "),
+            ParsedInput::Command(SlashCommand::Pins)
+        );
+        assert!(super::is_persistable_command("/pins"));
+        assert!(super::is_persistable_command("/pinned"));
     }
 }

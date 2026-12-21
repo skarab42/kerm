@@ -12,6 +12,7 @@ mod media_preview;
 mod onboarding;
 mod overlays;
 mod pin;
+mod pinned_modal;
 mod post_items_picker;
 mod post_nav;
 mod posts;
@@ -72,6 +73,7 @@ pub(crate) use self::{
         ReactionPickerState, SearchModalState, SearchTab, StatusPickerState, ThemePickerState,
         WorkspacePickerState,
     },
+    pinned_modal::PinnedModalState,
     post_items_picker::{PostItemAction, PostItemsPickerState, PostPickerItem},
     reactions::{ReactionCandidate, filtered_reactions_for_post},
     remind_picker::{RemindPickerFocus, RemindPickerState},
@@ -195,6 +197,7 @@ pub(crate) struct AppState {
     pub(crate) search_request_id: u64,
     pub(crate) flagged_request_id: u64,
     pub(crate) pin_request_id: u64,
+    pub(crate) pinned_modal_request_id: u64,
     pub(crate) dm_search_request_id: u64,
     pub(crate) auth_backend: AuthBackend,
     pub(crate) help_scroll: u16,
@@ -321,6 +324,7 @@ impl AppState {
             search_request_id: 0,
             flagged_request_id: 0,
             pin_request_id: 0,
+            pinned_modal_request_id: 0,
             dm_search_request_id: 0,
             auth_backend: AuthBackend::Auto,
             help_scroll: 0,

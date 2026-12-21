@@ -157,6 +157,15 @@ pub(crate) enum PostAction {
         previous_pinned: bool,
         message: String,
     },
+    PinnedLoaded {
+        generation: u64,
+        request_id: u64,
+        channel_id: Uuid,
+        posts: PostList,
+        users: Vec<User>,
+    },
+    /// `(generation, request_id, channel_id, localized_error_message)`.
+    PinnedFailed(u64, u64, Uuid, String),
 }
 
 /// Thread loading and reply result actions.

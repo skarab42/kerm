@@ -140,6 +140,7 @@ Each entry maps a `snake_case` action name to a single key sequence string or an
 | `search` | `Ctrl+F` | `Ctrl+F` | `Ctrl+F` | Open Search & Saved modal (`Tab` switches tabs, `Ctrl+D` unsaves on `Saved`) |
 | `open_threads` | `Ctrl+T` | `Ctrl+T` | `Ctrl+T` | Open the dedicated Threads view (`All` / `Unread`) |
 | `open_drafts` | `Alt+d` | `Alt+d` | `Alt+d` | Open the dedicated Drafts & Scheduled view (`Drafts` / `Scheduled`) |
+| `open_pinned` | `Alt+p` | `Alt+p` | `Alt+p` | Open the channel Pinned Posts modal (`/pins`, `/pinned`) |
 | `toggle_help` | `Ctrl+/`, `F1` | `Ctrl+/`, `F1` | `F1`, `Ctrl+/` | Toggle the keybindings & commands help modal |
 | `prev_channel` | `Alt+Up` | `Alt+k`, `Alt+Up` | `Alt+Up` | Switch to previous channel in sidebar |
 | `next_channel` | `Alt+Down` | `Alt+j`, `Alt+Down` | `Alt+Down` | Switch to next channel in sidebar |
@@ -208,6 +209,7 @@ Inherits `move_up`, `move_down`, `move_left`, `move_right`, `page_up`, `page_dow
 | `react` | `r` | `r` | `r` | Open filterable emoji reaction picker for selected message |
 | `copy` | `y` | `y` | `Ctrl+Shift+C`, `y` | Copy selected message text (or attachment summary) via OSC 52 + OS clipboard |
 | `bookmark` | `b` | `b` | `b` | Save/unsave (bookmark/flag) selected message |
+| `pin_post` | `P` | `P` | `P` | Pin or unpin selected message in the active channel or open thread |
 | `remind` | `m` | `m` | `m` | Open reminder picker for selected message |
 | `mark_unread` | `U` | `U` | `U` | Mark active channel or open thread unread starting from selected message |
 | `copy_permalink` | `K` | `K` | `K` | Copy canonical kChat permalink URL (`/pl/<uuid>`) of selected message |

@@ -82,6 +82,7 @@ fn handle_chat_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
         | Overlay::NotifySettings(_)
         | Overlay::ChannelNotify(_)
         | Overlay::RemindersModal(_)
+        | Overlay::PinnedPosts(_)
         | Overlay::Update(_)
         | Overlay::WhatsNew(_) => {}
     }
@@ -205,6 +206,7 @@ fn apply_chat_global_action(state: &mut AppState, action: ChatGlobalAction) -> V
         ChatGlobalAction::Search => open_search_modal(state, None),
         ChatGlobalAction::OpenThreads => open_threads_view(state, None),
         ChatGlobalAction::OpenDrafts => open_drafts_view(state, None),
+        ChatGlobalAction::OpenPinned => super::pinned_modal::open_pinned_modal(state, None),
         ChatGlobalAction::ToggleHelp => {
             state.open_overlay(Overlay::Help);
             Vec::new()

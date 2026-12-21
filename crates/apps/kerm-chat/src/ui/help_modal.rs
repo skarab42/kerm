@@ -19,7 +19,7 @@ const HELP_CMD_OVERRIDES: &[(&str, &str, Option<&str>)] = &[
     ("meet", "/meet [target|web|…]", None),
     (
         "mute",
-        "/mute | /unmute | /pin",
+        "/mute | /unmute | /pin | /pins",
         Some("help_modal.cmd_mute_pin"),
     ),
     (
@@ -140,12 +140,15 @@ fn help_direct_focus_key_parts(km: &ChatKeymap) -> [Option<String>; 4] {
     ]
 }
 
-fn help_switcher_key_parts(km: &ChatKeymap) -> [Option<String>; 5] {
+fn help_switcher_key_parts(km: &ChatKeymap) -> [Option<String>; 4] {
     [
         km.global.primary_key(ChatGlobalAction::QuickSwitcher),
         km.global.primary_key(ChatGlobalAction::Search),
-        km.global.primary_key(ChatGlobalAction::OpenThreads),
-        km.global.primary_key(ChatGlobalAction::OpenDrafts),
+        join_slash(&[
+            km.global.primary_key(ChatGlobalAction::OpenThreads),
+            km.global.primary_key(ChatGlobalAction::OpenDrafts),
+            km.global.primary_key(ChatGlobalAction::OpenPinned),
+        ]),
         join_slash(&[
             km.sidebar.primary_key(ChatSidebarAction::Mute),
             km.sidebar
@@ -236,6 +239,7 @@ fn help_command_rows() -> Vec<(String, String)> {
                     | "unmute"
                     | "saved"
                     | "pin"
+                    | "pins"
                     | "reminders"
                     | "threads"
                     | "schedule"

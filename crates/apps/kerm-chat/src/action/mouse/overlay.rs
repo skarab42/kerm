@@ -20,10 +20,11 @@ use crate::{
             confirm_switcher_selection, confirm_workspace_picker, move_keymap_picker,
             move_status_picker, move_switcher_selection, move_theme_picker, move_workspace_picker,
         },
+        pinned_modal::jump_to_selected_pinned_post,
         post_items_picker::{confirm_post_items_picker, move_post_items_picker},
         reactions::{confirm_reaction_picker, move_reaction_picker},
         remind_picker::{click_remind_picker_preset, scroll_remind_picker},
-        reminders_modal::{click_reminders_row, move_reminders_selection},
+        reminders_modal::open_selected_reminder,
         schedule_modal::confirm_schedule_modal,
         search::{jump_to_selected_search_post, move_search_selection},
     },
@@ -100,7 +101,8 @@ fn scroll_overlay(state: &mut AppState, dir: isize) {
             modal.move_preset(dir);
         }
         Overlay::RemindPicker(_) => scroll_remind_picker(state, dir),
-        Overlay::RemindersModal(_) => move_reminders_selection(state, dir),
+        Overlay::RemindersModal(ref mut modal) if !modal.loading => modal.move_selection(dir),
+        Overlay::PinnedPosts(ref mut modal) if !modal.loading => modal.move_selection(dir),
         Overlay::MediaPreview(_) => scroll_media_preview(state, if dir < 0 { -3 } else { 3 }),
         Overlay::Help => {
             let max_scroll = state.layout.get().overlay_max_scroll;
@@ -114,7 +116,9 @@ fn scroll_overlay(state: &mut AppState, dir: isize) {
             let max_scroll = state.layout.get().overlay_max_scroll;
             modal.scroll_by(if dir < 0 { -3 } else { 3 }, max_scroll);
         }
-        Overlay::DeleteConfirm(_)
+        Overlay::RemindersModal(_)
+        | Overlay::PinnedPosts(_)
+        | Overlay::DeleteConfirm(_)
         | Overlay::MarkAllReadConfirm(_)
         | Overlay::BroadcastConfirm(_)
         | Overlay::None => {}
@@ -142,6 +146,7 @@ fn overlay_list_len(state: &AppState) -> Option<usize> {
         Overlay::ScheduleModal(modal) => Some(modal.presets.len()),
         Overlay::RemindPicker(_) => Some(ReminderPreset::ALL.len()),
         Overlay::RemindersModal(modal) => (!modal.loading).then_some(modal.entries.len()),
+        Overlay::PinnedPosts(modal) => (!modal.loading).then_some(modal.posts.len()),
         Overlay::Help
         | Overlay::DeleteConfirm(_)
         | Overlay::MarkAllReadConfirm(_)
@@ -160,7 +165,7 @@ fn handle_overlay_list_click(state: &mut AppState, pos: Position) -> Vec<Effect>
     let regions = state.layout.get();
     if matches!(
         state.overlay,
-        Overlay::Search(_) | Overlay::RemindersModal(_)
+        Overlay::Search(_) | Overlay::RemindersModal(_) | Overlay::PinnedPosts(_)
     ) {
         return handle_two_line_modal_click(
             state,
@@ -247,7 +252,14 @@ fn handle_two_line_modal_click(
             modal.selected = idx;
             jump_to_selected_search_post(state)
         }
-        Overlay::RemindersModal(_) => click_reminders_row(state, idx),
+        Overlay::RemindersModal(modal) => {
+            modal.selected = idx;
+            open_selected_reminder(state)
+        }
+        Overlay::PinnedPosts(modal) => {
+            modal.selected = idx;
+            jump_to_selected_pinned_post(state)
+        }
         _ => Vec::new(),
     }
 }

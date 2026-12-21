@@ -26,7 +26,6 @@ High-level status, active parity direction, and issue-tracker navigation across 
 Full feature-by-feature tracking against official kChat lives in **[`docs/services/chat/kchat-parity.md`](services/chat/kchat-parity.md)**. Remaining gaps are organized into three prioritized waves:
 
 1. **Wave P1 — Core Parity *(Quick Wins & Foundation — Next Focus)*:**
-   - **Post Actions ([#207](https://github.com/skarab42/kerm/issues/207)):** Pin/Unpin (`P`) & Pinned Posts view.
    - **Voice & Media Preview ([#210](https://github.com/skarab42/kerm/issues/210), [#211](https://github.com/skarab42/kerm/issues/211)):** Voice message automatic transcription, audio playback & `client-user_recording`, and `syntect` syntax-highlighted code/text preview + copy (`y`) + WebP/SVG.
 
 2. **Wave P2 — Structural Parity & kSuite Ecosystem:**

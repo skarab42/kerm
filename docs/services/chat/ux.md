@@ -90,6 +90,9 @@
 - **Schedule message modal (`Alt+s` in composer, or `r` to reschedule):**
   - Centered rounded modal with local presets (`In 30 minutes`, `In 1 hour`, `Today at 18:00` when still future, `Tomorrow at 09:00`, `Next Monday at 09:00`) and a custom local date/time input (`Tab` to toggle; accepts `+30m`, `in 2h`, `HH:MM`, `tomorrow HH:MM`/`demain HH:MM`, `YYYY-MM-DD HH:MM` with inline validation).
   - HTTP `403` displays a localized plan/permission error without losing composer content.
+- **Pinned posts (`P` / `/pin` on a non-ephemeral message, and `Alt+p` / `/pins` / `/pinned`):**
+  - **Pin/Unpin (`P` / `/pin`):** Optimistically toggles pinned status in both the main channel and open thread streams (serialized per post with fenced failure rollback), displaying a subtle `Pinned` / `Épinglé` header badge (and grouped-post marker) respecting `NO_COLOR`.
+  - **Pinned Posts modal (`Alt+p`, `/pins`, `/pinned`):** Centered rounded modal listing the active channel's (or open thread's parent channel's) pinned posts newest-first with author, timestamp, subtle `↳` thread-reply cue, and 1-line preview. `Enter`/`g` (or click) jumps to the root post or thread reply, `P`/`d`/`Delete` unpins with rollback refresh on error, `Esc`/`q` closes, and live Pusher `post_edited`/`post_deleted`/reconnect events keep the list in sync.
 - **Message reminders (`m` on a non-ephemeral message, and `/reminders`):**
   - **Reminder picker (`m`):** Centered rounded modal with a 1-line post preview, 5 server presets (`In 30 minutes`, `In 1 hour`, `In 2 hours`, `Tomorrow`, `Next Monday`), and a custom local date/time input (`Tab` to toggle when enabled via `GET /api/v4/cloud/limits`; muted `[Paid plan]` badge when unavailable; HTTP `403`/`422` keeps the modal open with an inline error).
   - **Reminders modal (`/reminders`):** Lists active reminders sorted by due time with hydrated channel, author, and preview (or `[Message unavailable]` for deleted posts). `Enter`/`o` (or click) jumps to the target channel/thread post, `d`/`Delete` cancels, and `Esc`/`q` closes.
@@ -101,7 +104,7 @@
 
 ### 2.4 Message Stream & Media
 
-- **Author grouping & badges:** `▎ <username>  HH:MM` headers with consistent per-author color, 5-minute grouping window (separating human posts from webhook/bot overrides sharing the same creator `user_id`), subtle ` BOT ` pill respecting `NO_COLOR`, and muted `(edited)` tag. Selected messages use a thick accent `┃` bar.
+- **Author grouping & badges:** `▎ <username>  HH:MM` headers with consistent per-author color, 5-minute grouping window (separating human posts from webhook/bot overrides sharing the same creator `user_id`), subtle ` BOT ` pill and `Pinned` / `Épinglé` badge respecting `NO_COLOR`, and muted `(edited)` tag. Selected messages use a thick accent `┃` bar.
 - **Ephemeral posts:** Rendered inline with a muted dotted gutter (`┆`), localized ` SYSTEM ` / ` SYSTÈME ` pill (or bot/override author + ` BOT ` pill), italic `(Only visible to you)` tag, and full Markdown + `props.attachments` support. Dismiss locally with `d`; auto-cleared on channel switch, thread close, or `/clear`.
 - **Markdown, code & wide blocks:** Rendered via `tui-markdown` with clean markerless headings, muted `─ <lang>` code headers (raw fences hidden), pure-Rust `syntect` foreground-only syntax highlighting (adapting to dark/light themes and `NO_COLOR`), column-budget `table_width` cell wrapping, horizontal slicing for wide GFM tables & fenced code blocks (pinned left gutter + slim inline scrollbar `◂ ━━━━──── ▸`), clickable OSC 8 hyperlinks, compact `[label](url)` rendering (falling back to `label (url)` on unsupported terminals or `tmux`), and inline `@mention` (distinct broadcast `@all`/`@channel`/`@here` vs user mentions), `#hashtag`, and `~channel` highlighting (skipping code blocks, inline code, links, URLs, and `~~strikethrough~~`, with monochrome modifier fallbacks under `NO_COLOR`).
 - **Cards, embeds, reactions & separators:**
@@ -127,6 +130,8 @@ Typed directly in either the main channel composer or the thread reply composer 
 | `/unmute [target]` | Unmute the active channel (or open thread's channel when run in a thread), a named channel/DM, or a custom sidebar category. |
 | `/search [query]` | Open the Search & Saved modal on the `Search` tab (immediately submits `[query]` when provided). |
 | `/saved` | Alias `/flagged`. Open the Search & Saved modal on the `Saved` tab with live client-side fuzzy filtering. |
+| `/pin` | Pin or unpin the selected message in the active channel or open thread. |
+| `/pins` | Alias `/pinned`. Open the channel Pinned Posts modal (`Alt+p`) to jump to (`Enter`/`g`) or unpin (`P`/`d`/`Delete`) pinned messages. |
 | `/reminders` | Open the active message reminders modal to jump to reminded posts (`Enter`/`o`) or cancel reminders (`d`/`Delete`). |
 | `/threads [all\|unread]` | Open the dedicated Threads view (optionally selecting the `All` or `Unread` tab). |
 | `/drafts [drafts\|scheduled]` | Open the dedicated Drafts & Scheduled view (optionally selecting the `Drafts` or `Scheduled` tab). |
