@@ -1,4 +1,4 @@
-//! Post-level read-state mutation endpoints on [`ChatClient`].
+//! Post-level read-state and pin mutation endpoints on [`ChatClient`].
 
 use serde::Serialize;
 use uuid::Uuid;
@@ -37,5 +37,31 @@ impl ChatClient {
             },
         )
         .await
+    }
+
+    /// Pins `post_id` in its channel (`POST /api/v4/posts/:postId/pin`).
+    ///
+    /// Discards the response body on any HTTP 2xx status so `{"status":"OK"}`, empty `204`,
+    /// and PHP/Laravel response quirks all succeed.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError`] on transport or HTTP status failure.
+    pub async fn pin_post(&self, subdomain: &Subdomain, post_id: Uuid) -> Result<(), ApiError> {
+        let path = format!("/api/v4/posts/{post_id}/pin");
+        self.post_empty_discard(subdomain, &path).await
+    }
+
+    /// Unpins `post_id` from its channel (`POST /api/v4/posts/:postId/unpin`).
+    ///
+    /// Discards the response body on any HTTP 2xx status so `{"status":"OK"}`, empty `204`,
+    /// and PHP/Laravel response quirks all succeed.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError`] on transport or HTTP status failure.
+    pub async fn unpin_post(&self, subdomain: &Subdomain, post_id: Uuid) -> Result<(), ApiError> {
+        let path = format!("/api/v4/posts/{post_id}/unpin");
+        self.post_empty_discard(subdomain, &path).await
     }
 }

@@ -18,7 +18,7 @@ use uuid::Uuid;
 pub use self::{
     saved::{
         SavedPostLookupContext, channel_display_label, channel_display_target,
-        filtered_saved_posts, ordered_posts_from_list, post_author_label,
+        filtered_saved_posts, ordered_pinned_posts, ordered_posts_from_list, post_author_label,
     },
     users::{
         DmCandidate, SwitcherItem, dm_map_by_peer, dm_picker_candidates, existing_dm_for_user,

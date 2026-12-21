@@ -50,7 +50,8 @@ pub use self::{
     },
     posts::{
         add_reaction, delete_post, edit_post, get_post, load_channel_posts, load_deleted_posts,
-        mark_channel_viewed, mark_post_unread, remove_reaction, send_post,
+        load_pinned_posts, mark_channel_viewed, mark_post_unread, pin_post, remove_reaction,
+        send_post, unpin_post,
     },
     reminders::{LoadedReminders, delete_reminder, load_reminders, set_post_reminder},
     scheduled::{
@@ -240,6 +241,7 @@ mod tests {
 
     use super::{
         LoadErrorReason, classify_api_error, collect_missing_author_ids, load_channel_posts,
+        load_pinned_posts, pin_post, unpin_post,
     };
 
     /// Drains a complete HTTP/1.1 request (request line, headers through `\r\n`, and any
@@ -362,25 +364,29 @@ mod tests {
         assert_eq!(classify_api_error(&http_err), LoadErrorReason::Unexpected);
     }
 
-    #[tokio::test]
-    async fn load_channel_posts_skips_users_lookup_when_all_authors_are_known()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let ch_id = Uuid::from_u128(1);
-        let post_id = Uuid::from_u128(2);
-        let known_uid = Uuid::from_u128(3);
-        let body = format!(
-            r#"{{"order":["{post_id}"],"posts":{{"{post_id}":{{"id":"{post_id}","channel_id":"{ch_id}","user_id":"{known_uid}","message":"hi","create_at":1700000000000}}}},"next_post_id":"","prev_post_id":"","has_next":false}}"#
-        );
-        let resp = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+    fn http_json_response(status: &str, body: &str) -> String {
+        format!(
+            "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
-        );
+        )
+    }
+
+    struct MockApi {
+        api: ChatClient,
+        sub: Subdomain,
+        requests: Arc<AtomicUsize>,
+    }
+
+    fn spawn_mock_api(responses: Vec<String>) -> Result<MockApi, Box<dyn std::error::Error>> {
         let listener = TcpListener::bind("127.0.0.1:0")?;
         let addr = listener.local_addr()?;
         let requests = Arc::new(AtomicUsize::new(0));
         let reqs_bg = Arc::clone(&requests);
         thread::spawn(move || {
-            if let Ok((mut stream, _)) = listener.accept() {
+            for resp in responses {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    return;
+                };
                 if read_http_request(&mut stream).is_err() {
                     return;
                 }
@@ -391,19 +397,75 @@ mod tests {
                 }
             }
         });
-
         let url = Url::parse(&format!("http://{addr}"))?;
         let token = BearerToken::parse("ik_loader_test_token")?;
         let api =
             ChatClient::with_resolver(&token, HostResolver::with_overrides(url.clone(), url))?;
         let sub = Subdomain::parse("acme")?;
+        Ok(MockApi { api, sub, requests })
+    }
+
+    #[tokio::test]
+    async fn load_channel_posts_skips_users_lookup_when_all_authors_are_known()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let ch_id = Uuid::from_u128(1);
+        let post_id = Uuid::from_u128(2);
+        let known_uid = Uuid::from_u128(3);
+        let body = format!(
+            r#"{{"order":["{post_id}"],"posts":{{"{post_id}":{{"id":"{post_id}","channel_id":"{ch_id}","user_id":"{known_uid}","message":"hi","create_at":1700000000000}}}},"next_post_id":"","prev_post_id":"","has_next":false}}"#
+        );
+        let mock = spawn_mock_api(vec![http_json_response("200 OK", &body)])?;
         let known = HashSet::from([known_uid]);
 
         let (list, users) =
-            load_channel_posts(&api, &sub, ch_id, PostPageCursor::Latest, &known).await?;
+            load_channel_posts(&mock.api, &mock.sub, ch_id, PostPageCursor::Latest, &known).await?;
         assert_eq!(list.order, vec![post_id]);
         assert!(users.is_empty());
-        assert_eq!(requests.load(Ordering::SeqCst), 1);
+        assert_eq!(mock.requests.load(Ordering::SeqCst), 1);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn load_pinned_posts_resolves_missing_authors() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let ch_id = Uuid::from_u128(10);
+        let post_id = Uuid::from_u128(11);
+        let missing_uid = Uuid::from_u128(12);
+        let pinned_body = format!(
+            r#"{{"order":["{post_id}"],"posts":{{"{post_id}":{{"id":"{post_id}","channel_id":"{ch_id}","user_id":"{missing_uid}","message":"pinned","create_at":1700000000000,"is_pinned":true}}}},"next_post_id":"","prev_post_id":"","has_next":false}}"#
+        );
+        let users_body = format!(r#"[{{"id":"{missing_uid}","username":"alice"}}]"#);
+        let mock = spawn_mock_api(vec![
+            http_json_response("200 OK", &pinned_body),
+            http_json_response("200 OK", &users_body),
+        ])?;
+
+        let (list, users) = load_pinned_posts(&mock.api, &mock.sub, ch_id, &HashSet::new()).await?;
+        assert_eq!(list.order, vec![post_id]);
+        assert_eq!(users.len(), 1);
+        assert_eq!(users[0].id, missing_uid);
+        assert_eq!(mock.requests.load(Ordering::SeqCst), 2);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn pin_and_unpin_post_loaders_succeed_and_propagate_errors()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let post_id = Uuid::from_u128(55);
+        let ok_resp = http_json_response("200 OK", r#"{"status":"OK"}"#);
+        let err_resp = http_json_response(
+            "403 Forbidden",
+            r#"{"id":"api.context.permissions.app_error","message":"forbidden"}"#,
+        );
+        let mock = spawn_mock_api(vec![ok_resp.clone(), ok_resp, err_resp])?;
+
+        pin_post(&mock.api, &mock.sub, post_id).await?;
+        unpin_post(&mock.api, &mock.sub, post_id).await?;
+        let err = pin_post(&mock.api, &mock.sub, post_id).await.err();
+        assert!(matches!(
+            err.map(|e| e.reason),
+            Some(LoadErrorReason::Forbidden(_))
+        ));
         Ok(())
     }
 }

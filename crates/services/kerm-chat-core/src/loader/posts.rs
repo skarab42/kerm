@@ -238,3 +238,74 @@ pub async fn mark_post_unread(
     .await
     .map(|()| info!(%post_id, "post marked unread"))
 }
+
+async fn set_post_pinned(
+    api: &ChatClient,
+    subdomain: &Subdomain,
+    post_id: Uuid,
+    pinned: bool,
+) -> Result<(), LoadError> {
+    if pinned {
+        call_api("pin_post", api.pin_post(subdomain, post_id)).await?;
+        info!(%post_id, "post pinned");
+    } else {
+        call_api("unpin_post", api.unpin_post(subdomain, post_id)).await?;
+        info!(%post_id, "post unpinned");
+    }
+    Ok(())
+}
+
+/// Pins `post_id` in its channel (`POST /api/v4/posts/:postId/pin`).
+///
+/// # Errors
+///
+/// Returns [`LoadError`] if the kChat API request fails.
+pub async fn pin_post(api: &ChatClient, sub: &Subdomain, post_id: Uuid) -> Result<(), LoadError> {
+    set_post_pinned(api, sub, post_id, true).await
+}
+
+/// Unpins `post_id` from its channel (`POST /api/v4/posts/:postId/unpin`).
+///
+/// # Errors
+///
+/// Returns [`LoadError`] if the kChat API request fails.
+pub async fn unpin_post(api: &ChatClient, sub: &Subdomain, post_id: Uuid) -> Result<(), LoadError> {
+    set_post_pinned(api, sub, post_id, false).await
+}
+
+/// Fetches pinned posts for `channel_id` (`GET /api/v4/channels/:channelId/pinned`)
+/// and resolves any unknown authors.
+///
+/// # Errors
+///
+/// Returns [`LoadError`] if fetching pinned posts or resolving authors fails.
+pub async fn load_pinned_posts<S: BuildHasher + Sync>(
+    api: &ChatClient,
+    subdomain: &Subdomain,
+    channel_id: Uuid,
+    known_users: &HashSet<Uuid, S>,
+) -> Result<(PostList, Vec<User>), LoadError> {
+    let post_list = call_api(
+        "list_pinned_posts",
+        api.list_pinned_posts(subdomain, channel_id),
+    )
+    .await?;
+
+    let users = resolve_missing_authors(
+        api,
+        subdomain,
+        &post_list,
+        known_users,
+        "pinned_posts_authors",
+    )
+    .await?;
+
+    info!(
+        %channel_id,
+        posts = post_list.order.len(),
+        resolved_authors = users.len(),
+        "pinned posts loaded"
+    );
+
+    Ok((post_list, users))
+}

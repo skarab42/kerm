@@ -39,6 +39,15 @@ pub fn ordered_posts_from_list(list: &PostList) -> Vec<Post> {
         .collect()
 }
 
+/// Extracts non-deleted pinned posts from a server [`PostList`], sorted deterministically
+/// newest-first by `(create_at, id)`.
+#[must_use]
+pub fn ordered_pinned_posts(list: &PostList) -> Vec<Post> {
+    let mut posts = ordered_posts_from_list(list);
+    posts.sort_by_key(|post| (Reverse(post.create_at), Reverse(post.id)));
+    posts
+}
+
 /// Filters `saved_posts` client-side via fuzzy search across message text, attachment summary,
 /// channel label/slug, and resolved author name.
 #[must_use]
