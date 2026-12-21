@@ -75,6 +75,7 @@ fn handle_chat_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
         | Overlay::StatusPicker(_)
         | Overlay::WorkspacePicker(_)
         | Overlay::DeleteConfirm(_)
+        | Overlay::MarkAllReadConfirm(_)
         | Overlay::BroadcastConfirm(_)
         | Overlay::MediaPreview(_)
         | Overlay::PostItemsPicker(_)
@@ -223,6 +224,7 @@ fn apply_chat_global_action(state: &mut AppState, action: ChatGlobalAction) -> V
             state.rebuild_sidebar();
             Vec::new()
         }
+        ChatGlobalAction::MarkAllRead => super::mark_all_read::trigger_mark_all_read(state),
         ChatGlobalAction::FocusSidebar => focus_pane(state, FocusPane::Sidebar),
         ChatGlobalAction::FocusMessages => focus_messages_pane(state),
         ChatGlobalAction::FocusComposer => focus_main_composer(state),

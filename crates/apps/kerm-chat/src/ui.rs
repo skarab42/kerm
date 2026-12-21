@@ -23,6 +23,7 @@ mod help_modal;
 mod inline_complete_tests;
 mod keymap_picker;
 mod linked_markdown;
+mod mark_all_read_confirm;
 #[cfg(test)]
 mod markdown_tokens_tests;
 mod media_preview;

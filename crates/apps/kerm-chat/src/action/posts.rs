@@ -91,14 +91,7 @@ fn reduce_post_mutation_or_failure(state: &mut AppState, action: PostAction) -> 
         PostAction::ForJumpLoaded { generation, result } => {
             jump::apply_post_for_jump_loaded(state, generation, result)
         }
-        other @ (PostAction::ReminderSet { .. }
-        | PostAction::RemindersLoaded { .. }
-        | PostAction::ReminderDeleted { .. }
-        | PostAction::MarkedUnread { .. }
-        | PostAction::MarkUnreadFailed { .. }) => reduce_reminder_or_unread_action(state, other),
-        PostAction::ChannelLoaded { .. }
-        | PostAction::OlderLoaded { .. }
-        | PostAction::NewerLoaded { .. } => Vec::new(),
+        other => reduce_reminder_or_unread_action(state, other),
     }
 }
 
@@ -135,6 +128,10 @@ fn reduce_reminder_or_unread_action(state: &mut AppState, action: PostAction) ->
             prev_unread_divider_at,
             message,
         ),
+        PostAction::MarkAllReadCompleted {
+            generation,
+            failed_count,
+        } => super::mark_all_read::reduce_mark_all_read_completed(state, generation, failed_count),
         _ => Vec::new(),
     }
 }

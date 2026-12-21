@@ -11,6 +11,7 @@ use crate::{
         broadcast_confirm::confirm_broadcast_send,
         channel_notify::{click_channel_notify_row, move_channel_notify},
         dm::{confirm_dm_picker, move_dm_picker_selection},
+        mark_all_read::confirm_mark_all_read,
         media::{scroll_media_preview, scroll_media_preview_x},
         messages_input::HORIZONTAL_SCROLL_STEP,
         notify::{activate_notify_settings_item, move_notify_settings},
@@ -46,6 +47,7 @@ pub(super) fn handle_overlay_mouse(
             if regions.modal_confirm_btn.contains(pos) {
                 return match state.overlay {
                     Overlay::DeleteConfirm(_) => confirm_delete_post(state),
+                    Overlay::MarkAllReadConfirm(_) => confirm_mark_all_read(state),
                     Overlay::BroadcastConfirm(_) => confirm_broadcast_send(state),
                     _ => Vec::new(),
                 };
@@ -112,7 +114,10 @@ fn scroll_overlay(state: &mut AppState, dir: isize) {
             let max_scroll = state.layout.get().overlay_max_scroll;
             modal.scroll_by(if dir < 0 { -3 } else { 3 }, max_scroll);
         }
-        Overlay::DeleteConfirm(_) | Overlay::BroadcastConfirm(_) | Overlay::None => {}
+        Overlay::DeleteConfirm(_)
+        | Overlay::MarkAllReadConfirm(_)
+        | Overlay::BroadcastConfirm(_)
+        | Overlay::None => {}
     }
 }
 
@@ -139,6 +144,7 @@ fn overlay_list_len(state: &AppState) -> Option<usize> {
         Overlay::RemindersModal(modal) => (!modal.loading).then_some(modal.entries.len()),
         Overlay::Help
         | Overlay::DeleteConfirm(_)
+        | Overlay::MarkAllReadConfirm(_)
         | Overlay::BroadcastConfirm(_)
         | Overlay::MediaPreview(_)
         | Overlay::Update(_)

@@ -1,9 +1,6 @@
 //! Modal overlay, picker, confirmation, and media preview state types.
 
-use std::time::Duration;
-
 use kerm_chat_api::models::{post::Post, user::PresenceState};
-use kerm_chat_core::attachments::{DecodedImageFrame, PreviewItem};
 use kerm_tui::{ComposerStyle, Theme, configure_composer_textarea, new_composer_textarea};
 pub(crate) use kerm_tui::{
     KeymapPickerState, NotifySettingsState, ThemePickerState, UpdateModalState, WhatsNewModalState,
@@ -11,6 +8,8 @@ pub(crate) use kerm_tui::{
 use ratatui_textarea::{CursorMove, TextArea};
 use rust_i18n::t;
 use uuid::Uuid;
+
+pub(crate) use super::media_preview::{MediaPreviewContent, MediaPreviewState, PreviewSource};
 
 /// Number of 150ms UI ticks to wait after typing before issuing a live workspace search (300ms).
 pub(crate) const SEARCH_DEBOUNCE_TICKS: u8 = 2;
@@ -178,78 +177,19 @@ pub(crate) struct DeleteConfirmState {
     pub(crate) preview: String,
 }
 
+/// Interactive confirmation state for marking all unread channels and threads as read (`Alt+Esc`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct MarkAllReadConfirmState {
+    pub(crate) channel_ids: Vec<Uuid>,
+    pub(crate) include_threads: bool,
+}
+
 /// Interactive filterable emoji reaction picker state (`r` on a selected message).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ReactionPickerState {
     pub(crate) post_id: Uuid,
     pub(crate) query: String,
     pub(crate) selected: usize,
-}
-
-/// Source for an asynchronous in-TUI media preview load (`v`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum PreviewSource {
-    /// Authenticated kChat attachment (`GET /api/v4/files/:fileId`).
-    Attachment {
-        file_id: String,
-        filename: String,
-        is_text: bool,
-        is_markdown: bool,
-    },
-    /// Unauthenticated external HTTPS image (e.g. `OpenGraph` thumbnail).
-    ExternalImage { url: String },
-}
-
-/// Decoded content displayed inside the centered media preview modal (`v`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum MediaPreviewContent {
-    Loading,
-    Image {
-        frames: Vec<DecodedImageFrame>,
-        frame_idx: usize,
-        width: u32,
-        height: u32,
-    },
-    Text {
-        raw: String,
-        scroll: u16,
-        scroll_x: u16,
-        is_markdown: bool,
-    },
-    Error(String),
-}
-
-/// Active state of the in-TUI media preview modal (`v`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct MediaPreviewState {
-    pub(crate) request_id: u64,
-    pub(crate) subdomain: kerm_chat_api::Subdomain,
-    pub(crate) gallery: Vec<PreviewItem>,
-    pub(crate) gallery_index: usize,
-    pub(crate) title: String,
-    pub(crate) subtitle: String,
-    pub(crate) content: MediaPreviewContent,
-    pub(crate) open_file: Option<(String, String)>,
-    pub(crate) open_url: Option<String>,
-    pub(crate) text_cache: super::render_cache::MediaPreviewTextCache,
-}
-
-impl MediaPreviewState {
-    /// Returns `(request_id, frame_idx, delay)` when displaying a multi-frame animation.
-    #[must_use]
-    pub(crate) fn animated_frame_delay(&self) -> Option<(u64, usize, Duration)> {
-        let MediaPreviewContent::Image {
-            frames, frame_idx, ..
-        } = &self.content
-        else {
-            return None;
-        };
-        if frames.len() <= 1 {
-            return None;
-        }
-        let delay = frames.get(*frame_idx)?.delay;
-        Some((self.request_id, *frame_idx, delay))
-    }
 }
 
 /// Active modal overlay rendered above the main chat workspace.
@@ -264,6 +204,7 @@ pub(crate) enum Overlay {
     StatusPicker(StatusPickerState),
     WorkspacePicker(WorkspacePickerState),
     DeleteConfirm(DeleteConfirmState),
+    MarkAllReadConfirm(MarkAllReadConfirmState),
     BroadcastConfirm(Box<super::BroadcastConfirmState>),
     ReactionPicker(ReactionPickerState),
     MediaPreview(Box<MediaPreviewState>),

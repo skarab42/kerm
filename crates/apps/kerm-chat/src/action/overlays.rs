@@ -7,26 +7,30 @@ use kerm_tui::{
     wrap_index,
 };
 
-pub(super) use super::switcher::{confirm_switcher_selection, move_switcher_selection};
 use super::{
     Effect, PostEffect,
     broadcast_confirm::handle_broadcast_confirm_key,
     channel_notify::handle_channel_notify_key,
     dm::handle_dm_picker_key,
-    keymap_cmd::apply_keymap_name_cmd,
+    mark_all_read::handle_mark_all_read_confirm_key,
     media::handle_media_preview_key,
     notify::handle_notify_settings_key,
     post_items_picker::{
         confirm_post_items_picker, dispatch_simple_list_picker, move_post_items_picker,
     },
+    preset_pickers::{handle_keymap_picker_key, handle_theme_picker_key},
     reactions::{confirm_reaction_picker, move_reaction_picker},
     remind_picker::handle_remind_picker_key,
     reminders_modal::handle_reminders_modal_key,
     schedule_modal::handle_schedule_modal_key,
     search::handle_search_modal_key,
-    status_cmd::{apply_theme_name_cmd, emit_clear_custom_status, emit_status_update},
+    status_cmd::{emit_clear_custom_status, emit_status_update},
     update::{handle_update_modal_key, handle_whats_new_modal_key},
     workspace::switch_to_workspace,
+};
+pub(super) use super::{
+    preset_pickers::{confirm_preset_picker, move_keymap_picker, move_theme_picker},
+    switcher::{confirm_switcher_selection, move_switcher_selection},
 };
 use crate::{
     keymap::ChatModalAction,
@@ -111,6 +115,7 @@ pub(super) fn handle_overlay_key(
             move_workspace_picker,
         ),
         Overlay::DeleteConfirm(_) => handle_delete_confirm_key(state, key),
+        Overlay::MarkAllReadConfirm(_) => handle_mark_all_read_confirm_key(state, key),
         Overlay::BroadcastConfirm(_) => handle_broadcast_confirm_key(state, key),
         Overlay::MediaPreview(_) => handle_media_preview_key(state, key),
         Overlay::PostItemsPicker(_) => dispatch_simple_list_picker(
@@ -172,9 +177,14 @@ fn handle_help_modal_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     Vec::new()
 }
 
-fn handle_delete_confirm_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+/// Dispatches standard `Enter`/`y`/`Y` (confirm) and `Esc`/`q`/`n`/`N` (cancel) confirmation keys.
+pub(super) fn dispatch_yes_no_confirm(
+    state: &mut AppState,
+    key: KeyEvent,
+    on_confirm: PickerConfirmFn,
+) -> Vec<Effect> {
     match state.keymap.common.nav.dispatch(key) {
-        DispatchOutcome::Matched(CommonNavAction::Confirm) => return confirm_delete_post(state),
+        DispatchOutcome::Matched(CommonNavAction::Confirm) => return on_confirm(state),
         DispatchOutcome::Matched(CommonNavAction::Cancel) => {
             state.dismiss_overlay();
             return Vec::new();
@@ -183,7 +193,7 @@ fn handle_delete_confirm_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect>
         _ => {}
     }
     match state.keymap.common.modal.dispatch(key) {
-        DispatchOutcome::Matched(CommonModalAction::ConfirmYes) => confirm_delete_post(state),
+        DispatchOutcome::Matched(CommonModalAction::ConfirmYes) => on_confirm(state),
         DispatchOutcome::Matched(CommonModalAction::ConfirmNo) => {
             state.dismiss_overlay();
             Vec::new()
@@ -192,6 +202,10 @@ fn handle_delete_confirm_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect>
             Vec::new()
         }
     }
+}
+
+fn handle_delete_confirm_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    dispatch_yes_no_confirm(state, key, confirm_delete_post)
 }
 
 pub(super) fn confirm_delete_post(state: &mut AppState) -> Vec<Effect> {
@@ -270,85 +284,4 @@ pub(super) fn confirm_status_picker(state: &mut AppState) -> Vec<Effect> {
         return Vec::new();
     };
     emit_status_update(state, status)
-}
-
-fn handle_theme_picker_key(
-    state: &mut AppState,
-    key: KeyEvent,
-    common_outcome: &DispatchOutcome<CommonGlobalAction>,
-) -> Vec<Effect> {
-    let Overlay::ThemePicker(picker) = &mut state.overlay else {
-        return Vec::new();
-    };
-    match picker.handle_key(
-        &mut state.keymap.common.nav,
-        common_outcome,
-        key,
-        &state.theme_registry,
-    ) {
-        kerm_tui::ThemePickerOutcome::Preview(name) => {
-            state.apply_theme_name(&name);
-            Vec::new()
-        }
-        kerm_tui::ThemePickerOutcome::Apply(_) => confirm_preset_picker(state),
-        kerm_tui::ThemePickerOutcome::Cancel(_) => {
-            state.dismiss_overlay();
-            Vec::new()
-        }
-        kerm_tui::ThemePickerOutcome::Unhandled => Vec::new(),
-    }
-}
-
-fn handle_keymap_picker_key(
-    state: &mut AppState,
-    key: KeyEvent,
-    common_outcome: &DispatchOutcome<CommonGlobalAction>,
-) -> Vec<Effect> {
-    let Overlay::KeymapPicker(picker) = &mut state.overlay else {
-        return Vec::new();
-    };
-    match picker.handle_key(
-        &mut state.keymap.common.nav,
-        common_outcome,
-        key,
-        &state.keymap_registry,
-    ) {
-        kerm_tui::KeymapPickerOutcome::Moved(_) | kerm_tui::KeymapPickerOutcome::Unhandled => {
-            Vec::new()
-        }
-        kerm_tui::KeymapPickerOutcome::Apply(_) => confirm_preset_picker(state),
-        kerm_tui::KeymapPickerOutcome::Cancel(_) => {
-            state.dismiss_overlay();
-            Vec::new()
-        }
-    }
-}
-
-pub(super) fn move_keymap_picker(state: &mut AppState, delta: isize) {
-    if let Overlay::KeymapPicker(picker) = &mut state.overlay {
-        let _ = picker.move_by(delta, &state.keymap_registry);
-    }
-}
-
-pub(super) fn move_theme_picker(state: &mut AppState, delta: isize) {
-    let Overlay::ThemePicker(picker) = &mut state.overlay else {
-        return;
-    };
-    if let Some(name) = picker.move_by(delta, &state.theme_registry) {
-        state.apply_theme_name(&name);
-    }
-}
-
-pub(super) fn confirm_preset_picker(state: &mut AppState) -> Vec<Effect> {
-    match state.take_overlay() {
-        Overlay::ThemePicker(picker) => {
-            let selected = picker.current_selection(&state.theme_registry);
-            apply_theme_name_cmd(state, &selected)
-        }
-        Overlay::KeymapPicker(picker) => {
-            let selected = picker.current_selection(&state.keymap_registry);
-            apply_keymap_name_cmd(state, &selected)
-        }
-        _ => Vec::new(),
-    }
 }

@@ -28,6 +28,9 @@ mod inline_complete_tests;
 mod input;
 mod jump;
 mod keymap_cmd;
+mod mark_all_read;
+#[cfg(test)]
+mod mark_all_read_tests;
 mod media;
 mod meet;
 mod mention_search;
@@ -51,6 +54,7 @@ mod post_items_picker_tests;
 #[cfg(test)]
 mod post_length_tests;
 mod posts;
+mod preset_pickers;
 mod reactions;
 mod realtime;
 #[cfg(test)]

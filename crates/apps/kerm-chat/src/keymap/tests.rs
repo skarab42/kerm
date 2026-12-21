@@ -805,6 +805,10 @@ fn custom_common_global_dismiss_closes_all_overlays_and_reverts_theme_preview() 
             channel_id: Uuid::from_u128(2),
             preview: "bye".to_owned(),
         }),
+        Overlay::MarkAllReadConfirm(crate::state::MarkAllReadConfirmState {
+            channel_ids: vec![Uuid::from_u128(2)],
+            include_threads: true,
+        }),
         Overlay::MediaPreview(Box::new(sample_media_preview_state())),
         Overlay::NotifySettings(crate::state::NotifySettingsState::open(0)),
         Overlay::ChannelNotify(Box::new(sample_channel_notify_state())),
@@ -1626,4 +1630,28 @@ fn jumping_to_post_in_read_channel_reanchors_filtered_sidebar() {
         visible_sidebar_channel_ids(&state),
         vec![beta, gamma, delta]
     );
+}
+
+#[test]
+fn mark_all_read_bound_to_alt_esc_without_colliding_with_dismiss() {
+    let alt_esc = alt(KeyCode::Esc);
+    let plain_esc = key(KeyCode::Esc);
+    for &preset in KeymapPreset::ALL {
+        let mut km = ChatKeymap::from_preset(preset);
+        assert_eq!(
+            km.common.global.dispatch(alt_esc),
+            DispatchOutcome::Unmatched,
+            "Alt+Esc must not collide with CommonGlobalAction::Dismiss in {preset:?}"
+        );
+        assert_eq!(
+            km.global.dispatch(alt_esc),
+            DispatchOutcome::Matched(ChatGlobalAction::MarkAllRead),
+            "Alt+Esc must trigger MarkAllRead in {preset:?}"
+        );
+        assert_eq!(
+            km.common.global.dispatch(plain_esc),
+            DispatchOutcome::Matched(CommonGlobalAction::Dismiss),
+            "plain Esc must still trigger Dismiss in {preset:?}"
+        );
+    }
 }

@@ -8,6 +8,7 @@ mod dm_picker;
 mod drafts;
 mod drafts_view;
 mod lookup;
+mod media_preview;
 mod onboarding;
 mod overlays;
 mod post_items_picker;
@@ -65,9 +66,10 @@ pub(crate) use self::{
         cycle_onboarding_save_mode,
     },
     overlays::{
-        DeleteConfirmState, KeymapPickerState, MediaPreviewContent, MediaPreviewState,
-        NotifySettingsState, Overlay, PreviewSource, QuickSwitcherState, ReactionPickerState,
-        SearchModalState, SearchTab, StatusPickerState, ThemePickerState, WorkspacePickerState,
+        DeleteConfirmState, KeymapPickerState, MarkAllReadConfirmState, MediaPreviewContent,
+        MediaPreviewState, NotifySettingsState, Overlay, PreviewSource, QuickSwitcherState,
+        ReactionPickerState, SearchModalState, SearchTab, StatusPickerState, ThemePickerState,
+        WorkspacePickerState,
     },
     post_items_picker::{PostItemAction, PostItemsPickerState, PostPickerItem},
     reactions::{ReactionCandidate, filtered_reactions_for_post},

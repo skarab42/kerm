@@ -13,6 +13,9 @@ mod draft_tests;
 mod effects;
 mod error_map;
 mod hd_preview;
+mod mark_all_read_task;
+#[cfg(test)]
+mod mark_all_read_tests;
 mod media_tasks;
 mod meet_launch;
 mod meet_tasks;

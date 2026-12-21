@@ -8,7 +8,7 @@ use rust_i18n::t;
 
 use crate::{
     action::{
-        Effect, MediaEffect, PostEffect, QueryEffect,
+        Effect, MediaEffect, PostEffect,
         drafts::close_thread_with_draft_sync,
         notify::sync_window_title,
         params::{
@@ -141,14 +141,5 @@ pub(super) fn handle_thread_mutation_failed(
         return Vec::new();
     }
     state.set_error(message);
-    let mut effects = Vec::new();
-    if let Some(server) = state.active_server() {
-        effects.push(Effect::Query(QueryEffect::RefreshChannels {
-            generation,
-            subdomain: server.name.clone(),
-            team_id: server.effective_team_id(),
-        }));
-    }
-    effects.extend(super::refresh_threads_view(state));
-    effects
+    crate::action::mark_all_read::refresh_channels_and_threads(state, generation)
 }

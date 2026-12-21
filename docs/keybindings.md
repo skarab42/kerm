@@ -70,6 +70,7 @@ Each entry maps a `snake_case` action name to a single key sequence string or an
 ### Key Notation Guide
 
 - **Modifiers:** `Ctrl+K`, `Shift+Enter`, `Alt+Up`, `Ctrl+Shift+C` (`Ctrl+<UPPER>` ASCII letters are normalized so `"Ctrl+C"` matches standard terminal events; `BackTab` is normalized to `Shift+Tab`). On macOS, configure your terminal to send `Option` as `Meta`/`Esc+` for `Alt+*` shortcuts (or rebind them in a custom keymap).
+- **Terminal & OS compatibility:** Some legacy terminals encode `Ctrl+/` as `Ctrl+_` (use `F1` or `?` in non-composer panes as built-in fallbacks), and some window managers or terminals intercept `Alt+Esc` (window cycling on Windows/KDE/GNOME) or `Ctrl+Shift+K` (terminal clear-scrollback). Any shortcut can be rebound via `/keymap new <name>`.
 - **Named keys:** `Enter`, `Esc`, `Tab`, `Shift+Tab`, `Space`, `Backspace`, `Delete`, `Up`, `Down`, `Left`, `Right`, `Home`, `End`, `PageUp`, `PageDown`, `F1`–`F12`.
 - **Characters:** Single printable characters like `"j"`, `"G"`, `"/"`, `"?"`, `"{"`, `"}"`.
 - **Composer editing note:** Standard typing, cursor movement, selection, undo/redo, and word deletion (`Alt+Backspace`/`Ctrl+Backspace`, `Alt+Delete`/`Ctrl+Delete`) in text composers remain handled by `ratatui-textarea`.
@@ -123,7 +124,7 @@ Each entry maps a `snake_case` action name to a single key sequence string or an
 | --- | --- | --- | --- | --- |
 | `toggle` | `Space` | `Space` | `Space` | Toggle a checkbox, radio option, or onboarding save-token toggle |
 | `test_notification` | `t`, `T` | `t`, `T` | `t`, `T` | Send a test notification from `/notify` |
-| `confirm_yes` | `y`, `Y` | `y`, `Y` | `y`, `Y` | Confirm a yes/no dialog (e.g. delete confirmation) |
+| `confirm_yes` | `y`, `Y` | `y`, `Y` | `y`, `Y` | Confirm a yes/no dialog (e.g. delete or mark-all-read confirmation) |
 | `confirm_no` | `n`, `N` | `n`, `N` | `n`, `N` | Decline/cancel a yes/no dialog |
 
 ---
@@ -135,11 +136,17 @@ Each entry maps a `snake_case` action name to a single key sequence string or an
 | Action | `default` | `vim` | `vscode` | Description |
 | --- | --- | --- | --- | --- |
 | `quick_switcher` | `Ctrl+K` | `Ctrl+K` | `Ctrl+P`, `Ctrl+K` | Open quick channel/DM/user switcher |
+| `open_dm_picker` | `Ctrl+Shift+K` | `Ctrl+Shift+K` | `Ctrl+Shift+K` | Open Direct Message user picker modal |
 | `search` | `Ctrl+F` | `Ctrl+F` | `Ctrl+F` | Open Search & Saved modal (`Tab` switches tabs, `Ctrl+D` unsaves on `Saved`) |
 | `open_threads` | `Ctrl+T` | `Ctrl+T` | `Ctrl+T` | Open the dedicated Threads view (`All` / `Unread`) |
 | `open_drafts` | `Alt+d` | `Alt+d` | `Alt+d` | Open the dedicated Drafts & Scheduled view (`Drafts` / `Scheduled`) |
+| `toggle_help` | `Ctrl+/`, `F1` | `Ctrl+/`, `F1` | `F1`, `Ctrl+/` | Toggle the keybindings & commands help modal |
 | `prev_channel` | `Alt+Up` | `Alt+k`, `Alt+Up` | `Alt+Up` | Switch to previous channel in sidebar |
 | `next_channel` | `Alt+Down` | `Alt+j`, `Alt+Down` | `Alt+Down` | Switch to next channel in sidebar |
+| `prev_unread_channel` | `Alt+Shift+Up` | `Alt+K`, `Alt+Shift+Up` | `Alt+Shift+Up` | Switch to previous unread channel in sidebar |
+| `next_unread_channel` | `Alt+Shift+Down` | `Alt+J`, `Alt+Shift+Down` | `Alt+Shift+Down` | Switch to next unread channel in sidebar |
+| `toggle_unread_filter` | `Ctrl+Shift+U` | `Ctrl+Shift+U` | `Ctrl+Shift+U` | Toggle the unread-only sidebar channel filter |
+| `mark_all_read` | `Alt+Esc` | `Alt+Esc` | `Alt+Esc` | Mark all unread channels and threads as read (with confirmation) |
 | `focus_sidebar` | `Alt+1` | `Alt+1` | `Alt+1` | Directly focus the channel sidebar pane |
 | `focus_messages` | `Alt+2` | `Alt+2` | `Alt+2` | Directly focus the messages pane (or Threads list / Drafts list / narrow thread messages) |
 | `focus_composer` | `Alt+3` | `Alt+3` | `Alt+3` | Directly focus the main message composer (or narrow thread composer) |
@@ -158,6 +165,7 @@ Inherits `move_up`, `move_down`, `jump_top`, `jump_bottom` (automatically pagina
 | `f` | Unfollow the selected thread |
 | `K` | Copy the canonical kChat permalink URL of the selected thread's root post |
 | `i` | Focus the open thread composer (or return to the active channel composer if no thread is open) |
+| `?` | Open the keybindings & commands help modal |
 
 #### Dedicated Drafts & Scheduled View (`DraftsList` pane)
 
@@ -170,6 +178,7 @@ Inherits `move_up`, `move_down`, `jump_top`, `jump_bottom`, `move_left`/`move_ri
 | `s` | *(Scheduled tab)* Send selected scheduled message immediately |
 | `d` / `Delete` | Delete selected draft (or retry failed delete) / cancel selected scheduled message |
 | `o` | Open draft (Drafts tab) or jump to target channel/thread (Scheduled tab) |
+| `?` | Open the keybindings & commands help modal |
 
 #### `[chat.sidebar]`
 
@@ -182,6 +191,7 @@ Inherits `move_up`, `move_down`, `move_left`, `move_right`, `jump_top`, `jump_bo
 | `channel_notifications` | `n` | `n` | `n` | Open per-channel notification preferences for selected channel |
 | `search_local` | *(unbound)* | `/` | *(unbound)* | Open Search & Saved modal from sidebar |
 | `focus_composer` | `i` | `i` | `i` | Jump directly to the active message composer |
+| `open_help` | `?` | `?` | `?` | Open the keybindings & commands help modal |
 
 #### `[chat.messages]` *(Main Stream & Thread Stream)*
 
@@ -207,6 +217,7 @@ Inherits `move_up`, `move_down`, `move_left`, `move_right`, `page_up`, `page_dow
 | `save_media` | `s` | `s` | `s` | Save attached file to Downloads (opens picker when 2+ files exist) |
 | `search_local` | *(unbound)* | `/` | *(unbound)* | Open Search & Saved modal from message stream |
 | `focus_composer` | `i` | `i` | `i` | Jump directly to the message composer (or thread composer inside a thread) |
+| `open_help` | `?` | `?` | `?` | Open the keybindings & commands help modal |
 
 #### `[chat.composer]` *(Main Composer & Thread Composer)*
 
