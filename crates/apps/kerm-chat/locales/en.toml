@@ -117,6 +117,11 @@ single = "%{name} is typing..."
 pair = "%{first} and %{second} are typing..."
 many = "%{count} people are typing..."
 
+[recording]
+single = "%{name} is recording..."
+pair = "%{first} and %{second} are recording..."
+many = "%{count} people are recording..."
+
 [help]
 focus = "Focus"
 nav = "Navigate"

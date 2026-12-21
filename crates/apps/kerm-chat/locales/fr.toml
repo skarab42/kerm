@@ -117,6 +117,11 @@ single = "%{name} est en train d'écrire..."
 pair = "%{first} et %{second} sont en train d'écrire..."
 many = "%{count} personnes sont en train d'écrire..."
 
+[recording]
+single = "%{name} enregistre..."
+pair = "%{first} et %{second} enregistrent..."
+many = "%{count} personnes enregistrent..."
+
 [help]
 focus = "Focus"
 nav = "Naviguer"

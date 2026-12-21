@@ -25,10 +25,10 @@ High-level status, active parity direction, and issue-tracker navigation across 
 
 Full feature-by-feature tracking against official kChat lives in **[`docs/services/chat/kchat-parity.md`](services/chat/kchat-parity.md)**. Remaining gaps are organized into three prioritized waves:
 
-1. **Wave P1 — Core Parity *(Quick Wins & Foundation — Next Focus)*:**
-   - **Voice Messages ([#210](https://github.com/skarab42/kerm/issues/210)):** Voice message automatic transcription, audio playback & `client-user_recording`.
+1. **Wave P1 — Core Parity *(Quick Wins & Foundation — Complete)*:**
+   - All Wave P1 items shipped (composer validation & enriched autocomplete, pin/unpin & Pinned Posts modal, voice message transcription/playback & `client-user_recording`, syntax-highlighted code/text/WebP media preview, and core keyboard shortcuts).
 
-2. **Wave P2 — Structural Parity & kSuite Ecosystem:**
+2. **Wave P2 — Structural Parity & kSuite Ecosystem *(Next Focus)*:**
    - **Structural Chat Workflows ([#38](https://github.com/skarab42/kerm/issues/38), [#209](https://github.com/skarab42/kerm/issues/209), [#212](https://github.com/skarab42/kerm/issues/212), [#213](https://github.com/skarab42/kerm/issues/213), [#214](https://github.com/skarab42/kerm/issues/214), [#215](https://github.com/skarab42/kerm/issues/215), [#216](https://github.com/skarab42/kerm/issues/216)):** Server-synced sidebar categories & `UNREADS` section, Message Priority/Acknowledgements/Persistent Notifications, channel lifecycle (create/browse/preview/rename/header/purpose/archive/Public↔Private), Channel Info & Members panel (`Ctrl+Alt+I`), Group Messages (GM), Advanced Search (infinite pagination, File Search + type filters, operator autocomplete, Recent Mentions `Ctrl+Shift+M`), and real-time kMeet call lifecycle (`conference_*` events, incoming/active banners, `POST_TYPES.CALL` card, large-channel confirm).
    - **Power-User Polish & Ecosystem:** Multi-workspace live badges, `threadPresenceChannel`, external image proxy, complementary auto-idle presence (`client-user_update_active_status`), composer Markdown shortcuts & live preview, code block line numbers & per-block copy, Forward/Move/Edit History, reminder postpone buttons, drafts/scheduled/reaction/CRT polish, special kChat post cards (`MAIL_ATTACHMENT`, `props.card`), Infomaniak leave guards, resizable panes, `@group` & Guest badges, user profile popover, timed DND & scheduled absences, server-synced `user.notify_props` & OS DND detection, **Euria AI** (rewrite, summarize, translate), and kSuite quota feedback (`409 quota-exceeded`).
 

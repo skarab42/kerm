@@ -9,9 +9,10 @@ use kerm_chat_core::{
 use kerm_tui::extract_toml_keys;
 
 use super::{
-    TestLocaleGuard, format_attachment_error, format_byte_size, format_clipboard_image_error,
-    format_file_save_error, format_image_decode_error, format_load_error, format_load_error_reason,
-    format_logout_message, format_sidebar_section_title, format_typing_indicator,
+    TestLocaleGuard, format_activity_indicator, format_attachment_error, format_byte_size,
+    format_clipboard_image_error, format_file_save_error, format_image_decode_error,
+    format_load_error, format_load_error_reason, format_logout_message, format_recording_indicator,
+    format_sidebar_section_title, format_typing_indicator,
 };
 use crate::state::{SidebarSectionTitle, TypingIndicator};
 
@@ -302,6 +303,55 @@ fn format_typing_indicator_covers_all_variants_and_fallbacks() {
 }
 
 #[test]
+fn format_recording_indicator_covers_all_variants_and_fallbacks() {
+    let _locale = TestLocaleGuard::set("en");
+    assert_eq!(
+        format_recording_indicator(&TypingIndicator::Single(Some("Alice".into()))),
+        "Alice is recording..."
+    );
+    assert_eq!(
+        format_recording_indicator(&TypingIndicator::Single(None)),
+        "unknown is recording..."
+    );
+    assert_eq!(
+        format_recording_indicator(&TypingIndicator::Pair(
+            Some("Alice".into()),
+            Some("Bob".into()),
+        )),
+        "Alice and Bob are recording..."
+    );
+    assert_eq!(
+        format_recording_indicator(&TypingIndicator::Pair(None, Some("Bob".into()))),
+        "unknown and Bob are recording..."
+    );
+    assert_eq!(
+        format_recording_indicator(&TypingIndicator::Many(3)),
+        "3 people are recording..."
+    );
+}
+
+#[test]
+fn format_activity_indicator_combines_recording_and_typing() {
+    let _locale = TestLocaleGuard::set("en");
+    let rec = TypingIndicator::Single(Some("Alice".into()));
+    let typ = TypingIndicator::Single(Some("Bob".into()));
+
+    assert_eq!(format_activity_indicator(None, None), None);
+    assert_eq!(
+        format_activity_indicator(Some(&rec), None),
+        Some("Alice is recording...".to_owned())
+    );
+    assert_eq!(
+        format_activity_indicator(None, Some(&typ)),
+        Some("Bob is typing...".to_owned())
+    );
+    assert_eq!(
+        format_activity_indicator(Some(&rec), Some(&typ)),
+        Some("Alice is recording... · Bob is typing...".to_owned())
+    );
+}
+
+#[test]
 fn format_sidebar_section_title_covers_all_variants() {
     let _locale = TestLocaleGuard::set("en");
     assert_eq!(
@@ -386,6 +436,25 @@ fn formatters_resolve_french_locale() {
     assert_eq!(
         format_typing_indicator(&TypingIndicator::Single(None)),
         "inconnu est en train d'écrire..."
+    );
+    assert_eq!(
+        format_recording_indicator(&TypingIndicator::Single(Some("Alice".into()))),
+        "Alice enregistre..."
+    );
+    assert_eq!(
+        format_recording_indicator(&TypingIndicator::Single(None)),
+        "inconnu enregistre..."
+    );
+    assert_eq!(
+        format_recording_indicator(&TypingIndicator::Pair(
+            Some("Alice".into()),
+            Some("Bob".into()),
+        )),
+        "Alice et Bob enregistrent..."
+    );
+    assert_eq!(
+        format_recording_indicator(&TypingIndicator::Many(4)),
+        "4 personnes enregistrent..."
     );
     assert_eq!(format_byte_size(0), "0 o");
     assert_eq!(format_byte_size(1024), "1 Ko");

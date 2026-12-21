@@ -279,3 +279,64 @@ fn expanding_long_voice_near_top_of_scrolled_stream_keeps_header_visible() -> Te
     );
     Ok(())
 }
+
+#[test]
+fn renders_recording_and_combined_activity_indicators_in_channel_and_thread_slots() -> TestResult {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let (_, ch_id) = ready_general_state();
+    let alice_id = Uuid::from_u128(50);
+    let bob_id = Uuid::from_u128(51);
+    let long_id = Uuid::from_u128(52);
+    let root = make_voice_post(60, ch_id, alice_id, Some("Hello"), false)?;
+    let mut state = setup_voice_state(vec![root.clone()])?;
+    let bob: User =
+        serde_json::from_value(json!({ "id": bob_id, "user_id": 51, "username": "bob" }))?;
+    let long_user: User = serde_json::from_value(json!({
+        "id": long_id,
+        "user_id": 52,
+        "username": "very_long_username_that_will_exceed_narrow_slot_width_easily\x1b[31m"
+    }))?;
+    state.users.insert(bob.id, bob);
+    state.users.insert(long_user.id, long_user);
+
+    // Channel recording alone.
+    state.record_recording(ch_id, None, alice_id);
+    let rec_only = render_app_to_string(&state, 80, 24)?;
+    assert!(
+        rec_only.contains("alice is recording..."),
+        "expected recording indicator in channel slot:\n{rec_only}"
+    );
+
+    // Combined recording + typing in channel slot.
+    state.record_typing(ch_id, None, bob_id);
+    let combined = render_app_to_string(&state, 80, 24)?;
+    assert!(
+        combined.contains("alice is recording... · bob is typing..."),
+        "expected combined recording + typing in channel slot:\n{combined}"
+    );
+
+    // Thread recording indicator in thread transient slot (split view at 120x36).
+    let _ = state.open_thread(ch_id, root.clone());
+    state.record_recording(ch_id, Some(root.id), bob_id);
+    let thread_out = render_app_to_string(&state, 120, 36)?;
+    assert!(
+        thread_out.contains("bob is recording..."),
+        "expected thread recording indicator:\n{thread_out}"
+    );
+
+    // Very long combined string with ANSI escapes sanitizes and truncates cleanly at 80x24.
+    state.thread = None;
+    state.typing.clear();
+    state.record_recording(ch_id, None, long_id);
+    state.record_typing(ch_id, None, alice_id);
+    let truncated = render_app_to_string(&state, 80, 24)?;
+    assert!(
+        !truncated.contains('\x1b'),
+        "ANSI escapes must be sanitized:\n{truncated}"
+    );
+    assert!(
+        truncated.contains("very_long_username") && truncated.contains('…'),
+        "long activity indicator must truncate cleanly with ellipsis at 80x24:\n{truncated}"
+    );
+    Ok(())
+}

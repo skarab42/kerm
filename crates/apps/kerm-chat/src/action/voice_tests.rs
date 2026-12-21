@@ -8,10 +8,11 @@ use kerm_chat_api::{
         channel::Channel,
         post::{Post, VOICE_POST_TYPE},
         server::Server,
-        user::CurrentUser,
+        user::{CurrentUser, User},
     },
 };
 use kerm_chat_core::messages::VOICE_TRANSCRIPT_COLLAPSE_CHARS;
+use kerm_chat_rt::{ConnectionState, RealtimeEvent};
 use kerm_tui::ThemePreset;
 use serde_json::json;
 use uuid::Uuid;
@@ -21,7 +22,7 @@ use super::{
     params::{CopyKind, DownloadAttachmentParams},
     reduce,
 };
-use crate::state::{AppState, FocusPane};
+use crate::state::{AppState, FocusPane, TypingIndicator};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -228,5 +229,75 @@ fn open_and_save_media_dispatch_download_on_voice_post() -> TestResult {
             }
         ))]
     );
+    Ok(())
+}
+
+fn dispatch_recording(
+    state: &mut AppState,
+    channel_id: Uuid,
+    parent_id: Option<Uuid>,
+    user_id: Uuid,
+) {
+    let generation = state.workspace_generation;
+    let _ = reduce(
+        state,
+        Action::Realtime {
+            generation,
+            event: RealtimeEvent::Recording {
+                channel_id,
+                parent_id,
+                user_id,
+            },
+        },
+    );
+}
+
+#[test]
+fn realtime_recording_tracks_channel_and_thread_scopes_filters_and_clears_on_reconnect()
+-> TestResult {
+    let (mut state, me_id, ch_id) = seeded_state()?;
+    let alice_id = Uuid::from_u128(50);
+    let bob_id = Uuid::from_u128(51);
+    let alice: User =
+        serde_json::from_value(json!({ "id": alice_id, "user_id": 50, "username": "alice" }))?;
+    let bob: User =
+        serde_json::from_value(json!({ "id": bob_id, "user_id": 51, "username": "bob" }))?;
+    state.users.insert(alice.id, alice);
+    state.users.insert(bob.id, bob);
+
+    let root = voice_post(40, ch_id, alice_id, Some("Root"))?;
+    let _ = state.open_thread(ch_id, root.clone());
+
+    // Self and unrelated channels are ignored.
+    dispatch_recording(&mut state, ch_id, None, me_id);
+    dispatch_recording(&mut state, Uuid::from_u128(999), None, alice_id);
+    assert_eq!(state.recording_indicator(), None);
+
+    // Channel-scoped and thread-scoped recordings stay isolated.
+    dispatch_recording(&mut state, ch_id, None, alice_id);
+    dispatch_recording(&mut state, ch_id, Some(root.id), bob_id);
+    assert_eq!(
+        state.recording_indicator(),
+        Some(TypingIndicator::Single(Some("alice".to_owned())))
+    );
+    assert_eq!(
+        state.thread_recording_indicator(ch_id, root.id),
+        Some(TypingIndicator::Single(Some("bob".to_owned())))
+    );
+
+    // Reconnecting clears both channel and thread recording indicators.
+    let generation = state.workspace_generation;
+    let _ = reduce(
+        &mut state,
+        Action::Realtime {
+            generation,
+            event: RealtimeEvent::Connection(ConnectionState::Reconnecting {
+                attempt: 1,
+                delay_secs: 1,
+            }),
+        },
+    );
+    assert_eq!(state.recording_indicator(), None);
+    assert_eq!(state.thread_recording_indicator(ch_id, root.id), None);
     Ok(())
 }

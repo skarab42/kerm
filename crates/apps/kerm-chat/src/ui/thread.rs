@@ -19,12 +19,9 @@ use super::{
     stream::{BuiltStream, StreamBuilder, StreamViewport, centered_divider, render_cached_stream},
     thread_chrome::{format_replies_label, render_composer, render_header},
 };
-use crate::{
-    format::sanitize_terminal_text,
-    state::{
-        AppState, CompletionVisibility, FocusPane, Overlay, PaginationState, PostMarkdownCache,
-        ThreadState,
-    },
+use crate::state::{
+    AppState, CompletionVisibility, FocusPane, Overlay, PaginationState, PostMarkdownCache,
+    ThreadState,
 };
 
 /// Link ID base for the thread stream so side-by-side split view never collides with channel IDs.
@@ -103,11 +100,8 @@ fn render_thread_slot(
         );
     } else if state.is_thread_deactivated_dm() {
         super::composer::render_deactivated_dm_line(frame, slot_area, &state.theme);
-    } else if let Some(typing) = state
-        .thread_typing_indicator(thread.session.channel_id, thread.session.root_post_id)
-        .map(|ind| sanitize_terminal_text(&crate::i18n::format_typing_indicator(&ind)))
-    {
-        render_typing_line(frame, slot_area, &typing, &state.theme);
+    } else if let Some(activity) = thread_activity_label(state, thread) {
+        render_typing_line(frame, slot_area, &activity, &state.theme);
     }
     let overlay_bottom = kerm_tui::render_completion_slot(
         frame,
@@ -128,6 +122,15 @@ fn render_thread_slot(
         );
     }
     overlay_bottom
+}
+
+fn thread_activity_label(state: &AppState, thread: &ThreadState) -> Option<String> {
+    let ch = thread.session.channel_id;
+    let root = thread.session.root_post_id;
+    crate::i18n::format_activity_indicator(
+        state.thread_recording_indicator(ch, root).as_ref(),
+        state.thread_typing_indicator(ch, root).as_ref(),
+    )
 }
 
 fn record_thread_regions(state: &AppState, area: Rect, stream: Rect, composer: Rect) {
