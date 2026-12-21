@@ -31,12 +31,15 @@ pub fn attachment_is_renderable(attachment: &MessageAttachment) -> bool {
         || attachment_image_url(attachment).is_some()
 }
 
-/// Returns `true` when `post` carries at least one renderable attachment, permalink, file, or embed.
+/// Returns `true` when `post` is a voice message or carries at least one renderable attachment,
+/// permalink, file, or embed.
 #[must_use]
 pub fn post_has_renderable_extras(post: &Post) -> bool {
-    post.message_attachments()
-        .iter()
-        .any(attachment_is_renderable)
+    post.is_voice()
+        || post
+            .message_attachments()
+            .iter()
+            .any(attachment_is_renderable)
         || !post.permalink_embeds().is_empty()
         || post.metadata.as_ref().is_some_and(|meta| {
             !meta.files.is_empty()
@@ -167,6 +170,21 @@ mod tests {
                 .all(|att| !attachment_is_renderable(att))
         );
         assert!(!post_has_renderable_extras(&post));
+        Ok(())
+    }
+
+    #[test]
+    fn voice_posts_count_as_renderable_extras_even_without_files() -> Result<(), serde_json::Error>
+    {
+        let post: Post = serde_json::from_value(serde_json::json!({
+            "id": uuid::Uuid::from_u128(63),
+            "channel_id": uuid::Uuid::from_u128(64),
+            "user_id": uuid::Uuid::from_u128(65),
+            "type": kerm_chat_api::models::post::VOICE_POST_TYPE,
+            "message": "",
+            "create_at": 1_700_000_000_000_u64,
+        }))?;
+        assert!(post_has_renderable_extras(&post));
         Ok(())
     }
 }

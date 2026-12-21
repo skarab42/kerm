@@ -1238,3 +1238,82 @@ async fn thread_scoped_typing_roundtrips_parent_id_and_increments_seq()
     server_task.abort();
     Ok(())
 }
+
+async fn spawn_voice_recording_ws_server(
+    ch: Uuid,
+    root_id: Uuid,
+    user_a: Uuid,
+    user_b: Uuid,
+) -> Result<(Url, tokio::task::JoinHandle<()>), Box<dyn std::error::Error>> {
+    let ws_listener = TcpListener::bind("127.0.0.1:0").await?;
+    let ws_addr = ws_listener.local_addr()?;
+    let handle = tokio::spawn(async move {
+        if let Ok((stream, _)) = ws_listener.accept().await
+            && let Ok(mut ws) = accept_async(stream).await
+        {
+            let frames = [
+                r#"{"event":"pusher:connection_established","data":"{\"socket_id\":\"8.8\",\"activity_timeout\":60}"}"#.to_owned(),
+                r#"{"event":"client-user_recording","channel":"presence-channel.bad","data":{"broken":true}}"#.to_owned(),
+                format!(
+                    r#"{{"event":"client-user_recording","channel":"presence-channel.{ch}","data":{{"channel_id":"{ch}","user_id":"{user_a}"}}}}"#
+                ),
+                format!(
+                    r#"{{"event":"client-user_recording","channel":"presence-channel.{ch}","data":{{"action":"client-user_recording","seq":1,"data":{{"channel_id":"{ch}","parent_id":"{root_id}","user_id":"{user_b}"}}}}}}"#
+                ),
+            ];
+            for frame in frames {
+                let _ = ws.send(Message::Text(frame.into())).await;
+            }
+            let _ = ws.next().await;
+        }
+    });
+    Ok((Url::parse(&format!("ws://{ws_addr}"))?, handle))
+}
+
+#[tokio::test]
+async fn client_user_recording_decodes_wrapped_flat_thread_and_ignores_malformed()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (ch, root_id, user_a, user_b) = (
+        Uuid::from_u128(0x80),
+        Uuid::from_u128(0x81),
+        Uuid::from_u128(0x82),
+        Uuid::from_u128(0x83),
+    );
+    let (ws_url, server_task) =
+        spawn_voice_recording_ws_server(ch, root_id, user_a, user_b).await?;
+    let api = make_api_client(spawn_auth_server()?)?;
+    let mut cfg = PusherConfig::new(Vec::new());
+    cfg.ws_url_override = Some(ws_url);
+    let (tx, mut rx) = mpsc::channel(16);
+    let (_cmd_tx, mut cmd_rx) = mpsc::channel(4);
+    let client_task = tokio::spawn(async move { run_session(&api, &cfg, &tx, &mut cmd_rx).await });
+
+    let received = timeout(Duration::from_secs(2), async {
+        let mut events = Vec::new();
+        while let Some(ev) = rx.recv().await {
+            if let RealtimeEvent::Recording {
+                channel_id,
+                parent_id,
+                user_id,
+            } = ev
+            {
+                events.push((channel_id, parent_id, user_id));
+                if events.len() == 2 {
+                    break;
+                }
+            }
+        }
+        events
+    })
+    .await?;
+
+    assert_eq!(
+        received,
+        vec![(ch, None, user_a), (ch, Some(root_id), user_b)]
+    );
+
+    drop(rx);
+    let _ = timeout(Duration::from_secs(2), client_task).await;
+    server_task.abort();
+    Ok(())
+}

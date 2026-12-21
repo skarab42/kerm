@@ -14,13 +14,44 @@ use super::{
     attachment::{attachment_summary_from_props, parse_message_attachments},
     permalink::parse_permalink_embeds,
 };
-use crate::quirks::{empty_array_or_map, has_limitation, null_or_default, optional_uuid};
+use crate::quirks::{
+    empty_array_or_map, has_limitation, null_or_default, optional_empty_array_or_object,
+    optional_non_negative_f64, optional_uuid,
+};
 
 /// Mattermost/kChat post `type` value for ephemeral (only-visible-to-you) messages.
 pub const EPHEMERAL_POST_TYPE: &str = "system_ephemeral";
 
+/// Mattermost/kChat post `type` value for voice messages.
+pub const VOICE_POST_TYPE: &str = "custom_voice";
+
+/// Timed segment inside a voice message [`FileTranscript`].
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct TranscriptSegment {
+    /// Segment start offset in seconds.
+    #[serde(default, deserialize_with = "optional_non_negative_f64")]
+    pub start: Option<f64>,
+    /// Segment end offset in seconds.
+    #[serde(default, deserialize_with = "optional_non_negative_f64")]
+    pub end: Option<f64>,
+    /// Transcribed text for this segment.
+    #[serde(default, deserialize_with = "null_or_default")]
+    pub text: String,
+}
+
+/// Automatic speech transcription payload attached to a voice [`FileInfo`].
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+pub struct FileTranscript {
+    /// Full transcribed text, if available.
+    #[serde(default)]
+    pub text: Option<String>,
+    /// Timed transcript segments (handles `null` or missing field).
+    #[serde(default, deserialize_with = "null_or_default")]
+    pub segments: Vec<TranscriptSegment>,
+}
+
 /// Attachment metadata inside [`PostMetadata`].
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct FileInfo {
     /// File identifier.
     pub id: String,
@@ -38,6 +69,12 @@ pub struct FileInfo {
     /// Whether a raster preview image exists.
     #[serde(default, deserialize_with = "null_or_default")]
     pub has_preview_image: bool,
+    /// Audio/video duration in seconds, if reported by kChat.
+    #[serde(default, deserialize_with = "optional_non_negative_f64")]
+    pub duration: Option<f64>,
+    /// Optional automatic speech transcript attached to a voice message (handles PHP `[]` and `null`).
+    #[serde(default, deserialize_with = "optional_empty_array_or_object")]
+    pub transcript: Option<FileTranscript>,
 }
 
 /// External embed entry inside [`PostMetadata`].
@@ -145,6 +182,21 @@ impl Post {
     #[must_use]
     pub fn is_ephemeral(&self) -> bool {
         self.kind.as_deref() == Some(EPHEMERAL_POST_TYPE)
+    }
+
+    /// Returns `true` if this post is a voice message (`type == "custom_voice"`).
+    #[must_use]
+    pub fn is_voice(&self) -> bool {
+        self.kind.as_deref() == Some(VOICE_POST_TYPE)
+    }
+
+    /// Returns the primary attached [`FileInfo`] when this post is a voice message.
+    #[must_use]
+    pub fn voice_file(&self) -> Option<&FileInfo> {
+        if !self.is_voice() {
+            return None;
+        }
+        self.metadata.as_ref()?.files.first()
     }
 
     /// Returns `true` if this post is a reply inside a thread.
@@ -300,7 +352,7 @@ fn prop_is_truthy(value: &Value) -> bool {
 mod tests {
     use serde_json::json;
 
-    use super::{EPHEMERAL_POST_TYPE, Post};
+    use super::{EPHEMERAL_POST_TYPE, FileInfo, Post, VOICE_POST_TYPE};
 
     fn post_with_props(props: &serde_json::Value) -> Result<Post, serde_json::Error> {
         serde_json::from_value(json!({
@@ -379,6 +431,87 @@ mod tests {
         let regular = post_with_props(&json!({}))?;
         assert!(!regular.is_ephemeral());
         assert!(!regular.is_system());
+        Ok(())
+    }
+
+    #[test]
+    fn voice_post_parses_transcript_segments_and_file() -> Result<(), serde_json::Error> {
+        let voice: Post = serde_json::from_value(json!({
+            "id": "00000000-0000-0000-0000-000000000020",
+            "channel_id": "00000000-0000-0000-0000-000000000021",
+            "user_id": "00000000-0000-0000-0000-000000000022",
+            "type": VOICE_POST_TYPE,
+            "message": "",
+            "create_at": 1_765_026_000_000_u64,
+            "metadata": {
+                "files": [{
+                    "id": "voice-file-1",
+                    "name": "voice.ogg",
+                    "mime_type": "audio/ogg",
+                    "duration": 14.5,
+                    "transcript": {
+                        "text": "Hello voice world",
+                        "segments": [
+                            { "start": 0, "end": 1.5, "text": "Hello" },
+                            { "start": "1.5", "end": 3.25, "text": null }
+                        ]
+                    }
+                }]
+            }
+        }))?;
+        assert!(voice.is_voice());
+        assert!(!voice.is_system());
+        let file = voice
+            .voice_file()
+            .ok_or_else(|| serde_json::Error::io(std::io::Error::other("missing voice file")))?;
+        assert_eq!(file.id, "voice-file-1");
+        assert_eq!(file.duration, Some(14.5));
+        let transcript = file
+            .transcript
+            .as_ref()
+            .ok_or_else(|| serde_json::Error::io(std::io::Error::other("missing transcript")))?;
+        assert_eq!(transcript.text.as_deref(), Some("Hello voice world"));
+        assert_eq!(transcript.segments.len(), 2);
+        assert_eq!(transcript.segments[0].start, Some(0.0));
+        assert_eq!(transcript.segments[1].start, Some(1.5));
+        assert_eq!(transcript.segments[1].text, "");
+
+        let mut regular = voice;
+        regular.kind = None;
+        assert!(!regular.is_voice());
+        assert!(regular.voice_file().is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn voice_file_info_handles_php_quirks() -> Result<(), serde_json::Error> {
+        let null_transcript: FileInfo = serde_json::from_value(json!({
+            "id": "f1", "name": "v.ogg", "duration": null, "transcript": null
+        }))?;
+        assert_eq!(null_transcript.duration, None);
+        assert_eq!(null_transcript.transcript, None);
+
+        let php_empty_array: FileInfo = serde_json::from_value(json!({
+            "id": "f2", "name": "v.ogg", "duration": -2, "transcript": []
+        }))?;
+        assert_eq!(php_empty_array.duration, None);
+        assert_eq!(php_empty_array.transcript, None);
+
+        let null_segments: FileInfo = serde_json::from_value(json!({
+            "id": "f3", "name": "v.ogg", "duration": 9,
+            "transcript": { "text": "ok", "segments": null }
+        }))?;
+        assert_eq!(null_segments.duration, Some(9.0));
+        assert!(
+            null_segments
+                .transcript
+                .is_some_and(|t| t.segments.is_empty())
+        );
+
+        let non_empty_array: Result<FileInfo, _> = serde_json::from_value(json!({
+            "id": "f4", "name": "v.ogg", "transcript": ["bad"]
+        }));
+        assert!(non_empty_array.is_err());
         Ok(())
     }
 }

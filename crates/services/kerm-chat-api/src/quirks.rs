@@ -22,37 +22,37 @@ where
     Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
 }
 
-/// Deserializes a JSON object as `T`, coercing `null` or an empty JSON array `[]`
-/// (PHP/Laravel empty-array quirk) to `T::default()` while rejecting non-empty arrays.
+/// Deserializes a JSON object as `Some(T)`, coercing `null` or an empty JSON array `[]`
+/// (PHP/Laravel empty-array quirk) to `None` while rejecting non-empty arrays.
 ///
 /// # Errors
 ///
 /// Returns a deserialization error if the value is a non-empty array or an unexpected JSON type.
-pub fn empty_array_or_object<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+pub fn optional_empty_array_or_object<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
 where
     D: Deserializer<'de>,
-    T: Deserialize<'de> + Default,
+    T: Deserialize<'de>,
 {
-    struct EmptyArrayOrObjectVisitor<T> {
+    struct OptionalEmptyArrayOrObjectVisitor<T> {
         _marker: PhantomData<T>,
     }
 
-    impl<'de, T> Visitor<'de> for EmptyArrayOrObjectVisitor<T>
+    impl<'de, T> Visitor<'de> for OptionalEmptyArrayOrObjectVisitor<T>
     where
-        T: Deserialize<'de> + Default,
+        T: Deserialize<'de>,
     {
-        type Value = T;
+        type Value = Option<T>;
 
         fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
             formatter.write_str("a JSON object, an empty array [], or null")
         }
 
         fn visit_none<E>(self) -> Result<Self::Value, E> {
-            Ok(T::default())
+            Ok(None)
         }
 
         fn visit_unit<E>(self) -> Result<Self::Value, E> {
-            Ok(T::default())
+            Ok(None)
         }
 
         fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
@@ -64,20 +64,34 @@ where
                     "expected an empty array [] or JSON object, got non-empty array",
                 ));
             }
-            Ok(T::default())
+            Ok(None)
         }
 
         fn visit_map<A>(self, map: A) -> Result<Self::Value, A::Error>
         where
             A: MapAccess<'de>,
         {
-            T::deserialize(de::value::MapAccessDeserializer::new(map))
+            T::deserialize(de::value::MapAccessDeserializer::new(map)).map(Some)
         }
     }
 
-    deserializer.deserialize_any(EmptyArrayOrObjectVisitor {
+    deserializer.deserialize_any(OptionalEmptyArrayOrObjectVisitor {
         _marker: PhantomData,
     })
+}
+
+/// Deserializes a JSON object as `T`, coercing `null` or an empty JSON array `[]`
+/// (PHP/Laravel empty-array quirk) to `T::default()` while rejecting non-empty arrays.
+///
+/// # Errors
+///
+/// Returns a deserialization error if the value is a non-empty array or an unexpected JSON type.
+pub fn empty_array_or_object<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de> + Default,
+{
+    optional_empty_array_or_object(deserializer).map(Option::unwrap_or_default)
 }
 
 /// Deserializes a JSON object into a [`BTreeMap`], coercing `null` or an empty JSON array `[]`
@@ -222,6 +236,39 @@ where
     }
 }
 
+/// Deserializes an optional non-negative finite `f64` from a JSON number, numeric string, or
+/// `null`. Negative, `NaN`, or infinite values are ignored and coerced to `None`.
+///
+/// # Errors
+///
+/// Returns a deserialization error for non-numeric strings or unexpected JSON types.
+pub fn optional_non_negative_f64<'de, D>(deserializer: D) -> Result<Option<f64>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum RawNumber {
+        Float(f64),
+        Text(String),
+    }
+
+    let Some(raw) = Option::<RawNumber>::deserialize(deserializer)? else {
+        return Ok(None);
+    };
+    let value = match raw {
+        RawNumber::Float(v) => v,
+        RawNumber::Text(text) => {
+            let trimmed = text.trim();
+            if trimmed.is_empty() {
+                return Ok(None);
+            }
+            trimmed.parse::<f64>().map_err(de::Error::custom)?
+        }
+    };
+    Ok((value.is_finite() && value >= 0.0).then_some(value))
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
@@ -229,7 +276,10 @@ mod tests {
     use serde::Deserialize;
     use uuid::Uuid;
 
-    use super::{empty_array_or_map, has_limitation, optional_uuid, php_bool};
+    use super::{
+        empty_array_or_map, has_limitation, optional_empty_array_or_object,
+        optional_non_negative_f64, optional_uuid, php_bool,
+    };
 
     #[derive(Debug, Deserialize)]
     struct MapBox {
@@ -316,5 +366,68 @@ mod tests {
             .is_ok_and(|b| b.root_id.is_some())
         );
         assert!(serde_json::from_str::<OptUuidBox>(r#"{"root_id": "invalid"}"#).is_err());
+    }
+
+    #[derive(Debug, Deserialize)]
+    struct FloatBox {
+        #[serde(default, deserialize_with = "optional_non_negative_f64")]
+        duration: Option<f64>,
+    }
+
+    #[derive(Debug, Deserialize, PartialEq, Eq)]
+    struct InnerObj {
+        value: String,
+    }
+
+    #[derive(Debug, Deserialize)]
+    struct OptObjBox {
+        #[serde(default, deserialize_with = "optional_empty_array_or_object")]
+        inner: Option<InnerObj>,
+    }
+
+    #[test]
+    fn optional_non_negative_f64_handles_numbers_strings_null_and_negatives() {
+        for (raw, expected) in [
+            (r#"{"duration": 42}"#, Some(42.0)),
+            (r#"{"duration": 12.5}"#, Some(12.5)),
+            (r#"{"duration": " 9.25 "}"#, Some(9.25)),
+            (r#"{"duration": ""}"#, None),
+            (r#"{"duration": null}"#, None),
+            (r#"{"duration": -5}"#, None),
+            (r#"{"duration": -0.5}"#, None),
+            (r#"{"duration": "NaN"}"#, None),
+            (r#"{"duration": "inf"}"#, None),
+        ] {
+            let parsed = serde_json::from_str::<FloatBox>(raw)
+                .ok()
+                .and_then(|b| b.duration);
+            assert_eq!(parsed, expected, "raw={raw}");
+        }
+        assert!(serde_json::from_str::<FloatBox>(r#"{"duration": "abc"}"#).is_err());
+    }
+
+    #[test]
+    fn optional_empty_array_or_object_handles_null_empty_array_object_and_rejects_non_empty() {
+        assert_eq!(
+            serde_json::from_str::<OptObjBox>(r#"{"inner": null}"#)
+                .ok()
+                .and_then(|b| b.inner),
+            None
+        );
+        assert_eq!(
+            serde_json::from_str::<OptObjBox>(r#"{"inner": []}"#)
+                .ok()
+                .and_then(|b| b.inner),
+            None
+        );
+        assert_eq!(
+            serde_json::from_str::<OptObjBox>(r#"{"inner": {"value": "ok"}}"#)
+                .ok()
+                .and_then(|b| b.inner),
+            Some(InnerObj {
+                value: "ok".to_owned(),
+            })
+        );
+        assert!(serde_json::from_str::<OptObjBox>(r#"{"inner": [1]}"#).is_err());
     }
 }

@@ -3,7 +3,10 @@
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::protocol::{PUSHER_INTERNAL_PREFIX, PUSHER_PREFIX};
+use crate::{
+    RealtimeError,
+    protocol::{EVENT_CLIENT_USER_RECORDING, PUSHER_INTERNAL_PREFIX, PUSHER_PREFIX, TypingPayload},
+};
 
 /// Coalesced invalidation/update scope matching the Infomaniak kChat Pusher event taxonomy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -62,6 +65,15 @@ pub enum RealtimeEvent {
         /// Optional root post UUID when typing inside a thread (`None` for top-level channel typing).
         parent_id: Option<Uuid>,
         /// Typing user's team-scoped UUID.
+        user_id: Uuid,
+    },
+    /// Another user is recording a voice message in `channel_id` (`client-user_recording`).
+    Recording {
+        /// Channel UUID where the user is recording.
+        channel_id: Uuid,
+        /// Optional root post UUID when recording inside a thread (`None` for top-level channel recording).
+        parent_id: Option<Uuid>,
+        /// Recording user's team-scoped UUID.
         user_id: Uuid,
     },
     /// Consumer fell behind and one or more non-ephemeral events were dropped; consumer should resync.
@@ -221,4 +233,28 @@ pub(crate) fn domain_event_from_frame(
         channel: frame.channel.clone(),
         data: frame.parsed_data_value(),
     })
+}
+
+/// Decodes a `client-user_typing` or `client-user_recording` frame into its [`RealtimeEvent`].
+pub(crate) fn presence_event_from_frame(
+    frame: &crate::protocol::IncomingFrame,
+) -> Result<RealtimeEvent, RealtimeError> {
+    let TypingPayload {
+        channel_id,
+        parent_id,
+        user_id,
+    } = TypingPayload::from_frame(frame)?;
+    if frame.event == EVENT_CLIENT_USER_RECORDING {
+        Ok(RealtimeEvent::Recording {
+            channel_id,
+            parent_id,
+            user_id,
+        })
+    } else {
+        Ok(RealtimeEvent::Typing {
+            channel_id,
+            parent_id,
+            user_id,
+        })
+    }
 }

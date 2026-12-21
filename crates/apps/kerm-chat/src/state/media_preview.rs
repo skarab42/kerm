@@ -38,7 +38,7 @@ pub(crate) enum MediaPreviewContent {
 }
 
 /// Active state of the in-TUI media preview modal (`v`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct MediaPreviewState {
     pub(crate) request_id: u64,
     pub(crate) subdomain: kerm_chat_api::Subdomain,

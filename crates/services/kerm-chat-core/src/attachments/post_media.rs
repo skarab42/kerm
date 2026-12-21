@@ -13,7 +13,7 @@ pub use self::{
 };
 
 /// Previewable media item extracted from a [`Post`] for the in-TUI media preview gallery.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum PreviewItem {
     /// Authenticated kChat image, GIF, or text/Markdown file attachment.
     Attachment(FileInfo),
@@ -29,7 +29,7 @@ pub enum PreviewItem {
 }
 
 /// Openable file attachment or HTTP(S) link extracted from a [`Post`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum OpenableItem {
     /// Attached kChat file downloadable via the authenticated files API.
     File(FileInfo),

@@ -12,7 +12,7 @@ pub(crate) enum PostItemAction {
 }
 
 /// Selectable entry inside the post items picker modal.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) enum PostPickerItem {
     File(FileInfo),
     Link { label: Option<String>, url: String },
@@ -29,7 +29,7 @@ impl From<OpenableItem> for PostPickerItem {
 }
 
 /// Interactive state for the centered post items picker modal (`o`, `s`, `g` on 2+ items).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct PostItemsPickerState {
     pub(crate) action: PostItemAction,
     pub(crate) items: Vec<PostPickerItem>,

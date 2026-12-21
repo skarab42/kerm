@@ -32,6 +32,7 @@ pub(super) fn handle_realtime(
             state.record_typing(channel_id, parent_id, user_id);
             Vec::new()
         }
+        RealtimeEvent::Recording { .. } => Vec::new(),
         RealtimeEvent::Domain {
             scope,
             event_name,

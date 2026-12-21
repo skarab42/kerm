@@ -53,6 +53,9 @@ pub(crate) const EVENT_ERROR: &str = "pusher:error";
 /// kChat presence client typing event name.
 pub(crate) const EVENT_CLIENT_USER_TYPING: &str = "client-user_typing";
 
+/// kChat presence client voice-recording event name.
+pub(crate) const EVENT_CLIENT_USER_RECORDING: &str = "client-user_recording";
+
 /// Workspace identity used to subscribe to kChat private and presence Pusher channels.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkspaceSubscription {

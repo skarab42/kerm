@@ -193,7 +193,7 @@ pub(crate) struct ReactionPickerState {
 }
 
 /// Active modal overlay rendered above the main chat workspace.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) enum Overlay {
     #[default]
     None,
