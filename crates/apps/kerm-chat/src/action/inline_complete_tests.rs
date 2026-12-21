@@ -1,4 +1,5 @@
-//! Action tests for inline `@mention` and `:emoji:` autocomplete in main and thread composers.
+//! Action and rendering tests for inline `@mention`, `:emoji:`, `~channel`, and slash detail-bar
+//! autocomplete in main and thread composers.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::models::{
@@ -7,7 +8,9 @@ use kerm_chat_api::models::{
     post::Post,
     user::{CurrentUser, User},
 };
+use kerm_chat_core::command::ServerCommand;
 use kerm_tui::ThemePreset;
+use ratatui::{Terminal, backend::TestBackend};
 use ratatui_textarea::CursorMove;
 use uuid::Uuid;
 
@@ -233,4 +236,251 @@ fn thread_composer_tab_completes_inline_vs_cycles_focus_and_esc_dismisses() {
         Vec::new(),
         "Enter in thread composer must clear active inline_cycle"
     );
+}
+
+fn make_channel(id: u128, kind: &str, slug: &str, display_name: &str) -> Channel {
+    serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(id),
+        "team_id": Uuid::from_u128(1),
+        "type": kind,
+        "name": slug,
+        "display_name": display_name,
+    }))
+    .unwrap_or_else(|err| unreachable!("valid channel fixture: {err}"))
+}
+
+fn render_rows(
+    state: &AppState,
+    width: u16,
+    height: u16,
+) -> Result<Vec<String>, std::convert::Infallible> {
+    let mut terminal = Terminal::new(TestBackend::new(width, height))?;
+    terminal.draw(|frame| crate::ui::draw(frame, state))?;
+    let buf = terminal.backend().buffer();
+    Ok((0..height)
+        .map(|y| (0..width).map(|x| buf[(x, y)].symbol()).collect::<String>())
+        .collect())
+}
+
+#[test]
+fn channel_inline_autocomplete_works_in_main_and_thread_and_ignores_strikethrough() {
+    let (mut state, ch_id) = ready_state();
+    state
+        .channels
+        .push(make_channel(201, "O", "town-square", "Town Square"));
+    state
+        .channels
+        .push(make_channel(202, "P", "dev-ops", "DevOps & Infra"));
+    state
+        .channels
+        .push(make_channel(203, "D", "u1__u2", "dm-peer"));
+    state.rebuild_sidebar();
+
+    // GFM strikethrough `~~` and `~~strike` must NOT trigger channel autocomplete.
+    type_str(&mut state, "~~strike");
+    assert_eq!(state.completions_for(false), Vec::new());
+    state.clear_composer();
+
+    // Bare `~` lists joined public & private channels (excluding DMs) and Tab cycles through them.
+    type_str(&mut state, "see ~");
+    let all = state.completions_for(false);
+    let labels: Vec<&str> = all.iter().map(|c| c.label.as_str()).collect();
+    assert_eq!(labels, vec!["🔒 ~dev-ops", "~general", "~town-square"]);
+
+    reduce(&mut state, key(KeyCode::Tab));
+    assert_eq!(state.composer.lines(), &["see ~dev-ops ".to_owned()]);
+    reduce(&mut state, key(KeyCode::Tab));
+    assert_eq!(state.composer.lines(), &["see ~general ".to_owned()]);
+    reduce(&mut state, key(KeyCode::BackTab));
+    assert_eq!(state.composer.lines(), &["see ~dev-ops ".to_owned()]);
+
+    // Esc dismisses without clearing text.
+    reduce(&mut state, key(KeyCode::Esc));
+    assert_eq!(state.completion_visibility, CompletionVisibility::Dismissed);
+    assert_eq!(state.composer.lines(), &["see ~dev-ops ".to_owned()]);
+
+    // Right arrow accepts ghost suffix for `~tow`.
+    type_str(&mut state, "~tow");
+    assert_eq!(state.completion_visibility, CompletionVisibility::Visible);
+    reduce(&mut state, key(KeyCode::Right));
+    assert_eq!(
+        state.composer.lines(),
+        &["see ~dev-ops ~town-square ".to_owned()]
+    );
+
+    // Thread composer supports `~channel` completion and `→` acceptance too.
+    let root = make_post(99, ch_id, Uuid::from_u128(101), "root post");
+    state.open_thread(ch_id, root);
+    type_str(&mut state, "check ~dev");
+    reduce(&mut state, key(KeyCode::Right));
+    assert_eq!(
+        state
+            .thread
+            .as_deref()
+            .map(|t| t.composer.lines().join("\n")),
+        Some("check ~dev-ops ".to_owned())
+    );
+}
+
+#[test]
+fn slash_server_command_detail_bar_renders_and_stacks_below_toast_in_main_and_thread()
+-> Result<(), std::convert::Infallible> {
+    let (mut state, ch_id) = ready_state();
+    state.server_commands = vec![ServerCommand {
+        name: "shrug".to_owned(),
+        hint: "[message]".to_owned(),
+        description: "Appends ¯\\_(ツ)_/¯".to_owned(),
+    }];
+    state.set_info("Toast notice".to_owned());
+
+    // Main composer at 80x24 and 120x36: detail bar renders above [Tab] strip, toast stacks above detail bar.
+    type_str(&mut state, "/shrug ");
+    for (width, height) in [(80, 24), (120, 36)] {
+        let rows = render_rows(&state, width, height)?;
+        let strip_y = rows
+            .iter()
+            .position(|r| r.contains("[Tab]") && r.contains("/shrug"));
+        let detail_y = rows
+            .iter()
+            .position(|r| r.contains("/shrug [message] — Appends"));
+        let toast_y = rows.iter().position(|r| r.contains("Toast notice"));
+        assert!(
+            matches!((toast_y, detail_y, strip_y), (Some(t), Some(d), Some(s)) if t < d && d + 1 == s),
+            "expected toast < detail < strip at {width}x{height}; got toast={toast_y:?}, detail={detail_y:?}, strip={strip_y:?}"
+        );
+    }
+
+    // Thread composer at 120x36 (split view) and 80x24 (narrow view with toast).
+    let root = make_post(99, ch_id, Uuid::from_u128(101), "root post");
+    state.open_thread(ch_id, root);
+    type_str(&mut state, "/sh");
+    for (width, height) in [(80, 24), (120, 36)] {
+        let rows = render_rows(&state, width, height)?;
+        let detail_y = rows
+            .iter()
+            .position(|r| r.contains("/shrug [message] — Appends"));
+        let strip_y = rows
+            .iter()
+            .position(|r| r.contains("[Tab]") && r.contains("/shrug"));
+        assert!(
+            matches!((detail_y, strip_y), (Some(d), Some(s)) if d + 1 == s),
+            "expected thread detail bar directly above strip at {width}x{height}; got detail={detail_y:?}, strip={strip_y:?}"
+        );
+    }
+    Ok(())
+}
+
+fn assert_detail_bar_prunes_lower_link(
+    state: &mut AppState,
+    size: (u16, u16),
+    upper_url: &str,
+    lower_url: &str,
+) -> Result<(), std::convert::Infallible> {
+    let _ = render_rows(state, size.0, size.1)?;
+    let lower_row = state
+        .hyperlink_regions
+        .borrow()
+        .iter()
+        .find(|r| r.url == lower_url)
+        .map(|r| r.row);
+    assert!(
+        lower_row.is_some(),
+        "expected baseline lower link {lower_url} to render"
+    );
+
+    type_str(state, "/shrug ");
+    let rows = render_rows(state, size.0, size.1)?;
+    let detail_y = rows
+        .iter()
+        .position(|r| r.contains("/shrug [message] — Appends"))
+        .and_then(|y| u16::try_from(y).ok());
+    assert_eq!(detail_y, lower_row);
+
+    let pruned: Vec<(u16, String)> = state
+        .hyperlink_regions
+        .borrow()
+        .iter()
+        .map(|r| (r.row, r.url.clone()))
+        .collect();
+    assert!(
+        !pruned.iter().any(|(_, u)| u == lower_url),
+        "occluded bottom link {lower_url} must be pruned: {pruned:?}"
+    );
+    assert!(
+        pruned.iter().any(|(_, u)| u == upper_url),
+        "upper link {upper_url} above detail bar must remain intact: {pruned:?}"
+    );
+    Ok(())
+}
+
+fn seed_linked_posts(
+    ch_id: Uuid,
+    uid: Uuid,
+    base_id: u128,
+    upper_url: &str,
+    lower_url: &str,
+) -> Vec<Post> {
+    let mut posts: Vec<Post> = (0..18_u128)
+        .map(|i| make_post(base_id + i, ch_id, uid, &format!("filler {i}")))
+        .collect();
+    posts.push(make_post(
+        base_id + 18,
+        ch_id,
+        uid,
+        &format!("top {upper_url}"),
+    ));
+    posts.push(make_post(
+        base_id + 19,
+        ch_id,
+        uid,
+        &format!("bottom {lower_url}"),
+    ));
+    posts
+}
+
+#[test]
+fn completion_detail_bar_prunes_occluded_osc8_hyperlinks_in_main_and_thread()
+-> Result<(), std::convert::Infallible> {
+    let (mut state, ch_id) = ready_state();
+    state.osc8_hyperlinks = true;
+    state.server_commands = vec![ServerCommand {
+        name: "shrug".to_owned(),
+        hint: "[message]".to_owned(),
+        description: "Appends ¯\\_(ツ)_/¯".to_owned(),
+    }];
+
+    let uid = Uuid::from_u128(101);
+    state.stream.buffer.posts = seed_linked_posts(
+        ch_id,
+        uid,
+        1,
+        "https://upper.example",
+        "https://lower.example",
+    );
+    state.stream.scroll_from_bottom.set(1);
+    assert_detail_bar_prunes_lower_link(
+        &mut state,
+        (100, 24),
+        "https://upper.example",
+        "https://lower.example",
+    )?;
+
+    let root = make_post(100, ch_id, uid, "root post");
+    state.open_thread(ch_id, root);
+    if let Some(thread) = state.thread.as_deref_mut() {
+        thread.stream.buffer.posts.extend(seed_linked_posts(
+            ch_id,
+            uid,
+            101,
+            "https://thread-upper.example",
+            "https://thread-lower.example",
+        ));
+        thread.stream.scroll_from_bottom.set(1);
+    }
+    assert_detail_bar_prunes_lower_link(
+        &mut state,
+        (120, 24),
+        "https://thread-upper.example",
+        "https://thread-lower.example",
+    )
 }

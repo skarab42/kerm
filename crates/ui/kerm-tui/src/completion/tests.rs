@@ -46,14 +46,8 @@ fn apply_inline_tab_completion_cycles_forward_and_backward_and_clears_on_edit() 
     ta.move_cursor(CursorMove::Jump(1, 8));
     let mut cycle = InlineCycleState::default();
     let candidates = vec![
-        SlashCompletion {
-            label: "@alice".to_owned(),
-            insert: "@alice ".to_owned(),
-        },
-        SlashCompletion {
-            label: "@alex".to_owned(),
-            insert: "@alex ".to_owned(),
-        },
+        SlashCompletion::new("@alice", "@alice "),
+        SlashCompletion::new("@alex", "@alex "),
     ];
 
     // First Tab inserts @alice

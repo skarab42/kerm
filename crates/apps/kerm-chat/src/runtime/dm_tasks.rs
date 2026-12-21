@@ -1,13 +1,66 @@
 //! Asynchronous team user listing, user search, and DM channel creation task spawner.
 
+use std::time::Duration;
+
 use kerm_chat_api::ChatClient;
 use kerm_chat_core::loader::{LoadError, create_direct_channel, list_team_users, search_users};
 
-use super::{RuntimeContext, load_error_to_action_with};
+use super::{RuntimeContext, load_error_to_action_with, send_action, unauthorized_action};
 use crate::action::{
-    Action, DmAction, QueryEffect,
-    params::{CreateDirectChannelParams, SearchUsersParams},
+    Action, DmAction, MentionSearchAction, QueryEffect,
+    params::{CreateDirectChannelParams, SearchMentionUsersParams, SearchUsersParams},
 };
+
+/// Debounce interval before issuing a server-side `@mention` user search.
+pub(super) const MENTION_SEARCH_DEBOUNCE: Duration = Duration::from_millis(250);
+
+/// Cancels any pending debounced `@mention` user search task.
+pub(super) fn cancel_mention_search(ctx: &mut RuntimeContext) {
+    if let Some(handle) = ctx.mention_search_task.take() {
+        handle.abort();
+    }
+}
+
+/// Schedules a debounced (`250ms`) server-side user search for `@mention` autocomplete,
+/// cancelling any previously pending mention search task.
+pub(super) fn spawn_mention_search(ctx: &mut RuntimeContext, params: SearchMentionUsersParams) {
+    cancel_mention_search(ctx);
+    let Some(api) = ctx.api.clone() else {
+        return;
+    };
+    let tx = ctx.tx.clone();
+    let env_display = ctx.env_display();
+    let handle = tokio::spawn(async move {
+        tokio::time::sleep(MENTION_SEARCH_DEBOUNCE).await;
+        let action =
+            match search_users(&api, &params.subdomain, params.team_id, &params.query).await {
+                Ok(users) => Action::MentionSearch(MentionSearchAction::Loaded {
+                    generation: params.generation,
+                    query: params.query,
+                    users,
+                }),
+                Err(err) => {
+                    if let Some(auth_action) =
+                        unauthorized_action(&err, &env_display, params.generation)
+                    {
+                        auth_action
+                    } else {
+                        tracing::warn!(
+                            error = ?err.reason,
+                            query = %params.query,
+                            "mention user search failed"
+                        );
+                        Action::MentionSearch(MentionSearchAction::Failed {
+                            generation: params.generation,
+                            query: params.query,
+                        })
+                    }
+                }
+            };
+        send_action(&tx, action).await;
+    });
+    ctx.mention_search_task = Some(handle);
+}
 
 pub(super) fn spawn_dm_effect(ctx: &RuntimeContext, effect: QueryEffect) {
     ctx.spawn_api_action(move |api, env_display| async move {

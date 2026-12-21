@@ -1,9 +1,15 @@
 use std::collections::{HashMap, HashSet};
 
-use kerm_chat_api::models::{emoji::CustomEmoji, user::User};
+use kerm_app::{InlineToken, InlineTriggerKind};
+use kerm_chat_api::models::{
+    channel::{Channel, ChannelType, ChannelUnreadSummary},
+    emoji::CustomEmoji,
+    user::User,
+};
 use uuid::Uuid;
 
-use super::{complete_emojis, complete_mentions};
+use super::{complete_channels, complete_emojis, complete_inline_token, complete_mentions};
+use crate::domain::ChannelEntry;
 
 fn make_user(
     id: u128,
@@ -73,6 +79,62 @@ fn complete_mentions_matches_display_names_sanitizes_and_deduplicates() {
 }
 
 #[test]
+fn complete_mentions_matches_unicode_diacritics_bidirectionally_across_all_fields() {
+    let rene = make_user(1, "rdupont", Some("René"), Some("Côté"), Some("Héloïse"));
+    let francois = make_user(2, "fbernard", Some("François"), Some("Lefèvre"), None);
+    let plain = make_user(3, "rene.plain", Some("Rene"), Some("Cote"), Some("Heloise"));
+
+    let mut users = HashMap::new();
+    users.insert(rene.id, rene);
+    users.insert(francois.id, francois);
+    users.insert(plain.id, plain);
+    let empty_authors = HashSet::new();
+
+    // Plain ASCII query matches accented first_name, last_name, nickname, and full name
+    let by_first = complete_mentions("rene", &users, &empty_authors);
+    let by_first_labels: Vec<&str> = by_first.iter().map(|c| c.label.as_str()).collect();
+    assert!(by_first_labels.contains(&"@rdupont"));
+    assert!(by_first_labels.contains(&"@rene.plain"));
+
+    let by_last = complete_mentions("lefevre", &users, &empty_authors);
+    assert_eq!(by_last.first().map(|c| c.label.as_str()), Some("@fbernard"));
+
+    let by_nick = complete_mentions("heloise", &users, &empty_authors);
+    let by_nick_labels: Vec<&str> = by_nick.iter().map(|c| c.label.as_str()).collect();
+    assert!(by_nick_labels.contains(&"@rdupont"));
+    assert!(by_nick_labels.contains(&"@rene.plain"));
+
+    let by_full = complete_mentions("francois", &users, &empty_authors);
+    assert_eq!(by_full.first().map(|c| c.label.as_str()), Some("@fbernard"));
+
+    // Accented queries (lowercase and mixed-case) match both accented and plain ASCII fields
+    for query in ["rené", "René"] {
+        let matched = complete_mentions(query, &users, &empty_authors);
+        let labels: Vec<&str> = matched.iter().map(|c| c.label.as_str()).collect();
+        assert!(
+            labels.contains(&"@rdupont") && labels.contains(&"@rene.plain"),
+            "query {query:?} should match both accented and plain users, got {labels:?}"
+        );
+    }
+
+    let accented_nick = complete_mentions("Héloïse", &users, &empty_authors);
+    let accented_nick_labels: Vec<&str> = accented_nick.iter().map(|c| c.label.as_str()).collect();
+    assert!(accented_nick_labels.contains(&"@rdupont"));
+    assert!(accented_nick_labels.contains(&"@rene.plain"));
+
+    let accented_last = complete_mentions("côté", &users, &empty_authors);
+    let accented_last_labels: Vec<&str> = accented_last.iter().map(|c| c.label.as_str()).collect();
+    assert!(accented_last_labels.contains(&"@rdupont"));
+    assert!(accented_last_labels.contains(&"@rene.plain"));
+
+    let accented_francois = complete_mentions("françois", &users, &empty_authors);
+    assert_eq!(
+        accented_francois.first().map(|c| c.label.as_str()),
+        Some("@fbernard")
+    );
+}
+
+#[test]
 fn complete_emojis_enforces_two_char_threshold_and_ranks_exact_prefix_custom() {
     let custom = vec![
         CustomEmoji {
@@ -105,4 +167,87 @@ fn complete_emojis_enforces_two_char_threshold_and_ranks_exact_prefix_custom() {
         Some(":bademoji:")
     );
     assert!(!sanitized[0].label.contains('\x1b'));
+}
+
+fn make_channel_entry(id: u128, kind: ChannelType, slug: &str, display_name: &str) -> ChannelEntry {
+    ChannelEntry {
+        channel: Channel {
+            id: Uuid::from_u128(id),
+            team_id: Some(Uuid::from_u128(1)),
+            kind,
+            display_name: display_name.to_owned(),
+            name: slug.to_owned(),
+            header: None,
+            purpose: None,
+            last_post_at: 0,
+            last_root_post_at: 0,
+            total_msg_count: 0,
+            total_msg_count_root: 0,
+            creator_id: None,
+        },
+        unread: ChannelUnreadSummary::default(),
+        label: display_name.to_owned(),
+        peer_status: None,
+        muted: false,
+    }
+}
+
+#[test]
+fn complete_channels_filters_public_and_private_excludes_dms_and_ranks() {
+    let channels = vec![
+        make_channel_entry(1, ChannelType::Public, "town-square", "Town Square"),
+        make_channel_entry(2, ChannelType::Public, "general", "General"),
+        make_channel_entry(3, ChannelType::Private, "dev-ops", "DevOps & Infra"),
+        make_channel_entry(4, ChannelType::Direct, "u1__u2", "alice"),
+        make_channel_entry(5, ChannelType::Group, "gm-hash", "alice, bob"),
+        make_channel_entry(6, ChannelType::Public, "general-chat", "General Chat"),
+    ];
+
+    // Bare query lists only public & private channels, sorted alphabetically by slug
+    let all = complete_channels("", &channels);
+    let labels: Vec<&str> = all.iter().map(|c| c.label.as_str()).collect();
+    assert_eq!(
+        labels,
+        vec!["🔒 ~dev-ops", "~general", "~general-chat", "~town-square"]
+    );
+    assert_eq!(all[0].insert, "~dev-ops ");
+    assert_eq!(all[0].description.as_deref(), Some("DevOps & Infra"));
+    // display_name "General" matches slug "general" case-insensitively -> no redundant description
+    assert_eq!(all[1].description, None);
+    assert_eq!(all[3].description.as_deref(), Some("Town Square"));
+
+    // Exact match ranks ahead of prefix match
+    let matched_general = complete_channels("general", &channels);
+    assert_eq!(
+        matched_general.first().map(|c| c.label.as_str()),
+        Some("~general")
+    );
+    assert_eq!(
+        matched_general.get(1).map(|c| c.label.as_str()),
+        Some("~general-chat")
+    );
+
+    // Matches by display_name and inserts slug with trailing space
+    let infra = complete_channels("infra", &channels);
+    assert_eq!(infra.len(), 1);
+    assert_eq!(infra[0].label, "🔒 ~dev-ops");
+    assert_eq!(infra[0].insert, "~dev-ops ");
+
+    // Dispatches via complete_inline_token
+    let dispatched = complete_inline_token(
+        InlineToken {
+            kind: InlineTriggerKind::Channel,
+            start_char: 0,
+            end_char: 4,
+            query: "dev",
+        },
+        &HashMap::new(),
+        &HashSet::new(),
+        &[],
+        &channels,
+    );
+    assert_eq!(
+        dispatched.first().map(|c| c.insert.as_str()),
+        Some("~dev-ops ")
+    );
 }

@@ -22,3 +22,10 @@ pub mod sync;
 pub mod thread;
 pub mod threads_view;
 pub mod typing;
+pub mod validation;
+
+pub use validation::{
+    BroadcastMention, DEFAULT_MAX_POST_SIZE, NOTIFY_ALL_MEMBERS_THRESHOLD,
+    POST_LENGTH_WARNING_REMAINING, PostLengthStatus, channel_requires_broadcast_confirm,
+    check_post_length, detect_broadcast_mentions,
+};

@@ -32,6 +32,8 @@ impl AppState {
             self.clear_composer();
         }
         self.pending_attachments.clear();
+        self.pending_broadcast_check = None;
+        self.next_broadcast_check_request_id();
         self.drafts.protected_channel_draft = None;
         self.stream.reset();
         self.oldest_post_id = None;

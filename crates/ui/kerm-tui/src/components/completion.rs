@@ -94,10 +94,91 @@ fn ends_with_boundary_token(prefix: &str, candidate: &str) -> bool {
     before.is_empty() || before.chars().last().is_some_and(char::is_whitespace)
 }
 
-/// Renders the completion strip into `slot_area` when `completions` is non-empty.
+struct DetailLineBuilder {
+    spans: Vec<Span<'static>>,
+    used: usize,
+    max_width: usize,
+}
+
+impl DetailLineBuilder {
+    fn push(&mut self, sep: &str, text: &str, style: Style) {
+        let sep_w = Span::raw(sep).width();
+        if self.used.saturating_add(sep_w) >= self.max_width {
+            return;
+        }
+        let trimmed = truncate_to_width(text, self.max_width.saturating_sub(self.used + sep_w));
+        let text_w = Span::raw(&trimmed).width();
+        if text_w == 0 {
+            return;
+        }
+        if !sep.is_empty() {
+            self.spans.push(Span::styled(sep.to_owned(), style));
+        }
+        self.spans.push(Span::styled(trimmed, style));
+        self.used = self.used.saturating_add(sep_w + text_w);
+    }
+}
+
+/// Clears `area` and renders the anchored 1-line detail bar for the active completion's
+/// `hint` and/or `description`, returning `true` when metadata was rendered.
+fn render_completion_detail(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    item: &SlashCompletion,
+    theme: &Theme,
+) -> bool {
+    let clean_hint = item
+        .hint
+        .as_deref()
+        .map(sanitize_terminal_text)
+        .filter(|s| !s.is_empty());
+    let clean_desc = item
+        .description
+        .as_deref()
+        .map(sanitize_terminal_text)
+        .filter(|s| !s.is_empty());
+    if clean_hint.is_none() && clean_desc.is_none() {
+        return false;
+    }
+
+    clear_overlay_rect(frame, area);
+    let max_width = usize::from(area.width);
+    let indent = "  ";
+    let used = Span::raw(indent).width();
+    if used >= max_width {
+        return true;
+    }
+
+    let mut line = DetailLineBuilder {
+        spans: vec![Span::raw(indent)],
+        used,
+        max_width,
+    };
+    let clean_label = sanitize_terminal_text(&item.label);
+    line.push(
+        "",
+        &clean_label,
+        Style::default()
+            .fg(theme.accent)
+            .add_modifier(Modifier::BOLD),
+    );
+    if let Some(hint) = clean_hint {
+        line.push(" ", &hint, Style::default().fg(theme.accent_secondary));
+    }
+    if let Some(desc) = clean_desc {
+        line.push(" — ", &desc, Style::default().fg(theme.text_muted));
+    }
+
+    frame.render_widget(Paragraph::new(Line::from(line.spans)), area);
+    true
+}
+
+/// Renders the completion strip into `slot_area` when `completions` is non-empty, plus an
+/// anchored 1-line detail bar immediately above when the active completion carries a `hint` or
+/// `description`.
 ///
-/// Returns the `y` coordinate immediately above the strip (or the bottom of `slot_area` when
-/// empty) for stacking floating toast banners.
+/// Returns the `y` coordinate immediately above the rendered overlay (or the bottom of
+/// `slot_area` when empty) for stacking floating toast banners.
 pub fn render_completion_slot(
     frame: &mut Frame<'_>,
     slot_area: Rect,
@@ -111,6 +192,14 @@ pub fn render_completion_slot(
     let strip_area = Rect::new(slot_area.x, slot_area.y, slot_area.width, 1);
     let active_idx = active_completion_index(textarea, completions);
     render_completion_strip(frame, strip_area, active_idx, completions, theme);
+    if slot_area.y > 0
+        && let Some(active) = completions.get(active_idx)
+    {
+        let detail_area = Rect::new(slot_area.x, slot_area.y - 1, slot_area.width, 1);
+        if render_completion_detail(frame, detail_area, active, theme) {
+            return detail_area.y;
+        }
+    }
     strip_area.y
 }
 
@@ -245,10 +334,7 @@ mod tests {
 
     #[test]
     fn active_ghost_completion_handles_slash_and_multiline_inline_tokens() {
-        let slash = vec![SlashCompletion {
-            label: "/theme".to_owned(),
-            insert: "/theme ".to_owned(),
-        }];
+        let slash = vec![SlashCompletion::new("/theme", "/theme ")];
 
         let mut ta = TextArea::default();
         ta.insert_str("/th");
@@ -274,10 +360,7 @@ mod tests {
         assert_eq!(active_ghost_completion(&ta, &slash), None);
 
         // Multi-line inline @mention -> eligible on current row!
-        let mentions = vec![SlashCompletion {
-            label: "@alice".to_owned(),
-            insert: "@alice ".to_owned(),
-        }];
+        let mentions = vec![SlashCompletion::new("@alice", "@alice ")];
         ta.insert_str("ping @al");
         assert_eq!(
             active_ghost_completion(&ta, &mentions),
@@ -297,10 +380,10 @@ mod tests {
         let mut terminal = Terminal::new(TestBackend::new(40, 1))?;
         let mut textarea = TextArea::default();
         textarea.insert_str("/join ");
-        let completions = vec![SlashCompletion {
-            label: "general".to_owned(),
-            insert: "/join \x1b[31mgeneral\x1b[0m".to_owned(),
-        }];
+        let completions = vec![SlashCompletion::new(
+            "general",
+            "/join \x1b[31mgeneral\x1b[0m",
+        )];
         let theme = Theme::monochrome();
 
         terminal.draw(|frame| {
@@ -326,10 +409,7 @@ mod tests {
         let mut terminal = Terminal::new(TestBackend::new(40, 2))?;
         let mut textarea = TextArea::new(vec!["line 1".to_owned(), "ship :roc".to_owned()]);
         textarea.move_cursor(CursorMove::Jump(1, 9));
-        let completions = vec![SlashCompletion {
-            label: "🚀 :rocket:".to_owned(),
-            insert: ":rocket: ".to_owned(),
-        }];
+        let completions = vec![SlashCompletion::new("🚀 :rocket:", ":rocket: ")];
         let theme = Theme::monochrome();
 
         terminal.draw(|frame| {
@@ -354,14 +434,8 @@ mod tests {
         let slot = ratatui::layout::Rect::new(0, 2, 30, 1);
         let theme = Theme::monochrome();
         let completions = vec![
-            SlashCompletion {
-                label: "🚀 :rocket:".to_owned(),
-                insert: ":rocket: ".to_owned(),
-            },
-            SlashCompletion {
-                label: "🪨 :rock:".to_owned(),
-                insert: ":rock: ".to_owned(),
-            },
+            SlashCompletion::new("🚀 :rocket:", ":rocket: "),
+            SlashCompletion::new("🪨 :rock:", ":rock: "),
         ];
 
         let mut empty_bottom = 0;
@@ -377,6 +451,71 @@ mod tests {
         let strip_row: String = (0..30).map(|x| buf[(x, 2)].symbol()).collect();
         assert!(strip_row.contains("[Tab]"));
         assert!(strip_row.contains(":rocket:"));
+        Ok(())
+    }
+
+    #[test]
+    fn render_completion_slot_renders_detail_bar_above_strip_and_returns_detail_y()
+    -> Result<(), std::convert::Infallible> {
+        let mut terminal = Terminal::new(TestBackend::new(80, 5))?;
+        let mut textarea = TextArea::default();
+        textarea.insert_str("/sh");
+        let slot = ratatui::layout::Rect::new(0, 3, 80, 1);
+        let theme = Theme::monochrome();
+        let completions = vec![SlashCompletion::new("/shrug", "/shrug ").with_meta(
+            Some("[message]".to_owned()),
+            Some("Appends ¯\\_(ツ)_/¯".to_owned()),
+        )];
+
+        let mut top_y = 0;
+        terminal.draw(|frame| {
+            top_y = render_completion_slot(frame, slot, &textarea, &completions, &theme);
+        })?;
+        assert_eq!(top_y, 2);
+
+        let buf = terminal.backend().buffer();
+        let detail_row: String = (0..80).map(|x| buf[(x, 2)].symbol()).collect();
+        let strip_row: String = (0..80).map(|x| buf[(x, 3)].symbol()).collect();
+        assert!(
+            detail_row.contains("/shrug [message] — Appends"),
+            "expected detail bar above strip, got: {detail_row:?}"
+        );
+        assert!(strip_row.contains("[Tab]") && strip_row.contains("/shrug"));
+        Ok(())
+    }
+
+    #[test]
+    fn render_completion_slot_handles_narrow_truncation_and_zero_y_guard()
+    -> Result<(), std::convert::Infallible> {
+        let theme = Theme::monochrome();
+        let mut textarea = TextArea::default();
+        textarea.insert_str("/sh");
+        let completions = vec![SlashCompletion::new("/shrug", "/shrug ").with_meta(
+            Some("[message_with_🚀_wide]".to_owned()),
+            Some("\x1b[31mA very long remote description that must truncate\x1b[0m".to_owned()),
+        )];
+
+        // Narrow 30-column terminal truncates cleanly and strips ANSI escapes.
+        let mut narrow = Terminal::new(TestBackend::new(30, 3))?;
+        let mut narrow_y = 0;
+        narrow.draw(|frame| {
+            let slot = ratatui::layout::Rect::new(0, 2, 30, 1);
+            narrow_y = render_completion_slot(frame, slot, &textarea, &completions, &theme);
+        })?;
+        assert_eq!(narrow_y, 1);
+        let narrow_buf = narrow.backend().buffer();
+        let detail_row: String = (0..30).map(|x| narrow_buf[(x, 1)].symbol()).collect();
+        assert!(detail_row.contains("/shrug"));
+        assert!(!detail_row.contains('\x1b'));
+
+        // slot_area.y == 0 must not underflow or panic, and returns 0.
+        let mut top = Terminal::new(TestBackend::new(80, 2))?;
+        let mut zero_y = 99;
+        top.draw(|frame| {
+            let slot = ratatui::layout::Rect::new(0, 0, 80, 1);
+            zero_y = render_completion_slot(frame, slot, &textarea, &completions, &theme);
+        })?;
+        assert_eq!(zero_y, 0);
         Ok(())
     }
 }

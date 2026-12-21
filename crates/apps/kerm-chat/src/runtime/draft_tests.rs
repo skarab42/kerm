@@ -374,6 +374,7 @@ fn workspace_metadata(request: &Request) -> TestResult<Value> {
         || path.contains("/posts/flagged?")
         || path.contains("/posts/scheduled/team/")
         || path == "/api/v4/cloud/limits"
+        || path == "/api/v4/config/client?format=old"
     {
         return Ok(json!({}));
     }
@@ -392,7 +393,7 @@ async fn serve_workspace(
     listener: &TcpListener,
     drafts: Option<(&DraftStore, Uuid)>,
 ) -> TestResult {
-    for _ in 0..(13 + usize::from(drafts.is_some())) {
+    for _ in 0..(14 + usize::from(drafts.is_some())) {
         let req = request(listener).await?;
         if req.line.contains("/drafts ") {
             let (store, team) = drafts.ok_or("workspace read drafts before its write finished")?;

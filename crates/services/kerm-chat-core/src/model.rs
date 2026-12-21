@@ -59,6 +59,8 @@ pub struct WorkspaceSnapshot {
     pub server_commands: Vec<ServerCommand>,
     /// Whether custom date/time reminders are permitted by the workspace cloud plan.
     pub reminder_custom_date: bool,
+    /// Maximum allowed post length in Unicode characters (`MaxPostSize`).
+    pub max_post_size: usize,
     /// Active kMeet conferences visible in the workspace.
     pub active_conferences: Vec<Conference>,
 }

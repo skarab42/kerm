@@ -17,6 +17,7 @@ pub(crate) fn handle_auth_failed(
     }
     state.load_status = LoadStatus::Ready;
     state.next_workspace_generation();
+    state.mention_search.clear();
     match &mut state.screen {
         Screen::Onboarding(onboarding) => {
             onboarding.feedback = Some(OnboardingFeedback::Error(reason));
@@ -42,6 +43,7 @@ pub(crate) fn handle_logged_out(
     }
     state.load_status = LoadStatus::Ready;
     state.next_workspace_generation();
+    state.mention_search.clear();
     state.me = None;
     state.servers.clear();
     state.channels.clear();
@@ -158,6 +160,7 @@ mod tests {
             custom_emojis: Vec::new(),
             server_commands: Vec::new(),
             reminder_custom_date: true,
+            max_post_size: kerm_chat_core::DEFAULT_MAX_POST_SIZE,
             active_conferences: Vec::new(),
         })
     }

@@ -4,7 +4,7 @@ use kerm_tui::{ModalFrameSpec, render_modal_frame_with_padding};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
-    style::{Modifier, Style},
+    style::{Color, Modifier, Style},
     text::{Line, Span},
     widgets::{Padding, Paragraph, Wrap},
 };
@@ -13,6 +13,20 @@ use rust_i18n::t;
 use super::sidebar::truncate_to_width;
 use crate::state::{AppState, DeleteConfirmState};
 
+/// Renders a centered confirmation modal frame, records its outer rect, and returns its inner area.
+pub(super) fn render_confirm_modal_frame(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &AppState,
+    spec: ModalFrameSpec<'_>,
+) -> Rect {
+    let modal = render_modal_frame_with_padding(frame, area, spec, &state.theme);
+    let mut regions = state.layout.get();
+    regions.overlay_modal = modal.outer;
+    state.layout.set(regions);
+    modal.inner
+}
+
 /// Renders the delete-post confirmation modal centered over `area`.
 pub(super) fn render(
     frame: &mut Frame<'_>,
@@ -20,23 +34,19 @@ pub(super) fn render(
     state: &AppState,
     confirm: &DeleteConfirmState,
 ) {
-    let theme = &state.theme;
     let title = t!("delete_confirm.title");
-    let modal = render_modal_frame_with_padding(
+    let inner = render_confirm_modal_frame(
         frame,
         area,
+        state,
         ModalFrameSpec {
             size: (56, 9),
             padding: Padding::new(2, 2, 1, 0),
             title: &title,
-            border_style: Some(Style::default().fg(theme.error)),
+            border_style: Some(Style::default().fg(state.theme.error)),
         },
-        theme,
     );
-    let mut regions = state.layout.get();
-    regions.overlay_modal = modal.outer;
-    state.layout.set(regions);
-    render_modal_body(frame, modal.inner, state, confirm);
+    render_modal_body(frame, inner, state, confirm);
 }
 
 fn render_modal_body(
@@ -76,15 +86,22 @@ fn render_modal_body(
         chunks[2],
     );
 
-    render_delete_footer(frame, chunks[4], state);
+    let confirm_label = t!("delete_confirm.confirm").into_owned();
+    render_confirm_footer(frame, chunks[4], state, &confirm_label, theme.error);
 }
 
-fn render_delete_footer(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
+/// Renders a `[Esc] Cancel  [↵] <confirm>` confirmation modal footer and records hit regions.
+pub(super) fn render_confirm_footer(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &AppState,
+    confirm: &str,
+    confirm_color: Color,
+) {
     let theme = &state.theme;
     let cancel = t!("switcher.cancel").into_owned();
-    let confirm = t!("delete_confirm.confirm").into_owned();
     let cancel_w = u16::try_from(Span::raw(&cancel).width() + 6).unwrap_or(0);
-    let confirm_w = u16::try_from(Span::raw(&confirm).width() + 4).unwrap_or(0);
+    let confirm_w = u16::try_from(Span::raw(confirm).width() + 4).unwrap_or(0);
     let mut regions = state.layout.get();
     regions.modal_cancel_btn = Rect::new(area.x.saturating_add(1), area.y, cancel_w, 1);
     regions.modal_confirm_btn = Rect::new(
@@ -110,13 +127,13 @@ fn render_delete_footer(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         Span::styled(
             "[↵]",
             Style::default()
-                .fg(theme.error)
+                .fg(confirm_color)
                 .add_modifier(Modifier::BOLD),
         ),
         Span::styled(
             format!(" {confirm}"),
             Style::default()
-                .fg(theme.error)
+                .fg(confirm_color)
                 .add_modifier(Modifier::BOLD),
         ),
     ]);

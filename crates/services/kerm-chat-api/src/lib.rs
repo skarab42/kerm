@@ -17,10 +17,11 @@ pub use kerm_core::BearerToken;
 pub use models::{
     channel::{
         ChannelAutoFollowThreads, ChannelIgnoreMentions, ChannelMarkUnread, ChannelNotifyLevel,
-        ChannelNotifyProps, ChannelThreadNotify, UpdateChannelNotifyPropsRequest,
+        ChannelNotifyProps, ChannelStats, ChannelThreadNotify, UpdateChannelNotifyPropsRequest,
     },
     command::{CommandResponse, CommandResponseType, CommandSuggestion, ExecuteCommandRequest},
     conference::{Conference, ConferenceJoin},
+    config::ClientConfig,
     draft::{Draft, UpsertDraftRequest},
     reminder::{CloudLimits, PostReminder, ReminderPreset, ReminderTarget, SetPostReminderRequest},
     scheduled::{

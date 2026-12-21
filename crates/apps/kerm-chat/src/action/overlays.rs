@@ -10,6 +10,7 @@ use kerm_tui::{
 pub(super) use super::switcher::{confirm_switcher_selection, move_switcher_selection};
 use super::{
     Effect, PostEffect,
+    broadcast_confirm::handle_broadcast_confirm_key,
     channel_notify::handle_channel_notify_key,
     dm::handle_dm_picker_key,
     keymap_cmd::apply_keymap_name_cmd,
@@ -110,6 +111,7 @@ pub(super) fn handle_overlay_key(
             move_workspace_picker,
         ),
         Overlay::DeleteConfirm(_) => handle_delete_confirm_key(state, key),
+        Overlay::BroadcastConfirm(_) => handle_broadcast_confirm_key(state, key),
         Overlay::MediaPreview(_) => handle_media_preview_key(state, key),
         Overlay::PostItemsPicker(_) => dispatch_simple_list_picker(
             state,

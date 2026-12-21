@@ -6,7 +6,8 @@ use super::ChatClient;
 use crate::{
     ApiError, Subdomain,
     models::channel::{
-        Channel, ChannelCategory, UpdateChannelCategoryRequest, UpdateChannelNotifyPropsRequest,
+        Channel, ChannelCategory, ChannelStats, UpdateChannelCategoryRequest,
+        UpdateChannelNotifyPropsRequest,
     },
     validation::validate_non_empty,
 };
@@ -94,6 +95,21 @@ impl ChatClient {
             segments.push(category_id);
         }
         self.send_json(self.http.put(url).json(category)).await
+    }
+
+    /// Fetches per-channel statistics including `member_count`
+    /// (`GET /api/v4/channels/:channelId/stats`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError`] on transport, HTTP status, or JSON decoding failure.
+    pub async fn get_channel_stats(
+        &self,
+        subdomain: &Subdomain,
+        channel_id: Uuid,
+    ) -> Result<ChannelStats, ApiError> {
+        self.get_json(subdomain, &format!("/api/v4/channels/{channel_id}/stats"))
+            .await
     }
 }
 

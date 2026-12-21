@@ -1,4 +1,4 @@
-//! UI-agnostic inline `@mention` and `:emoji:` token detection and cycle state primitives.
+//! UI-agnostic inline `@mention`, `:emoji:`, and `~channel` token detection and cycle state primitives.
 
 /// Minimum number of query characters after `:` before `:emoji:` autocomplete triggers.
 pub const MIN_EMOJI_QUERY_LEN: usize = 2;
@@ -10,18 +10,20 @@ pub enum InlineTriggerKind {
     Mention,
     /// `:emoji:` trigger (activates at 2+ query characters).
     Emoji,
+    /// `~channel` trigger (activates at 0+ query characters; ignores `~~` strikethrough).
+    Channel,
 }
 
 /// Active inline token under the composer cursor on a single line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InlineToken<'a> {
-    /// Whether the token was triggered by `@` or `:`.
+    /// Whether the token was triggered by `@`, `:`, or `~`.
     pub kind: InlineTriggerKind,
-    /// Zero-based character index of `@` or `:` on the cursor's line.
+    /// Zero-based character index of `@`, `:`, or `~` on the cursor's line.
     pub start_char: usize,
     /// Zero-based character index of the cursor on the line.
     pub end_char: usize,
-    /// Substring immediately after `@` or `:` up to the cursor.
+    /// Substring immediately after `@`, `:`, or `~` up to the cursor.
     pub query: &'a str,
 }
 
@@ -92,15 +94,18 @@ impl InlineCycleState {
     }
 }
 
-/// Detects an inline `@mention` or `:emoji:` token ending at `cursor_col` (zero-based char index).
+/// Detects an inline `@mention`, `:emoji:`, or `~channel` token ending at `cursor_col`
+/// (zero-based char index).
 ///
 /// Scans backward from `cursor_col` until whitespace or start-of-line:
 /// - `@mention`: starts with `@` preceded by whitespace or start-of-line; query characters must
-///   satisfy ASCII alphanumeric or `.` / `_` / `-` (so emails like `alice@example.com` do not
+///   satisfy Unicode alphanumeric or `.` / `_` / `-` (so emails like `alice@example.com` do not
 ///   trigger). Triggers at 0+ query characters.
 /// - `:emoji:`: starts with `:` preceded by whitespace or start-of-line; query characters must
 ///   satisfy ASCII alphanumeric or `_` / `+` / `-` (so URLs, timestamps, emoticons, and closed
 ///   `:rocket:` tokens do not trigger). Triggers at 2+ query characters.
+/// - `~channel`: starts with `~` preceded by whitespace or start-of-line; ignores `~~` (GFM
+///   strikethrough) and allows alphanumeric or `-` / `_` / `.`. Triggers at 0+ query characters.
 #[must_use]
 pub fn detect_inline_token(line: &str, cursor_col: usize) -> Option<InlineToken<'_>> {
     if cursor_col == 0 {
@@ -141,6 +146,15 @@ pub fn detect_inline_token(line: &str, cursor_col: usize) -> Option<InlineToken<
                 },
             )
         }
+        '~' => {
+            let query = &token[1..];
+            (!query.starts_with('~') && is_valid_channel_query(query)).then_some(InlineToken {
+                kind: InlineTriggerKind::Channel,
+                start_char,
+                end_char,
+                query,
+            })
+        }
         _ => None,
     }
 }
@@ -170,14 +184,20 @@ fn char_range_slice(line: &str, start_char: usize, end_char: usize) -> Option<&s
 
 fn is_valid_mention_query(query: &str) -> bool {
     query
-        .bytes()
-        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+        .chars()
+        .all(|ch| ch.is_alphanumeric() || matches!(ch, '.' | '_' | '-'))
 }
 
 fn is_valid_emoji_query(query: &str) -> bool {
     query
         .bytes()
         .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'+' | b'-'))
+}
+
+fn is_valid_channel_query(query: &str) -> bool {
+    query
+        .chars()
+        .all(|ch| ch.is_alphanumeric() || matches!(ch, '-' | '_' | '.'))
 }
 
 #[cfg(test)]
@@ -214,6 +234,15 @@ mod tests {
         }
     }
 
+    fn channel(start_char: usize, end_char: usize, query: &str) -> InlineToken<'_> {
+        InlineToken {
+            kind: InlineTriggerKind::Channel,
+            start_char,
+            end_char,
+            query,
+        }
+    }
+
     #[test]
     fn detect_mention_triggers_at_zero_plus_chars_and_rejects_emails() {
         assert_eq!(detect_inline_token("@", 1), Some(mention(0, 1, "")));
@@ -233,6 +262,28 @@ mod tests {
         assert_eq!(detect_inline_token("@al", 0), None);
         assert_eq!(detect_inline_token("@al ", 4), None);
         assert_eq!(detect_inline_token("@foo@bar", 8), None);
+    }
+
+    #[test]
+    fn detect_mention_allows_unicode_accented_queries_and_still_rejects_emails() {
+        assert_eq!(detect_inline_token("@rené", 5), Some(mention(0, 5, "rené")));
+        assert_eq!(
+            detect_inline_token("hi @héloïse", 11),
+            Some(mention(3, 11, "héloïse"))
+        );
+        assert_eq!(
+            detect_inline_token("bonjour @françois!", 17),
+            Some(mention(8, 17, "françois"))
+        );
+        assert_eq!(
+            detect_inline_token("Café 🚀 @rené", 12),
+            Some(mention(7, 12, "rené"))
+        );
+
+        // Non-triggers with Unicode
+        assert_eq!(detect_inline_token("rené@example.com", 16), None);
+        assert_eq!(detect_inline_token("@rené@bar", 9), None);
+        assert_eq!(detect_inline_token("@rené!", 6), None);
     }
 
     #[test]
@@ -263,6 +314,34 @@ mod tests {
     }
 
     #[test]
+    fn detect_channel_triggers_at_zero_plus_chars_and_ignores_strikethrough() {
+        assert_eq!(detect_inline_token("~", 1), Some(channel(0, 1, "")));
+        assert_eq!(detect_inline_token("~gen", 4), Some(channel(0, 4, "gen")));
+        assert_eq!(
+            detect_inline_token("see ~dev-ops_1.alpha", 20),
+            Some(channel(4, 20, "dev-ops_1.alpha"))
+        );
+        assert_eq!(
+            detect_inline_token("see ~dev-ops later", 12),
+            Some(channel(4, 12, "dev-ops"))
+        );
+        assert_eq!(
+            detect_inline_token("voir ~gén", 9),
+            Some(channel(5, 9, "gén"))
+        );
+
+        // Non-triggers: GFM strikethrough, embedded tilde, cursor at 0, trailing space
+        assert_eq!(detect_inline_token("~~", 2), None);
+        assert_eq!(detect_inline_token("~~strike", 8), None);
+        assert_eq!(detect_inline_token("~~strike~~", 10), None);
+        assert_eq!(detect_inline_token("see ~~strike", 12), None);
+        assert_eq!(detect_inline_token("~foo~bar", 8), None);
+        assert_eq!(detect_inline_token("foo~bar", 7), None);
+        assert_eq!(detect_inline_token("~gen", 0), None);
+        assert_eq!(detect_inline_token("~gen ", 5), None);
+    }
+
+    #[test]
     fn detect_handles_multibyte_unicode_before_trigger() {
         let line = "Héllo 🚀 @al";
         // H(0) é(1) l(2) l(3) o(4) ' '(5) 🚀(6) ' '(7) @(8) a(9) l(10) -> cursor at 11
@@ -271,6 +350,13 @@ mod tests {
         let emoji_line = "Café :roc";
         // C(0) a(1) f(2) é(3) ' '(4) :(5) r(6) o(7) c(8) -> cursor at 9
         assert_eq!(detect_inline_token(emoji_line, 9), Some(emoji(5, 9, "roc")));
+
+        let channel_line = "Café 🚀 ~gen";
+        // C(0) a(1) f(2) é(3) ' '(4) 🚀(5) ' '(6) ~(7) g(8) e(9) n(10) -> cursor at 11
+        assert_eq!(
+            detect_inline_token(channel_line, 11),
+            Some(channel(7, 11, "gen"))
+        );
     }
 
     #[test]

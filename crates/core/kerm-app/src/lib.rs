@@ -41,6 +41,7 @@ pub use i18n::{
     FALLBACK_LOCALE, LocaleGuard, SUPPORTED_LOCALES, detect_locale, extract_toml_keys,
     normalize_locale,
 };
+pub use markdown_scan::{ChatTokenKind, ChatTokenMatch, find_chat_tokens};
 pub use media::RgbaFrame;
 pub use notify::{
     MAX_NOTIFY_BODY_CHARS, MAX_NOTIFY_TITLE_CHARS, sanitize_notification_field,

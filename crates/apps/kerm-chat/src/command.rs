@@ -1,6 +1,6 @@
-//! TUI slash command registry, parser, argument completion, and inline `@mention`/`:emoji:`
-//! autocomplete extending [`kerm_chat_core::command`] with TUI-only commands (`/theme`, `/keymap`,
-//! `/mouse`) and localized `help_modal.*` description keys.
+//! TUI slash command registry, parser, argument completion, and inline `@mention`/`:emoji:`/
+//! `~channel` autocomplete extending [`kerm_chat_core::command`] with TUI-only commands
+//! (`/theme`, `/keymap`, `/mouse`) and localized `help_modal.*` description keys.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -8,12 +8,15 @@ use std::{
 };
 
 use kerm_chat_api::models::{emoji::CustomEmoji, user::User};
-use kerm_chat_core::command::{
-    COMMAND_SPECS as DOMAIN_COMMAND_SPECS, CompletionContext as DomainCompletionContext,
-    ParsedInput as DomainParsedInput, ServerCommand, complete_command_names_with_server,
-    complete_domain_arg, parse_input as parse_domain_input,
-};
 pub(crate) use kerm_chat_core::command::{SlashCommand as DomainSlashCommand, SlashCompletion};
+use kerm_chat_core::{
+    command::{
+        COMMAND_SPECS as DOMAIN_COMMAND_SPECS, CompletionContext as DomainCompletionContext,
+        ParsedInput as DomainParsedInput, ServerCommand, complete_command_names_with_server,
+        complete_domain_arg, parse_input as parse_domain_input,
+    },
+    domain::ChannelEntry,
+};
 use kerm_tui::{
     CommandDef, InlineToken, SlashInput, complete_from_list, complete_theme_names,
     completion::complete_named_subcommands, dispatch_slash_completion, parse_slash_input,
@@ -21,26 +24,42 @@ use kerm_tui::{
 };
 use uuid::Uuid;
 
-/// Dispatches inline `@mention` or `:emoji:` candidate lookup via `kerm-chat-core` and applies
-/// terminal cell-width sanitization to candidate labels and insertions.
+fn sanitize_completion(item: &SlashCompletion) -> SlashCompletion {
+    SlashCompletion {
+        label: sanitize_terminal_text(&item.label),
+        insert: sanitize_terminal_text(&item.insert),
+        hint: item
+            .hint
+            .as_deref()
+            .map(sanitize_terminal_text)
+            .filter(|s| !s.is_empty()),
+        description: item
+            .description
+            .as_deref()
+            .map(sanitize_terminal_text)
+            .filter(|s| !s.is_empty()),
+    }
+}
+
+/// Dispatches inline `@mention`, `:emoji:`, or `~channel` candidate lookup via `kerm-chat-core`
+/// and applies terminal cell-width sanitization to candidate fields.
 #[must_use]
 pub(crate) fn complete_inline_token(
     token: InlineToken<'_>,
     users: &HashMap<Uuid, User>,
     channel_author_ids: &HashSet<Uuid>,
     custom_emojis: &[CustomEmoji],
+    channels: &[ChannelEntry],
 ) -> Vec<SlashCompletion> {
     kerm_chat_core::command::inline::complete_inline_token(
         token,
         users,
         channel_author_ids,
         custom_emojis,
+        channels,
     )
-    .into_iter()
-    .map(|item| SlashCompletion {
-        label: sanitize_terminal_text(&item.label),
-        insert: sanitize_terminal_text(&item.insert),
-    })
+    .iter()
+    .map(sanitize_completion)
     .collect()
 }
 
@@ -217,11 +236,8 @@ pub(crate) fn complete_slash(input: &str, ctx: &CompletionContext<'_>) -> Vec<Sl
     }
     if !input.contains(char::is_whitespace) {
         return complete_command_names_with_server(input, command_specs(), ctx.server_commands)
-            .into_iter()
-            .map(|item| SlashCompletion {
-                label: sanitize_terminal_text(&item.label),
-                insert: sanitize_terminal_text(&item.insert),
-            })
+            .iter()
+            .map(sanitize_completion)
             .collect();
     }
     let domain_ctx = DomainCompletionContext {
@@ -243,7 +259,10 @@ pub(crate) fn complete_slash(input: &str, ctx: &CompletionContext<'_>) -> Vec<Sl
         "/mouse" => complete_from_list(["on", "off"].into_iter(), arg, "", |v| {
             format!("/mouse {v}")
         }),
-        _ => complete_domain_arg(cmd, arg, &domain_ctx),
+        _ => complete_domain_arg(cmd, arg, &domain_ctx)
+            .iter()
+            .map(sanitize_completion)
+            .collect(),
     })
 }
 
@@ -342,17 +361,14 @@ mod tests {
 
         assert_eq!(
             complete_slash("/hea", &ctx).first(),
-            Some(&super::SlashCompletion {
-                label: "/header".to_owned(),
-                insert: "/header ".to_owned(),
-            })
+            Some(
+                &super::SlashCompletion::new("/header", "/header ")
+                    .with_meta(Some("[text]".to_owned()), None)
+            )
         );
         assert_eq!(
             complete_slash("/leav", &ctx).first(),
-            Some(&super::SlashCompletion {
-                label: "/leave".to_owned(),
-                insert: "/leave".to_owned(),
-            })
+            Some(&super::SlashCompletion::new("/leave", "/leave"))
         );
         for cmd in ["/mute", "/search", "/theme"] {
             let matches = complete_slash(cmd, &ctx);

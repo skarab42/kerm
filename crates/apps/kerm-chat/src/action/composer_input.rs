@@ -10,6 +10,7 @@ use super::{
     attach::clipboard_read_effect,
     composer_submit::submit_composer,
     drafts::{sync_channel_draft, sync_thread_draft},
+    mention_search::{cancel_mention_search_effect, sync_mention_search_effect},
 };
 use crate::{
     keymap::ChatComposerAction,
@@ -40,18 +41,22 @@ fn handle_composer_action(
         }
         ChatComposerAction::Send => {
             state.inline_cycle.clear();
-            submit_composer(state, false)
+            let mut effects = submit_composer(state, false);
+            effects.extend(cancel_mention_search_effect(state));
+            effects
         }
         ChatComposerAction::Newline => {
             state.inline_cycle.clear();
             state.input_history.reset_navigation();
             state.composer.insert_newline();
-            Vec::new()
+            cancel_mention_search_effect(state).into_iter().collect()
         }
         ChatComposerAction::ClearInput => {
             state.clear_composer();
             state.drafts.protected_channel_draft = None;
-            sync_channel_draft(state)
+            let mut effects = sync_channel_draft(state);
+            effects.extend(cancel_mention_search_effect(state));
+            effects
         }
         ChatComposerAction::HistoryPrev => handle_composer_history(state, true, key),
         ChatComposerAction::HistoryNext => handle_composer_history(state, false, key),
@@ -76,7 +81,9 @@ fn with_composer_ctx<R>(
 fn handle_composer_history(state: &mut AppState, older: bool, key: KeyEvent) -> Vec<Effect> {
     if with_composer_ctx(state, |ctx| kerm_tui::step_composer_history(ctx, older)) {
         state.inline_cycle.clear();
-        return Vec::new();
+        return sync_mention_search_effect(state, false)
+            .into_iter()
+            .collect();
     }
     handle_composer_fallback_key(state, key)
 }
@@ -84,12 +91,15 @@ fn handle_composer_history(state: &mut AppState, older: bool, key: KeyEvent) -> 
 fn handle_composer_fallback_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     let completions = state.completions_for(false);
     state.inline_cycle.clear();
-    if with_composer_ctx(state, |ctx| {
+    let mut effects = if with_composer_ctx(state, |ctx| {
         kerm_tui::apply_composer_fallback_key(ctx, &completions, key)
     }) {
-        return maybe_emit_typing(state, key, false);
-    }
-    Vec::new()
+        maybe_emit_typing(state, key, false)
+    } else {
+        Vec::new()
+    };
+    effects.extend(sync_mention_search_effect(state, false));
+    effects
 }
 
 fn composer_placeholder_and_focus(state: &AppState, in_thread: bool) -> (String, bool) {
@@ -254,6 +264,9 @@ pub(super) fn try_submit_active_edit(
         if trimmed.is_empty() {
             return Some(Vec::new());
         }
+        if !super::composer_submit::ensure_post_length_within_limit(state, trimmed) {
+            return Some(Vec::new());
+        }
         if let Some(entry) = state.editing_scheduled.take() {
             return Some(super::schedule_modal::submit_scheduled_edit(
                 state, entry, trimmed,
@@ -265,6 +278,9 @@ pub(super) fn try_submit_active_edit(
 
 fn submit_post_edit(state: &mut AppState, editing: EditingPost, trimmed: &str) -> Vec<Effect> {
     if trimmed.is_empty() {
+        return Vec::new();
+    }
+    if !super::composer_submit::ensure_post_length_within_limit(state, trimmed) {
         return Vec::new();
     }
     let message = trimmed.to_owned();

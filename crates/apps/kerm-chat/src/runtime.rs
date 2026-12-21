@@ -16,6 +16,8 @@ mod hd_preview;
 mod media_tasks;
 mod meet_launch;
 mod meet_tasks;
+#[cfg(test)]
+mod mention_search_tests;
 mod mutation_tasks;
 mod refresh_tasks;
 mod reminder_tasks;

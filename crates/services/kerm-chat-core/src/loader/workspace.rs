@@ -17,6 +17,7 @@ use super::{
 use crate::{
     command::{COMMAND_SPECS, ServerCommand, normalize_server_commands},
     model::WorkspaceSnapshot,
+    validation::DEFAULT_MAX_POST_SIZE,
 };
 
 /// Loads the accessible workspaces and initial metadata for the selected workspace.
@@ -96,6 +97,7 @@ async fn load_workspace_details(
         custom_emojis: extras.custom_emojis,
         server_commands: extras.server_commands,
         reminder_custom_date: extras.reminder_custom_date,
+        max_post_size: extras.max_post_size,
         active_conferences: extras.active_conferences,
     })
 }
@@ -124,6 +126,7 @@ struct WorkspaceExtras {
     custom_emojis: Vec<kerm_chat_api::models::emoji::CustomEmoji>,
     server_commands: Vec<ServerCommand>,
     reminder_custom_date: bool,
+    max_post_size: usize,
     active_conferences: Vec<Conference>,
 }
 
@@ -140,6 +143,7 @@ async fn load_workspace_extras(
         custom_emojis,
         server_commands,
         reminder_custom_date,
+        max_post_size,
         active_conferences,
     ) = tokio::join!(
         load_unread_threads_totals(api, ctx.subdomain, ctx.team_id),
@@ -161,6 +165,7 @@ async fn load_workspace_extras(
         load_custom_emojis(api, ctx.subdomain),
         load_server_commands(api, ctx.subdomain, ctx.team_id, ctx.first_channel_id),
         load_reminder_custom_date(api, ctx.subdomain),
+        load_max_post_size(api, ctx.subdomain),
         best_effort_vec(
             ctx.subdomain,
             "active conferences",
@@ -175,6 +180,7 @@ async fn load_workspace_extras(
         custom_emojis,
         server_commands,
         reminder_custom_date,
+        max_post_size,
         active_conferences,
     }
 }
@@ -274,18 +280,33 @@ async fn load_custom_emojis(
     }
 }
 
-async fn load_reminder_custom_date(api: &ChatClient, subdomain: &Subdomain) -> bool {
-    match api.get_cloud_limits(subdomain).await {
-        Ok(limits) => limits.reminder_custom_date.unwrap_or(true),
+async fn best_effort_value<T>(
+    subdomain: &Subdomain,
+    what: &'static str,
+    default: T,
+    fut: impl Future<Output = Result<Option<T>, kerm_chat_api::ApiError>>,
+) -> T {
+    match fut.await {
+        Ok(value) => value.unwrap_or(default),
         Err(err) => {
             tracing::debug!(
                 subdomain = %subdomain,
                 error = ?err,
-                "failed to load cloud limits; defaulting reminder_custom_date to true"
+                "failed to load {what}; falling back to default"
             );
-            true
+            default
         }
     }
+}
+
+async fn load_reminder_custom_date(api: &ChatClient, subdomain: &Subdomain) -> bool {
+    let fut = async { Ok(api.get_cloud_limits(subdomain).await?.reminder_custom_date) };
+    best_effort_value(subdomain, "cloud limits", true, fut).await
+}
+
+async fn load_max_post_size(api: &ChatClient, subdomain: &Subdomain) -> usize {
+    let fut = async { Ok(api.get_client_config(subdomain).await?.max_post_size) };
+    best_effort_value(subdomain, "client config", DEFAULT_MAX_POST_SIZE, fut).await
 }
 
 #[cfg(test)]
@@ -303,7 +324,10 @@ mod tests {
     use kerm_chat_api::{BearerToken, ChatClient, HostResolver, Subdomain, Url};
     use uuid::Uuid;
 
-    use super::{WorkspaceTarget, load_reminder_custom_date, load_server_commands, load_workspace};
+    use super::{
+        DEFAULT_MAX_POST_SIZE, WorkspaceTarget, load_max_post_size, load_reminder_custom_date,
+        load_server_commands, load_workspace,
+    };
     use crate::{command::ServerCommand, loader::tests::read_http_request};
 
     type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -454,6 +478,8 @@ mod tests {
             || path == "/api/v4/cloud/limits"
         {
             ("200 OK", "{}".to_owned())
+        } else if path.starts_with("/api/v4/config/client") {
+            ("200 OK", r#"{"MaxPostSize":"8000"}"#.to_owned())
         } else {
             ("200 OK", "[]".to_owned())
         }
@@ -466,7 +492,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0")?;
         let addr = listener.local_addr()?;
         thread::spawn(move || {
-            for _ in 0..14 {
+            for _ in 0..15 {
                 let Ok((mut stream, _)) = listener.accept() else {
                     break;
                 };
@@ -511,6 +537,29 @@ mod tests {
         assert_eq!(snapshot.active_conferences.len(), 1);
         assert_eq!(snapshot.active_conferences[0].id, "call-1");
         assert_eq!(snapshot.active_conferences[0].channel_id, "chan-1");
+        assert_eq!(snapshot.max_post_size, 8_000);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn load_max_post_size_honors_config_and_falls_back_on_missing_or_error() -> TestResult {
+        let sub = Subdomain::parse("acme")?;
+
+        let (api_str, _) = spawn_single_http_reply("200 OK", r#"{"MaxPostSize":"4096"}"#)?;
+        assert_eq!(load_max_post_size(&api_str, &sub).await, 4_096);
+
+        let (api_missing, _) = spawn_single_http_reply("200 OK", "{}")?;
+        assert_eq!(
+            load_max_post_size(&api_missing, &sub).await,
+            DEFAULT_MAX_POST_SIZE
+        );
+
+        let (api_err, _) =
+            spawn_single_http_reply("500 Internal Server Error", r#"{"message":"boom"}"#)?;
+        assert_eq!(
+            load_max_post_size(&api_err, &sub).await,
+            DEFAULT_MAX_POST_SIZE
+        );
         Ok(())
     }
 

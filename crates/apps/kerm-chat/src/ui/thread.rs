@@ -11,10 +11,11 @@ use rust_i18n::t;
 
 use super::{
     composer::{
-        render_attachments_line, render_banner_if_present, render_editing_line, render_typing_line,
+        prune_occluded_hyperlinks, render_attachments_line, render_banner_if_present,
+        render_composer_divider, render_editing_line, render_typing_line,
     },
     message_item::PostRenderOptions,
-    render_horizontal_divider, spinner_glyph,
+    spinner_glyph,
     stream::{BuiltStream, StreamBuilder, StreamViewport, centered_divider, render_cached_stream},
     thread_chrome::{format_replies_label, render_composer, render_header},
 };
@@ -69,7 +70,7 @@ pub(crate) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState, is_nar
         render_banner_if_present(frame, sections[1], sections[2], overlay_bottom, state);
     }
 
-    render_horizontal_divider(frame, sections[3], &state.theme, composer_focused);
+    render_composer_divider(frame, sections[3], state, true, composer_focused);
     render_composer(frame, sections[4], state, thread, &completions);
 }
 
@@ -108,13 +109,25 @@ fn render_thread_slot(
     {
         render_typing_line(frame, slot_area, &typing, &state.theme);
     }
-    kerm_tui::render_completion_slot(
+    let overlay_bottom = kerm_tui::render_completion_slot(
         frame,
         slot_area,
         &thread.composer,
         completions,
         &state.theme,
-    )
+    );
+    if overlay_bottom < slot_area.y {
+        prune_occluded_hyperlinks(
+            state,
+            Rect::new(
+                slot_area.x,
+                overlay_bottom,
+                slot_area.width,
+                slot_area.y - overlay_bottom,
+            ),
+        );
+    }
+    overlay_bottom
 }
 
 fn record_thread_regions(state: &AppState, area: Rect, stream: Rect, composer: Rect) {

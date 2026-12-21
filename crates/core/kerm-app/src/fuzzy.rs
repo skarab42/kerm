@@ -27,6 +27,20 @@ impl FuzzyQuery {
         }
     }
 
+    /// Compiles `query` with [`CaseMatching::Ignore`] and unconditional Unicode diacritic
+    /// normalization for bidirectional case- and diacritic-insensitive matching (e.g. `"rene"` ↔
+    /// `"René"`).
+    #[must_use]
+    pub fn new_normalized(query: &str) -> Self {
+        let normalized: String = query
+            .chars()
+            .map(nucleo_matcher::chars::normalize)
+            .collect();
+        Self {
+            pattern: Pattern::parse(&normalized, CaseMatching::Ignore, Normalization::Smart),
+        }
+    }
+
     /// Returns `true` when the query has no searchable terms (empty or whitespace-only).
     #[must_use]
     pub const fn is_empty(&self) -> bool {
@@ -171,6 +185,32 @@ mod tests {
         let accented = FuzzyQuery::new("café");
         assert!(matcher.score("café", &accented).is_some());
         assert_eq!(matcher.score("cafe", &accented), None);
+    }
+
+    #[test]
+    fn normalized_query_matches_diacritics_and_case_bidirectionally() {
+        let mut matcher = FuzzyMatcher::new();
+
+        let plain_rene = FuzzyQuery::new_normalized("rene");
+        assert!(matcher.score("René", &plain_rene).is_some());
+        assert!(matcher.score("rené", &plain_rene).is_some());
+
+        let accented_lower = FuzzyQuery::new_normalized("rené");
+        assert!(matcher.score("rene", &accented_lower).is_some());
+        assert!(matcher.score("René", &accented_lower).is_some());
+
+        let accented_upper = FuzzyQuery::new_normalized("René");
+        assert!(matcher.score("rene", &accented_upper).is_some());
+        assert!(matcher.score("RENÉ", &accented_upper).is_some());
+
+        let plain_heloise = FuzzyQuery::new_normalized("heloise");
+        assert!(matcher.score("Héloïse", &plain_heloise).is_some());
+
+        let accented_heloise = FuzzyQuery::new_normalized("Héloïse");
+        assert!(matcher.score("heloise", &accented_heloise).is_some());
+
+        let accented_francois = FuzzyQuery::new_normalized("François");
+        assert!(matcher.score("francois", &accented_francois).is_some());
     }
 
     #[test]

@@ -22,6 +22,19 @@ pub(crate) struct SearchUsersParams {
     pub(crate) pending_message: Option<String>,
 }
 
+/// Parameters for debounced server-side `@mention` user search (`POST /api/v4/users/search`).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct SearchMentionUsersParams {
+    /// Workspace generation fencing counter.
+    pub(crate) generation: u64,
+    /// Target workspace subdomain.
+    pub(crate) subdomain: Subdomain,
+    /// Active team ID.
+    pub(crate) team_id: Uuid,
+    /// Normalized (trimmed lowercase) mention query term.
+    pub(crate) query: String,
+}
+
 /// Parameters for creating or retrieving a 1-on-1 direct message channel.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct CreateDirectChannelParams {

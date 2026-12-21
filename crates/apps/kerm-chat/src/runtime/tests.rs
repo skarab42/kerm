@@ -103,6 +103,7 @@ pub(super) fn test_runtime_context(
         threads_list_refresh: RefreshCoalescer::default(),
         draft_tasks: SerializedWriteQueue::new(),
         bookmark_tasks: SerializedWriteQueue::new(),
+        mention_search_task: None,
         fake_io: true,
     };
     Ok((dir, ctx))
@@ -1158,6 +1159,7 @@ fn minimal_account_b_snapshot() -> Result<crate::action::WorkspaceSnapshot, serd
         custom_emojis: Vec::new(),
         server_commands: Vec::new(),
         reminder_custom_date: true,
+        max_post_size: kerm_chat_core::DEFAULT_MAX_POST_SIZE,
         active_conferences: Vec::new(),
     })
 }
@@ -1297,6 +1299,7 @@ fn startup_catchup_snapshot(
         custom_emojis: Vec::new(),
         server_commands: Vec::new(),
         reminder_custom_date: true,
+        max_post_size: kerm_chat_core::DEFAULT_MAX_POST_SIZE,
         active_conferences: Vec::new(),
         users: vec![author],
         statuses,
@@ -1360,9 +1363,14 @@ async fn drain_until_post_visible(
 fn assert_no_unrelated_startup_traffic(requests: &std::sync::Mutex<Vec<String>>, ch_id: Uuid) {
     let recorded = requests.lock().map_or_default(|g| g.clone());
     let posts_path = format!("/api/v4/channels/{ch_id}/posts");
+    let stats_path = format!("/api/v4/channels/{ch_id}/stats");
     let unrelated: Vec<&String> = recorded
         .iter()
-        .filter(|req| !req.contains(&posts_path) && !req.contains("/channels/members/me/view"))
+        .filter(|req| {
+            !req.contains(&posts_path)
+                && !req.contains(&stats_path)
+                && !req.contains("/channels/members/me/view")
+        })
         .collect();
     assert!(
         unrelated.is_empty(),

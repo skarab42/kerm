@@ -1,6 +1,11 @@
 //! Unified composer target resolution, message submission, and slash-command routing.
 
-use kerm_chat_core::attachments::parse_dropped_file_path;
+use kerm_chat_core::{
+    PostLengthStatus,
+    attachments::parse_dropped_file_path,
+    check_post_length,
+    scheduled::{ScheduleCommandArg, parse_schedule_command_arg_now},
+};
 use rust_i18n::t;
 use uuid::Uuid;
 
@@ -10,7 +15,7 @@ use super::{
     messages_input::jump_to_live_bottom,
 };
 use crate::{
-    command::{ParsedInput, parse_input},
+    command::{DomainSlashCommand, ParsedInput, SlashCommand, parse_input},
     state::AppState,
 };
 
@@ -108,12 +113,16 @@ fn clear_composer_for(state: &mut AppState, in_thread: bool) {
     }
 }
 
-fn send_empty_with_attachments(state: &mut AppState, target: ComposerTarget) -> Vec<Effect> {
-    if target
-        .channel_id(state)
-        .is_some_and(|id| state.is_channel_deactivated_dm(id))
-    {
+fn reject_if_deactivated_dm(state: &mut AppState, channel_id: Option<Uuid>) -> bool {
+    if channel_id.is_some_and(|id| state.is_channel_deactivated_dm(id)) {
         state.set_error(t!("composer.deactivated_dm_blocked").into_owned());
+        return true;
+    }
+    false
+}
+
+fn send_empty_with_attachments(state: &mut AppState, target: ComposerTarget) -> Vec<Effect> {
+    if reject_if_deactivated_dm(state, target.channel_id(state)) {
         return Vec::new();
     }
     match target {
@@ -143,6 +152,9 @@ fn dispatch_parsed_input(
     let parsed = parse_input(trimmed);
     if let ParsedInput::Message(message) = parsed {
         return dispatch_plain_message(state, target, trimmed, message);
+    }
+    if !validate_slash_post_length(state, &parsed) {
+        return Vec::new();
     }
     let save_command = matches!(&parsed, ParsedInput::Command(cmd) if cmd.is_persistable());
     if target.in_thread() {
@@ -178,19 +190,77 @@ fn dispatch_parsed_input(
     effects
 }
 
+/// Validates that `text` does not exceed the workspace `MaxPostSize` limit, setting a localized
+/// error banner and returning `false` when exceeded.
+pub(super) fn ensure_post_length_within_limit(state: &mut AppState, text: &str) -> bool {
+    let PostLengthStatus::Exceeded {
+        current,
+        max,
+        over_by,
+    } = check_post_length(text, state.max_post_size)
+    else {
+        return true;
+    };
+    let msg = t!(
+        "composer.length_exceeded_error",
+        current = current,
+        max = max,
+        over_by = over_by
+    );
+    state.set_error(msg.into_owned());
+    false
+}
+
+fn validate_slash_post_length(state: &mut AppState, parsed: &ParsedInput) -> bool {
+    let ParsedInput::Command(SlashCommand::Domain(cmd)) = parsed else {
+        return true;
+    };
+    match cmd {
+        DomainSlashCommand::Schedule(Some(arg)) => match parse_schedule_command_arg_now(arg) {
+            Ok(ScheduleCommandArg::TimeAndMessage { message, .. }) => {
+                ensure_post_length_within_limit(state, &message)
+            }
+            _ => true,
+        },
+        DomainSlashCommand::Me(Some(action)) if !action.is_empty() => {
+            ensure_post_length_within_limit(state, &format!("_{action}_"))
+        }
+        DomainSlashCommand::Msg {
+            text: Some(text), ..
+        } => ensure_post_length_within_limit(state, text),
+        _ => true,
+    }
+}
+
 fn dispatch_plain_message(
     state: &mut AppState,
     target: ComposerTarget,
     raw_trimmed: &str,
     message: String,
 ) -> Vec<Effect> {
-    if target
-        .channel_id(state)
-        .is_some_and(|id| state.is_channel_deactivated_dm(id))
-    {
-        state.set_error(t!("composer.deactivated_dm_blocked").into_owned());
+    if reject_if_deactivated_dm(state, target.channel_id(state)) {
         return Vec::new();
     }
+    if !ensure_post_length_within_limit(state, &message) {
+        return Vec::new();
+    }
+    if let Some(effects) = super::broadcast_confirm::maybe_intercept_broadcast_send(
+        state,
+        target,
+        raw_trimmed,
+        &message,
+    ) {
+        return effects;
+    }
+    execute_plain_message_send(state, target, raw_trimmed, message)
+}
+
+pub(super) fn execute_plain_message_send(
+    state: &mut AppState,
+    target: ComposerTarget,
+    raw_trimmed: &str,
+    message: String,
+) -> Vec<Effect> {
     match target {
         ComposerTarget::Channel => {
             state.input_history.push(raw_trimmed.to_owned());
@@ -216,14 +286,18 @@ pub(super) fn send_chat_message(
     message: String,
     clears_draft: bool,
 ) -> Vec<Effect> {
-    let (Some(channel_id), Some(server)) = (state.active_channel_id, state.active_server()) else {
+    let (Some(channel_id), Some(subdomain)) = (
+        state.active_channel_id,
+        state.active_server().map(|s| s.name.clone()),
+    ) else {
         return Vec::new();
     };
-    if state.is_channel_deactivated_dm(channel_id) {
-        state.set_error(t!("composer.deactivated_dm_blocked").into_owned());
+    if reject_if_deactivated_dm(state, Some(channel_id)) {
         return Vec::new();
     }
-    let subdomain = server.name.clone();
+    if !ensure_post_length_within_limit(state, &message) {
+        return Vec::new();
+    }
     state.clear_unread_divider();
     let mut effects = if state.is_detached_from_live_tail() {
         jump_to_live_bottom(state)
@@ -232,15 +306,7 @@ pub(super) fn send_chat_message(
         Vec::new()
     };
 
-    let draft_policy = if clears_draft {
-        let snapshot = state.draft_message(channel_id, None).map(str::to_owned);
-        if snapshot.is_some() {
-            state.drafts.protected_channel_draft = Some(channel_id);
-        }
-        DraftClearPolicy::IfUnchanged(snapshot)
-    } else {
-        DraftClearPolicy::Keep
-    };
+    let draft_policy = channel_draft_clear_policy(state, channel_id, clears_draft);
     let attachments = std::mem::take(&mut state.pending_attachments);
     let generation = state.workspace_generation;
     let send = if attachments.is_empty() {
@@ -265,4 +331,19 @@ pub(super) fn send_chat_message(
     };
     effects.push(Effect::Post(send));
     effects
+}
+
+fn channel_draft_clear_policy(
+    state: &mut AppState,
+    channel_id: Uuid,
+    clears_draft: bool,
+) -> DraftClearPolicy {
+    if !clears_draft {
+        return DraftClearPolicy::Keep;
+    }
+    let snapshot = state.draft_message(channel_id, None).map(str::to_owned);
+    if snapshot.is_some() {
+        state.drafts.protected_channel_draft = Some(channel_id);
+    }
+    DraftClearPolicy::IfUnchanged(snapshot)
 }

@@ -39,6 +39,7 @@ fn md_options(opts: LinkedMarkdownOpts<'_>) -> MarkdownOptions {
     MarkdownOptions {
         compact_links: opts.osc8_hyperlinks,
         table_width: Some(u16::try_from(opts.max_width).unwrap_or(u16::MAX)),
+        highlight_chat_tokens: true,
     }
 }
 

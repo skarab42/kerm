@@ -1,7 +1,12 @@
 //! Top-level Ratatui layout and rendering entry point.
 
+mod broadcast_confirm;
+#[cfg(test)]
+mod broadcast_confirm_tests;
 mod channel_notify;
 mod composer;
+#[cfg(test)]
+mod composer_counter_tests;
 mod delete_confirm;
 mod dm_picker;
 #[cfg(test)]
@@ -18,6 +23,8 @@ mod help_modal;
 mod inline_complete_tests;
 mod keymap_picker;
 mod linked_markdown;
+#[cfg(test)]
+mod markdown_tokens_tests;
 mod media_preview;
 mod message_attachments;
 mod message_item;
@@ -211,7 +218,7 @@ fn render_chat_column(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     composer::render_transient_overlays(frame, sections[1], sections[2], state, &completions);
 
     let composer_focused = state.is_composer_focused();
-    render_horizontal_divider(frame, sections[3], &state.theme, composer_focused);
+    composer::render_composer_divider(frame, sections[3], state, false, composer_focused);
     composer::render_composer(frame, sections[4], state, &completions);
 }
 

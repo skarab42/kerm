@@ -1,6 +1,9 @@
 //! TEA actions, declarative effects, and top-level reducer dispatch.
 
 mod attach;
+mod broadcast_confirm;
+#[cfg(test)]
+mod broadcast_confirm_tests;
 mod channel_notify;
 #[cfg(test)]
 mod channel_notify_tests;
@@ -27,6 +30,9 @@ mod jump;
 mod keymap_cmd;
 mod media;
 mod meet;
+mod mention_search;
+#[cfg(test)]
+mod mention_search_tests;
 mod messages_input;
 mod mouse;
 mod mute;
@@ -42,6 +48,8 @@ mod post_actions_tests;
 mod post_items_picker;
 #[cfg(test)]
 mod post_items_picker_tests;
+#[cfg(test)]
+mod post_length_tests;
 mod posts;
 mod reactions;
 mod realtime;
@@ -61,6 +69,7 @@ mod search_tests;
 mod server_cmd;
 #[cfg(test)]
 mod server_cmd_tests;
+mod sidebar_input;
 mod status_cmd;
 mod switcher;
 #[cfg(test)]
@@ -79,12 +88,14 @@ mod update_tests;
 mod workspace;
 
 pub(crate) use self::{
+    broadcast_confirm::format_broadcast_mentions,
     drafts::{DraftClearPolicy, DraftDeleteFailure, flush_active_drafts},
     effects::{
         Effect, MediaEffect, PostEffect, QueryEffect, SendAttachmentsParams, SessionEffect,
         StatusEffect,
     },
     meet::{MeetAction, MeetEffect, MeetLaunchRequest},
+    mention_search::MentionSearchAction,
     remind_picker::{format_post_body_preview, reminder_preset_label},
     scheduled::ScheduledAction,
     types::{
@@ -118,6 +129,7 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
         Action::Media(action) => media::reduce_media(state, action),
         Action::Search(action) => search::reduce_search(state, action),
         Action::Dm(action) => dm::reduce_dm(state, action),
+        Action::MentionSearch(action) => mention_search::reduce_mention_search(state, action),
         Action::Meet(action) => meet::reduce_meet(state, action),
         Action::Scheduled(action) => scheduled::reduce_scheduled(state, action),
     }
@@ -182,6 +194,18 @@ fn reduce_workspace(state: &mut AppState, action: WorkspaceAction) -> Vec<Effect
         WorkspaceAction::CustomStatusUpdated { generation, status } => {
             status_cmd::apply_custom_status_updated(state, generation, status)
         }
+        WorkspaceAction::ChannelStatsLoaded {
+            generation,
+            channel_id,
+            broadcast_check_request_id,
+            member_count,
+        } => broadcast_confirm::apply_channel_stats_loaded(
+            state,
+            generation,
+            channel_id,
+            broadcast_check_request_id,
+            member_count,
+        ),
         other => reduce_workspace_updates(state, other),
     }
 }

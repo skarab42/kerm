@@ -67,6 +67,7 @@
 - **Loading & empty states:** Subtle Braille spinner (`⠋⠙⠹…`) during workspace/channel loads (zero idle CPU wakeups), action hint on empty channels, and a quiet top divider (`──── History limited by kSuite plan ────`) when `has_limitation == true`.
 - **Footer chrome:** Priority-aware status strip (preserves connection state, `mouse: off` indicator when mouse capture is disabled, and own presence on narrow widths by truncating `workspace / #channel` first) and responsive help bar that compacts spacing on 80-column terminals.
 - **Deactivated DM read-only guard:** 1-on-1 DMs with deactivated users (`delete_at > 0`) remain readable (including threads and `/commands`), while the channel and thread composers display a read-only indicator/placeholder and block outgoing messages, attachments, thread replies, and scheduled posts with a localized notice.
+- **Composer validation & broadcast confirmation:** Both main and thread composers enforce workspace `MaxPostSize` (loaded from `GET /api/v4/config/client?format=old`, default `16383`), showing a live character counter on the composer divider once within `500` chars of the limit (warning/exceeded states, hidden for `/` commands). Sending a message containing `@all`, `@channel`, or `@here` in a channel above the member threshold (`GET /api/v4/channels/:id/stats`) opens a confirmation modal showing the affected member count before posting.
 
 ### 2.2 Sidebar
 
@@ -101,7 +102,7 @@
 
 - **Author grouping & badges:** `▎ <username>  HH:MM` headers with consistent per-author color, 5-minute grouping window (separating human posts from webhook/bot overrides sharing the same creator `user_id`), subtle ` BOT ` pill respecting `NO_COLOR`, and muted `(edited)` tag. Selected messages use a thick accent `┃` bar.
 - **Ephemeral posts:** Rendered inline with a muted dotted gutter (`┆`), localized ` SYSTEM ` / ` SYSTÈME ` pill (or bot/override author + ` BOT ` pill), italic `(Only visible to you)` tag, and full Markdown + `props.attachments` support. Dismiss locally with `d`; auto-cleared on channel switch, thread close, or `/clear`.
-- **Markdown, code & wide blocks:** Rendered via `tui-markdown` with clean markerless headings, muted `─ <lang>` code headers (raw fences hidden), pure-Rust `syntect` foreground-only syntax highlighting (adapting to dark/light themes and `NO_COLOR`), column-budget `table_width` cell wrapping, horizontal slicing for wide GFM tables & fenced code blocks (pinned left gutter + slim inline scrollbar `◂ ━━━━──── ▸`), clickable OSC 8 hyperlinks, and compact `[label](url)` rendering (falling back to `label (url)` on unsupported terminals or `tmux`).
+- **Markdown, code & wide blocks:** Rendered via `tui-markdown` with clean markerless headings, muted `─ <lang>` code headers (raw fences hidden), pure-Rust `syntect` foreground-only syntax highlighting (adapting to dark/light themes and `NO_COLOR`), column-budget `table_width` cell wrapping, horizontal slicing for wide GFM tables & fenced code blocks (pinned left gutter + slim inline scrollbar `◂ ━━━━──── ▸`), clickable OSC 8 hyperlinks, compact `[label](url)` rendering (falling back to `label (url)` on unsupported terminals or `tmux`), and inline `@mention` (distinct broadcast `@all`/`@channel`/`@here` vs user mentions), `#hashtag`, and `~channel` highlighting (skipping code blocks, inline code, links, URLs, and `~~strikethrough~~`, with monochrome modifier fallbacks under `NO_COLOR`).
 - **Cards, embeds, reactions & separators:**
   - Resolved Unicode emojis (`emojis`), grouped emoji reactions (`🚀 2`, highlighted when you reacted), muted system rows (`· <message>  (HH:MM)`), subtle `↳ N rep` thread reply badge, and styled attachment placeholders (`[file: <name>]` / `[image: <name>]`).
   - Webhook/integration cards (`props.attachments` with colored accent bar, Markdown text, fields, footer, `🖼` image indicator).
@@ -113,7 +114,7 @@
 
 ## 3. Slash Commands
 
-Typed directly in either the main channel composer or the thread reply composer (with unified `/` autocomplete, `Tab`/`Shift+Tab` cycling, `→` ghost acceptance, and `Esc` dismissal):
+Typed directly in either the main channel composer or the thread reply composer (with unified `/` autocomplete showing argument `hint` and `description` in a detail bar, `Tab`/`Shift+Tab` cycling, `→` ghost acceptance, and `Esc` dismissal; composers also provide inline `@mention` autocomplete with diacritic-normalized matching and debounced server user search, `~channel` autocomplete for joined channels ignoring `~~` strikethrough, and `:emoji:` autocomplete):
 
 | Command | Behavior |
 | --- | --- |

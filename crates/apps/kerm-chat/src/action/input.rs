@@ -13,16 +13,16 @@ use super::{
     drafts::{close_thread_with_draft_sync, flush_active_drafts, sync_channel_draft},
     drafts_view::{handle_drafts_list_escape, handle_drafts_list_key, open_drafts_view},
     focus::{
-        focus_contextual_composer, focus_main_composer, focus_messages_pane, focus_pane,
-        focus_thread_pane, handle_focus_cycle,
+        focus_main_composer, focus_messages_pane, focus_pane, focus_thread_pane, handle_focus_cycle,
     },
+    mention_search::{cancel_mention_search_effect, sync_mention_search_effect},
     messages_input::handle_messages_key,
-    mute::toggle_selected_sidebar_mute,
     onboarding::handle_onboarding_key,
     overlays::handle_overlay_key,
     remind_picker::paste_remind_picker_input,
     schedule_modal::paste_schedule_modal_input,
     search::{open_search_modal, paste_search_input},
+    sidebar_input::handle_sidebar_key,
     thread::{handle_thread_messages_dismiss, handle_thread_messages_key},
     thread_composer::{
         handle_thread_composer_escape, handle_thread_composer_key, handle_thread_paste,
@@ -31,7 +31,7 @@ use super::{
     workspace::open_selected_channel,
 };
 use crate::{
-    keymap::{ChatGlobalAction, ChatSidebarAction},
+    keymap::ChatGlobalAction,
     state::{AppState, CompletionVisibility, FocusPane, Overlay, QuickSwitcherState, Screen},
 };
 
@@ -62,13 +62,14 @@ fn handle_chat_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
         Overlay::Search(_) => paste_search_input(state, text),
         Overlay::ScheduleModal(_) => paste_schedule_modal_input(state, text),
         Overlay::RemindPicker(_) => paste_remind_picker_input(state, text),
-        Overlay::None => handle_pane_paste(state, text),
+        Overlay::None => return handle_pane_paste(state, text),
         Overlay::Help
         | Overlay::ThemePicker(_)
         | Overlay::KeymapPicker(_)
         | Overlay::StatusPicker(_)
         | Overlay::WorkspacePicker(_)
         | Overlay::DeleteConfirm(_)
+        | Overlay::BroadcastConfirm(_)
         | Overlay::MediaPreview(_)
         | Overlay::PostItemsPicker(_)
         | Overlay::NotifySettings(_)
@@ -80,7 +81,7 @@ fn handle_chat_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
     Vec::new()
 }
 
-fn handle_pane_paste(state: &mut AppState, text: &str) {
+fn handle_pane_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
     state.reconcile_narrow_thread_focus();
     match state.focus {
         FocusPane::Composer => {
@@ -93,12 +94,15 @@ fn handle_pane_paste(state: &mut AppState, text: &str) {
                     state.clear_composer();
                 }
                 attach_local_path(state, path, false);
-                return;
+                return cancel_mention_search_effect(state).into_iter().collect();
             }
             state.completion_visibility = CompletionVisibility::Visible;
             state.inline_cycle.clear();
             state.input_history.reset_navigation();
             kerm_tui::apply_composer_paste(&mut state.composer, text);
+            sync_mention_search_effect(state, false)
+                .into_iter()
+                .collect()
         }
         FocusPane::ThreadComposer => handle_thread_paste(state, text),
         _ => {
@@ -112,6 +116,7 @@ fn handle_pane_paste(state: &mut AppState, text: &str) {
                 };
                 state.sync_composer_focus();
             }
+            Vec::new()
         }
     }
 }
@@ -249,11 +254,11 @@ fn handle_chat_escape(state: &mut AppState) -> Vec<Effect> {
         {
             state.completion_visibility = CompletionVisibility::Dismissed;
             state.inline_cycle.clear();
-            return Vec::new();
+            return cancel_mention_search_effect(state).into_iter().collect();
         }
         if state.is_editing_in(false) {
             state.exit_edit_mode(false);
-            return Vec::new();
+            return cancel_mention_search_effect(state).into_iter().collect();
         }
         if !state.pending_attachments.is_empty() {
             state.pending_attachments.clear();
@@ -263,82 +268,13 @@ fn handle_chat_escape(state: &mut AppState) -> Vec<Effect> {
         if !state.composer.lines().join("\n").is_empty() {
             state.clear_composer();
             state.drafts.protected_channel_draft = None;
-            return sync_channel_draft(state);
+            let mut effects = sync_channel_draft(state);
+            effects.extend(cancel_mention_search_effect(state));
+            return effects;
         }
     }
     if state.thread.is_some() {
         return close_thread_with_draft_sync(state);
     }
     Vec::new()
-}
-
-fn handle_sidebar_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    let DispatchOutcome::Matched(action) = state.keymap.sidebar.dispatch(key) else {
-        return Vec::new();
-    };
-    match action {
-        ChatSidebarAction::MoveUp => {
-            state.move_sidebar(-1);
-            Vec::new()
-        }
-        ChatSidebarAction::MoveDown => {
-            state.move_sidebar(1);
-            Vec::new()
-        }
-        ChatSidebarAction::MoveLeft => handle_sidebar_fold(state, true),
-        ChatSidebarAction::MoveRight => handle_sidebar_fold(state, false),
-        ChatSidebarAction::JumpTop => {
-            state.jump_sidebar_edge(true);
-            Vec::new()
-        }
-        ChatSidebarAction::JumpBottom => {
-            state.jump_sidebar_edge(false);
-            Vec::new()
-        }
-        ChatSidebarAction::ToggleSection => toggle_selected_header(state),
-        ChatSidebarAction::Mute => toggle_selected_sidebar_mute(state),
-        ChatSidebarAction::ChannelNotifications => {
-            super::channel_notify::open_selected_sidebar_channel_notify(state)
-        }
-        ChatSidebarAction::Confirm => handle_sidebar_enter(state),
-        ChatSidebarAction::SearchLocal => open_search_modal(state, None),
-        ChatSidebarAction::FocusComposer => focus_contextual_composer(state),
-    }
-}
-
-fn handle_sidebar_fold(state: &mut AppState, collapse: bool) -> Vec<Effect> {
-    if let Some(section_id) = state.selected_section_id().map(str::to_owned) {
-        let change = state.set_sidebar_section_collapsed(&section_id, collapse);
-        return super::mute::category_collapse_effects(state, change);
-    }
-    if collapse {
-        state.select_parent_sidebar_header();
-        Vec::new()
-    } else {
-        focus_messages_pane(state)
-    }
-}
-
-fn toggle_selected_header(state: &mut AppState) -> Vec<Effect> {
-    let change = state
-        .selected_section_id()
-        .map(str::to_owned)
-        .and_then(|id| state.toggle_sidebar_section(&id));
-    super::mute::category_collapse_effects(state, change)
-}
-
-fn handle_sidebar_enter(state: &mut AppState) -> Vec<Effect> {
-    if state.is_threads_view_selected() {
-        return open_threads_view(state, None);
-    }
-    if state.is_drafts_view_selected() {
-        return open_drafts_view(state, None);
-    }
-    if state.selected_section_id().is_some() {
-        return toggle_selected_header(state);
-    }
-    let effects = open_selected_channel(state);
-    state.focus = FocusPane::Composer;
-    state.sync_composer_focus();
-    effects
 }

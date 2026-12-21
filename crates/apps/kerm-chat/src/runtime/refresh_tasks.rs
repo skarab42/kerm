@@ -3,8 +3,8 @@
 use kerm_chat_api::{ChatClient, Subdomain};
 use kerm_chat_core::{
     loader::{
-        LoadError, load_conferences, load_deleted_posts, load_drafts, load_servers,
-        refresh_custom_emojis, refresh_me, refresh_users,
+        LoadError, load_channel_stats, load_conferences, load_deleted_posts, load_drafts,
+        load_servers, refresh_custom_emojis, refresh_me, refresh_users,
     },
     sync::RefreshCoalescer,
 };
@@ -79,6 +79,18 @@ pub(super) fn spawn_workspace_refresh(
 
 fn spawn_reconnect_resync_refresh(ctx: &RuntimeContext, effect: QueryEffect, me_id: Option<Uuid>) {
     match effect {
+        QueryEffect::LoadChannelStats {
+            generation,
+            subdomain,
+            channel_id,
+            broadcast_check_request_id,
+        } => spawn_load_channel_stats(
+            ctx,
+            generation,
+            subdomain,
+            channel_id,
+            broadcast_check_request_id,
+        ),
         QueryEffect::RefreshDeletedPosts {
             generation,
             subdomain,
@@ -109,6 +121,51 @@ fn spawn_reconnect_resync_refresh(ctx: &RuntimeContext, effect: QueryEffect, me_
         ),
         _ => {}
     }
+}
+
+fn spawn_load_channel_stats(
+    ctx: &RuntimeContext,
+    generation: u64,
+    subdomain: Subdomain,
+    channel_id: Uuid,
+    broadcast_check_request_id: Option<u64>,
+) {
+    ctx.spawn_api_action(move |api, _env_display| {
+        load_channel_stats_action(
+            api,
+            generation,
+            subdomain,
+            channel_id,
+            broadcast_check_request_id,
+        )
+    });
+}
+
+async fn load_channel_stats_action(
+    api: ChatClient,
+    generation: u64,
+    subdomain: Subdomain,
+    channel_id: Uuid,
+    broadcast_check_request_id: Option<u64>,
+) -> Option<Action> {
+    let member_count = match load_channel_stats(&api, &subdomain, channel_id).await {
+        Ok(stats) => Some(stats.member_count),
+        Err(err) => {
+            warn!(
+                %channel_id,
+                error = %err,
+                "channel stats fetch failed; falling back without member count"
+            );
+            broadcast_check_request_id?;
+            None
+        }
+    };
+    Some(Action::Workspace(WorkspaceAction::ChannelStatsLoaded {
+        generation,
+        channel_id,
+        broadcast_check_request_id,
+        member_count,
+    }))
 }
 
 fn spawn_refresh_deleted_posts(

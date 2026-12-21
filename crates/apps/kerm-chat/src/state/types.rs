@@ -1,6 +1,8 @@
 //! TUI-specific value types paired with UI-agnostic domain types re-exported from
 //! [`kerm_chat_core::domain`] and [`kerm_chat_core::model`].
 
+use std::collections::HashSet;
+
 pub(crate) use kerm_chat_core::{
     domain::{
         ChannelEntry, EditingPost, LoadStatus, LoadedPostPage, MutedVisibility, PaginationState,
@@ -119,4 +121,21 @@ pub(crate) struct InlineScrollbarHit {
 pub(crate) struct Banner {
     pub(crate) kind: BannerKind,
     pub(crate) text: String,
+}
+
+/// Per-workspace tracking of debounced server-side `@mention` user searches.
+#[derive(Debug, Default)]
+pub(crate) struct MentionSearchState {
+    /// Normalized (trimmed lowercase) queries already fetched in the active workspace.
+    pub(crate) searched_queries: HashSet<String>,
+    /// Normalized query currently debouncing or in flight on the runtime, if any.
+    pub(crate) pending_query: Option<String>,
+}
+
+impl MentionSearchState {
+    /// Clears cached queries and pending state (on workspace switch, reset, or logout).
+    pub(crate) fn clear(&mut self) {
+        self.searched_queries.clear();
+        self.pending_query = None;
+    }
 }

@@ -100,8 +100,8 @@ impl AppState {
         lines.len() == 1 && lines[0].starts_with('/') && !lines[0].starts_with("//")
     }
 
-    /// Computes active slash-command or inline `@mention`/`:emoji:` completions for the main
-    /// (`in_thread = false`) or open thread (`in_thread = true`) composer.
+    /// Computes active slash-command or inline `@mention`/`:emoji:`/`~channel` completions for the
+    /// main (`in_thread = false`) or open thread (`in_thread = true`) composer.
     #[must_use]
     pub(crate) fn completions_for(&self, in_thread: bool) -> Vec<crate::command::SlashCompletion> {
         let Some((textarea, cycle)) = (if in_thread {
@@ -145,6 +145,12 @@ impl AppState {
         {
             author_ids.insert(peer_id);
         }
-        crate::command::complete_inline_token(token, &self.users, &author_ids, &self.custom_emojis)
+        crate::command::complete_inline_token(
+            token,
+            &self.users,
+            &author_ids,
+            &self.custom_emojis,
+            &self.channel_entries,
+        )
     }
 }

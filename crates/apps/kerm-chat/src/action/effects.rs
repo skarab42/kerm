@@ -19,9 +19,9 @@ use super::{
         DeleteScheduledPostParams, DownloadAttachmentParams, ExecuteCommandParams,
         FlaggedPostsParams, LoadRemindersParams, MarkPostUnreadParams, MarkThreadReadParams,
         MarkThreadUnreadParams, NewerPostsParams, OlderPostsParams, PostLoadParams, ReactionParams,
-        SearchPostsParams, SearchUsersParams, SendScheduledNowParams, SetPostFlaggedParams,
-        SetPostReminderParams, SetThreadFollowingParams, ThreadLoadParams, ThreadReplyParams,
-        ThreadsListLoadParams, UpdateScheduledPostParams, UpsertDraftParams,
+        SearchMentionUsersParams, SearchPostsParams, SearchUsersParams, SendScheduledNowParams,
+        SetPostFlaggedParams, SetPostReminderParams, SetThreadFollowingParams, ThreadLoadParams,
+        ThreadReplyParams, ThreadsListLoadParams, UpdateScheduledPostParams, UpsertDraftParams,
     },
     types::ClipboardTarget,
 };
@@ -132,6 +132,12 @@ pub(crate) enum SessionEffect {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum QueryEffect {
     LoadChannelPosts(PostLoadParams),
+    LoadChannelStats {
+        generation: u64,
+        subdomain: Subdomain,
+        channel_id: Uuid,
+        broadcast_check_request_id: Option<u64>,
+    },
     LoadOlderPosts(OlderPostsParams),
     LoadNewerPosts(NewerPostsParams),
     LoadPostThread(ThreadLoadParams),
@@ -198,6 +204,8 @@ pub(crate) enum QueryEffect {
         request_id: u64,
     },
     SearchUsers(SearchUsersParams),
+    SearchMentionUsers(SearchMentionUsersParams),
+    CancelMentionSearch,
     CreateDirectChannel(CreateDirectChannelParams),
 }
 

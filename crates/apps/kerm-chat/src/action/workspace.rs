@@ -8,7 +8,7 @@ pub(super) use auth::{handle_auth_failed, handle_logged_out};
 use kerm_chat_api::{
     PostPageCursor,
     models::{
-        channel::{Channel, ChannelCategory, ChannelMember},
+        channel::{Channel, ChannelCategory, ChannelMember, ChannelType},
         user::CustomStatus,
     },
 };
@@ -139,6 +139,7 @@ fn populate_workspace_snapshot(state: &mut AppState, snapshot: WorkspaceSnapshot
         .filter(|cmd| !collides_with_local(&cmd.name, crate::command::command_specs()))
         .collect();
     state.reminder_custom_date = snapshot.reminder_custom_date;
+    state.max_post_size = snapshot.max_post_size;
     state.users = snapshot.users.into_iter().map(|u| (u.id, u)).collect();
     cache_authenticated_user(state);
     state.statuses = snapshot.statuses;
@@ -198,8 +199,11 @@ fn reset_workspace_channel_state(state: &mut AppState) {
     state.active_conferences.clear();
     state.server_commands.clear();
     state.reminder_custom_date = true;
+    state.max_post_size = kerm_chat_core::DEFAULT_MAX_POST_SIZE;
     state.sidebar_rows.clear();
     state.selected_row = 0;
+    state.channel_member_counts.clear();
+    state.mention_search.clear();
     state.reset_active_channel_state();
     state.next_posts_request_id();
     state.last_viewed_post.clear();
@@ -248,6 +252,42 @@ fn open_channel(state: &mut AppState, channel_id: Uuid) -> Vec<Effect> {
     let subdomain = server.name.clone();
 
     let mut effects = flush_active_drafts(state);
+    effects.extend(super::mention_search::cancel_mention_search_effect(state));
+    activate_channel_view(state, channel_id);
+    let request_id = state.next_posts_request_id();
+    let should_load_stats = state
+        .channels
+        .iter()
+        .find(|ch| ch.id == channel_id)
+        .is_some_and(|ch| matches!(ch.kind, ChannelType::Public | ChannelType::Private))
+        && !state.channel_member_counts.contains_key(&channel_id);
+
+    effects.push(Effect::Session(SessionEffect::WatchChannel {
+        subdomain: subdomain.clone(),
+        channel_id,
+    }));
+    effects.push(Effect::Query(QueryEffect::LoadChannelPosts(
+        PostLoadParams {
+            generation: state.workspace_generation,
+            subdomain: subdomain.clone(),
+            channel_id,
+            cursor: PostPageCursor::Latest,
+            request_id,
+            reset_scroll: true,
+        },
+    )));
+    if should_load_stats {
+        effects.push(Effect::Query(QueryEffect::LoadChannelStats {
+            generation: state.workspace_generation,
+            subdomain,
+            channel_id,
+            broadcast_check_request_id: None,
+        }));
+    }
+    effects
+}
+
+fn activate_channel_view(state: &mut AppState, channel_id: Uuid) {
     state.main_view = MainView::Channel;
     if matches!(state.focus, FocusPane::ThreadsList | FocusPane::DraftsList) {
         state.focus = FocusPane::Composer;
@@ -263,21 +303,4 @@ fn open_channel(state: &mut AppState, channel_id: Uuid) -> Vec<Effect> {
     state.clear_banner();
     state.sync_composer_placeholder();
     state.restore_channel_draft(channel_id);
-    let request_id = state.next_posts_request_id();
-
-    effects.push(Effect::Session(SessionEffect::WatchChannel {
-        subdomain: subdomain.clone(),
-        channel_id,
-    }));
-    effects.push(Effect::Query(QueryEffect::LoadChannelPosts(
-        PostLoadParams {
-            generation: state.workspace_generation,
-            subdomain,
-            channel_id,
-            cursor: PostPageCursor::Latest,
-            request_id,
-            reset_scroll: true,
-        },
-    )));
-    effects
 }

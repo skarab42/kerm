@@ -65,9 +65,11 @@ All endpoints below target the **Workspace** host (`https://<subdomain>.kchat.in
 | --- | --- | --- |
 | List workspaces *(Root)* | `GET /api/v4/users/me/servers?user=true&status=true` | Returns workspace `id` (team UUID), `name` (subdomain), `display_name`, `user_id`, `role`, `status`, `badges`. |
 | Current team user | `GET /api/v4/users/me` | Returns team-scoped `id` (UUID) and Infomaniak `user_id` (int). |
+| Client config | `GET /api/v4/config/client?format=old` | Workspace client configuration (`ClientConfig`, including `MaxPostSize` parsed from string/integer with default `16383`). |
 | Team unreads | `GET /api/v4/users/me/teams/unread` | Team-level unread message & mention totals. |
 | Cloud plan limits | `GET /api/v4/cloud/limits` | Workspace cloud feature limits (`CloudLimits`, including optional `reminder_custom_date` accepting `bool`/`0`/`1`/`null`). |
 | Team channels | `GET /api/v4/users/me/teams/:teamId/channels` | Public (`O`), private (`P`), DM (`D`), group DM (`G`). |
+| Channel stats | `GET /api/v4/channels/:channelId/stats` | Channel statistics (`ChannelStats`, including `member_count` for broadcast mention confirmation). |
 | Channel memberships | `GET /api/v4/users/me/teams/:teamId/channels/members` | Used with `channels` to compute unread/mention counts. |
 | Sidebar categories | `GET /api/v4/users/me/teams/:teamId/channels/categories` | Favorites, channels, DMs, custom categories & ordering. |
 | Update sidebar category | `PUT /api/v4/users/me/teams/:teamId/channels/categories/:categoryId` | `{ id, user_id, team_id, type, display_name, collapsed, muted, channel_ids }` → updated `ChannelCategory` (Laravel requires both `collapsed` and `muted`). |
@@ -130,7 +132,6 @@ All endpoints below target the **Workspace** host (`https://<subdomain>.kchat.in
 | Custom emojis | `GET /api/v4/emoji?page=<n>&per_page=200` | Workspace custom emoji definitions. |
 
 **Reference endpoints *(not yet called by `kerm-chat-api`)*:**
-- `GET /api/v4/config/client?format=old` — Workspace feature flags (`WebsocketURL`, `CollapsedThreads`, `EnableCustomUserStatuses`, emoji/GIF flags).
 - `GET /api/v4/users/me/preferences` — User preferences including recent custom statuses (`category: "custom_status"`, `name: "recent_custom_statuses"`).
 
 ### 4.5 Conferences & Slash Commands

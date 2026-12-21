@@ -3,7 +3,8 @@
 use kerm_chat_api::{
     ChatClient, Subdomain,
     models::channel::{
-        ChannelCategory, UpdateChannelCategoryRequest, UpdateChannelNotifyPropsRequest,
+        ChannelCategory, ChannelStats, UpdateChannelCategoryRequest,
+        UpdateChannelNotifyPropsRequest,
     },
 };
 use tracing::info;
@@ -60,4 +61,26 @@ pub async fn update_channel_category(
         "sidebar category updated"
     );
     Ok(updated)
+}
+
+/// Fetches per-channel statistics (including `member_count`) from the server.
+///
+/// # Errors
+///
+/// Returns [`LoadError`] if the kChat API request fails.
+pub async fn load_channel_stats(
+    api: &ChatClient,
+    subdomain: &Subdomain,
+    channel_id: Uuid,
+) -> Result<ChannelStats, LoadError> {
+    let stats = api
+        .get_channel_stats(subdomain, channel_id)
+        .await
+        .map_err(|err| log_and_format_error("load_channel_stats", &err))?;
+    tracing::debug!(
+        %channel_id,
+        member_count = stats.member_count,
+        "channel stats loaded"
+    );
+    Ok(stats)
 }

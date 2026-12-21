@@ -1,6 +1,7 @@
 //! TEA application state container and core helpers for `kerm-chat`.
 
 mod appearance;
+mod broadcast_confirm;
 mod channel_notify;
 mod composer;
 mod dm_picker;
@@ -54,6 +55,7 @@ use uuid::Uuid;
 
 use self::composer::new_configured_composer;
 pub(crate) use self::{
+    broadcast_confirm::{BroadcastConfirmState, BroadcastSendTarget, PendingBroadcastSend},
     channel_notify::ChannelNotifyState,
     dm_picker::{DmCandidate, DmPickerState, SwitcherItem},
     drafts::{DraftEntry, DraftKey, DraftStore},
@@ -80,9 +82,9 @@ pub(crate) use self::{
     types::{
         Banner, BannerKind, ChannelEntry, CompletionVisibility, EditingPost, FocusPane,
         InlineScrollbarHit, LayoutRegions, LineLink, LoadStatus, LoadedPostPage,
-        MAX_CHANNEL_POSTS_BUFFER, MouseCapture, MutedVisibility, POSTS_PAGE_SIZE, PaginationState,
-        PostSpan, RealtimeSyncState, SidebarHeader, SidebarMuteTarget, SidebarRow,
-        SidebarSectionTitle, channel_kind_glyph,
+        MAX_CHANNEL_POSTS_BUFFER, MentionSearchState, MouseCapture, MutedVisibility,
+        POSTS_PAGE_SIZE, PaginationState, PostSpan, RealtimeSyncState, SidebarHeader,
+        SidebarMuteTarget, SidebarRow, SidebarSectionTitle, channel_kind_glyph,
     },
     typing::TypingIndicator,
 };
@@ -134,6 +136,9 @@ pub(crate) struct AppState {
     pub(crate) my_custom_status: Option<CustomStatus>,
     pub(crate) channels: Vec<Channel>,
     pub(crate) members: HashMap<Uuid, ChannelMember>,
+    pub(crate) channel_member_counts: HashMap<Uuid, u64>,
+    pub(crate) pending_broadcast_check: Option<PendingBroadcastSend>,
+    pub(crate) broadcast_check_request_id: u64,
     pub(crate) categories: Vec<ChannelCategory>,
     pub(crate) category_order: Vec<String>,
     pub(crate) threads_view: ThreadsViewState,
@@ -146,6 +151,7 @@ pub(crate) struct AppState {
     pub(crate) active_conferences: Vec<Conference>,
     pub(crate) server_commands: Vec<ServerCommand>,
     pub(crate) reminder_custom_date: bool,
+    pub(crate) max_post_size: usize,
     pub(crate) users: HashMap<Uuid, User>,
     pub(crate) statuses: HashMap<Uuid, PresenceState>,
     pub(crate) channel_entries: Vec<ChannelEntry>,
@@ -173,6 +179,7 @@ pub(crate) struct AppState {
     pub(crate) editing_scheduled: Option<ScheduledPostEntry>,
     pub(crate) completion_visibility: CompletionVisibility,
     pub(crate) inline_cycle: InlineCycleState,
+    pub(crate) mention_search: MentionSearchState,
     pub(crate) input_history: InputHistory,
     pub(crate) last_viewed_post: HashMap<Uuid, Uuid>,
     pub(crate) typing: TypingTracker,
@@ -253,6 +260,9 @@ impl AppState {
             my_custom_status: None,
             channels: Vec::new(),
             members: HashMap::new(),
+            channel_member_counts: HashMap::new(),
+            pending_broadcast_check: None,
+            broadcast_check_request_id: 0,
             categories: Vec::new(),
             category_order: Vec::new(),
             threads_view: ThreadsViewState::default(),
@@ -265,6 +275,7 @@ impl AppState {
             active_conferences: Vec::new(),
             server_commands: Vec::new(),
             reminder_custom_date: true,
+            max_post_size: kerm_chat_core::DEFAULT_MAX_POST_SIZE,
             users: HashMap::new(),
             statuses: HashMap::new(),
             channel_entries: Vec::new(),
@@ -291,6 +302,7 @@ impl AppState {
             editing_scheduled: None,
             completion_visibility: CompletionVisibility::Visible,
             inline_cycle: InlineCycleState::default(),
+            mention_search: MentionSearchState::default(),
             input_history: InputHistory::default(),
             last_viewed_post: HashMap::new(),
             typing: TypingTracker::new(),
@@ -311,6 +323,12 @@ impl AppState {
         self.workspace_generation = self.workspace_generation.wrapping_add(1);
         self.workspace_switch_request_id = self.workspace_switch_request_id.wrapping_add(1);
         self.workspace_generation
+    }
+
+    /// Allocates a new monotonic request ID for on-demand channel stats broadcast checks.
+    pub(crate) const fn next_broadcast_check_request_id(&mut self) -> u64 {
+        self.broadcast_check_request_id = self.broadcast_check_request_id.wrapping_add(1);
+        self.broadcast_check_request_id
     }
 
     /// Inserts or updates cached user profiles and invalidates rendered message lines if non-empty.

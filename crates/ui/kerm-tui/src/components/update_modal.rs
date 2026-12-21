@@ -148,6 +148,7 @@ pub fn render_markdown_body(raw: &str, theme: &Theme, table_width: Option<u16>) 
         crate::MarkdownOptions {
             compact_links: false,
             table_width,
+            highlight_chat_tokens: false,
         },
     )
 }

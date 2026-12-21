@@ -19,7 +19,7 @@ use super::{
         handle_save_notifications, handle_save_theme, handle_set_mouse_capture, handle_theme_file,
         handle_update_keymap, save_workspace_preference,
     },
-    dm_tasks::spawn_dm_effect,
+    dm_tasks::{cancel_mention_search, spawn_dm_effect, spawn_mention_search},
     draft_tasks::DraftWrite,
     meet_tasks::spawn_meet_effect,
     mutation_tasks::{
@@ -192,7 +192,7 @@ fn dispatch_preference_or_notify_effect(
 }
 
 fn dispatch_query_effect(
-    ctx: &RuntimeContext,
+    ctx: &mut RuntimeContext,
     effect: QueryEffect,
     me_id: Option<Uuid>,
     known_users: &HashSet<Uuid>,
@@ -226,7 +226,8 @@ fn dispatch_query_effect(
             subdomain,
             user_ids,
         } => spawn_refresh_statuses(ctx, generation, subdomain, user_ids),
-        other @ (QueryEffect::RefreshMe { .. }
+        other @ (QueryEffect::LoadChannelStats { .. }
+        | QueryEffect::RefreshMe { .. }
         | QueryEffect::RefreshUsers { .. }
         | QueryEffect::RefreshCustomEmojis { .. }
         | QueryEffect::RefreshDeletedPosts { .. }
@@ -240,6 +241,8 @@ fn dispatch_query_effect(
         other @ (QueryEffect::ListTeamUsers { .. }
         | QueryEffect::SearchUsers(_)
         | QueryEffect::CreateDirectChannel(_)) => spawn_dm_effect(ctx, other),
+        QueryEffect::SearchMentionUsers(params) => spawn_mention_search(ctx, params),
+        QueryEffect::CancelMentionSearch => cancel_mention_search(ctx),
     }
 }
 

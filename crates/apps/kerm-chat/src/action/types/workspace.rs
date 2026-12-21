@@ -38,6 +38,12 @@ pub(crate) enum WorkspaceAction {
         generation: u64,
         snapshot: Box<ChannelsRefreshSnapshot>,
     },
+    ChannelStatsLoaded {
+        generation: u64,
+        channel_id: Uuid,
+        broadcast_check_request_id: Option<u64>,
+        member_count: Option<u64>,
+    },
     StatusesRefreshed {
         generation: u64,
         statuses: HashMap<Uuid, PresenceState>,
