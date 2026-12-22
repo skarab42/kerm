@@ -29,6 +29,12 @@ pub struct CodeBlockTracker {
 }
 
 impl CodeBlockTracker {
+    /// Returns `true` when the tracker is currently inside a fenced code block.
+    #[must_use]
+    pub const fn is_in_fenced_code(&self) -> bool {
+        self.active_fence.is_some()
+    }
+
     /// Advances the tracker by one line and returns its [`LineCodeKind`].
     pub fn step_line(&mut self, line: &str) -> LineCodeKind {
         if let Some((fence_char, fence_len)) = self.active_fence {
@@ -110,13 +116,27 @@ pub fn excluded_inline_ranges(text: &str) -> Vec<Range<usize>> {
     merge_ranges(code_ranges, url_ranges)
 }
 
-fn find_inline_code_ranges(text: &str) -> Vec<Range<usize>> {
+/// Returns `true` when `bytes[idx]` is preceded by an odd number of ASCII backslashes (`\`).
+#[must_use]
+pub fn is_escaped_at(bytes: &[u8], idx: usize) -> bool {
+    bytes[..idx]
+        .iter()
+        .rev()
+        .take_while(|&&b| b == b'\\')
+        .count()
+        % 2
+        == 1
+}
+
+/// Returns sorted, non-overlapping byte ranges of inline code spans (`` `...` ``) in `text`.
+#[must_use]
+pub fn find_inline_code_ranges(text: &str) -> Vec<Range<usize>> {
     let bytes = text.as_bytes();
     let mut ranges = Vec::new();
     let mut idx = 0;
 
     while idx < bytes.len() {
-        if bytes[idx] != b'`' {
+        if bytes[idx] != b'`' || is_escaped_at(bytes, idx) {
             idx += 1;
             continue;
         }

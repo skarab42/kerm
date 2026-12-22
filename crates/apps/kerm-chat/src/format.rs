@@ -160,4 +160,31 @@ mod tests {
         assert!(code_lines.iter().any(|l| l == "let x = 1;"));
         assert!(code_lines.iter().any(|l| l == "let y = 2;"));
     }
+
+    #[test]
+    fn prepare_chat_markdown_blocks_numeric_and_named_entity_bypass_in_tui_render() {
+        let theme = kerm_tui::Theme::from_preset(kerm_tui::ThemePreset::Charm);
+        let prepared =
+            prepare_chat_markdown("ok &#x202e;spoof &#27;[31mred It&#39;s &#65; &ZeroWidthSpace;");
+        let rendered = kerm_tui::render_markdown(&prepared, &theme);
+        let joined: String = rendered
+            .lines
+            .iter()
+            .flat_map(|line| line.spans.iter())
+            .map(|span| span.content.as_ref())
+            .collect();
+
+        assert!(!joined.contains('\u{202e}'), "BiDi leaked: {joined:?}");
+        assert!(!joined.contains('\x1b'), "ESC leaked: {joined:?}");
+        assert!(!joined.contains('\u{200b}'), "ZWSP leaked: {joined:?}");
+        assert!(
+            !joined.chars().any(char::is_control),
+            "control char leaked: {joined:?}"
+        );
+        assert!(
+            !joined.chars().any(kerm_tui::text::is_bidi_override),
+            "BiDi override leaked: {joined:?}"
+        );
+        assert!(joined.contains("It's A"), "benign refs broken: {joined:?}");
+    }
 }

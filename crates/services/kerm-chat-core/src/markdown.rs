@@ -1,10 +1,17 @@
-//! Chat-specific Markdown pre-processing (shortcode resolution, extension escaping, hard breaks).
+//! Chat-specific Markdown pre-processing (shortcode resolution, character-reference
+//! neutralization, extension escaping, hard breaks).
+
+mod entities;
+
+use std::ops::Range;
 
 use kerm_app::markdown_scan::{
-    CodeBlockTracker, LineCodeKind, excluded_inline_ranges, parse_opening_fence,
+    CodeBlockTracker, LineCodeKind, excluded_inline_ranges, is_escaped_at, parse_opening_fence,
     strip_up_to_three_spaces,
 };
 use pulldown_cmark::{Event, Options, Parser, TagEnd};
+
+use self::entities::{is_plain_text_hazard, neutralize_hazardous_char_refs};
 
 /// Prepares a raw chat message for Markdown rendering with `:shortcode:` emojis,
 /// sanitization, extension escaping (`$`/`~`/`^`/`---`), and `CommonMark` hard line breaks.
@@ -18,11 +25,12 @@ pub fn prepare_chat_markdown(raw: &str) -> String {
     prepare_formatted_chat_markdown(&formatted)
 }
 
-/// Applies chat Markdown extension escaping and hard-break preservation to already-sanitized,
-/// shortcode-expanded multiline text.
+/// Applies hazardous character-reference neutralization, chat Markdown extension escaping, and
+/// hard-break preservation to already-sanitized, shortcode-expanded multiline text.
 #[must_use]
 pub fn prepare_formatted_chat_markdown(formatted: &str) -> String {
-    let escaped = escape_chat_markdown_extensions(formatted);
+    let neutralized = neutralize_hazardous_char_refs(formatted);
+    let escaped = escape_chat_markdown_extensions(&neutralized);
     preserve_chat_newlines(&escaped)
 }
 
@@ -57,19 +65,28 @@ fn is_yaml_frontmatter_delimiter(line: &str) -> bool {
     line.starts_with("---") && line[3..].trim().is_empty()
 }
 
-fn escape_inline_markdown_line(line: &str, out: &mut String) {
-    let excluded = excluded_inline_ranges(line);
+pub(super) fn transform_outside_ranges(
+    line: &str,
+    excluded: &[Range<usize>],
+    out: &mut String,
+    mut transform: impl FnMut(&str, usize, usize, &mut String),
+) {
     let mut cursor = 0_usize;
     for range in excluded {
         if cursor < range.start {
-            escape_inline_slice(line, cursor, range.start, out);
+            transform(line, cursor, range.start, out);
         }
         out.push_str(&line[range.clone()]);
         cursor = range.end;
     }
     if cursor < line.len() {
-        escape_inline_slice(line, cursor, line.len(), out);
+        transform(line, cursor, line.len(), out);
     }
+}
+
+fn escape_inline_markdown_line(line: &str, out: &mut String) {
+    let excluded = excluded_inline_ranges(line);
+    transform_outside_ranges(line, &excluded, out, escape_inline_slice);
 }
 
 fn escape_inline_slice(line: &str, start: usize, end: usize, out: &mut String) {
@@ -102,16 +119,6 @@ fn escape_inline_slice(line: &str, start: usize, end: usize, out: &mut String) {
             }
         }
     }
-}
-
-fn is_escaped_at(bytes: &[u8], idx: usize) -> bool {
-    bytes[..idx]
-        .iter()
-        .rev()
-        .take_while(|&&b| b == b'\\')
-        .count()
-        % 2
-        == 1
 }
 
 /// Converts single newlines (`\n`) outside fenced/indented code blocks into `CommonMark` hard
@@ -280,7 +287,7 @@ fn push_collapsed_text(out: &mut String, text: &str) {
     for ch in text.chars() {
         if ch.is_whitespace() {
             push_space_separator(out);
-        } else {
+        } else if !is_plain_text_hazard(ch) {
             out.push(ch);
         }
     }
@@ -397,5 +404,91 @@ mod tests {
             "[x] shipped [ ] next"
         );
         assert_eq!(strip_markdown_to_plain_text("---"), "");
+    }
+
+    fn assert_no_decoded_hazards(prepared: &str) {
+        let decoded: String = pulldown_cmark::Parser::new(prepared)
+            .filter_map(|ev| match ev {
+                pulldown_cmark::Event::Text(t) | pulldown_cmark::Event::Code(t) => {
+                    Some(t.into_string())
+                }
+                _ => None,
+            })
+            .collect();
+        assert!(!decoded.contains('\u{202e}'));
+        assert!(!decoded.contains('\x1b'));
+        assert!(!decoded.chars().any(char::is_control));
+        assert!(!decoded.chars().any(kerm_app::text::is_bidi_override));
+    }
+
+    #[test]
+    fn prepare_chat_markdown_neutralizes_hazardous_numeric_and_named_char_refs() {
+        let prepared = prepare_chat_markdown(
+            "ok &#x202e;spoof &#27;[31mred &#X200B;zw &#xfeff;bom &#155;csi &#0;nul \
+             &lrm;l &rlm;r &ZeroWidthSpace;z &zwnj;n &zwj;j &NoBreak;w &Tab;t &NewLine;nl",
+        );
+        assert_eq!(prepared, "ok spoof [31mred zw bom csi nul l r z n j w t nl");
+        assert_no_decoded_hazards(&prepared);
+    }
+
+    #[test]
+    fn prepare_chat_markdown_preserves_benign_refs_escaped_refs_and_code_blocks() {
+        // Benign numeric and named entities remain intact and decode normally.
+        let benign = prepare_chat_markdown("It&#39;s &#x27;ok&#x27; &#65; &#128640; &amp; &lt;");
+        assert_eq!(benign, "It&#39;s &#x27;ok&#x27; &#65; &#128640; &amp; &lt;");
+        let decoded: String = pulldown_cmark::Parser::new(&benign)
+            .filter_map(|ev| match ev {
+                pulldown_cmark::Event::Text(t) => Some(t.into_string()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(decoded, "It's 'ok' A 🚀 & <");
+
+        // Backslash-escaped refs, inline code spans, and code block bodies stay verbatim;
+        // opening fence info strings and link destinations are still neutralized.
+        let mixed = prepare_chat_markdown(
+            "\\&#x202e; `&#x202e; &#27;` [link](https://example.com/&#x202e;a)\n\n```&#x202e;rs\nlet s = \"&#27;&#x202e;\";\n```",
+        );
+        assert!(mixed.contains(r"\&#x202e;"), "got: {mixed:?}");
+        assert!(mixed.contains("`&#x202e; &#27;`"), "got: {mixed:?}");
+        assert!(
+            mixed.contains("[link](https://example.com/a)"),
+            "got: {mixed:?}"
+        );
+        assert!(mixed.contains("```rs\n"), "got: {mixed:?}");
+        assert!(
+            mixed.contains("let s = \"&#27;&#x202e;\";"),
+            "got: {mixed:?}"
+        );
+    }
+
+    #[test]
+    fn strip_markdown_to_plain_text_strips_decoded_hazardous_entities() {
+        let plain = strip_markdown_to_plain_text("ok &#x202e;spoof &#27;[31mred &ZeroWidthSpace;x");
+        assert!(!plain.contains('\u{202e}'));
+        assert!(!plain.contains('\x1b'));
+        assert!(!plain.contains('\u{200b}'));
+        assert!(!plain.chars().any(char::is_control));
+        assert!(!plain.chars().any(kerm_app::text::is_bidi_override));
+        assert_eq!(plain, "ok spoof [31mred x");
+    }
+
+    #[test]
+    fn prepare_chat_markdown_blocks_nested_reassembled_char_refs() {
+        let prepared = prepare_chat_markdown("&#x&#27;202e;spoof &#&#27;27;[31mred &&#27;lrm;x");
+        assert_eq!(prepared, "spoof [31mred x");
+        assert_no_decoded_hazards(&prepared);
+    }
+
+    #[test]
+    fn prepare_chat_markdown_neutralizes_entities_after_escaped_backtick() {
+        let prepared = prepare_chat_markdown(r"\` &#x202e;spoof &#27;[31mred `");
+        assert_eq!(prepared, r"\` spoof [31mred `");
+        assert_no_decoded_hazards(&prepared);
+    }
+
+    #[test]
+    fn strip_markdown_to_plain_text_preserves_compound_zwj_emojis() {
+        assert_eq!(strip_markdown_to_plain_text("👨‍👩‍👧‍👦 👩‍💻"), "👨‍👩‍👧‍👦 👩‍💻");
     }
 }
