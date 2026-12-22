@@ -4,7 +4,9 @@ use kerm_chat_api::models::post::{EPHEMERAL_POST_TYPE, Post, PostList};
 use serde_json::json;
 use uuid::Uuid;
 
-use super::{MAX_PENDING_SELECT_PAGES, ThreadSession, ThreadUpsertOutcome};
+use super::{
+    MAX_PENDING_SELECT_PAGES, MAX_THREAD_POSTS_BUFFER, ThreadSession, ThreadUpsertOutcome,
+};
 use crate::{domain::PaginationState, messages::PostBuffer};
 
 fn make_post(
@@ -248,5 +250,91 @@ fn thread_session_ignores_ephemeral_posts_for_count_cursor_and_read_watermark()
     let mut channel_buf = PostBuffer::with_posts(vec![root]);
     assert!(session.sync_root_reply_count(&buf, &mut channel_buf));
     assert_eq!(channel_buf.posts[0].reply_count, 1);
+    Ok(())
+}
+
+#[test]
+fn apply_page_caps_buffer_across_many_pages_and_preserves_root() -> Result<(), serde_json::Error> {
+    let ch = Uuid::from_u128(1);
+    let root = make_post(1, ch, None, 100, "root")?;
+    let mut session = ThreadSession::new(ch, root.id, 1);
+    let mut buf = PostBuffer::with_posts(vec![root.clone()]);
+
+    // Feed 25 pages of 50 replies (1250 replies total), newest page first then 24 older pages.
+    let pages = 25_u128;
+    let page_size = 50_u128;
+    let total_replies = pages * page_size;
+    for page_idx in 0..pages {
+        let end = total_replies - page_idx * page_size;
+        let start = end - page_size + 1;
+        let mut page_posts = Vec::with_capacity(usize::try_from(page_size).unwrap_or(0) + 1);
+        if page_idx == 0 {
+            page_posts.push(root.clone());
+        }
+        for i in start..=end {
+            page_posts.push(make_post(
+                100 + i,
+                ch,
+                Some(root.id),
+                1_000 + u64::try_from(i).unwrap_or(0),
+                &format!("reply {i}"),
+            )?);
+        }
+        let has_next = page_idx + 1 < pages;
+        let _ = session.apply_page(&mut buf, post_list(page_posts, has_next), page_idx > 0);
+        assert!(buf.posts.len() <= MAX_THREAD_POSTS_BUFFER);
+        assert_eq!(buf.posts.first().map(|p| p.id), Some(root.id));
+    }
+
+    assert_eq!(buf.posts.len(), MAX_THREAD_POSTS_BUFFER);
+    assert_eq!(session.root_post(&buf).map(|p| p.id), Some(root.id));
+    assert_eq!(session.pagination, PaginationState::Exhausted);
+    assert!(session.truncated);
+
+    // Server reply count larger than the buffer cap must not be shrunk by sync_root_reply_count,
+    // even after deleting a reply drops `buf.posts.len()` below `MAX_THREAD_POSTS_BUFFER`.
+    let mut channel_root = root;
+    channel_root.reply_count = 1_250;
+    let mut channel_buf = PostBuffer::with_posts(vec![channel_root]);
+    assert!(!session.sync_root_reply_count(&buf, &mut channel_buf));
+    assert_eq!(channel_buf.posts[0].reply_count, 1_250);
+
+    let doomed_reply_id = buf.posts[1].id;
+    assert!(session.remove_reply(&mut buf, doomed_reply_id));
+    assert_eq!(buf.posts.len(), MAX_THREAD_POSTS_BUFFER - 1);
+    assert!(!session.sync_root_reply_count(&buf, &mut channel_buf));
+    assert_eq!(channel_buf.posts[0].reply_count, 1_250);
+    Ok(())
+}
+
+#[test]
+fn upsert_post_caps_live_replies_and_preserves_root_and_newest() -> Result<(), serde_json::Error> {
+    let ch = Uuid::from_u128(1);
+    let root = make_post(1, ch, None, 100, "root")?;
+    let mut session = ThreadSession::new(ch, root.id, 1);
+    let mut buf = PostBuffer::with_posts(vec![root.clone()]);
+
+    let total = u128::try_from(MAX_THREAD_POSTS_BUFFER + 50).unwrap_or(550);
+    for i in 1..=total {
+        let reply = make_post(
+            1_000 + i,
+            ch,
+            Some(root.id),
+            2_000 + u64::try_from(i).unwrap_or(0),
+            &format!("live {i}"),
+        )?;
+        assert_eq!(
+            session.upsert_post(&mut buf, reply),
+            ThreadUpsertOutcome::Inserted
+        );
+    }
+
+    assert_eq!(buf.posts.len(), MAX_THREAD_POSTS_BUFFER);
+    assert!(session.truncated);
+    assert_eq!(buf.posts.first().map(|p| p.id), Some(root.id));
+    assert_eq!(
+        buf.posts.last().map(|p| p.id),
+        Some(Uuid::from_u128(1_000 + total))
+    );
     Ok(())
 }

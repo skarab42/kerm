@@ -8,7 +8,7 @@ use kerm_chat_api::ChatClient;
 use kerm_chat_core::{
     config::{ConfigStore, UserConfig},
     loader::{ExternalImageClient, LoadError},
-    sync::{RefreshCoalescer, SerializedWriteQueue},
+    sync::{DebouncedBatcher, RefreshCoalescer, SerializedWriteQueue},
 };
 use kerm_tui::{NotifyCapabilities, TuiPreferences};
 use tokio::{sync::mpsc, task::JoinHandle};
@@ -20,7 +20,9 @@ use super::{
     draft_tasks::DraftTaskKey,
     load_error_to_action,
     pin_tasks::PinTaskKey,
-    refresh_tasks::{DraftsRefreshParams, WorkspaceRefreshParams},
+    refresh_tasks::{
+        DraftsRefreshParams, MAX_USER_REFRESH_BATCH, USER_REFRESH_DEBOUNCE, WorkspaceRefreshParams,
+    },
     search_tasks::BookmarkTaskKey,
     send_action, unauthorized_action,
 };
@@ -40,6 +42,7 @@ pub(super) struct RuntimeContext {
     pub(super) realtime: Option<RealtimeHandle>,
     pub(super) channels_refresh: RefreshCoalescer<RefreshChannelsJob>,
     pub(super) statuses_refresh: RefreshCoalescer<RefreshStatusesParams>,
+    pub(super) users_refresh: DebouncedBatcher<WorkspaceRefreshParams, Uuid>,
     pub(super) me_refresh: RefreshCoalescer<WorkspaceRefreshParams>,
     pub(super) custom_emojis_refresh: RefreshCoalescer<WorkspaceRefreshParams>,
     pub(super) drafts_refresh: RefreshCoalescer<DraftsRefreshParams>,
@@ -86,6 +89,7 @@ impl RuntimeContext {
             realtime: None,
             channels_refresh: RefreshCoalescer::default(),
             statuses_refresh: RefreshCoalescer::default(),
+            users_refresh: DebouncedBatcher::new(USER_REFRESH_DEBOUNCE, MAX_USER_REFRESH_BATCH),
             me_refresh: RefreshCoalescer::default(),
             custom_emojis_refresh: RefreshCoalescer::default(),
             drafts_refresh: RefreshCoalescer::default(),
@@ -106,6 +110,8 @@ impl RuntimeContext {
     pub(super) fn reset_in_flight_guards(&mut self) {
         self.channels_refresh = RefreshCoalescer::default();
         self.statuses_refresh = RefreshCoalescer::default();
+        self.users_refresh.clear_pending();
+        self.users_refresh = DebouncedBatcher::new(USER_REFRESH_DEBOUNCE, MAX_USER_REFRESH_BATCH);
         self.me_refresh = RefreshCoalescer::default();
         self.custom_emojis_refresh = RefreshCoalescer::default();
         self.drafts_refresh = RefreshCoalescer::default();

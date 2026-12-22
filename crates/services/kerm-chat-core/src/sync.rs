@@ -1,14 +1,18 @@
-//! Concurrency primitives for coalesced refreshes and per-key serialized async write queues.
+//! Concurrency primitives for coalesced refreshes, debounced batching, and per-key serialized async write queues.
+
+mod batch;
 
 use std::{
     collections::HashMap,
     hash::Hash,
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
     time::Duration,
 };
 
 use tokio::{sync::watch, task::JoinHandle};
 use tracing::warn;
+
+pub use self::batch::DebouncedBatcher;
 
 #[derive(Debug)]
 struct CoalescerState<T> {
@@ -35,15 +39,16 @@ impl<T> Default for RefreshCoalescer<T> {
     }
 }
 
+pub(super) fn lock_recovering<'a, T>(mutex: &'a Mutex<T>, label: &str) -> MutexGuard<'a, T> {
+    mutex
+        .lock()
+        .inspect_err(|_| warn!(label, "sync primitive mutex poisoned; recovering"))
+        .unwrap_or_else(PoisonError::into_inner)
+}
+
 impl<T> RefreshCoalescer<T> {
     fn lock_state(&self) -> MutexGuard<'_, CoalescerState<T>> {
-        match self.0.lock() {
-            Ok(guard) => guard,
-            Err(poisoned) => {
-                warn!("refresh coalescer mutex poisoned; recovering");
-                poisoned.into_inner()
-            }
-        }
+        lock_recovering(&self.0, "refresh coalescer")
     }
 
     /// Starts `params` immediately if idle, or replaces any queued trailing job and returns `None`.

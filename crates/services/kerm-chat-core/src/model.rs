@@ -21,6 +21,9 @@ use crate::{command::ServerCommand, loader::UnreadThreadsTotals};
 /// Maximum number of root posts kept in memory for the active channel buffer.
 pub const MAX_CHANNEL_POSTS_BUFFER: usize = 500;
 
+/// Maximum number of posts kept in memory for an open thread buffer (including the root post).
+pub const MAX_THREAD_POSTS_BUFFER: usize = MAX_CHANNEL_POSTS_BUFFER;
+
 /// Page size requested when fetching initial or older channel posts.
 pub const POSTS_PAGE_SIZE: u16 = 50;
 

@@ -15,7 +15,7 @@ use kerm_chat_api::{BearerToken, ChatClient, HostResolver, Subdomain, Url};
 use kerm_chat_core::{
     config::{ConfigStore, UserConfig},
     loader::UnreadThreadsTotals,
-    sync::{RefreshCoalescer, SerializedWriteQueue},
+    sync::{DebouncedBatcher, RefreshCoalescer, SerializedWriteQueue},
 };
 use kerm_core::KermPaths;
 use kerm_tui::ThemePreset;
@@ -93,6 +93,10 @@ pub(super) fn test_runtime_context(
         realtime: None,
         channels_refresh: RefreshCoalescer::default(),
         statuses_refresh: RefreshCoalescer::default(),
+        users_refresh: DebouncedBatcher::new(
+            super::refresh_tasks::USER_REFRESH_DEBOUNCE,
+            super::refresh_tasks::MAX_USER_REFRESH_BATCH,
+        ),
         me_refresh: RefreshCoalescer::default(),
         custom_emojis_refresh: RefreshCoalescer::default(),
         drafts_refresh: RefreshCoalescer::default(),
@@ -1920,5 +1924,83 @@ async fn refresh_drafts_servers_and_conferences_route_401_to_auth_failed()
             }))
         ));
     }
+    Ok(())
+}
+
+type RecordedBatches = Arc<std::sync::Mutex<Vec<Vec<Uuid>>>>;
+
+fn spawn_users_batch_server() -> TestResult<(Url, RecordedBatches)> {
+    let std_listener = StdTcpListener::bind("127.0.0.1:0")?;
+    std_listener.set_nonblocking(true)?;
+    let addr = std_listener.local_addr()?;
+    let listener = TcpListener::from_std(std_listener)?;
+    let seen_batches: RecordedBatches = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen_bg = Arc::clone(&seen_batches);
+    tokio::spawn(async move {
+        while let Ok(req) = Request::read(&listener).await {
+            let ids: Vec<Uuid> = serde_json::from_slice(&req.body).unwrap_or_default();
+            if let Ok(mut batches) = seen_bg.lock() {
+                batches.push(ids.clone());
+            }
+            let users_json: Vec<serde_json::Value> = ids
+                .iter()
+                .enumerate()
+                .map(|(i, id)| serde_json::json!({ "id": id, "username": format!("user{i}") }))
+                .collect();
+            let body = serde_json::to_string(&users_json).unwrap_or_else(|_| "[]".to_owned());
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            drop(req.write_raw_response(resp.as_bytes()).await);
+        }
+    });
+    Ok((Url::parse(&format!("http://{addr}"))?, seen_batches))
+}
+
+#[tokio::test(start_paused = true)]
+async fn user_updated_burst_batches_into_single_users_ids_request()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (url, seen_batches) = spawn_users_batch_server()?;
+    let (tx, mut rx) = mpsc::channel(16);
+    let (_dir, mut ctx) = test_runtime_context(make_api(url)?, tx)?;
+
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.servers = serde_json::from_str(SWITCH_SERVERS)?;
+    state.load_status = crate::state::LoadStatus::Ready;
+    state.me = Some(serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(9_999),
+        "user_id": 1,
+        "username": "me",
+    }))?);
+    let generation = state.workspace_generation;
+
+    let expected_ids: Vec<Uuid> = (1..=20_u128).map(Uuid::from_u128).collect();
+    for &uid in expected_ids.iter().chain(expected_ids.iter().take(3)) {
+        let action = Action::Realtime {
+            generation,
+            event: kerm_chat_rt::RealtimeEvent::Domain {
+                scope: kerm_chat_rt::EventScope::Status,
+                event_name: kerm_chat_rt::EVENT_USER_UPDATED.to_owned(),
+                channel: None,
+                data: Some(serde_json::json!({ "user": { "id": uid } })),
+            },
+        };
+        let effects = crate::action::reduce(&mut state, action);
+        super::effects::dispatch_effects(None, &mut ctx, &state, effects);
+    }
+
+    tokio::time::advance(super::refresh_tasks::USER_REFRESH_DEBOUNCE).await;
+    let action = rx.recv().await;
+    assert!(matches!(
+        action,
+        Some(Action::Workspace(WorkspaceAction::UsersRefreshed {
+            generation: g,
+            ref users,
+        })) if g == generation && users.len() == 20
+    ));
+    let batches = seen_batches.lock().map_or_default(|g| g.clone());
+    assert_eq!(batches.len(), 1, "expected 1 batched /users/ids request");
+    assert_eq!(batches[0], expected_ids);
     Ok(())
 }
