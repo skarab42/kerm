@@ -9,7 +9,9 @@ use super::{
     archive::sha256_hex,
     detect_install_origin_with,
     download::{collect_response_bytes, download_url_bytes_with, next_redirect_url},
-    expected_asset_name, extract_binary_from_tar_xz, extract_binary_from_zip, load_update_state,
+    expected_asset_name, extract_binary_from_tar_xz, extract_binary_from_zip,
+    github::fetch_latest_release_from_url,
+    load_update_state,
     origin::crates2_contains_package,
     parse_latest_release_json, parse_sha256_sum, save_update_state, trim_cargo_dist_release_notes,
     validate_download_url, verify_and_extract_binary, verify_sha256,
@@ -791,6 +793,19 @@ async fn collect_response_bytes_rejects_oversized_content_length_and_chunked_bod
     let mut resp_exact = client.get(format!("{base}/exact-chunked")).send().await?;
     let exact = collect_response_bytes(&mut resp_exact, 16).await?;
     assert_eq!(exact, b"0123456789abcdef");
+
+    let release_res = fetch_latest_release_from_url(
+        &client,
+        &format!("{base}/oversized-chunked"),
+        "kerm-chat",
+        "0.1.0",
+        16,
+    )
+    .await;
+    assert!(matches!(
+        release_res,
+        Err(UpdateError::ArchiveTooLarge { max_bytes: 16 })
+    ));
 
     server.abort();
     Ok(())

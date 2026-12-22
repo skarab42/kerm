@@ -13,6 +13,9 @@ pub const GITHUB_REPO: &str = "skarab42/kerm";
 /// `GitHub` Releases API endpoint for the latest published release.
 pub const LATEST_RELEASE_URL: &str = "https://api.github.com/repos/skarab42/kerm/releases/latest";
 
+/// Maximum permitted `GitHub` `/releases/latest` JSON payload size (`2 MiB`).
+const MAX_RELEASE_JSON_BYTES: usize = 2 * 1024 * 1024;
+
 /// Strict host allowlist for release metadata, archives, and checksum downloads.
 const ALLOWED_DOWNLOAD_HOSTS: &[&str] = &[
     "github.com",
@@ -228,10 +231,27 @@ pub async fn fetch_latest_release(
     app_name: &str,
     current_version: &str,
 ) -> Result<UpdateCheckResult, UpdateError> {
-    let target = current_target_triple().ok_or(UpdateError::UnsupportedTarget)?;
     validate_download_url(LATEST_RELEASE_URL)?;
-    let response = client
-        .get(LATEST_RELEASE_URL)
+    fetch_latest_release_from_url(
+        client,
+        LATEST_RELEASE_URL,
+        app_name,
+        current_version,
+        MAX_RELEASE_JSON_BYTES,
+    )
+    .await
+}
+
+pub(super) async fn fetch_latest_release_from_url(
+    client: &reqwest::Client,
+    url: &str,
+    app_name: &str,
+    current_version: &str,
+    max_bytes: usize,
+) -> Result<UpdateCheckResult, UpdateError> {
+    let target = current_target_triple().ok_or(UpdateError::UnsupportedTarget)?;
+    let mut response = client
+        .get(url)
         .header(USER_AGENT, format!("{app_name}/{current_version}"))
         .header(ACCEPT, "application/vnd.github+json")
         .send()
@@ -240,10 +260,12 @@ pub async fn fetch_latest_release(
     if !status.is_success() {
         return Err(UpdateError::HttpStatus {
             status: status.as_u16(),
-            url: LATEST_RELEASE_URL.to_owned(),
+            url: url.to_owned(),
         });
     }
-    let body = response.text().await?;
+    let bytes = super::download::collect_response_bytes(&mut response, max_bytes).await?;
+    let body = String::from_utf8(bytes)
+        .map_err(|err| UpdateError::Archive(format!("GitHub release JSON is not UTF-8: {err}")))?;
     parse_latest_release_json(&body, app_name, current_version, target)
 }
 

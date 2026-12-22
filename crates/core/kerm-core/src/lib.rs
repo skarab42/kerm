@@ -17,7 +17,10 @@ pub use config::{
     is_persistable_slash_command, merge_toml_section, parse_toml_section, write_toml_section,
 };
 pub use error::CoreError;
-pub use http::{ApiEnvelopeError, build_http_client, http_client_builder, parse_retry_after};
+pub use http::{
+    ApiEnvelopeError, BoundedBodyError, build_http_client, http_client_builder, parse_retry_after,
+    read_response_body_bounded,
+};
 pub use meet_handoff::{
     ENV_MEET_JWT, MAX_MEET_DISPLAY_NAME_LEN, MEET_ARG_FROM_CHAT, MEET_ARG_NICK, MEET_ARG_SUBJECT,
     MEET_FLAG_FROM_CHAT, MEET_FLAG_NICK, MEET_FLAG_SUBJECT, MeetDisplayNameError,

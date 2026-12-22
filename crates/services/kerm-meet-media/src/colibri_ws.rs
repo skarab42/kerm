@@ -34,7 +34,7 @@ impl Drop for ColibriWsHandle {
 }
 
 impl ColibriWsHandle {
-    /// Spawns a Colibri WebSocket task if `url` is a valid `wss://` (or loopback `ws://`) URL.
+    /// Spawns a Colibri WebSocket task if `url` is a valid `wss://` URL.
     pub(crate) fn spawn(
         url: String,
         initial_constraints: VideoConstraints,
@@ -44,10 +44,18 @@ impl ColibriWsHandle {
             warn!("ignoring disallowed Colibri WebSocket URL");
             return None;
         }
+        Some(Self::spawn_unchecked(url, initial_constraints, event_tx))
+    }
+
+    fn spawn_unchecked(
+        url: String,
+        initial_constraints: VideoConstraints,
+        event_tx: mpsc::Sender<VoiceEvent>,
+    ) -> Self {
         let (cmd_tx, cmd_rx) = mpsc::channel(CMD_CAPACITY);
         let task =
             tokio::spawn(run_colibri_ws(url, initial_constraints, cmd_rx, event_tx)).abort_handle();
-        Some(Self { cmd_tx, task })
+        Self { cmd_tx, task }
     }
 
     /// Sends updated receiver video constraints to JVB without blocking the audio loop.
@@ -221,6 +229,14 @@ mod tests {
         let (event_tx, _event_rx) = mpsc::channel(4);
         assert!(
             ColibriWsHandle::spawn(
+                "ws://127.0.0.1:9222/colibri-ws".to_owned(),
+                VideoConstraints::default(),
+                event_tx.clone(),
+            )
+            .is_none()
+        );
+        assert!(
+            ColibriWsHandle::spawn(
                 "ws://localhost:80@evil.example/colibri-ws".to_owned(),
                 VideoConstraints::default(),
                 event_tx.clone(),
@@ -254,12 +270,11 @@ mod tests {
         });
 
         let (event_tx, mut event_rx) = mpsc::channel(4);
-        let handle = ColibriWsHandle::spawn(
+        let handle = ColibriWsHandle::spawn_unchecked(
             format!("ws://{addr}/colibri-ws"),
             VideoConstraints::default(),
             event_tx,
-        )
-        .ok_or("expected loopback Colibri URL to be accepted")?;
+        );
 
         // Wait until the TCP connection is accepted (hanging in WS upgrade), then drop handle.
         timeout(Duration::from_secs(1), accepted_rx).await??;
@@ -330,12 +345,11 @@ mod tests {
         let server = spawn_mock_jvb_server(listener, initial_tx, updated_tx);
 
         let (event_tx, mut event_rx) = mpsc::channel(8);
-        let handle = ColibriWsHandle::spawn(
+        let handle = ColibriWsHandle::spawn_unchecked(
             format!("ws://{addr}/colibri-ws"),
             VideoConstraints::active(180, None),
             event_tx,
-        )
-        .ok_or("expected loopback Colibri URL to be accepted")?;
+        );
 
         let initial_frame = timeout(Duration::from_secs(2), initial_rx).await??;
         let initial_json: serde_json::Value = serde_json::from_str(&initial_frame)?;

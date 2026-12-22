@@ -159,17 +159,12 @@ pub(super) async fn collect_response_bytes(
     response: &mut reqwest::Response,
     max_bytes: usize,
 ) -> Result<Vec<u8>, UpdateError> {
-    if let Some(len) = response.content_length()
-        && usize::try_from(len).map_or(true, |n| n > max_bytes)
-    {
-        return Err(UpdateError::ArchiveTooLarge { max_bytes });
-    }
-    let mut out = Vec::new();
-    while let Some(chunk) = response.chunk().await? {
-        if out.len().saturating_add(chunk.len()) > max_bytes {
-            return Err(UpdateError::ArchiveTooLarge { max_bytes });
-        }
-        out.extend_from_slice(&chunk);
-    }
-    Ok(out)
+    crate::read_response_body_bounded(response, max_bytes, false)
+        .await
+        .map_err(|err| match err {
+            crate::BoundedBodyError::Http(http) => UpdateError::Http(http),
+            crate::BoundedBodyError::TooLarge { max_bytes } => {
+                UpdateError::ArchiveTooLarge { max_bytes }
+            }
+        })
 }

@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use kerm_core::{
     AuthConfig, BearerToken, KermPaths, SECTION_AUTH, SecretStore, http_client_builder,
-    parse_toml_section,
+    parse_toml_section, read_response_body_bounded,
 };
 use reqwest::header::AUTHORIZATION;
 use serde::Deserialize;
@@ -22,6 +22,8 @@ pub const PROFILE_URL: &str = "https://api.infomaniak.com/2/profile";
 
 const CODE_RESOLVE_TIMEOUT: Duration = Duration::from_secs(5);
 const PROFILE_FETCH_TIMEOUT: Duration = Duration::from_secs(3);
+const MAX_CODE_RESPONSE_BYTES: usize = 64 * 1024;
+const MAX_PROFILE_RESPONSE_BYTES: usize = 256 * 1024;
 
 /// Failure reasons when resolving a 10-digit kMeet conference code.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -58,7 +60,7 @@ async fn resolve_meeting_code_from_base(
     .map_err(|err| CodeResolveError::Transport(err.to_string()))?;
 
     let url = format!("{}/{digits}", base_url.trim_end_matches('/'));
-    let response = client
+    let mut response = client
         .get(&url)
         .send()
         .await
@@ -74,8 +76,7 @@ async fn resolve_meeting_code_from_base(
         )));
     }
 
-    let body = response
-        .bytes()
+    let body = read_response_body_bounded(&mut response, MAX_CODE_RESPONSE_BYTES, false)
         .await
         .map_err(|err| CodeResolveError::Transport(err.to_string()))?;
     parse_code_response(&body)
@@ -163,7 +164,7 @@ async fn send_profile_request(url: &str, token: &BearerToken, https_only: bool) 
     .build()
     .inspect_err(|err| debug!(error = %err, "skipping profile auto-nick: HTTP client build failed"))
     .ok()?;
-    let response = client
+    let mut response = client
         .get(url)
         .header(AUTHORIZATION, header)
         .send()
@@ -177,12 +178,10 @@ async fn send_profile_request(url: &str, token: &BearerToken, https_only: bool) 
         );
         return None;
     }
-    response
-        .bytes()
+    read_response_body_bounded(&mut response, MAX_PROFILE_RESPONSE_BYTES, false)
         .await
         .inspect_err(|err| debug!(error = %err, "profile auto-nick failed reading body"))
         .ok()
-        .map(|b| b.to_vec())
 }
 
 #[derive(Deserialize)]
@@ -401,6 +400,30 @@ mod tests {
                 (key == "KERM_MEET_API_TOKEN").then(|| "bad\x07token".to_owned())
             });
         assert!(resolve_profile_token(&invalid_store).is_none());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn oversized_chunked_meet_api_responses_abort_early()
+    -> Result<(), Box<dyn std::error::Error>> {
+        // Unterminated chunked stream exceeding both 64 KiB (code) and 256 KiB (profile) caps.
+        let chunk = format!("{:x}\r\n{}\r\n", 16 * 1024, "z".repeat(16 * 1024));
+        let mut resp = String::from("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n");
+        for _ in 0..20 {
+            resp.push_str(&chunk);
+        }
+
+        let (code_base, _) = spawn_once(resp.clone())?;
+        let code_res = resolve_meeting_code_from_base(&code_base, "1234567890", false).await;
+        assert!(
+            matches!(code_res, Err(CodeResolveError::Transport(ref msg)) if msg.contains("maximum allowed size")),
+            "expected Transport size-limit error, got {code_res:?}"
+        );
+
+        let (profile_url, _) = spawn_once(resp)?;
+        let token = BearerToken::parse("test-token-123")?;
+        let profile_res = fetch_profile_display_name_from_url(&profile_url, &token, false).await;
+        assert_eq!(profile_res, None);
         Ok(())
     }
 }
