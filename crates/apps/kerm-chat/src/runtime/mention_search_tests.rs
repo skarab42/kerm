@@ -57,7 +57,7 @@ fn search_effect(generation: u64, query: &str) -> Effect {
     }))
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn mention_search_debounces_rapid_queries_and_returns_loaded_users()
 -> Result<(), Box<dyn std::error::Error>> {
     let body = r#"[{"id":"00000000-0000-0000-0000-000000000042","username":"rdupont","first_name":"René","last_name":"Côté"}]"#;
@@ -76,12 +76,23 @@ async fn mention_search_debounces_rapid_queries_and_returns_loaded_users()
 
     // Rapidly supersede "re" -> "ren" -> "rené" before the 250ms debounce fires
     dispatch_effects(None, &mut ctx, &state, vec![search_effect(1, "re")]);
-    tokio::time::sleep(Duration::from_millis(30)).await;
+    tokio::task::yield_now().await;
+    tokio::time::advance(Duration::from_millis(30)).await;
     dispatch_effects(None, &mut ctx, &state, vec![search_effect(1, "ren")]);
-    tokio::time::sleep(Duration::from_millis(30)).await;
+    tokio::task::yield_now().await;
+    tokio::time::advance(Duration::from_millis(30)).await;
     dispatch_effects(None, &mut ctx, &state, vec![search_effect(1, "rené")]);
+    tokio::task::yield_now().await;
 
-    let action = timeout(MENTION_SEARCH_DEBOUNCE + Duration::from_secs(2), rx.recv())
+    tokio::time::advance(MENTION_SEARCH_DEBOUNCE.saturating_sub(Duration::from_millis(1))).await;
+    tokio::task::yield_now().await;
+    assert_eq!(hits.load(Ordering::SeqCst), 0);
+
+    tokio::time::advance(Duration::from_millis(1)).await;
+    tokio::task::yield_now().await;
+    tokio::time::resume();
+
+    let action = timeout(Duration::from_secs(2), rx.recv())
         .await?
         .ok_or("expected MentionUsersLoaded action")?;
 
@@ -102,7 +113,7 @@ async fn mention_search_debounces_rapid_queries_and_returns_loaded_users()
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn cancel_mention_search_aborts_pending_debounce_without_network_call()
 -> Result<(), Box<dyn std::error::Error>> {
     let raw = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n[]";
@@ -113,7 +124,8 @@ async fn cancel_mention_search_aborts_pending_debounce_without_network_call()
     let (state, _) = crate::test_helpers::ready_general_state();
 
     dispatch_effects(None, &mut ctx, &state, vec![search_effect(1, "al")]);
-    tokio::time::sleep(Duration::from_millis(30)).await;
+    tokio::task::yield_now().await;
+    tokio::time::advance(Duration::from_millis(30)).await;
     dispatch_effects(
         None,
         &mut ctx,
@@ -121,13 +133,14 @@ async fn cancel_mention_search_aborts_pending_debounce_without_network_call()
         vec![Effect::Query(QueryEffect::CancelMentionSearch)],
     );
 
-    tokio::time::sleep(MENTION_SEARCH_DEBOUNCE + Duration::from_millis(80)).await;
+    tokio::time::advance(MENTION_SEARCH_DEBOUNCE + Duration::from_millis(80)).await;
+    tokio::task::yield_now().await;
     assert_eq!(hits.load(Ordering::SeqCst), 0);
     assert!(rx.try_recv().is_err());
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn mention_search_server_error_emits_silent_failure_without_banner()
 -> Result<(), Box<dyn std::error::Error>> {
     let raw =
@@ -146,7 +159,12 @@ async fn mention_search_server_error_emits_silent_failure_without_banner()
         vec![search_effect(state.workspace_generation, "al")],
     );
 
-    let action = timeout(MENTION_SEARCH_DEBOUNCE + Duration::from_secs(2), rx.recv())
+    tokio::task::yield_now().await;
+    tokio::time::advance(MENTION_SEARCH_DEBOUNCE).await;
+    tokio::task::yield_now().await;
+    tokio::time::resume();
+
+    let action = timeout(Duration::from_secs(2), rx.recv())
         .await?
         .ok_or("expected MentionSearchFailed action")?;
 

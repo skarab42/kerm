@@ -739,13 +739,13 @@ fn coalesce_wheel_burst_caps_steps_per_frame() {
     assert_eq!(queue.len(), 10 - kerm_tui::MAX_WHEEL_STEPS_PER_FRAME);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn ui_tick_timer_resets_after_idle_and_waits_full_interval_without_burst() {
     let period = Duration::from_millis(60);
     let mut timer = super::context::UiTickTimer::with_period(period);
     // Simulate idle time spanning multiple periods while needs_tick == false
     let _ = timer.sync(false);
-    tokio::time::sleep(period * 3).await;
+    tokio::time::advance(period * 3).await;
 
     // Transitioning idle -> active must reset the interval (no 0ms burst)
     let interval = timer.sync(true);
@@ -759,16 +759,12 @@ async fn ui_tick_timer_resets_after_idle_and_waits_full_interval_without_burst()
 
     // First and second ticks each wait a full period (no accumulated burst)
     let _ = interval.tick().await;
-    let first = start.elapsed();
-    assert!(
-        first >= Duration::from_millis(45),
-        "first tick too early: {first:?}"
-    );
+    assert_eq!(start.elapsed(), period, "first tick must wait one period");
     let _ = interval.tick().await;
-    let second = start.elapsed();
-    assert!(
-        second >= Duration::from_millis(95),
-        "second tick burst too early: {second:?}"
+    assert_eq!(
+        start.elapsed(),
+        period * 2,
+        "second tick must wait a second full period"
     );
 }
 
