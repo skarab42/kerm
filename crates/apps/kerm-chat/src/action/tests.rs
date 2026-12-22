@@ -2320,6 +2320,33 @@ fn custom_status_commands_and_status_picker_clear_emit_expected_effects()
 }
 
 #[test]
+fn status_unset_and_long_custom_status_delegate_to_core_parser()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ..) = seeded_chat_state()?;
+
+    let unset_fx = type_and_enter(&mut state, "/status unset");
+    assert!(
+        unset_fx
+            .iter()
+            .any(|fx| matches!(fx, Effect::Status(StatusEffect::ClearCustom { .. })))
+    );
+
+    let long_cmd = format!(
+        "/status :rocket: {}",
+        "a".repeat(kerm_chat_core::lookup::CUSTOM_STATUS_MAX_CHARS + 20)
+    );
+    let clamped_fx = type_and_enter(&mut state, &long_cmd);
+    assert!(clamped_fx.iter().any(|fx| matches!(
+        fx,
+        Effect::Status(StatusEffect::SetCustom { status, .. })
+            if status.emoji == "rocket"
+                && status.text.chars().count()
+                    == kerm_chat_core::lookup::CUSTOM_STATUS_MAX_CHARS
+    )));
+    Ok(())
+}
+
+#[test]
 fn drag_and_drop_and_empty_submit_emit_send_with_attachments()
 -> Result<(), Box<dyn std::error::Error>> {
     let (mut state, ..) = seeded_chat_state()?;

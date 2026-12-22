@@ -169,6 +169,37 @@ fn complete_emojis_enforces_two_char_threshold_and_ranks_exact_prefix_custom() {
     assert!(!sanitized[0].label.contains('\x1b'));
 }
 
+#[test]
+fn complete_emojis_includes_kchat_system_emojis_and_deduplicates_against_custom() {
+    let sys = complete_emojis("kchat", &[]);
+    assert_eq!(sys.first().map(|c| c.label.as_str()), Some(":kchat:"));
+    assert_eq!(sys.first().map(|c| c.insert.as_str()), Some(":kchat: "));
+
+    let kmeet = complete_emojis("kmeet", &[]);
+    assert_eq!(kmeet.first().map(|c| c.label.as_str()), Some(":kmeet:"));
+
+    // Deduplicates case-insensitively when a workspace custom emoji shares a system shortcode.
+    let duplicate_custom = vec![CustomEmoji {
+        id: "1".to_owned(),
+        name: "kchat".to_owned(),
+    }];
+    let deduped = complete_emojis("kchat", &duplicate_custom);
+    assert_eq!(
+        deduped.iter().filter(|c| c.insert == ":kchat: ").count(),
+        1,
+        "expected :kchat: to appear only once, got {deduped:?}"
+    );
+
+    // Unicode emojis with overlapping system names keep their Unicode glyph and are not duplicated.
+    let cal = complete_emojis("calendar", &[]);
+    assert_eq!(
+        cal.iter().filter(|c| c.insert == ":calendar: ").count(),
+        1,
+        "expected :calendar: to appear only once, got {cal:?}"
+    );
+    assert_eq!(cal.first().map(|c| c.label.as_str()), Some("📆 :calendar:"));
+}
+
 fn make_channel_entry(id: u128, kind: ChannelType, slug: &str, display_name: &str) -> ChannelEntry {
     ChannelEntry {
         channel: Channel {

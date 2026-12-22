@@ -1,9 +1,6 @@
 //! Channel and custom sidebar category mute/unmute command and state transitions.
 
-use kerm_chat_api::{
-    UpdateChannelNotifyPropsRequest,
-    models::channel::{ChannelCategory, UpdateChannelCategoryRequest},
-};
+use kerm_chat_api::{UpdateChannelNotifyPropsRequest, models::channel::ChannelCategory};
 use kerm_chat_core::{
     lookup::channel_display_label as core_channel_display_label,
     sidebar::{
@@ -122,7 +119,7 @@ pub(super) fn category_collapse_effects(
     build_category_update_effect(
         state,
         cat,
-        (cat.collapsed, cat.muted),
+        (None, None),
         Some(change.previous_collapsed),
         CategoryUpdateOrigin::Collapse,
     )
@@ -141,7 +138,7 @@ fn request_category_mute(state: &AppState, cat_id: &str, muted: bool) -> Vec<Eff
     build_category_update_effect(
         state,
         cat,
-        (cat.collapsed, muted),
+        (None, Some(muted)),
         None,
         CategoryUpdateOrigin::Mute,
     )
@@ -152,22 +149,13 @@ fn request_category_mute(state: &AppState, cat_id: &str, muted: bool) -> Vec<Eff
 fn build_category_update_effect(
     state: &AppState,
     cat: &ChannelCategory,
-    (collapsed, muted): (bool, bool),
+    (collapsed, muted): (Option<bool>, Option<bool>),
     rollback_collapsed: Option<bool>,
     origin: CategoryUpdateOrigin,
 ) -> Option<Effect> {
     let (server, me) = (state.active_server()?, state.me.as_ref()?);
-    let team_id = cat.team_id.unwrap_or_else(|| server.effective_team_id());
-    let request = UpdateChannelCategoryRequest {
-        id: cat.id.clone(),
-        user_id: cat.user_id.unwrap_or(me.id),
-        team_id,
-        kind: cat.kind.clone(),
-        display_name: cat.display_name.clone(),
-        collapsed,
-        muted,
-        channel_ids: cat.channel_ids.clone(),
-    };
+    let request = cat.to_update_request(me.id, server.effective_team_id(), collapsed, muted);
+    let team_id = request.team_id;
     Some(Effect::Post(PostEffect::UpdateCategory(
         CategoryUpdateParams {
             generation: state.workspace_generation,

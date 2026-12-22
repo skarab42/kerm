@@ -11,7 +11,7 @@ use kerm_app::fuzzy::{FuzzyMatcher, FuzzyQuery};
 use kerm_chat_api::models::{
     channel::{ChannelCategory, ChannelType},
     server::Server,
-    user::{CustomStatus, User},
+    user::{CustomStatus, PresenceState, User},
 };
 use uuid::Uuid;
 
@@ -154,39 +154,85 @@ pub fn filtered_switcher_entries<'a>(
     ranked.into_iter().map(|(_, _, _, entry)| entry).collect()
 }
 
-/// Parses a `/status custom ...` or `/status :emoji: text` argument into a [`CustomStatus`].
+/// Maximum character length allowed for custom status text by kChat.
+pub const CUSTOM_STATUS_MAX_CHARS: usize = 100;
+
+/// Parsed `/status [arg]` command intent shared across chat frontends.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StatusCommandArg<'a> {
+    /// Empty or whitespace-only argument: open the interactive status picker.
+    OpenPicker,
+    /// Standard presence state (`online`, `away`, `dnd`, `offline`).
+    Presence(PresenceState),
+    /// Clear the active custom status (`clear` or `unset`).
+    ClearCustom,
+    /// Bare `custom` keyword without emoji/text: display custom-status usage.
+    CustomUsage,
+    /// Set a custom status with emoji shortcode and text clamped to [`CUSTOM_STATUS_MAX_CHARS`].
+    SetCustom(CustomStatus),
+    /// Unrecognized status argument (trimmed).
+    Unknown(&'a str),
+}
+
+/// Parses a `/status [arg]` argument into a typed [`StatusCommandArg`], clamping custom status
+/// text to [`CUSTOM_STATUS_MAX_CHARS`] characters.
 #[must_use]
-pub fn parse_custom_status_arg(raw: &str) -> Option<CustomStatus> {
-    let body = if let Some(rest) = raw
-        .strip_prefix("custom")
-        .filter(|r| r.is_empty() || r.starts_with(char::is_whitespace))
-    {
-        rest.trim()
-    } else if raw.starts_with(':') {
-        raw
-    } else {
-        return None;
-    };
-
-    if body.is_empty() {
-        return None;
+pub fn parse_status_command_arg(raw: &str) -> StatusCommandArg<'_> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return StatusCommandArg::OpenPicker;
     }
+    if trimmed.eq_ignore_ascii_case("clear") || trimmed.eq_ignore_ascii_case("unset") {
+        return StatusCommandArg::ClearCustom;
+    }
+    if let Some(status) = PresenceState::parse_standard(trimmed) {
+        return StatusCommandArg::Presence(status);
+    }
+    if let Some(rest) = strip_custom_keyword(trimmed) {
+        let body = rest.trim();
+        return if body.is_empty() {
+            StatusCommandArg::CustomUsage
+        } else {
+            StatusCommandArg::SetCustom(parse_custom_status_body(body))
+        };
+    }
+    if trimmed.starts_with(':') {
+        return StatusCommandArg::SetCustom(parse_custom_status_body(trimmed));
+    }
+    StatusCommandArg::Unknown(trimmed)
+}
 
+fn strip_custom_keyword(input: &str) -> Option<&str> {
+    let prefix = input.get(..6)?;
+    let rest = input.get(6..)?;
+    if prefix.eq_ignore_ascii_case("custom")
+        && (rest.is_empty() || rest.starts_with(char::is_whitespace))
+    {
+        Some(rest)
+    } else {
+        None
+    }
+}
+
+fn parse_custom_status_body(body: &str) -> CustomStatus {
     if let Some(after_open) = body.strip_prefix(':')
         && let Some((code, rest)) = after_open.split_once(':')
         && !code.is_empty()
         && !code.contains(char::is_whitespace)
     {
-        return Some(CustomStatus {
+        return CustomStatus {
             emoji: code.to_owned(),
-            text: rest.trim().to_owned(),
-        });
+            text: clamp_custom_status_text(rest.trim()),
+        };
     }
-
-    Some(CustomStatus {
+    CustomStatus {
         emoji: "speech_balloon".to_owned(),
-        text: body.to_owned(),
-    })
+        text: clamp_custom_status_text(body),
+    }
+}
+
+fn clamp_custom_status_text(text: &str) -> String {
+    text.chars().take(CUSTOM_STATUS_MAX_CHARS).collect()
 }
 
 struct LookupMatcher {

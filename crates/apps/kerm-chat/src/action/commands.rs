@@ -69,7 +69,7 @@ fn execute_domain_command(
         DomainSlashCommand::Workspace(arg) => cmd_workspace(state, arg),
         DomainSlashCommand::Notify(arg) => cmd_notify(state, arg.as_deref()),
         DomainSlashCommand::Update(arg) => super::update::cmd_update(state, arg.as_deref()),
-        DomainSlashCommand::Status(arg) => cmd_status(state, arg),
+        DomainSlashCommand::Status(arg) => cmd_status(state, arg.as_deref()),
         DomainSlashCommand::Clear => {
             let effects = sync_thread_draft(state);
             state.reset_active_channel_state();
