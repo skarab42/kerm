@@ -114,7 +114,7 @@ pub use hyperlinks::{
 };
 pub use i18n::{
     FALLBACK_LOCALE, LocaleGuard, SUPPORTED_LOCALES, detect_locale, extract_toml_keys,
-    normalize_locale,
+    find_french_formal_register_violations, normalize_locale,
 };
 pub use kerm_app::{
     UiConfigStore, UiPreferences, brand, fuzzy, history, i18n, logging, markdown_scan, os, prefs,

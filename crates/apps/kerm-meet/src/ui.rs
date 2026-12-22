@@ -1,5 +1,6 @@
 //! Top-level Ratatui rendering for `kerm-meet`.
 
+mod device_pickers;
 mod help;
 mod lobby;
 mod overlays;

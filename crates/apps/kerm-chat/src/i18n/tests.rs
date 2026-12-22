@@ -6,7 +6,7 @@ use kerm_chat_core::{
     },
     loader::{LoadError, LoadErrorReason},
 };
-use kerm_tui::extract_toml_keys;
+use kerm_tui::{extract_toml_keys, find_french_formal_register_violations};
 
 use super::{
     TestLocaleGuard, format_activity_indicator, format_attachment_error, format_byte_size,
@@ -33,42 +33,12 @@ fn locale_files_have_exact_key_parity() {
 
 #[test]
 fn french_locale_uses_informal_register_consistently() -> Result<(), toml::de::Error> {
-    let fr_doc: toml::Table = toml::from_str(include_str!("../../locales/fr.toml"))?;
-    let mut violations = Vec::new();
-    collect_formal_register_violations("", &toml::Value::Table(fr_doc), &mut violations);
+    let violations = find_french_formal_register_violations(include_str!("../../locales/fr.toml"))?;
     assert!(
         violations.is_empty(),
         "fr.toml must consistently use informal 'tu' register, found formal phrasing in: {violations:?}"
     );
     Ok(())
-}
-
-fn collect_formal_register_violations(
-    prefix: &str,
-    value: &toml::Value,
-    violations: &mut Vec<String>,
-) {
-    match value {
-        toml::Value::Table(table) => {
-            for (key, nested) in table {
-                let path = if prefix.is_empty() {
-                    key.clone()
-                } else {
-                    format!("{prefix}.{key}")
-                };
-                collect_formal_register_violations(&path, nested, violations);
-            }
-        }
-        toml::Value::String(text) => {
-            let has_formal = text
-                .split(|ch: char| !ch.is_alphabetic())
-                .any(|word| matches!(word.to_lowercase().as_str(), "vous" | "votre" | "vos"));
-            if has_formal {
-                violations.push(format!("{prefix}: {text}"));
-            }
-        }
-        _ => {}
-    }
 }
 
 #[test]

@@ -178,6 +178,26 @@ fn confirm_audio_picker(state: &mut AppState, picker: &AudioPickerState) -> Opti
     ])
 }
 
+pub(super) fn apply_audio_picker(state: &mut AppState, picker: &AudioPickerState) -> Vec<Effect> {
+    let effects = confirm_audio_picker(state, picker);
+    finish_overlay_effects(state, effects)
+}
+
+pub(super) fn apply_camera_picker(state: &mut AppState, picker: &CameraPickerState) -> Vec<Effect> {
+    let effects = confirm_camera_picker(state, picker);
+    finish_overlay_effects(state, effects)
+}
+
+fn finish_overlay_effects(state: &mut AppState, effects: Option<Vec<Effect>>) -> Vec<Effect> {
+    let Some(effects) = effects else {
+        return Vec::new();
+    };
+    state.overlay = Overlay::None;
+    state.keymap.reset_pending();
+    state.sync_composer_focus();
+    effects
+}
+
 pub(super) fn apply_theme_picker(state: &mut AppState, name: &str) -> Vec<Effect> {
     finish_theme_picker(state, name);
     vec![Effect::SaveTheme(state.theme_name.clone())]
@@ -234,23 +254,25 @@ fn handle_camera_picker_key(
         ListPickerAction::Cancel => return Vec::new(),
         ListPickerAction::Move(delta) => move_camera_selection(&mut picker, delta),
         ListPickerAction::Confirm => {
-            let Some(name) = picker.selected_name() else {
-                return Vec::new();
-            };
-            let camera = Some(name);
-            state.preferred_camera.clone_from(&camera);
-            if matches!(state.camera_status, CameraDeviceStatus::Unavailable { .. }) {
-                state.camera_status = CameraDeviceStatus::Idle;
-            }
-            return vec![
-                Effect::SendVoiceCommand(VoiceCommand::SelectCamera(camera.clone())),
-                Effect::SaveCameraDevice(camera),
-            ];
+            return confirm_camera_picker(state, &picker).unwrap_or_default();
         }
         ListPickerAction::QueryChanged | ListPickerAction::Unhandled => {}
     }
     state.overlay = Overlay::CameraPicker(picker);
     Vec::new()
+}
+
+fn confirm_camera_picker(state: &mut AppState, picker: &CameraPickerState) -> Option<Vec<Effect>> {
+    let name = picker.selected_name()?;
+    let camera = Some(name);
+    state.preferred_camera.clone_from(&camera);
+    if matches!(state.camera_status, CameraDeviceStatus::Unavailable { .. }) {
+        state.camera_status = CameraDeviceStatus::Idle;
+    }
+    Some(vec![
+        Effect::SendVoiceCommand(VoiceCommand::SelectCamera(camera.clone())),
+        Effect::SaveCameraDevice(camera),
+    ])
 }
 
 pub(super) fn open_audio_picker_overlay(

@@ -46,6 +46,49 @@ pub fn extract_toml_keys(source: &str) -> BTreeSet<String> {
     keys
 }
 
+/// Returns `key.path: value` entries for TOML string values using French formal register
+/// (`vous`, `votre`, `vos`).
+///
+/// # Errors
+///
+/// Returns [`toml::de::Error`] if `source` cannot be parsed as a TOML table.
+pub fn find_french_formal_register_violations(
+    source: &str,
+) -> Result<Vec<String>, toml::de::Error> {
+    let table: toml::Table = toml::from_str(source)?;
+    let mut violations = Vec::new();
+    collect_formal_register_violations("", &toml::Value::Table(table), &mut violations);
+    Ok(violations)
+}
+
+fn collect_formal_register_violations(
+    prefix: &str,
+    value: &toml::Value,
+    violations: &mut Vec<String>,
+) {
+    match value {
+        toml::Value::Table(table) => {
+            for (key, nested) in table {
+                let path = if prefix.is_empty() {
+                    key.clone()
+                } else {
+                    format!("{prefix}.{key}")
+                };
+                collect_formal_register_violations(&path, nested, violations);
+            }
+        }
+        toml::Value::String(text) => {
+            let has_formal = text
+                .split(|ch: char| !ch.is_alphabetic())
+                .any(|word| matches!(word.to_lowercase().as_str(), "vous" | "votre" | "vos"));
+            if has_formal {
+                violations.push(format!("{prefix}: {text}"));
+            }
+        }
+        _ => {}
+    }
+}
+
 fn collect_table_keys(table: &toml::Table, prefix: &str, keys: &mut BTreeSet<String>) {
     for (key, value) in table {
         let full_key = if prefix.is_empty() {
@@ -95,7 +138,10 @@ impl Drop for LocaleGuard {
 
 #[cfg(test)]
 mod tests {
-    use super::{FALLBACK_LOCALE, extract_toml_keys, normalize_locale};
+    use super::{
+        FALLBACK_LOCALE, extract_toml_keys, find_french_formal_register_violations,
+        normalize_locale,
+    };
 
     #[test]
     fn normalizes_supported_bcp47_and_posix_tags() {
@@ -140,5 +186,34 @@ value = "ok"
     #[test]
     fn returns_empty_set_on_invalid_toml() {
         assert!(extract_toml_keys("[broken\nkey = ").is_empty());
+    }
+
+    #[test]
+    fn finds_french_formal_register_violations() -> Result<(), toml::de::Error> {
+        let raw = r#"
+[room]
+ok = "Entre un nom de salle (toi)"
+formal_pronoun = "(vous)"
+formal_possessive = "Votre micro est coupé"
+formal_plural = "Vos paramètres"
+"#;
+        let violations = find_french_formal_register_violations(raw)?;
+        assert_eq!(violations.len(), 3);
+        assert!(
+            violations
+                .iter()
+                .any(|v| v.starts_with("room.formal_pronoun:"))
+        );
+        assert!(
+            violations
+                .iter()
+                .any(|v| v.starts_with("room.formal_possessive:"))
+        );
+        assert!(
+            violations
+                .iter()
+                .any(|v| v.starts_with("room.formal_plural:"))
+        );
+        Ok(())
     }
 }

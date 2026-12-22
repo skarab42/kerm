@@ -1,21 +1,13 @@
-//! Centered modal overlays for `/help`, `/theme`, `/keymap`, `/audio`, and `/camera`.
+//! Centered modal overlays for `/help`, `/theme`, `/keymap`, `/audio`, `/camera`, `/notify`, and `/update`.
 
 use kerm_tui::{
-    NotifySettingsLabels, NotifySettingsValues, Theme, ThemePickerLabels, UpdateOverlayRef,
-    build_help_bar_line, list_window, modal_footer_esc_rect, render_horizontal_divider,
-    render_modal_frame, render_notify_settings_modal_with, render_theme_picker_modal_with,
-    render_update_overlay_with, sanitize_terminal_text, truncate_to_width,
+    NotifySettingsLabels, NotifySettingsValues, ThemePickerLabels, UpdateOverlayRef,
+    render_notify_settings_modal_with, render_theme_picker_modal_with, render_update_overlay_with,
 };
-use ratatui::{
-    Frame,
-    layout::{Constraint, Direction, Layout, Rect},
-    style::{Modifier, Style},
-    text::{Line, Span},
-    widgets::Paragraph,
-};
+use ratatui::{Frame, layout::Rect};
 use rust_i18n::t;
 
-use crate::state::{AppState, AudioPickerSection, AudioPickerState, CameraPickerState, Overlay};
+use crate::state::{AppState, LayoutRegions, Overlay};
 
 const MEET_NOTIFY_KEYS: NotifySettingsLabels<'static> = NotifySettingsLabels {
     title: "notify.title",
@@ -34,6 +26,15 @@ const MEET_NOTIFY_KEYS: NotifySettingsLabels<'static> = NotifySettingsLabels {
     hint_close: "help.close",
 };
 
+const MEET_THEME_KEYS: ThemePickerLabels<'static> = ThemePickerLabels {
+    title: "theme_picker.title",
+    current: "theme_picker.current",
+    custom: "theme_picker.custom",
+    preview: "theme_picker.preview",
+    apply: "theme_picker.apply",
+    cancel: "theme_picker.cancel",
+};
+
 /// Renders active centered modal overlays above `area`.
 pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     match &state.overlay {
@@ -47,18 +48,23 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
                 (&MEET_THEME_KEYS, |k| t!(k).into_owned()),
                 (&state.theme, &state.keymap.common),
             );
-            let mut regions = state.layout.get();
-            regions.overlay_modal = layout.modal;
-            regions.theme_list = layout.list;
-            regions.theme_list_offset = layout.offset;
-            regions.modal_cancel_btn = layout.cancel_btn.unwrap_or_default();
-            state.layout.set(regions);
+            state.layout.set(LayoutRegions {
+                overlay_modal: layout.modal,
+                theme_list: layout.list,
+                theme_list_offset: layout.offset,
+                modal_cancel_btn: layout.cancel_btn.unwrap_or_default(),
+                ..state.layout.get()
+            });
         }
         Overlay::KeymapPicker(picker) => {
             super::help::render_keymap_picker(frame, area, state, picker);
         }
-        Overlay::AudioPicker(picker) => render_audio_picker(frame, area, state, picker),
-        Overlay::CameraPicker(picker) => render_camera_picker(frame, area, state, picker),
+        Overlay::AudioPicker(picker) => {
+            super::device_pickers::render_audio_picker(frame, area, state, picker);
+        }
+        Overlay::CameraPicker(picker) => {
+            super::device_pickers::render_camera_picker(frame, area, state, picker);
+        }
         Overlay::NotifySettings(modal) => render_notify_settings(frame, area, state, *modal),
         Overlay::Update(m) => render_meet_update_overlay(
             frame,
@@ -94,7 +100,7 @@ fn render_notify_settings(
         ),
         &state.theme,
     );
-    state.layout.set(crate::state::LayoutRegions {
+    state.layout.set(LayoutRegions {
         overlay_modal: layout.modal,
         notify_list: layout.list,
         modal_cancel_btn: layout.cancel_btn.unwrap_or_default(),
@@ -117,226 +123,10 @@ fn render_meet_update_overlay(
         }),
         (&state.theme, &state.keymap.common),
     );
-    state.layout.set(crate::state::LayoutRegions {
+    state.layout.set(LayoutRegions {
         overlay_modal: layout.modal,
         overlay_max_scroll: layout.max_scroll,
         modal_cancel_btn: layout.cancel_btn.unwrap_or_default(),
         ..state.layout.get()
     });
-}
-
-const MEET_THEME_KEYS: ThemePickerLabels<'static> = ThemePickerLabels {
-    title: "theme_picker.title",
-    current: "theme_picker.current",
-    custom: "theme_picker.custom",
-    preview: "theme_picker.preview",
-    apply: "theme_picker.apply",
-    cancel: "theme_picker.cancel",
-};
-
-fn render_audio_picker(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    state: &AppState,
-    picker: &AudioPickerState,
-) {
-    let title = t!("audio_picker.title");
-    let modal = render_modal_frame(frame, area, (64, 18), &title, &state.theme);
-    let sections = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Min(4),
-            Constraint::Length(1),
-            Constraint::Min(4),
-            Constraint::Length(1),
-            Constraint::Length(1),
-        ])
-        .split(modal.inner);
-
-    let inputs = audio_device_items(&picker.devices.inputs);
-    let outputs = audio_device_items(&picker.devices.outputs);
-    render_device_section(
-        frame,
-        sections[0],
-        &t!("audio_picker.inputs_heading"),
-        &inputs,
-        (
-            picker.input_selected,
-            picker.section == AudioPickerSection::Input,
-            &state.theme,
-        ),
-    );
-    render_device_section(
-        frame,
-        sections[2],
-        &t!("audio_picker.outputs_heading"),
-        &outputs,
-        (
-            picker.output_selected,
-            picker.section == AudioPickerSection::Output,
-            &state.theme,
-        ),
-    );
-    render_horizontal_divider(frame, sections[3], &state.theme, false);
-    let (sw, app, can) = (
-        t!("audio_picker.switch"),
-        t!("device_picker.apply"),
-        t!("device_picker.cancel"),
-    );
-    let pairs = [
-        ("Tab", sw.as_ref()),
-        ("↵", app.as_ref()),
-        ("Esc", can.as_ref()),
-    ];
-    render_modal_footer(frame, modal.outer, sections[4], &pairs, state);
-}
-
-fn audio_device_items(devices: &[kerm_meet_media::AudioDeviceInfo]) -> Vec<(&str, bool)> {
-    devices
-        .iter()
-        .map(|d| (d.name.as_str(), d.is_default))
-        .collect()
-}
-
-fn render_camera_picker(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    state: &AppState,
-    picker: &CameraPickerState,
-) {
-    let title = t!("camera_picker.title");
-    let modal = render_modal_frame(frame, area, (64, 14), &title, &state.theme);
-
-    let sections = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Min(4),    // camera devices
-            Constraint::Length(1), // divider
-            Constraint::Length(1), // footer keycaps
-        ])
-        .split(modal.inner);
-
-    let items: Vec<(&str, bool)> = picker
-        .devices
-        .iter()
-        .map(|d| (d.name.as_str(), d.is_default))
-        .collect();
-    render_device_section(
-        frame,
-        sections[0],
-        &t!("camera_picker.heading"),
-        &items,
-        (picker.selected, true, &state.theme),
-    );
-    render_horizontal_divider(frame, sections[1], &state.theme, false);
-
-    let (app_lbl, can_lbl) = (t!("device_picker.apply"), t!("device_picker.cancel"));
-    let pairs = [("↵", app_lbl.as_ref()), ("Esc", can_lbl.as_ref())];
-    render_modal_footer(frame, modal.outer, sections[2], &pairs, state);
-}
-
-fn render_modal_footer(
-    frame: &mut Frame<'_>,
-    modal_outer: Rect,
-    area: Rect,
-    pairs: &[(&str, &str)],
-    state: &AppState,
-) {
-    let footer = build_help_bar_line(pairs, &state.theme);
-    frame.render_widget(Paragraph::new(footer), area);
-
-    let mut regions = state.layout.get();
-    regions.overlay_modal = modal_outer;
-    regions.modal_cancel_btn = modal_footer_esc_rect(area, pairs).unwrap_or_default();
-    state.layout.set(regions);
-}
-
-fn render_device_section(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    heading: &str,
-    devices: &[(&str, bool)],
-    ctx: (usize, bool, &Theme),
-) {
-    let (selected, focused, theme) = ctx;
-    let heading_color = if focused {
-        theme.accent
-    } else {
-        theme.text_muted
-    };
-    let max_rows = usize::from(area.height.saturating_sub(1));
-    let mut heading_spans = vec![Span::styled(
-        format!("  {heading}"),
-        Style::default()
-            .fg(heading_color)
-            .add_modifier(Modifier::BOLD),
-    )];
-    if max_rows > 0 && devices.len() > max_rows {
-        let pos = selected.min(devices.len().saturating_sub(1)) + 1;
-        heading_spans.push(Span::styled(
-            format!(" ({pos}/{})", devices.len()),
-            Style::default().fg(theme.text_muted),
-        ));
-    }
-    let mut lines = vec![Line::from(heading_spans)];
-
-    if devices.is_empty() {
-        lines.push(Line::from(Span::styled(
-            format!("    {}", t!("device_picker.empty")),
-            Style::default().fg(theme.text_muted),
-        )));
-    } else {
-        let (scroll_offset, _) = list_window(selected, devices.len(), max_rows);
-        let max_w = usize::from(area.width).saturating_sub(6);
-        for (idx, &(name, is_default)) in devices
-            .iter()
-            .enumerate()
-            .skip(scroll_offset)
-            .take(max_rows)
-        {
-            lines.push(format_device_row(
-                (name, is_default),
-                idx == selected,
-                focused,
-                max_w,
-                theme,
-            ));
-        }
-    }
-    frame.render_widget(Paragraph::new(lines), area);
-}
-
-fn format_device_row(
-    device: (&str, bool),
-    is_selected: bool,
-    focused: bool,
-    max_w: usize,
-    theme: &Theme,
-) -> Line<'static> {
-    let (name, is_default) = device;
-    let clean = sanitize_terminal_text(name);
-    let label = if is_default {
-        format!("{clean} ({})", t!("device_picker.default_tag"))
-    } else {
-        clean
-    };
-    let trimmed = truncate_to_width(&label, max_w);
-    let marker = if is_selected && focused {
-        "▸ "
-    } else if is_selected {
-        "• "
-    } else {
-        "  "
-    };
-    let style = if is_selected && focused {
-        theme.selection_style()
-    } else if is_selected {
-        Style::default().fg(theme.text).add_modifier(Modifier::BOLD)
-    } else {
-        Style::default().fg(theme.text_muted)
-    };
-    Line::from(vec![
-        Span::raw("  "),
-        Span::styled(format!("{marker}{trimmed}"), style),
-    ])
 }
