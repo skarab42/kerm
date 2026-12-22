@@ -1,4 +1,5 @@
-//! Inline `:emoji:` autocomplete provider across workspace custom and standard Unicode emojis.
+//! Inline `:emoji:` autocomplete provider across workspace custom, standard Unicode, and kChat
+//! system emojis.
 
 use std::{cmp::Reverse, collections::HashSet};
 
@@ -8,6 +9,7 @@ use kerm_app::{
 use kerm_chat_api::models::emoji::CustomEmoji;
 
 use super::MAX_INLINE_COMPLETIONS;
+use crate::reactions::KCHAT_SYSTEM_EMOJIS;
 
 struct RankedEmoji {
     exact: bool,
@@ -18,8 +20,9 @@ struct RankedEmoji {
     insert: String,
 }
 
-/// Returns up to 8 ranked `:emoji:` completions across workspace custom emojis and standard
-/// Unicode emojis (exact > prefix > fuzzy). Requires at least [`MIN_EMOJI_QUERY_LEN`] chars.
+/// Returns up to 8 ranked `:emoji:` completions across custom, Unicode, and kChat system emojis.
+///
+/// Ranks matches by exact > prefix > fuzzy and requires at least [`MIN_EMOJI_QUERY_LEN`] chars.
 #[must_use]
 pub fn complete_emojis(query: &str, custom_emojis: &[CustomEmoji]) -> Vec<SlashCompletion> {
     if query.len() < MIN_EMOJI_QUERY_LEN {
@@ -31,12 +34,17 @@ pub fn complete_emojis(query: &str, custom_emojis: &[CustomEmoji]) -> Vec<SlashC
     let mut seen: HashSet<String> = HashSet::new();
     let mut ranked: Vec<RankedEmoji> = Vec::new();
 
-    collect_custom_emojis(
-        custom_emojis,
+    collect_shortcode_emojis(
+        custom_emojis.iter().map(|emoji| emoji.name.as_str()),
         (&needle_lower, &fuzzy_query),
         (&mut matcher, &mut seen, &mut ranked),
     );
     collect_unicode_emojis(
+        (&needle_lower, &fuzzy_query),
+        (&mut matcher, &mut seen, &mut ranked),
+    );
+    collect_shortcode_emojis(
+        KCHAT_SYSTEM_EMOJIS.iter().copied(),
         (&needle_lower, &fuzzy_query),
         (&mut matcher, &mut seen, &mut ranked),
     );
@@ -63,8 +71,8 @@ pub fn complete_emojis(query: &str, custom_emojis: &[CustomEmoji]) -> Vec<SlashC
         .collect()
 }
 
-fn collect_custom_emojis(
-    custom_emojis: &[CustomEmoji],
+fn collect_shortcode_emojis<'a>(
+    names: impl IntoIterator<Item = &'a str>,
     (needle_lower, fuzzy_query): (&str, &FuzzyQuery),
     (matcher, seen, ranked): (
         &mut FuzzyMatcher,
@@ -72,8 +80,8 @@ fn collect_custom_emojis(
         &mut Vec<RankedEmoji>,
     ),
 ) {
-    for emoji in custom_emojis {
-        let name = sanitize_display_text(&emoji.name);
+    for raw_name in names {
+        let name = sanitize_display_text(raw_name);
         if name.is_empty() {
             continue;
         }

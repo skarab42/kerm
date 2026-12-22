@@ -3,15 +3,16 @@ use std::collections::{BTreeMap, HashMap};
 use kerm_chat_api::models::{
     channel::{Channel, ChannelType, ChannelUnreadSummary},
     post::{Post, PostList},
-    user::{CustomStatus, User},
+    user::{CustomStatus, PresenceState, User},
 };
 use serde_json::json;
 use uuid::Uuid;
 
 use super::{
-    SavedPostLookupContext, SwitcherItem, channel_display_target, dm_picker_candidates,
-    existing_dm_for_user, filtered_saved_posts, filtered_switcher_entries, filtered_switcher_items,
-    find_channel_by_query, find_exact_cached_user, ordered_pinned_posts, parse_custom_status_arg,
+    CUSTOM_STATUS_MAX_CHARS, SavedPostLookupContext, StatusCommandArg, SwitcherItem,
+    channel_display_target, dm_picker_candidates, existing_dm_for_user, filtered_saved_posts,
+    filtered_switcher_entries, filtered_switcher_items, find_channel_by_query,
+    find_exact_cached_user, ordered_pinned_posts, parse_status_command_arg,
 };
 use crate::domain::ChannelEntry;
 
@@ -219,24 +220,95 @@ fn filtered_saved_posts_matches_bot_account_override_username() -> Result<(), se
 }
 
 #[test]
-fn parse_custom_status_arg_handles_custom_prefix_and_emoji_shorthand() {
+fn parse_status_command_arg_handles_picker_presence_clear_and_unknown() {
+    assert_eq!(parse_status_command_arg(""), StatusCommandArg::OpenPicker);
     assert_eq!(
-        parse_custom_status_arg(":rocket: Shipping"),
-        Some(CustomStatus {
+        parse_status_command_arg("   "),
+        StatusCommandArg::OpenPicker
+    );
+    assert_eq!(
+        parse_status_command_arg("online"),
+        StatusCommandArg::Presence(PresenceState::Online)
+    );
+    assert_eq!(
+        parse_status_command_arg("  AWAY "),
+        StatusCommandArg::Presence(PresenceState::Away)
+    );
+    assert_eq!(
+        parse_status_command_arg("dnd"),
+        StatusCommandArg::Presence(PresenceState::Dnd)
+    );
+    assert_eq!(
+        parse_status_command_arg("offline"),
+        StatusCommandArg::Presence(PresenceState::Offline)
+    );
+    assert_eq!(
+        parse_status_command_arg("clear"),
+        StatusCommandArg::ClearCustom
+    );
+    assert_eq!(
+        parse_status_command_arg("UNSET"),
+        StatusCommandArg::ClearCustom
+    );
+    assert_eq!(
+        parse_status_command_arg("custom"),
+        StatusCommandArg::CustomUsage
+    );
+    assert_eq!(
+        parse_status_command_arg("CUSTOM   "),
+        StatusCommandArg::CustomUsage
+    );
+    assert_eq!(
+        parse_status_command_arg("customize"),
+        StatusCommandArg::Unknown("customize")
+    );
+    assert_eq!(
+        parse_status_command_arg("  bogus "),
+        StatusCommandArg::Unknown("bogus")
+    );
+}
+
+#[test]
+fn parse_status_command_arg_parses_and_clamps_custom_status() {
+    assert_eq!(
+        parse_status_command_arg(":rocket: Shipping"),
+        StatusCommandArg::SetCustom(CustomStatus {
             emoji: "rocket".to_owned(),
             text: "Shipping".to_owned(),
         })
     );
     assert_eq!(
-        parse_custom_status_arg("custom In a meeting"),
-        Some(CustomStatus {
+        parse_status_command_arg("custom In a meeting"),
+        StatusCommandArg::SetCustom(CustomStatus {
             emoji: "speech_balloon".to_owned(),
             text: "In a meeting".to_owned(),
         })
     );
-    assert_eq!(parse_custom_status_arg("online"), None);
-    assert_eq!(parse_custom_status_arg("custom"), None);
-    assert_eq!(parse_custom_status_arg("custom   "), None);
+    assert_eq!(
+        parse_status_command_arg("custom :coffee: Break"),
+        StatusCommandArg::SetCustom(CustomStatus {
+            emoji: "coffee".to_owned(),
+            text: "Break".to_owned(),
+        })
+    );
+
+    let long_emoji = format!(":rocket: {}", "é".repeat(CUSTOM_STATUS_MAX_CHARS + 25));
+    assert_eq!(
+        parse_status_command_arg(&long_emoji),
+        StatusCommandArg::SetCustom(CustomStatus {
+            emoji: "rocket".to_owned(),
+            text: "é".repeat(CUSTOM_STATUS_MAX_CHARS),
+        })
+    );
+
+    let long_custom = format!("custom {}", "x".repeat(CUSTOM_STATUS_MAX_CHARS + 10));
+    assert_eq!(
+        parse_status_command_arg(&long_custom),
+        StatusCommandArg::SetCustom(CustomStatus {
+            emoji: "speech_balloon".to_owned(),
+            text: "x".repeat(CUSTOM_STATUS_MAX_CHARS),
+        })
+    );
 }
 
 #[test]

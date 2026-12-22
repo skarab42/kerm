@@ -1,7 +1,7 @@
 //! `/status` slash command execution and presence / custom-status effect builders.
 
 use kerm_chat_api::models::user::{CustomStatus, PresenceState, UserStatus};
-use kerm_chat_core::lookup::parse_custom_status_arg;
+use kerm_chat_core::lookup::{StatusCommandArg, parse_status_command_arg};
 use kerm_tui::{
     BannerKind, ThemeCommandArg, ThemeEditTargetError, ThemeFileOutcome,
     normalize_custom_theme_name, parse_theme_command_arg, resolve_theme_edit_target,
@@ -14,28 +14,25 @@ use crate::{
     state::{AppState, MouseCapture, Overlay, StatusPickerState, ThemePickerState},
 };
 
-pub(super) fn cmd_status(state: &mut AppState, arg: Option<String>) -> Vec<Effect> {
-    let Some(raw) = arg else {
-        let current = state.me.as_ref().and_then(|me| state.statuses.get(&me.id));
-        state.open_overlay(Overlay::StatusPicker(StatusPickerState::open(current)));
-        return Vec::new();
-    };
-    let trimmed = raw.trim();
-    if trimmed.eq_ignore_ascii_case("clear") {
-        return emit_clear_custom_status(state);
+pub(super) fn cmd_status(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> {
+    match parse_status_command_arg(arg.unwrap_or("")) {
+        StatusCommandArg::OpenPicker => {
+            let current = state.me.as_ref().and_then(|me| state.statuses.get(&me.id));
+            state.open_overlay(Overlay::StatusPicker(StatusPickerState::open(current)));
+            Vec::new()
+        }
+        StatusCommandArg::Presence(status) => emit_status_update(state, status),
+        StatusCommandArg::ClearCustom => emit_clear_custom_status(state),
+        StatusCommandArg::CustomUsage => {
+            state.set_error(t!("cmd.custom_status_usage").into_owned());
+            Vec::new()
+        }
+        StatusCommandArg::SetCustom(custom) => emit_set_custom_status(state, custom),
+        StatusCommandArg::Unknown(trimmed) => {
+            state.set_error(t!("cmd.status_unknown", status = trimmed).into_owned());
+            Vec::new()
+        }
     }
-    if let Some(status) = PresenceState::parse_standard(trimmed) {
-        return emit_status_update(state, status);
-    }
-    if trimmed.eq_ignore_ascii_case("custom") {
-        state.set_error(t!("cmd.custom_status_usage").into_owned());
-        return Vec::new();
-    }
-    if let Some(custom) = parse_custom_status_arg(trimmed) {
-        return emit_set_custom_status(state, custom);
-    }
-    state.set_error(t!("cmd.status_unknown", status = trimmed).into_owned());
-    Vec::new()
 }
 
 fn emit_set_custom_status(state: &AppState, status: CustomStatus) -> Vec<Effect> {
