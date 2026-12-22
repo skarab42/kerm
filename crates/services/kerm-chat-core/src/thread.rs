@@ -11,8 +11,10 @@ use kerm_chat_api::models::{
 use uuid::Uuid;
 
 use self::merge::{
-    latest_timestamp_ms, merge_older_posts, merge_refresh, non_ephemeral_replies, sort_thread_posts,
+    cap_thread_buffer, latest_timestamp_ms, merge_older_posts, merge_refresh,
+    non_ephemeral_replies, sort_thread_posts, sync_root_reply_count,
 };
+pub use crate::model::MAX_THREAD_POSTS_BUFFER;
 use crate::{
     attachments::PendingAttachment,
     domain::PaginationState,
@@ -90,6 +92,8 @@ pub struct ThreadSession {
     pub in_flight_reply: Option<InFlightThreadReply>,
     /// Highest thread timestamp already acknowledged as read to the server.
     pub last_marked_read_at: Option<u64>,
+    /// `true` when older replies were evicted or withheld by [`MAX_THREAD_POSTS_BUFFER`].
+    pub truncated: bool,
 }
 
 impl ThreadSession {
@@ -109,6 +113,7 @@ impl ThreadSession {
             pending_attachments: Vec::new(),
             in_flight_reply: None,
             last_marked_read_at: None,
+            truncated: false,
         }
     }
 
@@ -174,21 +179,34 @@ impl ThreadSession {
             .into_values()
             .filter(|p| !is_deleted_post(p))
             .collect();
-        if is_older_page {
-            merge_older_posts(buffer, self.root_post_id, incoming);
+        let trimmed = if is_older_page {
+            merge_older_posts(buffer, self.root_post_id, incoming, MAX_THREAD_POSTS_BUFFER)
         } else {
-            merge_refresh(buffer, self.root_post_id, incoming, posts.has_next);
+            merge_refresh(
+                buffer,
+                self.root_post_id,
+                incoming,
+                posts.has_next,
+                MAX_THREAD_POSTS_BUFFER,
+            )
+        };
+        let has_capacity = buffer.posts.len() < MAX_THREAD_POSTS_BUFFER;
+        if !is_older_page && !posts.has_next {
+            self.truncated = trimmed;
+        } else {
+            self.truncated |= trimmed || (posts.has_next && !has_capacity);
         }
         self.sync_oldest_reply_id(buffer);
         if is_older_page
             || (was_loading || prev_oldest.is_none()) && self.pagination != PaginationState::Loading
         {
             let advanced = !is_older_page || self.oldest_reply_id != prev_oldest;
-            self.pagination = if posts.has_next && self.oldest_reply_id.is_some() && advanced {
-                PaginationState::HasMore
-            } else {
-                PaginationState::Exhausted
-            };
+            self.pagination =
+                if posts.has_next && self.oldest_reply_id.is_some() && advanced && has_capacity {
+                    PaginationState::HasMore
+                } else {
+                    PaginationState::Exhausted
+                };
         }
         if !is_older_page {
             self.loading = false;
@@ -281,6 +299,7 @@ impl ThreadSession {
         } else {
             buffer.posts.push(post);
             sort_thread_posts(buffer, self.root_post_id);
+            self.truncated |= cap_thread_buffer(buffer, self.root_post_id, MAX_THREAD_POSTS_BUFFER);
             ThreadUpsertOutcome::Inserted
         };
         self.sync_oldest_reply_id(buffer);
@@ -304,25 +323,8 @@ impl ThreadSession {
         thread_buffer: &PostBuffer,
         channel_buffer: &mut PostBuffer,
     ) -> bool {
-        let loaded = u64::try_from(self.reply_count(thread_buffer)).unwrap_or(u64::MAX);
-        let is_exact = self.pagination == PaginationState::Exhausted;
-        let Some(root) = channel_buffer
-            .posts
-            .iter_mut()
-            .find(|p| p.id == self.root_post_id)
-        else {
-            return false;
-        };
-        let next = if is_exact {
-            loaded
-        } else {
-            root.reply_count.max(loaded)
-        };
-        if root.reply_count == next {
-            return false;
-        }
-        root.reply_count = next;
-        true
+        let is_exact = self.pagination == PaginationState::Exhausted && !self.truncated;
+        sync_root_reply_count(self.root_post_id, is_exact, thread_buffer, channel_buffer)
     }
 
     fn sync_oldest_reply_id(&mut self, buffer: &PostBuffer) {

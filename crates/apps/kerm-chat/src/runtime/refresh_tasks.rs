@@ -1,5 +1,7 @@
 //! Asynchronous background refresh tasks for workspace metadata, drafts, servers, and conferences.
 
+use std::time::Duration;
+
 use kerm_chat_api::{ChatClient, Subdomain};
 use kerm_chat_core::{
     loader::{
@@ -11,9 +13,13 @@ use kerm_chat_core::{
 use tracing::warn;
 use uuid::Uuid;
 
-use super::{RuntimeContext, draft_tasks::PendingDraftWrites, unauthorized_action};
+use super::{RuntimeContext, draft_tasks::PendingDraftWrites, send_action, unauthorized_action};
 use crate::action::{Action, QueryEffect, WorkspaceAction};
 
+pub(super) const USER_REFRESH_DEBOUNCE: Duration = Duration::from_millis(50);
+pub(super) const MAX_USER_REFRESH_BATCH: usize = 100;
+
+#[derive(Clone, PartialEq, Eq)]
 pub(super) struct WorkspaceRefreshParams {
     pub(super) generation: u64,
     pub(super) subdomain: Subdomain,
@@ -52,15 +58,7 @@ pub(super) fn spawn_workspace_refresh(
             generation,
             subdomain,
             user_ids,
-        } => ctx.spawn_api_action(move |api, env_display| async move {
-            match refresh_users(&api, &subdomain, &user_ids).await {
-                Ok(users) => Some(Action::Workspace(WorkspaceAction::UsersRefreshed {
-                    generation,
-                    users,
-                })),
-                Err(err) => unauthorized_action(&err, &env_display, generation),
-            }
-        }),
+        } => spawn_refresh_users(ctx, generation, subdomain, user_ids),
         QueryEffect::RefreshCustomEmojis {
             generation,
             subdomain,
@@ -282,4 +280,45 @@ fn spawn_coalesced_refresh<T, F, Fut>(
             }
         }
     });
+}
+
+fn spawn_refresh_users(
+    ctx: &RuntimeContext,
+    generation: u64,
+    subdomain: Subdomain,
+    user_ids: Vec<Uuid>,
+) {
+    let Some(api) = ctx.api.clone() else {
+        return;
+    };
+    let tx = ctx.tx.clone();
+    let env_display = ctx.env_display();
+    let meta = WorkspaceRefreshParams {
+        generation,
+        subdomain,
+    };
+    ctx.users_refresh
+        .enqueue_and_spawn(meta, user_ids, move |next, batch| {
+            let api = api.clone();
+            let tx = tx.clone();
+            let env_display = env_display.clone();
+            async move {
+                let action = match refresh_users(&api, &next.subdomain, &batch).await {
+                    Ok(users) => Some(Action::Workspace(WorkspaceAction::UsersRefreshed {
+                        generation: next.generation,
+                        users,
+                    })),
+                    Err(err) => unauthorized_action(&err, &env_display, next.generation),
+                };
+                let Some(action) = action else {
+                    return false;
+                };
+                let stop_pending = matches!(
+                    action,
+                    Action::Workspace(WorkspaceAction::AuthFailed { .. })
+                );
+                send_action(&tx, action).await;
+                stop_pending
+            }
+        });
 }

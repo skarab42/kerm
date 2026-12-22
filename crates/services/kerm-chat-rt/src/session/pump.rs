@@ -121,6 +121,7 @@ async fn handle_timer_tick(
             .execute_due(ws, session, socket_id, &mut hb.dropped_events)
             .await?;
     }
+    let _ = flush_lagged(session.tx, &mut hb.dropped_events);
     if hb.deadline <= now {
         handle_heartbeat_timeout(ws, hb).await?;
     }
@@ -242,7 +243,10 @@ async fn handle_text_frame(
 ) -> Result<(), RealtimeError> {
     let frame: IncomingFrame = serde_json::from_str(text)?;
     match frame.event.as_str() {
-        EVENT_PONG => hb.awaiting_pong = false,
+        EVENT_PONG => {
+            hb.awaiting_pong = false;
+            let _ = flush_lagged(session.tx, &mut hb.dropped_events);
+        }
         EVENT_PING => ws.send(Message::Text(encode_pong().into())).await?,
         EVENT_SUBSCRIPTION_SUCCEEDED => {
             if let Some(channel) = frame.channel {
@@ -291,49 +295,52 @@ const fn requires_resync_if_dropped(event: &RealtimeEvent) -> bool {
     )
 }
 
-/// Delivers a realtime event without ever blocking the WebSocket pump. A slow UI consumer must
-/// never stall frame pumping: missed heartbeats make Pusher drop the connection, and each
-/// reconnect triggers an API resync, which under load self-sustains into a reconnect storm.
-///
-/// If non-ephemeral events are dropped while the channel is full, a [`RealtimeEvent::Lagged`]
-/// notification is emitted as soon as capacity frees up so the consumer can resynchronize.
+fn record_drop(event: &RealtimeEvent, dropped_events: &mut usize) {
+    if requires_resync_if_dropped(event) {
+        *dropped_events = dropped_events.saturating_add(1);
+    }
+    warn!(
+        dropped = *dropped_events,
+        "dropped realtime event (consumer backlog)"
+    );
+}
+
+fn flush_lagged(tx: &mpsc::Sender<RealtimeEvent>, dropped_events: &mut usize) -> bool {
+    if *dropped_events == 0 {
+        return true;
+    }
+    match tx.try_send(RealtimeEvent::Lagged {
+        dropped: *dropped_events,
+    }) {
+        Ok(()) => {
+            *dropped_events = 0;
+            true
+        }
+        Err(TrySendError::Full(_)) => false,
+        Err(TrySendError::Closed(_)) => {
+            debug!("realtime consumer channel closed; dropping lagged notification");
+            false
+        }
+    }
+}
+
+/// Delivers a realtime event without blocking the WebSocket pump so a slow consumer never stalls
+/// heartbeats. Dropped non-ephemeral events trigger [`RealtimeEvent::Lagged`] once capacity frees
+/// up (including on heartbeat ticks and pongs).
 pub(super) fn emit(
     tx: &mpsc::Sender<RealtimeEvent>,
     event: RealtimeEvent,
     dropped_events: &mut usize,
 ) {
-    if *dropped_events > 0 {
-        match tx.try_send(RealtimeEvent::Lagged {
-            dropped: *dropped_events,
-        }) {
-            Ok(()) => *dropped_events = 0,
-            Err(TrySendError::Full(_)) => {
-                if requires_resync_if_dropped(&event) {
-                    *dropped_events = dropped_events.saturating_add(1);
-                }
-                warn!(
-                    dropped = *dropped_events,
-                    "dropped realtime event (consumer backlog)"
-                );
-                return;
-            }
-            Err(TrySendError::Closed(_)) => {
-                debug!("realtime consumer channel closed; dropping event");
-                return;
-            }
+    if !flush_lagged(tx, dropped_events) {
+        if !tx.is_closed() {
+            record_drop(&event, dropped_events);
         }
+        return;
     }
     match tx.try_send(event) {
         Ok(()) => {}
-        Err(TrySendError::Full(dropped)) => {
-            if requires_resync_if_dropped(&dropped) {
-                *dropped_events = dropped_events.saturating_add(1);
-            }
-            warn!(
-                dropped = *dropped_events,
-                "dropped realtime event (consumer backlog)"
-            );
-        }
+        Err(TrySendError::Full(dropped)) => record_drop(&dropped, dropped_events),
         Err(TrySendError::Closed(_)) => {
             debug!("realtime consumer channel closed; dropping event");
         }
@@ -344,11 +351,145 @@ pub(super) fn emit(
 mod tests {
     use std::time::Duration;
 
-    use tokio::sync::mpsc;
+    use futures_util::StreamExt;
+    use kerm_chat_api::{BearerToken, ChatClient};
+    use tokio::{net::TcpListener, sync::mpsc};
+    use tokio_tungstenite::{accept_async, connect_async};
     use uuid::Uuid;
 
-    use super::{deadline_after, emit};
-    use crate::event::{EventScope, RealtimeEvent};
+    use super::{
+        HeartbeatState, SubscriptionRetryQueue, WsStream, deadline_after, emit, handle_text_frame,
+        pump_step,
+    };
+    use crate::{
+        event::{EventScope, RealtimeEvent},
+        session::{PusherConfig, SessionState},
+    };
+
+    async fn loopback_ws_client()
+    -> Result<(WsStream, tokio::task::JoinHandle<()>), Box<dyn std::error::Error>> {
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let addr = listener.local_addr()?;
+        let server = tokio::spawn(async move {
+            if let Ok((stream, _)) = listener.accept().await
+                && let Ok(mut ws) = accept_async(stream).await
+            {
+                while ws.next().await.is_some() {}
+            }
+        });
+        let (ws, _) = connect_async(format!("ws://{addr}")).await?;
+        Ok((ws, server))
+    }
+
+    fn overflow_once(tx: &mpsc::Sender<RealtimeEvent>, dropped: &mut usize) {
+        emit(
+            tx,
+            RealtimeEvent::Subscribed {
+                channel: "private-a".to_owned(),
+            },
+            dropped,
+        );
+        emit(
+            tx,
+            RealtimeEvent::Domain {
+                scope: EventScope::Posts,
+                event_name: "posted".to_owned(),
+                channel: None,
+                data: None,
+            },
+            dropped,
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn heartbeat_tick_flushes_lagged_after_backlog_burst_without_new_domain_frames()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (mut ws, server) = loopback_ws_client().await?;
+        let api = ChatClient::new(&BearerToken::parse("ik_pump_test_token")?)?;
+        let config = PusherConfig::new(Vec::new());
+        let (tx, mut rx) = mpsc::channel(1);
+        let (_cmd_tx, mut cmd_rx) = mpsc::channel(1);
+        let mut session = SessionState {
+            api: &api,
+            config: &config,
+            tx: &tx,
+            watched_channel: None,
+            client_event_seq: 0,
+        };
+        let activity_timeout = Duration::from_secs(10);
+        let mut hb = HeartbeatState {
+            awaiting_pong: false,
+            cmd_open: true,
+            deadline: deadline_after(activity_timeout),
+            activity_timeout,
+            pong_timeout: Duration::from_secs(5),
+            dropped_events: 0,
+            retries: SubscriptionRetryQueue::default(),
+        };
+
+        overflow_once(&tx, &mut hb.dropped_events);
+        assert_eq!(hb.dropped_events, 1);
+        assert!(rx.try_recv().is_ok());
+
+        tokio::time::advance(activity_timeout).await;
+        let closed = pump_step(&mut ws, &mut session, &mut cmd_rx, "1.1", &mut hb).await?;
+        assert!(!closed);
+        assert!(hb.awaiting_pong);
+        assert_eq!(hb.dropped_events, 0);
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(RealtimeEvent::Lagged { dropped: 1 })
+        ));
+
+        server.abort();
+        Ok(())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn pong_frame_flushes_lagged_after_backlog_burst()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (mut ws, server) = loopback_ws_client().await?;
+        let api = ChatClient::new(&BearerToken::parse("ik_pump_test_token")?)?;
+        let config = PusherConfig::new(Vec::new());
+        let (tx, mut rx) = mpsc::channel(1);
+        let mut session = SessionState {
+            api: &api,
+            config: &config,
+            tx: &tx,
+            watched_channel: None,
+            client_event_seq: 0,
+        };
+        let mut hb = HeartbeatState {
+            awaiting_pong: true,
+            cmd_open: true,
+            deadline: deadline_after(Duration::from_secs(10)),
+            activity_timeout: Duration::from_secs(10),
+            pong_timeout: Duration::from_secs(5),
+            dropped_events: 0,
+            retries: SubscriptionRetryQueue::default(),
+        };
+
+        overflow_once(&tx, &mut hb.dropped_events);
+        assert_eq!(hb.dropped_events, 1);
+        assert!(rx.try_recv().is_ok());
+
+        handle_text_frame(
+            &mut ws,
+            r#"{"event":"pusher:pong","data":"{}"}"#,
+            &mut session,
+            &mut hb,
+        )
+        .await?;
+        assert!(!hb.awaiting_pong);
+        assert_eq!(hb.dropped_events, 0);
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(RealtimeEvent::Lagged { dropped: 1 })
+        ));
+
+        server.abort();
+        Ok(())
+    }
 
     #[test]
     fn deadline_after_clamps_overflowing_durations_without_panicking() {
