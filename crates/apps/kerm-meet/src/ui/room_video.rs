@@ -177,7 +177,7 @@ mod tests {
         });
         let expected_fg = state.theme.nick_color(bare_nick);
 
-        for (locale, expected_tag) in [("en", "(you)"), ("fr", "(vous)")] {
+        for (locale, expected_tag) in [("en", "(you)"), ("fr", "(toi)")] {
             let _guard = TestLocaleGuard::set(locale);
             let expected_display = format!("{bare_nick} {expected_tag}");
             assert_ne!(

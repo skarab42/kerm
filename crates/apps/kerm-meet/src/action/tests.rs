@@ -2421,3 +2421,220 @@ fn profile_auto_nick_prefills_unmodified_lobby_and_never_overwrites_user_input()
     assert_eq!(state.nick_input, "Alice Martin!");
     Ok(())
 }
+
+fn left_click_action(column: u16, row: u16) -> Action {
+    Action::Mouse(MouseEvent {
+        kind: MouseEventKind::Down(crossterm::event::MouseButton::Left),
+        column,
+        row,
+        modifiers: KeyModifiers::NONE,
+    })
+}
+
+fn sample_multi_audio_devices() -> kerm_meet_media::AudioDevices {
+    use kerm_meet_media::{AudioDeviceInfo, AudioDevices};
+
+    AudioDevices {
+        inputs: vec![
+            AudioDeviceInfo {
+                name: "Built-in Mic".to_owned(),
+                is_default: true,
+            },
+            AudioDeviceInfo {
+                name: "USB Mic".to_owned(),
+                is_default: false,
+            },
+        ],
+        outputs: vec![
+            AudioDeviceInfo {
+                name: "Built-in Speakers".to_owned(),
+                is_default: true,
+            },
+            AudioDeviceInfo {
+                name: "Headphones".to_owned(),
+                is_default: false,
+            },
+        ],
+    }
+}
+
+#[test]
+fn audio_picker_mouse_click_selects_input_row() -> Result<(), Box<dyn std::error::Error>> {
+    use kerm_meet_media::VoiceCommand;
+    use ratatui::{Terminal, backend::TestBackend};
+
+    use crate::state::AudioPickerState;
+
+    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    state.begin_room_join("standup-dev".to_owned());
+    state.overlay = Overlay::AudioPicker(AudioPickerState::open(
+        sample_multi_audio_devices(),
+        None,
+        None,
+    ));
+    let mut terminal = Terminal::new(TestBackend::new(100, 30))?;
+    terminal.draw(|frame| crate::ui::draw(frame, &state))?;
+    let regions = state.layout.get();
+    assert!(regions.audio_input_list.height >= 2);
+
+    let heading_fx = reduce(
+        &mut state,
+        left_click_action(
+            regions.audio_input_list.x + 2,
+            regions.audio_input_list.y - 1,
+        ),
+    );
+    assert_eq!(heading_fx, Vec::new());
+    assert!(matches!(state.overlay, Overlay::AudioPicker(_)));
+
+    let input_fx = reduce(
+        &mut state,
+        left_click_action(
+            regions.audio_input_list.x + 2,
+            regions.audio_input_list.y + 1,
+        ),
+    );
+    assert_eq!(state.overlay, Overlay::None);
+    assert_eq!(state.preferred_input.as_deref(), Some("USB Mic"));
+    assert_eq!(state.preferred_output.as_deref(), Some("Built-in Speakers"));
+    assert_eq!(
+        input_fx,
+        vec![
+            Effect::SendVoiceCommand(VoiceCommand::SelectDevices {
+                input: Some("USB Mic".to_owned()),
+                output: Some("Built-in Speakers".to_owned()),
+            }),
+            Effect::SaveAudioDevices {
+                input: Some("USB Mic".to_owned()),
+                output: Some("Built-in Speakers".to_owned()),
+            },
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn audio_picker_mouse_click_selects_output_row() -> Result<(), Box<dyn std::error::Error>> {
+    use kerm_meet_media::VoiceCommand;
+    use ratatui::{Terminal, backend::TestBackend};
+
+    use crate::state::AudioPickerState;
+
+    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    state.begin_room_join("standup-dev".to_owned());
+    state.preferred_input = Some("USB Mic".to_owned());
+    state.overlay = Overlay::AudioPicker(AudioPickerState::open(
+        sample_multi_audio_devices(),
+        state.preferred_input.as_deref(),
+        None,
+    ));
+    let mut terminal = Terminal::new(TestBackend::new(100, 30))?;
+    terminal.draw(|frame| crate::ui::draw(frame, &state))?;
+    let regions = state.layout.get();
+    assert!(regions.audio_output_list.height >= 2);
+
+    let output_fx = reduce(
+        &mut state,
+        left_click_action(
+            regions.audio_output_list.x + 2,
+            regions.audio_output_list.y + 1,
+        ),
+    );
+    assert_eq!(state.overlay, Overlay::None);
+    assert_eq!(state.preferred_input.as_deref(), Some("USB Mic"));
+    assert_eq!(state.preferred_output.as_deref(), Some("Headphones"));
+    assert_eq!(
+        output_fx,
+        vec![
+            Effect::SendVoiceCommand(VoiceCommand::SelectDevices {
+                input: Some("USB Mic".to_owned()),
+                output: Some("Headphones".to_owned()),
+            }),
+            Effect::SaveAudioDevices {
+                input: Some("USB Mic".to_owned()),
+                output: Some("Headphones".to_owned()),
+            },
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn camera_picker_mouse_click_selects_device_row() -> Result<(), Box<dyn std::error::Error>> {
+    use kerm_meet_media::{CameraDeviceStatus, VoiceCommand};
+    use ratatui::{Terminal, backend::TestBackend};
+
+    use crate::state::CameraPickerState;
+
+    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    state.begin_room_join("standup-dev".to_owned());
+    state.camera_status = CameraDeviceStatus::Unavailable {
+        reason: "disconnected".to_owned(),
+    };
+    state.overlay = Overlay::CameraPicker(CameraPickerState::open(sample_camera_devices(), None));
+    let mut terminal = Terminal::new(TestBackend::new(100, 30))?;
+    terminal.draw(|frame| crate::ui::draw(frame, &state))?;
+    let regions = state.layout.get();
+    assert!(regions.camera_list.height >= 2);
+
+    let heading_fx = reduce(
+        &mut state,
+        left_click_action(regions.camera_list.x + 2, regions.camera_list.y - 1),
+    );
+    assert_eq!(heading_fx, Vec::new());
+    assert!(matches!(state.overlay, Overlay::CameraPicker(_)));
+
+    let expected_name = sample_camera_devices()[1].name.clone();
+    let cam_fx = reduce(
+        &mut state,
+        left_click_action(regions.camera_list.x + 2, regions.camera_list.y + 1),
+    );
+    assert_eq!(state.overlay, Overlay::None);
+    assert_eq!(
+        state.preferred_camera.as_deref(),
+        Some(expected_name.as_str())
+    );
+    assert_eq!(state.camera_status, CameraDeviceStatus::Idle);
+    assert_eq!(
+        cam_fx,
+        vec![
+            Effect::SendVoiceCommand(VoiceCommand::SelectCamera(Some(expected_name.clone()))),
+            Effect::SaveCameraDevice(Some(expected_name)),
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn empty_device_pickers_ignore_mouse_clicks() -> Result<(), Box<dyn std::error::Error>> {
+    use kerm_meet_media::AudioDevices;
+    use ratatui::{Terminal, backend::TestBackend};
+
+    use crate::state::{AudioPickerState, CameraPickerState};
+
+    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    state.begin_room_join("standup-dev".to_owned());
+    let mut terminal = Terminal::new(TestBackend::new(100, 30))?;
+
+    state.overlay =
+        Overlay::AudioPicker(AudioPickerState::open(AudioDevices::default(), None, None));
+    terminal.draw(|frame| crate::ui::draw(frame, &state))?;
+    let regions = state.layout.get();
+    let audio_fx = reduce(
+        &mut state,
+        left_click_action(regions.overlay_modal.x + 4, regions.overlay_modal.y + 3),
+    );
+    assert_eq!(audio_fx, Vec::new());
+    assert!(matches!(state.overlay, Overlay::AudioPicker(_)));
+
+    state.overlay = Overlay::CameraPicker(CameraPickerState::open(Vec::new(), None));
+    terminal.draw(|frame| crate::ui::draw(frame, &state))?;
+    let regions = state.layout.get();
+    let cam_fx = reduce(
+        &mut state,
+        left_click_action(regions.overlay_modal.x + 4, regions.overlay_modal.y + 3),
+    );
+    assert_eq!(cam_fx, Vec::new());
+    assert!(matches!(state.overlay, Overlay::CameraPicker(_)));
+    Ok(())
+}

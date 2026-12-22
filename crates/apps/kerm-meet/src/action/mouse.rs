@@ -1,12 +1,13 @@
 //! Mouse click and scroll hit-testing using recorded [`crate::state::LayoutRegions`].
 
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
-use kerm_tui::{hit_list_row, notify_item_at_row, scroll_help_modal};
-use ratatui::layout::Position;
+use kerm_tui::{NamedPickerRegistry, hit_list_row, notify_item_at_row, scroll_help_modal};
+use ratatui::layout::{Position, Rect};
 
 use super::{Effect, lobby::try_join_room, notify, overlays, video};
 use crate::state::{
-    AppState, LayoutRegions, LobbyField, Overlay, RoomFocus, Screen, VideoStageSource,
+    AppState, AudioPickerSection, LayoutRegions, LobbyField, Overlay, RoomFocus, Screen,
+    VideoStageSource,
 };
 
 pub(super) fn handle_mouse(state: &mut AppState, ev: MouseEvent) -> Vec<Effect> {
@@ -113,42 +114,105 @@ fn handle_overlay_click(
     regions: LayoutRegions,
 ) -> Vec<Effect> {
     if !regions.overlay_modal.contains(pos) || regions.modal_cancel_btn.contains(pos) {
-        if let Overlay::ThemePicker(picker) = &state.overlay {
-            let orig = picker.original.clone();
-            overlays::cancel_theme_picker(state, &orig);
-        } else {
-            state.overlay = Overlay::None;
-            state.keymap.reset_pending();
-            state.sync_composer_focus();
-        }
+        dismiss_overlay_click(state);
         return Vec::new();
     }
-    if matches!(state.overlay, Overlay::ThemePicker(_))
-        && let Some(name) = hit_list_row(
+    match &state.overlay {
+        Overlay::ThemePicker(_) => hit_named_picker(
             regions.theme_list,
             regions.theme_list_offset,
-            state.theme_registry.entries().len(),
+            &state.theme_registry,
             pos,
         )
-        .and_then(|idx| state.theme_registry.entries().get(idx))
-        .map(|entry| entry.name.clone())
-    {
-        return overlays::apply_theme_picker(state, &name);
-    }
-    if matches!(state.overlay, Overlay::KeymapPicker(_))
-        && let Some(name) = hit_list_row(
+        .map_or_else(Vec::new, |name| overlays::apply_theme_picker(state, &name)),
+        Overlay::KeymapPicker(_) => hit_named_picker(
             regions.keymap_list,
             regions.keymap_list_offset,
-            state.keymap_registry.entries().len(),
+            &state.keymap_registry,
             pos,
         )
-        .and_then(|idx| state.keymap_registry.entries().get(idx))
-        .map(|entry| entry.name.clone())
-    {
-        return overlays::apply_keymap_picker(state, &name);
+        .map_or_else(Vec::new, |name| overlays::apply_keymap_picker(state, &name)),
+        Overlay::AudioPicker(_) => click_audio_picker(state, pos, regions),
+        Overlay::CameraPicker(_) => click_camera_picker(state, pos, regions),
+        Overlay::NotifySettings(_) => click_notify_settings(state, pos, regions),
+        Overlay::None | Overlay::Help { .. } | Overlay::Update(_) | Overlay::WhatsNew(_) => {
+            Vec::new()
+        }
     }
-    if matches!(state.overlay, Overlay::NotifySettings(_))
-        && regions.notify_list.contains(pos)
+}
+
+fn dismiss_overlay_click(state: &mut AppState) {
+    if let Overlay::ThemePicker(picker) = &state.overlay {
+        let orig = picker.original.clone();
+        overlays::cancel_theme_picker(state, &orig);
+    } else {
+        state.overlay = Overlay::None;
+        state.keymap.reset_pending();
+        state.sync_composer_focus();
+    }
+}
+
+fn hit_named_picker<R: NamedPickerRegistry>(
+    rect: Rect,
+    offset: usize,
+    registry: &R,
+    pos: Position,
+) -> Option<String> {
+    hit_list_row(rect, offset, registry.entry_count(), pos)
+        .and_then(|idx| registry.entry_name_at(idx))
+        .map(str::to_owned)
+}
+
+fn click_audio_picker(state: &mut AppState, pos: Position, regions: LayoutRegions) -> Vec<Effect> {
+    let Overlay::AudioPicker(picker) = &mut state.overlay else {
+        return Vec::new();
+    };
+    if let Some(idx) = hit_list_row(
+        regions.audio_input_list,
+        regions.audio_input_offset,
+        picker.devices.inputs.len(),
+        pos,
+    ) {
+        picker.section = AudioPickerSection::Input;
+        picker.input_selected = idx;
+    } else if let Some(idx) = hit_list_row(
+        regions.audio_output_list,
+        regions.audio_output_offset,
+        picker.devices.outputs.len(),
+        pos,
+    ) {
+        picker.section = AudioPickerSection::Output;
+        picker.output_selected = idx;
+    } else {
+        return Vec::new();
+    }
+    let snapshot = picker.clone();
+    overlays::apply_audio_picker(state, &snapshot)
+}
+
+fn click_camera_picker(state: &mut AppState, pos: Position, regions: LayoutRegions) -> Vec<Effect> {
+    let Overlay::CameraPicker(picker) = &mut state.overlay else {
+        return Vec::new();
+    };
+    let Some(idx) = hit_list_row(
+        regions.camera_list,
+        regions.camera_list_offset,
+        picker.devices.len(),
+        pos,
+    ) else {
+        return Vec::new();
+    };
+    picker.selected = idx;
+    let snapshot = picker.clone();
+    overlays::apply_camera_picker(state, &snapshot)
+}
+
+fn click_notify_settings(
+    state: &mut AppState,
+    pos: Position,
+    regions: LayoutRegions,
+) -> Vec<Effect> {
+    if regions.notify_list.contains(pos)
         && let Some(idx) = notify_item_at_row(pos.y.saturating_sub(regions.notify_list.y))
     {
         if let Overlay::NotifySettings(modal) = &mut state.overlay {

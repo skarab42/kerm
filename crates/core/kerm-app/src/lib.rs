@@ -39,7 +39,7 @@ pub use fuzzy::{FuzzyMatcher, FuzzyQuery};
 pub use history::InputHistory;
 pub use i18n::{
     FALLBACK_LOCALE, LocaleGuard, SUPPORTED_LOCALES, detect_locale, extract_toml_keys,
-    normalize_locale,
+    find_french_formal_register_violations, normalize_locale,
 };
 pub use markdown_scan::{ChatTokenKind, ChatTokenMatch, find_chat_tokens};
 pub use media::RgbaFrame;
