@@ -1134,3 +1134,34 @@ fn highlight_code_lines_falls_back_to_plain_spans_on_unknown_monochrome_and_empt
         assert_eq!(rows, expected, "expected plain fallback for {filename}");
     }
 }
+
+#[test]
+fn render_markdown_re_sanitizes_decoded_char_refs_and_preserves_benign_refs() {
+    let theme = Theme::from_preset(ThemePreset::Charm);
+    let md = "ok &#x202e;spoof &#27;[31mred &#x200b;&#xfeff;&lrm;&ZeroWidthSpace; \
+              It&#39;s &#65; &#128640;\n\n```&#x202e;rs\nlet x = 1;\n```";
+    let rendered = render_markdown(md, &theme);
+    let joined: String = rendered
+        .lines
+        .iter()
+        .flat_map(|line| line.spans.iter())
+        .map(|span| span.content.as_ref())
+        .collect();
+
+    assert!(!joined.contains('\u{202e}'), "BiDi leaked: {joined:?}");
+    assert!(!joined.contains('\x1b'), "ESC leaked: {joined:?}");
+    assert!(!joined.contains('\u{200b}'), "ZWSP leaked: {joined:?}");
+    assert!(!joined.contains('\u{feff}'), "BOM leaked: {joined:?}");
+    assert!(
+        !joined.chars().any(char::is_control),
+        "control char leaked: {joined:?}"
+    );
+    assert!(
+        !joined.chars().any(kerm_app::text::is_bidi_override),
+        "BiDi override leaked: {joined:?}"
+    );
+    assert!(joined.contains("ok spoof "), "got: {joined:?}");
+    assert!(joined.contains("red"), "got: {joined:?}");
+    assert!(joined.contains("It's A 🚀"), "got: {joined:?}");
+    assert!(joined.contains("─ rs"), "got: {joined:?}");
+}

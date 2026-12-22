@@ -19,7 +19,7 @@ use self::{
     highlight::{CodeBlockState, CodeBlockStyles},
     style::{ChatTokenStyles, KermMarkdownStyle},
 };
-use crate::Theme;
+use crate::{Theme, text::sanitize_terminal_text};
 
 /// A styled terminal span with optional clickable HTTP(S) hyperlink metadata.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -203,7 +203,7 @@ fn process_line(line: Line<'_>, ctx: LineStyleContext) -> MarkdownLine {
         .map(|span| RawSpan {
             is_code: line_is_code_block || span.style == ctx.code_block.code,
             style: line.style.patch(span.style),
-            text: span.content.into_owned(),
+            text: sanitize_terminal_text(&span.content),
         })
         .collect();
     let kind = classify_line_kind(line_is_code_block, &raw, ctx.table_border_style);

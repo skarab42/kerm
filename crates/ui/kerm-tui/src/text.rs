@@ -1,12 +1,12 @@
 //! Terminal-specific text sanitization, Unicode-width truncation, and re-exported UI-agnostic
 //! text/time utilities.
 
+use kerm_app::text::sanitize_text_with;
 pub use kerm_app::text::{
-    format_date, format_hhmm, init_local_offset, replace_home_prefix,
+    format_date, format_hhmm, init_local_offset, is_bidi_override, replace_home_prefix,
     sanitize_display_multiline_text, sanitize_display_text, sanitize_pasted_text,
     strip_http_scheme, with_timezone_override,
 };
-use kerm_app::text::{is_bidi_override, sanitize_text_with};
 use ratatui::text::Span;
 use unicode_segmentation::UnicodeSegmentation;
 

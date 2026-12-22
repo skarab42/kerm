@@ -17,7 +17,7 @@ use syntect::{
 use tracing::warn;
 
 use super::{LinkedSpan, MarkdownLine, MarkdownLineKind, linked_span};
-use crate::Theme;
+use crate::{Theme, text::sanitize_terminal_text};
 
 const DARK_THEME_NAME: &str = "base16-ocean.dark";
 const LIGHT_THEME_NAME: &str = "InspiredGitHub";
@@ -77,7 +77,7 @@ impl CodeBlockState {
             .spans
             .last()
             .and_then(|span| span.content.strip_prefix("```"))
-            .map(str::to_owned);
+            .map(sanitize_terminal_text);
         let Some(info) = info else {
             return Some(render_plain_code_line(line, styles.code, styles.blockquote));
         };
@@ -231,7 +231,7 @@ fn build_code_line(
     let code_text = line
         .spans
         .pop()
-        .map_or_default(|span| span.content.into_owned());
+        .map_or_default(|span| sanitize_terminal_text(&span.content));
     let mut spans = render_code_prefixes(line.spans, line.style, blockquote_style);
     spans.extend(build_body(code_text));
     MarkdownLine {
@@ -253,7 +253,7 @@ fn render_code_prefixes(
             } else {
                 line_style.patch(span.style)
             };
-            linked_span(span.content.into_owned(), style, None)
+            linked_span(sanitize_terminal_text(&span.content), style, None)
         })
         .collect()
 }
