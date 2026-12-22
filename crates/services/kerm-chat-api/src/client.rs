@@ -44,6 +44,12 @@ use crate::{ApiError, BearerToken, HostResolver, Subdomain};
 /// Default request timeout for kChat HTTP calls.
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// Hard upper bound for JSON REST responses (16 `MiB`).
+const MAX_JSON_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
+
+/// Hard upper bound for discarded mutation response bodies (1 `MiB`).
+const MAX_DISCARD_RESPONSE_BYTES: usize = 1024 * 1024;
+
 /// Pagination cursor for [`ChatClient::list_channel_posts`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum PostPageCursor {
@@ -188,14 +194,14 @@ impl ChatClient {
     }
 
     async fn send_bytes(&self, request: RequestBuilder) -> Result<Vec<u8>, ApiError> {
-        self.send_bytes_bounded(request, None, false, RetryMode::None)
+        self.send_bytes_bounded(request, MAX_DISCARD_RESPONSE_BYTES, true, RetryMode::None)
             .await
     }
 
     async fn send_bytes_bounded(
         &self,
         request: RequestBuilder,
-        max_bytes: Option<usize>,
+        max_bytes: usize,
         truncate_at_limit: bool,
         retry_mode: RetryMode,
     ) -> Result<Vec<u8>, ApiError> {
@@ -223,7 +229,7 @@ impl ChatClient {
         retry_mode: RetryMode,
     ) -> Result<T, ApiError> {
         let bytes = self
-            .send_bytes_bounded(request, None, false, retry_mode)
+            .send_bytes_bounded(request, MAX_JSON_RESPONSE_BYTES, false, retry_mode)
             .await?;
         Ok(serde_json::from_slice(&bytes)?)
     }

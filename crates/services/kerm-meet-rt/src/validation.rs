@@ -189,8 +189,7 @@ pub fn build_xmpp_ws_url(
 
 /// Returns `true` if `raw` is an allowed Colibri WebSocket bridge-channel URL.
 ///
-/// Accepts `wss://` with any non-empty host, or plaintext `ws://` targeting loopback only
-/// (`127.0.0.1`, `localhost`, or `[::1]`), and rejects any URL containing embedded userinfo.
+/// Requires `wss://` with a non-empty host and rejects any URL containing embedded userinfo.
 #[must_use]
 pub fn is_allowed_colibri_ws_url(raw: &str) -> bool {
     let Ok(url) = Url::parse(raw) else {
@@ -199,14 +198,10 @@ pub fn is_allowed_colibri_ws_url(raw: &str) -> bool {
     if !url.username().is_empty() || url.password().is_some() {
         return false;
     }
-    let Some(host) = url.host_str().filter(|h| !h.is_empty()) else {
+    if url.host_str().is_none_or(str::is_empty) {
         return false;
-    };
-    match url.scheme() {
-        "wss" => true,
-        "ws" => matches!(host, "127.0.0.1" | "localhost" | "[::1]"),
-        _ => false,
     }
+    url.scheme() == "wss"
 }
 
 #[cfg(test)]
@@ -214,17 +209,22 @@ mod tests {
     use super::is_allowed_colibri_ws_url;
 
     #[test]
-    fn colibri_ws_url_accepts_wss_and_loopback_ws() {
+    fn colibri_ws_url_accepts_wss_only() {
         assert!(is_allowed_colibri_ws_url(
             "wss://kmeet.infomaniak.com/colibri-ws/abc/xyz"
         ));
-        assert!(is_allowed_colibri_ws_url("ws://127.0.0.1:45678/colibri-ws"));
-        assert!(is_allowed_colibri_ws_url("ws://localhost:45678/colibri-ws"));
-        assert!(is_allowed_colibri_ws_url("ws://[::1]:45678/colibri-ws"));
     }
 
     #[test]
-    fn colibri_ws_url_rejects_userinfo_remote_ws_and_other_schemes() {
+    fn colibri_ws_url_rejects_plaintext_ws_userinfo_and_other_schemes() {
+        assert!(!is_allowed_colibri_ws_url("ws://127.0.0.1:9222/x"));
+        assert!(!is_allowed_colibri_ws_url(
+            "ws://127.0.0.1:45678/colibri-ws"
+        ));
+        assert!(!is_allowed_colibri_ws_url(
+            "ws://localhost:45678/colibri-ws"
+        ));
+        assert!(!is_allowed_colibri_ws_url("ws://[::1]:45678/colibri-ws"));
         assert!(!is_allowed_colibri_ws_url(
             "ws://localhost:80@evil.example/colibri-ws"
         ));

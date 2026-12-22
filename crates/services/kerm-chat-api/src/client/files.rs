@@ -61,19 +61,10 @@ impl ChatClient {
     ///
     /// Returns [`ApiError::InvalidInput`] if `file_id` is invalid or the file exceeds 100 `MiB`,
     /// or [`ApiError`] on transport or HTTP status failure.
-    pub async fn download_file(
-        &self,
-        subdomain: &Subdomain,
-        file_id: &str,
-    ) -> Result<Vec<u8>, ApiError> {
-        let url = self.file_download_url(subdomain, file_id)?;
-        self.send_bytes_bounded(
-            self.http.get(url).timeout(TRANSFER_TIMEOUT),
-            Some(MAX_DOWNLOAD_BYTES),
-            false,
-            RetryMode::Idempotent,
-        )
-        .await
+    pub async fn download_file(&self, sub: &Subdomain, file_id: &str) -> Result<Vec<u8>, ApiError> {
+        let req = self.file_get_request(sub, file_id)?;
+        self.send_bytes_bounded(req, MAX_DOWNLOAD_BYTES, false, RetryMode::Idempotent)
+            .await
     }
 
     /// Streams at most `max_bytes` from `GET /api/v4/files/:fileId`, stopping early once reached.
@@ -84,18 +75,22 @@ impl ChatClient {
     /// or HTTP status failure.
     pub async fn download_file_prefix(
         &self,
-        subdomain: &Subdomain,
+        sub: &Subdomain,
         file_id: &str,
         max_bytes: usize,
     ) -> Result<Vec<u8>, ApiError> {
+        let req = self.file_get_request(sub, file_id)?;
+        self.send_bytes_bounded(req, max_bytes, true, RetryMode::Idempotent)
+            .await
+    }
+
+    fn file_get_request(
+        &self,
+        subdomain: &Subdomain,
+        file_id: &str,
+    ) -> Result<reqwest::RequestBuilder, ApiError> {
         let url = self.file_download_url(subdomain, file_id)?;
-        self.send_bytes_bounded(
-            self.http.get(url).timeout(TRANSFER_TIMEOUT),
-            Some(max_bytes),
-            true,
-            RetryMode::Idempotent,
-        )
-        .await
+        Ok(self.http.get(url).timeout(TRANSFER_TIMEOUT))
     }
 
     fn file_download_url(
