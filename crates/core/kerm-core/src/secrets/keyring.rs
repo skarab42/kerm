@@ -16,6 +16,8 @@ pub(super) const KEYRING_SERVICE: &str = SUITE_DIR_NAME;
 pub(super) enum KeyringProvider {
     /// Use the host OS native credential store.
     Native,
+    /// Host OS keyring disabled for isolated directory paths (`KermPaths::from_dir`).
+    Disabled,
     /// Use an injected store (used by tests with `keyring_core::mock::Store`).
     #[cfg(any(test, feature = "test-utils"))]
     Custom(Arc<CredentialStore>),
@@ -28,6 +30,9 @@ impl KeyringProvider {
     pub(super) fn open(&self) -> Result<Arc<CredentialStore>, CoreError> {
         match self {
             Self::Native => native_store(),
+            Self::Disabled => Err(unavailable(
+                "OS keyring disabled for isolated directory paths".to_owned(),
+            )),
             #[cfg(any(test, feature = "test-utils"))]
             Self::Custom(store) => Ok(Arc::clone(store)),
             #[cfg(any(test, feature = "test-utils"))]

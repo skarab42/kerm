@@ -4,10 +4,81 @@
 //! representation (including ZWJ sequences and VS15/VS16 selectors) while control/ANSI escapes
 //! and spoofing width hazards are stripped.
 
+use std::cmp::Ordering;
+
 use crate::{
+    fuzzy::{FuzzyMatcher, FuzzyQuery},
     markdown_scan::{CodeBlockTracker, LineCodeKind, excluded_inline_ranges},
     text::{sanitize_display_multiline_text, sanitize_display_text},
 };
+
+/// Ranking key for fuzzy emoji search results (shortcode matches beat CLDR name-only matches).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EmojiSearchRank {
+    /// `true` when matched only against the CLDR name rather than a shortcode/alias.
+    pub name_only: bool,
+    /// `true` on an exact case-insensitive shortcode match.
+    pub exact: bool,
+    /// Nucleo fuzzy match score (higher is better).
+    pub score: u32,
+}
+
+/// Compares two emoji search hits by rank and then lexicographically by shortcode.
+#[must_use]
+pub fn compare_emoji_rank(
+    left: (EmojiSearchRank, &str),
+    right: (EmojiSearchRank, &str),
+) -> Ordering {
+    left.0
+        .name_only
+        .cmp(&right.0.name_only)
+        .then_with(|| right.0.exact.cmp(&left.0.exact))
+        .then_with(|| right.0.score.cmp(&left.0.score))
+        .then_with(|| left.1.cmp(right.1))
+}
+
+/// Fuzzy-matches a standard Unicode [`emojis::Emoji`] against `query` across all `GitHub`
+/// shortcodes/aliases first, falling back to its CLDR name.
+#[must_use]
+pub fn match_standard_emoji<'a>(
+    emoji: &'a emojis::Emoji,
+    matcher: &mut FuzzyMatcher,
+    query: &FuzzyQuery,
+    needle: &str,
+) -> Option<(EmojiSearchRank, &'a str)> {
+    let primary = emoji.shortcode()?;
+    let mut best: Option<(bool, u32, &'a str)> = None;
+    for code in emoji.shortcodes() {
+        if let Some(score) = matcher.score(code, query) {
+            let exact = code.eq_ignore_ascii_case(needle);
+            if best
+                .is_none_or(|(prev_exact, prev_score, _)| (exact, score) > (prev_exact, prev_score))
+            {
+                best = Some((exact, score, code));
+            }
+        }
+    }
+    if let Some((exact, score, shortcode)) = best {
+        return Some((
+            EmojiSearchRank {
+                name_only: false,
+                exact,
+                score,
+            },
+            shortcode,
+        ));
+    }
+    matcher.score(emoji.name(), query).map(|score| {
+        (
+            EmojiSearchRank {
+                name_only: true,
+                exact: false,
+                score,
+            },
+            primary,
+        )
+    })
+}
 
 /// Resolves a single emoji shortcode (without surrounding colons) to its sanitized Unicode glyph,
 /// falling back to a sanitized `:shortcode:` literal for custom or unknown shortcodes.
@@ -138,9 +209,13 @@ fn is_valid_shortcode(candidate: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::cmp::Ordering;
+
     use super::{
-        format_inline_text, format_multiline_text, replace_shortcodes, resolve_shortcode_glyph,
+        EmojiSearchRank, compare_emoji_rank, format_inline_text, format_multiline_text,
+        match_standard_emoji, replace_shortcodes, resolve_shortcode_glyph,
     };
+    use crate::fuzzy::{FuzzyMatcher, FuzzyQuery};
 
     #[test]
     fn resolves_shortcode_glyph_and_sanitizes_unknown_shortcodes() {
@@ -222,6 +297,134 @@ mod tests {
         assert_eq!(
             format_multiline_text("line1 :rocket:\n\x1b[31mline2\x1b[0m ❤️"),
             "line1 🚀\nline2 ❤️"
+        );
+    }
+
+    #[test]
+    fn match_standard_emoji_matches_exact_mixed_case_and_alias_shortcodes()
+    -> Result<(), &'static str> {
+        let mut matcher = FuzzyMatcher::new();
+        let Some(rocket) = emojis::get_by_shortcode("rocket") else {
+            return Err("standard :rocket: emoji must exist");
+        };
+
+        for needle in ["rocket", "RoCkEt"] {
+            let query = FuzzyQuery::new_normalized(needle);
+            let hit = match_standard_emoji(rocket, &mut matcher, &query, needle);
+            assert!(matches!(
+                hit,
+                Some((
+                    EmojiSearchRank {
+                        name_only: false,
+                        exact: true,
+                        score,
+                    },
+                    "rocket",
+                )) if score > 0
+            ));
+        }
+
+        // Alias match prefers the matching alias over the primary shortcode (`+1` -> `thumbsup`).
+        let Some(thumbs) = emojis::get_by_shortcode("thumbsup") else {
+            return Err("standard :thumbsup: emoji must exist");
+        };
+        let alias_q = FuzzyQuery::new_normalized("ThumbsUp");
+        assert!(matches!(
+            match_standard_emoji(thumbs, &mut matcher, &alias_q, "ThumbsUp"),
+            Some((
+                EmojiSearchRank {
+                    name_only: false,
+                    exact: true,
+                    ..
+                },
+                "thumbsup",
+            ))
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn match_standard_emoji_falls_back_to_cldr_name_and_returns_none_on_miss()
+    -> Result<(), &'static str> {
+        let mut matcher = FuzzyMatcher::new();
+        let Some(tada) = emojis::get_by_shortcode("tada") else {
+            return Err("standard :tada: emoji must exist");
+        };
+        let name_q = FuzzyQuery::new_normalized("popper");
+        assert!(matches!(
+            match_standard_emoji(tada, &mut matcher, &name_q, "popper"),
+            Some((
+                EmojiSearchRank {
+                    name_only: true,
+                    exact: false,
+                    score,
+                },
+                "tada",
+            )) if score > 0
+        ));
+
+        let miss_q = FuzzyQuery::new_normalized("zzzzzz");
+        assert_eq!(
+            match_standard_emoji(tada, &mut matcher, &miss_q, "zzzzzz"),
+            None
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn compare_emoji_rank_orders_by_name_only_exact_score_then_shortcode() {
+        let shortcode_fuzzy = EmojiSearchRank {
+            name_only: false,
+            exact: false,
+            score: 10,
+        };
+        let name_only_high = EmojiSearchRank {
+            name_only: true,
+            exact: false,
+            score: 999,
+        };
+        assert_eq!(
+            compare_emoji_rank((shortcode_fuzzy, "z"), (name_only_high, "a")),
+            Ordering::Less
+        );
+
+        let exact_low = EmojiSearchRank {
+            name_only: false,
+            exact: true,
+            score: 10,
+        };
+        let fuzzy_high = EmojiSearchRank {
+            name_only: false,
+            exact: false,
+            score: 999,
+        };
+        assert_eq!(
+            compare_emoji_rank((exact_low, "z"), (fuzzy_high, "a")),
+            Ordering::Less
+        );
+
+        let higher_score = EmojiSearchRank {
+            name_only: false,
+            exact: false,
+            score: 200,
+        };
+        let lower_score = EmojiSearchRank {
+            name_only: false,
+            exact: false,
+            score: 100,
+        };
+        assert_eq!(
+            compare_emoji_rank((higher_score, "z"), (lower_score, "a")),
+            Ordering::Less
+        );
+
+        assert_eq!(
+            compare_emoji_rank((lower_score, "alpha"), (lower_score, "beta")),
+            Ordering::Less
+        );
+        assert_eq!(
+            compare_emoji_rank((lower_score, "alpha"), (lower_score, "alpha")),
+            Ordering::Equal
         );
     }
 }

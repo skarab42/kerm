@@ -1,6 +1,7 @@
 use super::{
     AuthBackend, AuthConfig, ENV_CACHE_DIR, ENV_CONFIG_DIR, ENV_DATA_DIR, KermPaths, UiConfig,
-    UpdateCheckFrequency, merge_toml_section, parse_toml_section, write_toml_section,
+    UpdateCheckFrequency, merge_toml_section, parse_toml_section, replace_toml_subsection,
+    write_toml_section,
 };
 
 #[test]
@@ -202,6 +203,93 @@ fn merge_toml_section_preserves_unknown_keys_and_nested_subtables() -> Result<()
         parse_toml_section::<AuthConfig>(&table, "auth").backend,
         AuthBackend::Env
     );
+    Ok(())
+}
+
+#[test]
+fn replace_toml_subsection_replaces_and_removes_preserving_siblings() -> Result<(), crate::CoreError>
+{
+    let mut table: toml::Table = toml::from_str(
+        "[other]\nkeep = true\n[chat]\nunknown = \"stay\"\n[chat.drafts]\nold = \"a\"\n",
+    )?;
+
+    let replacement = toml::Table::from_iter([("new".to_owned(), toml::Value::String("b".into()))]);
+    replace_toml_subsection(&mut table, "chat", "drafts", Some(&replacement))?;
+    assert_eq!(
+        table
+            .get("other")
+            .and_then(|v| v.get("keep"))
+            .and_then(toml::Value::as_bool),
+        Some(true)
+    );
+    assert_eq!(
+        table
+            .get("chat")
+            .and_then(|v| v.get("unknown"))
+            .and_then(toml::Value::as_str),
+        Some("stay")
+    );
+    let drafts = table
+        .get("chat")
+        .and_then(|v| v.get("drafts"))
+        .and_then(toml::Value::as_table);
+    assert_eq!(drafts.and_then(|t| t.get("old")), None);
+    assert_eq!(
+        drafts
+            .and_then(|t| t.get("new"))
+            .and_then(toml::Value::as_str),
+        Some("b")
+    );
+
+    replace_toml_subsection::<toml::Table>(&mut table, "chat", "drafts", None)?;
+    assert!(table.contains_key("chat"));
+    assert_eq!(table.get("chat").and_then(|v| v.get("drafts")), None);
+    assert_eq!(
+        table
+            .get("chat")
+            .and_then(|v| v.get("unknown"))
+            .and_then(toml::Value::as_str),
+        Some("stay")
+    );
+    Ok(())
+}
+
+#[test]
+fn replace_toml_subsection_prunes_empty_parent_overwrites_scalar_and_preserves_on_error()
+-> Result<(), crate::CoreError> {
+    struct FailingSerialize;
+    impl serde::Serialize for FailingSerialize {
+        fn serialize<S: serde::Serializer>(&self, _serializer: S) -> Result<S::Ok, S::Error> {
+            Err(serde::ser::Error::custom("forced serialize failure"))
+        }
+    }
+
+    let mut table = toml::Table::new();
+    let only_sub = toml::Table::from_iter([("k".to_owned(), toml::Value::Integer(1))]);
+    replace_toml_subsection(&mut table, "solo", "sub", Some(&only_sub))?;
+    assert!(table.contains_key("solo"));
+    replace_toml_subsection::<toml::Table>(&mut table, "solo", "sub", None)?;
+    assert!(!table.contains_key("solo"));
+
+    table.insert(
+        "scalar_parent".to_owned(),
+        toml::Value::String("not-a-table".to_owned()),
+    );
+    replace_toml_subsection(&mut table, "scalar_parent", "sub", Some(&only_sub))?;
+    assert_eq!(
+        table
+            .get("scalar_parent")
+            .and_then(|v| v.get("sub"))
+            .and_then(|v| v.get("k"))
+            .and_then(toml::Value::as_integer),
+        Some(1)
+    );
+
+    let snapshot = table.clone();
+    let err = replace_toml_subsection(&mut table, "chat", "bad", Some(&FailingSerialize));
+    assert!(matches!(err, Err(crate::CoreError::TomlSerialize(_))));
+    assert_eq!(table, snapshot);
+
     Ok(())
 }
 

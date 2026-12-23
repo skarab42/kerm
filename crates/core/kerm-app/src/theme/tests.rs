@@ -2,8 +2,9 @@ use std::{fs, io};
 
 use super::{
     NamedColor, PaletteRegistry, Rgb, ThemeColor, ThemeCommandArg, ThemePalette, ThemePreset,
-    create_theme_file, nick_color_index, normalize_custom_theme_name, parse_color,
-    parse_theme_command_arg, resolve_existing_theme_file,
+    apca_lc, create_theme_file, is_pure_black_or_white, nick_color_index,
+    normalize_custom_theme_name, parse_color, parse_theme_command_arg, resolve_existing_theme_file,
+    wcag_contrast_ratio,
 };
 
 #[test]
@@ -162,4 +163,156 @@ fn parses_theme_command_arg_and_rejects_invalid_names() {
         normalize_custom_theme_name("My-Nord"),
         Some("my-nord".to_owned())
     );
+}
+
+fn expect_rgb(color: ThemeColor, label: &str) -> Rgb {
+    match color {
+        ThemeColor::Rgb(rgb) => rgb,
+        other => {
+            assert!(
+                matches!(other, ThemeColor::Rgb(_)),
+                "built-in token `{label}` must be Rgb, got {other:?}"
+            );
+            Rgb::new(0, 0, 0)
+        }
+    }
+}
+
+fn all_palette_colors(palette: &ThemePalette) -> Vec<(&'static str, ThemeColor)> {
+    let mut colors = vec![
+        ("surface_bg", palette.surface_bg),
+        ("surface_fg", palette.surface_fg),
+        ("accent", palette.accent),
+        ("accent_secondary", palette.accent_secondary),
+        ("badge_fg", palette.badge_fg),
+        ("border_active", palette.border_active),
+        ("border_inactive", palette.border_inactive),
+        ("divider", palette.divider),
+        ("text_muted", palette.text_muted),
+        ("selection_bg", palette.selection_bg),
+        ("selection_fg", palette.selection_fg),
+        ("badge_unread", palette.badge_unread),
+        ("badge_mention", palette.badge_mention),
+        ("status_online", palette.status_online),
+        ("status_away", palette.status_away),
+        ("status_dnd", palette.status_dnd),
+        ("status_offline", palette.status_offline),
+        ("error", palette.error),
+    ];
+    for color in palette.nick_palette {
+        colors.push(("nick_palette", color));
+    }
+    colors
+}
+
+#[test]
+fn builtin_presets_forbid_pure_black_or_white() {
+    for &preset in ThemePreset::ALL {
+        let palette = ThemePalette::from_preset(preset);
+        for (name, color) in all_palette_colors(&palette) {
+            let rgb = expect_rgb(color, name);
+            assert!(
+                !is_pure_black_or_white(rgb),
+                "preset `{}` token `{name}` uses forbidden pure black/white: {rgb:?}",
+                preset.as_str()
+            );
+        }
+    }
+}
+
+fn assert_preset_contrast(preset: ThemePreset) {
+    let p = ThemePalette::from_preset(preset);
+    let name = preset.as_str();
+    let surface_back = expect_rgb(p.surface_bg, "surface_bg");
+    let surface_text = expect_rgb(p.surface_fg, "surface_fg");
+    let muted = expect_rgb(p.text_muted, "text_muted");
+    let divider = expect_rgb(p.divider, "divider");
+    let selection_back = expect_rgb(p.selection_bg, "selection_bg");
+    let selection_text = expect_rgb(p.selection_fg, "selection_fg");
+    let focus = expect_rgb(p.border_active, "border_active");
+    let accent = expect_rgb(p.accent, "accent");
+
+    let body_lc = apca_lc(surface_text, surface_back).abs();
+    let sel_lc = apca_lc(selection_text, selection_back).abs();
+    let muted_lc = apca_lc(muted, surface_back).abs();
+    let divider_lc = apca_lc(divider, surface_back).abs();
+    let focus_lc = apca_lc(focus, surface_back).abs();
+    let accent_lc = apca_lc(accent, surface_back).abs();
+    let focus_wcag = wcag_contrast_ratio(focus, surface_back);
+    let accent_wcag = wcag_contrast_ratio(accent, surface_back);
+
+    assert!(
+        body_lc >= 75.0,
+        "{name}: surface_fg/surface_bg |Lc|={body_lc:.2} < 75"
+    );
+    assert!(
+        sel_lc >= 75.0,
+        "{name}: selection_fg/selection_bg |Lc|={sel_lc:.2} < 75"
+    );
+    assert!(
+        muted_lc >= 60.0,
+        "{name}: text_muted/surface_bg |Lc|={muted_lc:.2} < 60"
+    );
+    assert!(
+        (18.0..=30.0).contains(&divider_lc),
+        "{name}: divider/surface_bg |Lc|={divider_lc:.2} outside 18..=30"
+    );
+    assert!(
+        focus_lc >= 45.0,
+        "{name}: border_active/surface_bg |Lc|={focus_lc:.2} < 45"
+    );
+    assert!(
+        focus_wcag >= 3.0,
+        "{name}: border_active/surface_bg WCAG={focus_wcag:.2} < 3.0"
+    );
+    assert!(
+        accent_lc >= 45.0,
+        "{name}: accent/surface_bg |Lc|={accent_lc:.2} < 45"
+    );
+    assert!(
+        accent_wcag >= 3.0,
+        "{name}: accent/surface_bg WCAG={accent_wcag:.2} < 3.0"
+    );
+}
+
+#[test]
+fn builtin_presets_satisfy_three_tier_apca_and_focus_ring_targets() {
+    for &preset in ThemePreset::ALL {
+        assert_preset_contrast(preset);
+    }
+}
+
+#[test]
+fn custom_toml_theme_is_accepted_even_when_low_contrast() -> Result<(), io::Error> {
+    let dir = tempfile::tempdir()?;
+    fs::write(
+        dir.path().join("whisper.toml"),
+        "surface_bg = \"#202020\"\nsurface_fg = \"#303030\"\n",
+    )?;
+
+    let reg = PaletteRegistry::load_from_dir(dir.path());
+    let Some(entry) = reg.find("whisper") else {
+        return Err(io::Error::other(
+            "custom low-contrast theme should still load",
+        ));
+    };
+    assert!(entry.is_custom);
+    assert_eq!(entry.palette.surface_fg, ThemeColor::rgb(0x30, 0x30, 0x30));
+
+    Ok(())
+}
+
+#[test]
+fn contrast_helpers_match_known_reference_points() {
+    let black = Rgb::new(0, 0, 0);
+    let white = Rgb::new(255, 255, 255);
+    assert!(is_pure_black_or_white(black));
+    assert!(is_pure_black_or_white(white));
+    assert!(!is_pure_black_or_white(Rgb::new(24, 24, 37)));
+
+    assert!(apca_lc(black, white) > 105.0);
+    assert!(apca_lc(white, black) < -105.0);
+    assert!(apca_lc(black, black).abs() < f64::EPSILON);
+    assert!((wcag_contrast_ratio(black, white) - 21.0).abs() < 0.01);
+    assert!((wcag_contrast_ratio(white, white) - 1.0).abs() < 0.01);
 }

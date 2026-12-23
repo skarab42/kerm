@@ -13,7 +13,9 @@ use std::{
 
 use directories::{BaseDirs, ProjectDirs};
 pub use sections::{AuthBackend, AuthConfig, UiConfig};
-pub use toml_section::{merge_toml_section, parse_toml_section, write_toml_section};
+pub use toml_section::{
+    merge_toml_section, parse_toml_section, replace_toml_subsection, write_toml_section,
+};
 use tracing::warn;
 pub use update_check::{ENV_NO_UPDATE_CHECK, UpdateCheckFrequency, env_disable_update_check};
 
@@ -47,6 +49,7 @@ pub struct KermPaths {
     data_dir: PathBuf,
     cache_dir: PathBuf,
     allow_secret_persistence: bool,
+    use_os_keyring: bool,
 }
 
 impl KermPaths {
@@ -80,6 +83,7 @@ impl KermPaths {
                 data_dir: dirs.data_local_dir().to_path_buf(),
                 cache_dir: dirs.cache_dir().to_path_buf(),
                 allow_secret_persistence: true,
+                use_os_keyring: true,
             };
         }
         if let Some(base) = BaseDirs::new() {
@@ -89,6 +93,7 @@ impl KermPaths {
                 data_dir: root.clone(),
                 cache_dir: root,
                 allow_secret_persistence: true,
+                use_os_keyring: true,
             };
         }
         let tmp = std::env::temp_dir().join(format!("{SUITE_DIR_NAME}-config"));
@@ -97,10 +102,14 @@ impl KermPaths {
             data_dir: tmp.clone(),
             cache_dir: tmp,
             allow_secret_persistence: false,
+            use_os_keyring: true,
         }
     }
 
     /// Creates a [`KermPaths`] rooted at a custom directory (primarily for tests).
+    ///
+    /// Disables host OS keyring access (`use_os_keyring() == false`) so isolated
+    /// directory paths never read, overwrite, or delete real OS credentials.
     #[must_use]
     pub fn from_dir(dir: PathBuf, allow_secret_persistence: bool) -> Self {
         Self {
@@ -108,6 +117,7 @@ impl KermPaths {
             data_dir: dir.clone(),
             cache_dir: dir,
             allow_secret_persistence,
+            use_os_keyring: false,
         }
     }
 
@@ -133,6 +143,12 @@ impl KermPaths {
     #[must_use]
     pub const fn allow_secret_persistence(&self) -> bool {
         self.allow_secret_persistence
+    }
+
+    /// Returns whether host OS keyring access is enabled (`false` for [`Self::from_dir`]).
+    #[must_use]
+    pub const fn use_os_keyring(&self) -> bool {
+        self.use_os_keyring
     }
 
     /// Returns `<config_dir>/config.toml`.

@@ -104,6 +104,32 @@ fn save_token_refuses_when_persistence_disallowed_or_keyring_unavailable() -> Re
 }
 
 #[test]
+fn from_dir_disables_native_os_keyring_in_secret_store() -> Result<(), CoreError> {
+    let tmp = tempfile::tempdir()?;
+    let paths = KermPaths::from_dir(tmp.path().to_path_buf(), true);
+    assert!(!paths.use_os_keyring());
+
+    let token = BearerToken::parse("isolated-test-token")?;
+    let store = SecretStore::new(paths, AuthBackend::Keyring);
+    assert!(matches!(
+        store.save_token(&TokenScope::Shared, &token),
+        Err(CoreError::SecretBackendUnavailable {
+            backend: "keyring",
+            ..
+        })
+    ));
+    assert!(matches!(
+        store.clear_token_for_service("chat"),
+        Err(CoreError::SecretBackendUnavailable {
+            backend: "keyring",
+            ..
+        })
+    ));
+
+    Ok(())
+}
+
+#[test]
 fn save_token_preserves_sibling_keys_and_updates_shadowing_service_key() -> Result<(), CoreError> {
     let tmp = tempfile::tempdir()?;
     let paths = KermPaths::from_dir(tmp.path().to_path_buf(), true);

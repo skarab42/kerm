@@ -4,11 +4,17 @@ use std::ops::Range;
 
 use linkify::{LinkFinder, LinkKind};
 
-/// Returns `true` if `url` starts with `http://` or `https://` and contains no control characters.
+/// Returns `true` if `url` is a single `http://` or `https://` URL with a non-empty body
+/// and no whitespace or control characters.
 #[must_use]
 pub fn is_http_url(url: &str) -> bool {
-    (url.starts_with("https://") || url.starts_with("http://"))
-        && !url.chars().any(char::is_control)
+    let Some(rest) = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))
+    else {
+        return false;
+    };
+    !rest.is_empty() && !url.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
 /// Finds all `http://` and `https://` URLs in `text`, returning each match's byte range and slice.
@@ -98,5 +104,9 @@ mod tests {
         assert!(slices.contains(&"ftp://files.example.com/:fr:/x"));
         assert!(slices.contains(&"https://example.com/:id:/y"));
         assert!(!is_http_url("https://example.com/\x07bad"));
+        assert!(!is_http_url("https://"));
+        assert!(!is_http_url("http://"));
+        assert!(!is_http_url("https://example.com/a b"));
+        assert!(is_http_url("https://example.com"));
     }
 }

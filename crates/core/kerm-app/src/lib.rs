@@ -33,7 +33,8 @@ pub use completion::{
     parse_slash_input, prev_completion,
 };
 pub use emoji::{
-    format_inline_text, format_multiline_text, replace_shortcodes, resolve_shortcode_glyph,
+    EmojiSearchRank, compare_emoji_rank, format_inline_text, format_multiline_text,
+    match_standard_emoji, replace_shortcodes, resolve_shortcode_glyph,
 };
 pub use fuzzy::{FuzzyMatcher, FuzzyQuery};
 pub use history::InputHistory;
@@ -46,6 +47,7 @@ pub use media::RgbaFrame;
 pub use notify::{
     MAX_NOTIFY_BODY_CHARS, MAX_NOTIFY_TITLE_CHARS, sanitize_notification_field,
     sanitize_notification_payload, send_native_os_notification,
+    send_native_os_notification_blocking,
 };
 pub use os::{open_file_in_os, open_target_in_os};
 pub use prefs::{UiConfigStore, UiPreferences};
