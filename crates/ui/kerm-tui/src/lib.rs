@@ -64,8 +64,9 @@ pub use components::{
         render_keymap_picker_modal, render_keymap_picker_modal_with,
     },
     list::{
-        ListPickerAction, NamedPickerRegistry, NamedPickerState, handle_filterable_picker_key,
-        handle_list_picker_key, hit_list_row, is_bare_printable_char, list_window, wrap_index,
+        ListPickerAction, NamedPickerRegistry, NamedPickerState, clamp_index,
+        handle_filterable_picker_key, handle_list_picker_key, hit_list_row, is_bare_printable_char,
+        list_window, wrap_index,
     },
     modal::{
         ModalFrame, ModalFrameSpec, centered_rect, clear_overlay_rect, render_modal_frame,

@@ -81,9 +81,9 @@ impl AppState {
         selected_sidebar_mute_target(self.sidebar_rows.get(self.selected_row), &self.categories)
     }
 
-    /// Moves sidebar highlight to the next/previous selectable row (header, channel, or thread).
-    pub(crate) fn move_sidebar(&mut self, delta: isize) {
-        if let Some(next) = kerm_tui::wrap_index(self.selected_row, delta, self.sidebar_rows.len())
+    /// Moves sidebar highlight to the next/previous selectable row (clamping at top/bottom).
+    pub(crate) const fn move_sidebar(&mut self, delta: isize) {
+        if let Some(next) = kerm_tui::clamp_index(self.selected_row, delta, self.sidebar_rows.len())
         {
             self.selected_row = next;
         }
@@ -103,17 +103,23 @@ impl AppState {
     }
 
     fn step_sidebar_where(&mut self, delta: isize, pred: impl Fn(&SidebarRow) -> bool) {
+        if delta == 0 {
+            return;
+        }
         let indices: Vec<usize> = self
             .sidebar_rows
             .iter()
             .enumerate()
             .filter_map(|(idx, row)| pred(row).then_some(idx))
             .collect();
-        let current_pos = indices
-            .iter()
-            .position(|&idx| idx == self.selected_row)
-            .unwrap_or(0);
-        if let Some(pos) = kerm_tui::wrap_index(current_pos, delta, indices.len()) {
+        let next = match indices.binary_search(&self.selected_row) {
+            Ok(pos) => kerm_tui::clamp_index(pos, delta, indices.len()),
+            Err(insert_pos) => {
+                let adjusted_delta = if delta > 0 { delta - 1 } else { delta };
+                kerm_tui::clamp_index(insert_pos, adjusted_delta, indices.len())
+            }
+        };
+        if let Some(pos) = next {
             self.selected_row = indices[pos];
         }
     }

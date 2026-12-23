@@ -49,7 +49,7 @@ pub use notify::{
 };
 pub use os::{open_file_in_os, open_target_in_os};
 pub use prefs::{UiConfigStore, UiPreferences};
-pub use presets::{ThemePreset, join_preset_names, parse_preset_name, wrap_index};
+pub use presets::{ThemePreset, clamp_index, join_preset_names, parse_preset_name, wrap_index};
 pub use text::{
     format_date, format_hhmm, init_local_offset, replace_home_prefix,
     sanitize_display_multiline_text, sanitize_display_text, sanitize_pasted_text,

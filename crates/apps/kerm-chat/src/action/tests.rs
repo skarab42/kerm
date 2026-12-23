@@ -7881,3 +7881,129 @@ fn thread_composer_slash_me_records_command_once_without_pushing_italic_body()
     assert_eq!(step(&mut state, KeyCode::Up), "/me waves");
     Ok(())
 }
+
+#[test]
+fn sidebar_navigation_clamps_at_top_and_bottom_boundaries() -> Result<(), Box<dyn std::error::Error>>
+{
+    let (mut state, ..) = seeded_chat_state()?;
+    let last = state.sidebar_rows.len() - 1;
+    assert!(last > 0);
+
+    // At top boundary, moving up stays at 0.
+    state.selected_row = 0;
+    state.move_sidebar(-1);
+    assert_eq!(state.selected_row, 0);
+
+    // At bottom boundary, moving down stays at len - 1.
+    state.selected_row = last;
+    state.move_sidebar(1);
+    assert_eq!(state.selected_row, last);
+
+    // Keyboard navigation in focused sidebar also clamps.
+    state.focus = FocusPane::Sidebar;
+    state.selected_row = 0;
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.selected_row, 0);
+
+    state.selected_row = last;
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)),
+    );
+    assert_eq!(state.selected_row, last);
+    Ok(())
+}
+
+#[test]
+fn sidebar_channel_stepping_clamps_and_handles_non_channel_rows()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, gen_id, dev_id, dm_id) = seeded_chat_state()?;
+    let first_ch_row = state
+        .sidebar_rows
+        .iter()
+        .position(|row| matches!(row, crate::state::SidebarRow::Channel(_)))
+        .ok_or("missing first channel")?;
+    let last_ch_row = state
+        .sidebar_rows
+        .iter()
+        .rposition(|row| matches!(row, crate::state::SidebarRow::Channel(_)))
+        .ok_or("missing last channel")?;
+    assert_ne!(first_ch_row, last_ch_row);
+
+    // At first channel, stepping up stays at first channel.
+    state.selected_row = first_ch_row;
+    state.move_sidebar_channel(-1);
+    assert_eq!(state.selected_row, first_ch_row);
+
+    // At last channel, stepping down stays at last channel.
+    state.selected_row = last_ch_row;
+    state.move_sidebar_channel(1);
+    assert_eq!(state.selected_row, last_ch_row);
+    assert_eq!(state.selected_channel_id(), Some(dm_id));
+
+    // From ThreadsView (above first channel), Alt+Down lands on first channel without skipping it.
+    state.selected_row = 0;
+    assert!(state.is_threads_view_selected());
+    state.move_sidebar_channel(1);
+    assert_eq!(state.selected_row, first_ch_row);
+    assert_eq!(state.selected_channel_id(), Some(dev_id));
+
+    // From ThreadsView (above first channel), Alt+Up clamps to first channel.
+    state.selected_row = 0;
+    state.move_sidebar_channel(-1);
+    assert_eq!(state.selected_row, first_ch_row);
+
+    // From a section header between public channels and DMs, step to adjacent channel in direction.
+    let dm_header_row = (first_ch_row..last_ch_row)
+        .find(|&idx| matches!(state.sidebar_rows[idx], crate::state::SidebarRow::Header(_)))
+        .ok_or("missing direct header")?;
+    state.selected_row = dm_header_row;
+    state.move_sidebar_channel(1);
+    assert_eq!(state.selected_channel_id(), Some(dm_id));
+
+    state.selected_row = dm_header_row;
+    state.move_sidebar_channel(-1);
+    assert_eq!(state.selected_channel_id(), Some(gen_id));
+    Ok(())
+}
+
+#[test]
+fn sidebar_mouse_wheel_clamps_at_top_and_bottom_boundaries()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crossterm::event::{MouseEvent, MouseEventKind};
+    use ratatui::layout::Rect;
+
+    let (mut state, ..) = seeded_chat_state()?;
+    let last = state.sidebar_rows.len() - 1;
+    state.layout.set(crate::state::LayoutRegions {
+        sidebar: Rect::new(0, 0, 28, 20),
+        sidebar_list: Rect::new(0, 2, 28, 18),
+        ..crate::state::LayoutRegions::default()
+    });
+
+    let scroll = |kind| {
+        Action::Mouse(MouseEvent {
+            kind,
+            column: 5,
+            row: 5,
+            modifiers: KeyModifiers::NONE,
+        })
+    };
+
+    // Scroll up at top stays at 0.
+    state.selected_row = 0;
+    reduce(&mut state, scroll(MouseEventKind::ScrollUp));
+    assert_eq!(state.selected_row, 0);
+
+    // Scroll down moves forward, and at bottom stays at len - 1.
+    reduce(&mut state, scroll(MouseEventKind::ScrollDown));
+    assert_eq!(state.selected_row, 1);
+
+    state.selected_row = last;
+    reduce(&mut state, scroll(MouseEventKind::ScrollDown));
+    assert_eq!(state.selected_row, last);
+    Ok(())
+}

@@ -26,7 +26,7 @@ pub enum ListPickerAction {
     Unhandled,
 }
 
-pub use kerm_app::presets::wrap_index;
+pub use kerm_app::presets::{clamp_index, wrap_index};
 
 /// Computes the `(start, end, modal_height)` window for a scrollable picker modal with `total` entries.
 #[must_use]
@@ -315,8 +315,8 @@ mod tests {
     use ratatui::layout::{Position, Rect};
 
     use super::{
-        ListPickerAction, handle_filterable_picker_key, handle_list_picker_key, hit_list_row,
-        list_window, wrap_index,
+        ListPickerAction, clamp_index, handle_filterable_picker_key, handle_list_picker_key,
+        hit_list_row, list_window, wrap_index,
     };
     use crate::keymap::{CommonKeymap, KeymapFile, KeymapPreset};
 
@@ -330,6 +330,14 @@ mod tests {
         assert_eq!(wrap_index(3, 1, 4), Some(0));
         assert_eq!(wrap_index(0, -1, 4), Some(3));
         assert_eq!(wrap_index(1, -3, 4), Some(2));
+    }
+
+    #[test]
+    fn clamp_index_reexport_clamps_at_boundaries() {
+        assert_eq!(clamp_index(0, 1, 0), None);
+        assert_eq!(clamp_index(0, -1, 4), Some(0));
+        assert_eq!(clamp_index(3, 1, 4), Some(3));
+        assert_eq!(clamp_index(1, 1, 4), Some(2));
     }
 
     #[test]
