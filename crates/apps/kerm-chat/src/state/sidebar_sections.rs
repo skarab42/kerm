@@ -1,24 +1,17 @@
 //! Collapsible sidebar section helpers on [`AppState`] backed by [`kerm_chat_core::sidebar`].
 
 use kerm_chat_core::sidebar::{
-    SECTION_MUTED, SidebarBuildContext, bump_section_visible_limit, category_matches_section_id,
-    ensure_section_limit, first_newly_revealed_row,
-    is_section_collapsed as core_is_section_collapsed, required_section_limit_for_channel,
-    section_for_channel as core_section_for_channel,
+    SectionCollapseState, SidebarBuildContext, bump_section_visible_limit, ensure_section_limit,
+    first_newly_revealed_row, is_section_collapsed as core_is_section_collapsed,
+    required_section_limit_for_channel, section_for_channel as core_section_for_channel,
+    set_section_collapsed as core_set_section_collapsed,
 };
-pub(crate) use kerm_chat_core::{domain::effective_mention_count, model::dm_peer_id};
+pub(crate) use kerm_chat_core::{
+    domain::effective_mention_count, model::dm_peer_id, sidebar::CategoryCollapseChange,
+};
 use uuid::Uuid;
 
 use super::{AppState, SidebarRow};
-
-/// Server-backed category whose `collapsed` flag was optimistically updated.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct CategoryCollapseChange {
-    /// Server category ID (`ChannelCategory::id`).
-    pub(crate) category_id: String,
-    /// Previous `collapsed` value before the optimistic update (for rollback on error).
-    pub(crate) previous_collapsed: bool,
-}
 
 impl AppState {
     /// Builds a borrowed [`SidebarBuildContext`] from the active workspace state.
@@ -67,41 +60,16 @@ impl AppState {
         section_id: &str,
         collapsed: bool,
     ) -> Option<CategoryCollapseChange> {
-        let (changed, server_change) = if section_id == SECTION_MUTED {
-            (self.muted_visibility.set_collapsed(collapsed), None)
-        } else if let Some(cat) = self
-            .categories
-            .iter_mut()
-            .find(|cat| category_matches_section_id(cat, section_id))
-        {
-            if cat.collapsed == collapsed {
-                (false, None)
-            } else {
-                let previous_collapsed = cat.collapsed;
-                let category_id = cat.id.clone();
-                cat.collapsed = collapsed;
-                (
-                    true,
-                    Some(CategoryCollapseChange {
-                        category_id,
-                        previous_collapsed,
-                    }),
-                )
-            }
-        } else {
-            let changed = if collapsed {
-                self.ephemeral_collapsed_sections
-                    .insert(section_id.to_owned())
-            } else {
-                self.ephemeral_collapsed_sections.remove(section_id)
-            };
-            (changed, None)
+        let mut collapse_state = SectionCollapseState {
+            muted_visibility: &mut self.muted_visibility,
+            categories: &mut self.categories,
+            ephemeral_collapsed: &mut self.ephemeral_collapsed_sections,
+            section_limits: &mut self.sidebar_section_limits,
         };
+        let (changed, server_change) =
+            core_set_section_collapsed(&mut collapse_state, section_id, collapsed);
         if !changed {
             return None;
-        }
-        if collapsed {
-            self.sidebar_section_limits.remove(section_id);
         }
         self.rebuild_sidebar();
         if let Some(pos) = self

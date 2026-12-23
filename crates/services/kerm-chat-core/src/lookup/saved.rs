@@ -39,13 +39,60 @@ pub fn ordered_posts_from_list(list: &PostList) -> Vec<Post> {
         .collect()
 }
 
+fn sort_pinned_posts_newest_first(posts: &mut [Post]) {
+    posts.sort_by_key(|post| (Reverse(post.create_at), Reverse(post.id)));
+}
+
 /// Extracts non-deleted pinned posts from a server [`PostList`], sorted deterministically
 /// newest-first by `(create_at, id)`.
 #[must_use]
 pub fn ordered_pinned_posts(list: &PostList) -> Vec<Post> {
     let mut posts = ordered_posts_from_list(list);
-    posts.sort_by_key(|post| (Reverse(post.create_at), Reverse(post.id)));
+    sort_pinned_posts_newest_first(&mut posts);
     posts
+}
+
+/// Applies a post update to a channel's pinned-posts list when it targets `channel_id`.
+///
+/// Inserts or updates pinned, non-deleted, non-ephemeral posts and keeps `posts` sorted
+/// deterministically newest-first by `(create_at, id)` (matching [`ordered_pinned_posts`]).
+/// Deleted, unpinned, or ephemeral posts are removed if present.
+///
+/// Returns `true` when `posts` was modified.
+pub fn apply_pinned_post_edit(posts: &mut Vec<Post>, channel_id: Uuid, post: &Post) -> bool {
+    if post.channel_id != channel_id {
+        return false;
+    }
+    if is_deleted_post(post) || !post.is_pinned || post.is_ephemeral() {
+        let before = posts.len();
+        posts.retain(|existing| existing.id != post.id);
+        return posts.len() != before;
+    }
+    if let Some(slot) = posts.iter_mut().find(|existing| existing.id == post.id) {
+        *slot = post.clone();
+    } else {
+        posts.push(post.clone());
+    }
+    sort_pinned_posts_newest_first(posts);
+    true
+}
+
+/// Removes `post_id` from a channel's pinned-posts list when `event_channel_id` matches
+/// `channel_id`.
+///
+/// Returns `true` when a matching post was removed.
+pub fn remove_pinned_post(
+    posts: &mut Vec<Post>,
+    channel_id: Uuid,
+    event_channel_id: Uuid,
+    post_id: Uuid,
+) -> bool {
+    if event_channel_id != channel_id {
+        return false;
+    }
+    let before = posts.len();
+    posts.retain(|existing| existing.id != post_id);
+    posts.len() != before
 }
 
 /// Filters `saved_posts` client-side via fuzzy search across message text, attachment summary,

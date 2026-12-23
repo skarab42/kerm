@@ -29,12 +29,13 @@ pub use self::{
         section_visible_limit, visible_channel_rows_in_section,
     },
     sections::{
-        CUSTOM_SECTION_PREFIX, ChannelSection, SECTION_CHANNELS, SECTION_DIRECT_MESSAGES,
-        SECTION_FAVORITES, SECTION_MUTED, SIDEBAR_SECTION_EXPAND_STEP,
-        SIDEBAR_SECTION_INITIAL_LIMIT, SectionPushOptions, append_uncategorized_channels,
+        CUSTOM_SECTION_PREFIX, CategoryCollapseChange, ChannelSection, SECTION_CHANNELS,
+        SECTION_DIRECT_MESSAGES, SECTION_FAVORITES, SECTION_MUTED, SIDEBAR_SECTION_EXPAND_STEP,
+        SIDEBAR_SECTION_INITIAL_LIMIT, SectionCollapseState, SectionPushOptions,
+        append_uncategorized_channels, apply_confirmed_category_update,
         category_matches_section_id, category_section_meta, custom_category_title,
         custom_section_id, filter_unread_sections, is_section_collapsed, merge_or_push_section,
-        ordered_categories, push_channel_section, sort_standard_sections,
+        ordered_categories, push_channel_section, set_section_collapsed, sort_standard_sections,
     },
 };
 use crate::{

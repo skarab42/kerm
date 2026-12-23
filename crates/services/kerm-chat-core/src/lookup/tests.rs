@@ -14,9 +14,10 @@ use uuid::Uuid;
 
 use super::{
     CUSTOM_STATUS_MAX_CHARS, SavedPostLookupContext, StatusCommandArg, SwitcherItem,
-    channel_display_target, dm_picker_candidates, existing_dm_for_user, filtered_saved_posts,
-    filtered_servers, filtered_switcher_entries, filtered_switcher_items, find_channel_by_query,
-    find_exact_cached_user, ordered_pinned_posts, parse_status_command_arg,
+    apply_pinned_post_edit, channel_display_target, dm_picker_candidates, existing_dm_for_user,
+    filtered_saved_posts, filtered_servers, filtered_switcher_entries, filtered_switcher_items,
+    find_channel_by_query, find_exact_cached_user, ordered_pinned_posts, parse_status_command_arg,
+    remove_pinned_post,
 };
 use crate::domain::ChannelEntry;
 
@@ -369,6 +370,114 @@ fn ordered_pinned_posts_sorts_newest_first_excludes_deleted_and_breaks_ties_by_i
     let ordered = ordered_pinned_posts(&list);
     let ids: Vec<Uuid> = ordered.iter().map(|p| p.id).collect();
     assert_eq!(ids, vec![newest.id, tie_high.id, tie_low.id, oldest.id]);
+    Ok(())
+}
+
+fn pinned_test_post(id: u128, channel_id: Uuid, create_at: u64) -> Result<Post, serde_json::Error> {
+    serde_json::from_value(json!({
+        "id": Uuid::from_u128(id),
+        "channel_id": channel_id,
+        "user_id": Uuid::from_u128(20),
+        "message": format!("post {id}"),
+        "create_at": create_at,
+        "is_pinned": true,
+    }))
+}
+
+#[test]
+fn apply_pinned_post_edit_inserts_updates_sorts_and_ignores_wrong_channel()
+-> Result<(), serde_json::Error> {
+    let ch = Uuid::from_u128(10);
+    let other_ch = Uuid::from_u128(11);
+    let mut posts = Vec::new();
+
+    let wrong = pinned_test_post(1, other_ch, 5_000)?;
+    assert!(!apply_pinned_post_edit(&mut posts, ch, &wrong));
+    assert!(posts.is_empty());
+
+    let oldest = pinned_test_post(1, ch, 1_000)?;
+    let tie_low = pinned_test_post(2, ch, 2_000)?;
+    let tie_high = pinned_test_post(5, ch, 2_000)?;
+    let newest = pinned_test_post(3, ch, 4_000)?;
+
+    for post in [&oldest, &tie_low, &tie_high, &newest] {
+        assert!(apply_pinned_post_edit(&mut posts, ch, post));
+    }
+    let ids: Vec<Uuid> = posts.iter().map(|p| p.id).collect();
+    assert_eq!(ids, vec![newest.id, tie_high.id, tie_low.id, oldest.id]);
+
+    let mut edited = tie_low;
+    edited.message = "edited body".to_owned();
+    assert!(apply_pinned_post_edit(&mut posts, ch, &edited));
+    assert_eq!(posts.len(), 4);
+    assert_eq!(posts[2].message, "edited body");
+    Ok(())
+}
+
+#[test]
+fn apply_pinned_post_edit_removes_unpinned_deleted_and_ephemeral_posts()
+-> Result<(), serde_json::Error> {
+    let ch = Uuid::from_u128(10);
+    let p1 = pinned_test_post(1, ch, 1_000)?;
+    let p2 = pinned_test_post(2, ch, 2_000)?;
+    let p3 = pinned_test_post(3, ch, 3_000)?;
+    let (p1_id, p2_id) = (p1.id, p2.id);
+    let mut posts = vec![p3, p2, p1];
+
+    // Ephemeral post not yet in list is ignored (no-op).
+    let mut fresh_ephemeral = pinned_test_post(99, ch, 9_000)?;
+    fresh_ephemeral.kind = Some("system_ephemeral".to_owned());
+    assert!(!apply_pinned_post_edit(&mut posts, ch, &fresh_ephemeral));
+    assert_eq!(posts.len(), 3);
+
+    // Ephemeral update for an existing ID removes it.
+    let mut became_ephemeral = pinned_test_post(3, ch, 3_000)?;
+    became_ephemeral.kind = Some("system_ephemeral".to_owned());
+    assert!(apply_pinned_post_edit(&mut posts, ch, &became_ephemeral));
+    assert_eq!(
+        posts.iter().map(|p| p.id).collect::<Vec<_>>(),
+        vec![p2_id, p1_id]
+    );
+
+    // Unpinned post is removed; repeating is a no-op.
+    let mut unpinned = pinned_test_post(2, ch, 2_000)?;
+    unpinned.is_pinned = false;
+    assert!(apply_pinned_post_edit(&mut posts, ch, &unpinned));
+    assert!(!apply_pinned_post_edit(&mut posts, ch, &unpinned));
+    assert_eq!(posts.iter().map(|p| p.id).collect::<Vec<_>>(), vec![p1_id]);
+
+    // Deleted post is removed even if `is_pinned` is still true.
+    let mut deleted = pinned_test_post(1, ch, 1_000)?;
+    deleted.delete_at = Some(5_000);
+    assert!(apply_pinned_post_edit(&mut posts, ch, &deleted));
+    assert!(posts.is_empty());
+    Ok(())
+}
+
+#[test]
+fn remove_pinned_post_respects_channel_guard_and_reports_modification()
+-> Result<(), serde_json::Error> {
+    let ch = Uuid::from_u128(10);
+    let other_ch = Uuid::from_u128(11);
+    let p1 = pinned_test_post(1, ch, 1_000)?;
+    let p2 = pinned_test_post(2, ch, 2_000)?;
+    let (p1_id, p2_id) = (p1.id, p2.id);
+    let mut posts = vec![p2, p1];
+
+    assert!(!remove_pinned_post(&mut posts, ch, other_ch, p1_id));
+    assert_eq!(posts.len(), 2);
+
+    assert!(!remove_pinned_post(
+        &mut posts,
+        ch,
+        ch,
+        Uuid::from_u128(999)
+    ));
+    assert_eq!(posts.len(), 2);
+
+    assert!(remove_pinned_post(&mut posts, ch, ch, p1_id));
+    assert_eq!(posts.iter().map(|p| p.id).collect::<Vec<_>>(), vec![p2_id]);
+    assert!(!remove_pinned_post(&mut posts, ch, ch, p1_id));
     Ok(())
 }
 
