@@ -132,7 +132,7 @@ fn reduce_reminder_or_unread_action(state: &mut AppState, action: PostAction) ->
             generation,
             failed_count,
         } => super::mark_all_read::reduce_mark_all_read_completed(state, generation, failed_count),
-        PostAction::SetPinnedFailed { .. }
+        PostAction::SetPinnedFailed(..)
         | PostAction::PinnedLoaded { .. }
         | PostAction::PinnedFailed(..) => reduce_pin_action(state, action),
         _ => Vec::new(),
@@ -141,19 +141,10 @@ fn reduce_reminder_or_unread_action(state: &mut AppState, action: PostAction) ->
 
 fn reduce_pin_action(state: &mut AppState, action: PostAction) -> Vec<Effect> {
     match action {
-        PostAction::SetPinnedFailed {
-            generation,
-            request_id,
-            post_id,
-            previous_pinned,
-            message,
-        } => {
-            if state.apply_set_pinned_failed(
-                (generation, request_id),
-                post_id,
-                previous_pinned,
-                message,
-            ) {
+        PostAction::SetPinnedFailed(generation, request_id, post_id, message) => {
+            if let Some(previous_pinned) =
+                state.apply_set_pinned_failed((generation, request_id), post_id, message)
+            {
                 return super::pinned_modal::handle_set_pinned_failed_in_modal(
                     state,
                     post_id,

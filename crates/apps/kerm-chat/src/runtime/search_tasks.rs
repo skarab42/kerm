@@ -106,40 +106,23 @@ fn spawn_post_list_query(ctx: &RuntimeContext, job: PostListQueryJob, known_user
     });
 }
 
-const fn flag_failed(
-    generation: u64,
-    request_id: u64,
-    post_id: Uuid,
-    attempted_flagged: bool,
-    message: String,
-) -> Action {
-    Action::Search(SearchAction::SetFlaggedFailed {
-        generation,
-        request_id,
-        post_id,
-        attempted_flagged,
-        message,
-    })
-}
-
 /// Serializes bookmark toggles per `(subdomain, user_id, post_id)` so rapid save/unsave
 /// requests reach the server in user intent order.
-pub(super) fn spawn_set_post_flagged(ctx: &mut RuntimeContext, params: SetPostFlaggedParams) {
-    let SetPostFlaggedParams {
-        generation,
-        request_id,
-        subdomain,
-        user_id,
-        post_id,
-        flagged,
-    } = params;
-    let key = (subdomain.clone(), user_id, post_id);
+pub(super) fn spawn_set_post_flagged(ctx: &mut RuntimeContext, p: SetPostFlaggedParams) {
+    let key = (p.subdomain.clone(), p.user_id, p.post_id);
     let env_display = ctx.env_display();
+    let (generation, request_id, post_id) = (p.generation, p.request_id, p.post_id);
     spawn_serialized_write(
         &mut ctx.bookmark_tasks,
         (&ctx.api, &ctx.tx, env_display),
         (key, generation),
-        move |api| async move { set_post_flagged(&api, &subdomain, user_id, post_id, flagged).await },
-        move |msg| flag_failed(generation, request_id, post_id, flagged, msg),
+        move |api| async move {
+            set_post_flagged(&api, &p.subdomain, p.user_id, p.post_id, p.flagged).await
+        },
+        move |msg| {
+            Action::Search(SearchAction::SetFlaggedFailed(
+                generation, request_id, post_id, msg,
+            ))
+        },
     );
 }

@@ -247,8 +247,7 @@ pub(super) fn unpin_selected_pinned_post(state: &mut AppState) -> Vec<Effect> {
         _ => return Vec::new(),
     };
 
-    let request_id = state.next_pin_request_id();
-    state.pin_request_ids.insert(post_id, request_id);
+    let request_id = state.pin_requests.start(post_id, true);
     state.set_post_pinned_local(post_id, false);
     state.set_info(t!("messages.post_unpinned").into_owned());
     vec![Effect::Post(PostEffect::SetPostPinned(

@@ -1,14 +1,13 @@
 //! Per-channel notification preferences modal lifecycle, key/mouse handlers, and API response reducer.
 
-use std::collections::BTreeMap;
-
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::{
     ChannelMarkUnread, ChannelNotifyProps, UpdateChannelNotifyPropsRequest,
     models::channel::ChannelMember,
 };
-use kerm_chat_core::sidebar::{
-    MuteLookup, ResolvedMuteTarget, resolve_mute_target as core_resolve_mute_target,
+use kerm_chat_core::{
+    notify::upsert_member_notify_props,
+    sidebar::{MuteLookup, ResolvedMuteTarget, resolve_mute_target as core_resolve_mute_target},
 };
 use kerm_tui::{CommonNavAction, DispatchOutcome};
 use rust_i18n::t;
@@ -183,7 +182,11 @@ pub(super) fn apply_channel_notify_props_updated(
     if generation != state.workspace_generation {
         return Vec::new();
     }
-    upsert_member_notify_props(state, &request);
+    upsert_member_notify_props(
+        &mut state.members,
+        state.me.as_ref().map(|m| m.id),
+        &request,
+    );
     state.rebuild_sidebar();
     let label = channel_display_label(state, request.channel_id);
     let msg = confirm_channel_notify_update(state, &request, origin, &label);
@@ -191,32 +194,6 @@ pub(super) fn apply_channel_notify_props_updated(
     super::notify::sync_window_title(state)
         .into_iter()
         .collect()
-}
-
-fn upsert_member_notify_props(state: &mut AppState, request: &UpdateChannelNotifyPropsRequest) {
-    if let Some(member) = state.members.get_mut(&request.channel_id) {
-        request.apply_to_map(&mut member.notify_props);
-        return;
-    }
-    let Some(me) = &state.me else {
-        return;
-    };
-    let mut notify_props = BTreeMap::new();
-    request.apply_to_map(&mut notify_props);
-    state.members.insert(
-        request.channel_id,
-        ChannelMember {
-            channel_id: request.channel_id,
-            user_id: me.id,
-            last_viewed_at: 0,
-            msg_count: 0,
-            mention_count: 0,
-            msg_count_root: 0,
-            mention_count_root: 0,
-            urgent_mention_count: 0,
-            notify_props,
-        },
-    );
 }
 
 fn confirm_channel_notify_update(

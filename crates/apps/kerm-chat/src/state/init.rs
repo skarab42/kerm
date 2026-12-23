@@ -5,7 +5,7 @@ use std::{
     collections::{HashMap, HashSet},
 };
 
-use kerm_chat_core::{config::NotificationConfig, typing::TypingTracker};
+use kerm_chat_core::{config::NotificationConfig, sync::InFlightTracker, typing::TypingTracker};
 use kerm_chat_rt::ConnectionState;
 use kerm_core::{AuthBackend, UpdateCheckFrequency};
 use kerm_tui::{
@@ -97,8 +97,8 @@ impl AppState {
             drafts: DraftStore::new(),
             scheduled: ScheduledStore::new(),
             flagged_post_ids: HashSet::new(),
-            bookmark_request_ids: HashMap::new(),
-            pin_request_ids: HashMap::new(),
+            bookmark_requests: InFlightTracker::new(),
+            pin_requests: InFlightTracker::new(),
             custom_emojis: Vec::new(),
             active_conferences: Vec::new(),
             server_commands: Vec::new(),
@@ -142,7 +142,6 @@ impl AppState {
             preview_request_id: 0,
             search_request_id: 0,
             flagged_request_id: 0,
-            pin_request_id: 0,
             pinned_modal_request_id: 0,
             dm_search_request_id: 0,
             auth_backend: AuthBackend::Auto,

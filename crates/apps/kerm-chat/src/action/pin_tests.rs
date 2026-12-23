@@ -288,26 +288,24 @@ fn pin_failure_rolls_back_both_buffers_only_when_fence_matches() -> TestResult {
     ] {
         let _ = reduce(
             &mut state,
-            Action::Post(PostAction::SetPinnedFailed {
-                generation: gen_id,
-                request_id: req_id,
+            Action::Post(PostAction::SetPinnedFailed(
+                gen_id,
+                req_id,
                 post_id,
-                previous_pinned: false,
-                message: msg.to_owned(),
-            }),
+                msg.to_owned(),
+            )),
         );
         assert_both_buffers_pinned(&state, true);
     }
 
     let _ = reduce(
         &mut state,
-        Action::Post(PostAction::SetPinnedFailed {
+        Action::Post(PostAction::SetPinnedFailed(
             generation,
             request_id,
             post_id,
-            previous_pinned: false,
-            message: "server error".to_owned(),
-        }),
+            "server error".to_owned(),
+        )),
     );
     assert_both_buffers_pinned(&state, false);
     assert_banner(&state, BannerKind::Error, "server error");

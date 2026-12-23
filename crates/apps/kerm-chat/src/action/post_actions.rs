@@ -203,8 +203,7 @@ pub(super) fn toggle_pin_selected_post(
         return Vec::new();
     };
     let (subdomain, generation) = (server.name.clone(), state.workspace_generation);
-    let request_id = state.next_pin_request_id();
-    state.pin_request_ids.insert(post_id, request_id);
+    let request_id = state.pin_requests.start(post_id, !next_pinned);
     state.set_post_pinned_local(post_id, next_pinned);
     let msg = if next_pinned {
         t!("messages.post_pinned")

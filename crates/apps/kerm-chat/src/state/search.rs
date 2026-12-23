@@ -13,7 +13,8 @@ impl AppState {
         self.search_request_id
     }
 
-    /// Allocates a new monotonic request ID for flagged-post loads and bookmark toggles.
+    /// Allocates a new monotonic request ID for flagged-post loads, fencing earlier
+    /// `LoadFlaggedPosts` snapshots against newer loads and optimistic bookmark toggles.
     pub(crate) const fn next_flagged_request_id(&mut self) -> u64 {
         self.flagged_request_id = self.flagged_request_id.wrapping_add(1);
         self.flagged_request_id
@@ -181,29 +182,28 @@ impl AppState {
 
     /// Rolls back an optimistic bookmark/flag toggle on API failure and surfaces an error banner.
     ///
-    /// Returns `false` and leaves state untouched if the failure belongs to an older workspace
-    /// generation or was superseded by a newer toggle for the same post.
+    /// Returns `Some(previous_flagged)` if the failure matched the active fence and was rolled
+    /// back, or `None` if it belonged to an older workspace generation or was superseded by a
+    /// newer toggle for the same post.
     pub(crate) fn apply_set_flagged_failed(
         &mut self,
         (generation, request_id): (u64, u64),
         post_id: Uuid,
-        attempted_flagged: bool,
         message: String,
-    ) -> bool {
-        if generation != self.workspace_generation
-            || self.bookmark_request_ids.get(&post_id) != Some(&request_id)
-        {
-            return false;
+    ) -> Option<bool> {
+        if generation != self.workspace_generation {
+            return None;
         }
-        if attempted_flagged {
-            self.flagged_post_ids.remove(&post_id);
-        } else {
+        let previous_flagged = self.bookmark_requests.take_rollback(&post_id, request_id)?;
+        if previous_flagged {
             self.flagged_post_ids.insert(post_id);
             if let Overlay::Search(modal) = &mut self.overlay {
                 modal.saved_loaded = false;
             }
+        } else {
+            self.flagged_post_ids.remove(&post_id);
         }
         self.set_error(message);
-        true
+        Some(previous_flagged)
     }
 }

@@ -46,7 +46,7 @@ use kerm_chat_api::models::{
 };
 use kerm_chat_core::{
     attachments::PendingAttachment, command::ServerCommand, config::NotificationConfig,
-    typing::TypingTracker,
+    sync::InFlightTracker, typing::TypingTracker,
 };
 use kerm_chat_rt::ConnectionState;
 use kerm_core::{AuthBackend, UpdateCheckFrequency};
@@ -151,8 +151,8 @@ pub(crate) struct AppState {
     pub(crate) drafts: DraftStore,
     pub(crate) scheduled: ScheduledStore,
     pub(crate) flagged_post_ids: HashSet<Uuid>,
-    pub(crate) bookmark_request_ids: HashMap<Uuid, u64>,
-    pub(crate) pin_request_ids: HashMap<Uuid, u64>,
+    pub(crate) bookmark_requests: InFlightTracker<Uuid, bool>,
+    pub(crate) pin_requests: InFlightTracker<Uuid, bool>,
     pub(crate) custom_emojis: Vec<CustomEmoji>,
     pub(crate) active_conferences: Vec<Conference>,
     pub(crate) server_commands: Vec<ServerCommand>,
@@ -197,7 +197,6 @@ pub(crate) struct AppState {
     pub(crate) preview_request_id: u64,
     pub(crate) search_request_id: u64,
     pub(crate) flagged_request_id: u64,
-    pub(crate) pin_request_id: u64,
     pub(crate) pinned_modal_request_id: u64,
     pub(crate) dm_search_request_id: u64,
     pub(crate) auth_backend: AuthBackend,

@@ -63,11 +63,7 @@ async fn overlapping_pin_toggles_serialize_and_ignore_stale_failure() -> TestRes
         .ok_or("missing stale SetPinnedFailed action")?;
     assert!(matches!(
         &stale_failure,
-        Action::Post(PostAction::SetPinnedFailed {
-            post_id,
-            previous_pinned: false,
-            ..
-        }) if *post_id == POST_ID
+        Action::Post(PostAction::SetPinnedFailed(_, 1, post_id, _)) if *post_id == POST_ID
     ));
     let effects = reduce(&mut h.state, stale_failure);
     dispatch_effects(None, &mut h.ctx, &h.state, effects);

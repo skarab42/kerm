@@ -264,11 +264,8 @@ async fn overlapping_bookmark_toggle_late_failure_does_not_roll_back_newer_choic
     assert!(
         matches!(
             &stale_failure,
-            Action::Search(SearchAction::SetFlaggedFailed {
-                post_id,
-                attempted_flagged: true,
-                ..
-            }) if *post_id == POST_ID
+            Action::Search(SearchAction::SetFlaggedFailed(_, 1, post_id, _))
+                if *post_id == POST_ID
         ),
         "expected stale SetFlaggedFailed for Toggle 1, got {stale_failure:?}"
     );

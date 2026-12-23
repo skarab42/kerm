@@ -72,14 +72,9 @@ pub(super) fn spawn_set_post_pinned(ctx: &mut RuntimeContext, params: SetPostPin
             }
         },
         move |message| {
-            let previous_pinned = !pinned;
-            Action::Post(PostAction::SetPinnedFailed {
-                generation,
-                request_id,
-                post_id,
-                previous_pinned,
-                message,
-            })
+            Action::Post(PostAction::SetPinnedFailed(
+                generation, request_id, post_id, message,
+            ))
         },
     );
 }

@@ -264,13 +264,12 @@ fn bookmark_key_toggles_and_rolls_back_on_error_and_guards_unavailable_channel()
     let generation = state.workspace_generation;
     let _ = reduce(
         &mut state,
-        Action::Search(SearchAction::SetFlaggedFailed {
+        Action::Search(SearchAction::SetFlaggedFailed(
             generation,
-            request_id: flag_req_id,
-            post_id: post.id,
-            attempted_flagged: true,
-            message: "boom".to_owned(),
-        }),
+            flag_req_id,
+            post.id,
+            "boom".to_owned(),
+        )),
     );
     assert!(!state.flagged_post_ids.contains(&post.id));
     assert!(state.banner.is_some());
@@ -395,13 +394,12 @@ fn stale_flagged_response_is_fenced_and_unsave_rollback_reloads_saved_tab()
     // SetFlaggedFailed rollback while Saved tab is open restores ID and reloads saved posts
     let effects = reduce(
         &mut state,
-        Action::Search(SearchAction::SetFlaggedFailed {
+        Action::Search(SearchAction::SetFlaggedFailed(
             generation,
-            request_id: unsave_req_id,
-            post_id: p2_id,
-            attempted_flagged: false,
-            message: "server err".to_owned(),
-        }),
+            unsave_req_id,
+            p2_id,
+            "server err".to_owned(),
+        )),
     );
     assert!(state.flagged_post_ids.contains(&p2_id));
     assert!(
@@ -892,5 +890,41 @@ fn search_jump_to_older_thread_reply_paginates_until_selected_and_scrolled()
     assert_eq!(thread.stream.selected_post_id, Some(target_id));
     assert!(thread.stream.pending_scroll_to_selected.get());
     assert_eq!(thread.session.pending_select_post_id, None);
+    Ok(())
+}
+
+#[test]
+fn optimistic_bookmark_toggle_fences_out_inflight_flagged_posts_load()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ch_gen, _, alice_id) = seeded_state()?;
+    let post = make_post(910, ch_gen, alice_id, "save me");
+    state.stream.buffer.posts.push(post.clone());
+    state.stream.selected_post_id = Some(post.id);
+
+    // Start a LoadFlaggedPosts snapshot before the user toggles a bookmark.
+    let load_fx = submit_command(&mut state, "/saved");
+    let Some(Effect::Query(QueryEffect::LoadFlaggedPosts(load_params))) = load_fx.first() else {
+        return Err(format!("expected LoadFlaggedPosts, got {load_fx:?}").into());
+    };
+    let (generation, load_req_id) = (load_params.generation, load_params.request_id);
+
+    // Dismiss modal and optimistically bookmark the post while LoadFlaggedPosts is in flight.
+    state.dismiss_overlay();
+    state.focus = FocusPane::Messages;
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('b'))));
+    assert!(state.flagged_post_ids.contains(&post.id));
+
+    // Deliver the earlier LoadFlaggedPosts snapshot (empty) — must be fenced out.
+    let _ = reduce(
+        &mut state,
+        Action::Search(SearchAction::FlaggedLoaded {
+            generation,
+            request_id: load_req_id,
+            posts: post_list(Vec::new(), false),
+            users: Vec::new(),
+            background: false,
+        }),
+    );
+    assert!(state.flagged_post_ids.contains(&post.id));
     Ok(())
 }

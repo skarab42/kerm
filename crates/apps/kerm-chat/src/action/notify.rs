@@ -13,7 +13,10 @@ use kerm_chat_api::{
 use kerm_chat_core::{
     config::NotifyMode,
     markdown::strip_markdown_to_plain_text,
-    notify::{IncomingPostNotifyContext, resolve_thread_follow_state, should_notify_incoming_post},
+    notify::{
+        IncomingPostNotifyContext, NotifyChannelArg, parse_notify_channel_arg,
+        resolve_thread_follow_state, should_notify_incoming_post,
+    },
 };
 use kerm_tui::{NotifySettingsOutcome, sanitize_terminal_text};
 use rust_i18n::t;
@@ -216,26 +219,6 @@ pub(crate) fn build_test_notification_effect(state: &AppState) -> Effect {
         body: t!("notify.test_body").into_owned(),
         desktop,
         bell: cfg.bell,
-    })
-}
-
-enum NotifyChannelArg<'a> {
-    Active,
-    Target(&'a str),
-}
-
-fn parse_notify_channel_arg(trimmed: &str) -> Option<NotifyChannelArg<'_>> {
-    if trimmed.eq_ignore_ascii_case("channel") {
-        return Some(NotifyChannelArg::Active);
-    }
-    let (head, rest) = trimmed.split_once(char::is_whitespace)?;
-    head.eq_ignore_ascii_case("channel").then(|| {
-        let target = rest.trim();
-        if target.is_empty() {
-            NotifyChannelArg::Active
-        } else {
-            NotifyChannelArg::Target(target)
-        }
     })
 }
 

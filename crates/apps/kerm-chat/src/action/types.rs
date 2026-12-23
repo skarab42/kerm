@@ -150,13 +150,8 @@ pub(crate) enum PostAction {
         generation: u64,
         failed_count: usize,
     },
-    SetPinnedFailed {
-        generation: u64,
-        request_id: u64,
-        post_id: Uuid,
-        previous_pinned: bool,
-        message: String,
-    },
+    /// `(generation, request_id, post_id, localized_error_message)`.
+    SetPinnedFailed(u64, u64, Uuid, String),
     PinnedLoaded {
         generation: u64,
         request_id: u64,
@@ -255,13 +250,8 @@ pub(crate) enum SearchAction {
         message: String,
         background: bool,
     },
-    SetFlaggedFailed {
-        generation: u64,
-        request_id: u64,
-        post_id: Uuid,
-        attempted_flagged: bool,
-        message: String,
-    },
+    /// `(generation, request_id, post_id, localized_error_message)`.
+    SetFlaggedFailed(u64, u64, Uuid, String),
 }
 
 /// Team user search, listing, and direct-message channel creation result actions.
