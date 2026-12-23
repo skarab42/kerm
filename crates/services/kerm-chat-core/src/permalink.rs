@@ -1,27 +1,59 @@
 //! Local `/pl/<uuid>` permalink embed upgrade and in-app jump-target resolution.
 
+use std::collections::HashMap;
+
 use kerm_chat_api::models::{
     channel::{Channel, ChannelType},
     post::{PermalinkEmbed, Post},
 };
 use uuid::Uuid;
 
-pub use crate::attachments::{PermalinkTarget, extract_permalink_targets};
+pub use crate::attachments::{
+    PermalinkTarget, extract_permalink_targets, parse_same_workspace_permalink,
+};
 use crate::{domain::ChannelEntry, lookup::channel_display_label, messages::is_deleted_post};
 
 /// Local workspace buffers used to upgrade unembedded `/pl/<uuid>` permalinks without HTTP calls.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct LocalPermalinkContext<'a> {
     /// Active workspace subdomain (empty if no workspace is active).
     pub subdomain: &'a str,
-    /// Posts currently buffered in the active channel stream.
-    pub channel_posts: &'a [Post],
-    /// Posts currently buffered in the open thread stream (empty if closed).
-    pub thread_posts: &'a [Post],
+    /// Prebuilt `post_id -> &Post` lookup index across active channel and thread buffers.
+    posts_by_id: HashMap<Uuid, &'a Post>,
     /// Pre-resolved sidebar channel entries.
     pub channel_entries: &'a [ChannelEntry],
     /// Raw workspace channels.
     pub channels: &'a [Channel],
+}
+
+impl<'a> LocalPermalinkContext<'a> {
+    /// Builds a [`LocalPermalinkContext`] indexing `channel_posts` and `thread_posts` by post ID
+    /// once so repeated [`collect_permalink_targets`] calls resolve local posts in `O(1)`.
+    #[must_use]
+    pub fn new(
+        subdomain: &'a str,
+        channel_posts: &'a [Post],
+        thread_posts: &'a [Post],
+        channel_entries: &'a [ChannelEntry],
+        channels: &'a [Channel],
+    ) -> Self {
+        let mut posts_by_id = HashMap::with_capacity(channel_posts.len() + thread_posts.len());
+        for post in channel_posts.iter().chain(thread_posts) {
+            posts_by_id.entry(post.id).or_insert(post);
+        }
+        Self {
+            subdomain,
+            posts_by_id,
+            channel_entries,
+            channels,
+        }
+    }
+
+    /// Looks up a locally buffered post by `post_id` in `O(1)`.
+    #[must_use]
+    pub fn find_local_post(&self, post_id: Uuid) -> Option<&'a Post> {
+        self.posts_by_id.get(&post_id).copied()
+    }
 }
 
 /// Outcome of validating whether a resolved [`Post`] can be jumped to in the active workspace.
@@ -79,7 +111,8 @@ pub fn collect_permalink_targets(
     extract_permalink_targets(post, ctx.subdomain)
         .into_iter()
         .map(|target| match target {
-            PermalinkTarget::PostId { post_id, url } => find_local_post(ctx, post_id)
+            PermalinkTarget::PostId { post_id, url } => ctx
+                .find_local_post(post_id)
                 .map_or(PermalinkTarget::PostId { post_id, url }, |local| {
                     PermalinkTarget::Embed(Box::new(local_post_to_embed(local, ctx)))
                 }),
@@ -145,13 +178,6 @@ pub const fn placeholder_root_post(channel_id: Uuid, root_post_id: Uuid) -> Post
         props: std::collections::BTreeMap::new(),
         metadata: None,
     }
-}
-
-fn find_local_post<'a>(ctx: &LocalPermalinkContext<'a>, post_id: Uuid) -> Option<&'a Post> {
-    ctx.channel_posts
-        .iter()
-        .chain(ctx.thread_posts)
-        .find(|p| p.id == post_id)
 }
 
 fn local_post_to_embed(post: &Post, ctx: &LocalPermalinkContext<'_>) -> PermalinkEmbed {
@@ -229,13 +255,7 @@ mod tests {
 
         let channels = vec![channel];
         let channel_posts = vec![target_post];
-        let ctx = LocalPermalinkContext {
-            subdomain: "acme",
-            channel_posts: &channel_posts,
-            thread_posts: &[],
-            channel_entries: &[],
-            channels: &channels,
-        };
+        let ctx = LocalPermalinkContext::new("acme", &channel_posts, &[], &[], &channels);
 
         let targets = collect_permalink_targets(&linker, &ctx);
         assert_eq!(targets.len(), 1);
@@ -311,6 +331,74 @@ mod tests {
                 url,
             }]
         );
+        Ok(())
+    }
+
+    #[test]
+    fn builds_and_parses_same_workspace_permalink_urls() {
+        let post_id = Uuid::from_u128(99);
+        assert_eq!(build_post_permalink("  ", post_id), None);
+        let url = build_post_permalink("acme", post_id);
+        assert_eq!(
+            url.as_deref(),
+            Some("https://acme.kchat.infomaniak.com/acme/pl/00000000-0000-0000-0000-000000000063")
+        );
+        assert_eq!(
+            url.as_deref()
+                .and_then(|u| super::parse_same_workspace_permalink(u, "acme")),
+            Some(post_id)
+        );
+        assert_eq!(
+            url.as_deref()
+                .and_then(|u| super::parse_same_workspace_permalink(u, "other")),
+            None
+        );
+    }
+
+    #[test]
+    fn local_permalink_context_indexes_channel_and_thread_posts_with_channel_precedence()
+    -> Result<(), serde_json::Error> {
+        let ch_id = Uuid::from_u128(1);
+        let shared_id = Uuid::from_u128(200);
+        let thread_only_id = Uuid::from_u128(201);
+        let missing_id = Uuid::from_u128(202);
+        let channels = vec![make_channel(ch_id)?];
+        let channel_posts = vec![make_post(shared_id, ch_id, "from channel")?];
+        let thread_posts = vec![
+            make_post(shared_id, ch_id, "from thread")?,
+            make_post(thread_only_id, ch_id, "thread reply")?,
+        ];
+
+        let ctx = LocalPermalinkContext::new("acme", &channel_posts, &thread_posts, &[], &channels);
+        assert_eq!(
+            ctx.find_local_post(shared_id).map(|p| p.message.as_str()),
+            Some("from channel")
+        );
+        assert_eq!(
+            ctx.find_local_post(thread_only_id)
+                .map(|p| p.message.as_str()),
+            Some("thread reply")
+        );
+        assert!(ctx.find_local_post(missing_id).is_none());
+
+        let linker = make_post(
+            Uuid::from_u128(203),
+            ch_id,
+            &format!(
+                "Links: https://acme.kchat.infomaniak.com/acme/pl/{shared_id} and \
+                 https://acme.kchat.infomaniak.com/acme/pl/{thread_only_id}"
+            ),
+        )?;
+        let targets = collect_permalink_targets(&linker, &ctx);
+        assert_eq!(targets.len(), 2);
+        assert!(matches!(
+            &targets[0],
+            PermalinkTarget::Embed(embed) if embed.post.message == "from channel"
+        ));
+        assert!(matches!(
+            &targets[1],
+            PermalinkTarget::Embed(embed) if embed.post.message == "thread reply"
+        ));
         Ok(())
     }
 }

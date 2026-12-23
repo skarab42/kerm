@@ -9,7 +9,7 @@ use kerm_chat_api::models::post::{FileInfo, MessageAttachment, Post, PostEmbed};
 
 pub use self::{
     file_types::{is_image_file, is_text_file},
-    permalink::{PermalinkTarget, extract_permalink_targets},
+    permalink::{PermalinkTarget, extract_permalink_targets, parse_same_workspace_permalink},
 };
 
 /// Previewable media item extracted from a [`Post`] for the in-TUI media preview gallery.

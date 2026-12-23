@@ -74,12 +74,19 @@ impl<M, I> DebouncedBatcher<M, I> {
         lock_recovering(&self.0.state, "debounced batcher")
     }
 
+    /// Returns the configured debounce window before draining the first batch.
+    #[must_use]
+    pub fn debounce(&self) -> Duration {
+        self.0.debounce
+    }
+
     /// Drops any queued pending items without altering the in-flight flag.
     pub fn clear_pending(&self) {
         self.lock_state().clear_pending();
     }
 
-    fn clear_pending_and_finish(&self) {
+    /// Drops any queued pending items and marks the batcher idle.
+    pub fn clear_pending_and_finish(&self) {
         let mut guard = self.lock_state();
         guard.clear_pending();
         guard.in_flight = false;
@@ -91,7 +98,12 @@ where
     M: PartialEq + Clone + Send + 'static,
     I: Eq + Hash + Clone + Send + 'static,
 {
-    fn enqueue(&self, meta: M, items: impl IntoIterator<Item = I>) -> bool {
+    /// Enqueues `items` for `meta`, deduplicating in insertion order.
+    ///
+    /// Returns `true` when the caller transitioned the batcher from idle to in-flight and is now
+    /// responsible for waiting [`Self::debounce`] and draining via
+    /// [`Self::take_next_batch_or_finish`].
+    pub fn enqueue(&self, meta: M, items: impl IntoIterator<Item = I>) -> bool {
         let mut iter = items.into_iter().peekable();
         if iter.peek().is_none() {
             return false;
@@ -114,7 +126,9 @@ where
         }
     }
 
-    fn take_next_batch_or_finish(&self) -> Option<(M, Vec<I>)> {
+    /// Drains up to `max_batch_size` pending items, or marks the batcher idle and returns `None`.
+    #[must_use]
+    pub fn take_next_batch_or_finish(&self) -> Option<(M, Vec<I>)> {
         let mut guard = self.lock_state();
         if guard.pending_order.is_empty() {
             guard.meta = None;
@@ -290,5 +304,29 @@ mod tests {
         tokio::task::yield_now().await;
         assert!(rx.try_recv().is_err());
         Ok(())
+    }
+
+    #[test]
+    fn manual_enqueue_drain_debounce_and_clear_lifecycle() {
+        let debounce = Duration::from_millis(75);
+        let batcher = DebouncedBatcher::<u64, u32>::new(debounce, 2);
+        assert_eq!(batcher.debounce(), debounce);
+
+        // Empty enqueue does not transition to in-flight.
+        assert!(!batcher.enqueue(1, std::iter::empty()));
+        assert_eq!(batcher.take_next_batch_or_finish(), None);
+
+        // First non-empty enqueue transitions to in-flight; subsequent enqueues return false.
+        assert!(batcher.enqueue(1, [10, 20, 10, 30]));
+        assert!(!batcher.enqueue(1, [30, 40]));
+
+        assert_eq!(batcher.take_next_batch_or_finish(), Some((1, vec![10, 20])));
+        batcher.clear_pending_and_finish();
+        assert_eq!(batcher.take_next_batch_or_finish(), None);
+
+        // After finishing, the next enqueue transitions to in-flight again.
+        assert!(batcher.enqueue(2, [99]));
+        assert_eq!(batcher.take_next_batch_or_finish(), Some((2, vec![99])));
+        assert_eq!(batcher.take_next_batch_or_finish(), None);
     }
 }

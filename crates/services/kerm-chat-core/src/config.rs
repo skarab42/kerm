@@ -5,7 +5,8 @@ use std::path::PathBuf;
 use kerm_app::{UiConfigStore, UiPreferences};
 use kerm_core::{
     AuthBackend, AuthConfig, BearerToken, ClearTokenReport, CoreError, KermPaths, SECTION_AUTH,
-    SecretStore, merge_toml_section, parse_toml_section, write_toml_section,
+    SecretStore, merge_toml_section, parse_toml_section, replace_toml_subsection,
+    write_toml_section,
 };
 use serde::{Deserialize, Serialize};
 
@@ -31,6 +32,17 @@ impl NotifyMode {
     )]
     const fn is_default(&self) -> bool {
         matches!(self, Self::Off)
+    }
+
+    /// Returns the canonical lowercase TOML/config representation (`off`, `mentions`, `all`).
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        use NotifyMode::{All, Mentions, Off};
+        match self {
+            Off => "off",
+            Mentions => "mentions",
+            All => "all",
+        }
     }
 
     /// Parses a CLI/slash-command argument (`off`, `mentions`, `all`) case-insensitively.
@@ -237,6 +249,30 @@ impl ConfigStore {
 
         self.paths.save_toml_table(&table)?;
         Ok(())
+    }
+
+    /// Atomically updates `[chat.notifications]` in `<config_dir>/kerm/config.toml` while
+    /// preserving `[chat].workspace`, `[chat].hide_muted`, unknown `[chat]` keys, and all
+    /// unrelated sections (`[ui]`, `[auth]`, `[other]`, `[custom]`, `[meet]`, …).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if reading, parsing, serializing, or writing `config.toml` fails.
+    pub fn update_notifications(
+        &self,
+        mutate: impl FnOnce(&mut NotificationConfig),
+    ) -> Result<NotificationConfig, CoreError> {
+        self.paths.update_toml_section(
+            |table| {
+                let chat: ChatSection = parse_toml_section(table, SERVICE_ID);
+                chat.notifications
+            },
+            mutate,
+            |notifications, table| {
+                let value = (!notifications.is_default()).then_some(notifications);
+                replace_toml_subsection(table, SERVICE_ID, "notifications", value)
+            },
+        )
     }
 
     /// Resolves the API token for `chat` via `kerm-core`'s hierarchical [`SecretStore`].
@@ -459,6 +495,72 @@ mod tests {
         let reloaded = store.load_config();
         assert_eq!(reloaded.auth.backend, AuthBackend::Auto);
         assert_eq!(reloaded.workspace.as_deref(), Some("acme"));
+        Ok(())
+    }
+
+    #[test]
+    fn notify_mode_as_str_matches_canonical_values() {
+        assert_eq!(NotifyMode::Off.as_str(), "off");
+        assert_eq!(NotifyMode::Mentions.as_str(), "mentions");
+        assert_eq!(NotifyMode::All.as_str(), "all");
+    }
+
+    #[test]
+    fn update_notifications_roundtrips_resets_defaults_and_preserves_other_sections()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (_dir, paths, store) = test_store()?;
+        let seed = concat!(
+            "[ui]\ntheme = \"tokyo\"\nlang = \"fr\"\n\n",
+            "[other]\nscale = 1.15\n\n",
+            "[custom]\nwidth = 280.0\n\n",
+            "[meet]\nnick = \"Alice\"\n\n",
+            "[chat]\nworkspace = \"acme\"\nhide_muted = true\ncustom_flag = \"keep\"\n"
+        );
+        std::fs::write(paths.config_path(), seed)?;
+
+        let updated = store.update_notifications(|cfg| {
+            cfg.mode = NotifyMode::All;
+            cfg.desktop = false;
+            cfg.bell = true;
+            cfg.preview = false;
+            cfg.title_badge = false;
+        })?;
+        assert_eq!(store.load_config().notifications, updated);
+
+        // Reset one field back to default while keeping others non-default.
+        store.update_notifications(|cfg| {
+            cfg.bell = false;
+            cfg.desktop = true;
+        })?;
+        let partial = store.load_config().notifications;
+        assert_eq!(partial.mode, NotifyMode::All);
+        assert!(partial.desktop);
+        assert!(!partial.bell);
+        assert!(!partial.preview);
+        assert!(!partial.title_badge);
+
+        // Reset everything back to defaults: stale [chat.notifications] keys must be removed.
+        store.update_notifications(|cfg| *cfg = NotificationConfig::default())?;
+        let reloaded = store.load_config();
+        assert_eq!(reloaded.notifications, NotificationConfig::default());
+        assert_eq!(reloaded.ui.theme, "tokyo");
+        assert_eq!(reloaded.ui.lang.as_deref(), Some("fr"));
+        assert_eq!(reloaded.workspace.as_deref(), Some("acme"));
+        assert!(reloaded.hide_muted);
+
+        let raw_table = paths.load_toml_table()?;
+        assert!(raw_table.contains_key("other"));
+        assert!(raw_table.contains_key("custom"));
+        assert!(raw_table.contains_key("meet"));
+        let chat_table = raw_table
+            .get("chat")
+            .and_then(toml::Value::as_table)
+            .ok_or("missing [chat] table")?;
+        assert!(!chat_table.contains_key("notifications"));
+        assert_eq!(
+            chat_table.get("custom_flag").and_then(toml::Value::as_str),
+            Some("keep")
+        );
         Ok(())
     }
 }

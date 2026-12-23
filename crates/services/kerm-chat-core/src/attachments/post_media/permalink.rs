@@ -104,6 +104,21 @@ pub fn extract_permalink_targets(post: &Post, subdomain: &str) -> Vec<PermalinkT
     targets
 }
 
+/// Parses a same-workspace `https://<subdomain>.kchat.infomaniak.com/<team>/pl/<uuid>` URL
+/// and returns the referenced post UUID.
+#[must_use]
+pub fn parse_same_workspace_permalink(url: &str, subdomain: &str) -> Option<Uuid> {
+    let trimmed_sub = subdomain.trim();
+    if trimmed_sub.is_empty() {
+        return None;
+    }
+    let expected_host = format!(
+        "{trimmed_sub}.{}",
+        kerm_chat_api::hosts::KCHAT_DOMAIN_SUFFIX
+    );
+    parse_workspace_permalink_post_id(url.trim(), &expected_host)
+}
+
 fn parse_workspace_permalink_post_id(url: &str, expected_host: &str) -> Option<Uuid> {
     let rest = url.strip_prefix("https://")?;
     let (host, path_with_query) = rest.split_once('/')?;

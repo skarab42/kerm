@@ -88,8 +88,8 @@ pub(crate) use self::{
         Banner, BannerKind, ChannelEntry, CompletionVisibility, EditingPost, FocusPane,
         InlineScrollbarHit, LayoutRegions, LineLink, LoadStatus, LoadedPostPage,
         MAX_CHANNEL_POSTS_BUFFER, MentionSearchState, MouseCapture, MutedVisibility,
-        POSTS_PAGE_SIZE, PaginationState, PostSpan, RealtimeSyncState, SidebarHeader,
-        SidebarMuteTarget, SidebarRow, SidebarSectionTitle, channel_kind_glyph,
+        PaginationState, PostSpan, RealtimeSyncState, SidebarHeader, SidebarMuteTarget, SidebarRow,
+        SidebarSectionTitle, channel_kind_glyph,
     },
     typing::TypingIndicator,
 };

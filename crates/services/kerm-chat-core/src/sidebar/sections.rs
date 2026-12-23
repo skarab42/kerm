@@ -11,7 +11,8 @@ use uuid::Uuid;
 
 use super::is_channel_entry_unread;
 use crate::domain::{
-    ChannelEntry, SidebarHeader, SidebarRow, SidebarSectionTitle, effective_mention_count,
+    ChannelEntry, MutedVisibility, SidebarHeader, SidebarRow, SidebarSectionTitle,
+    effective_mention_count,
 };
 
 /// Stable section identifier for Favorites.
@@ -100,6 +101,29 @@ pub fn category_matches_section_id(cat: &ChannelCategory, section_id: &str) -> b
             .is_some_and(|id| id == cat.id),
         _ => false,
     }
+}
+
+/// Returns `true` when `section_id` is currently collapsed.
+///
+/// Consults `muted_visibility` for `SECTION_MUTED`, `ChannelCategory::collapsed` for
+/// server-backed categories, and `ephemeral_collapsed` for synthetic fallback sections.
+#[must_use]
+pub fn is_section_collapsed<S: BuildHasher>(
+    section_id: &str,
+    muted_visibility: MutedVisibility,
+    categories: &[ChannelCategory],
+    ephemeral_collapsed: &HashSet<String, S>,
+) -> bool {
+    if section_id == SECTION_MUTED {
+        return muted_visibility != MutedVisibility::Expanded;
+    }
+    if let Some(cat) = categories
+        .iter()
+        .find(|cat| category_matches_section_id(cat, section_id))
+    {
+        return cat.collapsed;
+    }
+    ephemeral_collapsed.contains(section_id)
 }
 
 /// Returns workspace categories ordered by `category_order`, appending any unlisted categories.
@@ -273,5 +297,42 @@ pub fn push_channel_section(
             section_id,
             remaining,
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use kerm_chat_api::models::channel::ChannelCategory;
+
+    use super::{
+        SECTION_CHANNELS, SECTION_FAVORITES, SECTION_MUTED, custom_section_id, is_section_collapsed,
+    };
+    use crate::domain::MutedVisibility;
+
+    #[test]
+    fn is_section_collapsed_checks_muted_categories_and_ephemeral_fallback()
+    -> Result<(), serde_json::Error> {
+        let categories: Vec<ChannelCategory> = serde_json::from_value(serde_json::json!([
+            {"id": "fav-cat-id", "type": "favorites", "display_name": "Favorites", "collapsed": true, "channel_ids": []},
+            {"id": "custom-1", "type": "custom", "display_name": "Custom", "collapsed": false, "channel_ids": []}
+        ]))?;
+        let ephemeral = HashSet::from([SECTION_CHANNELS.to_owned()]);
+        let check = |id: &str, vis| is_section_collapsed(id, vis, &categories, &ephemeral);
+
+        assert!(check(SECTION_MUTED, MutedVisibility::Hidden));
+        assert!(check(SECTION_MUTED, MutedVisibility::Collapsed));
+        assert!(!check(SECTION_MUTED, MutedVisibility::Expanded));
+
+        assert!(check(SECTION_FAVORITES, MutedVisibility::Expanded));
+        assert!(!check(
+            &custom_section_id("custom-1"),
+            MutedVisibility::Expanded
+        ));
+
+        assert!(check(SECTION_CHANNELS, MutedVisibility::Expanded));
+        assert!(!check("unknown-section", MutedVisibility::Expanded));
+        Ok(())
     }
 }

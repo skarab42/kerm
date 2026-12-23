@@ -23,16 +23,16 @@ use crate::state::{
 /// Collects all same-workspace permalink targets on `post`, upgrading any unembedded `/pl/<uuid>`
 /// target to a [`PermalinkTarget::Embed`] when the referenced post is already cached locally.
 pub(super) fn collect_permalink_targets(state: &AppState, post: &Post) -> Vec<PermalinkTarget> {
-    let ctx = LocalPermalinkContext {
-        subdomain: state.active_server().map_or("", |s| s.name.as_str()),
-        channel_posts: &state.stream.buffer.posts,
-        thread_posts: state
+    let ctx = LocalPermalinkContext::new(
+        state.active_server().map_or("", |s| s.name.as_str()),
+        &state.stream.buffer.posts,
+        state
             .thread
             .as_deref()
             .map_or(&[][..], |t| &t.stream.buffer.posts),
-        channel_entries: &state.channel_entries,
-        channels: &state.channels,
-    };
+        &state.channel_entries,
+        &state.channels,
+    );
     core_collect_permalink_targets(post, &ctx)
 }
 

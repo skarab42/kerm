@@ -1,6 +1,9 @@
 //! Emoji reaction candidate lookup, ranking, and per-post reaction aggregation.
 
-use kerm_app::{FuzzyMatcher, FuzzyQuery, resolve_shortcode_glyph, sanitize_display_text};
+use kerm_app::{
+    EmojiSearchRank, FuzzyMatcher, FuzzyQuery, compare_emoji_rank, match_standard_emoji,
+    resolve_shortcode_glyph, sanitize_display_text,
+};
 use kerm_chat_api::models::{emoji::CustomEmoji, post::Reaction};
 use uuid::Uuid;
 
@@ -84,18 +87,9 @@ pub fn aggregate_reactions<'a>(
 }
 
 struct RankedReaction {
-    name_only: bool,
-    exact: bool,
-    score: u32,
+    rank: EmojiSearchRank,
     shortcode: String,
     glyph: String,
-}
-
-struct EmojiMatch<'a> {
-    name_only: bool,
-    exact: bool,
-    score: u32,
-    shortcode: &'a str,
 }
 
 /// Returns quick-reaction presets (when `query` is empty, with `active_codes` promoted first)
@@ -115,12 +109,12 @@ pub fn filtered_reactions_for_post(
     let mut matcher = FuzzyMatcher::new();
     let mut ranked: Vec<RankedReaction> = Vec::new();
     for emoji in emojis::iter() {
-        if let Some(hit) = match_emoji(emoji, &mut matcher, &fuzzy_query, &needle) {
+        if let Some((rank, shortcode)) =
+            match_standard_emoji(emoji, &mut matcher, &fuzzy_query, &needle)
+        {
             ranked.push(RankedReaction {
-                name_only: hit.name_only,
-                exact: hit.exact,
-                score: hit.score,
-                shortcode: hit.shortcode.to_owned(),
+                rank,
+                shortcode: shortcode.to_owned(),
                 glyph: sanitize_display_text(emoji.as_str()),
             });
         }
@@ -132,13 +126,7 @@ pub fn filtered_reactions_for_post(
         &needle,
         custom_emojis,
     );
-    ranked.sort_by(|a, b| {
-        a.name_only
-            .cmp(&b.name_only)
-            .then_with(|| b.exact.cmp(&a.exact))
-            .then_with(|| b.score.cmp(&a.score))
-            .then_with(|| a.shortcode.cmp(&b.shortcode))
-    });
+    ranked.sort_by(|a, b| compare_emoji_rank((a.rank, &a.shortcode), (b.rank, &b.shortcode)));
     ranked
         .into_iter()
         .take(MAX_REACTION_RESULTS)
@@ -165,9 +153,11 @@ fn append_custom_emoji_matches(
             && !ranked.iter().any(|existing| existing.shortcode == name)
         {
             ranked.push(RankedReaction {
-                name_only: false,
-                exact: name.to_lowercase() == needle,
-                score,
+                rank: EmojiSearchRank {
+                    name_only: false,
+                    exact: name.to_lowercase() == needle,
+                    score,
+                },
                 shortcode: name.to_owned(),
                 glyph: "✦".to_owned(),
             });
@@ -195,40 +185,6 @@ fn quick_reaction_candidates(active_codes: &[String]) -> Vec<ReactionCandidate> 
         }
     }
     out
-}
-
-fn match_emoji<'a>(
-    emoji: &'a emojis::Emoji,
-    matcher: &mut FuzzyMatcher,
-    query: &FuzzyQuery,
-    needle: &str,
-) -> Option<EmojiMatch<'a>> {
-    let primary = emoji.shortcode()?;
-    let mut best: Option<(bool, u32, &'a str)> = None;
-    for code in emoji.shortcodes() {
-        if let Some(score) = matcher.score(code, query) {
-            let exact = code == needle;
-            if best
-                .is_none_or(|(prev_exact, prev_score, _)| (exact, score) > (prev_exact, prev_score))
-            {
-                best = Some((exact, score, code));
-            }
-        }
-    }
-    if let Some((exact, score, shortcode)) = best {
-        return Some(EmojiMatch {
-            name_only: false,
-            exact,
-            score,
-            shortcode,
-        });
-    }
-    matcher.score(emoji.name(), query).map(|score| EmojiMatch {
-        name_only: true,
-        exact: false,
-        score,
-        shortcode: primary,
-    })
 }
 
 #[cfg(test)]

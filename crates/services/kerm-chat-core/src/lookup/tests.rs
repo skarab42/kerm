@@ -1,9 +1,13 @@
 use std::collections::{BTreeMap, HashMap};
 
-use kerm_chat_api::models::{
-    channel::{Channel, ChannelType, ChannelUnreadSummary},
-    post::{Post, PostList},
-    user::{CustomStatus, PresenceState, User},
+use kerm_chat_api::{
+    Subdomain,
+    models::{
+        channel::{Channel, ChannelType, ChannelUnreadSummary},
+        post::{Post, PostList},
+        server::Server,
+        user::{CustomStatus, PresenceState, User},
+    },
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -11,7 +15,7 @@ use uuid::Uuid;
 use super::{
     CUSTOM_STATUS_MAX_CHARS, SavedPostLookupContext, StatusCommandArg, SwitcherItem,
     channel_display_target, dm_picker_candidates, existing_dm_for_user, filtered_saved_posts,
-    filtered_switcher_entries, filtered_switcher_items, find_channel_by_query,
+    filtered_servers, filtered_switcher_entries, filtered_switcher_items, find_channel_by_query,
     find_exact_cached_user, ordered_pinned_posts, parse_status_command_arg,
 };
 use crate::domain::ChannelEntry;
@@ -366,4 +370,51 @@ fn ordered_pinned_posts_sorts_newest_first_excludes_deleted_and_breaks_ties_by_i
     let ids: Vec<Uuid> = ordered.iter().map(|p| p.id).collect();
     assert_eq!(ids, vec![newest.id, tie_high.id, tie_low.id, oldest.id]);
     Ok(())
+}
+
+fn make_server(id: u128, subdomain: &str, display_name: &str) -> Server {
+    Server {
+        id: Uuid::from_u128(id),
+        name: Subdomain::parse(subdomain).unwrap_or_else(|_| unreachable!()),
+        display_name: display_name.to_owned(),
+        team_id: Some(Uuid::from_u128(id)),
+        description: None,
+        product_id: None,
+        account_id: None,
+        pack_name: None,
+        user_id: None,
+        role: None,
+        status: None,
+        badges: None,
+        user: None,
+    }
+}
+
+#[test]
+fn filtered_servers_preserves_order_when_empty_and_ranks_exact_first() {
+    let servers = vec![
+        make_server(1, "acme-ops", "Acme Ops"),
+        make_server(2, "acme", "Acme Corp"),
+        make_server(3, "beta", "Beta Team"),
+    ];
+
+    let all: Vec<&str> = filtered_servers(&servers, "   ")
+        .into_iter()
+        .map(|s| s.name.as_str())
+        .collect();
+    assert_eq!(all, vec!["acme-ops", "acme", "beta"]);
+
+    let acme: Vec<&str> = filtered_servers(&servers, "acme")
+        .into_iter()
+        .map(|s| s.name.as_str())
+        .collect();
+    assert_eq!(acme, vec!["acme", "acme-ops"]);
+
+    let by_display: Vec<&str> = filtered_servers(&servers, "Beta Team")
+        .into_iter()
+        .map(|s| s.name.as_str())
+        .collect();
+    assert_eq!(by_display, vec!["beta"]);
+
+    assert!(filtered_servers(&servers, "nomatch").is_empty());
 }

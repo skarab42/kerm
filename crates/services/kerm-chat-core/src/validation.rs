@@ -32,6 +32,16 @@ impl BroadcastMention {
     }
 }
 
+/// Formats detected broadcast mentions as a comma-separated handle string (e.g. `"@channel, @here"`).
+#[must_use]
+pub fn format_broadcast_mentions(mentions: &[BroadcastMention]) -> String {
+    mentions
+        .iter()
+        .map(|m| m.as_handle())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// Returns `true` when sending a broadcast mention in a channel of `channel_type` with
 /// `member_count` members requires user confirmation.
 #[must_use]
@@ -244,7 +254,7 @@ mod tests {
     use super::{
         BroadcastMention, DEFAULT_MAX_POST_SIZE, NOTIFY_ALL_MEMBERS_THRESHOLD,
         POST_LENGTH_WARNING_REMAINING, PostLengthStatus, channel_requires_broadcast_confirm,
-        check_post_length, detect_broadcast_mentions,
+        check_post_length, detect_broadcast_mentions, format_broadcast_mentions,
     };
 
     #[test]
@@ -420,6 +430,23 @@ mod tests {
         assert_eq!(
             detect_broadcast_mentions(r"\` @here \`"),
             vec![BroadcastMention::Here]
+        );
+    }
+
+    #[test]
+    fn format_broadcast_mentions_joins_handles() {
+        assert_eq!(format_broadcast_mentions(&[]), "");
+        assert_eq!(
+            format_broadcast_mentions(&[BroadcastMention::Here]),
+            "@here"
+        );
+        assert_eq!(
+            format_broadcast_mentions(&[
+                BroadcastMention::Channel,
+                BroadcastMention::Here,
+                BroadcastMention::All,
+            ]),
+            "@channel, @here, @all"
         );
     }
 }

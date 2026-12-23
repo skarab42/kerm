@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use kerm_chat_api::{
-    ChatClient, Subdomain,
+    BearerToken, ChatClient, Subdomain,
     models::{channel::Channel, conference::Conference, server::Server},
 };
 use tracing::{error, info};
@@ -20,6 +20,36 @@ use crate::{
     validation::DEFAULT_MAX_POST_SIZE,
 };
 
+/// Verifies credentials by discovering accessible kChat workspaces
+/// (`GET /api/v4/users/me/servers`), rejecting accounts with zero workspaces.
+///
+/// # Errors
+///
+/// Returns [`LoadError`] with sign-in classification (`TokenExpired`, `TokenMissingScope`,
+/// `TokenInvalid`, `RateLimited`, `Network`, `Decode`, `Unexpected`, or `NoWorkspace`).
+pub async fn verify_token_servers(api: &ChatClient) -> Result<Vec<Server>, LoadError> {
+    let servers = api
+        .list_servers()
+        .await
+        .map_err(|err| log_and_format_sign_in_error("list_servers", &err))?;
+    if servers.is_empty() {
+        error!("kChat list_servers returned 0 workspaces");
+        return Err(LoadError::other(LoadErrorReason::NoWorkspace));
+    }
+    Ok(servers)
+}
+
+/// Builds a [`ChatClient`] from `token` and verifies it via [`verify_token_servers`].
+///
+/// # Errors
+///
+/// Returns [`LoadError`] if client construction or workspace discovery fails.
+pub async fn verify_token(token: &BearerToken) -> Result<Vec<Server>, LoadError> {
+    let api = ChatClient::new(token)
+        .map_err(|err| log_and_format_sign_in_error("verify_token_client", &err))?;
+    verify_token_servers(&api).await
+}
+
 /// Loads the accessible workspaces and initial metadata for the selected workspace.
 ///
 /// # Errors
@@ -31,14 +61,7 @@ pub async fn load_workspace(
     before_drafts: impl AsyncFnOnce(&Subdomain, Uuid),
 ) -> Result<WorkspaceSnapshot, LoadError> {
     info!(?target, "discovering kChat workspaces");
-    let servers = api
-        .list_servers()
-        .await
-        .map_err(|err| log_and_format_sign_in_error("list_servers", &err))?;
-    if servers.is_empty() {
-        error!("kChat list_servers returned 0 workspaces");
-        return Err(LoadError::other(LoadErrorReason::NoWorkspace));
-    }
+    let servers = verify_token_servers(api).await?;
 
     let active_server_idx = target.select(&servers)?;
     load_workspace_details(api, servers, active_server_idx, target, before_drafts).await
@@ -326,9 +349,12 @@ mod tests {
 
     use super::{
         DEFAULT_MAX_POST_SIZE, WorkspaceTarget, load_max_post_size, load_reminder_custom_date,
-        load_server_commands, load_workspace,
+        load_server_commands, load_workspace, verify_token_servers,
     };
-    use crate::{command::ServerCommand, loader::tests::read_http_request};
+    use crate::{
+        command::ServerCommand,
+        loader::{LoadErrorKind, LoadErrorReason, tests::read_http_request},
+    };
 
     type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -573,6 +599,40 @@ mod tests {
         ))
         .await?;
         assert_eq!(snapshot.active_conferences, Vec::new());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn verify_token_servers_handles_success_empty_and_forbidden() -> TestResult {
+        let team_id = Uuid::from_u128(42);
+        let (ok_api, _) = spawn_single_http_reply(
+            "200 OK",
+            &format!(r#"[{{"id":"{team_id}","name":"acme","display_name":"Acme Corp"}}]"#),
+        )?;
+        let servers = verify_token_servers(&ok_api).await?;
+        assert_eq!(servers.len(), 1);
+        assert_eq!(servers[0].display_name, "Acme Corp");
+
+        let (empty_api, _) = spawn_single_http_reply("200 OK", "[]")?;
+        let empty_err = verify_token_servers(&empty_api).await.err();
+        assert_eq!(
+            empty_err.map(|e| e.reason),
+            Some(LoadErrorReason::NoWorkspace)
+        );
+
+        let (forbidden_api, _) = spawn_single_http_reply(
+            "403 Forbidden",
+            r#"{"result":"error","error":{"code":"not_authorized","description":"Missing kchat scope"}}"#,
+        )?;
+        let forbidden_err = verify_token_servers(&forbidden_api).await.err();
+        assert_eq!(
+            forbidden_err.as_ref().map(|e| e.kind),
+            Some(LoadErrorKind::Forbidden)
+        );
+        assert!(matches!(
+            forbidden_err.map(|e| e.reason),
+            Some(LoadErrorReason::TokenMissingScope(_))
+        ));
         Ok(())
     }
 }

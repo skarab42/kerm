@@ -2,9 +2,8 @@
 
 use crossterm::event::KeyEvent;
 use kerm_chat_api::models::channel::ChannelType;
-use kerm_chat_core::{
-    BroadcastMention, channel_requires_broadcast_confirm, detect_broadcast_mentions,
-};
+pub(crate) use kerm_chat_core::format_broadcast_mentions;
+use kerm_chat_core::{channel_requires_broadcast_confirm, detect_broadcast_mentions};
 use kerm_tui::{CommonNavAction, DispatchOutcome};
 use uuid::Uuid;
 
@@ -232,14 +231,4 @@ fn channel_display_label(channel: &kerm_chat_api::models::channel::Channel) -> S
         &channel.display_name
     };
     crate::format::sanitize_terminal_text(label)
-}
-
-/// Formats detected broadcast mentions as a comma-separated handle string (e.g. `"@channel, @here"`).
-#[must_use]
-pub(crate) fn format_broadcast_mentions(mentions: &[BroadcastMention]) -> String {
-    mentions
-        .iter()
-        .map(|m| m.as_handle())
-        .collect::<Vec<_>>()
-        .join(", ")
 }

@@ -1,6 +1,7 @@
 //! Sidebar channel partitioning, sorting, custom categories, mute checks, and `/mute` resolution.
 
 pub mod mute;
+pub mod pagination;
 pub mod sections;
 
 use std::{
@@ -22,13 +23,18 @@ pub use self::{
         MuteLookup, ResolvedMuteTarget, blocking_muted_category, resolve_mute_target,
         selected_sidebar_mute_target,
     },
+    pagination::{
+        SidebarSectionEmitConfig, bump_section_visible_limit, ensure_section_limit,
+        first_newly_revealed_row, push_sidebar_sections, required_section_limit_for_channel,
+        section_visible_limit, visible_channel_rows_in_section,
+    },
     sections::{
         CUSTOM_SECTION_PREFIX, ChannelSection, SECTION_CHANNELS, SECTION_DIRECT_MESSAGES,
         SECTION_FAVORITES, SECTION_MUTED, SIDEBAR_SECTION_EXPAND_STEP,
         SIDEBAR_SECTION_INITIAL_LIMIT, SectionPushOptions, append_uncategorized_channels,
         category_matches_section_id, category_section_meta, custom_category_title,
-        custom_section_id, filter_unread_sections, merge_or_push_section, ordered_categories,
-        push_channel_section, sort_standard_sections,
+        custom_section_id, filter_unread_sections, is_section_collapsed, merge_or_push_section,
+        ordered_categories, push_channel_section, sort_standard_sections,
     },
 };
 use crate::{
