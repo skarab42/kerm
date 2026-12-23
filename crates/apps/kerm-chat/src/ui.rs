@@ -131,6 +131,7 @@ pub(crate) fn draw(frame: &mut Frame<'_>, state: &AppState) {
     footer::render_status_strip(frame, shell.status_strip, state);
     help_bar::render_help_bar(frame, shell.help_bar, state);
     overlays::render(frame, area, state);
+    overlays::render_banner_if_present(frame, area, state);
 }
 
 fn render_main_workspace(frame: &mut Frame<'_>, area: Rect, total_width: u16, state: &AppState) {

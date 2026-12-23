@@ -11,7 +11,7 @@
 - Author-grouped message stream (`▎ alice  14:23` with 5-minute grouping, Markdown via `tui-markdown`, Unicode emojis via `emojis`), anchored error/info toasts (`[Esc]`, technical details logged to `kerm-chat.log`), and a responsive keycap help bar.
 - **Layout stability & minimum size:**
   - Terminals smaller than `60×16` display a centered, localized resize notice instead of breaking layout or clipping modals.
-  - A fixed 1-line transient slot above the composer divider holds typing and voice-recording indicators (combined with `·` when both are active, sanitized and width-truncated), while slash completions and error/info toasts render as anchored overlays (`Clear`)—preventing the message stream from jumping.
+  - A fixed 1-line transient slot above the composer divider holds typing and voice-recording indicators (combined with `·` when both are active, sanitized and width-truncated), while slash completions and error/info toasts render as anchored overlays (`Clear`)—preventing the message stream from jumping. When a modal overlay is open, active error/info toasts render above the modal anchored to the bottom edge so in-modal actions (`y`, `o`, `s`, and error notices) stay immediately visible.
 - **Semantic Theme System (zero hardcoded widget colors):**
   - Built-in presets selectable via `--theme <name>` or interactive `/theme` modal (persisted in `config.toml`):
     - `charm` *(default)*: Adaptive terminal background with soft lavender, cyan, mint, and coral accents.

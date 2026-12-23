@@ -14,7 +14,7 @@ use super::sidebar::truncate_to_width;
 use crate::{
     command::SlashCompletion,
     format::sanitize_terminal_text,
-    state::{AppState, CompletionVisibility},
+    state::{AppState, CompletionVisibility, Overlay},
 };
 
 /// Renders the fixed transient slot (editing / attachments / typing), slash completion strip,
@@ -67,8 +67,7 @@ pub(super) fn render_transient_overlays(
     render_banner_if_present(frame, stream_area, slot_area, overlay_bottom, state);
 }
 
-/// Renders the floating error/info toast banner above `slot_area` if `state.banner` is active,
-/// pruning any recorded OSC 8 hyperlink regions occluded by the toast.
+/// Renders the floating error/info toast banner above `slot_area` when no modal overlay is open.
 pub(super) fn render_banner_if_present(
     frame: &mut Frame<'_>,
     stream_area: Rect,
@@ -76,17 +75,8 @@ pub(super) fn render_banner_if_present(
     overlay_bottom: u16,
     state: &AppState,
 ) {
-    if let Some(banner) = &state.banner {
-        let dismiss = t!("error.dismiss_hint");
-        if let Some(toast_area) = kerm_tui::render_banner_toast(
-            frame,
-            (stream_area, slot_area, overlay_bottom),
-            banner.kind,
-            (&banner.text, &dismiss),
-            &state.theme,
-        ) {
-            prune_occluded_hyperlinks(state, toast_area);
-        }
+    if state.overlay == Overlay::None {
+        super::overlays::paint_banner_toast(frame, (stream_area, slot_area, overlay_bottom), state);
     }
 }
 

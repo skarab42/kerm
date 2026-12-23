@@ -132,6 +132,43 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     }
 }
 
+/// Renders the active toast banner above an open modal overlay, anchored to the bottom of `area`
+/// so it stays visible without overlapping `MediaPreview`'s image area or mutating modal
+/// hit-test geometry.
+pub(super) fn render_banner_if_present(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
+    if state.overlay == Overlay::None || area.height == 0 {
+        return;
+    }
+    let slot_area = Rect::new(area.x, area.bottom().saturating_sub(1), area.width, 1);
+    let stream_area = Rect::new(area.x, area.y, area.width, area.height.saturating_sub(1));
+    paint_banner_toast(frame, (stream_area, slot_area, area.bottom()), state);
+}
+
+/// Renders `state.banner` within `bounds` and prunes any occluded OSC 8 hyperlink regions.
+pub(super) fn paint_banner_toast(
+    frame: &mut Frame<'_>,
+    bounds: (Rect, Rect, u16),
+    state: &AppState,
+) {
+    let Some(banner) = &state.banner else {
+        return;
+    };
+    let dismiss = if state.overlay == Overlay::None {
+        t!("error.dismiss_hint")
+    } else {
+        std::borrow::Cow::Borrowed("")
+    };
+    if let Some(toast_area) = kerm_tui::render_banner_toast(
+        frame,
+        bounds,
+        banner.kind,
+        (&banner.text, &dismiss),
+        &state.theme,
+    ) {
+        super::composer::prune_occluded_hyperlinks(state, toast_area);
+    }
+}
+
 fn render_named_picker_overlay(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let (modal, list, offset, cancel_btn) = match &state.overlay {
         Overlay::ThemePicker(picker) => {
