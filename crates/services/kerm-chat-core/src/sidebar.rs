@@ -24,7 +24,8 @@ pub use self::{
     },
     sections::{
         CUSTOM_SECTION_PREFIX, ChannelSection, SECTION_CHANNELS, SECTION_DIRECT_MESSAGES,
-        SECTION_FAVORITES, SECTION_MUTED, append_uncategorized_channels,
+        SECTION_FAVORITES, SECTION_MUTED, SIDEBAR_SECTION_EXPAND_STEP,
+        SIDEBAR_SECTION_INITIAL_LIMIT, SectionPushOptions, append_uncategorized_channels,
         category_matches_section_id, category_section_meta, custom_category_title,
         custom_section_id, filter_unread_sections, merge_or_push_section, ordered_categories,
         push_channel_section, sort_standard_sections,
@@ -322,7 +323,10 @@ mod tests {
                 items: vec![entry],
                 muted: false,
             },
-            true,
+            SectionPushOptions {
+                collapsed: true,
+                ..SectionPushOptions::default()
+            },
         );
         assert_eq!(rows.len(), 1);
         assert!(matches!(
@@ -377,7 +381,10 @@ mod tests {
                 items: entries,
                 muted: false,
             },
-            true,
+            SectionPushOptions {
+                collapsed: true,
+                ..SectionPushOptions::default()
+            },
         );
         assert!(matches!(
             &rows[0],
@@ -669,6 +676,182 @@ mod tests {
         assert_eq!(anchored_sections.len(), 1);
         assert_eq!(anchored_sections[0].items[0].channel.id, read_id);
         assert!(anchored_muted.is_empty());
+        Ok(())
+    }
+
+    fn read_entries(count: usize) -> Result<Vec<ChannelEntry>, serde_json::Error> {
+        (1..=count)
+            .map(|i| {
+                channel_entry_with_unread(
+                    i as u128,
+                    &format!("ch-{i:02}"),
+                    false,
+                    ChannelUnreadSummary::default(),
+                )
+            })
+            .collect()
+    }
+
+    fn push_read_channels_section(
+        count: usize,
+        visible_limit: Option<usize>,
+    ) -> Result<Vec<SidebarRow>, serde_json::Error> {
+        let mut rows = Vec::new();
+        push_channel_section(
+            &mut rows,
+            ChannelSection {
+                id: SECTION_CHANNELS.to_owned(),
+                title: SidebarSectionTitle::Channels,
+                items: read_entries(count)?,
+                muted: false,
+            },
+            SectionPushOptions {
+                collapsed: false,
+                visible_limit,
+                active_channel_id: None,
+            },
+        );
+        Ok(rows)
+    }
+
+    #[test]
+    fn push_channel_section_paginates_and_preserves_header_totals() -> Result<(), serde_json::Error>
+    {
+        // <= 15 items: all emitted, no ShowMore.
+        let rows = push_read_channels_section(
+            SIDEBAR_SECTION_INITIAL_LIMIT,
+            Some(SIDEBAR_SECTION_INITIAL_LIMIT),
+        )?;
+        assert_eq!(rows.len(), 1 + SIDEBAR_SECTION_INITIAL_LIMIT);
+        assert!(
+            !rows
+                .iter()
+                .any(|r| matches!(r, SidebarRow::ShowMore { .. }))
+        );
+
+        // > 15 items: first 15 emitted + ShowMore(+remaining), header reflects full total.
+        let rows = push_read_channels_section(25, Some(SIDEBAR_SECTION_INITIAL_LIMIT))?;
+        assert_eq!(rows.len(), 1 + SIDEBAR_SECTION_INITIAL_LIMIT + 1);
+        assert!(matches!(
+            &rows[0],
+            SidebarRow::Header(h) if h.item_count == 25 && !h.collapsed
+        ));
+        assert!(matches!(
+            rows.last(),
+            Some(SidebarRow::ShowMore { section_id, remaining: 10 }) if section_id == SECTION_CHANNELS
+        ));
+
+        // Expanding limit by +20 (to 35) removes ShowMore.
+        let expanded = push_read_channels_section(
+            25,
+            Some(SIDEBAR_SECTION_INITIAL_LIMIT + SIDEBAR_SECTION_EXPAND_STEP),
+        )?;
+        assert_eq!(expanded.len(), 1 + 25);
+        assert!(
+            !expanded
+                .iter()
+                .any(|r| matches!(r, SidebarRow::ShowMore { .. }))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn push_channel_section_always_shows_unread_mentioned_and_active_past_limit()
+    -> Result<(), serde_json::Error> {
+        let mut items = read_entries(20)?;
+        // Item at idx 16 (17th) is unread, idx 17 (18th) is muted with mention, idx 18 (19th) is active.
+        items[16].unread.has_unread = true;
+        items[16].unread.unread_count = 2;
+        items[17].muted = true;
+        items[17].unread.mention_root_count = 1;
+        let unread_id = items[16].channel.id;
+        let mentioned_id = items[17].channel.id;
+        let active_id = items[18].channel.id;
+
+        let mut rows = Vec::new();
+        push_channel_section(
+            &mut rows,
+            ChannelSection {
+                id: SECTION_CHANNELS.to_owned(),
+                title: SidebarSectionTitle::Channels,
+                items,
+                muted: false,
+            },
+            SectionPushOptions {
+                collapsed: false,
+                visible_limit: Some(SIDEBAR_SECTION_INITIAL_LIMIT),
+                active_channel_id: Some(active_id),
+            },
+        );
+        // Header: full totals (20 items, 1 unmuted unread, 1 mention).
+        assert!(matches!(
+            &rows[0],
+            SidebarRow::Header(h)
+                if h.item_count == 20 && h.unread_count == 1 && h.unread_mentions == 1
+        ));
+        let channel_ids: Vec<Uuid> = rows
+            .iter()
+            .filter_map(|r| match r {
+                SidebarRow::Channel(e) => Some(e.channel.id),
+                _ => None,
+            })
+            .collect();
+        // 15 initial + 3 exceptions (unread, mentioned, active) = 18 visible, 2 hidden.
+        assert_eq!(channel_ids.len(), 18);
+        assert_eq!(channel_ids[15], unread_id);
+        assert_eq!(channel_ids[16], mentioned_id);
+        assert_eq!(channel_ids[17], active_id);
+        assert!(matches!(
+            rows.last(),
+            Some(SidebarRow::ShowMore { section_id, remaining: 2 }) if section_id == SECTION_CHANNELS
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn push_channel_section_bypasses_when_limit_none_or_collapsed() -> Result<(), serde_json::Error>
+    {
+        let mut rows_unbounded = Vec::new();
+        push_channel_section(
+            &mut rows_unbounded,
+            ChannelSection {
+                id: SECTION_CHANNELS.to_owned(),
+                title: SidebarSectionTitle::Channels,
+                items: read_entries(22)?,
+                muted: false,
+            },
+            SectionPushOptions {
+                collapsed: false,
+                visible_limit: None,
+                active_channel_id: None,
+            },
+        );
+        assert_eq!(rows_unbounded.len(), 1 + 22);
+        assert!(
+            !rows_unbounded
+                .iter()
+                .any(|r| matches!(r, SidebarRow::ShowMore { .. }))
+        );
+
+        let mut rows_collapsed = Vec::new();
+        push_channel_section(
+            &mut rows_collapsed,
+            ChannelSection {
+                id: SECTION_CHANNELS.to_owned(),
+                title: SidebarSectionTitle::Channels,
+                items: read_entries(22)?,
+                muted: false,
+            },
+            SectionPushOptions {
+                collapsed: true,
+                visible_limit: Some(SIDEBAR_SECTION_INITIAL_LIMIT),
+                active_channel_id: None,
+            },
+        );
+        assert_eq!(rows_collapsed.len(), 1);
+        assert!(
+            matches!(&rows_collapsed[0], SidebarRow::Header(h) if h.collapsed && h.item_count == 22)
+        );
         Ok(())
     }
 }

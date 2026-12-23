@@ -162,6 +162,7 @@ pub(crate) struct AppState {
     pub(crate) statuses: HashMap<Uuid, PresenceState>,
     pub(crate) channel_entries: Vec<ChannelEntry>,
     pub(crate) ephemeral_collapsed_sections: HashSet<String>,
+    pub(crate) sidebar_section_limits: HashMap<String, usize>,
     pub(crate) muted_visibility: MutedVisibility,
     pub(crate) sidebar_unread_only: bool,
     pub(crate) sidebar_rows: Vec<SidebarRow>,

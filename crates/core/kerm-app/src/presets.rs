@@ -78,9 +78,24 @@ pub fn wrap_index(current: usize, delta: isize, len: usize) -> Option<usize> {
     usize::try_from(next).ok()
 }
 
+/// Clamps `current + delta` within `0..len`, returning `None` if `len == 0`.
+#[must_use]
+pub const fn clamp_index(current: usize, delta: isize, len: usize) -> Option<usize> {
+    if len == 0 {
+        return None;
+    }
+    let last = len - 1;
+    let next = if delta >= 0 {
+        current.saturating_add(delta.unsigned_abs())
+    } else {
+        current.saturating_sub(delta.unsigned_abs())
+    };
+    Some(if next > last { last } else { next })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{ThemePreset, join_preset_names, wrap_index};
+    use super::{ThemePreset, clamp_index, join_preset_names, wrap_index};
 
     #[test]
     fn theme_preset_parse_and_available_names() {
@@ -123,5 +138,35 @@ mod tests {
         assert_eq!(wrap_index(3, 2, 4), Some(1));
         assert_eq!(wrap_index(0, -1, 4), Some(3));
         assert_eq!(wrap_index(1, -6, 4), Some(3));
+    }
+
+    #[test]
+    fn clamp_index_handles_empty_single_bounds_and_extreme_deltas() {
+        // Empty collection always returns None.
+        assert_eq!(clamp_index(0, 0, 0), None);
+        assert_eq!(clamp_index(0, 1, 0), None);
+        assert_eq!(clamp_index(0, -1, 0), None);
+
+        // Single element always clamps to 0.
+        assert_eq!(clamp_index(0, 0, 1), Some(0));
+        assert_eq!(clamp_index(0, 1, 1), Some(0));
+        assert_eq!(clamp_index(0, -1, 1), Some(0));
+
+        // Normal movement within bounds.
+        assert_eq!(clamp_index(1, 1, 4), Some(2));
+        assert_eq!(clamp_index(2, -1, 4), Some(1));
+        assert_eq!(clamp_index(2, 0, 4), Some(2));
+
+        // Clamping at lower and upper bounds.
+        assert_eq!(clamp_index(0, -1, 4), Some(0));
+        assert_eq!(clamp_index(1, -6, 4), Some(0));
+        assert_eq!(clamp_index(3, 1, 4), Some(3));
+        assert_eq!(clamp_index(2, 5, 4), Some(3));
+
+        // Extreme isize deltas and overflow/underflow boundaries.
+        assert_eq!(clamp_index(2, isize::MIN, 4), Some(0));
+        assert_eq!(clamp_index(2, isize::MAX, 4), Some(3));
+        assert_eq!(clamp_index(usize::MAX, isize::MAX, 4), Some(3));
+        assert_eq!(clamp_index(0, isize::MIN, 4), Some(0));
     }
 }
