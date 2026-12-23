@@ -1,8 +1,8 @@
 //! Sidebar grouping, collapsible sections, channel resolution, and selection helpers.
 
 use kerm_chat_core::sidebar::{
-    ChannelSection, SECTION_MUTED, filter_unread_sections, partition_sidebar_channels,
-    push_channel_section, selected_sidebar_mute_target,
+    ChannelSection, SECTION_MUTED, SectionPushOptions, filter_unread_sections,
+    partition_sidebar_channels, push_channel_section, selected_sidebar_mute_target,
 };
 use uuid::Uuid;
 
@@ -69,8 +69,19 @@ impl AppState {
     /// Returns the section header ID currently highlighted in the sidebar, if any.
     #[must_use]
     pub(crate) fn selected_section_id(&self) -> Option<&str> {
-        match self.sidebar_rows.get(self.selected_row) {
-            Some(SidebarRow::Header(header)) => Some(header.id.as_str()),
+        self.selected_sidebar_section(false)
+    }
+
+    /// Returns the section ID owned by the currently highlighted `Show more` row, if any.
+    #[must_use]
+    pub(crate) fn selected_show_more_section_id(&self) -> Option<&str> {
+        self.selected_sidebar_section(true)
+    }
+
+    fn selected_sidebar_section(&self, show_more: bool) -> Option<&str> {
+        match (show_more, self.sidebar_rows.get(self.selected_row)?) {
+            (false, SidebarRow::Header(header)) => Some(header.id.as_str()),
+            (true, SidebarRow::ShowMore { section_id, .. }) => Some(section_id.as_str()),
             _ => None,
         }
     }
@@ -145,6 +156,16 @@ impl AppState {
             return unchanged(false);
         }
         let expanded_category = self.set_sidebar_section_collapsed(&section_id, false);
+        if let Some(pos) = self.sidebar_channel_row(channel_id) {
+            self.selected_row = pos;
+            return ChannelSelection {
+                selected: true,
+                expanded_category,
+            };
+        }
+        if !self.sidebar_unread_only && self.reveal_channel_in_section(&section_id, channel_id) {
+            self.rebuild_sidebar();
+        }
         let selected = self
             .sidebar_channel_row(channel_id)
             .inspect(|&pos| self.selected_row = pos)
@@ -189,6 +210,7 @@ impl AppState {
         let prev_drafts_view = self.is_drafts_view_selected();
         let prev_channel = self.selected_channel_id();
         let prev_header = self.selected_section_id().map(str::to_owned);
+        let prev_show_more = self.selected_show_more_section_id().map(str::to_owned);
         let (sections, muted) = partition_sidebar_channels(&self.sidebar_build_context());
 
         self.channel_entries = sections
@@ -206,10 +228,11 @@ impl AppState {
 
         let mut rows = vec![SidebarRow::ThreadsView, SidebarRow::DraftsView];
         for section in sections {
-            let collapsed = self.is_section_collapsed(&section.id);
-            push_channel_section(&mut rows, section, collapsed);
+            let options = self.section_push_options(&section.id);
+            push_channel_section(&mut rows, section, options);
         }
         if self.muted_visibility != MutedVisibility::Hidden {
+            let options = self.section_push_options(SECTION_MUTED);
             push_channel_section(
                 &mut rows,
                 ChannelSection {
@@ -218,7 +241,7 @@ impl AppState {
                     items: muted,
                     muted: false,
                 },
-                self.is_section_collapsed(SECTION_MUTED),
+                options,
             );
         }
 
@@ -228,14 +251,33 @@ impl AppState {
         } else if prev_drafts_view {
             self.select_drafts_view_row();
         } else {
-            self.restore_selection(prev_channel, prev_header.as_deref());
+            self.restore_selection(
+                prev_channel,
+                prev_header.as_deref(),
+                prev_show_more.as_deref(),
+            );
         }
     }
 
-    fn restore_selection(&mut self, prev_channel: Option<Uuid>, prev_header: Option<&str>) {
+    fn section_push_options(&self, section_id: &str) -> SectionPushOptions {
+        SectionPushOptions {
+            collapsed: self.is_section_collapsed(section_id),
+            visible_limit: (!self.sidebar_unread_only)
+                .then(|| self.section_visible_limit(section_id)),
+            active_channel_id: self.active_channel_id,
+        }
+    }
+
+    fn restore_selection(
+        &mut self,
+        prev_channel: Option<Uuid>,
+        prev_header: Option<&str>,
+        prev_show_more: Option<&str>,
+    ) {
         self.selected_row = resolve_sidebar_selection(
             &self.sidebar_rows,
             prev_header,
+            prev_show_more,
             prev_channel.or(self.active_channel_id),
         )
         .unwrap_or(0);

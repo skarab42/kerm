@@ -3492,3 +3492,42 @@ fn thread_typing_renders_in_open_thread_and_stays_isolated_from_main_composer()
     assert!(out_both.contains(&fmt("alice")) && out_both.contains(&fmt("bob")));
     Ok(())
 }
+
+#[test]
+fn sidebar_show_more_renders_cleanly_at_80x24_and_highlights_when_focused()
+-> Result<(), Box<dyn std::error::Error>> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
+    state.load_status = LoadStatus::Ready;
+    for i in 1_u128..=20 {
+        let ch: Channel = serde_json::from_value(serde_json::json!({
+            "id": Uuid::from_u128(50_000 + i),
+            "team_id": Uuid::from_u128(1),
+            "type": "O",
+            "display_name": format!("chan-{i:02}"),
+            "name": format!("chan-{i:02}"),
+        }))?;
+        state.channels.push(ch);
+    }
+    state.active_channel_id = Some(state.channels[0].id);
+    state.rebuild_sidebar();
+    let show_more_idx = state
+        .sidebar_rows
+        .iter()
+        .position(|r| matches!(r, crate::state::SidebarRow::ShowMore { remaining: 5, .. }))
+        .ok_or("missing ShowMore(+5) row")?;
+    state.selected_row = show_more_idx;
+    state.focus = FocusPane::Sidebar;
+
+    let out = render_to_string(&state, 80, 24)?;
+    let show_more_line = out
+        .lines()
+        .find(|line| line.contains("Show more (+5)"))
+        .ok_or_else(|| format!("expected 'Show more (+5)' row in 80x24 render:\n{out}"))?;
+    assert!(
+        show_more_line.contains("▎") && show_more_line.contains("▾ Show more (+5)"),
+        "expected focused selection bar and chevron on ShowMore row: {show_more_line:?}"
+    );
+    Ok(())
+}

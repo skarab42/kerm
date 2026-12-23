@@ -36,6 +36,7 @@ muted = "MUETS"
 empty = "Aucun canal disponible"
 self_dm_suffix = "(toi)"
 unread_filter_active = "Non lus uniquement"
+show_more = "Voir plus (+%{count})"
 
 [channel]
 no_unread = "Aucun canal non lu."

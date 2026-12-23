@@ -122,12 +122,20 @@ impl AppState {
 pub(super) fn resolve_sidebar_selection(
     rows: &[SidebarRow],
     prev_header: Option<&str>,
+    prev_show_more: Option<&str>,
     target_channel: Option<Uuid>,
 ) -> Option<usize> {
     if let Some(header_id) = prev_header
         && let Some(pos) = rows
             .iter()
             .position(|row| matches!(row, SidebarRow::Header(h) if h.id == header_id))
+    {
+        return Some(pos);
+    }
+    if let Some(section_id) = prev_show_more
+        && let Some(pos) = rows.iter().position(
+            |row| matches!(row, SidebarRow::ShowMore { section_id: id, .. } if id == section_id),
+        )
     {
         return Some(pos);
     }

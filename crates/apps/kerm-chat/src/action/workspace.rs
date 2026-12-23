@@ -116,6 +116,7 @@ fn populate_workspace_snapshot(state: &mut AppState, snapshot: WorkspaceSnapshot
     state.servers = snapshot.servers;
     state.active_server_idx = snapshot.active_server_idx;
     state.ephemeral_collapsed_sections.clear();
+    state.sidebar_section_limits.clear();
     state.my_custom_status = decode_custom_status(&snapshot.me);
     state.me = Some(snapshot.me);
     apply_channel_catalog(

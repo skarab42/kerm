@@ -194,6 +194,11 @@ fn handle_sidebar_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
                 state.selected_row = row_idx;
                 return open_drafts_view(state, None);
             }
+            Some(SidebarRow::ShowMore { section_id, .. }) => {
+                set_focus(state, FocusPane::Sidebar);
+                state.expand_sidebar_section_limit(&section_id);
+                return Vec::new();
+            }
             None => {}
         }
     }

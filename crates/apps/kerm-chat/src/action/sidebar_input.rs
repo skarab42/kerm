@@ -41,7 +41,14 @@ pub(super) fn handle_sidebar_key(state: &mut AppState, key: KeyEvent) -> Vec<Eff
             state.jump_sidebar_edge(false);
             Vec::new()
         }
-        ChatSidebarAction::ToggleSection => toggle_selected_header(state),
+        ChatSidebarAction::ToggleSection => {
+            if let Some(section_id) = state.selected_show_more_section_id().map(str::to_owned) {
+                state.expand_sidebar_section_limit(&section_id);
+                Vec::new()
+            } else {
+                toggle_selected_header(state)
+            }
+        }
         ChatSidebarAction::Mute => toggle_selected_sidebar_mute(state),
         ChatSidebarAction::ChannelNotifications => open_selected_sidebar_channel_notify(state),
         ChatSidebarAction::Confirm => handle_sidebar_enter(state),
@@ -84,6 +91,10 @@ fn handle_sidebar_enter(state: &mut AppState) -> Vec<Effect> {
     }
     if state.selected_section_id().is_some() {
         return toggle_selected_header(state);
+    }
+    if let Some(section_id) = state.selected_show_more_section_id().map(str::to_owned) {
+        state.expand_sidebar_section_limit(&section_id);
+        return Vec::new();
     }
     let effects = open_selected_channel(state);
     state.focus = FocusPane::Composer;

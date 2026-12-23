@@ -8007,3 +8007,238 @@ fn sidebar_mouse_wheel_clamps_at_top_and_bottom_boundaries()
     assert_eq!(state.selected_row, last);
     Ok(())
 }
+
+fn seeded_paginated_channels_state(
+    count: usize,
+) -> Result<(AppState, Vec<Uuid>), serde_json::Error> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.screen = Screen::Chat;
+    state.load_status = crate::state::LoadStatus::Ready;
+    state.focus = FocusPane::Sidebar;
+    state.me = Some(serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(99),
+        "user_id": 99,
+        "username": "alice",
+    }))?);
+    let mut ids = Vec::with_capacity(count);
+    for i in 1..=count {
+        let id = Uuid::from_u128(10_000 + i as u128);
+        let ch: Channel = serde_json::from_value(serde_json::json!({
+            "id": id,
+            "team_id": Uuid::from_u128(1),
+            "type": "O",
+            "display_name": format!("chan-{i:02}"),
+            "name": format!("chan-{i:02}"),
+        }))?;
+        state.channels.push(ch);
+        ids.push(id);
+    }
+    state.active_channel_id = Some(ids[0]);
+    state.rebuild_sidebar();
+    Ok((state, ids))
+}
+
+#[test]
+fn sidebar_show_more_expands_on_enter_and_space_and_resets_on_collapse()
+-> Result<(), Box<dyn std::error::Error>> {
+    // 45 channels -> initially 15 visible + ShowMore(+30).
+    let (mut state, ids) = seeded_paginated_channels_state(45)?;
+    let show_more_pos = state
+        .sidebar_rows
+        .iter()
+        .position(|r| matches!(r, crate::state::SidebarRow::ShowMore { remaining: 30, .. }))
+        .ok_or("missing initial ShowMore(+30)")?;
+    state.selected_row = show_more_pos;
+
+    // Background refresh preserves selection on ShowMore.
+    state.rebuild_sidebar();
+    assert_eq!(state.selected_show_more_section_id(), Some("channels"));
+
+    // Enter expands by +20 (to 35), remaining = 10, focuses 16th channel (ids[15]).
+    let effects = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert_eq!(effects.len(), 0);
+    assert_eq!(state.selected_channel_id(), Some(ids[15]));
+    let show_more_pos = state
+        .sidebar_rows
+        .iter()
+        .position(|r| matches!(r, crate::state::SidebarRow::ShowMore { remaining: 10, .. }))
+        .ok_or("missing ShowMore(+10) after first expansion")?;
+
+    // Space expands by another +20 (to 55 >= 45), removing ShowMore and focusing ids[35].
+    state.selected_row = show_more_pos;
+    let effects = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE)),
+    );
+    assert_eq!(effects.len(), 0);
+    assert_eq!(state.selected_channel_id(), Some(ids[35]));
+    assert!(
+        !state
+            .sidebar_rows
+            .iter()
+            .any(|r| matches!(r, crate::state::SidebarRow::ShowMore { .. }))
+    );
+
+    // Collapsing section resets its limit back to 15.
+    let _ = state.set_sidebar_section_collapsed("channels", true);
+    assert!(!state.sidebar_section_limits.contains_key("channels"));
+    let _ = state.set_sidebar_section_collapsed("channels", false);
+    assert!(
+        state
+            .sidebar_rows
+            .iter()
+            .any(|r| matches!(r, crate::state::SidebarRow::ShowMore { remaining: 30, .. }))
+    );
+    Ok(())
+}
+
+#[test]
+fn sidebar_show_more_left_click_expands_and_focuses_first_revealed()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    use ratatui::layout::Rect;
+
+    let (mut state, ids) = seeded_paginated_channels_state(45)?;
+    state.focus = FocusPane::Composer;
+    let show_more_idx = state
+        .sidebar_rows
+        .iter()
+        .position(|r| matches!(r, crate::state::SidebarRow::ShowMore { .. }))
+        .ok_or("missing ShowMore for click")?;
+    let visual_row = crate::ui::sidebar_visual_index(&state.sidebar_rows, show_more_idx);
+    state.layout.set(crate::state::LayoutRegions {
+        sidebar: Rect::new(0, 0, 28, 30),
+        sidebar_list: Rect::new(0, 2, 28, 28),
+        sidebar_offset: 0,
+        ..crate::state::LayoutRegions::default()
+    });
+    let click = Action::Mouse(MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: 4,
+        row: 2 + u16::try_from(visual_row)?,
+        modifiers: KeyModifiers::NONE,
+    });
+    reduce(&mut state, click);
+    assert_eq!(state.focus, FocusPane::Sidebar);
+    assert_eq!(state.selected_channel_id(), Some(ids[15]));
+    Ok(())
+}
+
+#[test]
+fn sidebar_pagination_bypasses_unread_only_filter() -> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ids) = seeded_paginated_channels_state(25)?;
+    for (idx, &id) in ids.iter().enumerate() {
+        if idx >= 5 {
+            state.channels[idx].total_msg_count = 3;
+            state.channels[idx].total_msg_count_root = 3;
+            state.members.insert(
+                id,
+                serde_json::from_value(serde_json::json!({
+                    "channel_id": id,
+                    "user_id": Uuid::from_u128(99),
+                    "msg_count": 1,
+                    "msg_count_root": 1,
+                }))?,
+            );
+        }
+    }
+    state.sidebar_unread_only = true;
+    state.rebuild_sidebar();
+    assert!(
+        !state
+            .sidebar_rows
+            .iter()
+            .any(|r| matches!(r, crate::state::SidebarRow::ShowMore { .. }))
+    );
+    Ok(())
+}
+
+#[test]
+fn sidebar_pagination_handles_alt_nav_select_by_id_and_workspace_switch()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ids) = seeded_paginated_channels_state(25)?;
+
+    // Alt+Up / Alt+Down from trailing ShowMore clamps to last visible channel (ids[14]).
+    let show_more_pos = state
+        .sidebar_rows
+        .iter()
+        .position(|r| matches!(r, crate::state::SidebarRow::ShowMore { .. }))
+        .ok_or("missing ShowMore")?;
+    state.selected_row = show_more_pos;
+    state.move_sidebar_channel(1);
+    assert_eq!(state.selected_channel_id(), Some(ids[14]));
+
+    state.selected_row = show_more_pos;
+    state.move_sidebar_channel(-1);
+    assert_eq!(state.selected_channel_id(), Some(ids[14]));
+
+    // select_channel_by_id reveals a channel hidden behind ShowMore.
+    let hidden_id = ids[22];
+    let selection = state.select_channel_by_id(hidden_id);
+    assert!(selection.selected);
+    assert_eq!(state.selected_channel_id(), Some(hidden_id));
+    assert_eq!(
+        state.sidebar_section_limits.get("channels").copied(),
+        Some(23)
+    );
+
+    // Workspace switch clears sidebar_section_limits.
+    let mut snapshot = clone_workspace_snapshot(&state)?;
+    snapshot.channels.truncate(1);
+    let generation = state.workspace_generation;
+    reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::Loaded {
+            generation,
+            snapshot: Box::new(snapshot),
+        }),
+    );
+    assert!(state.sidebar_section_limits.is_empty());
+    Ok(())
+}
+
+#[test]
+fn sidebar_show_more_advances_past_contiguous_unread_channels()
+-> Result<(), Box<dyn std::error::Error>> {
+    // 40 channels: 0..15 read (within initial limit), 15..35 unread (always visible),
+    // 35..40 read (hidden behind ShowMore(+5)).
+    let (mut state, ids) = seeded_paginated_channels_state(40)?;
+    for (idx, &id) in ids.iter().enumerate().take(35).skip(15) {
+        state.channels[idx].total_msg_count = 3;
+        state.channels[idx].total_msg_count_root = 3;
+        state.members.insert(
+            id,
+            serde_json::from_value(serde_json::json!({
+                "channel_id": id,
+                "user_id": Uuid::from_u128(99),
+                "msg_count": 1,
+                "msg_count_root": 1,
+            }))?,
+        );
+    }
+    state.rebuild_sidebar();
+
+    let show_more_pos = state
+        .sidebar_rows
+        .iter()
+        .position(|r| matches!(r, crate::state::SidebarRow::ShowMore { remaining: 5, .. }))
+        .ok_or("missing ShowMore(+5)")?;
+    state.selected_row = show_more_pos;
+
+    let effects = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    assert_eq!(effects.len(), 0);
+    assert!(
+        !state
+            .sidebar_rows
+            .iter()
+            .any(|r| matches!(r, crate::state::SidebarRow::ShowMore { .. }))
+    );
+    assert_eq!(state.selected_channel_id(), Some(ids[35]));
+    Ok(())
+}

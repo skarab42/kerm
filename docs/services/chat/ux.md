@@ -72,7 +72,8 @@
 ### 2.2 Sidebar
 
 - **Pinned views:** Top-level `↳ Threads` (right-aligned unread/mention badge `@N` or `N`) and `✎ Drafts` (combined drafts + scheduled count badge when `> 0`), each showing an active `▎` bar when open, followed by a blank spacer.
-- **Grouped sections & labels:** Collapsible `FAVORITES`, user-ordered custom categories, `CHANNELS`, `DIRECT MESSAGES`, and `MUTED` sections separated by 1 blank row. Channel prefixes use `#` (public), `🔒` (private), and `●`/`◐`/`○` (DM presence); Self-DMs append localized `(you)`/`(toi)` across sidebar, header, Quick Switcher, and DM picker; channels with an active draft show a subtle `✎` suffix.
+- **Grouped sections & labels:** Collapsible `FAVORITES`, user-ordered custom categories, `CHANNELS`, `DIRECT MESSAGES`, and `MUTED` sections separated by 1 blank row. Channel prefixes use `#` (public), `🔒` (private), and `●`/`◐`/`○` (DM presence); Self-DMs append localized `(you)`/`(toi)` across sidebar, header, Quick Switcher, and DM picker; channels with an active draft show a subtle `✎` suffix. Sidebar keyboard navigation (`↑`/`↓`, `Alt+Up`/`Alt+Down`) and mouse wheel scrolling clamp cleanly at top and bottom boundaries instead of wrapping.
+- **Progressive section pagination:** Expanded sections initially show up to `15` channels, always keeping unread/mentioned channels and the active channel visible even past the cap. When additional channels are hidden, a discreet `▾ Show more (+N)` row appears at the bottom of the section; pressing `Enter`, `Space`, or left-clicking reveals `+20` more channels and focuses the first newly revealed row. Collapsing a section or switching workspaces resets its limit to `15`, and the unread-only filter (`Ctrl+Shift+U`) bypasses pagination.
 - **CRT unread badges & unread navigation:** Right-aligned badges reflect root-only channel activity (thread replies surface in the Threads view and never mark the parent channel unread). Press `Alt+Shift+Up`/`Alt+Shift+Down` to jump between unread channels, `Ctrl+Shift+U` to toggle the unread-only sidebar filter (keeping pinned views and the active channel anchored while displaying an active filter badge), or `Alt+Esc` to open a confirmation modal marking all unread channels and threads as read.
 - **Server-backed categories:** Custom categories preserve server order and `channel_ids` ordering. Collapse state (`FAVORITES`, custom categories, `CHANNELS`, `DIRECT MESSAGES`) syncs directly with kChat (`ChannelCategory.collapsed` via `PUT .../categories/:id`, with optimistic UI update and rollback on error) and auto-expands on jump (`Ctrl+K`, `/join`, `g`).
 - **Muted channels & categories:**
@@ -168,7 +169,8 @@ All keyboard presets (`default`, `vim`, `vscode`), named custom keymaps (`<confi
 
 | Context | Input | Action |
 | --- | --- | --- |
-| Sidebar | Left-click | Open `↳ Threads`, open `✎ Drafts`, collapse/expand a section header, or open a channel/DM |
+| Sidebar | Left-click | Open `↳ Threads`, open `✎ Drafts`, collapse/expand a section header, expand `▾ Show more (+N)`, or open a channel/DM |
+| Sidebar | Mouse wheel | Move sidebar selection up/down (clamps cleanly at top and bottom boundaries) |
 | Threads / Drafts views | Left-click / Mouse wheel | Click tabs (`All`/`Unread` or `Drafts`/`Scheduled`) to switch, click a row to open/edit, or scroll the list |
 | Messages / Thread | Left-click | Select message (auto-scrolls to keep selection visible); clicking `◂`, `▸`, or the track of an inline horizontal scrollbar pans that wide post |
 | Messages / Thread | Mouse wheel | Scroll history line-by-line (3 lines per notch); horizontal wheel or `Shift+wheel` pans wide tables & code blocks under the cursor |

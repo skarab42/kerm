@@ -36,6 +36,7 @@ muted = "MUTED"
 empty = "No channels available"
 self_dm_suffix = "(you)"
 unread_filter_active = "Unread only"
+show_more = "Show more (+%{count})"
 
 [channel]
 no_unread = "No unread channels."

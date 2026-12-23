@@ -24,6 +24,7 @@ pub mod threads_view;
 pub mod typing;
 pub mod validation;
 
+pub use sidebar::{SIDEBAR_SECTION_EXPAND_STEP, SIDEBAR_SECTION_INITIAL_LIMIT};
 pub use validation::{
     BroadcastMention, DEFAULT_MAX_POST_SIZE, NOTIFY_ALL_MEMBERS_THRESHOLD,
     POST_LENGTH_WARNING_REMAINING, PostLengthStatus, channel_requires_broadcast_confirm,

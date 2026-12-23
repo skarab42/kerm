@@ -178,6 +178,13 @@ pub enum SidebarRow {
     Header(SidebarHeader),
     /// Channel or DM row.
     Channel(Box<ChannelEntry>),
+    /// Progressive pagination control row revealing more hidden items in a section.
+    ShowMore {
+        /// Stable section identifier owning this control row.
+        section_id: String,
+        /// Number of remaining hidden items in the section.
+        remaining: usize,
+    },
 }
 
 /// Mutable sidebar target resolved from the currently highlighted sidebar row.

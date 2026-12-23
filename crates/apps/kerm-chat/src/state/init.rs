@@ -108,6 +108,7 @@ impl AppState {
             statuses: HashMap::new(),
             channel_entries: Vec::new(),
             ephemeral_collapsed_sections: HashSet::new(),
+            sidebar_section_limits: HashMap::new(),
             muted_visibility: MutedVisibility::Collapsed,
             sidebar_unread_only: false,
             sidebar_rows: Vec::new(),

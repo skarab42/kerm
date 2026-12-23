@@ -1,18 +1,20 @@
-//! Sidebar list item builders for pinned view entries, section headers, and channels/DMs.
+//! Sidebar list item builders for pinned view entries, section headers, pagination, and channels.
 
-use kerm_chat_api::models::channel::ChannelType;
+mod channel;
+
 use kerm_tui::Theme;
 use ratatui::{
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
     widgets::ListItem,
 };
 use rust_i18n::t;
 
-use super::sidebar::{UnreadBadge, resolve_unread_badge, truncate_to_width};
+use self::channel::build_channel_item;
+use super::sidebar::{UnreadBadge, truncate_to_width};
 use crate::{
     format::sanitize_terminal_text,
-    state::{AppState, ChannelEntry, MainView, SidebarHeader, SidebarRow, channel_kind_glyph},
+    state::{AppState, MainView, SidebarHeader, SidebarRow},
 };
 
 /// Builds a rendered Ratatui [`ListItem`] for a single [`SidebarRow`].
@@ -36,7 +38,36 @@ pub(super) fn build_row_item<'a>(
         SidebarRow::Channel(entry) => {
             build_channel_item(entry, is_selected, sidebar_focused, width, state)
         }
+        SidebarRow::ShowMore { remaining, .. } => {
+            build_show_more_item(*remaining, is_selected, sidebar_focused, width, state)
+        }
     }
+}
+
+fn build_show_more_item<'a>(
+    remaining: usize,
+    is_selected: bool,
+    sidebar_focused: bool,
+    width: usize,
+    state: &AppState,
+) -> ListItem<'a> {
+    let focused_selection = is_selected && sidebar_focused;
+    let bar = selection_bar(focused_selection, &state.theme);
+    let prefix = "  ▾ ";
+    let left_prefix_w = 2 + Span::raw(prefix).width();
+    let max_label_w = width.saturating_sub(left_prefix_w + 1);
+    let raw_label = t!("sidebar.show_more", count = remaining);
+    let label = truncate_to_width(&raw_label, max_label_w);
+    let label_fg = if focused_selection {
+        state.theme.text
+    } else {
+        state.theme.text_muted
+    };
+    ListItem::new(Line::from(vec![
+        bar,
+        Span::styled(prefix, Style::default().fg(state.theme.text_muted)),
+        Span::styled(label, Style::default().fg(label_fg)),
+    ]))
 }
 
 fn build_header_item<'a>(
@@ -230,59 +261,6 @@ fn build_pinned_view_item<'a>(
     ListItem::new(Line::from(spans))
 }
 
-fn build_channel_item<'a>(
-    entry: &'a ChannelEntry,
-    is_selected: bool,
-    sidebar_focused: bool,
-    width: usize,
-    state: &AppState,
-) -> ListItem<'a> {
-    let is_active =
-        state.main_view == MainView::Channel && state.active_channel_id == Some(entry.channel.id);
-    let (prefix, prefix_color) = channel_prefix(entry, &state.theme);
-
-    let bar = selection_bar(is_active || (is_selected && sidebar_focused), &state.theme);
-
-    let name_style = channel_name_style(
-        entry,
-        is_active,
-        is_selected && sidebar_focused,
-        &state.theme,
-    );
-
-    let badge_span = resolve_unread_badge(entry).map(|b| build_sidebar_badge(b, &state.theme));
-    let has_draft = state.has_channel_draft(entry.channel.id);
-    let draft_span =
-        has_draft.then(|| Span::styled(" ✎", Style::default().fg(state.theme.accent_secondary)));
-    let prefix_str = format!("{prefix} ");
-    let left_prefix_w = 2 + Span::raw(&prefix_str).width();
-    let draft_w = draft_span.as_ref().map_or(0, Span::width);
-    let badge_w = badge_span.as_ref().map_or(0, Span::width);
-    let trailing_pad = usize::from(badge_w > 0);
-    let min_gap = usize::from(badge_w > 0);
-    let max_label_w =
-        width.saturating_sub(left_prefix_w + draft_w + badge_w + min_gap + trailing_pad);
-    let label = truncate_to_width(&state.format_channel_label(entry), max_label_w);
-    let label_w = Span::raw(&label).width();
-
-    let mut spans = vec![
-        bar,
-        Span::styled(prefix_str, Style::default().fg(prefix_color)),
-        Span::styled(label, name_style),
-    ];
-    if let Some(draft) = draft_span {
-        spans.push(draft);
-    }
-    if let Some(span) = badge_span {
-        let gap = width
-            .saturating_sub(left_prefix_w + label_w + draft_w + badge_w + trailing_pad)
-            .max(1);
-        spans.push(Span::raw(" ".repeat(gap)));
-        spans.push(span);
-    }
-    ListItem::new(Line::from(spans))
-}
-
 fn build_sidebar_badge(badge: UnreadBadge, theme: &Theme) -> Span<'static> {
     match badge {
         UnreadBadge::Mention(count) => Span::styled(
@@ -300,50 +278,10 @@ fn build_sidebar_badge(badge: UnreadBadge, theme: &Theme) -> Span<'static> {
     }
 }
 
-fn channel_name_style(
-    entry: &ChannelEntry,
-    is_active: bool,
-    is_focused_selection: bool,
-    theme: &Theme,
-) -> Style {
-    let fg = if is_active {
-        theme.accent
-    } else if entry.muted && !is_focused_selection {
-        theme.text_muted
-    } else {
-        theme.text
-    };
-    let highlight_unread = if entry.muted {
-        crate::state::effective_mention_count(&entry.unread) > 0
-    } else {
-        entry.unread.has_unread
-    };
-    let mut style = Style::default().fg(fg);
-    if highlight_unread || is_active {
-        style = style.add_modifier(Modifier::BOLD);
-    }
-    style
-}
-
 fn selection_bar(active: bool, theme: &Theme) -> Span<'static> {
     if active {
         Span::styled("▎ ", Style::new().fg(theme.accent))
     } else {
         Span::raw("  ")
     }
-}
-
-const fn channel_prefix(entry: &ChannelEntry, theme: &Theme) -> (&'static str, Color) {
-    if matches!(entry.channel.kind, ChannelType::Direct) {
-        return crate::ui::presence_dot(entry.peer_status.as_ref(), theme);
-    }
-    let color = if entry.muted {
-        theme.text_muted
-    } else {
-        match entry.channel.kind {
-            ChannelType::Private | ChannelType::Group => theme.accent_secondary,
-            ChannelType::Public | ChannelType::Direct => theme.text_muted,
-        }
-    };
-    (channel_kind_glyph(entry.channel.kind), color)
 }

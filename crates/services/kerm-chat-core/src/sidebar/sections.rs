@@ -24,6 +24,21 @@ pub const SECTION_DIRECT_MESSAGES: &str = "direct_messages";
 pub const SECTION_MUTED: &str = "muted";
 /// Prefix for custom user category sidebar section IDs (`"cat:<category_id>"`).
 pub const CUSTOM_SECTION_PREFIX: &str = "cat:";
+/// Default maximum number of channel rows initially shown per expanded sidebar section.
+pub const SIDEBAR_SECTION_INITIAL_LIMIT: usize = 15;
+/// Number of additional channel rows revealed each time a section's `Show more` row is activated.
+pub const SIDEBAR_SECTION_EXPAND_STEP: usize = 20;
+
+/// Display options controlling section collapse and progressive pagination.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SectionPushOptions {
+    /// Whether the section header is currently collapsed.
+    pub collapsed: bool,
+    /// Optional maximum number of read/inactive rows initially shown (`None` disables pagination).
+    pub visible_limit: Option<usize>,
+    /// Active channel ID, which is always kept visible even past `visible_limit`.
+    pub active_channel_id: Option<Uuid>,
+}
 
 /// Ordered channel group ready to be emitted into sidebar rows.
 #[derive(Debug, Clone)]
@@ -201,10 +216,21 @@ pub fn filter_unread_sections(
 }
 
 /// Appends a collapsible channel section header and (when expanded) its channel rows to `rows`.
-pub fn push_channel_section(rows: &mut Vec<SidebarRow>, section: ChannelSection, collapsed: bool) {
+///
+/// Header totals (`item_count`, `unread_mentions`, `unread_count`) always reflect the full
+/// `section.items` list. When expanded with `options.visible_limit` set and
+/// `section.items.len() > limit`, items at `idx < limit`, unread/mentioned entries, and the
+/// active channel are emitted in section order, followed by a [`SidebarRow::ShowMore`] row when
+/// any items remain hidden.
+pub fn push_channel_section(
+    rows: &mut Vec<SidebarRow>,
+    section: ChannelSection,
+    options: SectionPushOptions,
+) {
     if section.items.is_empty() {
         return;
     }
+    let total_items = section.items.len();
     let unread_mentions: u64 = section
         .items
         .iter()
@@ -215,21 +241,37 @@ pub fn push_channel_section(rows: &mut Vec<SidebarRow>, section: ChannelSection,
         .iter()
         .filter(|e| !e.muted && e.unread.has_unread)
         .count();
+    let section_id = section.id;
     rows.push(SidebarRow::Header(SidebarHeader {
-        id: section.id,
+        id: section_id.clone(),
         title: section.title,
-        collapsed,
+        collapsed: options.collapsed,
         muted: section.muted,
-        item_count: section.items.len(),
+        item_count: total_items,
         unread_mentions,
         unread_count,
     }));
-    if !collapsed {
-        rows.extend(
-            section
-                .items
-                .into_iter()
-                .map(|entry| SidebarRow::Channel(Box::new(entry))),
-        );
+    if options.collapsed {
+        return;
+    }
+    let limit = options.visible_limit.filter(|&lim| total_items > lim);
+    let mut emitted = 0_usize;
+    for (idx, entry) in section.items.into_iter().enumerate() {
+        let keep = limit.is_none_or(|lim| {
+            idx < lim
+                || is_channel_entry_unread(&entry)
+                || Some(entry.channel.id) == options.active_channel_id
+        });
+        if keep {
+            rows.push(SidebarRow::Channel(Box::new(entry)));
+            emitted += 1;
+        }
+    }
+    let remaining = total_items.saturating_sub(emitted);
+    if remaining > 0 {
+        rows.push(SidebarRow::ShowMore {
+            section_id,
+            remaining,
+        });
     }
 }
