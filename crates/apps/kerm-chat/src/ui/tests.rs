@@ -3531,3 +3531,220 @@ fn sidebar_show_more_renders_cleanly_at_80x24_and_highlights_when_focused()
     );
     Ok(())
 }
+
+fn seeded_media_preview_state(
+    content: crate::state::MediaPreviewContent,
+    open_file: Option<(&str, &str)>,
+) -> Result<AppState, Box<dyn std::error::Error>> {
+    use kerm_chat_api::models::server::Server;
+
+    let team_id = Uuid::from_u128(1);
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
+    state.servers = vec![serde_json::from_value::<Server>(serde_json::json!({
+        "id": Uuid::from_u128(2),
+        "name": "acme",
+        "display_name": "Acme",
+        "team_id": team_id,
+    }))?];
+    let ch: Channel = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(10),
+        "team_id": team_id,
+        "type": "O",
+        "display_name": "General",
+        "name": "general",
+    }))?;
+    state.active_channel_id = Some(ch.id);
+    state.channels = vec![ch];
+    state.load_status = LoadStatus::Ready;
+    state.rebuild_sidebar();
+    state.open_overlay(Overlay::MediaPreview(Box::new(
+        crate::state::MediaPreviewState {
+            request_id: 1,
+            subdomain: kerm_chat_api::Subdomain::parse("acme")?,
+            gallery: Vec::new(),
+            gallery_index: 0,
+            title: "notes.md".to_owned(),
+            subtitle: "32 B".to_owned(),
+            content,
+            open_file: open_file.map(|(id, name)| (id.to_owned(), name.to_owned())),
+            open_url: None,
+            text_cache: crate::state::MediaPreviewTextCache::default(),
+        },
+    )));
+    Ok(state)
+}
+
+fn text_preview_content(raw: &str) -> crate::state::MediaPreviewContent {
+    crate::state::MediaPreviewContent::Text {
+        raw: raw.to_owned(),
+        scroll: 0,
+        scroll_x: 0,
+        is_markdown: false,
+    }
+}
+
+#[test]
+fn media_preview_actions_y_o_s_show_banner_above_open_modal_at_80x24()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    use crate::action::{Action, Effect, MediaAction, MediaEffect, reduce};
+
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let press = |s: &mut AppState, ch: char| {
+        reduce(
+            s,
+            Action::Key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE)),
+        )
+    };
+    let mut state = seeded_media_preview_state(
+        text_preview_content("preview_body_marker"),
+        Some(("f-1", "notes.md")),
+    )?;
+
+    for (ch, expected) in [('o', "Opening notes.md"), ('s', "Saving notes.md")] {
+        let _ = press(&mut state, ch);
+        assert!(matches!(state.overlay, Overlay::MediaPreview(_)));
+        for (w, h) in [(80, 24), (120, 36)] {
+            let out = render_to_string(&state, w, h)?;
+            assert!(out.contains(expected) && out.contains("notes.md"));
+        }
+    }
+
+    let effects = press(&mut state, 'y');
+    assert!(
+        effects
+            .iter()
+            .any(|e| matches!(e, Effect::Media(MediaEffect::CopyToClipboard { .. })))
+    );
+    let _ = reduce(
+        &mut state,
+        Action::Media(MediaAction::Notice {
+            is_error: false,
+            message: "Copied preview content to clipboard.".to_owned(),
+        }),
+    );
+    assert!(render_to_string(&state, 80, 24)?.contains("Copied preview content"));
+
+    if let Overlay::MediaPreview(preview) = &mut state.overlay {
+        preview.content = text_preview_content("");
+    }
+    let _ = press(&mut state, 'y');
+    assert!(matches!(state.overlay, Overlay::MediaPreview(_)));
+    assert!(render_to_string(&state, 80, 24)?.contains("Preview has no text to copy."));
+    Ok(())
+}
+
+#[test]
+fn error_banner_renders_above_open_modal_overlays_at_80x24()
+-> Result<(), Box<dyn std::error::Error>> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let mut state = seeded_media_preview_state(text_preview_content("preview_body_marker"), None)?;
+    state.set_error("Clipboard backend unavailable.".to_owned());
+
+    let preview_out = render_to_string(&state, 80, 24)?;
+    let preview_toast = preview_out
+        .lines()
+        .find(|line| line.contains("! Clipboard backend unavailable."))
+        .ok_or_else(|| format!("missing error toast above MediaPreview:\n{preview_out}"))?;
+    assert!(preview_toast.contains('┃') && !preview_toast.contains("[Esc]"));
+    assert!(!preview_out.contains("[Esc] Dismiss"));
+
+    state.overlay = Overlay::Help;
+    let help_out = render_to_string(&state, 80, 24)?;
+    let help_toast = help_out
+        .lines()
+        .find(|line| line.contains("! Clipboard backend unavailable."))
+        .ok_or_else(|| format!("missing error toast above Help modal:\n{help_out}"))?;
+    assert!(help_toast.contains('┃') && !help_toast.contains("[Esc]"));
+    assert!(!help_out.contains("[Esc] Dismiss"));
+
+    state.overlay = Overlay::None;
+    let main_out = render_to_string(&state, 80, 24)?;
+    let main_toast = main_out
+        .lines()
+        .find(|line| line.contains("! Clipboard backend unavailable."))
+        .ok_or_else(|| format!("missing error toast after modal close:\n{main_out}"))?;
+    assert!(main_toast.contains("[Esc] Dismiss"));
+    Ok(())
+}
+
+#[test]
+fn overlay_banner_preserves_modal_geometry_and_avoids_image_overlap()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::state::MediaPreviewContent;
+
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let frame = kerm_chat_core::attachments::DecodedImageFrame {
+        frame: kerm_tui::RgbaFrame {
+            width: 4,
+            height: 4,
+            rgba: vec![200; 64],
+        },
+        delay: kerm_tui::UI_TICK_INTERVAL,
+    };
+    let mut state = seeded_media_preview_state(
+        MediaPreviewContent::Image {
+            frames: vec![frame],
+            frame_idx: 0,
+            width: 4,
+            height: 4,
+        },
+        Some(("f-1", "photo.png")),
+    )?;
+    let long_error = "Download failed: upstream storage returned HTTP 503 Service Unavailable for photo.png while retrying attachment fetch.";
+
+    for (w, h) in [(60, 16), (80, 24), (120, 36)] {
+        state.clear_banner();
+        let _ = render_to_string(&state, w, h)?;
+        let baseline = state.layout.get();
+
+        state.set_error(long_error.to_owned());
+        let out = render_to_string(&state, w, h)?;
+        let with_banner = state.layout.get();
+
+        assert_eq!(with_banner.overlay_modal, baseline.overlay_modal);
+        assert_eq!(with_banner.preview_image_area, baseline.preview_image_area);
+        assert!(out.contains("HTTP 503"), "missing wrapped error at {w}x{h}");
+
+        let image_bottom = usize::from(with_banner.preview_image_area.bottom());
+        let toast_row = out
+            .lines()
+            .position(|line| line.contains('┃') && line.contains("! Download failed"))
+            .ok_or_else(|| format!("missing toast accent bar at {w}x{h}:\n{out}"))?;
+        assert!(
+            toast_row >= image_bottom,
+            "toast row {toast_row} overlapped image bottom {image_bottom} at {w}x{h}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn overlay_banner_leaves_no_stray_workspace_remnants_behind_small_modal()
+-> Result<(), Box<dyn std::error::Error>> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
+    state.load_status = LoadStatus::Ready;
+    state.overlay = Overlay::DeleteConfirm(crate::state::DeleteConfirmState {
+        post_id: Uuid::from_u128(42),
+        channel_id: Uuid::from_u128(10),
+        preview: "Delete me".to_owned(),
+    });
+    state.set_info("UNIQUE_OVERLAY_TOAST_TOKEN".to_owned());
+
+    let out = render_to_string(&state, 80, 24)?;
+    let matches: Vec<usize> = out
+        .lines()
+        .enumerate()
+        .filter_map(|(idx, line)| line.contains("UNIQUE_OVERLAY_TOAST_TOKEN").then_some(idx))
+        .collect();
+    assert_eq!(
+        matches,
+        vec![23],
+        "expected banner only on bottom overlay row:\n{out}"
+    );
+    Ok(())
+}
