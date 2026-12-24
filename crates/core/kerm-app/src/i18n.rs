@@ -1,6 +1,10 @@
 //! Locale detection and TOML translation key-parity helpers shared across `kerm` TUIs.
 
-use std::collections::BTreeSet;
+use std::{cell::Cell, collections::BTreeSet};
+
+thread_local! {
+    static LOCALE_GUARD_HELD: Cell<bool> = const { Cell::new(false) };
+}
 
 /// Supported UI locale identifiers across the `kerm` suite.
 pub const SUPPORTED_LOCALES: [&str; 2] = ["en", "fr"];
@@ -115,33 +119,70 @@ pub struct LocaleGuard {
 impl LocaleGuard {
     /// Acquires a process-wide mutex, records the current locale via `current`, applies `locale`
     /// via `apply`, and restores the previous locale when dropped.
+    ///
+    /// # Panics
+    ///
+    /// Panics immediately if the current thread already holds an active [`LocaleGuard`],
+    /// preventing a same-thread mutex deadlock. Use [`LocaleGuard::switch`] or drop the existing
+    /// guard first.
     pub fn set(locale: &str, current: fn() -> String, apply: fn(&str)) -> Self {
         static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+        assert!(
+            !LOCALE_GUARD_HELD.get(),
+            "LocaleGuard::set called re-entrantly on the same thread; \
+             call `guard.switch(locale)` or drop the existing LocaleGuard first"
+        );
+
         let lock = LOCK
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let prev = current();
         apply(locale);
+        LOCALE_GUARD_HELD.set(true);
         Self {
             prev,
             restore: apply,
             _lock: lock,
         }
     }
+
+    /// Switches the active locale without releasing the mutex or overwriting the original locale
+    /// captured by [`LocaleGuard::set`], so [`Drop`] still restores the initial locale.
+    pub fn switch(&mut self, locale: &str) {
+        (self.restore)(locale);
+    }
 }
 
 impl Drop for LocaleGuard {
     fn drop(&mut self) {
+        LOCALE_GUARD_HELD.set(false);
         (self.restore)(&self.prev);
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+
     use super::{
-        FALLBACK_LOCALE, extract_toml_keys, find_french_formal_register_violations,
+        FALLBACK_LOCALE, LocaleGuard, extract_toml_keys, find_french_formal_register_violations,
         normalize_locale,
     };
+
+    thread_local! {
+        static TEST_LOCALE: RefCell<String> = RefCell::new(String::from("en"));
+    }
+
+    fn test_current_locale() -> String {
+        TEST_LOCALE.with(|cell| cell.borrow().clone())
+    }
+
+    fn test_apply_locale(locale: &str) {
+        TEST_LOCALE.with(|cell| {
+            cell.replace(locale.to_owned());
+        });
+    }
 
     #[test]
     fn normalizes_supported_bcp47_and_posix_tags() {
@@ -216,5 +257,53 @@ formal_plural = "Vos paramètres"
         );
         assert!(find_french_formal_register_violations("[broken\nkey = ").is_err());
         Ok(())
+    }
+
+    #[test]
+    fn locale_guard_switch_updates_locale_and_restores_original_on_drop() {
+        test_apply_locale("en");
+        let mut guard = LocaleGuard::set("fr", test_current_locale, test_apply_locale);
+        assert_eq!(test_current_locale(), "fr");
+
+        guard.switch("de");
+        assert_eq!(test_current_locale(), "de");
+
+        guard.switch("en");
+        assert_eq!(test_current_locale(), "en");
+
+        guard.switch("fr");
+        assert_eq!(test_current_locale(), "fr");
+
+        drop(guard);
+        assert_eq!(test_current_locale(), "en");
+    }
+
+    #[test]
+    #[should_panic(expected = "LocaleGuard::set called re-entrantly on the same thread")]
+    fn locale_guard_panics_on_same_thread_reentrancy() {
+        test_apply_locale("en");
+        let _outer = LocaleGuard::set("fr", test_current_locale, test_apply_locale);
+        let _inner = LocaleGuard::set("en", test_current_locale, test_apply_locale);
+    }
+
+    #[test]
+    fn locale_guard_reacquires_cleanly_after_drop_and_caught_reentrancy_panic() {
+        test_apply_locale("en");
+        let guard = LocaleGuard::set("fr", test_current_locale, test_apply_locale);
+        assert_eq!(test_current_locale(), "fr");
+
+        let reentrant = std::panic::catch_unwind(|| {
+            let _nested = LocaleGuard::set("en", test_current_locale, test_apply_locale);
+        });
+        assert!(reentrant.is_err());
+        assert_eq!(test_current_locale(), "fr");
+
+        drop(guard);
+        assert_eq!(test_current_locale(), "en");
+
+        let guard2 = LocaleGuard::set("fr", test_current_locale, test_apply_locale);
+        assert_eq!(test_current_locale(), "fr");
+        drop(guard2);
+        assert_eq!(test_current_locale(), "en");
     }
 }
