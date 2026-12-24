@@ -8,17 +8,17 @@
     Builds the required binaries (unless -SkipBuild is passed), then starts
     fresh deterministic loopback mock servers (`kerm-chat-mock` and/or
     `kerm-meet-mock`), creates isolated temp config directories, runs `vhs` to
-    render outputs under `docs/demos/chat/out/` and/or `video/public/captures/`,
+    render outputs under `studio/out/` and/or `studio/remotion/public/captures/`,
     and tears down servers, temp directories, and environment variables cleanly.
 
 .PARAMETER Target
     Preset tape group to record when `-Tape` is omitted:
-    - `docs` (default): `[0-9]*.tape` visual documentation demos.
-    - `video`: Remotion showcase captures (`showcase-chat.tape` + concurrent split-screen `showcase-meet-{alex,alice}.tape`).
+    - `docs` (default): `studio/tapes/chat/[0-9]*.tape` visual documentation demos.
+    - `video`: Remotion showcase captures (`studio/tapes/showcase/chat.tape` + concurrent split-screen `meet-{alex,alice}.tape`).
     - `all`: both `docs` and `video` tapes.
 
 .PARAMETER Tape
-    Optional tape filter (e.g. `01-navigation`, `showcase-chat`, `showcase-meet`, `showcase-meet-alex`, or a path).
+    Optional tape filter (e.g. `01-navigation`, `chat`, `meet-split`, `meet-alex`, or a path).
     Overrides `-Target` when specified.
 
 .PARAMETER SkipBuild
@@ -185,18 +185,19 @@ function Start-VhsProcess {
 
 function Resolve-RecordingPlan {
     param(
-        [Parameter(Mandatory)][string]$ChatDemosDir,
-        [Parameter(Mandatory)][string]$MeetDemosDir,
+        [Parameter(Mandatory)][string]$ChatTapesDir,
+        [Parameter(Mandatory)][string]$ShowcaseTapesDir,
         [Parameter(Mandatory)][string]$Target,
         [string]$Filter
     )
 
-    $alexTape = Join-Path $MeetDemosDir 'showcase-meet-alex.tape'
-    $aliceTape = Join-Path $MeetDemosDir 'showcase-meet-alice.tape'
+    $chatShowcaseTape = Join-Path $ShowcaseTapesDir 'chat.tape'
+    $alexTape = Join-Path $ShowcaseTapesDir 'meet-alex.tape'
+    $aliceTape = Join-Path $ShowcaseTapesDir 'meet-alice.tape'
     $hasSplitPair = (Test-Path -LiteralPath $alexTape -PathType Leaf) -and (Test-Path -LiteralPath $aliceTape -PathType Leaf)
 
     if ([string]::IsNullOrWhiteSpace($Filter)) {
-        $chatTapes = @(Get-ChildItem -Path $ChatDemosDir -Filter '*.tape' | Sort-Object Name)
+        $chatTapes = @(Get-ChildItem -Path $ChatTapesDir -Filter '*.tape' | Sort-Object Name)
         $plan = [System.Collections.Generic.List[object]]::new()
 
         if ($Target -eq 'docs' -or $Target -eq 'all') {
@@ -205,8 +206,8 @@ function Resolve-RecordingPlan {
             }
         }
         if ($Target -eq 'video' -or $Target -eq 'all') {
-            foreach ($file in ($chatTapes | Where-Object { $_.Name -match '^showcase-' })) {
-                $plan.Add([PSCustomObject]@{ Kind = 'chat-showcase'; Files = @($file) })
+            if (Test-Path -LiteralPath $chatShowcaseTape -PathType Leaf) {
+                $plan.Add([PSCustomObject]@{ Kind = 'chat-showcase'; Files = @((Get-Item -LiteralPath $chatShowcaseTape)) })
             }
             if ($hasSplitPair) {
                 $plan.Add([PSCustomObject]@{
@@ -222,7 +223,7 @@ function Resolve-RecordingPlan {
         return ,$plan.ToArray()
     }
 
-    if ($Filter -in @('showcase-meet', 'meet-split') -and $hasSplitPair) {
+    if ($Filter -in @('meet', 'meet-split') -and $hasSplitPair) {
         return @([PSCustomObject]@{
             Kind  = 'meet-split'
             Files = @((Get-Item -LiteralPath $alexTape), (Get-Item -LiteralPath $aliceTape))
@@ -231,19 +232,16 @@ function Resolve-RecordingPlan {
 
     $candidates = @(
         $Filter,
-        (Join-Path $ChatDemosDir $Filter),
-        (Join-Path $ChatDemosDir "$Filter.tape"),
-        (Join-Path $MeetDemosDir $Filter),
-        (Join-Path $MeetDemosDir "$Filter.tape")
+        (Join-Path $ChatTapesDir $Filter),
+        (Join-Path $ChatTapesDir "$Filter.tape"),
+        (Join-Path $ShowcaseTapesDir $Filter),
+        (Join-Path $ShowcaseTapesDir "$Filter.tape")
     )
     foreach ($candidate in $candidates) {
         if (Test-Path -LiteralPath $candidate -PathType Leaf) {
             $item = Get-Item -LiteralPath $candidate
-            $kind = if ($item.DirectoryName -eq $MeetDemosDir) {
-                'meet-single'
-            }
-            elseif ($item.Name -match '^showcase-') {
-                'chat-showcase'
+            $kind = if ($item.DirectoryName -eq $ShowcaseTapesDir) {
+                if ($item.Name -eq 'chat.tape') { 'chat-showcase' } else { 'meet-single' }
             }
             else {
                 'chat-docs'
@@ -252,7 +250,7 @@ function Resolve-RecordingPlan {
         }
     }
 
-    throw "Tape '$Filter' not found in '$ChatDemosDir' or '$MeetDemosDir'."
+    throw "Tape '$Filter' not found in '$ChatTapesDir' or '$ShowcaseTapesDir'."
 }
 
 foreach ($tool in @('vhs', 'ttyd', 'ffmpeg')) {
@@ -260,14 +258,15 @@ foreach ($tool in @('vhs', 'ttyd', 'ffmpeg')) {
 }
 
 $vhsPath = (Get-Command 'vhs').Source
-$chatDemosDir = $PSScriptRoot
-$repoRoot = (Resolve-Path (Join-Path $chatDemosDir '..' '..' '..')).Path
-$meetDemosDir = Join-Path $repoRoot 'docs' 'demos' 'meet'
-$meetAssetsDir = Join-Path $meetDemosDir 'assets'
-$outDir = Join-Path $chatDemosDir 'out'
-$videoCapturesDir = Join-Path $repoRoot 'video' 'public' 'captures'
+$studioDir = $PSScriptRoot
+$repoRoot = (Resolve-Path (Join-Path $studioDir '..')).Path
+$chatTapesDir = Join-Path $studioDir 'tapes' 'chat'
+$showcaseTapesDir = Join-Path $studioDir 'tapes' 'showcase'
+$portraitsDir = Join-Path $studioDir 'assets' 'portraits'
+$outDir = Join-Path $studioDir 'out'
+$videoCapturesDir = Join-Path $studioDir 'remotion' 'public' 'captures'
 
-$plan = Resolve-RecordingPlan -ChatDemosDir $chatDemosDir -MeetDemosDir $meetDemosDir -Target $Target -Filter $Tape
+$plan = Resolve-RecordingPlan -ChatTapesDir $chatTapesDir -ShowcaseTapesDir $showcaseTapesDir -Target $Target -Filter $Tape
 
 $needsChat = @($plan | Where-Object { $_.Kind -in @('chat-docs', 'chat-showcase') }).Count -gt 0
 $needsMeet = @($plan | Where-Object { $_.Kind -in @('chat-showcase', 'meet-split', 'meet-single') }).Count -gt 0
@@ -389,7 +388,7 @@ try {
 
                     $env:KERM_MEET_WS_URL = $meetServer.Env['KERM_MEET_WS_URL']
                     $env:KERM_MEET_CONFIG_DIR = $chatConfigDir
-                    $env:KERM_MEET_MOCK_VIDEO_DIR = $meetAssetsDir
+                    $env:KERM_MEET_MOCK_VIDEO_DIR = $portraitsDir
                     $env:KERM_MEET_BIN = $meetBin
                 }
 
@@ -402,7 +401,7 @@ try {
                 $relTapes = @($job.Files | ForEach-Object { [System.IO.Path]::GetRelativePath($repoRoot, $_.FullName) })
                 Write-Host "`n==> Recording concurrently: $($relTapes -join ' + ')..." -ForegroundColor Cyan
 
-                $meetArgs = if ($job.Kind -eq 'meet-split' -or $job.Files[0].Name -match '^showcase-') { @('--no-seed-peers') } else { @() }
+                $meetArgs = if ($job.Kind -eq 'meet-split' -or $job.Files[0].DirectoryName -eq $showcaseTapesDir) { @('--no-seed-peers') } else { @() }
                 $meetServer = Start-DemoServer -BinaryPath $meetMockBin -Label 'kerm-meet-mock' -ExpectedKeys @('KERM_MEET_WS_URL') -Arguments $meetArgs
                 Write-Host "    Shared Meet WS: $($meetServer.Env['KERM_MEET_WS_URL'])" -ForegroundColor DarkGray
 
@@ -414,7 +413,7 @@ try {
                     $overrides = @{
                         KERM_MEET_WS_URL         = $meetServer.Env['KERM_MEET_WS_URL']
                         KERM_MEET_CONFIG_DIR     = $meetConfigDir
-                        KERM_MEET_MOCK_VIDEO_DIR = $meetAssetsDir
+                        KERM_MEET_MOCK_VIDEO_DIR = $portraitsDir
                         KERM_MEET_BIN            = $meetBin
                     }
                     $vhsJobs.Add((Start-VhsProcess -VhsPath $vhsPath -RepoRoot $repoRoot -RelTape $relTape -EnvOverrides $overrides -ScrubKeys $scrubEnvKeys))
@@ -474,14 +473,14 @@ try {
 
     Write-Host "`n==> Done!" -ForegroundColor Green
     if ($hasDocsTapes -and (Test-Path -LiteralPath $outDir)) {
-        Write-Host "    Docs assets in docs/demos/chat/out/:" -ForegroundColor Green
+        Write-Host "    Docs assets in studio/out/:" -ForegroundColor Green
         Get-ChildItem -Path $outDir | Sort-Object Name | ForEach-Object {
             $kb = [math]::Round($_.Length / 1KB, 1)
             Write-Host ("      {0,-28} {1,8} KiB" -f $_.Name, $kb)
         }
     }
     if ($hasVideoTapes -and (Test-Path -LiteralPath $videoCapturesDir)) {
-        Write-Host "    Video captures in video/public/captures/:" -ForegroundColor Green
+        Write-Host "    Video captures in studio/remotion/public/captures/:" -ForegroundColor Green
         Get-ChildItem -Path $videoCapturesDir | Sort-Object Name | ForEach-Object {
             $kb = [math]::Round($_.Length / 1KB, 1)
             Write-Host ("      {0,-28} {1,8} KiB" -f $_.Name, $kb)

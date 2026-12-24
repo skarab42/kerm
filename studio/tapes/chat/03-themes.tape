@@ -1,8 +1,8 @@
 # Demo 03: Live-preview interactive `/theme` picker cycling through built-in palettes.
 
-Source docs/demos/chat/_base.tape
+Source studio/tapes/_base.tape
 
-Output docs/demos/chat/out/03-themes.gif
+Output studio/out/03-themes.gif
 
 Hide
 Type "& $env:KERM_CHAT_BIN --lang en --theme charm --keymap default --log-file (Join-Path $env:KERM_CHAT_CONFIG_DIR 'kerm-chat.log')"
@@ -29,7 +29,7 @@ Up
 Sleep 700ms
 Up
 Sleep 1.2s
-Screenshot docs/demos/chat/out/03-themes.png
+Screenshot studio/out/03-themes.png
 
 # Apply `tokyo` theme
 Enter

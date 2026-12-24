@@ -1,8 +1,8 @@
 # Demo 02: Dedicated Threads inbox, thread detail pane, and live Pusher reply delivery.
 
-Source docs/demos/chat/_base.tape
+Source studio/tapes/_base.tape
 
-Output docs/demos/chat/out/02-threads.gif
+Output studio/out/02-threads.gif
 
 Hide
 Type "& $env:KERM_CHAT_BIN --lang en --theme charm --keymap default --log-file (Join-Path $env:KERM_CHAT_CONFIG_DIR 'kerm-chat.log')"
@@ -25,7 +25,7 @@ Type "Shipped in v0.2! Zero flicker on wide tables too."
 Sleep 500ms
 Enter
 Sleep 1.8s
-Screenshot docs/demos/chat/out/02-threads.png
+Screenshot studio/out/02-threads.png
 Sleep 1.2s
 
 # Clean exit

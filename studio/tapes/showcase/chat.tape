@@ -1,9 +1,9 @@
 # Showcase capture: 1480x760 `kerm-chat` 6-beat walkthrough + live `/meet @alice` handoff into sibling `kerm-meet`.
 # Beats: #general -> Ctrl+K #dev + live reaction -> Ctrl+T thread + live Pusher reply -> /search -> /theme (laurent) -> /meet @alice.
 
-Source docs/demos/chat/_remotion.tape
+Source studio/tapes/_remotion.tape
 
-Output video/public/captures/chat-showcase.mp4
+Output studio/remotion/public/captures/chat-showcase.mp4
 
 Hide
 Type@5ms "function prompt { '' }; function kerm-chat { & $env:KERM_CHAT_BIN --lang en --theme charm --keymap default --log-file (Join-Path $env:KERM_CHAT_CONFIG_DIR 'kerm-chat.log') @args }; Clear-Host"

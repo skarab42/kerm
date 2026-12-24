@@ -1,8 +1,8 @@
 # Demo 01: Workspace navigation, rich Markdown/tables, Quick Switcher, and unread/mention badges.
 
-Source docs/demos/chat/_base.tape
+Source studio/tapes/_base.tape
 
-Output docs/demos/chat/out/01-navigation.gif
+Output studio/out/01-navigation.gif
 
 Hide
 Type "& $env:KERM_CHAT_BIN --lang en --theme charm --keymap default --log-file (Join-Path $env:KERM_CHAT_CONFIG_DIR 'kerm-chat.log')"
@@ -20,7 +20,7 @@ Type "dev"
 Sleep 600ms
 Enter
 Sleep 2s
-Screenshot docs/demos/chat/out/01-navigation.png
+Screenshot studio/out/01-navigation.png
 Sleep 1s
 
 # Open Quick Switcher and switch to #ops (@alex mention + CI bot deployment card)

@@ -1,12 +1,11 @@
-# Shared VHS configuration for embedding captures directly inside Remotion's 1080p60 composition.
-# Renders a 1480x760 H.264 MP4 with macOS-style window chrome (`WindowBar Colorful`, `BorderRadius 14`)
-# so Remotion does not need a duplicate title bar. Sourced by showcase tapes (`showcase-*.tape`).
+# Shared VHS configuration for 50/50 split-screen Remotion captures (two 732x760 panes + 16px gap = 1480x760).
+# Sourced by `studio/tapes/showcase/meet-alex.tape` and `studio/tapes/showcase/meet-alice.tape`.
 
 Set Shell pwsh
-Set Width 1480
+Set Width 732
 Set Height 760
-Set FontSize 18
-Set Padding 14
+Set FontSize 15
+Set Padding 12
 Set WindowBar Colorful
 Set BorderRadius 14
 Set Framerate 60

@@ -43,3 +43,4 @@ Single-responsibility documentation for the `kerm` terminal suite. Each topic li
 | --- | --- |
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | Contributor workflow, dev environment, commit conventions, and `prek` hook setup |
 | [AGENTS.md](../AGENTS.md) | Engineering standards, Rust lint guardrails, and mandatory verification gates |
+| [studio/README.md](../studio/README.md) | Visual docs & showcase media pipeline (VHS tapes, mock servers, Remotion) |

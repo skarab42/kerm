@@ -1,9 +1,9 @@
 # Split-screen Right Pane (732x760): Alice starting on a real shell (`alice@workstation ~ $`), launching `kerm-meet`, and joining `acme-alice` live with Alex.
-# Recorded concurrently with `showcase-meet-alex.tape` against the same `KERM_MEET_WS_URL` (`--no-seed-peers`).
+# Recorded concurrently with `meet-alex.tape` against the same `KERM_MEET_WS_URL` (`--no-seed-peers`).
 
-Source docs/demos/meet/_remotion-split.tape
+Source studio/tapes/_remotion-split.tape
 
-Output video/public/captures/meet-split-alice.mp4
+Output studio/remotion/public/captures/meet-split-alice.mp4
 
 Hide
 Type@5ms "function prompt { 'alice@workstation ~ $ ' }; function kerm-meet { & $env:KERM_MEET_BIN --nick 'Alice' --lang en --theme charm --keymap default --log-file (Join-Path $env:KERM_MEET_CONFIG_DIR 'kerm-meet-alice.log') @args }; Clear-Host"

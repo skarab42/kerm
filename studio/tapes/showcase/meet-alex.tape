@@ -1,9 +1,9 @@
-# Split-screen Left Pane (732x760): Alex in `acme-alice` (launched from `/meet @alice`) receiving Alice live over shared `kerm-meet-demo`.
-# Recorded concurrently with `showcase-meet-alice.tape` against the same `KERM_MEET_WS_URL` (`--no-seed-peers`).
+# Split-screen Left Pane (732x760): Alex in `acme-alice` (launched from `/meet @alice`) receiving Alice live over shared `kerm-meet-mock`.
+# Recorded concurrently with `meet-alice.tape` against the same `KERM_MEET_WS_URL` (`--no-seed-peers`).
 
-Source docs/demos/meet/_remotion-split.tape
+Source studio/tapes/_remotion-split.tape
 
-Output video/public/captures/meet-split-alex.mp4
+Output studio/remotion/public/captures/meet-split-alex.mp4
 
 Hide
 Type@5ms "& $env:KERM_MEET_BIN acme-alice --from-chat --subject '@alice' --nick 'Alex' --lang en --theme laurent --keymap default --log-file (Join-Path $env:KERM_MEET_CONFIG_DIR 'kerm-meet-alex.log')"

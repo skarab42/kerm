@@ -12,7 +12,7 @@ import {
   computeStageEnvelope,
 } from '../timeline';
 
-// Synchronized to the verified beat timestamps in `docs/demos/chat/showcase-chat.tape` (60fps local frames),
+// Synchronized to the verified beat timestamps in `studio/tapes/showcase/chat.tape` (60fps local frames),
 // holding `> /meet @alice` cleanly before `Enter` (32.60s < 32.80s) so `MeetScene` continues with zero shell flash.
 const FEATURE_BEATS = [
   { num: '01', label: 'Markdown', start: 0, end: 192 },
