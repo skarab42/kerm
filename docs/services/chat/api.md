@@ -68,13 +68,18 @@ All endpoints below target the **Workspace** host (`https://<subdomain>.kchat.in
 | Current team user | `GET /api/v4/users/me` | Returns team-scoped `id` (UUID) and Infomaniak `user_id` (int). |
 | Client config | `GET /api/v4/config/client?format=old` | Workspace client configuration (`ClientConfig`, including `MaxPostSize` parsed from string/integer with default `16383`). |
 | Team unreads | `GET /api/v4/users/me/teams/unread` | Team-level unread message & mention totals. |
-| Cloud plan limits | `GET /api/v4/cloud/limits` | Workspace cloud feature limits (`CloudLimits`, including optional `reminder_custom_date` accepting `bool`/`0`/`1`/`null`). |
+| Cloud plan limits | `GET /api/v4/cloud/limits` | Workspace cloud feature limits (`CloudLimits`, including optional `reminder_custom_date` accepting `bool`/`0`/`1`/`null` and optional `sidebar_categories` custom category quota). |
 | Team channels | `GET /api/v4/users/me/teams/:teamId/channels` | Public (`O`), private (`P`), DM (`D`), group DM (`G`). |
 | Channel stats | `GET /api/v4/channels/:channelId/stats` | Channel statistics (`ChannelStats`, including `member_count` for broadcast mention confirmation). |
 | Channel memberships | `GET /api/v4/users/me/teams/:teamId/channels/members` | Used with `channels` to compute unread/mention counts. |
-| Sidebar categories | `GET /api/v4/users/me/teams/:teamId/channels/categories` | Favorites, channels, DMs, custom categories & ordering. |
-| Update sidebar category | `PUT /api/v4/users/me/teams/:teamId/channels/categories/:categoryId` | `{ id, user_id, team_id, type, display_name, collapsed, muted, channel_ids }` → updated `ChannelCategory` (Laravel requires both `collapsed` and `muted`). |
+| Sidebar categories | `GET /api/v4/users/me/teams/:teamId/channels/categories` | Favorites, channels, DMs, custom categories (with `sorting`: `""` / `"manual"` / `"alpha"` / `"recent"`) & display `order`. |
+| Create sidebar category | `POST /api/v4/users/me/teams/:teamId/channels/categories` | `{ user_id, team_id, display_name, type: "custom", channel_ids? }` → `ChannelCategory` (`403`/`409` when kSuite `sidebar_categories` quota is reached). |
+| Update sidebar category | `PUT /api/v4/users/me/teams/:teamId/channels/categories/:categoryId` | `{ id, user_id, team_id, type, display_name, collapsed, muted, sorting, channel_ids }` → updated `ChannelCategory` (Laravel requires both `collapsed` and `muted`). |
+| Batch-update categories | `PUT /api/v4/users/me/teams/:teamId/channels/categories` | `[UpdateChannelCategoryRequest, ...]` → `Vec<ChannelCategory>` (used for Favorite toggle & moving channels between categories). |
+| Delete sidebar category | `DELETE /api/v4/users/me/teams/:teamId/channels/categories/:categoryId` | Deletes a custom category (server relocates channels back to standard categories). |
+| Reorder categories | `PUT /api/v4/users/me/teams/:teamId/channels/categories/order` | `["<categoryId>", ...]` → confirmed `Vec<String>` display order. |
 | Mark channel read | `POST /api/v4/channels/members/me/view` | `{ channel_id, prev_channel_id? }`. |
+| Mark channels read *(batch)* | `POST /api/v4/channels/members/me/mark_read` | `{ channel_ids: ["<uuid>", ...] }` → `ViewChannelResponse` (`status`, `last_viewed_at_times`; used for Mark Category as Read). |
 | Update channel notify props | `PUT /api/v4/channels/:channelId/members/:userId/notify_props` | `{ channel_id, user_id, mark_unread?: "all"\|"mention", desktop?: "default"\|"all"\|"mention"\|"none", desktop_threads?: "all"\|"none", push?: "default"\|"all"\|"mention"\|"none", push_threads?: "all"\|"none", ignore_channel_mentions?: "default"\|"on"\|"off", channel_auto_follow_threads?: "off"\|"on" }` (omitted fields are preserved; `email` is ignored by kChat). |
 | Create direct channel | `POST /api/v4/channels/direct` | `[userIdA, userIdB]` → `Channel` (`type: "D"`, idempotent if DM already exists). |
 
@@ -132,10 +137,8 @@ All endpoints below target the **Workspace** host (`https://<subdomain>.kchat.in
 | Update own status | `PUT /api/v4/users/me/status` | `{ user_id, status: "online"\|"away"\|"dnd"\|"offline" }` → `UserStatus`. |
 | Set custom status | `PUT /api/v4/users/me/status/custom` | `{ emoji, text, duration?, expires_at? }` → `{ status: "OK" }`. |
 | Clear custom status | `DELETE /api/v4/users/me/status/custom` | Returns `{ status: "OK" }`. |
+| User preferences | `GET /api/v4/users/me/preferences` / `PUT /api/v4/users/me/preferences` | Lists or upserts `UserPreference[]` (e.g. `sidebar_settings / show_unread_section`, `flagged_post`). |
 | Custom emojis | `GET /api/v4/emoji?page=<n>&per_page=200` | Workspace custom emoji definitions. |
-
-**Reference endpoints *(not yet called by `kerm-chat-api`)*:**
-- `GET /api/v4/users/me/preferences` — User preferences including recent custom statuses (`category: "custom_status"`, `name: "recent_custom_statuses"`).
 
 ### 4.5 Conferences & Slash Commands
 
@@ -203,5 +206,5 @@ To subscribe to a private/presence channel:
 Note: Laravel/Pusher event names may carry a leading dot (e.g. `.posted` or `posted`); normalize by stripping a leading `.` and lowercasing. Ignore `pusher:*` and `pusher_internal:*` for domain dispatch.
 
 - **Post events:** `posted`, `post_edited`, `post_deleted`, `post_unread`, `ephemeral_message` (unpersisted per-user bot/command post with `data.post` as JSON object or double-encoded JSON string, missing/blank `id`/`user_id`/`create_at`/`message` normalized client-side and `type` forced to `system_ephemeral`; must not trigger REST channel/post refreshes or unread notifications), `reaction_added`, `reaction_removed`, `thread_updated`, `thread_read_changed`, `thread_follow_changed`, `scheduled_post_created`, `scheduled_post_updated`, `scheduled_post_deleted`
-- **Channel / membership events:** `channel_created`, `channel_deleted`, `channel_updated`, `channel_converted`, `channel_viewed`, `multiple_channels_viewed`, `channel_member_updated`, `channel_scheme_updated`, `direct_added`, `group_added`, `new_user`, `user_added`, `user_removed`, `added_to_team`, `leave_team`, `update_team`, `delete_team`, `sidebar_category_created`, `sidebar_category_updated`, `sidebar_category_deleted`, `sidebar_category_order_updated`, `emoji_added` (refreshes workspace custom emojis via `GET /api/v4/emoji` without triggering a channel catalog refresh), `preference_changed`, `preferences_changed`, `preferences_deleted` (refresh both the channel catalog and flagged/saved posts)
+- **Channel / membership events:** `channel_created`, `channel_deleted`, `channel_updated`, `channel_converted`, `channel_viewed`, `multiple_channels_viewed`, `channel_member_updated`, `channel_scheme_updated`, `direct_added`, `group_added`, `new_user`, `user_added`, `user_removed`, `added_to_team`, `leave_team`, `update_team`, `delete_team`, `sidebar_category_created`, `sidebar_category_updated`, `sidebar_category_deleted`, `sidebar_category_order_updated`, `emoji_added` (refreshes workspace custom emojis via `GET /api/v4/emoji` without triggering a channel catalog refresh), `preference_changed`, `preferences_changed`, `preferences_deleted` (apply `sidebar_settings / show_unread_section` live and refresh both the channel catalog and flagged/saved posts)
 - **Presence / status events:** `status_change` (refreshes user presence via `POST /api/v4/users/status/ids`), `user_updated`, `custom_status_changed` (refresh the affected user profile via `GET /api/v4/users/me` when targeting the authenticated user or lacking a `user_id`, or `POST /api/v4/users/ids` for other users; payloads may carry top-level `data.user_id` or object/double-encoded `data.user.id`)

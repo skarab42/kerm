@@ -13,6 +13,7 @@ use super::{
         spawn_mark_viewed, spawn_paged_posts_query, spawn_refresh_channels, spawn_refresh_statuses,
         spawn_send_message,
     },
+    category_tasks::{CategoryTask, spawn_category_task},
     config_effects::{
         dispatch_update_or_notify_effect, handle_create_keymap, handle_edit_keymap,
         handle_reload_config, handle_save_command_history, handle_save_keymap,
@@ -21,12 +22,11 @@ use super::{
     },
     dm_tasks::{cancel_mention_search, spawn_dm_effect, spawn_mention_search},
     draft_tasks::DraftWrite,
-    mark_all_read_task::spawn_mark_all_read,
+    mark_all_read_task::{spawn_mark_all_read, spawn_mark_channels_read},
     meet_tasks::spawn_meet_effect,
     mutation_tasks::{
         dispatch_status_effect, spawn_add_reaction, spawn_delete_post, spawn_edit_post,
-        spawn_execute_command, spawn_remove_reaction, spawn_update_category,
-        spawn_update_channel_notify_props,
+        spawn_execute_command, spawn_remove_reaction, spawn_update_channel_notify_props,
     },
     pin_tasks::{spawn_load_pinned_posts, spawn_set_post_pinned},
     refresh_tasks::spawn_workspace_refresh,
@@ -291,11 +291,19 @@ fn dispatch_post_effect(ctx: &mut RuntimeContext, effect: PostEffect) {
         | PostEffect::DeletePost { .. }
         | PostEffect::MarkChannelViewed { .. }
         | PostEffect::MarkAllRead(_)
+        | PostEffect::MarkChannelsRead(_)
         | PostEffect::MarkPostUnread(_) => dispatch_post_misc(ctx, effect),
         PostEffect::AddReaction(p) => spawn_add_reaction(ctx, p),
         PostEffect::RemoveReaction(p) => spawn_remove_reaction(ctx, p),
         PostEffect::UpdateChannelNotifyProps(p) => spawn_update_channel_notify_props(ctx, p),
-        PostEffect::UpdateCategory(p) => spawn_update_category(ctx, p),
+        PostEffect::CreateCategory(p) => spawn_category_task(ctx, CategoryTask::Create(p)),
+        PostEffect::DeleteCategory(p) => spawn_category_task(ctx, CategoryTask::Delete(p)),
+        PostEffect::UpdateCategory(p) => spawn_category_task(ctx, CategoryTask::UpdateOne(p)),
+        PostEffect::UpdateCategories(p) => spawn_category_task(ctx, CategoryTask::UpdateMany(p)),
+        PostEffect::UpdateCategoryOrder(p) => spawn_category_task(ctx, CategoryTask::Reorder(p)),
+        PostEffect::SetShowUnreadSection(p) => {
+            spawn_category_task(ctx, CategoryTask::SetShowUnreadSection(p));
+        }
         PostEffect::UpsertDraft(p) => ctx.spawn_draft_task(DraftWrite::Save(p)),
         PostEffect::DeleteDraft(p) => ctx.spawn_draft_task(DraftWrite::Delete(p)),
         PostEffect::SetPostFlagged(p) => spawn_set_post_flagged(ctx, p),
@@ -335,6 +343,7 @@ fn dispatch_post_misc(ctx: &RuntimeContext, effect: PostEffect) {
             post_id,
         } => spawn_mark_viewed(ctx, generation, subdomain, channel_id, post_id),
         PostEffect::MarkAllRead(params) => spawn_mark_all_read(ctx, params),
+        PostEffect::MarkChannelsRead(params) => spawn_mark_channels_read(ctx, params),
         PostEffect::MarkPostUnread(params) => spawn_mark_post_unread(ctx, params),
         _ => {}
     }

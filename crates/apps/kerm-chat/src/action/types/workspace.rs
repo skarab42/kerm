@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use kerm_chat_api::models::{
-    channel::{ChannelCategory, UpdateChannelNotifyPropsRequest},
+    channel::{CategorySorting, ChannelCategory, UpdateChannelNotifyPropsRequest},
     command::CommandResponse,
     conference::Conference,
     draft::Draft,
@@ -16,7 +16,7 @@ pub(crate) use kerm_chat_core::model::WorkspaceSnapshot;
 use kerm_core::UpdateEvent;
 use uuid::Uuid;
 
-use super::super::params::{CategoryUpdateOrigin, ChannelNotifyOrigin};
+use super::super::params::{CategoriesUpdateOrigin, CategoryUpdateOrigin, ChannelNotifyOrigin};
 
 /// Outcome of one provisional workspace request.
 #[derive(Debug)]
@@ -95,6 +95,15 @@ pub(crate) enum WorkspaceAction {
         channel_id: Uuid,
         message: String,
     },
+    CategoryCreated {
+        generation: u64,
+        category: ChannelCategory,
+    },
+    CategoryCreateFailed {
+        generation: u64,
+        from_modal: bool,
+        message: String,
+    },
     CategoryUpdated {
         generation: u64,
         category: ChannelCategory,
@@ -104,6 +113,56 @@ pub(crate) enum WorkspaceAction {
         generation: u64,
         category_id: String,
         rollback_collapsed: Option<bool>,
+        rollback_display_name: Option<String>,
+        rollback_sorting: Option<CategorySorting>,
+        message: String,
+    },
+    CategoryDeleted {
+        generation: u64,
+        category_id: String,
+        display_name: String,
+    },
+    CategoryDeleteFailed {
+        generation: u64,
+        rollback_categories: Vec<ChannelCategory>,
+        rollback_order: Vec<String>,
+        message: String,
+    },
+    CategoriesUpdated {
+        generation: u64,
+        categories: Vec<ChannelCategory>,
+        origin: CategoriesUpdateOrigin,
+    },
+    CategoriesUpdateFailed {
+        generation: u64,
+        rollback_categories: Vec<ChannelCategory>,
+        message: String,
+    },
+    CategoryOrderUpdated {
+        generation: u64,
+        order: Vec<String>,
+    },
+    CategoryOrderUpdateFailed {
+        generation: u64,
+        rollback_order: Vec<String>,
+        message: String,
+    },
+    ChannelsMarkedRead {
+        generation: u64,
+        category_title: String,
+        channel_ids: Vec<Uuid>,
+    },
+    ChannelsMarkReadFailed {
+        generation: u64,
+        message: String,
+    },
+    ShowUnreadSectionUpdated {
+        generation: u64,
+        enabled: bool,
+    },
+    ShowUnreadSectionUpdateFailed {
+        generation: u64,
+        previous: bool,
         message: String,
     },
     CommandExecuted {

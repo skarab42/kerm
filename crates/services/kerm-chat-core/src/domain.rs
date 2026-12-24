@@ -136,6 +136,8 @@ impl ChannelEntry {
 /// Locale-agnostic title for a collapsible sidebar section header.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SidebarSectionTitle {
+    /// Optional top unreads section lifting all unread channels and mentions.
+    Unreads,
     /// Favorites section.
     Favorites,
     /// Public/private channels section.

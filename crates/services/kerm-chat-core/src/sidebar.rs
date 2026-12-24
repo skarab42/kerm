@@ -1,7 +1,9 @@
 //! Sidebar channel partitioning, sorting, custom categories, mute checks, and `/mute` resolution.
 
+pub mod manage;
 pub mod mute;
 pub mod pagination;
+pub mod resolve;
 pub mod sections;
 
 use std::{
@@ -11,14 +13,26 @@ use std::{
 
 use kerm_chat_api::models::{
     channel::{
-        Channel, ChannelCategory, ChannelMember, ChannelType, ChannelUnreadSummary,
-        compute_channel_unread,
+        CategorySorting, Channel, ChannelCategory, ChannelMember, ChannelType,
+        ChannelUnreadSummary, compute_channel_unread,
     },
     user::{PresenceState, User},
 };
 use uuid::Uuid;
 
 pub use self::{
+    manage::{
+        CategoryRollbackPatch, FavoriteTogglePlan, MoveTarget, SHOW_UNREAD_SECTION_PREF,
+        SIDEBAR_SETTINGS_CATEGORY, SingleCategoryMutation, apply_category_rollback,
+        apply_channels_marked_read, apply_confirmed_categories_update,
+        apply_confirmed_category_create, apply_confirmed_category_delete,
+        apply_confirmed_category_order, apply_optimistic_categories_update,
+        apply_optimistic_category_rename, apply_optimistic_category_sort,
+        build_show_unread_section_pref, category_quota_reached, eligible_move_targets,
+        parse_show_unread_section_pref, plan_favorite_toggle, plan_move_channel,
+        plan_reorder_category, resolve_move_target, unread_channel_ids_in_section,
+        validate_category_name,
+    },
     mute::{
         MuteLookup, ResolvedMuteTarget, blocking_muted_category, resolve_mute_target,
         selected_sidebar_mute_target,
@@ -28,18 +42,20 @@ pub use self::{
         first_newly_revealed_row, push_sidebar_sections, required_section_limit_for_channel,
         section_visible_limit, visible_channel_rows_in_section,
     },
+    resolve::{resolve_category_by_query, resolve_section_by_query},
     sections::{
         CUSTOM_SECTION_PREFIX, CategoryCollapseChange, ChannelSection, SECTION_CHANNELS,
-        SECTION_DIRECT_MESSAGES, SECTION_FAVORITES, SECTION_MUTED, SIDEBAR_SECTION_EXPAND_STEP,
-        SIDEBAR_SECTION_INITIAL_LIMIT, SectionCollapseState, SectionPushOptions,
-        append_uncategorized_channels, apply_confirmed_category_update,
-        category_matches_section_id, category_section_meta, custom_category_title,
-        custom_section_id, filter_unread_sections, is_section_collapsed, merge_or_push_section,
-        ordered_categories, push_channel_section, set_section_collapsed, sort_standard_sections,
+        SECTION_DIRECT_MESSAGES, SECTION_FAVORITES, SECTION_MUTED, SECTION_UNREADS,
+        SELECTABLE_CATEGORY_SORTINGS, SIDEBAR_SECTION_EXPAND_STEP, SIDEBAR_SECTION_INITIAL_LIMIT,
+        SectionCollapseState, SectionPushOptions, append_uncategorized_channels,
+        apply_confirmed_category_update, category_matches_section_id, category_section_meta,
+        custom_category_title, custom_section_id, effective_section_sorting,
+        filter_unread_sections, is_section_collapsed, merge_or_push_section, ordered_categories,
+        push_channel_section, set_section_collapsed, sort_sections,
     },
 };
 use crate::{
-    domain::{ChannelEntry, effective_mention_count},
+    domain::{ChannelEntry, SidebarSectionTitle, effective_mention_count},
     model::dm_peer_id,
 };
 
@@ -60,6 +76,9 @@ pub struct SidebarBuildContext<'a> {
     pub users: &'a HashMap<Uuid, User>,
     /// Cached user presence states keyed by user ID.
     pub statuses: &'a HashMap<Uuid, PresenceState>,
+    /// When `true`, lifts all unread channels (and muted channels with mentions) into a top
+    /// `UNREADS` section placed before `FAVORITES`.
+    pub show_unread_section: bool,
 }
 
 /// Returns `true` when `entry` has unread activity that should be surfaced by unread navigation.
@@ -151,12 +170,17 @@ pub fn is_channel_muted<S1: BuildHasher, S2: BuildHasher>(
 #[must_use]
 pub fn section_for_channel(channel_id: Uuid, ctx: &SidebarBuildContext<'_>) -> Option<String> {
     let channel = ctx.channels.iter().find(|c| c.id == channel_id)?;
-    let muted_custom_ids = muted_custom_category_channel_ids(ctx.categories);
-    if !muted_custom_ids.contains(&channel_id) {
-        let muted_cat_ids = muted_category_channel_ids(ctx.categories);
-        if is_channel_muted(channel_id, ctx.members, &muted_cat_ids) {
-            return Some(SECTION_MUTED.to_owned());
+    let muted_cat_ids = muted_category_channel_ids(ctx.categories);
+    let is_muted = is_channel_muted(channel_id, ctx.members, &muted_cat_ids);
+    if ctx.show_unread_section {
+        let entry = build_channel_entry(channel, is_muted, ctx);
+        if is_channel_entry_unread(&entry) {
+            return Some(SECTION_UNREADS.to_owned());
         }
+    }
+    let muted_custom_ids = muted_custom_category_channel_ids(ctx.categories);
+    if is_muted && !muted_custom_ids.contains(&channel_id) {
+        return Some(SECTION_MUTED.to_owned());
     }
     for cat in ordered_categories(ctx.categories, ctx.category_order) {
         if cat.channel_ids.contains(&channel_id)
@@ -178,19 +202,25 @@ pub fn section_for_channel(channel_id: Uuid, ctx: &SidebarBuildContext<'_>) -> O
 /// Channels belonging to a muted custom category stay in place inside their custom category
 /// section (with `muted = true` on both the entries and the section header), while individually
 /// muted channels outside muted custom categories are grouped into the returned muted list.
+/// When `ctx.show_unread_section` is `true`, channels matching [`is_channel_entry_unread`] are
+/// lifted into a top [`SECTION_UNREADS`] section (sorted by recency) instead of appearing in
+/// their original categories.
 #[must_use]
 pub fn partition_sidebar_channels(
     ctx: &SidebarBuildContext<'_>,
 ) -> (Vec<ChannelSection>, Vec<ChannelEntry>) {
     let muted_cat_ids = muted_category_channel_ids(ctx.categories);
     let muted_custom_ids = muted_custom_category_channel_ids(ctx.categories);
+    let mut unreads = Vec::new();
     let mut muted = Vec::new();
     let mut remaining = HashMap::new();
 
     for channel in ctx.channels {
         let is_muted = is_channel_muted(channel.id, ctx.members, &muted_cat_ids);
         let entry = build_channel_entry(channel, is_muted, ctx);
-        if is_muted && !muted_custom_ids.contains(&channel.id) {
+        if ctx.show_unread_section && is_channel_entry_unread(&entry) {
+            unreads.push(entry);
+        } else if is_muted && !muted_custom_ids.contains(&channel.id) {
             muted.push(entry);
         } else {
             remaining.insert(channel.id, entry);
@@ -206,7 +236,19 @@ pub fn partition_sidebar_channels(
 
     let mut sections = collect_categorized_sections(ctx, &mut remaining);
     append_uncategorized_channels(&mut sections, remaining);
-    sort_standard_sections(&mut sections);
+    if !unreads.is_empty() {
+        sections.insert(
+            0,
+            ChannelSection {
+                id: SECTION_UNREADS.to_owned(),
+                title: SidebarSectionTitle::Unreads,
+                items: unreads,
+                muted: false,
+                sorting: CategorySorting::Recent,
+            },
+        );
+    }
+    sort_sections(&mut sections);
     (sections, muted)
 }
 
@@ -280,6 +322,7 @@ fn collect_categorized_sections(
                 title,
                 items,
                 muted: cat.kind == "custom" && cat.muted,
+                sorting: cat.sorting,
             },
         );
     }
@@ -329,6 +372,7 @@ mod tests {
                 title: SidebarSectionTitle::Channels,
                 items: vec![entry],
                 muted: false,
+                sorting: CategorySorting::Default,
             },
             SectionPushOptions {
                 collapsed: true,
@@ -387,6 +431,7 @@ mod tests {
                 title: SidebarSectionTitle::Muted,
                 items: entries,
                 muted: false,
+                sorting: CategorySorting::Default,
             },
             SectionPushOptions {
                 collapsed: true,
@@ -441,6 +486,7 @@ mod tests {
             category_order: &["cat-ops".to_owned(), "cat-ch".to_owned()],
             users: &users,
             statuses: &statuses,
+            show_unread_section: false,
         };
 
         let (sections, muted) = partition_sidebar_channels(&ctx);
@@ -632,12 +678,14 @@ mod tests {
                     title: SidebarSectionTitle::Channels,
                     items: vec![read_ch.clone(), unread_ch.clone()],
                     muted: false,
+                    sorting: CategorySorting::Default,
                 },
                 ChannelSection {
                     id: SECTION_DIRECT_MESSAGES.to_owned(),
                     title: SidebarSectionTitle::DirectMessages,
                     items: vec![dm_read.clone()],
                     muted: false,
+                    sorting: CategorySorting::Default,
                 },
             ]
         };
@@ -671,6 +719,7 @@ mod tests {
             title: SidebarSectionTitle::Channels,
             items: vec![read_ch],
             muted: false,
+            sorting: CategorySorting::Default,
         }];
 
         let (empty_sections, empty_muted) =
@@ -711,6 +760,7 @@ mod tests {
                 title: SidebarSectionTitle::Channels,
                 items: read_entries(count)?,
                 muted: false,
+                sorting: CategorySorting::Default,
             },
             SectionPushOptions {
                 collapsed: false,
@@ -783,6 +833,7 @@ mod tests {
                 title: SidebarSectionTitle::Channels,
                 items,
                 muted: false,
+                sorting: CategorySorting::Default,
             },
             SectionPushOptions {
                 collapsed: false,
@@ -826,6 +877,7 @@ mod tests {
                 title: SidebarSectionTitle::Channels,
                 items: read_entries(22)?,
                 muted: false,
+                sorting: CategorySorting::Default,
             },
             SectionPushOptions {
                 collapsed: false,
@@ -848,6 +900,7 @@ mod tests {
                 title: SidebarSectionTitle::Channels,
                 items: read_entries(22)?,
                 muted: false,
+                sorting: CategorySorting::Default,
             },
             SectionPushOptions {
                 collapsed: true,
@@ -859,6 +912,181 @@ mod tests {
         assert!(
             matches!(&rows_collapsed[0], SidebarRow::Header(h) if h.collapsed && h.item_count == 22)
         );
+        Ok(())
+    }
+
+    #[test]
+    fn push_channel_section_keeps_empty_custom_categories_visible_only() {
+        let mut rows = Vec::new();
+        push_channel_section(
+            &mut rows,
+            ChannelSection {
+                id: SECTION_FAVORITES.to_owned(),
+                title: SidebarSectionTitle::Favorites,
+                items: Vec::new(),
+                muted: false,
+                sorting: CategorySorting::Default,
+            },
+            SectionPushOptions::default(),
+        );
+        assert!(rows.is_empty());
+
+        push_channel_section(
+            &mut rows,
+            ChannelSection {
+                id: custom_section_id("cat-empty"),
+                title: SidebarSectionTitle::Custom("EMPTY".to_owned()),
+                items: Vec::new(),
+                muted: false,
+                sorting: CategorySorting::Default,
+            },
+            SectionPushOptions::default(),
+        );
+        assert_eq!(rows.len(), 1);
+        assert!(matches!(
+            &rows[0],
+            SidebarRow::Header(h) if h.id == "cat:cat-empty" && h.item_count == 0
+        ));
+    }
+
+    #[test]
+    fn per_category_sorting_honors_defaults_and_explicit_overrides() -> Result<(), serde_json::Error>
+    {
+        let make_ch = |id: u128, name: &str, last_post_at: u64| -> Result<Channel, _> {
+            serde_json::from_value(serde_json::json!({
+                "id": Uuid::from_u128(id),
+                "team_id": Uuid::from_u128(100),
+                "type": "O",
+                "display_name": name,
+                "name": name.to_lowercase(),
+                "last_post_at": last_post_at,
+            }))
+        };
+        let zeta = make_ch(1, "Zeta", 300)?;
+        let alpha = make_ch(2, "Alpha", 100)?;
+        let mid = make_ch(3, "Mid", 200)?;
+        let channels = vec![zeta.clone(), alpha.clone(), mid.clone()];
+        let (members, users, statuses) = (HashMap::new(), HashMap::new(), HashMap::new());
+
+        let run = |sorting: &str| -> Result<Vec<Uuid>, serde_json::Error> {
+            let categories: Vec<ChannelCategory> = serde_json::from_value(serde_json::json!([{
+                "id": "c1",
+                "type": "custom",
+                "display_name": "Ops",
+                "sorting": sorting,
+                "channel_ids": [zeta.id, alpha.id, mid.id],
+            }]))?;
+            let ctx = SidebarBuildContext {
+                me_id: None,
+                channels: &channels,
+                members: &members,
+                categories: &categories,
+                category_order: &["c1".to_owned()],
+                users: &users,
+                statuses: &statuses,
+                show_unread_section: false,
+            };
+            let (sections, _) = partition_sidebar_channels(&ctx);
+            Ok(sections[0].items.iter().map(|e| e.channel.id).collect())
+        };
+
+        // Default on custom -> Manual (preserves server channel_ids order).
+        assert_eq!(run("")?, vec![zeta.id, alpha.id, mid.id]);
+        assert_eq!(run("manual")?, vec![zeta.id, alpha.id, mid.id]);
+        assert_eq!(run("alpha")?, vec![alpha.id, mid.id, zeta.id]);
+        assert_eq!(run("recent")?, vec![zeta.id, mid.id, alpha.id]);
+        Ok(())
+    }
+
+    fn make_timed_channel(
+        id: u128,
+        name: &str,
+        last_post_at: u64,
+    ) -> Result<Channel, serde_json::Error> {
+        serde_json::from_value(serde_json::json!({
+            "id": Uuid::from_u128(id),
+            "team_id": Uuid::from_u128(100),
+            "type": "O",
+            "display_name": name,
+            "name": name.to_lowercase(),
+            "last_post_at": last_post_at,
+            "total_msg_count": 5,
+            "total_msg_count_root": 5,
+        }))
+    }
+
+    fn make_member(
+        channel_id: Uuid,
+        msg_count_root: u64,
+        mention_count_root: u64,
+        muted: bool,
+    ) -> Result<ChannelMember, serde_json::Error> {
+        let notify = if muted {
+            serde_json::json!({ "mark_unread": "mention" })
+        } else {
+            serde_json::json!({})
+        };
+        serde_json::from_value(serde_json::json!({
+            "channel_id": channel_id,
+            "user_id": Uuid::from_u128(9),
+            "msg_count_root": msg_count_root,
+            "mention_count_root": mention_count_root,
+            "notify_props": notify,
+        }))
+    }
+
+    #[test]
+    fn show_unread_section_lifts_unreads_and_muted_mentions_to_top_without_duplicating()
+    -> Result<(), serde_json::Error> {
+        let unread_old = make_timed_channel(1, "OldUnread", 100)?;
+        let read_ch = make_timed_channel(2, "Read", 200)?;
+        let muted_mention = make_timed_channel(3, "Alerts", 300)?;
+        let muted_plain = make_timed_channel(4, "Noisy", 400)?;
+        let channels = vec![
+            unread_old.clone(),
+            read_ch.clone(),
+            muted_mention.clone(),
+            muted_plain.clone(),
+        ];
+        let members = HashMap::from([
+            (unread_old.id, make_member(unread_old.id, 2, 0, false)?),
+            (read_ch.id, make_member(read_ch.id, 5, 0, false)?),
+            (muted_mention.id, make_member(muted_mention.id, 5, 1, true)?),
+            (muted_plain.id, make_member(muted_plain.id, 1, 0, true)?),
+        ]);
+        let categories: Vec<ChannelCategory> = serde_json::from_value(serde_json::json!([
+            {"id": "fav", "type": "favorites", "display_name": "Favorites", "channel_ids": [unread_old.id, read_ch.id]},
+            {"id": "ch", "type": "channels", "display_name": "Channels", "channel_ids": [muted_mention.id, muted_plain.id]}
+        ]))?;
+        let (users, statuses) = (HashMap::new(), HashMap::new());
+        let ctx = SidebarBuildContext {
+            me_id: None,
+            channels: &channels,
+            members: &members,
+            categories: &categories,
+            category_order: &["fav".to_owned(), "ch".to_owned()],
+            users: &users,
+            statuses: &statuses,
+            show_unread_section: true,
+        };
+
+        let (sections, muted) = partition_sidebar_channels(&ctx);
+        assert_eq!(sections[0].id, SECTION_UNREADS);
+        assert_eq!(sections[0].title, SidebarSectionTitle::Unreads);
+        let ids = |s: &ChannelSection| s.items.iter().map(|e| e.channel.id).collect::<Vec<_>>();
+        assert_eq!(ids(&sections[0]), vec![muted_mention.id, unread_old.id]);
+        let fav = sections.iter().find(|s| s.id == SECTION_FAVORITES);
+        assert_eq!(fav.map(ids), Some(vec![read_ch.id]));
+        assert_eq!(muted.len(), 1);
+        assert_eq!(muted[0].channel.id, muted_plain.id);
+        for (ch_id, expected) in [
+            (unread_old.id, SECTION_UNREADS),
+            (muted_mention.id, SECTION_UNREADS),
+            (read_ch.id, SECTION_FAVORITES),
+            (muted_plain.id, SECTION_MUTED),
+        ] {
+            assert_eq!(section_for_channel(ch_id, &ctx).as_deref(), Some(expected));
+        }
         Ok(())
     }
 }

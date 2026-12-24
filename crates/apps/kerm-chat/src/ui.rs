@@ -3,6 +3,12 @@
 mod broadcast_confirm;
 #[cfg(test)]
 mod broadcast_confirm_tests;
+mod category_crud;
+#[cfg(test)]
+mod category_crud_tests;
+mod category_ops;
+#[cfg(test)]
+mod category_ops_tests;
 mod channel_notify;
 mod composer;
 #[cfg(test)]
@@ -31,6 +37,9 @@ mod message_attachments;
 mod message_item;
 mod messages;
 mod messages_header;
+mod move_channel;
+#[cfg(test)]
+mod move_channel_tests;
 mod notify_settings;
 mod onboarding;
 mod overlays;

@@ -34,6 +34,9 @@ pub enum LoadErrorReason {
     /// Resource access was forbidden (`HTTP 403`, with optional sanitized detail).
     #[error("{}", format_optional_detail("access forbidden", .0.as_deref()))]
     Forbidden(Option<String>),
+    /// Request conflicted with server state or plan quota (`HTTP 409`, with optional sanitized detail).
+    #[error("{}", format_optional_detail("request conflict", .0.as_deref()))]
+    Conflict(Option<String>),
     /// Server rejected request payload or parameters (`HTTP 422`, with optional sanitized detail).
     #[error("{}", format_optional_detail("unprocessable request", .0.as_deref()))]
     Unprocessable(Option<String>),
@@ -179,6 +182,10 @@ pub fn classify_api_error(error: &ApiError) -> LoadErrorReason {
             LoadErrorReason::Forbidden(clean_detail(reason.as_deref()))
         }
         ApiError::HttpStatus {
+            status: 409,
+            message,
+        } => LoadErrorReason::Conflict(clean_detail(Some(message.as_str()))),
+        ApiError::HttpStatus {
             status: 422,
             message,
         } => LoadErrorReason::Unprocessable(clean_detail(Some(message.as_str()))),
@@ -322,6 +329,15 @@ mod tests {
         assert_eq!(
             classify_api_error(&unprocessable),
             LoadErrorReason::Unprocessable(Some("invalid target_time".to_owned()))
+        );
+
+        let conflict = ApiError::HttpStatus {
+            status: 409,
+            message: "  category quota reached\x1b[31m  ".to_owned(),
+        };
+        assert_eq!(
+            classify_api_error(&conflict),
+            LoadErrorReason::Conflict(Some("category quota reached".to_owned()))
         );
     }
 

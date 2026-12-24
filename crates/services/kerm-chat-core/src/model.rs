@@ -62,6 +62,10 @@ pub struct WorkspaceSnapshot {
     pub server_commands: Vec<ServerCommand>,
     /// Whether custom date/time reminders are permitted by the workspace cloud plan.
     pub reminder_custom_date: bool,
+    /// Maximum number of custom sidebar categories allowed by the workspace plan (`None` = unlimited).
+    pub sidebar_categories_limit: Option<u32>,
+    /// Whether the user's `show_unread_section` sidebar preference is enabled.
+    pub show_unread_section: bool,
     /// Maximum allowed post length in Unicode characters (`MaxPostSize`).
     pub max_post_size: usize,
     /// Active kMeet conferences visible in the workspace.

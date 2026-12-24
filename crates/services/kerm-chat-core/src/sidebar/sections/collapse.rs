@@ -104,8 +104,8 @@ pub fn set_section_collapsed<S1: BuildHasher, S2: BuildHasher>(
     (changed, server_change)
 }
 
-/// Applies a server-confirmed [`ChannelCategory`] update (`muted`, `collapsed`, and non-empty
-/// `channel_ids`) to the matching category in `categories`.
+/// Applies a server-confirmed [`ChannelCategory`] update (`display_name`, `sorting`, `muted`,
+/// `collapsed`, and non-empty `channel_ids`) to the matching category in `categories`.
 ///
 /// Returns `true` when a matching category was found and updated.
 pub fn apply_confirmed_category_update(
@@ -115,6 +115,8 @@ pub fn apply_confirmed_category_update(
     let Some(existing) = categories.iter_mut().find(|c| c.id == updated.id) else {
         return false;
     };
+    existing.display_name = updated.display_name;
+    existing.sorting = updated.sorting;
     existing.muted = updated.muted;
     existing.collapsed = updated.collapsed;
     if !updated.channel_ids.is_empty() {

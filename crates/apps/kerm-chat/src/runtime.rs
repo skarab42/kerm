@@ -4,6 +4,9 @@ mod api_tasks;
 #[cfg(test)]
 mod bookmark_tests;
 mod bootstrap;
+mod category_tasks;
+#[cfg(test)]
+mod category_tests;
 mod config_effects;
 mod context;
 mod dm_tasks;

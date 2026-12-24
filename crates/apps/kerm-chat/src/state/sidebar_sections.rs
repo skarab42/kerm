@@ -16,7 +16,7 @@ use super::{AppState, SidebarRow};
 impl AppState {
     /// Builds a borrowed [`SidebarBuildContext`] from the active workspace state.
     #[must_use]
-    pub(super) fn sidebar_build_context(&self) -> SidebarBuildContext<'_> {
+    pub(crate) fn sidebar_build_context(&self) -> SidebarBuildContext<'_> {
         SidebarBuildContext {
             me_id: self.me.as_ref().map(|m| m.id),
             channels: &self.channels,
@@ -25,6 +25,7 @@ impl AppState {
             category_order: &self.category_order,
             users: &self.users,
             statuses: &self.statuses,
+            show_unread_section: self.show_unread_section,
         }
     }
 

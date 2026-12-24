@@ -318,7 +318,7 @@ async fn workspace_get_endpoints_encode_expected_paths() -> Result<(), Box<dyn s
     let cats = make_client(url)?
         .list_channel_categories(&sub, team_id)
         .await?;
-    assert!(cats.categories.is_empty());
+    assert_eq!(cats.categories, Vec::new());
     assert_eq!(
         rx.recv()?.request_line,
         format!("GET /api/v4/users/me/teams/{team_id}/channels/categories HTTP/1.1")
@@ -999,6 +999,7 @@ async fn update_channel_category_sends_put_with_collapsed_and_muted_and_validate
         display_name: "Projects".to_owned(),
         collapsed: false,
         muted: true,
+        sorting: kerm_chat_api::CategorySorting::Default,
         channel_ids: vec![ch_id],
     };
     let updated = make_client(url)?
@@ -1070,6 +1071,7 @@ async fn update_channel_category_rejects_unsafe_category_ids()
         display_name: "Projects".to_owned(),
         collapsed: false,
         muted: true,
+        sorting: kerm_chat_api::CategorySorting::Default,
         channel_ids: Vec::new(),
     };
     for bad_id in ["", "   ", "..", "a/b", "a\\b", "a?x=1", "a#frag"] {
@@ -2330,5 +2332,239 @@ async fn list_pinned_posts_decodes_posts_empty_php_array_and_propagates_errors()
     let err = make_client(url)?.list_pinned_posts(&sub, channel_id).await;
     let _ = rx.recv()?;
     assert!(matches!(err, Err(ApiError::Forbidden { .. })));
+    Ok(())
+}
+
+#[tokio::test]
+async fn create_channel_category_posts_payload_and_validates_display_name()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kerm_chat_api::CreateChannelCategoryRequest;
+
+    let sub = Subdomain::parse("acme")?;
+    let team_id = Uuid::from_u128(401);
+    let user_id = Uuid::from_u128(402);
+    let ch_id = Uuid::from_u128(403);
+
+    // Blank display_name rejected before network.
+    let dead_client = make_client(Url::parse("http://127.0.0.1:9")?)?;
+    let blank = CreateChannelCategoryRequest::custom(user_id, team_id, "   ", Vec::new());
+    let err = dead_client
+        .create_channel_category(&sub, team_id, &blank)
+        .await;
+    assert!(matches!(
+        err,
+        Err(ApiError::InvalidInput {
+            field: "display_name",
+            ..
+        })
+    ));
+
+    let resp_body = format!(
+        r#"{{"id":"custom_99","user_id":"{user_id}","team_id":"{team_id}","type":"custom","display_name":"Infra","sorting":"alpha","collapsed":false,"muted":false,"channel_ids":["{ch_id}"]}}"#
+    );
+    let (url, rx) = spawn_single_response_server(json_ok_response(&resp_body))?;
+    let req_body = CreateChannelCategoryRequest::custom(user_id, team_id, "Infra", vec![ch_id]);
+    let created = make_client(url)?
+        .create_channel_category(&sub, team_id, &req_body)
+        .await?;
+    assert_eq!(created.id, "custom_99");
+    assert_eq!(
+        created.sorting,
+        kerm_chat_api::CategorySorting::Alphabetical
+    );
+    assert_eq!(created.channel_ids, vec![ch_id]);
+
+    let req = rx.recv()?;
+    assert_eq!(
+        req.request_line,
+        format!("POST /api/v4/users/me/teams/{team_id}/channels/categories HTTP/1.1")
+    );
+    assert!(req.body.contains(r#""display_name":"Infra""#));
+    assert!(req.body.contains(r#""type":"custom""#));
+    Ok(())
+}
+
+#[tokio::test]
+async fn update_channel_categories_validates_and_short_circuits_empty()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kerm_chat_api::{CategorySorting, models::channel::UpdateChannelCategoryRequest};
+
+    let sub = Subdomain::parse("acme")?;
+    let (team_id, user_id) = (Uuid::from_u128(410), Uuid::from_u128(411));
+    let dead_client = make_client(Url::parse("http://127.0.0.1:9")?)?;
+    let empty = dead_client
+        .update_channel_categories(&sub, team_id, &[])
+        .await?;
+    assert_eq!(empty, Vec::new());
+
+    let bad = UpdateChannelCategoryRequest {
+        id: "bad/id".to_owned(),
+        user_id,
+        team_id,
+        kind: "custom".to_owned(),
+        display_name: "Ops".to_owned(),
+        collapsed: false,
+        muted: false,
+        sorting: CategorySorting::Manual,
+        channel_ids: Vec::new(),
+    };
+    let bad_res = dead_client
+        .update_channel_categories(&sub, team_id, &[bad])
+        .await;
+    assert!(matches!(
+        bad_res,
+        Err(ApiError::InvalidInput {
+            field: "category_id",
+            ..
+        })
+    ));
+    Ok(())
+}
+
+#[tokio::test]
+async fn update_channel_categories_sends_batch_put_payload()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kerm_chat_api::{CategorySorting, models::channel::UpdateChannelCategoryRequest};
+
+    let sub = Subdomain::parse("acme")?;
+    let (team_id, user_id, ch_id) = (
+        Uuid::from_u128(410),
+        Uuid::from_u128(411),
+        Uuid::from_u128(412),
+    );
+    let valid = UpdateChannelCategoryRequest {
+        id: "cat_1".to_owned(),
+        user_id,
+        team_id,
+        kind: "custom".to_owned(),
+        display_name: "Ops".to_owned(),
+        collapsed: false,
+        muted: false,
+        sorting: CategorySorting::Recent,
+        channel_ids: vec![ch_id],
+    };
+    let resp = format!(
+        r#"[{{"id":"cat_1","user_id":"{user_id}","team_id":"{team_id}","type":"custom","display_name":"Ops","sorting":"recent","collapsed":false,"muted":false,"channel_ids":["{ch_id}"]}}]"#
+    );
+    let (url, rx) = spawn_single_response_server(json_ok_response(&resp))?;
+    let updated = make_client(url)?
+        .update_channel_categories(&sub, team_id, &[valid])
+        .await?;
+    assert_eq!(updated.len(), 1);
+    assert_eq!(updated[0].sorting, CategorySorting::Recent);
+    let req = rx.recv()?;
+    assert!(req.request_line.contains(&format!(
+        "PUT /api/v4/users/me/teams/{team_id}/channels/categories "
+    )));
+    assert!(req.body.contains(r#""sorting":"recent""#));
+    Ok(())
+}
+
+#[tokio::test]
+async fn delete_channel_category_and_update_order_validate_and_send_requests()
+-> Result<(), Box<dyn std::error::Error>> {
+    let sub = Subdomain::parse("acme")?;
+    let team_id = Uuid::from_u128(420);
+
+    let dead_client = make_client(Url::parse("http://127.0.0.1:9")?)?;
+    assert!(matches!(
+        dead_client
+            .delete_channel_category(&sub, team_id, "../escape")
+            .await,
+        Err(ApiError::InvalidInput {
+            field: "category_id",
+            ..
+        })
+    ));
+    assert!(matches!(
+        dead_client
+            .update_channel_category_order(&sub, team_id, &["ok".to_owned(), "bad/id".to_owned()])
+            .await,
+        Err(ApiError::InvalidInput {
+            field: "category_id",
+            ..
+        })
+    ));
+
+    let (url, rx) = spawn_single_response_server(json_ok_response(r#"{"status":"OK"}"#))?;
+    make_client(url)?
+        .delete_channel_category(&sub, team_id, "custom_7")
+        .await?;
+    assert_eq!(
+        rx.recv()?.request_line,
+        format!("DELETE /api/v4/users/me/teams/{team_id}/channels/categories/custom_7 HTTP/1.1")
+    );
+
+    let order = vec!["fav_1".to_owned(), "custom_7".to_owned()];
+    let (url, rx) = spawn_single_response_server(json_ok_response(r#"["fav_1","custom_7"]"#))?;
+    let confirmed = make_client(url)?
+        .update_channel_category_order(&sub, team_id, &order)
+        .await?;
+    assert_eq!(confirmed, order);
+    let req = rx.recv()?;
+    assert_eq!(
+        req.request_line,
+        format!("PUT /api/v4/users/me/teams/{team_id}/channels/categories/order HTTP/1.1")
+    );
+    assert_eq!(req.body, r#"["fav_1","custom_7"]"#);
+    Ok(())
+}
+
+#[tokio::test]
+async fn mark_channels_read_and_user_preferences_endpoints_work_and_short_circuit_empty()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kerm_chat_api::UserPreference;
+
+    let sub = Subdomain::parse("acme")?;
+    let user_id = Uuid::from_u128(430);
+    let ch_a = Uuid::from_u128(431);
+    let ch_b = Uuid::from_u128(432);
+
+    let dead_client = make_client(Url::parse("http://127.0.0.1:9")?)?;
+    let empty_mark = dead_client.mark_channels_read(&sub, &[]).await?;
+    assert_eq!(empty_mark.status, "OK");
+    assert!(empty_mark.last_viewed_at_times.is_empty());
+    dead_client.save_my_preferences(&sub, &[]).await?;
+
+    let mark_resp = format!(
+        r#"{{"status":"OK","last_viewed_at_times":{{"{ch_a}":1700000001000,"{ch_b}":1700000002000}}}}"#
+    );
+    let (url, rx) = spawn_single_response_server(json_ok_response(&mark_resp))?;
+    let resp = make_client(url)?
+        .mark_channels_read(&sub, &[ch_a, ch_b])
+        .await?;
+    assert_eq!(resp.status, "OK");
+    assert_eq!(resp.last_viewed_at_times.len(), 2);
+    let req = rx.recv()?;
+    assert_eq!(
+        req.request_line,
+        "POST /api/v4/channels/members/me/mark_read HTTP/1.1"
+    );
+    assert!(req.body.contains(&ch_a.to_string()));
+    assert!(req.body.contains(&ch_b.to_string()));
+
+    let pref = UserPreference {
+        user_id,
+        category: "sidebar_settings".to_owned(),
+        name: "show_unread_section".to_owned(),
+        value: "true".to_owned(),
+    };
+    let list_resp = serde_json::to_string(std::slice::from_ref(&pref))?;
+    let (url, rx) = spawn_single_response_server(json_ok_response(&list_resp))?;
+    let prefs = make_client(url)?.list_my_preferences(&sub).await?;
+    assert_eq!(prefs, vec![pref.clone()]);
+    assert_eq!(
+        rx.recv()?.request_line,
+        "GET /api/v4/users/me/preferences HTTP/1.1"
+    );
+
+    let (url, rx) = spawn_single_response_server(json_ok_response(r#"{"status":"OK"}"#))?;
+    make_client(url)?.save_my_preferences(&sub, &[pref]).await?;
+    let req = rx.recv()?;
+    assert_eq!(
+        req.request_line,
+        "PUT /api/v4/users/me/preferences HTTP/1.1"
+    );
+    assert!(req.body.contains(r#""show_unread_section""#));
     Ok(())
 }

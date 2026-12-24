@@ -1,16 +1,29 @@
-//! Asynchronous kChat API loaders for channel notification properties and category mute mutations.
+//! Asynchronous kChat API loaders for channel notification properties, sidebar categories, and
+//! batch read-state mutations.
 
 use kerm_chat_api::{
     ChatClient, Subdomain,
     models::channel::{
-        ChannelCategory, ChannelStats, UpdateChannelCategoryRequest,
-        UpdateChannelNotifyPropsRequest,
+        ChannelCategory, ChannelStats, CreateChannelCategoryRequest, UpdateChannelCategoryRequest,
+        UpdateChannelNotifyPropsRequest, ViewChannelResponse,
     },
 };
 use tracing::info;
 use uuid::Uuid;
 
-use super::{LoadError, log_and_format_error};
+use super::{LoadError, LoadErrorKind, LoadErrorReason, errors::call_api, log_and_format_error};
+use crate::sidebar::{build_show_unread_section_pref, parse_show_unread_section_pref};
+
+/// Returns `true` when `err` indicates that creating a custom sidebar category was rejected
+/// due to workspace plan quota or permissions (`HTTP 403` / `HTTP 409`).
+#[must_use]
+pub const fn is_category_create_quota_error(err: &LoadError) -> bool {
+    matches!(err.kind, LoadErrorKind::Forbidden)
+        || matches!(
+            err.reason,
+            LoadErrorReason::Forbidden(_) | LoadErrorReason::Conflict(_)
+        )
+}
 
 /// Updates per-channel notification properties (`mark_unread`, `desktop`, `push`,
 /// `ignore_channel_mentions`, `channel_auto_follow_threads`) on the server.
@@ -39,7 +52,8 @@ pub async fn update_channel_notify_props(
     Ok(())
 }
 
-/// Updates a sidebar channel category (`collapsed` and/or `muted`) on the server.
+/// Updates a sidebar channel category (`collapsed`, `muted`, `display_name`, `sorting`, and/or
+/// `channel_ids`) on the server.
 ///
 /// # Errors
 ///
@@ -63,6 +77,136 @@ pub async fn update_channel_category(
     Ok(updated)
 }
 
+/// Creates a new custom sidebar channel category on the server.
+///
+/// # Errors
+///
+/// Returns [`LoadError`] if the kChat API request fails.
+pub async fn create_channel_category(
+    api: &ChatClient,
+    sub: &Subdomain,
+    team_id: Uuid,
+    req: &CreateChannelCategoryRequest,
+) -> Result<ChannelCategory, LoadError> {
+    api.create_channel_category(sub, team_id, req)
+        .await
+        .inspect(|cat| info!(%team_id, category_id = %cat.id, "sidebar category created"))
+        .map_err(|err| log_and_format_error("create_channel_category", &err))
+}
+
+/// Batch-updates one or more sidebar channel categories on the server.
+///
+/// # Errors
+///
+/// Returns [`LoadError`] if the kChat API request fails.
+pub async fn update_channel_categories(
+    api: &ChatClient,
+    sub: &Subdomain,
+    team_id: Uuid,
+    cats: &[UpdateChannelCategoryRequest],
+) -> Result<Vec<ChannelCategory>, LoadError> {
+    if cats.is_empty() {
+        return Ok(Vec::new());
+    }
+    let updated = call_api(
+        "update_channel_categories",
+        api.update_channel_categories(sub, team_id, cats),
+    )
+    .await?;
+    info!(%team_id, count = updated.len(), "sidebar categories updated");
+    Ok(updated)
+}
+
+/// Deletes a custom sidebar channel category on the server.
+///
+/// # Errors
+///
+/// Returns [`LoadError`] if the kChat API request fails.
+pub async fn delete_channel_category(
+    api: &ChatClient,
+    sub: &Subdomain,
+    team_id: Uuid,
+    id: &str,
+) -> Result<(), LoadError> {
+    let res = api.delete_channel_category(sub, team_id, id).await;
+    res.map_err(|err| log_and_format_error("delete_channel_category", &err))?;
+    info!(%team_id, category_id = id, "sidebar category deleted");
+    Ok(())
+}
+
+/// Updates the sidebar category display order on the server.
+///
+/// # Errors
+///
+/// Returns [`LoadError`] if the kChat API request fails.
+pub async fn update_channel_category_order(
+    api: &ChatClient,
+    sub: &Subdomain,
+    team_id: Uuid,
+    order: &[String],
+) -> Result<Vec<String>, LoadError> {
+    match api.update_channel_category_order(sub, team_id, order).await {
+        Ok(confirmed) => {
+            tracing::debug!(%team_id, count = confirmed.len(), "sidebar category order updated");
+            Ok(confirmed)
+        }
+        Err(err) => Err(log_and_format_error("update_channel_category_order", &err)),
+    }
+}
+
+/// Marks multiple channels as read in a single batch API call.
+///
+/// # Errors
+///
+/// Returns [`LoadError`] if the kChat API request fails.
+pub async fn mark_channels_read(
+    api: &ChatClient,
+    sub: &Subdomain,
+    ids: &[Uuid],
+) -> Result<ViewChannelResponse, LoadError> {
+    if ids.is_empty() {
+        return Ok(ViewChannelResponse {
+            status: "OK".to_owned(),
+            last_viewed_at_times: std::collections::BTreeMap::new(),
+        });
+    }
+    let resp = call_api("mark_channels_read", api.mark_channels_read(sub, ids)).await?;
+    info!(count = ids.len(), status = %resp.status, "channels marked as read");
+    Ok(resp)
+}
+
+/// Loads the user's `sidebar_settings / show_unread_section` preference from the server.
+///
+/// # Errors
+///
+/// Returns [`LoadError`] if the kChat API request fails.
+pub async fn load_show_unread_section(
+    api: &ChatClient,
+    sub: &Subdomain,
+) -> Result<bool, LoadError> {
+    let prefs = call_api("load_show_unread_section", api.list_my_preferences(sub)).await?;
+    Ok(parse_show_unread_section_pref(&prefs))
+}
+
+/// Persists the user's `sidebar_settings / show_unread_section` preference on the server.
+///
+/// # Errors
+///
+/// Returns [`LoadError`] if the kChat API request fails.
+pub async fn set_show_unread_section(
+    api: &ChatClient,
+    sub: &Subdomain,
+    user_id: Uuid,
+    enabled: bool,
+) -> Result<(), LoadError> {
+    let pref = build_show_unread_section_pref(user_id, enabled);
+    call_api(
+        "set_show_unread_section",
+        api.save_my_preferences(sub, &[pref]),
+    )
+    .await
+}
+
 /// Fetches per-channel statistics (including `member_count`) from the server.
 ///
 /// # Errors
@@ -83,4 +227,33 @@ pub async fn load_channel_stats(
         "channel stats loaded"
     );
     Ok(stats)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_category_create_quota_error;
+    use crate::loader::{LoadError, LoadErrorKind, LoadErrorReason};
+
+    #[test]
+    fn is_category_create_quota_error_matches_forbidden_and_conflict() {
+        assert!(is_category_create_quota_error(&LoadError::new(
+            LoadErrorKind::Forbidden,
+            LoadErrorReason::Forbidden(None),
+        )));
+        assert!(is_category_create_quota_error(&LoadError::other(
+            LoadErrorReason::Forbidden(Some("quota".to_owned())),
+        )));
+        assert!(is_category_create_quota_error(&LoadError::other(
+            LoadErrorReason::Conflict(Some("limit reached".to_owned())),
+        )));
+        assert!(!is_category_create_quota_error(&LoadError::unauthorized(
+            LoadErrorReason::TokenExpired(None),
+        )));
+        assert!(!is_category_create_quota_error(&LoadError::other(
+            LoadErrorReason::Network,
+        )));
+        assert!(!is_category_create_quota_error(&LoadError::other(
+            LoadErrorReason::RateLimited,
+        )));
+    }
 }

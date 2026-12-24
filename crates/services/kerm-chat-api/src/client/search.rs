@@ -6,7 +6,7 @@ use uuid::Uuid;
 use super::ChatClient;
 use crate::{
     ApiError, Subdomain,
-    models::post::PostList,
+    models::{post::PostList, user::UserPreference},
     validation::{validate_non_empty, validate_per_page},
 };
 
@@ -27,20 +27,12 @@ struct SearchPostsBody<'a> {
     per_page: u16,
 }
 
-#[derive(Serialize)]
-struct FlaggedPostPreference {
-    user_id: Uuid,
-    category: &'static str,
-    name: String,
-    value: &'static str,
-}
-
-fn flagged_preference_payload(user_id: Uuid, post_id: Uuid) -> [FlaggedPostPreference; 1] {
-    [FlaggedPostPreference {
+fn flagged_preference_payload(user_id: Uuid, post_id: Uuid) -> [UserPreference; 1] {
+    [UserPreference {
         user_id,
-        category: "flagged_post",
+        category: "flagged_post".to_owned(),
         name: post_id.to_string(),
-        value: "true",
+        value: "true".to_owned(),
     }]
 }
 
@@ -103,7 +95,8 @@ impl ChatClient {
     ///
     /// Returns [`ApiError`] on transport, HTTP status, or JSON decoding failure.
     pub async fn flag_post(&self, sub: &Subdomain, user: Uuid, post: Uuid) -> Result<(), ApiError> {
-        self.send_flagged_preference(sub, user, post, true).await
+        let payload = flagged_preference_payload(user, post);
+        self.save_my_preferences(sub, &payload).await
     }
 
     /// Removes the saved/flagged marker on `post` for `user`
@@ -118,29 +111,8 @@ impl ChatClient {
         user: Uuid,
         post: Uuid,
     ) -> Result<(), ApiError> {
-        self.send_flagged_preference(sub, user, post, false).await
-    }
-
-    async fn send_flagged_preference(
-        &self,
-        subdomain: &Subdomain,
-        user_id: Uuid,
-        post_id: Uuid,
-        flagged: bool,
-    ) -> Result<(), ApiError> {
-        let path = if flagged {
-            "/api/v4/users/me/preferences"
-        } else {
-            "/api/v4/users/me/preferences/delete"
-        };
-        let url = self.resolver.workspace_url(subdomain, path)?;
-        let req = if flagged {
-            self.http.put(url)
-        } else {
-            self.http.post(url)
-        };
-        let payload = flagged_preference_payload(user_id, post_id);
-        let _ignored: serde_json::Value = self.send_json(req.json(&payload)).await?;
-        Ok(())
+        let payload = flagged_preference_payload(user, post);
+        self.post_json_discard(sub, "/api/v4/users/me/preferences/delete", &payload)
+            .await
     }
 }

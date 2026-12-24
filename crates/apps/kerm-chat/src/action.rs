@@ -4,6 +4,15 @@ mod attach;
 mod broadcast_confirm;
 #[cfg(test)]
 mod broadcast_confirm_tests;
+pub(crate) mod category_crud;
+#[cfg(test)]
+mod category_crud_tests;
+pub(crate) mod category_manage;
+#[cfg(test)]
+mod category_manage_tests;
+pub(crate) mod category_ops;
+#[cfg(test)]
+mod category_ops_tests;
 mod channel_notify;
 #[cfg(test)]
 mod channel_notify_tests;
@@ -244,14 +253,56 @@ fn reduce_workspace_updates(state: &mut AppState, action: WorkspaceAction) -> Ve
             generation,
             category_id,
             rollback_collapsed,
+            rollback_display_name,
+            rollback_sorting,
             message,
         } => mute::apply_category_update_failed(
             state,
             generation,
             &category_id,
-            rollback_collapsed,
+            (rollback_collapsed, rollback_display_name, rollback_sorting),
             message,
         ),
+        other => reduce_category_manage_updates(state, other),
+    }
+}
+
+fn reduce_category_manage_updates(state: &mut AppState, action: WorkspaceAction) -> Vec<Effect> {
+    match action {
+        crud @ (WorkspaceAction::CategoryCreated { .. }
+        | WorkspaceAction::CategoryCreateFailed { .. }
+        | WorkspaceAction::CategoryDeleted { .. }
+        | WorkspaceAction::CategoryDeleteFailed { .. }) => {
+            category_crud::reduce_category_crud_action(state, crud)
+        }
+        WorkspaceAction::CategoriesUpdated {
+            generation,
+            categories,
+            origin,
+        } => category_manage::apply_categories_updated(state, generation, categories, origin),
+        WorkspaceAction::CategoriesUpdateFailed {
+            generation,
+            rollback_categories,
+            message,
+        } => category_manage::rollback_sidebar_mutation(state, generation, message, |s| {
+            s.categories = rollback_categories;
+        }),
+        WorkspaceAction::CategoryOrderUpdated { generation, order } => {
+            category_manage::apply_category_order_updated(state, generation, order)
+        }
+        WorkspaceAction::CategoryOrderUpdateFailed {
+            generation,
+            rollback_order,
+            message,
+        } => category_manage::rollback_sidebar_mutation(state, generation, message, |s| {
+            s.category_order = rollback_order;
+        }),
+        ops @ (WorkspaceAction::ChannelsMarkedRead { .. }
+        | WorkspaceAction::ChannelsMarkReadFailed { .. }
+        | WorkspaceAction::ShowUnreadSectionUpdated { .. }
+        | WorkspaceAction::ShowUnreadSectionUpdateFailed { .. }) => {
+            category_ops::reduce_category_ops_action(state, ops)
+        }
         other => reduce_workspace_session_errors(state, other),
     }
 }

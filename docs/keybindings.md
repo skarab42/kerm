@@ -190,6 +190,16 @@ Inherits `move_up`, `move_down`, `move_left`, `move_right`, `jump_top`, `jump_bo
 | `toggle_section` | `Space` | `Space`, `z a` | `Space` | Collapse/expand selected section header |
 | `mute` | `m` | `m` | `m` | Toggle mute on selected channel, DM, or custom category |
 | `channel_notifications` | `n` | `n` | `n` | Open per-channel notification preferences for selected channel |
+| `favorite` | `f` | `f` | `f` | Toggle favorite status on selected channel |
+| `move_channel` | `M` | `M` | `M` | Open "Move to…" category picker for selected channel |
+| `reorder_category_up` | `Shift+Up` | `K`, `Shift+Up` | `Shift+Up` | Move selected sidebar category up in display order |
+| `reorder_category_down` | `Shift+Down` | `J`, `Shift+Down` | `Shift+Down` | Move selected sidebar category down in display order |
+| `create_category` | `c` | `c` | `c` | Create a new custom sidebar category |
+| `rename_category` | `r` | `r` | `F2`, `r` | Rename selected custom sidebar category |
+| `delete_category` | `d`, `Delete` | `d`, `Delete` | `Delete`, `d` | Delete selected custom sidebar category (with confirmation) |
+| `sort_category` | `s` | `s` | `s` | Open sort mode picker (`Manual`/`Alphabetical`/`Recent`) for selected category |
+| `mark_category_read` | `R` | `R` | `R` | Mark all unread channels in selected category/section as read (with confirmation) |
+| `toggle_unreads_section` | `u` | `u` | `u` | Toggle the optional top `UNREADS` sidebar section |
 | `search_local` | *(unbound)* | `/` | *(unbound)* | Open Search & Saved modal from sidebar |
 | `focus_composer` | `i` | `i` | `i` | Jump directly to the active message composer |
 | `open_help` | `?` | `?` | `?` | Open the keybindings & commands help modal |

@@ -119,6 +119,8 @@ fn workspace_snapshot_propagates_reminder_custom_date_flag() -> TestResult {
         custom_emojis: Vec::new(),
         server_commands: Vec::new(),
         reminder_custom_date: false,
+        sidebar_categories_limit: None,
+        show_unread_section: false,
         max_post_size: 4_096,
         active_conferences: Vec::new(),
     };

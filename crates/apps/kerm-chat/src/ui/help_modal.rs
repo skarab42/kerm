@@ -14,9 +14,12 @@ use crate::{
 };
 
 const HELP_CMD_OVERRIDES: &[(&str, &str, Option<&str>)] = &[
-    ("join", "/join | /ws", Some("help_modal.cmd_join_ws")),
-    ("msg", "/msg | /me", Some("help_modal.cmd_msg_me")),
-    ("meet", "/meet [target|web|…]", None),
+    (
+        "join",
+        "/join | /ws | /fav | /category | /unreads",
+        Some("help_modal.cmd_join_ws"),
+    ),
+    ("msg", "/msg | /me | /meet", Some("help_modal.cmd_msg_me")),
     (
         "mute",
         "/mute | /unmute | /pin | /pins",
@@ -97,6 +100,12 @@ fn help_keybinding_rows(km: &ChatKeymap) -> Vec<(String, String)> {
         &help_switcher_key_parts(km),
         "help_modal.key_switcher",
     );
+    push_help_group_sep(
+        &mut rows,
+        &help_sidebar_category_key_parts(km),
+        "·",
+        "help_modal.key_sidebar_categories",
+    );
     push_help_group(&mut rows, &help_focus_key_parts(km), "help_modal.key_focus");
     push_help_group(
         &mut rows,
@@ -143,7 +152,7 @@ fn help_direct_focus_key_parts(km: &ChatKeymap) -> [Option<String>; 4] {
     ]
 }
 
-fn help_switcher_key_parts(km: &ChatKeymap) -> [Option<String>; 4] {
+fn help_switcher_key_parts(km: &ChatKeymap) -> [Option<String>; 3] {
     [
         km.global.primary_key(ChatGlobalAction::QuickSwitcher),
         km.global.primary_key(ChatGlobalAction::Search),
@@ -152,11 +161,36 @@ fn help_switcher_key_parts(km: &ChatKeymap) -> [Option<String>; 4] {
             km.global.primary_key(ChatGlobalAction::OpenDrafts),
             km.global.primary_key(ChatGlobalAction::OpenPinned),
         ]),
+    ]
+}
+
+fn help_sidebar_category_key_parts(km: &ChatKeymap) -> [Option<String>; 5] {
+    [
         join_slash(&[
             km.sidebar.primary_key(ChatSidebarAction::Mute),
             km.sidebar
                 .primary_key(ChatSidebarAction::ChannelNotifications),
         ]),
+        join_slash(&[
+            km.sidebar.primary_key(ChatSidebarAction::Favorite),
+            km.sidebar.primary_key(ChatSidebarAction::MoveChannel),
+        ]),
+        join_slash(&[
+            km.sidebar.primary_key(ChatSidebarAction::CreateCategory),
+            km.sidebar.primary_key(ChatSidebarAction::RenameCategory),
+            km.sidebar.primary_key(ChatSidebarAction::DeleteCategory),
+        ]),
+        join_slash(&[
+            km.sidebar.primary_key(ChatSidebarAction::SortCategory),
+            km.sidebar.primary_key(ChatSidebarAction::MarkCategoryRead),
+            km.sidebar
+                .primary_key(ChatSidebarAction::ToggleUnreadsSection),
+        ]),
+        pair_key(
+            km.sidebar.primary_key(ChatSidebarAction::ReorderCategoryUp),
+            km.sidebar
+                .primary_key(ChatSidebarAction::ReorderCategoryDown),
+        ),
     ]
 }
 
@@ -250,7 +284,11 @@ fn help_command_rows() -> Vec<(String, String)> {
             !matches!(
                 spec.name,
                 "ws" | "me"
+                    | "meet"
                     | "unmute"
+                    | "fav"
+                    | "category"
+                    | "unreads"
                     | "saved"
                     | "pin"
                     | "pins"

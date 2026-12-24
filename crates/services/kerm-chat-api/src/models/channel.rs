@@ -1,16 +1,23 @@
 //! Channel, membership, sidebar category, and unread calculation models.
 
+mod category;
 mod notify_props;
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::Value;
 use uuid::Uuid;
 
-pub use self::notify_props::{
-    ChannelAutoFollowThreads, ChannelIgnoreMentions, ChannelMarkUnread, ChannelNotifyLevel,
-    ChannelNotifyProps, ChannelThreadNotify, UpdateChannelNotifyPropsRequest,
+pub use self::{
+    category::{
+        CategorySorting, ChannelCategoriesResponse, ChannelCategory, CreateChannelCategoryRequest,
+        UpdateChannelCategoryRequest,
+    },
+    notify_props::{
+        ChannelAutoFollowThreads, ChannelIgnoreMentions, ChannelMarkUnread, ChannelNotifyLevel,
+        ChannelNotifyProps, ChannelThreadNotify, UpdateChannelNotifyPropsRequest,
+    },
 };
 use crate::quirks::{empty_array_or_map, null_or_default, optional_uuid};
 
@@ -178,94 +185,8 @@ pub struct TeamUnread {
     pub urgent_mention_count: u64,
 }
 
-/// Sidebar channel category returned by `GET /api/v4/users/me/teams/:teamId/channels/categories`.
-#[derive(Debug, Clone, Deserialize)]
-pub struct ChannelCategory {
-    /// Category identifier.
-    pub id: String,
-    /// Owner user UUID (present on kChat category responses).
-    #[serde(default, deserialize_with = "optional_uuid")]
-    pub user_id: Option<Uuid>,
-    /// Parent team UUID (present on kChat category responses).
-    #[serde(default, deserialize_with = "optional_uuid")]
-    pub team_id: Option<Uuid>,
-    /// Category kind (`favorites`, `channels`, `direct_messages`, `custom`, etc.).
-    #[serde(rename = "type")]
-    pub kind: String,
-    /// Display label.
-    pub display_name: String,
-    /// Ordered channel UUIDs in this category.
-    #[serde(default, deserialize_with = "null_or_default")]
-    pub channel_ids: Vec<Uuid>,
-    /// Whether the category is muted.
-    #[serde(default, deserialize_with = "null_or_default")]
-    pub muted: bool,
-    /// Whether the category is collapsed.
-    #[serde(default, deserialize_with = "null_or_default")]
-    pub collapsed: bool,
-}
-
-impl ChannelCategory {
-    /// Builds an [`UpdateChannelCategoryRequest`] preserving all existing category fields,
-    /// falling back to `default_user_id` / `default_team_id` when absent on the category and
-    /// applying optional `collapsed` / `muted` overrides.
-    #[must_use]
-    pub fn to_update_request(
-        &self,
-        default_user_id: Uuid,
-        default_team_id: Uuid,
-        collapsed: Option<bool>,
-        muted: Option<bool>,
-    ) -> UpdateChannelCategoryRequest {
-        UpdateChannelCategoryRequest {
-            id: self.id.clone(),
-            user_id: self.user_id.unwrap_or(default_user_id),
-            team_id: self.team_id.unwrap_or(default_team_id),
-            kind: self.kind.clone(),
-            display_name: self.display_name.clone(),
-            collapsed: collapsed.unwrap_or(self.collapsed),
-            muted: muted.unwrap_or(self.muted),
-            channel_ids: self.channel_ids.clone(),
-        }
-    }
-}
-
-/// Request body for `PUT /api/v4/users/me/teams/:teamId/channels/categories/:categoryId`.
-///
-/// kChat's Laravel validation requires both `collapsed` and `muted` alongside the category metadata.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct UpdateChannelCategoryRequest {
-    /// Category identifier.
-    pub id: String,
-    /// Owner user UUID.
-    pub user_id: Uuid,
-    /// Parent team UUID.
-    pub team_id: Uuid,
-    /// Category kind (`custom`, etc.).
-    #[serde(rename = "type")]
-    pub kind: String,
-    /// Display label.
-    pub display_name: String,
-    /// Whether the category is collapsed.
-    pub collapsed: bool,
-    /// Whether the category is muted.
-    pub muted: bool,
-    /// Ordered channel UUIDs in this category.
-    pub channel_ids: Vec<Uuid>,
-}
-
-/// Wrapper returned by `GET /api/v4/users/me/teams/:teamId/channels/categories`.
-#[derive(Debug, Clone, Deserialize)]
-pub struct ChannelCategoriesResponse {
-    /// Category definitions.
-    #[serde(default, deserialize_with = "null_or_default")]
-    pub categories: Vec<ChannelCategory>,
-    /// Preferred display order of category IDs.
-    #[serde(default, deserialize_with = "null_or_default")]
-    pub order: Vec<String>,
-}
-
-/// Response returned by `POST /api/v4/channels/members/me/view`.
+/// Response returned by `POST /api/v4/channels/members/me/view` and
+/// `POST /api/v4/channels/members/me/mark_read`.
 #[derive(Debug, Clone, Deserialize)]
 pub struct ViewChannelResponse {
     /// Status text (usually `"OK"`).
@@ -289,60 +210,7 @@ pub struct ChannelStats {
 mod tests {
     use uuid::Uuid;
 
-    use super::{ChannelCategory, ChannelStats, UpdateChannelCategoryRequest};
-
-    #[test]
-    fn channel_category_to_update_request_preserves_fields_and_applies_fallbacks_and_overrides() {
-        let cat_user = Uuid::from_u128(1);
-        let cat_team = Uuid::from_u128(2);
-        let default_user = Uuid::from_u128(10);
-        let default_team = Uuid::from_u128(20);
-        let ch_a = Uuid::from_u128(100);
-        let ch_b = Uuid::from_u128(101);
-
-        let full = ChannelCategory {
-            id: "cat-1".to_owned(),
-            user_id: Some(cat_user),
-            team_id: Some(cat_team),
-            kind: "custom".to_owned(),
-            display_name: "Ops".to_owned(),
-            channel_ids: vec![ch_a, ch_b],
-            muted: false,
-            collapsed: true,
-        };
-        assert_eq!(
-            full.to_update_request(default_user, default_team, None, Some(true)),
-            UpdateChannelCategoryRequest {
-                id: "cat-1".to_owned(),
-                user_id: cat_user,
-                team_id: cat_team,
-                kind: "custom".to_owned(),
-                display_name: "Ops".to_owned(),
-                collapsed: true,
-                muted: true,
-                channel_ids: vec![ch_a, ch_b],
-            }
-        );
-
-        let without_ids = ChannelCategory {
-            user_id: None,
-            team_id: None,
-            ..full
-        };
-        assert_eq!(
-            without_ids.to_update_request(default_user, default_team, Some(false), None),
-            UpdateChannelCategoryRequest {
-                id: "cat-1".to_owned(),
-                user_id: default_user,
-                team_id: default_team,
-                kind: "custom".to_owned(),
-                display_name: "Ops".to_owned(),
-                collapsed: false,
-                muted: false,
-                channel_ids: vec![ch_a, ch_b],
-            }
-        );
-    }
+    use super::ChannelStats;
 
     #[test]
     fn channel_stats_deserializes_standard_and_nullable_member_count()

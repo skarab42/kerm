@@ -1,5 +1,7 @@
 //! Pusher v7 real-time payload decoding and post-disconnect resynchronization state machine.
 
+mod preferences;
+
 use kerm_chat_api::models::post::{EPHEMERAL_POST_TYPE, Post, Reaction};
 use kerm_chat_rt::{
     EVENT_CUSTOM_STATUS_CHANGED, EVENT_PREFERENCE_CHANGED, EVENT_PREFERENCES_CHANGED,
@@ -11,6 +13,8 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tracing::debug;
 use uuid::Uuid;
+
+pub use self::preferences::extract_show_unread_section_event;
 
 /// Clock-skew safety window (5 seconds) subtracted when querying `deleted_posts?since=...` after a
 /// disconnect or lagged real-time consumer.
@@ -215,7 +219,7 @@ fn parse_post_json(data: &Value) -> Option<Value> {
     parse_embedded_json(data, "post")
 }
 
-fn extract_event_payload<T: DeserializeOwned>(
+pub(super) fn extract_event_payload<T: DeserializeOwned>(
     data: &Value,
     key: &str,
     label: &'static str,
@@ -580,5 +584,48 @@ mod tests {
         assert!(is_user_profile_event("user_updated"));
         assert!(is_user_profile_event("custom_status_changed"));
         assert!(!is_user_profile_event("status_change"));
+    }
+
+    #[test]
+    fn extracts_show_unread_section_from_preference_events() {
+        let uid = Uuid::from_u128(1);
+        let pref = |cat: &str, name: &str, val: &str| json!({ "user_id": uid, "category": cat, "name": name, "value": val });
+        let on = pref("sidebar_settings", "show_unread_section", "true");
+        let off = pref("sidebar_settings", "show_unread_section", "false");
+        let other = pref("flagged_post", "post-1", "true");
+        let cases = [
+            (
+                "preference_changed",
+                json!({ "preference": on.to_string() }),
+                Some(true),
+            ),
+            (
+                "preference_changed",
+                json!({ "preference": off }),
+                Some(false),
+            ),
+            (
+                "preferences_changed",
+                json!({ "preferences": json!([other, on]).to_string() }),
+                Some(true),
+            ),
+            (
+                "preferences_deleted",
+                json!({ "preferences": [on] }),
+                Some(false),
+            ),
+            (
+                "preferences_changed",
+                json!({ "preferences": [other] }),
+                None,
+            ),
+            ("posted", json!({ "preference": on }), None),
+        ];
+        for (event, payload, expected) in cases {
+            assert_eq!(
+                super::extract_show_unread_section_event(event, &payload),
+                expected
+            );
+        }
     }
 }

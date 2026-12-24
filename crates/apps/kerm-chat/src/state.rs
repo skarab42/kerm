@@ -2,6 +2,8 @@
 
 mod appearance;
 mod broadcast_confirm;
+mod category_crud;
+mod category_ops;
 mod channel_notify;
 mod composer;
 mod dm_picker;
@@ -10,6 +12,7 @@ mod drafts_view;
 mod init;
 mod lookup;
 mod media_preview;
+mod move_channel;
 mod onboarding;
 mod overlays;
 mod pin;
@@ -59,10 +62,13 @@ use uuid::Uuid;
 
 pub(crate) use self::{
     broadcast_confirm::{BroadcastConfirmState, BroadcastSendTarget, PendingBroadcastSend},
+    category_crud::{CategoryDeleteConfirmState, CategoryInputModalState, CategoryInputMode},
+    category_ops::{CategoryMarkReadConfirmState, CategorySortModalState},
     channel_notify::ChannelNotifyState,
     dm_picker::{DmCandidate, DmPickerState, SwitcherItem},
     drafts::{DraftEntry, DraftKey, DraftStore},
     drafts_view::{DraftsTab, DraftsViewState, ScheduledPostEntry, ScheduledStore},
+    move_channel::MoveChannelModalState,
     onboarding::{
         OnboardingFeedback, OnboardingFocus, OnboardingSaveMode, OnboardingState, Screen,
         cycle_onboarding_save_mode,
@@ -157,6 +163,7 @@ pub(crate) struct AppState {
     pub(crate) active_conferences: Vec<Conference>,
     pub(crate) server_commands: Vec<ServerCommand>,
     pub(crate) reminder_custom_date: bool,
+    pub(crate) sidebar_categories_limit: Option<u32>,
     pub(crate) max_post_size: usize,
     pub(crate) users: HashMap<Uuid, User>,
     pub(crate) statuses: HashMap<Uuid, PresenceState>,
@@ -165,6 +172,7 @@ pub(crate) struct AppState {
     pub(crate) sidebar_section_limits: HashMap<String, usize>,
     pub(crate) muted_visibility: MutedVisibility,
     pub(crate) sidebar_unread_only: bool,
+    pub(crate) show_unread_section: bool,
     pub(crate) sidebar_rows: Vec<SidebarRow>,
     pub(crate) selected_row: usize,
     pub(crate) active_channel_id: Option<Uuid>,

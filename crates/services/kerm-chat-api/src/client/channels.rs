@@ -1,5 +1,8 @@
 //! Channel notification properties and sidebar category mutation endpoints on [`ChatClient`].
 
+use std::collections::BTreeMap;
+
+use serde::Serialize;
 use uuid::Uuid;
 
 use super::ChatClient;
@@ -7,8 +10,8 @@ use crate::{
     ApiError, Subdomain,
     models::{
         channel::{
-            Channel, ChannelCategory, ChannelStats, UpdateChannelCategoryRequest,
-            UpdateChannelNotifyPropsRequest,
+            Channel, ChannelCategory, ChannelStats, CreateChannelCategoryRequest,
+            UpdateChannelCategoryRequest, UpdateChannelNotifyPropsRequest, ViewChannelResponse,
         },
         post::PostList,
     },
@@ -78,7 +81,25 @@ impl ChatClient {
         self.send_idempotent_json(self.http.get(url)).await
     }
 
-    /// Updates a sidebar channel category (including its `muted` and `collapsed` flags)
+    /// Creates a new sidebar channel category
+    /// (`POST /api/v4/users/me/teams/:teamId/channels/categories`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::InvalidInput`] if `request.display_name` is empty, or [`ApiError`] on
+    /// transport, HTTP status, or JSON decoding failure.
+    pub async fn create_channel_category(
+        &self,
+        subdomain: &Subdomain,
+        team_id: Uuid,
+        request: &CreateChannelCategoryRequest,
+    ) -> Result<ChannelCategory, ApiError> {
+        validate_non_empty("display_name", &request.display_name)?;
+        let path = format!("/api/v4/users/me/teams/{team_id}/channels/categories");
+        self.post_json(subdomain, &path, request).await
+    }
+
+    /// Updates a sidebar channel category (including its `muted`, `collapsed`, and `sorting` flags)
     /// (`PUT /api/v4/users/me/teams/:teamId/channels/categories/:categoryId`).
     ///
     /// # Errors
@@ -98,6 +119,110 @@ impl ChatClient {
             segments.push(category_id);
         }
         self.send_json(self.http.put(url).json(category)).await
+    }
+
+    /// Batch-updates multiple sidebar channel categories
+    /// (`PUT /api/v4/users/me/teams/:teamId/channels/categories`).
+    ///
+    /// Short-circuits with an empty vector without hitting the network when `categories` is empty.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::InvalidInput`] if any category ID is empty or contains unsafe path
+    /// characters, or [`ApiError`] on transport, HTTP status, or JSON decoding failure.
+    pub async fn update_channel_categories(
+        &self,
+        subdomain: &Subdomain,
+        team_id: Uuid,
+        categories: &[UpdateChannelCategoryRequest],
+    ) -> Result<Vec<ChannelCategory>, ApiError> {
+        if categories.is_empty() {
+            return Ok(Vec::new());
+        }
+        for category in categories {
+            validate_category_id(&category.id)?;
+        }
+        let path = format!("/api/v4/users/me/teams/{team_id}/channels/categories");
+        let url = self.resolver.workspace_url(subdomain, &path)?;
+        self.send_json(self.http.put(url).json(categories)).await
+    }
+
+    /// Deletes a custom sidebar channel category
+    /// (`DELETE /api/v4/users/me/teams/:teamId/channels/categories/:categoryId`).
+    ///
+    /// Discards the response body on any HTTP 2xx status.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::InvalidInput`] if `category_id` is empty or contains unsafe path
+    /// characters, or [`ApiError`] on transport or HTTP status failure.
+    pub async fn delete_channel_category(
+        &self,
+        subdomain: &Subdomain,
+        team_id: Uuid,
+        category_id: &str,
+    ) -> Result<(), ApiError> {
+        let category_id = validate_category_id(category_id)?;
+        let path = format!("/api/v4/users/me/teams/{team_id}/channels/categories");
+        let mut url = self.resolver.workspace_url(subdomain, &path)?;
+        if let Ok(mut segments) = url.path_segments_mut() {
+            segments.push(category_id);
+        }
+        self.send_bytes(self.http.delete(url)).await?;
+        Ok(())
+    }
+
+    /// Updates the display order of sidebar channel categories
+    /// (`PUT /api/v4/users/me/teams/:teamId/channels/categories/order`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::InvalidInput`] if any category ID in `order` is empty or contains
+    /// unsafe path characters, or [`ApiError`] on transport, HTTP status, or JSON decoding failure.
+    pub async fn update_channel_category_order(
+        &self,
+        subdomain: &Subdomain,
+        team_id: Uuid,
+        order: &[String],
+    ) -> Result<Vec<String>, ApiError> {
+        for id in order {
+            validate_category_id(id)?;
+        }
+        let path = format!("/api/v4/users/me/teams/{team_id}/channels/categories/order");
+        let url = self.resolver.workspace_url(subdomain, &path)?;
+        self.send_json(self.http.put(url).json(order)).await
+    }
+
+    /// Marks multiple channels as read in a single batch request
+    /// (`POST /api/v4/channels/members/me/mark_read`).
+    ///
+    /// Short-circuits without hitting the network when `channel_ids` is empty.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError`] on transport, HTTP status, or JSON decoding failure.
+    pub async fn mark_channels_read(
+        &self,
+        subdomain: &Subdomain,
+        channel_ids: &[Uuid],
+    ) -> Result<ViewChannelResponse, ApiError> {
+        #[derive(Serialize)]
+        struct Body<'a> {
+            channel_ids: &'a [Uuid],
+        }
+
+        if channel_ids.is_empty() {
+            return Ok(ViewChannelResponse {
+                status: "OK".to_owned(),
+                last_viewed_at_times: BTreeMap::new(),
+            });
+        }
+        self.post_json(
+            subdomain,
+            "/api/v4/channels/members/me/mark_read",
+            &Body { channel_ids },
+        )
+        .await
     }
 
     /// Fetches per-channel statistics including `member_count`

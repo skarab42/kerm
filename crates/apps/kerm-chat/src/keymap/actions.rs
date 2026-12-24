@@ -1,10 +1,11 @@
 //! Semantic action enums and `snake_case` TOML name mappings for `kerm-chat`.
 
 mod messages;
+mod sidebar;
 
 use std::str::FromStr;
 
-pub(crate) use self::messages::ChatMessagesAction;
+pub(crate) use self::{messages::ChatMessagesAction, sidebar::ChatSidebarAction};
 
 macro_rules! impl_chat_action_names {
     ($ty:ty, [$(($variant:ident, $name:literal, $desc:literal)),+ $(,)?]) => {
@@ -168,68 +169,6 @@ impl_chat_action_names!(
             "focus_thread_composer",
             "Focus open thread reply composer"
         ),
-    ]
-);
-
-/// Sidebar pane actions (`[chat.sidebar]`, inheriting `[common.nav]`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(crate) enum ChatSidebarAction {
-    /// Move selection up by one row.
-    MoveUp,
-    /// Move selection down by one row.
-    MoveDown,
-    /// Collapse the selected section or jump to its parent header.
-    MoveLeft,
-    /// Expand the selected section or move focus to the messages pane.
-    MoveRight,
-    /// Jump to the first selectable sidebar row.
-    JumpTop,
-    /// Jump to the last selectable sidebar row.
-    JumpBottom,
-    /// Open the selected channel, draft, or thread, or toggle a section header.
-    Confirm,
-    /// Toggle collapse state on the selected section header.
-    ToggleSection,
-    /// Mute or unmute the selected channel or custom category.
-    Mute,
-    /// Open per-channel notification preferences for the selected channel.
-    ChannelNotifications,
-    /// Open the workspace search modal from the sidebar.
-    SearchLocal,
-    /// Jump directly to the active message composer.
-    FocusComposer,
-    /// Open the keybindings & commands help modal.
-    OpenHelp,
-}
-
-impl_chat_action_names!(
-    ChatSidebarAction,
-    [
-        (MoveUp, "move_up", "Move selection up"),
-        (MoveDown, "move_down", "Move selection down"),
-        (MoveLeft, "move_left", "Collapse section or jump to header"),
-        (MoveRight, "move_right", "Expand section or focus messages"),
-        (JumpTop, "jump_top", "Jump to first sidebar row"),
-        (JumpBottom, "jump_bottom", "Jump to last sidebar row"),
-        (
-            Confirm,
-            "confirm",
-            "Open selected channel or toggle section"
-        ),
-        (
-            ToggleSection,
-            "toggle_section",
-            "Toggle selected section collapse"
-        ),
-        (Mute, "mute", "Mute or unmute selected channel/category"),
-        (
-            ChannelNotifications,
-            "channel_notifications",
-            "Open channel notification preferences"
-        ),
-        (SearchLocal, "search_local", "Open workspace search"),
-        (FocusComposer, "focus_composer", "Focus message composer"),
-        (OpenHelp, "open_help", "Open keybindings & commands help"),
     ]
 );
 

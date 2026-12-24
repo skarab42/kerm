@@ -269,6 +269,43 @@ where
     Ok((value.is_finite() && value >= 0.0).then_some(value))
 }
 
+/// Deserializes an optional non-negative `u32` from a JSON integer or `null`.
+///
+/// Missing, `null`, negative, out-of-range, or unexpected JSON values deserialize to `None`
+/// (logging unexpected non-null values at `debug`) so cloud limit responses never fail bootstrap.
+///
+/// # Errors
+///
+/// Returns a deserialization error only if the underlying JSON stream is malformed.
+pub fn optional_non_negative_u32<'de, D>(deserializer: D) -> Result<Option<u32>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let Some(raw) = Option::<serde_json::Value>::deserialize(deserializer)? else {
+        return Ok(None);
+    };
+    match raw {
+        serde_json::Value::Null => Ok(None),
+        serde_json::Value::Number(num) => {
+            let Some(val) = num.as_u64() else {
+                tracing::debug!(raw = %num, "ignoring negative or non-integer u32 limit");
+                return Ok(None);
+            };
+            match u32::try_from(val) {
+                Ok(n) => Ok(Some(n)),
+                Err(err) => {
+                    tracing::debug!(raw = %num, error = %err, "ignoring out-of-range u32 limit");
+                    Ok(None)
+                }
+            }
+        }
+        other => {
+            tracing::debug!(raw = %other, "ignoring unexpected non-numeric u32 limit");
+            Ok(None)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
@@ -278,7 +315,7 @@ mod tests {
 
     use super::{
         empty_array_or_map, has_limitation, optional_empty_array_or_object,
-        optional_non_negative_f64, optional_uuid, php_bool,
+        optional_non_negative_f64, optional_non_negative_u32, optional_uuid, php_bool,
     };
 
     #[derive(Debug, Deserialize)]
@@ -429,5 +466,30 @@ mod tests {
             })
         );
         assert!(serde_json::from_str::<OptObjBox>(r#"{"inner": [1]}"#).is_err());
+    }
+
+    #[derive(Debug, Deserialize)]
+    struct U32Box {
+        #[serde(default, deserialize_with = "optional_non_negative_u32")]
+        limit: Option<u32>,
+    }
+
+    #[test]
+    fn optional_non_negative_u32_handles_integers_null_negative_and_invalid() {
+        for (raw, expected) in [
+            (r#"{"limit": 1}"#, Some(1)),
+            (r#"{"limit": 0}"#, Some(0)),
+            (r#"{"limit": 42}"#, Some(42)),
+            (r#"{"limit": -1}"#, None),
+            (r#"{"limit": null}"#, None),
+            (r"{}", None),
+            (r#"{"limit": 1.5}"#, None),
+            (r#"{"limit": "1"}"#, None),
+        ] {
+            let parsed = serde_json::from_str::<U32Box>(raw)
+                .ok()
+                .and_then(|b| b.limit);
+            assert_eq!(parsed, expected, "raw={raw}");
+        }
     }
 }

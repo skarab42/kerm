@@ -9,6 +9,11 @@ use crate::{
     action::{
         Effect,
         broadcast_confirm::confirm_broadcast_send,
+        category_crud::{confirm_category_input, confirm_delete_category},
+        category_manage::{confirm_move_channel_picker, move_channel_picker},
+        category_ops::{
+            confirm_category_sort_picker, confirm_mark_category_read, move_category_sort_picker,
+        },
         channel_notify::{click_channel_notify_row, move_channel_notify},
         dm::{confirm_dm_picker, move_dm_picker_selection},
         mark_all_read::confirm_mark_all_read,
@@ -50,6 +55,9 @@ pub(super) fn handle_overlay_mouse(
                     Overlay::DeleteConfirm(_) => confirm_delete_post(state),
                     Overlay::MarkAllReadConfirm(_) => confirm_mark_all_read(state),
                     Overlay::BroadcastConfirm(_) => confirm_broadcast_send(state),
+                    Overlay::CategoryInput(_) => confirm_category_input(state),
+                    Overlay::CategoryDeleteConfirm(_) => confirm_delete_category(state),
+                    Overlay::CategoryMarkReadConfirm(_) => confirm_mark_category_read(state),
                     _ => Vec::new(),
                 };
             }
@@ -95,6 +103,8 @@ fn scroll_overlay(state: &mut AppState, dir: isize) {
         Overlay::Search(_) => move_search_selection(state, dir),
         Overlay::NotifySettings(_) => move_notify_settings(state, dir),
         Overlay::ChannelNotify(_) => move_channel_notify(state, dir),
+        Overlay::MoveChannel(_) => move_channel_picker(state, dir),
+        Overlay::CategorySort(_) => move_category_sort_picker(state, dir),
         Overlay::DmPicker(_) => move_dm_picker_selection(state, dir),
         Overlay::ScheduleModal(ref mut modal) => {
             modal.focus = ScheduleModalFocus::Presets;
@@ -121,6 +131,9 @@ fn scroll_overlay(state: &mut AppState, dir: isize) {
         | Overlay::DeleteConfirm(_)
         | Overlay::MarkAllReadConfirm(_)
         | Overlay::BroadcastConfirm(_)
+        | Overlay::CategoryInput(_)
+        | Overlay::CategoryDeleteConfirm(_)
+        | Overlay::CategoryMarkReadConfirm(_)
         | Overlay::None => {}
     }
 }
@@ -142,6 +155,8 @@ fn overlay_list_len(state: &AppState) -> Option<usize> {
         }
         Overlay::NotifySettings(_) => Some(crate::state::NotifySettingsState::ITEM_COUNT),
         Overlay::ChannelNotify(_) => Some(crate::state::ChannelNotifyState::ROW_COUNT),
+        Overlay::MoveChannel(modal) => Some(modal.targets.len()),
+        Overlay::CategorySort(_) => Some(crate::state::CategorySortModalState::OPTIONS.len()),
         Overlay::DmPicker(picker) => Some(state.dm_picker_candidates(picker).len()),
         Overlay::ScheduleModal(modal) => Some(modal.presets.len()),
         Overlay::RemindPicker(_) => Some(ReminderPreset::ALL.len()),
@@ -151,6 +166,9 @@ fn overlay_list_len(state: &AppState) -> Option<usize> {
         | Overlay::DeleteConfirm(_)
         | Overlay::MarkAllReadConfirm(_)
         | Overlay::BroadcastConfirm(_)
+        | Overlay::CategoryInput(_)
+        | Overlay::CategoryDeleteConfirm(_)
+        | Overlay::CategoryMarkReadConfirm(_)
         | Overlay::MediaPreview(_)
         | Overlay::Update(_)
         | Overlay::WhatsNew(_)
@@ -215,9 +233,23 @@ fn activate_overlay_list_row(state: &mut AppState, idx: usize) -> Vec<Effect> {
             rp.selected = idx;
             confirm_reaction_picker(state)
         }
+        _ => activate_secondary_overlay_row(state, idx),
+    }
+}
+
+fn activate_secondary_overlay_row(state: &mut AppState, idx: usize) -> Vec<Effect> {
+    match &mut state.overlay {
         Overlay::ChannelNotify(_) => {
             click_channel_notify_row(state, idx);
             Vec::new()
+        }
+        Overlay::MoveChannel(modal) => {
+            modal.selected = idx;
+            confirm_move_channel_picker(state)
+        }
+        Overlay::CategorySort(modal) => {
+            modal.selected = idx;
+            confirm_category_sort_picker(state)
         }
         Overlay::DmPicker(picker) => {
             picker.selected = idx;

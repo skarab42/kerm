@@ -16,8 +16,8 @@ use super::{
     CUSTOM_STATUS_MAX_CHARS, SavedPostLookupContext, StatusCommandArg, SwitcherItem,
     apply_pinned_post_edit, channel_display_target, dm_picker_candidates, existing_dm_for_user,
     filtered_saved_posts, filtered_servers, filtered_switcher_entries, filtered_switcher_items,
-    find_channel_by_query, find_exact_cached_user, ordered_pinned_posts, parse_status_command_arg,
-    remove_pinned_post,
+    find_channel_by_query, find_channel_or_dm, find_exact_cached_user, ordered_pinned_posts,
+    parse_status_command_arg, remove_pinned_post,
 };
 use crate::domain::ChannelEntry;
 
@@ -526,4 +526,47 @@ fn filtered_servers_preserves_order_when_empty_and_ranks_exact_first() {
     assert_eq!(by_display, vec!["beta"]);
 
     assert!(filtered_servers(&servers, "nomatch").is_empty());
+}
+
+#[test]
+fn find_channel_or_dm_routes_hash_and_at_prefixes_exclusively() {
+    let (me_id, alice_id) = (Uuid::from_u128(1), Uuid::from_u128(2));
+    let mut dm_entry = make_entry(10, &format!("{me_id}__{alice_id}"), "Alice");
+    dm_entry.channel.kind = ChannelType::Direct;
+    let ch_with_at = make_entry(11, "team-alice", "@Alice Team");
+    let general = make_entry(12, "general", "General");
+    let (dm_id, gen_id) = (dm_entry.channel.id, general.channel.id);
+    let dm_only = vec![dm_entry.clone()];
+    let entries = vec![ch_with_at, dm_entry, general];
+    let users = HashMap::from([(
+        alice_id,
+        User {
+            id: alice_id,
+            user_id: None,
+            username: "alice".to_owned(),
+            first_name: Some("Alice".to_owned()),
+            last_name: None,
+            nickname: None,
+            is_bot: false,
+            delete_at: 0,
+            public_picture_url: None,
+        },
+    )]);
+
+    // `@alice` exclusively matches Alice's DM even when a channel label contains "@Alice".
+    for (list, query, expected) in [
+        (&entries, "@alice", Some(dm_id)),
+        (&entries, "@general", None),
+        (&dm_only, "#alice", None),
+        (&entries, "#general", Some(gen_id)),
+        (&entries, "general", Some(gen_id)),
+        (&dm_only, "alice", Some(dm_id)),
+        (&entries, "  ", None),
+    ] {
+        assert_eq!(
+            find_channel_or_dm(list, &users, Some(me_id), query),
+            expected,
+            "query={query:?}"
+        );
+    }
 }

@@ -5,6 +5,9 @@ use rust_i18n::t;
 use super::{
     Effect, SessionEffect,
     attach::cmd_attach,
+    category_crud::{cmd_category_create, cmd_category_delete, cmd_category_rename},
+    category_manage::{cmd_category_move, cmd_fav},
+    category_ops::{cmd_category_read, cmd_category_sort, cmd_unreads},
     composer_submit::{ComposerTarget, send_chat_message},
     dm::cmd_msg,
     drafts::sync_thread_draft,
@@ -47,18 +50,15 @@ fn execute_domain_command(
         DomainSlashCommand::Me(arg) => cmd_me(state, target, arg),
         DomainSlashCommand::Mute(arg) => cmd_mute(state, target, arg, true),
         DomainSlashCommand::Unmute(arg) => cmd_mute(state, target, arg, false),
+        DomainSlashCommand::Favorite(arg) => cmd_fav(state, target, arg),
+        DomainSlashCommand::Category(cmd) => cmd_category(state, &cmd),
+        DomainSlashCommand::Unreads(arg) => cmd_unreads(state, arg),
         DomainSlashCommand::Search(arg) => open_search_modal(state, arg),
         DomainSlashCommand::Saved => open_saved_modal(state),
         DomainSlashCommand::Pin => {
             toggle_pin_selected_post(state, matches!(target, ComposerTarget::Thread { .. }), true)
         }
-        DomainSlashCommand::Pins => {
-            let explicit_channel = match target {
-                ComposerTarget::Thread { channel_id, .. } => Some(channel_id),
-                ComposerTarget::Channel => None,
-            };
-            super::pinned_modal::open_pinned_modal(state, explicit_channel)
-        }
+        DomainSlashCommand::Pins => cmd_pins(state, target),
         DomainSlashCommand::Reminders => super::reminders_modal::open_reminders_modal(state),
         DomainSlashCommand::Threads(arg) => super::threads_view::cmd_threads(state, arg.as_deref()),
         DomainSlashCommand::Drafts(arg) => super::drafts_view::cmd_drafts(state, arg.as_deref()),
@@ -70,26 +70,55 @@ fn execute_domain_command(
         DomainSlashCommand::Notify(arg) => cmd_notify(state, arg.as_deref()),
         DomainSlashCommand::Update(arg) => super::update::cmd_update(state, arg.as_deref()),
         DomainSlashCommand::Status(arg) => cmd_status(state, arg.as_deref()),
-        DomainSlashCommand::Clear => {
-            let effects = sync_thread_draft(state);
-            state.reset_active_channel_state();
-            state.set_info(t!("cmd.cleared").into_owned());
-            effects
-        }
+        DomainSlashCommand::Clear => cmd_clear(state),
         DomainSlashCommand::Help => {
             state.open_overlay(Overlay::Help);
             Vec::new()
         }
-        DomainSlashCommand::Logout => {
-            vec![Effect::Session(SessionEffect::Logout {
-                generation: state.workspace_generation,
-            })]
-        }
+        DomainSlashCommand::Logout => vec![Effect::Session(SessionEffect::Logout {
+            generation: state.workspace_generation,
+        })],
         DomainSlashCommand::Quit => {
             state.should_quit = true;
             sync_thread_draft(state)
         }
     }
+}
+
+fn cmd_category(
+    state: &mut AppState,
+    cmd: &kerm_chat_core::command::CategoryCommand,
+) -> Vec<Effect> {
+    use kerm_chat_core::command::CategoryCommand;
+    match cmd {
+        CategoryCommand::Create { name } => cmd_category_create(state, name),
+        CategoryCommand::Rename { target, new_name } => {
+            cmd_category_rename(state, target, new_name)
+        }
+        CategoryCommand::Delete { target } => cmd_category_delete(state, target),
+        CategoryCommand::Move { channel, category } => cmd_category_move(state, channel, category),
+        CategoryCommand::Sort { target, sorting } => cmd_category_sort(state, target, *sorting),
+        CategoryCommand::Read { target } => cmd_category_read(state, target.as_deref()),
+        CategoryCommand::Usage => {
+            state.set_error(t!("cmd.category_usage").into_owned());
+            Vec::new()
+        }
+    }
+}
+
+fn cmd_pins(state: &mut AppState, target: ComposerTarget) -> Vec<Effect> {
+    let explicit_channel = match target {
+        ComposerTarget::Thread { channel_id, .. } => Some(channel_id),
+        ComposerTarget::Channel => None,
+    };
+    super::pinned_modal::open_pinned_modal(state, explicit_channel)
+}
+
+fn cmd_clear(state: &mut AppState) -> Vec<Effect> {
+    let effects = sync_thread_draft(state);
+    state.reset_active_channel_state();
+    state.set_info(t!("cmd.cleared").into_owned());
+    effects
 }
 
 fn cmd_join(state: &mut AppState, target: ComposerTarget, arg: Option<String>) -> Vec<Effect> {

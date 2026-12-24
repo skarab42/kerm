@@ -180,6 +180,48 @@ fn vim_preset_exposes_expected_bindings() {
 }
 
 #[test]
+fn sidebar_category_actions_are_bound_across_all_presets() {
+    for preset in [
+        KeymapPreset::Default,
+        KeymapPreset::Vim,
+        KeymapPreset::Vscode,
+    ] {
+        let mut km = ChatKeymap::from_preset(preset);
+        assert_eq!(
+            km.sidebar.dispatch(key(KeyCode::Char('f'))),
+            DispatchOutcome::Matched(ChatSidebarAction::Favorite)
+        );
+        assert_eq!(
+            km.sidebar
+                .dispatch(KeyEvent::new(KeyCode::Char('M'), KeyModifiers::SHIFT)),
+            DispatchOutcome::Matched(ChatSidebarAction::MoveChannel)
+        );
+        assert_eq!(
+            km.sidebar
+                .dispatch(KeyEvent::new(KeyCode::Up, KeyModifiers::SHIFT)),
+            DispatchOutcome::Matched(ChatSidebarAction::ReorderCategoryUp)
+        );
+        assert_eq!(
+            km.sidebar
+                .dispatch(KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT)),
+            DispatchOutcome::Matched(ChatSidebarAction::ReorderCategoryDown)
+        );
+    }
+
+    let mut vim = ChatKeymap::from_preset(KeymapPreset::Vim);
+    assert_eq!(
+        vim.sidebar
+            .dispatch(KeyEvent::new(KeyCode::Char('K'), KeyModifiers::SHIFT)),
+        DispatchOutcome::Matched(ChatSidebarAction::ReorderCategoryUp)
+    );
+    assert_eq!(
+        vim.sidebar
+            .dispatch(KeyEvent::new(KeyCode::Char('J'), KeyModifiers::SHIFT)),
+        DispatchOutcome::Matched(ChatSidebarAction::ReorderCategoryDown)
+    );
+}
+
+#[test]
 fn remind_action_is_bound_to_m_across_all_presets() {
     for preset in [
         KeymapPreset::Default,
@@ -1450,6 +1492,8 @@ fn empty_workspace_snapshot(
         custom_emojis: Vec::new(),
         server_commands: Vec::new(),
         reminder_custom_date: true,
+        sidebar_categories_limit: None,
+        show_unread_section: false,
         max_post_size: kerm_chat_core::DEFAULT_MAX_POST_SIZE,
         active_conferences: Vec::new(),
     })
@@ -1673,6 +1717,58 @@ fn mark_all_read_bound_to_alt_esc_without_colliding_with_dismiss() {
             km.common.global.dispatch(plain_esc),
             DispatchOutcome::Matched(CommonGlobalAction::Dismiss),
             "plain Esc must still trigger Dismiss in {preset:?}"
+        );
+    }
+}
+
+#[test]
+fn sidebar_category_crud_bindings_match_all_presets() {
+    for (preset, rename_keys, delete_keys) in [
+        (
+            KeymapPreset::Default,
+            &[KeyCode::Char('r')][..],
+            &[KeyCode::Char('d'), KeyCode::Delete][..],
+        ),
+        (
+            KeymapPreset::Vim,
+            &[KeyCode::Char('r')][..],
+            &[KeyCode::Char('d'), KeyCode::Delete][..],
+        ),
+        (
+            KeymapPreset::Vscode,
+            &[KeyCode::F(2), KeyCode::Char('r')][..],
+            &[KeyCode::Delete, KeyCode::Char('d')][..],
+        ),
+    ] {
+        let mut km = ChatKeymap::from_preset(preset);
+        assert_eq!(
+            km.sidebar.dispatch(key(KeyCode::Char('c'))),
+            DispatchOutcome::Matched(ChatSidebarAction::CreateCategory)
+        );
+        for &code in rename_keys {
+            assert_eq!(
+                km.sidebar.dispatch(key(code)),
+                DispatchOutcome::Matched(ChatSidebarAction::RenameCategory)
+            );
+        }
+        for &code in delete_keys {
+            assert_eq!(
+                km.sidebar.dispatch(key(code)),
+                DispatchOutcome::Matched(ChatSidebarAction::DeleteCategory)
+            );
+        }
+        assert_eq!(
+            km.sidebar.dispatch(key(KeyCode::Char('s'))),
+            DispatchOutcome::Matched(ChatSidebarAction::SortCategory)
+        );
+        assert_eq!(
+            km.sidebar
+                .dispatch(KeyEvent::new(KeyCode::Char('R'), KeyModifiers::SHIFT)),
+            DispatchOutcome::Matched(ChatSidebarAction::MarkCategoryRead)
+        );
+        assert_eq!(
+            km.sidebar.dispatch(key(KeyCode::Char('u'))),
+            DispatchOutcome::Matched(ChatSidebarAction::ToggleUnreadsSection)
         );
     }
 }

@@ -1,6 +1,6 @@
 //! Workspace discovery and initial bootstrap data loaders.
 
-use std::collections::HashSet;
+mod extras;
 
 use kerm_chat_api::{
     BearerToken, ChatClient, Subdomain,
@@ -9,16 +9,12 @@ use kerm_chat_api::{
 use tracing::{error, info};
 use uuid::Uuid;
 
+use self::extras::{WorkspaceExtrasContext, load_workspace_extras};
 use super::{
-    LoadError, LoadErrorReason, UnreadThreadsTotals, WorkspaceTarget, collect_dm_peer_ids,
+    LoadError, LoadErrorReason, WorkspaceTarget, collect_dm_peer_ids,
     errors::{call_api, log_and_format_sign_in_error},
-    load_drafts, load_flagged_post_ids, load_scheduled_posts, load_unread_threads_totals,
 };
-use crate::{
-    command::{COMMAND_SPECS, ServerCommand, normalize_server_commands},
-    model::WorkspaceSnapshot,
-    validation::DEFAULT_MAX_POST_SIZE,
-};
+use crate::model::WorkspaceSnapshot;
 
 /// Verifies credentials by discovering accessible kChat workspaces
 /// (`GET /api/v4/users/me/servers`), rejecting accounts with zero workspaces.
@@ -100,29 +96,16 @@ async fn load_workspace_details(
     };
     let extras = Box::pin(load_workspace_extras(api, extras_ctx, before_drafts)).await;
     info!(subdomain = %subdomain, channels = channels.len(), users = users.len(), "workspace loaded");
-    Ok(WorkspaceSnapshot {
+    Ok(extras.into_snapshot(
         servers,
         active_server_idx,
         me,
         channels,
         members,
-        categories: categories.categories,
-        category_order: categories.order,
+        categories,
         users,
-        statuses: status_list
-            .into_iter()
-            .map(|e| (e.user_id, e.status))
-            .collect(),
-        unread_threads_totals: extras.unread_threads_totals,
-        drafts: extras.drafts,
-        scheduled_posts: extras.scheduled_posts,
-        flagged_post_ids: extras.flagged_post_ids,
-        custom_emojis: extras.custom_emojis,
-        server_commands: extras.server_commands,
-        reminder_custom_date: extras.reminder_custom_date,
-        max_post_size: extras.max_post_size,
-        active_conferences: extras.active_conferences,
-    })
+        status_list,
+    ))
 }
 
 fn initial_peer_and_status_ids(channels: &[Channel], me_id: Uuid) -> (Vec<Uuid>, Vec<Uuid>) {
@@ -132,122 +115,6 @@ fn initial_peer_and_status_ids(channels: &[Channel], me_id: Uuid) -> (Vec<Uuid>,
         status_ids.push(me_id);
     }
     (dm_peers, status_ids)
-}
-
-struct WorkspaceExtrasContext<'a> {
-    subdomain: &'a Subdomain,
-    team_id: Uuid,
-    me_id: Uuid,
-    first_channel_id: Option<Uuid>,
-}
-
-struct WorkspaceExtras {
-    unread_threads_totals: UnreadThreadsTotals,
-    drafts: Vec<kerm_chat_api::models::draft::Draft>,
-    scheduled_posts: Vec<kerm_chat_api::models::scheduled::ScheduledPost>,
-    flagged_post_ids: HashSet<Uuid>,
-    custom_emojis: Vec<kerm_chat_api::models::emoji::CustomEmoji>,
-    server_commands: Vec<ServerCommand>,
-    reminder_custom_date: bool,
-    max_post_size: usize,
-    active_conferences: Vec<Conference>,
-}
-
-async fn load_workspace_extras(
-    api: &ChatClient,
-    ctx: WorkspaceExtrasContext<'_>,
-    before_drafts: impl AsyncFnOnce(&Subdomain, Uuid),
-) -> WorkspaceExtras {
-    let (
-        unread_threads_totals,
-        drafts,
-        scheduled_posts,
-        flagged_post_ids,
-        custom_emojis,
-        server_commands,
-        reminder_custom_date,
-        max_post_size,
-        active_conferences,
-    ) = tokio::join!(
-        load_unread_threads_totals(api, ctx.subdomain, ctx.team_id),
-        async {
-            before_drafts(ctx.subdomain, ctx.me_id).await;
-            best_effort_vec(
-                ctx.subdomain,
-                "drafts",
-                load_drafts(api, ctx.subdomain, ctx.team_id),
-            )
-            .await
-        },
-        best_effort_vec(
-            ctx.subdomain,
-            "scheduled posts",
-            load_scheduled_posts(api, ctx.subdomain, ctx.team_id),
-        ),
-        load_flagged_post_ids(api, ctx.subdomain, ctx.team_id),
-        load_custom_emojis(api, ctx.subdomain),
-        load_server_commands(api, ctx.subdomain, ctx.team_id, ctx.first_channel_id),
-        load_reminder_custom_date(api, ctx.subdomain),
-        load_max_post_size(api, ctx.subdomain),
-        best_effort_vec(
-            ctx.subdomain,
-            "active conferences",
-            load_conferences(api, ctx.subdomain)
-        ),
-    );
-    WorkspaceExtras {
-        unread_threads_totals,
-        drafts,
-        scheduled_posts,
-        flagged_post_ids,
-        custom_emojis,
-        server_commands,
-        reminder_custom_date,
-        max_post_size,
-        active_conferences,
-    }
-}
-
-async fn best_effort_vec<T>(
-    subdomain: &Subdomain,
-    what: &'static str,
-    fut: impl Future<Output = Result<Vec<T>, LoadError>>,
-) -> Vec<T> {
-    fut.await.unwrap_or_else(|err| {
-        tracing::warn!(
-            subdomain = %subdomain,
-            error = %err,
-            "failed to load {what} during bootstrap"
-        );
-        Vec::new()
-    })
-}
-
-async fn load_server_commands(
-    api: &ChatClient,
-    subdomain: &Subdomain,
-    team_id: Uuid,
-    first_channel_id: Option<Uuid>,
-) -> Vec<ServerCommand> {
-    let Some(channel_id) = first_channel_id else {
-        return Vec::new();
-    };
-    match api
-        .list_command_suggestions(subdomain, team_id, channel_id, "/")
-        .await
-    {
-        Ok(suggestions) => normalize_server_commands(suggestions, COMMAND_SPECS),
-        Err(err) => {
-            tracing::warn!(
-                subdomain = %subdomain,
-                %team_id,
-                %channel_id,
-                error = ?err,
-                "failed to load server slash commands; continuing without server commands"
-            );
-            Vec::new()
-        }
-    }
 }
 
 /// Lists accessible workspaces (`GET /api/v4/users/me/servers`).
@@ -286,52 +153,6 @@ pub async fn refresh_custom_emojis(
     res.map_err(|err| super::log_and_format_error("refresh_custom_emojis", &err))
 }
 
-async fn load_custom_emojis(
-    api: &ChatClient,
-    subdomain: &Subdomain,
-) -> Vec<kerm_chat_api::models::emoji::CustomEmoji> {
-    match api.list_custom_emojis(subdomain, 0, 200).await {
-        Ok(emojis) => emojis,
-        Err(err) => {
-            tracing::warn!(
-                subdomain = %subdomain,
-                error = ?err,
-                "failed to load custom emojis; continuing without custom emojis"
-            );
-            Vec::new()
-        }
-    }
-}
-
-async fn best_effort_value<T>(
-    subdomain: &Subdomain,
-    what: &'static str,
-    default: T,
-    fut: impl Future<Output = Result<Option<T>, kerm_chat_api::ApiError>>,
-) -> T {
-    match fut.await {
-        Ok(value) => value.unwrap_or(default),
-        Err(err) => {
-            tracing::debug!(
-                subdomain = %subdomain,
-                error = ?err,
-                "failed to load {what}; falling back to default"
-            );
-            default
-        }
-    }
-}
-
-async fn load_reminder_custom_date(api: &ChatClient, subdomain: &Subdomain) -> bool {
-    let fut = async { Ok(api.get_cloud_limits(subdomain).await?.reminder_custom_date) };
-    best_effort_value(subdomain, "cloud limits", true, fut).await
-}
-
-async fn load_max_post_size(api: &ChatClient, subdomain: &Subdomain) -> usize {
-    let fut = async { Ok(api.get_client_config(subdomain).await?.max_post_size) };
-    best_effort_value(subdomain, "client config", DEFAULT_MAX_POST_SIZE, fut).await
-}
-
 #[cfg(test)]
 mod tests {
     use std::{
@@ -348,12 +169,17 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        DEFAULT_MAX_POST_SIZE, WorkspaceTarget, load_max_post_size, load_reminder_custom_date,
-        load_server_commands, load_workspace, verify_token_servers,
+        WorkspaceTarget,
+        extras::{
+            load_cloud_limits_extras, load_max_post_size, load_server_commands,
+            load_show_unread_section_best_effort,
+        },
+        load_workspace, verify_token_servers,
     };
     use crate::{
         command::ServerCommand,
         loader::{LoadErrorKind, LoadErrorReason, tests::read_http_request},
+        validation::DEFAULT_MAX_POST_SIZE,
     };
 
     type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -453,23 +279,55 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn load_reminder_custom_date_honors_limits_and_defaults_true_on_missing_or_error()
-    -> TestResult {
+    async fn load_cloud_limits_extras_honors_limits_and_defaults_on_missing_or_error() -> TestResult
+    {
         let sub = Subdomain::parse("acme")?;
 
-        let (api_false, _) =
-            spawn_single_http_reply("200 OK", r#"{"reminder_custom_date":false}"#)?;
-        assert!(!load_reminder_custom_date(&api_false, &sub).await);
+        let (api_false, _) = spawn_single_http_reply(
+            "200 OK",
+            r#"{"reminder_custom_date":false,"sidebar_categories":1}"#,
+        )?;
+        assert_eq!(
+            load_cloud_limits_extras(&api_false, &sub).await,
+            (false, Some(1))
+        );
 
-        let (api_true, _) = spawn_single_http_reply("200 OK", r#"{"reminder_custom_date":true}"#)?;
-        assert!(load_reminder_custom_date(&api_true, &sub).await);
+        let (api_true, _) = spawn_single_http_reply(
+            "200 OK",
+            r#"{"reminder_custom_date":true,"sidebar_categories":null}"#,
+        )?;
+        assert_eq!(
+            load_cloud_limits_extras(&api_true, &sub).await,
+            (true, None)
+        );
 
         let (api_omitted, _) = spawn_single_http_reply("200 OK", "{}")?;
-        assert!(load_reminder_custom_date(&api_omitted, &sub).await);
+        assert_eq!(
+            load_cloud_limits_extras(&api_omitted, &sub).await,
+            (true, None)
+        );
 
         let (api_err, _) =
             spawn_single_http_reply("500 Internal Server Error", r#"{"message":"boom"}"#)?;
-        assert!(load_reminder_custom_date(&api_err, &sub).await);
+        assert_eq!(load_cloud_limits_extras(&api_err, &sub).await, (true, None));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn load_show_unread_section_best_effort_parses_pref_and_defaults_false() -> TestResult {
+        let sub = Subdomain::parse("acme")?;
+        let uid = Uuid::from_u128(1);
+        let (api_on, _) = spawn_single_http_reply(
+            "200 OK",
+            &format!(
+                r#"[{{"user_id":"{uid}","category":"sidebar_settings","name":"show_unread_section","value":"true"}}]"#
+            ),
+        )?;
+        assert!(load_show_unread_section_best_effort(&api_on, &sub).await);
+
+        let (api_err, _) =
+            spawn_single_http_reply("500 Internal Server Error", r#"{"message":"boom"}"#)?;
+        assert!(!load_show_unread_section_best_effort(&api_err, &sub).await);
         Ok(())
     }
 
@@ -518,7 +376,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0")?;
         let addr = listener.local_addr()?;
         thread::spawn(move || {
-            for _ in 0..15 {
+            for _ in 0..16 {
                 let Ok((mut stream, _)) = listener.accept() else {
                     break;
                 };

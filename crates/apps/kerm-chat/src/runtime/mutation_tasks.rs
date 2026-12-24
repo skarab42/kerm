@@ -9,8 +9,7 @@ use kerm_chat_api::{
 };
 use kerm_chat_core::loader::{
     LoadError, add_reaction, classify_api_error, clear_my_custom_status, delete_post, edit_post,
-    remove_reaction, set_my_custom_status, update_channel_category, update_channel_notify_props,
-    update_my_status,
+    remove_reaction, set_my_custom_status, update_channel_notify_props, update_my_status,
 };
 use kerm_tui::sanitize_terminal_text;
 use uuid::Uuid;
@@ -18,9 +17,7 @@ use uuid::Uuid;
 use super::{RuntimeContext, load_error_to_action_with, unauthorized_action};
 use crate::action::{
     Action, PostAction, WorkspaceAction,
-    params::{
-        CategoryUpdateParams, ChannelNotifyPropsParams, ExecuteCommandParams, ReactionParams,
-    },
+    params::{ChannelNotifyPropsParams, ExecuteCommandParams, ReactionParams},
 };
 
 pub(super) fn spawn_update_status(
@@ -210,55 +207,6 @@ pub(super) fn dispatch_status_effect(ctx: &RuntimeContext, effect: crate::action
             subdomain,
         } => spawn_clear_custom_status(ctx, generation, subdomain),
     }
-}
-
-pub(super) fn spawn_update_category(ctx: &RuntimeContext, params: CategoryUpdateParams) {
-    let CategoryUpdateParams {
-        generation,
-        subdomain,
-        team_id,
-        category,
-        rollback_collapsed,
-        origin,
-    } = params;
-    let category_id = category.id.clone();
-    ctx.spawn_api_result_or(
-        move |api| async move { update_channel_category(&api, &subdomain, team_id, &category).await },
-        move |updated| category_updated_action(generation, updated, origin),
-        move |err, env| {
-            category_update_failed_action(&err, env, generation, category_id, rollback_collapsed)
-        },
-    );
-}
-
-const fn category_updated_action(
-    generation: u64,
-    category: kerm_chat_api::models::channel::ChannelCategory,
-    origin: crate::action::params::CategoryUpdateOrigin,
-) -> Action {
-    Action::Workspace(WorkspaceAction::CategoryUpdated {
-        generation,
-        category,
-        origin,
-    })
-}
-
-fn category_update_failed_action(
-    err: &LoadError,
-    env: &str,
-    generation: u64,
-    category_id: String,
-    rollback_collapsed: Option<bool>,
-) -> Action {
-    if let Some(auth) = unauthorized_action(err, env, generation) {
-        return auth;
-    }
-    Action::Workspace(WorkspaceAction::CategoryUpdateFailed {
-        generation,
-        category_id,
-        rollback_collapsed,
-        message: crate::i18n::format_load_error(err),
-    })
 }
 
 pub(super) fn spawn_execute_command(ctx: &RuntimeContext, params: ExecuteCommandParams) {

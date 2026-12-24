@@ -5,8 +5,8 @@ use std::time::Instant;
 use kerm_chat_api::Subdomain;
 use kerm_chat_core::realtime::{
     extract_deleted_post_target, extract_ephemeral_post, extract_event_channel_id,
-    extract_event_post, extract_event_user_id, is_preference_event, is_scheduled_post_event,
-    is_thread_meta_event, is_user_profile_event,
+    extract_event_post, extract_event_user_id, extract_show_unread_section_event,
+    is_preference_event, is_scheduled_post_event, is_thread_meta_event, is_user_profile_event,
 };
 use kerm_chat_rt::{
     EVENT_EMOJI_ADDED, EVENT_EPHEMERAL_MESSAGE, EVENT_POST_DELETED, EVENT_POST_EDITED,
@@ -38,9 +38,13 @@ pub(super) fn handle_realtime_scope(
         EventScope::Posts => {
             handle_realtime_posts_event(state, generation, subdomain, team_id, (event_name, data))
         }
-        EventScope::Channels => {
-            handle_realtime_channels_event(state, generation, subdomain, team_id, event_name)
-        }
+        EventScope::Channels => handle_realtime_channels_event(
+            state,
+            generation,
+            subdomain,
+            team_id,
+            (event_name, data),
+        ),
         EventScope::Status => {
             handle_realtime_status_event(state, generation, subdomain, (event_name, data))
         }
@@ -52,13 +56,20 @@ fn handle_realtime_channels_event(
     generation: u64,
     subdomain: Subdomain,
     team_id: Uuid,
-    event_name: &str,
+    (event_name, data): (&str, Option<&Value>),
 ) -> Vec<Effect> {
     if event_name == EVENT_EMOJI_ADDED {
         return vec![Effect::Query(QueryEffect::RefreshCustomEmojis {
             generation,
             subdomain,
         })];
+    }
+    if is_preference_event(event_name)
+        && let Some(enabled) = data.and_then(|d| extract_show_unread_section_event(event_name, d))
+        && state.show_unread_section != enabled
+    {
+        state.show_unread_section = enabled;
+        state.rebuild_sidebar();
     }
     let mut effects = vec![Effect::Query(QueryEffect::RefreshChannels {
         generation,

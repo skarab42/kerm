@@ -1,10 +1,14 @@
 //! Channel and custom sidebar category mute/unmute command and state transitions.
 
-use kerm_chat_api::{UpdateChannelNotifyPropsRequest, models::channel::ChannelCategory};
+use kerm_chat_api::{
+    UpdateChannelNotifyPropsRequest,
+    models::channel::{CategorySorting, ChannelCategory},
+};
 use kerm_chat_core::{
     lookup::channel_display_label as core_channel_display_label,
     sidebar::{
-        MuteLookup, ResolvedMuteTarget, apply_confirmed_category_update, blocking_muted_category,
+        CategoryRollbackPatch, MuteLookup, ResolvedMuteTarget, SingleCategoryMutation,
+        apply_category_rollback, apply_confirmed_category_update, blocking_muted_category,
         resolve_mute_target as core_resolve_mute_target,
     },
 };
@@ -163,9 +167,43 @@ fn build_category_update_effect(
             team_id,
             category: request,
             rollback_collapsed,
+            rollback_display_name: None,
+            rollback_sorting: None,
             origin,
         },
     )))
+}
+
+/// Applies an optimistic single-category mutation, rebuilds the sidebar, and emits
+/// `PostEffect::UpdateCategory` with its rollback patch.
+pub(super) fn commit_single_category_mutation(
+    state: &mut AppState,
+    origin: CategoryUpdateOrigin,
+    mutate: impl FnOnce(&mut [ChannelCategory], Uuid, Uuid) -> Option<SingleCategoryMutation>,
+) -> Vec<Effect> {
+    let (Some(server), Some(me)) = (state.active_server(), state.me.as_ref()) else {
+        return Vec::new();
+    };
+    let subdomain = server.name.clone();
+    let team_id = server.effective_team_id();
+    let user_id = me.id;
+    let Some(mutation) = mutate(&mut state.categories, user_id, team_id) else {
+        return Vec::new();
+    };
+    let req_team_id = mutation.request.team_id;
+    state.rebuild_sidebar();
+    vec![Effect::Post(PostEffect::UpdateCategory(
+        CategoryUpdateParams {
+            generation: state.workspace_generation,
+            subdomain,
+            team_id: req_team_id,
+            category: mutation.request,
+            rollback_collapsed: mutation.rollback.collapsed,
+            rollback_display_name: mutation.rollback.display_name,
+            rollback_sorting: mutation.rollback.sorting,
+            origin,
+        },
+    ))]
 }
 
 /// Applies a confirmed sidebar category update (`collapsed` and/or `muted`) and rebuilds the sidebar.
@@ -179,38 +217,64 @@ pub(super) fn apply_category_updated(
         return Vec::new();
     }
     let muted = updated.muted;
-    let label = sanitize_terminal_text(&updated.display_name);
+    let sorting = updated.sorting;
+    let label = super::category_ops::category_kind_label(&updated.kind, &updated.display_name);
     apply_confirmed_category_update(&mut state.categories, updated);
     state.rebuild_sidebar();
-    if origin == CategoryUpdateOrigin::Mute {
-        let msg = if muted {
-            t!("cmd.category_muted", category = label.as_str()).into_owned()
-        } else {
-            t!("cmd.category_unmuted", category = label.as_str()).into_owned()
-        };
-        state.set_info(msg);
-        return super::notify::sync_window_title(state)
-            .into_iter()
-            .collect();
+    match origin {
+        CategoryUpdateOrigin::Mute => {
+            let msg = if muted {
+                t!("cmd.category_muted", category = label.as_str()).into_owned()
+            } else {
+                t!("cmd.category_unmuted", category = label.as_str()).into_owned()
+            };
+            state.set_info(msg);
+            super::notify::sync_window_title(state)
+                .into_iter()
+                .collect()
+        }
+        CategoryUpdateOrigin::Rename => {
+            state.set_info(t!("category_crud.renamed", name = label.as_str()).into_owned());
+            Vec::new()
+        }
+        CategoryUpdateOrigin::Sort => {
+            let mode = super::category_ops::sorting_label(sorting);
+            state.set_info(
+                t!(
+                    "category_ops.sorted",
+                    category = label.as_str(),
+                    mode = mode.as_str()
+                )
+                .into_owned(),
+            );
+            Vec::new()
+        }
+        CategoryUpdateOrigin::Collapse => Vec::new(),
     }
-    Vec::new()
 }
 
-/// Rolls back an optimistic sidebar category collapse when `PUT .../categories/:id` fails.
+/// Rolls back an optimistic sidebar category collapse, rename, or sort when
+/// `PUT .../categories/:id` fails.
 pub(super) fn apply_category_update_failed(
     state: &mut AppState,
     generation: u64,
     category_id: &str,
-    rollback_collapsed: Option<bool>,
+    (rollback_collapsed, rollback_display_name, rollback_sorting): (
+        Option<bool>,
+        Option<String>,
+        Option<CategorySorting>,
+    ),
     message: String,
 ) -> Vec<Effect> {
     if generation != state.workspace_generation {
         return Vec::new();
     }
-    if let Some(prev_collapsed) = rollback_collapsed
-        && let Some(existing) = state.categories.iter_mut().find(|c| c.id == category_id)
-    {
-        existing.collapsed = prev_collapsed;
+    let patch = CategoryRollbackPatch {
+        collapsed: rollback_collapsed,
+        display_name: rollback_display_name,
+        sorting: rollback_sorting,
+    };
+    if apply_category_rollback(&mut state.categories, category_id, patch) {
         state.rebuild_sidebar();
     }
     state.set_error(message);

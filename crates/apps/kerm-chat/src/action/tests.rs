@@ -72,7 +72,7 @@ fn thread_composer_text(state: &AppState) -> Option<String> {
         .map(|t| t.composer.lines().join("\n"))
 }
 
-fn seeded_chat_state() -> Result<(AppState, Uuid, Uuid, Uuid), serde_json::Error> {
+pub(super) fn seeded_chat_state() -> Result<(AppState, Uuid, Uuid, Uuid), serde_json::Error> {
     let mut state = AppState::new(ThemePreset::Charm);
     let srv_a: Server = serde_json::from_str(
         r#"{"id":"550e8400-e29b-41d4-a716-446655440000","name":"acme","display_name":"Acme Corp","team_id":"550e8400-e29b-41d4-a716-446655440000"}"#,
@@ -812,6 +812,8 @@ fn beta_workspace_snapshot(
         custom_emojis: Vec::new(),
         server_commands: Vec::new(),
         reminder_custom_date: true,
+        sidebar_categories_limit: None,
+        show_unread_section: false,
         max_post_size: kerm_chat_core::DEFAULT_MAX_POST_SIZE,
         active_conferences: Vec::new(),
         users: Vec::new(),
@@ -1548,6 +1550,8 @@ fn empty_workspace_snapshot(
         custom_emojis: Vec::new(),
         server_commands: Vec::new(),
         reminder_custom_date: true,
+        sidebar_categories_limit: None,
+        show_unread_section: false,
         max_post_size: kerm_chat_core::DEFAULT_MAX_POST_SIZE,
         active_conferences: Vec::new(),
     })
@@ -5030,7 +5034,7 @@ fn test_member(
 #[test]
 fn custom_categories_respect_order_channel_ids_and_persist_collapse_with_auto_expand()
 -> Result<(), Box<dyn std::error::Error>> {
-    use crate::state::{SidebarRow, SidebarSectionTitle};
+    use crate::state::{SidebarRow, SidebarSectionTitle as T};
     let (mut state, ..) = seeded_chat_state()?;
     let ch_z = test_channel_with_totals(101, "Zeta", "zeta", 0)?;
     let ch_a = test_channel_with_totals(102, "Alpha", "alpha", 0)?;
@@ -5043,31 +5047,24 @@ fn custom_categories_respect_order_channel_ids_and_persist_collapse_with_auto_ex
     state.category_order = vec!["cat-team".to_owned()];
     state.rebuild_sidebar();
 
-    let headers: Vec<(&str, &SidebarSectionTitle)> = state
-        .sidebar_rows
-        .iter()
-        .filter_map(|r| match r {
-            SidebarRow::Header(h) => Some((h.id.as_str(), &h.title)),
-            _ => None,
-        })
-        .collect();
-    let team_title = SidebarSectionTitle::Custom("TEAM CORE".to_owned());
+    let mut headers = Vec::new();
+    let mut visible_ids = Vec::new();
+    for row in &state.sidebar_rows {
+        match row {
+            SidebarRow::Header(h) => headers.push((h.id.as_str(), h.title.clone())),
+            SidebarRow::Channel(e) => visible_ids.push(e.channel.id),
+            _ => {}
+        }
+    }
     assert_eq!(
         headers,
         [
-            ("cat:cat-team", &team_title),
-            ("channels", &SidebarSectionTitle::Channels)
+            ("cat:cat-team", T::Custom("TEAM CORE".to_owned())),
+            ("cat:cat-blank", T::Custom("CAT-BLANK".to_owned())),
+            ("channels", T::Channels),
         ]
     );
-    let visible_ids: Vec<Uuid> = state
-        .sidebar_rows
-        .iter()
-        .filter_map(|r| match r {
-            SidebarRow::Channel(e) => Some(e.channel.id),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(visible_ids, vec![ch_z.id, ch_a.id, ch_uncat.id]);
+    assert_eq!(visible_ids, [ch_z.id, ch_a.id, ch_uncat.id]);
 
     assert!(state.toggle_sidebar_section("cat:cat-team").is_some());
     state.focus = FocusPane::Composer;
@@ -6190,6 +6187,8 @@ fn server_collapsed_category_renders_collapsed_and_rolls_back_on_put_failure()
             generation,
             category_id: "cat_ch".to_owned(),
             rollback_collapsed: Some(true),
+            rollback_display_name: None,
+            rollback_sorting: None,
             message: "network error".to_owned(),
         })
     };
@@ -6221,6 +6220,8 @@ fn category_update_failure_does_not_clobber_concurrent_field()
             generation,
             category_id: "custom_1".to_owned(),
             rollback_collapsed: None,
+            rollback_display_name: None,
+            rollback_sorting: None,
             message: "mute failed".to_owned(),
         }),
     );
@@ -6233,6 +6234,8 @@ fn category_update_failure_does_not_clobber_concurrent_field()
             generation,
             category_id: "custom_1".to_owned(),
             rollback_collapsed: Some(false),
+            rollback_display_name: None,
+            rollback_sorting: None,
             message: "collapse failed".to_owned(),
         }),
     );
@@ -7380,6 +7383,8 @@ fn clone_workspace_snapshot(state: &AppState) -> Result<super::WorkspaceSnapshot
         custom_emojis: Vec::new(),
         server_commands: Vec::new(),
         reminder_custom_date: true,
+        sidebar_categories_limit: None,
+        show_unread_section: false,
         max_post_size: kerm_chat_core::DEFAULT_MAX_POST_SIZE,
         active_conferences: Vec::new(),
     })

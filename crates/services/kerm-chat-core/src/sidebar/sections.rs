@@ -8,7 +8,7 @@ use std::{
 };
 
 use kerm_app::sanitize_display_text;
-use kerm_chat_api::models::channel::{ChannelCategory, ChannelType};
+use kerm_chat_api::models::channel::{CategorySorting, ChannelCategory, ChannelType};
 use uuid::Uuid;
 
 pub use self::collapse::{
@@ -20,6 +20,8 @@ use crate::domain::{
     ChannelEntry, SidebarHeader, SidebarRow, SidebarSectionTitle, effective_mention_count,
 };
 
+/// Stable section identifier for the optional top Unreads section.
+pub const SECTION_UNREADS: &str = "unreads";
 /// Stable section identifier for Favorites.
 pub const SECTION_FAVORITES: &str = "favorites";
 /// Stable section identifier for Channels.
@@ -34,6 +36,13 @@ pub const CUSTOM_SECTION_PREFIX: &str = "cat:";
 pub const SIDEBAR_SECTION_INITIAL_LIMIT: usize = 15;
 /// Number of additional channel rows revealed each time a section's `Show more` row is activated.
 pub const SIDEBAR_SECTION_EXPAND_STEP: usize = 20;
+
+/// Ordered user-selectable sidebar category sorting modes for sort pickers.
+pub const SELECTABLE_CATEGORY_SORTINGS: [CategorySorting; 3] = [
+    CategorySorting::Manual,
+    CategorySorting::Alphabetical,
+    CategorySorting::Recent,
+];
 
 /// Display options controlling section collapse and progressive pagination.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -57,6 +66,8 @@ pub struct ChannelSection {
     pub items: Vec<ChannelEntry>,
     /// Whether this section represents a muted custom category.
     pub muted: bool,
+    /// Effective or configured sorting mode for items in this section.
+    pub sorting: CategorySorting,
 }
 
 /// Returns the stable sidebar section ID for a custom user category.
@@ -136,6 +147,11 @@ pub fn merge_or_push_section(sections: &mut Vec<ChannelSection>, section: Channe
     if let Some(existing) = sections.iter_mut().find(|s| s.id == section.id) {
         existing.items.extend(section.items);
         existing.muted |= section.muted;
+        if existing.sorting == CategorySorting::Default
+            && section.sorting != CategorySorting::Default
+        {
+            existing.sorting = section.sorting;
+        }
     } else {
         sections.push(section);
     }
@@ -162,6 +178,7 @@ pub fn append_uncategorized_channels<S: BuildHasher>(
                 title: SidebarSectionTitle::Channels,
                 items: extra_channels,
                 muted: false,
+                sorting: CategorySorting::Default,
             },
         );
     }
@@ -173,26 +190,41 @@ pub fn append_uncategorized_channels<S: BuildHasher>(
                 title: SidebarSectionTitle::DirectMessages,
                 items: extra_dms,
                 muted: false,
+                sorting: CategorySorting::Default,
             },
         );
     }
 }
 
-/// Sorts standard `channels` alphabetically and `direct_messages` by recency (then alphabetically).
-pub fn sort_standard_sections(sections: &mut [ChannelSection]) {
+/// Resolves the effective sorting mode for `section_id`, substituting Mattermost defaults when
+/// `sorting` is [`CategorySorting::Default`].
+#[must_use]
+pub fn effective_section_sorting(section_id: &str, sorting: CategorySorting) -> CategorySorting {
+    match sorting {
+        CategorySorting::Default => match section_id {
+            SECTION_CHANNELS => CategorySorting::Alphabetical,
+            SECTION_DIRECT_MESSAGES | SECTION_UNREADS => CategorySorting::Recent,
+            _ => CategorySorting::Manual,
+        },
+        explicit => explicit,
+    }
+}
+
+/// Sorts each sidebar section according to its effective [`CategorySorting`] mode.
+pub fn sort_sections(sections: &mut [ChannelSection]) {
     for section in sections {
-        match section.id.as_str() {
-            SECTION_CHANNELS => section
+        match effective_section_sorting(&section.id, section.sorting) {
+            CategorySorting::Alphabetical => section
                 .items
                 .sort_by_cached_key(|e| (e.label.to_lowercase(), e.channel.id)),
-            SECTION_DIRECT_MESSAGES => section.items.sort_by_cached_key(|e| {
+            CategorySorting::Recent => section.items.sort_by_cached_key(|e| {
                 (
                     std::cmp::Reverse(e.channel.last_post_at),
                     e.label.to_lowercase(),
                     e.channel.id,
                 )
             }),
-            _ => {}
+            CategorySorting::Manual | CategorySorting::Default => {}
         }
     }
 }
@@ -233,7 +265,7 @@ pub fn push_channel_section(
     section: ChannelSection,
     options: SectionPushOptions,
 ) {
-    if section.items.is_empty() {
+    if section.items.is_empty() && !section.id.starts_with(CUSTOM_SECTION_PREFIX) {
         return;
     }
     let total_items = section.items.len();
