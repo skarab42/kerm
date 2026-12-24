@@ -48,6 +48,7 @@ Load only the reference file(s) relevant to the current task — never load all 
 | Kitty/Ghostty/iTerm2/Windows Terminal/`tmux`/SSH quirks | `references/terminal-compatibility.md` |
 | Idiomatic Rust + Ratatui patterns, layouts, `TestBackend` | `references/ratatui-rust.md` |
 | Reviewing an existing screen or PR for UX polish | `references/review-checklist.md` |
+| Live interactive PTY inspection, PNG screenshots, WCAG contrast audit | `references/live-inspection.md` |
 
 ---
 
@@ -67,3 +68,8 @@ Load only the reference file(s) relevant to the current task — never load all 
 ### 3. Rendering / Terminal Compatibility Debugging
 1. Read `references/unicode-and-text.md` and/or `references/terminal-compatibility.md`.
 2. Reproduce with a deterministic `TestBackend` test at the failing dimensions before fixing.
+
+### 4. Live Visual, Ergonomics & Accessibility Audit (`tui-pilot`)
+1. Read `references/live-inspection.md` plus `references/review-checklist.md`.
+2. Build `tui-pilot` and the target app once, start a live PTY session, capture **PNG screenshots** (inspected visually via `read_file`) and **JSON snapshots** (including WCAG 2.1 contrast ratios) across `120×36` and `80×24` in both `dark` and `light` backgrounds.
+3. Exercise real user journeys (keyboard navigation, modals, mouse click/scroll, live resize) and always `stop` the session before reporting findings.

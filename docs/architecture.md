@@ -17,7 +17,7 @@ kerm/
 ├── release-plz.toml                # workspace version_group, single v* tag & CHANGELOG.md config
 ├── rust-toolchain.toml             # pinned nightly toolchain (rustfmt + clippy)
 ├── rustfmt.toml                    # formatting rules
-├── xtask/                          # zero-coupling workspace tooling (`cargo xtask check` + `cargo xtask studio`)
+├── xtask/                          # zero-coupling workspace tooling (`cargo xtask check`, `cargo xtask studio`, optional `--features tui-pilot` interactive PTY visual inspector)
 ├── tools/                          # non-released local dev tools (`Layer::DevTool`, `version = "0.0.0"`, `publish = false`, `dist = false`)
 │   ├── kerm-chat-mock/             # Local in-memory kChat v4 REST + Pusher v7 mock server (offline dev, E2E TUI tests, studio captures)
 │   └── kerm-meet-mock/             # Local in-memory RFC 7395 XMPP-over-WebSocket + MUC mock server (offline dev, E2E TUI tests, studio captures)
