@@ -1,5 +1,7 @@
 //! Crisp PNG rasterizer for `vt100::Screen` using `swash` + geometric box-drawing.
 
+mod box_drawing;
+
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -12,6 +14,7 @@ use swash::{
 };
 use vt100::{Cell, Screen};
 
+use self::box_drawing::draw_geometric_char;
 use super::{
     contrast::{Rgb, ThemeBg, default_bg, resolve_cell_colors},
     png::write_rgb_png,
@@ -278,68 +281,6 @@ fn blit_alpha(
 
 fn draw_fallback_block(canvas: &mut Canvas, x0: usize, y0: usize, color: Rgb) {
     canvas.fill_rect(Rect::new(x0 + 2, y0 + 4, CELL_W - 4, CELL_H - 8), color);
-}
-
-/// Draw crisp geometric Unicode box-drawing and block characters directly on the pixel grid.
-fn draw_geometric_char(canvas: &mut Canvas, x0: usize, y0: usize, ch: char, color: Rgb) -> bool {
-    let cx = x0 + CELL_W / 2;
-    let cy = y0 + CELL_H / 2;
-    match ch {
-        '─' => canvas.fill_rect(Rect::new(x0, cy, CELL_W, 1), color),
-        '━' => canvas.fill_rect(Rect::new(x0, cy.saturating_sub(1), CELL_W, 2), color),
-        '│' => canvas.fill_rect(Rect::new(cx, y0, 1, CELL_H), color),
-        '┃' => canvas.fill_rect(Rect::new(cx.saturating_sub(1), y0, 2, CELL_H), color),
-        '┌' | '╭' => {
-            canvas.fill_rect(Rect::new(cx, cy, CELL_W - CELL_W / 2, 1), color);
-            canvas.fill_rect(Rect::new(cx, cy, 1, CELL_H - CELL_H / 2), color);
-        }
-        '┐' | '╮' => {
-            canvas.fill_rect(Rect::new(x0, cy, CELL_W / 2 + 1, 1), color);
-            canvas.fill_rect(Rect::new(cx, cy, 1, CELL_H - CELL_H / 2), color);
-        }
-        '└' | '╰' => {
-            canvas.fill_rect(Rect::new(cx, cy, CELL_W - CELL_W / 2, 1), color);
-            canvas.fill_rect(Rect::new(cx, y0, 1, CELL_H / 2 + 1), color);
-        }
-        '┘' | '╯' => {
-            canvas.fill_rect(Rect::new(x0, cy, CELL_W / 2 + 1, 1), color);
-            canvas.fill_rect(Rect::new(cx, y0, 1, CELL_H / 2 + 1), color);
-        }
-        _ => return draw_junction_or_block(canvas, x0, y0, ch, color),
-    }
-    true
-}
-
-fn draw_junction_or_block(canvas: &mut Canvas, x0: usize, y0: usize, ch: char, color: Rgb) -> bool {
-    let cx = x0 + CELL_W / 2;
-    let cy = y0 + CELL_H / 2;
-    match ch {
-        '├' => {
-            canvas.fill_rect(Rect::new(cx, y0, 1, CELL_H), color);
-            canvas.fill_rect(Rect::new(cx, cy, CELL_W - CELL_W / 2, 1), color);
-        }
-        '┤' => {
-            canvas.fill_rect(Rect::new(cx, y0, 1, CELL_H), color);
-            canvas.fill_rect(Rect::new(x0, cy, CELL_W / 2 + 1, 1), color);
-        }
-        '┬' => {
-            canvas.fill_rect(Rect::new(x0, cy, CELL_W, 1), color);
-            canvas.fill_rect(Rect::new(cx, cy, 1, CELL_H - CELL_H / 2), color);
-        }
-        '┴' => {
-            canvas.fill_rect(Rect::new(x0, cy, CELL_W, 1), color);
-            canvas.fill_rect(Rect::new(cx, y0, 1, CELL_H / 2 + 1), color);
-        }
-        '┼' => {
-            canvas.fill_rect(Rect::new(x0, cy, CELL_W, 1), color);
-            canvas.fill_rect(Rect::new(cx, y0, 1, CELL_H), color);
-        }
-        '█' => canvas.fill_rect(Rect::new(x0, y0, CELL_W, CELL_H), color),
-        '▀' => canvas.fill_rect(Rect::new(x0, y0, CELL_W, CELL_H / 2), color),
-        '▄' => canvas.fill_rect(Rect::new(x0, cy, CELL_W, CELL_H - CELL_H / 2), color),
-        _ => return false,
-    }
-    true
 }
 
 fn load_system_fonts() -> LoadedFonts {
