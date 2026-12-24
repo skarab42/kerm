@@ -65,7 +65,9 @@ Follow the **Observe → Inspect → Act → Verify → Stop** loop:
    .\target\debug\tui-pilot.exe screenshot --out .\target\tui-pilot\80x24-dark.png --bg dark
    ```
    Inspect the `80×24` PNG via `read_file` for clipped badges, broken wrapping, overlapping modals, or unreadable help bars.
-5. **Always Clean Up:**
+5. **Optional `NO_COLOR` Monochrome Check:**
+   Verify hierarchy without color by starting a short session with `NO_COLOR=1` and inspecting the resulting PNG (`BOLD`, `REVERSED`, heavy rules `━`/`┃`, and symbols must remain unambiguous).
+6. **Always Clean Up:**
    ```powershell
    .\target\debug\tui-pilot.exe stop
    ```

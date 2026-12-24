@@ -15,8 +15,8 @@ The workhorse component for data-heavy TUIs.
   ────────────────  ──────────  ─────────  ──────────────
 ▸ config.yaml       modified    2.4 KB     2 hours ago
   README.md         committed   8.1 KB     yesterday
-  main.go           staged      12 KB      3 days ago
-  go.mod            committed   340 B      3 days ago
+  main.rs           staged      12 KB      3 days ago
+  Cargo.toml        committed   340 B      3 days ago
                                           [1-4 of 48]
 ```
 
@@ -301,8 +301,8 @@ Use braille spinners: `⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏`
 ### Design Notes
 
 - Show what's loading, not just that something is loading
-- For determinate progress: show percentage and estimated items
-- For long operations: show elapsed time or item count
+- For determinate progress: show percentage and estimated items (and mirror to `OSC 9;4` native tab/taskbar progress when supported, resetting `state=0` on exit)
+- For `NO_MOTION` / `REDUCED_MOTION`: replace animated braille spinners with a static indicator (`[Loading...]`) so the UI stays calm and 0% CPU idle
 - Cancel should always be available for long operations
 
 ---
@@ -412,6 +412,68 @@ or
 - Actions at the bottom with key hints
 - Scrollable if content overflows
 - Show in a side panel (master-detail) or as a full-screen drill-down
+
+---
+
+## 15. Command Palette / Fuzzy Switcher
+
+Fast keyboard-first jump to channels, DMs, commands, or actions (`Ctrl+K` / `Ctrl+P`).
+
+### Visual Pattern
+
+```
+  ╭─ Quick Switcher ─────────────────────────────────╮
+  │  ❯ general                                       │
+  │  ──────────────────────────────────────────────  │
+  │  ▸ # general                              (3)    │
+  │    # general-ops                                 │
+  │    @ alice                                       │
+  │                                                  │
+  │  [↑/↓] Navigate   [↵] Open   [Esc] Cancel        │
+  ╰──────────────────────────────────────────────────╯
+```
+
+### Design Notes
+
+- Rounded centered modal (`Clear` + `BorderType::Rounded`) with immediate focus in the filter input
+- Fuzzy matching (`nucleo-matcher`) with match highlighting and unread/type badges
+- Footer lists only the 3 active modal actions (`↑/↓`, `↵`, `Esc`)
+
+---
+
+## 16. Message Stream with "Pause on Scroll"
+
+For chat and live log streams where new entries arrive while the user reads history.
+
+### Visual Pattern
+
+```
+  alice  14:21
+  Can we ship the sidebar refactor today?
+
+  bob    14:22
+  Checks are green, merging now.
+
+                         ╭──────────────────╮
+                         │  ↓ 3 new msgs    │
+                         ╰──────────────────╯
+```
+
+### Design Notes
+
+- **Never yank the viewport back to the bottom** while the user is scrolled up reading history
+- Show a non-blocking jump pill (`↓ N new`) that snaps to bottom on click or `G`/`End`
+- Keep composer focus and draft intact when new messages arrive
+
+---
+
+## 17. Responsive Keycap Help Bar
+
+A 1-line footer (`build_responsive_help_bar` in `kerm-tui`) that prioritizes context-relevant bindings and drops lowest-priority hints gracefully down to `80×24` rather than clipping mid-word.
+
+```
+  ↵ Send   Shift+↵ Newline   Ctrl+K Jump   Ctrl+F Search   Tab Focus   /? Help
+```
 
 ---
 

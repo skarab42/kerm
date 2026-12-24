@@ -92,7 +92,7 @@ An empty state is not a blank screen. It is a designed experience that guides th
   Loading records... ⠋
 ```
 
-Use a braille spinner that animates: `⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏`
+Use a braille spinner that animates: `⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏` — and when `NO_MOTION` / `REDUCED_MOTION` is set (non-empty), render a static indicator (`Loading records...`) without arming animation ticks (keeps 0% CPU idle and respects vestibular/screen-reader accessibility).
 
 ### Skeleton Loading
 
@@ -113,6 +113,12 @@ Skeleton loading feels faster than spinners because the user sees structure form
 ```
   Syncing records... ████████████░░░░ 68% (342 of 500)
 ```
+
+For long transfers (uploads, downloads, updates), mirror progress to the host terminal tab/taskbar via `OSC 9;4;<state>;<pct>` and **always reset `OSC 9;4;0` on completion, error, suspend, or exit**.
+
+### Alternate Screen vs Inline Viewport (Dense Streaming)
+
+For chat apps and dense live streams, prefer **Alternate Screen + Synchronized Output (`CSI ? 2026 h/l`)** over rendering into native terminal scrollback (which causes flicker, viewport jumps, and memory blowup in long sessions). Compensate for bypassing native `Cmd+F` by providing fast in-app search (`/` / `Ctrl+F`) and **Pause on Scroll** (`↓ N new`).
 
 ### Inline Loading
 

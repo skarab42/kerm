@@ -65,7 +65,9 @@ Use this checklist when reviewing TUI code or evaluating a TUI design. Score eac
 - [ ] **Focus movement is predictable** — Tab order follows reading order
 - [ ] **No focus traps** — Every state has an escape key
 - [ ] **Keybindings are discoverable** — Shown in status bar or help screen
-- [ ] **Mouse support is additive** — Mouse works but nothing requires it
+- [ ] **Mouse support is additive & native selection preserved** — Mouse works, nothing requires it, `Shift+drag` (or toggle) keeps native copy possible, and drag/hover state resets on `FocusLost`/`Resize`/`Esc`
+- [ ] **Windows ConPTY & international keyboards work** — Filters `Press | Repeat` (preserves auto-repeat, avoids double-press `Release`) and normalizes Windows `AltGr` (`CONTROL | ALT` on `Char`)
+- [ ] **Clipboard routing is accurate** — Local prefers OS clipboard (OSC 52 fallback), SSH uses OSC 52 (`tmux` DCS passthrough), with no unchecked OSC 52 false-positive `"Copied"` notice
 
 **Common issues:**
 
@@ -131,8 +133,9 @@ Use this checklist when reviewing TUI code or evaluating a TUI design. Score eac
 ## Accessibility (Score: ___/5)
 
 - [ ] **No color-only indicators** — Status uses symbols + color, not color alone
-- [ ] **Works in no-color mode** — Respects `NO_COLOR` env var
-- [ ] **High contrast** — Readable on both dark and light terminals
+- [ ] **Works in no-color mode** — Respects `NO_COLOR` when present and non-empty (`no-color.org`)
+- [ ] **Works in reduced-motion mode** — Respects `NO_MOTION` / `REDUCED_MOTION` (static loading indicators, steady cursor, 0% CPU idle)
+- [ ] **WCAG 2.1 AA contrast verified** — ≥ 4.5:1 for normal text and ≥ 3:1 for UI/focus on **both** `dark` and `light` backgrounds (verified via `tui-pilot snapshot --json`)
 - [ ] **Screen reader compatible** — Structured output for assistive tech (where applicable)
 - [ ] **No reliance on mouse** — All functionality keyboard-accessible
 
@@ -167,8 +170,9 @@ Use this checklist when reviewing TUI code or evaluating a TUI design. Score eac
 - [ ] **Handles resize gracefully** — Layout adapts to terminal size changes
 - [ ] **No hardcoded dimensions** — All sizes computed from terminal dimensions
 - [ ] **Handles missing Unicode** — Falls back to ASCII borders/symbols
-- [ ] **Cleanup on exit** — Restores terminal state on quit (cursor, alternate screen)
-- [ ] **No flicker** — Render is clean, no visual artifacts between frames
+- [ ] **Cleanup on exit (strict order)** — Disables `OSC 9;4;0`, Kitty keyboard, mouse (`?1006l ?1000l`), focus (`?1004l`), paste (`?2004l`) **before** `Show`, `LeaveAlternateScreen`, and `disable_raw_mode` (no leaked `[<...` sequences)
+- [ ] **No flicker & 0% CPU idle** — Synchronized Output (`CSI ? 2026 h/l`) + `needs_redraw` event-driven loop
+- [ ] **Remote text sanitized** — All untrusted remote strings stripped of ANSI/OSC/C0/C1/BiDi via `sanitize_terminal_text` / `sanitize_multiline_text`
 
 **Common issues:**
 

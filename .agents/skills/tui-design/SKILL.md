@@ -28,8 +28,10 @@ Adapted from curated references in `pageton/tui-design-skill`, stripped of non-R
 2. **Start Monochrome, Earn Every Color:** Reserve `theme.accent` for active focus and primary signals; `theme.accent_secondary` for keycaps/info; `theme.error` / `status_*` for semantic states. Never color large backgrounds on adaptive themes.
 3. **Spacing Over Borders:** Prefer alignment, 2-cell left margins, and thin dividers (`─` / `│`) over nested boxes. Use accented heavy rules (`━` / `┃`) to signal pane focus cleanly across all terminals.
 4. **Keyboard-First, Mouse-Friendly:** Every workflow must be effortless with keyboard alone (`Tab`/`Shift+Tab`, `↑`/`↓`/`j`/`k`, `Ctrl+K`, `Enter`, `Esc`, `Ctrl+J` fallback newline) and enhanced naturally with mouse clicks/wheel via `LayoutRegions`.
-5. **Graceful States & Feedback:** Loading, empty, truncated (`has_limitation`), reconnecting, and error states must be explicit, non-blocking, and dismissible (`Esc`) without layout jumps.
-6. **Unicode & Width Discipline:** Measure display width with `unicode-width` (not `.len()` or `.chars().count()`), handle double-width emojis (`🔒`, `🚀`) safely, and truncate cleanly with `…` so badges and borders never clip or misalign.
+5. **Graceful States & Feedback:** Loading, empty, truncated (`has_limitation`), reconnecting, and error states must be explicit, non-blocking, and dismissible (`Esc`) without layout jumps. Respect `NO_MOTION` / `REDUCED_MOTION` with static indicators.
+6. **Unicode, Width & Security Discipline:** Measure display width with `unicode-width` (not `.len()` or `.chars().count()`), handle double-width emojis (`🔒`, `🚀`) safely, truncate cleanly by grapheme cluster with `…`, and sanitize all untrusted remote strings against ANSI/OSC/BiDi injection before rendering.
+7. **Shed, Don't Squish:** Under narrow viewports (`80×24` with a side pane, or `< 60` cols), collapse secondary panels rather than squeezing every column into unreadable 1-character stubs.
+8. **Terminal Citizenship & Zero-Latency:** Run event-driven (`EventStream` + `needs_redraw`, 0 % CPU idle), wrap frames in Synchronized Output (`CSI ? 2026 h/l`), preserve native selection (`Shift+drag` / mouse toggle), and guarantee strict teardown order on exit, panic, and `$EDITOR` suspend.
 
 ---
 

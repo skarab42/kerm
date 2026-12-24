@@ -218,12 +218,12 @@ Many apps combine these: a sidebar with a header and footer, where the content a
 
 Terminals resize. Your TUI must handle it.
 
-### Strategies
+### Strategies — "Shed, Don't Squish"
 
-- **Define minimum size** — Below a certain size, show a message instead of a broken UI.
+- **Shed secondary panels first** — Under narrow widths (`< 60` cols, or `80×24` when a thread/detail pane opens), hide or collapse the sidebar/rail rather than squeezing every column into unreadable 1-character stubs (`C…`).
+- **Define minimum size** — Below a certain size, show a clear message instead of a broken UI.
 - **Flexible panels** — Some panels have fixed width (sidebar), others take remaining space.
-- **Progressive disclosure** — Show less detail at small sizes, more at large sizes.
-- **Collapse** — Collapse sidebar into a menu at narrow widths. Collapse secondary panels.
+- **Progressive disclosure** — Show less detail at small sizes, more at large sizes (e.g. responsive keycap help bar dropping lowest-priority hints first).
 
 ### Breakpoints
 
@@ -237,7 +237,17 @@ Terminals resize. Your TUI must handle it.
 
 ---
 
-## 8. Aesthetic Taste
+## 8. Speed Is the UI
+
+Perceived responsiveness is part of visual design (popularized by Yazi and modern Rust TUIs):
+
+- **0% CPU at idle** — Event-driven loop (`EventStream` + `needs_redraw`), arming tick timers only when an animation is actively running.
+- **Zero sync I/O on the render/input path** — Offload network, disk, and OS clipboard calls to async tasks / `spawn_blocking`.
+- **Cache expensive layout work** — Memoize Markdown parsing, `syntect` syntax highlighting, and line wrapping keyed by content + viewport width.
+
+---
+
+## 9. Aesthetic Taste
 
 ### What Makes a TUI Look Premium
 

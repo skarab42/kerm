@@ -98,7 +98,7 @@ Use Unicode symbols to supplement color:
 
 ### Color Support Levels
 
-1. **No color** — `NO_COLOR` env var set or `TERM=dumb`. Use emphasis only (bold, dim).
+1. **No color** — `NO_COLOR` env var **present and non-empty** (`no-color.org`) or `TERM=dumb`. Use emphasis only (bold, dim, reverse, symbols).
 2. **16 colors** — Standard ANSI. Most compatible. Use named colors.
 3. **256 colors** — Extended palette. Good balance of compatibility and options.
 4. **Truecolor (24-bit)** — Modern terminals. Best appearance, least compatible.
@@ -125,16 +125,22 @@ Use Unicode symbols to supplement color:
   96 Bright Cyan           97 Bright White
 ```
 
-### Recommended Mapping (Dark Terminal)
+### Recommended Mapping (Adaptive / Dark Terminal)
 
 ```
-  Base:     White (37) or Bright White (97)
-  Muted:    Bright Black (90) — appears as gray
-  Accent:   Cyan (36) or Bright Cyan (96)
-  Success:  Green (32) or Bright Green (92)
-  Warning:  Yellow (33) or Bright Yellow (93)
-  Error:    Red (31) or Bright Red (91)
+  Base:     Color::Reset (inherits terminal fg — never hardcode White/Black)
+  Muted:    Bright Black (90) or semantic muted RGB (≥ 4.5:1 on intended bg)
+  Accent:   Cyan (36) or semantic accent RGB (≥ 4.5:1 for text, ≥ 3:1 for borders)
+  Success:  Green (32) or semantic green RGB
+  Warning:  Yellow (33) or semantic amber/yellow RGB
+  Error:    Red (31) or semantic red RGB
 ```
+
+### WCAG 2.1 / 2.2 Contrast Thresholds
+
+- **Normal text (primary & secondary):** **≥ 4.5:1** (WCAG AA); aim for **≥ 7.0:1** (AAA) on primary body text.
+- **UI components, focus rules, badges, and dim tertiary hints:** **≥ 3.0:1** (never invisible on light terminals).
+- **Verify mechanically:** Run `tui-pilot snapshot --json --bg dark` and `--bg light` (plus `kerm_app::theme::contrast::wcag_contrast_ratio` unit tests) to catch pastel-on-light contrast failures early.
 
 ---
 
@@ -156,7 +162,7 @@ Use Unicode symbols to supplement color:
 
 ### Adapting
 
-Best practice: query the terminal for its color scheme if possible, or provide a `--theme=light|dark` flag. At minimum, ensure your UI is functional (not broken) in both modes.
+Best practice: support **Mode 2031** (`CSI ? 2031 h/l` → `CSI ? 997 ; 1|2 n`) for live terminal light/dark reporting where available, provide balanced dark and light presets (`--theme` / `/theme`), and use `Color::Reset` for base text. Always verify both dark and light backgrounds with `tui-pilot`.
 
 ---
 
